@@ -46,7 +46,7 @@ Condition 3 is **whole-hook by design**: one emergent call routes the entire hoo
 
 ### Condition 4: no public async I/O export
 
-No public (exported) async export wrapping real I/O: `fetch`, a Ky client call, or `setTimeout`-used-as-sleep. Condition 4 applies to non-hook files; a hook's I/O is judged by its call surface under condition 3.
+No public (exported) async export wrapping real I/O: `fetch`, a Ky client call, or `setTimeout`-used-as-sleep. Condition 4 applies to every file, so a separate async export doing I/O beside a hook classifies the file EMERGENT; the hook export itself is judged by its call surface under condition 3.
 
 The **`setTimeout` reconciling principle**: `setTimeout` is STRICT when timing is the unit under test and fake timers make it deterministic; it is EMERGENT when it models real elapsed I/O. A public async export that schedules `setTimeout` inside a returned or awaited Promise models elapsed time and is EMERGENT.
 

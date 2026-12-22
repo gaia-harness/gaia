@@ -373,6 +373,33 @@ describe('classify-determinism', () => {
       },
       {
         classification: 'emergent',
+        file: 'apps/web/app/hooks/useItems.ts',
+        name: 'classifies a named hook beside an exported async fetch EMERGENT',
+        reasons: [/\(fetch\)/],
+        source:
+          'export const useItems = () => 1;\n' +
+          "export const load = async () => fetch('/x');\n",
+      },
+      {
+        classification: 'emergent',
+        file: 'apps/web/app/hooks/useItems.ts',
+        name: 'classifies a default-exported hook beside an exported async fetch EMERGENT',
+        reasons: [/\(fetch\)/],
+        source:
+          'const useItems = () => 1;\n' +
+          "export const load = async () => fetch('/x');\n" +
+          'export default useItems;\n',
+      },
+      {
+        classification: 'strict',
+        file: 'apps/web/app/hooks/useDelay.ts',
+        name: 'keeps a hook that only uses timers STRICT, an async one included',
+        source:
+          'export const useDelay = (run: () => void) => {\n  setTimeout(run, 10);\n};\n' +
+          'export const useAsyncDelay = async (run: () => void) => {\n  setTimeout(run, 10);\n};\n',
+      },
+      {
+        classification: 'emergent',
         file: 'apps/web/app/utils/load.ts',
         name: 'classifies a call on a ky.create() client EMERGENT',
         reasons: [/\(ky\)/],
@@ -391,6 +418,17 @@ describe('classify-determinism', () => {
           "const api = http.create({prefixUrl: '/x'});\n" +
           'const admin = api.extend({retry: 0});\n' +
           "export const load = async () => admin('a').json();\n",
+      },
+      {
+        classification: 'emergent',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'classifies a call on a client assigned after its declaration EMERGENT',
+        reasons: [/\(ky\)/],
+        source:
+          "import {default as http} from 'ky';\n" +
+          'let api: KyInstance;\n' +
+          'api = http.create({}) as KyInstance;\n' +
+          "export const load = async () => api.post('a').json();\n",
       },
       {
         classification: 'strict',

@@ -161,8 +161,9 @@ if (diagnostics.length > 0) {
 // are STRICT; layout / observer / router-runtime APIs are EMERGENT. In a hook
 // file, an unlisted method called on one of the DOM_HOST_GLOBALS classifies
 // EMERGENT until the allowlist is updated; an unlisted bare call, or one on any
-// other receiver, is not flagged. The version marker bumps whenever an entry is added or moved between buckets, so a consumer can
-// pin against a known allowlist.
+// other receiver, is not flagged. The version marker bumps whenever an entry is
+// added or moved between buckets, so a consumer can pin against a known
+// allowlist.
 const DOM_ALLOWLIST_VERSION = 1;
 
 // Member-call names (obj.foo()) and bare global identifiers treated as
@@ -445,13 +446,20 @@ const isDomApiCandidate = (propAccess) => {
 const isDomStrict = (name) => DOM_STRICT_NAMES.has(name);
 
 // The names this file binds to a Ky client: `ky`, the default import of 'ky'
-// under any name, and a variable holding `<client>.create(...)`,
-// `<client>.extend(...)` or another client. A client imported from another
-// module cannot be resolved from one file.
+// under any name, and a variable given `<client>.create(...)`,
+// `<client>.extend(...)` or another client. A client that reaches the file any
+// other way, such as an import from another module, is not seen.
 const kyClientNames = () => {
   const names = new Set(['ky']);
 
   const isClient = (expression) => {
+    if (
+      ts.isAsExpression(expression) ||
+      ts.isSatisfiesExpression(expression) ||
+      ts.isParenthesizedExpression(expression)
+    ) {
+      return isClient(expression.expression);
+    }
     if (ts.isIdentifier(expression)) return names.has(expression.text);
     return (
       ts.isCallExpression(expression) &&
@@ -461,20 +469,26 @@ const kyClientNames = () => {
     );
   };
 
+  const bind = (name, value) => {
+    if (value && ts.isIdentifier(name) && isClient(value)) names.add(name.text);
+  };
+
   const visit = (node) => {
-    if (
-      ts.isImportDeclaration(node) &&
-      node.moduleSpecifier.text === 'ky' &&
-      node.importClause?.name
-    ) {
-      names.add(node.importClause.name.text);
+    if (ts.isImportDeclaration(node) && node.moduleSpecifier.text === 'ky') {
+      const clause = node.importClause;
+      if (clause?.name) names.add(clause.name.text);
+      if (clause?.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+        for (const element of clause.namedBindings.elements) {
+          if (element.propertyName?.text === 'default') names.add(element.name.text);
+        }
+      }
+    } else if (ts.isVariableDeclaration(node)) {
+      bind(node.name, node.initializer);
     } else if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer &&
-      isClient(node.initializer)
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken
     ) {
-      names.add(node.name.text);
+      bind(node.left, node.right);
     }
 
     ts.forEachChild(node, visit);
@@ -530,11 +544,16 @@ const checkAsyncIoExport = () => {
   const isAsyncFn = (node) =>
     (node.modifiers ?? []).some((m) => m.kind === ts.SyntaxKind.AsyncKeyword);
 
+  // Condition 3 judges a hook export by its call surface, timers allowed.
+  const isHookName = (name) =>
+    name !== undefined && ts.isIdentifier(name) && isUseName(name.text);
+
   const visit = (node) => {
     if (
       ts.isFunctionDeclaration(node) &&
       isAsyncFn(node) &&
-      hasExportModifier(node)
+      hasExportModifier(node) &&
+      !isHookName(node.name)
     ) {
       const io = bodyReachesIo(node);
       if (io) flag(`public async export wraps real I/O (${io})`);
@@ -550,7 +569,8 @@ const checkAsyncIoExport = () => {
         if (
           init &&
           (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) &&
-          isAsyncFn(init)
+          isAsyncFn(init) &&
+          !isHookName(decl.name)
         ) {
           const io = bodyReachesIo(init);
           if (io) flag(`public async export wraps real I/O (${io})`);
@@ -590,25 +610,13 @@ const classify = () => {
     return 'emergent';
   }
 
-  const hook = exportsHook();
-
-  // Condition 2 applies to every candidate file (hooks included: a hook with a
-  // module-level new Date() is still clock-dependent).
+  // Conditions 2 and 4 apply to every candidate file, condition 3 to hook files
+  // only. Each runs whatever the others return, so `reasons` is complete.
   const cond2 = checkNonDeterminism();
-
-  if (hook) {
-    // HOOK path: condition 3 (whole-hook). Condition 2 still applies; condition
-    // 4 (public async I/O export) is folded into the hook surface judgement (a
-    // hook is not an I/O service export).
-    const cond3 = checkHookSurface();
-    return cond2 && cond3 ? 'strict' : 'emergent';
-  }
-
-  // NON-HOOK path: conditions 2 and 4. Condition 3 is skipped for non-hook
-  // files.
+  const cond3 = !exportsHook() || checkHookSurface();
   const cond4 = checkAsyncIoExport();
 
-  return cond2 && cond4 ? 'strict' : 'emergent';
+  return cond2 && cond3 && cond4 ? 'strict' : 'emergent';
 };
 
 const classification = classify();
