@@ -112,7 +112,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[GAIA Next Give-Up Skip And Loop Pacing|GAIA Next Give-Up Skip and Loop Pacing]]: why `/gaia-next` skips a pull request this session gave up on until its head or last-updated time moves, and why a self-paced loop wakes 60 or 300 seconds out and stops on a failure.
 - [[GAIA Next Red-Band Handoff]]: why `/gaia-next` hands off at the red band in every run, at the next pick only, with a bare restart prompt and the human's `/clear` as the launcher.
 - [[GAIA Next Usage Pause]]: why `/gaia-next` pauses between jobs at a human-set usage line from the protected autonomy file, on the session's own reading only, with one one-shot resume after the reset.
-- [[Sharded CI Test Matrix]]: the `GAIA: Audit CI Tests` workflow as a matrix fan-out plus a thin aggregator; the job caps, how to measure this workflow without the two traps, and the levers already weighed.
+- [[Sharded CI Test Matrix]]: the `GAIA: Audit CI Tests` workflow as a matrix fan-out plus a thin aggregator; the job caps, how to measure this workflow without the event-mixing trap, and the levers already weighed.
 - [[Shell Guard Fixture Discrimination]]: fixture-region discrimination plus a suppression pragma so the shell guards can read `*.bats` without flagging their own suites' deliberately broken fixtures.
 - [[Local Test Runtime]]: `shell-lint.sh`'s own concurrency budget; the full bats corpus as a decided non-goal; the awk interpreter resolver's stated non-claim.
 <!-- gaia:maintainer-only:end -->
@@ -140,7 +140,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Design System]]
 - [[Component Testing]]
 - [[Per-session Rate-limit Reading And Dispatch Checkpoint|Per-session rate-limit reading and dispatch checkpoint]]
-- [[Autonomy Switch]]: the human-written file that turns a checkout unattended until it expires, its fields, the reader library, the question gate, and the guard's accepted residuals
+- [[Autonomy Switch]]: the human-written file that turns a checkout unattended until it expires, its fields, the authoritative reader, the question gate, and the guard's accepted residuals
 - [[GAIA Next]]: `/gaia-next` and `.claude/loop.md`: the one-job-per-run queue a `/loop` drives, its skips under autonomy, untrusted review comments, how the loop ends, and the permission mode an unattended run needs
 - [[Shell Testing and CI]]: the audit's shell checklist, the bats stack (`pnpm test:shell`), and the default-on `Shellcheck and bats` CI job for a project's own shell
 - [[API Service Pattern]]
