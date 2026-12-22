@@ -11,7 +11,7 @@ tags: [claude, meta, configuration]
 
 > Not auto-loaded. Consult on demand when a Claude-integration retrofit is in scope.
 
-Conventions for GAIA's Claude Code config surface: extension points, monorepo retrofit, service swaps, domain isolation. For the inventory of what currently exists in this project, see [[Claude Integration|the modules page]].
+Conventions for GAIA's Claude Code config surface: extension points, monorepo retrofit, service swaps, domain isolation. [[Claude Integration|The modules page]] describes each part of the surface.
 
 ## 1. Directory overview
 
@@ -24,8 +24,6 @@ Conventions for GAIA's Claude Code config surface: extension points, monorepo re
 | `.claude/skills/`       | Skills: both context-triggered (`naming-conventions`) and user-invoked (`gaia-wiki`, `update-deps`) | Auto on context/intent match |
 | `.claude/agent-memory/` | Ephemeral per-agent scratch (gitignored by GAIA's shipped `.gitignore`, not source of truth)        | Auto per named agent         |
 | `wiki/`                 | Knowledge base: architecture, decisions, patterns (source of truth)                                 | Manual (on-demand fetch)     |
-
-See [[Claude Integration|the modules page]] for the inventory of current commands, rules, hooks, and skills.
 
 ### Wiki vendor relationship
 
