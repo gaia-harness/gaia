@@ -1,16 +1,12 @@
 # PR Merge
 
-## Verify your own work before the first audit
-
-**The audit is a merge gate, not an incremental check.** Read `wiki/concepts/PR Merge Workflow.md` (`#### Before the first audit: verify your own work`) before `gaia audit run`: run the deterministic checks and the review it describes, and prove every new guard can fail before relying on it; do not merge-gate from memory. Before starting the run, write its resume point (the same page, `#### Run it`).
+**Before the first `gaia audit run`**, read `wiki/concepts/PR Merge Workflow.md` (`#### Before the first audit: verify your own work`) and do what it says. Write the resume point (the same page, `#### Run it`) right before you start the run.
 <!-- gaia:maintainer-only:start -->
-In this repo the deterministic checks include `bash .gaia/tests/verify-harness.sh branch`, run once per pull request as the last step before pushing for the first audit: commit first (exit 3 means uncommitted tracked changes or a detached HEAD). Nothing refuses `gaia audit run` when the verify was skipped, so a skipped run goes unnoticed until CI. It takes a resume point before it starts too (`#### Run it`, **Checkpoint before the wait**).
+In this repo that includes `bash .gaia/tests/verify-harness.sh branch`, once per pull request, as the last step before the push for the first audit, with everything committed. Nothing refuses the audit when you skip it.
 <!-- gaia:maintainer-only:end -->
 
-## Merging
-
-Before any `gh pr merge`, **read `wiki/concepts/PR Merge Workflow.md` and run its audit, `## Run the audit`; do not merge from memory.** The merge hook allows a merge only on the audit's `clean` verdict record for the PR's current head, or for a PR it bypasses.
+**Before any `gh pr merge`**, read that page and run its `## Run the audit`. Never merge from memory.
 
 <!-- gaia:maintainer-only:start -->
-Maintainer-only: that workflow's **CHANGELOG gate** is mandatory. Decide whether the change needs a `## [Unreleased]` entry in `CHANGELOG.md` before `gaia audit run` and land any entry before the pre-audit verification. At every merge, including PRs resumed across sessions, confirm the entry is there and still true, and commit a correction only when the entry is missing or false. Write any entry at Keep a Changelog altitude: 1-3 sentences on what changed and why it matters, not implementation mechanics (no file/function/flag-internals narration). Keep action-required markers with their literal commands, breaking/migration substance plus a pointer, behavior-changing flag names, adopter-relevant version/engine bumps, and a truthful who/why; deep detail belongs in the PR/commit.
+**CHANGELOG, mandatory here.** Decide before `gaia audit run` whether the change needs an entry under `## [Unreleased]`, and commit it before the verify above. At every merge, check that the entry is there and still true, and commit a correction only when the entry is missing or false. An entry is 1 to 3 sentences on what changed and why it matters to an adopter: no file, function or internal names. Keep anything the adopter must do with its literal command, breaking changes with a pointer, flags whose behavior changes, and version bumps that affect them.
 <!-- gaia:maintainer-only:end -->
