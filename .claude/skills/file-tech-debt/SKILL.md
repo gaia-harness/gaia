@@ -235,7 +235,7 @@ for label in tech-debt severity:critical severity:major severity:minor severity:
 done
 ```
 
-The fallback covers a sync that leaves a label uncreated because of a CLI predating the `labels` command or a registry entry this repository's audience or feature set does not reach. It is advisory, not a guarantee: a token without label-write scope fails both, so the filing continues without the label rather than failing. A label that already exists is not an error.
+The fallback covers a sync that leaves a label uncreated because of a CLI predating the `labels` command or a registry entry this repository's audience or feature set does not reach. It is advisory, not a guarantee: a token without label-write scope fails both. The filing then goes on without a missing footprint, difficulty or audience label, but not without `tech-debt` (the duplicate check, `/gaia-debt` and the debt count would miss the issue) or the severity label (`/gaia-debt` would rank it as minor): someone with label write access creates the missing label (`gaia labels sync`) and the finding is filed again. A label that already exists is not an error.
 <!-- gaia:maintainer-only:start -->
 
 On the GAIA maintainer repository, the registry's maintainer set is reconciled as well:

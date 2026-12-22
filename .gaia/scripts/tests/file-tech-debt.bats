@@ -138,9 +138,14 @@ case "$args" in
     fi
     ;;
   "label create"*)
-    [ -f "$stub/label-create-fail" ] || exit 0
+    [ -f "$stub/labels" ] || printf 'tech-debt\nseverity:major\nseverity:minor\nseverity:critical\naudience:adopter\n' >"$stub/labels"
+    if [ ! -f "$stub/label-create-fail" ]; then
+      printf '%s\n' "$3" >>"$stub/labels"
+      exit 0
+    fi
     # A concurrent run made the label first: the create fails, the label exists.
     [ -f "$stub/label-create-raced" ] && printf '%s\n' "$3" >>"$stub/labels"
+    [ -f "$stub/label-create-raced-uppercase" ] && printf '%s\n' "$3" | tr '[:lower:]' '[:upper:]' >>"$stub/labels"
     exit 1
     ;;
   "label list"*)
@@ -799,54 +804,118 @@ assert_class_diverts() {
   grep -q -e '--label difficulty:hard' "$STUB/log"
 }
 
-# default_labels: the repository's labels, which lack difficulty:easy.
-default_labels() {
-  printf 'tech-debt\nseverity:major\naudience:adopter\n' >"$STUB/labels"
+# all_labels: every label the finding below asks for.
+all_labels() {
+  printf 'tech-debt\nseverity:major\naudience:adopter\nfootprint:narrow\ndifficulty:easy\n' >"$STUB/labels"
 }
 
-@test "a label that cannot be created is left off and the finding still files" {
-  make_finding '.grade = "easy"'
-  default_labels
+# drop_label <name>: remove one label from the repository and refuse creating it.
+drop_label() {
+  all_labels
+  grep -v -x -F "$1" "$STUB/labels" >"$STUB/labels.next"
+  mv "$STUB/labels.next" "$STUB/labels"
   : >"$STUB/label-create-fail"
-  run_file_split
+}
+
+labelled_finding='.grade = "easy" | .footprint = "narrow"'
+
+@test "a missing optional label is left off, named on stderr, and the finding files" {
+  local label
+  for label in footprint:narrow difficulty:easy audience:adopter; do
+    reset_state
+    make_finding "$labelled_finding"
+    drop_label "$label"
+    run_file_split
+    [ "$status" -eq 0 ] || return 1
+    [ "$output" = "filed 101" ] || return 1
+    [[ "$stderr" == *"label $label is missing"* ]] || return 1
+    grep -q -e '^issue create .*--label tech-debt --label severity:major' "$STUB/log" || return 1
+    grep -q -e "^issue create .*--label $label" "$STUB/log" && return 1
+  done
+  true
+}
+
+@test "a missing tech-debt or severity label fails the filing before the issue create" {
+  local label
+  for label in tech-debt severity:major; do
+    reset_state
+    make_finding "$labelled_finding"
+    drop_label "$label"
+    run_file_split
+    [ "$status" -eq 1 ] || return 1
+    [ "$output" = "failed label-missing" ] || return 1
+    [[ "$stderr" == *"$label"*"gaia labels sync"* ]] || return 1
+    [[ "$stderr" == *SENTINEL* ]] && return 1
+    grep -q -e '^issue create' "$STUB/log" && return 1
+  done
+  true
+}
+
+@test "a finding whose labels all exist files with every one and reads them once" {
+  make_finding "$labelled_finding"
+  all_labels
+  run_file
   [ "$status" -eq 0 ]
   [ "$output" = "filed 101" ]
-  [[ "$stderr" == *"difficulty:easy"* ]] || return 1
-  grep -q -e '^issue create .*--label tech-debt --label severity:major --label audience:adopter' "$STUB/log"
-  ! grep -q -e '^issue create .*difficulty:easy' "$STUB/log" || return 1
+  grep -q -e '^issue create .*--label footprint:narrow --label audience:adopter --label difficulty:easy' "$STUB/log"
+  [ "$(grep -c '^label list' "$STUB/log")" -eq 1 ]
 }
 
 @test "a label a concurrent run created first is still applied" {
-  make_finding '.grade = "easy"'
-  default_labels
-  : >"$STUB/label-create-fail"
+  make_finding "$labelled_finding"
+  drop_label tech-debt
   : >"$STUB/label-create-raced"
   run_file
   [ "$status" -eq 0 ]
   [ "$output" = "filed 101" ]
-  grep -q -e '^issue create .*--label difficulty:easy' "$STUB/log"
+  grep -q -e '^issue create .*--label tech-debt' "$STUB/log"
 }
 
 @test "a label the repository spells in another case is still applied" {
-  make_finding '.grade = "easy"'
-  default_labels
+  make_finding "$labelled_finding"
+  drop_label difficulty:easy
   printf 'Difficulty:Easy\n' >>"$STUB/labels"
-  : >"$STUB/label-create-fail"
+  run_file
+  [ "$status" -eq 0 ]
+  [ "$output" = "filed 101" ]
+  grep -q -e '^issue create .*--label difficulty:easy' "$STUB/log"
+  grep -q -e '^label create' "$STUB/log" && return 1
+  [ "$(grep -c '^label list' "$STUB/log")" -eq 1 ]
+}
+
+@test "the second label read ignores case too" {
+  make_finding "$labelled_finding"
+  drop_label difficulty:easy
+  : >"$STUB/label-create-raced-uppercase"
   run_file
   [ "$status" -eq 0 ]
   [ "$output" = "filed 101" ]
   grep -q -e '^issue create .*--label difficulty:easy' "$STUB/log"
 }
 
-@test "an uncreatable label is left off when the second label read fails" {
-  make_finding '.grade = "easy"'
-  default_labels
-  : >"$STUB/label-create-fail"
+@test "a missing required label keeps a retained copy for the refiling" {
+  make_finding "$labelled_finding"
+  drop_label difficulty:easy
+  : >"$STUB/label-reread-fail"
+  run_file_split
+  [ "$output" = "transient" ] || return 1
+  rm "$STUB/label-reread-fail"
+  drop_label tech-debt
+  run_file_split
+  [ "$output" = "failed label-missing" ] || return 1
+  [ "$(retry_count)" -eq 1 ]
+}
+
+@test "a failed second label read is transient and files nothing" {
+  make_finding "$labelled_finding"
+  drop_label difficulty:easy
   : >"$STUB/label-reread-fail"
   run_file_split
   [ "$status" -eq 0 ]
-  [ "$output" = "filed 101" ]
-  ! grep -q -e '^issue create .*difficulty:easy' "$STUB/log" || return 1
+  [ "$output" = "transient" ]
+  [ "$(retry_count)" -eq 1 ]
+  grep -q -e '^issue create' "$STUB/log" && return 1
+  true
 }
 
 # --- severity:investigate ------------------------------------------------------
