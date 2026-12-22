@@ -145,7 +145,7 @@ const pathCheck = (context: RuleContext): readonly RawFinding[] =>
         {
           file: file.path,
           line: entry.line,
-          message: `The ${entry.event} hook script ${problem}. A hook command that cannot run exits 126 or 127, which neither blocks nor warns, so the guard fails open.`,
+          message: `The ${entry.event} hook script ${problem}. A hook command that cannot run exits 126 or 127, so the guard fails open unless its registration sets "onFailure": "block".`,
           remediation:
             'Fix the script path, create the script, or run chmod +x on it.',
         },

@@ -26,7 +26,7 @@ It walks the whole directory, so a new hook is checked the moment it exists.
 
 ### A cwd-independent command, when you register it in `.claude/settings.json`
 
-**The command has to name the script by a path that resolves wherever the shell happens to be.** `/bin/sh` runs the command string against a working directory that persists for the whole session, so a bare relative registration becomes unfindable after a single `cd`. The script then exits 127, and 127 neither blocks nor is reported, so the guard silently fails open.
+**The command has to name the script by a path that resolves wherever the shell happens to be.** `/bin/sh` runs the command string against a working directory that persists for the whole session, so a bare relative registration becomes unfindable after a single `cd`. The hook then exits 127, so the guard fails open unless its registration sets `"onFailure": "block"`.
 
 ```bash
 bash .gaia/scripts/check-hook-command-rooting.sh .

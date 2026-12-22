@@ -2,7 +2,7 @@
  * Schema and reader for the legacy per-clone decline ledger at
  * `.gaia/local/codify/declines.json`. Current GAIA reads it and never writes
  * it: committed declines live in `.gaia/codify-declines/`. An entry is judged
- * by its own `declined_at` and lapses with the tally window; a malformed
+ * by its own `declined_at` and lapses as a committed decline does; a malformed
  * file suppresses nothing, and the `read*` result carries
  * `status: 'malformed'` so the caller can report it.
  *

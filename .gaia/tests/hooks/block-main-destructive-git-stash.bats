@@ -91,6 +91,18 @@ run_hook_from() {
   assert_allowed_by_json
 }
 
+@test "a redirect is not read as the entry, glued or apart" {
+  stash_in "$TREE_B" "B wip"
+  stash_in "$TREE_A" "A wip"
+  local redirect
+  for redirect in '>/dev/null' ' >/dev/null' ' &>/dev/null' '&>/dev/null' ' 2> /dev/null'; do
+    run_hook_from "git stash pop$redirect" "$TREE_A"
+    assert_allowed_by_json || { echo "not allowed: pop$redirect"; return 1; }
+    run_hook_from "git stash pop stash@{1}$redirect" "$TREE_A"
+    assert_denied_by_json || { echo "not denied: pop stash@{1}$redirect"; return 1; }
+  done
+}
+
 @test "a stash write that follows a stack-shifting stash in one command is denied while a peer's entry is on the stack" {
   stash_in "$TREE_B" "B wip"
   stash_in "$TREE_A" "A wip"

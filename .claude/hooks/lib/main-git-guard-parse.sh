@@ -202,10 +202,16 @@ command_has_unquoted_group() {
 # whole string. `word="$word$character"` costs O(word) and a quoted span has no length
 # bound, so a multi-kilobyte commit message made the naive walk quadratic: a
 # synchronous stall on a blocking hook, at a size an ordinary `-m` body reaches.
+#
+# With git_words_drop_redirects=1 an unquoted redirect is no word: its operator,
+# its target and a descriptor glued before it (`2>`, `{fd}>`) are dropped, and
+# the word it is glued to ends there. A caller that approves commands leaves it
+# unset, so a redirect it has not judged still reaches its rules.
+git_words_drop_redirects=0
 split_git_words() {
   local text="$1" NEWLINE=$'\n' TAB=$'\t'
   local BLOCK=256 base=0 text_length block block_length k character
-  local quote_character="" escape_pending=0 word="" chunk="" have=0
+  local quote_character="" escape_pending=0 word="" chunk="" have=0 redirect_target=0
   words=()
   text_length=${#text}
   while [ "$base" -lt "$text_length" ]; do
@@ -227,15 +233,23 @@ split_git_words() {
       case "$character" in
         '"' | "'") quote_character="$character"; have=1 ;;
         ' ' | "$TAB" | "$NEWLINE")
-          [ "$have" = 1 ] && words+=("$word$chunk")
+          if [ "$have" = 1 ]; then
+            if [ "$redirect_target" = 1 ]; then redirect_target=0; else words+=("$word$chunk"); fi
+          fi
           word=""; chunk=""; have=0 ;;
+        '<' | '>')
+          if [ "$git_words_drop_redirects" != 1 ]; then chunk="$chunk$character"; have=1; continue; fi
+          if [ "$have" = 1 ] && [ "$redirect_target" = 0 ]; then
+            case "$word$chunk" in '{'*'}') ;; '' | *[!0-9]*) words+=("$word$chunk") ;; esac
+          fi
+          redirect_target=1; word=""; chunk=""; have=0 ;;
         *) chunk="$chunk$character"; have=1 ;;
       esac
     done
     word="$word$chunk"
     chunk=""
   done
-  [ "$have" = 1 ] && words+=("$word$chunk")
+  if [ "$have" = 1 ] && [ "$redirect_target" = 0 ]; then words+=("$word$chunk"); fi
   return 0
 }
 

@@ -458,7 +458,7 @@ add_worktree() {
   done
 }
 
-# The setup sentinel suspends enforcement for the greenfield finalize commit and
+# The setup sentinel suspends enforcement for each setup or init commit and its
 # push, then resumes: a total standdown while fresh, restored once removed, and
 # self-healing when stale, because a leftover from a setup that crashed before
 # cleanup must NOT keep main-branch protection suspended.
@@ -849,6 +849,68 @@ degrade_staged_library() {
     'deny|feature|||git symbolic-ref refs/heads/main refs/heads/feature'
     'deny|feature|||git symbolic-ref -d refs/heads/main'
     'deny|feature|||git config --comment get core.hooksPath /dev/null'
+  )
+  for row in "${rows[@]}"; do
+    echo "case: $row"
+    run_row "$row"
+  done
+}
+
+# Every rule reads the same words with a redirect beside them as without one,
+# however it is spelled: glued to the last word, apart, or beside another.
+# bats test_tags=protected
+@test "a redirect after a git command changes no rule's verdict" {
+  local redirect entry verdict branch command
+  local commands=(
+    'deny|main|git commit'
+    'deny|main|git push'
+    'deny|feature|git push origin main'
+    'deny|feature|git push --force origin main'
+    'deny|feature|git push origin feature:main'
+    'deny|feature|git branch -D main'
+    'deny|feature|git update-ref -d refs/heads/main'
+    'deny|feature|git symbolic-ref -d refs/heads/main'
+    'deny|feature|git prune'
+    'deny|feature|git clean -fdx'
+    'deny|feature|git config core.hooksPath /dev/null'
+    'deny|feature|git config core.hooksPath ""'
+    'allow|feature|git config core.hooksPath'
+    'allow|feature|git symbolic-ref refs/heads/main'
+    'allow|feature|git push origin feature'
+    'allow|feature|git reset --hard'
+    'allow|feature|git commit'
+  )
+  local redirects=(
+    '>/dev/null' ' > /dev/null' ' 2>/dev/null' ' 2> /dev/null'
+    '&>/dev/null' ' &>/dev/null' ' &> /dev/null' ' &>>/dev/null'
+    '>|/dev/null' ' >/dev/null 2>&1' '</dev/null' ' <&3' ' {out}>/dev/null'
+  )
+  for entry in "${commands[@]}"; do
+    verdict="${entry%%|*}"; entry="${entry#*|}"
+    branch="${entry%%|*}"; command="${entry#*|}"
+    for redirect in "${redirects[@]}"; do
+      echo "case: $command$redirect"
+      run_row "$verdict|$branch|||$command$redirect"
+    done
+  done
+}
+
+# bats test_tags=protected
+@test "a redirect is read as the shell reads it: its target and descriptor are no words, quoted text is" {
+  local row
+  local rows=(
+    'deny|feature|||git push > out.txt origin main'
+    'deny|feature|||git>out.txt push origin main'
+    'deny|feature|||git push origin main>out.txt --force'
+    'allow|feature|||git push origin feature > main'
+    'allow|feature|||git push --force origin feature > main'
+    'allow|feature|||git push origin feature 2> main'
+    'deny|feature|||git config core.hooksPath 1&>/dev/null'
+    'allow|feature|||git config core.hooksPath 1>/dev/null'
+    'deny|feature|||git config core.hooksPath ">x"'
+    'deny|feature|||git config core.hooksPath \>x'
+    'deny|feature|||git push origin feature ">" main'
+    'deny|feature|||git symbolic-ref -m>out.txt reason refs/heads/main refs/heads/feature'
   )
   for row in "${rows[@]}"; do
     echo "case: $row"

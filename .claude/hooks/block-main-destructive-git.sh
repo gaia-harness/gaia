@@ -80,7 +80,7 @@ command=$GAIA_HOOK_COMMAND
 
 # Only act on git commands, short-circuit everything else. (Fast path only;
 # correctness comes from the command-position scan below.)
-[[ "$command" =~ (^|[[:space:]&;|()])git([[:space:]]|$) ]] || exit 0
+[[ "$command" =~ (^|[[:space:]&;|()])git([[:space:]\<\>]|$) ]] || exit 0
 
 # Segment helpers shared with the other git deny guard, loaded after the fast
 # path so a non-git call never pays for them. Same errexit bracket and
@@ -181,7 +181,7 @@ fi
 # resting state is ON; this is the one explicit, temporary exception.
 #
 # Self-healing freshness bound: the sentinel is honored only while its mtime is
-# within the last 10 minutes. The finalize commit+push completes in seconds, so
+# within the last 10 minutes. Each such commit and push completes in seconds, so
 # a live setup is always inside that window; a sentinel a crashed or killed
 # setup left behind goes stale on its own and enforcement resumes WITHOUT
 # waiting for a /setup-gaia re-run to remove it. `find` returning empty (stale,
@@ -255,7 +255,8 @@ fi
 # line breaks so every line begins at a command word; leading env-var
 # assignments are stripped to expose it. The commit/push rules act only on
 # segments whose command word is `git`, so `git commit` / `git push` appearing
-# as TEXT in another program's arguments never trips the gate.
+# as TEXT in another program's arguments does not trip the gate, bar the
+# exception the header states.
 # The directory a `cd` moves into governs every segment after it, so it is
 # tracked as the walk goes rather than resolved once for the whole command. A
 # command-wide value could not be replaced by a later `cd`, so a command that
@@ -299,6 +300,9 @@ collapsed=$(gaia_collapsed_substitutions "$command")
 
 # The `&` or `|` of a redirect (`2>&1`, `>|`, `&>`) ends no command, so it goes
 # before the cut: a word written after the redirect would otherwise go unread.
+# `&>` leaves a space, so the word before it stays a word (`stash@{1}&>file`,
+# and `1&>file`, where the 1 is no descriptor). The word parser drops the rest.
+git_words_drop_redirects=1
 while IFS= read -r segment; do
   if [ "$segment" = "$walk_reset" ]; then
     lead_cd=""
@@ -344,7 +348,7 @@ while IFS= read -r segment; do
     continue
   fi
 
-  [[ "$segment_command" =~ ^git([[:space:]]|$) ]] || continue
+  [[ "$segment_command" =~ ^git([[:space:]\<\>]|$) ]] || continue
 
   parse_git_globals "$segment"
   # Config git runs as a command runs in any repository, so no skip below applies.
@@ -587,6 +591,6 @@ while IFS= read -r segment; do
 done < <({
   printf '%s\n' "$command"
   if [ -n "$collapsed" ]; then printf '%s\n%s\n' "$walk_reset" "$collapsed"; fi
-} | sed 's/\([<>]\)&/\1/g; s/>|/>/g; s/&>/>/g' | tr '|&;()' '\n')
+} | sed 's/\([<>]\)&/\1/g; s/>|/>/g; s/&>/ >/g' | tr '|&;()' '\n')
 
 exit 0

@@ -59,7 +59,7 @@ A selector that cannot read the change makes the leg run its whole shard, the di
 
 ## Main is re-tested on every push
 
-A push to `main` runs every leg whole, so each merge gets a verdict on exactly the tree it produced. The workflow's concurrency group is the commit for a push and the ref for a pull request: a push run is never cancelled or dropped as pending behind a later merge, and a pull request still cancels its superseded run.
+A push to `main` runs every leg whole, so each merge gets a verdict on exactly the tree it produced. The exception is a release-bookkeeping commit on a green main, which runs only the narrow release check (`.gaia/scripts/release-bookkeeping-check.sh`). The workflow's concurrency group is the commit for a push and the ref for a pull request: a push run is never cancelled or dropped as pending behind a later merge, and a pull request still cancels its superseded run.
 
 The `report-main-status` job turns a red verdict into one open issue labeled `ci-red-main`. Its logic lives in `.gaia/tests/report-main-status.sh`, tested under bats with a stubbed `gh`; the job only hands it the run's facts through `env:`.
 

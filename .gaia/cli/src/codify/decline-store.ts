@@ -20,7 +20,7 @@ export type DeclineStoreRead = {
 const DAY_MS = 86_400_000;
 
 // Wide enough that a teammate's slightly fast clock does not lift a fresh
-// decline, and the most a future timestamp can delay its own lapse.
+// decline.
 const CLOCK_SKEW_TOLERANCE_MS = DAY_MS;
 
 const MAX_CLASS_SLUG_LENGTH = 80;
