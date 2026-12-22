@@ -139,7 +139,7 @@
     ".claude/rules/guards-must-fail.md": "owned",
     ".claude/rules/issue-claim.md": "owned",
     ".claude/rules/issue-writing.md": "owned",
-    ".claude/rules/no-abbreviations.md": "owned",
+    ".claude/rules/naming.md": "owned",
     ".claude/rules/no-pattern-kill.md": "owned",
     ".claude/rules/pr-merge.md": "owned",
     ".claude/rules/quality-gate.md": "owned",
@@ -862,7 +862,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-22T11:37:41.242Z",
+  "generated": "2026-12-22T14:58:25.403Z",
   "regions": [],
   "version": "2.3.1"
 }
