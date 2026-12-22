@@ -159,7 +159,7 @@ Two steps come first, in this order. Any commit either makes moves the head, so 
 
 Once `gaia audit run` has ended `audit clean` on the current head, or the PR is one the merge hook bypasses, run `gh pr merge`. The hook allows the call, and for a bypassed PR with no driver record posts its stamp first.
 
-**The interactive merge question.** An interactive session at a clean verdict whose summary comment offers a row under **Fix these first** ([[#Run the audit]]) asks one `AskUserQuestion`, header `Merge`, before any `gh pr merge` and in place of a stop-and-report, whether or not the request asked to merge. Options, the recommended one first and marked `(Recommended)`: `Merge it`, `Hold`, `Fix these first`; `Fix these first` moves to the front and takes the mark when it is Recommended under that section's rule.
+**The interactive merge question.** An interactive session at a clean verdict whose summary comment offers a row under **Fix these first** ([[#Run the audit]]) asks one `AskUserQuestion`, header `Merge`, before any `gh pr merge` and in place of a stop-and-report, whether or not the request asked to merge. Options, the recommended one first and marked `(Recommended)`: `Merge it`, `Hold`, `Fix these first`; `Fix these first` moves to the front and takes the mark when it is Recommended under that section's rule. A residual recorded for a follow-up counts as answered, so it leaves the merge ready; one still waiting on a person's decision (a row `.claude/skills/gaia/references/worthiness-step.md` asks about, or one with no usable file or line, per `audit clean` under [[#Run the audit]]) does not.
 
 - `Merge it` runs `gh pr merge` as above.
 - `Hold` reports the PR URL and stops with the PR open.
