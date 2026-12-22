@@ -292,4 +292,4 @@ Only for a worktree this session created that another file sent here as holding 
 
 ## The git worktree add backstop
 
-After a `git worktree add` under `.claude/worktrees/`, a hook says to enter the tree by path: do it, and rename the branch by step 2 before the first push. Its cleanup is `### Worktree entered by path or in an earlier session`.
+After a `git worktree add` under `.claude/worktrees/`, a hook says to enter the tree by path: do it, and when it also says to mint a branch name, mint it by step 2 before the first push. Its cleanup is `### Worktree entered by path or in an earlier session`.
