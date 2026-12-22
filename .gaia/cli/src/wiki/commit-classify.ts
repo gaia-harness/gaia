@@ -3,13 +3,11 @@
  *
  * Walks every commit in `<since>..HEAD` and emits a deterministic
  * WORTHY/SKIP suggestion plus the rule that fired. Replaces the
- * subject-only first pass in Step 3 of `.claude/skills/gaia/references/wiki/sync.md`.
+ * subject-only first pass of `.claude/skills/gaia/references/wiki/sync.md`.
  *
  * This module is the WORTHY/SKIP contract. The sync playbook at
- * `.claude/skills/gaia/references/wiki/sync.md` defers to it ("Trust the CLI's
- * classification, do not re-derive WORTHY/SKIP rules in prose"), so the rule
- * precedence below is the source of truth and the playbook mirrors it, not the
- * other way round.
+ * `.claude/skills/gaia/references/wiki/sync.md` takes its `suggestion` for each
+ * commit, so the rule precedence below is the source of truth.
  *
  * Rule precedence (first match wins):
  *
@@ -196,7 +194,7 @@ const warnIfInert = (health: ClassificationHealth): void => {
   process.stderr.write(
     `commit-classify: ${health.deferred} of ${health.evaluated} commits (${asPercent(health.deferral_rate)}) reached a fail-open default, ` +
       `above the ${asPercent(health.threshold)} threshold. The rule table has likely stopped matching the subjects this repo writes; ` +
-      'the first pass is not filtering and Step 4 will deep-read nearly the whole range.\n'
+      'the first pass is not filtering and the sync will deep-read nearly the whole range.\n'
   );
 };
 

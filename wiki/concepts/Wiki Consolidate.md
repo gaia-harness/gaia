@@ -39,7 +39,7 @@ The split is forced by `AskUserQuestion`: dispatched subagents cannot surface it
 ## Apply actions
 
 - **Supersession / reversed:** extract unique content from the older page, append under `## Historical context (from <older-title>)` in the newer page, move older to `wiki/_archived/`, update `wiki/index.md`.
-- **Near-collision:** rename the non-canonical page (user picks canonical), update all wikilinks.
+- **Near-collision:** the user picks the page that stays; the other's text goes into it as current text, and the other page is archived.
 - **Subject-orphan:** retire to `wiki/_archived/` or set `consolidation_ack: [self]` to suppress future flags.
 
 Consolidate does NOT commit; it leaves its edits uncommitted and the router commits them with every other stage's in the run's one `gaia wiki chain commit`.

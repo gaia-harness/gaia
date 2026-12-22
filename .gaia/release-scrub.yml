@@ -193,7 +193,7 @@ transforms:
           # flags, with concrete-ID examples by design.
           - ".claude/skills/gaia/references/wiki/lint.md"
         # Lines matching ANY of these regexes are exempt. Structural matches
-        # only; step 4b of `.claude/skills/gaia/references/wiki/lint.md` says
+        # only; Step 4 of `.claude/skills/gaia/references/wiki/lint.md` says
         # which those are.
         line-allowlist:
           # Identifier fragments inside names: flow_id, the --flow-id CLI flag

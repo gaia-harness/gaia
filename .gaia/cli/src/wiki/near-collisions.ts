@@ -6,7 +6,7 @@
  *
  *   <domain>  <slugA>  <slugB>  <distance>
  *
- * Replaces the prose near-collision pass in Step 2c of
+ * Replaces the prose near-collision pass of
  * `.claude/skills/gaia/references/wiki/consolidate.md`.
  */
 import {existsSync, readdirSync, statSync} from 'node:fs';

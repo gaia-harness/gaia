@@ -62,7 +62,7 @@ The sync stage of `/gaia-wiki` is where the real cost lives. Two-pass design kee
 | 5–10       | ~30K                    | ~$0.10                  |
 | 20+        | ~80K                    | ~$0.25                  |
 
-If drift exceeds 30 commits, the sync stage asks before proceeding; long-skipped projects shouldn't surprise-bill.
+If drift exceeds 30 commits, `/gaia-wiki` asks before the sync starts; long-skipped projects shouldn't surprise-bill.
 
 `/gaia-wiki` dispatches a Sonnet subagent in a fresh context to run the playbook; Sonnet handles the judgment and prose work (deep-reading WORTHY diffs, locating the right page, writing accurate edits and ADRs), and the fresh context keeps git diffs and log content out of the parent (which may be on Opus). All cost still lives in the user's Claude Code session; there are no `claude -p` background invocations.
 
@@ -105,8 +105,8 @@ You don't need to run it after every commit. The nudge lets you defer with full 
 ## Failure modes
 
 - **Mid-sync interruption.** The sync stage does not advance state on partial completion. The next sync resumes from the original `last_evaluated_sha`.
-- **Fabrication guard abort.** If WORTHY commits were classified but the decided edits are absent from the working tree (a model narrated edits without writing them), the run aborts before Step 6/7. State is not advanced and nothing is committed; the next sync re-evaluates the same range from the unchanged `last_evaluated_sha`. Distinct from a mid-sync interruption: here the gap is between decided and written, not started and finished.
-- **`wiki/.state.json` corrupted.** The sync stage stops and asks; it won't auto-rewrite over manual edits.
+- **Fabrication guard abort.** If WORTHY commits were classified but the decided edits are absent from the working tree (a model narrated edits without writing them), the run aborts. State is not advanced and nothing is committed; the next sync re-evaluates the same range from the unchanged `last_evaluated_sha`. Distinct from a mid-sync interruption: here the gap is between decided and written, not started and finished.
+- **`wiki/.state.json` corrupted.** The sync stage changes nothing, says so and stops; it won't auto-rewrite over manual edits.
 - **Orphaned baseline.** GAIA's squash-merge flow replaces the evaluated branch SHA with a new squash commit on every merge, so `last_evaluated_sha` is regularly unreachable from HEAD, not just after a manual rebase. The sync stage evaluates from `suggested_base`, the newest commit on HEAD's first-parent chain at or older than `last_evaluated_at`, while the SHA is unreachable; the drift count falls back to it only when the recorded commit object is absent locally. The first-parent walk is what keeps the window honest, since a commit's committer date is not when it reached the trunk: a merge commit carries the merged branch's original dates onto the trunk later, so a baseline resolved over every ancestor can settle on a commit that arrived after the marker and drop it from the window. Resolving along the trunk's own integration points errs toward re-evaluating commits instead. See `.claude/skills/gaia/references/wiki/sync.md` (Step 1).
 
 ## Adopters

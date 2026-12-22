@@ -1,18 +1,10 @@
 # /gaia-wiki
 
-Wiki-maintenance router. It runs sync, consolidate, and lint with fixes, and lands them as one commit on one branch and one PR.
+Sync the wiki with the code, consolidate it, lint and fix it, and land everything as one commit and one pull request.
 
-Contents: Arguments; The run; Cost record (run end); Sync; Consolidate; Lint.
+Contents: The run; Sync; Consolidate; Lint; Cost record (run end).
 
-## Arguments
-
-`/gaia-wiki` takes no arguments.
-
-```
-Usage: /gaia-wiki
-```
-
-If `$ARGUMENTS` is non-empty, whatever it holds (a retired argument: `sync`, `consolidate`, or `lint`; `--help`; free text from a natural-language trigger such as `run wiki maintenance`), print this notice once, with the whole argument string in place of `<arguments>`, then run "The run" exactly as with no argument:
+It takes no arguments. When some were given, whatever they say, print this once and run everything as usual:
 
 ```
 Note: /gaia-wiki takes no arguments; ignoring "<arguments>" and running sync, consolidate, and lint.
@@ -20,127 +12,77 @@ Note: /gaia-wiki takes no arguments; ignoring "<arguments>" and running sync, co
 
 ## The run
 
-The run lands as **one commit on one branch and one PR**. The stages commit nothing: each leaves its edits uncommitted in the working tree, and step 6 commits them all at once. The parent (the agent reading this file) owns the branch lifecycle: step 1 isolates the run, and every later git, branch, and PR action goes through `gaia wiki chain`, with no manual `git commit`, `gh pr`, or other branch logic.
+The stages commit nothing. Every commit, push and pull request goes through `gaia wiki chain`, never through `git commit` or `gh pr` by hand.
 
-1. **Isolate, then begin.** Mint the run's branch name and carry it as `<WIKI_BRANCH>`:
+1. **Isolate.** Take the branch name:
 
    ```bash
    bash .gaia/scripts/branch-name-lib.sh name wiki
    ```
 
-   Read `.claude/skills/gaia/references/isolation.md` and apply it now, with `{{SUBJECT}}` = "this wiki run", `{{WORKER}}` = "the run", `{{OWNER}}` = "this wiki run", `{{SIBLING}}` = "another task", passing `<WIKI_BRANCH>` as the branch name. Carry `RESOLVED_MODE`, `RESOLVED_ROOT` and `<WIKI_BRANCH>` to steps 7 and 8; every stage below runs in `RESOLVED_ROOT`. Then run `.gaia/cli/gaia wiki chain begin`, which refuses `main`/`master`, so a run whose isolation did not take stops before any stage edits. If `chain begin` exits non-zero, stop the run: run no stage, make no commit, and surface its error output to the user.
+   Then Read `.claude/skills/gaia/references/isolation.md` and apply it with that name as the branch, `{{SUBJECT}}` = "this wiki run", `{{WORKER}}` = "the run", `{{OWNER}}` = "this wiki run" and `{{SIBLING}}` = "another task". Remember `RESOLVED_MODE` and `RESOLVED_ROOT`: everything up to step 7 runs in `RESOLVED_ROOT`. Then run `.gaia/cli/gaia wiki chain begin`. When it fails, show its error and end the run.
 
-2. **Sync.** Run the "Sync" section below. Capture the final summary. Sync's edits, including the advanced `wiki/.state.json`, stay uncommitted for step 6.
+2. **Sync**, by `## Sync`.
 
-3. **Branch on sync's outcome.** Sync's summary ends with the line `SYNC_COMPLETE: true` on every normal path, including drift=0 and the `suggested_base` recovery path. The line is **absent** on the state-init path, the fallback re-anchor path, a cancelled run, and every interruption and abort `references/wiki/sync.md`'s Failure modes section lists, all of which leave the wiki in a known-incomplete state. No other condition decides whether consolidate runs.
-   - **Line present**: run consolidate (step 4), then lint (step 5), then commit (step 6), finish (step 7), and land (step 8).
-   - **Line absent, `SYNC_PARTIAL: true` present** (the state-init path, the fallback re-anchor path, a mid-sync interruption): skip consolidate and lint, then commit (step 6) what sync left, finish (step 7), land per step 8 when finish opened a PR, and surface the exceptional state.
-   - **Both lines absent** (a cancelled run, the fabrication-guard abort, a corrupt state file): skip consolidate, lint, **and the commit**, then run finish (step 7) and surface the exceptional state. Never commit here: committing would land the very sync the fabrication guard refused. With no commit, `chain finish` reports a clean empty branch (step 7 releases it), or leaves a dirty tree in place for the maintainer.
+3. **Read how sync ended.** Only these lines in its summary decide what comes next:
+   - `SYNC_COMPLETE: true`: go on with step 4.
+   - `SYNC_PARTIAL: true`: skip steps 4 and 5. Do steps 6 to 8, and tell the user what sync said.
+   - Neither: skip steps 4, 5 and 6, and never commit: sync was cancelled, or its result cannot be trusted. Do step 7, and tell the user what sync said.
 
-4. **Consolidate.** Run the "Consolidate" section below. Its applied edits and advanced state stay uncommitted for step 6.
+4. **Consolidate**, by `## Consolidate`.
 
-5. **Lint.** Run the "Lint" section below, both stages. Lint runs after consolidate because consolidate may move, rename, or archive pages and lint's orphan/dead-link/broken-wikilink/drift checks need the true post-state. Its fixes and final report stay uncommitted for step 6.
+5. **Lint**, by `## Lint`.
 
-6. **Commit.** Run `.gaia/cli/gaia wiki chain commit`. It commits every stage's `wiki/` edits as one commit with the subject `wiki: <YYYY-MM-DD> <HH:MM> UTC`, which the CLI mints from the branch's timestamp (from the clock on an in-place run); pass no label. It is a no-op when no stage changed anything. Lint's fixes land in this commit, before `finish`, not on the PR `finish` opens: a push after `finish` moves the PR's head off the sha `finish` stamps, and a queued auto-merge then waits on a `GAIA-Audit` status that never arrives.
+6. **Commit.** `.gaia/cli/gaia wiki chain commit`, with no label. It does nothing when no stage changed anything. When it fails, show its message and end the run. When it refused because of changes outside the wiki, tell the user to commit or stash those and run `/gaia-wiki` again.
 
-7. **Finish.** Run `.gaia/cli/gaia wiki chain finish`. On the wiki branch it pushes and opens ONE PR titled with the commit's subject, then stops with a non-zero exit and `PR review: no review record for PR #<N>.` until the PR review is complete. That stop is not a run end: run the PR review per `.claude/skills/gaia/references/pr-review.md` (a fix finding on any `wiki/` path stops `needs-human` for a human repair; one on a page an instruction file names also needs `gaia audit run` after that repair), then run `.gaia/cli/gaia wiki chain finish` again. The second run reuses the open PR, posts the out-of-scope `GAIA-Audit` stamp unless the PR edits a wiki page an instruction file names, keeping a `GAIA-Audit` success the head already carries, and queues auto-merge (any stamp not posted, such as another `GAIA-Audit` state or a failed status lookup, instead prints a `stamp not posted` line naming the next step, queues nothing and exits non-zero), then stays on the branch and prints `chain finish: opened PR #<N> for <branch>; auto-merge queued, merge not yet confirmed`. That line means the PR is open, not merged: the run is not done, so go on to step 8. If the run produced no commit, it leaves a dirty tree in place (step 3), or, on a clean tree, drops the empty branch and returns to base under `feature-branch`, or under `worktree` reports `nothing to land` and leaves the tree to you: release it per isolation.md's `## Releasing an isolation that holds nothing`. In those cases no PR was opened, so the run ends here: relay the summary, naming a kept dirty tree's path and branch. Any other non-zero exit also ends the run: relay its stderr, which names the next step. (Run ends here; see `## Cost record (run end)`.)
+7. **Finish.** `.gaia/cli/gaia wiki chain finish` pushes and opens the pull request. What it prints decides:
+   - `PR review: no review record for PR #<N>.`, with a non-zero exit: expected the first time. Do the review in `.claude/skills/gaia/references/pr-review.md`, then run `chain finish` again. When the review ends in `needs-human`, stop there for the user; once a page that an instruction file names is repaired, the pull request also needs `gaia audit run`.
+   - `chain finish: opened PR #<N> for <branch>; auto-merge queued, merge not yet confirmed`: go on with step 8. Nothing has merged yet. Push nothing more to the branch, except a conflict repair that step 8 sends you to.
+   - Any other line with a zero exit: no pull request was opened, and the run ends. On `nothing to land` in a worktree, release it by isolation.md's `## Releasing an isolation that holds nothing`. When it left uncommitted changes or commits in place, tell the user their path and branch.
+   - Any other failure: show its error, which names the next step, and end the run.
 
-8. **Merge and clean up.** The wiki PR lands like every other GAIA PR, through `.claude/skills/gaia/references/work-lifecycle.md`. The stamp in step 7 is this skill's audit, so the lifecycle's `## 6. Audit` does not run, and the merge is already queued, so nothing here re-merges. Run the merge wait from `## 7. Merge (when asked)` on the PR number `finish` printed (when it printed no number, read it with `gh pr view <branch> --json number --jq .number`), passing `--attempts 30`. Run it as a background Bash command and act on its verdict when it exits. A full CI run on the merge outlasts the default bound, and the wait returns the moment it reads `MERGED`, so a high ceiling costs nothing on a fast repository. Act on the verdict:
-   - **`MERGED`**: clean up per `## 8. Cleanup`, with `<branch-name>` = `<WIKI_BRANCH>`: `### Worktree entered by name in this session` under `RESOLVED_MODE=worktree`, `### Feature branch` under `feature-branch`. Then, from the main checkout (the clone's primary working directory, on any branch), run `.gaia/cli/gaia wiki chain refresh-nudge`, which writes the main checkout's new drift into the statusline cache so the `/gaia-wiki` nudge clears now rather than on a later background refresh. Report the merged PR URL and that the nudge was refreshed. The run is complete. (Run ends here; see `## Cost record (run end)`.)
-   - **Any other verdict, or the exit-2 refusal**: the run is **not** complete. Report the PR URL and the verdict, follow `wiki/concepts/PR Merge Workflow.md`'s arm for it, and leave the branch in place. Never report the wiki as landed. Under `feature-branch`, tell the user to check out the base branch once they are done with the queued PR: the session-start janitor reaps the wiki branch and fast-forwards base only when HEAD is off the wiki branch. Under `worktree`, name the worktree's path and branch, and the `## 8. Cleanup` arm that removes it once the PR merges. (Run ends here; see `## Cost record (run end)`.)
+8. **Wait for the merge and clean up.** Do not run the lifecycle's audit and do not merge: `chain finish` posted the audit status and queued the merge. Run this in the background, and act on its verdict when it ends:
 
-A `chain commit` that exits non-zero stops the run before `finish`: surface its message. For the non-wiki-changes refusal, tell the user to commit or stash the non-wiki changes, then rerun `/gaia-wiki`. For the protected-branch refusal, the run's isolation did not take: relay the CLI's own next step.
+   ```bash
+   bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 30
+   ```
 
-Sync, consolidate detection, and lint detection run only in their dispatched subagents; the parent runs only consolidate's apply loop and lint's fix loop.
-
-## Cost record (run end)
-
-`chain finish` records nothing, so the run's cost is recorded here, once the run has ended, and the record covers the step 8 merge wait. Every path that ends the run appends exactly one cost record immediately before its final printed line:
-
-- Step 1, a `chain begin` that exits non-zero.
-- Step 6, a `chain commit` that exits non-zero.
-- Step 7, a run that opened no PR (a kept dirty tree, a dropped empty branch, a worktree with nothing to land, in-place commits on a branch the run did not isolate), or a `chain finish` that exits non-zero for any reason but the missing PR review (that stop is not a run end).
-- Step 8, `MERGED` after `refresh-nudge`, any other verdict, or the merge wait's exit-2 refusal: pass-through.
-
-Apply the shared record recipe in `.claude/skills/gaia/references/cost-record.md` with `{{COMMAND}}` = `gaia-wiki`; the PR for `--pr` is the one step 8 waited on.
+   - **`MERGED`**: clean up by `## 8. Cleanup` in `.claude/skills/gaia/references/work-lifecycle.md`: `### Worktree entered by name in this session` for a worktree, `### Feature branch` for a feature branch. Then run `.gaia/cli/gaia wiki chain refresh-nudge` from the main checkout, and give the pull request's URL.
+   - **Anything else**: the wiki has not landed, so never say it has. Give the URL and the verdict, do what `wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup` says for it, and keep the branch. For a feature branch, tell the user to check out the base branch when they are done with the pull request; the next session start then removes the wiki branch. For a worktree, give its path and branch, and say that `## 8. Cleanup` removes it once the pull request has merged.
 
 ## Sync
 
-Dispatch a Sonnet subagent via `Agent`.
+First run `.gaia/cli/gaia wiki state --json` in `RESOLVED_ROOT`. When it has a `state_sha`, is `reachable` or has a `suggested_base`, and its `drift_count` is over 30, ask with `AskUserQuestion`, header `Wiki sync`: "The wiki is <N> commits behind HEAD. Reading them all can take a while and many tokens. Sync all of them?"
+- `Sync all <N> commits (Recommended)`: "Evaluate every commit; no drift is left behind."
+- `Sync the last 20 only`: "Evaluate the last 20 commits. The older ones are never evaluated."
+- `Cancel`: "Change nothing."
 
-Spawn:
+`Cancel` counts as neither line in step 3. With nobody to answer, do not ask: treat it as `Cancel`.
 
-- `subagent_type`: `"general-purpose"`
-- `model`: `"sonnet"`
-- `description`: `"Wiki sync"`
-- `prompt`: the string below (literal, no paraphrasing):
+Then dispatch a `general-purpose` agent, model `sonnet`, description `Wiki sync`:
 
-  > `You are running the GAIA wiki-sync workflow in a fresh context. Read .claude/skills/gaia/references/wiki/sync.md from the project root and execute the "Playbook" section (Steps 1–8) verbatim. Your working directory is the project root. Print only the final summary block from Step 8, ending with the SYNC_COMPLETE: true line when Step 8 emits it, or the SYNC_PARTIAL: true line when the playbook says to print it, no preamble, no recap, no narration of intermediate steps.`
+> You are running the GAIA wiki sync. Work in `<RESOLVED_ROOT>`. Read `.claude/skills/gaia/references/wiki/sync.md` there and follow it. Commits to evaluate: <all, or the last 20>. Reply only with the final summary it describes, its last line included.
 
-When the subagent returns, relay its final summary verbatim.
+Relay the summary word for word.
 
 ## Consolidate
 
-Two-stage. **Detection (Steps 1–3) runs in a Sonnet subagent** so the heavy page-index walk and frontmatter reads stay out of the parent. **Apply, state, and report (Steps 4–6) run in the parent** because Step 4 calls `AskUserQuestion` per finding, and `AskUserQuestion` is unavailable inside dispatched subagents.
+1. Dispatch a `general-purpose` agent, model `sonnet`, description `Wiki consolidate (detection)`:
 
-### Stage 1, detection subagent
+   > You are running the detection stage of the GAIA wiki consolidate. Work in `<RESOLVED_ROOT>`. Read `.claude/skills/gaia/references/wiki/consolidate.md` there and follow its `## Detect`, nothing after it. Reply only with the JSON it describes.
 
-Spawn:
-
-- `subagent_type`: `"general-purpose"`
-- `model`: `"sonnet"`
-- `description`: `"Wiki consolidate (detection)"`
-- `prompt`: the string below (literal):
-
-  > `You are running the detection stage of the GAIA wiki-consolidate workflow in a fresh context. Read .claude/skills/gaia/references/wiki/consolidate.md from the project root and execute Steps 1–3 of the "Playbook" section verbatim, then STOP. Do NOT execute Steps 4–6. Your working directory is the project root. After writing the report file in Step 3, return ONLY a JSON payload on stdout, no preamble, no narration:`
-  >
-  > ```json
-  > {
-  >   "report_path": "wiki/meta/consolidate-report.md",
-  >   "findings": [
-  >     {
-  >       "id": "<stable id, e.g. supersession-0, near-collision-2>",
-  >       "kind": "supersession" | "reversed" | "near_collision" | "subject_orphan",
-  >       "domain": "<domain>",
-  >       "label": "<short label suitable for a question>",
-  >       "canonical": { "path": "<rel path>", "title": "<title>", "slug": "<slug>" },
-  >       "other":     { "path": "<rel path>", "title": "<title>", "slug": "<slug>" },
-  >       "summary":   "<one-sentence summary of the apply action>"
-  >     }
-  >   ]
-  > }
-  > ```
-
-### Stage 2, parent loop
-
-After the subagent returns, the parent:
-
-1. Parses the `findings[]` payload.
-2. Iterates findings in order **supersession → reversed → near-collision → subject-orphan** (most-impactful first), surfacing each via `AskUserQuestion` per Step 4 of the playbook in `references/wiki/consolidate.md`.
-3. Applies the user's chosen action (Apply / Keep both / Skip) per the playbook's per-kind rules.
-4. Runs Step 5 (advance state) and Step 6 (report) directly; the commit is "The run" step 6.
-
-If any HIGH-severity supersession or reversed-decision finding is applied, surface it prominently (prefix the final summary line with `WIKI CONSOLIDATE:`).
+2. Read `.claude/skills/gaia/references/wiki/consolidate.md` and follow its `## Apply` in this conversation, with the findings that came back.
 
 ## Lint
 
-Two-stage, like consolidate. **Detection runs in a Haiku subagent** and writes the report. **Fixing runs in the parent** because it asks the user where a fix needs judgment, and `AskUserQuestion` is unavailable inside dispatched subagents. Both stages run every time.
+1. Dispatch a `general-purpose` agent, model `haiku`, description `Wiki lint`:
 
-### Stage 1, detection subagent
+   > You are running the GAIA wiki lint. Work in `<RESOLVED_ROOT>`. Read `.claude/skills/gaia/references/wiki/lint.md` there and follow it. Fix nothing. Reply only with the report path and the summary lines it describes.
 
-Dispatch a Haiku subagent via `Agent` to run the playbook in `references/wiki/lint.md`.
+   Relay its summary lines word for word.
 
-Spawn:
+2. Read `.claude/skills/gaia/references/wiki/lint-fix.md` and follow it in this conversation, then relay its summary.
 
-- `subagent_type`: `"general-purpose"`
-- `model`: `"haiku"`
-- `description`: `"Wiki lint"`
-- `prompt`: the string below (literal):
+## Cost record (run end)
 
-  > `You are running the GAIA wiki-lint workflow in a fresh context. Read .claude/skills/gaia/references/wiki/lint.md from the project root and execute the "Playbook" section (Steps 1–9) verbatim. Your working directory is the project root. Return only the report path and the one-line summary required by Step 9: no recap of the report contents.`
-
-When the subagent returns, relay its summary and every prefixed line its Step 9 prints (`WIKI DRIFT:` and the rest), verbatim.
-
-### Stage 2, parent fix loop
-
-Read `.claude/skills/gaia/references/wiki/lint-fix.md` and run it in this conversation, then relay its summary line. It fixes each finding, asks only where a fix needs judgment, files the instruction-file findings that cannot ride a wiki branch as tech-debt, and re-dispatches stage 1 so the final report describes the fixed wiki.
+Every ending of a run, an error or a stop included, writes one record just before its last printed line: follow `.claude/skills/gaia/references/cost-record.md` with `{{COMMAND}}` = `gaia-wiki`. The number for `--pr` is the one step 8 waited on.

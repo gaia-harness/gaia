@@ -68147,7 +68147,7 @@ var asPercent = (rate) => `${Math.round(rate * 100)}%`;
 var warnIfInert = (health) => {
   if (!health.inert) return;
   process.stderr.write(
-    `commit-classify: ${health.deferred} of ${health.evaluated} commits (${asPercent(health.deferral_rate)}) reached a fail-open default, above the ${asPercent(health.threshold)} threshold. The rule table has likely stopped matching the subjects this repo writes; the first pass is not filtering and Step 4 will deep-read nearly the whole range.
+    `commit-classify: ${health.deferred} of ${health.evaluated} commits (${asPercent(health.deferral_rate)}) reached a fail-open default, above the ${asPercent(health.threshold)} threshold. The rule table has likely stopped matching the subjects this repo writes; the first pass is not filtering and the sync will deep-read nearly the whole range.
 `
   );
 };
