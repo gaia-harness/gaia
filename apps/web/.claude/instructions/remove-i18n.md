@@ -77,7 +77,7 @@ headers.append('Set-Cookie', await languageCookie.serialize(language));
 headers.set('Vary', 'Cookie');
 ```
 
-Drop `language` from the loader's returned data object.
+Drop `context` from the loader's parameters, where nothing uses it now, and `language` from its returned data object.
 
 In the `App` component, delete:
 
@@ -103,8 +103,8 @@ lang={i18n.language}
 with:
 
 ```tsx
-dir = 'ltr';
-lang = 'en';
+dir="ltr"
+lang="en"
 ```
 
 ### B2. `apps/web/app/entry.client.tsx`
