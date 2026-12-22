@@ -688,6 +688,13 @@ EOF
   expect allow 'git status; jq .x -e data.json'
   expect fall 'git status; jq .x -e /etc/hosts'
   expect fall 'git status; jq /etc/hosts -f data.json'
+  expect allow 'git status; jq -e .x data.json'
+  expect fall 'git status; jq -e .x /etc/hosts'
+  # The word after -e is still the filter, so its environment check applies.
+  expect fall 'git status; jq -e env data.json'
+  expect allow 'git status; jq .x data.json -e data.json'
+  expect fall 'git status; jq .x data.json -e /etc/hosts'
+  expect fall 'git status; jq .x /etc/hosts -e data.json'
 }
 
 # bats test_tags=protected

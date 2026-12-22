@@ -165,6 +165,7 @@ describe('verdictDetail', () => {
     ['REFUTED', 'REFUTED`**: guarded', 'guarded'],
     ['REFUTED', 'REFUTED**`: guarded', 'guarded'],
     ['REFUTED', 'REFUTED - guarded', 'guarded'],
+    ['REFUTED', 'REFUTED -guard', '-guard'],
     ['REFUTED', 'REFUTED `.gaia/x.sh:3` is wrong', '`.gaia/x.sh:3` is wrong'],
     ['REFUTED', 'REFUTED: `.gaia/x.sh:3` is wrong', '`.gaia/x.sh:3` is wrong'],
     ['REFUTED', 'REFUTED .gaia/x.sh:3 is wrong', '.gaia/x.sh:3 is wrong'],
