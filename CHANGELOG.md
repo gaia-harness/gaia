@@ -60,6 +60,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
+- **The scaffolding commands run on your session's model:** `/new-component`, `/new-hook`, `/new-route` and `/new-service` no longer switch the whole turn to Haiku when you type them. `new-hook` also has a description that makes Claude use it whenever components share state or a browser event, so the hook gets its test file (#4426)
 - **`/gaia-react-perf` finds the root cause, and Claude uses it for plain requests:** its instructions are now one short file. Claude reaches for the skill on any question about re-renders instead of guessing from the code, and it lints the component it measured, so a component the React Compiler skipped is reported as the cause. A profile no longer builds Storybook first (#4423)
 - **The dismiss question in `/update-deps` recommends keeping the alert open:** when it asks about an advisory with no patch, `Keep it open` now comes first and is the recommended choice.
 - **The sample form teaches the form patterns, and the form instructions are nine lines:** the sample form now has a list with add and remove buttons and a hint on each group, and pressing Enter in it submits the form. Claude copies it when it writes a form, and it shows the `type="submit"` an add button needs, without which a click did nothing. What the form instructions repeated from it is gone (#4418)
