@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import reactRouterConfig from '../react-router.config';
+import vitestConfig from '../vitest.config.ts';
 
 // The browser loads the MSW mock modules through a dynamic import in
 // entry.client, after Vite's startup dependency scan. A package one of them
@@ -144,22 +145,36 @@ const collectPackageImports = (roots: string[]): Map<string, string> => {
   return firstImporterBySpecifier;
 };
 
+const listMissing = (include: string[], roots: string[]): string[] => {
+  const firstImporterBySpecifier = collectPackageImports(roots);
+
+  expect(include.length).toBeGreaterThan(0);
+  expect(firstImporterBySpecifier.size).toBeGreaterThan(0);
+
+  return [...firstImporterBySpecifier]
+    .filter(([specifier]) => !include.includes(specifier))
+    .map(([specifier, file]) => `${specifier} (imported by ${file})`);
+};
+
 describe('Vite dependency pre-bundling', () => {
-  test('every package the browser-loaded mock modules import is pre-bundled', () => {
-    const include = readViteConfigList('include');
-    const firstImporterBySpecifier = collectPackageImports([
-      forwardHandlerPath,
-      ...listSourceFiles(mocksRoot),
-    ]);
+  test('every package the mock modules import is pre-bundled for the dev server', () => {
+    expect(
+      listMissing(readViteConfigList('include'), [
+        forwardHandlerPath,
+        ...listSourceFiles(mocksRoot),
+      ])
+    ).toEqual([]);
+  });
 
-    expect(include.length).toBeGreaterThan(0);
-    expect(firstImporterBySpecifier.size).toBeGreaterThan(0);
+  // The browser project loads the mock modules through test/worker.ts. Its
+  // dependency cache outlives a run, so a package only a new service's mocks
+  // import would reload the page under the first run after the service is added.
+  test('every package the mock modules import is pre-bundled for the browser tests', () => {
+    const include = vitestConfig.optimizeDeps?.include ?? [];
 
-    const missing = [...firstImporterBySpecifier]
-      .filter(([specifier]) => !include.includes(specifier))
-      .map(([specifier, file]) => `${specifier} (imported by ${file})`);
-
-    expect(missing).toEqual([]);
+    expect(listMissing(include, listSourceFiles(mocksRoot))).toEqual([]);
+    // No mock module imports these until the first service is scaffolded.
+    expect(include).toEqual(expect.arrayContaining(['@msw/data', 'zod']));
   });
 
   // Without the flag React Router gives Vite no scan entries, so Vite finds the
