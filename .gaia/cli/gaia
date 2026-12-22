@@ -58721,13 +58721,14 @@ var GITHUB_HOST = "github.com";
 var GITHUB_SSH_HOSTS = /* @__PURE__ */ new Set([GITHUB_HOST, "ssh.github.com"]);
 var SSH_LOOKUP_TIMEOUT_MS = 2e3;
 var HTTP_URL_RE = /^https?:/iu;
+var USER_RE = /^(?:ssh:\/\/)?([^/:@]+)@/u;
 var PORT_RE = /:\d+$/u;
 var HOSTNAME_LINE_RE = /^hostname (\S+)$/mu;
 var isGithubSshHost = (host) => GITHUB_SSH_HOSTS.has(host.toLowerCase());
-var lookUpSshHostname = (host) => {
-  if (host.startsWith("-")) return null;
+var lookUpSshHostname = (destination) => {
+  if (destination.startsWith("-")) return null;
   try {
-    const config2 = execFileSync4("ssh", ["-G", "--", host], {
+    const config2 = execFileSync4("ssh", ["-G", "--", destination], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       timeout: SSH_LOOKUP_TIMEOUT_MS
@@ -58744,7 +58745,10 @@ var resolveRemoteHost = ({
   if (host === GITHUB_HOST || HTTP_URL_RE.test(url2)) return host;
   const bareHost = host.replace(PORT_RE, "");
   if (isGithubSshHost(bareHost)) return GITHUB_HOST;
-  const hostname3 = lookUpSshHostname(bareHost);
+  const user = USER_RE.exec(url2)?.[1];
+  const hostname3 = lookUpSshHostname(
+    user === void 0 ? bareHost : `${user}@${bareHost}`
+  );
   return hostname3 !== null && isGithubSshHost(hostname3) ? GITHUB_HOST : host;
 };
 

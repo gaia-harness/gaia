@@ -1,5 +1,5 @@
 /**
- * The host an origin remote really points at, for a caller that compares it
+ * Whether an origin remote reaches GitHub, for a caller that compares its host
  * with github.com. An SSH alias (`git@github-work:owner/repo`) names an entry
  * in the user's ssh config, so only ssh can say that it means GitHub.
  */
@@ -14,6 +14,7 @@ const GITHUB_SSH_HOSTS = new Set([GITHUB_HOST, 'ssh.github.com']);
 const SSH_LOOKUP_TIMEOUT_MS = 2000;
 
 const HTTP_URL_RE = /^https?:/iu;
+const USER_RE = /^(?:ssh:\/\/)?([^/:@]+)@/u;
 const PORT_RE = /:\d+$/u;
 const HOSTNAME_LINE_RE = /^hostname (\S+)$/mu;
 
@@ -21,15 +22,18 @@ const isGithubSshHost = (host: string): boolean =>
   GITHUB_SSH_HOSTS.has(host.toLowerCase());
 
 /**
- * The hostname ssh would connect to for `host`, read from ssh's own config
- * dump with no connection made. `null` when ssh is missing, fails or times out.
+ * The hostname ssh would connect to for `destination` (`user@host` or `host`),
+ * read from ssh's own config dump with no connection made. `null` when ssh is
+ * missing, fails or times out. An alias that only `core.sshCommand` or
+ * `GIT_SSH_COMMAND` can resolve stays unresolved: following one would run a
+ * shell string from config.
  */
-const lookUpSshHostname = (host: string): null | string => {
+const lookUpSshHostname = (destination: string): null | string => {
   // ssh would read it as an option.
-  if (host.startsWith('-')) return null;
+  if (destination.startsWith('-')) return null;
 
   try {
-    const config = execFileSync('ssh', ['-G', '--', host], {
+    const config = execFileSync('ssh', ['-G', '--', destination], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: SSH_LOOKUP_TIMEOUT_MS,
@@ -55,7 +59,11 @@ export const resolveRemoteHost = ({
 
   if (isGithubSshHost(bareHost)) return GITHUB_HOST;
 
-  const hostname = lookUpSshHostname(bareHost);
+  // The user decides which `Match user` rules apply, as it does for git.
+  const user = USER_RE.exec(url)?.[1];
+  const hostname = lookUpSshHostname(
+    user === undefined ? bareHost : `${user}@${bareHost}`
+  );
 
   return hostname !== null && isGithubSshHost(hostname) ? GITHUB_HOST : host;
 };

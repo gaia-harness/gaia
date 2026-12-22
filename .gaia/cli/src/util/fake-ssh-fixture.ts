@@ -13,15 +13,15 @@ export type FakeSsh = {
   cleanup: () => void;
 };
 
-/** `hostnames` maps a host to what `ssh -G` prints for it; any other host fails. */
+/** `hostnames` maps a destination to what `ssh -G` prints for it; any other fails. */
 export const installFakeSsh = (
   hostnames: Readonly<Record<string, string>>
 ): FakeSsh => {
   const directory = mkdtempSync(path.join(tmpdir(), 'gaia-fake-ssh-'));
   const callsPath = path.join(directory, 'calls');
   const arms = Object.entries(hostnames).map(
-    ([host, hostname]) =>
-      String.raw`  ${host}) printf 'user git\nhostname ${hostname}\nport 22\n' ;;`
+    ([destination, hostname]) =>
+      String.raw`  ${destination}) printf 'user git\nhostname ${hostname}\nport 22\n' ;;`
   );
 
   writeFileSync(

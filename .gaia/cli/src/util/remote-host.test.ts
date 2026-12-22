@@ -18,10 +18,10 @@ describe('resolveRemoteHost', () => {
 
   beforeEach(() => {
     ssh = installFakeSsh({
-      'github-443': 'ssh.github.com',
-      'github-upper': 'GitHub.com',
-      'github-work': 'github.com',
-      'gitlab-work': 'gitlab.com',
+      'git@github-443': 'ssh.github.com',
+      'git@github-upper': 'GitHub.com',
+      'git@github-work': 'github.com',
+      'git@gitlab-work': 'gitlab.com',
     });
   });
 
@@ -67,16 +67,32 @@ describe('resolveRemoteHost', () => {
   test.each([
     ['an https URL', 'https://github-work/acme/app.git', 'github-work'],
     ['github.com itself', 'git@github.com:acme/app.git', 'github.com'],
-    ['a host that reads as an option', 'git@-oX=y:acme/app.git', '-oX=y'],
+    ['a host that reads as an option', 'ssh://-oX=y/acme/app.git', '-oX=y'],
   ])('%s is never looked up', (_name, url, expected) => {
     expect(hostOf(url)).toBe(expected);
     expect(existsSync(ssh.callsPath)).toBe(false);
   });
 
-  test('passes the host after the end of the options, without its port', () => {
-    hostOf('ssh://git@github-work:22/acme/app.git');
+  test.each([
+    [
+      'the user and the host, without the port',
+      'ssh://git@github-work:22/acme/app.git',
+      '-G -- git@github-work\n',
+    ],
+    [
+      'the user of an scp-style remote',
+      'org-1@github-work:acme/app.git',
+      '-G -- org-1@github-work\n',
+    ],
+    [
+      'the bare host when the URL names no user',
+      'ssh://github-work/acme/app.git',
+      '-G -- github-work\n',
+    ],
+  ])('asks ssh about %s', (_name, url, expected) => {
+    hostOf(url);
 
-    expect(readFileSync(ssh.callsPath, 'utf8')).toBe('-G -- github-work\n');
+    expect(readFileSync(ssh.callsPath, 'utf8')).toBe(expected);
   });
 
   test('keeps the host when ssh is not installed', () => {

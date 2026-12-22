@@ -73,7 +73,7 @@ describe('setup detect-remote', () => {
   });
 
   test('reports github.com for an SSH alias that reaches GitHub', () => {
-    const ssh = installFakeSsh({'github-work': 'github.com'});
+    const ssh = installFakeSsh({'git@github-work': 'github.com'});
     execFileSync(
       'git',
       ['remote', 'add', 'origin', 'git@github-work:foo/bar.git'],

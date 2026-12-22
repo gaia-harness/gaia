@@ -829,7 +829,7 @@ describe('advisories: owner and repo come from origin', () => {
   });
 
   test('an SSH alias for GitHub reads the alerts of the repository it names', async () => {
-    const ssh = installFakeSsh({'github-work': 'github.com'});
+    const ssh = installFakeSsh({'git@github-work': 'github.com'});
     execFileSync(
       'git',
       ['remote', 'add', 'origin', 'git@github-work:acme/widgets.git'],
