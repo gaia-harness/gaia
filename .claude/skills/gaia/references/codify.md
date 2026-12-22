@@ -406,7 +406,7 @@ bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
 **Ask the merge question** via `AskUserQuestion`, after the audit has cleared (or the diff was out of audit scope) and the check watch ended without a failing check. A candidate the human deferred is no reason to withhold the merge: the PR carries what they approved and declined.
 
 - **header:** `"Merge codify PR?"`
-- **question:** `"PR #<N> is ready to merge. Merge it now, or leave it open for review?"`
+- **question:** `"Merge PR #<N> now, or leave it open for review?"`
 - **options (this exact order):**
   1. `{ label: "Merge", description: "Squash-merge PR #<N> now and clean up the branch." }`
   2. `{ label: "Leave open", description: "Keep the PR open; you merge it after review." }`
