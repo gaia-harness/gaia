@@ -48,7 +48,8 @@ export const createKyCalleeTest = ({ts, sourceFile, sourceName}) => {
   ]);
 
   // Wrappers that change an expression's type or grouping, never its value. Only
-  // the Ky lookup sees through them: condition 3's root walk stops at them.
+  // the Ky lookup sees through them: `rootIdentifierName` in
+  // `classify-determinism.mjs` stops at them.
   const isValueWrapper = (expr) =>
     ts.isAsExpression(expr) ||
     ts.isSatisfiesExpression(expr) ||
