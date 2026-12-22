@@ -90,7 +90,7 @@ if [ -n "$RETIRED_ADDS" ]; then
   exit 1
 fi
 
-# Guard: exactly one react-doctor config may exist per package. react-doctor
+# Guard: at most one react-doctor config may exist per package. react-doctor
 # resolves the highest-precedence file and silently ignores the rest, so a stray
 # duplicate (e.g. doctor.config.json beside doctor.config.ts) shadows the
 # canonical config without warning. Fail fast rather than ship a shadowed config.

@@ -40,21 +40,21 @@ A default-parameter or class-field initializer evaluates per call or per instant
 
 ### Condition 3: hook call-surface rule (applies only to `use*` files)
 
-A hook is EMERGENT if it calls a react-router runtime hook (`useFetchers` / `useRouteLoaderData` / `useNavigate` / …) or a DOM-layout API (`getBoundingClientRect` / `ResizeObserver` / `IntersectionObserver` / a resize-or-scroll subscription). Otherwise it is STRICT (`useState` / `useReducer` / `useMemo` / `useCallback`, timers behind fake timers, discrete DOM APIs such as `matchMedia`).
+A hook is EMERGENT if it calls a react-router runtime hook (`useFetchers` / `useRouteLoaderData` / `useNavigate` / …) or a DOM-layout API (`getBoundingClientRect` / `ResizeObserver` / `IntersectionObserver` / a resize-or-scroll subscription), or a method on a DOM host that the [allowlist](#versioned-dom-api-allowlist) does not list. Otherwise it is STRICT (`useState` / `useReducer` / `useMemo` / `useCallback`, timers behind fake timers, discrete DOM APIs such as `matchMedia`).
 
 Condition 3 is **whole-hook by design**: one emergent call routes the entire hook EMERGENT. Over-loose on a mixed hook is the intended trade, not a gap, the alternative is splitting a hook's call surface, which the file-granular mechanism cannot do.
 
 ### Condition 4: no public async I/O export
 
-No public (exported) async export wrapping real I/O: `fetch`, a Ky client call, or `setTimeout`-used-as-sleep. Condition 4 applies to every file, so a separate async export doing I/O beside a hook classifies the file EMERGENT; the hook export itself is judged by its call surface under condition 3.
+No public (exported) async export wrapping real I/O: `fetch`, a Ky client call, or `setTimeout`-used-as-sleep. Condition 4 applies to every candidate file, so a separate async export doing I/O beside a hook classifies the file EMERGENT; the hook export itself is judged by its call surface under condition 3. The check sees only an `export` on the function's own declaration: one exported through `export {load}`, `export default load` or `export default async () => ...` is not seen.
 
-The **`setTimeout` reconciling principle**: `setTimeout` is STRICT when timing is the unit under test and fake timers make it deterministic; it is EMERGENT when it models real elapsed I/O. A public async export that schedules `setTimeout` inside a returned or awaited Promise models elapsed time and is EMERGENT.
+The **`setTimeout` reconciling principle**: `setTimeout` is STRICT when timing is the unit under test and fake timers make it deterministic; it is EMERGENT when it models real elapsed I/O. Any bare `setTimeout(...)` call in an export the check sees counts as a sleep and is EMERGENT.
 
 ## Versioned DOM-API allowlist
 
-The strict/emergent split for DOM APIs is an enumerable allowlist, not an inferable property. `matchMedia` and timers (deterministic behind fake timers) are STRICT; layout, observer, and router-runtime APIs are EMERGENT. **An unknown DOM API classifies EMERGENT** until the allowlist is updated.
+The strict/emergent split for DOM APIs is an enumerable allowlist, not an inferable property. `matchMedia` and timers (deterministic behind fake timers) are STRICT; layout, observer, and router-runtime APIs are EMERGENT.
 
-The allowlist is a constant in the classifier with a version marker (`DOM_ALLOWLIST_VERSION`). The marker bumps whenever an entry is added or moved between buckets, so a consumer can pin against a known allowlist. A DOM-host receiver (`navigator`, `document`, `window`, `globalThis`, `screen`) calling a method absent from the allowlist is treated as an unknown DOM API and classifies the hook EMERGENT.
+The allowlist is a constant in the classifier with a version marker (`DOM_ALLOWLIST_VERSION`). The marker bumps whenever an entry is added or moved between buckets, so a consumer can pin against a known allowlist. A DOM-host receiver (`navigator`, `document`, `window`, `globalThis`, `screen`) calling a method absent from the allowlist is treated as an unknown DOM API and **classifies the hook EMERGENT** until the allowlist is updated; an unlisted bare call, or one on any other receiver, is not flagged.
 
 ## Story files are emergent
 

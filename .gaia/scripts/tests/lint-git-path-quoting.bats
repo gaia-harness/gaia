@@ -3,12 +3,11 @@
 # an executed `git diff --name-only` or `git ls-files` which omits `-z`, so
 # git's default `core.quotePath` cannot C-quote a path the caller then parses.
 #
-# Two jobs, the same pair the sibling array-guard suite carries: prove the
-# detector fires on a known-bad fixture in each file type the guard's two
-# discoveries reach, and stays quiet on every
-# legitimate shape (a `-z` call, a comment, a markdown code span, unfenced
-# markdown prose, a string constant, an untracked file), and assert the real
-# scanned tree is clean so a regression fails CI.
+# Prove the detector fires on a known-bad fixture in each file type the guard's
+# two discoveries reach, and stays quiet on every legitimate shape (a `-z` call,
+# a comment, a markdown code span, unfenced markdown prose, a string constant,
+# an untracked file). The real tree is scanned by .gaia/tests/shell-lint.sh, not
+# here.
 #
 # Two groups of tests are load-bearing beyond coverage, and both exist because a
 # guard that has never been shown to red against a real historical instance has

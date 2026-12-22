@@ -10,13 +10,13 @@
 # is armed, where the assignment takes the substitution's status and the shell
 # has already exited by the time the read would run.
 #
-# Three jobs. Prove the detector fires on the class, on both surfaces and
-# through every spelling the shape takes; prove it stays quiet on the legitimate
+# Two jobs. Prove the detector fires on the class, on both surfaces and
+# through every spelling the shape takes; and prove it stays quiet on the legitimate
 # shapes, which for this gate is the load-bearing half, because the repair its
 # own hint text advertises, the `local` form shellcheck already owns, the
 # deferred `trap` capture, and every script that simply never arms errexit are
-# all things a naive detector reds on; and assert the real scanned tree is clean
-# so a regression fails CI.
+# all things a naive detector reds on. The real tree is scanned by
+# .gaia/tests/shell-lint.sh, not here.
 #
 # One test is load-bearing beyond coverage. A gate written for a class must red
 # against that class's historical form, or it asserts nothing about the class it

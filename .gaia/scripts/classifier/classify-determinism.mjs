@@ -500,12 +500,12 @@ const kyClientNames = () => {
 
 // --- Condition 4: no public async I/O export ----------------------------------
 //
-// A public (exported) async function/arrow whose body reaches a real I/O
-// primitive: fetch, a Ky client call, or setTimeout-used-as-sleep (a setTimeout
-// scheduled inside a returned/awaited Promise to model elapsed time). The
-// setTimeout reconciling principle: STRICT when timing is the unit under test
-// and fake timers make it deterministic; EMERGENT when it models real elapsed
-// I/O, which a public async sleep export does.
+// An async function or arrow with `export` on its own declaration, other than a
+// hook, whose body reaches a real I/O primitive: fetch, a Ky client call, or a
+// bare setTimeout call (any one in the body counts as a sleep that models
+// elapsed time). The setTimeout reconciling principle: STRICT when timing is the
+// unit under test and fake timers make it deterministic; EMERGENT when it models
+// real elapsed I/O, which a public async sleep export does.
 
 const checkAsyncIoExport = () => {
   const kyClients = kyClientNames();

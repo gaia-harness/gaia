@@ -17,7 +17,7 @@
 #   3. Last resort, when that cannot render → bare "Claude Code" label.
 #
 # Whatever the left side is, the right side always renders, and every render
-# also writes the session's context reading for the audit-loop bound hook (see
+# also writes the session's context reading for the context checkpoint hook (see
 # context-reading.sh) and writes the payload's usage windows to its own
 # session's rate-limit reading, and GAIA's left side displays the windows the
 # writer returns (see rate-limits-reading.sh).
@@ -133,7 +133,7 @@ if command -v gaia_is_linked_worktree >/dev/null 2>&1; then
 fi
 
 # ---------- Context reading (written on every render) ----------
-# The audit-loop bound hook reads the main session's context from a file only
+# The context checkpoint hook reads the main session's context from a file only
 # this script can produce, so the write comes first: before the left side,
 # before any early exit, and regardless of IS_WORKTREE, GAIA_STATUSLINE_NESTED
 # or the right side's setup-gaia gating. A sibling that is absent (an older checkout)

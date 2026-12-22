@@ -1,14 +1,13 @@
 # shellcheck shell=bash
 #
 # Shared context threshold lib. The ONE tracked place the context checkpoint
-# line, the statusline bands and the unit round count are defined; the
-# statusline and the checkpoint hooks both source it, so the
-# bar color and the checkpoint can never disagree.
+# line and the statusline bands are defined; the statusline and the checkpoint
+# hooks both source it, so the bar color and the checkpoint can never disagree.
 #
 # Owns: the compaction point (where Claude Code auto-compacts the session),
 # the checkpoint line (tokens capped by percent of the window and by the
 # compaction point), the yellow/red/fire/skull bands (and the at-or-past-red
-# predicate), K (rounds per unit), the freshness window for a context reading,
+# predicate), the freshness window for a context reading,
 # the per-session context file (path, write, read), and the per-session effort
 # reading beside it (path, write, read). The any-age reader and the session
 # save target live in context-any-age-lib.sh, which sources this.
@@ -81,8 +80,6 @@ GAIA_CONTEXT_BAND_STEP=25000
 GAIA_CONTEXT_BAND_STEP_DIVISOR=6
 # Where Claude Code looks for managed settings: macOS, then Linux.
 _GAIA_CONTEXT_MANAGED_SETTINGS_DIRECTORIES=("/Library/Application Support/ClaudeCode" "/etc/claude-code")
-# shellcheck disable=SC2034 # read by the bound hook and the evaluator that source this lib
-GAIA_CONTEXT_UNIT_ROUNDS=3
 # Yellow is a share of red so it always comes first: 5/6 of a 300,000 line
 # is 250,000.
 GAIA_CONTEXT_YELLOW_NUMERATOR=5

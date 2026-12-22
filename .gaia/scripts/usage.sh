@@ -4,9 +4,9 @@
 # Exit codes: readouts (pr, pr-branch, initiative, reconcile) exit 0 always,
 # a bad argument included. An error that a readout reports goes to stderr, with
 # nothing on stdout; for a missing or malformed PR number `pr-branch` reports
-# none. Writes exit 0 written (or nothing owed), 1 refused (a cycle, or
-# no ledger mutex available), 2 usage or grammar error, 75 lock timeout; every
-# non-zero write leaves both stores untouched. With jq absent every subcommand
+# none. Writes exit 0 written (or nothing owed), 1 refused (a cycle) or
+# failed (setup or the append), 2 usage or grammar error, 75 lock timeout; only
+# a failed append can leave a store partly written. With jq absent every subcommand
 # prints the inactive line and exits 0 before touching any file, except `record`,
 # `represented`, `handoff` and `join`, which exit 2 (usage-record-lib.sh and
 # usage-handoff-lib.sh own their exit codes).
@@ -184,7 +184,7 @@ _append() {
   case "$exit_status" in
     0) return 0 ;;
     75) _error "ledger lock timed out; nothing was written, rerun the command"; return 75 ;;
-    *) _error "no ledger mutex available; nothing was written"; return 1 ;;
+    *) _error "could not write the usage ledger"; return 1 ;;
   esac
 }
 

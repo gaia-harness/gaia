@@ -6,10 +6,10 @@
 # included, every shipped .gaia/scripts/**/*.sh, and the framework test bash
 # under .gaia/tests/**/*.sh.
 #
-# Two jobs: prove the detector fires on a known-bad fixture in each scanned tree
+# Prove the detector fires on a known-bad fixture in each scanned tree
 # (including a subdirectory of each recursive tree, so the walk is covered) and
 # stays quiet on each guarded form (offset-guard, count-guard, no-set-u,
-# comment), and assert the real scanned tree is clean so a regression fails CI.
+# comment). The real tree is scanned by .gaia/tests/shell-lint.sh, not here.
 #
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
 # The linter is invoked as `bash "$LINTER"` from a fixture cwd, matching

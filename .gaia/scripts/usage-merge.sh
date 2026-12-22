@@ -34,7 +34,8 @@
 # Branch resolution, first answer wins: the read's headRefName; the `pr:<N>`
 # edge recorded at `gh pr create` (through `usage.sh pr-branch`, never parsed
 # here); the current branch when the command named no PR. Normalization and
-# keying happen only inside usage.sh.
+# keying happen inside usage.sh, except for the rerun hint printed when the
+# render times out.
 #
 # A merge aimed at another repository prints no per-PR block, reads nothing,
 # and records nothing: the hook exits 0 before any `gh` call, flush, render,

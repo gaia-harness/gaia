@@ -13,7 +13,7 @@
 # three INGREDIENTS: substrings or
 # short windows that are cheap to match on one line (or a two-line window),
 # and that measurement against this repo's tracked source shows carry no
-# legitimate use anywhere outside the resolver itself.
+# legitimate use outside the exclusion set below.
 #
 #   1. `--git-common-dir`. The literal git flag both canonical resolvers
 #      hide behind (main-root-lib.sh in shell, main-root.ts in TypeScript).

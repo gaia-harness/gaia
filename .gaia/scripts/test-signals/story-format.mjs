@@ -1,6 +1,6 @@
-// The story-file format predicate every story reader shares: the test-signal
-// extractor parses `csf4`, sends `csf2` and `csf3` to the migration command
-// (exit 8) and refuses `unknown` (exit 7). The migration command's
+// The test-signal extractor's story-file format predicate. The extractor
+// parses `csf4`, sends `csf2` and `csf3` to the migration command (exit 8) and
+// refuses `unknown` (exit 7). The migration command's
 // classifyStoryFile implements the same clauses in the same order, so no file
 // is told to migrate by one and left alone by the other; quick-classify applies
 // only the csf4 clauses, as line patterns. Decided from the source text alone:

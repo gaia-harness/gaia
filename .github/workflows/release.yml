@@ -128,7 +128,7 @@ jobs:
       # script on every PR that touches the CLI. This is the last check before a
       # tarball publishes, so it stays here rather than relying on the PR lane
       # having run. Rationale lives in the script's docblock.
-      - name: Verify committed CLI binaries and templates are rebuilt from src
+      - name: Verify committed CLI bundles are rebuilt from src
         run: bash .gaia/scripts/verify-cli-bundle-fresh.sh
 
       - name: Stage release tree

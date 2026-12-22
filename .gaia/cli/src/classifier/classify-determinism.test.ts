@@ -334,7 +334,7 @@ describe('classify-determinism', () => {
         // surface, and a plain useState hook is STRICT.
         classification: 'strict',
         file: 'apps/web/app/utils/useCounter.ts',
-        name: 'routes a use* export under app/utils through condition 3, not 2/4',
+        name: 'judges a use* export under app/utils by its call surface',
         source:
           "import {useState} from 'react';\n" +
           'export const useCounter = () => {\n' +
