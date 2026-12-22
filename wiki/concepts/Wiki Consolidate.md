@@ -28,7 +28,7 @@ Sync writes each page correctly for its commit. Consolidate is the "are the comb
 3. **Near-collision slugs.** See `.claude/skills/gaia/references/wiki/consolidate.md` (2c. Near-collision slugs).
 4. **Subject-orphaned pages.** See `.claude/skills/gaia/references/wiki/consolidate.md` (2d. Subject-orphaned pages).
 
-Findings where the user previously selected "Keep both" are suppressed via `consolidation_ack` frontmatter on the canonical page.
+Findings where the user previously selected "Keep both", or "Confirm relevant" on a subject-orphan, are suppressed via `consolidation_ack` frontmatter on the canonical page.
 
 ## Execution model
 
@@ -50,7 +50,7 @@ The consolidate stage owns `last_consolidated_sha` and `last_consolidated_at` in
 
 ## When it runs
 
-Consolidate runs on every `/gaia-wiki` chain whose sync completes normally. A finding answered `Skip` resurfaces on the next run; `Keep both` is the only answer that suppresses it.
+Consolidate runs on every `/gaia-wiki` chain whose sync completes normally. A finding answered `Skip` resurfaces on the next run; `Keep both`, and `Confirm relevant` on a subject-orphan, are the only answers that suppress one.
 
 ## Pairs with
 

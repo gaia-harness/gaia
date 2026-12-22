@@ -13,7 +13,7 @@ tags: [module, pages]
 
 `apps/web/app/pages/` holds page-specific components, the UI that the thin route file in `apps/web/app/routes/` renders.
 
-This is **different** from `apps/web/app/components/`, which holds shared UI used across pages. The split is the load-bearing convention for [[Thin Routes]]: routes stay tiny (`loader`, `clientLoader`, `action`, `clientAction`, `HydrateFallback`, `meta`, and a one-line render), pages own all UI and every hook and are independently testable.
+This is **different** from `apps/web/app/components/`, which holds shared UI used across pages. The split is the load-bearing convention for [[Thin Routes]]: routes stay tiny (`loader`, `clientLoader`, `action`, `clientAction`, `HydrateFallback`, and a one-line render), pages own all UI and every hook and are independently testable.
 
 ## Folder convention
 

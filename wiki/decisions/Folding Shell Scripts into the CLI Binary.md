@@ -23,7 +23,7 @@ Can the roughly 109 shipped `.sh` files (hooks, `.gaia/scripts`, CI helpers, sta
 
 - **"Smaller manifest means simpler diffs" is false.** `.gaia/manifest.json` is a sentinel path: the update walk replaces it wholesale with the latest version's copy and never three-way-merges it (see [[Update Workflow]], "Sentinel paths" and Step 8). Its entry count has zero effect on merge complexity or on any adopter-facing diff. Shrinking it changes nothing an adopter experiences.
 - **"The binary already churns every release, so folding is free" is false.** esbuild is deterministic: unchanged source produces identical bytes. `.gaia/cli/gaia` has 8 distinct release builds across the 16 tags that carry it and changes in roughly 7 of 15 consecutive release windows (about half, not every release). In full maintainer history it is touched by 68 commits with 68 distinct blobs, so it is already a frequently rebuilt, opaque 1 MB blob in the maintainer git log. Folding every `.sh` in makes each hook or script edit rebuild that blob, pushing release churn toward 100% and adding to the maintainer commit churn. The maintainer diff gets larger and more opaque, not smaller.
-- **The fold is a delete, and delete is not silent.** An upstream deletion of a file the adopter still has asks the adopter before removing it, and never auto-deletes (Update Workflow deletion table). Folding therefore adds a one-time per-file prompt to every adopter's next update.
+- **The fold is a delete.** On an upstream deletion, a file the adopter edited prompts them and an unedited one is backed up and deleted (Update Workflow deletion table). Folding therefore adds a one-time prompt for each moved file an adopter edited to their next update.
 - **On the ongoing modify path the diff is degraded, not simplified.** The update lands changes as ordinary working-tree edits for the adopter to review. Folding replaces N readable `.sh` text diffs with one unreviewable 1 MB binary blob in that same commit.
 
 ## Why most files cannot move even if the premise held
@@ -52,4 +52,4 @@ Keep all shipped `.sh` as path-invoked files. Fold none into the Node binary; bu
 
 ## Consequences
 
-The question is parked. A future re-opener must first refute the three mechanism facts above: the manifest is a never-merged sentinel, the binary is a deterministic build that changes in roughly half of releases (not every one), and the fold is a delete (which prompts the adopter) not a silent overwrite. See also: [[CLI-Binary-Split]], [[Bundle-time Scrub]], [[Update Workflow]].
+The question is parked. A future re-opener must first refute the three mechanism facts above: the manifest is a never-merged sentinel, the binary is a deterministic build that changes in roughly half of releases (not every one), and the fold is a delete (which prompts the adopter for each file they edited) not a silent overwrite. See also: [[CLI-Binary-Split]], [[Bundle-time Scrub]], [[Update Workflow]].

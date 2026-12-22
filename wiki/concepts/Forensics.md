@@ -30,7 +30,7 @@ After classifying the failure, the skill supplements this envelope with class-sp
 | `hook`         | `.claude/hooks/*.sh` misfires                                              |
 | `scaffold`     | `new-component`, `new-route`, `new-hook`, or `new-service` skill failures  |
 | `dev-server`   | `pnpm dev` / Vite / SSR boot failures                                      |
-| `other`        | unknown or multi-class failures; always treated as a probable bug          |
+| `other`        | unknown or novel failures; always treated as a probable bug          |
 
 State-file capture is conservative: the skill records filenames and one-line summaries, never full file bodies. File bodies from `apps/web/app/` and `wiki/` are never captured regardless of class.
 
