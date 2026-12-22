@@ -93,7 +93,7 @@ if ! type gaia_scan_first_command >/dev/null 2>&1; then
   # shellcheck source=/dev/null
   "${BASH:-bash}" -n "$_hook_library_directory/repo-scope.sh" 2>/dev/null && . "$_hook_library_directory/repo-scope.sh" 2>/dev/null
   if ! type gaia_scan_first_command >/dev/null 2>&1; then
-    printf 'BLOCKED: block-machine-local-ref-gh-text.sh cannot load lib/repo-scope.sh, so this gh text cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+    printf 'BLOCKED: block-machine-local-ref-gh-text.sh cannot load lib/repo-scope.sh or its sibling lib/repo-scope-scan.sh, so this gh text cannot be checked. Fail-loud, not fail-open -- restore both libraries.\n' >&2
     exit 2
   fi
 fi

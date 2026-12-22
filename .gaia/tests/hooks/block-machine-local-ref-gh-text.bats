@@ -167,7 +167,7 @@ assert_allowed() {
 # bats test_tags=protected
 @test "an unloadable library denies gh text and names the file, and leaves other commands alone" {
   local library state tree real_hook="$HOOK"
-  for library in .claude/hooks/lib/verb-arming.sh .claude/hooks/lib/repo-scope.sh .gaia/scripts/machine-local-ref-lib.sh; do
+  for library in .claude/hooks/lib/verb-arming.sh .claude/hooks/lib/repo-scope.sh .claude/hooks/lib/repo-scope-scan.sh .gaia/scripts/machine-local-ref-lib.sh; do
     for state in missing unparseable; do
       echo "case: $library $state"
       tree="$SCRATCH/tree-$state-${library##*/}"
