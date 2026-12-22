@@ -547,6 +547,56 @@ describe('classify-determinism', () => {
           'const api = registry.create({});\n' +
           "export const load = async () => api.post('a');\n",
       },
+      {
+        classification: 'strict',
+        file: 'apps/web/app/utils/useViewport.ts',
+        name: 'keeps a DOM-host chain behind a non-null assertion out of the call surface',
+        source:
+          'export const useViewport = (run: () => void) => {\n' +
+          "  window.visualViewport!.addEventListener('scroll', run);\n};\n",
+      },
+      {
+        classification: 'strict',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'keeps a parameter named ky STRICT',
+        source: 'export const run = async (ky: Store) => ky.read();\n',
+      },
+      {
+        classification: 'emergent',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'classifies a call on an undeclared ky EMERGENT',
+        reasons: [/\(ky\)/],
+        source: "export const load = async () => ky.get('a').json();\n",
+      },
+      ...[
+        ['a cast client', "(api as KyInstance).get('a')"],
+        ['a satisfies client', "(api satisfies KyInstance).get('a')"],
+        ['a parenthesized client', "(api).get('a')"],
+      ].map(([callee, call]) => ({
+        classification: 'emergent' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `classifies a call on ${callee} EMERGENT`,
+        reasons: [/\(ky\)/],
+        source:
+          "import http from 'ky';\n" +
+          'const api = http.create({});\n' +
+          `export const load = async () => ${call}.json();\n`,
+      })),
+      ...[
+        ['a conditional', 'isServer ? http.create({}) : other'],
+        ['a conditional else branch', 'isServer ? other : http.create({})'],
+        ['a ?? fallback', 'injected ?? http.create({})'],
+        ['a || fallback', 'http.create({}) || injected'],
+      ].map(([form, value]) => ({
+        classification: 'emergent' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `classifies a client chosen by ${form} EMERGENT`,
+        reasons: [/\(ky\)/],
+        source:
+          "import http from 'ky';\n" +
+          `const api = ${value};\n` +
+          "export const load = async () => api.get('x').json();\n",
+      })),
     ]);
   });
 

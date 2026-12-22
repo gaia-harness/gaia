@@ -270,19 +270,34 @@ const exportsHook = () => {
 // --- Shared AST helpers -------------------------------------------------------
 
 // The leftmost identifier of a property-access chain: a.b.c -> a.
-const rootIdentifier = (expr) => {
+const rootIdentifierName = (expr) => {
+  let cur = expr;
+  while (ts.isPropertyAccessExpression(cur) || ts.isElementAccessExpression(cur)) {
+    cur = cur.expression;
+  }
+  return ts.isIdentifier(cur) ? cur.text : null;
+};
+
+// Wrappers that change an expression's type or grouping, never its value. Only
+// the Ky lookup sees through them: condition 3's root walk stops at them.
+const isValueWrapper = (expr) =>
+  ts.isAsExpression(expr) ||
+  ts.isSatisfiesExpression(expr) ||
+  ts.isParenthesizedExpression(expr) ||
+  ts.isNonNullExpression(expr);
+
+// The identifier a Ky call is made on: (api as X).get -> api.
+const calleeRootIdentifier = (expr) => {
   let cur = expr;
   while (
     ts.isPropertyAccessExpression(cur) ||
     ts.isElementAccessExpression(cur) ||
-    ts.isNonNullExpression(cur)
+    isValueWrapper(cur)
   ) {
     cur = cur.expression;
   }
   return ts.isIdentifier(cur) ? cur : null;
 };
-
-const rootIdentifierName = (expr) => rootIdentifier(expr)?.text ?? null;
 
 // The trailing member name of a property-access chain: a.b.c -> "c".
 const memberName = (expr) =>
@@ -478,28 +493,38 @@ const ASSIGNMENT_OPERATORS = new Set([
   ts.SyntaxKind.BarBarEqualsToken,
 ]);
 
-// Returns a test for an identifier that names a Ky client: `ky`, the default
-// import of 'ky' under any name, or a variable given `<client>.create(...)`,
-// `<client>.extend(...)` or another client, at its declaration or by a later
+const FALLBACK_OPERATORS = new Set([
+  ts.SyntaxKind.QuestionQuestionToken,
+  ts.SyntaxKind.BarBarToken,
+]);
+
+// Returns a test for an identifier that names a Ky client: an undeclared `ky`,
+// the default import of 'ky' under any name, or a variable given
+// `<client>.create(...)`, `<client>.extend(...)`, another client, or a
+// conditional, `??` or `||` that can yield one, at its declaration or by a later
 // assignment. A client that reaches the file any other way, such as an import
 // from another module, is not seen.
 const createKyClientTest = () => {
   const symbolOf = createSymbolResolver();
   const clients = new Set();
 
-  const isClientName = (identifier) =>
-    identifier.text === 'ky' || clients.has(symbolOf(identifier));
+  const isClientName = (identifier) => {
+    const symbol = symbolOf(identifier);
+    return symbol ? clients.has(symbol) : identifier.text === 'ky';
+  };
 
   const isClient = (expression) => {
-    if (
-      ts.isAsExpression(expression) ||
-      ts.isSatisfiesExpression(expression) ||
-      ts.isParenthesizedExpression(expression) ||
-      ts.isNonNullExpression(expression)
-    ) {
-      return isClient(expression.expression);
-    }
+    if (isValueWrapper(expression)) return isClient(expression.expression);
     if (ts.isIdentifier(expression)) return isClientName(expression);
+    if (ts.isConditionalExpression(expression)) {
+      return isClient(expression.whenTrue) || isClient(expression.whenFalse);
+    }
+    if (
+      ts.isBinaryExpression(expression) &&
+      FALLBACK_OPERATORS.has(expression.operatorToken.kind)
+    ) {
+      return isClient(expression.left) || isClient(expression.right);
+    }
     return (
       ts.isCallExpression(expression) &&
       ts.isPropertyAccessExpression(expression.expression) &&
@@ -582,7 +607,7 @@ const checkAsyncIoExport = () => {
           if (callee.text === 'fetch') io = 'fetch';
           if (callee.text === 'setTimeout') io = 'setTimeout-as-sleep';
         }
-        const root = rootIdentifier(callee);
+        const root = calleeRootIdentifier(callee);
         if (root && isKyClient(root)) io = 'ky';
       }
       ts.forEachChild(n, scan);
