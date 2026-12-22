@@ -16,7 +16,7 @@ const CLASSIFIER_NOT_LIGHT = 'full';
 
 // The classifier reads only web app paths; a path outside them it never
 // judged, so the route cannot be light whatever it printed.
-const WEB_APP_PREFIX = 'apps/web/';
+export const WEB_APP_PREFIX = 'apps/web/';
 
 const specialist = (reason: string): Route => ({
   reason,

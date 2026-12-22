@@ -9,7 +9,7 @@ macOS ships bash 3.2.57 as `/bin/bash`, which is what bats-core resolves to by d
 
 ## Run bats under bash 5 (pre-flight)
 
-A macOS bash-3.2 `bats` run is a **weaker signal than a Linux run under bash 5**, and the gap is not limited to the `[[ ]]` skip above. A second, independent gap is BSD-vs-GNU CLI divergence: a macOS-only green misses commands that only exist in one flavor. The concrete case is `date -v` (BSD) versus `date -d` (GNU): the losing form exits non-zero on Linux, and under bats' `set -e` that aborts the test before any fallback runs.
+A macOS bash-3.2 `bats` run is a **weaker signal than a Linux run under bash 5**, and not only because of the `[[ ]]` skip above. An independent gap is BSD-vs-GNU CLI divergence: a macOS-only green misses commands that only exist in one flavor. The concrete case is `date -v` (BSD) versus `date -d` (GNU): the losing form exits non-zero on Linux, and under bats' `set -e` that aborts the test before any fallback runs.
 
 <!-- gaia:maintainer-only:start -->
 Run bats through the guard in `.gaia/scripts/bats5.sh` instead of calling `bats` directly: `source .gaia/scripts/bats5.sh`, then call `bats5` wherever the rest of this page says `bats` (or run `.gaia/scripts/bats5.sh <args>` directly). It prefers a Homebrew bash 5 and warns on stderr only when the bash bats will use is older than 4. In GAIA's own repository `bats5.sh` stays authoritative, and `test:shell` is the adopter path. Because pnpm puts `node_modules/.bin` first on `PATH` in every pnpm script, any bats a pnpm script launches here (for example `pnpm test:sandbox`, which runs `.gaia/tests/sandbox/run-all.sh`) resolves to the npm `bats` pin, not the vendored bats-core.

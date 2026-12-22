@@ -3,9 +3,9 @@
 # Pins the story-layer instructions of the security test writer
 # (.claude/agents/security-test-writer.md).
 #
-# A plan can hand the writer an access, forgery or secrets test on a story. A
-# kind bullet with no story-layer instruction leaves the writer to report the
-# test `cannot_write`, which stops the plan's security-writer step. So: the
+# The writer can choose a story for an access, forgery or secret rule. A kind
+# bullet with no story-layer instruction leaves it to report the test
+# `cannot_write`, so the audit's fix lands without that test. So: the
 # Access and Secret bullets each say what a story test asserts, the Forgery
 # bullet reports a story forgery test written only when the dispatch names a
 # route or real-server sibling, and the entry-point line names the story's

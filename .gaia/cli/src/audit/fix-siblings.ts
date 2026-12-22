@@ -173,7 +173,7 @@ const sameDefect = (origin: Finding, file: string) => {
 };
 
 // One spelling per file, so an absolute or `./` path is the file it names.
-const spelled = (context: FlowContext, file: string): string =>
+export const spelled = (context: FlowContext, file: string): string =>
   file === '' ? '' : path.posix.normalize(repoRelative(context, file));
 
 /**
