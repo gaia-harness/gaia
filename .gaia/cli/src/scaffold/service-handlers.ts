@@ -157,8 +157,9 @@ const unconfirmedError = (name: string, cause: string, byHand: string): Error =>
       'spreads them in the `handlers` array, it needs no change; to let this ' +
       'command go on, move that spread first in the array. Otherwise ' +
       `register them by hand with ${byHand} first in the array. The array ` +
-      'must be a top-level `const handlers` starting its line. Then run this ' +
-      'command again.'
+      'must be a top-level `const handlers` starting its line, with or without ' +
+      '`export`, or an `export default [` array in a file with no `handlers`. ' +
+      'Then run this command again.'
   );
 
 /**
