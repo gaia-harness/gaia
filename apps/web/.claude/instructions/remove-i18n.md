@@ -28,9 +28,11 @@ For every match in `apps/web/app/` (excluding `apps/web/app/i18n.ts`, `apps/web/
 1. Open the file.
 2. Delete the import line: `import {useTranslation} from 'react-i18next';`
 3. Delete the destructure: `const {t} = useTranslation();` (or `useTranslation('namespace')`).
-4. Replace every `t('key')` and `t('key', {…})` call with the literal English string from `apps/web/app/languages/en/`. A value that is an i18next nesting reference such as `$t(common:meta.siteName)` is resolved to the string it names (here `meta.siteName` in `common.ts`) before inlining, never copied verbatim.
+4. Replace every `t('key')` and `t('key', {…})` call with the literal English string from `apps/web/app/languages/en/`. A value that is an i18next nesting reference such as `$t(common:meta.siteName)` is resolved to the string it names (here `meta.siteName` in `common.ts`) before inlining, never copied verbatim. A `keyPrefix` passed to `useTranslation` or an `ns` option passed to `t` is part of the lookup: `t('validation.required', {ns: 'errors'})` reads `validation.required` in `errors.ts`.
 5. If the file used `<Trans>` from `react-i18next`, replace the JSX with the literal English markup.
 6. A call with a dynamic key, such as `t(LABEL_KEYS[mode])` in `apps/web/app/components/theme-switch/index.tsx`, has no single string. Replace each key in the map with its English string, rename the map for what it now holds (`LABELS`), and read it directly: `LABELS[mode]`.
+
+In `apps/web/app/components/form/tests/composed-form.tsx`, also cut the comment above `FIXTURE_TEXT` to "Strings used only by this fixture.": the `common` namespace it names is gone.
 
 The discovery grep above owns the set of files to unwrap. Stories are the component tests, so a `tests/*.stories.tsx` file beside a matched component is a match too, and no `.test.tsx` sits beside it.
 
@@ -84,9 +86,9 @@ const language = getLanguage(context);
 
 ```ts
 headers.append('Set-Cookie', await languageCookie.serialize(language));
-
-headers.set('Vary', 'Cookie');
 ```
+
+Keep `headers.set('Vary', 'Cookie');`: the page still depends on the visitor's theme and toast cookies.
 
 Drop `context` from the loader's parameters, where nothing uses it now, and `language` from its returned data object.
 
@@ -268,7 +270,7 @@ Delete the `...lint.i18n,` line. With no i18next the bundle's `i18n` block repor
 
 ### B6. `apps/web/app/components/form/conform-field-error/index.tsx`
 
-Its `t(message)` takes a dynamic key, and it imports the language file Section C deletes. Delete both i18n imports (`useTranslation`, `~/languages/en/errors`) and the `useTranslation` call, then copy the `validation` block from `apps/web/app/languages/en/errors.ts` into a local `VALIDATION_MESSAGES` constant typed `Record<string, string>`, and render each error as `{message: VALIDATION_MESSAGES[message] ?? message}`. Delete `ValidationKey` and `isValidationKey`. Then reword that component's docblock, `apps/web/.claude/skills/react-code/references/conform-forms.md` and `wiki/modules/Form Components.md`, where a schema message is a key in `errors.validation` that `ConformFieldError` translates: it becomes a key in `VALIDATION_MESSAGES`.
+Its `t(message)` takes a dynamic key, and it imports the language file Section C deletes. Delete both i18n imports (`useTranslation`, `~/languages/en/errors`) and the `useTranslation` call, then copy the `validation` block from `apps/web/app/languages/en/errors.ts` into a local `VALIDATION_MESSAGES` constant typed `Record<string, string>`, and render each error as `{message: VALIDATION_MESSAGES[message] ?? message}`. Delete `ValidationKey` and `isValidationKey`. Then reword that component's docblock, `apps/web/.claude/skills/react-code/references/conform-forms.md` and `wiki/modules/Form Components.md`, where a schema message is a key in `errors.validation` that `ConformFieldError` translates: it becomes a key in `VALIDATION_MESSAGES`, and nothing is translated. Rename the test in `apps/web/app/components/form/conform-field-error/tests/index.stories.tsx` to match: `'replaces a validation key and shows any other message as written'`.
 
 ### B7. Files that import a module Section C deletes
 
@@ -306,7 +308,10 @@ rm -rf \
   wiki/dependencies/i18next.md \
   wiki/dependencies/remix-i18next.md \
   "wiki/decisions/TypeScript Language Files.md"
+rmdir apps/web/app/sessions.server 2>/dev/null || true
 ```
+
+The `rmdir` leaves the folder in place when the project keeps its own session files there.
 
 ---
 
@@ -342,7 +347,7 @@ Remove the i18next entry from the `addons` array of the `definePreview({...})` c
 definePreviewAddon<AddonTypes>(storybookReactI18next),
 ```
 
-Then remove its two imports, plus the `// Storybook internal import` comment above them. Keep `import {definePreviewAddon} from 'storybook/internal/csf';` and `import type {AddonTypes} from 'storybook/internal/csf';` only if another `addons` entry still uses `definePreviewAddon` or `AddonTypes`; otherwise remove them too:
+Then remove the first import below. Remove the other two, with the `// Storybook internal import` comment above them, unless another `addons` entry still uses `definePreviewAddon` or `AddonTypes`:
 
 ```ts
 import storybookReactI18next from 'storybook-react-i18next/preview';
@@ -476,14 +481,18 @@ Delete the `## i18n in stories` section and its entry in the `Contents:` line. I
 
 ### F4. `.claude/doctrine/testing-react.md`
 
-- `## Route Tests`: rewrite the example to match `apps/web/test/root-toast.server.test.ts` as Section B7 left it: no `i18nextMiddleware`, and `loader(args)` called directly.
+- `## Route Tests`: rewrite the example to match `apps/web/test/root-toast.server.test.ts` as Section B7 left it: no `i18nextMiddleware`, and `loader(args)` called directly. In the paragraph above it, reword the clause on running middleware by hand as a condition: "and, when the loader reads what a middleware put in `context`, run that middleware by hand".
 - `## When to Mock`: drop `react-i18next` and the parenthesis about i18n for stories.
 - `## Bad Tests`: delete the translation-internals example (`tSpy`) and its "Why bad" paragraph.
 - `### The discriminator`: drop `react-i18next` from the list of libraries.
 
 ### F5. `apps/web/.claude/skills/skeleton-loaders/SKILL.md`
 
-Wherever it names a `t()` value or shows a `t('...')` call, name or show the literal string instead.
+Its `t('...')` calls are examples, with keys no language file holds. Replace each with a plain string that fits (`Profile`, `Submit`), say "string" where the text says "`t()` value", "`t()` labels" or "same t()", and drop "translatable".
+
+### F6. `.claude/rules/coding-guidelines.md`
+
+In `## File Naming`, delete "and the language files that mirror them".
 
 ---
 
@@ -536,20 +545,21 @@ Edit each (skip any file that does not exist in this project):
 - `wiki/index.md`, drop the lines `[[i18n]]`, `[[Language Flow]]`, `[[remix-i18next]]`, `[[i18next]]` and `[[TypeScript Language Files]]`.
 - `wiki/overview.md`, drop the i18n bullet from "Tech Stack at a Glance", "i18n" from the opening sentence and from the Storybook bullet, and "i18n hookup" from the `root.tsx` row. Drop the `languages/` and `sessions.server/` rows from the folder map, and `, i18next` from its `middleware/` row.
 - `wiki/concepts/Customizing GAIA.md`, drop the "Languages and translations" row.
-- `wiki/concepts/Claude Integration Conventions.md` and `wiki/concepts/Claude Skills.md`, drop `i18n.md` wherever it is given as an example of a rule.
-- `wiki/decisions/Quality Gate.md`, change step 2 to "**Localization check**: nothing to do, this project has no i18n." so the step numbers hold, drop the "missing keys" and "missing i18n keys" examples, and delete the "Localization:" line.
+- `wiki/concepts/Claude Integration Conventions.md` and `wiki/concepts/Claude Skills.md`, drop `i18n.md` wherever it is given as an example of a rule. In `Claude Skills.md`, also change "Parameterized runbooks (add a locale, strip i18n, etc.)" in the Instruction row to "Parameterized runbooks".
+- `wiki/decisions/Quality Gate.md`, change step 2 to "**Localization check**: nothing to do, this project has no i18n." so the step numbers and the report table's `Localization` row hold, drop the "missing keys" and "missing i18n keys" examples, and delete the "Localization:" line.
 - `wiki/decisions/Stories as Tests.md`, drop `i18n` from what a story carries.
 - `wiki/decisions/TypeScript 7 Readiness.md`, drop the `[[TypeScript Language Files]]` link.
 - `wiki/decisions/shadcn Component Layer.md`, drop `LanguageSelect` and its "language" from the kept components.
 - `wiki/dependencies/React Router.md`, drop `[[remix-i18next]]` from related-deps lists.
 - `wiki/dependencies/Storybook.md`, drop `storybook-react-i18next` from the companion packages, the two sentences on the i18next addon under "Preview wiring", and the parenthesis naming `react-i18next` under the CommonJS fault.
 - `wiki/dependencies/remix-utils.md`, drop the "locale" and "cookie" bullets.
-- `wiki/flows/Form Submit Flow.md`, drop `actions.set-language.ts`, reword "two small no-UI endpoints" for the one left, and drop the `[[i18n]]` link.
+- `wiki/flows/Form Submit Flow.md`, drop `actions.set-language.ts`, rewrite the sentence on the two small no-UI endpoints for the one left, which takes a preference and no redirect target, and drop the `[[i18n]]` link.
+- `wiki/modules/Claude Integration.md`, drop the `[[i18n]]` link from the code conventions.
 - `wiki/modules/Folder Structure.md`, drop the `languages/` and `sessions.server/` rows and the `i18n.ts` mention.
 - `wiki/modules/Middleware.md`, drop the `i18nextMiddleware` list item, reword "registers two, in this order" for the one left, and drop "i18n is the canonical example".
 - `wiki/modules/Pages.md`, drop the sentence that links `[[i18n]]`.
-- `wiki/modules/Routing.md`, delete the "Server-side i18n in loaders" section, replace the `actions.set-language.ts` example with the pattern `actions.<name>.ts`, and drop "i18n keys" from what `/new-route` scaffolds.
-- `wiki/modules/Sessions.md`, say that `apps/web/app/sessions.server/` is the folder to create when the app gains a server session, and that `SESSION_SECRET` signs only the toast cookie until then. Change `purpose` to match. Delete what describes `language.ts` and the `lng` cookie, the line on listing the bundled session files, and the `[[Language Flow]]` link.
+- `wiki/modules/Routing.md`, delete the "Server-side i18n in loaders" section, replace the `actions.set-language.ts` example with the pattern `actions.<name>.ts`, drop "i18n keys" from what `/new-route` scaffolds, and drop the bundled `actions.*` endpoints from where to list the current routes.
+- `wiki/modules/Sessions.md`, say that `apps/web/app/sessions.server/` is the folder to create when the app gains a server session, and that `SESSION_SECRET` signs only the toast cookie until then. Keep the sentence on what the `.server` suffix does and does not exclude, up to its semicolon: `wiki/modules/Folder Structure.md` points to it. Change `purpose` to match. Delete what describes `language.ts` and the `lng` cookie, the line on listing the bundled session files, and the `[[Language Flow]]` link.
 - `wiki/modules/Storybook Stories.md`, delete the "i18n in stories" section and drop `i18n` from `purpose`.
 - `wiki/modules/Testing.md`, drop `react-i18next` from the framework deps.
 
@@ -559,7 +569,7 @@ Discovery sweep:
 grep -rnE "i18n|useTranslation|languages/|i18next|LanguageSelect|set-language|Language Flow|languageCookie" wiki .claude apps/web/.claude
 ```
 
-Read each match once. Fix it when it describes this app's own i18n or names a file this runbook deleted. Leave it when the text would be just as true in a project that never had i18n: GAIA's own setup command, hooks, scaffolder and lint pages, a description of the GAIA template, a list of example libraries, or an example such as `packages/i18n`. This runbook and `add-locale.md` match too; Section J deletes both. The section is done when every match has been fixed or left for that reason.
+Read each match once. Leave it when it is GAIA's own text, even where it names a deleted file: its setup command and that command's wiki page, hooks, scaffolder and lint pages, a description of the GAIA template, a list of example areas or libraries, or an example such as `packages/i18n`. Leave the line this section writes in `Quality Gate.md` too. Fix every other match, since it describes this app's own i18n or names a file this runbook deleted. This runbook and `add-locale.md` match too; Section J deletes both. `/gaia-fitness` may warn about the deleted paths GAIA's own pages name; that is expected. The section is done when every match has been fixed or left for that reason.
 
 Then find links to the deleted pages:
 
