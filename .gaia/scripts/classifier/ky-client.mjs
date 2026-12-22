@@ -137,8 +137,8 @@ export const createKyCalleeTest = ({ts, sourceFile, sourceName}) => {
       : isClient(body);
   };
 
-  // An undeclared name has no symbol, and adding `undefined` would make every
-  // other undeclared name a client.
+  // An undeclared name has no symbol, and adding `undefined` would put every
+  // other undeclared name in the set.
   const addSymbol = (set, identifier) => {
     const symbol = symbolOf(identifier);
     if (symbol) set.add(symbol);
