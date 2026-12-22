@@ -51789,7 +51789,7 @@ var returnedObject = (ts, factory) => {
 var escapeTemplateText = (text) => text.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
 var isNamePosition = (ts, node2) => {
   const { parent } = node2;
-  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isJsxAttribute(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent)) && parent.name === node2;
+  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isJsxAttribute(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent)) && parent.name === node2 || ts.isBindingElement(parent) && parent.propertyName === node2;
 };
 var referenceEdit = (ts, node2, { binding, offset }) => {
   const { parent } = node2;
@@ -51812,12 +51812,13 @@ var referenceEdit = (ts, node2, { binding, offset }) => {
   const text = SIMPLE_ARGUMENT.test(binding.text) ? binding.text : `(${binding.text})`;
   return { end, start, text };
 };
+var boundNames = (ts, name) => ts.isIdentifier(name) ? [name.text] : name.elements.flatMap(
+  (element2) => ts.isBindingElement(element2) ? boundNames(ts, element2.name) : []
+);
 var unshadowed = (ts, node2, scope) => {
   if (!ts.isFunctionLike(node2)) return scope;
   const shadowed = new Set(
-    node2.parameters.flatMap(
-      (parameter) => ts.isIdentifier(parameter.name) ? [parameter.name.text] : []
-    )
+    node2.parameters.flatMap((parameter) => boundNames(ts, parameter.name))
   );
   return [...scope.keys()].some((name) => shadowed.has(name)) ? new Map([...scope].filter(([name]) => !shadowed.has(name))) : scope;
 };

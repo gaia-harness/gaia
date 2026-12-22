@@ -6,6 +6,7 @@
  * `.test()` attached to it would dereference nothing.
  */
 import type {
+  BindingName,
   CallExpression,
   Expression,
   Identifier,
@@ -77,14 +78,15 @@ const isNamePosition = (ts: Ts, node: Identifier): boolean => {
   const {parent} = node;
 
   return (
-    (ts.isPropertyAccessExpression(parent) ||
+    ((ts.isPropertyAccessExpression(parent) ||
       ts.isPropertyAssignment(parent) ||
       ts.isMethodDeclaration(parent) ||
       ts.isJsxAttribute(parent) ||
       ts.isParameter(parent) ||
       ts.isVariableDeclaration(parent) ||
       ts.isBindingElement(parent)) &&
-    parent.name === node
+      parent.name === node) ||
+    (ts.isBindingElement(parent) && parent.propertyName === node)
   );
 };
 
@@ -130,13 +132,19 @@ const referenceEdit = (
   return {end, start, text};
 };
 
+/** Every name a parameter binds, through any nesting of patterns. */
+const boundNames = (ts: Ts, name: BindingName): string[] =>
+  ts.isIdentifier(name) ?
+    [name.text]
+  : name.elements.flatMap((element) =>
+      ts.isBindingElement(element) ? boundNames(ts, element.name) : []
+    );
+
 /** `scope` without the names a function's own parameters shadow. */
 const unshadowed = (ts: Ts, node: Node, scope: Bindings): Bindings => {
   if (!ts.isFunctionLike(node)) return scope;
   const shadowed = new Set(
-    node.parameters.flatMap((parameter) =>
-      ts.isIdentifier(parameter.name) ? [parameter.name.text] : []
-    )
+    node.parameters.flatMap((parameter) => boundNames(ts, parameter.name))
   );
 
   return [...scope.keys()].some((name) => shadowed.has(name)) ?
