@@ -1,12 +1,10 @@
 # Setup decisions
 
-`/setup-gaia` Phase 1 reads this file, whole, on every run: it finds which listed setup features have no recorded decision, and who may record a project decision. Every later phase uses the two check lines and the values below by name.
-
-The shipped list `.gaia/setup-features.json` names each setup feature by a stable id. A decision is one of `applied`, `declined` or `not-applicable`, written only by `.gaia/cli/gaia setup record <id> <value>`: a project-scope id lands in `.gaia/project.json` `setup_decisions` (committed), a machine-scope id in `.gaia/local/setup-state.json` `decisions` (this machine only).
+`.gaia/setup-features.json` lists each setup feature by id. Its decision is `applied`, `declined` or `not-applicable`, and only `.gaia/cli/gaia setup record <id> <value>` writes one: a project-scope id to the committed `.gaia/project.json`, a machine-scope id to `.gaia/local/setup-state.json`.
 
 ## The owed check
 
-Run once, at the start of the run, and cache `OWED_AT_START` (the ping at the end compares against it):
+Once, at the start of the run:
 
 ```bash
 if DRIFT_JSON="$(.gaia/cli/gaia setup drift --json)"; then
@@ -16,27 +14,23 @@ else
 fi
 ```
 
-`DRIFT_FAILED` (an unreadable list or record file; drift names it on stderr) means no id is owed this run: `OWED_AT_START` is empty and each phase falls back to its own gate. Surface the error and continue.
+On `DRIFT_FAILED`, show the error and continue with `OWED_AT_START` empty: nothing counts as owed.
 
-A phase asks about one id with one of these two lines, substituting the id. Each reads the records as they stand now, so a decision recorded earlier in this run counts.
+**The owed check** exits 0 when the id has no decision yet. Run it when a phase asks whether an id is owed, and do not use `OWED_AT_START` for that, so a decision made earlier in this run counts:
 
-- **The owed check** exits 0 when the id has no recorded decision:
+```bash
+.gaia/cli/gaia setup drift --json | jq -e --arg id <id> 'any(.undecided[]?; .id == $id)' >/dev/null
+```
 
-  ```bash
-  .gaia/cli/gaia setup drift --json | jq -e --arg id <id> 'any(.undecided[]?; .id == $id)' >/dev/null
-  ```
+**The declined check** exits 0 when the id is `declined`:
 
-- **The declined check** exits 0 when the id is recorded `declined`:
-
-  ```bash
-  .gaia/cli/gaia setup drift --json | jq -e --arg id <id> '.decided[$id] == "declined"' >/dev/null
-  ```
-
-When drift fails, both exit non-zero: nothing is owed and nothing reads as declined.
+```bash
+.gaia/cli/gaia setup drift --json | jq -e --arg id <id> '.decided[$id] == "declined"' >/dev/null
+```
 
 ## Who records project decisions
 
-Run with Phase 1's cached values: `FOUND`, `HOST`, `ADMIN` and `AUTH_STATUS` from `detect-remote` and `check-admin` (empty when that probe did not run), and `DEFAULT_BRANCH` from Phase 1's repo probe on a github.com origin (empty otherwise). Cache both printed values:
+`FOUND`, `HOST`, `ADMIN`, `AUTH_STATUS` and `DEFAULT_BRANCH` hold what Phase 1 read, empty when it did not ask:
 
 ```bash
 if [ "$FOUND" = true ] && [ "$HOST" != "github.com" ]; then
@@ -56,26 +50,14 @@ fi
 printf 'DEFAULT_BRANCH=%s\nMAY_RECORD_PROJECT=%s\n' "$DEFAULT_BRANCH" "$MAY_RECORD_PROJECT"
 ```
 
-- `admin`: a github.com origin, a repo admin with an authenticated `gh`, on the default branch. Records every project-scope id.
-- `not-applicable-only`: an origin on another host whose `origin/HEAD` names the default branch, and this checkout is on it. Records only `not-applicable` for the GitHub ids.
-- `none`: anything else (no origin, a non-admin, an unknown default branch, another branch). Records no project-scope id.
+- `admin`: records every project-scope id.
+- `not-applicable-only`: the origin is on another host. Records only `not-applicable`, for the GitHub ids.
+- `none`: records no project-scope id. It stays owed for the next admin run on the default branch.
 
-Every project-scope record line is gated on this value (`[ "$MAY_RECORD_PROJECT" != admin ] || .gaia/cli/gaia setup record <id> <value>`); declare it with the cached value in the same call. Machine-scope record lines are never gated.
+The blocks check this value before a project-scope record, so declare it. A machine-scope record needs no check.
 
-A run that cannot record a project id leaves it owed; the next admin run on the default branch records it.
+## What a record means
 
-## Probe first
-
-An owed phase probes before it asks or applies:
-
-- The feature is already in place: record the value its own state shows, with no question.
-- Optional and undecided: ask once, as an `AskUserQuestion` with the recommended answer first and marked ` (Recommended)`, and record the answer. A dismissed question records nothing. A feature with a shipped default (the isolation policy, the sandbox recommendation, and the sandbox unless the team recommends it) asks nothing on a plain run: it records the default, and `--reconfigure` asks.
-- Required and missing: apply it and record `applied` on success. A failed apply records nothing, so the next run retries.
-- The feature cannot apply here (no global statusline, an incapable sandbox, an origin not on github.com): record `not-applicable`.
-
-## Precedence
-
-A feature's own state (`.gaia/local/sandbox.json`, `.gaia/local/settings.json`, the `.gaia/project.json` keys, the GitHub settings) governs behavior and its phase's own gate; the record only says the id was decided.
-
-- A `declined` record satisfies the phase's own gate on a plain run: a declined feature is never re-asked, even when its own state is missing, until `--reconfigure` re-opens it. The missing state already behaves like the decline. The one exception is `sandbox`: a `declined` record with no sandbox marker is the shipped default-off, not an answer, so a team recommendation still asks that machine (`setup-gaia.md` Phase 2).
-- An `applied` or `not-applicable` record never suppresses a phase its own gate says is owed. The phase asks or applies again, and the new answer overwrites the record.
+- A question that is dismissed, and a step that fails, record nothing, so the next run asks or tries again.
+- A plain run never asks a `declined` feature again. The exception is `sandbox`: with no sandbox marker, `declined` is the default nobody chose, so a team recommendation still asks.
+- `applied` and `not-applicable` never stop a phase whose own check says there is something to do. The new answer replaces the record.

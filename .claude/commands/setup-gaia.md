@@ -4,43 +4,20 @@ description: Runs the single post-init onboarding. Detects the situation and run
 disable-model-invocation: true
 ---
 
-Run this once after `/gaia-init`, and re-run it any time. `/setup-gaia` is the single onboarding command for a GAIA project. It detects the situation and runs only the phases this clone actually owes:
+Set up this machine, the GitHub repository and the team settings, doing only what this clone still owes. Any developer may run it at any time. A plain run with every decision recorded changes nothing, except that the label sync repairs GAIA's labels and an admin's run registers a missing `GAIA-Audit` check.
 
-- **Per-machine work** every clone needs (tool installs, plugins, statusline bit, `.env`, the sandbox decision, and, for a developer with a global statusline, which statusline draws the left side).
-- **GitHub repository provisioning** (create / adopt / manual, private by default), plus branch protection, the `GAIA-Audit` required-check registration, the `Vitest and Playwright`, `Shellcheck and bats` and `Value sets` required checks (Phase 5), and squash-only merge settings when the runner is a repo admin.
-- **Team settings** in `.gaia/project.json`: the git isolation policy and the sandbox recommendation. Both ship with a default (worktrees always, sandbox not recommended), so a plain run records the default and asks nothing; a repo admin changes either with `--reconfigure`, where the admin's own sandbox answer sets the recommendation.
-
-It is safe for **any developer** to run at any time. A phase is owed when its own gate says so, or when the shipped setup feature list (`.gaia/setup-features.json`) holds its feature with no recorded decision; each decision it makes is recorded. A plain (no-flag) re-run on a provisioned project whose decisions are all recorded prints the already-provisioned line and mutates nothing: it never re-provisions the repo or changes branch protection. The one exception is a repo admin re-running it on a repo whose required checks still lack `GAIA-Audit` (or still carry the stale `code-review-audit` context): that run owes the registration and makes it. Pass `--reconfigure` to re-ask the settled decisions that Argument parse lists.
-
-Contents: Pre-flight: Worktree check; Argument parse; Phase 0: Prerequisites (toolchain floors first); Phase 1: Detect situation; Phase 2: Per-machine setup; Phase 3: GitHub repository; Phase 3.5: Team settings; Phase 3.7: Squash-only merges; Phase 4.5: Label sync; Phase 4.6: Statusline left side; Phase 5: Owed setup features; Phase 5.5: Land setup decisions; Phase 6: Finalize; Idempotence / re-run safety; On failure: re-run.
-
-This command reads these references, all under `.claude/skills/gaia/references/setup/`. Read one only when a "Read ... now" line sends you there, and then read the whole file:
-- `setup-decisions.md`: Phase 1, every run, for the owed check and who may record project decisions.
-- `sandbox.md`: Phase 2, when the sandbox gate says the decision is owed, or to record a settled decision.
-- `per-machine.md`: Phase 0d, every run, for its `## Git hooks` check; Phase 2, when `completed_at` is null or a per-machine id is owed.
-- `github-repo.md`: Phase 3, when no repo exists yet or its default branch is not pushed; Phase 3.5, for owed GitHub settings.
-- `isolation-question.md`: Phase 3.5, on `--reconfigure` once both gates pass.
-- `sandbox-recommendation.md`: Phase 3.5, on `--reconfigure` when Phase 2's sandbox answer did not set the recommendation.
-- `squash-only.md`: Phase 3.7, once both gates say the question is owed.
-- `statusline-left.md`: Phase 4.6, every invocation for the routing warning, and when a choice or record is owed.
-- `standalone-features.md`: Phase 5, every run.
-- `migrate-2-machine.md`: Phase 5, when `standalone-features.md` names it as owed.
-- `required-ci-checks.md`: Phase 5, when `standalone-features.md` names it as owed.
-- `auto-merge.md`: Phase 5, when `standalone-features.md` names it as owed.
-- `land-decisions.md`: Phase 5.5, to land project decisions, and Phase 6, for the setup ping and the closing message.
+Values in capitals (`OWNER`, `MAY_RECORD_PROJECT`) are yours to remember. Each Bash call is a new shell, so declare the ones a block uses in the same call. `<owner>`, `<repo>` and `<default-branch>` stand for the same values.
 
 ## Pre-flight: Worktree check
 
-This command does per-machine and per-clone provisioning, writes `.gaia/local/setup-state.json`, and provisions the GitHub repository. If invoked from a linked worktree, reject hard: `gaia_refuse_if_worktree` (`.gaia/scripts/main-only-lib.sh`) asks the shared resolver which tree this is and refuses out loud, naming the main checkout (the clone's primary working directory, on any branch), when the answer is a worktree.
-
-Detection (run this first, before anything else):
+Run this first:
 
 ```bash
 . .gaia/scripts/main-only-lib.sh
 gaia_refuse_if_worktree "/setup-gaia" || exit 1
 ```
 
-Once the refusal has passed, mark setup as running so the statusline stops telling the user to run the command that is already running. A refused worktree run never reaches this call:
+Only once it passes:
 
 ```bash
 mkdir -p .gaia/local && touch .gaia/local/setup-running
@@ -48,119 +25,83 @@ mkdir -p .gaia/local && touch .gaia/local/setup-running
 
 ## Argument parse
 
-Parse `$ARGUMENTS` for the `--reconfigure` flag. Cache the boolean as `RECONFIGURE`. It re-opens these settled decisions and nothing else: the sandbox decision in Phase 2, whose answer from an admin also sets the sandbox recommendation, the isolation policy in Phase 3.5 (and the sandbox recommendation there, only when Phase 2's answer did not set it), the squash-only-merge offer in Phase 3.7, and the statusline left-side choice in Phase 4.6. When `/gaia-init` reads this file inline at its last step, `$ARGUMENTS` is not substituted: `RECONFIGURE` is false.
+`RECONFIGURE` is `true` when `$ARGUMENTS` holds `--reconfigure`, otherwise empty. When `/gaia-init` sent you here, it is empty.
 
-## Phase 0: Prerequisites (every invocation, never skipped)
-
-These record no setup-state step.
+## Phase 0: Prerequisites (every run)
 
 ### Toolchain floors
-
-Run this first.
 
 ```bash
 bash .gaia/scripts/toolchain-check.sh --scope user
 ```
 
-Exit 0: say nothing and continue. Exit 1: read `.claude/skills/gaia/references/toolchain.md` now and run its `## Below a floor` with this command. A stop there HALTS setup: tell the user to re-run `/setup-gaia` once they have updated. There is no fallback for an older tool. Any other exit: HALT and show the script's stderr.
+Exit 0: continue, saying nothing. Exit 1: Read `.claude/skills/gaia/references/toolchain.md` now and follow its `## Below a floor` with this command. A stop there halts setup: the user re-runs `/setup-gaia` once the tool is updated. Any other exit: halt and show its stderr.
 
-### 0a. Self-heal worktree symlinks
+### pnpm, node_modules and Chromium
 
-If this clone is being set up from a linked worktree (e.g. one created via `git worktree add` outside the Claude Code harness), the shared-state links that `.gaia/scripts/link-worktree.sh` creates (its header lists them) may not exist yet. Run the self-heal:
+Say "Checking pnpm, node_modules and Chromium…". Follow `toolchain.md`'s `## pnpm`, run `pnpm install` when `node_modules/` does not exist, then follow its `## Chromium`. A stop in either halts setup.
 
-```bash
-bash .gaia/scripts/link-worktree.sh
-```
+### GitHub CLI
 
-In a main checkout this is a no-op (prints `not a linked worktree`). In a linked worktree that lacks them it creates them; where a real file or directory already sits at one of those paths, it is backed up to `<path>.bak.<timestamp>` first, so nothing is clobbered.
-
-The script always exits 0, so read its output: if it prints a `failed:` line (e.g. Windows symlink permission failure), HALT and surface that line verbatim. The user must fix the underlying issue (typically: enable Windows Developer Mode) and re-run `/setup-gaia`.
-
-### 0b. Ensure pnpm, node_modules and Chromium
-
-Tell the user: "Checking pnpm, node_modules and Chromium…"
-
-Read `.claude/skills/gaia/references/toolchain.md` now, the whole file, and run its `## pnpm`, which also catches a stale pnpm on a clone. A stop there halts setup.
-
-If `node_modules/` does not exist at the project root, run `pnpm install`. `pnpm install` is fast on a clean clone and fast-no-op when up to date.
-
-Then run the file's `## Chromium`, on every invocation: a fresh clone without it fails its first `pnpm test` and its first commit, since the pre-commit hook runs Vitest. A stop there halts setup.
-
-### 0c. GitHub CLI prerequisites (advisory)
-
-Advisory only: warnings surface but do not halt setup, because a contributor may legitimately set up GAIA without `gh` wired up yet.
+Show a warning as printed and continue:
 
 ```bash
 if ! command -v gh &>/dev/null; then
   echo "Warning: GitHub CLI ('gh') is not installed. The PR merge gate and forensics workflows depend on it. Install: https://cli.github.com/" >&2
 elif ! gh auth status &>/dev/null; then
   echo "Warning: GitHub CLI is not authenticated. Run: gh auth login" >&2
-elif [ -f .github/workflows/forensics-triage.yml ] && gh repo view &>/dev/null; then
-  .gaia/cli/gaia labels sync
 fi
 ```
 
-Surface every warning and the sync report verbatim, then continue. `gaia labels sync` reconciles this repo's labels against the registry for whichever audience and feature set it resolves to. `gaia-forensics` is a maintainer-audience entry, so an adopter's sync never creates it; an adopter files forensics reports upstream, never locally, regardless of what this step finds.
+### Git hooks
 
-### 0d. Git hooks
+Read `.claude/skills/gaia/references/setup/per-machine.md` now and run its `## Git hooks`.
 
-Read `.claude/skills/gaia/references/setup/per-machine.md` now, the whole file, and run its `## Git hooks` check, on every invocation: a clone whose install never ran the root `prepare` script commits with no pre-commit or commit-msg check, and nothing else reports it.
-
-## Phase 1: Detect situation
-
-Classify the clone by reading state, gating on **file existence, not key presence**. Every input is optional; a missing file is a signal, not an error.
+## Phase 1: Detect the situation
 
 ```bash
 .gaia/cli/gaia setup status --json
 ```
 
-From `.gaia/local/setup-state.json` (per-machine, gitignored), cache `completed_at` and `completed_steps`.
-
-Then read the **repo / branch / push / required-check** state, not merely whether an `origin` remote exists:
+Remember `completed_at` and `completed_steps`.
 
 ```bash
 .gaia/cli/gaia setup detect-remote --json
 ```
 
-Cache `found`, `host`, `owner`, `repo`. When `found` and `host == "github.com"`, probe the live repo state (each degrades to "absent" on a non-zero exit):
+Remember `FOUND`, `HOST`, `OWNER` and `REPO`. When `HOST` is `github.com` and `gh` is missing or signed out, GitHub is **unreadable**: skip the rest of the GitHub reads here, and conclude nothing about the repository. Otherwise, on github.com, ask whether the repository exists and its default branch is pushed; a failure means no:
 
 ```bash
 gh api "repos/<owner>/<repo>" --jq '.default_branch' 2>/dev/null                                              # repo exists + its default branch
 gh api "repos/<owner>/<repo>/branches/<default-branch>" --jq '.name' 2>/dev/null                              # default branch has been pushed
 ```
 
-When the repo exists, run the admin probe once and cache `admin` and `auth_status` (Phase 3 reuses them):
+When the repository exists, remember `ADMIN` and `AUTH_STATUS` from:
 
 ```bash
 .gaia/cli/gaia setup check-admin --owner <owner> --repo <repo> --json
 ```
 
-When `admin` is `true` and `auth_status == "ok"`, read the default branch's required contexts:
+When `ADMIN` is `true` and `AUTH_STATUS` is `ok`:
 
 ```bash
 gh api "repos/<owner>/<repo>/branches/<default-branch>/protection/required_status_checks" --jq '.contexts[]' 2>/dev/null  # GAIA-Audit registered?
 ```
 
-The **registration is owed** when that probe fails (no protection rule, or a rule without required status checks), when its output lacks `GAIA-Audit`, or when it still lists `code-review-audit`. Nothing posts a `code-review-audit` context, so a repo that requires it holds every pull request until the context is dropped. For a non-admin runner the probe does not run: branch protection is not theirs to read or change, so nothing on GitHub is owed by them.
+**The registration is owed** when that fails, lacks `GAIA-Audit`, or lists `code-review-audit`. A runner who is not an admin owes nothing on GitHub.
 
-Then Read `.claude/skills/gaia/references/setup/setup-decisions.md` now, the whole file, and run its `## The owed check` and `## Who records project decisions`. Cache `OWED_AT_START`, `DEFAULT_BRANCH` and `MAY_RECORD_PROJECT`; every later phase uses them.
+Read `.claude/skills/gaia/references/setup/setup-decisions.md` now and run its `## The owed check` and `## Who records project decisions`. Remember `OWED_AT_START`, `DEFAULT_BRANCH` and `MAY_RECORD_PROJECT`.
 
-Classify into one of these, first match wins:
+`SITUATION` is the first that matches:
 
-- **First adopter**: no GitHub repo yet (`detect-remote` reported `found: false`, or the repo probe came back absent).
-- **Partial re-run**: the repo exists but its default branch is not pushed, or the runner is an admin and the registration is owed.
-- **Fresh clone**: the repo exists with its default branch pushed, nothing on GitHub is owed by this runner, and `completed_at` is null (per-machine work still owed).
-- **Provisioned**: the repo exists, its default branch is pushed, `GAIA-Audit` is a required context with no `code-review-audit` beside it (or the runner is a non-admin, for whom nothing on GitHub is owed), and `completed_at` is non-null.
-
-Detect an **incomplete provisioning** (repo created, `origin` added, but the default-branch push or the `GAIA-Audit` registration did not complete) from the repo/branch/push/required-check probes above, and complete only the owed steps. Because `gh repo create` adds `origin` **before** the push, `origin`-presence alone would wedge a failed-push state; judge from actual push/registration state.
-
-The classification only routes the phases below; each phase re-checks its own completion and no-ops when already done, so misclassification cannot corrupt state.
+- **first adopter**: `FOUND` is `false`, `HOST` is not `github.com`, or GitHub was read and the repository does not exist.
+- **partial re-run**: GitHub was read, and the default branch is not pushed or the registration is owed.
+- **fresh clone**: `completed_at` is null.
+- **provisioned**: anything else.
 
 ## Phase 2: Per-machine setup (skip if finalized and nothing is owed)
 
-If `setup status --json` reports a non-null `completed_at` and no per-machine id is owed, this whole phase no-ops **except for the sandbox decision below** (a machine already set up keeps its recorded per-machine steps unchanged).
-
-**Sandbox decision (runs even when `completed_at` is non-null).** The OS-level Bash sandbox is off by default: it breaks `gh`, git-over-https and `docker` until they are allowlisted, and GAIA's lifecycle runs on `gh`. A plain run asks about it only when the team recommends it. Before falling through to Phase 3, always run this route, with `RECONFIGURE` declared from the cached value (`true`, or empty):
+**Sandbox, on every run:**
 
 ```bash
 RESOLVED="$(.gaia/cli/gaia sandbox status --json 2>/dev/null | jq -r '.resolved // false')"
@@ -176,47 +117,36 @@ else
 fi
 ```
 
-Read `.claude/skills/gaia/references/setup/sandbox.md` now, the whole file, and run the part the route names:
+Read `.claude/skills/gaia/references/setup/sandbox.md` now and run the part the answer names:
 
-- `SANDBOX=ask`: the decision steps, which ask on a `ready` machine and record the outcome, then set the team recommendation from an admin's `--reconfigure` answer. Cache the `SANDBOX_TEAM_SET` they print for Phase 3.5, and `SANDBOX_ANSWER` (`enable`, `decline`, or unset) for Phase 6's closing message.
-- `SANDBOX=stands`: the marker holds this machine's answer (or its incapability); do NOT re-prompt and do NOT flip it. When `sandbox` is owed (the owed check), run `## Record a settled decision` alone.
-- `SANDBOX=default-off`: `## Default off` alone, which asks nothing and leaves the sandbox off.
+- `SANDBOX=ask`: `## The decision`. Remember the `SANDBOX_ANSWER` and `SANDBOX_TEAM_SET` it sets.
+- `SANDBOX=stands`: never ask and never change it. When `sandbox` is owed, `## Record a settled decision`.
+- `SANDBOX=default-off`: `## Default off`.
 
-On `SANDBOX=stands` or `SANDBOX=default-off`, `SANDBOX_ANSWER` stays unset: only an answer given this run counts.
+**Per-machine steps**, when `completed_at` is null or any of `install-tools`, `install-plugins`, `chmod-statusline`, `bootstrap-env` is owed: run the steps in `per-machine.md`, which you have read. A failure there halts setup.
 
-Only an answered question or an incapable machine found while asking writes the marker; the default writes none. So a team that sets `sandbox_recommended: true` after a machine took the default still gets that machine asked on its next run, while a developer who answered the question is never re-asked on a plain run.
+## Phase 3: GitHub repository
 
-The `gaia sandbox status` marker governs this decision, never a `SETUP_STEPS` value: never call `gaia setup mark-step` for it. The record only says it was made.
+- **GitHub is unreadable**: print `gh can't read GitHub, so the GitHub settings are skipped. Install gh or run gh auth login, then re-run /setup-gaia.` and go to Phase 3.5.
+- **Nothing is owed** (fresh clone, provisioned): print `GitHub repository already provisioned.` and go to Phase 3.5.
+- **Only the registration is owed**: print `GitHub repository already provisioned; registering the GAIA-Audit required check.`, run `#### Protect the default branch` and `#### Register GAIA-Audit as the required check` below, then go to Phase 3.5.
+- **No repository, an origin on another host, or a default branch that is not pushed**: Read `.claude/skills/gaia/references/setup/github-repo.md` now and run its `## Connect the repository`.
 
-**Per-machine steps (when `completed_at` is null, or any of `install-tools`, `install-plugins`, `chmod-statusline`, `bootstrap-env` is owed).** Read `.claude/skills/gaia/references/setup/per-machine.md` now, the whole file, and run its steps. On a halt, the user fixes the cause and re-runs `/setup-gaia`; each step resumes from its recorded state.
+### Recommended defaults
 
-## Phase 3: GitHub repository (skip if provisioning already complete)
+`github-repo.md` sends you here once the repository exists. Run Phase 1's `detect-remote`, repository and `check-admin` calls again and remember their values, then `## Who records project decisions` again.
 
-Judge this phase from the **repo/branch/push/required-check state cached in Phase 1**, not merely `origin` presence. Three cases:
-
-- **The repo exists, the default branch is pushed, and the registration is not owed** (Phase 1's **provisioned** or **fresh clone**): print `GitHub repository already provisioned.` and fall through to Phase 3.5 without touching GitHub.
-- **The repo exists, the default branch is pushed, and the registration is owed** (an admin's **partial re-run**): print `GitHub repository already provisioned; registering the GAIA-Audit required check.` and skip the connect question. When the default branch has no protection rule yet (`gh api "repos/<owner>/<repo>/branches/<default-branch>/protection"` exits non-zero), run the **Default-branch protection** PUT below first; never re-PUT an existing rule, because the PUT replaces every setting on it. Then run **Register GAIA-Audit as the required check** below and fall through to Phase 3.5. The other recommended defaults already ran when the repo was provisioned, so this path skips them.
-- **Otherwise** (no repo yet, or its default branch is not pushed), this is the **first user-facing interaction for a first adopter**. Read `.claude/skills/gaia/references/setup/github-repo.md` now, the whole file, and run its `## Connect the repository`.
-
-### Recommended defaults (admin-gated)
-
-Reached from Option 1 (after create) or Option 2 (adopt). Run the admin probe for the now-existing repo (Option 1's repo did not exist when Phase 1 ran, so its cached values cannot be reused here):
-
-```bash
-.gaia/cli/gaia setup check-admin --owner <owner> --repo <repo> --json
-```
-
-Cache `admin` and `auth_status`, then re-run `setup-decisions.md`'s `## Who records project decisions` with them (this repo may exist only now) and cache its new values. **If `admin` is not `true` (or `auth_status != "ok"`)**, none of the GitHub mutations below fire; print the admin-note and skip straight to Phase 3.5 (which runs its own admin probe and fails closed the same way):
+Unless `ADMIN` is `true` and `AUTH_STATUS` is `ok`, print this and go to Phase 3.5:
 
 ```
 GitHub provisioning needs repo-admin permission and an authenticated gh (yours: admin=<admin>, auth_status=<auth_status>). Skipping the admin-only steps (branch protection, the GAIA-Audit required-check registration, Dependabot alerts, delete-branch-on-merge, auto-merge, and squash-only merges). Per-machine setup still completes. Ask a repo admin to finish the GitHub side, or gain admin access and re-run /setup-gaia.
 ```
 
-When `admin: true` and `auth_status == "ok"`:
+Otherwise run these three in order.
 
-**Default-branch protection.** No CLI verb creates a protection rule, so author the full `protection` PUT payload directly. Create protection **before** the `GAIA-Audit` registration below: a bare `required_status_checks` registration 404s when no protection rule exists. Correct order is create repo → push default branch → enable protection → register `GAIA-Audit`.
+#### Protect the default branch
 
-Probe for an existing rule first and PUT only when there is none. The PUT replaces every setting on a rule, so on an adopted repo that already protects its default branch it would silently drop the adopter's required reviews, other required checks, and push restrictions. An existing rule is kept as it is; the registration below then edits its required contexts alone:
+This keeps an existing rule. Never send the PUT over one: it replaces every setting on it.
 
 ```bash
 protection_endpoint="repos/<owner>/<repo>/branches/<default-branch>/protection"
@@ -234,15 +164,7 @@ JSON
 fi
 ```
 
-When the PUT runs, `required_status_checks.contexts` starts empty; the registration below adds `GAIA-Audit` to it and keeps any sibling contexts.
-
-`required_approving_review_count` is `0` and `enforce_admins` is `false` on purpose: the merge gate is the `GAIA-Audit` required check (plus any sibling checks), not a human approval, and a review requirement or enforced admins would leave a solo adopter unable to merge to the default branch. `enforce_admins: false` also lets the admin push the Phase 3.5 team-setting commit **directly onto the default branch** (see Phase 3.5's **The commit**).
-
 #### Register GAIA-Audit as the required check
-
-The merge gate is the `GAIA-Audit` commit status, which the local PR Merge Workflow posts when an audit clears; requiring it is what stops a pull request merged from the github.com button from skipping the audit. This registration runs for every admin, on every run where it is owed: `GAIA-Audit` is not a required context, or the stale `code-review-audit` context still is one. Nothing posts `code-review-audit`, so a repo that still requires it holds every pull request forever; the registration drops it.
-
-**GET the current contexts, then PUT the full set back to the `/contexts` endpoint with `GAIA-Audit` added and `code-review-audit` removed.** That PUT REPLACES the list, so a static PUT would drop sibling contexts (e.g. `Tests`, `Chromatic`) and let unaudited code merge. Every other context is kept. When the GET shows nothing to change, no PUT is sent:
 
 ```bash
 required_checks_endpoint="repos/<owner>/<repo>/branches/<default-branch>/protection/required_status_checks"
@@ -258,7 +180,7 @@ else
 fi
 ```
 
-Substitute `<owner>`/`<repo>` (cached earlier) and `<default-branch>` (typically `main`). If the GET or the PUT fails (403 when not admin, 404 when the branch has no protection rule or the rule requires no status checks), surface the error verbatim and tell the user:
+When the GET or the PUT fails, show the error as printed, tell the user this, and continue:
 
 ```
 Could not register the GAIA-Audit required check (admin permission and a branch-protection rule with required status checks on the default branch are required). Run it yourself once you have admin access, listing every other required context you keep in the JSON body (leave out code-review-audit):
@@ -266,27 +188,17 @@ Could not register the GAIA-Audit required check (admin permission and a branch-
 Until GAIA-Audit is registered, GitHub does not require the audit: a pull request merged from the github.com button skips it. While code-review-audit stays a required context, every pull request on <default-branch> stays blocked, because nothing posts it.
 ```
 
-On a registration failure, continue with the reference's `## Remaining defaults` (already read on this path), or, on the registration-only re-run path at the top of Phase 3, fall through to Phase 3.5.
-
 #### Remaining defaults
 
 Run `github-repo.md`'s `## Remaining defaults`.
 
-## Phase 3.5: Team settings (always evaluated)
-
-Every exit of Phase 3 arrives here (its three cases, the non-admin skip, the registration-failure fallthrough, and `github-repo.md`'s manual and authentication-refusal exits), so this phase runs whether Phase 3 created a repo, adopted one, or short-circuited.
+## Phase 3.5: Team settings (every run)
 
 ### Owed GitHub settings
 
-When `MAY_RECORD_PROJECT` is not `none` and the owed check passes for any of `github-repository`, `push-protection`, `branch-protection`, `gaia-audit-check`, `delete-branch-on-merge`, `dependabot-posture`, `squash-only` or `label-sync`, Read `.claude/skills/gaia/references/setup/github-repo.md` now, the whole file, and run its `## Owed and recorded settings`.
+When `MAY_RECORD_PROJECT` is not `none` and any of `github-repository`, `push-protection`, `branch-protection`, `gaia-audit-check`, `delete-branch-on-merge`, `dependabot-posture`, `squash-only` or `label-sync` is owed, read `github-repo.md` unless you have, and run its `## Owed and recorded settings`.
 
 ### The isolation policy
-
-A **committed team setting**: whether `/gaia-debt` and ad-hoc committed work isolate in a feature branch or a git worktree. An absent `isolation_policy` key is GAIA's default, `always-worktree` (`.claude/skills/gaia/references/isolation.md`), and is settled: a plain run never asks. Only `--reconfigure` asks, and its answer carries its own commit, because a team's policy belongs on the default branch at once.
-
-### Gate 1: `--reconfigure`
-
-Run with `RECONFIGURE` and `MAY_RECORD_PROJECT` declared from the cached values:
 
 ```bash
 if [ "$RECONFIGURE" = true ]; then
@@ -296,37 +208,11 @@ elif .gaia/cli/gaia setup drift --json | jq -e --arg id isolation-policy 'any(.u
 fi
 ```
 
-- `ISOLATION=ask` → continue to Gate 2.
-- Anything else → the policy stands: the key's value when present, the default when absent. Skip the rest of this clause. The block recorded `isolation-policy` as `applied` when it was owed and the run may record project decisions; Phase 5.5 lands that record.
-
-No separate marker file, no `SETUP_STEPS` entry, no `mark-step` call: `.gaia/project.json` is the source of truth here. A missing `.gaia/project.json` reads as the default, and the write below creates the file when it is absent.
-
-### Gate 2: this clause's own `check-admin` probe (fail closed)
-
-Gated behind Gate 1, so the `gh api` round-trip only costs anything on a `--reconfigure` run. Reuse Phase 1's cached `detect-remote` values (`found`, `host`, `owner`, `repo`):
-
-```bash
-.gaia/cli/gaia setup check-admin --owner <owner> --repo <repo> --json
-```
-
-Fail closed, silently (skip the question, no error, no output), on any of:
-
-- `detect-remote` reported `found: false` (no GitHub origin at all);
-- `host != "github.com"`;
-- `admin` is not `true`;
-- `auth_status` is not `"ok"`.
-
-### The question
-
-Tell the user (in their language, detected from earlier context): "Let's set your team's default git isolation policy."
-
-Read `.claude/skills/gaia/references/setup/isolation-question.md` now, the whole file: ask its question, then on a choice run its `## The write` and `## The commit` with the value its `## The answer` maps the choice to.
-
-**Declining** ("Other", or dismissing the question) writes nothing and commits nothing. The policy on file, or the default, stays in force.
+On `ISOLATION=ask`, when `MAY_RECORD_PROJECT` is `admin`, Read `.claude/skills/gaia/references/setup/isolation-question.md` now and follow it. When `ADMIN` is `true` but `MAY_RECORD_PROJECT` is not `admin`, print `The isolation policy question was skipped: the answer is committed to <default-branch>. Run /setup-gaia --reconfigure there to change it.` In every other case the policy stands: ask nothing and say nothing.
 
 ### The sandbox recommendation
 
-Run only when `MAY_RECORD_PROJECT` is `admin`; Phase 5.5 lands what it writes. An absent `sandbox_recommended` key means not recommended, so a plain run never asks. On `--reconfigure` the admin's Phase 2 sandbox answer sets it (`SANDBOX_TEAM_SET=true`), so this asks only when that answer could not: a machine that cannot run the sandbox, a dismissed sandbox question, or an admin probe that first passed in Phase 3. Run with `RECONFIGURE` and `SANDBOX_TEAM_SET` declared from the cached values:
+Only when `MAY_RECORD_PROJECT` is `admin`:
 
 ```bash
 TEAM_RECOMMENDATION="$(jq -r 'if has("sandbox_recommended") then .sandbox_recommended else "absent" end' .gaia/project.json 2>/dev/null || echo absent)"
@@ -341,40 +227,15 @@ elif .gaia/cli/gaia setup drift --json | jq -e --arg id sandbox-recommendation '
 fi
 ```
 
-On `RECOMMENDATION=ask`, Read `.claude/skills/gaia/references/setup/sandbox-recommendation.md` now, the whole file, and ask its question. On an answer, write it with `.gaia/cli/gaia setup write-sandbox-recommendation <true|false>`, then record it: `.gaia/cli/gaia setup record sandbox-recommendation applied` for `true`, `.gaia/cli/gaia setup record sandbox-recommendation declined` for `false`. A dismissal writes and records nothing. Any other output means the recommendation stands, recorded when it was owed.
+On `RECOMMENDATION=ask`, Read `.claude/skills/gaia/references/setup/sandbox-recommendation.md` now and follow it.
 
-Fall through to Phase 3.7.
+## Phase 3.7: Squash-only merges
 
-## Phase 3.7: Squash-only merges (owed, or `--reconfigure`)
-
-GAIA lints pull request titles as Conventional Commits because a squash merge lands the title as the commit subject on the default branch. That holds only when squash is the one merge method and the squash commit takes the PR title. This is a **repository setting**: GitHub's merge settings are the setting itself, the decision is recorded in `.gaia/project.json` `setup_decisions`, and Phase 5.5 lands it.
-
-### Gate 1: whether the question is owed
-
-- `squash-only` is owed (the owed check), or `RECONFIGURE` is set → owed. Continue to Gate 2.
-- Otherwise → **skip silently**. A decided `squash-only`, a Skip included, is re-asked only under `--reconfigure`, whatever the repo's current settings are.
-
-### Gate 2: `check-admin` probe (fail closed)
-
-When Phase 3's Recommended defaults ran this invocation, reuse the `admin` and `auth_status` it cached. Otherwise run the probe with Phase 1's cached `detect-remote` values:
-
-```bash
-.gaia/cli/gaia setup check-admin --owner <owner> --repo <repo> --json
-```
-
-Fail closed, silently (skip the question, no error, no output), on any of: `detect-remote` reported `found: false`; `host != "github.com"`; `admin` is not `true`; `auth_status` is not `"ok"`. Merge settings are a repository setting, so a non-admin is not its audience.
-
-### The question
-
-Read `.claude/skills/gaia/references/setup/squash-only.md` now, the whole file, and ask its question.
-
-Fall through to Phase 4.5.
+When `squash-only` is owed or `RECONFIGURE` is `true`, and `HOST` is `github.com`, `ADMIN` is `true` and `AUTH_STATUS` is `ok`: Read `.claude/skills/gaia/references/setup/squash-only.md` now and follow it. Otherwise skip it silently.
 
 ## Phase 4.5: Label sync (always evaluated)
 
-This runs on every invocation, after Phase 3.7, whichever path Phases 3 through 3.7 took (repo created, adopted, set up manually, already provisioned, or degraded on a non-admin runner), because the feature and audience choices already on disk by then are what the label sync filters on: whether the forensics workflow is present, and whether this repo is adopter- or maintainer-audience.
-
-Run with `LABEL_SYNC_OWED` (`true` when the owed check passes for `label-sync`) and `MAY_RECORD_PROJECT`:
+`LABEL_SYNC_OWED` is `true` when `label-sync` is owed:
 
 ```bash
 SYNC_OUTPUT="$(.gaia/cli/gaia labels sync)"; SYNC_STATUS=$?
@@ -385,21 +246,11 @@ if [ "$SYNC_STATUS" -eq 0 ] && ! printf '%s\n' "$SYNC_OUTPUT" | grep -qxF 'label
 fi
 ```
 
-Surface its report verbatim: labels created, labels renamed, and any color drift found. The plain sync prints its degraded marker on stdout, so the block reads stdout for it; `label-sync` records `applied` only for a clean sync. Color drift is never applied here, no `--adopt` flag; an operator's own recolor of a label always wins over the registry's suggested color.
+Show the report as printed, with any manual commands in it. Never pass `--adopt`: a color the project changed stays. It never halts setup.
 
-This step is advisory, never halting. A token without label-write scope gets the manual `gh label create` / `gh label edit` commands the command itself prints, and setup continues either way.
+## Phase 4.6: Statusline left side (every run)
 
-Fall through to Phase 4.6.
-
-## Phase 4.6: Statusline left side (per-machine, always evaluated)
-
-GAIA's statusline (`.gaia/statusline/gaia-statusline.sh`) always draws GAIA's nudges on the right. For the left side it runs the developer's global `statusLine.command` from `~/.claude/settings.json` when one exists, otherwise GAIA's own bar (project, branch, model and effort, a context bar colored by the context checkpoint bands, and 5-hour and 7-day usage when Claude Code reports them). This phase lets a developer with a global statusline choose between the two. It is per-machine state, not a team setting: the answer lives in `.gaia/local/settings.json` (gitignored, GAIA's writable per-machine opt-ins), and it runs even when `completed_at` is non-null, like the sandbox decision, so a clone whose setup already finished still gets asked.
-
-### The routing warning (every invocation)
-
-Read `.claude/skills/gaia/references/setup/statusline-left.md` now, the whole file, and run its `## The routing warning`.
-
-### Gate: a global statusline, and no recorded choice
+Read `.claude/skills/gaia/references/setup/statusline-left.md` now and run its `## The routing warning`. Then:
 
 ```bash
 GLOBAL_STATUSLINE="$(jq -r '.statusLine.command // empty' "$HOME/.claude/settings.json" 2>/dev/null)"
@@ -408,75 +259,38 @@ LEFT_CHOICE="$(jq -r 'if type == "object" and .version == 1 and (.statusline | t
 printf 'global=%s\nchoice=%s\n' "$GLOBAL_STATUSLINE" "$LEFT_CHOICE"
 ```
 
-- `GLOBAL_STATUSLINE` is empty → there is nothing to choose between: GAIA's bar already draws the left side. **Skip silently and write nothing to `.gaia/local/settings.json`**; when `statusline-left` is owed, run `statusline-left.md`'s `## Record a settled choice` (it records `not-applicable`). A global statusline added later makes this phase owed again on the next run.
-- `LEFT_CHOICE` is `gaia` or `user`, and `RECONFIGURE` is NOT set → the choice stands; when `statusline-left` is owed, run `## Record a settled choice`.
-- `RECONFIGURE` is NOT set and the declined check passes for `statusline-left` → the developer declined before. **Skip silently.**
-- Otherwise (no recorded choice, any other value, or `--reconfigure`) → ask through `statusline-left.md`'s question and write, which records the choice.
+The first that matches:
 
-A missing `statusline.left` key means never asked. The file's presence alone is not the signal, because it holds other opt-ins too.
+- `global` is empty: ask nothing and write no choice. When `statusline-left` is owed, run `## Record a settled choice`.
+- `RECONFIGURE` is `true`: ask `## The question`.
+- `choice` is `gaia` or `user`: it stands. When `statusline-left` is owed, run `## Record a settled choice`.
+- `statusline-left` passes the declined check: skip silently.
+- Anything else: ask `## The question`.
 
-Fall through to Phase 5.
+## Phase 5: Owed setup features (every run)
 
-## Phase 5: Owed setup features (always evaluated)
+Read `.claude/skills/gaia/references/setup/standalone-features.md` now and follow it. It names the reference to read for each owed feature.
 
-Read `.claude/skills/gaia/references/setup/standalone-features.md` now, the whole file, and run it. When it prints `OWED_FEATURE migrate-2-machine`, Read `.claude/skills/gaia/references/setup/migrate-2-machine.md` now, the whole file, as the reference that line names. When it prints `OWED_FEATURE required-ci-checks`, Read `.claude/skills/gaia/references/setup/required-ci-checks.md` now, the whole file, the same way. When it prints `OWED_FEATURE auto-merge`, Read `.claude/skills/gaia/references/setup/auto-merge.md` now, the whole file, the same way. Fall through to Phase 5.5.
+## Phase 5.5: Land setup decisions
 
-## Phase 5.5: Land setup decisions (when project decisions may be recorded)
-
-When `MAY_RECORD_PROJECT` is not `none`, Read `.claude/skills/gaia/references/setup/land-decisions.md` now, the whole file, and run its `## Land the decisions`. Otherwise skip: no project decision was recorded this run. Fall through to Phase 6.
+When `MAY_RECORD_PROJECT` is not `none`, Read `.claude/skills/gaia/references/setup/land-decisions.md` now and run its `## Land the decisions`.
 
 ## Phase 6: Finalize
 
-Stamp per-machine setup-state as complete, then report. While any step is pending, `setup finalize` returns non-zero without stamping `completed_at`. A first adopter reaches here with `completed_at` null and the per-machine steps Phase 2 recorded, so the plain finalize below stamps it. **Short-circuit when already finalized**; **pass `--force` when any other run still has a step pending**.
-
-First, defensively clear the setup sentinel, unconditionally and before the short-circuit below, so a setup commit that aborted between creating and removing it cannot leave main-branch protection suspended on this machine:
-
 ```bash
 rm -f .gaia/local/setup-in-progress
-```
-
-Read `setup status --json`:
-
-- If `completed_at` is non-null, setup-state is already finalized. Short-circuit, do NOT call finalize.
-- Otherwise run:
-
-  ```bash
-  .gaia/cli/gaia setup finalize
-  ```
-
-  If it reports `setup_steps_pending`, re-run with `--force` rather than halting:
-
-  ```bash
-  .gaia/cli/gaia setup finalize --force
-  ```
-
-  Never leave `completed_at` unstamped because a step was skipped upstream.
-
-Then remove the running marker, so the statusline reports whatever this run left owed:
-
-```bash
+[ -n "$(.gaia/cli/gaia setup status --json | jq -r '.completed_at // empty')" ] || .gaia/cli/gaia setup finalize --force
+FINALIZE_STATUS=$?
 rm -f .gaia/local/setup-running
+[ "$FINALIZE_STATUS" -eq 0 ]
 ```
 
-**Adoption ping.** After finalize completes (or short-circuits above), compute **`$SETUP_TYPE`** from Phase 1's classification and `RECONFIGURE`:
+A failure here halts setup.
 
-- `RECONFIGURE` is set: `reconfigure`.
-- Else Phase 1 classified this run as **first adopter**: `init`.
-- Else Phase 1 classified this run as **fresh clone** or **partial re-run**: `clone`.
-- Else Phase 1 classified this run as **provisioned**, with `RECONFIGURE` not set: `SETUP_TYPE` is empty. The `init|clone|reconfigure` enum has no value for a plain re-run, so the ping fires only when this run decided an owed setup feature.
+**Adoption ping.** `SETUP_TYPE` is `reconfigure` when `RECONFIGURE` is `true`. Otherwise it follows `SITUATION`: first adopter `init`; fresh clone and partial re-run `clone`; provisioned empty. `REPO_CHOICE` is empty when the connect question was not asked. Read `land-decisions.md` if Phase 5.5 skipped it, and run its `## The setup ping`.
 
-Keep **`$REPO_CHOICE`**, the answer to Phase 3's connect-to-GitHub question. "Create the repo on GitHub" maps to `create`, "Adopt an existing repo" maps to `adopt`, "Set one up manually" maps to `manual`. Empty when Phase 3 asked nothing this run.
-
-Then run `land-decisions.md`'s `## The setup ping` with `SETUP_TYPE`, `REPO_CHOICE` and `OWED_AT_START` (Read `.claude/skills/gaia/references/setup/land-decisions.md` now first when Phase 5.5 skipped it). It sends the ping, or skips it when nothing was newly decided.
-
-Then run `land-decisions.md`'s `## The closing message`. It prints the done line only when no project setting is still owed, a setup-not-finished line naming the ones this machine can act on, or, for a non-admin or a run whose GitHub admin check failed, a line naming the admin-gated ones still undecided, so a run whose GitHub setup was refused or skipped never ends on a line that reads as done.
-
-## Idempotence / re-run safety
-
-A plain re-run on a fully decided project mutates nothing, and its one branch-protection exception is the owed `GAIA-Audit` registration (the opening paragraph owns both, and Argument parse owns what `--reconfigure` re-opens). A run that records a decision for an id undecided at its start relaxes that promise for `setup_decisions`, and lands it through Phase 5.5. New `--reconfigure` answers overwrite the records.
+Then run `land-decisions.md`'s `## The closing message`.
 
 ## On failure: re-run
 
-On any halt, first run `rm -f .gaia/local/setup-running`, so the statusline shows the setup nudge again.
-
-Every step and CLI primitive is idempotent and safe to re-run on partial state. After fixing any failure cause (auth missing, network error, malformed config), simply re-run `/setup-gaia`, each phase detects its own completion and resumes from the first owed step. This covers a run entered from `/gaia-init`'s last step, and a step Claude Code's auto-mode classifier denies: stop, say which step was denied, and tell the user to re-run `/setup-gaia`, approving the action when asked; never point at `gaia init resume`.
+On any halt, run `rm -f .gaia/local/setup-running`, say what failed and how to fix it, and tell the user to re-run `/setup-gaia`, which resumes at the first owed step. When auto mode denied a step, stop, name that step, and ask them to approve it on the re-run. Never send them to `gaia init resume`.

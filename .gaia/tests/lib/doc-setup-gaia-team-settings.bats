@@ -76,9 +76,9 @@ real_surface() {
 # check_project_json <file>: every jq read of a .gaia/*.json file targets
 # .gaia/project.json, the sandbox recommendation is read from it (the
 # isolation policy is read only by the isolation reference, checked below),
-# and exactly two
-# commits stage it: the isolation-policy commit and the land step that commits
-# recorded setup decisions. A read of .gaia/local/settings.json is not a
+# and exactly one
+# commit stages it: the land step, which carries every team setting and
+# recorded setup decision. A read of .gaia/local/settings.json is not a
 # team setting: it is the per-machine opt-ins file (the statusline left-side
 # choice), so it is left out of the read set.
 check_project_json() {
@@ -98,8 +98,8 @@ check_project_json() {
     return 1
   }
   staged="$(grep -cE '^git add \.gaia/project\.json' "$file" || true)"
-  [ "$staged" -eq 2 ] || {
-    echo "expected 2 commits staging .gaia/project.json (the isolation policy and the land step), found ${staged}" >&2
+  [ "$staged" -eq 1 ] || {
+    echo "expected 1 commit staging .gaia/project.json (the land step), found ${staged}" >&2
     return 1
   }
 }
