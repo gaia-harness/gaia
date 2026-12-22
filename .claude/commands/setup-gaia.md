@@ -289,8 +289,12 @@ A failure here halts setup.
 
 **Adoption ping.** `SETUP_TYPE` is `reconfigure` when `RECONFIGURE` is `true`. Otherwise it follows `SITUATION`: first adopter `init`; fresh clone and partial re-run `clone`; provisioned empty. `REPO_CHOICE` is empty when the connect question was not asked. Read `land-decisions.md` if Phase 5.5 skipped it, and run its `## The setup ping`.
 
-Then run `land-decisions.md`'s `## The closing message`.
+**Closing.** In this order:
+
+1. Run the check in `land-decisions.md`'s `## The closing message`.
+2. When `SANDBOX_ANSWER` is `enable`, run `sandbox.md`'s `## Turn it on`. It is the last Bash call of the run, because every call after it runs inside the sandbox. A step added to setup goes before it.
+3. Print the closing message.
 
 ## On failure: re-run
 
-On any halt, run `rm -f .gaia/local/setup-running`, say what failed and how to fix it, and tell the user to re-run `/setup-gaia`, which resumes at the first owed step. When auto mode denied a step, stop, name that step, and ask them to approve it on the re-run. Never send them to `gaia init resume`.
+On any halt, run `rm -f .gaia/local/setup-running`, say what failed and how to fix it, and tell the user to re-run `/setup-gaia`, which resumes at the first owed step. When auto mode denied a step, stop, name that step, and ask them to approve it on the re-run. Never send them to `gaia init resume`. When `SANDBOX_ANSWER` is `enable` and `## Turn it on` has not run, also say that the sandbox was not turned on and that `/setup-gaia --reconfigure` asks again.

@@ -124,6 +124,16 @@ CASES
   [ "$(cat "$PING_LOG")" = '--event setup --sandbox on' ] || { echo "case enabled sandbox: $(cat "$PING_LOG")"; return 1; }
 }
 
+@test "--sandbox on reports the sandbox on before its marker exists, and counts an owed sandbox as decided" {
+  run_ping DRIFT_JSON="$(decided_json)" SANDBOX_OUTCOME= --owed 'sandbox' --sandbox on
+  [ "$(cat "$PING_LOG")" = '--event setup --sandbox on' ] || { echo "case only sandbox owed: $(cat "$PING_LOG" 2>/dev/null)"; return 1; }
+  rm -f "$PING_LOG"
+  run_ping DRIFT_JSON="$(decided_json)" SANDBOX_OUTCOME= --owed 'other' --sandbox on
+  [ "$output" = PING_SKIPPED ] || { echo "case sandbox not owed: $output"; return 1; }
+  run_ping DRIFT_JSON="$(decided_json)" --owed 'sandbox' --sandbox maybe
+  [ "$status" -eq 2 ] || { echo "case bad value: status $status"; return 1; }
+}
+
 @test "the reference snippet sends the ping in bash with an empty IFS and in zsh, neither of which word-splits" {
   local shell_kind
   DRIFT_JSON="$(decided_json B Z)"

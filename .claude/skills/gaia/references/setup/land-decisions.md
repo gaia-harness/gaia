@@ -40,7 +40,7 @@ When the second did not print `LANDED`, tell the user what it printed.
 
 ## The setup ping
 
-An empty value is fine:
+An empty value is fine. When `SANDBOX_ANSWER` is `enable`, add `--sandbox on`, because the sandbox is turned on only after the ping:
 
 ```bash
 bash .gaia/scripts/setup-ping.sh --owed "$OWED_AT_START" --type "$SETUP_TYPE" --repo "$REPO_CHOICE"
@@ -48,7 +48,7 @@ bash .gaia/scripts/setup-ping.sh --owed "$OWED_AT_START" --type "$SETUP_TYPE" --
 
 ## The closing message
 
-After every record is made:
+After every record except the sandbox's is made, run this check:
 
 ```bash
 . .gaia/statusline/setup-owed.sh
@@ -65,7 +65,7 @@ When you list what changed on GitHub and this run set the Dependabot posture, it
 Dependabot security alerts are on. GAIA updates vulnerable packages for you and tests the result before anything changes, so Dependabot's own security fix pull requests are turned off.
 ```
 
-Then print these in the user's language, each its own paragraph. Never ask for a reload or a restart.
+Phase 6 says when to print. Print these in the user's language, each its own paragraph. Never ask for a reload or a restart.
 
 **1. The status line**, with the ids in place of the placeholder.
 
@@ -93,7 +93,7 @@ When `OWED_AT_END` and `ADMIN_UNCHECKED_AT_END` are empty and `ADMIN_OWED_AT_END
 Your part of setup is done, but these project settings still need a repository admin: <the ADMIN_OWED_AT_END ids>. They stay unapplied until a repo admin runs /setup-gaia on the default branch, so ask one to.
 ```
 
-**2. The sandbox line**, only when `SANDBOX_ANSWER` is `enable`: `The sandbox you enabled takes effect from your next Claude Code session.`
+**2. The sandbox line**, only when `sandbox.md`'s `## Turn it on` succeeded in this run: `The sandbox is on now, in this session too.`
 
 **3. These three, always**, without judging which mode the session is in:
 

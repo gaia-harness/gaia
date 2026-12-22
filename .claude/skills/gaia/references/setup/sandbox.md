@@ -1,6 +1,6 @@
 # Sandbox decision
 
-`setup-gaia.md` Phase 2 names the one part to run. The marker `.gaia/local/sandbox.json` holds this machine's answer; the `sandbox` record only says that one was made.
+`setup-gaia.md` Phase 2 names the one part to run, and Phase 6 runs `## Turn it on`. The marker `.gaia/local/sandbox.json` holds this machine's answer; the `sandbox` record only says that one was made.
 
 ## The decision
 
@@ -30,15 +30,7 @@ Ask with `AskUserQuestion`. When `.gaia/project.json` holds `"sandbox_recommende
 
 When `RECONFIGURE` is `true` and `MAY_RECORD_PROJECT` is `admin`, replace the last sentence with: "Your answer also sets what GAIA suggests to your team: enabling recommends the sandbox, not enabling recommends against it. Each teammate's machine still decides for itself."
 
-**Enable** (`SANDBOX_ANSWER=enable`):
-
-```bash
-REGISTRY="$(npm config get registry 2>/dev/null)"
-DOCKER_PRESENT=false; command -v docker >/dev/null 2>&1 && DOCKER_PRESENT=true
-.gaia/cli/gaia sandbox apply --registry "$REGISTRY" --docker-present "$DOCKER_PRESENT" --capability ready && .gaia/cli/gaia setup record sandbox applied
-```
-
-Then say it takes effect from the next Claude Code session, and print:
+**Enable** (`SANDBOX_ANSWER=enable`): only remember the answer. Phase 6 turns the sandbox on, because it applies at once and would block the steps in between. Print:
 
 > Note: enabling the sandbox alone does not protect .env. The sandbox's default read policy is permissive (it still reads ~/.aws, ~/.ssh, .env). What protects `.env` is GAIA's committed `sandbox.filesystem.denyRead` entries, which reach subprocesses spawned by sandboxed Bash and cover `.env`, the `.env.local` / `.env.production` variant family, and the key, certificate, credential, and secrets-directory classes, each at any depth in the project; `.env.example` stays readable. They do NOT cover MCP shell execution, a `docker *`-excluded command that runs outside the sandbox, or `~/.ssh` and `~/.aws`: an ordinary private key there (`id_rsa`, `id_ed25519`) stays readable. The same denied read also blocks the app's own `.env` reads under Claude-run tooling (Vite, tests). And if bubblewrap/socat later goes missing, an enabled machine degrades to unsandboxed by default, at which point only the `block-sensitive-read.sh` tool-tier guard remains.
 >
@@ -72,6 +64,18 @@ if [ "$RECONFIGURE" = true ] && [ "$MAY_RECORD_PROJECT" = admin ]; then
   fi
 fi
 ```
+
+## Turn it on
+
+Phase 6 runs this as the last Bash call of the run:
+
+```bash
+REGISTRY="$(npm config get registry 2>/dev/null)"
+DOCKER_PRESENT=false; command -v docker >/dev/null 2>&1 && DOCKER_PRESENT=true
+.gaia/cli/gaia sandbox apply --registry "$REGISTRY" --docker-present "$DOCKER_PRESENT" --capability ready && .gaia/cli/gaia setup record sandbox applied
+```
+
+When it fails, show the error, say the sandbox is off, and name `/setup-gaia --reconfigure` as the way to try again.
 
 ## Default off
 
