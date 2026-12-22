@@ -99,12 +99,7 @@ const GROUP_RULES: readonly GroupRule[] = [
   },
   // No `typescript` rule here on purpose; see the header's resolution rules.
   {
-    exactNames: [
-      'i18next',
-      'i18next-browser-languagedetector',
-      'react-i18next',
-      'remix-i18next',
-    ],
+    exactNames: ['i18next', 'react-i18next', 'remix-i18next'],
     group: 'i18next',
   },
   {

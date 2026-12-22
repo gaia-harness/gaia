@@ -1,5 +1,4 @@
 import {camelCase, snakeCase} from 'lodash-es';
-import SparkMD5 from 'spark-md5';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -9,23 +8,6 @@ export const omitType = <Props extends {type?: unknown}>({
   type: _type,
   ...props
 }: Props): Omit<Props, 'type'> => props;
-
-export const md5 = (record: Record<string, unknown>): string =>
-  SparkMD5.hash(JSON.stringify(record));
-
-export const every = (
-  record: Record<string, unknown>,
-  predicate: (value: unknown) => boolean
-): boolean => {
-  const values = Object.values(record);
-
-  return values.length > 0 && values.every(predicate);
-};
-
-export const some = (
-  record: Record<string, unknown>,
-  predicate: (value: unknown) => boolean
-): boolean => Object.values(record).some(predicate);
 
 export const convertCase = (
   transformKey: (text: string) => string,

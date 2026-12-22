@@ -4,7 +4,7 @@ status: active
 package: remix-i18next
 role: i18n
 created: 2026-04-20
-updated: 2026-10-03
+updated: 2026-12-22
 tags: [dependency, i18n]
 ---
 
@@ -18,8 +18,6 @@ Versions come from `package.json`.
 
 - `i18next`
 - `react-i18next`
-- `i18next-browser-languagedetector`
-- `accept-language-parser`
 - `storybook-react-i18next`
 
 > [!note] Single shared version, no forcing override
@@ -27,6 +25,6 @@ Versions come from `package.json`.
 
 ## Client wiring
 
-The server middleware resolves the request language; the browser entry (`apps/web/app/entry.client.tsx`) initializes its own `i18next` instance with `.use(LanguageDetector)` from `i18next-browser-languagedetector`, detecting the language client-side from the `htmlTag` set during SSR.
+The server middleware resolves the request language; the browser entry (`apps/web/app/entry.client.tsx`) initializes its own `i18next` instance with `lng` set to `document.documentElement.lang`, the language the server rendered into `<html lang>`.
 
 See [[i18n]], [[Language Flow]].

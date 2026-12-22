@@ -390,9 +390,7 @@ Each file below still references a package Section E removes or a path Section C
 `apps/web/vite.config.ts`: remove these entries from `optimizeDeps.include`:
 
 ```ts
-'accept-language-parser',
 'i18next',
-'i18next-browser-languagedetector',
 'react-i18next',
 'remix-i18next',
 ```
@@ -431,13 +429,10 @@ Remove these keys from `dependencies`:
 - `i18next`
 - `react-i18next`
 - `remix-i18next`
-- `i18next-browser-languagedetector`
 
 Remove these keys from `devDependencies`:
 
 - `storybook-react-i18next`
-- `accept-language-parser`
-- `@types/accept-language-parser`
 
 Remove any keys from the `overrides:` map in `pnpm-workspace.yaml` whose name starts with `remix-i18next>` (none may exist if the map is empty, leave it that way).
 

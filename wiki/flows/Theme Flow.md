@@ -2,7 +2,7 @@
 type: flow
 status: active
 created: 2026-04-20
-updated: 2026-10-22
+updated: 2026-12-22
 tags: [flow, theme, dark-mode]
 ---
 
@@ -39,6 +39,6 @@ optimistic in-flight submission ('light' | 'dark' | 'system')
 
 ## No-JS path
 
-The `<fetcher.Form>` falls back to a normal HTML POST. The shipped `ThemeSwitch` posts only the `theme` field, so the action returns a `data()` response with the `set-cookie` header and no navigation. The action also accepts an optional `redirectTo` and replies with `redirect()` when present (so the browser navigates and re-runs the loader), but the switcher never sends that field.
+The `<fetcher.Form>` falls back to a normal HTML POST. The shipped `ThemeSwitch` posts only the `theme` field, so the action returns a `data()` response with the `set-cookie` header and no navigation.
 
 See [[State]], [[Sessions]], [[Storybook Stories]], [[Styles]], [[Dark Mode Modernization]].

@@ -10,7 +10,6 @@
    harness-entry.ts and app/entry.client.tsx, not chosen here. */
 import type {Page} from '@playwright/test';
 import {build} from 'esbuild';
-import {nanoid} from 'nanoid';
 import {existsSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -119,7 +118,7 @@ export const collectRenderDump = async (
   page: Page,
   options: {isRunDirectoryKept?: boolean; runId?: string} = {}
 ): Promise<CaptureResult> => {
-  const runId = options.runId ?? `${Date.now()}-${nanoid()}`;
+  const runId = options.runId ?? `${Date.now()}-${crypto.randomUUID()}`;
   const isRunDirectoryKept = options.isRunDirectoryKept ?? false;
 
   // Mirror react-scan's ~5s "failed to load" active check: the harness must have

@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-10-05
 created: 2026-10-05
-updated: 2026-11-09
+updated: 2026-12-22
 tags: [decision, components, shadcn, styling, accessibility]
 ---
 
@@ -35,7 +35,7 @@ Two replacements worth naming:
 
 ## Toasts
 
-`ui/toast` is shadcn's `toast` component, built on Base UI's Toast primitive. `notify` (`apps/web/app/utils/notify.ts`) exposes `notify.error|info|success|warning(payload)`, each returning the toast id. It drives the ui `toast` manager and derives the id from an md5 of the payload, so a repeated payload updates the live toast instead of stacking a copy. The root layout and the Storybook `ToastDecorator` each render a bare `<Toaster />` from `~/components/ui/toast`. Placement, the visible-toast limit and styling are the component's stock behavior: bottom-right, at most three toasts visible, and errors told apart by a destructive icon alone. In development a payload's `stack` goes to the console rather than into the toast. See [[remix-toast]].
+`ui/toast` is shadcn's `toast` component, built on Base UI's Toast primitive. `notify` (`apps/web/app/utils/notify.ts`) exposes `notify.error|info|success|warning(payload)`, each returning the toast id. It drives the ui `toast` manager and uses the payload's JSON as the id, so a repeated payload updates the live toast instead of stacking a copy. The root layout and the Storybook `ToastDecorator` each render a bare `<Toaster />` from `~/components/ui/toast`. Placement, the visible-toast limit and styling are the component's stock behavior: bottom-right, at most three toasts visible, and errors told apart by a destructive icon alone. See [[remix-toast]].
 
 ## Theme files
 

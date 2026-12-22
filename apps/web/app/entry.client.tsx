@@ -6,7 +6,6 @@ import {I18nextProvider, initReactI18next} from 'react-i18next';
 import {isRouteErrorResponse} from 'react-router';
 import {HydratedRouter} from 'react-router/dom';
 import i18next from 'i18next';
-import LanguageDetector from 'i18next-browser-languagedetector';
 import i18n, {DEFAULT_LOCALE} from './i18n';
 
 const prepareApp = async () => {
@@ -62,17 +61,12 @@ const logCaughtError: RootOptions['onCaughtError'] = (
 ) => printOnce('react', error, componentStack);
 
 const hydrate = async () => {
-  await i18next
-    .use(initReactI18next)
-    .use(LanguageDetector)
-    .init({
-      ...i18n,
-      detection: {
-        caches: [],
-        order: ['htmlTag'],
-      },
-      ns: Object.keys(i18n.resources[DEFAULT_LOCALE]),
-    });
+  await i18next.use(initReactI18next).init({
+    ...i18n,
+    // The server renders the language it resolved into <html lang>.
+    lng: document.documentElement.lang,
+    ns: Object.keys(i18n.resources[DEFAULT_LOCALE]),
+  });
 
   await prepareApp().then(() => {
     // The react-perf capture harness sets this global (via addInitScript, before
