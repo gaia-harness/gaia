@@ -521,6 +521,7 @@
     "apps/web/.playwright/e2e/msw-seed/seeded-record-reaches-the-page.spec.ts": "owned",
     "apps/web/.playwright/e2e/route-status.spec.ts": "owned",
     "apps/web/.playwright/e2e/storybook-a11y.spec.ts": "owned",
+    "apps/web/.playwright/e2e/storybook-error-page.spec.ts": "owned",
     "apps/web/.playwright/e2e/storybook-focus.spec.ts": "owned",
     "apps/web/.playwright/fixtures.ts": "owned",
     "apps/web/.playwright/global-setup.ts": "owned",
@@ -600,10 +601,12 @@
     "apps/web/app/languages/en/pages/index.ts": "owned",
     "apps/web/app/languages/index.ts": "owned",
     "apps/web/app/middleware/i18next.ts": "owned",
+    "apps/web/app/middleware/trailing-slash.ts": "owned",
     "apps/web/app/pages/index/page.tsx": "owned",
     "apps/web/app/pages/index/tests/page.stories.tsx": "owned",
     "apps/web/app/root.tsx": "owned",
     "apps/web/app/route-tests/theme-switch/tests/theme-switch.test.ts": "owned",
+    "apps/web/app/route-tests/trailing-slash/tests/trailing-slash.server.test.ts": "owned",
     "apps/web/app/routes.ts": "owned",
     "apps/web/app/routes/_public._index.tsx": "owned",
     "apps/web/app/routes/_public.tsx": "owned",
@@ -862,7 +865,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-22T03:46:08.432Z",
+  "generated": "2026-12-22T07:54:25.103Z",
   "regions": [],
   "version": "2.3.1"
 }
