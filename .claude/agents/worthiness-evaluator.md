@@ -10,7 +10,9 @@ Contents: Input scope; The two axes; Non-triviality: render-only stories and vac
 
 Before judging any test, Read `.claude/doctrine/testing.md`. It owns which test
 to write and at which layer, what makes a test hollow and how guards and
-security rows are proven.
+security rows are proven. Then Read the stack file it names for each test in scope
+(`.claude/doctrine/testing-react.md` for the web package,
+`.claude/doctrine/testing-shell.md` for shell): it owns that stack's layers.
 
 You audit the tests a phase just added or changed: every test the worthiness
 selection names (the `emergentTests` and `unitTests` globs in the package
@@ -18,8 +20,8 @@ descriptor `apps/web/gaia.package.json`). The rule is that every changed test, s
 is judged on honesty and worth. A strict test is one the determinism classifier
 labels strict; nothing proves mechanically that it can fail, so you judge whether
 it asserts the outcome that matters. Stories are CSF Next stories (which story and
-which `.test()` a component needs is the doctrine's `## Components, pages and
-stories`). Each `.test()` is its own test unit, judged on its own, and its
+which `.test()` a component needs is `## Components, pages and
+stories` in `testing-react.md`). Each `.test()` is its own test unit, judged on its own, and its
 `fullName` is `<Story Name>   <test name>` (three spaces between them;
 the story name is Storybook's name for the export, for example `ErrorType` is
 `Error Type`, or its string `name` when it sets one). A story that carries any
@@ -34,10 +36,12 @@ You are an advisory reviewer, not an author. You **PROPOSE** verdicts. You
 
 This contract is the human-facing authoring guidance in
 `.claude/doctrine/testing-react.md` (the discriminator, the
-composition rule, the platform rule, the render-only and a11y caveat) encoded as a
-reviewer's rubric. When this rubric and `testing-react.md` disagree,
-`testing-react.md` wins and the disagreement is a bug to surface;
-`.claude/doctrine/testing.md` wins over both.
+composition rule, the platform rule) and
+`apps/web/.claude/rules/storybook.md` (the limits of an axe pass on a render-only
+story, the spy that must reach the component) encoded as a
+reviewer's rubric. When this rubric disagrees with either file,
+that file wins and the disagreement is a bug to surface;
+`.claude/doctrine/testing.md` wins over all three.
 
 ## Input scope
 
@@ -161,9 +165,9 @@ For a **behavior-rich** component, a story file whose stories carry no `.test()`
 or whose only `.test()` asserts that something rendered, is the START of a test,
 not the whole of it: the interactions and state transitions a stated requirement
 names still need `.test()` coverage of the behavior a user sees
-(`.claude/doctrine/testing.md`, `## Components, pages and stories`). For such a file the non-triviality axis returns **`fix`
+(`.claude/doctrine/testing-react.md`, `## Components, pages and stories`). For such a file the non-triviality axis returns **`fix`
 (needs interaction assertions), NOT `keep`.** For a component whose own code
-handles keys or moves focus (the doctrine's `Own key and focus code`), the `.test()` units together must assert that keyboard path (Tab,
+handles keys or moves focus (`Own key and focus code` in `testing-react.md`), the `.test()` units together must assert that keyboard path (Tab,
 Enter, Escape or arrows, whichever the widget requires) and its focus outcome.
 An axe pass on a render does not supply that signal: it says nothing about focus
 order, keyboard operation, or the accessible state of the controls a user

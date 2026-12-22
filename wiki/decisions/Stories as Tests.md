@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-10-05
 created: 2026-10-05
-updated: 2026-11-08
+updated: 2026-12-23
 tags: [decision, testing, storybook, vitest, a11y, csf4]
 ---
 
@@ -12,7 +12,7 @@ tags: [decision, testing, storybook, vitest, a11y, csf4]
 
 A story is a visual state. A behavior is a `.test()` attached to that story. A play function only drives the UI into the state the snapshot must show. Components and pages are tested this way, run by `@storybook/addon-vitest` in headless Chromium. No test file re-composes a story, and no DOM is emulated anywhere in the frontend: the browser projects run real Chromium and the `node` project has no DOM at all.
 
-This page owns how a story is a test and the reasons for it. The rules for which components and pages get a story, and that a play never calls `expect`, live in `## Components, pages and stories` of [`.claude/doctrine/testing.md`](../../.claude/doctrine/testing.md). Every other page that teaches stories states the shape in one sentence and links here.
+This page owns how a story is a test and the reasons for it. The rules for which components and pages get a story, and that a play never calls `expect`, live in `## Components, pages and stories` of [`.claude/doctrine/testing-react.md`](../../.claude/doctrine/testing-react.md). Every other page that teaches stories states the shape in one sentence and links here.
 
 ## Rationale
 
@@ -24,24 +24,7 @@ This page owns how a story is a test and the reasons for it. The rules for which
 
 ## The CSF4 shape
 
-Stories are CSF Next (CSF4) only, with `features.experimentalTestSyntax` on in `apps/web/.storybook/main.ts`. Story files import the preview through the `#.storybook/preview` subpath and build everything from it.
-
-```tsx
-import preview from '#.storybook/preview';
-
-const meta = preview.meta({component: Button});
-
-export const Default = meta.story({args: {label: 'Save'}});
-
-export const Disabled = Default.extend({args: {disabled: true}});
-
-Default.test('calls onClick when pressed', async ({canvas, args, userEvent}) => {
-  await userEvent.click(canvas.getByRole('button', {name: 'Save'}));
-  await expect(args.onClick).toHaveBeenCalledOnce();
-});
-```
-
-Each export is a direct `meta.story({...})` or `.extend({...})` call; a story built by a factory function is not supported, because Storybook's indexer cannot attach `.test()` to it. A `play` may click, type or open, to reach a state. msw handlers install in the story's `beforeEach`, never `parameters.msw`. `apps/web/.claude/rules/storybook.md` owns the authoring rules.
+Stories are CSF Next (CSF4) only, with `features.experimentalTestSyntax` on in `apps/web/.storybook/main.ts`. How to write a story and its `.test()`s, with an example: `apps/web/.claude/rules/storybook.md`.
 
 ## How `.test()` runs
 
@@ -73,17 +56,12 @@ Each export is a direct `meta.story({...})` or `.extend({...})` call; a story bu
 - `node`: pure and server code (`*.test.ts` outside hook folders), no DOM, with the MSW node server and the test-data reset in `test/setup.ts`.
 - `browser`: hooks (`vitest-browser-react`) and any `*.test.tsx`, in Chromium, with `test/setup.browser.ts`. GAIA supplies no React Testing Library setup, so a test file that imports it brings its own render wrapper and dependencies.
 - `storybook`: every story, through `storybookTest` from `@storybook/addon-vitest`. The preview annotations, addon presets included, apply automatically; no setup file in `.storybook/` calls `setProjectAnnotations`, because a file that does switches that automatic provisioning off.
-- `storybook-dark`: the same stories with the `theme` global pinned to `dark`, plus `test/setup.story-dark.ts`, which fails a story that logs a console or page error, renders no content, or lacks the dark class.
+- `storybook-dark`: the same stories with the `theme` global pinned to `dark`, plus `test/setup.story-dark.ts`, which fails a story that logs a console or page error, renders no content, still shows an undeclared `aria-busy="true"` region, or lacks the dark class.
 
 All browser projects need Chromium. See [[Testing]] for the `pnpm install:browsers` prerequisite.
 
 ## Conventions
 
 - **shadcn `ui` components** get render-only stories. A `.test()` belongs there only for behavior GAIA adds on top of the vendored component ([[shadcn Component Layer]]).
-- **Story-scoped configuration** goes through props, not module state. `LanguageSelect` takes an optional `languages` prop (default: the app's full list), so a story passes the locales it needs without touching the app-wide list.
-- **Router stub.** `stubs.reactRouter` (`apps/web/test/stubs/react-router-stub.tsx`) accepts `actions` (a per-path action overriding the no-op entry for that path) and `destinations` (paths that render `Navigated to <path>` inside a main landmark so a test asserts arrival by text). The options may be a function of the story context, which lets a decorator read `fn()` spy args.
-  - Router stubs do not nest: one `stubs.reactRouter` per story file, at meta level. Per-story variation goes through the function form.
-  - An `actions` key must differ from the stub's `path`, because the main route matches first. A form posting to its own route is observed through the `action` option instead.
-- **Callback spies.** A story that spies on a prop spreads `{...args}` last, so an `fn()` arg reaches the component. See [[Component Testing]].
 
-See [[Testing]], [[Component Testing]], [[Storybook Stories]], [[Storybook]], [[Vitest]].
+See [[Testing]], [[Storybook Stories]], [[Storybook]], [[Vitest]].

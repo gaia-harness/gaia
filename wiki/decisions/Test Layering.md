@@ -10,7 +10,7 @@ tags: [decision, testing, layering, authorization]
 
 # Test Layering
 
-Write tests, not too many, mostly integration. The rules that say which test to write and at which layer live in [`.claude/doctrine/testing.md`](../../.claude/doctrine/testing.md), which every executor, reviewer and fixer follows; this page keeps the reasons behind them.
+Write tests, not too many, mostly integration. The rules that say which test to write and at which layer live in [`.claude/doctrine/testing.md`](../../.claude/doctrine/testing.md) for every stack and in one file per stack beside it (the web app's is [`.claude/doctrine/testing-react.md`](../../.claude/doctrine/testing-react.md)). Every executor, reviewer and fixer follows them; this page keeps the reasons behind them.
 
 ## Rationale
 
@@ -28,7 +28,7 @@ Only the frontend package renders route rows today. [[Testing]] describes the fr
 
 ## Why the browser list is closed
 
-A browser is the most expensive layer, so it is reserved for the closed list of capabilities in the doctrine's `## Layers`, each something only the browser computes. A request, a status or a rendered value is shown cheaper below, so a closed list keeps one more browser test from eroding that cost. Sibling browser tests that walk one flow fold into one journey because each repeats the same boot and sign-in cost for no new capability.
+A browser is the most expensive layer, so it is reserved for the closed list of capabilities in `## Layers` of `testing-react.md`, each something only the browser computes. A request, a status or a rendered value is shown cheaper below, so a closed list keeps one more browser test from eroding that cost. Sibling browser tests that walk one flow fold into one journey because each repeats the same boot and sign-in cost for no new capability.
 
 A JavaScript-disabled Given or a native form post rules out the browser and nothing else: the check opens no page and posts a body `serializeForm` (`apps/web/.playwright/html.ts`) builds from the served page, because only the framework serves that form.
 

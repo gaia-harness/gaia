@@ -50,4 +50,4 @@ The current set of bundled components changes over time. List `apps/web/app/comp
 - `form/`: `ConformField`, `ConformFieldError` and the form fixture ([[Form Components]])
 - `ThemeSwitch` lives at `apps/web/app/components/theme-switch/`. Its resource-route action and Zod schema live separately at `apps/web/app/routes/resources.theme-switch.tsx`, and its theme hooks live at `apps/web/app/hooks/use-theme.ts`. See [[Theme Flow]].
 
-See [[Component Testing]] for how stories with `.test()` behaviors test a component, and [[Stories as Tests]] for the doctrine.
+See [[Stories as Tests]] for how stories with `.test()` behaviors test a component.

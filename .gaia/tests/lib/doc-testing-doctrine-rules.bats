@@ -10,6 +10,7 @@
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   DOCTRINE_REL=".claude/doctrine/testing.md"
+  REACT_REL=".claude/doctrine/testing-react.md"
 }
 
 # ---------- helpers ----------
@@ -96,7 +97,7 @@ check_lens_doctrine_rows() {
 # included, carries both halves of the landmark check.
 check_page_heading_rows() {
   local doctrine
-  doctrine="$(flat "$1/$DOCTRINE_REL")"
+  doctrine="$(flat "$1/$REACT_REL")"
   need "$doctrine" "A heading whose text is data the loader returns is a route test asserting the loader returns that text, beside the page story that renders it; a story given that text as a prop never shows the loader supplies it." || return 1
   need "$doctrine" "Every page story, an error page an error boundary renders included, carries the landmark check, one \`.test()\` asserting one level-1 heading and one \`main\` landmark; a row asserting a stated heading is that check only when it asserts the \`main\` landmark too." || return 1
 }
