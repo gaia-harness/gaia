@@ -296,6 +296,8 @@ if command_has_unquoted_group "$command"; then cd_tracking=0; fi
 walk_reset="__gaia_walk_reset_${$}_${RANDOM}__"
 collapsed=$(gaia_collapsed_substitutions "$command")
 
+# The `&` or `|` of a redirect (`2>&1`, `>|`, `&>`) ends no command, so it goes
+# before the cut: a word written after the redirect would otherwise go unread.
 while IFS= read -r segment; do
   if [ "$segment" = "$walk_reset" ]; then
     lead_cd=""
@@ -584,6 +586,6 @@ while IFS= read -r segment; do
 done < <({
   printf '%s\n' "$command"
   if [ -n "$collapsed" ]; then printf '%s\n%s\n' "$walk_reset" "$collapsed"; fi
-} | tr '|&;()' '\n')
+} | sed 's/\([<>]\)&/\1/g; s/>|/>/g; s/&>/>/g' | tr '|&;()' '\n')
 
 exit 0

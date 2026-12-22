@@ -170,7 +170,8 @@ _history_update_ref_names_head() {
 # refs/heads/main`) and `symbolic-ref HEAD refs/heads/main` (a switch) pass.
 # The value of `-m <reason>` is never an operand, and neither is a redirect,
 # which arrives as its own word, glued to the word before it, or as an operator
-# whose target is the next word.
+# whose target is the next word. Not caught: a redirect glued to a bare -m
+# (`-m>out reason`), which reads as the attached value.
 _history_symbolic_ref_writes_main() {
   local argument skip_next=0 operand_count=0 first="" deletes=0 names_main=0 bundle word
   for argument in ${git_args[@]+"${git_args[@]}"}; do
@@ -182,7 +183,8 @@ _history_symbolic_ref_writes_main() {
       *[\<\>]*)
         word="${argument%%[<>]*}"
         case "$argument" in *[\<\>]) skip_next=1 ;; esac
-        # What is left is empty or the redirect's own file descriptor.
+        # An empty word or a file descriptor (`2`, `{fd}`) belongs to the
+        # redirect; anything else is a word the redirect was glued to.
         case "$word" in '{'*'}') continue ;; *[!0-9]*) ;; *) continue ;; esac
         ;;
     esac
