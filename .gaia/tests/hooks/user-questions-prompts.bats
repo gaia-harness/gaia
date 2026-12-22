@@ -13,9 +13,8 @@ bats_require_minimum_version 1.5.0
 # matched case-insensitively against the site with its line breaks folded to
 # spaces.
 PRINT_PINS=(
-  ".claude/rules/user-questions.md|^\*\*How a review list prints|^This covers|never a blockquote or a code fence"
-  ".claude/rules/user-questions.md|^\*\*How a review list prints|^This covers|\`**Recommendation:**\` as its own paragraph"
-  ".claude/rules/user-questions.md|^\*\*How a review list prints|^This covers|Internal finding ids stay in the decision list and are never printed"
+  ".claude/rules/user-questions.md|^## Printing a review list|^## |never a blockquote or a code fence"
+  ".claude/rules/user-questions.md|^## Printing a review list|^## |in plain words with no internal ids"
 )
 # The trees the user-questions rule governs, minus the vendored playwright-cli
 # skill, plus the wiki pages Claude executes that exist in an adopter tree.
@@ -114,6 +113,13 @@ unjustified_plain_prompts() {
 # bats test_tags=whole-tree
 @test "real tree: a review list prints what it asks to approve before asking" {
   prints_ok "$REPO_ROOT"
+  # The recommendation prints as its own paragraph. A print pin cannot see that:
+  # it folds line breaks away.
+  awk '
+    /^\*\*Recommendation:\*\*/ && previous == "" { found = 1 }
+    { previous = $0 }
+    END { exit !found }
+  ' "$REPO_ROOT/.claude/rules/user-questions.md"
 }
 
 # bats test_tags=whole-tree
@@ -134,8 +140,8 @@ unjustified_plain_prompts() {
 # acting stops one rerun later. One pin per row: file|start ERE|end ERE|phrase,
 # matched like PRINT_PINS.
 HALT_PINS=(
-  ".claude/rules/user-questions.md|^- \*\*Never recommend widening|^- \*\*At most 4 options|A statement the next step does verify may lead"
-  ".claude/rules/user-questions.md|^- \*\*Never recommend widening|^- \*\*At most 4 options|A failed rerun stops the work and offers no new continuing option"
+  ".claude/rules/user-questions.md|^- \*\*An \"I did it\" option|^- |may lead when the next step checks it"
+  ".claude/rules/user-questions.md|^- \*\*An \"I did it\" option|^- |Rerun what failed; if it fails again, stop and offer no new way to continue"
   "wiki/decisions/Quality Gate.md|^7\. \*\*Dev smoke test|^8\. |never read or edit \`.env\`"
   "wiki/decisions/Quality Gate.md|^7\. \*\*Dev smoke test|^8\. |\`I added the line\` (Recommended)"
   "wiki/decisions/Quality Gate.md|^7\. \*\*Dev smoke test|^8\. |a second failure holds the commit"

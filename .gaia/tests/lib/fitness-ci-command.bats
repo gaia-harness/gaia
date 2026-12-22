@@ -13,6 +13,11 @@
 #
 # Assertion style: .claude/rules/bats-assertions.md.
 #
+
+# Any root skill that lints clean on its own.
+SAMPLE_SKILL_NAME="file-tech-debt"
+SAMPLE_SKILL=".claude/skills/$SAMPLE_SKILL_NAME/SKILL.md"
+
 setup_file() {
   local repo_root tree
   repo_root="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
@@ -35,7 +40,7 @@ setup_file() {
   # pass.
   minimal="$BATS_FILE_TMPDIR/minimal"
   mkdir -p "$minimal/.claude/rules"
-  git -C "$repo_root" archive "$(git -C "$repo_root" write-tree)" -- CLAUDE.md .claude/skills/naming-conventions/SKILL.md .claude/gaia-fitness.json | tar -x -C "$minimal"
+  git -C "$repo_root" archive "$(git -C "$repo_root" write-tree)" -- CLAUDE.md "$SAMPLE_SKILL" .claude/gaia-fitness.json | tar -x -C "$minimal"
   git -C "$minimal" init -q
   git -C "$minimal" config gc.auto 0
   git -C "$minimal" add -A
@@ -102,9 +107,8 @@ commit_tree() {
 
 # bats test_tags=protected
 @test "a skill name that gains the reserved word claude fails and names the rule" {
-  skill=".claude/skills/naming-conventions/SKILL.md"
-  sed -i.bak -E "s|^name: naming-conventions\$|name: claude-naming-conventions|" "$TREE/$skill"
-  rm "$TREE/$skill.bak"
+  sed -i.bak -E "s|^name: ${SAMPLE_SKILL_NAME}\$|name: claude-${SAMPLE_SKILL_NAME}|" "$TREE/$SAMPLE_SKILL"
+  rm "$TREE/$SAMPLE_SKILL.bak"
   commit_tree
   run run_ci_lint "$WORKFLOW" "$TREE" "$BASE_CONFIG"
   [ "$status" -ne 0 ]
@@ -113,11 +117,10 @@ commit_tree() {
 
 # bats test_tags=protected
 @test "a pull request that suppresses its own violation still fails, because suppressions come from the base" {
-  skill=".claude/skills/naming-conventions/SKILL.md"
   long="$(printf 'x%.0s' $(seq 1 1100))"
-  sed -i.bak -E "s|^description: .*|description: ${long}|" "$TREE/$skill"
-  rm "$TREE/$skill.bak"
-  jq --arg path "$skill" '.ignore += [{rule_id: "frontmatter.skill.description.max-length", path: $path, reason: "Suppressed by the change itself."}]' \
+  sed -i.bak -E "s|^description: .*|description: ${long}|" "$TREE/$SAMPLE_SKILL"
+  rm "$TREE/$SAMPLE_SKILL.bak"
+  jq --arg path "$SAMPLE_SKILL" '.ignore += [{rule_id: "frontmatter.skill.description.max-length", path: $path, reason: "Suppressed by the change itself."}]' \
     "$TREE/.claude/gaia-fitness.json" >"$TREE/.claude/gaia-fitness.json.new"
   mv "$TREE/.claude/gaia-fitness.json.new" "$TREE/.claude/gaia-fitness.json"
   commit_tree

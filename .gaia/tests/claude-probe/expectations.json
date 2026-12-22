@@ -600,10 +600,10 @@
       "cited_run": null
     },
     {
-      "id": "root-tsx-no-abbreviations",
+      "id": "root-tsx-naming",
       "launch": "root",
       "kind": "rule",
-      "subject": ".claude/rules/no-abbreviations.md",
+      "subject": ".claude/rules/naming.md",
       "expand": null,
       "trigger": "after_read:apps/web/app/components/button/index.tsx",
       "expect": "loaded",
@@ -717,10 +717,10 @@
       "cited_run": null
     },
     {
-      "id": "root-pw-no-abbreviations",
+      "id": "root-pw-naming",
       "launch": "root",
       "kind": "rule",
-      "subject": ".claude/rules/no-abbreviations.md",
+      "subject": ".claude/rules/naming.md",
       "expand": null,
       "trigger": "after_read:apps/web/.playwright/e2e/hydration.spec.ts",
       "expect": "loaded",
@@ -795,10 +795,10 @@
       "cited_run": null
     },
     {
-      "id": "frontend-tsx-no-abbreviations",
+      "id": "frontend-tsx-naming",
       "launch": "frontend",
       "kind": "rule",
-      "subject": ".claude/rules/no-abbreviations.md",
+      "subject": ".claude/rules/naming.md",
       "expand": null,
       "trigger": "after_read:apps/web/app/components/button/index.tsx",
       "expect": "loaded",
@@ -912,10 +912,10 @@
       "cited_run": null
     },
     {
-      "id": "frontend-pw-no-abbreviations",
+      "id": "frontend-pw-naming",
       "launch": "frontend",
       "kind": "rule",
-      "subject": ".claude/rules/no-abbreviations.md",
+      "subject": ".claude/rules/naming.md",
       "expand": null,
       "trigger": "after_read:apps/web/.playwright/e2e/hydration.spec.ts",
       "expect": "loaded",

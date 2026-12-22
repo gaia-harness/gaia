@@ -11,55 +11,20 @@ paths:
 
 # Wiki Prose Style
 
-The wiki's only reader is Claude, in a session that already has every always-loaded rule in context; write for that reader, never for a human browsing the pages.
+The only reader is Claude, in a session that already has every always-loaded rule.
 
-Body prose describes **what is** in present tense. The historical record lives in git (`git log`, `git blame`) and `CHANGELOG.md`, body prose is not the place for it.
-
-## Rules
-
-- **Present tense only.** State the current behavior directly; `git log` answers when and why it changed, so body prose carries no PR, commit or date-of-change reference.
-- **No conventions and no enumerations on a descriptive page, only a pointer to what owns them.** A page describing how something works does not restate the naming rule, the file list, the matcher set, the roster, the glob list, or the version. Name the rule file, the config file, or the command that holds it, and stop.
-- **No unreleased or speculative roadmap as current behavior.** Body prose describes what ships today. Keep forward-looking notes (a planned, deferred, or not-yet-built feature) out of the page, or label them plainly as deferred and not yet built: a reader cannot tell aspiration from shipped fact.
+- Present tense, what is true today. No pull request, commit, date of change or "changed from": git holds the history.
+- A page describing how something works never restates a naming rule, file list, glob list, roster or version. Name the file or command that owns it, and stop.
+- Keep planned work out, or label it as not yet built.
   <!-- gaia:maintainer-only:start -->
-  GAIA maintainers: two kinds of content go inside the HTML-comment maintainer-only markers, the same pair wrapping this note. First, roadmap or forward-looking content that must live in the source repo but not reach adopter scaffolds. Second, any statement specific to the maintainer repo itself, how `gaia-harness/gaia` is configured or operated (its branch-protection / ruleset setup, per-author audit mode, secrets, in-tree-only workflows): on an adopter clone that reads as a claim about the reader's own repo and is false there, so wrap it. Keep the general behavior in the visible body and confine the maintainer-repo specifics to the wrapped block. The bundle-time scrub strips marker-delimited blocks from markdown under `wiki/` and `.claude/` before tar, so the source repo stays a superset of the adopter bundle; unbalanced markers fail the release build. See [[Bundle-time Scrub]].
+  GAIA maintainers: roadmap content, and any statement true only of this repository, goes inside the maintainer-only markers wrapping this note. See [[Bundle-time Scrub]].
   <!-- gaia:maintainer-only:end -->
+
+`wiki/meta/` reports may cite commits and dates, and a `## Historical context (from <older-title>)` heading stays.
 
 ## Obsidian syntax
 
 - Wikilinks: `[[Page Title]]`, `[[Page Title#Heading]]`, `[[Page Title|text]]`. Titles are unique filenames, never paths. External URLs use standard Markdown links.
 - Callouts: `> [!note]`, `> [!warning]`, `> [!info]`, `> [!quote]`, and GAIA's own `> [!key-insight]`.
 - Frontmatter: the fields in `wiki/README.md`, with inline `tags: [...]`.
-- No embeds, block references, canvas or Bases in this wiki.
-
-## Exceptions
-
-- **`wiki/meta/`**: audit artifacts (lint reports, consolidate reports). Their purpose is referencing specific commits / SHAs / dates, so the present-tense rule's ban on PR, commit and date-of-change references does not apply; the machine-local reference ban still does.
-- **Frontmatter (`created`, `updated`, `status`, etc.)**: metadata, not prose.
-<!-- gaia:maintainer-only:start -->
-- **`.gaia/tests/` is out of scope entirely.** It is release-excluded maintainer-only test infrastructure that never reaches an adopter, so a working-document reference there is never shipped-surface drift. Its suites use `UAT-NNN` / `SEC-N` / `TST-NN` test-name prefixes, header comments, and section headers as deliberate traceability; those stay as a convention, and a `FLOW-` id is never one of them. The audit greps below omit `.gaia/tests/` for this reason, matching the release boundary. Do not add `.gaia/tests/` to any of them.
-<!-- gaia:maintainer-only:end -->
-- **Targeted archival labels**: e.g. the `## Historical context (from <older-title>)` heading the consolidate stage of `/gaia-wiki` writes when merging a superseded page is a deliberate label that identifies lifted content; not the prose pattern this rule bans.
-
-## Audit
-
-Before merging changes that touch any in-scope path, and before running `/gaia-wiki`:
-
-```bash
-# FLOW / SPEC refs in wiki body prose (excluding meta/ audit reports)
-grep -rEn "FLOW-[0-9]+|SPEC-[0-9]+" wiki/ --include="*.md" --exclude-dir="meta"
-
-# FLOW-NNN narrative refs in instruction files
-# (functional fixture values are kept; the maintainer triages each match per
-# the structural-vs-narrative distinction of the working-doc-ids rule)
-grep -rEn "FLOW-[0-9]{3}" \
-  .claude/skills/ .claude/commands/ .claude/agents/ .claude/rules/ .claude/hooks/ .claude/doctrine/ apps/web/.claude/
-
-# Concrete maintainer SPEC IDs in instruction files
-grep -rEn "\bSPEC-[0-9]{3,}\b" \
-  .claude/skills/ .claude/commands/ .claude/agents/ .claude/rules/ .claude/hooks/ .claude/doctrine/ apps/web/.claude/
-
-# Historical-style phrasing in wiki body prose
-grep -rEn "\bchanged from|was changed|previously (did|was|stated|had|used)|previously set|as of [0-9]{4}|in PR #?[0-9]+|in commit [a-f0-9]{6,}" wiki/ --include="*.md" --exclude-dir="meta"
-```
-
-Any non-empty match outside this rule's prose is a candidate for rewrite. The narrative-vs-structural triage for the `.claude/` greps is a human read, the regex flags candidates.
+- No embeds, block references, canvas or Bases.
