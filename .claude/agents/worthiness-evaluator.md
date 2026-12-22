@@ -228,8 +228,8 @@ field on the ledger line `worthiness-step.sh record` writes from your verdict.
   **never-delete-without-a-verified-sibling carve-out.** It stays even when a
   sibling looks redundant, unless a sibling is machine-verified to assert the
   exact same security property. Never propose a security-seam test for delete as
-  redundant with a lower-layer sibling, and a sibling below the subject's own
-  layer never clears it. When in doubt on a security seam, `keep`.
+  redundant with a sibling below its own layer. When in doubt on a security
+  seam, `keep`.
 
 - **Sole lower-layer driver.** A test that is the only test below the browser
   layer (`.claude/doctrine/testing.md`, `## Guards and security rows`) driving a guard, refusal or
