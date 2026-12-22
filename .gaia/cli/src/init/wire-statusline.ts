@@ -56,14 +56,12 @@ const STEP_NAME = 'wire-statusline';
  * not re-run it when the terminal is resized, so a width-fitted line would
  * otherwise stay stale until the next message.
  */
-/* eslint-disable no-template-curly-in-string -- literal shell `${ }` syntax, not JS interpolation */
 const STATUSLINE_BLOCK = {
   command:
     'bash "$(git rev-parse --show-toplevel 2>/dev/null || printf %s "${CLAUDE_PROJECT_DIR:-.}")/.gaia/statusline/gaia-statusline.sh"',
   refreshInterval: 15,
   type: 'command',
 } as const;
-/* eslint-enable no-template-curly-in-string */
 
 /**
  * Insert a single key into an object at the alphabetically-correct

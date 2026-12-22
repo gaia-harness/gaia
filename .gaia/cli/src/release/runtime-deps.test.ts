@@ -179,7 +179,6 @@ describe('extractPathRefs', () => {
         'ls .claude/agents/code-audit-?.md\n',
         'ls .claude/agents/code-audit-[abc].md\n',
         'ls .claude/agents/code-audit-{frontend,shell}.md\n',
-        // eslint-disable-next-line no-template-curly-in-string -- literal shell `${ }` syntax, not JS interpolation
         'agent=".claude/agents/code-audit-${member}.md"\n',
       ],
     },
@@ -212,7 +211,6 @@ describe('extractPathRefs', () => {
       contain: ['.gaia/scripts/missing.sh'],
       file: '.claude/hooks/foo.sh',
       name: 'does not reduce a token that halts on a pattern-closing character',
-      // eslint-disable-next-line no-template-curly-in-string -- literal shell `${ }` syntax, not JS interpolation
       text: 'echo "${paths[.gaia/scripts/missing.sh]}"\n',
     },
   ])('$name', (row) => {

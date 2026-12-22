@@ -63,7 +63,6 @@ const setup = (
   // `pr view` answers the base branch; every other call, the statuses.
   writeFileSync(
     path.join(bin, 'gh'),
-    // eslint-disable-next-line no-template-curly-in-string -- a bash parameter expansion in the fake gh, not a template
     '#!/usr/bin/env bash\n[ "${1:-}" = pr ] && { echo main; exit 0; }\nprintf \'[]\'\n'
   );
   chmodSync(path.join(bin, 'gh'), 0o755);

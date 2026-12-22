@@ -310,7 +310,6 @@ export const materializeMachinery = (
     'bash',
     [
       '-c',
-      // eslint-disable-next-line no-template-curly-in-string -- false positive: a bash array expansion, not a JavaScript template
       'set -o pipefail; git -C "$1" archive --format=tar "$2" -- "${@:4}" | tar -x -f - -C "$3"',
       'materialize-machinery',
       root,

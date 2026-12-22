@@ -1,4 +1,3 @@
-/* eslint-disable no-template-curly-in-string -- these literals are shell text, not templates */
 /**
  * Static reading of a hook command string. Nothing here expands, evaluates or
  * runs any part of the command: the splitter only tracks quoting so that a

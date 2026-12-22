@@ -17,7 +17,6 @@ import type {Effects} from './effects.js';
  * merge base's copy of the hooks.
  */
 const HOOK_COMMAND_PREFIX =
-  // eslint-disable-next-line no-template-curly-in-string -- a shell expansion inside the registered command, not a template
   '"$(git rev-parse --show-toplevel 2>/dev/null || printf %s "${CLAUDE_PROJECT_DIR:-.}")/.claude/hooks/';
 
 /** The settings files can carry the developer's provider env, so only the owner reads them. */

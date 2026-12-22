@@ -244,7 +244,7 @@ The `routerContext` parameter is now unused, drop it from the `handleRequest` si
 Delete these lines:
 
 ```ts
-/* eslint-disable i18next/no-literal-string -- renders when i18n may have failed, so its strings stay English */
+/* eslint-disable i18next/no-literal-string, no-literal-ui-attribute/no-literal-ui-attribute -- renders when i18n may have failed, so its strings stay English */
 import {DEFAULT_LOCALE} from '~/i18n';
 import errors from '~/languages/en/errors';
 ```

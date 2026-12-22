@@ -67,13 +67,10 @@ const recordError = (error: unknown): void => {
 // call in one, so a throw inside a visitor drops that fiber's whole record
 // rather than one of its three change arrays.
 
-/* eslint-disable no-bitwise -- React fiber effect flags are a bitmask; masking
-   is the only way to read them, and this is the read bippy 0.6.1 did. */
 const COMMIT_MASK = MutationMask | ReactFiberFlags.Cloned;
 
 const didFiberCommit = (fiber: Fiber): boolean =>
   (fiber.flags & COMMIT_MASK) !== 0 || (fiber.subtreeFlags & COMMIT_MASK) !== 0;
-/* eslint-enable no-bitwise */
 
 // selfTime is the fiber's own actualDuration minus its children's, so a parent
 // is not credited with time its subtree spent.

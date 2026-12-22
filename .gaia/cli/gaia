@@ -28370,7 +28370,6 @@ var materializeMachinery = (effects, input2) => {
     "bash",
     [
       "-c",
-      // eslint-disable-next-line no-template-curly-in-string -- false positive: a bash array expansion, not a JavaScript template
       'set -o pipefail; git -C "$1" archive --format=tar "$2" -- "${@:4}" | tar -x -f - -C "$3"',
       "materialize-machinery",
       root,
@@ -29910,7 +29909,6 @@ import path20 from "node:path";
 var BOUNDED_RUN_SCRIPT = [
   "set -m",
   "exec 3>&2 2>/dev/null",
-  // eslint-disable-next-line no-template-curly-in-string -- bash parameter expansion, not a template
   '"${@:2}" 2>&3 3>&- &',
   "child=$!",
   "(",
@@ -31946,7 +31944,6 @@ var tryReadEnforcementPaths = (context) => {
     "bash",
     [
       "-c",
-      // eslint-disable-next-line no-template-curly-in-string -- bash array expansion, not a template
       '. "$1" && printf "%s\\n" "${ENFORCEMENT_PATHS[@]}"',
       "enforcement-paths",
       path29.join(context.machineryRoot, ENFORCEMENT_LIST_PATH)
@@ -39186,10 +39183,7 @@ var denyDriverFiles = (auditFolder) => ({
 });
 
 // src/audit/isolation.ts
-var HOOK_COMMAND_PREFIX = (
-  // eslint-disable-next-line no-template-curly-in-string -- a shell expansion inside the registered command, not a template
-  '"$(git rev-parse --show-toplevel 2>/dev/null || printf %s "${CLAUDE_PROJECT_DIR:-.}")/.claude/hooks/'
-);
+var HOOK_COMMAND_PREFIX = '"$(git rev-parse --show-toplevel 2>/dev/null || printf %s "${CLAUDE_PROJECT_DIR:-.}")/.claude/hooks/';
 var OWNER_ONLY = 384;
 var isObject2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var parseSettings = (text, what) => {
@@ -55897,15 +55891,15 @@ ${entries}
 };
 var isFunctionType = (type) => type.includes("=>") || /\bFunction\b/u.test(type);
 var buildPropertyAttribute = (property) => {
-  const { type } = property;
-  if (type === "string") return `${property.name}="${property.name}"`;
-  if (type === "number") return `${property.name}={0}`;
-  if (type === "boolean") return `${property.name}={true}`;
-  if (type.endsWith("[]")) return `${property.name}={[]}`;
+  const { name, type } = property;
+  if (type === "string") return `${name}="${name}"`;
+  if (type === "number") return `${name}={0}`;
+  if (type === "boolean") return `${name}={true}`;
+  if (type.endsWith("[]")) return `${name}={[]}`;
   if (isFunctionType(type)) {
-    return `${property.name}={(() => undefined) as ${type}}`;
+    return `${name}={(() => undefined) as ${type}}`;
   }
-  return `${property.name}={{} as ${type}}`;
+  return `${name}={{} as ${type}}`;
 };
 var buildPropertyAttributes = (props) => props.map(buildPropertyAttribute).join(" ");
 var buildStoryExport = (exportName, componentName, props) => {
@@ -66009,8 +66003,7 @@ var stringArrayValues = (ts, node2) => {
 var isQualifiedCall = (ts, node2, qualifiedNames) => ts.isCallExpression(node2) && ts.isPropertyAccessExpression(node2.expression) && ts.isIdentifier(node2.expression.expression) && qualifiedNames.includes(
   `${node2.expression.expression.text}.${node2.expression.name.text}`
 );
-var isConstDeclaration = (ts, node2) => ts.isVariableDeclaration(node2) && ts.isVariableDeclarationList(node2.parent) && // eslint-disable-next-line no-bitwise -- NodeFlags is a bit set
-(node2.parent.flags & ts.NodeFlags.Const) !== 0;
+var isConstDeclaration = (ts, node2) => ts.isVariableDeclaration(node2) && ts.isVariableDeclarationList(node2.parent) && (node2.parent.flags & ts.NodeFlags.Const) !== 0;
 var isSameNode = (first, second) => first === second;
 var readConstArray = (ts, node2) => {
   if (!isConstDeclaration(ts, node2) || !ts.isIdentifier(node2.name) || !node2.initializer) {
