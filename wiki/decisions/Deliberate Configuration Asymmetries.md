@@ -42,7 +42,7 @@ infrequent and deliberate; the prompt is proportionate to what is being
 changed. Keep `.claude/hooks/` off the allow-list when adding your own `Edit()`
 grants.
 
-See [[Claude Hooks]] for what each script enforces.
+Each script's header says what it enforces.
 
 ## No skill pins a model
 

@@ -32,7 +32,3 @@ The adoption ping exists to steer GAIA's roadmap: knowing which setup options an
 ## The unattended git fetch
 
 The session-start janitor ([[Local Working State]]) makes one bounded `git fetch --prune` of the repository's own configured `origin`. It contacts no GAIA service and sends nothing about the machine or its contents; it is a plain git fetch of the remote the adopter already pushes to. See [[Local Working State#The session-start janitor]].
-
-## Pairs with
-
-- [[Claude Hooks]]: the hook surface that invokes the CLI binary.

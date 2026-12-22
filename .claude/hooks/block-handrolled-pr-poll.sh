@@ -164,11 +164,9 @@ DONE_RE='(^|[[:space:];&(])done([[:space:]]|[;)]|$)'
 [[ "$command" =~ $DONE_RE ]] || exit 0
 
 # --- does the loop read pull-request state? -----------------------------------
-# `gh pr checks` is included because the workflow's own rule covers it: "any
-# wait on CI or on a GAIA-Audit status between audit rounds" can go dead the
-# same way, and `wiki/concepts/PR Merge Workflow.md`'s "Conflict found
-# mid-wait" says the merge wait (`pr-wait-merge.sh`) exits on CONFLICTING for
-# that reason. A CI wait is a merge wait wearing a different hat.
+# `gh pr checks` is included because a loop waiting on CI can go dead the same
+# way: a conflict lands and the state it waits for never comes. The header of
+# `.gaia/scripts/pr-wait-merge.sh` describes the case.
 #
 # `gh pr view` is narrowed to a call that actually reads STATE, either as a
 # `--json` field or through a `.state` filter expression. A loop over

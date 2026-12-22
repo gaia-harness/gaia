@@ -138,6 +138,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **The audit's unfixed findings are called residuals everywhere:** the summary comment's list is now headed `Residuals (found, not fixed)`, replacing `Left in the code after merge:`, since most entries are findings nobody has decided on yet. A clean run with none says `No residuals: nothing found was left unfixed.` `/gaia-residue` and `/gaia-codify` still read earlier summary comments, and pull request bodies written under the older `Accepted residuals (recorded, not fixed)` heading (#4305).
 - **Tests the worthiness check leaves unfixed keep their residuals row:** each later audit run of the pull request lists every such test once, with its reason, so `/gaia-residue` sees it; a row whose test was since deleted or rewritten is dropped (#4319).
 - **The web template stops redirecting `www.` hosts and paths with capital letters:** lowercasing broke links that carry a case-sensitive id or token, and the canonical host belongs to your host or CDN. The trailing-slash redirect stays, but now runs before any loader, only for GET and HEAD, and to a path on the same site; it now covers resource routes too. **Action required:** if your site relied on the `www.` or lowercase redirect, configure it at your host or CDN before you deploy this version (#4403).
+- **GAIA's longest instruction files are cut to what Claude has to do:** the wiki pages on the audit, the hooks and merging a pull request, the work lifecycle and the `file-tech-debt` skill now hold the steps, stops and confirmations, about a sixth of their old length together. The reasoning, and text a script or hook already prints, is gone. `Claude Hooks` no longer lists every hook: each script's header says what it does (#4438)
 
 ### Removed
 
@@ -272,6 +273,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **Refusal hooks fail closed on input they cannot read:** GAIA's refusal hooks refuse a call when they cannot read its input, instead of allowing it.
 - **`.env` write guard and ESLint config prompt match any capitalization:** a write to `.ENV` is refused and an edit to `ESLint.config.MJS` asks, as the default macOS filesystem treats those names as the same file.
 - **The web template's production error page no longer shows a browser error's message and stack trace:** it shows the generic error text, and the browser console keeps the details; development still shows both (#4403).
+- **`/gaia-residue` files a promoted audit leftover as an issue:** answering `Promote` on a leftover the audit recorded saved it as a private security record and offered it again on the next run. It now becomes a tech-debt issue, unless you mark it as a security problem or rate it Critical (#4438)
 
 ### Security
 

@@ -35,7 +35,7 @@ These are principles, not a form. Use the ones the issue needs.
 
 Prompts, not required headings. Skip what does not apply. Add what the issue needs that no prompt names.
 
-**Tech-debt.** Where the defect is (`path:line`), what breaks and under what input or state, the evidence (a measurement, a run, the cited code's behavior), the fix as steps when it has more than one, how to verify the fix, and the scope boundary: what the fix must not touch. `.gaia/scripts/file-tech-debt.sh` writes the machine lines and the location, then renders the finding's `failure_mode` under `## Problem` and `suggested_fix` under `## Fix`. Both fields are Markdown, so evidence, verification and scope go inside them as paragraphs, lists, tables or sub-headings. The filing recipe, `.claude/skills/file-tech-debt/SKILL.md`, owns what each part must say.
+**Tech-debt.** Where the defect is (`path:line`), what breaks and under what input or state, the evidence (a measurement, a run, the cited code's behavior), the fix as steps when it has more than one, how to verify the fix, and the scope boundary: what the fix must not touch. `.gaia/scripts/file-tech-debt.sh` writes the machine lines and the location, then renders the finding's `failure_mode` under `## Problem` and `suggested_fix` under `## Fix`. Both fields are Markdown, so evidence, verification and scope go inside them as paragraphs, lists, tables or sub-headings.
 
 **Enhancement.** The problem or motivation, the proposal, the evidence that it is worth doing, the open questions a design has to settle, what is out of scope, and prior art or related issues.
 

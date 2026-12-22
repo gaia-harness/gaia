@@ -128,7 +128,7 @@ export type HolisticFindingClass = (typeof HOLISTIC_FINDING_CLASSES)[number];
  * therefore assume the worst" trigger would divert every out-of-scope
  * finding on a public repo and file none of them. The fail-safe trigger is
  * an absent or malformed `finding_class`, never `holistic/unclassified` by
- * itself. See the file-tech-debt skill (`.claude/skills/file-tech-debt/SKILL.md`).
+ * itself. See `screen` in the header of `.gaia/scripts/file-tech-debt.sh`.
  */
 export const OUT_OF_SCOPE_FALLBACK_FINDING_CLASS = 'holistic/unclassified';
 

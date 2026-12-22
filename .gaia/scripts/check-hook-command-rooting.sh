@@ -57,7 +57,7 @@
 # 2026-09-03, it holds the session's original project directory and does not
 # follow entry into a linked worktree, so prefixing with it would make a
 # worktree session execute the main checkout's hooks instead of its own
-# tree's. See wiki/concepts/Claude Hooks.md.
+# tree's.
 #
 # Dual-mode: source it for the functions below, or run it directly:
 #

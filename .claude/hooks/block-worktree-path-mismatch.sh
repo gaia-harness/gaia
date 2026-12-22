@@ -29,7 +29,7 @@
 # denying any write whose target lands in a different checkout -- the main
 # checkout or a sibling linked worktree. The acting tree is the one the hook
 # process cwd sits in; the target's own tree is compared against
-# it, not against main alone. wiki/concepts/Claude Hooks.md owns the contract.
+# it, not against main alone.
 #
 # Fail-open on identity: any ambiguity (identity undeterminable, a target
 # directory that does not exist yet, `git` unavailable, the resolver or registry
