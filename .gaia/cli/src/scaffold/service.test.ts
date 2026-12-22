@@ -852,6 +852,36 @@ describe('gaia scaffold service', () => {
       },
       {
         args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            '= [\n  ...customers,\n  ...invoices,\n  ...lineItems,\n]; /* the billing team owns these */',
+          ],
+        },
+        name: 'a trailing block comment counts toward the line width',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            'const handlers = [...customers, ...invoices]; /* the billing team owns these */\n'
+          );
+        },
+      },
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            '= [...customers, ...invoices, ...lineItems]; // the billing team owns these',
+          ],
+        },
+        name: 'a trailing line comment does not count toward the line width',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            'const handlers = [...customers, ...invoices]; // the billing team owns these\n'
+          );
+        },
+      },
+      {
+        args: lineItemsArgs,
         name: 'a service registered through `default as` is skipped',
         setup: (root) => {
           seedHandlers(

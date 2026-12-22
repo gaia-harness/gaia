@@ -62,6 +62,11 @@ const LITERAL_OR_COMMENT =
 const withoutComments = (source: string): string =>
   source.replaceAll(LITERAL_OR_COMMENT, '$<literal>');
 
+const withoutLineComments = (source: string): string =>
+  source.replaceAll(LITERAL_OR_COMMENT, (match) =>
+    match.startsWith('//') ? '' : match
+  );
+
 // Inserts at the alphabetical position rather than sorting, because MSW answers
 // with the first handler that matches and a project may rely on its own order.
 const insertSpread = (source: string, spread: string): string | undefined => {
@@ -79,14 +84,15 @@ const insertSpread = (source: string, spread: string): string | undefined => {
 
   const oneLine = `${head}${updated.join(', ')}]`;
   // The line Prettier measures runs from the last newline before the entries
-  // to the end of the source line `]` sits on, leaving out a trailing comment.
+  // to the end of the source line `]` sits on. It leaves out a trailing `//`
+  // comment and counts a trailing block comment.
   const before = `${source.slice(0, match.index)}${oneLine}`;
   const [rest = ''] = source.slice(match.index + whole.length).split('\n', 1);
   const width =
     before.length -
     before.lastIndexOf('\n') -
     1 +
-    withoutComments(rest).trimEnd().length;
+    withoutLineComments(rest).trimEnd().length;
   const lines = updated.map((entry) => `  ${entry},\n`).join('');
   const replacement = width <= MAX_LINE_LENGTH ? oneLine : `${head}\n${lines}]`;
 

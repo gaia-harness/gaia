@@ -57836,6 +57836,10 @@ var insertImport = (source, importLine, specifier) => {
 var HANDLERS_ARRAY = /(const handlers\b[^=]*=\s*\[)((?:\s*(?:\.\.\.)?[\w$]+\s*,)*\s*(?:(?:\.\.\.)?[\w$]+\s*)?)\]/u;
 var LITERAL_OR_COMMENT = /(?<literal>(?<quote>["'`])(?:\\.|(?!\k<quote>)[^\\])*\k<quote>|(?<=[\s(,:=[])\/(?![\s*/])(?:\\.|\[(?:\\.|[^\\\]])*\]|[^\n/[\\])+\/)|\/\/.*|\/\*[\s\S]*?\*\//gu;
 var withoutComments2 = (source) => source.replaceAll(LITERAL_OR_COMMENT, "$<literal>");
+var withoutLineComments = (source) => source.replaceAll(
+  LITERAL_OR_COMMENT,
+  (match) => match.startsWith("//") ? "" : match
+);
 var insertSpread = (source, spread) => {
   const match = HANDLERS_ARRAY.exec(source);
   if (match === null) return void 0;
@@ -57850,7 +57854,7 @@ var insertSpread = (source, spread) => {
   const oneLine3 = `${head}${updated.join(", ")}]`;
   const before = `${source.slice(0, match.index)}${oneLine3}`;
   const [rest = ""] = source.slice(match.index + whole.length).split("\n", 1);
-  const width = before.length - before.lastIndexOf("\n") - 1 + withoutComments2(rest).trimEnd().length;
+  const width = before.length - before.lastIndexOf("\n") - 1 + withoutLineComments(rest).trimEnd().length;
   const lines2 = updated.map((entry) => `  ${entry},
 `).join("");
   const replacement = width <= MAX_LINE_LENGTH2 ? oneLine3 : `${head}
