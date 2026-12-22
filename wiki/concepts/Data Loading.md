@@ -52,7 +52,7 @@ export const clientLoader = async ({
 export const HydrateFallback = () => <ItemsHydrateFallback />;
 ```
 
-The scaffold writes the fallback as a skeleton component in the page folder (`app/pages/<name>/hydrate-fallback/`), carrying the page's title and description.
+The scaffold writes the fallback as a skeleton component in the page folder (`app/pages/<name>/hydrate-fallback/`), carrying the page's title and description, with bars that mirror the scaffolded data markup. The page story's `MatchesFallback` test compares the two.
 
 Scaffold: `--data client`. A route that also takes `--action` keeps a server `action`.
 

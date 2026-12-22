@@ -4,10 +4,10 @@
  * Replaces the prose `new-service` skill. Emits the per-service folder
  * (`app/services/<layer>/<name>/`) with parsers, types, requests, urls, and a
  * barrel, and when `--mocks` is passed, the matching MSW mock collection
- * under `test/mocks/<name>/` plus an alphabetical insert into
- * `test/mocks/database.ts`. When TanStack Query is installed and the service
- * has a `get` endpoint, it also emits `queries.ts` (key factory plus
- * `queryOptions`).
+ * under `test/mocks/<name>/` plus alphabetical inserts into
+ * `test/mocks/database.ts` (the collection) and `test/mocks/index.ts` (the
+ * handlers). When TanStack Query is installed and the service has a `get`
+ * endpoint, it also emits `queries.ts` (key factory plus `queryOptions`).
  *
  * Contract notes:
  *   - `<layer>` is the domain-layer folder under `app/services/`: `--layer`
@@ -39,7 +39,8 @@ import {resolveScaffoldTarget, splitPackageFlag} from './resolve-target.js';
 import {parseArgs, printHelp} from './service-args.js';
 import type {Endpoint, ParsedArgs, SchemaField} from './service-args.js';
 import {planDatabaseBarrel} from './service-database.js';
-import type {DatabaseBarrelPlan} from './service-database.js';
+import type {BarrelPlan} from './service-database.js';
+import {planHandlerList} from './service-handlers.js';
 import {composeMockBarrel, renderSchemaFields} from './service-mocks.js';
 import {deriveNames} from './service-names.js';
 import type {DerivedNames} from './service-names.js';
@@ -175,7 +176,7 @@ const emitServiceFiles = (
 
 const emitMockFiles = (
   context: EmitContext,
-  databaseBarrel: DatabaseBarrelPlan | undefined,
+  barrels: readonly BarrelPlan[],
   result: ScaffoldResult
 ): void => {
   const {derived, endpoints, fields, layer, repoRoot} = context;
@@ -228,14 +229,13 @@ const emitMockFiles = (
   });
   writeAndRecord(path.join(mockDir, 'index.ts'), barrelBody, result);
 
-  // Edit the database barrel; only when --mocks, otherwise no edit.
-  if (databaseBarrel === undefined) return;
-
-  if (databaseBarrel.next === undefined) {
-    result.skipped.push(databaseBarrel.path);
-  } else {
-    atomicWriteFileSync(databaseBarrel.path, databaseBarrel.next);
-    result.edited.push(databaseBarrel.path);
+  for (const barrel of barrels) {
+    if (barrel.next === undefined) {
+      result.skipped.push(barrel.path);
+    } else {
+      atomicWriteFileSync(barrel.path, barrel.next);
+      result.edited.push(barrel.path);
+    }
   }
 };
 
@@ -299,12 +299,16 @@ const emitRequested = (
   result: ScaffoldResult
 ): string | undefined => {
   if (parsed.queriesOnly) return emitQueriesOnly(context, result);
-  const databaseBarrel =
+  // Planned before anything is written, so a barrel the edit cannot apply to
+  // leaves the tree untouched.
+  const barrels =
     parsed.mocks ?
-      planDatabaseBarrel(context.repoRoot, context.derived)
-    : undefined;
+      [planDatabaseBarrel, planHandlerList].flatMap(
+        (plan) => plan(context.repoRoot, context.derived) ?? []
+      )
+    : [];
   emitServiceFiles(context, result);
-  if (parsed.mocks) emitMockFiles(context, databaseBarrel, result);
+  if (parsed.mocks) emitMockFiles(context, barrels, result);
 
   return undefined;
 };

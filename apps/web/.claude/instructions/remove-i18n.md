@@ -411,7 +411,7 @@ Each file below still references a package Section E removes or a path Section C
 
 `apps/web/vitest.config.ts`:
 
-- Remove `'i18next',` from the storybook projects' `optimizeDeps.include` (in `createStorybookProject`).
+- Remove `'i18next',` from `optimizeDeps.include`.
 - In `test.coverage.exclude`, change `'app/{languages,routes,sessions.server,state,types}/**/*'` to `'app/{routes,sessions.server,state,types}/**/*'`, and change `'app/{entry.client,entry.server,env.server,i18n,root}.*'` to `'app/{entry.client,entry.server,env.server,root}.*'`.
 
 `apps/web/knip.config.ts`: remove the `'app/languages/index.ts',` entry from `entry`.
