@@ -43,7 +43,7 @@ const shimmer =
 
 Copy the real component's element type and font classes, add `shimmer`. How you fill the text depends on whether the real text is static or dynamic:
 
-- **Static, translatable text** (labels, headings, button text): use the same `t()` value the real component uses. The text is transparent, but reusing `t()` makes the skeleton width match the revealed text exactly.
+- **Static, translatable text** (labels, headings, button text): use the real component's `t()` value, so the skeleton width matches the revealed text exactly.
 - **Dynamic runtime values** (`{data.name}`, API content): you cannot know the real value, so use hardcoded placeholder text of similar character count to approximate its width.
 
 ```tsx
@@ -104,5 +104,5 @@ return <MySkeleton />;
 
 Skeleton text is transparent, but screen readers still announce it (placeholder text and any `t()` labels). Hide the skeleton from assistive tech and announce loading instead:
 
-- Put `aria-hidden` on the skeleton's root element so assistive tech skips the decorative placeholders.
+- Put `aria-hidden` on the skeleton's root element.
 - Mark the region that will receive the content with `aria-busy="true"` while loading, or render a visually-hidden `role="status"` "Loading" message so screen-reader users know content is on the way.

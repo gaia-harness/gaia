@@ -1,6 +1,6 @@
 # Work lifecycle
 
-The one statement of how committed work moves from its first edit to a cleaned-up checkout: claim, name, isolate, enter the worktree, commit and open the draft PR, audit, merge, clean up. A session working outside any GAIA skill follows it in full, and every skill that drives its own PR points here for the steps it shares.
+The one statement of how committed work moves from its first edit to a cleaned-up checkout: claim, name, isolate, enter the worktree, commit and open the draft PR, audit, merge, clean up. A session working outside any GAIA skill follows it in full, and some skills that drive their own PR point here for the steps they share.
 
 Contents: When this applies; 1. Claim; 2. Name; 3. Isolate; 4. Enter the worktree; 5. Commit and open the draft PR; 5b. Worthiness step; 6. Audit; 7. Merge (when asked); 8. Cleanup (worktree entered by name in this session, worktree entered by path or in an earlier session, feature branch, sub-agent context, leftover-file cleanup after an update merge); Releasing the claim on an unmerged ending; Releasing an empty worktree; The git worktree add backstop.
 
@@ -10,7 +10,7 @@ A session working outside a GAIA skill reaches the first edit it will commit. Ev
 
 A draft PR is part of every committed ad-hoc task, whether or not the request asked for one.
 
-Skills that drive their own PR (`/gaia-debt`, `/gaia-fitness`, `/gaia-cleanse`, `/gaia-codify`, `/gaia-residue`, `/gaia-wiki`, `/update-deps`) point at the steps below for what they share and keep their own extras. Where a skill's own contract differs from this page, the skill's contract governs.
+A skill that drives its own PR and points here follows the steps below for what it shares with this page and keeps its own extras. Where a skill's own contract differs from this page, the skill's contract governs.
 
 **Edits already on `main`.** The main checkout (the clone's primary working directory, whatever branch it has checked out) may already hold uncommitted edits for this work when the lifecycle starts. A feature branch cut from HEAD carries them as they are. `EnterWorktree` cuts the worktree fresh from the default base and does not carry them, so in worktree mode move them as a patch. Before entering, write the diff of tracked files to a scratch file outside the repository:
 
@@ -97,7 +97,7 @@ Read `.claude/skills/gaia/references/worthiness-step.md` and run it, with the dr
 
 Read `wiki/concepts/PR Merge Workflow.md` and run its `## Run the audit`, not a remembered version of it, to a `clean` verdict. An ad-hoc PR takes the same audit. Before starting a run that waits, such as the audit, write the resume point that page's `#### Run it` describes. A clean audit marks the draft ready for review, so the session runs no `gh pr ready`.
 
-In an interactive session whose verdict's summary comment offers a `Fix these first` row, ask the interactive merge question in `### 4. Merge` of that page now, whether or not the request asked to merge, and follow its answer. An unattended session never asks it. Otherwise, when the request did not ask to merge, stop here. Report the PR URL as ready to merge, and leave the branch, the worktree and the PR in place. Merging a PR the request did not ask to merge waits for the user to ask; a later message asking to merge counts.
+In an interactive session whose verdict's summary comment offers a `Fix these first` row, ask the interactive merge question in `### 4. Merge` of that page now, whether or not the request asked to merge, and follow its answer. An unattended session never asks it. Otherwise, when the request did not ask to merge, stop here. Report the PR URL as ready to merge, and leave the branch, the worktree and the PR in place. Merge only once the user asks; a later message asking counts.
 
 ## 7. Merge (when asked)
 

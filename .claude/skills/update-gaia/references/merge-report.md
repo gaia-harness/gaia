@@ -179,7 +179,7 @@ A dismissed question counts as `defer`.
 | `removal`, nothing references the file | `remove` | `remove, keep, defer` |
 | `removal`, a tracked file references it | `keep` | `keep, remove, defer` |
 
-Every version-valued key conflict is kind `version-pin`; `higher` is offered only when the CLI found a strictly higher side. A re-pin whose sides have equal lower bounds or a non-semver spec is asked without a "higher" option, since no ordering exists to recommend.
+Every version-valued key conflict is kind `version-pin`; `higher` is offered only when the CLI found a strictly higher side, since equal lower bounds or a non-semver spec leave no ordering to recommend.
 
 ## Candidates
 
@@ -187,7 +187,7 @@ A candidate is the full file content an option writes, stored under the run dire
 
 - `combine`: the agent's resolved combination of both changes. For `same-concern-gaia` it is GAIA's version of that concern with the adopter's other edits kept; for `same-concern-adopter` it keeps both parts. Its `preview` carries the combined lines the question shows.
 - `gaia`: a copy of L.
-- `higher`, `keep`, `remove`, `defer`: no candidate on a file item; a field-aware option carries its `value` instead of a candidate.
+- `keep`, `remove`, `defer`: no candidate on a file item; a field-aware option carries its `value` instead of a candidate.
 
 **No candidate holds a conflict marker.** A candidate is what lands in the adopter's file, so a line starting `<<<<<<<` or `>>>>>>>` never appears in one; `validate` rejects it. When the agent cannot write a resolved combination, the item takes the class-fallback row (no `combine` option) instead.
 

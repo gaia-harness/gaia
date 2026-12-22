@@ -60,7 +60,7 @@ Strict Mode runs every Effect twice in development, so cleanup must fully undo t
 
 When to write a manual `useMemo`, `useCallback`, or `memo` is owned by `apps/web/.claude/skills/react-code/SKILL.md` `## Memoization: compiler-first`. The default is none.
 
-A hand-written memo's deps array is a stale-closure risk: a missing or stale dep makes the memoized value or function silently read an old snapshot, and an empty deps array breaks the moment the body needs current state or props. That is one more reason not to write one.
+A hand-written memo silently reads an old snapshot (a stale closure) whenever a dep is missing or stale, or the deps array is empty but the body needs current state or props: one more reason not to write one.
 
 ### Functions an Effect calls
 

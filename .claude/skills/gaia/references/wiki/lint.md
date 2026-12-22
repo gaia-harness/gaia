@@ -313,7 +313,7 @@ List every broken link (one per line) as `` - `wiki/path.md:7` → `[[Target]]` 
 Print to the user:
 
 1. The report path, `wiki/meta/lint-report.md`.
-2. A one-line summary that includes the drift severity and count, plus dead-path count, orphan count, frontmatter-gap count, empty-section count, and broken-link count when any of those is non-zero, plus narrative-ref count if non-zero.
+2. A one-line summary that includes the drift severity and count, plus each non-zero count among dead paths, orphans, frontmatter gaps, empty sections, broken links, and narrative refs.
 
 Then print each line below whose condition holds, on its own line, as the prefix followed by the count:
 
@@ -327,5 +327,5 @@ Then print each line below whose condition holds, on its own line, as the prefix
 
 ## Notes
 
-- This workflow does not write `wiki/.state.json`. The writers are named in the sync.md Playbook.
+- This workflow does not write `wiki/.state.json`. The writers are named in `wiki/concepts/Wiki Sync.md` (The pieces).
 - Drift count semantics: missing state file or unreachable SHA are surfaced as advisories, not silent zeroes. See [[Wiki Sync]] for the full design.
