@@ -286,8 +286,8 @@ const isValueWrapper = (expr) =>
   ts.isParenthesizedExpression(expr) ||
   ts.isNonNullExpression(expr);
 
-// The identifier a Ky call is made on: (api as X).get -> api.
-const calleeRootIdentifier = (expr) => {
+// The expression a Ky call is made on: (api as X).get -> api.
+const calleeReceiver = (expr) => {
   let cur = expr;
   while (
     ts.isPropertyAccessExpression(cur) ||
@@ -296,7 +296,7 @@ const calleeRootIdentifier = (expr) => {
   ) {
     cur = cur.expression;
   }
-  return ts.isIdentifier(cur) ? cur : null;
+  return cur;
 };
 
 // The trailing member name of a property-access chain: a.b.c -> "c".
@@ -491,6 +491,7 @@ const ASSIGNMENT_OPERATORS = new Set([
   ts.SyntaxKind.EqualsToken,
   ts.SyntaxKind.QuestionQuestionEqualsToken,
   ts.SyntaxKind.BarBarEqualsToken,
+  ts.SyntaxKind.AmpersandAmpersandEqualsToken,
 ]);
 
 const FALLBACK_OPERATORS = new Set([
@@ -498,19 +499,23 @@ const FALLBACK_OPERATORS = new Set([
   ts.SyntaxKind.BarBarToken,
 ]);
 
-// Returns a test for an identifier that names a Ky client: an undeclared `ky`,
-// the default import of 'ky' under any name, or a variable given
-// `<client>.create(...)`, `<client>.extend(...)`, another client, or a
-// conditional, `??` or `||` that can yield one, at its declaration or by a later
-// assignment. A client that reaches the file any other way, such as an import
-// from another module, is not seen.
+// Returns a test for an expression that yields a Ky client: the name `ky` unless
+// a parameter declares it, the default import of 'ky' under any name,
+// `<client>.create(...)`, `<client>.extend(...)`, a variable given a client at
+// its declaration or by a later assignment, or a conditional, `??`, `||` or `&&`
+// that can yield one. A client that reaches the file any other way, such as an
+// import from another module under another name, is not seen.
 const createKyClientTest = () => {
   const symbolOf = createSymbolResolver();
   const clients = new Set();
 
+  // A `ky` from a dynamic or namespace import, or a factory call, never reaches
+  // `clients`, so the name alone counts for it.
   const isClientName = (identifier) => {
     const symbol = symbolOf(identifier);
-    return symbol ? clients.has(symbol) : identifier.text === 'ky';
+    if (symbol && clients.has(symbol)) return true;
+    const declaration = symbol?.valueDeclaration;
+    return identifier.text === 'ky' && !(declaration && ts.isParameter(declaration));
   };
 
   const isClient = (expression) => {
@@ -524,6 +529,13 @@ const createKyClientTest = () => {
       FALLBACK_OPERATORS.has(expression.operatorToken.kind)
     ) {
       return isClient(expression.left) || isClient(expression.right);
+    }
+    // `&&` yields its left side only when that side is falsy, never a client.
+    if (
+      ts.isBinaryExpression(expression) &&
+      expression.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+    ) {
+      return isClient(expression.right);
     }
     return (
       ts.isCallExpression(expression) &&
@@ -573,7 +585,7 @@ const createKyClientTest = () => {
     visit(sourceFile);
   } while (clients.size > previousSize);
 
-  return isClientName;
+  return isClient;
 };
 
 // --- Condition 4: no public async I/O export ----------------------------------
@@ -607,8 +619,7 @@ const checkAsyncIoExport = () => {
           if (callee.text === 'fetch') io = 'fetch';
           if (callee.text === 'setTimeout') io = 'setTimeout-as-sleep';
         }
-        const root = calleeRootIdentifier(callee);
-        if (root && isKyClient(root)) io = 'ky';
+        if (isKyClient(calleeReceiver(callee))) io = 'ky';
       }
       ts.forEachChild(n, scan);
     };

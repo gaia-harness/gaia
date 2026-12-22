@@ -587,6 +587,7 @@ describe('classify-determinism', () => {
         ['a conditional else branch', 'isServer ? other : http.create({})'],
         ['a ?? fallback', 'injected ?? http.create({})'],
         ['a || fallback', 'http.create({}) || injected'],
+        ['a && guard', 'enabled && http.create({})'],
       ].map(([form, value]) => ({
         classification: 'emergent' as const,
         file: 'apps/web/app/utils/load.ts',
@@ -596,6 +597,31 @@ describe('classify-determinism', () => {
           "import http from 'ky';\n" +
           `const api = ${value};\n` +
           "export const load = async () => api.get('x').json();\n",
+      })),
+      ...[
+        {
+          form: 'an inline fallback receiver',
+          source:
+            "import http from 'ky';\nconst api = http.create({});\n" +
+            "export const load = async (client?: KyInstance) => (client ?? api).get('a').json();\n",
+        },
+        {
+          form: 'a client assigned by &&=',
+          source:
+            "import http from 'ky';\nlet api: KyInstance | boolean = true;\napi &&= http.create({});\n" +
+            "export const load = async () => api.get('a').json();\n",
+        },
+        {
+          form: 'a ky from a dynamic import',
+          source:
+            "export const load = async () => {\n  const ky = (await import('ky')).default;\n  return ky.get('a').json();\n};\n",
+        },
+      ].map(({form, source}) => ({
+        classification: 'emergent' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `classifies a call on ${form} EMERGENT`,
+        reasons: [/\(ky\)/],
+        source,
       })),
     ]);
   });
