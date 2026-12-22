@@ -22,7 +22,7 @@ The repo is a monorepo. The harness (`.claude/`, `.gaia/`, `.githooks/`, `.githu
 | `languages/`       | TypeScript-based i18n strings              | [[i18n]]       |
 | `middleware/`      | React Router middleware (i18next)        | [[Middleware]] |
 | `pages/`           | Page-specific UI, organized by route path  | [[Pages]]      |
-| `routes/`          | Thin route files (loader/action only)      | [[Routing]]    |
+| `routes/`          | Thin route files (data exports, render)    | [[Routing]]    |
 | `services/`        | API wrapper + domain services              | [[Services]]   |
 | `sessions.server/` | Server-only signed cookie for language      | [[Sessions]]   |
 | `state/`           | Context+Provider state                     | [[State]]      |

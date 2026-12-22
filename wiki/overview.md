@@ -39,7 +39,7 @@ apps/web/app/
 ├── languages/        TS-based i18n (en by default)
 ├── middleware/       i18next middleware
 ├── pages/            page-specific UI
-├── routes/           thin route files (loader/action only)
+├── routes/           thin route files (data exports, page render)
 ├── services/         api wrapper (Ky) + gaia/* domain services
 ├── sessions.server/  server-only signed cookie (language)
 ├── state/            React Context providers
