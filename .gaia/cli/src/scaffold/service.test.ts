@@ -891,6 +891,36 @@ describe('gaia scaffold service', () => {
         stderr: ['by hand with `...lineItemHandlers` in the array'],
         unchanged: [HANDLERS_FILE],
       },
+      ...[
+        {
+          name: 'a registered service after a template literal spanning lines',
+          response: '`\nid,name\n1,a\n`',
+        },
+        {
+          name: 'a registered service after a nested template literal',
+          // eslint-disable-next-line no-template-curly-in-string -- false positive: the string is source text holding a template literal
+          response: '`${url(`//cdn/x`)}`',
+        },
+      ].map(({name, response}) => ({
+        args: lineItemsArgs,
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: `${name} is reported as unconfirmed, not as missing`,
+        setup: (root: string) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ["import lineItems from './line-items';"],
+              `[http.get('/csv', () => ok(${response})), ...lineItems]`
+            )
+          );
+        },
+        stderr: [
+          'Could not confirm that test/mocks/index.ts registers the line-items handlers',
+          'Nothing was written.',
+          'it needs no change',
+        ],
+        unchanged: [HANDLERS_FILE],
+      })),
       {
         args: lineItemsArgs,
         contains: {[HANDLERS_FILE]: ['[...lineItems]']},

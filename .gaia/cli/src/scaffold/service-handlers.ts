@@ -128,10 +128,14 @@ const isNameTaken = (source: string, name: string): boolean =>
     'mu'
   ).test(source);
 
-const editError = (cause: string, byHand: string): Error =>
+// Detection reads text, so a service registered by unusual source can end up
+// here too: the message must not assume the registration is missing.
+const unconfirmedError = (name: string, cause: string, byHand: string): Error =>
   new Error(
-    `test/mocks/index.ts could not be edited: ${cause}. Register the ` +
-      `handlers by hand with ${byHand} in the array, then run this command again.`
+    `Could not confirm that test/mocks/index.ts registers the ${name} handlers: ` +
+      `${cause}. Nothing was written. If the file already imports them and ` +
+      'spreads them in the `handlers` array, it needs no change. Otherwise ' +
+      `register them by hand with ${byHand} in the array, then run this command again.`
   );
 
 /**
@@ -159,7 +163,8 @@ export const planHandlerList = (
   const [existingName] = handlerImportNames(code, derived.name);
 
   if (existingName === undefined && isNameTaken(code, derived.plural)) {
-    throw editError(
+    throw unconfirmedError(
+      derived.name,
       `the name ${derived.plural} is already in use there`,
       `\`import <another name> from '${specifier}';\` and \`...<another name>\``
     );
@@ -173,7 +178,8 @@ export const planHandlerList = (
 
   // The edit matches text, so it can land in a comment: check that it registered.
   if (next === undefined || !isRegistered(next, derived.name)) {
-    throw editError(
+    throw unconfirmedError(
+      derived.name,
       'no `handlers` array of plain names could be extended there',
       existingName === undefined ?
         `\`${importLine}\` and \`...${derived.plural}\``

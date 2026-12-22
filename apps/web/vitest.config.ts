@@ -92,10 +92,9 @@ export default defineConfig({
     REACT_COMPILER_ENABLED: JSON.stringify(isReactCompilerEnabled),
   },
   // A package Vite first meets while a story or browser test runs makes it
-  // re-bundle and reload the page under every running test. Only a cold cache
-  // is preceded by a scan of the test files, so on a warm one the first run
-  // after a service is scaffolded can be the first to load `ky` or a mock
-  // package.
+  // re-bundle and reload the page under every running test. Vite scans the test
+  // files only on a cold cache, so on a warm one the first run after a service
+  // is scaffolded can be the first to load `ky` or a mock package.
   optimizeDeps: {
     include: [
       '@faker-js/faker',
