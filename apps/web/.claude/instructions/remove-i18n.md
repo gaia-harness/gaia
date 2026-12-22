@@ -280,7 +280,7 @@ Find what is left, in the app and in its tests:
 grep -rnE "~/(languages|i18n|middleware/i18next|sessions\.server/language)\b" apps/web/app apps/web/test
 ```
 
-Outside the files Section C deletes, edit every match until the grep prints none:
+Edit every match until the grep prints only files Section C deletes:
 
 - `apps/web/app/routes/_public._index.tsx`: delete the loader, which only translates the title and description, the `useLoaderData` call, and the `useLoaderData`, `getInstance` and `Route` imports, then write both strings into the `<title>` and `<meta>` elements.
 - `apps/web/app/pages/index/tests/page.stories.tsx`: delete both language imports and the language-select check with its comments (`languageSelect`, `languageCount` and the `if`/`else`), and replace each `common.*` reference with the string it names.
@@ -515,6 +515,7 @@ Remove every key whose path matches any of:
 - `wiki/dependencies/i18next.md`
 - `wiki/dependencies/remix-i18next.md`
 - `wiki/decisions/TypeScript Language Files.md`
+- `apps/web/.claude/instructions/add-locale.md` and `apps/web/.claude/instructions/remove-i18n.md`, which Section J deletes
 
 A bare edit is blocked by `.claude/hooks/block-manifest-write.sh`, so the removal runs as a marker-carrying Bash write, a `jq` filter dropping the matched keys, written to a temp file and moved into place:
 
@@ -522,7 +523,7 @@ A bare edit is blocked by `.claude/hooks/block-manifest-write.sh`, so the remova
 GAIA_MANIFEST_WRITE=remove-i18n jq '
   .files |= with_entries(
     select(.key
-      | test("^apps/web/app/languages/|^apps/web/app/i18n\\.ts$|^apps/web/app/middleware/i18next\\.ts$|^apps/web/app/types/i18n/|^apps/web/app/sessions\\.server/language\\.ts$|^apps/web/app/routes/actions\\.set-language\\.ts$|^apps/web/app/components/language-select/|^apps/web/\\.claude/rules/i18n\\.md$|^apps/web/\\.storybook/i18next\\.ts$|^apps/web/\\.playwright/e2e/language-switch-a11y\\.spec\\.ts$|^wiki/modules/i18n\\.md$|^wiki/flows/Language Flow\\.md$|^wiki/dependencies/i18next\\.md$|^wiki/dependencies/remix-i18next\\.md$|^wiki/decisions/TypeScript Language Files\\.md$")
+      | test("^apps/web/app/languages/|^apps/web/app/i18n\\.ts$|^apps/web/app/middleware/i18next\\.ts$|^apps/web/app/types/i18n/|^apps/web/app/sessions\\.server/language\\.ts$|^apps/web/app/routes/actions\\.set-language\\.ts$|^apps/web/app/components/language-select/|^apps/web/\\.claude/rules/i18n\\.md$|^apps/web/\\.claude/instructions/(add-locale|remove-i18n)\\.md$|^apps/web/\\.storybook/i18next\\.ts$|^apps/web/\\.playwright/e2e/language-switch-a11y\\.spec\\.ts$|^wiki/modules/i18n\\.md$|^wiki/flows/Language Flow\\.md$|^wiki/dependencies/i18next\\.md$|^wiki/dependencies/remix-i18next\\.md$|^wiki/decisions/TypeScript Language Files\\.md$")
       | not))
 ' .gaia/manifest.json > .gaia/manifest.json.tmp \
   && GAIA_MANIFEST_WRITE=remove-i18n mv .gaia/manifest.json.tmp .gaia/manifest.json
@@ -531,10 +532,10 @@ GAIA_MANIFEST_WRITE=remove-i18n jq '
 Discovery sweep, confirm no leftover entries:
 
 ```bash
-grep -nE "i18n|languages/|LanguageSelect|set-language|language-switch-a11y|check-i18n|react-i18next|Language Flow|TypeScript Language Files" .gaia/manifest.json
+grep -nE "i18n|languages/|LanguageSelect|set-language|language-switch-a11y|add-locale|check-i18n|react-i18next|Language Flow|TypeScript Language Files" .gaia/manifest.json
 ```
 
-The sweep passes when its only match is this runbook's own entry, `apps/web/.claude/instructions/remove-i18n.md`. That entry matches the broad `i18n` substring but is not an i18n content file. Do not prune it here: the runbook self-deletes at the end of this process.
+The sweep passes when it prints nothing.
 
 ---
 
@@ -548,6 +549,7 @@ Edit each (skip any file that does not exist in this project):
 - `wiki/concepts/Claude Integration Conventions.md` and `wiki/concepts/Claude Skills.md`, drop `i18n.md` wherever it is given as an example of a rule. In `Claude Skills.md`, also change "Parameterized runbooks (add a locale, strip i18n, etc.)" in the Instruction row to "Parameterized runbooks".
 - `wiki/decisions/Quality Gate.md`, change step 2 to "**Localization check**: nothing to do, this project has no i18n." so the step numbers and the report table's `Localization` row hold, drop the "missing keys" and "missing i18n keys" examples, and delete the "Localization:" line.
 - `wiki/decisions/Stories as Tests.md`, drop `i18n` from what a story carries.
+- `wiki/decisions/Thin Routes.md`, rewrite the first sentence of "Meta pattern": write `title` and `description` as literal strings, and set them in the loader only when they depend on its data.
 - `wiki/decisions/TypeScript 7 Readiness.md`, drop the `[[TypeScript Language Files]]` link.
 - `wiki/decisions/shadcn Component Layer.md`, drop `LanguageSelect` and its "language" from the kept components.
 - `wiki/dependencies/React Router.md`, drop `[[remix-i18next]]` from related-deps lists.
@@ -566,7 +568,7 @@ Edit each (skip any file that does not exist in this project):
 Discovery sweep:
 
 ```bash
-grep -rnE "i18n|useTranslation|languages/|i18next|LanguageSelect|set-language|Language Flow|languageCookie" wiki .claude apps/web/.claude
+grep -rnE "i18n|useTranslation|languages/|i18next|LanguageSelect|set-language|Language Flow|languageCookie|getInstance" wiki .claude apps/web/.claude
 ```
 
 Read each match once. Leave it when it is GAIA's own text, even where it names a deleted file: its setup command and that command's wiki page, hooks, scaffolder and lint pages, a description of the GAIA template, a list of example areas or libraries, or an example such as `packages/i18n`. Leave the line this section writes in `Quality Gate.md` too. Fix every other match, since it describes this app's own i18n or names a file this runbook deleted. This runbook and `add-locale.md` match too; Section J deletes both. `/gaia-fitness` may warn about the deleted paths GAIA's own pages name; that is expected. The section is done when every match has been fixed or left for that reason.
