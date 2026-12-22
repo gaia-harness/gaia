@@ -2,11 +2,9 @@
 #
 # audit-frontend-oracles.sh --root <root> --base <base-sha> --out <dir>
 #
-# Runs the frontend Code Audit Team member's three deterministic oracles
-# concurrently, gated by what the branch changed, and prints one Markdown
-# table. The member issues this script as ONE Bash call: every turn a member
-# takes replays its whole prefix, so three separate calls plus the prose spent
-# parsing their raw output cost more than one call that returns a table.
+# Runs three deterministic frontend oracles concurrently, gated by what the
+# branch changed, and prints one Markdown table. `gaia audit run` runs it and
+# keeps the table in the audit folder; the table is advisory and never gates.
 #
 # Oracles (each runs with <root> as its working directory, in its own subshell;
 # this script never changes the parent shell's directory):
@@ -22,8 +20,7 @@
 #   pnpm-workspace.yaml or pnpm-lock.yaml: a manifest or lockfile change moves
 #   knip's dependency buckets (unused, unlisted, unresolved) with no source
 #   file changing.
-#   advisories always run: the member attests to the dependency-advisory
-#   dimension on every dispatch, whatever changed.
+#   advisories always run, whatever changed.
 # An empty --base (pass it as `--base ''`, quoted) or a failed diff means the
 # scope is unknown: every oracle runs (fail toward running) and each gated
 # row's Result says `scope unresolved; ran anyway`.

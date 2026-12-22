@@ -554,9 +554,9 @@ expect_state() {
   [ "$status" -eq 0 ]
 
   echo "case: double sourcing is harmless"
-  run "$BASH" -c '. "$1"; . "$1"; echo "$GAIA_CONTEXT_UNIT_ROUNDS"' _ "$REPO_ROOT/.gaia/scripts/context-checkpoint-lib.sh"
+  run "$BASH" -c '. "$1"; . "$1"; echo "$GAIA_CONTEXT_BAND_STEP"' _ "$REPO_ROOT/.gaia/scripts/context-checkpoint-lib.sh"
   [ "$status" -eq 0 ]
-  [ "$output" = "3" ]
+  [ "$output" = "25000" ]
 }
 
 @test "band: 200k window edges, an override at the minimum, and off" {

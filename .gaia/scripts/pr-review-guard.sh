@@ -47,15 +47,17 @@ usage_error() {
 }
 
 command -v jq >/dev/null 2>&1 || usage_error 'jq is required'
+# Checked here because hash_file runs in a command substitution, where an exit
+# ends only that subshell and the listing would record empty hashes.
+command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 ||
+  usage_error 'no sha256sum or shasum on PATH'
 
 # hash_file <path>: the content hash of one file, on macOS and Linux alike.
 hash_file() {
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum -- "$1" | cut -d' ' -f1
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 -- "$1" | cut -d' ' -f1
   else
-    usage_error 'no sha256sum or shasum on PATH'
+    shasum -a 256 -- "$1" | cut -d' ' -f1
   fi
 }
 

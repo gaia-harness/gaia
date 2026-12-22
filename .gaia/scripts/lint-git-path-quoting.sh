@@ -17,8 +17,7 @@
 #
 # Enforced by the sibling bats suite
 # .gaia/scripts/tests/lint-git-path-quoting.bats, which the `Audit CI
-# Tests` CI job runs, and folded into .gaia/tests/shell-lint.sh so every
-# shell-lint caller enforces the class. Also runnable directly:
+# Tests` CI job runs, and folded into .gaia/tests/shell-lint.sh. Also runnable directly:
 # `bats .gaia/scripts/tests/lint-git-path-quoting.bats`.
 # gaia:maintainer-only:end
 #
@@ -147,10 +146,8 @@
 # there. The set is stated by that shared property rather than enumerated,
 # because an enumeration of it goes one command short the same way a list of
 # option spellings does. The demand is CORRECT on all of them: each quotes a
-# path exactly as `git diff` does. None is invoked in this tree today, so this
-# is reach the widening brought rather than coverage anyone asked for, and it
-# is left in place because narrowing the match to exclude them would trade a
-# fail-closed demand that is right for a blind spot that is not.
+# path exactly as `git diff` does. Narrowing the match to exclude them would
+# trade a fail-closed demand that is right for a blind spot that is not.
 
 set -euo pipefail
 

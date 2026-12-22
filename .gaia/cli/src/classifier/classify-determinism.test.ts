@@ -292,6 +292,16 @@ describe('classify-determinism', () => {
       },
       {
         classification: 'emergent',
+        file: 'apps/web/app/utils/go-home.ts',
+        name: 'classifies a hook exported only by export default EMERGENT',
+        reasons: [/useNavigate/],
+        source:
+          "import {useNavigate} from 'react-router';\n" +
+          'const useGoHome = () => {\n  const navigate = useNavigate();\n  return navigate;\n};\n' +
+          'export default useGoHome;\n',
+      },
+      {
+        classification: 'emergent',
         file: 'apps/web/app/hooks/useSize.ts',
         name: 'classifies a hook calling a DOM-layout API EMERGENT',
         source:
@@ -324,7 +334,7 @@ describe('classify-determinism', () => {
         // surface, and a plain useState hook is STRICT.
         classification: 'strict',
         file: 'apps/web/app/utils/useCounter.ts',
-        name: 'routes a use* export under app/utils through condition 3, not 2/4',
+        name: 'judges a use* export under app/utils by its call surface',
         source:
           "import {useState} from 'react';\n" +
           'export const useCounter = () => {\n' +
@@ -361,6 +371,362 @@ describe('classify-determinism', () => {
           'export const sleep = async (ms: number): Promise<void> =>\n' +
           '  new Promise((resolve) => setTimeout(resolve, ms));\n',
       },
+      {
+        classification: 'emergent',
+        file: 'apps/web/app/hooks/useItems.ts',
+        name: 'classifies a named hook beside an exported async fetch EMERGENT',
+        reasons: [/\(fetch\)/],
+        source:
+          'export const useItems = () => 1;\n' +
+          "export const load = async () => fetch('/x');\n",
+      },
+      {
+        classification: 'emergent',
+        file: 'apps/web/app/hooks/useItems.ts',
+        name: 'classifies a default-exported hook beside an exported async fetch EMERGENT',
+        reasons: [/\(fetch\)/],
+        source:
+          'const useItems = () => 1;\n' +
+          "export const load = async () => fetch('/x');\n" +
+          'export default useItems;\n',
+      },
+      {
+        classification: 'strict',
+        file: 'apps/web/app/hooks/useDelay.ts',
+        name: 'keeps a hook that only uses timers STRICT, an async one included',
+        source:
+          'export const useDelay = (run: () => void) => {\n  setTimeout(run, 10);\n};\n' +
+          'export const useAsyncDelay = async (run: () => void) => {\n  setTimeout(run, 10);\n};\n',
+      },
+      {
+        classification: 'emergent',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'classifies a call on a ky.create() client EMERGENT',
+        reasons: [/\(ky\)/],
+        source:
+          "import ky from 'ky';\n" +
+          "const api = ky.create({prefixUrl: '/x'});\n" +
+          "export const load = async () => api.post('a').json();\n",
+      },
+      ...['apps/web/app/utils/load.js', 'apps/web/app/utils//load.ts'].map(
+        (candidatePath) => ({
+          classification: 'emergent' as const,
+          file: candidatePath,
+          name: `classifies a call on a ky.create() client in ${candidatePath} EMERGENT`,
+          reasons: [/\(ky\)/],
+          source:
+            "import ky from 'ky';\n" +
+            'const api = ky.create({});\n' +
+            "export const load = async () => api.get('a').json();\n",
+        })
+      ),
+      {
+        classification: 'emergent',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'classifies a call on a client extended from another client EMERGENT',
+        reasons: [/\(ky\)/],
+        source:
+          "import http from 'ky';\n" +
+          "const api = http.create({prefixUrl: '/x'});\n" +
+          'const admin = api.extend({retry: 0});\n' +
+          "export const load = async () => admin('a').json();\n",
+      },
+      {
+        classification: 'emergent',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'classifies a call on a client assigned after its declaration EMERGENT',
+        reasons: [/\(ky\)/],
+        source:
+          "import {default as http} from 'ky';\n" +
+          'let api: KyInstance;\n' +
+          'api = http.create({}) as KyInstance;\n' +
+          "export const load = async () => api.post('a').json();\n",
+      },
+      {
+        classification: 'emergent',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'classifies a non-null call on a lazily assigned client EMERGENT',
+        reasons: [/\(ky\)/],
+        source:
+          "import ky from 'ky';\n" +
+          'let api: KyInstance | undefined;\n' +
+          'api ??= ky.create({});\n' +
+          "export const load = async () => api!.post('a').json();\n",
+      },
+      {
+        classification: 'emergent',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'classifies a client a function assigns to a later module variable EMERGENT',
+        reasons: [/\(ky\)/],
+        source:
+          "import ky from 'ky';\n" +
+          'const connect = () => {\n  api ||= ky.create({});\n};\n' +
+          'let api: KyInstance | undefined;\n' +
+          "export const load = async () => api?.post('a').json();\n",
+      },
+      ...[
+        {
+          name: 'classifies a call on a function-local alias of a client EMERGENT',
+          source:
+            'const client = ky.create({});\n' +
+            "export const load = async () => {\n  const api = client;\n  return api.get('a').json();\n};\n",
+        },
+        {
+          name: 'classifies a module variable given a function-local client EMERGENT',
+          source:
+            'let api: KyInstance;\n' +
+            'const connect = () => {\n  const client = ky.create({});\n  api = client;\n};\n' +
+            "export const load = async () => api.get('a').json();\n",
+        },
+        {
+          name: 'classifies a client aliased above its own assignment EMERGENT',
+          source:
+            'export const load = async () => {\n  const api = client;\n  return api.get(1);\n};\n' +
+            'const client = ky.create({});\n',
+        },
+      ].map(({name, source}) => ({
+        classification: 'emergent' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name,
+        reasons: [/\(ky\)/],
+        source: `import ky from 'ky';\n${source}`,
+      })),
+      ...[
+        [
+          'a destructured parameter',
+          '({api}: Box) => {\n  api = ky.create({});\n}',
+        ],
+        [
+          'a destructured variable',
+          '(box: Box) => {\n  let {api} = box;\n  api = ky.create({});\n}',
+        ],
+        [
+          'a for variable',
+          '() => {\n  for (let api; ; ) {\n    api = ky.create({});\n  }\n}',
+        ],
+        [
+          'a catch binding',
+          '() => {\n  try {\n    go();\n  } catch (api) {\n    api = ky.create({});\n  }\n}',
+        ],
+      ].map(([binding, build]) => ({
+        classification: 'strict' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `keeps a module variable STRICT when only ${binding} of its name gets a client`,
+        source:
+          "import ky from 'ky';\n" +
+          'const api: Store = makeStore();\n' +
+          `const build = ${build};\n` +
+          'export const run = async () => api.read();\n',
+      })),
+      {
+        classification: 'strict',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'keeps a name bound to a client only inside a function STRICT elsewhere',
+        source:
+          "import ky from 'ky';\n" +
+          'const build = () => {\n  const client = ky.create({});\n  let other;\n  other = ky.create({});\n  return [client, other];\n};\n' +
+          'export const run = async (client: Store, other: Store) =>\n' +
+          '  [client.read(), other.read()];\n',
+      },
+      {
+        classification: 'strict',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'keeps a module variable STRICT when only a local of its name gets a client',
+        source:
+          "import ky from 'ky';\n" +
+          'const api: Store = makeStore();\n' +
+          'const build = () => {\n  let api;\n  api = ky.create({});\n  return api;\n};\n' +
+          'export const run = async () => api.read();\n',
+      },
+      {
+        classification: 'strict',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'keeps a create() result from anything but Ky STRICT',
+        source:
+          "import {registry} from './registry';\n" +
+          'const api = registry.create({});\n' +
+          "export const load = async () => api.post('a');\n",
+      },
+      {
+        classification: 'strict',
+        file: 'apps/web/app/utils/useViewport.ts',
+        name: 'keeps a DOM-host chain behind a non-null assertion out of the call surface',
+        source:
+          'export const useViewport = (run: () => void) => {\n' +
+          "  window.visualViewport!.addEventListener('scroll', run);\n};\n",
+      },
+      ...[
+        ['an untyped parameter', 'async (ky) => ky.get(1)'],
+        ['a parameter of an unrelated type', 'async (ky: Store) => ky.get(1)'],
+        ['a parameter of an imported type', 'async (ky: Client) => ky.get(1)'],
+        ['a destructured parameter', 'async ({ky}) => ky.get(1)'],
+        [
+          'a destructured parameter of a wrapped type',
+          'async ({ky}: Readonly<{ky: KyInstance}>) => ky.get(1)',
+        ],
+        [
+          'a contextually typed parameter',
+          'async ({ky}) => ky.get(1)',
+          ': Loader',
+        ],
+        ['a callback parameter', 'async () => withClient((ky) => ky.get(1))'],
+        [
+          'a local of an unrelated type',
+          'async () => {\n  const ky: Store = makeStore();\n  return ky.get(1);\n}',
+        ],
+        [
+          'a local of an inline import type',
+          "async () => {\n  let ky: typeof import('ky').default;\n  ky ??= await connect();\n  return ky.get(1);\n}",
+        ],
+      ].map(([binding, load, annotation = '']) => ({
+        classification: 'emergent' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `classifies a call on ${binding} named ky EMERGENT`,
+        reasons: [/\(ky\)/],
+        source:
+          "import type {KyInstance} from 'ky';\n" +
+          "import {connect, makeStore, withClient} from './http';\n" +
+          "import type {Client, Store} from './http';\n" +
+          'type Loader = (context: {ky: KyInstance}) => Promise<unknown>;\n' +
+          `export const load${annotation} = ${load};\n`,
+      })),
+      ...[
+        [
+          'a parameter defaulting to a client',
+          'async (client = api) => client',
+        ],
+        ['a ky parameter defaulting to a client', 'async (ky = api) => ky'],
+        [
+          'a destructured default client',
+          'async ({client = api}: Box) => client',
+        ],
+        ['an inline ??= receiver', 'async () => (cached ??= api)'],
+        ['an inline = receiver', 'async () => (cached = api)'],
+      ].map(([form, head]) => ({
+        classification: 'emergent' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `classifies a call on ${form} EMERGENT`,
+        reasons: [/\(ky\)/],
+        source:
+          "import http from 'ky';\n" +
+          'const api = http.create({});\n' +
+          'let cached;\n' +
+          `export const load = ${head}.get('a').json();\n`,
+      })),
+      {
+        classification: 'emergent',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'classifies a variable given an assigned client EMERGENT',
+        reasons: [/\(ky\)/],
+        source:
+          "import http from 'ky';\n" +
+          'let cached;\n' +
+          'const api = (cached ??= http.create({}));\n' +
+          "export const load = async () => api.get('a').json();\n",
+      },
+      {
+        classification: 'emergent',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'classifies a call on an undeclared ky EMERGENT',
+        reasons: [/\(ky\)/],
+        source: "export const load = async () => ky.get('a').json();\n",
+      },
+      ...[
+        ['a cast client', "(api as KyInstance).get('a')"],
+        ['a satisfies client', "(api satisfies KyInstance).get('a')"],
+        ['a parenthesized client', "(api).get('a')"],
+        ['an angle-bracket cast client', "(<KyInstance>api).get('a')"],
+      ].map(([callee, call]) => ({
+        classification: 'emergent' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `classifies a call on ${callee} EMERGENT`,
+        reasons: [/\(ky\)/],
+        source:
+          "import http from 'ky';\n" +
+          'const api = http.create({});\n' +
+          `export const load = async () => ${call}.json();\n`,
+      })),
+      ...[
+        [
+          'an arrow function with a concise body',
+          'const client = () => http.create({});',
+          'client()',
+        ],
+        [
+          'a function declaration',
+          'function client() {\n  if (isServer) {\n    return http.create({});\n  }\n  return other;\n}',
+          'client()',
+        ],
+        [
+          'an aliased function expression',
+          'const build = function () {\n  return http;\n};\nconst client = build;',
+          'client()',
+        ],
+        [
+          'an async function',
+          'const client = async () => http.create({});',
+          '(await client())',
+        ],
+      ].map(([form, declaration, receiver]) => ({
+        classification: 'emergent' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `classifies a call on a client returned by ${form} EMERGENT`,
+        reasons: [/\(ky\)/],
+        source:
+          "import http from 'ky';\n" +
+          `${declaration}\n` +
+          `export const load = async () => ${receiver}.get('a').json();\n`,
+      })),
+      {
+        classification: 'strict',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'keeps a function STRICT when only a function nested in it returns a client',
+        source:
+          "import http from 'ky';\n" +
+          'const build = () => {\n  const unused = () => http.create({});\n  return makeStore(unused);\n};\n' +
+          'export const run = async () => build().read();\n',
+      },
+      ...[
+        ['a conditional', 'isServer ? http.create({}) : other'],
+        ['a conditional else branch', 'isServer ? other : http.create({})'],
+        ['a ?? fallback', 'injected ?? http.create({})'],
+        ['a || fallback', 'http.create({}) || injected'],
+        ['a && guard', 'enabled && http.create({})'],
+      ].map(([form, value]) => ({
+        classification: 'emergent' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `classifies a client chosen by ${form} EMERGENT`,
+        reasons: [/\(ky\)/],
+        source:
+          "import http from 'ky';\n" +
+          `const api = ${value};\n` +
+          "export const load = async () => api.get('x').json();\n",
+      })),
+      ...[
+        {
+          form: 'an inline fallback receiver',
+          source:
+            "import http from 'ky';\nconst api = http.create({});\n" +
+            "export const load = async (client?: KyInstance) => (client ?? api).get('a').json();\n",
+        },
+        {
+          form: 'a client assigned by &&=',
+          source:
+            "import http from 'ky';\nlet api: KyInstance | boolean = true;\napi &&= http.create({});\n" +
+            "export const load = async () => api.get('a').json();\n",
+        },
+        {
+          form: 'a ky from a dynamic import',
+          source:
+            "export const load = async () => {\n  const ky = (await import('ky')).default;\n  return ky.get('a').json();\n};\n",
+        },
+      ].map(({form, source}) => ({
+        classification: 'emergent' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `classifies a call on ${form} EMERGENT`,
+        reasons: [/\(ky\)/],
+        source,
+      })),
     ]);
   });
 

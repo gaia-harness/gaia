@@ -36,7 +36,6 @@ gaia_update_deps_state_line() {
   local now age ago_unit ago_value
   now=$(date +%s)
   age=$((now - checked_at))
-  # Format age as <Nm ago> / <Nh ago> / <Nd ago>.
   ago_unit="s"; ago_value="$age"
   if [ "$age" -ge 86400 ]; then ago_unit="d"; ago_value=$((age / 86400));
   elif [ "$age" -ge 3600 ]; then ago_unit="h"; ago_value=$((age / 3600));

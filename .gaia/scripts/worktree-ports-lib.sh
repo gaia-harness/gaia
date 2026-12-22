@@ -55,8 +55,8 @@ gaia_ports_state_directory() {
 # The ledger above is per project, so it cannot see another GAIA project's
 # worktrees on the same machine. The machine directory holds one claim file per
 # slot, shared by every project, so two projects never hand out one slot.
-# Overriding the state directory (every bats suite does) moves the machine
-# directory inside it, so an isolated run neither reads nor writes the real one.
+# Overriding the state directory moves the machine directory inside it, so an
+# isolated run neither reads nor writes the real one.
 gaia_ports_machine_directory() {
   if [ -n "${GAIA_PORTS_MACHINE_DIRECTORY:-}" ]; then
     printf '%s\n' "$GAIA_PORTS_MACHINE_DIRECTORY"

@@ -180,7 +180,7 @@ if [ "$root_package_count" -eq 0 ]; then
   done <<<"$added_paths"
 fi
 
-# Doctor guard: exactly one react-doctor config per package directory. The
+# Doctor guard: at most one react-doctor config per package directory. The
 # highest-precedence file wins and the rest are silently ignored, so a stray
 # duplicate shadows the canonical config without warning.
 doctor_ere=$(gaia_package_globs_ere doctorConfigs)

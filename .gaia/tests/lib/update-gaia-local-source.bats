@@ -309,6 +309,36 @@ dev.$SHA"; do
   assert_refused_clean project-version-malformed
 }
 
+@test "source leaves no cache entry when the tarball copy fails partway, so the next run succeeds" {
+  project_at 2.2.0
+  make_bundle b1 2.2.0 "dev.$SHA"
+  # Writes a partial file, then fails, as a full disk does.
+  printf '#!/usr/bin/env bash\nprintf partial > "${!#}"\nexit 1\n' > "$BATS_TEST_TMPDIR/bin/cp"
+  chmod +x "$BATS_TEST_TMPDIR/bin/cp"
+  run_local source --tarball "$BATS_TEST_TMPDIR/b1.tar.gz"
+  assert_refused_clean "unsafe-entry extract-failed"
+
+  rm "$BATS_TEST_TMPDIR/bin/cp"
+  run_local source --tarball "$BATS_TEST_TMPDIR/b1.tar.gz"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(six_lines 2.2.0)" ]
+}
+
+@test "source accepts the next run after being killed during the tarball copy" {
+  project_at 2.2.0
+  make_bundle b1 2.2.0 "dev.$SHA"
+  # Writes a partial file, then kills the script, so none of its cleanup runs.
+  printf '#!/usr/bin/env bash\nprintf partial > "${!#}"\nkill -KILL "$PPID"\n' > "$BATS_TEST_TMPDIR/bin/cp"
+  chmod +x "$BATS_TEST_TMPDIR/bin/cp"
+  run_local source --tarball "$BATS_TEST_TMPDIR/b1.tar.gz"
+  [ "$status" -eq 137 ] || { echo "$output"; return 1; }
+
+  rm "$BATS_TEST_TMPDIR/bin/cp"
+  run_local source --tarball "$BATS_TEST_TMPDIR/b1.tar.gz"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$output" = "$(six_lines 2.2.0)" ]
+}
+
 # bats test_tags=protected
 @test "source reuses, repairs or replaces a cache entry and refuses a conflicting one" {
   project_at 2.2.0

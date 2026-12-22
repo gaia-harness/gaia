@@ -18,7 +18,7 @@ Not every source file is judged the same way. Code that reads the clock, draws e
 
 ## Decision
 
-The classifier emits one of two labels per file, plus `route` for a route-surface test (see [[#Route tests]]). **The bias is deliberate: err EMERGENT.** A missed strict costs only a weaker judgment arm in the worthiness review; an over-strict label judges non-deterministic code as if it were deterministic, which is the worse failure. Ambiguous cases classify EMERGENT.
+The classifier emits one of two labels per file, plus `route` for a route-surface test (see [[#Route tests]]). **The bias is deliberate: err EMERGENT.** A missed strict costs only a weaker judgment arm in the worthiness review; an over-strict label judges non-deterministic code as if it were deterministic, which is the worse failure. The bias holds only for what a check matches: a shape no check matches leaves the label unchanged.
 
 A file classifies **STRICT only when ALL of conditions 1 through 4 hold.** Failing any of conditions 2 through 4 classifies it EMERGENT regardless of path.
 
@@ -30,25 +30,27 @@ A file that exports a `use*` symbol is a hook (even under a utilities folder the
 
 ### Condition 2: no non-determinism in the file
 
-No `new Date()` / `Date.now()` / `Math.random()` / `crypto` use anywhere in the file, function bodies, default-parameter initializers and class-field initializers included, and no top-level `await`. Any hit fails condition 2 and classifies the file EMERGENT. A `new Date(arg)` with an argument is deterministic and does not fail.
+No `new Date()` / `Date.now()` / `Math.random()` / `crypto.<member>` use anywhere in the file, function bodies, default-parameter initializers and class-field initializers included, and no top-level `await`. Any hit fails condition 2 and classifies the file EMERGENT. A `new Date(arg)` with an argument is deterministic and does not fail. Only these direct spellings match: a bracket access, a `globalThis.` prefix, a member called by its bare name (`randomUUID()`), or `Date()` without `new` is not seen.
 
 ### Condition 3: hook call-surface rule (applies only to `use*` files)
 
-A hook is EMERGENT if it calls a react-router runtime hook (`useFetchers` / `useRouteLoaderData` / `useNavigate` / …) or a DOM-layout API (`getBoundingClientRect` / `ResizeObserver` / `IntersectionObserver` / a resize-or-scroll subscription). Otherwise it is STRICT (`useState` / `useReducer` / `useMemo` / `useCallback`, timers behind fake timers, discrete DOM APIs such as `matchMedia`).
+A hook is EMERGENT if it calls a react-router runtime hook (`useFetchers` / `useRouteLoaderData` / `useNavigate` / …) or a DOM-layout API (`getBoundingClientRect` / `ResizeObserver` / `IntersectionObserver` / …), or a method on a DOM host that the [allowlist](#versioned-dom-api-allowlist) does not list. Otherwise it is STRICT (`useState` / `useReducer` / `useMemo` / `useCallback`, timers behind fake timers, discrete DOM APIs such as `matchMedia`).
 
 Condition 3 is **whole-hook by design**: one emergent call routes the entire hook EMERGENT. Over-loose on a mixed hook is the intended trade, not a gap, the alternative is splitting a hook's call surface, which the file-granular mechanism cannot do.
 
 ### Condition 4: no public async I/O export
 
-No public (exported) async export wrapping real I/O: `fetch`, a Ky client call, or `setTimeout`-used-as-sleep. Condition 4 applies to non-hook files; a hook's I/O is judged by its call surface under condition 3.
+No public (exported) async export wrapping real I/O: `fetch`, a Ky client call, or `setTimeout`-used-as-sleep. Condition 4 applies to every candidate file, so a separate async export doing I/O beside a hook classifies the file EMERGENT; the hook export itself is judged by its call surface under condition 3. The check sees only an `export` on the function's own declaration: one exported through `export {load}`, `export default load` or `export default async () => ...` is not seen.
 
-The **`setTimeout` reconciling principle**: `setTimeout` is STRICT when timing is the unit under test and fake timers make it deterministic; it is EMERGENT when it models real elapsed I/O. A public async export that schedules `setTimeout` inside a returned or awaited Promise models elapsed time and is EMERGENT.
+Any variable, parameter or import named `ky` counts as a Ky client, whatever its type, origin or scope. Under another name, a client counts only when the same file imports it from `ky`, creates it from a client, aliases one or returns one from a function it declares. A client held in a property, such as `context.ky`, is not seen, nor is one imported from another module under another name.
+
+The **`setTimeout` reconciling principle**: `setTimeout` is STRICT when timing is the unit under test and fake timers make it deterministic; it is EMERGENT when it models real elapsed I/O. Any bare `setTimeout(...)` call in an async export the check sees counts as a sleep and is EMERGENT.
 
 ## Versioned DOM-API allowlist
 
-The strict/emergent split for DOM APIs is an enumerable allowlist, not an inferable property. `matchMedia` and timers (deterministic behind fake timers) are STRICT; layout, observer, and router-runtime APIs are EMERGENT. **An unknown DOM API classifies EMERGENT** until the allowlist is updated.
+The strict/emergent split for DOM APIs is an enumerable allowlist, not an inferable property. `matchMedia` and timers (deterministic behind fake timers) are STRICT; layout, observer, and router-runtime APIs are EMERGENT.
 
-The allowlist is a constant in the classifier with a version marker (`DOM_ALLOWLIST_VERSION`). The marker bumps whenever an entry is added or moved between buckets, so a consumer can pin against a known allowlist. A DOM-host receiver (`navigator`, `document`, `window`, `globalThis`, `screen`) calling a method absent from the allowlist is treated as an unknown DOM API and classifies the hook EMERGENT.
+The allowlist is a constant in the classifier with a version marker (`DOM_ALLOWLIST_VERSION`). The marker bumps whenever an entry is added or moved between buckets, so a consumer can pin against a known allowlist. A DOM-host receiver (`navigator`, `document`, `window`, `globalThis`, `screen`) calling a method absent from the allowlist is treated as an unknown DOM API and **classifies the hook EMERGENT** until the allowlist is updated; an unlisted bare call, or one on any other receiver, is not flagged.
 
 ## Story files are emergent
 
@@ -60,7 +62,7 @@ A path matching `app/route-tests/<feature>/tests/<file>.test.ts` classifies `rou
 
 ## File-granularity limitation
 
-The classifier is **file-granular**: it labels a whole file STRICT or EMERGENT. **Even one `new Date()`, `Date.now()`, `Math.random()` or `crypto` use anywhere in the file classifies the whole file EMERGENT**, and its otherwise-pure exports cannot be labeled STRICT until that use moves to another file. This is a limitation of the mechanism, not a verdict that those exports are untestable.
+The classifier is **file-granular**: it labels a whole file STRICT or EMERGENT. **Even one `new Date()`, `Date.now()`, `Math.random()` or `crypto.<member>` use anywhere in the file classifies the whole file EMERGENT**, and its otherwise-pure exports cannot be labeled STRICT until that use moves to another file. This is a limitation of the mechanism, not a verdict that those exports are untestable.
 
 ## Infrastructure
 

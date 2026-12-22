@@ -36,8 +36,8 @@
 #
 # `mode` is a closed vocabulary: drain, maintenance, adhoc. A derived unit that
 # comes out empty is `unknown`. `debt` names carry the unit a reader needs (the
-# issue numbers a drain closes); the maintenance kinds carry a timestamp so two
-# runs never collide.
+# issue numbers a drain closes); a `<YYYY-MM-DD-HHMM>` stamp keeps two
+# runs of one kind started in different minutes from colliding.
 #
 # The `wiki/` row requires the timestamp suffix, so a hand-named `wiki/docs`
 # stays adhoc.

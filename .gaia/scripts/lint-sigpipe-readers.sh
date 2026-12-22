@@ -437,15 +437,16 @@ readonly YAML_AWK='
 function yaml_key(current_line,   column, rest) {
   if (current_line ~ /^[[:space:]]*$/) return 0
   column = match(current_line, /[^ ]/)
+  # A mustache section tag at column 1 renders as a blank line, so it is neither
+  # a key nor a dedent, and is read before the block scalar can close on it. A
+  # partial include is deliberately not spared: it splices a whole document
+  # region.
+  rest = substr(current_line, column)
+  if (substr(rest, 1, 3) ~ /^\{\{[#^\/]/) return 0
   if (block_column >= 0) {
     if (column > block_column) return 0
     block_column = -1
   }
-  # A mustache section tag at column 1 renders as a blank line, so it is neither
-  # a key nor a dedent. A partial include is deliberately not spared: it splices
-  # a whole document region.
-  rest = substr(current_line, column)
-  if (substr(rest, 1, 3) ~ /^\{\{[#^\/]/) return 0
   # A list item opens a step, and the key after its dash is the first key of
   # that step. The dash and its following run of spaces are part of the
   # indentation for column purposes, so the key column is measured past them.

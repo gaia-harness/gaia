@@ -314,6 +314,7 @@
     ".gaia/scripts/check-updates.sh": "owned",
     ".gaia/scripts/chore-deps-skip.sh": "owned",
     ".gaia/scripts/classifier/classify-determinism.mjs": "owned",
+    ".gaia/scripts/classifier/ky-client.mjs": "owned",
     ".gaia/scripts/cleanse/cross-file-blocks.mjs": "owned",
     ".gaia/scripts/cleanse/cross-file-candidates.mjs": "owned",
     ".gaia/scripts/context-any-age-lib.sh": "owned",
@@ -861,7 +862,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-16T09:45:42.559Z",
+  "generated": "2026-12-22T03:46:08.432Z",
   "regions": [],
   "version": "2.3.1"
 }

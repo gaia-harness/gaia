@@ -21,8 +21,7 @@
 #
 # Enforced by the sibling bats suite
 # .gaia/scripts/tests/lint-workflow-run-interpolation.bats, which the `Audit CI
-# Tests` CI job runs, and folded into .gaia/tests/shell-lint.sh so every
-# shell-lint caller enforces the class. Also runnable directly:
+# Tests` CI job runs, and folded into .gaia/tests/shell-lint.sh. Also runnable directly:
 # `bats .gaia/scripts/tests/lint-workflow-run-interpolation.bats`.
 # gaia:maintainer-only:end
 #
@@ -125,7 +124,7 @@ gaia_guard_scan_files lint-workflow-run-interpolation workflows || exit $?
 #   - A `run:` written as a quoted flow scalar spanning lines is likewise read
 #     as inline.
 # Neither appears in this repository, and `actionlint` plus review
-# cover the authoring of new steps; the block form is what every step here uses.
+# cover the authoring of new steps.
 scan_file() {
   local file_path="$1"
   "$GAIA_AWK" -v file="$file_path" '

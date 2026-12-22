@@ -11,8 +11,7 @@
 # gaia:maintainer-only:start
 #
 # Enforced by the sibling bats suite .gaia/scripts/tests/awk-interp-lib.bats,
-# which the `Audit CI Tests` scripts shard runs, and reached transitively by
-# every consumer's own suite via .gaia/tests/shell-lint.sh.
+# which an `Audit CI Tests` scripts shard runs.
 # gaia:maintainer-only:end
 #
 # Why a resolver at all: nothing in this repository pinned an awk

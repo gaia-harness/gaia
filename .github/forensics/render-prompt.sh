@@ -110,11 +110,6 @@ done
 # in S" is "${S%%N*}" giving the prefix; its length is the position.
 # `${#var}` works correctly for byte-length even when the content
 # contains `&`, `\`, `/`, or newlines.
-#
-# Output is built up in `result` and emitted at the end with a single
-# `printf '%s'` so there is no extra trailing newline beyond what the
-# template (or its substituted values) already contained.
-
 result=""
 
 key_count="${#keys[@]}"

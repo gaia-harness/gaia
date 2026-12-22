@@ -1,10 +1,10 @@
-// The story-file format predicate every story reader shares: the test-signal
-// extractor parses `csf4`, sends `csf2` and `csf3` to the migration command
-// (exit 8) and refuses `unknown` (exit 7). The migration command's
-// classifyStoryFile and quick-classify's line patterns implement the same
-// clauses in the same order, so no file is told to migrate by one reader and
-// left alone by another. Decided from the source text alone: `--stdin` input
-// has no file on disk whose imports could be resolved.
+// The test-signal extractor's story-file format predicate. The extractor
+// parses `csf4`, sends `csf2` and `csf3` to the migration command (exit 8) and
+// refuses `unknown` (exit 7). The migration command's
+// classifyStoryFile implements the same clauses in the same order, so no file
+// is told to migrate by one and left alone by the other; quick-classify applies
+// only the csf4 clauses, as line patterns. Decided from the source text alone:
+// `--stdin` input has no file on disk whose imports could be resolved.
 //
 //   1. csf2     the file calls `storiesOf(`, or a named export is initialized
 //               from `<identifier>.bind(` (`Template.bind({})`).

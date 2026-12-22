@@ -18,11 +18,10 @@
 # indistinguishable from an honest tree there. Every test below drives the gate
 # against a fixture tree shaped one way at a time.
 #
-# Three jobs. Prove the detector fires on each position the gate header
-# enumerates; prove it stays quiet on every shape the header lists as
+# Two jobs. Prove the detector fires on each position the gate header
+# enumerates; and prove it stays quiet on every shape the header lists as
 # deliberately not a hit, which for this gate includes the repair it advertises,
-# since a gate that reds on its own advice cannot ship; and assert the real
-# scanned tree is clean so a regression fails CI.
+# since a gate that reds on its own advice cannot ship.
 #
 # The quiet tests carry more weight here than in a sibling gate, because this
 # class is spelled the same way in code and in the prose that documents it. Each

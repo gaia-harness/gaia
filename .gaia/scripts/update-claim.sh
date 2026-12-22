@@ -30,8 +30,9 @@
 # the tree first; the caller's shell and working directory are never changed.
 #
 # Output tokens and exit codes are the contract the skill and the refresher are
-# written against. Every gh failure fails open: a refresher or a run that
-# cannot reach GitHub skips the claim and carries on.
+# written against. A gh failure fails open, except in close-own, where it stops
+# the run: otherwise a refresher or a run that cannot reach GitHub skips the
+# claim and carries on.
 #
 # The claim commit is never made with --no-verify and a refused commit is not
 # retried; no push is forced.

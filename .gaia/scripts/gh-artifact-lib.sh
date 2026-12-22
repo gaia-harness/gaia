@@ -12,7 +12,7 @@
 # prose maintenance commands and the /gaia-wiki chain bind their artifact by
 # direct pass-through instead: the agent reads the URL `gh pr create` printed
 # into its own tool result and hands the number to `usage.sh record`, because
-# those runs check out and delete their working branch before the run ends, so
+# a run that merges deletes its working branch before the run ends, so
 # a branch-keyed breadcrumb could never be reclaimed at that point.
 #
 # No side effects at source time; this file defines functions only. Every

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Names every registered workspace member the root gate silently skips.
+# Names registered workspace members the root typecheck or test:ci silently skips.
 #
 # The root typecheck, lint and test:ci scripts run with --if-present, so a
 # member without the script drops out of the gate with no sign. This prints one

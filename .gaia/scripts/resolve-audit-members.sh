@@ -191,8 +191,9 @@ fi
 
 [ -n "$base" ] || exit 0
 
-# Armed against the same base the diff below reads, so a shipped file drops its
-# release-skipped label here exactly where the merge gate drops it.
+# Armed against the same base the diff below reads. The merge gate arms against
+# the base its pull request record names, so on a pull request stacked on another
+# branch the two can drop release-skipped labels differently.
 audit_scope_release_context "$repo_root" "$base"
 
 # `-z`, because this list decides the labels and a quoted path fails open

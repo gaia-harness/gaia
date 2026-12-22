@@ -9,18 +9,16 @@
 # path therefore resolves against wherever the session last stood, so one
 # `cd` unregisters the entire layer: the script is not found, /bin/sh exits
 # 127, and per wiki/concepts/Claude Hooks.md only exit 2 (or a structured
-# deny) blocks. 127 is neither, so the tool call proceeds and the guard
-# layer fails OPEN. Under bypassPermissions those guards are the only layer
-# there is.
+# deny) blocks. 127 is neither, so unless its registration sets
+# `"onFailure": "block"`, a guard fails OPEN and the tool call proceeds.
 #
-# WHY THIS CHECK IS LOAD-BEARING RATHER THAN GARNISH. Nothing at the
-# registration site can fail closed, because the failure mode IS a missing
-# script and a missing script exits 127. No prefix, fallback or wrapper
-# changes that, and a wrapper is registered by the same mechanism it would
-# be protecting. So a static read of the file is the only instrument that
-# can hold this class down, and this is it. What it holds down is the half
-# of the class that lives in the file; a root that fails to resolve at
-# RUNTIME is a residual this check cannot reach and does not claim to.
+# WHY THIS CHECK IS LOAD-BEARING RATHER THAN GARNISH. The failure mode IS a
+# missing script, and a missing script exits 127. No prefix, fallback or
+# wrapper changes that, and a wrapper is registered by the same mechanism it
+# would be protecting. So a static read of the file is what covers every
+# registration in it, and this is it. What it holds down is the half of the class
+# that lives in the file; a root that fails to resolve at RUNTIME is a
+# residual this check cannot reach and does not claim to.
 #
 # The OTHER declared residual is the registration layer this check does not
 # read. Claude Code merges hooks from .claude/settings.local.json, which is

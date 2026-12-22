@@ -67,9 +67,8 @@
 #
 # Fail closed: a failed ref or worktree-list read disables every
 # branch-spent row (a worktree-list failure, or a listed non-prunable path
-# that cannot be keyed, also disables tree-gone); an unreadable links ledger
-# reads as no merge rows. Each disablement appends a reason line to
-# GAIA_REAPER_SKIPPED.
+# that cannot be keyed, also disables tree-gone). Each disablement appends a
+# reason line to GAIA_REAPER_SKIPPED.
 #
 # Sourcing defines functions and globals only, never exits and never leaves
 # errexit changed. Bash 3.2 compatible: sets are newline strings or indexed
@@ -79,7 +78,7 @@
 #   GAIA_REAPER_ROW_IDS[], GAIA_REAPER_ROW_JSONS[]  local-root entries in
 #       registry order, set by gaia_reaper_load_registry.
 #   GAIA_REAPER_BRANCHES_OK, GAIA_REAPER_LIVE_BRANCHES, GAIA_REAPER_TREES_OK,
-#   GAIA_REAPER_LIVE_TREE_KEYS, GAIA_REAPER_MERGED_PRS, GAIA_REAPER_SKIPPED
+#   GAIA_REAPER_LIVE_TREE_KEYS, GAIA_REAPER_SKIPPED
 #       set by gaia_reaper_snapshot; an OK flag is `1` or empty.
 
 _gaia_reaper_library_directory="${BASH_SOURCE[0]%/*}"

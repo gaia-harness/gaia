@@ -80,13 +80,9 @@ jobs:
           TAG_VERSION: ${{ steps.version.outputs.version }}
         run: |
           # Read the file through the shared normalizer rather than a second
-          # idiom. This gate compares against a git tag rather than against the
-          # GAIA-Audit literal, but the question both ask is the same one --
-          # what version does this file declare -- and two answers to it surface
-          # here as a release-day failure naming a version string that appears
-          # nowhere in the file. The helper leaves the absent-file policy to its
-          # caller; the policy here is that an absent, unreadable, or blank file
-          # yields the empty string, mismatches the tag, and fails this step.
+          # idiom, which could fail a release naming a version string that
+          # appears nowhere in the file. An absent, unreadable, or blank file
+          # reads as the empty string, mismatches the tag, and fails this step.
           . .claude/hooks/lib/gaia-version.sh
           FILE_VERSION="$(gaia_read_version .gaia/VERSION)"
           if [ "$FILE_VERSION" != "$TAG_VERSION" ]; then
@@ -128,7 +124,7 @@ jobs:
       # script on every PR that touches the CLI. This is the last check before a
       # tarball publishes, so it stays here rather than relying on the PR lane
       # having run. Rationale lives in the script's docblock.
-      - name: Verify committed CLI binaries and templates are rebuilt from src
+      - name: Verify committed CLI bundles are rebuilt from src
         run: bash .gaia/scripts/verify-cli-bundle-fresh.sh
 
       - name: Stage release tree

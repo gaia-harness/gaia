@@ -238,13 +238,16 @@ gaia_usage_branch_map() {
 }
 
 # Named so with_ledger_lock can run it as a command. It never returns 75, so a
-# 75 from the lock always means the acquisition timed out.
+# 75 from the lock always means the acquisition timed out. Its 7 tells a failed
+# append, which can leave part of a row, from a lock that could not be set up.
 _gaia_usage_append_write() {
-  cat "$1" >>"$2" || return 1
+  cat "$1" >>"$2" || return 7
 }
 
 # Appends <rows_file> to a ledger under the shared cost mutex. Never appends
-# unlocked: rc 75 means nothing was written, rc 1 means no mutex was available.
+# unlocked: rc 75 means the lock timed out, rc 1 the setup failed and rc 2 a bad
+# target or rows file, each with nothing written; rc 7 means the append failed
+# and may have left a partly written row.
 gaia_usage_append() {
   local telemetry_directory="$1" target="$2" rows="$3" exit_status=0
   case "$target" in usage.jsonl | links.jsonl) ;; *) return 2 ;; esac
