@@ -49,4 +49,4 @@ GitHub offers auto-merge on some plans only, and on the others it can leave the 
 .gaia/cli/gaia setup record auto-merge <applied|declined|not-applicable>
 ```
 
-`declined` is the opt-out. An opted-out repository merges through the wait in `wiki/concepts/PR Merge Workflow.md`, `**When --auto is refused:**`.
+`declined` is the opt-out. An opted-out repository merges through the wait in `wiki/concepts/PR Merge Workflow.md`, `## Post-merge verification before cleanup`.

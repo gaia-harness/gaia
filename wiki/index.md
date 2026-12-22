@@ -150,7 +150,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Forensics]]: bug-report bridge with redaction and classification
 - [[Pre-commit Hooks]]: the native commit hooks: per-package gate, generated-settings and retired-path guards, and the machine-local reference scan on staged lines and commit messages
 - [[Git Workflow]]
-- [[PR Merge Workflow]]: the main-thread merge runbook: fork-PR refusal, pre-audit verification, running `gaia audit run` and acting on its verdict, the bypass stamp and the gate's accepted limits, the merge and the post-merge cleanup.
+- [[PR Merge Workflow]]: the main-thread merge runbook: fork-PR refusal, pre-audit verification, running `gaia audit run` and acting on its verdict, the merge and the post-merge cleanup.
 - [[Audit Driver]]: what a session needs to know about `gaia audit run`: its routes, what it trusts, the verdict it writes, and accepting a parked finding.
 - [[Single-session First-time Onboarding|Single-session first-time onboarding]]
 - [[Workflow Doctrine]]: the one execution doctrine (roles, git ownership, checkpoint and resume, model choice, the no-op guard against silent subagents) and the hook that injects it on a branch.

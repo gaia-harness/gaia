@@ -126,8 +126,6 @@ Rules every arm shares:
 - A stop is reported, never swallowed. Relay the check's whole output (the paths, the unpushed count, and the next step with the exact removal commands), and the calling run's report names the kept worktree. An unattended run puts it in its final report, so kept worktrees never pile up silently.
 - The worktree arms run `pnpm install --frozen-lockfile` in the main checkout only when the pull ran and `pnpm-lock.yaml` differs between the pre-pull and post-pull HEAD. When the pull fails or is skipped, run no install and print the pull and the install as the next steps. A failed install is reported with its next step and does not undo the removal.
 
-Why the worktree arms carry no `git checkout`, why the worktree removal needs `--force`, why the check stops before it, and why the install is conditional: `wiki/concepts/PR Merge Workflow.md`, `### Cleanup under worktree isolation`.
-
 ### Worktree entered by name in this session
 
 The session entered the tree with `EnterWorktree({name})` in this session. First run the pre-removal check from inside the tree, one plain call; `<worktree path>` is the session's `RESOLVED_ROOT`:
