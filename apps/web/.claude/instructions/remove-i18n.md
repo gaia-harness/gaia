@@ -481,7 +481,7 @@ Delete the `## i18n in stories` section and its entry in the `Contents:` line. I
 
 ### F4. `.claude/doctrine/testing-react.md`
 
-- `## Route Tests`: rewrite the example to match `apps/web/test/root-toast.server.test.ts` as Section B7 left it: no `i18nextMiddleware`, and `loader(args)` called directly. In the paragraph above it, reword the clause on running middleware by hand as a condition: "and, when the loader reads what a middleware put in `context`, run that middleware by hand".
+- `## Route Tests`: rewrite the example to match `apps/web/test/root-toast.server.test.ts` as Section B7 left it: no `i18nextMiddleware`, and `loader(args)` called directly. In the paragraph above it, replace the clause on running middleware by hand, its "since" reason included, with a condition: "and, when the loader reads what a middleware put in `context`, run that middleware by hand".
 - `## When to Mock`: drop `react-i18next` and the parenthesis about i18n for stories.
 - `## Bad Tests`: delete the translation-internals example (`tSpy`) and its "Why bad" paragraph.
 - `### The discriminator`: drop `react-i18next` from the list of libraries.
@@ -549,7 +549,7 @@ Edit each (skip any file that does not exist in this project):
 - `wiki/concepts/Claude Integration Conventions.md` and `wiki/concepts/Claude Skills.md`, drop `i18n.md` wherever it is given as an example of a rule. In `Claude Skills.md`, also change "Parameterized runbooks (add a locale, strip i18n, etc.)" in the Instruction row to "Parameterized runbooks".
 - `wiki/decisions/Quality Gate.md`, change step 2 to "**Localization check**: nothing to do, this project has no i18n." so the step numbers and the report table's `Localization` row hold, drop the "missing keys" and "missing i18n keys" examples, and delete the "Localization:" line.
 - `wiki/decisions/Stories as Tests.md`, drop `i18n` from what a story carries.
-- `wiki/decisions/Thin Routes.md`, rewrite the first sentence of "Meta pattern": write `title` and `description` as literal strings, and set them in the loader only when they depend on its data.
+- `wiki/decisions/Thin Routes.md`, end the sentence "No hooks live in a route module" there, dropping the exception for the index route's `useLoaderData`, and rewrite the first sentence of "Meta pattern": write `title` and `description` as literal strings, and set them in the loader only when they depend on its data.
 - `wiki/decisions/TypeScript 7 Readiness.md`, drop the `[[TypeScript Language Files]]` link.
 - `wiki/decisions/shadcn Component Layer.md`, drop `LanguageSelect` and its "language" from the kept components.
 - `wiki/dependencies/React Router.md`, drop `[[remix-i18next]]` from related-deps lists.

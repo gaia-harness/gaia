@@ -32,9 +32,8 @@ setup() {
   DOCTRINE_REL='.claude/doctrine/testing.md'
   REACT_REL='.claude/doctrine/testing-react.md'
 
-  # One sentence per doctrine section, then the resolution sentences: the
-  # anonymous write, the shared guard, the middleware guard, the layer rule
-  # that replaces "lowest layer that can prove it", and the later-request rule.
+  # One sentence per doctrine section, then one per rule that settles a
+  # conflict between sources.
   PINNED_SENTENCES=(
     'This file owns which test to write and at which layer.'
     'Never write a test for a corner case or an error path no stated requirement names.'
