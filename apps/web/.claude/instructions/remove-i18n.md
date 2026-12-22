@@ -490,7 +490,7 @@ The sweep passes when its only match is this runbook's own entry, `apps/web/.cla
 Edit each (skip any file that does not exist in this project):
 
 - `wiki/index.md`, drop the lines `[[i18n]]`, `[[remix-i18next]]`, `[[i18next]]`.
-- `wiki/overview.md`, drop the i18n bullet from "What's in the box". Drop the `languages/` row from the folder map, and `, i18next` from its `middleware/` row. Drop any "i18n examples" row from feature tables.
+- `wiki/overview.md`, drop the i18n bullet from "Tech Stack at a Glance". Drop the `languages/` row from the folder map, and `, i18next` from its `middleware/` row. Drop any "i18n examples" row from feature tables.
 - `wiki/modules/Folder Structure.md`, drop the `languages/` row and the `i18n.ts` mention.
 - `wiki/modules/Middleware.md`, drop the `i18nextMiddleware` list item, reword "registers two, in this order" for the one left, and drop "i18n is the canonical example".
 - `wiki/decisions/Quality Gate.md`, replace any "missing i18n keys" example with a generic "missing strings".
