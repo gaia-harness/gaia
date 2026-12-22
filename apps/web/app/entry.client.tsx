@@ -49,7 +49,7 @@ const printOnce = (
   console.error(error, ...details);
 };
 
-// The production error page hides a browser error, and React logs only the ones
+// The production error page hides a browser error. `logCaughtError` logs the ones
 // thrown while rendering (those carry `errorInfo`), so the rest are logged here.
 const logBrowserError: ClientOnErrorFunction = (error, {errorInfo}) => {
   if (!errorInfo && !isRouteErrorResponse(error)) printOnce('router', error);
