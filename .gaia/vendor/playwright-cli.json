@@ -1,7 +1,7 @@
 {
   "package": "@playwright/cli",
-  "version": "0.1.26",
-  "integrity": "sha512-8MtcuWmPapsavTuDiT1Es1f4IQmxKPUoUIhyutUjVNfz2hSoB6xti9PV8TLqV8qw2QH0STv+4MbS75AF4shBCA==",
+  "version": "0.1.27",
+  "integrity": "sha512-DME+yOl1kdojXje+0sOSUUNaH+/tcRD2mfOCpvS1S0vgRf+UMuq4u8phMCUUNLcfEk/S1e+Ho47S8y4OUgFm5Q==",
   "source": "skills/playwright-cli",
   "target": "apps/web/.claude/skills/playwright-cli",
   "files": {

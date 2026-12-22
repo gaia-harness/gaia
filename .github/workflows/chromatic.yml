@@ -283,7 +283,7 @@ jobs:
       # package.
       - if: steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
         name: Run Chromatic
-        uses: chromaui/action@a18e9f57b71eb05f941848c0b927aab2ee644e3e # v18.10.2
+        uses: chromaui/action@b89b03bdfe16d94ac5117dde8d322d02d278d9ff # v19.0.3
         # The checkout above is a detached head on a `pull_request` run, so
         # name the branch and commit the build belongs to rather than leaving
         # Chromatic to read them off the merge ref.

@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # /gaia-truth
 
+Contents: Run; Fix; Finish; Calibrate.
+
 Maintainer-only. Thin orchestrator over `.gaia/cli/gaia-maintainer truth`, which judges, counts the money and decides when to stop. `truth --help` lists every step and flag.
 
 It covers statements the code no longer makes true, and word choice. `/gaia-fitness` owns structural lint, and `/gaia-cleanse` owns duplication and contradiction with the wiki: a true statement repeated across files is left to `/gaia-cleanse --cross-file`.

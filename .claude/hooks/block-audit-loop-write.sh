@@ -4,7 +4,7 @@
 # accept recorder, of the local-state reaper scripts, or of the
 # statusline and the context writers. The gate
 # inputs are
-#   <main>/.gaia/local/protected/                       hook-only and human-only state
+#   <main>/.gaia/local/protected/                       never written through Claude's tools
 #     protected/checkpoint-override.json                the per-machine override
 #     protected/audit/                                  the audit driver's verdict records
 #   <main>/.gaia/local/cache/shared/context/            per-session context readings
