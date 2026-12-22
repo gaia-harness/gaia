@@ -539,6 +539,7 @@
     "apps/web/.storybook/modes.ts": "owned",
     "apps/web/.storybook/preview-head.html": "owned",
     "apps/web/.storybook/preview.ts": "owned",
+    "apps/web/.storybook/story-scan.ts": "owned",
     "apps/web/.storybook/viewport.ts": "owned",
     "apps/web/.storybook/vite.config.ts": "owned",
     "apps/web/app/action-paths.ts": "owned",
@@ -693,6 +694,7 @@
     "apps/web/test/story-a11y-opt-out-fixture.test.tsx": "owned",
     "apps/web/test/story-a11y-opt-out.test.tsx": "owned",
     "apps/web/test/story-a11y-opt-outs.ts": "owned",
+    "apps/web/test/story-scan.test.tsx": "owned",
     "apps/web/test/stubs/index.ts": "owned",
     "apps/web/test/stubs/react-router-stub.tsx": "owned",
     "apps/web/test/stubs/state-stub.tsx": "owned",
@@ -852,7 +854,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-22T16:42:32.631Z",
+  "generated": "2026-12-22T20:02:31.214Z",
   "regions": [],
   "version": "2.3.1"
 }

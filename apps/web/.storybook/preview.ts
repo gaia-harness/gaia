@@ -10,6 +10,7 @@ import a11y from './a11y';
 import {decorators} from './decorators';
 import i18n from './i18next';
 import {allModes} from './modes';
+import {waitForContent} from './story-scan';
 import viewport from './viewport';
 import '~/styles/tailwind.css';
 
@@ -20,6 +21,7 @@ export default definePreview({
     definePreviewAddon<AddonTypes>(storybookReactI18next),
     addonMsw(),
   ],
+  afterEach: waitForContent,
   decorators,
   globalTypes: {
     theme: {
