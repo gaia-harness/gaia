@@ -366,7 +366,7 @@ If it is empty, no-op (a redirect, an unapplied too-invasive edit, or a failed d
 
 **Repo-state safety.** If a merge / cherry-pick / bisect is in progress in `RESOLVED_ROOT`, do not commit: leave the approved changes on `<CODIFY_BRANCH>`, name its path, tell the engineer they ship through normal PR review, and stop. (Run ends here; see `## Cost record (run end)`.)
 
-**Housekeeping for lapsed declines.** Only on a run that already publishes, before committing, list the committed declines older than the tally window and remove them:
+**Housekeeping for lapsed declines.** Only on a run that already publishes, before committing, list the lapsed committed declines and remove them:
 
 ```bash
 .gaia/cli/gaia codify-ledger lapsed
