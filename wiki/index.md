@@ -3,7 +3,7 @@ type: meta
 title: Index
 status: active
 created: 2026-04-20
-updated: 2026-12-10
+updated: 2026-12-22
 tags: [meta]
 ---
 
@@ -146,7 +146,6 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[API Service Pattern]]
 - [[Data Loading]]: server loader vs `clientLoader` vs `clientLoader` + TanStack Query, the service and QueryClient wiring, security and cost gaps, and turning Query on later.
 - [[Accessibility]]
-- [[ESLint Fixes]]
 - [[Forensics]]: bug-report bridge with redaction and classification
 - [[Pre-commit Hooks]]: the native commit hooks: per-package gate, generated-settings and retired-path guards, and the machine-local reference scan on staged lines and commit messages
 - [[Git Workflow]]

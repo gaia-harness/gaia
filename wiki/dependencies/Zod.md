@@ -4,7 +4,7 @@ status: active
 package: zod
 role: schema-validation
 created: 2026-04-20
-updated: 2026-11-09
+updated: 2026-12-22
 tags: [dependency, validation]
 ---
 
@@ -14,7 +14,7 @@ Schema validation. Used for form validation ([[Conform]]), API response parsing 
 
 ## Zod 4
 
-This project uses Zod 4 in every schema. Most Zod 3 forms still compile; several fail typecheck, among them single-arg `z.record()`, `.args().returns()`, `.deepPartial()`, `z.string().ip()`, and the `required_error` / `invalid_type_error` / `errorMap` params. `.strict()` compiles and lints clean, so reach for `z.strictObject()` deliberately. The deprecated forms `.passthrough()`, `z.string().email()` and the other string formats also compile, but `sonarjs/deprecation` flags them; see [[ESLint Fixes]]. The deprecated `message` param compiles too, and lint misses most uses, so write `error` yourself.
+This project uses Zod 4 in every schema. Most Zod 3 forms still compile; several fail typecheck, among them single-arg `z.record()`, `.args().returns()`, `.deepPartial()`, `z.string().ip()`, and the `required_error` / `invalid_type_error` / `errorMap` params. `.strict()` compiles and lints clean, so reach for `z.strictObject()` deliberately. The deprecated forms `.passthrough()`, `z.string().email()` and the other string formats also compile, but `sonarjs/deprecation` flags them. The deprecated `message` param compiles too, and lint misses most uses, so write `error` yourself.
 
 Import the Conform integration from `@conform-to/zod/v4`.
 

@@ -3,7 +3,7 @@ type: concept
 title: Claude Integration Conventions
 status: active
 created: 2026-04-21
-updated: 2026-12-10
+updated: 2026-12-22
 tags: [claude, meta, configuration]
 ---
 
@@ -44,7 +44,7 @@ Three layers, three triggers. Pick the layer that loads guidance only when it's 
 Layer-selection heuristics:
 
 - **Hook** when the guidance is a deterministic block on a specific tool call (e.g. `block-secrets-write.sh` denies writes to `.env`).
-- **Skill** when the guidance is intent-triggered, not file-path-triggered, and benefits from references that load on demand (e.g. `eslint-fixes` only matters when fixing lint, not on every edit).
+- **Skill** when the guidance is intent-triggered, not file-path-triggered, and benefits from references that load on demand (e.g. `skeleton-loaders` only matters when building a loading state, not on every edit).
 - **Rule** when the guidance must auto-apply whenever an in-scope file is touched, regardless of intent (`i18n.md`, `accessibility.md`, `coding-guidelines.md`, `quality-gate.md`).
 
 After adding a rule, skill, agent or command, Claude runs `.gaia/cli/gaia fitness check --json` and fixes any finding it reports against the new file before calling the work done.

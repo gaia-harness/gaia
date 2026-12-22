@@ -484,7 +484,6 @@
     "apps/web/.claude/rules/storybook.md": "owned",
     "apps/web/.claude/settings.overlay.json": "shared",
     "apps/web/.claude/skills/a11y-fixes/SKILL.md": "owned",
-    "apps/web/.claude/skills/eslint-fixes/SKILL.md": "owned",
     "apps/web/.claude/skills/gaia-react-perf/references/measure-only.md": "owned",
     "apps/web/.claude/skills/gaia-react-perf/SKILL.md": "owned",
     "apps/web/.claude/skills/new-component/SKILL.md": "owned",
@@ -503,9 +502,7 @@
     "apps/web/.claude/skills/playwright-cli/references/video-recording.md": "owned",
     "apps/web/.claude/skills/playwright-cli/SKILL.md": "owned",
     "apps/web/.claude/skills/react-code/references/conform-forms.md": "owned",
-    "apps/web/.claude/skills/react-code/references/hook-patterns.md": "owned",
     "apps/web/.claude/skills/react-code/references/query-patterns.md": "owned",
-    "apps/web/.claude/skills/react-code/references/translation-patterns.md": "owned",
     "apps/web/.claude/skills/react-code/SKILL.md": "owned",
     "apps/web/.claude/skills/skeleton-loaders/SKILL.md": "owned",
     "apps/web/.env.example": "owned",
@@ -740,7 +737,6 @@
     "wiki/concepts/Customizing GAIA.md": "wiki-owned",
     "wiki/concepts/Data Loading.md": "wiki-owned",
     "wiki/concepts/Design System.md": "wiki-owned",
-    "wiki/concepts/ESLint Fixes.md": "wiki-owned",
     "wiki/concepts/Forensics.md": "wiki-owned",
     "wiki/concepts/GAIA Cleanse.md": "wiki-owned",
     "wiki/concepts/GAIA CLI.md": "wiki-owned",
@@ -862,7 +858,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-22T14:34:14.265Z",
+  "generated": "2026-12-22T14:52:56.474Z",
   "regions": [],
   "version": "2.3.1"
 }

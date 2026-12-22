@@ -99,5 +99,4 @@ The `resources.*` and `actions.*` carve-out means UI-layer files may import type
 
 ## See also
 
-- [[ESLint Fixes]]
 - [[Quality Gate]]

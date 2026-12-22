@@ -1,6 +1,6 @@
 ---
 name: react-code
-description: GAIA's conventions for React components, hooks, pages, routes, forms, state and data loading. Use before planning, writing or reviewing any code under `app/`, services, utils and middleware included, and when a manual memo or "use no memo" seems needed or a hook reads stale values or loops.
+description: GAIA's conventions for React components, hooks, pages, routes, forms, state and data loading. Use before planning, writing or reviewing any code under `app/`, services, utils and middleware included, and when a manual memo or "use no memo" seems needed.
 ---
 
 # React Code
@@ -37,7 +37,5 @@ A route file holds only its data exports and one component that renders the page
 
 ## References
 
-- `references/hook-patterns.md`, Read when writing any Effect, or when debugging stale closures, double-firing effects, or infinite re-renders.
 - `references/conform-forms.md`, Read before writing or editing a form.
 - `references/query-patterns.md`, Read when Query is installed and you write a query key, `useQuery`, `select`, a dependent or paged query, a mutation's error handling, or an optimistic `useMutation`.
-- `references/translation-patterns.md`, Read when a translation needs `keyPrefix`, a cross-namespace override, a dynamic key, the `Trans` component, or plurals.

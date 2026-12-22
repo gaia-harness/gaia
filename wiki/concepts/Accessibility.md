@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-10-28
+updated: 2026-12-22
 tags: [concept, a11y]
 ---
 
@@ -25,5 +25,4 @@ addon-a11y scopes axe to the body, so it cannot see page-level structure on its 
 
 ## Cross-references
 
-- [[ESLint Fixes]]: playbook for lint-level violations.
 - `apps/web/.claude/skills/a11y-fixes/`: fix playbook for the axe-core runtime violations surfaced by the runs above.
