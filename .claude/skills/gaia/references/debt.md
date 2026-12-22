@@ -109,10 +109,10 @@ It prints one JSON object, and its header owns the rules it applies. `candidates
 
 **A non-zero exit stops the run before anything is claimed.** Report the reason it printed on stderr: an exclusion that did not run could offer an issue another session holds. (Run ends here; see `## Cost record (run end)`.)
 
-**When every candidate is excluded as investigate** (`candidates` is empty and `excluded.investigate` is not), say so and name those issues with their open questions, rather than reporting an empty backlog. An investigate issue returns to the pool once its question is answered and it is re-graded, the grade and the block moving together in one call: `gh issue edit <n> --remove-label severity:investigate --add-label severity:<tier> --body-file <path>`, where the body carries the answer in its failure-mode prose and no `gaia-investigate` block. `.claude/skills/file-tech-debt/SKILL.md` step 5 owns that rule, and `/gaia-debt` never answers an investigate question.
+**When every candidate is excluded as investigate** (`candidates` is empty and `excluded.investigate` is not), say so and name those issues with their open questions, rather than reporting an empty backlog. An investigate issue returns to the pool once its question is answered and it is re-graded, the grade and the block moving together in one call: `gh issue edit <n> --remove-label severity:investigate --add-label severity:<tier> --body-file <path>`, where the body carries the answer in its failure-mode prose and no `gaia-investigate` block. `/gaia-debt` never answers an investigate question.
 
 <!-- gaia:maintainer-only:start -->
-On the maintainer repository the re-grade's rewritten body keeps the `gaia-debt-source` line verbatim on line 2, per step 5 of `.claude/skills/file-tech-debt/SKILL.md`.
+On the maintainer repository the re-grade's rewritten body keeps the `gaia-debt-source` line verbatim on line 2.
 <!-- gaia:maintainer-only:end -->
 
 ### Staleness probe

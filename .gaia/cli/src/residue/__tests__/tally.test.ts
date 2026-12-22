@@ -213,6 +213,31 @@ describe('gaia residue-tally', () => {
       expected: {candidate_count: 1, gh_ok: true},
       title: 'with a corpus that would produce candidates, gh_ok is true',
     },
+    {
+      corpus: {
+        blobs: {'sha1:app/a.ts': 'line one\nthe cited line\nline three\n'},
+        issues: [
+          {
+            body: keyComment('holistic/unclassified', 'app/a.ts', 2),
+            labels: [{name: 'tech-debt'}],
+            number: 9,
+            state: 'OPEN',
+            stateReason: null,
+          },
+        ],
+        prs: [
+          {
+            body: bodyWithKey(ACCEPT_HEADING, 'audit-recorded', 'app/a.ts', 2),
+            headRefOid: 'sha1',
+            mergedAt: '2026-01-01T00:00:00Z',
+            number: 1,
+          },
+        ],
+      },
+      expected: {candidate_count: 0, candidates: [], gh_ok: true},
+      title:
+        'an audit leftover promoted under another class is not offered again',
+    },
   ])('$title', ({corpus, expected}) => {
     const root = makeRoot(corpus);
     const out = capture();

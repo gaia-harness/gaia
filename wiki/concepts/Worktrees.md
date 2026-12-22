@@ -62,7 +62,7 @@ The exempt classes are named so their absence reads as deliberate, not an oversi
 
 ### The signal is measured, not promised
 
-The harness documents the working-directory field only as "the directory at invocation": it never promises the per-agent scoping the rule depends on. So the day the harness changes that unpromised behavior, every site that reads it would break silently and at once.
+The harness documents that the working-directory field follows the session into a worktree; it never promises the per-agent scoping the rule depends on. So the day the harness changes that unpromised behavior, every site that reads it would break silently and at once.
 
 The defense today is the fallback and the per-site failure directions above: a dropped, relative, or non-resolvable working directory routes to the hook's own process directory and the site keeps guarding. The *per-agent* property (that two concurrent agents each see their own tree) is exercised by the N-worktree concurrency harness. A dedicated single-event contract test (one that pins the assumed shape and fails loudly naming the field as the broken contract, turning a silent repo-wide regression into one attributable failure) is specified and not yet built.
 
@@ -230,5 +230,5 @@ Both run from release-excluded suites, so they guard maintainer changes. The reg
 
 - [[Local Working State]]: the `.gaia/local/` folder, its pointer to the state registry, and the session-start janitor.
 - [[Notebook]]: the main-anchored `.notebook/` that holds research.
-- [[Claude Hooks]]: the hook surface and the per-agent working-directory measurement the identity rule rests on.
+- [[Claude Hooks]]: what a hook's result does, and how to add or disable one.
 - [[PR Merge Workflow]]; the audit → PR → merge cycle the concurrency test drives.

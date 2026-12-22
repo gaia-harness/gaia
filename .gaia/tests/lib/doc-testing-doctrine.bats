@@ -64,7 +64,6 @@ setup() {
   POINTER_SOURCES=(
     '.claude/agents/worthiness-evaluator.md'
     '.claude/rules/coding-guidelines.md'
-    '.claude/skills/gaia/references/work-lifecycle.md'
     '.claude/skills/gaia/references/worthiness-step.md'
     '.claude/doctrine/testing-react.md'
     '.claude/doctrine/testing-shell.md'

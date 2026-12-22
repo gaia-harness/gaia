@@ -15,34 +15,24 @@
 # executable instruction: an agent reads the page and runs what it says. This
 # suite treats the fences as the contract they already are.
 #
-# Three lenses, weakest to strongest:
+# Two lenses, weaker first:
 #
 #   1. The fence SET is covered. Every shell fence in the page matches exactly
 #      one entry in the disposition table below, and every entry matches
 #      exactly one fence. A fence added to the page with no entry stops this
-#      suite, which is what forces the "can this one run here?" decision to be
-#      made rather than skipped.
-#   2. Every fence, runnable or not, parses; every repo path it cites exists;
+#      suite.
+#   2. Every fence parses; every repo path it cites exists;
 #      and every `--flag` it hands a repo script is a flag that script accepts.
-#      This is the lens that catches a rename or a flag drift in a fence
-#      nobody can execute, which is most of them.
-#   3. The runnable fences are EXECUTED, and the page's own stated outcome is
-#      asserted against what they actually do.
+#      This is the lens that catches a rename or a flag drift.
 #
-# The fence body is pulled out of the page at run time and executed, never
-# transcribed into this file. That is the whole point: a transcription would
-# make this one more prose-to-prose suite, green while the page drifts. Where
-# a fence carries a placeholder (`<N>`, `<main-checkout>`) or reaches the
-# network, the test substitutes a fixture value into the extracted body by
-# literal replacement, and says at the substitution site what it replaced and
-# why.
+# The fence body is pulled out of the page at run time, never transcribed into
+# this file: a transcription would make this one more prose-to-prose suite,
+# green while the page drifts.
 #
 # Honest limits, stated rather than implied:
 #
-#   - The fences that cannot run here at all, the ones reaching github.com and
-#     the ones mutating this checkout, get lens 2 only. The disposition table
-#     carries the reason per fence, which is the per-entry warrant, so this
-#     names the set rather than counting it or listing it a second time.
+#   - No fence is executed: each one reaches github.com, changes this checkout
+#     or starts an audit. The table carries the reason per fence.
 #   - Lens 2's flag check proves a script still carries a parse arm for the
 #     flag, not that the arm does what the page says it does. It is anchored
 #     to the arm rather than matching the file anywhere, because a flag
@@ -70,28 +60,22 @@ setup() {
 }
 
 # ---------------------------------------------------------------------------
-# Disposition table
+# Fence table
 #
-# One row per shell fence, `id|anchor|mode|note`, with an optional trailing
-# `|N` when the same fence text legitimately appears N times (default 1). The anchor is a literal
+# One row per shell fence, `id|anchor|reason`. The anchor is a literal
 # substring that identifies exactly one fence; lens 1 proves that, so a
 # copy-paste that makes two fences share an anchor stops the suite instead of
 # silently halving its coverage. Line numbers are deliberately not used: they
 # rot on the first edit above them, and a rotted anchor here would point at
 # the wrong fence while still matching.
-#
-# mode `exec` promises a runner @test below whose name contains the id; lens 1
-# checks that promise, so an `exec` row with no runner is a hole that fails
-# rather than a row nobody notices.
 # ---------------------------------------------------------------------------
 fence_table() {
   cat <<'TABLE'
-fork-check|--json isCrossRepository|static|reaches github.com for a live PR's fork flag
-catchup-merge|git merge --no-edit "origin/$default_branch"|static|merges the default branch from origin into this checkout
-audit-run|gaia audit run --pr <N>|static|runs the audit driver against a live PR
-merge-and-poll|gh pr merge <N> --squash|static|merges a live PR
-merge-poll|pr-wait-merge.sh --pr <N>|static|waits on a live PR's merge state and required checks; the local-sync confirmation fence repeats the same line|2
-main-checkout-head|rev-parse --abbrev-ref HEAD|exec|read-only git plumbing, runs against a fixture checkout substituted for the placeholder
+fork-check|--json isCrossRepository|reaches github.com for a live PR's fork flag
+catchup-merge|git merge --no-edit "origin/$default_branch"|merges the default branch from origin into this checkout
+audit-run|gaia audit run --pr <N>|runs the audit driver against a live PR
+merge-and-poll|gh pr merge <N> --squash|merges a live PR
+merge-poll|pr-wait-merge.sh --pr <N>|waits on a live PR's merge state and required checks
 TABLE
 }
 
@@ -157,48 +141,6 @@ fence_indices_for() {
     fi
     i=$((i + 1))
   done
-}
-
-# materialize <anchor>: writes the named fence's body to a fresh file and
-# prints that path. Reading it from the page rather than restating it here is
-# what makes an edit to the page an edit to what these tests execute.
-materialize() {
-  local anchor="$1" fence_index script
-  fence_index="$(fence_indices_for "$anchor" | head -1)"
-  [ -n "$fence_index" ] || {
-    echo "no fence carries the anchor: ${anchor}" >&2
-    return 1
-  }
-  script="${BATS_TEST_TMPDIR}/fence-${fence_index}.sh"
-  fence_body "$fence_index" >"$script"
-  printf '%s\n' "$script"
-}
-
-# sub_literal <file> <needle> <replacement>: literal, non-regex substitution,
-# in place. Returns non-zero when the needle is absent, so a substitution that
-# stops matching after a page edit fails the test rather than running an
-# un-substituted body against the network.
-sub_literal() {
-  local file="$1" needle="$2" replacement="$3" substituted_file_path
-  substituted_file_path="${file}.sub"
-  awk -v needle_text="$needle" -v replacement_text="$replacement" '
-    {
-      line = $0
-      rebuilt_line = ""
-      while ((needle_position = index(line, needle_text)) > 0) {
-        rebuilt_line = rebuilt_line substr(line, 1, needle_position - 1) replacement_text
-        line = substr(line, needle_position + length(needle_text))
-        hits++
-      }
-      print rebuilt_line line
-    }
-    END { exit hits ? 0 : 1 }
-  ' "$file" >"$substituted_file_path" || {
-    echo "substitution needle absent from ${file}: ${needle}" >&2
-    rm -f "$substituted_file_path"
-    return 1
-  }
-  mv "$substituted_file_path" "$file"
 }
 
 # all_fence_bodies: every fence body concatenated, for the whole-page lenses.
@@ -278,21 +220,17 @@ script_parses_flag() {
 # Lens 1: the fence set is covered
 # ---------------------------------------------------------------------------
 
-@test "fence set: the table claims every fence exactly once, each exec row has a runner and each static row a reason" {
+@test "fence set: the table claims every fence exactly once and gives each a reason" {
   local total claimed_list claimed
   # Case: every table anchor names exactly one fence.
-  fence_table | while IFS='|' read -r id anchor mode note; do
+  fence_table | while IFS='|' read -r id anchor reason; do
     [ -n "$id" ] || continue
-    expected_hits=1
-    case "$note" in
-      *\|[0-9]*) expected_hits="${note##*|}" ;;
-    esac
     # `|| true`: grep -c exits 1 on no match, and under bats' set -e the
     # assignment inherits that status, so the zero case, the rotted anchor
     # this case exists to catch, aborted before printing which anchor rotted.
     hits="$(fence_indices_for "$anchor" | grep -c . || true)"
-    if [ "$hits" -ne "$expected_hits" ]; then
-      echo "anchor for ${id} matched ${hits} fences, expected ${expected_hits}: ${anchor}" >&2
+    if [ "$hits" -ne 1 ]; then
+      echo "anchor for ${id} matched ${hits} fences, expected 1: ${anchor}" >&2
       exit 1
     fi
   done || return 1
@@ -303,7 +241,7 @@ script_parses_flag() {
   total="$(fence_count)"
   [ "$total" -gt 0 ] || { echo "the page opens no shell fences" >&2; return 1; }
   claimed_list="${BATS_TEST_TMPDIR}/claimed"
-  fence_table | while IFS='|' read -r id anchor mode note; do
+  fence_table | while IFS='|' read -r id anchor reason; do
     [ -n "$id" ] || continue
     fence_indices_for "$anchor"
   done | sort -u >"$claimed_list"
@@ -319,20 +257,11 @@ script_parses_flag() {
     return 1
   fi
 
-  # Case: every exec row has a runner test naming its id.
-  fence_table | while IFS='|' read -r id anchor mode note; do
-    [ "$mode" = "exec" ] || continue
-    if ! grep -qF -- "@test \"fence ${id}:" "$BATS_TEST_FILENAME"; then
-      echo "table row ${id} is mode exec with no runner test in this file" >&2
-      exit 1
-    fi
-  done || return 1
-
-  # Case: every static row records why it cannot run here.
-  fence_table | while IFS='|' read -r id anchor mode note; do
-    [ "$mode" = "static" ] || continue
-    if [ -z "$note" ]; then
-      echo "table row ${id} is mode static with no reason recorded" >&2
+  # Case: every row records why its fence cannot run here.
+  fence_table | while IFS='|' read -r id anchor reason; do
+    [ -n "$id" ] || continue
+    if [ -z "$reason" ]; then
+      echo "table row ${id} records no reason" >&2
       exit 1
     fi
   done
@@ -358,7 +287,7 @@ script_parses_flag() {
 }
 
 # ---------------------------------------------------------------------------
-# Lens 2: static truth over every fence, runnable or not
+# Lens 2: static truth over every fence
 # ---------------------------------------------------------------------------
 
 @test "every fence parses as bash" {
@@ -429,28 +358,4 @@ script_parses_flag() {
       fi
     done
   done
-}
-
-# ---------------------------------------------------------------------------
-# Lens 3: the runnable fences run, and do what the page says
-# ---------------------------------------------------------------------------
-
-@test "fence main-checkout-head: it names the branch the main checkout is holding" {
-  script="$(materialize 'rev-parse --abbrev-ref HEAD')"
-  # A fixture checkout rather than this one. The page's claim is that this
-  # command discriminates `main` from a peer session's branch, and a checkout
-  # that happens to sit on one of the two exercises only that arm; the
-  # fixture is driven through both.
-  fixture="${BATS_TEST_TMPDIR}/main-checkout"
-  git init -q -b main "$fixture"
-  git -C "$fixture" -c user.email=fence@example.invalid -c user.name=fence \
-    commit -q --allow-empty -m 'fixture'
-  sub_literal "$script" '<main-checkout>' "$fixture"
-  run bash "$script"
-  [ "$status" -eq 0 ]
-  grep -qx 'main' <<<"$output"
-  git -C "$fixture" checkout -q -b peer-branch
-  run bash "$script"
-  [ "$status" -eq 0 ]
-  grep -qx 'peer-branch' <<<"$output"
 }

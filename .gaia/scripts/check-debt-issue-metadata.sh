@@ -9,7 +9,7 @@
 #   --pre-file --labels <csv> --body-file <path>
 #       The blocking mode. Validates a filing that has NOT happened yet, from
 #       the label set about to reach `gh issue create` argv and the body file
-#       step 4 of the recipe already builds. Reads no network and needs no
+#       file-tech-debt.sh already built. Reads no network and needs no
 #       `gh`, so the gate in front of every filing is hermetic.
 #
 #   --investigate-cap --labels <csv> [--repo <owner/name>]
@@ -38,7 +38,7 @@
 # is silent until a drainer trips over it weeks later. This is the read-back.
 # gaia:maintainer-only:start
 #
-# The `audience:` namespace is defined by step 6 of the recipe; this gate is
+# The `audience:` namespace is defined by the recipe; this gate is
 # what makes that definition checkable.
 # gaia:maintainer-only:end
 
@@ -46,7 +46,7 @@ set -euo pipefail
 
 readonly PROGRAM_NAME="check-debt-issue-metadata"
 
-# The permitted value sets, byte-for-byte, from steps 6 and 7 of the recipe in
+# The permitted value sets, byte-for-byte, from the recipe in
 # `.claude/skills/file-tech-debt/SKILL.md`. That file owns the vocabulary and
 # the rubric for choosing within it; this one owns nothing but the read-back, so
 # a value outside a set is reported as a finding rather than tolerated as a

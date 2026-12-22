@@ -43,7 +43,7 @@ Read **Contributing code** above first; unassigned and unsolicited PRs are close
 1. Fork. Branch from `main`. Name the branch `<type>/[<issue>-]<slug>` with a Conventional Commits type, lowercase kebab.
 2. Commit subjects and the PR title follow Conventional Commits: `fix(scope): what`, `feat(scope): what`. A `commit-msg` hook enforces the subject locally (run `pnpm install` once so it can find commitlint), and the `PR Conventions` check enforces the PR title and branch name. The format is documented in [wiki/decisions/Naming Conventions.md](wiki/decisions/Naming%20Conventions.md).
 3. The quality gate must pass locally before you push (steps in `wiki/decisions/Quality Gate.md`). Zero warnings allowed. This is the project's distinguishing stance, not a starting position to negotiate.
-4. The Code Audit Team audit will run on your PR (see `wiki/concepts/PR Merge Workflow.md`). It dispatches the members your diff routes to, as that page's `Who audits` section describes. It blocks the merge until findings are resolved.
+4. `gaia audit run` reviews your PR (see `wiki/concepts/PR Merge Workflow.md`). The merge stays blocked until its verdict is clean.
 5. No `@ts-ignore`. An `eslint-disable` or `eslint-disable-next-line` is a last resort, acceptable only when fixing the code would be worse than disabling the rule, and its `--` reason names why. If a rule is wrong for the case, open a separate PR to refine the rule. If the rule is right, fix the source.
 6. Update `CHANGELOG.md` under `## [Unreleased]` if your change is user-visible.
 7. PRs that lower the bar will be requested-changes back. PRs that raise it will be merged.
@@ -73,7 +73,7 @@ A statusline nudge and Claude Code hooks keep you informed about wiki state:
 - Statusline nudge: `🧠 /gaia-wiki` appears once the wiki is 20 or more commits behind (`drift_count` in `gaia wiki state --json`). It is the only drift signal; a landed `/gaia-wiki` run clears it.
 - `wiki-session-start.sh`: SessionStart. Runs the janitor, then prints its one-line base-catch-up report once, and deletes it.
 
-The full hook set is in `wiki/concepts/Claude Hooks.md`.
+The full hook set is registered in `.claude/settings.json`; the header of each script in `.claude/hooks/` says what it does.
 
 The workhorse is the sync stage of `/gaia-wiki`. It advances `last_evaluated_sha` in `wiki/.state.json` between releases; the release commit-and-tag step also rewrites it, and `gaia wiki state-init` sets it. Hooks are read-only consumers.
 

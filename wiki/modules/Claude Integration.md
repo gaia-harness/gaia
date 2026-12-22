@@ -42,7 +42,7 @@ Hooks are bash scripts wired through `.claude/settings.json`. See its `hooks` ke
 
 ### Blocking hooks (deny risky actions)
 
-[[Claude Hooks]] is the bundled-hook inventory: each blocking hook's index row says what it denies, and its subsection says why.
+The header of each script in `.claude/hooks/` says what it denies and why. [[Claude Hooks]] covers adding, disabling and overriding one.
 
 ### Wiki coherence (a layered system)
 
