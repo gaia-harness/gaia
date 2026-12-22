@@ -195,8 +195,6 @@
     ".claude/skills/gaia/references/wiki/sync.md": "owned",
     ".claude/skills/gaia/references/work-lifecycle.md": "owned",
     ".claude/skills/gaia/references/worthiness-step.md": "owned",
-    ".claude/skills/naming-conventions/references/examples.md": "owned",
-    ".claude/skills/naming-conventions/SKILL.md": "owned",
     ".claude/skills/update-deps/references/final-report.md": "owned",
     ".claude/skills/update-deps/references/override-audit.md": "owned",
     ".claude/skills/update-deps/references/publish.md": "owned",

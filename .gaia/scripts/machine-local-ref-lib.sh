@@ -3,9 +3,20 @@
 #
 # The one detector for machine-local references: a SPEC, FLOW or plan number,
 # or a concrete path under .notebook/ or .gaia/local/ that one machine
-# generated. The rule it enforces is .claude/rules/working-doc-ids.md, whose
-# ## Enforced section owns the list of what runs it. Dual-mode: source it for
-# the functions below, or run it directly.
+# generated. The rule it enforces is .claude/rules/working-doc-ids.md.
+# Dual-mode: source it for the functions below, or run it directly.
+#
+# What runs it, a hit refusing the text except where noted:
+#   .githooks/commit-msg       every commit message
+#   .githooks/pre-commit       the lines a commit adds
+#   .claude/hooks/block-machine-local-ref-gh-text.sh
+#                              the title and body a gh pr or gh issue
+#                              create|edit writes
+#   .gaia/scripts/autonomy-park.sh
+#                              the caller's part of a park comment
+#   gaia audit run             text bound for GitHub: the hit, or the text
+#                              holding it, is replaced or left out, and the
+#                              run goes on
 #
 #   machine-local-ref-lib.sh text <file|->     scan every line
 #   machine-local-ref-lib.sh message <file>    scan a commit message
@@ -26,6 +37,8 @@
 # comment or a string, so an id in a string literal passes: in code an id is
 # far more often data than citation. Those scans also never read test files
 # and fixtures, which are data. machine_local_ref_files reads every line.
+# No verb matches an audit directive id or an issue or pull request number:
+# both look too much like ordinary prose.
 
 # The match logic, shared by every verb. Inputs set with -v:
 #   mode     text | message | file | diff

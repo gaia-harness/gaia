@@ -22,10 +22,8 @@
  *     Refuses, writing neither file, when it cannot produce a consistent
  *     pair.
  *
- *   - leak-check: run codified audit patterns from
- *      `.claude/rules/wiki-style.md` Audit section + the distribution-
- *      boundary classes in `.gaia/cli/health/taxonomy.md` against the
- *      post-strip staging tree. Non-empty match = build failure with a
+ *   - leak-check: run the checks configured in `.gaia/release-scrub.yml`
+ *      against the post-strip staging tree. Non-empty match = build failure with a
  *      structured leak report.
  *
  * Read-only on the source repo. Writes happen in place inside the
