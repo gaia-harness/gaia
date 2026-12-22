@@ -123,8 +123,9 @@
 # fixer repair edit to a test the security writer or the gate's autofix also
 # changed goes unchecked. An assertion wrapped over several lines is compared
 # line by line, so a wrapped one added to a file can hide a wrapped one deleted
-# from it. Under --writer-sibling-snapshot a new wrapped absence assertion hides
-# none, but a valid replacement that wraps can be refused. check judges an untracked path on presence only,
+# from it. Under --writer-sibling-snapshot a story's wrapped assertion is compared
+# whole, up to its first line ending in a semicolon, so replacing one that holds
+# a function body can be refused. check judges an untracked path on presence only,
 # never content, and a mode-only change on a baseline-dirty path is invisible
 # because the comparison is on content hashes. Both fail toward missing a
 # delta the fixer's own declaration would have to name; the Quality Gate and

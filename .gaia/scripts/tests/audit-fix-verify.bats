@@ -1246,9 +1246,9 @@ ROWS
 }
 
 # wrapped_check <before> <after>: a story whose test body is <before>, edited to
-# <after> by a writer whose dispatch has a sibling test. Each word is a line set:
-# ada and total are shown on one line, Ada, Total and Hint wrapped; -ada, -total and
-# -hint are absent and wrapped, no-total absent on one line; note is not an assertion.
+# <after> by a writer whose dispatch has a sibling test. Each word prints
+# the lines its case below names. A capital, wrapped- or - word wraps its
+# assertion; a no-, chained-, body- or - word asserts absence.
 wrapped_check() {
   local snapshot body word
   mkdir -p "$REPO/app"
@@ -1261,6 +1261,10 @@ wrapped_check() {
           Ada | Total | Hint) printf '  await expect(\n    canvas.getByText(%s),\n  ).toBeVisible();\n' "$word" ;;
           -*) printf '  await expect(\n    canvas.queryByText(%s),\n  ).not.toBeInTheDocument();\n' "${word#-}" ;;
           no-*) printf '  await expect(canvas.queryByText(%s)).not.toBeInTheDocument();\n' "${word#no-}" ;;
+          chained-*) printf '  await expect(canvas.queryByText(%s))\n    .not.toBeInTheDocument();\n' "${word#chained-}" ;;
+          wrapped-*) printf '  await expect(\n    canvas.getByText(%s),\n  ).toBeVisible();\n' "${word#wrapped-}" ;;
+          body-*) printf '  await expect(() => {\n    canvas.queryByText(%s);\n  }).not.toBeVisible();\n' "${word#body-}" ;;
+          paren) printf '  await expect(\n    canvas.getByText(/\\(/),\n  ).toBeVisible();\n' ;;
           note) printf '  canvas.focus();\n' ;;
           *) return 1 ;;
         esac
@@ -1291,6 +1295,16 @@ allowed|two in one hunk|ada total note|-ada -total note
 allowed|one line by wrapped beside wrapped by wrapped|ada note Total|-ada note -total
 allowed|one line by wrapped, wrapped by one line elsewhere|ada note note Total|-ada note note no-total
 allowed|an absence assertion that only moved|-hint note note note note ada|note note note note -hint ada
+allowed|one that moved, beside one line by wrapped|-hint note note note note ada|note note note note -hint -ada
+allowed|two neighbors, one of them wrapped|Ada total note|no-ada -total note
+allowed|two wrapped neighbors|Ada Total note|no-ada -total note
+allowed|an assertion only unwrapped|wrapped-ada note|ada note
+allowed|one line by a chained matcher|ada note|chained-ada note
+allowed|one line by wrapped after an unbalanced parenthesis|paren ada note|paren -ada note
+refused|one that moved, repeated in place of two|ada total note note note note no-hint|no-hint no-hint note note note note
+refused|one line by one that holds a function body|ada note|body-ada note
+refused|a chained matcher moved into the place of another|chained-hint note note note note total|note note note note chained-hint
+refused|one that moved into the place of another, a wrapped one added elsewhere|-hint note note note note total note note|note note note note -hint note note Ada
 refused|wrapped by wrapped, a wrapped one deleted beside it|Ada Total note|-ada note
 refused|wrapped by wrapped, a one-line one deleted beside it|Ada total note|-ada note
 refused|one line by wrapped, a one-line one deleted beside it|ada total note|-ada note
@@ -1308,7 +1322,7 @@ ROWS
   mkdir -p "$BATS_TEST_TMPDIR/awk-bin"
   cat >"$BATS_TEST_TMPDIR/awk-bin/awk" <<SH
 #!/bin/sh
-case "\$*" in */test-gained*) exit 2 ;; esac
+case "\$*" in */story-diff*) exit 2 ;; esac
 exec "$(command -v awk)" "\$@"
 SH
   chmod +x "$BATS_TEST_TMPDIR/awk-bin/awk"

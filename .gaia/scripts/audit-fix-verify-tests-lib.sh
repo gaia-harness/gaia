@@ -76,50 +76,75 @@ add_line_errors() {
 # The matchers that assert absence, by name: `.not.toBeNull()` asserts presence.
 ABSENCE_PATTERN='\.not\.to(BeInTheDocument|BeVisible|HaveTextContent)[[:space:]]*\(|\)\.toBeNull[[:space:]]*\('
 
-# hunk_lines <+|-> <masked-lines>: each masked line behind its hunk's number.
-hunk_lines() {
-  awk -v sign="$1" '/^@@/ { hunk++; next } hunk && substr($0, 1, 1) == sign { print hunk }' "$TEMPORARY_DIRECTORY/test-diff" |
-    paste - "$2"
-}
-
-# forgive_replaced_assertions: takes out of $TEMPORARY_DIRECTORY/test-lost one
-# lost expect line for each new absence assertion in the same hunk. A line that
-# declares a test is made up for only by one that declares a test too.
-#
-# A wrapped assertion opens with a bare `expect(` that many share, so its line
-# can match one removed with another assertion. The matcher therefore counts only
-# with its own opening line, the nearest one above it in the hunk, and that line
-# hides no removed one: a removed line it matched is lost again. An assertion is
-# new when any of its lines is. Returns non-zero when the comparison fails.
-forgive_replaced_assertions() {
-  mask_literals <"$TEMPORARY_DIRECTORY/added-lines" >"$TEMPORARY_DIRECTORY/added-masked"
-  mask_literals <"$TEMPORARY_DIRECTORY/removed-lines" >"$TEMPORARY_DIRECTORY/removed-masked"
-  hunk_lines + "$TEMPORARY_DIRECTORY/added-masked" >"$TEMPORARY_DIRECTORY/added-by-hunk"
-  hunk_lines - "$TEMPORARY_DIRECTORY/removed-masked" >"$TEMPORARY_DIRECTORY/removed-by-hunk"
-  LC_ALL=C sort "$TEMPORARY_DIRECTORY/removed-masked" >"$TEMPORARY_DIRECTORY/removed-sorted"
-  # An added line that a removed one matches was moved or changed only a literal.
-  LC_ALL=C comm -23 "$TEMPORARY_DIRECTORY/test-added" "$TEMPORARY_DIRECTORY/removed-sorted" >"$TEMPORARY_DIRECTORY/test-gained"
-  ABSENCE="$ABSENCE_PATTERN" DECLARATION="$DECLARATION_PATTERN" LC_ALL=C awk -F '\t' '
-    FILENAME ~ /\/test-gained$/ { gained[$0]++; next }
-    FILENAME ~ /\/test-lost$/ { lost[$0]++; next }
-    { text = substr($0, length($1) + 2) }
-    FILENAME ~ /\/added-by-hunk$/ {
-      if ($1 != hunk) { hunk = $1; opener = "" }
-      if (text ~ /^(\/\/|\/?\*)/) next
-      if (text ~ /(^|[^A-Za-z0-9_])expect(\.[A-Za-z]+)*[[:space:]]*\(/) { opener = text; is_new = 0 }
-      if (gained[text] > 0) is_new = 1
-      if (opener == "" || text !~ ENVIRON["ABSENCE"] || !is_new) next
-      if (gained[opener] > 0) gained[opener]--
-      else lost[opener]++
-      credit[kind(hunk, opener)]++
+# join_assertions: puts each masked expect statement that wraps on one line, so
+# two assertions never match by the `expect(` they both open with. A line ending
+# in a semicolon always ends the statement: an unbalanced parenthesis, in a regex
+# say, cannot swallow the assertions after it.
+join_assertions() {
+  LC_ALL=C awk '
+    function depth_change(line) { return gsub(/\(/, "", line) - gsub(/\)/, "", line) }
+    function flush() { if (statement != "") print statement; statement = "" }
+    /^(\/\/|\/?\*)/ { if (statement == "" || depth <= 0) { flush(); print }; next }
+    statement != "" && (depth > 0 || /^\./) {
+      statement = statement (statement ~ /,$/ ? " " : "") $0
+      gsub(/, *\)/, ")", statement)
+      depth += depth_change($0)
+      if (/;$/) flush()
       next
     }
-    text ~ /expect/ && lost[text] > 0 && credit[kind($1, text)] > 0 { lost[text]--; credit[kind($1, text)]-- }
-    function kind(in_hunk, line) { return in_hunk (line ~ ENVIRON["DECLARATION"] ? " declaration" : " assertion") }
-    END { for (text in lost) while (lost[text]-- > 0) print text }
-  ' "$TEMPORARY_DIRECTORY/test-gained" "$TEMPORARY_DIRECTORY/test-lost" "$TEMPORARY_DIRECTORY/added-by-hunk" "$TEMPORARY_DIRECTORY/removed-by-hunk" >"$TEMPORARY_DIRECTORY/test-kept" &&
-    LC_ALL=C sort -o "$TEMPORARY_DIRECTORY/test-kept" "$TEMPORARY_DIRECTORY/test-kept" &&
-    mv "$TEMPORARY_DIRECTORY/test-kept" "$TEMPORARY_DIRECTORY/test-lost"
+    { flush() }
+    /expect(\.[A-Za-z]+)*[[:space:]]*\(/ && !/;$/ { statement = $0; depth = depth_change($0); next }
+    { print }
+    END { flush() }
+  '
+}
+
+# find_story_losses <from> <to> <path>: writes to $TEMPORARY_DIRECTORY/test-lost
+# the assertions a story lost between two trees, whole assertions compared. Each
+# new absence assertion makes up for one lost in the same hunk; a line that
+# declares a test is made up for only by one that declares a test too. Returns
+# non-zero when the two versions cannot be compared.
+find_story_losses() {
+  local side tree
+  for side in before after; do
+    tree="$1"
+    [ "$side" = before ] || tree="$2"
+    _git cat-file blob "$tree:$3" >"$TEMPORARY_DIRECTORY/story" || return 1
+    mask_literals <"$TEMPORARY_DIRECTORY/story" >"$TEMPORARY_DIRECTORY/story-masked" || return 1
+    join_assertions <"$TEMPORARY_DIRECTORY/story-masked" >"$TEMPORARY_DIRECTORY/story-$side" || return 1
+  done
+  diff -U0 "$TEMPORARY_DIRECTORY/story-before" "$TEMPORARY_DIRECTORY/story-after" >"$TEMPORARY_DIRECTORY/story-diff"
+  [ "$?" -le 1 ] || return 1
+  ABSENCE="$ABSENCE_PATTERN" ASSERTION="$ASSERTION_PATTERN" DECLARATION="$DECLARATION_PATTERN" LC_ALL=C awk '
+    function kind(i) { return hunk[i] (text[i] ~ ENVIRON["DECLARATION"] ? " declaration" : " assertion") }
+    function holds_one_expect(line) { return gsub(/expect(\.[A-Za-z]+)*[[:space:]]*\(/, "", line) == 1 }
+    /^@@/ { hunks++; next }
+    !hunks || !/^[-+]/ { next }
+    {
+      count++
+      hunk[count] = hunks
+      sign[count] = substr($0, 1, 1)
+      text[count] = substr($0, 2)
+      net[text[count]] += sign[count] == "+" ? 1 : -1
+    }
+    END {
+      for (i = 1; i <= count; i++)
+        if (sign[i] == "+" && net[text[i]] > 0 && text[i] ~ ENVIRON["ABSENCE"] && holds_one_expect(text[i]) && text[i] !~ /^(\/\/|\/?\*)/) {
+          net[text[i]]--
+          credit[kind(i)]++
+        }
+      for (i = 1; i <= count; i++)
+        if (sign[i] == "-" && net[text[i]] < 0 && holds_one_expect(text[i]) && credit[kind(i)] > 0) {
+          net[text[i]]++
+          credit[kind(i)]--
+        }
+      for (i = 1; i <= count; i++)
+        if (sign[i] == "-" && net[text[i]] < 0 && text[i] ~ ENVIRON["ASSERTION"]) {
+          net[text[i]]++
+          print text[i]
+        }
+    }
+  ' "$TEMPORARY_DIRECTORY/story-diff" >"$TEMPORARY_DIRECTORY/test-lost"
 }
 
 # refuse_lost_tests <from> <to> <named-text-file> <exempt-paths-file>: compares
@@ -129,8 +154,7 @@ forgive_replaced_assertions() {
 # A removed line counts when its masked text is not added back in the same file,
 # and an added marker line when its masked text was not removed from it, each
 # compared as a multiset: one line makes up for one line, never more. With
-# MAY_REPLACE_IN_STORIES set, forgive_replaced_assertions then adjusts a story's
-# lost lines.
+# MAY_REPLACE_IN_STORIES set, find_story_losses judges a changed story instead.
 refuse_lost_tests() {
   local from="$1" to="$2" named_file="$3" exempt_file="$4"
   local status file_path disable_pattern
@@ -161,10 +185,10 @@ refuse_lost_tests() {
     LC_ALL=C grep -E -- "$ASSERTION_PATTERN" "$TEMPORARY_DIRECTORY/removed-lines" |
       mask_literals | LC_ALL=C sort >"$TEMPORARY_DIRECTORY/test-removed"
     LC_ALL=C comm -23 "$TEMPORARY_DIRECTORY/test-removed" "$TEMPORARY_DIRECTORY/test-added" >"$TEMPORARY_DIRECTORY/test-lost"
-    if [ -n "$MAY_REPLACE_IN_STORIES" ]; then
+    if [ -n "$MAY_REPLACE_IN_STORIES" ] && [ "$status" != A ]; then
       case "$file_path" in
         *.stories.[jt]s | *.stories.[jt]sx)
-          forgive_replaced_assertions || add_error bad-input "cannot compare the assertions of $file_path"
+          find_story_losses "$from" "$to" "$file_path" || add_error bad-input "cannot compare the assertions of $file_path"
           ;;
       esac
     fi
