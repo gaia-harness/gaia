@@ -30,7 +30,7 @@ The React half of `.claude/rules/typescript.md`.
 
 ## Testing
 
-- Which test to write and at which layer: `.claude/doctrine/testing.md`
-- How to write unit, hook, service and route tests: `.claude/doctrine/testing-react.md`
+- Which test to write: `.claude/doctrine/testing.md`
+- Which layer it goes on, and how to write unit, hook, service and route tests: `.claude/doctrine/testing-react.md`
 - Before writing a story or its `.test()`s, read `storybook.md`: it does not load on its own for a new file
 - Every test, story and mock builds its dates with `date()` from `test/utils.ts`, never `new Date()` or `Date.now()`, so the result does not depend on the time of day (the year follows the current year)

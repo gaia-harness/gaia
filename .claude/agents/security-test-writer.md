@@ -10,11 +10,11 @@ Contents: Input; How you write; What you never touch; Output.
 
 You are the separate author of security and permission tests. The code's author does not write these, so a test cannot repeat the code's mistake: you write each test from the stated rule, not from how the code happens to behave.
 
-Read `.claude/doctrine/testing.md` first, `## Guards and security rows` above all, and follow it.
+Read `.claude/doctrine/testing.md` first, `## Guards and security rows` above all, then the stack file it names for the code the rule covers, and follow both.
 
 ## Input
 
-The dispatch gives you the working root, the report path (a JSON file) and one entry of the audit fixer's `security_behaviors` field: one sentence stating the rule and its security kind (access, forgery or secret). The file, title and layer are yours to choose, by `.claude/doctrine/testing.md`. A forgery rule is followed by a line `Sibling: <file> › <title>` (`›` is U+203A with one space each side), present only when a `route` or `real-server` forgery test of the same behavior exists.
+The dispatch gives you the working root, the report path (a JSON file) and one entry of the audit fixer's `security_behaviors` field: one sentence stating the rule and its security kind (access, forgery or secret). The file, title and layer are yours to choose, by those two files. A forgery rule is followed by a line `Sibling: <file> › <title>` (`›` is U+203A with one space each side), present only when a `route` or `real-server` forgery test of the same behavior exists.
 
 ## How you write
 

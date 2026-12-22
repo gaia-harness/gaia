@@ -12,7 +12,7 @@ tags: [decision, testing, storybook, vitest, a11y, csf4]
 
 A story is a visual state. A behavior is a `.test()` attached to that story. A play function only drives the UI into the state the snapshot must show. Components and pages are tested this way, run by `@storybook/addon-vitest` in headless Chromium. No test file re-composes a story, and no DOM is emulated anywhere in the frontend: the browser projects run real Chromium and the `node` project has no DOM at all.
 
-This page owns how a story is a test and the reasons for it. The rules for which components and pages get a story, and that a play never calls `expect`, live in `## Components, pages and stories` of [`.claude/doctrine/testing.md`](../../.claude/doctrine/testing.md). Every other page that teaches stories states the shape in one sentence and links here.
+This page owns how a story is a test and the reasons for it. The rules for which components and pages get a story, and that a play never calls `expect`, live in `## Components, pages and stories` of [`.claude/doctrine/testing-react.md`](../../.claude/doctrine/testing-react.md). Every other page that teaches stories states the shape in one sentence and links here.
 
 ## Rationale
 

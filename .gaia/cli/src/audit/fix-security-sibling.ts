@@ -8,7 +8,7 @@ import {spelled} from './fix-siblings.js';
 import {WEB_APP_PREFIX} from './route.js';
 import {logEvent} from './state.js';
 
-// The layers of `.claude/doctrine/testing.md`, **Path to layer**.
+// The layers of `.claude/doctrine/testing-react.md`, **Path to layer**.
 const ROUTE_TEST =
   /^(?:app\/route-tests\/.*\.test\.ts|test\/.*\.server\.test\.ts)$/u;
 const PLAYWRIGHT_SPEC = /^\.playwright\/.*\.spec\.ts$/u;

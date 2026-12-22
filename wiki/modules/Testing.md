@@ -25,7 +25,7 @@ Testing has **five layers**, all sharing a common [[MSW Handlers|MSW]] mocking l
 - Playwright: [[Playwright]] in `apps/web/.playwright/e2e/`, for real-server checks (request fixture, no page) and browser tests (a real page)
 - Visual regression: [[Chromatic]] (CI only), driven by the same stories
 
-A story is the component test and the visual-regression input, so both share one source of truth. A page's rendered states are page stories, which mount the route's exports through `stubs.reactRouter` and drive MSW handlers. Which test to write and at which layer is owned by [`.claude/doctrine/testing.md`](../../.claude/doctrine/testing.md), with the reasons in [[Test Layering]]. See [[Stories as Tests]].
+A story is the component test and the visual-regression input, so both share one source of truth. A page's rendered states are page stories, which mount the route's exports through `stubs.reactRouter` and drive MSW handlers. Which test to write is owned by [`.claude/doctrine/testing.md`](../../.claude/doctrine/testing.md), and which layer it goes on by [`.claude/doctrine/testing-react.md`](../../.claude/doctrine/testing-react.md), with the reasons in [[Test Layering]]. See [[Stories as Tests]].
 
 Server-side tests (the QueryClient accessor, `attempt`, base-URL resolution) run in the `node` Vitest project against the MSW node server.
 

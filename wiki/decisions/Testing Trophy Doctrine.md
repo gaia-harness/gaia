@@ -2,7 +2,7 @@
 type: decision
 status: active
 created: 2026-11-05
-updated: 2026-12-03
+updated: 2026-12-23
 promoted_at: 2026-11-05T08:13:38Z
 promoted_hash: sha256:cf8eb56c3735344b9960e004fee01598fec3ef8368da70e944859d1461fbbb2f
 pr_number: 3316
@@ -10,7 +10,7 @@ tags: [promoted, decisions]
 ---
 # Testing Trophy Doctrine
 
-GAIA places tests by the testing trophy: write tests, not too many, mostly integration. The security test writer and the worthiness review serve that rule, so a change writes the tests its behaviors need and no more. The rules themselves live in [`.claude/doctrine/testing.md`](../../.claude/doctrine/testing.md); this page keeps the reasons, and [[Test Layering]] keeps the reasons for each layer.
+GAIA places tests by the testing trophy: write tests, not too many, mostly integration. The security test writer and the worthiness review serve that rule, so a change writes the tests its behaviors need and no more. The rules themselves live in [`.claude/doctrine/testing.md`](../../.claude/doctrine/testing.md) and the stack files it names; this page keeps the reasons, and [[Test Layering]] keeps the reasons for each layer.
 
 ## Decisions
 

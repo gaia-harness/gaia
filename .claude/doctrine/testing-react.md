@@ -1,10 +1,73 @@
 # React Testing Reference (Storybook stories + Vitest projects + MSW)
 
-Contents: Testing Layers; Component Tests via Stories; Hook Tests via `renderHook`; Service Tests via MSW; Route Tests; When to Mock; Testing Forms with Conform; Bad Tests; Worth Keeping: the Discriminator, Composition, and Platform Rules; Red Flags.
+Contents: Layers; Components, pages and stories; Served HTML; Production start; Tools and locations; Component Tests via Stories; Hook Tests via `renderHook`; Service Tests via MSW; Route Tests; When to Mock; Testing Forms with Conform; Bad Tests; Worth Keeping: the Discriminator, Composition, and Platform Rules; Red Flags.
 
-## Testing Layers
+This file owns which layer a test of the web package, `apps/web/`, goes on, and how to write it there. Read `.claude/doctrine/testing.md` first: it owns what to test, the layer rule, the unit-test conditions, and how guards and security rows are proven. Paths other than `.claude/` and `wiki/` ones are relative to `apps/web/`.
 
-The layers below share one mocking foundation (`msw` + `@msw/data`). Which test to write and at which layer, including the story-versus-route boundary and the unit-test conditions, is owned by `.claude/doctrine/testing.md` (`## Layers`); this file is how to write a test at each layer. Paths other than `.claude/` and `wiki/` ones are relative to the web package, `apps/web/`.
+## Layers
+
+**Layer.** The web package has these layers:
+
+- **Unit test**: a function or a hook, in the Vitest `node` or `browser` project.
+- **Story**: a component or page given props, with each behavior a `.test()` attached to a story (`## Components, pages and stories`).
+- **Route test**: a request taken in process by a route module's `loader` or `action`, with no server and no browser. It shows a status, a redirect, returned data, a validation error, an authorization outcome or a side effect.
+- **Real-server check**: the live stack driven by Playwright's request fixture, opening no page. It shows what only the framework serves: middleware, the served status of a refusal, cookies and the session across requests, and served HTML (`## Served HTML`).
+- **Browser test**: a real page, for a capability on the closed list below.
+
+**Default.** The route layer is the default home for behavior.
+
+**Assignment.** Rendered output of one component or page is a story; a request outcome is a route test; what only the framework serves is a real-server check; a closed-list capability is a browser test.
+
+**Browser-only capabilities.** Write a browser test only for one of these, never for a check a cheaper layer proves:
+
+- client JavaScript: behavior that runs in the page, such as an update without a reload or an optimistic change;
+- layout or visual position: where an element sits relative to another, or whether it fits the viewport;
+- focus or keyboard: where focus lands and how keys move it;
+- rendered-DOM accessibility scan;
+- browser-only navigation: history, back and forward, or a client-side transition no request shows.
+
+Fold sibling browser tests that walk one flow into one journey.
+
+**Path to layer.**
+
+- `.playwright/**/*.spec.ts`: browser when the file opens a page anywhere, otherwise real-server.
+- `app/route-tests/**/*.test.ts` and `test/**/*.server.test.ts`: route.
+- `app/**/*.stories.tsx`: story.
+- any other `app/**/*.test.ts(x)` and `test/**/*.test.ts(x)`: unit.
+
+A harness self-check that opens no page is a Vitest `node` test, never a Playwright spec.
+
+## Components, pages and stories
+
+**Story.** Every component and page has a story, one story per visual state. A pure-utility component with no visual output (a context provider, a markup-less higher-order component) gets a Vitest test instead.
+
+- Test a component's or page's behavior as a `.test()` on its story. A fresh render in a separate test file is for hooks only.
+- A play function drives the UI into the state the snapshot shows and asserts nothing.
+- A render-only story is complete only for a component with no interactive behavior.
+- Every page story, an error page an error boundary renders included, carries the landmark check, one `.test()` asserting one level-1 heading and one `main` landmark; a row asserting a stated heading is that check only when it asserts the `main` landmark too. It is standing: its row cites the requirement that delivers the page, and no reviewer flags it as trivial.
+- A vendored `ui` component gets render-only stories, plus a `.test()` only for behavior the app adds on top of it.
+
+**Own key and focus code.** Code in the app's tree that handles keys or moves focus (a key handler, roving tabindex, focus moved on open, close or error), vendored code included. Its tests assert the keyboard path and the focus outcome.
+
+- Library-supplied key and focus behavior gets no test.
+- Native controls in DOM order get no keyboard or focus test, and a `required` attribute the browser renders from a literal prop gets no test. The wiring from a schema to `required` is the app's and is testable.
+
+## Served HTML
+
+**Served HTML.** Rendered HTML is a real-server check only when the HTML itself is the requirement. Example: a requirement that the served document carries a `<title>` and meta description, which crawlers read from the HTML before any script runs.
+
+- A heading whose text is data the loader returns is a route test asserting the loader returns that text, beside the page story that renders it; a story given that text as a prop never shows the loader supplies it.
+- A real-server row for a served error status (a 404 for an unknown path or a missing record) asserts only the status and any `Location`, like a served check (`.claude/doctrine/testing.md`, `## Guards and security rows`); the heading and other page content served with it stay on its story or route test. Which route answers a path is shown by its route test and, for a guarded route, its served check (a signed-out request its guard redirects), never by a served heading.
+- A refusal or error a direct `loader` or `action` call returns is a route test, even when a page or error boundary renders it.
+- A native form post that must work without JavaScript is a real-server check, with the body built from the served form, never a page with JavaScript disabled.
+
+## Production start
+
+**Production start.** A test or check that starts the production server never reads the developer's `.env`: it sets `DOTENV_CONFIG_PATH=/dev/null` and passes every variable the start needs explicitly. When the start's parent already loaded `.env` (Playwright's config does), the start inherits those dev values and `DOTENV_CONFIG_PATH` cannot undo that, so it gets an environment built from scratch: `env -i` with `PATH`, `HOME` and the start's variables, or a spawn `env` object that lists them without spreading `process.env`. The server entry loads `.env` through dotenv, which fills every variable the shell leaves unset, so `env -u NAME` hands `NAME` to `.env` rather than removing it, and a `.env` holding the dev values `.env.example` ships (a `SESSION_SECRET` production refuses) fails the start locally while CI, which has no `.env`, passes.
+
+## Tools and locations
+
+The layers share one mocking foundation (`msw` + `@msw/data`). For real-server and browser tests, follow the shipped specs in `.playwright/e2e/` and the comments on the helpers beside them (`.playwright/*.ts`).
 
 | Layer             | Tool                                  | Vitest project | File location                           | What to assert                                      |
 | ----------------- | ------------------------------------- | -------------- | --------------------------------------- | --------------------------------------------------- |
@@ -13,7 +76,7 @@ The layers below share one mocking foundation (`msw` + `@msw/data`). Which test 
 | Pure / service    | MSW handlers + Zod                    | `node`         | `app/services/<name>/tests/`, `app/utils/tests/` | parsed response shape, request payload, error cases |
 | Route             | `loader` / `action` called with a `Request` | `node`      | `app/route-tests/<feature>/tests/*.test.ts` | status, redirect, returned data, validation errors, authorization outcome, side effect |
 | Real server       | Playwright request fixture + dev-server MSW | Playwright  | `.playwright/e2e/<flow>.spec.ts` | what the live server serves, with no page: middleware, refusal status, forged requests, rendered HTML, native form posts, with the body from `serializeForm` |
-| Browser           | Playwright page + dev-server MSW         | Playwright     | `.playwright/e2e/<flow>.spec.ts` | a capability from the closed list in `.claude/doctrine/testing.md` (`## Layers`) |
+| Browser           | Playwright page + dev-server MSW         | Playwright     | `.playwright/e2e/<flow>.spec.ts` | a capability from the closed list (`## Layers`) |
 
 One Vitest config (`vitest.config.ts`) holds the projects. `node` runs `*.test.ts` outside any `hooks/` folder; `browser` runs `*.test.tsx` and `hooks/**/*.test.ts` in headless Chromium; `storybook` runs every `*.stories.tsx` through `@storybook/addon-vitest`; `storybook-dark` runs the same stories in the dark theme with any-impact axe plus console, content and dark-class checks. There is no DOM emulation: component and hook code runs in a real browser, so install Chromium once with `pnpm install:browsers`. Run a subset with `pnpm test --run --project storybook <story-file>`.
 
@@ -82,7 +145,7 @@ describe('getThings', () => {
 
 ## Route Tests
 
-A route test calls a route module's `loader` or `action` with a `Request` in the `node` project. HTTP boundaries are mocked through MSW; the app's own store is real, and each Vitest worker holds its own store. A case table lives in `test.each`. Which behavior gets a route test, and what a route test cannot prove, is in `.claude/doctrine/testing.md` (`## Layers`, `## Guards and security rows`).
+A route test calls a route module's `loader` or `action` with a `Request` in the `node` project. HTTP boundaries are mocked through MSW; the app's own store is real, and each Vitest worker holds its own store. A case table lives in `test.each`. Which behavior gets a route test is in `## Layers`; what a route test cannot prove about a guard is in `.claude/doctrine/testing.md` (`## Guards and security rows`).
 
 Pass full route args (`context`, `params`, `pattern`, `request`, `url`) and run any context-providing middleware by hand, since stock loaders read what middleware populated; that hand-run provider does not prove a middleware guard. `test/root-toast.server.test.ts` is the shape:
 
