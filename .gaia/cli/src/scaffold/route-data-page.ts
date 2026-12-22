@@ -1,7 +1,8 @@
 /**
  * Template variables for a data route's page: the data read, the list or the
  * detail markup, and, with an action, the Conform form with one input per
- * service field.
+ * service field. The fallback's skeleton of the list or detail markup is built
+ * here too, so both share one layout.
  */
 import type {DataRouteContext} from './route-data.js';
 import {

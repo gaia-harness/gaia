@@ -286,7 +286,10 @@ export const buildDataRouteVars = (context: DataRouteContext): TemplateVars => {
   };
 };
 
-/** Variables for `hydrate-fallback.tsx.tmpl` and its story. */
+/**
+ * Variables for `hydrate-fallback.tsx.tmpl` and its story. The template also
+ * takes `skeletonMarkup`.
+ */
 export const buildFallbackVars = (context: DataRouteContext): TemplateVars => ({
   hasI18n: context.flags.i18n,
   i18nKey: context.names.i18nKey,

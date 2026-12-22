@@ -15,7 +15,7 @@ Copy the real component's markup into `<name>-skeleton/index.tsx` in its folder,
   - Static text uses the real `t()` value.
   - Dynamic text uses a constant placeholder that wraps onto as many lines as a typical value.
 - **Avatars, images and icons**: an empty `div` with the real size classes plus `skeleton`. Inside a `<p>`, where a `div` is invalid HTML, use `<span className="skeleton block ..." />`.
-- **Controls** (`Button`, `Input`): wrap the real control, with `className="invisible"`, in a `div` with `skeleton` and the control's radius.
+- **Controls** (`Button`, `Input`): wrap the real control, with `className="invisible"`, in a `div` with `skeleton` and the control's radius. Size the wrapper as the control is sized, because the layout test does not compare widths: `w-full` around an `Input`, `w-fit` around a `Button` that its parent does not stretch.
 
 ```tsx
 const NAME = 'Placeholder';
@@ -42,4 +42,4 @@ MatchesContent.test('has the layout of the real card', async ({canvasElement}) =
 });
 ```
 
-`layoutOf` (`test/same-layout.ts`) lists each element's vertical position and height, so changing the component without its skeleton fails. It does not compare widths, because dynamic text differs.
+`layoutOf` (`test/same-layout.ts`) lists each element's tag, vertical position and height, so changing any of these in the component without its skeleton fails. It does not compare widths, because dynamic text differs.
