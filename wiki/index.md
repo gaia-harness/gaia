@@ -170,7 +170,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Claude Integration Conventions]]: Conventions for Claude's config surface: monorepo retrofit, service swaps, domain isolation.
 - [[Local Working State]]: the gitignored `.gaia/local/` working-state folder and its pointer to the state registry; the SessionStart janitor's wiki-landing catch-up.
 - [[Notebook]]: the gitignored, main-anchored `.notebook/` that holds research, its catalog, lifecycle and one-time move.
-- [[Worktrees]]: the worktree model a feature author needs: tree identity from the acting event's working directory, the single main-checkout resolver, the single `.gaia/local` symlink, and the state registry's four scopes.
+- [[Worktrees]]: how code finds its tree and the main checkout, the scopes of local state, and how to spell a command that is refused in a worktree.
 - [[Claude Skills]]
 - [[Update Workflow]]: `/update-gaia` three-way diff, manifest classes (`owned` / `shared` / `wiki-owned`), conflicts answered during the run.
 - [[Local Bundle Sync (Concept)|Local Bundle Sync]]: `/update-gaia --local <tarball>` merges a locally built bundle through the release updater; the build record, dev tags, and the baseline after a local sync.
