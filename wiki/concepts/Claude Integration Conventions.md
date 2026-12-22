@@ -3,7 +3,7 @@ type: concept
 title: Claude Integration Conventions
 status: active
 created: 2026-04-21
-updated: 2026-12-22
+updated: 2026-12-23
 tags: [claude, meta, configuration]
 ---
 
@@ -59,7 +59,7 @@ Cross-link: [[Claude Skills]].
 
 ## 4. Rule `paths:` frontmatter
 
-Rules in `.claude/rules/*.md` with a `paths:` YAML list auto-load **only** when a matching file is in scope. Rules without `paths:` auto-load every session. Keep the always-load list tight. A rule under `apps/web/.claude/rules/` anchors its globs at `apps/web/`, so it writes package-relative globs (`app/**`); a root rule anchors at the repo root and writes `apps/web/app/**`. See [[Package Descriptor]].
+Rules in `.claude/rules/*.md` with a `paths:` YAML list load **only** when Claude uses the Read or Write tool on a matching file, or runs a command such as `cat` or `sed` with the file's literal path. A path held in a shell variable does not count. So a rule can arrive after Claude has chosen a design, or never, which is why `apps/web/CLAUDE.md` sends Claude to the matching rules first. Rules without `paths:` auto-load every session. Keep the always-load list tight. A rule under `apps/web/.claude/rules/` anchors its globs at `apps/web/`, so it writes package-relative globs (`app/**`); a root rule anchors at the repo root and writes `apps/web/app/**`. See [[Package Descriptor]].
 
 ```yaml
 ---

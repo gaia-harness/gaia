@@ -35,4 +35,4 @@ Fetch wiki pages on demand, never preloaded: start at `wiki/index.md`, take only
 
 ## Frontend work
 
-The React app and its harness live in `apps/web/`. Before reading or editing anything under `apps/web/`, Read `apps/web/CLAUDE.md`: in a root session that Read makes the web app's skills available. Harness workflows (PR merge, release, `/gaia-debt`, `/update-gaia`) run from a root launch, not from `apps/web/`.
+The React app and its harness live in `apps/web/`. Before reading or editing anything under `apps/web/`, open `apps/web/CLAUDE.md` with the Read tool, never `cat`: only the Read tool makes the web app's skills available. Harness workflows (PR merge, release, `/gaia-debt`, `/update-gaia`) run from a root launch, not from `apps/web/`.

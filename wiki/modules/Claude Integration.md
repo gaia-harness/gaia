@@ -32,7 +32,7 @@ GAIA workflows are split between slash commands under `.claude/commands/` (`/gai
 
 ## Rules: auto-attached
 
-Rules activate automatically; no need to invoke them. A rule with a path glob in its frontmatter attaches when a matching file is in play, and a rule without one always applies (root rules in `.claude/rules/`, frontend rules in `apps/web/.claude/rules/`). The set covers code conventions ([[Coding Guidelines]], [[State]], [[Routing]], [[i18n]], [[API Service Pattern]], [[Storybook Stories]]), workflow ([[Git Workflow]], [[Quality Gate]], [[PR Merge Workflow]]), and harness discipline (`shell-cwd.md`).
+Rules activate automatically; no need to invoke them. A rule with a path glob in its frontmatter attaches when Claude opens a matching file ([[Claude Integration Conventions]], section 4, says which reads count), and a rule without one always applies (root rules in `.claude/rules/`, frontend rules in `apps/web/.claude/rules/`). The set covers code conventions ([[Coding Guidelines]], [[State]], [[Routing]], [[i18n]], [[API Service Pattern]], [[Storybook Stories]]), workflow ([[Git Workflow]], [[Quality Gate]], [[PR Merge Workflow]]), and harness discipline (`shell-cwd.md`).
 
 For the current full rule list, list `.claude/rules/` and `apps/web/.claude/rules/`.
 

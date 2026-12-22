@@ -60,6 +60,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
+- **Claude reads the frontend conventions before it writes app code:** a new line in `apps/web/CLAUDE.md` sends Claude to the `react-code` skill and the matching rules first, because a rule often loaded after the design was chosen, or never. The root `CLAUDE.md` now says to open that file with the Read tool, since a `cat` leaves the web app's skills unavailable. `/update-gaia` merges both lines into your own copies and asks when you edited the same place (#4414)
 - **The scaffolding commands run on your session's model:** `/new-component`, `/new-hook`, `/new-route` and `/new-service` no longer switch the whole turn to Haiku when you type them. `new-hook` also has a description that makes Claude use it whenever components share state or a browser event, so the hook gets its test file (#4426)
 - **`/gaia-react-perf` finds the root cause, and Claude uses it for plain requests:** its instructions are now one short file. Claude reaches for the skill on any question about re-renders instead of guessing from the code, and it lints the component it measured, so a component the React Compiler skipped is reported as the cause. A profile no longer builds Storybook first (#4423)
 - **The dismiss question in `/update-deps` recommends keeping the alert open:** when it asks about an advisory with no patch, `Keep it open` now comes first and is the recommended choice.
