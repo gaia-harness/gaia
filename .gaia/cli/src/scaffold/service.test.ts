@@ -152,6 +152,23 @@ const seedDatabaseBody =
     writeFileSync(path.join(root, DATABASE_FILE), body, 'utf8');
   };
 
+const HANDLERS_FILE = 'test/mocks/index.ts';
+
+const handlersBody = (imports: string[], array: string): string =>
+  [
+    "import type {RequestHandler} from 'msw';",
+    ...imports,
+    '',
+    `const handlers: RequestHandler[] = ${array};`,
+    '',
+    'export default handlers;',
+    '',
+  ].join('\n');
+
+const seedHandlers = (root: string, body: string): void => {
+  writeFileSync(path.join(root, HANDLERS_FILE), body, 'utf8');
+};
+
 const expectServiceCase = (root: string, row: ServiceCase): void => {
   row.setup?.(root);
   const before = (row.unchanged ?? []).map((file) =>
@@ -618,6 +635,506 @@ describe('gaia scaffold service', () => {
     ])('$name', (row) => {
       expectServiceCase(sandbox.dir, row);
     });
+  });
+
+  describe('service registers mocks in the handler list', () => {
+    const lineItemsArgs = [
+      'line-items',
+      '--endpoints',
+      'get',
+      '--schema',
+      'id:string',
+      '--mocks',
+    ];
+
+    const seedLineItems = (list: string) => (root: string) => {
+      seedHandlers(
+        root,
+        handlersBody(["import lineItems from './line-items';"], list)
+      );
+    };
+
+    test.each<ServiceCase>([
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            handlersBody(
+              ["import lineItems from './line-items';"],
+              '[...lineItems]'
+            ),
+          ],
+        },
+        name: 'the shipped empty array gains the import and the handlers',
+        setup: (root) => {
+          seedHandlers(root, handlersBody([], '[]'));
+        },
+      },
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            handlersBody(
+              [
+                "import apples from './apples';",
+                "import lineItems from './line-items';",
+                "import zebras from './zebras';",
+              ],
+              '[...apples, ...lineItems, ...zebras]'
+            ),
+          ],
+        },
+        name: 'a list with other services gains the new one in alphabetical order',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              [
+                "import apples from './apples';",
+                "import zebras from './zebras';",
+              ],
+              '[...apples, ...zebras]'
+            )
+          );
+        },
+      },
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: ['[...lineItems, ...zebras, ...apples]'],
+        },
+        name: 'existing handlers keep their own order',
+        setup: (root) => {
+          seedHandlers(root, handlersBody([], '[...zebras, ...apples]'));
+        },
+      },
+      {
+        args: lineItemsArgs,
+        contains: {[HANDLERS_FILE]: ['[health, ...lineItems]']},
+        name: 'a plain name is placed alphabetically against a spread',
+        setup: (root) => {
+          seedHandlers(root, handlersBody([], '[health]'));
+        },
+      },
+      {
+        absent: [serviceFile('line-items', '')],
+        args: lineItemsArgs,
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: 'a `handlers` list the file does not default-export stops the edit',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            [
+              'const handlers: RequestHandler[] = [];',
+              'const all = [...apples];',
+              'export default all;',
+              '',
+            ].join('\n')
+          );
+        },
+        stderr: ['Could not confirm'],
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
+        contains: {[HANDLERS_FILE]: ['[...lineItems]']},
+        name: 'a `handlers` list spread into the default-exported array is extended',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            'const handlers = [];\nexport default [...handlers];\n'
+          );
+        },
+      },
+      ...[
+        'const {lineItems} = createLegacyMocks();',
+        'const [first, lineItems] = createLegacyMocks();',
+        'const first = 1, lineItems = 2;',
+        'class lineItems {}',
+      ].map((binding): ServiceCase => ({
+        args: lineItemsArgs,
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: `the name bound by \`${binding}\` stops the edit`,
+        setup: (root) => {
+          seedHandlers(root, handlersBody([binding], '[]'));
+        },
+        stderr: ['the name lineItems is already in use there'],
+        unchanged: [HANDLERS_FILE],
+      })),
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            '= [\n  ...customers,\n  ...invoices,\n  ...lineItems,\n  ...products,\n];',
+          ],
+        },
+        name: 'an array too long for one line is written one entry per line',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              [],
+              '[\n  ...customers,\n  ...invoices,\n  ...products,\n]'
+            )
+          );
+        },
+      },
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            "import lineItems from './line-items';\n// kept with zebras\nimport zebras from './zebras';",
+          ],
+        },
+        name: 'a comment stays with the import it was written above',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ['// kept with zebras', "import zebras from './zebras';"],
+              '[...zebras]'
+            )
+          );
+        },
+      },
+      {
+        args: lineItemsArgs,
+        name: 'a service registered through the path alias is skipped',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ["import lineItems from 'test/mocks/line-items';"],
+              '[...lineItems]'
+            )
+          );
+        },
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: 'a named import that takes the name of the handlers stops the edit',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ["import {lineItems} from './line-items/index';"],
+              '[...lineItems]'
+            )
+          );
+        },
+        stderr: ['the name lineItems is already in use there'],
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            "import lineItems from './line-items';",
+            '[...errorHandlers, ...lineItems]',
+          ],
+        },
+        name: 'a spread of another export does not count as registered',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ["import {errorHandlers} from './line-items';"],
+              '[...errorHandlers]'
+            )
+          );
+        },
+      },
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            'const handlers: RequestHandler[] = [...lineItems];',
+          ],
+        },
+        name: 'a spread outside the handler list does not count as registered',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              [
+                "import lineItems from './line-items';",
+                'const unused = [...lineItems];',
+              ],
+              '[]'
+            )
+          );
+        },
+      },
+      {
+        absent: [serviceFile('line-items', '')],
+        args: lineItemsArgs,
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: 'with no `handlers`, a spread outside the default export does not count',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            [
+              "import lineItems from './line-items';",
+              '',
+              'export const demoHandlers = [...lineItems];',
+              '',
+              'export default [...apples];',
+              '',
+            ].join('\n')
+          );
+        },
+        stderr: ['Could not confirm'],
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            '= [\n  ...customers,\n  ...invoices,\n  ...lineItems,\n] satisfies RequestHandler[];',
+          ],
+        },
+        name: 'text after the array counts toward the line width',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            'const handlers = [...customers, ...invoices] satisfies RequestHandler[];\nexport default handlers;\n'
+          );
+        },
+      },
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            '= [\n  ...customers,\n  ...invoices,\n  ...lineItems,\n]; /* the billing team owns these */',
+          ],
+        },
+        name: 'a trailing block comment counts toward the line width',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            'const handlers = [...customers, ...invoices]; /* the billing team owns these */\nexport default handlers;\n'
+          );
+        },
+      },
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            '= [...customers, ...invoices, ...lineItems]; // the billing team owns these',
+          ],
+        },
+        name: 'a trailing line comment does not count toward the line width',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            'const handlers = [...customers, ...invoices]; // the billing team owns these\nexport default handlers;\n'
+          );
+        },
+      },
+      {
+        args: lineItemsArgs,
+        name: 'a service registered through `default as` is skipped',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ["import {default as items} from './line-items';"],
+              '[...items]'
+            )
+          );
+        },
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
+        name: 'a service spread beside a comment, a URL and a pattern is skipped',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ["import lineItems from './line-items';"],
+              String.raw`[http.get(/\/users\//u, ok), http.get("//cdn/x", ok), /* billing */ ...lineItems]`
+            )
+          );
+        },
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: 'a commented-out handler list above the real one stops the edit',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(['/* const handlers = [...apples]; */'], '[...apples]')
+          );
+        },
+        stderr: ["import lineItems from './line-items';", '...lineItems'],
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
+        contains: {[HANDLERS_FILE]: ['> = [...apples, ...lineItems];']},
+        name: 'a list whose type wraps onto more lines gains the new handlers',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            'const handlers: Array<\n  RequestHandler\n> = [...apples];\nexport default handlers;\n'
+          );
+        },
+      },
+      {
+        args: lineItemsArgs,
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: 'a commented-out spread does not count as registered',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ["import lineItems from './line-items';"],
+              '[\n  // ...lineItems,\n  /* ...lineItems, */\n]'
+            )
+          );
+        },
+        stderr: [
+          'go on, put `...lineItems` first in the default-exported `handlers` array',
+        ],
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: 'an existing import needs only its spread added by hand',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ["import lineItemHandlers from './line-items';"],
+              "[http.get('/health', () => ok([]))]"
+            )
+          );
+        },
+        stderr: [
+          'go on, put `...lineItemHandlers` first in the default-exported `handlers` array',
+        ],
+        unchanged: [HANDLERS_FILE],
+      },
+      ...[
+        {
+          literal: 'a template literal spanning lines',
+          response: '`\nid,name\n1,a\n`',
+        },
+        {
+          literal: 'a nested template literal',
+          response: '`${url(`//cdn/x`)}`',
+        },
+      ].flatMap(({literal, response}): ServiceCase[] => {
+        const inlineHandler = `http.get('/csv', () => ok(${response}))`;
+
+        return [
+          {
+            absent: [serviceFile('line-items', '')],
+            args: lineItemsArgs,
+            code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+            name: `a spread after ${literal} is reported as unconfirmed, not as missing`,
+            setup: seedLineItems(`[${inlineHandler}, ...lineItems]`),
+            stderr: [
+              'Could not confirm that test/mocks/index.ts registers the line-items handlers',
+              'Nothing was written.',
+              'it needs no change',
+              'go on, put `...lineItems` first in the default-exported `handlers` array',
+              '`const handlers` or `export const handlers` at the start of a line',
+            ],
+            unchanged: [HANDLERS_FILE],
+          },
+          {
+            args: lineItemsArgs,
+            contains: {
+              [serviceFile('line-items', 'requests.ts')]: ['lineItem'],
+            },
+            name: `a spread before ${literal} counts as registered`,
+            setup: seedLineItems(`[...lineItems, ${inlineHandler}]`),
+            unchanged: [HANDLERS_FILE],
+          },
+        ];
+      }),
+      {
+        args: lineItemsArgs,
+        contains: {[HANDLERS_FILE]: ['[...lineItems]']},
+        name: 'a second run for the same service changes nothing',
+        setup: (root) => {
+          seedHandlers(root, handlersBody([], '[]'));
+          run(lineItemsArgs, {cwd: root});
+        },
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        absent: [serviceFile('line-items', ''), mockFile('line-items', '')],
+        args: lineItemsArgs,
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: 'an array the edit cannot parse fails before any file is written',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody([], "[http.get('/health', () => ok([]))]")
+          );
+        },
+        stderr: ["import lineItems from './line-items';", '...lineItems'],
+        unchanged: [DATABASE_FILE, HANDLERS_FILE],
+      },
+    ])('$name', (row) => {
+      expectServiceCase(sandbox.dir, row);
+    });
+
+    test.each([
+      {
+        entries: '...lineItems',
+        importLine: "import lineItems from '../mocks/line-items';",
+      },
+      {
+        entries: '...lineItems',
+        importLine: "import lineItems from './line-items/index.js';",
+      },
+      {
+        entries: '...lineItems',
+        importLine: "import {handlers as lineItems} from './line-items';",
+      },
+      {
+        entries: "http.get('/health', () => ok([]))",
+        importLine: "import {http} from 'msw';",
+      },
+      {
+        entries: "http.get('/health', () => ok([]))",
+        importLine: "import lineItemHandlers from './line-items';",
+      },
+    ])(
+      'following the error for `$importLine` and `[$entries]` lets the command go on',
+      ({entries, importLine}) => {
+        seedHandlers(sandbox.dir, handlersBody([importLine], `[${entries}]`));
+
+        const {code, err} = captureStderr(() =>
+          run(lineItemsArgs, {cwd: sandbox.dir})
+        );
+        expect(code).toBe(EXIT_CODES.UNKNOWN_SUBCOMMAND);
+
+        // Only this sentence is followed, so it has to be enough by itself.
+        const [, advice = ''] =
+          /to let this command go on, (.*?)\.(?=[\s"]|$)/iu.exec(err) ?? [];
+        const [, addedImport = ''] = /`(import [^`]+)`/u.exec(advice) ?? [];
+        const [, addedSpread = ''] = /`(\.{3}[^`]+)`/u.exec(advice) ?? [];
+        seedHandlers(
+          sandbox.dir,
+          handlersBody(
+            [importLine, addedImport],
+            `[${addedSpread}, ${entries}]`
+          ).replaceAll('<another name>', 'lineItemHandlers')
+        );
+
+        expect(run(lineItemsArgs, {cwd: sandbox.dir})).toBe(EXIT_CODES.OK);
+      }
+    );
   });
 
   describe('service rejects each bad argument', () => {

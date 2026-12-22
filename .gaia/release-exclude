@@ -248,6 +248,8 @@ apps/web/.storybook/storybook.lock
 apps/web/test/eslint/require-css-escape.test.ts
 # Pins the template mock url() helper's fallback when API_URL is unset, not adopter app behavior; GAIA CI catches a regression before release.
 apps/web/test/mock-url.test.ts
+# Guards layoutOf (apps/web/test/same-layout.ts), which ships as GAIA-owned code adopters do not edit, so the suite guards only maintainer changes.
+apps/web/test/same-layout.test.tsx
 
 # --- 4. CLI maintainer source + maintainer binary ---
 # Adopters receive only the bundled adopter binary at .gaia/cli/gaia (and

@@ -1,7 +1,8 @@
 /**
  * Template variables for a data route's page: the data read, the list or the
  * detail markup, and, with an action, the Conform form with one input per
- * service field.
+ * service field. The fallback's skeleton of the list or detail markup is built
+ * here too, so both share one layout.
  */
 import type {DataRouteContext} from './route-data.js';
 import {
@@ -31,6 +32,17 @@ const element = (depth: number, open: string, child: string): string => {
     `${pad}  ${child}`,
     `${pad}${close}`,
   ]);
+};
+
+/** `open` around a `skeleton` bar over `child`. */
+const barElement = (depth: number, open: string, child: string): string => {
+  const pad = indent(depth);
+
+  return [
+    block(`${pad}${open}`),
+    element(depth + 2, '<span className="skeleton">', child),
+    block(`${pad}${closingTag(open)}`),
+  ].join('');
 };
 
 type TextHelpers = {
@@ -115,6 +127,11 @@ const itemVariable = (context: DataRouteContext): string => {
   return singular === plural ? 'entry' : singular;
 };
 
+// The page's layout, shared with the skeleton that stands in for it.
+const LIST_CLASS_NAME = 'flex flex-col gap-2';
+const DETAIL_CLASS_NAME = 'flex flex-col gap-1';
+const TERM_TAG = '<dt className="font-semibold">';
+
 const listMarkup = (context: DataRouteContext): string => {
   const item = itemVariable(context);
   const {plural} = context.binding.derived;
@@ -122,7 +139,7 @@ const listMarkup = (context: DataRouteContext): string => {
   const href = `{\`/${context.slug}/\${${item}.id}\`}`;
 
   return block(
-    '        <ul className="flex flex-col gap-2">',
+    `        <ul className="${LIST_CLASS_NAME}">`,
     `          {${plural}.map((${item}) => (`,
     `            <li key={${item}.id}>`,
     `              <Link className="underline" to=${href}>`,
@@ -148,12 +165,56 @@ const detailMarkup = (context: DataRouteContext, text: TextHelpers): string => {
     (field) =>
       element(
         10,
-        '<dt className="font-semibold">',
+        TERM_TAG,
         text.child(`fields.${field.name}`, fieldLabel(field))
       ) + element(10, '<dd>', detailValue(item, field))
   );
 
-  return `${block('        <dl className="flex flex-col gap-1">')}${rows.join('')}${block('        </dl>')}`;
+  return block(
+    `        <dl className="${DETAIL_CLASS_NAME}">`,
+    `${rows.join('')}        </dl>`
+  );
+};
+
+const SKELETON_ROW_COUNT = 3;
+
+/**
+ * The hydrate fallback's stand-in for `dataMarkup`, at the depth its template
+ * places it. A list row stands in as its text alone, because the row's link has
+ * no target until the data loads.
+ */
+export const skeletonMarkup = (context: DataRouteContext): string => {
+  const {i18n} = context.flags;
+  const depth = i18n ? 8 : 6;
+  const pad = indent(depth);
+  const text = textHelpers(i18n);
+  const placeholder = '{PLACEHOLDER_TEXT}';
+  const {className, rows, tag} =
+    isList(context) ?
+      {
+        className: LIST_CLASS_NAME,
+        rows: Array.from({length: SKELETON_ROW_COUNT}, () =>
+          barElement(depth + 2, '<li>', placeholder)
+        ),
+        tag: 'ul',
+      }
+    : {
+        className: DETAIL_CLASS_NAME,
+        rows: context.binding.inputFields.map(
+          (field) =>
+            barElement(
+              depth + 2,
+              TERM_TAG,
+              text.child(`fields.${field.name}`, fieldLabel(field))
+            ) + barElement(depth + 2, '<dd>', placeholder)
+        ),
+        tag: 'dl',
+      };
+
+  return block(
+    `${pad}<${tag} aria-hidden={true} className="${className}" inert={true}>`,
+    `${rows.join('')}${pad}</${tag}>`
+  );
 };
 
 const formImportLines = (

@@ -55,7 +55,8 @@ export default definePreview({
   ],
   parameters: {
     a11y,
-    chromatic: {modes: allModes},
+    // Holds a skeleton's moving bar still in snapshots.
+    chromatic: {modes: allModes, prefersReducedMotion: 'reduce'},
     controls: {
       expanded: false,
       matchers: {

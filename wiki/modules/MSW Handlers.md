@@ -52,7 +52,7 @@ The fix: both the service request functions and the handlers import the same per
 
 ## Writing a new mock
 
-**Ask Claude to scaffold it via `/new-service`.** The skill creates the full mock layer alongside the service so the two stay in sync; request functions and matching handlers drop in together, URLs share the domain's `{NAME}_URLS` constants, and the database factory registers the new resource.
+**Ask Claude to scaffold it via `/new-service`.** The skill creates the full mock layer alongside the service so the two stay in sync; request functions and matching handlers drop in together, URLs share the domain's `{NAME}_URLS` constants, and the scaffold registers the new collection in `apps/web/test/mocks/database.ts` and the handlers in `apps/web/test/mocks/index.ts`.
 
 When editing an existing mock by hand, preserve these invariants:
 

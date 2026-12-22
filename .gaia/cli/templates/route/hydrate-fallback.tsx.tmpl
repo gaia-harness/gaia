@@ -1,9 +1,6 @@
 {{#hasI18n}}import {useTranslation} from 'react-i18next';
 
-{{/hasI18n}}const PLACEHOLDER_CLASS_NAME =
-  'w-48 animate-pulse rounded-sm bg-muted text-transparent select-none';
-
-// Skeleton text stands in for data not yet loaded, so it is never translated.
+{{/hasI18n}}// Stands in for data not yet loaded, so it is never translated.
 const PLACEHOLDER_TEXT = 'Placeholder';
 
 {{#hasI18n}}const HydrateFallback = () => {
@@ -18,12 +15,7 @@ const PLACEHOLDER_TEXT = 'Placeholder';
         <p className="sr-only" role="status">
           {t('loading')}
         </p>
-        <div aria-hidden={true} className="flex flex-col gap-2">
-          <p className={PLACEHOLDER_CLASS_NAME}>{PLACEHOLDER_TEXT}</p>
-          <p className={PLACEHOLDER_CLASS_NAME}>{PLACEHOLDER_TEXT}</p>
-          <p className={PLACEHOLDER_CLASS_NAME}>{PLACEHOLDER_TEXT}</p>
-        </div>
-      </section>
+{{skeletonMarkup}}      </section>
     </>
   );
 };
@@ -35,12 +27,7 @@ const PLACEHOLDER_TEXT = 'Placeholder';
       <p className="sr-only" role="status">
         Loading
       </p>
-      <div aria-hidden={true} className="flex flex-col gap-2">
-        <p className={PLACEHOLDER_CLASS_NAME}>{PLACEHOLDER_TEXT}</p>
-        <p className={PLACEHOLDER_CLASS_NAME}>{PLACEHOLDER_TEXT}</p>
-        <p className={PLACEHOLDER_CLASS_NAME}>{PLACEHOLDER_TEXT}</p>
-      </div>
-    </section>
+{{skeletonMarkup}}    </section>
   </>
 );
 {{/noI18n}}

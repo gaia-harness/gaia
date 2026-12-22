@@ -164,6 +164,10 @@ export const serviceImportPath = (context: DataRouteContext): string =>
 export const isList = (context: DataRouteContext): boolean =>
   context.flags.shape === 'list';
 
+/** Whether the route has a `HydrateFallback`, which only a client loader needs. */
+export const hasFallback = (context: DataRouteContext): boolean =>
+  context.flags.data !== 'server';
+
 export const fieldLabel = (field: ServiceField): string => humanize(field.name);
 
 /** The field a list row links with: the first required text-like field, else the id. */
@@ -248,11 +252,9 @@ const routeImportLines = (context: DataRouteContext): string => {
         "import {parseWithZod} from '@conform-to/zod/v4';",
       ]
     : []),
-    ...(data === 'server' ?
-      []
-    : [
-        `import ${context.names.fallbackName} from '${pages}/hydrate-fallback';`,
-      ]),
+    ...(hasFallback(context) ?
+      [`import ${context.names.fallbackName} from '${pages}/hydrate-fallback';`]
+    : []),
     `import ${context.names.pageName} from '${pages}/page';`,
     ...dataImports,
     ...(needsRouteType ?
@@ -284,7 +286,10 @@ export const buildDataRouteVars = (context: DataRouteContext): TemplateVars => {
   };
 };
 
-/** Variables for `hydrate-fallback.tsx.tmpl` and its story. */
+/**
+ * Variables for `hydrate-fallback.tsx.tmpl` and its story. The template also
+ * takes `skeletonMarkup`.
+ */
 export const buildFallbackVars = (context: DataRouteContext): TemplateVars => ({
   hasI18n: context.flags.i18n,
   i18nKey: context.names.i18nKey,

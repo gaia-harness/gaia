@@ -428,7 +428,7 @@ Each file below still references a package Section E removes or a path Section C
 
 `apps/web/vitest.config.ts`:
 
-- Remove `'i18next',` from the storybook projects' `optimizeDeps.include` (in `createStorybookProject`).
+- Remove `'i18next',` from `optimizeDeps.include`.
 - In `test.coverage.exclude`, change `'app/{languages,routes,sessions.server,state,types}/**/*'` to `'app/{routes,sessions.server,state,types}/**/*'`, and change `'app/{entry.client,entry.server,env.server,i18n,root}.*'` to `'app/{entry.client,entry.server,env.server,root}.*'`.
 
 `apps/web/knip.config.ts`: remove the `'app/languages/index.ts',` entry from `entry`.
@@ -488,7 +488,7 @@ Delete the `## i18n in stories` section and its entry in the `Contents:` line. I
 
 ### F5. `apps/web/.claude/skills/skeleton-loaders/SKILL.md`
 
-Its `t('...')` calls are examples, with keys no language file holds. Replace each with a plain string that fits (`Profile`, `Submit`), say "string" where the text says "`t()` value", "`t()` labels" or "same t()", and drop "translatable".
+In "Build it", change "Static text uses the real `t()` value." to "Static text uses the real text."
 
 ### F6. `.claude/rules/coding-guidelines.md`
 
