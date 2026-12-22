@@ -72,7 +72,7 @@ Disabled.test('disables every control', async ({canvas}) => {
     canvas.getByRole('combobox'),
     ...canvas.getAllByRole('checkbox'),
     ...canvas.getAllByRole('radio'),
-    canvas.getByRole('button', {name: 'Submit'}),
+    ...canvas.getAllByRole('button'),
   ];
 
   await expect(controls.filter((control) => !isDisabled(control))).toEqual([]);
@@ -132,6 +132,104 @@ EmptySubmit.test(
   }
 );
 
+Default.test('describes each group by its hint', async ({canvas}) => {
+  await expect(
+    canvas.getByRole('group', {name: 'Favorite colors'})
+  ).toHaveAccessibleDescription('Pick at least one');
+  await expect(
+    canvas.getByRole('radiogroup', {name: 'Size'})
+  ).toHaveAccessibleDescription('Sizes run small');
+});
+
+EmptySubmit.test(
+  'describes the radio group by its hint and its error',
+  async ({canvas}) => {
+    await waitFor(async () => {
+      await expect(
+        canvas.getByRole('radiogroup', {name: 'Size'})
+      ).toHaveAccessibleDescription(/^Sizes run small .+/);
+    });
+  }
+);
+
+Default.test('adds a guest row', async ({canvas, userEvent}) => {
+  await userEvent.click(canvas.getByRole('button', {name: 'Add guest'}));
+
+  await expect(
+    await canvas.findByRole('textbox', {name: 'Guest 1'})
+  ).toBeVisible();
+});
+
+Default.test(
+  "keeps the second guest's name when the first is removed",
+  async ({canvas, userEvent}) => {
+    const addButton = canvas.getByRole('button', {name: 'Add guest'});
+
+    await userEvent.click(addButton);
+    await userEvent.type(
+      await canvas.findByRole('textbox', {name: 'Guest 1'}),
+      'Ada'
+    );
+    await userEvent.click(addButton);
+    await userEvent.type(
+      await canvas.findByRole('textbox', {name: 'Guest 2'}),
+      'Grace'
+    );
+    await userEvent.click(canvas.getByRole('button', {name: 'Remove guest 1'}));
+
+    await waitFor(async () => {
+      await expect(
+        canvas.queryByRole('textbox', {name: 'Guest 2'})
+      ).not.toBeInTheDocument();
+    });
+    await expect(canvas.getByRole('textbox', {name: 'Guest 1'})).toHaveValue(
+      'Grace'
+    );
+  }
+);
+
+Default.test(
+  'submits on Enter instead of adding a guest',
+  async ({args, canvas, userEvent}) => {
+    await userEvent.click(canvas.getByText('Blue'));
+    await userEvent.click(canvas.getByText('Medium'));
+    await userEvent.type(
+      canvas.getByRole('textbox', {name: 'Name'}),
+      'Ada{Enter}'
+    );
+
+    await waitFor(async () => {
+      await expect(args.onSubmit).toHaveBeenCalledOnce();
+    });
+    await expect(
+      canvas.queryByRole('textbox', {name: 'Guest 1'})
+    ).not.toBeInTheDocument();
+  }
+);
+
+Default.test(
+  'submits on Enter instead of removing a guest',
+  async ({args, canvas, userEvent}) => {
+    await userEvent.click(canvas.getByText('Blue'));
+    await userEvent.click(canvas.getByText('Medium'));
+    await userEvent.click(canvas.getByRole('button', {name: 'Add guest'}));
+    await userEvent.type(
+      await canvas.findByRole('textbox', {name: 'Guest 1'}),
+      'Grace'
+    );
+    await userEvent.type(
+      canvas.getByRole('textbox', {name: 'Name'}),
+      'Ada{Enter}'
+    );
+
+    await waitFor(async () => {
+      await expect(args.onSubmit).toHaveBeenCalledWith(
+        expect.arrayContaining([['guests[0].name', 'Grace']])
+      );
+    });
+  }
+);
+
 Default.test(
   'toggles a checkbox with the space key',
   async ({canvas, userEvent}) => {
@@ -185,6 +283,11 @@ export const FilledSubmit = meta.story({
     await userEvent.click(canvas.getByText('Blue'));
     await userEvent.click(canvas.getByText('Red'));
     await userEvent.click(canvas.getByText('Medium'));
+    await userEvent.click(canvas.getByRole('button', {name: 'Add guest'}));
+    await userEvent.type(
+      await canvas.findByRole('textbox', {name: 'Guest 1'}),
+      'Grace'
+    );
     await userEvent.click(canvas.getByRole('button', {name: 'Submit'}));
 
     // The action is held, so the pending render is observable before the action
@@ -211,6 +314,7 @@ FilledSubmit.test('posts every filled entry', async ({args}) => {
       ['colors', 'red'],
       ['colors', 'blue'],
       ['size', 'md'],
+      ['guests[0].name', 'Grace'],
     ]);
   });
 });

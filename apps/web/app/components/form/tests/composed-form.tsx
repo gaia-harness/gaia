@@ -15,7 +15,13 @@ import ConformField from '~/components/form/conform-field';
 import ConformFieldError from '~/components/form/conform-field-error';
 import {Button} from '~/components/ui/button';
 import {Checkbox} from '~/components/ui/checkbox';
-import {Field, FieldLabel, FieldLegend, FieldSet} from '~/components/ui/field';
+import {
+  Field,
+  FieldDescription,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from '~/components/ui/field';
 import {Input} from '~/components/ui/input';
 import {NativeSelect, NativeSelectOption} from '~/components/ui/native-select';
 import {RadioGroup, RadioGroupItem} from '~/components/ui/radio-group';
@@ -39,12 +45,18 @@ const SIZES_DISPLAY_ORDER: (typeof SIZES)[number][] = ['sm', 'md', 'lg'];
 
 const REQUIRED_MESSAGE = 'required';
 
+const requiredStringSchema = z
+  .string({error: REQUIRED_MESSAGE})
+  .min(1, REQUIRED_MESSAGE);
+
 // Strings used only by this fixture, kept here so they do not ship in the
 // adopter `common` namespace.
 const FIXTURE_TEXT = {
+  addGuest: 'Add guest',
   bio: 'Bio',
   colorOptions: {blue: 'Blue', green: 'Green', red: 'Red'},
   colors: 'Favorite colors',
+  colorsDescription: 'Pick at least one',
   country: 'Country',
   countryOptions: {
     fr: 'France',
@@ -52,9 +64,13 @@ const FIXTURE_TEXT = {
     none: 'Select a country',
     us: 'United States',
   },
+  guest: 'Guest',
+  guests: 'Guests',
   passwordDescription: 'Use at least 8 characters',
   passwordError: 'Password must be at least 8 characters',
+  removeGuest: 'Remove guest',
   size: 'Size',
+  sizeDescription: 'Sizes run small',
   sizeOptions: {lg: 'Large', md: 'Medium', sm: 'Small'},
   terms: 'I accept the terms',
 } as const;
@@ -66,7 +82,12 @@ export const composedFormSchema = z.object({
     .min(1, REQUIRED_MESSAGE),
   country: z.literal(COUNTRIES).optional(),
   email: z.email({error: 'email'}).optional(),
-  name: z.string({error: REQUIRED_MESSAGE}).min(1, REQUIRED_MESSAGE),
+  guests: z.array(
+    z.object({
+      name: requiredStringSchema,
+    })
+  ),
+  name: requiredStringSchema,
   password: z.string().min(8, FIXTURE_TEXT.passwordError).optional(),
   size: z.literal(SIZES, {error: REQUIRED_MESSAGE}),
   terms: z.boolean().optional(),
@@ -110,6 +131,13 @@ export const ComposedForm = ({disabled = false}: ComposedFormProps) => {
       method="post"
       {...getFormProps(form)}
     >
+      {/* Enter presses a form's first submit button; without this one, it would add or remove a guest. */}
+      <Button
+        className="hidden"
+        disabled={disabled || isSubmitting}
+        type="submit"
+      />
+
       <ConformField field={fields.name} label={t('name')}>
         {(controlOptions) => (
           <Input
@@ -190,8 +218,14 @@ export const ComposedForm = ({disabled = false}: ComposedFormProps) => {
         )}
       </ConformField>
 
-      <FieldSet disabled={disabled}>
+      <FieldSet
+        aria-describedby={fields.colors.descriptionId}
+        disabled={disabled}
+      >
         <FieldLegend variant="label">{FIXTURE_TEXT.colors}</FieldLegend>
+        <FieldDescription id={fields.colors.descriptionId}>
+          {FIXTURE_TEXT.colorsDescription}
+        </FieldDescription>
         {getCollectionProps(fields.colors, {
           options: COLORS_DISPLAY_ORDER,
           type: 'checkbox',
@@ -222,9 +256,14 @@ export const ComposedForm = ({disabled = false}: ComposedFormProps) => {
           <FieldLegend id={`${fields.size.id}-legend`} variant="label">
             {FIXTURE_TEXT.size}
           </FieldLegend>
+          <FieldDescription id={fields.size.descriptionId}>
+            {FIXTURE_TEXT.sizeDescription}
+          </FieldDescription>
           <RadioGroup
             aria-describedby={
-              fields.size.errors ? fields.size.errorId : undefined
+              fields.size.errors ?
+                `${fields.size.descriptionId} ${fields.size.errorId}`
+              : fields.size.descriptionId
             }
             aria-invalid={fields.size.errors ? true : undefined}
             aria-labelledby={`${fields.size.id}-legend`}
@@ -250,6 +289,52 @@ export const ComposedForm = ({disabled = false}: ComposedFormProps) => {
           <ConformFieldError field={fields.size} />
         </FieldSet>
       </Field>
+
+      <FieldSet disabled={disabled}>
+        <FieldLegend variant="label">{FIXTURE_TEXT.guests}</FieldLegend>
+        {fields.guests.getFieldList().map((guest, index) => {
+          const guestFields = guest.getFieldset();
+
+          return (
+            <div key={guest.key} className="flex flex-col items-start gap-2">
+              <ConformField
+                field={guestFields.name}
+                label={`${FIXTURE_TEXT.guest} ${index + 1}`}
+              >
+                {(controlOptions) => (
+                  <Input
+                    {...getInputProps(guestFields.name, {
+                      ...controlOptions,
+                      type: 'text',
+                    })}
+                    disabled={disabled}
+                  />
+                )}
+              </ConformField>
+              <Button
+                {...form.remove.getButtonProps({
+                  index,
+                  name: fields.guests.name,
+                })}
+                disabled={disabled}
+                type="submit"
+                variant="outline"
+              >
+                {`${FIXTURE_TEXT.removeGuest} ${index + 1}`}
+              </Button>
+            </div>
+          );
+        })}
+        {/* Button defaults to type="button", which would make this do nothing. */}
+        <Button
+          {...form.insert.getButtonProps({name: fields.guests.name})}
+          disabled={disabled}
+          type="submit"
+          variant="outline"
+        >
+          {FIXTURE_TEXT.addGuest}
+        </Button>
+      </FieldSet>
 
       <Button disabled={disabled || isSubmitting} type="submit">
         {isSubmitting && <Spinner aria-hidden={true} />}

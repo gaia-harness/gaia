@@ -8,7 +8,7 @@ depends_on:
   - '[[Conform]]'
   - '[[Zod]]'
 created: 2026-04-20
-updated: 2026-11-09
+updated: 2026-12-22
 tags: [module, components, forms]
 ---
 
@@ -30,7 +30,7 @@ Groups of checkboxes or radios stay composed: a `FieldSet` with a `FieldLegend`,
 
 The submit button is a `ui/button` that shows a `ui/spinner` and disables itself while the navigation is submitting.
 
-The step-by-step pattern and the Zod schema and action wiring are in `apps/web/.claude/skills/react-code/references/conform-forms.md`. The runnable reference is `apps/web/app/components/form/tests/composed-form.tsx` and its story, whose `.test()` behaviors are the tests ([[Stories as Tests]]).
+The pattern to copy is the sample form, `apps/web/app/components/form/tests/composed-form.tsx`, and its story, whose `.test()` behaviors are the tests ([[Stories as Tests]]). The rules for the schema, the action and server-only validation are in `apps/web/.claude/skills/react-code/references/conform-forms.md`.
 
 ## Conform + custom components
 
