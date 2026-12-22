@@ -136,6 +136,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Removed
 
+- **The Playwright rule is gone:** Claude writes the same specs without it, because the shipped specs and the comments on their helpers already show the patterns. A spec no longer has to sit in a feature folder; existing specs stay where they are (#4421)
 - **The `a11y-fixes` skill is gone, and Playwright accessibility errors explain themselves:** axe's own output already names the element and the fix, so the skill's few GAIA-specific points move to the accessibility rule. A failed `expectNoSeriousA11yViolations` now names each failing element and how to fix it, up to five elements per violation, instead of only the rule id (#4410)
 - **The `eslint-fixes` skill and two `react-code` reference files are gone:** the skill, `hook-patterns.md`, `translation-patterns.md` and the ESLint Fixes wiki page restated what lint reports or what Claude already does without them. The `react-router-docs` rule now sends Claude to GAIA's own `resolveLocalRedirect` for a redirect target that comes from a request (#4425)
 - **The `tailwind` skill and rule are gone:** lint reports most of what they said, and one line in the `react-code` skill keeps the part that changed what Claude wrote: it uses the theme's existing role tokens and adds a color only when you ask for that color. `px` lengths and color literals in a component's own CSS file are no longer covered by an instruction or by lint (#4417)

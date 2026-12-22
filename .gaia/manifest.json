@@ -475,7 +475,6 @@
     "apps/web/.claude/rules/coding-guidelines-react.md": "owned",
     "apps/web/.claude/rules/design-baseline.md": "owned",
     "apps/web/.claude/rules/i18n.md": "owned",
-    "apps/web/.claude/rules/playwright.md": "owned",
     "apps/web/.claude/rules/ports.md": "owned",
     "apps/web/.claude/rules/react-router-docs.md": "owned",
     "apps/web/.claude/rules/routes.md": "owned",
@@ -858,7 +857,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-22T15:05:13.395Z",
+  "generated": "2026-12-22T15:20:00.419Z",
   "regions": [],
   "version": "2.3.1"
 }
