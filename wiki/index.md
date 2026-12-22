@@ -152,7 +152,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[PR Merge Workflow]]: the main-thread merge runbook: fork-PR refusal, pre-audit verification, running `gaia audit run` and acting on its verdict, the merge and the post-merge cleanup.
 - [[Audit Driver]]: what a session needs to know about `gaia audit run`: its routes, what it trusts, the verdict it writes, and accepting a parked finding.
 - [[Single-session First-time Onboarding|Single-session first-time onboarding]]
-- [[Workflow Doctrine]]: the one execution doctrine (roles, git ownership, checkpoint and resume, model choice, the no-op guard against silent subagents) and the hook that injects it on a branch.
+- [[Workflow Doctrine]]: the model table, how research binds to its cost, and what to do when a subagent returns nothing.
 - [[Audit Disposition and Debt Fix]]: what happens to a problem that is found and not fixed on the spot: filing a `tech-debt` issue, the security divert, findings on lines the branch wrote, and the statusline debt count.
 - [[Issue Writing]]: how Claude writes any GitHub issue body, for a fresh-context agent first and a skimming human second; principles and per-kind prompts, not a form.
 - [[GitHub Labels]]: the label registry at `.gaia/labels.json`, the palette rule, the generated page, and `gaia labels sync`, and where project labels go.
