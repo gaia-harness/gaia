@@ -36,4 +36,4 @@ The router refuses to run any subcommand in the wrong tree, before dispatching t
 
 ## Integration
 
-All subcommands are called by `/gaia-init` (the skill), which prompts the user through each phase and dispatches the matching subcommand. The init workflow can also be run manually via `gaia init <subcommand>` from the project root. The step order and the `--from-step` numbering belong to the init CLI; resume reads only the completed steps and their arguments from the saved state.
+`/gaia-init` (the skill) prompts the user through each phase and dispatches the matching subcommand. It calls every subcommand except `resume`, which is for manual runs. The init workflow can also be run manually via `gaia init <subcommand>` from the project root. The step order and the `--from-step` numbering belong to the init CLI; resume reads only the completed steps and their arguments from the saved state.

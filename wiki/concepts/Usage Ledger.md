@@ -11,7 +11,7 @@ tags: [concept, cost, usage, data-contract]
 
 The usage ledger records every assistant usage message in the repo's Claude Code transcripts (the main checkout and every worktree; sessions, sub-agent sidecars, and workflow sidecars) so what an idea cost, from first research to merged pull request, can be read back later. Transcripts are pruned after 30 days, so capture is incremental: spend is recorded while the transcript still exists, and the ledger outlives it.
 
-It is the only cost store: every figure GAIA prints for a workflow run, a pull request, or an initiative is read from it. A retired `cost.jsonl` may remain on disk from an earlier release; nothing reads or writes it. `.gaia/scripts/usage-flush.sh` and `.gaia/scripts/usage.sh` are the source of truth for what is written and read; this page documents what they do, and where the two disagree the scripts win.
+It is the only cost store: every figure GAIA prints for a workflow run, a pull request, or an initiative is read from it, except an audit run's own cost, which the audit prices from its own model calls ([[Audit Driver#The verdict]]). A retired `cost.jsonl` may remain on disk from an earlier release; nothing reads or writes it. `.gaia/scripts/usage-flush.sh` and `.gaia/scripts/usage.sh` are the source of truth for what is written and read; this page documents what they do, and where the two disagree the scripts win.
 
 ## Stores
 
