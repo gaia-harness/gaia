@@ -1,8 +1,8 @@
 /**
- * Validators for every field the advisories payload keeps from Dependabot
- * alerts and `pnpm audit`. Both sources are untrusted: a value that fails its
- * check drops the whole record, so nothing outside these grammars reaches the
- * payload or the model that reads it.
+ * Validators for fields the advisories payload keeps from Dependabot alerts and
+ * `pnpm audit`. Both sources are untrusted: `advisory-normalize.ts` drops a
+ * whole record when one of its values fails a check here, so that value never
+ * reaches the payload or the model that reads it.
  */
 import semver from 'semver';
 

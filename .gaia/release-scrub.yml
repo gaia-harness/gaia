@@ -13,7 +13,7 @@
 #     Missing keys are silently skipped (no error). Runs after marker-strip
 #     so leak-check sees the already-clean JSON.
 #
-#   - json-strip-array-element: remove a single array element by predicate
+#   - json-strip-array-element: remove array elements by predicate
 #     from a structured JSON file, the shape json-strip cannot express. A
 #     selector's `path` walks the JSON by dot-notation with a `[]` suffix
 #     marking an array to iterate; `match` is a key→value map, and an element

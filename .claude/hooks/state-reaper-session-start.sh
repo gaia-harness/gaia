@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # SessionStart hook (startup|resume): launches the backstop state reaper and
 # the notebook catalog reconcile detached, at most once per 24 hours, from any
-# tree. The launch stamp, the
-# lock and the reaper all live under the main checkout's .gaia/local, so a
-# linked worktree and the main checkout share one cadence. Sessions that never
+# tree. The launch stamp and the lock live under the main checkout's
+# .gaia/local, so a linked worktree and the main checkout share one cadence. Sessions that never
 # open the statusline from main still get the age sweep this way.
 #
 # Budget: about 20 ms synchronous (one main-root resolution, one mtime probe,

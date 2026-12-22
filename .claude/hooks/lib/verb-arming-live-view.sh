@@ -340,17 +340,16 @@ gaia_verb_arm_live_view() {
           fi
           # bash 3.2's matcher starts at each enclosing `$(`, not at the body,
           # so it reads everything from there on: earlier bodies, comments and
-          # delimiter lines included.
-          if [ "$dead" = 1 ]; then
-            frame_index=0
-            while [ "$frame_index" -le "$heredoc_stack_top" ]; do
-              if [ "${frame_kinds[$frame_index]}" = S ]; then
-                _gaia_va_b32_body_safe "${text:${substitution_open_offsets[$frame_index]}:$(( ${#view_text} - ${substitution_open_offsets[$frame_index]} ))}$body" "$remaining_text" || { ok=0; break; }
-              fi
-              frame_index=$(( frame_index + 1 ))
-            done
-            [ "$ok" = 1 ] || break
-          fi
+          # delimiter lines included. It reads a live body the same way, and an
+          # early close there desyncs every quote after it.
+          frame_index=0
+          while [ "$frame_index" -le "$heredoc_stack_top" ]; do
+            if [ "${frame_kinds[$frame_index]}" = S ]; then
+              _gaia_va_b32_body_safe "${text:${substitution_open_offsets[$frame_index]}:$(( ${#view_text} - ${substitution_open_offsets[$frame_index]} ))}$body" "$remaining_text" || { ok=0; break; }
+            fi
+            frame_index=$(( frame_index + 1 ))
+          done
+          [ "$ok" = 1 ] || break
           if [ "$dead" = 1 ]; then
             _gaia_va_mask_openers "$body" || { ok=0; break; }
             view_text+="$_gaia_va_masked"

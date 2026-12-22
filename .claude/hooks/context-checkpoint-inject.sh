@@ -32,8 +32,9 @@
 # temporary file and mv, so a failed write costs a repeat, never a lost
 # instruction. Compaction keeps the session id, so marked bands stay marked.
 #
-# Fail open: every path exits 0, writes nothing to stderr, and any read or parse
-# failure emits nothing and records no marker.
+# Fail open: every path exits 0 and writes nothing to stderr. A context reading
+# that cannot be read or parsed emits nothing and records no marker; a marker
+# that cannot be read or parsed counts as no band fired.
 
 set -uo pipefail
 trap 'exit 0' ERR

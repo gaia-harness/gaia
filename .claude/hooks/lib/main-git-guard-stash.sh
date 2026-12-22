@@ -3,7 +3,6 @@
 # after lib/main-git-guard-parse.sh, whose parse_git_globals sets the globals
 # stash_rule_reason reads for the segment the walk is on (git_subcommand,
 # git_args), and by .gaia/scripts/stash-reap-lib.sh for stash_subject_branch.
-# Defines functions and does no other work at source time.
 #
 # Why. Every linked worktree shares one stash stack: `refs/stash` and its reflog
 # live in the common git dir. A `git stash pop`, `apply`, `drop`, `branch` or

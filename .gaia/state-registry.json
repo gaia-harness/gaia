@@ -312,7 +312,7 @@
       "kind": "file",
       "scope": "shared",
       "keyed_by": "singleton per-clone legacy decline ledger keyed internally by finding_class; read-only for current GAIA",
-      "why": "The legacy per-clone decline ledger. Current GAIA only reads it: each entry lapses once older than the tally window, and a malformed file suppresses nothing. Team declines live in the committed .gaia/codify-declines/ folder. An older GAIA in a sibling worktree can still write this file, so it stays a live keep entry rather than residue: marking it residue would let residue-sweep offer to delete declines that are still honored.",
+      "why": "The legacy per-clone decline ledger. Current GAIA only reads it: each entry lapses by age (wiki/decisions/Shared Codify Declines.md), and a malformed file suppresses nothing. Team declines live in the committed .gaia/codify-declines/ folder. An older GAIA in a sibling worktree can still write this file, so it stays a live keep entry rather than residue: marking it residue would let residue-sweep offer to delete declines that are still honored.",
       "writer": "code",
       "retention": {
         "class": "keep"

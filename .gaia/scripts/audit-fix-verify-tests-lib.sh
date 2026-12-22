@@ -172,7 +172,7 @@ refuse_lost_tests() {
       add_error test-deleted "$file_path"
       continue
     fi
-    _git diff --no-ext-diff --no-textconv --no-renames --no-color --text -U0 --inter-hunk-context=0 "$from" "$to" -- ":(literal)$file_path" \
+    _git diff --no-ext-diff --no-textconv --no-renames --no-color --text -U0 "$from" "$to" -- ":(literal)$file_path" \
       >"$TEMPORARY_DIRECTORY/test-diff" || {
       add_error bad-input "cannot diff the test file $file_path"
       continue

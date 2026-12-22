@@ -19,6 +19,10 @@ export type DeclineStoreRead = {
 
 const DAY_MS = 86_400_000;
 
+// Wide enough that a teammate's slightly fast clock does not lift a fresh
+// decline.
+const CLOCK_SKEW_TOLERANCE_MS = DAY_MS;
+
 const MAX_CLASS_SLUG_LENGTH = 80;
 
 const storeFolder = (repoRoot: string): string =>
@@ -194,10 +198,12 @@ export const writeDeclineFile = ({
   return {relativePath: `${DECLINE_STORE_RELATIVE_PATH}/${name}`};
 };
 
-// A future timestamp reads as now so a skewed clock can neither outrank a
-// real decline nor postpone its own lapse.
-const effectiveInstant = (declinedAt: string, now: Date): number =>
-  Math.min(Date.parse(declinedAt), now.getTime());
+const isSkewed = (declinedAt: string, now: Date): boolean =>
+  Date.parse(declinedAt) - now.getTime() > CLOCK_SKEW_TOLERANCE_MS;
+
+/** Orders declines of one class, latest highest; a timestamp more than a day ahead ranks below every other. */
+export const declineRank = (declinedAt: string, now: Date): number =>
+  isSkewed(declinedAt, now) ? -Infinity : Date.parse(declinedAt);
 
 const basename = (relativePath: string): string =>
   relativePath.slice(relativePath.lastIndexOf('/') + 1);
@@ -207,17 +213,17 @@ const supersedes = (
   current: DeclineFileRead,
   now: Date
 ): boolean => {
-  const candidateInstant = effectiveInstant(candidate.entry.declined_at, now);
-  const currentInstant = effectiveInstant(current.entry.declined_at, now);
+  const candidateRank = declineRank(candidate.entry.declined_at, now);
+  const currentRank = declineRank(current.entry.declined_at, now);
 
   return (
-    candidateInstant > currentInstant ||
-    (candidateInstant === currentInstant &&
+    candidateRank > currentRank ||
+    (candidateRank === currentRank &&
       basename(candidate.relativePath) > basename(current.relativePath))
   );
 };
 
-/** The latest decline per class by parsed instant; an equal instant goes to the byte-wise last basename. */
+/** The highest `declineRank` per class; an equal rank goes to the byte-wise last basename. */
 export const governingDeclines = (
   files: readonly DeclineFileRead[],
   now: Date
@@ -235,15 +241,19 @@ export const governingDeclines = (
   return governing;
 };
 
-/** Whether a decline is older than the window; strictly older, so exactly one window old is still live. */
+/**
+ * Whether a decline is older than the window (exactly one window old is still
+ * live) or stamped too far ahead of `now` to trust.
+ */
 export const isLapsed = (
   declinedAt: string,
   now: Date,
   windowDays: number
 ): boolean =>
-  now.getTime() - effectiveInstant(declinedAt, now) > windowDays * DAY_MS;
+  isSkewed(declinedAt, now) ||
+  now.getTime() - Date.parse(declinedAt) > windowDays * DAY_MS;
 
-/** Repo-relative paths of parsed decline files past the window; an unparseable file is never listed. */
+/** Repo-relative paths of lapsed decline files; an unparseable file is never listed. */
 export const lapsedDeclinePaths = ({
   now,
   repoRoot,

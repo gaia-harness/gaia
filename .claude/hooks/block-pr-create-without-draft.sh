@@ -9,8 +9,9 @@
 # ready, and in a GAIA project that moment is the audit posting its GAIA-Audit
 # success status. So a PR starts as a draft and the status posters
 # (`gaia audit run`, the bypass stamp, the wiki CLI's land step) flip it to
-# ready right after the status lands; a refusal posts `failure` and converts it
-# back to draft. A PR opened ready would notify reviewers before any audit ran.
+# ready right after the status lands; a parked audit posts `failure` and leaves
+# the draft state as it is. A PR opened ready would notify reviewers before any
+# audit ran.
 #
 # WHAT IT READS. Each top-level command of the tool call (split on list
 # operators and newlines), through the shared shell-word scanner
@@ -79,7 +80,7 @@ else
   exit 0
 fi
 
-# The scanner lives in repo-scope.sh, which verb-arming.sh loads lazily; load
+# The scanner comes with repo-scope.sh, which verb-arming.sh loads lazily; load
 # it here in case the arming decision never needed it.
 if ! type gaia_scan_first_command >/dev/null 2>&1; then
   # shellcheck source=/dev/null

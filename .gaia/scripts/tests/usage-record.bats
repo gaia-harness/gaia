@@ -184,6 +184,29 @@ scratch_scripts() {
   [[ "$output" == *"total (distinct segments): tokens 116,000  est. \$0.24"* ]]
 }
 
+@test "record: a failed append names both files to check; a lock that cannot be set up says nothing was written" {
+  mkdir -p "$(dirname "$(main_file)")" "$TEMPORARY_DIRECTORY/bin"
+  main_start f1 10:00 gaia-fitness
+  main_usage m1 10:10 4000 0
+  flush_now
+  echo "case: links.jsonl cannot take the row"
+  mkdir "$TEL/links.jsonl"
+  run record command:gaia-fitness --workflow gaia-fitness --pr 77
+  [ "$status" -eq 1 ]
+  grep -qF 'could not append to usage.jsonl or links.jsonl; either may hold some rows of this run (command:gaia-fitness-' <<<"$output"
+  [ "$(close_count)" -eq 0 ]
+  rmdir "$TEL/links.jsonl"
+  echo "case: the lock file cannot be opened"
+  rm -f "$TEL/specs.lock"
+  mkdir "$TEL/specs.lock"
+  printf '#!/bin/sh\nexit 0\n' >"$TEMPORARY_DIRECTORY/bin/flock"
+  chmod +x "$TEMPORARY_DIRECTORY/bin/flock"
+  PATH="$TEMPORARY_DIRECTORY/bin:$PATH" run record command:gaia-fitness --workflow gaia-fitness
+  [ "$status" -eq 1 ]
+  grep -qF 'could not set up the usage ledger; nothing was written' <<<"$output"
+  [ "$(close_count)" -eq 0 ]
+}
+
 @test "two runs of one command in a session get distinct refs, and --pr and --issue link the run" {
   local first_ref second_ref
   mkdir -p "$(dirname "$(main_file)")"

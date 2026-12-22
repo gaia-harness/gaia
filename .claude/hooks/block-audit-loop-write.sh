@@ -14,7 +14,8 @@
 # The protected folder is guarded as a whole, so a file added to it later is
 # protected by its placement, with no edit to this guard.
 #
-# WHY. Only hooks, the audit driver and a human write the protected folder:
+# WHY. Only GAIA's own hooks, scripts and audit driver, and a human, write the
+# protected folder:
 # audit-loop-grant.sh records a human's park accept in the driver's record
 # folder, and if Claude could write there through its own tools it could forge
 # an accept. The context checkpoints trust the context readings (the
@@ -62,14 +63,12 @@
 #     writable opt-ins file `.gaia/local/settings.json` are not this guard's
 #     remit.
 #   Bash / Monitor: .tool_input.command. Cheap pre-filter first: allowed unless
-#     the payload contains `audit-loop`, `local/protected` or
-#     `cache/shared/context`, `cache/shared/rate-limits` (slashless, so it also
-#     arms the legacy file and the folder spelled with no trailing slash),
-#     `cache/rate-limit-checkpoint`, `organizationRateLimitTier`,
-#     `rate-limits-lib.sh`, `CLAUDE_CONFIG_DIR` followed by `rate-limits.sh`, or
-#     `rate-limits.sh` with `write` after it (never a bare `rate-limits`, so a
-#     read arms nothing). For the protected folder the command must name
-#     `.gaia/local/protected` followed by a slash, a delimiter or the end of
+#     the payload contains one of the literals in the raw pre-filter below.
+#     `cache/shared/rate-limits` is slashless there, so it also arms the legacy
+#     file and the folder spelled with no trailing slash; `rate-limits.sh` arms
+#     only with `write` after it or `CLAUDE_CONFIG_DIR` before it, so a plain
+#     `rate-limits.sh read` arms nothing. For the protected folder the command
+#     must name `.gaia/local/protected` followed by a slash, a delimiter or the end of
 #     the command: a path segment that merely starts with `protected` (a
 #     sibling such as `.gaia/local/protected-notes.md`) does not arm it. The
 #     command is read with its quotes grouped (single and double quotes, a

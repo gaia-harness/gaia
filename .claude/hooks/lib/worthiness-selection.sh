@@ -146,7 +146,7 @@ worthiness_selection_walk() {
     # Run from the tree for the reason above: the helper reads the file at the
     # repo-relative path. Exit 7 (a story play it cannot follow) and exit 8 (an
     # old-format story file) refuse, because skipping would let an unreviewable
-    # test through. Every other non-zero is a mid-edit parse error, skipped.
+    # test through. Any other non-zero, such as a mid-edit parse error, is skipped.
     extractor_error_file=$(mktemp "${TMPDIR:-/tmp}/worthiness-extractor-XXXXXX") || extractor_error_file=/dev/null
     extractor_status=0
     current_ndjson=$( cd "$tree_root" && test_signals_signals "$relative_path" 2>"$extractor_error_file" ) || extractor_status=$?

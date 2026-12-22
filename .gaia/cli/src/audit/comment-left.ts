@@ -211,7 +211,7 @@ export const keptSecurityLines = (summary: AuditSummary): string[] => {
 /**
  * The whole list, spans last but for the closing lines: the residue tally reads
  * each span from its last marker, so no model-written text may follow one.
- * `carried` holds the earlier run's deferred findings a narrow run kept.
+ * `carried` holds every finding a narrow run carried from an earlier run.
  * `counts` is what the sentence under the comment's heading reports.
  */
 export const leftSection = (

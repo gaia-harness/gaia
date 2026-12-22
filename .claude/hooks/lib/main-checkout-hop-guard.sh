@@ -54,11 +54,11 @@ hop_target() {
 # whose own value then lands in the slot the subcommand is read from; and
 # `gh pr checkout`, whose command word is not `git`.
 hop_moves_head() {
-  local target="$1" operand="" operand_count=0 argument skip_next=0 head_reference operand_reference
+  local target="$1" operand="" operand_count=0 argument head_reference operand_reference
   # The two subcommands spell their branch-creating flags differently, and the
   # difference is why they are read apart rather than together: `-c`/`-C` create
-  # a branch for `switch` and mean something else entirely for `checkout`, where
-  # `-C` is commit's reuse-message option. Past this point the operand analysis
+  # a branch for `switch`, while `checkout` has neither option and spells its own
+  # `-b`/`-B`. Past this point the operand analysis
   # is shared, so a switch naming the branch HEAD already holds reaches the same
   # no-op carve-out a checkout naming it does.
   case "$git_subcommand" in
@@ -79,12 +79,8 @@ hop_moves_head() {
       ;;
     *) return 1 ;;
   esac
-  # Redirections are not operands: `git checkout main 2>/dev/null` names one.
   for argument in ${git_args[@]+"${git_args[@]}"}; do
-    if [ "$skip_next" -eq 1 ]; then skip_next=0; continue; fi
     case "$argument" in
-      *'>' | *'<') skip_next=1; continue ;;
-      *[\<\>]*) continue ;;
       -*) [ "$argument" = - ] || continue ;;
     esac
     [ "$operand_count" -eq 0 ] && operand="$argument"

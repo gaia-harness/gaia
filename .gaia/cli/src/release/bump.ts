@@ -24,8 +24,8 @@
  * prints the new version on stdout.
  *
  * Major bumps are surfaced but never auto-applied: the CLI refuses
- * `--auto` for major with exit 1 and writes nothing, expecting the
- * maintainer-facing slash command to confirm before re-invoking.
+ * `--auto` for major with exit 1 and writes nothing. `/gaia-release` then
+ * writes the version files directly.
  */
 import type {SpawnSyncReturns} from 'node:child_process';
 import {existsSync, readFileSync} from 'node:fs';
@@ -242,10 +242,6 @@ type RunOptions = {
   cwd?: string;
   runner?: CommandRunner;
 };
-
-// Each `tryX` helper below owns one step's try/catch and structured-error
-// reporting, so `run` reads as a flat sequence of "did this step succeed?"
-// checks instead of nested try/catch blocks.
 
 const tryReadPackageJsonOrReport = (
   cwd: string

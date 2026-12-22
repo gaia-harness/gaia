@@ -1,8 +1,3 @@
-/**
- * Everything the audit writes outside its own folder: the verdict record, the
- * summary comment, the build-cost block in the PR body, the GAIA-Audit
- * status, and the park.
- */
 import path from 'node:path';
 import {numberStopping, writeStopping} from './accept.js';
 import {replaceBuildCost} from './build-cost.js';

@@ -144,12 +144,12 @@ if ! type gaia_reader_operands >/dev/null 2>&1 \
   || ! type gaia_reader_drop_data_heredoc_bodies >/dev/null 2>&1 \
   || ! type is_dotenv_path >/dev/null 2>&1 \
   || ! type is_secret_path >/dev/null 2>&1; then
-  # A guard that cannot load its own grammar must not report clean, and only a
-  # structured deny achieves that. A non-zero exit other than 2 is a NON-BLOCKING
-  # error in the PreToolUse contract (`wiki/concepts/Claude Hooks.md`): the tool
+  # A guard that cannot load its own grammar must not report clean, and only
+  # exit 2 or a structured deny achieves that. Under this hook's registration any
+  # other non-zero exit is NON-BLOCKING (`wiki/concepts/Claude Hooks.md`): the tool
   # call proceeds and the status is advisory, so an `exit 1` here would leave
   # every dotenv and secret read allowed with a stderr line as the only trace.
-  # The deny is emitted with printf rather than through deny() below, because
+  # The deny is emitted with a heredoc rather than through deny() below, because
   # deny() shells out to jq and this arm must hold even when the environment is
   # the reason the load failed. Denying every Read, Grep and Bash call is the
   # intended cost: a missing or unparseable library means this hook is not

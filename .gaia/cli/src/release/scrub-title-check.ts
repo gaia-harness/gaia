@@ -56,7 +56,7 @@ const addTitlesForExcludeLine = (
  * Distinct from `buildExcludedSlugSet`: titles are case-PRESERVED (bare prose is
  * matched case-sensitively) and the bare-directory basename is never
  * contributed. Reading from `cwd` is load-bearing: `release-exclude` excludes
- * itself, so a staging read yields an empty set and passes silently.
+ * itself, so the staging tree has no copy to read.
  */
 const buildExcludedTitleSet = (cwd: string): Set<string> => {
   const lines = parseExcludeLines(

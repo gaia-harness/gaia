@@ -70,6 +70,10 @@ subagent_git_own_tree_command() {
     [ -n "$segment" ] || continue
     [[ "$segment" =~ ^git[[:space:]] ]] || return 1
     parse_git_globals "$segment"
+    # A redirect ahead of the subcommand stands in its slot; one glued to its
+    # end is cut off.
+    case "$git_subcommand" in [\<\>0-9\{]*) return 1 ;; esac
+    git_subcommand="${git_subcommand%%[<>]*}"
     if subagent_git_segment_denied; then
       allowed=0
       for own_verb in ${GAIA_SUBAGENT_OWN_WORKTREE_GIT_SUBCOMMANDS[@]+"${GAIA_SUBAGENT_OWN_WORKTREE_GIT_SUBCOMMANDS[@]}"}; do

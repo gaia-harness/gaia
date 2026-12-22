@@ -50,6 +50,8 @@ In this repo, on a PR wholly out of audit scope, the CHANGELOG gate's merge-time
 
 ## 4. Dispatch the reviewer
 
+Any exit but 0 or 1 from either `pr-review-guard.sh` call below means its check did not run: stop `needs-human` with the printed line, and record no review.
+
 Each attempt runs in this order, and no `pr-review-record.sh` call runs between `snapshot` and `compare`, so the record's own writes never read as a change:
 
 1. Pre-clear the output path: `rm -f <scratchpad>/pr-review-<N>.json`.
@@ -149,7 +151,7 @@ Exit 0 ends the step. `check` also exits 0 when the audit driver's clean record 
 An unattended run follows every step above, minus printing to a human:
 
 - It records every disposition: a finding it does not fix it files or dismisses. The report's lines go into the run's final report.
-- Every `needs-human` stop on this page (a dirty tree, a guard change, an unreadable record, a not-run review, an unowned-path fix) parks instead of asking, before any question, with the printed line as the detail; for a security-class finding the detail is the report's redacted line:
+- Every `needs-human` stop on this page (a dirty tree, a guard change, a guard that did not run, an unreadable record, a not-run review, an unowned-path fix) parks instead of asking, before any question, with the printed line as the detail, any absolute local path cut from it because the park posts it on the pull request; for a security-class finding the detail is the report's redacted line:
 
 ```bash
 bash <RESOLVED_ROOT>/.gaia/scripts/autonomy-park.sh --reason question --pr <N> --detail "<the printed line>"

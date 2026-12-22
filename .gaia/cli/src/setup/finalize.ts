@@ -4,8 +4,8 @@
  * single canonical signal that the per-machine setup is done.
  *
  * Refuses if any required step is still pending, unless `--force` is
- * supplied (escape hatch for maintainers who initialized manually before
- * `/setup-gaia` existed).
+ * supplied; `/setup-gaia` re-runs with `--force` when this refuses, so a step
+ * skipped upstream never leaves `completed_at` unstamped.
  */
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';

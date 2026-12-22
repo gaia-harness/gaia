@@ -88,6 +88,16 @@ describe('priceCalls', () => {
       expected: {costUsd: 3, model: 'us.anthropic.claude-opus-5-5'},
       name: 'a model id without the claude- prefix: the CLI figure',
     },
+    {
+      call: callOf(3, {}),
+      expected: {costUsd: 3, model: 'opus'},
+      name: 'no usage reported: the CLI figure',
+    },
+    {
+      call: callOf(0, {}),
+      expected: {costUsd: 0, isMinimum: true, model: 'opus'},
+      name: 'no usage reported and no CLI figure: a minimum',
+    },
   ])('$name', ({call, expected}) => {
     // A priced call on each side shows one call's rows never reach another's.
     const neighbour = callOf(1, {'claude-opus-5-5': MILLION});
@@ -106,6 +116,14 @@ describe('priceCalls', () => {
 
     expect(price(effects, [call])).toEqual([
       {costUsd: 3, model: 'claude-haiku-4-5'},
+    ]);
+  });
+
+  test('when pricing fails and the CLI gave no figure the call is a minimum', () => {
+    const effects = fakeEffects({onRun: () => fail('no rates')});
+
+    expect(price(effects, [callOf(0, {'claude-opus-5-5': 100})])).toEqual([
+      {costUsd: 0, isMinimum: true, model: 'claude-opus-5-5'},
     ]);
   });
 

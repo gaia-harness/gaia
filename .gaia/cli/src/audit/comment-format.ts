@@ -127,8 +127,9 @@ const endsSentence = (text: string, index: number): boolean => {
 };
 
 /**
- * The first sentence of model-written text, never broken inside a code span.
- * Text with no sentence break is returned whole.
+ * The first sentence of model-written text. Backticks are paired one at a time
+ * and no break falls between a pair, so a break can still fall inside a code
+ * span with a longer fence. Text with no sentence break is returned whole.
  */
 export const firstSentence = (text: string): string => {
   const flat = text.replaceAll(/\s+/g, ' ').trim();

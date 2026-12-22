@@ -417,6 +417,39 @@ opener_pair() {
   assert_not_armed
 }
 
+# The body's owner decides whether the body is data; the matcher that can close
+# the substitution early reads every body alike. The opener after the
+# substitution sits in single quotes, so it arms only when the scan abstains.
+@test "a body that could close its substitution early makes the scan abstain, whoever reads the body" {
+  local owner opening closing body quoted_after="; echo '\$($MERGE_INVOCATION)'"
+  for owner in cat tee bash 'sort -u' ''; do
+    for opening in "echo \$(" "echo \$(echo \$("; do
+      closing=')'
+      [ "$opening" = "echo \$(" ] || closing='))'
+      # An unmatched paren, one hidden from balance by quotes, and an
+      # apostrophe the later quoted text can pair with.
+      for body in 'x )' "a '(' b )" "It's"; do
+        echo "abstains: owner=[$owner] opening=[$opening] body=[$body]"
+        arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "$opening$owner <<'EOF'$NEWLINE$body${NEWLINE}EOF$NEWLINE$closing$quoted_after"
+        assert_armed || return 1
+      done
+      # A nested substitution leaves the outer one's parens unbalanced at the
+      # body, so the scan abstains there unless the body opens a quote nothing
+      # later closes.
+      [ "$closing" = ')' ] || continue
+      # No paren, a balanced pair, and a quote nothing later closes.
+      for body in 'x' '(x)' 'a " b'; do
+        echo "scans: owner=[$owner] opening=[$opening] body=[$body]"
+        arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "$opening$owner <<'EOF'$NEWLINE$body${NEWLINE}EOF$NEWLINE$closing$quoted_after"
+        assert_not_armed || return 1
+      done
+    done
+  done
+  # Outside a substitution no paren in a body closes anything.
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "bash <<'EOF'${NEWLINE}x )${NEWLINE}EOF${NEWLINE}echo '\$($MERGE_INVOCATION)'"
+  assert_not_armed
+}
+
 @test "a hash after a subshell's closing parenthesis opens a comment the scan honours" {
   arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "(true)#it's${NEWLINE}x=\$(gh pr merge 1) # it's"
   assert_armed || return 1
@@ -843,7 +876,16 @@ opener_pair() {
   assert_suppressed 0 || return 1
   # No heredoc at all.
   arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "echo x && $MERGE_INVOCATION"
-  assert_suppressed 0
+  assert_suppressed 0 || return 1
+  # The data view differs, but a live opener decides through the liveness view,
+  # which equals the text.
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "cat > /tmp/f <<'EOF'$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF${NEWLINE}echo \$($MERGE_INVOCATION)"
+  assert_armed || return 1
+  assert_suppressed 0 || return 1
+  # The same with a dead opener ahead: the liveness view differs too.
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "cat > /tmp/f <<'EOF'$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF${NEWLINE}echo '\$(x)' \$($MERGE_INVOCATION)"
+  assert_armed || return 1
+  assert_suppressed 1
 }
 
 @test "the match array is empty when the tokenizer decides and when nothing arms" {
@@ -871,6 +913,35 @@ opener_pair() {
   assert_suppressed 0 || return 1
   assert_length_matches || return 1
   assert_kind sep
+}
+
+# The siblings are read from the walker, so a new one joins the loop.
+@test "a missing or unparseable walker sibling gives the identity view under nounset, never an abort" {
+  local sibling siblings state stage text="echo '\$($MERGE_INVOCATION)'"
+  siblings=$(sed -n 's|^ *\(if \)\{0,1\}\. "\$_gaia_va_walk_directory/\(verb-arming-[a-z-]*\.sh\)".*|\2|p' "$WALK")
+  [ "$(grep -c . <<<"$siblings")" -eq "$(grep -cF '"$_gaia_va_walk_directory/' "$WALK")" ] || return 1
+  [ -n "$siblings" ] || return 1
+  # Control: with every sibling there, the quoted opener is masked.
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "$text"
+  assert_not_armed || return 1
+  for sibling in $siblings; do
+    for state in missing unparseable; do
+      echo "case: $sibling $state"
+      stage="$BATS_TEST_TMPDIR/$state-${sibling%.sh}"
+      mkdir -p "$stage"
+      cp -R "$REPO_ROOT/.claude/hooks/lib" "$stage/lib"
+      if [ "$state" = missing ]; then rm "$stage/lib/$sibling"; else printf 'if then\n' >"$stage/lib/$sibling"; fi
+      run bash -c '
+        set -u
+        . "$1" || exit 9
+        if gaia_verb_armed "$2" "$3" "$4"; then verdict=armed; else verdict=not-armed; fi
+        [ "$GAIA_VERB_ARM_VIEW" = "$4" ] && view=identity || view=changed
+        printf "%s %s sup=%s\n" "$verdict" "$view" "$GAIA_VERB_ARM_SUPPRESSED"
+      ' _ "$stage/lib/verb-arming.sh" "$MERGE_FRAGMENT" "$MERGE_WORDS" "$text"
+      [ "$status" -eq 0 ] || return 1
+      [ "$output" = "armed identity sup=0" ] || { echo "got: $output"; return 1; }
+    done
+  done
 }
 
 @test "the walker is sourceable on its own under nounset and defaults the bound" {

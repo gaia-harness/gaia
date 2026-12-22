@@ -26,10 +26,10 @@ const createSymbolResolver = ({ts, sourceFile, sourceName}) => {
 // strict label is the worse failure; the default import of 'ky' under any name;
 // `<client>.create(...)`; `<client>.extend(...)`; a variable or parameter given a
 // client at its declaration or by a later assignment; a call on a function in
-// this file that returns a client; or an assignment, conditional, `??`, `||` or
-// `&&` that can yield one. A client that reaches the file any other way, such as
-// a property (`context.ky`) or an import from another module under another name,
-// is not seen.
+// this file, not an object or class method, that returns a client; or an
+// assignment, conditional, `??`, `||` or `&&` that can yield one. A client that
+// reaches the file any other way, such as a property (`context.ky`) or an import
+// from another module under another name, is not seen.
 export const createKyCalleeTest = ({ts, sourceFile, sourceName}) => {
   const symbolOf = createSymbolResolver({ts, sourceFile, sourceName});
   const clients = new Set();

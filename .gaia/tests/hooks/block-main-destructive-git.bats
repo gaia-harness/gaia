@@ -458,7 +458,7 @@ add_worktree() {
   done
 }
 
-# The setup sentinel suspends enforcement for the greenfield finalize commit and
+# The setup sentinel suspends enforcement for each setup or init commit and its
 # push, then resumes: a total standdown while fresh, restored once removed, and
 # self-healing when stale, because a leftover from a setup that crashed before
 # cleanup must NOT keep main-branch protection suspended.
@@ -739,6 +739,8 @@ degrade_staged_library() {
     'deny|keep_feature|||git reset --hard no-such-ref'
     'deny|keep_feature|||cd "$SOMEWHERE" && git reset --hard @HEAD@'
     'deny|main|||git reset --hard @HEAD@'
+    "deny|keep_feature|||git reset --hard ':/a>b'"
+    'deny|keep_feature|||git reset --hard HEAD~1>/dev/null'
   )
   for row in "${rows[@]}"; do
     echo "case: $row"
@@ -849,6 +851,220 @@ degrade_staged_library() {
     'deny|feature|||git symbolic-ref refs/heads/main refs/heads/feature'
     'deny|feature|||git symbolic-ref -d refs/heads/main'
     'deny|feature|||git config --comment get core.hooksPath /dev/null'
+  )
+  for row in "${rows[@]}"; do
+    echo "case: $row"
+    run_row "$row"
+  done
+}
+
+# Every rule reads the same words with a redirect beside them as without one,
+# however it is spelled: glued to the last word, apart, or beside another.
+# bats test_tags=protected
+@test "a redirect after a git command changes no rule's verdict" {
+  local redirect entry verdict branch command
+  local commands=(
+    'deny|main|git commit'
+    'deny|main|git push'
+    'deny|feature|git push origin main'
+    'deny|feature|git push --force origin main'
+    'deny|feature|git push origin feature:main'
+    'deny|feature|git branch -D main'
+    'deny|feature|git update-ref -d refs/heads/main'
+    'deny|feature|git symbolic-ref -d refs/heads/main'
+    'deny|feature|git prune'
+    'deny|feature|git clean -fdx'
+    'deny|feature|git config core.hooksPath /dev/null'
+    'deny|feature|git config core.hooksPath ""'
+    'allow|feature|git config core.hooksPath'
+    'allow|feature|git symbolic-ref refs/heads/main'
+    'allow|feature|git push origin feature'
+    'allow|feature|git reset --hard'
+    'allow|feature|git commit'
+  )
+  local redirects=(
+    '>/dev/null' ' > /dev/null' ' 2>/dev/null' ' 2> /dev/null'
+    '&>/dev/null' ' &>/dev/null' ' &> /dev/null' ' &>>/dev/null'
+    '>|/dev/null' ' >/dev/null 2>&1' '</dev/null' ' <&3'
+  )
+  for entry in "${commands[@]}"; do
+    verdict="${entry%%|*}"; entry="${entry#*|}"
+    branch="${entry%%|*}"; command="${entry#*|}"
+    for redirect in "${redirects[@]}"; do
+      echo "case: $command$redirect"
+      run_row "$verdict|$branch|||$command$redirect"
+    done
+  done
+}
+
+# bats test_tags=protected
+@test "a redirect is read as the shell reads it: its target and descriptor are no words, quoted text is" {
+  local row
+  local rows=(
+    'deny|feature|||git push > out.txt origin main'
+    'deny|feature|||git>out.txt push origin main'
+    'deny|feature|||git push origin main>out.txt --force'
+    'allow|feature|||git push origin feature > main'
+    'allow|feature|||git push --force origin feature > main'
+    'allow|feature|||git push origin feature 2> main'
+    'deny|feature|||git config core.hooksPath 1&>/dev/null'
+    'allow|feature|||git config core.hooksPath 1>/dev/null'
+    'deny|feature|||git config core.hooksPath "1">/dev/null'
+    'deny|feature|||git config core.hooksPath \1>/dev/null'
+    'deny|feature|||git config core.hooksPath "{out}">/dev/null'
+    'deny|feature|||git config core.hooksPath "">/dev/null'
+    'deny|feature|||git config core.hooksPath ">x"'
+    'deny|feature|||git config core.hooksPath \>x'
+    'deny|feature|||git push origin feature ">" main'
+    'deny|feature|||git 2>/dev/null push origin main'
+    'deny|feature|||git &>/dev/null push origin main'
+    'deny|feature|||git symbolic-ref -m>out.txt reason refs/heads/main refs/heads/feature'
+  )
+  for row in "${rows[@]}"; do
+    echo "case: $row"
+    run_row "$row"
+  done
+}
+
+# The shells disagree on these words, so no one reading of them is safe: a
+# command that would pass under one reading is refused under both.
+# bats test_tags=protected
+@test "a word one shell reads as a redirect's descriptor and another as an argument is refused" {
+  local word
+  for word in '10>' '1&>' '{out}>' '{list[0]}>' '{out}&>'; do
+    echo "case: $word"
+    run_row "deny|feature|||git $word/dev/null push origin main"
+    run_row "deny|feature|||git config core.hooksPath $word/dev/null"
+    run_row "deny|feature|||git log $word/dev/null"
+    grep -qF 'Put a space before the redirect' <<<"$output"
+  done
+  # Config git runs as a command runs in any repository, so the refusal does too.
+  git init --quiet "$BATS_TEST_TMPDIR/other"
+  run_row "deny|feature|||git -C $BATS_TEST_TMPDIR/other {out}>/dev/null -c core.sshCommand=evil fetch"
+  run_row "deny|feature|||git -C $BATS_TEST_TMPDIR/other 10>/dev/null config core.sshCommand evil"
+  run_row 'allow|feature|||git add {a.txt,b.txt}>/dev/null'
+  run_row 'allow|feature|||git log -n 10 >/dev/null'
+  run_row 'allow|feature|||git log -10>/dev/null'
+  run_row 'allow|feature|||git show HEAD~1&>/dev/null'
+  run_row 'allow|feature|||git show stash@{1}&>/dev/null'
+  run_row 'allow|feature|||git log --grep "10> {out}>"'
+}
+
+# git runs an unambiguous prefix as the full option, and a complete option as
+# itself even when a longer one starts with it (`switch --force`).
+# bats test_tags=protected
+@test "a long option is read as git reads it, for each command that moves or deletes a branch" {
+  local row
+  local rows=(
+    'deny|feature|||git symbolic-ref -d refs/heads/main'
+    'deny|feature|||git symbolic-ref -d refs/heads/master'
+    'deny|feature|||git symbolic-ref -qd refs/heads/main'
+    'deny|feature|||git symbolic-ref --delete refs/heads/main'
+    'deny|feature|||git symbolic-ref --del refs/heads/main'
+    'deny|feature|||git symbolic-ref --d refs/heads/main'
+    # git rejects `--delete=<value>` (the option takes none), so there is no row.
+    'deny|feature|||git symbolic-ref --de refs/heads/main'
+    'deny|feature|||git symbolic-ref --dele refs/heads/main'
+    'deny|feature|||git symbolic-ref --delet refs/heads/main'
+    'deny|feature|||git symbolic-ref --del refs/heads/master'
+    'allow|feature|||git symbolic-ref --del refs/remotes/origin/HEAD'
+    'allow|feature|||git symbolic-ref -d refs/remotes/origin/HEAD'
+    'allow|feature|||git symbolic-ref refs/heads/main'
+    'allow|feature|||git symbolic-ref --short refs/heads/main'
+    'allow|feature|||git symbolic-ref -mdelete refs/heads/feature refs/heads/main'
+    'deny|feature|||git symbolic-ref -m reason refs/heads/main refs/heads/feature'
+    'deny|feature|||git symbolic-ref -m reason refs/heads/master refs/heads/feature'
+    'deny|feature|||git symbolic-ref -qm reason refs/heads/main refs/heads/feature'
+    'deny|feature|||git symbolic-ref -mreason refs/heads/main refs/heads/feature'
+    'deny|feature|||git symbolic-ref -qqm reason refs/heads/main refs/heads/feature'
+    'deny|feature|||git symbolic-ref -qqd refs/heads/main'
+    'deny|feature|||git symbolic-ref refs/heads/main -m reason refs/heads/feature'
+    'allow|feature|||git symbolic-ref -m reason refs/heads/feature refs/heads/main'
+    'allow|feature|||git symbolic-ref -m main refs/heads/feature refs/heads/main'
+    'allow|feature|||git symbolic-ref HEAD'
+    'allow|feature|||git symbolic-ref refs/heads/main 2>/dev/null'
+    'allow|feature|||git symbolic-ref refs/heads/main 2> /dev/null'
+    'allow|feature|||git symbolic-ref refs/heads/main >out.txt'
+    'allow|feature|||git symbolic-ref refs/heads/main > out.txt'
+    'allow|feature|||git symbolic-ref refs/heads/main >> out.txt'
+    'allow|feature|||git symbolic-ref refs/heads/main &>out.txt'
+    'allow|feature|||git symbolic-ref refs/heads/main 2>&1'
+    'allow|feature|||git symbolic-ref refs/heads/main >out.txt 2>&1'
+    'allow|feature|||git symbolic-ref refs/heads/main>out.txt'
+    'allow|feature|||git symbolic-ref 2>/dev/null refs/heads/main'
+    'allow|feature|||git symbolic-ref 2> /dev/null refs/heads/main'
+    'allow|feature|||git symbolic-ref HEAD refs/heads/main 2>/dev/null'
+    'deny|feature|||git symbolic-ref refs/heads/main refs/heads/feature 2>/dev/null'
+    'deny|feature|||git symbolic-ref refs/heads/main refs/heads/feature > out.txt'
+    'deny|feature|||git symbolic-ref refs/heads/main refs/heads/feature 2>&1'
+    'deny|feature|||git symbolic-ref refs/heads/main refs/heads/feature>out.txt'
+    'deny|feature|||git symbolic-ref refs/heads/main 2>/dev/null refs/heads/feature'
+    'deny|feature|||git symbolic-ref refs/heads/main 2> /dev/null refs/heads/feature'
+    'deny|feature|||git symbolic-ref refs/heads/main>out.txt refs/heads/feature'
+    'deny|feature|||git symbolic-ref refs/heads/main 2>&1 refs/heads/feature'
+    'deny|feature|||git symbolic-ref refs/heads/main >&2 refs/heads/feature'
+    'deny|feature|||git symbolic-ref refs/heads/main >| out.txt refs/heads/feature'
+    'deny|feature|||git symbolic-ref refs/heads/main &>out.txt refs/heads/feature'
+    'deny|feature|||git symbolic-ref refs/heads/main <&3 refs/heads/feature'
+    'deny|feature|||2>&1 git symbolic-ref -d refs/heads/main'
+    'deny|feature|||git symbolic-ref 2>&1 -d refs/heads/main'
+    'deny|feature|||git symbolic-ref HEAD 2>&1 && git symbolic-ref -d refs/heads/main'
+    'deny|feature|||git symbolic-ref HEAD 2>&1& git symbolic-ref -d refs/heads/main'
+    'allow|feature|||git symbolic-ref refs/heads/main >&2'
+    'allow|feature|||git symbolic-ref refs/heads/main 2>&1 && echo refs/heads/feature'
+    'deny|feature|||git symbolic-ref 2>/dev/null refs/heads/main refs/heads/feature'
+    'deny|feature|||git symbolic-ref > out.txt refs/heads/main refs/heads/feature'
+    'deny|feature|||git symbolic-ref -m reason refs/heads/main refs/heads/feature 2>/dev/null'
+    'deny|feature|||git symbolic-ref -d refs/heads/main 2>/dev/null'
+    'deny|feature|||git symbolic-ref -d refs/heads/main > out.txt'
+    'deny|feature|||git symbolic-ref -d refs/heads/main 2>&1'
+    'deny|feature|||git symbolic-ref -d refs/heads/main>out.txt'
+    'deny|feature|||git symbolic-ref --delete>out.txt refs/heads/main'
+    'deny|feature|||git symbolic-ref > out.txt -d refs/heads/main'
+    'deny|feature|||git switch --force-create main'
+    'deny|feature|||git switch --force-c main'
+    'deny|feature|||git switch --force- main'
+    'deny|feature|||git switch --force-create=main'
+    'deny|feature|||git switch --force --force-create main'
+    'allow|feature|||git switch --force main'
+    'allow|feature|||git switch -f main'
+    'allow|feature|||git switch --discard-changes main'
+    'allow|feature|||git switch --force-create feature-two main'
+    'allow|feature|||git checkout --force main'
+    'deny|feature|||git checkout --force -B main'
+    'deny|feature|||git branch --force main HEAD'
+    'deny|feature|||git branch --forc main HEAD'
+    'deny|feature|||git branch --delete main'
+    'deny|feature|||git branch --del main'
+    'allow|feature|||git branch --force feature-two main~0'
+    # git rejects an ambiguous prefix; on switch and branch the guard denies one
+    # anyway, the safe direction.
+    'deny|feature|||git switch --f main'
+    'deny|feature|||git switch --fo main'
+    'deny|feature|||git switch --for main'
+    'deny|feature|||git switch --forc main'
+    'deny|feature|||git switch --force-cr main'
+    'deny|feature|||git switch --force-cre main'
+    'deny|feature|||git switch --force-crea main'
+    'deny|feature|||git switch --force-creat main'
+    'allow|feature|||git checkout --f main'
+    'allow|feature|||git checkout --fo main'
+    'allow|feature|||git checkout --for main'
+    'allow|feature|||git checkout --forc main'
+    'deny|feature|||git branch --f main HEAD'
+    'deny|feature|||git branch --fo main HEAD'
+    'deny|feature|||git branch --for main HEAD'
+    'deny|feature|||git branch --d main'
+    'deny|feature|||git branch --de main'
+    'deny|feature|||git branch --dele main'
+    'deny|feature|||git branch --delet main'
+    'deny|feature|||git branch --move main old-main'
+    'deny|feature|||git branch --m main old-main'
+    'deny|feature|||git branch --mo main old-main'
+    'deny|feature|||git branch --copy main old-main'
+    'deny|feature|||git branch --c main old-main'
+    'deny|feature|||git branch --co main old-main'
+    'deny|feature|||git branch --cop main old-main'
   )
   for row in "${rows[@]}"; do
     echo "case: $row"

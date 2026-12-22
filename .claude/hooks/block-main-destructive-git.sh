@@ -6,7 +6,8 @@
 # drop, branch or clear of an entry another branch made
 # (lib/main-git-guard-stash.sh),
 # a `-c`, `--config-env` or `git config` write of a key git runs as a command
-# (lib/git-command-config.sh), and block a peer session moving the main
+# (lib/git-command-config.sh), any git command where the shells disagree on a
+# word glued to a redirect (`10>file`), and block a peer session moving the main
 # checkout's HEAD off a branch another session holds there with an open pull
 # request.
 #
@@ -35,15 +36,15 @@
 # after an env-var prefix), a real `git commit` / `git push` INVOCATION.
 # Command TEXT that merely contains the words (a grep pattern, an echo string,
 # a path, an argument to another program such as `grep -n -e git commit file`)
-# is not an invocation and never fires.
+# is not an invocation and does not fire, unless a separator or newline inside
+# the text puts `git` in command position (next paragraph).
 #
-# Two shapes of text are an exception, because the walk splits on separators
-# without modelling quoting. Text whose own segment begins with a `cd` this
-# guard cannot read, carrying a `git commit` or `git push` word after it; and
-# text whose own segment begins with the `git` word itself carrying a `-C`
-# this guard cannot read. Either reads as an invocation, and the ambiguity arm
-# makes it deny from any checkout. The branch-dir block below records what that
-# costs and what to do about it.
+# Text where a separator or newline puts `git` in command position is an
+# exception: the walk splits on separators without modelling quoting, so it reads
+# as an invocation. When a `cd` ahead of it, or its own `-C`, names a directory
+# this guard cannot read, the ambiguity arm also tests the main checkout's
+# branch, so it can be denied from a feature branch too. The branch-dir block
+# below records what that costs and what to do about it.
 #
 # Policy: wiki/concepts/Git Workflow.md; the hop guard enforces the main-checkout
 # precondition in wiki/concepts/PR Merge Workflow.md.
@@ -80,7 +81,7 @@ command=$GAIA_HOOK_COMMAND
 
 # Only act on git commands, short-circuit everything else. (Fast path only;
 # correctness comes from the command-position scan below.)
-[[ "$command" =~ (^|[[:space:]&;|()])git([[:space:]]|$) ]] || exit 0
+[[ "$command" =~ (^|[[:space:]&;|()])git([[:space:]\<\>]|$) ]] || exit 0
 
 # Segment helpers shared with the other git deny guard, loaded after the fast
 # path so a non-git call never pays for them. Same errexit bracket and
@@ -135,7 +136,8 @@ set +e
 [ -n "$_hook_root" ] && [ -f "$_repo_scope_library" ] && . "$_repo_scope_library" 2>/dev/null
 set -e
 #
-# A verdict for the commit and push rules only, never for the hop guard below.
+# This verdict stands down every rule below except the command-config rule and
+# the hop guard.
 # The helper answers "same repository", and every linked worktree of THIS
 # repository is the same repository. The hop guard asks a narrower question,
 # whether the target is the main checkout itself, so it makes its own test.
@@ -168,18 +170,19 @@ if command -v gaia_resolve_main_root >/dev/null 2>&1; then
 fi
 [ -n "$main_root" ] || main_root="$PWD"
 
-# Setup standdown: /setup-gaia lands GAIA's own known-safe setup commits
-# directly on main (the CODEOWNERS owner, the isolation policy, the recorded
-# setup decisions), and /gaia-init lands its init output the same way before
-# any remote exists. Each creates
-# this machine-local sentinel around that single commit (and push) and
-# removes it right after, suspending the PR-only policy only for that window.
+# Setup standdown: on a new repo or an existing one, /setup-gaia lands its own
+# configuration commits directly on main (the CODEOWNERS owner, the isolation
+# policy, the recorded setup decisions), with no code in them to audit, and
+# /gaia-init lands its init output the same way before any remote exists. Each
+# creates this machine-local sentinel around each such commit (and its push, if
+# any) and removes it right after, suspending the PR-only policy only for that
+# window.
 # The sentinel lives in .gaia/local/ (gitignored), so it never rides along in a
 # teammate's clone: a fresh checkout always has this hook fully enforcing. The
 # resting state is ON; this is the one explicit, temporary exception.
 #
 # Self-healing freshness bound: the sentinel is honored only while its mtime is
-# within the last 10 minutes. The finalize commit+push completes in seconds, so
+# within the last 10 minutes. Each such commit and push completes in seconds, so
 # a live setup is always inside that window; a sentinel a crashed or killed
 # setup left behind goes stale on its own and enforcement resumes WITHOUT
 # waiting for a /setup-gaia re-run to remove it. `find` returning empty (stale,
@@ -253,7 +256,8 @@ fi
 # line breaks so every line begins at a command word; leading env-var
 # assignments are stripped to expose it. The commit/push rules act only on
 # segments whose command word is `git`, so `git commit` / `git push` appearing
-# as TEXT in another program's arguments never trips the gate.
+# as TEXT in another program's arguments does not trip the gate, bar the
+# exception the header states.
 # The directory a `cd` moves into governs every segment after it, so it is
 # tracked as the walk goes rather than resolved once for the whole command. A
 # command-wide value could not be replaced by a later `cd`, so a command that
@@ -295,6 +299,13 @@ if command_has_unquoted_group "$command"; then cd_tracking=0; fi
 walk_reset="__gaia_walk_reset_${$}_${RANDOM}__"
 collapsed=$(gaia_collapsed_substitutions "$command")
 
+# The `&` or `|` of a redirect (`2>&1`, `>|`, `&>`) ends no command, so it goes
+# before the cut: a word written after the redirect would otherwise go unread.
+# A digit before `&>` is an argument to bash and a descriptor to zsh, so it is
+# doubled into a number the word parser reports as ambiguous (`11>file`). The
+# parser drops every other redirect.
+# shellcheck disable=SC2034  # read by split_git_words in lib/main-git-guard-parse.sh
+git_words_drop_redirects=1
 while IFS= read -r segment; do
   if [ "$segment" = "$walk_reset" ]; then
     lead_cd=""
@@ -340,9 +351,12 @@ while IFS= read -r segment; do
     continue
   fi
 
-  [[ "$segment_command" =~ ^git([[:space:]]|$) ]] || continue
+  [[ "$segment_command" =~ ^git([[:space:]\<\>]|$) ]] || continue
 
   parse_git_globals "$segment"
+  # Set by split_git_words. Neither reading is safe to judge alone, so this
+  # precedes every rule and skip.
+  [ "$git_words_ambiguous" -eq 0 ] || deny "This git command glues a number or a {name} to a redirect ('10>file', '1&>file', '{fd}>file'). Shells disagree on whether git receives that word, so this guard cannot tell what the command does. Put a space before the redirect if the word is an argument, or drop the word if it is a descriptor."
   # Config git runs as a command runs in any repository, so no skip below applies.
   command_config_rule_reason
   [ -z "$history_reason" ] || deny "$history_reason"
@@ -583,6 +597,6 @@ while IFS= read -r segment; do
 done < <({
   printf '%s\n' "$command"
   if [ -n "$collapsed" ]; then printf '%s\n%s\n' "$walk_reset" "$collapsed"; fi
-} | tr '|&;()' '\n')
+} | sed -E 's/(^|[[:space:]])([0-9])&>/\1\2\2>/g; s/([<>])&/\1/g; s/>\|/>/g; s/&>/>/g' | tr '|&;()' '\n')
 
 exit 0

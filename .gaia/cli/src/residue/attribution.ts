@@ -4,9 +4,7 @@
  * begins, and which dedup keys count.
  *
  * No I/O lives here: the caller supplies a body string and gets back the
- * attribution. The recognizer literals and the key grammar are injectable
- * values rather than inlined constants, so a test can mutate one predicate
- * without editing this module.
+ * attribution.
  *
  * # The three populations, and why they partition the units
  *

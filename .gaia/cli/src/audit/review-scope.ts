@@ -353,9 +353,8 @@ export const recheckFindings = (
 /**
  * Every non-security finding the run holds, settled ones included, with its id:
  * a fix review that re-reads the whole branch would otherwise raise each again
- * as new. A re-report by id reopens a settled finding only when it raises it to
- * Critical or Major, and never a PR body, protected, requirements-contradicted
- * or judge-refuted one.
+ * as new. `absorbReReport` (re-report.ts) decides what a re-report by id
+ * reopens.
  */
 export const heldRunFindings = (findings: readonly Finding[]): PriorFinding[] =>
   findings.filter((finding) => !finding.isSecurity).map(toRecordFinding);

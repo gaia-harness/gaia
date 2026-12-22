@@ -1,8 +1,8 @@
 /**
- * The story-file format predicate every reader shares (the test-signal
- * extractor, quick-classify and the migration command apply the same clauses
- * in the same order), decided from the source text alone and never by
- * resolving a path on disk.
+ * The story-file format predicate the test-signal extractor and the migration
+ * command share, with the same clauses in the same order, decided from the
+ * source text alone and never by resolving a path on disk. Quick-classify
+ * checks only the csf4 clauses, line by line.
  */
 import type {Node, SourceFile} from 'typescript';
 import {

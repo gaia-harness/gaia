@@ -6,7 +6,7 @@ Contents: Validate named numbers; Fix a specific issue (direct-number path); Fix
 
 ## Validate named numbers
 
-Runs for every `numbers` result of `## Argument parsing` in `debt.md`, one number or several, after the backlog read in `debt.md` and before anything else the named flow does: validate every named number before any step of either section below. So a run naming a closed number alongside a `footprint:unknown` or security-class member prints only the validation reasons.
+Runs for every `numbers` result of `## Argument parsing` in `debt.md` that `debt.md` routes to this file, one number or several, after the backlog read in `debt.md` and before anything else the named flow does: validate every named number before any step of either section below. So a run naming a closed number alongside a `footprint:unknown` or security-class member prints only the validation reasons.
 
 Look each number up in the ordered backlog already fetched. A number present there is open and `tech-debt`-labeled by construction, so only the label rows of the table below can apply to it, read from its emitted `labels`. For a number absent from the backlog, make exactly one targeted call:
 

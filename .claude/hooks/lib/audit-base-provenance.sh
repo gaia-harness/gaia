@@ -41,9 +41,8 @@
 # is decisive. A caller that infers decisiveness from the anchor reimplements
 # the predicate badly and can disagree with it.
 #
-# Why a sibling of audit-scope.sh rather than an addition to it: that file's
-# own header says it holds ownership classification alone and that mixing
-# concerns there is itself a bypass. Base provenance is a different question.
+# Why a sibling of audit-scope.sh rather than an addition to it: that file
+# classifies paths, and base provenance is a different question.
 # It lives under .claude/hooks/lib/ anyway, which is what gives it
 # gate-machinery classification for free (audit-machinery.sh's
 # AUDIT_MACHINERY_PATHS carries a .claude/hooks/lib/** prefix entry).
@@ -53,8 +52,8 @@
 #   prov="$(audit_resolve_base_provenance "$root" default-branch "$BASE_OVERRIDE")" || prov=""
 #   IFS=$'\t' read -r prov_trust prov_anchor prov_base <<< "$prov" || true
 #
-# An empty $prov leaves all three fields empty, which every consumer treats as
-# unresolvable and fails closed on.
+# An empty $prov leaves all three fields empty, which a consumer reads as
+# unresolvable; whether it then fails open or closed is that consumer's choice.
 #
 # No environment arm: this file reads no environment variable naming a base
 # branch, on any path. The merge gate refuses an environment-sourced base by

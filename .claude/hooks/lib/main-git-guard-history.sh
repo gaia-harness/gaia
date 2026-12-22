@@ -45,8 +45,10 @@ _history_is_main_ref() {
 
 # _history_option_is <argument> <--long...>: 0 when <argument>, any `=value`
 # dropped, is one of the long options or a prefix of one. git's option parser
-# runs an unambiguous prefix as the full option, and rejects an ambiguous one,
-# so a prefix match never denies a command git would run as something else.
+# runs an unambiguous prefix as the full option and rejects an ambiguous one.
+# It runs a complete option as itself even when a longer one starts with it, so
+# `--force` never counts as a prefix (`git switch` also has `--force-create`).
+# Among the options callers pass, only that one pair needs the exception.
 _history_option_is() {
   local option="${1%%=*}" long
   shift
@@ -55,6 +57,8 @@ _history_option_is() {
     *) return 1 ;;
   esac
   for long in "$@"; do
+    [ "$option" = "$long" ] && return 0
+    [ "$option" = --force ] && continue
     case "$long" in "$option"*) return 0 ;; esac
   done
   return 1
@@ -164,18 +168,32 @@ _history_update_ref_names_head() {
 # re-points main or master: `-d` or `--delete` with a main operand, or a main
 # name as the first operand when a target follows it. A read (`symbolic-ref
 # refs/heads/main`) and `symbolic-ref HEAD refs/heads/main` (a switch) pass.
+# The value of `-m <reason>` is never an operand.
 _history_symbolic_ref_writes_main() {
-  local argument operand_count=0 first=""
+  local argument skip_next=0 operand_count=0 first="" deletes=0 names_main=0 bundle
   for argument in ${git_args[@]+"${git_args[@]}"}; do
+    if [ "$skip_next" -eq 1 ]; then skip_next=0; continue; fi
     case "$argument" in
-      -d | --delete) _history_names_main && return 0 ;;
-      -*) ;;
+      --*) _history_option_is "$argument" --delete && deletes=1 ;;
+      -*)
+        # git accepts -q, the only other short flag, any number of times ahead
+        # of -d or -m. -m takes the rest of the word as its value, or the next
+        # word when none is left.
+        bundle="${argument#-}"
+        while [ "${bundle#q}" != "$bundle" ]; do bundle="${bundle#q}"; done
+        case "$bundle" in
+          d*) deletes=1 ;;
+          m) skip_next=1 ;;
+        esac
+        ;;
       *)
         operand_count=$((operand_count + 1))
         [ "$operand_count" -eq 1 ] && first="$argument"
+        _history_is_main_ref "$argument" && names_main=1
         ;;
     esac
   done
+  [ "$deletes" -eq 1 ] && [ "$names_main" -eq 1 ] && return 0
   [ "$operand_count" -ge 2 ] && _history_is_main_ref "$first"
 }
 

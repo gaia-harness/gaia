@@ -5,7 +5,7 @@
 # safe. Never `cd`.
 #
 # Trust rule it serves: content reachable from the PR's base branch tip was
-# already audited when it merged there, so the gate keys and reviews only the
+# already audited when it merged there, so the light router judges only the
 # branch's own patch, `merge_base(target, base tip)..target`. A catch-up merge
 # of the base moves the merge base with it and leaves that patch unchanged; an
 # edit made inside a merge commit (a conflict resolution, an evil merge) lands
@@ -47,10 +47,11 @@
 # git reads, so a hostile local config or a tracked `.gitattributes` cannot
 # change an identity. Attributes are neutralized with `attr.tree` set to the
 # empty tree. Its honest limit: git older than 2.43 ignores that key and
-# honors attributes, which can only turn a text path into a binary one; a
-# binary path is keyed on blob ids, which rotate on every content change, so
-# the residue over-rotates and never hides an edit. `$GIT_DIR/info/attributes`
-# is local operator state and is read on every git version.
+# honors attributes, which can turn a text path into a binary one or the
+# reverse. A path turned binary is keyed on blob ids, which rotate on every
+# content change, so it over-rotates and never hides an edit; a binary path a
+# `diff` attribute turns to text is keyed on its patch body.
+# `$GIT_DIR/info/attributes` is local operator state and is read on every git version.
 
 # Empty tree id: the attribute source that has no `.gitattributes` at all.
 _AUDIT_BRANCH_PATCH_EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904

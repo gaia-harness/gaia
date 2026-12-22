@@ -1,7 +1,8 @@
 /**
  * The migration's source-to-source repairs over what Storybook's
  * csf-factories codemod produces. Every function is pure (no filesystem, no
- * process) and takes the adopter package's own TypeScript module as `ts`.
+ * process). Where one takes a `ts`, it is the adopter package's own TypeScript
+ * module.
  */
 import type {Ts} from './ast.js';
 import type {StoryFormat} from './classify.js';

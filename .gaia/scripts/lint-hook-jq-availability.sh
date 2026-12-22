@@ -19,9 +19,9 @@
 # machine with no jq on PATH that read ends the script at status 127 before the
 # payload has been looked at, and the PreToolUse contract
 # (`wiki/concepts/Claude Hooks.md`) blocks only on exit 2 and treats every other
-# non-zero status as a NON-BLOCKING error. The tool call proceeds, with no
-# denial and no diagnostic the operator will see, so the whole fail-closed layer
-# goes silently inert while the advisory hooks correctly no-op.
+# non-zero status as a NON-BLOCKING error, unless the registration sets
+# `"onFailure": "block"`. The tool call proceeds, so every guard registered
+# without that key goes inert while the advisory hooks correctly no-op.
 #
 # The `|| exit 0` spelling is the same defect wearing a guard. A blocking hook
 # that stands down on a missing interpreter has decided the call is allowed
@@ -302,7 +302,7 @@ EOF
 
   if [ "$findings" -ne 0 ]; then
     printf '\n%s: a blocking PreToolUse hook that cannot read its payload must refuse, not\n' "$PROGRAM_NAME" >&2
-    printf 'stand down: exit 2 is the only status the contract reads as a block. Call\n' >&2
+    printf 'stand down: exit 2 is the only status that blocks under every registration. Call\n' >&2
     printf 'gaia_require_jq (.claude/hooks/lib/jq-availability.sh) right after the payload is\n' >&2
     printf 'read, passing the literals whose absence proves the call sits outside the hook\n' >&2
     printf 'remit when its matcher can reach the jq install itself.\n' >&2

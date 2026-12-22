@@ -13,7 +13,7 @@
  * Refuses, in every output mode, to produce a manifest while any file that
  * would newly ship lacks an explicit answer; see `manifest-answers.ts`.
  */
-import {existsSync, readFileSync} from 'node:fs';
+import {accessSync, constants, readFileSync, statSync} from 'node:fs';
 import path from 'node:path';
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
@@ -143,6 +143,55 @@ const resolveOutputTarget = (
   }
 
   return path.isAbsolute(outPath) ? outPath : path.join(cwd, outPath);
+};
+
+const isDirectory = (candidate: string): boolean => {
+  try {
+    return statSync(candidate).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+const isWritable = (directory: string): boolean => {
+  try {
+    accessSync(directory, constants.W_OK);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Why a manifest cannot be written to `target`, or undefined when it can. The
+ * parent must be writable because the write renames a temporary file into it.
+ */
+const findTargetProblem = (
+  target: string
+): undefined | {code: string; message: string} => {
+  const parent = path.dirname(target);
+
+  if (!isDirectory(parent)) {
+    return {
+      code: 'output_dir_missing',
+      message: `output directory does not exist or is not a directory: ${parent}`,
+    };
+  }
+
+  if (isDirectory(target)) {
+    return {
+      code: 'output_is_directory',
+      message: `output path is a directory, not a file: ${target}`,
+    };
+  }
+
+  return isWritable(parent) ? undefined : (
+      {
+        code: 'output_dir_not_writable',
+        message: `output directory is not writable: ${parent}`,
+      }
+    );
 };
 
 const tryWriteManifestOrReport = (
@@ -335,12 +384,11 @@ export const run = (
 
   // Checked before either write, so a bad `--out` can't leave a withhold
   // banked in the boundary file with no manifest to match it.
-  if (target !== undefined && !existsSync(path.dirname(target))) {
-    structuredError({
-      code: 'output_dir_missing',
-      message: `output directory does not exist: ${path.dirname(target)}`,
-      subcommand: 'release manifest',
-    });
+  const targetProblem =
+    target === undefined ? undefined : findTargetProblem(target);
+
+  if (targetProblem !== undefined) {
+    structuredError({...targetProblem, subcommand: 'release manifest'});
 
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }

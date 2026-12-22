@@ -5,8 +5,8 @@
  * decline under `.gaia/codify-declines/` in the checked-out tree, so the
  * decline reaches teammates through the pull request that carries it. `list`
  * prints the committed files and the legacy per-clone ledger side by side,
- * and `lapsed` names the committed files past the tally window, which a
- * codify pull request may delete. The `snapshot` verbs dispatch to
+ * and `lapsed` names the lapsed committed files, which a codify pull request
+ * may delete. The `snapshot` verbs dispatch to
  * `snapshot.ts`.
  *
  * Suppression itself is decided in `decline-suppression.ts`; this file never
@@ -41,7 +41,7 @@ const HELP_TEXT = `Usage: gaia codify-ledger <subcommand> [args]
 
   lapsed
     Print the repo-relative path of each committed decline older than the
-    tally window, one per line.
+    tally window or dated more than a day ahead, one per line.
 
   snapshot record [args]
     Dispatches to the review-snapshot verb. See

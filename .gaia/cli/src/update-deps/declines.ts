@@ -244,8 +244,8 @@ export const isSuppressed = (args: DeclineQueryArgs): boolean =>
  * upgrades (`current !== latest`). Companion-group sibling expansion can pull
  * an already-current package into a wave; those no-ops are excluded so the
  * count means "packages that will actually move", matching the statusline.
- * Wave A rows share a `group` and collapse into one entry; each Wave B group is
- * already one entry. A group id appears in exactly one wave, so merging is safe.
+ * Everything with one `group` id collapses into one entry. The app and the CLI
+ * workspace member are routed separately, so one id can be in both waves.
  * A group with no genuine upgrade does not appear.
  */
 export const collectOutstandingGroups = (

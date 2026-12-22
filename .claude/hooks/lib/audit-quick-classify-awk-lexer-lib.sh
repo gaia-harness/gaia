@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # audit-quick-classify-awk-lexer-lib.sh: the first fragment of the quick
-# classifier's awk line program: trim, load and the TSX lexer. Sourced by
-# audit-quick-classify-lib.sh; holds only awk text, and the lines stage joins
+# classifier's awk line program: trim, load and the TSX lexer's segment and
+# frame helpers. Sourced by audit-quick-classify-lib.sh; holds only awk text, and the lines stage joins
 # the fragments, in order, into the one program.
 # shellcheck disable=SC2034
 IFS= read -r -d '' _QUICK_AWK_LEXER <<'AWK' || true

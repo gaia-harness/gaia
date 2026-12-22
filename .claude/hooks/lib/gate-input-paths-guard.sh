@@ -11,10 +11,10 @@
 #
 # Bash 3.2 compatible.
 
-DENY_STATE_MESSAGE="BLOCKED: block-audit-loop-write.sh: <main>/.gaia/local/protected/audit-loop/ sits in the protected folder, which only hooks or a human write, by hand from a terminal outside Claude Code. Claude never writes, edits, moves or deletes it."
+DENY_STATE_MESSAGE="BLOCKED: block-audit-loop-write.sh: <main>/.gaia/local/protected/audit-loop/ sits in the protected folder, which only GAIA's own hooks, scripts and audit driver or a human write, the human by hand from a terminal outside Claude Code. Claude never writes, edits, moves or deletes it."
 DENY_CONTEXT_MESSAGE="BLOCKED: block-audit-loop-write.sh: the context readings (<main>/.gaia/local/cache/shared/context/) are written by the statusline on each render, and the context checkpoint trusts them. Claude never writes, edits, moves or deletes them."
 DENY_OVERRIDE_MESSAGE="BLOCKED: block-audit-loop-write.sh: <main>/.gaia/local/protected/checkpoint-override.json is the per-machine context checkpoint override, and only a human edits the override, by hand from outside Claude Code. Claude never creates, writes, edits, moves or deletes it. GAIA's writable per-machine opt-ins live in <main>/.gaia/local/settings.json, which this guard does not cover."
-DENY_FOLDER_MESSAGE="BLOCKED: block-audit-loop-write.sh: <main>/.gaia/local/protected/ holds state GAIA's gates trust, and only hooks or a human write <main>/.gaia/local/protected/, by hand from a terminal outside Claude Code. Claude never creates, writes, edits, moves or deletes anything in it."
+DENY_FOLDER_MESSAGE="BLOCKED: block-audit-loop-write.sh: <main>/.gaia/local/protected/ holds state GAIA's gates trust, and only GAIA's own hooks, scripts and audit driver or a human write <main>/.gaia/local/protected/, the human by hand from a terminal outside Claude Code. Claude never creates, writes, edits, moves or deletes anything in it."
 
 # protected_class <path> <folder>: print the class a path inside, or equal to,
 # the protected folder names. The audit-loop directory and the exact

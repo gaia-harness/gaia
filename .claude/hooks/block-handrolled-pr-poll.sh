@@ -186,7 +186,7 @@ if [[ "$tail_after_loop" =~ $CHECKS_RE ]] || [[ "$tail_after_loop" =~ $VIEW_STAT
   cat >&2 <<'EOF'
 BLOCKED: this looks like a hand-rolled pull-request merge wait that never reads `mergeable`.
 
-A loop that never reads `mergeable` cannot tell when the merge has become impossible. When `origin/main` lands a conflicting change, `mergeable` turns `CONFLICTING`, the queued `--auto` merge never lands, and the loop has no exit condition left that can fire. It spins until a human notices, and the in-flight required checks are spent either way.
+A loop that never reads `mergeable` cannot tell when the merge has become impossible. When `origin/main` lands a conflicting change, `mergeable` turns `CONFLICTING`, the queued `--auto` merge never lands, and the loop spins until a human notices; the in-flight required checks are spent either way.
 
 Use the shipped wait, which exits on every state that means the merge will never land:
 
@@ -196,7 +196,7 @@ It prints one verdict token and exits 0 MERGED (or GREEN with --until-green) / 3
 
 If you genuinely need your own loop, read `mergeable` in it and this guard stands down.
 
-If the loop and the `gh pr` read have nothing to do with each other, run them as two commands instead of one: this guard reads the text following the first loop keyword, so a one-shot read sharing a call with an unrelated loop reads as that loop's own. Splitting the call is the repair there; neither remedy above fits a command that holds no poll.
+If the loop and the `gh pr` read are unrelated, run them as two commands: this guard reads the text following the first loop keyword, so it takes a one-shot read there as the loop's own. Neither remedy above fits a command that holds no poll.
 EOF
   exit 2
 fi

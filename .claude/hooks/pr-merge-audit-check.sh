@@ -20,10 +20,10 @@
 # (pr-merge-audit-check-unattended.sh).
 #
 #   1. Fork refusal. A cross-repository pull request is denied outright, before
-#      anything the acting tree carries is read or run: once a fork head is
-#      checked out, that tree is the fork's. When gh cannot say whether the
-#      pull request is a fork, the gate denies as well
-#      (.claude/hooks/lib/cross-repo-refusal.sh).
+#      the checks below: once a fork head is checked out, the acting tree is the
+#      fork's. This hook and the libraries it loads have already run by then.
+#      When gh cannot say whether the pull request is a fork, the gate denies as
+#      well (.claude/hooks/lib/cross-repo-refusal.sh).
 #
 #   2. Out-of-scope bypass: the label resolver
 #      (.gaia/scripts/resolve-audit-members.sh) gives the diff no label, and
@@ -135,7 +135,7 @@ if [ -n "$_hook_library_directory" ] && [ -f "$_hook_library_directory/verb-armi
   fi
 fi
 if [ "$_verb_arming_ok" -ne 1 ]; then
-  jq -n --arg reason "PR merge gate: cannot load the shared verb-arming decision (.claude/hooks/lib/verb-arming.sh must exist, be readable, and define gaia_verb_armed). This check runs before the gate knows whether the tool call is a gh pr merge at all, so it denies every Bash tool call rather than merge attempts alone. Restore .claude/hooks/lib/verb-arming.sh (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry." '{
+  jq -n --arg reason "PR merge gate: cannot load the shared verb-arming decision (.claude/hooks/lib/verb-arming.sh must exist, be readable, and define gaia_verb_armed). This check runs before the gate knows whether the call is a gh pr merge, so it denies every Bash tool call. Restore .claude/hooks/lib/verb-arming.sh (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry." '{
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",

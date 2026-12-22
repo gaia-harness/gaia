@@ -3,7 +3,6 @@ import type {SpawnSyncReturns} from 'node:child_process';
 export const UNEXPECTED_EXIT = 2;
 
 export type Step = {
-  /** When `true`, a non-zero exit is acceptable (fall through). */
   allowFailure?: boolean;
   args: readonly string[];
   command: string;

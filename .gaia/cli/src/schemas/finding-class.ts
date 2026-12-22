@@ -133,9 +133,8 @@ export type HolisticFindingClass = (typeof HOLISTIC_FINDING_CLASSES)[number];
 export const OUT_OF_SCOPE_FALLBACK_FINDING_CLASS = 'holistic/unclassified';
 
 /**
- * Closed-vocabulary members for the rule bucket. Seeded from the line-level
- * rule surfaces the specialist subagents enforce (react-code skill, typescript
- * skill, the thin-route rule). Small and defensible by design.
+ * Closed-vocabulary members for the rule bucket: line-level defects in React,
+ * TypeScript and route code. Small and defensible by design.
  */
 export const RULE_FINDING_CLASSES = [
   'rule/use-effect-derived-state',

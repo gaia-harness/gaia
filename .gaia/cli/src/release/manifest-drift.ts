@@ -23,10 +23,6 @@ export type ManifestDrift = {
   versionDrift: undefined | {actual: string; expected: string};
 };
 
-// `Record<string, T>` indexing types as `T`, never `undefined`, without
-// `noUncheckedIndexedAccess`, but a file present on one side of the diff
-// genuinely may be absent on the other, so this local widening keeps that
-// runtime possibility honest instead of narrowing a real "missing" case away.
 const lookupClass = (
   files: Record<string, ManifestClass>,
   file: string

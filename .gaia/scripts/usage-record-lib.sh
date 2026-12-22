@@ -14,7 +14,8 @@
 # Exit codes. record: 0 recorded; 1 refused (no session id, no unclaimed start,
 # already recorded, ledger lock timed out, no ledger mutex, directory or scratch
 # directory, link rows not built: nothing written; or an append failure, where
-# the close row may be partly written); 2 usage error
+# usage.jsonl or links.jsonl may hold some of the run's rows, the last possibly
+# cut short); 2 usage error
 # (bad ref, unknown flag, missing or disallowed --workflow, --pr or --issue on a
 # non-command ref, jq absent, unreadable ledger). A non-zero exit prints one
 # stderr line and no Cost line. represented: 0 a close with that ref and
@@ -377,7 +378,8 @@ _record_run() {
     4) _error "this run is already recorded; nothing was written, if it was missed rerun: $hint"; return 1 ;;
     75) _error "ledger lock timed out; nothing was written, rerun: bash .gaia/scripts/usage.sh record $REF --workflow $WORKFLOW${START_ISO:+ --start $START_ISO}"; return 1 ;;
     6) _error "could not read the usage ledger; nothing was written"; return 2 ;;
-    *) _error "could not append to the usage ledger; check the close row before rerunning"; return 1 ;;
+    1) _error "could not set up the usage ledger; nothing was written"; return 1 ;;
+    *) _error "could not append to usage.jsonl or links.jsonl; either may hold some rows of this run ($RUN_REF), the last possibly cut short: check both before rerunning"; return 1 ;;
   esac
   [ "$QUIET" = 1 ] || _record_print_cost "$NOW"
 }

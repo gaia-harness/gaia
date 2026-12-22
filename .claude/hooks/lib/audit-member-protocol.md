@@ -6,7 +6,7 @@ The severity tiers and the holistic finding classes a review finding is written 
 
 The three tiers mean:
 
-- **Critical:** wrong, or will produce broken work; must be fixed before the gate.
+- **Critical:** wrong, or will produce broken work; must be fixed before the gate, unless a person accepts it as by design.
 - **Major:** a significant gap or defect; fix, or a human decides (acknowledge).
 - **Minor:** real but small; never ignorable.
 
@@ -14,7 +14,7 @@ There is no tier below Minor: what is worth reporting is Minor, and what is not 
 
 ## Holistic class assignment
 
-The holistic classes name language-neutral root causes, and each is assigned from the finding alone. When a finding matches none of them unambiguously, `holistic/unclassified` is the correct record and a nearby class is not; a finding matching two of them with no tie-break below separating that pair takes the same record. Free-text or invented classes are never assigned: the tally counts them as `holistic/unclassified`, so the class is lost. A project class goes in `.gaia/finding-classes.json` before anyone assigns it.
+The holistic classes name language-neutral root causes, and each is assigned from the finding alone. Record `holistic/unclassified`, never a nearby class, when a finding matches none of them unambiguously, or matches two that no tie-break below separates. Free-text or invented classes are never assigned: the tally counts them as `holistic/unclassified`, so the class is lost. A project class goes in `.gaia/finding-classes.json` before anyone assigns it.
 
 <!-- gaia:maintainer-only:start -->
 The machine-checked vocabulary is `HOLISTIC_FINDING_CLASSES` in `.gaia/cli/src/schemas/finding-class.ts`; a parity test holds the list below to it, as sets.

@@ -207,9 +207,10 @@ state_root_search() {
   [ "$resolved" = "$state_root" ]
 }
 
-# resolve_main_root: set main_root from the shared resolver, once, for
-# state_root_search only, so the Read, Bash and Monitor arms never pay for it. A
-# checkout that cannot resolve one leaves that arm off and keeps the text arms.
+# resolve_main_root: set main_root from the shared resolver, once, on the first
+# directory comparison that needs it, so a call that makes none does not pay for
+# it. A checkout that cannot resolve one skips those comparisons and keeps the
+# text arms.
 main_root=''
 _main_root_resolved=0
 resolve_main_root() {

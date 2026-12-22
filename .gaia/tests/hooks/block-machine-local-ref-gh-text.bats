@@ -161,6 +161,34 @@ assert_allowed() {
   assert_allowed
 }
 
+# Each library the hook loads after parsing the payload is broken in a copy of
+# the tree. A command that names no gh pull request or issue still passes, so
+# the repair can run.
+# bats test_tags=protected
+@test "an unloadable library denies gh text and names the file, and leaves other commands alone" {
+  local library state tree real_hook="$HOOK"
+  for library in .claude/hooks/lib/verb-arming.sh .claude/hooks/lib/repo-scope.sh .claude/hooks/lib/repo-scope-scan.sh .gaia/scripts/machine-local-ref-lib.sh; do
+    for state in missing unparseable; do
+      echo "case: $library $state"
+      tree="$SCRATCH/tree-$state-${library##*/}"
+      mkdir -p "$tree/.claude/hooks" "$tree/.gaia/scripts"
+      cp -R "$REPO_ROOT/.claude/hooks/lib" "$tree/.claude/hooks/lib"
+      cp "$real_hook" "$tree/.claude/hooks/"
+      cp "$REPO_ROOT/.gaia/scripts/"*.sh "$tree/.gaia/scripts/"
+      HOOK="$tree/.claude/hooks/${real_hook##*/}"
+      # Control: the untouched copy allows clean text, so a deny below is the library's.
+      run_hook 'gh pr create --draft --title "feat: clean" --body "x"'
+      assert_allowed
+      if [ "$state" = missing ]; then rm "$tree/$library"; else printf 'if then\n' >"$tree/$library"; fi
+      run_hook 'gh pr create --draft --title "feat: clean" --body "x"'
+      assert_blocked
+      grep -qF -- "${library##*/}" <<<"$output"
+      run_hook "git checkout -- $library"
+      assert_allowed
+    done
+  done
+}
+
 # --- registration ------------------------------------------------------------
 
 @test "the hook is registered on PreToolUse Bash in both settings files" {

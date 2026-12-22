@@ -1,5 +1,6 @@
 /**
- * Reads every merged pull request a search matches, however many there are.
+ * Reads the merged pull requests a search matches, past the search API's result
+ * cap, for up to `MERGED_PR_WINDOW_MAX_PAGES` pages.
  *
  * `gh pr list --search` runs on GitHub's search API, which returns at most
  * 1000 results and still exits 0, so `--limit` above that is ignored and one

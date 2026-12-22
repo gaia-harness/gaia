@@ -12,7 +12,7 @@
 #
 # Guarded on openCount > 0: an empty backlog (the common case) stays fully
 # network-free, no sentinel is armed and no `gh` call fires. It therefore
-# reconciles the count DOWNWARD only. A `tech-debt` issue OPENED externally while
+# never corrects a count of 0. A `tech-debt` issue OPENED externally while
 # the local count is 0 still surfaces on the next TTL, not this session start;
 # that direction is the rarer case and not the stale-nudge problem this closes.
 #

@@ -35,7 +35,9 @@
 #   - `gh pr comment`, `gh issue comment`, `gh api`, and a `gh` nested in a
 #     subshell or compound-command body, which the top-level read does not
 #     enter.
-# An unloadable detector denies, fail-loud.
+# An unloadable detector or library denies, fail-loud. With the arming library
+# gone, that covers only a command naming `gh` and `pr` or `issue`, so the
+# repair itself still runs.
 
 payload=$(cat)
 
@@ -66,7 +68,11 @@ _hook_library_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" 2>/dev/null &
 repository_root="$(cd "$_hook_library_directory/../../.." 2>/dev/null && pwd)" || exit 0
 # shellcheck source=/dev/null
 "${BASH:-bash}" -n "$_hook_library_directory/verb-arming.sh" 2>/dev/null && . "$_hook_library_directory/verb-arming.sh" 2>/dev/null
-type gaia_verb_armed >/dev/null 2>&1 || exit 0
+if ! type gaia_verb_armed >/dev/null 2>&1; then
+  case "$command_text" in *gh*pr* | *gh*issue*) ;; *) exit 0 ;; esac
+  printf 'BLOCKED: block-machine-local-ref-gh-text.sh cannot load lib/verb-arming.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+  exit 2
+fi
 
 verb_pattern='gh[[:space:]]+(pr|issue)[[:space:]]+(create|edit)([[:space:]]|$)'
 if gaia_verb_armed "$verb_pattern" 'gh pr create;gh pr edit;gh issue create;gh issue edit' "$command_text"; then
@@ -86,7 +92,10 @@ fi
 if ! type gaia_scan_first_command >/dev/null 2>&1; then
   # shellcheck source=/dev/null
   "${BASH:-bash}" -n "$_hook_library_directory/repo-scope.sh" 2>/dev/null && . "$_hook_library_directory/repo-scope.sh" 2>/dev/null
-  type gaia_scan_first_command >/dev/null 2>&1 || exit 0
+  if ! type gaia_scan_first_command >/dev/null 2>&1; then
+    printf 'BLOCKED: block-machine-local-ref-gh-text.sh cannot load lib/repo-scope.sh or its sibling lib/repo-scope-scan.sh, so this gh text cannot be checked. Fail-loud, not fail-open -- restore both libraries.\n' >&2
+    exit 2
+  fi
 fi
 
 # The data-masked view keeps byte offsets, so it scans like the original.

@@ -2,8 +2,8 @@ import type {z} from 'zod';
 
 /**
  * Render a `ZodError` into a single-line, human-readable summary prefixed
- * with the offending file path. Shared by every reader of a schema-validated
- * file so the malformed-file message format stays consistent.
+ * with the offending file path. Shared, so every reader that uses it reports a
+ * malformed file in the same format.
  */
 export const summarizeZodError = (
   filePath: string,

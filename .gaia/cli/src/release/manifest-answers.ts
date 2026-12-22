@@ -60,9 +60,9 @@ export type WithholdAnswer = {
 const CATEGORY_HEADER = /^# --- (\d+)\. (.+?) ---\s*$/;
 
 /**
- * Characters rejected in a withhold path. Every exclude line compiles to an
- * anchored regex, so a metacharacter in a path silently changes which files
- * the line masks.
+ * Characters rejected in a withhold path. `validateExcludeText` in
+ * `manifest.ts` refuses a boundary line carrying any of them, so such a path
+ * would fail the manifest build instead of masking its file.
  *
  * `.`, `+`, `-`, `_`, `~`, `@`, `,`, `!`, and `=` are deliberately allowed:
  * both release-exclude consumers (the regex compiler in `manifest.ts`, which

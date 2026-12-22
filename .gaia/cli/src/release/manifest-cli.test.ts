@@ -408,6 +408,38 @@ describe('run (answer gate)', () => {
     expect(readBoundaryAndManifest()).toEqual(before);
   });
 
+  test.for([
+    ['is an existing directory', 'app', 'output_is_directory'],
+    ['has a missing parent', 'absent/out.json', 'output_dir_missing'],
+    ['has a file as its parent', 'app/foo.ts/out.json', 'output_dir_missing'],
+    ['has a read-only parent', 'read-only/out.json', 'output_dir_not_writable'],
+  ] as const)(
+    'an --out that %s is refused before the withhold is written',
+    ([, outPath, code], context) => {
+      // Root writes into a read-only directory, so that row has nothing to refuse.
+      context.skip(
+        code === 'output_dir_not_writable' && process.getuid?.() === 0
+      );
+      const before = seedWithUnanswered({'app/new.ts': 'export {};\n'});
+      mkdirSync(path.join(sandbox.root, 'read-only'), {mode: 0o555});
+
+      expect(
+        runGate([
+          '--out',
+          outPath,
+          '--withhold',
+          'app/new.ts',
+          '--category',
+          '1',
+          '--reason',
+          'maintainer-only',
+        ])
+      ).not.toBe(0);
+      expect(stdio.errors.join('')).toContain(code);
+      expect(readBoundaryAndManifest()).toEqual(before);
+    }
+  );
+
   test('one invocation mixes --ship and --withhold, leaving no drift', () => {
     seedWithUnanswered({
       'app/a.ts': 'export {};\n',

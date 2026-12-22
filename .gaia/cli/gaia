@@ -29113,8 +29113,10 @@ var findVerdict = (reply, keywords) => {
 var verdictDetail = (keyword, line) => (
   // Only a separator right after the keyword goes: a later colon belongs to
   // a `file:line` the reply cites. A backtick goes only when it closes a
-  // keyword written as code (`REFUTED`:), never when it opens a cited span.
-  line.slice(keyword.length).replace(/^[\s*]*(?:`+(?=[\s*:\-–—.,;]|$))?[\s*]*[:\-–—.,;]?\s*/, "").trim()
+  // keyword written as code (`REFUTED`:), so with no space before it, never
+  // when it opens a cited span. A dot or hyphen separates only when a space
+  // follows, since a cited path or flag can start with one.
+  line.slice(keyword.length).replace(/^\**(?:`+(?=[\s*:–—,;]|[-.]+(?:\s|$)|$))?/, "").replace(/^[\s*]*(?:[:–—,;]|[-.]+(?=\s|$))?\s*/, "").trim()
 );
 
 // src/audit/challenger-call.ts
@@ -39390,16 +39392,16 @@ var largestModel = (call, weights) => weights.reduce(
   (best, entry) => best === void 0 || entry[1] > best[1] ? entry : best,
   void 0
 )?.[0] ?? call.model;
-var cliPriced = (call) => ({
-  costUsd: call.cliCostUsd,
-  model: largestModel(
+var cliPriced = (call, pricedPart) => {
+  const model = largestModel(
     call,
-    Object.entries(call.usageByModel).map(([model, buckets]) => [
-      model,
+    Object.entries(call.usageByModel).map(([name, buckets]) => [
+      name,
       tokenTotal(buckets)
     ])
-  )
-});
+  );
+  return call.cliCostUsd > 0 ? { costUsd: call.cliCostUsd, model } : { costUsd: pricedPart, isMinimum: true, model };
+};
 var priceCalls = (context, calls, date5) => {
   const { effects, machineryRoot, mainRoot, root } = context;
   const rows = calls.flatMap(
@@ -39421,7 +39423,7 @@ var priceCalls = (context, calls, date5) => {
   });
   const answer = pricedRowsSchema.safeParse(parseJson(priced.stdout));
   if (!answer.success || answer.data.length !== rows.length) {
-    return calls.map((call) => cliPriced(call));
+    return calls.map((call) => cliPriced(call, 0));
   }
   let next = 0;
   return calls.map((call) => {
@@ -39429,9 +39431,8 @@ var priceCalls = (context, calls, date5) => {
     const pricedRows = answer.data.slice(next, next + models.length);
     next += models.length;
     const costUsd = pricedRows.reduce((sum, row) => sum + row.dollars, 0);
-    if (models.some((model) => !model.startsWith("claude-")) || pricedRows.some((row) => row.unpriced.length > 0)) {
-      const fallback = cliPriced(call);
-      return fallback.costUsd > 0 ? fallback : { ...fallback, costUsd, isMinimum: true };
+    if (models.length === 0 || models.some((model) => !model.startsWith("claude-")) || pricedRows.some((row) => row.unpriced.length > 0)) {
+      return cliPriced(call, costUsd);
     }
     return {
       costUsd,
@@ -42096,6 +42097,7 @@ var isMaterialRise = ({
 
 // src/codify/decline-store.ts
 var DAY_MS = 864e5;
+var CLOCK_SKEW_TOLERANCE_MS = DAY_MS;
 var MAX_CLASS_SLUG_LENGTH = 80;
 var storeFolder = (repoRoot) => path75.join(repoRoot, ...DECLINE_STORE_RELATIVE_PATH.split("/"));
 var describeError = (error62) => error62 instanceof Error ? error62.message : String(error62);
@@ -42210,12 +42212,13 @@ var writeDeclineFile = ({
   });
   return { relativePath: `${DECLINE_STORE_RELATIVE_PATH}/${name}` };
 };
-var effectiveInstant = (declinedAt, now) => Math.min(Date.parse(declinedAt), now.getTime());
+var isSkewed = (declinedAt, now) => Date.parse(declinedAt) - now.getTime() > CLOCK_SKEW_TOLERANCE_MS;
+var declineRank = (declinedAt, now) => isSkewed(declinedAt, now) ? -Infinity : Date.parse(declinedAt);
 var basename = (relativePath) => relativePath.slice(relativePath.lastIndexOf("/") + 1);
 var supersedes = (candidate2, current, now) => {
-  const candidateInstant = effectiveInstant(candidate2.entry.declined_at, now);
-  const currentInstant = effectiveInstant(current.entry.declined_at, now);
-  return candidateInstant > currentInstant || candidateInstant === currentInstant && basename(candidate2.relativePath) > basename(current.relativePath);
+  const candidateRank = declineRank(candidate2.entry.declined_at, now);
+  const currentRank = declineRank(current.entry.declined_at, now);
+  return candidateRank > currentRank || candidateRank === currentRank && basename(candidate2.relativePath) > basename(current.relativePath);
 };
 var governingDeclines = (files, now) => {
   const governing = /* @__PURE__ */ new Map();
@@ -42227,7 +42230,7 @@ var governingDeclines = (files, now) => {
   }
   return governing;
 };
-var isLapsed = (declinedAt, now, windowDays) => now.getTime() - effectiveInstant(declinedAt, now) > windowDays * DAY_MS;
+var isLapsed = (declinedAt, now, windowDays) => isSkewed(declinedAt, now) || now.getTime() - Date.parse(declinedAt) > windowDays * DAY_MS;
 var lapsedDeclinePaths = ({
   now,
   repoRoot,
@@ -42525,7 +42528,7 @@ var HELP_TEXT2 = `Usage: gaia codify-ledger <subcommand> [args]
 
   lapsed
     Print the repo-relative path of each committed decline older than the
-    tally window, one per line.
+    tally window or dated more than a day ahead, one per line.
 
   snapshot record [args]
     Dispatches to the review-snapshot verb. See
@@ -42985,7 +42988,7 @@ var loadDeclineSources = ({
   } else if (ledger.status === "ok") {
     for (const decline of ledger.ledger.declines) {
       const existing = legacy.get(decline.finding_class);
-      if (existing === void 0 || Date.parse(decline.declined_at) >= Date.parse(existing.declined_at)) {
+      if (existing === void 0 || declineRank(decline.declined_at, now) >= declineRank(existing.declined_at, now)) {
         legacy.set(decline.finding_class, decline);
       }
     }
@@ -44915,7 +44918,7 @@ var createClaudemdRules = (budgets) => [
     appliesTo: ["claudemd", "rule"],
     category: "claudemd",
     check: budgetCheck(budgets),
-    detection: "The root CLAUDE.md is over its word budget, a nested CLAUDE.md is over its word budget, or a rule file is over its line budget; the numbers come from the budgets module.",
+    detection: "The root or a nested CLAUDE.md is over its own word budget, or a rule file is over its line budget; the numbers come from the budgets module.",
     ruleId: "claudemd.budget",
     severity: "warning"
   },
@@ -45528,7 +45531,7 @@ var pathCheck = (context) => context.settingsFiles.flatMap(
       {
         file: file2.path,
         line: entry.line,
-        message: `The ${entry.event} hook script ${problem}. A hook command that cannot run exits 126 or 127, which neither blocks nor warns, so the guard fails open.`,
+        message: `The ${entry.event} hook script ${problem}. A hook command that cannot run exits 126 or 127, so the guard fails open unless its registration sets "onFailure": "block".`,
         remediation: "Fix the script path, create the script, or run chmod +x on it."
       }
     ];
@@ -49256,7 +49259,7 @@ var HELP_TEXT11 = `Usage: gaia init finalize
   file so init cannot be run a second time, then delete
   .gaia/init-state.json once every earlier step is recorded complete.
   While a step is still incomplete the state file stays, so
-  \`gaia init resume\` can finish the run.
+  \`gaia init resume\` can skip the steps already done.
 
   Exit codes:
     0  success (no stdout)
@@ -51870,7 +51873,7 @@ var returnedObject = (ts, factory) => {
 var escapeTemplateText = (text) => text.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
 var isNamePosition = (ts, node2) => {
   const { parent } = node2;
-  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isJsxAttribute(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent)) && parent.name === node2;
+  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isJsxAttribute(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent)) && parent.name === node2 || ts.isBindingElement(parent) && parent.propertyName === node2;
 };
 var referenceEdit = (ts, node2, { binding, offset }) => {
   const { parent } = node2;
@@ -51893,12 +51896,13 @@ var referenceEdit = (ts, node2, { binding, offset }) => {
   const text = SIMPLE_ARGUMENT.test(binding.text) ? binding.text : `(${binding.text})`;
   return { end, start, text };
 };
+var boundNames = (ts, name) => ts.isIdentifier(name) ? [name.text] : name.elements.flatMap(
+  (element2) => ts.isBindingElement(element2) ? boundNames(ts, element2.name) : []
+);
 var unshadowed = (ts, node2, scope) => {
   if (!ts.isFunctionLike(node2)) return scope;
   const shadowed = new Set(
-    node2.parameters.flatMap(
-      (parameter) => ts.isIdentifier(parameter.name) ? [parameter.name.text] : []
-    )
+    node2.parameters.flatMap((parameter) => boundNames(ts, parameter.name))
   );
   return [...scope.keys()].some((name) => shadowed.has(name)) ? new Map([...scope].filter(([name]) => !shadowed.has(name))) : scope;
 };

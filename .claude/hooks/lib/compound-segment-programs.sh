@@ -98,6 +98,7 @@ date_prints_time() {
 reader_is_approved() {
   local value_letters refused_letters long_options text_first operand_limit index=1 count word
   local letter position long_name operands_only=0 text_seen=0 operand_count=0 recursive=0
+  local pattern_from_option=0 first_operand="" first_operand_held=0
   IFS='|' read -r _ value_letters refused_letters long_options text_first operand_limit <<<"$1"
   count=${#words[@]}
   while [ "$index" -lt "$count" ]; do
@@ -127,7 +128,7 @@ reader_is_approved() {
               *"$letter"*)
                 # The value is the rest of this word, else the next word. A
                 # value of -e or -f names the pattern, so no operand is text.
-                case "$letter" in e | f) text_seen=1 ;; esac
+                case "$letter" in e | f) text_seen=1 pattern_from_option=1 ;; esac
                 if [ "$position" -ge "${#word}" ]; then
                   word="${words[$index]:-}"
                   index=$((index + 1))
@@ -145,6 +146,7 @@ reader_is_approved() {
     fi
     if [ "$text_first" = yes ] && [ "$text_seen" -eq 0 ]; then
       text_seen=1
+      first_operand="$word" first_operand_held=1
       # jq's `env` and `$ENV` print the environment, secrets included, and
       # `import`, `include` and `modulemeta` read a module or JSON file from
       # any directory (`{search: "/dir"}`); a filter naming any of them falls
@@ -159,6 +161,12 @@ reader_is_approved() {
     [ "$word" = - ] && continue
     path_is_in_this_repository "$word" || return 1
   done
+  # The program reads its options wherever they stand, so an operand ahead of a
+  # `-e` or `-f` was taken for the pattern and is a file after all.
+  if [ "$pattern_from_option" -eq 1 ] && [ "$first_operand_held" -eq 1 ]; then
+    operand_count=$((operand_count + 1))
+    [ "$first_operand" = - ] || path_is_in_this_repository "$first_operand" || return 1
+  fi
   [ "$recursive" -eq 0 ] || [ "$operand_count" -gt 0 ] || path_is_in_this_repository .
 }
 

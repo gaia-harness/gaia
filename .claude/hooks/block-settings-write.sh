@@ -30,8 +30,7 @@
 # also sources: redirects, tee, sponge, sed -i, perl -i and a cp/mv destination.
 # It is best-effort: shapes it does not recognise pass, for example an in-place
 # flag that does not begin with -i (perl -pi, sed -Ei, sed --in-place),
-# python -c writing the file, and git-mediated restores. A command the detector
-# cannot read in full counts as a write and asks.
+# python -c writing the file, and git-mediated restores.
 #
 # The ask is JSON on stdout with exit 0. A payload the hook cannot read, or a
 # library it cannot load, blocks the call with exit 2.

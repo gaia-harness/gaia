@@ -168,8 +168,8 @@ const fixAndCommit = async (
  * abandons the fix. A fix past one finding's budget drops that finding's fix
  * alone when it separates cleanly (`dropOverBudget`), which leaves it
  * `scope-exceeded`: a Critical or Major then parks at the leftover park. One
- * that does not separate abandons the fix and parks, unless it held only
- * authored Minors. `beforeFixer` sees the findings a fixer will get, before
+ * that does not separate abandons the fix, and parks when a Critical or Major
+ * is past its budget. `beforeFixer` sees the findings a fixer will get, before
  * any is paid for; what it throws stops the fix with nothing started.
  */
 /* eslint-disable max-params -- an optional options bag beside the three-argument contract every flow step and test stub codes against */

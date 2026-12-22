@@ -1,25 +1,13 @@
 #!/usr/bin/env bash
-# gaia-version.sh: the one .gaia/VERSION read-and-normalize point for the gates
-# that compare its literal. Sourced, never executed; does no work at source
-# time. The GAIA-Audit version equality is the demanding consumer and the reason
-# the normalization has to be a function rather than an idiom; the release
-# workflow's tag-equality gate calls it as well, because "what version does this
-# file declare" has one answer regardless of what the caller compares it to.
+# gaia-version.sh: reads and normalizes .gaia/VERSION for the release
+# workflow's tag-equality gate. Sourced, never executed; does no work at source
+# time.
 #
-# The literal this produces is the first field of the GAIA-Audit commit-status
-# description, and every reader compares it for
-# EQUALITY to decide whether a standing clearance still applies. Producers and
-# readers live in three trees (.github/audit, .gaia/scripts, .claude/hooks), so
-# the normalization has to be one function rather than one idiom: correct a
-# producer without correcting a reader and the two disagree forever, the audit
-# re-runs on every push, and no component reports an error because each is
-# behaving exactly as written.
+# The normalization is one function rather than one idiom: two copies that
+# drift apart give one version file two readings, and neither reports an error.
 #
-# The absent-file policy belongs to the CALLER, deliberately. The call sites
-# disagree on what a missing file means -- some treat it as empty and let a
-# later guard decide, one declines outright, one falls back to a ref -- and
-# answering for them here would flatten three live policies into one. So a
-# missing, unreadable, or blank file all yield the empty string and exit 0.
+# The absent-file policy belongs to the caller, so a missing, unreadable, or
+# blank file all yield the empty string and exit 0.
 #
 # Bash 3.2 compatible (macOS default). Never `cd`.
 
@@ -40,8 +28,7 @@ gaia_read_version() {
     # blank and newline, and CR is neither, so such a line has NF of 1, gets
     # selected, and prints empty, turning a readable version file into a
     # missing one. Doing it in one process rather than a pipe also keeps the
-    # result independent of whether the caller set `pipefail`, which the call
-    # sites disagree on.
+    # result independent of whether the caller set `pipefail`.
     version=$(awk '{ gsub(/\r/, "") } NF { print; exit }' "$file" 2>/dev/null) || version=""
     version="${version#"${version%%[![:space:]]*}"}"
     version="${version%"${version##*[![:space:]]}"}"

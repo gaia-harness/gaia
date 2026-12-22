@@ -139,7 +139,6 @@ const deadPathFindings = (
       }))
   );
 
-/** The six knowledge stores under `root`, plus the dead paths the memory store cites. */
 const buildInventory = (root: string, home: string): InventoryReport => {
   const locations = locateStores(root, home);
   const describedByStore = Object.fromEntries(

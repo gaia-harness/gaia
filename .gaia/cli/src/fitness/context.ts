@@ -132,8 +132,7 @@ const checkIgnoreOne = (
  * The ignored subset of `paths` from one `git check-ignore --stdin -z`, which
  * echoes each ignored path exactly as it was given. Undefined when git cannot
  * answer: one path it rejects (empty, or beyond a symbolic link) aborts the
- * whole batch, and the caller then asks per path so only that path reads
- * undefined.
+ * whole batch.
  */
 const checkIgnoreBatch = (
   root: string,

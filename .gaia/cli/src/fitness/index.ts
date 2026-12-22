@@ -2,8 +2,7 @@
  * The `gaia fitness` namespace: a deterministic linter over the Claude
  * integration a project holds (`check`, `rules`), companions that read or
  * write around it (`inventory`, `builtins`, `apply`), and the report-card
- * renderer. The model layer lives in the /gaia-fitness playbook; everything
- * here is reproducible.
+ * renderer. The model layer lives in the /gaia-fitness playbook.
  */
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';

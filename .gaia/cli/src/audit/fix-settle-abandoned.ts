@@ -52,11 +52,11 @@ const unclaimedNote = (
 
 /**
  * Records `error` against the fix's `targets`. A fix that changed approved
- * wording, went past a finding's scope budget, or changed a path no
- * specialist audit was offered for, parks here: only a person may decide any
- * of them, so no flow goes on past it. Outside the full loop a fix of authored
- * Minors alone parks on none of these: its reset left the tree as it was, and
- * each Minor is recorded.
+ * wording, went past a Critical or Major finding's scope budget, or changed a
+ * path no specialist audit was offered for, parks here: only a person may
+ * decide any of them, so no flow goes on past it. Outside the full loop a fix
+ * of authored Minors alone parks on none of these: its reset left the tree as
+ * it was, and each Minor is recorded.
  */
 export const settleAbandonedFix = (
   session: FixSession,

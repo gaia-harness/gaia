@@ -161,6 +161,16 @@ describe('verdictDetail', () => {
     ['REFUTED', 'REFUTED**: guarded', 'guarded'],
     ['REFUTED', 'REFUTED `src/a.ts:42` guards it', '`src/a.ts:42` guards it'],
     ['REFUTED', 'REFUTED`: guarded', 'guarded'],
+    ['REFUTED', 'REFUTED`. Guarded', 'Guarded'],
+    ['REFUTED', 'REFUTED`**: guarded', 'guarded'],
+    ['REFUTED', 'REFUTED**`: guarded', 'guarded'],
+    ['REFUTED', 'REFUTED - guarded', 'guarded'],
+    ['REFUTED', 'REFUTED -guard', '-guard'],
+    ['REFUTED', 'REFUTED `.gaia/x.sh:3` is wrong', '`.gaia/x.sh:3` is wrong'],
+    ['REFUTED', 'REFUTED: `.gaia/x.sh:3` is wrong', '`.gaia/x.sh:3` is wrong'],
+    ['REFUTED', 'REFUTED .gaia/x.sh:3 is wrong', '.gaia/x.sh:3 is wrong'],
+    ['REFUTED', 'REFUTED `--out` is checked', '`--out` is checked'],
+    ['REFUTED', 'REFUTED `*.ts` is covered', '`*.ts` is covered'],
     ['REFUTED', 'REFUTED', ''],
   ])('%s line %j reads %j', (keyword, line, detail) => {
     expect(verdictDetail(keyword, line)).toBe(detail);

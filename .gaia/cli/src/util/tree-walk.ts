@@ -1,5 +1,5 @@
 /**
- * The recursive tree walk every whole-tree guard suite scans with.
+ * The shared recursive tree walk, so a whole-tree scan need not carry its own.
  *
  * A guard's corpus is exactly the set it is trusted to have scanned, and a
  * per-suite copy of the walk drifts out from under that trust in silence:

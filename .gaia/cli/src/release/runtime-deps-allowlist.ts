@@ -19,18 +19,16 @@
  * that directory rather than as the longer token its literal spelling would
  * produce.
  *
- *   - `.github/workflows`: named in `.claude/hooks/pr-merge-audit-check-bypass.sh`
- *     as an example in-scope path, alongside `apps/web/app/`, `apps/web/test/`,
- *     `configs`. The directory is release-excluded; the reference is
- *     descriptive, not an invocation.
+ *   - `.github/workflows`: the bare directory token, for operator-facing text
+ *     that names the directory as an example path. Only some of its files are release-excluded.
  *   - `.claude/projects`: Claude Code's own global per-project directory,
  *     `$HOME/.claude/projects`, referenced by `knowledge-inventory.sh` and
  *     `notebook-lib-paths.sh` to locate a project's auto-memory directory. It
  *     lives outside the repo on every machine and structurally can never have
  *     a manifest entry.
- *   - `.claude/settings.local.json`: named by `audit-fix-verify.sh` in its
- *     enforcement-set array, as a path the audit fixer must not edit. It is
- *     compared against a changed-path list, never sourced or executed, and it
+ *   - `.claude/settings.local.json`: named by
+ *     `audit-fix-verify-state-lib.sh` in its `ENFORCEMENT_PATHS` array, as a
+ *     path the audit fixer must not edit. It is compared against a changed-path list, never sourced or executed, and it
  *     is per-machine and gitignored, so it can never have a manifest entry.
  *   - The retired root-layout move list in `.gaia/scripts/precommit-packages.sh`
  *     (`is_retired_source`). It names locations that no longer exist at the

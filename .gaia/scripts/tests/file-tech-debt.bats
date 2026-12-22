@@ -922,6 +922,23 @@ labelled_finding='.grade = "easy" | .footprint = "narrow"'
   true
 }
 
+@test "a failed second label read diverts a security finding and publishes nothing" {
+  make_finding "$labelled_finding | .security = true"
+  drop_label difficulty:easy
+  : >"$STUB/label-reread-fail"
+  run_file_split
+  [ "$status" -eq 0 ]
+  case "$output" in
+    "diverted 1 "*) ;;
+    *) echo "$output"; return 1 ;;
+  esac
+  [ "$(record_count)" -eq 1 ]
+  grep -q -e '^issue create' "$STUB/log" && return 1
+  grep -q 'SENTINEL' "$STUB/log" && return 1
+  grep -q 'SENTINEL' <<<"$stderr" && return 1
+  true
+}
+
 # --- severity:investigate ------------------------------------------------------
 
 investigate_filter='.severity = "investigate" | .investigate_question = "QUESTION-SENTINEL" | .investigate_settled_by = "SETTLED-SENTINEL"'

@@ -13,8 +13,8 @@
 # WHY THE HOOK'S OWN jq READ CANNOT BE LEFT TO FAIL. Under `set -euo pipefail` a
 # missing jq ends the payload read at status 127, and the PreToolUse contract
 # (`wiki/concepts/Claude Hooks.md`) reads every non-zero status other than 2 as
-# a NON-BLOCKING error: the tool call proceeds, with no denial and no diagnostic
-# the operator will see. A fail-closed hook that cannot read its payload has to
+# a NON-BLOCKING error unless the registration sets `"onFailure": "block"`: the
+# tool call proceeds. A fail-closed hook that cannot read its payload has to
 # refuse loudly instead, and the refusal cannot route through the caller's own
 # deny() helper, because that helper builds its JSON response with jq. The
 # exit-code contract needs no interpreter at all, which is why this arm uses it.

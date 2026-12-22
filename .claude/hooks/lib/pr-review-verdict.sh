@@ -27,8 +27,8 @@
 # (gaia_loop_run_directory) and pulls in branch-name-lib.sh, main-root-lib.sh
 # and exclusive-lock-lib.sh; pr-body-sections-lib.sh owns the section's heading
 # (PR_BODY_HEADING_PR_REVIEW). A sandbox that copies libraries one by one
-# carries all five; with the heading library absent the renderers print
-# nothing and the verdict refuses.
+# carries all five; with the heading library absent pr_review_render_section
+# prints nothing and the verdict refuses.
 #
 # Bash 3.2 compatible. Never changes directory.
 

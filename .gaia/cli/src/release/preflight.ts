@@ -247,8 +247,9 @@ type DriftWindow = {base: string; count: number};
  * JSON's `commits_ahead`/`state_sha` are authoritative. On the orphaned path
  * (`reachable:false`, the normal post-squash-merge condition) `commits_ahead`
  * is 0, blind to any un-evaluated window; take `drift_count`, which `gaia wiki
- * state` computes from `suggested_base..HEAD` with the one shared bookkeeping
- * filter, and inspect that same window. `suggested_base` is `''` on the
+ * state` counts with the one shared bookkeeping filter, from the recorded SHA
+ * when its commit is present locally and from `suggested_base` otherwise. The
+ * commits inspected are `suggested_base..HEAD`. `suggested_base` is `''` on the
  * reachable path, so the recovery branch is inert there and behavior is
  * unchanged. `null` when `suggested_base` does not resolve to a commit: the
  * window cannot be inspected, so the wiki cannot be proven current.

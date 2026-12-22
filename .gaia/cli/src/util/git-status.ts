@@ -1,11 +1,9 @@
 /**
  * Shared `git status --porcelain -z` record parser.
  *
- * One copy, because two callers need the same answer from the same command:
- * `update/regen-regions-spawn.ts` compares a region's writes against its declared
- * paths, and `wiki/util/branch.ts` classifies a working tree as wiki or
- * non-wiki. A second hand-rolled copy is how one of them keeps a defect the
- * other has already fixed.
+ * One copy, because its callers need the same answer from the same command. A
+ * second hand-rolled copy is how one caller keeps a defect another has already
+ * fixed.
  */
 import {splitZStream} from './git-z.js';
 

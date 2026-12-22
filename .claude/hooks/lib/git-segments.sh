@@ -64,12 +64,14 @@ gaia_collapsed_substitutions() {
 # grammar, and a blind strip would misread `env -i git …` and `timeout 5 git
 # …`, so closing them needs a per-wrapper option table rather than this list.
 #
-# Second honest limit, of a different kind: a redirection whose target is
-# another descriptor (`2>&1`, `>&2`) never reaches this strip at all, because
-# the walk cuts segments at `&` and the invocation lands in a segment
-# beginning with the descriptor number. Closing it means not cutting at an `&`
-# that belongs to a redirection, which a separator split cannot tell from `&&`
-# without reading the command the way the shell does.
+# Second honest limit: a walk that cuts at every `&` keeps a redirection whose
+# target is another descriptor (`2>&1`, `>&2`) from this strip, because the
+# invocation lands in a segment beginning with the descriptor number.
+# block-main-destructive-git.sh drops that `&` before its cut.
+#
+# Third honest limit: a leading redirection whose target is a word of its own
+# (`> out git ...`) or whose descriptor is a name (`{fd}>out git ...`) is not
+# stripped whole, so it still hides the invocation.
 gaia_segment_command_word() {
   printf '%s' "$1" | sed -E 's/^[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*\+?=([^[:space:]"'"'"']+|"[^"]*"|'"'"'[^'"'"']*'"'"')*|[0-9]*[<>][^[:space:]]*|[{!]|coproc|elif|else|while|until|then|time([[:space:]]+(-p|--))?|do|if)[[:space:]]+)*//'
 }

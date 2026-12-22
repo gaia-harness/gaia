@@ -659,6 +659,44 @@ EOF
   expect fall "git -C $REPO status; grep -r x" "$FOREIGN"
 }
 
+# Every spelling that supplies grep's pattern, against the operand's place and
+# whether it is inside the repository. A file named before the option that
+# supplies the pattern is still a file.
+# bats test_tags=protected
+@test "a reader checks every file operand wherever the pattern option stands" {
+  local pattern operand verdict
+  printf '{"x":1}\n' >"$REPO/data.json"
+  printf 'x\n' >"$REPO/patterns.txt"
+  for pattern in '-e x' '-ex' '-ie x' '-iex' '-f patterns.txt' '-fpatterns.txt' '-e x -e y'; do
+    for operand in data.json /etc/hosts; do
+      verdict=allow
+      [ "$operand" = data.json ] || verdict=fall
+      expect "$verdict" "git status; grep $operand $pattern"
+      expect "$verdict" "git status; grep $pattern $operand"
+      expect "$verdict" "git status; grep $operand $pattern data.json"
+      expect "$verdict" "git status; grep data.json $pattern $operand"
+    done
+  done
+  expect fall 'git status; grep -r /etc -e x'
+  expect fall 'git status; grep data.json -f /etc/hosts'
+  # With no such option, the first operand alone is the pattern.
+  expect allow 'git status; grep /etc/hosts data.json'
+  expect allow 'git status; grep -- /etc/hosts data.json'
+  expect fall 'git status; grep x /etc/hosts'
+  expect fall 'git status; grep x -- -e /etc/hosts'
+  # jq has no pattern option: -e sets the exit status, -f refuses.
+  expect allow 'git status; jq .x -e data.json'
+  expect fall 'git status; jq .x -e /etc/hosts'
+  expect fall 'git status; jq /etc/hosts -f data.json'
+  expect allow 'git status; jq -e .x data.json'
+  expect fall 'git status; jq -e .x /etc/hosts'
+  # The word after -e is still the filter, so its environment check applies.
+  expect fall 'git status; jq -e env data.json'
+  expect allow 'git status; jq .x data.json -e data.json'
+  expect fall 'git status; jq .x data.json -e /etc/hosts'
+  expect fall 'git status; jq .x /etc/hosts -e data.json'
+}
+
 # bats test_tags=protected
 @test "jq beside git never prints the environment" {
   printf '{"x":1}\n' >"$REPO/data.json"

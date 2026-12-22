@@ -3,10 +3,9 @@
  *   --start-marker <text> --end-marker <text>` handler.
  *
  * Region-aware verdict oracle for a declared generated region inside an owned
- * file. The merge walk's per-file decision table currently
- * compares an owned file whole-file with `cmp -s`, so any divergence
- * anywhere in the file, including inside a marker-delimited block a shipped
- * command regenerates, becomes a full-file conflict patch. This oracle masks
+ * file. The merge walk sends a declared path here because a whole-file `cmp -s`
+ * reads any divergence, including one inside a marker-delimited block a shipped
+ * command regenerates, as adopter drift. This oracle masks
  * the declared region on each of the three sides (baseline / latest /
  * current) with `./region-markers.js`'s `maskRegion`, then classifies the
  * normalized result the same way the other field-aware oracles

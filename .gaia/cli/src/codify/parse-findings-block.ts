@@ -268,7 +268,8 @@ const parseAuditFindingLine = (
 /**
  * The driver's findings from its summary comment, or `null` when `body` is
  * not one (no leading summary marker, or no complete findings span).
- * `onReject` fires once per finding line it drops.
+ * `onReject` fires once per malformed finding line it drops; a refuted
+ * finding's line is dropped silently.
  */
 const parseAuditFindings = (
   body: string,

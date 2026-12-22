@@ -26,8 +26,8 @@ const STATE_DIRECTORY_RELATIVE = path.join('.gaia', 'local');
 /**
  * Canonical step identifiers. The slash command decides which steps it
  * runs; the CLI is just a recorder. Adding a new step here requires
- * updating the slash command; `finalize` refuses while any step in this list
- * is incomplete, which keeps the indicator visible.
+ * updating the slash command; without `--force`, `finalize` refuses while any
+ * step in this list is incomplete.
  */
 export const SETUP_STEPS = [
   'install-tools',

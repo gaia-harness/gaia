@@ -3,9 +3,11 @@
 # and functions and does no work at source time. LC_ALL=C is the caller's:
 # byte indexing keeps the walk linear in a long commit message.
 
-# split_command_segments <text>: put each simple command of <text> in the array
-# `segments`, or return 1 when the text carries anything but simple commands
-# joined by a list operator or a pipe. A character walk rather than a pattern,
+# split_command_segments <text>: split <text> at its list operators and pipes
+# into the array `segments`, or return 1 at a construct the walk refuses, such
+# as a subshell, a background `&` or a file redirect. A reserved word (`if`,
+# `{`) is not refused in itself, so the caller must reject a segment that opens
+# with one. A character walk rather than a pattern,
 # because a separator or an expansion inside single quotes is text and outside
 # them is shell, and a commit subject routinely carries `;`, `(` or `&` in
 # quotes. Each pipe stage is its own segment; the caller vouches for every one.

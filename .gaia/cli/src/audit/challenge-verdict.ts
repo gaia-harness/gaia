@@ -246,8 +246,11 @@ export const findVerdict = <Keyword extends string>(
 export const verdictDetail = (keyword: string, line: string): string =>
   // Only a separator right after the keyword goes: a later colon belongs to
   // a `file:line` the reply cites. A backtick goes only when it closes a
-  // keyword written as code (`REFUTED`:), never when it opens a cited span.
+  // keyword written as code (`REFUTED`:), so with no space before it, never
+  // when it opens a cited span. A dot or hyphen separates only when a space
+  // follows, since a cited path or flag can start with one.
   line
     .slice(keyword.length)
-    .replace(/^[\s*]*(?:`+(?=[\s*:\-–—.,;]|$))?[\s*]*[:\-–—.,;]?\s*/, '')
+    .replace(/^\**(?:`+(?=[\s*:–—,;]|[-.]+(?:\s|$)|$))?/, '')
+    .replace(/^[\s*]*(?:[:–—,;]|[-.]+(?=\s|$))?\s*/, '')
     .trim();

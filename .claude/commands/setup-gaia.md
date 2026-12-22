@@ -429,7 +429,7 @@ When `MAY_RECORD_PROJECT` is not `none`, Read `.claude/skills/gaia/references/se
 
 Stamp per-machine setup-state as complete, then report. While any step is pending, `setup finalize` returns non-zero without stamping `completed_at`. A first adopter reaches here with `completed_at` null and the per-machine steps Phase 2 recorded, so the plain finalize below stamps it. **Short-circuit when already finalized**; **pass `--force` when any other run still has a step pending**.
 
-First, defensively clear the setup sentinel, unconditionally and before the short-circuit below, so a Phase 3.5 commit that aborted between creating and removing it cannot leave main-branch protection suspended on this machine:
+First, defensively clear the setup sentinel, unconditionally and before the short-circuit below, so a setup commit that aborted between creating and removing it cannot leave main-branch protection suspended on this machine:
 
 ```bash
 rm -f .gaia/local/setup-in-progress

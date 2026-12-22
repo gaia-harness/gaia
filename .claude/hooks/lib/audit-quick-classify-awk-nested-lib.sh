@@ -9,8 +9,8 @@ IFS= read -r -d '' _QUICK_AWK_NESTED <<'AWK' || true
 # An attribute expression is admitted when its whole value is one capitalized
 # element, optionally in one pair of parentheses: its signature (fsig) records
 # every token lexed directly in it, `(`, `)`, `<C` for a capitalized opening,
-# and X for anything else, so a ternary, a call, a second element or an
-# identifier leaves it unadmitted. The value is known only when the expression
+# `<o` for any other opening and X for anything else, so a ternary, a call,
+# a second element or an identifier leaves it unadmitted. The value is known only when the expression
 # closes, so evaluation, which runs after both images are lexed, reads it.
 function sigframe() {
   if (depth > 0 && ft[depth] == "attrexpr") return depth

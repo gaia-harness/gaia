@@ -7,9 +7,8 @@
 # persists for the whole session. A command naming its script by a
 # repo-relative path therefore resolves against wherever the session last
 # stood, so a single `cd` unregisters the layer: the script is not found,
-# /bin/sh exits 127, and per wiki/concepts/Claude Hooks.md only exit 2
-# blocks. 127 is neither 0 nor 2, so the tool call proceeds and the guard
-# layer fails OPEN. That is #1740, observed end to end.
+# /bin/sh exits 127, and every guard registered without
+# `"onFailure": "block"` fails OPEN (wiki/concepts/Claude Hooks.md). That is #1740, observed end to end.
 #
 # This suite IS the gate for the registration file: nothing else in the
 # repo asserts that a hook command resolves independently of cwd, so the
@@ -19,10 +18,8 @@
 # What the check can and cannot do is a decided residual, not an
 # oversight. It reads the file, so it catches an unrooted registration in
 # the file. It cannot catch a root that fails to resolve at runtime,
-# because nothing at the registration site can fail closed: a hook that is
-# not found exits 127 and 127 does not block. The static check is the only
-# instrument that can hold the class down, and it holds down the half that
-# lives in the file.
+# because no path spelling at the registration site can. The static check
+# holds down the half of the class that lives in the file.
 #
 # Run under bash 5 (bash 3.2's `[[ ]]` skip-under-set-e gap is real; see
 # .claude/rules/bats-assertions.md): `source .gaia/scripts/bats5.sh && bats5

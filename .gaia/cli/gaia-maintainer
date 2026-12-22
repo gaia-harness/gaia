@@ -21681,7 +21681,7 @@ var run7 = (argv, options = {}) => {
 };
 
 // src/release/manifest-cli.ts
-import { existsSync as existsSync7, readFileSync as readFileSync10 } from "node:fs";
+import { accessSync, constants, readFileSync as readFileSync10, statSync as statSync2 } from "node:fs";
 import path9 from "node:path";
 
 // src/release/manifest-cli-args.ts
@@ -22157,6 +22157,40 @@ var resolveOutputTarget = (cwd, repoRoot, outPath) => {
   }
   return path9.isAbsolute(outPath) ? outPath : path9.join(cwd, outPath);
 };
+var isDirectory = (candidate) => {
+  try {
+    return statSync2(candidate).isDirectory();
+  } catch {
+    return false;
+  }
+};
+var isWritable = (directory) => {
+  try {
+    accessSync(directory, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+var findTargetProblem = (target) => {
+  const parent = path9.dirname(target);
+  if (!isDirectory(parent)) {
+    return {
+      code: "output_dir_missing",
+      message: `output directory does not exist or is not a directory: ${parent}`
+    };
+  }
+  if (isDirectory(target)) {
+    return {
+      code: "output_is_directory",
+      message: `output path is a directory, not a file: ${target}`
+    };
+  }
+  return isWritable(parent) ? void 0 : {
+    code: "output_dir_not_writable",
+    message: `output directory is not writable: ${parent}`
+  };
+};
 var tryWriteManifestOrReport = (target, serialized) => {
   try {
     atomicWriteFileSync(target, serialized);
@@ -22270,12 +22304,9 @@ var run8 = (argv, options = {}) => {
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
   const target = stdout ? void 0 : resolveOutputTarget(cwd, snapshot.repoRoot, outPath);
-  if (target !== void 0 && !existsSync7(path9.dirname(target))) {
-    structuredError({
-      code: "output_dir_missing",
-      message: `output directory does not exist: ${path9.dirname(target)}`,
-      subcommand: "release manifest"
-    });
+  const targetProblem = target === void 0 ? void 0 : findTargetProblem(target);
+  if (targetProblem !== void 0) {
+    structuredError({ ...targetProblem, subcommand: "release manifest" });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
   return applyAnswersAndEmit({
@@ -22288,7 +22319,7 @@ var run8 = (argv, options = {}) => {
 };
 
 // src/wiki/state.ts
-import { existsSync as existsSync8, readdirSync, readFileSync as readFileSync11, statSync as statSync2 } from "node:fs";
+import { existsSync as existsSync7, readdirSync, readFileSync as readFileSync11, statSync as statSync3 } from "node:fs";
 import path10 from "node:path";
 
 // src/wiki/util/wikilinks.ts
@@ -22424,7 +22455,7 @@ var countDomainPages = (wikiRoot) => {
   const counts2 = {};
   for (const domain2 of DOMAIN_DIRS2) {
     const domainDir = path10.join(wikiRoot, domain2);
-    if (!existsSync8(domainDir) || !statSync2(domainDir).isDirectory()) {
+    if (!existsSync7(domainDir) || !statSync3(domainDir).isDirectory()) {
       counts2[domain2] = 0;
     } else {
       const entries = readdirSync(domainDir, { withFileTypes: true });
@@ -22440,7 +22471,7 @@ var countDomainPages = (wikiRoot) => {
   return counts2;
 };
 var readStateFile = (statePath) => {
-  if (!existsSync8(statePath)) return null;
+  if (!existsSync7(statePath)) return null;
   const raw = readFileSync11(statePath, "utf8");
   try {
     return JSON.parse(raw);
@@ -22747,7 +22778,7 @@ var run10 = (argv, options = {}) => {
 };
 
 // src/release/runtime-deps.ts
-import { readFileSync as readFileSync12, statSync as statSync3 } from "node:fs";
+import { readFileSync as readFileSync12, statSync as statSync4 } from "node:fs";
 import path13 from "node:path";
 
 // src/util/tree-walk.ts
@@ -23041,7 +23072,7 @@ var walkScripts = (root) => {
     const absolute = path13.join(root, sub);
     let exists = true;
     try {
-      statSync3(absolute);
+      statSync4(absolute);
     } catch {
       exists = false;
     }
@@ -23111,7 +23142,7 @@ var resolvePathFlag = (cwd, fallback, flag) => {
 };
 var tryVerifyRootExists = (root) => {
   try {
-    statSync3(root);
+    statSync4(root);
     return true;
   } catch {
     return false;
@@ -23211,7 +23242,7 @@ var run11 = (argv, options = {}) => {
 };
 
 // src/release/scrub.ts
-import { statSync as statSync5 } from "node:fs";
+import { statSync as statSync6 } from "node:fs";
 import path21 from "node:path";
 
 // ../../node_modules/.pnpm/js-yaml@5.6.0/node_modules/js-yaml/dist/js-yaml.mjs
@@ -26411,7 +26442,7 @@ import { readFileSync as readFileSync19 } from "node:fs";
 import path20 from "node:path";
 
 // src/release/scrub-derived-checks.ts
-import { readFileSync as readFileSync15, statSync as statSync4 } from "node:fs";
+import { readFileSync as readFileSync15, statSync as statSync5 } from "node:fs";
 import path16 from "node:path";
 
 // src/release/excluded-refs.ts
@@ -26584,9 +26615,9 @@ var RELEASE_EXCLUDE_PATH = ".gaia/release-exclude";
 var WORKFLOWS_DIR = ".github/workflows";
 var isDerivedCheck = (check2) => "derive" in check2;
 var slugFromPath = (filePath) => path16.basename(filePath, ".md");
-var isDirectory = (absolutePath) => {
+var isDirectory2 = (absolutePath) => {
   try {
-    return statSync4(absolutePath).isDirectory();
+    return statSync5(absolutePath).isDirectory();
   } catch {
     return false;
   }
@@ -26598,7 +26629,7 @@ var addSlugsForExcludeLine = (line, cwd, addSlug) => {
     return;
   }
   const absolute = path16.join(cwd, line);
-  if (!isDirectory(absolute)) return;
+  if (!isDirectory2(absolute)) return;
   addSlug(path16.basename(line));
   for (const relative of collectTreeFiles(absolute, EVERY_EXTENSION)) {
     if (relative.endsWith(".md")) addSlug(slugFromPath(relative));
@@ -26670,7 +26701,7 @@ var runDerivedWorkflowCheck = ({
 };
 var isExecutableIn = (cwd) => (relativePath) => {
   try {
-    return (statSync4(path16.join(cwd, relativePath)).mode & 73) !== 0;
+    return (statSync5(path16.join(cwd, relativePath)).mode & 73) !== 0;
   } catch {
     return false;
   }
@@ -26860,7 +26891,7 @@ var applyJsonStripArrayElement = (stagingRoot, files, transform2) => {
 };
 
 // src/release/scrub-pnpm-strip.ts
-import { existsSync as existsSync9, readFileSync as readFileSync17 } from "node:fs";
+import { existsSync as existsSync8, readFileSync as readFileSync17 } from "node:fs";
 import path18 from "node:path";
 var NOTHING_STRIPPED = {
   filesTouched: [],
@@ -26875,8 +26906,8 @@ var applyPnpmMemberStrip = (stagingRoot, transform2, strip) => {
     workspace: path18.join(stagingRoot, transform2.workspace)
   };
   const present = {
-    lockfile: existsSync9(paths.lockfile),
-    workspace: existsSync9(paths.workspace)
+    lockfile: existsSync8(paths.lockfile),
+    workspace: existsSync8(paths.workspace)
   };
   if (!present.lockfile && !present.workspace) return NOTHING_STRIPPED;
   if (!present.lockfile || !present.workspace) {
@@ -26931,7 +26962,7 @@ var addTitlesForExcludeLine = (line, cwd, addTitle) => {
     return;
   }
   const absolute = path19.join(cwd, line);
-  if (!isDirectory(absolute)) return;
+  if (!isDirectory2(absolute)) return;
   for (const relative of collectTreeFiles(absolute, EVERY_EXTENSION)) {
     if (relative.endsWith(".md")) addTitle(slugFromPath(relative));
   }
@@ -27234,7 +27265,7 @@ var renderHumanReport = (report2, jsonMode) => {
 var resolveAbsolute = (cwd, value) => path21.isAbsolute(value) ? value : path21.join(cwd, value);
 var tryVerifyExists = (target) => {
   try {
-    statSync5(target);
+    statSync6(target);
     return true;
   } catch {
     return false;
@@ -27417,7 +27448,7 @@ import {
 
 // src/util/exclusive-file-lock.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { readFileSync as readFileSync20, rmSync, statSync as statSync6, writeFileSync as writeFileSync2 } from "node:fs";
+import { readFileSync as readFileSync20, rmSync, statSync as statSync7, writeFileSync as writeFileSync2 } from "node:fs";
 
 // src/util/sleep-sync.ts
 var sleepSync = (milliseconds) => {
@@ -27439,7 +27470,7 @@ var take = (lockFile, token) => {
   }
 };
 var isStale = (lockFile) => {
-  const seen = statSync6(lockFile, { throwIfNoEntry: false });
+  const seen = statSync7(lockFile, { throwIfNoEntry: false });
   return seen !== void 0 && Date.now() - seen.mtimeMs >= STALE_MS;
 };
 var release = (lockFile, token) => {

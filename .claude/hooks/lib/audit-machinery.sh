@@ -25,7 +25,7 @@ AUDIT_MACHINERY_PATHS="$(cat <<'EOF'
 .claude/hooks/lib/audit-machinery.sh
 # main-root-lib.sh decides WHERE the merge gate looks for its record
 # (pr-merge-audit-check.sh resolves its store root through it), and
-# audit-key-lib.sh decides the key the branch state is written and read under.
+# audit-key-lib.sh encodes a branch name into the slug a file name can carry.
 .gaia/scripts/main-root-lib.sh
 .gaia/scripts/audit-key-lib.sh
 .gaia/scripts/resolve-audit-members.sh

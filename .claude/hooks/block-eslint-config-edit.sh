@@ -99,7 +99,7 @@ shopt -s nocasematch
 [[ "$file_path" =~ $eslint_config_pattern ]] || exit 0
 shopt -u nocasematch
 
-jq -n --arg reason "CONFIRM: this hook asks on the filename alone, whatever the edit does, because no automatic test tells a lint error being silenced here apart from a legitimate config change. Most edits here are the first kind: fix the ESLint error in the source file where it occurs, not in this file. Some are not, and adding a '...lint.<group>' preset spread is one, including the '...lint.reactRouter' migration GAIA's CHANGELOG tells adopters to make. Approve only if you meant this edit; otherwise deny it, and do not disable this hook to get past it." '{
+jq -n --arg reason "CONFIRM: this hook asks on the filename alone, whatever the edit does, because no automatic test tells an edit that silences a lint error apart from a legitimate config change. Most edits here silence a lint error: fix the error in the source file where it occurs, not in this file. Some are legitimate, such as adding a '...lint.<group>' preset spread, including the '...lint.reactRouter' migration GAIA's CHANGELOG tells adopters to make. Approve only if you meant this edit; otherwise deny it, and do not disable this hook to get past it." '{
   hookSpecificOutput: {
     hookEventName: "PreToolUse",
     permissionDecision: "ask",

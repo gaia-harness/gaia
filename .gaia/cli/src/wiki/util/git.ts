@@ -94,9 +94,7 @@ export const hasCommitObject = (sha: string, cwd: string): boolean =>
  * commits already evaluated rather than silently omitting commits that were
  * not. It is an improvement, not a soundness proof — a sync run from a branch
  * that did not contain a trunk merge predating its own timestamp can still
- * leave that merge's contents outside the recovered window. That is the case
- * `/gaia-wiki`'s main-only rule already forbids, and the same case that
- * orphans the marker to begin with.
+ * leave that merge's contents outside the recovered window.
  */
 export const ancestorBefore = (isoTimestamp: string, cwd: string): string => {
   const result = tryRunGit(
@@ -301,8 +299,9 @@ const parseChunk = (chunk: string): ChunkParse => {
 };
 
 /**
- * Return commit details for every commit in `<sinceSha>..HEAD` in oldest-first
- * order. Returns full SHA, subject, body, and stat counters per commit.
+ * Return commit details for every non-merge commit in `<sinceSha>..HEAD` in
+ * oldest-first order. Returns full SHA, subject, body, and stat counters per
+ * commit.
  *
  * Implementation: a single `git log` call with `--shortstat` plus a unique
  * record separator (`---END-COMMIT---`). `git log` emits the shortstat

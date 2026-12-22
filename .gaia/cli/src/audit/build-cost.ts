@@ -31,8 +31,7 @@ const HEAD_STAMP_LINE = /^[ \t\n\v\f\r]*<!--[ \t\n\v\f\r]*gaia-pr-body-head:/;
 
 /**
  * The PR body without its head stamp. The stamp says the body's prose was
- * re-read at a head; only the hand-posted status of a PR the merge hook
- * bypasses checks it, and the audit's own fix commits would leave it naming
+ * re-read at a head, and the audit's own fix commits would leave it naming
  * a head before them.
  */
 export const withoutHeadStamp = (body: string): string =>
