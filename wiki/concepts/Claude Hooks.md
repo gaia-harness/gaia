@@ -175,7 +175,7 @@ These residuals survive the shared decision:
 
 ### Shared jq-availability decision
 
-A hook reads its payload with `jq`. On a machine with no `jq` on `PATH` that read ends the script at status 127 before the payload has been looked at, and the PreToolUse contract blocks only on exit 2 and treats every other non-zero status as a non-blocking error. So the call the hook was written to deny proceeds, with no denial and no diagnostic, and the whole fail-closed layer goes inert at once while the advisory hooks correctly no-op.
+A hook reads its payload with `jq`. On a machine with no `jq` on `PATH` that read ends the script at status 127 before the payload has been looked at, and the PreToolUse contract blocks only on exit 2 and, unless the registration sets `"onFailure": "block"`, treats every other non-zero status as a non-blocking error. So the call such a hook was written to deny proceeds, and all of those guards go inert at once while the advisory hooks correctly no-op.
 
 Every blocking PreToolUse hook therefore reaches one shared arm before its first `jq` call, and refuses with exit 2 rather than falling through. The refusal cannot route through a hook's own `deny()` helper, which builds its JSON response with `jq`; the exit-code contract needs no interpreter at all.
 
@@ -215,7 +215,7 @@ Wiki drift has no hook: the only drift signal is the `🧠 /gaia-wiki` statuslin
 
 The directive is about the guard layer, and a `cd` takes it down without announcing itself.
 
-**Into another checkout, the registrations re-root.** `.claude/settings.json` roots every hook command at `$(git rev-parse --show-toplevel …)`, derived per invocation rather than pinned, so the working directory picks the checkout. A sibling clone has no hook scripts, so `/bin/sh` exits 127, and every `PreToolUse` guard registered without `"onFailure": "block"` fails open; one of this repository's own linked worktrees under `.claude/worktrees/` is a different checkout at a path *inside* this one, and runs that branch's guards rather than the ones under review. `.gaia/scripts/check-hook-command-rooting.sh` holds the registration form, not the runtime cwd, so nothing at the registration site can close either case.
+**Into another checkout, the registrations re-root.** `.claude/settings.json` roots every hook command at `$(git rev-parse --show-toplevel …)`, derived per invocation rather than pinned, so the working directory picks the checkout. A sibling clone has no hook scripts, so `/bin/sh` exits 127, and every `PreToolUse` guard registered without `"onFailure": "block"` fails open; one of this repository's own linked worktrees under `.claude/worktrees/` is a different checkout at a path *inside* this one, and runs that branch's guards rather than the ones under review. `.gaia/scripts/check-hook-command-rooting.sh` holds the registration form, not the runtime cwd, so no path spelling at the registration site can close either case.
 
 A `cd` does not affect how the hooks find the framework code they load and run, since they locate it from their own on-disk location. A `cd` into another checkout still triggers the re-rooting above, which is enough on its own to justify the ban, because it fails open across all of those guards at once rather than one gate at a time.
 

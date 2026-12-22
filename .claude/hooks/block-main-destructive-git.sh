@@ -300,8 +300,9 @@ collapsed=$(gaia_collapsed_substitutions "$command")
 
 # The `&` or `|` of a redirect (`2>&1`, `>|`, `&>`) ends no command, so it goes
 # before the cut: a word written after the redirect would otherwise go unread.
-# `&>` leaves a space, so the word before it stays a word (`stash@{1}&>file`,
-# and `1&>file`, where the 1 is no descriptor). The word parser drops the rest.
+# `&>` leaves a space, so a number before it stays a word (`1&>file`, where the
+# 1 is no descriptor). The word parser drops the rest.
+# shellcheck disable=SC2034  # read by split_git_words in lib/main-git-guard-parse.sh
 git_words_drop_redirects=1
 while IFS= read -r segment; do
   if [ "$segment" = "$walk_reset" ]; then

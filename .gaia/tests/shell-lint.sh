@@ -646,8 +646,8 @@ fi
 # a `payload=$(jq -r ...)` read is well-formed to the static checker, and it is
 # well-formed, right up to the point where jq is not installed, the read ends the
 # hook at 127, and the PreToolUse contract reads every status but 2 as a
-# non-blocking error. The refused call proceeds with no denial and no diagnostic,
-# across the whole fail-closed layer at once.
+# non-blocking error. The call proceeds past every guard registered without
+# `"onFailure": "block"`.
 echo "--> lint-hook-jq-availability (a blocking hook standing down on a missing jq)"
 if ! run_guard lint-hook-jq-availability; then
   status=1

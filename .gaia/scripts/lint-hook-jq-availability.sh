@@ -19,9 +19,9 @@
 # machine with no jq on PATH that read ends the script at status 127 before the
 # payload has been looked at, and the PreToolUse contract
 # (`wiki/concepts/Claude Hooks.md`) blocks only on exit 2 and treats every other
-# non-zero status as a NON-BLOCKING error. The tool call proceeds, with no
-# denial and no diagnostic the operator will see, so the whole fail-closed layer
-# goes silently inert while the advisory hooks correctly no-op.
+# non-zero status as a NON-BLOCKING error, unless the registration sets
+# `"onFailure": "block"`. The tool call proceeds, so every guard registered
+# without that key goes inert while the advisory hooks correctly no-op.
 #
 # The `|| exit 0` spelling is the same defect wearing a guard. A blocking hook
 # that stands down on a missing interpreter has decided the call is allowed

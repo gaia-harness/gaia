@@ -68,6 +68,10 @@ gaia_collapsed_substitutions() {
 # target is another descriptor (`2>&1`, `>&2`) from this strip, because the
 # invocation lands in a segment beginning with the descriptor number.
 # block-main-destructive-git.sh drops that `&` before its cut.
+#
+# Third honest limit: a leading redirection whose target is a word of its own
+# (`> out git ...`) or whose descriptor is a name (`{fd}>out git ...`) is not
+# stripped whole, so it still hides the invocation.
 gaia_segment_command_word() {
   printf '%s' "$1" | sed -E 's/^[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*\+?=([^[:space:]"'"'"']+|"[^"]*"|'"'"'[^'"'"']*'"'"')*|[0-9]*[<>][^[:space:]]*|[{!]|coproc|elif|else|while|until|then|time([[:space:]]+(-p|--))?|do|if)[[:space:]]+)*//'
 }

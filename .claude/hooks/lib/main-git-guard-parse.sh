@@ -205,13 +205,15 @@ command_has_unquoted_group() {
 #
 # With git_words_drop_redirects=1 an unquoted redirect is no word: its operator,
 # its target and a descriptor glued before it (`2>`, `{fd}>`) are dropped, and
-# the word it is glued to ends there. A caller that approves commands leaves it
-# unset, so a redirect it has not judged still reaches its rules.
+# the word it is glued to ends there. A quoted digit is a word, and so is a
+# longer number, which zsh passes to the command. A caller that approves
+# commands leaves it unset, so a redirect it has not judged still reaches its
+# rules.
 git_words_drop_redirects=0
 split_git_words() {
-  local text="$1" NEWLINE=$'\n' TAB=$'\t'
+  local text="$1" NEWLINE=$'\n' TAB=$'\t' DESCRIPTOR='^([0-9]|\{[A-Za-z_][A-Za-z0-9_]*\})$'
   local BLOCK=256 base=0 text_length block block_length k character
-  local quote_character="" escape_pending=0 word="" chunk="" have=0 redirect_target=0
+  local quote_character="" escape_pending=0 word="" chunk="" have=0 redirect_target=0 quoted=0
   words=()
   text_length=${#text}
   while [ "$base" -lt "$text_length" ]; do
@@ -224,25 +226,25 @@ split_git_words() {
       k=$((k + 1))
       if [ "$escape_pending" = 1 ]; then escape_pending=0; chunk="$chunk$character"; have=1; continue; fi
       # A backslash is literal inside single quotes, as in the shell itself.
-      if [ "$character" = "\\" ] && [ "$quote_character" != "'" ]; then escape_pending=1; continue; fi
+      if [ "$character" = "\\" ] && [ "$quote_character" != "'" ]; then escape_pending=1; quoted=1; continue; fi
       if [ -n "$quote_character" ]; then
         if [ "$character" = "$quote_character" ]; then quote_character=""; else chunk="$chunk$character"; fi
         have=1
         continue
       fi
       case "$character" in
-        '"' | "'") quote_character="$character"; have=1 ;;
+        '"' | "'") quote_character="$character"; have=1; quoted=1 ;;
         ' ' | "$TAB" | "$NEWLINE")
           if [ "$have" = 1 ]; then
             if [ "$redirect_target" = 1 ]; then redirect_target=0; else words+=("$word$chunk"); fi
           fi
-          word=""; chunk=""; have=0 ;;
+          word=""; chunk=""; have=0; quoted=0 ;;
         '<' | '>')
           if [ "$git_words_drop_redirects" != 1 ]; then chunk="$chunk$character"; have=1; continue; fi
           if [ "$have" = 1 ] && [ "$redirect_target" = 0 ]; then
-            case "$word$chunk" in '{'*'}') ;; '' | *[!0-9]*) words+=("$word$chunk") ;; esac
+            [ "$quoted" = 0 ] && [[ "$word$chunk" =~ $DESCRIPTOR ]] || words+=("$word$chunk")
           fi
-          redirect_target=1; word=""; chunk=""; have=0 ;;
+          redirect_target=1; word=""; chunk=""; have=0; quoted=0 ;;
         *) chunk="$chunk$character"; have=1 ;;
       esac
     done
