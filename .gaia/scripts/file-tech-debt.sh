@@ -102,9 +102,9 @@
 # files only when BOTH reads answer exactly PRIVATE and the backend is present;
 # every other path runs no gh write verb (issue create/edit, label
 # create, api POST/PATCH/PUT): it diverts, ends `failed <reason>` when a check
-# fails, or ends `filed` on a dedup match; only a failed second label read or a
-# missing required label can reach a divert or a failure after a `label create`,
-# which carries only label names. A divert writes
+# fails, or ends `filed` on a dedup match. Before the issue create, a failed second
+# label read or a missing required label can also divert or fail after a
+# `label create`, which carries only label names. A divert writes
 # <root>/.gaia/local/audit/security/<sha256 of the wrapped key>.md and nothing
 # else leaves the machine. Visibility counts as PRIVATE only when
 # `gh repo view <repo> --json visibility` answers exactly `PRIVATE`; an error,
@@ -136,9 +136,9 @@
 # if visibility later flips. A caller that mislabels `security` as false
 # defeats the screen's flag test, which is why the content and severity
 # triggers exist beside it. Labels are created with plain `gh label create`
-# when missing, and the labels are then read again. A footprint, difficulty or
-# audience label still missing is left off and named on stderr; a missing
-# `tech-debt` or `severity:*` label fails `label-missing` before the create.
+# when missing, and the labels are then read again. A missing `tech-debt` or
+# `severity:*` label fails `label-missing` before the issue create; any other label
+# still missing is left off and named on stderr.
 # `gaia labels sync` (missing labels and colors) is the operator's job.
 #
 # Every gh call carries --repo. Without --repo it is resolved once from
@@ -813,10 +813,8 @@ cmd_file() {
         continue
       fi
       case "$wanted_label" in
-        footprint:* | difficulty:* | audience:*)
-          printf 'label %s is missing; filing without it\n' "$wanted_label" >&2
-          ;;
-        *) missing_required="$missing_required $wanted_label" ;;
+        tech-debt | severity:*) missing_required="$missing_required $wanted_label" ;;
+        *) printf 'label %s is missing; filing without it\n' "$wanted_label" >&2 ;;
       esac
     done <<<"$wanted_labels"
     # Without tech-debt the duplicate check, /gaia-debt and the debt count miss the
