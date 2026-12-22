@@ -204,17 +204,18 @@ command_has_unquoted_group() {
 # synchronous stall on a blocking hook, at a size an ordinary `-m` body reaches.
 #
 # With git_words_drop_redirects=1 an unquoted redirect is no word: its operator,
-# its target and a descriptor glued before it (`2>`, `{fd}>`) are dropped, and
-# the word it is glued to ends there. A quoted digit is a word, and so is a
-# longer number, which zsh passes to the command. A caller that approves
-# commands leaves it unset, so a redirect it has not judged still reaches its
-# rules.
+# its target and an unquoted digit glued before it (`2>`) are dropped, and
+# the word it is glued to ends there. A caller that approves commands leaves it
+# unset, so a redirect it has not judged still reaches its rules. A longer
+# number (`10>`) or a brace word (`{fd}>`) is a descriptor to one shell and an
+# argument to another, so it sets git_words_ambiguous=1 for the caller to refuse.
 git_words_drop_redirects=0
 split_git_words() {
-  local text="$1" NEWLINE=$'\n' TAB=$'\t' DESCRIPTOR='^([0-9]|\{[A-Za-z_][A-Za-z0-9_]*\})$'
+  local text="$1" NEWLINE=$'\n' TAB=$'\t'
   local BLOCK=256 base=0 text_length block block_length k character
   local quote_character="" escape_pending=0 word="" chunk="" have=0 redirect_target=0 quoted=0
   words=()
+  git_words_ambiguous=0
   text_length=${#text}
   while [ "$base" -lt "$text_length" ]; do
     block="${text:$base:$BLOCK}"
@@ -242,7 +243,11 @@ split_git_words() {
         '<' | '>')
           if [ "$git_words_drop_redirects" != 1 ]; then chunk="$chunk$character"; have=1; continue; fi
           if [ "$have" = 1 ] && [ "$redirect_target" = 0 ]; then
-            [ "$quoted" = 0 ] && [[ "$word$chunk" =~ $DESCRIPTOR ]] || words+=("$word$chunk")
+            case "$quoted$word$chunk" in
+              0[0-9]) ;;
+              0'{'*'}' | 0[0-9][0-9]*) words+=("$word$chunk"); [[ "$word$chunk" =~ ^([0-9]+|\{.*\})$ ]] && git_words_ambiguous=1 ;;
+              *) words+=("$word$chunk") ;;
+            esac
           fi
           redirect_target=1; word=""; chunk=""; have=0; quoted=0 ;;
         *) chunk="$chunk$character"; have=1 ;;
@@ -384,17 +389,14 @@ push_refspec_names_main() {
 # target produced by an expansion, which reaches this function as text naming
 # no commit and therefore denies.
 reset_hard_moves_head() {
-  local directory="$1" ambiguous="$2" argument hard=0 target="" skip_next=0 target_commit head_commit
+  local directory="$1" ambiguous="$2" argument hard=0 target="" target_commit head_commit
   local -a in_directory=()
   [ -n "$directory" ] || directory=$(acting_directory)
   [ -n "$directory" ] && in_directory=(-C "$directory")
   for argument in ${git_args[@]+"${git_args[@]}"}; do
-    if [ "$skip_next" -eq 1 ]; then skip_next=0; continue; fi
     if _history_option_is "$argument" --hard; then hard=1; continue; fi
     case "$argument" in
       --) break ;;
-      *'>' | *'<') skip_next=1; continue ;;
-      *[\<\>]*) continue ;;
       -*) continue ;;
     esac
     [ -n "$target" ] || target="$argument"

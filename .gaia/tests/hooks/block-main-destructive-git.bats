@@ -739,6 +739,8 @@ degrade_staged_library() {
     'deny|keep_feature|||git reset --hard no-such-ref'
     'deny|keep_feature|||cd "$SOMEWHERE" && git reset --hard @HEAD@'
     'deny|main|||git reset --hard @HEAD@'
+    "deny|keep_feature|||git reset --hard ':/a>b'"
+    'deny|keep_feature|||git reset --hard HEAD~1>/dev/null'
   )
   for row in "${rows[@]}"; do
     echo "case: $row"
@@ -883,7 +885,7 @@ degrade_staged_library() {
   local redirects=(
     '>/dev/null' ' > /dev/null' ' 2>/dev/null' ' 2> /dev/null'
     '&>/dev/null' ' &>/dev/null' ' &> /dev/null' ' &>>/dev/null'
-    '>|/dev/null' ' >/dev/null 2>&1' '</dev/null' ' <&3' ' {out}>/dev/null'
+    '>|/dev/null' ' >/dev/null 2>&1' '</dev/null' ' <&3'
   )
   for entry in "${commands[@]}"; do
     verdict="${entry%%|*}"; entry="${entry#*|}"
@@ -907,22 +909,40 @@ degrade_staged_library() {
     'allow|feature|||git push origin feature 2> main'
     'deny|feature|||git config core.hooksPath 1&>/dev/null'
     'allow|feature|||git config core.hooksPath 1>/dev/null'
-    'allow|feature|||git config core.hooksPath {out}>/dev/null'
     'deny|feature|||git config core.hooksPath "1">/dev/null'
-    'deny|feature|||git config core.hooksPath \\1>/dev/null'
-    'deny|feature|||git config core.hooksPath 10>/dev/null'
-    'deny|feature|||git config core.hooksPath {x.y}>/dev/null'
+    'deny|feature|||git config core.hooksPath \1>/dev/null'
     'deny|feature|||git config core.hooksPath "{out}">/dev/null'
     'deny|feature|||git config core.hooksPath "">/dev/null'
     'deny|feature|||git config core.hooksPath ">x"'
     'deny|feature|||git config core.hooksPath \>x'
     'deny|feature|||git push origin feature ">" main'
+    'deny|feature|||git 2>/dev/null push origin main'
+    'deny|feature|||git &>/dev/null push origin main'
     'deny|feature|||git symbolic-ref -m>out.txt reason refs/heads/main refs/heads/feature'
   )
   for row in "${rows[@]}"; do
     echo "case: $row"
     run_row "$row"
   done
+}
+
+# The shells disagree on these words, so no one reading of them is safe: a
+# command that would pass under one reading is refused under both.
+# bats test_tags=protected
+@test "a word one shell reads as a redirect's descriptor and another as an argument is refused" {
+  local word
+  for word in '10>' '1&>' '{out}>' '{list[0]}>' '{out}&>'; do
+    echo "case: $word"
+    run_row "deny|feature|||git $word/dev/null push origin main"
+    run_row "deny|feature|||git config core.hooksPath $word/dev/null"
+    run_row "deny|feature|||git log $word/dev/null"
+    grep -qF 'Put a space before the redirect' <<<"$output"
+  done
+  run_row 'allow|feature|||git log -n 10 >/dev/null'
+  run_row 'allow|feature|||git log -10>/dev/null'
+  run_row 'allow|feature|||git show HEAD~1&>/dev/null'
+  run_row 'allow|feature|||git show stash@{1}&>/dev/null'
+  run_row 'allow|feature|||git log --grep "10> {out}>"'
 }
 
 # git runs an unambiguous prefix as the full option, and a complete option as

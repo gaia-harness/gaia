@@ -300,8 +300,9 @@ collapsed=$(gaia_collapsed_substitutions "$command")
 
 # The `&` or `|` of a redirect (`2>&1`, `>|`, `&>`) ends no command, so it goes
 # before the cut: a word written after the redirect would otherwise go unread.
-# `&>` leaves a space, so a number before it stays a word (`1&>file`, where the
-# 1 is no descriptor). The word parser drops the rest.
+# A digit before `&>` is an argument to bash and a descriptor to zsh, so it is
+# doubled into a number the word parser reports as ambiguous (`11>file`). The
+# parser drops every other redirect.
 # shellcheck disable=SC2034  # read by split_git_words in lib/main-git-guard-parse.sh
 git_words_drop_redirects=1
 while IFS= read -r segment; do
@@ -399,6 +400,9 @@ while IFS= read -r segment; do
       ;;
   esac
   [ "$foreign_repo" -eq 1 ] && continue
+
+  # Set by split_git_words. Neither reading is safe to judge alone.
+  [ "$git_words_ambiguous" -eq 0 ] || deny "This git command glues a number or a {name} to a redirect ('10>file', '1&>file', '{fd}>file'). Shells disagree on whether git receives that word, so this guard cannot tell what the command does. Put a space before the redirect if the word is an argument, or drop the word if it is a descriptor."
 
   # History rules need no checkout resolution, so they answer before the case.
   history_rule_reason
@@ -592,6 +596,6 @@ while IFS= read -r segment; do
 done < <({
   printf '%s\n' "$command"
   if [ -n "$collapsed" ]; then printf '%s\n%s\n' "$walk_reset" "$collapsed"; fi
-} | sed 's/\([<>]\)&/\1/g; s/>|/>/g; s/&>/ >/g' | tr '|&;()' '\n')
+} | sed -E 's/(^|[[:space:]])([0-9])&>/\1\2\2>/g; s/([<>])&/\1/g; s/>\|/>/g; s/&>/>/g' | tr '|&;()' '\n')
 
 exit 0

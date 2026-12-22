@@ -12,8 +12,8 @@
 #
 # WHAT A FAILURE HERE MEANS. The hook read its payload with jq under errexit and
 # died at status 127, which the PreToolUse contract reads as a NON-BLOCKING
-# error: the call it was written to deny proceeded, with no denial and no
-# diagnostic. That is the defect the arm exists to close, and a green run of the
+# error unless the registration sets `"onFailure": "block"`: the call it was
+# written to deny proceeded. That is the defect the arm exists to close, and a green run of the
 # hook's own suite says nothing about it, because every other test in those
 # suites runs with jq present.
 #

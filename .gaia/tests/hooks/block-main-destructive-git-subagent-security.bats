@@ -75,6 +75,9 @@ assert_denied() {
   mkdir -p "$own/\$X"
   for command in \
     'git reset --hard HEAD~1' \
+    'git 2>/dev/null reset --hard HEAD~1' \
+    'git 2> /dev/null stash push' \
+    'git >/dev/null checkout main' \
     'git rebase main' \
     'git merge main' \
     'git checkout main' \
