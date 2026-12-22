@@ -34779,17 +34779,28 @@ var routeAudit = (context) => {
 // src/audit/fix-security-sibling.ts
 var ROUTE_TEST = /^(?:app\/route-tests\/.*\.test\.ts|test\/.*\.server\.test\.ts)$/u;
 var PLAYWRIGHT_SPEC = /^\.playwright\/.*\.spec\.ts$/u;
-var SENDS_REQUEST = /\brequest\.\w+\(/u;
+var SENDS_REQUEST = /\b(?:\w+R|r)equest\.\w+\(/u;
 var OPENS_PAGE = /page\s*[(),.:}]/iu;
-var SKIPS = /[(,.{]\s*(?:fixme|runIf|skip|skipIf|todo)\b/u;
+var TABLE = String.raw`\.(?:each|for)\b(?:(?!^[ \t]*(?:test|it|describe)\b)[\s\S])*?[)\x60]`;
+var SKIPS = [
+  // A modifier.
+  /\b(?:test|it|describe|suite)(?:\s*\.\s*\w+)*\s*\.\s*(?:fixme|runIf|skip|skipIf|todo)\b/u,
+  // An option of a test or suite.
+  new RegExp(
+    String.raw`^[ \t]*(?:test|it|describe|suite)(?:\.\w+)*(?:${TABLE})?\(\s*(?:(['"\x60])(?:\\.|(?!\1)[\s\S])*?\1|[\w$.]+)\s*,\s*\{(?:[^{}]|\{[^{}]*\})*?\b(?:skip|todo)\s*[:,}]`,
+    "mu"
+  ),
+  // A `skip` taken from the test context, or called on it.
+  /,\s*(?:async\s*)?\(\s*\{[^{}]*\bskip\b/u,
+  /(?<![$.\w])skip\s*\(|\.skip\(\s*\)|\b(?:context|ctx|t|testInfo)\.skip\(/u
+];
 var BLOCK_COMMENT = /^[ \t]*\/\*[\s\S]*?\*\//gmu;
 var declaresTest = (text, title) => {
   const code = text.replaceAll(BLOCK_COMMENT, "");
   const declaration = String.raw`^[ \t]*(?:test|it)(?:\.(?:only|concurrent|sequential))*`;
-  const table = String.raw`\.each\b(?:(?!^[ \t]*(?:test|it|describe)\b)[\s\S])*?[)\x60]`;
   const escaped = title.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`);
-  return !SKIPS.test(code) && new RegExp(
-    String.raw`${declaration}(?:${table})?\(\s*(['"\x60])${escaped}\1\s*,`,
+  return !SKIPS.some((marker) => marker.test(code)) && new RegExp(
+    String.raw`${declaration}(?:${TABLE})?\(\s*(['"\x60])${escaped}\1\s*,`,
     "mu"
   ).test(code);
 };

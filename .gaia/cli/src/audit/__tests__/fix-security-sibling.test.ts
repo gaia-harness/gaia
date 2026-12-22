@@ -20,6 +20,9 @@ const NO_REQUEST_SPEC = 'apps/web/.playwright/e2e/index.spec.ts';
 const STORY = 'apps/web/app/pages/x/tests/index.stories.tsx';
 const TITLE = 'ignores a forged owner';
 const EACH_TEST = 'apps/web/test/each.server.test.ts';
+const FOR_TEST = 'apps/web/test/for.server.test.ts';
+const DATA_TEST = 'apps/web/test/data.server.test.ts';
+const SIGNED_IN_SPEC = 'apps/web/.playwright/e2e/signed-in.spec.ts';
 
 // Assembled at run time: a fixture's skip marker spelled out reads to the fix
 // verifier as a test of this file being disabled.
@@ -58,6 +61,16 @@ const HOLDER_SOURCES: [name: string, slug: string, text: string][] = [
     'a test that skips through its context',
     'context',
     `test('${TITLE}', ({${SKIP}}) => {\n  ${SKIP}();\n});\n`,
+  ],
+  [
+    'a test that skips on its context object',
+    'context-object',
+    `test('${TITLE}', (context) => {\n  context.${SKIP}(true);\n});\n`,
+  ],
+  [
+    'a suite its options skip',
+    'suite-option',
+    `describe('x', {${SKIP}: true}, () => {\n  test('${TITLE}', () => {});\n});\n`,
   ],
   ['a test left to do', 'to-do', `test.${TODO}('${TITLE}');\n`],
   [
@@ -115,6 +128,18 @@ const dispatchFor = async (
     `/tree/${EACH_TEST}`,
     `it.each([\n  ['a'],\n])('${TITLE}', () => {});\n`
   );
+  effects.files.set(
+    `/tree/${FOR_TEST}`,
+    `test.for([['a'], ['b']])('${TITLE}', ([value]) => {});\n`
+  );
+  effects.files.set(
+    `/tree/${DATA_TEST}`,
+    `test('${TITLE}', async () => {\n  const ${TODO} = await createItem(${TODO}, {${SKIP}: 0});\n  expect(result.${TODO}.ownerId).toStrictEqual({${TODO}});\n});\n`
+  );
+  effects.files.set(
+    `/tree/${SIGNED_IN_SPEC}`,
+    `test('${TITLE}', async ({signedInRequest}) => {\n  await signedInRequest.post('/x');\n});\n`
+  );
 
   for (const {file, text} of HOLDERS) {
     effects.files.set(`/tree/${file}`, text);
@@ -153,6 +178,9 @@ test.each([
   ['a route test outside route-tests', SERVER_ROUTE_TEST, SERVER_ROUTE_TEST],
   ['a spec that only sends requests', REQUEST_SPEC, REQUEST_SPEC],
   ['a table-driven test', EACH_TEST, EACH_TEST],
+  ['a test table written with for', FOR_TEST, FOR_TEST],
+  ['a file using todo and skip as data', DATA_TEST, DATA_TEST],
+  ['a spec that sends signed-in requests', SIGNED_IN_SPEC, SIGNED_IN_SPEC],
 ])(
   'a forgery behavior carries the sibling test the fixer named: %s',
   async (_name, file, carried) => {

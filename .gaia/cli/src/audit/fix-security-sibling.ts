@@ -12,29 +12,44 @@ import {logEvent} from './state.js';
 const ROUTE_TEST =
   /^(?:app\/route-tests\/.*\.test\.ts|test\/.*\.server\.test\.ts)$/u;
 const PLAYWRIGHT_SPEC = /^\.playwright\/.*\.spec\.ts$/u;
-const SENDS_REQUEST = /\brequest\.\w+\(/u;
+// `request`, or a context named after it such as `signedInRequest`.
+const SENDS_REQUEST = /\b(?:\w+R|r)equest\.\w+\(/u;
 // Wide on purpose: a spec wrongly read as opening a page only leaves the
 // story's test unedited.
 const OPENS_PAGE = /page\s*[(),.:}]/iu;
 
+// The table of an `.each` or `.for` may span lines, but never into the next
+// declaration.
+const TABLE = String.raw`\.(?:each|for)\b(?:(?!^[ \t]*(?:test|it|describe)\b)[\s\S])*?[)\x60]`;
+
 // A test can be stopped by a modifier, its options, its context or its suite,
 // and telling which test a marker reaches needs a parser, so any marker rejects
-// the whole file.
-const SKIPS = /[(,.{]\s*(?:fixme|runIf|skip|skipIf|todo)\b/u;
+// the whole file. Only marker forms count: `todo` and `skip` are also ordinary
+// names for data and pagination.
+const SKIPS = [
+  // A modifier.
+  /\b(?:test|it|describe|suite)(?:\s*\.\s*\w+)*\s*\.\s*(?:fixme|runIf|skip|skipIf|todo)\b/u,
+  // An option of a test or suite.
+  new RegExp(
+    String.raw`^[ \t]*(?:test|it|describe|suite)(?:\.\w+)*(?:${TABLE})?\(\s*(?:(['"\x60])(?:\\.|(?!\1)[\s\S])*?\1|[\w$.]+)\s*,\s*\{(?:[^{}]|\{[^{}]*\})*?\b(?:skip|todo)\s*[:,}]`,
+    'mu'
+  ),
+  // A `skip` taken from the test context, or called on it.
+  /,\s*(?:async\s*)?\(\s*\{[^{}]*\bskip\b/u,
+  /(?<![$.\w])skip\s*\(|\.skip\(\s*\)|\b(?:context|ctx|t|testInfo)\.skip\(/u,
+];
 const BLOCK_COMMENT = /^[ \t]*\/\*[\s\S]*?\*\//gmu;
 
 /** Whether a test that runs is declared with exactly this title. */
 const declaresTest = (text: string, title: string): boolean => {
   const code = text.replaceAll(BLOCK_COMMENT, '');
   const declaration = String.raw`^[ \t]*(?:test|it)(?:\.(?:only|concurrent|sequential))*`;
-  // The table of an `.each` may span lines, but never into the next declaration.
-  const table = String.raw`\.each\b(?:(?!^[ \t]*(?:test|it|describe)\b)[\s\S])*?[)\x60]`;
   const escaped = title.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`);
 
   return (
-    !SKIPS.test(code) &&
+    !SKIPS.some((marker) => marker.test(code)) &&
     new RegExp(
-      String.raw`${declaration}(?:${table})?\(\s*(['"\x60])${escaped}\1\s*,`,
+      String.raw`${declaration}(?:${TABLE})?\(\s*(['"\x60])${escaped}\1\s*,`,
       'mu'
     ).test(code)
   );
