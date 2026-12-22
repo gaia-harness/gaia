@@ -1,12 +1,13 @@
 import path from 'node:path';
 import {writeAndRecordWith} from './fs.js';
-import {buildDataPageVars} from './route-data-page.js';
+import {buildDataPageVars, skeletonMarkup} from './route-data-page.js';
 import {buildDataStoryVars} from './route-data-story.js';
 import {
   buildDataLocaleVars,
   buildDataRouteVars,
   buildFallbackVars,
   buildLoaderDataVars,
+  hasFallback,
   resolveDataRouteNames,
 } from './route-data.js';
 import type {DataRouteContext, DataRouteNames} from './route-data.js';
@@ -202,20 +203,23 @@ export const emitDataRouteFiles = (
             vars: buildLoaderDataVars(context),
           },
         ]),
-      ...(data === 'server' ?
-        []
-      : [
+      ...(hasFallback(context) ?
+        [
           {
             absPath: path.join(fallbackDir, 'index.tsx'),
             template: 'hydrate-fallback.tsx.tmpl',
-            vars: buildFallbackVars(context),
+            vars: {
+              ...buildFallbackVars(context),
+              skeletonMarkup: skeletonMarkup(context),
+            },
           },
           {
             absPath: path.join(fallbackDir, 'tests', 'index.stories.tsx'),
             template: 'hydrate-fallback.stories.tsx.tmpl',
             vars: buildFallbackVars(context),
           },
-        ]),
+        ]
+      : []),
       {
         absPath: path.join(pageDir, 'tests', 'page.stories.tsx'),
         template: 'page.data.stories.tsx.tmpl',

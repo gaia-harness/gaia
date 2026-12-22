@@ -11,7 +11,7 @@ depends_on:
   - '[[Chromatic]]'
   - '[[MSW]]'
 created: 2026-04-20
-updated: 2026-12-03
+updated: 2026-12-22
 tags: [module, testing]
 ---
 
@@ -68,7 +68,7 @@ Test a component or page with a story that carries `.test()` blocks for its beha
 
 ## ESLint rules on test files
 
-Test files are linted by the `testing` preset of [[gaia-lint]] and stories by its `storybook` preset. See [[ESLint Fixes]] for fix patterns.
+Test files are linted by the `testing` preset of [[gaia-lint]] and stories by its `storybook` preset.
 
 ## Pre-commit
 

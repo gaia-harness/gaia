@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-22
+updated: 2026-12-23
 tags: [concept, services, api]
 ---
 
@@ -22,7 +22,6 @@ Each domain lives under `apps/web/app/services/<layer>/{domain}/`, where `<layer
 | `queries.ts`         | Query key factory and `queryOptions` (only when TanStack Query is installed; see [[Data Loading]])                  |
 | `parsers.ts`         | Zod schemas for response validation                                                                                |
 | `types.ts`           | TypeScript types derived from Zod                                                                                  |
-| `state.tsx`          | Read-only React Context + hook (optional, add when a route needs to pass fetched data to deeply nested components) |
 | `index.ts`           | Barrel re-exporting parsers, types, and urls                                                                       |
 
 Each domain is self-contained: its own `urls.ts` and `index.ts`. Services are isomorphic: there is no `.server` barrel, and the same request functions run in a server loader, a `clientLoader`, and a query.
@@ -66,16 +65,12 @@ The call validates the body through Ky's `.json(schema)` over Standard Schema an
 
 An SDK-backed domain (Supabase, Firebase) has no `create()` instance: its request functions wrap the SDK's calls instead of `api`, and the data-loading rule applies unchanged.
 
-## `state.tsx`: read-only context (optional)
-
-Add `state.tsx` when a route loader fetches data that deeply nested client components need. Read-only context only; no setters; mutations go through actions. See the `state-pattern` rule (`apps/web/.claude/rules/state-pattern.md`) and [[State]].
-
 ## Mocking with MSW
 
 Every service has a matching mock layer in `apps/web/test/mocks/{domain}/`. The folder structure mirrors the service: `get.ts`, `post.ts`, `put.ts`, `delete.ts` (one file per HTTP method), `data.ts` (server-shape Zod schema + `@msw/data` `Collection` + a `reset` that takes optional seed records), and `index.ts` (barrel combining all handlers).
 
 Note: MSW mock data uses the wire's field names. `scaffold service` writes camelCase ones; on a layer that converts from snake_case, rename them by the instruction file `## API casing` names. The server schema in `data.ts` reflects the raw server shape, and the `Collection` consumes that schema directly via Standard Schema. Mutation handlers read the JSON body with `request.json()` and answer `{data}`.
 
-Register handlers in `apps/web/test/mocks/index.ts` and re-export the new collection (plus its reset) from `apps/web/test/mocks/database.ts`. See [[MSW Handlers]] for full setup details.
+A service's handlers are registered in `apps/web/test/mocks/index.ts`, and its collection (plus its reset) in `apps/web/test/mocks/database.ts`. See [[MSW Handlers]] for full setup details.
 
-`/new-service` scaffolds the service folder; with `--mocks` it also scaffolds the `test/mocks/{domain}/` folder and registers the collection in `database.ts`. Adding the new handlers to `apps/web/test/mocks/index.ts` is a manual step.
+`/new-service` scaffolds the service folder; with `--mocks` it also scaffolds the `test/mocks/{domain}/` folder and registers both. When it cannot edit either file, it writes nothing and says what to register by hand.

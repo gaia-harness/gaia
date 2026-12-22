@@ -4,7 +4,7 @@ status: active
 package: tailwindcss
 role: styling
 created: 2026-04-20
-updated: 2026-10-26
+updated: 2026-12-22
 tags: [dependency, styling]
 ---
 
@@ -26,4 +26,4 @@ Tailwind-aware tooling ships via [[gaia-lint]] (`@gaia-harness/lint`), not as di
 
 ## Conventions
 
-See `tailwind` rule (`apps/web/.claude/rules/tailwind.md`) for the full ruleset. The `.dark` token block in `theme.css`, selected through the `dark` custom variant, powers the [[Theme Flow]]. Token values live in `apps/web/app/styles/theme.css` ([[shadcn Component Layer]]).
+The rule for colors is in `apps/web/.claude/skills/react-code/SKILL.md` (`## Components`); the class rules lint enforces are in [[gaia-lint]]. The `.dark` token block in `theme.css`, selected through the `dark` custom variant, powers the [[Theme Flow]]. Token values live in `apps/web/app/styles/theme.css` ([[shadcn Component Layer]]).

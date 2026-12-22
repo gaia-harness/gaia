@@ -1,4 +1,3 @@
-/* eslint-disable no-template-curly-in-string -- these literals are shell text, not templates */
 import type {FixtureMap, FixtureProject} from '../types.js';
 
 export const SANCTIONED_ROOT =

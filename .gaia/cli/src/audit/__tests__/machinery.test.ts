@@ -536,11 +536,9 @@ describe('a branch that weakens the audit machinery', () => {
 
   describe('a hook registration that resolves into the audited tree', () => {
     test.each([
-      // eslint-disable-next-line no-template-curly-in-string -- shell expansions inside registered commands, not templates
       '"$(git rev-parse --show-toplevel 2>/dev/null || printf %s "${CLAUDE_PROJECT_DIR:-.}")/.claude/hooks/x.sh"',
       '"$CLAUDE_PROJECT_DIR"/.claude/hooks/x.sh',
       '$CLAUDE_PROJECT_DIR/.claude/hooks/x.sh',
-      // eslint-disable-next-line no-template-curly-in-string -- shell expansions inside registered commands, not templates
       '${CLAUDE_PROJECT_DIR}/.claude/hooks/x.sh',
     ])('%s is rewritten to the merge base copy', (command) => {
       const {machineryRoot, refusal, settings} = isolate(command);
@@ -597,7 +595,6 @@ describe('a branch that weakens the audit machinery', () => {
 
     for (const file of [writeSettingsFile, readSettingsFile]) {
       expect(readFileSync(file, 'utf8')).toContain('https://proxy.example');
-      // eslint-disable-next-line no-bitwise -- reading the permission bits of the file mode
       expect(statSync(file).mode & 0o777).toBe(0o600);
     }
 

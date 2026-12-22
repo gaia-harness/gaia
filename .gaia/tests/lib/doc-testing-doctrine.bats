@@ -67,7 +67,6 @@ setup() {
     '.claude/doctrine/testing-react.md'
     '.claude/doctrine/testing-shell.md'
     'apps/web/.claude/rules/coding-guidelines-react.md'
-    'apps/web/.claude/rules/playwright.md'
     'apps/web/.claude/rules/routes.md'
     'apps/web/.claude/rules/storybook.md'
     'wiki/concepts/Component Testing.md'

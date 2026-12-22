@@ -32,7 +32,6 @@ import type {FlowContext} from './state.js';
 const BOUNDED_RUN_SCRIPT = [
   'set -m',
   'exec 3>&2 2>/dev/null',
-  // eslint-disable-next-line no-template-curly-in-string -- bash parameter expansion, not a template
   '"${@:2}" 2>&3 3>&- &',
   'child=$!',
   '(',

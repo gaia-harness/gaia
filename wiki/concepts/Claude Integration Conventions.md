@@ -3,7 +3,7 @@ type: concept
 title: Claude Integration Conventions
 status: active
 created: 2026-04-21
-updated: 2026-12-10
+updated: 2026-12-23
 tags: [claude, meta, configuration]
 ---
 
@@ -11,7 +11,7 @@ tags: [claude, meta, configuration]
 
 > Not auto-loaded. Consult on demand when a Claude-integration retrofit is in scope.
 
-Conventions for GAIA's Claude Code config surface: extension points, monorepo retrofit, service swaps, domain isolation. For the inventory of what currently exists in this project, see [[Claude Integration|the modules page]].
+Conventions for GAIA's Claude Code config surface: extension points, monorepo retrofit, service swaps, domain isolation. [[Claude Integration|The modules page]] describes each part of the surface.
 
 ## 1. Directory overview
 
@@ -24,8 +24,6 @@ Conventions for GAIA's Claude Code config surface: extension points, monorepo re
 | `.claude/skills/`       | Skills: both context-triggered (`file-tech-debt`) and user-invoked (`gaia-wiki`, `update-deps`) | Auto on context/intent match |
 | `.claude/agent-memory/` | Ephemeral per-agent scratch (gitignored by GAIA's shipped `.gitignore`, not source of truth)        | Auto per named agent         |
 | `wiki/`                 | Knowledge base: architecture, decisions, patterns (source of truth)                                 | Manual (on-demand fetch)     |
-
-See [[Claude Integration|the modules page]] for the inventory of current commands, rules, hooks, and skills.
 
 ### Wiki vendor relationship
 
@@ -44,7 +42,7 @@ Three layers, three triggers. Pick the layer that loads guidance only when it's 
 Layer-selection heuristics:
 
 - **Hook** when the guidance is a deterministic block on a specific tool call (e.g. `block-secrets-write.sh` denies writes to `.env`).
-- **Skill** when the guidance is intent-triggered, not file-path-triggered, and benefits from references that load on demand (e.g. `eslint-fixes` only matters when fixing lint, not on every edit).
+- **Skill** when the guidance is intent-triggered, not file-path-triggered, and benefits from references that load on demand (e.g. `skeleton-loaders` only matters when building a loading state, not on every edit).
 - **Rule** when the guidance must auto-apply whenever an in-scope file is touched, regardless of intent (`i18n.md`, `accessibility.md`, `coding-guidelines.md`, `quality-gate.md`).
 
 After adding a rule, skill, agent or command, Claude runs `.gaia/cli/gaia fitness check --json` and fixes any finding it reports against the new file before calling the work done.
@@ -59,7 +57,7 @@ Cross-link: [[Claude Skills]].
 
 ## 4. Rule `paths:` frontmatter
 
-Rules in `.claude/rules/*.md` with a `paths:` YAML list auto-load **only** when a matching file is in scope. Rules without `paths:` auto-load every session. Keep the always-load list tight. A rule under `apps/web/.claude/rules/` anchors its globs at `apps/web/`, so it writes package-relative globs (`app/**`); a root rule anchors at the repo root and writes `apps/web/app/**`. See [[Package Descriptor]].
+Rules in `.claude/rules/*.md` with a `paths:` YAML list load **only** when Claude uses the Read or Write tool on a matching file, or runs a command such as `cat` or `sed` with the file's literal path. A path held in a shell variable does not count. So a rule can arrive after Claude has chosen a design, or never, which is why `apps/web/CLAUDE.md` sends Claude to the matching rules first. Rules without `paths:` auto-load every session. Keep the always-load list tight. A rule under `apps/web/.claude/rules/` anchors its globs at `apps/web/`, so it writes package-relative globs (`app/**`); a root rule anchors at the repo root and writes `apps/web/app/**`. See [[Package Descriptor]].
 
 ```yaml
 ---
@@ -69,7 +67,7 @@ paths:
 ---
 ```
 
-Examples of path-scoped rules: `i18n.md` (routes + pages + components + languages), `routes.md` (routes + pages + route-tests), `state-pattern.md` (state directory). Examples of always-load rules: `quality-gate.md`, `coding-guidelines.md`.
+Examples of path-scoped rules: `i18n.md` (routes + pages + components + languages), `routes.md` (routes + pages + route-tests), `storybook.md` (stories + the Storybook config). Examples of always-load rules: `quality-gate.md`, `coding-guidelines.md`.
 
 A new or re-scoped rule closes with `.gaia/cli/gaia fitness check --json`, which reports a `paths:` entry that does not compile and a path the rule names that does not exist.
 

@@ -2,7 +2,7 @@
 type: flow
 status: active
 created: 2026-04-20
-updated: 2026-10-05
+updated: 2026-12-22
 tags: [flow, forms, conform, zod]
 ---
 
@@ -13,7 +13,7 @@ The end-to-end path of a form submission in the app.
 1. User fills out a form built from `ConformField`, ui controls and Conform ([[Form Components]]).
 2. Conform's `useForm({ onValidate })` runs `parseWithZod(formData, {schema})` client-side for instant feedback.
 3. On submit, the form `POST`s to the route's `action`.
-4. The route action runs the **same** `parseWithZod` server-side (source of truth). Import it from `@conform-to/zod/v4`; the package-root `@conform-to/zod` selects Zod-v3 behavior and silently breaks v4 schemas (see [[Conform]]):
+4. The route action runs the **same** `parseWithZod` server-side (source of truth):
    ```ts
    import {parseWithZod} from '@conform-to/zod/v4';
 

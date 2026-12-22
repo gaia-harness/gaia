@@ -4,7 +4,7 @@ status: active
 package: '@playwright/test'
 role: e2e-testing
 created: 2026-04-20
-updated: 2026-12-03
+updated: 2026-12-23
 tags: [dependency, testing, e2e]
 ---
 
@@ -16,11 +16,11 @@ Live-stack testing on two surfaces: real-server tests drive the server through t
 
 Playwright tests run against this tree's `pnpm dev` server, on the port `bash .gaia/scripts/ports.sh` prints (5173 in the main checkout). Playwright refuses to reuse a server on that port that is not this tree's own, and an unprovisioned linked worktree refuses to run (see [[Worktrees]]). With `MSW_ENABLED=true` the dev server mocks both browser and SSR requests, so tests exercise the full React Router loader/action stack with MSW intercepting API calls (see [[MSW]]); no separate mock server required.
 
-Per-worker MSW stores, the Given builders that seed them and the session rules are in `apps/web/.claude/rules/playwright.md` (`## Worker isolation`), with the pattern in `apps/web/.playwright/fixtures.ts`.
+Per-worker MSW stores and the Given builders that seed them are in `apps/web/.playwright/fixtures.ts`.
 
 ## Relationship to the story tests
 
-Component and page behavior is tested by story `.test()` behaviors under Vitest ([[Stories as Tests]]). Playwright keeps the real-server checks and browser tests against the running app, plus the Storybook specs, which run against the built Storybook (`apps/web/.claude/rules/playwright.md`, `## Accessibility scans`). Axe over every story, light and dark, is the `storybook` and `storybook-dark` Vitest projects.
+Component and page behavior is tested by story `.test()` behaviors under Vitest ([[Stories as Tests]]). Playwright keeps the real-server checks and browser tests against the running app, plus the Storybook specs, which run against the built Storybook. Axe over every story, light and dark, is the `storybook` and `storybook-dark` Vitest projects.
 
 ## Hydration helper
 
@@ -117,19 +117,11 @@ well), which is not worth doing until it actually flakes.
 
 ## Selectors
 
-Prefer ARIA roles and accessible names; fall back to `page.locator()` with text/attribute filters. Never use CSS class selectors or XPath. See `apps/web/.claude/rules/playwright.md` for examples.
-
-## Locale and language tests
-
-Set locale and `Accept-Language` per `test.describe` block, not globally. See `apps/web/.claude/rules/playwright.md` for the canonical pattern.
-
-## Auth / session setup
-
-Session setup for a project with authentication is in `apps/web/.claude/rules/playwright.md` (`## Auth / session setup`).
+Prefer ARIA roles and accessible names; fall back to `page.locator()` with text/attribute filters. Never use CSS class selectors or XPath.
 
 ## Parallelism and CI
 
-`fullyParallel: true`; CI uses `workers: '100%'` (one per runner core), `retries: 2`. Locally, `retries: 0`: the global-setup warm-up and the `hydration()` probe-then-reload self-heal the cold dep-optimize race, so a real flake fails instead of being masked. Multi-browser (webkit, Firefox, mobile) is opt-in via `TEST_ALL_BROWSERS`. See `apps/web/.claude/rules/playwright.md` for the full table.
+`fullyParallel: true`; CI uses `workers: '100%'` (one per runner core), `retries: 2`. Locally, `retries: 0`: the global-setup warm-up and the `hydration()` probe-then-reload self-heal the cold dep-optimize race, so a real flake fails instead of being masked. Multi-browser (webkit, Firefox, mobile) is opt-in via `TEST_ALL_BROWSERS`.
 
 ## Traces
 

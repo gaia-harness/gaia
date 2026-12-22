@@ -268,7 +268,7 @@ const HELP_TEXT = `Usage: gaia scaffold service <name> --endpoints "get,post,put
                                                enum(<a>,<b>,...) | <type>?
   --layer <folder>                   domain-layer folder under app/services/; required only
                                       when more than one folder besides api exists there
-  --mocks                            also emit MSW mock collection under test/mocks/<name>/
+  --mocks                            also emit MSW mocks under test/mocks/<name>/ and register them
   --queries-only                     write only queries.ts into an existing service folder
                                       (needs TanStack Query installed; replaces --endpoints
                                       and --schema, which are refused alongside it)

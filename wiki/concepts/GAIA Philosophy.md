@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-10-24
+updated: 2026-12-23
 tags: [concept, philosophy]
 ---
 
@@ -22,7 +22,6 @@ GAIA ships a component layer you own: shadcn components vendored into your proje
 ## What GAIA explicitly avoids
 
 - A specific deployment target; uses default React Router deploy, you pick the host
-- Heavy state management (no Redux, Zustand); Context+Provider is enough
 - Backend assumptions (no Prisma, Drizzle, etc.); your services layer talks to your API
 
 ## Positioning & Naming

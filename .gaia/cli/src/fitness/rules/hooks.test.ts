@@ -1,4 +1,3 @@
-/* eslint-disable no-template-curly-in-string -- these literals are shell text, not templates */
 import {describe, expect, test} from 'vitest';
 import {chmodSync, existsSync} from 'node:fs';
 import path from 'node:path';

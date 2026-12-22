@@ -8,7 +8,7 @@ depends_on:
   - '[[Conform]]'
   - '[[Zod]]'
 created: 2026-04-20
-updated: 2026-11-09
+updated: 2026-12-23
 tags: [module, components, forms]
 ---
 
@@ -18,7 +18,7 @@ tags: [module, components, forms]
 
 ## The wrapper
 
-`ConformField` takes the field's metadata, a label, an optional description and an orientation. Its child is a function that receives the options for Conform's prop getter and returns the control, which is how the description reaches `aria-describedby` without the wrapper knowing the control. It sets `data-invalid`, the label's `htmlFor`, the description's id and the control's `key`. Conform's list intents reach an uncontrolled control only through that key, and Conform's getters leave it out. Only the `remove` intent has a test; `insert` and `reorder` rest on reading Conform's source.
+`ConformField` takes the field's metadata, a label, an optional description and an orientation. Its child is a function that receives the options for Conform's prop getter and returns the control, which is how the description reaches `aria-describedby` without the wrapper knowing the control. It sets `data-invalid`, the label's `htmlFor`, the description's id and the control's `key`. Conform's list intents reach an uncontrolled control only through that key, and Conform's getters leave it out. Tests cover `remove` and an appending `insert`; `reorder` rests on reading Conform's source.
 
 `ConformFieldError` translates each schema message found in `errors.validation` and shows any other message as written, so a missing translation key appears as its raw key and a translated server error passes through.
 
@@ -30,7 +30,7 @@ Groups of checkboxes or radios stay composed: a `FieldSet` with a `FieldLegend`,
 
 The submit button is a `ui/button` that shows a `ui/spinner` and disables itself while the navigation is submitting.
 
-The step-by-step pattern and the Zod schema and action wiring are in `apps/web/.claude/skills/react-code/references/conform-forms.md`. The runnable reference is `apps/web/app/components/form/tests/composed-form.tsx` and its story, whose `.test()` behaviors are the tests ([[Stories as Tests]]).
+The pattern to copy is the sample form, `apps/web/app/components/form/tests/composed-form.tsx`, and its story, whose `.test()` behaviors are the tests ([[Stories as Tests]]). The rules for the schema, the action and server-only validation are in `apps/web/.claude/skills/react-code/references/conform-forms.md`.
 
 ## Conform + custom components
 
@@ -52,7 +52,6 @@ See [[Component Testing]] for how form components are tested.
 ## Validation
 
 - Use `parseWithZod(formData, {schema})` in actions
-- Schemas live next to the component or as part of the action
 - Server-side validation is the source of truth; client validation just provides UX
 
 ## Accessibility

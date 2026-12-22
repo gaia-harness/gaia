@@ -6,17 +6,14 @@ import {defineConfig} from 'eslint/config';
  *
  * The CLI is a Node/TypeScript program (NodeNext ESM, esbuild-bundled), not a
  * React app. It consumes @gaia-harness/lint's base/testing/styleHygiene/
- * guardrails/prettier presets and OMITS the React-app-only presets (storybook,
- * playwright, reactRouter, betterTailwind). `react` is spread in only because
- * `base` transitively references `react/*` rules through airbnb's shared
- * TypeScript config; the React ruleset is inert on the CLI's non-JSX TypeScript.
+ * guardrails/prettier presets and OMITS the React-app-only presets (react,
+ * storybook, playwright, reactRouter, betterTailwind).
  */
 const lint = gaiaLint({sourceDir: 'src'});
 
 export default defineConfig([
   ...lint.ignores(),
   ...lint.base,
-  ...lint.react,
   ...lint.testing,
   ...lint.styleHygiene,
   ...lint.guardrails,
@@ -24,9 +21,6 @@ export default defineConfig([
   {
     name: 'gaia-cli/node-context',
     rules: {
-      // The CLI orchestrates git/gh/pnpm/node by name off PATH; requiring
-      // absolute binary paths is impractical and machine-specific.
-      'sonarjs/no-os-command-from-path': 'off',
       // The CLI uses NodeNext relative '.js' imports and defines no '~' alias;
       // this rule's autofix rewrites deep imports to '~/…', which does not
       // resolve and breaks both typecheck and the esbuild bundle.

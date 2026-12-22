@@ -4,7 +4,7 @@ status: active
 priority: 2
 date: 2026-07-20
 created: 2026-07-20
-updated: 2026-10-08
+updated: 2026-12-23
 tags: [decision, claude, configuration]
 ---
 
@@ -44,38 +44,9 @@ grants.
 
 Each script's header says what it enforces.
 
-## Skill `model:` pinning tracks the task class, not file shape
+## No skill pins a model
 
-Some skills pin `model:` in their frontmatter. Most omit it and inherit
-whatever model the session is running.
-
-The criterion is the model table in [[Workflow Doctrine]]:
-
-- **Pin** only when the skill's whole invocation is the lookup, scaffold,
-  mechanical task class: scaffolding from a template, or applying a fix keyed
-  to a specific rule id. The pinned model is the one that row names.
-- **Omit `model:`** when the work needs judgment: orchestration, diagnosis,
-  design decisions, review, or any multi-step workflow whose shape is not
-  known in advance.
-
-The trigger surface decides as much as the content. A skill's `model:`
-overrides the session model for the rest of the turn it loads in. A
-convention skill that fires whenever code is being written (`tailwind`)
-reads like a lookup, yet a pin there would move the rest of an implementation
-or review turn onto the pinned model, so `tailwind` omits
-`model:`. `skeleton-loaders` omits it for the same reason: it
-triggers whenever a loading state is added to a component, mid-implementation. The scaffolding skills and the rule-id fix skills keep
-their pin, because the turn that loads them is doing exactly that bounded
-task. `react-code` omits it for the same reason, and because its trigger
-surface is decision-shaped: compiler-first memoization decisions (whether a
-manual memo or `"use no memo"` is justified), stale closures, choosing between
-React idioms, deciding whether a dependency is warranted.
-
-**A pin is a ceiling, not a floor.** An unpinned skill inherits the session
-model, so pinning a judgment-heavy skill would cap it *below* the model the
-user deliberately chose. Fit selects a pin; the lower price follows from it
-and is never the reason for it. The same criterion applies to skills you
-write.
+No skill sets `model:` in its frontmatter. The field applies only when the user types the skill's command: that whole turn then runs on the pinned model, whatever else it asks for, and re-reads the conversation uncached. When Claude loads the skill itself, the session keeps its model. Agents do pin a model, by the table in [[Workflow Doctrine]].
 
 ## The GAIA update check has no opt-out
 

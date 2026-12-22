@@ -3,7 +3,7 @@ type: concept
 status: active
 established: false
 created: 2026-06-28
-updated: 2026-10-05
+updated: 2026-12-22
 tags: [concept, design, styling]
 ---
 
@@ -17,7 +17,7 @@ The token values in `apps/web/app/styles/theme.css` are shadcn's neutral set, a 
 
 The accessibility overrides to keep when replacing the placeholder: `apps/web/.claude/rules/design-baseline.md`; their measurements: [[shadcn Component Layer]].
 
-The contract for using tokens (role tokens only, and when a new one needs approval) lives in `apps/web/.claude/rules/tailwind.md`. It permits adding a role token whose value equals an existing token or a value the code already repeats; a new color value asks first.
+The contract for using tokens, and when a color may be added, is in `apps/web/.claude/skills/react-code/SKILL.md` (`## Components`).
 
 When an adopter establishes a real design system, they record their decisions here and flip `established` to `true` in this page's frontmatter. That sentinel is what `apps/web/.claude/rules/design-baseline.md` keys its behavior off: while `established: false`, Claude treats every token value as open for adopter direction.
 

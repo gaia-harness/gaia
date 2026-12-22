@@ -17,4 +17,4 @@ ls apps/web/node_modules/react-router/docs   # explanation/ how-to/ start/ upgra
 
 Reach for the online docs (`reactrouter.com/docs`) only when the local copy is absent (older React Router) or a topic is missing.
 
-When a loader, action, or middleware tempts a hand-rolled server-side primitive (csrf, honeypot, safe-redirect), check the remix-utils decision map at `wiki/dependencies/remix-utils.md` before reinventing; remix-utils ships these as audited utilities.
+Before hand-rolling a server-side primitive such as csrf or a honeypot, check `wiki/dependencies/remix-utils.md`. For a redirect target that comes from a request, use `resolveLocalRedirect` from `~/utils/http`.

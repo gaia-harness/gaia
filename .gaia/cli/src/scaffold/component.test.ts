@@ -128,7 +128,7 @@ describe('scaffold component', () => {
     expect(indexContents).not.toMatch(/\bFC\b/);
     expect(indexContents.startsWith('\n')).toBe(false);
     expect(indexContents).toContain('const Foo = () => (');
-    expect(indexContents).toContain('<section aria-label="Foo">');
+    expect(indexContents).toContain('<section>');
     expect(indexContents).toContain('export default Foo;');
     expect(indexContents).not.toContain('FooProps');
 
@@ -147,7 +147,7 @@ describe('scaffold component', () => {
     expect(storyContents).toContain('export const Renders = meta.story({');
     expect(storyContents).toContain('Renders.test(');
     expect(storyContents).not.toContain('.play');
-    expect(storyContents).toContain("getByRole('region', {name: 'Foo'})");
+    expect(storyContents).toContain("canvasElement.querySelector('section')");
   });
 
   describe('component refuses a bad invocation and writes nothing', () => {

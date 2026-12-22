@@ -60,20 +60,6 @@ const createStorybookProject = (
     setupFiles,
   }: {initialGlobals?: Record<string, unknown>; setupFiles?: string[]} = {}
 ) => ({
-  // Vite discovers these while the first story loads, and the re-bundle it
-  // triggers reloads the page under every other story on a cold cache.
-  // No stock story imports the service layer (`ky`), so without it the first
-  // story of a newly scaffolded service triggers the same reload against an
-  // already warm cache.
-  optimizeDeps: {
-    include: [
-      'i18next',
-      'ky',
-      'msw-storybook-addon',
-      'msw/browser',
-      'msw/http',
-    ],
-  },
   plugins: [
     withoutProcessEnvironmentWrites(async () =>
       storybookTest({configDir: '.storybook', initialGlobals})
@@ -104,6 +90,24 @@ const createStorybookProject = (
 export default defineConfig({
   define: {
     REACT_COMPILER_ENABLED: JSON.stringify(isReactCompilerEnabled),
+  },
+  // A package Vite first meets while a story or browser test runs makes it
+  // re-bundle and reload the page under every running test. Vite scans the test
+  // files only on a cold cache, so on a warm one the first run after a service
+  // is scaffolded can be the first to load `ky` or a mock package.
+  optimizeDeps: {
+    include: [
+      '@faker-js/faker',
+      '@msw/data',
+      'date-fns',
+      'i18next',
+      'ky',
+      'msw',
+      'msw-storybook-addon',
+      'msw/browser',
+      'msw/http',
+      'zod',
+    ],
   },
   resolve: {
     conditions: ['module-sync'],
