@@ -33,6 +33,20 @@ describe('renderComment', () => {
     );
   });
 
+  test('a cost missing a price reads as a minimum, and the run line stays a number', () => {
+    const text = renderComment(
+      summary({
+        pricedCalls: [
+          {costUsd: 0.84, model: 'claude-opus-5-5'},
+          {costUsd: 0, isMinimum: true, model: 'claude-unlisted-1'},
+        ],
+      })
+    );
+
+    expect(text).toContain('Cost and time: at least $0.84, 4m10s');
+    expect(text).toContain(' cost_usd=0.84 ');
+  });
+
   test('sources read to the end with no requirement say the audit judged the code alone', () => {
     const text = renderComment(
       summary({

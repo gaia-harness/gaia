@@ -30,11 +30,14 @@ const VERDICT_DOTS = {
 export const verdictHeading = (summary: AuditSummary): string =>
   `## ${VERDICT_DOTS[summary.verdict]} GAIA Audit: ${capitalized(summary.verdict)}`;
 
+const costText = (summary: AuditSummary): string =>
+  `${summary.pricedCalls.some((call) => call.isMinimum) ? 'at least ' : ''}${money(totalCost(summary))}`;
+
 /** The line that closes the comment, as `## Build cost` closes a pull request body. */
 export const costLines = (summary: AuditSummary): string[] => [
   '---',
   '',
-  `Cost and time: ${money(totalCost(summary))}, ${duration(summary.wallSeconds)}`,
+  `Cost and time: ${costText(summary)}, ${duration(summary.wallSeconds)}`,
 ];
 
 /** The empty residuals list, ending the sentence under the heading. */
