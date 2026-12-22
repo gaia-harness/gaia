@@ -90,21 +90,15 @@ describe('argvFromStepArgs', () => {
       null,
     ],
     [
-      'configure-data-layer argv with every key',
+      'configure-data-layer argv',
       'configure-data-layer',
-      {casing: 'camel', layer: 'acme', query: true},
-      ['--casing', 'camel', '--query', 'true', '--layer', 'acme'],
+      {query: true},
+      ['--query', 'true'],
     ],
     [
-      'configure-data-layer argv round-trips null keys',
+      'configure-data-layer argv is null for a bad query value',
       'configure-data-layer',
-      {casing: null, layer: null, query: false},
-      ['--query', 'false'],
-    ],
-    [
-      'configure-data-layer argv is null when nothing is saved',
-      'configure-data-layer',
-      {casing: null, layer: null, query: null},
+      {query: 'yes'},
       null,
     ],
     [
@@ -212,7 +206,7 @@ describe('init resume', () => {
         'configure-data-layer',
       ],
       step_args: {
-        'configure-data-layer': {casing: 'snake', layer: null, query: false},
+        'configure-data-layer': {query: false},
         'configure-i18n': {locales: ['en'], strip: false},
         rename: {kebab: 'hello', title: 'Hello'},
         'strip-branding': {title: 'Hello'},
@@ -259,7 +253,7 @@ describe('init resume', () => {
     writeState(sandbox.root, {
       completed_steps: ['strip-branding'],
       step_args: {
-        'configure-data-layer': {casing: 'snake', layer: null, query: false},
+        'configure-data-layer': {query: false},
         'configure-i18n': {locales: ['en'], strip: true},
         rename: {kebab: 'x', title: 'X'},
         'strip-branding': {title: 'X'},
@@ -377,7 +371,7 @@ describe('init resume', () => {
     writeState(sandbox.root, {
       completed_steps: [],
       step_args: {
-        'configure-data-layer': {casing: 'camel', layer: null, query: true},
+        'configure-data-layer': {query: true},
         rename: {kebab: 'x', title: 'X'},
         'wire-statusline': {},
         'write-project-config': {sandbox_recommended: false},
@@ -405,6 +399,6 @@ describe('init resume', () => {
 
     expect(exit).toBe(0);
     expect(calls[0]?.step).toBe('configure-data-layer');
-    expect(calls[0]?.argv).toEqual(['--casing', 'camel', '--query', 'true']);
+    expect(calls[0]?.argv).toEqual(['--query', 'true']);
   });
 });

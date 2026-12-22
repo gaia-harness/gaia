@@ -7,7 +7,7 @@ import {
   TANSTACK_QUERY_PACKAGE,
   TANSTACK_QUERY_VERSION,
 } from '../scaffold/data-layer.js';
-import {listSubdirectories, SNAKE_CASE_FLAG} from '../scaffold/layer.js';
+import {listSubdirectories} from '../scaffold/layer.js';
 import {deriveNames} from '../scaffold/service-names.js';
 
 export type AnchorMiss = {file: string; message: string};
@@ -266,72 +266,6 @@ export const planTemplateFiles = (packageDir: string): PlannedWrite[] =>
       {content: readFileSync(dataLayerTemplatePath(template), 'utf8'), file},
     ];
   });
-
-/** Index of the matching `)` for the `(` at `open`, or -1. */
-const closingParen = (source: string, open: number): number => {
-  let depth = 0;
-
-  for (let index = open; index < source.length; index += 1) {
-    const char = source[index];
-
-    if (char === '(') depth += 1;
-
-    if (char === ')') {
-      depth -= 1;
-
-      if (depth === 0) return index;
-    }
-  }
-
-  return -1;
-};
-
-export const planSnakeApi = (packageDir: string, layer: string): Plan => {
-  const relative = `app/services/${layer}/api.ts`;
-  const file = path.join(packageDir, relative);
-  const source = readIfPresent(file);
-  const handEdit = 'pass {isSnakeCaseEnabled: true} to the create() call';
-
-  if (source === null) return missingFile(relative, handEdit);
-
-  const call = /(?<![.\w])create\(/u.exec(source);
-  const open = call === null ? -1 : call.index + call[0].length - 1;
-  const close = open === -1 ? -1 : closingParen(source, open);
-  const argument = close === -1 ? '' : source.slice(open + 1, close).trim();
-
-  if (close === -1 || !(argument === '' || /^\{[\s\S]*\}$/u.test(argument))) {
-    return {
-      file: relative,
-      message: `${relative}: no create() call with no argument or an object literal found; ${handEdit}`,
-    };
-  }
-
-  const before = source.slice(0, open + 1);
-  const after = source.slice(close);
-  const existing = SNAKE_CASE_FLAG.exec(argument);
-  const inner = argument.slice(1, -1);
-  let nextArgument: string;
-
-  if (argument === '' || (existing === null && inner.trim() === '')) {
-    nextArgument = '{isSnakeCaseEnabled: true}';
-  } else if (existing === null) {
-    const indent = /\n([ \t]*)\S/u.exec(inner)?.[1];
-
-    if (indent === undefined) {
-      nextArgument = `{isSnakeCaseEnabled: true, ${inner.trimStart()}}`;
-    } else {
-      nextArgument = `{\n${indent}isSnakeCaseEnabled: true,${inner}}`;
-    }
-  } else {
-    if (existing[1] === 'true') return null;
-    nextArgument = argument.replace(
-      SNAKE_CASE_FLAG,
-      'isSnakeCaseEnabled: true'
-    );
-  }
-
-  return {content: `${before}${nextArgument}${after}`, file};
-};
 
 /**
  * One `--queries-only` command per existing service that has a `requests.ts`

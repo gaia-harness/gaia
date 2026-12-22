@@ -34,17 +34,13 @@ import {
   QUERY_ON_INIT_COMMAND,
 } from './data-layer.js';
 import {ensureDir, writeAndRecord} from './fs.js';
-import {isSnakeCaseLayer, resolveLayer} from './layer.js';
+import {resolveLayer} from './layer.js';
 import {resolveScaffoldTarget, splitPackageFlag} from './resolve-target.js';
 import {parseArgs, printHelp} from './service-args.js';
 import type {Endpoint, ParsedArgs, SchemaField} from './service-args.js';
 import {planDatabaseBarrel} from './service-database.js';
 import type {DatabaseBarrelPlan} from './service-database.js';
-import {
-  composeMockBarrel,
-  renderClientFields,
-  renderServerFields,
-} from './service-mocks.js';
+import {composeMockBarrel, renderSchemaFields} from './service-mocks.js';
 import {deriveNames} from './service-names.js';
 import type {DerivedNames} from './service-names.js';
 import {renderTemplate, templatePath} from './template.js';
@@ -63,7 +59,6 @@ type EmitContext = {
   derived: DerivedNames;
   endpoints: ReadonlySet<Endpoint>;
   fields: SchemaField[];
-  isSnakeCaseWire: boolean;
   layer: string;
   mocks: boolean;
   repoRoot: string;
@@ -146,7 +141,7 @@ const emitServiceFiles = (
   const hasId = fields.some((field) => field.name === 'id');
   const parsersBody = renderServiceTemplate('service/parsers.ts.tmpl', {
     ...baseVars,
-    fields: renderClientFields(fields),
+    fields: renderSchemaFields(fields),
     inputSchemaExpression:
       hasId ?
         `${derived.singular}Schema.omit({id: true})`
@@ -183,8 +178,7 @@ const emitMockFiles = (
   databaseBarrel: DatabaseBarrelPlan | undefined,
   result: ScaffoldResult
 ): void => {
-  const {derived, endpoints, fields, isSnakeCaseWire, layer, repoRoot} =
-    context;
+  const {derived, endpoints, fields, layer, repoRoot} = context;
   const mockDir = path.join(repoRoot, 'test', 'mocks', derived.name);
   ensureDir(mockDir);
 
@@ -192,7 +186,7 @@ const emitMockFiles = (
 
   const dataBody = renderServiceTemplate('service/mock.data.ts.tmpl', {
     ...baseVars,
-    serverFields: renderServerFields(fields, isSnakeCaseWire),
+    fields: renderSchemaFields(fields),
   });
   writeAndRecord(path.join(mockDir, 'data.ts'), dataBody, result);
 
@@ -353,7 +347,6 @@ export const run = (
     derived: deriveNames(parsed.name),
     endpoints: parsed.endpoints,
     fields: parsed.fields,
-    isSnakeCaseWire: isSnakeCaseLayer(repoRoot, resolved.layer),
     layer: resolved.layer,
     mocks: parsed.mocks,
     repoRoot,

@@ -158,19 +158,11 @@ const buildConfigureI18nArgv: StepArgvBuilder = (saved) => {
 
 const buildConfigureDataLayerArgv: StepArgvBuilder = (saved) => {
   if (saved === undefined) return null;
-  const {casing, layer, query} = saved;
-  const argv: string[] = [];
+  const {query} = saved;
 
-  if (typeof casing === 'string') argv.push('--casing', casing);
+  if (typeof query !== 'boolean') return null;
 
-  if (typeof query === 'boolean')
-    argv.push('--query', query ? 'true' : 'false');
-
-  if (argv.length === 0) return null;
-
-  if (typeof layer === 'string') argv.push('--layer', layer);
-
-  return argv;
+  return ['--query', query ? 'true' : 'false'];
 };
 
 const buildRenameArgv: StepArgvBuilder = (saved) => {

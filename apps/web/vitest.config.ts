@@ -62,7 +62,7 @@ const createStorybookProject = (
 ) => ({
   // Vite discovers these while the first story loads, and the re-bundle it
   // triggers reloads the page under every other story on a cold cache.
-  // No stock story imports the service layer (`ky`, `query-string`), so
+  // No stock story imports the service layer (`ky`), so
   // without them the first story of a newly scaffolded service triggers
   // the same reload against an already warm cache.
   optimizeDeps: {
@@ -72,7 +72,6 @@ const createStorybookProject = (
       'msw-storybook-addon',
       'msw/browser',
       'msw/http',
-      'query-string',
     ],
   },
   plugins: [

@@ -182,8 +182,6 @@ type ServiceFixtureOptions = {
   queries?: boolean;
   /** Declares `@tanstack/react-query` in `package.json`. */
   query?: boolean;
-  /** Writes `isSnakeCaseEnabled: true` into the layer's `api.ts`. */
-  snakeCaseWire?: boolean;
 };
 
 /** Writes `app/services/gaia/items/` and the package manifest under `packageDir`. */
@@ -198,7 +196,7 @@ export const writeItemsService = (
   mkdirSync(path.join(packageDir, 'app', 'services', 'api'), {recursive: true});
   writeFileSync(
     path.join(layerDir, 'api.ts'),
-    `export const api = create(${options.snakeCaseWire === true ? '{isSnakeCaseEnabled: true}' : ''});\n`
+    'export const api = create();\n'
   );
   writeFileSync(
     path.join(serviceDir, 'parsers.ts'),

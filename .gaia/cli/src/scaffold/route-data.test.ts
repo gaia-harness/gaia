@@ -305,38 +305,6 @@ describe('scaffold route --data: other flag combinations', () => {
     );
   });
 
-  test('the layer opting into snake_case puts snake_case keys in the story', () => {
-    writeItemsService(sandbox.root, {snakeCaseWire: true});
-
-    const result = scaffold(sandbox.root, [
-      'items',
-      '--group',
-      '_public',
-      '--data',
-      'server',
-      '--service',
-      'items',
-      '--shape',
-      'detail',
-      '--action',
-    ]);
-
-    expect(result.exit).toBe(0);
-
-    const story = read(
-      sandbox.root,
-      'app',
-      'pages',
-      'items',
-      'id',
-      'tests',
-      'page.stories.tsx'
-    );
-
-    expect(story).toContain("display_name: 'Display name 2',");
-    expect(story).not.toContain("displayName: 'Display name 2',");
-  });
-
   test('--i18n on a detail route writes its own locale file and key', () => {
     const barrel = path.join(sandbox.root, 'app', 'languages', 'en', 'pages');
 

@@ -9,15 +9,14 @@
 # every Query-on and generated-code behavior is proven here, in a staged
 # release tree, by the adopter's own gate:
 #
-#   1. `gaia init configure-data-layer --casing snake --query true` opts the
-#      domain layer into snake_case, writes the pinned dependency and the
-#      runtime files, and leaves `app/root.tsx` and
+#   1. `gaia init configure-data-layer --query true` writes the pinned
+#      dependency and the runtime files, and leaves `app/root.tsx` and
 #      `react-router.config.ts` byte-identical (UAT-002, UAT-003).
 #   2. A non-frozen `pnpm install` (the lockfile gains Query), then two reruns
 #      (`--query true`, `--query false`) change nothing: every file under
 #      `apps/web/` and the root lockfile stays byte-identical (UAT-003).
-#      `gaia init rename` then moves the layer to `app/services/test-project/`
-#      with its snake_case flag, as `/gaia-init` does after this step.
+#      `gaia init rename` then moves the layer to `app/services/test-project/`,
+#      as `/gaia-init` does after this step.
 #   3. `scaffold service items --mocks` writes `queries.ts`, and four routes
 #      bound to it cover every wiring variant with an action: the Query list
 #      and detail pair, plus a server-loader list and a clientLoader list that
@@ -52,13 +51,11 @@ stage_adopter_tree query-on
 ROUTER_CONFIG_HASH="$(hash_file "$FRONTEND/react-router.config.ts")"
 ROOT_HASH="$(hash_file "$FRONTEND/app/root.tsx")"
 
-QUERY_ON_JSON="$(gaia_json "query on" init configure-data-layer --casing snake --query true)"
-for expected_path in apps/web/package.json apps/web/app/query-client.ts apps/web/app/state/index.tsx apps/web/app/services/gaia/api.ts; do
+QUERY_ON_JSON="$(gaia_json "query on" init configure-data-layer --query true)"
+for expected_path in apps/web/package.json apps/web/app/query-client.ts apps/web/app/state/index.tsx; do
   [ "$(json_get "$QUERY_ON_JSON" "parsed.changed.includes('$expected_path')")" = "true" ] \
-    || { fail "configure-data-layer --casing snake --query true did not list $expected_path in changed (got: $QUERY_ON_JSON)"; exit 1; }
+    || { fail "configure-data-layer --query true did not list $expected_path in changed (got: $QUERY_ON_JSON)"; exit 1; }
 done
-grep -q 'isSnakeCaseEnabled: true' "$FRONTEND/app/services/gaia/api.ts" \
-  || { fail "configure-data-layer --casing snake did not set isSnakeCaseEnabled: true in app/services/gaia/api.ts"; exit 1; }
 [ "$(json_get "$QUERY_ON_JSON" "parsed.next.includes('pnpm install')")" = "true" ] \
   || { fail "configure-data-layer --query true did not list pnpm install in next (got: $QUERY_ON_JSON)"; exit 1; }
 
@@ -86,21 +83,19 @@ grep -q '<QueryClientProvider' "$FRONTEND/app/state/query-provider.tsx" \
 
 hash_frontend "$SCAFFOLD" > "$WORK/after-query-on.sha256"
 for rerun_query in true false; do
-  RERUN_JSON="$(gaia_json "rerun --query $rerun_query" init configure-data-layer --casing snake --query "$rerun_query")"
+  RERUN_JSON="$(gaia_json "rerun --query $rerun_query" init configure-data-layer --query "$rerun_query")"
   [ "$(json_get "$RERUN_JSON" "parsed.changed.length")" = "0" ] \
     || { fail "configure-data-layer rerun with --query $rerun_query reported changes (got: $RERUN_JSON)"; exit 1; }
   assert_frontend_unchanged "configure-data-layer rerun with --query $rerun_query" "$WORK/after-query-on.sha256"
 done
 
-# --- 2b. Rename moves the snake_case layer to the slug ------------------------
+# --- 2b. Rename moves the layer to the slug ----------------------------------
 
 # `/gaia-init` runs rename after configure-data-layer, so the layer the
 # scaffolders and fixtures below use is the slug-named one.
 gaia_json "rename" init rename --title "Test Project" --kebab test-project >/dev/null
 [ ! -e "$FRONTEND/app/services/gaia" ] \
   || { fail "init rename left app/services/gaia/ in place"; exit 1; }
-grep -q 'isSnakeCaseEnabled: true' "$FRONTEND/app/services/test-project/api.ts" \
-  || { fail "init rename did not carry isSnakeCaseEnabled: true to app/services/test-project/api.ts"; exit 1; }
 
 # --- 3. Scaffold the service and the four routes -----------------------------
 
@@ -172,7 +167,7 @@ SHARED_IMPORT="^import \\{([^}]*[ ,])?getAllItems([ ,][^}]*)?\\} from '~/service
 assert_contains "$ROUTES/_public.items-server.tsx" "$SHARED_IMPORT" "server loader imports getAllItems from the service"
 assert_contains "$ROUTES/_public.items-client.tsx" "$SHARED_IMPORT" "clientLoader imports getAllItems from the service"
 
-# Wire casing: the mock handlers read JSON bodies.
+# The mock handlers read JSON bodies.
 assert_contains "$FRONTEND/test/mocks/items/post.ts" 'await request\.json\(\)' "post handler reads the JSON body"
 assert_contains "$FRONTEND/test/mocks/items/put.ts" 'await request\.json\(\)' "put handler reads the JSON body"
 

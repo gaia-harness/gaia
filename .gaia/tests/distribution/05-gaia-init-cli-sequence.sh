@@ -8,7 +8,7 @@
 #
 #   gaia init strip-branding   --title "Test Project"
 #   gaia init configure-i18n   --locales "en,es" --strip false
-#   gaia init configure-data-layer --casing camel --query false
+#   gaia init configure-data-layer --query false
 #   gaia init rename           --title "Test Project" --kebab "test-project"
 #   gaia init wire-statusline
 #   gaia init finalize
@@ -32,10 +32,9 @@
 #
 #   configure-data-layer
 #                   Prints one JSON line on stdout (the one step exempt from
-#                   the no-stdout contract) whose `changed` list is empty;
-#                   the domain layer's create() keeps no isSnakeCaseEnabled
-#                   argument and apps/web/package.json gains no TanStack
-#                   Query dependency.
+#                   the no-stdout contract) whose `changed` list is empty,
+#                   and apps/web/package.json gains no TanStack Query
+#                   dependency.
 #
 #   rename          package.json "name" == "test-project"; CLAUDE.md
 #                   first H1 line == "# Test Project";
@@ -222,21 +221,17 @@ grep -q "^import es from './es';" "$LANGUAGES_INDEX" \
 grep -q "fallbackLng: 'en'" "$SCAFFOLD/apps/web/app/i18n.ts" \
   || { fail "configure-i18n did not set fallbackLng: 'en' in apps/web/app/i18n.ts"; exit 1; }
 
-# Step 3; configure-data-layer, with the Automatic defaults (camelCase,
-# no TanStack Query). Additive: with these answers nothing changes.
+# Step 3; configure-data-layer, with the Automatic default (no
+# TanStack Query). Additive: with this answer nothing changes.
 DATA_LAYER_JSON="$(run_step_json "configure-data-layer" \
-  init configure-data-layer --casing camel --query false)"
+  init configure-data-layer --query false)"
 DATA_LAYER_CHANGED="$(printf '%s' "$DATA_LAYER_JSON" | node -e '
   const parsed_output = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
   process.stdout.write(String((parsed_output.changed || ["<missing>"]).length));
 ' 2>/dev/null)" \
   || { fail "configure-data-layer stdout is not one JSON line (got: $DATA_LAYER_JSON)"; exit 1; }
 [ "$DATA_LAYER_CHANGED" = "0" ] \
-  || { fail "configure-data-layer --casing camel --query false changed files (got: $DATA_LAYER_JSON)"; exit 1; }
-if grep -q 'isSnakeCaseEnabled' "$SCAFFOLD/apps/web/app/services/gaia/api.ts"; then
-  fail "configure-data-layer --casing camel left an isSnakeCaseEnabled argument in apps/web/app/services/gaia/api.ts"
-  exit 1
-fi
+  || { fail "configure-data-layer --query false changed files (got: $DATA_LAYER_JSON)"; exit 1; }
 if grep -q '@tanstack/react-query' "$SCAFFOLD/apps/web/package.json"; then
   fail "configure-data-layer --query false added @tanstack/react-query to apps/web/package.json"
   exit 1

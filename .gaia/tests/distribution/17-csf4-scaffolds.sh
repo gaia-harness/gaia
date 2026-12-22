@@ -121,7 +121,7 @@ run_tree() {
   FRONTEND="$SCAFFOLD/apps/web"
 
   if [ "$data_layer" = "on" ]; then
-    tree_gaia "configure-data-layer" init configure-data-layer --casing snake --query true
+    tree_gaia "configure-data-layer" init configure-data-layer --query true
     data_flag=query
   else
     data_flag=client

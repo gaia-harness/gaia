@@ -57,7 +57,7 @@ The fix: both the service request functions and the handlers import the same per
 When editing an existing mock by hand, preserve these invariants:
 
 - Handlers use `url({NAME}_URLS.key)`, never a hardcoded string
-- Mock data keeps the server's wire shape: camelCase by default, snake_case when the layer's `create()` sets `isSnakeCaseEnabled: true` (the service layer then converts to camelCase)
+- Mock data keeps the server's wire shape: camelCase as scaffolded, or the backend's own names when the layer converts them ([[API Service Pattern#API casing]])
 - New collections register their `reset*()` in `resetTestData()`
 
 See [[API Service Pattern]] for the full contract and the service side.

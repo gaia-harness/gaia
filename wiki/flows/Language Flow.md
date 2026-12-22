@@ -18,7 +18,7 @@ How a user's language preference flows through the request lifecycle.
 3. **Client init** (`apps/web/app/entry.client.tsx`): i18next inits with `initReactI18next`, `lng: document.documentElement.lang`, and `ns: Object.keys(i18n.resources[DEFAULT_LOCALE])`, so the client reads the language from the `<html lang>` attribute rather than the cookie or navigator. The `App` effect then calls `i18n.changeLanguage(language)` to keep client-side i18next in sync on navigation.
 4. **Switcher**: `LanguageSelect` component → `POST /actions/set-language` (`apps/web/app/routes/actions.set-language.ts`) validates the language and `redirectUrl`, sets the `lng` cookie, and returns a `replace()` redirect to that URL so loaders rerun with the new language.
 
-API requests that need the resolved language pass it per call via the `language` request option; there is no global API language state. See [[API Service Pattern]].
+API requests that need the resolved language pass it per call as `headers: {'Accept-Language': language}`; there is no global API language state. See [[API Service Pattern]].
 
 ## Detection order
 

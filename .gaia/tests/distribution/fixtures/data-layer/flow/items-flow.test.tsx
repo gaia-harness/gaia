@@ -27,7 +27,7 @@ type ProcessHolder = {process?: unknown};
 const originalProcess = (globalThis as ProcessHolder).process;
 
 let worker: SetupWorker;
-let resetItems: (seed?: {display_name: string; id: string}[]) => Promise<void>;
+let resetItems: (seed?: {displayName: string; id: string}[]) => Promise<void>;
 
 const counts: Counts = {detail: 0, list: 0};
 
@@ -109,7 +109,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await resetItems([{display_name: 'Original name', id: '1'}]);
+  await resetItems([{displayName: 'Original name', id: '1'}]);
 });
 
 // Walks list -> detail -> rename -> redirect back to the list, resetting the

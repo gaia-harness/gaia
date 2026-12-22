@@ -1,8 +1,6 @@
-import ts from 'typescript';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {
   cpSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -95,48 +93,6 @@ const configure = (...args: string[]): Result => {
   return {...parsed, code, errors: stderr.join('')};
 };
 
-const createCallArgument = (source: string): ts.Expression | undefined => {
-  const file = ts.createSourceFile(
-    'api.ts',
-    source,
-    ts.ScriptTarget.Latest,
-    true
-  );
-  let found: ts.Expression | undefined;
-  let seen = false;
-
-  const visit = (node: ts.Node): void => {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === 'create'
-    ) {
-      seen = true;
-      [found] = node.arguments;
-    }
-    ts.forEachChild(node, visit);
-  };
-
-  visit(file);
-  expect(seen).toBe(true);
-
-  return found;
-};
-
-const isSnakeCaseEnabledValue = (source: string): string | undefined => {
-  const argument = createCallArgument(source);
-
-  if (argument === undefined || !ts.isObjectLiteralExpression(argument))
-    return undefined;
-  const property = argument.properties.find(
-    (entry): entry is ts.PropertyAssignment =>
-      ts.isPropertyAssignment(entry) &&
-      entry.name.getText() === 'isSnakeCaseEnabled'
-  );
-
-  return property?.initializer.getText();
-};
-
 beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), 'gaia-init-configure-data-layer-'));
   writeFrontendRegistry(root);
@@ -163,23 +119,18 @@ afterEach(() => {
 });
 
 describe('flag errors', () => {
-  test.each([
-    [[]],
-    [['--bogus', 'x']],
-    [['--casing', 'kebab']],
-    [['--casing', 'sdk']],
-    [['--casing', 'unsure']],
-    [['--query', 'maybe']],
-    [['--layer', 'gaia']],
-  ])('%j exits 1', (args) => {
-    expect(configure(...args).code).toBe(1);
-  });
+  test.each([[[]], [['--bogus', 'x']], [['--query']], [['--query', 'maybe']]])(
+    '%j exits 1',
+    (args) => {
+      expect(configure(...args).code).toBe(1);
+    }
+  );
 });
 
 describe('query off', () => {
-  test('casing camel changes nothing and leaves the owned files byte-identical', () => {
+  test('changes nothing and leaves the owned files byte-identical', () => {
     const before = snapshot();
-    const result = configure('--casing', 'camel', '--query', 'false');
+    const result = configure('--query', 'false');
 
     expect(result.code).toBe(0);
     expect(result.changed).toEqual([]);
@@ -189,12 +140,10 @@ describe('query off', () => {
     }
   });
 
-  test('records the step with null for omitted flags', () => {
+  test('records the step', () => {
     configure('--query', 'false');
 
     expect(readState(root).step_args['configure-data-layer']).toEqual({
-      casing: null,
-      layer: null,
       query: false,
     });
   });
@@ -283,69 +232,6 @@ describe('query on', () => {
     configure('--query', 'true');
 
     expect(read('app/query-client.ts')).toBe('// adopter version\n');
-  });
-});
-
-describe('casing', () => {
-  test('only snake adds isSnakeCaseEnabled: true', () => {
-    configure('--casing', 'camel');
-    expect(
-      createCallArgument(read('app/services/gaia/api.ts'))
-    ).toBeUndefined();
-    expect(existsSync(rootPath('app/services/gaia/api.ts'))).toBe(true);
-
-    const result = configure('--casing', 'snake');
-
-    expect(result.code).toBe(0);
-    expect(isSnakeCaseEnabledValue(read('app/services/gaia/api.ts'))).toBe(
-      'true'
-    );
-    expect(result.changed).toEqual(['app/services/gaia/api.ts']);
-    expect(configure('--casing', 'snake').changed).toEqual([]);
-  });
-
-  test('sets an existing isSnakeCaseEnabled to true and adds it to an object literal', () => {
-    write(
-      'app/services/gaia/api.ts',
-      "import {create} from '../api';\n\nexport const api = create({isSnakeCaseEnabled: false});\n"
-    );
-    configure('--casing', 'snake');
-    expect(isSnakeCaseEnabledValue(read('app/services/gaia/api.ts'))).toBe(
-      'true'
-    );
-
-    write(
-      'app/services/gaia/api.ts',
-      "import {create} from '../api';\n\nexport const api = create({arrayFormat: 'comma'});\n"
-    );
-    configure('--casing', 'snake');
-    expect(isSnakeCaseEnabledValue(read('app/services/gaia/api.ts'))).toBe(
-      'true'
-    );
-    expect(read('app/services/gaia/api.ts')).toContain("arrayFormat: 'comma'");
-  });
-
-  test.each([
-    [
-      'an api.ts with no create() call',
-      () => {
-        write('app/services/gaia/api.ts', 'export const api = 1;\n');
-      },
-      'data_layer_anchor_missing',
-    ],
-    [
-      'an ambiguous layer, naming --layer',
-      () => {
-        mkdirSync(rootPath('app/services/other'), {recursive: true});
-      },
-      '--layer',
-    ],
-  ])('snake casing refuses %s', (_name, arrange, expectedError) => {
-    arrange();
-    const result = configure('--casing', 'snake');
-
-    expect(result.code).toBe(1);
-    expect(result.errors).toContain(expectedError);
   });
 });
 

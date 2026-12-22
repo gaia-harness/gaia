@@ -19,7 +19,6 @@ import {
   toLiteral,
 } from './route-data.js';
 import type {FieldKind, ServiceField} from './route-service.js';
-import {camelToSnake} from './service-names.js';
 import type {TemplateVars} from './template.js';
 
 type Sample = {
@@ -61,9 +60,6 @@ const sample = (field: ServiceField, phase: 'record' | 'submitted'): Sample =>
 const idSample = (field: ServiceField): Sample =>
   field.kind === 'number' ? plainSample(1) : textSample('1');
 
-const wireKey = (context: DataRouteContext, field: ServiceField): string =>
-  context.binding.snakeCaseWire ? camelToSnake(field.name) : field.name;
-
 const routeExportNames = (context: DataRouteContext): string[] => {
   const {action, data} = context.flags;
   const {action: actionName, loader: loaderName} = dataExportNames(data);
@@ -80,10 +76,9 @@ const recordLines = (context: DataRouteContext): string => {
 
   return objectLiteralLines(
     [
-      [wireKey(context, idField), idSample(idField).literal],
+      [idField.name, idSample(idField).literal],
       ...inputFields.map(
-        (field) =>
-          [wireKey(context, field), sample(field, 'record').literal] as const
+        (field) => [field.name, sample(field, 'record').literal] as const
       ),
     ],
     2
@@ -170,8 +165,7 @@ const fillStep = (field: ServiceField): string => {
 const expectedBody = (context: DataRouteContext): string => {
   const entries = objectLiteralLines(
     context.binding.inputFields.map(
-      (field) =>
-        [wireKey(context, field), sample(field, 'submitted').literal] as const
+      (field) => [field.name, sample(field, 'submitted').literal] as const
     ),
     4
   );

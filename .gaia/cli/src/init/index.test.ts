@@ -143,7 +143,7 @@ describe('gaia init router target guard', () => {
     const exitCode = await run(['configure-data-layer'], {cwd: sandbox.root});
 
     expect(exitCode).toBe(EXIT_CODES.UNKNOWN_SUBCOMMAND);
-    expect(stdio.errors.join('')).toContain('at least one of --casing');
+    expect(stdio.errors.join('')).toContain('--query is required');
   });
 
   test.each([

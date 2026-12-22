@@ -146,12 +146,8 @@ const meta = preview.meta({
 
 ```tsx
 import database from 'test/mocks/database';
-import {toCamelCase} from '~/utils/object';
 
 export const Default = meta.story({
-  render: () => {
-    const things = database.things.findMany(undefined).map(toCamelCase) as Things;
-    return <ThingsGrid things={things} />;
-  },
+  render: () => <ThingsGrid things={database.things.findMany(undefined)} />,
 });
 ```
