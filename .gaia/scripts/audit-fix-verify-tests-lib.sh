@@ -118,11 +118,7 @@ find_story_losses() {
   ABSENCE="$ABSENCE_PATTERN" ASSERTION="$ASSERTION_PATTERN" DECLARATION="$DECLARATION_PATTERN" LC_ALL=C awk '
     function kind(i) { return hunk[i] (text[i] ~ ENVIRON["DECLARATION"] ? " declaration" : " assertion") }
     # expect.objectContaining( and its like are arguments, not assertions.
-    function without_matchers(line) {
-      gsub(/expect(\.not)?\.(any|anything|arrayOf|closeTo|[a-z]+Containing|[a-z]+Matching)[[:space:]]*\(/, "matcher(", line)
-      return line
-    }
-    function holds_one_expect(line) { line = without_matchers(line); return gsub(/expect(\.[A-Za-z]+)*[[:space:]]*\(/, "", line) == 1 }
+    function holds_one_expect(line) { return gsub(/expect(\.(soft|poll|element))?[[:space:]]*\(/, "", line) == 1 }
     /^@@/ { hunks++; next }
     !hunks || !/^[-+]/ { next }
     {
@@ -144,7 +140,7 @@ find_story_losses() {
           credit[kind(i)]--
         }
       for (i = 1; i <= count; i++)
-        if (sign[i] == "-" && net[text[i]] < 0 && without_matchers(text[i]) ~ ENVIRON["ASSERTION"]) {
+        if (sign[i] == "-" && net[text[i]] < 0 && text[i] ~ ENVIRON["ASSERTION"]) {
           net[text[i]]++
           print text[i]
         }

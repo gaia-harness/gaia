@@ -1294,7 +1294,6 @@ wrapped_check() {
 allowed|one line by wrapped|ada note|-ada note
 allowed|wrapped by wrapped|Ada note|-ada note
 allowed|one with an asymmetric matcher by one line|called-ada note|no-ada note
-allowed|one whose matcher has its own line by one line|payload-ada note|no-ada note
 allowed|two in one hunk|ada total note|-ada -total note
 allowed|one line by wrapped beside wrapped by wrapped|ada note Total|-ada note -total
 allowed|one line by wrapped, wrapped by one line elsewhere|ada note note Total|-ada note note no-total
@@ -1307,6 +1306,7 @@ allowed|one line by a chained matcher|ada note|chained-ada note
 allowed|one line by wrapped after an unbalanced parenthesis|paren ada note|paren -ada note
 refused|one that moved, repeated in place of two|ada total note note note note no-hint|no-hint no-hint note note note note
 refused|one line by one that holds a function body|ada note|body-ada note
+refused|one whose matcher has its own line by one line|payload-ada note|no-ada note
 refused|a chained matcher moved into the place of another|chained-hint note note note note total|note note note note chained-hint
 refused|one that moved into the place of another, a wrapped one added elsewhere|-hint note note note note total note note|note note note note -hint note note Ada
 refused|wrapped by wrapped, a wrapped one deleted beside it|Ada Total note|-ada note

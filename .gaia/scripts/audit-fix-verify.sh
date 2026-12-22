@@ -125,7 +125,9 @@
 # line by line, so a wrapped one added to a file can hide a wrapped one deleted
 # from it. Under --writer-sibling-snapshot a story's wrapped assertion is compared
 # whole, up to its first line ending in a semicolon, so a valid replacement
-# that holds a function body can be refused. check judges an untracked path on presence only,
+# that holds a function body can be refused, as can one of an assertion whose
+# expect.objectContaining() or like matcher stands on a line outside it.
+# check judges an untracked path on presence only,
 # never content, and a mode-only change on a baseline-dirty path is invisible
 # because the comparison is on content hashes. Both fail toward missing a
 # delta the fixer's own declaration would have to name; the Quality Gate and
