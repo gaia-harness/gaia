@@ -34880,7 +34880,7 @@ var readReport = (session, file2) => {
     title: stringOrEmpty(entry.title)
   }));
 };
-var checkWriterDelta = async (session, snapshot, sibling = "") => {
+var checkWriterDelta = async (session, snapshot, sibling) => {
   const result = await timeStage(
     session.context,
     "Fix verifier",
@@ -35055,9 +35055,10 @@ var writeOne = async (session, behavior, index) => {
       reason: test.reason || "no reason given"
     });
   }
+  if (written.length === 0) revertDelta(session, snapshot);
   for (const test of written) {
     session.securityPaths.push(test.file);
-    session.writers.set(test.file, { snapshot, writer });
+    session.writers.set(test.file, { sibling, snapshot, writer });
     await runWrittenTest(
       session,
       { ...test, behavior: test.behavior || behavior.behavior },
@@ -35087,7 +35088,7 @@ var repairWriterFile = async (session, file2, gate) => {
       step: `security-${session.round}-gate-${session.attempts}-${path45.basename(file2)}`
     }
   );
-  const delta = await checkWriterDelta(session, before);
+  const delta = await checkWriterDelta(session, before, written.sibling);
   if (delta.isPassing) return;
   restoreFromTree(session, written.snapshot, file2);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file2);

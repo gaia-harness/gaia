@@ -1192,7 +1192,13 @@ sibling_check() {
   cat >"$REPO/$TEST_FILE" <<'TS'
 Default.test('shows the owner', async ({canvas}) => {
   await expect(canvas.getByText('ada')).toBeVisible();
+  canvas.focus();
   await expect(canvas.getByText(total)).toBeVisible();
+  // expect the hint gone
+  await expect(canvas.queryByText('hint')).not.toBeVisible();
+});
+Default.test('shows the rest', async ({canvas}) => {
+  await expect(canvas.getByText(rest)).toBeVisible();
 });
 Default.test('counts', ({canvas}) => expect(canvas.getByText(count)).toBeVisible());
 TS
@@ -1207,6 +1213,12 @@ ABSENT="s/getByText\('ada'\)\)\.toBeVisible/queryByText('ada')).not.toBeInTheDoc
   sibling_check index.stories.tsx "$ABSENT"
   assert_passes || return 1
   sibling_check index.stories.tsx "s/getByText\('ada'\)\)\.toBeVisible/queryByText('ada')).toBeNull/"
+  assert_passes || return 1
+  # row: an earlier removed line in the hunk that lost nothing
+  sibling_check index.stories.tsx "s/^.*(canvas.focus).*/  \/\/ expect it blurred/;s/'ada'\)\)\.toBeVisible/'grace')).toBeVisible/;s/getByText\(total\)\)\.toBeVisible/queryByText(total)).not.toBeVisible/"
+  assert_passes || return 1
+  # row: a test written on one line
+  sibling_check index.stories.tsx "s/getByText\(count\)\)\.toBeVisible/queryByText(count)).not.toBeVisible/"
   assert_passes
 }
 
@@ -1224,9 +1236,20 @@ no sibling test|index.stories.tsx|$ABSENT|--writer-snapshot
 not a story|index.test.tsx|$ABSENT|
 a deleted assertion|index.stories.tsx|/ada/d|
 a weaker assertion|index.stories.tsx|s/getByText\('ada'\)\)\.toBeVisible/queryByText('ada')).toBeDefined/|
-two assertions for one|index.stories.tsx|$ABSENT;/total/d|
+an assertion of presence|index.stories.tsx|s/getByText\('ada'\)\)\.toBeVisible/queryByText('ada')).not.toBeNull/|
+a comment for an assertion|index.stories.tsx|s/^.*'ada'.*/\/\/ never .not.toBeInTheDocument() here/|
+two assertions for one|index.stories.tsx|$ABSENT;/focus/d;/total/d|
+an older absence assertion with a new literal|index.stories.tsx|/total/d;/hint gone/d;s/'hint'/'tip'/|
+an assertion elsewhere in the file|index.stories.tsx|$ABSENT;s/canvas.focus.*/expect(owner).not.toBeVisible();/;/rest\)/d|
 a one-line test for an assertion|index.stories.tsx|s/^.*'counts'.*/expect(owner).not.toBeVisible();/|
 ROWS
+}
+
+@test "writer delta: a git config that joins nearby hunks does not widen what is made up for" {
+  git -C "$REPO" config diff.interHunkContext 9
+  sibling_check index.stories.tsx "$ABSENT;s/canvas.focus.*/expect(owner).not.toBeVisible();/;/rest\\)/d"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"assertion-removed: app/index.stories.tsx"* ]] || return 1
 }
 
 @test "writer delta: only the changes after the snapshot are judged" {

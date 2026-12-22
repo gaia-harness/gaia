@@ -4,6 +4,7 @@ import {
   finding,
   fixer,
   flowContext,
+  idle,
   newWorld,
   scriptedCalls,
   worldEffects,
@@ -14,6 +15,12 @@ const ROUTE_TEST = 'apps/web/app/routes/tests/x.test.ts';
 const STORY = 'apps/web/app/pages/x/tests/index.stories.tsx';
 const TITLE = 'ignores a forged owner';
 const LINE = `Sibling: ${ROUTE_TEST} › ${TITLE}`;
+
+/** The snapshot flag of each check of the writer's edits, in order. */
+const checksOf = (world: ReturnType<typeof newWorld>): string[] =>
+  world.runs.flatMap((argv) =>
+    argv.filter((argument) => argument.startsWith('--writer-'))
+  );
 
 /** The dispatch the writer gets for one behavior the fixer declared, and how its edit is checked. */
 const dispatchFor = async (
@@ -40,7 +47,7 @@ const dispatchFor = async (
 
   await runFix(flowContext(effects, call), 'round-1', [finding()]);
 
-  return {checks: world.writerCheckFlags, prompt: specs[1]?.prompt ?? ''};
+  return {checks: checksOf(world), prompt: specs[1]?.prompt ?? ''};
 };
 
 test.each([
@@ -77,4 +84,52 @@ test.each([
   expect(prompt).toContain(`Rule (${kind}): the owner is never read`);
   expect(prompt).not.toContain('Sibling:');
   expect(checks).toStrictEqual(['--writer-snapshot']);
+});
+
+const siblingBehavior = {
+  behavior: 'the owner is never read',
+  kind: 'forgery',
+  sibling_test: {file: ROUTE_TEST, title: TITLE},
+};
+
+test("a gate repair of the story keeps the sibling's license", async () => {
+  const world = newWorld({
+    gate: {lint: [1]},
+    gateOutput: {lint: `${STORY}: missing await`},
+  });
+  const effects = worldEffects(world);
+
+  effects.files.set('/tree/apps/web/package.json', '{}');
+  effects.files.set(`/tree/${ROUTE_TEST}`, `test('${TITLE}', () => {});\n`);
+
+  const {call} = scriptedCalls([
+    fixer(world, effects, {behaviors: [siblingBehavior]}),
+    writer(world, effects, {file: STORY, status: 'written'}),
+    idle,
+  ]);
+
+  await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+  expect(checksOf(world)).toStrictEqual([
+    '--writer-sibling-snapshot',
+    '--writer-sibling-snapshot',
+  ]);
+});
+
+test('an edit the writer reports no written test for is put back', async () => {
+  const world = newWorld({writerDelta: [STORY]});
+  const effects = worldEffects(world);
+  const {call} = scriptedCalls([
+    fixer(world, effects, {behaviors: [siblingBehavior]}),
+    writer(world, effects, {reason: 'a type error', status: 'cannot_write'}),
+  ]);
+
+  await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+  expect(effects.runs).toContainEqual(
+    expect.objectContaining({
+      args: ['-f', '--', `/tree/${STORY}`],
+      command: 'rm',
+    })
+  );
 });

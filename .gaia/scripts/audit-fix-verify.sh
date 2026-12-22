@@ -110,8 +110,8 @@
 #     now, with no license and no exempt path; it writes no verifier file and
 #     needs no baseline. --writer-sibling-snapshot <tree> is the same check for
 #     a writer whose dispatch carries a `Sibling:` line: in a story file, each
-#     added `.not.` or `toBeNull(` line makes up for one lost expect line. A
-#     test declaration or a play is never made up for.
+#     new absence assertion (ABSENCE_PATTERN) makes up for one expect line lost
+#     in the same hunk, a line that declares a test only for another that does.
 #
 # Known limits: a literal change that weakens an assertion passes
 # (toHaveLength(3) to toHaveLength(0)); an assertion spelled some other way
@@ -121,7 +121,10 @@
 # tag, an early return), as does a marker in a new file or one that only moved
 # within its file; and a path in an --extra-declared file is not judged, so a
 # fixer repair edit to a test the security writer or the gate's autofix also
-# changed goes unchecked. check judges an untracked path on presence only,
+# changed goes unchecked. Under --writer-sibling-snapshot, an assertion wrapped
+# over several lines is compared line by line: a valid replacement that wraps
+# can be refused, and one that wraps can also make up for a wrapped assertion
+# deleted elsewhere in the story. check judges an untracked path on presence only,
 # never content, and a mode-only change on a baseline-dirty path is invisible
 # because the comparison is on content hashes. Both fail toward missing a
 # delta the fixer's own declaration would have to name; the Quality Gate and

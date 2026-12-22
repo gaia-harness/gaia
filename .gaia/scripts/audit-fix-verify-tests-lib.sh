@@ -73,19 +73,41 @@ add_line_errors() {
   done <"$3"
 }
 
-# Taken as an assertion of absence; any negated matcher counts.
-ABSENCE_PATTERN='\.not\.|toBeNull[[:space:]]*\('
+# The matchers that assert absence, by name: `.not.toBeNull()` asserts presence.
+ABSENCE_PATTERN='\.not\.to(BeInTheDocument|BeVisible|HaveTextContent)[[:space:]]*\(|\)\.toBeNull[[:space:]]*\('
 
-# forgive_replaced_assertions: takes one lost expect line out of
-# $TEMPORARY_DIRECTORY/test-lost for each absence assertion the story gained.
+# hunk_lines <+|-> <masked-lines>: each masked line behind its hunk's number.
+hunk_lines() {
+  awk -v sign="$1" '/^@@/ { hunk++; next } hunk && substr($0, 1, 1) == sign { print hunk }' "$TEMPORARY_DIRECTORY/test-diff" |
+    paste - "$2"
+}
+
+# forgive_replaced_assertions: takes out of $TEMPORARY_DIRECTORY/test-lost one
+# lost expect line for each new absence assertion in the same hunk. A line that
+# declares a test is made up for only by one that declares a test too.
 forgive_replaced_assertions() {
-  local gained
-  gained="$(LC_ALL=C comm -13 "$TEMPORARY_DIRECTORY/test-removed" "$TEMPORARY_DIRECTORY/test-added" |
-    LC_ALL=C grep -Ec -- "$ABSENCE_PATTERN")" || gained=0
-  DECLARATION="$DECLARATION_PATTERN" LC_ALL=C awk -v gained="$gained" '
-    gained > 0 && /expect/ && $0 !~ ENVIRON["DECLARATION"] { gained--; next }
-    { print }
-  ' "$TEMPORARY_DIRECTORY/test-lost" >"$TEMPORARY_DIRECTORY/test-kept"
+  mask_literals <"$TEMPORARY_DIRECTORY/added-lines" >"$TEMPORARY_DIRECTORY/added-masked"
+  mask_literals <"$TEMPORARY_DIRECTORY/removed-lines" >"$TEMPORARY_DIRECTORY/removed-masked"
+  hunk_lines + "$TEMPORARY_DIRECTORY/added-masked" >"$TEMPORARY_DIRECTORY/added-by-hunk"
+  hunk_lines - "$TEMPORARY_DIRECTORY/removed-masked" >"$TEMPORARY_DIRECTORY/removed-by-hunk"
+  LC_ALL=C sort "$TEMPORARY_DIRECTORY/removed-masked" >"$TEMPORARY_DIRECTORY/removed-sorted"
+  # An added line that a removed one matches was moved or changed only a literal.
+  LC_ALL=C comm -23 "$TEMPORARY_DIRECTORY/test-added" "$TEMPORARY_DIRECTORY/removed-sorted" >"$TEMPORARY_DIRECTORY/test-gained"
+  ABSENCE="$ABSENCE_PATTERN" DECLARATION="$DECLARATION_PATTERN" LC_ALL=C awk -F '\t' '
+    FILENAME ~ /\/test-gained$/ { gained[$0]++; next }
+    FILENAME ~ /\/test-lost$/ { lost[$0]++; next }
+    {
+      text = substr($0, length($1) + 2)
+      kind = $1 (text ~ ENVIRON["DECLARATION"] ? " declaration" : " assertion")
+    }
+    FILENAME ~ /\/added-by-hunk$/ {
+      if (text ~ ENVIRON["ABSENCE"] && text !~ /^(\/\/|\/?\*)/ && gained[text]-- > 0) credit[kind]++
+      next
+    }
+    text ~ /expect/ && lost[text] > 0 && credit[kind] > 0 { lost[text]--; credit[kind]--; print text }
+  ' "$TEMPORARY_DIRECTORY/test-gained" "$TEMPORARY_DIRECTORY/test-lost" "$TEMPORARY_DIRECTORY/added-by-hunk" "$TEMPORARY_DIRECTORY/removed-by-hunk" |
+    LC_ALL=C sort >"$TEMPORARY_DIRECTORY/test-forgiven"
+  LC_ALL=C comm -23 "$TEMPORARY_DIRECTORY/test-lost" "$TEMPORARY_DIRECTORY/test-forgiven" >"$TEMPORARY_DIRECTORY/test-kept"
   mv "$TEMPORARY_DIRECTORY/test-kept" "$TEMPORARY_DIRECTORY/test-lost"
 }
 
@@ -112,7 +134,7 @@ refuse_lost_tests() {
       add_error test-deleted "$file_path"
       continue
     fi
-    _git diff --no-ext-diff --no-textconv --no-renames --no-color --text -U0 "$from" "$to" -- ":(literal)$file_path" \
+    _git diff --no-ext-diff --no-textconv --no-renames --no-color --text -U0 --inter-hunk-context=0 "$from" "$to" -- ":(literal)$file_path" \
       >"$TEMPORARY_DIRECTORY/test-diff" || {
       add_error bad-input "cannot diff the test file $file_path"
       continue

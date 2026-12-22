@@ -74,7 +74,7 @@ export type FixSession = {
   securityPaths: string[];
   verifierScript: string;
   /** Per written test file: its writer and the tree before it ran. */
-  writers: Map<string, {snapshot: string; writer: Writer}>;
+  writers: Map<string, {sibling: string; snapshot: string; writer: Writer}>;
 };
 
 export type SecurityBehavior = {

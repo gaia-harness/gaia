@@ -63,7 +63,7 @@ const readReport = (session: FixSession, file: string): WrittenTest[] => {
 const checkWriterDelta = async (
   session: FixSession,
   snapshot: string,
-  sibling = ''
+  sibling: string
 ): Promise<{errors: string; isPassing: boolean}> => {
   const result = await timeStage(session.context, 'Fix verifier', async () =>
     runBoundedAsync(session.context, WRITER_CHECK_TIMEOUT_SECONDS, [
@@ -304,9 +304,12 @@ const writeOne = async (
     });
   }
 
+  // An edit no test is reported for would be committed without being run.
+  if (written.length === 0) revertDelta(session, snapshot);
+
   for (const test of written) {
     session.securityPaths.push(test.file);
-    session.writers.set(test.file, {snapshot, writer});
+    session.writers.set(test.file, {sibling, snapshot, writer});
     // eslint-disable-next-line no-await-in-loop -- each test's code fix edits the tree the next test runs against
     await runWrittenTest(
       session,
@@ -356,7 +359,7 @@ export const repairWriterFile = async (
     }
   );
 
-  const delta = await checkWriterDelta(session, before);
+  const delta = await checkWriterDelta(session, before, written.sibling);
 
   if (delta.isPassing) return;
 
