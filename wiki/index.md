@@ -153,7 +153,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Audit Driver]]: what a session needs to know about `gaia audit run`: its routes, what it trusts, the verdict it writes, and accepting a parked finding.
 - [[Single-session First-time Onboarding|Single-session first-time onboarding]]
 - [[Workflow Doctrine]]: the one execution doctrine (roles, git ownership, checkpoint and resume, model choice, the no-op guard against silent subagents) and the hook that injects it on a branch.
-- [[Audit Disposition and Debt Fix]]: filing findings as deduped tech-debt issues through one door, `file-tech-debt.sh`; security-class divert; the /gaia-debt fix loop (single issue, recommended related batch, optional budget batch, or operator-named batch, isolated per the team's isolation policy) and statusline nudge; /gaia-residue drains the audit's recorded leftovers.
+- [[Audit Disposition and Debt Fix]]: what happens to a problem that is found and not fixed on the spot: filing a `tech-debt` issue, the security divert, findings on lines the branch wrote, and the statusline debt count.
 - [[Issue Writing]]: how Claude writes any GitHub issue body, for a fresh-context agent first and a skimming human second; principles and per-kind prompts, not a form.
 - [[GitHub Labels]]: the label registry at `.gaia/labels.json`, the palette rule, the generated page, and `gaia labels sync`, and where project labels go.
 - [[Policy-Memory Loop]]: prune-first self-improvement; recurring finding_class (read from the audit driver's summary comments) -> statusline nudge -> `/gaia-codify` -> path-scoped rule -> `/gaia-cleanse` prunes only on obsolescence/redundancy/supersession/duplication.

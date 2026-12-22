@@ -45,7 +45,7 @@ Prompts, not required headings. Skip what does not apply. Add what the issue nee
 
 ## What stays fixed
 
-Some lines in a body are data, not prose. Other scripts parse them, so they never move or change shape: the tech-debt dedup key comment and the investigate block. [[Audit Disposition and Debt Fix]] owns them. Everything else in the body is Claude's to shape.
+Some lines in a body are data, not prose. Other scripts parse them, so they never move or change shape: the tech-debt dedup key comment ([[Audit Disposition and Debt Fix#Filing a tech-debt issue]]) and the investigate block (`.gaia/scripts/check-debt-issue-metadata.sh`). Everything else in the body is Claude's to shape.
 
 <!-- gaia:maintainer-only:start -->
 In the maintainer repository, the debt source record on line 2 is fixed too: [[Maintainer-only Debt Source Record]].
