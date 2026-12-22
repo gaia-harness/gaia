@@ -201,6 +201,19 @@ describe.each(CASES)('scaffold route --data: $data $shape', (dataCase) => {
       expect(csf4Violations(story)).toEqual([]);
     });
 
+    test('each story that shows the busy fallback skips the content wait', () => {
+      const pageDir = pageDirOf(sandbox.root, dataCase);
+      const skipsWait = 'parameters: {storyScan: {rendersBusy: true}},';
+
+      expect(
+        read(pageDir, 'hydrate-fallback', 'tests', 'index.stories.tsx')
+      ).toContain(skipsWait);
+      // Only the comparison story: the page's own story must wait for its loader.
+      expect(
+        read(pageDir, 'tests', 'page.stories.tsx').split(skipsWait)
+      ).toHaveLength(2);
+    });
+
     test("the hydrate fallback mirrors the page's data and the page story compares them", () => {
       const pageDir = pageDirOf(sandbox.root, dataCase);
       const fallback = read(pageDir, 'hydrate-fallback', 'index.tsx');
@@ -234,7 +247,7 @@ describe.each(CASES)('scaffold route --data: $data $shape', (dataCase) => {
     expect(csf4Violations(story)).toEqual([]);
     expect(story).toContain('beforeEach: ({msw}) => {');
     expect(story).toContain('msw.use(');
-    expect(story).not.toContain('parameters');
+    expect(story).not.toMatch(/parameters: \{\s*msw/);
     expect(story).not.toContain('handlers: [');
     expect(story).toContain('stubs.reactRouter({');
     expect(story).toContain("destinations: ['/items'],");

@@ -30,7 +30,7 @@ Innermost to outermost (array order in `.storybook/decorators/index.ts`): **`Wra
 
 ## Stubs
 
-`apps/web/test/stubs/` provides story-level decorators (`stubs.state()`, `stubs.reactRouter()`). Apply as `[stubs.state(), stubs.reactRouter()]` when both are needed. `stubs.reactRouter` binds one route, and its `route` option accepts the client-side exports (`clientLoader`, `clientAction`, `HydrateFallback`) as well as `loader` and `action`. See `apps/web/.claude/rules/storybook.md` for the full option list.
+`apps/web/test/stubs/` provides story-level decorators (`stubs.state()`, `stubs.reactRouter()`). `stubs.reactRouter` binds one route, and its `route` option accepts the client-side exports (`clientLoader`, `clientAction`, `HydrateFallback`) as well as `loader` and `action`. See `apps/web/.claude/rules/storybook.md` for the order to apply them in and the full option list.
 
 ## Dark-mode handling
 

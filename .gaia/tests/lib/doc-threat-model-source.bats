@@ -3,8 +3,8 @@
 # Who may say what is out of the machinery threat model: the merge base, never
 # the audited branch. Every instruction file under .claude/ and .gaia/audit/
 # that names wiki/concepts/Machinery Threat Model.md reads it itself unless it
-# is exempted or reads the driver's copy (both listed below), and the challenger
-# and judge read the machinery line of review.md themselves, so this runs the
+# reads the driver's copy (those are listed below), and the challenger and judge
+# read the machinery line of review.md themselves, so this runs the
 # merge-base and show commands each one is told to run against a branch that
 # forged both. The driver's copy is proven against the same forgeries in
 # .gaia/cli/src/audit/__tests__/machinery.test.ts (`the threat model page`).
