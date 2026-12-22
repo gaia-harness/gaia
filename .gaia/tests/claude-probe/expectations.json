@@ -665,6 +665,19 @@
       "cited_run": null
     },
     {
+      "id": "root-tsx-fe-ports",
+      "launch": "root",
+      "kind": "rule",
+      "subject": "apps/web/.claude/rules/ports.md",
+      "expand": null,
+      "trigger": "after_read:apps/web/app/components/button/index.tsx",
+      "expect": "not_loaded",
+      "signal": "instructions_loaded",
+      "floor": false,
+      "source": "COV-006; the rule's own paths: globs",
+      "cited_run": null
+    },
+    {
       "id": "root-pw-code-comments",
       "launch": "root",
       "kind": "rule",
@@ -714,6 +727,32 @@
       "signal": "instructions_loaded",
       "floor": false,
       "source": "COV-006; plan C7 (rule paths: rewritten in Phase 7 so these load from both launch dirs; the spike tree still carries pre-rewrite globs)",
+      "cited_run": null
+    },
+    {
+      "id": "root-pw-fe-ports",
+      "launch": "root",
+      "kind": "rule",
+      "subject": "apps/web/.claude/rules/ports.md",
+      "expand": null,
+      "trigger": "after_read:apps/web/.playwright/e2e/hydration.spec.ts",
+      "expect": "loaded",
+      "signal": "instructions_loaded",
+      "floor": false,
+      "source": "COV-006; the rule's own paths: globs",
+      "cited_run": null
+    },
+    {
+      "id": "root-pw-fe-accessibility",
+      "launch": "root",
+      "kind": "rule",
+      "subject": "apps/web/.claude/rules/accessibility.md",
+      "expand": null,
+      "trigger": "after_read:apps/web/.playwright/e2e/hydration.spec.ts",
+      "expect": "not_loaded",
+      "signal": "instructions_loaded",
+      "floor": false,
+      "source": "COV-006; the rule's own paths: globs",
       "cited_run": null
     },
     {
@@ -808,6 +847,19 @@
       "cited_run": null
     },
     {
+      "id": "frontend-tsx-fe-ports",
+      "launch": "frontend",
+      "kind": "rule",
+      "subject": "apps/web/.claude/rules/ports.md",
+      "expand": null,
+      "trigger": "after_read:apps/web/app/components/button/index.tsx",
+      "expect": "not_loaded",
+      "signal": "instructions_loaded",
+      "floor": false,
+      "source": "COV-006; the rule's own paths: globs",
+      "cited_run": null
+    },
+    {
       "id": "frontend-pw-code-comments",
       "launch": "frontend",
       "kind": "rule",
@@ -857,6 +909,32 @@
       "signal": "instructions_loaded",
       "floor": false,
       "source": "COV-006; plan C7 (rule paths: rewritten in Phase 7 so these load from both launch dirs; the spike tree still carries pre-rewrite globs)",
+      "cited_run": null
+    },
+    {
+      "id": "frontend-pw-fe-ports",
+      "launch": "frontend",
+      "kind": "rule",
+      "subject": "apps/web/.claude/rules/ports.md",
+      "expand": null,
+      "trigger": "after_read:apps/web/.playwright/e2e/hydration.spec.ts",
+      "expect": "loaded",
+      "signal": "instructions_loaded",
+      "floor": false,
+      "source": "COV-006; the rule's own paths: globs",
+      "cited_run": null
+    },
+    {
+      "id": "frontend-pw-fe-accessibility",
+      "launch": "frontend",
+      "kind": "rule",
+      "subject": "apps/web/.claude/rules/accessibility.md",
+      "expand": null,
+      "trigger": "after_read:apps/web/.playwright/e2e/hydration.spec.ts",
+      "expect": "not_loaded",
+      "signal": "instructions_loaded",
+      "floor": false,
+      "source": "COV-006; the rule's own paths: globs",
       "cited_run": null
     },
     {

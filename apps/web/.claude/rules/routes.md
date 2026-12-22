@@ -15,4 +15,4 @@ Before choosing a route's data-loading variant, writing a loader or action, or p
 
 ## Route tests
 
-Which tests a route needs, at which layer, and how guards and security rows are proven: `.claude/doctrine/testing.md` (`## Guards and security rows`). How to write a route test: `.claude/doctrine/testing-react.md`.
+Which tests a route needs, and how guards and security rows are proven: `.claude/doctrine/testing.md` (`## What to test`, `## Guards and security rows`). Which layer each goes on, and how to write a route test: `.claude/doctrine/testing-react.md`.
