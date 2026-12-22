@@ -6,6 +6,11 @@ import {middleware} from '~/root';
 
 vi.mock('virtual:msw', () => ({}));
 
+// The server entry starts MSW as it loads when a project's `.env` turns it on.
+vi.hoisted(() => {
+  vi.stubEnv('MSW_ENABLED', 'false');
+});
+
 // A catch-all page under the app's real root middleware and real server entry,
 // so a request takes the path it takes in production, whatever routes exist.
 const rootLoader = vi.fn(() => null);
