@@ -129,13 +129,14 @@ const isNameTaken = (source: string, name: string): boolean =>
   ).test(source);
 
 // Detection reads text, so a service registered by unusual source can end up
-// here too: the message must not assume the registration is missing.
+// here too: the message must not assume the registration is missing. It asks for
+// the spread first because source after it cannot hide it.
 const unconfirmedError = (name: string, cause: string, byHand: string): Error =>
   new Error(
     `Could not confirm that test/mocks/index.ts registers the ${name} handlers: ` +
       `${cause}. Nothing was written. If the file already imports them and ` +
       'spreads them in the `handlers` array, it needs no change. Otherwise ' +
-      `register them by hand with ${byHand} in the array, then run this command again.`
+      `register them by hand with ${byHand} first in the array, then run this command again.`
   );
 
 /**
