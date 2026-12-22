@@ -57834,6 +57834,8 @@ var insertImport = (source, importLine, specifier) => {
   return lines2.toSpliced(target, 0, importLine).join("\n");
 };
 var HANDLERS_ARRAY = /(const handlers\b[^=]*=\s*\[)((?:\s*(?:\.\.\.)?[\w$]+\s*,)*\s*(?:(?:\.\.\.)?[\w$]+\s*)?)\]/u;
+var LITERAL_OR_COMMENT = /(?<literal>(?<quote>["'`])(?:\\.|(?!\k<quote>)[^\\])*\k<quote>|(?<=[\s(,:=[])\/(?![\s*/])(?:\\.|\[(?:\\.|[^\\\]])*\]|[^\n/[\\])+\/)|\/\/.*|\/\*[\s\S]*?\*\//gu;
+var withoutComments2 = (source) => source.replaceAll(LITERAL_OR_COMMENT, "$<literal>");
 var insertSpread = (source, spread) => {
   const match = HANDLERS_ARRAY.exec(source);
   if (match === null) return void 0;
@@ -57845,18 +57847,18 @@ var insertSpread = (source, spread) => {
     0,
     spread
   );
-  const lineStart2 = source.lastIndexOf("\n", match.index) + 1;
   const oneLine3 = `${head}${updated.join(", ")}]`;
-  const width = match.index - lineStart2 + oneLine3.length + 1;
+  const before = `${source.slice(0, match.index)}${oneLine3}`;
+  const [rest = ""] = source.slice(match.index + whole.length).split("\n", 1);
+  const width = before.length - before.lastIndexOf("\n") - 1 + withoutComments2(rest).trimEnd().length;
   const lines2 = updated.map((entry) => `  ${entry},
 `).join("");
   const replacement = width <= MAX_LINE_LENGTH2 ? oneLine3 : `${head}
 ${lines2}]`;
   return source.replace(whole, () => replacement);
 };
-var LITERAL_OR_COMMENT = /(?<literal>(?<quote>["'`])(?:\\.|(?!\k<quote>)[^\\])*\k<quote>|(?<=[\s(,:=[])\/(?![\s*/])(?:\\.|\[(?:\\.|[^\\\]])*\]|[^\n/[\\])+\/)|\/\/.*|\/\*[\s\S]*?\*\//gu;
-var withoutComments2 = (source) => source.replaceAll(LITERAL_OR_COMMENT, "$<literal>");
 var HANDLERS_DECLARATION = /^(?:export\s+)?const handlers\b[\s\S]*?(?=^[^\s).>\]}]|(?![\s\S]))/mu;
+var DEFAULT_EXPORT_ARRAY = /^export default\s*\[[\s\S]*?(?=^[^\s).>\]}]|(?![\s\S]))/mu;
 var handlerImportNames = (code, name) => [
   ...code.matchAll(
     new RegExp(
@@ -57867,7 +57869,7 @@ var handlerImportNames = (code, name) => [
 ].flatMap(([, defaultName, alias]) => defaultName ?? alias ?? []);
 var isRegistered = (source, name) => {
   const code = withoutComments2(source);
-  const declaration = HANDLERS_DECLARATION.exec(code)?.[0] ?? code;
+  const declaration = HANDLERS_DECLARATION.exec(code)?.[0] ?? DEFAULT_EXPORT_ARRAY.exec(code)?.[0] ?? "";
   return handlerImportNames(code, name).some(
     (importName) => new RegExp(
       String.raw`\.\.\.${escapeRegExp(importName)}(?![\w$])`,

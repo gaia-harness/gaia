@@ -815,6 +815,42 @@ describe('gaia scaffold service', () => {
         },
       },
       {
+        absent: [serviceFile('line-items', '')],
+        args: lineItemsArgs,
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: 'with no `handlers`, a spread outside the default export does not count',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            [
+              "import lineItems from './line-items';",
+              '',
+              'export const demoHandlers = [...lineItems];',
+              '',
+              'export default [...apples];',
+              '',
+            ].join('\n')
+          );
+        },
+        stderr: ['Could not confirm'],
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            '= [\n  ...customers,\n  ...invoices,\n  ...lineItems,\n] satisfies RequestHandler[];',
+          ],
+        },
+        name: 'text after the array counts toward the line width',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            'const handlers = [...customers, ...invoices] satisfies RequestHandler[];\n'
+          );
+        },
+      },
+      {
         args: lineItemsArgs,
         name: 'a service registered through `default as` is skipped',
         setup: (root) => {

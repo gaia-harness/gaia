@@ -54,6 +54,14 @@ const insertImport = (
 const HANDLERS_ARRAY =
   /(const handlers\b[^=]*=\s*\[)((?:\s*(?:\.\.\.)?[\w$]+\s*,)*\s*(?:(?:\.\.\.)?[\w$]+\s*)?)\]/u;
 
+// Strings and regular expressions are matched too, so a `//` or `/*` inside one
+// is not read as a comment.
+const LITERAL_OR_COMMENT =
+  /(?<literal>(?<quote>["'`])(?:\\.|(?!\k<quote>)[^\\])*\k<quote>|(?<=[\s(,:=[])\/(?![\s*/])(?:\\.|\[(?:\\.|[^\\\]])*\]|[^\n/[\\])+\/)|\/\/.*|\/\*[\s\S]*?\*\//gu;
+
+const withoutComments = (source: string): string =>
+  source.replaceAll(LITERAL_OR_COMMENT, '$<literal>');
+
 // Inserts at the alphabetical position rather than sorting, because MSW answers
 // with the first handler that matches and a project may rely on its own order.
 const insertSpread = (source: string, spread: string): string | undefined => {
@@ -69,27 +77,29 @@ const insertSpread = (source: string, spread: string): string | undefined => {
     spread
   );
 
-  const lineStart = source.lastIndexOf('\n', match.index) + 1;
   const oneLine = `${head}${updated.join(', ')}]`;
-  // The trailing 1 is the statement's semicolon.
-  const width = match.index - lineStart + oneLine.length + 1;
+  // The line Prettier measures runs from the last newline before the entries
+  // to the end of the source line `]` sits on, leaving out a trailing comment.
+  const before = `${source.slice(0, match.index)}${oneLine}`;
+  const [rest = ''] = source.slice(match.index + whole.length).split('\n', 1);
+  const width =
+    before.length -
+    before.lastIndexOf('\n') -
+    1 +
+    withoutComments(rest).trimEnd().length;
   const lines = updated.map((entry) => `  ${entry},\n`).join('');
   const replacement = width <= MAX_LINE_LENGTH ? oneLine : `${head}\n${lines}]`;
 
   return source.replace(whole, () => replacement);
 };
 
-// Strings and regular expressions are matched too, so a `//` or `/*` inside one
-// is not read as a comment.
-const LITERAL_OR_COMMENT =
-  /(?<literal>(?<quote>["'`])(?:\\.|(?!\k<quote>)[^\\])*\k<quote>|(?<=[\s(,:=[])\/(?![\s*/])(?:\\.|\[(?:\\.|[^\\\]])*\]|[^\n/[\\])+\/)|\/\/.*|\/\*[\s\S]*?\*\//gu;
-
-const withoutComments = (source: string): string =>
-  source.replaceAll(LITERAL_OR_COMMENT, '$<literal>');
-
 /** The `handlers` declaration, up to the next unindented line that does not continue it. */
 const HANDLERS_DECLARATION =
   /^(?:export\s+)?const handlers\b[\s\S]*?(?=^[^\s).>\]}]|(?![\s\S]))/mu;
+
+/** An array default export, ending where `HANDLERS_DECLARATION` would. */
+const DEFAULT_EXPORT_ARRAY =
+  /^export default\s*\[[\s\S]*?(?=^[^\s).>\]}]|(?![\s\S]))/mu;
 
 /**
  * The local names of the default imports `code` has from `./<name>` or
@@ -108,11 +118,14 @@ const handlerImportNames = (code: string, name: string): string[] =>
 
 /**
  * Whether `source` imports the service's handlers and spreads them in
- * `handlers`, or anywhere when it declares no `handlers`.
+ * `handlers`, or in the default-exported array when it declares no `handlers`.
  */
 const isRegistered = (source: string, name: string): boolean => {
   const code = withoutComments(source);
-  const declaration = HANDLERS_DECLARATION.exec(code)?.[0] ?? code;
+  const declaration =
+    HANDLERS_DECLARATION.exec(code)?.[0] ??
+    DEFAULT_EXPORT_ARRAY.exec(code)?.[0] ??
+    '';
 
   return handlerImportNames(code, name).some((importName) =>
     new RegExp(
