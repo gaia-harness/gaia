@@ -1,3 +1,4 @@
+import {useRef} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Form, useActionData, useNavigation} from 'react-router';
 import type {SubmissionResult} from '@conform-to/react';
@@ -102,6 +103,7 @@ export const ComposedForm = ({disabled = false}: ComposedFormProps) => {
   const actionData = useActionData<SubmissionResult>();
   const navigation = useNavigation();
   const isSubmitting = navigation.state === 'submitting';
+  const addGuestButtonRef = useRef<HTMLButtonElement>(null);
 
   const [form, fields] = useForm({
     constraint: getZodConstraint(composedFormSchema),
@@ -317,6 +319,8 @@ export const ComposedForm = ({disabled = false}: ComposedFormProps) => {
                   name: fields.guests.name,
                 })}
                 disabled={disabled}
+                // This button unmounts with its row, which would drop focus to the body.
+                onClick={() => addGuestButtonRef.current?.focus()}
                 type="submit"
                 variant="outline"
               >
@@ -328,6 +332,7 @@ export const ComposedForm = ({disabled = false}: ComposedFormProps) => {
         {/* Button defaults to type="button", which would make this do nothing. */}
         <Button
           {...form.insert.getButtonProps({name: fields.guests.name})}
+          ref={addGuestButtonRef}
           disabled={disabled}
           type="submit"
           variant="outline"

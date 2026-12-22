@@ -186,6 +186,29 @@ Default.test(
 );
 
 Default.test(
+  'moves focus to Add guest when a guest is removed by keyboard',
+  async ({canvas, userEvent}) => {
+    const addButton = canvas.getByRole('button', {name: 'Add guest'});
+
+    await userEvent.click(addButton);
+
+    const removeButton = await canvas.findByRole('button', {
+      name: 'Remove guest 1',
+    });
+
+    removeButton.focus();
+    await userEvent.keyboard('{Enter}');
+
+    await waitFor(async () => {
+      await expect(
+        canvas.queryByRole('textbox', {name: 'Guest 1'})
+      ).not.toBeInTheDocument();
+    });
+    await expect(addButton).toHaveFocus();
+  }
+);
+
+Default.test(
   'submits on Enter instead of adding a guest',
   async ({args, canvas, userEvent}) => {
     await userEvent.click(canvas.getByText('Blue'));
