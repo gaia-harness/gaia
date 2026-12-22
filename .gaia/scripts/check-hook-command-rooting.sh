@@ -15,11 +15,10 @@
 # WHY THIS CHECK IS LOAD-BEARING RATHER THAN GARNISH. The failure mode IS a
 # missing script, and a missing script exits 127. No prefix, fallback or
 # wrapper changes that, and a wrapper is registered by the same mechanism it
-# would be protecting. Only a registration that sets `"onFailure": "block"`
-# fails closed on it; every other one fails open. So a static read of the
-# file is what covers them all, and this is it. What it holds down is the half
-# of the class that lives in the file; a root that fails to resolve at
-# RUNTIME is a residual this check cannot reach and does not claim to.
+# would be protecting. So a static read of the file is what covers every
+# registration, and this is it. What it holds down is the half of the class
+# that lives in the file; a root that fails to resolve at RUNTIME is a
+# residual this check cannot reach and does not claim to.
 #
 # The OTHER declared residual is the registration layer this check does not
 # read. Claude Code merges hooks from .claude/settings.local.json, which is
