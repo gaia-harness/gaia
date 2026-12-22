@@ -89,7 +89,7 @@ Consolidate runs on every chain whose sync completes normally: sync's summary en
 - When the `🧠 /gaia-wiki` nudge shows
 - After landing a meaningful change yourself
 - Before opening a PR with substantive code changes
-- When the lint stage of `/gaia-wiki` flags drift as WARN or ERROR
+- When the lint stage of `/gaia-wiki` reports `medium` or `high` drift
 <!-- gaia:maintainer-only:start -->
 - Before `/gaia-release` (which refuses to bump version on non-zero drift)
 <!-- gaia:maintainer-only:end -->

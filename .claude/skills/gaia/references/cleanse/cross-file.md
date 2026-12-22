@@ -92,7 +92,7 @@ Read `.claude/skills/gaia/references/cleanse/research.md` for its `## Set up`, `
 
 - **`duplicate`**: one shrink action per entry in `copies`.
   - `before` is the copy's lines `start_line` to `end_line`, read from the file. When they differ from the member's `text` in the candidates file, write no action and add `drifted` to its coverage line.
-  - `after` is `keep`, then, when `pointer` is true, a space and `` See `<owner path>` (<owner heading>). ``, or `` See `<owner path>`. `` with no heading. When `before` starts with a list marker, `after` starts with the same marker and indentation, unless it is empty.
+  - `after` is `keep`, then, when `pointer` is true, a space (none when `keep` is empty) and `` See `<owner path>` (<owner heading>). ``, or `` See `<owner path>`. `` with no heading. When `before` starts with a list marker, `after` starts with the same marker and indentation, unless it is empty.
   - After `owner:`, add `grounds: cross-file-duplicate` and `owner_path: <absolute path of the owner file>`. `reason` names the cluster and the owner's path and lines.
 - **`disagree`**: no action. One out-of-scope finding: severity `major`, the first member's `path` and `line`, footprint `wide`, a `failure_mode` with every member's path and the judge's reason, and the fix: check the owner against what it describes, then delete the copy.
 - **`exempt`** with a reason that ends in `redundant`: one out-of-scope finding, severity `minor`, whose fix is to make the script match the owner's text, so that the copy can go.

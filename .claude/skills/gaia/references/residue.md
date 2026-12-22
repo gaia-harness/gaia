@@ -43,7 +43,7 @@ The first arm that matches:
 **The populations**, which nothing else mentions. Report each one that is not empty, with the reason each entry gives:
 
 - `malformed`: residuals whose key cannot be read, so they are never offered. The key is repaired in its pull request's body; a row with no file or line is decided on its pull request. When `gh_ok` is `false` this is always empty: call it **unknown**, never none.
-- `store_skipped`: dismissals that could not be read, so they no longer suppress anything.
+- `store_skipped`: dismissals that could not be read. They no longer suppress anything, except one whose reason starts `unrecognized disposition`, which still does.
 - `window`, only when `window.truncated` is `true`: the read hit its limit, so every count is a minimum.
 
 ## Present each candidate

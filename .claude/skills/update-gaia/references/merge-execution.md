@@ -1,12 +1,12 @@
 # update-gaia: merge execution
 
-You are the agent that does the merge for `/update-gaia`. Read this file and `merge-report.md` in full before you start, from the run directory's `instructions/`: the merge can overwrite the project's copies. Also read `merge-generated.md` when this prints anything but `null` or `[]` for either manifest; otherwise no release declares a region, and you ignore what this file says about regions:
-
-Contents: Prepare; The walk; The report; Judgment-only agent.
+You are the agent that does the merge for `/update-gaia`. Read this file and `merge-report.md` in full before you start, from the run directory's `instructions/`: the merge can overwrite the project's copies. Also read `merge-generated.md` when this prints anything but `null` or `[]` for either manifest; otherwise no release declares a region:
 
 ```bash
 jq -c .regions "$BASELINE_DIR/.gaia/manifest.json" "$LATEST_DIR/.gaia/manifest.json"
 ```
+
+Contents: Prepare; The walk; The report; Judgment-only agent.
 
 - **Ask nothing.** A decision you cannot make becomes an open item in the report.
 - **Work only in the acting tree**, where every relative path starts. The bundles are already verified: download nothing.

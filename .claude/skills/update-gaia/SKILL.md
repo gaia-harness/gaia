@@ -33,8 +33,8 @@ It refuses any linked worktree except one on an `update/` branch.
 git branch --show-current
 ```
 
-1. **Update worktree.** The branch starts `update/` and `bash .gaia/scripts/main-root-lib.sh --is-worktree` exits 0. Read `<worktree path>` with `git rev-parse --show-toplevel` and `<main checkout path>` with `bash .gaia/scripts/main-root-lib.sh`. Set `CREATED_WORKTREE=false` and `SHOULD_CREATE_WORKTREE=false`. Then run `### Provisioning wait`.
-2. **Main checkout.** On `main`, `master` or any other branch: read `<main checkout path>` with `git rev-parse --show-toplevel`. Set `SHOULD_CREATE_WORKTREE=true`, and create nothing before Step 4.
+1. **Update worktree.** The branch starts `update/` and `bash .gaia/scripts/main-root-lib.sh --is-worktree` exits 0. Read `<worktree path>` with `git rev-parse --show-toplevel` and `<main checkout path>` with `bash .gaia/scripts/main-root-lib.sh`. Set `CREATED_WORKTREE=false`. Then run `### Provisioning wait`.
+2. **Main checkout.** On `main`, `master` or any other branch: read `<main checkout path>` with `git rev-parse --show-toplevel`. Create nothing before Step 4, which makes the update worktree.
 
 The steps below call these mode 1 and mode 2.
 
@@ -84,7 +84,7 @@ bash .gaia/scripts/update-gaia-branch-state.sh classify --tag <LATEST_TAG> --lat
 
 ### Step 3, worktree run in place
 
-- **The branch's tag carries `-dev.`** (such as `update/v2.4.0-dev.<sha>-...`): an unfinished local sync. Stop, and tell the user to re-run `/update-gaia --local <tarball>` here with the tarball it was started from. Do not suggest removing it.
+- **The branch's tag carries `-dev.` and the command has no `--local`** (such as `update/v2.4.0-dev.<sha>-...`): an unfinished local sync. Stop, and tell the user to re-run `/update-gaia --local <tarball>` here with the tarball it was started from. Do not suggest removing it.
 - **Any other branch that does not start `update/<LATEST_TAG>-`**: the worktree updates to another release. Stop, print the worktree notice, and tell the user to remove it and re-run from the main checkout.
 
 Otherwise:
@@ -258,7 +258,7 @@ bash <main checkout path>/.gaia/scripts/update-gaia-drift.sh --features <LATEST_
 jq -r '.features[] | select(.scope == "machine") | .id' <LATEST_DIR>/.gaia/setup-features.json
 ```
 
-The second lists the machine-scope ids. A machine-scope feature is never applied, asked or recorded inside the update worktree: keep its id for the summary, and the cleanup after the merge runs it in the main checkout (`.claude/skills/gaia/references/work-lifecycle.md`, `### Leftover-file cleanup after an update merge`). Take every other line the first call printed, in order:
+The second lists the release's machine-scope ids. A machine-scope feature is never applied, asked or recorded inside the update worktree: for each `APPLY` or `ASK` line of the first call whose id is in that list, only keep the id for the summary, and the cleanup after the merge runs it in the main checkout (`.claude/skills/gaia/references/work-lifecycle.md`, `### Leftover-file cleanup after an update merge`). Take every other line the first call printed, in order:
 
 - **`APPLY <id> <reference>`**: follow the reference with no question, then `.gaia/cli/gaia setup record <id> applied`.
 - **`ASK <id> <reference>`**: ask once with `AskUserQuestion`, the reference's recommended answer first, then `.gaia/cli/gaia setup record <id> <applied|declined|not-applicable>`. Record nothing for a dismissed question.
