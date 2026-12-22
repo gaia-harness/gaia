@@ -327,7 +327,7 @@ const checkNonDeterminism = () => {
       }
     }
 
-    // Any reference to the `crypto` global (crypto.randomUUID, crypto.subtle, ...).
+    // Any `crypto.<member>` access (crypto.randomUUID, crypto.subtle, ...).
     if (
       ts.isPropertyAccessExpression(node) &&
       ts.isIdentifier(node.expression) &&

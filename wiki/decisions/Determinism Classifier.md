@@ -18,7 +18,7 @@ Not every source file is judged the same way. Code that reads the clock, draws e
 
 ## Decision
 
-The classifier emits one of two labels per file, plus `route` for a route-surface test (see [[#Route tests]]). **The bias is deliberate: err EMERGENT.** A missed strict costs only a weaker judgment arm in the worthiness review; an over-strict label judges non-deterministic code as if it were deterministic, which is the worse failure. A case a check sees but cannot settle classifies EMERGENT; a shape this page says is not seen or not flagged leaves the label unchanged.
+The classifier emits one of two labels per file, plus `route` for a route-surface test (see [[#Route tests]]). **The bias is deliberate: err EMERGENT.** A missed strict costs only a weaker judgment arm in the worthiness review; an over-strict label judges non-deterministic code as if it were deterministic, which is the worse failure. The bias holds only for what a check matches: a shape no check matches leaves the label unchanged.
 
 A file classifies **STRICT only when ALL of conditions 1 through 4 hold.** Failing any of conditions 2 through 4 classifies it EMERGENT regardless of path.
 
@@ -30,7 +30,7 @@ A file that exports a `use*` symbol is a hook (even under a utilities folder the
 
 ### Condition 2: no non-determinism in the file
 
-No `new Date()` / `Date.now()` / `Math.random()` / `crypto` use anywhere in the file, function bodies, default-parameter initializers and class-field initializers included, and no top-level `await`. Any hit fails condition 2 and classifies the file EMERGENT. A `new Date(arg)` with an argument is deterministic and does not fail.
+No `new Date()` / `Date.now()` / `Math.random()` / `crypto.<member>` use anywhere in the file, function bodies, default-parameter initializers and class-field initializers included, and no top-level `await`. Any hit fails condition 2 and classifies the file EMERGENT. A `new Date(arg)` with an argument is deterministic and does not fail. Only these direct spellings match: a bracket access, a `globalThis.` prefix, a destructured or imported name, or `Date()` without `new` is not seen.
 
 ### Condition 3: hook call-surface rule (applies only to `use*` files)
 
@@ -62,7 +62,7 @@ A path matching `app/route-tests/<feature>/tests/<file>.test.ts` classifies `rou
 
 ## File-granularity limitation
 
-The classifier is **file-granular**: it labels a whole file STRICT or EMERGENT. **Even one `new Date()`, `Date.now()`, `Math.random()` or `crypto` use anywhere in the file classifies the whole file EMERGENT**, and its otherwise-pure exports cannot be labeled STRICT until that use moves to another file. This is a limitation of the mechanism, not a verdict that those exports are untestable.
+The classifier is **file-granular**: it labels a whole file STRICT or EMERGENT. **Even one `new Date()`, `Date.now()`, `Math.random()` or `crypto.<member>` use anywhere in the file classifies the whole file EMERGENT**, and its otherwise-pure exports cannot be labeled STRICT until that use moves to another file. This is a limitation of the mechanism, not a verdict that those exports are untestable.
 
 ## Infrastructure
 

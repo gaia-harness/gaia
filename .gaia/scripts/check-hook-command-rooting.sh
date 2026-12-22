@@ -16,7 +16,7 @@
 # missing script, and a missing script exits 127. No prefix, fallback or
 # wrapper changes that, and a wrapper is registered by the same mechanism it
 # would be protecting. So a static read of the file is what covers every
-# registration, and this is it. What it holds down is the half of the class
+# registration in it, and this is it. What it holds down is the half of the class
 # that lives in the file; a root that fails to resolve at RUNTIME is a
 # residual this check cannot reach and does not claim to.
 #
