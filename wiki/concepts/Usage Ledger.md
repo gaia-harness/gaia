@@ -125,7 +125,7 @@ The close binding row's `effort` field is optional. It holds the effort level th
 | Exit | Meaning |
 | --- | --- |
 | 0 | Recorded. |
-| 1 | Not recorded. Either refused with nothing written (no session id, no unclaimed start, already recorded, the ledger lock timed out, or a setup failure), or the append failed and may have left a partly written close row: check it before rerunning. One stderr line names the reason and any recovery command; no Cost line prints. |
+| 1 | Not recorded. Either refused with nothing written (no session id, no unclaimed start, already recorded, the ledger lock timed out, or a setup failure), or an append failed and may have left a partly written row in `usage.jsonl` or `links.jsonl`: check both before rerunning. One stderr line names the reason and any recovery command; no Cost line prints. |
 | 2 | Usage error: bad ref, unknown flag, missing or disallowed `--workflow`, `--pr` or `--issue` on a non-command ref, `jq` absent, unreadable ledger. |
 
 `record`, `represented`, `handoff` and `join` skip the other subcommands' `jq`-absent preamble, which prints the inactive line and exits 0, and exit 2 instead.
