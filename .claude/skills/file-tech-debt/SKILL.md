@@ -202,7 +202,7 @@ Two obligations ride with it, because an uncertainty grade nothing rations stops
 
 Resolve it from the cited path first: a release-excluded path is `audience:maintainer`, a shipped path is `audience:adopter`. Then override that default when the failure mode contradicts it, because the two do come apart. A defect in a shipped file that is only reachable through a maintainer-only runner is `audience:maintainer` even though the file ships, and a maintainer-only script whose wrong output is copied into an adopter-facing artifact is `audience:adopter` even though the script does not. The path is the prior, the failure mode is the verdict.
 
-Unlike severity, this label has no fallback: an unlabeled issue is not sorted into a default band, it is simply unfiled against the split. Exactly one is required on every filing.
+Unlike severity, this label has no fallback: an unlabeled issue is not sorted into a default band, it is simply unfiled against the split. Every finding must supply exactly one.
 <!-- gaia:maintainer-only:end -->
 
 The footprint label records **how far the fix reaches**. `narrow` and `wide` drain the same way, inline through one fix pull request; `unknown` drains alone after a design pass:
@@ -235,10 +235,10 @@ for label in tech-debt severity:critical severity:major severity:minor severity:
 done
 ```
 
-The fallback covers a sync that leaves a label uncreated because of a CLI predating the `labels` command or a registry entry this repository's audience or feature set does not reach. It is advisory, not a guarantee: a token without label-write scope fails both. The filing then goes on without a missing footprint, difficulty or audience label, but not without `tech-debt` (the duplicate check, `/gaia-debt` and the debt count would miss the issue) or the severity label (`/gaia-debt` would rank it as minor): someone with label write access creates the missing label (`gaia labels sync`) and the finding is filed again. A label that already exists is not an error.
+The fallback covers a sync that leaves a label uncreated because of a CLI predating the `labels` command or a registry entry this repository's audience or feature set does not reach. It is advisory, not a guarantee: a token without label-write scope fails both. The filing then goes on without a missing footprint or difficulty label, but not without `tech-debt` (the duplicate check, `/gaia-debt` and the debt count would miss the issue) or the severity label (`/gaia-debt` would rank it as minor): someone with label write access creates the missing label (`.gaia/cli/gaia labels sync`) and the finding is filed again. A label that already exists is not an error.
 <!-- gaia:maintainer-only:start -->
 
-On the GAIA maintainer repository, the registry's maintainer set is reconciled as well:
+On the GAIA maintainer repository, a missing audience label is left off too, and the registry's maintainer set is reconciled as well:
 
 ```bash
 .gaia/cli/gaia labels sync --audience maintainer 2>/dev/null || true

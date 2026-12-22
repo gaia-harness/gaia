@@ -102,11 +102,11 @@
 # files only when BOTH reads answer exactly PRIVATE and the backend is present;
 # every other path runs no gh write verb (issue create/edit, label
 # create, api POST/PATCH/PUT): it diverts, ends `failed <reason>` when a check
-# fails, or ends `filed` on a dedup match. A divert writes
+# fails, or ends `filed` on a dedup match; only a failed second label read or a
+# missing required label can reach a divert or a failure after a `label create`,
+# which carries only label names. A divert writes
 # <root>/.gaia/local/audit/security/<sha256 of the wrapped key>.md and nothing
-# else leaves the machine. After two PRIVATE reads, a failed second label read
-# or a missing required label can still divert or fail after a `label create`,
-# which carries only label names. Visibility counts as PRIVATE only when
+# else leaves the machine. Visibility counts as PRIVATE only when
 # `gh repo view <repo> --json visibility` answers exactly `PRIVATE`; an error,
 # empty answer, PUBLIC or INTERNAL is not PRIVATE. No environment variable
 # overrides it.
@@ -822,7 +822,7 @@ cmd_file() {
     # Without tech-debt the duplicate check, /gaia-debt and the debt count miss the
     # issue; without a severity label /gaia-debt ranks it as minor.
     if [ -n "$missing_required" ]; then
-      printf 'missing label(s):%s. Have someone with label write access create them (gaia labels sync), then file again.\n' "$missing_required" >&2
+      printf 'missing label(s):%s. Have someone with label write access create them (.gaia/cli/gaia labels sync), then file again.\n' "$missing_required" >&2
       # Not finish_failed: that drops a retained copy this message asks to refile.
       append_outcome failed null ""
       printf 'failed label-missing\n'
