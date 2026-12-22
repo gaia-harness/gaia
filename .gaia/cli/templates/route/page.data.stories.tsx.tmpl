@@ -57,6 +57,10 @@ Default.test('{{submitTestName}}', async ({canvas, userEvent}) => {
 // of their data.
 export const MatchesFallback = meta.story({
   parameters: {storyScan: {rendersBusy: true}},
+  // Only the loaded page has a `main`, so the scan and the snapshot wait for it.
+  play: async ({canvas}) => {
+    await canvas.findByRole('main');
+  },
   render: () => (
     <>
       <{{pageName}} />
@@ -66,7 +70,7 @@ export const MatchesFallback = meta.story({
 });
 
 MatchesFallback.test('the fallback has the page layout', async ({canvas}) => {
-  const main = await canvas.findByRole('main');
+  const main = canvas.getByRole('main');
 {{#isList}}  // One row each, because the number of rows is unknown until they load.
   const [row, placeholderRow] = main.querySelectorAll('li:first-child');
 

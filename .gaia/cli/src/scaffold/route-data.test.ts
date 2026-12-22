@@ -208,10 +208,20 @@ describe.each(CASES)('scaffold route --data: $data $shape', (dataCase) => {
       expect(
         read(pageDir, 'hydrate-fallback', 'tests', 'index.stories.tsx')
       ).toContain(skipsWait);
-      // Only the comparison story: the page's own story must wait for its loader.
-      expect(
-        read(pageDir, 'tests', 'page.stories.tsx').split(skipsWait)
-      ).toHaveLength(2);
+
+      // Only the comparison story, which then awaits the loaded page itself.
+      const [defaultStory, ...comparison] = read(
+        pageDir,
+        'tests',
+        'page.stories.tsx'
+      ).split(skipsWait);
+
+      expect(defaultStory).toContain('export const Default');
+      expect(comparison).toEqual([
+        expect.stringMatching(
+          /play: .*\n\s*await canvas\.findByRole\('main'\)/
+        ),
+      ]);
     });
 
     test("the hydrate fallback mirrors the page's data and the page story compares them", () => {

@@ -16,9 +16,9 @@ type RenderedStory = {
   tags: string[];
 };
 
-// A page story is empty until its route loader answers. The bound stays under
-// the browser projects' 30 second test timeout, so a story still empty at the
-// end fails the dark project with its own message.
+// A page story is empty, or shows its `HydrateFallback`, until its route loader
+// answers. The bound stays under the browser projects' 30 second test timeout,
+// so a story still empty at the end fails the dark project with its own message.
 const CONTENT_TIMEOUT = 10_000;
 const POLL_INTERVAL = 50;
 
