@@ -9,8 +9,8 @@
 # the first on the next edit, and the two copies then disagree about what a
 # plan, executor or reviewer must do. This suite pins that ownership two ways:
 #
-#   - each pinned rule sentence (at least one load-bearing sentence per doctrine
-#     section, plus the sentences of the conflict resolutions most likely to be
+#   - each pinned rule sentence (at least one load-bearing sentence per
+#     `testing.md` section, plus the sentences of the conflict resolutions most likely to be
 #     restated) appears in its owning file and in no other tracked Markdown file
 #     under .claude/, apps/web/.claude/ or wiki/, and in none of the listed
 #     non-Markdown instruction sources;
