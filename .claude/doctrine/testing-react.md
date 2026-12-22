@@ -1,6 +1,6 @@
 # React Testing Reference (Storybook stories + Vitest projects + MSW)
 
-Contents: Testing Layers; Component Tests via Stories; Hook Tests via `renderHook`; Service Tests via MSW; Route Tests; When to Mock; Testing Forms with Conform; Bad Tests; Worth Keeping: the Discriminator, Composition, and Platform Rules; Render-only stories and a11y; Red Flags.
+Contents: Testing Layers; Component Tests via Stories; Hook Tests via `renderHook`; Service Tests via MSW; Route Tests; When to Mock; Testing Forms with Conform; Bad Tests; Worth Keeping: the Discriminator, Composition, and Platform Rules; Red Flags.
 
 ## Testing Layers
 
@@ -19,93 +19,7 @@ One Vitest config (`vitest.config.ts`) holds the projects. `node` runs `*.test.t
 
 ## Component Tests via Stories
 
-The story is the test. A story is a visual state, a behavior is a `.test()` attached to it, and a `play` only drives the UI into the state the snapshot must show; the reasoning is in `wiki/decisions/Stories as Tests.md`. Each story renders the component in a real browser through the same decorators Storybook shows (i18n, router, state via `test/stubs`); a fresh render in a separate file would bypass those stubs.
-
-```tsx
-// app/components/price-tag/tests/index.stories.tsx
-import {expect} from 'storybook/test';
-import preview from '#.storybook/preview';
-import PriceTag from '..';
-
-const meta = preview.meta({
-  component: PriceTag,
-  title: 'Components/PriceTag',
-});
-
-export const Default = meta.story({args: {amount: 4999, currency: 'USD'}});
-
-export const Discounted = Default.extend({args: {discountPercent: 20}});
-
-Default.test('renders the formatted price', async ({canvas}) => {
-  await expect(canvas.getByText('$49.99')).toBeVisible();
-});
-
-Discounted.test('strikes through the original price', async ({canvas}) => {
-  await expect(canvas.getByText('$39.99')).toBeVisible();
-  await expect(canvas.getByText('$49.99')).toHaveClass('line-through');
-});
-```
-
-Import `expect`, `fn`, `waitFor` and (when a native event has no `userEvent` equivalent) `fireEvent` from `storybook/test`, which re-exports the jest-dom matchers and user-event; a `.test()` and a `play` receive `canvas`, `canvasElement`, `args` and `userEvent` in their context. Use ARIA roles and accessible names as selectors, `getByRole('button', {name: 'Save'})`, `getByText('$49.99')`, not class selectors or test ids, and `await` every `userEvent` call and every `expect`.
-
-Name each `.test()` for the behavior it asserts. The story export name is the story's display name (`Discounted` is "Discounted"); a string `name` overrides it. A story that carries any `.test()` runs its own render and play as `base story`, and the play runs again before every attached test, so put a step in `play` only when it builds the state every test and the snapshot need. A `play` on the meta is inherited by every story in the file, so put a shared play on the meta only when every story should run it. Write every story as a direct `meta.story({...})` export: the indexer cannot attach `.test()` to an export built by a factory function.
-
-### Driving input
-
-- Pointer: `await userEvent.click(...)` (from the test context), `await userEvent.selectOptions(select, 'ja')`.
-- Keyboard: `await userEvent.keyboard('{Enter}')`, `await userEvent.tab()`; focus an element first with `element.focus()` when the path needs it. A native closed `<select>` arrow move is platform-dependent in Chromium, so drive it as `fireEvent.keyDown(select, {key: 'ArrowDown'})` followed by the `fireEvent.change` it causes.
-- Settling: assert asynchronous results with `await waitFor(async () => { await expect(...)... })` or a `findBy*` query; assert that something did NOT happen only after a short settle delay long enough for a stray call to arrive.
-
-### Overriding a prop (callback spies)
-
-A spy reaches the component through story `args`. Declare it in the meta (`args: {onChange: fn()}`), spread `{...args}` onto the component **last** in the story's render, after any hardcoded default, and read the spy in the test through `args`. `args` only reaches the real component through that spread, so a story that hardcodes the callback, or spreads `{...args}` before it, silently drops the spy and a `not.toHaveBeenCalled()` assertion passes vacuously.
-
-```tsx
-// app/components/toggle/tests/index.stories.tsx
-// GOOD - args carries the spy and is spread LAST, so the test's assertion is real
-const meta = preview.meta({
-  args: {onChange: fn()},
-  component: Toggle,
-  render: (args) => <Toggle label="Notifications" {...args} />,
-});
-
-export const Default = meta.story({});
-
-Default.test('emits onChange when toggled', async ({args, canvas, userEvent}) => {
-  await userEvent.click(canvas.getByRole('switch', {name: 'Notifications'}));
-  await expect(args.onChange).toHaveBeenCalledWith(true);
-});
-```
-
-```tsx
-// BAD: hardcodes onChange after the spread, so the spy in args is dropped
-render: (args) => <Toggle label="Notifications" {...args} onChange={() => {}} />,
-// equally broken: a render that never accepts (args)
-```
-
-```tsx
-// BAD: the spy is never wired, so this assertion passes vacuously
-export const Disabled = meta.story({
-  render: () => <Toggle disabled={true} label="Notifications" onChange={() => {}} />,
-});
-
-Disabled.test('does not emit while disabled', async ({args, canvas, userEvent}) => {
-  await userEvent.click(canvas.getByRole('switch', {name: 'Notifications'}));
-  await expect(args.onChange).not.toHaveBeenCalled(); // green even if the disabled guard is broken
-});
-```
-
-### The router stub
-
-`stubs.reactRouter()` from `test/stubs` wraps the story in a memory router. For a `.test()` that submits a form or navigates:
-
-- `actions`: `Record<path, ActionFunction>`, a per-path action that overrides the no-op entry for that path. The action receives the real `request`, so a test asserts the submitted `FormData` through a `fn()` spy called from it.
-- `destinations`: paths that render `Navigated to <path>` in a `main`, so the test asserts arrival with `findByText('Navigated to /done')`.
-- Function form: `stubs.reactRouter(({args}) => ({actions: {...}}))` reads the story context, so one decorator serves every story and a story varies the router through its own `args` (a delay, a spy).
-
-A story file carries exactly one `stubs.reactRouter` decorator, at meta level: routers do not nest. `actions` keys must differ from `path`, because the main route at `path` matches first and an action keyed to it never fires; a form posting to its own route is observed through the `action` option.
-
-Configure a story through the component's props rather than shared constants. `LanguageSelect` takes an optional `languages` prop, so its stories pass `['en', 'ja']` and never touch the app-wide `LANGUAGES`.
+Before writing or editing a story or its `.test()`s, read `apps/web/.claude/rules/storybook.md`: it owns how, callback spies, the router stub and keyboard input included, and it does not load on its own for a new file.
 
 ## Hook Tests via `renderHook`
 
@@ -134,7 +48,7 @@ Assert on `result.current`, the observable hook surface.
 
 ## Service Tests via MSW
 
-MSW handlers run inside the `node` Vitest project against the MSW node server, so a service test exercises the real `api()` wrapper, real schema validation, and real URL resolution. No `vi.mock('fetch')`. A page story installs its MSW handlers in the meta's `beforeEach` (`beforeEach: ({msw}) => { msw.use(...) }`), never through a story parameter.
+MSW handlers run inside the `node` Vitest project against the MSW node server, so a service test exercises the real `api()` wrapper, real schema validation, and real URL resolution. No `vi.mock('fetch')`.
 
 ```tsx
 // app/services/<layer>/things/tests/requests.test.ts
@@ -216,7 +130,7 @@ Mock at **system boundaries** only:
 
 **Mutating data in a test**: write to `database` directly; reset in `afterEach` via `resetTestData()` from `test/mocks/database`. The read-then-verify shape tests the interface end-to-end and survives schema renames as long as the public service contract holds.
 
-The MSW server runs in the `node` Vitest project and Playwright browser and real-server tests run against the dev server, where MSW mocks both browser and SSR requests (`wiki/dependencies/MSW.md`); stories install handlers in `beforeEach` through the `msw` context or read seed data from the same `database` collections directly.
+The MSW server runs in the `node` Vitest project and Playwright browser and real-server tests run against the dev server, where MSW mocks both browser and SSR requests (`wiki/dependencies/MSW.md`). For handlers in a story: `apps/web/.claude/rules/storybook.md` (`## Test data`).
 
 ## Testing Forms with Conform
 
@@ -240,31 +154,6 @@ export const Default = meta.story({
 ```
 
 A requirement that validation messages come from the server is proven by a browser test with JavaScript on: submit invalid input, wait for the POST's response, then assert the server's message. A native form post with `serializeForm` skips the client validation that can cancel the submit, so it cannot prove this.
-
-### Custom form components: use `useInputControl`
-
-When using custom form components (like a `TimePicker` or a date picker) that manage their own internal state, you **must** use `useInputControl` to properly integrate them with Conform's validation state:
-
-```tsx
-// BAD - Local state conflicts with Conform's validation
-const [value, setValue] = useState(savedData?.field ?? DEFAULT);
-const handleChangeValue = (newValue) => {
-  setValue(newValue);
-};
-
-<CustomComponent onChange={handleChangeValue} value={value} />;
-
-// GOOD - useInputControl keeps component synced with Conform
-const fieldControl = useInputControl(fields.fieldName);
-
-<CustomComponent
-  onBlur={fieldControl.blur}
-  onChange={fieldControl.change}
-  value={fieldControl.value ?? DEFAULT}
-/>;
-```
-
-**Why this matters**: When validation fails, Conform takes control of the field value. A component on local `useState` then loses sync with Conform and stops responding to changes.
 
 ## Bad Tests
 
@@ -367,12 +256,6 @@ test.each([
 ```
 
 The null-amount guard and the cents-to-major conversion and the currency-to-locale selection are yours. The decimal separator, currency glyph, and spacing belong to `Intl`. Assert the first set; tolerate the second.
-
-## Render-only stories and a11y
-
-A story with no `.test()` renders the component and is axe-checked by addon-a11y (WCAG 2.0/2.1 A and AA, any impact fails; `region` is off); the check runs for the base story and again for each attached test.
-
-An axe pass says nothing about focus order, keyboard operation, or the accessible state of controls a user drives. Whether a render-only story is enough, which components owe a keyboard or focus test, and the page landmark check are owned by `.claude/doctrine/testing.md` (`## Components, pages and stories`). When a test is owed, assert the keyboard path (Tab, Enter, Escape, arrows as the widget requires) and the focus outcome (where focus lands, or that it returns to the trigger). Opting a story out of addon-a11y needs its story id and a reason recorded in `A11Y_OPT_OUT_REASONS` in `test/story-a11y-opt-out.test.tsx`.
 
 ## Red Flags
 

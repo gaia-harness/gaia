@@ -3,7 +3,7 @@ type: meta
 title: Index
 status: active
 created: 2026-04-20
-updated: 2026-12-22
+updated: 2026-12-23
 tags: [meta]
 ---
 
@@ -93,7 +93,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[TypeScript 7 Readiness]]: tsconfig pre-adopts the TS7 strict baseline; the 7.1 upgrade is a dep swap gated on typescript-eslint's programmatic API.
 - [[Thin Routes]]
 - [[Co-located Tests Folder]]
-- [[Stories as Tests]]: the story doctrine owner: a story is a visual state, a behavior is a `.test()` on it, and a play only reaches the state; the CSF4 shape, how `.test()` runs, where the format is enforced, the Vitest projects, and the `languages` prop and router stub conventions.
+- [[Stories as Tests]]: the story doctrine owner: a story is a visual state, a behavior is a `.test()` on it, and a play only reaches the state; how `.test()` runs, where the format is enforced and the Vitest projectss.
 - [[Dark Mode Modernization]]
 - [[Content Security Policy]]: per-request nonce CSP, enforced; documents the `unsafe-inline` and no-`report-uri` trade-offs.
 - [[Cross-file Instruction Duplication In Gaia-cleanse|Cross-file instruction duplication in /gaia-cleanse]]
@@ -138,7 +138,6 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[GAIA Philosophy]]
 - [[Coding Guidelines]]
 - [[Design System]]
-- [[Component Testing]]
 - [[Per-session Rate-limit Reading And Dispatch Checkpoint|Per-session rate-limit reading and dispatch checkpoint]]
 - [[Autonomy Switch]]: the human-written file that turns a checkout unattended until it expires, its fields, the authoritative reader, the question gate, and the guard's accepted residuals
 - [[GAIA Next]]: `/gaia-next` and `.claude/loop.md`: the one-job-per-run queue a `/loop` drives, its skips under autonomy, untrusted review comments, how the loop ends, and the permission mode an unattended run needs

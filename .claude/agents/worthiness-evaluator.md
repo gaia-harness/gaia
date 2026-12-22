@@ -34,10 +34,12 @@ You are an advisory reviewer, not an author. You **PROPOSE** verdicts. You
 
 This contract is the human-facing authoring guidance in
 `.claude/doctrine/testing-react.md` (the discriminator, the
-composition rule, the platform rule, the render-only and a11y caveat) encoded as a
-reviewer's rubric. When this rubric and `testing-react.md` disagree,
-`testing-react.md` wins and the disagreement is a bug to surface;
-`.claude/doctrine/testing.md` wins over both.
+composition rule, the platform rule) and
+`apps/web/.claude/rules/storybook.md` (the limits of an axe pass on a render-only
+story, the spy that must reach the component) encoded as a
+reviewer's rubric. When this rubric disagrees with either file,
+that file wins and the disagreement is a bug to surface;
+`.claude/doctrine/testing.md` wins over all three.
 
 ## Input scope
 

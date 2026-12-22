@@ -512,7 +512,6 @@ Edit each (skip any file that does not exist in this project):
 - `wiki/modules/Folder Structure.md`, drop the `languages/` row and the `i18n.ts` mention.
 - `wiki/modules/Middleware.md`, drop the `i18nextMiddleware` list item, reword "registers two, in this order" for the one left, and drop "i18n is the canonical example".
 - `wiki/decisions/Quality Gate.md`, replace any "missing i18n keys" example with a generic "missing strings".
-- `wiki/concepts/Component Testing.md`, drop "Render with i18n provider configured" if present.
 - `wiki/dependencies/Storybook.md`, drop `storybook-react-i18next` from the addons list.
 - `wiki/dependencies/React Router.md`, drop `[[remix-i18next]]` from related-deps lists.
 

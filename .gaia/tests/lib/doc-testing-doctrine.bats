@@ -70,7 +70,6 @@ setup() {
     'apps/web/.claude/rules/coding-guidelines-react.md'
     'apps/web/.claude/rules/routes.md'
     'apps/web/.claude/rules/storybook.md'
-    'wiki/concepts/Component Testing.md'
     'wiki/decisions/Stories as Tests.md'
     'wiki/decisions/Test Layering.md'
     'wiki/decisions/Testing Trophy Doctrine.md'

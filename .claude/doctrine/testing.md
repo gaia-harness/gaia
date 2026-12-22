@@ -8,7 +8,7 @@ This file owns which test to write and at which layer. Every reviewer, evaluator
 
 How to write a test at a layer lives in the stack references:
 
-- `.claude/doctrine/testing-react.md`: unit, hook, story and route tests.
+- `.claude/doctrine/testing-react.md`: unit, hook, service and route tests.
 - `.claude/doctrine/testing-shell.md`: shell tests.
 - The shipped specs in `apps/web/.playwright/e2e/` and the comments on the helpers beside them (`apps/web/.playwright/*.ts`): real-server and browser tests.
 - `apps/web/.claude/rules/storybook.md`: stories.

@@ -8,7 +8,7 @@ depends_on:
   - '[[Storybook]]'
   - '[[MSW]]'
 created: 2026-04-20
-updated: 2026-12-22
+updated: 2026-12-23
 tags: [module, storybook, testing]
 ---
 
@@ -18,7 +18,7 @@ Storybook with the `@storybook/react-vite` framework. Configured to discover `*.
 
 ## Why Storybook is also the test driver
 
-`@storybook/addon-vitest` runs every story as a Vitest test in headless Chromium, and a behavior is a `.test()` attached to a story (a story's `play` only drives the UI into the state its snapshot shows), so one source of truth drives the component test in both themes and visual regression (Chromatic). `@storybook/addon-a11y` axe-checks each story. See [[Stories as Tests]], [[Component Testing]] and [[Testing]].
+`@storybook/addon-vitest` runs every story as a Vitest test in headless Chromium, and a behavior is a `.test()` attached to a story (a story's `play` only drives the UI into the state its snapshot shows), so one source of truth drives the component test in both themes and visual regression (Chromatic). `@storybook/addon-a11y` axe-checks each story. See [[Stories as Tests]] and [[Testing]].
 
 ## Decorator stack: the load-bearing convention
 
@@ -46,7 +46,7 @@ One `theme` global (`light` or `dark`) selects the theme everywhere, and `ThemeD
 
 ## Test data: MSW
 
-`msw-storybook-addon` is wired: `.storybook/main.ts` serves `public/` as a static directory (so built Storybook and Chromatic find `mockServiceWorker.js`), and `.storybook/preview.ts` lists `addonMsw()` in `definePreview`'s `addons`. A story installs handlers in its `beforeEach` through the addon's CSF Next API. Handlers read a mutation body with `request.json()`. Seed data comes from the `@msw/data` collections in `apps/web/test/mocks/database`. See `apps/web/.claude/rules/storybook.md` for the usage pattern, [[Stories as Tests]] for the doctrine, and [[MSW Handlers]] for the handler structure.
+`msw-storybook-addon` is wired: `.storybook/main.ts` serves `public/` as a static directory (so built Storybook and Chromatic find `mockServiceWorker.js`), and `.storybook/preview.ts` lists `addonMsw()` in `definePreview`'s `addons`. Handlers read a mutation body with `request.json()`. Seed data comes from the `@msw/data` collections in `apps/web/test/mocks/database`. See `apps/web/.claude/rules/storybook.md` for how a story installs handlers, [[Stories as Tests]] for the doctrine, and [[MSW Handlers]] for the handler structure.
 
 When TanStack Query is on, a Storybook decorator (`.storybook/decorators/query-client-decorator.tsx`) gives each story a fresh QueryClient. See [[Data Loading]].
 
