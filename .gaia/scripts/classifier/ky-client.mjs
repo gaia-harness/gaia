@@ -22,13 +22,13 @@ const createSymbolResolver = ({ts, sourceFile, sourceName}) => {
 };
 
 // Returns a test for a callee made on a Ky client. A client is an expression
-// that yields one: any identifier spelled `ky`, whatever it is bound to, because
-// a wrong strict label is the worse failure; the default import of 'ky' under
-// any name; `<client>.create(...)`; `<client>.extend(...)`; a variable or
-// parameter given a client at its declaration or by a later assignment; or an
-// assignment, conditional, `??`, `||` or `&&` that can yield one. A client that
-// reaches the file any other way, such as an import from another module under
-// another name, is not seen.
+// that yields one: the bare name `ky`, whatever it is bound to, because a wrong
+// strict label is the worse failure; the default import of 'ky' under any name;
+// `<client>.create(...)`; `<client>.extend(...)`; a variable or parameter given a
+// client at its declaration or by a later assignment; or an assignment,
+// conditional, `??`, `||` or `&&` that can yield one. A client that reaches the
+// file any other way, such as a property (`context.ky`) or an import from another
+// module under another name, is not seen.
 export const createKyCalleeTest = ({ts, sourceFile, sourceName}) => {
   const symbolOf = createSymbolResolver({ts, sourceFile, sourceName});
   const clients = new Set();
