@@ -46,7 +46,7 @@ OUT_DIRECTORY="$(cd "$OUT_DIRECTORY" && pwd -P)"
 frontend_only_units() {
   local unit
   for unit in gaia-react-perf new-component new-hook new-route \
-    new-service playwright-cli react-code skeleton-loaders typescript; do
+    new-service playwright-cli react-code skeleton-loaders; do
     printf '.claude/skills/%s/\n' "$unit"
   done
   for unit in accessibility api-service design-baseline i18n react-router-docs \
