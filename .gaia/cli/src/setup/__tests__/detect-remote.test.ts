@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {execFileSync} from 'node:child_process';
+import {installFakeSsh} from '../../util/fake-ssh-fixture.js';
 import {run} from '../detect-remote.js';
 import {setupSandbox} from './sandbox.js';
 import type {Sandbox} from './sandbox.js';
@@ -69,6 +70,27 @@ describe('setup detect-remote', () => {
     expect(parsed.host).toBe('github.com');
     expect(parsed.owner).toBe('foo');
     expect(parsed.repo).toBe('bar');
+  });
+
+  test('reports github.com for an SSH alias that reaches GitHub', () => {
+    const ssh = installFakeSsh({'github-work': 'github.com'});
+    execFileSync(
+      'git',
+      ['remote', 'add', 'origin', 'git@github-work:foo/bar.git'],
+      {cwd: sandbox.root}
+    );
+
+    const exit = run(['--json'], {cwd: sandbox.root});
+    vi.unstubAllEnvs();
+    ssh.cleanup();
+
+    expect(exit).toBe(0);
+    expect(JSON.parse(stdio.out.join(''))).toMatchObject({
+      host: 'github.com',
+      owner: 'foo',
+      repo: 'bar',
+      url: 'git@github-work:foo/bar.git',
+    });
   });
 
   const addOrigin = (remote: string | undefined): void => {

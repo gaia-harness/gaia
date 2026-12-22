@@ -12,6 +12,7 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {EXIT_CODES} from '../exit.js';
+import {installFakeSsh} from '../util/fake-ssh-fixture.js';
 import {
   committedFrontendDescriptor,
   writeFrontendRegistry,
@@ -827,10 +828,34 @@ describe('advisories: owner and repo come from origin', () => {
     );
   });
 
+  test('an SSH alias for GitHub reads the alerts of the repository it names', async () => {
+    const ssh = installFakeSsh({'github-work': 'github.com'});
+    execFileSync(
+      'git',
+      ['remote', 'add', 'origin', 'git@github-work:acme/widgets.git'],
+      {cwd: sandbox.root}
+    );
+    const gh = ghStub({});
+
+    await run(['--emit', sandbox.emit], {
+      cwd: sandbox.root,
+      env: {},
+      ghRunner: gh.runner,
+      now: NOW,
+      pnpmRunner: pnpmStub(auditOutput()).runner,
+    });
+    vi.unstubAllEnvs();
+    ssh.cleanup();
+
+    expect(String(gh.calls[0]?.args[2])).toMatch(
+      /^repos\/acme\/widgets\/dependabot\/alerts\?/u
+    );
+  });
+
   test('a gitlab.com origin is non-github-remote with no gh call', async () => {
     execFileSync(
       'git',
-      ['remote', 'add', 'origin', 'git@gitlab.com:acme/widgets.git'],
+      ['remote', 'add', 'origin', 'https://gitlab.com/acme/widgets.git'],
       {cwd: sandbox.root}
     );
     const gh = ghStub({});

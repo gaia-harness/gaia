@@ -15,8 +15,8 @@
  *
  * Rejection behaviour: any URL with extra path segments (e.g. GitLab
  * subgroups), missing owner/repo, or a non-host-and-path shape parses
- * to `null`. The host field is preserved as-is so the caller can
- * branch on `host !== "github.com"` for the "GitHub-only v1" guard.
+ * to `null`. The host field is preserved as-is: a caller that branches on
+ * github.com passes the result through `resolveRemoteHost` first.
  */
 
 export type ParsedRemote = {
