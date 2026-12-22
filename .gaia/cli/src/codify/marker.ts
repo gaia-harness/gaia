@@ -5,7 +5,7 @@
  * `covered-classes.ts` `MARKER_RE` and `/gaia-cleanse`'s recognition of
  * provenance-marked rules) are prefix-bound and tail-agnostic, so a rule
  * promoted under an earlier tail keeps its never-prune-for-non-recurrence
- * guardrail. The doc copies (`codify.md` template + frozen-marker section,
+ * guardrail. The doc copies (`codify.md` `## The rule template`,
  * `cleanse/research.md`, and `wiki/concepts/Policy-Memory Loop.md`) reproduce
  * `markerComment(...)` byte for byte so the head never drifts.
  */
