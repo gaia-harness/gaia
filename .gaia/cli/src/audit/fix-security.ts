@@ -57,11 +57,13 @@ const readReport = (session: FixSession, file: string): WrittenTest[] => {
 
 /**
  * The lost-test check alone on what changed since `snapshot`, literals
- * masked and with no license: a writer may never remove a test.
+ * masked: a writer may never remove a test. With a sibling test it may replace
+ * a story's assertion with one of absence.
  */
 const checkWriterDelta = async (
   session: FixSession,
-  snapshot: string
+  snapshot: string,
+  sibling = ''
 ): Promise<{errors: string; isPassing: boolean}> => {
   const result = await timeStage(session.context, 'Fix verifier', async () =>
     runBoundedAsync(session.context, WRITER_CHECK_TIMEOUT_SECONDS, [
@@ -70,7 +72,7 @@ const checkWriterDelta = async (
       'check',
       '--root',
       session.context.root,
-      '--writer-snapshot',
+      sibling === '' ? '--writer-snapshot' : '--writer-sibling-snapshot',
       snapshot,
     ])
   );
@@ -224,13 +226,14 @@ const writeOne = async (
 ): Promise<void> => {
   const snapshot = workingTreeId(session, `writer-${index}`);
   const report = path.join(session.scratch, `security-${index}.json`);
+  const sibling = siblingLine(session, behavior);
   const step = `security-${session.round}-${index}`;
   const values = {
     BEHAVIOR: behavior.behavior,
     KIND: behavior.kind,
     REPORT: report,
     ROOT: session.context.root,
-    SIBLING: siblingLine(session, behavior),
+    SIBLING: sibling,
   };
   const label = `Security tests ${index}`;
   const writer: Writer = {
@@ -254,7 +257,7 @@ const writeOne = async (
     });
   }
 
-  let delta = await checkWriterDelta(session, snapshot);
+  let delta = await checkWriterDelta(session, snapshot, sibling);
 
   if (!delta.isPassing) {
     writer.session = await continueWriter(session.context, writer, {
@@ -265,7 +268,7 @@ const writeOne = async (
       }),
       step: `${step}-retry`,
     });
-    delta = await checkWriterDelta(session, snapshot);
+    delta = await checkWriterDelta(session, snapshot, sibling);
   }
 
   if (!delta.isPassing) {

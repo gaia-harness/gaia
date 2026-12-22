@@ -363,7 +363,7 @@ Each file below still references a package Section E removes or a path Section C
 
 `apps/web/knip.config.ts`: remove the `'app/languages/index.ts',` entry from `entry`.
 
-`apps/web/test/setup.story-dark.ts`: the language select story is the only member of `RENDERS_NOTHING_BY_DESIGN`. Delete the comment and the set, and drop the set check from `expectStoryHasContent`. An emptied set would fail `pnpm lint` (`sonarjs/no-empty-collection` has no autofix):
+`apps/web/test/setup.story-dark.ts`: the language select story is the only member of `RENDERS_NOTHING_BY_DESIGN`. Delete the comment and the set, since an emptied set would fail `pnpm lint` (`sonarjs/no-empty-collection` has no autofix):
 
 ```ts
 // Stories whose subject renders nothing in this project: the language select
@@ -408,7 +408,7 @@ pnpm install
 
 ---
 
-## Section F, `.claude/` skills, rules, hooks, agents
+## Section F, `.claude/` skills and rules
 
 ### F1. `apps/web/.claude/skills/react-code/SKILL.md`
 

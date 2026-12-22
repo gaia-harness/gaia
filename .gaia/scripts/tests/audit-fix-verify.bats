@@ -1159,8 +1159,8 @@ assert_passes() {
   assert_passes
 }
 
-# writer_check <tree>: the writer's own delta against the snapshot.
-writer_check() { run bash "$SCRIPT" check --root "$REPO" --writer-snapshot "$1"; }
+# writer_check <tree> [snapshot-flag]: the writer's own delta against the snapshot.
+writer_check() { run bash "$SCRIPT" check --root "$REPO" "${2:---writer-snapshot}" "$1"; }
 
 @test "writer delta: a restructure with more assertions passes" {
   seed_test_file
@@ -1181,6 +1181,52 @@ writer_check() { run bash "$SCRIPT" check --root "$REPO" --writer-snapshot "$1";
   writer_check "$snapshot"
   [ "$status" -eq 1 ]
   [[ "$output" == *"assertion-removed: $TEST_FILE"* ]] || return 1
+}
+
+# sibling_check <file> <sed-expression> [snapshot-flag]: writes a file asserting a
+# shown owner, applies one edit and checks it, by default as a writer whose
+# dispatch has a sibling test.
+sibling_check() {
+  local snapshot TEST_FILE="app/$1"
+  mkdir -p "$REPO/app"
+  cat >"$REPO/$TEST_FILE" <<'TS'
+Default.test('shows the owner', async ({canvas}) => {
+  await expect(canvas.getByText('ada')).toBeVisible();
+  await expect(canvas.getByText(total)).toBeVisible();
+});
+Default.test('counts', ({canvas}) => expect(canvas.getByText(count)).toBeVisible());
+TS
+  snapshot="$(working_tree_id)"
+  edit_test "$2"
+  writer_check "$snapshot" "${3:---writer-sibling-snapshot}"
+}
+
+ABSENT="s/getByText\('ada'\)\)\.toBeVisible/queryByText('ada')).not.toBeInTheDocument/"
+
+@test "writer delta: with a sibling test, a story's assertion may give way to one of absence" {
+  sibling_check index.stories.tsx "$ABSENT"
+  assert_passes || return 1
+  sibling_check index.stories.tsx "s/getByText\('ada'\)\)\.toBeVisible/queryByText('ada')).toBeNull/"
+  assert_passes
+}
+
+# bats test_tags=protected
+@test "writer delta: every other lost assertion stays refused" {
+  local name file edit flag
+  while IFS='|' read -r name file edit flag; do
+    sibling_check "$file" "$edit" "$flag"
+    [ "$status" -eq 1 ] && [[ "$output" == *"assertion-removed: app/$file"* ]] || {
+      printf 'row %s: status=%s output=%s\n' "$name" "$status" "$output" >&2
+      return 1
+    }
+  done <<ROWS
+no sibling test|index.stories.tsx|$ABSENT|--writer-snapshot
+not a story|index.test.tsx|$ABSENT|
+a deleted assertion|index.stories.tsx|/ada/d|
+a weaker assertion|index.stories.tsx|s/getByText\('ada'\)\)\.toBeVisible/queryByText('ada')).toBeDefined/|
+two assertions for one|index.stories.tsx|$ABSENT;/total/d|
+a one-line test for an assertion|index.stories.tsx|s/^.*'counts'.*/expect(owner).not.toBeVisible();/|
+ROWS
 }
 
 @test "writer delta: only the changes after the snapshot are judged" {

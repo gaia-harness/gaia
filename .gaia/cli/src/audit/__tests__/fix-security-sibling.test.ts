@@ -15,11 +15,11 @@ const STORY = 'apps/web/app/pages/x/tests/index.stories.tsx';
 const TITLE = 'ignores a forged owner';
 const LINE = `Sibling: ${ROUTE_TEST} › ${TITLE}`;
 
-/** The dispatch the writer gets for one behavior the fixer declared. */
+/** The dispatch the writer gets for one behavior the fixer declared, and how its edit is checked. */
 const dispatchFor = async (
   kind: string,
   sibling?: {file: string; title: string}
-): Promise<string> => {
+): Promise<{checks: string[]; prompt: string}> => {
   const world = newWorld();
   const effects = worldEffects(world);
 
@@ -40,7 +40,7 @@ const dispatchFor = async (
 
   await runFix(flowContext(effects, call), 'round-1', [finding()]);
 
-  return specs[1]?.prompt ?? '';
+  return {checks: world.writerCheckFlags, prompt: specs[1]?.prompt ?? ''};
 };
 
 test.each([
@@ -49,11 +49,12 @@ test.each([
 ])(
   'a forgery behavior carries the sibling test the fixer named %s',
   async (_name, file) => {
-    const prompt = await dispatchFor('forgery', {file, title: TITLE});
+    const {checks, prompt} = await dispatchFor('forgery', {file, title: TITLE});
     const lines = prompt.split('\n');
 
     expect(lines).toContain('Rule (forgery): the owner is never read');
     expect(lines).toContain(LINE);
+    expect(checks).toStrictEqual(['--writer-sibling-snapshot']);
   }
 );
 
@@ -71,8 +72,9 @@ test.each([
     {file: '../elsewhere/x.test.ts', title: TITLE},
   ],
 ])('%s adds no sibling line', async (_name, kind, sibling) => {
-  const prompt = await dispatchFor(kind, sibling);
+  const {checks, prompt} = await dispatchFor(kind, sibling);
 
   expect(prompt).toContain(`Rule (${kind}): the owner is never read`);
   expect(prompt).not.toContain('Sibling:');
+  expect(checks).toStrictEqual(['--writer-snapshot']);
 });

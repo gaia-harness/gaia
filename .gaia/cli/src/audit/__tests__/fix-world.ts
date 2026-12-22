@@ -79,6 +79,8 @@ export type World = {
   verdicts: string[][];
   /** Each worthiness `route` answer, in order; a missing one is empty. */
   worthinessRoutes: object[][];
+  /** The snapshot flag of each writer check, in order. */
+  writerCheckFlags: string[];
   writerChecks: number[];
   writerDelta: string[];
 };
@@ -132,6 +134,7 @@ export const newWorld = (overrides: Partial<World> = {}): World => ({
   untracked: [],
   verdicts: [],
   worthinessRoutes: [],
+  writerCheckFlags: [],
   writerChecks: [],
   writerDelta: [],
   ...overrides,
@@ -343,7 +346,9 @@ const answerVerifier = (
     return ok();
   }
 
-  if (argv.includes('--writer-snapshot')) {
+  if (argv.some((argument) => argument.startsWith('--writer-'))) {
+    world.writerCheckFlags.push(argv.at(-2) ?? '');
+
     return exit(world.writerChecks.shift() ?? 0);
   }
 

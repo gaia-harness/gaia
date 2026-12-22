@@ -25,6 +25,7 @@
 #                                --result <fixer-file> --out <verifier-file>
 #                                [--extra-declared <paths-file>]...
 #   audit-fix-verify.sh check    --root <R> --writer-snapshot <tree>
+#   audit-fix-verify.sh check    --root <R> --writer-sibling-snapshot <tree>
 #
 # Exit codes: 0 pass, 1 findings (check prints each to stderr on its own line
 # as `kind: detail`), 2 usage or missing jq, 3 baseline refusal (index differs
@@ -107,7 +108,10 @@
 #     --writer-snapshot <tree> runs the lost-test check alone, on what changed
 #     between <tree> (a tree id of working content) and the working content
 #     now, with no license and no exempt path; it writes no verifier file and
-#     needs no baseline.
+#     needs no baseline. --writer-sibling-snapshot <tree> is the same check for
+#     a writer whose dispatch carries a `Sibling:` line: in a story file, each
+#     added `.not.` or `toBeNull(` line makes up for one lost expect line. A
+#     test declaration or a play is never made up for.
 #
 # Known limits: a literal change that weakens an assertion passes
 # (toHaveLength(3) to toHaveLength(0)); an assertion spelled some other way
@@ -141,6 +145,7 @@ usage:
   audit-fix-verify.sh baseline --root <R> --round <r> --out <baseline-file>
   audit-fix-verify.sh check    --root <R> --round <r> --attempt <k> --dispositions <f> --dispositions-sha <hex> --baseline <f> --baseline-sha <hex> --result <f> --out <f> [--extra-declared <paths-file>]...
   audit-fix-verify.sh check    --root <R> --writer-snapshot <tree>
+  audit-fix-verify.sh check    --root <R> --writer-sibling-snapshot <tree>
 EOF
   exit 2
 }
@@ -166,6 +171,7 @@ BASELINE_SHA=''
 RESULT=''
 EXTRA_DECLARED_FILES=''
 WRITER_SNAPSHOT=''
+MAY_REPLACE_IN_STORIES=''
 
 TEMPORARY_DIRECTORY=''
 # shellcheck disable=SC2329 # invoked through the EXIT trap
@@ -265,6 +271,7 @@ while [ $# -gt 0 ]; do
     --result) RESULT="$2" ;;
     --extra-declared) EXTRA_DECLARED_FILES="$EXTRA_DECLARED_FILES$2"$'\n' ;;
     --writer-snapshot) WRITER_SNAPSHOT="$2" ;;
+    --writer-sibling-snapshot) WRITER_SNAPSHOT="$2" MAY_REPLACE_IN_STORIES=1 ;;
     *) die_usage "unknown option $1" ;;
   esac
   shift 2

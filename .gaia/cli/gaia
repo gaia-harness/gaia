@@ -34880,7 +34880,7 @@ var readReport = (session, file2) => {
     title: stringOrEmpty(entry.title)
   }));
 };
-var checkWriterDelta = async (session, snapshot) => {
+var checkWriterDelta = async (session, snapshot, sibling = "") => {
   const result = await timeStage(
     session.context,
     "Fix verifier",
@@ -34890,7 +34890,7 @@ var checkWriterDelta = async (session, snapshot) => {
       "check",
       "--root",
       session.context.root,
-      "--writer-snapshot",
+      sibling === "" ? "--writer-snapshot" : "--writer-sibling-snapshot",
       snapshot
     ])
   );
@@ -34992,13 +34992,14 @@ Sibling: ${file2} \u203A ${sibling.title}` : "";
 var writeOne = async (session, behavior, index) => {
   const snapshot = workingTreeId(session, `writer-${index}`);
   const report2 = path45.join(session.scratch, `security-${index}.json`);
+  const sibling = siblingLine(session, behavior);
   const step = `security-${session.round}-${index}`;
   const values = {
     BEHAVIOR: behavior.behavior,
     KIND: behavior.kind,
     REPORT: report2,
     ROOT: session.context.root,
-    SIBLING: siblingLine(session, behavior)
+    SIBLING: sibling
   };
   const label = `Security tests ${index}`;
   const writer = {
@@ -35018,7 +35019,7 @@ var writeOne = async (session, behavior, index) => {
       step
     });
   }
-  let delta = await checkWriterDelta(session, snapshot);
+  let delta = await checkWriterDelta(session, snapshot, sibling);
   if (!delta.isPassing) {
     writer.session = await continueWriter(session.context, writer, {
       label: `${label} (retry)`,
@@ -35028,7 +35029,7 @@ var writeOne = async (session, behavior, index) => {
       }),
       step: `${step}-retry`
     });
-    delta = await checkWriterDelta(session, snapshot);
+    delta = await checkWriterDelta(session, snapshot, sibling);
   }
   if (!delta.isPassing) {
     revertDelta(session, snapshot);

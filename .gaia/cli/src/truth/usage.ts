@@ -133,8 +133,10 @@ const isAnotherAccount = (
  * one takes only a reading of another live window. One that resets while the
  * reading stands still starts again from nothing, so spending after it still
  * counts. One the reading leaves out ends at its reset: a session's first
- * reading can be partial, and an account can lack a window. With no reading at
- * all it starts again. A reading from another account replaces every window.
+ * reading can be partial, and an account can lack a window. If this one has it
+ * after all, its next reading brings it back, or for the five hours a refused
+ * call. With no reading at all it starts again. A reading from another account
+ * replaces every window.
  */
 export const followWindows = (
   earlier: FollowedWindows,
@@ -156,7 +158,7 @@ export const followWindows = (
 
     // A reading of the same window, taken before the refused call ended, can
     // still show less, and one of an expired window says nothing about this
-    // one. Another account's window resets at another time.
+    // one.
     if (
       held?.isRefused &&
       now < held.resetsAt &&
