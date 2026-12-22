@@ -100,7 +100,7 @@ export type AuditSummary = {
   movedHeadNote?: string;
   /** The advisory oracles' outcome; see `AuditState`. */
   oracles?: {advisories: number; unfinished: readonly string[]};
-  /** Ledger-priced dollars and costliest model per call, in `calls` order. */
+  /** What each call cost and its costliest model, in `calls` order; see `priceCalls`. */
   pricedCalls: readonly PricedCall[];
   /** The head this run's PR review read; see `AuditState`. */
   prReviewedHead?: string;
