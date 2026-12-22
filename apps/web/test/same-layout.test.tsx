@@ -1,6 +1,7 @@
 import {ClockIcon} from 'lucide-react';
 import {expect, test} from 'vitest';
 import {render} from 'vitest-browser-react';
+import {Button} from '~/components/ui/button';
 import {layoutOf} from './same-layout';
 import '~/styles/tailwind.css';
 
@@ -36,4 +37,22 @@ test('an icon of another size does not match', async () => {
   const {content, skeleton} = await layoutsWithIcon('size-5');
 
   expect(skeleton).not.toEqual(content);
+});
+
+test('a skeleton wrapper around a control is not counted', async () => {
+  const {container} = await render(
+    <>
+      <div className="flex flex-col">
+        <Button>Save</Button>
+      </div>
+      <div className="flex flex-col">
+        <div className="skeleton flex w-fit flex-col rounded-md">
+          <Button className="invisible">Save</Button>
+        </div>
+      </div>
+    </>
+  );
+  const [content, skeleton] = container.children;
+
+  expect(layoutOf(skeleton)).toEqual(layoutOf(content));
 });

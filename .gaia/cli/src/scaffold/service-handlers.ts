@@ -154,8 +154,11 @@ const unconfirmedError = (name: string, cause: string, byHand: string): Error =>
   new Error(
     `Could not confirm that test/mocks/index.ts registers the ${name} handlers: ` +
       `${cause}. Nothing was written. If the file already imports them and ` +
-      'spreads them in the `handlers` array, it needs no change. Otherwise ' +
-      `register them by hand with ${byHand} first in the array, then run this command again.`
+      'spreads them in the `handlers` array, it needs no change; to let this ' +
+      'command go on, move that spread first in the array. Otherwise ' +
+      `register them by hand with ${byHand} first in the array. The array ` +
+      'must be a top-level `const handlers` starting its line. Then run this ' +
+      'command again.'
   );
 
 /**
