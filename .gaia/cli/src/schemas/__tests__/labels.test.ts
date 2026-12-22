@@ -251,9 +251,7 @@ describe('schemas/labels', () => {
         name: 'features: ["tech-debt", "dependabot"] is not creatable when neither is on',
       },
     ] as const)('$name', ({audience, enabled, entry, expected}) => {
-      expect(isCreatable(entry as LabelEntry, audience, [...enabled])).toBe(
-        expected
-      );
+      expect(isCreatable(entry, audience, [...enabled])).toBe(expected);
     });
   });
 });

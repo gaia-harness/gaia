@@ -220,6 +220,10 @@ apps/web/test/playwright-story-index.test.ts
 apps/web/test/storybook-build-guard.test.ts
 apps/web/test/routes-plus-folder-guard.test.ts
 apps/web/test/storybook-default-locale.test.tsx
+# Storybook creates this record on a project's first local run, with that run's
+# version and date. This copy records GAIA's run; each adopter's first run
+# writes their own.
+apps/web/.storybook/storybook.lock
 # The audit-residual dismissal store records this repository's own triage
 # decisions: assertions about this repository's code that are false about
 # an adopter's. The machinery ships and the data does not. Without this

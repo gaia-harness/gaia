@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-05-08
 created: 2026-05-08
-updated: 2026-11-08
+updated: 2026-12-22
 tags: [decision, release, maintainer, distribution-boundary]
 ---
 
@@ -59,7 +59,7 @@ Walks `.gaia/statusline/**/*.sh`, `.gaia/cli/templates/**/*.sh`, `.gaia/scripts/
 
 Extraction stops at the first character that cannot appear in a path, so a reference carrying a glob, a brace expansion, or a variable yields whatever precedes the pattern. Where the pattern opens at a directory boundary that remainder is already the directory token above. Where it opens mid-basename (`.claude/agents/code-audit-*.md`) the remainder is a fragment of a family of names rather than a path, so it is reduced to the directory holding the family and checked as that same directory token. Both shapes therefore ask one question: does the directory this family lives in ship? A script may name a file family by pattern without the scan reading the fragment as a dependency, while a family sourced from a release-excluded directory is still a leak.
 
-Anything else is a runtime-dependency leak, a shipped caller pointing at a release-excluded callee. Lexical scrubbing cannot see this class because the reference survives prose-style transforms.
+Anything else is a runtime-dependency leak, a shipped caller pointing at a release-excluded callee. It catches runtime references the scrub's `excluded-refs` check misses, such as a path behind a `$VAR/` prefix.
 
 ## Marker discipline
 
@@ -73,7 +73,7 @@ In a `#`-comment file the paragraph separator is a bare `#` line, and a block pl
 
 The scrub is lexical. Outside its reach:
 
-- **Runtime dependency chains**: caught by `runtime-deps`, not scrub.
+- **Runtime references `excluded-refs` misses**, such as a path behind a `$VAR/` prefix: caught by `runtime-deps`, not scrub.
 - **Behaviorally maintainer-only logic**: code that calls a release-excluded source path through dynamic require / variable string concatenation. The bundle architecture (esbuild bundles `.gaia/cli/src/` into the shipped binary; nothing else imports from `src/`) makes this unlikely in practice but is not prevented by the scrub.
 
 ## How to extend

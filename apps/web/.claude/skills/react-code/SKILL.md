@@ -15,7 +15,7 @@ Before installing a package or hand-rolling a primitive, follow the reuse order 
 
 - **Existing project code** covers form inputs (Gate 2); a project component wins over a native element, since a wrapper exists for a reason.
 - **Web platform** means a browser API or native element (`Intl`, `URL`, `structuredClone()`, `<dialog>`, modern CSS).
-- **Installed dependency:** for component/hook traps Claude often hand-rolls (client-only/useHydrated, sse, debounce-fetcher), see the remix-utils decision map at `wiki/dependencies/remix-utils.md` before reinventing.
+- **Installed dependency:** for component/hook traps Claude often hand-rolls (client-only/useHydrated, sse), see the remix-utils decision map at `wiki/dependencies/remix-utils.md` before reinventing.
 
 ## Pre-Flight Gates
 

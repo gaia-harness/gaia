@@ -19,7 +19,7 @@
  * recommendation are shared with `merge-package`: see
  * `field-verdict.ts`.
  *
- * Object-map dispatch and no-switch style per the project's typescript rules.
+ * Object-map dispatch.
  */
 import {load as parseYaml} from 'js-yaml';
 import {existsSync, readFileSync} from 'node:fs';
