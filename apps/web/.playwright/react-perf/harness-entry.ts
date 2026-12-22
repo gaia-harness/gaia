@@ -185,11 +185,11 @@ const getTypeLabel = (value: unknown): string => {
   return typeof value;
 };
 
-// A new object or function reference counts as unstable even when its contents
-// really changed: this check compares references only.
 const isRef = (value: unknown): boolean =>
   value !== null && (typeof value === 'object' || typeof value === 'function');
 
+// A new object or function reference counts as unstable even when its contents
+// really changed: this check compares references only.
 const isUnstableReference = (prev: unknown, next: unknown): boolean =>
   isRef(prev) && isRef(next) && !Object.is(prev, next);
 
