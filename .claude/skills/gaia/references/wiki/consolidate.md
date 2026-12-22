@@ -150,7 +150,7 @@ Process findings in this order: **supersession → reversed → near-collision �
 **Supersession / reversed:**
 
 1. Read older page body. Extract any content not already present in the newer page (LLM judgment, preserve newer page's structure, no duplication).
-2. If non-empty unique content: append to newer page under H2 `## Historical context (from <older-title>)`. The heading itself is the archival label; do NOT add a working-document id in the preamble (per `.claude/rules/wiki-style.md`).
+2. If non-empty unique content: append to newer page under H2 `## Historical context (from <older-title>)`. The heading itself is the archival label; do NOT add a working-document id in the preamble (per `.claude/rules/working-doc-ids.md`).
 3. Update older page's frontmatter: `status: superseded`, `superseded_by: <newer-slug>`, `superseded_at: <ISO>`. Preserve `created`, `pr_number`, `promoted_at`.
 4. Move older page: `mkdir -p wiki/_archived/ && git mv <older-path> wiki/_archived/<older-slug>.md`. (Use `mv` if `git mv` fails due to staging state.)
 5. Update `wiki/index.md`: remove the older page's entry from its domain section.

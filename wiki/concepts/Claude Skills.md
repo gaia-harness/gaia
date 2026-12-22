@@ -78,7 +78,7 @@ Vendored and installer-managed skills keep their upstream frontmatter.
 
 Deep-dive content lives in `references/{topic}.md` inside the skill directory, read on demand where the skill names it. Vendored third-party skills are the exception: they ship as the upstream wrote them, and [[Vendored Third-Party Skills]] owns that rule.
 
-**Example:** `apps/web/.claude/skills/react-code/SKILL.md` names `apps/web/.claude/skills/react-code/references/conform-forms.md`. A stack skill lives in its package's `.claude/skills/`; a stack-neutral one such as `.claude/skills/naming-conventions/` stays at the root.
+**Example:** `apps/web/.claude/skills/react-code/SKILL.md` names `apps/web/.claude/skills/react-code/references/conform-forms.md`. A stack skill lives in its package's `.claude/skills/`; a stack-neutral one such as `.claude/skills/file-tech-debt/` stays at the root.
 
 See [[Claude Integration Conventions]] for the broader convention covering extension points, monorepo retrofit, and service swaps.
 

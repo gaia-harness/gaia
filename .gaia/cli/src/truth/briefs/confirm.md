@@ -26,13 +26,13 @@ Give `old` and `new`. The script replaces `old` with `new` exactly, so:
 
 ### A false statement in a code comment
 
-Rows with `"surface": "comment"`. First decide whether the comment is needed at all: read `.claude/rules/code-comments.md` under ROOT and apply its test.
+Rows with `"surface": "comment"`. First decide whether the comment is needed at all: read `.claude/rules/code-comments.md` under ROOT and judge the comment by it.
 
 - Not needed: `delete`. Deleting it is better than making it true.
 - Needed: `correct`, or `point`.
 - Part of it needed: `trim` it to that part, which must be true.
 
-Give `action_reason`, saying why by that test. Before a `delete` or `trim`, search the rest of the file for every name the removed text defines, and put what you found in `names_checked` ("none defined", or each name and where it is used). Where another line relies on a removed name, choose a fix that keeps it.
+Give `action_reason`, saying why by that rule. Before a `delete` or `trim`, search the rest of the file for every name the removed text defines, and put what you found in `names_checked` ("none defined", or each name and where it is used). Where another line relies on a removed name, choose a fix that keeps it.
 
 A comment a tool parses is not commentary. Never change it: `drop` the row and say so in `reason`. When what it says is false, also set `"unverifiable": true`, so the report names it as not settled.
 
