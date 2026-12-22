@@ -54,13 +54,13 @@ The fix: both the service request functions and the handlers import the same per
 
 **Ask Claude to scaffold it via `/new-service`.** The skill creates the full mock layer alongside the service so the two stay in sync; request functions and matching handlers drop in together, URLs share the domain's `{NAME}_URLS` constants, and the database factory registers the new resource.
 
-If you're editing an existing mock by hand instead of scaffolding, the invariants you must preserve:
+When editing an existing mock by hand, preserve these invariants:
 
 - Handlers use `url({NAME}_URLS.key)`, never a hardcoded string
 - Mock data keeps the server's wire shape: camelCase by default, snake_case when the layer's `create()` sets `isSnakeCaseEnabled: true` (the service layer then converts to camelCase)
 - New collections register their `reset*()` in `resetTestData()`
 
-See the `api-service` rule (`apps/web/.claude/rules/api-service.md`) for the full contract and [[API Service Pattern]] for the service side.
+See [[API Service Pattern]] for the full contract and the service side.
 
 ## Database collection pattern
 
@@ -101,7 +101,7 @@ Stories and browser-project tests run neither the MSW node server nor this reset
 - **MSW not active in dev** → `MSW_ENABLED` missing or false in `.env`.
 - **Server-side requests bypass mock in dev** → `MSW_ENABLED` is not truthy in the server's environment, or the request URL matches no handler (`onUnhandledFrame: 'bypass'` lets it through).
 - **Handler added but never triggered** → not registered in `apps/web/test/mocks/index.ts`.
-- **Runtime override persists across tests** → `server.use()` was called outside a test body. Don't.
+- **Runtime override only reaches the first test** → `server.use()` was called outside a test body, and the `afterEach` `server.resetHandlers()` drops it once that test ends. Call it inside the test.
 - **Playwright ignores mocks** → `MSW_ENABLED` is not `true` in the environment that launches the `pnpm dev` web server.
 
 For the current folder structure and file inventory, list `apps/web/test/mocks/`.

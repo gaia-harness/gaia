@@ -18,7 +18,7 @@ tags: [dependency, testing, mocking]
 - `apps/web/test/worker.ts` calls `setupWorker(...)` from `msw/browser` for browser-project tests. It is not the dev server's worker.
 - `apps/web/test/test.server.ts` calls `setupServer(...handlers)` from `msw/node` for the Vitest `node` project.
 
-All three share the handler set from `apps/web/test/mocks`. Handler and utility imports come from MSW 3 subpaths (`msw/http`, `msw/utils/<name>`); only `setupWorker` (`msw/browser`) and `setupServer` (`msw/node`) come from their own entry points. The unhandled-request option is `onUnhandledFrame`.
+All three share the handler set from `apps/web/test/mocks`. Handler and utility imports come from MSW 3 subpaths (`msw/http`, `msw/utils/<name>`) or the root `msw` entry; `setupWorker` comes from `msw/browser` and `setupServer` from `msw/node`. The unhandled-request option is `onUnhandledFrame`.
 
 ## Seed surface
 

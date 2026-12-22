@@ -28,7 +28,7 @@ Each language-file key is optional (the shipped `_index.ts` carries neither `her
 
 **`finalize`**: Deletes `.claude/commands/gaia-init.md` so init cannot be re-run, and deletes the resume cursor the `resume` step reads once every earlier step is recorded complete, so the machine-local cursor is never committed. It does not commit. Because finalize ends the statusline's mid-init gate while setup is about to run, `/gaia-init` touches the machine-local `.gaia/local/setup-running` marker first; `/setup-gaia` does the same, and while the marker is under two hours old the statusline's right side stays empty instead of nudging toward the setup already running (`/setup-gaia` removes it when it finishes or halts, and a marker a dead session left expires on its own). `/gaia-init` itself then lands every init change as one commit on the current branch, suspending the main-branch commit guard for that one commit with the same sentinel `/setup-gaia` uses (see [[Git Workflow]]), so `/setup-gaia`'s first push carries the init output. After that commit and its adoption ping, `/gaia-init` continues into `/setup-gaia`'s phases in the same session, which run and record the per-machine steps and end by suggesting `/clear`, with no restart (see [[Setup Features]]). `/gaia-init` updates no dependencies: the project starts on the bundle's lockfile, the set GAIA's tests ran against, and the statusline's `/update-deps` nudge shows when packages are outdated or have security advisories.
 
-**`resume`**: Resumes an interrupted init flow. If a previous init ran and failed partway, re-runs from where it left off without re-running completed phases.
+**`resume`**: Resumes an interrupted init flow. If a previous init ran and failed partway, it skips the completed steps and replays the rest; a step that takes flags and never completed has no saved arguments, so resume stops there with `missing_step_args` until that step is run with its flags.
 
 ## Target guard
 
@@ -36,4 +36,4 @@ The router refuses to run any subcommand in the wrong tree, before dispatching t
 
 ## Integration
 
-All subcommands are called by `/gaia-init` (the skill), which prompts the user through each phase and dispatches the matching subcommand. The init workflow can also be run manually via `gaia init <subcommand>` from the project root. The step order and the `--from-step` numbering belong to the init CLI, which resume reads from the saved state.
+`/gaia-init` (the skill) prompts the user through each phase and dispatches the matching subcommand. It calls every subcommand except `resume`, which is for manual runs. The init workflow can also be run manually via `gaia init <subcommand>` from the project root. The step order and the `--from-step` numbering belong to the init CLI; resume reads only the completed steps and their arguments from the saved state.

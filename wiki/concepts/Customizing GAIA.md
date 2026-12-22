@@ -31,7 +31,7 @@ jq -r --arg path '<repo-relative path>' '.files[$path] // "adopter-owned"' .gaia
 | --- | --- | --- | --- | --- |
 | Team preferences: isolation policy, sandbox recommendation, fitness nudge threshold | `.gaia/project.json` | adopter-owned | [[Project Config]] | `jq . .gaia/project.json` parses |
 | Add a rule, skill, agent or command | `.claude/rules/`, `.claude/skills/`, `.claude/agents/`, `.claude/commands/`, or the package's own `.claude/` | adopter-owned (new file) | [[Claude Integration Conventions]] (layer choice, `paths:` scoping) | `.gaia/cli/gaia fitness check --json` |
-| Change a shipped rule, skill, agent or command | the shipped file | `owned` | layer a new file on it where possible (above) | `.gaia/cli/gaia fitness check --json` |
+| Change a shipped rule, skill, agent or command | the shipped file | per the manifest, mostly `owned` | layer a new file on it where possible (above) | `.gaia/cli/gaia fitness check --json` |
 | Add, disable or override a hook | `.claude/hooks/`, registered in `.claude/settings.json` | `shared` settings, `owned` bundled hooks | [[Claude Hooks#Adding hooks]], [[Claude Hooks#Disabling or overriding a hook]]; the audit's review applies the shell checklist (`.gaia/audit/checklists/shell.md`) to hooks you add or edit and to every `.claude/settings.json` change; an edit-tool write of `.claude/settings.json` asks first in every permission mode, so an unattended run cannot make it through that route | `./.gaia/cli/gaia packages sync-settings --check` |
 | Package-only settings (permissions, env) | `apps/web/.claude/settings.overlay.json` | `shared` | [[Package Descriptor]] | `./.gaia/cli/gaia packages sync-settings`, then `--check` |
 | Add an app or package (a backend, a shared library) | the member folder under `apps/` or `packages/`, `.gaia/packages.json`, its `gaia.package.json` | adopter-owned, sentinel | [[Package Descriptor#Adding an app or package]] | `./.gaia/cli/gaia packages sync-settings --check`, then `.gaia/cli/gaia fitness check --json` |
@@ -55,7 +55,7 @@ No structure check fails a customized project. A workspace folder you add that i
 
 ## Silencing a fitness finding
 
-`.gaia/cli/gaia fitness check --json` reads an optional `.claude/gaia-fitness.json`. Each entry silences one finding, matched by the finding's `rule_id` and `file` as the JSON report prints them, and carries the reason a reader needs:
+`.gaia/cli/gaia fitness check --json` reads an optional `.claude/gaia-fitness.json`. Each entry silences every finding whose `rule_id` and `file`, as the JSON report prints them, match it, and carries the reason a reader needs:
 
 ```json
 {
@@ -78,7 +78,7 @@ The main checkout uses the base ports (dev 5173, Storybook 6006) and every linke
 
 1. `DEV_BASE_PORT` and `STORYBOOK_BASE_PORT` in `apps/web/dev-ports.ts`, which Vite, Storybook and Playwright read in the main checkout.
 2. The defaults in `gaia_ports_dev_base_port` and `gaia_ports_storybook_base_port` in `.gaia/scripts/worktree-ports-lib.sh`, which assign the worktree slots and back `ports.sh`.
-3. The defaults in `gaia_server_reap_tombstones` in `.gaia/scripts/server-process-lib.sh`.
+3. The defaults in `gaia_server_reap_tombstones` in `.gaia/scripts/server-process-stop.sh`.
 
 The environment variables those shell functions read are test seams, not a setting: leave them unset. Because the files are `owned`, each edit is a three-way merge on the next `/update-gaia`; tell the user so before making it. Then re-enter each linked worktree (or run `bash .claude/hooks/provision-worktree.sh <worktree-path>`) so its port file is rewritten, and run `bash .gaia/scripts/ports.sh` in the main checkout and in one worktree to confirm both print the new numbers.
 

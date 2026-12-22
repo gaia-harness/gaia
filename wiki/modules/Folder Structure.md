@@ -22,7 +22,7 @@ The repo is a monorepo. The harness (`.claude/`, `.gaia/`, `.githooks/`, `.githu
 | `languages/`       | TypeScript-based i18n strings              | [[i18n]]       |
 | `middleware/`      | React Router middleware (i18next)        | [[Middleware]] |
 | `pages/`           | Page-specific UI, organized by route path  | [[Pages]]      |
-| `routes/`          | Thin route files (loader/action only)      | [[Routing]]    |
+| `routes/`          | Thin route files (data exports, render)    | [[Routing]]    |
 | `services/`        | API wrapper + domain services              | [[Services]]   |
 | `sessions.server/` | Server-only signed cookie for language      | [[Sessions]]   |
 | `state/`           | Context+Provider state                     | [[State]]      |
@@ -33,5 +33,5 @@ The repo is a monorepo. The harness (`.claude/`, `.gaia/`, `.githooks/`, `.githu
 ## Conventions
 
 - The `pages/` vs `components/` split is load-bearing; see [[Thin Routes]] and [[Pages]] for the rationale
-- `.server/` suffix excludes a folder from the client bundle (used by `sessions.server/`)
+- `*.server` files and `.server/` directories stay out of the client bundle; a `<name>.server/` folder suffix does not (see [[Sessions]])
 - Top-level files: `entry.client.tsx`, `entry.server.tsx`, `root.tsx` and `routes.ts` use React Router's required names; `i18n.ts`, `env.server.ts` and `action-paths.ts` are app-level modules; read them directly rather than mirroring their contents here.

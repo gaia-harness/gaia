@@ -29,7 +29,7 @@ Each component lives in its own kebab-case folder under `apps/web/app/components
 - `tests/`: Vitest tests + Storybook stories
 
 > [!key-insight] Co-location with a `tests/` folder
-> Co-locating everything next to the component keeps things discoverable, but flat sibling files get messy. The dedicated `tests/` folder (for stories + tests) restored the tidiness without sacrificing co-location. Same pattern extends to `assets/`, `hooks/`, `state/`. ESLint enforces this.
+> Co-location keeps a component's files discoverable, but flat sibling files get messy, so stories + tests go in a dedicated `tests/` folder. Same pattern extends to `assets/`, `hooks/`, `state/`. ESLint enforces this.
 
 ## Lifting components
 

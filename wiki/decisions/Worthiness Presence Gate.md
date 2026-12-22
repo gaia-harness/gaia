@@ -35,8 +35,8 @@ A scripted rubber-stamp, run `.gaia/scripts/test-signals/extract-test-signals.mj
 over the changed files and append a `keep` for every emitted signal, mints every
 matching line at near-zero cost and is the cost-minimizing path through this
 gate. The judgement guarantee rests on the human PR rollup, not on the presence
-of a line. The gate is a forgery floor against "no audit ran at all," not a proof
-that an honest audit ran.
+of a line. The gate stops a merge when no verdict was recorded for a test's current
+content; it does not prove that an honest audit ran.
 
 The presence decision reads **presence and signal match only**; it never reads
 the keep/fix/delete verdict. That keeps the verdict advisory and avoids
@@ -88,11 +88,9 @@ an edit invalidates the line.
 
 ## Cost and latency
 
-The recompute is O(in-scope test files changed in the PR): each in-scope file is
-fed through the signal helper once. Wall-clock therefore scales with the in-scope
-test count. This is a separate axis from the per-test token cost, which does not
-scale with suite size; the recompute is deliberately linear in the changed
-in-scope file count and is not made sub-linear.
+The recompute is deliberately linear in the in-scope test files the PR changed:
+each is fed through the signal helper once, so wall-clock scales with the in-scope
+test count. The per-test token cost is separate and does not scale with suite size.
 
 ## Fail-open posture
 

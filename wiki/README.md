@@ -22,8 +22,8 @@ wiki/
 ├── overview.md         # executive summary
 ├── modules/            # major architectural areas (routing, auth, i18n, etc.)
 ├── decisions/          # ADRs: why GAIA chose X over Y
-├── dependencies/       # external deps with role + version
-├── flows/              # data flows (auth, theme, language, form submit)
+├── dependencies/       # external deps and their role
+├── flows/              # data flows
 <!-- gaia:maintainer-only:start -->
 ├── entities/           # GAIA project, contributors, ecosystem actors
 <!-- gaia:maintainer-only:end -->

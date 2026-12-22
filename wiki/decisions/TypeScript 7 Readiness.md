@@ -21,7 +21,7 @@ GAIA ships a `tsconfig.json` that tracks the TypeScript 7 strict baseline ahead 
 
 ## What gates the upgrade
 
-The lint stack is the consumer of TypeScript's programmatic API that gates the upgrade, because its type-aware rules depend on the type checker. GAIA's `package.json` does not list `typescript-eslint` directly: the type-aware rules arrive transitively through [[gaia-lint]], which pulls the typescript-eslint toolchain in via its bundled plugin set. The gate therefore lives in that package's dependency graph rather than the consumer's `package.json`. TS7 stabilizes that API at 7.1, not 7.0. Until 7.1, the native compiler can only run alongside TypeScript 6 as a second toolchain, so the clean single-toolchain swap waits for 7.1.
+The lint stack is the consumer of TypeScript's programmatic API that gates the upgrade, because its type-aware rules depend on the type checker. Those rules come from `typescript-eslint`, a transitive dependency through the plugin set [[gaia-lint]] bundles, so the gate lives in that package's dependency graph, not in GAIA's or the consumer's `package.json`. TS7 stabilizes that API at 7.1, not 7.0. Until 7.1, the native compiler can only run alongside TypeScript 6 as a second toolchain, so the clean single-toolchain swap waits for 7.1.
 
 The lint stack is not the only consumer. GAIA tooling that reads source through the parser imports `typescript` directly, and those readers depend on the same programmatic API, so the 7.1 gate covers them too. `git grep -lE "require\('typescript'\)|from 'typescript'" -- '*.ts' '*.mjs'` lists them.
 

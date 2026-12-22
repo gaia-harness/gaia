@@ -25,8 +25,8 @@ evidence of intent.
 ## `.claude/hooks/**` is excluded from the Edit allow-list
 
 The `permissions.allow` list in GAIA's `.claude/settings.json` grants `Edit()`
-on the `.claude/` directories that hold instruction prose (see that file for
-the list). It grants nothing on `.claude/hooks/`, so editing a hook script
+on some of the `.claude/` directories that hold instruction prose (see that
+file for the list). It grants nothing on `.claude/hooks/`, so editing a hook script
 prompts for confirmation.
 
 Instruction prose *guides* the agent. `.claude/hooks/` holds executable shell
@@ -97,8 +97,8 @@ isolated dispatch) launches an agent-team teammate instead of a sub-agent. A
 teammate can spawn its own sub-agents, route permission prompts to the user,
 message its peers, and self-claim shared tasks. That contradicts the depth-1
 star in [[Workflow Doctrine]], where the main thread decides and dispatches,
-and sub-agents return JSON artifacts without prompting the user or, outside
-the exceptions that page names, spawning further agents. GAIA's multi-agent workflows assume that shape.
+and sub-agents return JSON artifacts without prompting the user or spawning
+further agents. GAIA's multi-agent workflows assume that shape.
 
 No GAIA surface uses a teams-specific API. Every dispatch goes through the
 Agent tool, which needs no flag, so leaving it off breaks no GAIA workflow.
