@@ -164,7 +164,7 @@ See root `CLAUDE.md` § Wiki for the authoritative directive.
 
 Do **not** commit the installed skill or symlink it. The tracked source is the template in `.gaia/templates/react-doctor/`; install per-machine with `.gaia/scripts/install-react-doctor.sh`, which `/gaia-init` runs at the end of its dependency step, before anything reads `apps/web/`, and `/setup-gaia` runs through `.claude/skills/gaia/references/setup/per-machine.md` when the skill is absent. The skill lands in `apps/web/.claude/skills/react-doctor/`.
 
-The specialist audit runs react-doctor as one of its advisory oracles ([[Audit Driver#The specialist bound]]). `.gaia/scripts/audit-frontend-oracles.sh` owns the command and its scope flag.
+The specialist audit runs react-doctor as one of its advisory oracles ([[Audit Driver#Routes]]). `.gaia/scripts/audit-frontend-oracles.sh` owns the command and its scope flag.
 
 ## 12. Proceed vs. AskUserQuestion
 

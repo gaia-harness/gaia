@@ -16,7 +16,7 @@ tags: [dependency, security, quality]
 
 - Run: `pnpm audit --json || true` (parse the JSON regardless of exit code; `pnpm audit` exits non-zero when advisories exist)
 - `.gaia/scripts/check-updates.sh` and `/update-deps` (both through `gaia update-deps advisories`) read `.gaia/local/dep-audit-baseline.json` (see below).
-- Runs pre-merge, through `gaia update-deps advisories`, as one of the specialist audit's advisory oracles ([[Audit Driver#The specialist bound]]), alongside `react-doctor` and `knip` in `.gaia/scripts/audit-frontend-oracles.sh`.
+- Runs pre-merge, through `gaia update-deps advisories`, as one of the specialist audit's advisory oracles ([[Audit Driver#Routes]]), alongside `react-doctor` and `knip` in `.gaia/scripts/audit-frontend-oracles.sh`.
 - Not part of the [[Quality Gate]] (pre-commit): it is a read-only review surface, not a commit gate.
 
 ## Noise scoping
