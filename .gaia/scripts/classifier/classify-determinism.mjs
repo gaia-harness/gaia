@@ -556,8 +556,9 @@ const createKyClientTest = () => {
     )?.type;
   };
 
-  // A `ky` from a dynamic or namespace import, or a factory call, never reaches
-  // `clients`, so an unannotated one counts by its name alone.
+  // A `ky` from a dynamic or namespace import, or a call other than a client's
+  // `.create()` or `.extend()`, never reaches `clients`, so an unannotated one
+  // counts by its name alone.
   const isClientName = (identifier) => {
     const symbol = symbolOf(identifier);
     if (symbol && clients.has(symbol)) return true;
