@@ -35,9 +35,8 @@ setup() {
 # print nothing, and report a readable version file as missing.
 #
 # The absent, whitespace-only and empty-argument rows are one contract, not
-# three: each yields the empty string and exits 0, because the call sites
-# disagree on what a missing file means and the helper must not flatten those
-# policies.
+# three: each yields the empty string and exits 0, because the absent-file
+# policy belongs to the caller.
 @test "a version file normalizes to the bare literal (plain, CRLF, leading blank lines, CR-only line, surrounding whitespace) and an absent file, whitespace-only file or empty argument to the empty string" {
   local row label content expected path
   for row in \
