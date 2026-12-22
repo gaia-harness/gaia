@@ -80,7 +80,12 @@ Cache the answer as `REPO_CHOICE`: `create`, `adopt` or `manual`. On `create` an
 
 ### Option 2: Adopt an existing repo
 
-It needs an `origin` that is a GitHub repository, with its default branch pushed. When either is missing, never push it yourself. Give the user what is missing to type here, `! git remote add origin <url>` and `! git push -u origin <default-branch>`, and wait until they say it ran. When `FOUND` is `true` and `HOST` is not `github.com`, `origin` already exists and `add` fails: give `! git remote set-url origin <url>` in its place, and say that it replaces the current origin. Then run Phase 1's `detect-remote` and repository calls again. Still missing: leave Phase 3.
+It needs an `origin` that is a GitHub repository, with its default branch pushed. When either is missing, never push it yourself. Give the user what is missing to type here, and wait until they say it ran:
+
+- The origin: `! git remote set-url origin <url>` when `detect-remote` printed a `url`, and say that it replaces the current origin. `! git remote add origin <url>` when its `url` is `null`.
+- The push: `! git push -u origin <default-branch>`.
+
+Then run Phase 1's `detect-remote` and repository calls again. Still missing: leave Phase 3.
 
 Then continue at `### Recommended defaults` in `setup-gaia.md`.
 
@@ -90,7 +95,8 @@ Print this and leave Phase 3:
 
 ```
 Create a repo on your provider, then:
-  git remote add origin <url>   (if origin already exists: git remote set-url origin <url>)
+  git remote add origin <url>
+  # If origin already exists, run this instead: git remote set-url origin <url>
   git push -u origin <default-branch>
 When it's pushed, re-run /setup-gaia to apply the recommended defaults (branch protection and the GAIA-Audit required check need repo admin).
 ```
