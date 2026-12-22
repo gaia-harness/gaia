@@ -38,7 +38,8 @@ minimumReleaseAge: 4320
 # for the package to age past the cutoff, which costs nothing on a routine bump.
 # Exempt it only when the version is needed before then AND its provenance has
 # been checked by hand, and then scope the entry below to the exact version with
-# a comment saying who checked it and why, the way every entry there already is.
+# a comment saying who checked it and why. Only the first-party lint package is
+# exempt without a version.
 minimumReleaseAgeStrict: true
 
 # Fail the install if a package's trust level has decreased vs prior releases.
