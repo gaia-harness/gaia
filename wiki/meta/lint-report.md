@@ -19,7 +19,7 @@ status: developing
 
 ## #13: FLOW/SPEC narrative-ref drift
 
-✓ No narrative `FLOW-NNN` or concrete maintainer `SPEC-NNN` references detected outside the structural exemptions in `.claude/rules/working-doc-ids.md`.
+✓ No narrative `FLOW-NNN` or concrete maintainer `SPEC-NNN` references detected outside the structural matches step 4b of `.claude/skills/gaia/references/wiki/lint.md` skips.
 
 ## #14: Orphan pages
 

@@ -139,7 +139,7 @@
     ".claude/rules/guards-must-fail.md": "owned",
     ".claude/rules/issue-claim.md": "owned",
     ".claude/rules/issue-writing.md": "owned",
-    ".claude/rules/no-abbreviations.md": "owned",
+    ".claude/rules/naming.md": "owned",
     ".claude/rules/no-pattern-kill.md": "owned",
     ".claude/rules/pr-merge.md": "owned",
     ".claude/rules/quality-gate.md": "owned",
@@ -195,8 +195,6 @@
     ".claude/skills/gaia/references/wiki/sync.md": "owned",
     ".claude/skills/gaia/references/work-lifecycle.md": "owned",
     ".claude/skills/gaia/references/worthiness-step.md": "owned",
-    ".claude/skills/naming-conventions/references/examples.md": "owned",
-    ".claude/skills/naming-conventions/SKILL.md": "owned",
     ".claude/skills/update-deps/references/final-report.md": "owned",
     ".claude/skills/update-deps/references/override-audit.md": "owned",
     ".claude/skills/update-deps/references/publish.md": "owned",
@@ -864,7 +862,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-22T11:37:41.242Z",
+  "generated": "2026-12-22T14:58:25.403Z",
   "regions": [],
   "version": "2.3.1"
 }

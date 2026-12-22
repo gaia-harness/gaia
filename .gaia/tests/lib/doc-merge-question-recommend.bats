@@ -21,8 +21,8 @@ has() {
 
 @test "the rule states the situational merge rule and never recommends merging over unanswered residuals" {
   local never
-  never="$(grep -F -- '- **Never recommend widening your own authority.**' "$REPO_ROOT/$RULE_REL")"
+  never="$(grep -F -- '- **Never recommend widening your own authority**' "$REPO_ROOT/$RULE_REL")"
   [ -n "$never" ] || { printf 'region not found: never-Recommended bullet\n' >&2; return 1; }
-  has "$never" 'merging over residuals the late pass'"'"'s review list (`.claude/skills/gaia/references/worthiness-step.md`) asks about while no human has answered it'
-  has "$(cat "$REPO_ROOT/$RULE_REL")" 'A merge-or-hold question recommends merging when the merge is ready, and holding only for a reason it names in that option'"'"'s description'
+  has "$never" 'merging over residuals `.claude/skills/gaia/references/worthiness-step.md` asks about that no human has answered'
+  has "$(cat "$REPO_ROOT/$RULE_REL")" 'Recommend merging when the merge is ready, and holding only for a reason named in that option'"'"'s description'
 }

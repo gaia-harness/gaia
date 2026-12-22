@@ -28,8 +28,6 @@
 #
 #   - leak-check: run codified audit patterns against the post-strip
 #      staging tree. Non-empty match = build failure with a leak report.
-#      Mirrors the patterns in `.claude/rules/wiki-style.md` Audit section
-#      and `.gaia/cli/health/taxonomy.md` Distribution boundary classes.
 #
 # Path globs use `*` (single segment) and `**` (any depth). Globs match
 # repo-relative paths under the staging directory.
@@ -195,7 +193,8 @@ transforms:
           # flags, with concrete-ID examples by design.
           - ".claude/skills/gaia/references/wiki/lint.md"
         # Lines matching ANY of these regexes are exempt. Structural matches
-        # only; see `.claude/rules/working-doc-ids.md` for the contract.
+        # only; step 4b of `.claude/skills/gaia/references/wiki/lint.md` says
+        # which those are.
         line-allowlist:
           # Identifier fragments inside names: flow_id, the --flow-id CLI flag
           # form.
@@ -424,8 +423,7 @@ transforms:
           - ".claude/skills/release-notes/SKILL.md"
         line-allowlist:
           # `gaia wiki dead-paths` is the check that FLAGS sibling-monorepo
-          # references, so its own help text has to name them. Self-referential,
-          # the same exception `.claude/rules/wiki-style.md` gets by path.
+          # references, so its own help text has to name them.
           - "sibling-monorepo paths \\(studio/, website/\\)"
 
       # ---- Absolute filesystem literals ----
