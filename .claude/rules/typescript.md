@@ -13,7 +13,7 @@ Lint enforces most TypeScript style, so this rule omits it. A member with no `li
 
 ## Values
 
-- Inline boolean coercion is `!!x`, never `Boolean(x)`, which is for point-free use such as `array.filter(Boolean)`. Coerce per operand in a nullable `||` chain: `!!a || !!b`.
+- Coerce per operand in a nullable `||` chain: `!!a || !!b`.
 - `undefined` for absence you control; `null` only where an external contract requires it, such as Zod `.nullable()` or a library API.
 
 ## Deriving from a value set
