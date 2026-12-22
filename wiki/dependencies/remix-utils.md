@@ -10,7 +10,7 @@ tags: [dependency, claude, decision-map]
 
 # remix-utils
 
-A decision map for the bundled `remix-utils` belt: *when* to reach for a utility instead of hand-rolling a primitive that is redundant or subtly wrong. For *how* each one works, see `apps/web/node_modules/remix-utils/README.md`, cited below by section title.
+A decision map for the bundled `remix-utils` belt: *when* to reach for a utility instead of hand-rolling a primitive that is redundant or subtly wrong. For *how* each one works, see `node_modules/remix-utils/README.md`, cited below by section title.
 
 ## Decision map
 
@@ -26,7 +26,7 @@ Risk-sorted, footguns first. Each row pairs a trap to hand-roll with the resolva
 
 **Surface choice (CSRF and honeypot).** The app runs a middleware stack (`apps/web/app/middleware/i18next.ts`), so each of those rows points at the middleware subpaths as the canonical surface for new code, with the classic split named in parentheses for routes that do not run through middleware. They are a different mechanism, not a fallback: middleware wires the check into the request pipeline; the classic split is the per-route hook plus server helper.
 
-**Install the peers first.** These helpers import optional peers GAIA does not install, so importing one without its peers fails. Add each at the exact version `peerDependencies` in `apps/web/node_modules/remix-utils/package.json` pins:
+**Install the peers first.** These helpers import optional peers GAIA does not install, so importing one without its peers fails. Add each to `apps/web` at the exact version the installed `remix-utils` pins in its `peerDependencies`:
 
 - CSRF tokens (`middleware/csrf-token`, `csrf/server`): `@sdxc/crypto` and `@sdxc/result`.
 - Honeypot (`middleware/honeypot`, `honeypot/server`): `@sdxc/crypto`.
@@ -58,4 +58,4 @@ Where the app intentionally does not reach for remix-utils, with the reason:
 
 ## Where each layer lives
 
-`apps/web/node_modules/remix-utils/README.md` is the API reference; this page is the decision map. Two surfaces point here: the `react-code` skill's platform-first ladder and the `react-router-docs` path-scoped rule.
+`node_modules/remix-utils/README.md` is the API reference; this page is the decision map. Two surfaces point here: the `react-code` skill's platform-first ladder and the `react-router-docs` path-scoped rule.
