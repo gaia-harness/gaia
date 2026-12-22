@@ -14,7 +14,7 @@ Copy the real component's markup into `<name>-skeleton/index.tsx` in its folder,
 - **Text**: keep the element and its font classes, and put `skeleton` on a `<span>` inside it. On the element itself the bar fills the whole container, and wrapped text becomes one block instead of one bar per line.
   - Static text uses the real `t()` value.
   - Dynamic text uses a constant placeholder that wraps onto as many lines as a typical value.
-- **Avatars, images and icons**: an empty `div` with the real size classes plus `skeleton`.
+- **Avatars, images and icons**: an empty `div` with the real size classes plus `skeleton`. Inside a `<p>`, where a `div` is invalid HTML, use `<span className="skeleton block ..." />`.
 - **Controls** (`Button`, `Input`): wrap the real control, with `className="invisible"`, in a `div` with `skeleton` and the control's radius.
 
 ```tsx
@@ -42,4 +42,4 @@ MatchesContent.test('has the layout of the real card', async ({canvasElement}) =
 });
 ```
 
-`layoutOf` (`test/same-layout.ts`) lists each element's position and height, so changing the component without its skeleton fails. It does not compare widths, because dynamic text differs.
+`layoutOf` (`test/same-layout.ts`) lists each element's vertical position and height, so changing the component without its skeleton fails. It does not compare widths, because dynamic text differs.

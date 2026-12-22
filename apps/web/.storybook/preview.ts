@@ -53,7 +53,7 @@ export default definePreview({
   ],
   parameters: {
     a11y,
-    // A looping animation would otherwise differ from one build to the next.
+    // Holds a skeleton's moving bar still in snapshots.
     chromatic: {modes: allModes, prefersReducedMotion: 'reduce'},
     controls: {
       expanded: false,

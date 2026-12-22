@@ -53,8 +53,8 @@ Default.test('{{submitTestName}}', async ({canvas, userEvent}) => {
   await expect(submittedBody).toMatchObject({{expectedBody}});
 });{{/hasAction}}{{#hasFallback}}
 
-// The loaded page above its fallback, so changing the page without its fallback
-// fails the test below.
+// The loaded page above its fallback, so the test below can compare the layout
+// of their data.
 export const MatchesFallback = meta.story({
   render: () => (
     <>
