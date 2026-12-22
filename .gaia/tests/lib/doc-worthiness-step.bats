@@ -51,7 +51,8 @@ late_repairs_recommend_residual() {
   local late bullet
   late=$(section_text "$1" "$H_LATE")
   [ -n "$late" ] || return 1
-  bullet=$(grep -E '^- `fix`, `delete`:' <<<"$late") || return 1
+  bullet=$(awk '/^- `fix`, `delete`:/ { on = 1 } on' <<<"$late")
+  [ -n "$bullet" ] || return 1
   grep -qF -- '`Accept all as recommended (Recommended)` or `Revise`' <<<"$bullet" || return 1
   grep -qF -- 'its recommendation: a residual when a criterion holds, else a repair' <<<"$bullet" || return 1
   grep -qF -- 'an unattended run defers each test whose criterion holds and parks once for the rest' <<<"$bullet" || return 1
