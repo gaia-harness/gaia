@@ -24,7 +24,7 @@ A removed feature has no owner left to prune what it wrote, so retiring one mean
 
 ## Captures
 
-`.gaia/local/captures/<session id>.jsonl` holds each session's prompts, menu answers and cross-session messages, written by `prompt-capture.sh` ([[Claude Hooks]]). It may hold anything the user pasted, so it stays on this machine; its registry row sets how long it is kept. A `captures.list` in a run folder names the sessions linked there, one id per line; the `prompt-capture.sh` header owns which folder. A tree whose checkout lacks the hook records nothing: a registered command run there does not find the script and exits 127, a non-blocking status ([[Claude Hooks#What a hook's result does]]).
+`.gaia/local/captures/<session id>.jsonl` holds each session's prompts, menu answers and cross-session messages, written by `.claude/hooks/prompt-capture.sh`. It may hold anything the user pasted, so it stays on this machine; its registry row sets how long it is kept. A `captures.list` in a run folder names the sessions linked there, one id per line; the `prompt-capture.sh` header owns which folder. A tree whose checkout lacks the hook records nothing: a registered command run there does not find the script and exits 127, a non-blocking status ([[Claude Hooks#What a hook's result does]]).
 
 ## The blend record
 
@@ -69,4 +69,4 @@ The cleanup verb and the backstop reaper prune spent state, so routine reaping i
 
 Research lives in the notebook, and a write there binds the session's spend to it (see [[Usage Ledger]]). The notebook's catalog is a do-not-delete file (see [[Notebook]]). The old `.gaia/local/research` folder is report-only residue: the residue sweep lists it and `--apply` never deletes anything under it. The state registry stays the source of truth for how each path is classified.
 
-See [[Claude Hooks]] for the hook surface and [[Audit Driver#The verdict]] for the verdict record in the protected folder.
+See [[Audit Driver#The verdict]] for the verdict record in the protected folder.

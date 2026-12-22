@@ -8,7 +8,7 @@ This page owns the worthiness audit's dispatch and verdict routing. The work lif
 
 The work lifecycle and `/gaia-debt` run this step. When `route` returns an empty result (no in-scope test changed on the branch), the step ends there with no evaluator dispatch; the merge-time presence gate allows such a branch.
 
-The caller's main thread runs the step once the draft PR is open, before the pre-audit verification and `gaia audit run`, so a fix the step makes lands before the audit. The audit runs its own worthiness pass, which records verdicts and fixes nothing (`wiki/concepts/Audit Driver.md`).
+The caller's main thread runs the step once the draft PR is open, before the pre-audit verification and `gaia audit run`, so a fix the step makes lands before the audit. The audit runs its own worthiness pass, which records verdicts and fixes nothing.
 
 <!-- gaia:maintainer-only:start -->
 In this repo a fix commit lands first.

@@ -13,7 +13,7 @@ tags: [concept, audit, review]
 ## Routes
 
 - **Default**: one review, one fix of its Critical and Major findings and of the Minors on the pull request's own lines, the final gate, one pass over changed tests, and the CI wait. Other Minors are only recorded.
-- **`--specialist`**: adds challengers, fix reviews, a PR review and the advisory tools (react-doctor, knip, the dependency advisories). A small change wholly inside the web app may take a lighter route without them. An unattended run with the autonomy switch on starts this route by itself when the specialist-audit signal fires.
+- **`--specialist`**: adds challengers, fix reviews, a PR review and the advisory tools (react-doctor, knip, the dependency advisories). A small change wholly inside the web app may take a lighter route without the challengers and the PR review. An unattended run with the autonomy switch on starts this route by itself when the specialist-audit signal fires.
 - **`--loop`**: for evaluating the audit only. Never use it as a pull request's merge gate.
 
 A later run on the same pull request reviews only what changed since an earlier reviewed run when it safely can, and the whole branch otherwise.
@@ -33,5 +33,5 @@ A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main 
 
 A person types `audit-accept <pr> <n>: <reason>` as the whole prompt. The numbers are in `stopping-<pr>.json` beside the record.
 
-- To clear the park, accept every finding it lists, then run again on the same head. After a new commit, a moved merge base, or only some accepts, each accept is just a ruling the next audit weighs.
+- To clear the park, accept every finding it lists, then run again on the same head. After a new commit, a moved merge base, or only some accepts, each accept is just a ruling the next audit weighs. An accept of a security finding is not even that: the next audit never sees it.
 - No accept counts when the pull request changes `.claude/settings.json`, `apps/web/.claude/settings.json`, `.claude/hooks/audit-loop-grant.sh`, `.claude/hooks/block-scheduled-audit-line.sh`, or a library either hook loads.

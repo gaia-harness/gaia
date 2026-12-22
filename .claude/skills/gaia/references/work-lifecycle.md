@@ -65,7 +65,7 @@ Do this even when the request already says "in a worktree" or "on a branch". Tha
 
 This is the project instruction to use `EnterWorktree` and `ExitWorktree` for this work, which their descriptions ask for.
 
-Call `EnterWorktree({name: "<branch-name>"})` with the name as printed, `/` included: a name with `+` is refused. Then rename the branch and read `RESOLVED_ROOT` by isolation.md `## Worktree creation`. Never create the worktree with `git worktree add`. Every later command runs inside the worktree.
+In step 3, isolation.md `## Worktree creation` enters the worktree, renames its branch and reads `RESOLVED_ROOT`: do it once, and not at all in a session already inside a linked worktree. Pass `<branch-name>` as printed, `/` included: a name with `+` is refused. Never create the worktree with `git worktree add`. Every later command runs inside the worktree.
 
 In feature-branch mode, skip this step.
 
@@ -278,7 +278,7 @@ When the pull was skipped or failed, run none of this and add to the printed nex
 
 ## Releasing the claim on an unmerged ending
 
-A hook releases the claim when the pull request merges. When you close the pull request unmerged, or the user drops the work, release each issue it claimed and say which:
+A hook releases the claim when this session's `gh pr merge` lands the pull request. When you close the pull request unmerged, or the user drops the work, release each issue it claimed and say which:
 
 ```bash
 gh issue edit <n> --remove-label in-progress

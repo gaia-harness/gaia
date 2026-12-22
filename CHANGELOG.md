@@ -258,7 +258,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **Refusal hooks fail closed on input they cannot read:** GAIA's refusal hooks refuse a call when they cannot read its input, instead of allowing it.
 - **`.env` write guard and ESLint config prompt match any capitalization:** a write to `.ENV` is refused and an edit to `ESLint.config.MJS` asks, as the default macOS filesystem treats those names as the same file.
 - **The web template's production error page no longer shows a browser error's message and stack trace:** it shows the generic error text, and the browser console keeps the details; development still shows both (#4403).
-- **`/gaia-residue` files a promoted audit leftover as an issue:** answering `Promote` on a leftover the audit recorded saved it as a private security record and offered it again on the next run. It now becomes a public tech-debt issue unless you mark it as a security problem (#4438)
+- **`/gaia-residue` files a promoted audit leftover as an issue:** answering `Promote` on a leftover the audit recorded saved it as a private security record and offered it again on the next run. It now becomes a tech-debt issue, unless you mark it as a security problem or rate it Critical (#4438)
 
 ### Security
 

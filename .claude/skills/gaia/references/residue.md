@@ -91,7 +91,7 @@ GAIA maintainers: before recommending an arm for a residual on a harness path, R
 
 ### Promote
 
-One human answer per residual, never batched, collected through an explicit user-question step. It files through `bash .gaia/scripts/file-tech-debt.sh file --finding <finding.json> --outcome-file <outcome.jsonl>` (the recipe in `.claude/skills/file-tech-debt/SKILL.md` owns the finding JSON, the screen, the probe and the divert) rather than reimplementing filing, and hands it:
+One human answer per residual, never batched, collected through an explicit user-question step. It files through `bash .gaia/scripts/file-tech-debt.sh file --finding <finding.json> --outcome-file <outcome.jsonl>` (the recipe in `.claude/skills/file-tech-debt/SKILL.md` owns the finding JSON and what to do with each answer) rather than reimplementing filing, and hands it:
 
 - **`finding_class`**: the `class` in the candidate's `raw_key` when `.gaia/cli/gaia finding-class --filing <class>` exits 0 on it, otherwise `holistic/unclassified`. The tally matches the filed issue by path and line, not by class.
 - **`footprint:<class>`** comes from the recipe's own rubric, applied to the cited line the command has already read. It is a reach grade (`narrow`, `wide`, or `unknown`), never the finding class above.
@@ -116,7 +116,7 @@ A snooze, not a permanent disposition. It appends a `kept` record; the tally sup
 
 ## Record
 
-A promotion is recorded by the filed issue itself, which carries the residual's key; no second store entry is needed for it. A dismissal, a keep, and a filing refusal each append one record to `.gaia/audit-residual-dismissals.jsonl`, and the only way this command writes that file is the CLI.
+A promotion is recorded by the filed issue itself, which carries the residual's path and line; no second store entry is needed for it. A dismissal, a keep, and a filing refusal each append one record to `.gaia/audit-residual-dismissals.jsonl`, and the only way this command writes that file is the CLI.
 
 **Isolate before the first append**, once per run, so the store's change lands on this run's own branch and never on whatever branch the main checkout holds. Mint the name and carry it as a literal, `<RESIDUE_BRANCH>`, into every later call, since shell variables do not persist between calls:
 
