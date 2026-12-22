@@ -378,8 +378,8 @@ _record_run() {
     4) _error "this run is already recorded; nothing was written, if it was missed rerun: $hint"; return 1 ;;
     75) _error "ledger lock timed out; nothing was written, rerun: bash .gaia/scripts/usage.sh record $REF --workflow $WORKFLOW${START_ISO:+ --start $START_ISO}"; return 1 ;;
     6) _error "could not read the usage ledger; nothing was written"; return 2 ;;
-    7) _error "could not append to usage.jsonl or links.jsonl; either may hold some rows of this run ($RUN_REF), the last possibly cut short: check both before rerunning"; return 1 ;;
-    *) _error "could not set up the usage ledger; nothing was written"; return 1 ;;
+    1) _error "could not set up the usage ledger; nothing was written"; return 1 ;;
+    *) _error "could not append to usage.jsonl or links.jsonl; either may hold some rows of this run ($RUN_REF), the last possibly cut short: check both before rerunning"; return 1 ;;
   esac
   [ "$QUIET" = 1 ] || _record_print_cost "$NOW"
 }
