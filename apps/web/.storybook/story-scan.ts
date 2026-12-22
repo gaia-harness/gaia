@@ -1,6 +1,6 @@
 /** How a story tells the scans what it renders, as its `storyScan` parameter. */
 export type StoryScan = {
-  /** The story shows an `aria-busy` region on purpose, so nothing waits for it to clear. */
+  /** The story shows an `aria-busy` region on purpose: nothing waits for it to clear, and the dark check does not fail the story for it. */
   rendersBusy?: boolean;
   rendersDocument?: boolean;
   /** The story renders nothing by design, so its content goes unchecked. */
