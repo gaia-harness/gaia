@@ -88,11 +88,11 @@ run_state_line() {
 }
 
 # ---------------------------------------------------------------------------
-# Report-only is a property of the security phase
+# A report-only run touches no override
 # ---------------------------------------------------------------------------
 
 REPORT_ONLY_SECURITY='the security phase adds, edits, and removes no `overrides:` key and applies no advisory-driven bump'
-REPORT_ONLY_AUDIT='The existing Phase 6 override audit is unchanged in that run'
+REPORT_ONLY_AUDIT='Phase 6 has no key in scope in that run'
 
 check_report_only_reading() {
   grep -qF -- "$REPORT_ONLY_SECURITY" "$1" || {
@@ -100,12 +100,12 @@ check_report_only_reading() {
     return 1
   }
   grep -qF -- "$REPORT_ONLY_AUDIT" "$1" || {
-    echo "report-only no longer states the Phase 6 audit is unchanged" >&2
+    echo "report-only no longer states Phase 6 has no key in scope" >&2
     return 1
   }
 }
 
-@test "a report-only run leaves overrides to the unchanged Phase 6 audit" {
+@test "a report-only run leaves Phase 6 no key in scope" {
   check_report_only_reading "$SKILL"
 }
 
