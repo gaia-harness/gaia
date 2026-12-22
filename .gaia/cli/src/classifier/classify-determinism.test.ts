@@ -555,52 +555,40 @@ describe('classify-determinism', () => {
           'export const useViewport = (run: () => void) => {\n' +
           "  window.visualViewport!.addEventListener('scroll', run);\n};\n",
       },
-      {
-        classification: 'strict',
-        file: 'apps/web/app/utils/load.ts',
-        name: 'keeps a parameter named ky STRICT',
-        source: 'export const run = async (ky: Store) => ky.read();\n',
-      },
       ...[
-        ['a destructured parameter', '({ky}: Deps) => ky.read()'],
-        ['an untyped destructured parameter', '({ky}) => ky.read()'],
-      ].map(([binding, build]) => ({
-        classification: 'strict' as const,
-        file: 'apps/web/app/utils/load.ts',
-        name: `keeps ${binding} named ky STRICT`,
-        source: `export const run = async ${build};\n`,
-      })),
-      {
-        classification: 'strict',
-        file: 'apps/web/app/utils/load.ts',
-        name: 'keeps a local named ky with a type that is not Ky STRICT',
-        source:
-          'const ky: Store = makeStore();\n' +
-          'export const run = async () => ky.read();\n',
-      },
-      ...[
-        ['a parameter typed as a Ky client', '(ky: KyInstance)'],
-        ['an optional Ky client parameter', '(ky: KyInstance | undefined)'],
-        ['a parameter typed by a local alias', '(ky: Client)'],
+        ['an untyped parameter', 'async (ky) => ky.get(1)'],
+        ['a parameter of an unrelated type', 'async (ky: Store) => ky.get(1)'],
+        ['a parameter of an imported type', 'async (ky: Client) => ky.get(1)'],
+        ['a destructured parameter', 'async ({ky}) => ky.get(1)'],
         [
-          'a destructured parameter with an inline type',
-          '({ky}: {ky: KyInstance})',
+          'a destructured parameter of a wrapped type',
+          'async ({ky}: Readonly<{ky: KyInstance}>) => ky.get(1)',
         ],
-        ['a destructured parameter typed by an interface', '({ky}: Context)'],
         [
-          'a renamed destructured parameter',
-          '({http: ky}: {http: KyInstance})',
+          'a contextually typed parameter',
+          'async ({ky}) => ky.get(1)',
+          ': Loader',
         ],
-      ].map(([binding, parameters]) => ({
+        ['a callback parameter', 'async () => withClient((ky) => ky.get(1))'],
+        [
+          'a local of an unrelated type',
+          'async () => {\n  const ky: Store = makeStore();\n  return ky.get(1);\n}',
+        ],
+        [
+          'a local of an inline import type',
+          "async () => {\n  let ky: typeof import('ky').default;\n  ky ??= await connect();\n  return ky.get(1);\n}",
+        ],
+      ].map(([binding, load, annotation = '']) => ({
         classification: 'emergent' as const,
         file: 'apps/web/app/utils/load.ts',
-        name: `classifies ${binding} named ky EMERGENT`,
+        name: `classifies a call on ${binding} named ky EMERGENT`,
         reasons: [/\(ky\)/],
         source:
           "import type {KyInstance} from 'ky';\n" +
-          'type Client = KyInstance;\n' +
-          'interface Context {\n  ky: Client;\n}\n' +
-          `export const load = async ${parameters} => ky.get('/x').json();\n`,
+          "import {connect, makeStore, withClient} from './http';\n" +
+          "import type {Client, Store} from './http';\n" +
+          'type Loader = (context: {ky: KyInstance}) => Promise<unknown>;\n' +
+          `export const load${annotation} = ${load};\n`,
       })),
       ...[
         [

@@ -48,6 +48,8 @@ Condition 3 is **whole-hook by design**: one emergent call routes the entire hoo
 
 No public (exported) async export wrapping real I/O: `fetch`, a Ky client call, or `setTimeout`-used-as-sleep. Condition 4 applies to every candidate file, so a separate async export doing I/O beside a hook classifies the file EMERGENT; the hook export itself is judged by its call surface under condition 3. The check sees only an `export` on the function's own declaration: one exported through `export {load}`, `export default load` or `export default async () => ...` is not seen.
 
+Any identifier spelled `ky` counts as a Ky client, whatever its type, origin or scope. Under another name, a client counts only when the same file imports it from `ky` or creates it from a client; one imported from another module is not seen.
+
 The **`setTimeout` reconciling principle**: `setTimeout` is STRICT when timing is the unit under test and fake timers make it deterministic; it is EMERGENT when it models real elapsed I/O. Any bare `setTimeout(...)` call in an async export the check sees counts as a sleep and is EMERGENT.
 
 ## Versioned DOM-API allowlist

@@ -158,6 +158,9 @@ jobs:
               # `code=false`, skips the Vitest step, and reports this required
               # check green having run the assertion zero times.
               - '.gaia/scripts/test-signals/**'
+              # src/classifier/classify-determinism.test.ts spawns the
+              # classifier in this directory, for the same reason.
+              - '.gaia/scripts/classifier/**'
               # The label registry, read from the repo root by suites that live
               # under `.gaia/cli/**`: `src/labels/__tests__/registry.test.ts`
               # pins the registry's entry count, and

@@ -184,7 +184,8 @@ _append() {
   case "$exit_status" in
     0) return 0 ;;
     75) _error "ledger lock timed out; nothing was written, rerun the command"; return 75 ;;
-    *) _error "could not write the usage ledger"; return 1 ;;
+    7) _error "could not append to the usage ledger; $target may end in a partly written row, check it before rerunning"; return 1 ;;
+    *) _error "could not set up the usage ledger; nothing was written"; return 1 ;;
   esac
 }
 
