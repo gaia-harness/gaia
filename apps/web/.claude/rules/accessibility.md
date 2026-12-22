@@ -25,6 +25,6 @@ paths:
 ## Fixing a violation
 
 - Fix it from axe's message, then re-run the story in both the `storybook` and `storybook-dark` projects.
-- When a role token's own value fails contrast, fix the value in `app/styles/theme.css`, not the class that uses it.
+- When a role token's own value fails contrast, the fix is the value in `app/styles/theme.css`, not the class that uses it. Ask before changing it.
 - When it comes from a vendored `components/ui/` file (`apps/web/.claude/rules/shadcn-ui.md`), report it upstream and work around it where the control is used.
 - The story check does not cover landmarks or the page heading. The page story's landmark check does: `.claude/doctrine/testing.md` (`## Components, pages and stories`).
