@@ -483,7 +483,6 @@
     "apps/web/.claude/rules/state-pattern.md": "owned",
     "apps/web/.claude/rules/storybook.md": "owned",
     "apps/web/.claude/settings.overlay.json": "shared",
-    "apps/web/.claude/skills/a11y-fixes/SKILL.md": "owned",
     "apps/web/.claude/skills/gaia-react-perf/references/measure-only.md": "owned",
     "apps/web/.claude/skills/gaia-react-perf/SKILL.md": "owned",
     "apps/web/.claude/skills/new-component/SKILL.md": "owned",
@@ -509,6 +508,7 @@
     "apps/web/.gitignore": "owned",
     "apps/web/.lintstagedrc.json": "owned",
     "apps/web/.playwright/a11y.ts": "owned",
+    "apps/web/.playwright/e2e/a11y-error-message.spec.ts": "owned",
     "apps/web/.playwright/e2e/a11y-scan-settles.spec.ts": "owned",
     "apps/web/.playwright/e2e/csp-header.spec.ts": "owned",
     "apps/web/.playwright/e2e/home-a11y.spec.ts": "owned",
@@ -858,7 +858,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-22T14:52:56.474Z",
+  "generated": "2026-12-22T15:05:13.395Z",
   "regions": [],
   "version": "2.3.1"
 }

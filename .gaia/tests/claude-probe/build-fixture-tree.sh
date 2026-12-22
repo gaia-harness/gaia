@@ -45,7 +45,7 @@ OUT_DIRECTORY="$(cd "$OUT_DIRECTORY" && pwd -P)"
 # frontend-only set). Each lives at apps/web/.claude/<unit> in the source tree.
 frontend_only_units() {
   local unit
-  for unit in a11y-fixes gaia-react-perf new-component new-hook new-route \
+  for unit in gaia-react-perf new-component new-hook new-route \
     new-service playwright-cli react-code skeleton-loaders typescript; do
     printf '.claude/skills/%s/\n' "$unit"
   done

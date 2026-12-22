@@ -4,10 +4,36 @@ import {AXE_WCAG_TAGS} from '../test/axe-tags';
 
 const SEVERITY_FAIL = new Set(['critical', 'serious']);
 
+// One color token can fail on many elements, so the message lists a few; the
+// attachment holds them all.
+const LISTED_ELEMENTS_MAX = 5;
+
+type Violation = Awaited<
+  ReturnType<AxeBuilder['analyze']>
+>['violations'][number];
+
+const describeViolation = ({help, id, impact, nodes}: Violation): string => {
+  const elements = nodes
+    .slice(0, LISTED_ELEMENTS_MAX)
+    .map(({failureSummary, target}) =>
+      `${target.flat().join(' ')}\n${failureSummary ?? ''}`.trim()
+    );
+  const unlistedCount = nodes.length - elements.length;
+
+  return [
+    `${id} (${impact}): ${help}`,
+    ...elements,
+    ...(unlistedCount > 0 ?
+      [`and ${unlistedCount} more, listed in the axe-violations attachment`]
+    : []),
+  ].join('\n\n');
+};
+
 /**
  * Scans the current page with axe and asserts no critical/serious
  * violations. Moderate/minor violations are attached to the test info
- * and surfaced via console.warn.
+ * and surfaced via console.warn. The thrown error names each failing element
+ * and how to fix it.
  *
  * Waits up to 10 seconds for every finite `document.getAnimations()` entry
  * (transitions included) to finish before scanning.
@@ -84,9 +110,9 @@ export const expectNoSeriousA11yViolations = async (
     });
 
     throw new Error(
-      `Found ${blocking.length} blocking a11y violations: ${blocking
-        .map((violation) => `${violation.id} (${violation.impact})`)
-        .join(', ')}`
+      `Found ${blocking.length} blocking a11y violations\n\n${blocking
+        .map((violation) => describeViolation(violation))
+        .join('\n\n')}`
     );
   }
 };

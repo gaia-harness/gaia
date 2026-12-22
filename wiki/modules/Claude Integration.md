@@ -4,7 +4,7 @@ path: .claude/
 status: active
 purpose: Claude Code integration, commands, rules, hooks, agents, skills
 created: 2026-04-20
-updated: 2026-12-10
+updated: 2026-12-23
 tags: [module, claude, hooks]
 ---
 
@@ -79,7 +79,7 @@ The pre-merge audit is `gaia audit run` ([[Audit Driver]]), run before a PR merg
 
 `.claude/skills/` holds workflow and context-triggered skills, and `apps/web/.claude/skills/` holds the scaffolders; see [[Claude Skills]] for the full grouped table, or list the folder directly for the current inventory.
 
-Workflow and scaffolder skills are user-invoked. Context-triggered skills activate automatically when their `description:` matches the user's intent (`a11y-fixes` resolves axe-core accessibility violations from Vitest / Playwright).
+Workflow and scaffolder skills are user-invoked. Context-triggered skills activate automatically when their `description:` matches the user's intent (`skeleton-loaders` when a task adds a loading state).
 
 ## settings.json
 
