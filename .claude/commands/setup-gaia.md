@@ -4,7 +4,7 @@ description: Runs the single post-init onboarding. Detects the situation and run
 disable-model-invocation: true
 ---
 
-Set up this machine, the GitHub repository and the team settings, doing only what this clone still owes. Any developer may run it at any time. A plain run with every decision recorded changes nothing, except that the label sync repairs GAIA's labels and an admin's run registers a missing `GAIA-Audit` check.
+Set up this machine, the GitHub repository and the team settings, doing only what this clone still owes. Any developer may run it at any time. A plain run with every decision recorded changes nothing, except that the label sync repairs GAIA's labels and an admin's run registers a missing `GAIA-Audit` check and decides again the `not-applicable` records made while the origin read as another host.
 
 Values in capitals (`OWNER`, `MAY_RECORD_PROJECT`) are yours to remember. Each Bash call is a new shell, so declare the ones a block uses in the same call. `<owner>`, `<repo>` and `<default-branch>` stand for the same values.
 

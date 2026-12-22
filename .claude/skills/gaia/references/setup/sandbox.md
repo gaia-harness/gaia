@@ -81,7 +81,7 @@ DOCKER_PRESENT=false; command -v docker >/dev/null 2>&1 && DOCKER_PRESENT=true
 
 When it fails, show the error and say what state the sandbox is in:
 
-- The output holds `sandbox_applied`: only the record failed. Say the sandbox is on, and that the next `/setup-gaia` records it.
+- The output holds `sandbox_applied`: only the record failed. Say the sandbox is on, and, when `sandbox` is owed, that the next `/setup-gaia` records it.
 - Otherwise, Read `.claude/settings.local.json` with the Read tool, not another Bash call. When it holds `sandbox.enabled: true` from an earlier run, say the sandbox is still on with its earlier settings; else say it is off. Name `/setup-gaia --reconfigure` as the way to try again.
 
 ## Default off

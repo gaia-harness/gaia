@@ -35,6 +35,8 @@ These CLI commands write the file, each creating it (with `version` set) when it
 
 A writer merges into the raw file, so a key or a `setup_decisions` entry it does not know survives, and writes atomically.
 
+One write is not a CLI command: `/setup-gaia` removes stale `not-applicable` entries from `setup_decisions` with the block in `.claude/skills/gaia/references/setup/setup-decisions.md` (`## Who records project decisions`).
+
 ## Readers
 
 The statusline refresher reads `fitness_commit_threshold` each time it recomputes the `/gaia-fitness` nudge. `/setup-gaia` reads the sandbox recommendation to decide whether a machine is asked about the sandbox. The isolation policy is also read at the start of work that cuts a branch or worktree. `gaia setup drift` reads `setup_decisions` to report the undecided setup features, and `/setup-gaia` uses that to route owed phases. The tests workflow reads `shellcheck` from the pull request's head.

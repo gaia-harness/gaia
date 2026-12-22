@@ -48,7 +48,8 @@ if [ -n "$DEFAULT_BRANCH" ] && [ "$CURRENT_BRANCH" = "$DEFAULT_BRANCH" ]; then
   fi
 fi
 # `github-repository` is recorded `not-applicable` only for an origin read as
-# another host, as an SSH alias for GitHub once was, so drop those records.
+# another host. On GitHub that record is stale, so drop every `not-applicable`
+# one: each id is then owed and decided again.
 if [ "$MAY_RECORD_PROJECT" = admin ] && jq -e '.setup_decisions["github-repository"] == "not-applicable"' .gaia/project.json >/dev/null 2>&1; then
   jq '.setup_decisions |= with_entries(select(.value != "not-applicable"))' .gaia/project.json >.gaia/project.json.tmp \
     && mv .gaia/project.json.tmp .gaia/project.json
