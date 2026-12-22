@@ -259,6 +259,21 @@ Delete the `...lint.i18n,` line. With no i18next the bundle's `i18n` block repor
 
 Its `t(message)` takes a dynamic key, and it imports the language file Section C deletes. Delete both i18n imports (`useTranslation`, `~/languages/en/errors`) and the `useTranslation` call, then copy the `validation` block from `apps/web/app/languages/en/errors.ts` into a local `VALIDATION_MESSAGES` constant typed `Record<string, string>`, and render each error as `{message: VALIDATION_MESSAGES[message] ?? message}`. Delete `ValidationKey` and `isValidationKey`. Then reword that component's docblock, `apps/web/.claude/skills/react-code/references/conform-forms.md` and `wiki/modules/Form Components.md`, where a schema message is a key in `errors.validation` that `ConformFieldError` translates: it becomes a key in `VALIDATION_MESSAGES`.
 
+### B7. Files that import a module Section C deletes
+
+Find what is left, in the app and in its tests:
+
+```bash
+grep -rnE "~/(languages|i18n|middleware/i18next|sessions\.server/language)\b" apps/web/app apps/web/test
+```
+
+Outside the files Section C deletes, edit every match until the grep prints none:
+
+- `apps/web/app/routes/_public._index.tsx`: delete the loader, which only translates the title and description, and the `getInstance` import, then write both strings into the `<title>` and `<meta>` elements.
+- `apps/web/app/pages/index/tests/page.stories.tsx`: delete both language imports and the language-select check with its comments (`languageSelect`, `languageCount` and the `if`/`else`), and replace each `common.*` reference with the string it names.
+- `apps/web/test/root-toast.server.test.ts`: delete the `i18nextMiddleware` import and call `loader(args)` directly, so `runRootLoader` ends with `return loader(args);`.
+- Any other test: delete it when it tests only the i18n setup, otherwise replace what it imports with the literal it names.
+
 ---
 
 ## Section C, Delete files
