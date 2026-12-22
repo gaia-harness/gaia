@@ -39306,16 +39306,16 @@ var largestModel = (call, weights) => weights.reduce(
   (best, entry) => best === void 0 || entry[1] > best[1] ? entry : best,
   void 0
 )?.[0] ?? call.model;
-var cliPriced = (call) => ({
-  costUsd: call.cliCostUsd,
-  model: largestModel(
+var cliPriced = (call, pricedPart) => {
+  const model = largestModel(
     call,
-    Object.entries(call.usageByModel).map(([model, buckets]) => [
-      model,
+    Object.entries(call.usageByModel).map(([name, buckets]) => [
+      name,
       tokenTotal(buckets)
     ])
-  )
-});
+  );
+  return call.cliCostUsd > 0 ? { costUsd: call.cliCostUsd, model } : { costUsd: pricedPart, isMinimum: true, model };
+};
 var priceCalls = (context, calls, date5) => {
   const { effects, machineryRoot, mainRoot, root } = context;
   const rows = calls.flatMap(
@@ -39337,7 +39337,7 @@ var priceCalls = (context, calls, date5) => {
   });
   const answer = pricedRowsSchema.safeParse(parseJson(priced.stdout));
   if (!answer.success || answer.data.length !== rows.length) {
-    return calls.map((call) => cliPriced(call));
+    return calls.map((call) => cliPriced(call, 0));
   }
   let next = 0;
   return calls.map((call) => {
@@ -39345,9 +39345,8 @@ var priceCalls = (context, calls, date5) => {
     const pricedRows = answer.data.slice(next, next + models.length);
     next += models.length;
     const costUsd = pricedRows.reduce((sum, row) => sum + row.dollars, 0);
-    if (models.some((model) => !model.startsWith("claude-")) || pricedRows.some((row) => row.unpriced.length > 0)) {
-      const fallback = cliPriced(call);
-      return fallback.costUsd > 0 ? fallback : { ...fallback, costUsd, isMinimum: true };
+    if (models.length === 0 || models.some((model) => !model.startsWith("claude-")) || pricedRows.some((row) => row.unpriced.length > 0)) {
+      return cliPriced(call, costUsd);
     }
     return {
       costUsd,

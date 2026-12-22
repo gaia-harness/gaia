@@ -147,7 +147,7 @@ export type Leftover = LeftoverEntry;
 
 /** One supervised model call: priced into the run's cost and logged as a `model-call` event. */
 export type ModelCallRecord = {
-  /** The CLI's own figure, kept beside the ledger-priced one. */
+  /** The CLI's own figure, kept beside the ledger-priced one; 0 when it gave none. */
   cliCostUsd: number;
   exitCode: number;
   kind: string;
