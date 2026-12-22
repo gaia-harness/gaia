@@ -89,7 +89,8 @@ hunk_lines() {
 # A wrapped assertion opens with a bare `expect(` that many share, so its line
 # can match one removed with another assertion. The matcher therefore counts only
 # with its own opening line, the nearest one above it in the hunk, and that line
-# hides no removed one: a removed line it matched is lost again.
+# hides no removed one: a removed line it matched is lost again. An assertion is
+# new when any of its lines is. Returns non-zero when the comparison fails.
 forgive_replaced_assertions() {
   mask_literals <"$TEMPORARY_DIRECTORY/added-lines" >"$TEMPORARY_DIRECTORY/added-masked"
   mask_literals <"$TEMPORARY_DIRECTORY/removed-lines" >"$TEMPORARY_DIRECTORY/removed-masked"
@@ -105,8 +106,9 @@ forgive_replaced_assertions() {
     FILENAME ~ /\/added-by-hunk$/ {
       if ($1 != hunk) { hunk = $1; opener = "" }
       if (text ~ /^(\/\/|\/?\*)/) next
-      if (text ~ /(^|[^A-Za-z0-9_])expect(\.[A-Za-z]+)*[[:space:]]*\(/) opener = text
-      if (opener == "" || text !~ ENVIRON["ABSENCE"] || gained[text] <= 0) next
+      if (text ~ /(^|[^A-Za-z0-9_])expect(\.[A-Za-z]+)*[[:space:]]*\(/) { opener = text; is_new = 0 }
+      if (gained[text] > 0) is_new = 1
+      if (opener == "" || text !~ ENVIRON["ABSENCE"] || !is_new) next
       if (gained[opener] > 0) gained[opener]--
       else lost[opener]++
       credit[kind(hunk, opener)]++
@@ -115,9 +117,9 @@ forgive_replaced_assertions() {
     text ~ /expect/ && lost[text] > 0 && credit[kind($1, text)] > 0 { lost[text]--; credit[kind($1, text)]-- }
     function kind(in_hunk, line) { return in_hunk (line ~ ENVIRON["DECLARATION"] ? " declaration" : " assertion") }
     END { for (text in lost) while (lost[text]-- > 0) print text }
-  ' "$TEMPORARY_DIRECTORY/test-gained" "$TEMPORARY_DIRECTORY/test-lost" "$TEMPORARY_DIRECTORY/added-by-hunk" "$TEMPORARY_DIRECTORY/removed-by-hunk" |
-    LC_ALL=C sort >"$TEMPORARY_DIRECTORY/test-kept"
-  mv "$TEMPORARY_DIRECTORY/test-kept" "$TEMPORARY_DIRECTORY/test-lost"
+  ' "$TEMPORARY_DIRECTORY/test-gained" "$TEMPORARY_DIRECTORY/test-lost" "$TEMPORARY_DIRECTORY/added-by-hunk" "$TEMPORARY_DIRECTORY/removed-by-hunk" >"$TEMPORARY_DIRECTORY/test-kept" &&
+    LC_ALL=C sort -o "$TEMPORARY_DIRECTORY/test-kept" "$TEMPORARY_DIRECTORY/test-kept" &&
+    mv "$TEMPORARY_DIRECTORY/test-kept" "$TEMPORARY_DIRECTORY/test-lost"
 }
 
 # refuse_lost_tests <from> <to> <named-text-file> <exempt-paths-file>: compares
@@ -127,7 +129,8 @@ forgive_replaced_assertions() {
 # A removed line counts when its masked text is not added back in the same file,
 # and an added marker line when its masked text was not removed from it, each
 # compared as a multiset: one line makes up for one line, never more. With
-# MAY_REPLACE_IN_STORIES set, a story's replaced expect lines are then forgiven.
+# MAY_REPLACE_IN_STORIES set, forgive_replaced_assertions then adjusts a story's
+# lost lines.
 refuse_lost_tests() {
   local from="$1" to="$2" named_file="$3" exempt_file="$4"
   local status file_path disable_pattern
@@ -160,7 +163,9 @@ refuse_lost_tests() {
     LC_ALL=C comm -23 "$TEMPORARY_DIRECTORY/test-removed" "$TEMPORARY_DIRECTORY/test-added" >"$TEMPORARY_DIRECTORY/test-lost"
     if [ -n "$MAY_REPLACE_IN_STORIES" ]; then
       case "$file_path" in
-        *.stories.[jt]s | *.stories.[jt]sx) forgive_replaced_assertions ;;
+        *.stories.[jt]s | *.stories.[jt]sx)
+          forgive_replaced_assertions || add_error bad-input "cannot compare the assertions of $file_path"
+          ;;
       esac
     fi
     add_line_errors assertion-removed "$file_path" "$TEMPORARY_DIRECTORY/test-lost"

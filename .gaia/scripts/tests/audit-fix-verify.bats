@@ -1297,9 +1297,25 @@ refused|one line by wrapped, a one-line one deleted beside it|ada total note|-ad
 refused|one line by wrapped, a wrapped one deleted beside it|ada Total note|-ada note
 refused|one line by wrapped, a wrapped one deleted elsewhere|ada note note Total|-ada note note
 refused|a new wrapped one, a wrapped one deleted elsewhere|note note ada Total|-hint note note ada
+refused|a new wrapped one, a wrapped one of absence deleted elsewhere|-hint note note ada|note note ada -total
 refused|two one-line by wrapped, a wrapped one deleted elsewhere|ada total note note Hint|-ada -total note note
 refused|wrapped by wrapped, a one-line one deleted beside it, a wrapped one added elsewhere|note note Ada total|Hint note note -ada
 ROWS
+}
+
+# bats test_tags=protected
+@test "writer delta: a comparison that fails refuses the edit" {
+  mkdir -p "$BATS_TEST_TMPDIR/awk-bin"
+  cat >"$BATS_TEST_TMPDIR/awk-bin/awk" <<SH
+#!/bin/sh
+case "\$*" in */test-gained*) exit 2 ;; esac
+exec "$(command -v awk)" "\$@"
+SH
+  chmod +x "$BATS_TEST_TMPDIR/awk-bin/awk"
+  export PATH="$BATS_TEST_TMPDIR/awk-bin:$PATH"
+  sibling_check index.stories.tsx "$ABSENT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"bad-input: cannot compare the assertions of app/index.stories.tsx"* ]] || return 1
 }
 
 @test "writer delta: a git config that joins nearby hunks does not widen what is made up for" {
