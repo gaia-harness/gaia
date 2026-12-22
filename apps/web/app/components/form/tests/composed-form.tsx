@@ -99,13 +99,13 @@ type ComposedFormProps = {
 
 export const ComposedForm = ({disabled = false}: ComposedFormProps) => {
   const {t} = useTranslation('common');
-  const actionData = useActionData<{result: SubmissionResult}>();
+  const actionData = useActionData<SubmissionResult>();
   const navigation = useNavigation();
   const isSubmitting = navigation.state === 'submitting';
 
   const [form, fields] = useForm({
     constraint: getZodConstraint(composedFormSchema),
-    lastResult: actionData?.result,
+    lastResult: actionData,
     onValidate: ({formData}) =>
       parseWithZod(formData, {schema: composedFormSchema}),
     shouldRevalidate: 'onInput',

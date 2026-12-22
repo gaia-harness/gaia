@@ -11,6 +11,7 @@ type StoryArgs = ComponentProps<typeof ComposedForm> & {
   holdAction?: () => Promise<void>;
   isActionHeld?: boolean;
   onSubmit: (entries: PostedEntries) => void;
+  serverEmailError?: string;
 };
 
 // The form posts to its own route, so the story observes the submission through
@@ -20,7 +21,8 @@ const meta = preview.type<{args: StoryArgs}>().meta({
   component: ComposedForm,
   decorators: [
     stubs.reactRouter(({args}) => {
-      const {holdAction, isActionHeld, onSubmit} = args as StoryArgs;
+      const {holdAction, isActionHeld, onSubmit, serverEmailError} =
+        args as StoryArgs;
 
       return {
         action: async ({request}) => {
@@ -40,11 +42,15 @@ const meta = preview.type<{args: StoryArgs}>().meta({
           // play lets the action settle.
           await holdAction?.();
 
-          return {
-            result: parseWithZod(formData, {
-              schema: composedFormSchema,
-            }).reply(),
-          };
+          const submission = parseWithZod(formData, {
+            schema: composedFormSchema,
+          });
+
+          return submission.reply(
+            serverEmailError ?
+              {fieldErrors: {email: [serverEmailError]}}
+            : undefined
+          );
         },
       };
     }),
@@ -292,6 +298,30 @@ FilledSubmit.test('posts every filled entry', async ({args}) => {
     ]);
   });
 });
+
+export const ServerError = meta.story({
+  args: {serverEmailError: 'That email is already taken'},
+  play: async ({canvas, userEvent}) => {
+    await userEvent.type(canvas.getByRole('textbox', {name: 'Name'}), 'Ada');
+    await userEvent.click(canvas.getByText('Blue'));
+    await userEvent.click(canvas.getByText('Medium'));
+    await userEvent.click(canvas.getByRole('button', {name: 'Submit'}));
+    await canvas.findByRole('alert');
+    await waitForSettledOpacity(
+      await canvas.findByRole('button', {name: 'Submit'}),
+      '1'
+    );
+  },
+});
+
+ServerError.test(
+  'shows an error only the server knows on its field',
+  async ({canvas}) => {
+    await expect(
+      canvas.getByRole('textbox', {name: 'Email'})
+    ).toHaveAccessibleDescription('That email is already taken');
+  }
+);
 
 export const SubmittingState = meta.story({
   args: {isActionHeld: true},
