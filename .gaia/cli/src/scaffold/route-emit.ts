@@ -7,6 +7,7 @@ import {
   buildDataRouteVars,
   buildFallbackVars,
   buildLoaderDataVars,
+  hasFallback,
   resolveDataRouteNames,
 } from './route-data.js';
 import type {DataRouteContext, DataRouteNames} from './route-data.js';
@@ -202,9 +203,8 @@ export const emitDataRouteFiles = (
             vars: buildLoaderDataVars(context),
           },
         ]),
-      ...(data === 'server' ?
-        []
-      : [
+      ...(hasFallback(context) ?
+        [
           {
             absPath: path.join(fallbackDir, 'index.tsx'),
             template: 'hydrate-fallback.tsx.tmpl',
@@ -218,7 +218,8 @@ export const emitDataRouteFiles = (
             template: 'hydrate-fallback.stories.tsx.tmpl',
             vars: buildFallbackVars(context),
           },
-        ]),
+        ]
+      : []),
       {
         absPath: path.join(pageDir, 'tests', 'page.stories.tsx'),
         template: 'page.data.stories.tsx.tmpl',

@@ -10,6 +10,7 @@ import {
   destructure,
   fieldLabel,
   fitOnLine,
+  hasFallback,
   humanize,
   isList,
   linkLabelField,
@@ -59,9 +60,6 @@ const sample = (field: ServiceField, phase: 'record' | 'submitted'): Sample =>
 
 const idSample = (field: ServiceField): Sample =>
   field.kind === 'number' ? plainSample(1) : textSample('1');
-
-const hasFallback = (context: DataRouteContext): boolean =>
-  context.flags.data !== 'server';
 
 const routeExportNames = (context: DataRouteContext): string[] => {
   const {action, data} = context.flags;

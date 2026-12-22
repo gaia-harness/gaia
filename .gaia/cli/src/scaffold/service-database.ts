@@ -5,6 +5,14 @@ import type {DerivedNames} from './service-names.js';
 /** A planned edit to a mock barrel; `next` is `undefined` when nothing changes. */
 export type BarrelPlan = {next: string | undefined; path: string};
 
+/** The entries of a comma-separated list, with blank ones dropped. */
+export const splitEntries = (list: string): string[] =>
+  list.split(',').flatMap((token) => {
+    const trimmed = token.trim();
+
+    return trimmed.length > 0 ? [trimmed] : [];
+  });
+
 // Database barrel insert
 
 const insertImportAlphabetically = (
@@ -93,11 +101,7 @@ const insertResetCallAlphabetically = (
     return source.replace(pattern, `Promise.all([${newCall}])`);
   }
 
-  const calls = inner.split(',').flatMap((token) => {
-    const trimmed = token.trim();
-
-    return trimmed.length > 0 ? [trimmed] : [];
-  });
+  const calls = splitEntries(inner);
 
   if (calls.includes(newCall)) return source;
   calls.push(newCall);
@@ -129,11 +133,7 @@ const insertCollectionExportAlphabetically = (
 
   if (rawInner === undefined) return source;
   const inner = rawInner.trim();
-  const collections = inner.split(',').flatMap((token) => {
-    const trimmed = token.trim();
-
-    return trimmed.length > 0 ? [trimmed] : [];
-  });
+  const collections = splitEntries(inner);
 
   if (collections.includes(derived.plural)) return source;
   collections.push(derived.plural);

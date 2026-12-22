@@ -66,8 +66,8 @@ export const MatchesFallback = meta.story({
 
 MatchesFallback.test('the fallback has the page layout', async ({canvas}) => {
   const main = await canvas.findByRole('main');
-{{#isList}}  // One row, because the number of rows is unknown until they load.
-  const [row, placeholderRow] = main.querySelectorAll('li');
+{{#isList}}  // One row each, because the number of rows is unknown until they load.
+  const [row, placeholderRow] = main.querySelectorAll('li:first-child');
 
   await expect(layoutOf(placeholderRow)[0]).toBe(layoutOf(row)[0]);
 {{/isList}}{{#isDetail}}  const [content, skeleton] = main.querySelectorAll('dl');

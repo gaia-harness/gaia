@@ -7,7 +7,10 @@ export const layoutOf = (root: Element): string[] => {
 
   return [root, ...root.querySelectorAll(COMPARED)].map((element) => {
     const box = element.getBoundingClientRect();
+    // A skeleton stands in for an image or an icon with a `div`.
+    const tag =
+      element.matches('img, svg') ? 'div' : element.tagName.toLowerCase();
 
-    return `<${element.tagName.toLowerCase()}> top ${Math.round(box.top - top)} height ${Math.round(box.height)}`;
+    return `<${tag}> top ${Math.round(box.top - top)} height ${Math.round(box.height)}`;
   });
 };

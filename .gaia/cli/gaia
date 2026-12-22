@@ -56328,6 +56328,7 @@ var toLiteral = (value) => {
 var sortNames = (names) => names.toSorted((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
 var serviceImportPath = (context) => `~/services/${context.binding.layer}/${context.binding.name}`;
 var isList = (context) => context.flags.shape === "list";
+var hasFallback = (context) => context.flags.data !== "server";
 var fieldLabel = (field2) => humanize(field2.name);
 var linkLabelField = (context) => context.binding.inputFields.find(
   (field2) => field2.kind !== "boolean" && field2.kind !== "number" && !field2.nullish
@@ -56384,9 +56385,7 @@ var routeImportLines = (context) => {
       "import {redirect} from 'react-router';",
       "import {parseWithZod} from '@conform-to/zod/v4';"
     ] : [],
-    ...data === "server" ? [] : [
-      `import ${context.names.fallbackName} from '${pages}/hydrate-fallback';`
-    ],
+    ...hasFallback(context) ? [`import ${context.names.fallbackName} from '${pages}/hydrate-fallback';`] : [],
     `import ${context.names.pageName} from '${pages}/page';`,
     ...dataImports,
     ...needsRouteType ? [`import type {Route} from './+types/${context.names.routeFile}';`] : []
@@ -56526,13 +56525,16 @@ var itemVariable = (context) => {
   const { plural: plural3, singular } = context.binding.derived;
   return singular === plural3 ? "entry" : singular;
 };
+var LIST_CLASS_NAME = "flex flex-col gap-2";
+var DETAIL_CLASS_NAME = "flex flex-col gap-1";
+var TERM_TAG = '<dt className="font-semibold">';
 var listMarkup = (context) => {
   const item = itemVariable(context);
   const { plural: plural3 } = context.binding.derived;
   const label = linkLabelField(context).name;
   const href = `{\`/${context.slug}/\${${item}.id}\`}`;
   return block2(
-    '        <ul className="flex flex-col gap-2">',
+    `        <ul className="${LIST_CLASS_NAME}">`,
     `          {${plural3}.map((${item}) => (`,
     `            <li key={${item}.id}>`,
     `              <Link className="underline" to=${href}>`,
@@ -56553,11 +56555,14 @@ var detailMarkup = (context, text) => {
   const rows = context.binding.inputFields.map(
     (field2) => element(
       10,
-      '<dt className="font-semibold">',
+      TERM_TAG,
       text.child(`fields.${field2.name}`, fieldLabel(field2))
     ) + element(10, "<dd>", detailValue(item, field2))
   );
-  return `${block2('        <dl className="flex flex-col gap-1">')}${rows.join("")}${block2("        </dl>")}`;
+  return block2(
+    `        <dl className="${DETAIL_CLASS_NAME}">`,
+    `${rows.join("")}        </dl>`
+  );
 };
 var SKELETON_ROW_COUNT = 3;
 var skeletonMarkup = (context) => {
@@ -56566,19 +56571,26 @@ var skeletonMarkup = (context) => {
   const pad = indent(depth);
   const text = textHelpers(i18n);
   const placeholder = "{PLACEHOLDER_TEXT}";
-  const [tag, gap] = isList(context) ? ["ul", "gap-2"] : ["dl", "gap-1"];
-  const rows = isList(context) ? Array.from(
-    { length: SKELETON_ROW_COUNT },
-    () => barElement(depth + 2, "<li>", placeholder)
-  ) : context.binding.inputFields.map(
-    (field2) => barElement(
-      depth + 2,
-      '<dt className="font-semibold">',
-      text.child(`fields.${field2.name}`, fieldLabel(field2))
-    ) + barElement(depth + 2, "<dd>", placeholder)
-  );
+  const { className, rows, tag } = isList(context) ? {
+    className: LIST_CLASS_NAME,
+    rows: Array.from(
+      { length: SKELETON_ROW_COUNT },
+      () => barElement(depth + 2, "<li>", placeholder)
+    ),
+    tag: "ul"
+  } : {
+    className: DETAIL_CLASS_NAME,
+    rows: context.binding.inputFields.map(
+      (field2) => barElement(
+        depth + 2,
+        TERM_TAG,
+        text.child(`fields.${field2.name}`, fieldLabel(field2))
+      ) + barElement(depth + 2, "<dd>", placeholder)
+    ),
+    tag: "dl"
+  };
   return block2(
-    `${pad}<${tag} aria-hidden={true} className="flex flex-col ${gap}" inert={true}>`,
+    `${pad}<${tag} aria-hidden={true} className="${className}" inert={true}>`,
     `${rows.join("")}${pad}</${tag}>`
   );
 };
@@ -56689,7 +56701,6 @@ var SAMPLE_BUILDERS = {
 };
 var sample = (field2, phase) => SAMPLE_BUILDERS[field2.kind](field2, phase === "record");
 var idSample = (field2) => field2.kind === "number" ? plainSample(1) : textSample("1");
-var hasFallback = (context) => context.flags.data !== "server";
 var routeExportNames = (context) => {
   const { action, data } = context.flags;
   const { action: actionName, loader: loaderName } = dataExportNames(data);
@@ -57073,7 +57084,7 @@ var emitDataRouteFiles = (args) => {
           vars: buildLoaderDataVars(context)
         }
       ],
-      ...data === "server" ? [] : [
+      ...hasFallback(context) ? [
         {
           absPath: path138.join(fallbackDir, "index.tsx"),
           template: "hydrate-fallback.tsx.tmpl",
@@ -57087,7 +57098,7 @@ var emitDataRouteFiles = (args) => {
           template: "hydrate-fallback.stories.tsx.tmpl",
           vars: buildFallbackVars(context)
         }
-      ],
+      ] : [],
       {
         absPath: path138.join(pageDir, "tests", "page.stories.tsx"),
         template: "page.data.stories.tsx.tmpl",
@@ -57679,6 +57690,10 @@ var printHelp = () => {
 // src/scaffold/service-database.ts
 import { existsSync as existsSync40, readFileSync as readFileSync57 } from "node:fs";
 import path140 from "node:path";
+var splitEntries = (list) => list.split(",").flatMap((token) => {
+  const trimmed = token.trim();
+  return trimmed.length > 0 ? [trimmed] : [];
+});
 var insertImportAlphabetically = (source, importLine) => {
   const lines2 = source.split("\n");
   const importPattern = /^import\s.*from\s+'\.\/[^']+\/data';$/u;
@@ -57732,10 +57747,7 @@ var insertResetCallAlphabetically = (source, derived2) => {
   if (inner.length === 0) {
     return source.replace(pattern2, `Promise.all([${newCall}])`);
   }
-  const calls = inner.split(",").flatMap((token) => {
-    const trimmed = token.trim();
-    return trimmed.length > 0 ? [trimmed] : [];
-  });
+  const calls = splitEntries(inner);
   if (calls.includes(newCall)) return source;
   calls.push(newCall);
   calls.sort((leftCall, rightCall) => leftCall.localeCompare(rightCall));
@@ -57753,10 +57765,7 @@ var insertCollectionExportAlphabetically = (source, derived2) => {
   const [, rawInner] = match;
   if (rawInner === void 0) return source;
   const inner = rawInner.trim();
-  const collections = inner.split(",").flatMap((token) => {
-    const trimmed = token.trim();
-    return trimmed.length > 0 ? [trimmed] : [];
-  });
+  const collections = splitEntries(inner);
   if (collections.includes(derived2.plural)) return source;
   collections.push(derived2.plural);
   collections.sort(
@@ -57821,10 +57830,7 @@ var insertSpread = (source, spread) => {
   const match = HANDLERS_ARRAY.exec(source);
   if (match === null) return void 0;
   const [whole, head = "", inner = ""] = match;
-  const entries = inner.split(",").flatMap((token) => {
-    const trimmed = token.trim();
-    return trimmed.length > 0 ? [trimmed] : [];
-  });
+  const entries = splitEntries(inner);
   const next = entries.findIndex((entry) => spread.localeCompare(entry) < 0);
   const updated = entries.toSpliced(
     next === -1 ? entries.length : next,
@@ -57834,13 +57840,16 @@ var insertSpread = (source, spread) => {
   return source.replace(whole, () => `${head}${updated.join(", ")}]`);
 };
 var importedName = (source, specifier) => new RegExp(
-  String.raw`^import\s+([\w$]+)\s+from\s+['"]${specifier}['"]`,
+  String.raw`^import\s+([\w$]+)\s+from\s+['"]${escapeRegExp(specifier)}['"]`,
   "mu"
 ).exec(source)?.[1];
 var isNameTaken = (source, name) => new RegExp(
   String.raw`^import\s[^'"]*\b${name}\b[^'"]*['"]|\b(?:const|let|var|function)\s+${name}\b`,
   "mu"
 ).test(source);
+var editError = (cause, shownName, specifier) => new Error(
+  `test/mocks/index.ts could not be edited: ${cause}. Register the handlers by hand with \`import ${shownName} from '${specifier}';\` and \`...${shownName}\` in the array, then run this command again.`
+);
 var planHandlerList = (repoRoot, derived2) => {
   const handlersPath = path141.join(repoRoot, "test", "mocks", "index.ts");
   if (!existsSync41(handlersPath)) return void 0;
@@ -57848,16 +57857,25 @@ var planHandlerList = (repoRoot, derived2) => {
   const specifier = `./${derived2.name}`;
   const existingName = importedName(raw, specifier);
   const spread = `...${existingName ?? derived2.plural}`;
-  if (existingName !== void 0 && new RegExp(String.raw`\.\.\.${existingName}\b`, "u").test(raw)) {
+  if (existingName !== void 0 && new RegExp(
+    String.raw`\.\.\.${escapeRegExp(existingName)}(?![\w$])`,
+    "u"
+  ).test(raw)) {
     return { next: void 0, path: handlersPath };
   }
-  const isTaken = existingName === void 0 && isNameTaken(raw, derived2.plural);
-  const withSpread = isTaken ? void 0 : insertSpread(raw, spread);
+  if (existingName === void 0 && isNameTaken(raw, derived2.plural)) {
+    throw editError(
+      `the name ${derived2.plural} is already in use there`,
+      "<another name>",
+      specifier
+    );
+  }
+  const withSpread = insertSpread(raw, spread);
   if (withSpread === void 0) {
-    const cause = isTaken ? `the name ${derived2.plural} is already in use there` : "it has no `handlers` array of plain names to extend";
-    const shownName = isTaken ? "<another name>" : derived2.plural;
-    throw new Error(
-      `test/mocks/index.ts could not be edited: ${cause}. Register the handlers by hand with \`import ${shownName} from '${specifier}';\` and \`...${shownName}\` in the array, then run this command again.`
+    throw editError(
+      "it has no `handlers` array of plain names to extend",
+      derived2.plural,
+      specifier
     );
   }
   return {

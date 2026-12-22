@@ -1,5 +1,7 @@
 import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
+import {escapeRegExp} from '../util/escape-regexp.js';
+import {splitEntries} from './service-database.js';
 import type {BarrelPlan} from './service-database.js';
 import type {DerivedNames} from './service-names.js';
 
@@ -37,11 +39,7 @@ const insertSpread = (source: string, spread: string): string | undefined => {
 
   if (match === null) return undefined;
   const [whole, head = '', inner = ''] = match;
-  const entries = inner.split(',').flatMap((token) => {
-    const trimmed = token.trim();
-
-    return trimmed.length > 0 ? [trimmed] : [];
-  });
+  const entries = splitEntries(inner);
   const next = entries.findIndex((entry) => spread.localeCompare(entry) < 0);
   const updated = entries.toSpliced(
     next === -1 ? entries.length : next,
@@ -55,7 +53,7 @@ const insertSpread = (source: string, spread: string): string | undefined => {
 /** The local name `source` already imports the service's handlers under. */
 const importedName = (source: string, specifier: string): string | undefined =>
   new RegExp(
-    String.raw`^import\s+([\w$]+)\s+from\s+['"]${specifier}['"]`,
+    String.raw`^import\s+([\w$]+)\s+from\s+['"]${escapeRegExp(specifier)}['"]`,
     'mu'
   ).exec(source)?.[1];
 
@@ -64,6 +62,17 @@ const isNameTaken = (source: string, name: string): boolean =>
     String.raw`^import\s[^'"]*\b${name}\b[^'"]*['"]|\b(?:const|let|var|function)\s+${name}\b`,
     'mu'
   ).test(source);
+
+const editError = (
+  cause: string,
+  shownName: string,
+  specifier: string
+): Error =>
+  new Error(
+    `test/mocks/index.ts could not be edited: ${cause}. Register the ` +
+      `handlers by hand with \`import ${shownName} from '${specifier}';\` ` +
+      `and \`...${shownName}\` in the array, then run this command again.`
+  );
 
 /**
  * Compute the new service's registration in `test/mocks/index.ts`: its import,
@@ -87,26 +96,28 @@ export const planHandlerList = (
 
   if (
     existingName !== undefined &&
-    new RegExp(String.raw`\.\.\.${existingName}\b`, 'u').test(raw)
+    new RegExp(
+      String.raw`\.\.\.${escapeRegExp(existingName)}(?![\w$])`,
+      'u'
+    ).test(raw)
   ) {
     return {next: undefined, path: handlersPath};
   }
 
-  const isTaken =
-    existingName === undefined && isNameTaken(raw, derived.plural);
-  const withSpread = isTaken ? undefined : insertSpread(raw, spread);
+  if (existingName === undefined && isNameTaken(raw, derived.plural)) {
+    throw editError(
+      `the name ${derived.plural} is already in use there`,
+      '<another name>',
+      specifier
+    );
+  }
+  const withSpread = insertSpread(raw, spread);
 
   if (withSpread === undefined) {
-    const cause =
-      isTaken ?
-        `the name ${derived.plural} is already in use there`
-      : 'it has no `handlers` array of plain names to extend';
-    const shownName = isTaken ? '<another name>' : derived.plural;
-
-    throw new Error(
-      `test/mocks/index.ts could not be edited: ${cause}. Register the ` +
-        `handlers by hand with \`import ${shownName} from '${specifier}';\` ` +
-        `and \`...${shownName}\` in the array, then run this command again.`
+    throw editError(
+      'it has no `handlers` array of plain names to extend',
+      derived.plural,
+      specifier
     );
   }
 
