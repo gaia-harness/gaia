@@ -43,7 +43,7 @@ Can the roughly 109 shipped `.sh` files (hooks, `.gaia/scripts`, CI helpers, sta
 |---|---|---|
 | A. Keep all `.sh` as path-invoked files | Change nothing | Chosen. The two goals are unreachable and folding regresses latency, portability, and reviewability. |
 | B. Fold logic, keep thin `.sh` stubs | Body moves to a subcommand, stub execs the binary | Rejected. Manifest delta is exactly zero (the stub files remain); adds Node cold-start to every fire; flips the binary toward 100% release churn. Pure loss. |
-| C. Rewrite invokers, delete the `.sh` | Point call sites at the binary | Rejected. Hot hooks and the CI script live in `shared`-class call sites (per-adopter conflicts), the delete prompts every pristine adopter, and it orphans the release-excluded bats suites. |
+| C. Rewrite invokers, delete the `.sh` | Point call sites at the binary | Rejected. Hot hooks and the CI script live in `shared`-class call sites (per-adopter conflicts), the delete prompts each adopter who edited a moved file, and it orphans the release-excluded bats suites. |
 | D. Separate shell binary (shc / makeself / bash-in-Node / Go) | Pack shell into its own artifact | Rejected for every mechanism. shc and makeself still need bash at runtime and still leave `.sh` on disk, so the path-invocation contract is untouched; bash-in-Node needs bash, pays Node cold-start, and still needs a path stub; a Go rewrite is roughly 20k lines plus a second toolchain and per-platform cross-compilation, chasing a manifest and diff win that does not exist. |
 
 ## Decision
