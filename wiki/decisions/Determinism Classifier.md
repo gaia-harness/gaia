@@ -40,7 +40,7 @@ A default-parameter or class-field initializer evaluates per call or per instant
 
 ### Condition 3: hook call-surface rule (applies only to `use*` files)
 
-A hook is EMERGENT if it calls a react-router runtime hook (`useFetchers` / `useRouteLoaderData` / `useNavigate` / …) or a DOM-layout API (`getBoundingClientRect` / `ResizeObserver` / `IntersectionObserver` / a resize-or-scroll subscription), or a method on a DOM host that the [allowlist](#versioned-dom-api-allowlist) does not list. Otherwise it is STRICT (`useState` / `useReducer` / `useMemo` / `useCallback`, timers behind fake timers, discrete DOM APIs such as `matchMedia`).
+A hook is EMERGENT if it calls a react-router runtime hook (`useFetchers` / `useRouteLoaderData` / `useNavigate` / …) or a DOM-layout API (`getBoundingClientRect` / `ResizeObserver` / `IntersectionObserver` / …), or a method on a DOM host that the [allowlist](#versioned-dom-api-allowlist) does not list. Otherwise it is STRICT (`useState` / `useReducer` / `useMemo` / `useCallback`, timers behind fake timers, discrete DOM APIs such as `matchMedia`).
 
 Condition 3 is **whole-hook by design**: one emergent call routes the entire hook EMERGENT. Over-loose on a mixed hook is the intended trade, not a gap, the alternative is splitting a hook's call surface, which the file-granular mechanism cannot do.
 
@@ -48,7 +48,7 @@ Condition 3 is **whole-hook by design**: one emergent call routes the entire hoo
 
 No public (exported) async export wrapping real I/O: `fetch`, a Ky client call, or `setTimeout`-used-as-sleep. Condition 4 applies to every candidate file, so a separate async export doing I/O beside a hook classifies the file EMERGENT; the hook export itself is judged by its call surface under condition 3. The check sees only an `export` on the function's own declaration: one exported through `export {load}`, `export default load` or `export default async () => ...` is not seen.
 
-The **`setTimeout` reconciling principle**: `setTimeout` is STRICT when timing is the unit under test and fake timers make it deterministic; it is EMERGENT when it models real elapsed I/O. Any bare `setTimeout(...)` call in an export the check sees counts as a sleep and is EMERGENT.
+The **`setTimeout` reconciling principle**: `setTimeout` is STRICT when timing is the unit under test and fake timers make it deterministic; it is EMERGENT when it models real elapsed I/O. Any bare `setTimeout(...)` call in an async export the check sees counts as a sleep and is EMERGENT.
 
 ## Versioned DOM-API allowlist
 
