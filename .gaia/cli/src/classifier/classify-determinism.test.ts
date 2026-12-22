@@ -561,6 +561,81 @@ describe('classify-determinism', () => {
         name: 'keeps a parameter named ky STRICT',
         source: 'export const run = async (ky: Store) => ky.read();\n',
       },
+      ...[
+        ['a destructured parameter', '({ky}: Deps) => ky.read()'],
+        ['an untyped destructured parameter', '({ky}) => ky.read()'],
+      ].map(([binding, build]) => ({
+        classification: 'strict' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `keeps ${binding} named ky STRICT`,
+        source: `export const run = async ${build};\n`,
+      })),
+      {
+        classification: 'strict',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'keeps a local named ky with a type that is not Ky STRICT',
+        source:
+          'const ky: Store = makeStore();\n' +
+          'export const run = async () => ky.read();\n',
+      },
+      ...[
+        ['a parameter typed as a Ky client', '(ky: KyInstance)'],
+        ['an optional Ky client parameter', '(ky: KyInstance | undefined)'],
+        ['a parameter typed by a local alias', '(ky: Client)'],
+        [
+          'a destructured parameter with an inline type',
+          '({ky}: {ky: KyInstance})',
+        ],
+        ['a destructured parameter typed by an interface', '({ky}: Context)'],
+        [
+          'a renamed destructured parameter',
+          '({http: ky}: {http: KyInstance})',
+        ],
+      ].map(([binding, parameters]) => ({
+        classification: 'emergent' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `classifies ${binding} named ky EMERGENT`,
+        reasons: [/\(ky\)/],
+        source:
+          "import type {KyInstance} from 'ky';\n" +
+          'type Client = KyInstance;\n' +
+          'interface Context {\n  ky: Client;\n}\n' +
+          `export const load = async ${parameters} => ky.get('/x').json();\n`,
+      })),
+      ...[
+        [
+          'a parameter defaulting to a client',
+          'async (client = api) => client',
+        ],
+        ['a ky parameter defaulting to a client', 'async (ky = api) => ky'],
+        [
+          'a destructured default client',
+          'async ({client = api}: Box) => client',
+        ],
+        ['an inline ??= receiver', 'async () => (cached ??= api)'],
+        ['an inline = receiver', 'async () => (cached = api)'],
+      ].map(([form, head]) => ({
+        classification: 'emergent' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `classifies a call on ${form} EMERGENT`,
+        reasons: [/\(ky\)/],
+        source:
+          "import http from 'ky';\n" +
+          'const api = http.create({});\n' +
+          'let cached;\n' +
+          `export const load = ${head}.get('a').json();\n`,
+      })),
+      {
+        classification: 'emergent',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'classifies a variable given an assigned client EMERGENT',
+        reasons: [/\(ky\)/],
+        source:
+          "import http from 'ky';\n" +
+          'let cached;\n' +
+          'const api = (cached ??= http.create({}));\n' +
+          "export const load = async () => api.get('a').json();\n",
+      },
       {
         classification: 'emergent',
         file: 'apps/web/app/utils/load.ts',
