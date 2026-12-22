@@ -88,7 +88,7 @@ run_state_line() {
 }
 
 # ---------------------------------------------------------------------------
-# A report-only run touches no override
+# What a report-only run does to overrides
 # ---------------------------------------------------------------------------
 
 REPORT_ONLY_SECURITY='the security phase adds, edits, and removes no `overrides:` key and applies no advisory-driven bump'
@@ -105,7 +105,7 @@ check_report_only_reading() {
   }
 }
 
-@test "a report-only run leaves Phase 6 no key in scope" {
+@test "a report-only run leaves the security phase no override and Phase 6 no key" {
   check_report_only_reading "$SKILL"
 }
 
