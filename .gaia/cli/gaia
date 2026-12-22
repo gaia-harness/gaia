@@ -289,8 +289,8 @@ var require_utils = __commonJS({
       }
       return output2;
     };
-    exports.basename = (path186, { windows } = {}) => {
-      const segs = path186.split(windows ? /[\\/]/ : "/");
+    exports.basename = (path187, { windows } = {}) => {
+      const segs = path187.split(windows ? /[\\/]/ : "/");
       const last = segs[segs.length - 1];
       if (last === "") {
         return segs[segs.length - 2];
@@ -8705,10 +8705,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path186) {
-  if (!path186)
+function getElementAtPath(obj, path187) {
+  if (!path187)
     return obj;
-  return path186.reduce((acc, key) => acc?.[key], obj);
+  return path187.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -9048,11 +9048,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path186, issues) {
+function prefixIssues(path187, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path186);
+    iss.path.unshift(path187);
     return iss;
   });
 }
@@ -9514,16 +9514,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError2(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path186 = []) => {
+  const processError = (error63, path187 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path186, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path187, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path186, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path187, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path186, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path187, ...issue2.path]);
       } else {
-        const fullpath = [...path186, ...issue2.path];
+        const fullpath = [...path187, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -9562,17 +9562,17 @@ function formatError2(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path186 = []) => {
+  const processError = (error63, path187 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path186, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path187, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path186, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path187, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path186, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path187, ...issue2.path]);
       } else {
-        const fullpath = [...path186, ...issue2.path];
+        const fullpath = [...path187, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -9611,8 +9611,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path186 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path186) {
+  const path187 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path187) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -26750,13 +26750,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path186 = ref.slice(1).split("/").filter(Boolean);
-  if (path186.length === 0) {
+  const path187 = ref.slice(1).split("/").filter(Boolean);
+  if (path187.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path186[0] === defsKey) {
-    const key = path186[1] === void 0 ? void 0 : decodeJSONPointerSegment(path186[1]);
+  if (path187[0] === defsKey) {
+    const key = path187[1] === void 0 ? void 0 : decodeJSONPointerSegment(path187[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -29306,7 +29306,7 @@ var isOutsideTree = (relative) => relative.startsWith("/") || relative.startsWit
 var relativeTo = (context, file2) => file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
 var pathsNamedElsewhere = (context, name, elsewhere) => [
   ...new Set(
-    namedPaths(elsewhere).map((file2) => relativeTo(context, file2)).filter((path186) => path186 === name || path186.endsWith(`/${name}`))
+    namedPaths(elsewhere).map((file2) => relativeTo(context, file2)).filter((path187) => path187 === name || path187.endsWith(`/${name}`))
   )
 ];
 var trackedLineCount = (context, relative) => {
@@ -29335,12 +29335,12 @@ var isCitationResolvable = (context, { file: file2, line }, elsewhere) => {
   }
   const named = pathsNamedElsewhere(context, written, elsewhere);
   if (named.length > 0) {
-    const isOneFile = named.length <= MAX_CITATIONS_CHECKED && new Set(named.map((path186) => comparableFile(path186))).size === 1;
+    const isOneFile = named.length <= MAX_CITATIONS_CHECKED && new Set(named.map((path187) => comparableFile(path187))).size === 1;
     const lineCounts = isOneFile ? new Map(
-      named.map((path186) => {
-        const compared = comparableFile(path186);
-        const asWritten = trackedLineCount(context, path186);
-        return asWritten !== void 0 || compared === path186 ? [path186, asWritten] : [compared, trackedLineCount(context, compared)];
+      named.map((path187) => {
+        const compared = comparableFile(path187);
+        const asWritten = trackedLineCount(context, path187);
+        return asWritten !== void 0 || compared === path187 ? [path187, asWritten] : [compared, trackedLineCount(context, compared)];
       })
     ) : /* @__PURE__ */ new Map();
     const [only, ...others] = lineCounts.values();
@@ -39647,9 +39647,9 @@ var parseKey = (innerKey, grammar) => {
     };
   }
   const [, rawClass = "", rawPath = "", rawLine = ""] = fields;
-  const path186 = normalizeRepoRelativePath(rawPath);
-  if (!path186.ok) {
-    return path186;
+  const path187 = normalizeRepoRelativePath(rawPath);
+  if (!path187.ok) {
+    return path187;
   }
   const line = parseKeyLine(rawLine);
   if (!line.ok) {
@@ -39657,7 +39657,7 @@ var parseKey = (innerKey, grammar) => {
   }
   return {
     ok: true,
-    value: { class: rawClass, line: line.value, path: path186.value, version: "v1" }
+    value: { class: rawClass, line: line.value, path: path187.value, version: "v1" }
   };
 };
 var parseWrappedKeys = (text) => {
@@ -39667,10 +39667,10 @@ var parseWrappedKeys = (text) => {
     const rawPath = match[1];
     const digits = /^\d+/.exec(text.slice(match.index + match[0].length));
     if (rawPath !== void 0 && digits !== null) {
-      const path186 = normalizeRepoRelativePath(rawPath);
+      const path187 = normalizeRepoRelativePath(rawPath);
       const line = parseKeyLine(digits[0]);
-      if (path186.ok && line.ok) {
-        found.push({ line: line.value, path: path186.value });
+      if (path187.ok && line.ok) {
+        found.push({ line: line.value, path: path187.value });
       }
     }
   }
@@ -39914,7 +39914,7 @@ var findingLabel = (summary, finding) => {
   const seen = new Set(
     [
       ...plan.priorFindings.map(({ file: file2 }) => file2),
-      ...(plan.leftovers ?? []).map(({ path: path186 }) => path186)
+      ...(plan.leftovers ?? []).map(({ path: path187 }) => path187)
     ].map(seenAs)
   );
   const isFileSeen = [finding.file, finding.trackedFile ?? finding.file].some(
@@ -45204,10 +45204,10 @@ var hazardsOf = (raw) => raw.split("\n").flatMap((text, index) => {
 var effectiveName = (parsed) => {
   const declared = nonEmptyString(parsed.data.name)?.trim();
   if (declared !== void 0) return declared;
-  const { path: path186 } = parsed.file;
-  const skill = SKILL_DIRECTORY2.exec(path186)?.[1];
+  const { path: path187 } = parsed.file;
+  const skill = SKILL_DIRECTORY2.exec(path187)?.[1];
   if (skill !== void 0) return skill;
-  const stem = (COMMAND_STEM.exec(path186) ?? AGENT_STEM.exec(path186))?.[1];
+  const stem = (COMMAND_STEM.exec(path187) ?? AGENT_STEM.exec(path187))?.[1];
   return stem?.replaceAll("/", ":");
 };
 var collisionCheck = (context) => {
@@ -46941,7 +46941,7 @@ var HELP_TEXT6 = `Usage: gaia wiki orphans [--json]
   title, domain } ] }.
 `;
 var HELP_TOKENS6 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var isMaintainerOnly = (path186) => path186.startsWith("wiki/meta/") || path186.startsWith("wiki/entities/");
+var isMaintainerOnly = (path187) => path187.startsWith("wiki/meta/") || path187.startsWith("wiki/entities/");
 var orphansOf = (index) => index.pages.filter((page) => page.inbound_links === 0 && !isMaintainerOnly(page.path)).map((page) => ({
   domain: page.domain,
   path: page.path,
@@ -54148,13 +54148,13 @@ var decodeToken = (token) => {
   if (!Number.isSafeInteger(prNumber)) {
     return { ok: false, reason: "decoded token carries an invalid pr_number" };
   }
-  const path186 = normalizeRepoRelativePath(rawPath);
-  if (!path186.ok) return { ok: false, reason: path186.reason };
+  const path187 = normalizeRepoRelativePath(rawPath);
+  if (!path187.ok) return { ok: false, reason: path187.reason };
   const line = parseKeyLine(rawLine);
   if (!line.ok) return { ok: false, reason: line.reason };
   return {
     ok: true,
-    value: { line: line.value, path: path186.value, pr_number: prNumber }
+    value: { line: line.value, path: path187.value, pr_number: prNumber }
   };
 };
 var HOLD_TOKEN_PATTERN = /^[\da-f]{64}$/;
@@ -57449,8 +57449,8 @@ var run38 = (rest, options = {}) => {
 };
 
 // src/scaffold/service.ts
-import { existsSync as existsSync41, readFileSync as readFileSync58 } from "node:fs";
-import path141 from "node:path";
+import { existsSync as existsSync42, readFileSync as readFileSync59 } from "node:fs";
+import path142 from "node:path";
 
 // src/scaffold/service-args.ts
 var KEBAB_PATTERN2 = /^[a-z][a-z\d]*(?:-[a-z\d]+)*$/u;
@@ -57629,7 +57629,7 @@ var HELP_TEXT32 = `Usage: gaia scaffold service <name> --endpoints "get,post,put
                                                enum(<a>,<b>,...) | <type>?
   --layer <folder>                   domain-layer folder under app/services/; required only
                                       when more than one folder besides api exists there
-  --mocks                            also emit MSW mock collection under test/mocks/<name>/
+  --mocks                            also emit MSW mocks under test/mocks/<name>/ and register them
   --queries-only                     write only queries.ts into an existing service folder
                                       (needs TanStack Query installed; replaces --endpoints
                                       and --schema, which are refused alongside it)
@@ -57765,6 +57765,74 @@ var planDatabaseBarrel = (repoRoot, derived2) => {
   return { next: next === raw ? void 0 : next, path: databasePath };
 };
 
+// src/scaffold/service-handlers.ts
+import { existsSync as existsSync41, readFileSync as readFileSync58 } from "node:fs";
+import path141 from "node:path";
+var IMPORT_END = /^(?:import\s|\}).*['"][^'"]+['"];?$/u;
+var RELATIVE_IMPORT = /^import\s.*from\s+['"](\.\/[^'"]+)['"];?$/u;
+var insertImport = (source, importLine, specifier) => {
+  const lines2 = source.split("\n");
+  const nextImport = lines2.findIndex((line) => {
+    const existing = RELATIVE_IMPORT.exec(line)?.[1];
+    return existing !== void 0 && specifier.localeCompare(existing) < 0;
+  });
+  const target = nextImport === -1 ? lines2.findLastIndex((line) => IMPORT_END.test(line)) + 1 : nextImport;
+  return lines2.toSpliced(target, 0, importLine).join("\n");
+};
+var HANDLERS_ARRAY = /(const handlers\b[^=]*=\s*\[)((?:\s*(?:\.\.\.)?[\w$]+\s*,)*\s*(?:(?:\.\.\.)?[\w$]+\s*)?)\]/u;
+var insertSpread = (source, spread) => {
+  const match = HANDLERS_ARRAY.exec(source);
+  if (match === null) return void 0;
+  const [whole, head = "", inner = ""] = match;
+  const entries = inner.split(",").flatMap((token) => {
+    const trimmed = token.trim();
+    return trimmed.length > 0 ? [trimmed] : [];
+  });
+  const next = entries.findIndex((entry) => spread.localeCompare(entry) < 0);
+  const updated = entries.toSpliced(
+    next === -1 ? entries.length : next,
+    0,
+    spread
+  );
+  return source.replace(whole, () => `${head}${updated.join(", ")}]`);
+};
+var importedName = (source, specifier) => new RegExp(
+  String.raw`^import\s+([\w$]+)\s+from\s+['"]${specifier}['"]`,
+  "mu"
+).exec(source)?.[1];
+var isNameTaken = (source, name) => new RegExp(
+  String.raw`^import\s[^'"]*\b${name}\b[^'"]*['"]|\b(?:const|let|var|function)\s+${name}\b`,
+  "mu"
+).test(source);
+var planHandlerList = (repoRoot, derived2) => {
+  const handlersPath = path141.join(repoRoot, "test", "mocks", "index.ts");
+  if (!existsSync41(handlersPath)) return void 0;
+  const raw = readFileSync58(handlersPath, "utf8");
+  const specifier = `./${derived2.name}`;
+  const existingName = importedName(raw, specifier);
+  const spread = `...${existingName ?? derived2.plural}`;
+  if (existingName !== void 0 && new RegExp(String.raw`\.\.\.${existingName}\b`, "u").test(raw)) {
+    return { next: void 0, path: handlersPath };
+  }
+  const isTaken = existingName === void 0 && isNameTaken(raw, derived2.plural);
+  const withSpread = isTaken ? void 0 : insertSpread(raw, spread);
+  if (withSpread === void 0) {
+    const cause = isTaken ? `the name ${derived2.plural} is already in use there` : "it has no `handlers` array of plain names to extend";
+    const shownName = isTaken ? "<another name>" : derived2.plural;
+    throw new Error(
+      `test/mocks/index.ts could not be edited: ${cause}. Register the handlers by hand with \`import ${shownName} from '${specifier}';\` and \`...${shownName}\` in the array, then run this command again.`
+    );
+  }
+  return {
+    next: existingName === void 0 ? insertImport(
+      withSpread,
+      `import ${derived2.plural} from '${specifier}';`,
+      specifier
+    ) : withSpread,
+    path: handlersPath
+  };
+};
+
 // src/scaffold/service-mocks.ts
 var renderSchemaFields = (fields) => fields.map(({ name, zodExpression }) => `  ${name}: ${zodExpression},`);
 var MOCK_IMPORT_LINES = {
@@ -57805,7 +57873,7 @@ var baseTemplateVars = (derived2) => ({
 });
 var writeQueries = (serviceDir, baseVars, result) => {
   writeAndRecord(
-    path141.join(serviceDir, "queries.ts"),
+    path142.join(serviceDir, "queries.ts"),
     renderServiceTemplate("service/queries.ts.tmpl", baseVars),
     result
   );
@@ -57831,7 +57899,7 @@ var composeRequestsImports = (derived2, endpoints) => {
 };
 var emitServiceFiles = (context, result) => {
   const { derived: derived2, endpoints, fields, layer, repoRoot } = context;
-  const serviceDir = path141.join(
+  const serviceDir = path142.join(
     repoRoot,
     "app",
     "services",
@@ -57846,9 +57914,9 @@ var emitServiceFiles = (context, result) => {
     fields: renderSchemaFields(fields),
     inputSchemaExpression: hasId ? `${derived2.singular}Schema.omit({id: true})` : `${derived2.singular}Schema`
   });
-  writeAndRecord(path141.join(serviceDir, "parsers.ts"), parsersBody, result);
+  writeAndRecord(path142.join(serviceDir, "parsers.ts"), parsersBody, result);
   const typesBody = renderServiceTemplate("service/types.ts.tmpl", baseVars);
-  writeAndRecord(path141.join(serviceDir, "types.ts"), typesBody, result);
+  writeAndRecord(path142.join(serviceDir, "types.ts"), typesBody, result);
   const requestsBody = renderServiceTemplate("service/requests.ts.tmpl", {
     ...baseVars,
     hasDelete: endpoints.has("delete"),
@@ -57857,49 +57925,49 @@ var emitServiceFiles = (context, result) => {
     hasPut: endpoints.has("put"),
     importLines: composeRequestsImports(derived2, endpoints)
   });
-  writeAndRecord(path141.join(serviceDir, "requests.ts"), requestsBody, result);
+  writeAndRecord(path142.join(serviceDir, "requests.ts"), requestsBody, result);
   const urlsBody = renderServiceTemplate("service/urls.ts.tmpl", baseVars);
-  writeAndRecord(path141.join(serviceDir, "urls.ts"), urlsBody, result);
+  writeAndRecord(path142.join(serviceDir, "urls.ts"), urlsBody, result);
   const indexBody = renderServiceTemplate("service/index.ts.tmpl", baseVars);
-  writeAndRecord(path141.join(serviceDir, "index.ts"), indexBody, result);
+  writeAndRecord(path142.join(serviceDir, "index.ts"), indexBody, result);
   if (endpoints.has("get") && hasTanstackQuery(repoRoot)) {
     writeQueries(serviceDir, baseVars, result);
   }
 };
-var emitMockFiles = (context, databaseBarrel, result) => {
+var emitMockFiles = (context, barrels, result) => {
   const { derived: derived2, endpoints, fields, layer, repoRoot } = context;
-  const mockDir = path141.join(repoRoot, "test", "mocks", derived2.name);
+  const mockDir = path142.join(repoRoot, "test", "mocks", derived2.name);
   ensureDir(mockDir);
   const baseVars = { ...baseTemplateVars(derived2), layer };
   const dataBody = renderServiceTemplate("service/mock.data.ts.tmpl", {
     ...baseVars,
     fields: renderSchemaFields(fields)
   });
-  writeAndRecord(path141.join(mockDir, "data.ts"), dataBody, result);
+  writeAndRecord(path142.join(mockDir, "data.ts"), dataBody, result);
   if (endpoints.has("get")) {
     writeAndRecord(
-      path141.join(mockDir, "get.ts"),
+      path142.join(mockDir, "get.ts"),
       renderServiceTemplate("service/mock.get.ts.tmpl", baseVars),
       result
     );
   }
   if (endpoints.has("post")) {
     writeAndRecord(
-      path141.join(mockDir, "post.ts"),
+      path142.join(mockDir, "post.ts"),
       renderServiceTemplate("service/mock.post.ts.tmpl", baseVars),
       result
     );
   }
   if (endpoints.has("put")) {
     writeAndRecord(
-      path141.join(mockDir, "put.ts"),
+      path142.join(mockDir, "put.ts"),
       renderServiceTemplate("service/mock.put.ts.tmpl", baseVars),
       result
     );
   }
   if (endpoints.has("delete")) {
     writeAndRecord(
-      path141.join(mockDir, "delete.ts"),
+      path142.join(mockDir, "delete.ts"),
       renderServiceTemplate("service/mock.delete.ts.tmpl", baseVars),
       result
     );
@@ -57908,13 +57976,14 @@ var emitMockFiles = (context, databaseBarrel, result) => {
     ...baseVars,
     ...composeMockBarrel(endpoints)
   });
-  writeAndRecord(path141.join(mockDir, "index.ts"), barrelBody, result);
-  if (databaseBarrel === void 0) return;
-  if (databaseBarrel.next === void 0) {
-    result.skipped.push(databaseBarrel.path);
-  } else {
-    atomicWriteFileSync(databaseBarrel.path, databaseBarrel.next);
-    result.edited.push(databaseBarrel.path);
+  writeAndRecord(path142.join(mockDir, "index.ts"), barrelBody, result);
+  for (const barrel of barrels) {
+    if (barrel.next === void 0) {
+      result.skipped.push(barrel.path);
+    } else {
+      atomicWriteFileSync(barrel.path, barrel.next);
+      result.edited.push(barrel.path);
+    }
   }
 };
 var emitQueriesOnly = (context, result) => {
@@ -57922,18 +57991,18 @@ var emitQueriesOnly = (context, result) => {
   if (!hasTanstackQuery(repoRoot)) {
     return `TanStack Query is not installed; run \`${QUERY_ON_INIT_COMMAND}\` first`;
   }
-  const serviceDir = path141.join(
+  const serviceDir = path142.join(
     repoRoot,
     "app",
     "services",
     layer,
     derived2.name
   );
-  const requestsPath = path141.join(serviceDir, "requests.ts");
-  if (!existsSync41(requestsPath)) {
+  const requestsPath = path142.join(serviceDir, "requests.ts");
+  if (!existsSync42(requestsPath)) {
     return `service folder not found or has no requests.ts: app/services/${layer}/${derived2.name}/`;
   }
-  const requests = readFileSync58(requestsPath, "utf8");
+  const requests = readFileSync59(requestsPath, "utf8");
   const missing = missingQueryGetters(requests, derived2);
   if (missing.length > 0) {
     return `requests.ts must export ${missing.join(" and ")} for queries.ts to call`;
@@ -57956,9 +58025,11 @@ var printResult2 = (result, json2) => {
 };
 var emitRequested = (parsed, context, result) => {
   if (parsed.queriesOnly) return emitQueriesOnly(context, result);
-  const databaseBarrel = parsed.mocks ? planDatabaseBarrel(context.repoRoot, context.derived) : void 0;
+  const barrels = parsed.mocks ? [planDatabaseBarrel, planHandlerList].flatMap(
+    (plan) => plan(context.repoRoot, context.derived) ?? []
+  ) : [];
   emitServiceFiles(context, result);
-  if (parsed.mocks) emitMockFiles(context, databaseBarrel, result);
+  if (parsed.mocks) emitMockFiles(context, barrels, result);
   return void 0;
 };
 var run39 = (argv, options = {}) => {
@@ -58050,8 +58121,8 @@ var run40 = (argv) => {
 };
 
 // src/schemas/finding-class-command.ts
-import { existsSync as existsSync42 } from "node:fs";
-import path142 from "node:path";
+import { existsSync as existsSync43 } from "node:fs";
+import path143 from "node:path";
 var HELP_TEXT34 = `Usage: gaia finding-class [--filing] <class>
 
   Exit 0 when <class> is a valid finding class, 1 when it is not.
@@ -58060,13 +58131,13 @@ var HELP_TEXT34 = `Usage: gaia finding-class [--filing] <class>
 var HELP_TOKENS32 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var FILING_FLAG = "--filing";
 var INVALID_CLASS_EXIT_CODE = 1;
-var isInsideCheckout = (directory) => existsSync42(path142.join(directory, ".git")) || path142.dirname(directory) !== directory && isInsideCheckout(path142.dirname(directory));
+var isInsideCheckout = (directory) => existsSync43(path143.join(directory, ".git")) || path143.dirname(directory) !== directory && isInsideCheckout(path143.dirname(directory));
 var readVocabulary = (cwd) => {
   let repoRoot;
   try {
     repoRoot = resolveRepoRoot(cwd);
   } catch (error62) {
-    const isMalformed = isInsideCheckout(path142.resolve(cwd));
+    const isMalformed = isInsideCheckout(path143.resolve(cwd));
     if (isMalformed) {
       structuredError({
         code: "malformed_finding_classes",
@@ -58103,8 +58174,8 @@ var run41 = (argv, options = {}) => {
 };
 
 // src/util/seed-environment-file.ts
-import { readFileSync as readFileSync59, writeFileSync as writeFileSync8 } from "node:fs";
-import path143 from "node:path";
+import { readFileSync as readFileSync60, writeFileSync as writeFileSync8 } from "node:fs";
+import path144 from "node:path";
 var UNEXPECTED_EXIT9 = 2;
 var seedEnvironmentFile = (cwd, subcommand) => {
   const target = resolveWebTarget(cwd);
@@ -58116,10 +58187,10 @@ var seedEnvironmentFile = (cwd, subcommand) => {
     });
     return EXIT_CODES.CONFIG_INVALID;
   }
-  const envPath = path143.join(target.packageDir, ".env");
-  const examplePath = path143.join(target.packageDir, ".env.example");
+  const envPath = path144.join(target.packageDir, ".env");
+  const examplePath = path144.join(target.packageDir, ".env.example");
   try {
-    writeFileSync8(envPath, readFileSync59(examplePath), { flag: "wx" });
+    writeFileSync8(envPath, readFileSync60(examplePath), { flag: "wx" });
   } catch (error62) {
     const { code } = error62;
     if (code === "ENOENT" || code === "EEXIST") {
@@ -58169,15 +58240,15 @@ var run42 = (argv, options = {}) => {
 
 // src/setup/util/state-file.ts
 import {
-  existsSync as existsSync43,
+  existsSync as existsSync44,
   mkdirSync as mkdirSync17,
-  readFileSync as readFileSync60,
+  readFileSync as readFileSync61,
   renameSync as renameSync5,
   writeFileSync as writeFileSync9
 } from "node:fs";
-import path144 from "node:path";
+import path145 from "node:path";
 var STATE_FILENAME = "setup-state.json";
-var STATE_DIRECTORY_RELATIVE = path144.join(".gaia", "local");
+var STATE_DIRECTORY_RELATIVE = path145.join(".gaia", "local");
 var SETUP_STEPS = [
   "install-tools",
   "install-plugins",
@@ -58185,7 +58256,7 @@ var SETUP_STEPS = [
   "bootstrap-env"
 ];
 var isSetupStep = (value) => SETUP_STEPS.includes(value);
-var resolveStateFilePath = (repoRoot) => path144.join(repoRoot, STATE_DIRECTORY_RELATIVE, STATE_FILENAME);
+var resolveStateFilePath = (repoRoot) => path145.join(repoRoot, STATE_DIRECTORY_RELATIVE, STATE_FILENAME);
 var keepStringValues = (value) => {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return void 0;
@@ -58198,8 +58269,8 @@ var keepStringValues = (value) => {
 };
 var readStateFile = (repoRoot) => {
   const filePath = resolveStateFilePath(repoRoot);
-  if (!existsSync43(filePath)) return null;
-  const raw = readFileSync60(filePath, "utf8");
+  if (!existsSync44(filePath)) return null;
+  const raw = readFileSync61(filePath, "utf8");
   const parsed = JSON.parse(raw);
   if (parsed.version !== 1) {
     throw new Error(
@@ -58222,8 +58293,8 @@ var readStateFile = (repoRoot) => {
 };
 var writeStateFile = (repoRoot, state) => {
   const filePath = resolveStateFilePath(repoRoot);
-  const parent = path144.dirname(filePath);
-  if (!existsSync43(parent)) {
+  const parent = path145.dirname(filePath);
+  if (!existsSync44(parent)) {
     mkdirSync17(parent, { mode: 493, recursive: true });
   }
   const serialized = `${JSON.stringify(state, null, 2)}
@@ -58632,16 +58703,16 @@ var run45 = (argv, options = {}) => {
 };
 
 // src/setup/drift.ts
-import path146 from "node:path";
+import path147 from "node:path";
 
 // src/setup/util/setup-features.ts
-import { readFileSync as readFileSync61 } from "node:fs";
-import path145 from "node:path";
-var setupFeaturesPath = (repoRoot) => path145.join(repoRoot, ".gaia", "setup-features.json");
+import { readFileSync as readFileSync62 } from "node:fs";
+import path146 from "node:path";
+var setupFeaturesPath = (repoRoot) => path146.join(repoRoot, ".gaia", "setup-features.json");
 var readSetupFeatures = (filePath) => {
   let text;
   try {
-    text = readFileSync61(filePath, "utf8");
+    text = readFileSync62(filePath, "utf8");
   } catch (error62) {
     const detail = error62 instanceof Error ? error62.message : String(error62);
     throw new Error(`${filePath}: unreadable: ${detail}`);
@@ -58764,7 +58835,7 @@ var run46 = (argv, options = {}) => {
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
-  const featuresPath = parsed.featuresArgument === void 0 ? setupFeaturesPath(repoRoot) : path146.resolve(cwd, parsed.featuresArgument);
+  const featuresPath = parsed.featuresArgument === void 0 ? setupFeaturesPath(repoRoot) : path147.resolve(cwd, parsed.featuresArgument);
   let features;
   try {
     features = readSetupFeatures(featuresPath).features;
@@ -59271,8 +59342,8 @@ var run51 = (argv, options = {}) => {
 };
 
 // src/setup/warn-existing-tools.ts
-import { existsSync as existsSync44, readFileSync as readFileSync62 } from "node:fs";
-import path147 from "node:path";
+import { existsSync as existsSync45, readFileSync as readFileSync63 } from "node:fs";
+import path148 from "node:path";
 var HELP_TEXT45 = `Usage: gaia setup warn-existing-tools [--json]
 
   Detect Dependabot or Renovate config files in the repo. Read-only.
@@ -59290,7 +59361,7 @@ var RENOVATE_PATHS = [
 var classifyDependabotFile = (filePath) => {
   let parsed;
   try {
-    parsed = load(readFileSync62(filePath, "utf8"));
+    parsed = load(readFileSync63(filePath, "utf8"));
   } catch {
     return "unparseable";
   }
@@ -59343,14 +59414,14 @@ var run52 = (argv, options = {}) => {
   }
   const found = [];
   const dependabotStatuses = DEPENDABOT_PATHS.map(
-    (segments) => path147.join(repoRoot, ...segments)
-  ).filter((filePath) => existsSync44(filePath)).map((filePath) => classifyDependabotFile(filePath));
+    (segments) => path148.join(repoRoot, ...segments)
+  ).filter((filePath) => existsSync45(filePath)).map((filePath) => classifyDependabotFile(filePath));
   const dependabotUnparseable = dependabotStatuses.includes("unparseable");
   if (dependabotUnparseable || dependabotStatuses.includes("npm")) {
     found.push("dependabot");
   }
   const hasRenovate = RENOVATE_PATHS.some(
-    (segments) => existsSync44(path147.join(repoRoot, ...segments))
+    (segments) => existsSync45(path148.join(repoRoot, ...segments))
   );
   if (hasRenovate) found.push("renovate");
   if (json2) {
@@ -59564,12 +59635,12 @@ var run55 = async (argv) => {
 
 // src/update-deps/advisories.ts
 import { mkdirSync as mkdirSync20 } from "node:fs";
-import path156 from "node:path";
+import path157 from "node:path";
 
 // src/update-deps/advisories-enrich.ts
 var import_semver5 = __toESM(require_semver2(), 1);
-import { readFileSync as readFileSync67 } from "node:fs";
-import path154 from "node:path";
+import { readFileSync as readFileSync68 } from "node:fs";
+import path155 from "node:path";
 
 // src/update-deps/advisory-lockfile.ts
 var import_semver2 = __toESM(require_semver2(), 1);
@@ -60009,14 +60080,14 @@ var countAdvisories = (alertAdvisories, auditAdvisories) => new Set(
 
 // src/update-deps/run.ts
 import { mkdirSync as mkdirSync19, writeFileSync as writeFileSync11 } from "node:fs";
-import path153 from "node:path";
+import path154 from "node:path";
 
 // src/update-deps/run-compute.ts
-import path152 from "node:path";
+import path153 from "node:path";
 
 // src/update-deps/declines.ts
-import { mkdirSync as mkdirSync18, readFileSync as readFileSync63, writeFileSync as writeFileSync10 } from "node:fs";
-import path148 from "node:path";
+import { mkdirSync as mkdirSync18, readFileSync as readFileSync64, writeFileSync as writeFileSync10 } from "node:fs";
+import path149 from "node:path";
 
 // src/update-deps/version.ts
 var stripRange = (raw) => {
@@ -60057,7 +60128,7 @@ var compareSegments = (a, b) => {
 
 // src/update-deps/declines.ts
 var MAX_SNOOZE_MS = 14 * 24 * 60 * 60 * 1e3;
-var LEDGER_RELATIVE_PATH = path148.join(
+var LEDGER_RELATIVE_PATH = path149.join(
   ".gaia",
   "local",
   "declined-updates.json"
@@ -60069,7 +60140,7 @@ var declinedLedgerPath = (cwd) => {
   } catch {
     root = cwd;
   }
-  return path148.join(root, LEDGER_RELATIVE_PATH);
+  return path149.join(root, LEDGER_RELATIVE_PATH);
 };
 var parseDeclinedRecord = (entry) => {
   if (entry === null || typeof entry !== "object") return null;
@@ -60090,7 +60161,7 @@ var parseDeclinedRecord = (entry) => {
 var loadDeclines = (cwd) => {
   let raw;
   try {
-    raw = readFileSync63(declinedLedgerPath(cwd), "utf8");
+    raw = readFileSync64(declinedLedgerPath(cwd), "utf8");
   } catch {
     return [];
   }
@@ -60113,7 +60184,7 @@ var loadDeclines = (cwd) => {
 var saveDeclines = (cwd, declined) => {
   const ledger = { declined, schema_version: 1 };
   const outPath = declinedLedgerPath(cwd);
-  mkdirSync18(path148.dirname(outPath), { recursive: true });
+  mkdirSync18(path149.dirname(outPath), { recursive: true });
   writeFileSync10(outPath, `${JSON.stringify(ledger, null, 2)}
 `, "utf8");
 };
@@ -60351,8 +60422,8 @@ var resolveGroupMembers = (groupName, allPackageNames) => {
 
 // src/update-deps/run-outdated.ts
 import { spawnSync as spawnSync3 } from "node:child_process";
-import { readFileSync as readFileSync64 } from "node:fs";
-import path149 from "node:path";
+import { readFileSync as readFileSync65 } from "node:fs";
+import path150 from "node:path";
 var defaultPnpmRunner = (args, options) => {
   const result = spawnSync3("pnpm", args, {
     cwd: options.cwd,
@@ -60381,7 +60452,7 @@ var compareStrings3 = (a, b) => {
   return a > b ? 1 : 0;
 };
 var readPackageJson = (cwd) => {
-  const raw = readFileSync64(path149.join(cwd, "package.json"), "utf8");
+  const raw = readFileSync65(path150.join(cwd, "package.json"), "utf8");
   return JSON.parse(raw);
 };
 var readUpdateDepsHolds = (pkg) => {
@@ -60399,8 +60470,8 @@ var readUpdateDepsHolds = (pkg) => {
 };
 var readInstalledVersion = (cwd, name) => {
   try {
-    const raw = readFileSync64(
-      path149.join(cwd, "node_modules", name, "package.json"),
+    const raw = readFileSync65(
+      path150.join(cwd, "node_modules", name, "package.json"),
       "utf8"
     );
     const parsed = JSON.parse(raw);
@@ -60450,17 +60521,17 @@ var parseOutdated = (stdout) => {
 };
 
 // src/update-deps/run-release-age.ts
-import { readFileSync as readFileSync66 } from "node:fs";
-import path151 from "node:path";
+import { readFileSync as readFileSync67 } from "node:fs";
+import path152 from "node:path";
 
 // src/update-deps/workspace-member.ts
-import { existsSync as existsSync45, readFileSync as readFileSync65 } from "node:fs";
-import path150 from "node:path";
+import { existsSync as existsSync46, readFileSync as readFileSync66 } from "node:fs";
+import path151 from "node:path";
 var CLI_WORKSPACE_MEMBER = ".gaia/cli";
 var readWorkspaceYaml = (repoRoot) => {
   try {
     return load(
-      readFileSync65(path150.join(repoRoot, "pnpm-workspace.yaml"), "utf8")
+      readFileSync66(path151.join(repoRoot, "pnpm-workspace.yaml"), "utf8")
     );
   } catch {
     return void 0;
@@ -60473,8 +60544,8 @@ var readCliWorkspaceMember = (repoRoot) => {
     const { packages } = parsed;
     if (!Array.isArray(packages) || !packages.includes(CLI_WORKSPACE_MEMBER))
       return null;
-    const manifestPath = path150.posix.join(CLI_WORKSPACE_MEMBER, "package.json");
-    return existsSync45(path150.join(repoRoot, manifestPath)) ? CLI_WORKSPACE_MEMBER : null;
+    const manifestPath = path151.posix.join(CLI_WORKSPACE_MEMBER, "package.json");
+    return existsSync46(path151.join(repoRoot, manifestPath)) ? CLI_WORKSPACE_MEMBER : null;
   } catch {
     return null;
   }
@@ -60484,7 +60555,7 @@ var readCliWorkspaceMember = (repoRoot) => {
 var readMinimumReleaseAge = (cwd) => {
   let raw;
   try {
-    raw = readFileSync66(path151.join(cwd, "pnpm-workspace.yaml"), "utf8");
+    raw = readFileSync67(path152.join(cwd, "pnpm-workspace.yaml"), "utf8");
   } catch {
     return 0;
   }
@@ -61005,7 +61076,7 @@ var computeUpdates = (options) => {
   const waveB = [...appWaves.waveB];
   const cliMember = readCliWorkspaceMember(repoRoot);
   if (cliMember !== null) {
-    const memberDirectory = path152.join(repoRoot, cliMember);
+    const memberDirectory = path153.join(repoRoot, cliMember);
     const memberWaves = buildWorkspaceWaves({
       entries: discoverOutdated(memberDirectory, pnpmRunner),
       expandContext: {
@@ -61093,8 +61164,8 @@ var run56 = (argv, options = {}) => {
       pnpmRunner: options.pnpmRunner
     });
     const stamped = payload;
-    const outPath = path153.isAbsolute(parsed.emitUpdates) ? parsed.emitUpdates : path153.join(cwd, parsed.emitUpdates);
-    mkdirSync19(path153.dirname(outPath), { recursive: true });
+    const outPath = path154.isAbsolute(parsed.emitUpdates) ? parsed.emitUpdates : path154.join(cwd, parsed.emitUpdates);
+    mkdirSync19(path154.dirname(outPath), { recursive: true });
     writeFileSync11(outPath, `${JSON.stringify(stamped, null, 2)}
 `, "utf8");
     return EXIT_CODES.OK;
@@ -61112,7 +61183,7 @@ var run56 = (argv, options = {}) => {
 var readLockfileKeys = (repoRoot) => {
   try {
     return projectPackageKeys(
-      readFileSync67(path154.join(repoRoot, "pnpm-lock.yaml"), "utf8")
+      readFileSync68(path155.join(repoRoot, "pnpm-lock.yaml"), "utf8")
     );
   } catch {
     return [];
@@ -61192,8 +61263,8 @@ var enrich = (advisories, context, offers) => {
 };
 
 // src/update-deps/advisories-read.ts
-import { readFileSync as readFileSync68 } from "node:fs";
-import path155 from "node:path";
+import { readFileSync as readFileSync69 } from "node:fs";
+import path156 from "node:path";
 
 // src/update-deps/advisory-sources.ts
 import { execFileSync as execFileSync5, spawnSync as spawnSync4 } from "node:child_process";
@@ -61356,7 +61427,7 @@ var readUpdateOffers = (filePath) => {
   if (filePath === null) return { waveA: /* @__PURE__ */ new Set(), waveB: /* @__PURE__ */ new Set() };
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync68(filePath, "utf8"));
+    parsed = JSON.parse(readFileSync69(filePath, "utf8"));
   } catch {
     return null;
   }
@@ -61377,7 +61448,7 @@ var readBaselineIds = (repoRoot) => {
   let parsed;
   try {
     parsed = JSON.parse(
-      readFileSync68(path155.join(repoRoot, BASELINE_FILE), "utf8")
+      readFileSync69(path156.join(repoRoot, BASELINE_FILE), "utf8")
     );
   } catch {
     return ids;
@@ -61401,7 +61472,7 @@ var readAcceptedGhsas = (repoRoot) => {
 };
 var ownedManifestPredicate = (repoRoot, patterns) => {
   const member = readCliWorkspaceMember(repoRoot);
-  const memberManifest = member === null ? null : path155.posix.join(member, "package.json");
+  const memberManifest = member === null ? null : path156.posix.join(member, "package.json");
   return (manifestPath) => ALWAYS_OWNED_MANIFESTS.has(manifestPath) || manifestPath === memberManifest || patterns.some((pattern2) => pattern2.test(manifestPath));
 };
 var readAlerts = async (context) => {
@@ -61523,7 +61594,7 @@ var parseArgs8 = (argv) => {
   if (emit2 === void 0) return { error: "--emit is required" };
   return { countOnly, emit: emit2, updates };
 };
-var resolveFrom = (cwd, target) => path156.isAbsolute(target) ? target : path156.join(cwd, target);
+var resolveFrom = (cwd, target) => path157.isAbsolute(target) ? target : path157.join(cwd, target);
 var buildPayload = async (context, offers) => {
   const { countOnly } = context.args;
   const pendingAlerts = readAlerts(context);
@@ -61628,7 +61699,7 @@ var run57 = async (argv, options = {}) => {
   const payload = await buildPayload(context, offers);
   const outPath = resolveFrom(cwd, args.emit);
   try {
-    mkdirSync20(path156.dirname(outPath), { recursive: true });
+    mkdirSync20(path157.dirname(outPath), { recursive: true });
     atomicWriteFileSync(outPath, `${JSON.stringify(payload, null, 2)}
 `);
   } catch {
@@ -61644,8 +61715,8 @@ var run57 = async (argv, options = {}) => {
 
 // src/update-deps/advisory-landed.ts
 var import_semver6 = __toESM(require_semver2(), 1);
-import { readFileSync as readFileSync69 } from "node:fs";
-import path157 from "node:path";
+import { readFileSync as readFileSync70 } from "node:fs";
+import path158 from "node:path";
 var HELP_TEXT51 = `Usage: gaia update-deps advisory-landed --package <name> --vulnerable-range <range>
 
   Report whether a security resolution landed: no installed version of
@@ -61695,7 +61766,7 @@ var readLockfile = (cwd) => {
     root = cwd;
   }
   try {
-    return readFileSync69(path157.join(root, "pnpm-lock.yaml"), "utf8");
+    return readFileSync70(path158.join(root, "pnpm-lock.yaml"), "utf8");
   } catch {
     return null;
   }
@@ -61829,8 +61900,8 @@ var run59 = (argv) => {
 };
 
 // src/update-deps/decline.ts
-import { readFileSync as readFileSync70 } from "node:fs";
-import path158 from "node:path";
+import { readFileSync as readFileSync71 } from "node:fs";
+import path159 from "node:path";
 var HELP_TEXT53 = `Usage: gaia update-deps decline [options]
 
   Snooze update groups so the statusline stops counting them until a newer
@@ -61893,10 +61964,10 @@ var parseArgs11 = (argv) => {
   return finalizeParsedArgs(clear, source, skipRaw);
 };
 var readPayload = (cwd, source) => {
-  const sourcePath = path158.isAbsolute(source) ? source : path158.join(cwd, source);
+  const sourcePath = path159.isAbsolute(source) ? source : path159.join(cwd, source);
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync70(sourcePath, "utf8"));
+    parsed = JSON.parse(readFileSync71(sourcePath, "utf8"));
   } catch {
     return void 0;
   }
@@ -62093,8 +62164,8 @@ var run61 = async (argv, options = {}) => {
 
 // src/update-deps/global-tools.ts
 import { spawnSync as spawnSync5 } from "node:child_process";
-import { readFileSync as readFileSync71 } from "node:fs";
-import path159 from "node:path";
+import { readFileSync as readFileSync72 } from "node:fs";
+import path160 from "node:path";
 var HELP_TEXT55 = `Usage: gaia update-deps global-tools
 
   Print {"rows":[...]} describing the tools /update-deps keeps current outside
@@ -62152,8 +62223,8 @@ var defaultProbes = {
 var REACT_DOCTOR_PIN_FILE = ".gaia/react-doctor-version";
 var readReactDoctorPin = (repoRoot) => {
   try {
-    const pinned = readFileSync71(
-      path159.join(repoRoot, REACT_DOCTOR_PIN_FILE),
+    const pinned = readFileSync72(
+      path160.join(repoRoot, REACT_DOCTOR_PIN_FILE),
       "utf8"
     ).replaceAll(/\s/gu, "");
     return STRICT_SEMVER_PATTERN.test(pinned) ? pinned : null;
@@ -62239,13 +62310,13 @@ var run62 = (argv, options = {}) => {
 
 // src/update-deps/write-security-cache.ts
 import {
-  existsSync as existsSync46,
+  existsSync as existsSync47,
   mkdirSync as mkdirSync21,
-  readFileSync as readFileSync72,
+  readFileSync as readFileSync73,
   rmSync as rmSync7,
   writeFileSync as writeFileSync12
 } from "node:fs";
-import path160 from "node:path";
+import path161 from "node:path";
 var HELP_TEXT56 = `Usage: gaia update-deps write-security-cache --count <n> --source <dependabot|pnpm-audit> [--reason <tokens>]
 
   Rewrite securityCount, securitySource, securityUnavailableReason, and
@@ -62302,7 +62373,7 @@ var acquireLock = (lockDirectory, budgetMs) => {
   for (; ; ) {
     try {
       mkdirSync21(lockDirectory);
-      writeFileSync12(path160.join(lockDirectory, "owner"), `${process.pid}
+      writeFileSync12(path161.join(lockDirectory, "owner"), `${process.pid}
 `);
       return true;
     } catch {
@@ -62313,7 +62384,7 @@ var acquireLock = (lockDirectory, budgetMs) => {
 };
 var releaseLock = (lockDirectory) => {
   try {
-    const owner = readFileSync72(path160.join(lockDirectory, "owner"), "utf8");
+    const owner = readFileSync73(path161.join(lockDirectory, "owner"), "utf8");
     if (owner.trim() === String(process.pid)) {
       rmSync7(lockDirectory, { force: true, recursive: true });
     }
@@ -62322,7 +62393,7 @@ var releaseLock = (lockDirectory) => {
 };
 var readCache = (cacheFile) => {
   try {
-    const parsed = JSON.parse(readFileSync72(cacheFile, "utf8"));
+    const parsed = JSON.parse(readFileSync73(cacheFile, "utf8"));
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
       return null;
     }
@@ -62353,13 +62424,13 @@ var run63 = (argv, options = {}) => {
   } catch {
     root = cwd;
   }
-  const cacheDirectory2 = path160.join(root, ".gaia/local/cache/shared");
-  const cacheFile = path160.join(cacheDirectory2, "update-check.json");
-  if (!existsSync46(cacheFile)) {
+  const cacheDirectory2 = path161.join(root, ".gaia/local/cache/shared");
+  const cacheFile = path161.join(cacheDirectory2, "update-check.json");
+  if (!existsSync47(cacheFile)) {
     printResult4({ reason: "no-cache", written: false });
     return EXIT_CODES.OK;
   }
-  const lockDirectory = path160.join(cacheDirectory2, ".update-check.lock");
+  const lockDirectory = path161.join(cacheDirectory2, ".update-check.lock");
   if (!acquireLock(lockDirectory, options.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS)) {
     printResult4({ reason: "lock-held", written: false });
     return EXIT_CODES.OK;
@@ -62447,8 +62518,8 @@ var run64 = async (argv) => {
 };
 
 // src/update/crossing-move.ts
-import { existsSync as existsSync47, mkdirSync as mkdirSync22, writeFileSync as writeFileSync13 } from "node:fs";
-import path162 from "node:path";
+import { existsSync as existsSync48, mkdirSync as mkdirSync22, writeFileSync as writeFileSync13 } from "node:fs";
+import path163 from "node:path";
 
 // src/update/crossing-move-json.ts
 var topIndent = (text) => /^([\t ]+)"/mu.exec(text)?.[1] ?? "  ";
@@ -62477,8 +62548,8 @@ var parseObject = (text) => {
 };
 
 // src/update/crossing-workspace.ts
-import { readdirSync as readdirSync10, readFileSync as readFileSync73 } from "node:fs";
-import path161 from "node:path";
+import { readdirSync as readdirSync10, readFileSync as readFileSync74 } from "node:fs";
+import path162 from "node:path";
 var APPS_GLOB = `${APPS_DIRECTORY}/*`;
 var PACKAGES_GLOB = `${PACKAGES_DIRECTORY}/*`;
 var LIFECYCLE_SCRIPTS = [
@@ -62557,7 +62628,7 @@ var subdirectories2 = (directory) => {
 };
 var lifecycleScriptsOf = (packageJsonPath) => {
   try {
-    const parsed = JSON.parse(readFileSync73(packageJsonPath, "utf8"));
+    const parsed = JSON.parse(readFileSync74(packageJsonPath, "utf8"));
     const scripts = Object.keys(parsed.scripts ?? {});
     return LIFECYCLE_SCRIPTS.filter((name) => scripts.includes(name));
   } catch {
@@ -62567,9 +62638,9 @@ var lifecycleScriptsOf = (packageJsonPath) => {
 var matchedFolders = (root) => {
   const found = [];
   for (const parent of [APPS_DIRECTORY, PACKAGES_DIRECTORY]) {
-    for (const name of subdirectories2(path161.join(root, parent))) {
+    for (const name of subdirectories2(path162.join(root, parent))) {
       const folder = `${parent}/${name}`;
-      const lifecycle = folder === NEW_PACKAGE_ROOT ? void 0 : lifecycleScriptsOf(path161.join(root, folder, "package.json"));
+      const lifecycle = folder === NEW_PACKAGE_ROOT ? void 0 : lifecycleScriptsOf(path162.join(root, folder, "package.json"));
       if (lifecycle !== void 0) found.push({ folder, lifecycle });
     }
   }
@@ -62587,8 +62658,8 @@ var NEW_WORKSPACE = `packages:
 var writeIfChanged = (context, { after, before, relative }) => {
   context.staged.add(relative);
   if (before === after) return false;
-  mkdirSync22(path162.dirname(path162.join(context.root, relative)), { recursive: true });
-  writeFileSync13(path162.join(context.root, relative), after);
+  mkdirSync22(path163.dirname(path163.join(context.root, relative)), { recursive: true });
+  writeFileSync13(path163.join(context.root, relative), after);
   return true;
 };
 var recordIgnored = (root) => {
@@ -62608,16 +62679,16 @@ var recordIgnored = (root) => {
       root
     )
   );
-  const directory = path162.join(root, UPDATE_CACHE);
+  const directory = path163.join(root, UPDATE_CACHE);
   mkdirSync22(directory, { recursive: true });
   writeFileSync13(
-    path162.join(directory, IGNORED_RECORD),
+    path163.join(directory, IGNORED_RECORD),
     listing.map((entry) => `${entry}
 `).join("")
   );
 };
 var updateRegistry = (context) => {
-  const file2 = path162.join(context.root, REGISTRY_FILE);
+  const file2 = path163.join(context.root, REGISTRY_FILE);
   const before = readTextIfPresent(file2);
   const entries = readRegistry2(context.root);
   const target = entries?.find(
@@ -62643,7 +62714,7 @@ var updateRegistry = (context) => {
 };
 var updateDescriptor = (context, memberName) => {
   const relative = `${NEW_PACKAGE_ROOT}/${DESCRIPTOR_FILE}`;
-  const before = readTextIfPresent(path162.join(context.root, relative));
+  const before = readTextIfPresent(path163.join(context.root, relative));
   const parsed = before === void 0 ? void 0 : parseObject(before);
   if (before === void 0 || parsed === void 0) return;
   let after = before;
@@ -62656,8 +62727,8 @@ var updateDescriptor = (context, memberName) => {
 };
 var renameDescriptorKeys = (context) => {
   for (const entry of readRegistry2(context.root) ?? []) {
-    const relative = path162.posix.join(entry.path, DESCRIPTOR_FILE);
-    const before = readTextIfPresent(path162.join(context.root, relative));
+    const relative = path163.posix.join(entry.path, DESCRIPTOR_FILE);
+    const before = readTextIfPresent(path163.join(context.root, relative));
     if (before !== void 0 && writeIfChanged(context, {
       after: renameGlobKeys(before),
       before,
@@ -62669,7 +62740,7 @@ var renameDescriptorKeys = (context) => {
 };
 var updatePackageName = (context) => {
   const relative = `${NEW_PACKAGE_ROOT}/package.json`;
-  const before = readTextIfPresent(path162.join(context.root, relative));
+  const before = readTextIfPresent(path163.join(context.root, relative));
   const parsed = before === void 0 ? void 0 : parseObject(before);
   if (before === void 0 || parsed?.name !== LEGACY_PACKAGE_NAME) return;
   const after = withName(before, NEW_PACKAGE_NAME);
@@ -62678,12 +62749,12 @@ var updatePackageName = (context) => {
   }
 };
 var hasGeneratedSettings = (root, entry) => ["settings.json", "settings.overlay.json"].some(
-  (name) => existsSync47(path162.join(root, entry.path, ".claude", name))
+  (name) => existsSync48(path163.join(root, entry.path, ".claude", name))
 );
 var markGeneratedSettings = (context, appName) => {
   for (const entry of readRegistry2(context.root) ?? []) {
-    const relative = path162.posix.join(entry.path, DESCRIPTOR_FILE);
-    const before = readTextIfPresent(path162.join(context.root, relative));
+    const relative = path163.posix.join(entry.path, DESCRIPTOR_FILE);
+    const before = readTextIfPresent(path163.join(context.root, relative));
     const parsed = before === void 0 ? void 0 : parseObject(before);
     if (entry.name !== appName && entry.path !== NEW_PACKAGE_ROOT && before !== void 0 && parsed !== void 0 && parsed.generatedSettings !== true && hasGeneratedSettings(context.root, entry)) {
       const after = withProperty(before, "generatedSettings", "true");
@@ -62694,7 +62765,7 @@ var markGeneratedSettings = (context, appName) => {
   }
 };
 var updateWorkspace = (context) => {
-  const before = readTextIfPresent(path162.join(context.root, WORKSPACE_FILE2));
+  const before = readTextIfPresent(path163.join(context.root, WORKSPACE_FILE2));
   const edit = before === void 0 ? { changed: true, ok: true, text: NEW_WORKSPACE } : editWorkspacePackages(before);
   if (!edit.ok) return edit.message;
   if (writeIfChanged(context, {
@@ -62717,16 +62788,16 @@ var reportMatchedFolders = (context) => {
   }
 };
 var ensureKeepFile = (context) => {
-  const file2 = path162.join(context.root, KEEP_FILE);
+  const file2 = path163.join(context.root, KEEP_FILE);
   context.staged.add(KEEP_FILE);
-  if (existsSync47(file2)) return;
-  mkdirSync22(path162.dirname(file2), { recursive: true });
+  if (existsSync48(file2)) return;
+  mkdirSync22(path163.dirname(file2), { recursive: true });
   writeFileSync13(file2, "");
   context.lines.push(reportLine("keep-file", KEEP_FILE));
 };
 var stage = (context) => {
   const named = [...context.staged].filter(
-    (relative) => existsSync47(path162.join(context.root, relative))
+    (relative) => existsSync48(path163.join(context.root, relative))
   );
   try {
     execGaiaGit(
@@ -62739,16 +62810,16 @@ var stage = (context) => {
   }
 };
 var preconditionStop = (root) => {
-  const legacy = path162.join(root, LEGACY_PACKAGE_ROOT);
-  const home = path162.join(root, NEW_PACKAGE_ROOT);
-  if (isSymlink(legacy) || isSymlink(path162.join(root, APPS_DIRECTORY))) {
+  const legacy = path163.join(root, LEGACY_PACKAGE_ROOT);
+  const home = path163.join(root, NEW_PACKAGE_ROOT);
+  if (isSymlink(legacy) || isSymlink(path163.join(root, APPS_DIRECTORY))) {
     return stop(
       "symlink",
       "replace the symlink at the old app root or at the apps directory with a real directory, then re-run the note"
     );
   }
   const legacyHolds = isDirectory(legacy);
-  const homeHolds = existsSync47(home);
+  const homeHolds = existsSync48(home);
   if (legacyHolds && homeHolds) {
     return stop(
       "both-trees-present",
@@ -62774,9 +62845,9 @@ var runMove = (workingDirectory) => {
   const refusal = preconditionStop(root);
   if (refusal !== void 0) return refusal;
   const context = { lines: [], root, staged: /* @__PURE__ */ new Set() };
-  if (isDirectory(path162.join(root, LEGACY_PACKAGE_ROOT))) {
+  if (isDirectory(path163.join(root, LEGACY_PACKAGE_ROOT))) {
     recordIgnored(root);
-    mkdirSync22(path162.join(root, APPS_DIRECTORY), { recursive: true });
+    mkdirSync22(path163.join(root, APPS_DIRECTORY), { recursive: true });
     execGaiaGit(["mv", LEGACY_PACKAGE_ROOT, NEW_PACKAGE_ROOT], root);
     context.lines.push(
       reportLine("moved", `${LEGACY_PACKAGE_ROOT} to ${NEW_PACKAGE_ROOT}`)
@@ -62812,8 +62883,8 @@ var runMove = (workingDirectory) => {
 };
 
 // src/update/crossing-preflight.ts
-import { existsSync as existsSync48, realpathSync as realpathSync11 } from "node:fs";
-import path163 from "node:path";
+import { existsSync as existsSync49, realpathSync as realpathSync11 } from "node:fs";
+import path164 from "node:path";
 var NEXT_STEPS = {
   "both-trees-present": "move or remove one of the two app directories so only one holds the app, then re-run the note",
   "default-branch-behind": "check out the default branch and update it until it matches origin, then re-run the note",
@@ -62830,11 +62901,11 @@ var git3 = (root, args) => {
     return void 0;
   }
 };
-var holdsApp = (directory) => existsSync48(path163.join(directory, "package.json")) || existsSync48(path163.join(directory, DESCRIPTOR_FILE));
+var holdsApp = (directory) => existsSync49(path164.join(directory, "package.json")) || existsSync49(path164.join(directory, DESCRIPTOR_FILE));
 var isResume = (root) => {
-  if (existsSync48(path163.join(root, LEGACY_PACKAGE_ROOT))) return false;
-  if (!holdsApp(path163.join(root, NEW_PACKAGE_ROOT))) return false;
-  const manifest = readTextIfPresent(path163.join(root, MANIFEST_FILE));
+  if (existsSync49(path164.join(root, LEGACY_PACKAGE_ROOT))) return false;
+  if (!holdsApp(path164.join(root, NEW_PACKAGE_ROOT))) return false;
+  const manifest = readTextIfPresent(path164.join(root, MANIFEST_FILE));
   const keys = manifest === void 0 ? void 0 : manifestKeys(manifest);
   return keys?.some((key) => key.startsWith(LEGACY_PREFIX)) ?? false;
 };
@@ -62873,7 +62944,7 @@ var registryReason = (root, resume) => {
   const accepted = resume ? [LEGACY_PACKAGE_ROOT, NEW_PACKAGE_ROOT] : [LEGACY_PACKAGE_ROOT];
   const appEntry = entries.find((entry) => accepted.includes(entry.path));
   if (appEntry === void 0) return "registry-path";
-  if (existsSync48(path163.join(root, LEGACY_PACKAGE_ROOT)) && existsSync48(path163.join(root, NEW_PACKAGE_ROOT))) {
+  if (existsSync49(path164.join(root, LEGACY_PACKAGE_ROOT)) && existsSync49(path164.join(root, NEW_PACKAGE_ROOT))) {
     return "both-trees-present";
   }
   const renamed = appEntry.name === LEGACY_PACKAGE_NAME;
@@ -62909,12 +62980,12 @@ import {
   lstatSync as lstatSync6,
   mkdirSync as mkdirSync23,
   readdirSync as readdirSync11,
-  readFileSync as readFileSync74,
+  readFileSync as readFileSync75,
   renameSync as renameSync6,
   rmSync as rmSync8,
   writeFileSync as writeFileSync14
 } from "node:fs";
-import path164 from "node:path";
+import path165 from "node:path";
 var TAG_PATTERN = /^[A-Za-z0-9][\w.+-]*$/u;
 var DIGEST_FILE = ".source-digest";
 var CONTROL_CHARACTER3 = /[\u0000-\u001F\u007F]/u;
@@ -62943,7 +63014,7 @@ var occupiesNewHome = (value) => value === NEW_PACKAGE_ROOT || value.startsWith(
 var isPlainKey = (key) => key !== "" && !key.startsWith("/") && !key.includes("\\") && !CONTROL_CHARACTER3.test(key) && key.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
 var listFiles = (directory, prefix = "") => {
   const found = [];
-  for (const entry of readdirSync11(path164.join(directory, prefix), {
+  for (const entry of readdirSync11(path165.join(directory, prefix), {
     withFileTypes: true
   })) {
     const relative = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
@@ -62958,9 +63029,9 @@ var listFiles = (directory, prefix = "") => {
   }
   return found;
 };
-var cacheDirectory = (root, tag) => path164.join(root, UPDATE_CACHE, tag);
+var cacheDirectory = (root, tag) => path165.join(root, UPDATE_CACHE, tag);
 var inspect = (root, tag) => {
-  const tree = path164.join(cacheDirectory(root, tag), "tree");
+  const tree = path165.join(cacheDirectory(root, tag), "tree");
   let stats;
   try {
     stats = lstatSync6(tree);
@@ -62980,7 +63051,7 @@ var inspect = (root, tag) => {
       `delete the ${tag} directory from the update cache so it is downloaded again, then re-run the note`
     );
   }
-  const manifest = readTextIfPresent(path164.join(tree, MANIFEST_FILE));
+  const manifest = readTextIfPresent(path165.join(tree, MANIFEST_FILE));
   let keys;
   try {
     const parsed = JSON.parse(manifest ?? "");
@@ -63021,42 +63092,42 @@ var rekeyedManifest = (manifest) => {
 };
 var build = (root, source) => {
   const directory = cacheDirectory(root, source.tag);
-  const destination = path164.join(directory, "tree-rekeyed");
-  const reusable = readTextIfPresent(path164.join(destination, DIGEST_FILE)) === source.digest;
+  const destination = path165.join(directory, "tree-rekeyed");
+  const reusable = readTextIfPresent(path165.join(destination, DIGEST_FILE)) === source.digest;
   for (const name of readdirSync11(directory)) {
     if (name.startsWith("tree-rekeyed.tmp.")) {
-      rmSync8(path164.join(directory, name), { force: true, recursive: true });
+      rmSync8(path165.join(directory, name), { force: true, recursive: true });
     }
   }
   if (reusable) return destination;
   rmSync8(destination, { force: true, recursive: true });
   const scratch = `${destination}.tmp.${randomBytes4(6).toString("hex")}`;
-  const tree = path164.join(directory, "tree");
+  const tree = path165.join(directory, "tree");
   for (const relative of source.files.filter(
     (file2) => file2 !== MANIFEST_FILE
   )) {
-    const target = path164.join(scratch, mapLeadingRoot(relative));
-    mkdirSync23(path164.dirname(target), { recursive: true });
-    if (path164.basename(relative) === DESCRIPTOR_FILE) {
+    const target = path165.join(scratch, mapLeadingRoot(relative));
+    mkdirSync23(path165.dirname(target), { recursive: true });
+    if (path165.basename(relative) === DESCRIPTOR_FILE) {
       writeFileSync14(
         target,
-        renameGlobKeys(readFileSync74(path164.join(tree, relative), "utf8"))
+        renameGlobKeys(readFileSync75(path165.join(tree, relative), "utf8"))
       );
     } else {
-      copyFileSync2(path164.join(tree, relative), target);
+      copyFileSync2(path165.join(tree, relative), target);
     }
   }
-  mkdirSync23(path164.join(scratch, ".gaia"), { recursive: true });
+  mkdirSync23(path165.join(scratch, ".gaia"), { recursive: true });
   writeFileSync14(
-    path164.join(scratch, MANIFEST_FILE),
+    path165.join(scratch, MANIFEST_FILE),
     rekeyedManifest(source.manifest)
   );
-  writeFileSync14(path164.join(scratch, DIGEST_FILE), source.digest);
+  writeFileSync14(path165.join(scratch, DIGEST_FILE), source.digest);
   renameSync6(scratch, destination);
   return destination;
 };
 var readDecisions = (root) => {
-  const text = readTextIfPresent(path164.join(root, DECISIONS_FILE));
+  const text = readTextIfPresent(path165.join(root, DECISIONS_FILE));
   if (text === void 0) return null;
   try {
     const document = JSON.parse(text);
@@ -63084,7 +63155,7 @@ var rekeyDecisions = (root) => {
     (left, right) => compareCodeUnits(String(left.path), String(right.path)) || compareCodeUnits(keyOf2(left), keyOf2(right))
   );
   atomicWriteFileSync(
-    path164.join(root, DECISIONS_FILE),
+    path165.join(root, DECISIONS_FILE),
     `${JSON.stringify(log.document, null, 2)}
 `
   );
@@ -63114,7 +63185,7 @@ var runRekey = (workingDirectory, options) => {
   const directories = new Map(
     sources.map((source) => [source.tag, build(root, source)])
   );
-  const relativeOf = (tag) => path164.relative(root, directories.get(tag) ?? "").split(path164.sep).join("/");
+  const relativeOf = (tag) => path165.relative(root, directories.get(tag) ?? "").split(path165.sep).join("/");
   const lines2 = [
     `BASELINE_DIR=${relativeOf(options.baselineTag)}`,
     ...options.extraTags.map((tag) => `EXTRA_DIR=${tag}:${relativeOf(tag)}`),
@@ -63176,8 +63247,8 @@ var run65 = (argv) => {
 
 // src/update/lockfile-command.ts
 import { execFileSync as execFileSync6 } from "node:child_process";
-import { existsSync as existsSync49, readFileSync as readFileSync75 } from "node:fs";
-import path165 from "node:path";
+import { existsSync as existsSync50, readFileSync as readFileSync76 } from "node:fs";
+import path166 from "node:path";
 
 // src/release/pnpm-lockfile-graph.ts
 var IMPORTER_DEPENDENCY_FIELDS = [
@@ -63465,10 +63536,10 @@ var parseText = (text, format, label) => {
   }
 };
 var readWorkingTree = (root, relativePath) => {
-  const absolute = path165.join(root, relativePath);
-  if (!existsSync49(absolute)) return {};
+  const absolute = path166.join(root, relativePath);
+  if (!existsSync50(absolute)) return {};
   return parseText(
-    readFileSync75(absolute, "utf8"),
+    readFileSync76(absolute, "utf8"),
     relativePath.endsWith(".json") ? "json" : "yaml",
     relativePath
   );
@@ -63477,10 +63548,10 @@ var BUILTIN_PATHS = BUILTIN_REGISTRY.map((entry) => entry.path);
 var PLAIN_DIRECTORY = /^(?:\.|[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*)$/;
 var packageDirectories = (root) => {
   let registered = BUILTIN_PATHS;
-  const registryPath = path165.join(root, ".gaia", "packages.json");
-  if (existsSync49(registryPath)) {
+  const registryPath = path166.join(root, ".gaia", "packages.json");
+  if (existsSync50(registryPath)) {
     try {
-      const parsed = JSON.parse(readFileSync75(registryPath, "utf8"));
+      const parsed = JSON.parse(readFileSync76(registryPath, "utf8"));
       if (Array.isArray(parsed)) {
         registered = parsed.flatMap((entry) => {
           const entryPath2 = asRecord(entry).path;
@@ -63544,7 +63615,7 @@ var run66 = (argv) => {
   let command;
   try {
     command = lockfileCommand(
-      path165.resolve(parsed.flags.root),
+      path166.resolve(parsed.flags.root),
       parsed.flags.ref
     );
   } catch (error62) {
@@ -63565,8 +63636,8 @@ var run66 = (argv) => {
 };
 
 // src/update/merge-package.ts
-import { existsSync as existsSync50, readFileSync as readFileSync76 } from "node:fs";
-import path166 from "node:path";
+import { existsSync as existsSync51, readFileSync as readFileSync77 } from "node:fs";
+import path167 from "node:path";
 var HELP_TEXT60 = `Usage: gaia update merge-package --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
 
   Field-aware three-way verdict for a package.json. Reads three JSON files
@@ -63671,7 +63742,7 @@ var removeReplacedPackages = (report2) => {
   };
 };
 var loadPackage = (absPath, role) => {
-  if (!existsSync50(absPath)) {
+  if (!existsSync51(absPath)) {
     return {
       code: "package_file_missing",
       message: `${role} package.json not found: ${absPath}`,
@@ -63681,7 +63752,7 @@ var loadPackage = (absPath, role) => {
   try {
     return {
       ok: true,
-      root: asRecord(JSON.parse(readFileSync76(absPath, "utf8")))
+      root: asRecord(JSON.parse(readFileSync77(absPath, "utf8")))
     };
   } catch (error62) {
     return {
@@ -63691,7 +63762,7 @@ var loadPackage = (absPath, role) => {
     };
   }
 };
-var resolvePath = (cwd, value) => path166.isAbsolute(value) ? value : path166.join(cwd, value);
+var resolvePath = (cwd, value) => path167.isAbsolute(value) ? value : path167.join(cwd, value);
 var run67 = (argv, options = {}) => {
   const [firstArgument] = argv;
   if (firstArgument !== void 0 && HELP_TOKENS58.has(firstArgument)) {
@@ -63760,8 +63831,8 @@ var run67 = (argv, options = {}) => {
 };
 
 // src/update/merge-region.ts
-import { existsSync as existsSync51, readFileSync as readFileSync77 } from "node:fs";
-import path167 from "node:path";
+import { existsSync as existsSync52, readFileSync as readFileSync78 } from "node:fs";
+import path168 from "node:path";
 var HELP_TEXT61 = `Usage: gaia update merge-region --baseline <file> --latest <file> --current <file> --start-marker <text> --end-marker <text> [--json]
 
   Region-aware three-way verdict for a marker-delimited generated region
@@ -63863,7 +63934,7 @@ var printHuman6 = (report2) => {
 `);
 };
 var loadRegionFile = (absPath, role) => {
-  if (!existsSync51(absPath)) {
+  if (!existsSync52(absPath)) {
     return {
       code: "region_file_missing",
       message: `${role} file not found: ${absPath}`,
@@ -63871,7 +63942,7 @@ var loadRegionFile = (absPath, role) => {
     };
   }
   try {
-    return { content: readFileSync77(absPath, "utf8"), ok: true };
+    return { content: readFileSync78(absPath, "utf8"), ok: true };
   } catch (error62) {
     return {
       code: "region_read_failed",
@@ -63880,7 +63951,7 @@ var loadRegionFile = (absPath, role) => {
     };
   }
 };
-var resolvePath2 = (cwd, value) => path167.isAbsolute(value) ? value : path167.join(cwd, value);
+var resolvePath2 = (cwd, value) => path168.isAbsolute(value) ? value : path168.join(cwd, value);
 var run68 = (argv, options = {}) => {
   const [firstArgument] = argv;
   if (firstArgument !== void 0 && HELP_TOKENS59.has(firstArgument)) {
@@ -63933,8 +64004,8 @@ var run68 = (argv, options = {}) => {
 };
 
 // src/update/merge-workspace.ts
-import { existsSync as existsSync52, readFileSync as readFileSync78 } from "node:fs";
-import path168 from "node:path";
+import { existsSync as existsSync53, readFileSync as readFileSync79 } from "node:fs";
+import path169 from "node:path";
 var HELP_TEXT62 = `Usage: gaia update merge-workspace --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
 
   Field-aware three-way verdict for pnpm-workspace.yaml. Reads three YAML
@@ -64028,7 +64099,7 @@ var buildTriples2 = (latest, current) => (baseline) => [
   )
 ];
 var loadWorkspace = (absPath, role) => {
-  if (!existsSync52(absPath)) {
+  if (!existsSync53(absPath)) {
     return {
       code: "workspace_file_missing",
       message: `${role} workspace file not found: ${absPath}`,
@@ -64037,7 +64108,7 @@ var loadWorkspace = (absPath, role) => {
   }
   let parsed;
   try {
-    parsed = load(readFileSync78(absPath, "utf8"));
+    parsed = load(readFileSync79(absPath, "utf8"));
   } catch (error62) {
     return {
       code: "workspace_parse_failed",
@@ -64047,7 +64118,7 @@ var loadWorkspace = (absPath, role) => {
   }
   return { ok: true, root: asRecord(parsed) };
 };
-var resolvePath3 = (cwd, value) => path168.isAbsolute(value) ? value : path168.join(cwd, value);
+var resolvePath3 = (cwd, value) => path169.isAbsolute(value) ? value : path169.join(cwd, value);
 var run69 = (argv, options = {}) => {
   const [firstArgument] = argv;
   if (firstArgument !== void 0 && HELP_TOKENS60.has(firstArgument)) {
@@ -64113,11 +64184,11 @@ var run69 = (argv, options = {}) => {
 };
 
 // src/update/regen-regions.ts
-import { existsSync as existsSync54, readFileSync as readFileSync80, realpathSync as realpathSync13 } from "node:fs";
-import path173 from "node:path";
+import { existsSync as existsSync55, readFileSync as readFileSync81, realpathSync as realpathSync13 } from "node:fs";
+import path174 from "node:path";
 
 // src/update/regen-regions-declaration.ts
-import path169 from "node:path";
+import path170 from "node:path";
 var isNonEmptyString = (value) => typeof value === "string" && value.trim() !== "";
 var isStringArray2 = (value) => Array.isArray(value) && value.every((item) => typeof item === "string");
 var isPlainObject6 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -64135,7 +64206,7 @@ var normalizeDeclaredPaths = (paths) => {
     const candidate2 = normalizeRepoPath(declPath);
     if (candidate2.trim() === "")
       return { ok: false, reason: "paths carries an empty entry" };
-    if (path169.isAbsolute(candidate2))
+    if (path170.isAbsolute(candidate2))
       return {
         ok: false,
         reason: `paths carries an absolute path: ${candidate2}`
@@ -64145,7 +64216,7 @@ var normalizeDeclaredPaths = (paths) => {
         ok: false,
         reason: `paths carries a parent-directory segment: ${candidate2}`
       };
-    if (path169.posix.dirname(candidate2) === ".")
+    if (path170.posix.dirname(candidate2) === ".")
       return {
         ok: false,
         reason: `paths carries a path whose parent is the repository root: ${candidate2}`
@@ -64309,35 +64380,35 @@ var parseFlags14 = (argv) => {
 
 // src/update/regen-regions-region.ts
 import { realpathSync as realpathSync12 } from "node:fs";
-import path172 from "node:path";
+import path173 from "node:path";
 
 // src/update/regen-regions-scope.ts
 import { createHash as createHash9 } from "node:crypto";
 import {
   chmodSync,
   copyFileSync as copyFileSync3,
-  existsSync as existsSync53,
+  existsSync as existsSync54,
   lstatSync as lstatSync7,
   mkdirSync as mkdirSync24,
   readdirSync as readdirSync12,
-  readFileSync as readFileSync79,
+  readFileSync as readFileSync80,
   readlinkSync,
   rmSync as rmSync9,
   symlinkSync as symlinkSync2,
   writeFileSync as writeFileSync15
 } from "node:fs";
-import path170 from "node:path";
+import path171 from "node:path";
 var performBackup = (inputs) => {
   const { backupDir, paths, regionId, root } = inputs;
   if (backupDir === void 0) return [];
   const backedUp = [];
   paths.forEach((declPath) => {
-    const srcAbs = path170.resolve(root, declPath);
-    if (!existsSync53(srcAbs)) return;
-    const destinationAbs = path170.resolve(backupDir, declPath);
-    if (existsSync53(destinationAbs)) return;
+    const srcAbs = path171.resolve(root, declPath);
+    if (!existsSync54(srcAbs)) return;
+    const destinationAbs = path171.resolve(backupDir, declPath);
+    if (existsSync54(destinationAbs)) return;
     try {
-      mkdirSync24(path170.dirname(destinationAbs), { recursive: true });
+      mkdirSync24(path171.dirname(destinationAbs), { recursive: true });
       copyFileSync3(srcAbs, destinationAbs);
       backedUp.push(declPath);
     } catch (error62) {
@@ -64351,7 +64422,7 @@ var performBackup = (inputs) => {
   });
   return backedUp;
 };
-var scopeDirsFor = (paths) => new Set(paths.map((declPath) => path170.posix.dirname(declPath)));
+var scopeDirsFor = (paths) => new Set(paths.map((declPath) => path171.posix.dirname(declPath)));
 var isUntouched = (before, after) => {
   if (after === void 0) return false;
   if (before.kind === "symlink")
@@ -64362,8 +64433,8 @@ var permissionsOf = (mode) => mode % 4096;
 var collectScopeDigests = (root, scopeDirs) => {
   const digests = /* @__PURE__ */ new Map();
   scopeDirs.forEach((dir) => {
-    const absDir = path170.resolve(root, dir);
-    if (!existsSync53(absDir)) return;
+    const absDir = path171.resolve(root, dir);
+    if (!existsSync54(absDir)) return;
     let entries;
     try {
       entries = readdirSync12(absDir, { recursive: true });
@@ -64371,14 +64442,14 @@ var collectScopeDigests = (root, scopeDirs) => {
       return;
     }
     entries.forEach((rel) => {
-      const abs = path170.join(absDir, rel);
+      const abs = path171.join(absDir, rel);
       let stat;
       try {
         stat = lstatSync7(abs);
       } catch {
         return;
       }
-      const repoRelative2 = path170.relative(root, abs).split(path170.sep).join("/");
+      const repoRelative2 = path171.relative(root, abs).split(path171.sep).join("/");
       if (stat.isSymbolicLink()) {
         try {
           digests.set(repoRelative2, {
@@ -64392,7 +64463,7 @@ var collectScopeDigests = (root, scopeDirs) => {
       if (!stat.isFile()) return;
       let content;
       try {
-        content = readFileSync79(abs);
+        content = readFileSync80(abs);
       } catch {
         return;
       }
@@ -64416,7 +64487,7 @@ var sweepScope = (inputs) => {
     if (afterEntry === void 0) return;
     if (isUntouched(beforeEntry, afterEntry)) return;
     try {
-      const abs = path170.resolve(root, relPath);
+      const abs = path171.resolve(root, relPath);
       rmSync9(abs, { force: true });
       if (beforeEntry.kind === "symlink") {
         symlinkSync2(beforeEntry.target, abs);
@@ -64433,7 +64504,7 @@ var sweepScope = (inputs) => {
   [...after.keys()].forEach((relPath) => {
     if (declaredSet.has(relPath) || before.has(relPath)) return;
     try {
-      rmSync9(path170.resolve(root, relPath), { force: true });
+      rmSync9(path171.resolve(root, relPath), { force: true });
       confined.push({ action: "removed", path: relPath, regionId });
     } catch {
       confined.push({ action: "reported", path: relPath, regionId });
@@ -64447,7 +64518,7 @@ var isInsideScope = (relPath, scopeDirs) => [...scopeDirs].some(
 
 // src/update/regen-regions-spawn.ts
 import { execFileSync as execFileSync7 } from "node:child_process";
-import path171 from "node:path";
+import path172 from "node:path";
 var resolveRepoPrefix = (root) => {
   try {
     return execGaiaGitRaw(["rev-parse", "--show-prefix"], root).replace(
@@ -64491,7 +64562,7 @@ var trySpawn = (decl, root) => {
   try {
     execFileSync7(
       decl.interpreter,
-      [path171.resolve(root, decl.operand), ...decl.args],
+      [path172.resolve(root, decl.operand), ...decl.args],
       {
         cwd: root,
         encoding: "utf8",
@@ -64573,23 +64644,23 @@ var computeSkipReason = (decl, inputs) => {
 var checkOperand = (decl, context) => {
   const { realRoot, root, shippedKeys } = context;
   const { interpreter, operand } = decl;
-  if (path172.isAbsolute(operand)) return "operand is an absolute path";
+  if (path173.isAbsolute(operand)) return "operand is an absolute path";
   if (operand.split("/").includes(".."))
     return "operand carries a parent-directory segment";
   if (!shippedKeys.has(normalizeRepoPath(operand)))
     return "operand is not a path this manifest ships";
   let resolvedReal;
   try {
-    resolvedReal = realpathSync12(path172.resolve(root, operand));
+    resolvedReal = realpathSync12(path173.resolve(root, operand));
   } catch {
     resolvedReal = void 0;
   }
   if (resolvedReal !== void 0) {
-    const insideRoot = resolvedReal === realRoot || resolvedReal.startsWith(`${realRoot}${path172.sep}`);
+    const insideRoot = resolvedReal === realRoot || resolvedReal.startsWith(`${realRoot}${path173.sep}`);
     if (!insideRoot)
       return "operand resolves through a symlink out of the repository";
   }
-  if (interpreter.trim() === "" || path172.isAbsolute(interpreter) || interpreter.includes("/") || interpreter.includes("\\"))
+  if (interpreter.trim() === "" || path173.isAbsolute(interpreter) || interpreter.includes("/") || interpreter.includes("\\"))
     return "interpreter is not a bare program name";
   return void 0;
 };
@@ -64720,12 +64791,12 @@ var HELP_TEXT63 = `Usage: gaia update regen-regions --manifest <path> --root <di
        --manifest / missing --root)
 `;
 var HELP_TOKENS61 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var resolvePath4 = (cwd, value) => path173.isAbsolute(value) ? value : path173.join(cwd, value);
+var resolvePath4 = (cwd, value) => path174.isAbsolute(value) ? value : path174.join(cwd, value);
 var loadRunInputs = (cwd, flags) => {
   const manifestPath = resolvePath4(cwd, flags.manifest);
   const root = resolvePath4(cwd, flags.root);
   const backupDir = flags.backupDir === void 0 ? void 0 : resolvePath4(cwd, flags.backupDir);
-  if (!existsSync54(manifestPath)) {
+  if (!existsSync55(manifestPath)) {
     structuredError({
       code: "manifest_not_found",
       message: `manifest not found: ${manifestPath}`,
@@ -64735,7 +64806,7 @@ var loadRunInputs = (cwd, flags) => {
   }
   let manifestRaw;
   try {
-    manifestRaw = readFileSync80(manifestPath, "utf8");
+    manifestRaw = readFileSync81(manifestPath, "utf8");
   } catch (error62) {
     structuredError({
       code: "manifest_read_failed",
@@ -64755,7 +64826,7 @@ var loadRunInputs = (cwd, flags) => {
     });
     return { ok: false };
   }
-  if (!existsSync54(root)) {
+  if (!existsSync55(root)) {
     structuredError({
       code: "root_not_found",
       message: `root directory not found: ${root}`,
@@ -64961,11 +65032,11 @@ var runWhenInvokedDirectly = async (importMetaUrl, run84) => {
 };
 
 // src/value-sets/markers.ts
-import path174 from "node:path";
+import path175 from "node:path";
 var MARKER_LEAD = /^(?:sanctioned copy of|subset of)(?:\s|$)/;
 var MARKER_FORM = /^(sanctioned copy of|subset of)\s+(\S+)\s*$/;
 var isMarkerText = (text) => MARKER_LEAD.test(text.trim());
-var normalizeReferencePath = (referencePath) => path174.posix.normalize(referencePath);
+var normalizeReferencePath = (referencePath) => path175.posix.normalize(referencePath);
 var parseMarker = (text) => {
   const match = MARKER_FORM.exec(text.trim());
   if (!match) return { kind: "malformed" };
@@ -65249,8 +65320,8 @@ var findCandidates = (readings, harnessPaths) => {
 };
 
 // src/value-sets/policy.ts
-import { existsSync as existsSync55, readFileSync as readFileSync81 } from "node:fs";
-import path175 from "node:path";
+import { existsSync as existsSync56, readFileSync as readFileSync82 } from "node:fs";
+import path176 from "node:path";
 var VALUE_SETS_CONFIG_PATH = ".gaia/value-sets.json";
 var MANIFEST_PATH = ".gaia/manifest.json";
 var NON_HARNESS_PREFIXES = ["apps/", "packages/"];
@@ -65258,7 +65329,7 @@ var isRecord7 = (value) => value !== null && typeof value === "object" && !Array
 var isFilled = (value) => typeof value === "string" && value.trim() !== "";
 var readText = (file2) => {
   try {
-    return readFileSync81(file2, "utf8");
+    return readFileSync82(file2, "utf8");
   } catch {
     return void 0;
   }
@@ -65310,20 +65381,20 @@ var configSource = (options) => {
   const { configPath, cwd, policyFrom, root } = options;
   if (policyFrom !== void 0) {
     return {
-      file: path175.resolve(cwd, policyFrom, VALUE_SETS_CONFIG_PATH),
+      file: path176.resolve(cwd, policyFrom, VALUE_SETS_CONFIG_PATH),
       named: false,
-      shown: path175.join(policyFrom, VALUE_SETS_CONFIG_PATH)
+      shown: path176.join(policyFrom, VALUE_SETS_CONFIG_PATH)
     };
   }
   if (configPath !== void 0) {
     return {
-      file: path175.resolve(cwd, configPath),
+      file: path176.resolve(cwd, configPath),
       named: true,
       shown: configPath
     };
   }
   return {
-    file: path175.join(root, VALUE_SETS_CONFIG_PATH),
+    file: path176.join(root, VALUE_SETS_CONFIG_PATH),
     named: false,
     shown: VALUE_SETS_CONFIG_PATH
   };
@@ -65333,7 +65404,7 @@ var loadExclude = (options) => {
   const text = readText(source.file);
   let exclude = [];
   if (text === void 0) {
-    if (source.named || existsSync55(source.file)) {
+    if (source.named || existsSync56(source.file)) {
       return { ok: false, reason: `cannot read ${source.shown}` };
     }
   } else {
@@ -65342,7 +65413,7 @@ var loadExclude = (options) => {
     exclude = result.exclude;
   }
   if (options.policyFrom === void 0) return { exclude, ok: true };
-  const headText = readText(path175.join(options.root, VALUE_SETS_CONFIG_PATH));
+  const headText = readText(path176.join(options.root, VALUE_SETS_CONFIG_PATH));
   if (headText !== void 0) {
     const head = interpretConfig2(headText, VALUE_SETS_CONFIG_PATH);
     if (!head.ok) return head;
@@ -65354,7 +65425,7 @@ var loadHarnessPaths = (policyDirectory) => {
     ok: false,
     reason: `cannot parse ${MANIFEST_PATH}`
   };
-  const manifestText = readText(path175.join(policyDirectory, MANIFEST_PATH));
+  const manifestText = readText(path176.join(policyDirectory, MANIFEST_PATH));
   let files = {};
   if (manifestText !== void 0) {
     let manifest;
@@ -65366,7 +65437,7 @@ var loadHarnessPaths = (policyDirectory) => {
     if (!isRecord7(manifest) || !isRecord7(manifest.files)) return cannotParse;
     ({ files } = manifest);
   }
-  if (existsSync55(path175.join(policyDirectory, MAINTAINER_MARKER_PATH))) {
+  if (existsSync56(path176.join(policyDirectory, MAINTAINER_MARKER_PATH))) {
     return { harnessPaths: /* @__PURE__ */ new Set(), ok: true };
   }
   return {
@@ -65381,7 +65452,7 @@ var loadHarnessPaths = (policyDirectory) => {
 var loadPolicy = (options) => {
   const exclude = loadExclude(options);
   if (!exclude.ok) return exclude;
-  const policyDirectory = options.policyFrom === void 0 ? options.root : path175.resolve(options.cwd, options.policyFrom);
+  const policyDirectory = options.policyFrom === void 0 ? options.root : path176.resolve(options.cwd, options.policyFrom);
   const harness = loadHarnessPaths(policyDirectory);
   if (!harness.ok) return harness;
   return {
@@ -65969,7 +66040,7 @@ var collectSets = (tokens) => {
 var markersFor = (line, markerComments) => markerComments.filter(
   (comment) => comment.isTrailing ? comment.line === line : comment.line === line - 1
 );
-var readShellFile = (path186, text) => {
+var readShellFile = (path187, text) => {
   const { comments, tokens } = lexShell(text);
   const markerComments = comments.filter(
     (comment) => isMarkerText(comment.body)
@@ -65981,9 +66052,9 @@ var readShellFile = (path186, text) => {
       attached.add(comment);
       return { line: comment.line, text: comment.body };
     });
-    return { ...raw, language: "shell", markers, path: path186 };
+    return { ...raw, language: "shell", markers, path: path187 };
   });
-  const strayMarkers = markerComments.filter((comment) => !attached.has(comment)).map((comment) => ({ line: comment.line, path: path186, text: comment.body }));
+  const strayMarkers = markerComments.filter((comment) => !attached.has(comment)).map((comment) => ({ line: comment.line, path: path187, text: comment.body }));
   return { sets, strayMarkers };
 };
 
@@ -66059,7 +66130,7 @@ var readZodEnum = (ts, node2) => {
   const binding = zodBindingOf(ts, node2);
   return binding && ts.isIdentifier(binding.name) ? { name: binding.name.text, nameNode: binding.name, values } : { name: null, nameNode: node2, values };
 };
-var collectSets2 = (ts, sourceFile, path186) => {
+var collectSets2 = (ts, sourceFile, path187) => {
   const sets = [];
   const visit2 = (node2) => {
     const draft = readConstArray(ts, node2) ?? readLiteralUnion(ts, node2) ?? readZodEnum(ts, node2);
@@ -66071,7 +66142,7 @@ var collectSets2 = (ts, sourceFile, path186) => {
         ).line + 1,
         name: draft.name,
         origin: "declaration",
-        path: path186,
+        path: path187,
         values: draft.values
       });
     }
@@ -66106,13 +66177,13 @@ var collectMarkerComments = (ts, sourceFile, text) => {
   visit2(sourceFile);
   return [...byPosition.values()].filter((comment) => isMarkerText(comment.text)).toSorted((first, second) => first.line - second.line);
 };
-var readTypescriptFile = (ts, path186, text) => {
+var readTypescriptFile = (ts, path187, text) => {
   const sourceFile = ts.createSourceFile(
-    path186,
+    path187,
     text,
     ts.ScriptTarget.Latest,
     true,
-    path186.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+    path187.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   );
   const [firstDiagnostic] = sourceFile.parseDiagnostics ?? [];
   if (firstDiagnostic) {
@@ -66123,7 +66194,7 @@ var readTypescriptFile = (ts, path186, text) => {
   }
   const comments = collectMarkerComments(ts, sourceFile, text);
   const attached = /* @__PURE__ */ new Set();
-  const sets = collectSets2(ts, sourceFile, path186).map((set2) => {
+  const sets = collectSets2(ts, sourceFile, path187).map((set2) => {
     const markers = comments.filter(
       (comment) => comment.line === set2.line || comment.isOwnLine && comment.line === set2.line - 1
     );
@@ -66135,7 +66206,7 @@ var readTypescriptFile = (ts, path186, text) => {
       markers: markers.map(({ line, text: body }) => ({ line, text: body }))
     };
   });
-  const strayMarkers = comments.filter((comment) => !attached.has(comment)).map(({ line, text: body }) => ({ line, path: path186, text: body }));
+  const strayMarkers = comments.filter((comment) => !attached.has(comment)).map(({ line, text: body }) => ({ line, path: path187, text: body }));
   return { ok: true, reading: { sets, strayMarkers } };
 };
 
@@ -66147,8 +66218,8 @@ var formatCandidates = (candidates) => `${JSON.stringify(candidates, null, 2)}
 
 // src/value-sets/scope.ts
 var import_picomatch6 = __toESM(require_picomatch2(), 1);
-import { closeSync as closeSync4, lstatSync as lstatSync8, openSync as openSync4, readFileSync as readFileSync82, readSync as readSync2 } from "node:fs";
-import path176 from "node:path";
+import { closeSync as closeSync4, lstatSync as lstatSync8, openSync as openSync4, readFileSync as readFileSync83, readSync as readSync2 } from "node:fs";
+import path177 from "node:path";
 var EXCLUDED_DIRECTORIES = /* @__PURE__ */ new Set([
   ".git",
   ".react-router",
@@ -66205,11 +66276,11 @@ var isShellShebang = (line) => {
   if (!line.startsWith("#!")) return false;
   const tokens = line.slice(2).split(/\s+/).filter(Boolean);
   const [program = "", ...rest] = tokens;
-  const named = path176.basename(program) === "env" ? rest.find((token) => !token.startsWith("-")) : program;
-  return named !== void 0 && SHELL_INTERPRETERS.has(path176.basename(named));
+  const named = path177.basename(program) === "env" ? rest.find((token) => !token.startsWith("-")) : program;
+  return named !== void 0 && SHELL_INTERPRETERS.has(path177.basename(named));
 };
 var languageOf = (relative, absolute) => {
-  const extension = path176.extname(relative);
+  const extension = path177.extname(relative);
   if (TYPESCRIPT_EXTENSIONS.has(extension)) return "typescript";
   if (SHELL_EXTENSIONS2.has(extension)) return "shell";
   if (extension !== "") return void 0;
@@ -66227,13 +66298,13 @@ var byPath = (a, b) => {
   return a > b ? 1 : 0;
 };
 var readEntry = (root, relative) => {
-  const absolute = path176.join(root, relative);
+  const absolute = path177.join(root, relative);
   if (!isRegularFile(absolute)) return void 0;
   let language;
   let bytes;
   try {
     language = languageOf(relative, absolute);
-    bytes = language === void 0 ? Buffer.alloc(0) : readFileSync82(absolute);
+    bytes = language === void 0 ? Buffer.alloc(0) : readFileSync83(absolute);
   } catch {
     return { ok: false, reason: `cannot read ${relative}` };
   }
@@ -66407,8 +66478,8 @@ var run72 = (argv) => runValueSets(argv, {
 });
 
 // src/wiki/broken-links.ts
-import { readFileSync as readFileSync83 } from "node:fs";
-import path177 from "node:path";
+import { readFileSync as readFileSync84 } from "node:fs";
+import path178 from "node:path";
 var HELP_TEXT66 = `Usage: gaia wiki broken-links [--json]
 
   Report [[wikilinks]] in wiki/**/*.md whose target page does not exist, with
@@ -66434,9 +66505,9 @@ var buildTargetKeys = (cwd, corpus) => {
   const keys = /* @__PURE__ */ new Set();
   for (const relPath of corpus) {
     if (!isArchived(relPath)) {
-      keys.add(path177.posix.basename(relPath, ".md").toLowerCase());
+      keys.add(path178.posix.basename(relPath, ".md").toLowerCase());
       const { body } = parseFrontmatter(
-        readFileSync83(path177.join(cwd, relPath), "utf8")
+        readFileSync84(path178.join(cwd, relPath), "utf8")
       );
       const title = firstHeading(body);
       if (title !== void 0 && title !== "") keys.add(title.toLowerCase());
@@ -66483,7 +66554,7 @@ var findBrokenLinks = (cwd) => {
   for (const relPath of corpus.filter((entry) => !shouldSkipFile2(entry))) {
     const page = scanPage(
       relPath,
-      readFileSync83(path177.join(cwd, relPath), "utf8"),
+      readFileSync84(path178.join(cwd, relPath), "utf8"),
       keys
     );
     result.broken.push(...page.broken);
@@ -67140,12 +67211,12 @@ var finish = (argv, options) => {
 };
 
 // src/wiki/util/statusline-cache.ts
-import { existsSync as existsSync57, readFileSync as readFileSync85 } from "node:fs";
-import path179 from "node:path";
+import { existsSync as existsSync58, readFileSync as readFileSync86 } from "node:fs";
+import path180 from "node:path";
 
 // src/wiki/state.ts
-import { existsSync as existsSync56, readdirSync as readdirSync13, readFileSync as readFileSync84, statSync as statSync18 } from "node:fs";
-import path178 from "node:path";
+import { existsSync as existsSync57, readdirSync as readdirSync13, readFileSync as readFileSync85, statSync as statSync18 } from "node:fs";
+import path179 from "node:path";
 
 // src/wiki/util/git.ts
 import { execFileSync as execFileSync8 } from "node:child_process";
@@ -67343,8 +67414,8 @@ var DOMAIN_DIRS2 = DOMAIN_DIRS.toSorted(
 var countDomainPages = (wikiRoot) => {
   const counts = {};
   for (const domain2 of DOMAIN_DIRS2) {
-    const domainDir = path178.join(wikiRoot, domain2);
-    if (!existsSync56(domainDir) || !statSync18(domainDir).isDirectory()) {
+    const domainDir = path179.join(wikiRoot, domain2);
+    if (!existsSync57(domainDir) || !statSync18(domainDir).isDirectory()) {
       counts[domain2] = 0;
     } else {
       const entries = readdirSync13(domainDir, { withFileTypes: true });
@@ -67360,8 +67431,8 @@ var countDomainPages = (wikiRoot) => {
   return counts;
 };
 var readStateFile2 = (statePath) => {
-  if (!existsSync56(statePath)) return null;
-  const raw = readFileSync84(statePath, "utf8");
+  if (!existsSync57(statePath)) return null;
+  const raw = readFileSync85(statePath, "utf8");
   try {
     return JSON.parse(raw);
   } catch {
@@ -67393,8 +67464,8 @@ var printHuman8 = (state, write) => {
 `);
 };
 var computeWikiState = (repoRoot) => {
-  const wikiRoot = path178.join(repoRoot, "wiki");
-  const statePath = path178.join(wikiRoot, ".state.json");
+  const wikiRoot = path179.join(repoRoot, "wiki");
+  const statePath = path179.join(wikiRoot, ".state.json");
   const stateFile = readStateFile2(statePath);
   const stateSha = stateFile?.last_evaluated_sha ?? "";
   const stateAt = stateFile?.last_evaluated_at ?? "";
@@ -67473,7 +67544,7 @@ var run74 = (argv, options = {}) => {
 };
 
 // src/wiki/util/statusline-cache.ts
-var CACHE_RELATIVE_PATH = path179.join(
+var CACHE_RELATIVE_PATH = path180.join(
   ".gaia",
   "local",
   "cache",
@@ -67482,12 +67553,12 @@ var CACHE_RELATIVE_PATH = path179.join(
 );
 var invalidateStatuslineCache = (repoRoot) => {
   try {
-    const cachePath = path179.join(
+    const cachePath = path180.join(
       resolveMainWorktreeRoot(repoRoot),
       CACHE_RELATIVE_PATH
     );
-    if (!existsSync57(cachePath)) return;
-    const parsed = JSON.parse(readFileSync85(cachePath, "utf8"));
+    if (!existsSync58(cachePath)) return;
+    const parsed = JSON.parse(readFileSync86(cachePath, "utf8"));
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
       return;
     atomicWriteFileSync(
@@ -67501,12 +67572,12 @@ var invalidateStatuslineCache = (repoRoot) => {
 var refreshWikiDriftInCache = (repoRoot) => {
   try {
     const mainRoot = resolveMainWorktreeRoot(repoRoot);
-    const cachePath = path179.join(mainRoot, CACHE_RELATIVE_PATH);
-    const parsed = JSON.parse(readFileSync85(cachePath, "utf8"));
+    const cachePath = path180.join(mainRoot, CACHE_RELATIVE_PATH);
+    const parsed = JSON.parse(readFileSync86(cachePath, "utf8"));
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
       return null;
     const driftCount = computeWikiState(mainRoot).drift_count;
-    const stateSha = readStateFile2(path179.join(mainRoot, "wiki", ".state.json"))?.last_evaluated_sha ?? "";
+    const stateSha = readStateFile2(path180.join(mainRoot, "wiki", ".state.json"))?.last_evaluated_sha ?? "";
     atomicWriteFileSync(
       cachePath,
       `${JSON.stringify({ ...parsed, wikiDriftCount: driftCount, wikiStateSha: stateSha }, null, 2)}
@@ -67687,8 +67758,8 @@ var run75 = (argv, options = {}) => {
 };
 
 // src/wiki/classify-paths.ts
-import { existsSync as existsSync58, readFileSync as readFileSync86 } from "node:fs";
-import path180 from "node:path";
+import { existsSync as existsSync59, readFileSync as readFileSync87 } from "node:fs";
+import path181 from "node:path";
 var defaultClassifyPaths = (repoRoot) => {
   const loaded = loadPackages(repoRoot);
   if (!loaded.ok) {
@@ -67724,11 +67795,11 @@ var PackageJsonSchema = external_exports.object({
 });
 var readClassifyPaths = (repoRoot) => {
   const defaults = defaultClassifyPaths(repoRoot);
-  const target = path180.join(repoRoot, "package.json");
-  if (!existsSync58(target)) return defaults;
+  const target = path181.join(repoRoot, "package.json");
+  if (!existsSync59(target)) return defaults;
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync86(target, "utf8"));
+    parsed = JSON.parse(readFileSync87(target, "utf8"));
   } catch {
     return defaults;
   }
@@ -68075,8 +68146,8 @@ var run76 = (argv, options = {}) => {
 };
 
 // src/wiki/empty-sections.ts
-import { readFileSync as readFileSync87 } from "node:fs";
-import path181 from "node:path";
+import { readFileSync as readFileSync88 } from "node:fs";
+import path182 from "node:path";
 var HELP_TEXT70 = `Usage: gaia wiki empty-sections [--json]
 
   Scan wiki/**/*.md (excluding wiki/meta/**) for
@@ -68131,7 +68202,7 @@ var findInBody = (body, bodyLineOffset, relPath) => {
   });
 };
 var findEmptySections = (cwd) => collectWikiMarkdown(cwd).filter((filePath) => !isWikiScanExempt(filePath)).flatMap((filePath) => {
-  const content = readFileSync87(path181.join(cwd, filePath), "utf8");
+  const content = readFileSync88(path182.join(cwd, filePath), "utf8");
   const { body } = parseFrontmatter(content);
   const offset = content.split("\n").length - body.split("\n").length;
   return findInBody(body, offset, filePath);
@@ -68183,8 +68254,8 @@ var run77 = (argv, options = {}) => {
 };
 
 // src/wiki/frontmatter.ts
-import { readFileSync as readFileSync88 } from "node:fs";
-import path182 from "node:path";
+import { readFileSync as readFileSync89 } from "node:fs";
+import path183 from "node:path";
 var HELP_TEXT71 = `Usage: gaia wiki frontmatter [--json]
 
   Scan wiki/**/*.md (excluding wiki/meta/**) for pages missing required
@@ -68199,7 +68270,7 @@ var findFrontmatterGaps = (cwd) => {
   const gaps = [];
   for (const filePath of collectWikiMarkdown(cwd)) {
     if (!isWikiScanExempt(filePath)) {
-      const content = readFileSync88(path182.join(cwd, filePath), "utf8");
+      const content = readFileSync89(path183.join(cwd, filePath), "utf8");
       const { frontmatter } = parseFrontmatter(content);
       const missing = REQUIRED_FIELDS.filter(
         (field2) => !hasField(frontmatter, field2)
@@ -68258,8 +68329,8 @@ var run78 = (argv, options = {}) => {
 };
 
 // src/wiki/near-collisions.ts
-import { existsSync as existsSync59, readdirSync as readdirSync14, statSync as statSync19 } from "node:fs";
-import path183 from "node:path";
+import { existsSync as existsSync60, readdirSync as readdirSync14, statSync as statSync19 } from "node:fs";
+import path184 from "node:path";
 var HELP_TEXT72 = `Usage: gaia wiki near-collisions [--max-distance 3]
 
   Per-domain Levenshtein over slugs. Emits tab-separated rows:
@@ -68297,8 +68368,8 @@ var levenshtein = (a, b) => {
 };
 var isCollectibleSlugFile = (entry) => entry.isFile() && entry.name.endsWith(".md") && !SKIPPED_FILES2.has(entry.name) && !entry.name.startsWith("_");
 var collectDomainSlugs = (wikiRoot) => DOMAIN_DIRS3.flatMap((domain2) => {
-  const domainDir = path183.join(wikiRoot, domain2);
-  if (!existsSync59(domainDir) || !statSync19(domainDir).isDirectory()) {
+  const domainDir = path184.join(wikiRoot, domain2);
+  if (!existsSync60(domainDir) || !statSync19(domainDir).isDirectory()) {
     return [];
   }
   const entries = readdirSync14(domainDir, { withFileTypes: true });
@@ -68384,7 +68455,7 @@ var run79 = (argv, options = {}) => {
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
-  const wikiRoot = path183.join(repoRoot, "wiki");
+  const wikiRoot = path184.join(repoRoot, "wiki");
   const domainGroups = collectDomainSlugs(wikiRoot);
   const collisions = findCollisions(domainGroups, parsed.flags.maxDistance);
   if (collisions.length === 0) return EXIT_CODES.OK;
@@ -68397,8 +68468,8 @@ var run79 = (argv, options = {}) => {
 };
 
 // src/wiki/state-bump.ts
-import { existsSync as existsSync60, readFileSync as readFileSync89 } from "node:fs";
-import path184 from "node:path";
+import { existsSync as existsSync61, readFileSync as readFileSync90 } from "node:fs";
+import path185 from "node:path";
 var HELP_TEXT73 = `Usage: gaia wiki state-bump <field> <value>
 
   Updates a single field in wiki/.state.json. Sibling fields and key order
@@ -68469,8 +68540,8 @@ var run80 = (argv, options = {}) => {
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
-  const statePath = path184.join(repoRoot, "wiki", ".state.json");
-  if (!existsSync60(statePath)) {
+  const statePath = path185.join(repoRoot, "wiki", ".state.json");
+  if (!existsSync61(statePath)) {
     structuredError({
       code: "state_missing",
       message: "wiki/.state.json does not exist",
@@ -68478,7 +68549,7 @@ var run80 = (argv, options = {}) => {
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
-  const raw = readFileSync89(statePath, "utf8");
+  const raw = readFileSync90(statePath, "utf8");
   let parsed;
   try {
     parsed = JSON.parse(raw);
@@ -68508,8 +68579,8 @@ var run80 = (argv, options = {}) => {
 
 // src/wiki/state-init.ts
 import { execFileSync as execFileSync9 } from "node:child_process";
-import { existsSync as existsSync61, mkdirSync as mkdirSync25 } from "node:fs";
-import path185 from "node:path";
+import { existsSync as existsSync62, mkdirSync as mkdirSync25 } from "node:fs";
+import path186 from "node:path";
 var HELP_TEXT74 = `Usage: gaia wiki state-init <sha>
 
   Create wiki/.state.json with {version: 1, last_evaluated_sha,
@@ -68586,9 +68657,9 @@ var run81 = (argv, options = {}) => {
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
-  const wikiDir = path185.join(repoRoot, "wiki");
-  const statePath = path185.join(wikiDir, ".state.json");
-  if (existsSync61(statePath)) {
+  const wikiDir = path186.join(repoRoot, "wiki");
+  const statePath = path186.join(wikiDir, ".state.json");
+  if (existsSync62(statePath)) {
     structuredError({
       code: "state_already_exists",
       message: "wiki/.state.json already exists; use `gaia wiki state-bump` to update fields",

@@ -2,6 +2,9 @@ import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import type {DerivedNames} from './service-names.js';
 
+/** A planned edit to a mock barrel; `next` is `undefined` when nothing changes. */
+export type BarrelPlan = {next: string | undefined; path: string};
+
 // Database barrel insert
 
 const insertImportAlphabetically = (
@@ -202,12 +205,10 @@ const applyDatabaseEdits = (args: ApplyDatabaseEditsArgs): string => {
  * edit cannot apply. Planned before any scaffold file is written, so a barrel
  * the edit cannot apply to leaves the tree untouched.
  */
-export type DatabaseBarrelPlan = {next: string | undefined; path: string};
-
 export const planDatabaseBarrel = (
   repoRoot: string,
   derived: DerivedNames
-): DatabaseBarrelPlan | undefined => {
+): BarrelPlan | undefined => {
   const databasePath = path.join(repoRoot, 'test', 'mocks', 'database.ts');
 
   if (!existsSync(databasePath)) return undefined;

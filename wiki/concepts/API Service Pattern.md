@@ -76,6 +76,6 @@ Every service has a matching mock layer in `apps/web/test/mocks/{domain}/`. The 
 
 Note: MSW mock data uses the wire's field names. `scaffold service` writes camelCase ones; on a layer that converts from snake_case, rename them by the instruction file `## API casing` names. The server schema in `data.ts` reflects the raw server shape, and the `Collection` consumes that schema directly via Standard Schema. Mutation handlers read the JSON body with `request.json()` and answer `{data}`.
 
-Register handlers in `apps/web/test/mocks/index.ts` and re-export the new collection (plus its reset) from `apps/web/test/mocks/database.ts`. See [[MSW Handlers]] for full setup details.
+A service's handlers are registered in `apps/web/test/mocks/index.ts`, and its collection (plus its reset) in `apps/web/test/mocks/database.ts`. See [[MSW Handlers]] for full setup details.
 
-`/new-service` scaffolds the service folder; with `--mocks` it also scaffolds the `test/mocks/{domain}/` folder and registers the collection in `database.ts`. Adding the new handlers to `apps/web/test/mocks/index.ts` is a manual step.
+`/new-service` scaffolds the service folder; with `--mocks` it also scaffolds the `test/mocks/{domain}/` folder and registers both. When it cannot edit either file, it writes nothing and says what to register by hand.

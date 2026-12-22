@@ -152,6 +152,23 @@ const seedDatabaseBody =
     writeFileSync(path.join(root, DATABASE_FILE), body, 'utf8');
   };
 
+const HANDLERS_FILE = 'test/mocks/index.ts';
+
+const handlersBody = (imports: string[], array: string): string =>
+  [
+    "import type {RequestHandler} from 'msw';",
+    ...imports,
+    '',
+    `const handlers: RequestHandler[] = ${array};`,
+    '',
+    'export default handlers;',
+    '',
+  ].join('\n');
+
+const seedHandlers = (root: string, body: string): void => {
+  writeFileSync(path.join(root, HANDLERS_FILE), body, 'utf8');
+};
+
 const expectServiceCase = (root: string, row: ServiceCase): void => {
   row.setup?.(root);
   const before = (row.unchanged ?? []).map((file) =>
@@ -614,6 +631,89 @@ describe('gaia scaffold service', () => {
             '',
           ].join('\n')
         ),
+      },
+    ])('$name', (row) => {
+      expectServiceCase(sandbox.dir, row);
+    });
+  });
+
+  describe('service registers mocks in the handler list', () => {
+    const lineItemsArgs = [
+      'line-items',
+      '--endpoints',
+      'get',
+      '--schema',
+      'id:string',
+      '--mocks',
+    ];
+
+    test.each<ServiceCase>([
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            handlersBody(
+              ["import lineItems from './line-items';"],
+              '[...lineItems]'
+            ),
+          ],
+        },
+        name: 'the shipped empty array gains the import and the handlers',
+        setup: (root) => {
+          seedHandlers(root, handlersBody([], '[]'));
+        },
+      },
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            handlersBody(
+              [
+                "import apples from './apples';",
+                "import lineItems from './line-items';",
+                "import zebras from './zebras';",
+              ],
+              '[...apples, ...lineItems, ...zebras]'
+            ),
+          ],
+        },
+        name: 'a list with other services gains the new one in alphabetical order',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              [
+                "import apples from './apples';",
+                "import zebras from './zebras';",
+              ],
+              '[...apples, ...zebras]'
+            )
+          );
+        },
+      },
+      {
+        args: lineItemsArgs,
+        contains: {[HANDLERS_FILE]: ['[...lineItems]']},
+        name: 'a second run for the same service changes nothing',
+        setup: (root) => {
+          seedHandlers(root, handlersBody([], '[]'));
+          run(lineItemsArgs, {cwd: root});
+        },
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        absent: [serviceFile('line-items', ''), mockFile('line-items', '')],
+        args: lineItemsArgs,
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: 'an array the edit cannot parse fails before any file is written',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody([], "[http.get('/health', () => ok([]))]")
+          );
+        },
+        stderr: ["import lineItems from './line-items';", '...lineItems'],
+        unchanged: [DATABASE_FILE, HANDLERS_FILE],
       },
     ])('$name', (row) => {
       expectServiceCase(sandbox.dir, row);
