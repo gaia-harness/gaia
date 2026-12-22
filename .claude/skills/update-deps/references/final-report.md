@@ -24,7 +24,7 @@ Build the report from the agents' reports, the user's decisions, the results of 
 
 | Section | What goes in it |
 |---|---|
-| **Updated packages** | What the waves updated. Then one line per difference `references/worktree.md` step 5 kept, with both versions |
+| **Updated packages** | What the waves updated. Then one line per difference `references/worktree.md` `## Compare the plan with the worktree` kept, with both versions |
 | **Breaking changes applied** | The code edits the Wave B agents report |
 | **Sub-dependency updates** | One row per package moved, or `Nothing moved`, `Declined in preview`, `Not run (--scope)`, `Not run (--security)`, `Not run (snapshot failed: <reason>)`, or `Reverted (<reason>)` with the rows that would have moved |
 | **Overrides audited** | The verdicts of Phases 0 and 6. `Not run (refresh-only, tree unchanged)` when a refresh-only run skipped Phase 6, or `Not run (snapshot failed: <reason>)` for a phase whose snapshot failed |

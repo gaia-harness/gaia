@@ -182,7 +182,7 @@ A **refresh-only run** has an empty apply set and still runs Phase 5b. It skips 
 
 Two actions, once each:
 
-- **The worktree**, by `references/worktree.md`, when `SHOULD_CREATE_WORKTREE=true` and there is none yet: right after the decision, before anything installs. Only a run with something to apply gets one: a package, a resolution for an advisory, or the sub-dependencies.
+- **The worktree**, by `references/worktree.md`, when `SHOULD_CREATE_WORKTREE=true` and there is none yet: right after the decision, before anything installs. Only a run with something to apply gets one: a package, a resolution for an advisory, or the sub-dependencies. Then, on a worktree this run created, here or earlier, run that file's `## Compare the plan with the worktree`.
 - **The statusline's update notice**, cleared in the same place just before the worktree. On a refresh-only run, clear it after Phase 5b reports `landed` instead. Report a failure and continue:
 
   ```bash
@@ -202,11 +202,13 @@ Two agents audit `overrides:`: the one for Phase 0 and Wave A, and the one for P
 
 With any group in the apply set, or on a run that does Phase 0, dispatch one agent (`model: "haiku"`). It reads `.claude/skills/update-deps/references/override-audit.md` and `.claude/skills/update-deps/references/wave-a.md`, and runs Phase 0 (say so when the run skips it), then Wave A. Give it the Wave A entries, with each chain-head bump an advisory needs marked. With no Wave A entry it still runs the gate. Wait for its result before the first Wave B group. When it says the gate `fails with every override back`, `fails after the override audit` or was `red before this run`, put that in the report and blame no group.
 
-**Chain-head bumps ride the waves**: a minor or patch one in Wave A, a major one as its group's Wave B agent. When the wave returns, run the landed check (`references/security.md` step 5) for each advisory it was meant to clear. One that is not cleared, or whose wave was reverted or returned no result, goes on to its next candidate in Phase 5c.
+**Chain-head bumps ride the waves**: a minor or patch one in Wave A, a major one as its group's Wave B agent. When the wave returns, run the landed check (`references/security.md` step 5) for each advisory it was meant to clear. One that is not cleared, or whose wave was reverted or, in Wave A, returned no result, goes on to its next candidate in Phase 5c.
 
 ## Phase 5: Wave B (per-group major bumps)
 
 One agent per Wave B group in the apply set, one after another, since they share one tree. It reads `.claude/skills/update-deps/references/wave-b-group.md` with GROUP, FROM and TO filled in. Use `model: "opus"` for `react-router`, `react`, `storybook` and `singleton:typescript`, and `model: "sonnet"` for every other group.
+
+A Wave B agent that returns no result may have left a half-done upgrade in the worktree: stop the run, dispatch nothing more, keep the worktree and name the group.
 
 ## Phase 5b: Transitive refresh (Haiku agent)
 

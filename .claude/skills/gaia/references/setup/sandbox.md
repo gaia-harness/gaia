@@ -45,6 +45,8 @@ When `RECONFIGURE` is `true` and `MAY_RECORD_PROJECT` is `admin`, replace the la
 .gaia/cli/gaia setup record sandbox declined
 ```
 
+Neither command turns off a sandbox an earlier run enabled. Read `.claude/settings.local.json`; when it holds `sandbox.enabled: true`, tell the user the sandbox is still on, and that setting it to `false` in that file turns it off.
+
 **Dismissed**: write nothing and leave `SANDBOX_ANSWER` unset.
 
 After an answer, run the next section.
@@ -77,7 +79,10 @@ DOCKER_PRESENT=false; command -v docker >/dev/null 2>&1 && DOCKER_PRESENT=true
 .gaia/cli/gaia sandbox apply --registry "$REGISTRY" --docker-present "$DOCKER_PRESENT" --capability ready && .gaia/cli/gaia setup record sandbox applied
 ```
 
-When it fails, show the error, say the sandbox is off, and name `/setup-gaia --reconfigure` as the way to try again.
+When it fails, show the error and say what state the sandbox is in:
+
+- The output holds `sandbox_applied`: only the record failed. Say the sandbox is on, and that the next `/setup-gaia` records it.
+- Otherwise, Read `.claude/settings.local.json` with the Read tool, not another Bash call. When it holds `sandbox.enabled: true` from an earlier run, say the sandbox is still on with its earlier settings; else say it is off. Name `/setup-gaia --reconfigure` as the way to try again.
 
 ## Default off
 

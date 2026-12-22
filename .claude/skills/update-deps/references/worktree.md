@@ -1,6 +1,6 @@
 # Create the update worktree
 
-Run it only when `SHOULD_CREATE_WORKTREE=true` and this run has not created a worktree yet. Any other time, do nothing here.
+Run it only when `SHOULD_CREATE_WORKTREE=true` and this run has not created a worktree yet. Any other time, skip `## Create the worktree`.
 
 ## Create the worktree
 
@@ -19,9 +19,12 @@ Run it only when `SHOULD_CREATE_WORKTREE=true` and this run has not created a wo
    ```
 
    `FINISHED` continues, and `STILL_RUNNING` means call it again. Anything else stops the run: give the `Log:` path and the next step, which is to read the log and re-run `/update-deps` inside the worktree.
-5. Compare the plan with the worktree. It is cut from the default branch on `origin`, and discovery read the main checkout. For each package in the apply set, read its declared version in the worktree's `package.json` and `apps/web/package.json`. That is the current version from here on. A package already at or above its target leaves the apply set, and so does a package neither of the worktree's `package.json` files declares. Keep each difference for the report.
+
+## Compare the plan with the worktree
+
+Run it once, after the decision and before anything installs, whenever this run created the worktree, early or not. The worktree is cut from the default branch on `origin`, and discovery read the main checkout. For each package in the apply set, read its declared version in the worktree's `package.json` and `apps/web/package.json`. That is the current version from here on. A package already at or above its target leaves the apply set, and so does a package neither of the worktree's `package.json` files declares. Keep each difference for the report.
 <!-- gaia:maintainer-only:start -->
-   Read an entry carrying `"workspace": ".gaia/cli"` from `.gaia/cli/package.json` instead.
+Read an entry carrying `"workspace": ".gaia/cli"` from `.gaia/cli/package.json` instead.
 <!-- gaia:maintainer-only:end -->
 
 ## The worktree notice
