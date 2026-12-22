@@ -69,7 +69,7 @@ paths:
 ---
 ```
 
-Examples of path-scoped rules: `i18n.md` (routes + pages + components + languages), `routes.md` (routes + pages + route-tests), `state-pattern.md` (state directory). Examples of always-load rules: `quality-gate.md`, `coding-guidelines.md`.
+Examples of path-scoped rules: `i18n.md` (routes + pages + components + languages), `routes.md` (routes + pages + route-tests), `storybook.md` (stories + the Storybook config). Examples of always-load rules: `quality-gate.md`, `coding-guidelines.md`.
 
 A new or re-scoped rule closes with `.gaia/cli/gaia fitness check --json`, which reports a `paths:` entry that does not compile and a path the rule names that does not exist.
 

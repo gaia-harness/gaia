@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-22
+updated: 2026-12-23
 tags: [concept, services, api]
 ---
 
@@ -22,7 +22,6 @@ Each domain lives under `apps/web/app/services/<layer>/{domain}/`, where `<layer
 | `queries.ts`         | Query key factory and `queryOptions` (only when TanStack Query is installed; see [[Data Loading]])                  |
 | `parsers.ts`         | Zod schemas for response validation                                                                                |
 | `types.ts`           | TypeScript types derived from Zod                                                                                  |
-| `state.tsx`          | Read-only React Context + hook (optional, add when a route needs to pass fetched data to deeply nested components) |
 | `index.ts`           | Barrel re-exporting parsers, types, and urls                                                                       |
 
 Each domain is self-contained: its own `urls.ts` and `index.ts`. Services are isomorphic: there is no `.server` barrel, and the same request functions run in a server loader, a `clientLoader`, and a query.
@@ -65,10 +64,6 @@ The call validates the body through Ky's `.json(schema)` over Standard Schema an
 `create()` passes keys through unchanged, for a backend that speaks camelCase. For a snake_case backend, follow `apps/web/.claude/instructions/snake-case-api.md`: the domain layer passes its own `parseJson` and `stringifyJson` to `create()`. The symptom of a missing conversion is Zod schema failures (500s through `attempt`) on responses and requests arriving with camelCase keys.
 
 An SDK-backed domain (Supabase, Firebase) has no `create()` instance: its request functions wrap the SDK's calls instead of `api`, and the data-loading rule applies unchanged.
-
-## `state.tsx`: read-only context (optional)
-
-Add `state.tsx` when a route loader fetches data that deeply nested client components need. Read-only context only; no setters; mutations go through actions. See the `state-pattern` rule (`apps/web/.claude/rules/state-pattern.md`) and [[State]].
 
 ## Mocking with MSW
 

@@ -50,7 +50,7 @@ frontend_only_units() {
     printf '.claude/skills/%s/\n' "$unit"
   done
   for unit in accessibility api-service design-baseline i18n react-router-docs \
-    routes state-pattern storybook; do
+    routes storybook; do
     printf '.claude/rules/%s.md\n' "$unit"
   done
   for unit in add-locale remove-i18n; do

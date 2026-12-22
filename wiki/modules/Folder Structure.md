@@ -5,7 +5,7 @@ status: active
 language: typescript
 purpose: Top-level folder layout of the app
 created: 2026-04-20
-updated: 2026-10-04
+updated: 2026-12-23
 tags: [module, structure]
 ---
 
@@ -25,7 +25,7 @@ The repo is a monorepo. The harness (`.claude/`, `.gaia/`, `.githooks/`, `.githu
 | `routes/`          | Thin route files (data exports, render)    | [[Routing]]    |
 | `services/`        | API wrapper + domain services              | [[Services]]   |
 | `sessions.server/` | Server-only signed cookie for language      | [[Sessions]]   |
-| `state/`           | Context+Provider state                     | [[State]]      |
+| `state/`           | App-wide state and providers               | [[State]]      |
 | `styles/`          | Tailwind entry and theme tokens            | [[Styles]]     |
 | `types/`           | Global TS types                            | -              |
 | `utils/`           | Pure helpers                               | [[Utils]]      |
