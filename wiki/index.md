@@ -3,7 +3,7 @@ type: meta
 title: Index
 status: active
 created: 2026-04-20
-updated: 2026-12-22
+updated: 2026-12-23
 tags: [meta]
 ---
 
@@ -88,12 +88,12 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[shadcn Component Layer]]: GAIA's component layer, the vendored-ui policy.
 - [[React Compiler]]: React Compiler runs by default in build, dev, Vitest and Storybook from one shared module; thresholds, adopter steps and rollback.
 - [[TypeScript Language Files]]
-- [[Test Layering]]: the reasons behind the testing trophy's layering (rationale page; the rules live in `.claude/doctrine/testing.md`); the route surface, the stack mapping and which layer fails for which authorization bug.
+- [[Test Layering]]: the reasons behind the testing trophy's layering (rationale page; the rules live in `.claude/doctrine/testing.md` and the stack files it names); the route surface, the stack mapping and which layer fails for which authorization bug.
 - [[Testing Trophy Doctrine|Testing Trophy Doctrine]]: the reasons for placing tests by the testing trophy (rationale page; the rules live in `.claude/doctrine/testing.md`).
 - [[TypeScript 7 Readiness]]: tsconfig pre-adopts the TS7 strict baseline; the 7.1 upgrade is a dep swap gated on typescript-eslint's programmatic API.
 - [[Thin Routes]]
 - [[Co-located Tests Folder]]
-- [[Stories as Tests]]: the story doctrine owner: a story is a visual state, a behavior is a `.test()` on it, and a play only reaches the state; the CSF4 shape, how `.test()` runs, where the format is enforced, the Vitest projects, and the `languages` prop and router stub conventions.
+- [[Stories as Tests]]: the story doctrine owner: a story is a visual state, a behavior is a `.test()` on it, and a play only reaches the state; how `.test()` runs, where the format is enforced and the Vitest projects.
 - [[Dark Mode Modernization]]
 - [[Content Security Policy]]: per-request nonce CSP, enforced; documents the `unsafe-inline` and no-`report-uri` trade-offs.
 - [[Cross-file Instruction Duplication In Gaia-cleanse|Cross-file instruction duplication in /gaia-cleanse]]
@@ -138,7 +138,6 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[GAIA Philosophy]]
 - [[Coding Guidelines]]
 - [[Design System]]
-- [[Component Testing]]
 - [[Per-session Rate-limit Reading And Dispatch Checkpoint|Per-session rate-limit reading and dispatch checkpoint]]
 - [[Autonomy Switch]]: the human-written file that turns a checkout unattended until it expires, its fields, the authoritative reader, the question gate, and the guard's accepted residuals
 - [[GAIA Next]]: `/gaia-next` and `.claude/loop.md`: the one-job-per-run queue a `/loop` drives, its skips under autonomy, untrusted review comments, how the loop ends, and the permission mode an unattended run needs
@@ -149,8 +148,8 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Forensics]]: bug-report bridge with redaction and classification
 - [[Pre-commit Hooks]]: the native commit hooks: per-package gate, generated-settings and retired-path guards, and the machine-local reference scan on staged lines and commit messages
 - [[Git Workflow]]
-- [[PR Merge Workflow]]: the main-thread merge runbook: fork-PR refusal, pre-audit verification, running `gaia audit run` and acting on its verdict, the bypass stamp and the gate's accepted limits, the merge and the post-merge cleanup.
-- [[Audit Driver]]: what `gaia audit run` does: the audit and the specialist audit with its light route, re-audit tiers (full, delta, prose), the bounded review, challenge, fix and fix-review flow, the judge, the PR review, disputes, the specialist-audit signal, the verdict record, the `GAIA-Audit` status and accepting a parked finding.
+- [[PR Merge Workflow]]: the main-thread merge runbook: fork-PR refusal, pre-audit verification, running `gaia audit run` and acting on its verdict, the merge and the post-merge cleanup.
+- [[Audit Driver]]: what a session needs to know about `gaia audit run`: its routes, what it trusts, the verdict it writes, and accepting a parked finding.
 - [[Single-session First-time Onboarding|Single-session first-time onboarding]]
 - [[Workflow Doctrine]]: the one execution doctrine (roles, git ownership, checkpoint and resume, model choice, the no-op guard against silent subagents) and the hook that injects it on a branch.
 - [[Audit Disposition and Debt Fix]]: filing findings as deduped tech-debt issues through one door, `file-tech-debt.sh`; security-class divert; the /gaia-debt fix loop (single issue, recommended related batch, optional budget batch, or operator-named batch, isolated per the team's isolation policy) and statusline nudge; /gaia-residue drains the audit's recorded leftovers.

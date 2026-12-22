@@ -2,7 +2,7 @@
 type: flow
 status: active
 created: 2026-04-20
-updated: 2026-12-22
+updated: 2026-12-23
 tags: [flow, forms, conform, zod]
 ---
 
@@ -29,7 +29,7 @@ This is the pattern every scaffolded data route action follows (`gaia scaffold r
 
 ## Stateful custom inputs
 
-If the form contains a stateful custom input (e.g. a date picker), wire it via `useInputControl` so it stays in sync with Conform's validation state. See [[Form Components]].
+How to wire a stateful custom input (e.g. a date picker): `apps/web/.claude/skills/react-code/references/conform-forms.md`.
 
 ## Toasts
 

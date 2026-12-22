@@ -20,8 +20,8 @@ deny() {
 
 # acting_directory: print the acting agent's directory, the payload cwd when it
 # is an absolute path inside a git work tree, else nothing (callers then use
-# this process's cwd). Payload cwd is measured, not contracted (wiki Claude
-# Hooks, "Payload `cwd` is per-agent"), so the fallback stays. The branch reads,
+# this process's cwd). Payload cwd is measured, not contracted (wiki
+# Worktrees, "The signal is measured, not promised"), so the fallback stays. The branch reads,
 # the reset rule and directory-word resolution all ask here.
 acting_directory() {
   if [[ "${GAIA_HOOK_CWD:-}" == /* ]] \

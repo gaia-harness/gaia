@@ -34,20 +34,7 @@ The pattern to copy is the sample form, `apps/web/app/components/form/tests/comp
 
 ## Conform + custom components
 
-> [!warning] useInputControl is mandatory for stateful custom components
-> When using custom form components that manage their own internal state (e.g. a date picker), you **must** use `useInputControl` to keep them in sync with Conform's validation state. Local `useState` becomes disconnected from Conform once validation fails.
-
-```tsx
-const fieldControl = useInputControl(fields.fieldName);
-
-<CustomComponent
-  onBlur={fieldControl.blur}
-  onChange={fieldControl.change}
-  value={fieldControl.value ?? DEFAULT}
-/>;
-```
-
-See [[Component Testing]] for how form components are tested.
+How a control with its own state, such as a date picker, stays in sync with Conform: `apps/web/.claude/skills/react-code/references/conform-forms.md`.
 
 ## Validation
 

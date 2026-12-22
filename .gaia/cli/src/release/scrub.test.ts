@@ -2318,14 +2318,58 @@ describe('shipped project-issue-refs check', () => {
 // Handed to the real engine as shipped, same shape as the absolute-paths block
 // above: the check plus its holding transform, siblings filtered out so an
 // unrelated pattern cannot decide these fixtures.
-const shippedAudienceVocabularyConfig = (): string => {
-  const {check, transform} = shippedLeakCheck('audience-label-vocabulary');
+const shippedAudienceVocabularyConfig = (id: string): string => {
+  const {check, transform} = shippedLeakCheck(id);
 
   return dumpYaml({transforms: [{...transform, checks: [check]}]});
 };
 
+describe('shipped audience-field-vocabulary check', () => {
+  const config = shippedAudienceVocabularyConfig('audience-field-vocabulary');
+
+  test.each<ScrubCase>([
+    {
+      // One file per branch of the pattern and per side, so dropping any one of
+      // them loses a file from the report.
+      config,
+      exit: 1,
+      name: 'flags the finding field and prose that names a side',
+      out: [
+        '.claude/skills/file-tech-debt/SKILL.md',
+        '.claude/skills/json-maintainer.md',
+        '.claude/skills/prose-adopter.md',
+        '.claude/skills/prose-maintainer.md',
+      ],
+      staged: {
+        '.claude/skills/file-tech-debt/SKILL.md': '  "audience": "adopter",\n',
+        '.claude/skills/json-maintainer.md': '  "audience": "maintainer",\n',
+        '.claude/skills/prose-adopter.md':
+          '**`audience`**, who can observe the defect: `adopter` when it ships.\n',
+        '.claude/skills/prose-maintainer.md':
+          '- `audience` is `maintainer` when only GAIA sees it.\n',
+      },
+    },
+    {
+      // The registry ships the identical JSON line, and shipped prose lists the
+      // field among others without naming a side.
+      config,
+      exit: 0,
+      name: 'does not flag the label registry or prose that names no side',
+      out: ['leaks: none'],
+      staged: {
+        '.claude/skills/some-skill.md':
+          '- `footprint` and `audience` carry over by name.\n',
+        '.gaia/labels.json': '{"name": "bug", "audience": "adopter"}\n',
+      },
+    },
+  ])('$name', (row) => {
+    expect.hasAssertions();
+    runScrubCase(row);
+  });
+});
+
 describe('shipped audience-label-vocabulary check', () => {
-  const config = shippedAudienceVocabularyConfig();
+  const config = shippedAudienceVocabularyConfig('audience-label-vocabulary');
 
   test.each<ScrubCase>([
     {
@@ -2339,7 +2383,7 @@ describe('shipped audience-label-vocabulary check', () => {
       // a tree still shipping the whole enforcement block would clear it.
       config,
       exit: 1,
-      name: 'flags every spelling the axis actually ships in',
+      name: 'flags every label spelling of the axis',
       out: [
         'wiki/page.md',
         '.claude/skills/file-tech-debt/SKILL.md',

@@ -260,7 +260,7 @@ One fenced YAML block per finding:
 On the GAIA maintainer repository the block carries one more field, between `difficulty` and `security_sensitive`:
 
 ```yaml
-audience: {adopter | maintainer, against the rubric in .claude/skills/file-tech-debt/SKILL.md step 6: who can observe the defect, not how bad or how hard it is. Mandatory, unlike difficulty}
+audience: {adopter | maintainer, against the rubric in .claude/skills/file-tech-debt/SKILL.md: who can observe the defect, not how bad or how hard it is. Mandatory, unlike difficulty}
 ```
 <!-- gaia:maintainer-only:end -->
 

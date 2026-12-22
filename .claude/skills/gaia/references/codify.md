@@ -149,7 +149,7 @@ The human gate is only worth its cost if the human can judge what they are appro
 Per item, lead with:
 
 - **What keeps going wrong.** One sentence, no class slug, no reference vocabulary. For example: "Docs and comments describe how a script behaves, and the description no longer matches what the script does."
-- **One concrete example**: the file and what was wrong there. The recorded findings carry no prose, so the example comes from a `gaia-debt-key` comment (`<!-- gaia-debt-key: v1 class=<finding_class> path=<path> line=<int> -->`, `.claude/skills/file-tech-debt/SKILL.md` step 1) whose `class=` equals the item's class exactly. Do not use `gh`'s full-text search for this: it tokenizes on `/`, which every class contains (`.gaia/scripts/debt-dedup.sh` header). Parse the keys locally instead, and stop at the first exact match:
+- **One concrete example**: the file and what was wrong there. The recorded findings carry no prose, so the example comes from a `gaia-debt-key` comment (`<!-- gaia-debt-key: v1 class=<finding_class> path=<path> line=<int> -->`) whose `class=` equals the item's class exactly. Do not use `gh`'s full-text search for this: it tokenizes on `/`, which every class contains (`.gaia/scripts/debt-dedup.sh` header). Parse the keys locally instead, and stop at the first exact match:
   1. The tech-debt issues, read once per run and reused for every item: `gh issue list --label tech-debt --state all --limit 1000 --json number,title,body`. A matching issue's title and body state the defect.
   2. The item's own PRs: `gh pr view <n> --json body` for up to the five most recent numbers in its `pr_numbers`. On a match, the bullet the key comment sits under states the defect.
 

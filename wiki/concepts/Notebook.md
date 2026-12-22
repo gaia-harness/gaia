@@ -42,6 +42,6 @@ Research still in its pre-notebook location shows in the state registry's report
 
 ## Permissions and guards
 
-The state registry's `rm_whitelist` names no notebook path, so no notebook folder is whitelisted for `rm -rf`. The worktree path-mismatch hook exempts writes under the main checkout's `.notebook/` (see [[Claude Hooks]]). A bats guard holds every script and hook outside the library to never naming the catalog file or a kind folder.
+The state registry's `rm_whitelist` names no notebook path, so no notebook folder is whitelisted for `rm -rf`. The worktree path-mismatch hook exempts writes under the main checkout's `.notebook/`. A bats guard holds every script and hook outside the library to never naming the catalog file or a kind folder.
 
 Usage binding for research follows the Write path rule in [[Usage Ledger]].

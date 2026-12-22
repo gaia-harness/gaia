@@ -93,7 +93,7 @@ A research Write binds to its initiative only when it is made with the Write too
 
 ## Injection hook
 
-`.claude/hooks/workflow-doctrine-inject.sh` injects the execution doctrine through `hookSpecificOutput.additionalContext`. It fires at SessionStart for all four sources (`startup`, `resume`, `clear`, `compact`), after EnterWorktree, and after a Bash call that runs `git checkout`, `git switch`, or `gh pr checkout`. For Bash the command only decides whether to look; the decision is the branch checked out afterwards, in the session's own tree. The hook registrations are described in [[Claude Hooks]].
+`.claude/hooks/workflow-doctrine-inject.sh` injects the execution doctrine through `hookSpecificOutput.additionalContext`. It fires at SessionStart for all four sources (`startup`, `resume`, `clear`, `compact`), after EnterWorktree, and after a Bash call that runs `git checkout`, `git switch`, or `gh pr checkout`. For Bash the command only decides whether to look; the decision is the branch checked out afterwards, in the session's own tree.
 
 A per-session marker holds the last injected key. `startup` and PostToolUse skip when the key is unchanged, `compact` and `clear` re-inject because the context they follow is gone, and a new key injects. A resumed session always re-injects, because the platform replays injected text but does not guarantee a resumed session still holds it. The hook fails open: any error or a CI environment produces no output and exit 0, and so does a missing or oversized doctrine file, except on `compact`, which still gets its `STATE.md`. The key line is omitted, never rewritten, when a branch name falls outside the ledger's ref grammar. Without jq only SessionStart injects and no marker is kept.
 
@@ -167,5 +167,4 @@ The no-reading path concludes "absent" from the dispatching session's own file t
 ## See also
 
 - [[Usage Ledger]]: the keys, links, and attribution the run folder and research rules rely on.
-- [[Claude Hooks]]: how the injection hook is registered.
 - [[Quality Gate]]: the gate the main thread runs once per commit.

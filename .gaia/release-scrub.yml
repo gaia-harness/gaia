@@ -362,19 +362,15 @@ transforms:
       # release-excluded path is audience:maintainer") is uncomputable on an
       # adopter clone, which has no release-exclude list. Unwrapped, it reaches
       # adopters as a mandatory field whose value never varies and that nothing
-      # reads. The spans live behind maintainer-only markers in
-      # `.claude/skills/file-tech-debt/SKILL.md`,
-      # `.claude/skills/gaia/references/cleanse.md`,
-      # `.claude/skills/gaia/references/residue.md`,
-      # `.gaia/scripts/check-debt-issue-metadata.sh`, and
-      # `wiki/concepts/Audit Disposition and Debt Fix.md`; this check is what
-      # fails the build when a re-add lands outside them.
+      # reads. The scrub removes every matching line, by maintainer-only markers
+      # or by the registry strip above; this check and
+      # `audience-field-vocabulary` below fail the build when one survives.
       #
       # The pattern is deliberately wider than `audience:(adopter|maintainer)`.
       # That spelling alone would clear a tree still shipping the whole
       # enforcement block, because the axis also spells itself as the
-      # placeholder `audience:<side>` in the skill's invocation flags, as the
-      # brace form `audience: {adopter | maintainer, ...}` in the audit
+      # placeholder `audience:<side>` in the residue reference, as the brace
+      # form `audience: {adopter | maintainer, ...}` in the cleanse research
       # reference's finding block, as `audience:*` in the wiki page, and as the
       # shell declaration `AUDIENCE_VALUES`. Whitespace after the colon is
       # allowed only before the brace, the one carrier that writes a space
@@ -387,6 +383,17 @@ transforms:
         pattern: "audience:\\s*\\{|audience:(adopter|maintainer|<side>|\\*)|AUDIENCE_VALUES"
         scope:
           - "**"
+
+      # The same axis as the file-tech-debt skill spells it: the finding's JSON
+      # field, and prose that names the field in backticks and then a side. A
+      # check of its own because the shipped label registry holds the identical
+      # JSON line, so these forms are matched in Markdown only. Prose that names
+      # the field and no side on the same line passes.
+      - id: audience-field-vocabulary
+        description: "Maintainer-only `audience` finding field surviving the marker strip"
+        pattern: "\"audience\":\\s*\"(adopter|maintainer)\"|`audience`.*`(adopter|maintainer)`"
+        scope:
+          - "**/*.md"
 
       # ---- Never-present-on-adopter workflows referenced in shipped surfaces ----
       # `.github/workflows/` is the one distribution-boundary directory where
