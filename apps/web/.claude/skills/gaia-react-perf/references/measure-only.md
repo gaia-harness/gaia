@@ -118,10 +118,11 @@ The `ReducedSummary` has these fields (read these, cite them by name):
 
 **Under the React Compiler.** With the compiler on, compiled components count
 as memoized: the capture treats a component carrying a compiler memo cache as
-memo (`isMemo: true`). A `memoDefeated` record on a compiled component therefore
-means its inputs arrive unstable from code the compiler does not compile (an
-escape-case boundary such as a third-party component or a `"use no memo"` file),
-not that a manual memo is missing. Compiler gains are read by comparing
+memo (`isMemo: true`). A `memoDefeated` record on a compiled component means
+every input that changed is a new object or function reference, not that a
+manual memo is missing. It can come from code the compiler does not compile (an
+escape-case boundary such as a third-party component or a `"use no memo"` file)
+or from a real change to the component's own state or context. Compiler gains are read by comparing
 update-phase render counts (`renderCount`, `totals.updates`) between captures
 taken with the shared compiler switch off and on.
 
@@ -139,6 +140,12 @@ For the top finding (`rank: 1`), state:
 4. **The recommended fix.** Lead with the structural-first option from the table.
 5. **The cost gate.** `maxTotalTime` plus `exceedsFrameBudget` say whether the
    defeated subtree is actually expensive (over the frame budget) or cheap.
+
+**A real change needs no fix.** The summary marks any new object or function
+reference as unstable, so read the component's source. When a finding is within
+the frame budget and its only unstable inputs are its own state or context
+values whose contents really changed on the interaction, say so, recommend no
+fix, and diagnose the next finding.
 
 **State the honest caveat up front.** Render-count wins are often
 sub-perceptible: a cheap leaf memo-defeat costs on the order of 0.038ms,
@@ -199,6 +206,9 @@ Apply the composite stop rule from the summary's `stopSignal`:
 > **STOP when `stopSignal.zeroAppMemoDefeated` is true AND
 > `stopSignal.noAppFrameBudgetBreach` is true.**
 
+`zeroAppMemoDefeated` stays false while a real-change residual (below) remains:
+treat it as true when every finding with `memoDefeatedCount` above 0 is one.
+
 The memo-defeat count catches the cheap-but-wrong cases (a memo silently
 defeated); the frame-budget gate catches the rare expensive-subtree case that
 count alone under-weights. Both, not either.
@@ -210,7 +220,9 @@ Call out residual findings explicitly as out of scope:
   app-fixable. Name them and stop; do not chase them.
 - **Sub-perceptible residuals** (an app finding well under the frame budget with
   no remaining memo defeat) are not worth fixing.
+- **Real-change residuals** (Step 4, **A real change needs no fix**) are correct
+  renders. Name them and stop.
 
-When the stop rule is met, report the closed finding, the confirmed
-`memoDefeatedCount: 0`, and the residuals you are deliberately leaving, then
-stop.
+When the stop rule is met, report the closed finding and its confirmed
+`memoDefeatedCount: 0` (when a fix was applied) and the residuals you are
+deliberately leaving, then stop.

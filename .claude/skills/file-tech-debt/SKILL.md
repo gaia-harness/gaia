@@ -7,7 +7,7 @@ description: Files a new tech-debt GitHub issue for an out-of-scope code-review 
 
 This skill is the single source of truth for turning one out-of-scope finding (a real problem spotted while reviewing something else, and therefore not fixed in place) into a durable, deduplicated GitHub issue. It covers building the key, checking for a prior match, filing when there is none, and nudging the debt-count display to refresh. It does not decide *which* findings are out-of-scope, does not fix anything, and takes the caller's word on whether a finding is security-sensitive (section 0), it only files.
 
-**Callers own their own bookkeeping around this recipe.** Some callers record their own disposition-ledger entry and gate their own downstream state on it after filing succeeds; others file and stop. That bookkeeping is caller-specific and lives in the caller, not here. Follow the steps below exactly as written; do not invent a bookkeeping record, a completion flag, or a run-tracking step of your own on top of them, that would duplicate (or fight with) whatever the caller already does.
+**Callers own their own bookkeeping around this recipe.** After filing succeeds, some record a disposition-ledger entry and gate their downstream state on it; others file and stop. Follow the steps below exactly as written; add no bookkeeping record, completion flag, or run-tracking step of your own, because it would duplicate or fight with what the caller already does.
 
 Contents: 0. Run the filing script; 1. Build the dedup key; 2. Check for an existing match (dedup); 3. Idempotency: skip if a match exists; 4. Otherwise, file the issue; 5. Issue body schema; 6. Labels; 7. Difficulty grade; 8. Touch the debt-count staleness sentinel.
 
@@ -62,22 +62,22 @@ bash .gaia/scripts/debt-dedup.sh --path <repo-relative-path> --line <line>
 Its exit code is the answer:
 
 - **0**: no match. Continue to step 4.
-- **1**: a match. Read `number`, `state`, `declined`, and `inner_key` from its one JSON line and hand them back to the caller. An open match's `inner_key` is the key the caller records, never a freshly built one; it is `null` when `source` is `keyless` (a hand-filed issue with no parsed key), so the caller records the number alone; a declined match gets no bookkeeping entry.
+- **1**: a match. Read `number`, `state`, `declined`, and `inner_key` from its one JSON line and hand them back to the caller. An open match's `inner_key` is the key the caller records, never a freshly built one; it is `null` when `source` is `keyless` (a hand-filed issue with no parsed key), so the caller records the number alone.
 - **2 or 3**: the check could not run (usage error, or an input it could not read; a failed or partial list read is exit 3). Report its stderr line, do not file, and do not treat it as a pass.
 
 The script's header owns the matching rules: path plus line with `class=` ignored, declined-closed detection, the keyless fallback for hand-filed issues, and the accepted collapse of distinct findings on one `path:line`. This recipe records nothing itself; callers own their bookkeeping (see above).
 
 ## 3. Idempotency: skip if a match exists
 
-If step 2 found a matching open issue, or a declined-closed one, stop, do not file. The finding already has a disposition; re-filing would create a duplicate. For an open match, the caller records the matched issue's number and its existing inner key (both returned by step 2) in its own bookkeeping, not a freshly-built key that may carry a different `class=`. For a declined-closed match, the caller adds no bookkeeping entry, exactly as an unmatched-skip is today.
+If step 2 found a matching open issue, or a declined-closed one, stop, do not file. The finding already has a disposition; re-filing would create a duplicate. For an open match, the caller records the matched issue's number and its existing inner key (both returned by step 2) in its own bookkeeping, not a freshly-built key that may carry a different `class=`. The filing script returns a declined-closed match as outcome `matched` with its number, as it does an open match, so its caller records it the same way.
 
 ## 4. Otherwise, file the issue
 
 If no match exists (the script performs this step; the commands below are its reference, not a second route to `gh issue create`):
 
 1. Create the labels idempotently first (step 6), a pre-existing label is not an error.
-2. Build the full issue body (step 5) in a gitignored body-file, not inline. Give the file a per-run-unique name under `.gaia/local/audit/` (for example `.gaia/local/audit/issue-body-<something-unique>.md`). The name must be unique because the create-and-cleanup sub-step below deletes it: two runs sharing one fixed name (CI plus a local run, the same pair sub-step 3 below guards against) would race, and one run's cleanup would delete the other's in-flight body out from under it.
-3. Re-run the step 2 script call immediately before creating, with the same exit mapping (a match or an exit of 2 or 3 means do not create). This shrinks the race window where a concurrent run (CI plus a local run, for instance) files the same finding twice, and a reclassification that lands between your first check and now still resolves to the already-open issue. Prefer a search-or-update path over a blind create when your environment supports it.
+2. Build the full issue body (step 5) in a gitignored body-file, not inline. Give the file a per-run-unique name under `.gaia/local/audit/` (for example `.gaia/local/audit/issue-body-<something-unique>.md`). The name must be unique because the create-and-cleanup sub-step below deletes the file: if two runs (CI plus a local run) shared a name, one run's cleanup would delete the other's in-flight body.
+3. The step 2 script call runs once, a few calls before creating, with the same exit mapping (a match or an exit of 2 or 3 means do not create). It is not re-run, so a concurrent run (CI plus a local run, for instance) that files the same finding in between can still file it twice. Prefer a search-or-update path over a blind create when your environment supports it.
 4. **Check the metadata before creating, and do not create on a finding.** Pass the exact label set the create call is about to carry, comma-separated, together with the body file built in sub-step 2:
 
    ```bash
@@ -130,7 +130,7 @@ gh issue create --label tech-debt --label severity:<tier> --label footprint:<cla
 The `footprint:<class>` flag is on both forms because it is not optional the way the grade is: a filing that has not read the cited code still knows how far its own suggested fix reaches.
 <!-- gaia:maintainer-only:start -->
 
-On the GAIA maintainer repository every filing carries one more label, `audience:<side>` (step 6). It rides in both `--labels` strings above and on both `gh issue create` forms as `--label audience:<side>`, immediately after `severity:<tier>`. Like the footprint class it is not optional the way the grade is: a filing that has not read the cited code still knows which side of the adopter/maintainer split its cited path sits on.
+On the GAIA maintainer repository every filing requests one more label, `audience:<side>` (step 6). It rides in both `--labels` strings above and on both `gh issue create` forms as `--label audience:<side>`, immediately after `severity:<tier>`. Like the footprint class it is not optional the way the grade is: a filing that has not read the cited code still knows which side of the adopter/maintainer split its cited path sits on.
 <!-- gaia:maintainer-only:end -->
 
 **Never** pass `--body <argv>` here. An inline `--body` string puts the finding (and anything sensitive quoted inside it) on the command line, where verbose tooling echoes it and process listings show it. Always route the body through `--body-file` (or stdin); the body must never reach argv.
@@ -163,7 +163,7 @@ Both sections are Markdown, written to `wiki/concepts/Issue Writing.md`: the fin
   **Settled by:** <what evidence, test, or measurement would answer it>
   ```
 
-  Both lines carry real content. "Needs more thought" is not a question and "investigation" is not evidence; the question names the fact whose value decides the grade, and `**Settled by:**` names the thing that would establish it. This is what the grade costs, and the cost is the point: the value is only worth having if saying "I do not know" requires saying what is not known. A filing that cannot fill these two lines was not uncertain about the severity, it just did not look.
+  Both lines carry real content. "Needs more thought" is not a question and "investigation" is not evidence; the question names the fact whose value decides the grade, and `**Settled by:**` names the thing that would establish it. Those two lines are a deliberate cost: the `severity:investigate` grade is only worth having if saying "I do not know" requires saying what is not known. A filing that cannot fill them was not uncertain about the severity, it just did not look.
 
   On a filing graded anything else the block is **forbidden**, not merely unnecessary. Re-grading an issue removes the block in the same edit that replaces the label, because a block left behind asserts an open question that has since been answered, and a reader believes it.
 
@@ -175,7 +175,7 @@ The body carries no classification fields of its own. Every classification axis 
 
 ## 6. Labels
 
-Every out-of-scope non-security issue this recipe files carries `tech-debt` plus **exactly one** severity label, plus **exactly one** footprint label; a filing that carries a difficulty grade (see step 7) carries exactly one difficulty label as well. Map the finding's report tier to the severity label like this:
+Every out-of-scope non-security filing from this recipe requests `tech-debt` plus **exactly one** severity label, plus **exactly one** footprint label; a filing that carries a difficulty grade (see step 7) requests exactly one difficulty label as well. A label the repository lacks takes the fallback below. Map the finding's report tier to the severity label like this:
 
 | Report tier | Label |
 |---|---|
@@ -193,7 +193,7 @@ Two obligations ride with it, because an uncertainty grade nothing rations stops
 `/gaia-debt` never fixes an investigate-graded issue: it is excluded from fix candidacy and resolved by answering its question and re-grading it. `.claude/skills/gaia/references/debt.md` owns that behavior.
 <!-- gaia:maintainer-only:start -->
 
-**Maintainer repository only.** Every filing on the GAIA maintainer repository carries **exactly one** `audience:` label as well. It records **who can observe the defect**, which is a different question from how bad it is and from how hard it is to fix:
+**Maintainer repository only.** Every filing on the GAIA maintainer repository requests **exactly one** `audience:` label as well. It records **who can observe the defect**, which is a different question from how bad it is and from how hard it is to fix:
 
 | Label | The defect is |
 |---|---|
@@ -202,7 +202,7 @@ Two obligations ride with it, because an uncertainty grade nothing rations stops
 
 Resolve it from the cited path first: a release-excluded path is `audience:maintainer`, a shipped path is `audience:adopter`. Then override that default when the failure mode contradicts it, because the two do come apart. A defect in a shipped file that is only reachable through a maintainer-only runner is `audience:maintainer` even though the file ships, and a maintainer-only script whose wrong output is copied into an adopter-facing artifact is `audience:adopter` even though the script does not. The path is the prior, the failure mode is the verdict.
 
-Unlike severity, this label has no fallback: an unlabeled issue is not sorted into a default band, it is simply unfiled against the split. Exactly one is required on every filing.
+Unlike severity, no default band stands in for this label: an unlabeled issue is simply unfiled against the split. Every finding must supply exactly one.
 <!-- gaia:maintainer-only:end -->
 
 The footprint label records **how far the fix reaches**. `narrow` and `wide` drain the same way, inline through one fix pull request; `unknown` drains alone after a design pass:
@@ -235,10 +235,10 @@ for label in tech-debt severity:critical severity:major severity:minor severity:
 done
 ```
 
-The fallback reaches every case the sync leaves a label uncreated: a CLI predating the `labels` command, a token without label-write scope, and a registry entry this repository's audience or feature set does not reach. It is advisory, not a guarantee: a token that cannot write labels cannot create one here either, so the filing continues without it rather than failing. A label that already exists is not an error.
+The fallback covers a sync that leaves a label uncreated because of a CLI predating the `labels` command or a registry entry this repository's audience or feature set does not reach. It is advisory, not a guarantee: a token without label-write scope fails both. The filing then goes on without a missing footprint or difficulty label, but not without `tech-debt` (the duplicate check, `/gaia-debt` and the debt count would miss the issue) or the severity label (`/gaia-debt` would rank it as minor): someone with label write access creates the missing label (`.gaia/cli/gaia labels sync`) and the finding is filed again. A label that already exists is not an error.
 <!-- gaia:maintainer-only:start -->
 
-On the GAIA maintainer repository, the registry's maintainer set is reconciled as well:
+On the GAIA maintainer repository, a missing audience label is left off too, and the registry's maintainer set is reconciled as well:
 
 ```bash
 .gaia/cli/gaia labels sync --audience maintainer 2>/dev/null || true
@@ -251,7 +251,7 @@ done
 
 ## 7. Difficulty grade
 
-A filing grades, carrying exactly one `difficulty:` label, when the cited code is read at filing time (a reviewer or an audit agent surfaces the defect and you open the code to file it, as with a review follow-up), so the grade is the rubric below applied to real code rather than guessed from a description. Every filed issue already carries a concrete `file:line` and failure mode (step 5 makes both mandatory), so the discriminator is not those but whether the code behind them was read here. A filing that has not read the cited code omits the label rather than guess one. The cleanse tech-debt filing block always reads the code and so always grades: `.claude/skills/gaia/references/cleanse/research.md` assigns the grade at filing time and `.claude/skills/gaia/references/cleanse/apply.md` maps it to the filing's grade. This section is the single source of truth for the permitted values and for choosing between them; a grading filing never grades against a private reading of a grade's name.
+A filing requests exactly one `difficulty:` label when the cited code is read at filing time (a reviewer or an audit agent surfaces the defect and you open the code to file it, as with a review follow-up), so the grade is the rubric below applied to real code. A filing that has not read the cited code omits the label rather than guess one from a description. A concrete `file:line` and failure mode do not justify a grade: step 5 makes both mandatory on every issue. The cleanse tech-debt filing block always reads the code and so always grades: `.claude/skills/gaia/references/cleanse/research.md` assigns the grade at filing time and `.claude/skills/gaia/references/cleanse/apply.md` maps it to the filing's grade. This section is the single source of truth for the permitted values and for choosing between them; a grading filing never grades against a private reading of a grade's name.
 
 Grade the difficulty of **the fix**, never the model, agent, or tooling that would perform it.
 
@@ -261,14 +261,14 @@ Grade the difficulty of **the fix**, never the model, agent, or tooling that wou
 | `difficulty:medium` | a design decision the surrounding code settles: more than one implementation is reasonable in the abstract, and reading the adjacent code, its conventions, and its call sites picks one. |
 | `difficulty:hard` | a design decision the surrounding code does not settle: two competent engineers who have both read all the cited code could still reasonably choose differently, or the fix must first settle what the correct behavior is. |
 
-Read the three rows top to bottom and take the first whose properties all hold. The rows are exclusive by construction: they ask how many design decisions the fix carries and whether the code answers them, and exactly one answer holds for any one fix.
+Read the three rows top to bottom and take the first whose properties all hold. Exactly one row holds for any fix: the rows ask how many design decisions it carries and whether the code answers them.
 
 Difficulty adds the dimension the footprint class does not capture. `footprint:` grades how far the change reaches; difficulty grades how much design the fix needs. The two often move together, and they are not meant to: a one-file fix whose correct behavior is genuinely in question is `footprint:narrow` and `difficulty:hard`, and a mechanical rename across twenty files is `footprint:wide` and `difficulty:easy`.
 
 Worked boundary, easy versus medium. A swallowed error the issue text says to rethrow is `difficulty:easy`: the issue determines the change. The same swallowed error, where the issue says only that it must not be swallowed and leaves the choice between rethrowing, logging and continuing, and surfacing to the caller, is `difficulty:medium`: the choice is real, and the sibling call sites settle it.
 
-- **When a filing omits the grade.** A filing omits the label whenever the cited code was not read at filing time, rather than guessing a grade from a description: a direct human invocation that files from a relayed summary or hand-off without reopening the cited code has no rubric-applied grade to give. A human invocation that *does* read the cited code as it files grades instead (above); it is not forced ungraded merely for arriving by the human path. An issue carrying no grade is normal: it orders, clusters, and drains exactly as a graded one does; in a named batch's budget it scores as medium. That guarantee is what keeps a mixed adopter state safe, since every file this feature touches resolves independently on update: a new copy of this recipe running against an old `debt.md` files grades that nothing yet reads, and a new `debt.md` running against old agents reads a backlog where nothing is graded. Both states are reachable and both benign.
-- **Argv constraint.** The value written to the `difficulty:<grade>` label must be one of the three literals above, byte-for-byte, before it reaches any `gh` argv. Argv exposure is minimal here, the token is fixed-vocabulary, which is why the `--body-file` mandate in step 4 is not implicated, but a model-produced string interpolated into a command whose argv can surface in a public log earns the one-clause constraint anyway.
+- **When a filing omits the grade.** A filing omits the label whenever the cited code was not read at filing time, whatever path the filing arrived by: a direct human invocation that files from a relayed summary or hand-off without reopening the cited code omits it rather than guess a grade from a description, and one that does read the cited code at filing time carries a grade. An issue carrying no grade is normal: it orders, clusters, and drains exactly as a graded one does; in a named batch's budget it scores as medium. That guarantee is what keeps a mixed adopter state safe, since every file this feature touches resolves independently on update: a new copy of this recipe running against an old `debt.md` files grades that nothing yet reads, and a new `debt.md` running against old agents reads a backlog where nothing is graded. Both states are reachable and both benign.
+- **Argv constraint.** The value written to the `difficulty:<grade>` label must be one of the three literals above, byte-for-byte, before it reaches any `gh` argv. The token is fixed-vocabulary, so argv exposure is minimal and the `--body-file` mandate in step 4 does not apply to it; the constraint holds because a model-produced string is interpolated into a command whose argv can surface in a public log.
 - **Disclosure.** The three grade values are fixed and carry no information about the finding: they do not discriminate a security-class finding from any other, so a difficulty grade leaks nothing about security-sensitivity no matter who applies it or where the issue lands. Machine filing never reaches a public repo for a security-class finding, the script's security screen intercepts it first.
 - **Where the grade comes from.** This file defines the rubric; it does not apply it. The external grading route named at the top of this section, the cleanse references (`cleanse/research.md` and `cleanse/apply.md`), reads it and writes the grade; an edit to the value set or the rubric must reach it. The human-invocation grading applies this section's rubric in place, so it needs no separate propagation.
 

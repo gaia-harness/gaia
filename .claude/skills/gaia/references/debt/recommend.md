@@ -4,7 +4,7 @@ The no-argument offer of `/gaia-debt`. `debt.md` routes here on a `top` parse af
 
 ## Recommend and present
 
-Runs on a `top` parse, after the backlog read in `debt.md`, or when the operator picks option 3 of the direct-number cluster offer in `debt/named.md`; a named set never reaches it. The top candidate is the first in the sorted list. Before building the prompt, apply the offer-time security and design reads (`debt.md`, `### Offer-time reads`), which decide which candidates are public-batch-eligible, then resolve which cluster, if any, anchors the recommendation.
+A named set never reaches this section. The top candidate is the first in the sorted list. Before building the prompt, apply the offer-time security and design reads (`debt.md`, `### Offer-time reads`), which decide which candidates are public-batch-eligible, then resolve which cluster, if any, anchors the recommendation.
 
 **Offer-mode call.** With two or more remaining candidates, after the offer-time reads, run the scorer's offer mode over the files written in `debt.md`'s backlog read and write its stdout as `offer.json` in the same offer directory, which carries `parts` to the commit step. The scorer's header owns the inputs, the output, and the exits.
 
@@ -35,7 +35,7 @@ How you present the choice depends on backlog size and cluster shape, counted ov
   3. (optional) the next distinct candidate slot: a batch option when that candidate itself heads a >= 2 cluster, else a single option.
   4. The budget batch, when offer mode returned members; it is the last numbered option, after the optional next candidate slot, and takes the third slot when that slot is empty. Its rules follow the option list.
   - The tool's built-in **Other** entry lets the human type any open `tech-debt` issue number to fix that one alone.
-- **Top candidate is a singleton (no cluster), or a security-class top candidate on a non-PRIVATE repo** → present the top three candidates as options (or both when only two exist), top candidate first and its label suffixed `(Recommended)`. Any shown candidate that itself heads a public-batch-eligible cluster of 2 or more is presented as a **batch** option rather than a single, which keeps one-at-a-time the default natural path. Then add the budget batch as the last option, when offer mode returned members, so the list is up to three candidates and the budget batch. Any top candidate that heads no public-batch-eligible cluster takes this singleton-headed shape.
+- **Top candidate heads no public-batch-eligible cluster** (a singleton, or a security-class top candidate on a non-PRIVATE repo, for example) → present the top three candidates as options (or both when only two exist), top candidate first and its label suffixed `(Recommended)`. Any shown candidate that itself heads a public-batch-eligible cluster of 2 or more is presented as a **batch** option rather than a single, which keeps one-at-a-time the default natural path. Then add the budget batch as the last option, when offer mode returned members, so the list is up to three candidates and the budget batch.
 
 Cap the option set at **4** (plus the built-in Other), the `AskUserQuestion` maximum. When the backlog is deeper than the shown options, first print the full ordered backlog (per issue: number, title, severity band, age), now annotated with cluster membership (e.g. `[batch with #B #C]`), so numbers beyond the shown options are visible before choosing.
 

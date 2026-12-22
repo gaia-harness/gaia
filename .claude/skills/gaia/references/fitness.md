@@ -195,7 +195,7 @@ A heal of a rule, skill, agent, command, hook, settings file or root `CLAUDE.md`
 Run the Quality Gate before committing; `wiki/decisions/Quality Gate.md` `## When to skip the gate` says which of its steps a config or docs-only heal skips.
 
 <!-- gaia:maintainer-only:start -->
-Clear the **CHANGELOG gate** per `wiki/concepts/PR Merge Workflow.md` before committing: a pure config or hygiene heal is usually an internal, no-entry change; land a `## [Unreleased]` entry in the working tree only if the heal changed adopter-relevant behavior, so it joins the same commit. Scrubbed from adopter bundles.
+Clear the **CHANGELOG gate** per `wiki/concepts/PR Merge Workflow.md` before committing: a pure config or hygiene heal is usually an internal, no-entry change; land a `## [Unreleased]` entry in the working tree only if the gate calls the heal worthy, so it joins the same commit. Scrubbed from adopter bundles.
 <!-- gaia:maintainer-only:end -->
 
 Write the commit message to `<SCRATCH>/commit-message.txt` (subject `chore(fitness): <concise summary of the fixes applied>`). The script's header owns its exit codes; run it, do not read it.
@@ -227,7 +227,7 @@ gh pr merge <N> --squash --delete-branch --auto --match-head-commit <HEAD>
 
 ## Cost record (run end)
 
-Every path that ends the run appends exactly one cost record immediately before its final printed line. Every run-ending path records here:
+Every path that ends the run appends exactly one cost record immediately before its final printed line:
 
 - Step 1, triage-only (unsafe state) STOP.
 - Step 3, a failed CLI run STOP.

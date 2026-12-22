@@ -9,7 +9,7 @@ It runs only when Stage 1 reported ≥1 action; a 0-action report has no classif
 **The round's deliberate design choices; keep them:**
 
 - **Asymmetric disposition, biased toward DROPPING flagged deletes.** Wrongly keeping an entry is trivial clutter; wrongly executing a memory delete is permanent. So when a lens flags a `delete` / `shrink` as mis-classified, the safe disposition is to DROP or correct that action, not to keep it. There is deliberately NO refuter that defaults to "refuted" and pushes surviving findings back toward executing the action: the conservative default here is to drop.
-- **Refutation is CF-only and deep-tier.** Only judgment-heavy CONFLICT (CF) findings get a second-adjudication pass. CL and ES findings are checkable and binary (the cited fact resolves or it does not; the load-bearing content survives or it does not), so they route to disposition directly with no refuter.
+- **Second adjudication is CF-only and deep-tier.** Only judgment-heavy CONFLICT (CF) findings get a second-adjudication pass. CL and ES findings are checkable and binary (the cited fact resolves or it does not; the load-bearing content survives or it does not), so they route to disposition directly with no refuter.
 - **Skip is a legitimate recommendation.** This round keeps an interactive gate whose recommendation is dynamic (Run vs. Skip-eligible per the recommendation below).
 
 ## The recommendation
@@ -80,7 +80,7 @@ Findings schema (each agent returns exactly this object; `location` is the offen
 
 ## CF-only second adjudication (deep-tier)
 
-Collect the CF findings ONLY. CL and ES findings are checkable and binary, so they route to disposition directly with no refuter. For each CF finding, a cross-store conflict, dispatch ONE additional `general-purpose` Agent that independently re-adjudicates the conflict: re-pick the authoritative source from ground truth and decide whether a genuine cross-store contradiction exists.
+Collect the CF findings ONLY; CL and ES findings, being checkable and binary, route directly to disposition. For each CF finding, a cross-store conflict, dispatch ONE additional `general-purpose` Agent that independently re-adjudicates the conflict: re-pick the authoritative source from ground truth and decide whether a genuine cross-store contradiction exists.
 
 This is NOT a "default to refuted" refuter; it is a second opinion whose DISPOSITION is conservative in the safe direction:
 
@@ -89,10 +89,10 @@ This is NOT a "default to refuted" refuter; it is a second opinion whose DISPOSI
 
 ## Disposition routing and the stamp
 
-Route each surviving finding by scope (mirror `plan/decomposition-audit.md` 4.6b):
+Route each surviving finding by scope:
 
 - **Localized finding** (one mis-classified action, an XF finding included): drop or correct that action block directly in the report file. The main conversation edits the report; it lives under `.gaia/local/cleanse/`, which the main conversation may write. "Drop" removes the action block; "correct" fixes the cited target or `reason` when the lens supplies a correct one; "add" writes the CONFLICT action a CF finding on a KEEP-LOCAL or NO-MATCH entry names, and moves that entry's coverage line to CONFLICT. Because the disposition is asymmetric, a `delete` / `shrink` a lens cannot confirm is DROPPED, not kept.
-- **Structural finding** (a whole Stage-1 lens is miscalibrated, e.g. every STALE classification used the same flawed grep and they are all rename-not-removal): re-spawn the Stage 1 (Research) subagent (mirror `plan/decomposition-audit.md` 4.6b's re-spawn-the-planner) with the surviving findings appended as a correction directive. The re-spawn reuses the existing Stage 1 subagent definition, goes through the same report path, and overwrites the flawed report. Bound this to ONE re-spawn: after re-spawning, re-run the round once against the regenerated report, then proceed (do not loop indefinitely). On a cross-file report (`scope: cross-file`), the re-spawn is the `Stage 1 (cross-file)` assembler over the same verdict files, under the same one-re-spawn bound, never the default Stage 1.
+- **Structural finding** (a whole Stage-1 lens is miscalibrated, e.g. every STALE classification used the same flawed grep and they are all rename-not-removal): re-spawn the Stage 1 (Research) subagent with the surviving findings appended as a correction directive. The re-spawn reuses the existing Stage 1 subagent definition, goes through the same report path, and overwrites the flawed report. Bound this to ONE re-spawn: after re-spawning, re-run the round once against the regenerated report, then proceed (do not loop indefinitely). On a cross-file report (`scope: cross-file`), the re-spawn is the `Stage 1 (cross-file)` assembler over the same verdict files, under the same one-re-spawn bound, never the default Stage 1.
 
 **The stamp.** After the round completes (findings dispositioned, report edited), stamp the report frontmatter `audit_hardened: true`. This is the idempotency and inheritance signal:
 

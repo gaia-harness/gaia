@@ -13,13 +13,13 @@ The forensics classifier uses a closed set of eight classes. Every report carrie
 | hook         | `.claude/hooks/*.sh` misfire                                     | "hook", "PreToolUse", "PostToolUse", "session-start", "session-stop" | `.claude/settings.json`, `.claude/hooks/<failing>.sh` filename only   |
 | scaffold     | `new-component` / `new-route` / `new-hook` / `new-service` skill | "scaffold", "new-component", "skeleton", "template"                  | `apps/web/.claude/skills/<failing>/SKILL.md`                          |
 | dev-server   | `pnpm dev` / Vite / SSR boot                                     | "dev server", "vite", "5173", "SSR error"                            | `apps/web/vite.config.ts` filename, `package.json` `scripts.dev`               |
-| other        | unknown / multi-class / novel                                    | (none, fallthrough)                                                  | (none, capture is the generic snapshot only)                          |
+| other        | unknown / novel                                                  | (none, fallthrough)                                                  | (none, capture is the generic snapshot only)                          |
 
 State files are advisory pointers to class-specific evidence. For per-class capture details and version-fetch primitives, see `capture.md` in this directory.
 
 ## Classification heuristic
 
-The agent is the classifier. The table above is the contract; the procedure below shapes the agent's application of it.
+You are the classifier: apply the table above, which is the contract, with this procedure.
 
 1. Tokenize the user's problem description (and any prior-turn context if the user invoked the skill with no argument and answered the single clarifying question).
 2. For each class in the table's declared order, `init`, `update`, `wiki-sync`, `quality-gate`, `hook`, `scaffold`, `dev-server`, `other`, check whether any signal phrase appears. Match is case-insensitive substring; no regex engine required.

@@ -89,11 +89,9 @@ redact_body() {
   redacted_body="$(printf '%s' "$redacted_body" | sed -E 's/github_pat_[A-Za-z0-9_]{20,}/<redacted>/g')"
 
   # Pattern 2: Anthropic API key; sk-ant- followed by 20+ alphanum/dash/underscore
-  # Must precede pattern 3 (sk-) because sk-ant- starts with sk-
   redacted_body="$(printf '%s' "$redacted_body" | sed -E 's/sk-ant-[A-Za-z0-9_-]{20,}/<redacted>/g')"
 
   # Pattern 3: OpenAI API key; sk- followed by 20+ alphanum
-  # (sk-ant- already consumed by pattern 2 above)
   redacted_body="$(printf '%s' "$redacted_body" | sed -E 's/sk-[A-Za-z0-9]{20,}/<redacted>/g')"
 
   # Pattern 4: GitLab personal access token; glpat- followed by 20+ alphanum/dash/underscore

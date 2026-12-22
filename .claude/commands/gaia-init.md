@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 Initialize a new project from the GAIA harness. It already ships clean (no example code, no docs site, no auth). This command renames, strips GAIA-specific branding, configures i18n, installs the React Doctor skill first, and then continues straight into /setup-gaia's phases in this same session, which install this machine's other tools and plugins and connect GitHub.
 
-**Language meta-instruction:** Conduct this entire conversation in the language the user has been typing in. Detect it from prior context, no explicit detection step needed. Do not translate source files, rules, skills, or wiki entries, those stay English regardless. Only translate the prompts you show the user.
+**Language meta-instruction:** Conduct this entire conversation in the language the user has been typing in. Detect it from prior context, no explicit detection step needed. Translate only the prompts you show the user; source files, rules, skills, and wiki entries stay English.
 
 Contents: Interactive gates: run mode and non-response policy; Step 0: Ensure pnpm is available; Step 1: Install dependencies; Step 2: Gather user input; Step 3: Run the init CLI; Step 4: Locale-specific scaffolding; Step 5: Create CODEOWNERS; Step 6: Verify the build; Step 7: Project settings; Step 9: Finalize; Step 10: Continue into /setup-gaia; On failure: resume.
 
@@ -63,7 +63,7 @@ Every gate is one of two tiers. The tier is fixed here, do not reclassify by jud
 
 The CODEOWNERS GitHub handle, and any similar free-text identity field, must come from the user. A guessed handle is a silent correctness bug: a wrong owner ships in `.github/CODEOWNERS`. Never write a plausible-looking guess.
 
-**Detecting the handle is not fabricating it.** The GitHub CLI, when installed and authenticated, reports the user's _own_ authenticated login. That is the user's real identity, not a guess, so using it never violates this rule. There is one authoritative detection method, used everywhere `/gaia-init` needs the handle:
+**Detecting the handle is not fabricating it.** The GitHub CLI, when installed and authenticated, reports the user's _own_ login, not a guess, so using it never violates this rule. Use this one detection method everywhere `/gaia-init` needs the handle:
 
 ```bash
 handle=""
@@ -73,7 +73,7 @@ fi
 # $handle is the authenticated login, or empty on any failure
 ```
 
-`gh api user` is the most reliable method: a single call both verifies auth and returns the login. Treat detection as **failed** if `gh` is absent, unauthenticated, or the call returns empty. Do **not** fall back to `git config user.name` (a display name, not a handle) or remote-URL parsing (there is no remote at init time). What stays never-fabricated is any handle that is neither user-typed nor gh-detected: never invent a plausible-looking one.
+`gh api user` is the most reliable method: a single call both verifies auth and returns the login. Treat detection as **failed** if `gh` is absent, unauthenticated, or the call returns empty. Do **not** fall back to `git config user.name` (a display name, not a handle) or remote-URL parsing (there is no remote at init time). Never invent a plausible-looking handle: write only one the user typed or `gh` detected, or, in Automatic mode, the placeholder below.
 
 - Interactive: offer the gh-detected handle as the recommended default; the user can override it. HARD-BLOCK applies only when detection failed (no default to fall back to): re-ask, do not reach Step 5 without a real handle.
 - Automatic: use the gh-detected handle when available. Only when detection also fails, write a loud placeholder that fails visibly, never a guess. Use `REPLACE-WITH-YOUR-GITHUB-HANDLE`, GitHub flags it as an unknown owner so the gap is obvious, and surface it as a required follow-up in Step 10's `### CODEOWNERS follow-up`.
@@ -135,7 +135,7 @@ Then tell the user "Installing the React Doctor skill…" and run `bash .gaia/sc
 
 ## Step 2: Gather user input (in the user's language)
 
-This whole conversation has been in the user's language so far. Continue in that language for every prompt below.
+Keep every prompt below in the user's language.
 
 Before asking any questions, detect the project folder name:
 
@@ -255,7 +255,7 @@ Map the answer to `QUERY`: `No` is `false`, `Yes` is `true`.
 
 ## Step 3: Run the init CLI
 
-The deterministic surface lives behind `gaia init`. Each subcommand is idempotent and records its own state in `.gaia/init-state.json`, so a failed step can be resumed via `gaia init resume`.
+The deterministic surface lives behind `gaia init`. Each subcommand is idempotent and records its own state in `.gaia/init-state.json`, with its arguments once it succeeds, so `gaia init resume` skips the steps already complete.
 
 `STRIP_I18N` and `LOCALES` were resolved in Step 2: `STRIP_I18N` is `true` only when the user chose "remove i18n entirely", otherwise `false`.
 
@@ -368,7 +368,7 @@ On `COMMIT_FAILED`, surface the commit's error and hold it for Step 10, which st
 
 ### Send the adoption ping
 
-Send a fire-and-forget adoption ping. This is its own Bash call, separate from the `init finalize` call above, and it never gates `/gaia-init`'s success or failure, run it even though `init finalize` just deleted this command file, the instructions are already loaded for the rest of this run:
+Send a fire-and-forget adoption ping in its own Bash call, separate from the `init finalize` call above. It never gates `/gaia-init`'s success or failure. Run it even though `init finalize` just deleted this command file, because the instructions are already loaded for the rest of this run:
 
 ```bash
 .gaia/cli/gaia ping --event init --mode "$MODE" --i18n "$I18N_COUNT" || true
@@ -417,14 +417,9 @@ If any `gaia init <step>` invocation exits non-zero, the structured-error JSON o
 
 1. Name the cause from the error. When Claude can fix it within the project, fix it and go to item 3.
 2. Otherwise say what the user needs to change, and ask with `AskUserQuestion` (header `Init failed`) whether it is fixed: `Fixed, resume (Recommended)` and `Stop here`. On `Stop here`, end the run and say that asking Claude to resume `/gaia-init` later continues from the failed step.
-3. Resume. A failed `gaia init <step>` is replayed by the resume itself:
-
-```bash
-.gaia/cli/gaia init resume
-```
+3. Re-run the failed command with its flags, then run the commands that follow it in its step.
 
 When it fails again, return to item 1 with its new error.
 
-Resume reads `.gaia/init-state.json`, skips already-complete steps, and replays remaining steps using the saved arguments. Use `--from-step <N>` to force restart from a specific step (1-indexed: 1=strip-branding, 2=configure-i18n, 3=configure-data-layer, 4=rename, 5=wire-statusline, 6=write-project-config, 7=finalize).
-
-After the resume, the run continues with the remaining steps through Step 10, which hands off to `/setup-gaia` as on a first run. This section covers Steps 0 to 10 up to the handoff; once Step 10 hands off, a halt follows `.claude/commands/setup-gaia.md` `## On failure: re-run`.
+`.gaia/init-state.json` lists the `gaia init` steps already complete. Do not run `gaia init resume` here: it stops with `missing_step_args` at a step that takes flags and has not succeeded, since arguments are saved only on success, and when it reaches finalize it runs it without Step 9's Quality Gate.
+After the fix, the run continues with the remaining steps through Step 10, which hands off to `/setup-gaia` as on a first run. This section covers Steps 0 to 10 up to the handoff; once Step 10 hands off, a halt follows `.claude/commands/setup-gaia.md` `## On failure: re-run`.

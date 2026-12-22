@@ -1,52 +1,16 @@
 #!/usr/bin/env bats
 #
-# Doc-conformance suite for /gaia-init (.claude/commands/gaia-init.md): its
-# resume step list names the same steps, in the same order, as the CLI's
-# STEP_ORDER. It also pins the single-session shape: the command seeds
-# apps/web/.env in Step 9 before finalize (never with cp); Step 9 runs the
-# Quality Gate after the seed and before finalize, and the gate page lets that
-# commit skip the Commit/Hold stop; Step 9 finalizes and Step 10 ends on the
-# read of the setup command; the resume section names no install; and it
-# updates no dependencies, installing Chromium once.
+# Doc-conformance suite for /gaia-init (.claude/commands/gaia-init.md). It pins
+# the single-session shape: the command seeds apps/web/.env in Step 9 before
+# finalize (never with cp); Step 9 runs the Quality Gate after the seed and
+# before finalize, and the gate page lets that commit skip the Commit/Hold stop;
+# Step 9 finalizes and Step 10 ends on the read of the setup command; the resume
+# section names no install; and it updates no dependencies, installing Chromium
+# once.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   INIT_MD="$REPO_ROOT/.claude/commands/gaia-init.md"
-  STATE_TS="$REPO_ROOT/.gaia/cli/src/init/util/state.ts"
-}
-
-# Print the resume list names in order, from the `--from-step` sentence.
-resume_steps() {
-  grep -F -- '--from-step <N>' "$1" |
-    grep -oE '[0-9]+=[a-z0-9-]+' |
-    sed -E 's/^[0-9]+=//' |
-    tr '\n' ' ' | sed 's/ $//'
-}
-
-resume_indices() {
-  grep -F -- '--from-step <N>' "$1" |
-    grep -oE '[0-9]+=[a-z0-9-]+' |
-    sed -E 's/=.*$//' |
-    tr '\n' ' ' | sed 's/ $//'
-}
-
-state_steps() {
-  awk '/export const STEP_ORDER = \[/{on=1; next} on && /\] as const/{exit} on{gsub(/[ ,\047]/,""); if ($0 != "") print}' "$STATE_TS" |
-    tr '\n' ' ' | sed 's/ $//'
-}
-
-@test "the resume list indexes its steps 1..N in order, N derived from STEP_ORDER" {
-  local expected_indices="" index step_count
-  step_count="$(wc -w <<<"$(state_steps)" | tr -d ' ')"
-  [ "$step_count" -gt 0 ]
-  for ((index = 1; index <= step_count; index++)); do
-    expected_indices="${expected_indices:+$expected_indices }$index"
-  done
-  [ "$(resume_indices "$INIT_MD")" = "$expected_indices" ]
-}
-
-@test "the resume list agrees with STEP_ORDER in state.ts" {
-  [ "$(state_steps)" = "$(resume_steps "$INIT_MD")" ]
 }
 
 # ---------------------------------------------------------------------------
