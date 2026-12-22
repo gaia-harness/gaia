@@ -60,7 +60,7 @@ Run `.gaia/cli/gaia wiki orphans` to enumerate pages with zero inbound wikilinks
 
 ### 2e. Suppress acknowledged findings
 
-For every candidate, check the canonical page's `consolidation_ack` frontmatter array. If it contains the comparison page's slug, drop the finding, the user already said keep both.
+For every candidate, check the canonical page's `consolidation_ack` frontmatter array. If it contains the comparison page's slug, drop the finding, the user already said keep both. Drop a subject-orphan finding when the page's own `consolidation_ack` contains `self`, the value `Confirm relevant` writes.
 
 ## Step 3, Render the report (subagent-final step)
 

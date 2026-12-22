@@ -175,7 +175,7 @@ The body carries no classification fields of its own. Every classification axis 
 
 ## 6. Labels
 
-Every out-of-scope non-security issue this recipe files carries `tech-debt` plus **exactly one** severity label, plus **exactly one** footprint label; a filing that carries a difficulty grade (see step 7) carries exactly one difficulty label as well. Map the finding's report tier to the severity label like this:
+Every out-of-scope non-security filing from this recipe requests `tech-debt` plus **exactly one** severity label, plus **exactly one** footprint label; a filing that carries a difficulty grade (see step 7) requests exactly one difficulty label as well. A label the repository lacks takes the fallback below. Map the finding's report tier to the severity label like this:
 
 | Report tier | Label |
 |---|---|
@@ -193,7 +193,7 @@ Two obligations ride with it, because an uncertainty grade nothing rations stops
 `/gaia-debt` never fixes an investigate-graded issue: it is excluded from fix candidacy and resolved by answering its question and re-grading it. `.claude/skills/gaia/references/debt.md` owns that behavior.
 <!-- gaia:maintainer-only:start -->
 
-**Maintainer repository only.** Every filing on the GAIA maintainer repository carries **exactly one** `audience:` label as well. It records **who can observe the defect**, which is a different question from how bad it is and from how hard it is to fix:
+**Maintainer repository only.** Every filing on the GAIA maintainer repository requests **exactly one** `audience:` label as well. It records **who can observe the defect**, which is a different question from how bad it is and from how hard it is to fix:
 
 | Label | The defect is |
 |---|---|
@@ -202,7 +202,7 @@ Two obligations ride with it, because an uncertainty grade nothing rations stops
 
 Resolve it from the cited path first: a release-excluded path is `audience:maintainer`, a shipped path is `audience:adopter`. Then override that default when the failure mode contradicts it, because the two do come apart. A defect in a shipped file that is only reachable through a maintainer-only runner is `audience:maintainer` even though the file ships, and a maintainer-only script whose wrong output is copied into an adopter-facing artifact is `audience:adopter` even though the script does not. The path is the prior, the failure mode is the verdict.
 
-Unlike severity, this label has no fallback: an unlabeled issue is not sorted into a default band, it is simply unfiled against the split. Every finding must supply exactly one.
+Unlike severity, no default band stands in for this label: an unlabeled issue is simply unfiled against the split. Every finding must supply exactly one.
 <!-- gaia:maintainer-only:end -->
 
 The footprint label records **how far the fix reaches**. `narrow` and `wide` drain the same way, inline through one fix pull request; `unknown` drains alone after a design pass:
@@ -251,7 +251,7 @@ done
 
 ## 7. Difficulty grade
 
-A filing carries exactly one `difficulty:` label when the cited code is read at filing time (a reviewer or an audit agent surfaces the defect and you open the code to file it, as with a review follow-up), so the grade is the rubric below applied to real code. A filing that has not read the cited code omits the label rather than guess one from a description. A concrete `file:line` and failure mode do not justify a grade: step 5 makes both mandatory on every issue. The cleanse tech-debt filing block always reads the code and so always grades: `.claude/skills/gaia/references/cleanse/research.md` assigns the grade at filing time and `.claude/skills/gaia/references/cleanse/apply.md` maps it to the filing's grade. This section is the single source of truth for the permitted values and for choosing between them; a grading filing never grades against a private reading of a grade's name.
+A filing requests exactly one `difficulty:` label when the cited code is read at filing time (a reviewer or an audit agent surfaces the defect and you open the code to file it, as with a review follow-up), so the grade is the rubric below applied to real code. A filing that has not read the cited code omits the label rather than guess one from a description. A concrete `file:line` and failure mode do not justify a grade: step 5 makes both mandatory on every issue. The cleanse tech-debt filing block always reads the code and so always grades: `.claude/skills/gaia/references/cleanse/research.md` assigns the grade at filing time and `.claude/skills/gaia/references/cleanse/apply.md` maps it to the filing's grade. This section is the single source of truth for the permitted values and for choosing between them; a grading filing never grades against a private reading of a grade's name.
 
 Grade the difficulty of **the fix**, never the model, agent, or tooling that would perform it.
 
