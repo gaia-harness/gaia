@@ -9,9 +9,11 @@
 import {randomBytes} from 'node:crypto';
 import {
   closeSync,
+  fchmodSync,
   fsyncSync,
   openSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -22,26 +24,53 @@ import {
 const temporaryPath = (filePath: string): string =>
   `${filePath}.tmp.${randomBytes(8).toString('hex')}`;
 
+const setModeWhereAllowed = (fd: number, mode: number): void => {
+  try {
+    fchmodSync(fd, mode);
+  } catch {
+    // Some mounts refuse chmod. The mode the file was created with stands,
+    // which the umask can only have made tighter.
+  }
+};
+
+const writeDurably = (
+  file: string,
+  data: Buffer | string,
+  {keptMode, mode}: {keptMode: number | undefined; mode: number}
+): void => {
+  const fd = openSync(file, 'w', keptMode ?? mode);
+
+  try {
+    // Set on the open file: the umask cuts a mode passed to `openSync`.
+    if (keptMode !== undefined) setModeWhereAllowed(fd, keptMode);
+
+    writeFileSync(fd, data);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+};
+
+/** Writes `filePath` whole. Without a `mode`, a replaced file keeps its own where chmod is allowed, and a new one gets 0o644. */
 export const atomicWriteFileSync = (
   filePath: string,
   data: Buffer | string,
   options?: {mode?: number}
 ): void => {
   const tmp = temporaryPath(filePath);
-  const fd = openSync(tmp, 'w', options?.mode ?? 0o644);
+  const replaced =
+    options?.mode === undefined ?
+      statSync(filePath, {throwIfNoEntry: false})
+    : undefined;
 
   try {
-    writeFileSync(fd, data);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-
-  try {
+    writeDurably(tmp, data, {
+      keptMode: replaced && replaced.mode % 0o1000,
+      mode: options?.mode ?? 0o644,
+    });
     renameSync(tmp, filePath);
   } catch (error) {
-    // Rename failed (cross-device, permissions, target dir removed): drop the
-    // temp file so failed writes don't accumulate beside the target.
+    // Failed writes must not leave temp files beside the target.
     try {
       unlinkSync(tmp);
     } catch {

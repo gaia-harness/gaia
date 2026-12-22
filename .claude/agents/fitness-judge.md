@@ -55,4 +55,4 @@ and one element per finding:
 
 ## How your run ends
 
-A reply with no tool call ends your run, and the JSON array is the whole reply in every case. When something blocks the review, you still reply with only the array. Never end on a summary, a question, or a sentence before or after the array.
+A reply with no tool call ends your run, and that reply is always the JSON array alone, even when something blocks the review: no summary, question or other sentence before or after it.

@@ -117,7 +117,11 @@ const FIX_ACTIONS = ['correct', 'delete', 'point', 'trim'] as const;
 export type FixAction = (typeof FIX_ACTIONS)[number];
 
 export const confirmationSchema = rejudgementSchema.extend({
-  action: z.literal(FIX_ACTIONS).nullish(),
+  /** Empty on a row that carries no fix; the gate asks for one where a fix is due. */
+  action: z.union([
+    z.literal(FIX_ACTIONS).nullish(),
+    z.literal('').transform(() => undefined),
+  ]),
   action_reason: z.string().nullish(),
   /** The names a deleted or cut comment defines, and where else the file uses them. */
   names_checked: z.string().nullish(),

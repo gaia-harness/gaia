@@ -135,6 +135,25 @@ describe('the confirm gate', () => {
       true,
     ],
     [
+      'the same with its action left empty',
+      comment,
+      {action: '', behavior_bug: true, new: '', old: ''},
+      true,
+    ],
+    [
+      'true after all, with its action left empty',
+      comment,
+      {action: '', new: '', old: '', verdict: 'drop'},
+      true,
+    ],
+    ['a comment with its action left empty', comment, {action: ''}, false],
+    [
+      'a prose fix with its action left empty',
+      claim(1, {surface: 'doc'}),
+      {action: ''},
+      false,
+    ],
+    [
       'a note on whether a script could have caught it',
       comment,
       {script_check: 'yes', script_compares: 'the code against line 2'},

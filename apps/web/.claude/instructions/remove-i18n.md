@@ -1,6 +1,6 @@
 ---
 name: remove-i18n
-description: Deterministic runbook that strips the entire i18next stack from a GAIA-derived project, packages, source wiring, audit checks, hooks, manifest entries, and wiki pages.
+description: Deterministic runbook that strips the entire i18next stack from a GAIA-derived project, packages, source wiring, tooling config, skill and rule text, manifest entries, and wiki pages.
 ---
 
 # Remove i18n
@@ -338,7 +338,7 @@ The spec the property gated is deleted in Section C.
 
 ### D5. Tooling config that still names the i18n stack
 
-Each file below still references a package Section E removes or a path Section C deletes. Leaving any of them breaks Storybook, the Vitest storybook projects, or `pnpm knip`.
+Each file below still references a package Section E removes or a path Section C deletes.
 
 `apps/web/.storybook/main.ts`: remove the addon from `addons`:
 
@@ -363,7 +363,7 @@ Each file below still references a package Section E removes or a path Section C
 
 `apps/web/knip.config.ts`: remove the `'app/languages/index.ts',` entry from `entry`.
 
-`apps/web/test/setup.story-dark.ts`: the language select story is the only member of `RENDERS_NOTHING_BY_DESIGN`. Delete the comment and the set, and drop the set check from `expectStoryHasContent`. An emptied set would fail `pnpm lint` (`sonarjs/no-empty-collection` has no autofix):
+`apps/web/test/setup.story-dark.ts`: the language select story is the only member of `RENDERS_NOTHING_BY_DESIGN`. Delete the comment and the set, since an emptied set would fail `pnpm lint` (`sonarjs/no-empty-collection` has no autofix):
 
 ```ts
 // Stories whose subject renders nothing in this project: the language select
@@ -373,13 +373,11 @@ const RENDERS_NOTHING_BY_DESIGN = new Set([
 ]);
 ```
 
-is deleted, and the line
+Delete the `rendered no content` message's mention of `RENDERS_NOTHING_BY_DESIGN`, and this line in `expectStoryHasContent`:
 
 ```ts
   if (RENDERS_NOTHING_BY_DESIGN.has(id)) return;
 ```
-
-in `expectStoryHasContent` is deleted with it, and so is the `rendered no content` message's mention of `RENDERS_NOTHING_BY_DESIGN`.
 
 ---
 
@@ -410,7 +408,7 @@ pnpm install
 
 ---
 
-## Section F, `.claude/` skills, rules, hooks, agents
+## Section F, `.claude/` skills and rules
 
 ### F1. `apps/web/.claude/skills/react-code/SKILL.md`
 
@@ -474,7 +472,7 @@ Discovery sweep, confirm no leftover entries:
 grep -nE "i18n|languages/|LanguageSelect|set-language|language-switch-a11y|check-i18n|react-i18next|translation-patterns|Language Flow" .gaia/manifest.json
 ```
 
-The only expected match is this runbook's own entry, `apps/web/.claude/instructions/remove-i18n.md`, it matches the sweep's broad `i18n` substring but is not an i18n content file and is not pruned here (the runbook self-deletes at the end of this process). Every i18n content key from the pattern list above is gone; that entry alone surviving is a pass.
+The sweep passes when its only match is this runbook's own entry, `apps/web/.claude/instructions/remove-i18n.md`. That entry matches the broad `i18n` substring but is not an i18n content file. Do not prune it here: the runbook self-deletes at the end of this process.
 
 ---
 

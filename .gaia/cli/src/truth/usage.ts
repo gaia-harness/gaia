@@ -18,7 +18,7 @@ export type WindowReset = Pick<UsageWindow, 'resetsAt' | 'resetsText'>;
 
 /** A window as the run follows it between readings. */
 type FollowedWindow = UsageWindow & {
-  /** A call was refused on it, so only a reading of another live window replaces it before it resets. */
+  /** A call was refused on it, so before it resets only a reading of another live window or account replaces it. */
   isRefused?: boolean;
   /** The reading it was taken from; another one replaces it. */
   read: Pick<UsageWindow, 'percent' | 'resetsAt'>;
@@ -49,6 +49,9 @@ const WINDOWS: Readonly<
 // The drift `GAIA_RATE_LIMITS_SAME_WINDOW_SECONDS` in `.gaia/scripts/rate-limits-lib.sh`
 // allows one window's reset, and the two minutes `fiveHourReset` can add.
 const SAME_RESET_SECONDS = 600 + 120;
+
+const isSameReset = (one: number, other: number): boolean =>
+  Math.abs(one - other) <= SAME_RESET_SECONDS;
 
 /** Reads `rate-limits.sh windows`; a line it cannot read is left out. */
 export const parseWindows = (text: string): UsageWindow[] =>
@@ -106,13 +109,37 @@ export const carryWindows = (
   );
 };
 
+// A live window's reset holds still on one account. An early reset of the same
+// account's window reads the same: forgetting a refused window then costs one
+// more refused call.
+const isAnotherAccount = (
+  followed: FollowedWindows,
+  reading: readonly UsageWindow[],
+  now: number
+): boolean =>
+  reading.some(({name, resetsAt}) => {
+    const read = followed[name]?.read;
+
+    return (
+      read !== undefined &&
+      now < read.resetsAt &&
+      now < resetsAt &&
+      !isSameReset(resetsAt, read.resetsAt)
+    );
+  });
+
 /**
  * Each window from its newest reading on, except that until it resets a refused
  * one takes only a reading of another live window. One that resets while the
- * reading stands still starts again from nothing, so spending after it still counts.
+ * reading stands still starts again from nothing, so spending after it still
+ * counts. One the reading leaves out ends at its reset: a session's first
+ * reading can be partial, and an account can lack a window. If this one has it
+ * after all, its next reading brings it back, or for the five hours a refused
+ * call. With no reading at all it starts again. A reading from another account
+ * replaces every window.
  */
 export const followWindows = (
-  followed: FollowedWindows,
+  earlier: FollowedWindows,
   {
     now,
     reading,
@@ -124,17 +151,18 @@ export const followWindows = (
     spentUsd: number;
   }
 ): FollowedWindows => {
+  const followed = isAnotherAccount(earlier, reading, now) ? {} : earlier;
+
   const isNew = ({name, percent, resetsAt}: UsageWindow): boolean => {
     const held = followed[name];
 
     // A reading of the same window, taken before the refused call ended, can
     // still show less, and one of an expired window says nothing about this
-    // one. Another account's window resets at another time.
+    // one.
     if (
       held?.isRefused &&
       now < held.resetsAt &&
-      (resetsAt <= now ||
-        Math.abs(resetsAt - held.resetsAt) <= SAME_RESET_SECONDS)
+      (resetsAt <= now || isSameReset(resetsAt, held.resetsAt))
     ) {
       return false;
     }
@@ -158,21 +186,27 @@ export const followWindows = (
   };
 
   return Object.fromEntries(
-    Object.entries(taken).map(([name, window]) => {
-      if (now < window.resetsAt) return [name, window];
+    Object.entries(taken).flatMap(([name, window]) => {
+      if (now < window.resetsAt) return [[name, window]];
+
+      if (reading.length > 0 && !reading.some((read) => read.name === name)) {
+        return [];
+      }
 
       const resetsAt = now + (WINDOWS[name]?.seconds ?? 0);
 
       return [
-        name,
-        {
-          ...window,
-          isRefused: false,
-          percent: 0,
-          resetsAt,
-          resetsText: new Date(resetsAt * 1000).toString().slice(0, 21),
-          spentUsd,
-        },
+        [
+          name,
+          {
+            ...window,
+            isRefused: false,
+            percent: 0,
+            resetsAt,
+            resetsText: new Date(resetsAt * 1000).toString().slice(0, 21),
+            spentUsd,
+          },
+        ],
       ];
     })
   );

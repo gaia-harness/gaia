@@ -25,6 +25,8 @@ export type RunRecord = {
   seed: number;
   /** Where re-judging and confirming stop. */
   settlingUsd: number;
+  /** When a calibration case was made; cases made before the tool recorded it lack it. */
+  startedAt?: string;
 };
 
 /** What the start found to do. */

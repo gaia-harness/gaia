@@ -5,7 +5,7 @@ This session is on a working branch or in a linked worktree, so it executes. The
 ## Roles and git
 
 - Read-only advisors investigate and write plan JSON; the main thread decides; executors edit files; a verifier checks executor output against the plan JSON before the Quality Gate.
-- Only the main thread runs git that changes state: stage, commit, push, branch. Executors and advisors never run git that changes state; read-only queries such as `git rev-parse` are allowed.
+- Only the main thread runs git that changes state: stage, commit, push, branch. Executors and advisors may run only read-only git queries, such as `git rev-parse`.
 - The main thread runs the Quality Gate (`wiki/decisions/Quality Gate.md`) once per commit: after that commit's executors finish and the verifier passes, and before the commit.
 - To open, merge and clean up this branch's pull request, follow `.claude/skills/gaia/references/work-lifecycle.md` (`## 7. Merge (when asked)` and `## 8. Cleanup`); a running command's own contract still governs.
 
@@ -23,7 +23,7 @@ One per normalized branch key, `branch:` prefix dropped, slashes nesting: `branc
 
 The reaper removes a run folder once its branch and worktree are gone and it sits idle; a `session-<id>` save expires on a longer window (registry `runs` row).
 
-In a linked worktree, `.gaia/local` resolves into the shared main checkout (the clone's primary working directory, on any branch): the runtime's worktree isolation refuses an Edit or Write there, and refuses a Bash command it cannot verify stays in the worktree (a heredoc, a pipe, a compound command, a redirect after another command). So write each run-folder file with Write into the session's scratchpad directory, then copy it in with one plain command, `cp <scratch file> <main checkout absolute path>/<file>`, and read it back. A plain `cp` and a one-line `printf >>` append pass; a heredoc, even alone, and Write or Edit do not. Append `log.md` with the one-command `printf` above. A command whose output belongs in the run folder redirects to the scratchpad and is copied in the same way.
+In a linked worktree, `.gaia/local` resolves into the shared main checkout (the clone's primary working directory, on any branch): the runtime's worktree isolation refuses an Edit or Write there, and refuses a Bash command it cannot verify stays in the worktree (a heredoc, a pipe, a compound command, a redirect after another command). So write each run-folder file with Write into the session's scratchpad directory, then copy it in with one plain command, `cp <scratch file> <main checkout absolute path>/<file>`, and read it back. A plain `cp` passes, and so does the one-line `printf >>` above, which appends `log.md`; a heredoc does not, even alone. A command whose output belongs in the run folder redirects to the scratchpad and is copied in the same way.
 
 ## Resume
 
