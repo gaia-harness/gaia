@@ -68,7 +68,7 @@ check_row() {
   check_row "INTERNAL counts as non-PRIVATE" debt/recommend.md "$OFFER_HEADING" 'count as non-PRIVATE' 'INTERNAL'
   check_row "a failed visibility read counts as non-PRIVATE" debt/recommend.md "$OFFER_HEADING" 'count as non-PRIVATE' 'a failed visibility read'
   check_row "a failed or absent classification withholds the option and makes no call" debt/recommend.md "$OFFER_HEADING" 'classification failed or absent' 'make no offer-mode call and show no budget option'
-  check_row "every budget batch member passes the fix-time security screen" debt.md '## Fix-time security screen' 'This member-level screen is the' 'Every budget batch member passes this screen too'
+  check_row "every budget batch member passes the fix-time security screen" debt.md '## Fix-time security screen' 'The three screens run' 'over every member'
 }
 
 @test "the guard allows the staleness probe command in a fallback offer directory" {
@@ -93,15 +93,12 @@ check_row() {
 }
 
 @test "a dropped budget batch member is reverted and the claim released" {
-  check_row "a revert comes first on a budget batch" debt.md '### Dropping a member after its commits are written' 'Three corrections' 'a revert comes first, ahead of them'
-  check_row "a dropped singleton's commit is reverted" debt.md '### Dropping a member after its commits are written' "A dropped singleton's commit" "A dropped singleton's commit is reverted"
-  check_row "a dropped cluster member's cluster commit is reverted with its siblings dropped alongside" debt.md '### Dropping a member after its commits are written' "A dropped singleton's commit" "the cluster's siblings are dropped alongside it, since they share that commit"
-  check_row "each dropped cluster member takes the three corrections" debt.md '### Dropping a member after its commits are written' "A dropped singleton's commit" 'each dropped member takes the three corrections below'
-  check_row "parts that touch one file revert together and drop alongside" debt.md '### Dropping a member after its commits are written' "A dropped singleton's commit" 'so they revert together and every member of that commit is dropped alongside'
-  check_row "a revert that conflicts is resolved by hand" debt.md '### Dropping a member after its commits are written' 'A part'"'"'s commit normally reverts alone' 'the revert can conflict; resolve it by hand'
-  check_row "a revert uses a Conventional Commits revert subject naming what was dropped" debt.md '### Dropping a member after its commits are written' "The revert's subject" '`revert:` subject that names what was dropped'
-  check_row "a member found security-class after its commit needs a history rewrite with a count-only pointer" debt.md '### Dropping a member after its commits are written' 'found security-class after its commit' 'requires a history rewrite that removes the commit from the branch, force-pushed, and leaves a count-only pointer'
-  check_row "every part dropped strips every claim and closes the draft pull request unmerged" debt.md '### Dropping a member after its commits are written' '**Every part dropped.**' 'strip every member'"'"'s claim (correction 1 below), close an open draft pull request unmerged, report it'
-  check_row "every part dropped ends the run through the cost record" debt.md '### Dropping a member after its commits are written' '**Every part dropped.**' 'end the run through `## Cost record (run end)`, passing `--pr` only when one was opened'
-  check_row "every part dropped follows the unmerged-ending release" debt.md '### Dropping a member after its commits are written' '**Every part dropped.**' '`## Releasing the claim on an unmerged ending`'
+  local heading='### Dropping a member after its commits are written'
+  check_row "a revert comes first on a budget batch" debt.md "$heading" '1. On a budget batch' 'revert the commit that holds the member'
+  check_row "a revert uses a Conventional Commits revert subject naming what was dropped" debt.md "$heading" '1. On a budget batch' '`revert: <what was dropped>`'
+  check_row "issues sharing the reverted commit are dropped with it" debt.md "$heading" '1. On a budget batch' 'Every other issue in that commit is dropped with it'
+  check_row "the claim is released" debt.md "$heading" '2. ' 'Release its claim'
+  check_row "a member found security-class after its commit is rewritten out with a count-only report" debt.md "$heading" 'turns out to be security-class' 'Rewrite the branch without that commit, force-push, and tell the user only the count'
+  check_row "every member dropped closes the pull request unmerged and ends the run" debt.md "$heading" 'When no member is left' 'close the pull request unmerged if one is open, and end the run'
+  check_row "every ended run goes through the cost record" debt.md '# /gaia-debt' '**To end the run**' '`## Cost record (run end)`'
 }

@@ -215,7 +215,7 @@ It commits everything, pushes, opens the PR as a draft and prints the PR number 
 
 **PR review.** On a PR the merge hook bypasses, run the PR review per `.claude/skills/gaia/references/pr-review.md` before the merge; an audited PR takes none.
 
-**Merge.** As its own Bash call, never through a script, so the local merge gate and every merge-keyed hook fire. Never ask the interactive merge question (`wiki/concepts/PR Merge Workflow.md` `### 4. Merge`).
+**Merge.** As its own Bash call, never through a script, so the local merge gate and every merge-keyed hook fire. Never ask the interactive merge question (`wiki/concepts/PR Merge Workflow.md` `### 4. Merge`); the `audit clean` question about a leftover with no usable file or line still comes first.
 
 ```bash
 gh pr merge <N> --squash --delete-branch --auto --match-head-commit <HEAD>
