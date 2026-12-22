@@ -47,8 +47,9 @@ setup() {
     "$REFERENCES/forensics.md"
     "apps/web/.claude/skills/gaia-react-perf/SKILL.md"
     "wiki/concepts/PR Merge Workflow.md"
-    # A residue resume (after /clear, or an owed run) bypasses the slash
-    # command and never starts fresh work, so its reference stays ungated.
+    # A residue resume from the continuation prompt bypasses the slash command,
+    # and an owed run a fresh start finds has already passed the command's
+    # pre-flight, so the reference stays ungated.
     "$REFERENCES/residue.md"
   )
 }

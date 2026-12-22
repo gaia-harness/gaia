@@ -21,7 +21,7 @@ Each entry in `pages[]` provides `path`, `domain`, `title`, `type`, `status`, `t
 - `slug`, last path component of `path` without `.md`
 - `pr_number`, number, list of numbers, or null
 - `promoted_at`, ISO or null
-- `consolidation_ack`, list of slugs the user previously confirmed should coexist, or `self` for a subject-orphan confirmed relevant (skip-flags written by prior runs)
+- `consolidation_ack`, list of slugs the user previously confirmed should coexist, or `self` for a subject-orphan kept or confirmed relevant (skip-flags written by prior runs)
 
 Treat a missing `status` as `active`. Pages with `status: superseded` or `status: archived` are excluded as the **newer** side of a comparison but remain visible as the **older** side (used to suppress already-handled findings).
 
@@ -60,7 +60,7 @@ Run `.gaia/cli/gaia wiki orphans` to enumerate pages with zero inbound wikilinks
 
 ### 2e. Suppress acknowledged findings
 
-For every candidate, check the canonical page's `consolidation_ack` frontmatter array. If it contains the comparison page's slug, drop the finding, the user already said keep both. Drop a subject-orphan finding when the page's own `consolidation_ack` contains `self`, the value `Confirm relevant` writes.
+For every candidate, check the canonical page's `consolidation_ack` frontmatter array. If it contains the comparison page's slug, drop the finding, the user already said keep both. Drop a subject-orphan finding when the page's own `consolidation_ack` contains `self`, the value `Confirm relevant` and `Keep both` write for one.
 
 ## Step 3, Render the report (subagent-final step)
 
@@ -172,7 +172,7 @@ Process findings in this order: **supersession → reversed → near-collision �
 
 ### Keep both
 
-Append the comparison page's slug to the canonical page's `consolidation_ack` frontmatter array. Create the field if absent. No other changes. `Keep both`, and `Confirm relevant` on a subject-orphan, are the answers that suppress a finding on later runs.
+Append the comparison page's slug to the canonical page's `consolidation_ack` frontmatter array. Create the field if absent. A subject-orphan has no comparison page: append `self` to the page's own `consolidation_ack` instead. No other changes. `Keep both`, and `Confirm relevant` on a subject-orphan, are the answers that suppress a finding on later runs.
 
 ### Skip
 
