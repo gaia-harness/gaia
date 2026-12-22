@@ -5,7 +5,7 @@ status: active
 language: typescript
 purpose: Global custom React hooks
 created: 2026-04-20
-updated: 2026-10-21
+updated: 2026-12-22
 tags: [module, hooks]
 ---
 
@@ -23,4 +23,4 @@ Named export, `use` prefix, tests in `apps/web/app/hooks/tests/`. Use `/new-hook
 
 For the current bundled inventory and signatures, list `apps/web/app/hooks/`.
 
-See the `react-code` skill (`apps/web/.claude/skills/react-code/SKILL.md`) for `useEffect` and `useState` rules, and its `## Memoization: compiler-first` section for memoization.
+When a manual memo is allowed: `apps/web/.claude/skills/react-code/SKILL.md` (`## Components`).

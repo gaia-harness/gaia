@@ -58,4 +58,4 @@ Where the app intentionally does not reach for remix-utils, with the reason:
 
 ## Where each layer lives
 
-The package's README, under `apps/web`, is the API reference; this page is the decision map. Two surfaces point here: the `react-code` skill's platform-first ladder and the `react-router-docs` path-scoped rule.
+The package's README, under `apps/web`, is the API reference; this page is the decision map. The `react-router-docs` path-scoped rule points here.

@@ -447,7 +447,7 @@ pnpm install
 
 ### F1. `apps/web/.claude/skills/react-code/SKILL.md`
 
-Delete the `### Gate 3: Translation Check` section in its entirety.
+Under `## Components`, delete the lines that start "One `useTranslation()` per component", "To style part of a sentence" and "Before adding a string".
 
 In the References list, delete the line referencing `references/translation-patterns.md`.
 

@@ -3,7 +3,7 @@ type: concept
 title: React Perf Diagnostic
 status: active
 created: 2026-06-26
-updated: 2026-10-05
+updated: 2026-12-22
 tags: [concept, claude, skill, performance]
 ---
 
@@ -42,7 +42,7 @@ GAIA renders under `<StrictMode>`, which double-invokes render and inflates timi
 
 ## react-doctor cross-reference
 
-Each finding maps to `jsx-no-constructed-context-values`, `jsx-no-new-object-as-prop`, or no label (state-only instability or none); `no-unstable-nested-components` is not emitted. These name the static cause and the structural-first fix (hoist to a module constant first; for a value that depends on render state, fix the compiler bailout or apply an escape case per `apps/web/.claude/skills/react-code/SKILL.md`, `## Memoization: compiler-first`). They are guidance labels, **not** live `react-doctor/` rule ids, and are never matched against lint output. [[react-doctor]] is the always-on static prevention layer; this runtime tool is the complementary diagnosis layer for instability that only manifests at render time.
+Each finding maps to `jsx-no-constructed-context-values`, `jsx-no-new-object-as-prop`, or no label (state-only instability or none); `no-unstable-nested-components` is not emitted. These name the static cause and the structural-first fix (hoist to a module constant first; for a value that depends on render state, fix the compiler bailout or apply an escape case per `apps/web/.claude/skills/react-code/SKILL.md`, `## Components`). They are guidance labels, **not** live `react-doctor/` rule ids, and are never matched against lint output. [[react-doctor]] is the always-on static prevention layer; this runtime tool is the complementary diagnosis layer for instability that only manifests at render time.
 
 ## Trigger and scope boundaries
 

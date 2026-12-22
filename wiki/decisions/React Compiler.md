@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-10-05
 created: 2026-10-05
-updated: 2026-10-07
+updated: 2026-12-22
 tags: [decision, react, compiler, build, performance]
 ---
 
@@ -25,7 +25,7 @@ The react-hooks lint rules, at error or at warn under `--max-warnings=0`, are th
 
 ## Guidance
 
-Memoization policy and its two escape cases live in `apps/web/.claude/skills/react-code/SKILL.md` (`## Memoization: compiler-first`).
+Memoization policy and its two escape cases live in `apps/web/.claude/skills/react-code/SKILL.md` (`## Components`).
 
 ## Cost thresholds and verdicts
 
