@@ -168,18 +168,31 @@ _history_update_ref_names_head() {
 # re-points main or master: `-d` or `--delete` with a main operand, or a main
 # name as the first operand when a target follows it. A read (`symbolic-ref
 # refs/heads/main`) and `symbolic-ref HEAD refs/heads/main` (a switch) pass.
-# The value of `-m <reason>` is never an operand.
+# The value of `-m <reason>` is never an operand, and neither is a redirect,
+# which arrives as its own word, glued to the word before it, or as an operator
+# whose target is the next word.
 _history_symbolic_ref_writes_main() {
-  local argument skip_next=0 operand_count=0 first="" deletes=0 names_main=0 bundle
+  local argument skip_next=0 operand_count=0 first="" deletes=0 names_main=0 bundle word
   for argument in ${git_args[@]+"${git_args[@]}"}; do
     if [ "$skip_next" -eq 1 ]; then skip_next=0; continue; fi
+    word="$argument"
     case "$argument" in
-      --*) _history_option_is "$argument" --delete && deletes=1 ;;
+      # The value attached to -m may hold a `<` or `>` of its own.
+      -m* | -q*m*) ;;
+      *[\<\>]*)
+        word="${argument%%[<>]*}"
+        case "$argument" in *[\<\>]) skip_next=1 ;; esac
+        # What is left is empty or the redirect's own file descriptor.
+        case "$word" in '{'*'}') continue ;; *[!0-9]*) ;; *) continue ;; esac
+        ;;
+    esac
+    case "$word" in
+      --*) _history_option_is "$word" --delete && deletes=1 ;;
       -*)
         # git accepts -q, the only other short flag, any number of times ahead
         # of -d or -m. -m takes the rest of the word as its value, or the next
         # word when none is left.
-        bundle="${argument#-}"
+        bundle="${word#-}"
         while [ "${bundle#q}" != "$bundle" ]; do bundle="${bundle#q}"; done
         case "$bundle" in
           d*) deletes=1 ;;
@@ -188,8 +201,8 @@ _history_symbolic_ref_writes_main() {
         ;;
       *)
         operand_count=$((operand_count + 1))
-        [ "$operand_count" -eq 1 ] && first="$argument"
-        _history_is_main_ref "$argument" && names_main=1
+        [ "$operand_count" -eq 1 ] && first="$word"
+        _history_is_main_ref "$word" && names_main=1
         ;;
     esac
   done
