@@ -53,8 +53,7 @@ const READER: CorpusReader = {
     (packages as LoadedPackage[])
       .filter(wantsGeneratedSettings)
       .map((p) => p.name),
-  webMembers: (packages) =>
-    webMembers(packages as LoadedPackage[]).map((p) => p.name),
+  webMembers: (packages) => webMembers(packages).map((p) => p.name),
 };
 
 const rootFor = (caseName: string): string => {

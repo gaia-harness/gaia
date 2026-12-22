@@ -17,24 +17,24 @@
     "gaia-maintainer": "tsx ./src/index.maintainer.ts"
   },
   "dependencies": {
-    "js-yaml": "5.6.0",
+    "js-yaml": "5.6.1",
     "picomatch": "4.0.7",
     "semver": "7.8.6",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@gaia-harness/lint": "3.3.3",
+    "@gaia-harness/lint": "3.4.0",
     "@types/node": "26.6.6",
     "@types/picomatch": "4.0.3",
     "@types/semver": "7.8.0",
     "esbuild": "0.28.2",
     "eslint": "9.39.5",
-    "knip": "6.56.0",
-    "prettier": "3.10.2",
+    "knip": "6.56.2",
+    "prettier": "3.10.3",
     "prettier-plugin-tailwindcss": "0.8.1",
     "tsx": "4.23.16",
     "typescript": "6.0.3",
-    "vite": "8.4.2",
+    "vite": "8.4.4",
     "vitest": "5.1.2"
   }
 }

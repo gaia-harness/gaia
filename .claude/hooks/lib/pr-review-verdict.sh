@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # The PR review verdict: whether a pull request's review record is complete,
-# the one decision the merge hook, the GAIA-Audit success poster and the CLI
-# wiki flow must agree on, plus the renderers for the PR body's `## PR review`
-# section and the session report. Sourced, never executed; defines functions
-# only and does no work at source time.
+# the one decision the merge hook and the CLI wiki flow must agree on, plus the
+# renderers for the PR body's `## PR review` section and the session report.
+# Sourced, never executed; defines functions only and does no work at source
+# time.
 #
 #   pr_review_record_path <main-root> <head-ref-name>
 #   pr_review_load_record <main-root> <head-ref-name>

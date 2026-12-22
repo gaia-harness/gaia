@@ -4,7 +4,7 @@ status: active
 package: remix-utils
 role: utility-belt
 created: 2026-06-25
-updated: 2026-10-18
+updated: 2026-12-22
 tags: [dependency, claude, decision-map]
 ---
 
@@ -23,7 +23,6 @@ Risk-sorted, footguns first. Each row pairs a trap to hand-roll with the resolva
 | Hand-rolled CSRF token + verification | `remix-utils/middleware/csrf` (classic split `remix-utils/csrf/server` + `remix-utils/csrf/react` for non-middleware routes) | Battle-tested token generation and verification; rolling your own is a security footgun | `#### CSRF Middleware` (classic: `### CSRF`) |
 | Hand-rolled bot/spam honeypot field | `remix-utils/middleware/honeypot` (classic split `remix-utils/honeypot/server` + `remix-utils/honeypot/react` for non-middleware routes) | Correct hidden-field plus timing checks; ad-hoc honeypots miss the timing trap | `#### Honeypot Middleware` (classic: `### Form Honeypot`) |
 | Hand-rolled safe-redirect check | `remix-utils/safe-redirect` | Blocks `//` and `/\` protocol-relative escapes; naive checks miss them. In this app's code, see the redirect divergence below: use `resolveLocalRedirect` | `### Safe Redirects` |
-| Hand-rolled fetcher debounce (timeout wrapping `fetcher.submit`) | `remix-utils/use-debounce-fetcher` | Correct debounced `fetcher.submit`; distinct from a value debounce | `### Debounced Fetcher and Submit` |
 
 **Surface choice (CSRF and honeypot).** The app runs a middleware stack (`apps/web/app/middleware/i18next.ts`), so each of those rows points at the v7.9 middleware subpath as the canonical surface for new code, with the classic split named in parentheses for routes that do not run through middleware. They are a different mechanism, not a fallback: middleware wires the check into the request pipeline; the classic split is the per-route hook plus server helper.
 
