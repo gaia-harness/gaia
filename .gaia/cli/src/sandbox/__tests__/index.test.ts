@@ -7,6 +7,7 @@ import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {execFileSync} from 'node:child_process';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -211,6 +212,68 @@ describe('gaia sandbox apply', () => {
     expect(exit).toBe(0);
     expect(existsSync(settingsPath)).toBe(true);
   });
+
+  const requiredArguments = [
+    'apply',
+    '--registry',
+    'https://registry.npmjs.org/',
+    '--docker-present',
+    'false',
+  ];
+  const defaultSettings = path.join('.claude', 'settings.local.json');
+
+  const makeSubfolder = (): string => {
+    const subfolder = path.join(sandbox.root, 'docs', 'setup');
+    mkdirSync(subfolder, {recursive: true});
+
+    return subfolder;
+  };
+
+  test('run from a subfolder, it turns the sandbox on in the settings at the checkout root', () => {
+    const subfolder = makeSubfolder();
+
+    expect(run(requiredArguments, {cwd: subfolder})).toBe(0);
+
+    const written = JSON.parse(
+      readFileSync(path.join(sandbox.root, defaultSettings), 'utf8')
+    ) as {sandbox: {enabled: boolean}};
+    expect(written.sandbox.enabled).toBe(true);
+    expect(existsSync(path.join(subfolder, defaultSettings))).toBe(false);
+  });
+
+  test('a relative --settings-path is read from the folder the command runs in', () => {
+    const subfolder = makeSubfolder();
+
+    const exit = run(
+      [...requiredArguments, '--settings-path', 'settings.local.json'],
+      {cwd: subfolder}
+    );
+
+    expect(exit).toBe(0);
+    expect(existsSync(path.join(subfolder, 'settings.local.json'))).toBe(true);
+    expect(existsSync(path.join(sandbox.root, defaultSettings))).toBe(false);
+  });
+
+  test.each([
+    {name: 'the default path', settingsArguments: []},
+    {
+      name: 'an explicit path',
+      settingsArguments: ['--settings-path', defaultSettings],
+    },
+  ])(
+    'outside a git repository, $name is not written',
+    ({settingsArguments}) => {
+      rmSync(path.join(sandbox.root, '.git'), {force: true, recursive: true});
+
+      const exit = run([...requiredArguments, ...settingsArguments], {
+        cwd: sandbox.root,
+      });
+
+      expect(exit).toBe(EXIT_CODES.UNKNOWN_SUBCOMMAND);
+      expect(stdio.errors.join('')).toContain('not_a_git_repo');
+      expect(existsSync(path.join(sandbox.root, '.claude'))).toBe(false);
+    }
+  );
 });
 
 describe('gaia sandbox record + status', () => {

@@ -55360,9 +55360,12 @@ var APPLY_HELP_TEXT = `Usage: gaia sandbox apply --registry <value> --docker-pre
        [--settings-path <path>] [--capability <ready|needs-deps|unsupported>]
 
   Deep-merge the seed fragment into --settings-path (default
-  .claude/settings.local.json; created as {} if absent), verify the path is
+  .claude/settings.local.json at the root of the checkout the command runs in,
+  from any folder inside it; created as {} if absent), verify the path is
   gitignored (warns to stderr if not; never fails on that), then record the
-  per-machine marker with outcome 'enabled'.
+  per-machine marker with outcome 'enabled'. A relative --settings-path is
+  read from the current folder. Outside a git repository it writes nothing and
+  fails.
 `;
 var APPLY_FLAG_SPECS = [
   { flag: "--registry", key: "registry", kind: "string", required: true },
@@ -55382,7 +55385,7 @@ var APPLY_FLAG_SPECS = [
 ];
 var resolveSettingsPath = (cwd, settingsPathArgument) => {
   if (settingsPathArgument === void 0) {
-    return path134.join(cwd, ".claude", "settings.local.json");
+    return path134.join(resolveRepoRoot(cwd), ".claude", "settings.local.json");
   }
   return path134.isAbsolute(settingsPathArgument) ? settingsPathArgument : path134.join(cwd, settingsPathArgument);
 };
@@ -55428,10 +55431,22 @@ var runApply = (argv, options = {}) => {
   const dockerPresent = built.value.dockerPresent;
   const capability = built.value.capability ?? "ready";
   const cwd = options.cwd ?? process.cwd();
-  const settingsPath = resolveSettingsPath(
-    cwd,
-    built.value.settingsPath
-  );
+  let mainRoot;
+  let settingsPath;
+  try {
+    mainRoot = resolveMainWorktreeRoot(cwd);
+    settingsPath = resolveSettingsPath(
+      cwd,
+      built.value.settingsPath
+    );
+  } catch (error62) {
+    structuredError({
+      code: "not_a_git_repo",
+      message: `gaia sandbox apply must run inside a git repository: ${error62 instanceof Error ? error62.message : String(error62)}`,
+      subcommand: "sandbox apply"
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
   const existing = readExistingSettings(settingsPath);
   if (!existing.ok) return failInvalid("sandbox apply", existing.message);
   const merged = mergeSandboxSettings(
@@ -55445,19 +55460,8 @@ var runApply = (argv, options = {}) => {
   atomicWriteFileSync(settingsPath, `${JSON.stringify(merged, null, 2)}
 `);
   warnIfNotGitignored(settingsPath, cwd);
-  let repoRoot;
-  try {
-    repoRoot = resolveMainWorktreeRoot(cwd);
-  } catch (error62) {
-    structuredError({
-      code: "not_a_git_repo",
-      message: `gaia sandbox apply must run inside a git repository: ${error62 instanceof Error ? error62.message : String(error62)}`,
-      subcommand: "sandbox apply"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
   const nowDate = (options.now ?? (() => /* @__PURE__ */ new Date()))();
-  writeSandboxMarker(repoRoot, {
+  writeSandboxMarker(mainRoot, {
     capability,
     outcome: "enabled",
     resolved_at: nowDate.toISOString(),
