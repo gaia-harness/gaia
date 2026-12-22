@@ -452,6 +452,60 @@ describe('classify-determinism', () => {
           'let api: KyInstance | undefined;\n' +
           "export const load = async () => api?.post('a').json();\n",
       },
+      ...[
+        {
+          name: 'classifies a call on a function-local alias of a client EMERGENT',
+          source:
+            'const client = ky.create({});\n' +
+            "export const load = async () => {\n  const api = client;\n  return api.get('a').json();\n};\n",
+        },
+        {
+          name: 'classifies a module variable given a function-local client EMERGENT',
+          source:
+            'let api: KyInstance;\n' +
+            'const connect = () => {\n  const client = ky.create({});\n  api = client;\n};\n' +
+            "export const load = async () => api.get('a').json();\n",
+        },
+        {
+          name: 'classifies a client aliased above its own assignment EMERGENT',
+          source:
+            'export const load = async () => {\n  const api = client;\n  return api.get(1);\n};\n' +
+            'const client = ky.create({});\n',
+        },
+      ].map(({name, source}) => ({
+        classification: 'emergent' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name,
+        reasons: [/\(ky\)/],
+        source: `import ky from 'ky';\n${source}`,
+      })),
+      ...[
+        [
+          'a destructured parameter',
+          '({api}: Box) => {\n  api = ky.create({});\n}',
+        ],
+        [
+          'a destructured variable',
+          '(box: Box) => {\n  let {api} = box;\n  api = ky.create({});\n}',
+        ],
+        [
+          'a for variable',
+          '() => {\n  for (let api; ; ) {\n    api = ky.create({});\n  }\n}',
+        ],
+        [
+          'a catch binding',
+          '() => {\n  try {\n    go();\n  } catch (api) {\n    api = ky.create({});\n  }\n}',
+        ],
+      ].map(([binding, build]) => ({
+        classification: 'strict' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `keeps a module variable STRICT when only ${binding} of its name gets a client`,
+        source:
+          "import ky from 'ky';\n" +
+          'const api: Store = makeStore();\n' +
+          `const build = ${build};\n` +
+          'export const run = async () => api.read();\n',
+      })),
       {
         classification: 'strict',
         file: 'apps/web/app/utils/load.ts',

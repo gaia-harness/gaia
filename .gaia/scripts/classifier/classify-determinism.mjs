@@ -267,8 +267,8 @@ const exportsHook = () => {
 
 // --- Shared AST helpers -------------------------------------------------------
 
-// The leftmost identifier of a property-access chain: a.b.c -> "a".
-const rootIdentifierName = (expr) => {
+// The leftmost identifier of a property-access chain: a.b.c -> a.
+const rootIdentifier = (expr) => {
   let cur = expr;
   while (
     ts.isPropertyAccessExpression(cur) ||
@@ -277,8 +277,10 @@ const rootIdentifierName = (expr) => {
   ) {
     cur = cur.expression;
   }
-  return ts.isIdentifier(cur) ? cur.text : null;
+  return ts.isIdentifier(cur) ? cur : null;
 };
+
+const rootIdentifierName = (expr) => rootIdentifier(expr)?.text ?? null;
 
 // The trailing member name of a property-access chain: a.b.c -> "c".
 const memberName = (expr) =>
@@ -449,14 +451,42 @@ const isDomApiCandidate = (propAccess) => {
 
 const isDomStrict = (name) => DOM_STRICT_NAMES.has(name);
 
-// The names this file binds to a Ky client: `ky`, the default import of 'ky'
-// under any name, and a module-level variable given `<client>.create(...)`,
+// Resolves an identifier in this file to the declaration it names, so a local
+// that shares a module variable's name stays separate from it.
+const createSymbolResolver = () => {
+  const host = {
+    fileExists: (name) => name === filePath,
+    getCanonicalFileName: (name) => name,
+    getCurrentDirectory: () => '',
+    getDefaultLibFileName: () => 'lib.d.ts',
+    getNewLine: () => '\n',
+    getSourceFile: (name) => (name === filePath ? sourceFile : undefined),
+    readFile: () => undefined,
+    useCaseSensitiveFileNames: () => true,
+    writeFile: () => {},
+  };
+  const options = {noLib: true, noResolve: true, types: []};
+  const checker = ts.createProgram([filePath], options, host).getTypeChecker();
+  return (identifier) => checker.getSymbolAtLocation(identifier);
+};
+
+const ASSIGNMENT_OPERATORS = new Set([
+  ts.SyntaxKind.EqualsToken,
+  ts.SyntaxKind.QuestionQuestionEqualsToken,
+  ts.SyntaxKind.BarBarEqualsToken,
+]);
+
+// Returns a test for an identifier that names a Ky client: `ky`, the default
+// import of 'ky' under any name, or a variable given `<client>.create(...)`,
 // `<client>.extend(...)` or another client, at its declaration or by a later
 // assignment. A client that reaches the file any other way, such as an import
 // from another module, is not seen.
-const kyClientNames = () => {
-  const names = new Set(['ky']);
-  const moduleVariables = new Set();
+const createKyClientTest = () => {
+  const symbolOf = createSymbolResolver();
+  const clients = new Set();
+
+  const isClientName = (identifier) =>
+    identifier.text === 'ky' || clients.has(symbolOf(identifier));
 
   const isClient = (expression) => {
     if (
@@ -467,7 +497,7 @@ const kyClientNames = () => {
     ) {
       return isClient(expression.expression);
     }
-    if (ts.isIdentifier(expression)) return names.has(expression.text);
+    if (ts.isIdentifier(expression)) return isClientName(expression);
     return (
       ts.isCallExpression(expression) &&
       ts.isPropertyAccessExpression(expression.expression) &&
@@ -476,27 +506,31 @@ const kyClientNames = () => {
     );
   };
 
+  // An undeclared name has no symbol, and adding `undefined` would make every
+  // other undeclared name a client.
+  const addClient = (identifier) => {
+    const symbol = symbolOf(identifier);
+    if (symbol) clients.add(symbol);
+  };
+
   const bind = (name, value) => {
-    if (value && ts.isIdentifier(name) && isClient(value)) names.add(name.text);
+    if (value && ts.isIdentifier(name) && isClient(value)) addClient(name);
   };
 
   const visit = (node) => {
     if (ts.isImportDeclaration(node) && node.moduleSpecifier.text === 'ky') {
       const clause = node.importClause;
-      if (clause?.name) names.add(clause.name.text);
+      if (clause?.name) addClient(clause.name);
       if (clause?.namedBindings && ts.isNamedImports(clause.namedBindings)) {
         for (const element of clause.namedBindings.elements) {
-          if (element.propertyName?.text === 'default') names.add(element.name.text);
+          if (element.propertyName?.text === 'default') addClient(element.name);
         }
       }
-    } else if (ts.isVariableDeclaration(node) && !insideFunction(node)) {
+    } else if (ts.isVariableDeclaration(node)) {
       bind(node.name, node.initializer);
     } else if (
       ts.isBinaryExpression(node) &&
-      ASSIGNMENT_OPERATORS.has(node.operatorToken.kind) &&
-      ts.isIdentifier(node.left) &&
-      moduleVariables.has(node.left.text) &&
-      !isShadowed(node, node.left.text)
+      ASSIGNMENT_OPERATORS.has(node.operatorToken.kind)
     ) {
       bind(node.left, node.right);
     }
@@ -504,49 +538,15 @@ const kyClientNames = () => {
     ts.forEachChild(node, visit);
   };
 
-  const ASSIGNMENT_OPERATORS = new Set([
-    ts.SyntaxKind.EqualsToken,
-    ts.SyntaxKind.QuestionQuestionEqualsToken,
-    ts.SyntaxKind.BarBarEqualsToken,
-  ]);
+  // Repeats until a pass adds nothing: a function may alias a client that is
+  // assigned below it.
+  let previousSize;
+  do {
+    previousSize = clients.size;
+    visit(sourceFile);
+  } while (clients.size > previousSize);
 
-  // True when a parameter or a block's variable between `node` and module scope
-  // takes the name, so an assignment there does not reach the module's variable.
-  const isShadowed = (node, name) => {
-    const declares = (declaration) =>
-      ts.isIdentifier(declaration.name) && declaration.name.text === name;
-
-    for (let cur = node.parent; cur && cur !== sourceFile; cur = cur.parent) {
-      if (cur.parameters?.some(declares)) return true;
-      if (
-        ts.isBlock(cur) &&
-        cur.statements.some(
-          (statement) =>
-            ts.isVariableStatement(statement) &&
-            statement.declarationList.declarations.some(declares),
-        )
-      ) {
-        return true;
-      }
-    }
-    return false;
-  };
-
-  // Collected first: a function may assign a variable declared below it.
-  const collectModuleVariables = (node) => {
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      !insideFunction(node)
-    ) {
-      moduleVariables.add(node.name.text);
-    }
-    ts.forEachChild(node, collectModuleVariables);
-  };
-
-  collectModuleVariables(sourceFile);
-  visit(sourceFile);
-  return names;
+  return isClientName;
 };
 
 // --- Condition 4: no public async I/O export ----------------------------------
@@ -559,7 +559,7 @@ const kyClientNames = () => {
 // real elapsed I/O, which a public async sleep export does.
 
 const checkAsyncIoExport = () => {
-  const kyClients = kyClientNames();
+  const isKyClient = createKyClientTest();
   let emergent = false;
 
   const flag = (reason) => {
@@ -580,11 +580,8 @@ const checkAsyncIoExport = () => {
           if (callee.text === 'fetch') io = 'fetch';
           if (callee.text === 'setTimeout') io = 'setTimeout-as-sleep';
         }
-        const root = ts.isPropertyAccessExpression(callee)
-          ? rootIdentifierName(callee)
-          : null;
-        if (kyClients.has(root)) io = 'ky';
-        if (ts.isIdentifier(callee) && kyClients.has(callee.text)) io = 'ky';
+        const root = rootIdentifier(callee);
+        if (root && isKyClient(root)) io = 'ky';
       }
       ts.forEachChild(n, scan);
     };
