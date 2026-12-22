@@ -79,44 +79,48 @@ const insertSpread = (source: string, spread: string): string | undefined => {
   return source.replace(whole, () => replacement);
 };
 
-type ServiceImports = {
-  /** The first default binding, which holds the service's handlers. */
-  defaultName: string | undefined;
-  /** Every local name bound from the service's mock folder. */
-  names: string[];
-};
+// Strings and regular expressions are matched too, so a `//` or `/*` inside one
+// is not read as a comment.
+const LITERAL_OR_COMMENT =
+  /(?<literal>(?<quote>["'`])(?:\\.|(?!\k<quote>)[^\\])*\k<quote>|(?<=[\s(,:=[])\/(?![\s*/])(?:\\.|\[(?:\\.|[^\\\]])*\]|[^\n/[\\])+\/)|\/\/.*|\/\*[\s\S]*?\*\//gu;
 
-/** What `source` already imports from the service's mock folder, however spelled. */
-const serviceImports = (source: string, name: string): ServiceImports => {
-  const clauses = source.matchAll(
+const withoutComments = (source: string): string =>
+  source.replaceAll(LITERAL_OR_COMMENT, '$<literal>');
+
+/** The `handlers` declaration, up to the next unindented line that does not continue it. */
+const HANDLERS_DECLARATION =
+  /^(?:export\s+)?const handlers\b[\s\S]*?(?=^[^\s).>\]}]|(?![\s\S]))/mu;
+
+/**
+ * The local names of the default imports `code` has from `./<name>` or
+ * `test/mocks/<name>`, with or without `/index`. The default export is the
+ * service's handlers, so an import of any other export is not listed.
+ */
+const handlerImportNames = (code: string, name: string): string[] =>
+  [
+    ...code.matchAll(
+      new RegExp(
+        String.raw`^import\s+(?!type\s)(?:([\w$]+)|\{[^}]*\bdefault\s+as\s+([\w$]+))[^'";]*['"](?:\./|test/mocks/)${escapeRegExp(name)}(?:/index)?['"]`,
+        'gmu'
+      )
+    ),
+  ].flatMap(([, defaultName, alias]) => defaultName ?? alias ?? []);
+
+/**
+ * Whether `source` imports the service's handlers and spreads them in
+ * `handlers`, or anywhere when it declares no `handlers`.
+ */
+const isRegistered = (source: string, name: string): boolean => {
+  const code = withoutComments(source);
+  const declaration = HANDLERS_DECLARATION.exec(code)?.[0] ?? code;
+
+  return handlerImportNames(code, name).some((importName) =>
     new RegExp(
-      String.raw`^import\s(?!type\s)([^'";]*)['"](?:\./|test/mocks/)${escapeRegExp(name)}(?:/index)?['"]`,
-      'gmu'
-    )
+      String.raw`\.\.\.${escapeRegExp(importName)}(?![\w$])`,
+      'u'
+    ).test(declaration)
   );
-  let defaultName: string | undefined;
-  const names: string[] = [];
-
-  for (const [, clause = ''] of clauses) {
-    const found = /^[\w$]+/u.exec(clause.trim())?.[0];
-
-    if (found !== undefined) {
-      defaultName ??= found;
-      names.push(found);
-    }
-
-    for (const entry of splitEntries(clause.split(/[{}]/u, 2)[1] ?? '')) {
-      names.push(entry.split(/\s+/u).at(-1) ?? entry);
-    }
-  }
-
-  return {defaultName, names};
 };
-
-const isSpread = (source: string, name: string): boolean =>
-  new RegExp(String.raw`\.\.\.${escapeRegExp(name)}(?![\w$])`, 'u').test(
-    source
-  );
 
 const isNameTaken = (source: string, name: string): boolean =>
   new RegExp(
@@ -147,38 +151,35 @@ export const planHandlerList = (
   if (!existsSync(handlersPath)) return undefined;
   const raw = readFileSync(handlersPath, 'utf8');
   const specifier = `./${derived.name}`;
-  const {defaultName: existingName, names} = serviceImports(raw, derived.name);
 
-  if (names.some((name) => isSpread(raw, name))) {
+  if (isRegistered(raw, derived.name)) {
     return {next: undefined, path: handlersPath};
   }
+  const code = withoutComments(raw);
+  const [existingName] = handlerImportNames(code, derived.name);
 
-  if (existingName === undefined && isNameTaken(raw, derived.plural)) {
+  if (existingName === undefined && isNameTaken(code, derived.plural)) {
     throw editError(
       `the name ${derived.plural} is already in use there`,
       `\`import <another name> from '${specifier}';\` and \`...<another name>\``
     );
   }
+  const importLine = `import ${derived.plural} from '${specifier}';`;
   const withSpread = insertSpread(raw, `...${existingName ?? derived.plural}`);
+  const next =
+    withSpread === undefined || existingName !== undefined ?
+      withSpread
+    : insertImport(withSpread, importLine, specifier);
 
-  if (withSpread === undefined) {
+  // The edit matches text, so it can land in a comment: check that it registered.
+  if (next === undefined || !isRegistered(next, derived.name)) {
     throw editError(
-      'it has no `handlers` array of plain names to extend',
+      'no `handlers` array of plain names could be extended there',
       existingName === undefined ?
-        `\`import ${derived.plural} from '${specifier}';\` and \`...${derived.plural}\``
+        `\`${importLine}\` and \`...${derived.plural}\``
       : `\`...${existingName}\``
     );
   }
 
-  return {
-    next:
-      existingName === undefined ?
-        insertImport(
-          withSpread,
-          `import ${derived.plural} from '${specifier}';`,
-          specifier
-        )
-      : withSpread,
-    path: handlersPath,
-  };
+  return {next, path: handlersPath};
 };

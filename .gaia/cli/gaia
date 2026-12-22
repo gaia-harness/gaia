@@ -57854,30 +57854,27 @@ var insertSpread = (source, spread) => {
 ${lines2}]`;
   return source.replace(whole, () => replacement);
 };
-var serviceImports = (source, name) => {
-  const clauses = source.matchAll(
+var LITERAL_OR_COMMENT = /(?<literal>(?<quote>["'`])(?:\\.|(?!\k<quote>)[^\\])*\k<quote>|(?<=[\s(,:=[])\/(?![\s*/])(?:\\.|\[(?:\\.|[^\\\]])*\]|[^\n/[\\])+\/)|\/\/.*|\/\*[\s\S]*?\*\//gu;
+var withoutComments2 = (source) => source.replaceAll(LITERAL_OR_COMMENT, "$<literal>");
+var HANDLERS_DECLARATION = /^(?:export\s+)?const handlers\b[\s\S]*?(?=^[^\s).>\]}]|(?![\s\S]))/mu;
+var handlerImportNames = (code, name) => [
+  ...code.matchAll(
     new RegExp(
-      String.raw`^import\s(?!type\s)([^'";]*)['"](?:\./|test/mocks/)${escapeRegExp(name)}(?:/index)?['"]`,
+      String.raw`^import\s+(?!type\s)(?:([\w$]+)|\{[^}]*\bdefault\s+as\s+([\w$]+))[^'";]*['"](?:\./|test/mocks/)${escapeRegExp(name)}(?:/index)?['"]`,
       "gmu"
     )
+  )
+].flatMap(([, defaultName, alias]) => defaultName ?? alias ?? []);
+var isRegistered = (source, name) => {
+  const code = withoutComments2(source);
+  const declaration = HANDLERS_DECLARATION.exec(code)?.[0] ?? code;
+  return handlerImportNames(code, name).some(
+    (importName) => new RegExp(
+      String.raw`\.\.\.${escapeRegExp(importName)}(?![\w$])`,
+      "u"
+    ).test(declaration)
   );
-  let defaultName;
-  const names = [];
-  for (const [, clause = ""] of clauses) {
-    const found = /^[\w$]+/u.exec(clause.trim())?.[0];
-    if (found !== void 0) {
-      defaultName ??= found;
-      names.push(found);
-    }
-    for (const entry of splitEntries(clause.split(/[{}]/u, 2)[1] ?? "")) {
-      names.push(entry.split(/\s+/u).at(-1) ?? entry);
-    }
-  }
-  return { defaultName, names };
 };
-var isSpread = (source, name) => new RegExp(String.raw`\.\.\.${escapeRegExp(name)}(?![\w$])`, "u").test(
-  source
-);
 var isNameTaken = (source, name) => new RegExp(
   String.raw`^import\s[^'"]*\b${name}\b[^'"]*['"]|\b(?:const|let|var|function)\s+${name}\b`,
   "mu"
@@ -57890,31 +57887,27 @@ var planHandlerList = (repoRoot, derived2) => {
   if (!existsSync41(handlersPath)) return void 0;
   const raw = readFileSync58(handlersPath, "utf8");
   const specifier = `./${derived2.name}`;
-  const { defaultName: existingName, names } = serviceImports(raw, derived2.name);
-  if (names.some((name) => isSpread(raw, name))) {
+  if (isRegistered(raw, derived2.name)) {
     return { next: void 0, path: handlersPath };
   }
-  if (existingName === void 0 && isNameTaken(raw, derived2.plural)) {
+  const code = withoutComments2(raw);
+  const [existingName] = handlerImportNames(code, derived2.name);
+  if (existingName === void 0 && isNameTaken(code, derived2.plural)) {
     throw editError(
       `the name ${derived2.plural} is already in use there`,
       `\`import <another name> from '${specifier}';\` and \`...<another name>\``
     );
   }
+  const importLine = `import ${derived2.plural} from '${specifier}';`;
   const withSpread = insertSpread(raw, `...${existingName ?? derived2.plural}`);
-  if (withSpread === void 0) {
+  const next = withSpread === void 0 || existingName !== void 0 ? withSpread : insertImport(withSpread, importLine, specifier);
+  if (next === void 0 || !isRegistered(next, derived2.name)) {
     throw editError(
-      "it has no `handlers` array of plain names to extend",
-      existingName === void 0 ? `\`import ${derived2.plural} from '${specifier}';\` and \`...${derived2.plural}\`` : `\`...${existingName}\``
+      "no `handlers` array of plain names could be extended there",
+      existingName === void 0 ? `\`${importLine}\` and \`...${derived2.plural}\`` : `\`...${existingName}\``
     );
   }
-  return {
-    next: existingName === void 0 ? insertImport(
-      withSpread,
-      `import ${derived2.plural} from '${specifier}';`,
-      specifier
-    ) : withSpread,
-    path: handlersPath
-  };
+  return { next, path: handlersPath };
 };
 
 // src/scaffold/service-mocks.ts

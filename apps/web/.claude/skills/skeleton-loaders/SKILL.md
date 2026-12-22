@@ -35,7 +35,7 @@ Set `aria-hidden={true}` and `inert={true}` on the skeleton's root. The region t
 The skeleton's story renders the real component, with typical data, beside the skeleton at the same width, and a `.test()` compares them:
 
 ```tsx
-MatchesContent.test('has the layout of the real card', async ({canvasElement}) => {
+MatchesContent.test('matches the real card', async ({canvasElement}) => {
   const [content, skeleton] = canvasElement.querySelectorAll('section');
 
   await expect(layoutOf(skeleton)).toEqual(layoutOf(content));

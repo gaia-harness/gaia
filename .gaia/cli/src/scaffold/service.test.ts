@@ -753,7 +753,8 @@ describe('gaia scaffold service', () => {
       },
       {
         args: lineItemsArgs,
-        name: 'a service registered through a named import is skipped',
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: 'a named import that takes the name of the handlers stops the edit',
         setup: (root) => {
           seedHandlers(
             root,
@@ -763,6 +764,115 @@ describe('gaia scaffold service', () => {
             )
           );
         },
+        stderr: ['the name lineItems is already in use there'],
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            "import lineItems from './line-items';",
+            '[...errorHandlers, ...lineItems]',
+          ],
+        },
+        name: 'a spread of another export does not count as registered',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ["import {errorHandlers} from './line-items';"],
+              '[...errorHandlers]'
+            )
+          );
+        },
+      },
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            'const handlers: RequestHandler[] = [...lineItems];',
+          ],
+        },
+        name: 'a spread outside the handler list does not count as registered',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              [
+                "import lineItems from './line-items';",
+                'const unused = [...lineItems];',
+              ],
+              '[]'
+            )
+          );
+        },
+      },
+      {
+        args: lineItemsArgs,
+        name: 'a service registered through `default as` is skipped',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ["import {default as items} from './line-items';"],
+              '[...items]'
+            )
+          );
+        },
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
+        name: 'a service spread beside a comment, a URL and a pattern is skipped',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ["import lineItems from './line-items';"],
+              String.raw`[http.get(/\/users\//u, ok), http.get("//cdn/x", ok), /* billing */ ...lineItems]`
+            )
+          );
+        },
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: 'a commented-out handler list above the real one stops the edit',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(['/* const handlers = [...apples]; */'], '[...apples]')
+          );
+        },
+        stderr: ["import lineItems from './line-items';", '...lineItems'],
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
+        contains: {[HANDLERS_FILE]: ['> = [...apples, ...lineItems];']},
+        name: 'a list whose type wraps onto more lines gains the new handlers',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            'const handlers: Array<\n  RequestHandler\n> = [...apples];\n'
+          );
+        },
+      },
+      {
+        args: lineItemsArgs,
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: 'a commented-out spread does not count as registered',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ["import lineItems from './line-items';"],
+              '[\n  // ...lineItems,\n  /* ...lineItems, */\n]'
+            )
+          );
+        },
+        stderr: ['by hand with `...lineItems` in the array'],
         unchanged: [HANDLERS_FILE],
       },
       {
