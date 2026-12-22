@@ -23,6 +23,7 @@ const EACH_TEST = 'apps/web/test/each.server.test.ts';
 const FOR_TEST = 'apps/web/test/for.server.test.ts';
 const DATA_TEST = 'apps/web/test/data.server.test.ts';
 const SIGNED_IN_SPEC = 'apps/web/.playwright/e2e/signed-in.spec.ts';
+const FORM_POST_SPEC = 'apps/web/.playwright/e2e/form-post.spec.ts';
 
 // Assembled at run time: a fixture's skip marker spelled out reads to the fix
 // verifier as a test of this file being disabled.
@@ -141,6 +142,11 @@ const dispatchFor = async (
     `test('${TITLE}', async ({signedInRequest}) => {\n  await signedInRequest.post('/x');\n});\n`
   );
 
+  effects.files.set(
+    `/tree/${FORM_POST_SPEC}`,
+    `test('${TITLE}', async ({request}) => {\n  const page = await request.get('/x');\n  const html = await page.text();\n  await request.post('/x', {form: {html}});\n});\n`
+  );
+
   for (const {file, text} of HOLDERS) {
     effects.files.set(`/tree/${file}`, text);
   }
@@ -181,6 +187,7 @@ test.each([
   ['a test table written with for', FOR_TEST, FOR_TEST],
   ['a file using todo and skip as data', DATA_TEST, DATA_TEST],
   ['a spec that sends signed-in requests', SIGNED_IN_SPEC, SIGNED_IN_SPEC],
+  ['a spec that names a response page', FORM_POST_SPEC, FORM_POST_SPEC],
 ])(
   'a forgery behavior carries the sibling test the fixer named: %s',
   async (_name, file, carried) => {

@@ -34781,6 +34781,7 @@ var ROUTE_TEST = /^(?:app\/route-tests\/.*\.test\.ts|test\/.*\.server\.test\.ts)
 var PLAYWRIGHT_SPEC = /^\.playwright\/.*\.spec\.ts$/u;
 var SENDS_REQUEST = /\b(?:\w+R|r)equest\.\w+\(/u;
 var OPENS_PAGE = /page\s*[(),.:}]/iu;
+var RESPONSE_READ = /\bpage\.(?:body|headers|headersArray|json|ok|status|statusText|text)\(\)/gu;
 var TABLE = String.raw`\.(?:each|for)\b(?:(?!^[ \t]*(?:test|it|describe)\b)[\s\S])*?[)\x60]`;
 var SKIPS = [
   // A modifier.
@@ -34807,7 +34808,7 @@ var declaresTest = (text, title) => {
 var isRequestTest = (file2, text) => {
   if (!file2.startsWith(WEB_APP_PREFIX)) return false;
   const inPackage = file2.slice(WEB_APP_PREFIX.length);
-  return ROUTE_TEST.test(inPackage) || PLAYWRIGHT_SPEC.test(inPackage) && SENDS_REQUEST.test(text) && !OPENS_PAGE.test(text);
+  return ROUTE_TEST.test(inPackage) || PLAYWRIGHT_SPEC.test(inPackage) && SENDS_REQUEST.test(text) && !OPENS_PAGE.test(text.replaceAll(RESPONSE_READ, ""));
 };
 var siblingLine = ({ context }, { behavior, kind, sibling }) => {
   if (kind !== "forgery") return "";

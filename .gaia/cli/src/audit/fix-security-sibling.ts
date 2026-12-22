@@ -17,6 +17,10 @@ const SENDS_REQUEST = /\b(?:\w+R|r)equest\.\w+\(/u;
 // Wide on purpose: a spec wrongly read as opening a page only leaves the
 // story's test unedited.
 const OPENS_PAGE = /page\s*[(),.:}]/iu;
+// A response held in a variable named `page`, as the form-post example in the
+// Playwright rule writes it. A browser page has none of these methods.
+const RESPONSE_READ =
+  /\bpage\.(?:body|headers|headersArray|json|ok|status|statusText|text)\(\)/gu;
 
 // The table of an `.each` or `.for` may span lines, but never into the next
 // declaration.
@@ -64,7 +68,7 @@ const isRequestTest = (file: string, text: string): boolean => {
     ROUTE_TEST.test(inPackage) ||
     (PLAYWRIGHT_SPEC.test(inPackage) &&
       SENDS_REQUEST.test(text) &&
-      !OPENS_PAGE.test(text))
+      !OPENS_PAGE.test(text.replaceAll(RESPONSE_READ, '')))
   );
 };
 
