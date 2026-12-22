@@ -1,9 +1,17 @@
 import {useLoaderData} from 'react-router';
 import {expect, test, vi} from 'vitest';
 import preview from '../.storybook/preview';
+import type {StoryScan} from '../.storybook/story-scan';
+import {hasRendered, waitForContent} from '../.storybook/story-scan';
 import stubs from './stubs';
 
 const LATE_LOADER_MS = 300;
+
+type SkippedStory = {
+  abortSignal?: AbortSignal;
+  storyScan?: StoryScan;
+  tags?: string[];
+};
 
 const LatePage = () => <div role="img">{useLoaderData<null>()}</div>;
 
@@ -92,3 +100,70 @@ test(
     );
   }
 );
+
+// The timeout is under the content wait, so waiting on the empty canvas fails here.
+test.each([
+  ['renders nothing by design', {storyScan: {rendersNothing: true}}],
+  ['is a .test() child', {tags: ['test-fn']}],
+  ['was aborted', {abortSignal: AbortSignal.abort()}],
+])(
+  'an empty story that %s is not waited for',
+  {timeout: 5000},
+  async (_name, {abortSignal, storyScan, tags = []}: SkippedStory) => {
+    await expect(
+      waitForContent({
+        abortSignal: abortSignal ?? new AbortController().signal,
+        canvasElement: document.createElement('div'),
+        parameters: {storyScan},
+        tags,
+      })
+    ).resolves.toBeUndefined();
+  }
+);
+
+test('a toast story is waited for until its toast is visible', async () => {
+  const toast = document.createElement('div');
+  toast.dataset.slot = 'toast';
+  toast.textContent = 'Saved';
+  toast.style.opacity = '0';
+  document.body.append(toast);
+
+  setTimeout(() => {
+    toast.style.opacity = '1';
+  }, LATE_LOADER_MS);
+
+  await waitForContent({
+    abortSignal: new AbortController().signal,
+    canvasElement: document.createElement('div'),
+    parameters: {storyScan: {rendersToast: true}},
+    tags: [],
+  });
+
+  expect(toast).toHaveStyle({opacity: '1'});
+  toast.remove();
+});
+
+test('the wait for an empty story ends at its bound and leaves it unrendered', async () => {
+  vi.useFakeTimers({toFake: ['performance', 'setTimeout']});
+
+  const canvas = document.createElement('div');
+  const isDone = vi.fn<() => void>();
+  const waiting = waitForContent({
+    abortSignal: new AbortController().signal,
+    canvasElement: canvas,
+    parameters: {},
+    tags: [],
+  }).then(isDone);
+
+  await vi.advanceTimersByTimeAsync(9000);
+
+  expect(isDone).not.toHaveBeenCalled();
+
+  await vi.advanceTimersByTimeAsync(2000);
+
+  expect(isDone).toHaveBeenCalledExactlyOnceWith(undefined);
+  expect(hasRendered(canvas)).toBe(false);
+
+  await waiting;
+  vi.useRealTimers();
+});

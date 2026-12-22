@@ -44,7 +44,7 @@ Resolve translation keys via the `apps/web/app/languages/en/` files. Example: `t
 grep -rln "components/language-select" apps/web/app apps/web/test
 ```
 
-After unwrapping all source files, re-run the discovery grep. This section is done when every file it still prints is either one Section C deletes (listed above) or one Section B edits:
+After unwrapping all source files, re-run the discovery grep. This section is done when every file it still prints is either one Section C deletes (listed above), a test that only tests the i18n setup, which Section B7 deletes, or one Section B edits:
 
 - `apps/web/app/root.tsx`
 - `apps/web/app/entry.client.tsx`
