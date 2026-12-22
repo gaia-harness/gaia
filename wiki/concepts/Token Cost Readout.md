@@ -9,7 +9,7 @@ tags: [concept, cost, token-accounting]
 
 # Token Cost Readout
 
-GAIA prices the token usage of each workflow action into a dollar estimate: each maintenance command, every pull request, and every initiative. All of them read the usage ledger ([[Usage Ledger]]) and price its raw token buckets at read time through one sourced lib, `.gaia/scripts/token-pricing-lib.sh`. Nothing stores a dollar figure, so a corrected rate moves every past figure on the next read.
+GAIA prices the token usage of each workflow action into a dollar estimate: each maintenance command, every pull request, and every initiative. All of them read the usage ledger ([[Usage Ledger]]) and price its raw token buckets at read time through one sourced lib, `.gaia/scripts/token-pricing-lib.sh`. None of them stores a dollar figure, so a corrected rate moves every past figure on the next read. Two figures are priced once, when written: the audit's own cost (`cost_usd`) and the `## Build cost` line in a pull request body.
 
 This page covers the pricing surfaces: the distributed rate table, the optional local override, the pricing math, the markers a figure carries, and the Cost lines.
 
@@ -48,7 +48,7 @@ An adopter who needs a price the distributed table lacks or gets wrong writes `.
 
 - **Row replacement.** Each `models.<id>` in the override replaces the whole distributed entry list for that id; ids the override omits keep their distributed rows. `cache_multipliers` is not overridable.
 - **Unparseable override.** A file that is not a JSON object with a `models` object is ignored, and every readout prints `  ! rate override ignored (unparseable): .gaia/local/telemetry/token-rates.override.json` once.
-- **Unpriced models.** A `claude-` model absent from both tables contributes $0 and every `usage.sh` readout adds `  ! lower bound: unpriced model(s) <names>`; the Cost line and the cost box print the plain note "Includes a model GAIA has no price for, so the cost is a minimum." under the figures, and a row with such a model reads `at least $X.XX`. The audit's summary comment counts a call that used such a model at the CLI's own figure, and its cost reads `at least $X.XX` only when the CLI gave none. A key that does not start with `claude-` is ignored silently.
+- **Unpriced models.** A `claude-` model absent from both tables contributes $0. The `usage.sh` readouts that print markers add `  ! lower bound: unpriced model(s) <names>`; the Cost line and the cost box print the plain note "Includes a model GAIA has no price for, so the cost is a minimum." under the figures, and a row with such a model reads `at least $X.XX`. The audit's summary comment counts a call that used such a model at the CLI's own figure, and its cost reads `at least $X.XX` only when the CLI gave none. A key that does not start with `claude-` is ignored silently.
 - **`--rate-table <path>`** on `usage.sh` is a test seam: it replaces the distributed table for that one readout, and the override file still overlays it.
 
 ## The shared pricing lib

@@ -1,4 +1,4 @@
-/** What each model call of a run cost, as the usage ledger prices it. */
+/** What each model call of a run cost. */
 import {z} from 'zod';
 import path from 'node:path';
 import {runBounded} from './gate.js';
@@ -53,7 +53,8 @@ const cliPriced = (call: ModelCallRecord): PricedCall => ({
  * each with its costliest model. Each model of a call is priced on its own
  * row so the costliest is known. When pricing fails, or a call used a model
  * with no price, the CLI's own figure stands and the model with the most
- * tokens is named.
+ * tokens is named. A model with no price and no CLI figure leaves the priced
+ * part as a minimum.
  */
 export const priceCalls = (
   context: Pick<

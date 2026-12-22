@@ -30,7 +30,6 @@ const VERDICT_DOTS = {
 export const verdictHeading = (summary: AuditSummary): string =>
   `## ${VERDICT_DOTS[summary.verdict]} GAIA Audit: ${capitalized(summary.verdict)}`;
 
-// A model with no price leaves the total short.
 const costText = (summary: AuditSummary): string =>
   `${summary.pricedCalls.some((call) => call.isMinimum) ? 'at least ' : ''}${money(totalCost(summary))}`;
 
