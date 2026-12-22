@@ -6,7 +6,7 @@ import {middleware} from '~/root';
 
 vi.mock('virtual:msw', () => ({}));
 
-// The server entry starts MSW as it loads when a project's `.env` turns it on.
+// The server entry starts MSW as it loads when `MSW_ENABLED` is on, as it is in CI.
 vi.hoisted(() => {
   vi.stubEnv('MSW_ENABLED', 'false');
 });
