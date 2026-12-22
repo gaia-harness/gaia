@@ -20,7 +20,7 @@ The repo is a monorepo. The harness (`.claude/`, `.gaia/`, `.githooks/`, `.githu
 | `components/`      | Shared UI components                       | [[Components]] |
 | `hooks/`           | Global custom hooks                        | [[Hooks]]      |
 | `languages/`       | TypeScript-based i18n strings              | [[i18n]]       |
-| `middleware/`      | React Router middleware (i18next)        | [[Middleware]] |
+| `middleware/`      | React Router middleware                  | [[Middleware]] |
 | `pages/`           | Page-specific UI, organized by route path  | [[Pages]]      |
 | `routes/`          | Thin route files (data exports, render)    | [[Routing]]    |
 | `services/`        | API wrapper + domain services              | [[Services]]   |

@@ -37,7 +37,7 @@ apps/web/app/
 ├── components/       shared UI (button, form/*, toast, layout, ...)
 ├── hooks/            use-theme
 ├── languages/        TS-based i18n (en by default)
-├── middleware/       i18next middleware
+├── middleware/       trailing-slash redirect, i18next
 ├── pages/            page-specific UI
 ├── routes/           thin route files (data exports, page render)
 ├── services/         api wrapper (Ky) + gaia/* domain services

@@ -47,7 +47,9 @@ const RootErrorBoundary = ({error}: Route.ErrorBoundaryProps) => {
     );
   }
 
-  if (error instanceof Error) {
+  // Production falls through to the generic text: a browser error's message
+  // and stack name the app's internals.
+  if (process.env.NODE_ENV !== 'production' && error instanceof Error) {
     return (
       <Document lang={DEFAULT_LOCALE} noIndex={true} title="Error">
         <main className="space-y-4 p-4">
