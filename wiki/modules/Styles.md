@@ -6,7 +6,7 @@ language: css
 purpose: Tailwind setup and shared utilities
 depends_on: [[Tailwind]]
 created: 2026-04-20
-updated: 2026-10-05
+updated: 2026-12-22
 tags: [module, styles, tailwind]
 ---
 
@@ -35,6 +35,6 @@ The pipeline:
 - `apps/web/app/routes/resources.theme-switch.tsx`: action + `ThemeFormSchema` only
 - `apps/web/app/components/theme-switch/index.tsx`: the `ThemeSwitch` UI
 - The `.dark` token block in `theme.css`, selected by the `.dark` class, and `@custom-variant dark` in `tailwind.css`, which drives the `dark:` utilities
-- Storybook's `@vueless/storybook-dark-mode` addon (unchanged)
+- Storybook's `ThemeDecorator`, which sets the `dark` class from the `theme` global ([[Storybook Stories]])
 
 For the current Tailwind plugin inventory, read `apps/web/package.json`.

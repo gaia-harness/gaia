@@ -38,11 +38,12 @@ const clearToasts = async (): Promise<void> => {
 const meta = preview.meta({
   beforeEach: clearToasts,
   // The toast renders in a portal outside the canvas, so the canvas carries a
-  // caption of its own: the story scan requires content in the story root.
+  // caption of its own.
   component: () => (
     <p className="text-sm">Notifications appear bottom right.</p>
   ),
   parameters: {
+    storyScan: {rendersToast: true},
     wrap: 'p-4',
   },
   title: 'Utils/Notify',

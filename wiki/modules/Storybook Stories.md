@@ -8,7 +8,7 @@ depends_on:
   - '[[Storybook]]'
   - '[[MSW]]'
 created: 2026-04-20
-updated: 2026-12-03
+updated: 2026-12-22
 tags: [module, storybook, testing]
 ---
 
@@ -22,13 +22,11 @@ Storybook with the `@storybook/react-vite` framework. Configured to discover `*.
 
 ## Decorator stack: the load-bearing convention
 
-Innermost to outermost (array order in `.storybook/chromatic/index.ts`): **`WrapDecorator → ThemeDecorator → ToastDecorator`**.
+Innermost to outermost (array order in `.storybook/decorators/index.ts`): **`WrapDecorator → ThemeDecorator → ToastDecorator`**.
 
 - `WrapDecorator`: reads `parameters.wrap` and wraps the story (use `parameters: {wrap: 'p-4'}` for padding instead of hardcoding divs in stories)
-- `ThemeDecorator`: applies `ChromaticDecorator` on a Chromatic snapshot or when the `theme` global is `dark` (the `storybook-dark` Vitest project pins it); `ChromaticDecorator` renders the story once, puts `dark` on `<html>` when the `theme` global is `dark`, and clears `sessionStorage` before each snapshot
+- `ThemeDecorator`: sets or clears `dark` on `<html>` from the `theme` global, in a layout effect
 - `ToastDecorator`: renders a bare `<Toaster />` from `~/components/ui/toast` after every story except one that sets `parameters.toaster: false`, so a toast call from any other story is rendered
-
-Interactive sessions skip `ChromaticDecorator`, since the dark-mode addon owns the `dark` class there.
 
 ## Stubs
 
@@ -36,9 +34,11 @@ Interactive sessions skip `ChromaticDecorator`, since the dark-mode addon owns t
 
 ## Dark-mode handling
 
-`preview.ts` sets `darkClass` and `lightClass` to the `dark` or `light` class plus the role-token utilities `bg-background` and `text-foreground`, applied to the preview document root when the toolbar toggle fires, so the `.dark` token block in `theme.css` drives both themes. `stylePreview: true` extends the theme to Storybook chrome.
+One `theme` global (`light` or `dark`) selects the theme everywhere, and `ThemeDecorator` applies it, so the `.dark` token block in `theme.css` drives both themes. `preview.ts` declares its toolbar menu in `globalTypes` and its starting value, `light`, in `initialGlobals`, the only place Storybook reads one. Three things set it:
 
-Chromatic loads only the preview iframe, so the toolbar toggle never fires there. Instead `apps/web/.storybook/modes.ts` defines a `light` and a `dark` [[Chromatic]] mode, each setting the `theme` global (declared in `preview.ts` `initialGlobals`, since Storybook drops an undeclared global) and the 1280px viewport. Chromatic snapshots every story once per mode, and `ChromaticDecorator` applies the global. The `storybook-dark` Vitest project pins the same global to `dark`; the `storybook` project keeps the declared `light`, so `theme` changes nothing there.
+- **The toolbar.** The choice is kept in the URL, so it survives a story change and a reload; a fresh URL starts in light. Storybook's own interface follows the system setting instead.
+- **[[Chromatic]].** `apps/web/.storybook/modes.ts` defines a `light` and a `dark` mode, each setting the global and the 1280px viewport, and Chromatic snapshots every story once per mode.
+- **The `storybook-dark` Vitest project**, which pins it to `dark`.
 
 ## i18n in stories
 

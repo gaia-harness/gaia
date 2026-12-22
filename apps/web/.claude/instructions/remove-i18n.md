@@ -402,22 +402,6 @@ Each file below still references a package Section E removes or a path Section C
 
 `apps/web/knip.config.ts`: remove the `'app/languages/index.ts',` entry from `entry`.
 
-`apps/web/test/setup.story-dark.ts`: the language select story is the only member of `RENDERS_NOTHING_BY_DESIGN`. Delete the comment and the set, since an emptied set would fail `pnpm lint` (`sonarjs/no-empty-collection` has no autofix):
-
-```ts
-// Stories whose subject renders nothing in this project: the language select
-// hides itself in a single-language project.
-const RENDERS_NOTHING_BY_DESIGN = new Set([
-  'components-languageselect--default',
-]);
-```
-
-Delete the `rendered no content` message's mention of `RENDERS_NOTHING_BY_DESIGN`, and this line in `expectStoryHasContent`:
-
-```ts
-  if (RENDERS_NOTHING_BY_DESIGN.has(id)) return;
-```
-
 ---
 
 ## Section E, package.json

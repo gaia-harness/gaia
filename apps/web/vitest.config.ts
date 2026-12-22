@@ -67,15 +67,12 @@ const createStorybookProject = (
   // the same reload against an already warm cache.
   optimizeDeps: {
     include: [
-      '@vueless/storybook-dark-mode',
-      'chromatic/isChromatic',
       'i18next',
       'ky',
       'msw-storybook-addon',
       'msw/browser',
       'msw/http',
       'query-string',
-      'storybook/theming',
     ],
   },
   plugins: [

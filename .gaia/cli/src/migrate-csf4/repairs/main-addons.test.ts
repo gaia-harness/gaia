@@ -53,10 +53,8 @@ describe('mainAddonSpecifiers', () => {
       mainAddonSpecifiers(ts, readCheckoutFile('apps/web/.storybook/main.ts'))
     ).toEqual([
       '@storybook/addon-a11y',
-      '@storybook/addon-links',
       '@storybook/addon-vitest',
       'storybook-react-i18next',
-      '@vueless/storybook-dark-mode',
       'msw-storybook-addon',
     ]);
   });

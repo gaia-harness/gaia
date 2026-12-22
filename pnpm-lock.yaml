@@ -348,9 +348,6 @@ importers:
       '@storybook/addon-a11y':
         specifier: 11.0.7
         version: 11.0.7(storybook@11.0.7(@types/react@19.3.4)(prettier@3.10.3)(react@19.3.1))
-      '@storybook/addon-links':
-        specifier: 11.0.7
-        version: 11.0.7(@types/react@19.3.4)(react@19.3.1)(storybook@11.0.7(@types/react@19.3.4)(prettier@3.10.3)(react@19.3.1))
       '@storybook/addon-vitest':
         specifier: 11.0.7
         version: 11.0.7(@vitest/browser-playwright@5.1.2)(@vitest/browser@5.1.2)(react@19.3.1)(storybook@11.0.7(@types/react@19.3.4)(prettier@3.10.3)(react@19.3.1))(vitest@5.1.2)
@@ -381,9 +378,6 @@ importers:
       '@vitest/coverage-v8':
         specifier: 5.1.2
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      '@vueless/storybook-dark-mode':
-        specifier: 10.0.8
-        version: 10.0.8(storybook@11.0.7(@types/react@19.3.4)(prettier@3.10.3)(react@19.3.1))
       babel-plugin-react-compiler:
         specifier: 1.0.0
         version: 1.0.0
@@ -2154,18 +2148,6 @@ packages:
     peerDependencies:
       storybook: ^11.0.7
 
-  '@storybook/addon-links@11.0.7':
-    resolution: {integrity: sha512-pWZkuh0lup44sYuMKBZ/HwvtqgRJJG8kmbDqfDztxoWmYrqQun7swaOjR0d0ECD1xlgR7p1iHefmWEb+Hw44Fw==}
-    peerDependencies:
-      '@types/react': ^18.0.0 || ^19.0.0
-      react: ^18.0.0 || ^19.0.0
-      storybook: ^11.0.7
-    peerDependenciesMeta:
-      '@types/react':
-        optional: true
-      react:
-        optional: true
-
   '@storybook/addon-vitest@11.0.7':
     resolution: {integrity: sha512-9typ8UHaUSexfNYr797pBDCaCbU41nkDpOsha4vs80zr32FpfZuZhL6XSqrvgmFN+0PxJRWjXp//25Ila4j8gQ==}
     peerDependencies:
@@ -2686,12 +2668,6 @@ packages:
 
   '@vitest/utils@5.1.2':
     resolution: {integrity: sha512-SledZ6XVTrtJlEs3ecDbuFWddjmc4QFCs1biOOaLjZGn6EHRwZuTJxgRN8KjHEb6a79XRIEdH9BtbFFXVelQKQ==}
-
-  '@vueless/storybook-dark-mode@10.0.8':
-    resolution: {integrity: sha512-nhueFjEbyNGBzye4H+STC+pRIKthttiuPJRfcqCrDwqKnLS9AkVT3Ra+F5bvOeWbvZt3xc6xNJBNV5OrjRIoZQ==}
-    engines: {node: '>=20'}
-    peerDependencies:
-      storybook: ^10.0.0
 
   accepts@2.0.0:
     resolution: {integrity: sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng==}
@@ -7580,13 +7556,6 @@ snapshots:
       axe-core: 4.14.1
       storybook: 11.0.7(@types/react@19.3.4)(prettier@3.10.3)(react@19.3.1)
 
-  '@storybook/addon-links@11.0.7(@types/react@19.3.4)(react@19.3.1)(storybook@11.0.7(@types/react@19.3.4)(prettier@3.10.3)(react@19.3.1))':
-    dependencies:
-      storybook: 11.0.7(@types/react@19.3.4)(prettier@3.10.3)(react@19.3.1)
-    optionalDependencies:
-      '@types/react': 19.3.4
-      react: 19.3.1
-
   '@storybook/addon-vitest@11.0.7(@vitest/browser-playwright@5.1.2)(@vitest/browser@5.1.2)(react@19.3.1)(storybook@11.0.7(@types/react@19.3.4)(prettier@3.10.3)(react@19.3.1))(vitest@5.1.2)':
     dependencies:
       '@storybook/icons': 2.2.0(react@19.3.1)
@@ -8106,12 +8075,6 @@ snapshots:
       '@vitest/pretty-format': 5.1.2
       convert-source-map: 2.0.0
       tinyrainbow: 3.2.1
-
-  '@vueless/storybook-dark-mode@10.0.8(storybook@11.0.7(@types/react@19.3.4)(prettier@3.10.3)(react@19.3.1))':
-    dependencies:
-      '@storybook/global': 5.0.0
-      lodash-es: 4.18.1
-      storybook: 11.0.7(@types/react@19.3.4)(prettier@3.10.3)(react@19.3.1)
 
   accepts@2.0.0:
     dependencies:

@@ -18,16 +18,11 @@ const ThemeClass = ({children, isDark}: ThemeClassProps) => {
   return <>{children}</>;
 };
 
-const ChromaticDecorator: DecoratorFunction<ReactRenderer> = (
+// The toolbar, a Chromatic mode and the `storybook-dark` Vitest project all set
+// the `theme` global.
+const ThemeDecorator: DecoratorFunction<ReactRenderer> = (
   storyFn,
   {globals}
-) => {
-  // sessionStorage carries over between snapshots, so clearing it before each
-  // one keeps a snapshot independent of the story captured before it.
-  sessionStorage.clear();
+) => <ThemeClass isDark={globals.theme === 'dark'}>{storyFn()}</ThemeClass>;
 
-  // The Chromatic mode sets the `theme` global.
-  return <ThemeClass isDark={globals.theme === 'dark'}>{storyFn()}</ThemeClass>;
-};
-
-export default ChromaticDecorator;
+export default ThemeDecorator;

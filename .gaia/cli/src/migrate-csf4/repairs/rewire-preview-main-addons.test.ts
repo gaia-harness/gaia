@@ -4,18 +4,15 @@ import {readCheckoutFile, readMigrationFixture} from './repairs-fixture.js';
 import {mainAddonSpecifiers, rewirePreview} from './index.js';
 
 const TARGET = readCheckoutFile('apps/web/.storybook/preview.ts');
-const GAIA_MAIN_ADDONS = mainAddonSpecifiers(
-  ts,
-  readCheckoutFile('apps/web/.storybook/main.ts')
-);
-
-/** The block of `source` from `first` through the line starting `last`. */
-const block = (source: string, first: string, last: string): string => {
-  const start = source.indexOf(first);
-  const lineEnd = source.indexOf('\n', source.indexOf(last, start));
-
-  return source.slice(start, lineEnd);
-};
+/** The addons a project's main lists when its preview is still CSF3. */
+const CSF3_MAIN_ADDONS = [
+  '@storybook/addon-a11y',
+  '@storybook/addon-links',
+  '@storybook/addon-vitest',
+  'storybook-react-i18next',
+  '@vueless/storybook-dark-mode',
+  'msw-storybook-addon',
+];
 
 const MINIMAL = `import type {Preview} from '@storybook/react-vite';
 
@@ -26,31 +23,31 @@ const preview: Preview = {
 export default preview;
 `;
 
-describe("rewirePreview over GAIA's CSF3 preview with GAIA's main addons", () => {
+describe("rewirePreview over GAIA's CSF3 preview with the main addons it shipped with", () => {
   const result = rewirePreview(
     ts,
     readMigrationFixture('preview.ts.csf3'),
-    GAIA_MAIN_ADDONS
+    CSF3_MAIN_ADDONS
   );
 
-  test('imports the addons in the target preview order', () => {
+  test('imports the addons in order', () => {
     expect(result.source).toContain(
-      "import addonLinks from '@storybook/addon-links';"
+      `import addonA11y from '@storybook/addon-a11y';
+import addonLinks from '@storybook/addon-links';
+import {definePreview} from '@storybook/react-vite';
+import addonMsw from 'msw-storybook-addon';
+import storybookReactI18next from 'storybook-react-i18next/preview';
+`
     );
     expect(result.source).toContain(
-      block(
-        TARGET,
-        "import addonA11y from '@storybook/addon-a11y';",
-        'import {definePreviewAddon}'
-      )
+      "import {definePreviewAddon} from 'storybook/internal/csf';"
     );
   });
 
-  test('wires addonLinks() between a11y and msw, as the target preview does', () => {
-    const addons = block(TARGET, '  addons: [', '    addonMsw(),');
-
-    expect(addons).toContain('addonLinks(),');
-    expect(result.source).toContain(addons);
+  test('wires addonLinks() between a11y and msw', () => {
+    expect(result.source).toMatch(
+      / {2}addons: \[\n {4}addonA11y\(\),\n {4}addonLinks\(\),\n[\s\S]*? {4}addonMsw\(\),/u
+    );
   });
 
   test('wires no vitest or dark-mode addon and reports nothing', () => {
@@ -59,7 +56,7 @@ describe("rewirePreview over GAIA's CSF3 preview with GAIA's main addons", () =>
   });
 
   test('feeding its own output back in with the same main changes nothing', () => {
-    expect(rewirePreview(ts, result.source, GAIA_MAIN_ADDONS)).toEqual({
+    expect(rewirePreview(ts, result.source, CSF3_MAIN_ADDONS)).toEqual({
       changed: false,
       source: result.source,
       unknownAddons: [],
@@ -67,7 +64,7 @@ describe("rewirePreview over GAIA's CSF3 preview with GAIA's main addons", () =>
   });
 
   test("GAIA's CSF4 preview passes through byte-identical", () => {
-    expect(rewirePreview(ts, TARGET, GAIA_MAIN_ADDONS)).toEqual({
+    expect(rewirePreview(ts, TARGET, CSF3_MAIN_ADDONS)).toEqual({
       changed: false,
       source: TARGET,
       unknownAddons: [],

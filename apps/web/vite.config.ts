@@ -34,11 +34,11 @@ export default defineConfig({
     sourcemap: true,
   },
   optimizeDeps: {
+    // `date-fns` is here because mocks build their dates with test/utils.ts.
     include: [
       '@faker-js/faker',
       '@msw/data',
       'cn',
-      // Mocks build their dates with test/utils.ts, which imports it.
       'date-fns',
       'i18next',
       'ky',

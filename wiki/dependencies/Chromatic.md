@@ -55,4 +55,4 @@ Before uploading, the workflow builds Storybook once with sentinel values standi
 
 ## Opt-out
 
-Removing Chromatic means uninstalling `chromatic`, deleting its GitHub workflow, the `apps/web/.storybook/chromatic/` folder and `apps/web/.storybook/modes.ts`, dropping `parameters.chromatic` from `apps/web/.storybook/preview.ts`, the `chromatic` scripts from `package.json` and `apps/web/package.json`, the `chromatic/isChromatic` entry from `apps/web/vitest.config.ts`, and the `isChromatic` check from the moved decorators. First move the decorators and dark-mode handling in `apps/web/.storybook/chromatic/` into the preview, keeping `ToastDecorator` and the `theme` global the `storybook-dark` Vitest project sets. Ask Claude to walk through the steps.
+Removing Chromatic means uninstalling `chromatic`, deleting its GitHub workflow and `apps/web/.storybook/modes.ts`, and dropping `parameters.chromatic` from `apps/web/.storybook/preview.ts` and the `chromatic` scripts from `package.json` and `apps/web/package.json`. Keep the `theme` global: the toolbar and the `storybook-dark` Vitest project set it. Ask Claude to walk through the steps.

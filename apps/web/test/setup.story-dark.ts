@@ -8,26 +8,17 @@ import {afterEach, beforeEach, expect} from 'vitest';
 
 type StoryUnderTest = {
   id: string;
-  parameters: {storyScan?: {rendersDocument?: boolean}};
+  parameters: {
+    storyScan?: {
+      rendersDocument?: boolean;
+      /** The story renders nothing by design, so its content goes unchecked. */
+      rendersNothing?: boolean;
+      /** The story shows a toast, held to a visible toast instead of canvas content. */
+      rendersToast?: boolean;
+    };
+  };
   tags: string[];
 };
-
-// Toast stories render into a portal on the body, so they are held to a
-// visible toast instead of canvas content.
-const TOAST_STORY_IDS = new Set([
-  'components-ui-toast--default',
-  'components-ui-toast--with-action',
-  'utils-notify--error-toast',
-  'utils-notify--info',
-  'utils-notify--success',
-  'utils-notify--warning',
-  'utils-notify--with-stack',
-]);
-// Stories whose subject renders nothing in this project: the language select
-// hides itself in a single-language project.
-const RENDERS_NOTHING_BY_DESIGN = new Set([
-  'components-languageselect--default',
-]);
 
 // Development React warns when a story renders a whole Document, since the
 // story nests it in a <div> on a live page: <html> inside a <div>, an inline
@@ -67,8 +58,11 @@ const findCanvas = (): Element | undefined =>
     (child) => !bodyChildrenBeforeStory.has(child)
   );
 
-const expectStoryHasContent = ({id}: StoryUnderTest) => {
-  if (TOAST_STORY_IDS.has(id)) {
+const expectStoryHasContent = ({id, parameters}: StoryUnderTest) => {
+  const {rendersNothing, rendersToast} = parameters.storyScan ?? {};
+
+  // A toast renders into a portal on the body, outside the canvas.
+  if (rendersToast) {
     const toasts = [...document.querySelectorAll('[data-slot="toast"]')];
 
     expect(toasts.some(isVisible), `story ${id} shows a toast`).toBe(true);
@@ -76,13 +70,13 @@ const expectStoryHasContent = ({id}: StoryUnderTest) => {
     return;
   }
 
-  if (RENDERS_NOTHING_BY_DESIGN.has(id)) return;
+  if (rendersNothing) return;
 
   const canvas = findCanvas();
 
   expect(
     canvas !== undefined && hasContent(canvas),
-    `story ${id} rendered no content. If it renders nothing by design, add '${id}' to RENDERS_NOTHING_BY_DESIGN in test/setup.story-dark.ts`
+    `story ${id} rendered no content. If it shows only a toast, set \`storyScan: {rendersToast: true}\` in its parameters; if it renders nothing by design, set \`storyScan: {rendersNothing: true}\``
   ).toBe(true);
 };
 

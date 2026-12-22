@@ -84,13 +84,13 @@ grep -q "$TITLE" "$SCAFFOLD/README.md" \
 cmp -s "$PROJECT_ROOT/.gaia/LICENSE" "$SCAFFOLD/.gaia/LICENSE" \
   || { fail "strip-branding removed or rewrote .gaia/LICENSE"; exit 1; }
 
-PREVIEW="$SCAFFOLD/apps/web/.storybook/preview.ts"
-grep -q '^export default definePreview(' "$PREVIEW" \
-  || { fail "strip-branding left a .storybook/preview.ts that is not export default definePreview("; exit 1; }
-grep -q "brandTitle: '$TITLE'" "$PREVIEW" \
+MANAGER="$SCAFFOLD/apps/web/.storybook/manager.ts"
+grep -q '^addons.setConfig(' "$MANAGER" \
+  || { fail "strip-branding left a .storybook/manager.ts that calls no addons.setConfig("; exit 1; }
+grep -q "brandTitle: '$TITLE'" "$MANAGER" \
   || { fail "strip-branding did not write the project title as the Storybook brandTitle"; exit 1; }
-if grep -q 'docs.gaiaharness.com' "$PREVIEW"; then
-  fail "strip-branding left GAIA's brand URL in .storybook/preview.ts"
+if grep -q 'docs.gaiaharness.com' "$MANAGER"; then
+  fail "strip-branding left GAIA's brand URL in .storybook/manager.ts"
   exit 1
 fi
 

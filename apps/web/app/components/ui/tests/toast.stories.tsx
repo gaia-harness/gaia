@@ -9,6 +9,7 @@ import {toast, Toaster} from '~/components/ui/toast';
 const meta = preview.meta({
   component: Toaster,
   parameters: {
+    storyScan: {rendersToast: true},
     wrap: 'p-4',
   },
   render: () => <div />,

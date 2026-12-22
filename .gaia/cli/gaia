@@ -49717,7 +49717,7 @@ var parseFlags4 = (argv) => {
 var FUNDING_PATH = ".github/FUNDING.yml";
 var README_TEMPLATE = ".gaia/templates/README.md";
 var README_TARGET = "README.md";
-var PREVIEW_FILE = ".storybook/preview.ts";
+var MANAGER_FILE = ".storybook/manager.ts";
 var PLACEHOLDER3 = "{{PROJECT_TITLE}}";
 var BRAND_DECLARATION = /const storybookBrandOptions = \{[\s\S]*?\};/u;
 var StorybookBrandMissingError = class extends Error {
@@ -49743,13 +49743,13 @@ var writeReadme = (cwd, title) => {
   atomicWriteFileSync(target, rendered);
 };
 var debrandStorybook = (cwd, title) => {
-  const target = path113.join(cwd, PREVIEW_FILE);
+  const target = path113.join(cwd, MANAGER_FILE);
   if (!existsSync20(target)) return;
   const original = readFileSync35(target, "utf8");
   let next = original;
   if (!BRAND_DECLARATION.test(original)) {
     throw new StorybookBrandMissingError(
-      `${PREVIEW_FILE} has no \`const storybookBrandOptions = {...};\` declaration to de-brand`
+      `${MANAGER_FILE} has no \`const storybookBrandOptions = {...};\` declaration to de-brand`
     );
   }
   const safeTitle = escapeJsLiteralValue(title, "'");
@@ -60352,7 +60352,6 @@ var GROUP_RULES = [
   },
   {
     exactNames: [
-      "@vueless/storybook-dark-mode",
       "eslint-plugin-storybook",
       "msw-storybook-addon",
       "storybook",

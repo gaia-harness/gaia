@@ -26,7 +26,7 @@ const write = (root: string, relative: string, contents: string): void => {
 const read = (root: string, relative: string): string =>
   readFileSync(path.join(root, relative), 'utf8');
 
-const PREVIEW = `const storybookBrandOptions = {
+const MANAGER = `const storybookBrandOptions = {
   brandTarget: '_blank',
   brandTitle: 'GAIA',
   brandUrl: 'https://docs.gaiaharness.com/',
@@ -101,14 +101,14 @@ describe('gaia init commands resolve the frontend package root', () => {
 
   test('strip-branding de-brands apps/web/.storybook and touches no root .storybook', () => {
     writeBuiltinDescriptor(root);
-    write(root, 'apps/web/.storybook/preview.ts', PREVIEW);
+    write(root, 'apps/web/.storybook/manager.ts', MANAGER);
     write(root, '.gaia/templates/README.md', '# {{PROJECT_TITLE}}\n');
 
     expect(runStripBranding(['--title', 'Hello World'], {cwd: root})).toBe(
       EXIT_CODES.OK
     );
 
-    expect(read(root, 'apps/web/.storybook/preview.ts')).toContain(
+    expect(read(root, 'apps/web/.storybook/manager.ts')).toContain(
       'Hello World'
     );
     expect(existsSync(path.join(root, '.storybook'))).toBe(false);
@@ -116,14 +116,14 @@ describe('gaia init commands resolve the frontend package root', () => {
 
   test('a path-"." registry keeps the edits at the repo root', () => {
     writeFrontendRegistry(root, '.');
-    write(root, '.storybook/preview.ts', PREVIEW);
+    write(root, '.storybook/manager.ts', MANAGER);
     write(root, '.gaia/templates/README.md', '# {{PROJECT_TITLE}}\n');
 
     expect(runStripBranding(['--title', 'Hello World'], {cwd: root})).toBe(
       EXIT_CODES.OK
     );
 
-    expect(read(root, '.storybook/preview.ts')).toContain('Hello World');
+    expect(read(root, '.storybook/manager.ts')).toContain('Hello World');
     expect(existsSync(path.join(root, 'apps', 'web'))).toBe(false);
   });
 

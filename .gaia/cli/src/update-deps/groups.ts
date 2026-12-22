@@ -73,7 +73,6 @@ const GROUP_RULES: readonly GroupRule[] = [
   },
   {
     exactNames: [
-      '@vueless/storybook-dark-mode',
       'eslint-plugin-storybook',
       'msw-storybook-addon',
       'storybook',
