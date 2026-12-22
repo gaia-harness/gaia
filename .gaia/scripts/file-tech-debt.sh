@@ -795,14 +795,15 @@ cmd_file() {
 
   # `gh issue create` rejects a label the repository lacks, which would lose the
   # finding. A create also fails when a concurrent run made the label first, so
-  # read the labels again before dropping any.
+  # read the labels again before dropping any, past the first page and ignoring
+  # case as GitHub does.
   if [ -n "$uncreated_labels" ]; then
-    run_gh label list --repo "$repo" --limit 200 --json name --jq '.[].name'
+    run_gh label list --repo "$repo" --limit 1000 --json name --jq '.[].name'
     [ "$gh_status" -ne 0 ] || present_labels="$gh_output"
     label_arguments=()
     while IFS= read -r wanted_label; do
       if printf '%s' "$uncreated_labels" | grep -qx -e "$wanted_label" \
-        && ! printf '%s\n' "$present_labels" | grep -qx -e "$wanted_label"; then
+        && ! printf '%s\n' "$present_labels" | grep -qixF -e "$wanted_label"; then
         printf 'label %s could not be created; filing without it\n' "$wanted_label" >&2
       else
         label_arguments+=(--label "$wanted_label")

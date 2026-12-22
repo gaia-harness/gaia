@@ -313,7 +313,8 @@ Apply the shared record recipe in `.claude/skills/gaia/references/cost-record.md
 - the `residueCandidateCount` field of `.gaia/local/cache/shared/update-check.json`, the statusline cache, rewritten by the end-of-run refresh and no other field of it;
 - the transient reason file under `.gaia/local/audit/`, deleted in its own tool call;
 - the commit-message and PR-body files the publish step hands to `git commit -F` and `gh pr create --body-file`;
-- the finding and outcome files the filing call takes, and whatever `.gaia/scripts/file-tech-debt.sh` writes, the debt-count staleness sentinel included, which its header owns;
+- the finding and outcome files the filing call takes, and whatever `.gaia/scripts/file-tech-debt.sh` writes beside them, which its header owns;
+- the debt-count staleness sentinel the filing touches;
 - `.gaia/local/telemetry/usage.jsonl`, the shared machine-local usage ledger the mandatory cost record appends to (written by `usage.sh record`).
 
 Never a source file or a configuration file, and above all never a file any residual cites.

@@ -105,7 +105,7 @@ case "$args" in
     # With label-create-fail set, reject a label the repository does not have.
     if [ -f "$stub/label-create-fail" ]; then
       while IFS= read -r label; do
-        [ -z "$label" ] || grep -qx -F "$label" "$stub/labels" || exit 1
+        [ -z "$label" ] || grep -qixF "$label" "$stub/labels" || exit 1
       done <<<"$(printf '%s\n' "$@" | sed -n '/^--label$/{n;p;}')"
     fi
     body_file="$(printf '%s\n' "$@" | sed -n '/^--body-file$/{n;p;}')"
@@ -821,6 +821,17 @@ default_labels() {
   default_labels
   : >"$STUB/label-create-fail"
   : >"$STUB/label-create-raced"
+  run_file
+  [ "$status" -eq 0 ]
+  [ "$output" = "filed 101" ]
+  grep -q -e '^issue create .*--label difficulty:easy' "$STUB/log"
+}
+
+@test "a label the repository spells in another case is still applied" {
+  make_finding '.grade = "easy"'
+  default_labels
+  printf 'Difficulty:Easy\n' >>"$STUB/labels"
+  : >"$STUB/label-create-fail"
   run_file
   [ "$status" -eq 0 ]
   [ "$output" = "filed 101" ]
