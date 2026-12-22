@@ -67,6 +67,8 @@ const withoutLineComments = (source: string): string =>
     match.startsWith('//') ? '' : match
   );
 
+const bareName = (entry: string): string => entry.replace(/^\.{3}/u, '');
+
 // Inserts at the alphabetical position rather than sorting, because MSW answers
 // with the first handler that matches and a project may rely on its own order.
 const insertSpread = (source: string, spread: string): string | undefined => {
@@ -75,7 +77,9 @@ const insertSpread = (source: string, spread: string): string | undefined => {
   if (match === null) return undefined;
   const [whole, head = '', inner = ''] = match;
   const entries = splitEntries(inner);
-  const next = entries.findIndex((entry) => spread.localeCompare(entry) < 0);
+  const next = entries.findIndex(
+    (entry) => bareName(spread).localeCompare(bareName(entry)) < 0
+  );
   const updated = entries.toSpliced(
     next === -1 ? entries.length : next,
     0,
@@ -107,6 +111,10 @@ const HANDLERS_DECLARATION =
 const DEFAULT_EXPORT_ARRAY =
   /^export default\s*\[[\s\S]*?(?=^[^\s).>\]}]|(?![\s\S]))/mu;
 
+/** `export default handlers`, or the same export written with `as default`. */
+const DEFAULT_EXPORT_HANDLERS =
+  /^export\s+default\s+handlers\b(?!\s*[.([?])|^export\s*\{[^}]*\bhandlers\s+as\s+default\b/mu;
+
 /**
  * The local names of the default imports `code` has from `./<name>` or
  * `test/mocks/<name>`, with or without `/index`. The default export is the
@@ -123,15 +131,23 @@ const handlerImportNames = (code: string, name: string): string[] =>
   ].flatMap(([, defaultName, alias]) => defaultName ?? alias ?? []);
 
 /**
- * Whether `source` imports the service's handlers and spreads them in
- * `handlers`, or in the default-exported array when it declares no `handlers`.
+ * Whether `source` imports the service's handlers and spreads them in a
+ * `handlers` it default-exports, directly or in the default-exported array, or
+ * in the default-exported array when it declares no `handlers`.
  */
 const isRegistered = (source: string, name: string): boolean => {
   const code = withoutComments(source);
-  const declaration =
-    HANDLERS_DECLARATION.exec(code)?.[0] ??
-    DEFAULT_EXPORT_ARRAY.exec(code)?.[0] ??
-    '';
+  const handlersDeclaration = HANDLERS_DECLARATION.exec(code)?.[0];
+  const defaultArray = DEFAULT_EXPORT_ARRAY.exec(code)?.[0] ?? '';
+
+  if (
+    handlersDeclaration !== undefined &&
+    !DEFAULT_EXPORT_HANDLERS.test(code) &&
+    !/\.\.\.handlers(?![\w$.([])/u.test(defaultArray)
+  ) {
+    return false;
+  }
+  const declaration = handlersDeclaration ?? defaultArray;
 
   return handlerImportNames(code, name).some((importName) =>
     new RegExp(
@@ -143,7 +159,14 @@ const isRegistered = (source: string, name: string): boolean => {
 
 const isNameTaken = (source: string, name: string): boolean =>
   new RegExp(
-    String.raw`^import\s[^'"]*\b${name}\b[^'"]*['"]|\b(?:const|let|var|function)\s+${name}\b`,
+    [
+      String.raw`^import\s[^'"]*\b${name}\b[^'"]*['"]`,
+      String.raw`\b(?:const|let|var|function|class)\s+${name}\b`,
+      // A destructuring pattern; `name:` is a property key, not a binding.
+      String.raw`\b(?:const|let|var)\s*[{[](?:[^;=]|=[^;,{}[\]]*,)*?(?<![\w$])${name}(?![\w$])(?!\s*:)`,
+      // A later name in a multi-name declaration.
+      String.raw`\b(?:const|let|var)\s[^;]*?,\s*${name}\s*(?:;|=(?![=>]))`,
+    ].join('|'),
     'mu'
   ).test(source);
 

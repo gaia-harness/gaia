@@ -710,6 +710,59 @@ describe('gaia scaffold service', () => {
       },
       {
         args: lineItemsArgs,
+        contains: {[HANDLERS_FILE]: ['[health, ...lineItems]']},
+        name: 'a plain name is placed alphabetically against a spread',
+        setup: (root) => {
+          seedHandlers(root, handlersBody([], '[health]'));
+        },
+      },
+      {
+        absent: [serviceFile('line-items', '')],
+        args: lineItemsArgs,
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: 'a `handlers` list the file does not default-export stops the edit',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            [
+              'const handlers: RequestHandler[] = [];',
+              'const all = [...apples];',
+              'export default all;',
+              '',
+            ].join('\n')
+          );
+        },
+        stderr: ['Could not confirm'],
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
+        contains: {[HANDLERS_FILE]: ['[...lineItems]']},
+        name: 'a `handlers` list spread into the default-exported array is extended',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            'const handlers = [];\nexport default [...handlers];\n'
+          );
+        },
+      },
+      ...[
+        'const {lineItems} = createLegacyMocks();',
+        'const [first, lineItems] = createLegacyMocks();',
+        'const first = 1, lineItems = 2;',
+        'class lineItems {}',
+      ].map((binding): ServiceCase => ({
+        args: lineItemsArgs,
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: `the name bound by \`${binding}\` stops the edit`,
+        setup: (root) => {
+          seedHandlers(root, handlersBody([binding], '[]'));
+        },
+        stderr: ['the name lineItems is already in use there'],
+        unchanged: [HANDLERS_FILE],
+      })),
+      {
+        args: lineItemsArgs,
         contains: {
           [HANDLERS_FILE]: [
             '= [\n  ...customers,\n  ...invoices,\n  ...lineItems,\n  ...products,\n];',
@@ -846,7 +899,7 @@ describe('gaia scaffold service', () => {
         setup: (root) => {
           seedHandlers(
             root,
-            'const handlers = [...customers, ...invoices] satisfies RequestHandler[];\n'
+            'const handlers = [...customers, ...invoices] satisfies RequestHandler[];\nexport default handlers;\n'
           );
         },
       },
@@ -861,7 +914,7 @@ describe('gaia scaffold service', () => {
         setup: (root) => {
           seedHandlers(
             root,
-            'const handlers = [...customers, ...invoices]; /* the billing team owns these */\n'
+            'const handlers = [...customers, ...invoices]; /* the billing team owns these */\nexport default handlers;\n'
           );
         },
       },
@@ -876,7 +929,7 @@ describe('gaia scaffold service', () => {
         setup: (root) => {
           seedHandlers(
             root,
-            'const handlers = [...customers, ...invoices]; // the billing team owns these\n'
+            'const handlers = [...customers, ...invoices]; // the billing team owns these\nexport default handlers;\n'
           );
         },
       },
@@ -928,7 +981,7 @@ describe('gaia scaffold service', () => {
         setup: (root) => {
           seedHandlers(
             root,
-            'const handlers: Array<\n  RequestHandler\n> = [...apples];\n'
+            'const handlers: Array<\n  RequestHandler\n> = [...apples];\nexport default handlers;\n'
           );
         },
       },

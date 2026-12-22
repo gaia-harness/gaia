@@ -102,6 +102,7 @@ export default defineConfig({
       'date-fns',
       'i18next',
       'ky',
+      'msw',
       'msw-storybook-addon',
       'msw/browser',
       'msw/http',

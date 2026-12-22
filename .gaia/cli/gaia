@@ -28737,12 +28737,12 @@ var trackedPath = (cited, tracked2) => {
     const inner = unwrapped2.replace(LEADING_LOCATION, "").replace(BEFORE_PATH, "");
     return longestFrom(inner, 0, tracked2);
   }
-  const bareName = BARE_FIRST_NAME.exec(unwrapped2)?.[0];
+  const bareName2 = BARE_FIRST_NAME.exec(unwrapped2)?.[0];
   for (let start = 0; start < value.length; start += 1) {
     const isPathStart = start === 0 || !PATH_CHARACTER.test(value.charAt(start - 1));
     const found = isPathStart ? longestFrom(value, start, tracked2) : void 0;
     if (found !== void 0) return found;
-    const isFirstPath = isPathStart && (PATH_WORD.test(value.slice(start)) || bareName !== void 0 && value.startsWith(bareName, start));
+    const isFirstPath = isPathStart && (PATH_WORD.test(value.slice(start)) || bareName2 !== void 0 && value.startsWith(bareName2, start));
     if (isFirstPath) return void 0;
   }
   return void 0;
@@ -57834,12 +57834,15 @@ var withoutLineComments = (source) => source.replaceAll(
   LITERAL_OR_COMMENT,
   (match) => match.startsWith("//") ? "" : match
 );
+var bareName = (entry) => entry.replace(/^\.{3}/u, "");
 var insertSpread = (source, spread) => {
   const match = HANDLERS_ARRAY.exec(source);
   if (match === null) return void 0;
   const [whole, head = "", inner = ""] = match;
   const entries = splitEntries(inner);
-  const next = entries.findIndex((entry) => spread.localeCompare(entry) < 0);
+  const next = entries.findIndex(
+    (entry) => bareName(spread).localeCompare(bareName(entry)) < 0
+  );
   const updated = entries.toSpliced(
     next === -1 ? entries.length : next,
     0,
@@ -57857,6 +57860,7 @@ ${lines2}]`;
 };
 var HANDLERS_DECLARATION = /^(?:export\s+)?const handlers\b[\s\S]*?(?=^[^\s).>\]}]|(?![\s\S]))/mu;
 var DEFAULT_EXPORT_ARRAY = /^export default\s*\[[\s\S]*?(?=^[^\s).>\]}]|(?![\s\S]))/mu;
+var DEFAULT_EXPORT_HANDLERS = /^export\s+default\s+handlers\b(?!\s*[.([?])|^export\s*\{[^}]*\bhandlers\s+as\s+default\b/mu;
 var handlerImportNames = (code, name) => [
   ...code.matchAll(
     new RegExp(
@@ -57867,7 +57871,12 @@ var handlerImportNames = (code, name) => [
 ].flatMap(([, defaultName, alias]) => defaultName ?? alias ?? []);
 var isRegistered = (source, name) => {
   const code = withoutComments2(source);
-  const declaration = HANDLERS_DECLARATION.exec(code)?.[0] ?? DEFAULT_EXPORT_ARRAY.exec(code)?.[0] ?? "";
+  const handlersDeclaration = HANDLERS_DECLARATION.exec(code)?.[0];
+  const defaultArray = DEFAULT_EXPORT_ARRAY.exec(code)?.[0] ?? "";
+  if (handlersDeclaration !== void 0 && !DEFAULT_EXPORT_HANDLERS.test(code) && !/\.\.\.handlers(?![\w$.([])/u.test(defaultArray)) {
+    return false;
+  }
+  const declaration = handlersDeclaration ?? defaultArray;
   return handlerImportNames(code, name).some(
     (importName) => new RegExp(
       String.raw`\.\.\.${escapeRegExp(importName)}(?![\w$])`,
@@ -57876,7 +57885,14 @@ var isRegistered = (source, name) => {
   );
 };
 var isNameTaken = (source, name) => new RegExp(
-  String.raw`^import\s[^'"]*\b${name}\b[^'"]*['"]|\b(?:const|let|var|function)\s+${name}\b`,
+  [
+    String.raw`^import\s[^'"]*\b${name}\b[^'"]*['"]`,
+    String.raw`\b(?:const|let|var|function|class)\s+${name}\b`,
+    // A destructuring pattern; `name:` is a property key, not a binding.
+    String.raw`\b(?:const|let|var)\s*[{[](?:[^;=]|=[^;,{}[\]]*,)*?(?<![\w$])${name}(?![\w$])(?!\s*:)`,
+    // A later name in a multi-name declaration.
+    String.raw`\b(?:const|let|var)\s[^;]*?,\s*${name}\s*(?:;|=(?![=>]))`
+  ].join("|"),
   "mu"
 ).test(source);
 var unconfirmedError = (name, cause, registration) => {

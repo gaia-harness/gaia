@@ -46,7 +46,7 @@ test('a skeleton wrapper around a control is not counted', async () => {
         <Button>Save</Button>
       </div>
       <div className="flex flex-col">
-        <div className="skeleton flex w-fit flex-col rounded-md">
+        <div className="skeleton flex flex-col rounded-lg">
           <Button className="invisible">Save</Button>
         </div>
       </div>
