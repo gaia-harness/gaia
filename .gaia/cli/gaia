@@ -44548,7 +44548,7 @@ var ASK_USER_QUESTION_RULES = [
     category: "authoring",
     check: (context) => instructionFiles(context).flatMap(
       (file2) => classify(file2).freeText.flatMap(
-        ({ block: block3, hasFallback }) => hasFallback ? [] : [
+        ({ block: block3, hasFallback: hasFallback2 }) => hasFallback2 ? [] : [
           {
             file: file2.path,
             line: block3.line,
@@ -56457,6 +56457,14 @@ var element = (depth, open2, child) => {
     `${pad}${close}`
   ]);
 };
+var barElement = (depth, open2, child) => {
+  const pad = indent(depth);
+  return [
+    block2(`${pad}${open2}`),
+    element(depth + 2, '<span className="skeleton">', child),
+    block2(`${pad}${closingTag(open2)}`)
+  ].join("");
+};
 var textHelpers = (i18n) => ({
   attribute: (key, literal2) => i18n ? `{t('${key}')}` : `"${literal2}"`,
   child: (key, literal2) => i18n ? `{t('${key}')}` : literal2
@@ -56550,6 +56558,29 @@ var detailMarkup = (context, text) => {
     ) + element(10, "<dd>", detailValue(item, field2))
   );
   return `${block2('        <dl className="flex flex-col gap-1">')}${rows.join("")}${block2("        </dl>")}`;
+};
+var SKELETON_ROW_COUNT = 3;
+var skeletonMarkup = (context) => {
+  const { i18n } = context.flags;
+  const depth = i18n ? 8 : 6;
+  const pad = indent(depth);
+  const text = textHelpers(i18n);
+  const placeholder = "{PLACEHOLDER_TEXT}";
+  const [tag, gap] = isList(context) ? ["ul", "gap-2"] : ["dl", "gap-1"];
+  const rows = isList(context) ? Array.from(
+    { length: SKELETON_ROW_COUNT },
+    () => barElement(depth + 2, "<li>", placeholder)
+  ) : context.binding.inputFields.map(
+    (field2) => barElement(
+      depth + 2,
+      '<dt className="font-semibold">',
+      text.child(`fields.${field2.name}`, fieldLabel(field2))
+    ) + barElement(depth + 2, "<dd>", placeholder)
+  );
+  return block2(
+    `${pad}<${tag} aria-hidden={true} className="flex flex-col ${gap}" inert={true}>`,
+    `${rows.join("")}${pad}</${tag}>`
+  );
 };
 var formImportLines = (context, hasBoolean) => {
   const { derived: derived2, inputFields } = context.binding;
@@ -56658,12 +56689,13 @@ var SAMPLE_BUILDERS = {
 };
 var sample = (field2, phase) => SAMPLE_BUILDERS[field2.kind](field2, phase === "record");
 var idSample = (field2) => field2.kind === "number" ? plainSample(1) : textSample("1");
+var hasFallback = (context) => context.flags.data !== "server";
 var routeExportNames = (context) => {
   const { action, data } = context.flags;
   const { action: actionName, loader: loaderName } = dataExportNames(data);
   return sortNames([
     loaderName,
-    ...data === "server" ? [] : ["HydrateFallback"],
+    ...hasFallback(context) ? ["HydrateFallback"] : [],
     ...action ? [actionName] : []
   ]);
 };
@@ -56756,6 +56788,7 @@ var storyImportLines = (context) => {
     "import {http, HttpResponse} from 'msw/http';",
     "import {expect} from 'storybook/test';",
     "import {url} from 'test/mocks/url';",
+    ...hasFallback(context) ? ["import {layoutOf} from 'test/same-layout';"] : [],
     "import stubs from 'test/stubs';",
     "import preview from '#.storybook/preview';",
     "import Layout from '~/components/layout';",
@@ -56776,6 +56809,7 @@ var buildDataStoryVars = (context) => {
     fillSteps: inputFields.map((field2) => fillStep(field2)).join(""),
     handlerLines: handlerLines(context),
     hasAction: context.flags.action,
+    hasFallback: hasFallback(context),
     importLines: storyImportLines(context),
     initialEntry: list ? "" : `/${context.slug}/${idSample(idField).text}`,
     isDetail: !list,
@@ -57043,7 +57077,10 @@ var emitDataRouteFiles = (args) => {
         {
           absPath: path138.join(fallbackDir, "index.tsx"),
           template: "hydrate-fallback.tsx.tmpl",
-          vars: buildFallbackVars(context)
+          vars: {
+            ...buildFallbackVars(context),
+            skeletonMarkup: skeletonMarkup(context)
+          }
         },
         {
           absPath: path138.join(fallbackDir, "tests", "index.stories.tsx"),

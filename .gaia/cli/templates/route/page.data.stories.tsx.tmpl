@@ -51,4 +51,26 @@ Default.test('{{submitTestName}}', async ({canvas, userEvent}) => {
     await canvas.findByText('Navigated to /{{routeSlug}}')
   ).toBeInTheDocument();
   await expect(submittedBody).toMatchObject({{expectedBody}});
-});{{/hasAction}}
+});{{/hasAction}}{{#hasFallback}}
+
+// The loaded page above its fallback, so changing the page without its fallback
+// fails the test below.
+export const MatchesFallback = meta.story({
+  render: () => (
+    <>
+      <{{pageName}} />
+      <HydrateFallback />
+    </>
+  ),
+});
+
+MatchesFallback.test('the fallback has the page layout', async ({canvas}) => {
+  const main = await canvas.findByRole('main');
+{{#isList}}  // One row, because the number of rows is unknown until they load.
+  const [row, placeholderRow] = main.querySelectorAll('li');
+
+  await expect(layoutOf(placeholderRow)[0]).toBe(layoutOf(row)[0]);
+{{/isList}}{{#isDetail}}  const [content, skeleton] = main.querySelectorAll('dl');
+
+  await expect(layoutOf(skeleton)).toEqual(layoutOf(content));
+{{/isDetail}}});{{/hasFallback}}

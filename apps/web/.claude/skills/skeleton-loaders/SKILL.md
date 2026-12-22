@@ -5,104 +5,41 @@ description: Builds skeleton loading states that are pixel-perfect matches of re
 
 # Skeleton Loaders
 
-Contents: Transparent Text Technique; 200ms Delay Pattern; Accessibility.
+A skeleton takes exactly the space the real content will take, so nothing moves when the content arrives. Build it from the real component's own elements and layout classes, never from boxes with guessed `h-*` and `w-*` values.
 
-## Transparent Text Technique
+## Build it
 
-Use real HTML elements (`<p>`, `<span>`, `<h2>`, `<button>`) with the same font classes as the real component, plus shimmer + transparency classes. This makes skeletons inherit exact line-height, font-size, and weight, producing pixel-perfect dimensions without hardcoded `h-*`/`w-*` values.
+Copy the real component's markup into `<name>-skeleton/index.tsx` in its folder, then replace what loads. The `skeleton` utility (`app/styles/tailwind.css`) draws the bar, waits 200ms before showing so a fast load never flashes, and stops moving under reduced motion. The skeleton holds its space from the first render, so never delay it with state or return `null` first.
 
-### Define the shimmer animation once
-
-`animate-shimmer` is not a built-in Tailwind utility. If `app/styles/tailwind.css` has no `--animate-shimmer`, add the token and its keyframes inside the existing `@theme` block before using the class (otherwise `better-tailwindcss/no-unknown-classes` fails lint):
-
-```css
-@theme {
-  --animate-shimmer: shimmer 2s linear infinite;
-  /* The gradient is 200% wide (bg-size-[200%_100%]); moving background-position from 100% to -100% shifts it one full tile, so the sweep loops seamlessly. */
-  @keyframes shimmer {
-    from {
-      background-position: 100% 0;
-    }
-    to {
-      background-position: -100% 0;
-    }
-  }
-}
-```
-
-### Shimmer class constant
-
-Define a shared class string at the top of the skeleton component:
+- **Text**: keep the element and its font classes, and put `skeleton` on a `<span>` inside it. On the element itself the bar fills the whole container, and wrapped text becomes one block instead of one bar per line.
+  - Static text uses the real `t()` value.
+  - Dynamic text uses a constant placeholder that wraps onto as many lines as a typical value.
+- **Avatars, images and icons**: an empty `div` with the real size classes plus `skeleton`.
+- **Controls** (`Button`, `Input`): wrap the real control, with `className="invisible"`, in a `div` with `skeleton` and the control's radius.
 
 ```tsx
-const shimmer =
-  'animate-shimmer rounded-sm bg-linear-to-r from-muted via-accent to-muted bg-size-[200%_100%] text-transparent select-none';
-```
+const NAME = 'Placeholder';
 
-### Text elements
-
-Copy the real component's element type and font classes, add `shimmer`. How you fill the text depends on whether the real text is static or dynamic:
-
-- **Static, translatable text** (labels, headings, button text): use the real component's `t()` value, so the skeleton width matches the revealed text exactly.
-- **Dynamic runtime values** (`{data.name}`, API content): you cannot know the real value, so use hardcoded placeholder text of similar character count to approximate its width.
-
-```tsx
-import {cn} from 'cn';
-
-// Real component
-<h2 className="text-lg font-bold text-foreground">{t('profile.heading')}</h2>   // static
-<p className="truncate text-sm font-semibold text-foreground">{data.name}</p>   // dynamic
-<p className="text-xs text-muted-foreground">{data.value}</p>                     // dynamic
-
-// Skeleton
-<h2 className={cn('text-lg font-bold', shimmer)}>{t('profile.heading')}</h2>  // same t(), exact width
-<p className={cn('truncate text-sm font-semibold', shimmer)}>Name</p>         // approximate
-<p className={cn('text-xs', shimmer)}>Example value</p>                        // approximate
-```
-
-### Non-text elements (images, icons, avatars)
-
-Keep as empty divs with the shimmer class, no text needed:
-
-```tsx
-<div className={cn('size-14 shrink-0', shimmer)} />
-```
-
-### Interactive elements (buttons)
-
-Use the real element type with `tabIndex={-1}` to prevent focus. Button labels are static text, so use the real `t()` value (exact width on reveal):
-
-```tsx
-<button
-  className={cn('w-full py-2 text-xs font-medium', shimmer)}
-  tabIndex={-1}
-  type="button"
->
-  {t('common.submit')}
-</button>
-```
-
-## 200ms Delay Pattern
-
-Avoid skeleton flash on fast loads. Show stale/empty content for 200ms before revealing the skeleton:
-
-```tsx
-const [showSkeleton, setShowSkeleton] = useState(false);
-
-// Valid Effect: synchronizing component state with a timer (external system).
-// The cleanup prevents a state update after unmount.
-useEffect(() => {
-  const timer = setTimeout(() => setShowSkeleton(true), 200);
-  return () => clearTimeout(timer);
-}, []);
-
-if (!showSkeleton) return null; // or return stale content
-return <MySkeleton />;
+<h2 className="text-lg font-bold">
+  <span className="skeleton">{NAME}</span>
+</h2>
+<div className="skeleton size-14 shrink-0 rounded-full" />
 ```
 
 ## Accessibility
 
-Skeleton text is transparent, but screen readers still announce it (placeholder text and any `t()` labels). Hide the skeleton from assistive tech and announce loading instead:
+Set `aria-hidden={true}` and `inert={true}` on the skeleton's root. The region that receives the content carries `aria-busy={true}` while loading, or a visually hidden `role="status"` message.
 
-- Put `aria-hidden` on the skeleton's root element.
-- Mark the region that will receive the content with `aria-busy="true"` while loading, or render a visually-hidden `role="status"` "Loading" message so screen-reader users know content is on the way.
+## Prove it matches
+
+The skeleton's story renders the real component, with typical data, beside the skeleton at the same width, and a `.test()` compares them:
+
+```tsx
+MatchesContent.test('has the layout of the real card', async ({canvasElement}) => {
+  const [content, skeleton] = canvasElement.querySelectorAll('section');
+
+  await expect(layoutOf(skeleton)).toEqual(layoutOf(content));
+});
+```
+
+`layoutOf` (`test/same-layout.ts`) lists each element's position and height, so changing the component without its skeleton fails. It does not compare widths, because dynamic text differs.

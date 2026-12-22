@@ -53,7 +53,8 @@ export default definePreview({
   ],
   parameters: {
     a11y,
-    chromatic: {modes: allModes},
+    // A looping animation would otherwise differ from one build to the next.
+    chromatic: {modes: allModes, prefersReducedMotion: 'reduce'},
     controls: {
       expanded: false,
       matchers: {

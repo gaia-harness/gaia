@@ -33,6 +33,17 @@ const element = (depth: number, open: string, child: string): string => {
   ]);
 };
 
+/** `open` around a `skeleton` bar over `child`. */
+const barElement = (depth: number, open: string, child: string): string => {
+  const pad = indent(depth);
+
+  return [
+    block(`${pad}${open}`),
+    element(depth + 2, '<span className="skeleton">', child),
+    block(`${pad}${closingTag(open)}`),
+  ].join('');
+};
+
 type TextHelpers = {
   /** A JSX attribute value: `{t('key')}` or `"literal"`. */
   attribute: (key: string, literal: string) => string;
@@ -154,6 +165,40 @@ const detailMarkup = (context: DataRouteContext, text: TextHelpers): string => {
   );
 
   return `${block('        <dl className="flex flex-col gap-1">')}${rows.join('')}${block('        </dl>')}`;
+};
+
+const SKELETON_ROW_COUNT = 3;
+
+/**
+ * The hydrate fallback's stand-in for `dataMarkup`, at the depth its template
+ * places it. A list row stands in as its text alone, because the row's link has
+ * no target until the data loads.
+ */
+export const skeletonMarkup = (context: DataRouteContext): string => {
+  const {i18n} = context.flags;
+  const depth = i18n ? 8 : 6;
+  const pad = indent(depth);
+  const text = textHelpers(i18n);
+  const placeholder = '{PLACEHOLDER_TEXT}';
+  const [tag, gap] = isList(context) ? ['ul', 'gap-2'] : ['dl', 'gap-1'];
+  const rows =
+    isList(context) ?
+      Array.from({length: SKELETON_ROW_COUNT}, () =>
+        barElement(depth + 2, '<li>', placeholder)
+      )
+    : context.binding.inputFields.map(
+        (field) =>
+          barElement(
+            depth + 2,
+            '<dt className="font-semibold">',
+            text.child(`fields.${field.name}`, fieldLabel(field))
+          ) + barElement(depth + 2, '<dd>', placeholder)
+      );
+
+  return block(
+    `${pad}<${tag} aria-hidden={true} className="flex flex-col ${gap}" inert={true}>`,
+    `${rows.join('')}${pad}</${tag}>`
+  );
 };
 
 const formImportLines = (

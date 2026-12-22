@@ -200,6 +200,26 @@ describe.each(CASES)('scaffold route --data: $data $shape', (dataCase) => {
 
       expect(csf4Violations(story)).toEqual([]);
     });
+
+    test("the hydrate fallback mirrors the page's data and the page story compares them", () => {
+      const pageDir = pageDirOf(sandbox.root, dataCase);
+      const fallback = read(pageDir, 'hydrate-fallback', 'index.tsx');
+      const isList = dataCase.shape === 'list';
+
+      expect(fallback).toContain(
+        isList ?
+          '<ul aria-hidden={true} className="flex flex-col gap-2" inert={true}>'
+        : '<dt className="font-semibold">\n          <span className="skeleton">Display name</span>'
+      );
+      expect(fallback).toContain(
+        '<span className="skeleton">{PLACEHOLDER_TEXT}</span>'
+      );
+      expect(read(pageDir, 'tests', 'page.stories.tsx')).toContain(
+        isList ?
+          'expect(layoutOf(placeholderRow)[0]).toBe(layoutOf(row)[0])'
+        : 'expect(layoutOf(skeleton)).toEqual(layoutOf(content))'
+      );
+    });
   }
 
   test('the page story serves MSW data and checks the wire body', () => {

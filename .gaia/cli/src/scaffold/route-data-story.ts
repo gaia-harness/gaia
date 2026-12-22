@@ -60,13 +60,16 @@ const sample = (field: ServiceField, phase: 'record' | 'submitted'): Sample =>
 const idSample = (field: ServiceField): Sample =>
   field.kind === 'number' ? plainSample(1) : textSample('1');
 
+const hasFallback = (context: DataRouteContext): boolean =>
+  context.flags.data !== 'server';
+
 const routeExportNames = (context: DataRouteContext): string[] => {
   const {action, data} = context.flags;
   const {action: actionName, loader: loaderName} = dataExportNames(data);
 
   return sortNames([
     loaderName,
-    ...(data === 'server' ? [] : ['HydrateFallback']),
+    ...(hasFallback(context) ? ['HydrateFallback'] : []),
     ...(action ? [actionName] : []),
   ]);
 };
@@ -180,6 +183,9 @@ const storyImportLines = (context: DataRouteContext): string => {
     "import {http, HttpResponse} from 'msw/http';",
     "import {expect} from 'storybook/test';",
     "import {url} from 'test/mocks/url';",
+    ...(hasFallback(context) ?
+      ["import {layoutOf} from 'test/same-layout';"]
+    : []),
     "import stubs from 'test/stubs';",
     "import preview from '#.storybook/preview';",
     "import Layout from '~/components/layout';",
@@ -203,6 +209,7 @@ export const buildDataStoryVars = (context: DataRouteContext): TemplateVars => {
     fillSteps: inputFields.map((field) => fillStep(field)).join(''),
     handlerLines: handlerLines(context),
     hasAction: context.flags.action,
+    hasFallback: hasFallback(context),
     importLines: storyImportLines(context),
     initialEntry: list ? '' : `/${context.slug}/${idSample(idField).text}`,
     isDetail: !list,

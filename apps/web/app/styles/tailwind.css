@@ -109,6 +109,49 @@
   }
 }
 
+@utility skeleton {
+  --skeleton-base: color-mix(in oklab, var(--muted), var(--foreground) 8%);
+
+  user-select: none;
+
+  border-radius: var(--radius-sm);
+
+  color: transparent;
+
+  background: linear-gradient(
+      to right,
+      var(--skeleton-base),
+      var(--muted),
+      var(--skeleton-base)
+    )
+    0 0 / 200% 100%;
+  box-decoration-break: clone;
+
+  animation:
+    skeleton-appear 150ms 200ms backwards,
+    skeleton-sweep 2s linear infinite;
+
+  @variant motion-reduce {
+    animation: skeleton-appear 1ms 200ms backwards;
+  }
+}
+
+@keyframes skeleton-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes skeleton-sweep {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: -100% 0;
+  }
+}
+
 @media (hover: none) and (pointer: coarse) {
   .mobile-scroll-box {
     -webkit-overflow-scrolling: touch;
