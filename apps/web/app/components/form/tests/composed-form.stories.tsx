@@ -1,5 +1,6 @@
 import type {ComponentProps} from 'react';
 import {parseWithZod} from '@conform-to/zod/v4';
+import i18next from 'i18next';
 import {expect, fn, waitFor, within} from 'storybook/test';
 import stubs from 'test/stubs';
 import preview from '#.storybook/preview';
@@ -74,7 +75,7 @@ const isDisabled = (control: HTMLElement) =>
 Disabled.test('disables every control', async ({canvas}) => {
   const controls = [
     ...canvas.getAllByRole('textbox'),
-    canvas.getByLabelText(/password/i),
+    canvas.getByLabelText(i18next.t('password')),
     canvas.getByRole('combobox'),
     ...canvas.getAllByRole('checkbox'),
     ...canvas.getAllByRole('radio'),
@@ -89,7 +90,9 @@ const getColorCheckboxes = (canvasElement: HTMLElement): HTMLElement[] =>
 
 export const EmptySubmit = meta.story({
   play: async ({canvas, userEvent}) => {
-    await userEvent.click(canvas.getByRole('button', {name: 'Submit'}));
+    await userEvent.click(
+      canvas.getByRole('button', {name: i18next.t('form.submit')})
+    );
   },
 });
 
@@ -97,7 +100,7 @@ EmptySubmit.test(
   'marks every invalid control, ties it to its error and names the groups',
   async ({canvas, canvasElement}) => {
     const invalidControls = [
-      canvas.getByRole('textbox', {name: 'Name'}),
+      canvas.getByRole('textbox', {name: i18next.t('name')}),
       ...getColorCheckboxes(canvasElement),
       canvas.getByRole('radiogroup', {name: 'Size'}),
     ];
@@ -115,7 +118,9 @@ EmptySubmit.test(
       await expect(describedBy.some((id) => alertIds.includes(id))).toBe(true);
     }
 
-    await expect(canvas.getByRole('textbox', {name: 'Name'})).toBeRequired();
+    await expect(
+      canvas.getByRole('textbox', {name: i18next.t('name')})
+    ).toBeRequired();
     await expect(canvas.getByRole('radiogroup', {name: 'Size'})).toBeRequired();
 
     for (const checkbox of getColorCheckboxes(canvasElement)) {
@@ -214,7 +219,7 @@ Default.test(
     await userEvent.click(canvas.getByText('Blue'));
     await userEvent.click(canvas.getByText('Medium'));
     await userEvent.type(
-      canvas.getByRole('textbox', {name: 'Name'}),
+      canvas.getByRole('textbox', {name: i18next.t('name')}),
       'Ada{Enter}'
     );
 
@@ -238,7 +243,7 @@ Default.test(
       'Grace'
     );
     await userEvent.type(
-      canvas.getByRole('textbox', {name: 'Name'}),
+      canvas.getByRole('textbox', {name: i18next.t('name')}),
       'Ada{Enter}'
     );
 
@@ -271,12 +276,18 @@ export const FilledSubmit = meta.story({
       }),
   },
   play: async ({canvas, userEvent}) => {
-    await userEvent.type(canvas.getByRole('textbox', {name: 'Name'}), 'Ada');
     await userEvent.type(
-      canvas.getByRole('textbox', {name: 'Email'}),
+      canvas.getByRole('textbox', {name: i18next.t('name')}),
+      'Ada'
+    );
+    await userEvent.type(
+      canvas.getByRole('textbox', {name: i18next.t('email')}),
       'ada@example.com'
     );
-    await userEvent.type(canvas.getByLabelText('Password'), 'Secret123!');
+    await userEvent.type(
+      canvas.getByLabelText(i18next.t('password')),
+      'Secret123!'
+    );
     await userEvent.type(canvas.getByRole('textbox', {name: 'Bio'}), 'Hello');
     await userEvent.selectOptions(
       canvas.getByRole('combobox', {name: 'Country'}),
@@ -291,15 +302,17 @@ export const FilledSubmit = meta.story({
       await canvas.findByRole('textbox', {name: 'Guest 1'}),
       'Grace'
     );
-    await userEvent.click(canvas.getByRole('button', {name: 'Submit'}));
+    await userEvent.click(
+      canvas.getByRole('button', {name: i18next.t('form.submit')})
+    );
 
     // The action is held, so the pending render is observable before the action
     // settles; release it only after that render committed, then wait for the
     // button to settle back to Submit.
-    await canvas.findByRole('button', {name: /Please wait/});
+    await canvas.findByRole('button', {name: i18next.t('form.submitting')});
     releaseAction?.();
     await waitForSettledOpacity(
-      await canvas.findByRole('button', {name: 'Submit'}),
+      await canvas.findByRole('button', {name: i18next.t('form.submit')}),
       '1'
     );
   },
@@ -325,13 +338,18 @@ FilledSubmit.test('posts every filled entry', async ({args}) => {
 export const ServerError = meta.story({
   args: {serverEmailError: 'That email is already taken'},
   play: async ({canvas, userEvent}) => {
-    await userEvent.type(canvas.getByRole('textbox', {name: 'Name'}), 'Ada');
+    await userEvent.type(
+      canvas.getByRole('textbox', {name: i18next.t('name')}),
+      'Ada'
+    );
     await userEvent.click(canvas.getByText('Blue'));
     await userEvent.click(canvas.getByText('Medium'));
-    await userEvent.click(canvas.getByRole('button', {name: 'Submit'}));
+    await userEvent.click(
+      canvas.getByRole('button', {name: i18next.t('form.submit')})
+    );
     await canvas.findByRole('alert');
     await waitForSettledOpacity(
-      await canvas.findByRole('button', {name: 'Submit'}),
+      await canvas.findByRole('button', {name: i18next.t('form.submit')}),
       '1'
     );
   },
@@ -341,7 +359,7 @@ ServerError.test(
   'shows an error only the server knows on its field',
   async ({canvas}) => {
     await expect(
-      canvas.getByRole('textbox', {name: 'Email'})
+      canvas.getByRole('textbox', {name: i18next.t('email')})
     ).toHaveAccessibleDescription('That email is already taken');
   }
 );
@@ -349,12 +367,19 @@ ServerError.test(
 export const SubmittingState = meta.story({
   args: {isActionHeld: true},
   play: async ({canvas, userEvent}) => {
-    await userEvent.type(canvas.getByRole('textbox', {name: 'Name'}), 'Ada');
+    await userEvent.type(
+      canvas.getByRole('textbox', {name: i18next.t('name')}),
+      'Ada'
+    );
     await userEvent.click(canvas.getByText('Blue'));
     await userEvent.click(canvas.getByText('Medium'));
-    await userEvent.click(canvas.getByRole('button', {name: 'Submit'}));
+    await userEvent.click(
+      canvas.getByRole('button', {name: i18next.t('form.submit')})
+    );
 
-    const button = await canvas.findByRole('button', {name: /Please wait/});
+    const button = await canvas.findByRole('button', {
+      name: i18next.t('form.submitting'),
+    });
 
     await waitForSettledOpacity(button, '0.5');
   },
@@ -363,7 +388,9 @@ export const SubmittingState = meta.story({
 SubmittingState.test(
   'disables the pending submit button and hides the spinner status',
   async ({canvas}) => {
-    const button = await canvas.findByRole('button', {name: /Please wait/});
+    const button = await canvas.findByRole('button', {
+      name: i18next.t('form.submitting'),
+    });
 
     await expect(button).toBeDisabled();
     await expect(canvas.getByRole('status', {hidden: true})).toHaveAttribute(

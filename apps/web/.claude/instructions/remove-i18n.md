@@ -26,9 +26,9 @@ grep -rln "useTranslation\|i18next" apps/web/app apps/web/test
 For every match in `apps/web/app/` (excluding `apps/web/app/i18n.ts`, `apps/web/app/middleware/i18next.ts`, `apps/web/app/types/i18n/`, `apps/web/app/languages/`, `apps/web/app/sessions.server/language.ts`, `apps/web/app/routes/actions.set-language.ts`, `apps/web/app/components/language-select/`, which Section C deletes, and the files Section B edits, listed at the end of this section):
 
 1. Open the file.
-2. Delete the import line: `import {useTranslation} from 'react-i18next';`
+2. Delete the import line: `import {useTranslation} from 'react-i18next';`. In a story, also delete `import i18next from 'i18next';`.
 3. Delete the destructure: `const {t} = useTranslation();` (or `useTranslation('namespace')`).
-4. Replace every `t('key')` and `t('key', {…})` call with the literal English string from `apps/web/app/languages/en/`. A value that is an i18next nesting reference such as `$t(common:meta.siteName)` is resolved to the string it names (here `meta.siteName` in `common.ts`) before inlining, never copied verbatim. A `keyPrefix` passed to `useTranslation` or an `ns` option passed to `t` is part of the lookup: `t('validation.required', {ns: 'errors'})` reads `validation.required` in `errors.ts`.
+4. Replace every `t('key')` and `t('key', {…})` call with the literal English string from `apps/web/app/languages/en/`. A value that is an i18next nesting reference such as `$t(common:meta.siteName)` is resolved to the string it names (here `meta.siteName` in `common.ts`) before inlining, never copied verbatim. A `keyPrefix` passed to `useTranslation` or an `ns` option passed to `t` is part of the lookup: `t('validation.required', {ns: 'errors'})` reads `validation.required` in `errors.ts`. An `i18next.t('key')` call in a story's test becomes the English string too.
 5. If the file used `<Trans>` from `react-i18next`, replace the JSX with the literal English markup.
 6. A call with a dynamic key, such as `t(LABEL_KEYS[mode])` in `apps/web/app/components/theme-switch/index.tsx`, has no single string. Replace each key in the map with its English string, rename the map for what it now holds (`LABELS`), and read it directly: `LABELS[mode]`.
 
@@ -51,6 +51,7 @@ After unwrapping all source files, re-run the discovery grep. This section is do
 - `apps/web/app/entry.server.tsx`
 - `apps/web/app/components/errors/root-error-boundary/index.tsx`
 - `apps/web/app/components/form/conform-field-error/index.tsx`
+- `apps/web/app/pages/index/tests/page.stories.tsx`
 - `apps/web/app/routes/_public._index.tsx`
 - `apps/web/test/root-toast.server.test.ts`
 
@@ -283,13 +284,15 @@ grep -rnE "~/(languages|i18n|middleware/i18next|sessions\.server/language)\b" ap
 Edit every match until the grep prints only files Section C deletes:
 
 - `apps/web/app/routes/_public._index.tsx`: delete the loader, which only translates the title and description, the `useLoaderData` call, and the `useLoaderData`, `getInstance` and `Route` imports, then write both strings into the `<title>` and `<meta>` elements.
-- `apps/web/app/pages/index/tests/page.stories.tsx`: delete both language imports and the language-select check with its comments (`languageSelect`, `languageCount` and the `if`/`else`), and replace each `common.*` reference with the string it names.
+- `apps/web/app/pages/index/tests/page.stories.tsx`: delete the language import and the language-select check with its comments (`languageSelect`, `languageCount` and the `if`/`else`), and replace each `i18next.t(...)` call with the string it names.
 - `apps/web/test/root-toast.server.test.ts`: delete the `i18nextMiddleware` import and call `loader(args)` directly, so `runRootLoader` ends with `return loader(args);`.
 - Any other test: delete it when it tests only the i18n setup, otherwise replace what it imports with the literal it names.
 
 ---
 
 ## Section C, Delete files
+
+First note the values of `meta.siteName`, `theme.enableDarkMode`, `theme.enableLightMode` and `theme.useSystemTheme` in `apps/web/app/languages/en/common.ts`: D3 needs them, and this section deletes the file.
 
 ```bash
 rm -rf \
@@ -367,11 +370,13 @@ grep -rln "getLanguage" apps/web/app apps/web/test
 
 For each caller, drop the import and replace any usage with the literal `'en'`.
 
-### D3. `apps/web/.playwright/e2e/route-status.spec.ts` and `apps/web/app/action-paths.ts`
+### D3. `apps/web/.playwright/e2e/route-status.spec.ts`, `apps/web/.playwright/e2e/home-a11y.spec.ts` and `apps/web/app/action-paths.ts`
 
-Delete both set-language tests (`'set-language action redirects and sets the language cookie'` and `'set-language action refuses a redirect target on another host'`, the two that POST to `ACTION_PATHS.setLanguage`) from `apps/web/.playwright/e2e/route-status.spec.ts`, leaving the page-status test. Delete the `ACTION_PATHS` import, which only those two used.
+Delete both set-language tests (`'set-language action redirects and sets the language cookie'` and `'set-language action refuses a redirect target on another host'`, the two that POST to `ACTION_PATHS.setLanguage`) from `apps/web/.playwright/e2e/route-status.spec.ts`, leaving the page-status test. Delete the `ACTION_PATHS` and `DEFAULT_LOCALE` imports, which only those two used.
 
-The page-status test imports `common` from `../../app/languages/en/common` for the expected `/` heading, and Section C deletes that module. Drop the import and replace `common.meta.siteName` in the `PAGES` entry with the resolved string from `meta.siteName` in `apps/web/app/languages/en/common.ts`.
+The page-status test imports `common` from `../../app/languages/en/common` for the expected `/` heading, and Section C deletes that module. Drop the import and replace `common.meta.siteName` in the `PAGES` entry with the value of `meta.siteName` noted in Section C.
+
+In `apps/web/.playwright/e2e/home-a11y.spec.ts`, delete the `DEFAULT_LOCALE` and `resources` imports and the `const {theme} = ...` line, and replace each `theme.*` reference with its value noted in Section C.
 
 Remove the `setLanguage` key from `ACTION_PATHS` in `apps/web/app/action-paths.ts`:
 

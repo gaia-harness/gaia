@@ -1,5 +1,6 @@
 import type {ComponentProps} from 'react';
 import {useTranslation} from 'react-i18next';
+import i18next from 'i18next';
 import {SearchIcon, SendIcon} from 'lucide-react';
 import {expect, userEvent} from 'storybook/test';
 import preview from '#.storybook/preview';
@@ -114,11 +115,11 @@ export const Disabled = meta.story({
 AddonInlineStart.test(
   'focuses the input when the addon is clicked',
   async ({canvas}) => {
-    const input = canvas.getByRole('textbox', {name: 'Email'});
+    const input = canvas.getByRole('textbox', {name: i18next.t('email')});
 
     await expect(input).not.toHaveFocus();
 
-    await userEvent.click(canvas.getByText('Email'));
+    await userEvent.click(canvas.getByText(i18next.t('email')));
 
     await expect(input).toHaveFocus();
   }
@@ -127,13 +128,13 @@ AddonInlineStart.test(
 ButtonXs.test(
   'keeps focus on the addon button when it is clicked',
   async ({canvas}) => {
-    const button = canvas.getByRole('button', {name: 'Submit'});
+    const button = canvas.getByRole('button', {name: i18next.t('form.submit')});
 
     await userEvent.click(button);
 
     await expect(button).toHaveFocus();
     await expect(
-      canvas.getByRole('textbox', {name: 'Email'})
+      canvas.getByRole('textbox', {name: i18next.t('email')})
     ).not.toHaveFocus();
   }
 );

@@ -1,3 +1,4 @@
+import i18next from 'i18next';
 import {expect, mocked, spyOn} from 'storybook/test';
 import preview from '#.storybook/preview';
 import ErrorStack from '..';
@@ -66,7 +67,9 @@ export const CopiesStack = meta.story({
 CopiesStack.test(
   'copies the stack when the button is clicked',
   async ({canvas, userEvent}) => {
-    await userEvent.click(canvas.getByRole('button', {name: /copy/i}));
+    await userEvent.click(
+      canvas.getByRole('button', {name: i18next.t('copyToClipboard')})
+    );
 
     await expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
       'boom stack'
@@ -77,7 +80,9 @@ CopiesStack.test(
 CopiesStack.test(
   'copies the stack when activated by keyboard',
   async ({canvas, userEvent}) => {
-    const button = canvas.getByRole('button', {name: /copy/i});
+    const button = canvas.getByRole('button', {
+      name: i18next.t('copyToClipboard'),
+    });
 
     await userEvent.tab();
     await expect(button).toHaveFocus();
@@ -97,13 +102,17 @@ CopiesStack.test(
       new Error('clipboard denied')
     );
 
-    await userEvent.click(canvas.getByRole('button', {name: /copy/i}));
+    await userEvent.click(
+      canvas.getByRole('button', {name: i18next.t('copyToClipboard')})
+    );
 
     // A surfaced rejection would fail the run as an unhandled error, and would
     // replace the control with an error boundary.
     await expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
       'boom stack'
     );
-    await expect(canvas.getByRole('button', {name: /copy/i})).toBeVisible();
+    await expect(
+      canvas.getByRole('button', {name: i18next.t('copyToClipboard')})
+    ).toBeVisible();
   }
 );

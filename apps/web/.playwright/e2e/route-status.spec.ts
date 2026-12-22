@@ -1,3 +1,4 @@
+import {DEFAULT_LOCALE} from '~/i18n';
 import {ACTION_PATHS} from '../../app/action-paths';
 import common from '../../app/languages/en/common';
 import {expect, test} from '../fixtures';
@@ -27,7 +28,7 @@ test('set-language action redirects and sets the language cookie', async ({
   request,
 }) => {
   const response = await request.post(ACTION_PATHS.setLanguage, {
-    form: {language: 'en', redirectUrl: '/'},
+    form: {language: DEFAULT_LOCALE, redirectUrl: '/'},
     maxRedirects: 0,
   });
   expect(response.status()).toBe(302);
@@ -39,7 +40,7 @@ test('set-language action refuses a redirect target on another host', async ({
   request,
 }) => {
   const response = await request.post(ACTION_PATHS.setLanguage, {
-    form: {language: 'en', redirectUrl: '//example.com'},
+    form: {language: DEFAULT_LOCALE, redirectUrl: '//example.com'},
     maxRedirects: 0,
   });
   expect(response.status()).toBe(400);
