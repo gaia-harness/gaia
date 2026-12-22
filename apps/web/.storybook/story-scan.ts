@@ -1,5 +1,7 @@
 /** How a story tells the scans what it renders, as its `storyScan` parameter. */
 export type StoryScan = {
+  /** The story shows an `aria-busy` region on purpose, so nothing waits for it to clear. */
+  rendersBusy?: boolean;
   rendersDocument?: boolean;
   /** The story renders nothing by design, so its content goes unchecked. */
   rendersNothing?: boolean;
@@ -46,10 +48,16 @@ export const hasRendered = (
   );
 };
 
+// A route's `HydrateFallback` has text of its own, so only its busy region tells
+// it from the loaded page. Kept out of `hasRendered`: a fallback still on screen
+// at the deadline is content to the dark project, not an empty story.
+const isPending = (canvas: Element, {rendersBusy}: StoryScan = {}): boolean =>
+  !rendersBusy && canvas.querySelector('[aria-busy="true"]') !== null;
+
 /**
  * Waits for the story's content. As the preview's `afterEach` it runs before
  * every addon's, so the accessibility scan never reads a page that is still
- * empty.
+ * empty or loading.
  */
 export const waitForContent = async ({
   abortSignal,
@@ -63,7 +71,8 @@ export const waitForContent = async ({
   const deadline = performance.now() + CONTENT_TIMEOUT;
 
   while (
-    !hasRendered(canvasElement, parameters.storyScan) &&
+    (!hasRendered(canvasElement, parameters.storyScan) ||
+      isPending(canvasElement, parameters.storyScan)) &&
     !abortSignal.aborted &&
     performance.now() < deadline
   ) {
