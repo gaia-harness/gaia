@@ -151,7 +151,7 @@ The merge runs once for the root `package.json` and once for each package regist
 A whole-file three-way merge of `package.json` is pure noise: every adopter rewrites `name` / `description` / `author` and resets `version` at init, and GAIA bumps its own `version` every release, so adopter, baseline, and latest all differ on every release. `package.json` is therefore merged at JSON-key granularity, acting only on the genuine upstream delta `B → L`.
 
 - **Adopter-owned keys**: every top-level key except the managed sections (`name`, `version`, `description`, `author`, `private`, `type`, `bin`, `sideEffects`, …) is left untouched. Identity drift is invisible.
-- **Managed sections**: the entries the merge acts on, listed in `.claude/skills/update-gaia/references/merge-execution.md` Step 7a.
+- **Managed sections**: the entries the merge acts on, listed by `.gaia/cli/gaia update merge-package --help`.
 
 Per managed entry key `k`, with `B`, `L` and `A` the baseline, latest and adopter values:
 
