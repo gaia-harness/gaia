@@ -61,8 +61,8 @@ The authoritative `finding_class` vocabulary (`HOLISTIC_FINDING_CLASSES`, `RULE_
 Because "any Critical" and "security-shaped content" are both security-class triggers, an out-of-scope **Critical** or a finding whose content reads as a security concern is security-class and routes through the visibility gate before any public filing. `gh repo view --json visibility` returns `PUBLIC | PRIVATE | INTERNAL`. A security-class finding files only when it answers exactly `PRIVATE` both times it is read, before the backend probe and again immediately before the first write (a repo can flip); any other answer diverts.
 
 - security-class on **PUBLIC or INTERNAL** → **divert**, never a public or internal issue:
-  - a local record at `.gaia/local/audit/security/<hash-of-the-dedup-key>.md` (gitignored) that never leaves the machine, plus a count only (no detail) in the filing's outcome. The record is written whatever the backend probe answers. Nothing of the finding's content leaves the machine and no issue is created for it, though a `gh label create` carrying only label names can run before a late divert; nothing is auto-drafted or auto-disclosed.
-- security-class on **confirmed PRIVATE** → file as a normal private `tech-debt` issue, fully dedupable and fixable.
+  - a local record at `.gaia/local/audit/security/<hash-of-the-dedup-key>.md` (gitignored) that never leaves the machine, plus a count only (no detail) in the filing's outcome. The record is written whatever the backend probe answers, and no `gh` write verb runs; nothing is auto-drafted or auto-disclosed.
+- security-class on **confirmed PRIVATE** → file as a normal private `tech-debt` issue, fully dedupable and fixable. A failed label re-read still diverts, after a `gh label create` that carries only label names.
 
 A security-class finding's detail never reaches a public or internal issue or a PR comment; a diverted finding contributes only to counts on those surfaces. A diverting finding whose class the filing check rejects still gets a fallback-class dedup key, which keeps the operator surface and any future dedup well-formed.
 

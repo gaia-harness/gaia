@@ -21,7 +21,7 @@ Each entry in `pages[]` provides `path`, `domain`, `title`, `type`, `status`, `t
 - `slug`, last path component of `path` without `.md`
 - `pr_number`, number, list of numbers, or null
 - `promoted_at`, ISO or null
-- `consolidation_ack`, list of slugs the user previously confirmed should coexist (skip-flags written by prior runs)
+- `consolidation_ack`, list of slugs the user previously confirmed should coexist, or `self` for a subject-orphan confirmed relevant (skip-flags written by prior runs)
 
 Treat a missing `status` as `active`. Pages with `status: superseded` or `status: archived` are excluded as the **newer** side of a comparison but remain visible as the **older** side (used to suppress already-handled findings).
 
