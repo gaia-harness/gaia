@@ -97,26 +97,6 @@ export const expectDarkTheme = async (page: Page): Promise<void> => {
   );
 };
 
-/**
- * Puts the page in dark mode before any page script runs: the media query
- * reports dark (components that follow the system theme read it, not the
- * class), and `dark` is added to `html`. The init script fires while the
- * document is still empty, so it also watches for `html` to appear.
- */
-export const forceDarkBeforeLoad = async (page: Page): Promise<void> => {
-  await page.emulateMedia({colorScheme: 'dark'});
-  await page.addInitScript(() => {
-    const addDarkClassToRootElement = () => {
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the document has no root element yet when the init script first runs
-      document.documentElement?.classList.add('dark');
-    };
-    addDarkClassToRootElement();
-    new MutationObserver(addDarkClassToRootElement).observe(document, {
-      childList: true,
-    });
-  });
-};
-
 /** Gets a page with no theme toggle into `theme` the way a returning visitor does: the theme cookie. */
 export const enterThemeByCookie = async ({
   baseURL,

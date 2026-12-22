@@ -6,7 +6,6 @@ import {fileURLToPath} from 'node:url';
 import {requireDevPorts} from '../dev-ports';
 import {isVisualStoryEntry} from './story-index';
 import type {Theme} from './theme';
-import {forceDarkBeforeLoad} from './theme';
 
 export type StoryEntry = {
   exportName: string;
@@ -131,14 +130,18 @@ export const loadStory = async (
   theme: Theme
 ): Promise<void> => {
   requireStorybookBuild();
-  if (theme === 'dark') await forceDarkBeforeLoad(page);
+  // A component that follows the system theme reads the media query, not the
+  // `theme` global.
+  await page.emulateMedia({colorScheme: theme});
   // React Router's route stub (stories that render a Document) asks for a
   // module path that exists only inside the stub; answer it empty so the
   // console-error guard still catches every other failed request.
   await page.route('**/build/stub-path-to-module.js', async (route) =>
     route.fulfill({body: '', contentType: 'text/javascript', status: 200})
   );
-  await page.goto(`${storybookUrl}/iframe.html?id=${id}&viewMode=story`);
+  await page.goto(
+    `${storybookUrl}/iframe.html?id=${id}&viewMode=story&globals=theme:${theme}`
+  );
 };
 
 /** Resolves with the render phase once the story and its play function end. */
