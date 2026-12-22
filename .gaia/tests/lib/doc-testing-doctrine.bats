@@ -9,7 +9,7 @@
 # the first on the next edit, and the two copies then disagree about what a
 # plan, executor or reviewer must do. This suite pins that ownership two ways:
 #
-#   - each pinned rule sentence (one load-bearing sentence per doctrine
+#   - each pinned rule sentence (at least one load-bearing sentence per doctrine
 #     section, plus the sentences of the conflict resolutions most likely to be
 #     restated) appears in its owning file and in no other tracked Markdown file
 #     under .claude/, apps/web/.claude/ or wiki/, and in none of the listed
@@ -32,8 +32,6 @@ setup() {
   DOCTRINE_REL='.claude/doctrine/testing.md'
   REACT_REL='.claude/doctrine/testing-react.md'
 
-  # One sentence per doctrine section, then one per rule that settles a
-  # conflict between sources.
   PINNED_SENTENCES=(
     'This file owns which test to write and at which layer.'
     'Never write a test for a corner case or an error path no stated requirement names.'
@@ -49,7 +47,7 @@ setup() {
     'exactly one case table holding every case, at the layer the layer rule picks. A test of that rule at another layer holds one case per outcome'
   )
 
-  # The same, for the web app's stack file.
+  # Pinned to the web app's stack file.
   REACT_PINNED_SENTENCES=(
     'A play function drives the UI into the state the snapshot shows and asserts nothing.'
     'Rendered HTML is a real-server check only when the HTML itself is the requirement.'
