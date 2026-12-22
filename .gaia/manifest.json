@@ -482,7 +482,6 @@
     "apps/web/.claude/rules/shadcn-ui.md": "owned",
     "apps/web/.claude/rules/state-pattern.md": "owned",
     "apps/web/.claude/rules/storybook.md": "owned",
-    "apps/web/.claude/rules/tailwind.md": "owned",
     "apps/web/.claude/settings.overlay.json": "shared",
     "apps/web/.claude/skills/a11y-fixes/SKILL.md": "owned",
     "apps/web/.claude/skills/eslint-fixes/SKILL.md": "owned",
@@ -509,7 +508,6 @@
     "apps/web/.claude/skills/react-code/references/translation-patterns.md": "owned",
     "apps/web/.claude/skills/react-code/SKILL.md": "owned",
     "apps/web/.claude/skills/skeleton-loaders/SKILL.md": "owned",
-    "apps/web/.claude/skills/tailwind/SKILL.md": "owned",
     "apps/web/.env.example": "owned",
     "apps/web/.gitignore": "owned",
     "apps/web/.lintstagedrc.json": "owned",
@@ -864,7 +862,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-22T11:37:41.242Z",
+  "generated": "2026-12-22T14:34:14.265Z",
   "regions": [],
   "version": "2.3.1"
 }
