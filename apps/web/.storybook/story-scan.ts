@@ -55,9 +55,9 @@ const isPending = (canvas: Element, {rendersBusy}: StoryScan = {}): boolean =>
   !rendersBusy && canvas.querySelector('[aria-busy="true"]') !== null;
 
 /**
- * Waits for the story's content. As the preview's `afterEach` it runs before
- * every addon's, so the accessibility scan never reads a page that is still
- * empty or loading.
+ * Waits up to `CONTENT_TIMEOUT` for the story's content. As the preview's
+ * `afterEach` it runs before every addon's, so the accessibility scan does not
+ * read a page that is still empty or loading within that bound.
  */
 export const waitForContent = async ({
   abortSignal,
