@@ -93,18 +93,30 @@ import {
   writeFileSync
 } from "node:fs";
 var temporaryPath = (filePath) => `${filePath}.tmp.${randomBytes(8).toString("hex")}`;
-var atomicWriteFileSync = (filePath, data, options) => {
-  const tmp = temporaryPath(filePath);
-  const replaced = options?.mode === void 0 ? statSync(filePath, { throwIfNoEntry: false }) : void 0;
-  const fd = openSync(tmp, "w", options?.mode ?? 420);
+var setModeWhereAllowed = (fd, mode) => {
   try {
-    if (replaced !== void 0) fchmodSync(fd, replaced.mode % 512);
+    fchmodSync(fd, mode);
+  } catch {
+  }
+};
+var writeDurably = (file2, data, { isReplacing, mode }) => {
+  const fd = openSync(file2, "w", mode);
+  try {
+    if (isReplacing) setModeWhereAllowed(fd, mode);
     writeFileSync(fd, data);
     fsyncSync(fd);
   } finally {
     closeSync(fd);
   }
+};
+var atomicWriteFileSync = (filePath, data, options) => {
+  const tmp = temporaryPath(filePath);
+  const replaced = options?.mode === void 0 ? statSync(filePath, { throwIfNoEntry: false }) : void 0;
   try {
+    writeDurably(tmp, data, {
+      isReplacing: replaced !== void 0,
+      mode: replaced === void 0 ? options?.mode ?? 420 : replaced.mode % 512
+    });
     renameSync(tmp, filePath);
   } catch (error62) {
     try {

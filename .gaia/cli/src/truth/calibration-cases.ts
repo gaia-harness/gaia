@@ -37,7 +37,7 @@ export type CaseName = (typeof CASES)[number];
 
 type OldCase = (typeof OLD_CASES)[number];
 
-/** The page with two statements known to be false today. */
+/** The page whose two known falses the calibration looks for, on a main that still holds them. */
 export const SHARDED_PAGE = 'wiki/decisions/Sharded CI Test Matrix.md';
 
 const CALIBRATION_SEED = 2740;

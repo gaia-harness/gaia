@@ -8,9 +8,9 @@ import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {continueFixer} from './fix-fixer.js';
 import {runSecurityTest} from './fix-security-run.js';
+import {siblingLine} from './fix-security-sibling.js';
 import type {FixSession, SecurityBehavior} from './fix-session.js';
 import {readJson, restoreFromTree, workingTreeId} from './fix-session.js';
-import {spelled} from './fix-siblings.js';
 import {verifyWithRetry} from './fix-verify.js';
 import type {Writer} from './fix-writer.js';
 import {callWriter, continueWriter, restartWriter} from './fix-writer.js';
@@ -189,34 +189,6 @@ const runWrittenTest = async (
   }
 
   holdOutRedTest(session, test, {preRed, snapshot});
-};
-
-/**
- * The line that lets the writer edit a story's forgery test. A sibling the
- * driver cannot find is left out, so the writer reports `cannot_write` rather
- * than dropping an assertion nothing else covers.
- */
-const siblingLine = (
-  {context}: FixSession,
-  {kind, sibling}: SecurityBehavior
-): string => {
-  if (kind !== 'forgery' || !sibling?.title) return '';
-
-  const file = spelled(context, sibling.file);
-
-  if (
-    path.isAbsolute(file) ||
-    file.startsWith('..') ||
-    file.includes('.stories.')
-  ) {
-    return '';
-  }
-
-  const text = context.effects.readFile(path.join(context.root, file));
-
-  return text?.includes(sibling.title) ?
-      `\nSibling: ${file} › ${sibling.title}`
-    : '';
 };
 
 const writeOne = async (

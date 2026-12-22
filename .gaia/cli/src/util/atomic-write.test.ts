@@ -1,8 +1,10 @@
 /* eslint-disable no-bitwise -- POSIX file modes are bitfields; `& 0o777`
    is the standard idiom for masking off the permission bits. */
-import {afterEach, beforeEach, describe, expect, test} from 'vitest';
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {
   chmodSync,
+  fchmodSync,
+  fsyncSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -14,6 +16,12 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {atomicWriteFileSync} from './atomic-write.js';
+
+vi.mock('node:fs', {spy: true});
+
+const failWith = (code: string) => (): never => {
+  throw Object.assign(new Error(code), {code});
+};
 
 describe('atomic-write', () => {
   let dir: string;
@@ -71,6 +79,31 @@ describe('atomic-write', () => {
       expect(statSync(target).mode & 0o777).toBe(mode);
     }
   );
+
+  test.each([0o755, 0o600, 0o666])(
+    'atomicWriteFileSync replaces a file of mode %o where chmod is refused, with a mode no looser',
+    (mode) => {
+      const target = path.join(dir, 'script.sh');
+      writeFileSync(target, 'old', 'utf8');
+      chmodSync(target, mode);
+      vi.mocked(fchmodSync).mockImplementationOnce(failWith('EPERM'));
+
+      atomicWriteFileSync(target, 'new');
+
+      expect(readFileSync(target, 'utf8')).toBe('new');
+      expect(statSync(target).mode & 0o777 & ~mode).toBe(0);
+    }
+  );
+
+  test('atomicWriteFileSync removes the temp file when the write fails', () => {
+    const target = path.join(dir, 'out.txt');
+    writeFileSync(target, 'old', 'utf8');
+    vi.mocked(fsyncSync).mockImplementationOnce(failWith('ENOSPC'));
+
+    expect(() => atomicWriteFileSync(target, 'new')).toThrow(/ENOSPC/);
+    expect(readdirSync(dir)).toEqual(['out.txt']);
+    expect(readFileSync(target, 'utf8')).toBe('old');
+  });
 
   test('atomicWriteFileSync removes the temp file when rename fails', () => {
     // An existing directory at the target path makes renameSync fail after

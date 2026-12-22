@@ -24,6 +24,33 @@ import {
 const temporaryPath = (filePath: string): string =>
   `${filePath}.tmp.${randomBytes(8).toString('hex')}`;
 
+const setModeWhereAllowed = (fd: number, mode: number): void => {
+  try {
+    fchmodSync(fd, mode);
+  } catch {
+    // Some mounts refuse chmod. The mode the file was created with stands,
+    // which the umask can only have made tighter.
+  }
+};
+
+const writeDurably = (
+  file: string,
+  data: Buffer | string,
+  {isReplacing, mode}: {isReplacing: boolean; mode: number}
+): void => {
+  const fd = openSync(file, 'w', mode);
+
+  try {
+    // Set on the open file: the umask cuts a mode passed to `openSync`.
+    if (isReplacing) setModeWhereAllowed(fd, mode);
+
+    writeFileSync(fd, data);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+};
+
 /** Writes `filePath` whole. Without a `mode`, a replaced file keeps its own and a new one gets 0o644. */
 export const atomicWriteFileSync = (
   filePath: string,
@@ -35,23 +62,18 @@ export const atomicWriteFileSync = (
     options?.mode === undefined ?
       statSync(filePath, {throwIfNoEntry: false})
     : undefined;
-  const fd = openSync(tmp, 'w', options?.mode ?? 0o644);
 
   try {
-    // Set on the open file: the umask cuts a mode passed to `openSync`.
-    if (replaced !== undefined) fchmodSync(fd, replaced.mode % 0o1000);
-
-    writeFileSync(fd, data);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-
-  try {
+    writeDurably(tmp, data, {
+      isReplacing: replaced !== undefined,
+      mode:
+        replaced === undefined ?
+          (options?.mode ?? 0o644)
+        : replaced.mode % 0o1000,
+    });
     renameSync(tmp, filePath);
   } catch (error) {
-    // Rename failed (cross-device, permissions, target dir removed): drop the
-    // temp file so failed writes don't accumulate beside the target.
+    // Failed writes must not leave temp files beside the target.
     try {
       unlinkSync(tmp);
     } catch {
