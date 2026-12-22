@@ -13,7 +13,7 @@ GAIA maintainers: before filing a finding on a harness path, Read `.claude/maint
 
 ## 1. Write the finding
 
-Write this JSON to a scratch file with the Write tool, so the text never reaches a command line:
+Write this JSON with the Write tool, so the text never reaches a command line, to `.gaia/local/audit/finding-<unique>.json` (the session scratchpad if that write is refused), never to a path git tracks or would add:
 
 ```json
 {
@@ -46,7 +46,7 @@ Write this JSON to a scratch file with the Write tool, so the text never reaches
 ## 2. File it
 
 ```bash
-bash .gaia/scripts/file-tech-debt.sh file --finding <finding.json> --outcome-file <outcome.jsonl>
+bash .gaia/scripts/file-tech-debt.sh file --finding <finding.json> --outcome-file .gaia/local/audit/filing-<unique>.jsonl
 ```
 
 Never file a tech-debt issue with `gh issue create`. The script checks for a security problem and for a duplicate, creates the labels, writes the body and refreshes the debt count. Act on the line it prints:

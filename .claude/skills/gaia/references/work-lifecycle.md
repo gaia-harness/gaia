@@ -104,7 +104,7 @@ Add `--attempts 20` to a merge queued with `--auto`. Only `MERGED` goes on to cl
 Only after `MERGED`. Pick the section by how this session holds the branch, and run its commands as written: they find the default branch, which is not always `main`.
 
 - Never force a pull, and never stash. When a pull fails, report it and stop.
-- A main checkout on any other branch belongs to another session: skip the checkout and the pull, as the commands do, and say so.
+- A main checkout on a branch other than the default branch and the merged branch belongs to another session: skip the checkout and the pull, as the commands do, and say so.
 - When `worktree-removal-check.sh` exits non-zero, stop there: remove nothing, delete no branch, pull nothing. Show its whole output, and name the kept worktree in the run's final report.
 
 ### Worktree entered by name in this session
