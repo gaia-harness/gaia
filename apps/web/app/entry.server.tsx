@@ -50,29 +50,6 @@ const handleRequest = async (
 
   const nonce = randomBytes(16).toString('hex');
 
-  const url = new URL(request.url);
-
-  // disallow www subdomain
-  if (url.host.startsWith('www.')) {
-    url.host = url.host.slice(4);
-
-    return Response.redirect(url.toString(), 301);
-  }
-
-  // remove trailing slash on all routes
-  if (url.pathname !== '/' && url.pathname.endsWith('/')) {
-    url.pathname = url.pathname.slice(0, -1);
-
-    return Response.redirect(url.toString(), 301);
-  }
-
-  // force lowercase URLs to prevent duplicate content for SEO
-  if (url.pathname !== url.pathname.toLowerCase()) {
-    url.pathname = url.pathname.toLowerCase();
-
-    return Response.redirect(url.toString(), 301);
-  }
-
   const userAgent = request.headers.get('user-agent') ?? '';
 
   const i18n = (() => {

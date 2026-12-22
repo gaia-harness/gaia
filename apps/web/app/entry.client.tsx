@@ -1,6 +1,9 @@
 import {startTransition, StrictMode} from 'react';
+import type {RootOptions} from 'react-dom/client';
+import type {ClientOnErrorFunction} from 'react-router';
 import {hydrateRoot} from 'react-dom/client';
 import {I18nextProvider, initReactI18next} from 'react-i18next';
+import {isRouteErrorResponse} from 'react-router';
 import {HydratedRouter} from 'react-router/dom';
 import i18next from 'i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
@@ -26,6 +29,38 @@ const prepareApp = async () => {
   }
 };
 
+// React Router and React both report a rejected `<Await>` with no
+// `errorElement`, in either order, so each skips what the other already printed.
+const printedErrors = new Map<unknown, 'react' | 'router'>();
+
+const printOnce = (
+  reporter: 'react' | 'router',
+  error: unknown,
+  ...details: unknown[]
+): void => {
+  if ((printedErrors.get(error) ?? reporter) !== reporter) {
+    printedErrors.delete(error);
+
+    return;
+  }
+
+  printedErrors.set(error, reporter);
+  // eslint-disable-next-line no-console -- the browser console is the only place this error shows
+  console.error(error, ...details);
+};
+
+// The production error page hides a browser error. `logCaughtError` logs the ones
+// thrown while rendering (those carry `errorInfo`), so the rest are logged here.
+const logBrowserError: ClientOnErrorFunction = (error, {errorInfo}) => {
+  if (!errorInfo && !isRouteErrorResponse(error)) printOnce('router', error);
+};
+
+// Replaces React's own logging of an error a boundary caught.
+const logCaughtError: RootOptions['onCaughtError'] = (
+  error,
+  {componentStack}
+) => printOnce('react', error, componentStack);
+
 const hydrate = async () => {
   await i18next
     .use(initReactI18next)
@@ -50,12 +85,13 @@ const hydrate = async () => {
         document,
         <I18nextProvider i18n={i18next}>
           {isStrictModeDisabled ?
-            <HydratedRouter />
+            <HydratedRouter onError={logBrowserError} />
           : <StrictMode>
-              <HydratedRouter />
+              <HydratedRouter onError={logBrowserError} />
             </StrictMode>
           }
-        </I18nextProvider>
+        </I18nextProvider>,
+        {onCaughtError: logCaughtError}
       );
     });
   });

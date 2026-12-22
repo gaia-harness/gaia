@@ -2,7 +2,7 @@
 type: flow
 status: active
 created: 2026-04-20
-updated: 2026-10-03
+updated: 2026-12-22
 tags: [flow, i18n, language]
 ---
 
@@ -10,7 +10,7 @@ tags: [flow, i18n, language]
 
 How a user's language preference flows through the request lifecycle.
 
-1. **i18next middleware** (`apps/web/app/middleware/i18next.ts`): runs on every request, attaches an i18next instance and resolved language to `context`.
+1. **i18next middleware** (`apps/web/app/middleware/i18next.ts`): runs on every request that matches a route, attaches an i18next instance and resolved language to `context`.
 2. **Loader** (`root.tsx`):
    - `getLanguage(context)` reads the resolved language
    - Sets the `lng` cookie via `languageCookie.serialize(language)` so the choice survives the redirect

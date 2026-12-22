@@ -59,10 +59,10 @@ import {getLanguage, i18nextMiddleware} from '~/middleware/i18next';
 import {languageCookie} from '~/sessions.server/language';
 ```
 
-Delete the middleware export:
+Drop `i18nextMiddleware` from the middleware export, which becomes:
 
 ```ts
-export const middleware = [i18nextMiddleware];
+export const middleware = [trailingSlashMiddleware];
 ```
 
 Inside the loader, delete:
@@ -113,14 +113,22 @@ Replace the entire file body with:
 
 ```tsx
 import {startTransition, StrictMode} from 'react';
+import type {RootOptions} from 'react-dom/client';
+import type {ClientOnErrorFunction} from 'react-router';
 import {hydrateRoot} from 'react-dom/client';
+import {isRouteErrorResponse} from 'react-router';
 import {HydratedRouter} from 'react-router/dom';
 
 const prepareApp = async () => {
   if (import.meta.env.DEV && window.process.env.MSW_ENABLED === true) {
     const [{network}, {default: handlers}] = await Promise.all([
       import('virtual:msw'),
-      import('../test/mocks'),
+      // A seed-enabled dev server answers from its own store, so the page
+      // shares the records a Given builder seeded instead of holding a second
+      // store of its own.
+      import.meta.env.GAIA_MSW_SEED ?
+        import('../test/msw-seed/forward-handler')
+      : import('../test/mocks'),
     ]);
 
     network.configure({
@@ -130,6 +138,38 @@ const prepareApp = async () => {
     await network.enable();
   }
 };
+
+// React Router and React both report a rejected `<Await>` with no
+// `errorElement`, in either order, so each skips what the other already printed.
+const printedErrors = new Map<unknown, 'react' | 'router'>();
+
+const printOnce = (
+  reporter: 'react' | 'router',
+  error: unknown,
+  ...details: unknown[]
+): void => {
+  if ((printedErrors.get(error) ?? reporter) !== reporter) {
+    printedErrors.delete(error);
+
+    return;
+  }
+
+  printedErrors.set(error, reporter);
+  // eslint-disable-next-line no-console -- the browser console is the only place this error shows
+  console.error(error, ...details);
+};
+
+// The production error page hides a browser error. `logCaughtError` logs the ones
+// thrown while rendering (those carry `errorInfo`), so the rest are logged here.
+const logBrowserError: ClientOnErrorFunction = (error, {errorInfo}) => {
+  if (!errorInfo && !isRouteErrorResponse(error)) printOnce('router', error);
+};
+
+// Replaces React's own logging of an error a boundary caught.
+const logCaughtError: RootOptions['onCaughtError'] = (
+  error,
+  {componentStack}
+) => printOnce('react', error, componentStack);
 
 const hydrate = async () => {
   await prepareApp().then(() => {
@@ -142,10 +182,11 @@ const hydrate = async () => {
       hydrateRoot(
         document,
         isStrictModeDisabled ?
-          <HydratedRouter />
+          <HydratedRouter onError={logBrowserError} />
         : <StrictMode>
-            <HydratedRouter />
-          </StrictMode>
+            <HydratedRouter onError={logBrowserError} />
+          </StrictMode>,
+        {onCaughtError: logCaughtError}
       );
     });
   });
@@ -481,9 +522,9 @@ The sweep passes when its only match is this runbook's own entry, `apps/web/.cla
 Edit each (skip any file that does not exist in this project):
 
 - `wiki/index.md`, drop the lines `[[i18n]]`, `[[remix-i18next]]`, `[[i18next]]`.
-- `wiki/overview.md`, drop the i18n bullet from "What's in the box". Drop `languages/` and `middleware/i18next.ts` mentions from the folder map. Drop any "i18n examples" row from feature tables.
-- `wiki/modules/Folder Structure.md`, drop `languages/` and `middleware/i18next.ts` mentions.
-- `wiki/modules/Middleware.md`, drop the `i18nextMiddleware` entry/section.
+- `wiki/overview.md`, drop the i18n bullet from "Tech Stack at a Glance". Drop the `languages/` row from the folder map, and `, i18next` from its `middleware/` row. Drop any "i18n examples" row from feature tables.
+- `wiki/modules/Folder Structure.md`, drop the `languages/` row and the `i18n.ts` mention.
+- `wiki/modules/Middleware.md`, drop the `i18nextMiddleware` list item, reword "registers two, in this order" for the one left, and drop "i18n is the canonical example".
 - `wiki/decisions/Quality Gate.md`, replace any "missing i18n keys" example with a generic "missing strings".
 - `wiki/concepts/Component Testing.md`, drop "Render with i18n provider configured" if present.
 - `wiki/dependencies/Storybook.md`, drop `storybook-react-i18next` from the addons list.

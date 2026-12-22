@@ -6,6 +6,7 @@ import Document from '~/components/document';
 import RootErrorBoundary from '~/components/errors/root-error-boundary';
 import {Toaster} from '~/components/ui/toast';
 import {getLanguage, i18nextMiddleware} from '~/middleware/i18next';
+import {trailingSlashMiddleware} from '~/middleware/trailing-slash';
 import {languageCookie} from '~/sessions.server/language';
 import State from '~/state';
 import {isProductionHost} from '~/utils/http.server';
@@ -16,7 +17,7 @@ import type {Route} from './+types/root';
 import {envClient} from './env.server';
 import './styles/tailwind.css';
 
-export const middleware = [i18nextMiddleware];
+export const middleware = [trailingSlashMiddleware, i18nextMiddleware];
 
 export const loader = async ({context, request, url}: Route.LoaderArgs) => {
   const isProduction = isProductionHost(request);
