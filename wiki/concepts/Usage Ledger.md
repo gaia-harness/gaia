@@ -176,5 +176,4 @@ No usage data leaves the machine except what the audit publishes to the pull req
 ## Pairs with
 
 - [[Token Cost Readout]]: the rate table, the local override, and the Cost line the readouts and `record` print.
-- [[Claude Hooks]]: `usage-capture.sh`, the merge hook, and the PR-create hook.
 - [[Local Working State]]: where the stores sit under `.gaia/local/`.

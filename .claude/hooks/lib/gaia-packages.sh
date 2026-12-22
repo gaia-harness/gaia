@@ -31,7 +31,7 @@
 # answer. A missing jq returns 4 rather
 # than guessing: this library parses JSON with nothing else, so it cannot
 # answer without it. A PreToolUse hook's missing-jq decision is in
-# wiki/concepts/Claude Hooks.md ("Shared jq-availability decision"); every
+# .claude/hooks/lib/jq-availability.sh; every
 # other caller decides for itself what a 4 means.
 #
 # GLOB DIALECT: `**/` is zero or more whole directories, a trailing `/**`

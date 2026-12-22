@@ -73,7 +73,7 @@ A statusline nudge and Claude Code hooks keep you informed about wiki state:
 - Statusline nudge: `🧠 /gaia-wiki` appears once the wiki is 20 or more commits behind (`drift_count` in `gaia wiki state --json`). It is the only drift signal; a landed `/gaia-wiki` run clears it.
 - `wiki-session-start.sh`: SessionStart. Runs the janitor, then prints its one-line base-catch-up report once, and deletes it.
 
-The full hook set is in `wiki/concepts/Claude Hooks.md`.
+The full hook set is registered in `.claude/settings.json`; the header of each script in `.claude/hooks/` says what it does.
 
 The workhorse is the sync stage of `/gaia-wiki`. It advances `last_evaluated_sha` in `wiki/.state.json` between releases; the release commit-and-tag step also rewrites it, and `gaia wiki state-init` sets it. Hooks are read-only consumers.
 
