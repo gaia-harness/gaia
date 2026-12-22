@@ -30,7 +30,7 @@ A file that exports a `use*` symbol is a hook (even under a utilities folder the
 
 ### Condition 2: no non-determinism in the file
 
-No `new Date()` / `Date.now()` / `Math.random()` / `crypto.<member>` use anywhere in the file, function bodies, default-parameter initializers and class-field initializers included, and no top-level `await`. Any hit fails condition 2 and classifies the file EMERGENT. A `new Date(arg)` with an argument is deterministic and does not fail. Only these direct spellings match: a bracket access, a `globalThis.` prefix, a destructured or imported name, or `Date()` without `new` is not seen.
+No `new Date()` / `Date.now()` / `Math.random()` / `crypto.<member>` use anywhere in the file, function bodies, default-parameter initializers and class-field initializers included, and no top-level `await`. Any hit fails condition 2 and classifies the file EMERGENT. A `new Date(arg)` with an argument is deterministic and does not fail. Only these direct spellings match: a bracket access, a `globalThis.` prefix, a member called by its bare name (`randomUUID()`), or `Date()` without `new` is not seen.
 
 ### Condition 3: hook call-surface rule (applies only to `use*` files)
 
