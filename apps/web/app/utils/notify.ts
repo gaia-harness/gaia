@@ -21,7 +21,7 @@ const showToast = (
   // A payload with no message (absent or empty) promotes its description to
   // the title. The payload's JSON is the id, so a repeat updates the live
   // toast in place.
-  const hasMessage = Boolean(message);
+  const hasMessage = !!message;
 
   return toast.add({
     description: hasMessage ? description : undefined,

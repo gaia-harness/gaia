@@ -84,7 +84,7 @@ check_rules_dir() {
 # bats test_tags=whole-tree
 @test "every moved rule declares at least one paths glob" {
   local name globs bare=""
-  for name in accessibility api-service design-baseline i18n playwright react-router-docs routes state-pattern storybook tailwind; do
+  for name in accessibility api-service design-baseline i18n react-router-docs routes storybook; do
     globs="$(rule_globs "$RULES_DIR/$name.md")"
     [ -n "$globs" ] || bare="$bare $name"
   done

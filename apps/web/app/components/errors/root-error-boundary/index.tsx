@@ -1,5 +1,5 @@
 /* eslint-disable no-console -- the root boundary logs the error it renders */
-/* eslint-disable i18next/no-literal-string -- renders when i18n may have failed, so its strings stay English */
+/* eslint-disable i18next/no-literal-string, no-literal-ui-attribute/no-literal-ui-attribute -- renders when i18n may have failed, so its strings stay English */
 import {isRouteErrorResponse} from 'react-router';
 import Document from '~/components/document';
 import ErrorStack from '~/components/errors/error-stack';

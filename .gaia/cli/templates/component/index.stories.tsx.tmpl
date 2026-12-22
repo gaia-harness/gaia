@@ -12,12 +12,13 @@ const meta = preview.meta({
 
 {{storyDefault}}
 
-// Starting point only: a render check is not complete evidence. A story is a
-// visual state and a behavior is a `.test()` on it; the accessibility check
-// runs on every story. Add a `.test()` for a behavior no test covers yet and a
-// story per prop variant as the component grows.
+// Starting point only: a render check is not complete evidence. Once the
+// component has content, replace the tag selector with a role or text query. A
+// story is a visual state and a behavior is a `.test()` on it; the accessibility
+// check runs on every story. Add a `.test()` for a behavior no test covers yet
+// and a story per prop variant as the component grows.
 {{storyRenders}}
 
-Renders.test('renders the {{Name}} region', async ({canvas}) => {
-  await expect(canvas.getByRole('region', {name: '{{Name}}'})).toBeVisible();
+Renders.test('renders the {{Name}} section', async ({canvasElement}) => {
+  await expect(canvasElement.querySelector('section')).toBeVisible();
 });

@@ -80,7 +80,6 @@ const isQualifiedCall = (
 const isConstDeclaration = (ts: Ts, node: Node): node is VariableDeclaration =>
   ts.isVariableDeclaration(node) &&
   ts.isVariableDeclarationList(node.parent) &&
-  // eslint-disable-next-line no-bitwise -- NodeFlags is a bit set
   (node.parent.flags & ts.NodeFlags.Const) !== 0;
 
 const isSameNode = (first: Node | undefined, second: Node): boolean =>

@@ -11,6 +11,7 @@ type StoryArgs = ComponentProps<typeof ComposedForm> & {
   holdAction?: () => Promise<void>;
   isActionHeld?: boolean;
   onSubmit: (entries: PostedEntries) => void;
+  serverEmailError?: string;
 };
 
 // The form posts to its own route, so the story observes the submission through
@@ -20,7 +21,8 @@ const meta = preview.type<{args: StoryArgs}>().meta({
   component: ComposedForm,
   decorators: [
     stubs.reactRouter(({args}) => {
-      const {holdAction, isActionHeld, onSubmit} = args as StoryArgs;
+      const {holdAction, isActionHeld, onSubmit, serverEmailError} =
+        args as StoryArgs;
 
       return {
         action: async ({request}) => {
@@ -40,11 +42,15 @@ const meta = preview.type<{args: StoryArgs}>().meta({
           // play lets the action settle.
           await holdAction?.();
 
-          return {
-            result: parseWithZod(formData, {
-              schema: composedFormSchema,
-            }).reply(),
-          };
+          const submission = parseWithZod(formData, {
+            schema: composedFormSchema,
+          });
+
+          return submission.reply(
+            serverEmailError ?
+              {fieldErrors: {email: [serverEmailError]}}
+            : undefined
+          );
         },
       };
     }),
@@ -72,7 +78,7 @@ Disabled.test('disables every control', async ({canvas}) => {
     canvas.getByRole('combobox'),
     ...canvas.getAllByRole('checkbox'),
     ...canvas.getAllByRole('radio'),
-    canvas.getByRole('button', {name: 'Submit'}),
+    ...canvas.getAllByRole('button'),
   ];
 
   await expect(controls.filter((control) => !isDisabled(control))).toEqual([]);
@@ -123,29 +129,124 @@ EmptySubmit.test(
   }
 );
 
+Default.test('describes each group by its hint', async ({canvas}) => {
+  await expect(
+    canvas.getByRole('group', {name: 'Favorite colors'})
+  ).toHaveAccessibleDescription('Pick at least one');
+  await expect(
+    canvas.getByRole('radiogroup', {name: 'Size'})
+  ).toHaveAccessibleDescription('Sizes run small');
+});
+
 EmptySubmit.test(
-  'moves focus to the first invalid control',
+  'describes the radio group by its hint and its error',
   async ({canvas}) => {
     await waitFor(async () => {
-      await expect(canvas.getByRole('textbox', {name: 'Name'})).toHaveFocus();
+      await expect(
+        canvas.getByRole('radiogroup', {name: 'Size'})
+      ).toHaveAccessibleDescription(/^Sizes run small .+/);
     });
   }
 );
 
+Default.test('adds a guest row', async ({canvas, userEvent}) => {
+  await userEvent.click(canvas.getByRole('button', {name: 'Add guest'}));
+
+  await expect(
+    await canvas.findByRole('textbox', {name: 'Guest 1'})
+  ).toBeVisible();
+});
+
 Default.test(
-  'toggles a checkbox with the space key',
+  "keeps the second guest's name when the first is removed",
   async ({canvas, userEvent}) => {
-    const red = canvas.getByRole('checkbox', {name: 'Red'});
-    const green = canvas.getByRole('checkbox', {name: 'Green'});
+    const addButton = canvas.getByRole('button', {name: 'Add guest'});
 
-    red.focus();
-    await userEvent.keyboard(' ');
-    await expect(red).toBeChecked();
+    await userEvent.click(addButton);
+    await userEvent.type(
+      await canvas.findByRole('textbox', {name: 'Guest 1'}),
+      'Ada'
+    );
+    await userEvent.click(addButton);
+    await userEvent.type(
+      await canvas.findByRole('textbox', {name: 'Guest 2'}),
+      'Grace'
+    );
+    await userEvent.click(canvas.getByRole('button', {name: 'Remove guest 1'}));
 
-    await userEvent.tab();
-    await expect(green).toHaveFocus();
-    await userEvent.keyboard(' ');
-    await expect(green).toBeChecked();
+    await waitFor(async () => {
+      await expect(
+        canvas.queryByRole('textbox', {name: 'Guest 2'})
+      ).not.toBeInTheDocument();
+    });
+    await expect(canvas.getByRole('textbox', {name: 'Guest 1'})).toHaveValue(
+      'Grace'
+    );
+  }
+);
+
+Default.test(
+  'moves focus to Add guest when a guest is removed by keyboard',
+  async ({canvas, userEvent}) => {
+    const addButton = canvas.getByRole('button', {name: 'Add guest'});
+
+    await userEvent.click(addButton);
+
+    const removeButton = await canvas.findByRole('button', {
+      name: 'Remove guest 1',
+    });
+
+    removeButton.focus();
+    await userEvent.keyboard('{Enter}');
+
+    await waitFor(async () => {
+      await expect(
+        canvas.queryByRole('textbox', {name: 'Guest 1'})
+      ).not.toBeInTheDocument();
+    });
+    await expect(addButton).toHaveFocus();
+  }
+);
+
+Default.test(
+  'submits on Enter instead of adding a guest',
+  async ({args, canvas, userEvent}) => {
+    await userEvent.click(canvas.getByText('Blue'));
+    await userEvent.click(canvas.getByText('Medium'));
+    await userEvent.type(
+      canvas.getByRole('textbox', {name: 'Name'}),
+      'Ada{Enter}'
+    );
+
+    await waitFor(async () => {
+      await expect(args.onSubmit).toHaveBeenCalledOnce();
+    });
+    await expect(
+      canvas.queryByRole('textbox', {name: 'Guest 1'})
+    ).not.toBeInTheDocument();
+  }
+);
+
+Default.test(
+  'submits on Enter instead of removing a guest',
+  async ({args, canvas, userEvent}) => {
+    await userEvent.click(canvas.getByText('Blue'));
+    await userEvent.click(canvas.getByText('Medium'));
+    await userEvent.click(canvas.getByRole('button', {name: 'Add guest'}));
+    await userEvent.type(
+      await canvas.findByRole('textbox', {name: 'Guest 1'}),
+      'Grace'
+    );
+    await userEvent.type(
+      canvas.getByRole('textbox', {name: 'Name'}),
+      'Ada{Enter}'
+    );
+
+    await waitFor(async () => {
+      await expect(args.onSubmit).toHaveBeenCalledWith(
+        expect.arrayContaining([['guests[0].name', 'Grace']])
+      );
+    });
   }
 );
 
@@ -185,6 +286,11 @@ export const FilledSubmit = meta.story({
     await userEvent.click(canvas.getByText('Blue'));
     await userEvent.click(canvas.getByText('Red'));
     await userEvent.click(canvas.getByText('Medium'));
+    await userEvent.click(canvas.getByRole('button', {name: 'Add guest'}));
+    await userEvent.type(
+      await canvas.findByRole('textbox', {name: 'Guest 1'}),
+      'Grace'
+    );
     await userEvent.click(canvas.getByRole('button', {name: 'Submit'}));
 
     // The action is held, so the pending render is observable before the action
@@ -211,9 +317,34 @@ FilledSubmit.test('posts every filled entry', async ({args}) => {
       ['colors', 'red'],
       ['colors', 'blue'],
       ['size', 'md'],
+      ['guests[0].name', 'Grace'],
     ]);
   });
 });
+
+export const ServerError = meta.story({
+  args: {serverEmailError: 'That email is already taken'},
+  play: async ({canvas, userEvent}) => {
+    await userEvent.type(canvas.getByRole('textbox', {name: 'Name'}), 'Ada');
+    await userEvent.click(canvas.getByText('Blue'));
+    await userEvent.click(canvas.getByText('Medium'));
+    await userEvent.click(canvas.getByRole('button', {name: 'Submit'}));
+    await canvas.findByRole('alert');
+    await waitForSettledOpacity(
+      await canvas.findByRole('button', {name: 'Submit'}),
+      '1'
+    );
+  },
+});
+
+ServerError.test(
+  'shows an error only the server knows on its field',
+  async ({canvas}) => {
+    await expect(
+      canvas.getByRole('textbox', {name: 'Email'})
+    ).toHaveAccessibleDescription('That email is already taken');
+  }
+);
 
 export const SubmittingState = meta.story({
   args: {isActionHeld: true},

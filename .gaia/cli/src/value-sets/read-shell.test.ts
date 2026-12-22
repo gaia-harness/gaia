@@ -136,7 +136,6 @@ describe('shell reader through runValueSets', () => {
       'a here-string inside a multi-line substitution',
       'text=$(\n  jq . <<<"$json"\n)',
     ],
-    // eslint-disable-next-line no-template-curly-in-string -- a shell expansion, not a template
     ['a literal brace in a parameter default', 'text="${3:-{\\}}"'],
     ['a dollar sign and quote inside double quotes', `text="a$'"`],
     ['an escaped dollar before a quote', String.raw`text=$(echo \$'a\')`],
@@ -151,7 +150,6 @@ describe('shell reader through runValueSets', () => {
     ],
     [
       'a brace default holding a paren inside a substitution',
-      // eslint-disable-next-line no-template-curly-in-string -- a shell expansion, not a template
       'text=$(echo ${x:-(})',
     ],
     [

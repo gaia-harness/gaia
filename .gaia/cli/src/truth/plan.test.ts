@@ -9,7 +9,7 @@ describe('what the sweep reads', () => {
     ['wiki/decisions/Quality Gate.md', 'docs', 'wiki'],
     ['CHANGELOG.md', 'docs', 'wiki'],
     ['.claude/commands/gaia-release.md', 'skills', 'skills'],
-    ['apps/web/.claude/skills/tailwind/SKILL.md', 'skills', 'skills'],
+    ['apps/web/.claude/skills/react-code/SKILL.md', 'skills', 'skills'],
     ['.claude/agents/pr-reviewer.md', 'agents', 'rules'],
     ['.gaia/audit/prompts/judge.md', 'agents', 'rules'],
     ['apps/web/.claude/rules/ports.md', 'rules', 'rules'],
