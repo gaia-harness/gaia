@@ -55,7 +55,7 @@ The contract lives at the repo root. Steps 3 to 5 are root scripts that run acro
 
 ## When to skip the gate
 
-Skip the gate entirely if no staged file is something typecheck / lint / tests / build can inspect. The gate runs only when at least one staged file matches:
+Skip the gate unless at least one staged file matches this list of what typecheck / lint / tests / build can inspect:
 
 - **Source**: `*.ts`, `*.tsx`, `*.js`, `*.jsx`, `*.mjs`, `*.cjs`, `*.css`
 - **Gate-affecting config**: `package.json`, `pnpm-lock.yaml`, `tsconfig*.json`, `vite.config.*`, `vitest.config.*`, `playwright.config.*`, `eslint.config.*`, each at the repo root or at any depth under a member folder such as `apps/web/`

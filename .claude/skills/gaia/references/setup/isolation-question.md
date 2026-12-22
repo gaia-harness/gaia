@@ -38,7 +38,7 @@ If this exits non-zero, surface the structured-error JSON verbatim and skip **Th
 
 This clause carries its own commit, including the main-branch hook standdown. HEAD is on the default branch; when that branch is `main` or `master`, the `block-main-destructive-git.sh` PreToolUse hook denies `git commit` and `git push` there, so a machine-local sentinel in `.gaia/local/` (gitignored, never reaching a teammate's clone) suspends it for this one commit+push. The hook does not recognize a custom default-branch name, so on one the sentinel is inert but harmless.
 
-**Separate Bash call, first** (the `block-main-destructive-git.sh` PreToolUse hook reads this sentinel before the command runs, so bundling it into the same call as `git commit` would not yet exist when the hook checks):
+**Separate Bash call, first** (the hook checks for the sentinel before the command runs, so one created in the same call as `git commit` does not exist yet):
 
 ```bash
 mkdir -p .gaia/local

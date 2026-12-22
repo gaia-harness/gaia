@@ -28,7 +28,7 @@ The run lands as **one commit on one branch and one PR**. The stages commit noth
    bash .gaia/scripts/branch-name-lib.sh name wiki
    ```
 
-   Read `.claude/skills/gaia/references/isolation.md` and apply it now, with `{{SUBJECT}}` = "this wiki run", `{{WORKER}}` = "the run", `{{OWNER}}` = "this wiki run", `{{SIBLING}}` = "another task", passing `<WIKI_BRANCH>` as the branch name. Off `main`/`master` it always creates a worktree, so the run never lands on a branch someone else's work is on. Carry `RESOLVED_MODE`, `RESOLVED_ROOT` and `<WIKI_BRANCH>` to steps 7 and 8; every stage below runs in `RESOLVED_ROOT`. Then run `.gaia/cli/gaia wiki chain begin`, which refuses `main`/`master`, so a run whose isolation did not take stops before any stage edits. If `chain begin` exits non-zero, stop the run: run no stage, make no commit, and surface its error output to the user.
+   Read `.claude/skills/gaia/references/isolation.md` and apply it now, with `{{SUBJECT}}` = "this wiki run", `{{WORKER}}` = "the run", `{{OWNER}}` = "this wiki run", `{{SIBLING}}` = "another task", passing `<WIKI_BRANCH>` as the branch name. Carry `RESOLVED_MODE`, `RESOLVED_ROOT` and `<WIKI_BRANCH>` to steps 7 and 8; every stage below runs in `RESOLVED_ROOT`. Then run `.gaia/cli/gaia wiki chain begin`, which refuses `main`/`master`, so a run whose isolation did not take stops before any stage edits. If `chain begin` exits non-zero, stop the run: run no stage, make no commit, and surface its error output to the user.
 
 2. **Sync.** Run the "Sync" section below. Capture the final summary. Sync's edits, including the advanced `wiki/.state.json`, stay uncommitted for step 6.
 
@@ -41,7 +41,7 @@ The run lands as **one commit on one branch and one PR**. The stages commit noth
 
 5. **Lint.** Run the "Lint" section below, both stages. Lint runs after consolidate because consolidate may move, rename, or archive pages and lint's orphan/dead-link/broken-wikilink/drift checks need the true post-state. Its fixes and final report stay uncommitted for step 6.
 
-6. **Commit.** Run `.gaia/cli/gaia wiki chain commit`. It commits every stage's `wiki/` edits as one commit with the subject `wiki: <YYYY-MM-DD> <HH:MM> UTC`, which the CLI mints from the branch's timestamp (from the clock on an in-place run); pass no label. It is a no-op when no stage changed anything. Lint's fixes land in this commit, before `finish`, rather than on the PR `finish` opens, so the PR's head stays on the sha `finish` stamps: a push after `finish` moves the head off that stamp, and a queued auto-merge then waits on a `GAIA-Audit` status that never arrives.
+6. **Commit.** Run `.gaia/cli/gaia wiki chain commit`. It commits every stage's `wiki/` edits as one commit with the subject `wiki: <YYYY-MM-DD> <HH:MM> UTC`, which the CLI mints from the branch's timestamp (from the clock on an in-place run); pass no label. It is a no-op when no stage changed anything. Lint's fixes land in this commit, before `finish`, not on the PR `finish` opens: a push after `finish` moves the PR's head off the sha `finish` stamps, and a queued auto-merge then waits on a `GAIA-Audit` status that never arrives.
 
 7. **Finish.** Run `.gaia/cli/gaia wiki chain finish`. On the wiki branch it pushes and opens ONE PR titled with the commit's subject, then stops with a non-zero exit and `PR review: no review record for PR #<N>.` until the PR review is complete. That stop is not a run end: run the PR review per `.claude/skills/gaia/references/pr-review.md` (a fix finding on any `wiki/` path stops `needs-human` for a human repair; one on a page an instruction file names also needs `gaia audit run` after that repair), then run `.gaia/cli/gaia wiki chain finish` again. The second run reuses the open PR, posts the out-of-scope `GAIA-Audit` stamp unless the PR edits a wiki page an instruction file names, keeping a `GAIA-Audit` success the head already carries, and queues auto-merge (any stamp not posted, such as another `GAIA-Audit` state or a failed status lookup, instead prints a `stamp not posted` line naming the next step, queues nothing and exits non-zero), then stays on the branch and prints `chain finish: opened PR #<N> for <branch>; auto-merge queued, merge not yet confirmed`. That line means the PR is open, not merged: the run is not done, so go on to step 8. If the run produced no commit, it leaves a dirty tree in place (step 3), or, on a clean tree, drops the empty branch and returns to base under `feature-branch`, or under `worktree` reports `nothing to land` and leaves the tree to you: release it per isolation.md's `## Releasing an isolation that holds nothing`. In those cases no PR was opened, so the run ends here: relay the summary, naming a kept dirty tree's path and branch. Any other non-zero exit also ends the run: relay its stderr, which names the next step. (Run ends here; see `## Cost record (run end)`.)
 
@@ -113,7 +113,7 @@ Spawn:
 
 ### Stage 2, parent loop
 
-After the subagent returns, the parent (the agent reading this file in the live conversation):
+After the subagent returns, the parent:
 
 1. Parses the `findings[]` payload.
 2. Iterates findings in order **supersession → reversed → near-collision → subject-orphan** (most-impactful first), surfacing each via `AskUserQuestion` per Step 4 of the playbook in `references/wiki/consolidate.md`.

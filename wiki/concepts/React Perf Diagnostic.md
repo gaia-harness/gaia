@@ -30,7 +30,7 @@ A render is `memoDefeated` when it is an update render of a memoized component (
 
 The reduce recomputes `memoDefeated` from primitives (`phase`, `isMemo`, `changedTotal`, and each change entry's `unstable` flag) rather than trusting a precomputed flag, which keeps the authoritative computation deterministic and unit-tested in the CLI rather than in the browser.
 
-With the React Compiler on, compiled components count as memoized: the capture treats a component with a compiler memo cache as memo. A `memoDefeated` record on a compiled component therefore means its inputs arrive unstable from code the compiler does not compile (an escape-case boundary), not that a manual memo is missing. Compiler gains are read by comparing update-phase render counts between captures with the shared compiler switch off and on.
+With the React Compiler on, compiled components count as memoized: the capture treats a component with a compiler memo cache as memo. A `memoDefeated` record on a compiled component does not mean a manual memo is missing (`apps/web/.claude/skills/gaia-react-perf/references/measure-only.md`, Under the React Compiler). Compiler gains are read by comparing update-phase render counts between captures with the shared compiler switch off and on.
 
 Timing is a **gate, not a trigger**. Findings rank by blast-radius times cost (`memoDefeatedCount` times `maxTotalTime`), and `exceedsFrameBudget` flags a component whose max subtree time crosses the frame budget (16 ms default, overridable with `--frame-budget-ms`). Render-count wins are often sub-perceptible, so the tool is most valuable where a defeated memo guards an expensive subtree.
 

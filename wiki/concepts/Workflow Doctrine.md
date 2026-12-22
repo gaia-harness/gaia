@@ -37,7 +37,7 @@ Models are ranked by fit to the task class. Fit has two halves: the reasoning de
 | synthesis | Opus (Fable when the session is on it or the user picks it) | Wording, positioning, architecture, and design decisions where one weak choice propagates into everything after it. | Top-model rates; Fable's input and output rates are two and a half times Opus's. Fit selects it. |
 | lookup, scaffold, mechanical | Haiku | The answer is fixed by a template, a rule id, or a written convention: scaffolding from a pattern, a fix keyed to a lint or accessibility rule id, a rule-based check. Reasoning depth adds nothing the template does not already carry. | Fit selects it and the lower price follows. A pin is a ceiling: an inline skill's pin holds for the rest of the turn it loads in, so a skill that triggers in the middle of general implementation work is not this class. |
 
-GAIA pins no effort on any agent or dispatch, with one exception. Every subagent, named, general-purpose or fork, runs at the session's effort level, the same as work the main thread does inline: no agent frontmatter carries `effort:`, and no dispatch passes the `Agent` tool's `effort` parameter. Effort is the user's lever. A low session is low by choice and a high one is high by choice, and a level GAIA chose would raise or lower spend behind the user's back. `CLAUDE_CODE_EFFORT_LEVEL`, when set, overrides the session level machine-wide. The one exception is the review level `high` that `/code-review` always receives: in the audit's code review, which runs it as a separate headless session, and in the pre-audit self-review ([[PR Merge Workflow#Before the first audit: verify your own work]]). That level is review depth, not session effort; the child session's own effort stays unpinned.
+GAIA pins no effort on any agent or dispatch, with one exception. Every subagent, named, general-purpose or fork, runs at the session's effort level, the same as work the main thread does inline: no agent frontmatter carries `effort:`, and no dispatch passes the `Agent` tool's `effort` parameter. Effort is the user's lever: a low or high session is that way by choice, and a level GAIA chose would raise or lower spend behind the user's back. `CLAUDE_CODE_EFFORT_LEVEL`, when set, overrides the session level machine-wide. The one exception is the review level `high` that `/code-review` always receives: in the audit's code review, which runs it as a separate headless session, and in the pre-audit self-review ([[PR Merge Workflow#Before the first audit: verify your own work]]). That level is review depth, not session effort; the child session's own effort stays unpinned.
 
 The cost ratios come from the published price card, not from measurement. `.gaia/scripts/token-rates.json` carries the same rates for GAIA's cost readouts, with Haiku at its short-prompt rate, so a Haiku cost readout is a lower bound.
 
@@ -85,7 +85,7 @@ The injection hook decides from the session's own tree. Two spellings therefore 
 
 ## Initiative linking
 
-A branch's spend is tied to the initiative it serves with `bash .gaia/scripts/usage.sh link branch:<normalized> research:<date>-<topic>`, or with `issue:<n>` when an issue is the anchor. The link is made once per branch. Issue edges the branch name already derives need no link: `debt/<n>` and the `(fix|feat|chore|docs|refactor)/<n>-` forms. The key line the hook injects carries the concrete command for the current key. See [[Usage Ledger]].
+A branch's spend is tied to the initiative it serves with `bash .gaia/scripts/usage.sh link branch:<normalized> research:<date>-<topic>`, or with `issue:<n>` when an issue is the anchor. The link is made once per branch. Issue edges the branch name already derives need no link: `debt/<n>` and the `<type>/<n>-` forms, `<type>` being a type the shipped `.gaia/conventional-commits.json` lists; a type added there derives no edge. The key line the hook injects carries the concrete command for the current key. See [[Usage Ledger]].
 
 ## Research attribution
 
@@ -109,12 +109,13 @@ A dispatched agent can return a harness-reminder echo, or nothing, instead of do
 
 On a no-op the caller re-clears the path and re-dispatches that agent exactly once, with a retry prefix that makes a Read of the concrete target its first action. What follows a **second** consecutive no-op is the terminal action, and this section owns the general rule: **inline fallback wherever the caller may legitimately do the work itself**, applying the recovered result exactly as if the agent had returned it and recording the unit as degraded rather than clean or empty. A surface states its own preamble only where it is site-specific (what to restore or snapshot before the one retry).
 
-Two surfaces depart from that ending, on purpose:
+These surfaces depart from that ending, on purpose:
 
 - The worthiness step (`.claude/skills/gaia/references/worthiness-step.md`) halts: its caller wrote the code under judgment, and an absent verdict is not a keep.
 - The audit driver's security-test writer (`gaia audit run`) has no inline fallback, because a security test is never written by the code's own author: a writer that leaves no report is recorded as a security test that could not be written, among the summary comment's tests needing attention.
+- The PR review dispatch (`.claude/skills/gaia/references/pr-review.md`) records the review not run and stops `needs-human`: a review written by the main thread would be anchored on the audit ledger.
 
-A surface named in neither place takes the inline ending.
+A surface not named here takes the inline ending.
 
 <!-- gaia:maintainer-only:start -->
 

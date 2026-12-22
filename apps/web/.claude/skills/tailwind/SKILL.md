@@ -117,7 +117,7 @@ Prefer Tailwind's scale (`p-4.25`, `min-w-9`, `text-xs`) and existing tokens. An
 
 Name tokens by **role**, not by the utility they will be used with. The CSS variable suffix becomes the suffix on every generated utility (`bg-`, `text-`, `border-`, `ring-`, `fill-`, `stroke-`, `from-`, `to-`, etc.), so a token containing a utility prefix produces stuttering class names.
 
-**Lint check before naming:** mentally expand `bg-{name}`, `text-{name}`, `border-{name}`. If any reads as a stutter or nonsense, rename.
+**Before naming:** mentally expand `bg-{name}`, `text-{name}`, `border-{name}`. If any reads as a stutter or nonsense, rename.
 
 ```css
 /* BAD, produces bg-bg, text-bg, border-bg-tint, text-text-muted */

@@ -102,7 +102,9 @@
 # files only when BOTH reads answer exactly PRIVATE and the backend is present;
 # every other path runs no gh write verb (issue create/edit, label
 # create, api POST/PATCH/PUT): it diverts, ends `failed <reason>` when a check
-# fails, or ends `filed` on a dedup match. A divert writes
+# fails, or ends `matched` on a dedup match. Before the issue create, a failed second
+# label read or a missing required label can also divert or fail after a
+# `label create`, which carries only label names. A divert writes
 # <root>/.gaia/local/audit/security/<sha256 of the wrapped key>.md and nothing
 # else leaves the machine. Visibility counts as PRIVATE only when
 # `gh repo view <repo> --json visibility` answers exactly `PRIVATE`; an error,
@@ -112,8 +114,9 @@
 # Transient retention: a non-security finding whose outcome is `transient` is
 # copied byte for byte to <dirname of --outcome-file>/filing-retry/<sha256 of
 # the wrapped key>.json. A later run for the same key that ends filed, matched,
-# refused-authored, absent or failed removes it; another transient leaves it. Security-class findings
-# never reach that directory.
+# refused-authored, absent or failed removes it, except `failed label-missing`, which
+# asks for a refiling; another transient leaves it. Security-class findings never
+# reach that directory.
 # gaia:maintainer-only:start
 # On this repository the retained copy then gains `source_branch` (the resolved raw
 # branch) when the finding lacks it, so a replay records the first attempt's branch;
@@ -133,7 +136,10 @@
 # if visibility later flips. A caller that mislabels `security` as false
 # defeats the screen's flag test, which is why the content and severity
 # triggers exist beside it. Labels are created with plain `gh label create`
-# when missing; `gaia labels sync` (colors) is the operator's job.
+# when missing, and the labels are then read again. A missing `tech-debt` or
+# `severity:*` label fails `label-missing` before the issue create; any other label
+# still missing is left off and named on stderr.
+# `gaia labels sync` (missing labels and colors) is the operator's job.
 #
 # Every gh call carries --repo. Without --repo it is resolved once from
 # `gh repo view --json nameWithOwner` run in the working root.
@@ -784,10 +790,45 @@ cmd_file() {
     repo_is_private "$repo" || finish_diverted "$security_trigger"
   fi
 
-  local wanted_label
+  local wanted_label wanted_labels create_attempted=0
+  wanted_labels="$(printf '%s' "$labels_csv" | tr ',' '\n')"
   while IFS= read -r wanted_label; do
-    printf '%s\n' "$present_labels" | grep -qx -e "$wanted_label" || gh label create "$wanted_label" --repo "$repo" >/dev/null 2>&1 || true
-  done <<<"$(printf '%s' "$labels_csv" | tr ',' '\n')"
+    printf '%s\n' "$present_labels" | grep -qixF -e "$wanted_label" && continue
+    create_attempted=1
+    gh label create "$wanted_label" --repo "$repo" >/dev/null 2>&1 || true
+  done <<<"$wanted_labels"
+
+  # `gh issue create` rejects a label the repository lacks. A create also fails
+  # when a concurrent run made the label first, so only this second read says a
+  # label is missing. It reaches past the first page and, like GitHub, ignores case.
+  if [ "$create_attempted" -eq 1 ]; then
+    run_gh label list --repo "$repo" --limit 1000 --json name --jq '.[].name'
+    [ "$gh_status" -eq 0 ] || { [ "$sensitive" -eq 1 ] && finish_diverted "$security_trigger"; report_transient "$gh_error"; finish_transient; }
+    present_labels="$gh_output"
+    local missing_required="" dropped_notes=""
+    label_arguments=()
+    while IFS= read -r wanted_label; do
+      if printf '%s\n' "$present_labels" | grep -qixF -e "$wanted_label"; then
+        label_arguments+=(--label "$wanted_label")
+        continue
+      fi
+      case "$wanted_label" in
+        tech-debt | severity:*) missing_required="$missing_required $wanted_label" ;;
+        *) dropped_notes="${dropped_notes}label $wanted_label is missing; filing without it"$'\n' ;;
+      esac
+    done <<<"$wanted_labels"
+    # Without tech-debt the duplicate check, /gaia-debt and the debt count miss the
+    # issue; without a severity label /gaia-debt ranks it as minor.
+    if [ -n "$missing_required" ]; then
+      printf 'missing label(s):%s. Have someone with label write access create them (.gaia/cli/gaia labels sync), then file again.\n' "$missing_required" >&2
+      # Not finish_failed: that drops a retained copy this message asks to refile.
+      append_outcome failed null ""
+      printf 'failed label-missing\n'
+      exit 1
+    fi
+    # Printed only past the refusal above, so no line claims a filing that stops.
+    printf '%s' "$dropped_notes" >&2
+  fi
 
   local created_url
   if ! created_url="$(gh issue create --repo "$repo" --title "$title" ${label_arguments[@]+"${label_arguments[@]}"} --body-file "$body_file" 2>"$work_directory/create-error")"; then

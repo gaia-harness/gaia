@@ -41,7 +41,7 @@ On every push to main, `.github/workflows/harness-split-issues.yml` runs `.gaia/
 Only a finding the CLI marks `fixable: true` is healed, and `gaia fitness apply` is the only writer. The fixable set is a property of the finding the CLI computes (a graded, unsuppressed error or warning on a file the project owns, in the hooks, settings, `CLAUDE.md` or rules categories), never a judgment the playbook makes.
 
 1. A proposer drafts the complete new content of each fixable file without touching it.
-2. The main thread shows each file's diff and asks, one file per question. A run with no one to answer reports the proposals and edits nothing.
+2. The main thread shows each file's diff and asks, one file per question. A run with no one to answer drafts no proposals: it reports each finding's remediation and edits nothing.
 3. Each accepted proposal goes through `gaia fitness apply`, which re-checks ownership, refuses a symlink escape and refuses a file that changed since the diff was shown. A refusal is reported, never retried, and the file is never written by hand.
 4. After all applies, `gaia fitness check` runs once more. A finding that survives a fix stays reported as unresolved; there is no second heal cycle, so no fix is proposed twice in a run.
 

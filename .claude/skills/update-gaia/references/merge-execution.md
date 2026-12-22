@@ -2,7 +2,7 @@
 
 The execution agent that `/update-gaia` spawns follows this file. **Before Step 6, read `merge-report.md`, `merge-generated.md` and this file in full**, from the run directory's `instructions/` snapshot when the orchestrator names it: the Step 7 walk can overwrite all three partway through the run, and the agent keeps executing the copies it read. The orchestrator has already downloaded every bundle and verified each against its release checksum, so this file downloads nothing.
 
-The agent asks nothing. A dispatched agent has no way to put a question to the user, so every decision the merge cannot make lands in the report as an open item, with candidate files for its options, and the orchestrator asks it, applies the answer and prints the summary. Nothing persists outside the run directory except the merged tree and `.gaia-backup/`. Steps 9b onward run in the orchestrator and live in `../SKILL.md`.
+The agent asks nothing. A dispatched agent has no way to put a question to the user, so every decision the merge cannot make lands in the report as an open item, with candidate files for its options, and the orchestrator asks it, applies the answer and prints the summary. Nothing persists outside the run directory except the merged tree, `.gaia-backup/` and the GitHub labels Step 8c syncs. Steps 9b onward run in the orchestrator and live in `../SKILL.md`.
 
 Contents:
 
@@ -46,7 +46,7 @@ Three facts, stated here once; `merge-generated.md` and the orchestrator apply t
 
 1. **A CLI subcommand resolves from `$LATEST_DIR`, never from the working-tree copy of the CLI.** This covers `update merge-package`, `merge-workspace`, `merge-region` and `regen-regions`. An adopter whose installed binary predates a subcommand cannot reach it any other way, and that is the only reason the rule exists.
 2. **A regeneration program named by a declaration's `argv` is the exception, and resolves from the adopter's own tree.** Step 7d passes `--root .` so the runner executes the copy of the program the walk just wrote. A region's body is derived from the adopter's post-merge tree, so resolving that program from the release copy would be the defect, not the rule.
-3. **A CLI invocation is never printed as a follow-up command for the adopter, in either form.** The release-resolved form points into the update cache, which a later run's prune removes; the working-tree form is banned by rule 1.
+3. **An `update` subcommand invocation is never printed as a follow-up command for the adopter, in either form.** The release-resolved form points into the update cache, which a later run's prune removes; the working-tree form is banned by rule 1.
 
 The GAIA helper scripts this file calls (`update-decisions.sh`, `update-gaia-report.sh`) run from the acting tree, `bash .gaia/scripts/<name>`.
 
@@ -115,7 +115,7 @@ The registry is `.gaia/packages.json` (adopter-owned, a JSON array of `{name, pa
 | `shared` / `wiki-owned` | B missing, A equals L | Nothing | `skip`, note `already-latest` |
 | `shared` / `wiki-owned` | B missing, A differs from L | Nothing; record the question | `open`, kind `absent-baseline` |
 | any | B equals L (no upstream change) | Nothing | `skip`, note `no-upstream-change` |
-| any | A equals B (no adopter drift) | Back up A; copy L over it | `owned` → `overwrite`; `shared` / `wiki-owned` → `merge`. For `.claude/settings.json` the copy asks the human first (GAIA guards that file), and an unattended run is denied it |
+| any | A equals B (no adopter drift) | Back up A; copy L over it | `owned` → `overwrite`; `shared` / `wiki-owned` → `merge`. For `.claude/settings.json` the copy asks the human first (GAIA guards that file), and an unattended run is denied it, except under bypassPermissions, where the `cp` goes through with no prompt |
 | any | A equals L (already at latest) | Nothing | `skip`, note `already-latest` |
 | any | A differs from B, B differs from L | The three-way merge and judgment pass below | `auto-merged`, `open` or `pending-judgment` |
 

@@ -11,8 +11,8 @@ tags: [decision, shell, lint, bats, awk-lib]
 # Shell Guard Fixture Discrimination
 
 GAIA's shell guards each scan the tree for a class of shell defect, such as an
-unquoted path-listing call or an unguarded status read under errexit. Each guard reads tracked shell scripts, git hooks, workflow YAML, and
-the fenced code blocks of tracked markdown, and until now none of them read `*.bats`
+unquoted path-listing call or an unguarded status read under errexit. Each guard reads its own subset of tracked shell scripts, git hooks, workflow YAML,
+and the fenced code blocks of tracked markdown, and until now none of them read `*.bats`
 at all. The exclusion existed because a bats suite is exactly where the defect class
 gets demonstrated on purpose: a suite proves a guard's own claim by writing a
 deliberately broken fixture and asserting the guard catches it, and a scanner reading
@@ -26,7 +26,7 @@ lines. A bats test body is shell, and bats runs every test body under errexit; s
 suites also hold interior lines that are not fixture data at all but a call the test
 actually executes, including a variable-held shell body run through `bash -c`. A
 guard that skips `*.bats` wholesale misses the second job entirely, on the same
-surface it was built to police everywhere else. The guards now read `*.bats`, and a
+surface it was built to police everywhere else. The path-quoting and errexit guards now read `*.bats`, and a
 shared library carries the discrimination that makes that safe: it tells a scanned
 line apart as fixture data or executed shell, and it reads a suppression pragma that
 lets a suite keep a deliberately broken line without the guard reporting it as a
@@ -34,8 +34,8 @@ defect.
 
 None of these guards reads TypeScript. The path-listing class does reach the CLI's
 TypeScript source, but a git call there is an argv array rather than a line of
-shell, so nothing on this page applies to it. The CLI routes a git listing call
-through `gitZArgs` in `.gaia/cli/src/util/git-z.ts` instead.
+shell, so nothing on this page applies to it. The CLI's path-safe spelling for a
+git listing call is `gitZArgs` in `.gaia/cli/src/util/git-z.ts`.
 
 ## Why the suppression is bats-only
 
@@ -106,10 +106,9 @@ it, because it is the one guard reading every surface a pragma can appear on; a
 pragma with no reason after the colon is malformed for the same reason and reported
 by the same one guard.
 
-A pragma's reason may wrap onto a following comment line, and a wrapped reason is
-textually just an ordinary comment line, which is exactly why an ordinary comment
-cannot interrupt a block: nothing distinguishes "wrapped reason" from "unrelated
-comment" from inside the block. A following comment line that itself starts with
+A pragma's reason may wrap onto a following comment line. Nothing distinguishes a
+wrapped reason from an unrelated comment, so an ordinary comment cannot interrupt a
+block. A following comment line that itself starts with
 `gaia-lint-ignore` opens a second, stacked pragma, and both apply to the same
 target. A blank line terminates the block outright; a pragma above a blank line
 targets nothing beneath it and is reported as unused rather than silently reaching
@@ -122,11 +121,9 @@ Each guard's own header states, in detail, what that guard's scan actually reach
 and where it still fails open: an unbalanced fence, an indented code block a
 delimiter-based scanner never enters, an option spelling its own detector does not
 recognize, and so on, each guard's list is particular to what it scans and how.
-This page does not restate any of it, on purpose. The header sits beside the code an
+This page does not restate any of it, on purpose: the header sits beside the code an
 editor is already reading when they change a guard or add to a surface it scans, and
-that is the moment the blind spots are relevant; a reader arriving here first, before
-opening any guard, has no participating file in front of them yet for the blind
-spots to be about.
+the blind spots are relevant only then, not to a reader who has yet to open a guard.
 
 ## Adopting the convention in a new guard
 
@@ -147,6 +144,5 @@ the second pass, and a small set of accessors that answer whether the line just 
 is fixture data, is covered by an honored suppression, or carries a pragma at all.
 A final call at end of file emits every unused or malformed pragma the library
 tracked. The adopting guard writes none of its own fixture-region discrimination or
-pragma parsing; every guard sharing the library shares one answer to "is this line
-data" and one answer to "is this suppression honored here", rather than each guard
-re-deriving its own.
+pragma parsing, so every guard sharing the library gives the same answer to "is this
+line data" and "is this suppression honored here".

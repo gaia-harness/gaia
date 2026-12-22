@@ -25,6 +25,7 @@
 #                                --result <fixer-file> --out <verifier-file>
 #                                [--extra-declared <paths-file>]...
 #   audit-fix-verify.sh check    --root <R> --writer-snapshot <tree>
+#   audit-fix-verify.sh check    --root <R> --writer-sibling-snapshot <tree>
 #
 # Exit codes: 0 pass, 1 findings (check prints each to stderr on its own line
 # as `kind: detail`), 2 usage or missing jq, 3 baseline refusal (index differs
@@ -107,7 +108,10 @@
 #     --writer-snapshot <tree> runs the lost-test check alone, on what changed
 #     between <tree> (a tree id of working content) and the working content
 #     now, with no license and no exempt path; it writes no verifier file and
-#     needs no baseline.
+#     needs no baseline. --writer-sibling-snapshot <tree> is the same check for
+#     a writer whose dispatch carries a `Sibling:` line: in a story file, each
+#     new absence assertion (ABSENCE_PATTERN) makes up for one expect line lost
+#     in the same hunk, a line that declares a test only for another that does.
 #
 # Known limits: a literal change that weakens an assertion passes
 # (toHaveLength(3) to toHaveLength(0)); an assertion spelled some other way
@@ -117,7 +121,13 @@
 # tag, an early return), as does a marker in a new file or one that only moved
 # within its file; and a path in an --extra-declared file is not judged, so a
 # fixer repair edit to a test the security writer or the gate's autofix also
-# changed goes unchecked. check judges an untracked path on presence only,
+# changed goes unchecked. An assertion wrapped over several lines is compared
+# line by line, so a wrapped one added to a file can hide a wrapped one deleted
+# from it. Under --writer-sibling-snapshot a story's wrapped assertion is compared
+# whole, up to its first line ending in a semicolon, so a valid replacement
+# that holds a function body can be refused, as can one of an assertion whose
+# expect.objectContaining() or like matcher stands on a line outside it.
+# check judges an untracked path on presence only,
 # never content, and a mode-only change on a baseline-dirty path is invisible
 # because the comparison is on content hashes. Both fail toward missing a
 # delta the fixer's own declaration would have to name; the Quality Gate and
@@ -141,6 +151,7 @@ usage:
   audit-fix-verify.sh baseline --root <R> --round <r> --out <baseline-file>
   audit-fix-verify.sh check    --root <R> --round <r> --attempt <k> --dispositions <f> --dispositions-sha <hex> --baseline <f> --baseline-sha <hex> --result <f> --out <f> [--extra-declared <paths-file>]...
   audit-fix-verify.sh check    --root <R> --writer-snapshot <tree>
+  audit-fix-verify.sh check    --root <R> --writer-sibling-snapshot <tree>
 EOF
   exit 2
 }
@@ -166,6 +177,7 @@ BASELINE_SHA=''
 RESULT=''
 EXTRA_DECLARED_FILES=''
 WRITER_SNAPSHOT=''
+MAY_REPLACE_IN_STORIES=''
 
 TEMPORARY_DIRECTORY=''
 # shellcheck disable=SC2329 # invoked through the EXIT trap
@@ -265,6 +277,7 @@ while [ $# -gt 0 ]; do
     --result) RESULT="$2" ;;
     --extra-declared) EXTRA_DECLARED_FILES="$EXTRA_DECLARED_FILES$2"$'\n' ;;
     --writer-snapshot) WRITER_SNAPSHOT="$2" ;;
+    --writer-sibling-snapshot) WRITER_SNAPSHOT="$2" MAY_REPLACE_IN_STORIES=1 ;;
     *) die_usage "unknown option $1" ;;
   esac
   shift 2

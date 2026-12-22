@@ -11,7 +11,7 @@ tags: [module, sessions, cookies]
 
 # Sessions
 
-`apps/web/app/sessions.server/` holds server-only cookie code that needs `SESSION_SECRET` for signing. The `.server` suffix excludes it from the client bundle; secrets never reach the browser.
+`apps/web/app/sessions.server/` holds server-only cookie code that needs `SESSION_SECRET` for signing. The folder's `.server` suffix does not exclude it from the client bundle, since React Router matches only `*.server` files and `.server/` directories; `language.ts` imports `~/env.server`, which React Router keeps out of the client bundle, so secrets never reach the browser.
 
 The shipped file, `language.ts`, defines a signed `lng` cookie via React Router's `createCookie` to persist the language preference. The secret comes from `env.SESSION_SECRET` (Zod-validated; in production it must be at least 32 characters, or startup fails). For full session storage (auth, flash messages), swap in `createCookieSessionStorage`.
 

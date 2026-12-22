@@ -8,7 +8,7 @@ Run the GAIA **debt** workflow with these arguments: `$ARGUMENTS`
 
 ## Pre-flight: Worktree check
 
-This command claims a backlog issue, cuts its own isolated branch, and drives that branch's pull request to merge. If invoked from a linked worktree, reject hard: `gaia_refuse_if_worktree` (`.gaia/scripts/main-only-lib.sh`) asks the shared resolver which tree this is and refuses out loud, naming the main checkout, when the answer is a worktree.
+This command claims a backlog issue, cuts its own isolated branch, and drives that branch's pull request to merge. It refuses to run from a linked worktree: `gaia_refuse_if_worktree` (`.gaia/scripts/main-only-lib.sh`) detects one through the shared resolver and prints a refusal that names the main checkout. When it refuses, relay the refusal and stop.
 
 Detection (run this first, before anything else):
 

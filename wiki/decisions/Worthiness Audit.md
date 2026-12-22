@@ -13,7 +13,7 @@ tags: [decision, testing, audit, quality]
 An advisory review of the tests the worthiness selection names (the `emergentTests` and `unitTests` globs, per [[Package Descriptor]]). An emergent test has no stable
 failing-then-passing run to gate on, so its honesty and worthiness come from a
 fresh-context reviewer. The reviewer
-**proposes** verdicts and **edits no files**; a human acts on every proposal.
+**proposes** verdicts and **edits no test or source file**; a fixer acts on a `fix`, and a `delete` removes a test only with a human's approval.
 
 ## Problem
 
@@ -105,8 +105,8 @@ Each verdict appends one line to an append-only ledger, per tree:
 ## Infrastructure
 
 - `.claude/agents/worthiness-evaluator.md`: the committed, versioned reviewer
-  prompt. Reads only the changed in-scope test files plus their sibling suites,
-  judges both axes, returns `{keep, fix, delete}` per test, edits no files. The
+  prompt. Reads the changed in-scope test files, their sibling suites and the
+  other tests and source it needs to judge them, judges both axes, writes `{keep, fix, delete}` per test to the verdict file the dispatch names, edits no test or source file. The
   human-facing encoding of the same contract is
   `.claude/doctrine/testing-react.md` (the discriminator, composition,
   and platform rules).

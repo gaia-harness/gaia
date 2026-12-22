@@ -14,7 +14,7 @@ Violations come from addon-a11y, which axe-checks every story under Vitest (conf
 
 1. Fix one violation with the pattern below; for a rule id not listed here, use the violation's `help` and `failureSummary` from the axe output.
 2. Re-run the reporter that flagged it: Vitest `pnpm test --run --project storybook <story-file>` (`--project storybook-dark` for a dark-theme violation), Playwright `pnpm pw <spec-file>`.
-3. Some rules are not checked by the story run. addon-a11y runs the WCAG 2.0/2.1 A and AA tags and disables `region` (a story renders a fragment outside the page landmarks), so `landmark-one-main` and `page-has-heading-one` never fire there: assert the page landmark and heading in a `.test()` on the page story instead (exactly one `main`, one level-1 heading; `wiki/decisions/Stories as Tests.md`).
+3. Some rules are not checked by the story run. addon-a11y runs the WCAG 2.0/2.1 A and AA tags and disables `region` (a story renders a fragment outside the page landmarks), so `landmark-one-main` and `page-has-heading-one` never fire there: assert the page landmark and heading in a `.test()` on the page story instead (exactly one `main`, one level-1 heading; `wiki/concepts/Accessibility.md`).
 4. Repeat until the reporter shows no violations.
 
 ## color-contrast
@@ -49,10 +49,10 @@ Form inputs need an associated label. Put the control in `ConformField` rather t
 
 ## label-title-only
 
-`title` attributes are not labels, screen readers and mobile devices ignore them. Use `aria-label` or a real `<label>`.
+`title` attributes are not reliable labels: screen readers use one only as a fallback name, and touch devices never show it. Use `aria-label` or a real `<label>`.
 
 ```tsx
-// BAD, title is not an accessible name
+// BAD, title is only a fallback name
 <input type="text" title="Search" />
 
 // GOOD, aria-label provides the accessible name
@@ -143,7 +143,7 @@ One `<h1>` per page. Levels do not skip, `h2 → h4` is a violation.
 
 ## aria-allowed-attr
 
-ARIA attributes are role-scoped. Look up the role; only attrs in its allowed list are valid. Common case: `aria-checked` only on `role="checkbox"`, `role="radio"`, `role="menuitemcheckbox"`, `role="menuitemradio"`, `role="switch"`, `role="treeitem"`.
+ARIA attributes are role-scoped. Look up the role; only attrs in its allowed list are valid. Common case: `aria-checked` only on `role="checkbox"`, `role="radio"`, `role="menuitemcheckbox"`, `role="menuitemradio"`, `role="option"`, `role="switch"`, `role="treeitem"`.
 
 ```tsx
 // BAD, aria-checked is not allowed on a button
@@ -261,7 +261,7 @@ Positive `tabindex` (`tabindex={1}`, `tabindex={2}`, ...) reorders the tab seque
 
 ## document-title
 
-Every page needs a `<title>`. Resolve the string in the route `loader` with `getInstance(context)` (see `apps/web/.claude/rules/i18n.md`) and render `<title>` (and `<meta name="description">`) as JSX, either in the route component (as `app/routes/_public._index.tsx` does) or in the page it renders; React 19 hoists it into `<head>`. Do not add a route `meta` export: next to a JSX `<title>` it produces duplicate tags (react-code skill, Gate 4).
+Every page needs a `<title>`. Resolve the string in the route `loader` with `getInstance(context)` (see `apps/web/.claude/rules/i18n.md`) and render `<title>` (and `<meta name="description">`) as JSX, either in the route component (as `app/routes/_public._index.tsx` does) or in the page it renders; React 19 hoists it into `<head>`. Do not add a route `meta` export: it emits no tags, because the document renders no `<Meta />` (react-code skill, Gate 4).
 
 ```tsx
 // BAD, no <title> rendered
@@ -336,4 +336,4 @@ Every `id` in the rendered DOM must be unique. Common Conform pitfall: rendering
 
 ## Upstream shadcn and Base UI findings
 
-The vendored `components/ui/` files are byte-identical to `shadcn add` output and are never edited silently. The policy lives in `wiki/decisions/shadcn Component Layer.md` (never hand-edit a ui file). For a violation from a vendored file, report it upstream and work around it on the consuming side: the GAIA component or story that renders the ui control. Upstream reports of the Select setting `aria-hidden` on its trigger's ancestors (shadcn-ui/ui#10074, shadcn-ui/ui#8707) do not apply: GAIA's `base-nova` style uses the Base UI Select, which never does so.
+Never hand-edit a vendored `components/ui/` file: each is byte-identical to `shadcn add` output (policy: `wiki/decisions/shadcn Component Layer.md`). For a violation from a vendored file, report it upstream and work around it on the consuming side: the GAIA component or story that renders the ui control. Upstream reports of the Select setting `aria-hidden` on its trigger's ancestors (shadcn-ui/ui#10074, shadcn-ui/ui#8707) do not apply: GAIA's `base-nova` style uses the Base UI Select, which never does so.

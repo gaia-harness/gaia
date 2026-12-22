@@ -27,7 +27,7 @@ Apply as decorators in the component's story file under `tests/`; the same decor
 
 ## Spying on a callback
 
-A test that asserts a callback ran needs the spy to reach the real component. Declare the spy as an arg (`fn()`) and pass it into the rendered component from the story's `render`, spreading `{...args}` **last**, after any hardcoded default. A story that hardcodes the callback, or spreads `{...args}` before it, silently drops the spy. The assertion still runs, it just proves nothing: `not.toHaveBeenCalled()` passes vacuously with the callback never wired, so the story stays green even if the behavior it guards is broken.
+A test that asserts a callback ran needs the spy to reach the real component. Declare the spy as an arg (`fn()`) and pass it into the rendered component from the story's `render`, spreading `{...args}` **last**, after any hardcoded default. A story that hardcodes the callback, or spreads `{...args}` before it, silently drops the spy. `not.toHaveBeenCalled()` then passes vacuously, so the story stays green even if the behavior it guards is broken.
 
 ```tsx
 // GOOD - accepts args and spreads {...args} LAST, so the fn() spy reaches onChange
@@ -51,7 +51,7 @@ Stateful custom form components MUST use `useInputControl` to stay in sync with 
 
 `apps/web/app/components/form/tests/composed-form.tsx`: a Conform form built with `ConformField`, with its stories, whose attached tests are the integration tests.
 
-For the current file pattern (where stories and hook tests go), the scaffolders (`/new-component`, `/new-route`) handle it; read an existing component's folder rather than maintaining the layout here.
+For the current file pattern (where stories and hook tests go), the scaffolders (`/new-component`, `/new-route`, `/new-hook`) handle it; read an existing component's folder rather than maintaining the layout here.
 
 ## Accessibility assertions
 

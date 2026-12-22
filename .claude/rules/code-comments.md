@@ -15,7 +15,7 @@ Default to no comment. Write one only when it passes this test:
 
 > **A comment must be about something the file does not make legible.**
 
-A test of subject, not length. A thirty-line comment about a platform quirk earns every one of its lines; a three-line docblock naming the symbol below it earns none. So this rule compresses a comment toward its subject, it never suppresses one: cutting a comment until it is cryptic, or dropping a fact that deserves to survive because the block looked long, fails this rule rather than satisfying it.
+A test of subject, not length. A thirty-line comment about a platform quirk earns every one of its lines; a three-line docblock naming the symbol below it earns none. So this rule compresses a comment toward its subject and never suppresses one: cutting a comment until it is cryptic, or dropping a fact that deserves to survive because the block looked long, fails this rule.
 
 ## Earns its place
 
@@ -38,7 +38,7 @@ A test of subject, not length. A thirty-line comment about a platform quirk earn
 
 ## Name less, explain more
 
-Be far harder on a comment that NAMES a thing than on one that EXPLAINS a thing. Explanations age well. Pointers do not, because the file, symbol, or ticket a comment names gets renamed or deleted while the comment stays behind still naming it. A name in a comment carries a maintenance obligation that the reasoning around it does not.
+Be far harder on a comment that NAMES a thing than on one that EXPLAINS a thing. Explanations age well. Pointers do not: the file, symbol, or ticket a comment names gets renamed or deleted, and the comment still names it, so every name carries a maintenance obligation.
 
 Pointing at a rule stays allowed. Copying a rule's content into a comment does not, because the copy drifts from the rule.
 

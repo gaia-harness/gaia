@@ -136,9 +136,7 @@ export const runApply = (
     mkdirSync(parent, {mode: 0o755, recursive: true});
   }
 
-  atomicWriteFileSync(settingsPath, `${JSON.stringify(merged, null, 2)}\n`, {
-    mode: 0o644,
-  });
+  atomicWriteFileSync(settingsPath, `${JSON.stringify(merged, null, 2)}\n`);
   warnIfNotGitignored(settingsPath, cwd);
 
   let repoRoot: string;

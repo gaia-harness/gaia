@@ -42,14 +42,15 @@ const asideNumber = (effects: Effects, runFolder: string): number => {
 };
 
 /**
- * Names the check of today's main that the page shows. The number is there
- * because a second check can read the same commit.
+ * Names the check of today's main that the page shows. The start time is there
+ * because a second check can read the same commit. A check made before the
+ * start was recorded keeps its number, so its open page can still be answered.
  */
 export const checkLineOf = (context: SweepContext): string => {
   const {effects, runFolder} = caseContext(context, 'main');
-  const {commit} = readRun(effects, runFolder);
+  const {commit, startedAt} = readRun(effects, runFolder);
 
-  return `check ${asideNumber(effects, runFolder)} at ${commit.slice(0, 12)}`;
+  return `check ${startedAt ?? asideNumber(effects, runFolder)} at ${commit.slice(0, 12)}`;
 };
 
 /**

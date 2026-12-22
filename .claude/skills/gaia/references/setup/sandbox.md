@@ -37,7 +37,7 @@ Contents: Read the recommendation; Classify capability; Branch on capability; Th
 
    - `ready` (macOS Seatbelt, or Linux/WSL2 with both deps present): run the single prompt below.
 
-4. **The single informed prompt** (`ready` only). Ask with AskUserQuestion exactly once; never enable without it. Its default option tracks `RECOMMENDED`: when `true`, "Enable the sandbox" is Recommended; when `false` (including when nothing was recommended), "Don't enable" is Recommended. The Recommended option is listed first.
+4. **The single informed prompt** (`ready` only). Ask with AskUserQuestion exactly once; never enable without it. List the Recommended option first: "Enable the sandbox" when `RECOMMENDED` is `true`, "Don't enable" when it is `false` (including when nothing was recommended).
 
    > Enable Claude Code's OS-level Bash sandbox on this machine? It sandboxes Bash commands and their child processes, but it can break local tools: `docker`, `gh`, `terraform`, and other commands that need network or host access may fail or need allowlisting. Your project owner {recommends / does not recommend} it; each machine decides for itself.
    >

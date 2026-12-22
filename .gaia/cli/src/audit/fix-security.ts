@@ -8,6 +8,7 @@ import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {continueFixer} from './fix-fixer.js';
 import {runSecurityTest} from './fix-security-run.js';
+import {siblingLine} from './fix-security-sibling.js';
 import type {FixSession, SecurityBehavior} from './fix-session.js';
 import {readJson, restoreFromTree, workingTreeId} from './fix-session.js';
 import {verifyWithRetry} from './fix-verify.js';
@@ -56,11 +57,13 @@ const readReport = (session: FixSession, file: string): WrittenTest[] => {
 
 /**
  * The lost-test check alone on what changed since `snapshot`, literals
- * masked and with no license: a writer may never remove a test.
+ * masked: a writer may never remove a test. With a sibling test it may replace
+ * a story's assertion with one of absence.
  */
 const checkWriterDelta = async (
   session: FixSession,
-  snapshot: string
+  snapshot: string,
+  sibling: string
 ): Promise<{errors: string; isPassing: boolean}> => {
   const result = await timeStage(session.context, 'Fix verifier', async () =>
     runBoundedAsync(session.context, WRITER_CHECK_TIMEOUT_SECONDS, [
@@ -69,7 +72,7 @@ const checkWriterDelta = async (
       'check',
       '--root',
       session.context.root,
-      '--writer-snapshot',
+      sibling === '' ? '--writer-snapshot' : '--writer-sibling-snapshot',
       snapshot,
     ])
   );
@@ -195,12 +198,14 @@ const writeOne = async (
 ): Promise<void> => {
   const snapshot = workingTreeId(session, `writer-${index}`);
   const report = path.join(session.scratch, `security-${index}.json`);
+  const sibling = siblingLine(session, behavior);
   const step = `security-${session.round}-${index}`;
   const values = {
     BEHAVIOR: behavior.behavior,
     KIND: behavior.kind,
     REPORT: report,
     ROOT: session.context.root,
+    SIBLING: sibling,
   };
   const label = `Security tests ${index}`;
   const writer: Writer = {
@@ -224,7 +229,7 @@ const writeOne = async (
     });
   }
 
-  let delta = await checkWriterDelta(session, snapshot);
+  let delta = await checkWriterDelta(session, snapshot, sibling);
 
   if (!delta.isPassing) {
     writer.session = await continueWriter(session.context, writer, {
@@ -235,7 +240,7 @@ const writeOne = async (
       }),
       step: `${step}-retry`,
     });
-    delta = await checkWriterDelta(session, snapshot);
+    delta = await checkWriterDelta(session, snapshot, sibling);
   }
 
   if (!delta.isPassing) {
@@ -271,9 +276,12 @@ const writeOne = async (
     });
   }
 
+  // An edit no test is reported for would be committed without being run.
+  if (written.length === 0) revertDelta(session, snapshot);
+
   for (const test of written) {
     session.securityPaths.push(test.file);
-    session.writers.set(test.file, {snapshot, writer});
+    session.writers.set(test.file, {sibling, snapshot, writer});
     // eslint-disable-next-line no-await-in-loop -- each test's code fix edits the tree the next test runs against
     await runWrittenTest(
       session,
@@ -323,7 +331,7 @@ export const repairWriterFile = async (
     }
   );
 
-  const delta = await checkWriterDelta(session, before);
+  const delta = await checkWriterDelta(session, before, written.sibling);
 
   if (delta.isPassing) return;
 

@@ -15,7 +15,7 @@ Utility-first CSS framework. GAIA ships **Tailwind v4** with the Vite plugin.
 ## Companion packages
 
 - `@tailwindcss/vite`: v4 Vite plugin
-- `tw-animate-css`: animation utilities the vendored ui components use ([[shadcn]])
+- `tw-animate-css`: animation utilities shadcn components can use ([[shadcn]])
 - `cn`: runtime class composition and conflict merging (see `package.json`)
 
 Tailwind-aware tooling ships via [[gaia-lint]] (`@gaia-harness/lint`), not as direct dependencies:

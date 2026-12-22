@@ -44,7 +44,7 @@ Read **Contributing code** above first; unassigned and unsolicited PRs are close
 2. Commit subjects and the PR title follow Conventional Commits: `fix(scope): what`, `feat(scope): what`. A `commit-msg` hook enforces the subject locally (run `pnpm install` once so it can find commitlint), and the `PR Conventions` check enforces the PR title and branch name. The format is documented in [wiki/decisions/Naming Conventions.md](wiki/decisions/Naming%20Conventions.md).
 3. The quality gate must pass locally before you push (steps in `wiki/decisions/Quality Gate.md`). Zero warnings allowed. This is the project's distinguishing stance, not a starting position to negotiate.
 4. The Code Audit Team audit will run on your PR (see `wiki/concepts/PR Merge Workflow.md`). It dispatches the members your diff routes to, as that page's `Who audits` section describes. It blocks the merge until findings are resolved.
-5. No `eslint-disable`, no `@ts-ignore`, no `eslint-disable-next-line`. If a rule is wrong for the case, open a separate PR to refine the rule. If the rule is right, fix the source.
+5. No `@ts-ignore`. An `eslint-disable` or `eslint-disable-next-line` is a last resort, acceptable only when fixing the code would be worse than disabling the rule, and its `--` reason names why. If a rule is wrong for the case, open a separate PR to refine the rule. If the rule is right, fix the source.
 6. Update `CHANGELOG.md` under `## [Unreleased]` if your change is user-visible.
 7. PRs that lower the bar will be requested-changes back. PRs that raise it will be merged.
 
@@ -93,7 +93,7 @@ Requires `bats-core` (`brew install bats-core`); `--jobs` also needs GNU paralle
 
 Before opening a pull request, run `bash .gaia/tests/verify-harness.sh branch`: shell-lint, the harness line-limit lint and the distribution checks, with a failure that also fails on the merge base with `origin/main` reported as pre-existing. It runs no bats: required CI runs the suites on the pushed head, and the first audit waits for it. It refuses to start (exit 3) on uncommitted tracked changes or a detached HEAD, so commit first. The pre-push hook (`.githooks/pre-push`) separately runs the distribution checks and then the knip check on every branch push.
 
-CI reaches the same partition through a different entry point. The `GAIA: Audit CI Tests` workflow's `shards` matrix runs `bash .gaia/tests/bats-shards.sh run <shard-id>` once per leg, each shard on its own runner, so the slowest leg sets the wall clock rather than the sum. A pull request runs each leg on the suites its change can affect plus the whole-tree-marked tests (a whole shard only for harness machinery), and every push to `main` runs every leg whole. The sharder discovers `.bats` files at run time, so a new suite file joins a shard with no matrix edit. See `.github/workflows/audit-ci-tests.yml` and `wiki/decisions/Sharded CI Test Matrix.md`.
+CI reaches the same partition through a different entry point. The `GAIA: Audit CI Tests` workflow's `shards` matrix runs `bash .gaia/tests/bats-shards.sh run <shard-id>` once per leg, each shard on its own runner, so the slowest leg sets the wall clock rather than the sum. A pull request runs each leg on the suites its change can affect plus the whole-tree-marked tests (a whole shard only for harness machinery), and every push to `main` runs every leg whole, bar a release-bookkeeping commit on a green main. The sharder discovers `.bats` files at run time, so a new suite file joins a shard with no matrix edit. See `.github/workflows/audit-ci-tests.yml` and `wiki/decisions/Sharded CI Test Matrix.md`.
 
 ### Pre-release checklist
 
@@ -120,7 +120,7 @@ If the sync stage of `/gaia-wiki` finds drift but you decide a commit doesn't wa
 ### Troubleshooting
 
 - **The wiki nudge will not clear.** It clears when a `/gaia-wiki` run lands and `wiki/.state.json` advances on the main checkout. A queued auto-merge keeps the nudge until the merge lands.
-- **`/gaia-wiki` reports zero drift but you know there were commits.** Check `wiki/.state.json`'s `last_evaluated_sha`; it may already match HEAD if a prior sync ran. Or the SHA may be unreachable (rebase), in which case the count starts from `suggested_base`.
+- **`/gaia-wiki` reports zero drift but you know there were commits.** Check `wiki/.state.json`'s `last_evaluated_sha`; it may already match HEAD if a prior sync ran. Or the SHA may be unreachable (rebase), in which case the count starts from that SHA while its commit object is still present locally, and from `suggested_base` once it is gone.
 
 ## Code of conduct
 

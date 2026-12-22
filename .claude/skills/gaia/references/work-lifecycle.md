@@ -1,6 +1,6 @@
 # Work lifecycle
 
-The one statement of how committed work moves from its first edit to a cleaned-up checkout: claim, name, isolate, enter the worktree, commit and open the draft PR, audit, merge, clean up. A session working outside any GAIA skill follows it in full, and every skill that drives its own PR points here for the steps it shares.
+The one statement of how committed work moves from its first edit to a cleaned-up checkout: claim, name, isolate, enter the worktree, commit and open the draft PR, audit, merge, clean up. A session working outside any GAIA skill follows it in full, and some skills that drive their own PR point here for the steps they share.
 
 Contents: When this applies; 1. Claim; 2. Name; 3. Isolate; 4. Enter the worktree; 5. Commit and open the draft PR; 5b. Worthiness step; 6. Audit; 7. Merge (when asked); 8. Cleanup (worktree entered by name in this session, worktree entered by path or in an earlier session, feature branch, sub-agent context, leftover-file cleanup after an update merge); Releasing the claim on an unmerged ending; Releasing an empty worktree; The git worktree add backstop.
 
@@ -10,7 +10,7 @@ A session working outside a GAIA skill reaches the first edit it will commit. Ev
 
 A draft PR is part of every committed ad-hoc task, whether or not the request asked for one.
 
-Skills that drive their own PR (`/gaia-debt`, `/gaia-fitness`, `/gaia-cleanse`, `/gaia-codify`, `/gaia-residue`, `/gaia-wiki`, `/update-deps`) point at the steps below for what they share and keep their own extras. Where a skill's own contract differs from this page, the skill's contract governs.
+A skill that drives its own PR and points here follows the steps below for what it shares with this page and keeps its own extras. Where a skill's own contract differs from this page, the skill's contract governs.
 
 **Edits already on `main`.** The main checkout (the clone's primary working directory, whatever branch it has checked out) may already hold uncommitted edits for this work when the lifecycle starts. A feature branch cut from HEAD carries them as they are. `EnterWorktree` cuts the worktree fresh from the default base and does not carry them, so in worktree mode move them as a patch. Before entering, write the diff of tracked files to a scratch file outside the repository:
 
@@ -97,7 +97,7 @@ Read `.claude/skills/gaia/references/worthiness-step.md` and run it, with the dr
 
 Read `wiki/concepts/PR Merge Workflow.md` and run its `## Run the audit`, not a remembered version of it, to a `clean` verdict. An ad-hoc PR takes the same audit. Before starting a run that waits, such as the audit, write the resume point that page's `#### Run it` describes. A clean audit marks the draft ready for review, so the session runs no `gh pr ready`.
 
-In an interactive session whose verdict's summary comment offers a `Fix these first` row, ask the interactive merge question in `### 4. Merge` of that page now, whether or not the request asked to merge, and follow its answer. An unattended session never asks it. Otherwise, when the request did not ask to merge, stop here. Report the PR URL as ready to merge, and leave the branch, the worktree and the PR in place. Merging a PR the request did not ask to merge waits for the user to ask; a later message asking to merge counts.
+In an interactive session whose verdict's summary comment offers a `Fix these first` row, ask the interactive merge question in `### 4. Merge` of that page now, whether or not the request asked to merge, and follow its answer. An unattended session never asks it. Otherwise, when the request did not ask to merge, stop here. Report the PR URL as ready to merge, and leave the branch, the worktree and the PR in place. Merge only once the user asks; a later message asking counts.
 
 ## 7. Merge (when asked)
 
@@ -120,7 +120,7 @@ Rules every arm shares:
 - When a pull fails (a dirty tree, a diverged default branch), report it and stop.
 - When the main checkout's HEAD is a branch other than the default branch and other than the merged branch, a peer session holds it: skip the checkout and the pull, and say so.
 - Every worktree arm runs the pre-removal check, `bash .gaia/scripts/worktree-removal-check.sh --tree <worktree path>`, before it removes anything. It stops on uncommitted changes (untracked files included), and on commits ahead of the branch's upstream while that ref exists. A non-zero exit ends cleanup with the worktree and branch kept: no `ExitWorktree` removal, no `git worktree remove --force`, no branch delete, no pull, no install.
-- After the branch delete, every arm runs `state-cleanup.sh --branch <branch-name>`, which removes the merged branch's own audit, run and PR-cache state. It refuses while the branch or a worktree holding it still exists, so a cleanup that stopped early leaves that state to the daily backstop reaper, and it never removes anything from the `protected/` folder of `.gaia/local`.
+- After the branch delete, every arm runs `state-cleanup.sh --branch <branch-name>`, which removes the merged branch's own run and PR-cache state. It refuses while the branch or a worktree holding it still exists, so a cleanup that stopped early leaves that state to the daily backstop reaper, and it never removes anything from the `protected/` folder of `.gaia/local`.
 - A stop is reported, never swallowed. Relay the check's whole output (the paths, the unpushed count, and the next step with the exact removal commands), and the calling run's report names the kept worktree. An unattended run puts it in its final report, so kept worktrees never pile up silently.
 - The worktree arms run `pnpm install --frozen-lockfile` in the main checkout only when the pull ran and `pnpm-lock.yaml` differs between the pre-pull and post-pull HEAD. When the pull fails or is skipped, run no install and print the pull and the install as the next steps. A failed install is reported with its next step and does not undo the removal.
 

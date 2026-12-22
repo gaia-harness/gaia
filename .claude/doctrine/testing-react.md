@@ -264,7 +264,7 @@ const fieldControl = useInputControl(fields.fieldName);
 />;
 ```
 
-**Why this matters**: When validation fails, Conform takes control of the field value. If you use local `useState`, the component becomes disconnected from Conform's state and stops responding to changes after validation errors occur.
+**Why this matters**: When validation fails, Conform takes control of the field value. A component on local `useState` then loses sync with Conform and stops responding to changes.
 
 ## Bad Tests
 
@@ -336,7 +336,7 @@ Default.test('price renders with two decimals', async ({canvas}) => {
 });
 ```
 
-The composition rule compares a story's tests with its own children's stories and stays on that surface.
+The composition rule compares a story's tests only with its own children's stories.
 
 This is a judgment call, not a lint rule: applied bluntly it strips real integration regressions. An agent applies it **PROPOSE-only and NEVER auto-deletes a child-redundant test.** Any proposed delete must cite both the specific redundant sibling assertion AND the seam assertion that subsumes it, and the cited sibling assertion is machine-verified to contain a matching assertion before the proposal reaches a human. A security, escaping or data-integrity seam test is retired or folded only as `.claude/doctrine/testing.md` (`## Guards and security rows`) allows.
 

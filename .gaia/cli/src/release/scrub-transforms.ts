@@ -1,4 +1,4 @@
-import {readFileSync, statSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {structuredError} from '../stderr.js';
 import {atomicWriteFileSync} from '../util/atomic-write.js';
@@ -77,12 +77,7 @@ const applyMarkerStrip = (
         }
 
         if (result.blocks > 0) {
-          // The atomic write renames a fresh file over the source, so the
-          // source's mode is lost unless passed through; a stripped hook or
-          // shell script must stay executable in the bundle.
-          atomicWriteFileSync(absolutePath, result.output, {
-            mode: statSync(absolutePath).mode % 0o1000,
-          });
+          atomicWriteFileSync(absolutePath, result.output);
           filesTouched.push(relativePath);
           blocksStripped += result.blocks;
         }

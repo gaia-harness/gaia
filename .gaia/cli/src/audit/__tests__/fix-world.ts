@@ -343,7 +343,7 @@ const answerVerifier = (
     return ok();
   }
 
-  if (argv.includes('--writer-snapshot')) {
+  if (argv.some((argument) => argument.startsWith('--writer-'))) {
     return exit(world.writerChecks.shift() ?? 0);
   }
 
@@ -646,7 +646,11 @@ export const fixer =
     world: World,
     effects: FakeEffects,
     options: {
-      behaviors?: {behavior: string; kind: string}[];
+      behaviors?: {
+        behavior: string;
+        kind: string;
+        sibling_test?: {file: string; title: string};
+      }[];
       changes?: string[];
       /** The top-level `changed_paths`, when it lists less than `changes`. */
       declared?: string[];
