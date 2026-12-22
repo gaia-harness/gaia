@@ -13,10 +13,7 @@ tags: [dependency, forms]
 Form validation library that `ConformField` wires to the ui controls ([[Form Components]]). Pairs with [[Zod]] for the schema layer.
 
 - `@conform-to/react`: `useForm`, `useInputControl`, `getFormProps`
-- `@conform-to/zod`: `parseWithZod` for client + server validation
-
-> [!warning] Use the `/v4` subpath
-> Import from `@conform-to/zod/v4` (Zod v4 compatibility), not the root. Lint rejects the root import.
+- `@conform-to/zod/v4`: `parseWithZod` for client + server validation
 
 ## Alternatives
 
