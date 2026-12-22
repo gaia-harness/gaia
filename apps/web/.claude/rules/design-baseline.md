@@ -11,7 +11,7 @@ The visual styling GAIA ships in `app/styles/`, `app/components/`, and `app/page
 
 ## The token values are a placeholder
 
-The role-token values in `app/styles/theme.css` are shadcn's neutral placeholder, not a brand choice. Three of them carry an accessibility override, a contrast fix rather than a design decision: `--muted-foreground` and `--destructive` are darkened in the light theme so text passes 4.5:1, and `--ring` is overridden in both themes so the focus indicator reaches 3:1. Keep those fixes when an adopter replaces the placeholder values, or re-measure. This rule governs whether Claude may choose or change values.
+The role-token values in `app/styles/theme.css` are shadcn's neutral placeholder, not a brand choice. Three of them carry an accessibility override, a contrast fix rather than a design decision: `--muted-foreground` and `--destructive` are darkened in the light theme so text passes 4.5:1, and `--ring` is overridden in both themes so the focus indicator reaches 3:1. Keep those fixes when an adopter replaces the placeholder values, or re-measure.
 
 ## Behavioral switch
 

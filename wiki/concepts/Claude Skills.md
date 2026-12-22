@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-22
+updated: 2026-12-23
 tags: [concept, claude, skills]
 ---
 
@@ -57,7 +57,7 @@ GAIA's `.claude/` surface places each kind of guidance in the layer that loads i
 Heuristic when migrating:
 
 - **Rule → hook** when the guidance can be phrased as a deterministic block on a specific tool call (e.g. "no writes to `.env`" → `block-secrets-write.sh`).
-- **Rule → skill** when the guidance is a body of patterns triggered by intent rather than file path (e.g. ESLint fix recipes only matter when fixing lint, not on every edit) and benefits from references that load on demand.
+- **Rule → skill** when the guidance is a body of patterns triggered by intent rather than file path (e.g. `skeleton-loaders` only matters when building a loading state, not on every edit) and benefits from references that load on demand.
 - **Keep as rule** when it must auto-apply whenever a file in scope is touched, regardless of user intent (e.g. `i18n.md` for `apps/web/app/pages/**`, `accessibility.md`, `coding-guidelines.md`, `quality-gate.md`).
 
 ## Skill listing
@@ -69,7 +69,7 @@ Every session carries a listing of the skills and commands Claude may start on i
 - A command only a person starts sets `disable-model-invocation: true`. Its description leaves the listing and Claude cannot start it on its own; it runs when typed as `/name`, and its description needs only the third-person what. `grep -l 'disable-model-invocation: true' .claude/commands/*.md` lists them.
 - One user-only command may run another's file. `/gaia-init`'s last step reads `.claude/commands/setup-gaia.md` and runs its phases in the same session, because `disable-model-invocation` blocks only the Skill tool, not reading the file. The exception is bounded to a command a person started, at that command's own last step; a plain-language ask never starts a user-only command this way.
 - A workflow skill a person reaches by typing `/name` or from a statusline `<emoji> /<name>` nudge, and whose name says what it does, is `name-only` under `skillOverrides` in `.claude/settings.json` (that key holds the list): its description leaves the listing, and Claude can still start it from a request that names the job. Some stay out because their descriptions carry the routing, for example `file-tech-debt`, whose Do-NOT-trigger clause keeps a filing request away from `/gaia-debt`, and `gaia-cleanse`, whose name alone does not draw a request to clean up drifted memory and wiki files.
-- A `model:` pin follows the model table in [[Workflow Doctrine]].
+- No skill sets `model:`; [[Deliberate Configuration Asymmetries]] says why.
 
 Vendored and installer-managed skills keep their upstream frontmatter.
 `gaia fitness check` (the `frontmatter` rules) checks the `name` limits of skills and agents and the `description` limits of skills and commands, and lists a finding on a GAIA-shipped file as upstream.

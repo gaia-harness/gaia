@@ -79,7 +79,7 @@ The pre-merge audit is `gaia audit run` ([[Audit Driver]]), run before a PR merg
 
 `.claude/skills/` holds workflow and context-triggered skills, and `apps/web/.claude/skills/` holds the scaffolders; see [[Claude Skills]] for the full grouped table, or list the folder directly for the current inventory.
 
-Workflow and scaffolder skills are user-invoked. Context-triggered skills activate automatically when their `description:` matches the user's intent (`skeleton-loaders` when a task adds a loading state).
+Workflow skills are user-invoked. Scaffolder and context-triggered skills activate automatically when their `description:` matches the task (`skeleton-loaders` when a task adds a loading state).
 
 ## settings.json
 

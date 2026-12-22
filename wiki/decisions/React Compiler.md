@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-10-05
 created: 2026-10-05
-updated: 2026-12-22
+updated: 2026-12-23
 tags: [decision, react, compiler, build, performance]
 ---
 
@@ -60,6 +60,6 @@ Preconditions: React 19 or later, `@vitejs/plugin-react` 6.x, and no `react()` c
 
 ## Rollback
 
-Set `isReactCompilerEnabled` to `false` in `apps/web/react-compiler.config.ts`. Builds and the suite stay green because the compiler-dependent tests read the same switch.
+Set `isReactCompilerEnabled` to `false` in `apps/web/react-compiler.config.ts`. Builds and the suite stay green because the compiler-dependent tests read the same switch. Also pass `reactCompiler: false` to `gaiaLint` in `apps/web/eslint.config.mjs`, or lint reports the manual memos the code now needs.
 
 The shared module is a GAIA-owned file, so an `/update-gaia` that overwrites it re-enables the compiler. Re-apply the switch after such an update, or opt individual files out with `"use no memo"` and a reason comment.

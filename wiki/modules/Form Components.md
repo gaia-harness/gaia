@@ -8,7 +8,7 @@ depends_on:
   - '[[Conform]]'
   - '[[Zod]]'
 created: 2026-04-20
-updated: 2026-12-22
+updated: 2026-12-23
 tags: [module, components, forms]
 ---
 
@@ -18,7 +18,7 @@ tags: [module, components, forms]
 
 ## The wrapper
 
-`ConformField` takes the field's metadata, a label, an optional description and an orientation. Its child is a function that receives the options for Conform's prop getter and returns the control, which is how the description reaches `aria-describedby` without the wrapper knowing the control. It sets `data-invalid`, the label's `htmlFor`, the description's id and the control's `key`. Conform's list intents reach an uncontrolled control only through that key, and Conform's getters leave it out. Only the `remove` intent has a test; `insert` and `reorder` rest on reading Conform's source.
+`ConformField` takes the field's metadata, a label, an optional description and an orientation. Its child is a function that receives the options for Conform's prop getter and returns the control, which is how the description reaches `aria-describedby` without the wrapper knowing the control. It sets `data-invalid`, the label's `htmlFor`, the description's id and the control's `key`. Conform's list intents reach an uncontrolled control only through that key, and Conform's getters leave it out. Tests cover `remove` and an appending `insert`; `reorder` rests on reading Conform's source.
 
 `ConformFieldError` translates each schema message found in `errors.validation` and shows any other message as written, so a missing translation key appears as its raw key and a translated server error passes through.
 
@@ -52,7 +52,6 @@ See [[Component Testing]] for how form components are tested.
 ## Validation
 
 - Use `parseWithZod(formData, {schema})` in actions
-- Schemas live next to the component or as part of the action
 - Server-side validation is the source of truth; client validation just provides UX
 
 ## Accessibility

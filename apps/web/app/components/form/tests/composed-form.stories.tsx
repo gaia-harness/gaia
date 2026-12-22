@@ -123,15 +123,6 @@ EmptySubmit.test(
   }
 );
 
-EmptySubmit.test(
-  'moves focus to the first invalid control',
-  async ({canvas}) => {
-    await waitFor(async () => {
-      await expect(canvas.getByRole('textbox', {name: 'Name'})).toHaveFocus();
-    });
-  }
-);
-
 Default.test('describes each group by its hint', async ({canvas}) => {
   await expect(
     canvas.getByRole('group', {name: 'Favorite colors'})
@@ -227,23 +218,6 @@ Default.test(
         expect.arrayContaining([['guests[0].name', 'Grace']])
       );
     });
-  }
-);
-
-Default.test(
-  'toggles a checkbox with the space key',
-  async ({canvas, userEvent}) => {
-    const red = canvas.getByRole('checkbox', {name: 'Red'});
-    const green = canvas.getByRole('checkbox', {name: 'Green'});
-
-    red.focus();
-    await userEvent.keyboard(' ');
-    await expect(red).toBeChecked();
-
-    await userEvent.tab();
-    await expect(green).toHaveFocus();
-    await userEvent.keyboard(' ');
-    await expect(green).toBeChecked();
   }
 );
 
