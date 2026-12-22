@@ -38,4 +38,4 @@ A route file holds only its data exports and one component that renders the page
 ## References
 
 - `references/conform-forms.md`, Read before writing or editing a form.
-- `references/query-patterns.md`, Read when Query is installed and you write a query key, `useQuery`, `select`, a dependent or paged query, a mutation's error handling, or an optimistic `useMutation`.
+- `references/query-patterns.md`, Read when you write `useQuery` or `useMutation`.

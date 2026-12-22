@@ -149,6 +149,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
+- **Claude's recipe for optimistic updates could save the wrong value:** the `react-code` skill's TanStack Query recipe let two quick changes to one row reach the server out of order, and one failed save undid other rows' changes. It now saves a row's changes in order and undoes only the row that failed. If Claude wrote a page with several editable rows from the old recipe, check its `useMutation` calls for `scope: {id: rowId}`. The rest of the file, which lint and typecheck cover, is gone (#4428)
 - **`attempt()` no longer throws when a successful response is not JSON:** a 2xx response with an HTML body, such as a proxy's error page, now returns the error tuple as `{status: 500}` with a constant message, and the parser's error is logged on the server only (#4402)
 - **Most files the `gaia` CLI rewrites now keep their permissions:** a replaced file could lose its executable bit or a tighter mode you had set.
 - **The audit can update a story's forgery test when a route or real-server test covers the same rule:** the security test writer was never told that test existed, so it reported every such story test as one it could not write (#4366).
