@@ -676,7 +676,7 @@ run_settings_row() {
 # --- Fail-closed on a library-load failure ---
 #
 # The reader-operands arm used to be `exit 1`. Only exit 2 or a structured deny
-# blocks a PreToolUse call, so a missing library allowed every dotenv and secret
+# blocks under the hook's registration, so a missing library allowed every dotenv and secret
 # read with a stderr line as the only trace. Asserting the deny payload rather
 # than the exit status is the point: the exit status was 1 then and is 0 now,
 # and neither value distinguishes a guard that is running from one that is not.

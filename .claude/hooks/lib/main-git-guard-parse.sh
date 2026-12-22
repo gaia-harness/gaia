@@ -207,8 +207,9 @@ command_has_unquoted_group() {
 # its target and an unquoted digit glued before it (`2>`) are dropped, and
 # the word it is glued to ends there. A caller that approves commands leaves it
 # unset, so a redirect it has not judged still reaches its rules. A longer
-# number (`10>`) or a brace word (`{fd}>`) is a descriptor to one shell and an
-# argument to another, so it sets git_words_ambiguous=1 for the caller to refuse.
+# number (`10>`) or a braced variable name (`{fd}>`) is a descriptor to one
+# shell and an argument to another, so it sets git_words_ambiguous=1 for the
+# caller to refuse.
 git_words_drop_redirects=0
 split_git_words() {
   local text="$1" NEWLINE=$'\n' TAB=$'\t'

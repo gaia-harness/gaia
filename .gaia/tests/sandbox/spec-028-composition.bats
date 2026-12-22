@@ -133,8 +133,8 @@ setup() {
 
   # The shared grammar is what lets the grep family be guarded at all, and a
   # guard that cannot load it must deny rather than exit non-zero: only exit 2
-  # or a structured deny blocks a PreToolUse call, so an exit 1 there would let
-  # every read through with a stderr line as the only trace.
+  # or a structured deny blocks under its registration, so an exit 1 there would
+  # let every read through with a stderr line as the only trace.
   grep -qF 'gaia_reader_operands' "$reader_operands_library"
   grep -qF 'gaia_reader_operands' "$hook"
 }
