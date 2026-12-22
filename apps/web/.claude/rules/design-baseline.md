@@ -11,7 +11,7 @@ The visual styling GAIA ships in `app/styles/`, `app/components/`, and `app/page
 
 ## The token values are a placeholder
 
-The role-token values in `app/styles/theme.css` are shadcn's neutral placeholder, not a brand choice. Three of them carry an accessibility override, a contrast fix rather than a design decision: `--muted-foreground` and `--destructive` are darkened in the light theme so text passes 4.5:1, and `--ring` is overridden in both themes so the focus indicator reaches 3:1. Keep those fixes when an adopter replaces the placeholder values, or re-measure. The contract for using tokens (role tokens only, when a new color needs approval) lives in `apps/web/.claude/rules/tailwind.md`; this rule only governs whether Claude may choose or change values.
+The role-token values in `app/styles/theme.css` are shadcn's neutral placeholder, not a brand choice. Three of them carry an accessibility override, a contrast fix rather than a design decision: `--muted-foreground` and `--destructive` are darkened in the light theme so text passes 4.5:1, and `--ring` is overridden in both themes so the focus indicator reaches 3:1. Keep those fixes when an adopter replaces the placeholder values, or re-measure. This rule governs whether Claude may choose or change values.
 
 ## Behavioral switch
 
@@ -23,7 +23,7 @@ established: false
 
 **While `established: false`:**
 
-- Use the existing role tokens (the contract is in `apps/web/.claude/rules/tailwind.md`). Ask the adopter before choosing brand values, changing a token value, or restyling a component.
+- Use the existing role tokens. Ask the adopter before choosing brand values, changing a token value, or restyling a component.
 - Treat the token values, font stack, spacing and radius as a blank slate: ask the adopter rather than extrapolating a house style, palette, type scale or color pairing from them.
 
 **Once an adopter records a real design system** (`established: true` in `wiki/concepts/Design System.md`), read that page for their chosen decisions and follow it instead.

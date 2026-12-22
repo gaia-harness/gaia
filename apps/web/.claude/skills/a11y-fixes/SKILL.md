@@ -19,7 +19,7 @@ Violations come from addon-a11y, which axe-checks every story under Vitest (conf
 
 ## color-contrast
 
-WCAG AA requires 4.5:1 for normal text, 3:1 for large text. Use the theme role tokens (see `apps/web/.claude/rules/tailwind.md`) instead of raw palette colors: each token carries a light and a dark value that pass in both themes. Pair a surface token with its foreground (`bg-primary` with `text-primary-foreground`).
+WCAG AA requires 4.5:1 for normal text, 3:1 for large text. Use the theme role tokens instead of raw palette colors: each token carries a light and a dark value that pass in both themes. Pair a surface token with its foreground (`bg-primary` with `text-primary-foreground`).
 
 ```tsx
 // BAD, fails contrast in dark mode, raw colors

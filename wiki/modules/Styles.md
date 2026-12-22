@@ -14,13 +14,9 @@ tags: [module, styles, tailwind]
 
 `apps/web/app/styles/tailwind.css` is the entry point for [[Tailwind]] v4: it imports Tailwind, `tw-animate-css`, shadcn's Tailwind layer and `theme.css`, and holds `@theme inline`, the base `@layer`, and the few shared `@utility` blocks. `apps/web/app/styles/theme.css` holds the token values: the `:root` and `.dark` blocks and `color-scheme`. Components are styled with role-token utilities in their own class names; a component's own CSS file is the exception, not the rule.
 
-## Conventions (load-bearing)
+## Color tokens
 
-See the `tailwind` skill (`apps/web/.claude/skills/tailwind/`, which owns class composition with `cn`) and the `tailwind` rule (`apps/web/.claude/rules/tailwind.md`):
-
-- **No `px` units** in Tailwind classes: use the spacing scale or `rem` for custom values
-- **No template-literal class strings**: they defeat Tailwind's static analysis
-- **Role tokens only for color**, never a raw palette class: each token holds its light and dark values, so components write one utility, not a `dark:` pair. The contract is `apps/web/.claude/rules/tailwind.md`; the token values are a replaceable placeholder ([[Design System]], [[shadcn Component Layer]])
+Each role token holds its light and dark values, so components write one utility, not a `dark:` pair. Which colors a component may use: `apps/web/.claude/skills/react-code/SKILL.md` (`## Components`). The token values are a replaceable placeholder ([[Design System]], [[shadcn Component Layer]]).
 
 ## Dark mode pipeline (no React state)
 
