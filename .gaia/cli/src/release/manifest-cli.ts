@@ -175,7 +175,7 @@ const findTargetProblem = (
   if (!isDirectory(parent)) {
     return {
       code: 'output_dir_missing',
-      message: `output directory does not exist: ${parent}`,
+      message: `output directory does not exist or is not a directory: ${parent}`,
     };
   }
 

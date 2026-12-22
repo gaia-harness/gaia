@@ -86,7 +86,7 @@ const JsonStripSchema = z.object({
   type: z.literal('json-strip'),
 });
 
-// Removes a single array element by predicate, the shape `json-strip` cannot
+// Removes array elements by predicate, the shape `json-strip` cannot
 // express (it deletes object keys only). A selector's `path` walks the JSON by
 // dot notation; a `[]` suffix on a segment marks an array to iterate, and the
 // final `[]` segment names the array elements are removed from. `match` is a

@@ -42117,14 +42117,12 @@ var writeDeclineFile = ({
   });
   return { relativePath: `${DECLINE_STORE_RELATIVE_PATH}/${name}` };
 };
-var rankOf = (declinedAt, now) => {
-  const instant = Date.parse(declinedAt);
-  return instant > now.getTime() ? -instant : instant;
-};
+var isSkewed = (declinedAt, now) => Date.parse(declinedAt) - now.getTime() > CLOCK_SKEW_TOLERANCE_MS;
+var declineRank = (declinedAt, now) => isSkewed(declinedAt, now) ? -Infinity : Date.parse(declinedAt);
 var basename = (relativePath) => relativePath.slice(relativePath.lastIndexOf("/") + 1);
 var supersedes = (candidate2, current, now) => {
-  const candidateRank = rankOf(candidate2.entry.declined_at, now);
-  const currentRank = rankOf(current.entry.declined_at, now);
+  const candidateRank = declineRank(candidate2.entry.declined_at, now);
+  const currentRank = declineRank(current.entry.declined_at, now);
   return candidateRank > currentRank || candidateRank === currentRank && basename(candidate2.relativePath) > basename(current.relativePath);
 };
 var governingDeclines = (files, now) => {
@@ -42137,10 +42135,7 @@ var governingDeclines = (files, now) => {
   }
   return governing;
 };
-var isLapsed = (declinedAt, now, windowDays) => {
-  const age = now.getTime() - Date.parse(declinedAt);
-  return age > windowDays * DAY_MS || age < -CLOCK_SKEW_TOLERANCE_MS;
-};
+var isLapsed = (declinedAt, now, windowDays) => isSkewed(declinedAt, now) || now.getTime() - Date.parse(declinedAt) > windowDays * DAY_MS;
 var lapsedDeclinePaths = ({
   now,
   repoRoot,
@@ -42438,7 +42433,7 @@ var HELP_TEXT2 = `Usage: gaia codify-ledger <subcommand> [args]
 
   lapsed
     Print the repo-relative path of each committed decline older than the
-    tally window, one per line.
+    tally window or dated more than a day ahead, one per line.
 
   snapshot record [args]
     Dispatches to the review-snapshot verb. See
@@ -42898,7 +42893,7 @@ var loadDeclineSources = ({
   } else if (ledger.status === "ok") {
     for (const decline of ledger.ledger.declines) {
       const existing = legacy.get(decline.finding_class);
-      if (existing === void 0 || Date.parse(decline.declined_at) >= Date.parse(existing.declined_at)) {
+      if (existing === void 0 || declineRank(decline.declined_at, now) >= declineRank(existing.declined_at, now)) {
         legacy.set(decline.finding_class, decline);
       }
     }

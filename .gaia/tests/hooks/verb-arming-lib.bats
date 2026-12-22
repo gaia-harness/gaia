@@ -434,7 +434,8 @@ opener_pair() {
         assert_armed || return 1
       done
       # A nested substitution leaves the outer one's parens unbalanced at the
-      # body, so the scan abstains there whatever the body holds.
+      # body, so the scan abstains there unless the body opens a quote nothing
+      # later closes.
       [ "$closing" = ')' ] || continue
       # No paren, a balanced pair, and a quote nothing later closes.
       for body in 'x' '(x)' 'a " b'; do

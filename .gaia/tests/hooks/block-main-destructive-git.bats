@@ -878,6 +878,8 @@ degrade_staged_library() {
     'deny|feature|||git symbolic-ref -m reason refs/heads/master refs/heads/feature'
     'deny|feature|||git symbolic-ref -qm reason refs/heads/main refs/heads/feature'
     'deny|feature|||git symbolic-ref -mreason refs/heads/main refs/heads/feature'
+    'deny|feature|||git symbolic-ref -qqm reason refs/heads/main refs/heads/feature'
+    'deny|feature|||git symbolic-ref -qqd refs/heads/main'
     'deny|feature|||git symbolic-ref refs/heads/main -m reason refs/heads/feature'
     'allow|feature|||git symbolic-ref -m reason refs/heads/feature refs/heads/main'
     'allow|feature|||git symbolic-ref -m main refs/heads/feature refs/heads/main'

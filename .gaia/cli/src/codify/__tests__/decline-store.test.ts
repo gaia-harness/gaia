@@ -242,7 +242,7 @@ describe('governingDeclines', () => {
         ['x-a.json', {declined_at: NOW.toISOString()}],
         ['x-b.json', {declined_at: '2027-01-01T00:00:00Z'}],
       ],
-      name: 'a future timestamp does not outrank a file written at now',
+      name: 'a timestamp over a day ahead does not outrank a file written at now',
       winner: 'x-a.json',
     },
     {
@@ -250,15 +250,15 @@ describe('governingDeclines', () => {
         ['x-a.json', {declined_at: '2026-10-20T00:00:00Z'}],
         ['x-b.json', {declined_at: '2027-01-01T00:00:00Z'}],
       ],
-      name: 'a future timestamp does not outrank an earlier real decline',
+      name: 'a timestamp over a day ahead does not outrank an earlier decline',
       winner: 'x-a.json',
     },
     {
       files: [
-        ['x-a.json', {declined_at: '2026-10-27T12:01:00Z'}],
-        ['x-b.json', {declined_at: '2027-01-01T00:00:00Z'}],
+        ['x-a.json', {declined_at: '2026-10-27T12:10:00Z'}],
+        ['x-b.json', {declined_at: '2026-07-01T00:00:00Z'}],
       ],
-      name: 'between two future timestamps the nearer one governs',
+      name: 'a fresh decline from a slightly fast clock outranks a lapsed one',
       winner: 'x-a.json',
     },
   ] as {

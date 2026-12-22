@@ -161,9 +161,9 @@ assert_allowed() {
   assert_allowed
 }
 
-# Each library is broken in a copy of the tree. A command that names no gh pull
-# request or issue passes even then, so a broken library never blocks its own
-# repair.
+# Each library the hook loads after parsing the payload is broken in a copy of
+# the tree. A command that names no gh pull request or issue still passes, so
+# the repair can run.
 # bats test_tags=protected
 @test "an unloadable library denies gh text and names the file, and leaves other commands alone" {
   local library state tree real_hook="$HOOK"

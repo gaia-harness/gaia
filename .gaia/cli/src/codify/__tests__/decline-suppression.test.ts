@@ -167,6 +167,18 @@ describe('legacy ledger', () => {
     });
   });
 
+  test('a legacy entry dated far ahead does not displace a live one', () => {
+    putLegacy({
+      declines: [
+        legacyEntry('rule/a', daysAgo(5)),
+        legacyEntry('rule/a', '2099-01-01T00:00:00Z'),
+      ],
+      version: 2,
+    });
+
+    expect(load().check('rule/a', 4, 394).status).toBe('suppressed');
+  });
+
   test('a lapsed legacy entry resurfaces and the file is left untouched', () => {
     putLegacy({
       declines: [legacyEntry('rule/a', daysAgo(WINDOW_DAYS, 1))],

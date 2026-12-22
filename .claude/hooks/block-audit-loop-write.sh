@@ -14,7 +14,8 @@
 # The protected folder is guarded as a whole, so a file added to it later is
 # protected by its placement, with no edit to this guard.
 #
-# WHY. Only hooks, the audit driver and a human write the protected folder:
+# WHY. Only GAIA's own hooks, scripts and audit driver, and a human, write the
+# protected folder:
 # audit-loop-grant.sh records a human's park accept in the driver's record
 # folder, and if Claude could write there through its own tools it could forge
 # an accept. The context checkpoints trust the context readings (the

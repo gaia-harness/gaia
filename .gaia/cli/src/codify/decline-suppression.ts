@@ -1,5 +1,6 @@
 import {readDeclineLedger} from '../schemas/decline-ledger.js';
 import {
+  declineRank,
   governingDeclines,
   isLapsed,
   readDeclineStore,
@@ -119,7 +120,8 @@ export const loadDeclineSources = ({
 
       if (
         existing === undefined ||
-        Date.parse(decline.declined_at) >= Date.parse(existing.declined_at)
+        declineRank(decline.declined_at, now) >=
+          declineRank(existing.declined_at, now)
       ) {
         legacy.set(decline.finding_class, decline);
       }

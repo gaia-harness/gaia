@@ -170,16 +170,22 @@ _history_update_ref_names_head() {
 # refs/heads/main`) and `symbolic-ref HEAD refs/heads/main` (a switch) pass.
 # The value of `-m <reason>` is never an operand.
 _history_symbolic_ref_writes_main() {
-  local argument skip_next=0 operand_count=0 first="" deletes=0 names_main=0
+  local argument skip_next=0 operand_count=0 first="" deletes=0 names_main=0 bundle
   for argument in ${git_args[@]+"${git_args[@]}"}; do
     if [ "$skip_next" -eq 1 ]; then skip_next=0; continue; fi
     case "$argument" in
       --*) _history_option_is "$argument" --delete && deletes=1 ;;
-      # -q is the only other flag that can precede -d or -m in a bundle: -m
-      # takes the rest of the word as its value, or the next word when none is left.
-      -d* | -qd*) deletes=1 ;;
-      -m | -qm) skip_next=1 ;;
-      -*) ;;
+      -*)
+        # git accepts -q, the only other short flag, any number of times ahead
+        # of -d or -m. -m takes the rest of the word as its value, or the next
+        # word when none is left.
+        bundle="${argument#-}"
+        while [ "${bundle#q}" != "$bundle" ]; do bundle="${bundle#q}"; done
+        case "$bundle" in
+          d*) deletes=1 ;;
+          m) skip_next=1 ;;
+        esac
+        ;;
       *)
         operand_count=$((operand_count + 1))
         [ "$operand_count" -eq 1 ] && first="$argument"

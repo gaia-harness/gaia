@@ -1,19 +1,14 @@
 #!/usr/bin/env bats
-# Tests for .claude/hooks/lib/gaia-version.sh, the one .gaia/VERSION
-# read-and-normalize point.
+# Tests for .claude/hooks/lib/gaia-version.sh, which reads and normalizes
+# .gaia/VERSION for the release workflow's tag-equality gate.
 #
 # Two things are under test, and the second is the point of the file. The
 # first is the normalization itself: CR stripping, first-non-blank-line
 # selection, surrounding-whitespace trim, and the caller-owned absent-file
 # policy the header states.
 #
-# The second is that the idiom exists exactly once. The literal this produces
-# is the first field of the GAIA-Audit commit
-# status, and readers compare it for equality to decide whether a clearance
-# still applies, so a second copy is not redundancy but a second answer to one
-# equality: repair one copy and its producer stamps a literal an unrepaired
-# reader can never match, with every component behaving exactly as written and
-# no error anywhere (#1297). The structural test below is the
+# The second is that the idiom exists exactly once: a second copy is a second
+# answer to what version the file declares. The structural test below is the
 # only thing that can catch a copy coming back, because a reintroduced copy
 # agrees with the helper on the day it lands and diverges silently later.
 #
@@ -86,7 +81,7 @@ setup() {
 # What it cannot catch at any pathspec is a site spelling the read its own way:
 # both regexes are written against this idiom, so a reader that answers
 # differently rather than identically matches neither half. The assertion below
-# covers that direction for the one site outside the audit equality.
+# covers that direction for the release gate.
 
 @test "the read-and-normalize idiom lives in exactly one tracked file" {
   cr_strip='(tr -d .\\r.|gsub\(/\\r/)'
@@ -114,9 +109,8 @@ setup() {
 " ]
 }
 
-# The release gate compares this file's literal to a git tag rather than to the
-# audit equality, so a read that drifts there fails no clearance and surfaces
-# instead at a release tag, which is the expensive place to meet it. The
+# The release gate compares this file's literal to a git tag, so a read that
+# drifts surfaces only at a release, the expensive place to meet it. The
 # spelling it drifts to is the risk this pins: a whole-file whitespace strip
 # resolves a two-non-blank-line VERSION to a concatenation present nowhere in
 # the file and matching no tag anyone could cut, and it matches neither half of
@@ -126,8 +120,8 @@ setup() {
   # Reds rather than skips on an absent workflow. This suite and the workflow
   # are both release-excluded, so they only ever coexist, and the one way the
   # path goes false is a rename, which is exactly when a pin must not retire
-  # itself. The argument matcher accepts either quoting, since the majority of
-  # the call sites quote it and normalizing to that form is a correct edit.
+  # itself. The argument matcher accepts either quoting, since quoting the
+  # path is a correct edit.
   release_workflow="$REPO_ROOT/.github/workflows/release.yml"
   [ -f "$release_workflow" ] || return 1
 

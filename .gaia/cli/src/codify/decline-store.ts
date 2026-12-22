@@ -198,13 +198,12 @@ export const writeDeclineFile = ({
   return {relativePath: `${DECLINE_STORE_RELATIVE_PATH}/${name}`};
 };
 
-// A future timestamp comes from a skewed clock, so it ranks below every real
-// one; negating it also ranks the nearer of two future timestamps higher.
-const rankOf = (declinedAt: string, now: Date): number => {
-  const instant = Date.parse(declinedAt);
+const isSkewed = (declinedAt: string, now: Date): boolean =>
+  Date.parse(declinedAt) - now.getTime() > CLOCK_SKEW_TOLERANCE_MS;
 
-  return instant > now.getTime() ? -instant : instant;
-};
+/** Orders declines of one class, latest highest; a timestamp more than a day ahead ranks below every other. */
+export const declineRank = (declinedAt: string, now: Date): number =>
+  isSkewed(declinedAt, now) ? -Infinity : Date.parse(declinedAt);
 
 const basename = (relativePath: string): string =>
   relativePath.slice(relativePath.lastIndexOf('/') + 1);
@@ -214,8 +213,8 @@ const supersedes = (
   current: DeclineFileRead,
   now: Date
 ): boolean => {
-  const candidateRank = rankOf(candidate.entry.declined_at, now);
-  const currentRank = rankOf(current.entry.declined_at, now);
+  const candidateRank = declineRank(candidate.entry.declined_at, now);
+  const currentRank = declineRank(current.entry.declined_at, now);
 
   return (
     candidateRank > currentRank ||
@@ -224,7 +223,7 @@ const supersedes = (
   );
 };
 
-/** The latest decline per class by parsed instant, a future one only when the class has no other; an equal instant goes to the byte-wise last basename. */
+/** The highest `declineRank` per class; an equal rank goes to the byte-wise last basename. */
 export const governingDeclines = (
   files: readonly DeclineFileRead[],
   now: Date
@@ -250,13 +249,11 @@ export const isLapsed = (
   declinedAt: string,
   now: Date,
   windowDays: number
-): boolean => {
-  const age = now.getTime() - Date.parse(declinedAt);
+): boolean =>
+  isSkewed(declinedAt, now) ||
+  now.getTime() - Date.parse(declinedAt) > windowDays * DAY_MS;
 
-  return age > windowDays * DAY_MS || age < -CLOCK_SKEW_TOLERANCE_MS;
-};
-
-/** Repo-relative paths of parsed decline files past the window; an unparseable file is never listed. */
+/** Repo-relative paths of lapsed decline files; an unparseable file is never listed. */
 export const lapsedDeclinePaths = ({
   now,
   repoRoot,
