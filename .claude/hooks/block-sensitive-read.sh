@@ -149,7 +149,7 @@ if ! type gaia_reader_operands >/dev/null 2>&1 \
   # other non-zero exit is NON-BLOCKING (`wiki/concepts/Claude Hooks.md`): the tool
   # call proceeds and the status is advisory, so an `exit 1` here would leave
   # every dotenv and secret read allowed with a stderr line as the only trace.
-  # The deny is emitted with printf rather than through deny() below, because
+  # The deny is emitted with a heredoc rather than through deny() below, because
   # deny() shells out to jq and this arm must hold even when the environment is
   # the reason the load failed. Denying every Read, Grep and Bash call is the
   # intended cost: a missing or unparseable library means this hook is not

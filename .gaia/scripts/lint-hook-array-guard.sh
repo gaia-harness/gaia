@@ -6,13 +6,15 @@
 # it directly from the repo root: `bash .gaia/scripts/lint-hook-array-guard.sh`.
 # gaia:maintainer-only:start
 #
-# Checked two ways. The sibling bats suite
+# The sibling bats suite
 # .gaia/scripts/tests/lint-hook-array-guard.bats runs in the `Audit CI Tests`
 # scripts shard, a declared-required context; it self-tests the detector against
 # fixtures and never scans the real tree.
 # `GAIA: Shell Lint` scans the real tree, on any tracked *.sh, through
 # .gaia/tests/shell-lint.sh, in the `Shellcheck (tracked *.sh + *.bats)` check,
-# which blocks a merge once the main ruleset lists it. Also runnable directly:
+# which blocks a merge once the main ruleset lists it;
+# .gaia/scripts/tests/shell-lint.bats scans it too, in an `Audit CI Tests`
+# scripts shard. Also runnable directly:
 # `bats .gaia/scripts/tests/lint-hook-array-guard.bats`.
 # gaia:maintainer-only:end
 #
