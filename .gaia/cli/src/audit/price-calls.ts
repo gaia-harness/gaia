@@ -98,7 +98,12 @@ export const priceCalls = (
 
     const costUsd = pricedRows.reduce((sum, row) => sum + row.dollars, 0);
 
-    if (pricedRows.some((row) => row.unpriced.length > 0)) {
+    // `priced_row` drops a key without the `claude-` prefix (a Bedrock id, say)
+    // and reports nothing unpriced for it.
+    if (
+      models.some((model) => !model.startsWith('claude-')) ||
+      pricedRows.some((row) => row.unpriced.length > 0)
+    ) {
       const fallback = cliPriced(call);
 
       return fallback.costUsd > 0 ?

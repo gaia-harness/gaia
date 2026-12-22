@@ -83,6 +83,11 @@ describe('priceCalls', () => {
       expected: {costUsd: 4, isMinimum: true, model: UNPRICED},
       name: 'an unpriced model and no CLI figure: the priced part, as a minimum',
     },
+    {
+      call: callOf(3, {'us.anthropic.claude-opus-5-5': MILLION}),
+      expected: {costUsd: 3, model: 'us.anthropic.claude-opus-5-5'},
+      name: 'a model id without the claude- prefix: the CLI figure',
+    },
   ])('$name', ({call, expected}) => {
     // A priced call on each side shows one call's rows never reach another's.
     const neighbour = callOf(1, {'claude-opus-5-5': MILLION});
