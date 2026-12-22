@@ -2,7 +2,7 @@ import {RouterContextProvider} from 'react-router';
 import {describe, expect, test} from 'vitest';
 import {action} from '~/routes/resources.theme-switch';
 
-const runAction = async (fields: {redirectTo: string; theme?: string}) => {
+const runAction = async (fields: {theme?: string}) => {
   const url = new URL('http://localhost/resources/theme-switch');
   const request = new Request(url, {
     body: new URLSearchParams(fields),
@@ -25,34 +25,25 @@ describe('theme-switch action', () => {
     // `system` expires the cookie so the OS color scheme decides again
     {cookie: /^__theme=;.*Max-Age=-1/i, theme: 'system'},
   ])(
-    'a $theme submission sets the theme cookie and redirects to the local target',
+    'a $theme submission succeeds and sets the theme cookie',
     async ({cookie, theme}) => {
-      const response = (await runAction({
-        redirectTo: '/about?x=1',
-        theme,
-      })) as Response;
+      const response = await runAction({theme});
 
-      expect(response.status).toBe(302);
-      expect(response.headers.get('location')).toBe('/about?x=1');
-      expect(response.headers.get('set-cookie')).toMatch(cookie);
+      expect(response.data.result).toBe('success');
+      expect(new Headers(response.init?.headers).get('set-cookie')).toMatch(
+        cookie
+      );
     }
   );
 
   test.each([
-    {
-      fields: {redirectTo: '//example.com', theme: 'dark'},
-      label: 'an off-site redirectTo',
-    },
-    {fields: {redirectTo: '/', theme: 'sepia'}, label: 'an unknown theme'},
-    {fields: {redirectTo: '/'}, label: 'a missing theme'},
+    {fields: {theme: 'sepia'}, label: 'an unknown theme'},
+    {fields: {}, label: 'a missing theme'},
   ])('$label is refused with a 400 and no cookie', async ({fields}) => {
-    const response = (await runAction(fields)) as {
-      data: {result: string};
-      init: ResponseInit;
-    };
+    const response = await runAction(fields);
 
-    expect(response.init.status).toBe(400);
+    expect(response.init?.status).toBe(400);
     expect(response.data.result).toBe('error');
-    expect(new Headers(response.init.headers).get('set-cookie')).toBeNull();
+    expect(new Headers(response.init?.headers).get('set-cookie')).toBeNull();
   });
 });

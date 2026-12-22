@@ -1,4 +1,3 @@
-import type {HeadersFunction} from 'react-router';
 import {env} from '~/env.server';
 
 export const isProductionHost = (request: Request): boolean =>
@@ -22,20 +21,3 @@ export const getContentSecurityPolicy = (nonce: string): string =>
     `frame-ancestors 'none'`,
     'upgrade-insecure-requests',
   ].join('; ');
-
-// based on Jacob Paris' blog post:
-// https://www.jacobparis.com/content/remix-headers
-
-const SETTABLE_HEADERS = ['Cache-Control', 'Vary', 'Server-Timing'];
-
-export const headers: HeadersFunction = ({loaderHeaders}) => {
-  const safeHeaders = new Headers();
-
-  SETTABLE_HEADERS.forEach((header) => {
-    if (loaderHeaders.has(header)) {
-      safeHeaders.set(header, loaderHeaders.get(header)!);
-    }
-  });
-
-  return safeHeaders;
-};

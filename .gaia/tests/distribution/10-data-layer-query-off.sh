@@ -4,15 +4,14 @@
 # distribution-runner: paths .gaia/cli/src/init/** .gaia/cli/src/scaffold/** .gaia/cli/templates/** .gaia/tests/distribution/fixtures/data-layer/** .claude/commands/gaia-init.md pnpm-lock.yaml
 # distribution-runner: paths apps/web/package.json apps/web/.storybook/** apps/web/eslint.config.mjs apps/web/tsconfig.json apps/web/vite.config.ts apps/web/vitest.config.ts apps/web/react-router.config.ts apps/web/app/root.tsx apps/web/app/state/** apps/web/app/services/** apps/web/test/**
 #
-# Adopter-flow regression for the Automatic-defaults data layer (camelCase,
-# no TanStack Query) in a staged release tree:
+# Adopter-flow regression for the Automatic-defaults data layer (no
+# TanStack Query) in a staged release tree:
 #
 #   1. Runs `/gaia-init` Step 3's CLI sequence as `.claude/commands/gaia-init.md`
 #      writes it, with the placeholders filled from that page's Automatic
 #      defaults. `configure-data-layer` reports no change and leaves every file
 #      under `apps/web/` byte-identical; `rename` moves the domain layer to
-#      `app/services/test-project/`, whose `create()` keeps no
-#      `isSnakeCaseEnabled`; no Query dependency appears (UAT-003, UAT-017).
+#      `app/services/test-project/`, and no Query dependency appears (UAT-003, UAT-017).
 #   2. A frozen install, then typecheck, lint, test:ci, and build on the
 #      Automatic tree (UAT-017).
 #   3. `scaffold service items --mocks` writes no `queries.ts` (UAT-009), and a
@@ -45,7 +44,7 @@ INIT_COMMAND_DOC="$SCAFFOLD/.claude/commands/gaia-init.md"
 # --- 1. Step 3, sourced from the shipped command doc -------------------------
 
 # The Automatic apply-defaults bullets name each Step 3 variable they set
-# (`STRIP_I18N=false`, `CASING=camel`, `QUERY=false`).
+# (`STRIP_I18N=false`, `QUERY=false`).
 automatic_default() {
   local value
   value="$(grep -oE "\`$1=[a-z]+\`" "$INIT_COMMAND_DOC" | head -n 1 | sed -E "s/^\`$1=([a-z]+)\`$/\\1/")"
@@ -54,10 +53,9 @@ automatic_default() {
   printf '%s' "$value"
 }
 STRIP_I18N="$(automatic_default STRIP_I18N)"
-CASING="$(automatic_default CASING)"
 QUERY="$(automatic_default QUERY)"
-[ "$CASING" = "camel" ] && [ "$QUERY" = "false" ] \
-  || { fail "gaia-init.md Automatic defaults are CASING=$CASING QUERY=$QUERY, expected camel and false"; exit 1; }
+[ "$QUERY" = "false" ] \
+  || { fail "gaia-init.md Automatic default is QUERY=$QUERY, expected false"; exit 1; }
 
 # Step 3's command block: the first fenced bash block under "## Step 3".
 awk '
@@ -73,7 +71,6 @@ sed -e 's/<Project Title>/Test Project/g' \
   -e 's/<comma-separated locale list>/en/g' \
   -e 's/<kebab-slug>/test-project/g' \
   -e "s/<STRIP_I18N>/$STRIP_I18N/g" \
-  -e "s/<CASING>/$CASING/g" \
   -e "s/<QUERY>/$QUERY/g" \
   "$WORK/step3.txt" > "$WORK/step3-filled.txt"
 
@@ -108,10 +105,6 @@ done < "$WORK/step3-filled.txt"
   || { fail "the Step 3 loop never reached init configure-data-layer"; exit 1; }
 [ ! -e "$FRONTEND/app/services/gaia" ] \
   || { fail "Step 3's rename left app/services/gaia/ in place"; exit 1; }
-if grep -q 'isSnakeCaseEnabled' "$FRONTEND/app/services/test-project/api.ts"; then
-  fail "the Automatic tree's create() call carries an isSnakeCaseEnabled argument"
-  exit 1
-fi
 if grep -q '@tanstack/react-query' "$FRONTEND/package.json"; then
   fail "the Automatic tree has a @tanstack/react-query dependency"
   exit 1

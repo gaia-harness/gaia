@@ -2,7 +2,7 @@ import {Collection} from '@msw/data';
 import {z} from 'zod';
 
 export const server{{Singular}}Schema = z.object({
-{{#each serverFields}}{{this}}
+{{#each fields}}{{this}}
 {{/each}}});
 
 export type Server{{Singular}} = z.infer<typeof server{{Singular}}Schema>;

@@ -3,11 +3,10 @@ import type {Options, StandardSchemaV1, StandardSchemaV1InferOutput} from 'ky';
 import {
   buildRequestHeaders,
   getBaseUrl,
-  getHooks,
   getParseJson,
-  getUri,
+  setPathParams,
 } from './utils';
-import type {SearchParamsOptions, UriOptions} from './utils';
+import type {PathParams} from './utils';
 
 export type RequestFunction = {
   <S extends StandardSchemaV1>(
@@ -17,66 +16,34 @@ export type RequestFunction = {
   (uri: string, options?: RequestOptions & {schema?: undefined}): Promise<void>;
 };
 
-// A Pick, not Omit<SearchParamsOptions, 'searchParams'>: a new key would
-// otherwise type-check here yet land in ky.create's options and never reach
-// getUri. A key added to this Pick must also be destructured in create(), and
-// keep ky's own searchParams out: they would reach every request without
-// snake_case conversion.
-type CreateOptions = Omit<Options, 'prefix' | 'searchParams'> &
-  Pick<SearchParamsOptions, 'arrayFormat' | 'isSnakeCaseEnabled'> & {
-    /** Base URL; resolved per request from getBaseUrl() when omitted. */
-    prefix?: string;
-  };
+type RequestOptions = Options & {
+  pathParams?: PathParams;
+  token?: string;
+};
 
-type RequestOptions = Omit<Options, 'searchParams'> &
-  Pick<UriOptions, 'pathParams' | 'searchParams'> & {
-    language?: string;
-    token?: string;
-  };
-
-// arrayFormat takes its default in appendSearchParams; an omitted
-// isSnakeCaseEnabled is off for search params, the request hook and the
-// response parser.
 export const create = ({
-  arrayFormat,
-  hooks,
-  isSnakeCaseEnabled,
+  parseJson,
   prefix,
-  ...apiOptions
-}: CreateOptions = {}): RequestFunction => {
-  const layerParseJson = getParseJson(isSnakeCaseEnabled, apiOptions.parseJson);
-  const kyInstance = ky.create({
-    hooks: getHooks(isSnakeCaseEnabled, hooks),
-    ...apiOptions,
-    parseJson: layerParseJson,
-  });
+  ...layerOptions
+}: Options = {}): RequestFunction => {
+  const kyInstance = ky.create(layerOptions);
 
   const request = async (
     uri: string,
     {
-      language,
       pathParams,
       schema,
-      searchParams,
       token,
       ...options
     }: RequestOptions & {schema?: StandardSchemaV1} = {}
   ): Promise<unknown> => {
-    const response = kyInstance(
-      getUri(uri, {arrayFormat, isSnakeCaseEnabled, pathParams, searchParams}),
-      {
-        ...options,
-        headers: buildRequestHeaders(options.headers, token, language),
-        // A request's own parseJson is wrapped too, rather than replacing the
-        // layer's conversion.
-        parseJson:
-          options.parseJson ?
-            getParseJson(isSnakeCaseEnabled, options.parseJson)
-          : layerParseJson,
-        // Resolved per request: the base URL is unknown at module import.
-        prefix: options.prefix ?? prefix ?? (getBaseUrl() || '/'),
-      }
-    );
+    const response = kyInstance(setPathParams(uri, pathParams), {
+      ...options,
+      headers: buildRequestHeaders(options.headers, token),
+      parseJson: getParseJson(options.parseJson ?? parseJson),
+      // Resolved per request: the base URL is unknown at module import.
+      prefix: options.prefix ?? prefix ?? (getBaseUrl() || '/'),
+    });
 
     if (schema) {
       return response.json(schema);

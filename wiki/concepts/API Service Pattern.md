@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-11-12
+updated: 2026-12-22
 tags: [concept, services, api]
 ---
 
@@ -34,7 +34,7 @@ Each domain is self-contained: its own `urls.ts` and `index.ts`. Services are is
 | File                 | Key rules                                                                                                              |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `urls.ts`            | A domain's endpoints in one per-domain `{NAME}_URLS` constant; colon-prefixed segments interpolated from `pathParams`  |
-| `api.ts` (one per layer, not generated) | `create()` from `../api` plus the `envelope(schema)` helper; wraps Ky with opt-in snake↔camel, per-request base URL, auth headers |
+| `api.ts` (one per layer, not generated) | `create()` from `../api` plus the `envelope(schema)` helper; wraps Ky with a per-request base URL and auth headers |
 | `parsers.ts`         | `z.iso.datetime()` not `z.string().datetime()`; `.nullish()` for optional fields; an input schema for each mutation     |
 | `types.ts`           | `z.infer<typeof schema>` only; never hand-maintain types alongside schemas                                             |
 | `requests.ts`        | Passes `schema: envelope(<schema>)` to `api` and returns the unwrapped value; mutations send typed JSON from the input schema |
@@ -54,15 +54,15 @@ export const getResourceById = async (
   }).then(({data}) => data);
 ```
 
-The call validates the body through Ky's `.json(schema)` over Standard Schema and resolves the typed value; there is no per-request `schema.parse`. A call without `schema` never parses the body (it is read and discarded so the connection returns to the keep-alive pool), so a 204 resolves `undefined`. `pathParams` values are percent-encoded, and a value of exactly `.` or `..` throws a `TypeError` because URL parsing would resolve it as a dot segment. A per-request `prefix` option overrides the create-level prefix and the `API_URL` default.
+The call validates the body through Ky's `.json(schema)` over Standard Schema and resolves the typed value; there is no per-request `schema.parse`. A call without `schema` never parses the body (it is read and discarded so the connection returns to the keep-alive pool), so a 204 resolves `undefined`. `pathParams` values are percent-encoded, and a value of exactly `.` or `..` throws a `TypeError` because URL parsing would resolve it as a dot segment. `searchParams` is Ky's own option and joins a query string already in the URL; it takes no array value, so join an array into one string, or pass `URLSearchParams` for a repeated key. For a localized API, set `headers: {'Accept-Language': language}` on the call. A per-request `prefix` option overrides the create-level prefix and the `API_URL` default.
 
-`attempt` (from `~/services/api/helpers`) wraps a request into `[ApiError, undefined] | [undefined, T]`; use in loaders/actions when you need to handle errors without throwing. It maps an HTTP error to its status, a Ky `SchemaValidationError` or a `ZodError` to `{status: 500}` with a constant message (the issues are logged on the server only). A Ky `NetworkError` maps to `{status: 503}` and a `TimeoutError` to `{status: 504}`, both with a constant message and `isNetworkFailure: true`. A cancelled request and any other `Error` reject.
+`attempt` (from `~/services/api/helpers`) wraps a request into `[ApiError, undefined] | [undefined, T]`; use in loaders/actions when you need to handle errors without throwing. It maps an HTTP error to its status, a Ky `SchemaValidationError` or a `ZodError` to `{status: 500}` with a constant message (the issues are logged on the server only). A 2xx body that is not valid JSON maps to `{status: 500}` with a constant message, and the parser's error is logged on the server only. A Ky `NetworkError` maps to `{status: 503}` and a `TimeoutError` to `{status: 504}`, both with a constant message and `isNetworkFailure: true`. A cancelled request and any other `Error` reject.
 
 `isNetworkFailure` means the outcome is unknown, so a non-idempotent caller must not assume the write failed. Like an HTTP error, a network failure is not logged, so a caller that ignores the tuple succeeds silently.
 
 ## API casing
 
-`create()` passes keys through unchanged, for a backend that speaks camelCase. A snake_case backend needs `isSnakeCaseEnabled: true` on that `create()` instance: incoming response keys then convert to camelCase, and outgoing JSON bodies and search params convert to snake_case. The symptom of a missing flag on a snake_case backend is Zod schema failures (500s through `attempt`) on responses and requests arriving with camelCase keys. `gaia init configure-data-layer --casing snake` writes the flag into the domain layer's `api.ts`; see [[GAIA Init Workflow]].
+`create()` passes keys through unchanged, for a backend that speaks camelCase. For a snake_case backend, follow `apps/web/.claude/instructions/snake-case-api.md`: the domain layer passes its own `parseJson` and `stringifyJson` to `create()`. The symptom of a missing conversion is Zod schema failures (500s through `attempt`) on responses and requests arriving with camelCase keys.
 
 An SDK-backed domain (Supabase, Firebase) has no `create()` instance: its request functions wrap the SDK's calls instead of `api`, and the data-loading rule applies unchanged.
 
@@ -74,7 +74,7 @@ Add `state.tsx` when a route loader fetches data that deeply nested client compo
 
 Every service has a matching mock layer in `apps/web/test/mocks/{domain}/`. The folder structure mirrors the service: `get.ts`, `post.ts`, `put.ts`, `delete.ts` (one file per HTTP method), `data.ts` (server-shape Zod schema + `@msw/data` `Collection` + a `reset` that takes optional seed records), and `index.ts` (barrel combining all handlers).
 
-Note: MSW mock data uses the wire's field names: camelCase by default, snake_case when the layer sets `isSnakeCaseEnabled: true` (`scaffold service` reads the layer's `api.ts` to pick). On a snake_case layer the Ky wrapper converts to camelCase before the Zod schemas see it, so the server schema in `data.ts` reflects the raw server shape, and the `Collection` consumes that schema directly via Standard Schema. Mutation handlers read the JSON body with `request.json()` and answer `{data}`.
+Note: MSW mock data uses the wire's field names. `scaffold service` writes camelCase ones; on a layer that converts from snake_case, rename them by the instruction file `## API casing` names. The server schema in `data.ts` reflects the raw server shape, and the `Collection` consumes that schema directly via Standard Schema. Mutation handlers read the JSON body with `request.json()` and answer `{data}`.
 
 Register handlers in `apps/web/test/mocks/index.ts` and re-export the new collection (plus its reset) from `apps/web/test/mocks/database.ts`. See [[MSW Handlers]] for full setup details.
 

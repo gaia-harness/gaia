@@ -16,7 +16,7 @@ export const HandlerA = meta.story({
   beforeEach({msw}) {
     msw.use(
       http.get(url(ITEMS_URLS.items), () =>
-        HttpResponse.json({data: [{display_name: 'Handler A item', id: 'a'}]})
+        HttpResponse.json({data: [{displayName: 'Handler A item', id: 'a'}]})
       )
     );
   },
@@ -34,7 +34,7 @@ export const HandlerB = meta.story({
   beforeEach({msw}) {
     msw.use(
       http.get(url(ITEMS_URLS.items), () =>
-        HttpResponse.json({data: [{display_name: 'Handler B item', id: 'b'}]})
+        HttpResponse.json({data: [{displayName: 'Handler B item', id: 'b'}]})
       )
     );
   },

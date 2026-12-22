@@ -22,14 +22,14 @@ type Sandbox = {
 const TEMPLATE_README =
   '# {{PROJECT_TITLE}}\n\nWelcome to {{PROJECT_TITLE}}!\n';
 
-// The shipped preview, not a hand-written copy: renaming its brand
+// The shipped manager config, not a hand-written copy: renaming its brand
 // declaration has to fail here rather than leave the de-brand a silent no-op.
-const PREVIEW_BEFORE = readFileSync(
+const MANAGER_BEFORE = readFileSync(
   path.join(
     resolveRepoRootFromImportMeta(import.meta.url),
     'apps/web',
     '.storybook',
-    'preview.ts'
+    'manager.ts'
   ),
   'utf8'
 );
@@ -52,8 +52,8 @@ const setupSandbox = (): Sandbox => {
   writeFileSync(path.join(root, 'README.md'), '# GAIA stale\n', 'utf8');
   mkdirSync(path.join(root, '.storybook'), {recursive: true});
   writeFileSync(
-    path.join(root, '.storybook', 'preview.ts'),
-    PREVIEW_BEFORE,
+    path.join(root, '.storybook', 'manager.ts'),
+    MANAGER_BEFORE,
     'utf8'
   );
 
@@ -126,33 +126,33 @@ describe('init strip-branding', () => {
     const readme = readFileSync(path.join(sandbox.root, 'README.md'), 'utf8');
     expect(readme).toBe('# Hello World\n\nWelcome to Hello World!\n');
 
-    const preview = readFileSync(
-      path.join(sandbox.root, '.storybook', 'preview.ts'),
+    const manager = readFileSync(
+      path.join(sandbox.root, '.storybook', 'manager.ts'),
       'utf8'
     );
-    expect(preview).not.toContain("brandTitle: 'GAIA'");
-    expect(preview).not.toContain('gaiaharness.com');
-    expect(preview).toContain("brandTitle: 'Hello World'");
+    expect(manager).not.toContain("brandTitle: 'GAIA'");
+    expect(manager).not.toContain('gaiaharness.com');
+    expect(manager).toContain("brandTitle: 'Hello World'");
 
     const state = readState(sandbox.root);
     expect(state.completed_steps).toContain('strip-branding');
     expect(state.step_args['strip-branding']).toEqual({title: 'Hello World'});
   });
 
-  test('only the brand declaration changes in the definePreview preview', () => {
+  test('only the brand declaration changes in the manager config', () => {
     sandbox = setupSandbox();
 
     expect(run(['--title', 'Hello World'], {cwd: sandbox.root})).toBe(0);
 
     const after = readFileSync(
-      path.join(sandbox.root, '.storybook', 'preview.ts'),
+      path.join(sandbox.root, '.storybook', 'manager.ts'),
       'utf8'
     );
     const declaration = /const storybookBrandOptions = \{[\s\S]*?\};/u;
 
-    expect(PREVIEW_BEFORE).toContain('export default definePreview(');
+    expect(MANAGER_BEFORE).toContain('addons.setConfig(');
     expect(after.replace(declaration, '')).toBe(
-      PREVIEW_BEFORE.replace(declaration, '')
+      MANAGER_BEFORE.replace(declaration, '')
     );
     expect(after).toContain(
       "const storybookBrandOptions = {\n  brandTarget: '_blank',\n  brandTitle: 'Hello World',\n};"
@@ -165,19 +165,19 @@ describe('init strip-branding', () => {
     const first = run(['--title', 'Hello World'], {cwd: sandbox.root});
     expect(first).toBe(0);
 
-    const previewAfter = readFileSync(
-      path.join(sandbox.root, '.storybook', 'preview.ts'),
+    const managerAfter = readFileSync(
+      path.join(sandbox.root, '.storybook', 'manager.ts'),
       'utf8'
     );
 
     const second = run(['--title', 'Hello World'], {cwd: sandbox.root});
     expect(second).toBe(0);
 
-    const previewSecond = readFileSync(
-      path.join(sandbox.root, '.storybook', 'preview.ts'),
+    const managerSecond = readFileSync(
+      path.join(sandbox.root, '.storybook', 'manager.ts'),
       'utf8'
     );
-    expect(previewSecond).toBe(previewAfter);
+    expect(managerSecond).toBe(managerAfter);
 
     const state = readState(sandbox.root);
     const stripCount = state.completed_steps.filter(
@@ -219,11 +219,11 @@ describe('init strip-branding', () => {
     const exit = run(['--title', title], {cwd: sandbox.root});
     expect(exit).toBe(0);
 
-    const preview = readFileSync(
-      path.join(sandbox.root, '.storybook', 'preview.ts'),
+    const manager = readFileSync(
+      path.join(sandbox.root, '.storybook', 'manager.ts'),
       'utf8'
     );
-    expect(preview).toContain(`brandTitle: '${expected}',`);
+    expect(manager).toContain(`brandTitle: '${expected}',`);
   });
 
   test('exit 1 when README template missing', () => {
@@ -237,14 +237,14 @@ describe('init strip-branding', () => {
 
   test('exit 1 without recording the step when the brand declaration is missing', () => {
     sandbox = setupSandbox();
-    const previewPath = path.join(sandbox.root, '.storybook', 'preview.ts');
+    const managerPath = path.join(sandbox.root, '.storybook', 'manager.ts');
     const customized = 'export default {};\n';
-    writeFileSync(previewPath, customized, 'utf8');
+    writeFileSync(managerPath, customized, 'utf8');
 
     const exit = run(['--title', 'X'], {cwd: sandbox.root});
     expect(exit).toBe(1);
     expect(stdio.errors.join('')).toContain('storybook_brand_missing');
-    expect(readFileSync(previewPath, 'utf8')).toBe(customized);
+    expect(readFileSync(managerPath, 'utf8')).toBe(customized);
     expect(readState(sandbox.root).completed_steps).not.toContain(
       'strip-branding'
     );

@@ -4,7 +4,7 @@ status: active
 package: storybook
 role: component-development-and-visual-testing
 created: 2026-04-20
-updated: 2026-12-03
+updated: 2026-12-22
 tags: [dependency, storybook]
 ---
 
@@ -14,13 +14,13 @@ Component-Driven Development environment. [[Stories as Tests]] owns the doctrine
 
 ## Companion packages
 
-`@storybook/react-vite`, `@storybook/addon-links`, `@storybook/addon-vitest` (runs stories as Vitest tests, see [[Stories as Tests]]), `@storybook/addon-a11y` (axe on every story, see [[Accessibility]]), `@vueless/storybook-dark-mode`, `storybook-react-i18next`, `chromatic`. `msw-storybook-addon` (wired in the preview as `addonMsw()`; stories install handlers in `beforeEach`). Storybook lint rules ship through the `@gaia-harness/lint` config (spread as `...lint.storybook` in `apps/web/eslint.config.mjs`), which supplies `eslint-plugin-storybook` transitively rather than as a direct `package.json` dependency.
+`@storybook/react-vite`, `@storybook/addon-vitest` (runs stories as Vitest tests, see [[Stories as Tests]]), `@storybook/addon-a11y` (axe on every story, see [[Accessibility]]), `storybook-react-i18next`, `chromatic`. `msw-storybook-addon` (wired in the preview as `addonMsw()`; stories install handlers in `beforeEach`). Storybook lint rules ship through the `@gaia-harness/lint` config (spread as `...lint.storybook` in `apps/web/eslint.config.mjs`), which supplies `eslint-plugin-storybook` transitively rather than as a direct `package.json` dependency.
 
 See [[Storybook Stories]] module page.
 
 ## Preview wiring
 
-`.storybook/preview.ts` is `export default definePreview({...})`, and every addon it uses sits in `definePreview`'s `addons`. The i18next addon's `storybook-react-i18next/preview` export is plain project annotations, so the preview wraps it as `definePreviewAddon<AddonTypes>(storybookReactI18next)` (both from `storybook/internal/csf`, an internal import that can change in any Storybook upgrade). Its root export, since 11.0.1, is a default-only export: a no-argument factory returning a CSF Next preview addon (`import i18nAddon from 'storybook-react-i18next'`, then `i18nAddon()`). `@vueless/storybook-dark-mode` is a manager-side addon: it stays in `main.ts`'s `addons` and never appears in the preview. Its peer range stops at Storybook 10, so `pnpm install` reports that peer unmet; it runs on 11 because its toolbar uses only the `Button` API Storybook 11 keeps. Stories import the preview through the `#.storybook/preview` subpath in `apps/web/package.json` `imports`. `gaia migrate-csf4` converts an older project (see [[GAIA CLI]]).
+`.storybook/preview.ts` is `export default definePreview({...})`, and every addon it uses sits in `definePreview`'s `addons`. The i18next addon's `storybook-react-i18next/preview` export is plain project annotations, so the preview wraps it as `definePreviewAddon<AddonTypes>(storybookReactI18next)` (both from `storybook/internal/csf`, an internal import that can change in any Storybook upgrade). Its root export, since 11.0.1, is a default-only export: a no-argument factory returning a CSF Next preview addon (`import i18nAddon from 'storybook-react-i18next'`, then `i18nAddon()`). `.storybook/manager.ts` sets the sidebar's title and link. Stories import the preview through the `#.storybook/preview` subpath in `apps/web/package.json` `imports`. `gaia migrate-csf4` converts an older project (see [[GAIA CLI]]).
 
 ## Vite and the Rolldown CommonJS fault
 

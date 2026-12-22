@@ -1,8 +1,7 @@
 /**
- * `gaia init configure-data-layer [--casing <c>] [--query <bool>] [--layer <f>]`
- * handler.
+ * `gaia init configure-data-layer --query <bool>` handler.
  *
- * Codifies the data-layer questions of `/gaia-init` Step 2, and also serves a
+ * Codifies the TanStack Query question of `/gaia-init` Step 2, and also serves a
  * later rerun after init has finalized (for example `--query true` to add
  * TanStack Query to an existing project), when no orchestrating skill exists.
  *
@@ -10,11 +9,9 @@
  *                    runtime files, and makes one anchored edit each in
  *                    `app/state/index.tsx`, `.storybook/preview.ts`,
  *                    `vite.config.ts`, and `vitest.config.ts`.
- *   --casing snake   Sets `isSnakeCaseEnabled: true` on the domain layer's
- *                    `create()` call.
  *
- * Additive and idempotent: `--query false` and `--casing camel` change
- * nothing, and each edit is skipped when its result is already in the file.
+ * Additive and idempotent: `--query false` changes nothing, and each edit is
+ * skipped when its result is already in the file.
  * Every edit is planned and anchor-checked in memory before any file is
  * written, so a missing anchor leaves the tree untouched. This step never runs
  * pnpm; it reports what to run next.
@@ -24,7 +21,6 @@
 import path from 'node:path';
 import {EXIT_CODES} from '../exit.js';
 import {ensureDir} from '../scaffold/fs.js';
-import {resolveLayer} from '../scaffold/layer.js';
 import {structuredError} from '../stderr.js';
 import {takeValue} from '../util/argv.js';
 import {atomicWriteFileSync} from '../util/atomic-write.js';
@@ -34,7 +30,6 @@ import {
   planOptimizeDeps,
   planPackageJson,
   planPreview,
-  planSnakeApi,
   planStateIndex,
   planTemplateFiles,
   queriesOnlyHints,
@@ -46,18 +41,15 @@ import type {
 } from './configure-data-layer-plan.js';
 import {markStepCompleted} from './util/state.js';
 
-const HELP_TEXT = `Usage: gaia init configure-data-layer [--casing <c>] [--query <bool>] [--layer <folder>]
+const HELP_TEXT = `Usage: gaia init configure-data-layer --query <bool>
 
-  Configure the data layer from the user's answers. Also runnable after init
+  Configure the data layer from the user's answer. Also runnable after init
   has finalized, for example "--query true" to add TanStack Query later.
   Additive and idempotent: it never removes or reverts anything.
 
-  Flags (at least one of --casing, --query is required):
-    --casing <c>         API field casing: camel or snake.
-                         Only "snake" changes a file (isSnakeCaseEnabled: true).
-    --query <bool>       "true" pins TanStack Query and wires its runtime.
-    --layer <folder>     Domain-layer folder under app/services/ (needed only
-                         for --casing snake when there is not exactly one).
+  Flags:
+    --query <bool>       Required. "true" pins TanStack Query and wires its
+                         runtime; "false" changes nothing.
 
   This is the one init step that writes to stdout: a single JSON line,
   {"changed": [<paths>], "next": [<commands to run>]}. It never runs pnpm.
@@ -75,74 +67,32 @@ const UNEXPECTED_EXIT = 2;
 const STEP_NAME = 'configure-data-layer';
 const SUBCOMMAND = 'init configure-data-layer';
 
-const CASINGS = ['camel', 'snake'] as const;
-
-type Casing = (typeof CASINGS)[number];
-
-type FlagParseResult = {flags: Flags; ok: true} | {message: string; ok: false};
-
-type Flags = {
-  casing: Casing | null;
-  layer: null | string;
-  query: boolean | null;
-};
-
-type FlagStep =
-  {message: string; ok: false} | {ok: true; patch: Partial<Flags>};
-
-const isCasing = (value: string): value is Casing =>
-  (CASINGS as readonly string[]).includes(value);
-
-const readCasing = (value: string): FlagStep =>
-  isCasing(value) ?
-    {ok: true, patch: {casing: value}}
-  : {
-      message: `--casing must be one of ${CASINGS.join(', ')}`,
-      ok: false,
-    };
-
-const readQuery = (value: string): FlagStep => {
-  if (value === 'true') return {ok: true, patch: {query: true}};
-
-  if (value === 'false') return {ok: true, patch: {query: false}};
-
-  return {message: '--query must be "true" or "false"', ok: false};
-};
-
-const FLAG_READERS = new Map<string, (value: string) => FlagStep>([
-  ['--casing', readCasing],
-  ['--layer', (value) => ({ok: true, patch: {layer: value}})],
-  ['--query', readQuery],
-]);
+type FlagParseResult =
+  {message: string; ok: false} | {ok: true; query: boolean};
 
 const parseFlags = (argv: readonly string[]): FlagParseResult => {
-  const flags: Flags = {casing: null, layer: null, query: null};
+  let query: string | undefined;
 
   for (let index = 0; index < argv.length; index += 2) {
     const token = argv[index] ?? '';
-    const reader = FLAG_READERS.get(token);
 
-    if (reader === undefined) {
+    if (token !== '--query') {
       return {message: `unknown flag: ${token}`, ok: false};
     }
 
     const taken = takeValue(argv, index + 1, token);
 
     if (!taken.ok) return taken;
-    const step = reader(taken.value);
-
-    if (!step.ok) return step;
-    Object.assign(flags, step.patch);
+    query = taken.value;
   }
 
-  if (flags.casing === null && flags.query === null) {
-    return {
-      message: 'at least one of --casing, --query is required',
-      ok: false,
-    };
+  if (query === undefined) return {message: '--query is required', ok: false};
+
+  if (query !== 'true' && query !== 'false') {
+    return {message: '--query must be "true" or "false"', ok: false};
   }
 
-  return {flags, ok: true};
+  return {ok: true, query: query === 'true'};
 };
 
 type PlanResult =
@@ -179,39 +129,14 @@ const fail = (code: string, message: string): number => {
   return EXIT_CODES.UNKNOWN_SUBCOMMAND;
 };
 
-const resolveSnakePlan = (
-  packageDir: string,
-  layer: null | string
-): {error: string} | {plan: Plan} => {
-  const resolved = resolveLayer(packageDir, layer ?? undefined);
-
-  if ('error' in resolved) return resolved;
-
-  return {plan: planSnakeApi(packageDir, resolved.layer)};
-};
-
 const buildResult = (
-  flags: Flags,
+  isQueryEnabled: boolean,
   packageDir: string
-): {code: string; error: string} | {next: string[]; writes: PlannedWrite[]} => {
-  const plans: Plan[] = [];
-
-  if (flags.casing === 'snake') {
-    const snake = resolveSnakePlan(packageDir, flags.layer);
-
-    if ('error' in snake) {
-      return {code: 'invalid_arguments', error: snake.error};
-    }
-
-    plans.push(snake.plan);
-  }
-
-  if (flags.query === true) plans.push(...planQueryOn(packageDir));
-
-  const collected = collect(plans);
+): {error: string} | {next: string[]; writes: PlannedWrite[]} => {
+  const collected = collect(isQueryEnabled ? planQueryOn(packageDir) : []);
 
   if (!collected.ok) {
-    return {code: 'data_layer_anchor_missing', error: collected.miss.message};
+    return {error: collected.miss.message};
   }
 
   const {writes} = collected;
@@ -222,7 +147,7 @@ const buildResult = (
     next.push('pnpm install');
   }
 
-  if (flags.query === true) next.push(...queriesOnlyHints(packageDir));
+  if (isQueryEnabled) next.push(...queriesOnlyHints(packageDir));
 
   return {next, writes};
 };
@@ -256,9 +181,9 @@ export const run = (
     return EXIT_CODES.CONFIG_INVALID;
   }
 
-  const built = buildResult(parsed.flags, target.packageDir);
+  const built = buildResult(parsed.query, target.packageDir);
 
-  if ('error' in built) return fail(built.code, built.error);
+  if ('error' in built) return fail('data_layer_anchor_missing', built.error);
 
   try {
     for (const write of built.writes) {
@@ -267,9 +192,7 @@ export const run = (
     }
 
     markStepCompleted(cwd, STEP_NAME, {
-      casing: parsed.flags.casing,
-      layer: parsed.flags.layer,
-      query: parsed.flags.query,
+      query: parsed.query,
     });
   } catch (error) {
     structuredError({

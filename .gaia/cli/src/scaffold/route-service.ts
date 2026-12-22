@@ -1,7 +1,7 @@
 /**
  * Reads the service a data route binds to (`gaia scaffold route --data ...
- * --service <name>`): its schema fields from `parsers.ts`, the request
- * functions the route calls, and the wire casing its stories mock.
+ * --service <name>`): its schema fields from `parsers.ts` and the request
+ * functions the route calls.
  *
  * The reads are line-based on purpose. `gaia scaffold service` writes
  * `parsers.ts` one field per line, and parsing it with the TypeScript compiler
@@ -10,7 +10,6 @@
  */
 import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
-import {isSnakeCaseLayer} from './layer.js';
 import {deriveNames} from './service-names.js';
 
 export const DATA_VARIANTS = ['server', 'client', 'query'] as const;
@@ -42,8 +41,6 @@ export type ServiceBinding = {
   inputFields: ServiceField[];
   layer: string;
   name: string;
-  /** True when the layer's `api.ts` sets `isSnakeCaseEnabled: true`. */
-  snakeCaseWire: boolean;
 };
 
 export type ServiceField = {
@@ -291,6 +288,5 @@ export const readServiceBinding = (
     inputFields,
     layer: args.layer,
     name: args.service,
-    snakeCaseWire: isSnakeCaseLayer(args.packageDir, args.layer),
   };
 };

@@ -8,7 +8,7 @@ depends_on:
   - '[[Ky]]'
   - '[[Zod]]'
 created: 2026-04-20
-updated: 2026-11-10
+updated: 2026-12-22
 tags: [module, services, api]
 ---
 
@@ -18,7 +18,7 @@ tags: [module, services, api]
 
 ## `api/` vs the domain layer: the convention
 
-- `apps/web/app/services/api/`: the [[Ky]] wrapper. A `create()` factory plus path/search-param interpolation, opt-in snake_case ↔ camelCase conversion, a per-request base URL, and per-request `token` / `language` request options. **Reusable across domains.**
+- `apps/web/app/services/api/`: the [[Ky]] wrapper. A `create()` factory plus path-param interpolation, a per-request base URL, and a per-request `token` option. **Reusable across domains.**
 - `apps/web/app/services/<layer>/`: the domain layer. The template ships it as `gaia/`, and `/gaia-init` renames it to the project slug. To name it after your company or 3rd-party API instead, ask Claude, which updates imports, barrels, and references across the app.
 
 The pattern: each domain folder under `apps/web/app/services/<layer>/{domain}/` holds `parsers.ts`, `types.ts`, `requests.ts`, its own URL constants (`urls.ts`), and an `index.ts` barrel re-exporting parsers, types, and urls. Domains share the layer's `Ky` instance (`apps/web/app/services/<layer>/api.ts`) via `import {api, envelope} from '../api'`. `/new-service` scaffolds the full pattern into the domain layer.

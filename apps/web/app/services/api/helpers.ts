@@ -6,6 +6,7 @@ import {
 } from 'ky';
 import {ZodError} from 'zod';
 import {tryCatch} from '~/utils/function';
+import {InvalidJsonError} from './utils';
 
 type ApiError = {
   /** No full response arrived, so whether the API acted on the request is unknown. */
@@ -41,17 +42,15 @@ const isSchemaValidationError = (
   error: unknown
 ): error is SchemaValidationError => error instanceof SchemaValidationError;
 
-// The issues can echo response data, so they are logged on the server only
-// and never placed in statusText, which reaches the client.
-const handleSchemaValidationError = (
-  error: SchemaValidationError | ZodError
-): ApiError => {
+// The detail can echo response data, so it is logged on the server only and
+// never placed in statusText, which reaches the client.
+const handleInvalidBody = (statusText: string, detail: unknown): ApiError => {
   if (typeof window === 'undefined') {
-    // eslint-disable-next-line no-console -- schema issues are logged on the server only
-    console.error('Response failed schema validation', error.issues);
+    // eslint-disable-next-line no-console -- the detail is logged on the server only
+    console.error(statusText, detail);
   }
 
-  return {status: 500, statusText: 'Response failed schema validation'};
+  return {status: 500, statusText};
 };
 
 const isZodError = (error: unknown): error is ZodError =>
@@ -62,12 +61,12 @@ const handleResponseError = (error: unknown): ApiError => {
     return handleHTTPError(error);
   }
 
-  if (isSchemaValidationError(error)) {
-    return handleSchemaValidationError(error);
+  if (isSchemaValidationError(error) || isZodError(error)) {
+    return handleInvalidBody('Response failed schema validation', error.issues);
   }
 
-  if (isZodError(error)) {
-    return handleSchemaValidationError(error);
+  if (error instanceof InvalidJsonError) {
+    return handleInvalidBody(error.message, error.cause);
   }
 
   if (isNetworkError(error)) {

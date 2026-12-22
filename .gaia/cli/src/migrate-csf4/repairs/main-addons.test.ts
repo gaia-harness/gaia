@@ -8,6 +8,7 @@ const ADDONS = `[
     {name: '@storybook/addon-links', options: {}},
     getAbsolutePath('msw-storybook-addon'),
   ]`;
+// subset of .gaia/cli/src/migrate-csf4/repairs/rewire-preview-main-addons.test.ts#CSF3_MAIN_ADDONS
 const EXPECTED = [
   '@storybook/addon-a11y',
   '@storybook/addon-links',
@@ -53,10 +54,8 @@ describe('mainAddonSpecifiers', () => {
       mainAddonSpecifiers(ts, readCheckoutFile('apps/web/.storybook/main.ts'))
     ).toEqual([
       '@storybook/addon-a11y',
-      '@storybook/addon-links',
       '@storybook/addon-vitest',
       'storybook-react-i18next',
-      '@vueless/storybook-dark-mode',
       'msw-storybook-addon',
     ]);
   });

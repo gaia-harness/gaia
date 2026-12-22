@@ -22,7 +22,7 @@ describe('scaffolded items service', () => {
   test('a 200 body that violates the schema resolves through attempt as a 500', async () => {
     server.use(
       http.get(url(ITEMS_URLS.itemsId), () =>
-        HttpResponse.json({data: {display_name: 7}})
+        HttpResponse.json({data: {displayName: 7}})
       )
     );
 
@@ -41,19 +41,19 @@ describe('scaffolded items service', () => {
     ).rejects.toThrow('not a schema failure');
   });
 
-  test('createItem sends snake_case JSON and returns camelCase', async () => {
+  test('createItem sends its input as JSON and returns the created item', async () => {
     let received: unknown;
     server.use(
       http.post(url(ITEMS_URLS.items), async ({request}) => {
         received = await request.json();
 
-        return HttpResponse.json({data: {display_name: 'x', id: '1'}});
+        return HttpResponse.json({data: {displayName: 'x', id: '1'}});
       })
     );
 
     const created = await createItem({displayName: 'x'});
 
-    expect(received).toEqual({display_name: 'x'});
+    expect(received).toEqual({displayName: 'x'});
     expect(created).toEqual({displayName: 'x', id: '1'});
   });
 
@@ -88,7 +88,7 @@ describe('scaffolded items service', () => {
         ]);
         aborted = request.signal.aborted;
 
-        return HttpResponse.json({data: {display_name: 'late', id: '1'}});
+        return HttpResponse.json({data: {displayName: 'late', id: '1'}});
       })
     );
 

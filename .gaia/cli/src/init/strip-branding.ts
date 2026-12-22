@@ -7,7 +7,7 @@
  *   1. Delete `.github/FUNDING.yml`.
  *   2. Replace the root `README.md` with the project-agnostic template at
  *      `.gaia/templates/README.md`, substituting `{{PROJECT_TITLE}}`.
- *   3. De-brand the Storybook sidebar in the frontend package's `.storybook/preview.ts`: rewrite
+ *   3. De-brand the Storybook sidebar in the frontend package's `.storybook/manager.ts`: rewrite
  *      the brand to the project title with no GAIA image or URL.
  *
  * Idempotent: re-running is safe; files already removed stay removed,
@@ -94,7 +94,7 @@ const parseFlags = (argv: readonly string[]): FlagParseResult => {
 const FUNDING_PATH = '.github/FUNDING.yml';
 const README_TEMPLATE = '.gaia/templates/README.md';
 const README_TARGET = 'README.md';
-const PREVIEW_FILE = '.storybook/preview.ts';
+const MANAGER_FILE = '.storybook/manager.ts';
 const PLACEHOLDER = '{{PROJECT_TITLE}}';
 const BRAND_DECLARATION = /const storybookBrandOptions = \{[\s\S]*?\};/u;
 
@@ -127,15 +127,15 @@ const writeReadme = (cwd: string, title: string): void => {
 };
 
 const debrandStorybook = (cwd: string, title: string): void => {
-  const target = path.join(cwd, PREVIEW_FILE);
+  const target = path.join(cwd, MANAGER_FILE);
 
-  if (!existsSync(target)) return; // preview may already be customized
+  if (!existsSync(target)) return; // the adopter may have removed it
   const original = readFileSync(target, 'utf8');
   let next = original;
 
   if (!BRAND_DECLARATION.test(original)) {
     throw new StorybookBrandMissingError(
-      `${PREVIEW_FILE} has no \`const storybookBrandOptions = {...};\` declaration to de-brand`
+      `${MANAGER_FILE} has no \`const storybookBrandOptions = {...};\` declaration to de-brand`
     );
   }
 

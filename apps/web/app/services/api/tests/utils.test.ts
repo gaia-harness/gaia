@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {buildRequestHeaders, getParseJson, setPathParams} from '../utils';
+import {buildRequestHeaders, setPathParams} from '../utils';
 
 const yields =
   (expected: string) =>
@@ -104,44 +104,28 @@ describe('api utils', () => {
     }
   );
 
-  test('the snake_case parseJson delivers a JSON body of false as false', async () => {
-    const parseJson = getParseJson(true);
-    const context = {
-      request: new Request('https://example.test'),
-      response: new Response('false'),
-    };
-
-    expect(await parseJson?.('false', context)).toBe(false);
-  });
-
   test.each(
     [
       {
-        expected: {
-          'Accept-Language': 'ja',
-          Authorization: 'Bearer abc123',
-        },
+        expected: {Authorization: 'Bearer abc123'},
         headers: undefined,
-        language: 'ja',
-        name: 'applies per-request token and language',
+        name: 'applies a per-request token',
         token: 'abc123',
       },
       {
         expected: {
-          'Accept-Language': null,
           Authorization: null,
           'X-Custom': 'keep',
         },
         headers: {'X-Custom': 'keep'},
-        language: undefined,
         name: 'preserves caller headers and omits absent values',
         token: undefined,
       },
     ].map((row) => [row.name, row] as const)
   )(
-    'buildRequestHeaders sets token and language and keeps caller headers: %s',
-    (_name, {expected, headers: callerHeaders, language, token}) => {
-      const headers = buildRequestHeaders(callerHeaders, token, language);
+    'buildRequestHeaders sets the token and keeps caller headers: %s',
+    (_name, {expected, headers: callerHeaders, token}) => {
+      const headers = buildRequestHeaders(callerHeaders, token);
 
       for (const [headerName, headerValue] of Object.entries(expected)) {
         expect(headers.get(headerName)).toBe(headerValue);

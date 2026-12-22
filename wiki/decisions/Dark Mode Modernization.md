@@ -4,7 +4,7 @@ status: active
 priority: 2
 date: 2026-04-26
 created: 2026-04-26
-updated: 2026-10-04
+updated: 2026-12-22
 tags: [decision, theme, dark-mode]
 ---
 
@@ -43,6 +43,6 @@ The old implementation had three real problems:
 
 ## Storybook
 
-`@vueless/storybook-dark-mode` continues to work; it toggles the `dark` class on `<html>`, which Tailwind's `@custom-variant dark` matches. No story changes required.
+Storybook's `theme` global toggles the same `dark` class on `<html>`, which Tailwind's `@custom-variant dark` matches. See [[Storybook Stories]].
 
 See [[Theme Flow]], [[Styles]], [[State]].

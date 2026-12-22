@@ -77,7 +77,7 @@ headers.append('Set-Cookie', await languageCookie.serialize(language));
 headers.set('Vary', 'Cookie');
 ```
 
-Drop `language` from the loader's returned data object.
+Drop `context` from the loader's parameters, where nothing uses it now, and `language` from its returned data object.
 
 In the `App` component, delete:
 
@@ -103,8 +103,8 @@ lang={i18n.language}
 with:
 
 ```tsx
-dir = 'ltr';
-lang = 'en';
+dir="ltr"
+lang="en"
 ```
 
 ### B2. `apps/web/app/entry.client.tsx`
@@ -259,6 +259,21 @@ Delete the `...lint.i18n,` line. With no i18next the bundle's `i18n` block repor
 
 Its `t(message)` takes a dynamic key, and it imports the language file Section C deletes. Delete both i18n imports (`useTranslation`, `~/languages/en/errors`) and the `useTranslation` call, then copy the `validation` block from `apps/web/app/languages/en/errors.ts` into a local `VALIDATION_MESSAGES` constant typed `Record<string, string>`, and render each error as `{message: VALIDATION_MESSAGES[message] ?? message}`. Delete `ValidationKey` and `isValidationKey`. Then reword that component's docblock, `apps/web/.claude/skills/react-code/references/conform-forms.md` and `wiki/modules/Form Components.md`, where a schema message is a key in `errors.validation` that `ConformFieldError` translates: it becomes a key in `VALIDATION_MESSAGES`.
 
+### B7. Files that import a module Section C deletes
+
+Find what is left, in the app and in its tests:
+
+```bash
+grep -rnE "~/(languages|i18n|middleware/i18next|sessions\.server/language)\b" apps/web/app apps/web/test
+```
+
+Outside the files Section C deletes, edit every match until the grep prints none:
+
+- `apps/web/app/routes/_public._index.tsx`: delete the loader, which only translates the title and description, the `useLoaderData` call, and the `useLoaderData`, `getInstance` and `Route` imports, then write both strings into the `<title>` and `<meta>` elements.
+- `apps/web/app/pages/index/tests/page.stories.tsx`: delete both language imports and the language-select check with its comments (`languageSelect`, `languageCount` and the `if`/`else`), and replace each `common.*` reference with the string it names.
+- `apps/web/test/root-toast.server.test.ts`: delete the `i18nextMiddleware` import and call `loader(args)` directly, so `runRootLoader` ends with `return loader(args);`.
+- Any other test: delete it when it tests only the i18n setup, otherwise replace what it imports with the literal it names.
+
 ---
 
 ## Section C, Delete files
@@ -390,9 +405,7 @@ Each file below still references a package Section E removes or a path Section C
 `apps/web/vite.config.ts`: remove these entries from `optimizeDeps.include`:
 
 ```ts
-'accept-language-parser',
 'i18next',
-'i18next-browser-languagedetector',
 'react-i18next',
 'remix-i18next',
 ```
@@ -403,22 +416,6 @@ Each file below still references a package Section E removes or a path Section C
 - In `test.coverage.exclude`, change `'app/{languages,routes,sessions.server,state,types}/**/*'` to `'app/{routes,sessions.server,state,types}/**/*'`, and change `'app/{entry.client,entry.server,env.server,i18n,root}.*'` to `'app/{entry.client,entry.server,env.server,root}.*'`.
 
 `apps/web/knip.config.ts`: remove the `'app/languages/index.ts',` entry from `entry`.
-
-`apps/web/test/setup.story-dark.ts`: the language select story is the only member of `RENDERS_NOTHING_BY_DESIGN`. Delete the comment and the set, since an emptied set would fail `pnpm lint` (`sonarjs/no-empty-collection` has no autofix):
-
-```ts
-// Stories whose subject renders nothing in this project: the language select
-// hides itself in a single-language project.
-const RENDERS_NOTHING_BY_DESIGN = new Set([
-  'components-languageselect--default',
-]);
-```
-
-Delete the `rendered no content` message's mention of `RENDERS_NOTHING_BY_DESIGN`, and this line in `expectStoryHasContent`:
-
-```ts
-  if (RENDERS_NOTHING_BY_DESIGN.has(id)) return;
-```
 
 ---
 
@@ -431,13 +428,10 @@ Remove these keys from `dependencies`:
 - `i18next`
 - `react-i18next`
 - `remix-i18next`
-- `i18next-browser-languagedetector`
 
 Remove these keys from `devDependencies`:
 
 - `storybook-react-i18next`
-- `accept-language-parser`
-- `@types/accept-language-parser`
 
 Remove any keys from the `overrides:` map in `pnpm-workspace.yaml` whose name starts with `remix-i18next>` (none may exist if the map is empty, leave it that way).
 

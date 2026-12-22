@@ -1,116 +1,37 @@
-import type {BeforeRequestState, Hooks, Options} from 'ky';
-import type {StringifyOptions} from 'query-string';
-import queryString from 'query-string';
-import {tryCatch} from '~/utils/function';
-import {toCamelCase, toSnakeCase} from '~/utils/object';
-
-const requestToSnakeCase = async ({options, request}: BeforeRequestState) => {
-  if (options.body && !(options.body instanceof FormData)) {
-    const [error, parsed] = tryCatch(
-      () => JSON.parse(options.body as string) as unknown
-    );
-
-    // A non-JSON body (plain string, URLSearchParams, etc.) is forwarded
-    // unchanged rather than failing the request.
-    if (error) {
-      return;
-    }
-
-    const body = JSON.stringify(toSnakeCase(parsed));
-
-    // eslint-disable-next-line unicorn/no-invalid-fetch-options -- only reached when the request already carries a body
-    return new Request(request, {body});
-  }
-};
+import type {Options} from 'ky';
 
 type ParseJson = NonNullable<Options['parseJson']>;
 
-/**
- * Wraps a layer's JSON parsing in the camelCase conversion when snake_case is
- * enabled.
- */
-// Converting in parseJson, not an afterResponse hook, keeps the body read
-// inside Ky's own body-read race, which applies `timeout`: Ky bounds an
-// afterResponse hook only by `totalTimeout` and a caller's `signal`, so a
-// hook's read of a stalled body would ignore `timeout`. Only the default
-// JSON.parse path is lenient: a body that fails to parse resolves to null on a
-// 2xx, so the schema validates null instead of the parse error escaping; on an
-// error status the rethrow leaves Ky's HTTPError without data. An empty body
-// resolves to undefined, as Ky does for a schema read without a parseJson.
-export const getParseJson = (
-  isSnakeCaseEnabled?: boolean,
-  parseJson?: ParseJson
-): ParseJson | undefined =>
-  isSnakeCaseEnabled ?
-    async (text, context) => {
-      if (parseJson) return toCamelCase(await parseJson(text, context));
+/** A response body that is not valid JSON. */
+export class InvalidJsonError extends Error {
+  override name = 'InvalidJsonError';
+}
 
-      if (text === '') return undefined;
+// Ky hands an empty body to any parseJson it is given, where without one it
+// reads the body as undefined, so this parser does the same.
+const parseBody: ParseJson = (text) =>
+  text === '' ? undefined : (JSON.parse(text) as unknown);
 
-      const [error, parsed] = tryCatch(() => JSON.parse(text) as unknown);
-
-      if (error) {
-        if (context.response.ok) return null;
-
-        throw error;
+// Only the parse is wrapped, so a SyntaxError from a hook or a schema stays a
+// programming error.
+export const getParseJson =
+  (parseJson: ParseJson = parseBody): ParseJson =>
+  async (text, context) => {
+    try {
+      return await parseJson(text, context);
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        throw new InvalidJsonError('Response is not valid JSON', {
+          cause: error,
+        });
       }
 
-      return toCamelCase(parsed);
+      throw error;
     }
-  : parseJson;
+  };
 
-export const getHooks = (
-  isSnakeCaseEnabled?: boolean,
-  hooks?: Hooks
-): Hooks | undefined =>
-  isSnakeCaseEnabled ?
-    {
-      ...hooks,
-      beforeRequest: [requestToSnakeCase, ...(hooks?.beforeRequest ?? [])],
-    }
-  : hooks;
-
-/** A request's search params and how appendSearchParams serializes them. */
-export type SearchParamsOptions = {
-  arrayFormat?: NonNullable<StringifyOptions['arrayFormat']>;
-  /**
-   * Sends search params as snake_case. On create(), also converts outgoing
-   * JSON bodies to snake_case and incoming response keys to camelCase.
-   */
-  isSnakeCaseEnabled?: boolean;
-  searchParams?: Record<string, unknown>;
-};
-
-/** SearchParamsOptions plus the values getUri substitutes into `:name` placeholders. */
-export type UriOptions = SearchParamsOptions & {
-  pathParams?: Record<string, number | string>;
-};
-
-export const appendSearchParams = (
-  uri: string,
-  options?: SearchParamsOptions
-): string => {
-  const {
-    arrayFormat = 'comma',
-    isSnakeCaseEnabled = false,
-    searchParams,
-  } = options ?? {};
-
-  if (!searchParams) {
-    return uri;
-  }
-
-  const casedParams =
-    isSnakeCaseEnabled ?
-      (toSnakeCase(searchParams) as Record<string, unknown>)
-    : searchParams;
-
-  const safeParams = queryString.stringify(casedParams, {arrayFormat});
-  const searchSeparator = uri.includes('?') ? '&' : '?';
-  const search = safeParams ? `${searchSeparator}${safeParams}` : '';
-
-  return `${uri}${search}`;
-};
+/** Values substituted into a path's `:name` placeholders. */
+export type PathParams = Record<string, number | string>;
 
 // Each rejected value sends the request to a different path: URL parsing
 // resolves `.` and `..` segments, percent-encoded or not, and an empty
@@ -131,10 +52,7 @@ const encodePathParam = (value: number | string): string => {
 
 // One pass over the placeholders, so a key that prefixes another (`:user`
 // and `:userId`) cannot rewrite part of the longer one.
-export const setPathParams = (
-  url: string,
-  pathParams?: Record<string, number | string>
-): string =>
+export const setPathParams = (url: string, pathParams?: PathParams): string =>
   pathParams ?
     url.replaceAll(/:(\w+)/g, (placeholder, key: string) =>
       Object.hasOwn(pathParams, key) ?
@@ -142,11 +60,6 @@ export const setPathParams = (
       : placeholder
     )
   : url;
-
-export const getUri = (
-  uri: string,
-  {pathParams, ...options}: UriOptions = {}
-): string => appendSearchParams(setPathParams(uri, pathParams), options);
 
 export const getBaseUrl = (): string => {
   // server api call; API_URL is validated at startup in env.server
@@ -159,20 +72,15 @@ export const getBaseUrl = (): string => {
   return injectedProcess?.env.API_URL ?? '';
 };
 
-// Merges per-request auth/language onto caller-supplied headers; never stored module-side to prevent SSR token cross-contamination.
+// Merges the per-request token onto caller-supplied headers; never stored module-side to prevent SSR token cross-contamination.
 export const buildRequestHeaders = (
   headers: Options['headers'],
-  token?: string,
-  language?: string
+  token?: string
 ): Headers => {
   const merged = new Headers(headers as HeadersInit | undefined);
 
   if (token) {
     merged.set('Authorization', `Bearer ${token}`);
-  }
-
-  if (language) {
-    merged.set('Accept-Language', language);
   }
 
   return merged;

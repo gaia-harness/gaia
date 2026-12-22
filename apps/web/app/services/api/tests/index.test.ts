@@ -122,6 +122,25 @@ describe('create', () => {
         name: 'a 200 body that violates the schema is a 500',
         request: async () => create()('items', {schema: envelopeSchema}),
       },
+      ...[
+        {layer: 'the default layer', options: {}},
+        {
+          layer: 'a layer with its own parseJson',
+          options: {parseJson: (text: string): unknown => JSON.parse(text)},
+        },
+      ].map(({layer, options}) => ({
+        arrange: registerMockHandler(
+          http.get(`${ORIGIN_A}/items`, () =>
+            HttpResponse.html('<html>secret-body</html>')
+          )
+        ),
+        check: resolvesAs({
+          status: 500,
+          statusText: 'Response is not valid JSON',
+        }),
+        name: `a 200 HTML body on ${layer} is a 500 with a constant statusText`,
+        request: async () => create(options)('items', {schema: envelopeSchema}),
+      })),
       {
         arrange: registerMockHandler(
           http.get(`${ORIGIN_A}/items`, () => HttpResponse.error())
@@ -149,25 +168,18 @@ describe('create', () => {
         name: 'a schema-less body that drops is a 503',
         request: async () => create()('items', {retry: 0}),
       },
-      ...[
-        ['the default layer', false],
-        ['the snake_case layer', true],
-      ].map(([layer, isSnakeCaseEnabled]) => ({
-        arrange: arrangeSocketServer('stall'),
-        check: resolvesAs(timedOut),
-        name: `a schema-less body that stalls on ${layer} is a 504`,
-        request: async () =>
-          create({isSnakeCaseEnabled: isSnakeCaseEnabled as boolean})('items', {
-            retry: 0,
-            timeout: 150,
-          }),
-      })),
       {
         arrange: arrangeSocketServer('stall'),
         check: resolvesAs(timedOut),
-        name: 'a body that stalls on the snake_case layer with a schema is a 504',
+        name: 'a schema-less body that stalls is a 504',
+        request: async () => create()('items', {retry: 0, timeout: 150}),
+      },
+      {
+        arrange: arrangeSocketServer('stall'),
+        check: resolvesAs(timedOut),
+        name: 'a body that stalls with a schema is a 504',
         request: async () =>
-          create({isSnakeCaseEnabled: true})('items', {
+          create()('items', {
             retry: 0,
             schema: z.null(),
             timeout: 150,
@@ -176,9 +188,9 @@ describe('create', () => {
       {
         arrange: arrangeSocketServer('drop'),
         check: resolvesAs(networkFailure),
-        name: 'a body that drops on the snake_case layer is a 503',
+        name: 'a body that drops is a 503',
         request: async () =>
-          create({isSnakeCaseEnabled: true})('items', {
+          create()('items', {
             retry: 0,
             schema: z.null(),
           }),
@@ -191,9 +203,9 @@ describe('create', () => {
           expect(error).toMatchObject({status: 404});
           expect(error).not.toHaveProperty('isNetworkFailure');
         },
-        name: 'a 404 whose body drops on the snake_case layer keeps its status',
+        name: 'a 404 whose body drops keeps its status',
         request: async () =>
-          create({isSnakeCaseEnabled: true})('items', {
+          create()('items', {
             retry: 0,
             schema: z.null(),
           }),
@@ -220,11 +232,24 @@ describe('create', () => {
           create()('items', {retry: 0, signal: AbortSignal.abort()}),
       },
       {
+        arrange: registerMockHandler(
+          http.get(`${ORIGIN_A}/items`, () => HttpResponse.json('x'))
+        ),
+        errorName: 'SyntaxError',
+        name: 'a schema that throws a SyntaxError',
+        request: async () =>
+          create()('items', {
+            schema: z.string().transform((): string => {
+              throw new SyntaxError('programming error');
+            }),
+          }),
+      },
+      {
         arrange: arrangeSocketServer('oversized'),
         errorName: 'ResponseSizeError',
-        name: 'a body over maxResponseSize on the snake_case layer',
+        name: 'a body over maxResponseSize',
         request: async () =>
-          create({isSnakeCaseEnabled: true})('items', {
+          create()('items', {
             maxResponseSize: 10,
             retry: 0,
             schema: z.null(),
@@ -233,9 +258,9 @@ describe('create', () => {
       {
         arrange: arrangeSocketServer('stall'),
         errorName: 'TimeoutError',
-        name: 'a body read cancelled on the snake_case layer',
+        name: 'a body read cancelled',
         request: async () =>
-          create({isSnakeCaseEnabled: true})('items', {
+          create()('items', {
             retry: 0,
             schema: z.null(),
             signal: AbortSignal.timeout(50),
@@ -243,7 +268,7 @@ describe('create', () => {
       },
     ].map((row) => [row.name, row] as const)
   )(
-    'a cancelled or oversized read rejects through attempt: %s',
+    'a cancellation, an oversized read or a programming error rejects through attempt: %s',
     async (_name, {arrange, errorName, request}) => {
       await arrange();
 
@@ -266,38 +291,19 @@ describe('create', () => {
       },
       {
         expected: undefined,
-        handler: http.delete(
-          `${ORIGIN_A}/items/1`,
-          () => new HttpResponse(null, {status: 204})
-        ),
-        name: 'a 204 without a schema resolves undefined on the snake_case layer',
-        request: async () =>
-          create({isSnakeCaseEnabled: true})('items/1', {method: 'delete'}),
-      },
-      {
-        expected: null,
-        handler: http.get(`${ORIGIN_A}/items`, () =>
-          HttpResponse.text('not json')
-        ),
-        name: 'a 200 with a non-JSON body delivers null on the snake_case layer',
-        request: async () =>
-          create({isSnakeCaseEnabled: true})('items', {schema: z.null()}),
-      },
-      {
-        expected: undefined,
         handler: http.get(
           `${ORIGIN_A}/items`,
           () => new HttpResponse(null, {status: 200})
         ),
-        name: 'an empty 2xx body parses to undefined on the snake_case layer',
+        name: 'an empty 2xx body parses to undefined',
         request: async () =>
-          create({isSnakeCaseEnabled: true})('items', {
+          create()('items', {
             schema: z.undefined(),
           }),
       },
     ].map((row) => [row.name, row] as const)
   )(
-    'an empty or non-JSON success body resolves cleanly on each layer: %s',
+    'an empty success body resolves undefined: %s',
     async (_name, {expected, handler, request}) => {
       process.env.API_URL = ORIGIN_A;
       server.use(handler);
@@ -306,22 +312,7 @@ describe('create', () => {
     }
   );
 
-  test.each(
-    (
-      [
-        {
-          expected: '?item_ids=1,2',
-          name: 'snake_cases keys when enabled and comma-joins arrays by default',
-          options: {isSnakeCaseEnabled: true},
-        },
-        {
-          expected: '?itemIds=1&itemIds=2',
-          name: 'honors an explicit arrayFormat',
-          options: {arrayFormat: 'none'},
-        },
-      ] as const
-    ).map((row) => [row.name, row] as const)
-  )('search params %s', async (_name, {expected, options}) => {
+  test('searchParams join a query string already in the uri', async () => {
     process.env.API_URL = ORIGIN_A;
     let observedSearch: string | undefined;
     server.use(
@@ -332,9 +323,11 @@ describe('create', () => {
       })
     );
 
-    await create(options)('items', {searchParams: {itemIds: [1, 2]}});
+    await create()('items?sort=name', {
+      searchParams: {page: 2, query: undefined},
+    });
 
-    expect(decodeURIComponent(observedSearch ?? '')).toBe(expected);
+    expect(observedSearch).toBe('?sort=name&page=2');
   });
 
   test('resolves the base URL on every request', async () => {

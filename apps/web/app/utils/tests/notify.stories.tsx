@@ -1,4 +1,4 @@
-import {expect, spyOn, waitFor, within} from 'storybook/test';
+import {expect, waitFor, within} from 'storybook/test';
 import {
   computeContrastRatio,
   MINIMUM_NON_TEXT_CONTRAST,
@@ -8,11 +8,14 @@ import preview from '#.storybook/preview';
 import {toast} from '~/components/ui/toast';
 import {notify, NOTIFY_TYPES} from '~/utils/notify';
 import {expectToast} from './expect-toast';
-import stack from './stack';
 
 // The toast renders in a portal on the document body, outside the canvas.
 const getToastElement = (canvasElement: HTMLElement, title: string) =>
   within(canvasElement.ownerDocument.body).getByRole('dialog', {name: title});
+
+// A play only waits for the toast; the assertions live in the .test() bodies.
+const findToast = async (canvasElement: HTMLElement, text: string) =>
+  within(canvasElement.ownerDocument.body).findByText(text);
 
 const readDestructiveColor = (): string => {
   const probe = document.createElement('span');
@@ -39,11 +42,12 @@ const clearToasts = async (): Promise<void> => {
 const meta = preview.meta({
   beforeEach: clearToasts,
   // The toast renders in a portal outside the canvas, so the canvas carries a
-  // caption of its own: the story scan requires content in the story root.
+  // caption of its own.
   component: () => (
     <p className="text-sm">Notifications appear bottom right.</p>
   ),
   parameters: {
+    storyScan: {rendersToast: true},
     wrap: 'p-4',
   },
   title: 'Utils/Notify',
@@ -56,7 +60,7 @@ export const ErrorToast = meta.story({
       message: 'Something went wrong',
     });
 
-    await expectToast(canvasElement, 'Something went wrong');
+    await findToast(canvasElement, 'Something went wrong');
   },
 });
 
@@ -67,7 +71,7 @@ export const Info = meta.story({
       message: 'Update available',
     });
 
-    await expectToast(canvasElement, 'Update available');
+    await findToast(canvasElement, 'Update available');
   },
 });
 
@@ -78,7 +82,7 @@ export const Success = meta.story({
       message: 'Saved',
     });
 
-    await expectToast(canvasElement, 'Saved');
+    await findToast(canvasElement, 'Saved');
   },
 });
 
@@ -86,62 +90,9 @@ export const Warning = meta.story({
   play: async ({canvasElement}) => {
     notify.warning('Your session expires in five minutes');
 
-    await expectToast(canvasElement, 'Your session expires in five minutes');
+    await findToast(canvasElement, 'Your session expires in five minutes');
   },
 });
-
-export const WithStack = meta.story({
-  play: async ({canvasElement}) => {
-    // Development builds log the stack on purpose; the test below asserts it.
-    const consoleError = spyOn(console, 'error').mockImplementation(
-      () => undefined
-    );
-    notify.error({
-      message: JSON.stringify({
-        description: 'The stack trace is logged to the console in development',
-        message: 'Error with stack trace',
-        stack,
-      }),
-    });
-    consoleError.mockRestore();
-
-    await expectToast(canvasElement, 'Error with stack trace');
-  },
-});
-
-WithStack.test(
-  'logs the stack but does not show it',
-  async ({canvasElement}) => {
-    await clearToasts();
-
-    const consoleError = spyOn(console, 'error').mockImplementation(
-      () => undefined
-    );
-    const body = within(canvasElement.ownerDocument.body);
-    notify.error({
-      message: JSON.stringify({
-        description: 'Expand to view the stack',
-        message: 'Stacked and logged',
-        stack,
-      }),
-    });
-
-    await expectToast(canvasElement, 'Stacked and logged');
-    await expect(body.getByText('Expand to view the stack')).toBeVisible();
-
-    // Production builds, which Chromatic snapshots, never log the stack.
-    if (process.env.NODE_ENV === 'production') {
-      await expect(consoleError).not.toHaveBeenCalledWith(stack);
-    } else {
-      await expect(consoleError).toHaveBeenCalledWith(stack);
-    }
-    // A substring check, so a stack rendered as one block still fails it.
-    await expect(canvasElement.ownerDocument.body).not.toHaveTextContent(
-      stack.split('\n', 1)[0]
-    );
-    consoleError.mockRestore();
-  }
-);
 
 export const StringAndDescriptionPayloads = meta.story({
   play: async ({canvasElement}) => {
@@ -165,7 +116,7 @@ export const DescriptionOnlyPromoted = meta.story({
   play: async ({canvasElement}) => {
     notify.warning({description: 'only a description'});
 
-    await expectToast(canvasElement, 'only a description');
+    await findToast(canvasElement, 'only a description');
   },
 });
 
@@ -193,7 +144,7 @@ export const MessageRenderedAsText = meta.story({
   play: async ({canvasElement}) => {
     notify.info('<img src=x onerror="alert(1)">');
 
-    await expectToast(canvasElement, '<img src=x onerror="alert(1)">');
+    await findToast(canvasElement, '<img src=x onerror="alert(1)">');
   },
 });
 

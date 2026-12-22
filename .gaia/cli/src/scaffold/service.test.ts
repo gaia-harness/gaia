@@ -512,26 +512,6 @@ describe('gaia scaffold service', () => {
         },
         name: 'mock data schema keeps camelCase field names by default',
       },
-      {
-        args: [
-          'projects',
-          '--endpoints',
-          'get',
-          '--schema',
-          'id:string,createdAt:datetime',
-          '--mocks',
-        ],
-        contains: {
-          [mockFile('projects', 'data.ts')]: ['created_at: z.iso.datetime()'],
-        },
-        name: 'a snake_case layer converts camelCase field names in mock data schema',
-        setup: (root) => {
-          writeFileSync(
-            path.join(root, 'app', 'services', 'gaia', 'api.ts'),
-            'export const api = create({isSnakeCaseEnabled: true});\n'
-          );
-        },
-      },
     ])('$name', (row) => {
       expectServiceCase(sandbox.dir, row);
     });

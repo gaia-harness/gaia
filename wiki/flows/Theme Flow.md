@@ -2,7 +2,7 @@
 type: flow
 status: active
 created: 2026-04-20
-updated: 2026-10-22
+updated: 2026-12-22
 tags: [flow, theme, dark-mode]
 ---
 
@@ -18,7 +18,7 @@ Dark mode is wired through cookie + OS `matchMedia`. The cookie is the source of
 4. **Document**: `apps/web/app/components/document/index.tsx` calls `useOptionalTheme()` and renders `<html className={theme === 'dark' && 'dark'}>` with `suppressHydrationWarning`. The pre-paint script owns the `dark` class during hydration; React takes over post-hydration without a flash.
 5. **System theme hook**: `apps/web/app/hooks/use-theme.ts` exports `useSystemTheme()` via `useSyncExternalStore`. Returns `undefined` on the server/first-hydration render (matching SSR) then resolves to the live `matchMedia` value on the client. Tracks OS changes reactively.
 6. **Switcher**: `apps/web/app/components/theme-switch/index.tsx` is the switcher component. `apps/web/app/hooks/use-theme.ts` exports `useOptionalTheme`, `useSystemTheme`, and `useOptimisticThemeMode`. `apps/web/app/routes/resources.theme-switch.tsx` exports `ThemeFormSchema` and the `action` that writes the cookie.
-7. **Storybook**: `@vueless/storybook-dark-mode` toggles the same `dark` class on `<html>` (Tailwind's `@custom-variant dark` matches it). No story changes required.
+7. **Storybook**: the `theme` global, set from the toolbar, drives a decorator that toggles the same `dark` class on `<html>`. See [[Storybook Stories]].
 
 ## Theme priority (`useOptionalTheme` resolver)
 
@@ -39,6 +39,6 @@ optimistic in-flight submission ('light' | 'dark' | 'system')
 
 ## No-JS path
 
-The `<fetcher.Form>` falls back to a normal HTML POST. The shipped `ThemeSwitch` posts only the `theme` field, so the action returns a `data()` response with the `set-cookie` header and no navigation. The action also accepts an optional `redirectTo` and replies with `redirect()` when present (so the browser navigates and re-runs the loader), but the switcher never sends that field.
+The `<fetcher.Form>` falls back to a normal HTML POST. The shipped `ThemeSwitch` posts only the `theme` field, so the action returns a `data()` response with the `set-cookie` header and no navigation.
 
 See [[State]], [[Sessions]], [[Storybook Stories]], [[Styles]], [[Dark Mode Modernization]].

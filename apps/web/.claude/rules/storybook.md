@@ -44,7 +44,7 @@ addon-a11y runs on every story with the WCAG 2.0/2.1 A and AA tags and fails on 
 
 ## Vitest and Chromatic
 
-The Chromatic decorator (`ChromaticDecorator`) is applied when Chromatic snapshots or when the `theme` global is `dark`, which the `storybook-dark` Vitest project pins. Vitest renders each story and runs the play, then each attached `.test()` as its own run (play first, loaders and axe included), once in the current theme (`storybook`) and once in dark (`storybook-dark`, whose setup file `test/setup.story-dark.ts` also fails a story that logs a console or page error, renders no content, or lacks the dark class; a story that renders a whole Document sets `storyScan: {rendersDocument: true}`). Chromatic snapshots each story once per mode (light, then dark), running the play in each.
+The `theme` global (`light` or `dark`) puts the `dark` class on `<html>`: the toolbar, a Chromatic mode and the `storybook-dark` Vitest project each set it. Vitest renders each story and runs the play, then each attached `.test()` as its own run (play first, loaders and axe included), once in the current theme (`storybook`) and once in dark (`storybook-dark`, whose setup file `test/setup.story-dark.ts` also fails a story that logs a console or page error, renders no content, or lacks the dark class; a story that renders a whole Document sets the parameter `storyScan: {rendersDocument: true}`, one that shows only a toast `{rendersToast: true}`, one that renders nothing by design `{rendersNothing: true}`). Chromatic snapshots each story once per mode (light, then dark), running the play in each.
 
 ## File location
 
@@ -62,16 +62,16 @@ Slash-separated PascalCase display segments of the path under `app/`, with no la
 
 Apply stubs outermost → innermost: `state` then `reactRouter`. The global Query decorator (present only after Query is on) sits outside both, so each story gets a fresh client. Only include stubs the component actually needs (`stubs.state()` only when the component reads from `~/state`). Import from `test/stubs`.
 
-`stubs.reactRouter()` options: `path` (default `/`), `initialEntry` (the URL the stub starts at, defaults to `path`; a param route uses `path: '/items/:id'` with `initialEntry: '/items/1'`), `route` (`{action, clientAction, clientLoader, HydrateFallback, loader}`; the stub maps the client functions onto the stub route and refuses a server and client function of the same kind), `loader`, `id` (the main route's id; `id: 'root'` with a `loader` feeds `useRouteLoaderData('root')`), `action` (string storyId, `Record<Method, storyId>`, or full `ActionFunction`), `routes` (`{path, storyId}[]`, navigates to a story when the path loads), `actions` (`Record<path, ActionFunction>`, a per-path action that overrides the no-op entry for that path) and `destinations` (`string[]`, each path renders `Navigated to <path>` in a `main` so a `.test()` can assert arrival by text). Pass a function of the story context (`stubs.reactRouter(({args}) => ({...}))`) to read `fn()` spies from args. `actions` keys must differ from `path`: the main route matches first, so an action keyed to it never fires; observe a form posting to its own route through `action`.
+`stubs.reactRouter()` options: `path` (default `/`), `initialEntry` (the URL the stub starts at, defaults to `path`; a param route uses `path: '/items/:id'` with `initialEntry: '/items/1'`), `route` (`{action, clientAction, clientLoader, HydrateFallback, loader}`; the stub maps the client functions onto the stub route and refuses a server and client function of the same kind), `loader`, `id` (the main route's id; `id: 'root'` with a `loader` feeds `useRouteLoaderData('root')`), `action` (an `ActionFunction`), `actions` (`Record<path, ActionFunction>`, a per-path action that overrides the no-op entry for that path) and `destinations` (`string[]`, each path renders `Navigated to <path>` in a `main` so a `.test()` can assert arrival by text). Pass a function of the story context (`stubs.reactRouter(({args}) => ({...}))`) to read `fn()` spies from args. `actions` keys must differ from `path`: the main route matches first, so an action keyed to it never fires; observe a form posting to its own route through `action`.
 
 A story file has exactly one `stubs.reactRouter` decorator, at meta level, because a nested Router throws. Vary the router per story through the function form, never a second decorator.
 
 ```tsx
 decorators: [
   stubs.reactRouter({
-    action: 'my-story--other-state',
+    action: async () => ({result: 'success'}),
+    destinations: ['/things/1'],
     path: '/things',
-    routes: [{path: '/things/1', storyId: 'my-story--detail'}],
   }),
 ],
 ```
@@ -146,12 +146,8 @@ const meta = preview.meta({
 
 ```tsx
 import database from 'test/mocks/database';
-import {toCamelCase} from '~/utils/object';
 
 export const Default = meta.story({
-  render: () => {
-    const things = database.things.findMany(undefined).map(toCamelCase) as Things;
-    return <ThingsGrid things={things} />;
-  },
+  render: () => <ThingsGrid things={database.things.findMany(undefined)} />,
 });
 ```
