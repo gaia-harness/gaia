@@ -102,7 +102,7 @@
 # files only when BOTH reads answer exactly PRIVATE and the backend is present;
 # every other path runs no gh write verb (issue create/edit, label
 # create, api POST/PATCH/PUT): it diverts, ends `failed <reason>` when a check
-# fails, or ends `filed` on a dedup match. Before the issue create, a failed second
+# fails, or ends `matched` on a dedup match. Before the issue create, a failed second
 # label read or a missing required label can also divert or fail after a
 # `label create`, which carries only label names. A divert writes
 # <root>/.gaia/local/audit/security/<sha256 of the wrapped key>.md and nothing
