@@ -52,7 +52,7 @@ Form inputs need an associated label. Put the control in `ConformField` rather t
 `title` attributes are not reliable labels: screen readers use one only as a fallback name, and touch devices never show it. Use `aria-label` or a real `<label>`.
 
 ```tsx
-// BAD, title is not an accessible name
+// BAD, title is only a fallback name
 <input type="text" title="Search" />
 
 // GOOD, aria-label provides the accessible name
@@ -261,7 +261,7 @@ Positive `tabindex` (`tabindex={1}`, `tabindex={2}`, ...) reorders the tab seque
 
 ## document-title
 
-Every page needs a `<title>`. Resolve the string in the route `loader` with `getInstance(context)` (see `apps/web/.claude/rules/i18n.md`) and render `<title>` (and `<meta name="description">`) as JSX, either in the route component (as `app/routes/_public._index.tsx` does) or in the page it renders; React 19 hoists it into `<head>`. Do not add a route `meta` export: next to a JSX `<title>` it produces duplicate tags (react-code skill, Gate 4).
+Every page needs a `<title>`. Resolve the string in the route `loader` with `getInstance(context)` (see `apps/web/.claude/rules/i18n.md`) and render `<title>` (and `<meta name="description">`) as JSX, either in the route component (as `app/routes/_public._index.tsx` does) or in the page it renders; React 19 hoists it into `<head>`. Do not add a route `meta` export: it emits no tags, because the document renders no `<Meta />` (react-code skill, Gate 4).
 
 ```tsx
 // BAD, no <title> rendered

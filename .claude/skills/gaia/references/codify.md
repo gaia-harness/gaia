@@ -195,7 +195,7 @@ Under **Change some**, the human may also pick team-declined rows. A picked row'
 
 ## Per-form action handling
 
-**Isolate before the first working-tree write**, once per run: before the first approve handler that writes a file (new prose rule, edit existing prose rule, enforcement edit), the first decline file, or the unclassified suppression file, so every change lands on this run's own branch, or on the linked worktree's branch when the session already runs inside one, and never on whatever branch the main checkout holds. A decline file and the suppression file are working-tree writes, so a run that declines or records the suppression isolates exactly as an approval run does. Mint the name and carry it as a literal, `<CODIFY_BRANCH>`, into every later call, since shell variables do not persist between calls:
+**Isolate before the first working-tree write**, once per run: before the first approve handler that writes a file (new prose rule, edit existing prose rule, enforcement edit), the first decline file, or the unclassified suppression file, so every change lands on this run's own branch and never on whatever branch the main checkout holds. A decline file and the suppression file are working-tree writes, so a run that declines or records the suppression isolates exactly as an approval run does. Mint the name and carry it as a literal, `<CODIFY_BRANCH>`, into every later call, since shell variables do not persist between calls:
 
 ```bash
 bash .gaia/scripts/branch-name-lib.sh name codify
@@ -354,7 +354,7 @@ Runs once, after `## Record the review (end of run)`. It exists so an engineer w
 
 **Precondition.** While applying the dispositions, track whether the run (a) approved a candidate through a handler that writes to the working tree: **new prose rule**, **edit existing prose rule**, or **enforcement edit**, (b) recorded any decline, or (c) recorded the unclassified suppression. The scaffold-only handlers (deterministic-check sketch, skill scaffold) write no file and never count, and a defer produces no change. If none of (a) to (c) happened, there is nothing to publish: say so briefly and stop. (Run ends here; see `## Cost record (run end)`.)
 
-Publish runs from `RESOLVED_ROOT`, on the branch the isolation left it on (`## Per-form action handling`, or the unclassified section, isolated it): `<CODIFY_BRANCH>`, or the linked worktree's own branch when the session was already inside one, whichever branch the main checkout holds.
+Publish runs from `RESOLVED_ROOT`, on `<CODIFY_BRANCH>` (`## Per-form action handling`, or the unclassified section, isolated it), whichever branch the main checkout holds.
 
 **Confirm there are real changes.** Before committing, verify the working tree actually carries the edits:
 

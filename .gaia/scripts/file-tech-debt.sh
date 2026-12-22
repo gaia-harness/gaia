@@ -133,7 +133,8 @@
 # if visibility later flips. A caller that mislabels `security` as false
 # defeats the screen's flag test, which is why the content and severity
 # triggers exist beside it. Labels are created with plain `gh label create`
-# when missing; `gaia labels sync` (colors) is the operator's job.
+# when missing, and one that cannot be created is left off the issue and named on
+# stderr, the outcome unchanged; `gaia labels sync` (colors) is the operator's job.
 #
 # Every gh call carries --repo. Without --repo it is resolved once from
 # `gh repo view --json nameWithOwner` run in the working root.

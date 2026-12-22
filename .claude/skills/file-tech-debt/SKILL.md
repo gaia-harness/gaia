@@ -62,7 +62,7 @@ bash .gaia/scripts/debt-dedup.sh --path <repo-relative-path> --line <line>
 Its exit code is the answer:
 
 - **0**: no match. Continue to step 4.
-- **1**: a match. Read `number`, `state`, `declined`, and `inner_key` from its one JSON line and hand them back to the caller. An open match's `inner_key` is the key the caller records, never a freshly built one; it is `null` when `source` is `keyless` (a hand-filed issue with no parsed key), so the caller records the number alone; a declined match gets no bookkeeping entry.
+- **1**: a match. Read `number`, `state`, `declined`, and `inner_key` from its one JSON line and hand them back to the caller. An open match's `inner_key` is the key the caller records, never a freshly built one; it is `null` when `source` is `keyless` (a hand-filed issue with no parsed key), so the caller records the number alone.
 - **2 or 3**: the check could not run (usage error, or an input it could not read; a failed or partial list read is exit 3). Report its stderr line, do not file, and do not treat it as a pass.
 
 The script's header owns the matching rules: path plus line with `class=` ignored, declined-closed detection, the keyless fallback for hand-filed issues, and the accepted collapse of distinct findings on one `path:line`. This recipe records nothing itself; callers own their bookkeeping (see above).
@@ -235,7 +235,7 @@ for label in tech-debt severity:critical severity:major severity:minor severity:
 done
 ```
 
-The fallback reaches every case the sync leaves a label uncreated: a CLI predating the `labels` command, a token without label-write scope, and a registry entry this repository's audience or feature set does not reach. It is advisory, not a guarantee: a token that cannot write labels cannot create one here either, so the filing continues without it rather than failing. A label that already exists is not an error.
+The fallback covers a sync that leaves a label uncreated because of a CLI predating the `labels` command or a registry entry this repository's audience or feature set does not reach. It is advisory, not a guarantee: a token without label-write scope fails both, so the filing continues without the label rather than failing. A label that already exists is not an error.
 <!-- gaia:maintainer-only:start -->
 
 On the GAIA maintainer repository, the registry's maintainer set is reconciled as well:

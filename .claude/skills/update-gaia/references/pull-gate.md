@@ -1,6 +1,6 @@
 # Pull gate
 
-Every gated command reads this file when `gaia_pull_gate "<command>"` exited non-zero. The gate stops a fresh start of new work while the main checkout's GAIA version lags origin's, because that work would branch from a stale default branch, or while its local default branch holds commits origin lacks, because a worktree cut from origin would leave them out and a branch cut from HEAD would carry them into its pull request. The function already printed its message line; this file decides what happens next. Most resumes never reach it: continuing an earlier run or an owed publish passes ungated, but `/gaia-debt <N>` runs the gate before it finds a stopped fix to resume.
+Every gated command reads this file when `gaia_pull_gate "<command>"` exited non-zero. The gate stops a fresh start of new work while the main checkout's GAIA version lags origin's, because that work would branch from a stale default branch, or while its local default branch holds commits origin lacks, because a worktree cut from origin would leave them out and a branch cut from HEAD would carry them into its pull request. The function already printed its message line; this file decides what happens next. Continuing an earlier run or an owed publish passes ungated, except where the command finds it only after its pre-flight gate: `/gaia-debt <N>` with a stopped fix, and a fresh `/gaia-residue` with an owed run.
 
 ## Inputs
 
