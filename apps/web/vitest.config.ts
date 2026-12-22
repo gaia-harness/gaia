@@ -62,9 +62,9 @@ const createStorybookProject = (
 ) => ({
   // Vite discovers these while the first story loads, and the re-bundle it
   // triggers reloads the page under every other story on a cold cache.
-  // No stock story imports the service layer (`ky`), so
-  // without them the first story of a newly scaffolded service triggers
-  // the same reload against an already warm cache.
+  // No stock story imports the service layer (`ky`), so without it the first
+  // story of a newly scaffolded service triggers the same reload against an
+  // already warm cache.
   optimizeDeps: {
     include: [
       'i18next',

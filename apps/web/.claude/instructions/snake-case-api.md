@@ -62,7 +62,7 @@ export const stringifySnakeCaseJson = (data: unknown): string => {
 };
 ```
 
-Keep both key rules as written. They split a key only where a letter follows the underscore, so a digit never gains or loses one, and a leading underscore stays:
+Keep both key rules as written. In code, an underscore before a digit or at the start of a key stays, so every key below converts back to the one on the wire:
 
 | On the wire      | In code         |
 | ---------------- | --------------- |
@@ -75,6 +75,8 @@ Keep both key rules as written. They split a key only where a letter follows the
 | `__typename`     | `__typename`    |
 
 A general-purpose case converter breaks these: lodash sends `address1` back as `address_1`.
+
+Capitalize only the first letter of an acronym in a field name: `imageUrl` is sent as `image_url`, but `imageURL` as `image_u_r_l`.
 
 ## Step 2, Pass them to the layer
 

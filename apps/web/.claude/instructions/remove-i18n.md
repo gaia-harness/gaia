@@ -269,7 +269,7 @@ grep -rnE "~/(languages|i18n|middleware/i18next|sessions\.server/language)\b" ap
 
 Outside the files Section C deletes, edit every match until the grep prints none:
 
-- `apps/web/app/routes/_public._index.tsx`: delete the loader, which only translates the title and description, and the `getInstance` import, then write both strings into the `<title>` and `<meta>` elements.
+- `apps/web/app/routes/_public._index.tsx`: delete the loader, which only translates the title and description, the `useLoaderData` call, and the `useLoaderData`, `getInstance` and `Route` imports, then write both strings into the `<title>` and `<meta>` elements.
 - `apps/web/app/pages/index/tests/page.stories.tsx`: delete both language imports and the language-select check with its comments (`languageSelect`, `languageCount` and the `if`/`else`), and replace each `common.*` reference with the string it names.
 - `apps/web/test/root-toast.server.test.ts`: delete the `i18nextMiddleware` import and call `loader(args)` directly, so `runRootLoader` ends with `return loader(args);`.
 - Any other test: delete it when it tests only the i18n setup, otherwise replace what it imports with the literal it names.

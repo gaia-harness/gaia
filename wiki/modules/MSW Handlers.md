@@ -6,7 +6,7 @@ language: typescript
 purpose: API mocking layer shared across Vitest, Storybook, and dev
 depends_on: [[MSW]]
 created: 2026-04-20
-updated: 2026-11-28
+updated: 2026-12-22
 tags: [module, msw, testing, mocking]
 ---
 

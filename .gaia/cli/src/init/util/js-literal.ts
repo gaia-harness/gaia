@@ -2,7 +2,7 @@
  * Escaping for `gaia init`'s `--title` value where the sink is a quoted
  * JavaScript string literal, shared by the two commands that write a title
  * into a `.ts` file: `init rename` (the seeded language files) and
- * `init strip-branding` (`.storybook/preview.ts`).
+ * `init strip-branding` (`.storybook/manager.ts`).
  */
 
 /** The quote characters a value may be wrapped in. */

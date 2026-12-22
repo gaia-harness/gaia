@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-06
-updated: 2026-12-10
+updated: 2026-12-22
 tags: [concept, services, routing, data-loading]
 ---
 
