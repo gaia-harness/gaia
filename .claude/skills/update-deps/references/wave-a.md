@@ -7,7 +7,11 @@ You are given the entries to install: `name`, `current`, `latest`, `is_pinned`. 
    An entry carrying `"workspace": ".gaia/cli"` follows the same section.
 <!-- gaia:maintainer-only:end -->
 2. Run `pnpm ls 2>&1` and look for peer-dependency errors. On one, try one targeted fix in `overrides:` in `pnpm-workspace.yaml` (such as `parent>child`), then `pnpm dedupe`. Still failing: put those packages back to their earlier version and log them as **skipped** with the reason.
-3. Run the quality gate in `override-audit.md`. If it fails, revert the whole batch.
+3. Run the quality gate in `override-audit.md`. If it fails:
+   1. Revert the whole batch, when you installed one.
+   2. When Phase 0 removed keys, restore every one of them, run `pnpm dedupe` and run the gate once more. Each of those keys is now **retained (quality gate failed)**. If the gate still fails, its result is `fails with every override back`, never `red before this run`: the dedupe may have moved the lockfile.
+   3. When you installed nothing and Phase 0 removed no key, the result is `fails after the lockfile repair` if Phase 0 repaired the lockfile, else `red before this run`.
+   4. When you installed a batch and Phase 0 removed no key, the batch is what failed: run no further gate.
 
 ### Return value
 

@@ -38,12 +38,8 @@ The subject is `chore(deps): <what moved>`, and names the security work, such as
    gh pr merge <N> --squash --delete-branch --auto --match-head-commit <the PR's full head sha>
    ```
 
-   When `gh` refuses `--auto`, wait for the required checks with single `gh pr checks <N>` calls, never a loop, and merge without it.
-5. Confirm it, whatever the merge call exited with: the merge can still be queued, or be done although `gh` failed to delete the local branch.
-
-   ```bash
-   bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20
-   ```
+   When `gh` refuses `--auto`, follow that page's `## Post-merge verification before cleanup`.
+5. Run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` to confirm it, whatever the merge call exited with: the merge can still be queued, or be done although `gh` failed to delete the local branch.
 
    Follow that page's `## Post-merge verification before cleanup` for its verdict, with two additions:
 

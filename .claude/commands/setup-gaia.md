@@ -294,7 +294,7 @@ A failure here halts setup.
 **Closing.** In this order:
 
 1. Run the check in `land-decisions.md`'s `## The closing message`.
-2. When `SANDBOX_ANSWER` is `enable`, run `sandbox.md`'s `## Turn it on`. It is the last Bash call of the run, because every call after it runs inside the sandbox. A step added to setup goes before it.
+2. When `SANDBOX_ANSWER` is `enable`, run `sandbox.md`'s `## Turn it on`. It is the last Bash call of the run, because every call after it runs inside the sandbox.
 3. Print the closing message.
 
 ## On failure: re-run

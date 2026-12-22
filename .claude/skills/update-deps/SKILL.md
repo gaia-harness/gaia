@@ -5,7 +5,7 @@ description: Remediates dependencies in place of Dependabot version and security
 
 # Update dependencies
 
-Update outdated packages and resolve security advisories in one update worktree, one quality gate and one pull request. You ask every question, take every snapshot, run every revert and publish. Agents install, audit and gate.
+Update outdated packages and resolve security advisories in one update worktree, one quality gate and one pull request. You ask every question, take every snapshot, run every revert to a snapshot, and publish. Agents install, audit and gate.
 
 Contents: Pre-flight checks; Package layout; Flags and run modes; Phase 1: Discover, preview, decide; Branch creation; Override audit + Wave A; Phases 5, 5b and 5c; Phase 6: Post-update override audit; Phase 7: Final report; Phase 8: Publish; Cost record.
 
@@ -103,7 +103,7 @@ mkdir -p .gaia/local/cache/shared
 .gaia/cli/gaia update-deps advisories --emit .gaia/local/cache/shared/update-deps-advisories.json --updates .gaia/local/cache/shared/update-deps-updates.json
 ```
 
-The first payload already applies the companion groups, the holds, the ESLint cap and the release-age window. A group moves, and is snoozed, as one unit. When a package's release needs a version above a held package's ceiling, hold that package too: add it to `gaia.updateDepsHold`.
+The first payload already applies the companion groups, the holds, the ESLint cap and the release-age window. A group moves, and is snoozed, as one unit. When a package's release needs a version above a held package's ceiling, leave that package out of the apply set and, once in the worktree, add it to `gaia.updateDepsHold`.
 
 Keep from the advisories payload, in every mode: `source`, `reasonText`, `rejectedCount`, `dismissedGhsas`, and the **opening advisory keys**: every `advisories[].key`, `auditKeys` entry and `dismissedGhsas` entry.
 
@@ -140,7 +140,7 @@ bash .gaia/scripts/verify-vendored-skills.sh
 
 ### Nothing outdated
 
-Not under `--scope`. With no advisory, and `total_count` 0 or `--security`, print `All packages are up to date.` (under `--security` with `source` `unavailable`, print `The security advisories could not be checked (<reasonText>).` instead) with the report's Security section, and its Global tools section when that has a row. Under `--security`, exit. Otherwise print the sub-dependency line without its last sentence and ask with `AskUserQuestion` (header `Sub-deps`): `Update sub-dependencies (Recommended)`, a refresh-only run, or `Skip`, which exits.
+Not under `--scope`. With no advisory, and `total_count` 0 or `--security`, print `All packages are up to date.` (under `--security`, print `No open security advisories.` instead, or `The security advisories could not be checked (<reasonText>).` with `source` `unavailable`) with the report's Security section, and its Global tools section when that has a row. Under `--security`, exit. Otherwise print the sub-dependency line without its last sentence and ask with `AskUserQuestion` (header `Sub-deps`): `Update sub-dependencies (Recommended)`, a refresh-only run, or `Skip`, which exits.
 
 ### Preview
 
@@ -191,7 +191,7 @@ Two actions, once each:
 
 ## Override audit + Wave A: Haiku agent
 
-With any group in the apply set, or on a run that does Phase 0, dispatch one agent (`model: "haiku"`). It reads `.claude/skills/update-deps/references/override-audit.md` and `.claude/skills/update-deps/references/wave-a.md`, and runs Phase 0 (say so when the run skips it), then Wave A. Give it the Wave A entries, with each chain-head bump an advisory needs marked. With no Wave A entry it still runs the gate, before the first Wave B group: a gate that fails with nothing installed was red before this run, so the report says that and blames no group.
+With any group in the apply set, or on a run that does Phase 0, dispatch one agent (`model: "haiku"`). It reads `.claude/skills/update-deps/references/override-audit.md` and `.claude/skills/update-deps/references/wave-a.md`, and runs Phase 0 (say so when the run skips it), then Wave A. Give it the Wave A entries, with each chain-head bump an advisory needs marked. With no Wave A entry it still runs the gate. Wait for its result before the first Wave B group. When it says the gate `fails with every override back`, `fails after the lockfile repair` or was `red before this run`, put that in the report and blame no group.
 
 **Chain-head bumps ride the waves**: a minor or patch one in Wave A, a major one as its group's Wave B agent. When the wave returns, run the landed check (`references/security.md` step 5) for each advisory it was meant to clear. One that is not cleared, or whose wave was reverted, goes on to its next candidate in Phase 5c.
 
@@ -231,4 +231,4 @@ Follow `.claude/skills/update-deps/references/publish.md` yourself: the merge ga
 
 ## Cost record (run end)
 
-Apply `.claude/skills/gaia/references/cost-record.md` with `{{COMMAND}}` = `update-deps`, once per run: when it finishes, and at every earlier stop, exit, refusal, `Skip` or `Cancel`. Pass the pull request's number when one is open.
+Apply `.claude/skills/gaia/references/cost-record.md` with `{{COMMAND}}` = `update-deps`, once per run: when it finishes, and at every earlier stop, exit, refusal, `Skip` or `Cancel`. Pass the number of the pull request this run opened or reused, merged by now or not.
