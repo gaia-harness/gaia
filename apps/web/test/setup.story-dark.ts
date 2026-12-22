@@ -5,8 +5,9 @@ import {hasRendered, isPending} from '../.storybook/story-scan';
 
 // The checks the dark story project adds to each story's own play, tests and
 // axe scan: no console or page error while it ran, the dark theme really
-// applied, and (for a base story) something rendered, since an empty story
-// scans as a clean page.
+// applied, and (for a base story) something rendered with no undeclared busy
+// region left, since an empty story scans as a clean page and a busy one hides
+// its loaded content from the scan.
 
 type StoryUnderTest = {
   id: string;
