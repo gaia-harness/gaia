@@ -945,7 +945,9 @@ describe('gaia scaffold service', () => {
             )
           );
         },
-        stderr: ['by hand with `...lineItems` first in the array'],
+        stderr: [
+          'go on, put `...lineItems` first in the default-exported `handlers` array',
+        ],
         unchanged: [HANDLERS_FILE],
       },
       {
@@ -961,7 +963,9 @@ describe('gaia scaffold service', () => {
             )
           );
         },
-        stderr: ['by hand with `...lineItemHandlers` first in the array'],
+        stderr: [
+          'go on, put `...lineItemHandlers` first in the default-exported `handlers` array',
+        ],
         unchanged: [HANDLERS_FILE],
       },
       ...[
@@ -988,9 +992,8 @@ describe('gaia scaffold service', () => {
               'Could not confirm that test/mocks/index.ts registers the line-items handlers',
               'Nothing was written.',
               'it needs no change',
-              'move that spread first in the array',
-              'by hand with `...lineItems` first in the array',
-              'top-level `const handlers` starting its line',
+              'go on, put `...lineItems` first in the default-exported `handlers` array',
+              '`const handlers` or `export const handlers` at the start of a line',
             ],
             unchanged: [HANDLERS_FILE],
           },
@@ -1032,6 +1035,54 @@ describe('gaia scaffold service', () => {
     ])('$name', (row) => {
       expectServiceCase(sandbox.dir, row);
     });
+
+    test.each([
+      {
+        entries: '...lineItems',
+        importLine: "import lineItems from '../mocks/line-items';",
+      },
+      {
+        entries: '...lineItems',
+        importLine: "import lineItems from './line-items/index.js';",
+      },
+      {
+        entries: '...lineItems',
+        importLine: "import {handlers as lineItems} from './line-items';",
+      },
+      {
+        entries: "http.get('/health', () => ok([]))",
+        importLine: "import {http} from 'msw';",
+      },
+      {
+        entries: "http.get('/health', () => ok([]))",
+        importLine: "import lineItemHandlers from './line-items';",
+      },
+    ])(
+      'following the error for `$importLine` and `[$entries]` lets the command go on',
+      ({entries, importLine}) => {
+        seedHandlers(sandbox.dir, handlersBody([importLine], `[${entries}]`));
+
+        const {code, err} = captureStderr(() =>
+          run(lineItemsArgs, {cwd: sandbox.dir})
+        );
+        expect(code).toBe(EXIT_CODES.UNKNOWN_SUBCOMMAND);
+
+        // Only this sentence is followed, so it has to be enough by itself.
+        const [, advice = ''] =
+          /to let this command go on, (.*?)\.(?=[\s"]|$)/iu.exec(err) ?? [];
+        const [, addedImport = ''] = /`(import [^`]+)`/u.exec(advice) ?? [];
+        const [, addedSpread = ''] = /`(\.{3}[^`]+)`/u.exec(advice) ?? [];
+        seedHandlers(
+          sandbox.dir,
+          handlersBody(
+            [importLine, addedImport],
+            `[${addedSpread}, ${entries}]`
+          ).replaceAll('<another name>', 'lineItemHandlers')
+        );
+
+        expect(run(lineItemsArgs, {cwd: sandbox.dir})).toBe(EXIT_CODES.OK);
+      }
+    );
   });
 
   describe('service rejects each bad argument', () => {

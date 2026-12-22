@@ -150,17 +150,24 @@ const isNameTaken = (source: string, name: string): boolean =>
 // Detection reads text, so a service registered by unusual source can end up
 // here too: the message must not assume the registration is missing. It asks for
 // the spread first because source after it cannot hide it.
-const unconfirmedError = (name: string, cause: string, byHand: string): Error =>
-  new Error(
+const unconfirmedError = (
+  name: string,
+  cause: string,
+  registration: {importLine?: string; importName: string}
+): Error => {
+  const {importLine, importName} = registration;
+  const addImport =
+    importLine === undefined ? '' : `add \`${importLine}\` and `;
+
+  return new Error(
     `Could not confirm that test/mocks/index.ts registers the ${name} handlers: ` +
-      `${cause}. Nothing was written. If the file already imports them and ` +
-      'spreads them in the `handlers` array, it needs no change; to let this ' +
-      'command go on, move that spread first in the array. Otherwise ' +
-      `register them by hand with ${byHand} first in the array. The array ` +
-      'must be a top-level `const handlers` starting its line, with or without ' +
-      '`export`, or an `export default [` array in a file with no `handlers`. ' +
-      'Then run this command again.'
+      `${cause}. Nothing was written. If the file already registers them, it ` +
+      `needs no change. To let this command go on, ${addImport}put ` +
+      `\`...${importName}\` first in the default-exported \`handlers\` array, declared with ` +
+      '`const handlers` or `export const handlers` at the start of a line, ' +
+      'then run it again.'
   );
+};
 
 /**
  * Compute the new service's registration in `test/mocks/index.ts`: its import,
@@ -190,11 +197,15 @@ export const planHandlerList = (
     throw unconfirmedError(
       derived.name,
       `the name ${derived.plural} is already in use there`,
-      `\`import <another name> from '${specifier}';\` and \`...<another name>\``
+      {
+        importLine: `import <another name> from '${specifier}';`,
+        importName: '<another name>',
+      }
     );
   }
   const importLine = `import ${derived.plural} from '${specifier}';`;
-  const withSpread = insertSpread(raw, `...${existingName ?? derived.plural}`);
+  const importName = existingName ?? derived.plural;
+  const withSpread = insertSpread(raw, `...${importName}`);
   const next =
     withSpread === undefined || existingName !== undefined ?
       withSpread
@@ -205,9 +216,7 @@ export const planHandlerList = (
     throw unconfirmedError(
       derived.name,
       'no `handlers` array of plain names could be extended there',
-      existingName === undefined ?
-        `\`${importLine}\` and \`...${derived.plural}\``
-      : `\`...${existingName}\``
+      existingName === undefined ? {importLine, importName} : {importName}
     );
   }
 
