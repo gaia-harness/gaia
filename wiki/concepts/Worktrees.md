@@ -10,7 +10,7 @@ tags: [concept, worktree, claude, hooks, state]
 
 A git worktree is a second (third, fourth) working directory for one repository, each on its own branch, all sharing one `.git` underneath. Instead of stashing to switch branches, you keep several folders open and move between them. In GAIA a worktree is the default unit of work: you run several at once, as a matter of routine, and **GAIA behaves identically in every one.**
 
-"Behaves identically" is the whole claim. Creating a worktree is one command and it works immediately, with no repair step and no knowledge of where GAIA keeps its files. Nothing done in one folder can corrupt, block, silently satisfy, or be misattributed to another. Every notification, status indicator, and maintenance flow works the same inside one. The main folder holds no privileged working state, only what is genuinely global.
+"Behaves identically" is the whole claim. Creating a worktree is one command and it works immediately, with no repair step and no knowledge of where GAIA keeps its files. Nothing done in one folder can corrupt, block, silently satisfy, or be misattributed to another. Every notification, status indicator, and maintenance flow works the same inside one, except that the statusline shows its maintenance nudges only in the main checkout, which owns that queue. The main folder holds no privileged working state, only what is genuinely global.
 
 Two facts make that hard, and everything below exists to handle them: GAIA must know **which tree an action belongs to**, and it must know **where the main checkout is**, and both answers have to be the same everywhere, in every checkout shape.
 
@@ -74,7 +74,7 @@ Almost everything GAIA does needs one path: the root of the project's main worki
 GAIA maintainers: a CI check scans tracked source outside the two resolvers for the ingredients of a hand-rolled derivation (`--git-common-dir`, a worktree-suffix path trim, a first-record read of `git worktree list --porcelain`) and fails the build on a match. It runs from the release-excluded suites, so it guards maintainer changes.
 <!-- gaia:maintainer-only:end -->
 
-The naive idiom ("the main checkout is the parent of git's common directory") is wrong outside an ordinary clone. In a submodule, git's directory lives in the superproject, so the idiom hands back a path inside `.git`. In a `--separate-git-dir` checkout it does the same. Nothing errors, because the paths are guarded by silent presence checks, so the wrongness is invisible until GAIA writes a ledger or links shared state into git's own storage. The resolver answers correctly in every shape git can describe:
+The naive idiom ("the main checkout is the parent of git's common directory") is wrong outside an ordinary clone. In a submodule, git's directory lives in the superproject, so the idiom hands back a path inside `.git`. In a `--separate-git-dir` checkout it hands back the parent of wherever the git directory was placed, which is not the checkout. Nothing errors, because the paths are guarded by silent presence checks, so the wrongness is invisible until GAIA writes a ledger or links shared state into git's own storage. The resolver answers correctly in every shape git can describe:
 
 1. **Am I in a linked worktree?** Compare the absolute git directory against the absolute common directory (both physically resolved). They differ only inside a linked worktree. Correct in every shape, including submodules, unlike the `dirname(common) != toplevel` test, which reads a plain submodule checkout as a worktree.
 2. **Not in one** → the working tree that owns the target directory (correct for ordinary clone, submodule, and separate-git-dir alike).
@@ -95,7 +95,7 @@ GAIA enters lifecycle worktrees only through `EnterWorktree`. A tree made with a
 
 A linked worktree also gets one `.notebook` symlink to the main checkout's `.notebook/`, made by the same linker (`link-worktree.sh`) and gated on `.notebook` being gitignored.
 
-A linked worktree's `.gaia/local` is a **single symlink to the main checkout's** `.gaia/local`, not a real directory holding a hand-maintained set of individually-symlinked entries. One consequence is that there is no shared-entry list to keep in sync, and no per-path guard exemptions: the whole directory is main's, so those collapse to one fact. The other consequence is the load-bearing one: state that must stay **per-tree** does not get its isolation from having its own physical directory. Under one symlink, a bare `worthiness-ledger/` resolves to one shared path for every tree. So per-tree state is isolated by an **explicit tree-identity key** instead of by the filesystem, and the classification below is what says which entries need it.
+A linked worktree's `.gaia/local` is a **single symlink to the main checkout's** `.gaia/local`, not a real directory holding a hand-maintained set of individually-symlinked entries. One consequence is that there is no shared-entry list to keep in sync, and no per-path guard exemptions: the whole directory is main's, so those collapse to one fact. The other consequence is the load-bearing one: the filesystem does not isolate state that must stay **per-tree**, because a bare `worthiness-ledger/` resolves to one shared path for every tree. An **explicit tree-identity key** isolates it instead, and the classification below says which entries need one.
 
 ### The four scopes
 
@@ -110,7 +110,7 @@ The one genuinely-close pair is **shared vs main-only**, since both resolve to m
 
 ### The registry, and what it does with the unknown
 
-There is **one file** declaring every `.gaia/local/` entry: its scope, a plain-language reason, and, for a shared entry, its key. Everything that needs that information reads this registry; nothing keeps its own copy. That is the whole product: the registry is the only list, so "someone forgot to update one of the hand-written lists" has nowhere left to happen, and drift from the registry is reported rather than silently absorbed. The directory is deliberately discoverable, so a human or an adopter may keep their own folder there; a machine on one GAIA version may carry a folder a different version owns; and enumerating an allowlist to police what may exist is the hardcoded-list reflex this whole model removes.
+There is **one file** declaring every `.gaia/local/` entry: its scope, a plain-language reason, and, for a shared entry, its key. Everything that needs that information reads this registry; nothing keeps its own copy, so no second list can go stale, and drift from the registry is reported rather than silently absorbed. The directory is deliberately discoverable, so a human or an adopter may keep their own folder there; a machine on one GAIA version may carry a folder a different version owns; and enumerating an allowlist to police what may exist is the hardcoded-list reflex this whole model removes.
 
 <!-- gaia:maintainer-only:start -->
 GAIA maintainers: because the directory is gitignored and empty on a fresh CI checkout, enforcement is limited to what a checkout without it can still see. One CI check (`.gaia/scripts/check-main-root-derivation.sh`) scans tracked source for hand-rolled main-root derivation outside the resolver.
@@ -118,7 +118,7 @@ GAIA maintainers: because the directory is gitignored and empty on a fresh CI ch
 
 ### Keys and guards
 
-One coupling follows from the single symlink and is worth an author's attention: **the write-guard does not see per-tree stale writes.** A checkout-boundary guard catches a stale pre-switch path writing one tree's state into another's only while per-tree entries are non-exempt. Once the whole directory legitimately resolves to main, the guard cannot tell a correct per-tree write from a stale one. The per-tree isolation boundary sits inside `.gaia/local`, at the tree key, where a checkout-boundary guard structurally cannot reach. Under this model **the key is the isolation.**
+One coupling follows from the single symlink and is worth an author's attention: **the write-guard checks per-tree writes by key, not by checkout.** Once the whole directory legitimately resolves to main, a checkout-boundary test cannot tell a correct per-tree write from a stale one. So inside a linked worktree the guard denies an Edit, Write, or MultiEdit to a per-tree entry whose path does not carry the acting tree's key. The per-tree isolation boundary sits inside `.gaia/local`, at the tree key. Under this model **the key is the isolation.**
 
 The checkout-root `.env` / `.env.*` secret files are symlinked into each worktree separately; they sit outside `.gaia/local` and are not part of this model, but the linking survives it.
 
@@ -126,7 +126,7 @@ The checkout-root `.env` / `.env.*` secret files are symlinked into each worktre
 
 Everything above is GAIA's model: which tree an action belongs to, and where main is. The Claude Code runtime enforces a **separate** rule of its own on any session working inside a linked worktree, requiring that every operation be verifiably confined to that worktree, and that rule has **two arms**. Which one applies depends on how the session got into the tree: the **main-thread arm** holds a session switched in with `EnterWorktree`, the **dispatched-agent arm** holds a subagent given a working-directory override, any agent dispatched into a tree. The arms apply the same tests at different thresholds, so a command a dispatched agent runs without trouble can be refused outright on the main thread, and a refusal seen under one arm says nothing about the other, in either direction.
 
-**The refusal wordings belong to the Claude Code runtime, and this page observes them rather than enumerating them.** Nothing in this repository emits these strings and nothing here can list them, so each test below carries one observed wording as an illustration rather than as a catalogue entry, taken under whichever arm it was observed; the same test under the other arm reads `session` where the quotation says `agent`, or the reverse. Each was observed in September 2026. Successive passes over this section have each met a wording it did not carry, so read what follows as behavior seen, never as a closed set, and expect a refusal whose exact words are not here.
+**The refusal wordings belong to the Claude Code runtime; nothing in this repository emits them or can list them all.** Each test below quotes one wording observed in September 2026, under whichever arm it was seen; the same test under the other arm reads `session` where the quotation says `agent`, or the reverse. The quotations are examples, never a closed set: successive passes over this section have each met a wording it did not carry, so expect a refusal whose exact words are not here.
 
 ### The tests
 
@@ -152,7 +152,7 @@ Everything above is GAIA's model: which tree an action belongs to, and where mai
 
 That wording is an observation under dispatch. Nothing here establishes what the main-thread arm does with the same payload, and its absence from an observation is not evidence that the arm lacks the test.
 
-**Why the split is worth recording.** Instructions written for dispatched agents are executed by dispatched agents. Driving those same steps by hand from an `EnterWorktree` session hits the main-thread arm, and **that arm's threshold** is evidence about the hand-driven case only. Generalizing it to the instructions reads a prescribed command as unrunnable while the audience it is written for runs it fine, which is a real conclusion to reach and a wrong one. The mirror-image error is just as available and reads the same way: a dispatched agent **can** be refused, on any of the tests above, so meeting a refusal while dispatched is not grounds for dismissing it as an artifact of the hand-driven case. The arms share their tests and differ in threshold; a refusal under one still says nothing about the other, in either direction.
+**Why the split is worth recording.** Instructions written for dispatched agents are executed by dispatched agents. Driving those same steps by hand from an `EnterWorktree` session hits the main-thread arm, and **that arm's threshold** is evidence about the hand-driven case only: do not conclude from a refusal there that a prescribed command is unrunnable, because the dispatched agent it is written for may run it fine. Do not make the reverse error either: a dispatched agent **can** be refused, on any of the tests above, so do not dismiss a refusal met while dispatched as an artifact of the hand-driven case. The arms share their tests and differ in threshold; a refusal under one says nothing about the other, in either direction.
 
 ### The same rule seen from the Write tool
 
@@ -160,9 +160,9 @@ Confinement is not Bash-specific. Write and Edit apply it to `file_path`, and a 
 
 > This session is isolated in the worktree `<path>`. Edit the worktree copy of this file instead of the shared-checkout path.
 
-The identical write from Bash succeeds. That asymmetry is the whole surprise, and it stays surprising until the shared confinement rule is visible behind both tools.
+The identical write from Bash succeeds.
 
-**`.claude/hooks/block-worktree-path-mismatch.sh` is not the source of that denial.** The hook exempts the path: `gaia_registry_classify audit/issue-body-x.md` returns `ephemeral`, and the hook exits 0 for every scope but `per-tree`, so it allows the very call the runtime refuses. Attributing the refusal to the hook sends a reader to widen an exemption that is already correct, and to a fix that cannot change the outcome. The denial comes from the runtime's own isolation, and the way out is the tool, not the guard: write the path from Bash.
+**`.claude/hooks/block-worktree-path-mismatch.sh` is not the source of that denial.** The hook exempts the path: `gaia_registry_classify audit/issue-body-x.md` returns `ephemeral`, and the hook exits 0 for every scope but `per-tree`, so it allows the very call the runtime refuses. The denial comes from the runtime's own isolation, so do not widen the hook's exemption: it is already correct, and widening it cannot change the outcome. Write the path from Bash instead.
 
 ### The permission check on the links
 
@@ -213,7 +213,7 @@ Repo-root tooling is a separate hazard from anything the registry governs: a com
 <!-- gaia:maintainer-only:start -->
 GAIA maintainers: two enforcement mechanisms persist in this repo against re-creating the problem in the next cross-cutting feature.
 
-1. The derivation scan: a hand-rolled main-checkout derivation in tracked source fails the build (`check-main-root-derivation.bats`).
+1. The derivation scan: an ingredient of a hand-rolled main-checkout derivation in tracked source fails the build (`check-main-root-derivation.bats`).
 2. The concurrency meter runs in CI (`meter-gate.sh`): two trees off the same base drive audit, PR, and merge cycles concurrently, some scenarios directly and some simulated, and nothing from one leaks into the other.
 
 Both run from release-excluded suites, so they guard maintainer changes. The registry rule has no CI check; the path-mismatch hook above is its only enforcement.

@@ -10,7 +10,7 @@ Interactive and human-gated. Promote is one question per entry and never auto-ad
 
 ## Naming disambiguation
 
-This tree spends the word "residue" on a second meaning: orphaned machine-local state, carried by the `residue` array in `.gaia/state-registry.json`. That is a different thing from what this command drains. The audit sense this command triages is always spelled "residual": a residual is one keyed row of the audit's summary comment on a merged pull request, or one keyed entry under a canonical heading of an older body. Prose where both senses could be read together disambiguates explicitly, as this paragraph does.
+"Residue" has a second meaning in this tree, which this command does not drain: orphaned machine-local state, carried by the `residue` array in `.gaia/state-registry.json`. The audit sense this command triages is always spelled "residual": one keyed row of the audit's summary comment on a merged pull request, or one keyed entry under a canonical heading of an older body. Where both senses could be read together, say which one is meant.
 
 ## Invocation
 
@@ -54,9 +54,9 @@ Then follow the arm that matches:
 - `gh_ok` is `true` and both `candidate_count` and `remaining_count` are `0`: report the populations below, then that no keyed residual is currently open, and stop.
 - Otherwise: proceed to the triage loop below.
 
-Which populations a stop arm carries live differs by arm. The nothing-open arm (both counts `0`) carries both, and it is the one that bites: announcing that nothing is open over a truncated corpus, or over a dismissal store some of whose lines could not be read, is exactly the false all-clear this section exists to prevent. The `gh_ok` is `false` arm carries `store_skipped` live, but its `malformed` is always emitted empty whether or not malformed keys exist, so an empty `malformed` there means **unknown**, never none; report it as unknown rather than reporting nothing.
+The nothing-open arm (both counts `0`) carries both populations live: announcing that nothing is open over a truncated corpus, or over a dismissal store some of whose lines could not be read, is a false all-clear. The `gh_ok` is `false` arm carries `store_skipped` live, but its `malformed` is always emitted empty whether or not malformed keys exist, so report it there as **unknown**, never as none and never by silence.
 
-These populations never reach the triage loop, so nothing else will mention them. Report each one that is non-empty, carrying the `reason` each entry gives rather than a summary of it; where the arm above says a population is unknown rather than empty, report it as unknown instead of staying silent. On a run that reaches triage that is alongside the candidate list, before the first question; on either terminating stop above, alongside that stop's own report, before the run ends:
+These populations never reach the triage loop, so nothing else will mention them. Report each non-empty one with the `reason` each entry gives, not a summary of it, and report as unknown any the arm above calls unknown. On a run that reaches triage, report them alongside the candidate list, before the first question; on either terminating stop above, alongside that stop's own report, before the run ends:
 
 - `malformed` holds entry units whose key matched the gate's grammar but failed field validation. They are withheld from triage by design, and the reason is reported so the key can be repaired in its own pull-request body, or, for a summary-comment row with no file or line, the problem decided on its pull request. A run that stays silent here leaves a residual no one can act on and no one knows about.
 - `store_skipped` holds dismissal-store lines that could not be read. Each one is a disposition that has stopped suppressing, so a suppression a reviewer believes is in place is not.
@@ -118,7 +118,7 @@ A snooze, not a permanent disposition. It appends a `kept` record; the tally sup
 
 A promotion is recorded by the filed issue itself, which carries the residual's key; no second store entry is needed for it. A dismissal, a keep, and a filing refusal each append one record to `.gaia/audit-residual-dismissals.jsonl`, and the only way this command writes that file is the CLI.
 
-**Isolate before the first append**, once per run, so the store's change lands on this run's own branch and never on whatever branch the checkout holds. Mint the name and carry it as a literal, `<RESIDUE_BRANCH>`, into every later call, since shell variables do not persist between calls:
+**Isolate before the first append**, once per run, so the store's change lands on this run's own branch and never on whatever branch the main checkout holds. Mint the name and carry it as a literal, `<RESIDUE_BRANCH>`, into every later call, since shell variables do not persist between calls:
 
 ```bash
 bash .gaia/scripts/branch-name-lib.sh name residue
@@ -196,7 +196,7 @@ When the sweep ends, by any arm above, run `.gaia/cli/gaia residue-cursor clear`
 
 ## Resume after /clear
 
-A resumed run never enters through `/gaia-residue`: the continuation prompt sends it here, so the command file's pre-flight runs on fresh starts only. Resume is detectable from the state file alone, a `Command: /gaia-residue` STATE.md under `.gaia/local/runs/`, carrying `Publish: owed` once the run has isolated.
+A run resumed from the continuation prompt never enters through `/gaia-residue`: the prompt sends it here, so the command file's pre-flight does not run for it. A fresh start that finds an owed run (`## Fetch the live candidate list`) also follows this section, after that pre-flight. Resume is detectable from the state file alone, a `Command: /gaia-residue` STATE.md under `.gaia/local/runs/`, carrying `Publish: owed` once the run has isolated.
 
 1. Read the state file the prompt names. Bind `Phase`, `Branch`, `Tree`, `Mode`, `Publish`, `Disposed`, and `Held` from it.
 2. **`Branch: none`**: the run never isolated. Stay in the main checkout; the isolate step in `## Record` runs before the first append as on any run.
@@ -312,7 +312,9 @@ Apply the shared record recipe in `.claude/skills/gaia/references/cost-record.md
 - the sweep's state file, `.gaia/local/runs/<RESIDUE_BRANCH>/STATE.md` or the context checkpoint's fallback, written only when the checkpoint fires between batches and deleted when the run ends;
 - the `residueCandidateCount` field of `.gaia/local/cache/shared/update-check.json`, the statusline cache, rewritten by the end-of-run refresh and no other field of it;
 - the transient reason file under `.gaia/local/audit/`, deleted in its own tool call;
-- the filing recipe's own transient issue-body file under `.gaia/local/audit/`, and the debt-count staleness sentinel that recipe touches;
-- `.gaia/local/telemetry/usage.jsonl`, the shared machine-local usage ledger the mandatory cost record appends to (written by `usage.sh record`). Not this workflow's own file, but a run does write it, so a self-check against this list has to expect it.
+- the commit-message and PR-body files the publish step hands to `git commit -F` and `gh pr create --body-file`;
+- the finding and outcome files the filing call takes, and whatever `.gaia/scripts/file-tech-debt.sh` writes beside them, which its header owns;
+- the debt-count staleness sentinel the filing touches;
+- `.gaia/local/telemetry/usage.jsonl`, the shared machine-local usage ledger the mandatory cost record appends to (written by `usage.sh record`).
 
-Nothing else. Not a source file, not a configuration file, and above all not a file any residual cites.
+Never a source file or a configuration file, and above all never a file any residual cites.

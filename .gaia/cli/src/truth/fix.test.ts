@@ -1,5 +1,12 @@
 import {afterEach, beforeEach, expect, test} from 'vitest';
-import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {realEffects} from '../audit/effects.js';
 import {execGaiaGit} from '../util/git-env.js';
@@ -61,6 +68,22 @@ test('a fix replaces its text and every copy of it but the changelog', () => {
   expect(read('wiki/other.md')).toBe(
     'Note: The script exits 2 on a failed lookup, every time.\n'
   );
+});
+
+test('an edited script stays executable', () => {
+  const script = path.join(root, '.gaia/scripts/run.sh');
+
+  chmodSync(script, 0o755);
+
+  expect(
+    apply({
+      new: '# Exits 2 on a failed lookup.',
+      old: '# Exits 1 on a failed lookup.',
+      path: '.gaia/scripts/run.sh',
+      surface: 'comment',
+    })
+  ).toMatchObject({status: 'applied'});
+  expect(statSync(script).mode % 0o1000).toBe(0o755);
 });
 
 const SEVERAL_LINES = {

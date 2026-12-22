@@ -28,13 +28,13 @@ Sync writes each page correctly for its commit. Consolidate is the "are the comb
 3. **Near-collision slugs.** See `.claude/skills/gaia/references/wiki/consolidate.md` (2c. Near-collision slugs).
 4. **Subject-orphaned pages.** See `.claude/skills/gaia/references/wiki/consolidate.md` (2d. Subject-orphaned pages).
 
-Findings where the user previously selected "Keep both" are suppressed via `consolidation_ack` frontmatter on the canonical page.
+Findings where the user previously selected "Keep both", or "Confirm relevant" on a subject-orphan, are suppressed via `consolidation_ack` frontmatter on the canonical page.
 
 ## Execution model
 
 The skill runs in two stages. Detection (page-index walk, frontmatter reads, the four detection passes, report rendering) runs in a Sonnet subagent so the heavy reads stay out of the parent context. The detection subagent returns a structured findings JSON and stops. The parent then iterates findings via `AskUserQuestion`, applies the chosen action per finding, advances state, and prints the summary.
 
-The split is forced by `AskUserQuestion`: dispatched subagents cannot surface it to the user. Keeping the apply loop in the parent is the only way the interactive prompts work.
+The split is forced by `AskUserQuestion`: dispatched subagents cannot surface it to the user, so the apply loop must stay in the parent.
 
 ## Apply actions
 
@@ -50,8 +50,8 @@ The consolidate stage owns `last_consolidated_sha` and `last_consolidated_at` in
 
 ## When it runs
 
-Consolidate runs on every `/gaia-wiki` chain whose sync completes normally. A finding answered `Skip` resurfaces on the next run; `Keep both` is the only answer that suppresses it.
+Consolidate runs on every `/gaia-wiki` chain whose sync completes normally. A finding answered `Skip` resurfaces on the next run; `Keep both`, and `Confirm relevant` on a subject-orphan, are the only answers that suppress one.
 
 ## Pairs with
 
-- [[Wiki Sync]]: drives the commit and owns the parallel sync-state fields.
+- [[Wiki Sync]]: owns the parallel sync-state fields.

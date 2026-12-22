@@ -8,7 +8,7 @@ tags: [concept, claude, skills]
 
 # Claude Skills
 
-`.claude/skills/` holds project-local skills. Each has a `SKILL.md` with YAML frontmatter (`name`, `description`, optional `allowed-tools`) defining when it activates. Skills apply by context/intent (description match); rules apply by file path. Skills that serve only the React app live in `apps/web/.claude/skills/` and surface when work touches files under `apps/web/`; the harness and stack-neutral skills stay in `.claude/skills/`.
+`.claude/skills/` holds project-local skills. Each has a `SKILL.md` with YAML frontmatter (`name`, `description`, optional `allowed-tools`) defining when it activates. Skills apply by context/intent (description match); rules load always or by file path. Skills that serve only the React app live in `apps/web/.claude/skills/` and surface when work touches files under `apps/web/`; the harness and stack-neutral skills stay in `.claude/skills/`.
 
 See [[Claude Integration|the modules page]] for the full skills inventory inside `.claude/`.
 
@@ -72,11 +72,11 @@ Every session carries a listing of the skills and commands Claude may start on i
 - A `model:` pin follows the model table in [[Workflow Doctrine]].
 
 Vendored and installer-managed skills keep their upstream frontmatter.
-`gaia fitness check` (the `frontmatter` rules) checks the `name` and `description` limits over every skill and command the project owns.
+`gaia fitness check` (the `frontmatter` rules) checks the `name` limits of skills and agents and the `description` limits of skills and commands, and lists a finding on a GAIA-shipped file as upstream.
 
 ## Skill references convention
 
-`SKILL.md` auto-loads into context, so it must stay short.
+`SKILL.md` loads into context whole when the skill activates, so it must stay short.
 
 Deep-dive content lives in `references/{topic}.md` inside the skill directory, read on demand where the skill names it. Vendored third-party skills are the exception: they ship as the upstream wrote them, and [[Vendored Third-Party Skills]] owns that rule.
 
@@ -96,4 +96,4 @@ GAIA uses the `playwright-cli` skill (Bash-invoked CLI) rather than the Playwrig
 
 **How to apply:** Do not recommend the Playwright MCP server for GAIA. When browser automation is needed, point at the existing `playwright-cli` skill.
 
-**Scope:** This is a Playwright-specific decision, not a blanket "CLI over MCP" policy. Other MCPs (context7) are evaluated on their own merits. Each MCP candidate is assessed individually.
+**Scope:** This is a Playwright-specific decision, not a blanket "CLI over MCP" policy. Other MCPs (context7) are each evaluated on their own merits.

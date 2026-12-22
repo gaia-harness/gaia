@@ -169,12 +169,13 @@ if command -v gaia_resolve_main_root >/dev/null 2>&1; then
 fi
 [ -n "$main_root" ] || main_root="$PWD"
 
-# Setup standdown: on a new repo or an existing one, /setup-gaia lands
-# its own configuration commits (.gaia/project.json, the CODEOWNERS owner)
-# directly on main, with no code in them to audit, and /gaia-init
-# lands its init output the same way before any remote exists. Each creates
-# this machine-local sentinel around each such commit (and its push, if any) and
-# removes it right after, suspending the PR-only policy only for that window.
+# Setup standdown: on a new repo or an existing one, /setup-gaia lands its own
+# configuration commits directly on main (the CODEOWNERS owner, the isolation
+# policy, the recorded setup decisions), with no code in them to audit, and
+# /gaia-init lands its init output the same way before any remote exists. Each
+# creates this machine-local sentinel around each such commit (and its push, if
+# any) and removes it right after, suspending the PR-only policy only for that
+# window.
 # The sentinel lives in .gaia/local/ (gitignored), so it never rides along in a
 # teammate's clone: a fresh checkout always has this hook fully enforcing. The
 # resting state is ON; this is the one explicit, temporary exception.

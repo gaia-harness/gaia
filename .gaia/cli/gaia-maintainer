@@ -84,23 +84,39 @@ import path2 from "node:path";
 import { randomBytes } from "node:crypto";
 import {
   closeSync,
+  fchmodSync,
   fsyncSync,
   openSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync
 } from "node:fs";
 var temporaryPath = (filePath) => `${filePath}.tmp.${randomBytes(8).toString("hex")}`;
-var atomicWriteFileSync = (filePath, data, options) => {
-  const tmp = temporaryPath(filePath);
-  const fd = openSync(tmp, "w", options?.mode ?? 420);
+var setModeWhereAllowed = (fd, mode) => {
   try {
+    fchmodSync(fd, mode);
+  } catch {
+  }
+};
+var writeDurably = (file2, data, { keptMode, mode }) => {
+  const fd = openSync(file2, "w", keptMode ?? mode);
+  try {
+    if (keptMode !== void 0) setModeWhereAllowed(fd, keptMode);
     writeFileSync(fd, data);
     fsyncSync(fd);
   } finally {
     closeSync(fd);
   }
+};
+var atomicWriteFileSync = (filePath, data, options) => {
+  const tmp = temporaryPath(filePath);
+  const replaced = options?.mode === void 0 ? statSync(filePath, { throwIfNoEntry: false }) : void 0;
   try {
+    writeDurably(tmp, data, {
+      keptMode: replaced && replaced.mode % 512,
+      mode: options?.mode ?? 420
+    });
     renameSync(tmp, filePath);
   } catch (error62) {
     try {
@@ -21665,7 +21681,7 @@ var run7 = (argv, options = {}) => {
 };
 
 // src/release/manifest-cli.ts
-import { accessSync, constants, readFileSync as readFileSync10, statSync } from "node:fs";
+import { accessSync, constants, readFileSync as readFileSync10, statSync as statSync2 } from "node:fs";
 import path9 from "node:path";
 
 // src/release/manifest-cli-args.ts
@@ -22143,7 +22159,7 @@ var resolveOutputTarget = (cwd, repoRoot, outPath) => {
 };
 var isDirectory = (candidate) => {
   try {
-    return statSync(candidate).isDirectory();
+    return statSync2(candidate).isDirectory();
   } catch {
     return false;
   }
@@ -22303,7 +22319,7 @@ var run8 = (argv, options = {}) => {
 };
 
 // src/wiki/state.ts
-import { existsSync as existsSync7, readdirSync, readFileSync as readFileSync11, statSync as statSync2 } from "node:fs";
+import { existsSync as existsSync7, readdirSync, readFileSync as readFileSync11, statSync as statSync3 } from "node:fs";
 import path10 from "node:path";
 
 // src/wiki/util/wikilinks.ts
@@ -22439,7 +22455,7 @@ var countDomainPages = (wikiRoot) => {
   const counts2 = {};
   for (const domain2 of DOMAIN_DIRS2) {
     const domainDir = path10.join(wikiRoot, domain2);
-    if (!existsSync7(domainDir) || !statSync2(domainDir).isDirectory()) {
+    if (!existsSync7(domainDir) || !statSync3(domainDir).isDirectory()) {
       counts2[domain2] = 0;
     } else {
       const entries = readdirSync(domainDir, { withFileTypes: true });
@@ -22762,7 +22778,7 @@ var run10 = (argv, options = {}) => {
 };
 
 // src/release/runtime-deps.ts
-import { readFileSync as readFileSync12, statSync as statSync3 } from "node:fs";
+import { readFileSync as readFileSync12, statSync as statSync4 } from "node:fs";
 import path13 from "node:path";
 
 // src/util/tree-walk.ts
@@ -23056,7 +23072,7 @@ var walkScripts = (root) => {
     const absolute = path13.join(root, sub);
     let exists = true;
     try {
-      statSync3(absolute);
+      statSync4(absolute);
     } catch {
       exists = false;
     }
@@ -23126,7 +23142,7 @@ var resolvePathFlag = (cwd, fallback, flag) => {
 };
 var tryVerifyRootExists = (root) => {
   try {
-    statSync3(root);
+    statSync4(root);
     return true;
   } catch {
     return false;
@@ -26422,11 +26438,11 @@ var loadConfig = (configPath) => {
 };
 
 // src/release/scrub-transforms.ts
-import { readFileSync as readFileSync19, statSync as statSync5 } from "node:fs";
+import { readFileSync as readFileSync19 } from "node:fs";
 import path20 from "node:path";
 
 // src/release/scrub-derived-checks.ts
-import { readFileSync as readFileSync15, statSync as statSync4 } from "node:fs";
+import { readFileSync as readFileSync15, statSync as statSync5 } from "node:fs";
 import path16 from "node:path";
 
 // src/release/excluded-refs.ts
@@ -26601,7 +26617,7 @@ var isDerivedCheck = (check2) => "derive" in check2;
 var slugFromPath = (filePath) => path16.basename(filePath, ".md");
 var isDirectory2 = (absolutePath) => {
   try {
-    return statSync4(absolutePath).isDirectory();
+    return statSync5(absolutePath).isDirectory();
   } catch {
     return false;
   }
@@ -26685,7 +26701,7 @@ var runDerivedWorkflowCheck = ({
 };
 var isExecutableIn = (cwd) => (relativePath) => {
   try {
-    return (statSync4(path16.join(cwd, relativePath)).mode & 73) !== 0;
+    return (statSync5(path16.join(cwd, relativePath)).mode & 73) !== 0;
   } catch {
     return false;
   }
@@ -27043,9 +27059,7 @@ var applyMarkerStrip = (stagingRoot, files, transform2) => {
           });
         }
         if (result.blocks > 0) {
-          atomicWriteFileSync(absolutePath, result.output, {
-            mode: statSync5(absolutePath).mode % 512
-          });
+          atomicWriteFileSync(absolutePath, result.output);
           filesTouched.push(relativePath);
           blocksStripped += result.blocks;
         }
@@ -28965,7 +28979,11 @@ var rejudgementSchema = external_exports.object({
 });
 var FIX_ACTIONS = ["correct", "delete", "point", "trim"];
 var confirmationSchema = rejudgementSchema.extend({
-  action: external_exports.literal(FIX_ACTIONS).nullish(),
+  /** Empty on a row that carries no fix; the gate asks for one where a fix is due. */
+  action: external_exports.union([
+    external_exports.literal(FIX_ACTIONS).nullish(),
+    external_exports.literal("").transform(() => void 0)
+  ]),
   action_reason: external_exports.string().nullish(),
   /** The names a deleted or cut comment defines, and where else the file uses them. */
   names_checked: external_exports.string().nullish(),
@@ -30153,7 +30171,8 @@ var prepareCase = (context, name, capUsd) => {
       isLookingTwice: true,
       mode: "calibration",
       seed: CALIBRATION_SEED,
-      settlingUsd: capUsd
+      settlingUsd: capUsd,
+      startedAt: effects.now().toISOString()
     });
   }
   return own2;
@@ -30767,6 +30786,7 @@ var WINDOWS = {
   seven_day: { holdPercent: 99, seconds: 7 * 24 * 3600, usdPerPoint: 11.24 }
 };
 var SAME_RESET_SECONDS = 600 + 120;
+var isSameReset = (one, other) => Math.abs(one - other) <= SAME_RESET_SECONDS;
 var parseWindows = (text) => text.split("\n").flatMap((line) => {
   const [name, percent2, resetsAt, , resetsText] = line.split("	");
   return name !== void 0 && Object.hasOwn(WINDOWS, name) && percent2 !== void 0 && resetsAt !== void 0 ? [
@@ -30794,14 +30814,19 @@ var carryWindows = (effects, { from, spentUsd, to }) => {
     )
   );
 };
-var followWindows = (followed, {
+var isAnotherAccount = (followed, reading, now) => reading.some(({ name, resetsAt }) => {
+  const read = followed[name]?.read;
+  return read !== void 0 && now < read.resetsAt && now < resetsAt && !isSameReset(resetsAt, read.resetsAt);
+});
+var followWindows = (earlier, {
   now,
   reading,
   spentUsd
 }) => {
+  const followed = isAnotherAccount(earlier, reading, now) ? {} : earlier;
   const isNew = ({ name, percent: percent2, resetsAt }) => {
     const held = followed[name];
-    if (held?.isRefused && now < held.resetsAt && (resetsAt <= now || Math.abs(resetsAt - held.resetsAt) <= SAME_RESET_SECONDS)) {
+    if (held?.isRefused && now < held.resetsAt && (resetsAt <= now || isSameReset(resetsAt, held.resetsAt))) {
       return false;
     }
     return held?.read.percent !== percent2 || held.read.resetsAt !== resetsAt;
@@ -30820,19 +30845,24 @@ var followWindows = (followed, {
     )
   };
   return Object.fromEntries(
-    Object.entries(taken).map(([name, window]) => {
-      if (now < window.resetsAt) return [name, window];
+    Object.entries(taken).flatMap(([name, window]) => {
+      if (now < window.resetsAt) return [[name, window]];
+      if (reading.length > 0 && !reading.some((read) => read.name === name)) {
+        return [];
+      }
       const resetsAt = now + (WINDOWS[name]?.seconds ?? 0);
       return [
-        name,
-        {
-          ...window,
-          isRefused: false,
-          percent: 0,
-          resetsAt,
-          resetsText: new Date(resetsAt * 1e3).toString().slice(0, 21),
-          spentUsd
-        }
+        [
+          name,
+          {
+            ...window,
+            isRefused: false,
+            percent: 0,
+            resetsAt,
+            resetsText: new Date(resetsAt * 1e3).toString().slice(0, 21),
+            spentUsd
+          }
+        ]
       ];
     })
   );
@@ -31441,8 +31471,8 @@ var asideNumber = (effects, runFolder) => {
 };
 var checkLineOf = (context) => {
   const { effects, runFolder } = caseContext(context, "main");
-  const { commit } = readRun(effects, runFolder);
-  return `check ${asideNumber(effects, runFolder)} at ${commit.slice(0, 12)}`;
+  const { commit, startedAt } = readRun(effects, runFolder);
+  return `check ${startedAt ?? asideNumber(effects, runFolder)} at ${commit.slice(0, 12)}`;
 };
 var finishSettingAside = (context) => {
   const { effects, mainRoot, runFolder } = caseContext(context, "main");

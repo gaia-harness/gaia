@@ -74,10 +74,15 @@ export type FixSession = {
   securityPaths: string[];
   verifierScript: string;
   /** Per written test file: its writer and the tree before it ran. */
-  writers: Map<string, {snapshot: string; writer: Writer}>;
+  writers: Map<string, {sibling: string; snapshot: string; writer: Writer}>;
 };
 
-export type SecurityBehavior = {behavior: string; kind: string};
+export type SecurityBehavior = {
+  behavior: string;
+  kind: string;
+  /** The route or real-server test the fixer says already forges the same thing. */
+  sibling?: {file: string; title: string};
+};
 
 /** The tracked files that differ from HEAD; undefined when git cannot list them. */
 export const listTrackedChanges = (
@@ -236,6 +241,17 @@ const strings = (value: unknown): string[] =>
     value.filter((item): item is string => typeof item === 'string')
   : [];
 
+const siblingTest = (
+  value: unknown
+): NonNullable<SecurityBehavior['sibling']> => {
+  const record = isRecord(value) ? value : {};
+
+  return {
+    file: stringOrEmpty(record.file),
+    title: stringOrEmpty(record.title),
+  };
+};
+
 /** The fixer's result file, read leniently; undefined when it is unreadable. */
 export const readResult = (session: FixSession): FixerResult | undefined => {
   const raw = readJson(session, session.resultFile);
@@ -264,6 +280,10 @@ export const readResult = (session: FixSession): FixerResult | undefined => {
       .map((entry) => ({
         behavior: stringOrEmpty(entry.behavior),
         kind: stringOrEmpty(entry.kind),
+        // A sibling in the wrong shape stays, empty, so it logs as rejected.
+        ...((entry.sibling_test ?? undefined) !== undefined && {
+          sibling: siblingTest(entry.sibling_test),
+        }),
       }))
       .filter((entry) => entry.behavior !== ''),
   };

@@ -130,7 +130,7 @@ test('a run with no usage reading says once that it holds only when it has one',
   written.mockRestore();
 });
 
-/** A run refused a call on its five-hour window while the reading showed 70%; `show` sets the next reading of both windows. */
+/** A run refused a call on its five-hour window while the reading showed 70%; `show` sets the next reading of both windows, `showOnlyWeek` one without the five hours. */
 const refusedWorld = () => {
   let text = '';
   const effects = fakeEffects({onRun: () => ok(text)});
@@ -141,11 +141,15 @@ const refusedWorld = () => {
     text = `five_hour\t${fiveHour}\tlive\t\nseven_day\t${sevenDay}\tlive\t`;
   };
 
+  const showOnlyWeek = (sevenDay: string) => {
+    text = `seven_day\t${sevenDay}\tlive\t`;
+  };
+
   show(`70\t${now + 1740}`, `99\t${now + 200_000}`);
   currentWindows(context, 0);
   fillFiveHourWindow(context, {resetsAt: now + 1800, resetsText: '9:30am'});
 
-  return {context, now, show};
+  return {context, now, show, showOnlyWeek};
 };
 
 test.each([
@@ -173,6 +177,44 @@ test("another account's reading replaces a full week and a refused five-hour win
   expect(windows).toMatchObject([{percent: 3}, {percent: 5}]);
   expect(usageHold(windows)).toBeUndefined();
 });
+
+test("another account's five-hour window that resets beside the refused one replaces it", () => {
+  const {context, now, show} = refusedWorld();
+
+  show(`3\t${now + 1500}`, `5\t${now + 500_000}`);
+
+  expect(currentWindows(context, 0)).toMatchObject([
+    {percent: 3, resetsAt: now + 1500},
+    {percent: 5},
+  ]);
+});
+
+test('a window another account does not have is forgotten, a refused one too', () => {
+  const {context, now, showOnlyWeek} = refusedWorld();
+
+  showOnlyWeek(`5\t${now + 500_000}`);
+
+  expect(currentWindows(context, 0).map(({name}) => name)).toStrictEqual([
+    'seven_day',
+  ]);
+});
+
+test.each([
+  ['the reading leaves out', parseWindows(SEVEN_DAY), ['seven_day']],
+  ['no reading says anything about', [], ['five_hour', 'seven_day']],
+])(
+  'a window %s is followed to its reset, then held only without a reading',
+  (_name, reading, after) => {
+    const live = followWindows(atStart, {now: NOW + 60, reading, spentUsd: 59});
+
+    expect(usageHold(estimateWindows(live, 59))?.name).toBe('five_hour');
+    expect(
+      Object.keys(
+        followWindows(live, {now: FIVE_HOUR_RESET, reading, spentUsd: 59})
+      )
+    ).toStrictEqual(after);
+  }
+);
 
 test('a lower reading replaces a full window no call was refused on', () => {
   const full = followWindows(

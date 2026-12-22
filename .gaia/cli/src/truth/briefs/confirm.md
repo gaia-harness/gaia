@@ -20,7 +20,7 @@ Give `old` and `new`. The script replaces `old` with `new` exactly, so:
 - Prefer removing a restated count, list or figure to updating it.
 - To delete whole lines, `old` holds those lines in full and `new` is empty.
 
-`action` says how it is fixed: `correct` (made true), `point` (replaced by a pointer to the file that owns the fact), `trim` (cut to the part that stays) or `delete`.
+`action` says how it is fixed: `correct` (made true), `point` (replaced by a pointer to the file that owns the fact), `trim` (cut to the part that stays) or `delete`. Leave it out where there is no fix.
 
 `pins`: before you answer, search `*.bats`, `*.test.ts`, `.gaia/tests` and `.gaia/scripts/tests` for a distinctive phrase of `old`, and list any test that asserts it.
 

@@ -94,7 +94,7 @@ If a commit's diff turns out NOT to be wiki-worthy on closer inspection (e.g. su
 
 ## Step 5: Fabrication guard, verify edits landed on disk
 
-Before advancing state, prove the Step 4 decisions actually wrote to disk. This is the fabrication guard: a run that classified WORTHY commits in Step 4 and is about to advance state (Step 6) and hand its edits to the router's commit MUST have produced the corresponding page edits. Without this check a model can satisfy the workflow's success signal (summary + state) while writing no content, and the router's commit launders that empty sync into a green commit.
+Before advancing state (Step 6) and handing the edits to the router's commit, prove that every page edit Step 4 decided on for a WORTHY commit was written to disk. Without this check a model can satisfy the workflow's success signal (summary + state) while writing no content, and the router's commit launders that empty sync into a green commit.
 
 `CLAIMED` is the set of page paths Step 4 decided to edit or create for WORTHY commits, the same paths the Step 8 "Pages edited" / "ADRs created" lists report.
 
@@ -147,7 +147,7 @@ NEW_HEAD_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 .gaia/cli/gaia wiki state-bump last_evaluated_at "$NEW_HEAD_AT"
 ```
 
-If `last_consolidated_sha` is absent on the existing state (first sync ever): bootstrap it with `.gaia/cli/gaia wiki state-bump last_consolidated_sha "$NEW_HEAD"`. This seeds `last_consolidated_sha` on the first sync so the field always holds a commit.
+If `last_consolidated_sha` is absent on the existing state (first sync ever): bootstrap it with `.gaia/cli/gaia wiki state-bump last_consolidated_sha "$NEW_HEAD"`, so the field always holds a commit.
 
 ## Step 7: Leave the edits uncommitted
 

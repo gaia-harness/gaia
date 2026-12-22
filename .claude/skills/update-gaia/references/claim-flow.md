@@ -1,6 +1,6 @@
 # Update claim flow
 
-SKILL.md reads this file at its claim check, at Step 4's claim paragraph and at Step 11. A **claim** is an open, same-repository pull request whose head branch is `update/<tag>-...`: it tells a teammate the update is in progress. `update-claim.sh` owns the definition and takes `--tree` on every call. A `gh` failure never blocks an update: it warns and the run continues with no claim.
+SKILL.md reads this file at its claim check, at Step 4's claim paragraph and at Step 11. A **claim** is an open, same-repository pull request whose head branch is `update/<tag>-...`: it tells a teammate the update is in progress. `update-claim.sh` owns the definition and takes `--tree` on every call. A `gh` failure in the claim reads or `start` warns and the run continues with no claim; a failed `fetch-branch` or `close-own` stops the run, as below.
 
 ## Claim check
 

@@ -101,9 +101,8 @@ self-heal too, so `hydration()` returns whether it did: assert it did not, and
 a recovered load fails on that fact instead of on the noise it produced.
 `apps/web/.playwright/e2e/hydration.spec.ts` is the worked example.
 
-One residual remains, and it is worth knowing rather than discovering. The
-flag describes the asserted load's own hydration probe; it is not a provenance
-stamp on the collected errors. The previous document stays live with both
+One gap remains: the flag describes the asserted load's own hydration probe,
+not which load each collected error came from. The previous document stays live with both
 listeners attached until the reload commits, so anything it emits between the
 reset and that moment lands in the collector while the flag is legitimately
 `false`. The failure is directional: it can only produce a false failure

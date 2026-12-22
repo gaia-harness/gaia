@@ -8,7 +8,7 @@ tags: [concept, gaia, workflow, support]
 
 # Forensics
 
-`/gaia-forensics [description]` is a read-only GAIA command that turns a workflow misfire into a redacted, classified, filing-ready bug report in one invocation. The body lives at `.claude/skills/gaia/references/forensics.md`, which the `/gaia-forensics` command (`.claude/commands/gaia-forensics.md`) reads.
+`/gaia-forensics [description]` is a GAIA command that turns a workflow misfire into a redacted, classified, filing-ready bug report in one invocation. The body lives at `.claude/skills/gaia/references/forensics.md`, which the `/gaia-forensics` command (`.claude/commands/gaia-forensics.md`) reads.
 
 ## What it captures
 
@@ -30,7 +30,7 @@ After classifying the failure, the skill supplements this envelope with class-sp
 | `hook`         | `.claude/hooks/*.sh` misfires                                              |
 | `scaffold`     | `new-component`, `new-route`, `new-hook`, or `new-service` skill failures  |
 | `dev-server`   | `pnpm dev` / Vite / SSR boot failures                                      |
-| `other`        | unknown or multi-class failures; always treated as a probable bug          |
+| `other`        | unknown or novel failures; always treated as a probable bug          |
 
 State-file capture is conservative: the skill records filenames and one-line summaries, never full file bodies. File bodies from `apps/web/app/` and `wiki/` are never captured regardless of class.
 
@@ -44,7 +44,7 @@ Before writing or filing anything, the skill runs a single redaction pass over t
 
 The skill writes to `.gaia/local/forensics/<tree_key>/<timestamp>-<class>.md` using an ISO-8601 compact UTC timestamp (`YYYYMMDDTHHMMSSZ`); `<tree_key>` identifies the working tree, printed by `bash .gaia/scripts/main-root-lib.sh --tree-key`. This path is gitignored by default, so reports stay local to the machine that generated them and never appear in git history.
 
-The skill's write-surface allowlist is two directories, `.gaia/local/forensics/` (the report) and `.gaia/local/telemetry/` (GAIA's local cost ledger sink), plus one temp file holding the issue body for `gh issue create --body-file`. No other path is writable. The "read-only" framing means it never mutates GAIA state, the working tree, or anything under `apps/web/app/` or `wiki/`; it does not extend to these two local-only sink directories.
+The skill's write-surface allowlist is two directories, `.gaia/local/forensics/` (the report) and `.gaia/local/telemetry/` (GAIA's local cost ledger sink), plus one temp file holding the issue body for `gh issue create --body-file`. No other path is writable. Outside these local-only paths, it never mutates GAIA state, the working tree, or anything under `apps/web/app/` or `wiki/`.
 
 The body schema is load-bearing: downstream tooling parses it without LLM fallback, so section names and order never drift. See `.claude/skills/gaia/references/forensics.md` (Output schema (load-bearing)).
 
@@ -52,7 +52,7 @@ If the failure classifies as a probable bug and `gh` is installed, the skill off
 
 ## What it doesn't do
 
-- **Never mutates GAIA state.** The skill is strictly read-only. It does not run `pnpm install`, `git fetch`, `git stash`, or any script that modifies the working tree.
+- **Never mutates GAIA state.** It does not run `pnpm install`, `git fetch`, `git stash`, or any script that modifies the working tree.
 - **Never auto-fixes.** It diagnoses and reports; remediation is the user's call.
 - **Never re-runs the failing workflow.** The skill captures the state at invocation time; it does not attempt to reproduce or replay the failure.
 - **Never captures file bodies from `apps/web/app/` or `wiki/`.** Filenames from these directories may appear in state summaries; full contents are excluded.

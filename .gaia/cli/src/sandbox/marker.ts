@@ -3,10 +3,9 @@
  *
  * Records how THIS machine resolved the sandbox-enablement prompt: enabled
  * (applied), declined (offered, said no), or incapable (detection said
- * unsupported). Gitignored via `.gaia/local/`. Atomic write (temp+rename),
- * mode 644. `repoRoot` is resolved by the caller via
- * `resolveMainWorktreeRoot` (`util/main-root.ts`) so a
- * linked worktree anchors to the same clone.
+ * unsupported). Gitignored via `.gaia/local/`. Atomic write (temp+rename).
+ * `repoRoot` is resolved by the caller via `resolveMainWorktreeRoot`
+ * (`util/main-root.ts`) so a linked worktree anchors to the same clone.
  */
 import {existsSync, mkdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -83,5 +82,5 @@ export const writeSandboxMarker = (
 
   const contents = `${JSON.stringify(marker, null, 2)}\n`;
 
-  atomicWriteFileSync(filePath, contents, {mode: 0o644});
+  atomicWriteFileSync(filePath, contents);
 };

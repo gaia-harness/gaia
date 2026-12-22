@@ -1159,8 +1159,8 @@ assert_passes() {
   assert_passes
 }
 
-# writer_check <tree>: the writer's own delta against the snapshot.
-writer_check() { run bash "$SCRIPT" check --root "$REPO" --writer-snapshot "$1"; }
+# writer_check <tree> [snapshot-flag]: the writer's own delta against the snapshot.
+writer_check() { run bash "$SCRIPT" check --root "$REPO" "${2:---writer-snapshot}" "$1"; }
 
 @test "writer delta: a restructure with more assertions passes" {
   seed_test_file
@@ -1181,6 +1181,165 @@ writer_check() { run bash "$SCRIPT" check --root "$REPO" --writer-snapshot "$1";
   writer_check "$snapshot"
   [ "$status" -eq 1 ]
   [[ "$output" == *"assertion-removed: $TEST_FILE"* ]] || return 1
+}
+
+# sibling_check <file> <sed-expression> [snapshot-flag]: writes a file asserting a
+# shown owner, applies one edit and checks it, by default as a writer whose
+# dispatch has a sibling test.
+sibling_check() {
+  local snapshot TEST_FILE="app/$1"
+  mkdir -p "$REPO/app"
+  cat >"$REPO/$TEST_FILE" <<'TS'
+Default.test('shows the owner', async ({canvas}) => {
+  await expect(canvas.getByText('ada')).toBeVisible();
+  canvas.focus();
+  await expect(canvas.getByText(total)).toBeVisible();
+  // expect the hint gone
+  await expect(canvas.queryByText('hint')).not.toBeVisible();
+});
+Default.test('shows the rest', async ({canvas}) => {
+  await expect(canvas.getByText(rest)).toBeVisible();
+});
+Default.test('counts', ({canvas}) => expect(canvas.getByText(count)).toBeVisible());
+TS
+  snapshot="$(working_tree_id)"
+  edit_test "$2"
+  writer_check "$snapshot" "${3:---writer-sibling-snapshot}"
+}
+
+ABSENT="s/getByText\('ada'\)\)\.toBeVisible/queryByText('ada')).not.toBeInTheDocument/"
+
+@test "writer delta: with a sibling test, a story's assertion may give way to one of absence" {
+  sibling_check index.stories.tsx "$ABSENT"
+  assert_passes || return 1
+  sibling_check index.stories.tsx "s/getByText\('ada'\)\)\.toBeVisible/queryByText('ada')).toBeNull/"
+  assert_passes || return 1
+  # row: an earlier removed line in the hunk that lost nothing
+  sibling_check index.stories.tsx "s/^.*(canvas.focus).*/  \/\/ expect it blurred/;s/'ada'\)\)\.toBeVisible/'grace')).toBeVisible/;s/getByText\(total\)\)\.toBeVisible/queryByText(total)).not.toBeVisible/"
+  assert_passes || return 1
+  # row: a test written on one line
+  sibling_check index.stories.tsx "s/getByText\(count\)\)\.toBeVisible/queryByText(count)).not.toBeVisible/"
+  assert_passes
+}
+
+# bats test_tags=protected
+@test "writer delta: every other lost assertion stays refused" {
+  local name file edit flag
+  while IFS='|' read -r name file edit flag; do
+    sibling_check "$file" "$edit" "$flag"
+    [ "$status" -eq 1 ] && [[ "$output" == *"assertion-removed: app/$file"* ]] || {
+      printf 'row %s: status=%s output=%s\n' "$name" "$status" "$output" >&2
+      return 1
+    }
+  done <<ROWS
+no sibling test|index.stories.tsx|$ABSENT|--writer-snapshot
+not a story|index.test.tsx|$ABSENT|
+a deleted assertion|index.stories.tsx|/ada/d|
+a weaker assertion|index.stories.tsx|s/getByText\('ada'\)\)\.toBeVisible/queryByText('ada')).toBeDefined/|
+an assertion of presence|index.stories.tsx|s/getByText\('ada'\)\)\.toBeVisible/queryByText('ada')).not.toBeNull/|
+a comment for an assertion|index.stories.tsx|s/^.*'ada'.*/\/\/ expect(owner).not.toBeInTheDocument()/|
+two assertions for one|index.stories.tsx|$ABSENT;/focus/d;/total/d|
+an older absence assertion with a new literal|index.stories.tsx|/total/d;/hint gone/d;s/'hint'/'tip'/|
+an assertion elsewhere in the file|index.stories.tsx|$ABSENT;s/canvas.focus.*/expect(owner).not.toBeVisible();/;/rest\)/d|
+a one-line test for an assertion|index.stories.tsx|s/^.*'counts'.*/expect(owner).not.toBeVisible();/|
+ROWS
+}
+
+# wrapped_check <before> <after>: a story whose test body is <before>, edited to
+# <after> by a writer whose dispatch has a sibling test. Each word prints
+# the lines its case below names. Only ada, total, no-, called- and payload- words
+# print an assertion on one line; a no-, chained-, body- or - word asserts absence.
+wrapped_check() {
+  local snapshot body word
+  mkdir -p "$REPO/app"
+  for body in "$1" "$2"; do
+    {
+      printf "Default.test('shows the owner', async ({canvas}) => {\n"
+      for word in $body; do
+        case "$word" in
+          ada | total) printf '  await expect(canvas.getByText(%s)).toBeVisible();\n' "$word" ;;
+          Ada | Total | Hint) printf '  await expect(\n    canvas.getByText(%s),\n  ).toBeVisible();\n' "$word" ;;
+          -*) printf '  await expect(\n    canvas.queryByText(%s),\n  ).not.toBeInTheDocument();\n' "${word#-}" ;;
+          no-*) printf '  await expect(canvas.queryByText(%s)).not.toBeInTheDocument();\n' "${word#no-}" ;;
+          chained-*) printf '  await expect(canvas.queryByText(%s))\n    .not.toBeInTheDocument();\n' "${word#chained-}" ;;
+          wrapped-*) printf '  await expect(\n    canvas.getByText(%s),\n  ).toBeVisible();\n' "${word#wrapped-}" ;;
+          body-*) printf '  await expect(() => {\n    canvas.queryByText(%s);\n  }).not.toBeVisible();\n' "${word#body-}" ;;
+          called-*) printf '  await expect(save).toHaveBeenCalledWith(expect.objectContaining({%s}));\n' "${word#called-}" ;;
+          payload-*) printf '  const payload = expect.objectContaining({%s});\n  await expect(save).toHaveBeenCalledWith(payload);\n' "${word#payload-}" ;;
+          paren) printf '  await expect(\n    canvas.getByText(/\\(/),\n  ).toBeVisible();\n' ;;
+          note) printf '  canvas.focus();\n' ;;
+          *) return 1 ;;
+        esac
+      done
+      printf '});\n'
+    } >"$REPO/app/index.stories.tsx"
+    [ -n "${snapshot:-}" ] || snapshot="$(working_tree_id)"
+  done
+  writer_check "$snapshot" --writer-sibling-snapshot
+}
+
+# bats test_tags=protected
+@test "writer delta: a wrapped absence assertion makes up for the assertion it replaces and no other" {
+  local expected name before after
+  while IFS='|' read -r expected name before after; do
+    wrapped_check "$before" "$after"
+    case "$expected" in
+      allowed) [ "$status" -eq 0 ] ;;
+      refused) [ "$status" -eq 1 ] && [[ "$output" == *"assertion-removed: app/index.stories.tsx"* ]] ;;
+    esac || {
+      printf 'row %s: status=%s output=%s\n' "$name" "$status" "$output" >&2
+      return 1
+    }
+  done <<'ROWS'
+allowed|one line by wrapped|ada note|-ada note
+allowed|wrapped by wrapped|Ada note|-ada note
+allowed|one with an asymmetric matcher by one line|called-ada note|no-ada note
+allowed|two in one hunk|ada total note|-ada -total note
+allowed|one line by wrapped beside wrapped by wrapped|ada note Total|-ada note -total
+allowed|one line by wrapped, wrapped by one line elsewhere|ada note note Total|-ada note note no-total
+allowed|an absence assertion that only moved|-hint note note note note ada|note note note note -hint ada
+allowed|one that moved, beside one line by wrapped|-hint note note note note ada|note note note note -hint -ada
+allowed|two neighbors, one of them wrapped|Ada total note|no-ada -total note
+allowed|two wrapped neighbors|Ada Total note|no-ada -total note
+allowed|an assertion only unwrapped|wrapped-ada note|ada note
+allowed|one line by a chained matcher|ada note|chained-ada note
+allowed|one line by wrapped after an unbalanced parenthesis|paren ada note|paren -ada note
+refused|one that moved, repeated in place of two|ada total note note note note no-hint|no-hint no-hint note note note note
+refused|one line by one that holds a function body|ada note|body-ada note
+refused|one whose matcher has its own line by one line|payload-ada note|no-ada note
+refused|a chained matcher moved into the place of another|chained-hint note note note note total|note note note note chained-hint
+refused|one that moved into the place of another, a wrapped one added elsewhere|-hint note note note note total note note|note note note note -hint note note Ada
+refused|wrapped by wrapped, a wrapped one deleted beside it|Ada Total note|-ada note
+refused|wrapped by wrapped, a one-line one deleted beside it|Ada total note|-ada note
+refused|one line by wrapped, a one-line one deleted beside it|ada total note|-ada note
+refused|one line by wrapped, a wrapped one deleted beside it|ada Total note|-ada note
+refused|one line by wrapped, a wrapped one deleted elsewhere|ada note note Total|-ada note note
+refused|a new wrapped one, a wrapped one deleted elsewhere|note note ada Total|-hint note note ada
+refused|a new wrapped one, a wrapped one of absence deleted elsewhere|-hint note note ada|note note ada -total
+refused|two one-line by wrapped, a wrapped one deleted elsewhere|ada total note note Hint|-ada -total note note
+refused|wrapped by wrapped, a one-line one deleted beside it, a wrapped one added elsewhere|note note Ada total|Hint note note -ada
+ROWS
+}
+
+# bats test_tags=protected
+@test "writer delta: a comparison that fails refuses the edit" {
+  mkdir -p "$BATS_TEST_TMPDIR/awk-bin"
+  cat >"$BATS_TEST_TMPDIR/awk-bin/awk" <<SH
+#!/bin/sh
+case "\$*" in */story-diff*) exit 2 ;; esac
+exec "$(command -v awk)" "\$@"
+SH
+  chmod +x "$BATS_TEST_TMPDIR/awk-bin/awk"
+  export PATH="$BATS_TEST_TMPDIR/awk-bin:$PATH"
+  sibling_check index.stories.tsx "$ABSENT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"bad-input: cannot compare the assertions of app/index.stories.tsx"* ]] || return 1
+}
+
+@test "writer delta: an absence assertion does not make up for one lost two unchanged lines away" {
+  sibling_check index.stories.tsx "/getByText\\('ada'\\)/d;s#.*// expect the hint gone#  await expect(owner).not.toBeVisible();#"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"assertion-removed: app/index.stories.tsx"* ]] || return 1
 }
 
 @test "writer delta: only the changes after the snapshot are judged" {

@@ -114,7 +114,7 @@ graduation is idempotent, re-running with the same version is a no-op.
 
 Writes `.gaia/manifest.json`, sorted alphabetically. Walks `git ls-files`, subtracts `.gaia/release-exclude` patterns and adopter-owned sentinels, classifies the remainder as `owned` / `shared` / `wiki-owned`. Adopters use this manifest in `/update-gaia` to decide which files to overwrite, three-way merge, or leave alone.
 
-`--allow-undecided` preserves the release path's unconditional regeneration. The CLI otherwise refuses to produce a manifest while a shipping file has no explicit ship-or-withhold answer; release day is not the moment to relitigate what a file is for, so the release path takes the escape hatch by design. `/distribution-vet` is where that decision gets made, and it never carries this token.
+`--allow-undecided` is deliberate: without it the CLI refuses to produce a manifest while a shipping file has no explicit ship-or-withhold answer. That decision is made in `/distribution-vet`, which never carries this token, not during a release.
 
 ### 6b. Rebuild the bundled CLIs
 
@@ -122,7 +122,7 @@ Writes `.gaia/manifest.json`, sorted alphabetically. Walks `git ls-files`, subtr
 pnpm --filter @gaia-harness/cli bundle
 ```
 
-Rebuilds both `.gaia/cli/gaia` (adopter binary) and `.gaia/cli/gaia-maintainer` (maintainer binary, excluded from the tarball). Skip only when no `.gaia/cli/src/` files changed since the last release; when in doubt, rebuild, the script is fast and idempotent. The release tarball ships the committed `gaia` binary as-is, so a stale bundle ships a stale CLI.
+Rebuilds both `.gaia/cli/gaia` (adopter binary) and `.gaia/cli/gaia-maintainer` (maintainer binary, excluded from the tarball). Skip only when no `.gaia/cli/src/` files changed since the last release; when in doubt, rebuild, the script is fast and idempotent. The release tarball ships the committed `gaia` binary as-is, and the release workflow refuses to publish when it is stale, so a stale bundle fails the release.
 
 ### 7. Commit on the release branch
 
@@ -225,7 +225,7 @@ Commit on a branch, open + merge a PR, then tag. The PR-merge and main-push guar
 >
 > 1. **Names the sibling by its literal absolute path on every git command**, the path the discovery step printed (e.g. `git -C /abs/path/to/create-gaia commit …`), never `$CG`, `$WEB` or `$DOCS`. An unexpanded variable resolves nowhere and is read as this checkout.
 > 2. **Holds no other git command**: none with a variable path, and none on this repository (a bare `git …`, or `git rev-parse --show-toplevel`). Either one turns the whole call home.
-> 3. **Gives each git command one `-C`.** Several literal-path git commands may chain in one call; a second `-C` on one command is read as ambiguous and refused.
+> 3. **Gives each git command one `-C`.** Several literal-path git commands may chain in one call; a second `-C` on one command is read as ambiguous, which turns the whole call home, and the command is then judged against the branch of its last `-C` checkout.
 >
 > A Bash call that neither commits nor pushes (add, fetch, checkout, pull, tag) may keep the variable and combine freely. A `git -C "$CG" checkout -b …` is allowed on its own; chained with a `git -C "$CG" commit` in one call, the commit is refused.
 
@@ -294,7 +294,7 @@ echo "website resolved to: $WEB"                   # ← note this literal path;
 
 - `$WEB/src/pages/home/sections/Hero.tsx` → `GAIA <major.minor> is out.`
 
-**Public changelog page (release notes).** The two edits above are version strings; the human-readable "what's new" entry on the site's changelog page is a separate artifact owned by the `release-notes` skill. Generate it for the version just cut:
+**Public changelog page (release notes).** The `release-notes` skill owns the human-readable "what's new" entry on the site's changelog page. Generate it for the version just cut:
 
 - Invoke the `release-notes` skill with `<NEW_VERSION>` (no leading `v`). It reads the released `## [<NEW_VERSION>]` block from `CHANGELOG.md`, rewrites it as adopter-facing notes, writes `$WEB/src/pages/changelog/releases/<NEW_VERSION>.ts` (the page auto-discovers the file via `import.meta.glob`; there is no index to update), and prints an editorial-decisions report.
 - The report is a human gate: review the **Dropped** and **Consolidated** lists and resolve every **Needs a human ruling** item before accepting, then adjust the file per the maintainer's rulings. Ask each ruling through `AskUserQuestion` (header `Ruling`), up to 4 questions per call, the skill's suggested reading first, its label ending ` (Recommended)`; then ask (header `Notes`) `Accept the notes (Recommended)` or `Adjust`.

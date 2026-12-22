@@ -80,7 +80,7 @@ Name every reported path to the human in this run's output, with its reason; nev
 }
 ```
 
-- `audited_pr_count`: the window's audited-PR denominator, the count decline and snapshot records bind as `--audited-pr-count`.
+- `audited_pr_count`: the window's audited-PR denominator, the count a decline record binds as `--audited-pr-count`.
 - `tally_schema_version`: the tally's counting-semantics version; a mismatch against the review snapshot is the `schema_change` trigger.
 - `class_inventory`: every non-fallback class counted at least once in the window that no promoted rule covers and no decline suppresses, below-threshold included.
 - `team_declined`: classes at or above the recurrence threshold that a decline suppresses (a committed decline file, or the clone's legacy ledger). Same entry shape as `candidates`. They are never candidates and never count toward `candidate_count`, `class_inventory` or `triggers`.
@@ -90,7 +90,7 @@ Name every reported path to the human in this run's output, with its reason; nev
 
 `unclassified` is `null` when no classless cluster has crossed the recurrence threshold; otherwise it carries `distinct_pr_count`, `pr_numbers`, `area_tags`, and `severity_max` for that one cluster.
 
-Bind to these fields per candidate: `finding_class`, `distinct_pr_count`, `pr_numbers`, `area_tags`, `severity_max`, `is_oracle`. Also bind the top-level `unclassified` field (an object or `null`, see below). The tally already drops classes a promoted rule covers and classes a decline suppresses (those move to `team_declined`), so every entry in `candidates` is an open candidate. Coverage detection is class-level and scope-blind in v1: a promoted rule suppresses its `finding_class` regardless of the rule's `paths:` glob, because coverage keys only on the provenance marker's `finding_class`, not on scope. `codify-tally` is network-dependent and non-fatal: it always exits 0, and the emitted `gh_ok` boolean separates a real all-clear from a window it did not fully read. Branch on the result:
+Bind to these fields per candidate: `finding_class`, `distinct_pr_count`, `pr_numbers`, `area_tags`, `severity_max`, `is_oracle`. Also bind the top-level `unclassified` field (an object or `null`, see below). The tally already drops classes a promoted rule covers and classes a decline suppresses (those move to `team_declined`), so every entry in `candidates` is an open candidate. Coverage detection is scope-blind in v1: a promoted rule suppresses its class by the provenance marker's `finding_class` alone, whatever the rule's `paths:` glob. `codify-tally` is network-dependent and non-fatal: it always exits 0, and the emitted `gh_ok` boolean separates a real all-clear from a window it did not fully read. Branch on the result:
 
 - **`gh_ok` is `false`**: the merged-PR window could not be read (a `gh`/network outage), which is NOT an all-clear. Report "could not read the merged-PR window; this is not an all-clear, re-run when `gh` is available" and stop, never claim no findings. (Run ends here; see `## Cost record (run end)`.)
 - **`gh_ok` is `true`, `candidate_count` is `0`, `unclassified` is `null`, `team_declined` is empty**: report "no recurring findings crossed the threshold in the last 90 days". Before stopping, run the combined record-and-clear block from `## Record the review (end of run)` as one Bash call: shell variables do not persist across separate calls, so the record and the clear must run together. On a non-zero `record_status`, report it the way that section says (quote the structured error code); either way this stop does not proceed to Publish. (Run ends here; see `## Cost record (run end)`.)
@@ -140,11 +140,11 @@ A recurring finding proves the problem is real, the cost of NOT acting. It does 
 
 Prose is the weakest form on this axis: it advises rather than enforces, a capable agent may already honor it or may rationalize past it, and it costs context on every matching task. A deterministic check enforces. So the efficacy lens reinforces Axis 2: when the pattern is mechanizable, prefer the check.
 
-The evidence bar is deliberately low, a couple of before/after task replays or a single reproduction of the agent ignoring vs following the guidance, never a benchmark. If the recommended form is prose and you cannot name even that cheap evidence (because it restates a principle a strong agent already honors, or the anti-pattern is judgment-laden and easy to talk past), say so in the rationale and make the recommended action **defer** (a snooze until the class rises materially or the tally changes) or **decline**, whichever the evidence supports. It stays a recommendation: nothing is declined or deferred until the human answers, and accepting the plan is that answer. The lens sharpens the recommendation and the rationale, nothing more.
+The evidence bar is deliberately low, a couple of before/after task replays or a single reproduction of the agent ignoring vs following the guidance, never a benchmark. If the recommended form is prose and you cannot name even that cheap evidence (because it restates a principle a strong agent already honors, or the anti-pattern is judgment-laden and easy to talk past), say so in the rationale and make the recommended action **defer** (a snooze until the class rises materially or the tally changes) or **decline**, whichever the evidence supports. It stays a recommendation: nothing is declined or deferred until the human answers, and accepting the plan is that answer.
 
 ### Explain each item in plain language
 
-The human gate is only worth its cost if the human can judge what they are approving. A class slug, a PR list, and a rationale in this reference's own vocabulary (axis, oracle, efficacy lens, form, marker) are not judgeable by someone who did not write them. So every candidate, and the unclassified signal, is explained in plain terms first, and the taxonomy comes second. Every candidate in the review uses this rendering.
+The human gate is only worth its cost if the human can judge what they are approving. A class slug, a PR list, and a rationale in this reference's own vocabulary (axis, oracle, efficacy lens, form, marker) are not judgeable by someone who did not write them. So explain every candidate, and the unclassified signal, in plain terms first, with the taxonomy second.
 
 Per item, lead with:
 
@@ -183,7 +183,7 @@ On **Stop without changes**, apply nothing, write no decline file, skip the uncl
 
 Once every candidate has a disposition, from the plan answer or a per-row answer, apply each one through `## Per-form action handling` below, in table order.
 
-Accepting a recommended decline or defer is a decision, the same as choosing it row by row. The two persisting actions differ: `decline` writes a committed decline file, evidence-gated and shared with the team once its PR merges; `defer` persists nothing of its own, but the review snapshot a completed review writes still snoozes it until the class rises materially or the tally's counting changes, the same trigger rule that governs every other candidate; it still appears in the next review.
+Accepting a recommended decline or defer is a decision, the same as choosing it row by row. `decline` writes a committed decline file, evidence-gated and shared with the team once its PR merges. `defer` persists nothing of its own: the review snapshot a completed review writes snoozes it until the class rises materially or the tally's counting changes, the trigger rule every candidate shares, and it still appears in the next review.
 
 `redirect` means the engineer overrides the form choice (e.g. "make it a prose rule even though you recommended a skill"). Honor the override and run that form's action handling. Axis-2 guardrails win over a redirect, though: a redirect cannot force a prose rule for an oracle class, and a redirect toward an enforcement-edit cannot manufacture one where no existing check or quality-gate step exists.
 
@@ -195,7 +195,7 @@ Under **Change some**, the human may also pick team-declined rows. A picked row'
 
 ## Per-form action handling
 
-**Isolate before the first working-tree write**, once per run: before the first approve handler that writes a file (new prose rule, edit existing prose rule, enforcement edit), the first decline file, or the unclassified suppression file, so every change lands on this run's own branch and never on whatever branch the checkout holds. A decline file and the suppression file are working-tree writes, so a run that declines or records the suppression isolates exactly as an approval run does. Mint the name and carry it as a literal, `<CODIFY_BRANCH>`, into every later call, since shell variables do not persist between calls:
+**Isolate before the first working-tree write**, once per run: before the first approve handler that writes a file (new prose rule, edit existing prose rule, enforcement edit), the first decline file, or the unclassified suppression file, so every change lands on this run's own branch and never on whatever branch the main checkout holds. A decline file and the suppression file are working-tree writes, so a run that declines or records the suppression isolates exactly as an approval run does. Mint the name and carry it as a literal, `<CODIFY_BRANCH>`, into every later call, since shell variables do not persist between calls:
 
 ```bash
 bash .gaia/scripts/branch-name-lib.sh name codify
@@ -211,7 +211,7 @@ After writing, tell the engineer the rule is in the working tree. Do not commit 
 
 ### approve, edit existing prose rule
 
-Use this handler, not the new-file path above, when Axis 1 recommended EDITING an existing rule rather than creating one. The new-file template drafts a fresh file; an edit appends to the file Axis 1 named. Reach the new-file path only for a genuinely new rule.
+Use this handler when Axis 1 recommended EDITING an existing rule: it appends to the file Axis 1 named. Use the new-file path above, which drafts a fresh file, only for a genuinely new rule.
 
 - **Append the new guidance to the existing rule file** Axis 1 named, under the most relevant existing `## …` section or a new `## …` heading in that same file. Body prose is present tense and follows `.claude/rules/wiki-style.md`.
 - **Append a provenance marker for the newly-approved `finding_class`**, adjacent to the appended guidance: the verbatim marker (see the frozen marker below) with `<class>` set to that class. The file's existing marker names the class the rule was first promoted from, and the tally drops a class only when a marker for that exact class appears anywhere in the file, so this second marker is required: it drops the candidate on the next tally. It need not be the first line after the frontmatter.
@@ -230,7 +230,7 @@ Produce ONLY a skill scaffold; activate nothing and write no `.claude/rules/` fi
 
 Make the existing deterministic check blocking or add it to the quality gate. This is an edit to existing enforcement wiring (the tool's rule file, the quality gate doc, or the CI workflow), not a new prose rule. Land the edit in the working tree; the end-of-run publish step commits and PRs it (`## Publish the run's changes (end of run)`).
 
-**No provenance marker (deterministic-check / skill / enforcement-edit forms).** These three approve handlers author no `.claude/rules/` marker. The completed review snapshots the class the way it snapshots every other candidate, so the nudge returns only on a trigger (the class rises materially, or the tally's counting changes). A promoted-rule coverage marker does not silence it the way it silences a prose approval; the review snapshot governs it on the same terms as decline and defer.
+**No provenance marker (deterministic-check / skill / enforcement-edit forms).** These three approve handlers author no `.claude/rules/` marker. The completed review's snapshot governs the class as it does every other candidate, decline and defer included: the nudge returns only on a trigger (the class rises materially, or the tally's counting changes). No coverage marker silences it the way a prose approval's marker does.
 
 ### decline
 
@@ -250,7 +250,7 @@ Under the default worktree isolation the main checkout stays on the default bran
 
 ### defer
 
-Persist nothing of its own: do not write a decline file, do not draft a file. The review snapshot a completed review writes still snoozes the candidate on the same trigger rule as any other, until the class rises materially or the tally's counting changes. It never hides the candidate from the next review; it only silences the statusline nudge until a trigger fires.
+Persist nothing: write no decline file and draft no file. The review snapshot a completed review writes silences only the statusline nudge, on the same trigger rule as any other candidate, until the class rises materially or the tally's counting changes. The candidate still appears in the next review.
 
 ## The prose-rule template (fill in, then write)
 
@@ -401,7 +401,7 @@ bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
 
 **Run the audit, on every path.** Read `wiki/concepts/PR Merge Workflow.md` and run its `#### Before the first audit: verify your own work` checks, then decide per its `## Run the audit` whether the PR needs the audit. A promoted rule or enforcement wiring is always in audit scope. When `bash .gaia/scripts/resolve-audit-members.sh` prints no label and every changed path is under `.gaia/codify-declines/`, the diff is out of audit scope: run no pre-audit verification and no audit; the merge hook's out-of-scope bypass clears it and posts the status, and the check watch and merge question below apply unchanged. When it prints a label, run the audit per its `## Run the audit` before the merge question below; with a person present a park asks that page's parked question (`#### Run it`), and otherwise it stops the run with the PR open.
 
-**Watch the checks.** Read the whole `gh pr checks <N>` output once per look, as a bounded series of single calls, until no required check is pending. Single reads rather than a shell loop: `.claude/hooks/block-handrolled-pr-poll.sh` denies a loop naming `gh pr checks` that reads no `mergeable`, and the merge wait it offers instead is the wrong instrument here: it has no arm that fires on the required checks merely going green, so on that path it can only spend its bound. A failing check is a named-failure stop: read its log, report which check failed and why, and stop with the PR open. A window that closes with checks still pending is not a failure: go on to the merge question, and `--auto` queues the merge behind them.
+**Watch the checks.** Read the whole `gh pr checks <N>` output once per look, as a bounded series of single calls, until no required check is pending. Single reads rather than a shell loop: `.claude/hooks/block-handrolled-pr-poll.sh` denies a loop naming `gh pr checks` that reads no `mergeable`, and the merge wait it offers instead has no arm that fires when the required checks go green, so here it would only run out its bound. A failing check is a named-failure stop: read its log, report which check failed and why, and stop with the PR open. A window that closes with checks still pending is not a failure: go on to the merge question, and `--auto` queues the merge behind them.
 
 **Ask the merge question** via `AskUserQuestion`, after the audit has cleared (or the diff was out of audit scope) and the check watch ended without a failing check. A candidate the human deferred is no reason to withhold the merge: the PR carries what they approved and declined.
 
@@ -437,4 +437,4 @@ Apply the shared record recipe in `.claude/skills/gaia/references/cost-record.md
 
 - Never `git add`, `git commit`, or `git push` while dispositions are collected and applied. The single end-of-run publish step (`## Publish the run's changes (end of run)`) is the only writer to git, and it merges only on the human's answer to its merge prompt, never automatically.
 - This loop keys only on `finding_class` recurrence from the PR window.
-- The `unclassified` signal is never a draftable candidate and is never auto-drafted: it carries no approve/decline/defer/redirect action and authors no artifact. It carries a suppression instead, on the terms `## Unclassified recurrence signal (seed-a-class-or-investigate)` states. Seeding provably cannot shrink the cluster it answers. The review snapshot spares the developer the nudge on the same trigger terms as every other candidate; the suppression removes the unclassified section from a review until the signal rises materially, so a review that has already seen it is not asked to re-litigate an unchanged cluster.
+- The `unclassified` signal is never a draftable candidate and is never auto-drafted: it carries no approve/decline/defer/redirect action and authors no artifact. It carries a suppression instead, on the terms `## Unclassified recurrence signal (seed-a-class-or-investigate)` states. The review snapshot spares the developer the nudge on the same trigger terms as every other candidate; the suppression removes the unclassified section from a review until the signal rises materially, so a review that has already seen it is not asked to re-litigate an unchanged cluster.

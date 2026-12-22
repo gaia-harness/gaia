@@ -34,7 +34,7 @@ The pipeline:
 - `apps/web/app/hooks/use-theme.ts`: tracks OS `prefers-color-scheme` via `useSyncExternalStore` (`useSystemTheme`), derives the optimistic theme from pending `useFetchers()` (`useOptimisticThemeMode`), and resolves the effective theme (`useOptionalTheme`) from optimistic value, then the loader cookie preference, then OS
 - `apps/web/app/routes/resources.theme-switch.tsx`: action + `ThemeFormSchema` only
 - `apps/web/app/components/theme-switch/index.tsx`: the `ThemeSwitch` UI
-- The `.dark` token block in `theme.css`, selected through `@custom-variant dark` in `tailwind.css`
+- The `.dark` token block in `theme.css`, selected by the `.dark` class, and `@custom-variant dark` in `tailwind.css`, which drives the `dark:` utilities
 - Storybook's `@vueless/storybook-dark-mode` addon (unchanged)
 
 For the current Tailwind plugin inventory, read `apps/web/package.json`.

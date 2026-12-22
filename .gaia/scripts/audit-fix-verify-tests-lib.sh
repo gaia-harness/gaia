@@ -6,9 +6,9 @@
 # directory, so a pinned copy sources the pinned library. That script's header
 # states what the check judges, what it exempts and what it misses.
 #
-# Reads the caller's ROOT, TEMPORARY_DIRECTORY, DISPOSITIONS_FILE and
-# WRITER_SNAPSHOT (command_writer_check sets TEMPORARY_DIRECTORY and
-# ERRORS_FILE itself), and calls die_usage of audit-fix-verify.sh, add_error and
+# Reads the caller's ROOT, TEMPORARY_DIRECTORY, DISPOSITIONS_FILE,
+# WRITER_SNAPSHOT and MAY_REPLACE_IN_STORIES (command_writer_check sets
+# TEMPORARY_DIRECTORY and ERRORS_FILE itself), and calls die_usage of audit-fix-verify.sh, add_error and
 # has_errors of audit-fix-verify-check-lib.sh and _git and _working_tree_id of
 # audit-fix-verify-state-lib.sh.
 
@@ -16,9 +16,12 @@
 
 TEST_PATH_PATTERN='(\.(test|spec)\.[cm]?[jt]sx?$|\.stories\.[jt]sx?$|\.bats$|(^|/)(tests?|route-tests|__tests__|e2e)/)'
 
+# The lines that declare a script test: Vitest, Playwright and Storybook play.
+DECLARATION_PATTERN='(^|[^A-Za-z0-9_])((it|test|describe)(\.(each|for|only|skip))?[[:space:]]*[(`]|play[[:space:]]*:)'
+
 # expect and assert calls, test declarations (Vitest, Playwright, Storybook play,
 # bats) and bats bracket tests. Other assertion spellings are not seen.
-ASSERTION_PATTERN='((^|[^A-Za-z0-9_])(expect(\.[A-Za-z]+)*[[:space:]]*\(|assert[A-Za-z.]*[[:space:]]*\(|(it|test|describe)(\.(each|for|only|skip))?[[:space:]]*[(`])|@test[[:space:]]|(^|[^A-Za-z0-9_])assert_[a-z_]+|(^|[[:space:]])\[\[?[[:space:]].*[[:space:]]\]\]?[[:space:]]*($|\|\||&&|;)|(^|[^A-Za-z0-9_])play[[:space:]]*:)'
+ASSERTION_PATTERN="($DECLARATION_PATTERN|"'(^|[^A-Za-z0-9_])(expect(\.[A-Za-z]+)*[[:space:]]*\(|assert[A-Za-z.]*[[:space:]]*\()|@test[[:space:]]|(^|[^A-Za-z0-9_])assert_[a-z_]+|(^|[[:space:]])\[\[?[[:space:]].*[[:space:]]\]\]?[[:space:]]*($|\|\||&&|;))'
 
 # Markers that stop tests running, by the language of the file: a Vitest or
 # Playwright modifier on it, test or describe, and the bats `skip` command where
@@ -70,13 +73,90 @@ add_line_errors() {
   done <"$3"
 }
 
+# The matchers that assert absence, by name: `.not.toBeNull()` asserts presence.
+ABSENCE_PATTERN='\.not\.to(BeInTheDocument|BeVisible|HaveTextContent)[[:space:]]*\(|\)\.toBeNull[[:space:]]*\('
+
+# join_assertions: puts each masked expect statement that wraps on one line, so
+# two assertions never match by the `expect(` they both open with. A line ending
+# in a semicolon always ends the statement: an unbalanced parenthesis, in a regex
+# say, cannot swallow the assertions after it.
+join_assertions() {
+  LC_ALL=C awk '
+    function depth_change(line) { return gsub(/\(/, "", line) - gsub(/\)/, "", line) }
+    function flush() { if (statement != "") print statement; statement = "" }
+    /^(\/\/|\/?\*)/ { if (statement == "" || depth <= 0) { flush(); print }; next }
+    statement != "" && (depth > 0 || /^\./) {
+      statement = statement (statement ~ /,$/ ? " " : "") $0
+      gsub(/, *\)/, ")", statement)
+      depth += depth_change($0)
+      if (/;$/) flush()
+      next
+    }
+    { flush() }
+    /expect(\.[A-Za-z]+)*[[:space:]]*\(/ && !/;$/ { statement = $0; depth = depth_change($0); next }
+    { print }
+    END { flush() }
+  '
+}
+
+# find_story_losses <from> <to> <path>: writes to $TEMPORARY_DIRECTORY/test-lost
+# the assertions a story lost between two trees, whole assertions compared. Each
+# new absence assertion makes up for one lost in the same hunk; a line that
+# declares a test is made up for only by one that declares a test too. Returns
+# non-zero when the two versions cannot be compared.
+find_story_losses() {
+  local side tree
+  for side in before after; do
+    tree="$1"
+    [ "$side" = before ] || tree="$2"
+    _git cat-file blob "$tree:$3" >"$TEMPORARY_DIRECTORY/story" || return 1
+    mask_literals <"$TEMPORARY_DIRECTORY/story" >"$TEMPORARY_DIRECTORY/story-masked" || return 1
+    join_assertions <"$TEMPORARY_DIRECTORY/story-masked" >"$TEMPORARY_DIRECTORY/story-$side" || return 1
+  done
+  diff -U0 "$TEMPORARY_DIRECTORY/story-before" "$TEMPORARY_DIRECTORY/story-after" >"$TEMPORARY_DIRECTORY/story-diff"
+  [ "$?" -le 1 ] || return 1
+  ABSENCE="$ABSENCE_PATTERN" ASSERTION="$ASSERTION_PATTERN" DECLARATION="$DECLARATION_PATTERN" LC_ALL=C awk '
+    function kind(i) { return hunk[i] (text[i] ~ ENVIRON["DECLARATION"] ? " declaration" : " assertion") }
+    # expect.objectContaining( and its like are arguments, not assertions.
+    function holds_one_expect(line) { return gsub(/expect(\.(soft|poll|element))?[[:space:]]*\(/, "", line) == 1 }
+    /^@@/ { hunks++; next }
+    !hunks || !/^[-+]/ { next }
+    {
+      count++
+      hunk[count] = hunks
+      sign[count] = substr($0, 1, 1)
+      text[count] = substr($0, 2)
+      net[text[count]] += sign[count] == "+" ? 1 : -1
+    }
+    END {
+      for (i = 1; i <= count; i++)
+        if (sign[i] == "+" && net[text[i]] > 0 && text[i] ~ ENVIRON["ABSENCE"] && holds_one_expect(text[i]) && text[i] !~ /^(\/\/|\/?\*)/) {
+          net[text[i]]--
+          credit[kind(i)]++
+        }
+      for (i = 1; i <= count; i++)
+        if (sign[i] == "-" && net[text[i]] < 0 && holds_one_expect(text[i]) && credit[kind(i)] > 0) {
+          net[text[i]]++
+          credit[kind(i)]--
+        }
+      for (i = 1; i <= count; i++)
+        if (sign[i] == "-" && net[text[i]] < 0 && text[i] ~ ENVIRON["ASSERTION"]) {
+          net[text[i]]++
+          print text[i]
+        }
+    }
+  ' "$TEMPORARY_DIRECTORY/story-diff" >"$TEMPORARY_DIRECTORY/test-lost"
+}
+
 # refuse_lost_tests <from> <to> <named-text-file> <exempt-paths-file>: compares
 # two trees and adds a test-deleted, assertion-removed or test-disabled error for
 # each test file that earned one. A test file <named-text-file> names (see
 # names_test_file), or whose path is a line of <exempt-paths-file>, is not judged.
 # A removed line counts when its masked text is not added back in the same file,
 # and an added marker line when its masked text was not removed from it, each
-# compared as a multiset: one line makes up for one line, never more.
+# compared as a multiset: one line makes up for one line, never more. With
+# MAY_REPLACE_IN_STORIES set, find_story_losses finds a changed story's removed
+# assertions instead.
 refuse_lost_tests() {
   local from="$1" to="$2" named_file="$3" exempt_file="$4"
   local status file_path disable_pattern
@@ -92,7 +172,7 @@ refuse_lost_tests() {
       add_error test-deleted "$file_path"
       continue
     fi
-    _git diff --no-ext-diff --no-textconv --no-renames --no-color --text -U0 "$from" "$to" -- ":(literal)$file_path" \
+    _git diff --no-ext-diff --no-textconv --no-renames --no-color --text -U0 --inter-hunk-context=0 "$from" "$to" -- ":(literal)$file_path" \
       >"$TEMPORARY_DIRECTORY/test-diff" || {
       add_error bad-input "cannot diff the test file $file_path"
       continue
@@ -107,6 +187,13 @@ refuse_lost_tests() {
     LC_ALL=C grep -E -- "$ASSERTION_PATTERN" "$TEMPORARY_DIRECTORY/removed-lines" |
       mask_literals | LC_ALL=C sort >"$TEMPORARY_DIRECTORY/test-removed"
     LC_ALL=C comm -23 "$TEMPORARY_DIRECTORY/test-removed" "$TEMPORARY_DIRECTORY/test-added" >"$TEMPORARY_DIRECTORY/test-lost"
+    if [ -n "$MAY_REPLACE_IN_STORIES" ] && [ "$status" != A ]; then
+      case "$file_path" in
+        *.stories.[jt]s | *.stories.[jt]sx)
+          find_story_losses "$from" "$to" "$file_path" || add_error bad-input "cannot compare the assertions of $file_path"
+          ;;
+      esac
+    fi
     add_line_errors assertion-removed "$file_path" "$TEMPORARY_DIRECTORY/test-lost"
     # A new file disables no test that ran before.
     [ "$status" != A ] || continue
@@ -141,11 +228,11 @@ check_test_deletions() {
   refuse_lost_tests HEAD "$working_tree" "$TEMPORARY_DIRECTORY/named" "$TEMPORARY_DIRECTORY/extra"
 }
 
-# `check --writer-snapshot <tree>`: judges only what changed between that tree
-# and the working content, with no name and no path exempt.
+# `check --writer-snapshot <tree>` and its sibling form: judges only what
+# changed between that tree and the working content, with no name and no path exempt.
 command_writer_check() {
   local working_tree
-  [ -n "$ROOT" ] || die_usage 'check --writer-snapshot needs --root'
+  [ -n "$ROOT" ] || die_usage 'check --writer-snapshot or --writer-sibling-snapshot needs --root'
   TEMPORARY_DIRECTORY="$(mktemp -d "${TMPDIR:-/tmp}/audit-fix-verify-writer.XXXXXX")" || exit 1
   ERRORS_FILE="$TEMPORARY_DIRECTORY/errs"
   : >"$ERRORS_FILE"

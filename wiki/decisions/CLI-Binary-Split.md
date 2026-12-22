@@ -45,7 +45,7 @@ The `/gaia-release` command invokes `.gaia/cli/gaia-maintainer release <subcomma
 
 ## GAIA-internal code placement rule
 
-GAIA-internal functionality that does not need to live in a specific folder for an external integration should live under `.gaia/`. The folders `.claude/` and `apps/web/app/` exist at the root because Claude Code and the React Router build require those exact locations. Everything else GAIA-owned (scripts, manifest, templates, statusline, cache, and the CLI binaries and source) belongs under `.gaia/`; the npm `bin` field points at `.gaia/cli/gaia`, so even the CLI binary lives under `.gaia/`.
+GAIA-internal functionality (scripts, manifest, templates, statusline, cache, and the CLI binaries and source) belongs under `.gaia/` unless an external integration requires a specific folder. `.claude/` sits at the root, and `app/` at the root of `apps/web/`, because Claude Code and the React Router build look for them there. The npm `bin` field points at `.gaia/cli/gaia`.
 
 **Why:** The adopter's repo root is precious surface: every top-level folder competes with the adopter's own code for attention. Keeping GAIA-internal tooling under `.gaia/` makes the boundary between "GAIA scaffolding" and "your app" obvious, simplifies `/update-gaia` semantics (one tree to manage), and matches the principle already applied to `.gaia/scripts/`, `.gaia/statusline/`, and `.gaia/templates/`.
 

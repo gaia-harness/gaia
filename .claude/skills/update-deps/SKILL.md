@@ -32,7 +32,7 @@ Decide the run mode in this order. The first matching mode wins.
    ```bash
    git worktree list --porcelain
    ```
-   When any record holds a `refs/heads/deps/` branch, or a `refs/heads/worktree-deps+` branch (a run interrupted between creating the worktree and renaming its branch), stop before discovery and create nothing. Report its path and branch with two next steps: re-run `/update-deps` inside it, which continues there; or remove it with the removal commands in the worktree notice (`references/worktree.md`, `## The worktree notice`).
+   When any record holds a `refs/heads/deps/` branch, or a `refs/heads/worktree-deps+` branch (a run interrupted between creating the worktree and renaming its branch), stop before discovery and create nothing. Report its path and branch with two next steps: re-run `/update-deps` inside it, which continues there when its branch starts `deps/` (the worktree check refuses a `worktree-deps+` one); or remove it with the removal commands in the worktree notice (`references/worktree.md`, `## The worktree notice`).
 
    Then, still before discovery, run the pull gate:
 
@@ -55,10 +55,10 @@ Parse the arguments before any other work. `--security` together with `--scope` 
 | -------------------------------------- | ------------------------------------------------- | --------------------------- | ----------------------------- | --------------------------- | -------------- | -------------------------------------------------------- | ---------------- | --------------------- |
 | Interactive, no flag                   | yes, Security section first                       | yes                         | yes                           | yes (default)               | applies        | keys retained in Phase 0 plus every security override    | ask per advisory | yes                   |
 | Interactive `--security`               | Security section plus the chain-head bumps needed | no                          | only those chain-head bumps   | no                          | applies        | only if a security override landed, those overrides only | ask per advisory | yes                   |
-| `--scope <group>`                      | no                                                | no                          | the group                     | no                          | report-only    | unchanged                                                | no               | yes (enrichment only) |
+| `--scope <group>`                      | no                                                | no                          | the group                     | no                          | report-only    | no key in scope                                          | no               | yes (enrichment only) |
 | `--security --scope`                   | refused, naming both flags                        |                             |                               |                             |                |                                                          |                  |                       |
 
-**Report-only.** Under `--scope <group>`, which skips the preview, the security phase is report-only: every advisory is listed still open with `report-only run`, and the security phase adds, edits, and removes no `overrides:` key and applies no advisory-driven bump. The existing Phase 6 override audit is unchanged in that run and may still prune an obsolete key exactly as it does today, so report-only is a property of the security phase, not a promise that the whole run leaves the `overrides:` map untouched.
+**Report-only.** Under `--scope <group>`, which skips the preview, the security phase is report-only: every advisory is listed still open with `report-only run`, and the security phase adds, edits, and removes no `overrides:` key and applies no advisory-driven bump. Phase 6 has no key in scope in that run, since Phase 0 is skipped and the security phase lands no override, so it prunes nothing.
 
 **`--security`** runs Phase 1 (preview), the Wave A/B agents only for the chain-head bumps an accepted advisory needs, the security phase, Phase 6 only when the security phase landed an override, Phase 7, and Phase 8. It runs neither Phase 0 nor Phase 5b, and leaves every other outdated package untouched.
 
@@ -476,7 +476,7 @@ The orchestrating session commits, pushes, and, on a worktree run (one that crea
 
 ## Cost record (run end)
 
-Every path that ends the run appends exactly one cost record immediately before its final printed line. Every run-ending path records here:
+Every path that ends the run appends exactly one cost record immediately before its final printed line:
 
 - `## Flags and run modes`, the `--security` and `--scope` refusal.
 - `## Pre-flight: Branch check`, the stop on an update worktree a run left behind, and a pull gate that ends the run.

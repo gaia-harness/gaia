@@ -15,7 +15,7 @@ The app uses plain React Context+Provider for global state; no Redux, Zustand, e
 
 ## Template ships with no slices
 
-The template ships with **no global state slices**; `<State>` is a passthrough. It exists as the established hook point so consumers can register their own providers (auth, feature flags, etc.) without touching `root.tsx`.
+`<State>` ships as a passthrough with **no global state slices**. It is the hook point where consumers register their own providers (auth, feature flags, etc.) without touching `root.tsx`.
 
 When TanStack Query is on (`gaia init configure-data-layer --query true`), `<State>` wraps its children in `QueryProvider` (`query-provider.tsx` in `apps/web/app/state/`, written by that command), which obtains the QueryClient once per render tree. That provider is server data, not a state slice; see [[Data Loading]].
 
@@ -24,15 +24,13 @@ When TanStack Query is on (`gaia init configure-data-layer --query true`), `<Sta
 
 ## Canonical pattern
 
-Every state slice in `apps/web/app/state/` follows one of two variants; full implementations are in the `state-pattern` rule (`apps/web/.claude/rules/state-pattern.md`).
+Every state slice in `apps/web/app/state/` follows one of two variants; full implementations are in the `state-pattern` rule (`apps/web/.claude/rules/state-pattern.md`, Two Variants).
 
 **Read-only** (value from SSR loader, components only read):
 Context holds `Maybe<T>`; hook asserts non-null and returns `T`. Optional `useMaybeX()` variant returns `Maybe<T>` without throwing.
 
 **Editable** (client-side mutation needed):
 Context holds `[value, setter]` tuple (same shape as `useState`); an empty function is the default setter.
-
-See `apps/web/.claude/rules/state-pattern.md` (Two Variants).
 
 ## Naming conventions
 

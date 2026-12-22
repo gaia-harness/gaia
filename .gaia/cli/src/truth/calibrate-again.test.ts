@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
-import {existsSync, readFileSync, writeFileSync} from 'node:fs';
+import {existsSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
 import {
   answerFile,
   calibrate,
@@ -174,6 +174,23 @@ describe("a second check of today's main", () => {
     expect(early.calls).toHaveLength(0);
 
     await expect(calibrate(openWorld(), 'calibrate --cap 99')).resolves.toBe(0);
+
+    const late = openWorld();
+
+    await expect(calibrate(late, `calibrate --answers ${stale}`)).resolves.toBe(
+      2
+    );
+    expect(late.calls).toHaveLength(0);
+    expect(existsSync(calibrationPath('marks.json'))).toBe(false);
+  });
+
+  test('takes no answers to a check whose folder was renamed, on the same commit', async () => {
+    await calibrate(openWorld());
+
+    const stale = answerFile(idsOnPage().map((id) => `${id} keep`));
+
+    renameSync(calibrationPath(), `${calibrationPath()}-old`);
+    await expect(calibrate(openWorld())).resolves.toBe(0);
 
     const late = openWorld();
 

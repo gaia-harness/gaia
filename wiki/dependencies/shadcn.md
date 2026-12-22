@@ -19,7 +19,7 @@ The component layer GAIA vendors into `apps/web/app/components/ui/`. The decisio
 ## Runtime packages
 
 - `@base-ui/react`: the unstyled primitives the ui components wrap (button, checkbox, radio group, and so on). Components accept a `render` prop to change the rendered element.
-- `class-variance-authority`: `cva` variant tables inside vendored files and in kept GAIA components that expose variants.
+- `class-variance-authority`: `cva` variant tables inside vendored files.
 - `tw-animate-css`: animation utilities the vendored classes use, imported in `apps/web/app/styles/tailwind.css`.
 - [[lucide-react]]: the icon set.
 - `cn`: class composition and conflict merging; vendored files import it from this package.
