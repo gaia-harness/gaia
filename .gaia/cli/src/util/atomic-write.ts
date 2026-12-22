@@ -36,13 +36,13 @@ const setModeWhereAllowed = (fd: number, mode: number): void => {
 const writeDurably = (
   file: string,
   data: Buffer | string,
-  {isReplacing, mode}: {isReplacing: boolean; mode: number}
+  {keptMode, mode}: {keptMode: number | undefined; mode: number}
 ): void => {
-  const fd = openSync(file, 'w', mode);
+  const fd = openSync(file, 'w', keptMode ?? mode);
 
   try {
     // Set on the open file: the umask cuts a mode passed to `openSync`.
-    if (isReplacing) setModeWhereAllowed(fd, mode);
+    if (keptMode !== undefined) setModeWhereAllowed(fd, keptMode);
 
     writeFileSync(fd, data);
     fsyncSync(fd);
@@ -51,7 +51,7 @@ const writeDurably = (
   }
 };
 
-/** Writes `filePath` whole. Without a `mode`, a replaced file keeps its own and a new one gets 0o644. */
+/** Writes `filePath` whole. Without a `mode`, a replaced file keeps its own where chmod is allowed, and a new one gets 0o644. */
 export const atomicWriteFileSync = (
   filePath: string,
   data: Buffer | string,
@@ -65,11 +65,8 @@ export const atomicWriteFileSync = (
 
   try {
     writeDurably(tmp, data, {
-      isReplacing: replaced !== undefined,
-      mode:
-        replaced === undefined ?
-          (options?.mode ?? 0o644)
-        : replaced.mode % 0o1000,
+      keptMode: replaced && replaced.mode % 0o1000,
+      mode: options?.mode ?? 0o644,
     });
     renameSync(tmp, filePath);
   } catch (error) {

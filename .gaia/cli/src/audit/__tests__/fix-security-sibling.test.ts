@@ -34,7 +34,13 @@ const dispatchFor = async (
   const world = newWorld();
   const effects = worldEffects(world);
 
-  for (const file of [ROUTE_TEST, SERVER_ROUTE_TEST, COMPONENT_TEST, STORY]) {
+  for (const file of [
+    ROUTE_TEST,
+    SERVER_ROUTE_TEST,
+    COMPONENT_TEST,
+    NO_REQUEST_SPEC,
+    STORY,
+  ]) {
     effects.files.set(`/tree/${file}`, `test('${TITLE}', () => {});\n`);
   }
 
@@ -44,10 +50,6 @@ const dispatchFor = async (
   effects.files.set(
     `/tree/${PAGE_SPEC}`,
     `${request}test('shows it', async ({page}) => {\n  await page.goto('/x');\n});\n`
-  );
-  effects.files.set(
-    `/tree/${NO_REQUEST_SPEC}`,
-    `test('${TITLE}', () => {});\n`
   );
 
   effects.files.set('/elsewhere/x.test.ts', `test('${TITLE}', () => {});\n`);
@@ -75,7 +77,7 @@ const dispatchFor = async (
 test.each([
   ['a route test', ROUTE_TEST, ROUTE_TEST],
   ['an absolute path', `/tree/${ROUTE_TEST}`, ROUTE_TEST],
-  ['a server test outside a route', SERVER_ROUTE_TEST, SERVER_ROUTE_TEST],
+  ['a route test outside route-tests', SERVER_ROUTE_TEST, SERVER_ROUTE_TEST],
   ['a spec that only sends requests', REQUEST_SPEC, REQUEST_SPEC],
 ])(
   'a forgery behavior carries the sibling test the fixer named: %s',

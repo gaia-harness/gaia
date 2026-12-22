@@ -7169,10 +7169,10 @@ var setModeWhereAllowed = (fd, mode) => {
   } catch {
   }
 };
-var writeDurably = (file2, data, { isReplacing, mode }) => {
-  const fd = openSync(file2, "w", mode);
+var writeDurably = (file2, data, { keptMode, mode }) => {
+  const fd = openSync(file2, "w", keptMode ?? mode);
   try {
-    if (isReplacing) setModeWhereAllowed(fd, mode);
+    if (keptMode !== void 0) setModeWhereAllowed(fd, keptMode);
     writeFileSync(fd, data);
     fsyncSync(fd);
   } finally {
@@ -7184,8 +7184,8 @@ var atomicWriteFileSync = (filePath, data, options) => {
   const replaced = options?.mode === void 0 ? statSync2(filePath, { throwIfNoEntry: false }) : void 0;
   try {
     writeDurably(tmp, data, {
-      isReplacing: replaced !== void 0,
-      mode: replaced === void 0 ? options?.mode ?? 420 : replaced.mode % 512
+      keptMode: replaced && replaced.mode % 512,
+      mode: options?.mode ?? 420
     });
     renameSync(tmp, filePath);
   } catch (error62) {
@@ -34783,7 +34783,7 @@ var isRequestTest = (file2, text) => {
 };
 var siblingLine = ({ context }, { behavior, kind, sibling }) => {
   if (kind !== "forgery") return "";
-  if (sibling !== void 0 && sibling.title !== "") {
+  if (sibling?.title) {
     const file2 = spelled(context, sibling.file);
     const text = context.effects.readFile(path44.join(context.root, file2)) ?? "";
     if (text.includes(sibling.title) && isRequestTest(file2, text)) {
@@ -34795,7 +34795,7 @@ Sibling: ${file2} \u203A ${sibling.title}`;
     behavior,
     kind: "writer-no-sibling",
     reason: sibling === void 0 ? "none named" : "rejected",
-    ...sibling !== void 0 && { sibling }
+    sibling
   });
   return "";
 };

@@ -99,10 +99,10 @@ var setModeWhereAllowed = (fd, mode) => {
   } catch {
   }
 };
-var writeDurably = (file2, data, { isReplacing, mode }) => {
-  const fd = openSync(file2, "w", mode);
+var writeDurably = (file2, data, { keptMode, mode }) => {
+  const fd = openSync(file2, "w", keptMode ?? mode);
   try {
-    if (isReplacing) setModeWhereAllowed(fd, mode);
+    if (keptMode !== void 0) setModeWhereAllowed(fd, keptMode);
     writeFileSync(fd, data);
     fsyncSync(fd);
   } finally {
@@ -114,8 +114,8 @@ var atomicWriteFileSync = (filePath, data, options) => {
   const replaced = options?.mode === void 0 ? statSync(filePath, { throwIfNoEntry: false }) : void 0;
   try {
     writeDurably(tmp, data, {
-      isReplacing: replaced !== void 0,
-      mode: replaced === void 0 ? options?.mode ?? 420 : replaced.mode % 512
+      keptMode: replaced && replaced.mode % 512,
+      mode: options?.mode ?? 420
     });
     renameSync(tmp, filePath);
   } catch (error62) {

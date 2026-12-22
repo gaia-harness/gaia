@@ -41,7 +41,7 @@ export const siblingLine = (
 ): string => {
   if (kind !== 'forgery') return '';
 
-  if (sibling !== undefined && sibling.title !== '') {
+  if (sibling?.title) {
     const file = spelled(context, sibling.file);
     const text = context.effects.readFile(path.join(context.root, file)) ?? '';
 
@@ -54,7 +54,7 @@ export const siblingLine = (
     behavior,
     kind: 'writer-no-sibling',
     reason: sibling === undefined ? 'none named' : 'rejected',
-    ...(sibling !== undefined && {sibling}),
+    sibling,
   });
 
   return '';
