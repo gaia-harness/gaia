@@ -91,10 +91,10 @@ GAIA maintainers: before recommending an arm for a residual on a harness path, R
 
 ### Promote
 
-One human answer per residual, never batched, collected through an explicit user-question step. It files through `bash .gaia/scripts/file-tech-debt.sh file --finding <finding.json> --outcome-file <outcome.jsonl>` (the recipe in `.claude/skills/file-tech-debt/SKILL.md` section 0 owns the finding JSON, the screen, the probe and the divert) rather than reimplementing filing, and hands it:
+One human answer per residual, never batched, collected through an explicit user-question step. It files through `bash .gaia/scripts/file-tech-debt.sh file --finding <finding.json> --outcome-file <outcome.jsonl>` (the recipe in `.claude/skills/file-tech-debt/SKILL.md` owns the finding JSON, the screen, the probe and the divert) rather than reimplementing filing, and hands it:
 
 - **`finding_class`**: the `class` in the candidate's `raw_key` when `.gaia/cli/gaia finding-class --filing <class>` exits 0 on it, otherwise `holistic/unclassified`. The tally matches the filed issue by path and line, not by class.
-- **`footprint:<class>`** comes from the recipe's own step 6 rubric, applied to the cited line the command has already read. It is a reach grade (`narrow`, `wide`, or `unknown`), never the finding class above.
+- **`footprint:<class>`** comes from the recipe's own rubric, applied to the cited line the command has already read. It is a reach grade (`narrow`, `wide`, or `unknown`), never the finding class above.
 - **`severity:<tier>`** comes from the recipe's own severity vocabulary, chosen from the residual's failure-mode text and its canonical disposition, and it is a judgment asked of the human after the promote answer, not guessed by the command: one more `AskUserQuestion` call asks it (header `Severity`), the tier the failure mode suggests first and marked ` (Recommended)`, any tier past four options named in the question text, together with the `security` read below as a second question (header `Security`) whose options are `Security-class (Recommended)`, the conservative read, and `Not security-class`.
   <!-- gaia:maintainer-only:start -->
 - **`audience:<side>`** comes from the cited path, per the recipe's own adopter/maintainer split. Maintainer repository only; scrubbed from adopter bundles.
@@ -133,7 +133,7 @@ printf '%s\n' "<the reason text>" > .gaia/local/audit/residue-reason-<unique>.tx
   --reason-file .gaia/local/audit/residue-reason-<unique>.txt
 ```
 
-Delete the reason file in a **separate** tool call, for the same reason the filing recipe splits its own cleanup: one `PreToolUse` decision covers a whole Bash invocation, so a denied cleanup would take the write standing beside it. Batch dismissal passes one `--token` per entry in a single call, so one confirmation produces one append.
+Delete the reason file in a **separate** tool call: one `PreToolUse` decision covers a whole Bash invocation, so a denied cleanup would take the write standing beside it. Batch dismissal passes one `--token` per entry in a single call, so one confirmation produces one append.
 
 **Check the exit code before reporting anything.** Exit `0` means the record is written. Any non-zero means nothing was recorded: tell the user the disposition did not persist and why, and do not claim success. The residual re-surfaces on the next tally, which is the honest consequence.
 

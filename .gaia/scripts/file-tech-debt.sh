@@ -126,8 +126,8 @@
 # Dedup choices. The lists are fetched here, with --repo, and handed to
 # debt-dedup.sh through its test seams, which owns the matching rules. An open
 # match (keyed or keyless) is not filed again and is recorded as outcome
-# `matched` with the matched issue's number. A declined-closed match follows the
-# skill's idempotency step the same way: no second filing, outcome `matched`
+# `matched` with the matched issue's number. A declined-closed match goes the
+# same way: no second filing, outcome `matched`
 # with the matched number. A list that cannot be fetched completely, a failed
 # or partial paginated read, is transient (non-security) or a divert
 # (security-class).
