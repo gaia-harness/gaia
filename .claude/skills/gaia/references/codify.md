@@ -410,8 +410,8 @@ bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
 - **options (this exact order):**
   1. `{ label: "Merge", description: "Squash-merge PR #<N> now and clean up the branch." }`
   2. `{ label: "Leave open", description: "Keep the PR open; you merge it after review." }`
-- **Recommended:** mark `Merge` ` (Recommended)`, unless **Fix these first** below moves the recommendation.
-- **Fix these first:** only in an interactive session, when the audit ran and its clean verdict's summary comment holds a row the rule in `wiki/concepts/PR Merge Workflow.md` (**Fix these first**) offers, add `Fix these first`, between `Merge` and `Leave open`, or first when it is Recommended, taking that section's description, recommendation and handling (`Merge` stands for its `Merge it`). After its fix commit and audit run, a clean run returns to **Watch the checks** on the new head and then asks this question again; a parked run asks that page's parked question (`#### Run it`).
+- **Recommended:** mark `Merge` ` (Recommended)`. While a residual waits on a person's decision (`wiki/concepts/PR Merge Workflow.md`, `### 4. Merge`), put `Leave open` first and mark it instead, its description naming that residual. **Fix these first** below can move the recommendation.
+- **Fix these first:** only in an interactive session, when the audit ran and its clean verdict's summary comment holds a row the rule in `wiki/concepts/PR Merge Workflow.md` (**Fix these first**) offers, add `Fix these first`, between `Merge` and `Leave open`, or first when it is Recommended, taking that section's description, recommendation and handling (`Merge` stands for its `Merge it`, `Leave open` for its `Hold`). After its fix commit and audit run, a clean run returns to **Watch the checks** on the new head and then asks this question again; a parked run asks that page's parked question (`#### Run it`).
 
 **Leave open** → report the PR URL and stop.
 
