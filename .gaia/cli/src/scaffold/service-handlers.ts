@@ -238,7 +238,7 @@ export const planHandlerList = (
   if (next === undefined || !isRegistered(next, derived.name)) {
     throw unconfirmedError(
       derived.name,
-      'no `handlers` array of plain names could be extended there',
+      'no default-exported `handlers` array of plain names could be extended there',
       existingName === undefined ? {importLine, importName} : {importName}
     );
   }

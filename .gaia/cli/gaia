@@ -57929,7 +57929,7 @@ var planHandlerList = (repoRoot, derived2) => {
   if (next === void 0 || !isRegistered(next, derived2.name)) {
     throw unconfirmedError(
       derived2.name,
-      "no `handlers` array of plain names could be extended there",
+      "no default-exported `handlers` array of plain names could be extended there",
       existingName === void 0 ? { importLine, importName } : { importName }
     );
   }
