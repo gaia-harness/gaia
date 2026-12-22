@@ -178,8 +178,8 @@ check_namespace_values() {
     # nothing after the colon still counts as one label, so the count check
     # above passes, and a vocabulary loop that skipped empties would see nothing
     # to reject: between them the two checks would let it through. This is the
-    # most reachable bad shape, because the recipe substitutes placeholders into
-    # this argv and an unfilled `difficulty:<grade>` arrives in exactly it.
+    # most reachable bad shape, because a caller that builds this argv from an
+    # empty variable passes exactly it.
     if [ -z "$label_value" ]; then
       finding "$subject" "$label_namespace-value" "\`$prefix\` carries an empty value"
       continue

@@ -549,6 +549,20 @@
       }
     },
     {
+      "id": "tech-debt-filing-scratch",
+      "path": "audit/finding-*.json|audit/filing-*.jsonl|audit/filing-retry/*",
+      "match": "glob",
+      "kind": "file",
+      "scope": "ephemeral",
+      "keyed_by": null,
+      "why": "The finding and outcome files the file-tech-debt skill writes for file-tech-debt.sh, and the script's retry records beside them. A finding can hold security detail, so none outlives a week.",
+      "writer": "code",
+      "retention": {
+        "class": "age",
+        "days": 7
+      }
+    },
+    {
       "id": "cleanse-reports",
       "path": "cleanse/KNOWLEDGE-*.md|cleanse/filing-outcomes-*.jsonl|cleanse/filing-retry/*",
       "match": "glob",

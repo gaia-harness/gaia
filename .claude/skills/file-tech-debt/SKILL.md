@@ -59,6 +59,8 @@ Never file a tech-debt issue with `gh issue create`. The script checks for a sec
 - `transient`: GitHub did not answer, or could not be read. Nothing was filed; run the same command again later.
 - `failed <reason>`: correct what the reason or stderr names, then run it again. After `create` or a `verify-after-file` reason, first check whether the issue exists.
 
+After `filed`, `matched` or `diverted`, delete the finding file.
+
 ## Choosing the labels
 
 **`severity`**: `critical`, `major` or `minor`, the finding's own rating. Use `investigate` only when the rating depends on a fact about the code nobody has established. It needs two more fields, `investigate_question` (the fact that decides the rating) and `investigate_settled_by` (the test or measurement that would answer it), and the script refuses it while too many such issues are open. To rate a reviewer's finding again, set `issue_severity` (`Critical`, `Major`, `Minor`, `Investigate`) and leave its `severity` as it was.
