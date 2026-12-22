@@ -357,6 +357,23 @@ describe('scaffold route --data: other flag combinations', () => {
     expect(
       read(sandbox.root, 'app', 'pages', 'items', 'id', 'page.tsx')
     ).toContain("useTranslation('pages', {keyPrefix: 'itemsDetail'})");
+
+    const fallback = read(
+      sandbox.root,
+      'app',
+      'pages',
+      'items',
+      'id',
+      'hydrate-fallback',
+      'index.tsx'
+    );
+
+    expect(fallback).toContain(
+      '\n        <dl aria-hidden={true} className="flex flex-col gap-1" inert={true}>\n'
+    );
+    expect(fallback).toContain(
+      '\n          <dt className="font-semibold">\n            <span className="skeleton">{t(\'fields.displayName\')}</span>\n'
+    );
   });
 });
 

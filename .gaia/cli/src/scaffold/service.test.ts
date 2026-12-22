@@ -693,6 +693,96 @@ describe('gaia scaffold service', () => {
       },
       {
         args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: ['[...lineItems, ...zebras, ...apples]'],
+        },
+        name: 'existing handlers keep their own order',
+        setup: (root) => {
+          seedHandlers(root, handlersBody([], '[...zebras, ...apples]'));
+        },
+      },
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            '= [\n  ...customers,\n  ...invoices,\n  ...lineItems,\n  ...products,\n];',
+          ],
+        },
+        name: 'an array too long for one line is written one entry per line',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              [],
+              '[\n  ...customers,\n  ...invoices,\n  ...products,\n]'
+            )
+          );
+        },
+      },
+      {
+        args: lineItemsArgs,
+        contains: {
+          [HANDLERS_FILE]: [
+            "import lineItems from './line-items';\n// kept with zebras\nimport zebras from './zebras';",
+          ],
+        },
+        name: 'a comment stays with the import it was written above',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ['// kept with zebras', "import zebras from './zebras';"],
+              '[...zebras]'
+            )
+          );
+        },
+      },
+      {
+        args: lineItemsArgs,
+        name: 'a service registered through the path alias is skipped',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ["import lineItems from 'test/mocks/line-items';"],
+              '[...lineItems]'
+            )
+          );
+        },
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
+        name: 'a service registered through a named import is skipped',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ["import {lineItems} from './line-items/index';"],
+              '[...lineItems]'
+            )
+          );
+        },
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
+        code: EXIT_CODES.UNKNOWN_SUBCOMMAND,
+        name: 'an existing import needs only its spread added by hand',
+        setup: (root) => {
+          seedHandlers(
+            root,
+            handlersBody(
+              ["import lineItemHandlers from './line-items';"],
+              "[http.get('/health', () => ok([]))]"
+            )
+          );
+        },
+        stderr: ['by hand with `...lineItemHandlers` in the array'],
+        unchanged: [HANDLERS_FILE],
+      },
+      {
+        args: lineItemsArgs,
         contains: {[HANDLERS_FILE]: ['[...lineItems]']},
         name: 'a second run for the same service changes nothing',
         setup: (root) => {

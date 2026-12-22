@@ -57816,13 +57816,21 @@ import { existsSync as existsSync41, readFileSync as readFileSync58 } from "node
 import path141 from "node:path";
 var IMPORT_END = /^(?:import\s|\}).*['"][^'"]+['"];?$/u;
 var RELATIVE_IMPORT = /^import\s.*from\s+['"](\.\/[^'"]+)['"];?$/u;
+var MAX_LINE_LENGTH2 = 80;
+var aboveComments = (lines2, index) => {
+  const previous = lines2[index - 1]?.trim();
+  if (previous?.startsWith("//")) return aboveComments(lines2, index - 1);
+  if (!previous?.endsWith("*/")) return index;
+  const open2 = lines2.slice(0, index).findLastIndex((line) => line.includes("/*"));
+  return lines2[open2]?.trim().startsWith("/*") ? aboveComments(lines2, open2) : index;
+};
 var insertImport = (source, importLine, specifier) => {
   const lines2 = source.split("\n");
   const nextImport = lines2.findIndex((line) => {
     const existing = RELATIVE_IMPORT.exec(line)?.[1];
     return existing !== void 0 && specifier.localeCompare(existing) < 0;
   });
-  const target = nextImport === -1 ? lines2.findLastIndex((line) => IMPORT_END.test(line)) + 1 : nextImport;
+  const target = nextImport === -1 ? lines2.findLastIndex((line) => IMPORT_END.test(line)) + 1 : aboveComments(lines2, nextImport);
   return lines2.toSpliced(target, 0, importLine).join("\n");
 };
 var HANDLERS_ARRAY = /(const handlers\b[^=]*=\s*\[)((?:\s*(?:\.\.\.)?[\w$]+\s*,)*\s*(?:(?:\.\.\.)?[\w$]+\s*)?)\]/u;
@@ -57837,45 +57845,66 @@ var insertSpread = (source, spread) => {
     0,
     spread
   );
-  return source.replace(whole, () => `${head}${updated.join(", ")}]`);
+  const lineStart2 = source.lastIndexOf("\n", match.index) + 1;
+  const oneLine3 = `${head}${updated.join(", ")}]`;
+  const width = match.index - lineStart2 + oneLine3.length + 1;
+  const lines2 = updated.map((entry) => `  ${entry},
+`).join("");
+  const replacement = width <= MAX_LINE_LENGTH2 ? oneLine3 : `${head}
+${lines2}]`;
+  return source.replace(whole, () => replacement);
 };
-var importedName = (source, specifier) => new RegExp(
-  String.raw`^import\s+([\w$]+)\s+from\s+['"]${escapeRegExp(specifier)}['"]`,
-  "mu"
-).exec(source)?.[1];
+var serviceImports = (source, name) => {
+  const clauses = source.matchAll(
+    new RegExp(
+      String.raw`^import\s(?!type\s)([^'";]*)['"](?:\./|test/mocks/)${escapeRegExp(name)}(?:/index)?['"]`,
+      "gmu"
+    )
+  );
+  let defaultName;
+  const names = [];
+  for (const [, clause = ""] of clauses) {
+    const found = /^[\w$]+/u.exec(clause.trim())?.[0];
+    if (found !== void 0) {
+      defaultName ??= found;
+      names.push(found);
+    }
+    for (const entry of splitEntries(clause.split(/[{}]/u, 2)[1] ?? "")) {
+      names.push(entry.split(/\s+/u).at(-1) ?? entry);
+    }
+  }
+  return { defaultName, names };
+};
+var isSpread = (source, name) => new RegExp(String.raw`\.\.\.${escapeRegExp(name)}(?![\w$])`, "u").test(
+  source
+);
 var isNameTaken = (source, name) => new RegExp(
   String.raw`^import\s[^'"]*\b${name}\b[^'"]*['"]|\b(?:const|let|var|function)\s+${name}\b`,
   "mu"
 ).test(source);
-var editError = (cause, shownName, specifier) => new Error(
-  `test/mocks/index.ts could not be edited: ${cause}. Register the handlers by hand with \`import ${shownName} from '${specifier}';\` and \`...${shownName}\` in the array, then run this command again.`
+var editError = (cause, byHand) => new Error(
+  `test/mocks/index.ts could not be edited: ${cause}. Register the handlers by hand with ${byHand} in the array, then run this command again.`
 );
 var planHandlerList = (repoRoot, derived2) => {
   const handlersPath = path141.join(repoRoot, "test", "mocks", "index.ts");
   if (!existsSync41(handlersPath)) return void 0;
   const raw = readFileSync58(handlersPath, "utf8");
   const specifier = `./${derived2.name}`;
-  const existingName = importedName(raw, specifier);
-  const spread = `...${existingName ?? derived2.plural}`;
-  if (existingName !== void 0 && new RegExp(
-    String.raw`\.\.\.${escapeRegExp(existingName)}(?![\w$])`,
-    "u"
-  ).test(raw)) {
+  const { defaultName: existingName, names } = serviceImports(raw, derived2.name);
+  if (names.some((name) => isSpread(raw, name))) {
     return { next: void 0, path: handlersPath };
   }
   if (existingName === void 0 && isNameTaken(raw, derived2.plural)) {
     throw editError(
       `the name ${derived2.plural} is already in use there`,
-      "<another name>",
-      specifier
+      `\`import <another name> from '${specifier}';\` and \`...<another name>\``
     );
   }
-  const withSpread = insertSpread(raw, spread);
+  const withSpread = insertSpread(raw, `...${existingName ?? derived2.plural}`);
   if (withSpread === void 0) {
     throw editError(
       "it has no `handlers` array of plain names to extend",
-      derived2.plural,
-      specifier
+      existingName === void 0 ? `\`import ${derived2.plural} from '${specifier}';\` and \`...${derived2.plural}\`` : `\`...${existingName}\``
     );
   }
   return {
