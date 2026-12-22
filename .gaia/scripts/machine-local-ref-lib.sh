@@ -17,6 +17,10 @@
 #   gaia audit run             text bound for GitHub: the hit, or the text
 #                              holding it, is replaced or left out, and the
 #                              run goes on
+# gaia:maintainer-only:start
+#   .gaia/tests/lib/machine-local-ref-lib.bats
+#                              every tracked file, with `tracked`
+# gaia:maintainer-only:end
 #
 #   machine-local-ref-lib.sh text <file|->     scan every line
 #   machine-local-ref-lib.sh message <file>    scan a commit message
