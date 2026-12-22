@@ -117,7 +117,8 @@ find_story_losses() {
   [ "$?" -le 1 ] || return 1
   ABSENCE="$ABSENCE_PATTERN" ASSERTION="$ASSERTION_PATTERN" DECLARATION="$DECLARATION_PATTERN" LC_ALL=C awk '
     function kind(i) { return hunk[i] (text[i] ~ ENVIRON["DECLARATION"] ? " declaration" : " assertion") }
-    function holds_one_expect(line) { return gsub(/expect(\.[A-Za-z]+)*[[:space:]]*\(/, "", line) == 1 }
+    # expect.objectContaining( and its like are arguments, not assertions.
+    function holds_one_expect(line) { return gsub(/expect(\.(soft|poll|element))?[[:space:]]*\(/, "", line) == 1 }
     /^@@/ { hunks++; next }
     !hunks || !/^[-+]/ { next }
     {
@@ -154,7 +155,8 @@ find_story_losses() {
 # A removed line counts when its masked text is not added back in the same file,
 # and an added marker line when its masked text was not removed from it, each
 # compared as a multiset: one line makes up for one line, never more. With
-# MAY_REPLACE_IN_STORIES set, find_story_losses judges a changed story instead.
+# MAY_REPLACE_IN_STORIES set, find_story_losses finds a changed story's removed
+# assertions instead.
 refuse_lost_tests() {
   local from="$1" to="$2" named_file="$3" exempt_file="$4"
   local status file_path disable_pattern

@@ -1247,8 +1247,8 @@ ROWS
 
 # wrapped_check <before> <after>: a story whose test body is <before>, edited to
 # <after> by a writer whose dispatch has a sibling test. Each word prints
-# the lines its case below names. A capital, wrapped- or - word wraps its
-# assertion; a no-, chained-, body- or - word asserts absence.
+# the lines its case below names. Only ada, total, no- and called- words print an
+# assertion on one line; a no-, chained-, body- or - word asserts absence.
 wrapped_check() {
   local snapshot body word
   mkdir -p "$REPO/app"
@@ -1264,6 +1264,7 @@ wrapped_check() {
           chained-*) printf '  await expect(canvas.queryByText(%s))\n    .not.toBeInTheDocument();\n' "${word#chained-}" ;;
           wrapped-*) printf '  await expect(\n    canvas.getByText(%s),\n  ).toBeVisible();\n' "${word#wrapped-}" ;;
           body-*) printf '  await expect(() => {\n    canvas.queryByText(%s);\n  }).not.toBeVisible();\n' "${word#body-}" ;;
+          called-*) printf '  await expect(save).toHaveBeenCalledWith(expect.objectContaining({%s}));\n' "${word#called-}" ;;
           paren) printf '  await expect(\n    canvas.getByText(/\\(/),\n  ).toBeVisible();\n' ;;
           note) printf '  canvas.focus();\n' ;;
           *) return 1 ;;
@@ -1291,6 +1292,7 @@ wrapped_check() {
   done <<'ROWS'
 allowed|one line by wrapped|ada note|-ada note
 allowed|wrapped by wrapped|Ada note|-ada note
+allowed|one with an asymmetric matcher by one line|called-ada note|no-ada note
 allowed|two in one hunk|ada total note|-ada -total note
 allowed|one line by wrapped beside wrapped by wrapped|ada note Total|-ada note -total
 allowed|one line by wrapped, wrapped by one line elsewhere|ada note note Total|-ada note note no-total
