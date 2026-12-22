@@ -237,7 +237,7 @@ arm_branch_history() {
   tools="$(path_allowlist "${guard_tools[@]}")"
   PATH="$tools" run compare_after
   [ "$status" -eq 2 ] || { echo "$output"; return 1; }
-  [[ "$output" == *'no sha256sum or shasum on PATH'* ]]
+  grep -qF -- 'no sha256sum or shasum on PATH' <<<"$output" || { echo "$output"; return 1; }
   rm "$SNAPSHOT"
   PATH="$tools" run take_snapshot
   [ "$status" -eq 2 ] || { echo "$output"; return 1; }

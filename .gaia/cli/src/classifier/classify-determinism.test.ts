@@ -431,6 +431,48 @@ describe('classify-determinism', () => {
           "export const load = async () => api.post('a').json();\n",
       },
       {
+        classification: 'emergent',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'classifies a non-null call on a lazily assigned client EMERGENT',
+        reasons: [/\(ky\)/],
+        source:
+          "import ky from 'ky';\n" +
+          'let api: KyInstance | undefined;\n' +
+          'api ??= ky.create({});\n' +
+          "export const load = async () => api!.post('a').json();\n",
+      },
+      {
+        classification: 'emergent',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'classifies a client a function assigns to a later module variable EMERGENT',
+        reasons: [/\(ky\)/],
+        source:
+          "import ky from 'ky';\n" +
+          'const connect = () => {\n  api ||= ky.create({});\n};\n' +
+          'let api: KyInstance | undefined;\n' +
+          "export const load = async () => api?.post('a').json();\n",
+      },
+      {
+        classification: 'strict',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'keeps a name bound to a client only inside a function STRICT elsewhere',
+        source:
+          "import ky from 'ky';\n" +
+          'const build = () => {\n  const client = ky.create({});\n  let other;\n  other = ky.create({});\n  return [client, other];\n};\n' +
+          'export const run = async (client: Store, other: Store) =>\n' +
+          '  [client.read(), other.read()];\n',
+      },
+      {
+        classification: 'strict',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'keeps a module variable STRICT when only a local of its name gets a client',
+        source:
+          "import ky from 'ky';\n" +
+          'const api: Store = makeStore();\n' +
+          'const build = () => {\n  let api;\n  api = ky.create({});\n  return api;\n};\n' +
+          'export const run = async () => api.read();\n',
+      },
+      {
         classification: 'strict',
         file: 'apps/web/app/utils/load.ts',
         name: 'keeps a create() result from anything but Ky STRICT',

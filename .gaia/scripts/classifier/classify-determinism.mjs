@@ -270,7 +270,11 @@ const exportsHook = () => {
 // The leftmost identifier of a property-access chain: a.b.c -> "a".
 const rootIdentifierName = (expr) => {
   let cur = expr;
-  while (ts.isPropertyAccessExpression(cur) || ts.isElementAccessExpression(cur)) {
+  while (
+    ts.isPropertyAccessExpression(cur) ||
+    ts.isElementAccessExpression(cur) ||
+    ts.isNonNullExpression(cur)
+  ) {
     cur = cur.expression;
   }
   return ts.isIdentifier(cur) ? cur.text : null;
@@ -446,17 +450,20 @@ const isDomApiCandidate = (propAccess) => {
 const isDomStrict = (name) => DOM_STRICT_NAMES.has(name);
 
 // The names this file binds to a Ky client: `ky`, the default import of 'ky'
-// under any name, and a variable given `<client>.create(...)`,
-// `<client>.extend(...)` or another client. A client that reaches the file any
-// other way, such as an import from another module, is not seen.
+// under any name, and a module-level variable given `<client>.create(...)`,
+// `<client>.extend(...)` or another client, at its declaration or by a later
+// assignment. A client that reaches the file any other way, such as an import
+// from another module, is not seen.
 const kyClientNames = () => {
   const names = new Set(['ky']);
+  const moduleVariables = new Set();
 
   const isClient = (expression) => {
     if (
       ts.isAsExpression(expression) ||
       ts.isSatisfiesExpression(expression) ||
-      ts.isParenthesizedExpression(expression)
+      ts.isParenthesizedExpression(expression) ||
+      ts.isNonNullExpression(expression)
     ) {
       return isClient(expression.expression);
     }
@@ -482,11 +489,14 @@ const kyClientNames = () => {
           if (element.propertyName?.text === 'default') names.add(element.name.text);
         }
       }
-    } else if (ts.isVariableDeclaration(node)) {
+    } else if (ts.isVariableDeclaration(node) && !insideFunction(node)) {
       bind(node.name, node.initializer);
     } else if (
       ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      ASSIGNMENT_OPERATORS.has(node.operatorToken.kind) &&
+      ts.isIdentifier(node.left) &&
+      moduleVariables.has(node.left.text) &&
+      !isShadowed(node, node.left.text)
     ) {
       bind(node.left, node.right);
     }
@@ -494,6 +504,47 @@ const kyClientNames = () => {
     ts.forEachChild(node, visit);
   };
 
+  const ASSIGNMENT_OPERATORS = new Set([
+    ts.SyntaxKind.EqualsToken,
+    ts.SyntaxKind.QuestionQuestionEqualsToken,
+    ts.SyntaxKind.BarBarEqualsToken,
+  ]);
+
+  // True when a parameter or a block's variable between `node` and module scope
+  // takes the name, so an assignment there does not reach the module's variable.
+  const isShadowed = (node, name) => {
+    const declares = (declaration) =>
+      ts.isIdentifier(declaration.name) && declaration.name.text === name;
+
+    for (let cur = node.parent; cur && cur !== sourceFile; cur = cur.parent) {
+      if (cur.parameters?.some(declares)) return true;
+      if (
+        ts.isBlock(cur) &&
+        cur.statements.some(
+          (statement) =>
+            ts.isVariableStatement(statement) &&
+            statement.declarationList.declarations.some(declares),
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // Collected first: a function may assign a variable declared below it.
+  const collectModuleVariables = (node) => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      !insideFunction(node)
+    ) {
+      moduleVariables.add(node.name.text);
+    }
+    ts.forEachChild(node, collectModuleVariables);
+  };
+
+  collectModuleVariables(sourceFile);
   visit(sourceFile);
   return names;
 };

@@ -82,7 +82,10 @@ write_cache() {
     fi
   else
     rm -rf "$directory"
-    if ! mkdir -p "$directory" || ! cp "$tarball" "$directory/$name"; then
+    # An interrupted run never reaches the cleanup below, so the final name
+    # takes only a whole copy.
+    if ! mkdir -p "$directory" || ! cp "$tarball" "$directory/$name.partial" \
+      || ! mv "$directory/$name.partial" "$directory/$name"; then
       rm -rf "$directory"
       refuse "unsafe-entry extract-failed" "the update cache could not be written. Nothing was changed."
     fi
