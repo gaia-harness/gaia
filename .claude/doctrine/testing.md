@@ -10,6 +10,9 @@ The rules here hold for every stack. Before you place, write or judge a test, al
 
 - `.claude/doctrine/testing-react.md`: the web package, `apps/web/`.
 - `.claude/doctrine/testing-shell.md`: shell scripts and hooks.
+<!-- gaia:maintainer-only:start -->
+- `.gaia/cli/`: GAIA's own CLI. This bullet stands in for its stack file: the one layer, and so the default, is the CLI test, a Vitest suite driving a module or command through its public interface, and every `.test.ts` file under `.gaia/cli/` is on it.
+<!-- gaia:maintainer-only:end -->
 
 ## What to test
 

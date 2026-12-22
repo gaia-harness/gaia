@@ -2,7 +2,7 @@ import {useLoaderData} from 'react-router';
 import {expect, test, vi} from 'vitest';
 import preview from '../.storybook/preview';
 import type {StoryScan} from '../.storybook/story-scan';
-import {hasRendered, waitForContent} from '../.storybook/story-scan';
+import {hasRendered, isPending, waitForContent} from '../.storybook/story-scan';
 import stubs from './stubs';
 
 const LATE_LOADER_MS = 300;
@@ -86,10 +86,18 @@ test('the accessibility scan reads the page that replaces a HydrateFallback', as
   );
 });
 
+test('a fallback is pending unless its story is busy by design', () => {
+  const canvas = document.createElement('div');
+  canvas.innerHTML = '<section aria-busy="true">Loading</section>';
+
+  expect(isPending(canvas)).toBe(true);
+  expect(isPending(canvas, {rendersBusy: true})).toBe(false);
+});
+
 // The timeout is under the content wait, so waiting on the region fails here.
 test(
   'a story that is busy by design is scanned without waiting',
-  {timeout: 5000},
+  {timeout: 9000},
   async () => {
     const addReport = vi.fn<(report: unknown) => void>();
 

@@ -1,7 +1,7 @@
 /* eslint-disable no-console -- the setup wraps console.error to fail a story that logs one */
 import {afterEach, beforeEach, expect} from 'vitest';
 import type {StoryScan} from '../.storybook/story-scan';
-import {hasRendered} from '../.storybook/story-scan';
+import {hasRendered, isPending} from '../.storybook/story-scan';
 
 // The checks the dark story project adds to each story's own play, tests and
 // axe scan: no console or page error while it ran, the dark theme really
@@ -50,7 +50,13 @@ const expectStoryHasContent = ({
   id,
   parameters: {storyScan},
 }: StoryUnderTest) => {
-  const isRendered = hasRendered(findCanvas(), storyScan);
+  const canvas = findCanvas();
+  const isRendered = hasRendered(canvas, storyScan);
+
+  expect(
+    isPending(canvas, storyScan),
+    `story ${id} still shows an \`aria-busy="true"\` region, so its loaded content was not scanned. If it is busy by design, set \`storyScan: {rendersBusy: true}\` in its parameters`
+  ).toBe(false);
 
   if (storyScan?.rendersToast) {
     expect(isRendered, `story ${id} shows a toast`).toBe(true);

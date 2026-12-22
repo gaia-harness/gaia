@@ -28,6 +28,8 @@ setup_file() {
   # A path tracked but deleted in the working tree makes rsync exit 23 for
   # that one entry and copy the rest; any other status is a real failure.
   local copy_status=0
+  # Recorded exception to the waiver reasons in .claude/rules/bats-assertions.md:
+  # keep this waiver, and do not tag the suite whole-tree.
   # gaia-lint-ignore whole-tree-mark-guard: no whole-tree mark by decision. Branch mode's distribution steps check
   # the real tree directly, the refusal cases (injected leaks, deletions, unbalanced markers) run when the
   # change selector picks the suite because a file it names changed, and the full CI run covers any other change.

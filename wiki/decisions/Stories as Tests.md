@@ -56,7 +56,7 @@ Stories are CSF Next (CSF4) only, with `features.experimentalTestSyntax` on in `
 - `node`: pure and server code (`*.test.ts` outside hook folders), no DOM, with the MSW node server and the test-data reset in `test/setup.ts`.
 - `browser`: hooks (`vitest-browser-react`) and any `*.test.tsx`, in Chromium, with `test/setup.browser.ts`. GAIA supplies no React Testing Library setup, so a test file that imports it brings its own render wrapper and dependencies.
 - `storybook`: every story, through `storybookTest` from `@storybook/addon-vitest`. The preview annotations, addon presets included, apply automatically; no setup file in `.storybook/` calls `setProjectAnnotations`, because a file that does switches that automatic provisioning off.
-- `storybook-dark`: the same stories with the `theme` global pinned to `dark`, plus `test/setup.story-dark.ts`, which fails a story that logs a console or page error, renders no content, or lacks the dark class.
+- `storybook-dark`: the same stories with the `theme` global pinned to `dark`, plus `test/setup.story-dark.ts`, which fails a story that logs a console or page error, renders no content, still shows an undeclared `aria-busy="true"` region, or lacks the dark class.
 
 All browser projects need Chromium. See [[Testing]] for the `pnpm install:browsers` prerequisite.
 

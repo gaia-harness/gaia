@@ -48,11 +48,18 @@ export const hasRendered = (
   );
 };
 
-// A route's `HydrateFallback` has text of its own, so only its busy region tells
-// it from the loaded page. Kept out of `hasRendered`: a fallback still on screen
-// at the deadline is content to the dark project, not an empty story.
-const isPending = (canvas: Element, {rendersBusy}: StoryScan = {}): boolean =>
-  !rendersBusy && canvas.querySelector('[aria-busy="true"]') !== null;
+/**
+ * Whether the story still shows a busy region it did not declare. A route's
+ * `HydrateFallback` has text of its own, so only that region tells it from the
+ * loaded page.
+ */
+export const isPending = (
+  canvas: Element | undefined,
+  {rendersBusy}: StoryScan = {}
+): boolean =>
+  !rendersBusy &&
+  canvas !== undefined &&
+  canvas.querySelector('[aria-busy="true"]') !== null;
 
 /**
  * Waits up to `CONTENT_TIMEOUT` for the story's content. As the preview's
