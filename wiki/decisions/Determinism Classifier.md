@@ -18,7 +18,7 @@ Not every source file is judged the same way. Code that reads the clock, draws e
 
 ## Decision
 
-The classifier emits one of two labels per file, plus `route` for a route-surface test (see [[#Route tests]]). **The bias is deliberate: err EMERGENT.** A missed strict costs only a weaker judgment arm in the worthiness review; an over-strict label judges non-deterministic code as if it were deterministic, which is the worse failure. Ambiguous cases classify EMERGENT.
+The classifier emits one of two labels per file, plus `route` for a route-surface test (see [[#Route tests]]). **The bias is deliberate: err EMERGENT.** A missed strict costs only a weaker judgment arm in the worthiness review; an over-strict label judges non-deterministic code as if it were deterministic, which is the worse failure. A case a check sees but cannot settle classifies EMERGENT; a shape this page says is not seen or not flagged leaves the label unchanged.
 
 A file classifies **STRICT only when ALL of conditions 1 through 4 hold.** Failing any of conditions 2 through 4 classifies it EMERGENT regardless of path.
 
