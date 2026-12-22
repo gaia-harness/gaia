@@ -28,11 +28,14 @@ paths:
   - '**/Dockerfile.*'
 ---
 
-# No Abbreviations
+# Naming
 
-Spell out words in full unless the abbreviation is universally known (`url`, `id`, `api`). The `naming-conventions` skill carries the wider standard.
+Spell out words in full unless the abbreviation is universally known (`url`, `id`, `api`).
 
 It applies wherever a name is coined, not only in application code: a GitHub Actions job, an env var name, a Dockerfile `ARG` or `ENV` name.
+
+- Functions are verb phrases: `findUserByEmailAddress`.
+- Name a value for what it holds, with its unit, never for its type: `totalSeconds`, not `n`; `availableExercises`, not `exerciseArray`.
 
 ## Examples
 

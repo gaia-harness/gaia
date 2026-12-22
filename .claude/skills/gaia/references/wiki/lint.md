@@ -128,15 +128,25 @@ List every dead reference (one per line). Do not truncate: the count is small en
 
 ## Step 4: GAIA check #13: FLOW/SPEC narrative-ref drift
 
-Detects narrative `FLOW-NNN` and concrete maintainer `SPEC-NNN` references that crept into instruction files. The rule rationale + structural-vs-narrative triage lives in `.claude/rules/working-doc-ids.md`.
+Detects narrative `FLOW-NNN` and concrete maintainer `SPEC-NNN` references that crept into instruction files. The rule is `.claude/rules/working-doc-ids.md`.
 
 ### 4a. Run the greps
 
-From the repo root, run the two instruction-file scans in `.claude/rules/wiki-style.md` (`## Audit`) exactly as written there.
+From the repo root, run both scans:
+
+```bash
+# FLOW-NNN narrative refs in instruction files
+grep -rEn "FLOW-[0-9]{3}" \
+  .claude/skills/ .claude/commands/ .claude/agents/ .claude/rules/ .claude/hooks/ .claude/doctrine/ apps/web/.claude/
+
+# Concrete maintainer SPEC IDs in instruction files
+grep -rEn "\bSPEC-[0-9]{3,}\b" \
+  .claude/skills/ .claude/commands/ .claude/agents/ .claude/rules/ .claude/hooks/ .claude/doctrine/ apps/web/.claude/
+```
 
 ### 4b. Triage and append
 
-Both scans return raw match lines. Apply the structural-vs-narrative filter from `working-doc-ids.md`:
+Both scans return raw match lines. Sort each match into structural or narrative:
 
 - **Skip (structural, not findings):** template format examples (`- flow_id: FLOW-NNN`), CLI argument values and JS/Python/YAML literals (`flow_id: 'FLOW-<n>'`), regex targets that match SPEC YAML structure, generic placeholders (`SPEC-NNN`, `SPEC-NNN.md`), variable-name fragments (`flow_id`).
 - **Flag (narrative, findings):** section-header parentheticals (`#### 5b. Discuss-this escape (FLOW-<n>)`), inline narrative parentheticals (`(FLOW-<n>, FLOW-<n>)`), comments naming specific working-doc IDs, pass/fail label prefixes (`pass "FLOW-<n> …"`), prose using a maintainer SPEC ID as a system-wide constant (`operate under SPEC-<n>'s scope_boundaries`).
@@ -146,7 +156,7 @@ If both scans produce zero narrative findings (all matches are structural):
 ```markdown
 ## #13: FLOW/SPEC narrative-ref drift
 
-✓ No narrative `FLOW-NNN` or concrete maintainer `SPEC-NNN` references detected outside the structural exemptions in `.claude/rules/working-doc-ids.md`.
+✓ No narrative `FLOW-NNN` or concrete maintainer `SPEC-NNN` references detected in instruction files.
 ```
 
 Otherwise:

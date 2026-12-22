@@ -60,10 +60,10 @@ The criterion is the model table in [[Workflow Doctrine]]:
 
 The trigger surface decides as much as the content. A skill's `model:`
 overrides the session model for the rest of the turn it loads in. A
-convention skill that fires whenever code is being written (`tailwind`,
-`naming-conventions`) reads like a lookup, yet a pin there would
-move the rest of an implementation or review turn onto the pinned model, so
-those skills omit it. `skeleton-loaders` omits it for the same reason: it
+convention skill that fires whenever code is being written (`tailwind`)
+reads like a lookup, yet a pin there would move the rest of an implementation
+or review turn onto the pinned model, so `tailwind` omits
+`model:`. `skeleton-loaders` omits it for the same reason: it
 triggers whenever a loading state is added to a component, mid-implementation. The scaffolding skills and the rule-id fix skills keep
 their pin, because the turn that loads them is doing exactly that bounded
 task. `react-code` omits it for the same reason, and because its trigger
