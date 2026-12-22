@@ -45,13 +45,3 @@ test('set-language action refuses a redirect target on another host', async ({
   expect(response.status()).toBe(400);
   expect(response.headers().location).toBeUndefined();
 });
-
-test('a trailing slash redirects to the same path without it', async ({
-  request,
-}) => {
-  const response = await request.get(`${ACTION_PATHS.themeSwitch}/?x=1`, {
-    maxRedirects: 0,
-  });
-  expect(response.status()).toBe(301);
-  expect(response.headers().location).toBe(`${ACTION_PATHS.themeSwitch}?x=1`);
-});

@@ -19,15 +19,13 @@ Middleware is the right home for per-request setup that loaders shouldn't have t
 
 `root.tsx` registers two, in this order:
 
-1. `trailingSlashMiddleware` redirects a GET or HEAD for `/about/` to `/about` with a 301, keeping the query string. A path `resolveLocalRedirect` refuses, such as `//example.com/`, gets no redirect.
-2. `i18nextMiddleware` attaches the i18next instance and language to `context`.
+1. `trailingSlashMiddleware` redirects a GET or HEAD for `/about/` to `/about` with a 301, keeping the query string, resource routes included. A path `resolveLocalRedirect` refuses, such as `//example.com/`, gets no redirect.
+2. `i18nextMiddleware` (`i18next.ts`) attaches the i18next instance and language to `context`. Loaders read them with `getLanguage(context)` and `getInstance(context)`; see [[i18n]].
+
+The app does not redirect `www.`: configure the canonical host at the host or CDN.
+
+For the current file inventory and signatures, read `apps/web/app/middleware/`.
 
 ## `request.url` is not the page's URL
 
 A client-side navigation or fetcher asks for its data at a rewritten URL: `/about.data` for `/about`, `/about/_.data` for `/about/`. Middleware sees that raw URL as `request.url`, and the page's own URL as the `url` argument. The trailing-slash redirect reads `request.url` on purpose, so it never answers a data request: a fetcher that receives a redirect navigates the whole page.
-
-The canonical host (`www.` or not) is not decided here; the host or CDN redirects it.
-
-## i18next
-
-`apps/web/app/middleware/i18next.ts` exposes `i18nextMiddleware`, `getLanguage(context)`, and `getInstance(context)` for server-side `t()` calls in loaders. See [[i18n]] for usage. For the current file inventory and signatures, read `apps/web/app/middleware/`.

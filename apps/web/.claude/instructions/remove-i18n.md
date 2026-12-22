@@ -114,6 +114,8 @@ Replace the entire file body with:
 ```tsx
 import {startTransition, StrictMode} from 'react';
 import {hydrateRoot} from 'react-dom/client';
+import type {ClientOnErrorFunction} from 'react-router';
+import {isRouteErrorResponse} from 'react-router';
 import {HydratedRouter} from 'react-router/dom';
 
 const prepareApp = async () => {
@@ -131,6 +133,13 @@ const prepareApp = async () => {
   }
 };
 
+// The production error page hides a browser error, and React logs only the ones
+// thrown while rendering (those carry `errorInfo`), so the rest are logged here.
+const logBrowserError: ClientOnErrorFunction = (error, {errorInfo}) => {
+  // eslint-disable-next-line no-console -- the browser console is the only place this error shows
+  if (!errorInfo && !isRouteErrorResponse(error)) console.error(error);
+};
+
 const hydrate = async () => {
   await prepareApp().then(() => {
     // The react-perf capture harness sets this global (via addInitScript, before
@@ -142,9 +151,9 @@ const hydrate = async () => {
       hydrateRoot(
         document,
         isStrictModeDisabled ?
-          <HydratedRouter />
+          <HydratedRouter onError={logBrowserError} />
         : <StrictMode>
-            <HydratedRouter />
+            <HydratedRouter onError={logBrowserError} />
           </StrictMode>
       );
     });
@@ -297,7 +306,7 @@ For each caller, drop the import and replace any usage with the literal `'en'`.
 
 ### D3. `apps/web/.playwright/e2e/route-status.spec.ts` and `apps/web/app/action-paths.ts`
 
-Delete both set-language tests (`'set-language action redirects and sets the language cookie'` and `'set-language action refuses a redirect target on another host'`, the two that POST to `ACTION_PATHS.setLanguage`) from `apps/web/.playwright/e2e/route-status.spec.ts`, leaving the page-status and trailing-slash tests.
+Delete both set-language tests (`'set-language action redirects and sets the language cookie'` and `'set-language action refuses a redirect target on another host'`, the two that POST to `ACTION_PATHS.setLanguage`) from `apps/web/.playwright/e2e/route-status.spec.ts`, leaving the page-status test.
 
 The page-status test imports `common` from `../../app/languages/en/common` for the expected `/` heading, and Section C deletes that module. Drop the import and replace `common.meta.siteName` in the `PAGES` entry with the resolved string from `meta.siteName` in `apps/web/app/languages/en/common.ts`.
 
@@ -481,9 +490,9 @@ The sweep passes when its only match is this runbook's own entry, `apps/web/.cla
 Edit each (skip any file that does not exist in this project):
 
 - `wiki/index.md`, drop the lines `[[i18n]]`, `[[remix-i18next]]`, `[[i18next]]`.
-- `wiki/overview.md`, drop the i18n bullet from "What's in the box". Drop `languages/` and `middleware/i18next.ts` mentions from the folder map. Drop any "i18n examples" row from feature tables.
-- `wiki/modules/Folder Structure.md`, drop `languages/` and `middleware/i18next.ts` mentions.
-- `wiki/modules/Middleware.md`, drop the `i18nextMiddleware` entry/section.
+- `wiki/overview.md`, drop the i18n bullet from "What's in the box". Drop the `languages/` row from the folder map, and `, i18next` from its `middleware/` row. Drop any "i18n examples" row from feature tables.
+- `wiki/modules/Folder Structure.md`, drop the `languages/` row and the `i18n.ts` mention.
+- `wiki/modules/Middleware.md`, drop the `i18nextMiddleware` list item, reword "registers two, in this order" for the one left, and drop "i18n is the canonical example".
 - `wiki/decisions/Quality Gate.md`, replace any "missing i18n keys" example with a generic "missing strings".
 - `wiki/concepts/Component Testing.md`, drop "Render with i18n provider configured" if present.
 - `wiki/dependencies/Storybook.md`, drop `storybook-react-i18next` from the addons list.

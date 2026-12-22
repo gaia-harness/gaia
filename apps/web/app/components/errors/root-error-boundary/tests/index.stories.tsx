@@ -35,7 +35,7 @@ export const NotFound = meta.story({
 
 const serverError = new Error('Something broke while rendering');
 
-// Pinned so the snapshot never carries build-specific chunk paths.
+// Pinned so the tests can match a frame by name.
 serverError.stack = `Error: Something broke while rendering
     at Dashboard (app/pages/dashboard/index.tsx:42:11)
     at renderWithHooks (react-dom.development.js:15486:18)`;

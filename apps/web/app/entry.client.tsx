@@ -1,6 +1,8 @@
 import {startTransition, StrictMode} from 'react';
+import type {ClientOnErrorFunction} from 'react-router';
 import {hydrateRoot} from 'react-dom/client';
 import {I18nextProvider, initReactI18next} from 'react-i18next';
+import {isRouteErrorResponse} from 'react-router';
 import {HydratedRouter} from 'react-router/dom';
 import i18next from 'i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
@@ -24,6 +26,13 @@ const prepareApp = async () => {
     });
     await network.enable();
   }
+};
+
+// The production error page hides a browser error, and React logs only the ones
+// thrown while rendering (those carry `errorInfo`), so the rest are logged here.
+const logBrowserError: ClientOnErrorFunction = (error, {errorInfo}) => {
+  // eslint-disable-next-line no-console -- the browser console is the only place this error shows
+  if (!errorInfo && !isRouteErrorResponse(error)) console.error(error);
 };
 
 const hydrate = async () => {
@@ -50,9 +59,9 @@ const hydrate = async () => {
         document,
         <I18nextProvider i18n={i18next}>
           {isStrictModeDisabled ?
-            <HydratedRouter />
+            <HydratedRouter onError={logBrowserError} />
           : <StrictMode>
-              <HydratedRouter />
+              <HydratedRouter onError={logBrowserError} />
             </StrictMode>
           }
         </I18nextProvider>

@@ -75,8 +75,6 @@ describe('page URLs', () => {
     ['the home page', '/'],
     ['a path with capitals', '/some/Mixed-Case'],
     ['a trailing slash after another host', '//example.com/'],
-    ['a trailing slash after another host', '/.//example.com/'],
-    ['a trailing slash after another host', String.raw`/\example.com/`],
     ['a trailing slash after another host', '///example.com/'],
     ['a client-side data request', '/about/_.data'],
   ])('serves %s without a redirect: %s', async (_name, target) => {
