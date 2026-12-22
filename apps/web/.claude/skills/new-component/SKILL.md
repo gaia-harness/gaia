@@ -27,6 +27,6 @@ description: Scaffolds a new React component with its Storybook story, which is 
 
 ## The story is the test
 
-The scaffold writes `tests/index.stories.tsx` with a `Default` story, a `Renders` story with a `.test()` that asserts the section, and no test file. Stories run as tests under `@storybook/addon-vitest` in headless Chromium (run `pnpm install:browsers` once), and addon-a11y axe-checks every story, so a story that renders a violation fails with no extra test. Import `expect` from `storybook/test`; a `.test()` receives `canvas`, `args` and `userEvent` in its context. The reasoning is in `wiki/decisions/Stories as Tests.md`.
+The scaffold writes `tests/index.stories.tsx` with a `Default` story, a `Renders` story with a `.test()` that asserts the section, and no test file. Stories run as tests under `@storybook/addon-vitest` in headless Chromium (run `pnpm install:browsers` once), and addon-a11y axe-checks every story, so a story that renders a violation fails with no extra test. The reasoning is in `wiki/decisions/Stories as Tests.md`.
 
 With `--props`, the scaffolder fills representative values (`title="title"`, `count={0}`, ...) at the story's render site. Replace the placeholders with realistic ones. The scaffolded test is a starting point, not complete evidence. Which stories and tests the component needs: `.claude/doctrine/testing.md` (`## Components, pages and stories`). How to write stories and tests: `.claude/doctrine/testing-react.md`.

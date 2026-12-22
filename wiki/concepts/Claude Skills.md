@@ -10,11 +10,9 @@ tags: [concept, claude, skills]
 
 `.claude/skills/` holds project-local skills. Each has a `SKILL.md` with YAML frontmatter (`name`, `description`, optional `allowed-tools`) defining when it activates. Skills apply by context/intent (description match); rules load always or by file path. Skills that serve only the React app live in `apps/web/.claude/skills/` and surface when work touches files under `apps/web/`; the harness and stack-neutral skills stay in `.claude/skills/`.
 
-See [[Claude Integration|the modules page]] for the full skills inventory inside `.claude/`.
-
 ## Project-local skills
 
-GAIA's skills split into two groups: shared `gaia/references/` playbooks consumed by user-invoked workflows, and the skills under `.claude/skills/` and `apps/web/.claude/skills/`, which [[Claude Integration|the modules page]] inventories.
+GAIA's skills split into two groups: shared `gaia/references/` playbooks consumed by user-invoked workflows, and the skills under `.claude/skills/` and `apps/web/.claude/skills/`; list those folders for the current inventory.
 
 ### `gaia/references/` workflow playbooks
 
