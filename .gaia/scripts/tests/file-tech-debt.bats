@@ -841,10 +841,14 @@ labelled_finding='.grade = "easy" | .footprint = "narrow"'
     reset_state
     make_finding "$labelled_finding"
     drop_label "$label"
+    # An optional label is missing too, which must not announce a filing.
+    grep -v -x -F footprint:narrow "$STUB/labels" >"$STUB/labels.next"
+    mv "$STUB/labels.next" "$STUB/labels"
     run_file_split
     [ "$status" -eq 1 ] || return 1
     [ "$output" = "failed label-missing" ] || return 1
     [[ "$stderr" == *"$label"*"gaia labels sync"* ]] || return 1
+    [[ "$stderr" == *"filing without it"* ]] && return 1
     [[ "$stderr" == *SENTINEL* ]] && return 1
     grep -q -e '^issue create' "$STUB/log" && return 1
   done

@@ -805,7 +805,7 @@ cmd_file() {
     run_gh label list --repo "$repo" --limit 1000 --json name --jq '.[].name'
     [ "$gh_status" -eq 0 ] || { [ "$sensitive" -eq 1 ] && finish_diverted "$security_trigger"; report_transient "$gh_error"; finish_transient; }
     present_labels="$gh_output"
-    local missing_required=""
+    local missing_required="" dropped_notes=""
     label_arguments=()
     while IFS= read -r wanted_label; do
       if printf '%s\n' "$present_labels" | grep -qixF -e "$wanted_label"; then
@@ -814,7 +814,7 @@ cmd_file() {
       fi
       case "$wanted_label" in
         tech-debt | severity:*) missing_required="$missing_required $wanted_label" ;;
-        *) printf 'label %s is missing; filing without it\n' "$wanted_label" >&2 ;;
+        *) dropped_notes="${dropped_notes}label $wanted_label is missing; filing without it"$'\n' ;;
       esac
     done <<<"$wanted_labels"
     # Without tech-debt the duplicate check, /gaia-debt and the debt count miss the
@@ -826,6 +826,8 @@ cmd_file() {
       printf 'failed label-missing\n'
       exit 1
     fi
+    # Printed only past the refusal above, so no line claims a filing that stops.
+    printf '%s' "$dropped_notes" >&2
   fi
 
   local created_url

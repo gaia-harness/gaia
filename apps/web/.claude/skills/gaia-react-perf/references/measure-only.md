@@ -141,6 +141,12 @@ For the top finding (`rank: 1`), state:
 5. **The cost gate.** `maxTotalTime` plus `exceedsFrameBudget` say whether the
    defeated subtree is actually expensive (over the frame budget) or cheap.
 
+**A real change needs no fix.** The summary marks any new object or function
+reference as unstable, so read the component's source. When a finding's only
+unstable inputs are its own state or context values whose contents really
+changed on the interaction, say so, recommend no fix, and diagnose the next
+finding.
+
 **State the honest caveat up front.** Render-count wins are often
 sub-perceptible: a cheap leaf memo-defeat costs on the order of 0.038ms,
 roughly three orders of magnitude under the 16ms frame budget. This tool is
@@ -200,6 +206,9 @@ Apply the composite stop rule from the summary's `stopSignal`:
 > **STOP when `stopSignal.zeroAppMemoDefeated` is true AND
 > `stopSignal.noAppFrameBudgetBreach` is true.**
 
+`zeroAppMemoDefeated` stays false while a real-change residual (below) remains:
+treat it as true when every finding with `memoDefeatedCount` above 0 is one.
+
 The memo-defeat count catches the cheap-but-wrong cases (a memo silently
 defeated); the frame-budget gate catches the rare expensive-subtree case that
 count alone under-weights. Both, not either.
@@ -211,7 +220,9 @@ Call out residual findings explicitly as out of scope:
   app-fixable. Name them and stop; do not chase them.
 - **Sub-perceptible residuals** (an app finding well under the frame budget with
   no remaining memo defeat) are not worth fixing.
+- **Real-change residuals** (Step 4, **A real change needs no fix**) are correct
+  renders. Name them and stop.
 
-When the stop rule is met, report the closed finding, the confirmed
-`memoDefeatedCount: 0`, and the residuals you are deliberately leaving, then
-stop.
+When the stop rule is met, report the closed finding and its confirmed
+`memoDefeatedCount: 0` (when a fix was applied) and the residuals you are
+deliberately leaving, then stop.
