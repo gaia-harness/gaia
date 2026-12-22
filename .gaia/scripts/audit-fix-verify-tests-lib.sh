@@ -85,6 +85,11 @@ hunk_lines() {
 # forgive_replaced_assertions: takes out of $TEMPORARY_DIRECTORY/test-lost one
 # lost expect line for each new absence assertion in the same hunk. A line that
 # declares a test is made up for only by one that declares a test too.
+#
+# A wrapped assertion opens with a bare `expect(` that many share, so its line
+# can match one removed with another assertion. The matcher therefore counts only
+# with its own opening line, the nearest one above it in the hunk, and that line
+# hides no removed one: a removed line it matched is lost again.
 forgive_replaced_assertions() {
   mask_literals <"$TEMPORARY_DIRECTORY/added-lines" >"$TEMPORARY_DIRECTORY/added-masked"
   mask_literals <"$TEMPORARY_DIRECTORY/removed-lines" >"$TEMPORARY_DIRECTORY/removed-masked"
@@ -96,18 +101,22 @@ forgive_replaced_assertions() {
   ABSENCE="$ABSENCE_PATTERN" DECLARATION="$DECLARATION_PATTERN" LC_ALL=C awk -F '\t' '
     FILENAME ~ /\/test-gained$/ { gained[$0]++; next }
     FILENAME ~ /\/test-lost$/ { lost[$0]++; next }
-    {
-      text = substr($0, length($1) + 2)
-      kind = $1 (text ~ ENVIRON["DECLARATION"] ? " declaration" : " assertion")
-    }
+    { text = substr($0, length($1) + 2) }
     FILENAME ~ /\/added-by-hunk$/ {
-      if (text ~ ENVIRON["ABSENCE"] && text !~ /^(\/\/|\/?\*)/ && gained[text]-- > 0) credit[kind]++
+      if ($1 != hunk) { hunk = $1; opener = "" }
+      if (text ~ /^(\/\/|\/?\*)/) next
+      if (text ~ /(^|[^A-Za-z0-9_])expect(\.[A-Za-z]+)*[[:space:]]*\(/) opener = text
+      if (opener == "" || text !~ ENVIRON["ABSENCE"] || gained[text] <= 0) next
+      if (gained[opener] > 0) gained[opener]--
+      else lost[opener]++
+      credit[kind(hunk, opener)]++
       next
     }
-    text ~ /expect/ && lost[text] > 0 && credit[kind] > 0 { lost[text]--; credit[kind]--; print text }
+    text ~ /expect/ && lost[text] > 0 && credit[kind($1, text)] > 0 { lost[text]--; credit[kind($1, text)]-- }
+    function kind(in_hunk, line) { return in_hunk (line ~ ENVIRON["DECLARATION"] ? " declaration" : " assertion") }
+    END { for (text in lost) while (lost[text]-- > 0) print text }
   ' "$TEMPORARY_DIRECTORY/test-gained" "$TEMPORARY_DIRECTORY/test-lost" "$TEMPORARY_DIRECTORY/added-by-hunk" "$TEMPORARY_DIRECTORY/removed-by-hunk" |
-    LC_ALL=C sort >"$TEMPORARY_DIRECTORY/test-forgiven"
-  LC_ALL=C comm -23 "$TEMPORARY_DIRECTORY/test-lost" "$TEMPORARY_DIRECTORY/test-forgiven" >"$TEMPORARY_DIRECTORY/test-kept"
+    LC_ALL=C sort >"$TEMPORARY_DIRECTORY/test-kept"
   mv "$TEMPORARY_DIRECTORY/test-kept" "$TEMPORARY_DIRECTORY/test-lost"
 }
 

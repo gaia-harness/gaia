@@ -121,10 +121,10 @@
 # tag, an early return), as does a marker in a new file or one that only moved
 # within its file; and a path in an --extra-declared file is not judged, so a
 # fixer repair edit to a test the security writer or the gate's autofix also
-# changed goes unchecked. Under --writer-sibling-snapshot, an assertion wrapped
-# over several lines is compared line by line: a valid replacement that wraps
-# can be refused, and one that wraps can also make up for a wrapped assertion
-# deleted elsewhere in the story. check judges an untracked path on presence only,
+# changed goes unchecked. An assertion wrapped over several lines is compared
+# line by line, so a wrapped one added to a file can hide a wrapped one deleted
+# from it. Under --writer-sibling-snapshot a new wrapped absence assertion hides
+# none, but a valid replacement that wraps can be refused. check judges an untracked path on presence only,
 # never content, and a mode-only change on a baseline-dirty path is invisible
 # because the comparison is on content hashes. Both fail toward missing a
 # delta the fixer's own declaration would have to name; the Quality Gate and

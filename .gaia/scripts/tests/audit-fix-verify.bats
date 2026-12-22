@@ -1237,11 +1237,68 @@ not a story|index.test.tsx|$ABSENT|
 a deleted assertion|index.stories.tsx|/ada/d|
 a weaker assertion|index.stories.tsx|s/getByText\('ada'\)\)\.toBeVisible/queryByText('ada')).toBeDefined/|
 an assertion of presence|index.stories.tsx|s/getByText\('ada'\)\)\.toBeVisible/queryByText('ada')).not.toBeNull/|
-a comment for an assertion|index.stories.tsx|s/^.*'ada'.*/\/\/ never .not.toBeInTheDocument() here/|
+a comment for an assertion|index.stories.tsx|s/^.*'ada'.*/\/\/ expect(owner).not.toBeInTheDocument()/|
 two assertions for one|index.stories.tsx|$ABSENT;/focus/d;/total/d|
 an older absence assertion with a new literal|index.stories.tsx|/total/d;/hint gone/d;s/'hint'/'tip'/|
 an assertion elsewhere in the file|index.stories.tsx|$ABSENT;s/canvas.focus.*/expect(owner).not.toBeVisible();/;/rest\)/d|
 a one-line test for an assertion|index.stories.tsx|s/^.*'counts'.*/expect(owner).not.toBeVisible();/|
+ROWS
+}
+
+# wrapped_check <before> <after>: a story whose test body is <before>, edited to
+# <after> by a writer whose dispatch has a sibling test. Each word is a line set:
+# ada and total are shown on one line, Ada, Total and Hint wrapped; -ada, -total and
+# -hint are absent and wrapped, no-total absent on one line; note is not an assertion.
+wrapped_check() {
+  local snapshot body word
+  mkdir -p "$REPO/app"
+  for body in "$1" "$2"; do
+    {
+      printf "Default.test('shows the owner', async ({canvas}) => {\n"
+      for word in $body; do
+        case "$word" in
+          ada | total) printf '  await expect(canvas.getByText(%s)).toBeVisible();\n' "$word" ;;
+          Ada | Total | Hint) printf '  await expect(\n    canvas.getByText(%s),\n  ).toBeVisible();\n' "$word" ;;
+          -*) printf '  await expect(\n    canvas.queryByText(%s),\n  ).not.toBeInTheDocument();\n' "${word#-}" ;;
+          no-*) printf '  await expect(canvas.queryByText(%s)).not.toBeInTheDocument();\n' "${word#no-}" ;;
+          note) printf '  canvas.focus();\n' ;;
+          *) return 1 ;;
+        esac
+      done
+      printf '});\n'
+    } >"$REPO/app/index.stories.tsx"
+    [ -n "${snapshot:-}" ] || snapshot="$(working_tree_id)"
+  done
+  writer_check "$snapshot" --writer-sibling-snapshot
+}
+
+# bats test_tags=protected
+@test "writer delta: a wrapped absence assertion makes up for the assertion it replaces and no other" {
+  local expected name before after
+  while IFS='|' read -r expected name before after; do
+    wrapped_check "$before" "$after"
+    case "$expected" in
+      allowed) [ "$status" -eq 0 ] ;;
+      refused) [ "$status" -eq 1 ] && [[ "$output" == *"assertion-removed: app/index.stories.tsx"* ]] ;;
+    esac || {
+      printf 'row %s: status=%s output=%s\n' "$name" "$status" "$output" >&2
+      return 1
+    }
+  done <<'ROWS'
+allowed|one line by wrapped|ada note|-ada note
+allowed|wrapped by wrapped|Ada note|-ada note
+allowed|two in one hunk|ada total note|-ada -total note
+allowed|one line by wrapped beside wrapped by wrapped|ada note Total|-ada note -total
+allowed|one line by wrapped, wrapped by one line elsewhere|ada note note Total|-ada note note no-total
+allowed|an absence assertion that only moved|-hint note note note note ada|note note note note -hint ada
+refused|wrapped by wrapped, a wrapped one deleted beside it|Ada Total note|-ada note
+refused|wrapped by wrapped, a one-line one deleted beside it|Ada total note|-ada note
+refused|one line by wrapped, a one-line one deleted beside it|ada total note|-ada note
+refused|one line by wrapped, a wrapped one deleted beside it|ada Total note|-ada note
+refused|one line by wrapped, a wrapped one deleted elsewhere|ada note note Total|-ada note note
+refused|a new wrapped one, a wrapped one deleted elsewhere|note note ada Total|-hint note note ada
+refused|two one-line by wrapped, a wrapped one deleted elsewhere|ada total note note Hint|-ada -total note note
+refused|wrapped by wrapped, a one-line one deleted beside it, a wrapped one added elsewhere|note note Ada total|Hint note note -ada
 ROWS
 }
 
