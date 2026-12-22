@@ -121,14 +121,16 @@ try {
   process.exit(4);
 }
 
-const scriptKind = /\.tsx$/i.test(filePath)
-  ? ts.ScriptKind.TSX
-  : ts.ScriptKind.TS;
+// A fixed name, never `filePath`: a program silently drops a root file whose
+// extension it does not support, such as `.js`, or whose path is not normalized.
+const [sourceName, scriptKind] = /\.tsx$/i.test(filePath)
+  ? ['source.tsx', ts.ScriptKind.TSX]
+  : ['source.ts', ts.ScriptKind.TS];
 
 let sourceFile;
 try {
   sourceFile = ts.createSourceFile(
-    filePath,
+    sourceName,
     source,
     ts.ScriptTarget.Latest,
     /* setParentNodes */ true,
@@ -455,18 +457,18 @@ const isDomStrict = (name) => DOM_STRICT_NAMES.has(name);
 // that shares a module variable's name stays separate from it.
 const createSymbolResolver = () => {
   const host = {
-    fileExists: (name) => name === filePath,
+    fileExists: (name) => name === sourceName,
     getCanonicalFileName: (name) => name,
     getCurrentDirectory: () => '',
     getDefaultLibFileName: () => 'lib.d.ts',
     getNewLine: () => '\n',
-    getSourceFile: (name) => (name === filePath ? sourceFile : undefined),
+    getSourceFile: (name) => (name === sourceName ? sourceFile : undefined),
     readFile: () => undefined,
     useCaseSensitiveFileNames: () => true,
     writeFile: () => {},
   };
   const options = {noLib: true, noResolve: true, types: []};
-  const checker = ts.createProgram([filePath], options, host).getTypeChecker();
+  const checker = ts.createProgram([sourceName], options, host).getTypeChecker();
   return (identifier) => checker.getSymbolAtLocation(identifier);
 };
 

@@ -408,6 +408,18 @@ describe('classify-determinism', () => {
           "const api = ky.create({prefixUrl: '/x'});\n" +
           "export const load = async () => api.post('a').json();\n",
       },
+      ...['apps/web/app/utils/load.js', 'apps/web/app/utils//load.ts'].map(
+        (candidatePath) => ({
+          classification: 'emergent' as const,
+          file: candidatePath,
+          name: `classifies a call on a ky.create() client in ${candidatePath} EMERGENT`,
+          reasons: [/\(ky\)/],
+          source:
+            "import ky from 'ky';\n" +
+            'const api = ky.create({});\n' +
+            "export const load = async () => api.get('a').json();\n",
+        })
+      ),
       {
         classification: 'emergent',
         file: 'apps/web/app/utils/load.ts',
