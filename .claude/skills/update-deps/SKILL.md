@@ -193,6 +193,12 @@ Two actions, once each:
 
 With any group in the apply set, or on a run that does Phase 0, dispatch one agent (`model: "haiku"`). It reads `.claude/skills/update-deps/references/override-audit.md` and `.claude/skills/update-deps/references/wave-a.md`, and runs Phase 0 (say so when the run skips it), then Wave A. Give it the Wave A entries, with each chain-head bump an advisory needs marked. With no Wave A entry it still runs the gate. Wait for its result before the first Wave B group. When it says the gate `fails with every override back`, `fails after the lockfile repair` or was `red before this run`, put that in the report and blame no group.
 
+**Before you dispatch it for Phase 0**, take a baseline yourself with the two git commands of `references/security.md` `#### 3. Snapshots`.
+
+- The snapshot fails: the agent skips Phase 0 and runs Wave A. The report's Overrides audited row is `Not run (snapshot failed: <reason>)`.
+- The gate `fails with every override back` or `fails after the lockfile repair`: before Wave B, run all three commands of that section's **Revert** to the baseline, since `pnpm dedupe` may have moved the lockfile. Run no gate after it. Revert on these two results only: on any other it can undo a batch that landed.
+- That revert fails: stop before Wave B, keep the worktree, and report which command failed.
+
 **Chain-head bumps ride the waves**: a minor or patch one in Wave A, a major one as its group's Wave B agent. When the wave returns, run the landed check (`references/security.md` step 5) for each advisory it was meant to clear. One that is not cleared, or whose wave was reverted, goes on to its next candidate in Phase 5c.
 
 ## Phase 5: Wave B (per-group major bumps)
