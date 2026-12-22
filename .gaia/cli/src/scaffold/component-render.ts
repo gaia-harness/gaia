@@ -27,21 +27,21 @@ const isFunctionType = (type: string): boolean =>
   type.includes('=>') || /\bFunction\b/u.test(type);
 
 const buildPropertyAttribute = (property: PropertyEntry): string => {
-  const {type} = property;
+  const {name, type} = property;
 
-  if (type === 'string') return `${property.name}="${property.name}"`;
-  if (type === 'number') return `${property.name}={0}`;
-  if (type === 'boolean') return `${property.name}={true}`;
-  if (type.endsWith('[]')) return `${property.name}={[]}`;
+  if (type === 'string') return `${name}="${name}"`;
+  if (type === 'number') return `${name}={0}`;
+  if (type === 'boolean') return `${name}={true}`;
+  if (type.endsWith('[]')) return `${name}={[]}`;
 
   // Function-typed props get a callable no-op cast: `({} as () => void)()`
   // throws TypeError the moment an author wires the prop into the render body,
   // so the fallback must be invocable, not an empty-object cast.
   if (isFunctionType(type)) {
-    return `${property.name}={(() => undefined) as ${type}}`;
+    return `${name}={(() => undefined) as ${type}}`;
   }
 
-  return `${property.name}={{} as ${type}}`;
+  return `${name}={{} as ${type}}`;
 };
 
 const buildPropertyAttributes = (props: readonly PropertyEntry[]): string =>

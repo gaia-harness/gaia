@@ -3,7 +3,7 @@ type: concept
 title: React Perf Diagnostic
 status: active
 created: 2026-06-26
-updated: 2026-10-05
+updated: 2026-12-23
 tags: [concept, claude, skill, performance]
 ---
 
@@ -19,8 +19,8 @@ The diagnostic separates a token-heavy raw capture from the small summary the mo
 |---|---|---|
 | **Capture** | `apps/web/.playwright/react-perf/` | A bippy harness, bundled to an IIFE and injected via Playwright `addInitScript` before React initializes, records each rendered fiber to primitives and writes a raw `RenderRecord` dump to `.gaia/local/cache/<run>/`. |
 | **Reduce** | `gaia react-perf reduce <raw.json>` | A deterministic, vitest-tested CLI subcommand. Filters framework noise, recomputes the signal, ranks findings, applies a frame-budget gate, and prints a small `ReducedSummary` JSON. |
-| **Reason** | `apps/web/.claude/skills/gaia-react-perf/` | The skill ingests only the `ReducedSummary` and presents the ranked diagnosis. |
-| **Verify** | the skill runbook | After a fix, re-capture and re-reduce, then confirm the targeted finding count drops to 0 before stopping. |
+| **Reason** | `apps/web/.claude/skills/gaia-react-perf/` | The skill reads the `ReducedSummary`, never the raw dump, then lints the file that renders each finding's component and reads its source to name the cause. |
+| **Verify** | `apps/web/.claude/skills/gaia-react-perf/` | After a fix, re-capture and re-reduce: a component that now skips leaves no record, so it is gone from the findings. |
 
 The capture helper exports `installRenderCapture(page, {isStrictModeDisabled?})` and `collectRenderDump(page, {runId?, isRunDirectoryKept?})`. `collectRenderDump` auto-deletes the run directory on process exit unless `isRunDirectoryKept` is set, so a diagnosis drive passes `{isRunDirectoryKept: true}` to let the reduce step read the dump.
 
@@ -30,7 +30,7 @@ A render is `memoDefeated` when it is an update render of a memoized component (
 
 The reduce recomputes `memoDefeated` from primitives (`phase`, `isMemo`, `changedTotal`, and each change entry's `unstable` flag) rather than trusting a precomputed flag, which keeps the authoritative computation deterministic and unit-tested in the CLI rather than in the browser.
 
-With the React Compiler on, compiled components count as memoized: the capture treats a component with a compiler memo cache as memo. A `memoDefeated` record on a compiled component does not mean a manual memo is missing (`apps/web/.claude/skills/gaia-react-perf/references/measure-only.md`, Under the React Compiler). Compiler gains are read by comparing update-phase render counts between captures with the shared compiler switch off and on.
+With the React Compiler on, compiled components count as memoized: the capture treats a component with a compiler memo cache as memo. A `memoDefeated` record on a compiled component does not mean a manual memo is missing: either the compiler skipped the component that creates the value, or the value really changed. ESLint on the file that renders the component tells them apart: a `react-hooks` error there means the compiler skipped it. Compiler gains are read by comparing update-phase render counts between captures with the shared compiler switch off and on.
 
 Timing is a **gate, not a trigger**. Findings rank by blast-radius times cost (`memoDefeatedCount` times `maxTotalTime`), and `exceedsFrameBudget` flags a component whose max subtree time crosses the frame budget (16 ms default, overridable with `--frame-budget-ms`). Render-count wins are often sub-perceptible, so the tool is most valuable where a defeated memo guards an expensive subtree.
 
@@ -42,11 +42,11 @@ GAIA renders under `<StrictMode>`, which double-invokes render and inflates timi
 
 ## react-doctor cross-reference
 
-Each finding maps to `jsx-no-constructed-context-values`, `jsx-no-new-object-as-prop`, or no label (state-only instability or none); `no-unstable-nested-components` is not emitted. These name the static cause and the structural-first fix (hoist to a module constant first; for a value that depends on render state, fix the compiler bailout or apply an escape case per `apps/web/.claude/skills/react-code/SKILL.md`, `## Memoization: compiler-first`). They are guidance labels, **not** live `react-doctor/` rule ids, and are never matched against lint output. [[react-doctor]] is the always-on static prevention layer; this runtime tool is the complementary diagnosis layer for instability that only manifests at render time.
+Each finding maps to `jsx-no-constructed-context-values`, `jsx-no-new-object-as-prop`, or no label (state-only instability or none); `no-unstable-nested-components` is not emitted. These name the static cause; the skill owns the order of fixes. They are guidance labels, **not** live `react-doctor/` rule ids, and are never matched against lint output. [[react-doctor]] is the always-on static prevention layer; this runtime tool is the complementary diagnosis layer for instability that only manifests at render time.
 
 ## Trigger and scope boundaries
 
-The skill carries a conservative trigger. It fires on explicit perf-investigation intent ("profile renders", "why is X re-rendering", "diagnose render performance") and the `/gaia-react-perf` handle, and deliberately does not fire on vague "feels slow", "janky", or "optimize my app". The runbook requires a concrete micro-interaction target (a button click or local state change) and refuses a navigation, because a navigation re-renders the whole tree and buries the signal in framework noise.
+The skill fires on any question about re-renders, wasted renders or render cost, before a memo fix is recommended, and on the `/gaia-react-perf` handle. It does not fire on a vague "feels slow" or "optimize my app". It requires a concrete micro-interaction target (a button click or local state change) and refuses a navigation, because a navigation re-renders the whole tree and buries the signal in framework noise.
 
 v1 boundaries:
 

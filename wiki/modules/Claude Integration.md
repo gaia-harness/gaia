@@ -4,7 +4,7 @@ path: .claude/
 status: active
 purpose: Claude Code integration, commands, rules, hooks, agents, skills
 created: 2026-04-20
-updated: 2026-12-10
+updated: 2026-12-23
 tags: [module, claude, hooks]
 ---
 
@@ -24,7 +24,7 @@ GAIA ships with [Claude Code](https://claude.ai/) support out of the box. Everyt
 - `hooks/`: bash hooks invoked by `settings.json`
 - `apps/web/.claude/instructions/`: parameterized runbooks dispatched by commands like `/gaia-init` or by a plain request, kept for reuse
 - `rules/`: auto-attached guidance, path-scoped or always loaded
-- `skills/`: user-invokable workflows, context-triggered guidance (the scaffolders are in `apps/web/.claude/skills/`)
+- `skills/`: user-invokable workflows, context-triggered guidance (the web app's own, scaffolders included, are in `apps/web/.claude/skills/`)
 
 ## Commands vs. skills
 
@@ -32,7 +32,7 @@ GAIA workflows are split between slash commands under `.claude/commands/` (`/gai
 
 ## Rules: auto-attached
 
-Rules activate automatically; no need to invoke them. A rule with a path glob in its frontmatter attaches when a matching file is in play, and a rule without one always applies (root rules in `.claude/rules/`, frontend rules in `apps/web/.claude/rules/`). The set covers code conventions ([[Coding Guidelines]], [[State]], [[Routing]], [[i18n]], [[Tailwind]], [[API Service Pattern]], [[Storybook Stories]], [[Playwright]]), workflow ([[Git Workflow]], [[Quality Gate]], [[PR Merge Workflow]]), and harness discipline (`shell-cwd.md`).
+Rules activate automatically; no need to invoke them. A rule with a path glob in its frontmatter attaches when Claude opens a matching file ([[Claude Integration Conventions]], section 4, says which reads count), and a rule without one always applies (root rules in `.claude/rules/`, frontend rules in `apps/web/.claude/rules/`). The set covers code conventions ([[Coding Guidelines]], [[Routing]], [[i18n]], [[API Service Pattern]], [[Storybook Stories]]), workflow ([[Git Workflow]], [[Quality Gate]], [[PR Merge Workflow]]), and harness discipline (`shell-cwd.md`).
 
 For the current full rule list, list `.claude/rules/` and `apps/web/.claude/rules/`.
 
@@ -77,9 +77,9 @@ The pre-merge audit is `gaia audit run` ([[Audit Driver]]), run before a PR merg
 
 ## Skills
 
-`.claude/skills/` holds workflow and context-triggered skills, and `apps/web/.claude/skills/` holds the scaffolders; see [[Claude Skills]] for the full grouped table, or list the folder directly for the current inventory.
+`.claude/skills/` holds workflow and context-triggered skills, and `apps/web/.claude/skills/` holds the scaffolders and the web app's context-triggered skills; list the folders directly for the current inventory.
 
-Workflow and scaffolder skills are user-invoked. Context-triggered skills activate automatically when their `description:` matches the user's intent (`a11y-fixes` resolves axe-core accessibility violations from Vitest / Playwright).
+Workflow skills are user-invoked. Scaffolder and context-triggered skills activate automatically when their `description:` matches the task (`skeleton-loaders` when a task adds a loading state).
 
 ## settings.json
 

@@ -242,7 +242,6 @@ describe('a library a shell file loads', () => {
     ],
     [
       'a parameter expansion for the folder',
-      // eslint-disable-next-line no-template-curly-in-string -- a bash parameter expansion, not a template
       '. "${BASH_SOURCE[0]%/*}/wait-lib.sh"',
       true,
     ],
@@ -263,19 +262,16 @@ describe('a library a shell file loads', () => {
     ['a quoted folder before the name', '. "$directory"/wait-lib.sh', true],
     [
       'a name inside a parameter default',
-      // eslint-disable-next-line no-template-curly-in-string -- a bash parameter expansion, not a template
       '. "${WAIT_LIB:-$directory/wait-lib.sh}"',
       true,
     ],
     [
       'a name inside an assigning default',
-      // eslint-disable-next-line no-template-curly-in-string -- a bash parameter expansion, not a template
       '. "${WAIT_LIB=${directory}/wait-lib.sh}"',
       true,
     ],
     [
       'a folder with a parameter default',
-      // eslint-disable-next-line no-template-curly-in-string -- a bash parameter expansion, not a template
       '. "${LIBRARIES:-lib}/wait-lib.sh"',
       true,
     ],

@@ -42,7 +42,6 @@ const readDump = (rawPath: string): RawDump =>
 // its parent's mode, so <StrictMode> contributes its bits to the whole app
 // subtree and this OR carries them whenever the wrapper is mounted at all.
 const collectObservedModeBits = (dump: RawDump): number =>
-  // eslint-disable-next-line no-bitwise -- fiber.mode is a bitmask; OR is the only way to union two of them
   dump.all.reduce((bits, record) => bits | record.mode, 0);
 
 // Drive the canary micro-interaction: click the ThemeSwitch inlined on the
@@ -225,10 +224,8 @@ test('noStrict bypass disables StrictMode (the StrictMode fiber-mode bits clear)
   // it changed nothing at all, which is the vacuous pass the timing assertion
   // was there to catch, and it also fails when both dumps are empty. No literal
   // bit value appears here, so a React renumbering cannot silently invert it.
-  /* eslint-disable no-bitwise -- fiber.mode is a bitmask; masking is the only way to test containment */
   expect(strictModeRun.modeBits & strictModeDisabledRun.modeBits).toBe(
     strictModeDisabledRun.modeBits
   );
-  /* eslint-enable no-bitwise */
   expect(strictModeRun.modeBits).not.toBe(strictModeDisabledRun.modeBits);
 });

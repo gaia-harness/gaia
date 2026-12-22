@@ -42,12 +42,12 @@ const nonFactoryExports = (file: ts.SourceFile): string[] => {
       hasModifier(statement, ts.SyntaxKind.ExportKeyword)
     ) {
       for (const declaration of statement.declarationList.declarations) {
-        const {initializer} = declaration;
+        const {initializer, name} = declaration;
         const isFactory =
           initializer !== undefined &&
           (isCallTo(initializer, 'story') || isCallTo(initializer, 'extend'));
 
-        if (!isFactory) names.push(declaration.name.getText(file));
+        if (!isFactory) names.push(name.getText(file));
       }
     }
   }

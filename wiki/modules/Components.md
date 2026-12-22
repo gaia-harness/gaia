@@ -5,7 +5,7 @@ status: active
 language: typescript
 purpose: Shared UI components used across pages
 created: 2026-04-20
-updated: 2026-10-28
+updated: 2026-12-23
 tags: [module, components]
 ---
 
@@ -25,7 +25,7 @@ Each component lives in its own kebab-case folder under `apps/web/app/components
 - `utils.ts`: utility functions (when needed)
 - `assets/`: component-specific assets
 - `hooks/`: component-specific hooks
-- `state/`: component-specific Context/Provider
+- `state/`: component-specific state
 - `tests/`: Vitest tests + Storybook stories
 
 > [!key-insight] Co-location with a `tests/` folder

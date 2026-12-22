@@ -203,7 +203,6 @@ const isExecutableIn =
   (cwd: string) =>
   (relativePath: string): boolean => {
     try {
-      // eslint-disable-next-line no-bitwise -- the mode's execute bits
       return (statSync(path.join(cwd, relativePath)).mode & 0o111) !== 0;
     } catch {
       return false;

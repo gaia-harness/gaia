@@ -23,7 +23,6 @@ export const tryReadEnforcementPaths = (
     'bash',
     [
       '-c',
-      // eslint-disable-next-line no-template-curly-in-string -- bash array expansion, not a template
       '. "$1" && printf "%s\\n" "${ENFORCEMENT_PATHS[@]}"',
       'enforcement-paths',
       path.join(context.machineryRoot, ENFORCEMENT_LIST_PATH),

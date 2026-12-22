@@ -4,7 +4,7 @@ status: active
 priority: 2
 date: 2026-11-01
 created: 2026-11-01
-updated: 2026-12-03
+updated: 2026-12-23
 tags: [decision, testing, layering, authorization]
 ---
 
@@ -38,7 +38,7 @@ A rule with many cases is one behavior with many inputs. A parameterized table a
 
 ## Worker isolation
 
-Parallel workers that share one store cannot hold independent state. Each worker seeds and reads the MSW store of its own dev server, keyed on its worker index. A serial project is not an accepted way to share one. The shipped pattern is in `apps/web/.playwright/fixtures.ts` and its rule is in `apps/web/.claude/rules/playwright.md`.
+Parallel workers that share one store cannot hold independent state. Each worker seeds and reads the MSW store of its own dev server, keyed on its worker index. A serial project is not an accepted way to share one. The shipped pattern is in `apps/web/.playwright/fixtures.ts`.
 
 ## Stack mapping
 

@@ -1,7 +1,6 @@
 ---
 name: new-hook
-description: Scaffolds a new custom React hook with a Vitest browser-mode test file. Use this skill whenever the user asks to "create a hook", "make a useFoo hook", "scaffold a custom React hook", "add a hook under app/hooks", or describes a piece of reusable React state/effect logic that warrants extraction into a named `use*` hook.
-model: haiku
+description: Scaffolds a custom React hook and its test file. Use it before adding any file under `app/hooks/`, and whenever components need to share state, a browser event or an Effect, even when an existing hook looks easy to copy.
 ---
 
 # new-hook

@@ -3,7 +3,7 @@ type: overview
 title: GAIA Overview
 status: mature
 created: 2026-04-20
-updated: 2026-12-10
+updated: 2026-12-23
 tags: [overview, gaia]
 ---
 
@@ -42,7 +42,7 @@ apps/web/app/
 ├── routes/           thin route files (data exports, page render)
 ├── services/         api wrapper (Ky) + gaia/* domain services
 ├── sessions.server/  server-only signed cookie (language)
-├── state/            React Context providers
+├── state/            App-wide state and providers
 ├── styles/           tailwind.css, theme.css
 ├── types/            global TS types
 ├── utils/            shared helpers

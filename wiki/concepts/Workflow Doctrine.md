@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-01
-updated: 2026-12-18
+updated: 2026-12-23
 tags: [concept, claude, workflow, doctrine]
 ---
 
@@ -35,25 +35,25 @@ Models are ranked by fit to the task class. Fit has two halves: the reasoning de
 | scoped implementation | Sonnet | A bounded change with a written plan and a verifier behind it. The plan carries the judgment, and Sonnet stays inside the brief. At a `max` session effort it reaches for extra review, extra sub-agents, and out-of-scope edits. | Half of Opus's rate on every tier, cache reads included. |
 | review and adversarial check | Opus | Finding what a change got wrong needs sustained judgment and the wider view. The audit driver's review, judge, direction-check and prose-check children are this class. | Top-model rates. A missed defect costs more than the rate difference. |
 | synthesis | Opus (Fable when the session is on it or the user picks it) | Wording, positioning, architecture, and design decisions where one weak choice propagates into everything after it. | Top-model rates; Fable's input and output rates are two and a half times Opus's. Fit selects it. |
-| lookup, scaffold, mechanical | Haiku | The answer is fixed by a template, a rule id, or a written convention: scaffolding from a pattern, a fix keyed to a lint or accessibility rule id, a rule-based check. Reasoning depth adds nothing the template does not already carry. | Fit selects it and the lower price follows. A pin is a ceiling: an inline skill's pin holds for the rest of the turn it loads in, so a skill that triggers in the middle of general implementation work is not this class. |
+| lookup, scaffold, mechanical | Haiku | The answer is fixed by a template, a rule id, or a written convention: scaffolding from a pattern, a fix keyed to a lint or accessibility rule id, a rule-based check. Reasoning depth adds nothing the template does not already carry. | Fit selects it and the lower price follows. |
 
 GAIA pins no effort on any agent or dispatch, with one exception. Every subagent, named, general-purpose or fork, runs at the session's effort level, the same as work the main thread does inline: no agent frontmatter carries `effort:`, and no dispatch passes the `Agent` tool's `effort` parameter. Effort is the user's lever: a low or high session is that way by choice, and a level GAIA chose would raise or lower spend behind the user's back. `CLAUDE_CODE_EFFORT_LEVEL`, when set, overrides the session level machine-wide. The one exception is the review level `high` that `/code-review` always receives: in the audit's code review, which runs it as a separate headless session, and in the pre-audit self-review ([[PR Merge Workflow#Before the first audit: verify your own work]]). That level is review depth, not session effort; the child session's own effort stays unpinned.
 
 The cost ratios come from the published price card, not from measurement. `.gaia/scripts/token-rates.json` carries the same rates for GAIA's cost readouts, with Haiku at its short-prompt rate, so a Haiku cost readout is a lower bound.
 
-Among the doctrine sources (the rule, `.claude/doctrine/execution.md`, and this page), the table is the only text edited when a model ships. A pin site is any other place that names a model for a skill, an agent, or one dispatch. Each follows the table and is re-checked against it in the same change.
+Among the doctrine sources (the rule, `.claude/doctrine/execution.md`, and this page), the table is the only text edited when a model ships. A pin site is any other place that names a model for an agent or one dispatch. Each follows the table and is re-checked against it in the same change.
 <!-- gaia:maintainer-only:start -->
 `.gaia/tests/hooks/workflow-doctrine-sources.bats` fails when a file that pins a model matches no entry below.
 <!-- gaia:maintainer-only:end -->
 
 ### Pin sites
 
-- Frontmatter `model:` in skills and agents: `.claude/skills/*/SKILL.md`, `apps/web/.claude/skills/*/SKILL.md`, `.claude/agents/*.md`. A skill pins only for the lookup, scaffold, mechanical row; [[Deliberate Configuration Asymmetries]] records which skills pin and why.
+- Frontmatter `model:` in agents: `.claude/agents/*.md`. No skill pins a model; [[Deliberate Configuration Asymmetries]] says why.
 - Dispatch pins in playbooks: `.claude/skills/gaia/references/cleanse.md`, `.claude/skills/gaia/references/fitness.md`, `.claude/skills/gaia/references/worthiness-step.md` (the test fixer), `.claude/skills/gaia/references/wiki.md` and its stage files `.claude/skills/gaia/references/wiki/*.md`, the update-deps wave and override-audit agents in `.claude/skills/update-deps/SKILL.md`, and the bump agents in `.claude/skills/update-gaia/references/conflict-flow.md`.
 <!-- gaia:maintainer-only:start -->
 - The audit driver's child pins: the `model:` of each stage's child spec under `.gaia/cli/src/audit/` (`review.ts`, `judge.ts`, `judge-minors.ts`, `direction-check.ts` and `prose-check.ts` on the review and adversarial check row; `brief.ts` and `fix-fixer.ts` on Sonnet).
 <!-- gaia:maintainer-only:end -->
-- Descriptive wiki pages that restate a pin: `wiki/concepts/Wiki Sync.md`, `wiki/concepts/Wiki Consolidate.md`, `wiki/decisions/Deliberate Configuration Asymmetries.md`.
+- Descriptive wiki pages that restate a pin: `wiki/concepts/Wiki Sync.md`, `wiki/concepts/Wiki Consolidate.md`.
 
 ## Run folder and checkpoint
 

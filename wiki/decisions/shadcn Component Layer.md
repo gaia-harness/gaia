@@ -16,7 +16,7 @@ GAIA's component layer is [[shadcn]]: Base UI primitives, the `base-nova` style,
 
 - **Every component with a shadcn equivalent is the ui component.** GAIA ships no parallel Button, Input, Select, Checkbox or radio wrapper.
 - **Kept app-logic components compose ui components.** `ThemeSwitch`, `LanguageSelect`, `Document`, `MetaHydrated`, `Layout`, `ErrorStack` and `RootErrorBoundary` hold behavior shadcn does not supply (theme cookie, language, dev-only stacks, document shell) and render ui components for their surfaces. They use role tokens only.
-- **One thin form-field wrapper handles the wiring, and the control stays the caller's.** `ConformField` wires a single control to its label, description and errors, and takes the ui control as a child, so any control fits. `ConformFieldError` is the shared error rendering behind it. Hand-wiring repeats the invalid state, label link and error link in every field, and missing one silently costs that field its accessibility, so the wiring lives in one place. Also banned: any wrapper that owns the control. Groups stay composed from the ui `Field` parts, because a legend names them and they render a control per option. The pattern lives in `apps/web/.claude/skills/react-code/references/conform-forms.md`; see [[Form Components]].
+- **One thin form-field wrapper handles the wiring, and the control stays the caller's.** `ConformField` wires a single control to its label, description and errors, and takes the ui control as a child, so any control fits. `ConformFieldError` is the shared error rendering behind it. Hand-wiring repeats the invalid state, label link and error link in every field, and missing one silently costs that field its accessibility, so the wiring lives in one place. Also banned: any wrapper that owns the control. Groups stay composed from the ui `Field` parts, because a legend names them and they render a control per option. The pattern to copy is `apps/web/app/components/form/tests/composed-form.tsx`; see [[Form Components]].
 - **Components are typed inline.** `type XProps = {...}` and `const X = ({...}: XProps) => ...`. GAIA has no `FC` or `FunctionComponent` convention, and lint bans importing either from `react` ([[gaia-lint]]).
 - **The baseline stays a placeholder.** The token values are shadcn's neutral set, which the adopter replaces. [[Design System]] keeps `established: false`.
 
@@ -41,7 +41,7 @@ Two replacements worth naming:
 
 The token values live in `theme.css` and the plumbing in `tailwind.css` ([[Styles]]). The split exists so `/update-gaia` can treat the token file as adopter-editable while GAIA keeps owning the plumbing. `components.json` names `tailwind.css` as its CSS file, not `theme.css`: naming `theme.css` degrades `@shadcn/lint`'s token discovery, because that file does not import Tailwind. `shadcn add` leaves both theme files untouched.
 
-Rebranding means editing token values in `theme.css` or regenerating them with shadcn's theming tools. The role-token contract is `apps/web/.claude/rules/tailwind.md`.
+Rebranding means editing token values in `theme.css` or regenerating them with shadcn's theming tools. The role-token contract is in `apps/web/.claude/skills/react-code/SKILL.md` (`## Components`).
 
 ## Accessibility overrides
 

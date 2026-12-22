@@ -27,10 +27,8 @@ type Sandbox = {
  * rather than imported from the module under test: pinning it independently
  * is the point, so a change to the registered command fails these tests.
  */
-/* eslint-disable no-template-curly-in-string -- literal shell `${ }` syntax, not JS interpolation */
 const CANONICAL_STATUSLINE_COMMAND =
   'bash "$(git rev-parse --show-toplevel 2>/dev/null || printf %s "${CLAUDE_PROJECT_DIR:-.}")/.gaia/statusline/gaia-statusline.sh"';
-/* eslint-enable no-template-curly-in-string */
 
 const FIXTURE_SETTINGS = {
   env: {EXAMPLE: '1'},

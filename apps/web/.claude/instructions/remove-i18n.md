@@ -244,7 +244,7 @@ The `routerContext` parameter is now unused, drop it from the `handleRequest` si
 Delete these lines:
 
 ```ts
-/* eslint-disable i18next/no-literal-string -- renders when i18n may have failed, so its strings stay English */
+/* eslint-disable i18next/no-literal-string, no-literal-ui-attribute/no-literal-ui-attribute -- renders when i18n may have failed, so its strings stay English */
 import {DEFAULT_LOCALE} from '~/i18n';
 import errors from '~/languages/en/errors';
 ```
@@ -290,7 +290,6 @@ rm -rf \
   apps/web/.storybook/i18next.ts \
   apps/web/.playwright/e2e/language-switch-a11y.spec.ts \
   apps/web/.claude/rules/i18n.md \
-  apps/web/.claude/skills/react-code/references/translation-patterns.md \
   wiki/modules/i18n.md \
   "wiki/flows/Language Flow.md" \
   wiki/dependencies/i18next.md \
@@ -447,9 +446,7 @@ pnpm install
 
 ### F1. `apps/web/.claude/skills/react-code/SKILL.md`
 
-Delete the `### Gate 3: Translation Check` section in its entirety.
-
-In the References list, delete the line referencing `references/translation-patterns.md`.
+Under `## Components`, delete the lines that start "One `useTranslation()` per component", "To style part of a sentence" and "Before adding a string".
 
 If there is an "Adding New Keys" section that references `apps/web/app/languages/`, delete that section.
 
@@ -459,11 +456,7 @@ In workflow step 1, delete the sentence "Pass `--i18n` whenever the project has 
 
 In the front-matter `description`, replace ", page story, and optional i18n keys" with " and page story" (result: "its page component and page story").
 
-### F3. `apps/web/.claude/rules/routes.md`
-
-In the conventions parenthetical, drop `i18n keys, ` (or `, i18n keys` depending on its position).
-
-### F4. `apps/web/.claude/rules/storybook.md`
+### F3. `apps/web/.claude/rules/storybook.md`
 
 Delete the `## i18n in stories` section.
 
@@ -481,7 +474,6 @@ Remove every key whose path matches any of:
 - `apps/web/app/routes/actions.set-language.ts`
 - `apps/web/app/components/language-select/*`
 - `apps/web/.claude/rules/i18n.md`
-- `apps/web/.claude/skills/react-code/references/translation-patterns.md`
 - `apps/web/.storybook/i18next.ts`
 - `apps/web/.playwright/e2e/language-switch-a11y.spec.ts`
 - `wiki/modules/i18n.md`
@@ -495,7 +487,7 @@ A bare edit is blocked by `.claude/hooks/block-manifest-write.sh`, so the remova
 GAIA_MANIFEST_WRITE=remove-i18n jq '
   .files |= with_entries(
     select(.key
-      | test("^apps/web/app/languages/|^apps/web/app/i18n\\.ts$|^apps/web/app/middleware/i18next\\.ts$|^apps/web/app/types/i18n/|^apps/web/app/sessions\\.server/language\\.ts$|^apps/web/app/routes/actions\\.set-language\\.ts$|^apps/web/app/components/language-select/|^apps/web/\\.claude/rules/i18n\\.md$|^apps/web/\\.claude/skills/react-code/references/translation-patterns\\.md$|^apps/web/\\.storybook/i18next\\.ts$|^apps/web/\\.playwright/e2e/language-switch-a11y\\.spec\\.ts$|^wiki/modules/i18n\\.md$|^wiki/flows/Language Flow\\.md$|^wiki/dependencies/i18next\\.md$|^wiki/dependencies/remix-i18next\\.md$")
+      | test("^apps/web/app/languages/|^apps/web/app/i18n\\.ts$|^apps/web/app/middleware/i18next\\.ts$|^apps/web/app/types/i18n/|^apps/web/app/sessions\\.server/language\\.ts$|^apps/web/app/routes/actions\\.set-language\\.ts$|^apps/web/app/components/language-select/|^apps/web/\\.claude/rules/i18n\\.md$|^apps/web/\\.storybook/i18next\\.ts$|^apps/web/\\.playwright/e2e/language-switch-a11y\\.spec\\.ts$|^wiki/modules/i18n\\.md$|^wiki/flows/Language Flow\\.md$|^wiki/dependencies/i18next\\.md$|^wiki/dependencies/remix-i18next\\.md$")
       | not))
 ' .gaia/manifest.json > .gaia/manifest.json.tmp \
   && GAIA_MANIFEST_WRITE=remove-i18n mv .gaia/manifest.json.tmp .gaia/manifest.json
@@ -504,7 +496,7 @@ GAIA_MANIFEST_WRITE=remove-i18n jq '
 Discovery sweep, confirm no leftover entries:
 
 ```bash
-grep -nE "i18n|languages/|LanguageSelect|set-language|language-switch-a11y|check-i18n|react-i18next|translation-patterns|Language Flow" .gaia/manifest.json
+grep -nE "i18n|languages/|LanguageSelect|set-language|language-switch-a11y|check-i18n|react-i18next|Language Flow" .gaia/manifest.json
 ```
 
 The sweep passes when its only match is this runbook's own entry, `apps/web/.claude/instructions/remove-i18n.md`. That entry matches the broad `i18n` substring but is not an i18n content file. Do not prune it here: the runbook self-deletes at the end of this process.

@@ -3,7 +3,7 @@ type: meta
 title: Index
 status: active
 created: 2026-04-20
-updated: 2026-12-10
+updated: 2026-12-22
 tags: [meta]
 ---
 
@@ -36,7 +36,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Testing]]
 - [[Storybook Stories]]
 - [[MSW Handlers]]
-- [[Claude Integration]]: the inventory of commands, rules, hooks and skills, and the statusline and how to change its left side
+- [[Claude Integration]]: how commands, rules, hooks, agents and skills are laid out, and the statusline and how to change its left side
 - [[CLI Scaffolding]]: component/hook/route/service generators
 
 ## Flows
@@ -104,7 +104,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Code Audit Team]]: the audit's one path-class definition `.gaia/audit/path-classes.json`: its classes, the path labels every consumer reads, base provenance and the label resolver.
 - [[Local Bundle Sync (Decision)|Local Bundle Sync]]: a local build is recorded in a sidecar file and a prerelease `-dev` tag, never a version suffix, so every version-file reader stays untouched.
 - [[Shared Codify Declines]]: a `/gaia-codify` decline is one committed file per decline, published through the codify pull request; it lapses by age, a teammate overrides it by approving, and the folder is the adopter's own data.
-- [[Deliberate Configuration Asymmetries]]: config that differs from its siblings on purpose; the `.claude/hooks/` Edit carve-out, the skill `model:` pinning criterion, the non-opt-outable update check, and why the agent-teams flag is not enabled.
+- [[Deliberate Configuration Asymmetries]]: config that differs from its siblings on purpose; the `.claude/hooks/` Edit carve-out, why no skill pins a model, the non-opt-outable update check, and why the agent-teams flag is not enabled.
 <!-- gaia:maintainer-only:start -->
 - [[CLI-Binary-Split]]
 - [[Folding Shell Scripts into the CLI Binary]]: considered and declined; the manifest is a never-merged sentinel and the fold is a delete, so it cannot deliver simpler diffs.
@@ -146,7 +146,6 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[API Service Pattern]]
 - [[Data Loading]]: server loader vs `clientLoader` vs `clientLoader` + TanStack Query, the service and QueryClient wiring, security and cost gaps, and turning Query on later.
 - [[Accessibility]]
-- [[ESLint Fixes]]
 - [[Forensics]]: bug-report bridge with redaction and classification
 - [[Pre-commit Hooks]]: the native commit hooks: per-package gate, generated-settings and retired-path guards, and the machine-local reference scan on staged lines and commit messages
 - [[Git Workflow]]

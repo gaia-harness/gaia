@@ -975,7 +975,6 @@ describe('gaia scaffold service', () => {
         },
         {
           literal: 'a nested template literal',
-          // eslint-disable-next-line no-template-curly-in-string -- false positive: the string is source text holding a template literal
           response: '`${url(`//cdn/x`)}`',
         },
       ].flatMap(({literal, response}): ServiceCase[] => {

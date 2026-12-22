@@ -45,12 +45,12 @@ OUT_DIRECTORY="$(cd "$OUT_DIRECTORY" && pwd -P)"
 # frontend-only set). Each lives at apps/web/.claude/<unit> in the source tree.
 frontend_only_units() {
   local unit
-  for unit in a11y-fixes eslint-fixes gaia-react-perf new-component new-hook new-route \
-    new-service playwright-cli react-code skeleton-loaders tailwind typescript; do
+  for unit in gaia-react-perf new-component new-hook new-route \
+    new-service playwright-cli react-code skeleton-loaders; do
     printf '.claude/skills/%s/\n' "$unit"
   done
-  for unit in accessibility api-service design-baseline i18n playwright react-router-docs \
-    routes state-pattern storybook tailwind; do
+  for unit in accessibility api-service design-baseline i18n react-router-docs \
+    routes storybook; do
     printf '.claude/rules/%s.md\n' "$unit"
   done
   for unit in add-locale remove-i18n; do
