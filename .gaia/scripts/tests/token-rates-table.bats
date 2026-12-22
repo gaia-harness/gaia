@@ -48,7 +48,8 @@ rate_for() {
 @test "shipped table: the fleet's live model keys all resolve to a rate window" {
   # Every model key that has appeared in a real ledger. An absent row here is
   # the #1088 failure: silently priced at zero.
-  for model in claude-opus-5-5 claude-opus-5 claude-opus-4-8 claude-sonnet-5-5 claude-sonnet-5 \
+  for model in claude-opus-5-6 claude-opus-5-5 claude-opus-5 claude-opus-4-8 \
+           claude-sonnet-5-6 claude-sonnet-5-5 claude-sonnet-5 \
            claude-fable-5-1 claude-haiku-5-5 claude-haiku-4-5-20251001; do
     got="$(rate_for "$model" 2026-07-30)"
     [ "$got" != "NULL" ] || { echo "no rate window for $model" >&2; return 1; }
@@ -68,7 +69,7 @@ assert_one_window() {
   [ "$(jq -r --arg model "$1" '.models[$model] | length' "$TABLE")" -eq 1 ] || { echo "case $1: not exactly one window" >&2; return 1; }
 }
 
-@test "shipped table: each model prices at its card rate (opus-5 5/25, opus-5-5 4/20, mythos-5 10/50 (the fable-5 tier), sonnet-5 2/10, sonnet-5-5 2/10 across the cut, haiku-5-5 0.1/0.5, fable-5-1 and mythos-5-1 10/50)" {
+@test "shipped table: each model prices at its card rate (opus-5 5/25, opus-5-5 4/20, mythos-5 10/50 (the fable-5 tier), sonnet-5 2/10, sonnet-5-5 2/10 across the cut, haiku-5-5 0.1/0.5, fable-5-1 and mythos-5-1 10/50, opus-5-6 4/20, sonnet-5-6 2/10, fable-5-2 and mythos-5-2 8/40, the 4.5 and older models)" {
   # Opus 5's 1M context carries no long-context premium, so a single window with
   # no effective_through is correct: the same rate must resolve at any date.
   assert_rate claude-opus-5 2026-07-30 "5 25" || return 1
@@ -105,6 +106,20 @@ assert_one_window() {
 
   assert_rate claude-fable-5-1 2026-09-30 "10 50" || return 1
   assert_rate claude-mythos-5-1 2026-09-30 "10 50" || return 1
+
+  assert_rate claude-opus-5-6 2026-12-22 "4 20" || return 1
+  assert_rate claude-sonnet-5-6 2026-12-22 "2 10" || return 1
+  assert_rate claude-fable-5-2 2026-12-22 "8 40" || return 1
+  assert_rate claude-mythos-5-2 2026-12-22 "8 40" || return 1
+
+  # The API accepts both ids of Opus 4.5 and Sonnet 4.5, so each has a row.
+  assert_rate claude-opus-4-5 2026-07-30 "5 25" || return 1
+  assert_rate claude-opus-4-5-20251101 2026-07-30 "5 25" || return 1
+  assert_rate claude-opus-4-1-20250805 2026-07-30 "15 75" || return 1
+  assert_rate claude-opus-4-20250514 2026-07-30 "15 75" || return 1
+  assert_rate claude-sonnet-4-5 2026-07-30 "3 15" || return 1
+  assert_rate claude-sonnet-4-5-20250929 2026-07-30 "3 15" || return 1
+  assert_rate claude-sonnet-4-20250514 2026-07-30 "3 15" || return 1
 }
 
 # price_cache_read <model> <tokens> [<date>] -> dollars for a cache_read-only
@@ -127,10 +142,15 @@ assert_cache_read() {
 
 @test "shipped table: cache reads price at the per-window multiplier or fall back to the global one" {
   # 1M cache-read tokens. The published card prices these cache hits below the
-  # global 0.1x: Opus 5.5 at 0.05x of $4, Fable 5.1 and Mythos 5.1 at 0.025x of $10.
+  # global 0.1x: Opus 5.6 and 5.5 at 0.05x of $4, Sonnet 5.6 at 0.05x of $2,
+  # Fable 5.1 and Mythos 5.1 at 0.025x of $10, Fable 5.2 and Mythos 5.2 at 0.025x of $8.
   assert_cache_read claude-opus-5-5 "" 0.2 || return 1
   assert_cache_read claude-fable-5-1 "" 0.25 || return 1
   assert_cache_read claude-mythos-5-1 "" 0.25 || return 1
+  assert_cache_read claude-opus-5-6 "" 0.2 || return 1
+  assert_cache_read claude-sonnet-5-6 "" 0.1 || return 1
+  assert_cache_read claude-fable-5-2 "" 0.2 || return 1
+  assert_cache_read claude-mythos-5-2 "" 0.2 || return 1
 
   # Sonnet 5.5 cache reads are 0.05x of $2 from the 2026-10-07 cut on.
   assert_cache_read claude-sonnet-5-5 2026-10-07 0.1 || return 1
@@ -150,11 +170,16 @@ assert_cache_read() {
   # now fails here until it is acknowledged, which is the point of a suite whose
   # job is guarding the shipped table.
   jq -e '.models | keys == [
-           "claude-fable-5", "claude-fable-5-1", "claude-haiku-4-5",
-           "claude-haiku-4-5-20251001", "claude-haiku-5-5", "claude-mythos-5", "claude-mythos-5-1",
+           "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2",
+           "claude-haiku-4-5", "claude-haiku-4-5-20251001", "claude-haiku-5-5",
+           "claude-mythos-5", "claude-mythos-5-1", "claude-mythos-5-2",
+           "claude-opus-4-1-20250805", "claude-opus-4-20250514",
+           "claude-opus-4-5", "claude-opus-4-5-20251101",
            "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8",
-           "claude-opus-5", "claude-opus-5-5", "claude-sonnet-4-6",
-           "claude-sonnet-5", "claude-sonnet-5-5"
+           "claude-opus-5", "claude-opus-5-5", "claude-opus-5-6",
+           "claude-sonnet-4-20250514",
+           "claude-sonnet-4-5", "claude-sonnet-4-5-20250929", "claude-sonnet-4-6",
+           "claude-sonnet-5", "claude-sonnet-5-5", "claude-sonnet-5-6"
          ]' "$TABLE" >/dev/null
 
   # A window array emptied to [] makes rate_window yield null, which prices that

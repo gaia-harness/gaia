@@ -1,4 +1,5 @@
 /** What each model call of a run cost, as the usage ledger prices it. */
+import {z} from 'zod';
 import path from 'node:path';
 import {runBounded} from './gate.js';
 import type {PublishContext} from './publish.js';
@@ -9,14 +10,24 @@ import {parseJson} from './step-helpers.js';
 // verdict is posted.
 const PRICING_TIMEOUT_SECONDS = 60;
 
-/** One call's ledger-priced dollars and the model that carried most of them. */
-export type PricedCall = {costUsd: number; model: string};
+/** What one call cost and the model that carried most of it. */
+export type PricedCall = {
+  costUsd: number;
+  /** A model had no price and the CLI gave no figure, so `costUsd` is a minimum. */
+  isMinimum?: true;
+  model: string;
+};
+
+// What `priced_row` answers for one model's row.
+const pricedRowsSchema = z.array(
+  z.object({dollars: z.number(), unpriced: z.array(z.string())})
+);
 
 const tokenTotal = (buckets: TokenBuckets): number =>
   Object.values(buckets).reduce((sum, count) => sum + count, 0);
 
-// Priced dollars per model, or token totals when pricing failed: either way
-// the largest names the call's model.
+// Priced dollars per model, or token totals when a price is missing: either
+// way the largest names the call's model.
 const largestModel = (
   call: ModelCallRecord,
   weights: readonly (readonly [string, number])[]
@@ -26,11 +37,23 @@ const largestModel = (
     undefined
   )?.[0] ?? call.model;
 
+const cliPriced = (call: ModelCallRecord): PricedCall => ({
+  costUsd: call.cliCostUsd,
+  model: largestModel(
+    call,
+    Object.entries(call.usageByModel).map(([model, buckets]) => [
+      model,
+      tokenTotal(buckets),
+    ])
+  ),
+});
+
 /**
  * Ledger-priced dollars per call (`token-pricing-lib.sh`), in call order,
  * each with its costliest model. Each model of a call is priced on its own
- * row so the costliest is known; when pricing fails, the CLI's own figure
- * stands and the model with the most tokens is named.
+ * row so the costliest is known. When pricing fails, or a call used a model
+ * with no price, the CLI's own figure stands and the model with the most
+ * tokens is named.
  */
 export const priceCalls = (
   context: Pick<
@@ -41,9 +64,8 @@ export const priceCalls = (
   date: string
 ): PricedCall[] => {
   const {effects, machineryRoot, mainRoot, root} = context;
-  const perModel = calls.map((call) => Object.entries(call.usageByModel));
-  const rows = perModel.flatMap((entries) =>
-    entries.map(([model, buckets]) => ({
+  const rows = calls.flatMap((call) =>
+    Object.entries(call.usageByModel).map(([model, buckets]) => ({
       by_model: {[model]: buckets},
       ts: date,
     }))
@@ -52,42 +74,43 @@ export const priceCalls = (
     argv: [
       'bash',
       '-c',
-      '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | .dollars]"',
+      '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | {dollars, unpriced}]"',
       'price-calls',
       path.join(machineryRoot, '.gaia/scripts/token-pricing-lib.sh'),
       mainRoot,
     ],
     input: JSON.stringify(rows),
   });
-  const dollars = parseJson(priced.stdout);
+  const answer = pricedRowsSchema.safeParse(parseJson(priced.stdout));
 
-  if (!Array.isArray(dollars) || dollars.length !== rows.length) {
-    return calls.map((call, index) => ({
-      costUsd: call.cliCostUsd,
-      model: largestModel(
-        call,
-        (perModel[index] ?? []).map(([model, buckets]) => [
-          model,
-          tokenTotal(buckets),
-        ])
-      ),
-    }));
+  if (!answer.success || answer.data.length !== rows.length) {
+    return calls.map((call) => cliPriced(call));
   }
 
   let next = 0;
 
-  return calls.map((call, index) => {
-    const weights = (perModel[index] ?? []).map(([model]) => {
-      const cost = Number(dollars[next]);
+  return calls.map((call) => {
+    const models = Object.keys(call.usageByModel);
+    const pricedRows = answer.data.slice(next, next + models.length);
 
-      next += 1;
+    next += models.length;
 
-      return [model, Number.isFinite(cost) ? cost : 0] as const;
-    });
+    const costUsd = pricedRows.reduce((sum, row) => sum + row.dollars, 0);
+
+    if (pricedRows.some((row) => row.unpriced.length > 0)) {
+      const fallback = cliPriced(call);
+
+      return fallback.costUsd > 0 ?
+          fallback
+        : {...fallback, costUsd, isMinimum: true};
+    }
 
     return {
-      costUsd: weights.reduce((sum, [, cost]) => sum + cost, 0),
-      model: largestModel(call, weights),
+      costUsd,
+      model: largestModel(
+        call,
+        models.map((model, index) => [model, pricedRows[index]?.dollars ?? 0])
+      ),
     };
   });
 };

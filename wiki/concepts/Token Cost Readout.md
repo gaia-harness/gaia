@@ -48,7 +48,7 @@ An adopter who needs a price the distributed table lacks or gets wrong writes `.
 
 - **Row replacement.** Each `models.<id>` in the override replaces the whole distributed entry list for that id; ids the override omits keep their distributed rows. `cache_multipliers` is not overridable.
 - **Unparseable override.** A file that is not a JSON object with a `models` object is ignored, and every readout prints `  ! rate override ignored (unparseable): .gaia/local/telemetry/token-rates.override.json` once.
-- **Unpriced models.** A `claude-` model absent from both tables contributes $0 and every readout adds `  ! lower bound: unpriced model(s) <names>`; the Cost line and the cost box print the plain note "Includes a model GAIA has no price for, so the cost is a minimum." under the figures, and a row with such a model reads `at least $X.XX`. A key that does not start with `claude-` is ignored silently.
+- **Unpriced models.** A `claude-` model absent from both tables contributes $0 and every `usage.sh` readout adds `  ! lower bound: unpriced model(s) <names>`; the Cost line and the cost box print the plain note "Includes a model GAIA has no price for, so the cost is a minimum." under the figures, and a row with such a model reads `at least $X.XX`. The audit's summary comment counts a call that used such a model at the CLI's own figure, and its cost reads `at least $X.XX` only when the CLI gave none. A key that does not start with `claude-` is ignored silently.
 - **`--rate-table <path>`** on `usage.sh` is a test seam: it replaces the distributed table for that one readout, and the override file still overlays it.
 
 ## The shared pricing lib

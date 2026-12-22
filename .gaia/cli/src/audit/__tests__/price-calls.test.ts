@@ -1,0 +1,115 @@
+import {describe, expect, test} from 'vitest';
+import {resolveRepoRootFromImportMeta} from '../../util/repo-root-fixture.js';
+import {realEffects} from '../effects.js';
+import {priceCalls} from '../price-calls.js';
+import type {ModelCallRecord, TokenBuckets} from '../state.js';
+import {fail, fakeEffects} from './fake-effects.js';
+import {contextFor} from './publish-world.js';
+
+const REPO_ROOT = resolveRepoRootFromImportMeta(import.meta.url);
+
+const MILLION = 1_000_000;
+
+// No table prices it.
+const UNPRICED = 'claude-unlisted-1';
+
+const freshInput = (count: number): TokenBuckets => ({
+  cache_read: 0,
+  cache_write_1h: 0,
+  cache_write_5m: 0,
+  fresh_input: count,
+  output: 0,
+});
+
+const callOf = (
+  cliCostUsd: number,
+  tokensByModel: Record<string, number>
+): ModelCallRecord => ({
+  cliCostUsd,
+  exitCode: 0,
+  kind: 'review',
+  label: 'Review',
+  model: 'opus',
+  sessionId: 's',
+  step: 'review-1',
+  usageByModel: Object.fromEntries(
+    Object.entries(tokensByModel).map(([model, count]) => [
+      model,
+      freshInput(count),
+    ])
+  ),
+  wallSeconds: 1,
+});
+
+// Runs the real pricing library against the shipped rate table.
+const shippedPricing = () =>
+  fakeEffects({
+    onRun: ({args, command, options}) =>
+      realEffects.run(command, args, options),
+  });
+
+const price = (
+  effects: ReturnType<typeof fakeEffects>,
+  calls: readonly ModelCallRecord[]
+) =>
+  priceCalls(
+    {...contextFor(effects), machineryRoot: REPO_ROOT, root: REPO_ROOT},
+    calls,
+    '2026-12-08'
+  );
+
+describe('priceCalls', () => {
+  test.each([
+    {
+      call: callOf(3, {
+        'claude-haiku-4-5': 2 * MILLION,
+        'claude-opus-5-5': MILLION,
+      }),
+      expected: {costUsd: 6, model: 'claude-opus-5-5'},
+      name: 'every model priced: the ledger figure, named by the costliest model',
+    },
+    {
+      call: callOf(3, {[UNPRICED]: MILLION}),
+      expected: {costUsd: 3, model: UNPRICED},
+      name: 'an unpriced model: the CLI figure',
+    },
+    {
+      call: callOf(9, {'claude-opus-5-5': MILLION, [UNPRICED]: 2 * MILLION}),
+      expected: {costUsd: 9, model: UNPRICED},
+      name: 'an unpriced model beside a priced one: the CLI figure, named by the most tokens',
+    },
+    {
+      call: callOf(0, {'claude-opus-5-5': MILLION, [UNPRICED]: 2 * MILLION}),
+      expected: {costUsd: 4, isMinimum: true, model: UNPRICED},
+      name: 'an unpriced model and no CLI figure: the priced part, as a minimum',
+    },
+  ])('$name', ({call, expected}) => {
+    // A priced call on each side shows one call's rows never reach another's.
+    const neighbour = callOf(1, {'claude-opus-5-5': MILLION});
+    const priced = {costUsd: 4, model: 'claude-opus-5-5'};
+
+    expect(price(shippedPricing(), [neighbour, call, neighbour])).toEqual([
+      priced,
+      expected,
+      priced,
+    ]);
+  });
+
+  test('when pricing fails the CLI figure stands and the most tokens name the model', () => {
+    const effects = fakeEffects({onRun: () => fail('no rates')});
+    const call = callOf(3, {'claude-haiku-4-5': 900, 'claude-opus-5-5': 100});
+
+    expect(price(effects, [call])).toEqual([
+      {costUsd: 3, model: 'claude-haiku-4-5'},
+    ]);
+  });
+
+  test('pricing runs under a deadline, so a stall cannot hang publish', () => {
+    const effects = shippedPricing();
+
+    price(effects, [callOf(3, {'claude-opus-5-5': MILLION})]);
+
+    expect(effects.runs.map((run) => run.args[2])).toEqual(['bounded-run']);
+    expect(Number(effects.runs[0]?.args[3])).toBeGreaterThan(0);
+  });
+});

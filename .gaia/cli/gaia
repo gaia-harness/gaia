@@ -39296,16 +39296,28 @@ var writeReadOnlySettings = (effects, {
 // src/audit/price-calls.ts
 import path63 from "node:path";
 var PRICING_TIMEOUT_SECONDS = 60;
+var pricedRowsSchema = external_exports.array(
+  external_exports.object({ dollars: external_exports.number(), unpriced: external_exports.array(external_exports.string()) })
+);
 var tokenTotal = (buckets) => Object.values(buckets).reduce((sum, count) => sum + count, 0);
 var largestModel = (call, weights) => weights.reduce(
   (best, entry) => best === void 0 || entry[1] > best[1] ? entry : best,
   void 0
 )?.[0] ?? call.model;
+var cliPriced = (call) => ({
+  costUsd: call.cliCostUsd,
+  model: largestModel(
+    call,
+    Object.entries(call.usageByModel).map(([model, buckets]) => [
+      model,
+      tokenTotal(buckets)
+    ])
+  )
+});
 var priceCalls = (context, calls, date5) => {
   const { effects, machineryRoot, mainRoot, root } = context;
-  const perModel = calls.map((call) => Object.entries(call.usageByModel));
-  const rows = perModel.flatMap(
-    (entries) => entries.map(([model, buckets]) => ({
+  const rows = calls.flatMap(
+    (call) => Object.entries(call.usageByModel).map(([model, buckets]) => ({
       by_model: { [model]: buckets },
       ts: date5
     }))
@@ -39314,36 +39326,33 @@ var priceCalls = (context, calls, date5) => {
     argv: [
       "bash",
       "-c",
-      '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | .dollars]"',
+      '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | {dollars, unpriced}]"',
       "price-calls",
       path63.join(machineryRoot, ".gaia/scripts/token-pricing-lib.sh"),
       mainRoot
     ],
     input: JSON.stringify(rows)
   });
-  const dollars = parseJson(priced.stdout);
-  if (!Array.isArray(dollars) || dollars.length !== rows.length) {
-    return calls.map((call, index) => ({
-      costUsd: call.cliCostUsd,
-      model: largestModel(
-        call,
-        (perModel[index] ?? []).map(([model, buckets]) => [
-          model,
-          tokenTotal(buckets)
-        ])
-      )
-    }));
+  const answer = pricedRowsSchema.safeParse(parseJson(priced.stdout));
+  if (!answer.success || answer.data.length !== rows.length) {
+    return calls.map((call) => cliPriced(call));
   }
   let next = 0;
-  return calls.map((call, index) => {
-    const weights = (perModel[index] ?? []).map(([model]) => {
-      const cost = Number(dollars[next]);
-      next += 1;
-      return [model, Number.isFinite(cost) ? cost : 0];
-    });
+  return calls.map((call) => {
+    const models = Object.keys(call.usageByModel);
+    const pricedRows = answer.data.slice(next, next + models.length);
+    next += models.length;
+    const costUsd = pricedRows.reduce((sum, row) => sum + row.dollars, 0);
+    if (pricedRows.some((row) => row.unpriced.length > 0)) {
+      const fallback = cliPriced(call);
+      return fallback.costUsd > 0 ? fallback : { ...fallback, costUsd, isMinimum: true };
+    }
     return {
-      costUsd: weights.reduce((sum, [, cost]) => sum + cost, 0),
-      model: largestModel(call, weights)
+      costUsd,
+      model: largestModel(
+        call,
+        models.map((model, index) => [model, pricedRows[index]?.dollars ?? 0])
+      )
     };
   });
 };
@@ -40381,10 +40390,11 @@ var VERDICT_DOTS = {
   parked: "\u{1F534}"
 };
 var verdictHeading = (summary) => `## ${VERDICT_DOTS[summary.verdict]} GAIA Audit: ${capitalized(summary.verdict)}`;
+var costText = (summary) => `${summary.pricedCalls.some((call) => call.isMinimum) ? "at least " : ""}${money(totalCost(summary))}`;
 var costLines = (summary) => [
   "---",
   "",
-  `Cost and time: ${money(totalCost(summary))}, ${duration3(summary.wallSeconds)}`
+  `Cost and time: ${costText(summary)}, ${duration3(summary.wallSeconds)}`
 ];
 var NO_RESIDUALS = "No residuals: nothing found was left unfixed.";
 var severityCounts = (words2) => severities.map((word) => ({
