@@ -53,7 +53,7 @@ Never file a tech-debt issue with `gh issue create`. The script checks for a sec
 
 - `filed <n>`: report the new issue.
 - `matched <n>`: `#<n>` already holds it, open or declined. Report that, never a new issue.
-- `diverted <count> <path>`: a finding the script treats as a security problem, saved only on this machine: one marked `security`, rated `critical`, or holding text shaped like a secret. Report the count and the path, never the detail.
+- `diverted <count> <path>`: a finding the script treats as a security problem, saved only on this machine, such as one marked `security`, rated `critical`, or holding text shaped like a secret. Report the count and the path, never the detail.
 - `refused-authored`: this branch wrote that line. Fix it on the branch, or follow `wiki/concepts/Audit Disposition and Debt Fix.md`, `## Findings on lines the branch wrote`.
 - `absent`: this repository takes no issues from you. Nothing was filed; say so.
 - `transient`: GitHub did not answer, or could not be read. Nothing was filed; run the same command again later.
