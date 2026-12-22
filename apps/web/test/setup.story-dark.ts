@@ -58,26 +58,45 @@ const findCanvas = (): Element | undefined =>
     (child) => !bodyChildrenBeforeStory.has(child)
   );
 
-const expectStoryHasContent = ({id, parameters}: StoryUnderTest) => {
+// A page story is empty until its route loader answers. The bound stays under
+// the browser projects' 30 second hook timeout, so a story still empty at the
+// end fails with its own message.
+const CONTENT_TIMEOUT = 10_000;
+
+const expectStoryHasContent = async ({
+  id,
+  parameters,
+}: StoryUnderTest): Promise<void> => {
   const {rendersNothing, rendersToast} = parameters.storyScan ?? {};
 
   // A toast renders into a portal on the body, outside the canvas.
   if (rendersToast) {
-    const toasts = [...document.querySelectorAll('[data-slot="toast"]')];
-
-    expect(toasts.some(isVisible), `story ${id} shows a toast`).toBe(true);
+    await expect
+      .poll(
+        () =>
+          [...document.querySelectorAll('[data-slot="toast"]')].some(isVisible),
+        {message: `story ${id} shows a toast`, timeout: CONTENT_TIMEOUT}
+      )
+      .toBe(true);
 
     return;
   }
 
   if (rendersNothing) return;
 
-  const canvas = findCanvas();
+  await expect
+    .poll(
+      () => {
+        const canvas = findCanvas();
 
-  expect(
-    canvas !== undefined && hasContent(canvas),
-    `story ${id} rendered no content. If it shows only a toast, set \`storyScan: {rendersToast: true}\` in its parameters; if it renders nothing by design, set \`storyScan: {rendersNothing: true}\``
-  ).toBe(true);
+        return canvas !== undefined && hasContent(canvas);
+      },
+      {
+        message: `story ${id} rendered no content. If it shows only a toast, set \`storyScan: {rendersToast: true}\` in its parameters; if it renders nothing by design, set \`storyScan: {rendersNothing: true}\``,
+        timeout: CONTENT_TIMEOUT,
+      }
+    )
+    .toBe(true);
 };
 
 beforeEach((context: {story?: StoryUnderTest}) => {
@@ -103,17 +122,29 @@ beforeEach((context: {story?: StoryUnderTest}) => {
   window.addEventListener('error', recordPageError);
 });
 
-const expectStoryRanCleanInDark = (story: StoryUnderTest) => {
-  expect(document.documentElement, 'dark class on <html>').toHaveClass('dark');
+const expectNoProblems = () => {
   expect(problems, 'errors while the story rendered').toEqual([]);
-
-  // A `.test()` child may close or replace what its story rendered.
-  if (!story.tags.includes('test-fn')) expectStoryHasContent(story);
 };
 
-afterEach(({story}: {story?: StoryUnderTest}) => {
-  console.error = originalConsoleError;
-  window.removeEventListener('error', recordPageError);
+const expectStoryRanCleanInDark = async (
+  story: StoryUnderTest
+): Promise<void> => {
+  expect(document.documentElement, 'dark class on <html>').toHaveClass('dark');
+  expectNoProblems();
 
-  if (story) expectStoryRanCleanInDark(story);
+  // A `.test()` child may close or replace what its story rendered.
+  if (story.tags.includes('test-fn')) return;
+
+  await expectStoryHasContent(story);
+  // Content that arrived during the wait may have logged an error too.
+  expectNoProblems();
+};
+
+afterEach(async ({story}: {story?: StoryUnderTest}) => {
+  try {
+    if (story) await expectStoryRanCleanInDark(story);
+  } finally {
+    console.error = originalConsoleError;
+    window.removeEventListener('error', recordPageError);
+  }
 });
