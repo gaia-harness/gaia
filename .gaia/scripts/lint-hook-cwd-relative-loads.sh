@@ -19,8 +19,7 @@
 #
 # Enforced by the sibling bats suite
 # .gaia/scripts/tests/lint-hook-cwd-relative-loads.bats, which the `Audit CI
-# Tests` scripts shard runs, and folded into .gaia/tests/shell-lint.sh so every
-# shell-lint caller enforces the class. Also runnable directly:
+# Tests` scripts shard runs, and folded into .gaia/tests/shell-lint.sh. Also runnable directly:
 # `bats .gaia/scripts/tests/lint-hook-cwd-relative-loads.bats`.
 # gaia:maintainer-only:end
 #

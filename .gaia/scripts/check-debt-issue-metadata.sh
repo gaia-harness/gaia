@@ -91,9 +91,6 @@ fatal() {
   exit 2
 }
 
-# Findings accumulate here rather than printing as they are found, so one
-# subject's findings stay contiguous in the output and the exit status is
-# decided once, at the end.
 FINDING_COUNT=0
 
 # finding <subject> <code> <message>

@@ -107,6 +107,21 @@ reset_ledger() {
   [ "$(wc -l <"$TELEMETRY_DIRECTORY/links.jsonl" | tr -d ' ')" -eq 1 ] || { echo "case released lock: link count" >&2; return 1; }
 }
 
+@test "link: a failed append warns of a partly written row; a missing lock helper says nothing was written" {
+  mkdir "$TELEMETRY_DIRECTORY/links.jsonl"
+  run run_usage link branch:fix/foo research:x
+  [ "$status" -eq 1 ] || { echo "case failed append: status $status" >&2; return 1; }
+  grep -qF 'links.jsonl may end in a partly written row' <<<"$output" || { echo "case failed append: no partly-written warning" >&2; return 1; }
+  if grep -qF 'nothing was written' <<<"$output"; then echo "case failed append: claims nothing was written" >&2; return 1; fi
+  reset_ledger
+  mkdir -p "$TEMPORARY_DIRECTORY/no-lock/.gaia/scripts"
+  cp "${USAGE%/*}"/*.sh "$TEMPORARY_DIRECTORY/no-lock/.gaia/scripts/"
+  rm "$TEMPORARY_DIRECTORY/no-lock/.gaia/scripts/with-ledger-lock.sh"
+  USAGE="$TEMPORARY_DIRECTORY/no-lock/.gaia/scripts/usage.sh" run run_usage link branch:fix/foo research:x
+  [ "$status" -eq 1 ] || { echo "case failed setup: status $status" >&2; return 1; }
+  grep -qF 'nothing was written' <<<"$output" || { echo "case failed setup: no nothing-written line" >&2; return 1; }
+}
+
 # ---------- link --pr, link --merge, pr-branch ----------
 
 @test "link --pr / --merge: raw worktree spellings normalize; repeats and the default branch write nothing; pr-branch follows tombstones" {

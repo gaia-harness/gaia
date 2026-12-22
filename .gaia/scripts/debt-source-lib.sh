@@ -31,9 +31,9 @@
 # repository than the directory passed in.
 #
 # BASH 3.2. Safe on macOS /bin/bash and under the caller's `set -u`. It never
-# calls `exit`, never sets `set -e` or pipefail, and sourcing runs no external
-# command. Results come back through globals, so callers must not call a
-# function here inside `$(...)` when they need the globals it sets.
+# calls `exit` and never sets `set -e` or pipefail. Results come back through
+# globals, so callers must not call a function here inside `$(...)` when they
+# need the globals it sets.
 #
 # USAGE.
 #   . "$script_directory/debt-source-lib.sh"

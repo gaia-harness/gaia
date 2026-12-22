@@ -41,6 +41,7 @@ import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {createKyCalleeTest} from './ky-client.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -121,14 +122,16 @@ try {
   process.exit(4);
 }
 
-const scriptKind = /\.tsx$/i.test(filePath)
-  ? ts.ScriptKind.TSX
-  : ts.ScriptKind.TS;
+// A fixed name, never `filePath`: a program silently drops a root file whose
+// extension it does not support, such as `.js`, or whose path is not normalized.
+const [sourceName, scriptKind] = /\.tsx$/i.test(filePath)
+  ? ['source.tsx', ts.ScriptKind.TSX]
+  : ['source.ts', ts.ScriptKind.TS];
 
 let sourceFile;
 try {
   sourceFile = ts.createSourceFile(
-    filePath,
+    sourceName,
     source,
     ts.ScriptTarget.Latest,
     /* setParentNodes */ true,
@@ -158,10 +161,12 @@ if (diagnostics.length > 0) {
 //
 // The strict/emergent split for DOM APIs is an enumerable allowlist, not an
 // inferable property. matchMedia and timers (deterministic behind fake timers)
-// are STRICT; layout / observer / router-runtime APIs are EMERGENT. An unknown
-// DOM API classifies EMERGENT until the allowlist is updated. The version marker
-// bumps whenever an entry is added or moved between buckets, so a consumer can
-// pin against a known allowlist.
+// are STRICT; layout / observer / router-runtime APIs are EMERGENT. In a hook
+// file, an unlisted method called on one of the DOM_HOST_GLOBALS classifies
+// EMERGENT until the allowlist is updated; an unlisted bare call, or one on any
+// other receiver, is not flagged. The version marker bumps whenever an entry is
+// added or moved between buckets, so a consumer can pin against a known
+// allowlist.
 const DOM_ALLOWLIST_VERSION = 1;
 
 // Member-call names (obj.foo()) and bare global identifiers treated as
@@ -252,6 +257,8 @@ const exportsHook = () => {
           if (isUseName(el.name.text)) found = true;
         }
       }
+    } else if (ts.isExportAssignment(node) && ts.isIdentifier(node.expression)) {
+      if (isUseName(node.expression.text)) found = true;
     }
 
     if (!found) ts.forEachChild(node, visit);
@@ -263,7 +270,7 @@ const exportsHook = () => {
 
 // --- Shared AST helpers -------------------------------------------------------
 
-// The leftmost identifier of a property-access chain: a.b.c -> "a".
+// The leftmost identifier of a property-access chain: a.b.c -> a.
 const rootIdentifierName = (expr) => {
   let cur = expr;
   while (ts.isPropertyAccessExpression(cur) || ts.isElementAccessExpression(cur)) {
@@ -320,7 +327,7 @@ const checkNonDeterminism = () => {
       }
     }
 
-    // Any reference to the `crypto` global (crypto.randomUUID, crypto.subtle, ...).
+    // Any `crypto.<member>` access (crypto.randomUUID, crypto.subtle, ...).
     if (
       ts.isPropertyAccessExpression(node) &&
       ts.isIdentifier(node.expression) &&
@@ -443,14 +450,15 @@ const isDomStrict = (name) => DOM_STRICT_NAMES.has(name);
 
 // --- Condition 4: no public async I/O export ----------------------------------
 //
-// A public (exported) async function/arrow whose body reaches a real I/O
-// primitive: fetch, a Ky client call, or setTimeout-used-as-sleep (a setTimeout
-// scheduled inside a returned/awaited Promise to model elapsed time). The
-// setTimeout reconciling principle: STRICT when timing is the unit under test
-// and fake timers make it deterministic; EMERGENT when it models real elapsed
-// I/O, which a public async sleep export does.
+// An async function or arrow with `export` on its own declaration, other than a
+// hook, whose body reaches a real I/O primitive: fetch, a Ky client call, or a
+// bare setTimeout call (any one in the body counts as a sleep that models
+// elapsed time). The setTimeout reconciling principle: STRICT when timing is the
+// unit under test and fake timers make it deterministic; EMERGENT when it models
+// real elapsed I/O, which a public async sleep export does.
 
 const checkAsyncIoExport = () => {
+  const isKyCallee = createKyCalleeTest({ts, sourceFile, sourceName});
   let emergent = false;
 
   const flag = (reason) => {
@@ -471,13 +479,7 @@ const checkAsyncIoExport = () => {
           if (callee.text === 'fetch') io = 'fetch';
           if (callee.text === 'setTimeout') io = 'setTimeout-as-sleep';
         }
-        const root = ts.isPropertyAccessExpression(callee)
-          ? rootIdentifierName(callee)
-          : null;
-        // Ky client: ky.get(...), ky(...), api.post(...) where root is a ky-like
-        // identifier. We recognize the literal `ky` import name.
-        if (root === 'ky') io = 'ky';
-        if (ts.isIdentifier(callee) && callee.text === 'ky') io = 'ky';
+        if (isKyCallee(callee)) io = 'ky';
       }
       ts.forEachChild(n, scan);
     };
@@ -488,11 +490,16 @@ const checkAsyncIoExport = () => {
   const isAsyncFn = (node) =>
     (node.modifiers ?? []).some((m) => m.kind === ts.SyntaxKind.AsyncKeyword);
 
+  // Condition 3 judges a hook export by its call surface, timers allowed.
+  const isHookName = (name) =>
+    name !== undefined && ts.isIdentifier(name) && isUseName(name.text);
+
   const visit = (node) => {
     if (
       ts.isFunctionDeclaration(node) &&
       isAsyncFn(node) &&
-      hasExportModifier(node)
+      hasExportModifier(node) &&
+      !isHookName(node.name)
     ) {
       const io = bodyReachesIo(node);
       if (io) flag(`public async export wraps real I/O (${io})`);
@@ -508,7 +515,8 @@ const checkAsyncIoExport = () => {
         if (
           init &&
           (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) &&
-          isAsyncFn(init)
+          isAsyncFn(init) &&
+          !isHookName(decl.name)
         ) {
           const io = bodyReachesIo(init);
           if (io) flag(`public async export wraps real I/O (${io})`);
@@ -548,25 +556,13 @@ const classify = () => {
     return 'emergent';
   }
 
-  const hook = exportsHook();
-
-  // Condition 2 applies to every candidate file (hooks included: a hook with a
-  // module-level new Date() is still clock-dependent).
+  // Conditions 2 and 4 apply to every candidate file, condition 3 to hook files
+  // only. Each runs whatever the others return, so `reasons` is complete.
   const cond2 = checkNonDeterminism();
-
-  if (hook) {
-    // HOOK path: condition 3 (whole-hook). Condition 2 still applies; condition
-    // 4 (public async I/O export) is folded into the hook surface judgement (a
-    // hook is not an I/O service export).
-    const cond3 = checkHookSurface();
-    return cond2 && cond3 ? 'strict' : 'emergent';
-  }
-
-  // NON-HOOK path: conditions 2 and 4. Condition 3 is skipped for non-hook
-  // files.
+  const cond3 = !exportsHook() || checkHookSurface();
   const cond4 = checkAsyncIoExport();
 
-  return cond2 && cond4 ? 'strict' : 'emergent';
+  return cond2 && cond3 && cond4 ? 'strict' : 'emergent';
 };
 
 const classification = classify();

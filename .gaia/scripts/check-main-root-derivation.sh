@@ -9,13 +9,11 @@
 # Deliberately narrow, not the full "every hand-derivation shape" repo-wide
 # scan the SPEC originally wanted. That
 # scan stays undeliverable: a real derivation is multi-line at nearly every
-# site, which defeats a line-scoped detector, and the committed CLI bundles
-# (.gaia/cli/gaia, .gaia/cli/gaia-maintainer) are esbuild output with
-# comments stripped and identifiers renamed, so a source-form marker cannot
-# reach them. This check instead targets three INGREDIENTS: substrings or
+# site, which defeats a line-scoped detector. This check instead targets
+# three INGREDIENTS: substrings or
 # short windows that are cheap to match on one line (or a two-line window),
 # and that measurement against this repo's tracked source shows carry no
-# legitimate use anywhere outside the resolver itself.
+# legitimate use outside the exclusion set below.
 #
 #   1. `--git-common-dir`. The literal git flag both canonical resolvers
 #      hide behind (main-root-lib.sh in shell, main-root.ts in TypeScript).
@@ -24,8 +22,8 @@
 #      shape this check exists to catch if it were ever live code again.
 #   2. A `${var%...worktrees...}`-style parameter-expansion trim: string
 #      surgery that peels a `.claude/worktrees/<name>` or `.git/worktrees/`
-#      suffix off a path to recover main by hand. No legitimate call site
-#      does this anywhere in tracked source -- the resolver reads
+#      suffix off a path to recover main by hand. Outside the exclusion
+#      set below, no tracked source does this -- the resolver reads
 #      `core.worktree` from git's own config, never trims a path string.
 #   3. `git worktree list --porcelain` piped directly into a first-record
 #      reader (`head -1`, `head -n 1`, `sed -n '1p'`, `awk 'NR==1'`, and

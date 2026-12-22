@@ -6,7 +6,7 @@
 #
 # Pre-conditions: the workflow has already created `<fix-branch>` from
 # `main`, applied the candidate fix, run the Quality Gate green, and
-# pushed. This handler ONLY opens the draft PR and applies labels.
+# pushed.
 #
 # Usage:
 #   handle-auto-fixable.sh <issue-num> <class-slug> <fix-branch> <pr-body-file>

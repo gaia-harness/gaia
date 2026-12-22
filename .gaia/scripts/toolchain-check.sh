@@ -298,7 +298,6 @@ route_for() {
   esac
 }
 
-# The first dotted number in a --version line, or nothing.
 installed_version() {
   local line
   line="$("$1" --version 2>/dev/null)" || return 0

@@ -9,8 +9,8 @@
 # stdout (trailing newline). The workflow calls this on each untrusted
 # issue section (`$symptom`, `$classification`, `$capture`, `$repro`) before
 # passing it to `render-prompt.sh`, so the renderer's literal-substitution
-# contract stays untouched (README contract 9) while the substituted values
-# can no longer break out of their prompt data region.
+# contract stays untouched while the substituted values can no longer break
+# out of their prompt data region.
 #
 # This is a separate, bats-testable primitive for the same reason
 # `render-prompt.sh` is: shell logic buried inside a workflow `run:` block

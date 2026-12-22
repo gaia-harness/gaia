@@ -3,11 +3,10 @@
 # that flags a `${{ }}` expression inside a workflow `run:` body, where Actions
 # substitutes it into the script text before bash parses it.
 #
-# Two jobs, the same pair the sibling diff-quoting suite carries: prove the
-# detector fires on a known-bad fixture and stays quiet on every legitimate
-# shape (`env:`, `with:`, `if:`, `name:`, and a run body that only references
-# shell variables), and assert the real scanned tree is clean so a regression
-# fails CI.
+# Prove the detector fires on a known-bad fixture and stays quiet on every
+# legitimate shape (`env:`, `with:`, `if:`, `name:`, and a run body that only
+# references shell variables). The real tree is scanned by
+# .gaia/tests/shell-lint.sh, not here.
 #
 # One test is load-bearing beyond coverage. A gate written for a class must red
 # against that class's historical form, or it asserts nothing about the class it

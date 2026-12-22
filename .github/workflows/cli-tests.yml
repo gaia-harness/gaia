@@ -125,13 +125,10 @@ jobs:
               # check having never checked the premise it removed.
               - '.gitignore'
               # The bundle-freshness gate below is this script, so an edit to
-              # it must re-run the gate on its own pull request. Without this
-              # line a change touching only the script resolves `code=false`,
-              # skips the step, and reports this required check green having
-              # run nothing. release.yml runs the same script and so is no
-              # independent second opinion; shell-lint.yml catches only what
-              # shellcheck can see, and a semantic weakening -- dropping the
-              # template `diff -rq`, inverting a `cmp` -- is invisible to it.
+              # it must re-run the gate on its own pull request. release.yml
+              # runs the same script and so is no independent second opinion;
+              # shell-lint.yml only lints it, and no lint sees a semantic
+              # weakening such as inverting a `cmp`.
               - '.gaia/scripts/verify-cli-bundle-fresh.sh'
               # The audit floor's replay (src/audit-floor/__tests__/replay.test.ts)
               # reads the path classes and prompts here from this checkout, so an
@@ -161,6 +158,13 @@ jobs:
               # `code=false`, skips the Vitest step, and reports this required
               # check green having run the assertion zero times.
               - '.gaia/scripts/test-signals/**'
+              # src/classifier/classify-determinism.test.ts spawns the
+              # classifier in this directory, for the same reason.
+              - '.gaia/scripts/classifier/**'
+              # The same suite copies this descriptor into its fixture, and
+              # the classifier it spawns loads this registry reader.
+              - 'apps/web/gaia.package.json'
+              - '.claude/hooks/lib/gaia-packages.sh'
               # The label registry, read from the repo root by suites that live
               # under `.gaia/cli/**`: `src/labels/__tests__/registry.test.ts`
               # pins the registry's entry count, and
@@ -305,7 +309,7 @@ jobs:
       # two copies in lockstep is not an enforcement mechanism. Full rationale
       # lives in the script's docblock.
       - if: steps.filter.outputs.code == 'true' || steps.filter.outputs.fitness == 'true' || github.event_name == 'workflow_dispatch'
-        name: Verify committed CLI binaries and templates are rebuilt from src
+        name: Verify committed CLI bundles are rebuilt from src
         run: bash .gaia/scripts/verify-cli-bundle-fresh.sh
       # The labels page's generated span against the registry it renders from.
       # It runs the committed maintainer bundle, which the step above has just

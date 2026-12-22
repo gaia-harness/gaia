@@ -37,9 +37,8 @@
 #   Structural rather than a line allowlist: each file is parsed or rebuilt and
 #   compared whole, so a hunk shaped like a version line cannot carry anything
 #   past it, bar the values left unconstrained on purpose: the manifest
-#   `generated` stamp and the wiki state last_evaluated pair, which the audit
-#   scope and the manifest check still see. A graduation whose output format changes only stops
-#   matching, which runs the full gates.
+#   `generated` stamp and the wiki state last_evaluated pair. A graduation whose
+#   output format changes only stops matching, which runs the full gates.
 #
 # ci: the CI fast-path decision for one workflow run. Prints `fast=true` or
 # `fast=false` on stdout, in GITHUB_OUTPUT form. <head> is the commit the run
@@ -140,8 +139,8 @@ is_semver() {
 }
 
 # Rebuilds the base CHANGELOG from the head one by undoing the graduation.
-# Prints nothing and exits 1 when the heading or the release link is not there
-# exactly once.
+# Exits 1 when the heading or the release link is not there exactly once, but only
+# after printing what it rebuilt, so a caller must check the status.
 ungraduate_changelog() {
   awk -v old="$1" -v new="$2" '
     BEGIN {

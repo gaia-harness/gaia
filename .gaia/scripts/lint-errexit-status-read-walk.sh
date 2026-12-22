@@ -167,13 +167,14 @@ function walk(line,   line_length, i, character, j, delimiter_opener, delimiter,
     # disarms the detector for the rest of the real script, an apostrophe blanks
     # the rest of the file through the carry above, and a body deliberately
     # carrying the defect is reported as one. That is the same fixture-versus-
-    # executed-line argument the header makes for excluding `*.bats` and `*.md`,
+    # executed-line argument the gate header makes for excluding `*.md`,
     # and `*.sh` is scanned, so it has to be answered here rather than by
     # dropping the surface.
     #
     # This runs at ANY substitution depth, above the depth guard below, because
     # a heredoc body occupies lines of this file no matter what opened it.
-    # `AUDIT_GLOBAL_RULES_PATHS="$(cat <<\047EOF\047` is the live shape here:
+    # A heredoc inside a command substitution, `NAME="$(cat <<\047EOF\047`, is a
+    # live shape in this tree:
     # gated at depth zero the body is read as shell inside the substitution, so
     # a lone apostrophe in that body opens a quote that never closes and the
     # rest of the file goes unclassified. Skipped inside `$(( ))`, where `<<` is a left shift rather

@@ -12,9 +12,11 @@
 # human's server, and a smoke test that answered from it would prove nothing
 # about this tree anyway. The one exception is a dev server whose launch record
 # names this Claude process (this session's id, or its host, which /clear and
-# /resume keep), this tree and this port: that one is stopped first. Every stop goes through gaia_server_stop_verified, to
-# that recorded server or to a listener descended from the process this
-# script launched, so no pattern kill and no port-wide kill ever runs. An exit
+# /resume keep), this tree and this port: that one is stopped first. Stopping that
+# recorded server, or a listener descended from the process this script
+# launched, goes through gaia_server_stop_verified; the launched process
+# itself, this script's own child, is signalled by PID. So no pattern kill and
+# no port-wide kill ever runs. An exit
 # or interrupt at any point still stops what was started.
 #
 # Exit codes: 0 the route answered HTTP 200, directly or after at most five

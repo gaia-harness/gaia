@@ -1,6 +1,5 @@
 # shellcheck shell=bash
-# GAIA_USAGE_MEMO, _STATE and _DIRTY are the library's output, read by the
-# sourcing script, never by this file.
+# GAIA_USAGE_MEMO_STATE is set here and read only outside this file.
 # shellcheck disable=SC2034
 #
 # GAIA usage-ledger branch-derivation memo: a regenerable cache in the
