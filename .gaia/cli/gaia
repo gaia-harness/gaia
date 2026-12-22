@@ -43605,15 +43605,16 @@ var run4 = (argv, options = {}) => {
     return EXIT_CODES.OK;
   }
   const cwd = options.cwd ?? process.cwd();
+  let root = cwd;
   try {
-    resolveCodifyRoot(cwd);
+    root = resolveCodifyRoot(cwd);
   } catch {
   }
   const now = (options.now ?? (() => /* @__PURE__ */ new Date()))();
   const declines = options.declines ?? openDeclineSources(cwd, now);
   const { ghOk, prs } = fetchWindowPrs(cwd, now);
-  const covered = coveredClassesFromRules(path81.join(cwd, ".claude", "rules"));
-  const { vocabulary } = readProjectFindingClassesChecked(cwd);
+  const covered = coveredClassesFromRules(path81.join(root, ".claude", "rules"));
+  const { vocabulary } = readProjectFindingClassesChecked(root);
   const tallyResult = computeTally({
     coveredClass: (findingClass2) => covered.has(findingClass2),
     prs,
@@ -43626,7 +43627,7 @@ var run4 = (argv, options = {}) => {
     vocabulary,
     windowDays: WINDOW_DAYS
   });
-  const snapshotResult = readReviewSnapshot(cwd);
+  const snapshotResult = readReviewSnapshot(root);
   if (snapshotResult.status === "malformed") {
     structuredError({
       code: "malformed_snapshot",

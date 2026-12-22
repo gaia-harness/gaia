@@ -123,10 +123,15 @@ export const run = (
 
   const cwd = options.cwd ?? process.cwd();
 
+  // Every file read below is relative to the root of the checkout, so a run from
+  // a subfolder gives the same answer as one from the root. Outside a repository
+  // the reads start from `cwd` and degrade on their own.
+  let root = cwd;
+
   try {
-    resolveCodifyRoot(cwd);
+    root = resolveCodifyRoot(cwd);
   } catch {
-    // Not inside a repository: the reads below already degrade on their own.
+    // Not inside a repository.
   }
 
   // One clock read serves the window start and the decline lapse.
@@ -134,8 +139,8 @@ export const run = (
   const declines = options.declines ?? openDeclineSources(cwd, now);
 
   const {ghOk, prs} = fetchWindowPrs(cwd, now);
-  const covered = coveredClassesFromRules(path.join(cwd, '.claude', 'rules'));
-  const {vocabulary} = readProjectFindingClassesChecked(cwd);
+  const covered = coveredClassesFromRules(path.join(root, '.claude', 'rules'));
+  const {vocabulary} = readProjectFindingClassesChecked(root);
 
   const tallyResult = computeTally({
     coveredClass: (findingClass) => covered.has(findingClass),
@@ -160,7 +165,7 @@ export const run = (
   // a wrong comparison, and a missing one already falls back to the
   // count-based nudge text the statusline refresher composes when no
   // snapshot exists.
-  const snapshotResult = readReviewSnapshot(cwd);
+  const snapshotResult = readReviewSnapshot(root);
 
   if (snapshotResult.status === 'malformed') {
     structuredError({
