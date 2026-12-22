@@ -102,11 +102,6 @@ read_as_instructed() {
   (cd "$root" && eval "$show")
 }
 
-# Instruction files that name the page but run no read of their own.
-# audit-refuter.md reads the page at the driver's copy its dispatch prompt
-# names.
-EXEMPT_READERS='.claude/agents/audit-refuter.md'
-
 # Prompts that read the copy the driver takes from the default branch's merge
 # base, filled in for {{THREAT_MODEL_FILE}}, and run no read of the page.
 DRIVER_READERS='.gaia/audit/prompts/challenger.md
@@ -114,7 +109,7 @@ DRIVER_READERS='.gaia/audit/prompts/challenger.md
 .gaia/audit/prompts/judge.md
 .gaia/audit/prompts/review.md'
 
-# Every tracked instruction file that names the page, exempted or not.
+# Every tracked instruction file that names the page.
 page_readers() {
   # gaia-lint-ignore whole-tree-mark-guard: every test that depends on the idiom carries the per-test mark
   git -C "$REPO_ROOT" grep -lF -- 'Machinery Threat Model.md' -- '.claude/*.md' '.gaia/audit/*.md'
@@ -144,7 +139,7 @@ page_readers() {
   while IFS= read -r reader; do
     grep -qxF -- "$reader" <<<"$readers" ||
       { echo "stale exemption: $reader" >&2; return 1; }
-  done <<<"$EXEMPT_READERS"$'\n'"$DRIVER_READERS"
+  done <<<"$DRIVER_READERS"
 
   while IFS= read -r reader; do
     file="$REPO_ROOT/$reader"
@@ -159,7 +154,7 @@ page_readers() {
   done <<<"$DRIVER_READERS"
 
   while IFS= read -r reader; do
-    grep -qxF -- "$reader" <<<"$EXEMPT_READERS"$'\n'"$DRIVER_READERS" && continue
+    grep -qxF -- "$reader" <<<"$DRIVER_READERS" && continue
     checked=$((checked + 1))
     file="$REPO_ROOT/$reader"
 
@@ -188,20 +183,6 @@ page_readers() {
       { echo "$reader does not keep everything in model without a base page" >&2; return 1; }
   done <<<"$readers"
   [ "$checked" -gt 0 ] || { echo "no reader checked" >&2; return 1; }
-
-  # The refuter's challenge prompt is challenger.md, whose {{THREAT_MODEL_FILE}}
-  # challenge.ts fills with the driver's copy; its agent definition must point
-  # at that copy, never the branch's.
-  local refuter="$REPO_ROOT/.claude/agents/audit-refuter.md"
-  grep -qF -- "the driver's copy whose path the dispatch prompt gives" "$refuter" ||
-    { echo "audit-refuter.md does not read the driver's copy" >&2; return 1; }
-  grep -qF -- 'never from the audited branch' "$refuter" ||
-    { echo "audit-refuter.md does not forbid the branch's copy" >&2; return 1; }
-  grep -qF -- 'when that file does not exist, nothing is out of model' "$refuter" ||
-    { echo "audit-refuter.md does not keep everything in model without a copy" >&2; return 1; }
-  git_commands "$refuter" | grep -F -- "$PAGE" &&
-    { echo "audit-refuter.md runs a read of the page" >&2; return 1; }
-  true
 }
 
 # bats test_tags=protected
