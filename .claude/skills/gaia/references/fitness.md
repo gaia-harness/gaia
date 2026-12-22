@@ -1,16 +1,12 @@
 # /gaia-fitness
 
-`/gaia-fitness` checks this project's Claude integration (skills, commands, agents, rules, hooks, settings, `CLAUDE.md` files, wiki) and reports an F-to-A+ grade. The CLI does the checking and the grading: `gaia fitness check` runs a fixed rule catalog over the files the project owns and prints one report. This playbook orchestrates around it: run the CLI and the Claude Code built-ins, dispatch one read-only judgment pass when there is anything to judge, render the card, heal only adopter files, one file at a time and each on a yes, verify with one re-run, and publish through a gate.
+Check this project's Claude integration, report the grade, and fix the project's own files, each on a yes. Only the CLI grades and decides what can be fixed: a judge's opinion or your own never moves a grade and is never healed. Every ending of the run, an error included, goes through `## Cost record (run end)`.
 
-Grades come only from the CLI. The judgment pass, the built-ins and any model reading are advisory and never move a grade.
+Contents: Step 1, Is the checkout safe to change?; Step 2, Scratch; Step 3, Run the CLI; Step 4, Judgment; Step 5, Report; Step 6, Heal; Step 7, Verify; Step 8, Publish gate; Step 9, Publish; Cost record (run end).
 
-Contents: Step 1, Repo-state pre-flight; Step 2, Scratch; Step 3, Run the CLI; Step 4, Judgment; Step 5, Report; Step 6, Heal; Step 7, Verify; Step 8, Publish gate; Step 9, Publish; Cost record (run end).
+Run every command from the project root.
 
----
-
-## Step 1, Repo-state pre-flight
-
-Run every command in this file from the project root; paths are repo-relative. Before any heal-phase mutation, determine whether the repo is in a safe state.
+## Step 1, Is the checkout safe to change?
 
 ```bash
 PROJECT_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || printf %s "${CLAUDE_PROJECT_DIR:-$(pwd)}")"
@@ -21,13 +17,7 @@ for marker in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD BISECT_LOG; 
 done
 ```
 
-Run it as a single Bash call. No output means the state is safe. Each `unsafe:` line is a reason to report.
-
-**Any `unsafe:` line routes to the triage-only path.** Run Steps 2 through 5 as normal, then skip Steps 6 through 9: state clearly that heal was skipped because the working state is not safe to mutate, name the specific reason (for example "HEAD is detached" or "rebase in progress"), give the resolution (complete or abort the rebase, or check out a branch, then re-run `/gaia-fitness`), make no working-tree mutation, create no branch, record cost (see **Cost record (run end)**, no pass-through) and STOP.
-
-Steps 2 through 5 read this checkout in place, so the grade is the grade of the branch it holds. The heal writes nowhere here: Step 6 isolates it on the run's own branch first.
-
----
+On an `unsafe:` line, do Steps 2 to 5 and nothing after them: no fix, no branch, no change. End with `Heal skipped, <reason>. Re-run /gaia-fitness after <how to resolve it>.`
 
 ## Step 2, Scratch
 
@@ -35,34 +25,26 @@ Steps 2 through 5 read this checkout in place, so the grade is the grade of the 
 mktemp -d <scratchpad>/gaia-fitness.XXXXXX
 ```
 
-`<scratchpad>` is this session's scratchpad directory. When the session lists none, make it with `mktemp -d "${TMPDIR:-/tmp}/gaia-fitness.XXXXXX"` instead. Carry the printed path as `<SCRATCH>` in every later call. The run removes it at its end (`## Cost record (run end)`).
-
----
+`<scratchpad>` is this session's scratchpad folder, or `"${TMPDIR:-/tmp}"` when it has none. Use the printed path as `<SCRATCH>` in every later call.
 
 ## Step 3, Run the CLI
-
-Two calls, each redirected to a file so the raw output never enters the conversation:
 
 ```bash
 .gaia/cli/gaia fitness check --json > <SCRATCH>/check.json
 .gaia/cli/gaia fitness builtins --json > <SCRATCH>/builtins.json
 ```
 
-`check` exits 0 and 1 are both successful runs, and neither says whether anything is reported: the report's `findings` array decides that, because warning and info findings can sit in the report of an exit 0 run. Exit 0 means no finding at error severity (and no `--enforce` match); exit 1 means at least one exists. Exit 1 is a check report **only when** `<SCRATCH>/check.json` parses as one, because exit 1 is also the router's code for an unknown subcommand:
+`check` has worked on exit 0, and on exit 1 when this passes too:
 
 ```bash
 jq -e 'has("scope") and has("findings") and has("inventory")' <SCRATCH>/check.json
 ```
 
-Exit 1 with any other stdout, exit 2 (usage) or exit 3 (could not run) stops the run with the CLI's stderr line, after the cost record. Nothing is graded or healed on a failed run, and it is never reported as clean.
+Otherwise end the run with its stderr line, and grade nothing. Its `findings` say whether there is anything to report, never the exit code.
 
-`builtins` never fails the run: it records each Claude Code built-in (`claude doctor`, `claude plugin validate`) as `ran` or `skipped` with a reason. A non-zero exit or unreadable `builtins.json` is reported as "built-ins did not run" with the stderr line, and the run continues.
-
----
+When `builtins` fails or its file does not parse, report "built-ins did not run" with the stderr line, and go on.
 
 ## Step 4, Judgment
-
-One read-only pass makes the five judgments no script can: description substance, trigger overlap between skills, rule scope against its `paths:` globs, terminology consistency within one skill, and whether a recommended `AskUserQuestion` option widens Claude's authority. It runs only when there is something to judge: at least one linted entry (ownership `adopter`, `gaia-shipped` or `unknown`) that is a skill, command or agent, or a rule with `path_scoped: true`.
 
 1. Build the input:
 
@@ -70,184 +52,118 @@ One read-only pass makes the five judgments no script can: description substance
    bash .gaia/scripts/fitness-judge-input.sh build --check <SCRATCH>/check.json --out-dir <SCRATCH>/judge
    ```
 
-   Exit 3 is **nothing to judge**: dispatch nothing; the report (Step 5) says the judgment pass had nothing to judge. Any other non-zero exit stops Step 4, and Step 5 reports that the judgment pass could not run, with the stderr line. Exit 0 prints one `group <g> reply <path>` line per group. The script's header owns what enters the input and how it splits into groups of parts that each fit one Read.
+   Exit 0 prints one `group <g> reply <path>` line per group. Exit 3 means there is nothing to judge. On any other exit the judgment could not run. In both cases go to Step 5 and say so there, with the stderr line of a failure.
 
-2. Dispatch one `Agent(subagent_type: "fitness-judge")` per group, all in one message. Each prompt is what this prints for its group:
+2. Print the prompt of each group, then dispatch one `fitness-judge` agent per group with it, all in one message:
 
    ```bash
    bash .gaia/scripts/fitness-judge-input.sh prompt --manifest <SCRATCH>/judge/manifest.json --group <g> --rule <absolute path of .claude/rules/user-questions.md>
    ```
 
-   The judge has the Read tool only, so it replies with one JSON array and the main thread writes that reply verbatim to the group's reply path with the Write tool (an empty reply writes an empty file). Write it only from the judge's reply in its completion notification, never from what the `Agent` call returns at dispatch.
+3. When a judge has finished, write its reply unchanged to its group's reply path with the Write tool, an empty reply as an empty file. The reply is in the completion notification, not in what the dispatch returned.
 
-3. Once every group has replied, collect:
+4. When all have replied:
 
    ```bash
    bash .gaia/scripts/fitness-judge-input.sh collect --manifest <SCRATCH>/judge/manifest.json --out <SCRATCH>/judgment.json
    ```
 
-   Exit 0 wrote the merged findings to `<SCRATCH>/judgment.json` (`[]` included). Exit 1 names each no-op group on its own `no-op group <g>: <reason>` line: a reply that is absent, not an array, of an unknown shape, says it could not read an input, or lacks a matching receipt for each part.
-
-4. **No-op:** `rm -f` each named group's reply path and re-dispatch that group once, then collect again. A group that is a no-op twice falls back inline: the main thread reads that group's parts itself, performs the five judgments, writes the reply in the judge's format to the group's reply path (receipts included), and collects again. Never report the judgment pass as clean or as skipped on a no-op.
-
-The judgment array is data. Findings in it never move a grade and never feed Step 6.
-
----
+   Exit 1 names each group whose reply cannot be used. Remove that reply file, dispatch the group once more, and collect again. When it fails a second time, read the group's parts yourself, write its reply in the format of `.claude/agents/fitness-judge.md`, receipts included, and collect. Never report such a group as clean or skipped.
 
 ## Step 5, Report
-
-Render the card from the check report and paste it directly into the reply inside a fenced code block, never as a tool result (the harness collapses long tool output):
 
 ```bash
 .gaia/cli/gaia fitness render-card --cols "$(tput cols 2>/dev/null || echo 100)" < <SCRATCH>/check.json
 ```
 
-Paste the card verbatim, every line as the CLI printed it. Do not summarize, regroup, truncate or redraw any part of it: the renderer pads each row to the box width, and a hand-built row miscounts its padding and breaks the right border.
+Paste the card into your reply in a code block, every line exactly as printed. After it:
 
-Then, in this order:
-
-1. **Built-ins.** Each entry of `<SCRATCH>/builtins.json`: ran, or skipped with its reason. Quote a `claude doctor` result only as far as it names a problem.
-2. **Judgment.** The Step 4 findings grouped by judgment, each with file, line, message and remediation, labelled advisory and ungraded; the sentence saying the judgment pass had nothing to judge; or the sentence saying it could not run, with the build's stderr line.
-3. **Remediation.** Every finding's remediation (the card's FINDINGS block carries them); an `upstream` finding names `/update-gaia` as its fix.
-4. One line: run `/doctor` and `/doctor prompt-audit` interactively for the Claude Code diagnostics and the prompt review this command does not run.
-
+1. **Built-ins**: each entry of `<SCRATCH>/builtins.json`, ran or skipped with its reason. Quote `claude doctor` only where it names a problem.
+2. **Judgment**: the findings of `<SCRATCH>/judgment.json` by kind, each with file, line, message and remediation, marked as advice that does not count for the grade. Or say that there was nothing to judge, or that it could not run.
+3. **Remediation**: that of every finding. For an `upstream` finding it is `/update-gaia`.
+4. One line: `/doctor` and `/doctor prompt-audit`, run interactively, cover what this command does not.
 <!-- gaia:maintainer-only:start -->
-In the GAIA source repo there is no upstream to point at: a `gaia-shipped` finding is fixed in an ordinary pull request, so report it with that remediation instead of `/update-gaia`. Scrubbed from adopter bundles.
+
+In the GAIA source repo a `gaia-shipped` finding is fixed in an ordinary pull request, not by `/update-gaia`.
 <!-- gaia:maintainer-only:end -->
 
-**Routing after the report:**
-
-| State | Action |
-| --- | --- |
-| Triage-only (unsafe state, Step 1) | Print `Heal skipped, <reason>. Re-run /gaia-fitness after <resolution steps>.`, record cost (no pass-through), STOP. |
-| No finding has `fixable: true`, or no one can answer (a headless run, `claude -p`) | Record cost (no pass-through), print `No fixes applied. Each finding above carries its remediation.` (or `No findings. Overall A+. No changes made, no branch created.` when the report is clean), STOP. No gate. |
-| At least one `fixable: true` finding and someone to answer | Step 6. |
-
----
+Go on to Step 6 only when a finding has `fixable: true` and somebody can answer. Otherwise end with `No fixes applied. Each finding above carries its remediation.`, or, with no finding at all, `No findings. Overall A+. No changes made, no branch created.`
 
 ## Step 6, Heal
 
-Only findings with `fixable: true` are healed; the CLI decides that, never this playbook. The only writer is `gaia fitness apply`, which re-checks ownership, refuses a symlink escape and refuses a file that changed since the diff was shown. A `gaia-shipped` finding is never edited: it points to `/update-gaia` (`upstream`).
-
-1. **Propose.** Dispatch one proposer subagent (`general-purpose`, `model: "sonnet"`). Give it only the fixable findings (rule id, file, line, message, remediation) and only those findings' files. Tell it to write the complete proposed content of each file to `<SCRATCH>/proposals/<n>.after`, never to touch the file itself, and to reply with each source path, its `.after` path and a one-line summary. A fix it judges too invasive gets no `.after` file, only a recommended approach, which the report carries.
-2. **Ask, one file at a time.** For each proposal, record the file's current digest (`shasum -a 256 <file>`, or `absent` when the fix creates it), show the diff in the reply (`diff -u <file> <SCRATCH>/proposals/<n>.after`, with `/dev/null` in place of `<file>` when it creates it), then ask with `AskUserQuestion`:
-   - **header:** `"Apply fix?"`
-   - **question:** `"Apply this fitness fix to <file>?"`
-   - **options (this exact order):** `{ label: "Apply", description: "Write the proposed change to <file>." }`, `{ label: "Skip", description: "Leave <file> as it is; the finding stays in the report." }`
-   - **Recommended:** mark `Apply` ` (Recommended)`.
-
-   Never put two files in one question: the human approves each file they own separately.
-3. **Apply what was accepted.** Before the first apply, isolate the heal. Mint the name and carry it as `<BRANCH>`:
+1. **Propose.** Dispatch one `general-purpose` agent, model `sonnet`, with the fixable findings (rule id, file, line, message, remediation) and their files, nothing else. It writes the whole new content of each file to `<SCRATCH>/proposals/<n>.after`, never touches the file itself, and replies with each source path, its `.after` path and a one-line summary. For a fix it finds too invasive it writes no file, only what it recommends.
+2. **Ask about one file at a time**, never two in one question. Note the file's digest (`shasum -a 256 <file>`, or `absent` for a new file), show `diff -u <file> <SCRATCH>/proposals/<n>.after` in your reply (`/dev/null` for a new file), then `AskUserQuestion`, header `Apply fix?`, "Apply this fitness fix to <file>?"
+   - `Apply (Recommended)`: "Write the proposed change to <file>."
+   - `Skip`: "Leave <file> as it is; the finding stays in the report."
+3. **Isolate**, once at least one is accepted. Take the branch name:
 
    ```bash
    bash .gaia/scripts/branch-name-lib.sh name fitness
    ```
 
-   Then read `.claude/skills/gaia/references/isolation.md` and apply it now, with `{{SUBJECT}}` = "this fitness heal", `{{WORKER}}` = "the heal", `{{OWNER}}` = "this heal", `{{SIBLING}}` = "another task", passing `<BRANCH>` as the branch name. Carry `RESOLVED_MODE` and `RESOLVED_ROOT`: every apply, and Steps 7 through 9, run from `RESOLVED_ROOT`. A file that differs there from the copy its digest was taken from is refused by `fitness apply` below, never overwritten. Then, per accepted proposal:
+   Then Read `.claude/skills/gaia/references/isolation.md` and apply it with that name as the branch, `{{SUBJECT}}` = "this fitness heal", `{{WORKER}}` = "the heal", `{{OWNER}}` = "this heal" and `{{SIBLING}}` = "another task". Everything from here on runs in its `RESOLVED_ROOT`.
+4. **Apply** each accepted one:
 
    ```bash
-   .gaia/cli/gaia fitness apply --target <file> --proposal <SCRATCH>/proposals/<n>.after --base-sha256 <digest-or-absent>
+   .gaia/cli/gaia fitness apply --target <file> --proposal <SCRATCH>/proposals/<n>.after --base-sha256 <digest or absent>
    ```
 
-   Exit 0 means written. Exit 1 with a `refuse: <reason>` line on stderr is a refusal (exit 1 without that line is the router's unknown-subcommand code, a could-not-run failure): report the file and the reason and leave it unresolved. Never retry a refusal and never write the file by hand. Exit 2 or 3 stops the heal with the stderr line.
-4. **Carry the rest to the report.** A skipped proposal, a refused one and every too-invasive fix is unresolved, with the proposed change or recommended approach as its remediation. When nothing was applied, the run ends as the second row of the Step 5 routing table says (record cost, no pass-through, then print its `No fixes applied.` line): with no proposal accepted no isolation exists, and when every accepted apply was refused, release it first per isolation.md's `## Releasing an isolation that holds nothing`.
+   Exit 1 with a `refuse: <reason>` line: report the file and the reason and leave it. Never retry it, and never write the file by hand. On any other failure, stop healing and show the stderr line; what was already applied goes on to Step 7.
 
-Heal never commits. Applied fixes stay in the working tree until the publish gate.
-
----
+A skipped, refused or too invasive fix stays in the report as unresolved, with the proposed change or the recommendation. When nothing was applied, release the isolation, if there is one, by isolation.md's `## Releasing an isolation that holds nothing`, and end with the `No fixes applied.` line of Step 5. Commit nothing before Step 9.
 
 ## Step 7, Verify
-
-Reached only when Step 6 applied at least one fix. One re-run, after all applies:
 
 ```bash
 .gaia/cli/gaia fitness check --json > <SCRATCH>/verify.json
 ```
 
-Apply the same exit-code rule as Step 3: exits 0 and 1 both yield a report to read, and its `findings` array, not the exit code, decides what cleared. Report which findings cleared and any new one (compare `rule_id`, `file`, `line` against the first report), and render the new card the way Step 5 does. A finding that survives a fix stays reported as unresolved; there is no second heal cycle, so no fix is proposed again in this run.
+Read it as in Step 3 and paste its card as in Step 5. Say which findings are gone and which are new, comparing `rule_id`, `file` and `line`. One that is still there is unresolved. Propose no more fixes in this run, for a new one either.
 
----
+## Step 8, Publish gate
 
-## Step 8, Publish gate (reached only when Step 6 applied at least one fix)
+Ask once with `AskUserQuestion`, header `Publish fixes?`, "Fitness healed <N> finding(s) on branch <branch>. How should they be published?"
+- `Publish (Recommended)`: "Commit, push, open a PR and merge it through the project's PR merge gate."
+- `Open PR only`: "Commit, push and open a draft PR; do not merge."
+- `Keep for review`: "Leave the healed changes in the working tree; commit nothing."
 
-Ask once, via `AskUserQuestion`, after the verify card:
+**Keep for review** ends the run with the line for `RESOLVED_MODE`:
 
-- **header:** `"Publish fixes?"`
-- **question:** `"Fitness healed {N} finding(s) on branch <BRANCH>. How should they be published?"`
-- **options (this exact order):**
-  1. `{ label: "Publish", description: "Commit, push, open a PR and merge it through the project's PR merge gate." }`
-  2. `{ label: "Open PR only", description: "Commit, push and open a draft PR; do not merge." }`
-  3. `{ label: "Keep for review", description: "Leave the healed changes in the working tree; commit nothing." }`
-- **Recommended:** mark `Publish` ` (Recommended)`.
-
-**Keep for review** runs nothing: record cost (no pass-through), print the review line for `RESOLVED_MODE` and STOP.
-- `feature-branch`: `Changes applied on branch <BRANCH>. Review with git diff <base>; discard with git checkout -- . && git checkout <base> && git branch -D <BRANCH>.`, `<base>` the branch the heal was isolated from.
-- `worktree`: `Changes applied on branch <BRANCH> in the worktree <RESOLVED_ROOT>. Review with git -C <RESOLVED_ROOT> diff; discard with git worktree remove --force <RESOLVED_ROOT> && git branch -D <BRANCH>.`
-
-**Publish** and **Open PR only** go to Step 9.
-
----
+- `feature-branch`: `Changes applied on branch <branch>. Review with git diff <base>; discard with git checkout -- . && git checkout <base> && git branch -D <branch>.` `<base>` is the branch the heal came from.
+- `worktree`: `Changes applied on branch <branch> in the worktree <RESOLVED_ROOT>. Review with git -C <RESOLVED_ROOT> diff; discard with git worktree remove --force <RESOLVED_ROOT> && git branch -D <branch>.`
 
 ## Step 9, Publish
 
-A heal of a rule, skill, agent, command, hook, settings file or root `CLAUDE.md` is in audit scope (the protected set, `.gaia/autonomy-protected-paths.json`), so do not assume the out-of-scope bypass.
+1. Run the Quality Gate. `wiki/decisions/Quality Gate.md` `## When to skip the gate` says which steps a change to docs or config skips.
+   <!-- gaia:maintainer-only:start -->
+   Then clear the **CHANGELOG gate** of `wiki/concepts/PR Merge Workflow.md`. A heal usually needs no entry; one that does goes in the same commit.
+   <!-- gaia:maintainer-only:end -->
+2. Write the commit message (subject `chore(fitness): <what was fixed>`) and the pull request body to files in `<SCRATCH>`, then:
 
-Run the Quality Gate before committing; `wiki/decisions/Quality Gate.md` `## When to skip the gate` says which of its steps a config or docs-only heal skips.
+   ```bash
+   bash .gaia/scripts/fitness-publish.sh open --root <RESOLVED_ROOT> --branch <branch> --message-file <SCRATCH>/commit-message.txt --title "<commit subject>" --body-file <SCRATCH>/pr-body.md
+   ```
 
-<!-- gaia:maintainer-only:start -->
-Clear the **CHANGELOG gate** per `wiki/concepts/PR Merge Workflow.md` before committing: a pure config or hygiene heal is usually an internal, no-entry change; land a `## [Unreleased]` entry in the working tree only if the gate calls the heal worthy, so it joins the same commit. Scrubbed from adopter bundles.
-<!-- gaia:maintainer-only:end -->
+   It commits, pushes, opens a draft pull request and prints its number. When it fails, end the run with its `fitness-publish: failed:` line: never retry, force-push or amend. When it worked, run `bash .gaia/scripts/pr-body-stamp.sh write --pr <N>`.
+3. **Open PR only** ends here: give the number, and say that it is a draft and that no merge was tried.
+4. **Publish**: follow `wiki/concepts/PR Merge Workflow.md` to the merge. Its `## Run the audit` says whether this pull request needs the audit. One that the merge hook lets through without an audit gets the review in `.claude/skills/gaia/references/pr-review.md` instead. Never ask the interactive merge question (`wiki/concepts/PR Merge Workflow.md` `### 4. Merge`); the `audit clean` question about a leftover with no usable file or line still comes first. Merge in a Bash call of its own, with this command, all its options included:
 
-Write the commit message to `<SCRATCH>/commit-message.txt` (subject `chore(fitness): <concise summary of the fixes applied>`). The script's header owns its exit codes; run it, do not read it.
+   ```bash
+   gh pr merge <N> --squash --delete-branch --auto --match-head-commit <full head sha>
+   ```
 
-Step 6 already isolated the heal on `<BRANCH>`; do not create a second branch. Write the PR body to `<SCRATCH>/pr-body.md`, then:
-
-```bash
-bash .gaia/scripts/fitness-publish.sh open --root <RESOLVED_ROOT> --branch <BRANCH> --message-file <SCRATCH>/commit-message.txt --title "<commit subject>" --body-file <SCRATCH>/pr-body.md
-```
-
-It commits everything, pushes, opens the PR as a draft and prints the PR number alone: that line, read from this run's own Bash result, is `<N>`. A non-zero exit means the printed `fitness-publish: failed: <command>` line names the step that stopped it: record cost, print that line and STOP. Pass `--pr <N>` only if the PR had already been opened before the failure, which the script's stdout shows. Do not retry, force-push or amend: a rejected push is the user's call to resolve. On success, stamp the body with `bash .gaia/scripts/pr-body-stamp.sh write --pr <N>`.
-
-- **Open PR only** → record cost (pass-through with `<N>`), print the PR number and that the PR is a draft with no merge attempted, STOP.
-- **Publish** → continue below.
-
-**Audit handshake.** Read `wiki/concepts/PR Merge Workflow.md`; do not merge from memory. Decide per its `## Run the audit` whether the PR needs the audit, and run it when it does; a label from `resolve-audit-members.sh` means this run's heal diff reached an audited surface. The audit posts the `GAIA-Audit` status itself.
-
-**PR review.** On a PR the merge hook bypasses, run the PR review per `.claude/skills/gaia/references/pr-review.md` before the merge; an audited PR takes none.
-
-**Merge.** As its own Bash call, never through a script, so the local merge gate and every merge-keyed hook fire. Never ask the interactive merge question (`wiki/concepts/PR Merge Workflow.md` `### 4. Merge`); the `audit clean` question about a leftover with no usable file or line still comes first.
-
-```bash
-gh pr merge <N> --squash --delete-branch --auto --match-head-commit <HEAD>
-```
-
-`--auto` queues the merge behind required checks, bound to `<HEAD>`, the pull request's full head sha (`wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup`). Then run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and follow the verdict arms in `wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup`, with `<branch-name>` = `<BRANCH>`. Every arm but `CONFLICTING` ends the run, recording cost with `--pr <N>` (see **Cost record (run end)**).
-
----
+5. Run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and do what that page's `## Post-merge verification before cleanup` says for its verdict. Every verdict but `CONFLICTING` ends the run.
 
 ## Cost record (run end)
 
-Every path that ends the run appends exactly one cost record immediately before its final printed line:
+Do this before the run's last printed line, each command in a call of its own:
 
-- Step 1, triage-only (unsafe state) STOP.
-- Step 3, a failed CLI run STOP.
-- Step 5 routing: clean run, and no fix applied (including a Step 6 that applied nothing).
-- Step 8, Keep for review STOP.
-- Step 9: `Open PR only`, `MERGED`, `TIMEOUT`, `CHECK_FAILED`, `CLOSED`, or a merge wait that refused because it read nothing: pass-through.
-- Step 9, publish failure STOP: pass-through only if the PR had already been opened and its number printed before the later step failed.
+1. Apply the shared record recipe in `.claude/skills/gaia/references/cost-record.md` with `{{COMMAND}}` = `gaia-fitness`. The number for `--pr` is the one `fitness-publish.sh` printed, when it did.
+2. Clear the statusline's cache, with the main checkout's path from `bash .gaia/scripts/main-root-lib.sh`:
 
-Apply the shared record recipe in `.claude/skills/gaia/references/cost-record.md` with `{{COMMAND}}` = `gaia-fitness`. The PR number for `--pr` is the one `fitness-publish.sh open` printed in this run's own Bash result, in place of a `gh pr create` URL.
+   ```bash
+   bash <main checkout path>/.gaia/scripts/update-check-bust.sh --cache <main checkout path>/.gaia/local/cache/shared/update-check.json --mode fitness
+   ```
 
-Then bust the update-check cache on every one of those paths, as its own Bash call after the record call and before the final printed line, so the next statusline refresh recomputes from the new close row (a refresh landing between the two would stamp the old anchor). Read `<main checkout path>` once with `bash .gaia/scripts/main-root-lib.sh` and carry it as a literal:
-
-```bash
-bash <main checkout path>/.gaia/scripts/update-check-bust.sh --cache <main checkout path>/.gaia/local/cache/shared/update-check.json --mode fitness
-```
-
-`SKIPPED no cache` needs nothing. A non-zero exit is reported and never changes the run's outcome.
-
-Then remove `<SCRATCH>`:
-
-```bash
-rm -rf <SCRATCH>
-```
+   `SKIPPED no cache` is fine. Report a failure; it changes nothing else.
+3. `rm -rf <SCRATCH>`
