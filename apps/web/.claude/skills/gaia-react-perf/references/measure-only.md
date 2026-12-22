@@ -142,10 +142,10 @@ For the top finding (`rank: 1`), state:
    defeated subtree is actually expensive (over the frame budget) or cheap.
 
 **A real change needs no fix.** The summary marks any new object or function
-reference as unstable, so read the component's source. When a finding's only
-unstable inputs are its own state or context values whose contents really
-changed on the interaction, say so, recommend no fix, and diagnose the next
-finding.
+reference as unstable, so read the component's source. When a finding is within
+the frame budget and its only unstable inputs are its own state or context
+values whose contents really changed on the interaction, say so, recommend no
+fix, and diagnose the next finding.
 
 **State the honest caveat up front.** Render-count wins are often
 sub-perceptible: a cheap leaf memo-defeat costs on the order of 0.038ms,

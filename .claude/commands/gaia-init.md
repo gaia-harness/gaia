@@ -417,10 +417,9 @@ If any `gaia init <step>` invocation exits non-zero, the structured-error JSON o
 
 1. Name the cause from the error. When Claude can fix it within the project, fix it and go to item 3.
 2. Otherwise say what the user needs to change, and ask with `AskUserQuestion` (header `Init failed`) whether it is fixed: `Fixed, resume (Recommended)` and `Stop here`. On `Stop here`, end the run and say that asking Claude to resume `/gaia-init` later continues from the failed step.
-3. Re-run the failed command with its flags, then run the commands that follow it and the later steps in order, as on a first run.
+3. Re-run the failed command with its flags, then run the commands that follow it in its step.
 
 When it fails again, return to item 1 with its new error.
 
-`.gaia/init-state.json` lists the `gaia init` steps already complete. Do not run `gaia init resume` here: it stops with `missing_step_args` at a step that takes flags and has not succeeded, since arguments are saved only on success, and when it reaches finalize it runs it without Step 9's Quality Gate. Its `--from-step <N>` numbering is 1-indexed: 1=strip-branding, 2=configure-i18n, 3=configure-data-layer, 4=rename, 5=wire-statusline, 6=write-project-config, 7=finalize.
-
+`.gaia/init-state.json` lists the `gaia init` steps already complete. Do not run `gaia init resume` here: it stops with `missing_step_args` at a step that takes flags and has not succeeded, since arguments are saved only on success, and when it reaches finalize it runs it without Step 9's Quality Gate.
 After the fix, the run continues with the remaining steps through Step 10, which hands off to `/setup-gaia` as on a first run. This section covers Steps 0 to 10 up to the handoff; once Step 10 hands off, a halt follows `.claude/commands/setup-gaia.md` `## On failure: re-run`.

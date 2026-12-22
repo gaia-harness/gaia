@@ -185,8 +185,8 @@ const getTypeLabel = (value: unknown): string => {
   return typeof value;
 };
 
-// "referentially-new object/function each render" smell: a memo-defeating
-// reference change carries no real value change.
+// A new object or function reference counts as unstable even when its contents
+// really changed: this check compares references only.
 const isRef = (value: unknown): boolean =>
   value !== null && (typeof value === 'object' || typeof value === 'function');
 
