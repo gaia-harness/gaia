@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # GAIA shared dollar-pricing lib (single-sourced).
 # Sourced by usage.sh, which every readout and the record command run through,
-# and by the audit's call pricing (.gaia/cli/src/audit/price-calls.ts).
+# and by the audit's call pricing.
 # Defines the rate_window / priced_row jq definitions and the rate-table
 # helpers. It sources no other file and has no side effect at source time.
 #
