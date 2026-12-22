@@ -24,7 +24,7 @@ The codify nudge fires on every teammate's clone at the same moment, so simultan
 - The reader takes the class and the timestamp from the file's content, never its name. The name serves only uniqueness and the tie-break.
 - Each file carries a decline-file format version, kept separate from the tally schema version: a file the reader cannot parse, or whose format version it does not know, suppresses nothing, every other file still applies, and the skip is reported as a structured `skipped_decline_file` error that the next `/gaia-codify` run names. A tally-schema mismatch is not a skip; it lifts the decline, as below.
 
-For each class, the file with the latest timestamp governs, compared as parsed instants so fractional-second precision cannot reorder them, with a tie going to the lexicographically last file name. A timestamp later than the reader's clock is read as the current time, so a skewed clock cannot outrank later declines or delay its own lapse.
+For each class, the file with the latest timestamp governs, compared as parsed instants so fractional-second precision cannot reorder them, with a tie going to the lexicographically last file name. A timestamp later than the reader's clock governs only when the class has no other file, and one more than a day ahead counts as lapsed, so a skewed clock cannot outrank a real decline or delay its own lapse by more than a day.
 
 ### A decline lapses by age
 

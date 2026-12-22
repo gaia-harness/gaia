@@ -42002,6 +42002,7 @@ var isMaterialRise = ({
 
 // src/codify/decline-store.ts
 var DAY_MS = 864e5;
+var CLOCK_SKEW_TOLERANCE_MS = DAY_MS;
 var MAX_CLASS_SLUG_LENGTH = 80;
 var storeFolder = (repoRoot) => path74.join(repoRoot, ...DECLINE_STORE_RELATIVE_PATH.split("/"));
 var describeError = (error62) => error62 instanceof Error ? error62.message : String(error62);
@@ -42116,12 +42117,15 @@ var writeDeclineFile = ({
   });
   return { relativePath: `${DECLINE_STORE_RELATIVE_PATH}/${name}` };
 };
-var effectiveInstant = (declinedAt, now) => Math.min(Date.parse(declinedAt), now.getTime());
+var rankOf = (declinedAt, now) => {
+  const instant = Date.parse(declinedAt);
+  return instant > now.getTime() ? -instant : instant;
+};
 var basename = (relativePath) => relativePath.slice(relativePath.lastIndexOf("/") + 1);
 var supersedes = (candidate2, current, now) => {
-  const candidateInstant = effectiveInstant(candidate2.entry.declined_at, now);
-  const currentInstant = effectiveInstant(current.entry.declined_at, now);
-  return candidateInstant > currentInstant || candidateInstant === currentInstant && basename(candidate2.relativePath) > basename(current.relativePath);
+  const candidateRank = rankOf(candidate2.entry.declined_at, now);
+  const currentRank = rankOf(current.entry.declined_at, now);
+  return candidateRank > currentRank || candidateRank === currentRank && basename(candidate2.relativePath) > basename(current.relativePath);
 };
 var governingDeclines = (files, now) => {
   const governing = /* @__PURE__ */ new Map();
@@ -42133,7 +42137,10 @@ var governingDeclines = (files, now) => {
   }
   return governing;
 };
-var isLapsed = (declinedAt, now, windowDays) => now.getTime() - effectiveInstant(declinedAt, now) > windowDays * DAY_MS;
+var isLapsed = (declinedAt, now, windowDays) => {
+  const age = now.getTime() - Date.parse(declinedAt);
+  return age > windowDays * DAY_MS || age < -CLOCK_SKEW_TOLERANCE_MS;
+};
 var lapsedDeclinePaths = ({
   now,
   repoRoot,

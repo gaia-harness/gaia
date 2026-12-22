@@ -19,6 +19,10 @@ export type DeclineStoreRead = {
 
 const DAY_MS = 86_400_000;
 
+// Wide enough that a teammate's slightly fast clock does not lift a fresh
+// decline, and the most a future timestamp can delay its own lapse.
+const CLOCK_SKEW_TOLERANCE_MS = DAY_MS;
+
 const MAX_CLASS_SLUG_LENGTH = 80;
 
 const storeFolder = (repoRoot: string): string =>
@@ -194,10 +198,13 @@ export const writeDeclineFile = ({
   return {relativePath: `${DECLINE_STORE_RELATIVE_PATH}/${name}`};
 };
 
-// A future timestamp reads as now so a skewed clock can neither outrank a
-// real decline nor postpone its own lapse.
-const effectiveInstant = (declinedAt: string, now: Date): number =>
-  Math.min(Date.parse(declinedAt), now.getTime());
+// A future timestamp comes from a skewed clock, so it ranks below every real
+// one; negating it also ranks the nearer of two future timestamps higher.
+const rankOf = (declinedAt: string, now: Date): number => {
+  const instant = Date.parse(declinedAt);
+
+  return instant > now.getTime() ? -instant : instant;
+};
 
 const basename = (relativePath: string): string =>
   relativePath.slice(relativePath.lastIndexOf('/') + 1);
@@ -207,17 +214,17 @@ const supersedes = (
   current: DeclineFileRead,
   now: Date
 ): boolean => {
-  const candidateInstant = effectiveInstant(candidate.entry.declined_at, now);
-  const currentInstant = effectiveInstant(current.entry.declined_at, now);
+  const candidateRank = rankOf(candidate.entry.declined_at, now);
+  const currentRank = rankOf(current.entry.declined_at, now);
 
   return (
-    candidateInstant > currentInstant ||
-    (candidateInstant === currentInstant &&
+    candidateRank > currentRank ||
+    (candidateRank === currentRank &&
       basename(candidate.relativePath) > basename(current.relativePath))
   );
 };
 
-/** The latest decline per class by parsed instant; an equal instant goes to the byte-wise last basename. */
+/** The latest decline per class by parsed instant, a future one only when the class has no other; an equal instant goes to the byte-wise last basename. */
 export const governingDeclines = (
   files: readonly DeclineFileRead[],
   now: Date
@@ -235,13 +242,19 @@ export const governingDeclines = (
   return governing;
 };
 
-/** Whether a decline is older than the window; strictly older, so exactly one window old is still live. */
+/**
+ * Whether a decline is older than the window (exactly one window old is still
+ * live) or stamped too far ahead of `now` to trust.
+ */
 export const isLapsed = (
   declinedAt: string,
   now: Date,
   windowDays: number
-): boolean =>
-  now.getTime() - effectiveInstant(declinedAt, now) > windowDays * DAY_MS;
+): boolean => {
+  const age = now.getTime() - Date.parse(declinedAt);
+
+  return age > windowDays * DAY_MS || age < -CLOCK_SKEW_TOLERANCE_MS;
+};
 
 /** Repo-relative paths of parsed decline files past the window; an unparseable file is never listed. */
 export const lapsedDeclinePaths = ({

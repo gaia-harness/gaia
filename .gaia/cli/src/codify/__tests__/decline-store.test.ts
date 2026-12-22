@@ -238,14 +238,28 @@ describe('governingDeclines', () => {
       winner: 'x-b.json',
     },
     {
-      // Unclamped, x-a would win on its later instant; clamped, the two tie
-      // and the last basename governs.
       files: [
-        ['x-a.json', {declined_at: '2027-01-01T00:00:00Z'}],
-        ['x-b.json', {declined_at: NOW.toISOString()}],
+        ['x-a.json', {declined_at: NOW.toISOString()}],
+        ['x-b.json', {declined_at: '2027-01-01T00:00:00Z'}],
       ],
       name: 'a future timestamp does not outrank a file written at now',
-      winner: 'x-b.json',
+      winner: 'x-a.json',
+    },
+    {
+      files: [
+        ['x-a.json', {declined_at: '2026-10-20T00:00:00Z'}],
+        ['x-b.json', {declined_at: '2027-01-01T00:00:00Z'}],
+      ],
+      name: 'a future timestamp does not outrank an earlier real decline',
+      winner: 'x-a.json',
+    },
+    {
+      files: [
+        ['x-a.json', {declined_at: '2026-10-27T12:01:00Z'}],
+        ['x-b.json', {declined_at: '2027-01-01T00:00:00Z'}],
+      ],
+      name: 'between two future timestamps the nearer one governs',
+      winner: 'x-a.json',
     },
   ] as {
     files: [string, Record<string, string>][];
@@ -274,7 +288,16 @@ describe('isLapsed', () => {
       new Date(NOW.getTime() - WINDOW_DAYS * DAY_MS - 1).toISOString(),
       true,
     ],
-    ['a future-dated file is live', '2099-01-01T00:00:00Z', false],
+    [
+      'a stamp one day ahead is live, as from a slightly fast clock',
+      new Date(NOW.getTime() + DAY_MS).toISOString(),
+      false,
+    ],
+    [
+      'a stamp more than one day ahead is lapsed',
+      new Date(NOW.getTime() + DAY_MS + 1).toISOString(),
+      true,
+    ],
   ])('%s', (_label, declinedAt, expected) => {
     expect(isLapsed(declinedAt, NOW, WINDOW_DAYS)).toBe(expected);
   });
