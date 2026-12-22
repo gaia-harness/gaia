@@ -7,9 +7,8 @@
 # persists for the whole session. A command naming its script by a
 # repo-relative path therefore resolves against wherever the session last
 # stood, so a single `cd` unregisters the layer: the script is not found,
-# /bin/sh exits 127, and per wiki/concepts/Claude Hooks.md only exit 2
-# blocks. 127 is neither 0 nor 2, so every guard registered without
-# `"onFailure": "block"` fails OPEN. That is #1740, observed end to end.
+# /bin/sh exits 127, and every guard registered without
+# `"onFailure": "block"` fails OPEN (wiki/concepts/Claude Hooks.md). That is #1740, observed end to end.
 #
 # This suite IS the gate for the registration file: nothing else in the
 # repo asserts that a hook command resolves independently of cwd, so the

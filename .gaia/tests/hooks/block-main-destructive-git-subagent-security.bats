@@ -58,6 +58,7 @@ assert_denied() {
   for command in \
     'git add -A && git commit -F message.txt && git push -u origin feature' \
     "git -C $own commit -m change" \
+    'git diff>out.patch && git commit -m change' \
     'git -C . commit -m change'; do
     echo "case: $command"
     run_in_tree "$own" "$command"
@@ -78,6 +79,7 @@ assert_denied() {
     'git 2>/dev/null reset --hard HEAD~1' \
     'git 2> /dev/null stash push' \
     'git >/dev/null checkout main' \
+    'git stash>/dev/null push' \
     'git rebase main' \
     'git merge main' \
     'git checkout main' \

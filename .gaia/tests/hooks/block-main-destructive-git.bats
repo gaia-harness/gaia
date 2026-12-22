@@ -938,6 +938,11 @@ degrade_staged_library() {
     run_row "deny|feature|||git log $word/dev/null"
     grep -qF 'Put a space before the redirect' <<<"$output"
   done
+  # Config git runs as a command runs in any repository, so the refusal does too.
+  git init --quiet "$BATS_TEST_TMPDIR/other"
+  run_row "deny|feature|||git -C $BATS_TEST_TMPDIR/other {out}>/dev/null -c core.sshCommand=evil fetch"
+  run_row "deny|feature|||git -C $BATS_TEST_TMPDIR/other 10>/dev/null config core.sshCommand evil"
+  run_row 'allow|feature|||git add {a.txt,b.txt}>/dev/null'
   run_row 'allow|feature|||git log -n 10 >/dev/null'
   run_row 'allow|feature|||git log -10>/dev/null'
   run_row 'allow|feature|||git show HEAD~1&>/dev/null'

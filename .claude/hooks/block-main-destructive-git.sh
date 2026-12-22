@@ -6,7 +6,8 @@
 # drop, branch or clear of an entry another branch made
 # (lib/main-git-guard-stash.sh),
 # a `-c`, `--config-env` or `git config` write of a key git runs as a command
-# (lib/git-command-config.sh), and block a peer session moving the main
+# (lib/git-command-config.sh), any git command where the shells disagree on a
+# word glued to a redirect (`10>file`), and block a peer session moving the main
 # checkout's HEAD off a branch another session holds there with an open pull
 # request.
 #
@@ -353,6 +354,9 @@ while IFS= read -r segment; do
   [[ "$segment_command" =~ ^git([[:space:]\<\>]|$) ]] || continue
 
   parse_git_globals "$segment"
+  # Set by split_git_words. Neither reading is safe to judge alone, so this
+  # precedes every rule and skip.
+  [ "$git_words_ambiguous" -eq 0 ] || deny "This git command glues a number or a {name} to a redirect ('10>file', '1&>file', '{fd}>file'). Shells disagree on whether git receives that word, so this guard cannot tell what the command does. Put a space before the redirect if the word is an argument, or drop the word if it is a descriptor."
   # Config git runs as a command runs in any repository, so no skip below applies.
   command_config_rule_reason
   [ -z "$history_reason" ] || deny "$history_reason"
@@ -400,9 +404,6 @@ while IFS= read -r segment; do
       ;;
   esac
   [ "$foreign_repo" -eq 1 ] && continue
-
-  # Set by split_git_words. Neither reading is safe to judge alone.
-  [ "$git_words_ambiguous" -eq 0 ] || deny "This git command glues a number or a {name} to a redirect ('10>file', '1&>file', '{fd}>file'). Shells disagree on whether git receives that word, so this guard cannot tell what the command does. Put a space before the redirect if the word is an argument, or drop the word if it is a descriptor."
 
   # History rules need no checkout resolution, so they answer before the case.
   history_rule_reason

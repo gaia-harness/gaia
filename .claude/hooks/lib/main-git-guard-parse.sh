@@ -245,7 +245,7 @@ split_git_words() {
           if [ "$have" = 1 ] && [ "$redirect_target" = 0 ]; then
             case "$quoted$word$chunk" in
               0[0-9]) ;;
-              0'{'*'}' | 0[0-9][0-9]*) words+=("$word$chunk"); [[ "$word$chunk" =~ ^([0-9]+|\{.*\})$ ]] && git_words_ambiguous=1 ;;
+              0'{'*'}' | 0[0-9][0-9]*) words+=("$word$chunk"); [[ "$word$chunk" =~ ^([0-9]+|\{[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\})$ ]] && git_words_ambiguous=1 ;;
               *) words+=("$word$chunk") ;;
             esac
           fi

@@ -302,7 +302,7 @@ EOF
 
   if [ "$findings" -ne 0 ]; then
     printf '\n%s: a blocking PreToolUse hook that cannot read its payload must refuse, not\n' "$PROGRAM_NAME" >&2
-    printf 'stand down: exit 2 is the only status the contract reads as a block. Call\n' >&2
+    printf 'stand down: exit 2 is the only status that blocks under every registration. Call\n' >&2
     printf 'gaia_require_jq (.claude/hooks/lib/jq-availability.sh) right after the payload is\n' >&2
     printf 'read, passing the literals whose absence proves the call sits outside the hook\n' >&2
     printf 'remit when its matcher can reach the jq install itself.\n' >&2
