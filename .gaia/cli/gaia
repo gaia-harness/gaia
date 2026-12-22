@@ -29097,8 +29097,10 @@ var findVerdict = (reply, keywords) => {
 var verdictDetail = (keyword, line) => (
   // Only a separator right after the keyword goes: a later colon belongs to
   // a `file:line` the reply cites. A backtick goes only when it closes a
-  // keyword written as code (`REFUTED`:), never when it opens a cited span.
-  line.slice(keyword.length).replace(/^[\s*]*(?:`+(?=[\s*:\-–—.,;]|$))?[\s*]*[:\-–—.,;]?\s*/, "").trim()
+  // keyword written as code (`REFUTED`:), so with no space before it, never
+  // when it opens a cited span. A dot or hyphen separates only when a space
+  // follows, since a cited path or flag can start with one.
+  line.slice(keyword.length).replace(/^\**(?:`+(?=[\s*:–—,;]|[-.]+(?:\s|$)|$))?/, "").replace(/^[\s*]*(?:[:–—,;]|[-.]+(?=\s|$))?\s*/, "").trim()
 );
 
 // src/audit/challenger-call.ts
