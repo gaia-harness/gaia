@@ -2,6 +2,8 @@
 
 `setup-gaia.md` Phase 2 names the one part to run, and Phase 6 runs `## Turn it on`. The marker `.gaia/local/sandbox.json` holds this machine's answer; the `sandbox` record only says that one was made.
 
+Contents: The decision; The admin's answer sets the team recommendation; Turn it on; Default off; Record a settled decision.
+
 ## The decision
 
 ```bash

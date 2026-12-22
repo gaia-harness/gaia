@@ -2,6 +2,8 @@
 
 `setup-gaia.md` Phase 3 runs `## Connect the repository`, and Phase 3.5 runs `## Owed and recorded settings`.
 
+Contents: Connect the repository; CODEOWNERS placeholder; Push protection; First CI run; Remaining defaults; Owed and recorded settings.
+
 ## Connect the repository
 
 Always ask this, with `AskUserQuestion` (header `GitHub repo`), and never answer it for the user:

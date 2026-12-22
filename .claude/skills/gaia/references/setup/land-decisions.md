@@ -1,5 +1,7 @@
 # Land the decisions, the ping and the closing message
 
+Contents: Land the decisions; The setup ping; The closing message.
+
 ## Land the decisions
 
 ```bash

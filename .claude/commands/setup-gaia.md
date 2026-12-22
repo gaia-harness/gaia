@@ -8,6 +8,8 @@ Set up this machine, the GitHub repository and the team settings, doing only wha
 
 Values in capitals (`OWNER`, `MAY_RECORD_PROJECT`) are yours to remember. Each Bash call is a new shell, so declare the ones a block uses in the same call. `<owner>`, `<repo>` and `<default-branch>` stand for the same values.
 
+Contents: Pre-flight: Worktree check; Argument parse; Phase 0: Prerequisites (every run); Phase 1: Detect the situation; Phase 2: Per-machine setup (skip if finalized and nothing is owed); Phase 3: GitHub repository; Phase 3.5: Team settings (every run); Phase 3.7: Squash-only merges; Phase 4.5: Label sync (always evaluated); Phase 4.6: Statusline left side (every run); Phase 5: Owed setup features (every run); Phase 5.5: Land setup decisions; Phase 6: Finalize; On failure: re-run.
+
 ## Pre-flight: Worktree check
 
 Run this first:
