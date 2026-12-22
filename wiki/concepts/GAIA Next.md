@@ -37,7 +37,7 @@ A pull request whose job in this session ended with no progress, so that the com
 
 ## Untrusted input
 
-`.claude/commands/gaia-next.md` step 2 owns the untrusted-input rule. In an unattended run, `gaia-next.sh comments` withholds every comment whose author's repository permission is not `admin` or `write`, counting it by author without printing its body, so the run acts only on comments from people who could have pushed the change themselves.
+`.claude/commands/gaia-next.md` owns the untrusted-input rule. In an unattended run, `gaia-next.sh comments` withholds every comment whose author's repository permission is not `admin` or `write`, counting it by author without printing its body, so the run acts only on comments from people who could have pushed the change themselves.
 
 ## Ending
 
