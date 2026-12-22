@@ -17,6 +17,29 @@ const SENDS_REQUEST = /\brequest\.\w+\(/u;
 // story's test unedited.
 const OPENS_PAGE = /page\s*[(),.:}]/iu;
 
+// A test can be stopped by a modifier, its options, its context or its suite,
+// and telling which test a marker reaches needs a parser, so any marker rejects
+// the whole file.
+const SKIPS = /[(,.{]\s*(?:fixme|runIf|skip|skipIf|todo)\b/u;
+const BLOCK_COMMENT = /^[ \t]*\/\*[\s\S]*?\*\//gmu;
+
+/** Whether a test that runs is declared with exactly this title. */
+const declaresTest = (text: string, title: string): boolean => {
+  const code = text.replaceAll(BLOCK_COMMENT, '');
+  const declaration = String.raw`^[ \t]*(?:test|it)(?:\.(?:only|concurrent|sequential))*`;
+  // The table of an `.each` may span lines, but never into the next declaration.
+  const table = String.raw`\.each\b(?:(?!^[ \t]*(?:test|it|describe)\b)[\s\S])*?[)\x60]`;
+  const escaped = title.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`);
+
+  return (
+    !SKIPS.test(code) &&
+    new RegExp(
+      String.raw`${declaration}(?:${table})?\(\s*(['"\x60])${escaped}\1\s*,`,
+      'mu'
+    ).test(code)
+  );
+};
+
 const isRequestTest = (file: string, text: string): boolean => {
   if (!file.startsWith(WEB_APP_PREFIX)) return false;
 
@@ -45,7 +68,7 @@ export const siblingLine = (
     const file = spelled(context, sibling.file);
     const text = context.effects.readFile(path.join(context.root, file)) ?? '';
 
-    if (text.includes(sibling.title) && isRequestTest(file, text)) {
+    if (declaresTest(text, sibling.title) && isRequestTest(file, text)) {
       return `\nSibling: ${file} › ${sibling.title}`;
     }
   }

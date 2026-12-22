@@ -19,6 +19,65 @@ const PAGE_SPEC = 'apps/web/.playwright/e2e/page.spec.ts';
 const NO_REQUEST_SPEC = 'apps/web/.playwright/e2e/index.spec.ts';
 const STORY = 'apps/web/app/pages/x/tests/index.stories.tsx';
 const TITLE = 'ignores a forged owner';
+const EACH_TEST = 'apps/web/test/each.server.test.ts';
+
+// Assembled at run time: a fixture's skip marker spelled out reads to the fix
+// verifier as a test of this file being disabled.
+const SKIP = 'skip';
+const TODO = 'todo';
+
+/** Route test files that hold the title without a running test of that name. */
+const HOLDER_SOURCES: [name: string, slug: string, text: string][] = [
+  ['a skipped test', 'skipped', `test.${SKIP}('${TITLE}', () => {});\n`],
+  [
+    'a skipped suite',
+    'suite',
+    `describe.${SKIP}('x', () => {\n  test('${TITLE}', () => {});\n});\n`,
+  ],
+  [
+    'a test that skips itself',
+    'itself',
+    `test('${TITLE}', () => {\n  test.${SKIP}();\n});\n`,
+  ],
+  [
+    'a skipped table after a running one',
+    'table',
+    `test.each([1])('other', () => {});\ntest.${SKIP}.each([1])('${TITLE}', () => {});\n`,
+  ],
+  [
+    'a test its options skip',
+    'option-skip',
+    `test('${TITLE}', {${SKIP}: true}, () => {});\n`,
+  ],
+  [
+    'a test its options leave to do',
+    'option-todo',
+    `test('${TITLE}', {${TODO}: true}, () => {});\n`,
+  ],
+  [
+    'a test that skips through its context',
+    'context',
+    `test('${TITLE}', ({${SKIP}}) => {\n  ${SKIP}();\n});\n`,
+  ],
+  ['a test left to do', 'to-do', `test.${TODO}('${TITLE}');\n`],
+  [
+    'a conditionally skipped test',
+    'conditional',
+    `test.${SKIP}If(true)('${TITLE}', () => {});\n`,
+  ],
+  ['a line comment', 'line', `// test('${TITLE}', () => {});\n`],
+  ['a block comment', 'block', `/*\ntest('${TITLE}', () => {});\n*/\n`],
+  [
+    'a suite name',
+    'describe',
+    `describe('${TITLE}', () => {\n  test('x', () => {});\n});\n`,
+  ],
+];
+const HOLDERS = HOLDER_SOURCES.map(([name, slug, text]) => ({
+  file: `apps/web/test/${slug}.server.test.ts`,
+  name,
+  text,
+}));
 
 /** The snapshot flag of each check of the writer's edits, in order. */
 const checksOf = (world: ReturnType<typeof newWorld>): string[] =>
@@ -29,7 +88,7 @@ const checksOf = (world: ReturnType<typeof newWorld>): string[] =>
 /** The dispatch the writer gets for one behavior the fixer declared, and how its edit is checked. */
 const dispatchFor = async (
   kind: string,
-  sibling?: {file: string; title: string}
+  sibling?: string | {file: string; title: string}
 ): Promise<{checks: string[]; events: string; prompt: string}> => {
   const world = newWorld();
   const effects = worldEffects(world);
@@ -52,12 +111,26 @@ const dispatchFor = async (
     `${request}test('shows it', async ({page}) => {\n  await page.goto('/x');\n});\n`
   );
 
+  effects.files.set(
+    `/tree/${EACH_TEST}`,
+    `it.each([\n  ['a'],\n])('${TITLE}', () => {});\n`
+  );
+
+  for (const {file, text} of HOLDERS) {
+    effects.files.set(`/tree/${file}`, text);
+  }
+
   effects.files.set('/elsewhere/x.test.ts', `test('${TITLE}', () => {});\n`);
 
   const {call, specs} = scriptedCalls([
     fixer(world, effects, {
       behaviors: [
-        {behavior: 'the owner is never read', kind, sibling_test: sibling},
+        {
+          behavior: 'the owner is never read',
+          kind,
+          // The fixer's JSON is unchecked, so a row may send the wrong shape.
+          sibling_test: sibling as undefined | {file: string; title: string},
+        },
       ],
     }),
     writer(world, effects, {reason: 'not needed here', status: 'cannot_write'}),
@@ -79,6 +152,7 @@ test.each([
   ['an absolute path', `/tree/${ROUTE_TEST}`, ROUTE_TEST],
   ['a route test outside route-tests', SERVER_ROUTE_TEST, SERVER_ROUTE_TEST],
   ['a spec that only sends requests', REQUEST_SPEC, REQUEST_SPEC],
+  ['a table-driven test', EACH_TEST, EACH_TEST],
 ])(
   'a forgery behavior carries the sibling test the fixer named: %s',
   async (_name, file, carried) => {
@@ -112,6 +186,15 @@ test.each([
   ],
   ['a title the file lacks', 'rejected', {file: ROUTE_TEST, title: 'other'}],
   ['no title', 'rejected', {file: ROUTE_TEST, title: ''}],
+  ['a part of a title', 'rejected', {file: ROUTE_TEST, title: 'forged'}],
+  ['a sibling sent as a string', 'rejected', `${ROUTE_TEST} › ${TITLE}`],
+  ...HOLDERS.map(
+    ({file, name}): [string, string, {file: string; title: string}] => [
+      name,
+      'rejected',
+      {file, title: TITLE},
+    ]
+  ),
   [
     'a file outside the checkout',
     'rejected',

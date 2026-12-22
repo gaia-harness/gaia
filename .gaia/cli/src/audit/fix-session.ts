@@ -241,6 +241,17 @@ const strings = (value: unknown): string[] =>
     value.filter((item): item is string => typeof item === 'string')
   : [];
 
+const siblingTest = (
+  value: unknown
+): NonNullable<SecurityBehavior['sibling']> => {
+  const record = isRecord(value) ? value : {};
+
+  return {
+    file: stringOrEmpty(record.file),
+    title: stringOrEmpty(record.title),
+  };
+};
+
 /** The fixer's result file, read leniently; undefined when it is unreadable. */
 export const readResult = (session: FixSession): FixerResult | undefined => {
   const raw = readJson(session, session.resultFile);
@@ -269,11 +280,9 @@ export const readResult = (session: FixSession): FixerResult | undefined => {
       .map((entry) => ({
         behavior: stringOrEmpty(entry.behavior),
         kind: stringOrEmpty(entry.kind),
-        ...(isRecord(entry.sibling_test) && {
-          sibling: {
-            file: stringOrEmpty(entry.sibling_test.file),
-            title: stringOrEmpty(entry.sibling_test.title),
-          },
+        // A sibling in the wrong shape stays, empty, so it logs as rejected.
+        ...((entry.sibling_test ?? undefined) !== undefined && {
+          sibling: siblingTest(entry.sibling_test),
         }),
       }))
       .filter((entry) => entry.behavior !== ''),

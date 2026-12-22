@@ -31526,6 +31526,13 @@ var readJson = (session, file2) => {
   }
 };
 var strings = (value) => Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+var siblingTest = (value) => {
+  const record2 = isRecord(value) ? value : {};
+  return {
+    file: stringOrEmpty(record2.file),
+    title: stringOrEmpty(record2.title)
+  };
+};
 var readResult = (session) => {
   const raw = readJson(session, session.resultFile);
   if (!isRecord(raw)) return void 0;
@@ -31544,11 +31551,9 @@ var readResult = (session) => {
     securityBehaviors: (Array.isArray(raw.security_behaviors) ? raw.security_behaviors : []).filter(isRecord).map((entry) => ({
       behavior: stringOrEmpty(entry.behavior),
       kind: stringOrEmpty(entry.kind),
-      ...isRecord(entry.sibling_test) && {
-        sibling: {
-          file: stringOrEmpty(entry.sibling_test.file),
-          title: stringOrEmpty(entry.sibling_test.title)
-        }
+      // A sibling in the wrong shape stays, empty, so it logs as rejected.
+      ...(entry.sibling_test ?? void 0) !== void 0 && {
+        sibling: siblingTest(entry.sibling_test)
       }
     })).filter((entry) => entry.behavior !== "")
   };
@@ -34776,6 +34781,18 @@ var ROUTE_TEST = /^(?:app\/route-tests\/.*\.test\.ts|test\/.*\.server\.test\.ts)
 var PLAYWRIGHT_SPEC = /^\.playwright\/.*\.spec\.ts$/u;
 var SENDS_REQUEST = /\brequest\.\w+\(/u;
 var OPENS_PAGE = /page\s*[(),.:}]/iu;
+var SKIPS = /[(,.{]\s*(?:fixme|runIf|skip|skipIf|todo)\b/u;
+var BLOCK_COMMENT = /^[ \t]*\/\*[\s\S]*?\*\//gmu;
+var declaresTest = (text, title) => {
+  const code = text.replaceAll(BLOCK_COMMENT, "");
+  const declaration = String.raw`^[ \t]*(?:test|it)(?:\.(?:only|concurrent|sequential))*`;
+  const table = String.raw`\.each\b(?:(?!^[ \t]*(?:test|it|describe)\b)[\s\S])*?[)\x60]`;
+  const escaped = title.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`);
+  return !SKIPS.test(code) && new RegExp(
+    String.raw`${declaration}(?:${table})?\(\s*(['"\x60])${escaped}\1\s*,`,
+    "mu"
+  ).test(code);
+};
 var isRequestTest = (file2, text) => {
   if (!file2.startsWith(WEB_APP_PREFIX)) return false;
   const inPackage = file2.slice(WEB_APP_PREFIX.length);
@@ -34786,7 +34803,7 @@ var siblingLine = ({ context }, { behavior, kind, sibling }) => {
   if (sibling?.title) {
     const file2 = spelled(context, sibling.file);
     const text = context.effects.readFile(path44.join(context.root, file2)) ?? "";
-    if (text.includes(sibling.title) && isRequestTest(file2, text)) {
+    if (declaresTest(text, sibling.title) && isRequestTest(file2, text)) {
       return `
 Sibling: ${file2} \u203A ${sibling.title}`;
     }

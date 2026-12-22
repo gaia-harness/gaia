@@ -1336,9 +1336,8 @@ SH
   [[ "$output" == *"bad-input: cannot compare the assertions of app/index.stories.tsx"* ]] || return 1
 }
 
-@test "writer delta: a git config that joins nearby hunks does not widen what is made up for" {
-  git -C "$REPO" config diff.interHunkContext 9
-  sibling_check index.stories.tsx "$ABSENT;s/canvas.focus.*/expect(owner).not.toBeVisible();/;/rest\\)/d"
+@test "writer delta: an absence assertion does not make up for one lost two unchanged lines away" {
+  sibling_check index.stories.tsx "/getByText\\('ada'\\)/d;s#.*// expect the hint gone#  await expect(owner).not.toBeVisible();#"
   [ "$status" -eq 1 ]
   [[ "$output" == *"assertion-removed: app/index.stories.tsx"* ]] || return 1
 }
