@@ -13,6 +13,10 @@ import {expectToast} from './expect-toast';
 const getToastElement = (canvasElement: HTMLElement, title: string) =>
   within(canvasElement.ownerDocument.body).getByRole('dialog', {name: title});
 
+// A play only waits for the toast; the assertions live in the .test() bodies.
+const findToast = async (canvasElement: HTMLElement, text: string) =>
+  within(canvasElement.ownerDocument.body).findByText(text);
+
 const readDestructiveColor = (): string => {
   const probe = document.createElement('span');
   probe.style.color = 'var(--destructive)';
@@ -56,7 +60,7 @@ export const ErrorToast = meta.story({
       message: 'Something went wrong',
     });
 
-    await expectToast(canvasElement, 'Something went wrong');
+    await findToast(canvasElement, 'Something went wrong');
   },
 });
 
@@ -67,7 +71,7 @@ export const Info = meta.story({
       message: 'Update available',
     });
 
-    await expectToast(canvasElement, 'Update available');
+    await findToast(canvasElement, 'Update available');
   },
 });
 
@@ -78,7 +82,7 @@ export const Success = meta.story({
       message: 'Saved',
     });
 
-    await expectToast(canvasElement, 'Saved');
+    await findToast(canvasElement, 'Saved');
   },
 });
 
@@ -86,7 +90,7 @@ export const Warning = meta.story({
   play: async ({canvasElement}) => {
     notify.warning('Your session expires in five minutes');
 
-    await expectToast(canvasElement, 'Your session expires in five minutes');
+    await findToast(canvasElement, 'Your session expires in five minutes');
   },
 });
 
@@ -112,7 +116,7 @@ export const DescriptionOnlyPromoted = meta.story({
   play: async ({canvasElement}) => {
     notify.warning({description: 'only a description'});
 
-    await expectToast(canvasElement, 'only a description');
+    await findToast(canvasElement, 'only a description');
   },
 });
 
@@ -140,7 +144,7 @@ export const MessageRenderedAsText = meta.story({
   play: async ({canvasElement}) => {
     notify.info('<img src=x onerror="alert(1)">');
 
-    await expectToast(canvasElement, '<img src=x onerror="alert(1)">');
+    await findToast(canvasElement, '<img src=x onerror="alert(1)">');
   },
 });
 
