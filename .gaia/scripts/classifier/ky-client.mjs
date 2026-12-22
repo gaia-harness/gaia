@@ -25,13 +25,16 @@ const createSymbolResolver = ({ts, sourceFile, sourceName}) => {
 // that yields one: the bare name `ky`, whatever it is bound to, because a wrong
 // strict label is the worse failure; the default import of 'ky' under any name;
 // `<client>.create(...)`; `<client>.extend(...)`; a variable or parameter given a
-// client at its declaration or by a later assignment; or an assignment,
-// conditional, `??`, `||` or `&&` that can yield one. A client that reaches the
-// file any other way, such as a property (`context.ky`) or an import from another
-// module under another name, is not seen.
+// client at its declaration or by a later assignment; a call on a function in
+// this file that returns a client; or an assignment, conditional, `??`, `||` or
+// `&&` that can yield one. A client that reaches the file any other way, such as
+// a property (`context.ky`) or an import from another module under another name,
+// is not seen.
 export const createKyCalleeTest = ({ts, sourceFile, sourceName}) => {
   const symbolOf = createSymbolResolver({ts, sourceFile, sourceName});
   const clients = new Set();
+  // Functions that return a client.
+  const factories = new Set();
 
   const assignmentOperators = new Set([
     ts.SyntaxKind.EqualsToken,
@@ -45,11 +48,13 @@ export const createKyCalleeTest = ({ts, sourceFile, sourceName}) => {
     ts.SyntaxKind.BarBarToken,
   ]);
 
-  // Wrappers that change an expression's type or grouping, never its value. Only
-  // the Ky lookup sees through them: `rootIdentifierName` in
-  // `classify-determinism.mjs` stops at them.
+  // Wrappers that leave a client the same client: they change an expression's
+  // type or grouping, or await it. Only the Ky lookup sees through them:
+  // `rootIdentifierName` in `classify-determinism.mjs` stops at them.
   const isValueWrapper = (expr) =>
     ts.isAsExpression(expr) ||
+    ts.isTypeAssertionExpression(expr) ||
+    ts.isAwaitExpression(expr) ||
     ts.isSatisfiesExpression(expr) ||
     ts.isParenthesizedExpression(expr) ||
     ts.isNonNullExpression(expr);
@@ -95,23 +100,56 @@ export const createKyCalleeTest = ({ts, sourceFile, sourceName}) => {
     ) {
       return isClient(expression.left) || isClient(expression.right);
     }
+    if (!ts.isCallExpression(expression)) return false;
+    if (isFactory(expression.expression)) return true;
     return (
-      ts.isCallExpression(expression) &&
       ts.isPropertyAccessExpression(expression.expression) &&
       ['create', 'extend'].includes(expression.expression.name.text) &&
       isClient(expression.expression.expression)
     );
   };
 
-  // An undeclared name has no symbol, and adding `undefined` would make every
-  // other undeclared name a client.
-  const addClient = (identifier) => {
-    const symbol = symbolOf(identifier);
-    if (symbol) clients.add(symbol);
+  // A nested function's `return` is its own, not the enclosing function's.
+  const returnsClient = (node) => {
+    if (ts.isFunctionLike(node)) return false;
+    if (ts.isReturnStatement(node)) {
+      return !!node.expression && isClient(node.expression);
+    }
+    return !!ts.forEachChild(node, returnsClient);
   };
 
+  const isFactory = (expression) => {
+    if (isValueWrapper(expression)) return isFactory(expression.expression);
+    if (ts.isIdentifier(expression)) {
+      return factories.has(symbolOf(expression));
+    }
+    if (
+      !ts.isArrowFunction(expression) &&
+      !ts.isFunctionExpression(expression) &&
+      !ts.isFunctionDeclaration(expression)
+    ) {
+      return false;
+    }
+    const {body} = expression;
+    if (!body) return false;
+    return ts.isBlock(body) ?
+        !!ts.forEachChild(body, returnsClient)
+      : isClient(body);
+  };
+
+  // An undeclared name has no symbol, and adding `undefined` would make every
+  // other undeclared name a client.
+  const addSymbol = (set, identifier) => {
+    const symbol = symbolOf(identifier);
+    if (symbol) set.add(symbol);
+  };
+
+  const addClient = (identifier) => addSymbol(clients, identifier);
+
   const bind = (name, value) => {
-    if (value && ts.isIdentifier(name) && isClient(value)) addClient(name);
+    if (!value || !ts.isIdentifier(name)) return;
+    if (isClient(value)) addClient(name);
+    if (isFactory(value)) addSymbol(factories, name);
   };
 
   const visit = (node) => {
@@ -134,6 +172,8 @@ export const createKyCalleeTest = ({ts, sourceFile, sourceName}) => {
       assignmentOperators.has(node.operatorToken.kind)
     ) {
       bind(node.left, node.right);
+    } else if (ts.isFunctionDeclaration(node) && node.name && isFactory(node)) {
+      addSymbol(factories, node.name);
     }
 
     ts.forEachChild(node, visit);
@@ -143,9 +183,9 @@ export const createKyCalleeTest = ({ts, sourceFile, sourceName}) => {
   // assigned below it.
   let previousSize;
   do {
-    previousSize = clients.size;
+    previousSize = clients.size + factories.size;
     visit(sourceFile);
-  } while (clients.size > previousSize);
+  } while (clients.size + factories.size > previousSize);
 
   return (callee) => isClient(calleeReceiver(callee));
 };

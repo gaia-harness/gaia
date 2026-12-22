@@ -161,6 +161,10 @@ jobs:
               # src/classifier/classify-determinism.test.ts spawns the
               # classifier in this directory, for the same reason.
               - '.gaia/scripts/classifier/**'
+              # The same suite copies this descriptor into its fixture, and
+              # the classifier it spawns loads this registry reader.
+              - 'apps/web/gaia.package.json'
+              - '.claude/hooks/lib/gaia-packages.sh'
               # The label registry, read from the repo root by suites that live
               # under `.gaia/cli/**`: `src/labels/__tests__/registry.test.ts`
               # pins the registry's entry count, and

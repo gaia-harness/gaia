@@ -635,6 +635,7 @@ describe('classify-determinism', () => {
         ['a cast client', "(api as KyInstance).get('a')"],
         ['a satisfies client', "(api satisfies KyInstance).get('a')"],
         ['a parenthesized client', "(api).get('a')"],
+        ['an angle-bracket cast client', "(<KyInstance>api).get('a')"],
       ].map(([callee, call]) => ({
         classification: 'emergent' as const,
         file: 'apps/web/app/utils/load.ts',
@@ -645,6 +646,46 @@ describe('classify-determinism', () => {
           'const api = http.create({});\n' +
           `export const load = async () => ${call}.json();\n`,
       })),
+      ...[
+        [
+          'an arrow function with a concise body',
+          'const client = () => http.create({});',
+          'client()',
+        ],
+        [
+          'a function declaration',
+          'function client() {\n  if (isServer) {\n    return http.create({});\n  }\n  return other;\n}',
+          'client()',
+        ],
+        [
+          'an aliased function expression',
+          'const build = function () {\n  return http;\n};\nconst client = build;',
+          'client()',
+        ],
+        [
+          'an async function',
+          'const client = async () => http.create({});',
+          '(await client())',
+        ],
+      ].map(([form, declaration, receiver]) => ({
+        classification: 'emergent' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `classifies a call on a client returned by ${form} EMERGENT`,
+        reasons: [/\(ky\)/],
+        source:
+          "import http from 'ky';\n" +
+          `${declaration}\n` +
+          `export const load = async () => ${receiver}.get('a').json();\n`,
+      })),
+      {
+        classification: 'strict',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'keeps a function STRICT when only a function nested in it returns a client',
+        source:
+          "import http from 'ky';\n" +
+          'const build = () => {\n  const unused = () => http.create({});\n  return makeStore(unused);\n};\n' +
+          'export const run = async () => build().read();\n',
+      },
       ...[
         ['a conditional', 'isServer ? http.create({}) : other'],
         ['a conditional else branch', 'isServer ? other : http.create({})'],
