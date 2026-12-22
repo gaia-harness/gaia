@@ -26,7 +26,7 @@ const isGithubSshHost = (host: string): boolean =>
  * read from ssh's own config dump with no connection made. `null` when ssh is
  * missing, fails or times out. An alias that only `core.sshCommand` or
  * `GIT_SSH_COMMAND` can resolve stays unresolved: following one would run a
- * shell string from config.
+ * shell string from config or the environment.
  */
 const lookUpSshHostname = (destination: string): null | string => {
   // ssh would read it as an option.

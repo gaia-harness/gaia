@@ -7,7 +7,7 @@ description: Remediates dependencies in place of Dependabot version and security
 
 Update outdated packages and resolve security advisories in one update worktree, one quality gate and one pull request. You ask every question, take every snapshot, run every revert to a snapshot, and publish. Agents install, audit and gate.
 
-Contents: Pre-flight checks; Package layout; Flags and run modes; Phase 1: Discover, preview, decide; Branch creation; Override audit + Wave A; Phases 5, 5b and 5c; Phase 6: Post-update override audit; Phase 7: Final report; Phase 8: Publish; Cost record.
+Contents: Pre-flight checks; Package layout; Flags and run modes; Phase 1: Discover, preview, decide; Branch creation; Baseline and revert; Override audit + Wave A; Phases 5, 5b and 5c; Phase 6: Post-update override audit; Phase 7: Final report; Phase 8: Publish; Cost record.
 
 - **The main checkout keeps its branch, files and `node_modules`.** Everything that installs or edits happens in the update worktree.
 - **Type every value as a literal.** Inside a worktree session a command with `$(...)`, a shell variable in a path, or a heredoc is refused. `<name>` below stands for the value to type.
@@ -189,17 +189,20 @@ Two actions, once each:
   bash .gaia/scripts/update-check-bust.sh --cache <main checkout path>/.gaia/local/cache/shared/update-check.json --mode deps
   ```
 
+## Baseline and revert for the override agents
+
+Two agents audit `overrides:`: the one for Phase 0 and Wave A, and the one for Phase 6. For each:
+
+1. **Before you dispatch it**, take a baseline with the two git commands of `references/security.md` `#### 3. Snapshots`, also when the first agent skips Phase 0. If one fails, that phase audits no override, and its Overrides audited row is `Not run (snapshot failed: <reason>)`. Wave A and the later phases go on.
+2. **When its last gate failed, or it returned no result**, run all three commands of that section's **Revert** at the root of the update worktree before anything else, with `.` in place of the file list in the restore and the diff, and no gate after them. The baseline holds every tracked edit made before the agent, so only its own work is lost. With no result, report its work as failed. The run then goes on.
+3. **With no baseline**, a failed gate needs no revert, because the agent undid its own batch. No result stops the run: keep the worktree and say why.
+4. **When a revert fails**, stop, keep the worktree, and report which command failed.
+
 ## Override audit + Wave A: Haiku agent
 
-With any group in the apply set, or on a run that does Phase 0, dispatch one agent (`model: "haiku"`). It reads `.claude/skills/update-deps/references/override-audit.md` and `.claude/skills/update-deps/references/wave-a.md`, and runs Phase 0 (say so when the run skips it), then Wave A. Give it the Wave A entries, with each chain-head bump an advisory needs marked. With no Wave A entry it still runs the gate. Wait for its result before the first Wave B group. When it says the gate `fails with every override back`, `fails after the lockfile repair` or was `red before this run`, put that in the report and blame no group.
+With any group in the apply set, or on a run that does Phase 0, dispatch one agent (`model: "haiku"`). It reads `.claude/skills/update-deps/references/override-audit.md` and `.claude/skills/update-deps/references/wave-a.md`, and runs Phase 0 (say so when the run skips it), then Wave A. Give it the Wave A entries, with each chain-head bump an advisory needs marked. With no Wave A entry it still runs the gate. Wait for its result before the first Wave B group. When it says the gate `fails with every override back`, `fails after the override audit` or was `red before this run`, put that in the report and blame no group.
 
-**Before you dispatch it for Phase 0**, take a baseline yourself with the two git commands of `references/security.md` `#### 3. Snapshots`.
-
-- The snapshot fails: the agent skips Phase 0 and runs Wave A. The report's Overrides audited row is `Not run (snapshot failed: <reason>)`.
-- The gate `fails with every override back` or `fails after the lockfile repair`: before Wave B, run all three commands of that section's **Revert** to the baseline, since `pnpm dedupe` may have moved the lockfile. Run no gate after it. Revert on these two results only: on any other it can undo a batch that landed.
-- That revert fails: stop before Wave B, keep the worktree, and report which command failed.
-
-**Chain-head bumps ride the waves**: a minor or patch one in Wave A, a major one as its group's Wave B agent. When the wave returns, run the landed check (`references/security.md` step 5) for each advisory it was meant to clear. One that is not cleared, or whose wave was reverted, goes on to its next candidate in Phase 5c.
+**Chain-head bumps ride the waves**: a minor or patch one in Wave A, a major one as its group's Wave B agent. When the wave returns, run the landed check (`references/security.md` step 5) for each advisory it was meant to clear. One that is not cleared, or whose wave was reverted or returned no result, goes on to its next candidate in Phase 5c.
 
 ## Phase 5: Wave B (per-group major bumps)
 
@@ -219,12 +222,12 @@ Follow `.claude/skills/update-deps/references/security.md` `### Security resolut
 
 ## Phase 6: Post-update override audit
 
-It runs again because the packages around an override have moved. The keys in scope are in the table above; on a refresh-only run they are every key, and the phase runs only when Phase 5b reported `landed` or Phase 5c landed an override. With no key in scope, skip it.
+It runs again because the packages around an override have moved. The keys in scope are in the table above; on a refresh-only run they are every key, and the phase runs only when Phase 5b reported `landed` or Phase 5c landed an override. After the first agent was reverted, or its snapshot failed, they are only the security overrides Phase 5c landed. With no key in scope, skip it.
 
-Dispatch one agent (`model: "haiku"`) to follow `.claude/skills/update-deps/references/override-audit.md` for those keys only, with the advisory id Phase 5c recorded for each security override. Give it these rules too:
+Dispatch one agent (`model: "haiku"`) to follow `.claude/skills/update-deps/references/override-audit.md` for those keys only, with the baseline id and the advisory id Phase 5c recorded for each security override. Give it these rules too:
 
-- When it removed a key or repaired the lockfile, it runs the quality gate once, at the end.
-- When that gate fails, it restores every key it removed, runs `pnpm dedupe`, checks the lockfile again, and reports each as **retained (quality gate failed)**. With no key removed, it reports the failure.
+- It runs the quality gate once, at the end, and only when `git diff --quiet <baseline> -- pnpm-lock.yaml pnpm-workspace.yaml` exits 1: the audit changed one of them.
+- When that gate fails, it changes nothing more and reports the failure, with each key it removed as **retained (quality gate failed)**: the orchestrating session's revert puts them back.
 - It returns every key's verdict and the gate's result.
 
 ## Phase 7: Final report

@@ -27,7 +27,7 @@ Build the report from the agents' reports, the user's decisions, the results of 
 | **Updated packages** | What the waves updated. Then one line per difference `references/worktree.md` step 5 kept, with both versions |
 | **Breaking changes applied** | The code edits the Wave B agents report |
 | **Sub-dependency updates** | One row per package moved, or `Nothing moved`, `Declined in preview`, `Not run (--scope)`, `Not run (--security)`, `Not run (snapshot failed: <reason>)`, or `Reverted (<reason>)` with the rows that would have moved |
-| **Overrides audited** | The verdicts of Phases 0 and 6. `Not run (refresh-only, tree unchanged)` when a refresh-only run skipped Phase 6, or `Not run (snapshot failed: <reason>)` for Phase 0 |
+| **Overrides audited** | The verdicts of Phases 0 and 6. `Not run (refresh-only, tree unchanged)` when a refresh-only run skipped Phase 6, or `Not run (snapshot failed: <reason>)` for a phase whose snapshot failed |
 | **Security** | Below. On every exit path |
 | **Skipped packages** | Only packages tried and reverted in this run. Not the ones the release-age window or the ESLint cap left out. When unsure, list it |
 | **Snoozed (deferred this run)** | The groups the user skipped, with the version and when it comes back. Leave it out when there are none |
