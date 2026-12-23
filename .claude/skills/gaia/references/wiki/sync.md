@@ -13,8 +13,6 @@ Run `.gaia/cli/gaia wiki state --json`. When `wiki/.state.json` exists and is no
 | `state_sha` is empty | create the state file with the command below the table, print `SYNC_PARTIAL: true` and stop |
 | `drift_count` is 0 | print `Wiki already in sync at <head_short>.`, then `SYNC_COMPLETE: true`, and stop |
 | `reachable` is false, `suggested_base` is empty | `.gaia/cli/gaia wiki state-bump last_evaluated_sha "$(git rev-parse HEAD)"`, print `SYNC_PARTIAL: true` and stop |
-| `drift_count` is over 30 and your prompt does not say which commits to evaluate | say so, print neither `SYNC_COMPLETE` nor `SYNC_PARTIAL`, and stop |
-| You were told to evaluate the last 20 | `<base>` is `HEAD~20` |
 | `reachable` is false, `suggested_base` is set | `<base>` is `suggested_base`. Some of these commits may already be in the wiki; those need no edit |
 | Anything else | `<base>` is `last_evaluated_sha` in `wiki/.state.json` |
 

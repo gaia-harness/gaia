@@ -27,7 +27,7 @@ The stages commit nothing. Every commit, push and pull request goes through `gai
 3. **Read how sync ended.** Only these lines in its summary decide what comes next:
    - `SYNC_COMPLETE: true`: go on with step 4.
    - `SYNC_PARTIAL: true`: skip steps 4 and 5. Do steps 6 to 8, and tell the user what sync said.
-   - Neither: skip steps 4, 5 and 6, and never commit: sync was cancelled, or its result cannot be trusted. Do step 7, and tell the user what sync said.
+   - Neither: skip steps 4, 5 and 6, and never commit: sync stopped, or its result cannot be trusted. Do step 7, and tell the user what sync said.
 
 4. **Consolidate**, by `## Consolidate`.
 
@@ -52,16 +52,9 @@ The stages commit nothing. Every commit, push and pull request goes through `gai
 
 ## Sync
 
-First run `.gaia/cli/gaia wiki state --json` in `RESOLVED_ROOT`. When it has a `state_sha`, is `reachable` or has a `suggested_base`, and its `drift_count` is over 30, ask with `AskUserQuestion`, header `Wiki sync`: "The wiki is <N> commits behind HEAD. Reading them all can take a while and many tokens. Sync all of them?"
-- `Sync all <N> commits (Recommended)`: "Evaluate every commit; no drift is left behind."
-- `Sync the last 20 only`: "Evaluate the last 20 commits. The older ones are never evaluated."
-- `Cancel`: "Change nothing."
+Dispatch a `general-purpose` agent, model `sonnet`, description `Wiki sync`:
 
-`Cancel` counts as neither line in step 3. With nobody to answer, do not ask: treat it as `Cancel`.
-
-Then dispatch a `general-purpose` agent, model `sonnet`, description `Wiki sync`:
-
-> You are running the GAIA wiki sync. Work in `<RESOLVED_ROOT>`. Read `.claude/skills/gaia/references/wiki/sync.md` there and follow it. Commits to evaluate: <all, or the last 20>. Reply only with the final summary it describes, its last line included.
+> You are running the GAIA wiki sync. Work in `<RESOLVED_ROOT>`. Read `.claude/skills/gaia/references/wiki/sync.md` there and follow it. Reply only with the final summary it describes, its last line included.
 
 Relay the summary word for word.
 

@@ -62,7 +62,7 @@ The sync stage of `/gaia-wiki` is where the real cost lives. Two-pass design kee
 | 5–10       | ~30K                    | ~$0.10                  |
 | 20+        | ~80K                    | ~$0.25                  |
 
-If drift exceeds 30 commits, `/gaia-wiki` asks before the sync starts; long-skipped projects shouldn't surprise-bill.
+`/gaia-wiki` syncs every commit since the last sync, however many there are, without asking.
 
 `/gaia-wiki` dispatches a Sonnet subagent in a fresh context to run the playbook; Sonnet handles the judgment and prose work (deep-reading WORTHY diffs, locating the right page, writing accurate edits and ADRs), and the fresh context keeps git diffs and log content out of the parent (which may be on Opus). All cost still lives in the user's Claude Code session; there are no `claude -p` background invocations.
 
