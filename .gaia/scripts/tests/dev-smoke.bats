@@ -297,6 +297,42 @@ leak_server_from_session() {
   assert_server_stopped
 }
 
+# drop_router_config: the app keeps GAIA's port plugin and loses the config
+# file React Router treats as optional.
+drop_router_config() {
+  rm "$TREE/apps/web/react-router.config.ts"
+  printf 'export default {plugins: [devPortsPlugin(directory)]};\n' >"$TREE/apps/web/vite.config.ts"
+}
+
+@test "no router config, port plugin wired: the server is started and tested, and a broken one fails" {
+  drop_router_config
+  GAIA_DEV_SMOKE_SERVER_COMMAND="$(server_command 200)"
+  export GAIA_DEV_SMOKE_SERVER_COMMAND
+  run bash "$SCRIPT" --tree "$TREE" --timeout 30
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"localhost:$DEV_PORT/ answered HTTP 200"* ]]
+  assert_server_stopped
+
+  GAIA_DEV_SMOKE_SERVER_COMMAND="$(server_command 500)"
+  run bash "$SCRIPT" --tree "$TREE" --timeout 30
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"answered HTTP 500, expected 200"* ]]
+  assert_server_stopped
+}
+
+@test "no package uses GAIA's dev ports: exit 0 says skipped, names the remedy, and starts nothing" {
+  rm "$TREE/apps/web/react-router.config.ts"
+  printf '{"scripts":{"dev":"next dev"}}\n' >"$TREE/apps/web/package.json"
+  export GAIA_DEV_SMOKE_SERVER_COMMAND="echo started >$SCRATCH/started; exec sleep 300"
+  run bash "$SCRIPT" --tree "$TREE" --timeout 5
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "$output" == "GAIA dev smoke: skipped, no server was started or tested"* ]]
+  [[ "$output" == *"devPortsPlugin"* ]]
+  [[ "$output" == *"answered"* ]] && return 1
+  [ ! -e "$SCRATCH/started" ]
+}
+
 @test "usage: a route without a leading slash and a non-numeric timeout exit 2" {
   run bash "$SCRIPT" --tree "$TREE" --path about
   [ "$status" -eq 2 ]

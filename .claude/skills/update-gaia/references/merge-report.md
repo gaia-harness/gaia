@@ -74,7 +74,7 @@ Contents: The report; File entries; Open items; Options; Summary rows.
 - `contradictory`: the changes pull in opposite directions.
 - `binary`: a binary file both changed.
 - `merge-error`: the merge command failed.
-- `absent-baseline`: a `shared` or `wiki-owned` file with no baseline copy.
+- `absent-baseline`: the user's own, different file at a path new in this release, so there is no baseline copy. `gaiaChange` says what GAIA's file does, and `reason` names what in GAIA stops working while the user's file stays there.
 - `version-pin`: a key conflict on a version.
 - `field-conflict`: a key conflict on anything else.
 - `removal`: removed upstream, but the user edited it.

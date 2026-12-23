@@ -125,3 +125,17 @@ run_service_layer_sentinel() {
   run_service_layer_sentinel "$MERGE_EXECUTION"
   [ "$status" -ne 0 ]
 }
+
+# --- A file the project already has at a path new in this release -------------
+
+# The table row whose condition starts "B missing, A", first match first.
+absent_baseline_rows() {
+  awk -F'|' '$3 ~ /^ B missing, A / { print }' "$1"
+}
+
+@test "a path new in the release never overwrites the project's own file, whatever its class" {
+  rows="$(absent_baseline_rows "$MERGE_EXECUTION")"
+  [ "$(printf '%s\n' "$rows" | wc -l | tr -d ' ')" -eq 2 ]
+  printf '%s\n' "$rows" | grep -qxF '| any | B missing, A equals L | Nothing | `skip`, note `already-latest` |'
+  printf '%s\n' "$rows" | grep -qxF '| any | B missing, A differs from L | Nothing | `open`, kind `absent-baseline` |'
+}

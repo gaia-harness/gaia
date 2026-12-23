@@ -23,7 +23,7 @@ How `/update-gaia` pulls a newer GAIA release into an initialized project withou
 
 ## File classes
 
-The manifest assigns each file it lists exactly one class. The merge ignores anything **not** in it: the adopter's own files, and the few shipped files the project owns or generates, such as `.gaia/packages.json` and `apps/web/.claude/settings.json`.
+The manifest assigns each file it lists exactly one class. The merge ignores anything **not** in it: the adopter's own files, and the few shipped files the project owns or generates, such as `pnpm-lock.yaml`, `.gaia/packages.json` and `apps/web/.claude/settings.json`.
 
 | Class        | Meaning                                                                                                                                    | Drift handling                                                                                                                                                                         |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -32,9 +32,9 @@ The manifest assigns each file it lists exactly one class. The merge ignores any
 | `wiki-owned` | GAIA-seeded wiki pages adopter may edit.                                                | Same as `shared`.                                                                                                                                                                      |
 | _(implicit)_ | Adopter-owned. `CHANGELOG.md` and any file the adopter created.                                                             | Never touched by `/update-gaia`.                                                                                                                                                       |
 
-**Drift handling is identical across all three classes**: a drifted file the release also changed is three-way merged, and any part the merge cannot settle becomes a question asked during the run. The class decides two other things: which summary bucket a clean overwrite reports under (`owned` → overwritten, `shared` / `wiki-owned` → merged), and what happens when the release newly ships a path the adopter already has, where `owned` backs the file up and overwrites it, and the other two ask when the copies differ, since there is no baseline to merge against.
+**Drift handling is identical across all three classes**: a drifted file the release also changed is three-way merged, and any part the merge cannot settle becomes a question asked during the run. The class decides which summary bucket a clean overwrite reports under (`owned` → overwritten, `shared` / `wiki-owned` → merged), and which side a question recommends when combining is not possible. When the release newly ships a path the adopter already has, there is no baseline to merge against, so every class asks when the copies differ.
 
-Sentinel paths (always adopter-owned regardless of what GAIA ships): `CHANGELOG.md`, `.gaia/VERSION`, `.gaia/VERSION-dev`, `.gaia/manifest.json`, `.gaia/packages.json`, `.gaia/finding-classes.json`, `.gaia/update-decisions.json`.
+Sentinel paths (always adopter-owned regardless of what GAIA ships): `CHANGELOG.md`, `.gaia/VERSION`, `.gaia/VERSION-dev`, `.gaia/manifest.json`, `.gaia/packages.json`, `.gaia/finding-classes.json`, `.gaia/update-decisions.json`, `pnpm-lock.yaml`, `wiki/.state.json`. The last two ship so a new project starts with them. An update never lists, asks about or removes them; the lockfile changes only when the pnpm command after the answers runs.
 
 A package's generated `<path>/.claude/settings.json` (`apps/web/.claude/settings.json`) ships in the tarball but has no manifest class: it is regenerated from the root settings and the package's `settings.overlay.json` after the merge, never three-way merged. The overlay, `apps/web/gaia.package.json`, `apps/web/package.json`, and `apps/web/CLAUDE.md` are `shared`.
 
@@ -109,8 +109,7 @@ For every file `P` in the latest manifest. **Rows match in declared order; the f
 | --------------------------------------------------------- | ---------------------------------------------------------------------- |
 | Not in adopter, not in baseline                           | **New file**: added, no prompt.                                        |
 | Not in adopter, present in baseline                       | Adopter deleted: **skip** (respect intent).                            |
-| Not in baseline, `owned`, adopter has the path            | Release newly owns it: back up, then **overwrite** with latest.        |
-| Not in baseline, `shared` or `wiki-owned`, adopter's copy differs from latest | Asked: keep the adopter's copy (recommended), take latest, or defer. |
+| Not in baseline, adopter's copy differs from latest (any class) | Asked: keep the adopter's copy (recommended), take latest, or defer. |
 | `baseline[P] == latest[P]`                                | **Skip** (no upstream change), drifted or not.                          |
 | `adopter[P] == baseline[P]`                               | Back up, then **overwrite** with latest (any class).                   |
 | `adopter[P] == latest[P]`                                 | **Skip** (already at latest).                                          |
@@ -184,7 +183,7 @@ The rename map lives in `.gaia/cli/src/update/merge-package.ts`.
 ## Safety invariants
 
 - **Never touch adopter-owned paths.** Anything not in the manifest is invisible.
-- **Never auto-clobber drift.** Drift in any class is three-way merged into a candidate, never into the adopter's file; a clean independent merge is written, and every other case is a question the adopter answers before anything is written over their copy. Exception: when a release newly ships an `owned` file at a path the adopter already has, their copy is backed up and overwritten without a question.
+- **Never auto-clobber drift.** Drift in any class is three-way merged into a candidate, never into the adopter's file; a clean independent merge is written, and every other case is a question the adopter answers before anything is written over their copy. A file a release newly ships at a path the adopter already has is such a question too.
 - **Verify before reading.** No unverified tarball or tree is read, and no migration note is read from anywhere but the verified target bundle.
 - **A blocking note stops before any change.** Nothing is branched, pruned or merged when the update crosses a blocking note; the adopter follows the note or stops.
 - **Version marker last.** `.gaia/VERSION` flips to the target as the run's last write, after every other step that records the update; `.claude/skills/update-gaia/SKILL.md` (`## Step 9d: Record the update`) owns the order. An interruption anywhere before that write leaves the version at the baseline; the next run finds the update branch for the same target and resumes in a worktree holding it, keeping `.gaia-backup/` and repeating the idempotent merge, notes and drift. An interruption between the ping and the version write can repeat the ping, which beats losing it. A version bumped but not committed is detected from the update branch's own state, never from the main checkout's `.gaia/VERSION`, and surfaced.

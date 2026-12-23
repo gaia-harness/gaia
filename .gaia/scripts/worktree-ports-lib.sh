@@ -116,10 +116,15 @@ _gaia_ports_release_claim() {
   return 0
 }
 
-_gaia_ports_has_router_config() {
+# rc 0 when the package uses GAIA's dev ports. React Router treats its config
+# file as optional, so GAIA's port plugin in the Vite config counts too.
+_gaia_ports_package_uses_ports() {
   local candidate
   for candidate in "$1"/react-router.config.*; do
     [ -e "$candidate" ] && return 0
+  done
+  for candidate in "$1"/vite.config.*; do
+    [ -f "$candidate" ] && grep -q 'devPortsPlugin(' "$candidate" 2>/dev/null && return 0
   done
   return 1
 }
@@ -137,7 +142,7 @@ gaia_ports_package_directory() {
       else
         candidate="$tree_root/$package_path"
       fi
-      if _gaia_ports_has_router_config "$candidate"; then
+      if _gaia_ports_package_uses_ports "$candidate"; then
         printf '%s\n' "$candidate"
         return 0
       fi
@@ -146,10 +151,10 @@ gaia_ports_package_directory() {
 
   # Without jq (or with an unreadable registry) the registry cannot be read;
   # the first directory in byte order, up to two levels down (a member sits at
-  # `apps/<name>`), holding a router config is the stock layout's answer.
+  # `apps/<name>`), using GAIA's ports is the stock layout's answer.
   while IFS= read -r entry; do
     [ -n "$entry" ] || continue
-    if _gaia_ports_has_router_config "$entry"; then
+    if _gaia_ports_package_uses_ports "$entry"; then
       printf '%s\n' "$entry"
       return 0
     fi

@@ -20,12 +20,13 @@
 # or interrupt at any point still stops what was started.
 #
 # Exit codes: 0 the route answered HTTP 200, directly or after at most five
-# redirects within the dev server's own origin, and the server stopped; 1 the
+# redirects within the dev server's own origin, and the server stopped, or no
+# package uses GAIA's dev ports, so nothing was started and stdout opens with
+# `GAIA dev smoke: skipped`, which the audit's gate reads; 1 the
 # smoke test failed (another final status, a redirect off that origin or past
 # the limit, the server exited or never answered in time, or the server it
 # started could not be stopped); 2 usage; 3 refused to start (no
-# package with a react-router.config.* file, no resolvable port, the port is
-# already held, or no process backend to tell who holds it).
+# resolvable port, the port is already held, or no process backend to tell who holds it).
 #
 # Test seam (not adopter tuning): GAIA_DEV_SMOKE_SERVER_COMMAND replaces
 # `pnpm dev` with a bash command string, run from the port package directory
@@ -79,8 +80,8 @@ tree_root="$(gaia_resolve_tree_root "$tree_argument" 2>/dev/null)" || {
   exit 2
 }
 package_directory="$(gaia_ports_package_directory "$tree_root")" || {
-  printf 'GAIA dev smoke: no package under %s has a react-router.config.* file, so there is no dev server to smoke test.\n' "$tree_root" >&2
-  exit 3
+  printf "GAIA dev smoke: skipped, no server was started or tested, because no package under %s uses GAIA's dev ports. To have one tested, add devPortsPlugin (dev-ports-vite-plugin.ts) to its vite.config.\n" "$tree_root"
+  exit 0
 }
 # ports.sh prints its own reason on stderr when it cannot answer.
 dev_port="$(bash "$script_directory/ports.sh" --tree "$tree_root" --field dev)" || exit 3

@@ -493,6 +493,21 @@ add_other_project_tree() {
   [ -z "$result" ]
 }
 
+# React Router treats its config file as optional, so the port plugin in the
+# Vite config is the other sign that a package uses GAIA's ports.
+@test "package directory: a Vite config with the port plugin counts, one without it does not" {
+  rm "$FIXTURE_MAIN/apps/web/react-router.config.ts"
+  printf 'export default {plugins: []};\n' >"$FIXTURE_MAIN/apps/web/vite.config.ts"
+  code=0
+  result="$(gaia_ports_package_directory "$FIXTURE_MAIN")" || code=$?
+  [ "$code" -eq 3 ]
+  [ -z "$result" ]
+
+  printf 'export default {plugins: [devPortsPlugin(directory)]};\n' >"$FIXTURE_MAIN/apps/web/vite.config.ts"
+  result="$(gaia_ports_package_directory "$FIXTURE_MAIN")"
+  [ "$result" = "$FIXTURE_MAIN/apps/web" ]
+}
+
 @test "linker: running it from a worktree leaves the port file a regular file" {
   tree_one="$(add_worktree one)"
   mkdir -p "$FIXTURE_MAIN/apps/web"

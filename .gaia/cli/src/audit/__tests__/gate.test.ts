@@ -275,6 +275,37 @@ describe('runGate final tier', () => {
     expect(ranGateSteps(world)).toEqual(['e2e', 'dev-smoke', 'build']);
   });
 
+  test('a dev smoke step that says it skipped is logged as skipped, never as passed', async () => {
+    const {context, effects} = gateIn([], {
+      auditChanged: ['apps/web/app/x.tsx'],
+    });
+    const {files, runAsync} = effects;
+
+    effects.runAsync = async (command, args, options) => {
+      const result = await runAsync(command, args, options);
+
+      return args.includes('.gaia/scripts/dev-smoke.sh') ?
+          {
+            ...result,
+            stdout: 'GAIA dev smoke: skipped, no server was tested.\n',
+          }
+        : result;
+    };
+
+    const result = await runGate(context, 'final', 'final-1');
+    const gateEvent = (files.get(`${AUDIT}/events.jsonl`) ?? '')
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .find(({kind}) => kind === 'gate');
+
+    expect(result.isPassing).toBe(true);
+    expect(gateEvent).toMatchObject({
+      passed: 'e2e,build',
+      skipped: 'dev-smoke',
+    });
+  });
+
   test('an audited change with no source runs nothing', async () => {
     const {context, world} = gateIn([], {auditChanged: ['wiki/x.md']});
 

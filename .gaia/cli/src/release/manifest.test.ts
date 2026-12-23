@@ -99,6 +99,13 @@ describe('classifyPath', () => {
         name: 'adopter sentinels return null',
       },
       {
+        cases: [
+          ['pnpm-lock.yaml', null],
+          ['wiki/.state.json', null],
+        ],
+        name: "the project's lockfile and wiki position have no class",
+      },
+      {
         // The root settings file has no package prefix and stays shared. The
         // overlay is the hand-edited input, so it is shared, not generated.
         cases: [
