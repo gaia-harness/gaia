@@ -34928,14 +34928,14 @@ var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
 };
 
 // src/audit/fix-gate-fixer.ts
-var repairByFixer = async (session, { logFile, step }) => {
+var repairByFixer = async (session, { logFile, note = "", step }) => {
   const declared = declaredPaths(session);
   const gatePaths = trackedChanges(session.context).filter(
     (file2) => !declared.includes(file2)
   );
   const dropped = droppedNote2(session);
   await continueFixer(session, "fixer-gate", {
-    DROPPED: dropped,
+    DROPPED: `${dropped}${note}`,
     LOG: logFile,
     STEP: step
   });
@@ -35702,10 +35702,11 @@ var splitProblem = (changes, overLimit) => {
   const received = createdLines.flatMap(({ after }) => after);
   const [unmoved] = linesLeft(lost, received);
   if (unmoved !== void 0) return `a line was lost or changed: ${unmoved}`;
-  const imported = new Set(
-    changes.flatMap(({ after, file: file2 }) => modulesOf(file2, after))
-  );
-  const dropped = shrunk.flatMap(({ before, file: file2 }) => modulesOf(file2, before)).find((module) => !imported.has(module));
+  const inCreated = created.flatMap(({ after, file: file2 }) => modulesOf(file2, after));
+  const [dropped] = shrunk.flatMap(({ after, before, file: file2 }) => {
+    const kept = /* @__PURE__ */ new Set([...inCreated, ...modulesOf(file2, after)]);
+    return modulesOf(file2, before).filter((module) => !kept.has(module));
+  });
   if (dropped !== void 0) return `an import was lost: ${dropped}`;
   let moved = lost;
   for (const { after, file: file2 } of createdLines) {
@@ -35738,6 +35739,15 @@ var overLimitFiles = (failedStep, log) => {
   const block3 = lines2.slice(start + 1);
   const end = block3.findIndex((line) => !line.startsWith("  "));
   return block3.slice(0, end === -1 ? block3.length : end).flatMap((line) => OFFENDING_FILE.exec(line)?.[1] ?? []);
+};
+var BUILT_IN_SPLIT_NOTE = ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it, move whole functions, constants or types there unchanged, add only imports, re-exports, source lines and comments, and leave both at 400 lines or fewer. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make the new file of a protected file protected too, and add it to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
+var splitNote = ({ effects, machineryRoot }) => {
+  const prompt = path49.join(
+    machineryRoot,
+    ".gaia/audit/prompts",
+    `${MAINTAINER_PREFIX}${LINE_LIMIT_STEP_NAME}.md`
+  );
+  return effects.readFile(prompt) === void 0 ? BUILT_IN_SPLIT_NOTE : "";
 };
 var failedSplit = (detail, shown) => new FixAbandoned(
   `line limit: ${detail}`,
@@ -35863,7 +35873,11 @@ var splitOverLimit = async (session, files, logFile) => {
   for (const file2 of files) tried.add(file2);
   const before = workingTreeId(session, `split-${session.attempts}-before`);
   try {
-    await repairByFixer(session, { logFile, step: LINE_LIMIT_STEP_NAME });
+    await repairByFixer(session, {
+      logFile,
+      note: splitNote(session.context),
+      step: LINE_LIMIT_STEP_NAME
+    });
   } catch (error62) {
     if (!(error62 instanceof FixAbandoned)) throw error62;
     throw failedSplit(

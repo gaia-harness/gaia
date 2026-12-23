@@ -5,6 +5,7 @@
  */
 import path from 'node:path';
 import {FixAbandoned} from './fix-abandoned.js';
+import {MAINTAINER_PREFIX} from './fix-budget.js';
 import {protectedPathStatus} from './fix-commit.js';
 import {isCompanion, MANIFEST} from './fix-companions.js';
 import {repairByFixer} from './fix-gate-fixer.js';
@@ -53,6 +54,21 @@ export const overLimitFiles = (
   return block
     .slice(0, end === -1 ? block.length : end)
     .flatMap((line) => OFFENDING_FILE.exec(line)?.[1] ?? []);
+};
+
+// The machinery comes from the merge base, and a branch cut before the split
+// prompt shipped has none: its split request carries this shorter built-in one.
+const BUILT_IN_SPLIT_NOTE =
+  ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it, move whole functions, constants or types there unchanged, add only imports, re-exports, source lines and comments, and leave both at 400 lines or fewer. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make the new file of a protected file protected too, and add it to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
+
+const splitNote = ({effects, machineryRoot}: FlowContext): string => {
+  const prompt = path.join(
+    machineryRoot,
+    '.gaia/audit/prompts',
+    `${MAINTAINER_PREFIX}${LINE_LIMIT_STEP_NAME}.md`
+  );
+
+  return effects.readFile(prompt) === undefined ? BUILT_IN_SPLIT_NOTE : '';
 };
 
 // The shown reason names no file: it is published, and a path can be a
@@ -290,7 +306,11 @@ export const splitOverLimit = async (
   const before = workingTreeId(session, `split-${session.attempts}-before`);
 
   try {
-    await repairByFixer(session, {logFile, step: LINE_LIMIT_STEP_NAME});
+    await repairByFixer(session, {
+      logFile,
+      note: splitNote(session.context),
+      step: LINE_LIMIT_STEP_NAME,
+    });
   } catch (error) {
     if (!(error instanceof FixAbandoned)) throw error;
 

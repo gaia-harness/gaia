@@ -325,7 +325,7 @@ export const checkFixBudget = (
 
 // Found by prefix, since a release-excluded prompt's name stays out of the
 // shipped bundle.
-const MAINTAINER_PREFIX = 'maintainer-fixer-';
+export const MAINTAINER_PREFIX = 'maintainer-fixer-';
 
 /**
  * The fixer's maintainer-only instructions, appended in the maintainer repo

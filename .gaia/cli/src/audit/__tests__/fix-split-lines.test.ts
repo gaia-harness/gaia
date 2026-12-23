@@ -46,6 +46,30 @@ const problemOf = (after: string, moved: string | undefined) =>
   );
 
 describe('splitProblem', () => {
+  test('a module one split file drops is lost though another split file imports it', () => {
+    const other = '.gaia/cli/src/example/other.ts';
+    const text = "import './register.js';\nconst a = 1;\nconst b = 2;\n";
+
+    expect(
+      splitProblem(
+        [
+          {after: 'const a = 1;\n', before: text, file: BIG},
+          {
+            after: "import './register.js';\nconst a = 1;\n",
+            before: text,
+            file: other,
+          },
+          {
+            after: 'const b = 2;\nconst b = 2;\n',
+            before: undefined,
+            file: SMALL,
+          },
+        ],
+        [BIG, other]
+      )
+    ).toContain('an import was lost: ./register.js');
+  });
+
   test('a declaration moved with its imports, exported and re-exported, is a pure move', () => {
     expect(problemOf(AFTER, MOVED)).toBeUndefined();
   });

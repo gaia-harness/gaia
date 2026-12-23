@@ -18,6 +18,8 @@ import {git, makeRepository, repair} from './gate-manifest-repo.js';
 // The checkout whose prompts the fixer is sent, as in a real run.
 const MACHINERY = path.resolve(import.meta.dirname, '../../../../..');
 
+const SPLIT_PROMPT = 'maintainer-fixer-line-limit.md';
+
 const valueAfter = (argv: readonly string[], flag: string): string =>
   argv[argv.indexOf(flag) + 1] ?? '';
 
@@ -51,6 +53,8 @@ export type RoundAnswers = {
   isAttended?: boolean;
   /** Whether the protected set cannot be read. */
   isProtectedSetUnread?: boolean;
+  /** Whether the machinery copy predates the line-limit split prompt. */
+  isSplitPromptMissing?: boolean;
   /** The paths the run's protected set holds; given, the run is unattended unless `isAttended`. */
   protectedPaths?: readonly string[];
   /** The text read as `.gaia/release-exclude`. */
@@ -73,20 +77,30 @@ const partlyRealEffects = (
   {
     harness = () => ok(),
     isProtectedSetUnread = false,
+    isSplitPromptMissing = false,
     protectedPaths = [],
     releaseExclude,
     verifierErrors = () => [],
   }: RoundAnswers
 ): Effects => ({
   ...realEffects,
-  readFile: (file) =>
-    (
-      releaseExclude !== undefined &&
-      file === path.join(root, '.gaia/release-exclude')
-    ) ?
-      releaseExclude
-    : realEffects.readFile(file),
+  readFile: (file) => {
+    if (isSplitPromptMissing && file.endsWith(SPLIT_PROMPT)) return undefined;
+
+    return (
+        releaseExclude !== undefined &&
+          file === path.join(root, '.gaia/release-exclude')
+      ) ?
+        releaseExclude
+      : realEffects.readFile(file);
+  },
   run: (command, args, options) => {
+    if (isSplitPromptMissing && command === 'ls') {
+      const listed = realEffects.run(command, args, options);
+
+      return {...listed, stdout: listed.stdout.replace(SPLIT_PROMPT, '')};
+    }
+
     if (command === 'bash' && args[2] === 'confirm-protected-path') {
       if (isProtectedSetUnread) return {exitCode: 2, stderr: '', stdout: ''};
 

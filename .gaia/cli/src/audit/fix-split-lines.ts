@@ -63,7 +63,7 @@ const isAddable = (file: string, line: string): boolean =>
  * Why `changes` are not a pure move out of `overLimit` into new files, or
  * undefined when they are: every line an over-limit file lost, imports, export
  * lists and re-exports aside, stands in a new file; every module it imported or
- * re-exported from is still named by a changed file; and every other line added
+ * re-exported from is still named by it or a new file; and every other line added
  * is an import, an export list, a re-export, a source line or a comment. A
  * declaration may gain or lose `export`. A dropped export or imported name is
  * not checked here: the typecheck catches it in TypeScript, and nothing does in
@@ -102,12 +102,13 @@ export const splitProblem = (
 
   if (unmoved !== undefined) return `a line was lost or changed: ${unmoved}`;
 
-  const imported = new Set(
-    changes.flatMap(({after, file}) => modulesOf(file, after))
-  );
-  const dropped = shrunk
-    .flatMap(({before, file}) => modulesOf(file, before))
-    .find((module) => !imported.has(module));
+  const inCreated = created.flatMap(({after, file}) => modulesOf(file, after));
+  // Per file: another split file's import of the same module keeps nothing here.
+  const [dropped] = shrunk.flatMap(({after, before, file}) => {
+    const kept = new Set([...inCreated, ...modulesOf(file, after)]);
+
+    return modulesOf(file, before).filter((module) => !kept.has(module));
+  });
 
   if (dropped !== undefined) return `an import was lost: ${dropped}`;
 

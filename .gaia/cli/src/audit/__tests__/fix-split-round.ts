@@ -105,3 +105,52 @@ export const SPLIT_IN_TWO = {
   [MORE_PARTS]: `${constants(50, 100)}export {value50};\n`,
   [PARTS]: `${constants(0, 50)}export {value0};\n`,
 };
+
+/** A fixer call that grows nothing and declares one access behavior. */
+export const writesAccessBehavior =
+  (root: string): ScriptedCall =>
+  (spec) => {
+    write(root, FILE, constants(0, 10));
+    writeResult(spec.prompt, [FILE], {
+      securityBehaviors: [{behavior: 'only owners read', kind: 'access'}],
+    });
+
+    return undefined;
+  };
+
+/** A security writer call whose own test is over the limit. */
+export const writesSecurityTest =
+  (root: string): ScriptedCall =>
+  (spec) => {
+    const report =
+      spec.prompt
+        .split(/\s+/)
+        .find((word) => word.includes('security-1.json'))
+        ?.replace(/security-1\.json.*/, 'security-1.json') ?? '';
+
+    write(root, SECURITY_TEST, constants(0, 404));
+    write(
+      root,
+      path.relative(root, report),
+      JSON.stringify([
+        {file: SECURITY_TEST, status: 'written', title: 'denies'},
+      ])
+    );
+
+    return undefined;
+  };
+
+/** A fixer call that splits the writer's test. */
+export const splitsSecurityTest =
+  (root: string): ScriptedCall =>
+  (spec) => {
+    write(
+      root,
+      SECURITY_TEST,
+      `import {value0} from './a.test-parts.js';\n${constants(100, 404)}`
+    );
+    write(root, SECURITY_PARTS, `${constants(0, 100)}export {value0};\n`);
+    writeResult(spec.prompt, [FILE, SECURITY_TEST, SECURITY_PARTS]);
+
+    return undefined;
+  };

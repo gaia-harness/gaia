@@ -5,10 +5,10 @@ import type {FixSession} from './fix-session.js';
 import {declaredPaths, trackedChanges} from './fix-session.js';
 import {verifyWithRetry} from './fix-verify.js';
 
-/** Sends the fixer the failing `step` and its log, then verifies its result; a refusal past the verifier's one retry abandons the fix. */
+/** Sends the fixer the failing `step`, its log and any `note`, then verifies its result; a refusal past the verifier's one retry abandons the fix. */
 export const repairByFixer = async (
   session: FixSession,
-  {logFile, step}: {logFile: string; step: string}
+  {logFile, note = '', step}: {logFile: string; note?: string; step: string}
 ): Promise<void> => {
   const declared = declaredPaths(session);
   // The gate's own edits (an autofix, a rebuilt bundle) are in the tree
@@ -19,7 +19,7 @@ export const repairByFixer = async (
   const dropped = droppedNote(session);
 
   await continueFixer(session, 'fixer-gate', {
-    DROPPED: dropped,
+    DROPPED: `${dropped}${note}`,
     LOG: logFile,
     STEP: step,
   });

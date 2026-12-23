@@ -5,12 +5,7 @@ import path from 'node:path';
 import {MANIFEST} from '../fix-companions.js';
 import {ok} from './fake-effects.js';
 import type {RoundAnswers} from './fix-round-repo.js';
-import {
-  answersManifest,
-  committedFiles,
-  fixRound,
-  writeResult,
-} from './fix-round-repo.js';
+import {answersManifest, committedFiles, fixRound} from './fix-round-repo.js';
 import {
   constants,
   edits,
@@ -27,13 +22,12 @@ import {
   SECURITY_TEST,
   SPLIT,
   SPLIT_IN_TWO,
+  splitsSecurityTest,
+  writesAccessBehavior,
+  writesSecurityTest,
 } from './fix-split-round.js';
 import type {ScriptedCall} from './fix-world.js';
-import {
-  git,
-  REAL_CLI_TIMEOUT_MILLISECONDS,
-  write,
-} from './gate-manifest-repo.js';
+import {git, REAL_CLI_TIMEOUT_MILLISECONDS} from './gate-manifest-repo.js';
 
 let scratch = '';
 
@@ -92,51 +86,11 @@ describe(
       const {outcome, specs} = await fixRound(scratch, FILE, {
         harness: lineLimitRound,
         steps: (root) => [
-          (spec) => {
-            write(root, FILE, constants(0, 10));
-            writeResult(spec.prompt, [FILE], {
-              securityBehaviors: [
-                {behavior: 'only owners read', kind: 'access'},
-              ],
-            });
-
-            return undefined;
-          },
-          (spec) => {
-            const report =
-              spec.prompt
-                .split(/\s+/)
-                .find((word) => word.includes('security-1.json'))
-                ?.replace(/security-1\.json.*/, 'security-1.json') ?? '';
-
-            write(root, SECURITY_TEST, constants(0, 404));
-            write(
-              root,
-              path.relative(root, report),
-              JSON.stringify([
-                {file: SECURITY_TEST, status: 'written', title: 'denies'},
-              ])
-            );
-
-            return undefined;
-          },
+          writesAccessBehavior(root),
+          writesSecurityTest(root),
           // The manifest step runs first, on the writer's new file.
           answersManifest(root, SECURITY_TEST, [FILE, SECURITY_TEST]),
-          (spec) => {
-            write(
-              root,
-              SECURITY_TEST,
-              `import {value0} from './a.test-parts.js';\n${constants(100, 404)}`
-            );
-            write(
-              root,
-              SECURITY_PARTS,
-              `${constants(0, 100)}export {value0};\n`
-            );
-            writeResult(spec.prompt, changed);
-
-            return undefined;
-          },
+          splitsSecurityTest(root),
           answersManifest(root, SECURITY_PARTS, changed),
         ],
       });
@@ -144,6 +98,79 @@ describe(
       expect(specs[3]?.prompt).toContain('failed at its line-limit step');
       expect(outcome.abandoned).toBeUndefined();
       expect(outcome.isCommitted).toBe(true);
+    });
+
+    test('is told how to split when its merge base has no split prompt', async () => {
+      const {outcome, specs} = await overLimitRound(
+        (repositoryRoot) => [
+          edits(repositoryRoot, SPLIT),
+          answersManifest(repositoryRoot, PARTS, [FILE, PARTS]),
+        ],
+        {isSplitPromptMissing: true}
+      );
+
+      expect(specs[0]?.prompt).not.toContain('FAIL  line-limit');
+      expect(specs[1]?.prompt).toContain('create a new file beside it');
+      expect(outcome.isCommitted).toBe(true);
+    });
+
+    test('is split when the runner lists a bare path after an excused one', async () => {
+      const {outcome, specs} = await overLimitRound(
+        (repositoryRoot) => [
+          edits(repositoryRoot, SPLIT),
+          answersManifest(repositoryRoot, PARTS, [FILE, PARTS]),
+        ],
+        {
+          harness: (repositoryRoot) =>
+            lineCountOf(repositoryRoot, FILE) > 400 ?
+              failing(
+                [
+                  'PRE-EXISTING  line-limit (0s): also fails on abc1234; not caused by your changes',
+                  '  app/old.ts:1 authoring.harness.growth: The file grew',
+                  'FAIL  line-limit (0s)',
+                  `  ${FILE}`,
+                  '',
+                ].join('\n')
+              )
+            : ok(),
+        }
+      );
+
+      expect(specs[1]?.prompt).toContain('failed at its line-limit step');
+      expect(outcome.isCommitted).toBe(true);
+    });
+
+    test("is dropped when a repair of a writer's split test is refused", async () => {
+      let isWriterRefused = false;
+      const changed = [FILE, SECURITY_TEST, SECURITY_PARTS];
+      const {before, outcome, root, target} = await fixRound(scratch, FILE, {
+        harness: (repositoryRoot) =>
+          lineCountOf(repositoryRoot, SECURITY_PARTS) === 0 ?
+            lineLimitRound(repositoryRoot)
+          : failing(`FAIL  shell-lint (1s)\n  ${SECURITY_TEST}:3: a finding\n`),
+        steps: (repositoryRoot) => [
+          writesAccessBehavior(repositoryRoot),
+          writesSecurityTest(repositoryRoot),
+          answersManifest(repositoryRoot, SECURITY_TEST, [FILE, SECURITY_TEST]),
+          splitsSecurityTest(repositoryRoot),
+          answersManifest(repositoryRoot, SECURITY_PARTS, changed),
+          () => {
+            isWriterRefused = true;
+
+            return undefined;
+          },
+        ],
+        verifierErrors: (_root, argv) =>
+          isWriterRefused && argv.includes('--writer-snapshot') ?
+            [{detail: SECURITY_TEST, kind: 'assertion-removed'}]
+          : [],
+      });
+
+      expect(outcome.isCommitted).toBe(false);
+      expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(before);
+      expect(target.notes.join(' ')).toContain(
+        'a security test repair was refused after a split'
+      );
     });
 
     test('is committed when protected code moves into a protected file', async () => {
