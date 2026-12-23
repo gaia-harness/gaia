@@ -2,7 +2,7 @@
 type: decision
 status: active
 created: 2026-05-12
-updated: 2026-10-27
+updated: 2026-12-23
 tags: [decision, claude, fitness]
 ---
 
@@ -27,7 +27,7 @@ The grade is a pure function of the finding set. The CLI owns the bands and the 
 <!-- gaia:maintainer-only:start -->
 ### The harness line limit (maintainer repo only)
 
-GAIA's own CI also holds harness code to the root `CLAUDE.md`'s split threshold, through the `authoring.harness.*` rules. They run only where the maintainer marker those rules name is tracked, so an adopter is never failed on a GAIA-shipped file it cannot split. The threshold and the growth fraction live in `budgets.ts`; the rules' detections say which files count.
+GAIA's own CI also holds harness code to a split threshold, through the `authoring.harness.*` rules. They run only where the maintainer marker those rules name is tracked, so an adopter is never failed on a GAIA-shipped file it cannot split. The threshold and the growth fraction live in `budgets.ts`; the rules' detections say which files count.
 
 The rules compare each file with its size at `--base` (CI passes the pull request's base, the verification runner the merge base) and judge only what the change added. A file that ends over the threshold after being added or grown warns (`authoring.harness.max-lines`); one that existed at the base and grew by more than the growth fraction fails (`authoring.harness.growth`). Without `--base` neither rule reports. A soft limit, because a fix that pushes a file past it is no reason to stall the change; the split is tracked instead. A renamed file is measured under its old path when it keeps most of the old file's content, except one renamed from a test or fixture file name or from a file that is not code, which reads as new.
 

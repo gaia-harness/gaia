@@ -482,7 +482,7 @@ t' || failed=1
   # The match is a SUFFIX on the scratch segment, never a resolved root. Computing
   # the repo root would need a live `git rev-parse`, which this guard deliberately
   # does without, and baking a literal absolute prefix into a `.claude/`-distributed
-  # file would violate the no-hardcoded-absolute-paths principle (root CLAUDE.md).
+  # file would resolve on one machine only.
   # A suffix match needs neither.
   expect_rm_verdict "rm -f of an absolute .gaia/local/audit path is allowed" allow 'rm -f /Users/you/projects/my-app/.gaia/local/audit/issue-body-x.md' || failed=1
   expect_rm_verdict "rm -rf of an absolute .gaia/local/cleanse path is allowed" allow 'rm -rf /Users/you/projects/my-app/.gaia/local/cleanse/x' || failed=1
