@@ -80,7 +80,7 @@ check_tree() {
   printf '%s\n' "$output" | grep -Fxq "DIRTY" || { printf 'case modified: %s\n' "$output"; return 1; }
   printf '%s\n' "$output" | grep -Fq " M base" || { printf 'case modified: %s\n' "$output"; return 1; }
   # The forced removal belongs to the discard choice, never to the one that keeps the work.
-  printf '%s\n' "$output" | grep -Eq '^Next step: to keep that work, .*<new name>`.*, commit .*To lose it, .*git worktree remove --force' || { printf 'case modified: %s\n' "$output"; return 1; }
+  printf '%s\n' "$output" | grep -Eq '^Next step: to keep that work, .*<new name>` and commit .*To lose it, .*git worktree remove --force' || { printf 'case modified: %s\n' "$output"; return 1; }
   printf '%s\n' "$output" | grep -Fq "git worktree remove --force $TREE" || { printf 'case modified: %s\n' "$output"; return 1; }
   printf '%s\n' "$output" | grep -Fq "git branch -D $BRANCH" || { printf 'case modified: %s\n' "$output"; return 1; }
   git -C "$TREE" checkout -q -- base
@@ -93,6 +93,21 @@ check_tree() {
   git -C "$TREE" config status.showUntrackedFiles no
   check_tree
   [ "$status" -eq 1 ] || { printf 'case untracked, hidden by config: %s\n' "$output"; return 1; }
+}
+
+# A detached tree has no branch to rename or delete, so its commands differ.
+@test "DIRTY: a detached tree prints commands that run, and names no branch HEAD" {
+  local command
+  git -C "$TREE" switch -q --detach
+  printf 'edited\n' >>"$TREE/base"
+  check_tree
+  [ "$status" -eq 1 ] || { printf '%s\n' "$output"; return 1; }
+  printf '%s\n' "$output" | grep -Eq 'git branch -[mD] HEAD' && { printf '%s\n' "$output"; return 1; }
+  command=$(printf '%s\n' "$output" | sed -n 's/^Next step:.*`\(git -C [^`]* switch -c\) <new name>`.*/\1/p')
+  [ -n "$command" ] || { printf 'no command that keeps the work: %s\n' "$output"; return 1; }
+  bash -c "$command kept-work" 2>/dev/null || { printf 'does not run: %s\n' "$command"; return 1; }
+  [ "$(git -C "$TREE" symbolic-ref --short HEAD)" = kept-work ] || return 1
+  grep -Fxq edited "$TREE/base"
 }
 
 @test "a clean pushed tree that holds a file named HEAD is CLEAR" {

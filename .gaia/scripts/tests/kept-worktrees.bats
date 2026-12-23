@@ -85,7 +85,7 @@ blocked_ledger_run() {
   [ "$status" -eq 0 ] || { printf '%s\n' "$output"; return 1; }
   plain_output | grep -Fxq -- "- $TREE (branch $BRANCH): uncommitted changes" || { printf '%s\n' "$output"; return 1; }
   # The removal belongs to the discard choice, never to the one that keeps the work.
-  printf '%s\n' "$output" | grep -F "to keep what it holds, rename its branch with \`git branch -m $BRANCH <new name>\`" | grep -Fq "To lose it, remove the worktree deliberately from the main checkout with \`git worktree remove --force $TREE\`" || { printf '%s\n' "$output"; return 1; }
+  printf '%s\n' "$output" | grep -F "to keep what it holds, rename the branch from the main checkout with \`git branch -m $BRANCH <new name>\`" | grep -Fq "To lose it, remove the worktree deliberately from the main checkout with \`git worktree remove --force $TREE\`" || { printf '%s\n' "$output"; return 1; }
 }
 
 # bats test_tags=protected
@@ -146,6 +146,7 @@ blocked_ledger_run() {
   [ "$status" -eq 1 ] || { printf '%s\n' "$output"; return 1; }
   remind
   plain_output | grep -Fxq -- "- $TREE (branch HEAD): uncommitted changes" || { printf '%s\n' "$output"; return 1; }
+  printf '%s\n' "$output" | grep -Fq "git -C $TREE switch -c <new name>" || { printf '%s\n' "$output"; return 1; }
   git -C "$TREE" switch -q "$BRANCH" || return 1
   remind
   git -C "$TREE" switch -q --detach || return 1

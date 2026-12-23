@@ -27,8 +27,9 @@
 # the stop, its output, or its exit code.
 #
 #   bash .gaia/scripts/worktree-removal-check.sh --removal-step --tree <path> --branch <branch>
-# prints only the deliberate-removal clause, the one wording of the removal
-# commands, for that reminder to reuse.
+# prints only the deliberate-removal clause, and `--keep-step` in its place only
+# the clause that keeps the work: the one wording of each, for that reminder to
+# reuse. The branch `HEAD` means a detached tree, which has none.
 #
 # `.gaia-backup/` is never consulted: it is gitignored, and after the merge its
 # pre-image is the worktree's base commit, which git still holds.
@@ -47,11 +48,22 @@
 set -u
 
 usage() {
-  printf 'usage: worktree-removal-check.sh --tree <absolute worktree path> [--pull-request <n>] [--merged-head <commit>]\n       worktree-removal-check.sh --removal-step --tree <path> --branch <branch>\n' >&2
+  printf 'usage: worktree-removal-check.sh --tree <absolute worktree path> [--pull-request <n>] [--merged-head <commit>]\n       worktree-removal-check.sh --removal-step|--keep-step --tree <path> --branch <branch>\n' >&2
 }
 
 removal_step() { # <tree> <branch>
-  printf "remove the worktree deliberately from the main checkout with \`git worktree remove --force %q\` then \`git branch -D %q\`, knowing --force discards what it holds.\n" "$1" "$2"
+  local branch_command=""
+  [ "$2" = HEAD ] || branch_command=$(printf " then \`git branch -D %q\`" "$2")
+  printf "remove the worktree deliberately from the main checkout with \`git worktree remove --force %q\`%s, knowing --force discards what it holds.\n" "$1" "$branch_command"
+}
+
+keep_step() { # <tree> <branch>
+  if [ "$2" = HEAD ]; then
+    printf "create a branch with \`git -C %q switch -c <new name>\`" "$1"
+  else
+    printf "rename the branch from the main checkout with \`git branch -m %q <new name>\`" "$2"
+  fi
+  printf ' and commit what is uncommitted\n'
 }
 
 here=${BASH_SOURCE[0]%/*}
@@ -61,7 +73,7 @@ tree=""
 branch=""
 pull_request=""
 merged_head=""
-removal_step_only=false
+print_step=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --pull-request)
@@ -84,8 +96,8 @@ while [ $# -gt 0 ]; do
       branch=$2
       shift 2
       ;;
-    --removal-step)
-      removal_step_only=true
+    --removal-step | --keep-step)
+      print_step=$1
       shift
       ;;
     *)
@@ -97,9 +109,9 @@ done
 
 [ -n "$tree" ] || { usage; exit 2; }
 
-if [ "$removal_step_only" = true ]; then
+if [ -n "$print_step" ]; then
   [ -n "$branch" ] || { usage; exit 2; }
-  removal_step "$tree" "$branch"
+  if [ "$print_step" = --keep-step ]; then keep_step "$tree" "$branch"; else removal_step "$tree" "$branch"; fi
   exit 0
 fi
 
@@ -152,7 +164,7 @@ if [ -n "$dirty" ] || [ -n "$unpushed_line" ]; then
 fi
 printf 'Worktree: %s\n' "$tree"
 if [ -n "$dirty" ] || [ -n "$unpushed_line" ]; then
-  printf "Next step: to keep that work, rename the branch from the main checkout with \`git branch -m %q <new name>\`, commit what is uncommitted, open a pull request from it, and re-run the cleanup. To lose it, discard it and re-run the cleanup, or %s" "$branch" "$(removal_step "$tree" "$branch")"
+  printf 'Next step: to keep that work, %s, open a pull request from that branch, and re-run the cleanup. To lose it, discard it and re-run the cleanup, or %s' "$(keep_step "$tree" "$branch")" "$(removal_step "$tree" "$branch")"
   printf '\n'
 fi
 exit 1

@@ -546,6 +546,8 @@ check_message() {
     "headers: {\"X-Auth-Token\": \"@\"},"
     "headers: {'X-API-KEY': '@'},"
     "headers: {apikey: '@'},"
+    "headers: {'APIKEY': '@'},"
+    "headers: {'Apikey': '@'},"
     "const token = '@';"
     "const config = {password: '@'};"
     "secret: '@',"
