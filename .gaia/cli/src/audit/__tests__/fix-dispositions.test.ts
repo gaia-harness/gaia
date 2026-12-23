@@ -1,0 +1,351 @@
+import {beforeEach, describe, expect, test, vi} from 'vitest';
+import {settleDispute} from '../challenge.js';
+import {runFix} from '../fix.js';
+import {PROSE_SOURCE} from '../state.js';
+import {fail} from './fake-effects.js';
+import {
+  AUDIT,
+  finding,
+  fixer,
+  flowContext,
+  newWorld,
+  scriptedCalls,
+  worldEffects,
+} from './fix-world.js';
+
+vi.mock(import('../challenge.js'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  settleDispute: vi.fn(async () => {}),
+}));
+
+beforeEach(() => {
+  vi.mocked(settleDispute).mockClear();
+});
+
+const runWith = async (
+  entries: {
+    changed_paths?: string[];
+    disposition: string;
+    protected_path?: string;
+    reason?: string;
+  }[],
+  target = finding(),
+  autonomy = false,
+  hunks = ''
+) => {
+  const world = newWorld({hunks, protectedPaths: ['.claude/hooks/x.sh']});
+  const effects = worldEffects(world);
+  const {call, specs} = scriptedCalls([fixer(world, effects, {entries})]);
+  const context = flowContext(effects, call, {
+    isUnattendedAutonomy: autonomy,
+  });
+
+  await runFix(context, 'round-1', [target]);
+
+  return {context, specs, target};
+};
+
+const disposedWithNotes = async (
+  isLoop: boolean
+): Promise<Record<string, unknown>> => {
+  const world = newWorld();
+  const effects = worldEffects(world);
+  const {call} = scriptedCalls([fixer(world, effects)]);
+  const context = flowContext(effects, call);
+
+  if (isLoop) {
+    context.loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
+  }
+
+  await runFix(context, 'round-1', [
+    finding({
+      failureScenario: 'an empty list throws',
+      notes: [
+        'cannot_fix: needs a schema change',
+        'carried from the parked run at this head',
+        'dispute: polish; brief: none',
+      ],
+    }),
+  ]);
+
+  const {entries} = JSON.parse(
+    effects.files.get(`${AUDIT}/fix-1/dispositions.json`) ?? ''
+  ) as {entries: Record<string, unknown>[]};
+
+  return entries[0] ?? {};
+};
+
+describe('the fixer dispositions', () => {
+  test("hands the fixer a finding's earlier decline and dispute notes apart from its failure mode in the full loop", async () => {
+    expect(await disposedWithNotes(true)).toMatchObject({
+      earlier_notes: [
+        'cannot_fix: needs a schema change',
+        'dispute: polish; brief: none',
+      ],
+      failure_mode: 'an empty list throws',
+    });
+  });
+
+  test('hands the fixer no earlier notes on a Major outside the full loop', async () => {
+    expect(await disposedWithNotes(false)).not.toHaveProperty('earlier_notes');
+  });
+
+  // Only prose findings reach the fixer as Minors; the rest are recorded.
+  test('a polish dispute is recorded as polish on a Minor', async () => {
+    const {target} = await runWith(
+      [{disposition: 'disputed', reason: 'polish: rename only'}],
+      finding({severity: 'Minor', source: PROSE_SOURCE})
+    );
+
+    expect(target.outcome).toBe('polish');
+    expect(settleDispute).not.toHaveBeenCalled();
+  });
+
+  test('a polish dispute whose edit the commit shows is fixed', async () => {
+    const {target} = await runWith(
+      [
+        {
+          changed_paths: ['src/a.ts'],
+          disposition: 'disputed',
+          reason: 'polish: re-wrap only, made while nearby',
+        },
+      ],
+      finding({severity: 'Minor', source: PROSE_SOURCE}),
+      false,
+      '@@ -3 +3 @@\n'
+    );
+
+    expect(target.outcome).toBe('fixed');
+  });
+
+  test('a cited line an earlier fix shifted is matched where it sits now', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        entries: [
+          {
+            changed_paths: ['src/a.ts'],
+            disposition: 'disputed',
+            reason: 'polish: re-wrap only, made while nearby',
+          },
+        ],
+      }),
+    ]);
+    const context = flowContext(effects, call);
+    const {run} = effects;
+
+    // An earlier fix inserted ten lines above line 40; this one changes 50.
+    effects.run = (command, args, options) =>
+      command === 'git' && args.includes('diff') && args.includes('-U0') ?
+        {
+          exitCode: 0,
+          stderr: '',
+          stdout:
+            args.includes('raised') ? '@@ -1,0 +2,10 @@\n' : '@@ -50 +50 @@\n',
+        }
+      : run(command, args, options);
+
+    const target = finding({
+      line: 40,
+      raisedAt: 'raised',
+      severity: 'Minor',
+      source: PROSE_SOURCE,
+    });
+
+    await runFix(context, 'round-1', [target]);
+
+    expect(target.outcome).toBe('fixed');
+  });
+
+  test('a polish dispute on a file committed for another line stays polish', async () => {
+    const {target} = await runWith(
+      [
+        {
+          changed_paths: ['src/a.ts'],
+          disposition: 'disputed',
+          reason: 'polish: rename only',
+        },
+      ],
+      finding({severity: 'Minor', source: PROSE_SOURCE}),
+      false,
+      '@@ -50,2 +50,2 @@\n'
+    );
+
+    expect(target.outcome).toBe('polish');
+  });
+
+  test('a fix that rewords approved text parks with its question open, whatever the severity', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([fixer(world, effects)]);
+    const context = flowContext(effects, call, {
+      approvedFile: '/audit/approved.md',
+    });
+    const {files, run} = effects;
+
+    files.set('/audit/approved.md', 'The wording a person approved.\n');
+
+    // HEAD holds the sentence in a page the fixed tree no longer shows it in.
+    effects.run = (command, args, options) => {
+      if (command === 'git' && args.includes('grep')) {
+        return {exitCode: 0, stderr: '', stdout: 'HEAD:wiki/page.md\0'};
+      }
+
+      if (command === 'git' && args.includes('HEAD:wiki/page.md')) {
+        return {
+          exitCode: 0,
+          stderr: '',
+          stdout: 'The wording a person approved.\n',
+        };
+      }
+
+      return run(command, args, options);
+    };
+
+    const target = finding({severity: 'Minor', source: PROSE_SOURCE});
+
+    await expect(runFix(context, 'review', [target])).rejects.toThrow(
+      'a fix would change maintainer-approved wording'
+    );
+    expect(target.outcome).toBe('open');
+    expect(target.question).toContain('The wording a person approved.');
+  });
+
+  test.each(['Critical', 'Major'] as const)(
+    'a polish dispute of a %s goes to the dispute call',
+    async (severity) => {
+      const {target} = await runWith(
+        [{disposition: 'disputed', reason: 'polish: rename only'}],
+        finding({severity})
+      );
+
+      expect(target.outcome).not.toBe('polish');
+      expect(settleDispute).toHaveBeenCalledWith(
+        expect.anything(),
+        target,
+        'polish: rename only'
+      );
+    }
+  );
+
+  test('any other dispute goes to the dispute call', async () => {
+    const {target} = await runWith([
+      {disposition: 'disputed', reason: 'the brief says otherwise'},
+    ]);
+
+    expect(settleDispute).toHaveBeenCalledWith(
+      expect.anything(),
+      target,
+      'the brief says otherwise'
+    );
+  });
+
+  test('cannot_fix keeps a Major open and records a Minor', async () => {
+    const major = await runWith([{disposition: 'cannot_fix', reason: 'no'}]);
+    const minor = await runWith(
+      [{disposition: 'cannot_fix', reason: 'no'}],
+      finding({severity: 'Minor', source: PROSE_SOURCE})
+    );
+
+    expect(major.target.outcome).toBe('open');
+    expect(minor.target.outcome).toBe('recorded');
+  });
+
+  test('a fixed claim the committed tree does not show reopens', async () => {
+    const {target} = await runWith(
+      [{changed_paths: ['src/elsewhere.ts'], disposition: 'fixed'}],
+      finding({summary: 'a defect src/elsewhere.ts shares'})
+    );
+
+    expect(target.outcome).toBe('open');
+    expect(target.notes.join(' ')).toMatch(/does not show/);
+  });
+
+  test('a confirmed protected path marks a Critical or Minor protected and keeps a Major open for the judge', async () => {
+    const entries = [
+      {
+        disposition: 'cannot_fix',
+        protected_path: '.claude/hooks/x.sh',
+        reason: 'hook edit',
+      },
+    ];
+    const major = await runWith(entries, finding(), true);
+    const critical = await runWith(
+      entries,
+      finding({severity: 'Critical'}),
+      true
+    );
+
+    const minor = await runWith(
+      entries,
+      finding({severity: 'Minor', source: PROSE_SOURCE}),
+      true
+    );
+
+    expect(major.specs[0]?.prompt).toContain('protected_path');
+    expect(major.target.outcome).toBe('open');
+    expect(major.target.notes[0]).toMatch(/^protected path: /);
+    expect(critical.target.outcome).toBe('protected');
+    expect(minor.target.outcome).toBe('protected');
+    expect(critical.target.notes[0]).toMatch(
+      /^protected path: \.claude\/hooks\/x\.sh/
+    );
+  });
+
+  test.each(['Critical', 'Major', 'Minor'] as const)(
+    'an unreadable protected set is treated as protected for a %s',
+    async (severity) => {
+      const world = newWorld();
+      const effects = worldEffects(world);
+      const answer = effects.run.bind(effects);
+
+      // The matcher exits 2 when the protected set cannot be read.
+      effects.run = (command, args, options) =>
+        args[2] === 'confirm-protected-path' ?
+          fail('protected set unreadable', 2)
+        : answer(command, args, options);
+
+      // A Minor reaches the fixer only from the prose check.
+      const target = finding({severity, source: PROSE_SOURCE});
+      const {call} = scriptedCalls([
+        fixer(world, effects, {
+          entries: [
+            {
+              disposition: 'cannot_fix',
+              protected_path: 'src/free.ts',
+              reason: 'looks protected',
+            },
+          ],
+        }),
+      ]);
+
+      await runFix(
+        flowContext(effects, call, {isUnattendedAutonomy: true}),
+        'round-1',
+        [target]
+      );
+
+      expect(target.notes[0]).toMatch(/^protected path: src\/free\.ts/);
+      expect(target.notes.join(' ')).not.toMatch(/cannot_fix/);
+      expect(target.outcome).toBe(severity === 'Major' ? 'open' : 'protected');
+    }
+  );
+
+  test('an unconfirmed protected path is an ordinary cannot_fix', async () => {
+    const {target} = await runWith(
+      [
+        {
+          disposition: 'cannot_fix',
+          protected_path: 'src/free.ts',
+          reason: 'not really',
+        },
+      ],
+      finding({severity: 'Minor', source: PROSE_SOURCE}),
+      true
+    );
+
+    expect(target.outcome).toBe('recorded');
+    expect(target.notes[0]).toMatch(/^cannot_fix/);
+  });
+});
