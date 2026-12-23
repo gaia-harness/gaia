@@ -38,7 +38,7 @@ The split is forced by `AskUserQuestion`: dispatched subagents cannot surface it
 
 ## Apply actions
 
-- **Supersession / reversed:** extract unique content from the older page, append under `## Historical context (from <older-title>)` in the newer page, move older to `wiki/_archived/`, update `wiki/index.md`.
+- **Supersession / reversed:** move what only the older page says into the newer page: what still holds into its own text, and only what no longer holds under `## Historical context (from <older-title>)`. Then move the older page to `wiki/_archived/`, update `wiki/index.md`.
 - **Near-collision:** the user picks the page that stays; the other's text goes into it as current text, and the other page is archived.
 - **Subject-orphan:** retire to `wiki/_archived/` or set `consolidation_ack: [self]` to suppress future flags.
 

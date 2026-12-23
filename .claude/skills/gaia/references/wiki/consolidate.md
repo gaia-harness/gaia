@@ -95,7 +95,7 @@ With nobody to answer, do not ask: skip them all.
 
 **Apply, supersession or reversed:**
 
-1. Add what only the older page says to the newer page, under `## Historical context (from <older title>)`. Repeat nothing the newer page already has.
+1. Move what only the older page says into the newer page. A rule or fact that still holds goes into the newer page's own text, where it belongs. Only what no longer holds, because the newer page or the code says otherwise, goes under `## Historical context (from <older title>)`. Repeat nothing the newer page already has.
 2. In the older page set `status: superseded`, `superseded_by: <newer slug>` and `superseded_at: <ISO time>`, and keep its other fields.
 3. `mkdir -p wiki/_archived/ && git mv <older path> wiki/_archived/`, so it keeps its file name. Use `mv -n` in place of `git mv` when git does not track the page yet
 4. Take the older page out of `wiki/index.md`, and list the newer one when it is not there.
