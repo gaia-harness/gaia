@@ -157,9 +157,7 @@ After the walk, which brings the new label list:
 ```bash
 labels_sync_err="$(mktemp)"
 labels_sync_json="$(.gaia/cli/gaia labels sync --json 2>"$labels_sync_err")" || labels_sync_json=''
-```
 
-```bash
 count_kind() {
   printf '%s' "$labels_sync_json" \
     | jq "[.actions[]? | select(.kind == \"$1\")] | length" 2>/dev/null \
@@ -181,6 +179,11 @@ else
   LABELS_DRIFT=$(count_kind drift-color)
 fi
 rm -f "$labels_sync_err"
+
+printf 'state=%s created=%s renamed=%s descriptions=%s drift=%s manual=%s degradedAt=%s\n' \
+  "$LABELS_STATE" "$LABELS_CREATED" "$LABELS_RENAMED" "$LABELS_DESC" "$LABELS_DRIFT" \
+  "$LABELS_MANUAL" "$LABELS_DEGRADED_AT"
+printf '%s\n' "$LABELS_MANUAL_CMDS"
 ```
 
 Record the report's `labels` from these values. A failure here never fails the update.
