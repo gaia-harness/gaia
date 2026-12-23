@@ -3,9 +3,10 @@
 # Tests for .claude/hooks/block-secrets-write.sh.
 #
 # The guard is a write-time heuristic, not a sandbox: it scans the content an
-# Edit/Write/MultiEdit is about to introduce and denies four shapes of obvious
-# committed secret (AWS access-key id, GitHub PAT, PEM private-key header, and a
-# dotenv-style assignment to a suspicious name). It always exits 0, carrying the
+# Edit/Write/MultiEdit is about to introduce and denies five shapes of obvious
+# committed secret (AWS access-key id, GitHub PAT, PEM private-key header, a
+# dotenv-style assignment to a suspicious name, and a JavaScript or TypeScript
+# literal given to one). It always exits 0, carrying the
 # allow/deny decision in stdout JSON.
 #
 # The dotenv rule is the only one with an allowlist, because it is the only one
@@ -519,6 +520,76 @@ check_message() {
   assert_denied
 }
 
+# --- JavaScript and TypeScript literals ---
+
+# Each row is a whole write; `@` stands for a secret-shaped value, so no row
+# reads as a secret in this file.
+# bats test_tags=protected
+@test "a secret-shaped literal given to a suspicious JavaScript or TypeScript name is denied" {
+  local secret='aB3xK9pQ7z''R2wL5t' row
+  local rows=(
+    "const API_KEY = '@';"
+    "export const API_KEY = '@' as const;"
+    "  let authToken: string | undefined = \"@\";"
+    "var clientSecret='@'"
+    "const DB_PASSWORD: string = '@'"
+    "const config = {apiKey: '@'};"
+    "  \"dbPassword\": \"@\","
+    "  'AUTH_TOKEN': '@',"
+    "const pair = {apiKey: 'short', authToken: '@'};"
+    "const apiKey = \`sk-\${region}-@\`;"
+    "const apiKey = \`@"
+    $'const API_KEY =\n  \'@\';'
+    $'  apiKey:\n    "@",'
+    $'const API_KEY =\r\n  \'@\';'
+    $'const STORAGE_KEY = \'theme\';\nconst API_KEY =\n  \'@\';'
+  )
+  for row in "${rows[@]}"; do
+    run_hook_write_path 'app/config.ts' "${row//@/$secret}"
+    check_verdict "$row" deny || return 1
+    check_message "$row" present 'secret-shaped literal' || return 1
+  done
+  run_hook_edit_path 'app/config.ts' "const API_KEY = '$secret';"
+  check_verdict edit deny
+  run_hook_multiedit_path 'app/config.ts' "const API_KEY = '$secret';"
+  check_verdict multiedit deny
+  run_hook_write "const API_KEY = '$secret';"
+  check_verdict no-path deny
+}
+
+@test "ordinary JavaScript and TypeScript beside a suspicious name is allowed" {
+  local secret='aB3xK9pQ7z''R2wL5t' row
+  local rows=(
+    "const STORAGE_KEY = 'theme';"
+    "const API_KEY = '';"
+    "const API_KEY = process.env.API_KEY;"
+    "const apiKey = readKey('@');"
+    "const apiKey = \`\${environment.apiKeyVersion2Primary}\`;"
+    "const label = hasToken ? authToken : '@';"
+    "const isMatch = apiKey === '@';"
+    "const keyboard = '@';"
+    "const apiKeyLabel = '@';"
+    "let apiKey: string; const commit = '@';"
+    "type Input = {apiKey: string; commit: '@'};"
+    $'const STORAGE_KEY = \'theme\';\nconst commit = \'@\';'
+    $'const apiKey =\n  readKey(\n  \'@\');'
+  )
+  for row in "${rows[@]}"; do
+    run_hook_write_path 'app/config.ts' "${row//@/$secret}"
+    check_verdict "$row" allow || return 1
+  done
+}
+
+@test "a missing lib/secret-literals.sh refuses the write naming the library" {
+  local scratch_directory="$BATS_TEST_TMPDIR/hooks"
+  cp -R "$HOOKS_SOURCE_DIRECTORY" "$scratch_directory"
+  rm -f "$scratch_directory/lib/secret-literals.sh"
+  run bash -c 'printf %s "$1" | bash "$2"' _ \
+    '{"tool_name":"Write","tool_input":{"content":"x"}}' "$scratch_directory/block-secrets-write.sh"
+  [ "$status" -eq 2 ] || return 1
+  grep -qF -- 'cannot load lib/secret-literals.sh' <<<"$output"
+}
+
 # --- The dotenv path deny: rules on the target path before any content scan ---
 
 # bats test_tags=protected
@@ -593,9 +664,10 @@ check_message() {
   local github_token="ghp""_0123456789abcdefghij"
   local pem_header="-----BEGIN RSA PRIVATE ""KEY-----"
   local assignment="DB_PASS""WORD=hunter2value"
+  local literal="const apiKey = 'aB3xK9pQ7z""R2wL5t'"
 
   # <fragment naming the scan's grep>|<secret that scan exists to catch>
-  for scan in "AKIA[|$aws_id" "ghp|$github_token" "PRIVATE KEY|$pem_header" "_PASSWORD|$assignment"; do
+  for scan in "AKIA[|$aws_id" "ghp|$github_token" "PRIVATE KEY|$pem_header" "_PASSWORD|$assignment" "Token|$literal"; do
     content=${scan#*|}
     payload=$(jq -n --arg content "$content" \
       '{tool_name: "Write", tool_input: {file_path: "src/config.ts", content: $content}}')
