@@ -178,7 +178,7 @@ if branch_exists; then
       "move those commits to a new branch and open a pull request, or delete them deliberately, then run this again."
   fi
   # A fork's branch name says nothing about a local branch of that name: an
-  # older one of this repository's own is an ancestor of the merged head too.
+  # older one of this repository's own can be an ancestor of the merged head too.
   if [ "$from_fork" != false ] && [ "$(git -C "$main_root" rev-parse "refs/heads/$branch")" != "$merged_head" ]; then
     stop "pull request #$pull_request comes from a fork, and the local branch $branch is not at its merged commit $merged_head, so it may be another branch of the same name. Nothing was changed." \
       "check what $branch holds; if it is this pull request's work, delete it and its worktree by hand."
