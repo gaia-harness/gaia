@@ -106,19 +106,6 @@
       "cited_run": null
     },
     {
-      "id": "frontend-root-commands",
-      "launch": "frontend",
-      "kind": "skill",
-      "subject": "root commands",
-      "expand": ".claude/commands/*.md",
-      "trigger": "session_start",
-      "expect": "available",
-      "signal": "stream_json_init",
-      "floor": false,
-      "source": "claude-mechanics:Q4 (inferred: commands walk up to the repo root like skills)",
-      "cited_run": null
-    },
-    {
       "id": "fl-frontend-root-agents",
       "launch": "frontend",
       "kind": "agent",
@@ -350,19 +337,6 @@
       "signal": "stream_json_init",
       "floor": false,
       "source": "claude-mechanics:Q3",
-      "cited_run": null
-    },
-    {
-      "id": "root-root-commands",
-      "launch": "root",
-      "kind": "skill",
-      "subject": "root commands",
-      "expand": ".claude/commands/*.md",
-      "trigger": "session_start",
-      "expect": "available",
-      "signal": "stream_json_init",
-      "floor": false,
-      "source": "claude-mechanics:Q4",
       "cited_run": null
     },
     {
@@ -1445,19 +1419,6 @@
       "cited_run": null
     },
     {
-      "id": "worktree-root-commands",
-      "launch": "worktree",
-      "kind": "skill",
-      "subject": "root commands",
-      "expand": ".claude/commands/*.md",
-      "trigger": "session_start",
-      "expect": "available",
-      "signal": "stream_json_init",
-      "floor": false,
-      "source": "claude-mechanics:Q4, Q8",
-      "cited_run": null
-    },
-    {
       "id": "worktree-root-agents",
       "launch": "worktree",
       "kind": "agent",
@@ -1591,27 +1552,27 @@
       "id": "root-user-only-commands-not-listed",
       "launch": "root",
       "kind": "listing",
-      "subject": "root user-only commands",
-      "expand": ".claude/commands/*.md#model-invocation-disabled",
+      "subject": "root user-only skills",
+      "expand": ".claude/skills/*/SKILL.md#model-invocation-disabled",
       "trigger": "session_start",
       "expect": "not_listed",
       "signal": "transcript_listing",
       "floor": false,
-      "source": "Claude Code skills docs: disable-model-invocation removes the description from the listing; command files take the same fields",
-      "cited_run": ".gaia/tests/claude-probe/cited-runs/20261008T074946Z-listing"
+      "source": "Claude Code skills docs: disable-model-invocation removes the description from the listing",
+      "cited_run": null
     },
     {
       "id": "root-model-invocable-commands-listed",
       "launch": "root",
       "kind": "listing",
-      "subject": "root model-invocable commands",
-      "expand": ".claude/commands/*.md#model-invocable",
+      "subject": "root model-invocable skills",
+      "expand": ".claude/skills/*/SKILL.md#model-invocable",
       "trigger": "session_start",
       "expect": "listed",
       "signal": "transcript_listing",
       "floor": false,
-      "source": "Claude Code skills docs: disable-model-invocation removes the description from the listing; command files take the same fields",
-      "cited_run": ".gaia/tests/claude-probe/cited-runs/20261008T074946Z-listing"
+      "source": "Claude Code skills docs: disable-model-invocation removes the description from the listing",
+      "cited_run": null
     },
     {
       "id": "manual-q1-bash-read-no-lazy-load",
