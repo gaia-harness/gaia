@@ -14,6 +14,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **New tagline:** GAIA now describes itself as "a disciplined harness for Claude Code", and the README intro says merges wait for the audit, replacing the name of the roster that 2.4.0 removed (#4497).
+
 ## [2.4.0] - 2026-12-23
 
 ### Added
