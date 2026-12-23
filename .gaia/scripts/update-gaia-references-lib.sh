@@ -159,7 +159,7 @@ relative_import() {
   if [ "$below" != "${below#*/}" ]; then
     steps='([.]/)*'
     while [ "$below" != "${below#*/}" ]; do
-      steps="$steps[.][.]/([.]/)*"
+      steps="${steps}[.][.]/([.]/)*"
       below="${below#*/}"
     done
   fi
