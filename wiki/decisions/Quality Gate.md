@@ -10,7 +10,7 @@ tags: [decision, ci, quality]
 
 # Decision: Mandatory Quality Gate
 
-Claude runs these steps before any `git commit`. The pre-commit hook runs only some of them. Fix what a step reports before going on: every error and every warning.
+Claude runs these steps before any `git commit`. The pre-commit hook runs only some of them. Fix what a step reports before going on: every error and every warning. After a fix, run again every step the fix could affect, not the whole gate.
 
 ## Steps
 
