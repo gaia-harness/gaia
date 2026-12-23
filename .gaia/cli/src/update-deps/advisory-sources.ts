@@ -7,6 +7,7 @@
  */
 import {execFileSync, spawnSync} from 'node:child_process';
 import {parseRemoteUrl} from '../util/parse-remote-url.js';
+import {GITHUB_HOST, resolveRemoteHost} from '../util/remote-host.js';
 import {runGhAsync} from '../util/run-process.js';
 import type {GhOptions, GhResult} from '../util/run-process.js';
 import type {AdvisoryReasonToken} from './advisory-reasons.js';
@@ -69,7 +70,7 @@ export const readOriginUrl: OriginReader = (cwd) => {
   }
 };
 
-/** Owner and repo from the origin remote, which must be on github.com. */
+/** Owner and repo from the origin remote, which must reach github.com. */
 export const resolveGithubRepository = (
   cwd: string,
   originReader: OriginReader = readOriginUrl
@@ -81,7 +82,8 @@ export const resolveGithubRepository = (
   const parsed = parseRemoteUrl(url);
 
   if (
-    parsed?.host.toLowerCase() !== 'github.com' ||
+    parsed === null ||
+    resolveRemoteHost(parsed).toLowerCase() !== GITHUB_HOST ||
     !REPOSITORY_SEGMENT_PATTERN.test(parsed.owner) ||
     !REPOSITORY_SEGMENT_PATTERN.test(parsed.repo)
   ) {

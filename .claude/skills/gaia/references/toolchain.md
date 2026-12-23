@@ -1,6 +1,6 @@
 # Toolchain
 
-The one statement of how a new project or clone gets pnpm and Chromium, and of how a tool below GAIA's floor is brought up to it. `/gaia-init` Steps 0 and 1, `/setup-gaia` Phase 0 and 0b, and `/update-gaia` Step 3c2 each read the section they need, and the caller says what a stop means for it. `.gaia/toolchain-floors.tsv` holds the floors; `.gaia/scripts/toolchain-check.sh` reads it, so nothing here names a version. Run everything from the project root, so pnpm applies the `packageManager` pin.
+The one statement of how a new project or clone gets pnpm and Chromium, and of how a tool below GAIA's floor is brought up to it. `/gaia-init` Steps 0 and 1, `/setup-gaia` Phase 0, and `/update-gaia` Step 3c2 each read the section they need, and the caller says what a stop means for it. `.gaia/toolchain-floors.tsv` holds the floors; `.gaia/scripts/toolchain-check.sh` reads it, so nothing here names a version. Run everything from the project root, so pnpm applies the `packageManager` pin.
 
 ## Below a floor
 

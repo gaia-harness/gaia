@@ -165,6 +165,12 @@ const handlersBody = (imports: string[], array: string): string =>
     '',
   ].join('\n');
 
+const registeredWithExport = (exportLine: string): string =>
+  handlersBody(
+    ["import lineItems from './line-items';"],
+    '[...lineItems]'
+  ).replace('export default handlers;', exportLine);
+
 const seedHandlers = (root: string, body: string): void => {
   writeFileSync(path.join(root, HANDLERS_FILE), body, 'utf8');
 };
@@ -1135,6 +1141,25 @@ describe('gaia scaffold service', () => {
         expect(run(lineItemsArgs, {cwd: sandbox.dir})).toBe(EXIT_CODES.OK);
       }
     );
+
+    test('following the error for a default export of more than `handlers` lets the command go on', () => {
+      seedHandlers(
+        sandbox.dir,
+        registeredWithExport('export default handlers.concat(extra);')
+      );
+
+      const {code, err} = captureStderr(() =>
+        run(lineItemsArgs, {cwd: sandbox.dir})
+      );
+      expect(code).toBe(EXIT_CODES.UNKNOWN_SUBCOMMAND);
+
+      const [, advisedExport = 'export default handlers.concat(extra);'] =
+        /to let this command go on, .*`(export default [^`]+)`/iu.exec(err) ??
+        [];
+      seedHandlers(sandbox.dir, registeredWithExport(advisedExport));
+
+      expect(run(lineItemsArgs, {cwd: sandbox.dir})).toBe(EXIT_CODES.OK);
+    });
   });
 
   describe('service rejects each bad argument', () => {

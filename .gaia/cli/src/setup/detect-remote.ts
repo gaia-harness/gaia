@@ -2,7 +2,8 @@
  * `gaia setup detect-remote [--json]` handler.
  *
  * Shells `git remote get-url origin` and parses the result via
- * `parseRemoteUrl`. Returns the four parsed fields on success; returns
+ * `parseRemoteUrl`. `host` is `github.com` for an SSH alias that reaches GitHub
+ * (`resolveRemoteHost`). Returns the four parsed fields on success; returns
  * `{ found: false, ... }` on missing remote.
  *
  * Exits 0 in every branch where the working directory is a git repo;
@@ -12,12 +13,14 @@ import {execFileSync} from 'node:child_process';
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
 import {parseRemoteUrl} from '../util/parse-remote-url.js';
+import {resolveRemoteHost} from '../util/remote-host.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
 
 const HELP_TEXT = `Usage: gaia setup detect-remote [--json]
 
   Read \`git remote get-url origin\` and parse it. Returns parsed
-  owner/repo/host on success; \`found: false\` on missing remote.
+  owner/repo/host on success; \`found: false\` on missing remote. An SSH alias
+  that ssh resolves to GitHub is reported as host github.com.
 `;
 
 const HELP_TOKENS = new Set(['--help', '-h', 'help']);
@@ -130,7 +133,7 @@ export const run = (
       {found: false, host: null, owner: null, repo: null, url}
     : {
         found: true,
-        host: parsed.host,
+        host: resolveRemoteHost(parsed),
         owner: parsed.owner,
         repo: parsed.repo,
         url: parsed.url,

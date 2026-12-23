@@ -1885,6 +1885,39 @@ describe('codify-tally run: team declines', () => {
     expect(classesOf(printed, 'team_declined')).toEqual([]);
   });
 
+  test('run from a subfolder, it reads the rules, the project classes and the review snapshot of the checkout root', () => {
+    const projectClass = 'house/no-raw-sql';
+    const subfolder = path.join(sandbox.root, 'docs', 'setup');
+    mkdirSync(subfolder, {recursive: true});
+    mkdirSync(sandbox.rulesDir, {recursive: true});
+    writeFileSync(
+      path.join(sandbox.rulesDir, 'promoted.md'),
+      `${markerComment(X)}\n`
+    );
+    mkdirSync(path.join(sandbox.root, '.gaia'), {recursive: true});
+    writeFileSync(
+      path.join(sandbox.root, '.gaia', 'finding-classes.json'),
+      JSON.stringify({classes: [projectClass], oracle_prefixes: []})
+    );
+    stubWindowWith(range(BELOW_RISE), [X, projectClass]);
+    runTally();
+    writeReviewSnapshot(
+      sandbox.root,
+      snapshotFromTally(
+        ReviewTallyInputSchema.parse(printedTally()),
+        REFERENCE_NOW
+      )
+    );
+
+    stdout.out.length = 0;
+    runTally({cwd: subfolder});
+
+    const printed = printedTally();
+    expect(classesOf(printed, 'candidates')).toEqual([projectClass]);
+    expect(printed.unclassified).toBeNull();
+    expect(printed.snapshot_present).toBe(true);
+  });
+
   test('a clone whose checkout lacks the decline file still sees a candidate, silenced by the snapshot', () => {
     stubWindowWith(range(BELOW_RISE), [X]);
     runTally();

@@ -41,7 +41,8 @@ section_of() {
 }
 
 @test "Phase 6 runs the closing message and prints no closing line of its own" {
-  grep -qF -- "Then run \`land-decisions.md\`'s \`## The closing message\`." <<<"$PHASE_SIX"
+  grep -qF -- "Run the check in \`land-decisions.md\`'s \`## The closing message\`." <<<"$PHASE_SIX"
+  grep -qF -- 'Print the closing message.' <<<"$PHASE_SIX"
   grep -qF -- "You're all set" <<<"$PHASE_SIX" && return 1
   return 0
 }
@@ -110,6 +111,38 @@ check_running_marker() {
 
 @test "setup-gaia.md marks setup running after the worktree refusal and clears it on finish and on halt" {
   check_running_marker "$PAGE"
+}
+
+# line_in <text> <literal>: the first line number holding the literal, or 0.
+line_in() {
+  local found
+  found="$(grep -nF -- "$2" <<<"$1" | head -n 1 | cut -d: -f1)"
+  printf '%s\n' "${found:-0}"
+}
+
+@test "the sandbox is turned on by the last Bash call of the run" {
+  local references="${REFERENCE%/*}" turn_on ping check switch bash_after
+  # The apply command sits in one section only, and no other setup text holds it.
+  turn_on="$(section_of "${references}/sandbox.md" '## Turn it on')"
+  [ "$(grep -cF -- 'gaia sandbox apply' <<<"$turn_on")" -eq 1 ]
+  [ "$(cat "$PAGE" "$references"/*.md | grep -cF -- 'sandbox apply')" -eq 1 ]
+  # Phase 6 alone runs that section: after the ping and the closing check.
+  ping="$(line_in "$PHASE_SIX" '**Adoption ping.**')"
+  check="$(line_in "$PHASE_SIX" "Run the check in \`land-decisions.md\`'s \`## The closing message\`.")"
+  switch="$(line_in "$PHASE_SIX" "run \`sandbox.md\`'s \`## Turn it on\`")"
+  { [ "$ping" -gt 0 ] && [ "$check" -gt "$ping" ] && [ "$switch" -gt "$check" ]; } || {
+    echo "order in Phase 6: ping ${ping}, check ${check}, turn on ${switch}" >&2
+    return 1
+  }
+  [ "$(grep -cF -- "\`sandbox.md\`'s \`## Turn it on\`" "$PAGE")" -eq 1 ]
+  # No code block follows it, in Phase 6 or in the message it prints.
+  bash_after="$(tail -n "+${switch}" <<<"$PHASE_SIX" | grep -cE '^ *```' || true)"
+  [ "$bash_after" -eq 0 ]
+  [ "$(grep -cE '^```bash$' <<<"$CLOSING")" -eq 1 ]
+}
+
+@test "the sandbox line prints only when the sandbox was turned on" {
+  grep -qF -- "only when \`sandbox.md\`'s \`## Turn it on\` succeeded in this run: \`The sandbox is on now, in this session too.\`" <<<"$CLOSING"
 }
 
 # closing_block: the closing message's first bash block, the one that reads the
