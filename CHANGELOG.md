@@ -16,11 +16,11 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Added
 
-- **`/gaia-truth` can check one branch before its first audit (maintainer repo only):** `gaia-maintainer truth check` finds statements a branch made false, and the removed paths and flags GAIA's text still names. It reports and blocks nothing.
+- **`/gaia-truth` can check one branch before its first audit (maintainer repo only):** `gaia-maintainer truth check` finds statements a branch made false, and the removed paths and flags GAIA's text still names. It reports and blocks nothing (#4520).
 
 ### Fixed
 
-- **A truth sweep is no longer stopped for up to a week by a limit your account does not have (maintainer repo only):** after an account switch, it drops the old account's weekly usage window once a new five-hour window is read without one.
+- **A truth sweep is no longer stopped for up to a week by a limit your account does not have (maintainer repo only):** after an account switch, it drops the old account's weekly usage window once a new five-hour window is read without one (#4520).
 
 ## [2.4.1] - 2026-12-23
 
