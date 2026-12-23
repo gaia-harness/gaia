@@ -32105,6 +32105,10 @@ ${repairNote(context.root, indexFile, manifestBaseline?.size !== 0)}
 var CLI_BUNDLES = [".gaia/cli/gaia", MANIFEST_CLI];
 var BUNDLE_INTERMEDIATES = CLI_BUNDLES.map((bundle) => `${bundle}.tmp`);
 var BUNDLE_CHECK_TIMEOUT_SECONDS = 60;
+var NO_INSTALL_ENVIRONMENT = {
+  PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "error",
+  pnpm_config_verify_deps_before_run: "error"
+};
 var isGitDone = (context, ...args) => git(context, ...args).exitCode === 0;
 var restoreBundles = (context) => {
   const listed = git(
@@ -32138,10 +32142,10 @@ var restoreBundles = (context) => {
 var isBundleRebuilt = (context) => {
   const script2 = path33.join(context.machineryRoot, CLI_BUNDLE_CHECK);
   if (context.effects.readFile(script2) === void 0) return false;
-  const checked = runBounded(context, BUNDLE_CHECK_TIMEOUT_SECONDS, [
-    "bash",
-    script2
-  ]);
+  const checked = runBounded(context, BUNDLE_CHECK_TIMEOUT_SECONDS, {
+    argv: ["bash", script2],
+    env: { ...process.env, ...NO_INSTALL_ENVIRONMENT }
+  });
   if (checked.exitCode === 0) return true;
   restoreBundles(context);
   return false;

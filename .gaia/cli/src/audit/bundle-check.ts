@@ -17,6 +17,14 @@ const BUNDLE_INTERMEDIATES = CLI_BUNDLES.map((bundle) => `${bundle}.tmp`);
 // and the run cannot be interrupted until it ends.
 const BUNDLE_CHECK_TIMEOUT_SECONDS = 60;
 
+// pnpm installs before a script by default, which could rewrite the audited
+// lockfile, and the merge base's copy of the check may not turn that off. Both
+// spellings, so none inherited from a parent pnpm survives.
+const NO_INSTALL_ENVIRONMENT = {
+  PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: 'error',
+  pnpm_config_verify_deps_before_run: 'error',
+};
+
 const isGitDone = (context: FlowContext, ...args: string[]): boolean =>
   git(context, ...args).exitCode === 0;
 
@@ -74,10 +82,10 @@ export const isBundleRebuilt = (context: FlowContext): boolean => {
 
   if (context.effects.readFile(script) === undefined) return false;
 
-  const checked = runBounded(context, BUNDLE_CHECK_TIMEOUT_SECONDS, [
-    'bash',
-    script,
-  ]);
+  const checked = runBounded(context, BUNDLE_CHECK_TIMEOUT_SECONDS, {
+    argv: ['bash', script],
+    env: {...process.env, ...NO_INSTALL_ENVIRONMENT},
+  });
 
   if (checked.exitCode === 0) return true;
 
