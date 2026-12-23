@@ -18,13 +18,22 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 - **`/gaia-truth` can check one branch before its first audit (maintainer repo only):** `gaia-maintainer truth check` finds statements a branch made false, and the removed paths and flags GAIA's text still names. It reports and blocks nothing.
 
-### Changed
-
-- **New tagline:** GAIA now describes itself as "a disciplined harness for Claude Code", and the README intro calls what clears a source change for merge "the audit" instead of "the Code Audit Team" (#4497).
-
 ### Fixed
 
 - **A truth sweep is no longer stopped for up to a week by a limit your account does not have (maintainer repo only):** after an account switch, it drops the old account's weekly usage window once a new five-hour window is read without one.
+
+## [2.4.1] - 2026-12-23
+
+### Changed
+
+- **New tagline:** GAIA now describes itself as "a disciplined harness for Claude Code" (#4497).
+
+### Fixed
+
+- **`/update-gaia` never replaces a file of yours without asking:** when a release starts shipping a file at a path where your project already has its own, the update now asks and leaves yours untouched until you answer. This holds for updates that start from this release or later.
+- **Your lockfile and wiki position stay yours:** `/update-gaia` no longer merges, replaces or asks about `pnpm-lock.yaml` and `wiki/.state.json`; it only runs pnpm to bring your lockfile up to date. This holds for updates that start from this release or later.
+- **The dev smoke test works without a `react-router.config` file:** the Quality Gate and `/update-gaia` now start and test a web app that has no such file but uses GAIA's dev ports. When no package uses them, the step says it was skipped instead of failing.
+- **The 1.x migration names the current repository:** the download command `/update-gaia` prints for a 1.x project, and the 2.0.0 migration note, now use `gaia-harness/gaia`.
 - **`/update-deps` keeps a security floor that still protects a path:** the override audit compared advisory ids only, so it could remove a floor when the same advisory was already open elsewhere in your tree. It now compares each affected version and dependency path, keeps every override under test when `pnpm audit` truncates any finding's path list, and sees findings below your `auditLevel` (#4498).
 
 ## [2.4.0] - 2026-12-23
@@ -1107,7 +1116,8 @@ GAIA v1.0.0 is the inaugural public release of the GAIA React workflow, a Claude
 - **Quality gate.** Mandatory pre-commit pipeline: simplify, localization check, typecheck, lint, unit tests, E2E tests, dev smoke test, build. Zero warnings tolerated.
 - **Release tooling.** Tag-triggered `release.yml` builds a scrubbed tarball; `create-gaia` bootstrapper consumes it via `npx create-gaia@latest my-app`.
 
-[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.1...HEAD
+[2.4.1]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.1
 [2.4.0]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.0
 [2.3.1]: https://github.com/gaia-harness/gaia/releases/tag/v2.3.1
 [2.3.0]: https://github.com/gaia-harness/gaia/releases/tag/v2.3.0
