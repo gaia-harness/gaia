@@ -821,7 +821,7 @@ describe('wiki commit-classify', () => {
   });
 
   // Without a propagated failure, git breaking is indistinguishable from the
-  // genuinely empty range the test directly above covers: both answer "there
+  // genuinely empty range the empty-range test above covers: both answer "there
   // is nothing to review" with exit 0, so anything downstream of the sync
   // stage of `/gaia-wiki` that trusts a zero count reads a transient git
   // failure as a clean, up-to-date wiki.

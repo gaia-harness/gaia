@@ -115,4 +115,4 @@ SYNC_COMPLETE: true
 
 4. Print Step 6's summary for the finished commits, with `Wiki sync stopped early.` as its first line, `<resume_sha>` as `<head>`, the line `  Left:     <number> commits, for the next /gaia-wiki run` after `Skipped`, and `SYNC_PARTIAL: true` as the last line instead of `SYNC_COMPLETE: true`.
 
-When you have to stop before any commit is finished, leave the state as it is, say that no commit was finished and that `/gaia-wiki` has to run again, and print neither of the two lines.
+When you have to stop before you reach such a commit, leave the state as it is, say that no progress was recorded and that `/gaia-wiki` has to run again, and print neither of the two lines.

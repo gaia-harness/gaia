@@ -622,6 +622,15 @@ app/error-stack/index.tsx|import {ErrorStack} from '~/error-stack';
 actions/cache/action.yml|uses: ./actions/cache
 .claude/skills/naming-conventions/SKILL.md|Run /naming-conventions first.
 CASES
+  start_case 'nobody imports a test by its folder'
+  mkdir -p "$REFERENCE_REPO"/app/{error-stack,other}/tests
+  printf 'x\n' | tee "$REFERENCE_REPO"/app/{error-stack,other}/tests/index.{test.ts,stories.tsx}
+  printf 'exclude: **/tests\n' >"$REFERENCE_REPO/readme.md"
+  for removed in index.test.ts index.stories.tsx; do
+    run_references "app/error-stack/tests/$removed"
+    [ "$output" = "UNREFERENCED" ]
+  done
+
   start_case 'another file in the folder'
   printf 'see app/error-stack/notes.md and app/error-stack-list\n' >"$REFERENCE_REPO/readme.md"
   run_references app/error-stack/index.tsx
@@ -642,6 +651,11 @@ CASES
   done <<'CASES'
 skills/first/references/apply.md|see publish.md|REFERENCED skills/first/references/apply.md
 skills/first/SKILL.md|see references/publish.md|REFERENCED skills/first/SKILL.md
+skills/first/SKILL.md|see ./references/publish.md|REFERENCED skills/first/SKILL.md
+skills/first/SKILL.md|see $SKILL/references/publish.md|REFERENCED skills/first/SKILL.md
+skills/first/SKILL.md|see ${SKILL}/references/publish.md|REFERENCED skills/first/SKILL.md
+skills/first/SKILL.md|see skills/second/references/publish.md|UNREFERENCED
+skills/first/references/apply.md|see ../../second/references/publish.md|UNREFERENCED
 skills/second/SKILL.md|see references/publish.md|UNREFERENCED
 readme.md|see publish.md|UNREFERENCED
 CASES
@@ -652,9 +666,13 @@ CASES
   printf 'see old-tool.mdx and old-tool.md-draft\n' >"$REFERENCE_REPO/readme.md"
   run_references docs/old-tool.md
   [ "$output" = "UNREFERENCED" ]
-  printf 'Read old-tool.md.\n' >"$REFERENCE_REPO/readme.md"
-  run_references docs/old-tool.md
-  [ "$output" = "REFERENCED readme.md" ]
+  local mention
+  for mention in 'Read old-tool.md.' '_See docs/old-tool.md_' '_old-tool.md_ first' 'まずold-tool.mdを読む'; do
+    start_case "$mention"
+    printf '%s\n' "$mention" >"$REFERENCE_REPO/readme.md"
+    LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 run_references docs/old-tool.md
+    [ "$output" = "REFERENCED readme.md" ]
+  done
 }
 
 @test "references: an old copy the update leaves alone, in an established design system, still counts" {

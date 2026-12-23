@@ -580,7 +580,7 @@ outdated_copy() {
   cmp -s "$TREE/$file" "$BASELINE_DIR/$file" || return 1
   kept_design_paths | grep -qxF -e "$file" && return 1
   [ -f "$LATEST_DIR/$file" ] || return 0
-  ! grep -qE -e "$pattern" "$LATEST_DIR/$file"
+  ! LC_ALL=C grep -qE -e "$pattern" "$LATEST_DIR/$file"
 }
 
 escape_ere() {
@@ -592,11 +592,13 @@ escape_ere() {
 # Left out of the search: the project's manifest, which is still the old
 # release's here and lists every shipped path; the update's own decision log,
 # which names each removal the user put off; and the migration notes, which
-# describe past updates and use no file they name.
+# describe past updates and use no file they name. Both searches run in the C
+# locale, where a character outside ASCII is no letter: Japanese or Chinese text
+# may touch a name with no space.
 find_mention() {
   local folder="$1" pattern="$2" ignored="$3" hits status hit
   MENTION=''
-  hits="$(git -C "$TREE" -c core.quotePath=false grep -lE -e "$pattern" -- ":(literal)$folder" \
+  hits="$(LC_ALL=C git -C "$TREE" -c core.quotePath=false grep -lE -e "$pattern" -- ":(literal)$folder" \
     ':(exclude).gaia/manifest.json' ':(exclude).gaia/update-decisions.json' ':(exclude).gaia/migrations' 2>/dev/null)"
   status=$?
   [ "$status" -le 1 ] || die 1 "git grep failed in $TREE"
@@ -616,8 +618,12 @@ cmd_references() {
   require_set TREE PATH_ARG
   local ignored="$PATH_ARG" removed search_list folder name
   # A longer file or folder name around the one searched for is another file. A
-  # dot may follow, since a sentence can end there.
-  local before='(^|[^[:alnum:]_.-])' after='($|[^[:alnum:]_-])'
+  # dot may follow, since a sentence can end there, and underscores may stand on
+  # both sides, since Markdown italics do.
+  local before='(^|[^[:alnum:]_.-])_*' after='[_-]*($|[^[:alnum:]_-])'
+  # In its own folder a short name may follow `./`, `../` or a folder held in a
+  # variable or placeholder, but not a folder name: that path is another file.
+  local before_relative='(^|[^[:alnum:]_./-]|[^[:alnum:]_.-]/|[.]/|[$][[:alnum:]_]+/)_*'
   ignored="$ignored$NL$(generated_settings)"
   if [ -n "$BASELINE_DIR$LATEST_DIR" ]; then
     require_set BASELINE_DIR LATEST_DIR
@@ -626,6 +632,7 @@ cmd_references() {
   fi
   search_list="$(searches)" || die 1 "cannot list the files of $TREE"
   while IFS="$TAB" read -r folder name; do
+    [ "$folder" = . ] || before="$before_relative"
     find_mention "$folder" "$before$(escape_ere "$name")$after" "$ignored"
     [ -z "$MENTION" ] || break
   done <<EOF_SEARCHES
@@ -633,9 +640,10 @@ $search_list
 EOF_SEARCHES
   # An import, a workflow step or a slash command names these by their folder.
   case "$PATH_ARG" in
+    */index.test.* | */index.spec.* | */index.stories.*) ;;
     */index.* | */action.yml | */action.yaml | */SKILL.md)
       folder="${PATH_ARG%/*}"
-      [ -n "$MENTION" ] || find_mention . "/$(escape_ere "${folder##*/}")($|[^[:alnum:]_/-])" "$ignored"
+      [ -n "$MENTION" ] || find_mention . "/$(escape_ere "${folder##*/}")[_-]*($|[^[:alnum:]_/-])" "$ignored"
       ;;
   esac
   if [ -n "$MENTION" ]; then
