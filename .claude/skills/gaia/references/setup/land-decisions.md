@@ -69,7 +69,7 @@ Dependabot security alerts are on. GAIA updates vulnerable packages for you and 
 
 Phase 6 says when to print. Print these in the user's language, each its own paragraph. Never ask for a reload or a restart.
 
-**1. The status line**, with the ids in place of the placeholder. The check above does not count a recorded `required-ci-checks`, so first add it to `ADMIN_OWED_AT_END` when Phase 5 printed `CHECKS_OWED`, to `ADMIN_UNCHECKED_AT_END` when it printed `CHECKS_UNREADABLE`, and to `OWED_AT_END` when `ASK_REQUIRED_CHECKS` ended with a check neither required nor skipped.
+**1. The status line**, with the ids in place of the placeholder. The check above does not count a recorded `required-ci-checks`, so first add it to `ADMIN_OWED_AT_END` when Phase 5 printed `CHECKS_OWED`, and to `OWED_AT_END` when it printed `CHECKS_UNREADABLE` or when `ASK_REQUIRED_CHECKS` ended with a check neither required nor skipped.
 
 When `OWED_AT_END`, `ADMIN_UNCHECKED_AT_END` and `ADMIN_OWED_AT_END` are all empty:
 

@@ -21,7 +21,7 @@ setup() {
   cat >"$BATS_TEST_TMPDIR/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 if [ "$1 $2 $3" = 'api -H Accept: application/vnd.github.raw' ]; then
-  [ "$4" = 'repos/acme/app/contents/.github/workflows/tests.yml?ref=trunk' ] || exit 2
+  [ "$4" = 'repos/acme/app/contents/.github/workflows/tests.yml' ] || exit 2
   [ -z "${WORKFLOW_FAILURE:-}" ] || { echo "gh: $WORKFLOW_FAILURE" >&2; exit 1; }
   cat "$REMOTE_WORKFLOW"
   exit 0
@@ -98,13 +98,17 @@ protection_with() {
   done
 }
 
-@test "a usage error exits 2, and a project with no tests workflow has no job" {
+@test "a usage error exits 2, and only a project with no tests workflow anywhere has no job" {
   local arguments
   for arguments in '' 'other' 'missing' 'missing --owner acme' 'missing --owner acme --repo' 'jobs' 'jobs --owner acme --repo app --bad value' 'jobs --owner acme --repo app --local-jobs'; do
     # shellcheck disable=SC2086 # each word is one argument
     run_script $arguments
     [ "$status" -eq 2 ] || { echo "'$arguments': $status"; return 1; }
   done
+  WORKFLOW_FAILURE='Not Found (HTTP 404)' run_script jobs --owner acme --repo app
+  [ "$status" -eq 1 ]
+  grep -qF 'not on trunk on GitHub yet' <<<"$output"
+  rm "$PROJECT/.github/workflows/tests.yml"
   WORKFLOW_FAILURE='Not Found (HTTP 404)' run_script jobs --owner acme --repo app
   [ "$status" -eq 0 ]
   [ -z "$output" ]

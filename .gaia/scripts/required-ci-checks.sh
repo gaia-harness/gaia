@@ -20,8 +20,9 @@
 # Both need only read access to the repository, so they answer a non-admin too.
 # Run it with the working directory at the project root. It writes nothing.
 #
-# Exit codes: 0 answered; 1 the feature list or GitHub could not be read, with
-# the reason on stderr; 2 usage error.
+# Exit codes: 0 answered; 1 the feature list or GitHub could not be read, or
+# `jobs` found the jobs only in this checkout, with the reason on stderr; 2 usage
+# error.
 #
 # Bash 3.2 compatible. Never `cd`.
 set -uo pipefail
@@ -74,7 +75,7 @@ fi
 workflow_path=.github/workflows/tests.yml
 if [ "$local_jobs" = yes ]; then
   workflow="$(cat "$workflow_path" 2>/dev/null)" || workflow=''
-elif ! workflow="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$owner/$repository/contents/$workflow_path?ref=$default_branch" 2>&1)"; then
+elif ! workflow="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$owner/$repository/contents/$workflow_path" 2>&1)"; then
   # A project without the workflow has none of the jobs; any other failure
   # leaves the jobs unknown.
   if ! grep -qF '(HTTP 404)' <<<"$workflow"; then
@@ -84,17 +85,25 @@ elif ! workflow="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$owner/
   workflow=''
 fi
 
+# print_jobs <workflow text>
 print_jobs() {
   local check
   while IFS= read -r check; do
-    if grep -qxF -- "    name: $check" <<<"$workflow"; then
+    if grep -qxF -- "    name: $check" <<<"$1"; then
       printf '%s\n' "$check"
     fi
   done <<<"$wanted_checks"
 }
 
+jobs="$(print_jobs "$workflow")"
 if [ "$mode" = jobs ]; then
-  print_jobs
+  # The caller records an empty answer as final, so a job that only waits for a
+  # push must not give one.
+  if [ -z "$jobs" ] && [ -n "$(print_jobs "$(cat "$workflow_path" 2>/dev/null)")" ]; then
+    echo "the CI jobs in $workflow_path are not on $default_branch on GitHub yet: push or merge them, then run this again" >&2
+    exit 1
+  fi
+  [ -z "$jobs" ] || printf '%s\n' "$jobs"
   exit 0
 fi
 
@@ -109,4 +118,5 @@ if ! resolve_declared_required "$default_branch"; then
   exit 1
 fi
 
-print_jobs | jq -Rr --argjson required "$DECLARED_REQUIRED" 'select(. as $check | $required | index([$check]) | not)'
+[ -n "$jobs" ] || exit 0
+jq -Rr --argjson required "$DECLARED_REQUIRED" 'select(. as $check | $required | index([$check]) | not)' <<<"$jobs"

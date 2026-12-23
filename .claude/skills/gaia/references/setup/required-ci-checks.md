@@ -66,13 +66,13 @@ On success, tell the user:
 bash .gaia/scripts/required-ci-checks.sh missing --owner <owner> --repo <repo>
 ```
 
-`<owner>` and `<repo>` come from the `detect-remote` call in `## Detect`. A non-zero exit: show the error, record nothing and stop. No line: nothing is missing, so stop. Otherwise the lines are `<contexts>`. Read the default branch with the last call of `## Detect`, then the required checks as `## Register` reads them:
+A non-zero exit: show the error, record nothing and stop. No line: nothing is missing, so stop. Otherwise the lines are `<contexts>`. Read the required checks as `## Register` reads them:
 
 ```bash
 gh api "repos/<owner>/<repo>/branches/<default-branch>/protection/required_status_checks" --jq '.contexts'
 ```
 
-A non-zero exit: this branch has no classic rule to add them to, as when a ruleset protects it. Ask nothing, record nothing, tell the user this and stop:
+A non-zero exit: `## Register` would fail too, as when only a ruleset protects the branch. Ask nothing, record nothing, tell the user this and stop:
 
 ```
 The CI checks <contexts, comma-separated> run on this project, but a pull request can merge while they are red. GAIA could not read a branch protection rule with required status checks on <default-branch>, so a repository admin needs to add them in the repository settings, to the ruleset or the branch protection rule.
