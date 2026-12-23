@@ -475,7 +475,7 @@ later_bundle() {
   [ "$output" = "BLOCKING 2.4.0 $LATER/.gaia/migrations/2.4.0.md" ]
   run --separate-stderr bash "$REPO_ROOT/.gaia/scripts/update-gaia-preflight.sh" select-notes --latest-dir "$LATER" --baseline 2.4.0 --latest 2.5.0
   [ "$status" -eq 0 ]
-  [ "$output" = "AFTER_MERGE 2.5.0 $LATER/.gaia/migrations/2.5.0.md" ]
+  [ "$output" = "$(printf 'AFTER_MERGE 2.4.1 %s\nAFTER_MERGE 2.5.0 %s' "$LATER/.gaia/migrations/2.4.1.md" "$LATER/.gaia/migrations/2.5.0.md")" ]
   grep -qF 'select-notes --latest-dir <bundle folder> --baseline 2.4.0 --latest <target>' "$NOTE"
   grep -qF 'Persist the `AFTER_MERGE` lines' "$NOTE"
 }
@@ -484,7 +484,7 @@ later_bundle() {
   later_bundle blocking
   run --separate-stderr bash "$REPO_ROOT/.gaia/scripts/update-gaia-preflight.sh" select-notes --latest-dir "$LATER" --baseline 2.4.0 --latest 2.5.0
   [ "$status" -eq 0 ]
-  [ "$output" = "BLOCKING 2.5.0 $LATER/.gaia/migrations/2.5.0.md" ]
+  [ "$output" = "$(printf 'AFTER_MERGE 2.4.1 %s\nBLOCKING 2.5.0 %s' "$LATER/.gaia/migrations/2.4.1.md" "$LATER/.gaia/migrations/2.5.0.md")" ]
   grep -qF 'A `BLOCKING` line from it: stop before any merge' "$NOTE"
 }
 
