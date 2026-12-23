@@ -570,6 +570,44 @@ run_references() {
 .claude/commands/ship-it.md|`/ship-it`|REFERENCED readme.md
 .claude/commands/ship-it.md|we ship-it in docs/ship-it and /ship-items|UNREFERENCED
 CASES
+
+  add_skill ship-it
+  start_case 'a skill of the same name answers to the slash name'
+  printf 'then run /ship-it.\n' >"$REFERENCE_REPO/readme.md"
+  run_references .claude/commands/ship-it.md
+  [ "$output" = "UNREFERENCED" ]
+  printf 'see .claude/commands/ship-it.md\n' >"$REFERENCE_REPO/readme.md"
+  run_references .claude/commands/ship-it.md
+  [ "$output" = "REFERENCED readme.md" ]
+
+  start_case 'the update removes the skill too'
+  printf 'then run /ship-it.\n' >"$REFERENCE_REPO/readme.md"
+  write_manifest "$BASELINE" .claude/commands/ship-it.md .claude/skills/ship-it/SKILL.md
+  write_manifest "$LATEST" readme.md
+  run_references .claude/commands/ship-it.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "REFERENCED readme.md" ]
+
+  start_case 'the latest release keeps the skill'
+  write_manifest "$LATEST" .claude/skills/ship-it/SKILL.md
+  run_references .claude/commands/ship-it.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "UNREFERENCED" ]
+
+  start_case "the skill is the project's own"
+  write_manifest "$BASELINE" .claude/commands/ship-it.md
+  write_manifest "$LATEST" readme.md
+  run_references .claude/commands/ship-it.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "UNREFERENCED" ]
+
+  rm -r "$REFERENCE_REPO/.claude/skills/ship-it"
+  start_case 'the latest release adds the skill'
+  write_manifest "$LATEST" .claude/skills/ship-it/SKILL.md
+  run_references .claude/commands/ship-it.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "UNREFERENCED" ]
+
+  start_case 'the user deleted the skill both releases ship'
+  write_manifest "$BASELINE" .claude/commands/ship-it.md .claude/skills/ship-it/SKILL.md
+  run_references .claude/commands/ship-it.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "REFERENCED readme.md" ]
 }
 
 # add_package <name> <path> [web]: a registered package's descriptor.

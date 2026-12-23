@@ -138,6 +138,24 @@ outdated_copy() {
   ! mentions "$LATEST_DIR/$file" "$pattern"
 }
 
+# survives_update <path>: true when the project has <path> after the update,
+# which may remove a file only the previous release ships, adds one only the latest
+# release ships, and does not bring back one the user deleted.
+survives_update() {
+  local from_baseline from_latest
+  if [ -z "$BASELINE_DIR" ]; then
+    [ -f "$TREE/$1" ]
+    return
+  fi
+  from_baseline="$(manifest_keys "$BASELINE_DIR")" || die 1 "cannot list the files of $BASELINE_DIR"
+  from_latest="$(manifest_keys "$LATEST_DIR")" || die 1 "cannot list the files of $LATEST_DIR"
+  if grep -qxF -e "$1" < <(printf '%s\n' "$from_baseline"); then
+    [ -f "$TREE/$1" ] && grep -qxF -e "$1" < <(printf '%s\n' "$from_latest")
+  else
+    [ -f "$TREE/$1" ] || grep -qxF -e "$1" < <(printf '%s\n' "$from_latest")
+  fi
+}
+
 # A link's URL writes a space as `%20`.
 escape_ere() {
   printf '%s' "$1" | sed -e 's/[][\\.*^$+?(){}|]/\\&/g' -e 's/ /( |%20)/g'
@@ -218,7 +236,8 @@ find_extensionless_mention() {
 # The two directories are optional because the merge replaces the scripts while
 # the agent still follows the previous release's instructions, which pass
 # neither. Without them, a mention in a file the update removes, or in an old
-# copy the update replaces, counts.
+# copy the update replaces, counts, and a skill the update removes still answers
+# to its slash name.
 cmd_references() {
   require_set TREE PATH_ARG
   local ignored="$PATH_ARG" known search_list folder name
@@ -245,7 +264,8 @@ $search_list
 EOF_SEARCHES
   [ -n "$MENTION" ] || find_extensionless_mention "$ignored"
   # An agent is dispatched by its bare name or `@agent-<name>`, and a command is
-  # run as `/name`.
+  # run as `/name`, unless a skill of that name still answers to it after the
+  # update.
   name="${PATH_ARG##*/}"
   name="$(escape_ere "${name%.md}")"
   case "$PATH_ARG" in
@@ -253,7 +273,9 @@ EOF_SEARCHES
       [ -n "$MENTION" ] || find_mention . "(^|[^[:alnum:]_.-]|@agent-)_*${name}[_-]*($|[^[:alnum:]_-])" "$ignored"
       ;;
     .claude/commands/*.md | */.claude/commands/*.md)
-      [ -n "$MENTION" ] || find_mention . "(^|[^[:alnum:]_./-])_*/${name}[_-]*($|[^[:alnum:]_/-])" "$ignored"
+      folder="${PATH_ARG%/commands/*}/skills/$(basename -- "$PATH_ARG" .md)/SKILL.md"
+      [ -n "$MENTION" ] || survives_update "$folder" \
+        || find_mention . "(^|[^[:alnum:]_./-])_*/${name}[_-]*($|[^[:alnum:]_/-])" "$ignored"
       ;;
   esac
   # An import, a workflow step or a slash command names these by their folder.
