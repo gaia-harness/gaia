@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-23
+updated: 2026-12-24
 tags: [concept, claude, hooks]
 ---
 
@@ -16,6 +16,7 @@ A denied Bash call runs none of its commands, and the reason names only the refu
 
 - A `PreToolUse` hook refuses a call only by exit 2 with the reason on stderr, or by exit 0 with JSON `permissionDecision: "deny"` on stdout.
 - On any other exit code, a missing script or a timeout, the call runs, unless the registration sets `"onFailure": "block"`.
+- After `ExitWorktree` the session keeps the worktree's registrations, but each command looks for its script in the checkout the session is now in. A script that only the worktree's branch has is then missing. What to do before leaving: `.claude/skills/gaia/references/work-lifecycle.md`, `## 4. Enter the worktree` and `### Pull before leaving the worktree`.
 - `permissionDecision: "ask"` puts the call to the user. Use it only when nothing in the call tells a wanted one from an unwanted one; an unattended session treats it as a denial.
 - Claude never sees the stderr of a hook that exits 0. To tell Claude something without refusing, print JSON with `additionalContext`.
 - A sub-agent's payload, a fork's included, carries `agent_id`; the main thread's does not. Both carry the same `session_id`.

@@ -67,6 +67,8 @@ This is the project instruction to use `EnterWorktree` and `ExitWorktree` for th
 
 In step 3, isolation.md `## Worktree creation` enters the worktree, renames its branch and reads `RESOLVED_ROOT`: do it once, and not at all in a session already inside a linked worktree. Pass `<branch-name>` as printed, `/` included: a name with `+` is refused. Never create the worktree with `git worktree add`. Every later command runs inside the worktree.
 
+**Before you leave a worktree whose branch is not merged**, with `ExitWorktree({action: "keep"})`, write and send everything you still owe, such as a handoff. The session keeps the worktree's hook registrations, but the hook commands then look for their scripts in the main checkout. When the branch added a hook registered with `"onFailure": "block"`, its script is not there, and every call it matches is refused.
+
 In feature-branch mode, skip this step.
 
 ## 5. Commit and open the draft PR
@@ -112,6 +114,23 @@ It finds the branch and its worktree, removes both, prunes the branch's local st
 - Never force a pull, and never stash. Never delete by hand what the script refused to delete, unless the user decides it.
 - A main checkout older than the script lacks it. On its default branch, pull it first with `git pull --ff-only origin <default branch>`; the script then runs the install that pull needs. On any other branch, delete nothing and report that the cleanup is still to do.
 
+### Pull before leaving the worktree
+
+A session inside the merged worktree updates the main checkout before it calls `ExitWorktree`, so that the hook scripts the branch added are there (step 4 says why). Run these from the worktree:
+
+```bash
+git -C <main checkout path> branch --show-current
+git -C <main checkout path> status --porcelain
+```
+
+When the first prints the default branch and the second prints nothing:
+
+```bash
+git -C <main checkout path> pull --ff-only origin <default branch>
+```
+
+Otherwise skip the pull. When you skip it or it fails, say so and go on with the cleanup.
+
 ### Worktree entered by name in this session
 
 For a tree this session created with `EnterWorktree({name})`. From inside it, with `RESOLVED_ROOT` as the path:
@@ -120,11 +139,11 @@ For a tree this session created with `EnterWorktree({name})`. From inside it, wi
 bash .gaia/scripts/merge-cleanup.sh --pr <N> --check <worktree path>
 ```
 
-On exit 127 the branch is older than the script: run the main checkout's copy instead, by its absolute path. Only once it exits 0, call `ExitWorktree({action: "remove", discard_changes: true})`, which returns the session to the main checkout. Run the script there: the call leaves the renamed branch behind.
+On exit 127 the branch is older than the script: run the main checkout's copy instead, by its absolute path. Only once it exits 0, do `### Pull before leaving the worktree`, then call `ExitWorktree({action: "remove", discard_changes: true})`, which returns the session to the main checkout. Run the script there: the call leaves the renamed branch behind.
 
 ### Worktree entered by path or in an earlier session
 
-`ExitWorktree` cannot remove these. When the session is inside the tree, leave it with `ExitWorktree({action: "keep"})`, then run the script.
+`ExitWorktree` cannot remove these. When the session is inside the tree, do `### Pull before leaving the worktree` and leave with `ExitWorktree({action: "keep"})`. Then run the script.
 
 ### Feature branch
 
