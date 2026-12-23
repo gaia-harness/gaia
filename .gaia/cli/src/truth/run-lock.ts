@@ -23,28 +23,38 @@ const isRunning = (effects: Effects, pid: string): boolean => {
   return exitCode === 0 && stdout.includes('truth');
 };
 
+/** Runs `work`, refused while another process works in `folder`. */
+export const runAlone = async (
+  effects: Effects,
+  {folder, ownPid = String(process.pid)}: {folder: string; ownPid?: string},
+  work: () => number | Promise<number>
+): Promise<number> => {
+  const file = path.join(folder, 'running.pid');
+
+  effects.mkdir(folder);
+  effects.exclusively(`${file}.lock`, () => {
+    const pid = effects.readFile(file) ?? '';
+
+    if (pid !== '' && pid !== ownPid && isRunning(effects, pid)) {
+      throw new Error(`process ${pid} is already working on the truth run`);
+    }
+
+    effects.writeFile(file, ownPid);
+  });
+
+  try {
+    return await work();
+  } finally {
+    effects.writeFile(file, '');
+  }
+};
+
 /** The step, refused while another process is in one that must run alone. */
 export const alone =
-  (step: Step, ownPid = String(process.pid)): Step =>
-  async (around, args) => {
-    const {effects, mainRoot} = around;
-    const folder = ledgerFolder(mainRoot);
-    const file = path.join(folder, 'running.pid');
-
-    effects.mkdir(folder);
-    effects.exclusively(`${file}.lock`, () => {
-      const pid = effects.readFile(file) ?? '';
-
-      if (pid !== '' && pid !== ownPid && isRunning(effects, pid)) {
-        throw new Error(`process ${pid} is already working on the truth run`);
-      }
-
-      effects.writeFile(file, ownPid);
-    });
-
-    try {
-      return await step(around, args);
-    } finally {
-      effects.writeFile(file, '');
-    }
-  };
+  (step: Step, ownPid?: string): Step =>
+  async (around, args) =>
+    runAlone(
+      around.effects,
+      {folder: ledgerFolder(around.mainRoot), ownPid},
+      async () => step(around, args)
+    );

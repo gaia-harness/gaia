@@ -14,12 +14,17 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Added
+
+- **`/gaia-truth` can check one branch before its first audit (maintainer repo only):** `gaia-maintainer truth check` finds statements a branch made false, and the removed paths and flags GAIA's text still names. It reports and blocks nothing.
+
 ### Changed
 
 - **New tagline:** GAIA now describes itself as "a disciplined harness for Claude Code", and the README intro calls what clears a source change for merge "the audit" instead of "the Code Audit Team" (#4497).
 
 ### Fixed
 
+- **A truth sweep is no longer stopped for up to a week by a limit your account does not have (maintainer repo only):** after an account switch, it drops the old account's weekly usage window once a new five-hour window is read without one.
 - **`/update-deps` keeps a security floor that still protects a path:** the override audit compared advisory ids only, so it could remove a floor when the same advisory was already open elsewhere in your tree. It now compares each affected version and dependency path, keeps every override under test when `pnpm audit` truncates any finding's path list, and sees findings below your `auditLevel` (#4498).
 
 ## [2.4.0] - 2026-12-23

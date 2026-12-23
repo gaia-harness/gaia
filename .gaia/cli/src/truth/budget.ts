@@ -3,6 +3,7 @@
  * starts, and `claude --max-budget-usd` stops it there. Claude Code checks that
  * after each response, so a call can pass its reservation by its last response.
  */
+import type {Stop} from './progress.js';
 import type {Measured, Spend} from './run-store.js';
 
 /** The share of the cap finding may spend; the rest settles what it found and lands the fixes. */
@@ -45,7 +46,7 @@ type AdmitRequest = {
   stage: string;
 };
 
-const cents = (value: number): number => Number(value.toFixed(2));
+export const cents = (value: number): number => Number(value.toFixed(2));
 
 /** Where finding stops under a run's cap. */
 export const findingStop = (capUsd: number): number =>
@@ -115,7 +116,7 @@ export const projectFinding = ({
  * `projectFinding` for a run under way, counting as spent only what these stages
  * cost: other stages and hand charges are not finding.
  */
-export const projectRunFinding = (
+const projectRunFinding = (
   stages: Parameters<typeof stageProgress>[0],
   spend: Spend
 ): number =>
@@ -126,3 +127,33 @@ export const projectRunFinding = (
     ),
     stages: stageProgress(stages, spend),
   });
+
+/** Stops a run whose finding would cost more than its limit. */
+export const projectionStop = (
+  {
+    isPastProjection,
+    limitUsd,
+    stages,
+  }: {
+    isPastProjection: boolean;
+    limitUsd: number;
+    stages: () => Parameters<typeof stageProgress>[0];
+  },
+  spend: Spend
+): Stop | undefined => {
+  if (isPastProjection) return undefined;
+
+  // Asked before every call, so a run started again does not get past a stop
+  // without the flag.
+  // Settling and hand charges stay out: counted here, they would stop a resumed
+  // run short of the settling its own limit still has room for. Admission counts
+  // them, and its `budget` stop goes on to settling.
+  const projectedUsd = projectRunFinding(stages(), spend);
+
+  return projectedUsd > limitUsd ?
+      {
+        detail: `finding would cost $${projectedUsd}, past the $${limitUsd} limit`,
+        reason: 'projection',
+      }
+    : undefined;
+};
