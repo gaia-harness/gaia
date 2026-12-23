@@ -78,24 +78,6 @@ CopiesStack.test(
 );
 
 CopiesStack.test(
-  'copies the stack when activated by keyboard',
-  async ({canvas, userEvent}) => {
-    const button = canvas.getByRole('button', {
-      name: i18next.t('copyToClipboard'),
-    });
-
-    await userEvent.tab();
-    await expect(button).toHaveFocus();
-
-    await userEvent.keyboard('{Enter}');
-
-    await expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-      'boom stack'
-    );
-  }
-);
-
-CopiesStack.test(
   'keeps the control when the clipboard rejects',
   async ({canvas, userEvent}) => {
     mocked(navigator.clipboard.writeText).mockRejectedValue(

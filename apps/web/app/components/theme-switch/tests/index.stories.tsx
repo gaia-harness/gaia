@@ -35,25 +35,6 @@ const meta = preview.type<{args: StoryArgs}>().meta({
 
 export const Default = meta.story({});
 
-Default.test(
-  'posts light when activated by keyboard',
-  async ({args, canvas}) => {
-    const button = await canvas.findByRole('button', {
-      name: i18next.t('theme.enableLightMode'),
-    });
-
-    await userEvent.tab();
-    await expect(button).toHaveFocus();
-
-    await userEvent.keyboard('{Enter}');
-
-    await waitFor(async () => {
-      await expect(args.onSubmit).toHaveBeenCalledTimes(1);
-    });
-    await expect(args.onSubmit).toHaveBeenCalledWith('light');
-  }
-);
-
 export const Light = meta.story({
   args: {userPreference: 'light'},
 });

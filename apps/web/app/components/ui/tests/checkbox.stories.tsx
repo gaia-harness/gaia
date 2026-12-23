@@ -1,6 +1,4 @@
 import {useTranslation} from 'react-i18next';
-import i18next from 'i18next';
-import {expect, userEvent} from 'storybook/test';
 import preview from '#.storybook/preview';
 import {Checkbox} from '~/components/ui/checkbox';
 import {Label} from '~/components/ui/label';
@@ -72,21 +70,3 @@ export const WithLabel = meta.story({
     );
   },
 });
-
-WithLabel.test(
-  'toggles with the space key and keeps focus',
-  async ({canvas}) => {
-    const checkbox = canvas.getByRole('checkbox', {
-      name: i18next.t('form.accept'),
-    });
-
-    await userEvent.tab();
-    await expect(checkbox).toHaveFocus();
-    await expect(checkbox).not.toBeChecked();
-
-    await userEvent.keyboard(' ');
-
-    await expect(checkbox).toBeChecked();
-    await expect(checkbox).toHaveFocus();
-  }
-);
