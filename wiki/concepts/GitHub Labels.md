@@ -35,7 +35,7 @@ The `audience` axis answers two questions at two layers, under one name. A regis
 An `enhancement` issue carries no `difficulty:` or `footprint:` label. One also labeled `tech-debt` is a tech-debt issue, labeled by the `file-tech-debt` skill.
 <!-- gaia:maintainer-only:start -->
 
-In the GAIA maintainer repository, an `enhancement` issue also takes one `audience:` label, chosen by who can observe the change: `.claude/skills/file-tech-debt/SKILL.md` `## Choosing the labels`.
+In the GAIA maintainer repository, an `enhancement` issue also takes one `audience:` label, chosen as `.claude/skills/file-tech-debt/SKILL.md` `## Choosing the labels` says.
 <!-- gaia:maintainer-only:end -->
 
 <!-- gaia:labels:generated-start -->
