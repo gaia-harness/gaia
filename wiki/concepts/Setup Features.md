@@ -20,6 +20,7 @@ A setup feature is one decision `/setup-gaia` owns: a machine tool, a GitHub set
 - `admin`: applying it needs a repository admin.
 - `standalone`: its reference runs on what it probes itself, with nothing from the calling phase. Every feature added after 2.0.0 must be standalone, so `/update-gaia` can apply or ask it without the full setup flow.
 - `reference`: the repo-relative file that holds the feature's logic.
+- `checks`: on `required-ci-checks` only, the tests workflow jobs the default branch should require. This is their one definition, and the list can grow under the same id: see `## A list that grows`.
 
 ## Decisions
 
@@ -29,6 +30,17 @@ Project-scope decisions live in `.gaia/project.json` under `setup_decisions` (se
 
 - `gaia setup record <id> <value>` writes one decision to the scope the list gives the id, and refuses an unknown id or a value outside the three.
 - `gaia setup drift` compares a feature list with the records and reports the undecided ids, each with the action that settles it.
+
+## A list that grows
+
+A release can add a check to `required-ci-checks`, and a recorded project is not undecided, so drift alone never reports it. `.gaia/scripts/required-ci-checks.sh missing` compares the list with what the default branch requires now, through branch protection or a ruleset, and names each listed check that the project runs but does not require. No record of the settled checks is kept, because GitHub holds the answer.
+
+- Only an `applied` record is compared. `declined` and `not-applicable` are never asked again.
+- An admin is asked once, by `/setup-gaia` or `/update-gaia`. An admin may have removed a check on purpose, so a recorded project never gets one added without a question. Skipping records `declined`, which ends the offers for later checks too, and leaves the checks already required in place.
+- Anyone else is told that an admin's `/setup-gaia` still owes it. The comparison needs only read access.
+- When GitHub cannot be read, the run says so and changes nothing.
+
+`/update-gaia` runs the main checkout's copy of its drift script, so the update that first brings this comparison does not make it. `/setup-gaia` does, once that update is merged.
 
 ## Who uses it
 
