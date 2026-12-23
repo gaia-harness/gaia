@@ -171,13 +171,13 @@ When any `git` or `gh` command below fails, print its error and end the run. Do 
 1. **Remove lapsed declines**: `git rm --quiet -- <path>` for each path `.gaia/cli/gaia codify-ledger lapsed` prints.
 2. **Commit everything and push**, with the message in a file: `chore(codify): <what was approved and declined>`.
 3. **Open the pull request**: `gh pr create --draft --title "<the commit subject>" --body-file <file>`, then `bash .gaia/scripts/pr-body-stamp.sh write --pr <N>`.
-4. **Audit it.** Read `wiki/concepts/PR Merge Workflow.md` and run its `## Run the audit`. A pull request that only changes `.gaia/codify-declines/` is out of audit scope: it skips the checks before the first audit too, and takes a review in step 7 instead.
+4. **Audit it.** Read `wiki/concepts/PR Merge Workflow.md` and run its `## Run the audit`. A pull request that only changes `.gaia/codify-declines/` is out of audit scope: it skips the checks before the first audit too. Give it its review now instead, by `.claude/skills/gaia/references/pr-review.md`.
 5. **Wait for the required checks** with `gh pr checks <N> --required --watch`. When one fails, read its log, say which and why, and end the run with the pull request open. When `gh` says no checks are reported, or none are required, go on. When they are only slow, go on.
 6. **Ask to merge** with `AskUserQuestion`, header `Merge codify PR?`, question `Merge PR #<N> now, or leave it open for review?`:
    - `Merge`, first and marked `(Recommended)`.
    - `Leave open`. While a leftover waits on the user's decision (that page's `### 4. Merge`), this one is first and marked instead, and the question names each such leftover.
    - `Fix these first`, only when that page offers it. Its description, place and handling are the page's. After its new audit, go back to step 5.
-7. **On `Merge`**, first give a pull request that took no audit its review, by `.claude/skills/gaia/references/pr-review.md`. Then run `gh pr merge <N> --squash --delete-branch --auto --match-head-commit <the full head sha>`, then `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20`. On any answer but `MERGED`, do what that page's `## Post-merge verification before cleanup` says for it.
+7. **On `Merge`**, run `gh pr merge <N> --squash --delete-branch --auto --match-head-commit <the full head sha>`, then `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20`. On any answer but `MERGED`, do what that page's `## Post-merge verification before cleanup` says for it.
 8. **After `MERGED`, clean up now**: read `.claude/skills/gaia/references/work-lifecycle.md` `## 8. Cleanup` and follow it.
 
 A run that ends before the merge, `Leave open` included, reports the pull request's URL and the path of a worktree it leaves behind.
