@@ -64,7 +64,7 @@ const readReport = (session: FixSession, file: string): WrittenTest[] => {
  * masked: a writer may never remove a test. With a sibling test it may replace
  * a story's assertion with one of absence.
  */
-const checkWriterDelta = async (
+export const checkWriterDelta = async (
   session: FixSession,
   snapshot: string,
   sibling: string

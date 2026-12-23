@@ -35743,6 +35743,12 @@ var failedSplit = (detail, shown) => new FixAbandoned(
   `line limit: ${detail}`,
   `the fix takes a file over the line limit, and ${shown}`
 );
+var FORBIDDEN_PATH_REASON = "its split needs a path the fixer may not change";
+var ENFORCEMENT_REFUSAL = /^verifier: (?:.*; )?enforcement-path: /;
+var splitBlocked = (session) => {
+  const result = readJson(session, session.resultFile);
+  return isRecord(result) ? stringOrEmpty(result.split_blocked).trim() : "";
+};
 var forbiddenReason = (context, limit, file2) => {
   if (context.isUnattendedAutonomy && protectedPathStatus(context, file2) !== "not-protected") {
     return "an unattended run may not change it";
@@ -35757,9 +35763,25 @@ var isExcludedByOwnLine = (context, file2) => {
   ) ?? "").split("\n").map((line) => line.trim());
   return listed.includes(file2) && !listed.some((line) => line !== "" && file2.startsWith(`${line}/`));
 };
-var unprotectedHome = (context, shrunk, created) => {
+var unprotectedHomes = (context, changes) => {
   const status = (file2) => protectedPathStatus(context, file2, { alsoRoot: context.root });
-  return shrunk.some((file2) => status(file2) !== "not-protected") ? created.find((file2) => status(file2) !== "protected") : void 0;
+  const isAnySourceProtected = changes.some(
+    ({ before, file: file2 }) => before !== void 0 && status(file2) !== "not-protected"
+  );
+  if (!isAnySourceProtected) return void 0;
+  const homes = changes.filter(
+    ({ before, file: file2 }) => before === void 0 && status(file2) !== "protected"
+  );
+  return homes.length === 0 ? void 0 : homes.map(({ file: file2 }) => file2).join(", ");
+};
+var checkTestsKept = async (session, before) => {
+  const { errors, isPassing } = await checkWriterDelta(session, before, "");
+  if (!isPassing) {
+    throw failedSplit(
+      `the lost-test check refused it: ${errors}`,
+      "its split took a test or an assertion out of a test file"
+    );
+  }
 };
 var splitPaths = ({ context }, before, after) => {
   const listed = listTreeChanges(context, before, after);
@@ -35788,6 +35810,13 @@ var checkedSplit = (session, files, { after, before }) => {
     before: showAt(context, before, file2),
     file: file2
   }));
+  const blocked = changes.length === 0 ? splitBlocked(session) : "";
+  if (blocked !== "") {
+    throw failedSplit(
+      `the fixer found no permitted name: ${blocked}`,
+      "protected or forbidden paths leave its split no name for a new file"
+    );
+  }
   const created = changes.filter((change) => change.before === void 0);
   const limit = unofferedPaths(context);
   for (const { file: file2 } of created) {
@@ -35795,7 +35824,7 @@ var checkedSplit = (session, files, { after, before }) => {
     if (reason !== void 0) {
       throw failedSplit(
         `the split created ${file2}: ${reason}`,
-        "its split needs a path the fixer may not change"
+        FORBIDDEN_PATH_REASON
       );
     }
   }
@@ -35803,21 +35832,14 @@ var checkedSplit = (session, files, { after, before }) => {
   if (problem !== void 0) {
     throw failedSplit(problem, "its split was not a pure move into a new file");
   }
-  const made = created.map(({ file: file2 }) => file2);
-  const exposed = unprotectedHome(
-    context,
-    changes.flatMap(
-      ({ before: held, file: file2 }) => held === void 0 ? [] : [file2]
-    ),
-    made
-  );
+  const exposed = unprotectedHomes(context, changes);
   if (exposed !== void 0) {
     throw failedSplit(
-      `the split moved protected code into ${exposed}, which is not protected`,
-      "its split moved protected code into a file that is not protected"
+      `the split changed a protected file and made these unprotected ones: ${exposed}`,
+      "its split of a protected file made a file that is not protected"
     );
   }
-  return made;
+  return created.map(({ file: file2 }) => file2);
 };
 var splitOverLimit = async (session, files, logFile) => {
   session.split ??= { created: /* @__PURE__ */ new Set(), tried: /* @__PURE__ */ new Set() };
@@ -35844,10 +35866,14 @@ var splitOverLimit = async (session, files, logFile) => {
     await repairByFixer(session, { logFile, step: LINE_LIMIT_STEP_NAME });
   } catch (error62) {
     if (!(error62 instanceof FixAbandoned)) throw error62;
-    throw failedSplit(error62.message, `its split failed: ${error62.shownReason}`);
+    throw failedSplit(
+      error62.message,
+      ENFORCEMENT_REFUSAL.test(error62.message) ? FORBIDDEN_PATH_REASON : `its split failed: ${error62.shownReason}`
+    );
   }
   const after = workingTreeId(session, `split-${session.attempts}-after`);
   const made = checkedSplit(session, files, { after, before });
+  await checkTestsKept(session, before);
   for (const file2 of made) created.add(file2);
   logEvent(session.context, {
     created: made.map((file2) => path49.basename(file2)).join(", "),

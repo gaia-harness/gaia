@@ -17,7 +17,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 ### Fixed
 
 - **The audit no longer parks on a fix its own finding asked for in words:** when a finding asks to correct "the fixer prompt" without giving the path, that file now counts as part of the fix, as long as exactly one existing file fits the words. Before, the run stopped and waited for a person (#4509).
-- **An audit fix no longer fails GAIA's file line limit in CI (maintainer repo only):** `gaia audit run` now measures harness file growth from the pull request's base, as CI does, and when a fix takes a file over the limit it splits the file in the same run instead of dropping the fix. The limit itself now fails a new harness file over 400 lines, which only warned before, and covers test files: a new one over the limit fails, and an existing one is judged only on what the change adds (#4510).
+- **An audit fix no longer fails GAIA's file line limit in CI (maintainer repo only):** `gaia audit run` now measures harness file growth from the pull request's base, as CI does, and when a fix takes a file over the limit it splits the file in the same run, and drops the fix only when that split fails or the file cannot be split safely, such as one the release exclude list names on its own line. The limit itself now fails a new harness file over 400 lines, which only warned before, and covers test files: a new one over the limit fails, and an existing one is judged only on what the change adds (#4510).
 
 ## [2.4.1] - 2026-12-23
 

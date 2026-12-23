@@ -1,6 +1,7 @@
 /**
  * Whether a split only moved code: a comparison of line counts per text, which
- * catches a rewritten, added or lost line, though not a reordered one.
+ * catches a rewritten, added or lost line, though not a reordered one or a
+ * dropped blank one.
  */
 import {linesLeft} from '../util/lines-left.js';
 

@@ -1,9 +1,7 @@
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
-import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {newlineCount} from '../../fitness/rules/authoring-helpers.js';
-import type {ProcessResult} from '../../util/run-process.js';
 import {MANIFEST} from '../fix-companions.js';
 import {ok} from './fake-effects.js';
 import type {RoundAnswers} from './fix-round-repo.js';
@@ -13,17 +11,29 @@ import {
   fixRound,
   writeResult,
 } from './fix-round-repo.js';
+import {
+  constants,
+  edits,
+  failing,
+  FILE,
+  GROWN,
+  lineCountOf,
+  lineLimitRound,
+  MORE_PARTS,
+  PARTS,
+  SCRIPT,
+  SCRIPT_PARTS,
+  SECURITY_PARTS,
+  SECURITY_TEST,
+  SPLIT,
+  SPLIT_IN_TWO,
+} from './fix-split-round.js';
 import type {ScriptedCall} from './fix-world.js';
 import {
   git,
   REAL_CLI_TIMEOUT_MILLISECONDS,
   write,
 } from './gate-manifest-repo.js';
-
-const FILE = 'app/a.ts';
-const PARTS = 'app/a-parts.ts';
-// Sorts before `PARTS`, so git lists it first of the two.
-const MORE_PARTS = 'app/a-more.ts';
 
 let scratch = '';
 
@@ -34,80 +44,6 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(scratch, {force: true, recursive: true});
 });
-
-const constants = (from: number, to: number): string =>
-  Array.from(
-    {length: to - from},
-    (_, index) => `const value${from + index} = ${from + index};\n`
-  ).join('');
-
-const lineCountOf = (root: string, file: string): number => {
-  try {
-    return newlineCount(readFileSync(path.join(root, file), 'utf8'));
-  } catch {
-    return 0;
-  }
-};
-
-const failing = (output: string): ProcessResult => ({
-  exitCode: 1,
-  stderr: '',
-  stdout: output,
-});
-
-const SECURITY_TEST = 'app/a.test.ts';
-const SECURITY_PARTS = 'app/a.test-parts.ts';
-
-// The runner's report on each file over the limit, in its own output shape.
-const lineLimitRound = (root: string): ProcessResult => {
-  const over = [FILE, PARTS, SECURITY_TEST, SECURITY_PARTS].filter(
-    (file) => lineCountOf(root, file) > 400
-  );
-
-  return over.length === 0 ?
-      ok('PASS  line-limit (0s)\n')
-    : failing(
-        [
-          'PASS  shell-lint (1s)',
-          'FAIL  line-limit (0s)',
-          ...over.map(
-            (file) =>
-              `  ${file}:1 authoring.harness.growth: The file grew from 260 to 404 lines`
-          ),
-          '  audited-head re-run on abc1234: 0s, did not reproduce these',
-          '  reproduce: ./.gaia/cli/gaia fitness check --base abc',
-          'PASS  01-files-present (1s)',
-          '',
-        ].join('\n')
-      );
-};
-
-/** A fixer call that writes `files` and declares every one the fix changed so far. */
-const edits =
-  (root: string, files: Record<string, string>): ScriptedCall =>
-  (spec) => {
-    for (const [file, text] of Object.entries(files)) write(root, file, text);
-    writeResult(
-      spec.prompt,
-      [FILE, PARTS, MORE_PARTS].filter((file) => lineCountOf(root, file) > 0)
-    );
-
-    return undefined;
-  };
-
-const GROWN = {[FILE]: constants(0, 404)};
-
-const SPLIT = {
-  [FILE]: `import {value0} from './a-parts.js';\n${constants(100, 404)}`,
-  [PARTS]: `${constants(0, 100)}export {value0};\n`,
-};
-
-// The same move into two new files.
-const SPLIT_IN_TWO = {
-  [FILE]: `import {value0} from './a-parts.js';\nimport {value50} from './a-more.js';\n${constants(100, 404)}`,
-  [MORE_PARTS]: `${constants(50, 100)}export {value50};\n`,
-  [PARTS]: `${constants(0, 50)}export {value0};\n`,
-};
 
 /** A round whose first fixer call takes the file over the limit. */
 const overLimitRound = async (
@@ -158,11 +94,11 @@ describe(
         steps: (root) => [
           (spec) => {
             write(root, FILE, constants(0, 10));
-            writeResult(
-              spec.prompt,
-              [FILE],
-              [{behavior: 'only owners read', kind: 'access'}]
-            );
+            writeResult(spec.prompt, [FILE], {
+              securityBehaviors: [
+                {behavior: 'only owners read', kind: 'access'},
+              ],
+            });
 
             return undefined;
           },
@@ -225,18 +161,21 @@ describe(
 
     test.each<{
       isAttended?: boolean;
+      isProtectedSetUnread?: boolean;
       name: string;
       protectedPaths?: readonly string[];
       reason: string;
       releaseExclude?: string;
       split: Record<string, string>;
+      splitBlocked?: string;
+      verifierErrors?: NonNullable<RoundAnswers['verifierErrors']>;
     }>([
       {
         isAttended: true,
         name: 'moves protected code into an unprotected file',
         protectedPaths: [FILE],
         reason:
-          'its split moved protected code into a file that is not protected',
+          'its split of a protected file made a file that is not protected',
         split: SPLIT,
       },
       {
@@ -244,8 +183,16 @@ describe(
         name: 'moves protected code into a protected file and an unprotected one',
         protectedPaths: [FILE, MORE_PARTS],
         reason:
-          'its split moved protected code into a file that is not protected',
+          'its split of a protected file made a file that is not protected',
         split: SPLIT_IN_TWO,
+      },
+      {
+        isAttended: true,
+        isProtectedSetUnread: true,
+        name: 'cannot be checked against the protected set',
+        reason:
+          'its split of a protected file made a file that is not protected',
+        split: SPLIT,
       },
       {
         name: 'would need its own release exclude line',
@@ -277,16 +224,60 @@ describe(
         reason: 'its split needs a path the fixer may not change',
         split: SPLIT,
       },
+      {
+        name: 'makes a file the fix verifier refuses as an enforcement path',
+        reason: 'its split needs a path the fixer may not change',
+        split: SPLIT,
+        verifierErrors: (root) =>
+          lineCountOf(root, PARTS) === 0 ?
+            []
+          : [{detail: PARTS, kind: 'enforcement-path'}],
+      },
+      {
+        name: 'takes an assertion out of a test file',
+        reason: 'its split took a test or an assertion out of a test file',
+        split: SPLIT,
+        // Only the check that exempts no file sees the loss.
+        verifierErrors: (_root, argv) =>
+          argv.includes('--writer-snapshot') ?
+            [{detail: FILE, kind: 'assertion-removed'}]
+          : [],
+      },
+      {
+        name: 'finds no name it may give a new file',
+        reason:
+          'protected or forbidden paths leave its split no name for a new file',
+        split: {},
+        splitBlocked: 'every name beside it is protected',
+      },
     ])(
       'is dropped when the split $name',
-      async ({isAttended, protectedPaths, reason, releaseExclude, split}) => {
+      async ({
+        isAttended,
+        isProtectedSetUnread,
+        protectedPaths,
+        reason,
+        releaseExclude,
+        split,
+        splitBlocked,
+        verifierErrors,
+      }) => {
         // Only the split that passes the driver's check reaches the gate again.
         const {before, outcome, root, target} = await overLimitRound(
           (repositoryRoot) => [
-            edits(repositoryRoot, split),
-            answersManifest(repositoryRoot, PARTS, [FILE, PARTS]),
+            edits(repositoryRoot, split, splitBlocked),
+            // A refusal of the fixer's own check earns it one more call first.
+            verifierErrors === undefined ?
+              answersManifest(repositoryRoot, PARTS, [FILE, PARTS])
+            : edits(repositoryRoot, {}),
           ],
-          {isAttended, protectedPaths, releaseExclude}
+          {
+            isAttended,
+            isProtectedSetUnread,
+            protectedPaths,
+            releaseExclude,
+            verifierErrors,
+          }
         );
 
         expect(outcome.isCommitted).toBe(false);
@@ -298,6 +289,30 @@ describe(
         );
       }
     );
+
+    test('is dropped when a protected script loses only source lines to an unprotected file', async () => {
+      const sources = '. ./b-lib.sh\n. ./c-lib.sh\n. ./d-lib.sh\n';
+      const code = 'echo a\n'.repeat(399);
+      const {outcome, target} = await fixRound(scratch, SCRIPT, {
+        harness: lineLimitRound,
+        isAttended: true,
+        protectedPaths: [SCRIPT],
+        steps: (root) => [
+          edits(root, {[SCRIPT]: sources + code}),
+          answersManifest(root, SCRIPT, [SCRIPT]),
+          edits(root, {
+            [SCRIPT]: `. ./a-parts.sh\n${code}`,
+            [SCRIPT_PARTS]: sources,
+          }),
+          answersManifest(root, SCRIPT_PARTS, [SCRIPT, SCRIPT_PARTS]),
+        ],
+      });
+
+      expect(outcome.isCommitted).toBe(false);
+      expect(target.notes.join(' ')).toContain(
+        'its split of a protected file made a file that is not protected'
+      );
+    });
 
     test('may add no file when another check failed', async () => {
       const round = fixRound(scratch, FILE, {

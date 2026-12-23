@@ -21,19 +21,26 @@ const MACHINERY = path.resolve(import.meta.dirname, '../../../../..');
 const valueAfter = (argv: readonly string[], flag: string): string =>
   argv[argv.indexOf(flag) + 1] ?? '';
 
-// The fix verifier: its baseline, and a verdict with no errors.
-const answerVerifier = (argv: readonly string[]): ProcessResult => {
+type VerifierError = {detail: string; kind: string};
+
+// The fix verifier: its baseline, and a verdict with the given errors.
+const answerVerifier = (
+  argv: readonly string[],
+  errors: readonly VerifierError[]
+): ProcessResult => {
+  const isBaseline = argv.includes('baseline');
+
   // A writer's check passes no `--out`.
   if (argv.includes('--out')) {
-    const out = valueAfter(argv, '--out');
-
     writeFileSync(
-      out,
-      argv.includes('baseline') ? '{"schema":1}' : '{"errors":[]}'
+      valueAfter(argv, '--out'),
+      isBaseline ? '{"schema":1}' : JSON.stringify({errors})
     );
   }
 
-  return ok();
+  return isBaseline || errors.length === 0 ?
+      ok()
+    : {exitCode: 1, stderr: '', stdout: ''};
 };
 
 /** What the scripted parts of a round answer; each defaults to passing. */
@@ -42,10 +49,17 @@ export type RoundAnswers = {
   harness?: (root: string) => ProcessResult;
   /** Whether a run given `protectedPaths` stays attended. */
   isAttended?: boolean;
+  /** Whether the protected set cannot be read. */
+  isProtectedSetUnread?: boolean;
   /** The paths the run's protected set holds; given, the run is unattended unless `isAttended`. */
   protectedPaths?: readonly string[];
   /** The text read as `.gaia/release-exclude`. */
   releaseExclude?: string;
+  /** The errors the fix verifier reports, read at each of its checks from the tree and the check's arguments. */
+  verifierErrors?: (
+    root: string,
+    argv: readonly string[]
+  ) => readonly VerifierError[];
 };
 
 /**
@@ -56,7 +70,13 @@ export type RoundAnswers = {
  */
 const partlyRealEffects = (
   root: string,
-  {harness = () => ok(), protectedPaths = [], releaseExclude}: RoundAnswers
+  {
+    harness = () => ok(),
+    isProtectedSetUnread = false,
+    protectedPaths = [],
+    releaseExclude,
+    verifierErrors = () => [],
+  }: RoundAnswers
 ): Effects => ({
   ...realEffects,
   readFile: (file) =>
@@ -68,6 +88,8 @@ const partlyRealEffects = (
     : realEffects.readFile(file),
   run: (command, args, options) => {
     if (command === 'bash' && args[2] === 'confirm-protected-path') {
+      if (isProtectedSetUnread) return {exitCode: 2, stderr: '', stdout: ''};
+
       const isProtected = protectedPaths.includes(args.at(-1) ?? '');
 
       return {exitCode: isProtected ? 0 : 1, stderr: '', stdout: ''};
@@ -81,7 +103,7 @@ const partlyRealEffects = (
     const argv = [command, ...args];
 
     if (String(argv[1]).endsWith('audit-fix-verify.sh')) {
-      return answerVerifier(argv);
+      return answerVerifier(argv, verifierErrors(root, argv));
     }
 
     if (command === 'git' && args.includes('push')) return ok();
@@ -106,7 +128,13 @@ const resultFileOf = (prompt: string): string =>
 export const writeResult = (
   prompt: string,
   changed: string[],
-  securityBehaviors: readonly {behavior: string; kind: string}[] = []
+  {
+    securityBehaviors = [],
+    splitBlocked,
+  }: {
+    securityBehaviors?: readonly {behavior: string; kind: string}[];
+    splitBlocked?: string;
+  } = {}
 ): void => {
   writeFileSync(
     resultFileOf(prompt),
@@ -122,6 +150,7 @@ export const writeResult = (
       reverted_paths: [],
       schema: 1,
       security_behaviors: securityBehaviors,
+      split_blocked: splitBlocked,
     })
   );
 };

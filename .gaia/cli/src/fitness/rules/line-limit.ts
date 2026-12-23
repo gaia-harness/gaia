@@ -194,8 +194,9 @@ const rulesFor = (prefix: string, subject: Subject): RuleDefinition[] =>
 
 /**
  * Test files have rule ids of their own because
- * `.gaia/scripts/harness-split-issues.sh` files a split issue for a file the
- * other rules name and none for a test file.
+ * `.gaia/scripts/harness-split-issues.sh` files a split issue for a file that
+ * `authoring.harness.max-lines` or `authoring.harness.growth` names and none
+ * for a test file.
  */
 export const LINE_LIMIT_RULES: readonly RuleDefinition[] = [
   ...rulesFor('authoring.harness', {

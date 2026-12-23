@@ -10,13 +10,15 @@ import {isCompanion, MANIFEST} from './fix-companions.js';
 import {repairByFixer} from './fix-gate-fixer.js';
 import {generatedPaths} from './fix-generated.js';
 import {unofferedPaths} from './fix-guards.js';
+import {checkWriterDelta} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
-import {listTreeChanges, workingTreeId} from './fix-session.js';
+import {listTreeChanges, readJson, workingTreeId} from './fix-session.js';
+import type {SplitChange} from './fix-split-lines.js';
 import {splitProblem} from './fix-split-lines.js';
 import {maintainerFixTierSteps} from './gate.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
-import {showAt} from './step-helpers.js';
+import {isRecord, showAt, stringOrEmpty} from './step-helpers.js';
 
 /** The step name a line-limit failure is sent to the fixer under (`.gaia/audit/prompts/maintainer-fixer-line-limit.md`). */
 const LINE_LIMIT_STEP_NAME = 'line-limit';
@@ -61,6 +63,18 @@ const failedSplit = (detail: string, shown: string): FixAbandoned =>
     `the fix takes a file over the line limit, and ${shown}`
   );
 
+const FORBIDDEN_PATH_REASON = 'its split needs a path the fixer may not change';
+
+// The verifier's refusal of an enforcement path, among the errors it lists.
+const ENFORCEMENT_REFUSAL = /^verifier: (?:.*; )?enforcement-path: /;
+
+/** Why the fixer reports that no permitted name exists for the new file (`split_blocked` in its result), or empty. */
+const splitBlocked = (session: FixSession): string => {
+  const result = readJson(session, session.resultFile);
+
+  return isRecord(result) ? stringOrEmpty(result.split_blocked).trim() : '';
+};
+
 // Why the fixer may not create `file`, or undefined. The enforcement paths are
 // the verifier's to refuse.
 const forbiddenReason = (
@@ -102,20 +116,45 @@ const isExcludedByOwnLine = (context: FlowContext, file: string): boolean => {
   );
 };
 
-// The unprotected file the split created while shrinking a protected one, or
-// undefined. A set that cannot be read counts as protecting the shrunk file and
-// as not protecting the new one.
-const unprotectedHome = (
+// The unprotected new files when a file the split changed is protected, or
+// undefined. Which lines moved where is not checked, so a new file that took
+// only an unprotected file's lines is refused too. A set that cannot be read
+// counts as protecting the changed file and as not protecting the new one.
+const unprotectedHomes = (
   context: FlowContext,
-  shrunk: readonly string[],
-  created: readonly string[]
+  changes: readonly SplitChange[]
 ): string | undefined => {
   const status = (file: string) =>
     protectedPathStatus(context, file, {alsoRoot: context.root});
+  const isAnySourceProtected = changes.some(
+    ({before, file}) => before !== undefined && status(file) !== 'not-protected'
+  );
 
-  return shrunk.some((file) => status(file) !== 'not-protected') ?
-      created.find((file) => status(file) !== 'protected')
-    : undefined;
+  if (!isAnySourceProtected) return undefined;
+
+  const homes = changes.filter(
+    ({before, file}) => before === undefined && status(file) !== 'protected'
+  );
+
+  return homes.length === 0 ?
+      undefined
+    : homes.map(({file}) => file).join(', ');
+};
+
+// The fixer's own check exempts a security writer's files and a test a finding
+// names, and a split may take a test or an assertion out of neither.
+const checkTestsKept = async (
+  session: FixSession,
+  before: string
+): Promise<void> => {
+  const {errors, isPassing} = await checkWriterDelta(session, before, '');
+
+  if (!isPassing) {
+    throw failedSplit(
+      `the lost-test check refused it: ${errors}`,
+      'its split took a test or an assertion out of a test file'
+    );
+  }
 };
 
 // The paths the split changed between two trees, less the ones that follow
@@ -151,7 +190,12 @@ const splitPaths = (
   );
 };
 
-/** Throws unless the change from tree `before` to tree `after` only moved code out of `files`; returns the files it created. */
+/**
+ * Throws unless the change from tree `before` to tree `after` only moved code
+ * out of `files` into files the fixer may create (`forbiddenReason`) and, when
+ * one of `files` it changed is protected, only into protected ones
+ * (`unprotectedHomes`); returns the files it created.
+ */
 const checkedSplit = (
   session: FixSession,
   files: readonly string[],
@@ -163,8 +207,16 @@ const checkedSplit = (
     before: showAt(context, before, file),
     file,
   }));
-  const created = changes.filter((change) => change.before === undefined);
+  const blocked = changes.length === 0 ? splitBlocked(session) : '';
 
+  if (blocked !== '') {
+    throw failedSplit(
+      `the fixer found no permitted name: ${blocked}`,
+      'protected or forbidden paths leave its split no name for a new file'
+    );
+  }
+
+  const created = changes.filter((change) => change.before === undefined);
   const limit = unofferedPaths(context);
 
   for (const {file} of created) {
@@ -173,7 +225,7 @@ const checkedSplit = (
     if (reason !== undefined) {
       throw failedSplit(
         `the split created ${file}: ${reason}`,
-        'its split needs a path the fixer may not change'
+        FORBIDDEN_PATH_REASON
       );
     }
   }
@@ -184,32 +236,26 @@ const checkedSplit = (
     throw failedSplit(problem, 'its split was not a pure move into a new file');
   }
 
-  const made = created.map(({file}) => file);
-  const exposed = unprotectedHome(
-    context,
-    changes.flatMap(({before: held, file}) =>
-      held === undefined ? [] : [file]
-    ),
-    made
-  );
+  const exposed = unprotectedHomes(context, changes);
 
   if (exposed !== undefined) {
     throw failedSplit(
-      `the split moved protected code into ${exposed}, which is not protected`,
-      'its split moved protected code into a file that is not protected'
+      `the split changed a protected file and made these unprotected ones: ${exposed}`,
+      'its split of a protected file made a file that is not protected'
     );
   }
 
-  return made;
+  return created.map(({file}) => file);
 };
 
 /**
  * Has the fixer split `files`, which the gate found over the line limit, once
  * each: a file already split, or made by a split, that is over the limit
  * abandons the fix, and so does a file release-excluded by its own line, a
- * split that is not a pure move, or one that `checkedSplit` refuses for where
- * the code landed. The files a split creates stay out of the scope budget
- * (`fix-budget.ts`).
+ * split that is not a pure move, one that `checkedSplit` refuses for the files
+ * it made, one that takes a test or an assertion out of a test file, or a fixer
+ * that reports no permitted name (`splitBlocked`). The files a split creates
+ * stay out of the scope budget (`fix-budget.ts`).
  */
 export const splitOverLimit = async (
   session: FixSession,
@@ -248,11 +294,18 @@ export const splitOverLimit = async (
   } catch (error) {
     if (!(error instanceof FixAbandoned)) throw error;
 
-    throw failedSplit(error.message, `its split failed: ${error.shownReason}`);
+    throw failedSplit(
+      error.message,
+      ENFORCEMENT_REFUSAL.test(error.message) ?
+        FORBIDDEN_PATH_REASON
+      : `its split failed: ${error.shownReason}`
+    );
   }
 
   const after = workingTreeId(session, `split-${session.attempts}-after`);
   const made = checkedSplit(session, files, {after, before});
+
+  await checkTestsKept(session, before);
 
   for (const file of made) created.add(file);
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 #
 # Suite for .gaia/scripts/harness-split-issues.sh: each file the line-limit
-# rules name, test files excepted, goes to the filer once, a new issue takes
-# the highest open x.y.z milestone, a new or matched issue gets its line-count
-# line set, and any other filer outcome fails the run. The script runs from a
+# rules name, new files and test files excepted, goes to the filer once, a new
+# issue takes the highest open x.y.z milestone, a new or matched issue gets its
+# line-count line set, and any other filer outcome fails the run. The script runs from a
 # copy beside a stub file-tech-debt.sh, against a stub fitness CLI and a stub
 # gh, in a temporary repository.
 # The last test runs the run step of .github/workflows/harness-split-issues.yml
@@ -84,6 +84,7 @@ write_report() {
     {rule_id: "authoring.harness.max-lines", file: ".gaia/hooks/grown.sh", line: 1, severity: "warning"},
     {rule_id: "authoring.harness.growth", file: ".gaia/hooks/doubled.sh", line: 1, severity: "error"},
     {rule_id: "authoring.harness.tests.max-lines", file: ".gaia/hooks/tests/grown.bats", line: 1, severity: "warning"},
+    {rule_id: "authoring.harness.new-file", file: ".gaia/hooks/new.sh", line: 1, severity: "error"},
     {rule_id: "frontmatter.missing", file: ".claude/rules/x.md", line: 1, severity: "error"}
   ]}' >"$STUB/report.json"
 }
@@ -97,9 +98,9 @@ write_report() {
 
   run bash "$SCRIPTS/harness-split-issues.sh" --base base123 --repo owner/name
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'matched 7 .gaia/hooks/doubled.sh\nfiled 41 .gaia/hooks/grown.sh')" ]
+  [ "$output" = "$(printf 'skipped (new since base123) .gaia/hooks/new.sh\nmatched 7 .gaia/hooks/doubled.sh\nfiled 41 .gaia/hooks/grown.sh')" ]
 
-  # One filing per line-limit file, none for a test file or another rule, on
+  # One filing per line-limit file, none for a new file, a test file or another rule, on
   # the dedup key.
   [ "$(wc -l <"$STUB/filer-log")" -eq 2 ]
   grep -qx '{"member":"line-limit","finding_class":"holistic/unclassified","path":".gaia/hooks/grown.sh","line":1,"severity":"minor","security":false,"grade":"medium","footprint":"narrow","audience":"maintainer"}' "$STUB/filer-log"
