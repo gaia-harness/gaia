@@ -7,6 +7,9 @@ import {hydration} from '../utils';
 
 const {theme} = resources[DEFAULT_LOCALE].common;
 
+// The server prefers the browser's language to the default one.
+test.use({locale: DEFAULT_LOCALE});
+
 test('home page has no serious a11y violations', async ({
   makeAxeBuilder,
   page,

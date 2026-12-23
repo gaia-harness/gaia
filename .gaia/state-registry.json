@@ -555,7 +555,7 @@
       "kind": "file",
       "scope": "ephemeral",
       "keyed_by": null,
-      "why": "The finding and outcome files the file-tech-debt skill writes for file-tech-debt.sh, and the script's retry records beside them. A finding can hold security detail, so none outlives a week.",
+      "why": "The finding file the file-tech-debt skill writes for file-tech-debt.sh, and the outcome and retry files the script writes. A finding can hold security detail, so none outlives a week.",
       "writer": "code",
       "retention": {
         "class": "age",

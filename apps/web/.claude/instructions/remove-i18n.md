@@ -376,7 +376,7 @@ Delete both set-language tests (`'set-language action redirects and sets the lan
 
 The page-status test imports `common` from `../../app/languages/en/common` for the expected `/` heading, and Section C deletes that module. Drop the import and replace `common.meta.siteName` in the `PAGES` entry with the value of `meta.siteName` noted in Section C.
 
-In `apps/web/.playwright/e2e/home-a11y.spec.ts`, delete the `DEFAULT_LOCALE` and `resources` imports and the `const {theme} = ...` line, and replace each `theme.*` reference with its value noted in Section C.
+In `apps/web/.playwright/e2e/home-a11y.spec.ts`, delete the `DEFAULT_LOCALE` and `resources` imports, the `const {theme} = ...` line, and the `test.use` line with its comment, and replace each `theme.*` reference with its value noted in Section C.
 
 Remove the `setLanguage` key from `ACTION_PATHS` in `apps/web/app/action-paths.ts`:
 

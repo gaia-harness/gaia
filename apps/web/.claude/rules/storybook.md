@@ -149,7 +149,7 @@ For animations and spinners, prefer a static state the component already exposes
 
 i18n is global, no setup needed. Use `useTranslation()` inside the story function to vary content by locale (`i18n.language`).
 
-In a test, find text the component translates with `i18next.t('key')` (`import i18next from 'i18next'`), never by its English words: a project may not have English.
+In a test, find text the component translates with `i18next.t('key')` (`import i18next from 'i18next'`), never by its English words: a project may not have English. This finds an element; wording a requirement states is still asserted as that literal (`.claude/doctrine/testing.md`).
 
 ## Test data
 
