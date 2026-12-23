@@ -26,7 +26,7 @@ TypeScript 7.1 ships a different programmatic API. `typescript` itself exports o
 Two groups of code use the old API, and both have to move:
 
 - **The lint stack.** `typescript-eslint` and `eslint-plugin-sonarjs`, both bundled by [[gaia-lint]], parse and type-check through it. On 7.1, ESLint refuses to start.
-- **GAIA's own readers.** The tooling that reads source through the parser calls the old API directly. Support in `typescript-eslint` does not fix these; they have to be ported. This lists them, with the files that only pass the module or its types along:
+- **GAIA's own readers.** The tooling that reads source through the parser calls the old API directly. Support in `typescript-eslint` does not fix these. This lists them, with files that only pass the module or its types along, or quote the import in a fixture:
 
   ```bash
   git grep -lE "from 'typescript'|(require|import)\('typescript'\)|typescript/lib/typescript|[^A-Za-z]Ts[^A-Za-z]|[^A-Za-z]ts\.(is[A-Z]|SyntaxKind)" -- '*.ts' '*.mjs' '*.bats'
