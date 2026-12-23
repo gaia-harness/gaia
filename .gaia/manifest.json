@@ -79,7 +79,6 @@
     ".claude/hooks/lib/main-git-guard-stash.sh": "owned",
     ".claude/hooks/lib/message-heredoc.sh": "owned",
     ".claude/hooks/lib/payload-agent.sh": "owned",
-    ".claude/hooks/lib/pr-body-stamp.sh": "owned",
     ".claude/hooks/lib/pr-review-verdict.sh": "owned",
     ".claude/hooks/lib/pr-review-waiver.sh": "owned",
     ".claude/hooks/lib/rate-limits-guard.sh": "owned",
@@ -90,6 +89,7 @@
     ".claude/hooks/lib/repo-scope.sh": "owned",
     ".claude/hooks/lib/run-state-inject.sh": "owned",
     ".claude/hooks/lib/safe-read.sh": "owned",
+    ".claude/hooks/lib/secret-literals.sh": "owned",
     ".claude/hooks/lib/sensitive-paths.sh": "owned",
     ".claude/hooks/lib/subagent-git-policy.sh": "owned",
     ".claude/hooks/lib/test-signals.sh": "owned",
@@ -351,6 +351,7 @@
     ".gaia/scripts/machine-local-ref-lib.sh": "owned",
     ".gaia/scripts/main-only-lib.sh": "owned",
     ".gaia/scripts/main-root-lib.sh": "owned",
+    ".gaia/scripts/merge-cleanup.sh": "owned",
     ".gaia/scripts/notebook/legacy-roots.sh": "owned",
     ".gaia/scripts/notebook/move.sh": "owned",
     ".gaia/scripts/notebook/notebook-lib-catalog.sh": "owned",
@@ -362,7 +363,6 @@
     ".gaia/scripts/override-audit-advisory-ids.sh": "owned",
     ".gaia/scripts/ports.sh": "owned",
     ".gaia/scripts/pr-body-sections-lib.sh": "owned",
-    ".gaia/scripts/pr-body-stamp.sh": "owned",
     ".gaia/scripts/pr-review-bundle-lib.sh": "owned",
     ".gaia/scripts/pr-review-bundle.sh": "owned",
     ".gaia/scripts/pr-review-gate.sh": "owned",
@@ -855,7 +855,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-23T05:33:18.008Z",
+  "generated": "2026-12-23T08:36:48.622Z",
   "regions": [],
   "version": "2.3.1"
 }

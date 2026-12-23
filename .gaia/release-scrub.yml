@@ -166,9 +166,9 @@ transforms:
   # there is no list left to be wrong: five earlier repairs of this class
   # (#644, #656, #710, #1306, #1352) each added one more glob to one more list
   # and the sixth instance arrived anyway. `absolute-paths` carries the same
-  # scope for the same reason (#1479): CLAUDE.md's Universal Principles ban
-  # machine-specific absolute paths repo-wide, so a `.claude/**` scope leaves
-  # every other shipped surface unguarded against the literal it forbids. The narrower
+  # scope for the same reason (#1479): a machine-specific absolute path is
+  # wrong in any shipped file, so a `.claude/**` scope leaves every other
+  # shipped surface unguarded against it. The narrower
   # scopes further down belong to the file-class-specific checks, where a
   # narrow scope is the intent rather than drift.
   - type: leak-check

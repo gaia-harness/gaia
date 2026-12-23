@@ -5,7 +5,6 @@ import {
   BUILD_COST_START,
   replaceBuildCost,
   withBuildCost,
-  withoutHeadStamp,
 } from '../build-cost.js';
 import {
   scrubForGitHub,
@@ -365,7 +364,7 @@ test('replaceBuildCost excludes the audit children and writes the figure into th
     '--line',
   ]);
   expect(effects.files.get(`${FOLDER}/pr-body.md`)).toBe(
-    `Description.\n\n${BUILD_COST_START}\n## Build cost\n\nAt least 1.0M tokens, $2.00, 10m00s. The audit's own cost is in its comment.\n${BUILD_COST_END}\n`
+    `Description.\n<!-- gaia-pr-body-head: abc -->\n\n${BUILD_COST_START}\n## Build cost\n\nAt least 1.0M tokens, $2.00, 10m00s. The audit's own cost is in its comment.\n${BUILD_COST_END}\n`
   );
   expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
     'not yet flushed'
@@ -1024,33 +1023,5 @@ describe('publishVerdict', () => {
       effects.runs.some((run) => run.args.includes('context=GAIA-Audit'))
     ).toBe(false);
     expect(effects.runs.some((run) => isGh(run, 'pr', 'edit'))).toBe(false);
-  });
-});
-
-describe('withoutHeadStamp', () => {
-  test('drops every head stamp line and keeps the rest of the body', () => {
-    expect(
-      withoutHeadStamp(
-        'Summary.\n<!-- gaia-pr-body-head: abc -->\nMore.\n  <!-- gaia-pr-body-head: def -->\n'
-      )
-    ).toBe('Summary.\nMore.');
-  });
-
-  test('drops a stamp the shell lib counts in a CRLF body with other leading whitespace', () => {
-    expect(
-      withoutHeadStamp(
-        'Summary.\r\n\n\v<!--\fgaia-pr-body-head: abc -->\r\nMore.\r\n'
-      )
-    ).toBe('Summary.\r\n\nMore.');
-  });
-
-  test('keeps a line led by a Unicode space the shell lib does not count as a stamp', () => {
-    expect(withoutHeadStamp('Summary.\n <!-- gaia-pr-body-head: abc -->')).toBe(
-      'Summary.\n <!-- gaia-pr-body-head: abc -->'
-    );
-  });
-
-  test('a body with no stamp is unchanged', () => {
-    expect(withoutHeadStamp('Summary.\n\nMore.')).toBe('Summary.\n\nMore.');
   });
 });

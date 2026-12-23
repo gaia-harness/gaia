@@ -10,6 +10,8 @@
 
 ## Fix only on a criterion
 
+One exception: an older defect in code the change touches (`## Precedence`).
+
 0. **Security:** exposes a secret; allows injection or path traversal; lets an authorization gate (merge gate, audit verdict, refusal) pass without the attested work; lets untrusted text into an always-loaded instruction file. Keeps its diversion path.
 1. **Destroys work:** data loss, a destructive git action going through, a wrong or unaudited merge, an edit in the wrong tree.
 2. **Blocks a documented workflow** (commit, push, PR, audit gate, merge, /gaia-debt, /update-gaia, /gaia-release, session start) and the failure text omits the next step, or recovery needs a human, `--no-verify`, or admin bypass.
@@ -34,6 +36,7 @@ Otherwise **workable**: the close names Claude's signal and recovery. No signal:
 ## Precedence (this repo only)
 
 - A finding on lines the pull request wrote is fixed in that pull request, and parks when the fix is too large for it; `wiki/concepts/Audit Disposition and Debt Fix.md` `## Findings on lines the branch wrote` disposes of it, never this file. A residual or issue recording a deferral under that section is not re-graded here.
+- An older defect in harness code the change touches may be fixed under `.claude/rules/coding-guidelines.md` `## 2. Surgical Changes` without meeting a criterion. What **Order** makes no finding is no defect there either. This file decides the rest.
 - Severity is separate: meeting a criterion earns its severity; meeting none waives at any severity.
 - Disposes every pre-existing or out-of-scope harness finding Claude disposes, a parked audit finding included (the audit driver does not read this file); on harness paths it overrides file-every-out-of-scope-finding in file-tech-debt.
 - Outranks `guards-must-fail.md`, `bats-assertions.md` when grading: a violation needs a criterion too.

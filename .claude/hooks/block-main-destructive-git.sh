@@ -46,8 +46,8 @@
 # branch, so it can be denied from a feature branch too. The branch-dir block
 # below records what that costs and what to do about it.
 #
-# Policy: wiki/concepts/Git Workflow.md; the hop guard enforces the main-checkout
-# rules in .claude/skills/gaia/references/work-lifecycle.md, `## 8. Cleanup`.
+# Policy: wiki/concepts/Git Workflow.md; the hop guard keeps a session
+# from moving a main checkout that another session's branch holds.
 
 # shellcheck disable=SC2154  # the parse globals are set in lib/main-git-guard-parse.sh
 set -euo pipefail

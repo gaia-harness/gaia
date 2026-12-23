@@ -8,7 +8,8 @@
 # `wiki/concepts`, and finds the full statement only in that reference:
 #
 #   merge wait        `pr-wait-merge.sh --pr`   full statement: a fence body holding it
-#   cleanup           `fetch --prune`           full statement: a fence body holding it
+#   cleanup           `fetch --prune`, `merge-cleanup.sh --pr`
+#                                               full statement: a fence body holding either
 #   worktree removal  `ExitWorktree`            full statement: the call literal
 #                                               `ExitWorktree({action: "remove"` anywhere
 #   sub-agent cleanup the continuation heading  full statement: that heading line
@@ -31,7 +32,7 @@ setup() {
   MERGE_WORKFLOW='wiki/concepts/PR Merge Workflow.md'
   SCOPE_DIRS=(.claude/skills .claude/rules wiki/concepts)
   PHRASE_MERGE_WAIT='pr-wait-merge.sh --pr'
-  PHRASE_CLEANUP='fetch --prune'
+  CLEANUP_PHRASES=('fetch --prune' 'merge-cleanup.sh --pr')
   CALL_REMOVE='ExitWorktree({action: "remove"'
   HEADING_CONTINUATION='### Sub-agent context: continuation prompt'
 }
@@ -74,14 +75,16 @@ file_mentions() { grep -qF -- "$2" "$1"; }
 
 # check_2 <root>: no full statement of cleanup, removal or the heading outside the reference.
 check_2() {
-  local root="$1" failed=0 relative
+  local root="$1" failed=0 relative phrase
   scope_floor "$root" || return 1
   while IFS= read -r relative; do
     [ "$relative" = "$REFERENCE" ] && continue
-    if [ "$(fence_hits "$root/$relative" "$PHRASE_CLEANUP")" -gt 0 ]; then
-      printf 'check2: %s holds a fence with "%s"\n' "$relative" "$PHRASE_CLEANUP"
-      failed=1
-    fi
+    for phrase in "${CLEANUP_PHRASES[@]}"; do
+      if [ "$(fence_hits "$root/$relative" "$phrase")" -gt 0 ]; then
+        printf 'check2: %s holds a fence with "%s"\n' "$relative" "$phrase"
+        failed=1
+      fi
+    done
     if file_mentions "$root/$relative" "$CALL_REMOVE"; then
       printf 'check2: %s holds the call literal %s\n' "$relative" "$CALL_REMOVE"
       failed=1

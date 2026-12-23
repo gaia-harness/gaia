@@ -1,12 +1,12 @@
 #!/usr/bin/env bats
 # Tests for .gaia/scripts/kept-worktrees.sh, the ledger of worktrees a
-# post-merge cleanup kept and the session-start reminder that lists them, and
+# post-merge cleanup or a removal check kept and the session-start reminder that lists them, and
 # for the record call worktree-removal-check.sh makes when it stops a removal.
 #
 # Every case runs against the throwaway repository and staged script copies
 # helpers/kept-worktrees-fixture.sh builds; no case touches the real
-# repository. Which trees count as orphaned (merged, no live session, not the
-# session's own tree) is kept-worktrees-orphan.bats.
+# repository. Which trees count as orphaned is
+# kept-worktrees-orphan.bats.
 #
 # Assertion style: .claude/rules/bats-assertions.md.
 
@@ -84,7 +84,75 @@ blocked_ledger_run() {
   remind
   [ "$status" -eq 0 ] || { printf '%s\n' "$output"; return 1; }
   plain_output | grep -Fxq -- "- $TREE (branch $BRANCH): uncommitted changes" || { printf '%s\n' "$output"; return 1; }
-  printf '%s\n' "$output" | grep -Fq "git worktree remove --force $TREE" || { printf '%s\n' "$output"; return 1; }
+  # The removal belongs to the discard choice, never to the one that keeps the work.
+  printf '%s\n' "$output" | grep -F "to keep what it holds, rename the branch from the main checkout with \`git branch -m $BRANCH <new name>\`" | grep -Fq "To lose it, remove the worktree deliberately from the main checkout with \`git worktree remove --force $TREE\`" || { printf '%s\n' "$output"; return 1; }
+}
+
+# bats test_tags=protected
+@test "an entry for unmerged commits sends the reader to the cleanup and prints no removal command" {
+  bash "$KEPT" record --tree "$TREE" --branch "$BRANCH" --why "commits pull request #7 did not merge" --pull-request 7
+  remind
+  plain_output | grep -Fxq -- "- $TREE (branch $BRANCH): commits pull request #7 did not merge" || { printf '%s\n' "$output"; return 1; }
+  printf '%s\n' "$output" | grep -Fq 'merge-cleanup.sh --pr 7' || { printf '%s\n' "$output"; return 1; }
+  printf '%s\n' "$output" | grep -Eq -- '--force|branch -D' && { printf 'removal command: %s\n' "$output"; return 1; }
+  # A later stop of the removal check on the same tree keeps the way back.
+  printf 'more\n' >"$TREE/more"
+  run bash "$CHECK" --tree "$TREE"
+  [ "$status" -eq 1 ] || { printf '%s\n' "$output"; return 1; }
+  remind
+  printf '%s\n' "$output" | grep -Fq 'merge-cleanup.sh --pr 7' || { printf 'after the check: %s\n' "$output"; return 1; }
+  printf '%s\n' "$output" | grep -Eq -- '--force|branch -D' && { printf 'removal command after the check: %s\n' "$output"; return 1; }
+  true
+}
+
+# bats test_tags=protected
+@test "a tree on another branch is not listed, and returns with its branch" {
+  seed_ledger "$TREE" "$BRANCH" "uncommitted changes"
+  git -C "$TREE" switch -q -c follow-up || return 1
+  remind
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output"; return 1; }
+  [ -z "$output" ] || { printf '%s\n' "$output"; return 1; }
+  git -C "$TREE" switch -q "$BRANCH" || return 1
+  remind
+  plain_output | grep -Fxq -- "- $TREE (branch $BRANCH): uncommitted changes" || { printf '%s\n' "$output"; return 1; }
+}
+
+@test "a tree detached from the branch it was kept for is not listed, and returns with its branch" {
+  seed_ledger "$TREE" "$BRANCH" "uncommitted changes"
+  git -C "$TREE" switch -q --detach || return 1
+  remind
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output"; return 1; }
+  [ -z "$output" ] || { printf '%s\n' "$output"; return 1; }
+  git -C "$TREE" switch -q "$BRANCH" || return 1
+  remind
+  plain_output | grep -Fxq -- "- $TREE (branch $BRANCH): uncommitted changes" || { printf '%s\n' "$output"; return 1; }
+}
+
+@test "an entry is dropped once its tree moved on and its branch is deleted, so a reused branch name is not listed" {
+  seed_ledger "$TREE" "$BRANCH" "uncommitted changes"
+  git -C "$TREE" switch -q -c follow-up || return 1
+  git -C "$TREE" branch -q -D "$BRANCH" || return 1
+  remind
+  git -C "$TREE" switch -q -c "$BRANCH" || return 1
+  remind
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output"; return 1; }
+  [ -z "$output" ] || { printf '%s\n' "$output"; return 1; }
+}
+
+@test "an entry recorded on a detached tree is dropped once a branch is checked out, so later detached work is not listed" {
+  git -C "$TREE" switch -q --detach || return 1
+  printf 'edited\n' >>"$TREE/base"
+  run bash "$CHECK" --tree "$TREE"
+  [ "$status" -eq 1 ] || { printf '%s\n' "$output"; return 1; }
+  remind
+  plain_output | grep -Fxq -- "- $TREE (branch HEAD): uncommitted changes" || { printf '%s\n' "$output"; return 1; }
+  printf '%s\n' "$output" | grep -Fq "git -C $TREE switch -c <new name>" || { printf '%s\n' "$output"; return 1; }
+  git -C "$TREE" switch -q "$BRANCH" || return 1
+  remind
+  git -C "$TREE" switch -q --detach || return 1
+  remind
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output"; return 1; }
+  [ -z "$output" ] || { printf '%s\n' "$output"; return 1; }
 }
 
 @test "a linked worktree whose upstream reads [gone] is listed" {

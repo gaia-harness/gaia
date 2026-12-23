@@ -171,9 +171,6 @@ ${gate_spelling_help}"
 # a branch's changed driver, run from its worktree, does not clear a merge.
 # The driver refuses to run from any other bundle; a process that forges the
 # field still gets past this check, which reads only what the record says.
-# The PR body's
-# head stamp is not checked: the driver commits its own fixes and writes no
-# stamp.
 gate_require_clean_record() {
   local number head base_ref pr_answer record_file record_pr record_head record_base record_verdict record_reason
   local record_driver main_driver

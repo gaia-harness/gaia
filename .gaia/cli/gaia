@@ -32069,6 +32069,10 @@ var instructionWikiMentions = (context, instructionGlobs) => {
   );
   return result.exitCode > 1 ? void 0 : result.stdout;
 };
+var WIKI_NEVER_INSTRUCTION = ["wiki/meta/", "wiki/index.md"];
+var isNeverInstruction = (file2) => WIKI_NEVER_INSTRUCTION.some(
+  (entry) => entry.endsWith("/") ? file2.startsWith(entry) : file2 === entry
+);
 var instructionProseFor = (context, classes) => {
   if (!classes.ok) return () => true;
   const { instruction } = classes.classes;
@@ -32076,7 +32080,7 @@ var instructionProseFor = (context, classes) => {
   const matches = globMatcher(instruction);
   const mentions = instructionWikiMentions(context, instruction);
   if (mentions === void 0) return () => true;
-  return (file2) => matches(file2) || file2.startsWith("wiki/") && file2.endsWith(".md") && mentions.includes(file2);
+  return (file2) => matches(file2) || file2.startsWith("wiki/") && file2.endsWith(".md") && !isNeverInstruction(file2) && mentions.includes(file2);
 };
 var LINK_MODES = /* @__PURE__ */ new Set(["120000", "160000"]);
 var unprovableModePaths = (context, range) => {
@@ -41180,8 +41184,6 @@ var BUILD_COST_START = "<!-- gaia-build-cost:start -->";
 var BUILD_COST_END = "<!-- gaia-build-cost:end -->";
 var USAGE_TIMEOUT_SECONDS = 120;
 var MARKER_TAIL_CHARACTERS = 1e3;
-var HEAD_STAMP_LINE = /^[ \t\n\v\f\r]*<!--[ \t\n\v\f\r]*gaia-pr-body-head:/;
-var withoutHeadStamp = (body) => body.split("\n").filter((line) => !HEAD_STAMP_LINE.test(line)).join("\n").trimEnd();
 var withBuildCost = (body, block3) => {
   const start = body.indexOf(BUILD_COST_START);
   const end = body.indexOf(BUILD_COST_END, start);
@@ -41320,7 +41322,7 @@ ${BUILD_COST_END}`;
   const bodyFile = path71.join(auditFolder, "pr-body.md");
   effects.writeFile(
     bodyFile,
-    withBuildCost(withoutHeadStamp(view.stdout.replace(/\n$/, "")), block3)
+    withBuildCost(view.stdout.replace(/\n$/, ""), block3)
   );
   succeeded(
     "gh pr edit",

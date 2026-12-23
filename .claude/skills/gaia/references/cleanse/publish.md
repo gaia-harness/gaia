@@ -19,7 +19,6 @@ Otherwise:
    ```bash
    git push -u origin <branch>
    gh pr create --draft --title "<commit subject>" --body-file <report-summary-file>
-   bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
    ```
 
 4. Follow `wiki/concepts/PR Merge Workflow.md` to the merge. Its `## Run the audit` says whether this pull request needs the audit. One that the merge hook lets through without an audit gets the review in `.claude/skills/gaia/references/pr-review.md` instead. Never ask the interactive merge question (`wiki/concepts/PR Merge Workflow.md` `### 4. Merge`); the `audit clean` question about a leftover with no usable file or line still comes first.

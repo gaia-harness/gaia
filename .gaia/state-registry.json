@@ -628,12 +628,12 @@
       "match": "exact",
       "kind": "file",
       "scope": "shared",
-      "keyed_by": "tree root, one line per linked worktree a post-merge cleanup kept (tree, branch, why); a second stop of the same tree replaces its line, written temp-then-mv",
-      "why": "The worktree removal check records each tree it stops removing, so the session-start reminder can list it until it is removed. Main-anchored so every tree reads and writes one ledger.",
+      "keyed_by": "tree root, one line per linked worktree a post-merge cleanup or a removal check kept (tree, branch, why, pull request); a second stop of the same tree replaces its line, written temp-then-mv",
+      "why": "Post-merge cleanup and the removal check record a tree they stop on for uncommitted or unmerged work, so the session-start reminder can list it. A stop for any other reason records nothing. Main-anchored so every tree reads and writes one ledger.",
       "writer": "code",
       "retention": {
         "class": "owned",
-        "owner": "the kept-worktree reminder (kept-worktrees.sh remind), which drops the line of a tree git no longer lists as a live worktree"
+        "owner": "the kept-worktree reminder (kept-worktrees.sh remind), which drops the line of a tree git no longer lists as a live worktree, or of a tree that has moved off the branch the line names (to another branch or a detached HEAD) when that branch does not exist"
       }
     },
     {

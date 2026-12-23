@@ -2,7 +2,7 @@
 type: meta
 status: active
 created: 2026-04-20
-updated: 2026-12-04
+updated: 2026-12-23
 tags: [meta, schema]
 ---
 
@@ -35,7 +35,7 @@ wiki/
 
 - All notes use YAML frontmatter: type, status, created, updated, tags (minimum)
 - Wikilinks use `[[overview]]` - filenames are unique, no paths needed
-- Page length follows the file-size principle in the root `CLAUDE.md` (`## Universal Principles`)
+- Split a page that grows past about 400 lines.
 
 ## Operations
 

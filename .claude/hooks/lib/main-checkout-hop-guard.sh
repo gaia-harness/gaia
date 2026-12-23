@@ -9,11 +9,10 @@
 # --- main-checkout hop guard -------------------------------------------------
 #
 # Several sessions share one main checkout: one can hold it on its own branch
-# mid-audit while worktree sessions merge around it, and the feature-branch
-# cleanup's `git checkout main` then yanks that HEAD away and forfeits the
-# holder's audit round. Prose asking the next session to read HEAD first did not
-# hold, so the move is denied here. It is a safety net behind that prose rather
-# than a gate: anything it cannot check fails open, with one stderr line.
+# mid-audit while worktree sessions merge around it, and another session's
+# `git checkout main` would yank that HEAD away and forfeit the holder's audit
+# round, so the move is denied here. It is a safety net rather than a gate:
+# anything it cannot check fails open, with one stderr line.
 
 # The directory a git segment acts on: its last global `-C` path (resolved
 # against the payload's cwd when relative), else the payload's cwd, else this
@@ -43,9 +42,8 @@ hop_target() {
 # Honest limits. The guard reads the command as text, never as the shell would
 # expand it, so spellings that need the shell's own reading pass. They include:
 # a `git checkout <name>` that git would DWIM into a new tracking branch from a
-# remote, since it does not resolve as a commit-ish locally (the feature-branch
-# cleanup's `git checkout main` always resolves), where `switch` takes the
-# opposite answer and denies an operand that resolves nowhere; a `cd` into the
+# remote, since it does not resolve as a commit-ish locally (`git checkout
+# main` always resolves), where `switch` takes the opposite answer and denies an operand that resolves nowhere; a `cd` into the
 # main checkout earlier in the same command, since the target comes from `-C` or
 # the payload's cwd, never from a `cd`; `--git-dir` or `--work-tree` aiming a
 # command run elsewhere at the main checkout, for the same reason; a `-C` whose
@@ -219,5 +217,5 @@ hop_guard() {
     return 0
   fi
 
-  deny "The main checkout is holding branch '$branch', which has open pull request #$pull_request_number: another session is working there, and moving this checkout's HEAD would pull the branch '$branch' from under it and forfeit its audit round. If you are cleaning up after a merge, take the worktree arm in .claude/skills/gaia/references/work-lifecycle.md (## 8. Cleanup), which runs no git checkout. If this is your own branch, run the command yourself with the ! prefix."
+  deny "The main checkout is holding branch '$branch', which has open pull request #$pull_request_number: another session is working there, and moving this checkout's HEAD would pull the branch '$branch' from under it and forfeit its audit round. If you are cleaning up after a merge, use .gaia/scripts/merge-cleanup.sh --pr <N>, which leaves this checkout where it is. If this is your own branch, run the command yourself with the ! prefix."
 }

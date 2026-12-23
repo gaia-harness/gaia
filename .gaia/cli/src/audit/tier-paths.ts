@@ -142,12 +142,21 @@ const instructionWikiMentions = (
   return result.exitCode > 1 ? undefined : result.stdout;
 };
 
+// Why each entry is here, and the trailing `/`: beside the source.
+// sanctioned copy of .claude/hooks/lib/audit-scope-wiki.sh#_AUDIT_SCOPE_WIKI_NEVER_INSTRUCTION
+const WIKI_NEVER_INSTRUCTION = ['wiki/meta/', 'wiki/index.md'] as const;
+
+const isNeverInstruction = (file: string): boolean =>
+  WIKI_NEVER_INSTRUCTION.some((entry) =>
+    entry.endsWith('/') ? file.startsWith(entry) : file === entry
+  );
+
 /**
  * Whether a file is instruction prose: an `instruction` glob, or a wiki page
- * whose whole path an instruction file names. Unreadable classes or
- * instruction files, or classes naming no instruction glob (a file kept from
- * before the class existed), make every file instruction prose, so none is
- * proven prose only.
+ * whose whole path an instruction file names, the reports and the index in
+ * `WIKI_NEVER_INSTRUCTION` aside. Unreadable classes or instruction files, or
+ * classes naming no instruction glob (a file kept from before the class
+ * existed), make every file instruction prose, so none is proven prose only.
  */
 export const instructionProseFor = (
   context: FlowContext,
@@ -168,6 +177,7 @@ export const instructionProseFor = (
     matches(file) ||
     (file.startsWith('wiki/') &&
       file.endsWith('.md') &&
+      !isNeverInstruction(file) &&
       mentions.includes(file));
 };
 

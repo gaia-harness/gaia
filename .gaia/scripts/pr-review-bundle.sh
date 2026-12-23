@@ -80,7 +80,6 @@ fi
 
 for library in \
   "$hook_library_directory/audit-scope.sh" \
-  "$hook_library_directory/pr-body-stamp.sh" \
   "$script_directory/pr-body-sections-lib.sh" \
   "$script_directory/pr-review-bundle-lib.sh"; do
   [ -f "$library" ] || fail "missing library $library"

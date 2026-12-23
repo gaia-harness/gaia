@@ -5,7 +5,6 @@
 #
 # The caller sources, before calling anything here:
 #   .claude/hooks/lib/audit-scope.sh      audit_glob_matches (rule `paths:` globs)
-#   .claude/hooks/lib/pr-body-stamp.sh    pr_body_stamp_pattern (the hidden head stamp)
 #   .gaia/scripts/pr-body-sections-lib.sh gaia_pr_body_audit_headings (the strip set)
 #
 #   prb_strip_body                      stdin: PR body; stdout: the body without
@@ -14,23 +13,22 @@
 #   prb_done_when                       stdin: issue body; stdout: every Done-when section
 #   prb_select_rules <root> <changed-files-file>   selected CLAUDE.md and rule paths
 
-# A line opening with an HTML comment whose key starts `gaia:`.
-PRB_MARKER_COMMENT_PATTERN='^[[:space:]]*<!--[[:space:]]*gaia:'
+# A line opening with an HTML comment whose key starts `gaia:`, or is
+# `gaia-pr-body-head:`, which nothing writes now but an old pull request may hold.
+PRB_MARKER_COMMENT_PATTERN='^[[:space:]]*<!--[[:space:]]*(gaia|gaia-pr-body-head):'
 
 # Strips every audit-written section: each heading the shared definition prints,
 # with every line under it, up to the next `## ` heading that is not in the set.
-# The head-stamp line and the `gaia:` marker comment lines go too, wherever they
-# sit. Carriage returns are dropped first, since GitHub stores a body edited in
-# its web form with CRLF endings.
+# The marker comment lines go too, wherever they sit. Carriage returns are
+# dropped first, since GitHub stores a body edited in its web form with CRLF
+# endings.
 prb_strip_body() {
   local headings
   headings="$(gaia_pr_body_audit_headings)"
-  # shellcheck disable=SC2154 # pr_body_stamp_pattern comes from the sourced stamp library
-  tr -d '\r' | HEADINGS="$headings" STAMP="$pr_body_stamp_pattern" MARKER="$PRB_MARKER_COMMENT_PATTERN" LC_ALL=C awk '
+  tr -d '\r' | HEADINGS="$headings" MARKER="$PRB_MARKER_COMMENT_PATTERN" LC_ALL=C awk '
     BEGIN {
       count = split(ENVIRON["HEADINGS"], listed, "\n")
       for (i = 1; i <= count; i++) strip[listed[i]] = 1
-      stamp = ENVIRON["STAMP"]
       marker = ENVIRON["MARKER"]
     }
     {
@@ -39,7 +37,7 @@ prb_strip_body() {
       sub(/[[:space:]]+$/, "", heading)
       if (line ~ /^## /) skipping = (heading in strip) ? 1 : 0
       if (skipping) next
-      if (line ~ stamp || line ~ marker) next
+      if (line ~ marker) next
       print line
     }
   '

@@ -170,7 +170,7 @@ When any `git` or `gh` command below fails, print its error and end the run. Do 
 
 1. **Remove lapsed declines**: `git rm --quiet -- <path>` for each path `.gaia/cli/gaia codify-ledger lapsed` prints.
 2. **Commit everything and push**, with the message in a file: `chore(codify): <what was approved and declined>`.
-3. **Open the pull request**: `gh pr create --draft --title "<the commit subject>" --body-file <file>`, then `bash .gaia/scripts/pr-body-stamp.sh write --pr <N>`.
+3. **Open the pull request**: `gh pr create --draft --title "<the commit subject>" --body-file <file>`.
 4. **Audit it.** Read `wiki/concepts/PR Merge Workflow.md` and run its `## Run the audit`. A pull request that only changes `.gaia/codify-declines/` is out of audit scope: it skips the checks before the first audit too. Give it its review now instead, by `.claude/skills/gaia/references/pr-review.md`. When that review stops, say why and end the run with the pull request open.
 5. **Wait for the required checks** with `gh pr checks <N> --required --watch`. When one fails, read its log, say which and why, and end the run with the pull request open. When `gh` says no checks are reported, or none are required, go on. When they are only slow, go on.
 6. **Ask to merge** with `AskUserQuestion`, header `Merge codify PR?`, question `Merge PR #<N> now, or leave it open for review?`:
