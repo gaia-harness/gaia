@@ -18,7 +18,7 @@
 #
 # The resume pin is the first whole minute at least 120 seconds after the
 # reset, in local time (TZ), so a one-shot scheduled at it fires after
-# the window has cleared. The command (.claude/commands/gaia-next.md,
+# the window has cleared. The command (.claude/skills/gaia-next/SKILL.md,
 # `## 2. Pick the job`) turns the object into a loop stop and one resume.
 #
 # Reads only. Fails open: no reading, no window over, a failed read or a

@@ -273,7 +273,7 @@ transforms:
       # ---- Release-excluded references leaked into shipped surfaces ----
       # Derived at scan time from `.gaia/release-exclude` and the source repo's
       # tracked files (`.gaia/cli/src/release/excluded-refs.ts`): every tracked
-      # excluded path, a slash command for each excluded command or skill, each
+      # excluded path, a slash command for each excluded skill, each
       # excluded agent name, and, in Markdown only, the basename of each
       # excluded code file no shipped file shares. A newly excluded file is
       # covered with no edit here, which a hand-kept alternation cannot match:

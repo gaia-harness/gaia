@@ -16,7 +16,7 @@ GAIA's skills split into two groups: shared `gaia/references/` playbooks consume
 
 ### `gaia/references/` workflow playbooks
 
-`.claude/skills/gaia/` holds no `SKILL.md`; it is a `references/` folder of deep-dive playbooks, each consumed by its matching `gaia-*` command or skill (the command/skill is the activation surface; the reference is the runbook it reads). A few references (`isolation.md`, `cost-record.md`, `work-lifecycle.md`) are shared recipes several commands read.
+`.claude/skills/gaia/` holds no `SKILL.md`; it is a `references/` folder of deep-dive playbooks, each consumed by its matching `gaia-*` skill (the skill is the activation surface; the reference is the runbook it reads). A few references (`isolation.md`, `cost-record.md`, `work-lifecycle.md`) are shared recipes several skills read.
 
 ### Statusline update indicators
 
@@ -64,8 +64,8 @@ Every session carries a listing of the skills and commands Claude may start on i
 
 - `name`: at most 64 characters of lowercase letters, digits, and hyphens, never containing `claude` or `anthropic`.
 - `description`: non-empty, at most 1,024 characters, no XML tags, written in the third person ("Files a tech-debt issue...", never "File a..." or "You can..."). A model-invocable skill states what it does and when to use it, with the phrases a user would say.
-- A command only a person starts sets `disable-model-invocation: true`. Its description leaves the listing and Claude cannot start it on its own; it runs when typed as `/name`, and its description needs only the third-person what. `grep -l 'disable-model-invocation: true' .claude/commands/*.md` lists them.
-- One user-only command may run another's file. `/gaia-init`'s last step reads `.claude/commands/setup-gaia.md` and runs its phases in the same session, because `disable-model-invocation` blocks only the Skill tool, not reading the file. The exception is bounded to a command a person started, at that command's own last step; a plain-language ask never starts a user-only command this way.
+- A skill only a person starts sets `disable-model-invocation: true`. Its description leaves the listing and Claude cannot start it on its own; it runs when typed as `/name`, and its description needs only the third-person what. `grep -l 'disable-model-invocation: true' .claude/skills/*/SKILL.md` lists them.
+- One user-only skill may run another's file. `/gaia-init`'s last step reads `.claude/skills/setup-gaia/SKILL.md` and runs its phases in the same session, because `disable-model-invocation` blocks only the Skill tool, not reading the file. The exception is bounded to a skill a person started, at that skill's own last step; a plain-language ask never starts a user-only skill this way.
 - A workflow skill a person reaches by typing `/name` or from a statusline `<emoji> /<name>` nudge, and whose name says what it does, is `name-only` under `skillOverrides` in `.claude/settings.json` (that key holds the list): its description leaves the listing, and Claude can still start it from a request that names the job. Some stay out because their descriptions carry the routing, for example `file-tech-debt`, whose Do-NOT-trigger clause keeps a filing request away from `/gaia-debt`, and `gaia-cleanse`, whose name alone does not draw a request to clean up drifted memory and wiki files.
 - No skill sets `model:`; [[Deliberate Configuration Asymmetries]] says why.
 

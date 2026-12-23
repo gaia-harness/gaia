@@ -30,7 +30,7 @@ Contents: Step 1. Find the unanswered files; Step 2. Decide which path applies; 
 jq -r '.missing[].file'
 ```
 
-`missing` is not "everything that ships." The paths in `ADOPTER_OWNED_SENTINELS` (`.gaia/cli/src/release/manifest.ts`) are permanent adopter-owned fixtures that ship with baseline content but are never classified, so they never enter `missing` and this command never asks about them. That is correct, not a gap.
+`missing` is not "everything that ships." The paths in `ADOPTER_OWNED_SENTINELS` (`.gaia/cli/src/release/manifest.ts`) are permanent adopter-owned fixtures that ship with baseline content but are never classified, so they never enter `missing` and this command never asks about them. The same holds for `SCAFFOLD_ONLY_PATHS` (`.gaia/cli/src/wiki/dead-paths.ts`), files that ship for a new project's first run only. That is correct, not a gap.
 
 ## Step 2. Decide which path applies
 

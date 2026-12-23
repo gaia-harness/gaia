@@ -21,6 +21,9 @@
  *
  *   - `.github/workflows`: the bare directory token, for operator-facing text
  *     that names the directory as an example path. Only some of its files are release-excluded.
+ *   - `.claude/commands`: the folder for a project's own command files, where
+ *     GAIA ships none. `update-gaia-references-lib.sh` matches it as a case
+ *     pattern on the path an update removes, and never opens it.
  *   - `.claude/projects`: Claude Code's own global per-project directory,
  *     `$HOME/.claude/projects`, referenced by `knowledge-inventory.sh` and
  *     `notebook-lib-paths.sh` to locate a project's auto-memory directory. It
@@ -48,6 +51,7 @@
  *     adopter-owned, so they have no manifest entry.
  */
 export const PROSE_PATH_ALLOWLIST: ReadonlySet<string> = new Set([
+  '.claude/commands',
   '.claude/instructions/add-locale.md',
   '.claude/instructions/remove-i18n.md',
   '.claude/projects',

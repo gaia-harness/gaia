@@ -13,7 +13,7 @@
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
-  INIT_MD="$REPO_ROOT/.claude/commands/gaia-init.md"
+  INIT_MD="$REPO_ROOT/.claude/skills/gaia-init/SKILL.md"
   ADD_LOCALE_MD="$REPO_ROOT/apps/web/.claude/instructions/add-locale.md"
   REMOVE_I18N_MD="$REPO_ROOT/apps/web/.claude/instructions/remove-i18n.md"
 }

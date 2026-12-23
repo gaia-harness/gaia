@@ -69,6 +69,6 @@ The verdicts come from the `gaia update merge-workspace` CLI primitive, which pa
 
 ## Source of truth
 
-This page. Mechanics: `package.json`, `.npmrc`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `apps/web/Dockerfile`, `.github/workflows/tests.yml`, `.github/workflows/chromatic.yml`. Bootstrap: `.claude/commands/gaia-init.md` Step 0. Migration tooling: `.claude/skills/update-deps/SKILL.md` (release-age selection implemented in the CLI binary). Field-aware workspace merge: `.claude/skills/update-gaia/references/merge-execution.md` (Step 7b); the merge is driven by the `gaia update merge-workspace` CLI primitive.
+This page. Mechanics: `package.json`, `.npmrc`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `apps/web/Dockerfile`, `.github/workflows/tests.yml`, `.github/workflows/chromatic.yml`. Bootstrap: `.claude/skills/gaia-init/SKILL.md` Step 0. Migration tooling: `.claude/skills/update-deps/SKILL.md` (release-age selection implemented in the CLI binary). Field-aware workspace merge: `.claude/skills/update-gaia/references/merge-execution.md` (Step 7b); the merge is driven by the `gaia update merge-workspace` CLI primitive.
 
 See [[Quality Gate]], [[Pre-commit Hooks]], [[lint-staged]], [[Vitest]], [[Playwright]].

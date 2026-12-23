@@ -18,8 +18,8 @@ import {
 
 const HELP_TEXT = `Usage: gaia init finalize
 
-  Final cleanup steps for /gaia-init: delete the gaia-init.md command
-  file so init cannot be run a second time, then delete
+  Final cleanup steps for /gaia-init: delete the .claude/skills/gaia-init
+  folder so init cannot be run a second time, then delete
   .gaia/init-state.json once every earlier step is recorded complete.
   While a step is still incomplete the state file stays, so
   \`gaia init resume\` can skip the steps already done.
@@ -34,7 +34,7 @@ const HELP_TOKENS = new Set(['--help', '-h', 'help']);
 const UNEXPECTED_EXIT = 2;
 const STEP_NAME = 'finalize';
 
-const INIT_COMMAND = '.claude/commands/gaia-init.md';
+const INIT_SKILL_DIRECTORY = '.claude/skills/gaia-init';
 
 const removeIfPresent = (cwd: string, relative: string): void => {
   const absolute = path.join(cwd, relative);
@@ -74,7 +74,7 @@ export const run = async (
   const cwd = options.cwd ?? process.cwd();
 
   try {
-    removeIfPresent(cwd, INIT_COMMAND);
+    removeIfPresent(cwd, INIT_SKILL_DIRECTORY);
   } catch (error) {
     structuredError({
       code: 'finalize_failed',

@@ -27,7 +27,7 @@ export const writeFeatureList = (
       description: 'fixture list',
       features: features.map((feature) => ({
         admin: false,
-        reference: '.claude/commands/setup-gaia.md',
+        reference: '.claude/skills/setup-gaia/SKILL.md',
         required: false,
         standalone: false,
         ...feature,

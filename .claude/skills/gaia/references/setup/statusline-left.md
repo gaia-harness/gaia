@@ -1,6 +1,6 @@
 # Statusline left side
 
-`setup-gaia.md` Phase 4.6 names the sections to run.
+`/setup-gaia` Phase 4.6 names the sections to run.
 
 ## The routing warning
 

@@ -8,7 +8,7 @@ describe('what the sweep reads', () => {
     ['wiki/concepts/Claude Hooks.md', 'concepts', 'wiki'],
     ['wiki/decisions/Quality Gate.md', 'docs', 'wiki'],
     ['CHANGELOG.md', 'docs', 'wiki'],
-    ['.claude/commands/gaia-release.md', 'skills', 'skills'],
+    ['.claude/skills/gaia-release/SKILL.md', 'skills', 'skills'],
     ['apps/web/.claude/skills/react-code/SKILL.md', 'skills', 'skills'],
     ['.claude/agents/pr-reviewer.md', 'agents', 'rules'],
     ['.gaia/audit/prompts/judge.md', 'agents', 'rules'],

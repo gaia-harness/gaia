@@ -206,7 +206,7 @@ Then, in a call of its own:
 mkdir -p .gaia/local && touch .gaia/local/setup-running
 ```
 
-This deletes this command file; the rest of it still applies:
+This deletes this skill; the rest of it still applies:
 
 ```bash
 .gaia/cli/gaia init finalize
@@ -263,7 +263,7 @@ Print this:
 
 From here `/setup-gaia`'s own rules hold and this file's no longer do. Automatic mode covered init's questions only, so setup asks its own, the GitHub connect question always. A halt there tells the user to re-run `/setup-gaia`.
 
-Read `.claude/commands/setup-gaia.md` now, the whole file, and run it from its `## Pre-flight: Worktree check` to its end, with `RECONFIGURE` empty.
+Read `.claude/skills/setup-gaia/SKILL.md` now, the whole file, and run it from its `## Pre-flight: Worktree check` to its end, with `RECONFIGURE` empty.
 
 ## On failure: resume
 

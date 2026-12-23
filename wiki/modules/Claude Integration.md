@@ -20,15 +20,14 @@ GAIA ships with [Claude Code](https://claude.ai/) support out of the box. Everyt
 - `settings.local.json`: gitignored; personal overrides
 - `agent-memory/`: gitignored scratch path created on demand by named agents; **not** a source of truth; durable knowledge belongs in the wiki
 - `agents/`: sub-agent definitions
-- `commands/`: slash commands
 - `hooks/`: bash hooks invoked by `settings.json`
-- `apps/web/.claude/instructions/`: parameterized runbooks dispatched by commands like `/gaia-init` or by a plain request, kept for reuse
+- `apps/web/.claude/instructions/`: parameterized runbooks dispatched by skills like `/gaia-init` or by a plain request, kept for reuse
 - `rules/`: auto-attached guidance, path-scoped or always loaded
 - `skills/`: user-invokable workflows, context-triggered guidance (the web app's own, scaffolders included, are in `apps/web/.claude/skills/`)
 
-## Commands vs. skills
+## Skills, not commands
 
-GAIA workflows are split between slash commands under `.claude/commands/` (`/gaia-debt`, `/gaia-cleanse`, `/gaia-fitness`, `/gaia-forensics`, `/gaia-codify`, `/gaia-init`, and more) and standalone skills under `.claude/skills/` (`gaia-wiki`, with its own `SKILL.md`). There is no `/gaia` router; each command and skill reads a shared reference file in `.claude/skills/gaia/references/`. For the current inventory, list the folder directly.
+Every GAIA workflow is a skill in `.claude/skills/<name>/SKILL.md`, typed as `/<name>` (`/gaia-debt`, `/gaia-cleanse`, `/gaia-wiki`). GAIA ships no file in `.claude/commands/`, but it protects and lints the command files a project keeps there. There is no `/gaia` router; most `gaia-*` skills read a playbook in `.claude/skills/gaia/references/`. For the current inventory, list the folder directly.
 
 ## Rules: auto-attached
 

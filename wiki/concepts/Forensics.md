@@ -8,7 +8,7 @@ tags: [concept, gaia, workflow, support]
 
 # Forensics
 
-`/gaia-forensics [description]` is a GAIA command that turns a workflow misfire into a redacted, classified, filing-ready bug report in one invocation. The body lives at `.claude/skills/gaia/references/forensics.md`, which the `/gaia-forensics` command (`.claude/commands/gaia-forensics.md`) reads.
+`/gaia-forensics [description]` is a GAIA skill that turns a workflow misfire into a redacted, classified, filing-ready bug report in one invocation. The body lives at `.claude/skills/gaia/references/forensics.md`, which the `/gaia-forensics` skill (`.claude/skills/gaia-forensics/SKILL.md`) reads.
 
 ## What it captures
 

@@ -18,10 +18,10 @@ PRINT_PINS=(
 )
 # The trees the user-questions rule governs, minus the vendored playwright-cli
 # skill, plus the wiki pages Claude executes that exist in an adopter tree.
-# Keep in step with the rule's paths: frontmatter.
+# Keep in step with the rule's paths: frontmatter, except `.claude/commands`:
+# GAIA keeps nothing there, and the rule names it for a project's own files.
 SWEPT_DIRS=(
   .claude/skills
-  .claude/commands
   .claude/agents
   apps/web/.claude/skills
 )

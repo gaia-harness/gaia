@@ -122,13 +122,25 @@ const MACHINE_LOCAL_PATHS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Files that ship only so a new project can use them once: `gaia init finalize`
+ * deletes the `/gaia-init` skill. `release/manifest.ts` leaves them out of the
+ * manifest, because an entry would bring them back: the path is in no earlier
+ * release, so `/update-gaia` would read it as a new file and add it to every
+ * initialized project. The statusline takes that file to mean init is still
+ * running, and would hide every nudge for good.
+ */
+export const SCAFFOLD_ONLY_PATHS: ReadonlySet<string> = new Set([
+  '.claude/skills/gaia-init/SKILL.md',
+]);
+
+/**
  * Shipped files an adopter tree lacks on purpose, which the GAIA source repo
- * still has, so a citation of one reads as rot only after install:
- * `.claude/commands/gaia-init.md` is deleted by `gaia init finalize`, and
- * `.claude/gaia-fitness.json` is optional and release-excluded.
+ * still has, so a citation of one reads as rot only after install. Besides the
+ * scaffold-only files, `.claude/gaia-fitness.json` is optional and
+ * release-excluded.
  */
 const ABSENT_BY_DESIGN_PATHS: ReadonlySet<string> = new Set([
-  '.claude/commands/gaia-init.md',
+  ...SCAFFOLD_ONLY_PATHS,
   '.claude/gaia-fitness.json',
 ]);
 

@@ -37,18 +37,18 @@ A pull request whose job in this session ended with no progress, so that the com
 
 ## Untrusted input
 
-`.claude/commands/gaia-next.md` owns the untrusted-input rule. In an unattended run, `gaia-next.sh comments` withholds every comment whose author's repository permission is not `admin` or `write`, counting it by author without printing its body, so the run acts only on comments from people who could have pushed the change themselves.
+`.claude/skills/gaia-next/SKILL.md` owns the untrusted-input rule. In an unattended run, `gaia-next.sh comments` withholds every comment whose author's repository permission is not `admin` or `write`, counting it by author without printing its body, so the run acts only on comments from people who could have pushed the change themselves.
 
 ## Ending
 
 - One job per run: when it finishes or stops partway, the run ends.
 - An audit park with a person present asks the parked question first ([[PR Merge Workflow#Run it]]), and the run goes on when the person picks a rerun. Otherwise a park ends the run, and the next unattended run skips the parked item.
-- A run in a session whose context reading is at or past the red band takes no job and hands off, and a `/loop` ends there too. The run saves its restart prompt at the session's save target (`.gaia/local/runs/session-<session id>/STATE.md` under the main checkout), so any launcher finds it by the ending session's id, and prints it for the human's `/clear` and paste. `.claude/commands/gaia-next.md` `## 2. Pick the job` owns the steps and the prompt; `gaia_next_band_handoff` in `.gaia/scripts/gaia-next-handoff-lib.sh` owns the rule. Edge cases:
+- A run in a session whose context reading is at or past the red band takes no job and hands off, and a `/loop` ends there too. The run saves its restart prompt at the session's save target (`.gaia/local/runs/session-<session id>/STATE.md` under the main checkout), so any launcher finds it by the ending session's id, and prints it for the human's `/clear` and paste. `.claude/skills/gaia-next/SKILL.md` `## 2. Pick the job` owns the steps and the prompt; `gaia_next_band_handoff` in `.gaia/scripts/gaia-next-handoff-lib.sh` owns the rule. Edge cases:
   - The check runs only at `pick`, so the iteration that crosses the band ends normally and the handoff prints at the next one.
   - A session with no reading (headless, scheduled) or with the checkpoint off never hands off.
   - When a job's skull stop and the loop handoff both print in one session, the later loop handoff prompt is the one to paste: it restarts the loop, and the stopped job resumes from its own saved state.
   - The check runs at `pick`, after step 1's checkout checks, so a run that step 1 ends (the main checkout dirty or on another branch) never reaches it and does not hand off.
-- A run whose own 5-hour or 7-day usage reading is at or past its line (the lines: [[Autonomy Switch]]) takes no job, and a `/loop` stops and resumes once after that window resets. `.claude/commands/gaia-next.md` `## 2. Pick the job` owns the steps; `gaia_next_usage_pause` in `.gaia/scripts/gaia-next-usage-lib.sh` owns the rule. Edge cases:
+- A run whose own 5-hour or 7-day usage reading is at or past its line (the lines: [[Autonomy Switch]]) takes no job, and a `/loop` stops and resumes once after that window resets. `.claude/skills/gaia-next/SKILL.md` `## 2. Pick the job` owns the steps; `gaia_next_usage_pause` in `.gaia/scripts/gaia-next-usage-lib.sh` owns the rule. Edge cases:
   - The check runs only at `pick`, so a job under way runs to its end.
   - A session with no reading of its own (headless) never pauses.
 - The loop ends when no work remains that the run may take: an empty queue, or one where every item is parked or skipped. The command's step 3 owns how each kind of `/loop` continues or stops.

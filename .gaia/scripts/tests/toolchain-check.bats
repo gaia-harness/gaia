@@ -507,8 +507,8 @@ later_bundle() {
 
 @test "the setup and init commands hold no literal floor" {
   run grep -nE 'pnpm 1[0-9]|git 2\.[0-9]+|jq 1\.[0-9]' \
-    "$REPO_ROOT/.claude/commands/setup-gaia.md" \
-    "$REPO_ROOT/.claude/commands/gaia-init.md" \
+    "$REPO_ROOT/.claude/skills/setup-gaia/SKILL.md" \
+    "$REPO_ROOT/.claude/skills/gaia-init/SKILL.md" \
     "$REPO_ROOT/.claude/skills/gaia/references/toolchain.md"
   [ "$status" -ne 0 ]
 }

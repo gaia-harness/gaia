@@ -3,7 +3,10 @@
  * `runtime-deps.ts`.
  */
 import path from 'node:path';
-import {ADOPTER_OWNED_SENTINELS as RUNTIME_CREATED_SENTINELS} from '../wiki/dead-paths.js';
+import {
+  ADOPTER_OWNED_SENTINELS as RUNTIME_CREATED_SENTINELS,
+  SCAFFOLD_ONLY_PATHS,
+} from '../wiki/dead-paths.js';
 import {ADOPTER_OWNED_SENTINELS as GIT_TRACKED_SENTINELS} from './manifest.js';
 
 /**
@@ -81,6 +84,7 @@ export const isShippedPath = (
 ): boolean => {
   if (manifest.has(candidate)) return true;
   if (ADOPTER_OWNED_SENTINELS.has(candidate)) return true;
+  if (SCAFFOLD_ONLY_PATHS.has(candidate)) return true;
 
   if (
     RUNTIME_PREFIXES.some(

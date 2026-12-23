@@ -18,10 +18,10 @@ Conventions for GAIA's Claude Code config surface: extension points, monorepo re
 | Directory / File        | Purpose                                                                                             | Loaded                       |
 | ----------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------- |
 | `.claude/agents/`       | Named subagents (`.md` per agent)                            | Manual (Agent tool)          |
-| `.claude/commands/`     | Slash commands (e.g. `/gaia-init`, `/gaia-debt`)                                                    | Manual (slash invocation)    |
+| `.claude/commands/`     | A project's own command files; GAIA ships none, and a skill is the format to use for a new one     | Manual (slash invocation)    |
 | `.claude/hooks/`        | Bash scripts wired in `settings.json`                                                               | Auto on matched tool events  |
 | `.claude/rules/`        | Coding rules; optionally path-scoped via `paths:` frontmatter                                       | Auto (global) or path-scoped |
-| `.claude/skills/`       | Skills: both context-triggered (`file-tech-debt`) and user-invoked (`gaia-wiki`, `update-deps`) | Auto on context/intent match |
+| `.claude/skills/`       | Skills: both context-triggered (`file-tech-debt`) and user-invoked (`gaia-debt`, `update-deps`) | Auto on context/intent match |
 | `.claude/agent-memory/` | Ephemeral per-agent scratch (gitignored by GAIA's shipped `.gitignore`, not source of truth)        | Auto per named agent         |
 | `wiki/`                 | Knowledge base: architecture, decisions, patterns (source of truth)                                 | Manual (on-demand fetch)     |
 

@@ -67,7 +67,6 @@ expect_reject() {
 @test "allowlist: each allowed prefix and exact file is allowed (case table)" {
   expect_allow "allowlist: .gaia/cli/" .gaia/cli/foo.sh
   expect_allow "allowlist: .claude/skills/" .claude/skills/foo/SKILL.md
-  expect_allow "allowlist: .claude/commands/" .claude/commands/gaia.md
   expect_allow "allowlist: .claude/agents/" .claude/agents/code-review-audit.md
   expect_allow "allowlist: .gaia/manifest.json (exact file)" .gaia/manifest.json
   expect_allow "allowlist: .gaia/cli/src/ stays editable beside the denied bundles" .gaia/cli/src/index.ts

@@ -21,7 +21,7 @@ Act once no background task, sub-agent or monitor is running and nothing is half
 ## Answers
 
 - `Continue here`: keep working until the next band. A `/gaia-next` run finishes its current job and takes no new one.
-- `Clear and resume`: print one line (run `/clear`, then paste the prompt below) and a continuation prompt naming the state file, the goal and the next step. Then end the turn with no further tool calls. Inside a `/loop` running `/gaia-next`, first end the old loop (`## 3. End the run`), then print the same line with the loop restart prompt that `.claude/commands/gaia-next.md` `## 2. Pick the job` gives for `handoff`, in place of the continuation prompt.
+- `Clear and resume`: print one line (run `/clear`, then paste the prompt below) and a continuation prompt naming the state file, the goal and the next step. Then end the turn with no further tool calls. Inside a `/loop` running `/gaia-next`, first end the old loop (`## 3. End the run`), then print the same line with the loop restart prompt that `.claude/skills/gaia-next/SKILL.md` `## 2. Pick the job` gives for `handoff`, in place of the continuation prompt.
 
 ## Carry the run's cost across
 
@@ -29,4 +29,4 @@ Before printing any continuation prompt, run `bash .gaia/scripts/usage.sh handof
 
 ## Unattended
 
-A `/loop` in an interactive session with the switch off has a person: ask. With nobody able to answer (`wiki/concepts/Autonomy Switch.md`), never ask. At red and fire, save and continue. At skull, save, print the continuation prompt in a bare fenced block, report, and stop. In a `/loop` running `/gaia-next` the next iteration is at or past the red band, so it takes no new job and hands off the loop instead of resuming from the saved state (`.claude/commands/gaia-next.md`, `## 2. Pick the job`).
+A `/loop` in an interactive session with the switch off has a person: ask. With nobody able to answer (`wiki/concepts/Autonomy Switch.md`), never ask. At red and fire, save and continue. At skull, save, print the continuation prompt in a bare fenced block, report, and stop. In a `/loop` running `/gaia-next` the next iteration is at or past the red band, so it takes no new job and hands off the loop instead of resuming from the saved state (`.claude/skills/gaia-next/SKILL.md`, `## 2. Pick the job`).

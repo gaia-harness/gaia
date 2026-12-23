@@ -1,6 +1,6 @@
 # GitHub repository
 
-`setup-gaia.md` Phase 3 runs `## Connect the repository`, and Phase 3.5 runs `## Owed and recorded settings`.
+`/setup-gaia` Phase 3 runs `## Connect the repository`, and Phase 3.5 runs `## Owed and recorded settings`.
 
 Contents: Connect the repository; CODEOWNERS placeholder; Push protection; First CI run; Remaining defaults; Owed and recorded settings.
 
@@ -16,7 +16,7 @@ Always ask this, with `AskUserQuestion` (header `GitHub repo`), and never answer
 
 Cache the answer as `REPO_CHOICE`: `create`, `adopt` or `manual`. On `create` and `adopt`, run `## CODEOWNERS placeholder` first.
 
-**Leave Phase 3** below means: change nothing more on GitHub and go to Phase 3.5 in `setup-gaia.md`.
+**Leave Phase 3** below means: change nothing more on GitHub and go to Phase 3.5 in `/setup-gaia`.
 
 ### Option 1: Create the repo on GitHub
 
@@ -76,7 +76,7 @@ Cache the answer as `REPO_CHOICE`: `create`, `adopt` or `manual`. On `create` an
 
    Make it public or internal only when the user asks for that, and only after a second question: "Create this repository **public or internal** instead of private? Its full pushed git history becomes visible to everyone who can see the repo.", with `Keep it private (Recommended)`, `Make it public` and `Make it internal`.
 
-5. Remember `OWNER` and `REPO` from the new remote and run `## Push protection` below, before any change to public or internal. Then run `## First CI run` below, and continue at `### Recommended defaults` in `setup-gaia.md`.
+5. Remember `OWNER` and `REPO` from the new remote and run `## Push protection` below, before any change to public or internal. Then run `## First CI run` below, and continue at `### Recommended defaults` in `/setup-gaia`.
 
 ### Option 2: Adopt an existing repo
 
@@ -87,7 +87,7 @@ It needs an `origin` that is a GitHub repository, with its default branch pushed
 
 Then run Phase 1's `detect-remote` and repository calls again. Still missing: leave Phase 3.
 
-Then continue at `### Recommended defaults` in `setup-gaia.md`.
+Then continue at `### Recommended defaults` in `/setup-gaia`.
 
 ### Option 3: Set one up manually
 

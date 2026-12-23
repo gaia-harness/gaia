@@ -28,7 +28,7 @@ const FROZEN_IDS = [
 const baseFeature: SetupFeature = {
   admin: false,
   id: 'example-feature',
-  reference: '.claude/commands/setup-gaia.md',
+  reference: '.claude/skills/setup-gaia/SKILL.md',
   required: false,
   scope: 'project',
   standalone: true,

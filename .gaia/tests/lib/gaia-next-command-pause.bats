@@ -16,7 +16,7 @@ setup() {
   command -v jq >/dev/null 2>&1 || skip "jq missing"
   unset CLAUDE_CODE_ENTRYPOINT
   NEXT="$REPO_ROOT/.gaia/scripts/gaia-next.sh"
-  COMMAND_FILE="$REPO_ROOT/.claude/commands/gaia-next.md"
+  COMMAND_FILE="$REPO_ROOT/.claude/skills/gaia-next/SKILL.md"
   SESSION=0a1b2c3d-1111-4222-8333-444455556666
   NOW=1790000000
   export TZ=UTC CLAUDE_CODE_SESSION_ID="$SESSION" GAIA_RATE_LIMITS_NOW="$NOW"

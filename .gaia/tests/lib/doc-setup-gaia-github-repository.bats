@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# The Phase 3 GitHub repository fences of `.claude/commands/setup-gaia.md`,
+# The Phase 3 GitHub repository fences of `.claude/skills/setup-gaia/SKILL.md`,
 # extracted and run against a stubbed `gh`. The `GAIA-Audit` registration
 # fence adds `GAIA-Audit`, keeps every sibling context, drops the stale
 # `code-review-audit` context, and sends no PUT when nothing is owed or the GET
@@ -18,7 +18,7 @@ EXPECTED_SETUP_REFERENCES="per-machine.md sandbox.md github-repo.md isolation-qu
 
 setup() {
   REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../../.." && pwd)"
-  PAGE="${REPO_ROOT}/.claude/commands/setup-gaia.md"
+  PAGE="${REPO_ROOT}/.claude/skills/setup-gaia/SKILL.md"
   REFERENCES_DIRECTORY="${REPO_ROOT}/.claude/skills/gaia/references/setup"
   [ -f "$PAGE" ] || {
     echo "the audited page is absent: ${PAGE}" >&2

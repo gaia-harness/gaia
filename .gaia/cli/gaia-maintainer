@@ -21188,12 +21188,12 @@ var run6 = (argv, options = {}) => {
 
 // src/release/exclude-regex.ts
 import { readFileSync as readFileSync8 } from "node:fs";
-import path8 from "node:path";
+import path9 from "node:path";
 
 // src/release/manifest.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
 import { readFileSync as readFileSync7 } from "node:fs";
-import path7 from "node:path";
+import path8 from "node:path";
 
 // src/util/escape-regexp.ts
 var METACHARACTERS = /[.*+?^${}()|[\]\\]/g;
@@ -21202,6 +21202,50 @@ var escapeRegExp = (value) => value.replaceAll(METACHARACTERS, String.raw`\$&`);
 // src/util/git-z.ts
 var gitZArgs = (verb, args = []) => ["-c", "core.quotepath=false", verb, "-z", ...args];
 var splitZStream = (raw) => raw.split("\0").filter((record2) => record2.length > 0);
+
+// src/util/packages.ts
+var NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
+var PATH_PATTERN = /^(\.|[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*)$/;
+var CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/;
+var cleanString = external_exports.string().min(1).refine((value) => !CONTROL_CHARACTER.test(value));
+var globList = external_exports.array(cleanString);
+var wikiList = external_exports.array(external_exports.string().refine((v) => !CONTROL_CHARACTER.test(v)));
+var registryEntrySchema = external_exports.object({
+  name: external_exports.string().regex(NAME_PATTERN),
+  path: external_exports.string().regex(PATH_PATTERN)
+});
+var registrySchema = external_exports.array(registryEntrySchema);
+
+// src/util/tree-walk.ts
+import { readdirSync } from "node:fs";
+import path6 from "node:path";
+var EVERY_EXTENSION = "every-extension";
+var normalizeEntry = (entry, separator) => entry.split(separator).join("/");
+var collectTreeFiles = (root, extensions) => {
+  const walk = (directory) => readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const absolute = path6.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      return walk(absolute);
+    }
+    return entry.isFile() && (extensions === EVERY_EXTENSION || extensions.has(path6.extname(entry.name).toLowerCase())) ? [normalizeEntry(path6.relative(root, absolute), path6.sep)] : [];
+  });
+  return walk(root).toSorted((a, b) => a.localeCompare(b));
+};
+
+// src/wiki/dead-paths.ts
+var ADOPTER_OWNED_SENTINELS = /* @__PURE__ */ new Set([
+  ".gaia/flow-runners.json",
+  ".gaia/project.json",
+  ".gaia/update-decisions.json",
+  ".gaia/value-sets.json"
+]);
+var SCAFFOLD_ONLY_PATHS = /* @__PURE__ */ new Set([
+  ".claude/skills/gaia-init/SKILL.md"
+]);
+var ABSENT_BY_DESIGN_PATHS = /* @__PURE__ */ new Set([
+  ...SCAFFOLD_ONLY_PATHS,
+  ".claude/gaia-fitness.json"
+]);
 
 // src/release/manifest-answers.ts
 var CATEGORY_HEADER = /^# --- (\d+)\. (.+?) ---\s*$/;
@@ -21372,7 +21416,7 @@ var applyWithholds = (excludeText, withholds) => {
 
 // src/release/region-scan.ts
 import { existsSync as existsSync5, readFileSync as readFileSync6 } from "node:fs";
-import path6 from "node:path";
+import path7 from "node:path";
 
 // src/update/region-markers.ts
 var scanRegion = (source, startMarker, endMarker) => {
@@ -21424,7 +21468,7 @@ var scanEntry = (repoRoot, shippedFiles, entry) => {
   );
   const paths = [];
   for (const key of sortedKeys) {
-    const absPath = path6.join(repoRoot, key);
+    const absPath = path7.join(repoRoot, key);
     if (existsSync5(absPath)) {
       const scan = scanRegion(
         readFileSync6(absPath, "utf8"),
@@ -21457,7 +21501,7 @@ var scanEntry = (repoRoot, shippedFiles, entry) => {
 var scanRegionDeclarations = (repoRoot, shippedFiles, registry2 = REGION_REGISTRY) => registry2.map((entry) => scanEntry(repoRoot, shippedFiles, entry));
 
 // src/release/manifest.ts
-var ADOPTER_OWNED_SENTINELS = /* @__PURE__ */ new Set([
+var ADOPTER_OWNED_SENTINELS2 = /* @__PURE__ */ new Set([
   // The project finding-class vocabulary ships empty and is the adopter's to
   // fill, so /update-gaia must never merge or overwrite it.
   ".gaia/finding-classes.json",
@@ -21522,7 +21566,8 @@ var renderExcludeRegex = (text) => compileExcludeRegexStrings(text).map((pattern
 var parseExcludePatterns = (text) => compileExcludeRegexStrings(text).map((source) => new RegExp(source));
 var GENERATED_PACKAGE_SETTINGS = /^.+\/\.claude\/settings\.json$/;
 var classifyPath = (relativePath) => {
-  if (ADOPTER_OWNED_SENTINELS.has(relativePath)) return null;
+  if (ADOPTER_OWNED_SENTINELS2.has(relativePath)) return null;
+  if (SCAFFOLD_ONLY_PATHS.has(relativePath)) return null;
   if (GENERATED_PACKAGE_SETTINGS.test(relativePath)) return null;
   if (SHARED.has(relativePath)) return "shared";
   if (SHARED_PREFIXES.some((prefix) => relativePath.startsWith(prefix)))
@@ -21555,8 +21600,8 @@ var ManifestSchema = external_exports.object({
   regions: external_exports.array(RegionDeclarationSchema).optional(),
   version: external_exports.string()
 });
-var resolveExcludePath = (repoRoot) => path7.resolve(repoRoot, ".gaia/release-exclude");
-var resolveManifestPath = (repoRoot) => path7.resolve(repoRoot, ".gaia/manifest.json");
+var resolveExcludePath = (repoRoot) => path8.resolve(repoRoot, ".gaia/release-exclude");
+var resolveManifestPath = (repoRoot) => path8.resolve(repoRoot, ".gaia/manifest.json");
 var listGitFiles = (cwd) => splitZStream(
   execFileSync2("git", gitZArgs("ls-files"), {
     cwd,
@@ -21573,7 +21618,7 @@ var assertNoLocalBuildRecordTracked = (tracked) => {
 };
 var buildManifest = (cwd, options = {}) => {
   const repoRoot = options.repoRoot ?? resolveRepoRoot(cwd);
-  const versionPath = path7.resolve(repoRoot, ".gaia/VERSION");
+  const versionPath = path8.resolve(repoRoot, ".gaia/VERSION");
   const version2 = readFileSync7(versionPath, "utf8").trim();
   const excludeText = options.excludeText ?? readFileSync7(resolveExcludePath(repoRoot), "utf8");
   validateExcludeText(excludeText);
@@ -21656,7 +21701,7 @@ var run7 = (argv, options = {}) => {
   const { excludeFile } = parsed;
   let text;
   try {
-    const source = excludeFile === void 0 ? resolveExcludePath(resolveRepoRoot(cwd)) : path8.isAbsolute(excludeFile) ? excludeFile : path8.join(cwd, excludeFile);
+    const source = excludeFile === void 0 ? resolveExcludePath(resolveRepoRoot(cwd)) : path9.isAbsolute(excludeFile) ? excludeFile : path9.join(cwd, excludeFile);
     text = readFileSync8(source, "utf8");
   } catch (error62) {
     structuredError({
@@ -21682,7 +21727,7 @@ var run7 = (argv, options = {}) => {
 
 // src/release/manifest-cli.ts
 import { accessSync, constants, readFileSync as readFileSync10, statSync as statSync2 } from "node:fs";
-import path9 from "node:path";
+import path10 from "node:path";
 
 // src/release/manifest-cli-args.ts
 var HELP_TEXT7 = `Usage: gaia-maintainer release manifest [--out <path>] [--stdout]
@@ -22153,9 +22198,9 @@ var trySnapshotOrReport = (cwd, generatedAt) => {
 };
 var resolveOutputTarget = (cwd, repoRoot, outPath) => {
   if (outPath === void 0) {
-    return path9.join(repoRoot, ".gaia", "manifest.json");
+    return path10.join(repoRoot, ".gaia", "manifest.json");
   }
-  return path9.isAbsolute(outPath) ? outPath : path9.join(cwd, outPath);
+  return path10.isAbsolute(outPath) ? outPath : path10.join(cwd, outPath);
 };
 var isDirectory = (candidate) => {
   try {
@@ -22173,7 +22218,7 @@ var isWritable = (directory) => {
   }
 };
 var findTargetProblem = (target) => {
-  const parent = path9.dirname(target);
+  const parent = path10.dirname(target);
   if (!isDirectory(parent)) {
     return {
       code: "output_dir_missing",
@@ -22228,7 +22273,7 @@ var reportSummary = (manifest, cwd, target) => {
   }
   const total = Object.keys(manifest.files).length;
   process.stdout.write(
-    `release manifest: wrote ${total} files (owned=${counts2.owned}, shared=${counts2.shared}, wiki-owned=${counts2["wiki-owned"]}) \u2192 ${path9.relative(cwd, target) || target}
+    `release manifest: wrote ${total} files (owned=${counts2.owned}, shared=${counts2.shared}, wiki-owned=${counts2["wiki-owned"]}) \u2192 ${path10.relative(cwd, target) || target}
 `
   );
 };
@@ -22319,8 +22364,8 @@ var run8 = (argv, options = {}) => {
 };
 
 // src/wiki/state.ts
-import { existsSync as existsSync7, readdirSync, readFileSync as readFileSync11, statSync as statSync3 } from "node:fs";
-import path10 from "node:path";
+import { existsSync as existsSync7, readdirSync as readdirSync2, readFileSync as readFileSync11, statSync as statSync3 } from "node:fs";
+import path11 from "node:path";
 
 // src/wiki/util/wikilinks.ts
 var WIKILINK_PATTERN = /\[\[([^\][]+)\]\]/gu;
@@ -22454,11 +22499,11 @@ var DOMAIN_DIRS2 = DOMAIN_DIRS.toSorted(
 var countDomainPages = (wikiRoot) => {
   const counts2 = {};
   for (const domain2 of DOMAIN_DIRS2) {
-    const domainDir = path10.join(wikiRoot, domain2);
+    const domainDir = path11.join(wikiRoot, domain2);
     if (!existsSync7(domainDir) || !statSync3(domainDir).isDirectory()) {
       counts2[domain2] = 0;
     } else {
-      const entries = readdirSync(domainDir, { withFileTypes: true });
+      const entries = readdirSync2(domainDir, { withFileTypes: true });
       let count = 0;
       for (const entry of entries) {
         if (entry.isFile() && entry.name.endsWith(".md") && entry.name !== "_index.md") {
@@ -22504,8 +22549,8 @@ var printHuman = (state, write) => {
 `);
 };
 var computeWikiState = (repoRoot) => {
-  const wikiRoot = path10.join(repoRoot, "wiki");
-  const statePath = path10.join(wikiRoot, ".state.json");
+  const wikiRoot = path11.join(repoRoot, "wiki");
+  const statePath = path11.join(wikiRoot, ".state.json");
   const stateFile = readStateFile(statePath);
   const stateSha = stateFile?.last_evaluated_sha ?? "";
   const stateAt = stateFile?.last_evaluated_at ?? "";
@@ -22781,22 +22826,6 @@ var run10 = (argv, options = {}) => {
 import { readFileSync as readFileSync12, statSync as statSync4 } from "node:fs";
 import path13 from "node:path";
 
-// src/util/tree-walk.ts
-import { readdirSync as readdirSync2 } from "node:fs";
-import path11 from "node:path";
-var EVERY_EXTENSION = "every-extension";
-var normalizeEntry = (entry, separator) => entry.split(separator).join("/");
-var collectTreeFiles = (root, extensions) => {
-  const walk = (directory) => readdirSync2(directory, { withFileTypes: true }).flatMap((entry) => {
-    const absolute = path11.join(directory, entry.name);
-    if (entry.isDirectory()) {
-      return walk(absolute);
-    }
-    return entry.isFile() && (extensions === EVERY_EXTENSION || extensions.has(path11.extname(entry.name).toLowerCase())) ? [normalizeEntry(path11.relative(root, absolute), path11.sep)] : [];
-  });
-  return walk(root).toSorted((a, b) => a.localeCompare(b));
-};
-
 // src/release/marker-strip.ts
 var textBesideMarkers = (line, lineNumber, bounds) => {
   const trimmed = line.trim();
@@ -22855,6 +22884,7 @@ var stripMarkerBlocks = (source, startMarker, endMarker) => {
 
 // src/release/runtime-deps-allowlist.ts
 var PROSE_PATH_ALLOWLIST = /* @__PURE__ */ new Set([
+  ".claude/commands",
   ".claude/instructions/add-locale.md",
   ".claude/instructions/remove-i18n.md",
   ".claude/projects",
@@ -22977,32 +23007,9 @@ var extractPathRefs = (filePath, source, allowlist = PROSE_PATH_ALLOWLIST) => {
 
 // src/release/runtime-deps-shipped.ts
 import path12 from "node:path";
-
-// src/util/packages.ts
-var NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
-var PATH_PATTERN = /^(\.|[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*)$/;
-var CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/;
-var cleanString = external_exports.string().min(1).refine((value) => !CONTROL_CHARACTER.test(value));
-var globList = external_exports.array(cleanString);
-var wikiList = external_exports.array(external_exports.string().refine((v) => !CONTROL_CHARACTER.test(v)));
-var registryEntrySchema = external_exports.object({
-  name: external_exports.string().regex(NAME_PATTERN),
-  path: external_exports.string().regex(PATH_PATTERN)
-});
-var registrySchema = external_exports.array(registryEntrySchema);
-
-// src/wiki/dead-paths.ts
-var ADOPTER_OWNED_SENTINELS2 = /* @__PURE__ */ new Set([
-  ".gaia/flow-runners.json",
-  ".gaia/project.json",
-  ".gaia/update-decisions.json",
-  ".gaia/value-sets.json"
-]);
-
-// src/release/runtime-deps-shipped.ts
 var ADOPTER_OWNED_SENTINELS3 = /* @__PURE__ */ new Set([
-  ...ADOPTER_OWNED_SENTINELS,
-  ...ADOPTER_OWNED_SENTINELS2
+  ...ADOPTER_OWNED_SENTINELS2,
+  ...ADOPTER_OWNED_SENTINELS
 ]);
 var RUNTIME_PREFIXES = [
   ".gaia/local",
@@ -23026,6 +23033,7 @@ var computeShippedDirs = (manifest) => {
 var isShippedPath = (candidate, manifest, shippedDirs) => {
   if (manifest.has(candidate)) return true;
   if (ADOPTER_OWNED_SENTINELS3.has(candidate)) return true;
+  if (SCAFFOLD_ONLY_PATHS.has(candidate)) return true;
   if (RUNTIME_PREFIXES.some(
     (prefix) => candidate === prefix || candidate.startsWith(`${prefix}/`)
   )) {
@@ -26460,7 +26468,7 @@ import path16 from "node:path";
 // src/release/excluded-refs.ts
 import path14 from "node:path";
 var WORKFLOWS_PREFIX = ".github/workflows/";
-var COMMAND_PATTERN = /^\.claude\/(?:commands\/(?<command>[\w-]+)\.md|skills\/(?<skill>[\w-]+))$/;
+var COMMAND_PATTERN = /^\.claude\/skills\/(?<command>[\w-]+)$/;
 var AGENT_PATTERN = /^\.claude\/agents\/(?<agent>[\w-]+)\.md$/;
 var CODE_EXTENSIONS = /* @__PURE__ */ new Set([".mjs", ".sh", ".ts"]);
 var RIGHT_BOUNDARY = String.raw`(?![\w-])`;
@@ -26491,8 +26499,7 @@ var deriveExcludedRefTokens = ({
   const agents = /* @__PURE__ */ new Set();
   const basenames = /* @__PURE__ */ new Set();
   for (const entry of entries) {
-    const commandGroups = COMMAND_PATTERN.exec(entry)?.groups;
-    const command = commandGroups?.command ?? commandGroups?.skill;
+    const command = COMMAND_PATTERN.exec(entry)?.groups?.command;
     const agent = AGENT_PATTERN.exec(entry)?.groups?.agent;
     if (command !== void 0) commands.add(command);
     if (agent !== void 0) agents.add(agent);
@@ -28739,7 +28746,7 @@ var STRATA = [
     /^wiki\/|^(?:CHANGELOG|CONTRIBUTING|README)\.md$|^\.github\/forensics\/.*\.md$|^\.gaia\/(?:templates|cli\/health)\/.*\.md$/,
     "docs"
   ],
-  [/^(?:apps\/[^/]+\/)?\.claude\/skills\/|^\.claude\/commands\//, "skills"],
+  [/^(?:apps\/[^/]+\/)?\.claude\/skills\//, "skills"],
   [/^\.claude\/agents\/|^\.gaia\/audit\/(?:checklists|prompts)\//, "agents"],
   [
     /^(?:apps\/[^/]+\/)?(?:CLAUDE\.md|\.claude\/(?:doctrine|instructions|maintainers|rules)\/)|^\.claude\/loop\.md$/,

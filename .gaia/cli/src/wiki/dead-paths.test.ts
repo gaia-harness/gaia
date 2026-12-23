@@ -192,7 +192,7 @@ describe('wiki dead-paths', () => {
       dead: ['.claude/gaia-fitness.json.bak'],
       files: {
         'wiki/concepts/GAIA Init Workflow.md':
-          '# Init\n\nFinalize deletes `.claude/commands/gaia-init.md`.\n',
+          '# Init\n\nFinalize deletes `.claude/skills/gaia-init/SKILL.md`.\n',
         'wiki/decisions/Claude Integration Fitness.md':
           '# Fitness\n\nOptional `.claude/gaia-fitness.json` suppresses a finding; `.claude/gaia-fitness.json.bak` does not.\n',
       },

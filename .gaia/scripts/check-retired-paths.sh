@@ -28,7 +28,7 @@
 #     .claude/hooks/**, .gaia/scripts/** (not tests/ or fixtures/ directories),
 #     .github/workflows/**, .github/actions/**, .github/**/*.sh,
 #     .gaia/cli/src/** (not *.test.ts or __tests__/), .gaia/cli/templates/**,
-#     .claude/agents/*.md, .claude/skills/**/*.md, .claude/commands/*.md, both
+#     .claude/agents/*.md, .claude/skills/**/*.md, both
 #     `settings.json` files (`.claude/settings.json` and
 #     `apps/web/.claude/settings.json`, their hook registrations), and
 #     the frontmatter of .claude/rules/*.md and .claude/rules/maintainers/*.md
@@ -94,6 +94,10 @@
 #     The bare `tests.json` and `tests.approved.json` match only where not
 #     preceded by `-`, a letter, a digit, `_` or `.` and not followed by a word
 #     character, so the kept record name `security-tests.jsonl` never trips.
+#   - GAIA's 12 command files are retired by name, because they are skills now.
+#     Text may still name the `.claude/commands/` folder: a project may keep
+#     its own command files there, and GAIA protects and lints them. GAIA's own
+#     tree tracks none.
 #
 # Bash 3.2 compatible; BSD and GNU tools.
 set -u
@@ -165,7 +169,7 @@ while IFS= read -r -d '' tracked_path; do
       .claude/rules/i18n.md | .claude/rules/playwright.md | .claude/rules/react-router-docs.md | \
       .claude/rules/routes.md | .claude/rules/state-pattern.md | .claude/rules/storybook.md | \
       .claude/rules/tailwind.md | .claude/instructions/add-locale.md | .claude/instructions/remove-i18n.md | \
-      .claude/agents/code-audit-frontend/*)
+      .claude/agents/code-audit-frontend/* | .claude/commands/*)
       printf 'TRACKED %s\n' "$tracked_path" >>"$tracked_hits"
       ;;
   esac
@@ -175,7 +179,7 @@ while IFS= read -r -d '' tracked_path; do
   esac
   case "$tracked_path" in
     .claude/hooks/* | .gaia/scripts/* | .github/workflows/* | .github/actions/* | .github/*.sh | \
-      .gaia/cli/src/* | .gaia/cli/templates/* | .claude/rules/*.md | .claude/agents/*.md | .claude/skills/*.md | .claude/commands/*.md | \
+      .gaia/cli/src/* | .gaia/cli/templates/* | .claude/rules/*.md | .claude/agents/*.md | .claude/skills/*.md | \
       .claude/settings.json | apps/web/.claude/settings.json)
       printf '%s\n' "$tracked_path" >>"$scan_list"
       continue
@@ -209,6 +213,7 @@ function hit_kind(line,    rest, offset, before, lead) {
   if (line ~ /(^|[^A-Za-z0-9_\/-])(\.gaia\/scripts\/overlap-check\.sh|\.gaia\/scripts\/overlap\/|\.claude\/agents\/overlap-evaluator\.md|\.claude\/skills\/gaia\/references\/overlap-pass\.md)/) return 1
   if (line ~ /(^|[^A-Za-z0-9_-])(\.claude\/skills\/gaia\/references\/(drift-check\.md|plan\/test-table\.md|spec\/self-review(-dispatch)?\.md)|\.claude\/hooks\/(test-design-merge-gate|test-row-grant)\.sh|\.gaia\/scripts\/(test-drift-check\.sh|spec\/requirement-keys\.sh|test-design\/))/) return 1
   if (line ~ /(^|[^A-Za-z0-9_-])test-honesty-checker/) return 1
+  if (line ~ /(^|[^A-Za-z0-9_-])\.claude\/commands\/(distribution-vet|gaia-cleanse|gaia-codify|gaia-debt|gaia-fitness|gaia-forensics|gaia-init|gaia-next|gaia-release|gaia-residue|gaia-truth|setup-gaia)\.md/) return 1
   if (line ~ /(^|[^A-Za-z0-9_.-])tests(\.approved)?\.json([^A-Za-z0-9_]|$)/) return 1
   rest = line
   offset = 0

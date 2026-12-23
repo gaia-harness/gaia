@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 #
-# gaia-next.sh: the job picker behind /gaia-next (.claude/commands/gaia-next.md).
+# gaia-next.sh: the job picker behind /gaia-next (.claude/skills/gaia-next/SKILL.md).
 # pick, debt and comments read state and change none; worktree may add a
 # linked worktree. The queue's rules: wiki/concepts/GAIA Next.md.
 #

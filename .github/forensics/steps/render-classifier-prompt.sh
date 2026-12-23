@@ -35,7 +35,6 @@ mask_secret_shapes "$repro"
 # shellcheck disable=SC2016
 allowlist='- `.gaia/cli/` (except the `gaia` and `gaia-maintainer` bundles)
 - `.claude/skills/`
-- `.claude/commands/`
 - `.claude/agents/`
 - `.gaia/manifest.json`'
 

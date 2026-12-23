@@ -77,7 +77,7 @@ The full hook set is registered in `.claude/settings.json`; the header of each s
 
 The workhorse is the sync stage of `/gaia-wiki`. It advances `last_evaluated_sha` in `wiki/.state.json` between releases; the release commit-and-tag step also rewrites it, and `gaia wiki state-init` sets it. Hooks are read-only consumers.
 
-`/gaia-release` refuses to bump the version while the wiki has substantive drift (see Step 1 of `.claude/commands/gaia-release.md`). There is no opt-out.
+`/gaia-release` refuses to bump the version while the wiki has substantive drift (see Step 1 of `.claude/skills/gaia-release/SKILL.md`). There is no opt-out.
 
 For the full design, see `wiki/concepts/Wiki Sync.md`.
 

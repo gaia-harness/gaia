@@ -20,7 +20,7 @@
 #
 # Assertion style: .claude/rules/bats-assertions.md.
 
-SETUP_COMMAND_PATH='.claude/commands/setup-gaia.md'
+SETUP_COMMAND_PATH='.claude/skills/setup-gaia/SKILL.md'
 REFERENCES_PATH='.claude/skills/gaia/references/setup'
 
 setup() {
@@ -683,7 +683,7 @@ standalone_not_applicable_block() {
 # Shipped defaults: worktrees, sandbox off, no recommendation
 # ---------------------------------------------------------------------------
 
-INIT_COMMAND_PATH='.claude/commands/gaia-init.md'
+INIT_COMMAND_PATH='.claude/skills/gaia-init/SKILL.md'
 
 sandbox_route_block() {
   block_under "$SETUP_COMMAND" '## Phase 2: Per-machine setup (skip if finalized and nothing is owed)'

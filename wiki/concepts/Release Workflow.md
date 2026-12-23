@@ -33,7 +33,7 @@ How GAIA cuts a public release. Two surfaces (the template repo (`gaia-harness/g
 
 ## Cutting a release
 
-Run `/gaia-release` on a clean `main`; `.claude/commands/gaia-release.md` owns the steps. The parts that need explaining:
+Run `/gaia-release` on a clean `main`; `.claude/skills/gaia-release/SKILL.md` owns the steps. The parts that need explaining:
 
 - Verify `wiki/.state.json` is current: either `last_evaluated_sha == HEAD`, or the only drift commits are wiki-sync squash artifacts (subjects starting with `wiki:`). Substantive non-wiki drift STOPs the release; the wiki is stale and would ship out-of-date adopter docs. Maintainer runs `/gaia-wiki` first (sync, consolidate, and lint, landing through its own PR). The `wiki:`-prefix bypass exists because PR squash-merging always rewrites the SHA, so the standard flow (`/gaia-wiki` → merge → `/gaia-release`) leaves the state pointer one squash-commit behind even when content is current; without the bypass the gate is unsatisfiable. When a squash orphans `last_evaluated_sha` outright (`reachable:false`), `gaia wiki state` reports a hardcoded `commits_ahead:0`, a silent zero that would hide the un-evaluated window. Preflight catches this: it reads `drift_count` from `gaia wiki state`, counted from the orphaned recorded SHA while its commit object is still present, otherwise from `suggested_base` (the recovery baseline), and excluding wiki bookkeeping commits, so an orphaned state still blocks on substantive drift instead of green-lighting on the zero. See [[Wiki Sync]].
 - Bump the root `package.json`, `apps/web/package.json` (its `version` must equal the root's: `env.server.ts` reads it through `npm_package_version`, and a bats case fails on drift), and `.gaia/VERSION`.
@@ -89,6 +89,10 @@ These ARE distributed but excluded from `.gaia/manifest.json` by the classifier 
 
 The classifier is in `.gaia/cli/src/release/manifest.ts`, `ADOPTER_OWNED_SENTINELS` constant.
 
+### Scaffold-only files
+
+`.claude/skills/gaia-init/SKILL.md` ships but is not in the manifest (`SCAFFOLD_ONLY_PATHS` in `.gaia/cli/src/wiki/dead-paths.ts`). `/gaia-init` deletes itself when it finishes, and a manifest entry would make the next `/update-gaia` add it to a project that is already initialized.
+
 ## create-gaia bootstrapper
 
 Separate repo, separate npm package (`create-gaia`). Zero runtime deps. When an adopter runs `npx create-gaia@latest my-app`:
@@ -105,11 +109,11 @@ The CLI is deliberately thin; heavy lifting happens inside Claude Code, where `/
 
 ## Distribution boundary vs. source tree presence
 
-A file's presence in the GAIA source tree (`gaia/.claude/commands/`, etc.) does **not** mean it ships to end users. The release pipeline filters via `.gaia/release-exclude` (and related classifiers). Maintainer-only tools live in the source tree intentionally and are excluded at release time.
+A file's presence in the GAIA source tree (`gaia/.claude/skills/`, etc.) does **not** mean it ships to end users. The release pipeline filters via `.gaia/release-exclude` (and related classifiers). Maintainer-only tools live in the source tree intentionally and are excluded at release time.
 
 **How to apply:** Before recommending or executing the removal of any file from `gaia/`, check `.gaia/release-exclude` and the release pipeline first. If the file is already excluded from distribution, leave it alone; the boundary is working. Only act when the file is actually leaking through to end users.
 
-**Note:** `gaia/.claude/commands/gaia-release.md` is a working maintainer tool already excluded from distribution by `.gaia/release-exclude`, so its presence in the source tree is not grounds for deletion.
+**Note:** `gaia/.claude/skills/gaia-release/SKILL.md` is a working maintainer tool already excluded from distribution by `.gaia/release-exclude`, so its presence in the source tree is not grounds for deletion.
 
 ## See also
 

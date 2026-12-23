@@ -32,8 +32,7 @@ export type ExcludedRefTokens = {
 // `excluded-workflow-ref` owns excluded workflows: it derives them from the
 // exclude list itself.
 const WORKFLOWS_PREFIX = '.github/workflows/';
-const COMMAND_PATTERN =
-  /^\.claude\/(?:commands\/(?<command>[\w-]+)\.md|skills\/(?<skill>[\w-]+))$/;
+const COMMAND_PATTERN = /^\.claude\/skills\/(?<command>[\w-]+)$/;
 const AGENT_PATTERN = /^\.claude\/agents\/(?<agent>[\w-]+)\.md$/;
 // Code file names are distinctive enough to stand alone in prose. Data and
 // fixture names (`usage.jsonl`) are not: adopters generate files of the same
@@ -93,8 +92,7 @@ export const deriveExcludedRefTokens = ({
   const basenames = new Set<string>();
 
   for (const entry of entries) {
-    const commandGroups = COMMAND_PATTERN.exec(entry)?.groups;
-    const command = commandGroups?.command ?? commandGroups?.skill;
+    const command = COMMAND_PATTERN.exec(entry)?.groups?.command;
     const agent = AGENT_PATTERN.exec(entry)?.groups?.agent;
 
     if (command !== undefined) commands.add(command);

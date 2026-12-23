@@ -16,6 +16,7 @@ import path from 'node:path';
 import {escapeRegExp} from '../util/escape-regexp.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
+import {SCAFFOLD_ONLY_PATHS} from '../wiki/dead-paths.js';
 import {hasRejectedExcludeMetacharacter} from './manifest-answers.js';
 import {scanRegionDeclarations} from './region-scan.js';
 
@@ -187,6 +188,7 @@ const GENERATED_PACKAGE_SETTINGS = /^.+\/\.claude\/settings\.json$/;
 
 export const classifyPath = (relativePath: string): ManifestClass | null => {
   if (ADOPTER_OWNED_SENTINELS.has(relativePath)) return null;
+  if (SCAFFOLD_ONLY_PATHS.has(relativePath)) return null;
   if (GENERATED_PACKAGE_SETTINGS.test(relativePath)) return null;
   if (SHARED.has(relativePath)) return 'shared';
   if (SHARED_PREFIXES.some((prefix) => relativePath.startsWith(prefix)))

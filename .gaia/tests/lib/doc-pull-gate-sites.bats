@@ -10,7 +10,7 @@
 #   2. Order: the gate line comes after the file's own earlier step (its
 #      worktree refusal, the interrupted update-worktree check, the claim
 #      heading) and before the first creation marker named for that file.
-#      A command file whose creation happens in its reference body is ordered
+#      A skill whose creation happens in its reference body is ordered
 #      against the line that dispatches to that reference.
 #   3. Exemptions: no exempt or resume-path file calls the gate.
 #
@@ -27,11 +27,11 @@ setup() {
   REFUSAL='gaia_refuse_if_worktree "'
   # file|command|the earlier step the gate follows|the first creation marker it precedes|exit phrase
   GATED=(
-    ".claude/commands/gaia-debt.md|/gaia-debt|$REFUSAL|$DISPATCH|exit code"
-    ".claude/commands/gaia-codify.md|/gaia-codify|$REFUSAL|$DISPATCH|exit code"
-    ".claude/commands/gaia-cleanse.md|/gaia-cleanse|$REFUSAL|$DISPATCH|exit code"
-    ".claude/commands/gaia-fitness.md|/gaia-fitness|$REFUSAL|$DISPATCH|exit code"
-    ".claude/commands/gaia-residue.md|/gaia-residue|$REFUSAL|$DISPATCH|exit code"
+    ".claude/skills/gaia-debt/SKILL.md|/gaia-debt|$REFUSAL|$DISPATCH|exit code"
+    ".claude/skills/gaia-codify/SKILL.md|/gaia-codify|$REFUSAL|$DISPATCH|exit code"
+    ".claude/skills/gaia-cleanse/SKILL.md|/gaia-cleanse|$REFUSAL|$DISPATCH|exit code"
+    ".claude/skills/gaia-fitness/SKILL.md|/gaia-fitness|$REFUSAL|$DISPATCH|exit code"
+    ".claude/skills/gaia-residue/SKILL.md|/gaia-residue|$REFUSAL|$DISPATCH|exit code"
     ".claude/skills/gaia-wiki/SKILL.md|/gaia-wiki|$REFUSAL|$DISPATCH|exit code"
     ".claude/skills/update-deps/SKILL.md|/update-deps|refs/heads/deps/|## Package layout|exit code"
     "$REFERENCES/work-lifecycle.md|ad-hoc work|## 1. Claim|## 2. Name|exit code"
@@ -39,9 +39,9 @@ setup() {
   # Files that never run the gate, each with its reason.
   UNGATED=(
     # Exempt commands: updating, setup, tooling and release flows.
-    ".claude/commands/setup-gaia.md"
-    ".claude/commands/gaia-forensics.md"
-    ".claude/commands/gaia-release.md"
+    ".claude/skills/setup-gaia/SKILL.md"
+    ".claude/skills/gaia-forensics/SKILL.md"
+    ".claude/skills/gaia-release/SKILL.md"
     ".claude/skills/update-gaia/SKILL.md"
     ".claude/skills/release-notes/SKILL.md"
     "$REFERENCES/forensics.md"

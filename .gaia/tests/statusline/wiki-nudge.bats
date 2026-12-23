@@ -208,7 +208,7 @@ make_repo() {
   git -C "$REPOSITORY_FIXTURE" config user.email "test@example.com"
   git -C "$REPOSITORY_FIXTURE" config user.name "Test"
   git -C "$REPOSITORY_FIXTURE" config commit.gpgsign false
-  printf '.gaia/local/\n.claude/commands/\n' >> "$REPOSITORY_FIXTURE/.git/info/exclude"
+  printf '.gaia/local/\n.claude/skills/\n' >> "$REPOSITORY_FIXTURE/.git/info/exclude"
   mkdir -p "$REPOSITORY_FIXTURE/.gaia/scripts" "$REPOSITORY_FIXTURE/.gaia/statusline" "$REPOSITORY_FIXTURE/.gaia/cli" "$REPOSITORY_FIXTURE/.gaia/local/cache/shared" "$REPOSITORY_FIXTURE/wiki"
   cp "$CHECK_UPDATES_SOURCE" "$REPOSITORY_FIXTURE/.gaia/scripts/check-updates.sh"
   cp "$REPO_ROOT/.gaia/scripts/exclusive-lock-lib.sh" "$REPOSITORY_FIXTURE/.gaia/scripts/exclusive-lock-lib.sh"
@@ -426,12 +426,12 @@ stage_state_advance() {
   grep -qF -- "⚙️ /setup-gaia" <<<"$plain"
   assert_no_wiki_nudge || return 1
 
-  echo "case: no wiki nudge renders while .claude/commands/gaia-init.md exists"
+  echo "case: no wiki nudge renders while .claude/skills/gaia-init/SKILL.md exists"
   printf '{"completed_at":"2026-01-01T00:00:00Z"}' > "$REPOSITORY_FIXTURE/.gaia/local/setup-state.json"
   render_fix
   assert_wiki_nudge 25
-  mkdir -p "$REPOSITORY_FIXTURE/.claude/commands"
-  : > "$REPOSITORY_FIXTURE/.claude/commands/gaia-init.md"
+  mkdir -p "$REPOSITORY_FIXTURE/.claude/skills/gaia-init"
+  : > "$REPOSITORY_FIXTURE/.claude/skills/gaia-init/SKILL.md"
   render_fix
   [ "$status" -eq 0 ]
   assert_no_wiki_nudge

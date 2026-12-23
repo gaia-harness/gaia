@@ -23,9 +23,11 @@ type Sandbox = {
 
 const setupSandbox = (): Sandbox => {
   const root = mkdtempSync(path.join(tmpdir(), 'gaia-init-finalize-'));
-  mkdirSync(path.join(root, '.claude', 'commands'), {recursive: true});
+  mkdirSync(path.join(root, '.claude', 'skills', 'gaia-init'), {
+    recursive: true,
+  });
   writeFileSync(
-    path.join(root, '.claude', 'commands', 'gaia-init.md'),
+    path.join(root, '.claude', 'skills', 'gaia-init', 'SKILL.md'),
     '# gaia-init\n',
     'utf8'
   );
@@ -84,7 +86,7 @@ describe('init finalize CLI', () => {
     vi.restoreAllMocks();
   });
 
-  test('deletes the command file, records state', async () => {
+  test('deletes the init skill folder, records state', async () => {
     sandbox = setupSandbox();
 
     const exit = await run([], {cwd: sandbox.root});
@@ -93,7 +95,7 @@ describe('init finalize CLI', () => {
     expect(stdio.errors.join('')).toBe('');
 
     expect(
-      existsSync(path.join(sandbox.root, '.claude', 'commands', 'gaia-init.md'))
+      existsSync(path.join(sandbox.root, '.claude', 'skills', 'gaia-init'))
     ).toBe(false);
 
     const state = readState(sandbox.root);
