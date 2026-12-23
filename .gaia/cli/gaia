@@ -32147,6 +32147,11 @@ var isBundleRebuilt = (context) => {
     env: { ...process.env, ...NO_INSTALL_ENVIRONMENT }
   });
   if (checked.exitCode === 0) return true;
+  logEvent(context, {
+    exitCode: checked.exitCode,
+    kind: "bundle-check-failed",
+    output: `${checked.stdout}${checked.stderr}`.trim().slice(-500)
+  });
   restoreBundles(context);
   return false;
 };

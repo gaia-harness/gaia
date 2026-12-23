@@ -1243,6 +1243,19 @@ describe('a rerun over a branch reviewed in full, with a protected file changed'
     }
   );
 
+  test('the rebuild check runs under a 60-second deadline', () => {
+    const world = changedProtected(BUNDLES, {bundleCheckExit: 0});
+    const effects = fakeEffects({onRun: answer(world)});
+
+    plan(world, {effects});
+
+    expect(
+      effects.runs
+        .find((call) => call.args.includes(BUNDLE_CHECK))
+        ?.args.slice(2)
+    ).toEqual(['bounded-run', '60', 'bash', BUNDLE_CHECK]);
+  });
+
   test('a stale bundle is put back for the review to read', () => {
     const intermediates = BUNDLES.map((file) => `${file}.tmp`).join(' ');
 

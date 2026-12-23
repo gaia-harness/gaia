@@ -73,7 +73,15 @@ test(
     const locked = readFileSync(lockfile, 'utf8');
 
     writeManifest({local: 'workspace:*'});
-    expect(run('bash', [SCRIPT]).status).not.toBe(0);
+
+    const stale = run('bash', [SCRIPT]);
+
+    // A timed-out run has a null status, which is not zero either.
+    expect(stale.status).toEqual(expect.any(Number));
+    expect(stale.status).not.toBe(0);
+    expect(`${stale.stdout}${stale.stderr}`).toContain(
+      'ERR_PNPM_VERIFY_DEPS_BEFORE_RUN'
+    );
     expect(readFileSync(lockfile, 'utf8')).toBe(locked);
   }
 );
@@ -112,6 +120,7 @@ test(
     writeManifest({local: 'workspace:*'});
 
     const context = {
+      auditFolder: root,
       effects: realEffects,
       machineryRoot: root,
       root,
@@ -119,5 +128,9 @@ test(
 
     expect(isBundleRebuilt(context)).toBe(false);
     expect(readFileSync(lockfile, 'utf8')).toBe(locked);
+    // The log is the only place the run says why the check failed.
+    expect(readFileSync(path.join(root, 'events.jsonl'), 'utf8')).toContain(
+      'ERR_PNPM_VERIFY_DEPS_BEFORE_RUN'
+    );
   }
 );

@@ -5,6 +5,7 @@ import {runBounded} from './bounded-run.js';
 import {MANIFEST_CLI} from './gate-manifest.js';
 import {CLI_BUNDLE_CHECK} from './machinery.js';
 import {unfinishedPark} from './model.js';
+import {logEvent} from './state.js';
 import type {FlowContext} from './state.js';
 import {git, lines} from './step-helpers.js';
 
@@ -89,6 +90,11 @@ export const isBundleRebuilt = (context: FlowContext): boolean => {
 
   if (checked.exitCode === 0) return true;
 
+  logEvent(context, {
+    exitCode: checked.exitCode,
+    kind: 'bundle-check-failed',
+    output: `${checked.stdout}${checked.stderr}`.trim().slice(-500),
+  });
   restoreBundles(context);
 
   return false;
