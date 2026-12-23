@@ -86,7 +86,7 @@ Setup isn't finished: these project settings are still owed: <the OWED_AT_END id
 When `OWED_AT_END` is empty and `ADMIN_UNCHECKED_AT_END` is not:
 
 ```text
-Your part of setup is done, but these project settings are still undecided: <the ADMIN_UNCHECKED_AT_END ids>. GAIA couldn't check whether you're a repository admin, because gh isn't signed in, GitHub didn't answer, or the repository didn't exist yet when setup checked. Re-run /setup-gaia (after gh auth login if gh isn't signed in), or ask a repository admin to run it on the default branch.
+Your part of setup is done, but these project settings are not confirmed yet: <the ADMIN_UNCHECKED_AT_END ids>. GAIA couldn't check whether you're a repository admin, because gh isn't signed in, GitHub didn't answer, or the repository didn't exist yet when setup checked. Re-run /setup-gaia (after gh auth login if gh isn't signed in), or ask a repository admin to run it on the default branch.
 ```
 
 When `OWED_AT_END` and `ADMIN_UNCHECKED_AT_END` are empty and `ADMIN_OWED_AT_END` is not:
