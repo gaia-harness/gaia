@@ -21,10 +21,10 @@
 # maintainer-only release CLI and has no meaning on an adopter clone.
 # /gaia-truth sweeps GAIA's own text for false statements and drives the
 # same maintainer-only CLI.
-.claude/commands/gaia-release.md
+.claude/skills/gaia-release
 .claude/skills/release-notes
-.claude/commands/distribution-vet.md
-.claude/commands/gaia-truth.md
+.claude/skills/distribution-vet
+.claude/skills/gaia-truth
 # The audit review's maintainer checklists: defect lists for GAIA's own
 # framework shell and CLI TypeScript, appended only in the maintainer repo,
 # so an adopter clone would carry lists nothing appends.

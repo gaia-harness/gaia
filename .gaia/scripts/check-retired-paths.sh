@@ -7,9 +7,9 @@
 # one of those at the root is a coupling the move missed: it resolves to
 # nothing, and a guard that resolves to nothing fails silently. This gate fails
 # on any such citation unless the line is named in the committed allowlist with
-# a reason. The deleted overlap pass's script, script folder and agent and the
-# deleted test-design machinery are retired the same way (the last two tuning
-# bullets below).
+# a reason. The deleted overlap pass's script, script folder and agent, the
+# deleted test-design machinery and GAIA's 12 former command files are retired
+# the same way (the last three tuning bullets below).
 #
 # Usage: check-retired-paths.sh [--root <dir>] [--allowlist <file>]
 #
@@ -28,17 +28,23 @@
 #     .claude/hooks/**, .gaia/scripts/** (not tests/ or fixtures/ directories),
 #     .github/workflows/**, .github/actions/**, .github/**/*.sh,
 #     .gaia/cli/src/** (not *.test.ts or __tests__/), .gaia/cli/templates/**,
-#     .claude/agents/*.md, .claude/skills/**/*.md, .claude/commands/*.md, both
+#     .gaia/statusline/**, .gaia/setup-features.json,
+#     .claude/agents/*.md, .claude/skills/**/*.md, both
 #     `settings.json` files (`.claude/settings.json` and
 #     `apps/web/.claude/settings.json`, their hook registrations), and
 #     the frontmatter of .claude/rules/*.md and .claude/rules/maintainers/*.md
 #     (the `paths:` globs).
-#   `frontend/` tier, the retired package root only: the bodies of those rule
+#   `frontend/` tier, the retired package root and the 12 command files only: the bodies of those rule
 #     files, `apps/web/.claude/**`, and every other tracked Markdown file
 #     (`wiki/**`, root docs, `docs/**`, the migration notes) except the
 #     frozen history file `CHANGELOG.md`. Tests and fixtures
 #     directories are skipped here too. The rest of `apps/web/.claude/**` is
 #     package-relative by contract and is not scanned for the other tokens.
+#     `.claude/doctrine/*.md` is in this tier because it cites the web app's
+#     paths package-relative.
+#     The command-file check skips history: every line of
+#     `.gaia/migrations/2.0.0.md`, and the lines of
+#     `.gaia/cli/health/taxonomy.md` that contain `8th audit`.
 #
 # The gate itself is not scanned: its patterns and its tracked-path table spell
 # every retired name by design.
@@ -94,6 +100,10 @@
 #     The bare `tests.json` and `tests.approved.json` match only where not
 #     preceded by `-`, a letter, a digit, `_` or `.` and not followed by a word
 #     character, so the kept record name `security-tests.jsonl` never trips.
+#   - GAIA's 12 command files are retired by name, because they are skills now.
+#     Text may still name the `.claude/commands/` folder: a project may keep
+#     its own command files there, and GAIA protects and lints them. GAIA's own
+#     tree tracks none.
 #
 # Bash 3.2 compatible; BSD and GNU tools.
 set -u
@@ -165,7 +175,7 @@ while IFS= read -r -d '' tracked_path; do
       .claude/rules/i18n.md | .claude/rules/playwright.md | .claude/rules/react-router-docs.md | \
       .claude/rules/routes.md | .claude/rules/state-pattern.md | .claude/rules/storybook.md | \
       .claude/rules/tailwind.md | .claude/instructions/add-locale.md | .claude/instructions/remove-i18n.md | \
-      .claude/agents/code-audit-frontend/*)
+      .claude/agents/code-audit-frontend/* | .claude/commands/*)
       printf 'TRACKED %s\n' "$tracked_path" >>"$tracked_hits"
       ;;
   esac
@@ -175,7 +185,8 @@ while IFS= read -r -d '' tracked_path; do
   esac
   case "$tracked_path" in
     .claude/hooks/* | .gaia/scripts/* | .github/workflows/* | .github/actions/* | .github/*.sh | \
-      .gaia/cli/src/* | .gaia/cli/templates/* | .claude/rules/*.md | .claude/agents/*.md | .claude/skills/*.md | .claude/commands/*.md | \
+      .gaia/cli/src/* | .gaia/cli/templates/* | .claude/rules/*.md | .claude/agents/*.md | .claude/skills/*.md | \
+      .gaia/statusline/* | .gaia/setup-features.json | \
       .claude/settings.json | apps/web/.claude/settings.json)
       printf '%s\n' "$tracked_path" >>"$scan_list"
       continue
@@ -201,6 +212,12 @@ function trim_text(text) {
 function frontend_hit(line) {
   return (line ~ /(^|[^A-Za-z0-9_.\\\/-])frontend\//)
 }
+function command_file_hit(line) {
+  return (line ~ /(^|[^A-Za-z0-9_-])\.claude\/commands\/(distribution-vet|gaia-cleanse|gaia-codify|gaia-debt|gaia-fitness|gaia-forensics|gaia-init|gaia-next|gaia-release|gaia-residue|gaia-truth|setup-gaia)\.md/)
+}
+function command_history_line(path, line) {
+  return (path == ".gaia/migrations/2.0.0.md" || (path == ".gaia/cli/health/taxonomy.md" && line ~ /8th audit/))
+}
 function hit_kind(line,    rest, offset, before, lead) {
   gsub(/public\/(internal|private)|test\/(CI|describe)|Dockerfile\.dockerignore/, "", line)
   if (line ~ /(^|[^A-Za-z0-9_.\\\/-])(app|test|public)\//) return 1
@@ -209,6 +226,7 @@ function hit_kind(line,    rest, offset, before, lead) {
   if (line ~ /(^|[^A-Za-z0-9_\/-])(\.gaia\/scripts\/overlap-check\.sh|\.gaia\/scripts\/overlap\/|\.claude\/agents\/overlap-evaluator\.md|\.claude\/skills\/gaia\/references\/overlap-pass\.md)/) return 1
   if (line ~ /(^|[^A-Za-z0-9_-])(\.claude\/skills\/gaia\/references\/(drift-check\.md|plan\/test-table\.md|spec\/self-review(-dispatch)?\.md)|\.claude\/hooks\/(test-design-merge-gate|test-row-grant)\.sh|\.gaia\/scripts\/(test-drift-check\.sh|spec\/requirement-keys\.sh|test-design\/))/) return 1
   if (line ~ /(^|[^A-Za-z0-9_-])test-honesty-checker/) return 1
+  if (command_file_hit(line)) return 1
   if (line ~ /(^|[^A-Za-z0-9_.-])tests(\.approved)?\.json([^A-Za-z0-9_]|$)/) return 1
   rest = line
   offset = 0
@@ -268,7 +286,7 @@ BEGIN {
       if (full && (!is_rule || in_front)) {
         if (!hit_kind(line) && !frontend_hit(line)) continue
       } else {
-        if (!frontend_hit(line)) continue
+        if (!frontend_hit(line) && !(command_file_hit(line) && !command_history_line(path, line))) continue
       }
       allowed = 0
       for (i = 0; i < allow_count; i++) {

@@ -215,8 +215,8 @@ JSON
 }
 
 @test "the mid-init gate still suppresses every indicator, from any tree" {
-  mkdir -p "$MAIN/.claude/commands"
-  printf 'x\n' > "$MAIN/.claude/commands/gaia-init.md"
+  mkdir -p "$MAIN/.claude/skills/gaia-init"
+  printf 'x\n' > "$MAIN/.claude/skills/gaia-init/SKILL.md"
 
   run_statusline "$MAIN"
   [ "$status" -eq 0 ]
@@ -279,8 +279,8 @@ JSON
 
   # Control: mid-init (gate file present, no marker) still suppresses it.
   rm -f "$MAIN/.gaia/local/setup-state.json"
-  mkdir -p "$MAIN/.claude/commands"
-  printf 'x\n' > "$MAIN/.claude/commands/gaia-init.md"
+  mkdir -p "$MAIN/.claude/skills/gaia-init"
+  printf 'x\n' > "$MAIN/.claude/skills/gaia-init/SKILL.md"
   run_statusline "$MAIN"
   [ "$status" -eq 0 ]
   grep -qF -- "setup-gaia" <<<"$output" && return 1
@@ -310,7 +310,7 @@ JSON
 
 # --- The source repo the mid-init gate must not fire in ----------------------
 #
-# `.claude/commands/gaia-init.md`, the gate file the test above stages, means
+# `.claude/skills/gaia-init/SKILL.md`, the gate file the test above stages, means
 # "fresh create-gaia project, /gaia-init has not finished" everywhere except
 # GAIA's own source repo, where the same file is a tracked product artifact
 # that ships to adopters and is therefore never deleted. The discriminator is
@@ -318,16 +318,16 @@ JSON
 # or not.
 #
 # Tracked-ness cannot serve as the discriminator, which is why no test here
-# stages the command file: create-gaia commits the whole scaffold before it
+# stages the skill: create-gaia commits the whole scaffold before it
 # launches /gaia-init, so the file is tracked mid-init too.
 
 @test "the mid-init gate escape hatch: source repo renders, adopter stripped copy suppresses, no gate file renders" {
-  echo "case: the source repo renders: its command file is an artifact"
+  echo "case: the source repo renders: its init skill is an artifact"
   # Main checkout only. The source repo also treats its setup as complete, so
   # a linked worktree's right side is empty whether or not the mid-init gate
   # fires there, and no worktree render can tell the two apart.
-  mkdir -p "$MAIN/.claude/commands" "$MAIN/.gaia/cli/src"
-  printf 'x\n' > "$MAIN/.claude/commands/gaia-init.md"
+  mkdir -p "$MAIN/.claude/skills/gaia-init" "$MAIN/.gaia/cli/src"
+  printf 'x\n' > "$MAIN/.claude/skills/gaia-init/SKILL.md"
 
   run_statusline "$MAIN"
   [ "$status" -eq 0 ]
@@ -337,13 +337,13 @@ JSON
   # not carry it. An adopter who somehow has a .gaia/cli/src directory must
   # still get the plain mid-init gate -- and the stripped script must still be
   # valid bash, which running it end-to-end is what proves.
-  mkdir -p "$MAIN/.claude/commands" "$MAIN/.gaia/cli/src"
-  printf 'x\n' > "$MAIN/.claude/commands/gaia-init.md"
+  mkdir -p "$MAIN/.claude/skills/gaia-init" "$MAIN/.gaia/cli/src"
+  printf 'x\n' > "$MAIN/.claude/skills/gaia-init/SKILL.md"
 
   run_statusline_from "$(stripped_copy)" "$MAIN"
   [ "$status" -eq 0 ]
   grep -qF -- "update-deps" <<<"$output" && return 1
-  rm -rf "$MAIN/.claude/commands/gaia-init.md" "$MAIN/.gaia/cli/src"
+  rm -rf "$MAIN/.claude/skills/gaia-init/SKILL.md" "$MAIN/.gaia/cli/src"
   echo "case: the stripped copy still renders when no gate file is present"
   run_statusline_from "$(stripped_copy)" "$MAIN"
   [ "$status" -eq 0 ]
@@ -389,8 +389,8 @@ JSON
   # still fire -- the mid-init if/else does not gate them, only the worktree
   # gate does, and this session is not a worktree.
   echo "case: under mid-init, main's refreshers fire"
-  mkdir -p "$MAIN/.claude/commands"
-  printf 'x\n' > "$MAIN/.claude/commands/gaia-init.md"
+  mkdir -p "$MAIN/.claude/skills/gaia-init"
+  printf 'x\n' > "$MAIN/.claude/skills/gaia-init/SKILL.md"
   run_statusline "$MAIN"
   [ "$status" -eq 0 ]
   grep -qF -- "Run /" <<<"$output" && return 1
@@ -407,7 +407,7 @@ JSON
   run_statusline "$WORKTREE"
   [ "$status" -eq 0 ]
   grep -qF -- "Run /" <<<"$output" && return 1
-  rm -f "$MAIN/.claude/commands/gaia-init.md"
+  rm -f "$MAIN/.claude/skills/gaia-init/SKILL.md"
   run_statusline "$WORKTREE"
   [ "$status" -eq 0 ]
   sleep 2

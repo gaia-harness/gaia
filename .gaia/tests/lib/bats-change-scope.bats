@@ -272,9 +272,8 @@ echo done'
 @test "the real tree keeps change-scoped categories out of harness" {
   local real_root
   real_root="$(git -C "$BATS_TEST_DIRNAME" rev-parse --show-toplevel)"
-  local skill_doc command_doc agent_doc cli_source wiki_page lone_hook
+  local skill_doc agent_doc cli_source wiki_page lone_hook
   skill_doc="$(git -C "$real_root" ls-files -z -- '.claude/skills/*/SKILL.md' | tr '\0' '\n' | sed -n 1p)"
-  command_doc="$(git -C "$real_root" ls-files -z -- '.claude/commands/*.md' | tr '\0' '\n' | sed -n 1p)"
   agent_doc="$(git -C "$real_root" ls-files -z -- '.claude/agents/*.md' | tr '\0' '\n' | sed -n 1p)"
   cli_source="$(git -C "$real_root" ls-files -z -- '.gaia/cli/src/*.ts' | tr '\0' '\n' | sed -n 1p)"
   wiki_page="$(git -C "$real_root" ls-files -z -- 'wiki/*.md' | tr '\0' '\n' | sed -n 1p)"
@@ -288,10 +287,10 @@ echo done'
     fi
   done < <(git -C "$real_root" ls-files -z -- '.claude/hooks/*.sh' | tr '\0' '\n')
   local category_path
-  for category_path in "$skill_doc" "$command_doc" "$agent_doc" "$cli_source" "$wiki_page" "$lone_hook"; do
+  for category_path in "$skill_doc" "$agent_doc" "$cli_source" "$wiki_page" "$lone_hook"; do
     [ -n "$category_path" ]
   done
-  printf '%s\n' "$skill_doc" "$command_doc" "$agent_doc" "$cli_source" "$wiki_page" "$lone_hook" \
+  printf '%s\n' "$skill_doc" "$agent_doc" "$cli_source" "$wiki_page" "$lone_hook" \
     > "$BATS_TEST_TMPDIR/real-paths.txt"
   run bash "$CLASSIFIER" --dir "$real_root" --paths "$BATS_TEST_TMPDIR/real-paths.txt"
   [ "$status" -eq 0 ]

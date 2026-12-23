@@ -2,7 +2,7 @@
 # The setup reference index: the `*.md` files under
 # `.claude/skills/gaia/references/setup/` and the expected list below name the
 # same files, the directory has no subdirectory, and
-# `.claude/commands/setup-gaia.md` reaches each one: by a "Read ... now" line,
+# `.claude/skills/setup-gaia/SKILL.md` reaches each one: by a "Read ... now" line,
 # or through the owed-features step, which reads the reference of any feature
 # `.gaia/setup-features.json` marks standalone. Every references/setup path the
 # command names exists.
@@ -16,7 +16,7 @@ EXPECTED_SETUP_REFERENCES="auto-merge.md per-machine.md sandbox.md github-repo.m
 
 setup() {
   REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../../.." && pwd)"
-  PAGE="${REPO_ROOT}/.claude/commands/setup-gaia.md"
+  PAGE="${REPO_ROOT}/.claude/skills/setup-gaia/SKILL.md"
   REFERENCES_DIRECTORY="${REPO_ROOT}/.claude/skills/gaia/references/setup"
   FEATURES="${REPO_ROOT}/.gaia/setup-features.json"
   [ -f "$PAGE" ] || {

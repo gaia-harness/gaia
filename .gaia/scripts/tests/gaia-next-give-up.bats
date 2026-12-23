@@ -20,7 +20,7 @@ setup() {
   unset CLAUDE_CODE_ENTRYPOINT
   export CLAUDE_CODE_SESSION_ID=0a1b2c3d-1111-4222-8333-444455556666
   NEXT="$REPO_ROOT/.gaia/scripts/gaia-next.sh"
-  COMMAND_FILE="$REPO_ROOT/.claude/commands/gaia-next.md"
+  COMMAND_FILE="$REPO_ROOT/.claude/skills/gaia-next/SKILL.md"
   BIN="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$BATS_TEST_TMPDIR/work/apps/web" "$BATS_TEST_TMPDIR/work/.notebook" "$BIN"
   # Physical, as the script resolves it: macOS links /var to /private/var.

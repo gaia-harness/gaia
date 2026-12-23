@@ -348,17 +348,17 @@ install_libraries() {
 # literal at the same array index. Order matches the RUNBOOK.md
 # classification's own ordering, not alphabetical.
 CALL_SITE_FILES=(
-  ".claude/commands/gaia-cleanse.md"
-  ".claude/commands/gaia-debt.md"
-  ".claude/commands/gaia-fitness.md"
-  ".claude/commands/gaia-codify.md"
-  ".claude/commands/gaia-release.md"
-  ".claude/commands/setup-gaia.md"
+  ".claude/skills/gaia-cleanse/SKILL.md"
+  ".claude/skills/gaia-debt/SKILL.md"
+  ".claude/skills/gaia-fitness/SKILL.md"
+  ".claude/skills/gaia-codify/SKILL.md"
+  ".claude/skills/gaia-release/SKILL.md"
+  ".claude/skills/setup-gaia/SKILL.md"
   ".claude/skills/gaia-wiki/SKILL.md"
   ".claude/skills/release-notes/SKILL.md"
   ".claude/skills/update-deps/SKILL.md"
   ".claude/skills/update-gaia/SKILL.md"
-  ".claude/commands/gaia-residue.md"
+  ".claude/skills/gaia-residue/SKILL.md"
 )
 CALL_SITE_FLOW_NAMES=(
   "/gaia-cleanse"
@@ -404,9 +404,9 @@ CALL_SITE_FLOW_NAMES=(
 # gaia-truth joins them because its CLI finds the main checkout by itself,
 # keeps the run there, and refuses to apply fixes anywhere but a worktree.
 NO_CALL_SITE_FILES=(
-  ".claude/commands/distribution-vet.md"
-  ".claude/commands/gaia-forensics.md"
-  ".claude/commands/gaia-truth.md"
+  ".claude/skills/distribution-vet/SKILL.md"
+  ".claude/skills/gaia-forensics/SKILL.md"
+  ".claude/skills/gaia-truth/SKILL.md"
   ".claude/skills/file-tech-debt/SKILL.md"
   "apps/web/.claude/skills/gaia-react-perf/SKILL.md"
 )
@@ -419,13 +419,13 @@ NO_CALL_SITE_FILES=(
 # rather than trusting this list, and fails when the two disagree.
 # subset of .gaia/scripts/tests/main-only-lib.bats#CALL_SITE_FILES
 EXPECTED_DISPATCHER_FILES=(
-  ".claude/commands/gaia-cleanse.md"
-  ".claude/commands/gaia-debt.md"
-  ".claude/commands/gaia-fitness.md"
-  ".claude/commands/gaia-codify.md"
-  ".claude/commands/setup-gaia.md"
+  ".claude/skills/gaia-cleanse/SKILL.md"
+  ".claude/skills/gaia-debt/SKILL.md"
+  ".claude/skills/gaia-fitness/SKILL.md"
+  ".claude/skills/gaia-codify/SKILL.md"
+  ".claude/skills/setup-gaia/SKILL.md"
   ".claude/skills/gaia-wiki/SKILL.md"
-  ".claude/commands/gaia-residue.md"
+  ".claude/skills/gaia-residue/SKILL.md"
 )
 
 # extract_block <file>: pulls the fenced code block (```...```) that
@@ -515,7 +515,7 @@ extract_block() {
 
   # One file with no state_line_function, one with: both idiom shapes get the
   # mirror-case proof, not just the no-arg one.
-  for call_site_file in ".claude/commands/gaia-release.md" ".claude/skills/update-deps/SKILL.md"; do
+  for call_site_file in ".claude/skills/gaia-release/SKILL.md" ".claude/skills/update-deps/SKILL.md"; do
     block="$(extract_block "$REPO_ROOT/$call_site_file")"
     run run_in "$REPO" -- bash -c "$block"
     [ "$status" -eq 0 ] || { echo "$call_site_file: expected exit 0 from the main checkout, got $status; output: $output" >&2; return 1; }

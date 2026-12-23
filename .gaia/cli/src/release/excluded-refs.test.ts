@@ -7,7 +7,8 @@ import type {ExcludedRefInputs} from './excluded-refs.js';
 
 const TRACKED = [
   '.claude/agents/code-audit-maintainer-node.md',
-  '.claude/commands/gaia-release.md',
+  '.claude/skills/gaia-release/SKILL.md',
+  '.claude/skills/gaia-truth/SKILL.md',
   '.claude/skills/release-notes/SKILL.md',
   '.gaia/cli/gaia-maintainer',
   '.gaia/cli/src/wiki/chain.ts',
@@ -25,7 +26,8 @@ const baseInputs = (
 ): ExcludedRefInputs => ({
   excludeLines: [
     '.claude/agents/code-audit-maintainer-node.md',
-    '.claude/commands/gaia-release.md',
+    '.claude/skills/gaia-release',
+    '.claude/skills/gaia-truth/SKILL.md',
     '.claude/skills/release-notes',
     '.gaia/cli/gaia-maintainer',
     '.gaia/cli/src',
@@ -72,8 +74,8 @@ describe('deriveExcludedRefTokens', () => {
     },
     {
       absent: {},
-      expected: {commands: ['gaia-release', 'release-notes']},
-      name: 'derives slash commands from excluded commands and skills',
+      expected: {commands: ['gaia-release', 'gaia-truth', 'release-notes']},
+      name: 'derives slash commands from skills excluded by folder or by SKILL.md path',
     },
     {
       absent: {},

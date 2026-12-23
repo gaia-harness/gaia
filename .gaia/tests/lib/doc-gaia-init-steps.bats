@@ -1,16 +1,16 @@
 #!/usr/bin/env bats
 #
-# Doc-conformance suite for /gaia-init (.claude/commands/gaia-init.md). It pins
+# Doc-conformance suite for /gaia-init (.claude/skills/gaia-init/SKILL.md). It pins
 # the single-session shape: the command seeds apps/web/.env in Step 9 before
 # finalize (never with cp); Step 9 runs the Quality Gate after the seed and
 # before finalize, and the gate page lets that commit skip the Commit/Hold stop;
-# Step 9 finalizes and Step 10 ends on the read of the setup command; the resume
+# Step 9 finalizes and Step 10 ends on the read of the setup skill; the resume
 # section names no install; and it updates no dependencies, installing Chromium
 # once.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
-  INIT_MD="$REPO_ROOT/.claude/commands/gaia-init.md"
+  INIT_MD="$REPO_ROOT/.claude/skills/gaia-init/SKILL.md"
 }
 
 # ---------------------------------------------------------------------------
@@ -63,7 +63,7 @@ check_env_seeded() {
   fi
 }
 
-@test "gaia-init.md seeds apps/web/.env in Step 9 before finalize, never with cp" {
+@test "/gaia-init seeds apps/web/.env in Step 9 before finalize, never with cp" {
   check_env_seeded "$INIT_MD"
 }
 
@@ -96,7 +96,7 @@ check_gate_before_commit() {
   }
 }
 
-@test "gaia-init.md runs the Quality Gate in Step 9 after the .env seed and before finalize" {
+@test "/gaia-init runs the Quality Gate in Step 9 after the .env seed and before finalize" {
   check_gate_before_commit "$INIT_MD"
 }
 
@@ -119,7 +119,7 @@ check_gate_lists_init() {
 # Step 9 finalizes, Step 10 hands off and its read of setup comes last
 # ---------------------------------------------------------------------------
 
-SETUP_READ='Read `.claude/commands/setup-gaia.md` now'
+SETUP_READ='Read `.claude/skills/setup-gaia/SKILL.md` now'
 
 # check_handoff_order <init>: Step 9 runs init finalize before its commit,
 # Step 10 follows it with its four subsections in order, and the read of the
@@ -177,7 +177,7 @@ check_handoff_order() {
   esac
 }
 
-@test "gaia-init.md finalizes in Step 9 and ends Step 10 on the read of the setup command" {
+@test "/gaia-init finalizes in Step 9 and ends Step 10 on the read of the setup skill" {
   check_handoff_order "$INIT_MD"
 }
 
@@ -208,7 +208,7 @@ check_resume_section() {
   }
 }
 
-@test "gaia-init.md's resume section has no install and continues through Step 10" {
+@test "/gaia-init's resume section has no install and continues through Step 10" {
   check_resume_section "$INIT_MD"
 }
 
@@ -220,7 +220,7 @@ check_resume_section() {
 check_no_dependency_update() {
   awk '
     /^## / { section = $0 }
-    /update-check-bust\.sh/ { print "gaia-init.md busts the update-check cache"; failed = 1 }
+    /update-check-bust\.sh/ { print "/gaia-init busts the update-check cache"; failed = 1 }
     section ~ /^## Step (0|1|2|3|4|5|6|7|8|9):/ && /\/update-deps/ {
       print "a step before Step 10 names /update-deps"; failed = 1
     }
@@ -237,7 +237,7 @@ check_no_dependency_update() {
   ' "$1"
 }
 
-@test "gaia-init.md updates no dependencies and installs Chromium once" {
+@test "/gaia-init updates no dependencies and installs Chromium once" {
   check_no_dependency_update "$INIT_MD"
 }
 

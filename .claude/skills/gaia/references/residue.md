@@ -214,11 +214,11 @@ fi
 
 Only when this run isolated, from `RESOLVED_ROOT`. When a `git` or `gh` command here fails, print its error and stop: never retry, force-push or amend.
 
-1. `git status --porcelain`, then `git log --oneline <base>..HEAD`, with `<base>` as isolation.md's `## Releasing an isolation that holds nothing` defines it. When both are empty, release the isolation by that section, say so, and stop. During a merge, cherry-pick or bisect, do not commit: name the branch and its path, say the changes ship through a normal pull request, and stop.
+1. `git status --porcelain --untracked-files=normal -- .gaia/audit-residual-dismissals.jsonl`, the one file a run changes, then `git log --oneline <base>..HEAD`, with `<base>` as isolation.md's `## Releasing an isolation that holds nothing` defines it. When both are empty, release the isolation by that section, say so, and stop. During a merge, cherry-pick or bisect, do not commit: name the branch and its path, say the changes ship through a normal pull request, and stop.
 2. When the status is not empty, commit from a message file, subject `chore(residue): <what was promoted or dismissed>`:
 
    ```bash
-   git add -A && git commit -F <commit-message-file> && git push -u origin <branch>
+   git add -- .gaia/audit-residual-dismissals.jsonl && git commit -F <commit-message-file> -- .gaia/audit-residual-dismissals.jsonl && git push -u origin <branch>
    ```
 
    When it is empty, an earlier publish committed and then stopped: run `git push -u origin <branch>` alone.

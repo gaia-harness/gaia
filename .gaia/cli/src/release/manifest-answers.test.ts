@@ -26,7 +26,7 @@ const EXCLUDE_FIXTURE = [
   '',
   '# --- 1. Maintainer-only Claude surface ---',
   '# Commands only the maintainer ever runs.',
-  '.claude/commands/gaia-release.md',
+  '.claude/skills/gaia-release/SKILL.md',
   '.gaia/statusline/preferred-base.sh',
   '',
   '# --- 2. Maintainer-only wiki content ---',

@@ -8,7 +8,7 @@
 
 bats_require_minimum_version 1.5.0
 
-INIT_DOC=.claude/commands/gaia-init.md
+INIT_DOC=.claude/skills/gaia-init/SKILL.md
 BLOCK_START='^### Q3–Q5, Project identity'
 BLOCK_END='^### Q6,'
 

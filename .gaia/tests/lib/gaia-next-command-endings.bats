@@ -9,7 +9,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
-  COMMAND_FILE="$REPO_ROOT/.claude/commands/gaia-next.md"
+  COMMAND_FILE="$REPO_ROOT/.claude/skills/gaia-next/SKILL.md"
 }
 
 # The bullet of step 3 whose text opens with "- **<lead>", through the line before the next top-level bullet.
@@ -27,7 +27,7 @@ opening() {
   awk '/^## 3\. End the run/{f=1;next} f&&/^- \*\*/{exit} f' "$COMMAND_FILE"
 }
 
-@test "gaia-next.md: the no-progress pr bullet covers an infrastructure check failure and a wait on a human review, parks with --reason question only in an unattended run, then runs the give-up writer as its last action on the PR" {
+@test "/gaia-next: the no-progress pr bullet covers an infrastructure check failure and a wait on a human review, parks with --reason question only in an unattended run, then runs the give-up writer as its last action on the PR" {
   local bullet before_park before_exit before_writer
   bullet=$(ending 'A pr job that ended with no progress')
   [ -n "$bullet" ]
@@ -45,7 +45,7 @@ opening() {
   [ ${#before_exit} -lt ${#before_writer} ]
 }
 
-@test "gaia-next.md: only the no-progress pr bullet runs the give-up writer, and it excludes a pushed commit, a merge, a close, a checks-running ending, and a park" {
+@test "/gaia-next: only the no-progress pr bullet runs the give-up writer, and it excludes a pushed commit, a merge, a close, a checks-running ending, and a park" {
   local bullet lead
   [ "$(grep -c 'gaia-next-give-up.sh' "$COMMAND_FILE")" -eq 1 ]
   [ "$(grep -c 'autonomy-park.sh --reason' "$COMMAND_FILE")" -eq 1 ]
@@ -62,7 +62,7 @@ opening() {
   true
 }
 
-@test "gaia-next.md: each continuing ending's bullet schedules the next wake 60 seconds out in its own text, and the park bullet does what autonomy-park.sh prints and starts no other job before that wake, scheduling no work on the parked item" {
+@test "/gaia-next: each continuing ending's bullet schedules the next wake 60 seconds out in its own text, and the park bullet does what autonomy-park.sh prints and starts no other job before that wake, scheduling no work on the parked item" {
   local bullet lead
   for lead in 'The job finished' 'A pr job that ended with no progress' 'A park:'; do
     bullet=$(ending "$lead")
@@ -77,7 +77,7 @@ opening() {
   [[ "$bullet" == *'scheduling no work on the PR'* ]]
 }
 
-@test "gaia-next.md: only the checks-running bullet schedules the next wake 300 seconds out" {
+@test "/gaia-next: only the checks-running bullet schedules the next wake 300 seconds out" {
   local bullet
   bullet=$(ending 'A pr job that ended with its required checks still running')
   [ -n "$bullet" ]
@@ -86,7 +86,7 @@ opening() {
   [ "$(grep 'delaySeconds' "$COMMAND_FILE" | grep -c '300')" -eq 1 ]
 }
 
-@test "gaia-next.md: a fixed-interval loop and a one-off run schedule no wake after a job" {
+@test "/gaia-next: a fixed-interval loop and a one-off run schedule no wake after a job" {
   local text
   text=$(opening)
   [ -n "$text" ]
@@ -95,7 +95,7 @@ opening() {
   [[ "$text" == *'a one-off `/gaia-next` calls no `ScheduleWakeup` and no `CronCreate`'* ]]
 }
 
-@test "gaia-next.md: a failed park or writer is reported and blocks neither the writer nor the ending" {
+@test "/gaia-next: a failed park or writer is reported and blocks neither the writer nor the ending" {
   local bullet
   bullet=$(ending 'A pr job that ended with no progress')
   [ -n "$bullet" ]
@@ -105,7 +105,7 @@ opening() {
   [[ "$bullet" == *'None of them blocks the ending'* ]]
 }
 
-@test "gaia-next.md: a failed pick or worktree and each step 1 ending stop a self-paced loop and leave a fixed-interval loop's cron job as it is" {
+@test "/gaia-next: a failed pick or worktree and each step 1 ending stop a self-paced loop and leave a fixed-interval loop's cron job as it is" {
   local bullet
   bullet=$(ending 'A failed pick or worktree, or a step 1 ending')
   [ -n "$bullet" ]

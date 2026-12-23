@@ -211,5 +211,5 @@ export default {
 
 ## See
 
-- `.claude/commands/gaia-release.md`, the release process this feeds: Step 13 invokes this skill for the changelog page entry and locksteps the other website version sites.
+- `.claude/skills/gaia-release/SKILL.md`, the release process this feeds: Step 13 invokes this skill for the changelog page entry and locksteps the other website version sites.
 - `CHANGELOG.md`, the source.

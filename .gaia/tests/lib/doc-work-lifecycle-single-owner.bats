@@ -18,7 +18,8 @@
 #   2. outside the reference, no file carries a full statement of cleanup,
 #      worktree removal or the continuation heading;
 #   3. outside the reference, a fence holding the merge-wait phrase appears only
-#      in the merge workflow page.
+#      in the merge workflow page and in the release skill, which waits on a
+#      second repository and with bounds of its own.
 #
 # Every check prints one offender line per violation.
 #
@@ -30,6 +31,7 @@ setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   REFERENCE='.claude/skills/gaia/references/work-lifecycle.md'
   MERGE_WORKFLOW='wiki/concepts/PR Merge Workflow.md'
+  RELEASE_SKILL='.claude/skills/gaia-release/SKILL.md'
   SCOPE_DIRS=(.claude/skills .claude/rules wiki/concepts)
   PHRASE_MERGE_WAIT='pr-wait-merge.sh --pr'
   CLEANUP_PHRASES=('fetch --prune' 'merge-cleanup.sh --pr')
@@ -97,13 +99,14 @@ check_2() {
   return "$failed"
 }
 
-# check_3 <root>: a merge-wait fence appears only in the merge workflow page.
+# check_3 <root>: a merge-wait fence appears only in the merge workflow page and the release skill.
 check_3() {
   local root="$1" failed=0 relative
   scope_floor "$root" || return 1
   while IFS= read -r relative; do
     [ "$relative" = "$REFERENCE" ] && continue
     [ "$relative" = "$MERGE_WORKFLOW" ] && continue
+    [ "$relative" = "$RELEASE_SKILL" ] && continue
     if [ "$(fence_hits "$root/$relative" "$PHRASE_MERGE_WAIT")" -gt 0 ]; then
       printf 'check3: %s holds a fence with "%s"\n' "$relative" "$PHRASE_MERGE_WAIT"
       failed=1
@@ -118,7 +121,7 @@ check_3() {
   [ "$status" -eq 0 ]
 }
 
-@test "check 3: a merge-wait fence appears only in the merge workflow page" {
+@test "check 3: a merge-wait fence appears only in the merge workflow page and the release skill" {
   run check_3 "$REPO_ROOT"
   printf '%s\n' "$output"
   [ "$status" -eq 0 ]

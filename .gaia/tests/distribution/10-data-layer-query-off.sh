@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # 10-data-layer-query-off.sh
 # distribution-runner: exclusive
-# distribution-runner: paths .gaia/cli/src/init/** .gaia/cli/src/scaffold/** .gaia/cli/templates/** .gaia/tests/distribution/fixtures/data-layer/** .claude/commands/gaia-init.md pnpm-lock.yaml
+# distribution-runner: paths .gaia/cli/src/init/** .gaia/cli/src/scaffold/** .gaia/cli/templates/** .gaia/tests/distribution/fixtures/data-layer/** .claude/skills/gaia-init/SKILL.md pnpm-lock.yaml
 # distribution-runner: paths apps/web/package.json apps/web/.storybook/** apps/web/eslint.config.mjs apps/web/tsconfig.json apps/web/vite.config.ts apps/web/vitest.config.ts apps/web/react-router.config.ts apps/web/app/root.tsx apps/web/app/state/** apps/web/app/services/** apps/web/test/**
 #
 # Adopter-flow regression for the Automatic-defaults data layer (no
 # TanStack Query) in a staged release tree:
 #
-#   1. Runs `/gaia-init` Step 3's CLI sequence as `.claude/commands/gaia-init.md`
+#   1. Runs `/gaia-init` Step 3's CLI sequence as `.claude/skills/gaia-init/SKILL.md`
 #      writes it, with the placeholders filled from that page's Automatic
 #      defaults. `configure-data-layer` reports no change and leaves every file
 #      under `apps/web/` byte-identical; `rename` moves the domain layer to
@@ -39,9 +39,9 @@ require_command node "node required to read the CLI's JSON output"
 SECONDS=0
 FIXTURES="$HERE/fixtures/data-layer"
 stage_adopter_tree query-off
-INIT_COMMAND_DOC="$SCAFFOLD/.claude/commands/gaia-init.md"
+INIT_COMMAND_DOC="$SCAFFOLD/.claude/skills/gaia-init/SKILL.md"
 
-# --- 1. Step 3, sourced from the shipped command doc -------------------------
+# --- 1. Step 3, sourced from the shipped /gaia-init skill --------------------
 
 # The Automatic mode table is the one statement of the defaults, so each Step 3
 # value is read from its row.
@@ -55,7 +55,7 @@ expect_automatic_default() {
   local value
   value="$(automatic_default "$1")"
   [ "$value" = "$2" ] \
-    || { fail "gaia-init.md Automatic default for '$1' is '$value', expected '$2'"; exit 1; }
+    || { fail "/gaia-init Automatic default for '$1' is '$value', expected '$2'"; exit 1; }
 }
 expect_automatic_default "Additional languages" "None, i18n scaffolding kept"
 STRIP_I18N=false
@@ -80,11 +80,11 @@ sed -e 's/<Project Title>/Test Project/g' \
   "$WORK/step3.txt" > "$WORK/step3-filled.txt"
 
 if grep -q '<[A-Za-z_ -]*>' "$WORK/step3-filled.txt"; then
-  fail "gaia-init.md Step 3 has a placeholder this scenario does not fill: $(grep -o '<[A-Za-z_ -]*>' "$WORK/step3-filled.txt" | head -n 1)"
+  fail "/gaia-init Step 3 has a placeholder this scenario does not fill: $(grep -o '<[A-Za-z_ -]*>' "$WORK/step3-filled.txt" | head -n 1)"
   exit 1
 fi
 grep -q 'init configure-data-layer ' "$WORK/step3-filled.txt" \
-  || { fail "gaia-init.md Step 3 does not run init configure-data-layer"; exit 1; }
+  || { fail "/gaia-init Step 3 does not run init configure-data-layer"; exit 1; }
 
 DATA_LAYER_JSON=""
 while IFS= read -r command_line; do
@@ -92,7 +92,7 @@ while IFS= read -r command_line; do
   # Doc text is split by the shell's own quoting below, so refuse anything
   # beyond a plain `gaia init` call with quoted arguments.
   grep -Eq '^\.gaia/cli/gaia init [a-z0-9-]+( [-A-Za-z0-9 ",.]*)?$' <<<"$command_line" \
-    || { fail "unexpected Step 3 line in gaia-init.md: $command_line"; exit 1; }
+    || { fail "unexpected Step 3 line in /gaia-init: $command_line"; exit 1; }
   eval "set -- ${command_line#.gaia/cli/gaia }"
   if [ "$2" = "configure-data-layer" ]; then
     hash_frontend "$SCAFFOLD" > "$WORK/before-data-layer.sha256"

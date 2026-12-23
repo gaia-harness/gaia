@@ -2,7 +2,7 @@
 # Every setup feature the shipped list names is recorded somewhere on the
 # setup surface, and the surface records no id the list does not hold.
 #
-# The surface is `.claude/commands/setup-gaia.md`, `.claude/commands/gaia-init.md`
+# The surface is `.claude/skills/setup-gaia/SKILL.md`, `.claude/skills/gaia-init/SKILL.md`
 # and every `.claude/skills/gaia/references/setup/*.md`. A record line counts
 # only when it names the id literally (`gaia setup record <id> <value>`): a
 # variable in the id position records nothing a reader can check.
@@ -33,7 +33,7 @@ listed_ids() {
 # when a command is absent or the reference directory holds no file.
 surface_files() {
   local root="$1" file count=0
-  for file in "${root}/.claude/commands/setup-gaia.md" "${root}/.claude/commands/gaia-init.md"; do
+  for file in "${root}/.claude/skills/setup-gaia/SKILL.md" "${root}/.claude/skills/gaia-init/SKILL.md"; do
     [ -f "$file" ] || {
       echo "a surface command is absent: ${file}" >&2
       return 1

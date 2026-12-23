@@ -84,24 +84,24 @@ case_lacks() {
   case_has 'RETIRED .gaia/cli/templates/route/x.ts.tmpl:2: source_file="app/routes.ts"' || return 1
 
   reset_repo hits
-  mkdir -p "$repo/.claude/commands"
-  cp "$FIXTURES/command-cites-moved-instruction.md" "$repo/.claude/commands/x.md"
+  mkdir -p "$repo/.claude/skills/x"
+  cp "$FIXTURES/command-cites-moved-instruction.md" "$repo/.claude/skills/x/SKILL.md"
   gate_case "moved .claude unit" "$repo" 1
-  case_has 'RETIRED .claude/commands/x.md:3:' || return 1
+  case_has 'RETIRED .claude/skills/x/SKILL.md:3:' || return 1
 
   reset_repo hits
-  mkdir -p "$repo/.claude/commands"
+  mkdir -p "$repo/.claude/skills/c" "$repo/.claude/skills/d" "$repo/.claude/skills/e"
   printf 'run .gaia/scripts/overlap-check.sh now\n' >"$repo/.claude/hooks/a.sh"
   printf 'see .gaia/scripts/overlap/citations.mjs\n' >"$repo/.claude/hooks/b.sh"
-  printf 'dispatch .claude/agents/overlap-evaluator.md\n' >"$repo/.claude/commands/c.md"
-  printf 'an overlap of two tests, see .gaia/scripts/spec/page-use.mjs\n' >"$repo/.claude/commands/d.md"
-  printf 'read .claude/skills/gaia/references/overlap-pass.md first\n' >"$repo/.claude/commands/e.md"
+  printf 'dispatch .claude/agents/overlap-evaluator.md\n' >"$repo/.claude/skills/c/SKILL.md"
+  printf 'an overlap of two tests, see .gaia/scripts/spec/page-use.mjs\n' >"$repo/.claude/skills/d/SKILL.md"
+  printf 'read .claude/skills/gaia/references/overlap-pass.md first\n' >"$repo/.claude/skills/e/SKILL.md"
   gate_case "retired overlap-pass paths" "$repo" 1
   case_has 'RETIRED .claude/hooks/a.sh:1:' || return 1
   case_has 'RETIRED .claude/hooks/b.sh:1:' || return 1
-  case_has 'RETIRED .claude/commands/c.md:1:' || return 1
-  case_has 'RETIRED .claude/commands/e.md:1:' || return 1
-  case_lacks '.claude/commands/d.md' || return 1
+  case_has 'RETIRED .claude/skills/c/SKILL.md:1:' || return 1
+  case_has 'RETIRED .claude/skills/e/SKILL.md:1:' || return 1
+  case_lacks '.claude/skills/d/SKILL.md' || return 1
 
   reset_repo hits
   mkdir -p "$repo/.claude/skills/demo"
@@ -110,18 +110,19 @@ case_lacks() {
   case_has 'RETIRED .claude/skills/demo/SKILL.md:2:' || return 1
 
   reset_repo hits
-  mkdir -p "$repo/.claude/skills/demo" "$repo/.claude/commands"
+  mkdir -p "$repo/.claude/skills/demo"
+  for name in a b c d e f; do mkdir -p "$repo/.claude/skills/$name"; done
   printf '%s\n' '# Demo' 'Read .claude/skills/gaia/references/spec/lens-dispatch.md first.' >"$repo/.claude/skills/demo/SKILL.md"
-  printf '%s\n' 'run .claude/skills/gaia/references/drift-check.md' >"$repo/.claude/commands/a.md"
-  printf '%s\n' 'dispatch the test-honesty-checker agent' >"$repo/.claude/commands/b.md"
-  printf '%s\n' 'run .gaia/scripts/test-design/existing-tests.mjs' >"$repo/.claude/commands/c.md"
-  printf '%s\n' 'run .gaia/scripts/spec/requirement-keys.sh' >"$repo/.claude/commands/d.md"
-  printf '%s\n' 'read .claude/skills/gaia/references/spec/self-review-dispatch.md' >"$repo/.claude/commands/e.md"
-  printf '%s\n' 'run .claude/hooks/test-row-grant.sh and .claude/hooks/test-design-merge-gate.sh and .gaia/scripts/test-drift-check.sh' >"$repo/.claude/commands/f.md"
-  gate_case "retired test-design files in commands" "$repo" 1
-  case_lacks 'SKILL.md' || return 1
+  printf '%s\n' 'run .claude/skills/gaia/references/drift-check.md' >"$repo/.claude/skills/a/SKILL.md"
+  printf '%s\n' 'dispatch the test-honesty-checker agent' >"$repo/.claude/skills/b/SKILL.md"
+  printf '%s\n' 'run .gaia/scripts/test-design/existing-tests.mjs' >"$repo/.claude/skills/c/SKILL.md"
+  printf '%s\n' 'run .gaia/scripts/spec/requirement-keys.sh' >"$repo/.claude/skills/d/SKILL.md"
+  printf '%s\n' 'read .claude/skills/gaia/references/spec/self-review-dispatch.md' >"$repo/.claude/skills/e/SKILL.md"
+  printf '%s\n' 'run .claude/hooks/test-row-grant.sh and .claude/hooks/test-design-merge-gate.sh and .gaia/scripts/test-drift-check.sh' >"$repo/.claude/skills/f/SKILL.md"
+  gate_case "retired test-design files in several skills" "$repo" 1
+  case_lacks '.claude/skills/demo' || return 1
   for name in a b c d e f; do
-    case_has "RETIRED .claude/commands/$name.md:1:" || return 1
+    case_has "RETIRED .claude/skills/$name/SKILL.md:1:" || return 1
   done
 
   reset_repo hits
@@ -140,6 +141,48 @@ case_lacks() {
   printf '%s\n' '# Demo' '* edit app/x.ts first' >"$repo/.claude/skills/demo/SKILL.md"
   gate_case "Markdown bullet line" "$repo" 1
   case_has 'RETIRED .claude/skills/demo/SKILL.md:2:' || return 1
+}
+
+@test "a citation of a GAIA command file that became a skill fails, and a project's own command file does not" {
+  local repo name names=(distribution-vet gaia-cleanse gaia-codify gaia-debt gaia-fitness gaia-forensics
+    gaia-init gaia-next gaia-release gaia-residue gaia-truth setup-gaia)
+  repo="$(make_repo commands)"
+
+  for name in "${names[@]}"; do
+    printf 'read .claude/commands/%s.md first\n' "$name" >"$repo/.claude/hooks/$name.sh"
+  done
+  printf 'read .claude/commands/ship-it.md, or list .claude/commands/\n' >"$repo/.claude/hooks/own.sh"
+  gate_case "old command paths" "$repo" 1
+  for name in "${names[@]}"; do
+    case_has "RETIRED .claude/hooks/$name.sh:1:" || return 1
+  done
+  case_lacks '.claude/hooks/own.sh' || return 1
+
+  reset_repo commands
+  mkdir -p "$repo/.gaia/statusline" "$repo/.claude/doctrine"
+  printf '[ -f "$state_root/.claude/commands/gaia-init.md" ]\n' >"$repo/.gaia/statusline/x.sh"
+  printf 'Read `.claude/commands/gaia-next.md`.\n' >"$repo/.claude/doctrine/x.md"
+  printf '{"reference": ".claude/commands/setup-gaia.md"}\n' >"$repo/.gaia/setup-features.json"
+  gate_case "old command paths outside the hooks" "$repo" 1
+  case_has 'RETIRED .gaia/statusline/x.sh:1:' || return 1
+  case_has 'RETIRED .claude/doctrine/x.md:1:' || return 1
+  case_has 'RETIRED .gaia/setup-features.json:1:' || return 1
+
+  reset_repo commands
+  mkdir -p "$repo/.claude/rules" "$repo/wiki" "$repo/.gaia/migrations" "$repo/.gaia/cli/health"
+  printf '%s\n' '---' 'paths:' '  - "apps/web/**"' '---' 'See `.claude/commands/gaia-release.md`.' >"$repo/.claude/rules/r.md"
+  printf 'See `.claude/commands/gaia-release.md`.\n' >"$repo/CONTRIBUTING.md"
+  printf 'See `.claude/commands/gaia-debt.md`.\n' >"$repo/wiki/page.md"
+  printf 'Delete `.claude/commands/gaia-cleanse.md`.\n' >"$repo/.gaia/migrations/2.0.0.md"
+  printf '%s\n' '`.claude/commands/gaia-init.md` (8th audit fix)' 'See `.claude/commands/gaia-init.md`.' \
+    >"$repo/.gaia/cli/health/taxonomy.md"
+  gate_case "old command paths in docs" "$repo" 1
+  case_has 'RETIRED .claude/rules/r.md:5:' || return 1
+  case_has 'RETIRED CONTRIBUTING.md:1:' || return 1
+  case_has 'RETIRED wiki/page.md:1:' || return 1
+  case_has 'RETIRED .gaia/cli/health/taxonomy.md:2:' || return 1
+  case_lacks 'RETIRED .gaia/cli/health/taxonomy.md:1:' || return 1
+  case_lacks 'RETIRED .gaia/migrations/2.0.0.md' || return 1
 }
 
 @test "an over-match negative stays clean and its near-miss is still reported" {
@@ -246,6 +289,12 @@ case_lacks() {
   printf 'x\n' >"$repo/apps/web/.claude/skills/typescript/SKILL.md"
   gate_case "retired web typescript skill" "$repo" 1
   case_has_line 'TRACKED apps/web/.claude/skills/typescript/SKILL.md' || return 1
+
+  reset_repo tracked
+  mkdir -p "$repo/.claude/commands"
+  printf 'x\n' >"$repo/.claude/commands/gaia-debt.md"
+  gate_case "command file in GAIA's own tree" "$repo" 1
+  case_has_line 'TRACKED .claude/commands/gaia-debt.md' || return 1
 }
 
 @test "a tracked file under apps/web/ and an untracked root app/ file do not trip TRACKED" {

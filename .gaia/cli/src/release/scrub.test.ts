@@ -1110,7 +1110,7 @@ const EXCLUDE_FIXTURE = [
   'wiki/concepts/Release Workflow.md',
   'wiki/decisions/Bundle-time Scrub.md',
   '.gaia/release-exclude',
-  '.claude/commands/gaia-release.md',
+  '.claude/skills/gaia-release',
 ].join('\n');
 
 // Lay down the source-tree inputs the derived check reads from cwd: the
@@ -1472,7 +1472,7 @@ describe('excluded-workflow-ref derived check', () => {
       out: ['excluded-workflow-ref', '.github/workflows/forensics-triage.yml'],
       seed: seedWorkflowSource,
       staged: {
-        '.claude/commands/pinned-note.md':
+        '.claude/skills/pinned-note/SKILL.md':
           '# Pinned SHAs match `.github/workflows/forensics-triage.yml`:\n',
       },
     },
@@ -1482,7 +1482,7 @@ describe('excluded-workflow-ref derived check', () => {
       name: 'exempts a `[ -f ]` existence guard via the line-allowlist',
       seed: seedWorkflowSource,
       staged: {
-        '.claude/commands/setup-gaia.md':
+        '.claude/skills/setup-gaia/SKILL.md':
           'elif [ -f .github/workflows/forensics-triage.yml ] && gh repo view; then\n',
       },
     },
@@ -1509,7 +1509,7 @@ describe('excluded-workflow-ref derived check', () => {
           'name: Maintainer Only\n',
       },
       staged: {
-        '.claude/commands/setup-gaia.md':
+        '.claude/skills/setup-gaia/SKILL.md':
           'It installs `.github/workflows/maintainer-only.yml` (the PR gate).\n',
       },
     },
@@ -1607,7 +1607,7 @@ const TITLE_EXCLUDE_FIXTURE = [
   'wiki/concepts/Release Workflow.md',
   'wiki/decisions/CLI-Binary-Split.md',
   '.gaia/release-exclude',
-  '.claude/commands/gaia-release.md',
+  '.claude/skills/gaia-release',
 ].join('\n');
 
 // Lay down the source-tree inputs the derivation reads from cwd: the
@@ -1977,7 +1977,7 @@ transforms:
 `;
 
 const REFS_EXCLUDE_FIXTURE = [
-  '.claude/commands/gaia-release.md',
+  '.claude/skills/gaia-release',
   '.gaia/cli/src',
   '.gaia/scripts/lint-hook-jq-availability.sh',
   '.github/CODEOWNERS',
@@ -1987,7 +1987,7 @@ const REFS_EXCLUDE_FIXTURE = [
 
 const seedRefsSource = (sandbox: Sandbox): void => {
   sandbox.writeSource('.gaia/release-exclude', `${REFS_EXCLUDE_FIXTURE}\n`);
-  sandbox.writeSource('.claude/commands/gaia-release.md', '# release\n');
+  sandbox.writeSource('.claude/skills/gaia-release/SKILL.md', '# release\n');
   sandbox.writeSource('.gaia/cli/src/wiki/chain.ts', 'export {};\n');
   sandbox.writeSource(
     '.gaia/scripts/lint-hook-jq-availability.sh',
@@ -2003,7 +2003,7 @@ const seedRefsSource = (sandbox: Sandbox): void => {
     [
       'add',
       '.gaia/release-exclude',
-      '.claude/commands/gaia-release.md',
+      '.claude/skills/gaia-release/SKILL.md',
       '.gaia/cli/src/wiki/chain.ts',
       '.gaia/scripts/lint-hook-jq-availability.sh',
       '.github/CODEOWNERS',

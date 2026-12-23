@@ -32,7 +32,7 @@ const STRATA: readonly (readonly [RegExp, Stratum])[] = [
     /^wiki\/|^(?:CHANGELOG|CONTRIBUTING|README)\.md$|^\.github\/forensics\/.*\.md$|^\.gaia\/(?:templates|cli\/health)\/.*\.md$/,
     'docs',
   ],
-  [/^(?:apps\/[^/]+\/)?\.claude\/skills\/|^\.claude\/commands\//, 'skills'],
+  [/^(?:apps\/[^/]+\/)?\.claude\/skills\//, 'skills'],
   [/^\.claude\/agents\/|^\.gaia\/audit\/(?:checklists|prompts)\//, 'agents'],
   [
     /^(?:apps\/[^/]+\/)?(?:CLAUDE\.md|\.claude\/(?:doctrine|instructions|maintainers|rules)\/)|^\.claude\/loop\.md$/,

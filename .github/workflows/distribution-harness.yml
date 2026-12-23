@@ -115,10 +115,10 @@ jobs:
               # the shipped pair, and a scenario installs the scrubbed pair
               # frozen.
               - 'pnpm-lock.yaml'
-              # Declared only by slow scenarios: the init command doc one
+              # Declared only by slow scenarios: the /gaia-init skill one
               # sources, and the adopter toolchain the generated code is gated
               # by.
-              - '.claude/commands/gaia-init.md'
+              - '.claude/skills/gaia-init/SKILL.md'
               - 'apps/web/package.json'
               - 'apps/web/.storybook/**'
               - 'apps/web/eslint.config.mjs'

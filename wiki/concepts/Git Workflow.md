@@ -53,7 +53,7 @@ Fail to fall-through, never fail to allow: a missing library, a missing jq, or a
 
 The lists, one definition each:
 
-- **Allow list** (subcommands and their fall-through options): `.claude/hooks/lib/git-allow-list.sh`. Chosen from what GAIA's commands, skills, rules, agents and executed wiki pages tell Claude to run, plus a scan of real session transcripts.
+- **Allow list** (subcommands and their fall-through options): `.claude/hooks/lib/git-allow-list.sh`. Chosen from what GAIA's skills, rules, agents and executed wiki pages tell Claude to run, plus a scan of real session transcripts.
 - **Programs beside git** (the readers and their option tables, the refused assignment names): `.claude/hooks/lib/compound-segment-programs.sh`.
 - **Command-running config keys** and the **safe `-c` keys**: `.claude/hooks/lib/git-command-config.sh`, read by this hook, the destructive-git guard and `block-no-verify.sh`.
 

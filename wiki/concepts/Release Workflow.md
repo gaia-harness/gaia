@@ -19,7 +19,7 @@ How GAIA cuts a public release. Two surfaces (the template repo (`gaia-harness/g
 | File                                     | Role                                                                                                          |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `.gaia/VERSION`                          | Plain `X.Y.Z`. Single source of truth for the installed version. Survives `/gaia-init`.                       |
-| `.gaia/manifest.json`                    | Maps every GAIA-shipped file to a class (`owned` / `shared` / `wiki-owned`). Consumed by [[Update Workflow]]. |
+| `.gaia/manifest.json`                    | Maps GAIA-shipped files to a class (`owned` / `shared` / `wiki-owned`). Consumed by [[Update Workflow]]. |
 | `.gaia/release-exclude`                  | Tar-exclude format. Paths listed here are stripped from the release tarball.                                  |
 | `gaia-maintainer release manifest` (CLI) | Maintainer-only. Walks `git ls-files` + classifier globs; writes `.gaia/manifest.json` only once every newly-shipping file has an explicit ship-or-withhold answer, or when the caller passes `--allow-undecided`. |
 | `CHANGELOG.md`                           | Keep-a-Changelog format. `## [Unreleased]` at top; `/gaia-release` graduates it to a versioned section.       |
@@ -33,7 +33,7 @@ How GAIA cuts a public release. Two surfaces (the template repo (`gaia-harness/g
 
 ## Cutting a release
 
-Run `/gaia-release` on a clean `main`; `.claude/commands/gaia-release.md` owns the steps. The parts that need explaining:
+Run `/gaia-release` on a clean `main`; `.claude/skills/gaia-release/SKILL.md` owns the steps. The parts that need explaining:
 
 - Verify `wiki/.state.json` is current: either `last_evaluated_sha == HEAD`, or the only drift commits are wiki-sync squash artifacts (subjects starting with `wiki:`). Substantive non-wiki drift STOPs the release; the wiki is stale and would ship out-of-date adopter docs. Maintainer runs `/gaia-wiki` first (sync, consolidate, and lint, landing through its own PR). The `wiki:`-prefix bypass exists because PR squash-merging always rewrites the SHA, so the standard flow (`/gaia-wiki` → merge → `/gaia-release`) leaves the state pointer one squash-commit behind even when content is current; without the bypass the gate is unsatisfiable. When a squash orphans `last_evaluated_sha` outright (`reachable:false`), `gaia wiki state` reports a hardcoded `commits_ahead:0`, a silent zero that would hide the un-evaluated window. Preflight catches this: it reads `drift_count` from `gaia wiki state`, counted from the orphaned recorded SHA while its commit object is still present, otherwise from `suggested_base` (the recovery baseline), and excluding wiki bookkeeping commits, so an orphaned state still blocks on substantive drift instead of green-lighting on the zero. See [[Wiki Sync]].
 - Bump the root `package.json`, `apps/web/package.json` (its `version` must equal the root's: `env.server.ts` reads it through `npm_package_version`, and a bats case fails on drift), and `.gaia/VERSION`.
@@ -58,7 +58,7 @@ To prove a runner-image change before the next tag, run the workflow by hand aga
 
 1. **Stage**: drive the file set from `git ls-files` (not a raw `tar .`) and subtract `.gaia/release-exclude` patterns. `git ls-files` already ignores anything in `.gitignore` (no `.DS_Store`, `node_modules`, build output, `.idea/`); `.gaia/release-exclude` strips the tracked-but-maintainer-only content. The staging filter compiles `.gaia/release-exclude` into the anchored regexes it feeds to `grep -vE -f` by invoking `gaia-maintainer release exclude-regex`, the single compiler every release surface calls. `rsync` materializes the include list into `/tmp/gaia-vX.Y.Z/`. `.gaia/scripts/assert-no-release-leak.sh` then re-scans the materialized tree against the same exclude regex and fails closed: a leak exits 1, a scan that could not complete (an unreadable directory, a dead enumeration) exits 2, and either halts the release rather than shipping an unverified tree.
 2. **Bundle-time scrub**: `gaia-maintainer release scrub /tmp/gaia-vX.Y.Z` applies the transforms in `.gaia/release-scrub.yml`: marker-delimited section strips, JSON key strips, removal of the maintainer-only CLI member from the shipped pnpm workspace file and lockfile, and a leak-check pass. Build fails closed on any leak or on a pnpm pair it cannot strip consistently. See [[Bundle-time Scrub]] for rationale.
-3. **Runtime-deps verification**: `gaia-maintainer release runtime-deps --staging /tmp/gaia-vX.Y.Z` walks shipped shell scripts and verifies every explicit path constant resolves to a shipped path, an adopter-owned sentinel, or a runtime-allocated location. Catches runtime references the scrub's `excluded-refs` check misses, such as a path behind a `$VAR/` prefix.
+3. **Runtime-deps verification**: `gaia-maintainer release runtime-deps --staging /tmp/gaia-vX.Y.Z` walks shipped shell scripts and verifies every explicit path constant resolves on an adopter's machine ([[Bundle-time Scrub]] lists what counts). Catches runtime references the scrub's `excluded-refs` check misses, such as a path behind a `$VAR/` prefix.
 4. **Distribution test gate**: `bash .gaia/tests/distribution/run-all.sh` runs Layers 0+1 against an independently-staged tree (`build-staging.sh` re-runs the same `git ls-files` + scrub + runtime-deps phases above). Layer 0 confirms an adopter scaffold typechecks, lints, tests, and builds; Layer 1 confirms the bootstrap path survives in a PATH-stripped subshell. If any scenario fails the release halts; the tarball is never built and `gh release create` never runs, so a broken release cannot publish. When the scrub or this gate fails on a pushed tag, nothing is published: delete the tag locally and on the remote, fix on main, and re-tag.
 5. **Tar**: `tar -czf gaia-bundle-vX.Y.Z.tar.gz -C /tmp gaia-vX.Y.Z`, plus `gaia-bundle-vX.Y.Z.tar.gz.sha256` (`shasum -a 256`). The asset is `gaia-bundle-<tag>.tar.gz`, not `gaia-<tag>.tar.gz`, deliberately: v1.6.1's `/update-gaia` downloads with `--pattern "gaia-${tag}.tar.gz"`, and the 2.x manifest is keyed on paths under the moved app folder a 1.6.1 merge would read as deletions of the adopter's app. Under the new name that download fails at its fetch step, before any write. The release body is the version's CHANGELOG section as extracted. `.gaia/tests/lib/release-asset-name.bats` pins the asset name against `release.yml` and the `/update-gaia` download step (SKILL.md Step 3c). The same release-exclude list drives `gaia-maintainer release manifest`, so the manifest never references files an adopter cannot have. What the list withholds, and why, is covered in the next section.
 
@@ -89,6 +89,10 @@ These ARE distributed but excluded from `.gaia/manifest.json` by the classifier 
 
 The classifier is in `.gaia/cli/src/release/manifest.ts`, `ADOPTER_OWNED_SENTINELS` constant.
 
+### Scaffold-only files
+
+`.claude/skills/gaia-init/SKILL.md` ships but is not in the manifest (`SCAFFOLD_ONLY_PATHS` in `.gaia/cli/src/wiki/dead-paths.ts`). `/gaia-init` deletes itself when it finishes, and a manifest entry would make the next `/update-gaia` add it to a project that is already initialized.
+
 ## create-gaia bootstrapper
 
 Separate repo, separate npm package (`create-gaia`). Zero runtime deps. When an adopter runs `npx create-gaia@latest my-app`:
@@ -105,11 +109,11 @@ The CLI is deliberately thin; heavy lifting happens inside Claude Code, where `/
 
 ## Distribution boundary vs. source tree presence
 
-A file's presence in the GAIA source tree (`gaia/.claude/commands/`, etc.) does **not** mean it ships to end users. The release pipeline filters via `.gaia/release-exclude` (and related classifiers). Maintainer-only tools live in the source tree intentionally and are excluded at release time.
+A file's presence in the GAIA source tree (`gaia/.claude/skills/`, etc.) does **not** mean it ships to end users. The release pipeline filters via `.gaia/release-exclude` (and related classifiers). Maintainer-only tools live in the source tree intentionally and are excluded at release time.
 
 **How to apply:** Before recommending or executing the removal of any file from `gaia/`, check `.gaia/release-exclude` and the release pipeline first. If the file is already excluded from distribution, leave it alone; the boundary is working. Only act when the file is actually leaking through to end users.
 
-**Note:** `gaia/.claude/commands/gaia-release.md` is a working maintainer tool already excluded from distribution by `.gaia/release-exclude`, so its presence in the source tree is not grounds for deletion.
+**Note:** `gaia/.claude/skills/gaia-release/SKILL.md` is a working maintainer tool already excluded from distribution by `.gaia/release-exclude`, so its presence in the source tree is not grounds for deletion.
 
 ## See also
 

@@ -28,7 +28,7 @@ See [[GAIA Philosophy]] for the long version.
 - **Mocking**: [[MSW]] + `@msw/data` for tests, Storybook, and dev
 - **Storybook** with links, i18n, dark mode, Vitest and a11y addons; the MSW addon is wired, so stories mock the API through msw handlers installed in `beforeEach` and read seed data from the shared `@msw/data` collections
 - **Quality**: 20+ ESLint plugins, Prettier, Stylelint, [[Pre-commit Hooks]] with [[lint-staged]]
-- **Claude Code**: [[Claude Integration]] with commands, rules, hooks, agents
+- **Claude Code**: [[Claude Integration]] with skills, rules, hooks, agents
 
 ## Top-Level Architecture
 

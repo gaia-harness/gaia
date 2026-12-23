@@ -88,16 +88,16 @@ gaia_statusline_right() {
   # clone's trees, so an unset-up clone reads as unset-up from every one of them
   # -- which is correct: it is a blocking condition wherever the session sits.
   #
-  # Exception: when .claude/commands/gaia-init.md exists, this is a fresh
+  # Exception: when .claude/skills/gaia-init/SKILL.md exists, this is a fresh
   # create-gaia project mid-init. /setup-gaia is not applicable until
   # /gaia-init finishes (which deletes that file). Suppress all right-side
   # indicators during that window.
   mid_init=0
-  if [ -f "$state_root/.claude/commands/gaia-init.md" ]; then
+  if [ -f "$state_root/.claude/skills/gaia-init/SKILL.md" ]; then
     mid_init=1
   fi
   # gaia:maintainer-only:start
-  # Except in GAIA's own source repo, where that command file is a tracked
+  # Except in GAIA's own source repo, where that skill is a tracked
   # product artifact: it ships to adopters, so it always exists here and
   # /gaia-init never runs to delete it. Without the exception below, the gate
   # above suppresses this repo's right side permanently and the maintainer sees
@@ -107,7 +107,7 @@ gaia_statusline_right() {
   # release-excluded, so no adopter machine has it, mid-init or otherwise, which
   # is what makes its presence mean "this repo is GAIA itself".
   # Tracked-ness cannot serve: create-gaia commits the whole
-  # scaffold before it launches /gaia-init, so the command file is tracked
+  # scaffold before it launches /gaia-init, so the skill is tracked
   # mid-init too.
   #
   # Anchored on the state root like the gate file above it, so the question it asks

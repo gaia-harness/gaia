@@ -532,7 +532,7 @@ JS
   run grep -rlE '^[[:space:]]*gaia_refuse_if_worktree "' \
     "$GAIA_REPO_ROOT_REAL/.gaia/cli/src/wiki" \
     "$GAIA_REPO_ROOT_REAL/.gaia/cli/src/release" \
-    "$GAIA_REPO_ROOT_REAL/.claude/commands/gaia-release.md"
+    "$GAIA_REPO_ROOT_REAL/.claude/skills/gaia-release/SKILL.md"
   [ "$status" -eq 0 ]
 }
 

@@ -48,7 +48,6 @@ set -uo pipefail
 RULES="
 dir|allow|.gaia/cli/
 dir|allow|.claude/skills/
-dir|allow|.claude/commands/
 dir|allow|.claude/agents/
 file|allow|.gaia/manifest.json
 dir|deny|.claude/hooks/

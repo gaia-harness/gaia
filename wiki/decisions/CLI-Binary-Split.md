@@ -36,7 +36,7 @@ Tree-shaking via esbuild at build time requires two entry points:
 - Binaries: `.gaia/cli/gaia` and `.gaia/cli/gaia-maintainer`
 - Source: `.gaia/cli/src/`
 - Build driver: `.gaia/cli/package.json` (`bundle` script)
-- Release flow integration: `.claude/commands/gaia-release.md` (Step 6b rebuilds both binaries; Step 7 stages them manually if changed)
+- Release flow integration: `.claude/skills/gaia-release/SKILL.md` (Step 6b rebuilds both binaries; Step 7 stages them manually if changed)
 - Release exclusions: `.gaia/release-exclude` lists `.gaia/cli/gaia-maintainer` under its CLI-maintainer section as a path stripped from adopter tarballs
 
 ## Impact on the release flow

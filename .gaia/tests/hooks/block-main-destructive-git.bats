@@ -1387,10 +1387,11 @@ degrade_staged_library() {
   done
 }
 
-# The post-merge cleanup pulls `main` into the main checkout when that checkout
-# is on `main` (PR Merge Workflow, worktree arm). The pull moves no HEAD to
-# another branch, so the guard must let it through, both from the main checkout
-# and from a session whose cwd was a worktree the cleanup just removed.
+# After a pull that failed or was skipped, merge-cleanup.sh prints a pull of the
+# default branch into the main checkout as a next step, for a session to run.
+# The pull moves no HEAD to another branch, so the guard must let it through,
+# both from the main checkout and from a session whose cwd was a worktree the
+# cleanup just removed.
 @test "the post-merge pull into a main checkout on main is allowed" {
   local row
   local rows=(

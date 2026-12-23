@@ -208,7 +208,7 @@ make_repo() {
   git -C "$REPOSITORY_FIXTURE" config user.email "test@example.com"
   git -C "$REPOSITORY_FIXTURE" config user.name "Test"
   git -C "$REPOSITORY_FIXTURE" config commit.gpgsign false
-  printf '.gaia/local/\n.claude/commands/\n' >> "$REPOSITORY_FIXTURE/.git/info/exclude"
+  printf '.gaia/local/\n.claude/skills/\n' >> "$REPOSITORY_FIXTURE/.git/info/exclude"
   mkdir -p "$REPOSITORY_FIXTURE/.gaia/scripts" "$REPOSITORY_FIXTURE/.gaia/statusline" "$REPOSITORY_FIXTURE/.gaia/cli" "$REPOSITORY_FIXTURE/.gaia/local/cache/shared" "$REPOSITORY_FIXTURE/wiki"
   cp "$CHECK_UPDATES_SOURCE" "$REPOSITORY_FIXTURE/.gaia/scripts/check-updates.sh"
   cp "$REPO_ROOT/.gaia/scripts/exclusive-lock-lib.sh" "$REPOSITORY_FIXTURE/.gaia/scripts/exclusive-lock-lib.sh"
@@ -426,12 +426,12 @@ stage_state_advance() {
   grep -qF -- "⚙️ /setup-gaia" <<<"$plain"
   assert_no_wiki_nudge || return 1
 
-  echo "case: no wiki nudge renders while .claude/commands/gaia-init.md exists"
+  echo "case: no wiki nudge renders while .claude/skills/gaia-init/SKILL.md exists"
   printf '{"completed_at":"2026-01-01T00:00:00Z"}' > "$REPOSITORY_FIXTURE/.gaia/local/setup-state.json"
   render_fix
   assert_wiki_nudge 25
-  mkdir -p "$REPOSITORY_FIXTURE/.claude/commands"
-  : > "$REPOSITORY_FIXTURE/.claude/commands/gaia-init.md"
+  mkdir -p "$REPOSITORY_FIXTURE/.claude/skills/gaia-init"
+  : > "$REPOSITORY_FIXTURE/.claude/skills/gaia-init/SKILL.md"
   render_fix
   [ "$status" -eq 0 ]
   assert_no_wiki_nudge
@@ -504,15 +504,15 @@ seed_nudge_and_stage_sync() {
   stage_state_advance "$REPOSITORY_FIXTURE"
 }
 
-# The work lifecycle's feature-branch cleanup, run in <directory> once the
-# merge wait reports MERGED: back to main, fast-forward, delete the branch.
+# The git steps merge-cleanup.sh runs for a feature branch, in its order: back
+# to main, delete the branch, fetch with prune, fast-forward.
 run_lifecycle_cleanup() {
   local directory="$1" branch
   branch=$(git -C "$directory" rev-parse --abbrev-ref HEAD)
   git -C "$directory" checkout --quiet main
-  git -C "$directory" pull --quiet --ff-only origin main
   git -C "$directory" branch --quiet -D "$branch"
   git -C "$directory" fetch --quiet --prune origin
+  git -C "$directory" pull --quiet --ff-only origin main
 }
 
 run_refresh_nudge() {
@@ -578,9 +578,9 @@ assert_nudge_cleared_without_refresher() {
 
 # A protected-branch landing runs where its branch is checked out. `main` cannot be
 # checked out in two trees, so the main checkout parks on `holding` and a linked
-# worktree takes `main`. Cleanup fast-forwards the worktree's `main`, never the
-# main checkout, so refresh-nudge, which measures the main checkout, keeps the
-# nudge until the main checkout itself catches up.
+# worktree takes `main`. run_lifecycle_cleanup fast-forwards the worktree's
+# `main`, not the main checkout, so refresh-nudge, which measures the main
+# checkout, keeps the nudge until the main checkout itself catches up.
 @test "refresh-nudge after a landing from a linked worktree measures the main checkout, clearing once it catches up" {
   make_repo
   add_drift 20
@@ -596,7 +596,7 @@ assert_nudge_cleared_without_refresher() {
   [ "$status" -eq 0 ]
   run_lifecycle_cleanup "${REPOSITORY_FIXTURE}-wt"
   [ "$(jq -r '.last_evaluated_sha' "${REPOSITORY_FIXTURE}-wt/wiki/.state.json")" = "$landed_sha" ]
-  # The main checkout's own state file was not the one the cleanup advanced.
+  # The main checkout's own state file was not the one run_lifecycle_cleanup advanced.
   [ "$(jq -r '.last_evaluated_sha' "$REPOSITORY_FIXTURE/wiki/.state.json")" != "$landed_sha" ]
 
   run_refresh_nudge "${REPOSITORY_FIXTURE}-wt"

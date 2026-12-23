@@ -212,11 +212,11 @@ describe('parseExcludePatterns', () => {
   }>([
     {
       matches: [
-        [0, '.claude/commands/gaia-release.md', true],
-        [0, '.claude/commands/other.md', false],
+        [0, '.claude/skills/gaia-release/SKILL.md', true],
+        [0, '.claude/skills/other/SKILL.md', false],
       ],
       name: 'matches the literal path and its directory-prefix form, not a glob',
-      text: '.claude/commands/gaia-release.md\n',
+      text: '.claude/skills/gaia-release/SKILL.md\n',
     },
     {
       matches: [
@@ -583,13 +583,13 @@ const seedManifestSandbox = (): {
   const sandbox = setupSandbox();
 
   sandbox.commit('seed', {
-    '.claude/commands/gaia-init.md': '# init\n',
-    '.claude/commands/gaia-release.md': '# release-only\n', // excluded
     '.claude/settings.json': '{}\n',
     '.claude/skills/example/SKILL.md': '# example\n',
+    '.claude/skills/gaia-init/SKILL.md': '# init\n',
+    '.claude/skills/gaia-release/SKILL.md': '# release-only\n', // excluded
     '.gaia/release-exclude': [
       '# comment',
-      '.claude/commands/gaia-release.md',
+      '.claude/skills/gaia-release/SKILL.md',
       '.gaia/scripts',
       '.gaia/release-exclude',
       '.github/CODEOWNERS',
@@ -630,9 +630,12 @@ describe('classifier category assignment', () => {
 
     try {
       expect(manifest.files['CLAUDE.md']).toBe('shared');
-      expect(manifest.files['.claude/commands/gaia-init.md']).toBe('owned');
       expect(
-        manifest.files['.claude/commands/gaia-release.md']
+        manifest.files['.claude/skills/gaia-init/SKILL.md']
+      ).toBeUndefined();
+      expect(manifest.files['.claude/skills/example/SKILL.md']).toBe('owned');
+      expect(
+        manifest.files['.claude/skills/gaia-release/SKILL.md']
       ).toBeUndefined();
       expect(manifest.files['.gaia/scripts/legacy.mjs']).toBeUndefined();
       expect(manifest.files['CHANGELOG.md']).toBeUndefined();

@@ -75,13 +75,13 @@ read_targets() {
   return 0
 }
 
-# loaded_set <root>: both command files and every file reachable from them
+# loaded_set <root>: both skills and every file reachable from them
 # through `Read` lines, one path per line, each once. Non-zero when the set
 # lacks either entry playbook, so a derivation that found nothing cannot pass.
 loaded_set() {
   local root="$1" queue seen="" current target
-  queue=".claude/commands/gaia-fitness.md
-.claude/commands/gaia-cleanse.md"
+  queue=".claude/skills/gaia-fitness/SKILL.md
+.claude/skills/gaia-cleanse/SKILL.md"
   while [ -n "$queue" ]; do
     current="${queue%%$'\n'*}"
     if [ "$queue" = "$current" ]; then queue=""; else queue="${queue#*$'\n'}"; fi

@@ -11,7 +11,7 @@ tags: [promoted, decisions]
 
 # GAIA Next Give-Up Skip and Loop Pacing
 
-A `/loop` running `/gaia-next` skips a pull request this session already gave up on until a new commit or new activity lands on it, and a self-paced loop schedules its next wake itself after every ending that continues the loop. [[GAIA Next]] owns the skip's behavior and releases, `.gaia/scripts/gaia-next-give-up-lib.sh` owns its test (`gaia_next_give_up_skip`) and the record (`gaia_next_give_up_write`), and `.claude/commands/gaia-next.md` `## 3. End the run` owns each ending's wake or stop.
+A `/loop` running `/gaia-next` skips a pull request this session already gave up on until a new commit or new activity lands on it, and a self-paced loop schedules its next wake itself after every ending that continues the loop. [[GAIA Next]] owns the skip's behavior and releases, `.gaia/scripts/gaia-next-give-up-lib.sh` owns its test (`gaia_next_give_up_skip`) and the record (`gaia_next_give_up_write`), and `.claude/skills/gaia-next/SKILL.md` `## 3. End the run` owns each ending's wake or stop.
 
 ## Decisions
 

@@ -4026,7 +4026,7 @@ var require_semver2 = __commonJS({
 // src/audit/index.ts
 import { realpathSync as realpathSync4 } from "node:fs";
 import { tmpdir } from "node:os";
-import path73 from "node:path";
+import path77 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/stderr.ts
@@ -35224,10 +35224,411 @@ var repairWriterFile = async (session, file2, gate) => {
 };
 
 // src/audit/gate-manifest.ts
-import path49 from "node:path";
+import path53 from "node:path";
 
 // src/release/manifest.ts
+import path52 from "node:path";
+
+// src/wiki/dead-paths.ts
+import { readFileSync as readFileSync8, statSync as statSync5 } from "node:fs";
+import path51 from "node:path";
+
+// src/util/packages.ts
+import { lstatSync, readFileSync as readFileSync7 } from "node:fs";
 import path48 from "node:path";
+
+// src/util/glob-regexp.ts
+var globToBody = (glob) => glob.replaceAll(/[\\.+^$()[\]|]/g, String.raw`\$&`).replaceAll("**/", "").replaceAll("**", "").replaceAll("*", "").replaceAll("?", "").replaceAll(
+  /\{([^{}]+)\}/g,
+  (_match, inner) => `${inner.replaceAll(",", "\x07")}`
+).replaceAll(/[{}]/g, String.raw`\$&`).replaceAll("", "(.*/)?").replaceAll("", ".*").replaceAll("", "[^/]*").replaceAll("", "[^/]").replaceAll("", "(").replaceAll("", ")").replaceAll("\x07", "|");
+var globToRegExp = (glob) => new RegExp(`^${globToBody(glob)}$`);
+var joinGlob = (packagePath, glob) => packagePath === "." ? glob : `${packagePath}/${glob}`;
+
+// src/util/packages.ts
+var REGISTRY_FILE = ".gaia/packages.json";
+var DESCRIPTOR_NAME = "gaia.package.json";
+var NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
+var PATH_PATTERN = /^(\.|[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*)$/;
+var CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/;
+var GLOB_KEYS = [
+  "unitTests",
+  "strictCandidates",
+  "emergentTests",
+  "preCommitSource",
+  "doctorConfigs",
+  "dependencyManifests"
+];
+var cleanString = external_exports.string().min(1).refine((value) => !CONTROL_CHARACTER.test(value));
+var globList = external_exports.array(cleanString);
+var wikiList = external_exports.array(external_exports.string().refine((v) => !CONTROL_CHARACTER.test(v)));
+var registryEntrySchema = external_exports.object({
+  name: external_exports.string().regex(NAME_PATTERN),
+  path: external_exports.string().regex(PATH_PATTERN)
+});
+var isRegistrablePath = (candidate2) => registryEntrySchema.shape.path.safeParse(candidate2).success;
+var registrySchema = external_exports.array(registryEntrySchema);
+var descriptorSchema = (expectedName) => external_exports.object({
+  generatedSettings: external_exports.boolean().optional(),
+  globs: external_exports.object({
+    dependencyManifests: globList,
+    doctorConfigs: globList,
+    emergentTests: globList,
+    preCommitSource: globList,
+    strictCandidates: globList,
+    unitTests: globList
+  }),
+  name: external_exports.literal(expectedName),
+  schemaVersion: external_exports.literal(1),
+  stack: external_exports.literal("web").optional(),
+  wiki: external_exports.object({
+    flowPaths: wikiList,
+    inventoryPaths: wikiList,
+    sourcePaths: wikiList
+  })
+});
+var BUILTIN_REGISTRY = [
+  { name: "web", path: "apps/web" }
+];
+var registryError = (reason) => {
+  const detail = reason === "" ? "" : `: ${reason}`;
+  return {
+    code: "REGISTRY_MALFORMED",
+    message: `gaia-packages: ${REGISTRY_FILE} is malformed${detail}. Next step: fix ${REGISTRY_FILE} so it is a JSON array of {"name","path"} entries, or delete it to use the built-in default.`,
+    ok: false
+  };
+};
+var missingNextStep = (file2, source) => source === "builtin" ? `restore it with git checkout origin/main -- ${file2}, or run /update-gaia` : `restore ${file2} from the GAIA release, or correct the path in ${REGISTRY_FILE}`;
+var fieldNextStep = (file2) => `restore ${file2} from the GAIA release, or correct the field it names`;
+var descriptorError = (file2, status, nextStep) => ({
+  code: "DESCRIPTOR_INVALID",
+  message: `gaia-packages: ${file2} is ${status}. Next step: ${nextStep}.`,
+  ok: false
+});
+var descriptorFileFor = (packagePath) => packagePath === "." ? DESCRIPTOR_NAME : `${packagePath}/${DESCRIPTOR_NAME}`;
+var registryIssueReason = (issue2) => {
+  const [index, field2] = issue2.path;
+  if (index === void 0) {
+    return "not a JSON array";
+  }
+  if (field2 === void 0) {
+    return `entry ${String(index)} is not an object`;
+  }
+  return `entry ${String(index)} ${String(field2)} is invalid`;
+};
+var duplicateReason = (entries) => {
+  const names = /* @__PURE__ */ new Set();
+  const paths = /* @__PURE__ */ new Set();
+  for (const [index, entry] of entries.entries()) {
+    if (names.has(entry.name)) {
+      return `entry ${String(index)} name is a duplicate`;
+    }
+    if (paths.has(entry.path)) {
+      return `entry ${String(index)} path is a duplicate`;
+    }
+    names.add(entry.name);
+    paths.add(entry.path);
+  }
+  return null;
+};
+var SECTION_ORDER = [
+  "schemaVersion",
+  "name",
+  "globs",
+  "wiki",
+  "stack",
+  "generatedSettings"
+];
+var WIKI_KEY_ORDER = ["sourcePaths", "inventoryPaths", "flowPaths"];
+var issueRank = (issue2) => {
+  const [section, key] = issue2.path;
+  const sectionRank = SECTION_ORDER.indexOf(String(section));
+  const keyOrder = section === "wiki" ? WIKI_KEY_ORDER : [...GLOB_KEYS];
+  const keyRank = key === void 0 ? -1 : keyOrder.indexOf(String(key));
+  return (section === void 0 ? -1 : sectionRank) * 100 + keyRank;
+};
+var descriptorIssueReason = (issue2, expectedName) => {
+  const [section, key] = issue2.path;
+  if (section === void 0) {
+    return "not a JSON object";
+  }
+  if (section === "schemaVersion") {
+    return "schemaVersion must be 1";
+  }
+  if (section === "name") {
+    return `name must be "${expectedName}"`;
+  }
+  if (section === "globs") {
+    return key === void 0 ? "globs must be an object" : `globs.${String(key)} must be an array of non-empty strings without control characters`;
+  }
+  if (section === "stack") {
+    return 'stack must be "web"';
+  }
+  if (section === "generatedSettings") {
+    return "generatedSettings must be a boolean";
+  }
+  return key === void 0 ? "wiki must be an object" : `wiki.${String(key)} must be an array of strings without control characters`;
+};
+var readFileState = (file2) => {
+  try {
+    lstatSync(file2);
+  } catch (error62) {
+    return {
+      kind: error62.code === "ENOENT" ? "absent" : "unreadable"
+    };
+  }
+  try {
+    return { kind: "text", text: readFileSync7(file2, "utf8") };
+  } catch {
+    return { kind: "unreadable" };
+  }
+};
+var parseJson3 = (state) => {
+  if (state.kind !== "text") {
+    return null;
+  }
+  try {
+    return { value: JSON.parse(state.text) };
+  } catch {
+    return null;
+  }
+};
+var loadRegistry = (repoRoot) => {
+  const read = readFileState(path48.join(repoRoot, REGISTRY_FILE));
+  if (read.kind === "absent") {
+    return { entries: BUILTIN_REGISTRY, source: "builtin" };
+  }
+  const parsed = parseJson3(read);
+  if (parsed === null) {
+    return registryError("");
+  }
+  const registry2 = registrySchema.safeParse(parsed.value);
+  if (!registry2.success) {
+    const [issue2] = registry2.error.issues;
+    return registryError(
+      issue2 === void 0 ? "not a JSON array" : registryIssueReason(issue2)
+    );
+  }
+  const duplicate = duplicateReason(registry2.data);
+  return duplicate === null ? { entries: registry2.data, source: "registry" } : registryError(duplicate);
+};
+var loadDescriptor = (repoRoot, entry, source) => {
+  const file2 = descriptorFileFor(entry.path);
+  const read = readFileState(path48.join(repoRoot, file2));
+  if (read.kind === "absent") {
+    return descriptorError(file2, "missing", missingNextStep(file2, source));
+  }
+  const parsed = parseJson3(read);
+  if (parsed === null) {
+    return descriptorError(file2, "malformed", fieldNextStep(file2));
+  }
+  const descriptor = descriptorSchema(entry.name).safeParse(parsed.value);
+  if (descriptor.success) {
+    return { ...entry, descriptor: descriptor.data };
+  }
+  const [issue2] = descriptor.error.issues.toSorted(
+    (a, b) => issueRank(a) - issueRank(b)
+  );
+  const reason = issue2 === void 0 ? "not a JSON object" : descriptorIssueReason(issue2, entry.name);
+  return descriptorError(file2, `invalid: ${reason}`, fieldNextStep(file2));
+};
+var loadPackages = (repoRoot) => {
+  const registry2 = loadRegistry(repoRoot);
+  if ("ok" in registry2) {
+    return registry2;
+  }
+  const packages = [];
+  for (const entry of registry2.entries) {
+    const loaded = loadDescriptor(repoRoot, entry, registry2.source);
+    if ("ok" in loaded) {
+      return loaded;
+    }
+    packages.push(loaded);
+  }
+  return { ok: true, packages, source: registry2.source };
+};
+var webMembers = (packages) => packages.filter((entry) => entry.descriptor.stack === "web");
+var wantsGeneratedSettings = (entry) => entry.descriptor.stack === "web" || entry.descriptor.generatedSettings === true;
+var globsFor = (entry, key) => {
+  const globs2 = entry.descriptor.globs[key];
+  return globs2.length === 0 && key === "preCommitSource" ? ["**"] : globs2;
+};
+var repoRegExps = (packages, key) => packages.flatMap(
+  (entry) => globsFor(entry, key).map((glob) => globToRegExp(joinGlob(entry.path, glob)))
+);
+
+// src/wiki/util/markdown-corpus.ts
+import { statSync as statSync4 } from "node:fs";
+import path50 from "node:path";
+
+// src/util/tree-walk.ts
+import { readdirSync } from "node:fs";
+import path49 from "node:path";
+var EVERY_EXTENSION = "every-extension";
+var normalizeEntry = (entry, separator) => entry.split(separator).join("/");
+var collectTreeFiles = (root, extensions) => {
+  const walk2 = (directory) => readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const absolute = path49.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      return walk2(absolute);
+    }
+    return entry.isFile() && (extensions === EVERY_EXTENSION || extensions.has(path49.extname(entry.name).toLowerCase())) ? [normalizeEntry(path49.relative(root, absolute), path49.sep)] : [];
+  });
+  return walk2(root).toSorted((a, b) => a.localeCompare(b));
+};
+
+// src/wiki/util/markdown-corpus.ts
+var WIKI_DIR = "wiki";
+var MARKDOWN_EXTENSIONS = /* @__PURE__ */ new Set([".md"]);
+var WIKI_SCAN_EXEMPT_PREFIXES = ["wiki/meta/"];
+var isWikiScanExempt = (relativePath) => WIKI_SCAN_EXEMPT_PREFIXES.some((prefix) => relativePath.startsWith(prefix));
+var collectWikiMarkdown = (cwd) => {
+  const wikiDir = path50.join(cwd, WIKI_DIR);
+  try {
+    statSync4(wikiDir);
+  } catch {
+    return [];
+  }
+  return collectTreeFiles(wikiDir, MARKDOWN_EXTENSIONS).map(
+    (relativePath) => path50.posix.join(WIKI_DIR, relativePath)
+  );
+};
+
+// src/wiki/dead-paths.ts
+var HELP_TEXT = `Usage: gaia wiki dead-paths [--json]
+
+  Scan wiki/**/*.md for backticked repo-relative paths under .claude/, .gaia/,
+  wiki/ and the registered package paths (apps/web/) that no longer exist on
+  disk, plus any reference to
+  sibling-monorepo paths (studio/, website/) which reach outside the GAIA
+  tarball and never resolve on a single-repo clone. Excludes wiki/meta/**
+  (audit reports that legitimately reference historical paths).
+`;
+var HELP_TOKENS = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HARNESS_PREFIXES = [".claude/", ".gaia/", "wiki/"];
+var ROOT_PACKAGE_PREFIXES = ["app/", "test/"];
+var trackedPrefixes = (repoRoot) => {
+  const loaded = loadPackages(repoRoot);
+  if (!loaded.ok) {
+    throw new Error(loaded.message);
+  }
+  return [
+    ...HARNESS_PREFIXES,
+    ...loaded.packages.flatMap(
+      (entry) => entry.path === "." ? ROOT_PACKAGE_PREFIXES : [`${entry.path}/`]
+    )
+  ];
+};
+var SIBLING_REPO_PATTERN = /(?:^|\/)(?:studio|website)\//;
+var LOCAL_EXEMPT_PREFIX = "wiki/.state.json";
+var RUNTIME_PREFIXES = [".gaia/local/"];
+var ADOPTER_OWNED_SENTINELS = /* @__PURE__ */ new Set([
+  ".gaia/flow-runners.json",
+  ".gaia/project.json",
+  ".gaia/update-decisions.json",
+  ".gaia/value-sets.json"
+]);
+var MACHINE_LOCAL_PATHS = /* @__PURE__ */ new Set([
+  ".claude/settings.local.json",
+  "apps/web/.env"
+]);
+var SCAFFOLD_ONLY_PATHS = /* @__PURE__ */ new Set([
+  ".claude/skills/gaia-init/SKILL.md"
+]);
+var ABSENT_BY_DESIGN_PATHS = /* @__PURE__ */ new Set([
+  ...SCAFFOLD_ONLY_PATHS,
+  ".claude/gaia-fitness.json"
+]);
+var PATH_TOKEN_PATTERN = /`([^`\n]+)`/g;
+var PLACEHOLDER_PATTERN = /[<>*${}]|N{3,}|X{3,}/;
+var HISTORICAL_BULLET_PATTERN = /^\s*-\s+\*\*(?:Removed|Deleted|Renamed|Migrated|Replaced)\*\*/i;
+var isTrackedPath = (token, prefixes) => {
+  if (PLACEHOLDER_PATTERN.test(token)) return false;
+  if (!token.includes("/")) return false;
+  if (!/\.[a-z0-9]{1,8}$/i.test(token)) return false;
+  if (ADOPTER_OWNED_SENTINELS.has(token)) return false;
+  if (MACHINE_LOCAL_PATHS.has(token)) return false;
+  if (ABSENT_BY_DESIGN_PATHS.has(token)) return false;
+  if (TOOLING_PATHS.has(token)) return false;
+  if (RUNTIME_PREFIXES.some((prefix) => token.startsWith(prefix))) return false;
+  if (SIBLING_REPO_PATTERN.test(token)) return true;
+  return prefixes.some((prefix) => token.startsWith(prefix));
+};
+var shouldSkipFile = (relPath) => isWikiScanExempt(relPath) || relPath.startsWith(LOCAL_EXEMPT_PREFIX);
+var pathExists = (root, candidate2) => {
+  try {
+    statSync5(path51.join(root, candidate2));
+    return true;
+  } catch {
+    return false;
+  }
+};
+var isDeadToken = (cwd, token) => SIBLING_REPO_PATTERN.test(token) || !pathExists(cwd, token);
+var collectFindingsInLine = (ctx, lineNumber, line) => {
+  if (HISTORICAL_BULLET_PATTERN.test(line)) return { dead: [] };
+  const dead = [...line.matchAll(PATH_TOKEN_PATTERN)].flatMap((match) => {
+    const token = match[1];
+    return token !== void 0 && isTrackedPath(token, ctx.prefixes) && isDeadToken(ctx.cwd, token) ? [{ filePath: ctx.filePath, line: lineNumber, path: token }] : [];
+  });
+  return { dead };
+};
+var collectFindingsInFile = (ctx) => {
+  const content = readFileSync8(path51.join(ctx.cwd, ctx.filePath), "utf8");
+  const lines2 = content.split("\n");
+  const perLine = lines2.map(
+    (line, index) => collectFindingsInLine(ctx, index + 1, line)
+  );
+  return {
+    dead: perLine.flatMap((found) => found.dead)
+  };
+};
+var scanWikiPaths = (cwd) => {
+  const prefixes = trackedPrefixes(cwd);
+  const perFile2 = collectWikiMarkdown(cwd).filter((filePath) => !shouldSkipFile(filePath)).map((filePath) => collectFindingsInFile({ cwd, filePath, prefixes }));
+  return {
+    dead: perFile2.flatMap((found) => found.dead)
+  };
+};
+var run2 = (argv, options = {}) => {
+  let json2 = false;
+  for (const token of argv) {
+    if (HELP_TOKENS.has(token)) {
+      process.stdout.write(HELP_TEXT);
+      return EXIT_CODES.OK;
+    }
+    if (token === "--json") {
+      json2 = true;
+    } else {
+      structuredError({
+        code: "invalid_arguments",
+        message: `unknown flag: ${token}`,
+        subcommand: "wiki dead-paths"
+      });
+      return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+    }
+  }
+  try {
+    const cwd = options.cwd ?? process.cwd();
+    const { dead } = scanWikiPaths(cwd);
+    if (json2) {
+      process.stdout.write(`${JSON.stringify({ dead }, null, 2)}
+`);
+      return EXIT_CODES.OK;
+    }
+    const lines2 = dead.map((ref) => `${ref.filePath}:${ref.line}  ${ref.path}`);
+    if (lines2.length === 0) return EXIT_CODES.OK;
+    process.stdout.write(`${lines2.join("\n")}
+`);
+    return EXIT_CODES.OK;
+  } catch (error62) {
+    structuredError({
+      code: "dead_paths_failed",
+      message: error62 instanceof Error ? error62.message : String(error62),
+      subcommand: "wiki dead-paths"
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+};
 
 // src/release/manifest-answers.ts
 var REJECTED_PATH_CHARACTERS = [
@@ -35296,7 +35697,7 @@ var maskRegion = (source, startMarker, endMarker) => {
 };
 
 // src/release/manifest.ts
-var ADOPTER_OWNED_SENTINELS = /* @__PURE__ */ new Set([
+var ADOPTER_OWNED_SENTINELS2 = /* @__PURE__ */ new Set([
   // The project finding-class vocabulary ships empty and is the adopter's to
   // fill, so /update-gaia must never merge or overwrite it.
   ".gaia/finding-classes.json",
@@ -35359,7 +35760,8 @@ var compileExcludeRegexStrings = (text) => parseExcludeLines(text).map((line) =>
 var parseExcludePatterns = (text) => compileExcludeRegexStrings(text).map((source) => new RegExp(source));
 var GENERATED_PACKAGE_SETTINGS = /^.+\/\.claude\/settings\.json$/;
 var classifyPath = (relativePath) => {
-  if (ADOPTER_OWNED_SENTINELS.has(relativePath)) return null;
+  if (ADOPTER_OWNED_SENTINELS2.has(relativePath)) return null;
+  if (SCAFFOLD_ONLY_PATHS.has(relativePath)) return null;
   if (GENERATED_PACKAGE_SETTINGS.test(relativePath)) return null;
   if (SHARED.has(relativePath)) return "shared";
   if (SHARED_PREFIXES.some((prefix) => relativePath.startsWith(prefix)))
@@ -35392,7 +35794,7 @@ var ManifestSchema = external_exports.object({
   regions: external_exports.array(RegionDeclarationSchema).optional(),
   version: external_exports.string()
 });
-var resolveExcludePath = (repoRoot) => path48.resolve(repoRoot, ".gaia/release-exclude");
+var resolveExcludePath = (repoRoot) => path52.resolve(repoRoot, ".gaia/release-exclude");
 
 // src/audit/gate-manifest.ts
 var MANIFEST_CLI = ".gaia/cli/gaia-maintainer";
@@ -35459,7 +35861,7 @@ var shellQuote = (value) => {
   return `'${escaped}'`;
 };
 var repairNote = (root, indexFile, hasEarlierDrift) => {
-  const cli = shellQuote(path49.join(root, MANIFEST_CLI));
+  const cli = shellQuote(path53.join(root, MANIFEST_CLI));
   const index = shellQuote(indexFile);
   const command = `GIT_INDEX_FILE=${index} node ${cli} release manifest`;
   if (hasEarlierDrift) {
@@ -35499,7 +35901,7 @@ var movesNeedingAnswers = (context, moved, excludeFile2) => {
   return moved.filter((file2) => file2 in files || wouldShip(file2));
 };
 var needingAnswers = (context, stagePaths) => {
-  const excludeFile2 = path49.relative(
+  const excludeFile2 = path53.relative(
     context.root,
     resolveExcludePath(context.root)
   );
@@ -35514,7 +35916,7 @@ var needingAnswers = (context, stagePaths) => {
 };
 var releaseManifestStep = (session) => {
   const { context, folder, manifestBaseline } = session;
-  const indexFile = path49.join(folder, "index-gate");
+  const indexFile = path53.join(folder, "index-gate");
   const stagePaths = [
     .../* @__PURE__ */ new Set([...declaredPaths(session), ...trackedChanges(context)])
   ];
@@ -35633,7 +36035,7 @@ var gateWithRepairs = async (session, pass = "") => {
 };
 
 // src/audit/fix-open.ts
-import path50 from "node:path";
+import path54 from "node:path";
 
 // src/audit/fix-dispositions.ts
 var earlierNotes = ({ notes }) => {
@@ -35678,24 +36080,24 @@ var writeDispositions = (context, file2, {
 // src/audit/fix-open.ts
 var BASELINE_TIMEOUT_SECONDS = 600;
 var openSession = async (context, round, findings) => {
-  const folder = path50.join(context.auditFolder, `fix-${round}`);
+  const folder = path54.join(context.auditFolder, `fix-${round}`);
   context.effects.mkdir(folder);
   excludeUntracked(context);
   const scratch = makeTempDirectory(context, "the fixer's scratch folder");
-  const dispositionsFile = path50.join(folder, "dispositions.json");
+  const dispositionsFile = path54.join(folder, "dispositions.json");
   const tree = gitText(context, "rev-parse", "HEAD^{tree}");
   const dispositionsSha = writeDispositions(context, dispositionsFile, {
     findings,
     round,
     tree
   });
-  const baselineFile = path50.join(folder, "baseline.json");
+  const baselineFile = path54.join(folder, "baseline.json");
   const baseline = await timeStage(
     context,
     "Fix verifier",
     async () => runBoundedAsync(context, BASELINE_TIMEOUT_SECONDS, [
       "bash",
-      path50.join(context.machineryRoot, ".gaia/scripts/audit-fix-verify.sh"),
+      path54.join(context.machineryRoot, ".gaia/scripts/audit-fix-verify.sh"),
       "baseline",
       "--root",
       context.root,
@@ -35729,11 +36131,11 @@ var openSession = async (context, round, findings) => {
     isMinorsOnly: isMinorsOnly(context, findings),
     manifestBaseline: context.isMaintainerRepo ? await readManifestBaseline(context) : void 0,
     repairedSteps: /* @__PURE__ */ new Set(),
-    resultFile: path50.join(scratch, "fixer-result.json"),
+    resultFile: path54.join(scratch, "fixer-result.json"),
     round,
     scratch,
     securityPaths: [],
-    verifierScript: path50.join(
+    verifierScript: path54.join(
       folder,
       `verifier-bin-${round}`,
       "audit-fix-verify.sh"
@@ -36017,7 +36419,7 @@ var settleAbandonedFix = (session, {
 };
 
 // src/audit/neighbours.ts
-import path51 from "node:path";
+import path55 from "node:path";
 var listingSchema = external_exports.looseObject({ neighbours: external_exports.array(external_exports.unknown()) });
 var neighboursListSchema = listingSchema.extend({ truncated: external_exports.boolean() });
 var NEIGHBOURS_TIMEOUT_SECONDS = 120;
@@ -36057,8 +36459,8 @@ var listNeighbours = async (context, range, {
   stage: stage2 = "Prose neighbours",
   step
 }) => {
-  const file2 = path51.join(context.auditFolder, `${step}-neighbours.json`);
-  const lister = path51.join(
+  const file2 = path55.join(context.auditFolder, `${step}-neighbours.json`);
+  const lister = path55.join(
     context.machineryRoot,
     ".gaia/scripts/prose-neighbours.mjs"
   );
@@ -36108,7 +36510,7 @@ var fixerNeighbours = async (context, round) => {
       parseJson(effects.readFile(neighboursFile) ?? "")
     );
     if (!listing.success) return "";
-    const file2 = path51.join(auditFolder, `${step}-neighbours.json`);
+    const file2 = path55.join(auditFolder, `${step}-neighbours.json`);
     effects.writeFile(file2, keptListing(listing.data, keeps));
     return file2;
   }
@@ -36482,9 +36884,9 @@ var settleConflicts = async (context, conflicts, {
 };
 
 // src/audit/pr-review.ts
-import path52 from "node:path";
+import path56 from "node:path";
 var ATTEMPTS = 2;
-var script = (context, name) => path52.join(context.machineryRoot, ".gaia/scripts", name);
+var script = (context, name) => path56.join(context.machineryRoot, ".gaia/scripts", name);
 var narrowToDelta = (context, bundle) => {
   const plan = context.state.tier;
   if (plan === void 0 || plan.tier === "full" || plan.prReviewedHead === void 0 || holdsSecurity(context.state.findings)) {
@@ -36507,26 +36909,26 @@ var narrowToDelta = (context, bundle) => {
   const delta = scope === void 0 ? void 0 : context.effects.readFile(scope.contextFile);
   if (scope === void 0 || delta === void 0) return;
   const head = since.slice(0, 9);
-  const priorFindingsFile = path52.join(bundle, "prior-findings.json");
-  const diffFile = path52.join(bundle, "diff.patch");
+  const priorFindingsFile = path56.join(bundle, "prior-findings.json");
+  const diffFile = path56.join(bundle, "diff.patch");
   context.effects.writeFile(
     priorFindingsFile,
     context.effects.readFile(scope.priorFindingsFile) ?? "[]\n"
   );
   context.effects.writeFile(diffFile, delta);
   context.effects.writeFile(
-    path52.join(bundle, "changed-files.txt"),
+    path56.join(bundle, "changed-files.txt"),
     `${paths.join("\n")}
 `
   );
   context.effects.appendFile(
-    path52.join(bundle, "bundle.md"),
+    path56.join(bundle, "bundle.md"),
     `
 diff.patch and changed-files.txt start at ${head}, not at the merge base above.
 `
   );
   context.effects.appendFile(
-    path52.join(bundle, "spec.md"),
+    path56.join(bundle, "spec.md"),
     `
 
 This review covers only the changes since ${head}: an earlier run reviewed the pull request up to it. Each hunk in diff.patch is shown with its whole enclosing function or section.
@@ -36540,7 +36942,7 @@ This review covers only the changes since ${head}: an earlier run reviewed the p
 };
 var DESIGN_CHOICES_COPY = "design-choices.md";
 var buildBundle = (context, directory) => {
-  const bundle = path52.join(directory, "bundle");
+  const bundle = path56.join(directory, "bundle");
   const built = context.effects.run("bash", [
     script(context, "pr-review-bundle.sh"),
     "--root",
@@ -36561,9 +36963,9 @@ var buildBundle = (context, directory) => {
     );
   }
   const brief = context.effects.readFile(context.briefFile) ?? "";
-  context.effects.writeFile(path52.join(bundle, "spec.md"), brief);
+  context.effects.writeFile(path56.join(bundle, "spec.md"), brief);
   context.effects.writeFile(
-    path52.join(bundle, DESIGN_CHOICES_COPY),
+    path56.join(bundle, DESIGN_CHOICES_COPY),
     context.designChoicesFile === void 0 ? "" : context.effects.readFile(context.designChoicesFile) ?? ""
   );
   const recheck = narrowToDelta(context, bundle);
@@ -36581,14 +36983,14 @@ var guard = (context, args) => {
 };
 var ownCallFiles = (context, step) => [
   ...["prompt.txt", "out.json", "stderr.txt"].map(
-    (suffix) => path52.join(context.auditFolder, "calls", `${step}.${suffix}`)
+    (suffix) => path56.join(context.auditFolder, "calls", `${step}.${suffix}`)
   ),
-  path52.join(context.auditFolder, "events.jsonl")
+  path56.join(context.auditFolder, "events.jsonl")
 ];
 var attemptReview = async (context, paths, attempt) => {
-  const before = path52.join(paths.directory, `guard-before-${attempt}.json`);
-  const after = path52.join(paths.directory, `guard-after-${attempt}.json`);
-  const output2 = path52.join(paths.directory, "pr-review.json");
+  const before = path56.join(paths.directory, `guard-before-${attempt}.json`);
+  const after = path56.join(paths.directory, `guard-after-${attempt}.json`);
+  const output2 = path56.join(paths.directory, "pr-review.json");
   const step = `pr-review-${attempt}`;
   const snapshot = guard(context, [
     "snapshot",
@@ -36619,7 +37021,7 @@ var attemptReview = async (context, paths, attempt) => {
         OUTPUT: output2,
         SCRATCH: paths.scratch
       }),
-      ...minorLimits(context, path52.join(paths.bundle, DESIGN_CHOICES_COPY)),
+      ...minorLimits(context, path56.join(paths.bundle, DESIGN_CHOICES_COPY)),
       ...paths.recheck === void 0 ? [] : [paths.recheck]
     ].join("\n"),
     shape: "agentWrite",
@@ -36677,7 +37079,7 @@ var runPrReview = async (context) => {
 };
 
 // src/audit/prose-check.ts
-import path53 from "node:path";
+import path57 from "node:path";
 
 // src/residue/left-row.ts
 var FOLDED_DETAIL_CLOSE = "</details>";
@@ -36905,7 +37307,7 @@ var writeNeighbours = async (context, range, step) => {
   return listed.file;
 };
 var check2 = async (context, range, step) => {
-  const prompt = path53.join(
+  const prompt = path57.join(
     context.machineryRoot,
     ".gaia/audit/prompts/prose-check.md"
   );
@@ -37033,13 +37435,13 @@ var runProseCheck = async (context, since, steps = proseCheckSteps) => {
 };
 
 // src/audit/worthiness.ts
-import path54 from "node:path";
+import path58 from "node:path";
 var runWorthinessStep = ({ effects, machineryRoot }, verb, args) => effects.run("bash", [
-  path54.join(machineryRoot, ".gaia/scripts/worthiness-step.sh"),
+  path58.join(machineryRoot, ".gaia/scripts/worthiness-step.sh"),
   verb,
   ...args
 ]);
-var recordedFile = (runFolder) => path54.join(runFolder, "recorded-residuals.jsonl");
+var recordedFile = (runFolder) => path58.join(runFolder, "recorded-residuals.jsonl");
 var pruneReportSchema = external_exports.object({ unread: external_exports.array(external_exports.string()) });
 var unreadFiles = (stdout) => pruneReportSchema.safeParse(parseJson(stdout.trim())).data?.unread;
 var pruneRecordedTests = (context) => {
@@ -37110,9 +37512,9 @@ var routeOnce = (context) => {
 };
 var evaluate = async (context, elements) => {
   const toEvaluate = elements.filter(({ route }) => route === "evaluate");
-  const folder = path54.join(context.auditFolder, "worthiness");
-  const routeFile = path54.join(folder, "route.json");
-  const verdictFile = path54.join(folder, "verdicts.json");
+  const folder = path58.join(context.auditFolder, "worthiness");
+  const routeFile = path58.join(folder, "route.json");
+  const verdictFile = path58.join(folder, "verdicts.json");
   context.effects.mkdir(folder);
   context.effects.writeFile(routeFile, JSON.stringify(elements));
   const before = snapshotTree(context.effects, context.root, "no");
@@ -37232,7 +37634,7 @@ var flowSteps = {
 };
 
 // src/audit/parked-minors.ts
-import path55 from "node:path";
+import path59 from "node:path";
 var isOnCode = (finding) => finding.id !== void 0 && finding.file !== PR_BODY_FILE;
 var isCarriedMinor = (finding) => isOnCode(finding) && !isCriticalOrMajor(finding) && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
 var REFIXED = ["open", "polish", "recorded"];
@@ -37240,7 +37642,7 @@ var recordAtHead = (context) => {
   const parsed = auditRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(
-        path55.join(
+        path59.join(
           recordDirectory(context.mainRoot),
           `record-${context.preAuditHead}.json`
         )
@@ -37855,8 +38257,8 @@ var runFlow = async (context, steps = flowSteps) => {
 };
 
 // src/schemas/finding-class.ts
-import { existsSync as existsSync4, readFileSync as readFileSync7 } from "node:fs";
-import path56 from "node:path";
+import { existsSync as existsSync4, readFileSync as readFileSync9 } from "node:fs";
+import path60 from "node:path";
 var FINDING_CLASS_PREFIXES = [
   "react-doctor",
   "axe",
@@ -37989,13 +38391,13 @@ var reportMalformed = (message) => {
   return { malformed: true, vocabulary: EMPTY_FINDING_CLASS_VOCABULARY };
 };
 var readProjectFindingClassesChecked = (repoRoot) => {
-  const filePath = path56.join(repoRoot, ".gaia", "finding-classes.json");
+  const filePath = path60.join(repoRoot, ".gaia", "finding-classes.json");
   if (!existsSync4(filePath)) {
     return { malformed: false, vocabulary: EMPTY_FINDING_CLASS_VOCABULARY };
   }
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync7(filePath, "utf8"));
+    parsed = JSON.parse(readFileSync9(filePath, "utf8"));
   } catch (error62) {
     return reportMalformed(
       `${filePath}: ${error62 instanceof Error ? error62.message : String(error62)}`
@@ -38170,10 +38572,10 @@ var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
 };
 
 // src/audit/brief.ts
-import path59 from "node:path";
+import path63 from "node:path";
 
 // src/audit/brief-sources.ts
-import path57 from "node:path";
+import path61 from "node:path";
 
 // src/audit/closing-issues.ts
 var WRITE_PERMISSIONS = /* @__PURE__ */ new Set(["admin", "write"]);
@@ -38268,11 +38670,11 @@ var captureRow = (row) => {
   return { kind: row.kind, text: lines2.join("\n"), ts: row.ts, userTexts };
 };
 var readCaptureRows = (effects, mainRoot, runFolder) => {
-  const sessionIds = (effects.readFile(path57.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
+  const sessionIds = (effects.readFile(path61.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
   const sessions = new Set(sessionIds);
   const rows = [];
   for (const sessionId of sessions) {
-    const file2 = path57.join(
+    const file2 = path61.join(
       mainRoot,
       ".gaia/local/captures",
       `${sessionId}.jsonl`
@@ -38317,7 +38719,7 @@ var readPullRequest = (effects, root, pr) => {
 };
 
 // src/audit/redact-secrets.ts
-import path58 from "node:path";
+import path62 from "node:path";
 var SECRET_HOOK_TIMEOUT_SECONDS = 30;
 var REDACTED = "[redacted: held a secret]";
 var UNCHECKED_REDACTED = "[redacted: not checked for a secret]";
@@ -38349,7 +38751,7 @@ var redactSecrets = async (effects, {
   onQuoteRedacted,
   root
 }, requirements) => {
-  const hook = path58.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
+  const hook = path62.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
   const state = { hasTimedOut: false };
   const check3 = async (content) => {
     if (state.hasTimedOut) return "unchecked";
@@ -38477,13 +38879,13 @@ var buildBrief = async (input2, call) => {
     sessions,
     usedPrDescription: context.description !== ""
   };
-  const briefFile = path59.join(auditFolder, "brief.md");
+  const briefFile = path63.join(auditFolder, "brief.md");
   const hasSource = kept.length > 0 || sources.issues.length > 0 || sources.usedPrDescription;
   let requirements = [];
   if (hasSource) {
-    const inputFile = path59.join(auditFolder, "distiller-input.md");
+    const inputFile = path63.join(auditFolder, "distiller-input.md");
     const template = effects.readFile(
-      path59.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
+      path63.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
     );
     if (template === void 0) {
       throw new Error("cannot read .gaia/audit/prompts/distiller.md");
@@ -38533,7 +38935,7 @@ var buildBrief = async (input2, call) => {
   }
   effects.writeFile(briefFile, renderBrief(requirements, rulings));
   const writeSection = (name, heading) => {
-    const file2 = path59.join(auditFolder, name);
+    const file2 = path63.join(auditFolder, name);
     const section = bodySection(context.description, heading);
     effects.writeFile(file2, section === "" ? "" : `${section}
 `);
@@ -38655,7 +39057,7 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
 };
 
 // src/audit/judge-minors.ts
-import path60 from "node:path";
+import path64 from "node:path";
 var PROMPT2 = "judge-minors";
 var REVIEW_PROMPT = ".gaia/audit/prompts/review.md";
 var HEAD_READ_TIMEOUT_SECONDS = 30;
@@ -38679,7 +39081,7 @@ var minorRulingsSchema = external_exports.object({
 var MINOR_RULINGS_SCHEMA = external_exports.toJSONSchema(minorRulingsSchema);
 var machineryLines = (context) => new Set(
   (context.effects.readFile(
-    path60.join(context.machineryRoot, REVIEW_PROMPT)
+    path64.join(context.machineryRoot, REVIEW_PROMPT)
   ) ?? "").split("\n").filter((line) => line.includes(THREAT_MODEL_PAGE))
 );
 var reviewPromptAtHead = (context) => {
@@ -38713,7 +39115,7 @@ var minorRefutation = (context, { evidence, reasoning }) => {
 var judgeMinors = async (context, findings) => {
   if (findings.length === 0) return [];
   if (context.effects.readFile(
-    path60.join(context.machineryRoot, ".gaia/audit/prompts", `${PROMPT2}.md`)
+    path64.join(context.machineryRoot, ".gaia/audit/prompts", `${PROMPT2}.md`)
   ) === void 0) {
     throw explainedPark(
       `the merge base has no ${PROMPT2} prompt, so no judge ruled on the Minors the fix round left unfixed`,
@@ -39091,7 +39493,7 @@ var auditFlow = async (session) => {
 };
 
 // src/audit/autonomy.ts
-import path61 from "node:path";
+import path65 from "node:path";
 var autonomyFacts = (context) => {
   const probe = context.effects.run(
     "bash",
@@ -39099,7 +39501,7 @@ var autonomyFacts = (context) => {
       "-c",
       '[ "$CLAUDE_CODE_ENTRYPOINT" = cli ] || printf "nonterminal "; . "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; exit 0',
       "autonomy",
-      path61.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
+      path65.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
       context.root
     ],
     { cwd: context.root }
@@ -39143,10 +39545,10 @@ var emptyBriefLine = (summary) => {
 };
 
 // src/audit/isolation.ts
-import path63 from "node:path";
+import path67 from "node:path";
 
 // src/audit/child-permissions.ts
-import path62 from "node:path";
+import path66 from "node:path";
 var DRIVER_OWNED_FILES = [
   "approved.md",
   "brief.md",
@@ -39169,7 +39571,7 @@ var DRIVER_OWNED_FILES = [
   "write-settings.json"
 ];
 var UNREADABLE_BY_CHILDREN = "calls/**";
-var permissionRule = (tool, auditFolder, file2) => `${tool}(/${path62.join(auditFolder, file2)})`;
+var permissionRule = (tool, auditFolder, file2) => `${tool}(/${path66.join(auditFolder, file2)})`;
 var denyPrivateReads = (auditFolder) => ({
   permissions: {
     deny: [permissionRule("Read", auditFolder, UNREADABLE_BY_CHILDREN)]
@@ -39245,7 +39647,7 @@ var localProviderSettings = (effects, mainRoot) => {
   ]);
   if (tracked2.exitCode === 0) return {};
   const local = parseSettings(
-    effects.readFile(path63.join(mainRoot, LOCAL_SETTINGS)),
+    effects.readFile(path67.join(mainRoot, LOCAL_SETTINGS)),
     `your ${LOCAL_SETTINGS}`
   );
   return {
@@ -39255,7 +39657,7 @@ var localProviderSettings = (effects, mainRoot) => {
 };
 var baseProjectSettings = (effects, { machineryRoot, mainRoot }) => {
   const committed = parseSettings(
-    effects.readFile(path63.join(machineryRoot, ".claude/settings.json")),
+    effects.readFile(path67.join(machineryRoot, ".claude/settings.json")),
     "the merge base's .claude/settings.json"
   );
   const local = localProviderSettings(effects, mainRoot);
@@ -39269,16 +39671,16 @@ var baseProjectSettings = (effects, { machineryRoot, mainRoot }) => {
     ...settings,
     hooks: rewriteHookCommands(
       settings.hooks,
-      path63.join(machineryRoot, ".claude/hooks")
+      path67.join(machineryRoot, ".claude/hooks")
     )
   };
 };
 var baseInstructions = (effects, machineryRoot) => {
-  const rootInstructions = path63.join(machineryRoot, "CLAUDE.md");
+  const rootInstructions = path67.join(machineryRoot, "CLAUDE.md");
   const listed = effects.run("find", [
     machineryRoot,
     "-path",
-    path63.join(machineryRoot, ".gaia"),
+    path67.join(machineryRoot, ".gaia"),
     "-prune",
     "-o",
     "-type",
@@ -39296,7 +39698,7 @@ var baseInstructions = (effects, machineryRoot) => {
   return [rootInstructions, ...others].map((file2) => ({ file: file2, text: effects.readFile(file2) })).filter(
     (entry) => entry.text !== void 0
   ).map(
-    ({ file: file2, text }) => `# ${path63.relative(machineryRoot, file2)}
+    ({ file: file2, text }) => `# ${path67.relative(machineryRoot, file2)}
 
 ${text.trim()}
 `
@@ -39305,8 +39707,8 @@ ${text.trim()}
 var removeChildSettings = (effects, auditFolder) => {
   effects.run("rm", [
     "-f",
-    path63.join(auditFolder, "write-settings.json"),
-    path63.join(auditFolder, "read-only-settings.json")
+    path67.join(auditFolder, "write-settings.json"),
+    path67.join(auditFolder, "read-only-settings.json")
   ]);
 };
 var writeChildIsolation = (effects, {
@@ -39314,7 +39716,7 @@ var writeChildIsolation = (effects, {
   machineryRoot,
   mainRoot
 }) => {
-  const writeSettingsFile = path63.join(auditFolder, "write-settings.json");
+  const writeSettingsFile = path67.join(auditFolder, "write-settings.json");
   const instructions = baseInstructions(effects, machineryRoot);
   effects.writeFile(
     writeSettingsFile,
@@ -39330,7 +39732,7 @@ var writeChildIsolation = (effects, {
     OWNER_ONLY
   );
   if (instructions === "") return { writeSettingsFile };
-  const instructionsFile = path63.join(auditFolder, "instructions.md");
+  const instructionsFile = path67.join(auditFolder, "instructions.md");
   effects.writeFile(instructionsFile, instructions);
   return { instructionsFile, writeSettingsFile };
 };
@@ -39345,16 +39747,16 @@ var writeReadOnlySettings = (effects, {
   mainRoot,
   root
 }) => {
-  const library = path63.join(
+  const library = path67.join(
     machineryRoot,
     ".gaia/scripts/audit-code-review-child.sh"
   );
-  const guard2 = path63.join(
+  const guard2 = path67.join(
     machineryRoot,
     ".gaia/scripts/audit-code-review-guard.sh"
   );
-  const attempt = path63.join(auditFolder, "read-only-attempt");
-  const settingsFile = path63.join(auditFolder, "read-only-settings.json");
+  const attempt = path67.join(auditFolder, "read-only-attempt");
+  const settingsFile = path67.join(auditFolder, "read-only-settings.json");
   effects.mkdir(attempt);
   const printed = effects.run("bash", [
     "-c",
@@ -39392,7 +39794,7 @@ var writeReadOnlySettings = (effects, {
 };
 
 // src/audit/price-calls.ts
-import path64 from "node:path";
+import path68 from "node:path";
 var PRICING_TIMEOUT_SECONDS = 60;
 var pricedRowsSchema = external_exports.array(
   external_exports.object({ dollars: external_exports.number(), unpriced: external_exports.array(external_exports.string()) })
@@ -39426,7 +39828,7 @@ var priceCalls = (context, calls, date5) => {
       "-c",
       '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | {dollars, unpriced}]"',
       "price-calls",
-      path64.join(machineryRoot, ".gaia/scripts/token-pricing-lib.sh"),
+      path68.join(machineryRoot, ".gaia/scripts/token-pricing-lib.sh"),
       mainRoot
     ],
     input: JSON.stringify(rows)
@@ -39541,13 +39943,13 @@ var createProgress = (context) => {
 };
 
 // src/audit/publish.ts
-import path71 from "node:path";
+import path75 from "node:path";
 
 // src/audit/build-cost.ts
-import path67 from "node:path";
+import path71 from "node:path";
 
 // src/audit/comment.ts
-import path66 from "node:path";
+import path70 from "node:path";
 
 // src/residue/key.ts
 var KEY_PATTERN = /<!-- gaia-debt-key: (v1 class=[^ ]+ path=[^>]+ line=\d+) -->/;
@@ -40305,7 +40707,7 @@ var deferralField = ({ deferral, outcome }) => outcome === "deferred" && deferra
 var loopFindingFields = (finding) => ` authored=${finding.isAuthored === true ? "yes" : "no"}`;
 
 // src/audit/comment-left.ts
-import path65 from "node:path";
+import path69 from "node:path";
 
 // src/audit/accept-defects.ts
 var isSameContent = (one, other) => one.file === other.file && one.summary === other.summary && (one.file !== "" || one.id === other.id);
@@ -40382,7 +40784,7 @@ var isWithheld = (summary, defect) => {
   const { files, isEveryFile } = runSecuritySet(summary.findings);
   const { file: file2, summary: words2 } = defect.accept.finding;
   return isEveryFile || files.has(comparableFile(file2)) || [...files].some(
-    (securityFile) => path65.posix.normalize(file2).includes(securityFile)
+    (securityFile) => path69.posix.normalize(file2).includes(securityFile)
   ) || securityFindingsOn(summary, defect).length > 0 || [
     words2,
     ...findingsOn(defect, summary.findings).map((finding) => finding.summary)
@@ -40730,7 +41132,7 @@ var SCRUB_SCAN_TIMEOUT_SECONDS = 60;
 var scanMachineLocal = (context, text) => runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
   argv: [
     "bash",
-    path66.join(
+    path70.join(
       context.machineryRoot,
       ".gaia/scripts/machine-local-ref-lib.sh"
     ),
@@ -40871,7 +41273,7 @@ var headBranchUsage = (context, readUsage) => {
 };
 var replaceBuildCost = (context, calls) => {
   const { auditFolder, effects, machineryRoot, pr } = context;
-  const excluded = path67.join(auditFolder, "child-sessions.txt");
+  const excluded = path71.join(auditFolder, "child-sessions.txt");
   effects.writeFile(
     excluded,
     calls.map((call) => call.sessionId).filter((id) => id !== "").map((id) => `${id}
@@ -40880,7 +41282,7 @@ var replaceBuildCost = (context, calls) => {
   const readUsage = (branchArguments, format = "--line") => runBounded(context, USAGE_TIMEOUT_SECONDS, {
     argv: [
       "bash",
-      path67.join(machineryRoot, ".gaia/scripts/usage.sh"),
+      path71.join(machineryRoot, ".gaia/scripts/usage.sh"),
       "pr",
       String(pr),
       ...branchArguments,
@@ -40917,7 +41319,7 @@ ${BUILD_COST_END}`;
       ".body"
     ])
   );
-  const bodyFile = path67.join(auditFolder, "pr-body.md");
+  const bodyFile = path71.join(auditFolder, "pr-body.md");
   effects.writeFile(
     bodyFile,
     withBuildCost(view.stdout.replace(/\n$/, ""), block3)
@@ -41001,7 +41403,7 @@ var movedHeadFields = (moved, statusReasonLimit) => ({
 });
 
 // src/audit/publish-comments.ts
-import path68 from "node:path";
+import path72 from "node:path";
 var COMMENT_LOOKUP_TIMEOUT_SECONDS = 180;
 var repositoryView = (context) => {
   const view = succeeded(
@@ -41071,7 +41473,7 @@ ${EARLIER_QUESTION_HEADLINE}`
 };
 var upsertSummaryComment = (context, repository, body) => {
   const { auditFolder, effects, pr, root } = context;
-  const bodyFile = path68.join(auditFolder, "pr-comment.md");
+  const bodyFile = path72.join(auditFolder, "pr-comment.md");
   const login = accountLogin(context);
   const found = login === void 0 ? void 0 : succeeded(
     "looking up the summary comment",
@@ -41103,10 +41505,10 @@ var upsertSummaryComment = (context, repository, body) => {
 };
 
 // src/audit/publish-status.ts
-import path70 from "node:path";
+import path74 from "node:path";
 
 // src/audit/park-comment-arguments.ts
-import path69 from "node:path";
+import path73 from "node:path";
 var parkCommentArguments = (context, parkScript, park3) => {
   const { auditFolder, effects, pr } = context;
   const unrendered = { flags: ["--no-comment"], isParkCommentRendered: false };
@@ -41114,7 +41516,7 @@ var parkCommentArguments = (context, parkScript, park3) => {
     return { flags: [], isParkCommentRendered: false };
   }
   if (!park3.isUnattended) return unrendered;
-  const bodyFile = path69.join(auditFolder, "park-comment.md");
+  const bodyFile = path73.join(auditFolder, "park-comment.md");
   const { isWithheld: isWithheld2, text: body } = scrubForGitHubChecked(
     context,
     renderParkComment(
@@ -41160,14 +41562,14 @@ var statusDescription = ({
 var postStatusAndHandOff = (context, target, summary) => {
   const { moved, postSummary, repository, statusHead, stopping } = target;
   const { effects, machineryRoot, pr, root } = context;
-  const gaiaVersion = (effects.readFile(path70.join(root, ".gaia/VERSION")) ?? "").trim();
+  const gaiaVersion = (effects.readFile(path74.join(root, ".gaia/VERSION")) ?? "").trim();
   const reason = scrubForGitHub(context, summary.reason);
   const fields = moved && movedHeadFields(
     { ...moved, runReason: scrubForGitHub(context, moved.runReason) },
     STATUS_DESCRIPTION_LIMIT - PARKED_PREFIX.length
   );
   const detail = summary.verdict === "parked" ? checkedParkDetail(context, fields?.parkReason ?? reason) : "";
-  const parkScript = path70.join(machineryRoot, ".gaia/scripts/autonomy-park.sh");
+  const parkScript = path74.join(machineryRoot, ".gaia/scripts/autonomy-park.sh");
   const comment = summary.verdict === "parked" ? parkCommentArguments(context, parkScript, {
     head: summary.head,
     isAcceptUnavailable: summary.isAcceptUnavailable,
@@ -41291,7 +41693,7 @@ var rowLinks = (context, { head, prHead, repository }) => {
 var writeRecord = (effects, mainRoot, record2) => {
   const valid = auditRecordSchema.parse(record2);
   const directory = recordDirectory(mainRoot);
-  const file2 = path71.join(directory, `record-${valid.head}.json`);
+  const file2 = path75.join(directory, `record-${valid.head}.json`);
   effects.mkdir(directory);
   effects.writeFile(file2, `${JSON.stringify(valid, null, 2)}
 `);
@@ -41729,10 +42131,10 @@ var auditInRoot = async (effects, {
 };
 
 // src/audit/gate-paths.ts
-import { readFileSync as readFileSync8 } from "node:fs";
+import { readFileSync as readFileSync10 } from "node:fs";
 var GATE_PATHS_EXIT = { error: 2, match: 0, noMatch: 40 };
 var realIo = {
-  readStdin: () => readFileSync8(0, "utf8"),
+  readStdin: () => readFileSync10(0, "utf8"),
   write: (text) => {
     process.stdout.write(text);
   }
@@ -41765,7 +42167,7 @@ var runGatePaths = (args, io = realIo) => {
 };
 
 // src/audit/preflight.ts
-import path72 from "node:path";
+import path76 from "node:path";
 var pullRequestSchema2 = external_exports.object({
   baseRefName: external_exports.string(),
   headRefOid: external_exports.string(),
@@ -41783,7 +42185,7 @@ var isSameRepository = (effects, { machineryRoot, root }, pr) => effects.run(
     "-c",
     '. "$1" && gaia_pr_is_cross_repository "$2"',
     "cross-repo",
-    path72.join(machineryRoot, ".claude/hooks/lib/cross-repo-refusal.sh"),
+    path76.join(machineryRoot, ".claude/hooks/lib/cross-repo-refusal.sh"),
     String(pr)
   ],
   { cwd: root }
@@ -41793,7 +42195,7 @@ var normalizedBranch = (effects, mainRoot, branch) => {
     "-c",
     '. "$1" && gaia_branch_normalize "$2"',
     "branch-normalize",
-    path72.join(mainRoot, ".gaia/scripts/branch-name-lib.sh"),
+    path76.join(mainRoot, ".gaia/scripts/branch-name-lib.sh"),
     branch
   ]).stdout.trim();
   return key.startsWith("/") || key.split("/").includes("..") ? "" : key;
@@ -41875,8 +42277,8 @@ var checkPreflight = (effects, options) => {
   }
   const branchKey = normalizedBranch(effects, mainRoot, branch);
   if (branchKey === "") return refuse(`cannot normalize branch ${branch}`);
-  const runFolder = path72.join(mainRoot, ".gaia/local/runs", branchKey);
-  const auditFolder = path72.join(
+  const runFolder = path76.join(mainRoot, ".gaia/local/runs", branchKey);
+  const auditFolder = path76.join(
     runFolder,
     "audit",
     effects.now().toISOString().replaceAll(":", "-")
@@ -41935,7 +42337,7 @@ var runAudit = async (effects, options, flow) => {
   });
   const temporaryRoot = mktempDirectory(
     effects,
-    path73.join(tmpdir(), "gaia-audit.XXXXXXXX")
+    path77.join(tmpdir(), "gaia-audit.XXXXXXXX")
   );
   if (temporaryRoot === void 0) {
     process.stderr.write("gaia audit: refused: could not make a temp root\n");
@@ -41981,7 +42383,7 @@ var realPathOrEmpty = (file2) => {
     return "";
   }
 };
-var run2 = async (args) => {
+var run3 = async (args) => {
   if (args[0] === "gate-paths") return runGatePaths(args.slice(1));
   const parsed = parseAuditArguments(args, process.cwd());
   if (!parsed.ok) {
@@ -42006,10 +42408,10 @@ var run2 = async (args) => {
     {
       ...parsed.value,
       driver: realPathOrEmpty(fileURLToPath(import.meta.url)),
-      mainDriver: realPathOrEmpty(path73.join(mainRoot, ".gaia/cli/gaia")),
+      mainDriver: realPathOrEmpty(path77.join(mainRoot, ".gaia/cli/gaia")),
       mainRoot,
-      recordedDriver: path73.join(
-        realPathOrEmpty(path73.join(mainRoot, ".gaia/cli")),
+      recordedDriver: path77.join(
+        realPathOrEmpty(path77.join(mainRoot, ".gaia/cli")),
         "gaia"
       ),
       root
@@ -42019,9 +42421,9 @@ var run2 = async (args) => {
 };
 
 // src/schemas/decline-ledger.ts
-import { existsSync as existsSync5, readFileSync as readFileSync9 } from "node:fs";
-import path74 from "node:path";
-var declineLedgerPath = (repoRoot) => path74.join(repoRoot, ".gaia", "local", "codify", "declines.json");
+import { existsSync as existsSync5, readFileSync as readFileSync11 } from "node:fs";
+import path78 from "node:path";
+var declineLedgerPath = (repoRoot) => path78.join(repoRoot, ".gaia", "local", "codify", "declines.json");
 var DeclineEntrySchema = external_exports.object({
   declined_at: external_exports.iso.datetime(),
   declined_at_audited_pr_count: external_exports.number().int().nonnegative(),
@@ -42039,7 +42441,7 @@ var readDeclineLedger = (repoRoot) => {
   if (!existsSync5(filePath)) return { status: "missing" };
   let raw;
   try {
-    raw = readFileSync9(filePath, "utf8");
+    raw = readFileSync11(filePath, "utf8");
   } catch (error62) {
     return {
       error: `${filePath}: ${error62 instanceof Error ? error62.message : String(error62)}`,
@@ -42067,8 +42469,8 @@ var readDeclineLedger = (repoRoot) => {
 
 // src/codify/decline-store.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
-import { mkdirSync as mkdirSync3, readdirSync, readFileSync as readFileSync10, writeFileSync as writeFileSync3 } from "node:fs";
-import path75 from "node:path";
+import { mkdirSync as mkdirSync3, readdirSync as readdirSync2, readFileSync as readFileSync12, writeFileSync as writeFileSync3 } from "node:fs";
+import path79 from "node:path";
 
 // src/schemas/decline-file.ts
 var DECLINE_STORE_RELATIVE_PATH = ".gaia/codify-declines";
@@ -42107,12 +42509,12 @@ var isMaterialRise = ({
 var DAY_MS = 864e5;
 var CLOCK_SKEW_TOLERANCE_MS = DAY_MS;
 var MAX_CLASS_SLUG_LENGTH = 80;
-var storeFolder = (repoRoot) => path75.join(repoRoot, ...DECLINE_STORE_RELATIVE_PATH.split("/"));
+var storeFolder = (repoRoot) => path79.join(repoRoot, ...DECLINE_STORE_RELATIVE_PATH.split("/"));
 var describeError = (error62) => error62 instanceof Error ? error62.message : String(error62);
 var parseDeclineFile = (absolutePath, relativePath) => {
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync10(absolutePath, "utf8"));
+    parsed = JSON.parse(readFileSync12(absolutePath, "utf8"));
   } catch (error62) {
     return {
       ok: false,
@@ -42140,7 +42542,7 @@ var readDeclineStore = (repoRoot) => {
   const folder = storeFolder(repoRoot);
   let names;
   try {
-    names = readdirSync(folder).filter((name) => name.endsWith(".json")).toSorted(byName);
+    names = readdirSync2(folder).filter((name) => name.endsWith(".json")).toSorted(byName);
   } catch (error62) {
     if (error62.code === "ENOENT") {
       return { files: [], skipped: [] };
@@ -42158,7 +42560,7 @@ var readDeclineStore = (repoRoot) => {
   const result = { files: [], skipped: [] };
   for (const name of names) {
     const relativePath = `${DECLINE_STORE_RELATIVE_PATH}/${name}`;
-    const parsed = parseDeclineFile(path75.join(folder, name), relativePath);
+    const parsed = parseDeclineFile(path79.join(folder, name), relativePath);
     if (parsed.ok) {
       result.files.push({ entry: parsed.entry, relativePath });
     } else {
@@ -42214,7 +42616,7 @@ var writeDeclineFile = ({
     tally_schema_version: TALLY_SCHEMA_VERSION
   };
   mkdirSync3(folder, { recursive: true });
-  writeFileSync3(path75.join(folder, name), `${JSON.stringify(body, null, 2)}
+  writeFileSync3(path79.join(folder, name), `${JSON.stringify(body, null, 2)}
 `, {
     flag: "wx"
   });
@@ -42246,13 +42648,13 @@ var lapsedDeclinePaths = ({
 }) => readDeclineStore(repoRoot).files.filter((file2) => isLapsed(file2.entry.declined_at, now, windowDays)).map((file2) => file2.relativePath).toSorted(byName);
 
 // src/codify/snapshot.ts
-import { readFileSync as readFileSync13 } from "node:fs";
-import path78 from "node:path";
+import { readFileSync as readFileSync15 } from "node:fs";
+import path82 from "node:path";
 
 // src/schemas/review-snapshot.ts
-import { existsSync as existsSync6, mkdirSync as mkdirSync4, readFileSync as readFileSync11 } from "node:fs";
-import path76 from "node:path";
-var reviewSnapshotPath = (repoRoot) => path76.join(repoRoot, ".gaia", "local", "codify", "reviewed.json");
+import { existsSync as existsSync6, mkdirSync as mkdirSync4, readFileSync as readFileSync13 } from "node:fs";
+import path80 from "node:path";
+var reviewSnapshotPath = (repoRoot) => path80.join(repoRoot, ".gaia", "local", "codify", "reviewed.json");
 var ClassSummarySchema = external_exports.object({
   distinct_pr_count: external_exports.number().int().min(1),
   share: external_exports.number().min(0).max(1)
@@ -42271,7 +42673,7 @@ var readReviewSnapshot = (repoRoot) => {
   if (!existsSync6(filePath)) return { status: "missing" };
   let raw;
   try {
-    raw = readFileSync11(filePath, "utf8");
+    raw = readFileSync13(filePath, "utf8");
   } catch (error62) {
     return {
       error: `${filePath}: ${error62 instanceof Error ? error62.message : String(error62)}`,
@@ -42298,7 +42700,7 @@ var readReviewSnapshot = (repoRoot) => {
 };
 var writeReviewSnapshot = (repoRoot, snapshot) => {
   const target = reviewSnapshotPath(repoRoot);
-  mkdirSync4(path76.dirname(target), { mode: 493, recursive: true });
+  mkdirSync4(path80.dirname(target), { mode: 493, recursive: true });
   const serialized = `${JSON.stringify(snapshot, null, 2)}
 `;
   atomicWriteFileSync(target, serialized);
@@ -42343,11 +42745,11 @@ var snapshotFromTally = (tally, now) => {
 import {
   existsSync as existsSync7,
   mkdirSync as mkdirSync5,
-  readdirSync as readdirSync2,
-  readFileSync as readFileSync12,
+  readdirSync as readdirSync3,
+  readFileSync as readFileSync14,
   renameSync as renameSync2
 } from "node:fs";
-import path77 from "node:path";
+import path81 from "node:path";
 var EARLIER_DIRECTORY = "harden";
 var CURRENT_DIRECTORY = "codify";
 var LEDGER_FILE = "declines.json";
@@ -42362,30 +42764,30 @@ var isMainCheckout = (cwd) => {
 };
 var isVersionOneLedger = (ledgerPath) => {
   try {
-    const parsed = JSON.parse(readFileSync12(ledgerPath, "utf8"));
+    const parsed = JSON.parse(readFileSync14(ledgerPath, "utf8"));
     return typeof parsed === "object" && parsed !== null && "version" in parsed && parsed.version === 1;
   } catch {
     return false;
   }
 };
 var relocateCodifyState = (repoRoot, cwd = process.cwd()) => {
-  const localDirectory = path77.join(repoRoot, ".gaia", "local");
-  const earlierPath = path77.join(localDirectory, EARLIER_DIRECTORY);
-  const currentPath = path77.join(localDirectory, CURRENT_DIRECTORY);
+  const localDirectory = path81.join(repoRoot, ".gaia", "local");
+  const earlierPath = path81.join(localDirectory, EARLIER_DIRECTORY);
+  const currentPath = path81.join(localDirectory, CURRENT_DIRECTORY);
   if (existsSync7(currentPath)) return "kept-new";
   if (!existsSync7(earlierPath)) return "none";
   if (!isMainCheckout(cwd)) return "skipped-not-main-checkout";
   try {
-    if (!isVersionOneLedger(path77.join(earlierPath, LEDGER_FILE))) {
+    if (!isVersionOneLedger(path81.join(earlierPath, LEDGER_FILE))) {
       renameSync2(earlierPath, currentPath);
       return "moved";
     }
     mkdirSync5(currentPath);
-    for (const entry of readdirSync2(earlierPath)) {
+    for (const entry of readdirSync3(earlierPath)) {
       if (entry !== LEDGER_FILE) {
         renameSync2(
-          path77.join(earlierPath, entry),
-          path77.join(currentPath, entry)
+          path81.join(earlierPath, entry),
+          path81.join(currentPath, entry)
         );
       }
     }
@@ -42409,13 +42811,13 @@ var resolveCodifyRoot = (cwd) => {
 };
 
 // src/codify/snapshot.ts
-var HELP_TEXT = `Usage: gaia codify-ledger snapshot record [args]
+var HELP_TEXT2 = `Usage: gaia codify-ledger snapshot record [args]
 
   record --tally-file <path>
     Build a review snapshot from a saved codify-tally JSON file and write it,
     overwriting any existing snapshot unconditionally.
 `;
-var HELP_TOKENS = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS2 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var resolveRoot = (options, subcommand) => {
   try {
     return resolveCodifyRoot(options.cwd ?? process.cwd());
@@ -42454,7 +42856,7 @@ var handleRecord = (argv, options) => {
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
-  const tallyPath = path78.resolve(
+  const tallyPath = path82.resolve(
     options.cwd ?? process.cwd(),
     parsed.value.tallyFile
   );
@@ -42462,7 +42864,7 @@ var handleRecord = (argv, options) => {
   if (repoRoot === null) return EXIT_CODES.STORAGE_INACCESSIBLE;
   let raw;
   try {
-    raw = readFileSync13(tallyPath, "utf8");
+    raw = readFileSync15(tallyPath, "utf8");
   } catch (error62) {
     structuredError({
       code: "tally_file_unreadable",
@@ -42505,8 +42907,8 @@ var handleRecord = (argv, options) => {
 };
 var runSnapshot = (argv, options = {}) => {
   const [sub, ...rest] = argv;
-  if (sub === void 0 || HELP_TOKENS.has(sub)) {
-    process.stdout.write(HELP_TEXT);
+  if (sub === void 0 || HELP_TOKENS2.has(sub)) {
+    process.stdout.write(HELP_TEXT2);
     return sub === void 0 ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
   }
   if (sub === "record") return handleRecord(rest, options);
@@ -42522,7 +42924,7 @@ var runSnapshot = (argv, options = {}) => {
 var WINDOW_DAYS = 90;
 
 // src/codify/ledger.ts
-var HELP_TEXT2 = `Usage: gaia codify-ledger <subcommand> [args]
+var HELP_TEXT3 = `Usage: gaia codify-ledger <subcommand> [args]
 
   list
     Print the committed declines and the legacy per-clone ledger as one JSON
@@ -42542,7 +42944,7 @@ var HELP_TEXT2 = `Usage: gaia codify-ledger <subcommand> [args]
     Dispatches to the review-snapshot verb. See
     \`gaia codify-ledger snapshot --help\`.
 `;
-var HELP_TOKENS2 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS3 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var parseCountFlag = (value) => {
   if (value === void 0) return void 0;
   const parsed = Number.parseInt(value, 10);
@@ -42702,10 +43104,10 @@ var handleLapsed = (argv, options) => {
 `);
   return EXIT_CODES.OK;
 };
-var run3 = (argv, options = {}) => {
+var run4 = (argv, options = {}) => {
   const [sub, ...rest] = argv;
-  if (sub === void 0 || HELP_TOKENS2.has(sub)) {
-    process.stdout.write(HELP_TEXT2);
+  if (sub === void 0 || HELP_TOKENS3.has(sub)) {
+    process.stdout.write(HELP_TEXT3);
     return sub === void 0 ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
   }
   if (sub === "list") return handleList(rest, options);
@@ -42721,7 +43123,7 @@ var run3 = (argv, options = {}) => {
 };
 
 // src/codify/tally.ts
-import path81 from "node:path";
+import path85 from "node:path";
 
 // src/codify/compute-tally-aggregate.ts
 var SEVERITY_RANK = {
@@ -42908,8 +43310,8 @@ var computeTally = ({
 };
 
 // src/codify/covered-classes.ts
-import { readdirSync as readdirSync3, readFileSync as readFileSync14 } from "node:fs";
-import path79 from "node:path";
+import { readdirSync as readdirSync4, readFileSync as readFileSync16 } from "node:fs";
+import path83 from "node:path";
 
 // src/codify/marker.ts
 var MARKER_PREFIX = "gaia-harden: promoted from recurring finding_class";
@@ -42917,7 +43319,7 @@ var MARKER_PREFIX = "gaia-harden: promoted from recurring finding_class";
 // src/codify/covered-classes.ts
 var tryReadFile = (filePath) => {
   try {
-    return readFileSync14(filePath, "utf8");
+    return readFileSync16(filePath, "utf8");
   } catch {
     return null;
   }
@@ -42930,12 +43332,12 @@ var coveredClassesFromRules = (rulesDir) => {
   const covered = /* @__PURE__ */ new Set();
   let entries;
   try {
-    entries = readdirSync3(rulesDir).filter((name) => name.endsWith(".md"));
+    entries = readdirSync4(rulesDir).filter((name) => name.endsWith(".md"));
   } catch {
     return covered;
   }
   for (const name of entries) {
-    const body = tryReadFile(path79.join(rulesDir, name));
+    const body = tryReadFile(path83.join(rulesDir, name));
     if (body !== null) {
       for (const match of body.matchAll(MARKER_RE)) {
         const [, findingClass2] = match;
@@ -43143,8 +43545,8 @@ var readCommentRevisions = (cwd, ids) => {
 };
 
 // src/update/crossing-shared.ts
-import { existsSync as existsSync8, lstatSync, readFileSync as readFileSync15, realpathSync as realpathSync5 } from "node:fs";
-import path80 from "node:path";
+import { existsSync as existsSync8, lstatSync as lstatSync2, readFileSync as readFileSync17, realpathSync as realpathSync5 } from "node:fs";
+import path84 from "node:path";
 var LEGACY_PACKAGE_ROOT = "frontend";
 var LEGACY_PACKAGE_NAME = "frontend";
 var NEW_PACKAGE_NAME = "web";
@@ -43153,7 +43555,7 @@ var PACKAGES_DIRECTORY = "packages";
 var NEW_PACKAGE_ROOT = `${APPS_DIRECTORY}/${NEW_PACKAGE_NAME}`;
 var LEGACY_PREFIX = `${LEGACY_PACKAGE_ROOT}/`;
 var NEW_PREFIX = `${NEW_PACKAGE_ROOT}/`;
-var REGISTRY_FILE = ".gaia/packages.json";
+var REGISTRY_FILE2 = ".gaia/packages.json";
 var MANIFEST_FILE = ".gaia/manifest.json";
 var DECISIONS_FILE = ".gaia/update-decisions.json";
 var UPDATE_CACHE = ".gaia/local/cache/shared/update-gaia";
@@ -43183,21 +43585,21 @@ var topLevelOf = (directory) => {
 };
 var isDirectory = (target) => {
   try {
-    return lstatSync(target).isDirectory();
+    return lstatSync2(target).isDirectory();
   } catch {
     return false;
   }
 };
 var isSymlink = (target) => {
   try {
-    return lstatSync(target).isSymbolicLink();
+    return lstatSync2(target).isSymbolicLink();
   } catch {
     return false;
   }
 };
-var readTextIfPresent = (file2) => existsSync8(file2) ? readFileSync15(file2, "utf8") : void 0;
+var readTextIfPresent = (file2) => existsSync8(file2) ? readFileSync17(file2, "utf8") : void 0;
 var readRegistry2 = (root) => {
-  const text = readTextIfPresent(path80.join(root, REGISTRY_FILE));
+  const text = readTextIfPresent(path84.join(root, REGISTRY_FILE2));
   if (text === void 0) {
     return [{ name: LEGACY_PACKAGE_NAME, path: LEGACY_PACKAGE_ROOT }];
   }
@@ -43564,7 +43966,7 @@ var evaluateTriggers = ({
 };
 
 // src/codify/tally.ts
-var HELP_TEXT3 = `Usage: gaia codify-tally
+var HELP_TEXT4 = `Usage: gaia codify-tally
 
   Tallies recurring Code Audit Team findings across the rolling 90-day
   merged-PR window and prints the candidate list as JSON. A class is a
@@ -43586,7 +43988,7 @@ var HELP_TEXT3 = `Usage: gaia codify-tally
   with a window_truncated error on stderr, since reading part of it as the
   whole would undercount every class.
 `;
-var HELP_TOKENS3 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS4 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var openDeclineSources = (cwd, now) => {
   let repoRoot;
   try {
@@ -43600,10 +44002,10 @@ var openDeclineSources = (cwd, now) => {
   }
   return sources;
 };
-var run4 = (argv, options = {}) => {
+var run5 = (argv, options = {}) => {
   const [firstArgument] = argv;
-  if (firstArgument !== void 0 && HELP_TOKENS3.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT3);
+  if (firstArgument !== void 0 && HELP_TOKENS4.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT4);
     return EXIT_CODES.OK;
   }
   const cwd = options.cwd ?? process.cwd();
@@ -43615,7 +44017,7 @@ var run4 = (argv, options = {}) => {
   const now = (options.now ?? (() => /* @__PURE__ */ new Date()))();
   const declines = options.declines ?? openDeclineSources(cwd, now);
   const { ghOk, prs } = fetchWindowPrs(cwd, now);
-  const covered = coveredClassesFromRules(path81.join(root, ".claude", "rules"));
+  const covered = coveredClassesFromRules(path85.join(root, ".claude", "rules"));
   const { vocabulary } = readProjectFindingClassesChecked(root);
   const tallyResult = computeTally({
     coveredClass: (findingClass2) => covered.has(findingClass2),
@@ -43666,24 +44068,24 @@ import { lstatSync as lstatSync4, mkdirSync as mkdirSync6, readFileSync as readF
 import path96 from "node:path";
 
 // src/fitness/apply-target.ts
-import { lstatSync as lstatSync2, readdirSync as readdirSync4, readFileSync as readFileSync16, realpathSync as realpathSync6 } from "node:fs";
-import path82 from "node:path";
+import { lstatSync as lstatSync3, readdirSync as readdirSync5, readFileSync as readFileSync18, realpathSync as realpathSync6 } from "node:fs";
+import path86 from "node:path";
 var VENDOR_PIN_DIRECTORY = ".gaia/vendor";
 var normalizeTarget = (target) => {
-  if (target === "" || target.includes("\\") || path82.isAbsolute(target)) {
+  if (target === "" || target.includes("\\") || path86.isAbsolute(target)) {
     return void 0;
   }
-  const normalized = path82.posix.normalize(target);
-  if (normalized === "." || normalized === ".." || normalized.startsWith("../") || path82.posix.isAbsolute(normalized)) {
+  const normalized = path86.posix.normalize(target);
+  if (normalized === "." || normalized === ".." || normalized.startsWith("../") || path86.posix.isAbsolute(normalized)) {
     return void 0;
   }
   return normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
 };
 var vendorTargets = (root) => {
-  const directory = path82.join(root, VENDOR_PIN_DIRECTORY);
+  const directory = path86.join(root, VENDOR_PIN_DIRECTORY);
   let names;
   try {
-    names = readdirSync4(directory).filter((name) => name.endsWith(".json"));
+    names = readdirSync5(directory).filter((name) => name.endsWith(".json"));
   } catch {
     return [];
   }
@@ -43691,7 +44093,7 @@ var vendorTargets = (root) => {
   for (const name of names) {
     try {
       const parsed = JSON.parse(
-        readFileSync16(path82.join(directory, name), "utf8")
+        readFileSync18(path86.join(directory, name), "utf8")
       );
       const value = parsed !== null && typeof parsed === "object" ? parsed.target : void 0;
       const normalized = typeof value === "string" ? normalizeTarget(value) : void 0;
@@ -43708,7 +44110,7 @@ var findSymlinkProblem = (root, target) => {
     if (!isInsideRoot(realRoot, resolved)) {
       return "target passes through a symlink that leaves the project root";
     }
-    const relative = path82.relative(realRoot, resolved).split(path82.sep).join("/");
+    const relative = path86.relative(realRoot, resolved).split(path86.sep).join("/");
     return vendored.some(
       (tree) => relative === tree || relative.startsWith(`${tree}/`)
     ) ? "target resolves into a vendored tree" : void 0;
@@ -43717,10 +44119,10 @@ var findSymlinkProblem = (root, target) => {
   let finalLink;
   for (const part2 of target.split("/")) {
     finalLink = void 0;
-    current = path82.join(current, part2);
+    current = path86.join(current, part2);
     let isLink;
     try {
-      isLink = lstatSync2(current).isSymbolicLink();
+      isLink = lstatSync3(current).isSymbolicLink();
     } catch {
       return void 0;
     }
@@ -43740,15 +44142,15 @@ var findSymlinkProblem = (root, target) => {
   if (finalProblem !== void 0 || finalLink === void 0) {
     return finalProblem;
   }
-  return `target is a symlink to ${path82.relative(realRoot, finalLink).split(path82.sep).join("/")}; fix that file instead`;
+  return `target is a symlink to ${path86.relative(realRoot, finalLink).split(path86.sep).join("/")}; fix that file instead`;
 };
 
 // src/fitness/check.ts
 import path95 from "node:path";
 
 // src/fitness/check-applicability.ts
-import { statSync as statSync4 } from "node:fs";
-import path83 from "node:path";
+import { statSync as statSync6 } from "node:fs";
+import path87 from "node:path";
 var hasHookEntry = (parsed) => {
   if (parsed === null || typeof parsed !== "object") return false;
   const { hooks } = parsed;
@@ -43763,7 +44165,7 @@ var hasHookEntry = (parsed) => {
 };
 var isDirectory2 = (target) => {
   try {
-    return statSync4(target).isDirectory();
+    return statSync6(target).isDirectory();
   } catch {
     return false;
   }
@@ -43777,7 +44179,7 @@ var APPLICABILITY = {
   prompt: (context) => hasAnyKind(context, ["skill", "command", "agent"]),
   rules: (context) => hasAnyKind(context, ["rule"]),
   settings: (context) => hasAnyKind(context, ["settings", "settings-local", "fitness-config"]),
-  wiki: (context) => isDirectory2(path83.join(context.rootDirectory, "wiki"))
+  wiki: (context) => isDirectory2(path87.join(context.rootDirectory, "wiki"))
 };
 
 // src/fitness/check-arguments.ts
@@ -43899,8 +44301,8 @@ var parseRootArguments = (args) => {
 };
 
 // src/fitness/config.ts
-import { readFileSync as readFileSync17, realpathSync as realpathSync7 } from "node:fs";
-import path84 from "node:path";
+import { readFileSync as readFileSync19, realpathSync as realpathSync7 } from "node:fs";
+import path88 from "node:path";
 var FITNESS_CONFIG_PATH = ".claude/gaia-fitness.json";
 var CONFIG_PLACEHOLDER = "<config>";
 var CONFIG_RULE_PREFIX = "settings.fitness-config.";
@@ -43946,7 +44348,7 @@ var loadSuppressionSource = (input2) => {
     return interpreted2.ok ? sourceOf(interpreted2) : NO_ENTRIES;
   };
   if (input2.configPath === void 0) return fromDiscovered();
-  const supplied = path84.resolve(input2.configPath);
+  const supplied = path88.resolve(input2.configPath);
   let suppliedReal;
   try {
     suppliedReal = realpathSync7(supplied);
@@ -43955,14 +44357,14 @@ var loadSuppressionSource = (input2) => {
   }
   try {
     const discoveredReal = realpathSync7(
-      path84.join(input2.root, FITNESS_CONFIG_PATH)
+      path88.join(input2.root, FITNESS_CONFIG_PATH)
     );
     if (discoveredReal === suppliedReal) return fromDiscovered();
   } catch {
   }
   let text;
   try {
-    text = readFileSync17(suppliedReal, "utf8");
+    text = readFileSync19(suppliedReal, "utf8");
   } catch {
     return { entries: [], loadError: "the file could not be read" };
   }
@@ -43997,8 +44399,8 @@ var applySuppressions = (findings, entries, canonical2) => {
 };
 
 // src/fitness/discover.ts
-import { readdirSync as readdirSync5, readFileSync as readFileSync18, realpathSync as realpathSync8, statSync as statSync5 } from "node:fs";
-import path85 from "node:path";
+import { readdirSync as readdirSync6, readFileSync as readFileSync20, realpathSync as realpathSync8, statSync as statSync7 } from "node:fs";
+import path89 from "node:path";
 var MAX_CLAUDE_MD_SEGMENTS = 3;
 var SETTINGS_LOCAL_PATH = ".claude/settings.local.json";
 var SKIPPED_DIRECTORIES = /* @__PURE__ */ new Set([
@@ -44053,8 +44455,8 @@ var listGitTracked = (root) => {
 var walkTree = (root) => {
   const found = [];
   const visit2 = (relativeDirectory) => {
-    const absolute = path85.join(root, relativeDirectory);
-    for (const entry of readdirSync5(absolute, { withFileTypes: true })) {
+    const absolute = path89.join(root, relativeDirectory);
+    for (const entry of readdirSync6(absolute, { withFileTypes: true })) {
       const relative = relativeDirectory === "" ? entry.name : `${relativeDirectory}/${entry.name}`;
       if (entry.isDirectory()) {
         if (!isSkipped(relative)) visit2(relative);
@@ -44074,10 +44476,10 @@ var realpathOrSelf = (target) => {
   }
 };
 var isRegularFileInside = (root, realRoot, relative) => {
-  const absolute = path85.join(root, relative);
+  const absolute = path89.join(root, relative);
   try {
     const real = realpathSync8(absolute);
-    if (!statSync5(real).isFile()) return false;
+    if (!statSync7(real).isFile()) return false;
     return isInsideRoot(realRoot, real);
   } catch {
     return false;
@@ -44085,7 +44487,7 @@ var isRegularFileInside = (root, realRoot, relative) => {
 };
 var subdirectories = (root, directory) => {
   try {
-    return readdirSync5(path85.join(root, directory), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(
+    return readdirSync6(path89.join(root, directory), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(
       (entry) => directory === "" ? entry.name : `${directory}/${entry.name}`
     ).filter((relative) => !isSkipped(relative));
   } catch {
@@ -44119,15 +44521,15 @@ var findOnDiskLocalFiles = (root, realRoot) => {
 var READ_TARGET = /\bRead\s+`([^`\n]+)`/g;
 var PLAYBOOK_ROOTS = [".claude/", "apps/web/.claude/"];
 var playbookTargets = (routing, tracked2) => {
-  const routingDirectory = path85.posix.dirname(routing.path);
+  const routingDirectory = path89.posix.dirname(routing.path);
   const mentioned = Array.from(
     routing.text.matchAll(READ_TARGET),
     (match) => match[1]?.trim() ?? ""
-  ).filter((raw) => raw.endsWith(".md") && !path85.isAbsolute(raw));
+  ).filter((raw) => raw.endsWith(".md") && !path89.isAbsolute(raw));
   return mentioned.flatMap((raw) => {
-    const fromRoot = path85.posix.normalize(raw);
-    const fromRouting = path85.posix.normalize(
-      path85.posix.join(routingDirectory, raw)
+    const fromRoot = path89.posix.normalize(raw);
+    const fromRouting = path89.posix.normalize(
+      path89.posix.join(routingDirectory, raw)
     );
     const resolved = [fromRoot, fromRouting].find(
       (candidate2) => !candidate2.startsWith("..") && PLAYBOOK_ROOTS.some((prefix) => candidate2.startsWith(prefix)) && tracked2.has(candidate2)
@@ -44158,7 +44560,7 @@ var discoverFiles = (root) => {
   const readText2 = (relative) => {
     const cached2 = textByPath.get(relative);
     if (cached2 !== void 0) return cached2;
-    const text = readFileSync18(path85.join(root, relative), "utf8");
+    const text = readFileSync20(path89.join(root, relative), "utf8");
     textByPath.set(relative, text);
     return text;
   };
@@ -44278,7 +44680,7 @@ var projectModelFromSettings = (settingsText) => {
 // src/fitness/ownership.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
 import { existsSync as existsSync9 } from "node:fs";
-import path86 from "node:path";
+import path90 from "node:path";
 var OWNERSHIP_CLASSIFIER_ENV = "GAIA_FITNESS_OWNERSHIP_CLASSIFIER";
 var DEFAULT_CLASSIFIER = ".gaia/scripts/fitness-ownership.sh";
 var CLASSIFIER_TIMEOUT_MS = 3e4;
@@ -44289,7 +44691,7 @@ var CLASSES = /* @__PURE__ */ new Set([
   "ignored",
   "third-party"
 ]);
-var CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/;
+var CONTROL_CHARACTER2 = /[\u0000-\u001F\u007F]/;
 var SCRUBBED_ENV_KEYS = ["PATH", "HOME", "LANG", "LC_ALL"];
 var scrubbedEnvironment = () => {
   const scrubbed = {};
@@ -44317,11 +44719,11 @@ var classifyOwnership = (input2) => {
   const passable = [];
   for (const candidate2 of input2.paths) {
     result.set(candidate2, "unknown");
-    if (!CONTROL_CHARACTER.test(candidate2)) passable.push(candidate2);
+    if (!CONTROL_CHARACTER2.test(candidate2)) passable.push(candidate2);
   }
   if (passable.length === 0) return result;
   const seam = (input2.env ?? process.env)[OWNERSHIP_CLASSIFIER_ENV];
-  const classifier = seam === void 0 || seam === "" ? path86.join(input2.root, DEFAULT_CLASSIFIER) : seam;
+  const classifier = seam === void 0 || seam === "" ? path90.join(input2.root, DEFAULT_CLASSIFIER) : seam;
   if (!existsSync9(classifier)) return result;
   const spawned = spawnSync2(
     "bash",
@@ -44349,8 +44751,8 @@ var effectiveOwnership = (classified2, kinds) => {
 };
 
 // src/fitness/rules/ask-user-question.ts
-import { readFileSync as readFileSync19 } from "node:fs";
-import path87 from "node:path";
+import { readFileSync as readFileSync21 } from "node:fs";
+import path91 from "node:path";
 
 // src/fitness/rules/ask-user-question-sites.ts
 var HUMAN_ONLY_HEADERS_PATH = ".gaia/autonomy-human-only-headers.json";
@@ -44491,8 +44893,8 @@ var instructionFiles = (context) => context.files.filter(
 var humanOnlyHeaders = (context) => {
   try {
     const parsed = JSON.parse(
-      readFileSync19(
-        path87.join(context.rootDirectory, HUMAN_ONLY_HEADERS_PATH),
+      readFileSync21(
+        path91.join(context.rootDirectory, HUMAN_ONLY_HEADERS_PATH),
         "utf8"
       )
     );
@@ -46273,404 +46675,6 @@ var SETTINGS_RULES = [
 // src/fitness/rules/wiki.ts
 import { statSync as statSync9 } from "node:fs";
 import path93 from "node:path";
-
-// src/wiki/dead-paths.ts
-import { readFileSync as readFileSync21, statSync as statSync7 } from "node:fs";
-import path91 from "node:path";
-
-// src/util/packages.ts
-import { lstatSync as lstatSync3, readFileSync as readFileSync20 } from "node:fs";
-import path88 from "node:path";
-
-// src/util/glob-regexp.ts
-var globToBody = (glob) => glob.replaceAll(/[\\.+^$()[\]|]/g, String.raw`\$&`).replaceAll("**/", "").replaceAll("**", "").replaceAll("*", "").replaceAll("?", "").replaceAll(
-  /\{([^{}]+)\}/g,
-  (_match, inner) => `${inner.replaceAll(",", "\x07")}`
-).replaceAll(/[{}]/g, String.raw`\$&`).replaceAll("", "(.*/)?").replaceAll("", ".*").replaceAll("", "[^/]*").replaceAll("", "[^/]").replaceAll("", "(").replaceAll("", ")").replaceAll("\x07", "|");
-var globToRegExp = (glob) => new RegExp(`^${globToBody(glob)}$`);
-var joinGlob = (packagePath, glob) => packagePath === "." ? glob : `${packagePath}/${glob}`;
-
-// src/util/packages.ts
-var REGISTRY_FILE2 = ".gaia/packages.json";
-var DESCRIPTOR_NAME = "gaia.package.json";
-var NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
-var PATH_PATTERN = /^(\.|[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*)$/;
-var CONTROL_CHARACTER2 = /[\u0000-\u001F\u007F]/;
-var GLOB_KEYS = [
-  "unitTests",
-  "strictCandidates",
-  "emergentTests",
-  "preCommitSource",
-  "doctorConfigs",
-  "dependencyManifests"
-];
-var cleanString = external_exports.string().min(1).refine((value) => !CONTROL_CHARACTER2.test(value));
-var globList = external_exports.array(cleanString);
-var wikiList = external_exports.array(external_exports.string().refine((v) => !CONTROL_CHARACTER2.test(v)));
-var registryEntrySchema = external_exports.object({
-  name: external_exports.string().regex(NAME_PATTERN),
-  path: external_exports.string().regex(PATH_PATTERN)
-});
-var isRegistrablePath = (candidate2) => registryEntrySchema.shape.path.safeParse(candidate2).success;
-var registrySchema = external_exports.array(registryEntrySchema);
-var descriptorSchema = (expectedName) => external_exports.object({
-  generatedSettings: external_exports.boolean().optional(),
-  globs: external_exports.object({
-    dependencyManifests: globList,
-    doctorConfigs: globList,
-    emergentTests: globList,
-    preCommitSource: globList,
-    strictCandidates: globList,
-    unitTests: globList
-  }),
-  name: external_exports.literal(expectedName),
-  schemaVersion: external_exports.literal(1),
-  stack: external_exports.literal("web").optional(),
-  wiki: external_exports.object({
-    flowPaths: wikiList,
-    inventoryPaths: wikiList,
-    sourcePaths: wikiList
-  })
-});
-var BUILTIN_REGISTRY = [
-  { name: "web", path: "apps/web" }
-];
-var registryError = (reason) => {
-  const detail = reason === "" ? "" : `: ${reason}`;
-  return {
-    code: "REGISTRY_MALFORMED",
-    message: `gaia-packages: ${REGISTRY_FILE2} is malformed${detail}. Next step: fix ${REGISTRY_FILE2} so it is a JSON array of {"name","path"} entries, or delete it to use the built-in default.`,
-    ok: false
-  };
-};
-var missingNextStep = (file2, source) => source === "builtin" ? `restore it with git checkout origin/main -- ${file2}, or run /update-gaia` : `restore ${file2} from the GAIA release, or correct the path in ${REGISTRY_FILE2}`;
-var fieldNextStep = (file2) => `restore ${file2} from the GAIA release, or correct the field it names`;
-var descriptorError = (file2, status, nextStep) => ({
-  code: "DESCRIPTOR_INVALID",
-  message: `gaia-packages: ${file2} is ${status}. Next step: ${nextStep}.`,
-  ok: false
-});
-var descriptorFileFor = (packagePath) => packagePath === "." ? DESCRIPTOR_NAME : `${packagePath}/${DESCRIPTOR_NAME}`;
-var registryIssueReason = (issue2) => {
-  const [index, field2] = issue2.path;
-  if (index === void 0) {
-    return "not a JSON array";
-  }
-  if (field2 === void 0) {
-    return `entry ${String(index)} is not an object`;
-  }
-  return `entry ${String(index)} ${String(field2)} is invalid`;
-};
-var duplicateReason = (entries) => {
-  const names = /* @__PURE__ */ new Set();
-  const paths = /* @__PURE__ */ new Set();
-  for (const [index, entry] of entries.entries()) {
-    if (names.has(entry.name)) {
-      return `entry ${String(index)} name is a duplicate`;
-    }
-    if (paths.has(entry.path)) {
-      return `entry ${String(index)} path is a duplicate`;
-    }
-    names.add(entry.name);
-    paths.add(entry.path);
-  }
-  return null;
-};
-var SECTION_ORDER = [
-  "schemaVersion",
-  "name",
-  "globs",
-  "wiki",
-  "stack",
-  "generatedSettings"
-];
-var WIKI_KEY_ORDER = ["sourcePaths", "inventoryPaths", "flowPaths"];
-var issueRank = (issue2) => {
-  const [section, key] = issue2.path;
-  const sectionRank = SECTION_ORDER.indexOf(String(section));
-  const keyOrder = section === "wiki" ? WIKI_KEY_ORDER : [...GLOB_KEYS];
-  const keyRank = key === void 0 ? -1 : keyOrder.indexOf(String(key));
-  return (section === void 0 ? -1 : sectionRank) * 100 + keyRank;
-};
-var descriptorIssueReason = (issue2, expectedName) => {
-  const [section, key] = issue2.path;
-  if (section === void 0) {
-    return "not a JSON object";
-  }
-  if (section === "schemaVersion") {
-    return "schemaVersion must be 1";
-  }
-  if (section === "name") {
-    return `name must be "${expectedName}"`;
-  }
-  if (section === "globs") {
-    return key === void 0 ? "globs must be an object" : `globs.${String(key)} must be an array of non-empty strings without control characters`;
-  }
-  if (section === "stack") {
-    return 'stack must be "web"';
-  }
-  if (section === "generatedSettings") {
-    return "generatedSettings must be a boolean";
-  }
-  return key === void 0 ? "wiki must be an object" : `wiki.${String(key)} must be an array of strings without control characters`;
-};
-var readFileState = (file2) => {
-  try {
-    lstatSync3(file2);
-  } catch (error62) {
-    return {
-      kind: error62.code === "ENOENT" ? "absent" : "unreadable"
-    };
-  }
-  try {
-    return { kind: "text", text: readFileSync20(file2, "utf8") };
-  } catch {
-    return { kind: "unreadable" };
-  }
-};
-var parseJson3 = (state) => {
-  if (state.kind !== "text") {
-    return null;
-  }
-  try {
-    return { value: JSON.parse(state.text) };
-  } catch {
-    return null;
-  }
-};
-var loadRegistry = (repoRoot) => {
-  const read = readFileState(path88.join(repoRoot, REGISTRY_FILE2));
-  if (read.kind === "absent") {
-    return { entries: BUILTIN_REGISTRY, source: "builtin" };
-  }
-  const parsed = parseJson3(read);
-  if (parsed === null) {
-    return registryError("");
-  }
-  const registry2 = registrySchema.safeParse(parsed.value);
-  if (!registry2.success) {
-    const [issue2] = registry2.error.issues;
-    return registryError(
-      issue2 === void 0 ? "not a JSON array" : registryIssueReason(issue2)
-    );
-  }
-  const duplicate = duplicateReason(registry2.data);
-  return duplicate === null ? { entries: registry2.data, source: "registry" } : registryError(duplicate);
-};
-var loadDescriptor = (repoRoot, entry, source) => {
-  const file2 = descriptorFileFor(entry.path);
-  const read = readFileState(path88.join(repoRoot, file2));
-  if (read.kind === "absent") {
-    return descriptorError(file2, "missing", missingNextStep(file2, source));
-  }
-  const parsed = parseJson3(read);
-  if (parsed === null) {
-    return descriptorError(file2, "malformed", fieldNextStep(file2));
-  }
-  const descriptor = descriptorSchema(entry.name).safeParse(parsed.value);
-  if (descriptor.success) {
-    return { ...entry, descriptor: descriptor.data };
-  }
-  const [issue2] = descriptor.error.issues.toSorted(
-    (a, b) => issueRank(a) - issueRank(b)
-  );
-  const reason = issue2 === void 0 ? "not a JSON object" : descriptorIssueReason(issue2, entry.name);
-  return descriptorError(file2, `invalid: ${reason}`, fieldNextStep(file2));
-};
-var loadPackages = (repoRoot) => {
-  const registry2 = loadRegistry(repoRoot);
-  if ("ok" in registry2) {
-    return registry2;
-  }
-  const packages = [];
-  for (const entry of registry2.entries) {
-    const loaded = loadDescriptor(repoRoot, entry, registry2.source);
-    if ("ok" in loaded) {
-      return loaded;
-    }
-    packages.push(loaded);
-  }
-  return { ok: true, packages, source: registry2.source };
-};
-var webMembers = (packages) => packages.filter((entry) => entry.descriptor.stack === "web");
-var wantsGeneratedSettings = (entry) => entry.descriptor.stack === "web" || entry.descriptor.generatedSettings === true;
-var globsFor = (entry, key) => {
-  const globs2 = entry.descriptor.globs[key];
-  return globs2.length === 0 && key === "preCommitSource" ? ["**"] : globs2;
-};
-var repoRegExps = (packages, key) => packages.flatMap(
-  (entry) => globsFor(entry, key).map((glob) => globToRegExp(joinGlob(entry.path, glob)))
-);
-
-// src/wiki/util/markdown-corpus.ts
-import { statSync as statSync6 } from "node:fs";
-import path90 from "node:path";
-
-// src/util/tree-walk.ts
-import { readdirSync as readdirSync6 } from "node:fs";
-import path89 from "node:path";
-var EVERY_EXTENSION = "every-extension";
-var normalizeEntry = (entry, separator) => entry.split(separator).join("/");
-var collectTreeFiles = (root, extensions) => {
-  const walk2 = (directory) => readdirSync6(directory, { withFileTypes: true }).flatMap((entry) => {
-    const absolute = path89.join(directory, entry.name);
-    if (entry.isDirectory()) {
-      return walk2(absolute);
-    }
-    return entry.isFile() && (extensions === EVERY_EXTENSION || extensions.has(path89.extname(entry.name).toLowerCase())) ? [normalizeEntry(path89.relative(root, absolute), path89.sep)] : [];
-  });
-  return walk2(root).toSorted((a, b) => a.localeCompare(b));
-};
-
-// src/wiki/util/markdown-corpus.ts
-var WIKI_DIR = "wiki";
-var MARKDOWN_EXTENSIONS = /* @__PURE__ */ new Set([".md"]);
-var WIKI_SCAN_EXEMPT_PREFIXES = ["wiki/meta/"];
-var isWikiScanExempt = (relativePath) => WIKI_SCAN_EXEMPT_PREFIXES.some((prefix) => relativePath.startsWith(prefix));
-var collectWikiMarkdown = (cwd) => {
-  const wikiDir = path90.join(cwd, WIKI_DIR);
-  try {
-    statSync6(wikiDir);
-  } catch {
-    return [];
-  }
-  return collectTreeFiles(wikiDir, MARKDOWN_EXTENSIONS).map(
-    (relativePath) => path90.posix.join(WIKI_DIR, relativePath)
-  );
-};
-
-// src/wiki/dead-paths.ts
-var HELP_TEXT4 = `Usage: gaia wiki dead-paths [--json]
-
-  Scan wiki/**/*.md for backticked repo-relative paths under .claude/, .gaia/,
-  wiki/ and the registered package paths (apps/web/) that no longer exist on
-  disk, plus any reference to
-  sibling-monorepo paths (studio/, website/) which reach outside the GAIA
-  tarball and never resolve on a single-repo clone. Excludes wiki/meta/**
-  (audit reports that legitimately reference historical paths).
-`;
-var HELP_TOKENS4 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var HARNESS_PREFIXES = [".claude/", ".gaia/", "wiki/"];
-var ROOT_PACKAGE_PREFIXES = ["app/", "test/"];
-var trackedPrefixes = (repoRoot) => {
-  const loaded = loadPackages(repoRoot);
-  if (!loaded.ok) {
-    throw new Error(loaded.message);
-  }
-  return [
-    ...HARNESS_PREFIXES,
-    ...loaded.packages.flatMap(
-      (entry) => entry.path === "." ? ROOT_PACKAGE_PREFIXES : [`${entry.path}/`]
-    )
-  ];
-};
-var SIBLING_REPO_PATTERN = /(?:^|\/)(?:studio|website)\//;
-var LOCAL_EXEMPT_PREFIX = "wiki/.state.json";
-var RUNTIME_PREFIXES = [".gaia/local/"];
-var ADOPTER_OWNED_SENTINELS2 = /* @__PURE__ */ new Set([
-  ".gaia/flow-runners.json",
-  ".gaia/project.json",
-  ".gaia/update-decisions.json",
-  ".gaia/value-sets.json"
-]);
-var MACHINE_LOCAL_PATHS = /* @__PURE__ */ new Set([
-  ".claude/settings.local.json",
-  "apps/web/.env"
-]);
-var ABSENT_BY_DESIGN_PATHS = /* @__PURE__ */ new Set([
-  ".claude/commands/gaia-init.md",
-  ".claude/gaia-fitness.json"
-]);
-var PATH_TOKEN_PATTERN = /`([^`\n]+)`/g;
-var PLACEHOLDER_PATTERN = /[<>*${}]|N{3,}|X{3,}/;
-var HISTORICAL_BULLET_PATTERN = /^\s*-\s+\*\*(?:Removed|Deleted|Renamed|Migrated|Replaced)\*\*/i;
-var isTrackedPath = (token, prefixes) => {
-  if (PLACEHOLDER_PATTERN.test(token)) return false;
-  if (!token.includes("/")) return false;
-  if (!/\.[a-z0-9]{1,8}$/i.test(token)) return false;
-  if (ADOPTER_OWNED_SENTINELS2.has(token)) return false;
-  if (MACHINE_LOCAL_PATHS.has(token)) return false;
-  if (ABSENT_BY_DESIGN_PATHS.has(token)) return false;
-  if (TOOLING_PATHS.has(token)) return false;
-  if (RUNTIME_PREFIXES.some((prefix) => token.startsWith(prefix))) return false;
-  if (SIBLING_REPO_PATTERN.test(token)) return true;
-  return prefixes.some((prefix) => token.startsWith(prefix));
-};
-var shouldSkipFile = (relPath) => isWikiScanExempt(relPath) || relPath.startsWith(LOCAL_EXEMPT_PREFIX);
-var pathExists = (root, candidate2) => {
-  try {
-    statSync7(path91.join(root, candidate2));
-    return true;
-  } catch {
-    return false;
-  }
-};
-var isDeadToken = (cwd, token) => SIBLING_REPO_PATTERN.test(token) || !pathExists(cwd, token);
-var collectFindingsInLine = (ctx, lineNumber, line) => {
-  if (HISTORICAL_BULLET_PATTERN.test(line)) return { dead: [] };
-  const dead = [...line.matchAll(PATH_TOKEN_PATTERN)].flatMap((match) => {
-    const token = match[1];
-    return token !== void 0 && isTrackedPath(token, ctx.prefixes) && isDeadToken(ctx.cwd, token) ? [{ filePath: ctx.filePath, line: lineNumber, path: token }] : [];
-  });
-  return { dead };
-};
-var collectFindingsInFile = (ctx) => {
-  const content = readFileSync21(path91.join(ctx.cwd, ctx.filePath), "utf8");
-  const lines2 = content.split("\n");
-  const perLine = lines2.map(
-    (line, index) => collectFindingsInLine(ctx, index + 1, line)
-  );
-  return {
-    dead: perLine.flatMap((found) => found.dead)
-  };
-};
-var scanWikiPaths = (cwd) => {
-  const prefixes = trackedPrefixes(cwd);
-  const perFile2 = collectWikiMarkdown(cwd).filter((filePath) => !shouldSkipFile(filePath)).map((filePath) => collectFindingsInFile({ cwd, filePath, prefixes }));
-  return {
-    dead: perFile2.flatMap((found) => found.dead)
-  };
-};
-var run5 = (argv, options = {}) => {
-  let json2 = false;
-  for (const token of argv) {
-    if (HELP_TOKENS4.has(token)) {
-      process.stdout.write(HELP_TEXT4);
-      return EXIT_CODES.OK;
-    }
-    if (token === "--json") {
-      json2 = true;
-    } else {
-      structuredError({
-        code: "invalid_arguments",
-        message: `unknown flag: ${token}`,
-        subcommand: "wiki dead-paths"
-      });
-      return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-    }
-  }
-  try {
-    const cwd = options.cwd ?? process.cwd();
-    const { dead } = scanWikiPaths(cwd);
-    if (json2) {
-      process.stdout.write(`${JSON.stringify({ dead }, null, 2)}
-`);
-      return EXIT_CODES.OK;
-    }
-    const lines2 = dead.map((ref) => `${ref.filePath}:${ref.line}  ${ref.path}`);
-    if (lines2.length === 0) return EXIT_CODES.OK;
-    process.stdout.write(`${lines2.join("\n")}
-`);
-    return EXIT_CODES.OK;
-  } catch (error62) {
-    structuredError({
-      code: "dead_paths_failed",
-      message: error62 instanceof Error ? error62.message : String(error62),
-      subcommand: "wiki dead-paths"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-};
 
 // src/wiki/page-index.ts
 import { existsSync as existsSync10, readdirSync as readdirSync7, readFileSync as readFileSync22, statSync as statSync8 } from "node:fs";
@@ -49166,8 +49170,8 @@ import { existsSync as existsSync16, rmSync as rmSync2 } from "node:fs";
 import path109 from "node:path";
 var HELP_TEXT11 = `Usage: gaia init finalize
 
-  Final cleanup steps for /gaia-init: delete the gaia-init.md command
-  file so init cannot be run a second time, then delete
+  Final cleanup steps for /gaia-init: delete the .claude/skills/gaia-init
+  folder so init cannot be run a second time, then delete
   .gaia/init-state.json once every earlier step is recorded complete.
   While a step is still incomplete the state file stays, so
   \`gaia init resume\` can skip the steps already done.
@@ -49180,7 +49184,7 @@ var HELP_TEXT11 = `Usage: gaia init finalize
 var HELP_TOKENS11 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var UNEXPECTED_EXIT3 = 2;
 var STEP_NAME3 = "finalize";
-var INIT_COMMAND = ".claude/commands/gaia-init.md";
+var INIT_SKILL_DIRECTORY = ".claude/skills/gaia-init";
 var removeIfPresent = (cwd, relative) => {
   const absolute = path109.join(cwd, relative);
   if (existsSync16(absolute)) {
@@ -49203,7 +49207,7 @@ var run17 = async (argv, options = {}) => {
   }
   const cwd = options.cwd ?? process.cwd();
   try {
-    removeIfPresent(cwd, INIT_COMMAND);
+    removeIfPresent(cwd, INIT_SKILL_DIRECTORY);
   } catch (error62) {
     structuredError({
       code: "finalize_failed",
@@ -62836,7 +62840,7 @@ var recordIgnored = (root) => {
   );
 };
 var updateRegistry = (context) => {
-  const file2 = path163.join(context.root, REGISTRY_FILE);
+  const file2 = path163.join(context.root, REGISTRY_FILE2);
   const before = readTextIfPresent(file2);
   const entries = readRegistry2(context.root);
   const target = entries?.find(
@@ -62850,7 +62854,7 @@ var updateRegistry = (context) => {
   const body = singleLine ? JSON.stringify(entries) : JSON.stringify(entries, null, 2);
   const after = `${body}
 `;
-  if (writeIfChanged(context, { after, before, relative: REGISTRY_FILE })) {
+  if (writeIfChanged(context, { after, before, relative: REGISTRY_FILE2 })) {
     context.lines.push(
       reportLine(
         "registry",
@@ -68882,7 +68886,7 @@ var SUBCOMMAND_HANDLERS10 = {
   "broken-links": run73,
   chain: run75,
   "commit-classify": run76,
-  "dead-paths": run5,
+  "dead-paths": run2,
   "empty-sections": run77,
   frontmatter: run78,
   "near-collisions": run79,
@@ -68939,9 +68943,9 @@ var HELP_TEXT76 = `Usage: gaia <subcommand> [args]
   value-sets [--candidates] [--config <path> | --policy-from <dir>]
 `;
 var SUBCOMMAND_HANDLERS11 = {
-  audit: run2,
-  "codify-ledger": run3,
-  "codify-tally": run4,
+  audit: run3,
+  "codify-ledger": run4,
+  "codify-tally": run5,
   "finding-class": run41,
   fitness: run14,
   init: run23,

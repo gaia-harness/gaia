@@ -2,7 +2,7 @@
  * `gaia-maintainer truth <step>`: finds statements in GAIA's own text that the
  * code no longer makes true, and wording that can work better for Claude, and
  * fixes both. The steps, and when to stop for the maintainer, are in
- * `.claude/commands/gaia-truth.md`.
+ * `.claude/skills/gaia-truth/SKILL.md`.
  */
 import path from 'node:path';
 import {realEffects} from '../audit/effects.js';

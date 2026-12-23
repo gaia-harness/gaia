@@ -24,6 +24,7 @@
  *   - present in `.gaia/manifest.json` (a shipped file), or
  *   - an adopter-owned sentinel (`ADOPTER_OWNED_SENTINELS` in
  *     `runtime-deps-shipped.ts`), or
+ *   - a scaffold-only file (`SCAFFOLD_ONLY_PATHS` in `../wiki/dead-paths.ts`), or
  *   - a runtime-allocated path on adopter machines (under
  *     `.gaia/local/`,
  *     `.claude/worktrees/`, `.claude/agent-memory/`, `.claude/audit/`), or

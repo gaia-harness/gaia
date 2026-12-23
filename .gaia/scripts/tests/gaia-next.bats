@@ -183,9 +183,9 @@ park_marker() {
   jq -e '.job == "backlog" and .skipped == [{item: "pr #1", reason: "parked (question)"}]' <<<"$output"
 }
 
-@test "gaia-next.md: every job that carries a park removes its marker before acting on the answer, and keeps it while the question is open" {
+@test "/gaia-next: every job that carries a park removes its marker before acting on the answer, and keeps it while the question is open" {
   local paragraph
-  paragraph="$(grep '^When the job carries `parked`' "$REPO_ROOT/.claude/commands/gaia-next.md")"
+  paragraph="$(grep '^When the job carries `parked`' "$REPO_ROOT/.claude/skills/gaia-next/SKILL.md")"
   [[ "$paragraph" == *'do its `Resume:` step with the user.'*'before you act on the answer, run `rm -f <marker>`'* ]]
   [[ "$paragraph" == *'Keep the marker while the user leaves the question open.'* ]]
 }
@@ -566,14 +566,14 @@ worktree_for() {
 
 @test "step 1 of the /gaia-next command ends the run for a named branch with an open pull request and skips the query for a detached checkout" {
   local step
-  step=$(awk '/^## 1\. /{f=1;next} /^## 2\. /{exit} f' "$REPO_ROOT/.claude/commands/gaia-next.md")
+  step=$(awk '/^## 1\. /{f=1;next} /^## 2\. /{exit} f' "$REPO_ROOT/.claude/skills/gaia-next/SKILL.md")
   [ -n "$step" ]
   [[ "$step" == *'**Another named branch with an open pull request** (`gh pr list --head <branch> --state open'*'prints more than 0): report both and end this run'* ]]
   [[ "$step" == *'**Any other branch, or no name (a detached HEAD)**: when `git status --porcelain` prints nothing, check out the default branch'* ]]
 }
 
-@test "gaia-next.md: the handoff bullet saves, prints the restart prompt, ends the loop and takes no job" {
-  local command_file="$REPO_ROOT/.claude/commands/gaia-next.md"
+@test "/gaia-next: the handoff bullet saves, prints the restart prompt, ends the loop and takes no job" {
+  local command_file="$REPO_ROOT/.claude/skills/gaia-next/SKILL.md"
   local doctrine_file="$REPO_ROOT/.claude/doctrine/context-checkpoint.md"
   local section end_step answers
   section=$(awk '/^### Hand off/{f=1;next} f&&/^## /{exit} f' "$command_file")
@@ -604,7 +604,7 @@ worktree_for() {
   [ "$(grep -c 'that no work remains' <<<"$end_step")" -eq 1 ]
   # The doctrine's attended answer prints the loop restart inside a /loop, by pointer.
   [[ "$answers" == *'Inside a `/loop` running `/gaia-next`'* ]]
-  [[ "$answers" == *'.claude/commands/gaia-next.md` `## 2. Pick the job`'* ]]
+  [[ "$answers" == *'.claude/skills/gaia-next/SKILL.md` `## 2. Pick the job`'* ]]
   [[ "$answers" != *'two numbered'* ]]
 }
 
@@ -774,11 +774,11 @@ assert_band() {
 
 # pause_section: the command's `### Pause`, cut before `### Hand off`.
 pause_section() {
-  awk '/^### Pause/{f=1;next} f&&/^### /{exit} f' "$REPO_ROOT/.claude/commands/gaia-next.md"
+  awk '/^### Pause/{f=1;next} f&&/^### /{exit} f' "$REPO_ROOT/.claude/skills/gaia-next/SKILL.md"
 }
 
-@test "gaia-next.md: an unattended pause stops the loop and creates one one-shot resume at the pause pin" {
-  local section command_file="$REPO_ROOT/.claude/commands/gaia-next.md"
+@test "/gaia-next: an unattended pause stops the loop and creates one one-shot resume at the pause pin" {
+  local section command_file="$REPO_ROOT/.claude/skills/gaia-next/SKILL.md"
   section=$(pause_section)
   [ -n "$section" ]
   grep -qF '**Unattended** below means that the autonomy switch is live, or that the session is not an interactive terminal `claude` session.' "$command_file"
@@ -792,7 +792,7 @@ pause_section() {
   [[ "$(awk '/^## 3\. End the run/{f=1;next} f' "$command_file")" == *'- **`pause`:** as `### Pause` says.'* ]]
 }
 
-@test "gaia-next.md: an attended pause asks once with Pause recommended and the skip re-picks with --skip-usage" {
+@test "/gaia-next: an attended pause asks once with Pause recommended and the skip re-picks with --skip-usage" {
   local section
   section=$(pause_section)
   [ -n "$section" ]
@@ -802,18 +802,18 @@ pause_section() {
   [[ "$section" == *'`Pause until <resets_label> (Recommended)`: run `gaia-next.sh pick` again'*'When it prints another `job`, act on that one'* ]]
 }
 
-@test "gaia-next.md: a pause outside a loop reports the window and schedules nothing" {
+@test "/gaia-next: a pause outside a loop reports the window and schedules nothing" {
   local section
   section=$(pause_section)
   [ -n "$section" ]
   [[ "$section" == *'**Outside a loop:** report `<window> usage at <used_percentage>% (line <line>); no new job until <resets_label>`, and end the run. Schedule nothing.'* ]]
 }
 
-@test "gaia-next.md: a pause leaves the park marker, labels, branch and worktree as they were" {
+@test "/gaia-next: a pause leaves the park marker, labels, branch and worktree as they were" {
   local section session=0a1b2c3d-5555-4666-8777-888899990000 now stamp before after
   section=$(pause_section)
   [ -n "$section" ]
-  grep -qxF 'On `pause` and `handoff` take no job: park nothing, and change no label, branch or worktree.' "$REPO_ROOT/.claude/commands/gaia-next.md"
+  grep -qxF 'On `pause` and `handoff` take no job: park nothing, and change no label, branch or worktree.' "$REPO_ROOT/.claude/skills/gaia-next/SKILL.md"
   [[ "$section" != *autonomy-park.sh* ]]
 
   park feat/2-pr-work question
@@ -860,7 +860,7 @@ pause_section() {
 end_bullets() {
   local lead='The job finished'
   [ "$1" = none ] && lead='`none` or'
-  awk -v lead="$lead" '/^## 3\. End the run/{f=1;next} f&&index($0, "- **" lead)==1' "$REPO_ROOT/.claude/commands/gaia-next.md"
+  awk -v lead="$lead" '/^## 3\. End the run/{f=1;next} f&&index($0, "- **" lead)==1' "$REPO_ROOT/.claude/skills/gaia-next/SKILL.md"
 }
 
 @test "a self-paced iteration that ran a job schedules the next wake, and an empty queue ends the loop" {

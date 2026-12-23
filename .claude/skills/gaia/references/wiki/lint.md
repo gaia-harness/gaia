@@ -59,7 +59,7 @@ Run each command and add its section. When its list is empty, the section holds 
 Instruction files may not name a working document (`.claude/rules/working-doc-ids.md`). Search them:
 
 ```bash
-grep -rEn "\b(FLOW-[0-9]{3,}|SPEC-[0-9]{3,})\b" \
+git grep --untracked --no-exclude-standard -nwE "(FLOW|SPEC)-[0-9]{3,}" -- \
   .claude/skills/ .claude/commands/ .claude/agents/ .claude/rules/ .claude/hooks/ .claude/doctrine/ apps/web/.claude/
 ```
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Team settings written by `.claude/commands/setup-gaia.md`. Every
+# Team settings written by `.claude/skills/setup-gaia/SKILL.md`. Every
 # team-setting jq read and every commit on the setup surface (the command
 # followed by every reference under `.claude/skills/gaia/references/setup/`)
 # targets `.gaia/project.json`, and so does the isolation policy read in the
@@ -16,7 +16,7 @@ EXPECTED_SETUP_REFERENCES="per-machine.md sandbox.md github-repo.md isolation-qu
 
 setup() {
   REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../../.." && pwd)"
-  PAGE="${REPO_ROOT}/.claude/commands/setup-gaia.md"
+  PAGE="${REPO_ROOT}/.claude/skills/setup-gaia/SKILL.md"
   ISOLATION_REFERENCE="${REPO_ROOT}/.claude/skills/gaia/references/isolation.md"
   REFERENCES_DIRECTORY="${REPO_ROOT}/.claude/skills/gaia/references/setup"
   [ -f "$PAGE" ] || {

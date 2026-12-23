@@ -56,7 +56,6 @@ Deny matches on file names and exact files compare case-insensitively, because a
 | --------------------------- | ------------------------------------------------ |
 | `.gaia/cli/`                | GAIA CLI source, minus the bundles and manifests in the denylist. |
 | `.claude/skills/`           | Skill markdown.                                  |
-| `.claude/commands/`         | Slash command definitions.                       |
 | `.claude/agents/`           | Sub-agent definitions.                           |
 | `.gaia/manifest.json`       | Distribution manifest.                           |
 

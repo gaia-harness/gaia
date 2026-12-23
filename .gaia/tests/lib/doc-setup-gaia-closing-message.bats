@@ -1,12 +1,12 @@
 #!/usr/bin/env bats
-# The closing message of /setup-gaia: Phase 6 of `.claude/commands/setup-gaia.md`
+# The closing message of /setup-gaia: Phase 6 of `.claude/skills/setup-gaia/SKILL.md`
 # routes to `## The closing message` in
 # `.claude/skills/gaia/references/setup/land-decisions.md`, which prints the
 # "You're all set" line only when no project setting this machine can act on
 # is still owed, and a setup-not-finished line naming the re-run otherwise. A
 # run whose GitHub setup was refused or skipped must not end on a line that
 # reads as done, and the message reads the same predicate the statusline's
-# setup nudge counts, so the two never disagree. `setup-gaia.md` touches the
+# setup nudge counts, so the two never disagree. `/setup-gaia` touches the
 # statusline's setup-running marker after the worktree refusal and removes it
 # on finish and on halt.
 #
@@ -14,7 +14,7 @@
 
 setup() {
   REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../../.." && pwd)"
-  PAGE="${REPO_ROOT}/.claude/commands/setup-gaia.md"
+  PAGE="${REPO_ROOT}/.claude/skills/setup-gaia/SKILL.md"
   REFERENCE="${REPO_ROOT}/.claude/skills/gaia/references/setup/land-decisions.md"
   local file
   for file in "$PAGE" "$REFERENCE"; do
@@ -109,7 +109,7 @@ check_running_marker() {
   }
 }
 
-@test "setup-gaia.md marks setup running after the worktree refusal and clears it on finish and on halt" {
+@test "/setup-gaia marks setup running after the worktree refusal and clears it on finish and on halt" {
   check_running_marker "$PAGE"
 }
 

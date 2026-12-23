@@ -1108,7 +1108,6 @@ OLD_CODE_ENTRIES='.github/audit/**
 .claude/agents/code-audit-frontend.md
 .gaia/cli/health/taxonomy.md
 .claude/skills/**/*.md
-.claude/commands/**/*.md
 .claude/agents/**/*.md
 .claude/gaia-fitness.json
 .gaia/cli/gaia
@@ -1117,7 +1116,7 @@ OLD_CODE_ENTRIES='.github/audit/**
 .claude/skills/file-tech-debt/SKILL.md
 .claude/skills/gaia/references/cleanse.md
 .claude/agents/code-audit-*.md
-.claude/commands/setup-gaia.md
+.claude/skills/setup-gaia/SKILL.md
 .gaia/tests/forensics/**
 .gaia/tests/hooks/**
 .gaia/tests/lib/**
@@ -1142,7 +1141,7 @@ apps/web/package.json
 .gaia/tests/concurrency/**
 .gaia/state-registry.json
 .gaia/cli/src/**
-.claude/commands/gaia-release.md
+.claude/skills/gaia-release/SKILL.md
 .gaia/conventional-commits.json'
 
 # old_code_entries_armed <workflow>: for each old entry, the first tracked file
@@ -1201,12 +1200,12 @@ instantiate_glob() {
   echo "case: a frontend-only change arms no leg"
   [ "$(filter_coverage filtermatch "$REPO_ROOT/$AUDIT_WORKFLOW_RELATIVE" code,scoped,sandbox,commitlint,protected-tests apps/web/app/root.tsx)" = "no-match" ]
 
-  echo "case: install inputs arm commitlint; skills, commands, agents, hooks, CLI source, wiki pages and the dismissal and decline stores arm scoped and not code"
+  echo "case: install inputs arm commitlint; skills, agents, hooks, CLI source, wiki pages and the dismissal and decline stores arm scoped and not code"
   local workflow="$REPO_ROOT/$AUDIT_WORKFLOW_RELATIVE" path gaps=""
   for path in pnpm-lock.yaml apps/web/package.json; do
     [ "$(filter_coverage filtermatch "$workflow" commitlint "$path")" = "match" ] || gaps="${gaps}  ${path} does not match commitlint"$'\n'
   done
-  for path in .claude/skills/x/SKILL.md .claude/commands/x.md .claude/agents/x.md .claude/hooks/x.sh .gaia/cli/src/x.ts wiki/x.md .gaia/audit-residual-dismissals.jsonl .gaia/codify-declines/x.json; do
+  for path in .claude/skills/x/SKILL.md .claude/agents/x.md .claude/hooks/x.sh .gaia/cli/src/x.ts wiki/x.md .gaia/audit-residual-dismissals.jsonl .gaia/codify-declines/x.json; do
     [ "$(filter_coverage filtermatch "$workflow" scoped "$path")" = "match" ] || gaps="${gaps}  ${path} does not match scoped"$'\n'
     [ "$(filter_coverage filtermatch "$workflow" code "$path")" = "no-match" ] || gaps="${gaps}  ${path} matches code, which runs every leg whole"$'\n'
   done

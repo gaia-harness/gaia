@@ -31,8 +31,8 @@
 # skipped.
 #
 # Exit codes:
-#   0   done, or with --check nothing blocks the removal. The last line says
-#       whether the main checkout was pulled.
+#   0   done, and the last line says whether the main checkout was pulled. With
+#       --check, nothing blocks the removal.
 #   1   stopped, with the reason and a `Next step:` line. A failed pull or
 #       install comes after the removal, and the message says so.
 #   2   a usage error, or the pull request, the repository or the worktree
@@ -142,9 +142,15 @@ if [ -z "$tree" ] && ! branch_exists; then nothing_found=true; fi
 
 # report_unmatched: names what the cleanup did not find or did not remove.
 report_unmatched() {
-  if [ -n "$unmatched_tree" ]; then
-    printf 'Left in place: the worktree at %s is on the merged commit but does not have %s checked out. Next step: check it for work, then remove it with git worktree remove %q.\n' \
-      "$unmatched_tree" "$branch" "$unmatched_tree"
+  if [ -n "$unmatched_tree" ] && [ ! -e "$unmatched_tree" ]; then
+    # The removal check needs a work tree, so it cannot run on a deleted folder.
+    # shellcheck disable=SC2016 # the backticks are printed, not run
+    printf 'Left in place: git still lists a worktree at %s on the merged commit, but its folder is gone. Next step: run `git worktree remove %q`.\n' \
+      "$unmatched_tree" "$unmatched_tree"
+  elif [ -n "$unmatched_tree" ]; then
+    # shellcheck disable=SC2016 # the backticks are printed, not run
+    printf 'Left in place: the worktree at %s is on the merged commit but does not have %s checked out. Next step: run `bash %s/.gaia/scripts/worktree-removal-check.sh --tree %q --merged-head %s`, and only when it prints CLEAR remove the tree with `git worktree remove %q`.\n' \
+      "$unmatched_tree" "$branch" "$quoted_main_root" "$unmatched_tree" "$merged_head" "$unmatched_tree"
   elif [ "$nothing_found" = true ]; then
     printf 'No local branch or worktree for %s was found, so there was none to remove.\n' "$branch"
   fi
@@ -187,10 +193,16 @@ if branch_exists; then
 fi
 
 if [ -n "$tree" ] && [ -e "$tree" ]; then
-  bash "$SCRIPT_DIRECTORY/worktree-removal-check.sh" --tree "$tree" --pull-request "$pull_request" --merged-head "$merged_head" || exit $?
+  check_status=0
+  check_output="$(bash "$SCRIPT_DIRECTORY/worktree-removal-check.sh" --tree "$tree" --pull-request "$pull_request" --merged-head "$merged_head")" || check_status=$?
+  if [ "$check_status" -ne 0 ]; then
+    [ -z "$check_output" ] || printf '%s\n' "$check_output"
+    exit "$check_status"
+  fi
 fi
 
 if [ "$check_only" = true ]; then
+  printf 'Nothing blocks removing the worktree at %s.\n' "$tree"
   exit 0
 fi
 
@@ -240,6 +252,7 @@ if [ -n "$tree" ]; then
     stop "git could not remove the worktree at $tree. The branch was not deleted." \
       "read git's message above. A lock names the session using the tree: close that session, or once its process has exited run git -C $quoted_main_root worktree unlock $(printf '%q' "$tree"), then run this again."
   fi
+  printf 'Removed the worktree at %s.\n' "$tree"
 fi
 
 if [ "$main_branch" = "$branch" ]; then

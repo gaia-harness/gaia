@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Citation check for the merge runbook (`wiki/concepts/PR Merge Workflow.md`).
 #
-# Why this suite exists. Rules, skills, commands, agents, hook deny text, script
+# Why this suite exists. Rules, skills, agents, hook deny text, script
 # error output and wiki pages cite a heading on this page by wikilink
 # (`[[PR Merge Workflow#Run the audit]]`) or by repo path plus a heading
 # (`wiki/concepts/PR Merge Workflow.md` followed by a backticked `#### ...`
@@ -32,7 +32,7 @@ setup() {
   PAGE_NAMES='PR Merge Workflow'
   # The trees that carry citations. `.gaia/scripts/tests/` holds fixtures that
   # name the pages as data, not consumers that cite them.
-  CITING_PATHSPEC=(.claude/rules .claude/skills .claude/commands .claude/agents .claude/hooks .gaia/scripts wiki
+  CITING_PATHSPEC=(.claude/rules .claude/skills .claude/agents .claude/hooks .gaia/scripts wiki
     ':!wiki/meta' ':!.gaia/scripts/tests')
 }
 

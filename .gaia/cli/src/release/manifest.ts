@@ -2,9 +2,10 @@
  * Classifier, exclude-pattern parsing, and manifest build for
  * `gaia-maintainer release manifest`. The drift engine is `manifest-drift.ts`.
  *
- * Walks `git ls-files`, subtracts paths matched by `.gaia/release-exclude`
- * and adopter-owned sentinels, classifies each remaining path, and returns
- * a deterministic (alphabetically sorted) manifest shape.
+ * Walks `git ls-files`, subtracts paths matched by `.gaia/release-exclude`,
+ * adopter-owned sentinels, scaffold-only files and generated package settings,
+ * classifies each remaining path, and returns a deterministic (alphabetically
+ * sorted) manifest shape.
  *
  * The CLI that consumes the pieces here lives in `manifest-cli.ts` and its
  * siblings `manifest-cli-args.ts` and `manifest-cli-check.ts`.
@@ -16,6 +17,7 @@ import path from 'node:path';
 import {escapeRegExp} from '../util/escape-regexp.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
+import {SCAFFOLD_ONLY_PATHS} from '../wiki/dead-paths.js';
 import {hasRejectedExcludeMetacharacter} from './manifest-answers.js';
 import {scanRegionDeclarations} from './region-scan.js';
 
@@ -187,6 +189,7 @@ const GENERATED_PACKAGE_SETTINGS = /^.+\/\.claude\/settings\.json$/;
 
 export const classifyPath = (relativePath: string): ManifestClass | null => {
   if (ADOPTER_OWNED_SENTINELS.has(relativePath)) return null;
+  if (SCAFFOLD_ONLY_PATHS.has(relativePath)) return null;
   if (GENERATED_PACKAGE_SETTINGS.test(relativePath)) return null;
   if (SHARED.has(relativePath)) return 'shared';
   if (SHARED_PREFIXES.some((prefix) => relativePath.startsWith(prefix)))
