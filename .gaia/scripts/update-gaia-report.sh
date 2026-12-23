@@ -578,7 +578,7 @@ outdated_copy() {
   local file="$1" pattern="$2"
   [ -n "$BASELINE_DIR" ] || return 1
   cmp -s "$TREE/$file" "$BASELINE_DIR/$file" || return 1
-  kept_design_paths | grep -qxF -e "$file" && return 1
+  grep -qxF -e "$file" < <(kept_design_paths) && return 1
   [ -f "$LATEST_DIR/$file" ] || return 0
   ! LC_ALL=C grep -qE -e "$pattern" "$LATEST_DIR/$file"
 }
