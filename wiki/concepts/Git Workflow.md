@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-21
-updated: 2026-11-27
+updated: 2026-12-23
 tags: [concept, git, workflow]
 ---
 
@@ -10,7 +10,7 @@ tags: [concept, git, workflow]
 
 The rules below are machine-enforced by `.claude/hooks/block-main-destructive-git.sh` (a PreToolUse `Bash` hook that evaluates only commands whose command word is `git`). The hook emits `permissionDecision: "deny"` with a reason string, so Claude cannot bypass it without explicit user override.
 
-The guard is **repo-scoped** via `.claude/hooks/lib/repo-scope.sh`: it governs this repo only, except its deny of a config key git runs as a command, which covers git aimed at any repository. A `git` command positively aimed at a different repository (`git -C <other>` or `cd <other> &&`) is allowed unless it sets a config key git runs as a command; otherwise that sibling repo's own policy applies there, not this one's. The verdict covers the whole tool call, so a call that also holds a command acting on this repository, even a read-only one, is enforced: run the sibling command as its own call. A linked worktree of this repository is not a different repository, whichever checkout the command runs from. Scoping is fail-closed: any ambiguity still enforces.
+The guard is **repo-scoped** via `.claude/hooks/lib/repo-scope.sh`: it governs this repo only, except two denies that cover git aimed at any repository: a config key git runs as a command, and a number or `{name}` glued to a redirect (`10>file`), which shells read differently. A `git` command positively aimed at a different repository (`git -C <other>` or `cd <other> &&`) is allowed unless one of those two applies; otherwise that sibling repo's own policy applies there, not this one's. The verdict covers the whole tool call, so a call that also holds a command acting on this repository, even a read-only one, is enforced: run the sibling command as its own call. A linked worktree of this repository is not a different repository, whichever checkout the command runs from. Scoping is fail-closed: any ambiguity still enforces.
 
 ## 1. Never commit directly to `main` or `master`
 
@@ -83,7 +83,7 @@ The rules read the parsed operands, never the raw text, so a flag quoted inside 
 
 ## 5. Sub-agents never run git that changes state
 
-Only the main thread runs git that changes state (`.claude/doctrine/execution.md`). The guard denies a sub-agent, a fork included, any subcommand `.claude/hooks/lib/subagent-git-policy.sh` lists, in this repository; `git stash` is denied except its read verbs. The deny beats the classifier's allow (**Precedence** above), so a commit section 4 approves for the main thread is refused for an executor. The agents on that file's exempt list pass, as do a sub-agent's read-only git, its git aimed at another repository, and its commit, push, and catch-up merge or rebase of `origin/<default branch>` (with its `--abort` and `--continue`), in the linked worktree isolation made for it (named `agent-<its agent id>`), which no sibling shares, when every segment is plain git that cannot reach another tree. The guard reads the default branch from `refs/remotes/origin/HEAD` and denies the catch-up merge or rebase while it is unset; `git remote set-head origin --auto` sets it. Every other listed subcommand stays denied there: only checked verbs are allowed, and some, such as stash, checkout and switch, write state the worktrees share. `subagent_git_own_tree_command` in that file owns the test. The hook's header states the outcome for each payload shape, a garbled one included.
+Only the main thread runs git that changes state (`.claude/doctrine/execution.md`). The guard denies a sub-agent, a fork included, any subcommand `.claude/hooks/lib/subagent-git-policy.sh` lists, in this repository; `git stash` is denied except its read verbs. The deny beats the classifier's allow (**Precedence** above), so a commit section 4 approves for the main thread is refused for an executor. A sub-agent's read-only git passes, as do its git aimed at another repository, and its commit, push, and catch-up merge or rebase of `origin/<default branch>` (with its `--abort` and `--continue`), in the linked worktree isolation made for it (named `agent-<its agent id>`), which no sibling shares, when every segment is plain git that cannot reach another tree. The guard reads the default branch from `refs/remotes/origin/HEAD` and denies the catch-up merge or rebase while it is unset; `git remote set-head origin --auto` sets it. Every other listed subcommand stays denied there: only checked verbs are allowed, and some, such as stash, checkout and switch, write state the worktrees share. `subagent_git_own_tree_command` in that file owns the test. The hook's header states the outcome for each payload shape, a garbled one included.
 
 ## Setup standdown
 

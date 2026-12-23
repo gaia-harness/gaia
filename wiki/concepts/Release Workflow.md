@@ -122,5 +122,5 @@ A file's presence in the GAIA source tree (`gaia/.claude/skills/`, etc.) does **
 - [[Quality Gate]]: must pass before `/gaia-release` will let you tag.
 - [[Wiki Sync]]: drift gate in `release preflight`; release is blocked until `wiki/.state.json` matches HEAD.
 - [[Bundle-time Scrub]]: rationale for the scrub transforms, the leak checks, and runtime-deps; what the system catches, what it does not.
-- [[Git Workflow]]: destructive-on-main hook that `/gaia-release` coexists with (the final push is gated behind explicit user confirmation).
+- [[Git Workflow]]: destructive-on-main hook that `/gaia-release` coexists with.
 - [[Worktrees]]: the per-tree state model behind `.claude/worktrees/`, generated at runtime and excluded from the release tarball.

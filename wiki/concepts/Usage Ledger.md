@@ -3,7 +3,7 @@ type: concept
 title: Usage Ledger
 status: active
 created: 2026-09-30
-updated: 2026-12-19
+updated: 2026-12-23
 tags: [concept, cost, usage, data-contract]
 ---
 
@@ -144,7 +144,7 @@ Every close row `record` writes, the recording session's and each bound session'
 
 ## Readouts and markers
 
-- **Per-PR block.** A `gh pr merge` run as a Bash tool call prints the cost of the merged branch's spend in its merge window, in the shape every cost readout uses ([[Token Cost Readout]], "The Cost line and the cost box"): a box titled `PR #<N> Cost` with one `Total` row. Its time runs from the first to the last spend, with the active figure beside it. A minimum is announced by the `lower bound: some spend predates active-time tracking` marker below, never by a `Note:` line. The markers below follow it. The hook reads the pull request once with `gh pr view` to confirm the merge, and records the merge boundary only when GitHub says `MERGED`. `usage.sh pr <N> --json` prints the figures behind the block unrounded: tokens by bucket, sessions, span, `active_seconds` and `active_lower_bound`, the merge window, the coverage start, and the to-date spend of each root the branch sits under. The `Total` includes the audit sessions' recorded spend. The verdict record's `cost_usd` is the model cost of only the one audit run that wrote the record.
+- **Per-PR block.** A `gh pr merge` run as a Bash tool call prints the cost of the merged branch's spend in its merge window, in the shape every cost readout uses ([[Token Cost Readout]], "The Cost line and the cost box"): one figure, so the plain `Cost:` line. Its time runs from the first to the last spend, with the active figure beside it. A minimum is announced by the `lower bound: some spend predates active-time tracking` marker below, never by a `Note:` line. The markers below follow it. The hook reads the pull request once with `gh pr view` to confirm the merge, and records the merge boundary only when GitHub says `MERGED`. `usage.sh pr <N> --json` prints the figures behind the block unrounded: tokens by bucket, sessions, span, `active_seconds` and `active_lower_bound`, the merge window, the coverage start, and the to-date spend of each root the branch sits under. The figure includes the audit sessions' recorded spend. The verdict record's `cost_usd` is the model cost of only the one audit run that wrote the record.
 - **Initiative readout.** `usage.sh initiative <ref>` prints the spend of each node under each root of a ref. With `--line` it treats `<ref>` itself as the root and prints one plain full-cycle line, `Cost: <tokens> tokens, $<dollars>, <elapsed> (<active> active)`, with `Note:` lines under it when a model is unpriced or the active figure is a minimum; `--json` (with `--line` or `--box`) prints the figures as JSON, and every object carrying `elapsed_seconds` carries `active_seconds` and `active_lower_bound` beside it. The Total's active figure is the union over the root, never the sum of its rows. With `--box` it prints the cost box of the root: a row per workflow run closed under it, `Execute` for its branch and pull-request spend, and `Total` ([[Token Cost Readout]], "The Cost line and the cost box").
 - **Reconcile.** `usage.sh reconcile` prints attributed against unattributed spend.
 - **Coverage start.** The initiative and reconcile readouts, and a per-PR readout whose branch is unresolved, print the earliest recorded timestamp; `usage.sh pr --json` carries it as `coverage`. Spend before it was never captured.

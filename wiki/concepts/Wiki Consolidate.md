@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-05-06
-updated: 2026-12-03
+updated: 2026-12-23
 tags: [concept, claude, workflow, wiki]
 ---
 
