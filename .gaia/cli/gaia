@@ -36806,7 +36806,7 @@ var checkedSplit = (session, files, { after, before }) => {
     before: showAt(context, before, file2),
     file: file2
   }));
-  const blocked = changes.length === 0 ? splitBlocked(session) : "";
+  const blocked = splitBlocked(session);
   if (blocked !== "") {
     throw failedSplit(
       `the fixer found no permitted name: ${blocked}`,

@@ -196,7 +196,8 @@ const checkedSplit = (
     before: showAt(context, before, file),
     file,
   }));
-  const blocked = changes.length === 0 ? splitBlocked(session) : '';
+  // Read whatever changed: one file may be split and another left blocked.
+  const blocked = splitBlocked(session);
 
   if (blocked !== '') {
     throw failedSplit(

@@ -219,6 +219,13 @@ export const DROPPED_SPLITS: DroppedSplit[] = [
     split: {},
     splitBlocked: 'every name beside it is protected',
   },
+  {
+    name: 'finds no name for one file after splitting another',
+    reason:
+      'protected or forbidden paths leave its split no name for a new file',
+    split: SPLIT,
+    splitBlocked: 'every name beside the other file is protected',
+  },
 ];
 
 /** A fixer call that grows nothing and declares one access behavior. */
