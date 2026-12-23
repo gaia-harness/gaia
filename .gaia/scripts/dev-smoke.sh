@@ -27,7 +27,8 @@
 # the limit, the server exited or never answered in time, or the server it
 # started could not be stopped); 2 usage; 3 refused to start (no
 # resolvable port, the port is already held, no process backend to tell who
-# holds it, or an unreadable package registry and no package found without it).
+# holds it, or an unreadable package registry and no single package identified
+# without it).
 #
 # Test seam (not adopter tuning): GAIA_DEV_SMOKE_SERVER_COMMAND replaces
 # `pnpm dev` with a bash command string, run from the port package directory

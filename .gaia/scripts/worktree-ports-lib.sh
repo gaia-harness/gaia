@@ -204,8 +204,9 @@ gaia_ports_package_directory() {
   fi
 
   # Without jq (or with an unreadable registry) the registry cannot be read;
-  # the first directory in byte order, up to two levels down (a member sits at
-  # `apps/<name>`), using GAIA's ports is the stock layout's answer.
+  # the stock layout's answer is the first directory in byte order, up to two
+  # levels down (a member sits at `apps/<name>`), with a router config, else one
+  # with the port plugin: the only one when a registry file went unread.
   local unread_registry=''
   [ "$load_status" -ne 0 ] && [ -e "$tree_root/.gaia/packages.json" ] && unread_registry=1
   _gaia_ports_first_port_package "$(find "$tree_root" -mindepth 1 -maxdepth 2 -type d \( -name node_modules -o -name .git \) -prune -o -type d -print 2>/dev/null | LC_ALL=C sort)" "$unread_registry" && return 0
