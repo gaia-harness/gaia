@@ -360,7 +360,7 @@ case "$tool_name" in
     [[ -n "$command_line" ]] || exit 0
 
     if runs_guarded_script "$command_line"; then
-      # A read that fails returns 0 before any matcher names a kind.
+      # With no kind named, the 0 came from a read that failed, not from a match.
       if [ -z "${SCRIPT_KIND-}" ]; then
         printf 'BLOCKED: block-audit-loop-write.sh cannot split this command into its parts, so it cannot check it. Retry the call; if it is refused again, stop and report it.\n' >&2
         exit 2
