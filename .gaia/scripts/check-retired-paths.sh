@@ -34,7 +34,7 @@
 #     `apps/web/.claude/settings.json`, their hook registrations), and
 #     the frontmatter of .claude/rules/*.md and .claude/rules/maintainers/*.md
 #     (the `paths:` globs).
-#   `frontend/` tier, the retired package root only: the bodies of those rule
+#   `frontend/` tier, the retired package root and the 12 command files only: the bodies of those rule
 #     files, `apps/web/.claude/**`, and every other tracked Markdown file
 #     (`wiki/**`, root docs, `docs/**`, the migration notes) except the
 #     frozen history file `CHANGELOG.md`. Tests and fixtures
@@ -42,10 +42,9 @@
 #     package-relative by contract and is not scanned for the other tokens.
 #     `.claude/doctrine/*.md` is in this tier because it cites the web app's
 #     paths package-relative.
-#     Every file in this tier is checked for the 12 command files as well,
-#     except on the history lines that name them: the migration note in
-#     `.gaia/migrations/2.0.0.md` and the past audit findings in
-#     `.gaia/cli/health/taxonomy.md`.
+#     The command-file check skips history: every line of
+#     `.gaia/migrations/2.0.0.md`, and the lines of
+#     `.gaia/cli/health/taxonomy.md` that contain `8th audit`.
 #
 # The gate itself is not scanned: its patterns and its tracked-path table spell
 # every retired name by design.
