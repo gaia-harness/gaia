@@ -125,7 +125,7 @@ describe('a second run while one is serving the build', () => {
 });
 
 // The server and the guard must agree on the readiness answer, so the real
-// server is run here; a stub would pass with the guard switched off.
+// server is run here: a stub still passes if the server stops sending the marker.
 test('the guard recognizes the real Storybook server', async () => {
   const {port, server: placeholder} = await listenWith('');
   placeholder.close();
