@@ -16,7 +16,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
-- **New tagline:** GAIA now describes itself as "a disciplined harness for Claude Code", and the README intro now says merges wait for the audit (#4497).
+- **New tagline:** GAIA now describes itself as "a disciplined harness for Claude Code", and the README intro calls what clears a source change for merge "the audit" instead of "the Code Audit Team" (#4497).
 
 ## [2.4.0] - 2026-12-23
 
