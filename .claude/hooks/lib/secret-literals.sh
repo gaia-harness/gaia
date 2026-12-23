@@ -51,6 +51,7 @@ secret_literal_target="((const|let|var)[[:space:]]+([A-Za-z0-9_\$]*${secret_lite
 # its target needs no closing quote: a template literal can run past its line.
 secret_literal_single="'([^'\\\\]|\\\\.)*"
 secret_literal_double='"([^"\\]|\\.)*'
+# shellcheck disable=SC2016 # the backtick is the pattern, not a substitution
 secret_literal_template='`([^`\\]|\\.)*'
 # shellcheck disable=SC2034 # read by the sourcing hook
 secret_literal_match_pattern="${secret_literal_target}(${secret_literal_single}|${secret_literal_double}|${secret_literal_template}|\$)|^[[:space:]]*(${secret_literal_single}'|${secret_literal_double}\"|${secret_literal_template}\`)([^:]|\$)"

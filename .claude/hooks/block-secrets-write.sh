@@ -31,6 +31,8 @@
 #   - JavaScript and TypeScript string literal given to a suspicious name, in a
 #     file of any type but `.env.example`; the names, forms and limits are in
 #     lib/secret-literals.sh
+
+# shellcheck disable=SC2154  # the secret_* patterns are set in lib/secret-literals.sh
 set -euo pipefail
 
 payload=$(cat)
