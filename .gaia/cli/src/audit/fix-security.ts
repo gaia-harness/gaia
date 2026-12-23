@@ -297,7 +297,8 @@ export const runSecurityWriters = async (
 
 /**
  * Sends a gate failure in a writer's own test back to that writer, then
- * checks its edit; a refused edit holds the test out.
+ * checks its edit; a refused edit holds the test out, or abandons the fix when
+ * the test was already split for the line limit.
  */
 export const repairWriterFile = async (
   session: FixSession,

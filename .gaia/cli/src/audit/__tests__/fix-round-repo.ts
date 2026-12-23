@@ -50,8 +50,9 @@ export type RoundAnswers = {
 
 /**
  * The real effects, but for what these tests do not prove: the fix verifier,
- * every gate step but the release manifest's, the push, and the machinery's
- * protected-set and enforcement lookups. Git and the CLI bundle run for real.
+ * every gate step but the release manifest's, the push, the machinery's
+ * protected-set and enforcement lookups, and, when `releaseExclude` is given,
+ * the text of `.gaia/release-exclude`. Git and the CLI bundle run for real.
  */
 const partlyRealEffects = (
   root: string,

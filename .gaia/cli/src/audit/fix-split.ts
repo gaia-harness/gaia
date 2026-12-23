@@ -103,7 +103,8 @@ const isExcludedByOwnLine = (context: FlowContext, file: string): boolean => {
 };
 
 // The unprotected file the split created while shrinking a protected one, or
-// undefined. A set that cannot be read counts as protecting.
+// undefined. A set that cannot be read counts as protecting the shrunk file and
+// as not protecting the new one.
 const unprotectedHome = (
   context: FlowContext,
   shrunk: readonly string[],
@@ -205,8 +206,10 @@ const checkedSplit = (
 /**
  * Has the fixer split `files`, which the gate found over the line limit, once
  * each: a file already split, or made by a split, that is over the limit
- * abandons the fix, and so does a split that is not a pure move. The files a
- * split creates stay out of the scope budget (`fix-budget.ts`).
+ * abandons the fix, and so does a file release-excluded by its own line, a
+ * split that is not a pure move, or one that `checkedSplit` refuses for where
+ * the code landed. The files a split creates stay out of the scope budget
+ * (`fix-budget.ts`).
  */
 export const splitOverLimit = async (
   session: FixSession,

@@ -19,7 +19,8 @@ import {runFixGate} from './gate.js';
 // deletes a shipped file fails it, since the fixer answers only after. Another
 // step's repair may add or delete one too, so each earns the manifest one more.
 // A line-limit split is not counted either: file length alone never drops a
-// fix while the split is untried.
+// fix while the split is untried, unless the file is release-excluded by its
+// own line, which is never split.
 export const MAX_GATE_REPAIRS = 2;
 
 const isRepairSpent = (
