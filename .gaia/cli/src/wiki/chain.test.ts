@@ -6,7 +6,7 @@
  * sequence of git/gh invocations the fake observed.
  */
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawnSync} from 'node:child_process';
 import type {SpawnSyncReturns} from 'node:child_process';
 import {
   existsSync,
@@ -19,6 +19,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {resolveRepoRootFromImportMeta} from '../util/repo-root-fixture.js';
 import {run} from './chain.js';
 import type {CommandRunner} from './util/branch.js';
 
@@ -1433,6 +1434,74 @@ describe('wiki chain', () => {
       expect(statusCalls(recorded)).toHaveLength(1);
       expect(stampIndex).toBeGreaterThan(createIndex);
       expect(mergeIndex).toBeGreaterThan(stampIndex);
+    });
+
+    // Runs the real resolver, because the stub above cannot show that the path
+    // classes let a wiki run's own report through.
+    test('a report an instruction file names, with a page none names, posts the stamp and queues the merge', () => {
+      sandbox = setupSandbox();
+      const {root} = sandbox;
+
+      const git = (...args: string[]): void => {
+        execFileSync(
+          'git',
+          ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args],
+          {cwd: root, stdio: 'ignore'}
+        );
+      };
+
+      const write = (file: string, content: string): void => {
+        mkdirSync(path.dirname(path.join(root, file)), {recursive: true});
+        writeFileSync(path.join(root, file), content, 'utf8');
+      };
+      write(
+        '.gaia/audit/path-classes.json',
+        JSON.stringify({
+          instruction: ['.claude/**'],
+          outOfScope: ['wiki/**', '.claude/**', '.gaia/**'],
+          schema: 1,
+        })
+      );
+      write('.claude/rules/x.md', 'Write `wiki/meta/lint-report.md`.\n');
+      git('add', '-A');
+      git('commit', '-q', '-m', 'base');
+      git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      const changed = ['wiki/meta/lint-report.md', 'wiki/concepts/Unnamed.md'];
+      changed.forEach((file) => {
+        write(file, 'doc\n');
+      });
+      git('add', '-A');
+      git('commit', '-q', '-m', 'wiki run');
+
+      const resolver = '.gaia/scripts/resolve-audit-members.sh';
+      const recorded: RecordedCall[] = [];
+      const inner = finishRunner(recorded, {record: prRecord(changed)});
+      const answers: SpawnSyncReturns<string>[] = [];
+
+      const runner: CommandRunner = (command, args, spawnOptions) => {
+        const result = inner(command, args, spawnOptions);
+
+        if (args[0] !== resolver) return result;
+
+        const answer = spawnSync(
+          'bash',
+          [
+            path.join(resolveRepoRootFromImportMeta(import.meta.url), resolver),
+            ...args.slice(1),
+          ],
+          {cwd: root, encoding: 'utf8'}
+        );
+        answers.push(answer);
+
+        return answer;
+      };
+
+      expect(finishLanding(root, runner)).toBe(0);
+      expect(answers.map(({status, stdout}) => ({status, stdout}))).toEqual([
+        {status: 0, stdout: ''},
+      ]);
+      expect(statusCalls(recorded)).toHaveLength(1);
+      expect(mergeCalls(recorded)).toHaveLength(1);
     });
 
     test('a head already carrying a GAIA-Audit success gets no stamp over it, and still lands', () => {

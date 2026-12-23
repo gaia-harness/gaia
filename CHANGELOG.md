@@ -170,6 +170,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
+- **`/gaia-wiki` can merge its own pull request again:** the reports it writes under `wiki/meta/`, and `wiki/index.md`, counted as instructions, so every run that linted needed a full audit first. They no longer do; a page an instruction file tells Claude to read still needs one (#4457)
 - **`/gaia-wiki` merges two pages with nearly the same name:** choosing `Apply` tried to rename one page onto the other, which git refuses. The page you keep now takes in what only the other one says, and the other goes to `wiki/_archived/`. For pages about different subjects, such as Vite and Vitest, the recommended answer is now to keep both (#4460)
 - **A working-document id in an instruction file no longer stops `/gaia-wiki`:** the lint report quoted the id, the commit hook refused the report, and every run ended with nothing committed until the file was repaired (#4460)
 - **`/gaia-cleanse` can delete a stale memory entry:** a delete had to name the wiki page that holds the fact, and a stale entry has none. The reason now names what is gone, and the run checks that it does (#4456)
