@@ -60,7 +60,7 @@ Instruction files may not name a working document (`.claude/rules/working-doc-id
 
 ```bash
 grep -rEn "\b(FLOW-[0-9]{3,}|SPEC-[0-9]{3,})\b" \
-  .claude/skills/ .claude/commands/ .claude/agents/ .claude/rules/ .claude/hooks/ .claude/doctrine/ apps/web/.claude/
+  .claude/skills/ $([ -d .claude/commands ] && echo .claude/commands/) .claude/agents/ .claude/rules/ .claude/hooks/ .claude/doctrine/ apps/web/.claude/
 ```
 
 A match is a finding when the text names one document: in a heading, in brackets after a sentence, in a comment, or as a rule to follow (`operate under SPEC-<n>'s scope_boundaries`). It is not when it only shows a format: a template, a placeholder, a pattern, a variable or an argument's value.

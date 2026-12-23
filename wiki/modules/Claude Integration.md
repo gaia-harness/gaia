@@ -78,7 +78,7 @@ The pre-merge audit is `gaia audit run` ([[Audit Driver]]), run before a PR merg
 
 `.claude/skills/` holds workflow and context-triggered skills, and `apps/web/.claude/skills/` holds the scaffolders and the web app's context-triggered skills; list the folders directly for the current inventory.
 
-Claude cannot start a skill with `disable-model-invocation: true` on its own: the user types it ([[Claude Skills]] names the one exception). Every other skill also activates when its `description:` matches the task (`skeleton-loaders` when a task adds a loading state), except a `name-only` skill, which Claude starts only from a request that names the job ([[Claude Skills]]).
+Claude cannot start a skill with `disable-model-invocation: true` on its own: the user types it ([[Claude Skills]] names the one exception). Every other skill also activates when its `description:` matches the task (`skeleton-loaders` when a task adds a loading state), except a `name-only` skill, whose description is not in the listing ([[Claude Skills]]).
 
 ## settings.json
 

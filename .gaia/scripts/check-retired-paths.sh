@@ -28,6 +28,7 @@
 #     .claude/hooks/**, .gaia/scripts/** (not tests/ or fixtures/ directories),
 #     .github/workflows/**, .github/actions/**, .github/**/*.sh,
 #     .gaia/cli/src/** (not *.test.ts or __tests__/), .gaia/cli/templates/**,
+#     .gaia/statusline/**, .gaia/setup-features.json,
 #     .claude/agents/*.md, .claude/skills/**/*.md, both
 #     `settings.json` files (`.claude/settings.json` and
 #     `apps/web/.claude/settings.json`, their hook registrations), and
@@ -39,6 +40,8 @@
 #     frozen history file `CHANGELOG.md`. Tests and fixtures
 #     directories are skipped here too. The rest of `apps/web/.claude/**` is
 #     package-relative by contract and is not scanned for the other tokens.
+#     `.claude/doctrine/*.md` is in this tier because it cites the web app's
+#     paths package-relative, and is checked for the 12 command files as well.
 #
 # The gate itself is not scanned: its patterns and its tracked-path table spell
 # every retired name by design.
@@ -180,6 +183,7 @@ while IFS= read -r -d '' tracked_path; do
   case "$tracked_path" in
     .claude/hooks/* | .gaia/scripts/* | .github/workflows/* | .github/actions/* | .github/*.sh | \
       .gaia/cli/src/* | .gaia/cli/templates/* | .claude/rules/*.md | .claude/agents/*.md | .claude/skills/*.md | \
+      .gaia/statusline/* | .gaia/setup-features.json | \
       .claude/settings.json | apps/web/.claude/settings.json)
       printf '%s\n' "$tracked_path" >>"$scan_list"
       continue
@@ -205,6 +209,9 @@ function trim_text(text) {
 function frontend_hit(line) {
   return (line ~ /(^|[^A-Za-z0-9_.\\\/-])frontend\//)
 }
+function command_file_hit(line) {
+  return (line ~ /(^|[^A-Za-z0-9_-])\.claude\/commands\/(distribution-vet|gaia-cleanse|gaia-codify|gaia-debt|gaia-fitness|gaia-forensics|gaia-init|gaia-next|gaia-release|gaia-residue|gaia-truth|setup-gaia)\.md/)
+}
 function hit_kind(line,    rest, offset, before, lead) {
   gsub(/public\/(internal|private)|test\/(CI|describe)|Dockerfile\.dockerignore/, "", line)
   if (line ~ /(^|[^A-Za-z0-9_.\\\/-])(app|test|public)\//) return 1
@@ -213,7 +220,7 @@ function hit_kind(line,    rest, offset, before, lead) {
   if (line ~ /(^|[^A-Za-z0-9_\/-])(\.gaia\/scripts\/overlap-check\.sh|\.gaia\/scripts\/overlap\/|\.claude\/agents\/overlap-evaluator\.md|\.claude\/skills\/gaia\/references\/overlap-pass\.md)/) return 1
   if (line ~ /(^|[^A-Za-z0-9_-])(\.claude\/skills\/gaia\/references\/(drift-check\.md|plan\/test-table\.md|spec\/self-review(-dispatch)?\.md)|\.claude\/hooks\/(test-design-merge-gate|test-row-grant)\.sh|\.gaia\/scripts\/(test-drift-check\.sh|spec\/requirement-keys\.sh|test-design\/))/) return 1
   if (line ~ /(^|[^A-Za-z0-9_-])test-honesty-checker/) return 1
-  if (line ~ /(^|[^A-Za-z0-9_-])\.claude\/commands\/(distribution-vet|gaia-cleanse|gaia-codify|gaia-debt|gaia-fitness|gaia-forensics|gaia-init|gaia-next|gaia-release|gaia-residue|gaia-truth|setup-gaia)\.md/) return 1
+  if (command_file_hit(line)) return 1
   if (line ~ /(^|[^A-Za-z0-9_.-])tests(\.approved)?\.json([^A-Za-z0-9_]|$)/) return 1
   rest = line
   offset = 0
@@ -273,7 +280,7 @@ BEGIN {
       if (full && (!is_rule || in_front)) {
         if (!hit_kind(line) && !frontend_hit(line)) continue
       } else {
-        if (!frontend_hit(line)) continue
+        if (!frontend_hit(line) && !(path ~ /^\.claude\/doctrine\// && command_file_hit(line))) continue
       }
       allowed = 0
       for (i = 0; i < allow_count; i++) {

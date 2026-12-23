@@ -157,6 +157,16 @@ case_lacks() {
     case_has "RETIRED .claude/hooks/$name.sh:1:" || return 1
   done
   case_lacks '.claude/hooks/own.sh' || return 1
+
+  reset_repo commands
+  mkdir -p "$repo/.gaia/statusline" "$repo/.claude/doctrine"
+  printf '[ -f "$state_root/.claude/commands/gaia-init.md" ]\n' >"$repo/.gaia/statusline/x.sh"
+  printf 'Read `.claude/commands/gaia-next.md`.\n' >"$repo/.claude/doctrine/x.md"
+  printf '{"reference": ".claude/commands/setup-gaia.md"}\n' >"$repo/.gaia/setup-features.json"
+  gate_case "old command paths outside the hooks" "$repo" 1
+  case_has 'RETIRED .gaia/statusline/x.sh:1:' || return 1
+  case_has 'RETIRED .claude/doctrine/x.md:1:' || return 1
+  case_has 'RETIRED .gaia/setup-features.json:1:' || return 1
 }
 
 @test "an over-match negative stays clean and its near-miss is still reported" {
