@@ -74,7 +74,6 @@ In feature-branch mode, skip this step.
 1. Commit through the Quality Gate.
 2. `git push -u origin <branch-name>`
 3. `gh pr create --draft`, titled by `wiki/decisions/Naming Conventions.md`.
-4. `bash .gaia/scripts/pr-body-stamp.sh write --pr <N>`
 
 End the body's `## Summary` with one `Closes #<n>` for each issue the work closes, and `Refs #<n>` or `Part of #<n>` for one it only touches. Never put a closing keyword in a commit message: the squash merge carries it to `main`, where it closes the issue whatever the body says.
 
@@ -101,132 +100,35 @@ Add `--attempts 20` to a merge queued with `--auto`. Only `MERGED` goes on to cl
 
 ## 8. Cleanup
 
-Only after `MERGED`. Pick the section by how this session holds the branch, and run its commands as written: they find the default branch, which is not always `main`.
+Only after `MERGED`. One script does it, run from the main checkout with `<N>` the pull request number:
 
-- Never force a pull, and never stash. When a pull fails, report it and stop.
-- A main checkout on a branch other than the default branch and the merged branch belongs to another session: skip the checkout and the pull, as the commands do, and say so.
-- When `worktree-removal-check.sh` exits non-zero, stop there: remove nothing, delete no branch, pull nothing. Show its whole output, and name the kept worktree in the run's final report.
+```bash
+bash .gaia/scripts/merge-cleanup.sh --pr <N>
+```
+
+It finds the branch and its worktree, removes both, prunes the branch's local state, and pulls the default branch. Whatever it says it skipped or left in place, relay with its next steps. Run it by the section below that matches how this session holds the branch.
+
+- On a non-zero exit, stop and show its whole output. When it kept a worktree, name that worktree in the run's final report.
+- Never force a pull, and never stash. Never delete by hand what the script refused to delete, unless the user decides it.
+- A main checkout older than the script lacks it. On its default branch, pull it first with `git pull --ff-only origin <default branch>`; the script then runs the install that pull needs. On any other branch, delete nothing and report that the cleanup is still to do.
 
 ### Worktree entered by name in this session
 
 For a tree this session created with `EnterWorktree({name})`. From inside it, with `RESOLVED_ROOT` as the path:
 
 ```bash
-bash .gaia/scripts/worktree-removal-check.sh --tree <worktree path>
+bash .gaia/scripts/merge-cleanup.sh --pr <N> --check <worktree path>
 ```
 
-On exit 127 the branch is older than the script: run `git -C <worktree path> status --porcelain` instead, and stop if it lists anything.
-
-Only once the check passes, call `ExitWorktree({action: "remove", discard_changes: true})`. It returns the session to the main checkout and leaves the renamed branch, so there run:
-
-```bash
-if git show-ref --verify --quiet refs/heads/<branch-name>; then
-  git branch -D <branch-name>
-fi
-bash .gaia/scripts/state-cleanup.sh --branch <branch-name>
-git fetch --prune origin
-default_branch=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)
-default_branch=${default_branch#origin/}
-for candidate in main master; do
-  [ -z "$default_branch" ] && git show-ref --verify --quiet "refs/remotes/origin/$candidate" && default_branch=$candidate
-done
-[ -n "$default_branch" ] || default_branch=main
-head_branch=$(git rev-parse --abbrev-ref HEAD)
-if [ "$head_branch" = "$default_branch" ]; then
-  pre_pull_head=$(git rev-parse HEAD)
-  if ! git pull --ff-only origin "$default_branch"; then
-    printf 'The pull failed. Next steps, from the main checkout: git pull --ff-only origin %s, then pnpm install --frozen-lockfile.\n' "$default_branch" >&2
-    exit 1
-  fi
-  if ! git diff --quiet "$pre_pull_head" HEAD -- pnpm-lock.yaml; then
-    if ! pnpm install --frozen-lockfile; then
-      printf 'The install failed; the worktree and branch stay removed. Next step: run pnpm install --frozen-lockfile in the main checkout and read its output.\n' >&2
-      exit 1
-    fi
-  fi
-else
-  printf 'The main checkout is on %s, held by a peer session: skipped the pull and the install. Next steps, from the main checkout: git pull --ff-only origin %s, then pnpm install --frozen-lockfile.\n' "$head_branch" "$default_branch"
-fi
-```
+On exit 127 the branch is older than the script: run the main checkout's copy instead, by its absolute path. Only once it exits 0, call `ExitWorktree({action: "remove", discard_changes: true})`, which returns the session to the main checkout. Run the script there: the call leaves the renamed branch behind.
 
 ### Worktree entered by path or in an earlier session
 
-`ExitWorktree` cannot remove these. When the session is inside the tree, leave it with `ExitWorktree({action: "keep"})`. Then find the tree:
-
-```bash
-git -C <main checkout path> worktree list --porcelain
-```
-
-Take `<worktree path>` from its `worktree` line and `<branch-name>` from the `branch refs/heads/` line of the same record. The two names can differ, so never work one out from the other. Check it:
-
-```bash
-bash .gaia/scripts/worktree-removal-check.sh --tree <worktree path>
-```
-
-Only once the check passes, run this, with each path typed out:
-
-```bash
-git -C <main checkout path> worktree remove --force <worktree path> || exit 1
-if git -C <main checkout path> show-ref --verify --quiet refs/heads/<branch-name>; then
-  git -C <main checkout path> branch -D <branch-name>
-fi
-bash <main checkout path>/.gaia/scripts/state-cleanup.sh --branch <branch-name>
-git -C <main checkout path> fetch --prune origin
-default_branch=$(git -C <main checkout path> symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)
-default_branch=${default_branch#origin/}
-for candidate in main master; do
-  [ -z "$default_branch" ] && git -C <main checkout path> show-ref --verify --quiet "refs/remotes/origin/$candidate" && default_branch=$candidate
-done
-[ -n "$default_branch" ] || default_branch=main
-head_branch=$(git -C <main checkout path> rev-parse --abbrev-ref HEAD)
-if [ "$head_branch" = "$default_branch" ]; then
-  pre_pull_head=$(git -C <main checkout path> rev-parse HEAD)
-  if ! git -C <main checkout path> pull --ff-only origin "$default_branch"; then
-    printf 'The pull failed. Next steps, from <main checkout path>: git pull --ff-only origin %s, then pnpm install --frozen-lockfile.\n' "$default_branch" >&2
-    exit 1
-  fi
-  if ! git -C <main checkout path> diff --quiet "$pre_pull_head" HEAD -- pnpm-lock.yaml; then
-    if ! pnpm -C <main checkout path> install --frozen-lockfile; then
-      printf 'The install failed; the worktree and branch stay removed. Next step: run pnpm install --frozen-lockfile in <main checkout path> and read its output.\n' >&2
-      exit 1
-    fi
-  fi
-else
-  printf 'The main checkout is on %s, held by a peer session: skipped the pull and the install. Next steps, from <main checkout path>: git pull --ff-only origin %s, then pnpm install --frozen-lockfile.\n' "$head_branch" "$default_branch"
-fi
-```
+`ExitWorktree` cannot remove these. When the session is inside the tree, leave it with `ExitWorktree({action: "keep"})`, then run the script.
 
 ### Feature branch
 
-From the main checkout. It stops, with nothing deleted, when another worktree holds the default branch:
-
-```bash
-default_branch=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)
-default_branch=${default_branch#origin/}
-for candidate in main master; do
-  [ -z "$default_branch" ] && git show-ref --verify --quiet "refs/remotes/origin/$candidate" && default_branch=$candidate
-done
-[ -n "$default_branch" ] || default_branch=main
-head_branch=$(git rev-parse --abbrev-ref HEAD)
-if [ "$head_branch" = "<branch-name>" ]; then
-  if git worktree list --porcelain | awk -v held_line="branch refs/heads/$default_branch" '/^worktree / { n++ } n > 1 && $0 == held_line { held = 1 } END { exit !held }'; then
-    printf 'A linked worktree holds %s, so the main checkout cannot check it out. Nothing was deleted.\n' "$default_branch" >&2
-    exit 1
-  fi
-  git checkout "$default_branch" || exit 1
-  head_branch=$default_branch
-fi
-if [ "$head_branch" = "$default_branch" ]; then
-  git pull --ff-only origin "$default_branch" || exit 1
-else
-  printf 'The main checkout is on %s, held by a peer session: skipped the pull.\n' "$head_branch"
-fi
-if git show-ref --verify --quiet refs/heads/<branch-name>; then
-  git branch -D <branch-name>
-fi
-bash .gaia/scripts/state-cleanup.sh --branch <branch-name>
-git fetch --prune origin
-```
+Run the script.
 
 ### Sub-agent context: continuation prompt
 
@@ -235,22 +137,16 @@ A sub-agent started with `isolation: "worktree"` or a `cwd` cannot call `ExitWor
 ```
 The worktree at <ABSOLUTE-PATH-TO-WORKTREE> is ready to discard.
 PR #<N> squash-merged as <short-sha>. From a shell at
-<ABSOLUTE-PATH-TO-MAIN-CHECKOUT>, run:
+<ABSOLUTE-PATH-TO-MAIN-CHECKOUT>, run this, and stop and report its output when it exits non-zero:
 
-    bash .gaia/scripts/worktree-removal-check.sh --tree <ABSOLUTE-PATH-TO-WORKTREE>   # stop and report its output when it exits non-zero
-    git worktree remove --force <ABSOLUTE-PATH-TO-WORKTREE>
-    git branch -D <branch-name>   # if it still exists
-    bash <ABSOLUTE-PATH-TO-MAIN-CHECKOUT>/.gaia/scripts/state-cleanup.sh --branch <branch-name>
-    git -C <ABSOLUTE-PATH-TO-MAIN-CHECKOUT> fetch --prune origin
-    git -C <ABSOLUTE-PATH-TO-MAIN-CHECKOUT> pull --ff-only origin <DEFAULT-BRANCH>   # only when `git rev-parse --abbrev-ref HEAD` there prints <DEFAULT-BRANCH>
-    pnpm -C <ABSOLUTE-PATH-TO-MAIN-CHECKOUT> install --frozen-lockfile   # only when that pull ran and changed pnpm-lock.yaml
+    bash .gaia/scripts/merge-cleanup.sh --pr <N>
 ```
 
-Find `<DEFAULT-BRANCH>` as the commands above do. A skill with cleanup steps of its own adds them at the end of the list.
+A skill with cleanup steps of its own adds them at the end.
 
 ### Leftover-file cleanup after an update merge
 
-Only when the merged branch is a `/update-gaia` branch (its name starts with `update/`) and the pull above ran and succeeded. Run everything here from the main checkout.
+Only when the merged branch is a `/update-gaia` branch (its name starts with `update/`) and the script's last line says the main checkout was pulled. Run everything here from the main checkout.
 
 1. List what retired features left behind:
 

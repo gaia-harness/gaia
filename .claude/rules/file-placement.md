@@ -8,6 +8,8 @@ paths:
 
 ## `.claude/hooks/**`
 
+Adding or changing a hook: read `## Adding hooks` in `wiki/concepts/Claude Hooks.md`, and check what you have already written against it.
+
 **Add a new hook at the root of `.claude/hooks/`. Do not create a subdirectory.**
 
 ## Register the hook

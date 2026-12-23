@@ -23,24 +23,6 @@ const USAGE_TIMEOUT_SECONDS = 120;
 // Tail of the marker lines kept in the run log beside the matched error line.
 const MARKER_TAIL_CHARACTERS = 1000;
 
-// The pattern `.claude/hooks/lib/pr-body-stamp.sh` owns, as `pr_body_stamp_pattern`,
-// applied to one line at a time. `[ \t\n\v\f\r]` is its `[[:space:]]` in the C
-// locale; JS `\s` would also take Unicode spaces (NBSP, BOM, U+3000) the lib
-// does not count. `\r` also covers the carriage return that lib drops first.
-const HEAD_STAMP_LINE = /^[ \t\n\v\f\r]*<!--[ \t\n\v\f\r]*gaia-pr-body-head:/;
-
-/**
- * The PR body without its head stamp. The stamp says the body's prose was
- * re-read at a head, and the audit's own fix commits would leave it naming
- * a head before them.
- */
-export const withoutHeadStamp = (body: string): string =>
-  body
-    .split('\n')
-    .filter((line) => !HEAD_STAMP_LINE.test(line))
-    .join('\n')
-    .trimEnd();
-
 /** The PR body with the build-cost block replaced, or appended once. */
 export const withBuildCost = (body: string, block: string): string => {
   const start = body.indexOf(BUILD_COST_START);
@@ -207,7 +189,7 @@ const headBranchUsage = (
   return headUsage;
 };
 
-/** Writes the build-cost block into the PR body, dropping the head stamp. */
+/** Writes the build-cost block into the PR body. */
 export const replaceBuildCost = (
   context: PublishContext,
   calls: readonly ModelCallRecord[]
@@ -277,7 +259,7 @@ export const replaceBuildCost = (
 
   effects.writeFile(
     bodyFile,
-    withBuildCost(withoutHeadStamp(view.stdout.replace(/\n$/, '')), block)
+    withBuildCost(view.stdout.replace(/\n$/, ''), block)
   );
 
   succeeded(

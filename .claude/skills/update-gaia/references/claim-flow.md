@@ -75,11 +75,7 @@ printf '%s\n' '<summary line>' '<summary line>' > <main checkout path>/.gaia/loc
 gh pr edit <CLAIM_PR> --body-file <main checkout path>/.gaia/local/cache/shared/update-gaia/run/pr-body.md
 ```
 
-```bash
-bash .gaia/scripts/pr-body-stamp.sh write --pr <CLAIM_PR>
-```
-
-When the edit fails, print the summary for the user to paste, skip the stamp and continue. Then take the claim off the statusline, reporting a failure without stopping:
+When the edit fails, print the summary for the user to paste and continue. Then take the claim off the statusline, reporting a failure without stopping:
 
 ```bash
 bash <main checkout path>/.gaia/scripts/update-check-bust.sh --cache <main checkout path>/.gaia/local/cache/shared/update-check.json --mode gaia --version <LATEST> --drop-claim <CLAIM_PR>

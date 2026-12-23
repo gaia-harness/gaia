@@ -28,6 +28,11 @@
 #     allowlist, and any other tail by shape, a 13+ alphanumeric run mixing
 #     letters and digits. That shape bound is the honest limit, an all-letter
 #     or under-13 secret parked in a comment clears it.
+#   - JavaScript and TypeScript string literal given to a suspicious name, in a
+#     file of any type but `.env.example`; the names, forms and limits are in
+#     lib/secret-literals.sh
+
+# shellcheck disable=SC2154  # the secret_* patterns are set in lib/secret-literals.sh
 set -euo pipefail
 
 payload=$(cat)
@@ -53,6 +58,15 @@ set +e
 set -e
 if ! type gaia_hook_payload_read >/dev/null 2>&1; then
   printf 'BLOCKED: block-secrets-write.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+  exit 2
+fi
+
+set +e
+# shellcheck source=lib/secret-literals.sh
+[ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/secret-literals.sh" ] && . "$_jq_library_directory/secret-literals.sh" 2>/dev/null
+set -e
+if ! type secret_shaped >/dev/null 2>&1 || ! type find_secret_literal >/dev/null 2>&1; then
+  printf 'BLOCKED: block-secrets-write.sh cannot load lib/secret-literals.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
 gaia_hook_payload_read_or_refuse "$payload" block-secrets-write.sh
@@ -160,7 +174,7 @@ fi
 # bash, and a group that only accepts the bare keyword takes exactly those lines
 # back out of the scan, which is the failure recognizing the keywords exists to
 # close. `typeset` is bash's synonym for `declare` and belongs with the others.
-name_re='^[[:space:]]*((export|declare|typeset|local|readonly)[[:space:]]+(-[A-Za-z-]+[[:space:]]+)*)?[A-Za-z_][A-Za-z0-9_]*(_TOKEN|_SECRET|_KEY|_PASSWORD)[[:space:]]*='
+name_re='^[[:space:]]*((export|declare|typeset|local|readonly)[[:space:]]+(-[A-Za-z-]+[[:space:]]+)*)?[A-Za-z_][A-Za-z0-9_]*('"$secret_name_endings"')[[:space:]]*='
 
 # Everything run once per matching line matches in bash and returns through a
 # variable: a command substitution, grep or sed per line adds processes, and a
@@ -177,20 +191,6 @@ trim_value() {
   if [[ "$trimmed_value" =~ $surrounding_space_pattern ]]; then trimmed_value=${BASH_REMATCH[1]}; fi
   if [[ "$trimmed_value" =~ $double_quoted_pattern ]]; then trimmed_value=${BASH_REMATCH[1]}; fi
   if [[ "$trimmed_value" =~ $single_quoted_pattern ]]; then trimmed_value=${BASH_REMATCH[1]}; fi
-}
-
-# secret_shaped <text>: 0 when the text carries a run of 13+ alphanumerics
-# mixing letters and digits. Prose does not take that shape. Its honest limit:
-# an all-letter secret clears it, and so does anything under 13 characters.
-long_run_pattern='[A-Za-z0-9]{13,}'
-secret_shaped() {
-  local remaining_text=$1 run
-  while [[ "$remaining_text" =~ $long_run_pattern ]]; do
-    run=${BASH_REMATCH[0]}
-    if [[ "$run" =~ [0-9] && "$run" =~ [A-Za-z] ]]; then return 0; fi
-    remaining_text=${remaining_text#*"$run"}
-  done
-  return 1
 }
 
 # The -i of the placeholder shapes is nocasematch, switched on for that one
@@ -371,5 +371,14 @@ while IFS= read -r line; do
   fi
   deny "BLOCKED: write contains a non-placeholder secret assignment: '$line'. Use environment variables / .env (gitignored), not committed source."
 done < <(printf '%s\n' "$assignment_lines")
+
+# 5. A quoted literal given to a suspicious name in JavaScript or TypeScript.
+#    The names, the forms and what they miss: lib/secret-literals.sh.
+scan_status=0
+literal_matches=$(grep -noE "$secret_literal_match_pattern" < <(printf '%s\n' "$content")) || scan_status=$?
+require_scan "$scan_status"
+if find_secret_literal "$literal_matches"; then
+  deny "BLOCKED: write puts a secret-shaped literal in a secret-named variable or property, at: $secret_literal_match. Read it from an environment variable / .env (gitignored), not committed source."
+fi
 
 exit 0

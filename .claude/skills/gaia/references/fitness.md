@@ -144,7 +144,7 @@ Ask once with `AskUserQuestion`, header `Publish fixes?`, "Fitness healed <N> fi
    bash .gaia/scripts/fitness-publish.sh open --root <RESOLVED_ROOT> --branch <branch> --message-file <SCRATCH>/commit-message.txt --title "<commit subject>" --body-file <SCRATCH>/pr-body.md
    ```
 
-   It commits, pushes, opens a draft pull request and prints its number. When it fails, end the run with its `fitness-publish: failed:` line: never retry, force-push or amend. When it worked, run `bash .gaia/scripts/pr-body-stamp.sh write --pr <N>`.
+   It commits, pushes, opens a draft pull request and prints its number. When it fails, end the run with its `fitness-publish: failed:` line: never retry, force-push or amend.
 3. **Open PR only** ends here: give the number, and say that it is a draft and that no merge was tried.
 4. **Publish**: follow `wiki/concepts/PR Merge Workflow.md` to the merge. Its `## Run the audit` says whether this pull request needs the audit. One that the merge hook lets through without an audit gets the review in `.claude/skills/gaia/references/pr-review.md` instead. Never ask the interactive merge question (`wiki/concepts/PR Merge Workflow.md` `### 4. Merge`); the `audit clean` question about a leftover with no usable file or line still comes first. Merge in a Bash call of its own, with this command, all its options included:
 

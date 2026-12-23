@@ -1,7 +1,8 @@
 /**
  * What a fix may change: the mechanical form of the scope the coding guidelines
  * give a change (`## 2. Surgical Changes` in
- * `.claude/rules/coding-guidelines.md`), with the pull request as the change.
+ * `.claude/rules/coding-guidelines.md`), less its judgment call on older
+ * defects, with the pull request as the change.
  * What it adds to the guideline: a Minor not on the pull request's own lines is
  * recorded, not fixed, and so is a sibling in a file the pull request did not
  * change, even inside a budget. A Critical or Major entry, or an authored

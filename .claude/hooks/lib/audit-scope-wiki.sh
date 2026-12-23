@@ -6,19 +6,22 @@
 #
 # Bash 3.2 compatible (macOS default). Never `cd`.
 
+# Wiki pages that are never instructions, though an instruction file names them:
+# it names a report under wiki/meta/ as the place to write to, and the index is
+# a list of links that changes with every page added. An entry ending in `/` is
+# a folder. The audit driver keeps a verified copy of this list.
+_AUDIT_SCOPE_WIKI_NEVER_INSTRUCTION=(wiki/meta/ wiki/index.md)
+
 # _audit_scope_wiki_records <root> <instruction-globs> [tree-ish] [page-base]
 #
 # Prints an `audited` record for each wiki page an instruction file names: the
 # working tree's tracked files, or the named tree-ish's. The caller makes every
 # such page skippable, as the owner records are. One `git grep` for
 # every page at once, matching fixed strings because page names hold spaces.
-# Any matched text that is not a listed page name is left out. So are the
-# reports under wiki/meta/ and wiki/index.md: an instruction file names a
-# report as the place to write to, and the index is a list of links that
-# changes with every page added, so neither is an instruction. The candidates
-# are the working tree's pages plus the tree-ish's or, in working-tree mode,
-# <page-base>'s, so a named page the branch added, deleted or renamed away is
-# still audited.
+# Any matched text that is not a listed page name is left out. So is every page
+# _AUDIT_SCOPE_WIKI_NEVER_INSTRUCTION names. The candidates are the working
+# tree's pages plus the tree-ish's or, in working-tree mode, <page-base>'s, so a
+# named page the branch added, deleted or renamed away is still audited.
 # Prints nothing outside a git repository or with no instruction glob; returns
 # 1 when git cannot list the pages or search the instruction files, or the
 # filter or match step fails.
@@ -41,7 +44,15 @@ _audit_scope_wiki_records() {
     rm -f "$pages_file"
     return 1
   fi
-  if ! printf '%s\n' "$listing" | awk '/^wiki\/.*\.md$/ && !/^wiki\/meta\// && $0 != "wiki/index.md"' > "$pages_file"; then
+  if ! printf '%s\n' "$listing" | NEVER="$(printf '%s\n' ${_AUDIT_SCOPE_WIKI_NEVER_INSTRUCTION[@]+"${_AUDIT_SCOPE_WIKI_NEVER_INSTRUCTION[@]}"})" awk '
+    BEGIN { count = split(ENVIRON["NEVER"], never, "\n") }
+    /^wiki\/.*\.md$/ {
+      for (i = 1; i <= count; i++) {
+        if (never[i] ~ /\/$/ ? index($0, never[i]) == 1 : $0 == never[i]) next
+      }
+      print
+    }
+  ' > "$pages_file"; then
     rm -f "$pages_file"
     return 1
   fi

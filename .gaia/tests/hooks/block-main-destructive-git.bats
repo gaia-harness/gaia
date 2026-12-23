@@ -1500,7 +1500,7 @@ run_hop() {
   assert_denied_by_json
   grep -qF -- "'feature'" <<<"$output"
   grep -qF -- '#42' <<<"$output"
-  grep -qF -- 'worktree arm' <<<"$output"
+  grep -qF -- '.gaia/scripts/merge-cleanup.sh --pr <N>' <<<"$output"
   grep -qF -- 'with the ! prefix' <<<"$output"
 }
 

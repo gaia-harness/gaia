@@ -257,10 +257,10 @@ _gaia_pull_gate_is_behind() {
   [[ "$local_prerelease" < "$origin_prerelease" ]]
 }
 
-# _gaia_pull_gate_default_branch <tree>: the default branch name without its
+# gaia_default_branch <tree>: the default branch name without its
 # `origin/` prefix, read in that order: origin/HEAD, origin/main, origin/master,
 # else `main`.
-_gaia_pull_gate_default_branch() {
+gaia_default_branch() {
   local tree="$1" branch
   branch="$(git -C "$tree" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)" || branch=""
   if [ -n "$branch" ]; then
@@ -285,7 +285,7 @@ _gaia_pull_gate_default_branch() {
 # is the way out.
 _gaia_pull_gate_main_ahead() {
   local main_root="$1" command_name="$2" default_branch ahead_count noun=commits
-  default_branch="$(_gaia_pull_gate_default_branch "$main_root")"
+  default_branch="$(gaia_default_branch "$main_root")"
   git -C "$main_root" show-ref --verify --quiet "refs/heads/$default_branch" 2>/dev/null || return 0
   git -C "$main_root" show-ref --verify --quiet "refs/remotes/origin/$default_branch" 2>/dev/null || return 0
   ahead_count="$(git -C "$main_root" rev-list --count "refs/remotes/origin/$default_branch..refs/heads/$default_branch" 2>/dev/null)" || return 0
@@ -321,7 +321,7 @@ gaia_pull_gate() {
 
   _gaia_pull_gate_is_behind "$local_version" "$origin_version" || return 0
 
-  default_branch="$(_gaia_pull_gate_default_branch "$main_root")"
+  default_branch="$(gaia_default_branch "$main_root")"
   printf 'GAIA %s is on origin/%s and this checkout has %s. New work needs it first.\n' \
     "$origin_version" "$default_branch" "$local_version"
 

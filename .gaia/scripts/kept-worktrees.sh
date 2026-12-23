@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 #
-# kept-worktrees.sh: the ledger of worktrees a post-merge cleanup kept, and the
-# session-start reminder that lists the orphaned ones until they are removed.
+# kept-worktrees.sh: the ledger of worktrees a post-merge cleanup or a removal
+# check kept, and the session-start reminder that lists the orphaned ones.
 #
-#   bash .gaia/scripts/kept-worktrees.sh record --tree <path> --branch <branch> --why <text>
+#   bash .gaia/scripts/kept-worktrees.sh record --tree <path> --branch <branch> --why <text> [--pull-request <n>]
 #   bash .gaia/scripts/kept-worktrees.sh occupy --session <id> --tree <path>
 #   bash .gaia/scripts/kept-worktrees.sh remind [directory]
 #   bash .gaia/scripts/kept-worktrees.sh remind --main-root <path> [--own-tree <path>]
@@ -17,9 +17,10 @@
 # worktree-removal-check.sh stops a removal when the tree still holds work and
 # says so once, in that run's output; nothing else surfaces the tree again.
 # Candidates come from two sources:
-#   ledger   `record`, which the check runs when it stops, writes one line per
-#            tree path (tree, branch, why; tab separated) to the main
-#            checkout's .gaia/local/kept-worktrees.tsv, so every tree reads
+#   ledger   `record`, which that check runs when it stops, and merge-cleanup.sh
+#            when the branch holds unmerged commits, writes one line per
+#            tree path (tree, branch, why, pull request; tab separated) to
+#            the main checkout's .gaia/local/kept-worktrees.tsv, so every tree reads
 #            one ledger. The cleanup arm stops before its `git fetch --prune`,
 #            so a kept tree's remote-tracking ref usually survives and will
 #            not read [gone] until a later prune; the ledger covers that
@@ -31,14 +32,20 @@
 #
 # A candidate is listed only when it is orphaned, and unknown on any term
 # means not listed:
-#   merged   a ledger tree is merged by contract: the check runs only from
-#            post-merge cleanup. A [gone] tree is merged when its tip is an
-#            ancestor of its remote's HEAD branch, or when the cached lookup
-#            found a merged pull request whose head is that tip. A squash
-#            merge defeats the ancestry test, so `lookup-merged` asks gh, in a
-#            detached process at most once per LOOKUP_INTERVAL_MINUTES, never
-#            on the session-start path; until it answers the tree is not
-#            listed. An unmerged or abandoned tree is never listed.
+#   merged   not tested for a ledger tree. A direct run of the check records
+#            one too, with no proof of a merge. An entry
+#            that names a pull request may hold commits that pull request did
+#            not merge, so its next step is the cleanup, which checks everything
+#            again, never a forced removal. An entry whose tree has another
+#            branch checked out, or a detached HEAD when the entry names a
+#            branch, is not listed, since the entry says nothing about that
+#            work. A [gone] tree
+#            is merged when its tip is an ancestor of its remote's HEAD
+#            branch, or when the cached lookup found a merged pull request
+#            whose head is that tip. A squash merge defeats the ancestry
+#            test, so `lookup-merged` asks gh, in a detached process at most
+#            once per LOOKUP_INTERVAL_MINUTES, never on the session-start
+#            path; until it answers the tree is not listed.
 #   unheld   no live Claude session occupies it. `occupy`, which worktree
 #            provisioning runs on session start and on EnterWorktree, records
 #            the session's tree; the session's host process comes from the
@@ -56,15 +63,17 @@
 #
 # Every subcommand exits 0 on every path and prints nothing when a read or
 # write fails, so none can fail the check's stop or a session start. The
-# reminder never removes a tree: it only drops ledger lines whose tree
-# is no longer listed, and the occupancy records of a tree it checks whose
-# session has exited. The ports reap drops the rest.
+# reminder never removes a tree. It drops a ledger line when git no longer lists
+# its tree as a live worktree, or when the tree has moved off the branch the
+# line names (to another branch or a detached HEAD) and that branch does not
+# exist. It drops the occupancy records
+# of a tree it checks whose session has exited. The ports reap drops the rest.
 #
 # Cost, paid at every session start: one `git worktree list --porcelain`, one
 # `git for-each-ref`, one ledger read and one awk. Only when a candidate
 # exists: an occupancy read and a `ps` per occupying session, an ancestry test
 # per [gone] candidate, one `git log` per listed tree, and one check call per
-# listed ledger tree.
+# listed ledger tree, two when it names no pull request.
 # No fetch and no network on this path, no per-tree `git status`, no jq.
 #
 # Bash 3.2 compatible. Never `cd`, except in the detached lookup's subshell:
@@ -107,20 +116,25 @@ is_session_id() {
   return 0
 }
 
-record() { # <tree> <branch> <why>
-  local tree_root main_root ledger ledger_directory temporary
+record() { # <tree> <branch> <why> [pull request]
+  local tree_root main_root ledger ledger_directory temporary pull_request=${4:-}
   tree_root=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 0
   main_root=$(gaia_resolve_main_root "$tree_root" 2>/dev/null) || return 0
   ledger=$(ledger_path "$main_root")
   ledger_directory=${ledger%/*}
   mkdir -p "$ledger_directory" 2>/dev/null || return 0
   temporary="$ledger.$$.tmp"
+  # A removal check run by hand names no pull request. The one on record stays,
+  # or the reminder would offer a forced removal of commits never merged.
+  if [ -z "$pull_request" ] && [ -f "$ledger" ]; then
+    pull_request=$(KEPT_TREE="$tree_root" KEPT_BRANCH="$2" awk -F '\t' '$1 == ENVIRON["KEPT_TREE"] && $2 == ENVIRON["KEPT_BRANCH"] { print $4; exit }' "$ledger" 2>/dev/null)
+  fi
   # One line per tree path: a second stop of the same tree replaces its line.
   if {
     if [ -f "$ledger" ]; then
       KEPT_TREE="$tree_root" awk -F '\t' '$1 != ENVIRON["KEPT_TREE"]' "$ledger"
     fi
-    printf '%s\t%s\t%s\n' "$tree_root" "$2" "$3"
+    printf '%s\t%s\t%s\t%s\n' "$tree_root" "$2" "$3" "$pull_request"
   } >"$temporary" 2>/dev/null; then
     mv -f "$temporary" "$ledger" 2>/dev/null || rm -f "$temporary" 2>/dev/null
   else
@@ -261,7 +275,7 @@ EOF
 
 remind() { # [directory] | --main-root <path> [--own-tree <path>]
   local main_root="" own_tree="" ledger ledger_input porcelain references survivors candidates
-  local tree branch why source tip remote listing="" held_count=0 unconfirmed=false age
+  local tree branch why source tip remote pull_request listing="" held_count=0 unconfirmed=false age
   while [ $# -gt 0 ]; do
     case "$1" in
       --main-root | --own-tree)
@@ -289,9 +303,17 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
   # A worktree counts as live when git lists it and does not mark it
   # prunable (its directory is gone). The first entry is the main checkout,
   # never a kept tree. Ledger lines for trees that are not live are dropped,
-  # and the survivors are written only when something was dropped. Each
-  # candidate is printed once, `tree<US>branch<US>why<US>source<US>tip<US>remote`,
-  # ledger first (source `checked`: the removal check ran) then [gone]
+  # and the survivors are written only when something was dropped. An entry
+  # whose tree has another branch checked out, or has been detached from the
+  # branch it names, is not listed. It keeps its line,
+  # so it returns with its branch, until that branch is deleted: a new branch of
+  # the same name would otherwise be listed under the old entry. A line
+  # recorded on a detached tree names `HEAD`, so any branch checked out there
+  # drops it: kept, it would list later detached work under the old entry. With no local
+  # branch read, the listing failed and nothing is dropped for that. Each
+  # candidate is printed once,
+  # `tree<US>branch<US>why<US>source<US>tip<US>remote<US>pull request`,
+  # ledger first (source `checked`: a cleanup check stopped on it) then [gone]
   # (`unchecked`); US, not tab, because a tab IFS collapses an empty field.
   candidates=$(KEPT_PORCELAIN="$porcelain" KEPT_REFERENCES="$references" KEPT_SURVIVORS="$survivors" awk -F '\t' '
   function short(reference) { sub(/^refs\/heads\//, "", reference); return reference }
@@ -312,6 +334,7 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
     reference_count = split(ENVIRON["KEPT_REFERENCES"], references, "\n")
     for (i = 1; i <= reference_count; i++) {
       field_count = split(references[i], fields, "\t")
+      if (field_count > 0) exists[fields[1]] = 1
       if (field_count >= 3 && fields[2] == "[gone]") {
         gone[fields[1]] = 1; tip[fields[1]] = fields[3]; remote[fields[1]] = fields[4]
       }
@@ -323,9 +346,15 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
     dropped++
     next
   }
+  checked_out = (tree in branch_reference) ? short(branch_reference[tree]) : "HEAD"
+  if ($2 != "" && checked_out != $2) {
+    if (reference_count > 0 && !(("refs/heads/" $2) in exists)) dropped++
+    else survivor[++survivor_count] = $0
+    next
+  }
   survivor[++survivor_count] = $0
   branch = (tree in branch_reference) ? short(branch_reference[tree]) : $2
-  print tree us branch us $3 us "checked" us "" us ""
+  print tree us branch us $3 us "checked" us "" us "" us $4
   printed[tree] = 1
   }
   END {
@@ -333,7 +362,7 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
       path = order[i]
       if ((path in printed) || !(path in listed) || !(path in branch_reference)) continue
       reference = branch_reference[path]
-      if (reference in gone) print path us short(reference) us "merged, and its upstream branch is gone" us "unchecked" us tip[reference] us remote[reference]
+      if (reference in gone) print path us short(reference) us "merged, and its upstream branch is gone" us "unchecked" us tip[reference] us remote[reference] us ""
     }
     if (dropped) {
       printf "" > ENVIRON["KEPT_SURVIVORS"]
@@ -347,7 +376,7 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
   fi
 
   [ -n "$candidates" ] || return 0
-  while IFS=$separator read -r tree branch why source tip remote; do
+  while IFS=$separator read -r tree branch why source tip remote pull_request; do
     [ -n "$tree" ] || continue
     [ -n "$own_tree" ] && [ "$tree" = "$own_tree" ] && continue
     case "$(tree_occupancy "$main_root" "$tree")" in
@@ -366,11 +395,16 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
       # No removal check ran on this tree, and with the upstream gone the
       # check cannot count its unpushed commits, so the step verifies first.
       listing="$listing$(printf '  Next step: run \140%s\140, confirm every commit on %s landed on the base branch (a squash merge leaves them in \140git log\140), then \140%s\140 and \140%s\140.' \
-        "bash .gaia/scripts/worktree-removal-check.sh --tree $tree" "$branch" \
-        "git worktree remove $tree" "git branch -D $branch")
+        "bash .gaia/scripts/worktree-removal-check.sh --tree $(printf '%q' "$tree")" "$branch" \
+        "git worktree remove $(printf '%q' "$tree")" "git branch -D $(printf '%q' "$branch")")
+"
+    elif [ -n "$pull_request" ]; then
+      listing="$listing$(printf '  Next step: to keep what it holds, %s; otherwise discard it. Then run \140%s\140, which checks everything again before it removes a tree.' \
+        "$(bash "$here/worktree-removal-check.sh" --keep-step --tree "$tree" --branch "$branch" 2>/dev/null)" "bash .gaia/scripts/merge-cleanup.sh --pr $pull_request")
 "
     else
-      listing="$listing$(printf '  Next step: finish or discard what it holds, then %s' \
+      listing="$listing$(printf '  Next step: to keep what it holds, %s, and leave the tree in place. To lose it, %s' \
+        "$(bash "$here/worktree-removal-check.sh" --keep-step --tree "$tree" --branch "$branch" 2>/dev/null)" \
         "$(bash "$here/worktree-removal-check.sh" --removal-step --tree "$tree" --branch "$branch" 2>/dev/null)")
 "
     fi
@@ -380,7 +414,7 @@ EOF
 
   [ "$unconfirmed" = false ] || spawn_lookup "$main_root"
   if [ -n "$listing" ]; then
-    printf 'Kept worktrees: merged, kept by post-merge cleanup or never removed, and no live Claude session is using them. Each stays listed until it is removed.\n'
+    printf 'Kept worktrees: kept by post-merge cleanup or a removal check, or merged and never removed, and no live Claude session is using them.\n'
     printf '%s' "$listing"
   fi
   [ "$held_count" -eq 0 ] || printf '%s more kept worktree(s) not listed: a live Claude session is using them, or whether one is could not be read.\n' "$held_count"
@@ -389,7 +423,7 @@ EOF
 }
 
 usage() {
-  printf 'usage: kept-worktrees.sh record --tree <path> --branch <branch> --why <text>\n       kept-worktrees.sh occupy --session <id> --tree <path>\n       kept-worktrees.sh remind [directory] | --main-root <path> [--own-tree <path>]\n       kept-worktrees.sh lookup-merged --main-root <path>\n' >&2
+  printf 'usage: kept-worktrees.sh record --tree <path> --branch <branch> --why <text> [--pull-request <n>]\n       kept-worktrees.sh occupy --session <id> --tree <path>\n       kept-worktrees.sh remind [directory] | --main-root <path> [--own-tree <path>]\n       kept-worktrees.sh lookup-merged --main-root <path>\n' >&2
 }
 
 subcommand=${1:-}
@@ -398,10 +432,10 @@ if [ "$subcommand" = remind ]; then
   remind "$@"
   exit 0
 fi
-tree="" branch="" why="" session="" main_root=""
+tree="" branch="" why="" session="" main_root="" pull_request=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --tree | --branch | --why | --session | --main-root) [ $# -ge 2 ] || { usage; exit 0; } ;;
+    --tree | --branch | --why | --session | --main-root | --pull-request) [ $# -ge 2 ] || { usage; exit 0; } ;;
     *) usage; exit 0 ;;
   esac
   case "$1" in
@@ -410,13 +444,14 @@ while [ $# -gt 0 ]; do
     --why) why=$2 ;;
     --session) session=$2 ;;
     --main-root) main_root=$2 ;;
+    --pull-request) pull_request=$2 ;;
   esac
   shift 2
 done
 case "$subcommand" in
   record)
     [ -n "$tree" ] || { usage; exit 0; }
-    record "$tree" "$branch" "$why"
+    record "$tree" "$branch" "$why" "$pull_request"
     ;;
   occupy)
     [ -n "$session" ] && [ -n "$tree" ] || { usage; exit 0; }
