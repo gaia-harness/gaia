@@ -11,7 +11,9 @@
  * files that file imports, the libraries it sources, the audit prompts it
  * loads, the files the pull request changes other than the release manifest
  * and, in the maintainer repository, a generated file, a file its finding names
- * or cites by `file:line`, a file swept for a shared name the entry renamed,
+ * or cites by `file:line`, an existing file its fix text asks for in words
+ * (`worded-name.ts`; a generated one in no repository), a file swept for a
+ * shared name the entry renamed,
  * its follow-through (`fix-follow-through.ts`), the release companions
  * (`fix-companions.ts`) and, in the maintainer repository, a
  * `linguist-generated` file when the fix changes an in-budget input it rebuilds

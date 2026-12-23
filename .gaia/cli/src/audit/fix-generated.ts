@@ -4,6 +4,7 @@
  * source `linguist-generated`.
  */
 import path from 'node:path';
+import {FixAbandoned} from './fix-abandoned.js';
 import {parseGeneratedPaths} from './review-scope.js';
 import type {FlowContext} from './state.js';
 import {git} from './step-helpers.js';
@@ -32,6 +33,22 @@ export const generatedPaths = (
   const generated = parseGeneratedPaths(looked.stdout);
 
   return paths.filter((file) => generated.has(file));
+};
+
+/** Whether `file` is `linguist-generated`; abandons the fix when git cannot say. */
+export const isGeneratedPath = (
+  context: FlowContext,
+  file: string
+): boolean => {
+  const found = generatedPaths(context, [file]);
+
+  if (found === undefined) {
+    const reason = 'git could not read which changed files are generated';
+
+    throw new FixAbandoned(`fix budget: ${reason}`, reason);
+  }
+
+  return found.length > 0;
 };
 
 // The inputs the pre-commit hook (`.gaia/scripts/cli-autobundle.sh`) rebuilds

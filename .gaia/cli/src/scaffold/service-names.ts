@@ -32,12 +32,13 @@ export const toCamel = (kebab: string): string => {
 const toUpperConst = (kebab: string): string =>
   kebab.toUpperCase().replaceAll('-', '_');
 
-const singularize = (kebab: string): string => {
+export const singularize = (kebab: string): string => {
   // Trivial English plural-stripping. Sufficient for the canonical cases
   // (`projects` → `project`, `users` → `user`, `categories` → `category`,
   // `addresses` → `address`). Edge cases (irregular plurals) fall back to the
-  // input. Service names are caller-controlled; nothing here is correctness
-  // critical.
+  // input, and `caches` gives `cach`. Neither is critical: a service name is
+  // caller-controlled, and the audit's `worded-name.ts` reads both singulars of
+  // an `-es` folder itself.
   if (kebab.endsWith('ies') && kebab.length > 3) {
     return `${kebab.slice(0, -3)}y`;
   }
