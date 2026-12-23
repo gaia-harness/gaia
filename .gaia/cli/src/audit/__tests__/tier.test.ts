@@ -658,6 +658,19 @@ describe('a narrow tier is planned', () => {
     });
   });
 
+  test.each(['wiki/index.md', 'wiki/meta/lint-report.md'])(
+    'prose only, for %s though an instruction file names it',
+    (file) => {
+      expect(
+        plan({
+          changed: [file],
+          files: {[file]: PROSE_PAGE},
+          mentions: `Write ${file}.\n`,
+        }).tier
+      ).toBe('prose');
+    }
+  );
+
   test('with the leftovers the seed recorded that no finding raised', () => {
     const leftovers = [
       {
