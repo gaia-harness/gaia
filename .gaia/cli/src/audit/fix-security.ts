@@ -297,8 +297,8 @@ export const runSecurityWriters = async (
 
 /**
  * Sends a gate failure in a writer's own test back to that writer, then
- * checks its edit; a refused edit holds the test out, or abandons the fix when
- * the test was already split for the line limit.
+ * checks its edit; a refused edit holds the test out. Never called after a
+ * line-limit split, whose new file a restored snapshot would duplicate.
  */
 export const repairWriterFile = async (
   session: FixSession,
@@ -328,15 +328,6 @@ export const repairWriterFile = async (
   const delta = await checkWriterDelta(session, before, written.sibling);
 
   if (delta.isPassing) return;
-
-  // The snapshot predates the split, so restoring it would leave the new file
-  // holding a second copy of what moved.
-  if (session.split?.tried.has(file) === true) {
-    throw new FixAbandoned(
-      `security writer: a refused repair of ${file} cannot be reverted after its split`,
-      'a security test repair was refused after a split'
-    );
-  }
 
   restoreFromTree(session, written.snapshot, file);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file);

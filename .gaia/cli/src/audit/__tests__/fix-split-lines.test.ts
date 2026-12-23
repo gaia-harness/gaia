@@ -226,4 +226,43 @@ describe('splitProblem', () => {
       'a line was lost or changed: . ./other-lib.sh'
     );
   });
+
+  test('a shell split that never sources its new file, or calls into it first, is refused', () => {
+    const before = 'help() {\n  echo hi\n}\nhelp\n';
+    const library = 'help() {\n  echo hi\n}\n';
+    const split = (kept: string) =>
+      splitProblem(
+        [
+          {after: kept, before, file: SCRIPT},
+          {after: library, before: undefined, file: LIBRARY},
+        ],
+        [SCRIPT]
+      );
+
+    expect(split('help\n')).toBe(`${LIBRARY} is never sourced or imported`);
+    expect(split('help\n. "$dir/big-lib.sh"\n')).toBe(
+      'help is called above the source line of its new file'
+    );
+    expect(split('. "$dir/big-lib.sh"\nhelp\n')).toBeUndefined();
+  });
+
+  test('a plain JavaScript split must import its new file', () => {
+    const file = '.gaia/scripts/big.mjs';
+    const moved = '.gaia/scripts/big-parts.mjs';
+    const split = (kept: string) =>
+      splitProblem(
+        [
+          {after: kept, before: 'const a = 1;\nconst b = 2;\n', file},
+          {after: 'export const b = 2;\n', before: undefined, file: moved},
+        ],
+        [file]
+      );
+
+    expect(split('const a = 1;\n')).toBe(
+      `${moved} is never sourced or imported`
+    );
+    expect(
+      split("import {b} from './big-parts.mjs';\nconst a = 1;\n")
+    ).toBeUndefined();
+  });
 });

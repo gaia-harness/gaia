@@ -20,7 +20,9 @@ import {runFixGate} from './gate.js';
 // step's repair may add or delete one too, so each earns the manifest one more.
 // A line-limit split is not counted either: file length alone never drops a
 // fix while the split is untried, unless the file is release-excluded by its
-// own line, which is never split.
+// own line, which is never split. A split earns no repair after it: any later
+// failure but the release manifest's drops the fix, since a repair could rewrite
+// a new file, which the scope budget skips and the pure-move check never rereads.
 export const MAX_GATE_REPAIRS = 2;
 
 const isRepairSpent = (
@@ -63,10 +65,11 @@ const repairStep = async (
  * The fix tier after the fix, each failing step repaired once and two in all
  * across the fix's gate and its rerun after a drop, then the tree checks. A
  * file over the harness line limit is split by the fixer, outside that count
- * (`splitOverLimit`). The release manifest step is repaired by the fixer, also
- * outside it: once in each of those gates, once more after each other step's
- * repair or split, and never twice in a row within one. `pass` keeps the
- * rerun's logs apart from the first gate's.
+ * (`splitOverLimit`), and after a split any failing step but the release
+ * manifest's abandons the fix. The release manifest step is repaired by the
+ * fixer, also outside that count: once in each of those gates, once more after
+ * each other step's repair or split, and never twice in a row within one. `pass`
+ * keeps the rerun's logs apart from the first gate's.
  */
 export const gateWithRepairs = async (
   session: FixSession,
@@ -94,6 +97,16 @@ export const gateWithRepairs = async (
       // eslint-disable-next-line no-await-in-loop -- the tier reruns on the split just made
       await splitOverLimit(session, overLimit, logFile);
     } else {
+      if (
+        failedStep !== MANIFEST_STEP_NAME &&
+        (session.split?.created.size ?? 0) > 0
+      ) {
+        throw new FixAbandoned(
+          `line limit: gate failed at ${failedStep} after a split`,
+          `the fix takes a file over the line limit, and its split failed the gate at ${failedStep}`
+        );
+      }
+
       if (isRepairSpent(repaired, failedStep, isManifestRepaired)) {
         const reason = `gate failed at ${failedStep}`;
 

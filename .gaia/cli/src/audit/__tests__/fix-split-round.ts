@@ -4,6 +4,7 @@ import path from 'node:path';
 import {newlineCount} from '../../fitness/rules/authoring-helpers.js';
 import type {ProcessResult} from '../../util/run-process.js';
 import {ok} from './fake-effects.js';
+import type {RoundAnswers} from './fix-round-repo.js';
 import {writeResult} from './fix-round-repo.js';
 import type {ScriptedCall} from './fix-world.js';
 import {write} from './gate-manifest-repo.js';
@@ -105,6 +106,115 @@ export const SPLIT_IN_TWO = {
   [MORE_PARTS]: `${constants(50, 100)}export {value50};\n`,
   [PARTS]: `${constants(0, 50)}export {value0};\n`,
 };
+
+/** A split the driver drops, and the reason the finding keeps. */
+type DroppedSplit = {
+  isAttended?: boolean;
+  isProtectedSetUnread?: boolean;
+  name: string;
+  protectedPaths?: readonly string[];
+  reason: string;
+  releaseExclude?: string;
+  split: Record<string, string>;
+  splitBlocked?: string;
+  unofferedPaths?: readonly string[];
+  verifierErrors?: NonNullable<RoundAnswers['verifierErrors']>;
+};
+
+export const DROPPED_SPLITS: DroppedSplit[] = [
+  {
+    isAttended: true,
+    name: 'moves protected code into an unprotected file',
+    protectedPaths: [FILE],
+    reason: 'its split of a protected file made a file that is not protected',
+    split: SPLIT,
+  },
+  {
+    isAttended: true,
+    name: 'moves protected code into a protected file and an unprotected one',
+    protectedPaths: [FILE, MORE_PARTS],
+    reason: 'its split of a protected file made a file that is not protected',
+    split: SPLIT_IN_TWO,
+  },
+  {
+    isAttended: true,
+    isProtectedSetUnread: true,
+    name: 'cannot be checked against the protected set',
+    reason: 'its split of a protected file made a file that is not protected',
+    split: SPLIT,
+  },
+  {
+    name: 'would need its own release exclude line',
+    reason: 'its split needs a release exclude line the fixer may not add',
+    releaseExclude: `# maintainer only\n${FILE}\n`,
+    split: SPLIT,
+  },
+  {
+    name: 'changes a moved line',
+    reason: 'its split was not a pure move into a new file',
+    split: {
+      ...SPLIT,
+      [PARTS]: SPLIT[PARTS].replace('value7 = 7', 'value7 = 8'),
+    },
+  },
+  {
+    name: 'trims lines instead',
+    reason: 'its split was not a pure move into a new file',
+    split: {[FILE]: constants(0, 399)},
+  },
+  {
+    name: 'leaves the new file over the limit',
+    reason: 'its split left a file over it',
+    split: {[FILE]: constants(402, 404), [PARTS]: constants(0, 402)},
+  },
+  {
+    name: 'makes a file the fixer may not change',
+    protectedPaths: [PARTS],
+    reason: 'its split needs a path the fixer may not change',
+    split: SPLIT,
+  },
+  {
+    name: 'makes a file no specialist audit was offered for',
+    reason: 'its split needs a path the fixer may not change',
+    split: SPLIT,
+    unofferedPaths: [PARTS],
+  },
+  {
+    name: 'makes a file the fix verifier refuses as an enforcement path',
+    reason: 'its split needs a path the fixer may not change',
+    split: SPLIT,
+    verifierErrors: (root) =>
+      lineCountOf(root, PARTS) === 0 ?
+        []
+      : [{detail: PARTS, kind: 'enforcement-path'}],
+  },
+  {
+    name: 'takes an assertion out of a test file',
+    reason: 'its split took a test or an assertion out of a test file',
+    split: SPLIT,
+    // Only the check that exempts no file sees the loss.
+    verifierErrors: (_root, argv) =>
+      argv.includes('--writer-snapshot') ?
+        [{detail: FILE, kind: 'assertion-removed'}]
+      : [],
+  },
+  {
+    name: 'cannot be checked for a lost test',
+    reason: 'the check for a lost test could not run on its split',
+    split: SPLIT,
+    verifierErrors: (_root, argv) =>
+      argv.includes('--writer-snapshot') ?
+        [{detail: 'cannot record the working tree', kind: 'bad-input'}]
+      : [],
+  },
+  {
+    name: 'finds no name it may give a new file',
+    reason:
+      'protected or forbidden paths leave its split no name for a new file',
+    split: {},
+    splitBlocked: 'every name beside it is protected',
+  },
+];
 
 /** A fixer call that grows nothing and declares one access behavior. */
 export const writesAccessBehavior =

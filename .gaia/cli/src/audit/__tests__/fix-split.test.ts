@@ -8,20 +8,19 @@ import type {RoundAnswers} from './fix-round-repo.js';
 import {answersManifest, committedFiles, fixRound} from './fix-round-repo.js';
 import {
   constants,
+  DROPPED_SPLITS,
   edits,
   failing,
   FILE,
   GROWN,
   lineCountOf,
   lineLimitRound,
-  MORE_PARTS,
   PARTS,
   SCRIPT,
   SCRIPT_PARTS,
   SECURITY_PARTS,
   SECURITY_TEST,
   SPLIT,
-  SPLIT_IN_TWO,
   splitsSecurityTest,
   writesAccessBehavior,
   writesSecurityTest,
@@ -161,36 +160,63 @@ describe(
       expect(outcome.isCommitted).toBe(true);
     });
 
-    test("is dropped when a repair of a writer's split test is refused", async () => {
-      let isWriterRefused = false;
+    test("is dropped when a writer's split test then fails the gate", async () => {
       const changed = [FILE, SECURITY_TEST, SECURITY_PARTS];
-      const {before, outcome, root, target} = await fixRound(scratch, FILE, {
-        harness: (repositoryRoot) =>
-          lineCountOf(repositoryRoot, SECURITY_PARTS) === 0 ?
-            lineLimitRound(repositoryRoot)
-          : failing(`FAIL  shell-lint (1s)\n  ${SECURITY_TEST}:3: a finding\n`),
-        steps: (repositoryRoot) => [
-          writesAccessBehavior(repositoryRoot),
-          writesSecurityTest(repositoryRoot),
-          answersManifest(repositoryRoot, SECURITY_TEST, [FILE, SECURITY_TEST]),
-          splitsSecurityTest(repositoryRoot),
-          answersManifest(repositoryRoot, SECURITY_PARTS, changed),
-          () => {
-            isWriterRefused = true;
+      const {before, outcome, root, specs, target} = await fixRound(
+        scratch,
+        FILE,
+        {
+          harness: (repositoryRoot) =>
+            lineCountOf(repositoryRoot, SECURITY_PARTS) === 0 ?
+              lineLimitRound(repositoryRoot)
+            : failing(
+                `FAIL  shell-lint (1s)\n  ${SECURITY_TEST}:3: a finding\n`
+              ),
+          steps: (repositoryRoot) => [
+            writesAccessBehavior(repositoryRoot),
+            writesSecurityTest(repositoryRoot),
+            answersManifest(repositoryRoot, SECURITY_TEST, [
+              FILE,
+              SECURITY_TEST,
+            ]),
+            splitsSecurityTest(repositoryRoot),
+            answersManifest(repositoryRoot, SECURITY_PARTS, changed),
+          ],
+        }
+      );
 
-            return undefined;
-          },
-        ],
-        verifierErrors: (_root, argv) =>
-          isWriterRefused && argv.includes('--writer-snapshot') ?
-            [{detail: SECURITY_TEST, kind: 'assertion-removed'}]
-          : [],
-      });
-
+      // No call after the split: neither the writer nor the fixer repairs it.
+      expect(specs).toHaveLength(5);
       expect(outcome.isCommitted).toBe(false);
       expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(before);
       expect(target.notes.join(' ')).toContain(
-        'a security test repair was refused after a split'
+        'its split failed the gate at verify-harness'
+      );
+    });
+
+    test('is dropped, never repaired, when a split then fails the gate', async () => {
+      const {before, outcome, root, specs, target} = await fixRound(
+        scratch,
+        FILE,
+        {
+          harness: (repositoryRoot) =>
+            lineCountOf(repositoryRoot, PARTS) === 0 ?
+              lineLimitRound(repositoryRoot)
+            : failing('FAIL  shell-lint (1s)\n  app/a.sh:3: a finding\n'),
+          steps: (repositoryRoot) => [
+            edits(repositoryRoot, GROWN),
+            edits(repositoryRoot, SPLIT),
+            answersManifest(repositoryRoot, PARTS, [FILE, PARTS]),
+          ],
+        }
+      );
+
+      expect(specs).toHaveLength(3);
+      expect(outcome.isCommitted).toBe(false);
+      expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(before);
+      expect(git(root, 'status', '--porcelain')).toBe('');
+      expect(target.notes.join(' ')).toContain(
+        'its split failed the gate at verify-harness'
       );
     });
 
@@ -207,114 +233,7 @@ describe(
       expect(outcome.isCommitted).toBe(true);
     });
 
-    test.each<{
-      isAttended?: boolean;
-      isProtectedSetUnread?: boolean;
-      name: string;
-      protectedPaths?: readonly string[];
-      reason: string;
-      releaseExclude?: string;
-      split: Record<string, string>;
-      splitBlocked?: string;
-      unofferedPaths?: readonly string[];
-      verifierErrors?: NonNullable<RoundAnswers['verifierErrors']>;
-    }>([
-      {
-        isAttended: true,
-        name: 'moves protected code into an unprotected file',
-        protectedPaths: [FILE],
-        reason:
-          'its split of a protected file made a file that is not protected',
-        split: SPLIT,
-      },
-      {
-        isAttended: true,
-        name: 'moves protected code into a protected file and an unprotected one',
-        protectedPaths: [FILE, MORE_PARTS],
-        reason:
-          'its split of a protected file made a file that is not protected',
-        split: SPLIT_IN_TWO,
-      },
-      {
-        isAttended: true,
-        isProtectedSetUnread: true,
-        name: 'cannot be checked against the protected set',
-        reason:
-          'its split of a protected file made a file that is not protected',
-        split: SPLIT,
-      },
-      {
-        name: 'would need its own release exclude line',
-        reason: 'its split needs a release exclude line the fixer may not add',
-        releaseExclude: `# maintainer only\n${FILE}\n`,
-        split: SPLIT,
-      },
-      {
-        name: 'changes a moved line',
-        reason: 'its split was not a pure move into a new file',
-        split: {
-          ...SPLIT,
-          [PARTS]: SPLIT[PARTS].replace('value7 = 7', 'value7 = 8'),
-        },
-      },
-      {
-        name: 'trims lines instead',
-        reason: 'its split was not a pure move into a new file',
-        split: {[FILE]: constants(0, 399)},
-      },
-      {
-        name: 'leaves the new file over the limit',
-        reason: 'its split left a file over it',
-        split: {[FILE]: constants(402, 404), [PARTS]: constants(0, 402)},
-      },
-      {
-        name: 'makes a file the fixer may not change',
-        protectedPaths: [PARTS],
-        reason: 'its split needs a path the fixer may not change',
-        split: SPLIT,
-      },
-      {
-        name: 'makes a file no specialist audit was offered for',
-        reason: 'its split needs a path the fixer may not change',
-        split: SPLIT,
-        unofferedPaths: [PARTS],
-      },
-      {
-        name: 'makes a file the fix verifier refuses as an enforcement path',
-        reason: 'its split needs a path the fixer may not change',
-        split: SPLIT,
-        verifierErrors: (root) =>
-          lineCountOf(root, PARTS) === 0 ?
-            []
-          : [{detail: PARTS, kind: 'enforcement-path'}],
-      },
-      {
-        name: 'takes an assertion out of a test file',
-        reason: 'its split took a test or an assertion out of a test file',
-        split: SPLIT,
-        // Only the check that exempts no file sees the loss.
-        verifierErrors: (_root, argv) =>
-          argv.includes('--writer-snapshot') ?
-            [{detail: FILE, kind: 'assertion-removed'}]
-          : [],
-      },
-      {
-        name: 'cannot be checked for a lost test',
-        reason: 'the check for a lost test could not run on its split',
-        split: SPLIT,
-        verifierErrors: (_root, argv) =>
-          argv.includes('--writer-snapshot') ?
-            [{detail: 'cannot record the working tree', kind: 'bad-input'}]
-          : [],
-      },
-      {
-        name: 'finds no name it may give a new file',
-        reason:
-          'protected or forbidden paths leave its split no name for a new file',
-        split: {},
-        splitBlocked: 'every name beside it is protected',
-      },
-    ])(
+    test.each(DROPPED_SPLITS)(
       'is dropped when the split $name',
       async ({
         isAttended,

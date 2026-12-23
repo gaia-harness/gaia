@@ -36517,12 +36517,6 @@ var repairWriterFile = async (session, file2, gate) => {
   );
   const delta = await checkWriterDelta(session, before, written.sibling);
   if (delta.isPassing) return;
-  if (session.split?.tried.has(file2) === true) {
-    throw new FixAbandoned(
-      `security writer: a refused repair of ${file2} cannot be reverted after its split`,
-      "a security test repair was refused after a split"
-    );
-  }
   restoreFromTree(session, written.snapshot, file2);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file2);
   addTestNote(session, "A security test repair was refused and reverted.");
@@ -36627,6 +36621,49 @@ var codeLines2 = (file2, text = "") => {
 };
 var shownLine = (line) => line.startsWith(COMMENT_MARK) || line.startsWith(PARTIAL_COMMENT_MARK) ? line.slice(1) : line;
 var moduleStem = (file2) => file2.replace(SCRIPT_FILE, "");
+var TYPESCRIPT_FILE = /\.[cm]?ts$/;
+var isSourceOf = (line, target) => {
+  if (!SOURCE_LINE2.test(line)) return false;
+  const name = path57.posix.basename(target);
+  const bare = line.trimStart().startsWith("load") ? name.replace(/\.bash$/, "") : name;
+  return line.split(/[\s"'/]+/).some((word) => word === name || word === bare);
+};
+var loads = ({ after = "", file: file2 }, target) => isScript(file2) ? modulesOf(file2, after).some(
+  (module) => moduleStem(path57.posix.join(path57.posix.dirname(file2), module)) === moduleStem(target)
+) : after.split("\n").some((line) => isSourceOf(line, target));
+var unloadedFile = (created, shrunk) => {
+  const reached = [...shrunk];
+  for (const referrer of reached) {
+    reached.push(
+      ...created.filter(
+        (home) => !reached.includes(home) && loads(referrer, home.file)
+      )
+    );
+  }
+  return created.find(
+    (home) => !TYPESCRIPT_FILE.test(home.file) && !reached.includes(home)
+  )?.file;
+};
+var FUNCTION_DEFINITION = /^\s*(?:function\s+(?<keyword>[\w:-]+)|(?<plain>[\w:-]+)\s*\(\s*\))/;
+var earlyCall = (created, shrunk) => {
+  const shellLines = ({ after = "", file: file2 }) => isScript(file2) ? [] : after.split("\n");
+  const names = created.flatMap(shellLines).flatMap((line) => {
+    const groups = FUNCTION_DEFINITION.exec(line)?.groups;
+    return groups?.keyword ?? groups?.plain ?? [];
+  });
+  return shrunk.map(shellLines).flatMap((lines2) => {
+    const lastSource = lines2.findLastIndex(
+      (line) => created.some((home) => isSourceOf(line, home.file))
+    );
+    const above = lines2.slice(0, Math.max(lastSource, 0)).filter((line) => !HASH_COMMENT.test(line));
+    return names.filter((name) => {
+      const call = new RegExp(
+        String.raw`(?:^|[;&|(!{]|\b(?:if|then|else|do|while|until)\s)\s*${name}(?=$|[\s;&|)<>])`
+      );
+      return above.some((line) => call.test(line));
+    });
+  })[0];
+};
 var isAddable = (file2, line) => isScript(file2) ? line.startsWith(COMMENT_MARK) : HASH_COMMENT.test(line) || SOURCE_LINE2.test(line);
 var splitProblem = (changes, overLimit) => {
   const created = changes.filter(({ before }) => before === void 0);
@@ -36695,7 +36732,10 @@ var splitProblem = (changes, overLimit) => {
       return `${file2} gained a line: ${shownLine(added)}`;
     }
   }
-  return void 0;
+  const unloaded = unloadedFile(created, shrunk);
+  if (unloaded !== void 0) return `${unloaded} is never sourced or imported`;
+  const early = earlyCall(created, shrunk);
+  return early === void 0 ? void 0 : `${early} is called above the source line of its new file`;
 };
 
 // src/audit/fix-split.ts
@@ -36713,7 +36753,7 @@ var overLimitFiles = (failedStep, log) => {
   const end = block3.findIndex((line) => !line.startsWith("  "));
   return block3.slice(0, end === -1 ? block3.length : end).flatMap((line) => OFFENDING_FILE.exec(line)?.[1] ?? []);
 };
-var BUILT_IN_SPLIT_NOTE = ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, except that a declaration may gain `export`, add only imports, export lists, re-exports, source lines and comments, and leave each new file at 400 lines or fewer; the file you split may stop at 400 lines or, when it existed at the merge base, at 25% over its size there, whichever is larger. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
+var BUILT_IN_SPLIT_NOTE = ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, except that a declaration may gain `export`, add only imports, export lists, re-exports, source lines and comments, source or import each new shell or JavaScript file by name before anything uses it, and leave each new file at 400 lines or fewer; the file you split may stop at 400 lines or, when it existed at the merge base, at 25% over its size there, whichever is larger. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
 var splitNote = ({ effects, machineryRoot }) => {
   const prompt = path58.join(
     machineryRoot,
@@ -36905,6 +36945,12 @@ var gateWithRepairs = async (session, pass = "") => {
     if (overLimit.length > 0) {
       await splitOverLimit(session, overLimit, logFile);
     } else {
+      if (failedStep !== MANIFEST_STEP_NAME && (session.split?.created.size ?? 0) > 0) {
+        throw new FixAbandoned(
+          `line limit: gate failed at ${failedStep} after a split`,
+          `the fix takes a file over the line limit, and its split failed the gate at ${failedStep}`
+        );
+      }
       if (isRepairSpent(repaired, failedStep, isManifestRepaired)) {
         const reason = `gate failed at ${failedStep}`;
         throw new FixAbandoned(reason, reason);

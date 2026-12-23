@@ -196,6 +196,87 @@ const shownLine = (line: string): string =>
 
 const moduleStem = (file: string): string => file.replace(SCRIPT_FILE, '');
 
+// The typecheck catches a TypeScript file that is never loaded; nothing in the
+// gate catches it in shell or plain JavaScript.
+const TYPESCRIPT_FILE = /\.[cm]?ts$/;
+
+// A shell source line, or bats `load`, which may leave `.bash` off.
+const isSourceOf = (line: string, target: string): boolean => {
+  if (!SOURCE_LINE.test(line)) return false;
+
+  const name = path.posix.basename(target);
+  const bare =
+    line.trimStart().startsWith('load') ? name.replace(/\.bash$/, '') : name;
+
+  return line.split(/[\s"'/]+/).some((word) => word === name || word === bare);
+};
+
+type Text = {after: string | undefined; file: string};
+
+const loads = ({after = '', file}: Text, target: string): boolean =>
+  isScript(file) ?
+    modulesOf(file, after).some(
+      (module) =>
+        moduleStem(path.posix.join(path.posix.dirname(file), module)) ===
+        moduleStem(target)
+    )
+  : after.split('\n').some((line) => isSourceOf(line, target));
+
+// A new file no shrunk file reaches, through other new files or directly.
+const unloadedFile = (
+  created: readonly Text[],
+  shrunk: readonly Text[]
+): string | undefined => {
+  const reached: Text[] = [...shrunk];
+
+  for (const referrer of reached) {
+    reached.push(
+      ...created.filter(
+        (home) => !reached.includes(home) && loads(referrer, home.file)
+      )
+    );
+  }
+
+  return created.find(
+    (home) => !TYPESCRIPT_FILE.test(home.file) && !reached.includes(home)
+  )?.file;
+};
+
+const FUNCTION_DEFINITION =
+  /^\s*(?:function\s+(?<keyword>[\w:-]+)|(?<plain>[\w:-]+)\s*\(\s*\))/;
+
+// A moved shell function a shrunk file runs above its source lines. Only a name
+// where a command can start counts, so a `trap` argument is not seen.
+const earlyCall = (
+  created: readonly Text[],
+  shrunk: readonly Text[]
+): string | undefined => {
+  const shellLines = ({after = '', file}: Text): string[] =>
+    isScript(file) ? [] : after.split('\n');
+  const names = created.flatMap(shellLines).flatMap((line) => {
+    const groups = FUNCTION_DEFINITION.exec(line)?.groups;
+
+    return groups?.keyword ?? groups?.plain ?? [];
+  });
+
+  return shrunk.map(shellLines).flatMap((lines) => {
+    const lastSource = lines.findLastIndex((line) =>
+      created.some((home) => isSourceOf(line, home.file))
+    );
+    const above = lines
+      .slice(0, Math.max(lastSource, 0))
+      .filter((line) => !HASH_COMMENT.test(line));
+
+    return names.filter((name) => {
+      const call = new RegExp(
+        String.raw`(?:^|[;&|(!{]|\b(?:if|then|else|do|while|until)\s)\s*${name}(?=$|[\s;&|)<>])`
+      );
+
+      return above.some((line) => call.test(line));
+    });
+  })[0];
+};
+
 const isAddable = (file: string, line: string): boolean =>
   isScript(file) ?
     line.startsWith(COMMENT_MARK)
@@ -210,7 +291,9 @@ const isAddable = (file: string, line: string): boolean =>
  * is an import, an export list, a re-export, a source line or a comment. A
  * script line commented out, or back in, is a changed line, and a comment that
  * shares its line with code is not a comment line. A
- * declaration may gain or lose `export`. A dropped export or imported name is
+ * declaration may gain or lose `export`. Every new shell or JavaScript file is
+ * sourced or imported from a shrunk file, directly or through another new file,
+ * and no shrunk shell file runs a moved function above its source lines. A dropped export or imported name is
  * not checked here: the typecheck catches it in TypeScript, and nothing does in
  * a plain JavaScript file.
  */
@@ -304,5 +387,13 @@ export const splitProblem = (
     }
   }
 
-  return undefined;
+  const unloaded = unloadedFile(created, shrunk);
+
+  if (unloaded !== undefined) return `${unloaded} is never sourced or imported`;
+
+  const early = earlyCall(created, shrunk);
+
+  return early === undefined ? undefined : (
+      `${early} is called above the source line of its new file`
+    );
 };
