@@ -28957,9 +28957,6 @@ var recordedImpacts = (context, head) => {
   };
 };
 
-// src/audit/challenge.ts
-import path16 from "node:path";
-
 // src/audit/challenge-verdict.ts
 var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
 var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
@@ -29362,16 +29359,8 @@ var requireCitation = (context, reply) => {
   return `STANDS: a refute with no file:line in its first sentence that resolves at HEAD: ${verdict.line}`;
 };
 
-// src/audit/challenge.ts
-var MAXIMUM_CONCURRENT_CHALLENGERS = 6;
-var NOTE_TEXT_LIMIT = 300;
-var NOT_CHALLENGED_TEXT = "not challenged: the challenger call failed twice";
-var NOT_SETTLED_TEXT = "not settled: the dispute call failed twice";
-var disputeKeywords = [
-  "BRIEF-CONTRADICTS",
-  "BRIEF-REQUIRES",
-  "BRIEF-SILENT"
-];
+// src/audit/finding-names.ts
+import path16 from "node:path";
 var pathSafe = (id) => id.replaceAll(/[^\w.-]+/g, "-");
 var freshStep = (context, base) => {
   const isTaken = (step) => context.effects.readFile(
@@ -29385,6 +29374,17 @@ var freshStep = (context, base) => {
 var publicName = (finding) => finding.isSecurity ? "a security finding" : finding.id;
 var publicStem = (context, finding) => finding.isSecurity ? `security-${context.state.findings.indexOf(finding) + 1}` : pathSafe(finding.id);
 var findingLocation = (finding) => finding.line === void 0 ? finding.file : `${finding.file}:${finding.line}`;
+
+// src/audit/challenge.ts
+var MAXIMUM_CONCURRENT_CHALLENGERS = 6;
+var NOTE_TEXT_LIMIT = 300;
+var NOT_CHALLENGED_TEXT = "not challenged: the challenger call failed twice";
+var NOT_SETTLED_TEXT = "not settled: the dispute call failed twice";
+var disputeKeywords = [
+  "BRIEF-CONTRADICTS",
+  "BRIEF-REQUIRES",
+  "BRIEF-SILENT"
+];
 var severityRank = (severity) => severities.indexOf(severity);
 var downgradedSeverity = (current, line) => {
   const rest = line.slice("DOWNGRADE".length);
@@ -32771,11 +32771,8 @@ ${issue2.body}`);
 
 // src/audit/distiller-input.ts
 import { createHash as createHash3 } from "node:crypto";
-var INPUT_TOKEN_CAP = 15e4;
-var CHARACTERS_PER_TOKEN = 4;
-var CONTEXT_ONLY_RESERVE_CHARACTERS = 1e4 * CHARACTERS_PER_TOKEN;
-var READ_CHECK_INTERVAL = 4e3;
-var READ_CHECK_LINES = 1e3;
+
+// src/audit/distiller-lines.ts
 var LINE_PIECE_CODE_POINTS = 1e3;
 var linePiecePattern = (codePoints2) => new RegExp(
   [
@@ -32808,6 +32805,13 @@ var issueSection = ({
   ...quotedPieces(body),
   ""
 ];
+
+// src/audit/distiller-input.ts
+var INPUT_TOKEN_CAP = 15e4;
+var CHARACTERS_PER_TOKEN = 4;
+var CONTEXT_ONLY_RESERVE_CHARACTERS = 1e4 * CHARACTERS_PER_TOKEN;
+var READ_CHECK_INTERVAL = 4e3;
+var READ_CHECK_LINES = 1e3;
 var READ_CHECK_CHARACTERS = 30;
 var ROW_FRAMING_CHARACTERS = 19;
 var CAPTURES_HEADING = "# Captures, oldest first";
