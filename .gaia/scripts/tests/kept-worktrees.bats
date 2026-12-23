@@ -84,7 +84,8 @@ blocked_ledger_run() {
   remind
   [ "$status" -eq 0 ] || { printf '%s\n' "$output"; return 1; }
   plain_output | grep -Fxq -- "- $TREE (branch $BRANCH): uncommitted changes" || { printf '%s\n' "$output"; return 1; }
-  printf '%s\n' "$output" | grep -Fq "git worktree remove --force $TREE" || { printf '%s\n' "$output"; return 1; }
+  # The removal belongs to the discard choice, never to the one that keeps the work.
+  printf '%s\n' "$output" | grep -F "to keep what it holds, rename its branch with \`git branch -m $BRANCH <new name>\`" | grep -Fq "To lose it, remove the worktree deliberately from the main checkout with \`git worktree remove --force $TREE\`" || { printf '%s\n' "$output"; return 1; }
 }
 
 # bats test_tags=protected

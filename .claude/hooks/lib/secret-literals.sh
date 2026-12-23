@@ -27,12 +27,12 @@ secret_name_endings='_TOKEN|_SECRET|_KEY|_PASSWORD'
 # A literal counts in two forms: a const / let / var declaration, and an object
 # property, its name quoted or not. A property has no space before its colon,
 # which tells it from a ternary. The names are the endings above, their
-# lowercase, camelCase and hyphenated forms, and `token`, `secret` or
-# `password` alone. The
-# literal is judged by secret_shaped alone, since `const STORAGE_KEY = 'theme'`
-# is ordinary code.
+# lowercase, camelCase and hyphenated forms, and `token`, `secret`, `password`
+# or `apikey` alone. The literal is judged by secret_shaped alone, since
+# `const STORAGE_KEY = 'theme'` is ordinary code.
 #
-# What this does not catch: whatever secret_shaped clears, a class field, a
+# What this does not catch: whatever secret_shaped clears, any other name that
+# joins its words in lowercase, such as `authtoken`, a class field, a
 # later assignment, a second declarator, a literal that is not the first thing
 # after the `=` or `:`, and one that starts more than a line below it. An
 # ordinary value with a 13+ run mixing letters and digits is refused.
@@ -43,7 +43,7 @@ secret_name_endings='_TOKEN|_SECRET|_KEY|_PASSWORD'
 # grep cuts the matches out for the same reason: bash is that slow at cutting
 # text off the front of such a line.
 secret_literal_name_end="(${secret_name_endings}|-(TOKEN|SECRET|KEY|PASSWORD)|[_-](token|secret|key|password)|[A-Za-z0-9_-](Token|Secret|Key|Password))"
-secret_literal_whole_name='(token|secret|password|Token|Secret|Password|TOKEN|SECRET|PASSWORD)'
+secret_literal_whole_name='(token|secret|password|apikey|Token|Secret|Password|TOKEN|SECRET|PASSWORD)'
 secret_literal_target="((const|let|var)[[:space:]]+([A-Za-z0-9_\$]*${secret_literal_name_end}|${secret_literal_whole_name})[[:space:]]*(:[^=;]*)?=|(${secret_literal_name_end}|(^|[^A-Za-z0-9_\$])${secret_literal_whole_name})[\"']?:)[[:space:]]*"
 # The caller runs `grep -noE` with this. It matches a target with its literal, a
 # target that ends its line, and a literal that opens a line, where Prettier
