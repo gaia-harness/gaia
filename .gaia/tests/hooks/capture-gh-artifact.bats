@@ -8,6 +8,7 @@
 
 setup() {
   . "$BATS_TEST_DIRNAME/helpers/run-hook.sh"
+  . "$BATS_TEST_DIRNAME/../helpers/utf8-locale.sh"
   HELPERS="$BATS_TEST_DIRNAME/helpers"
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   . "$REPO_ROOT/.gaia/tests/helpers/path.sh"
@@ -442,6 +443,138 @@ gh -R gaia-react/gaia pr create -R x/y
 SPELLINGS
 }
 
+# check_edge LABEL CHILD: the ledger holds exactly the one edge from CHILD.
+check_edge() {
+  [ "$(jq -sc '[.[] | .child]' "$(edge_file)" 2>/dev/null)" = "[\"$2\"]" ] \
+    || { echo "case $1: want $2, ledger is $(cat "$(edge_file)" 2>/dev/null)"; return 1; }
+}
+
+# start_edge_case BRANCH: a fresh repository with origin gaia-react/gaia.
+start_edge_case() {
+  build_repo
+  cd "$REPO"
+  unset GAIA_USAGE_HOOKS_DISABLE
+  git remote add origin https://github.com/gaia-react/gaia.git
+  git checkout -b "$1" --quiet
+}
+
+# A create prints its URL alone on a line. Another command's link, whether a
+# comment's or one mentioned in its output, is never the create's.
+@test "beside another gh command only a URL alone on its line is the create's, and a create that prints none records nothing" {
+  local pull=https://github.com/gaia-react/gaia/pull label create_command stdout_text
+  start_edge_case feat/bare-url
+
+  run_hook "gh issue view 7 && gh pr create --draft" "see $pull/3 for more"$'\n'"$pull/15"
+  check_edge mentioned-link pr:15
+
+  # The bare link is the view's; the create's own line was rewritten or dropped.
+  for create_command in "gh pr create --fill | sed 's/^/Created: /'" \
+    "gh pr create --fill 2>&1 | sed 's/^/Created: /'" \
+    "gh pr create --fill 2>&1 | tail -1 | sed 's/^/Created: /'" \
+    'gh pr create --fill | grep -oE "[0-9]+$"' \
+    'gh pr create --fill | grep -q github' \
+    'gh pr create --fill &>/dev/null'; do
+    rm -f "$(edge_file)"
+    run_hook "$create_command; gh pr view 5 --json url -q .url" "Created: $pull/9"$'\n'"$pull/5"
+    check_no_pr_edge "$create_command"
+  done
+
+  # These pipes leave the create's link alone on its line.
+  for create_command in 'gh pr create --fill 2>&1 | tail -1' 'gh pr create --fill |& tee out.txt | grep https' \
+    "gh pr create --fill 2>&1 | grep -oE 'https://github.com/[^ ]+'"; do
+    rm -f "$(edge_file)"
+    run_hook "gh pr list && $create_command" "$pull/9"
+    check_edge "$create_command" pr:9
+  done
+
+  # The other `gh` is a word in the title or a command that prints no link, or
+  # the `>` is quoted text, so the create's edge is recorded.
+  for create_command in 'url=$(gh pr create --title "fix: the gh guard"); echo "PR: $url"' \
+    'gh auth status && gh pr create --fill > out.txt; cat out.txt' \
+    'gh auth status && url=$(gh pr create --fill); echo "$url"' \
+    'gh pr list && gh pr create --title t --body "> a quoted note"'; do
+    rm -f "$(edge_file)"
+    stdout_text="$pull/9"
+    [[ $create_command != url=* ]] || stdout_text="PR: $pull/9"
+    run_hook "$create_command" "$stdout_text"
+    check_edge "$create_command" pr:9
+  done
+
+  while IFS='|' read -r label create_command stdout_text; do
+    rm -f "$(edge_file)"
+    reset_cache
+    run_hook "$create_command" "$pull/$stdout_text"
+    check_status_zero "$label"
+    check_no_pr_edge "$label"
+    check_breadcrumb_for "$label" feat/bare-url
+  done <<'CASES'
+web-after-comment|gh pr comment 5 --body x && gh pr create --fill --web|5#issuecomment-1
+web-after-view|gh pr view 5 --json url -q .url && gh pr create --fill --web|5
+redirected-after-view|gh pr view 5 --json url -q .url && gh pr create --fill >out.txt|5
+CASES
+
+  rm -f "$(edge_file)"
+  run_hook 'prev=$(gh pr view 12 --json url -q .url); new=$(gh pr create --draft --fill); echo "$prev $new"' "$pull/12 $pull/18"
+  check_no_pr_edge two-substitutions
+  check_breadcrumb_for two-substitutions feat/bare-url
+}
+
+@test "a create in a subshell or brace group is read, and an environment prefix does not hide another gh command" {
+  local create_command
+  start_edge_case feat/grouped
+  for create_command in 'gh pr view --json url 2>/dev/null || (gh pr create --draft --fill)' \
+    'gh pr view --json url 2>/dev/null || { gh pr create --draft --fill; }'; do
+    rm -f "$(edge_file)"
+    reset_cache
+    run_hook "$create_command" "https://github.com/gaia-react/gaia/pull/16"
+    check_edge "$create_command" pr:16
+    check_breadcrumb_for "$create_command" feat/grouped
+  done
+
+  rm -f "$(edge_file)"
+  run_hook $'GH_PAGER=cat gh pr comment 5 --body "steps:\ngh pr create --draft"' "https://github.com/gaia-react/gaia/pull/5"
+  check_no_pr_edge environment-prefix
+}
+
+# Misreading one of these mentions makes a later command's -R read as gh's, or
+# hides the create's own flag by cutting the statement short.
+@test "a quoted mention of the verb or of a heredoc opener neither drops the edge nor hides the create's own repo flag" {
+  local body create_command
+  start_edge_case feat/mentions
+  body=$'"$(cat <<\'EOF\'\nsay "hi; then\nEOF\n)"'
+  for create_command in 'gh pr create --body "adds a gh pr create guard" && cp -R dist out' \
+    'git commit -m "adds a gh pr create guard" && gh pr create --fill && cp -R dist out' \
+    "gh pr create --title 'use \$(cat << here' --body $body && cp -R dist out" \
+    "gh pr create --title \"use \\\$(cat << here\" --body $body && cp -R dist out" \
+    $'gh pr create --body "$(cat <<-EOF\n\tsay "hi; then\n\tEOF\n)" && cp -R dist out' \
+    'tag=$(gh -R cli/cli release view); url=$(gh pr create --fill); echo "$url"'; do
+    rm -f "$(edge_file)"
+    run_hook "$create_command" "https://github.com/gaia-react/gaia/pull/19"
+    check_edge "$create_command" pr:19
+  done
+
+  rm -f "$(edge_file)"
+  for create_command in 'gh pr create --body "adds a gh pr create guard; x" --repo up/repo' \
+    'git commit -m "add gh pr create guard" && gh pr create --body "x; y" --repo up/repo' \
+    'gh auth status; bash -c "gh pr create --repo up/repo"' \
+    "gh pr create --title 'use \$(cat << here' --body $body --repo up/repo"; do
+    run_hook "$create_command" "https://github.com/up/repo/pull/9"
+    check_no_pr_edge "$create_command"
+  done
+}
+
+@test "without the repository matcher the breadcrumb is still written and no edge is" {
+  stage_hook_repo
+  rm -f "$REPO/.gaia/scripts/gh-repository-lib.sh"
+  cd "$REPO"
+  unset GAIA_USAGE_HOOKS_DISABLE
+  git checkout -b feat/no-matcher --quiet
+  run_staged_hook "gh pr create --fill" "https://github.com/gaia-react/gaia/pull/7"
+  check_silent matcher-absent
+  check_breadcrumb_for matcher-absent feat/no-matcher
+  check_no_pr_edge matcher-absent
+}
+
 # The scanner reports byte offsets. A walk that sliced by characters would stop
 # before a create after multibyte text, and the earlier gh command would then
 # make it read as quoted text, so no edge would be recorded.
@@ -452,9 +585,7 @@ SPELLINGS
   unset GAIA_USAGE_HOOKS_DISABLE
   git checkout -b feat/multibyte --quiet
   printf -v multibyte_text 'é%.0s' {1..300}
-  export LC_ALL=en_US.UTF-8
-  # Without a UTF-8 locale characters are bytes and the case proves nothing.
-  [ "$(bash -c 'text=é; printf %s "${#text}"')" = 1 ]
+  use_utf8_locale
 
   run_hook "gh auth status && echo $multibyte_text && gh pr create --title t" "https://github.com/x/y/pull/90"
 
@@ -483,7 +614,8 @@ SPELLINGS
   run_hook "gh pr comment 5 --body 'rebased' && gh pr create --draft --title t" \
     $'https://github.com/gaia-react/gaia/pull/5#issuecomment-1\nhttps://github.com/gaia-react/gaia/pull/14'
   check_status_zero two-pull-requests
-  check_no_pr_edge two-pull-requests
+  check_edge two-pull-requests pr:14
+  rm -f "$(edge_file)"
 
   run_hook "gh -R x/y issue view 5 && gh pr create --draft" "https://github.com/gaia-react/gaia/pull/13"
   check_status_zero earlier-flag
@@ -600,8 +732,8 @@ SPELLINGS
   [ "$(jq -sc '[.[] | .child]' "$(edge_file)" 2>/dev/null)" = '["pr:16"]' ]
 }
 
-# A `<<-` terminator may be tab-indented, so collapsing that form could run on to
-# a later heredoc's terminator and erase the commands between.
+# A `<<-` terminator may be tab-indented: a collapse that missed it would run on
+# to a later heredoc's terminator and erase the commands between.
 @test "a tab-indented <<- heredoc does not hide a later create's repo flag" {
   local create_command
   build_repo

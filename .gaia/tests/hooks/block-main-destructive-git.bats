@@ -526,6 +526,22 @@ add_worktree() {
   grep -qF -- "Commits to 'main' are forbidden" <<<"$output"
 }
 
+# The acting checkout on main is only the fallback for a directory the guard
+# cannot read, so the deny names the repair for the directory, not the branch.
+@test "an unreadable -C on a main checkout is denied naming the literal spelling" {
+  local verb
+  on_main
+  for verb in "commit -m x" push; do
+    # shellcheck disable=SC2016 # the hook must receive the unexpanded variable
+    run_hook "W=$FOREIGN; git -C \"\$W\" $verb"
+    assert_denied_by_json
+    grep -qF -- 'Spell the directory literally' <<<"$output" || { echo "case: $verb"; return 1; }
+  done
+  run_hook "git commit -m x"
+  grep -qF -- 'Spell the directory literally' <<<"$output" && return 1
+  grep -qF -- 'Create a feature branch first' <<<"$output"
+}
+
 # Rule 3's ambiguity arm answered ahead of its refspec arm, so an operator
 # already on a feature branch was told the pushing checkout was unknown and
 # offered a repair they had applied: spelling the directory literally only

@@ -114,6 +114,8 @@ gaia_gh_artifact_path() {
   return 0
 }
 
+GAIA_GH_PULL_REQUEST_URL_PATTERN='https://github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)'
+
 # gaia_gh_artifact_parse_url <text>
 # Scans <text> for the FIRST anchored GitHub pull-request URL
 # (https://github.com/<owner>/<name>/pull/<n>, owner/name restricted to
@@ -127,8 +129,7 @@ gaia_gh_artifact_parse_url() {
   local text="${1:-}"
   [[ -z "$text" ]] && return 0
   command -v jq >/dev/null 2>&1 || return 0
-  local pull_request_url_pattern='https://github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)'
-  if [[ "$text" =~ $pull_request_url_pattern ]]; then
+  if [[ "$text" =~ $GAIA_GH_PULL_REQUEST_URL_PATTERN ]]; then
     local owner="${BASH_REMATCH[1]}" name="${BASH_REMATCH[2]}" number="${BASH_REMATCH[3]}"
     local artifact_json
     artifact_json="$(jq -cn --arg repo "${owner}/${name}" --argjson number "$number" \

@@ -102,11 +102,33 @@ type gaia_gh_artifact_parse_url >/dev/null 2>&1 || exit 0
 _gh_repository_library="${_hook_library_directory:+$_hook_library_directory/../../../.gaia/scripts/gh-repository-lib.sh}"
 # shellcheck source=/dev/null
 [ -n "$_gh_repository_library" ] && "${BASH:-bash}" -n "$_gh_repository_library" 2>/dev/null && . "$_gh_repository_library" 2>/dev/null || true
-type gaia_gh_repository_names_origin >/dev/null 2>&1 || exit 0
 
 stdout_text=$(jq -r '.tool_response.stdout // ""' <<<"$payload")
-parsed="$(gaia_gh_artifact_parse_url "$stdout_text")"
-[ -n "$parsed" ] || exit 0
+[ -n "$(gaia_gh_artifact_parse_url "$stdout_text")" ] || exit 0
+statements_text="${GAIA_VERB_ARM_VIEW:-$command}"
+
+# Which pull request URL is the create's. A create prints its URL alone on a
+# line, and another command's output can mention any other, so one URL alone on
+# a line decides. Without one, the only URL stdout holds decides, provided no
+# other gh command ran that could have printed it. _gh_url_unsure is 1 when
+# neither settles it: the breadcrumb then takes the first URL, since it proves
+# only that this session opened a pull request here, and no edge is written.
+# Only the gh commands that can print a pull request URL count, so neither
+# `gh auth status` nor the word gh in a title does. Quoted text spelling one of
+# them still counts, which can only drop an edge.
+_gh_command_word='(^|[^[:alnum:]_-])gh[[:space:]]+(-|(pr|issue|api|search|status|project|release|repo|run)([[:space:]]|$))'
+_gh_alone=1
+if [[ $statements_text =~ $_gh_command_word ]] &&
+  [[ ${statements_text#*"${BASH_REMATCH[0]}"} =~ $_gh_command_word ]]; then
+  _gh_alone=0
+fi
+_gh_url_unsure=0
+_gh_url="$(grep -E "^[[:space:]]*${GAIA_GH_PULL_REQUEST_URL_PATTERN}[[:space:]]*\$" <<<"$stdout_text" | tr -d '[:blank:]\r' | sort -u)" || true
+if [ -z "$_gh_url" ] && [ "$_gh_alone" = 1 ]; then
+  _gh_url="$(grep -Eo "$GAIA_GH_PULL_REQUEST_URL_PATTERN" <<<"$stdout_text" | sort -u)" || true
+fi
+case "$_gh_url" in '' | *$'\n'*) _gh_url_unsure=1 _gh_url="$stdout_text" ;; esac
+parsed="$(gaia_gh_artifact_parse_url "$_gh_url")"
 
 number="$(jq -r '.number' <<<"$parsed" 2>/dev/null)"
 repo="$(jq -r '.repo' <<<"$parsed" 2>/dev/null)"
@@ -120,48 +142,116 @@ branch="$(git branch --show-current 2>/dev/null || true)"
 # command (`gh pr edit --body` holding a `gh pr create` line) can arm it, and the
 # pull request URL that command prints names no create. The top-level commands
 # are read to tell the two apart. A create in a shape this read does not enter
-# (a substitution, a prefix assignment) records only when no top-level gh
-# command could have printed the URL instead. A heredoc the arming walk proves
-# is data is masked.
-_gh_create_seen=0 _gh_other_seen=0 _gh_prefix_repository=""
+# (a substitution, a nested shell) records only when no top-level gh command
+# could have printed the URL instead. A heredoc the arming walk proves is data
+# is masked.
+_gh_create_seen=0 _gh_other_seen=0 _gh_create_silent=0 _gh_prefix_repository=""
+
+# Drops what the shell reads ahead of a command's own first word: a group
+# opener, a reserved word, an assignment. An assignment holding a substitution
+# stays, since the scanner splits it into words that are not the command's.
+_gh_drop_command_prefix() {
+  local word
+  while [ "${#GAIA_FIRST_COMMAND_WORDS[@]}" -gt 0 ]; do
+    word="${GAIA_FIRST_COMMAND_WORDS[0]}"
+    word="${word#"${word%%[!(]*}"}"
+    GAIA_FIRST_COMMAND_WORDS[0]="$word"
+    # shellcheck disable=SC2016  # literal patterns, never expanded
+    case "$word" in
+      '' | '{' | '!' | if | then | elif | else | while | until | do | time) ;;
+      *'$('* | *'`'*) return 0 ;;
+      *) [[ $word =~ ^[A-Za-z_][A-Za-z0-9_]*\+?= ]] || return 0 ;;
+    esac
+    GAIA_FIRST_COMMAND_WORDS=("${GAIA_FIRST_COMMAND_WORDS[@]:1}")
+  done
+}
+
+# 0 when the create in GAIA_FIRST_COMMAND_WORDS prints no URL to stdout: it
+# opens a browser, only previews, or its stdout goes to a file. A word holding
+# whitespace was quoted, so a body opening with a `> ` quote is no redirection.
+# Known limits, both beside another gh command that can print a pull request
+# URL: a later command that prints that file still loses the edge, and a create
+# in a substitution is never read.
+_gh_create_prints_nothing() {
+  # In a variable, because GNU regex reads an escaped `>` as a word end.
+  local word silent_word='^(--web|--dry-run|-[def]*w[def]*|1?>[^[:space:]]*)$'
+  for word in "${GAIA_FIRST_COMMAND_WORDS[@]}"; do
+    if [[ $word =~ $silent_word ]]; then return 0; fi
+  done
+  return 1
+}
+
+# Sets _gh_continues to how the statement gaia_walk_next last read in <text>
+# goes on: `|` into a pipe, `&` when the scanner cut it at the ampersand of a
+# redirection (`2>&1`, `&>file`), empty when it ended.
+_gh_read_continuation() {
+  # The walk's offsets count bytes.
+  local LC_ALL=C around
+  _gh_continues=""
+  [ "$GAIA_WALK_END" -ge 2 ] || return 0
+  around="${1:$((GAIA_WALK_END - 2)):3}"
+  case "$around" in
+    ?'||'*) ;;
+    ?'|'*) _gh_continues='|' ;;
+    [\<\>]'&'* | ?'&>'*) _gh_continues='&' ;;
+  esac
+}
+
+# 0 when the pipe segment in GAIA_FIRST_COMMAND_WORDS leaves the create's URL
+# alone on its line. A grep does when it looks for the URL and has no option
+# that prints something else (`-q`, `-c`, `-n`, `-l`, `-v`).
+_gh_passes_url_on() {
+  local word names_url=1
+  case "${GAIA_FIRST_COMMAND_WORDS[0]}" in
+    cat | head | tail | tee) return 0 ;;
+    grep) ;;
+    *) return 1 ;;
+  esac
+  for word in "${GAIA_FIRST_COMMAND_WORDS[@]}"; do
+    case "$word" in
+      --*) ;;
+      -*[qcnlLv]*) return 1 ;;
+      *http* | *github*) names_url=0 ;;
+    esac
+  done
+  return "$names_url"
+}
+
 _gh_read_statements() {
-  local text="$1" offset=0 guard=0 next_offset rest after_newline newline=$'\n'
-  # The scanner reports byte offsets, so the slices below must count bytes.
-  local LC_ALL=C
-  while [ "$guard" -lt 64 ] && [ "$offset" -lt "${#text}" ]; do
-    guard=$((guard + 1))
-    GAIA_FIRST_COMMAND_WORDS=()
-    gaia_scan_first_command "$text" "$offset" || true
-    next_offset="$GAIA_FIRST_COMMAND_END"
-    if [ "${#GAIA_FIRST_COMMAND_WORDS[@]}" -ge 1 ] && [ "${GAIA_FIRST_COMMAND_WORDS[0]}" = gh ]; then
-      if gaia_gh_subcommand_index &&
-        [ "${GAIA_FIRST_COMMAND_WORDS[$GAIA_GH_SUBCOMMAND_INDEX]:-}" = pr ] &&
-        [ "${GAIA_FIRST_COMMAND_WORDS[$((GAIA_GH_SUBCOMMAND_INDEX + 1))]:-}" = create ]; then
+  local verb
+  _gh_continues=""
+  gaia_walk_start "$1"
+  while gaia_walk_next; do
+    # The rest of the create's own pipeline: what becomes of its URL.
+    if [ -n "$_gh_continues" ]; then
+      # A comment after the pipe reads as a piece with no words.
+      [ "${#GAIA_FIRST_COMMAND_WORDS[@]}" -gt 0 ] || continue
+      if _gh_create_prints_nothing || { [ "$_gh_continues" = '|' ] && ! _gh_passes_url_on; }; then _gh_create_silent=1; fi
+      _gh_read_continuation "$1"
+      continue
+    fi
+    _gh_drop_command_prefix
+    [ "${#GAIA_FIRST_COMMAND_WORDS[@]}" -ge 1 ] && [ "${GAIA_FIRST_COMMAND_WORDS[0]}" = gh ] || continue
+    if gaia_gh_subcommand_index && [ "${GAIA_FIRST_COMMAND_WORDS[$GAIA_GH_SUBCOMMAND_INDEX]:-}" = pr ]; then
+      # `(gh pr create)` leaves the closing parenthesis on the verb.
+      verb="${GAIA_FIRST_COMMAND_WORDS[$((GAIA_GH_SUBCOMMAND_INDEX + 1))]:-}"
+      if [ "${verb%%)*}" = create ]; then
         _gh_create_seen=1
         [ "$GAIA_GH_PREFIX_REPOSITORY_GIVEN" = 0 ] || _gh_prefix_repository="$GAIA_GH_PREFIX_REPOSITORY"
-      else
-        _gh_other_seen=1
+        if _gh_create_prints_nothing; then _gh_create_silent=1; fi
+        _gh_read_continuation "$1"
+        continue
       fi
     fi
-    # A comment closed the command: skip to the end of its line.
-    if [ "$next_offset" -gt 0 ] && [ "${text:$((next_offset - 1)):1}" = '#' ]; then
-      rest="${text:$next_offset}"
-      after_newline="${rest#*"$newline"}"
-      [ "$after_newline" != "$rest" ] || break
-      next_offset=$((next_offset + ${#rest} - ${#after_newline}))
-    fi
-    [ "$next_offset" -gt "$offset" ] || break
-    offset="$next_offset"
+    _gh_other_seen=1
   done
 }
 # verb-arming.sh loads the scanner only when its own decision needed it.
-if ! type gaia_scan_first_command >/dev/null 2>&1; then
+if ! type gaia_walk_next >/dev/null 2>&1; then
   # shellcheck source=/dev/null
   "${BASH:-bash}" -n "$_hook_library_directory/repo-scope.sh" 2>/dev/null && . "$_hook_library_directory/repo-scope.sh" 2>/dev/null || true
 fi
-if type gaia_scan_first_command >/dev/null 2>&1; then
-  _gh_read_statements "${GAIA_VERB_ARM_VIEW:-$command}"
-fi
+if type gaia_walk_next >/dev/null 2>&1; then _gh_read_statements "$statements_text"; fi
 _gh_write_breadcrumb() {
   local cache_directory breadcrumb_path
   cache_directory="$(gaia_gh_artifact_cache_directory)"
@@ -170,7 +260,7 @@ _gh_write_breadcrumb() {
   [ -n "$breadcrumb_path" ] || return 0
   gaia_gh_artifact_write "$breadcrumb_path" "$number" "$repo" "$branch" "$session_id" >/dev/null 2>&1 || true
 }
-if [ "$_gh_other_seen" = 1 ] && [ "$_gh_create_seen" = 0 ]; then
+if [ "$_gh_other_seen" = 1 ] && [ "$_gh_create_seen" = 0 ] && [ "$_gh_alone" = 0 ]; then
   # A create run in a substitution still opened a pull request from this branch,
   # so the ownership proof stands; only the edge is dropped, since the URL may
   # name another pull request.
@@ -178,20 +268,14 @@ if [ "$_gh_other_seen" = 1 ] && [ "$_gh_create_seen" = 0 ]; then
   exit 0
 fi
 
-# Beside another gh command, the first URL may be that command's. 1 when stdout
-# names a different pull request.
-_gh_one_pull_request_url() {
-  local rest="$stdout_text" next="$parsed" stripped
-  while [ -n "$next" ]; do
-    [ "$next" = "$parsed" ] || return 1
-    stripped="${rest#*"https://github.com/$repo/pull/$number"}"
-    [ "$stripped" != "$rest" ] || return 1
-    rest="$stripped"
-    next="$(gaia_gh_artifact_parse_url "$rest")"
-  done
-}
-_gh_url_unsure=0
-if [ "$_gh_other_seen" = 1 ] && ! _gh_one_pull_request_url; then _gh_url_unsure=1; fi
+# A URL alone on its line, beside a create that did not print its own that way,
+# is another gh command's.
+if [ "$_gh_create_silent" = 1 ] && [ "$_gh_alone" = 0 ]; then _gh_url_unsure=1; fi
+# Only the edge needs the matcher: without it the breadcrumb is still written.
+if ! type gaia_gh_repository_names_origin >/dev/null 2>&1; then
+  _gh_write_breadcrumb
+  exit 0
+fi
 
 # A repo flag naming a repository other than origin means the PR lives there, so
 # its number names nothing on the local branch and no edge is written. Read for

@@ -20,6 +20,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
+- **The `gh` guards and the pull request cost record read more commands correctly:** the draft, title and machine-local-reference guards no longer skip a `gh` command that follows accented or other multibyte text, and a new pull request is linked to its branch by its own URL, never by one another command printed. The merge gate now denies a pull request that breaks or removes `.gaia/audit/path-classes.json`, naming the problem, and a commit or push denied over an unreadable `git -C "$VAR"` says to spell the directory out. The build cost in a pull request says "Not yet recorded" when a zero total may be incomplete (#4285, #4299, #4159).
 - **`/update-deps` keeps a security floor that still protects a path:** the override audit compared advisory ids only, so it could remove a floor when the same advisory was already open elsewhere in your tree. It now compares each affected version and dependency path, keeps every override under test when `pnpm audit` truncates any finding's path list, and sees findings below your `auditLevel` (#4498).
 
 ## [2.4.0] - 2026-12-23

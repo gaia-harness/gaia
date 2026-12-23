@@ -430,8 +430,10 @@ usage_render_pr() {
 # the PR's figure as one sentence for its body, `At least ` first when it is known to
 # be low (transcripts not yet flushed, an unpriced model, spend before coverage,
 # capture hooks not registered). The markers that say why go to stderr, so the body
-# carries the figure alone. Prints nothing on stdout when the branch is unresolved or
-# holds no spend, since a zero figure in the body would read as a measured one.
+# carries the figure alone. A zero total never prints as a figure, since it would read
+# as a measured one: nothing on stdout when the branch is unresolved or nothing marks the
+# total low, else the not-yet-recorded sentence, whose first words
+# .gaia/cli/src/audit/build-cost.ts matches (NOT_RECORDED_PREFIX).
 usage_render_pr_line() {
   local view_json="$1" hooks="$2" unflushed="$3" key tokens dollars elapsed active active_lower_bound lower_bound is_low line
   IFS=$'\t' read -r key tokens dollars elapsed active active_lower_bound lower_bound is_low < <(jq -r '[(.key // "-"), (.sum.total // 0),
@@ -443,10 +445,15 @@ usage_render_pr_line() {
   [ "$lower_bound" = true ] && extra[${#extra[@]}]="lower bound: branch spend may predate coverage start"
   [ "$active_lower_bound" = true ] && extra[${#extra[@]}]="$(usage_marker_active_minimum)"
   _usage_markers "$(jq -c '{sum}' <<<"$view_json")" "$hooks" "$unflushed" ${extra[@]+"${extra[@]}"} >&2
-  [ "$key" != - ] && [ "$tokens" != 0 ] || return 0
+  [ "$key" != - ] || return 0
+  if [ "$hooks" != 1 ] || [ -n "$unflushed" ]; then is_low=true; fi
+  if [ "$tokens" = 0 ]; then
+    [ "$is_low" != true ] || printf 'Not yet recorded: the usage ledger shows no spend for this pull request, and it may be incomplete.\n'
+    return 0
+  fi
   line="$(gaia_usage_cost_line "$tokens" "$dollars" "$elapsed" "$active" "$active_lower_bound")"
   line="${line#Cost: }"
-  if [ "$is_low" = true ] || [ "$hooks" != 1 ] || [ -n "$unflushed" ]; then line="At least $line"; fi
+  [ "$is_low" != true ] || line="At least $line"
   printf '%s.\n' "$line"
 }
 

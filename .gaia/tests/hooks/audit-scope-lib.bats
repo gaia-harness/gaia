@@ -801,7 +801,8 @@ EOF
 }
 
 @test "audit_scope_init fails closed with a named reason on unreadable classes" {
-  # There is no fallback definition: absent, unparseable, another schema, a
+  # There is no fallback definition: absent, empty, several documents,
+  # unparseable, another schema, a
   # class of the wrong shape, an empty glob (which would match every path) or
   # a misspelled or empty class key (whose globs would silently drop) returns non-zero
   # and names the file, and never
@@ -809,10 +810,12 @@ EOF
   # committed classes read first, is audited afterwards, the over-review
   # direction.
   local fixture="$BATS_TEST_TMPDIR/unreadable" case_label
-  for case_label in absent unparseable schema-2 class-not-array empty-glob misspelled-case misspelled-letters empty-key; do
+  for case_label in absent empty-file two-documents unparseable schema-2 class-not-array empty-glob misspelled-case misspelled-letters empty-key; do
     rm -rf "$fixture"
     mkdir -p "$fixture/.gaia/audit"
     case "$case_label" in
+      empty-file) write_fixture_classes "$fixture" '' ;;
+      two-documents) write_fixture_classes "$fixture" '{"schema": 1} {"schema": 1}' ;;
       unparseable) write_fixture_classes "$fixture" '{"schema": 1,' ;;
       schema-2) write_fixture_classes "$fixture" '{"schema": 2}' ;;
       class-not-array) write_fixture_classes "$fixture" '{"schema": 1, "app": "src/**"}' ;;

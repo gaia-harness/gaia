@@ -6,9 +6,10 @@
 #
 # No side effects at source time beyond initializing GAIA_GH_STATEMENT and
 # GAIA_GH_HOME_REPOSITORY_FLAG. gaia_gh_repository_names_origin,
-# gaia_gh_text_names_other_repository and
-# gaia_gh_statements_name_other_repository answer with their status; every
-# other function returns 0 except the `_gaia_gh_origin` helper.
+# gaia_gh_text_names_other_repository,
+# gaia_gh_statements_name_other_repository and the `_gaia_gh_origin`,
+# `_gaia_gh_can_misread` and `_gaia_gh_opener_is_literal` helpers answer with
+# their status; every other function returns 0.
 
 # _gaia_gh_repository_split <url-or-slug>
 # Sets _gaia_gh_host (empty when the value carries none) and _gaia_gh_path, both
@@ -76,6 +77,13 @@ gaia_gh_origin_repository() {
 # included. A different host is another repository only when origin is on
 # github.com: any other origin host can be an ssh alias or a proxy that never
 # matches what gh is given.
+#
+# repo_slug_is_foreign (.claude/hooks/lib/repo-scope-home.sh) refuses every host
+# but the home one, and the two rules differ on purpose. It knows the real host,
+# because it asks GitHub through `gh repo view`. This one reads git config
+# alone, so the comparison costs its callers no network call, and an
+# alias such as `git@github-work:o/r.git` does not say which host it stands for.
+# The cost: under such an origin, another host's `o/r` reads as this repository.
 gaia_gh_repository_names_origin() {
   _gaia_gh_origin "$2" || return 1
   _gaia_gh_repository_split "$1"
@@ -86,29 +94,91 @@ gaia_gh_repository_names_origin() {
   return 0
 }
 
+# _gaia_gh_can_misread <text>
+# 0 when <text> holds a construct whose quotes or separators the command scanner
+# can misread. gaia_gh_first_statement keeps its own list, without `${`: there a
+# match reads the whole text, which counts a later command's flag as gh's.
+_gaia_gh_can_misread() {
+  # shellcheck disable=SC2016  # literal patterns, never expanded
+  case "$1" in *'<<'* | *'$('* | *'${'* | *'`'* | *"\$'"*) return 0 ;; esac
+  return 1
+}
+
+# _gaia_gh_opener_is_literal <text ahead of a command substitution opener>
+# 0 when the shell provably reads the opener as text: one backslash escapes it,
+# or it sits inside single quotes. The quotes are read by probing: a closing
+# quote, a `;` and a word end the text as a command of their own only when a
+# single quote was open. 1 when the text ahead holds a construct the command
+# scanner can misread, or the scanner is not loaded.
+_gaia_gh_opener_is_literal() {
+  local LC_ALL=C probe="$1';x" last=""
+  case "$1" in \\ | *[!\\]\\) return 0 ;; esac
+  ! _gaia_gh_can_misread "$1" || return 1
+  type gaia_walk_next >/dev/null 2>&1 || return 1
+  gaia_walk_start "$probe"
+  while gaia_walk_next; do last="${GAIA_FIRST_COMMAND_WORDS[*]+"${GAIA_FIRST_COMMAND_WORDS[*]}"}"; done
+  [ "$last" = x ] && [ "$GAIA_WALK_END" = "${#probe}" ]
+}
+
 # _gaia_gh_collapse_heredocs <text>
 # Sets _gaia_gh_collapsed to <text> with each `$(cat <<WORD ... WORD )` replaced
 # by `x`: the body is data, and its quotes and separators would move the
-# scanner's cut. At the first shape it cannot close, or a `<<-` (whose
-# terminator may be indented), it stops and leaves the rest as it is.
+# scanner's cut. `<<-` closes at the first tab-indented terminator line, as in
+# the shell. An opener that is only text (`_gaia_gh_opener_is_literal`) becomes
+# `x` too, so it neither ends the collapsing nor reads as a substitution. At any
+# other opener it cannot close it stops and leaves the rest as it is. Known
+# limit: `$(cat <<WORD | ...)` and other openers with more on their line are
+# not closed, so a later command's flag can still count as gh's.
 _gaia_gh_collapse_heredocs() {
-  local text="$1" newline=$'\n' collapsed="" after delimiter body rest
+  local text="$1" newline=$'\n' collapsed="" before after delimiter terminator body rest
   # shellcheck disable=SC2016  # the literal opener text, never expanded
   local opener='$(cat <<'
-  local delimiter_pattern=$'^[ \t]*[\'"\\]?([A-Za-z_][A-Za-z0-9_]*)[\'"]?[ \t]*\n'
+  local delimiter_pattern=$'^-?[ \t]*[\'"\\]?([A-Za-z_][A-Za-z0-9_]*)[\'"]?[ \t]*\n' indented_terminator
   while [[ $text == *"$opener"* ]]; do
+    before="${text%%"$opener"*}"
     after="${text#*"$opener"}"
+    if _gaia_gh_opener_is_literal "$collapsed$before"; then
+      collapsed="$collapsed${before}x"
+      text="$after"
+      continue
+    fi
     [[ $after =~ $delimiter_pattern ]] || break
     delimiter="${BASH_REMATCH[1]}"
     body="$newline${after#"${BASH_REMATCH[0]}"}"
-    rest="${body#*"$newline$delimiter$newline"}"
+    terminator="$newline$delimiter$newline"
+    if [ "${after:0:1}" = - ]; then
+      indented_terminator=$'\n\t*'"$delimiter"$'\n'
+      [[ $body =~ $indented_terminator ]] || break
+      terminator="${BASH_REMATCH[0]}"
+    fi
+    rest="${body#*"$terminator"}"
     [ "$rest" != "$body" ] || break
     rest="${rest#"${rest%%[![:space:]]*}"}"
     [ "${rest:0:1}" = ')' ] || break
-    collapsed="$collapsed${text%%"$opener"*}x"
+    collapsed="$collapsed${before}x"
     text="${rest:1}"
   done
   _gaia_gh_collapsed="$collapsed$text"
+}
+
+# _gaia_gh_read_command_ends <text>
+# Sets _gaia_gh_command_ends to the byte offsets where the top-level commands of
+# <text> end, up to the first command holding a construct whose quotes or
+# separators the scanner can misread. Empty when the scanner is not loaded.
+_gaia_gh_read_command_ends() {
+  local LC_ALL=C piece
+  _gaia_gh_command_ends=()
+  type gaia_walk_next >/dev/null 2>&1 || return 0
+  gaia_walk_start "$1"
+  while gaia_walk_next; do
+    piece="${1:$GAIA_WALK_START:$((GAIA_WALK_END - GAIA_WALK_START))}"
+    ! _gaia_gh_can_misread "$piece" || return 0
+    # The scanner ends a command at the `&` of these.
+    case "$piece" in *'>&'* | *'<&'*) return 0 ;; esac
+    # `&>file` is a redirection of this command, not the end of it.
+    [ "${1:$GAIA_WALK_END:1}" != '>' ] || return 0
+    _gaia_gh_command_ends[${#_gaia_gh_command_ends[@]}]=$GAIA_WALK_END
+  done
 }
 
 # gaia_gh_first_statement <text>
@@ -169,26 +239,37 @@ gaia_gh_text_names_other_repository() {
 # gaia_gh_statements_name_other_repository <command> <verb-regex> <checkout>
 # gaia_gh_text_names_other_repository over the statement starting at every match
 # of <verb-regex> in <command>, so a mention in a heredoc body or quoted prose
-# ahead of the real command cannot stand in for it. The caller has loaded
+# ahead of the real command cannot stand in for it. A match inside a quoted
+# argument reads the closing quote as an opening one, so its statement is also
+# cut where the command holding it ends, when that end can be read from the
+# start of the text (_gaia_gh_read_command_ends). Known limit: past a construct
+# that reader stops at, such a match still reads to the end of the text, and a
+# later command's flag can count as gh's. The caller has loaded
 # verb-arming.sh. Sets GAIA_GH_HOME_REPOSITORY_FLAG to the last value naming
 # origin across those statements, empty when none.
 gaia_gh_statements_name_other_repository() {
-  local text mask match before skip home=""
+  # Bytes throughout: the scanner's offsets count them.
+  local LC_ALL=C text mask match before offset=0 start end command_end home=""
   _gaia_gh_collapse_heredocs "$1"
   text="$_gaia_gh_collapsed"
   # The mask keeps the length, so an offset in it is an offset in the text,
   # where gh's prefix flag is intact.
   gaia_verb_arm_mask "$text"
   mask="$GAIA_VERB_ARM_MASKED"
+  _gaia_gh_read_command_ends "$text"
   while [[ $mask =~ $2 ]]; do
     match="${BASH_REMATCH[0]}"
     before="${mask%%"$match"*}"
-    gaia_gh_first_statement "${text:${#before}}"
+    start=$((offset + ${#before}))
+    end=${#text}
+    for command_end in ${_gaia_gh_command_ends[@]+"${_gaia_gh_command_ends[@]}"}; do
+      if [ "$command_end" -gt "$start" ]; then end=$command_end; break; fi
+    done
+    gaia_gh_first_statement "${text:$start:$((end - start))}"
     gaia_gh_text_names_other_repository "$GAIA_GH_STATEMENT" "$3" && return 0
     home="${GAIA_GH_HOME_REPOSITORY_FLAG:-$home}"
-    skip=$((${#before} + ${#match}))
-    text="${text:$skip}"
-    mask="${mask:$skip}"
+    offset=$((start + ${#match}))
+    mask="${mask:$((${#before} + ${#match}))}"
   done
   GAIA_GH_HOME_REPOSITORY_FLAG="$home"
   return 1

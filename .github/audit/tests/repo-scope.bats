@@ -558,11 +558,11 @@ git status"
 # one, so a walk slicing in characters under a UTF-8 locale would miss the `#`
 # after multibyte text and read the comment's words as a command.
 @test "a comment after multibyte text is skipped, not read as a command: foreign (allow)" {
-  local utf8
-  utf8=$(locale -a 2>/dev/null | grep -i -m1 -E '^(C|en_US)\.utf-?8$') || skip "no UTF-8 locale"
+  . "$REPO_ROOT/.gaia/tests/helpers/utf8-locale.sh"
+  use_utf8_locale
   add_widget_remote "$HOME_REPO"
-  run bash -c 'export LC_ALL="$4"; cd "$1" && . "$2" && command_targets_foreign_repo "$3"' _ \
-    "$HOME_REPO" "$LIBRARY_FILE" "gh pr merge 5 -R other/x --body 'éééééééééé' # see git log" "$utf8"
+  run bash -c 'cd "$1" && . "$2" && command_targets_foreign_repo "$3"' _ \
+    "$HOME_REPO" "$LIBRARY_FILE" "gh pr merge 5 -R other/x --body 'éééééééééé' # see git log"
   [ "$status" -eq 0 ]
 }
 

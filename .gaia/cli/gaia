@@ -41195,6 +41195,8 @@ ${block3}
 };
 var USAGE_ERROR_LINE = /^usage(?: [a-z-]+)?: .*$/m;
 var USAGE_INACTIVE_PREFIX = "usage tracking inactive";
+var NOT_RECORDED_PREFIX = "Not yet recorded:";
+var MAY_BE_ZERO = /^(?:At least )?0\.0M tokens/;
 var READOUT_FAILED = "Unavailable: the usage readout failed; its error is in the audit's run log.";
 var NOT_ONE_SENTENCE = "usage readout printed something other than one sentence";
 var isOneSentence = (stdout) => !stdout.includes("\n") && stdout.endsWith(".");
@@ -41202,6 +41204,11 @@ var isUnexpectedFigure = (stdout) => stdout !== "" && !stdout.startsWith(USAGE_I
 var isReadoutFailed = (usage) => usage.exitCode !== 0 || USAGE_ERROR_LINE.test(usage.stderr) || isUnexpectedFigure(usage.stdout.trim());
 var BRANCH_REFUSED_LINE = /^usage pr: --branch names no feature branch$/m;
 var isNoRecord = (usage) => usage.stdout.trim() === "" && !isReadoutFailed(usage);
+var isNotYetRecorded = (usage) => usage.exitCode === 0 && usage.stdout.startsWith(NOT_RECORDED_PREFIX);
+var isFigure = (usage) => {
+  const stdout = usage.stdout.trim();
+  return usage.exitCode === 0 && isOneSentence(stdout) && !stdout.startsWith(USAGE_INACTIVE_PREFIX) && !isNotYetRecorded(usage);
+};
 var spendTotal = (view) => {
   if (view.exitCode !== 0) return void 0;
   try {
@@ -41221,7 +41228,7 @@ var buildCostFigure = (usage) => {
   if (isReadoutFailed(usage)) return READOUT_FAILED;
   return "Unavailable: the usage ledger holds no record for this pull request.";
 };
-var logUsageMarkers = (context, usage) => {
+var logUsageMarkers = (context, readout, usage) => {
   const markers = usage.stderr.trim();
   if (markers === "" && !isReadoutFailed(usage)) return;
   const errorLine = USAGE_ERROR_LINE.exec(usage.stderr)?.[0] ?? (isUnexpectedFigure(usage.stdout.trim()) ? NOT_ONE_SENTENCE : void 0);
@@ -41229,8 +41236,33 @@ var logUsageMarkers = (context, usage) => {
     ...errorLine === void 0 ? {} : { error: errorLine },
     exit_code: usage.exitCode,
     kind: "build-cost-markers",
-    markers: markers.slice(-MARKER_TAIL_CHARACTERS)
+    markers: markers.slice(-MARKER_TAIL_CHARACTERS),
+    readout
   });
+};
+var readBuildCost = (context, readUsage, branchArguments) => {
+  const { auditFolder, effects } = context;
+  const readout = branchArguments.length === 0 ? "linked" : "head";
+  const usage = readUsage(branchArguments);
+  logUsageMarkers(context, readout, usage);
+  if (!isFigure(usage) || !MAY_BE_ZERO.test(usage.stdout.trim())) return usage;
+  const view = readUsage(branchArguments, "--json");
+  const total = spendTotal(view);
+  if (total === void 0) {
+    appendEvent(effects, auditFolder, {
+      error: view.stderr.trim(),
+      exit_code: view.exitCode,
+      kind: "build-cost-view-failed",
+      readout
+    });
+  }
+  if (total !== 0) return usage;
+  appendEvent(effects, auditFolder, {
+    figure: usage.stdout.trim(),
+    kind: "build-cost-zero-dropped",
+    readout
+  });
+  return { ...usage, stdout: "" };
 };
 var headBranchUsage = (context, readUsage) => {
   const { auditFolder, effects, pr } = context;
@@ -41254,22 +41286,8 @@ var headBranchUsage = (context, readUsage) => {
   }
   const headBranch = lookup2.stdout.trim();
   if (headBranch === "") return void 0;
-  const headArguments = ["--branch", headBranch];
-  const headUsage = readUsage(headArguments);
-  if (BRANCH_REFUSED_LINE.test(headUsage.stderr)) return void 0;
-  if (headUsage.exitCode === 0 && isOneSentence(headUsage.stdout.trim())) {
-    const view = readUsage(headArguments, "--json");
-    const total = spendTotal(view);
-    if (total === 0) return void 0;
-    if (total === void 0) {
-      appendEvent(effects, auditFolder, {
-        error: view.stderr.trim(),
-        exit_code: view.exitCode,
-        kind: "build-cost-head-view-failed"
-      });
-    }
-  }
-  return headUsage;
+  const usage = readBuildCost(context, readUsage, ["--branch", headBranch]);
+  return BRANCH_REFUSED_LINE.test(usage.stderr) ? void 0 : usage;
 };
 var replaceBuildCost = (context, calls) => {
   const { auditFolder, effects, machineryRoot, pr } = context;
@@ -41295,11 +41313,13 @@ var replaceBuildCost = (context, calls) => {
     // session, so no copy of usage.sh can flush that one as finished.
     env: { ...process.env, CLAUDE_CODE_SESSION_ID: void 0 }
   });
-  let usage = readUsage([]);
-  if (isNoRecord(usage)) {
-    usage = headBranchUsage(context, readUsage) ?? usage;
+  let usage = readBuildCost(context, readUsage, []);
+  if (isNoRecord(usage) || isNotYetRecorded(usage)) {
+    const headUsage = headBranchUsage(context, readUsage);
+    if (headUsage && (isNoRecord(usage) || isFigure(headUsage))) {
+      usage = headUsage;
+    }
   }
-  logUsageMarkers(context, usage);
   const figure = buildCostFigure(usage);
   const block3 = `${BUILD_COST_START}
 ## Build cost

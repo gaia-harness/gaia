@@ -213,6 +213,46 @@ gaia_scan_first_command() {
   return 0
 }
 
+# gaia_walk_start <text>, then `while gaia_walk_next; do ... done`: read every
+# top-level command of <text> in turn. Each gaia_walk_next runs the scan above
+# at the next command, so the loop body reads GAIA_FIRST_COMMAND_WORDS (empty
+# for a comment line), and sets GAIA_WALK_START and GAIA_WALK_END to the BYTE
+# range the scan read. It returns 1 at the end of the text, or after 64
+# commands, which bounds a pathological input.
+#
+# Offsets count bytes because the scan does. The byte locale is local to each
+# call, so the loop body runs in the caller's own locale.
+GAIA_WALK_START=0
+GAIA_WALK_END=0
+_gaia_walk_text=""
+_gaia_walk_offset=0
+_gaia_walk_count=0
+
+gaia_walk_start() {
+  _gaia_walk_text="$1"
+  _gaia_walk_offset=0
+  _gaia_walk_count=0
+}
+
+gaia_walk_next() {
+  local LC_ALL=C newline=$'\n' rest
+  GAIA_FIRST_COMMAND_WORDS=()
+  [ "$_gaia_walk_count" -lt 64 ] && [ "$_gaia_walk_offset" -lt "${#_gaia_walk_text}" ] || return 1
+  _gaia_walk_count=$((_gaia_walk_count + 1))
+  # The scan returns 1 for a piece holding no words, which is not the end.
+  gaia_scan_first_command "$_gaia_walk_text" "$_gaia_walk_offset" || true
+  GAIA_WALK_START=$_gaia_walk_offset
+  GAIA_WALK_END=$GAIA_FIRST_COMMAND_END
+  _gaia_walk_offset=$GAIA_WALK_END
+  # A comment closed the command: go on after the end of its line.
+  if [ "$GAIA_WALK_END" -gt 0 ] && [ "${_gaia_walk_text:$((GAIA_WALK_END - 1)):1}" = '#' ]; then
+    rest="${_gaia_walk_text:$GAIA_WALK_END}"
+    rest="${rest%%"$newline"*}"
+    _gaia_walk_offset=$((GAIA_WALK_END + ${#rest} + 1))
+  fi
+  return 0
+}
+
 # gaia_gh_subcommand_index: for a GAIA_FIRST_COMMAND_WORDS whose word 0 is
 # `gh`, sets GAIA_GH_SUBCOMMAND_INDEX to the subcommand's index, past gh's
 # repository flag spelled ahead of it (`gh -R owner/repo pr create`), and
