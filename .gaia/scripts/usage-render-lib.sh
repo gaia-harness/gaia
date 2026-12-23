@@ -432,8 +432,8 @@ usage_render_pr() {
 # capture hooks not registered). The markers that say why go to stderr, so the body
 # carries the figure alone. A zero total never prints as a figure, since it would read
 # as a measured one: nothing on stdout when the branch is unresolved or nothing marks the
-# total low, else the not-yet-recorded sentence, whose first words
-# .gaia/cli/src/audit/build-cost.ts matches (NOT_RECORDED_PREFIX).
+# total low, else the not-yet-recorded sentence, whose first words the audit matches
+# when it writes the build cost into the body.
 usage_render_pr_line() {
   local view_json="$1" hooks="$2" unflushed="$3" key tokens dollars elapsed active active_lower_bound lower_bound is_low line
   IFS=$'\t' read -r key tokens dollars elapsed active active_lower_bound lower_bound is_low < <(jq -r '[(.key // "-"), (.sum.total // 0),
