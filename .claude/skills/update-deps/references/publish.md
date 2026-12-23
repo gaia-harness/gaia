@@ -5,7 +5,13 @@ Publish when something landed: a package, the sub-dependency refresh, a security
 A re-vendored skill is landed work too, with the subject `chore(deps): re-vendor playwright-cli skill <version>` when it is alone.
 <!-- gaia:maintainer-only:end -->
 
-**Commit** without a question. The agents ran the quality gate; only its value-set step is still owed. The message goes in a file, because package-manager words in a command trip the shell hooks:
+**Commit** without a question. The agents ran the quality gate; only its value-set step is still owed. Run it first; exit 1 or 2 stops the commit:
+
+```bash
+.gaia/cli/gaia value-sets
+```
+
+The message goes in a file, because package-manager words in a command trip the shell hooks:
 
 ```bash
 git add -A

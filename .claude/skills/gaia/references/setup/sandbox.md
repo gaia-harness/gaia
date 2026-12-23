@@ -71,7 +71,7 @@ fi
 
 ## Turn it on
 
-Phase 6 runs this as the last Bash call of the run:
+Phase 6 runs this as the last Bash call of the run. Before it, Read `.claude/settings.local.json` with the Read tool and remember whether it holds `sandbox.enabled: true`:
 
 ```bash
 REGISTRY="$(npm config get registry 2>/dev/null)"
@@ -82,7 +82,7 @@ DOCKER_PRESENT=false; command -v docker >/dev/null 2>&1 && DOCKER_PRESENT=true
 When it fails, show the error and say what state the sandbox is in:
 
 - The output holds `sandbox_applied`: only the record failed. Say the sandbox is on. Then Read `.gaia/local/setup-state.json` with the Read tool, not another Bash call: when its `decisions` holds no `sandbox`, also say that the next `/setup-gaia` records it.
-- Otherwise, Read `.claude/settings.local.json` with the Read tool, not another Bash call. When it holds `sandbox.enabled: true` from an earlier run, say the sandbox is still on with its earlier settings; else say it is off. Name `/setup-gaia --reconfigure` as the way to try again.
+- Otherwise, Read `.claude/settings.local.json` again with the Read tool, not another Bash call. When it holds `sandbox.enabled: true` and held it before the block, say the sandbox is still on from an earlier run. When it holds it only now, this run turned it on: say the sandbox is on now, and that its marker and record are missing. Else say it is off. Name `/setup-gaia --reconfigure` as the way to try again.
 
 ## Default off
 
