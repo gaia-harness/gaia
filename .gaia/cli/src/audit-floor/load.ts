@@ -37,10 +37,23 @@ export const loadTapes = (folder: string): RunTape[] =>
 export const loadLabels = (file: string): LabelRow[] =>
   labelFileSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
 
-/** The rows each scope rule is already known, and accepted, to drop. */
-const baselineSchema = z.record(scopeRuleSchema, z.array(z.string()));
+/**
+ * The rows each scope rule is already known, and accepted, to drop: a row's id,
+ * or its id with the reason a person accepted the drop.
+ */
+const baselineSchema = z.record(
+  scopeRuleSchema,
+  z.array(
+    z.union([
+      z.string(),
+      z
+        .strictObject({id: z.string(), reason: z.string().min(1)})
+        .transform(({id}) => id),
+    ])
+  )
+);
 
-/** The accepted drops in `file`, by rule. */
+/** The ids of the accepted drops in `file`, by rule. */
 export const loadBaseline = (file: string): Record<ScopeRule, string[]> =>
   baselineSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
 

@@ -7,7 +7,7 @@ import {z} from 'zod';
 import {widenedPlan} from '../audit/tier.js';
 import type {TierPlan} from '../audit/tier.js';
 import {planReplayRun, replayEffects} from './tape.js';
-import type {LineRange, ReviewScopeTape, RunTape} from './tape.js';
+import type {LineRange, ReviewScopeTape, RunTape, Tape} from './tape.js';
 
 /** An earlier run's heads: the one its review read, and its last fix commit's. */
 export type RunHeads = {head: string; lastFixHead?: string};
@@ -69,6 +69,22 @@ const readScope = (
   return shown;
 };
 
+// The plan stops on some failed commands, and an unrecorded one is answered as
+// failed: the missing answer is then the thing to report, not the stop.
+const planFromTape = (
+  tape: RunTape,
+  recorded: Tape,
+  answers: Parameters<typeof replayEffects>[1]
+): TierPlan => {
+  try {
+    return planReplayRun(tape, replayEffects(recorded, answers));
+  } catch (error) {
+    if (answers.missing.length === 0) throw error;
+
+    return {reason: 'the tape is missing an answer', tier: 'full'};
+  }
+};
+
 /**
  * The tier plan the current driver makes for one taped run under `rule`,
  * reading the machinery from the `machinery` checkout, and what each review
@@ -92,10 +108,7 @@ export const replayRun = (
     };
   }
 
-  const plan = planReplayRun(
-    tape,
-    replayEffects(recorded, {machinery, missing})
-  );
+  const plan = planFromTape(tape, recorded, {machinery, missing});
 
   if (plan.tier === 'full') {
     return {missing, plan, run, shown: EVERYTHING_SHOWN};
@@ -187,10 +200,7 @@ export const inlineScriptDigests = (
 
   for (const tape of tapes) {
     for (const recorded of Object.values(tape.rules)) {
-      planReplayRun(
-        tape,
-        replayEffects(recorded, {machinery, missing: [], scripts})
-      );
+      planFromTape(tape, recorded, {machinery, missing: [], scripts});
     }
   }
 

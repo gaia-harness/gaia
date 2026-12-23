@@ -40,6 +40,11 @@ type World = {
   bundleCheckExit?: number;
   /** The CLI bundles HEAD still holds; both when unset. */
   bundlesAtHead?: string[];
+  /**
+   * The bundle files `git status` lists once they cannot be checked out; null
+   * when it cannot answer either.
+   */
+  bundlesLeftChanged?: null | string[];
   /** Paths the branch changed since the seed's reviewed head. */
   changed?: string[];
   enforcement?: string[];
@@ -149,6 +154,7 @@ const gitAnswer = (
   // Drops a leading `-c <setting>`, so the verb comes first.
   const rest = args[0] === '-c' ? args.slice(2) : args;
   const answers: Record<string, () => ProcessResult> = {
+    checkout: () => (world.bundlesLeftChanged === undefined ? ok() : fail()),
     grep: () =>
       world.mentions === undefined ? fail('', 1) : ok(world.mentions),
     'ls-files': () => ok((world.listed ?? []).join('\0')),
@@ -157,6 +163,14 @@ const gitAnswer = (
     'rev-list': () => ok(world.hasMerge === true ? 'm\n' : ''),
     'rev-parse': () => ok(`${HEAD}\n`),
     show: () => shown(world, rest[1]),
+    status: () =>
+      world.bundlesLeftChanged === null ?
+        fail()
+      : ok(
+          (world.bundlesLeftChanged ?? [])
+            .map((file) => ` M ${file}`)
+            .join('\0')
+        ),
   };
   const verb = answers[rest[0] ?? ''];
 
@@ -1237,6 +1251,32 @@ describe('a rerun over a branch reviewed in full, with a protected file changed'
       `git -C /tree checkout HEAD -- ${BUNDLES.join(' ')}`,
       `git -C /tree clean -fq -- ${intermediates}`,
     ]);
+  });
+
+  test.each([
+    ['names what git lists', BUNDLES.slice(0, 1), BUNDLES.slice(0, 1)],
+    [
+      'names every output when git cannot list them',
+      null,
+      [...BUNDLES, ...BUNDLES.map((file) => `${file}.tmp`)],
+    ],
+  ])(
+    'a stale bundle git cannot put back stops the audit: %s',
+    (_kind, bundlesLeftChanged, named) => {
+      expect(() =>
+        plan(
+          changedProtected(BUNDLES, {bundleCheckExit: 1, bundlesLeftChanged})
+        )
+      ).toThrow(`may have left ${named.join(', ')} changed`);
+    }
+  );
+
+  test('a failed check that changed no bundle is reviewed in full, though git cannot check them out', () => {
+    expect(
+      plan(
+        changedProtected(BUNDLES, {bundleCheckExit: 1, bundlesLeftChanged: []})
+      ).tier
+    ).toBe('full');
   });
 
   test('no rebuild runs when another file already needs the full audit', () => {

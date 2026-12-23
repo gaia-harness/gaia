@@ -6,7 +6,7 @@ import {recordRoutes, severities} from '../audit/state.js';
 
 const standingFindingSchema = z.tuple([
   z.literal(severities),
-  /** The path it cites, or the driver's name for the pull request body. */
+  /** The path it cites, or the name of the pull request body or a required check. */
   z.string(),
   z.number().int().nullable(),
 ]);

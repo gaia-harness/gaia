@@ -283,8 +283,8 @@ apps/web/test/same-layout.test.tsx
 # asserts the committed bundles are what rebuilding from
 # `.gaia/cli/src` produces, and both that source and `gaia-maintainer` are
 # excluded above. On an adopter clone there is nothing to rebuild from, so the
-# check could only fail or mislead. Its two callers (cli-tests.yml,
-# release.yml) are maintainer-only and release-excluded in category 9.
+# check could only fail or mislead. The audit's tier plan, which ships, also
+# names it and gives a changed bundle the full audit where it is absent.
 .gaia/scripts/verify-cli-bundle-fresh.sh
 # The pre-commit CLI bundle rebuild. It builds from `.gaia/cli/src`, excluded above, and the hook arm that calls it is a maintainer-only block the release scrub strips.
 .gaia/scripts/cli-autobundle.sh

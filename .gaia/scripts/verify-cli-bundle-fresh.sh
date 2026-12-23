@@ -36,9 +36,13 @@ trap 'rm -rf "${work_directory}"' EXIT
 cp .gaia/cli/gaia "${work_directory}/gaia-committed"
 cp .gaia/cli/gaia-maintainer "${work_directory}/gaia-maintainer-committed"
 
-# pnpm installs before a script when it judges node_modules stale, and that
-# install could rewrite the lockfile of the tree under audit.
-pnpm --config.verify-deps-before-run=false -C .gaia/cli bundle
+# On stale packages this fails instead of rebuilding with them, which could match
+# a bundle the lockfile no longer describes. pnpm's own default installs first,
+# and that install could rewrite the lockfile of the tree under audit. pnpm turns
+# the setting off through the environment of every script it runs, and that beats
+# the flag, so a caller started by pnpm would skip the check.
+unset pnpm_config_verify_deps_before_run PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN
+pnpm --config.verify-deps-before-run=error -C .gaia/cli bundle
 
 if ! cmp -s "${work_directory}/gaia-committed" .gaia/cli/gaia; then
   echo "::error::.gaia/cli/gaia is stale against src. Run pnpm -C .gaia/cli bundle and commit the result." >&2

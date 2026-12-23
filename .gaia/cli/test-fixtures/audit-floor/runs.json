@@ -27,7 +27,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-11T09-31-29.305Z",
-    "standing": [["Minor", ".gaia/cli/src/audit/distiller-input.ts", 151], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 5], ["Minor", ".gaia/cli/src/audit/__tests__/fix-guards.test.ts", 696], ["Minor", "CHANGELOG.md", 126], ["Minor", ".claude/hooks/lib/audit-scope.sh", 186], ["Minor", ".claude/hooks/lib/audit-scope.sh", 186], ["Minor", ".claude/hooks/pr-merge-audit-check.sh", 346], ["Minor", ".gaia/tests/hooks/pr-review-merge-deny.bats", 239], ["Minor", ".gaia/tests/hooks/audit-scope-lib.bats", 591], ["Minor", ".gaia/cli/src/audit/brief.ts", 369], ["Minor", "wiki/concepts/PR-Merge-Workflow.md", 146], ["Minor", ".gaia/cli/src/audit/__tests__/brief.test.ts", 1], ["Minor", ".gaia/cli/src/audit/__tests__/distiller-input.test.ts", 50], ["Minor", "wiki/concepts/PR-Merge-Workflow.md", 114], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 34], ["Minor", ".gaia/cli/src/audit/__tests__/fix-guards.test.ts", 347], ["Minor", "wiki/concepts/PR-Merge-Workflow.md", 31], ["Minor", "wiki/concepts/PR-Merge-Workflow.md", 114], ["Minor", "wiki/concepts/PR-Merge-Workflow.md", 146], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 77], ["Minor", ".gaia/cli/src/audit/__tests__/fix-guards.test.ts", 698], ["Minor", "wiki/concepts/PR-Merge-Workflow.md", 31], ["Minor", "wiki/concepts/PR-Merge-Workflow.md", 114], ["Minor", "wiki/concepts/PR-Merge-Workflow.md", 31], ["Minor", "wiki/concepts/PR-Merge-Workflow.md", 114]],
+    "standing": [["Minor", ".gaia/cli/src/audit/distiller-input.ts", 151], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 5], ["Minor", ".gaia/cli/src/audit/__tests__/fix-guards.test.ts", 696], ["Minor", "CHANGELOG.md", 126], ["Minor", ".claude/hooks/lib/audit-scope.sh", 186], ["Minor", ".claude/hooks/lib/audit-scope.sh", 186], ["Minor", ".claude/hooks/pr-merge-audit-check.sh", 346], ["Minor", ".gaia/tests/hooks/pr-review-merge-deny.bats", 239], ["Minor", ".gaia/tests/hooks/audit-scope-lib.bats", 591], ["Minor", ".gaia/cli/src/audit/brief.ts", 369], ["Minor", "wiki/concepts/PR Merge Workflow.md", 146], ["Minor", ".gaia/cli/src/audit/__tests__/brief.test.ts", 1], ["Minor", ".gaia/cli/src/audit/__tests__/distiller-input.test.ts", 50], ["Minor", "wiki/concepts/PR Merge Workflow.md", 114], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 34], ["Minor", ".gaia/cli/src/audit/__tests__/fix-guards.test.ts", 347], ["Minor", "wiki/concepts/PR Merge Workflow.md", 31], ["Minor", "wiki/concepts/PR Merge Workflow.md", 114], ["Minor", "wiki/concepts/PR Merge Workflow.md", 146], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 77], ["Minor", ".gaia/cli/src/audit/__tests__/fix-guards.test.ts", 698], ["Minor", "wiki/concepts/PR Merge Workflow.md", 31], ["Minor", "wiki/concepts/PR Merge Workflow.md", 114], ["Minor", "wiki/concepts/PR Merge Workflow.md", 31], ["Minor", "wiki/concepts/PR Merge Workflow.md", 114]],
     "verdict": "parked"
   },
   {
@@ -58,7 +58,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-11T10-59-26.400Z",
-    "standing": [["Minor", ".claude/skills/gaia/references/pr-review.md", 143], ["Minor", ".claude/hooks/lib/audit-scope.sh", 188], ["Minor", "CHANGELOG.md", 125], ["Minor", ".gaia/cli/src/audit/brief.ts", 76], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 340], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 338], ["Minor", ".claude/hooks/pr-merge-audit-check.sh", 355], ["Minor", "CHANGELOG.md", 127], ["Minor", ".claude/hooks/pr-merge-audit-check.sh", 350], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 45], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 201], ["Minor", ".gaia/cli/src/audit/__tests__/distiller-input.test.ts", 55], ["Minor", ".gaia/scripts/pr-review-gate.sh", 165], ["Minor", ".claude/hooks/lib/audit-machinery.sh", 33], ["Minor", ".gaia/scripts/pr-review-gate.sh", 14], ["Minor", ".gaia/cli/src/audit/brief.ts", 80], ["Minor", ".claude/hooks/pr-merge-audit-check-binding.sh", 4], ["Minor", ".gaia/tests/hooks/pr-review-merge-deny.bats", 262], ["Minor", "CHANGELOG.md", 125], ["Minor", "PR-body", 0], ["Minor", "PR-body", 0], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 117], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 123], ["Minor", "wiki/decisions/Wiki-Management.md", 43], ["Minor", ".gaia/cli/src/audit/__tests__/distiller-input.test.ts", 54], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 125], ["Minor", ".gaia/cli/src/audit/__tests__/distiller-input.test.ts", 56], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 127]],
+    "standing": [["Minor", ".claude/skills/gaia/references/pr-review.md", 143], ["Minor", ".claude/hooks/lib/audit-scope.sh", 188], ["Minor", "CHANGELOG.md", 125], ["Minor", ".gaia/cli/src/audit/brief.ts", 76], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 340], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 338], ["Minor", ".claude/hooks/pr-merge-audit-check.sh", 355], ["Minor", "CHANGELOG.md", 127], ["Minor", ".claude/hooks/pr-merge-audit-check.sh", 350], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 45], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 201], ["Minor", ".gaia/cli/src/audit/__tests__/distiller-input.test.ts", 55], ["Minor", ".gaia/scripts/pr-review-gate.sh", 165], ["Minor", ".claude/hooks/lib/audit-machinery.sh", 33], ["Minor", ".gaia/scripts/pr-review-gate.sh", 14], ["Minor", ".gaia/cli/src/audit/brief.ts", 80], ["Minor", ".claude/hooks/pr-merge-audit-check-binding.sh", 4], ["Minor", ".gaia/tests/hooks/pr-review-merge-deny.bats", 262], ["Minor", "CHANGELOG.md", 125], ["Minor", "PR body", 0], ["Minor", "PR body", 0], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 117], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 123], ["Minor", "wiki/decisions/Wiki Management.md", 43], ["Minor", ".gaia/cli/src/audit/__tests__/distiller-input.test.ts", 54], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 125], ["Minor", ".gaia/cli/src/audit/__tests__/distiller-input.test.ts", 56], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 127]],
     "verdict": "parked"
   },
   {
@@ -97,7 +97,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-11T12-23-53.789Z",
-    "standing": [["Minor", ".gaia/scripts/pr-review-gate.sh", 168], ["Minor", ".gaia/cli/src/wiki/util/land.ts", 245], ["Minor", ".gaia/cli/src/audit/brief.ts", 73], ["Minor", ".claude/hooks/lib/audit-scope.sh", 191], ["Minor", ".gaia/scripts/resolve-audit-members.sh", 153], ["Minor", "wiki/concepts/Claude-Hooks.md", 130], ["Minor", ".claude/hooks/pr-merge-audit-check.sh", 344], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 211], ["Minor", ".gaia/scripts/pr-review-gate.sh", 108], ["Minor", ".gaia/scripts/pr-review-gate.sh", 184], ["Minor", ".gaia/cli/src/wiki/util/land.ts", 142], ["Minor", ".gaia/tests/hooks/pr-review-gate-check.bats", 124], ["Minor", ".gaia/cli/src/wiki/chain.test.ts", 1426], ["Minor", ".claude/skills/gaia/references/wiki.md", 46], ["Minor", "wiki/concepts/PR-Merge-Workflow.md", 117], ["Minor", "wiki/concepts/Claude-Hooks.md", 63], ["Minor", ".claude/hooks/lib/audit-scope.sh", 191], ["Minor", "CHANGELOG.md", 125], ["Minor", ".gaia/scripts/pr-review-gate.sh", 101], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 120], ["Minor", "wiki/decisions/PR-Review-Step.md", 20], ["Minor", ".gaia/scripts/pr-review-gate.sh", 101], ["Major", ".gaia/cli/src/wiki/util/pr-landing.ts", 215], ["Minor", "wiki/decisions/PR-Review-Step.md", 5], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 213], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 215], ["Minor", "wiki/concepts/PR-Merge-Workflow.md", 120], ["Minor", ".gaia/cli/src/wiki/chain.test.ts", 1630], ["Minor", ".gaia/cli/src/wiki/util/land.ts", 318], ["Minor", ".gaia/cli/src/wiki/chain.test.ts", 1845]],
+    "standing": [["Minor", ".gaia/scripts/pr-review-gate.sh", 168], ["Minor", ".gaia/cli/src/wiki/util/land.ts", 245], ["Minor", ".gaia/cli/src/audit/brief.ts", 73], ["Minor", ".claude/hooks/lib/audit-scope.sh", 191], ["Minor", ".gaia/scripts/resolve-audit-members.sh", 153], ["Minor", "wiki/concepts/Claude Hooks.md", 130], ["Minor", ".claude/hooks/pr-merge-audit-check.sh", 344], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 211], ["Minor", ".gaia/scripts/pr-review-gate.sh", 108], ["Minor", ".gaia/scripts/pr-review-gate.sh", 184], ["Minor", ".gaia/cli/src/wiki/util/land.ts", 142], ["Minor", ".gaia/tests/hooks/pr-review-gate-check.bats", 124], ["Minor", ".gaia/cli/src/wiki/chain.test.ts", 1426], ["Minor", ".claude/skills/gaia/references/wiki.md", 46], ["Minor", "wiki/concepts/PR Merge Workflow.md", 117], ["Minor", "wiki/concepts/Claude Hooks.md", 63], ["Minor", ".claude/hooks/lib/audit-scope.sh", 191], ["Minor", "CHANGELOG.md", 125], ["Minor", ".gaia/scripts/pr-review-gate.sh", 101], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 120], ["Minor", "wiki/decisions/PR Review Step.md", 20], ["Minor", ".gaia/scripts/pr-review-gate.sh", 101], ["Major", ".gaia/cli/src/wiki/util/pr-landing.ts", 215], ["Minor", "wiki/decisions/PR Review Step.md", 5], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 213], ["Minor", ".gaia/cli/src/wiki/util/pr-landing.ts", 215], ["Minor", "wiki/concepts/PR Merge Workflow.md", 120], ["Minor", ".gaia/cli/src/wiki/chain.test.ts", 1630], ["Minor", ".gaia/cli/src/wiki/util/land.ts", 318], ["Minor", ".gaia/cli/src/wiki/chain.test.ts", 1845]],
     "verdict": "parked"
   },
   {
@@ -124,7 +124,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-11T14-03-14.475Z",
-    "standing": [["Minor", ".gaia/cli/src/audit/distiller-input.ts", 91], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 52], ["Minor", ".gaia/cli/src/audit/brief.ts", 336], ["Minor", ".gaia/cli/src/wiki/util/land.ts", 321], ["Minor", ".gaia/scripts/pr-review-gate.sh", 104], ["Minor", ".gaia/cli/src/wiki/util/land.ts", 158], ["Minor", ".claude/hooks/lib/audit-scope.sh", 97], ["Minor", ".claude/skills/gaia/references/pr-review.md", 143], ["Minor", ".gaia/cli/src/audit/__tests__/brief.test.ts", 1], ["Minor", ".gaia/cli/src/wiki/util/land.ts", 89], ["Minor", ".gaia/scripts/pr-review-gate.sh", 181], ["Minor", ".gaia/cli/src/wiki/util/land.ts", 337], ["Minor", "CHANGELOG.md", 59], ["Minor", ".gaia/cli/src/wiki/chain.test.ts", 1628], ["Minor", ".gaia/cli/src/audit/__tests__/distiller-input.test.ts", 491], ["Minor", "PR-body", 0], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 89], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 84], ["Minor", ".claude/skills/gaia/references/pr-review.md", 143], ["Minor", ".gaia/scripts/pr-review-gate.sh", 20], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 83], ["Minor", ".gaia/scripts/pr-review-gate.sh", 19]],
+    "standing": [["Minor", ".gaia/cli/src/audit/distiller-input.ts", 91], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 52], ["Minor", ".gaia/cli/src/audit/brief.ts", 336], ["Minor", ".gaia/cli/src/wiki/util/land.ts", 321], ["Minor", ".gaia/scripts/pr-review-gate.sh", 104], ["Minor", ".gaia/cli/src/wiki/util/land.ts", 158], ["Minor", ".claude/hooks/lib/audit-scope.sh", 97], ["Minor", ".claude/skills/gaia/references/pr-review.md", 143], ["Minor", ".gaia/cli/src/audit/__tests__/brief.test.ts", 1], ["Minor", ".gaia/cli/src/wiki/util/land.ts", 89], ["Minor", ".gaia/scripts/pr-review-gate.sh", 181], ["Minor", ".gaia/cli/src/wiki/util/land.ts", 337], ["Minor", "CHANGELOG.md", 59], ["Minor", ".gaia/cli/src/wiki/chain.test.ts", 1628], ["Minor", ".gaia/cli/src/audit/__tests__/distiller-input.test.ts", 491], ["Minor", "PR body", 0], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 89], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 84], ["Minor", ".claude/skills/gaia/references/pr-review.md", 143], ["Minor", ".gaia/scripts/pr-review-gate.sh", 20], ["Minor", ".gaia/cli/src/audit/distiller-input.ts", 83], ["Minor", ".gaia/scripts/pr-review-gate.sh", 19]],
     "verdict": "clean"
   },
   {
@@ -194,7 +194,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-11T01-50-36.393Z",
-    "standing": [["Major", ".claude/hooks/lib/autonomy-statements.sh", 294], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 484], ["Minor", ".claude/hooks/lib/audit-loop-write-scan.sh", 113], ["Minor", ".claude/hooks/autonomy-gate.sh", 238], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 433], ["Minor", "wiki/concepts/Claude-Hooks.md", 138], ["Minor", ".gaia/tests/hooks/autonomy-gate-guarded-spellings.bats", 191], ["Minor", ".claude/hooks/autonomy-gate.sh", 226], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 70], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 61], ["Minor", ".gaia/tests/hooks/autonomy-gate-guarded-spellings.bats", 199], ["Minor", ".gaia/tests/hooks/autonomy-gate-guarded-spellings.bats", 248], ["Minor", "CHANGELOG.md", 123], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 34], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 42], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 70], ["Minor", ".claude/hooks/autonomy-gate.sh", 29], ["Minor", ".gaia/tests/hooks/autonomy-gate-guarded-spellings.bats", 269]],
+    "standing": [["Major", ".claude/hooks/lib/autonomy-statements.sh", 294], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 484], ["Minor", ".claude/hooks/lib/audit-loop-write-scan.sh", 113], ["Minor", ".claude/hooks/autonomy-gate.sh", 238], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 433], ["Minor", "wiki/concepts/Claude Hooks.md", 138], ["Minor", ".gaia/tests/hooks/autonomy-gate-guarded-spellings.bats", 191], ["Minor", ".claude/hooks/autonomy-gate.sh", 226], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 70], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 61], ["Minor", ".gaia/tests/hooks/autonomy-gate-guarded-spellings.bats", 199], ["Minor", ".gaia/tests/hooks/autonomy-gate-guarded-spellings.bats", 248], ["Minor", "CHANGELOG.md", 123], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 34], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 42], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 70], ["Minor", ".claude/hooks/autonomy-gate.sh", 29], ["Minor", ".gaia/tests/hooks/autonomy-gate-guarded-spellings.bats", 269]],
     "verdict": "parked"
   },
   {
@@ -242,7 +242,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-11T05-40-31.741Z",
-    "standing": [["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 213], ["Minor", ".claude/hooks/block-audit-loop-write.sh", 277], ["Minor", ".gaia/tests/hooks/autonomy-gate.bats", 318], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 330], ["Minor", ".gaia/tests/hooks/autonomy-gate.bats", 254], ["Minor", ".claude/hooks/lib/audit-loop-write-scan.sh", 112], ["Minor", ".claude/hooks/lib/autonomy-statements.sh", 412], ["Minor", ".gaia/tests/hooks/autonomy-gate.bats", 307], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 402], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 252], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 14], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 410], ["Major", ".claude/hooks/lib/autonomy-protected-glob.sh", 463], ["Minor", ".gaia/tests/hooks/autonomy-gate-glob.bats", 315], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 312], ["Minor", "wiki/concepts/Autonomy-Switch.md", 89], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 1]],
+    "standing": [["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 213], ["Minor", ".claude/hooks/block-audit-loop-write.sh", 277], ["Minor", ".gaia/tests/hooks/autonomy-gate.bats", 318], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 330], ["Minor", ".gaia/tests/hooks/autonomy-gate.bats", 254], ["Minor", ".claude/hooks/lib/audit-loop-write-scan.sh", 112], ["Minor", ".claude/hooks/lib/autonomy-statements.sh", 412], ["Minor", ".gaia/tests/hooks/autonomy-gate.bats", 307], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 402], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 252], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 14], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 410], ["Major", ".claude/hooks/lib/autonomy-protected-glob.sh", 463], ["Minor", ".gaia/tests/hooks/autonomy-gate-glob.bats", 315], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 312], ["Minor", "wiki/concepts/Autonomy Switch.md", 89], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 1]],
     "verdict": "parked"
   },
   {
@@ -256,7 +256,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-11T07-31-14.558Z",
-    "standing": [["Minor", "wiki/concepts/Autonomy-Switch.md", 89], ["Minor", "PR-body", 0]],
+    "standing": [["Minor", "wiki/concepts/Autonomy Switch.md", 89], ["Minor", "PR body", 0]],
     "verdict": "parked"
   },
   {
@@ -270,7 +270,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-11T07-47-32.069Z",
-    "standing": [["Minor", "PR-body", 0], ["Minor", "PR-body", 0], ["Minor", "wiki/concepts/Autonomy-Switch.md", 89]],
+    "standing": [["Minor", "PR body", 0], ["Minor", "PR body", 0], ["Minor", "wiki/concepts/Autonomy Switch.md", 89]],
     "verdict": "parked"
   },
   {
@@ -284,7 +284,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-11T08-10-24.749Z",
-    "standing": [["Minor", "PR-body", 0], ["Minor", "PR-body", 0], ["Minor", "PR-body", 0], ["Minor", "wiki/concepts/Autonomy-Switch.md", 89]],
+    "standing": [["Minor", "PR body", 0], ["Minor", "PR body", 0], ["Minor", "PR body", 0], ["Minor", "wiki/concepts/Autonomy Switch.md", 89]],
     "verdict": "parked"
   },
   {
@@ -297,7 +297,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-11T08-50-41.237Z",
-    "standing": [["Minor", ".claude/hooks/autonomy-gate.sh", 220], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 522], ["Minor", ".claude/hooks/lib/autonomy-statements.sh", 335], ["Minor", "wiki/concepts/Autonomy-Switch.md", 89], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 1]],
+    "standing": [["Minor", ".claude/hooks/autonomy-gate.sh", 220], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 522], ["Minor", ".claude/hooks/lib/autonomy-statements.sh", 335], ["Minor", "wiki/concepts/Autonomy Switch.md", 89], ["Minor", ".claude/hooks/lib/autonomy-protected-glob.sh", 1]],
     "verdict": "parked"
   },
   {
@@ -337,7 +337,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-11T07-55-05.661Z",
-    "standing": [["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 3], ["Minor", ".gaia/tests/hooks/block-eslint-config-edit.bats", 190], ["Minor", ".gaia/tests/hooks/block-git-internals-write.bats", 60], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 184], ["Major", "PR-body", 0], ["Minor", "PR-body", 0], ["Minor", "PR-body", 0], ["Minor", "CHANGELOG.md", 211], ["Minor", "wiki/concepts/Claude-Hooks.md", 112], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 213], ["Minor", ".claude/hooks/block-pr-reviewer-audit-read.sh", 133]],
+    "standing": [["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 3], ["Minor", ".gaia/tests/hooks/block-eslint-config-edit.bats", 190], ["Minor", ".gaia/tests/hooks/block-git-internals-write.bats", 60], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 184], ["Major", "PR body", 0], ["Minor", "PR body", 0], ["Minor", "PR body", 0], ["Minor", "CHANGELOG.md", 211], ["Minor", "wiki/concepts/Claude Hooks.md", 112], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 213], ["Minor", ".claude/hooks/block-pr-reviewer-audit-read.sh", 133]],
     "verdict": "clean"
   },
   {
@@ -359,7 +359,7 @@
     "request": "default",
     "route": "default",
     "run": "2026-12-11T09-23-55.350Z",
-    "standing": [["Major", ".gaia/tests/hooks/hook-no-temp-file.bats", 30], ["Minor", ".claude/hooks/block-pr-reviewer-audit-read.sh", 160], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 213], ["Minor", "wiki/concepts/Claude-Hooks.md", 112], ["Minor", ".claude/hooks/lib/git-segments.sh", 4], ["Minor", ".claude/hooks/lib/git-segments.sh", 9], ["Minor", ".claude/hooks/lib/git-segments.sh", 59], ["Minor", ".claude/hooks/block-no-verify.sh", 151], ["Minor", ".claude/hooks/block-pattern-kill.sh", 143], ["Minor", ".claude/hooks/block-rm-rf.sh", 449], ["Minor", ".claude/hooks/block-rm-rf.sh", 476], ["Minor", ".claude/hooks/block-rm-rf.sh", 482], ["Minor", ".claude/hooks/block-secrets-write.sh", 123], ["Minor", ".claude/hooks/lib/reader-operands.sh", 15], ["Minor", "wiki/concepts/Claude-Hooks.md", 112]],
+    "standing": [["Major", ".gaia/tests/hooks/hook-no-temp-file.bats", 30], ["Minor", ".claude/hooks/block-pr-reviewer-audit-read.sh", 160], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 213], ["Minor", "wiki/concepts/Claude Hooks.md", 112], ["Minor", ".claude/hooks/lib/git-segments.sh", 4], ["Minor", ".claude/hooks/lib/git-segments.sh", 9], ["Minor", ".claude/hooks/lib/git-segments.sh", 59], ["Minor", ".claude/hooks/block-no-verify.sh", 151], ["Minor", ".claude/hooks/block-pattern-kill.sh", 143], ["Minor", ".claude/hooks/block-rm-rf.sh", 449], ["Minor", ".claude/hooks/block-rm-rf.sh", 476], ["Minor", ".claude/hooks/block-rm-rf.sh", 482], ["Minor", ".claude/hooks/block-secrets-write.sh", 123], ["Minor", ".claude/hooks/lib/reader-operands.sh", 15], ["Minor", "wiki/concepts/Claude Hooks.md", 112]],
     "verdict": "clean"
   },
   {
@@ -390,7 +390,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-11T10-51-14.902Z",
-    "standing": [["Minor", ".gaia/tests/hooks/block-secrets-write.bats", 663], ["Minor", ".claude/hooks/block-no-verify.sh", 160], ["Minor", ".gaia/scripts/lint-errexit-status-read-walk.sh", 48], ["Minor", ".claude/hooks/block-sensitive-read.sh", 170], ["Minor", ".gaia/tests/hooks/hook-long-prefix.bats", 22], ["Minor", "CHANGELOG.md", 214], ["Minor", "wiki/concepts/Claude-Hooks.md", 126], ["Minor", ".claude/hooks/block-sensitive-read.sh", 79], ["Minor", ".claude/hooks/block-sensitive-read.sh", 1], ["Minor", ".gaia/tests/hooks/hook-no-temp-file.bats", 79], ["Minor", "CHANGELOG.md", 214], ["Minor", "PR-body", 0], ["Minor", "PR-body", 0], ["Minor", ".claude/hooks/block-sensitive-read.sh", 240], ["Minor", ".claude/hooks/block-sensitive-read.sh", 231], ["Minor", ".claude/hooks/lib/reader-operands.sh", 376], ["Minor", "CHANGELOG.md", 214], ["Minor", ".claude/hooks/lib/reader-operands.sh", 108], ["Minor", "wiki/concepts/Claude-Hooks.md", 112], ["Minor", ".claude/hooks/block-sensitive-read.sh", 419]],
+    "standing": [["Minor", ".gaia/tests/hooks/block-secrets-write.bats", 663], ["Minor", ".claude/hooks/block-no-verify.sh", 160], ["Minor", ".gaia/scripts/lint-errexit-status-read-walk.sh", 48], ["Minor", ".claude/hooks/block-sensitive-read.sh", 170], ["Minor", ".gaia/tests/hooks/hook-long-prefix.bats", 22], ["Minor", "CHANGELOG.md", 214], ["Minor", "wiki/concepts/Claude Hooks.md", 126], ["Minor", ".claude/hooks/block-sensitive-read.sh", 79], ["Minor", ".claude/hooks/block-sensitive-read.sh", 1], ["Minor", ".gaia/tests/hooks/hook-no-temp-file.bats", 79], ["Minor", "CHANGELOG.md", 214], ["Minor", "PR body", 0], ["Minor", "PR body", 0], ["Minor", ".claude/hooks/block-sensitive-read.sh", 240], ["Minor", ".claude/hooks/block-sensitive-read.sh", 231], ["Minor", ".claude/hooks/lib/reader-operands.sh", 376], ["Minor", "CHANGELOG.md", 214], ["Minor", ".claude/hooks/lib/reader-operands.sh", 108], ["Minor", "wiki/concepts/Claude Hooks.md", 112], ["Minor", ".claude/hooks/block-sensitive-read.sh", 419]],
     "verdict": "parked"
   },
   {
@@ -420,7 +420,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-11T13-59-33.816Z",
-    "standing": [["Major", "CHANGELOG.md", 214], ["Minor", ".gaia/tests/hooks/block-no-verify.bats", 410], ["Minor", ".claude/hooks/block-scheduled-audit-line.sh", 77], ["Minor", "wiki/decisions/per-call-bash-hook-cost-cut.md", 18], ["Minor", ".claude/hooks/block-sensitive-read.sh", 1], ["Minor", ".gaia/tests/hooks/block-pattern-kill.bats", 98], ["Minor", ".gaia/tests/hooks/hook-no-temp-file.bats", 258], ["Minor", "CHANGELOG.md", 213], ["Minor", ".claude/hooks/block-rm-rf.sh", 170], ["Minor", ".claude/hooks/block-rm-rf.sh", 443], ["Minor", ".gaia/tests/hooks/hook-no-temp-file.bats", 304], ["Minor", "CHANGELOG.md", 213], ["Minor", "wiki/concepts/Claude-Hooks.md", 126]],
+    "standing": [["Major", "CHANGELOG.md", 214], ["Minor", ".gaia/tests/hooks/block-no-verify.bats", 410], ["Minor", ".claude/hooks/block-scheduled-audit-line.sh", 77], ["Minor", "wiki/decisions/per-call-bash-hook-cost-cut.md", 18], ["Minor", ".claude/hooks/block-sensitive-read.sh", 1], ["Minor", ".gaia/tests/hooks/block-pattern-kill.bats", 98], ["Minor", ".gaia/tests/hooks/hook-no-temp-file.bats", 258], ["Minor", "CHANGELOG.md", 213], ["Minor", ".claude/hooks/block-rm-rf.sh", 170], ["Minor", ".claude/hooks/block-rm-rf.sh", 443], ["Minor", ".gaia/tests/hooks/hook-no-temp-file.bats", 304], ["Minor", "CHANGELOG.md", 213], ["Minor", "wiki/concepts/Claude Hooks.md", 126]],
     "verdict": "parked"
   },
   {
@@ -450,7 +450,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-11T17-56-38.464Z",
-    "standing": [["Minor", ".gaia/tests/hooks/block-git-internals-write.bats", 40], ["Minor", ".claude/hooks/lib/main-git-guard-stash.sh", 167], ["Minor", ".claude/hooks/block-secrets-write.sh", 72], ["Minor", ".claude/hooks/block-sensitive-read.sh", 1], ["Minor", "wiki/concepts/Claude-Hooks.md", 126], ["Minor", ".claude/hooks/block-pattern-kill.sh", 421], ["Major", ".claude/hooks/block-eslint-config-edit.sh", 109], ["Minor", ".claude/hooks/block-pattern-kill.sh", 182], ["Minor", "wiki/concepts/Claude-Hooks.md", 112], ["Major", ".gaia/tests/hooks/block-fork-pr-checkout.bats", 481], ["Minor", ".gaia/tests/hooks/block-secrets-write.bats", 761], ["Minor", ".claude/hooks/block-fork-pr-checkout.sh", 114], ["Minor", ".claude/hooks/block-sensitive-read.sh", 46], ["Major", ".github/workflows/audit-ci-tests.yml", 436], ["Minor", ".claude/hooks/lib/git-segments.sh", 34], ["Minor", ".gaia/tests/hooks/block-fork-pr-checkout.bats", 506]],
+    "standing": [["Minor", ".gaia/tests/hooks/block-git-internals-write.bats", 40], ["Minor", ".claude/hooks/lib/main-git-guard-stash.sh", 167], ["Minor", ".claude/hooks/block-secrets-write.sh", 72], ["Minor", ".claude/hooks/block-sensitive-read.sh", 1], ["Minor", "wiki/concepts/Claude Hooks.md", 126], ["Minor", ".claude/hooks/block-pattern-kill.sh", 421], ["Major", ".claude/hooks/block-eslint-config-edit.sh", 109], ["Minor", ".claude/hooks/block-pattern-kill.sh", 182], ["Minor", "wiki/concepts/Claude Hooks.md", 112], ["Major", ".gaia/tests/hooks/block-fork-pr-checkout.bats", 481], ["Minor", ".gaia/tests/hooks/block-secrets-write.bats", 761], ["Minor", ".claude/hooks/block-fork-pr-checkout.sh", 114], ["Minor", ".claude/hooks/block-sensitive-read.sh", 46], ["Major", ".github/workflows/audit-ci-tests.yml", 436], ["Minor", ".claude/hooks/lib/git-segments.sh", 34], ["Minor", ".gaia/tests/hooks/block-fork-pr-checkout.bats", 506]],
     "verdict": "parked"
   },
   {
@@ -472,7 +472,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-11T20-13-19.517Z",
-    "standing": [["Major", ".gaia/tests/hooks/hook-no-temp-file.bats", 302], ["Minor", ".claude/hooks/block-eslint-config-edit.sh", 112], ["Minor", ".claude/hooks/block-rm-rf.sh", 434], ["Minor", ".gaia/tests/sandbox/[local path]-composition.bats", 123], ["Minor", ".claude/hooks/lib/hook-payload.sh", 69], ["Minor", ".claude/hooks/lib/secret-path-predicates.sh", 53], ["Minor", ".claude/hooks/lib/secret-value-allowlist.sh", 49], ["Minor", ".claude/hooks/lib/reader-operands.sh", 292], ["Minor", "CHANGELOG.md", 214], ["Minor", ".claude/hooks/block-fork-pr-checkout.sh", 147], ["Minor", ".claude/hooks/block-fork-pr-checkout.sh", 156], ["Minor", ".gaia/tests/hooks/pr-merge-audit-check.bats", 1287], ["Minor", ".gaia/tests/hooks/block-fork-pr-checkout.bats", 428], ["Minor", ".claude/gaia-fitness.json", 9], ["Minor", ".claude/hooks/lib/reader-operands.sh", 290], ["Minor", ".claude/hooks/block-rm-rf.sh", 429], ["Minor", ".claude/hooks/lib/secret-value-allowlist.sh", 4], ["Minor", ".claude/hooks/block-fork-pr-checkout.sh", 177], ["Minor", ".gaia/tests/hooks/pr-merge-audit-check.bats", 1291], ["Minor", ".gaia/tests/hooks/block-fork-pr-checkout.bats", 320], ["Minor", ".gaia/tests/hooks/block-rm-rf.bats", 1134], ["Minor", ".gaia/tests/hooks/block-fork-pr-checkout.bats", 444]],
+    "standing": [["Major", ".gaia/tests/hooks/hook-no-temp-file.bats", 302], ["Minor", ".claude/hooks/block-eslint-config-edit.sh", 112], ["Minor", ".claude/hooks/block-rm-rf.sh", 434], ["Minor", ".gaia/tests/sandbox/spec-028-composition.bats", 123], ["Minor", ".claude/hooks/lib/hook-payload.sh", 69], ["Minor", ".claude/hooks/lib/secret-path-predicates.sh", 53], ["Minor", ".claude/hooks/lib/secret-value-allowlist.sh", 49], ["Minor", ".claude/hooks/lib/reader-operands.sh", 292], ["Minor", "CHANGELOG.md", 214], ["Minor", ".claude/hooks/block-fork-pr-checkout.sh", 147], ["Minor", ".claude/hooks/block-fork-pr-checkout.sh", 156], ["Minor", ".gaia/tests/hooks/pr-merge-audit-check.bats", 1287], ["Minor", ".gaia/tests/hooks/block-fork-pr-checkout.bats", 428], ["Minor", ".claude/gaia-fitness.json", 9], ["Minor", ".claude/hooks/lib/reader-operands.sh", 290], ["Minor", ".claude/hooks/block-rm-rf.sh", 429], ["Minor", ".claude/hooks/lib/secret-value-allowlist.sh", 4], ["Minor", ".claude/hooks/block-fork-pr-checkout.sh", 177], ["Minor", ".gaia/tests/hooks/pr-merge-audit-check.bats", 1291], ["Minor", ".gaia/tests/hooks/block-fork-pr-checkout.bats", 320], ["Minor", ".gaia/tests/hooks/block-rm-rf.bats", 1134], ["Minor", ".gaia/tests/hooks/block-fork-pr-checkout.bats", 444]],
     "verdict": "parked"
   },
   {
@@ -499,7 +499,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-12T04-15-27.577Z",
-    "standing": [["Major", ".gaia/tests/hooks/hook-no-temp-file.bats", 31], ["Minor", ".claude/hooks/block-secrets-write.sh", 97], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 213], ["Minor", ".gaia/tests/hooks/block-worktree-path-mismatch.bats", 564], ["Minor", ".gaia/tests/hooks/hook-no-temp-file.bats", 30], ["Minor", ".gaia/tests/hooks/block-git-internals-write.bats", 40], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 195], ["Minor", ".gaia/tests/hooks/hook-no-temp-file.bats", 23], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 216], ["Minor", ".claude/hooks/block-secrets-write.sh", 93], ["Minor", ".gaia/tests/hooks/hook-no-temp-file.bats", 1393], ["Minor", "PR-body", 0], ["Minor", "PR-body", 0], ["Minor", ".gaia/tests/hooks/hook-no-temp-file.bats", 83]],
+    "standing": [["Major", ".gaia/tests/hooks/hook-no-temp-file.bats", 31], ["Minor", ".claude/hooks/block-secrets-write.sh", 97], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 213], ["Minor", ".gaia/tests/hooks/block-worktree-path-mismatch.bats", 564], ["Minor", ".gaia/tests/hooks/hook-no-temp-file.bats", 30], ["Minor", ".gaia/tests/hooks/block-git-internals-write.bats", 40], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 195], ["Minor", ".gaia/tests/hooks/hook-no-temp-file.bats", 23], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 216], ["Minor", ".claude/hooks/block-secrets-write.sh", 93], ["Minor", ".gaia/tests/hooks/hook-no-temp-file.bats", 1393], ["Minor", "PR body", 0], ["Minor", "PR body", 0], ["Minor", ".gaia/tests/hooks/hook-no-temp-file.bats", 83]],
     "verdict": "clean"
   },
   {
@@ -540,7 +540,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-12T11-29-12.560Z",
-    "standing": [["Major", ".gaia/cli/src/audit/review-scope.ts", 170], ["Major", ".gaia/cli/src/audit/tier-paths.ts", 85], ["Minor", ".gaia/cli/src/audit/review.ts", 222], ["Minor", ".claude/hooks/lib/audit-scope.sh", 193], ["Minor", ".gaia/cli/src/audit/tier.ts", 108], ["Minor", ".gaia/audit/path-classes.json", 51], ["Minor", ".claude/hooks/lib/audit-scope.sh", 180], ["Minor", ".claude/skills/gaia/references/wiki.md", 46], ["Minor", ".gaia/cli/src/audit/audit-flow.ts", 190], ["Minor", ".claude/hooks/lib/audit-scope.sh", 1], ["Minor", ".gaia/cli/src/audit/review.ts", 246], ["Minor", ".gaia/cli/src/audit/run.ts", 61], ["Minor", ".gaia/cli/src/audit/run.ts", 88], ["Minor", ".gaia/cli/src/audit/tier.ts", 124], ["Minor", ".claude/skills/gaia/references/wiki.md", 46], ["Minor", "wiki/concepts/Audit-Driver.md", 53], ["Minor", ".gaia/cli/src/audit/__tests__/tier.test.ts", 214], ["Minor", ".gaia/cli/src/audit/run.ts", 61], ["Minor", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 484], ["Minor", ".gaia/cli/src/audit/fix-guards.ts", 110], ["Minor", ".gaia/cli/src/audit/__tests__/park-accept.test.ts", 694], ["Minor", ".gaia/cli/src/audit/__tests__/tier.test.ts", 0], ["Minor", ".gaia/cli/src/audit/audit-flow.ts", 180], ["Minor", "PR-body", 0]],
+    "standing": [["Major", ".gaia/cli/src/audit/review-scope.ts", 170], ["Major", ".gaia/cli/src/audit/tier-paths.ts", 85], ["Minor", ".gaia/cli/src/audit/review.ts", 222], ["Minor", ".claude/hooks/lib/audit-scope.sh", 193], ["Minor", ".gaia/cli/src/audit/tier.ts", 108], ["Minor", ".gaia/audit/path-classes.json", 51], ["Minor", ".claude/hooks/lib/audit-scope.sh", 180], ["Minor", ".claude/skills/gaia/references/wiki.md", 46], ["Minor", ".gaia/cli/src/audit/audit-flow.ts", 190], ["Minor", ".claude/hooks/lib/audit-scope.sh", 1], ["Minor", ".gaia/cli/src/audit/review.ts", 246], ["Minor", ".gaia/cli/src/audit/run.ts", 61], ["Minor", ".gaia/cli/src/audit/run.ts", 88], ["Minor", ".gaia/cli/src/audit/tier.ts", 124], ["Minor", ".claude/skills/gaia/references/wiki.md", 46], ["Minor", "wiki/concepts/Audit Driver.md", 53], ["Minor", ".gaia/cli/src/audit/__tests__/tier.test.ts", 214], ["Minor", ".gaia/cli/src/audit/run.ts", 61], ["Minor", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 484], ["Minor", ".gaia/cli/src/audit/fix-guards.ts", 110], ["Minor", ".gaia/cli/src/audit/__tests__/park-accept.test.ts", 694], ["Minor", ".gaia/cli/src/audit/__tests__/tier.test.ts", 0], ["Minor", ".gaia/cli/src/audit/audit-flow.ts", 180], ["Minor", "PR body", 0]],
     "verdict": "parked"
   },
   {
@@ -613,7 +613,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-12T14-21-24.952Z",
-    "standing": [["Minor", ".gaia/cli/src/audit/scoped-review.ts", 90], ["Minor", ".gaia/cli/src/audit/review-scope.ts", 110], ["Minor", ".gaia/cli/src/audit/run.ts", 72], ["Minor", ".gaia/cli/src/audit/prose-only.ts", 86], ["Minor", ".gaia/cli/src/audit/tier.ts", 175], ["Minor", ".gaia/cli/src/audit/leftover-settle.ts", 119], ["Minor", ".gaia/cli/src/audit/pr-review.ts", 49], ["Minor", ".gaia/cli/src/audit/run.ts", 421], ["Minor", ".gaia/audit/path-classes.json", 51], ["Minor", ".gaia/scripts/resolve-audit-members.sh", 181], ["Major", ".gaia/cli/src/audit/review-scope.ts", 234], ["Minor", ".gaia/cli/src/audit/tier-paths.ts", 45], ["Minor", ".gaia/cli/src/audit/scoped-review.ts", 136], ["Minor", ".gaia/cli/src/audit/pr-review.ts", 86], ["Minor", ".gaia/cli/src/audit/scoped-review.ts", 112], ["Minor", ".gaia/cli/src/audit/prose-only.ts", 89], ["Minor", ".gaia/cli/src/audit/tier.ts", 212], ["Minor", ".gaia/cli/src/audit/__tests__/prose-only.test.ts", 54], ["Minor", ".gaia/cli/src/audit/__tests__/tier.test.ts", 245], ["Minor", ".gaia/cli/src/audit/review.ts", 250], ["Minor", ".gaia/cli/src/audit/markdown-code.ts", 291], ["Minor", ".gaia/cli/src/audit/tier-paths.ts", 52], ["Minor", ".gaia/audit/prompts/review-delta.md", 1], ["Minor", ".gaia/cli/src/audit/review.ts", 252], ["Minor", ".gaia/cli/src/audit/review.ts", 250], ["Minor", ".gaia/cli/src/audit/tier.ts", 213], ["Minor", ".gaia/cli/src/audit/__tests__/review.test.ts", 316], ["Minor", ".gaia/cli/src/audit/run.ts", 73], ["Minor", ".gaia/cli/src/audit/run.ts", 1], ["Minor", "PR-body", 0], ["Minor", "PR-body", 0], ["Minor", ".gaia/cli/src/audit/scoped-review.ts", 87], ["Minor", ".claude/agents/pr-reviewer.md", 19], ["Minor", ".claude/agents/pr-reviewer.md", 19], ["Minor", ".gaia/cli/src/audit/scoped-review.ts", 87], ["Major", ".gaia/cli/src/audit/__tests__/scoped-review.test.ts", 270], ["Minor", ".gaia/cli/src/audit/scoped-review.ts", 89], ["Minor", ".gaia/cli/src/audit/scoped-review.ts", 88], ["Minor", ".claude/agents/pr-reviewer.md", 23], ["Minor", ".gaia/cli/src/audit/__tests__/scoped-review.test.ts", 280], ["Minor", ".gaia/cli/src/audit/scoped-review.ts", 116], ["Minor", ".gaia/cli/src/audit/__tests__/scoped-review.test.ts", 280], ["Minor", ".gaia/cli/src/audit/__tests__/scoped-review.test.ts", 280]],
+    "standing": [["Minor", ".gaia/cli/src/audit/scoped-review.ts", 90], ["Minor", ".gaia/cli/src/audit/review-scope.ts", 110], ["Minor", ".gaia/cli/src/audit/run.ts", 72], ["Minor", ".gaia/cli/src/audit/prose-only.ts", 86], ["Minor", ".gaia/cli/src/audit/tier.ts", 175], ["Minor", ".gaia/cli/src/audit/leftover-settle.ts", 119], ["Minor", ".gaia/cli/src/audit/pr-review.ts", 49], ["Minor", ".gaia/cli/src/audit/run.ts", 421], ["Minor", ".gaia/audit/path-classes.json", 51], ["Minor", ".gaia/scripts/resolve-audit-members.sh", 181], ["Major", ".gaia/cli/src/audit/review-scope.ts", 234], ["Minor", ".gaia/cli/src/audit/tier-paths.ts", 45], ["Minor", ".gaia/cli/src/audit/scoped-review.ts", 136], ["Minor", ".gaia/cli/src/audit/pr-review.ts", 86], ["Minor", ".gaia/cli/src/audit/scoped-review.ts", 112], ["Minor", ".gaia/cli/src/audit/prose-only.ts", 89], ["Minor", ".gaia/cli/src/audit/tier.ts", 212], ["Minor", ".gaia/cli/src/audit/__tests__/prose-only.test.ts", 54], ["Minor", ".gaia/cli/src/audit/__tests__/tier.test.ts", 245], ["Minor", ".gaia/cli/src/audit/review.ts", 250], ["Minor", ".gaia/cli/src/audit/markdown-code.ts", 291], ["Minor", ".gaia/cli/src/audit/tier-paths.ts", 52], ["Minor", ".gaia/audit/prompts/review-delta.md", 1], ["Minor", ".gaia/cli/src/audit/review.ts", 252], ["Minor", ".gaia/cli/src/audit/review.ts", 250], ["Minor", ".gaia/cli/src/audit/tier.ts", 213], ["Minor", ".gaia/cli/src/audit/__tests__/review.test.ts", 316], ["Minor", ".gaia/cli/src/audit/run.ts", 73], ["Minor", ".gaia/cli/src/audit/run.ts", 1], ["Minor", "PR body", 0], ["Minor", "PR body", 0], ["Minor", ".gaia/cli/src/audit/scoped-review.ts", 87], ["Minor", ".claude/agents/pr-reviewer.md", 19], ["Minor", ".claude/agents/pr-reviewer.md", 19], ["Minor", ".gaia/cli/src/audit/scoped-review.ts", 87], ["Major", ".gaia/cli/src/audit/__tests__/scoped-review.test.ts", 270], ["Minor", ".gaia/cli/src/audit/scoped-review.ts", 89], ["Minor", ".gaia/cli/src/audit/scoped-review.ts", 88], ["Minor", ".claude/agents/pr-reviewer.md", 23], ["Minor", ".gaia/cli/src/audit/__tests__/scoped-review.test.ts", 280], ["Minor", ".gaia/cli/src/audit/scoped-review.ts", 116], ["Minor", ".gaia/cli/src/audit/__tests__/scoped-review.test.ts", 280], ["Minor", ".gaia/cli/src/audit/__tests__/scoped-review.test.ts", 280]],
     "verdict": "parked"
   },
   {
@@ -644,7 +644,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-12T16-07-48.988Z",
-    "standing": [["Major", ".gaia/cli/src/audit/tier.ts", 195], ["Minor", ".gaia/cli/src/audit/repo-relative.ts", 13], ["Minor", ".gaia/cli/src/audit/review-scope.ts", 41], ["Minor", ".gaia/cli/src/audit/path-classes.ts", 211], ["Minor", ".gaia/cli/src/audit/pr-review.ts", 56], ["Minor", ".claude/hooks/lib/audit-scope.sh", 129], ["Minor", ".gaia/cli/src/wiki/util/land.ts", 98], ["Minor", ".gaia/cli/src/audit/run.ts", 1], ["Minor", ".gaia/cli/src/audit/tier.ts", 233], ["Minor", ".gaia/cli/src/audit/review-scope.ts", 165], ["Minor", ".gaia/cli/src/audit/review-scope.ts", 33], ["Minor", ".gaia/cli/src/audit/repo-relative.ts", 18], ["Minor", ".gaia/cli/src/audit/record-tier-fields.ts", 43], ["Minor", "PR-body", 0], ["Minor", "CHANGELOG.md", 19], ["Minor", "wiki/decisions/Code-Audit-Team.md", 31], ["Minor", ".gaia/cli/src/audit/repo-relative.ts", 24], ["Minor", ".gaia/cli/src/audit/repo-relative.ts", 12], ["Minor", "wiki/concepts/Audit-Driver.md", 50], ["Minor", "wiki/concepts/Audit-Driver.md", 50], ["Minor", ".gaia/cli/src/audit/repo-relative.ts", 45], ["Minor", "wiki/concepts/Audit-Driver.md", 50]],
+    "standing": [["Major", ".gaia/cli/src/audit/tier.ts", 195], ["Minor", ".gaia/cli/src/audit/repo-relative.ts", 13], ["Minor", ".gaia/cli/src/audit/review-scope.ts", 41], ["Minor", ".gaia/cli/src/audit/path-classes.ts", 211], ["Minor", ".gaia/cli/src/audit/pr-review.ts", 56], ["Minor", ".claude/hooks/lib/audit-scope.sh", 129], ["Minor", ".gaia/cli/src/wiki/util/land.ts", 98], ["Minor", ".gaia/cli/src/audit/run.ts", 1], ["Minor", ".gaia/cli/src/audit/tier.ts", 233], ["Minor", ".gaia/cli/src/audit/review-scope.ts", 165], ["Minor", ".gaia/cli/src/audit/review-scope.ts", 33], ["Minor", ".gaia/cli/src/audit/repo-relative.ts", 18], ["Minor", ".gaia/cli/src/audit/record-tier-fields.ts", 43], ["Minor", "PR body", 0], ["Minor", "CHANGELOG.md", 19], ["Minor", "wiki/decisions/Code Audit Team.md", 31], ["Minor", ".gaia/cli/src/audit/repo-relative.ts", 24], ["Minor", ".gaia/cli/src/audit/repo-relative.ts", 12], ["Minor", "wiki/concepts/Audit Driver.md", 50], ["Minor", "wiki/concepts/Audit Driver.md", 50], ["Minor", ".gaia/cli/src/audit/repo-relative.ts", 45], ["Minor", "wiki/concepts/Audit Driver.md", 50]],
     "verdict": "clean"
   },
   {
@@ -666,7 +666,7 @@
     "request": "default",
     "route": "default",
     "run": "2026-12-12T04-20-34.366Z",
-    "standing": [["Major", "wiki/concepts/Claude-Hooks.md", 116], ["Major", ".gaia/audit/checklists/maintainer-node.md", 21], ["Minor", ".gaia/audit/prompts/challenger.md", 9], ["Minor", "wiki/concepts/Machinery-Threat-Model.md", 41], ["Minor", ".claude/agents/security-test-writer.md", 31], ["Minor", ".claude/maintainers/harness-triage-threshold.md", 20], ["Minor", ".gaia/audit/prompts/judge.md", 16], ["Minor", "wiki/concepts/Machinery-Threat-Model.md", 46], ["Minor", "wiki/concepts/Machinery-Threat-Model.md", 41]],
+    "standing": [["Major", "wiki/concepts/Claude Hooks.md", 116], ["Major", ".gaia/audit/checklists/maintainer-node.md", 21], ["Minor", ".gaia/audit/prompts/challenger.md", 9], ["Minor", "wiki/concepts/Machinery Threat Model.md", 41], ["Minor", ".claude/agents/security-test-writer.md", 31], ["Minor", ".claude/maintainers/harness-triage-threshold.md", 20], ["Minor", ".gaia/audit/prompts/judge.md", 16], ["Minor", "wiki/concepts/Machinery Threat Model.md", 46], ["Minor", "wiki/concepts/Machinery Threat Model.md", 41]],
     "verdict": "parked"
   },
   {
@@ -684,7 +684,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-12T04-44-27.686Z",
-    "standing": [["Minor", ".gaia/audit/checklists/maintainer-shell.md", 41], ["Minor", ".gaia/audit/checklists/maintainer-shell.md", 37], ["Minor", ".claude/maintainers/harness-triage-threshold.md", 20], ["Minor", "wiki/concepts/Machinery-Threat-Model.md", 15], ["Minor", "wiki/index.md", 163], ["Minor", ".gaia/autonomy-protected-paths.json", 23], ["Minor", ".gaia/audit/checklists/maintainer-shell.md", 41], ["Minor", ".gaia/audit/prompts/review.md", 2], ["Minor", ".gaia/audit/checklists/maintainer-node.md", 21], ["Minor", ".claude/agents/security-test-writer.md", 31], ["Minor", ".claude/agents/audit-refuter.md", 16], ["Minor", "CHANGELOG.md", 58]],
+    "standing": [["Minor", ".gaia/audit/checklists/maintainer-shell.md", 41], ["Minor", ".gaia/audit/checklists/maintainer-shell.md", 37], ["Minor", ".claude/maintainers/harness-triage-threshold.md", 20], ["Minor", "wiki/concepts/Machinery Threat Model.md", 15], ["Minor", "wiki/index.md", 163], ["Minor", ".gaia/autonomy-protected-paths.json", 23], ["Minor", ".gaia/audit/checklists/maintainer-shell.md", 41], ["Minor", ".gaia/audit/prompts/review.md", 2], ["Minor", ".gaia/audit/checklists/maintainer-node.md", 21], ["Minor", ".claude/agents/security-test-writer.md", 31], ["Minor", ".claude/agents/audit-refuter.md", 16], ["Minor", "CHANGELOG.md", 58]],
     "verdict": "parked"
   },
   {
@@ -728,7 +728,7 @@
     "request": "default",
     "route": "default",
     "run": "2026-12-12T05-38-45.405Z",
-    "standing": [["Major", ".github/workflows/audit-ci-tests.yml", 328], ["Minor", ".gaia/tests/lib/doc-threat-model-source.bats", 199], ["Minor", ".claude/agents/audit-refuter.md", 16], ["Minor", ".gaia/audit/prompts/review.md", 2], ["Minor", ".claude/hooks/block-sensitive-read.sh", 59], ["Minor", "wiki/concepts/Machinery-Threat-Model.md", 46], ["Minor", ".gaia/tests/lib/doc-threat-model-source.bats", 28]],
+    "standing": [["Major", ".github/workflows/audit-ci-tests.yml", 328], ["Minor", ".gaia/tests/lib/doc-threat-model-source.bats", 199], ["Minor", ".claude/agents/audit-refuter.md", 16], ["Minor", ".gaia/audit/prompts/review.md", 2], ["Minor", ".claude/hooks/block-sensitive-read.sh", 59], ["Minor", "wiki/concepts/Machinery Threat Model.md", 46], ["Minor", ".gaia/tests/lib/doc-threat-model-source.bats", 28]],
     "verdict": "clean"
   },
   {
@@ -754,7 +754,7 @@
     "request": "default",
     "route": "default",
     "run": "2026-12-12T06-08-23.909Z",
-    "standing": [["Minor", ".gaia/audit/prompts/challenger.md", 9], ["Minor", ".gaia/audit/prompts/judge.md", 16], ["Minor", "wiki/concepts/Machinery-Threat-Model.md", 15], ["Minor", ".claude/hooks/block-audit-loop-write.sh", 147], ["Minor", "wiki/concepts/Autonomy-Switch.md", 99], ["Minor", ".claude/maintainers/harness-triage-threshold.md", 20], ["Minor", ".gaia/audit/prompts/review.md", 2], ["Minor", ".gaia/tests/lib/doc-threat-model-source.bats", 305], ["Minor", "wiki/concepts/Machinery-Threat-Model.md", 50], ["Minor", ".gaia/audit/prompts/challenger.md", 9], ["Minor", ".gaia/audit/prompts/judge.md", 16], ["Minor", ".claude/agents/audit-refuter.md", 16], ["Minor", ".gaia/audit/prompts/challenger.md", 9]],
+    "standing": [["Minor", ".gaia/audit/prompts/challenger.md", 9], ["Minor", ".gaia/audit/prompts/judge.md", 16], ["Minor", "wiki/concepts/Machinery Threat Model.md", 15], ["Minor", ".claude/hooks/block-audit-loop-write.sh", 147], ["Minor", "wiki/concepts/Autonomy Switch.md", 99], ["Minor", ".claude/maintainers/harness-triage-threshold.md", 20], ["Minor", ".gaia/audit/prompts/review.md", 2], ["Minor", ".gaia/tests/lib/doc-threat-model-source.bats", 305], ["Minor", "wiki/concepts/Machinery Threat Model.md", 50], ["Minor", ".gaia/audit/prompts/challenger.md", 9], ["Minor", ".gaia/audit/prompts/judge.md", 16], ["Minor", ".claude/agents/audit-refuter.md", 16], ["Minor", ".gaia/audit/prompts/challenger.md", 9]],
     "verdict": "clean"
   },
   {
@@ -811,7 +811,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-12T09-01-37.319Z",
-    "standing": [["Major", ".gaia/tests/hooks/autonomy-clearance.bats", 28], ["Minor", ".claude/hooks/autonomy-gate.sh", 29], ["Minor", ".claude/hooks/lib/autonomy-assignments.sh", 214], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 39], ["Minor", ".claude/hooks/lib/autonomy-clearance.sh", 272], ["Minor", "CHANGELOG.md", 119], ["Minor", ".gaia/tests/hooks/autonomy-gate.bats", 540], ["Minor", ".gaia/tests/hooks/autonomy-gate.bats", 538], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 65], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 52], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 59], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 45], ["Minor", "CHANGELOG.md", 118], ["Minor", "PR-body", 0], ["Minor", ".claude/hooks/lib/bash-write-target.sh", 186], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 5], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 5]],
+    "standing": [["Major", ".gaia/tests/hooks/autonomy-clearance.bats", 28], ["Minor", ".claude/hooks/autonomy-gate.sh", 29], ["Minor", ".claude/hooks/lib/autonomy-assignments.sh", 214], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 39], ["Minor", ".claude/hooks/lib/autonomy-clearance.sh", 272], ["Minor", "CHANGELOG.md", 119], ["Minor", ".gaia/tests/hooks/autonomy-gate.bats", 540], ["Minor", ".gaia/tests/hooks/autonomy-gate.bats", 538], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 65], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 52], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 59], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 45], ["Minor", "CHANGELOG.md", 118], ["Minor", "PR body", 0], ["Minor", ".claude/hooks/lib/bash-write-target.sh", 186], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 5], ["Minor", ".gaia/tests/hooks/hook-payload-fail-closed.bats", 5]],
     "verdict": "clean"
   },
   {
@@ -864,7 +864,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-12T19-21-09.611Z",
-    "standing": [["Minor", ".gaia/cli/src/audit/publish.ts", 198], ["Minor", ".gaia/cli/src/audit/publish.ts", 197], ["Minor", ".gaia/scripts/pr-review-record-lib.sh", 279], ["Minor", ".gaia/scripts/pr-review-record-lib.sh", 279], ["Minor", ".gaia/cli/src/audit/__tests__/publish.test.ts", 652], ["Minor", ".gaia/cli/src/audit/publish.ts", 200], ["Minor", "PR-body", 0], ["Minor", ".gaia/cli/src/audit/state.ts", 81], ["Minor", ".gaia/cli/src/audit/run-security.ts", 59], ["Minor", ".gaia/cli/src/audit/run-security.ts", 59], ["Minor", ".gaia/cli/src/audit/run-security.ts", 59]],
+    "standing": [["Minor", ".gaia/cli/src/audit/publish.ts", 198], ["Minor", ".gaia/cli/src/audit/publish.ts", 197], ["Minor", ".gaia/scripts/pr-review-record-lib.sh", 279], ["Minor", ".gaia/scripts/pr-review-record-lib.sh", 279], ["Minor", ".gaia/cli/src/audit/__tests__/publish.test.ts", 652], ["Minor", ".gaia/cli/src/audit/publish.ts", 200], ["Minor", "PR body", 0], ["Minor", ".gaia/cli/src/audit/state.ts", 81], ["Minor", ".gaia/cli/src/audit/run-security.ts", 59], ["Minor", ".gaia/cli/src/audit/run-security.ts", 59], ["Minor", ".gaia/cli/src/audit/run-security.ts", 59]],
     "verdict": "parked"
   },
   {
@@ -895,7 +895,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-12T20-03-11.101Z",
-    "standing": [["Major", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 189], ["Minor", ".gaia/tests/lib/pr-review-record.bats", 313], ["Minor", ".gaia/cli/src/audit/review.ts", 183], ["Minor", ".gaia/audit/prompts/challenger.md", 9], ["Minor", ".gaia/cli/src/audit/publish.ts", 83], ["Minor", ".gaia/tests/lib/pr-review-record.bats", 251], ["Minor", ".gaia/scripts/pr-review-record-lib.sh", 283], ["Minor", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 336], ["Minor", ".gaia/cli/src/audit/publish.ts", 200], ["Minor", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 212], ["Minor", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 197], ["Minor", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 425], ["Minor", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 345], ["Minor", "PR-body", 0], ["Minor", ".gaia/audit/prompts/challenger.md", 14]],
+    "standing": [["Major", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 189], ["Minor", ".gaia/tests/lib/pr-review-record.bats", 313], ["Minor", ".gaia/cli/src/audit/review.ts", 183], ["Minor", ".gaia/audit/prompts/challenger.md", 9], ["Minor", ".gaia/cli/src/audit/publish.ts", 83], ["Minor", ".gaia/tests/lib/pr-review-record.bats", 251], ["Minor", ".gaia/scripts/pr-review-record-lib.sh", 283], ["Minor", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 336], ["Minor", ".gaia/cli/src/audit/publish.ts", 200], ["Minor", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 212], ["Minor", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 197], ["Minor", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 425], ["Minor", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 345], ["Minor", "PR body", 0], ["Minor", ".gaia/audit/prompts/challenger.md", 14]],
     "verdict": "clean"
   },
   {
@@ -917,7 +917,7 @@
     "request": "default",
     "route": "default",
     "run": "2026-12-12T21-00-19.289Z",
-    "standing": [["Minor", ".gaia/cli/src/audit/review.ts", 211], ["Minor", ".gaia/tests/lib/pr-review-record.bats", 322], ["Minor", ".claude/agents/audit-refuter.md", 18], ["Minor", ".gaia/cli/src/audit/review.ts", 221], ["Minor", ".gaia/scripts/pr-review-record-lib.sh", 273], ["Minor", "wiki/concepts/Audit-Driver.md", 52], ["Minor", ".gaia/cli/src/audit/publish.ts", 1]],
+    "standing": [["Minor", ".gaia/cli/src/audit/review.ts", 211], ["Minor", ".gaia/tests/lib/pr-review-record.bats", 322], ["Minor", ".claude/agents/audit-refuter.md", 18], ["Minor", ".gaia/cli/src/audit/review.ts", 221], ["Minor", ".gaia/scripts/pr-review-record-lib.sh", 273], ["Minor", "wiki/concepts/Audit Driver.md", 52], ["Minor", ".gaia/cli/src/audit/publish.ts", 1]],
     "verdict": "clean"
   },
   {
@@ -943,7 +943,7 @@
     "request": "default",
     "route": "default",
     "run": "2026-12-12T21-43-57.511Z",
-    "standing": [["Minor", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 424], ["Minor", ".gaia/cli/src/audit/publish.ts", 217], ["Minor", ".gaia/audit/prompts/challenger.md", 10], ["Minor", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 1], ["Minor", ".gaia/cli/src/audit/state.ts", 81], ["Minor", ".gaia/cli/src/audit/run-security.ts", 59], ["Minor", ".gaia/cli/src/audit/state.ts", 81], ["Minor", "wiki/concepts/Audit-Driver.md", 52]],
+    "standing": [["Minor", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 424], ["Minor", ".gaia/cli/src/audit/publish.ts", 217], ["Minor", ".gaia/audit/prompts/challenger.md", 10], ["Minor", ".gaia/cli/src/audit/__tests__/run-security.test.ts", 1], ["Minor", ".gaia/cli/src/audit/state.ts", 81], ["Minor", ".gaia/cli/src/audit/run-security.ts", 59], ["Minor", ".gaia/cli/src/audit/state.ts", 81], ["Minor", "wiki/concepts/Audit Driver.md", 52]],
     "verdict": "parked"
   },
   {
@@ -991,7 +991,7 @@
     "request": "default",
     "route": "default",
     "run": "2026-12-13T01-47-14.877Z",
-    "standing": [["Major", ".claude/hooks/autonomy-gate.sh", 84], ["Minor", ".gaia/scripts/autonomy-park.sh", 91], ["Minor", "wiki/concepts/Autonomy-Switch.md", 98], ["Minor", ".gaia/tests/hooks/autonomy-sweep.bats", 314], ["Minor", ".claude/settings.json", 438], ["Minor", ".claude/hooks/autonomy-session-start.sh", 19], ["Minor", ".gaia/scripts/autonomy-park.sh", 20]],
+    "standing": [["Major", ".claude/hooks/autonomy-gate.sh", 84], ["Minor", ".gaia/scripts/autonomy-park.sh", 91], ["Minor", "wiki/concepts/Autonomy Switch.md", 98], ["Minor", ".gaia/tests/hooks/autonomy-sweep.bats", 314], ["Minor", ".claude/settings.json", 438], ["Minor", ".claude/hooks/autonomy-session-start.sh", 19], ["Minor", ".gaia/scripts/autonomy-park.sh", 20]],
     "verdict": "parked"
   },
   {
@@ -1017,7 +1017,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-13T03-15-37.388Z",
-    "standing": [["Major", ".gaia/tests/helpers/autonomy-gate-tree.sh", 97], ["Minor", ".gaia/scripts/autonomy-park.sh", 99], ["Minor", ".gaia/tests/hooks/block-audit-loop-write.bats", 247], ["Minor", ".gaia/tests/bats-shards.sh", 152], ["Minor", ".gaia/autonomy-protected-paths.json", 103], ["Minor", "wiki/concepts/Autonomy-Switch.md", 92], ["Minor", ".gaia/scripts/link-worktree.sh", 287], ["Minor", ".gaia/tests/helpers/protected-closure.sh", 105], ["Minor", ".gaia/tests/hooks/autonomy-gate.bats", 281]],
+    "standing": [["Major", ".gaia/tests/helpers/autonomy-gate-tree.sh", 97], ["Minor", ".gaia/scripts/autonomy-park.sh", 99], ["Minor", ".gaia/tests/hooks/block-audit-loop-write.bats", 247], ["Minor", ".gaia/tests/bats-shards.sh", 152], ["Minor", ".gaia/autonomy-protected-paths.json", 103], ["Minor", "wiki/concepts/Autonomy Switch.md", 92], ["Minor", ".gaia/scripts/link-worktree.sh", 287], ["Minor", ".gaia/tests/helpers/protected-closure.sh", 105], ["Minor", ".gaia/tests/hooks/autonomy-gate.bats", 281]],
     "verdict": "parked"
   },
   {
@@ -1043,7 +1043,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-13T09-42-01.858Z",
-    "standing": [["Minor", ".githooks/pre-commit", 22], ["Minor", ".gaia/tests/helpers/protected-closure.sh", 147], ["Minor", ".gaia/scripts/autonomy-park.sh", 235], ["Minor", "wiki/concepts/Autonomy-Switch.md", 97], ["Minor", "wiki/concepts/Autonomy-Switch.md", 97], ["Minor", ".gaia/tests/hooks/autonomy-gate.bats", 202]],
+    "standing": [["Minor", ".githooks/pre-commit", 22], ["Minor", ".gaia/tests/helpers/protected-closure.sh", 147], ["Minor", ".gaia/scripts/autonomy-park.sh", 235], ["Minor", "wiki/concepts/Autonomy Switch.md", 97], ["Minor", "wiki/concepts/Autonomy Switch.md", 97], ["Minor", ".gaia/tests/hooks/autonomy-gate.bats", 202]],
     "verdict": "parked"
   },
   {
@@ -1078,7 +1078,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-14T00-32-08.775Z",
-    "standing": [["Major", ".claude/hooks/autonomy-sweep.sh", 1348], ["Minor", ".claude/hooks/autonomy-sweep.sh", 117], ["Minor", ".claude/hooks/autonomy-sweep.sh", 83], ["Minor", ".claude/hooks/autonomy-gate.sh", 119], ["Minor", ".claude/hooks/autonomy-sweep.sh", 280], ["Minor", ".gaia/autonomy-protected-paths.json", 46], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1139], ["Minor", ".gaia/scripts/autonomy-lib.sh", 306], ["Minor", ".gaia/tests/helpers/protected-closure.sh", 110], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1], ["Minor", ".claude/hooks/autonomy-sweep.sh", 527], ["Minor", ".claude/hooks/autonomy-sweep.sh", 553], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1405], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1390], ["Minor", ".gaia/scripts/autonomy-lib.sh", 250], ["Minor", "PR-body", 0], ["Minor", "PR-body", 0], ["Minor", ".claude/hooks/autonomy-sweep.sh", 208], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1108], ["Minor", ".claude/hooks/autonomy-sweep.sh", 208], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1110], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1390], ["Minor", ".gaia/tests/helpers/protected-closure.sh", 110]],
+    "standing": [["Major", ".claude/hooks/autonomy-sweep.sh", 1348], ["Minor", ".claude/hooks/autonomy-sweep.sh", 117], ["Minor", ".claude/hooks/autonomy-sweep.sh", 83], ["Minor", ".claude/hooks/autonomy-gate.sh", 119], ["Minor", ".claude/hooks/autonomy-sweep.sh", 280], ["Minor", ".gaia/autonomy-protected-paths.json", 46], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1139], ["Minor", ".gaia/scripts/autonomy-lib.sh", 306], ["Minor", ".gaia/tests/helpers/protected-closure.sh", 110], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1], ["Minor", ".claude/hooks/autonomy-sweep.sh", 527], ["Minor", ".claude/hooks/autonomy-sweep.sh", 553], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1405], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1390], ["Minor", ".gaia/scripts/autonomy-lib.sh", 250], ["Minor", "PR body", 0], ["Minor", "PR body", 0], ["Minor", ".claude/hooks/autonomy-sweep.sh", 208], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1108], ["Minor", ".claude/hooks/autonomy-sweep.sh", 208], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1110], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1390], ["Minor", ".gaia/tests/helpers/protected-closure.sh", 110]],
     "verdict": "clean"
   },
   {
@@ -1096,7 +1096,7 @@
     "request": "default",
     "route": "default",
     "run": "2026-12-14T02-12-22.543Z",
-    "standing": [["Major", ".claude/hooks/autonomy-sweep.sh", 360], ["Minor", ".claude/hooks/autonomy-sweep.sh", 117], ["Minor", ".gaia/tests/hooks/autonomy-sweep.bats", 70], ["Minor", ".gaia/tests/hooks/autonomy-sweep.bats", 838], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1421], ["Minor", ".gaia/scripts/autonomy-lib.sh", 250], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1], ["Minor", "wiki/decisions/Code-Audit-Team.md", 29]],
+    "standing": [["Major", ".claude/hooks/autonomy-sweep.sh", 360], ["Minor", ".claude/hooks/autonomy-sweep.sh", 117], ["Minor", ".gaia/tests/hooks/autonomy-sweep.bats", 70], ["Minor", ".gaia/tests/hooks/autonomy-sweep.bats", 838], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1421], ["Minor", ".gaia/scripts/autonomy-lib.sh", 250], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1], ["Minor", "wiki/decisions/Code Audit Team.md", 29]],
     "verdict": "clean"
   },
   {
@@ -1118,7 +1118,7 @@
     "request": "default",
     "route": "default",
     "run": "2026-12-14T03-02-19.427Z",
-    "standing": [["Major", ".claude/hooks/autonomy-sweep.sh", 1280], ["Minor", ".claude/hooks/autonomy-sweep.sh", 291], ["Minor", ".gaia/autonomy-protected-paths.json", 87], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1187], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1], ["Minor", ".claude/hooks/autonomy-sweep.sh", 345], ["Minor", ".claude/hooks/autonomy-sweep.sh", 243], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1335], ["Minor", "wiki/concepts/Autonomy-Switch.md", 95]],
+    "standing": [["Major", ".claude/hooks/autonomy-sweep.sh", 1280], ["Minor", ".claude/hooks/autonomy-sweep.sh", 291], ["Minor", ".gaia/autonomy-protected-paths.json", 87], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1187], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1], ["Minor", ".claude/hooks/autonomy-sweep.sh", 345], ["Minor", ".claude/hooks/autonomy-sweep.sh", 243], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1335], ["Minor", "wiki/concepts/Autonomy Switch.md", 95]],
     "verdict": "parked"
   },
   {
@@ -1225,7 +1225,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-13T06-48-23.699Z",
-    "standing": [["Minor", ".gaia/cli/src/audit/fix-security.ts", 228], ["Minor", ".gaia/cli/src/audit/fixer-calls.ts", 75], ["Minor", ".gaia/cli/src/audit/fix-security.ts", 353], ["Minor", ".gaia/cli/src/audit/fix.ts", 219], ["Minor", ".gaia/cli/src/audit/__tests__/fix.test.ts", 881], ["Minor", ".gaia/cli/src/audit/__tests__/fix.test.ts", 337], ["Minor", ".gaia/manifest.json", 230], ["Minor", ".gaia/audit/prompts/security-writer-restart.md", 1], ["Minor", ".gaia/cli/src/audit/fix-security.ts", 238], ["Minor", ".gaia/cli/src/audit/fixer-calls.ts", 80], ["Minor", ".gaia/cli/src/audit/fix-security.ts", 271], ["Minor", ".gaia/audit/prompts/security-writer-restart.md", 0], ["Minor", "PR-body", 0], ["Minor", "CHANGELOG.md", 129], ["Critical", "Audit-CI-Tests", 0], ["Critical", "Audit-CI-Tests", 0]],
+    "standing": [["Minor", ".gaia/cli/src/audit/fix-security.ts", 228], ["Minor", ".gaia/cli/src/audit/fixer-calls.ts", 75], ["Minor", ".gaia/cli/src/audit/fix-security.ts", 353], ["Minor", ".gaia/cli/src/audit/fix.ts", 219], ["Minor", ".gaia/cli/src/audit/__tests__/fix.test.ts", 881], ["Minor", ".gaia/cli/src/audit/__tests__/fix.test.ts", 337], ["Minor", ".gaia/manifest.json", 230], ["Minor", ".gaia/audit/prompts/security-writer-restart.md", 1], ["Minor", ".gaia/cli/src/audit/fix-security.ts", 238], ["Minor", ".gaia/cli/src/audit/fixer-calls.ts", 80], ["Minor", ".gaia/cli/src/audit/fix-security.ts", 271], ["Minor", ".gaia/audit/prompts/security-writer-restart.md", 0], ["Minor", "PR body", 0], ["Minor", "CHANGELOG.md", 129], ["Critical", "Audit CI Tests", 0], ["Critical", "Audit CI Tests", 0]],
     "verdict": "parked"
   },
   {
@@ -1287,7 +1287,7 @@
     "request": "default",
     "route": "default",
     "run": "2026-12-13T08-06-35.282Z",
-    "standing": [["Minor", ".gaia/cli/src/audit/fix.ts", 221], ["Minor", ".gaia/audit/prompts/fixer-restart.md", 1], ["Minor", ".gaia/cli/src/audit/fix-session.ts", 285], ["Minor", ".gaia/cli/src/audit/__tests__/fix.test.ts", 331], ["Minor", ".gaia/cli/src/audit/fix-session.ts", 233], ["Minor", ".gaia/cli/src/audit/fix-session.ts", 421], ["Minor", "wiki/concepts/Workflow-Doctrine.md", 54], ["Minor", ".gaia/audit/prompts/fixer-restart.md", 1]],
+    "standing": [["Minor", ".gaia/cli/src/audit/fix.ts", 221], ["Minor", ".gaia/audit/prompts/fixer-restart.md", 1], ["Minor", ".gaia/cli/src/audit/fix-session.ts", 285], ["Minor", ".gaia/cli/src/audit/__tests__/fix.test.ts", 331], ["Minor", ".gaia/cli/src/audit/fix-session.ts", 233], ["Minor", ".gaia/cli/src/audit/fix-session.ts", 421], ["Minor", "wiki/concepts/Workflow Doctrine.md", 54], ["Minor", ".gaia/audit/prompts/fixer-restart.md", 1]],
     "verdict": "clean"
   },
   {
@@ -1349,7 +1349,7 @@
     "request": "default",
     "route": "default",
     "run": "2026-12-13T10-39-09.440Z",
-    "standing": [["Critical", ".gaia/audit/prompts/fixer.md", 13], ["Major", ".gaia/cli/src/audit/fix.ts", 285], ["Minor", ".gaia/cli/src/audit/re-report.ts", 111], ["Minor", ".gaia/cli/src/audit/fix.ts", 350], ["Minor", "wiki/concepts/Audit-Driver.md", 11], ["Minor", ".gaia/cli/src/audit/comment-offer.ts", 117], ["Minor", ".claude/hooks/lib/audit-member-protocol.md", 11], ["Minor", "wiki/concepts/Audit-Driver.md", 11]],
+    "standing": [["Critical", ".gaia/audit/prompts/fixer.md", 13], ["Major", ".gaia/cli/src/audit/fix.ts", 285], ["Minor", ".gaia/cli/src/audit/re-report.ts", 111], ["Minor", ".gaia/cli/src/audit/fix.ts", 350], ["Minor", "wiki/concepts/Audit Driver.md", 11], ["Minor", ".gaia/cli/src/audit/comment-offer.ts", 117], ["Minor", ".claude/hooks/lib/audit-member-protocol.md", 11], ["Minor", "wiki/concepts/Audit Driver.md", 11]],
     "verdict": "parked"
   },
   {
@@ -1440,7 +1440,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-13T14-42-02.487Z",
-    "standing": [["Major", ".gaia/cli/src/audit/fix-companions.ts", 108], ["Major", ".gaia/cli/src/audit/accept.ts", 214], ["Major", ".gaia/cli/src/audit/fix-settle-abandoned.ts", 107], ["Minor", ".gaia/audit/prompts/fixer.md", 7], ["Minor", ".gaia/cli/src/audit/fix-renames.ts", 38], ["Minor", ".gaia/cli/src/audit/fix-budget.ts", 57], ["Minor", ".gaia/cli/src/audit/fix.ts", 347], ["Minor", "wiki/concepts/PR-Merge-Workflow.md", 106], ["Minor", ".gaia/cli/src/audit/fix-companions.ts", 1], ["Minor", ".gaia/cli/src/audit/fix.ts", 420], ["Major", ".gaia/cli/src/audit/re-report.ts", 140], ["Minor", ".gaia/cli/src/audit/names-file.ts", 120], ["Minor", ".gaia/cli/src/audit/leftover-settle.ts", 56], ["Minor", ".gaia/cli/src/audit/names-file.ts", 127], ["Minor", ".gaia/cli/src/audit/review.ts", 327], ["Minor", ".gaia/cli/src/audit/__tests__/fix-budget.test.ts", 218], ["Minor", ".gaia/cli/src/audit/fix-security.ts", 160], ["Minor", ".gaia/audit/prompts/fixer.md", 13], ["Minor", ".gaia/cli/src/audit/names-file.ts", 104], ["Minor", ".gaia/cli/src/audit/accept.ts", 295], ["Minor", ".claude/agents/pr-reviewer.md", 63], ["Minor", ".gaia/cli/src/audit/fix-siblings.ts", 161], ["Minor", "wiki/concepts/Audit-Driver.md", 108], ["Minor", ".gaia/cli/src/audit/fix-budget.ts", 57], ["Minor", "PR-body", 0], ["Minor", "PR-body", 0], ["Minor", ".gaia/cli/src/audit/run.ts", 6], ["Minor", "wiki/concepts/PR-Merge-Workflow.md", 106], ["Minor", "wiki/concepts/Audit-Driver.md", 69], ["Minor", ".gaia/cli/src/audit/run.ts", 296], ["Minor", "wiki/concepts/Audit-Driver.md", 69]],
+    "standing": [["Major", ".gaia/cli/src/audit/fix-companions.ts", 108], ["Major", ".gaia/cli/src/audit/accept.ts", 214], ["Major", ".gaia/cli/src/audit/fix-settle-abandoned.ts", 107], ["Minor", ".gaia/audit/prompts/fixer.md", 7], ["Minor", ".gaia/cli/src/audit/fix-renames.ts", 38], ["Minor", ".gaia/cli/src/audit/fix-budget.ts", 57], ["Minor", ".gaia/cli/src/audit/fix.ts", 347], ["Minor", "wiki/concepts/PR Merge Workflow.md", 106], ["Minor", ".gaia/cli/src/audit/fix-companions.ts", 1], ["Minor", ".gaia/cli/src/audit/fix.ts", 420], ["Major", ".gaia/cli/src/audit/re-report.ts", 140], ["Minor", ".gaia/cli/src/audit/names-file.ts", 120], ["Minor", ".gaia/cli/src/audit/leftover-settle.ts", 56], ["Minor", ".gaia/cli/src/audit/names-file.ts", 127], ["Minor", ".gaia/cli/src/audit/review.ts", 327], ["Minor", ".gaia/cli/src/audit/__tests__/fix-budget.test.ts", 218], ["Minor", ".gaia/cli/src/audit/fix-security.ts", 160], ["Minor", ".gaia/audit/prompts/fixer.md", 13], ["Minor", ".gaia/cli/src/audit/names-file.ts", 104], ["Minor", ".gaia/cli/src/audit/accept.ts", 295], ["Minor", ".claude/agents/pr-reviewer.md", 63], ["Minor", ".gaia/cli/src/audit/fix-siblings.ts", 161], ["Minor", "wiki/concepts/Audit Driver.md", 108], ["Minor", ".gaia/cli/src/audit/fix-budget.ts", 57], ["Minor", "PR body", 0], ["Minor", "PR body", 0], ["Minor", ".gaia/cli/src/audit/run.ts", 6], ["Minor", "wiki/concepts/PR Merge Workflow.md", 106], ["Minor", "wiki/concepts/Audit Driver.md", 69], ["Minor", ".gaia/cli/src/audit/run.ts", 296], ["Minor", "wiki/concepts/Audit Driver.md", 69]],
     "verdict": "clean"
   },
   {
@@ -1489,7 +1489,7 @@
     "request": "specialist",
     "route": "specialist",
     "run": "2026-12-13T19-41-48.570Z",
-    "standing": [["Minor", ".gaia/cli/src/audit/fix-budget.ts", 216], ["Minor", ".gaia/cli/src/audit/fix-renames.ts", 40], ["Minor", ".gaia/cli/src/audit/fix-companions.ts", 162], ["Minor", ".gaia/cli/src/audit/fix-companions.ts", 68], ["Minor", "CHANGELOG.md", 60], ["Minor", ".gaia/cli/src/audit/fix-follow-through.ts", 48], ["Minor", ".gaia/cli/src/audit/names-file.ts", 72], ["Minor", ".gaia/cli/src/audit/fix-budget.ts", 355], ["Minor", ".gaia/cli/src/audit/fix.ts", 431], ["Minor", ".gaia/cli/src/audit/fix-budget.ts", 201], ["Minor", ".gaia/cli/src/audit/fix-companions.ts", 103], ["Minor", ".gaia/cli/src/audit/fix-budget.ts", 243], ["Minor", ".gaia/cli/src/audit/fix-session.ts", 163], ["Minor", ".gaia/cli/src/audit/fix-follow-through.ts", 63], ["Minor", "CHANGELOG.md", 60], ["Minor", "PR-body", 0], ["Minor", ".gaia/cli/src/audit/fix-companions.ts", 112], ["Minor", ".gaia/cli/src/audit/fix-budget.ts", 9], ["Minor", ".gaia/cli/src/audit/fix-budget.ts", 2], ["Minor", ".gaia/cli/src/audit/fix-companions.ts", 111]],
+    "standing": [["Minor", ".gaia/cli/src/audit/fix-budget.ts", 216], ["Minor", ".gaia/cli/src/audit/fix-renames.ts", 40], ["Minor", ".gaia/cli/src/audit/fix-companions.ts", 162], ["Minor", ".gaia/cli/src/audit/fix-companions.ts", 68], ["Minor", "CHANGELOG.md", 60], ["Minor", ".gaia/cli/src/audit/fix-follow-through.ts", 48], ["Minor", ".gaia/cli/src/audit/names-file.ts", 72], ["Minor", ".gaia/cli/src/audit/fix-budget.ts", 355], ["Minor", ".gaia/cli/src/audit/fix.ts", 431], ["Minor", ".gaia/cli/src/audit/fix-budget.ts", 201], ["Minor", ".gaia/cli/src/audit/fix-companions.ts", 103], ["Minor", ".gaia/cli/src/audit/fix-budget.ts", 243], ["Minor", ".gaia/cli/src/audit/fix-session.ts", 163], ["Minor", ".gaia/cli/src/audit/fix-follow-through.ts", 63], ["Minor", "CHANGELOG.md", 60], ["Minor", "PR body", 0], ["Minor", ".gaia/cli/src/audit/fix-companions.ts", 112], ["Minor", ".gaia/cli/src/audit/fix-budget.ts", 9], ["Minor", ".gaia/cli/src/audit/fix-budget.ts", 2], ["Minor", ".gaia/cli/src/audit/fix-companions.ts", 111]],
     "verdict": "clean"
   },
   {
@@ -1511,7 +1511,7 @@
     "request": "default",
     "route": "default",
     "run": "2026-12-13T20-42-43.506Z",
-    "standing": [["Major", ".gaia/cli/src/audit/fix-siblings.ts", 20], ["Major", ".gaia/cli/src/audit/fix-budget.ts", 193], ["Major", ".gaia/cli/src/audit/signal.ts", 119], ["Major", ".gaia/cli/src/audit/re-report.ts", 85], ["Minor", ".gaia/cli/src/audit/neighbours.ts", 174], ["Minor", ".gaia/cli/src/audit/gate.ts", 240], ["Minor", ".gaia/cli/src/audit/review-scope.ts", 228], ["Minor", ".gaia/cli/src/audit/run.ts", 444], ["Minor", ".gaia/cli/src/audit/prose-check.ts", 264], ["Minor", "CHANGELOG.md", 60], ["Minor", ".gaia/cli/src/audit/fix.ts", 291], ["Minor", ".gaia/cli/src/audit/run.ts", 82], ["Minor", "wiki/concepts/Audit-Driver.md", 31], ["Minor", ".gaia/cli/src/audit/state.ts", 94], ["Minor", ".gaia/cli/src/audit/fix-follow-through.ts", 101], ["Minor", ".gaia/cli/src/audit/run.ts", 10], ["Minor", ".gaia/cli/src/audit/prose-check.ts", 268]],
+    "standing": [["Major", ".gaia/cli/src/audit/fix-siblings.ts", 20], ["Major", ".gaia/cli/src/audit/fix-budget.ts", 193], ["Major", ".gaia/cli/src/audit/signal.ts", 119], ["Major", ".gaia/cli/src/audit/re-report.ts", 85], ["Minor", ".gaia/cli/src/audit/neighbours.ts", 174], ["Minor", ".gaia/cli/src/audit/gate.ts", 240], ["Minor", ".gaia/cli/src/audit/review-scope.ts", 228], ["Minor", ".gaia/cli/src/audit/run.ts", 444], ["Minor", ".gaia/cli/src/audit/prose-check.ts", 264], ["Minor", "CHANGELOG.md", 60], ["Minor", ".gaia/cli/src/audit/fix.ts", 291], ["Minor", ".gaia/cli/src/audit/run.ts", 82], ["Minor", "wiki/concepts/Audit Driver.md", 31], ["Minor", ".gaia/cli/src/audit/state.ts", 94], ["Minor", ".gaia/cli/src/audit/fix-follow-through.ts", 101], ["Minor", ".gaia/cli/src/audit/run.ts", 10], ["Minor", ".gaia/cli/src/audit/prose-check.ts", 268]],
     "verdict": "clean"
   },
   {
@@ -1603,7 +1603,7 @@
     "request": "default",
     "route": "default",
     "run": "2026-12-14T06-34-14.364Z",
-    "standing": [["Major", ".gaia/cli/src/audit/index.ts", 352], ["Minor", ".gaia/scripts/usage-flush.sh", 117], ["Minor", ".gaia/cli/src/audit/__tests__/index.test.ts", 1250], ["Minor", ".github/workflows/audit-ci-tests.yml", 909], ["Minor", ".claude/rules/subagent-dispatch.md", 5], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1163], ["Minor", ".claude/agents/pr-reviewer.md", 55], ["Minor", ".gaia/cli/src/audit/index.ts", 311], ["Critical", "Vitest-(.gaia/cli)", 0], ["Critical", "Audit-CI-Tests", 0]],
+    "standing": [["Major", ".gaia/cli/src/audit/index.ts", 352], ["Minor", ".gaia/scripts/usage-flush.sh", 117], ["Minor", ".gaia/cli/src/audit/__tests__/index.test.ts", 1250], ["Minor", ".github/workflows/audit-ci-tests.yml", 909], ["Minor", ".claude/rules/subagent-dispatch.md", 5], ["Minor", ".claude/hooks/autonomy-sweep.sh", 1163], ["Minor", ".claude/agents/pr-reviewer.md", 55], ["Minor", ".gaia/cli/src/audit/index.ts", 311], ["Critical", "Vitest (.gaia/cli)", 0], ["Critical", "Audit CI Tests", 0]],
     "verdict": "parked"
   },
   {

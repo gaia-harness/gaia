@@ -454,6 +454,15 @@ describe('recording the replay tapes', {timeout: 60_000}, () => {
     ]);
   });
 
+  test('a standing finding on an unknown name is refused, and one on the pull request body is not', () => {
+    expect(() =>
+      build([runRow(1, {standing: [['Minor', 'PR-body', 0]]}), runRow(2)])
+    ).toThrow(/run-1 .*"PR-body"/);
+    expect(() =>
+      build([runRow(1, {standing: [['Minor', PR_BODY_FILE, 0]]}), runRow(2)])
+    ).not.toThrow();
+  });
+
   test('a git too old for the attribute-source options is named as the cause', () => {
     const toolFolder = mkdtempSync(path.join(scratch, 'old-git-'));
 

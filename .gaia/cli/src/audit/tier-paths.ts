@@ -4,17 +4,14 @@
  * prose proof cannot judge. Every answer that cannot be read is the one that
  * leads to the wider audit.
  */
-import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
-import {runBounded} from './bounded-run.js';
+import {CLI_BUNDLES, isBundleRebuilt} from './bundle-check.js';
 import {protectedPathStatus} from './fix-commit.js';
 import {ENFORCEMENT_LIST_PATH, tryReadEnforcementPaths} from './fix-routing.js';
-import {MANIFEST_CLI} from './gate-manifest.js';
-import {CLI_BUNDLE_CHECK} from './machinery.js';
 import {changedPaths, globMatcher} from './path-classes.js';
 import type {PathClassesResult} from './path-classes.js';
 import type {FlowContext} from './state.js';
-import {git, gitText, showAt} from './step-helpers.js';
+import {git, showAt} from './step-helpers.js';
 
 /**
  * Paths changed since `head` that the branch's own diff holds, now or at
@@ -239,56 +236,6 @@ export const unprovableModePaths = (
   }
 
   return unprovable;
-};
-
-const CLI_BUNDLES: readonly string[] = ['.gaia/cli/gaia', MANIFEST_CLI];
-
-// The rebuild takes seconds; the bound is for a hung package manager.
-const BUNDLE_CHECK_TIMEOUT_SECONDS = 300;
-
-/**
- * Whether rebuilding the CLI from HEAD's source gives exactly the committed
- * bundles, by the merge base's copy of the check. A merge base without the
- * check, as every adopter's is, cannot say so. The check rebuilds in place, so
- * one that fails leaves its own output there: the committed files are put back
- * for the review to read.
- */
-const isBundleRebuilt = (context: FlowContext): boolean => {
-  const script = path.join(context.machineryRoot, CLI_BUNDLE_CHECK);
-
-  if (context.effects.readFile(script) === undefined) return false;
-
-  const checked = runBounded(context, BUNDLE_CHECK_TIMEOUT_SECONDS, [
-    'bash',
-    script,
-  ]);
-
-  if (checked.exitCode === 0) return true;
-
-  // git refuses to check out a bundle the branch deleted.
-  const held = gitText(
-    context,
-    'ls-tree',
-    '--name-only',
-    'HEAD',
-    '--',
-    ...CLI_BUNDLES
-  )
-    .split('\n')
-    .filter((file) => file !== '');
-
-  if (held.length > 0) gitText(context, 'checkout', 'HEAD', '--', ...held);
-
-  // A build stopped part way leaves its intermediate file.
-  gitText(
-    context,
-    'clean',
-    '-fq',
-    '--',
-    ...CLI_BUNDLES.map((bundle) => `${bundle}.tmp`)
-  );
-
-  return false;
 };
 
 // Rules, skills and commands, and the CLAUDE.md files outside `.claude` and

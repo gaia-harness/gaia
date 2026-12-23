@@ -36,6 +36,7 @@ import {scopeRules, scopeRuleSeeds} from './replay.js';
 import type {ScopeRule} from './replay.js';
 import {measuredRunSchema, standingFindings} from './run-table.js';
 import type {MeasuredRun} from './run-table.js';
+import {assertStandingNames} from './standing-names.js';
 import {
   contentDigest,
   MACHINERY_DIGESTS_FILE,
@@ -227,6 +228,8 @@ export const recordTapes = ({
       ['rev-parse', `${machinery}^{commit}`],
       repository
     );
+
+    assertStandingNames(measured, repository);
 
     for (const clone of [root, machineryRoot]) {
       execGaiaGit(
