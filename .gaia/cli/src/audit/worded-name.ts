@@ -5,10 +5,106 @@
  * changing the fixer prompt") still name it, as a written path does.
  */
 import path from 'node:path';
-import {fixRequest} from '../residue/left-row.js';
+import {
+  CODE_SPAN,
+  DRIVER_PROSE_QUOTE,
+  onOneLine,
+  QUOTED_SPAN,
+} from '../residue/left-row.js';
 import {singularize} from '../scaffold/service-names.js';
 import {escapeRegExp} from '../util/escape-regexp.js';
 import type {Finding} from './state.js';
+
+// A marker that opens a sentence, bold or emphasized or not. Emphasis that
+// closes after a plain word ends no sentence.
+const FIX_OPENING =
+  /(?:^|(?<=[!"'.?\])`…”’][*_]{0,3})\s)[*_]*Fix[*_]*:[*_]*\s+/u;
+// The last bare marker, emphasized or not, when none opens a sentence.
+const BARE_REQUEST = /\s[*_]*Fix[*_]*:[*_]*\s+/g;
+
+// Single-quoted text, straight or curly. A mark after a letter, digit, backtick,
+// closing quote or closing bracket opens none, nor does a possessive `'s`; one
+// before a letter or digit is an apostrophe, which closes none.
+const SINGLE_QUOTED_SPAN =
+  /(?<![\p{L}\p{N}`"”’)\]}])'(?!\s|s(?![\p{L}\p{N}]))(?:[^']|'(?=[\p{L}\p{N}]))+?(?<!\s)'(?![\p{L}\p{N}])|‘(?:[^‘’]|’(?=[\p{L}\p{N}]))*’(?![\p{L}\p{N}])/gu;
+
+// An odd count of single backticks leaves one unpaired, and it would pair across
+// a `Fix:` with the fix's own code span, so it is taken out of the pairing. A
+// backtick a longer fence holds is not unpaired.
+const withoutStrayBacktick = (text: string): string => {
+  const outsideFences = text.replaceAll(
+    new RegExp(CODE_SPAN, 'g'),
+    (span, fence: string) => (fence.length > 1 ? '_' : span)
+  );
+
+  if ((outsideFences.match(/(?<!`)`(?!`)/g)?.length ?? 0) % 2 === 0) {
+    return text;
+  }
+
+  const stray = [...text.matchAll(new RegExp(CODE_SPAN, 'g'))].find(
+    ([span, fence]) => fence === '`' && FIX_OPENING.test(span.slice(1, -1))
+  );
+
+  return stray === undefined ? text : (
+      `${text.slice(0, stray.index)}_${text.slice(stray.index + 1)}`
+    );
+};
+
+const blanked = (length: number): string => '_'.repeat(length);
+
+// A span across a sentence-opening `Fix:` quotes nothing when its opening mark
+// is unpaired: another mark opens inside it, or it ends on a plural possessive.
+const isStrayOpened = (span: string, after: string): boolean => {
+  const inner = span.slice(1, -1);
+
+  return (
+    FIX_OPENING.test(inner) &&
+    (/(?<![\p{L}\p{N}])'(?!\s)/u.test(inner) ||
+      (inner.endsWith('s') && /^\s\p{Ll}/u.test(after)))
+  );
+};
+
+const withoutSingleQuoted = (text: string): string =>
+  text.replaceAll(SINGLE_QUOTED_SPAN, (span, offset: number) =>
+    isStrayOpened(span, text.slice(offset + span.length)) ?
+      `${span.slice(0, 1)}${withoutSingleQuoted(span.slice(1))}`
+    : `${span[0]}${blanked(span.length - 2)}${span.at(-1)}`
+  );
+
+// `text` at the same length, with what its code spans and quotes hold blanked
+// out. A double or single quote alone between a pair of marks opens no span.
+const withoutQuoted = (text: string): string =>
+  withoutSingleQuoted(
+    withoutStrayBacktick(
+      text.replace(DRIVER_PROSE_QUOTE, (quoted) => blanked(quoted.length))
+    )
+      .replaceAll(
+        new RegExp(CODE_SPAN, 'g'),
+        (span, fence: string) =>
+          `${fence}${blanked(span.length - 2 * fence.length)}${fence}`
+      )
+      .replaceAll(/(?<=(['/]))"(?=\1)/g, '_')
+      .replaceAll(/(?<=(["/]))'(?=\1)/g, '_')
+      .replaceAll(
+        QUOTED_SPAN,
+        (_span, quoted: string) => `"${blanked(quoted.length)}"`
+      )
+      .replaceAll(/“[^“”]*”/g, (span) => `“${blanked(span.length - 2)}”`)
+  );
+
+// What `summary` asks to change: the text after the first `Fix:` that opens a
+// sentence, so a later one hides no earlier ask, else after the last bare one. A
+// quoted `Fix:` is no ask. Empty with none.
+const fixRequest = (summary: string): string => {
+  const flat = onOneLine(summary);
+  const unquoted = withoutQuoted(flat);
+  const marker =
+    FIX_OPENING.exec(unquoted) ?? [...unquoted.matchAll(BARE_REQUEST)].pop();
+
+  return marker === undefined ? '' : (
+      flat.slice(marker.index + marker[0].length)
+    );
+};
 
 // The texts that ask for a change: what follows `Fix:`, and a whole direction.
 // A direction keeps its line breaks, so words a blank line parts stay apart, but
@@ -32,6 +128,13 @@ const splitWords = (text: string): string[] =>
 const nameWords = (file: string): string[] =>
   splitWords(path.posix.parse(file).name);
 
+// `UserService.ts` also reads "user service". Only a rival is read this way, so
+// the split never admits a file.
+const casedWords = (file: string): string[] =>
+  splitWords(
+    path.posix.parse(file).name.replaceAll(/(?<=\p{Ll})(?=\p{Lu})/gu, ' ')
+  );
+
 // The spelling alone does not say whether an `-es` plural adds `es` or `s`
 // (`aliases`, `caches`), so both singulars are read.
 const singularsOf = (folder: string): string[] =>
@@ -44,37 +147,63 @@ const singularsOf = (folder: string): string[] =>
     ]),
   ].filter((kind) => kind !== folder && kind !== '');
 
+// A file's name, its extension, and its folder in the singular (none when the
+// name stands alone).
+type Phrase = {extension: string; kind: string[]; name: string[]};
+
 // `prompts/fixer.md` reads "fixer prompt". Only a plural folder says what kind
 // of file it holds: `audit/review.ts` is no "review audit".
-const phrasesOf = (file: string): string[][] => {
+const phrasesOf = (file: string, name = nameWords(file)): Phrase[] => {
   const folder = path.posix.basename(path.posix.dirname(file)).toLowerCase();
-  const words = nameWords(file);
+  const extension = path.posix.extname(file);
 
-  return words.length === 0 ?
+  return name.length === 0 ?
       []
-    : singularsOf(folder).map((kind) => [...words, ...splitWords(kind)]);
+    : singularsOf(folder).map((kind) => ({
+        extension,
+        kind: splitWords(kind),
+        name,
+      }));
 };
 
+const rivalsOf = (file: string): Phrase[] =>
+  [nameWords(file), casedWords(file)].flatMap((name) => [
+    {extension: path.posix.extname(file), kind: [], name},
+    ...phrasesOf(file, name),
+  ]);
+
 // One space, line break, hyphen or underscore, with quotes or emphasis around it:
-// never a spaced dash or the marker of a list item.
+// never a spaced dash or the marker of a list item. A file's own name may also
+// hold a dot (`http.server`).
 const QUOTE_OR_EMPHASIS = String.raw`[\x60'"“”‘’*_]*`;
 const WORD_GAP = String.raw`${QUOTE_OR_EMPHASIS}[\s_-]${QUOTE_OR_EMPHASIS}`;
+const NAME_GAP = String.raw`${QUOTE_OR_EMPHASIS}[\s._-]${QUOTE_OR_EMPHASIS}`;
+
+// The name may carry the file's own extension ("the `fixer.md` prompt").
+const patternOf = ({extension, kind, name}: Phrase): string =>
+  [
+    `${name.map(escapeRegExp).join(NAME_GAP)}(?:${escapeRegExp(extension)})?`,
+    ...kind.map(escapeRegExp),
+  ].join(WORD_GAP);
 
 type Span = {end: number; start: number};
 
-const usesOf = (text: string, words: readonly string[]): Span[] =>
+const usesOf = (text: string, phrase: Phrase): Span[] =>
   [
     ...text.matchAll(
       new RegExp(
         // Underscores may emphasize either end, but not join a longer word.
-        `(?<![a-z0-9./-]_*)${words.map(escapeRegExp).join(WORD_GAP)}(?!_*[a-z0-9-])`,
+        `(?<![a-z0-9./-]_*)${patternOf(phrase)}(?!_*[a-z0-9-])`,
         'gi'
       )
     ),
   ].map(({0: {length}, index}) => ({end: index + length, start: index}));
 
-const holds = (words: readonly string[], run: readonly string[]): boolean =>
-  ` ${words.join(' ')} `.includes(` ${run.join(' ')} `);
+const wordsOf = ({kind, name}: Phrase): string =>
+  ` ${[...name, ...kind].join(' ')} `;
+
+const holds = (phrase: Phrase, run: Phrase): boolean =>
+  wordsOf(phrase).includes(wordsOf(run));
 
 /**
  * Whether the fix text of `finding` names `file` as its name and its folder in the
@@ -93,7 +222,7 @@ export const isNamedInWords = (
   const named = fixTexts(finding)
     .map((text) => ({
       text,
-      uses: phrases.flatMap((words) => usesOf(text, words)),
+      uses: phrases.flatMap((phrase) => usesOf(text, phrase)),
     }))
     .filter(({uses}) => uses.length > 0);
 
@@ -101,8 +230,8 @@ export const isNamedInWords = (
 
   const rivals = listFiles()
     .filter((other) => other !== file)
-    .flatMap((other) => [nameWords(other), ...phrasesOf(other)])
-    .filter((other) => phrases.some((words) => holds(other, words)));
+    .flatMap((other) => rivalsOf(other))
+    .filter((other) => phrases.some((phrase) => holds(other, phrase)));
 
   return named.some(({text, uses}) => {
     const taken = rivals.flatMap((rival) => usesOf(text, rival));

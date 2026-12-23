@@ -33893,36 +33893,8 @@ var NO_LINE = "No line to link to.";
 var FILE_WITHOUT_LINE = ` \xB7 ${NO_LINE}`;
 var FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
 var BARE_FIX = /\sFix:\s+/g;
-var FIX_OPENING = /(?:^|(?<=[!"'.?\])`…”’][*_]{0,3})\s)[*_]*Fix:[*_]*\s+/u;
 var onOneLine = (summary) => summary.replaceAll(/\s+/g, " ").trim();
 var CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
-var SINGLE_QUOTED_SPAN = /(?<![\p{L}\p{N}])'(?!\s)(?:[^']|'(?=[\p{L}\p{N}]))+?(?<!\s)'(?![\p{L}\p{N}])|‘(?:[^‘’]|’(?=[\p{L}\p{N}]))*’(?![\p{L}\p{N}])/gu;
-var withoutStrayBacktick = (text) => {
-  if ((text.match(/(?<!`)`(?!`)/g)?.length ?? 0) % 2 === 0) return text;
-  const stray = [...text.matchAll(new RegExp(CODE_SPAN, "g"))].find(
-    ([span, fence2]) => fence2 === "`" && FIX_OPENING.test(span.slice(1, -1))
-  );
-  return stray === void 0 ? text : `${text.slice(0, stray.index)}_${text.slice(stray.index + 1)}`;
-};
-var blanked = (length) => "_".repeat(length);
-var withoutQuoted = (text) => withoutStrayBacktick(
-  text.replace(DRIVER_PROSE_QUOTE, (quoted2) => blanked(quoted2.length))
-).replaceAll(
-  new RegExp(CODE_SPAN, "g"),
-  (span, fence2) => `${fence2}${blanked(span.length - 2 * fence2.length)}${fence2}`
-).replaceAll(/(?<=(['/]))"(?=\1)/g, "_").replaceAll(/(?<=(["/]))'(?=\1)/g, "_").replaceAll(
-  QUOTED_SPAN,
-  (_span, quoted2) => `"${blanked(quoted2.length)}"`
-).replaceAll(/“[^“”]*”/g, (span) => `\u201C${blanked(span.length - 2)}\u201D`).replaceAll(
-  SINGLE_QUOTED_SPAN,
-  (span) => `${span[0]}${blanked(span.length - 2)}${span.at(-1)}`
-);
-var fixRequest = (summary) => {
-  const flat = onOneLine(summary);
-  const unquoted = withoutQuoted(flat);
-  const marker = FIX_OPENING.exec(unquoted) ?? [...unquoted.matchAll(BARE_FIX)].pop();
-  return marker === void 0 ? "" : flat.slice(marker.index + marker[0].length);
-};
 var splitFix = (summary) => {
   const flat = onOneLine(summary);
   const last = [...flat.matchAll(FIX_SENTENCE)].pop() ?? [...flat.matchAll(BARE_FIX)].pop();
@@ -34091,6 +34063,48 @@ var deriveNames = (name) => {
 };
 
 // src/audit/worded-name.ts
+var FIX_OPENING = /(?:^|(?<=[!"'.?\])`…”’][*_]{0,3})\s)[*_]*Fix[*_]*:[*_]*\s+/u;
+var BARE_REQUEST = /\s[*_]*Fix[*_]*:[*_]*\s+/g;
+var SINGLE_QUOTED_SPAN = /(?<![\p{L}\p{N}`"”’)\]}])'(?!\s|s(?![\p{L}\p{N}]))(?:[^']|'(?=[\p{L}\p{N}]))+?(?<!\s)'(?![\p{L}\p{N}])|‘(?:[^‘’]|’(?=[\p{L}\p{N}]))*’(?![\p{L}\p{N}])/gu;
+var withoutStrayBacktick = (text) => {
+  const outsideFences = text.replaceAll(
+    new RegExp(CODE_SPAN, "g"),
+    (span, fence2) => fence2.length > 1 ? "_" : span
+  );
+  if ((outsideFences.match(/(?<!`)`(?!`)/g)?.length ?? 0) % 2 === 0) {
+    return text;
+  }
+  const stray = [...text.matchAll(new RegExp(CODE_SPAN, "g"))].find(
+    ([span, fence2]) => fence2 === "`" && FIX_OPENING.test(span.slice(1, -1))
+  );
+  return stray === void 0 ? text : `${text.slice(0, stray.index)}_${text.slice(stray.index + 1)}`;
+};
+var blanked = (length) => "_".repeat(length);
+var isStrayOpened = (span, after) => {
+  const inner = span.slice(1, -1);
+  return FIX_OPENING.test(inner) && (/(?<![\p{L}\p{N}])'(?!\s)/u.test(inner) || inner.endsWith("s") && new RegExp("^\\s\\p{Ll}", "u").test(after));
+};
+var withoutSingleQuoted = (text) => text.replaceAll(
+  SINGLE_QUOTED_SPAN,
+  (span, offset) => isStrayOpened(span, text.slice(offset + span.length)) ? `${span.slice(0, 1)}${withoutSingleQuoted(span.slice(1))}` : `${span[0]}${blanked(span.length - 2)}${span.at(-1)}`
+);
+var withoutQuoted = (text) => withoutSingleQuoted(
+  withoutStrayBacktick(
+    text.replace(DRIVER_PROSE_QUOTE, (quoted2) => blanked(quoted2.length))
+  ).replaceAll(
+    new RegExp(CODE_SPAN, "g"),
+    (span, fence2) => `${fence2}${blanked(span.length - 2 * fence2.length)}${fence2}`
+  ).replaceAll(/(?<=(['/]))"(?=\1)/g, "_").replaceAll(/(?<=(["/]))'(?=\1)/g, "_").replaceAll(
+    QUOTED_SPAN,
+    (_span, quoted2) => `"${blanked(quoted2.length)}"`
+  ).replaceAll(/“[^“”]*”/g, (span) => `\u201C${blanked(span.length - 2)}\u201D`)
+);
+var fixRequest = (summary) => {
+  const flat = onOneLine(summary);
+  const unquoted = withoutQuoted(flat);
+  const marker = FIX_OPENING.exec(unquoted) ?? [...unquoted.matchAll(BARE_REQUEST)].pop();
+  return marker === void 0 ? "" : flat.slice(marker.index + marker[0].length);
+};
 var fixTexts = ({
   direction = "",
   failureScenario,
@@ -34102,37 +34116,54 @@ var fixTexts = ({
 ];
 var splitWords = (text) => text.toLowerCase().split(/[\s._-]+/).filter((word) => word !== "");
 var nameWords = (file2) => splitWords(path39.posix.parse(file2).name);
+var casedWords = (file2) => splitWords(
+  path39.posix.parse(file2).name.replaceAll(new RegExp("(?<=\\p{Ll})(?=\\p{Lu})", "gu"), " ")
+);
 var singularsOf = (folder) => [
   .../* @__PURE__ */ new Set([
     singularize(folder),
     ...folder.endsWith("es") ? [folder.slice(0, -1), folder.slice(0, -2)] : []
   ])
 ].filter((kind) => kind !== folder && kind !== "");
-var phrasesOf = (file2) => {
+var phrasesOf = (file2, name = nameWords(file2)) => {
   const folder = path39.posix.basename(path39.posix.dirname(file2)).toLowerCase();
-  const words2 = nameWords(file2);
-  return words2.length === 0 ? [] : singularsOf(folder).map((kind) => [...words2, ...splitWords(kind)]);
+  const extension = path39.posix.extname(file2);
+  return name.length === 0 ? [] : singularsOf(folder).map((kind) => ({
+    extension,
+    kind: splitWords(kind),
+    name
+  }));
 };
+var rivalsOf = (file2) => [nameWords(file2), casedWords(file2)].flatMap((name) => [
+  { extension: path39.posix.extname(file2), kind: [], name },
+  ...phrasesOf(file2, name)
+]);
 var QUOTE_OR_EMPHASIS = String.raw`[\x60'"“”‘’*_]*`;
 var WORD_GAP = String.raw`${QUOTE_OR_EMPHASIS}[\s_-]${QUOTE_OR_EMPHASIS}`;
-var usesOf = (text, words2) => [
+var NAME_GAP = String.raw`${QUOTE_OR_EMPHASIS}[\s._-]${QUOTE_OR_EMPHASIS}`;
+var patternOf = ({ extension, kind, name }) => [
+  `${name.map(escapeRegExp).join(NAME_GAP)}(?:${escapeRegExp(extension)})?`,
+  ...kind.map(escapeRegExp)
+].join(WORD_GAP);
+var usesOf = (text, phrase) => [
   ...text.matchAll(
     new RegExp(
       // Underscores may emphasize either end, but not join a longer word.
-      `(?<![a-z0-9./-]_*)${words2.map(escapeRegExp).join(WORD_GAP)}(?!_*[a-z0-9-])`,
+      `(?<![a-z0-9./-]_*)${patternOf(phrase)}(?!_*[a-z0-9-])`,
       "gi"
     )
   )
 ].map(({ 0: { length }, index }) => ({ end: index + length, start: index }));
-var holds = (words2, run84) => ` ${words2.join(" ")} `.includes(` ${run84.join(" ")} `);
+var wordsOf2 = ({ kind, name }) => ` ${[...name, ...kind].join(" ")} `;
+var holds = (phrase, run84) => wordsOf2(phrase).includes(wordsOf2(run84));
 var isNamedInWords = (finding, file2, listFiles2) => {
   const phrases2 = phrasesOf(file2);
   const named = fixTexts(finding).map((text) => ({
     text,
-    uses: phrases2.flatMap((words2) => usesOf(text, words2))
+    uses: phrases2.flatMap((phrase) => usesOf(text, phrase))
   })).filter(({ uses }) => uses.length > 0);
   if (named.length === 0) return false;
-  const rivals = listFiles2().filter((other) => other !== file2).flatMap((other) => [nameWords(other), ...phrasesOf(other)]).filter((other) => phrases2.some((words2) => holds(other, words2)));
+  const rivals = listFiles2().filter((other) => other !== file2).flatMap((other) => rivalsOf(other)).filter((other) => phrases2.some((phrase) => holds(other, phrase)));
   return named.some(({ text, uses }) => {
     const taken = rivals.flatMap((rival) => usesOf(text, rival));
     return uses.some(

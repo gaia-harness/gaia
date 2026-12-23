@@ -85,7 +85,7 @@ const rowText = (text: string): string =>
   oneLine(text).replaceAll(new RegExp(LOOK_FIELD_SPLIT, 'g'), '**$1**:');
 
 // The text a prose-check summary quotes, which may hold quotes of its own.
-const DRIVER_PROSE_QUOTE = new RegExp(
+export const DRIVER_PROSE_QUOTE = new RegExp(
   String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
 );
 
@@ -93,7 +93,7 @@ const DRIVER_PROSE_QUOTE = new RegExp(
 // and text follows it, and closes one only the other way round, or between two
 // spaces. So an inch mark (`5"`), a bare mark or a bracketed one (`("). `) opens
 // none. A span of a few punctuation marks or spaces (`". "`) needs no text.
-const QUOTED_SPAN =
+export const QUOTED_SPAN =
   /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
 
 // The first sentence of `problem`, kept whole across a double-quoted span unless
@@ -133,75 +133,12 @@ const FILE_WITHOUT_LINE = ` · ${NO_LINE}`;
 // the rest of the sentence shows as the fix.
 const FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
 const BARE_FIX = /\sFix:\s+/g;
-// A marker that opens a sentence, bold or emphasized or not. Emphasis that
-// closes after a plain word ends no sentence.
-const FIX_OPENING = /(?:^|(?<=[!"'.?\])`…”’][*_]{0,3})\s)[*_]*Fix:[*_]*\s+/u;
 
-const onOneLine = (summary: string): string =>
+export const onOneLine = (summary: string): string =>
   summary.replaceAll(/\s+/g, ' ').trim();
 
 // A code span: a run of backticks, closed by the next run of the same length.
-const CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
-
-// Single-quoted text, straight or curly. A mark after a letter or digit opens
-// none, and one before a letter or digit is an apostrophe, which closes none.
-const SINGLE_QUOTED_SPAN =
-  /(?<![\p{L}\p{N}])'(?!\s)(?:[^']|'(?=[\p{L}\p{N}]))+?(?<!\s)'(?![\p{L}\p{N}])|‘(?:[^‘’]|’(?=[\p{L}\p{N}]))*’(?![\p{L}\p{N}])/gu;
-
-// An odd count of single backticks leaves one unpaired, and it would pair across
-// a `Fix:` with the fix's own code span, so it is taken out of the pairing.
-const withoutStrayBacktick = (text: string): string => {
-  if ((text.match(/(?<!`)`(?!`)/g)?.length ?? 0) % 2 === 0) return text;
-
-  const stray = [...text.matchAll(new RegExp(CODE_SPAN, 'g'))].find(
-    ([span, fence]) => fence === '`' && FIX_OPENING.test(span.slice(1, -1))
-  );
-
-  return stray === undefined ? text : (
-      `${text.slice(0, stray.index)}_${text.slice(stray.index + 1)}`
-    );
-};
-
-const blanked = (length: number): string => '_'.repeat(length);
-
-// `text` at the same length, with what its code spans and quotes hold blanked
-// out. A double or single quote alone between a pair of marks opens no span.
-const withoutQuoted = (text: string): string =>
-  withoutStrayBacktick(
-    text.replace(DRIVER_PROSE_QUOTE, (quoted) => blanked(quoted.length))
-  )
-    .replaceAll(
-      new RegExp(CODE_SPAN, 'g'),
-      (span, fence: string) =>
-        `${fence}${blanked(span.length - 2 * fence.length)}${fence}`
-    )
-    .replaceAll(/(?<=(['/]))"(?=\1)/g, '_')
-    .replaceAll(/(?<=(["/]))'(?=\1)/g, '_')
-    .replaceAll(
-      QUOTED_SPAN,
-      (_span, quoted: string) => `"${blanked(quoted.length)}"`
-    )
-    .replaceAll(/“[^“”]*”/g, (span) => `“${blanked(span.length - 2)}”`)
-    .replaceAll(
-      SINGLE_QUOTED_SPAN,
-      (span) => `${span[0]}${blanked(span.length - 2)}${span.at(-1)}`
-    );
-
-/**
- * Everything `summary` asks to change: the text after the first `Fix:` that
- * opens a sentence, so a later one hides no earlier ask, else after the last
- * bare one. A quoted `Fix:` is no ask. Empty with none.
- */
-export const fixRequest = (summary: string): string => {
-  const flat = onOneLine(summary);
-  const unquoted = withoutQuoted(flat);
-  const marker =
-    FIX_OPENING.exec(unquoted) ?? [...unquoted.matchAll(BARE_FIX)].pop();
-
-  return marker === undefined ? '' : (
-      flat.slice(marker.index + marker[0].length)
-    );
-};
+export const CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
 
 /** `summary` on one line, split at its trailing `Fix:` sentence. */
 const splitFix = (

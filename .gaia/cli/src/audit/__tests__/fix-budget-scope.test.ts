@@ -296,6 +296,33 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
           'The line is cut at `run and stops. Fix: quote `run` in the fixer prompt.'
         ),
       ],
+      [
+        'after a possessive on a code span',
+        citing(
+          "`runFix`'s guard drops the file. Fix: correct the callers' list in the fixer prompt."
+        ),
+      ],
+      [
+        'after a stray single quote',
+        citing(
+          "The line is cut at 'run and stops. Fix: quote 'run' in the fixer prompt."
+        ),
+      ],
+      [
+        'after a stray single quote, before a plural possessive',
+        citing(
+          "The line is cut at 'run and stops. Fix: correct the callers' list in the fixer prompt."
+        ),
+      ],
+      ['with its extension', citing('Fix: correct the `fixer.md` prompt.')],
+      [
+        'after a `Fix` bold without its colon',
+        citing('It is stale. **Fix**: correct the fixer prompt.'),
+      ],
+      [
+        'after a bold `Fix:` that follows a dash',
+        citing('It is stale - **Fix:** correct the fixer prompt'),
+      ],
     ])('is in budget when named %s', async (_where, target) => {
       await expectCommitted(target, FIXER, world());
     });
@@ -307,6 +334,7 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
       ['src/aliases/path.ts', 'the path alias'],
       ['src/statuses/order.ts', 'the order status'],
       ['tools/probe-hooks/if-gate.sh', 'the if-gate probe hook'],
+      ['app/utils/http.server.ts', 'the `http.server` util'],
     ])('%s is in budget as "%s"', async (file, words) => {
       await expectCommitted(
         citing(`Fix: correct ${words}.`),
@@ -400,6 +428,18 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
         'Fix: match Release Workflow',
         RELEASE,
         {'wiki/concepts/Release Workflow.md': ''},
+      ],
+      [
+        "another file's whole name in PascalCase",
+        'Fix: correct the user service',
+        'app/services/user.ts',
+        {'app/lib/UserService.ts': '', 'app/services/user.ts': ''},
+      ],
+      [
+        'an earlier fix in a code span, beside a fenced backtick',
+        'A `` ` `` before `Broken. Fix: correct the fixer prompt.` is misread. Fix: delete it.',
+        FIXER,
+        {},
       ],
       ['a folder that is no plural', 'Fix: run audit twice', RUN, {}],
       [
