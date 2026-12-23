@@ -297,7 +297,7 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
     test.each([
       ['words outside the fix text', 'the fixer prompt is wrong', FIXER, {}],
       [
-        'words before the last `Fix:` sentence',
+        'words before the first `Fix:` sentence',
         '`{runFix: fake}` skips what the fixer prompt describes. Fix: call it.',
         FIXER,
         {},
