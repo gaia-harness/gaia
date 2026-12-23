@@ -7,8 +7,9 @@
 # .gaia/tests/lib/helpers/verify-harness-fixture.sh, whose stub checks log the
 # toplevel they ran from, so a passing case proves a check ran rather than a
 # label printed. The missing-tool probes live in verify-harness-tools.bats,
-# the merge-base comparison and push mode in verify-harness-baseline.bats, and
-# the run record in verify-harness-run-record.bats.
+# the merge-base comparison and push mode in verify-harness-baseline.bats, the
+# run record in verify-harness-run-record.bats, and the line-limit step in an
+# audit's round in verify-harness-line-limit.bats.
 #
 # VERIFY_HARNESS_SOURCE_DIRECTORY points the fixture at a scratch copy of the
 # runner and its helpers, which is how a mutant runs without touching the
@@ -171,15 +172,6 @@ STUB
   has '  reproduce: bash .gaia/tests/shell-lint.sh'
 }
 
-# real_fitness_cli: swap the stub for the committed CLI and give the fixture
-# what the line-limit rules read: the maintainer marker and a root CLAUDE.md.
-real_fitness_cli() {
-  cp "$REPO_ROOT/.gaia/cli/gaia" .gaia/cli/gaia
-  mkdir -p .claude/rules/maintainers
-  printf '# marker\n' >.claude/rules/maintainers/harness-triage-threshold.md
-  printf '# root\n' >CLAUDE.md
-}
-
 # bats test_tags=protected
 @test "the committed fitness CLI warns on a script grown past 400 lines and fails one grown by more than a quarter" {
   fixture --no-branch
@@ -202,59 +194,6 @@ real_fitness_cli() {
   [ "$status" -eq 1 ]
   has_line '^FAIL  line-limit \([0-9]+s\)$'
   has '.gaia/scripts/grown.sh:1 authoring.harness.growth: The file grew from 400 to 501 lines'
-}
-
-# The audit's fix gate: growth is measured from the pull request's base, as CI
-# does, and only the files the author had already pushed over are excused.
-# bats test_tags=protected
-@test "round mode fails a fix that pushes a file over the line limit and excuses the author's own breach" {
-  fixture --no-branch
-  real_fitness_cli
-  seq 1 260 >.gaia/scripts/grown.sh
-  seq 1 260 >.gaia/scripts/doubled.sh
-  vhf_commit "two short scripts on main"
-  vhf_branch
-  merge_base="$(vhf_git rev-parse HEAD)"
-  seq 1 399 >.gaia/scripts/grown.sh
-  seq 1 520 >.gaia/scripts/doubled.sh
-  seq 1 398 >.gaia/scripts/added.sh
-  vhf_commit "the pull request grows both and adds a third"
-  audited_head="$(vhf_git rev-parse HEAD)"
-
-  begin_case "a fix that leaves every file on its side of the limit passes"
-  seq 1 400 >.gaia/scripts/grown.sh
-  seq 1 525 >.gaia/scripts/doubled.sh
-  run env GAIA_VERIFY_LINE_LIMIT_BASE="$merge_base" GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD="$audited_head" \
-    bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
-  [ "$status" -eq 0 ]
-  has_line '^PRE-EXISTING  line-limit: also fails on audited head [0-9a-f]+ \([0-9]+s\)$'
-  [ "$(block_after 'PRE-EXISTING  line-limit' | sed -n 1p)" = "  .gaia/scripts/doubled.sh" ]
-
-  begin_case "a fix that takes a grown file and a new one past the limit fails on those two alone"
-  seq 1 404 >.gaia/scripts/grown.sh
-  seq 1 401 >.gaia/scripts/added.sh
-  run env GAIA_VERIFY_LINE_LIMIT_BASE="$merge_base" GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD="$audited_head" \
-    bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
-  [ "$status" -eq 1 ]
-  [ "$(block_after 'FAIL  line-limit' | sed -n 1,2p)" = "$(printf '  .gaia/scripts/added.sh\n  .gaia/scripts/grown.sh')" ]
-
-  begin_case "a file that only warned at the audited head is not excused once the fix makes it fail"
-  vhf_git checkout -q -- .gaia/scripts
-  vhf_git rm -q .gaia/scripts/doubled.sh
-  seq 1 400 >.gaia/scripts/grown.sh
-  vhf_commit "a base with a script at the limit"
-  warned_base="$(vhf_git rev-parse HEAD)"
-  seq 1 450 >.gaia/scripts/grown.sh
-  # A real error beside the warning: a passing audited head is never read.
-  seq 1 401 >.gaia/scripts/breach.sh
-  vhf_commit "the author warns on one script and breaches with another"
-  warned_head="$(vhf_git rev-parse HEAD)"
-  seq 1 501 >.gaia/scripts/grown.sh
-  run env GAIA_VERIFY_LINE_LIMIT_BASE="$warned_base" GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD="$warned_head" \
-    bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
-  [ "$status" -eq 1 ]
-  [ "$(block_after 'PRE-EXISTING  line-limit' | sed -n 1p)" = "  .gaia/scripts/breach.sh" ]
-  [ "$(block_after 'FAIL  line-limit' | sed -n 1p)" = "  .gaia/scripts/grown.sh" ]
 }
 
 # One fixture for both refusals: the dirty file is restored before HEAD is
@@ -328,7 +267,7 @@ real_fitness_cli() {
   local own_suite own_suites
   own_suites=("$BATS_TEST_DIRNAME/verify-harness.bats" "$BATS_TEST_DIRNAME/verify-harness-tools.bats"
     "$BATS_TEST_DIRNAME/verify-harness-baseline.bats" "$BATS_TEST_DIRNAME/verify-harness-run-record.bats"
-    "$BATS_TEST_DIRNAME/verify-harness-exit-line.bats")
+    "$BATS_TEST_DIRNAME/verify-harness-exit-line.bats" "$BATS_TEST_DIRNAME/verify-harness-line-limit.bats")
   # shellcheck source=/dev/null
   . "$REPO_ROOT/.gaia/tests/helpers/bats-mark-patterns.sh"
   for own_suite in "${own_suites[@]}"; do

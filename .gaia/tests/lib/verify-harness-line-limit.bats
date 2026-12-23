@@ -1,0 +1,111 @@
+#!/usr/bin/env bats
+#
+# Tests for the line-limit step of .gaia/tests/verify-harness.sh in an audit's
+# round, which names the pull request's base and the head the audit started on,
+# and for a lint that cannot run. Fixtures come from
+# .gaia/tests/lib/helpers/verify-harness-fixture.sh.
+#
+# Run: .gaia/scripts/bats5.sh .gaia/tests/lib/verify-harness-line-limit.bats < /dev/null
+# Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
+
+bats_require_minimum_version 1.5.0
+
+setup() {
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.gaia/tests/lib/helpers/verify-harness-fixture.sh"
+}
+
+# run_audit_round <base> <audited head>: round mode as the audit's fix gate runs it.
+run_audit_round() {
+  GAIA_VERIFY_LINE_LIMIT_BASE="$1" GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD="$2" run_runner round
+}
+
+# bats test_tags=protected
+@test "a line-limit lint that stops before it prints any findings fails the check" {
+  fixture
+  printf '#!/usr/bin/env bash\necho could_not_run >&2\nexit 3\n' >.gaia/cli/gaia
+  run_runner round
+  [ "$status" -eq 1 ]
+  has_line '^FAIL  line-limit \([0-9]+s\)$'
+  has '  could_not_run'
+}
+
+# The audit's fix gate: growth is measured from the pull request's base, as CI
+# does, and only the files the author had already pushed over are excused.
+# bats test_tags=protected
+@test "round mode fails a fix that pushes a file over the line limit and excuses the author's own breach" {
+  fixture --no-branch
+  real_fitness_cli
+  seq 1 260 >.gaia/scripts/grown.ts
+  seq 1 260 >.gaia/scripts/doubled.ts
+  vhf_commit "two short files on main"
+  vhf_branch
+  merge_base="$(vhf_git rev-parse HEAD)"
+  seq 1 399 >.gaia/scripts/grown.ts
+  seq 1 520 >.gaia/scripts/doubled.ts
+  seq 1 398 >.gaia/scripts/added.ts
+  vhf_commit "the pull request grows both and adds a third"
+  audited_head="$(vhf_git rev-parse HEAD)"
+
+  begin_case "a fix that leaves every file on its side of the limit passes"
+  seq 1 400 >.gaia/scripts/grown.ts
+  seq 1 525 >.gaia/scripts/doubled.ts
+  run_audit_round "$merge_base" "$audited_head"
+  [ "$status" -eq 0 ]
+  has_line '^PRE-EXISTING  line-limit: also fails on audited head [0-9a-f]+ \([0-9]+s\)$'
+  [ "$(block_after 'PRE-EXISTING  line-limit' | sed -n 1p)" = "  .gaia/scripts/doubled.ts" ]
+
+  begin_case "a fix that takes a grown file and a new one past the limit fails on those two alone"
+  seq 1 404 >.gaia/scripts/grown.ts
+  seq 1 401 >.gaia/scripts/added.ts
+  run_audit_round "$merge_base" "$audited_head"
+  [ "$status" -eq 1 ]
+  [ "$(block_after 'FAIL  line-limit' | sed -n 1,2p)" = "$(printf '  .gaia/scripts/added.ts\n  .gaia/scripts/grown.ts')" ]
+
+  begin_case "a file that only warned at the audited head is not excused once the fix makes it fail"
+  vhf_git checkout -q -- .gaia/scripts
+  vhf_git rm -q .gaia/scripts/doubled.ts
+  seq 1 400 >.gaia/scripts/grown.ts
+  vhf_commit "a base with a file at the limit"
+  warned_base="$(vhf_git rev-parse HEAD)"
+  seq 1 450 >.gaia/scripts/grown.ts
+  # A real error beside the warning: a passing audited head is never read.
+  seq 1 401 >.gaia/scripts/breach.ts
+  vhf_commit "the author warns on one file and breaches with another"
+  warned_head="$(vhf_git rev-parse HEAD)"
+  seq 1 501 >.gaia/scripts/grown.ts
+  run_audit_round "$warned_base" "$warned_head"
+  [ "$status" -eq 1 ]
+  [ "$(block_after 'PRE-EXISTING  line-limit' | sed -n 1p)" = "  .gaia/scripts/breach.ts" ]
+  [ "$(block_after 'FAIL  line-limit' | sed -n 1p)" = "  .gaia/scripts/grown.ts" ]
+}
+
+# bats test_tags=protected
+@test "round mode measures a file that is not TypeScript from the audited head" {
+  fixture --no-branch
+  real_fitness_cli
+  seq 1 260 >.gaia/scripts/grown.sh
+  vhf_commit "a short script on main"
+  vhf_branch
+  merge_base="$(vhf_git rev-parse HEAD)"
+  seq 1 399 >.gaia/scripts/grown.sh
+  seq 1 399 >.gaia/scripts/grown.ts
+  vhf_commit "the pull request grows a script and adds a module"
+  audited_head="$(vhf_git rev-parse HEAD)"
+
+  begin_case "growth that is past a quarter from the base alone passes"
+  seq 1 404 >.gaia/scripts/grown.sh
+  run_audit_round "$merge_base" "$audited_head"
+  [ "$status" -eq 0 ]
+  every_label_is PASS line-limit
+
+  begin_case "growth past a quarter from the audited head fails, beside a TypeScript file measured from the base"
+  seq 1 520 >.gaia/scripts/grown.sh
+  seq 1 404 >.gaia/scripts/grown.ts
+  run_audit_round "$merge_base" "$audited_head"
+  [ "$status" -eq 1 ]
+  has '  .gaia/scripts/grown.ts:1 authoring.harness.new-file: '
+  has '  .gaia/scripts/grown.sh:1 authoring.harness.growth: The file grew from 399 to 520 lines'
+  has " --base $merge_base  # for a file that is not TypeScript: --base $audited_head"
+}

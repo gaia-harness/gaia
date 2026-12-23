@@ -9,7 +9,8 @@ import {fixTreeChecks} from './fix-guards.js';
 import {repairWriterFile} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
 import {declaredPaths} from './fix-session.js';
-import {overLimitFiles, splitOverLimit} from './fix-split.js';
+import {filesToSplit} from './fix-split-files.js';
+import {checkSplitKept, splitOverLimit} from './fix-split.js';
 import {MANIFEST_STEP_NAME, releaseManifestStep} from './gate-manifest.js';
 import {runFixGate} from './gate.js';
 
@@ -20,9 +21,11 @@ import {runFixGate} from './gate.js';
 // step's repair may add or delete one too, so each earns the manifest one more.
 // A line-limit split is not counted either: file length alone never drops a
 // fix while the split is untried, unless the file is release-excluded by its
-// own line, which is never split. A split earns no repair after it: any later
-// failure but the release manifest's drops the fix, since a repair could rewrite
-// a new file, which the scope budget skips and the pure-move check never rereads.
+// own line, or `filesToSplit` leaves the step an ordinary one. A split earns no
+// repair after it: any later failure but the release manifest's drops the fix,
+// since a repair could rewrite a new file, which the scope budget skips and the
+// pure-move check never rereads. `checkSplitKept` holds the manifest's own
+// repair to that.
 export const MAX_GATE_REPAIRS = 2;
 
 const isRepairSpent = (
@@ -64,12 +67,12 @@ const repairStep = async (
 /**
  * The fix tier after the fix, each failing step repaired once and two in all
  * across the fix's gate and its rerun after a drop, then the tree checks. A
- * file over the harness line limit is split by the fixer, outside that count
- * (`splitOverLimit`), and after a split any failing step but the release
- * manifest's abandons the fix. The release manifest step is repaired by the
- * fixer, also outside that count: once in each of those gates, once more after
- * each other step's repair or split, and never twice in a row within one. `pass`
- * keeps the rerun's logs apart from the first gate's.
+ * file the fix took over the harness line limit is split by the fixer, outside
+ * that count (`splitOverLimit`), and after a split any failing step but the
+ * release manifest's abandons the fix. The release manifest step is repaired by
+ * the fixer, also outside that count: once in each of those gates, once more
+ * after each other step's repair or split, and never twice in a row within one.
+ * `pass` keeps the rerun's logs apart from the first gate's.
  */
 export const gateWithRepairs = async (
   session: FixSession,
@@ -91,7 +94,7 @@ export const gateWithRepairs = async (
     const log = session.context.effects.readFile(logFile) ?? '';
     // A security writer's test included: its writer may edit no other file, so
     // only the fixer can split it.
-    const overLimit = overLimitFiles(failedStep, log);
+    const overLimit = filesToSplit(session, failedStep, log);
 
     if (overLimit.length > 0) {
       // eslint-disable-next-line no-await-in-loop -- the tier reruns on the split just made
@@ -116,6 +119,7 @@ export const gateWithRepairs = async (
       repaired.add(failedStep);
       // eslint-disable-next-line no-await-in-loop -- a repair waits on the gate run before it
       await repairStep(session, {failedStep, log, logFile});
+      checkSplitKept(session);
     }
 
     isManifestRepaired = failedStep === MANIFEST_STEP_NAME;

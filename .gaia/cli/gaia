@@ -36522,21 +36522,17 @@ var repairWriterFile = async (session, file2, gate) => {
   addTestNote(session, "A security test repair was refused and reverted.");
 };
 
-// src/audit/fix-split.ts
-import path58 from "node:path";
-
 // src/audit/fix-split-lines.ts
 import path57 from "node:path";
-var SCRIPT_FILE = /\.(?:[cm]?js|ts)$/;
+var TYPESCRIPT_FILE = /\.tsx?$/;
+var MODULE_EXTENSION = /\.[jt]sx?$/;
+var isTypeScript = (file2) => TYPESCRIPT_FILE.test(file2);
 var IMPORT_STATEMENT = /^import\s(?:[^'";]*\sfrom\s)?\s*['"][^'"\n]+['"][^;\n]*(?:;[\t ]*)?$/gm;
 var EXPORT_FROM = /^export\s[^'"=;()]*\sfrom\s+['"][^'"\n]+['"];?[\t ]*$/gm;
 var EXPORT_LIST2 = /^export\s+(?:type\s+)?\{[^}]*\};?[\t ]*$/gm;
 var MODULE_SPECIFIER = /['"]([^'"\n]+)['"]/;
-var SOURCE_LINE2 = /^\s*(?:source|\.|load)\s[^&;`|]+(?:\|\|\s*(?:exit|return)(?:\s+\d+)?\s*)?$/;
 var COMMENT_MARK = "\0";
 var PARTIAL_COMMENT_MARK = "";
-var HASH_COMMENT = /^\s*#/;
-var isScript = (file2) => SCRIPT_FILE.test(file2);
 var CODE_TOKEN = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:\\.|[^'\\\n])*'?|"(?:\\.|[^"\\\n])*"?|\/(?:\\.|\[(?:\\.|[^\\\]\n])*\]|[^\n/[\\])+\/|[{}`]/g;
 var TEMPLATE_TOKEN = /\\[\s\S]|\$\{|`/g;
 var BEFORE_EXPRESSION = "\n!%&(*+,-:;<=>?[^{|}~";
@@ -36586,7 +36582,7 @@ var blankSpans = (text, spans) => spans.reduceRight(
   (rest, [start, end]) => rest.slice(0, start) + rest.slice(start, end).replaceAll(/[^\n]/g, " ") + rest.slice(end),
   text
 );
-var withoutWiring = (file2, text) => isScript(file2) ? [IMPORT_STATEMENT, EXPORT_FROM, EXPORT_LIST2].reduce((rest, pattern2) => {
+var withoutWiring = (text) => [IMPORT_STATEMENT, EXPORT_FROM, EXPORT_LIST2].reduce((rest, pattern2) => {
   const { comments, templates } = scanSpans(rest);
   return rest.replaceAll(pattern2, (statement, offset) => {
     const statementEnd = offset + statement.length;
@@ -36595,18 +36591,16 @@ var withoutWiring = (file2, text) => isScript(file2) ? [IMPORT_STATEMENT, EXPORT
     );
     return isKept ? statement : "";
   });
-}, text) : text;
-var modulesOf = (file2, text = "") => {
-  if (!isScript(file2)) return [];
+}, text);
+var modulesOf = (text = "") => {
   const { comments, templates } = scanSpans(text);
   return [IMPORT_STATEMENT, EXPORT_FROM].flatMap((pattern2) => [...text.matchAll(pattern2)]).filter(
     ({ index }) => !isInside(templates, index) && !isInside(comments, index)
   ).flatMap(([statement]) => MODULE_SPECIFIER.exec(statement)?.[1] ?? []);
 };
-var codeLines2 = (file2, text = "") => {
-  const rest = withoutWiring(file2, text);
+var codeLines2 = (text = "") => {
+  const rest = withoutWiring(text);
   const lines2 = rest.split("\n");
-  if (!isScript(file2)) return lines2.filter((line) => line.trim() !== "");
   const { comments, templates } = scanSpans(rest);
   const code = blankSpans(rest, comments).split("\n");
   let offset = 0;
@@ -36620,51 +36614,8 @@ var codeLines2 = (file2, text = "") => {
   });
 };
 var shownLine = (line) => line.startsWith(COMMENT_MARK) || line.startsWith(PARTIAL_COMMENT_MARK) ? line.slice(1) : line;
-var moduleStem = (file2) => file2.replace(SCRIPT_FILE, "");
-var TYPESCRIPT_FILE = /\.[cm]?ts$/;
-var isSourceOf = (line, target) => {
-  if (!SOURCE_LINE2.test(line)) return false;
-  const name = path57.posix.basename(target);
-  const bare = line.trimStart().startsWith("load") ? name.replace(/\.bash$/, "") : name;
-  return line.split(/[\s"'/]+/).some((word) => word === name || word === bare);
-};
-var loads = ({ after = "", file: file2 }, target) => isScript(file2) ? modulesOf(file2, after).some(
-  (module) => moduleStem(path57.posix.join(path57.posix.dirname(file2), module)) === moduleStem(target)
-) : after.split("\n").some((line) => isSourceOf(line, target));
-var unloadedFile = (created, shrunk) => {
-  const reached = [...shrunk];
-  for (const referrer of reached) {
-    reached.push(
-      ...created.filter(
-        (home) => !reached.includes(home) && loads(referrer, home.file)
-      )
-    );
-  }
-  return created.find(
-    (home) => !TYPESCRIPT_FILE.test(home.file) && !reached.includes(home)
-  )?.file;
-};
-var FUNCTION_DEFINITION = /^\s*(?:function\s+(?<keyword>[\w:-]+)|(?<plain>[\w:-]+)\s*\(\s*\))/;
-var earlyCall = (created, shrunk) => {
-  const shellLines = ({ after = "", file: file2 }) => isScript(file2) ? [] : after.split("\n");
-  const names = created.flatMap(shellLines).flatMap((line) => {
-    const groups = FUNCTION_DEFINITION.exec(line)?.groups;
-    return groups?.keyword ?? groups?.plain ?? [];
-  });
-  return shrunk.map(shellLines).flatMap((lines2) => {
-    const lastSource = lines2.findLastIndex(
-      (line) => created.some((home) => isSourceOf(line, home.file))
-    );
-    const above = lines2.slice(0, Math.max(lastSource, 0)).filter((line) => !HASH_COMMENT.test(line));
-    return names.filter((name) => {
-      const call = new RegExp(
-        String.raw`(?:^|[;&|(!{]|\b(?:if|then|else|do|while|until)\s)\s*${name}(?=$|[\s;&|)<>])`
-      );
-      return above.some((line) => call.test(line));
-    });
-  })[0];
-};
-var isAddable = (file2, line) => isScript(file2) ? line.startsWith(COMMENT_MARK) : HASH_COMMENT.test(line) || SOURCE_LINE2.test(line);
+var moduleStem = (file2) => file2.replace(MODULE_EXTENSION, "");
+var isAddable = (line) => line.startsWith(COMMENT_MARK);
 var splitProblem = (changes, overLimit) => {
   const created = changes.filter(({ before }) => before === void 0);
   const shrunk = changes.filter(({ before }) => before !== void 0);
@@ -36675,13 +36626,17 @@ var splitProblem = (changes, overLimit) => {
     return `the split changed ${stranger.file}, which is not over the limit, or deleted it`;
   }
   if (created.length === 0) return "no new file was made";
+  const untyped = changes.find(({ file: file2 }) => !isTypeScript(file2));
+  if (untyped !== void 0) {
+    return `the split changed ${untyped.file}, which is not TypeScript`;
+  }
   const shrunkLines = shrunk.map(({ after, before, file: file2 }) => ({
-    after: codeLines2(file2, after),
-    before: codeLines2(file2, before),
+    after: codeLines2(after),
+    before: codeLines2(before),
     file: file2
   }));
   const createdLines = created.map(({ after, file: file2 }) => ({
-    after: codeLines2(file2, after),
+    after: codeLines2(after),
     file: file2
   }));
   const lost = shrunkLines.flatMap(
@@ -36693,53 +36648,45 @@ var splitProblem = (changes, overLimit) => {
     return `a line was lost or changed: ${shownLine(unmoved)}`;
   }
   const [dropped] = shrunk.flatMap(({ after, before, file: file2 }) => {
-    const own2 = modulesOf(file2, after);
+    const own2 = modulesOf(after);
     const imported = new Set(
       own2.map(
         (module) => moduleStem(path57.posix.join(path57.posix.dirname(file2), module))
       )
     );
-    const lostHere = linesLeft(codeLines2(file2, before), codeLines2(file2, after));
+    const lostHere = linesLeft(codeLines2(before), codeLines2(after));
     const lostElsewhere = new Set(linesLeft(lost, lostHere));
     const onlyLostHere = new Set(
       lostHere.filter((line) => !lostElsewhere.has(line))
     );
     const homes = created.filter(
-      (home) => imported.has(moduleStem(home.file)) || codeLines2(home.file, home.after).some((line) => onlyLostHere.has(line))
+      (home) => imported.has(moduleStem(home.file)) || codeLines2(home.after).some((line) => onlyLostHere.has(line))
     );
     const kept = /* @__PURE__ */ new Set([
       ...own2,
-      ...homes.flatMap((home) => modulesOf(home.file, home.after))
+      ...homes.flatMap((home) => modulesOf(home.after))
     ]);
-    return modulesOf(file2, before).filter((module) => !kept.has(module));
+    return modulesOf(before).filter((module) => !kept.has(module));
   });
   if (dropped !== void 0) return `an import was lost: ${dropped}`;
   let moved = lost;
   for (const { after, file: file2 } of createdLines) {
-    const added = linesLeft(after, moved).find(
-      (line) => !isAddable(file2, line)
-    );
+    const added = linesLeft(after, moved).find((line) => !isAddable(line));
     if (added !== void 0) {
       return `${file2} gained a line: ${shownLine(added)}`;
     }
     moved = linesLeft(moved, after);
   }
   for (const { after, before, file: file2 } of shrunkLines) {
-    const added = linesLeft(after, before).find(
-      (line) => !isAddable(file2, line)
-    );
+    const added = linesLeft(after, before).find((line) => !isAddable(line));
     if (added !== void 0) {
       return `${file2} gained a line: ${shownLine(added)}`;
     }
   }
-  const unloaded = unloadedFile(created, shrunk);
-  if (unloaded !== void 0) return `${unloaded} is never sourced or imported`;
-  const early = earlyCall(created, shrunk);
-  return early === void 0 ? void 0 : `${early} is called above the source line of its new file`;
+  return void 0;
 };
 
-// src/audit/fix-split.ts
-var LINE_LIMIT_STEP_NAME = "line-limit";
+// src/audit/fix-split-files.ts
 var FAILED_CHECK = /^FAIL {2}line-limit \(/;
 var OFFENDING_FILE = /^ {2}([^\s/:]*\/[^\s:]+)(?::\d+ authoring\.harness\..*)?$/;
 var overLimitFiles = (failedStep, log) => {
@@ -36753,7 +36700,20 @@ var overLimitFiles = (failedStep, log) => {
   const end = block3.findIndex((line) => !line.startsWith("  "));
   return block3.slice(0, end === -1 ? block3.length : end).flatMap((line) => OFFENDING_FILE.exec(line)?.[1] ?? []);
 };
-var BUILT_IN_SPLIT_NOTE = ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, except that a declaration may gain `export`, add only imports, export lists, re-exports, source lines and comments, source or import each new shell or JavaScript file by name before anything uses it, and leave each new file at 400 lines or fewer; the file you split may stop at 400 lines or, when it existed at the merge base, at 25% over its size there, whichever is larger. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
+var filesToSplit = ({ context }, failedStep, log) => {
+  const files = overLimitFiles(failedStep, log);
+  if (files.length === 0) return [];
+  const changed2 = /* @__PURE__ */ new Set([
+    ...trackedChanges(context),
+    ...untrackedPaths(context)
+  ]);
+  return files.every((file2) => isTypeScript(file2) && changed2.has(file2)) ? files : [];
+};
+
+// src/audit/fix-split.ts
+import path58 from "node:path";
+var LINE_LIMIT_STEP_NAME = "line-limit";
+var BUILT_IN_SPLIT_NOTE = ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, except that a declaration may gain `export`, add only imports, export lists, re-exports and comments, make only TypeScript files, and leave each new file at 400 lines or fewer; the file you split may stop at 400 lines or, when it existed at the merge base, at 25% over its size there, whichever is larger. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
 var splitNote = ({ effects, machineryRoot }) => {
   const prompt = path58.join(
     machineryRoot,
@@ -36866,9 +36826,10 @@ var checkedSplit = (session, files, { after, before }) => {
   return created.map(({ file: file2 }) => file2);
 };
 var splitOverLimit = async (session, files, logFile) => {
-  session.split ??= { created: /* @__PURE__ */ new Set(), tried: /* @__PURE__ */ new Set() };
-  const { created, tried } = session.split;
-  const again = files.find((file2) => tried.has(file2) || created.has(file2));
+  const earlier = session.split;
+  const again = files.find(
+    (file2) => earlier !== void 0 && (earlier.tried.has(file2) || earlier.created.has(file2))
+  );
   if (again !== void 0) {
     throw failedSplit(
       `${again} is over it after a split`,
@@ -36884,7 +36845,6 @@ var splitOverLimit = async (session, files, logFile) => {
       "its split needs a release exclude line the fixer may not add"
     );
   }
-  for (const file2 of files) tried.add(file2);
   const before = workingTreeId(session, `split-${session.attempts}-before`);
   try {
     await repairByFixer(session, {
@@ -36902,12 +36862,37 @@ var splitOverLimit = async (session, files, logFile) => {
   const after = workingTreeId(session, `split-${session.attempts}-after`);
   const made = checkedSplit(session, files, { after, before });
   await checkTestsKept(session, before);
-  for (const file2 of made) created.add(file2);
+  session.split = {
+    created: /* @__PURE__ */ new Set([...earlier?.created ?? [], ...made]),
+    tree: after,
+    tried: /* @__PURE__ */ new Set([...earlier?.tried ?? [], ...files])
+  };
   logEvent(session.context, {
     created: made.map((file2) => path58.basename(file2)).join(", "),
     kind: "fix-split",
     round: session.round
   });
+};
+var checkSplitKept = (session) => {
+  const { attempts, context, split } = session;
+  if (split === void 0) return;
+  const { created, tree, tried } = split;
+  const now = workingTreeId(session, `split-${attempts}-kept`);
+  const listed = listTreeChanges(context, tree, now);
+  if ("error" in listed) {
+    throw failedSplit(
+      `git could not list the changes since the split: ${listed.error}`,
+      "git could not list what changed after its split"
+    );
+  }
+  const kept = [...created, ...tried];
+  const changed2 = listed.paths.find((file2) => kept.includes(file2));
+  if (changed2 !== void 0) {
+    throw failedSplit(
+      `${changed2} changed after its split was checked`,
+      "its split was changed after the check that it only moved code"
+    );
+  }
 };
 
 // src/audit/fix-gate-repairs.ts
@@ -36941,7 +36926,7 @@ var gateWithRepairs = async (session, pass = "") => {
   while (!gate.isPassing) {
     const { failedStep = "unknown", logFile } = gate;
     const log = session.context.effects.readFile(logFile) ?? "";
-    const overLimit = overLimitFiles(failedStep, log);
+    const overLimit = filesToSplit(session, failedStep, log);
     if (overLimit.length > 0) {
       await splitOverLimit(session, overLimit, logFile);
     } else {
@@ -36957,6 +36942,7 @@ var gateWithRepairs = async (session, pass = "") => {
       }
       repaired.add(failedStep);
       await repairStep(session, { failedStep, log, logFile });
+      checkSplitKept(session);
     }
     isManifestRepaired = failedStep === MANIFEST_STEP_NAME;
     runs += 1;
@@ -53018,7 +53004,7 @@ var PREVIEW_FILE_NAMES = [
   "preview.mts",
   "preview.mjs"
 ];
-var SCRIPT_FILE2 = /\.[cm]?[jt]sx?$/u;
+var SCRIPT_FILE = /\.[cm]?[jt]sx?$/u;
 var FALLBACK_STORY_GLOB = "app/**/*.stories.{ts,tsx}";
 var listPackageFiles = (packageDir) => execGaiaGitRaw(
   [
@@ -53082,7 +53068,7 @@ var inventoryStoryFiles = (ts, packageDir) => {
     fallbackReason: literal2.ok ? void 0 : literal2.reason,
     // Docs pages (.mdx) match the same globs but are not story modules.
     storyFiles: files.filter(
-      (file2) => SCRIPT_FILE2.test(file2) && matchPositive(file2) && !(matchNegative?.(file2) ?? false)
+      (file2) => SCRIPT_FILE.test(file2) && matchPositive(file2) && !(matchNegative?.(file2) ?? false)
     )
   };
 };

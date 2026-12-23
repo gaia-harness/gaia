@@ -72,8 +72,8 @@ export type FixSession = {
   scratch: string;
   /** The security writer's test files still in the tree. */
   securityPaths: string[];
-  /** The line-limit splits so far: the files they made, and the over-limit files each was tried on. */
-  split?: {created: Set<string>; tried: Set<string>};
+  /** The line-limit splits so far: the files they made, the over-limit files each was tried on, and the tree the last one left. */
+  split?: {created: Set<string>; tree: string; tried: Set<string>};
   verifierScript: string;
   /** Per written test file: its writer and the tree before it ran. */
   writers: Map<string, {sibling: string; snapshot: string; writer: Writer}>;

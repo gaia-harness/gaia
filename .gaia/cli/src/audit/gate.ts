@@ -183,8 +183,10 @@ const tierSteps = (
 
   if (tier === 'final') return isAffecting ? finalTierSteps : [];
 
-  // The round measures line growth from the pull request's base, as CI does, and
-  // excuses a file that already failed at the head the audit started on.
+  // The round measures a TypeScript file's growth from the pull request's base,
+  // as CI does, and excuses one that already failed at the head the audit
+  // started on. It measures every other file from that head, so a fix that takes
+  // one past the limit from the base alone passes here and fails in CI.
   const harnessSteps = maintainerFixTierSteps.map((step) => ({
     ...step,
     env: {

@@ -278,6 +278,15 @@ run_runner() {
   run bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" "$@"
 }
 
+# real_fitness_cli: swap the stub for the committed CLI and give the fixture
+# what the line-limit rules read: the maintainer marker and a root CLAUDE.md.
+real_fitness_cli() {
+  cp "$REPO_ROOT/.gaia/cli/gaia" .gaia/cli/gaia
+  mkdir -p .claude/rules/maintainers
+  printf '# marker\n' >.claude/rules/maintainers/harness-triage-threshold.md
+  printf '# root\n' >CLAUDE.md
+}
+
 # has / lacks <text>, has_line <regex>: assertions on $output that print the
 # output when they fail.
 has() {

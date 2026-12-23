@@ -14,7 +14,7 @@ export const FILE = 'app/a.ts';
 export const PARTS = 'app/a-parts.ts';
 
 // Sorts before `PARTS`, so git lists it first of the two.
-export const MORE_PARTS = 'app/a-more.ts';
+const MORE_PARTS = 'app/a-more.ts';
 
 export const constants = (from: number, to: number): string =>
   Array.from(
@@ -42,18 +42,11 @@ export const SECURITY_PARTS = 'app/a.test-parts.ts';
 
 export const SCRIPT = 'app/a.sh';
 
-export const SCRIPT_PARTS = 'app/a-parts.sh';
-
 // The runner's report on each file over the limit, in its own output shape.
 export const lineLimitRound = (root: string): ProcessResult => {
-  const over = [
-    FILE,
-    PARTS,
-    SECURITY_TEST,
-    SECURITY_PARTS,
-    SCRIPT,
-    SCRIPT_PARTS,
-  ].filter((file) => lineCountOf(root, file) > 400);
+  const over = [FILE, PARTS, SECURITY_TEST, SECURITY_PARTS, SCRIPT].filter(
+    (file) => lineCountOf(root, file) > 400
+  );
 
   return over.length === 0 ?
       ok('PASS  line-limit (0s)\n')
@@ -84,7 +77,7 @@ export const edits =
     for (const [file, text] of Object.entries(files)) write(root, file, text);
     writeResult(
       spec.prompt,
-      [FILE, PARTS, MORE_PARTS, SCRIPT, SCRIPT_PARTS].filter(
+      [FILE, PARTS, MORE_PARTS, SCRIPT].filter(
         (file) => lineCountOf(root, file) > 0
       ),
       {splitBlocked}
@@ -101,24 +94,18 @@ export const SPLIT = {
 };
 
 // The same move into two new files.
-export const SPLIT_IN_TWO = {
+const SPLIT_IN_TWO = {
   [FILE]: `import {value0} from './a-parts.js';\nimport {value50} from './a-more.js';\n${constants(100, 404)}`,
   [MORE_PARTS]: `${constants(50, 100)}export {value50};\n`,
   [PARTS]: `${constants(0, 50)}export {value0};\n`,
 };
 
 /** A split the driver drops, and the reason the finding keeps. */
-type DroppedSplit = {
-  isAttended?: boolean;
-  isProtectedSetUnread?: boolean;
+type DroppedSplit = RoundAnswers & {
   name: string;
-  protectedPaths?: readonly string[];
   reason: string;
-  releaseExclude?: string;
   split: Record<string, string>;
   splitBlocked?: string;
-  unofferedPaths?: readonly string[];
-  verifierErrors?: NonNullable<RoundAnswers['verifierErrors']>;
 };
 
 export const DROPPED_SPLITS: DroppedSplit[] = [

@@ -16,7 +16,6 @@ import type {FixSession} from './fix-session.js';
 import {listTreeChanges, readJson, workingTreeId} from './fix-session.js';
 import type {SplitChange} from './fix-split-lines.js';
 import {splitProblem} from './fix-split-lines.js';
-import {maintainerFixTierSteps} from './gate.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {isRecord, showAt, stringOrEmpty} from './step-helpers.js';
@@ -24,42 +23,10 @@ import {isRecord, showAt, stringOrEmpty} from './step-helpers.js';
 /** The step name a line-limit failure is sent to the fixer under (`.gaia/audit/prompts/maintainer-fixer-line-limit.md`). */
 const LINE_LIMIT_STEP_NAME = 'line-limit';
 
-const FAILED_CHECK = /^FAIL {2}line-limit \(/;
-
-// An offending file under the FAIL line: with its position and rule, or alone
-// when another file's failure was excused. The other lines there hold spaces.
-const OFFENDING_FILE =
-  /^ {2}([^\s/:]*\/[^\s:]+)(?::\d+ authoring\.harness\..*)?$/;
-
-/**
- * The files the harness round's `log` names as failing its line-limit check;
- * empty when that check passed or another step failed.
- */
-export const overLimitFiles = (
-  failedStep: string,
-  log: string
-): readonly string[] => {
-  if (!maintainerFixTierSteps.some((step) => step.name === failedStep)) {
-    return [];
-  }
-
-  const lines = log.split('\n');
-  const start = lines.findIndex((line) => FAILED_CHECK.test(line));
-
-  if (start === -1) return [];
-
-  const block = lines.slice(start + 1);
-  const end = block.findIndex((line) => !line.startsWith('  '));
-
-  return block
-    .slice(0, end === -1 ? block.length : end)
-    .flatMap((line) => OFFENDING_FILE.exec(line)?.[1] ?? []);
-};
-
 // The machinery comes from the merge base, and a branch cut before the split
 // prompt shipped has none: its split request carries this shorter built-in one.
 const BUILT_IN_SPLIT_NOTE =
-  ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, except that a declaration may gain `export`, add only imports, export lists, re-exports, source lines and comments, source or import each new shell or JavaScript file by name before anything uses it, and leave each new file at 400 lines or fewer; the file you split may stop at 400 lines or, when it existed at the merge base, at 25% over its size there, whichever is larger. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
+  ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, except that a declaration may gain `export`, add only imports, export lists, re-exports and comments, make only TypeScript files, and leave each new file at 400 lines or fewer; the file you split may stop at 400 lines or, when it existed at the merge base, at 25% over its size there, whichever is larger. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
 
 const splitNote = ({effects, machineryRoot}: FlowContext): string => {
   const prompt = path.join(
@@ -284,10 +251,12 @@ export const splitOverLimit = async (
   files: readonly string[],
   logFile: string
 ): Promise<void> => {
-  session.split ??= {created: new Set(), tried: new Set()};
-
-  const {created, tried} = session.split;
-  const again = files.find((file) => tried.has(file) || created.has(file));
+  const earlier = session.split;
+  const again = files.find(
+    (file) =>
+      earlier !== undefined &&
+      (earlier.tried.has(file) || earlier.created.has(file))
+  );
 
   if (again !== undefined) {
     throw failedSplit(
@@ -306,8 +275,6 @@ export const splitOverLimit = async (
       'its split needs a release exclude line the fixer may not add'
     );
   }
-
-  for (const file of files) tried.add(file);
 
   const before = workingTreeId(session, `split-${session.attempts}-before`);
 
@@ -333,11 +300,47 @@ export const splitOverLimit = async (
 
   await checkTestsKept(session, before);
 
-  for (const file of made) created.add(file);
+  session.split = {
+    created: new Set([...(earlier?.created ?? []), ...made]),
+    tree: after,
+    tried: new Set([...(earlier?.tried ?? []), ...files]),
+  };
 
   logEvent(session.context, {
     created: made.map((file) => path.basename(file)).join(', '),
     kind: 'fix-split',
     round: session.round,
   });
+};
+
+/**
+ * Abandons the fix when a file any split changed or made differs from the tree
+ * the last split left: a repair made since could rewrite it, the pure-move
+ * check does not run again, and the scope budget skips the new files.
+ */
+export const checkSplitKept = (session: FixSession): void => {
+  const {attempts, context, split} = session;
+
+  if (split === undefined) return;
+
+  const {created, tree, tried} = split;
+  const now = workingTreeId(session, `split-${attempts}-kept`);
+  const listed = listTreeChanges(context, tree, now);
+
+  if ('error' in listed) {
+    throw failedSplit(
+      `git could not list the changes since the split: ${listed.error}`,
+      'git could not list what changed after its split'
+    );
+  }
+
+  const kept = [...created, ...tried];
+  const changed = listed.paths.find((file) => kept.includes(file));
+
+  if (changed !== undefined) {
+    throw failedSplit(
+      `${changed} changed after its split was checked`,
+      'its split was changed after the check that it only moved code'
+    );
+  }
 };

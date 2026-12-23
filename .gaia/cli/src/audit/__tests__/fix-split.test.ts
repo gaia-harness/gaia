@@ -17,7 +17,6 @@ import {
   lineLimitRound,
   PARTS,
   SCRIPT,
-  SCRIPT_PARTS,
   SECURITY_PARTS,
   SECURITY_TEST,
   SPLIT,
@@ -26,7 +25,11 @@ import {
   writesSecurityTest,
 } from './fix-split-round.js';
 import type {ScriptedCall} from './fix-world.js';
-import {git, REAL_CLI_TIMEOUT_MILLISECONDS} from './gate-manifest-repo.js';
+import {
+  git,
+  REAL_CLI_TIMEOUT_MILLISECONDS,
+  write,
+} from './gate-manifest-repo.js';
 
 let scratch = '';
 
@@ -185,7 +188,8 @@ describe(
         }
       );
 
-      // No call after the split: neither the writer nor the fixer repairs it.
+      // The last call answers the manifest for the split: neither the writer nor
+      // the fixer repairs the lint failure.
       expect(specs).toHaveLength(5);
       expect(outcome.isCommitted).toBe(false);
       expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(before);
@@ -195,19 +199,16 @@ describe(
     });
 
     test('is dropped, never repaired, when a split then fails the gate', async () => {
-      const {before, outcome, root, specs, target} = await fixRound(
-        scratch,
-        FILE,
+      const {before, outcome, root, specs, target} = await overLimitRound(
+        (repositoryRoot) => [
+          edits(repositoryRoot, SPLIT),
+          answersManifest(repositoryRoot, PARTS, [FILE, PARTS]),
+        ],
         {
           harness: (repositoryRoot) =>
             lineCountOf(repositoryRoot, PARTS) === 0 ?
               lineLimitRound(repositoryRoot)
             : failing('FAIL  shell-lint (1s)\n  app/a.sh:3: a finding\n'),
-          steps: (repositoryRoot) => [
-            edits(repositoryRoot, GROWN),
-            edits(repositoryRoot, SPLIT),
-            answersManifest(repositoryRoot, PARTS, [FILE, PARTS]),
-          ],
         }
       );
 
@@ -219,6 +220,61 @@ describe(
         'its split failed the gate at verify-harness'
       );
     });
+
+    test('is dropped when the release manifest repair rewrites a file the split made', async () => {
+      const {before, outcome, root, target} = await overLimitRound(
+        (repositoryRoot) => [
+          edits(repositoryRoot, SPLIT),
+          (spec) => {
+            write(
+              repositoryRoot,
+              PARTS,
+              SPLIT[PARTS].replace('value7 = 7', 'value7 = 8')
+            );
+
+            return answersManifest(repositoryRoot, PARTS, [FILE, PARTS])(spec);
+          },
+        ]
+      );
+
+      expect(outcome.isCommitted).toBe(false);
+      expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(before);
+      expect(target.notes.join(' ')).toContain(
+        'its split was changed after the check that it only moved code'
+      );
+    });
+
+    test.each([
+      {listed: ['app/old.ts'], name: 'alone', written: constants(0, 10)},
+      {
+        listed: [FILE, 'app/old.ts'],
+        name: 'beside one it grew',
+        written: GROWN[FILE],
+      },
+    ])(
+      'is not split when the runner lists a file the fix did not change, $name',
+      async ({listed, written}) => {
+        const {outcome, specs, target} = await fixRound(scratch, FILE, {
+          harness: () =>
+            failing(
+              [
+                'FAIL  line-limit (0s)',
+                ...listed.map((file) => `  ${file}`),
+                '',
+              ].join('\n')
+            ),
+          steps: (root) => [edits(root, {[FILE]: written}), edits(root, {})],
+        });
+
+        // One ordinary repair, as for any failing step.
+        expect(specs).toHaveLength(2);
+        expect(specs[1]?.prompt).toContain('failed at its verify-harness step');
+        expect(outcome.isCommitted).toBe(false);
+        expect(target.notes.join(' ')).toContain(
+          'gate failed at verify-harness'
+        );
+      }
+    );
 
     test('is committed when protected code moves into a protected file', async () => {
       const {outcome} = await overLimitRound(
@@ -235,34 +291,17 @@ describe(
 
     test.each(DROPPED_SPLITS)(
       'is dropped when the split $name',
-      async ({
-        isAttended,
-        isProtectedSetUnread,
-        protectedPaths,
-        reason,
-        releaseExclude,
-        split,
-        splitBlocked,
-        unofferedPaths,
-        verifierErrors,
-      }) => {
+      async ({reason, split, splitBlocked, ...answers}) => {
         // Only the split that passes the driver's check reaches the gate again.
         const {before, outcome, root, target} = await overLimitRound(
           (repositoryRoot) => [
             edits(repositoryRoot, split, splitBlocked),
             // A refusal of the fixer's own check earns it one more call first.
-            verifierErrors === undefined ?
+            answers.verifierErrors === undefined ?
               answersManifest(repositoryRoot, PARTS, [FILE, PARTS])
             : edits(repositoryRoot, {}),
           ],
-          {
-            isAttended,
-            isProtectedSetUnread,
-            protectedPaths,
-            releaseExclude,
-            unofferedPaths,
-            verifierErrors,
-          }
+          answers
         );
 
         expect(outcome.isCommitted).toBe(false);
@@ -275,21 +314,21 @@ describe(
       }
     );
 
-    test('is dropped when a protected script loses only source lines to an unprotected file', async () => {
-      const sources = '. ./b-lib.sh\n. ./c-lib.sh\n. ./d-lib.sh\n';
-      const code = 'echo a\n'.repeat(399);
-      const {outcome, target} = await fixRound(scratch, SCRIPT, {
+    test('is dropped when a protected file loses only re-exports to an unprotected file', async () => {
+      const wiring = ['b', 'c', 'd', 'e', 'f']
+        .map((name) => `export * from './${name}.js';\n`)
+        .join('');
+      const {outcome, target} = await fixRound(scratch, FILE, {
         harness: lineLimitRound,
         isAttended: true,
-        protectedPaths: [SCRIPT],
+        protectedPaths: [FILE],
         steps: (root) => [
-          edits(root, {[SCRIPT]: sources + code}),
-          answersManifest(root, SCRIPT, [SCRIPT]),
+          edits(root, {[FILE]: wiring + constants(0, 399)}),
           edits(root, {
-            [SCRIPT]: `. ./a-parts.sh\n${code}`,
-            [SCRIPT_PARTS]: sources,
+            [FILE]: `export * from './a-parts.js';\n${constants(0, 399)}`,
+            [PARTS]: wiring,
           }),
-          answersManifest(root, SCRIPT_PARTS, [SCRIPT, SCRIPT_PARTS]),
+          answersManifest(root, PARTS, [FILE, PARTS]),
         ],
       });
 
@@ -297,6 +336,22 @@ describe(
       expect(target.notes.join(' ')).toContain(
         'its split of a protected file made a file that is not protected'
       );
+    });
+
+    test('of another kind is repaired as for any failing step, never split', async () => {
+      const {outcome, specs, target} = await fixRound(scratch, SCRIPT, {
+        harness: lineLimitRound,
+        steps: (root) => [
+          edits(root, {[SCRIPT]: 'echo a\n'.repeat(404)}),
+          answersManifest(root, SCRIPT, [SCRIPT]),
+          edits(root, {}),
+        ],
+      });
+
+      expect(specs).toHaveLength(3);
+      expect(specs[2]?.prompt).toContain('failed at its verify-harness step');
+      expect(outcome.isCommitted).toBe(false);
+      expect(target.notes.join(' ')).toContain('gate failed at verify-harness');
     });
 
     test('may add no file when another check failed', async () => {
