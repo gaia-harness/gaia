@@ -66,7 +66,7 @@ While writing the change:
 - Prove each new guard can fail: change its own logic once for each wrong outcome it could give, and watch a test go red each time. Never commit the proof. Commit before you mutate, or mutate a copy: `git checkout -- <path>` discards every uncommitted change in the file.
 - Run the query behind any claim a comment makes about this repository, or delete the claim.
 
-Before a later audit, review the same way, but only what you committed since the last one, `<last audited head>...HEAD`, before any catch-up merge. After that merge, review the conflicts you resolved (`git show --remerge-diff <merge commit>`, or before git 2.35 `git show -m <merge commit> -- <resolved files>`; never `--cc`, which hides a file resolved to one side) and what you committed since. Leave alone a finding the audit settled or a person accepted. Refuted and disputed findings are only in the main checkout's `.gaia/local/runs/<branch>/audit/<start time>/`, except that a parked run's summary comment lists those that are not security findings. Treat a security finding as unsettled unless a person accepted that same finding, and keep its detail off the pull request.
+Before a later audit, review the same way, but only what you committed since the last one, `<last audited head>...HEAD`, before any catch-up merge. After that merge, review the conflicts you resolved (`git show --remerge-diff <merge commit>`) and what you committed since. Leave alone a finding the audit settled or a person accepted. Refuted and disputed findings are only in the main checkout's `.gaia/local/runs/<branch>/audit/<start time>/`, except that a parked run's summary comment lists those that are not security findings. Treat a security finding as unsettled unless a person accepted that same finding, and keep its detail off the pull request.
 
 #### Run it
 
@@ -162,7 +162,7 @@ bash .gaia/scripts/pr-wait-merge.sh --pr <N>
 
 ### Conflict found mid-wait
 
-1. Merge the default branch in again, resolve, review the hunks you resolved with the `git show` command in [[#Before the first audit: verify your own work]], run the checks that cover the change, and push. On a pull request that takes no audit, do the review and the checks before committing the merge; with no merge commit yet, review the resolved files against each side (`git diff HEAD -- <files>` and `git diff MERGE_HEAD -- <files>`).
+1. Merge the default branch in again, resolve, review the hunks you resolved (`git show --remerge-diff <merge commit>`), run the checks that cover the change, and push. On a pull request that takes no audit, do the review and the checks before committing the merge; with no merge commit yet, review the resolved files against each side (`git diff HEAD -- <files>` and `git diff MERGE_HEAD -- <files>`).
 2. Run the audit on the new head, unless the pull request takes none.
 3. When `gh pr view <N> --json autoMergeRequest` shows no queued merge, run `gh pr merge` again, with the new head's sha when it takes `--auto`. Then wait again.
 
