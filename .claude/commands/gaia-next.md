@@ -33,9 +33,9 @@ bash .gaia/scripts/gaia-next.sh pick
 
 Show every line it prints that starts with `gaia-next:`. When it, or `gaia-next.sh worktree` below, exits non-zero, report its error and end this run. Otherwise act on `job`.
 
-When the job carries `parked`, an attended run is taking up a park. First read the `## Parked` section of its `state_file`, or without one of `.gaia/local/runs/<branch key>/STATE.md`, and do its `Resume:` step with the user. A `Tree:` line there names the checkout whose detached HEAD was saved.
+When the job carries `parked`, an attended run is taking up a park. First read the `## Parked` section of its `state_file`, or without one of `.gaia/local/runs/<branch key>/STATE.md`, and do its `Resume:` step with the user. A `Tree:` line there names the checkout whose detached HEAD was saved. When that step is done, run `rm -f <marker>` before any other work, so that the next pick no longer counts the job as parked. Keep the marker while the user leaves the question open.
 
-- **`parked`**: a park on the default branch, or on a detached HEAD when `branch` is null. Once it is resumed, run `rm -f <marker>`, so that the next pick goes past it.
+- **`parked`**: a park on the default branch, or on a detached HEAD when `branch` is null.
 - **`pr`**: an open pull request to finish.
   1. Run `bash .gaia/scripts/gaia-next.sh worktree --branch <branch>`, and enter the `worktree` path it prints with `EnterWorktree({path: "<worktree>"})`.
   2. Read the comments with `bash .gaia/scripts/gaia-next.sh comments --pr <pr>`, never with `gh`: in an unattended run it holds back comments from people without write access.

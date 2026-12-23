@@ -174,6 +174,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
+- **A pull request you unblocked without a commit is no longer skipped as parked:** when an unattended run parked a pull request or a debt fix on a question and you settled it in `/gaia-next` with no code change, every later unattended run still skipped it. `/gaia-next` now clears the park once the question is settled, and keeps it while you leave the question open (#4464)
 - **`/update-gaia` can recommend removing a file GAIA retired:** when you had edited such a file, the check for remaining references always found one, in GAIA's own file list or in any file that names, say, another `SKILL.md`, so `keep` was always recommended. It now looks for that file only, and ignores files the same update removes, old copies the update replaces, the package settings GAIA generates and migration notes (#4431)
 - **`/gaia-wiki` can merge its own pull request again:** the reports it writes under `wiki/meta/`, and `wiki/index.md`, counted as instructions, so every run that linted needed a full audit first. They no longer do; a page an instruction file tells Claude to read still needs one (#4457)
 - **`/gaia-wiki` merges two pages with nearly the same name:** choosing `Apply` tried to rename one page onto the other, which git refuses. The page you keep now takes in what only the other one says, and the other goes to `wiki/_archived/`. For pages about different subjects, such as Vite and Vitest, the recommended answer is now to keep both (#4460)

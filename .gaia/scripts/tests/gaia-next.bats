@@ -144,6 +144,52 @@ backlog() {
   jq -e '.job == "pr" and .parked == "question" and .skipped == []' <<<"$output"
 }
 
+# park_marker <branch>: the path of the branch's parked marker.
+park_marker() {
+  printf '%s\n' "$WORK/.gaia/local/runs/$1/$(jq -r .marker_file "$REPO_ROOT/.gaia/autonomy-park-reasons.json")"
+}
+
+@test "a parked pull request settled without a commit is offered to the next unattended run once its named marker is removed" {
+  GH_PRS='1\tfeat/1-plan-work\n'
+  park feat/1-plan-work question
+  pick
+  jq -e --arg marker "$(park_marker feat/1-plan-work)" '.job == "pr" and .parked == "question" and .marker == $marker' <<<"$output"
+  rm -f "$(jq -r .marker <<<"$output")"
+  autonomy_on
+  pick
+  jq -e '.job == "pr" and .pr == 1 and (has("parked") | not) and (has("marker") | not) and .skipped == []' <<<"$output"
+}
+
+@test "a parked debt fix settled without a commit is offered to the next unattended run once its named marker is removed" {
+  git -C "$WORK" branch debt/3811-resume-stopped-debt-fix
+  GH_CLAIMS='[{"number":3811}]'
+  printf 'Edit src/example.ts.\n' > "$GH_FIXTURES/issue-body-3811.txt"
+  park debt/3811-resume-stopped-debt-fix question
+  pick
+  jq -e --arg marker "$(park_marker debt/3811-resume-stopped-debt-fix)" '.job == "debt-resume" and .parked == "question" and .marker == $marker' <<<"$output"
+  rm -f "$(jq -r .marker <<<"$output")"
+  autonomy_on
+  pick
+  jq -e '.job == "debt-resume" and .issue == 3811 and (has("parked") | not) and (has("marker") | not) and .skipped == []' <<<"$output"
+}
+
+@test "a park a person looked at and left open is still skipped by the next unattended run" {
+  GH_PRS='1\tfeat/1-plan-work\n'
+  park feat/1-plan-work question
+  pick
+  jq -e '.job == "pr" and .parked == "question"' <<<"$output"
+  autonomy_on
+  pick
+  jq -e '.job == "backlog" and .skipped == [{item: "pr #1", reason: "parked (question)"}]' <<<"$output"
+}
+
+@test "gaia-next.md: every job that carries a park removes its marker after the resume step, and keeps it while the question is open" {
+  local paragraph
+  paragraph="$(grep '^When the job carries `parked`' "$REPO_ROOT/.claude/commands/gaia-next.md")"
+  [[ "$paragraph" == *'do its `Resume:` step with the user.'*'When that step is done, run `rm -f <marker>`'* ]]
+  [[ "$paragraph" == *'Keep the marker while the user leaves the question open.'* ]]
+}
+
 @test "an interactive run takes a park on the default branch before a pull request, a new commit on it does not release it, and removing the marker does" {
   GH_PRS='1\tfeat/1-plan-work\n'
   park main question
@@ -154,9 +200,6 @@ backlog() {
   jq -e --arg state "$folder/STATE.md" --arg marker "$folder/$(jq -r .marker_file "$REPO_ROOT/.gaia/autonomy-park-reasons.json")" \
     '.job == "parked" and .branch == "main" and .parked == "question"
      and .state_file == $state and .marker == $marker and .skipped == []' <<<"$output"
-  # The command's parked bullet removes the marker, and only after the resume step.
-  grep -q '^- \*\*`parked`\*\*: .*Once it is resumed, run `rm -f <marker>`' \
-    "$REPO_ROOT/.claude/commands/gaia-next.md"
   rm -f "$(jq -r .marker <<<"$output")"
   pick
   jq -e '.job == "pr" and (has("parked") | not)' <<<"$output"
