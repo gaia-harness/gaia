@@ -172,12 +172,40 @@ field() {
   [ "$(field '.clusters')" = '[]' ]
 }
 
+@test "an investigate label in another letter case lands in investigate" {
+  write_backlog "$(issue 1 c/a src/a.sh Severity:Investigate)" "$(issue 2 c/b src/a.sh)"
+  backlog
+  [ "$status" -eq 0 ]
+  [ "$(field '.excluded.investigate')" = '[1]' ]
+  [ "$(field '.candidates')" = '[2]' ]
+}
+
+@test "a withheld issue lands in security and joins no cluster" {
+  write_backlog "$(issue 1 c/a src/a.sh)" "$(issue 2 c/b src/a.sh)" \
+    "$(issue 3 c/c src/c.sh severity:investigate)" "$(issue 4 c/d src/a.sh in-progress)"
+  run --separate-stderr bash "$SCRIPT" --backlog "$BACKLOG" --withheld "2,3,4"
+  [ "$status" -eq 0 ]
+  [ "$(field '.excluded')" = '{"in_progress":[4],"security":[2,3],"investigate":[]}' ]
+  [ "$(field '.candidates')" = '[1]' ]
+  [ "$(field '.clusters')" = '[]' ]
+}
+
+@test "an empty withheld list excludes nothing and a malformed one is refused" {
+  write_backlog "$(issue 1 c/a src/a.sh)"
+  run --separate-stderr bash "$SCRIPT" --backlog "$BACKLOG" --withheld ""
+  [ "$status" -eq 0 ]
+  [ "$(field '.candidates')" = '[1]' ]
+  run --separate-stderr bash "$SCRIPT" --backlog "$BACKLOG" --withheld "1;2"
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+}
+
 @test "an issue with two exclusion labels appears once, in the first bucket" {
   write_backlog "$(issue 1 c/a src/a.sh severity:investigate,in-progress)" \
     "$(issue 2 c/b src/b.sh severity:investigate)"
   backlog
   [ "$status" -eq 0 ]
-  [ "$(field '.excluded')" = '{"in_progress":[1],"investigate":[2]}' ]
+  [ "$(field '.excluded')" = '{"in_progress":[1],"security":[],"investigate":[2]}' ]
 }
 
 # ========== empty input ==========
@@ -186,7 +214,7 @@ field() {
   printf '[]' >"$BACKLOG"
   backlog
   [ "$status" -eq 0 ]
-  [ "$output" = '{"candidates":[],"excluded":{"in_progress":[],"investigate":[]},"clusters":[]}' ]
+  [ "$output" = '{"candidates":[],"excluded":{"in_progress":[],"security":[],"investigate":[]},"clusters":[]}' ]
 }
 
 @test "the --backlog seam reads the array from a file" {

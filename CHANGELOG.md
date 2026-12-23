@@ -17,6 +17,8 @@ A release change that requires the adopter to act, run a command or hand-migrate
 ### Fixed
 
 - **The audit no longer parks on a fix its own finding asked for in words:** when a finding asks to correct "the fixer prompt" without giving the path, that file now counts as part of the fix, as long as exactly one existing file fits the words. Before, the run stopped and waited for a person (#4509).
+- **`/gaia-debt` no longer offers an issue it will not fix:** on a repository that is not private, a security-class issue is left out of the offer and only counted, and naming its number stops before anything is claimed (#4482).
+- **Severity labels in any letter case are read:** a hand-made `Severity:Major` label now ranks with the major issues instead of the minor ones (#4386).
 
 ## [2.4.1] - 2026-12-23
 

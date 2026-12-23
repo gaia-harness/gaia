@@ -8,6 +8,8 @@
 # Usage:
 #   <the ordering command> | bash .gaia/scripts/debt-backlog.sh
 #   bash .gaia/scripts/debt-backlog.sh --backlog <file>
+#   ... [--withheld "<numbers>"]   comma-separated issue numbers the caller holds
+#                                  back as security-class; may be empty
 #
 # The backlog is the array the ordering query emits, already in backlog order.
 # Fields read per issue: number, labels (name strings), key ({class, path, line}
@@ -18,7 +20,9 @@
 # Exclusions, first match wins, each issue in exactly one bucket and never in a
 # cluster:
 #   in_progress   label `in-progress`
+#   security      number listed in --withheld
 #   investigate   label `severity:investigate`
+# The severity label matches in any letter case.
 # Exclusion runs before clustering so an excluded issue cannot drag a sibling
 # that shares its path into a batch.
 #
@@ -38,7 +42,7 @@
 #
 # Output, one JSON object on stdout:
 #   {"candidates":[N...],
-#    "excluded":{"in_progress":[...],"investigate":[...]},
+#    "excluded":{"in_progress":[...],"security":[...],"investigate":[...]},
 #    "clusters":[{"members":[N...],"paths":[...],"signal":"path"|"class-dir"|"mixed"}]}
 # Number lists are in backlog order; clusters are ordered by first member.
 # signal is `path` when every member shares one path, `class-dir` when no pair
@@ -49,7 +53,7 @@
 #   2  usage or unreadable input: an unknown flag, --backlog without a value or
 #      naming a missing file, jq not installed (the message names jq), input
 #      that is empty, not JSON, not an array, or holding an issue without a
-#      numeric number. stdout empty, one `debt-backlog: <reason>` line on
+#      numeric number, a --withheld value that is not comma-separated numbers. stdout empty, one `debt-backlog: <reason>` line on
 #      stderr. The caller treats any non-zero exit as a stop before claiming.
 #
 # bash 3.2 safe; jq 1.6-compatible builtins only.
@@ -64,6 +68,7 @@ die() {
 command -v jq >/dev/null 2>&1 || die "jq is not installed; the backlog pass cannot run without it"
 
 backlog_file=""
+withheld=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --backlog)
@@ -71,9 +76,16 @@ while [ "$#" -gt 0 ]; do
       backlog_file="$2"
       shift 2
       ;;
+    --withheld)
+      [ "$#" -ge 2 ] || die "--withheld needs a value"
+      withheld="$2"
+      shift 2
+      ;;
     *) die "unknown argument: $1" ;;
   esac
 done
+
+case "$withheld" in *[!0-9,]*) die "--withheld must be comma-separated issue numbers" ;; esac
 
 if [ -n "$backlog_file" ]; then
   [ -f "$backlog_file" ] || die "cannot read the backlog file: $backlog_file"
@@ -89,12 +101,14 @@ printf '%s' "$backlog" | jq -e 'type == "array"' >/dev/null 2>&1 \
 printf '%s' "$backlog" | jq -e 'all(.[]; type == "object" and (.number | type) == "number")' >/dev/null 2>&1 \
   || die "every backlog issue needs a numeric number"
 
-printf '%s' "$backlog" | jq -c '
-  def label_names: (.labels // []) | map(if type == "object" then .name else . end);
+printf '%s' "$backlog" | jq -c --arg withheld "$withheld" '
+  ($withheld | split(",") | map(select(. != "") | tonumber)) as $held
+  | def label_names: (.labels // []) | map(if type == "object" then .name else . end);
   def bucket:
     label_names as $names
     | if ($names | index("in-progress")) != null then "in_progress"
-      elif ($names | index("severity:investigate")) != null then "investigate"
+      elif (.number as $number | $held | index($number)) != null then "security"
+      elif ($names | map(ascii_downcase) | index("severity:investigate")) != null then "investigate"
       else "candidate" end;
   def body_path:
     [ (.body // "") | match("([^\\s`:\u0027\"()]+):[0-9]+(?![0-9])"; "g") | .captures[0].string
@@ -135,6 +149,7 @@ printf '%s' "$backlog" | jq -c '
       candidates: ($candidates | map(.number)),
       excluded: {
         in_progress: ($all | map(select(.bucket == "in_progress") | .number)),
+        security: ($all | map(select(.bucket == "security") | .number)),
         investigate: ($all | map(select(.bucket == "investigate") | .number))
       },
       clusters: ($groups | map(sort) | sort_by(.[0]) | map(
