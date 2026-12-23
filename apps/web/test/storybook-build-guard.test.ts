@@ -1,7 +1,13 @@
 import type {Page} from '@playwright/test';
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import fs from 'node:fs';
+import http from 'node:http';
+import type {AddressInfo} from 'node:net';
 import {loadStory} from '../.playwright/storybook';
+import {
+  findRunInProgressMessage,
+  STORYBOOK_SERVER_MARKER,
+} from '../dev-ports-reuse';
 
 // Every Storybook spec loads its stories through loadStory, so it must refuse
 // a missing build by naming the build command. Without the check a spec
@@ -43,11 +49,74 @@ describe('Storybook build guard', () => {
   });
 
   // storybook-static is gitignored, so a fresh worktree has none.
-  test('pnpm pw builds Storybook before Playwright runs', () => {
-    const {scripts} = JSON.parse(
-      fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')
-    ) as {scripts: Record<string, string>};
+  test.each(['pw', 'pw-ui'])(
+    'pnpm %s guards, then builds Storybook, before Playwright runs',
+    (name) => {
+      const {scripts} = JSON.parse(
+        fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+      ) as {scripts: Record<string, string>};
 
-    expect(scripts.pw).toMatch(/build-storybook && .*playwright test/);
+      expect(scripts[name]).toMatch(
+        /storybook-build-guard\.ts && pnpm build-storybook && .*playwright test/
+      );
+    }
+  );
+});
+
+// A real listener, so the guard's HTTP read is exercised; only ownership is
+// stubbed, which `dev-ports.test.ts` covers.
+const listenWith = async (
+  body: string
+): Promise<{port: number; server: http.Server}> => {
+  const server = http.createServer((_request, response) => {
+    response.writeHead(200).end(body);
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+
+  return {port: (server.address() as AddressInfo).port, server};
+};
+
+describe('a second run while one is serving the build', () => {
+  test.each([
+    [
+      'this tree’s Playwright server',
+      {kind: 'own', pid: 7},
+      STORYBOOK_SERVER_MARKER,
+      true,
+    ],
+    [
+      'this tree’s `pnpm storybook`',
+      {kind: 'own', pid: 7},
+      '<!doctype html>',
+      false,
+    ],
+    [
+      'another tree’s server',
+      {kind: 'foreign', ownerPath: '/other', pid: 7},
+      STORYBOOK_SERVER_MARKER,
+      false,
+    ],
+    [
+      'an owner it cannot tell',
+      {kind: 'unknown'},
+      STORYBOOK_SERVER_MARKER,
+      false,
+    ],
+  ] as const)('%s', async (_label, owner, body, isRefused) => {
+    const {port, server} = await listenWith(body);
+
+    try {
+      const message = await findRunInProgressMessage({
+        port,
+        probe: () => owner,
+        treeRoot: '/tree',
+      });
+
+      expect(message?.includes('run is in progress') ?? false).toBe(isRefused);
+    } finally {
+      server.close();
+    }
   });
 });

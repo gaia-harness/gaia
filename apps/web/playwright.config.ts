@@ -3,7 +3,7 @@ import {config} from 'dotenv';
 import {fileURLToPath} from 'node:url';
 import {LANGUAGES} from './app/languages';
 import {requireDevPorts, resolveSiteUrl} from './dev-ports';
-import {decideServerReuse} from './dev-ports-reuse';
+import {decideServerReuse, STORYBOOK_READY_PATH} from './dev-ports-reuse';
 
 // Captured before dotenv loads the .env (symlinked from main in a worktree),
 // whose SITE_URL carries main's port and would otherwise reach the spawned server.
@@ -135,7 +135,7 @@ export default defineConfig({
         treeRoot: ports.treeRoot,
       }),
       timeout: WEB_SERVER_START_TIMEOUT_MILLISECONDS,
-      url: `http://127.0.0.1:${ports.storybookPort}/__ready`,
+      url: `http://127.0.0.1:${ports.storybookPort}${STORYBOOK_READY_PATH}`,
     },
   ],
 

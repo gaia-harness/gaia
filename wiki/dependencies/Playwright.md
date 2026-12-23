@@ -135,6 +135,8 @@ pnpm pw-ui             # interactive UI mode
 pnpm install:browsers  # provision every browser + OS deps (run once locally; Vitest's browser projects need Chromium from it)
 ```
 
+Both runs build Storybook first, which deletes `apps/web/storybook-static`. So each first refuses to start while another `pnpm pw` or `pnpm pw-ui` run in the same checkout is serving that build. A `pnpm storybook` of your own does not trigger this refusal; the run then stops on the shared Storybook port.
+
 ## Companion packages
 
 - `@vitest/browser-playwright`: Vitest's browser provider reuses the Playwright browsers `pnpm install:browsers` provisions, so the `browser` and `storybook` Vitest projects run in the same Chromium ([[Stories as Tests]])

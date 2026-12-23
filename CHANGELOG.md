@@ -20,6 +20,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
+- **A second `pnpm pw` no longer breaks the first:** starting `pnpm pw` or `pnpm pw-ui` while another run in the same checkout was serving Storybook deleted the build under it, so its Storybook specs could fail at random. The second run now stops before building and says a run is in progress (#4341).
 - **`/update-deps` keeps a security floor that still protects a path:** the override audit compared advisory ids only, so it could remove a floor when the same advisory was already open elsewhere in your tree. It now compares each affected version and dependency path, keeps every override under test when `pnpm audit` truncates any finding's path list, and sees findings below your `auditLevel` (#4498).
 
 ## [2.4.0] - 2026-12-23
