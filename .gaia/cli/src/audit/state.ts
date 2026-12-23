@@ -269,7 +269,8 @@ export type AuditState = {
   /**
    * The head the run's first review read, set once it finished (in the prose
    * tier, once the prose check that stands in for it passed): a later run
-   * may review only what changed since.
+   * may review only what changed since. A default run that escalates unsets it
+   * until the specialist review finishes.
    */
   reviewedHead?: string;
   route: RecordRoute;
