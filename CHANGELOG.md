@@ -14,6 +14,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Fixed
+
+- **`/update-deps` keeps a security floor that still protects a path:** the override audit compared advisory ids only, so it could remove a floor when the same advisory was already open elsewhere in your tree. It now compares each affected version and dependency path, and keeps the override when `pnpm audit` truncates the list it would need to compare (#4498).
+
 ## [2.4.0] - 2026-12-23
 
 ### Added
