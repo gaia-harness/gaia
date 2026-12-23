@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 #
 # worktree-removal-check.sh: the stop that runs before a merged worktree is
-# removed. The cleanup arms remove with `git worktree remove --force` or
+# removed. merge-cleanup.sh runs it for the post-merge cleanup, which removes with `git worktree remove --force` or
 # `ExitWorktree({action: "remove", discard_changes: true})`, and both destroy
 # whatever the tree still holds. Run it by any path that resolves; the
 # spelling below assumes a shell at the checkout root:

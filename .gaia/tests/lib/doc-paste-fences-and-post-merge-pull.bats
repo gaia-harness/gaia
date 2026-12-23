@@ -1,15 +1,15 @@
 #!/usr/bin/env bats
 #
 # Doc-conformance suite for the post-merge cleanup, owned by the shared
-# work-lifecycle reference: it pulls the default branch into the main checkout
-# only when that checkout is on it.
+# work-lifecycle reference: it hands the pull to the cleanup script, whose own
+# suite proves that it pulls only a main checkout on the default branch, and it
+# never forces a pull.
 #
 # Assertion style: .claude/rules/bats-assertions.md.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   REFERENCES='.claude/skills/gaia/references'
-  PULL_PATTERN='pull --ff-only origin "\$default_branch"'
 }
 
 # section <file> <heading prefix>: prints the section whose heading line starts
@@ -39,18 +39,15 @@ fence_bodies() {
 
 # --- b. the pull after a merge -------------------------------------------------
 
-worktree_arm_pulls() {
-  local path_arm prose
-  path_arm="$(section "$1/$REFERENCES/work-lifecycle.md" '### Worktree entered by path or in an earlier session')"
-  fence_bodies bash <<<"$path_arm" | grep -qE -- "git( -C ([^ <][^ ]*|<[^>]*>))? $PULL_PATTERN" || return 1
-  fence_bodies bash <<<"$path_arm" | grep -qF -- '= "$default_branch" ]' || return 1
-  prose="$(section "$1/$REFERENCES/work-lifecycle.md" '## 8. Cleanup')"
-  grep -qF -- 'skip the checkout and the pull' <<<"$prose" || return 1
-  grep -qF -- 'Never force a pull, and never stash' <<<"$prose"
+cleanup_runs_the_script() {
+  local cleanup
+  cleanup="$(section "$1/$REFERENCES/work-lifecycle.md" '## 8. Cleanup')"
+  fence_bodies bash <<<"$cleanup" | grep -qxF -- 'bash .gaia/scripts/merge-cleanup.sh --pr <N>' || return 1
+  fence_bodies bash <<<"$cleanup" | grep -qF -- 'git pull' && return 1
+  grep -qF -- 'Never force a pull, and never stash' <<<"$cleanup"
 }
 
 # bats test_tags=whole-tree
-@test "the worktree arm pulls the default branch only when the main checkout holds it, and never forces" {
-  worktree_arm_pulls "$REPO_ROOT"
+@test "the cleanup hands the pull to its script, and never forces one" {
+  cleanup_runs_the_script "$REPO_ROOT"
 }
-

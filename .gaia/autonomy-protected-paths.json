@@ -74,6 +74,7 @@
     ".gaia/scripts/stash-reap-lib.sh",
     ".gaia/scripts/kept-worktrees.sh",
     ".gaia/scripts/worktree-removal-check.sh",
+    ".gaia/scripts/merge-cleanup.sh",
     ".gaia/scripts/check-updates.sh",
     ".gaia/scripts/debt-count-refresh.sh",
     ".gaia/scripts/fitness-nudge-lib.sh",

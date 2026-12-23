@@ -50,6 +50,6 @@ The subject is `chore(deps): <what moved>`, and names the security work, such as
    Follow that page's `## Post-merge verification before cleanup` for its verdict, with two additions:
 
    - **`MERGED`**: clean up by `### Worktree entered by name in this session` when this run created the worktree, else by `### Worktree entered by path or in an earlier session`. Then clear the statusline's update notice again, reporting a failure without stopping: `bash <main checkout path>/.gaia/scripts/update-check-bust.sh --cache <main checkout path>/.gaia/local/cache/shared/update-check.json --mode deps`
-   - **`TIMEOUT`**: also give the user the cleanup for later: `.claude/skills/gaia/references/work-lifecycle.md` `### Worktree entered by path or in an earlier session`, with the worktree path and branch.
+   - **`TIMEOUT`**: also give the user the cleanup for later: `.claude/skills/gaia/references/work-lifecycle.md` `### Worktree entered by path or in an earlier session`, with the pull request number.
 
    When the merge call failed and this does not print `MERGED`, print the merge error and stop.

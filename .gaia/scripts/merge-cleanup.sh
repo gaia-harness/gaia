@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+#
+# merge-cleanup.sh: the local cleanup after a pull request merged. It removes
+# the branch's worktree when it has one, deletes the branch, prunes its local
+# state, and brings the main checkout's default branch up to date.
+#
+#   bash .gaia/scripts/merge-cleanup.sh --pr <N>
+#   bash .gaia/scripts/merge-cleanup.sh --pr <N> --check <worktree path>
+#
+# `--check` runs the checks for that one worktree and changes nothing. It is
+# for a caller about to remove the tree another way, as `ExitWorktree` does.
+#
+# Every check runs before the first change, so a stop at a check leaves the
+# worktree, the branch and the main checkout as they were:
+#   - the pull request reads MERGED on GitHub (a queued merge does not)
+#   - the branch is not the default branch (a fork's pull request can come
+#     from a branch of that name)
+#   - the branch holds no commit the merged pull request lacks
+#   - its worktree passes worktree-removal-check.sh
+#   - a main checkout sitting on the branch has no uncommitted tracked change,
+#     and no linked worktree holds the default branch it has to move to
+# git itself refuses to remove a locked worktree, which is how a running
+# session marks the tree it is in; nothing is deleted then either.
+#
+# A main checkout on any other branch belongs to another session, so the pull
+# is skipped and said so. Nothing here forces a pull or stashes.
+#
+# Safe to run again after a stop or a partial run: a step already done is
+# skipped.
+#
+# Exit codes:
+#   0   done, or with --check nothing blocks the removal. The last line says
+#       whether the main checkout was pulled.
+#   1   stopped, with the reason and a `Next step:` line. A failed pull or
+#       install comes after the removal, and the message says so.
+#   2   a usage error, or the pull request or the repository cannot be read
+#
+# Bash 3.2 compatible. Never `cd` outside a subshell.
+
+set -uo pipefail
+
+PROGRAM_NAME="merge-cleanup.sh"
+SCRIPT_DIRECTORY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 2
+
+# shellcheck source=main-root-lib.sh disable=SC1091
+. "$SCRIPT_DIRECTORY/main-root-lib.sh"
+# shellcheck source=main-only-lib.sh disable=SC1091
+. "$SCRIPT_DIRECTORY/main-only-lib.sh"
+
+usage() {
+  printf 'usage: bash .gaia/scripts/%s --pr <N> [--check <worktree path>]\n' "$PROGRAM_NAME" >&2
+}
+
+refuse() { # <message>
+  printf '%s: %s\n' "$PROGRAM_NAME" "$1" >&2
+  exit 2
+}
+
+stop() { # <reason> <next step>
+  printf 'Stopped: %s\nNext step: %s\n' "$1" "$2" >&2
+  exit 1
+}
+
+pull_request=""
+check_tree=""
+check_only=false
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --pr)
+      [ "$#" -ge 2 ] || { usage; exit 2; }
+      pull_request=$2
+      shift 2
+      ;;
+    --check)
+      [ "$#" -ge 2 ] || { usage; exit 2; }
+      check_only=true
+      check_tree=$2
+      shift 2
+      ;;
+    *)
+      usage
+      exit 2
+      ;;
+  esac
+done
+case "$pull_request" in
+  '' | *[!0-9]*) usage; exit 2 ;;
+esac
+
+main_root="$(gaia_resolve_main_root "$SCRIPT_DIRECTORY")" || exit 2
+
+command -v gh >/dev/null 2>&1 || refuse "gh is not on PATH, so the merge cannot be confirmed. Nothing was changed."
+pull_request_fields="$(cd "$main_root" && gh pr view "$pull_request" --json state,headRefName,headRefOid \
+  --jq '[.state, .headRefName, .headRefOid] | @tsv')" \
+  || refuse "pull request #$pull_request cannot be read, so the merge cannot be confirmed. Nothing was changed."
+IFS=$'\t' read -r pull_request_state branch merged_head <<<"$pull_request_fields"
+if [ -z "$pull_request_state" ] || [ -z "${branch:-}" ] || [ -z "${merged_head:-}" ]; then
+  refuse "gh gave an incomplete answer for pull request #$pull_request. Nothing was changed."
+fi
+
+if [ "$pull_request_state" != MERGED ]; then
+  stop "pull request #$pull_request is $pull_request_state, not MERGED. Nothing was changed." \
+    "wait for the merge with bash .gaia/scripts/pr-wait-merge.sh --pr $pull_request, then run this again."
+fi
+
+default_branch="$(gaia_default_branch "$main_root")"
+if [ "$branch" = "$default_branch" ]; then
+  stop "pull request #$pull_request comes from a branch named $branch, which is this repository's default branch. Nothing was changed." \
+    "clean up by hand: find which local branch and worktree held this work, and leave $branch alone."
+fi
+
+worktree_list="$(git -C "$main_root" worktree list --porcelain)" || refuse "the worktree list cannot be read. Nothing was changed."
+
+# linked_tree_of <branch>: the linked worktree that has the branch checked out,
+# or nothing. The first record is the main checkout.
+linked_tree_of() {
+  printf '%s\n' "$worktree_list" | awk -v wanted="branch refs/heads/$1" '
+    /^worktree / { count++; path = substr($0, 10) }
+    count > 1 && $0 == wanted { print path; exit }
+  '
+}
+
+branch_exists() { git -C "$main_root" show-ref --verify --quiet "refs/heads/$branch"; }
+
+tree="$(linked_tree_of "$branch")"
+
+if [ "$check_only" = true ]; then
+  check_root="$(gaia_resolve_tree_root "$check_tree")" || refuse "$check_tree is not a git work tree. Nothing was changed."
+  if [ -z "$tree" ] || [ "$(gaia_resolve_tree_root "$tree" 2>/dev/null)" != "$check_root" ]; then
+    stop "$check_tree does not have $branch, the branch of pull request #$pull_request, checked out. Nothing was changed." \
+      "check the pull request number, or switch the worktree back to $branch, then run this again."
+  fi
+fi
+
+# The upstream ref is no help here: a fetch prunes it once GitHub deletes the
+# branch. The merged pull request's own head outlives the branch.
+if branch_exists; then
+  if ! git -C "$main_root" cat-file -e "$merged_head^{commit}" 2>/dev/null; then
+    git -C "$main_root" fetch --quiet origin "refs/pull/$pull_request/head" 2>/dev/null || true
+  fi
+  if ! git -C "$main_root" cat-file -e "$merged_head^{commit}" 2>/dev/null; then
+    stop "the merged commit $merged_head is not available here, so $branch cannot be compared with it. Nothing was changed." \
+      "check the connection to origin, then run this again."
+  fi
+  if ! git -C "$main_root" merge-base --is-ancestor "refs/heads/$branch" "$merged_head"; then
+    printf 'Commits on %s that pull request #%s did not merge:\n' "$branch" "$pull_request" >&2
+    git -C "$main_root" log --oneline "$merged_head..refs/heads/$branch" >&2
+    stop "$branch holds work that was not merged. Nothing was changed${tree:+; the worktree stays at $tree}." \
+      "move those commits to a new branch and open a pull request, or delete them deliberately, then run this again."
+  fi
+fi
+
+if [ -n "$tree" ] && [ -e "$tree" ]; then
+  bash "$SCRIPT_DIRECTORY/worktree-removal-check.sh" --tree "$tree" || exit $?
+fi
+
+if [ "$check_only" = true ]; then
+  exit 0
+fi
+
+# This copy of the script goes away with the tree, and so do the scripts beside it.
+if [ -n "$tree" ] && [ "$(gaia_resolve_tree_root "$SCRIPT_DIRECTORY" 2>/dev/null)" = "$(gaia_resolve_tree_root "$tree" 2>/dev/null)" ]; then
+  main_copy="$main_root/.gaia/scripts/$PROGRAM_NAME"
+  [ -f "$main_copy" ] || stop "the main checkout has no $PROGRAM_NAME yet, and this copy is inside the worktree it would remove. Nothing was changed." \
+    "run git -C $main_root pull --ff-only origin $default_branch, then bash $main_copy --pr $pull_request."
+  exec bash "$main_copy" --pr "$pull_request"
+fi
+
+main_branch="$(git -C "$main_root" rev-parse --abbrev-ref HEAD)" || refuse "the main checkout's branch cannot be read. Nothing was changed."
+
+if [ "$main_branch" = "$branch" ]; then
+  if [ -n "$(git -C "$main_root" status --porcelain --untracked-files=no)" ]; then
+    git -C "$main_root" status --short --untracked-files=no >&2
+    stop "the main checkout is on $branch with uncommitted changes. Nothing was changed." \
+      "commit those changes to a new branch, or discard them, then run this again."
+  fi
+  if [ -n "$(linked_tree_of "$default_branch")" ]; then
+    stop "a linked worktree holds $default_branch, so the main checkout cannot check it out. Nothing was deleted." \
+      "move that worktree off $default_branch, then run this again."
+  fi
+fi
+
+# Everything below is safe to do in one order: the branch is proven merged above.
+if [ -n "$tree" ]; then
+  git -C "$main_root" worktree remove --force "$tree" \
+    || stop "git could not remove the worktree at $tree. The branch was not deleted." \
+      "read git's message above. A locked worktree is in use by the session its lock names: close that session, or leave the tree in place."
+fi
+
+if [ "$main_branch" = "$branch" ]; then
+  git -C "$main_root" checkout "$default_branch" \
+    || stop "the main checkout could not move to $default_branch. Nothing was deleted." \
+      "read git's message above, then run this again."
+  main_branch=$default_branch
+fi
+
+if branch_exists; then
+  git -C "$main_root" branch -D "$branch" \
+    || stop "git could not delete $branch." "read git's message above, then run this again."
+fi
+bash "$SCRIPT_DIRECTORY/state-cleanup.sh" --branch "$branch"
+git -C "$main_root" fetch --prune origin \
+  || printf 'The fetch failed, so origin/%s may still be listed. The next git fetch --prune removes it.\n' "$branch" >&2
+
+pull_steps="git -C $main_root pull --ff-only origin $default_branch, then pnpm -C $main_root install --frozen-lockfile"
+
+if [ "$main_branch" != "$default_branch" ]; then
+  printf 'Cleaned up after pull request #%s. The main checkout is on %s, held by a peer session: skipped the pull and the install. Next steps: %s.\n' \
+    "$pull_request" "$main_branch" "$pull_steps"
+  exit 0
+fi
+
+head_before_pull="$(git -C "$main_root" rev-parse HEAD)"
+git -C "$main_root" pull --ff-only origin "$default_branch" \
+  || stop "The pull failed. $branch is already cleaned up, and no work was lost: pull request #$pull_request merged all of it." "finish by hand: $pull_steps."
+
+if ! git -C "$main_root" diff --quiet "$head_before_pull" HEAD -- pnpm-lock.yaml; then
+  pnpm -C "$main_root" install --frozen-lockfile \
+    || stop "The install failed. $branch and its worktree are already cleaned up, and the main checkout is pulled." \
+      "run pnpm -C $main_root install --frozen-lockfile and read its output."
+fi
+printf 'Cleaned up after pull request #%s. The main checkout was pulled to origin/%s.\n' "$pull_request" "$default_branch"
