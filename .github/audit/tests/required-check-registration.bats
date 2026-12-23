@@ -116,7 +116,7 @@ check_registration_placement() {
     return 1
   }
   between="$(awk '
-    /gaia setup check-admin/ { inside = 1 }
+    /`check-admin` calls again/ { inside = 1 }
     /\["GAIA-Audit"\]/ { inside = 0 }
     inside
   ' <<<"$section")"

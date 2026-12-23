@@ -187,8 +187,8 @@ const unconfirmedError = (
       `${cause}. Nothing was written. If the file already registers them, it ` +
       `needs no change. To let this command go on, ${addImport}put ` +
       `\`...${importName}\` first in the default-exported \`handlers\` array, declared with ` +
-      '`const handlers` or `export const handlers` at the start of a line, ' +
-      'then run it again.'
+      '`const handlers` or `export const handlers` at the start of a line and ' +
+      'exported with `export default handlers;`, then run it again.'
   );
 };
 

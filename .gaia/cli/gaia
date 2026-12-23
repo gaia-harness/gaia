@@ -43605,15 +43605,16 @@ var run4 = (argv, options = {}) => {
     return EXIT_CODES.OK;
   }
   const cwd = options.cwd ?? process.cwd();
+  let root = cwd;
   try {
-    resolveCodifyRoot(cwd);
+    root = resolveCodifyRoot(cwd);
   } catch {
   }
   const now = (options.now ?? (() => /* @__PURE__ */ new Date()))();
   const declines = options.declines ?? openDeclineSources(cwd, now);
   const { ghOk, prs } = fetchWindowPrs(cwd, now);
-  const covered = coveredClassesFromRules(path81.join(cwd, ".claude", "rules"));
-  const { vocabulary } = readProjectFindingClassesChecked(cwd);
+  const covered = coveredClassesFromRules(path81.join(root, ".claude", "rules"));
+  const { vocabulary } = readProjectFindingClassesChecked(root);
   const tallyResult = computeTally({
     coveredClass: (findingClass2) => covered.has(findingClass2),
     prs,
@@ -43626,7 +43627,7 @@ var run4 = (argv, options = {}) => {
     vocabulary,
     windowDays: WINDOW_DAYS
   });
-  const snapshotResult = readReviewSnapshot(cwd);
+  const snapshotResult = readReviewSnapshot(root);
   if (snapshotResult.status === "malformed") {
     structuredError({
       code: "malformed_snapshot",
@@ -55360,9 +55361,12 @@ var APPLY_HELP_TEXT = `Usage: gaia sandbox apply --registry <value> --docker-pre
        [--settings-path <path>] [--capability <ready|needs-deps|unsupported>]
 
   Deep-merge the seed fragment into --settings-path (default
-  .claude/settings.local.json; created as {} if absent), verify the path is
+  .claude/settings.local.json at the root of the checkout the command runs in,
+  from any folder inside it; created as {} if absent), verify the path is
   gitignored (warns to stderr if not; never fails on that), then record the
-  per-machine marker with outcome 'enabled'.
+  per-machine marker with outcome 'enabled'. A relative --settings-path is
+  read from the current folder. Outside a git repository it writes nothing and
+  fails.
 `;
 var APPLY_FLAG_SPECS = [
   { flag: "--registry", key: "registry", kind: "string", required: true },
@@ -55382,7 +55386,7 @@ var APPLY_FLAG_SPECS = [
 ];
 var resolveSettingsPath = (cwd, settingsPathArgument) => {
   if (settingsPathArgument === void 0) {
-    return path134.join(cwd, ".claude", "settings.local.json");
+    return path134.join(resolveRepoRoot(cwd), ".claude", "settings.local.json");
   }
   return path134.isAbsolute(settingsPathArgument) ? settingsPathArgument : path134.join(cwd, settingsPathArgument);
 };
@@ -55428,10 +55432,22 @@ var runApply = (argv, options = {}) => {
   const dockerPresent = built.value.dockerPresent;
   const capability = built.value.capability ?? "ready";
   const cwd = options.cwd ?? process.cwd();
-  const settingsPath = resolveSettingsPath(
-    cwd,
-    built.value.settingsPath
-  );
+  let mainRoot;
+  let settingsPath;
+  try {
+    mainRoot = resolveMainWorktreeRoot(cwd);
+    settingsPath = resolveSettingsPath(
+      cwd,
+      built.value.settingsPath
+    );
+  } catch (error62) {
+    structuredError({
+      code: "not_a_git_repo",
+      message: `gaia sandbox apply must run inside a git repository: ${error62 instanceof Error ? error62.message : String(error62)}`,
+      subcommand: "sandbox apply"
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
   const existing = readExistingSettings(settingsPath);
   if (!existing.ok) return failInvalid("sandbox apply", existing.message);
   const merged = mergeSandboxSettings(
@@ -55445,19 +55461,8 @@ var runApply = (argv, options = {}) => {
   atomicWriteFileSync(settingsPath, `${JSON.stringify(merged, null, 2)}
 `);
   warnIfNotGitignored(settingsPath, cwd);
-  let repoRoot;
-  try {
-    repoRoot = resolveMainWorktreeRoot(cwd);
-  } catch (error62) {
-    structuredError({
-      code: "not_a_git_repo",
-      message: `gaia sandbox apply must run inside a git repository: ${error62 instanceof Error ? error62.message : String(error62)}`,
-      subcommand: "sandbox apply"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
   const nowDate = (options.now ?? (() => /* @__PURE__ */ new Date()))();
-  writeSandboxMarker(repoRoot, {
+  writeSandboxMarker(mainRoot, {
     capability,
     outcome: "enabled",
     resolved_at: nowDate.toISOString(),
@@ -57899,7 +57904,7 @@ var unconfirmedError = (name, cause, registration) => {
   const { importLine, importName } = registration;
   const addImport2 = importLine === void 0 ? "" : `add \`${importLine}\` and `;
   return new Error(
-    `Could not confirm that test/mocks/index.ts registers the ${name} handlers: ${cause}. Nothing was written. If the file already registers them, it needs no change. To let this command go on, ${addImport2}put \`...${importName}\` first in the default-exported \`handlers\` array, declared with \`const handlers\` or \`export const handlers\` at the start of a line, then run it again.`
+    `Could not confirm that test/mocks/index.ts registers the ${name} handlers: ${cause}. Nothing was written. If the file already registers them, it needs no change. To let this command go on, ${addImport2}put \`...${importName}\` first in the default-exported \`handlers\` array, declared with \`const handlers\` or \`export const handlers\` at the start of a line and exported with \`export default handlers;\`, then run it again.`
   );
 };
 var planHandlerList = (repoRoot, derived2) => {
@@ -58653,7 +58658,7 @@ var run44 = async (argv, options = {}) => {
 };
 
 // src/setup/detect-remote.ts
-import { execFileSync as execFileSync4 } from "node:child_process";
+import { execFileSync as execFileSync5 } from "node:child_process";
 
 // src/util/parse-remote-url.ts
 var stripGitSuffix = (value) => value.endsWith(".git") ? value.slice(0, -4) : value;
@@ -58710,16 +58715,54 @@ var parseRemoteUrl = (url2) => {
   return null;
 };
 
+// src/util/remote-host.ts
+import { execFileSync as execFileSync4 } from "node:child_process";
+var GITHUB_HOST = "github.com";
+var GITHUB_SSH_HOSTS = /* @__PURE__ */ new Set([GITHUB_HOST, "ssh.github.com"]);
+var SSH_LOOKUP_TIMEOUT_MS = 2e3;
+var HTTP_URL_RE = /^https?:/iu;
+var USER_RE = /^(?:ssh:\/\/)?([^/:@]+)@/u;
+var PORT_RE = /:\d+$/u;
+var HOSTNAME_LINE_RE = /^hostname (\S+)$/mu;
+var isGithubSshHost = (host) => GITHUB_SSH_HOSTS.has(host.toLowerCase());
+var lookUpSshHostname = (destination) => {
+  if (destination.startsWith("-")) return null;
+  try {
+    const config2 = execFileSync4("ssh", ["-G", "--", destination], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: SSH_LOOKUP_TIMEOUT_MS
+    });
+    return HOSTNAME_LINE_RE.exec(config2)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+};
+var resolveRemoteHost = ({
+  host,
+  url: url2
+}) => {
+  if (host === GITHUB_HOST || HTTP_URL_RE.test(url2)) return host;
+  const bareHost = host.replace(PORT_RE, "");
+  if (isGithubSshHost(bareHost)) return GITHUB_HOST;
+  const user = USER_RE.exec(url2)?.[1];
+  const hostname3 = lookUpSshHostname(
+    user === void 0 ? bareHost : `${user}@${bareHost}`
+  );
+  return hostname3 !== null && isGithubSshHost(hostname3) ? GITHUB_HOST : host;
+};
+
 // src/setup/detect-remote.ts
 var HELP_TEXT38 = `Usage: gaia setup detect-remote [--json]
 
   Read \`git remote get-url origin\` and parse it. Returns parsed
-  owner/repo/host on success; \`found: false\` on missing remote.
+  owner/repo/host on success; \`found: false\` on missing remote. An SSH alias
+  that ssh resolves to GitHub is reported as host github.com.
 `;
 var HELP_TOKENS36 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var tryGitRemoteUrl = (cwd) => {
   try {
-    const result = execFileSync4("git", ["remote", "get-url", "origin"], {
+    const result = execFileSync5("git", ["remote", "get-url", "origin"], {
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"]
@@ -58791,7 +58834,7 @@ var run45 = (argv, options = {}) => {
   const parsed = parseRemoteUrl(url2);
   const output2 = parsed === null ? { found: false, host: null, owner: null, repo: null, url: url2 } : {
     found: true,
-    host: parsed.host,
+    host: resolveRemoteHost(parsed),
     owner: parsed.owner,
     repo: parsed.repo,
     url: parsed.url
@@ -61370,7 +61413,7 @@ import { readFileSync as readFileSync69 } from "node:fs";
 import path156 from "node:path";
 
 // src/update-deps/advisory-sources.ts
-import { execFileSync as execFileSync5, spawnSync as spawnSync4 } from "node:child_process";
+import { execFileSync as execFileSync6, spawnSync as spawnSync4 } from "node:child_process";
 var ADVISORY_SPAWN_TIMEOUT_MS = 6e4;
 var PNPM_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 var REPOSITORY_SEGMENT_PATTERN = /^[\w.-]+$/u;
@@ -61390,7 +61433,7 @@ var advisoryPnpmRunner = (args, options) => {
 };
 var readOriginUrl = (cwd) => {
   try {
-    return execFileSync5("git", ["remote", "get-url", "origin"], {
+    return execFileSync6("git", ["remote", "get-url", "origin"], {
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"]
@@ -61403,7 +61446,7 @@ var resolveGithubRepository = (cwd, originReader = readOriginUrl) => {
   const url2 = originReader(cwd);
   if (url2 === null || url2.length === 0) return { ok: false, reason: "no-remote" };
   const parsed = parseRemoteUrl(url2);
-  if (parsed?.host.toLowerCase() !== "github.com" || !REPOSITORY_SEGMENT_PATTERN.test(parsed.owner) || !REPOSITORY_SEGMENT_PATTERN.test(parsed.repo)) {
+  if (parsed === null || resolveRemoteHost(parsed).toLowerCase() !== GITHUB_HOST || !REPOSITORY_SEGMENT_PATTERN.test(parsed.owner) || !REPOSITORY_SEGMENT_PATTERN.test(parsed.repo)) {
     return { ok: false, reason: "non-github-remote" };
   }
   return { ok: true, owner: parsed.owner, repo: parsed.repo };
@@ -63349,7 +63392,7 @@ var run65 = (argv) => {
 };
 
 // src/update/lockfile-command.ts
-import { execFileSync as execFileSync6 } from "node:child_process";
+import { execFileSync as execFileSync7 } from "node:child_process";
 import { existsSync as existsSync50, readFileSync as readFileSync76 } from "node:fs";
 import path166 from "node:path";
 
@@ -63605,7 +63648,7 @@ var LockfileCommandError = class extends Error {
 };
 var gitShow = (root, ref, relativePath) => {
   try {
-    return execFileSync6("git", ["-C", root, "show", `${ref}:${relativePath}`], {
+    return execFileSync7("git", ["-C", root, "show", `${ref}:${relativePath}`], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"]
     });
@@ -63615,7 +63658,7 @@ var gitShow = (root, ref, relativePath) => {
 };
 var assertReadableRef = (root, ref) => {
   try {
-    execFileSync6(
+    execFileSync7(
       "git",
       ["-C", root, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`],
       { stdio: ["ignore", "ignore", "ignore"] }
@@ -64620,7 +64663,7 @@ var isInsideScope = (relPath, scopeDirs) => [...scopeDirs].some(
 );
 
 // src/update/regen-regions-spawn.ts
-import { execFileSync as execFileSync7 } from "node:child_process";
+import { execFileSync as execFileSync8 } from "node:child_process";
 import path172 from "node:path";
 var resolveRepoPrefix = (root) => {
   try {
@@ -64663,7 +64706,7 @@ var SPAWN_MAX_BUFFER_BYTES = 32 * 1024 * 1024;
 var SPAWN_TIMEOUT_MS = 5 * 60 * 1e3;
 var trySpawn = (decl, root) => {
   try {
-    execFileSync7(
+    execFileSync8(
       decl.interpreter,
       [path172.resolve(root, decl.operand), ...decl.args],
       {
@@ -67321,10 +67364,10 @@ import { existsSync as existsSync57, readdirSync as readdirSync13, readFileSync 
 import path179 from "node:path";
 
 // src/wiki/util/git.ts
-import { execFileSync as execFileSync8 } from "node:child_process";
+import { execFileSync as execFileSync9 } from "node:child_process";
 var runGit = (args, options = {}) => {
   const cwd = options.cwd ?? process.cwd();
-  const result = execFileSync8("git", args, {
+  const result = execFileSync9("git", args, {
     cwd,
     encoding: "utf8",
     maxBuffer: MAX_GIT_BUFFER_BYTES,
@@ -67347,7 +67390,7 @@ var shortSha = (sha2, cwd) => {
 };
 var isReachable = (sha2, cwd) => {
   try {
-    execFileSync8("git", ["merge-base", "--is-ancestor", sha2, "HEAD"], {
+    execFileSync9("git", ["merge-base", "--is-ancestor", sha2, "HEAD"], {
       cwd,
       stdio: ["ignore", "ignore", "ignore"]
     });
@@ -68680,7 +68723,7 @@ var run80 = (argv, options = {}) => {
 };
 
 // src/wiki/state-init.ts
-import { execFileSync as execFileSync9 } from "node:child_process";
+import { execFileSync as execFileSync10 } from "node:child_process";
 import { existsSync as existsSync62, mkdirSync as mkdirSync25 } from "node:fs";
 import path186 from "node:path";
 var HELP_TEXT74 = `Usage: gaia wiki state-init <sha>
@@ -68694,7 +68737,7 @@ var HELP_TEXT74 = `Usage: gaia wiki state-init <sha>
 var HELP_TOKENS73 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var resolveFullSha = (ref, cwd) => {
   try {
-    const out = execFileSync9(
+    const out = execFileSync10(
       "git",
       ["rev-parse", "--verify", `${ref}^{commit}`],
       {

@@ -5,6 +5,7 @@ import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
 import {atomicWriteFileSync} from '../util/atomic-write.js';
 import {resolveMainWorktreeRoot} from '../util/main-root.js';
+import {resolveRepoRoot} from '../util/repo-root.js';
 import {mergeSandboxSettings} from './apply.js';
 import {CAPABILITIES} from './capability.js';
 import type {Capability} from './capability.js';
@@ -17,9 +18,12 @@ const APPLY_HELP_TEXT = `Usage: gaia sandbox apply --registry <value> --docker-p
        [--settings-path <path>] [--capability <ready|needs-deps|unsupported>]
 
   Deep-merge the seed fragment into --settings-path (default
-  .claude/settings.local.json; created as {} if absent), verify the path is
+  .claude/settings.local.json at the root of the checkout the command runs in,
+  from any folder inside it; created as {} if absent), verify the path is
   gitignored (warns to stderr if not; never fails on that), then record the
-  per-machine marker with outcome 'enabled'.
+  per-machine marker with outcome 'enabled'. A relative --settings-path is
+  read from the current folder. Outside a git repository it writes nothing and
+  fails.
 `;
 
 const APPLY_FLAG_SPECS: readonly FlagSpec[] = [
@@ -44,7 +48,7 @@ const resolveSettingsPath = (
   settingsPathArgument: string | undefined
 ): string => {
   if (settingsPathArgument === undefined) {
-    return path.join(cwd, '.claude', 'settings.local.json');
+    return path.join(resolveRepoRoot(cwd), '.claude', 'settings.local.json');
   }
 
   return path.isAbsolute(settingsPathArgument) ? settingsPathArgument : (
@@ -117,10 +121,24 @@ export const runApply = (
   const capability =
     (built.value.capability as Capability | undefined) ?? 'ready';
   const cwd = options.cwd ?? process.cwd();
-  const settingsPath = resolveSettingsPath(
-    cwd,
-    built.value.settingsPath as string | undefined
-  );
+  let mainRoot: string;
+  let settingsPath: string;
+
+  try {
+    mainRoot = resolveMainWorktreeRoot(cwd);
+    settingsPath = resolveSettingsPath(
+      cwd,
+      built.value.settingsPath as string | undefined
+    );
+  } catch (error) {
+    structuredError({
+      code: 'not_a_git_repo',
+      message: `gaia sandbox apply must run inside a git repository: ${error instanceof Error ? error.message : String(error)}`,
+      subcommand: 'sandbox apply',
+    });
+
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
 
   const existing = readExistingSettings(settingsPath);
 
@@ -139,22 +157,8 @@ export const runApply = (
   atomicWriteFileSync(settingsPath, `${JSON.stringify(merged, null, 2)}\n`);
   warnIfNotGitignored(settingsPath, cwd);
 
-  let repoRoot: string;
-
-  try {
-    repoRoot = resolveMainWorktreeRoot(cwd);
-  } catch (error) {
-    structuredError({
-      code: 'not_a_git_repo',
-      message: `gaia sandbox apply must run inside a git repository: ${error instanceof Error ? error.message : String(error)}`,
-      subcommand: 'sandbox apply',
-    });
-
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-
   const nowDate = (options.now ?? (() => new Date()))();
-  writeSandboxMarker(repoRoot, {
+  writeSandboxMarker(mainRoot, {
     capability,
     outcome: 'enabled',
     resolved_at: nowDate.toISOString(),

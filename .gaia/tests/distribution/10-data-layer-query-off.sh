@@ -43,19 +43,24 @@ INIT_COMMAND_DOC="$SCAFFOLD/.claude/commands/gaia-init.md"
 
 # --- 1. Step 3, sourced from the shipped command doc -------------------------
 
-# The Automatic apply-defaults bullets name each Step 3 variable they set
-# (`STRIP_I18N=false`, `QUERY=false`).
+# The Automatic mode table is the one statement of the defaults, so each Step 3
+# value is read from its row.
 automatic_default() {
-  local value
-  value="$(grep -oE "\`$1=[a-z]+\`" "$INIT_COMMAND_DOC" | head -n 1 | sed -E "s/^\`$1=([a-z]+)\`$/\\1/")"
-  [ -n "$value" ] \
-    || { fail "gaia-init.md names no Automatic default for $1"; exit 1; }
-  printf '%s' "$value"
+  awk -F'|' -v setting="$1" '
+    { name = $2; value = $3; gsub(/^ +| +$/, "", name); gsub(/^ +| +$/, "", value) }
+    name == setting { print value; exit }
+  ' "$INIT_COMMAND_DOC"
 }
-STRIP_I18N="$(automatic_default STRIP_I18N)"
-QUERY="$(automatic_default QUERY)"
-[ "$QUERY" = "false" ] \
-  || { fail "gaia-init.md Automatic default is QUERY=$QUERY, expected false"; exit 1; }
+expect_automatic_default() {
+  local value
+  value="$(automatic_default "$1")"
+  [ "$value" = "$2" ] \
+    || { fail "gaia-init.md Automatic default for '$1' is '$value', expected '$2'"; exit 1; }
+}
+expect_automatic_default "Additional languages" "None, i18n scaffolding kept"
+STRIP_I18N=false
+expect_automatic_default "TanStack Query" "No"
+QUERY=false
 
 # Step 3's command block: the first fenced bash block under "## Step 3".
 awk '
