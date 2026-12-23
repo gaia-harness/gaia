@@ -43,6 +43,6 @@ If the config declares a key the lockfile block omits, or `pnpm why` shows a ver
 
 ## Where this bites
 
-The `update-deps` skill's override audit (Phase 0 and Phase 6) toggles each override key out, re-resolves, and tests whether removal regresses a peer dependency or reintroduces an advisory. The audit re-resolves with `pnpm dedupe`, because with `pnpm install` the tree never moves: the audit reads a stale graph, its keep/remove decisions are unreliable, and a restored key can be left unapplied, silently disabling its floor. Before it finishes, the audit asserts the lockfile `overrides:` block matches config.
+The `update-deps` skill's override audit (Phase 0 and Phase 6) toggles each override key out, re-resolves, and tests whether removal regresses a peer dependency or adds an advisory finding. The audit re-resolves with `pnpm dedupe`, because with `pnpm install` the tree never moves: the audit reads a stale graph, its keep/remove decisions are unreliable, and a restored key can be left unapplied, silently disabling its floor. Before it finishes, the audit asserts the lockfile `overrides:` block matches config.
 
 See [[pnpm]], [[pnpm-audit]].
