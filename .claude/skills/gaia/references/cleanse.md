@@ -49,7 +49,7 @@ Dispatch every subagent below as `general-purpose` on model `sonnet`, with the p
 
 ### The owner question
 
-The files an unchecked action marks `owner: adopter` are the project's own. A promote's wiki page is one of them, also when it does not exist yet. Ask which of them may be edited: one `AskUserQuestion` call, `multiSelect: true`, header `Edit file?`, question "Which of your own files may the audit edit?", one option per file (label its repo-relative path, description the ids of the actions that edit it). No option is recommended. Past four files add questions to the call; past sixteen, another call. Stage 2 skips the actions of a file that was not picked.
+The files an unchecked action marks `owner: adopter` are the project's own. On a retry, actions marked `[~]` or `[!]` count as unchecked. A promote's wiki page is one of them, also when it does not exist yet. Ask which of them may be edited: one `AskUserQuestion` call, `multiSelect: true`, header `Edit file?`, question "Which of your own files may the audit edit?", one option per file (label its repo-relative path, description the ids of the actions that edit it). No option is recommended. Past four files add questions to the call; past sixteen, another call. Stage 2 skips the actions of a file that was not picked.
 
 With no such file, do not ask. With nobody to answer, nothing is approved.
 

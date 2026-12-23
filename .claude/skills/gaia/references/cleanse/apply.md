@@ -19,7 +19,7 @@ AGENT_MEMORY_DIR="$HOME/.claude/agent-memory"
    - over 72 hours old: print `draft too old (>72h), re-run /gaia-cleanse` and stop
    - over 24 hours old: print a warning with its age, and go on
 2. Its `project_root`, `memory_dir` and `agent_memory_dir` must equal the values above. If one differs, print which and stop.
-3. When `git rev-parse HEAD` differs from its `git_head`, print a warning and go on. Mark every action on a file that `git status --short` lists `[~]`, reason `dirty`.
+3. When `git rev-parse HEAD` differs from its `git_head`, print a warning and go on. On a retry, actions marked `[~]` or `[!]` count as unchecked: set them back to `[ ]` and drop the old reason. Then mark every action on a file that `git status --short` lists `[~]`, reason `dirty`.
 
 ## Step 5, Apply
 
