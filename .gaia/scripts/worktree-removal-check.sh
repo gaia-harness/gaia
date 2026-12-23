@@ -2,9 +2,9 @@
 # shellcheck shell=bash
 #
 # worktree-removal-check.sh: the stop that runs before a merged worktree is
-# removed. merge-cleanup.sh runs it for the post-merge cleanup, which removes with `git worktree remove --force` or
-# `ExitWorktree({action: "remove", discard_changes: true})`, and both destroy
-# whatever the tree still holds. Run it by any path that resolves; the
+# removed. merge-cleanup.sh runs it for the post-merge cleanup, which removes
+# with `git worktree remove --force` or `ExitWorktree({action: "remove",
+# discard_changes: true})`, and both destroy whatever the tree still holds. Run it by any path that resolves; the
 # spelling below assumes a shell at the checkout root:
 #   bash .gaia/scripts/worktree-removal-check.sh --tree <absolute worktree path>
 #
@@ -33,7 +33,9 @@
 # The unpushed half runs only while the branch's upstream ref exists. After a
 # squash merge that deletes the remote branch, a fetch prune removes the
 # upstream ref, and from then on the branch's commits cannot be told from
-# unpushed ones; counting them would stop every such cleanup.
+# unpushed ones here; counting them would stop every such cleanup.
+# merge-cleanup.sh covers that case: it compares the branch with the merged
+# pull request's head.
 #
 # A plain literal-path script so a session inside the worktree can run it as
 # one command: the runtime refuses a captured substitution on the command

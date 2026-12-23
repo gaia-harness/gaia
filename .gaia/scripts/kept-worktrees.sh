@@ -17,7 +17,8 @@
 # worktree-removal-check.sh stops a removal when the tree still holds work and
 # says so once, in that run's output; nothing else surfaces the tree again.
 # Candidates come from two sources:
-#   ledger   `record`, which the check runs when it stops, writes one line per
+#   ledger   `record`, which that check runs when it stops, and merge-cleanup.sh
+#            when the branch holds unmerged commits, writes one line per
 #            tree path (tree, branch, why; tab separated) to the main
 #            checkout's .gaia/local/kept-worktrees.tsv, so every tree reads
 #            one ledger. The cleanup arm stops before its `git fetch --prune`,
@@ -31,8 +32,8 @@
 #
 # A candidate is listed only when it is orphaned, and unknown on any term
 # means not listed:
-#   merged   a ledger tree is merged by contract: the check runs only from
-#            post-merge cleanup. A [gone] tree is merged when its tip is an
+#   merged   a ledger tree is merged by contract: only the post-merge
+#            cleanup records one. A [gone] tree is merged when its tip is an
 #            ancestor of its remote's HEAD branch, or when the cached lookup
 #            found a merged pull request whose head is that tip. A squash
 #            merge defeats the ancestry test, so `lookup-merged` asks gh, in a

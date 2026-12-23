@@ -8,7 +8,7 @@
 #   bash .gaia/scripts/merge-cleanup.sh --pr <N>
 #   bash .gaia/scripts/merge-cleanup.sh --pr <N> --check <worktree path>
 #
-# `--check` runs the checks for that one worktree and changes nothing. It is
+# `--check` runs the checks for that one worktree and removes nothing. It is
 # for a caller about to remove the tree another way, as `ExitWorktree` does.
 #
 # Every check runs before the first change, so a stop at a check leaves the
@@ -105,6 +105,7 @@ if [ "$pull_request_state" != MERGED ]; then
 fi
 
 default_branch="$(gaia_default_branch "$main_root")"
+pull_steps="git -C $main_root pull --ff-only origin $default_branch, then pnpm -C $main_root install --frozen-lockfile"
 if [ "$branch" = "$default_branch" ]; then
   stop "pull request #$pull_request comes from a branch named $branch, which is this repository's default branch. Nothing was changed." \
     "clean up by hand: find which local branch and worktree held this work, and leave $branch alone."
@@ -125,6 +126,25 @@ branch_exists() { git -C "$main_root" show-ref --verify --quiet "refs/heads/$bra
 
 tree="$(linked_tree_of "$branch")"
 
+# A linked worktree on the merged commit without the branch checked out: its
+# HEAD is detached, or its local branch has another name.
+unmatched_tree="$(printf '%s\n' "$worktree_list" | awk -v head="HEAD $merged_head" -v matched="$tree" '
+  /^worktree / { count++; path = substr($0, 10) }
+  count > 1 && $0 == head && path != matched { print path; exit }
+')"
+nothing_found=false
+if [ -z "$tree" ] && ! branch_exists; then nothing_found=true; fi
+
+# report_unmatched: names what the cleanup did not find or did not remove.
+report_unmatched() {
+  if [ -n "$unmatched_tree" ]; then
+    printf 'Left in place: the worktree at %s is on the merged commit but does not have %s checked out. Next step: check it for work, then remove it with git worktree remove %s.\n' \
+      "$unmatched_tree" "$branch" "$unmatched_tree"
+  elif [ "$nothing_found" = true ]; then
+    printf 'No local branch or worktree for %s was found, so there was none to remove.\n' "$branch"
+  fi
+}
+
 if [ "$check_only" = true ]; then
   check_root="$(gaia_resolve_tree_root "$check_tree")" || refuse "$check_tree is not a git work tree. Nothing was changed."
   if [ -z "$tree" ] || [ "$(gaia_resolve_tree_root "$tree" 2>/dev/null)" != "$check_root" ]; then
@@ -144,6 +164,10 @@ if branch_exists; then
       "check the connection to origin, then run this again."
   fi
   if ! git -C "$main_root" merge-base --is-ancestor "refs/heads/$branch" "$merged_head"; then
+    if [ -n "$tree" ] && [ -f "$SCRIPT_DIRECTORY/kept-worktrees.sh" ]; then
+      bash "$SCRIPT_DIRECTORY/kept-worktrees.sh" record --tree "$tree" --branch "$branch" \
+        --why "commits pull request #$pull_request did not merge" >/dev/null 2>&1 || true
+    fi
     printf 'Commits on %s that pull request #%s did not merge:\n' "$branch" "$pull_request" >&2
     git -C "$main_root" log --oneline "$merged_head..refs/heads/$branch" >&2
     stop "$branch holds work that was not merged. Nothing was changed${tree:+; the worktree stays at $tree}." \
@@ -163,7 +187,7 @@ fi
 if [ -n "$tree" ] && [ "$(gaia_resolve_tree_root "$SCRIPT_DIRECTORY" 2>/dev/null)" = "$(gaia_resolve_tree_root "$tree" 2>/dev/null)" ]; then
   main_copy="$main_root/.gaia/scripts/$PROGRAM_NAME"
   [ -f "$main_copy" ] || stop "the main checkout has no $PROGRAM_NAME yet, and this copy is inside the worktree it would remove. Nothing was changed." \
-    "run git -C $main_root pull --ff-only origin $default_branch, then bash $main_copy --pr $pull_request."
+    "run $pull_steps, then bash $main_copy --pr $pull_request."
   exec bash "$main_copy" --pr "$pull_request"
 fi
 
@@ -185,7 +209,7 @@ fi
 if [ -n "$tree" ]; then
   git -C "$main_root" worktree remove --force "$tree" \
     || stop "git could not remove the worktree at $tree. The branch was not deleted." \
-      "read git's message above. A locked worktree is in use by the session its lock names: close that session, or leave the tree in place."
+      "read git's message above. A lock names the session using the tree: close that session, or once its process has exited run git -C $main_root worktree unlock $tree, then run this again."
 fi
 
 if [ "$main_branch" = "$branch" ]; then
@@ -203,7 +227,7 @@ bash "$SCRIPT_DIRECTORY/state-cleanup.sh" --branch "$branch"
 git -C "$main_root" fetch --prune origin \
   || printf 'The fetch failed, so origin/%s may still be listed. The next git fetch --prune removes it.\n' "$branch" >&2
 
-pull_steps="git -C $main_root pull --ff-only origin $default_branch, then pnpm -C $main_root install --frozen-lockfile"
+report_unmatched
 
 if [ "$main_branch" != "$default_branch" ]; then
   printf 'Cleaned up after pull request #%s. The main checkout is on %s, held by a peer session: skipped the pull and the install. Next steps: %s.\n' \
@@ -215,8 +239,14 @@ head_before_pull="$(git -C "$main_root" rev-parse HEAD)"
 git -C "$main_root" pull --ff-only origin "$default_branch" \
   || stop "The pull failed. $branch is already cleaned up, and no work was lost: pull request #$pull_request merged all of it." "finish by hand: $pull_steps."
 
-if ! git -C "$main_root" diff --quiet "$head_before_pull" HEAD -- pnpm-lock.yaml; then
-  pnpm -C "$main_root" install --frozen-lockfile \
+# An install rewrites .modules.yaml, so a newer lockfile was pulled by hand or
+# its install failed. The subshell matters: Node cannot start in a directory
+# that was just removed, which may be this one, even with `pnpm -C`.
+lockfile="$main_root/pnpm-lock.yaml"
+modules_directory="$main_root/node_modules"
+if ! git -C "$main_root" diff --quiet "$head_before_pull" HEAD -- pnpm-lock.yaml \
+  || { [ -d "$modules_directory" ] && [ "$lockfile" -nt "$modules_directory/.modules.yaml" ]; }; then
+  (cd "$main_root" && pnpm install --frozen-lockfile) \
     || stop "The install failed. $branch and its worktree are already cleaned up, and the main checkout is pulled." \
       "run pnpm -C $main_root install --frozen-lockfile and read its output."
 fi

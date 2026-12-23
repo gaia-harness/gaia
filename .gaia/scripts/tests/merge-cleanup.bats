@@ -2,7 +2,7 @@
 # Behavior of .gaia/scripts/merge-cleanup.sh, the local cleanup after a merge.
 #
 # Each case runs the script against a throwaway fixture: a bare origin, a main
-# checkout one commit behind it, a feature branch, and a squash merge made on
+# checkout behind it, a feature branch, and a squash merge made on
 # the remote, so the local branch is unmerged by ancestry exactly as after a
 # real squash. `gh` and `pnpm` are stubs on PATH: gh answers the pull request
 # read from GH_ANSWER, and pnpm logs how it was called and can be told to fail.
@@ -42,7 +42,9 @@ setup() {
   mkdir -p "$BATS_TEST_TMPDIR/stub-bin"
   cat >"$BATS_TEST_TMPDIR/stub-bin/pnpm" <<'STUB'
 #!/usr/bin/env bash
-printf '%s|%s\n' "$(pwd -P)" "$*" >>"$PNPM_LOG"
+# Node cannot start in a directory that no longer exists.
+/bin/pwd -P >/dev/null 2>&1 || { echo "uv_cwd: ENOENT" >&2; exit 7; }
+printf '%s|%s\n' "$(/bin/pwd -P)" "$*" >>"$PNPM_LOG"
 exit "${PNPM_STUB_EXIT:-0}"
 STUB
   cat >"$BATS_TEST_TMPDIR/stub-bin/gh" <<'STUB'
@@ -66,8 +68,8 @@ commit_file() { # repo name
 }
 
 # build_fixture_template <dir> <branch> <lock|nolock>: builds the fixture in
-# <dir> and sets ORIGIN, MAIN. The main checkout is left on FIXTURE_DEFAULT, one
-# commit behind its remote-tracking ref, and origin/HEAD is recorded only when
+# <dir> and sets ORIGIN, MAIN. The main checkout is left on FIXTURE_DEFAULT,
+# behind the remote and not yet fetched, and origin/HEAD is recorded only when
 # FIXTURE_ORIGIN_HEAD is set; <branch> exists locally and its remote-tracking
 # ref exists, while the remote has dropped it. With `lock` the squash commit
 # also changes `pnpm-lock.yaml`.
@@ -132,7 +134,7 @@ make_fixture() {
 install_scripts() {
   local file
   mkdir -p "$MAIN/.gaia/scripts" "$MAIN/.gaia/local" || return 1
-  for file in merge-cleanup.sh main-only-lib.sh worktree-removal-check.sh state-cleanup.sh stash-reap-lib.sh state-reaper-classes.sh state-reaper-lib.sh main-root-lib.sh state-registry-lib.sh branch-name-lib.sh audit-key-lib.sh audit-loop-state-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh; do
+  for file in merge-cleanup.sh main-only-lib.sh worktree-removal-check.sh kept-worktrees.sh state-cleanup.sh stash-reap-lib.sh state-reaper-classes.sh state-reaper-lib.sh main-root-lib.sh state-registry-lib.sh branch-name-lib.sh audit-key-lib.sh audit-loop-state-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh; do
     cp "$REPO_ROOT/.gaia/scripts/$file" "$MAIN/.gaia/scripts/$file" || return 1
   done
   cp "$REPO_ROOT/.gaia/state-registry.json" "$MAIN/.gaia/state-registry.json" || return 1
@@ -363,6 +365,7 @@ check_second_run_after_a_full_one() { # <dir>
   succeeded || return 1
   clean_up
   succeeded && branch_removed && main_is_pulled || return 1
+  says "No local branch or worktree for $BRANCH was found" || return 1
   [ "$(wc -l <"$PNPM_LOG" | tr -d ' ')" -eq 1 ] || { echo "FAIL: the second run installed again"; return 1; }
 }
 
@@ -454,7 +457,7 @@ check_install() { # <dir> <path|name> <lock|nolock>
     [ ! -s "$PNPM_LOG" ] || { echo "FAIL: pnpm was called without a lockfile change: $(cat "$PNPM_LOG")"; return 1; }
     return 0
   fi
-  expected="|-C $(cd "$MAIN" && pwd -P) install --frozen-lockfile"
+  expected="$(cd "$MAIN" && pwd -P)|install --frozen-lockfile"
   [ "$(wc -l <"$PNPM_LOG" | tr -d ' ')" -eq 1 ] || { echo "FAIL: pnpm was not called once: $(cat "$PNPM_LOG")"; return 1; }
   grep -Fq -- "$expected" "$PNPM_LOG" || { echo "FAIL: pnpm was not called as '$expected': $(cat "$PNPM_LOG")"; return 1; }
 }
@@ -465,6 +468,46 @@ check_failed_install_is_reported() { # <dir>
   clean_up
   [ "$STATUS" -eq 1 ] || { echo "FAIL: a failed install exited $STATUS: $OUT"; return 1; }
   says "The install failed" && says "install --frozen-lockfile" && branch_removed && main_is_pulled
+}
+
+# The second run pulls nothing, so only the installed state can show that the
+# first run's install is still owed.
+check_second_run_after_a_failed_install() { # <dir>
+  export PNPM_STUB_EXIT=1
+  prepare_tree "$1" lock clean || return 1
+  mkdir "$MAIN/node_modules" || return 1
+  printf 'node_modules/\n' >>"$MAIN/.git/info/exclude" || return 1
+  clean_up
+  [ "$STATUS" -eq 1 ] || { echo "FAIL: a failed install exited $STATUS: $OUT"; return 1; }
+  export PNPM_STUB_EXIT=0
+  clean_up
+  succeeded || return 1
+  [ "$(wc -l <"$PNPM_LOG" | tr -d ' ')" -eq 2 ] || { echo "FAIL: the second run did not install: $OUT"; return 1; }
+  touch -t 203801010000 "$MAIN/node_modules/.modules.yaml" || return 1
+  clean_up
+  succeeded || return 1
+  [ "$(wc -l <"$PNPM_LOG" | tr -d ' ')" -eq 2 ] || { echo "FAIL: an up-to-date checkout was installed again"; return 1; }
+}
+
+check_unmatched_tree_is_reported() { # <dir> <detached|renamed>
+  prepare_tree "$1" nolock clean || return 1
+  if [ "$2" = detached ]; then
+    git -C "$TREE" checkout -q --detach || return 1
+  else
+    git -C "$TREE" branch -q -m another-name || return 1
+  fi
+  clean_up
+  succeeded || return 1
+  [ -e "$TREE/feature" ] || { echo "FAIL: the unmatched worktree was removed"; return 1; }
+  says "Left in place: the worktree at $(cd "$TREE" && pwd -P)"
+}
+
+check_unmerged_stop_is_recorded() { # <dir>
+  prepare_tree "$1" nolock unpushed || return 1
+  clean_up
+  [ "$STATUS" -eq 1 ] || { echo "FAIL: exit $STATUS: $OUT"; return 1; }
+  grep -qF "$(cd "$TREE" && pwd -P)"$'\t'"$BRANCH"$'\t' "$MAIN/.gaia/local/kept-worktrees.tsv" \
+    || { echo "FAIL: the kept tree is not in the ledger"; return 1; }
 }
 
 check_failed_pull_is_reported() { # <dir>
@@ -522,7 +565,14 @@ run_case() {
 @test "a second run finishes a partial one and repeats nothing" {
   run_case "after a full run" main "" check_second_run_after_a_full_one || return 1
   run_case "after a failed pull" main "" check_second_run_after_a_failed_pull || return 1
+  run_case "after a failed install" main "" check_second_run_after_a_failed_install || return 1
   run_case "after the tree's directory was deleted by hand" main "" check_tree_directory_already_deleted
+}
+
+@test "a worktree the cleanup keeps is named, and one with unmerged commits is recorded" {
+  run_case "detached HEAD" main "" check_unmatched_tree_is_reported detached || return 1
+  run_case "another branch name" main "" check_unmatched_tree_is_reported renamed || return 1
+  run_case "unmerged commit" main "" check_unmerged_stop_is_recorded
 }
 
 # bats test_tags=protected
@@ -558,7 +608,7 @@ run_case() {
   done
 }
 
-@test "the install runs once, only after a pull that changed the lockfile, and a failed pull or install is reported" {
+@test "a pull that changed the lockfile installs once, and a failed pull or install is reported" {
   local arrival
   for arrival in path name; do
     run_case "$arrival: lockfile changed" main "" check_install "$arrival" lock || return 1

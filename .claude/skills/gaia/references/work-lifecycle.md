@@ -107,11 +107,11 @@ Only after `MERGED`. One script does it, run from the main checkout with `<N>` t
 bash .gaia/scripts/merge-cleanup.sh --pr <N>
 ```
 
-It finds the branch and its worktree, removes both, prunes the branch's local state, and pulls the default branch. Run it by the section below that matches how this session holds the branch.
+It finds the branch and its worktree, removes both, prunes the branch's local state, and pulls the default branch. Whatever it says it skipped or left in place, relay with its next steps. Run it by the section below that matches how this session holds the branch.
 
 - On a non-zero exit, stop and show its whole output. When it kept a worktree, name that worktree in the run's final report.
 - Never force a pull, and never stash. Never delete by hand what the script refused to delete, unless the user decides it.
-- A main checkout older than the script lacks it. On its default branch, pull it first with `git pull --ff-only origin <default branch>`. On any other branch, delete nothing and report that the cleanup is still to do.
+- A main checkout older than the script lacks it. On its default branch, pull it first with `git pull --ff-only origin <default branch>`; the script then runs the install that pull needs. On any other branch, delete nothing and report that the cleanup is still to do.
 
 ### Worktree entered by name in this session
 
@@ -121,7 +121,7 @@ For a tree this session created with `EnterWorktree({name})`. From inside it, wi
 bash .gaia/scripts/merge-cleanup.sh --pr <N> --check <worktree path>
 ```
 
-Only once it exits 0, call `ExitWorktree({action: "remove", discard_changes: true})`, which returns the session to the main checkout. Run the script there: the call leaves the renamed branch behind.
+On exit 127 the branch is older than the script: run the main checkout's copy instead, by its absolute path. Only once it exits 0, call `ExitWorktree({action: "remove", discard_changes: true})`, which returns the session to the main checkout. Run the script there: the call leaves the renamed branch behind.
 
 ### Worktree entered by path or in an earlier session
 
