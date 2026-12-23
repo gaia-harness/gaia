@@ -14,6 +14,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **New tagline:** GAIA now describes itself as "a disciplined harness for Claude Code" (#4497).
+
 ### Fixed
 
 - **`/update-gaia` never replaces a file of yours without asking:** when a release starts shipping a file at a path where your project already has its own, the update now asks and leaves yours untouched until you answer. This holds for updates that start from this release or later.
