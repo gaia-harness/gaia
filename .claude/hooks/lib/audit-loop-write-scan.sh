@@ -409,7 +409,7 @@ words_run_guarded_script() {
 # their quotes stripped (a quote the segment split cut in half), and either
 # reading executing a recorder counts.
 runs_guarded_script() {
-  local command_line="$1" matcher="${2:-guarded_script_kind}" segments segment words word_index count word
+  local command_line="$1" matcher="${2:-guarded_script_kind}" segment words word_index count word
   local -a segment_lines
   if [ "$matcher" = guarded_script_kind ] || [ "$matcher" = context_writer_execute_matcher ] || [ "$matcher" = context_writer_source_matcher ]; then
     case "$matcher" in
@@ -441,10 +441,8 @@ runs_guarded_script() {
         ;;
     esac
   fi
-  segments="${command_line//\$\(/$'\n'}"
-  segments="${segments//[;&|\`()]/$'\n'}"
-  gaia_safe_read_lines "$segments" || return 0
-  segment_lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  gaia_safe_read_segments "$command_line" || return 0
+  segment_lines=(${GAIA_SAFE_FIELDS[@]+"${GAIA_SAFE_FIELDS[@]}"})
   for segment in ${segment_lines[@]+"${segment_lines[@]}"}; do
     gaia_safe_read_words "$segment" || return 0
     words=(${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"})
@@ -452,9 +450,8 @@ runs_guarded_script() {
     [ "$count" -gt 0 ] || continue
     word_index=0
     while [ "$word_index" -lt "$count" ]; do
-      word="${words[$word_index]//\"/}"
-      word="${word//\'/}"
-      words[word_index]="$word"
+      gaia_safe_strip_quotes "${words[$word_index]}" || return 0
+      words[word_index]="$GAIA_SAFE_STRIPPED"
       word_index=$((word_index + 1))
     done
     words_run_guarded_script "$matcher" && return 0

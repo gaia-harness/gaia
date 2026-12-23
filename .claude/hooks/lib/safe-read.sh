@@ -16,6 +16,13 @@
 #       Fills GAIA_SAFE_FIELDS with the text split at any of the separator
 #       characters, as an IFS split of them: no globbing, and the empty fields
 #       between adjacent non-blank separators kept.
+#   gaia_safe_read_segments <text>
+#       Fills GAIA_SAFE_FIELDS with the segments, in order, left when the text
+#       is cut at newlines and at `$(` ; & | ( ) and backtick. A `$` is dropped
+#       only as part of `$(`. A segment can be empty, so a caller skips one with
+#       no words.
+#   gaia_safe_strip_quotes <word>
+#       Sets GAIA_SAFE_STRIPPED to the word with every `"` and `'` removed.
 #   gaia_safe_read_lines <text>
 #       Fills GAIA_SAFE_LINES with the text's lines as a `while IFS= read -r`
 #       loop over a here-string of it reads them: empty lines kept, and always
@@ -55,6 +62,38 @@ gaia_safe_read_fields() {
   # shellcheck disable=SC2206 # split at the separators on purpose, globbing off
   GAIA_SAFE_FIELDS=($1)
   [ "$glob_was_off" -eq 1 ] || set +f
+}
+
+# Here and in gaia_safe_strip_quotes, not `${text//.../...}`: on bash 3.2 its
+# time grows far faster than the text when the pattern matches often, seconds at
+# a few kilobytes. An IFS split's does not.
+gaia_safe_read_segments() {
+  local LC_ALL=C piece joined position=0
+  local -a pieces=()
+  # `$(` is two characters, which an IFS split cannot cut at, so the text is
+  # first cut at every `(` and the `$` before each one dropped. The `(` added
+  # at the end keeps the last piece's own `$`.
+  gaia_safe_read_fields "$1(" '(' || return 1
+  local field_count=${#GAIA_SAFE_FIELDS[@]}
+  for piece in ${GAIA_SAFE_FIELDS[@]+"${GAIA_SAFE_FIELDS[@]}"}; do
+    position=$((position + 1))
+    if [ "$position" -lt "$field_count" ]; then
+      case "$piece" in *'$') piece="${piece%?}" ;; esac
+    fi
+    pieces[${#pieces[@]}]="$piece"
+  done
+  local IFS=$'\n'
+  joined="${pieces[*]-}"
+  gaia_safe_read_fields "$joined" $';&|`)\n'
+}
+
+gaia_safe_strip_quotes() {
+  GAIA_SAFE_STRIPPED="$1"
+  case "$1" in *[\"\']*) ;; *) return 0 ;; esac
+  local LC_ALL=C
+  gaia_safe_read_fields "$1" "\"'" || return 1
+  local IFS=''
+  GAIA_SAFE_STRIPPED="${GAIA_SAFE_FIELDS[*]-}"
 }
 
 gaia_safe_read_lines() {

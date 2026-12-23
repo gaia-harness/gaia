@@ -5,8 +5,7 @@
 # cannot run must read as a write or refuse the call, never read as clean.
 #
 # A sed that fails after printing part of its output, and one that prints
-# nothing, stand in for a scrub that could not run (no sed on PATH). Most cases
-# run under /bin/bash (3.2 on macOS) and the bash on PATH.
+# nothing, stand in for a scrub that could not run (no sed on PATH).
 
 setup() {
   LIBRARIES=$(cd "$BATS_TEST_DIRNAME/../../../.claude/hooks/lib" && pwd)
@@ -70,4 +69,55 @@ setup() {
     gaia_rate_limits_guard_edits_tier .claude.json .claude.json "{\"tool_input\":{\"content\":\"x\"}}" && echo write
     echo done' _ "$LIBRARIES"
   [ "$output" = $'write\ndone' ]
+}
+
+# payload_for <command>: the Bash hook payload carrying it.
+payload_for() {
+  jq -n --arg command "$1" --arg cwd "$HOOKS" '{tool_name: "Bash", cwd: $cwd, tool_input: {command: $command}}'
+}
+
+# bats test_tags=protected
+@test "a segment split that fails refuses the call and says why" {
+  local hooks_copy="$BATS_TEST_TMPDIR/hooks" shell
+  cp -R "$HOOKS" "$hooks_copy"
+  printf '\ngaia_safe_read_segments() { return 1; }\n' >>"$hooks_copy/lib/safe-read.sh"
+  payload_for 'echo audit-loop-grant.sh' >"$BATS_TEST_TMPDIR/payload"
+  for shell in /bin/bash "$(command -v bash)"; do
+    echo "case: $shell"
+    run "$shell" "$hooks_copy/block-audit-loop-write.sh" <"$BATS_TEST_TMPDIR/payload"
+    [ "$status" -eq 2 ] || return 1
+    [[ "$output" == 'BLOCKED: block-audit-loop-write.sh cannot split this command'* ]] || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "a safe-read.sh with no segment split refuses the call by name" {
+  local hooks_copy="$BATS_TEST_TMPDIR/hooks"
+  cp -R "$HOOKS" "$hooks_copy"
+  printf '\nunset -f gaia_safe_read_segments\n' >>"$hooks_copy/lib/safe-read.sh"
+  payload_for 'echo audit-loop-grant.sh' >"$BATS_TEST_TMPDIR/payload"
+  run bash "$hooks_copy/block-audit-loop-write.sh" <"$BATS_TEST_TMPDIR/payload"
+  [ "$status" -eq 2 ] || return 1
+  [[ "$output" == *'cannot load lib/safe-read.sh'* ]] || return 1
+}
+
+# bash 3.2 in a UTF-8 locale is the slow case, so the guard runs under /bin/bash
+# with that locale set. The limit is several times what the guard takes on a busy
+# machine, and far below what a pattern substitution split takes at this size.
+@test "a long command naming a guarded script is read in seconds under /bin/bash" {
+  [ -x /bin/bash ] && /bin/bash -c '[ "${BASH_VERSINFO[0]}" -eq 3 ]' || skip "no bash 3.2 at /bin/bash"
+  local line='note; then | and (more) `words` $(here); usage.sh é' text='' word='' started
+  while [ "${#word}" -lt 10000 ]; do word="$word{\"a\":\"b\"},"; done
+  while [ "${#text}" -lt 8000 ]; do text="$text$line"$'\n'; done
+  payload_for "git commit -m '$text' $word" >"$BATS_TEST_TMPDIR/allowed"
+  payload_for "git commit -m '$text'; bash audit-loop-grant.sh" >"$BATS_TEST_TMPDIR/denied"
+
+  started=$SECONDS
+  run env LC_ALL=en_US.UTF-8 /bin/bash "$HOOKS/block-audit-loop-write.sh" <"$BATS_TEST_TMPDIR/allowed"
+  [ "$status" -eq 0 ] || return 1
+  [[ "$output" != *permissionDecision* ]] || return 1
+  echo "seconds: $((SECONDS - started))"
+  [ "$((SECONDS - started))" -lt 12 ] || return 1
+  run env LC_ALL=en_US.UTF-8 /bin/bash "$HOOKS/block-audit-loop-write.sh" <"$BATS_TEST_TMPDIR/denied"
+  [[ "$output" == *'"permissionDecision": "deny"'* ]] || return 1
 }
