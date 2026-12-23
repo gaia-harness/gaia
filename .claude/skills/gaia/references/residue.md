@@ -218,7 +218,7 @@ Only when this run isolated, from `RESOLVED_ROOT`. When a `git` or `gh` command 
 2. When the status is not empty, commit from a message file, subject `chore(residue): <what was promoted or dismissed>`:
 
    ```bash
-   git add -- .gaia/audit-residual-dismissals.jsonl && git commit -F <commit-message-file> && git push -u origin <branch>
+   git add -- .gaia/audit-residual-dismissals.jsonl && git commit -F <commit-message-file> -- .gaia/audit-residual-dismissals.jsonl && git push -u origin <branch>
    ```
 
    When it is empty, an earlier publish committed and then stopped: run `git push -u origin <branch>` alone.
