@@ -3,22 +3,22 @@
 # secret, and which quoted literals JavaScript and TypeScript give to a
 # suspicious name.
 #
-# Sourced by .claude/hooks/block-secrets-write.sh. Runs no process, so a file
-# with many matching lines cannot outrun the hook's timeout.
+# Sourced by .claude/hooks/block-secrets-write.sh. Runs no process per
+# line, so a file with many matching lines cannot outrun the hook's timeout.
 
-# secret_shaped <text>: 0 when the text carries a run of 13+ alphanumerics
-# mixing letters and digits. Prose does not take that shape. Its honest limit:
-# an all-letter secret clears it, and so does anything under 13 characters.
-long_run_pattern='[A-Za-z0-9]{13,}'
-secret_shaped() {
-  local remaining_text=$1 run
-  while [[ "$remaining_text" =~ $long_run_pattern ]]; do
-    run=${BASH_REMATCH[0]}
-    if [[ "$run" =~ [0-9] && "$run" =~ [A-Za-z] ]]; then return 0; fi
-    remaining_text=${remaining_text#*"$run"}
-  done
-  return 1
-}
+# One pattern for a run of 13+ alphanumerics that mixes letters and digits: a
+# letter beside a digit, at each place it can take in 13 characters. Cutting
+# runs off the front of a long text instead takes quadratic time in bash.
+secret_shape_pattern=""
+for ((leading = 0; leading <= 11; leading++)); do
+  secret_shape_pattern+="${secret_shape_pattern:+|}[A-Za-z0-9]{$leading}([A-Za-z][0-9]|[0-9][A-Za-z])[A-Za-z0-9]{$((11 - leading))}"
+done
+unset leading
+
+# secret_shaped <text>: 0 when the text holds such a run. Prose does not take
+# that shape. Its honest limit: an all-letter secret clears it, and so does
+# anything under 13 characters.
+secret_shaped() { [[ "$1" =~ $secret_shape_pattern ]]; }
 
 # The endings that make a name suspicious, for the hook's dotenv rule and for the
 # literals below.
@@ -26,9 +26,10 @@ secret_name_endings='_TOKEN|_SECRET|_KEY|_PASSWORD'
 
 # A literal counts in two forms: a const / let / var declaration, and an object
 # property, its name quoted or not. A property has no space before its colon,
-# which tells it from a ternary. The names are the endings above and their
-# camelCase forms. The literal is judged by secret_shaped alone, since
-# `const STORAGE_KEY = 'theme'` is ordinary code.
+# which tells it from a ternary. The names are the endings above, their
+# camelCase forms, and `token`, `secret` or `password` alone. The literal is
+# judged by secret_shaped alone, since `const STORAGE_KEY = 'theme'` is ordinary
+# code.
 #
 # What this does not catch: whatever secret_shaped clears, a class field, a
 # later assignment, a second declarator, a literal that is not the first thing
@@ -41,14 +42,18 @@ secret_name_endings='_TOKEN|_SECRET|_KEY|_PASSWORD'
 # grep cuts the matches out for the same reason: bash is that slow at cutting
 # text off the front of such a line.
 secret_literal_name_end="(${secret_name_endings}|[a-z0-9](Token|Secret|Key|Password))"
-secret_literal_target="((const|let|var)[[:space:]]+[A-Za-z0-9_\$]*${secret_literal_name_end}[[:space:]]*(:[^=;]*)?=|${secret_literal_name_end}[\"']?:)[[:space:]]*"
+secret_literal_whole_name='(token|secret|password|TOKEN|SECRET|PASSWORD)'
+secret_literal_target="((const|let|var)[[:space:]]+([A-Za-z0-9_\$]*${secret_literal_name_end}|${secret_literal_whole_name})[[:space:]]*(:[^=;]*)?=|(${secret_literal_name_end}|(^|[^A-Za-z0-9_\$])${secret_literal_whole_name})[\"']?:)[[:space:]]*"
 # The caller runs `grep -noE` with this. It matches a target with its literal, a
 # target that ends its line, and a literal that opens a line, where Prettier
 # puts one too long to follow its target. A quoted property name also opens a
 # line, so a colon after the closing quote rules that arm out. A literal beside
 # its target needs no closing quote: a template literal can run past its line.
+secret_literal_single="'([^'\\\\]|\\\\.)*"
+secret_literal_double='"([^"\\]|\\.)*'
+secret_literal_template='`([^`\\]|\\.)*'
 # shellcheck disable=SC2034 # read by the sourcing hook
-secret_literal_match_pattern="${secret_literal_target}('[^']*|\"[^\"]*|\`[^\`]*|\$)|^[[:space:]]*('[^']*'|\"[^\"]*\"|\`[^\`]*\`)([^:]|\$)"
+secret_literal_match_pattern="${secret_literal_target}(${secret_literal_single}|${secret_literal_double}|${secret_literal_template}|\$)|^[[:space:]]*(${secret_literal_single}'|${secret_literal_double}\"|${secret_literal_template}\`)([^:]|\$)"
 secret_literal_target_pattern="^${secret_literal_target}"
 template_reference_pattern='\$\{[^}]*\}'
 

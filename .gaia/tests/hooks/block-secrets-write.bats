@@ -9,9 +9,9 @@
 # literal given to one). It always exits 0, carrying the
 # allow/deny decision in stdout JSON.
 #
-# The dotenv rule is the only one with an allowlist, because it is the only one
-# that matches on a *name* rather than on secret-shaped material: a line whose
-# name ends in _TOKEN/_SECRET/_KEY/_PASSWORD is suspicious, so the value decides.
+# The dotenv rule is the only one with an allowlist: a line whose name ends in
+# _TOKEN/_SECRET/_KEY/_PASSWORD is suspicious and any other value is denied, where
+# the JavaScript and TypeScript rule also needs the value to be secret-shaped.
 # The allowlist therefore carries the whole weight of the rule's false-positive
 # behavior, and the deny cases below are what pin down that widening it does not
 # hollow it out.
@@ -537,6 +537,11 @@ check_message() {
     "  \"dbPassword\": \"@\","
     "  'AUTH_TOKEN': '@',"
     "const pair = {apiKey: 'short', authToken: '@'};"
+    "const token = '@';"
+    "const config = {password: '@'};"
+    "secret: '@',"
+    "const DB_PASSWORD = 'it\\'s-@';"
+    "const DB_PASSWORD = \"a\\\"-@\";"
     "const apiKey = \`sk-\${region}-@\`;"
     "const apiKey = \`@"
     $'const API_KEY =\n  \'@\';'
@@ -568,6 +573,7 @@ check_message() {
     "const label = hasToken ? authToken : '@';"
     "const isMatch = apiKey === '@';"
     "const keyboard = '@';"
+    "const config = {mytoken: '@'};"
     "const apiKeyLabel = '@';"
     "let apiKey: string; const commit = '@';"
     "type Input = {apiKey: string; commit: '@'};"
@@ -580,14 +586,23 @@ check_message() {
   done
 }
 
-@test "a missing lib/secret-literals.sh refuses the write naming the library" {
-  local scratch_directory="$BATS_TEST_TMPDIR/hooks"
+# bats test_tags=protected
+@test "a lib/secret-literals.sh that is missing or cannot load refuses the write naming the library" {
+  local scratch_directory="$BATS_TEST_TMPDIR/hooks" library state
   cp -R "$HOOKS_SOURCE_DIRECTORY" "$scratch_directory"
-  rm -f "$scratch_directory/lib/secret-literals.sh"
-  run bash -c 'printf %s "$1" | bash "$2"' _ \
-    '{"tool_name":"Write","tool_input":{"content":"x"}}' "$scratch_directory/block-secrets-write.sh"
-  [ "$status" -eq 2 ] || return 1
-  grep -qF -- 'cannot load lib/secret-literals.sh' <<<"$output"
+  library="$scratch_directory/lib/secret-literals.sh"
+  for state in broken missing; do
+    case "$state" in
+      # Cut inside the last function, so the ones above it still load.
+      broken) sed '/^find_secret_literal()/q' "$HOOKS_SOURCE_DIRECTORY/lib/secret-literals.sh" >"$library" ;;
+      missing) rm -f "$library" ;;
+    esac
+    run bash -c 'printf %s "$1" | bash "$2"' _ \
+      '{"tool_name":"Write","tool_input":{"content":"x"}}' "$scratch_directory/block-secrets-write.sh"
+    echo "case $state: status=$status output=$output"
+    [ "$status" -eq 2 ] || return 1
+    grep -qF -- 'BLOCKED: block-secrets-write.sh cannot load lib/secret-literals.sh' <<<"$output" || return 1
+  done
 }
 
 # --- The dotenv path deny: rules on the target path before any content scan ---
