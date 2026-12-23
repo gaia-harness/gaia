@@ -614,9 +614,9 @@ find_mention() {
 
 # A wikilink names a wiki page, and an import names a module, without the
 # extension. An import is searched by folder and name, by `~/name` for a file
-# directly in `app/`, and from the file's own folders by a quoted relative path.
-# A module of the same folder and name elsewhere counts too, which errs on the
-# side of keeping the file.
+# directly in `app/`, and, in the file's own folder and those below it, by a
+# quoted relative path. A module of the same folder and name elsewhere counts
+# too, which errs on the side of keeping the file.
 find_extensionless_mention() {
   local ignored="$1" stem="${PATH_ARG%.*}" folder=. parent name ends
   local before='(^|[^[:alnum:]_.-])_*'
@@ -650,8 +650,9 @@ cmd_references() {
   # dot may follow, since a sentence can end there, and underscores may stand on
   # both sides, since Markdown italics do.
   local before='(^|[^[:alnum:]_.-])_*' after='[_-]*($|[^[:alnum:]_-])'
-  # In its own folder a short name may follow `./`, `../` or a folder held in a
-  # variable or placeholder, but not a folder name: that path is another file.
+  # A short name in its own folder, and a `capped` whole path anywhere, may follow
+  # `./`, `../` or a folder held in a variable or placeholder, but not a folder
+  # name: that path is another file.
   local before_relative='(^|[^[:alnum:]_./-]|(^|[^[:alnum:]_.-])/|[.]/|[$%][[:alnum:]_]+/)_*'
   ignored="$ignored$NL$(generated_settings)"
   if [ -n "$BASELINE_DIR$LATEST_DIR" ]; then
