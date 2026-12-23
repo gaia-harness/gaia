@@ -33,7 +33,7 @@
 # A candidate is listed only when it is orphaned, and unknown on any term
 # means not listed:
 #   merged   not tested for a ledger tree. A direct run of the check records
-#            one too, with no pull request and no proof of a merge. An entry
+#            one too, with no proof of a merge. An entry
 #            that names a pull request may hold commits that pull request did
 #            not merge, so its next step is the cleanup, which checks everything
 #            again, never a forced removal. An entry whose tree has another
@@ -307,9 +307,9 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
   # whose tree has another branch checked out, or has been detached from the
   # branch it names, is not listed. It keeps its line,
   # so it returns with its branch, until that branch is deleted: a new branch of
-  # the same name would otherwise be listed as merged. A line
+  # the same name would otherwise be listed under the old entry. A line
   # recorded on a detached tree names `HEAD`, so any branch checked out there
-  # drops it: kept, it would list later detached work as merged. With no local
+  # drops it: kept, it would list later detached work under the old entry. With no local
   # branch read, the listing failed and nothing is dropped for that. Each
   # candidate is printed once,
   # `tree<US>branch<US>why<US>source<US>tip<US>remote<US>pull request`,

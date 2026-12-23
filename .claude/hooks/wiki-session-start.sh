@@ -6,7 +6,8 @@
 # read, then deleted, so it surfaces exactly once.
 #
 # Then prints the kept-worktree reminder (.gaia/scripts/kept-worktrees.sh):
-# each orphaned worktree (merged, no live Claude session in it) with its
+# each orphaned worktree (kept by a cleanup or a removal check, or merged and
+# never removed, with no live Claude session in it) with its
 # next step, at every start. The session's own tree is passed so it is never
 # listed to itself. When none is orphaned it prints at most a count of held trees. Local reads only: no fetch.
 #

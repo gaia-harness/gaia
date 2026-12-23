@@ -1,12 +1,12 @@
 #!/usr/bin/env bats
 # Tests for .gaia/scripts/kept-worktrees.sh, the ledger of worktrees a
-# post-merge cleanup kept and the session-start reminder that lists them, and
+# post-merge cleanup or a removal check kept and the session-start reminder that lists them, and
 # for the record call worktree-removal-check.sh makes when it stops a removal.
 #
 # Every case runs against the throwaway repository and staged script copies
 # helpers/kept-worktrees-fixture.sh builds; no case touches the real
-# repository. Which trees count as orphaned (merged, no live session, not the
-# session's own tree) is kept-worktrees-orphan.bats.
+# repository. Which trees count as orphaned is
+# kept-worktrees-orphan.bats.
 #
 # Assertion style: .claude/rules/bats-assertions.md.
 

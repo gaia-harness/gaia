@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Tests for which trees the kept-worktree reminder (.gaia/scripts/kept-worktrees.sh)
-# counts as orphaned and lists: merged, not held by a live Claude session, and
-# not the starting session's own tree. Unknown on any term means not listed.
+# counts as orphaned and lists: in the ledger or a merged [gone] tree, not held
+# by a live Claude session, and not the starting session's own tree. Unknown on any term means not listed.
 #
 # Liveness reads the host record ports-session-start.sh writes
 # (<main>/.gaia/local/ports/sessions/<id>.tsv) and the occupancy record
