@@ -1,4 +1,4 @@
-import {expect, test} from 'vitest';
+import {expect, onTestFinished, test, vi} from 'vitest';
 import {spawnSync} from 'node:child_process';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
@@ -14,8 +14,32 @@ const SCRIPT = path.resolve(
 );
 const temporaryDirectory = registerTemporaryDirectories('gaia-bundle-check-');
 
+/**
+ * Keeps an ambient repository (a git hook or `git rebase -x` exports one) and
+ * the maintainer's git settings from every git this test runs, the ones inside
+ * `isBundleRebuilt` included.
+ */
+const isolateGit = (): void => {
+  for (const name of [
+    'GIT_DIR',
+    'GIT_WORK_TREE',
+    'GIT_COMMON_DIR',
+    'GIT_INDEX_FILE',
+  ]) {
+    vi.stubEnv(name, undefined);
+  }
+
+  vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
+  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+};
+
 /** A workspace, not yet installed, holding two bundles and their source. */
 const bundleWorkspace = () => {
+  isolateGit();
+
   const root = temporaryDirectory();
   const cli = path.join(root, '.gaia/cli');
   const manifest = path.join(cli, 'package.json');
