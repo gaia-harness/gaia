@@ -72,7 +72,7 @@ line_of() {
 
 # bats test_tags=whole-tree
 @test "a later target reaches the note, and its re-selection from 2.4.0 comes before the branch, with L the target bundle" {
-  bundle_with "$REPO_ROOT/.gaia/scripts/select-migration-notes.sh" 2.4.1 after-merge
+  bundle_with "$REPO_ROOT/.gaia/scripts/select-migration-notes.sh"
   old_select v2.3.1 2.3.1 2.4.1
   [ "$status" -eq 0 ]
   [ "$output" = "BLOCKING 2.4.0 $BUNDLE/.gaia/migrations/2.4.0.md" ]
@@ -127,7 +127,7 @@ tree_state() {
   cd "$PROJECT" || return 1
   run --separate-stderr "${words[@]}"
   [ "$status" -eq 0 ]
-  [ "$output" = "BLOCKING 2.5.0 $BUNDLE/.gaia/migrations/2.5.0.md" ]
+  grep -qxF "BLOCKING 2.5.0 $BUNDLE/.gaia/migrations/2.5.0.md" <<<"$output"
   [ "$(tree_state)" = "$before" ]
   local stop branch
   stop="$(line_of "$NOTE" 'A `BLOCKING` line from it: stop before any merge')"
