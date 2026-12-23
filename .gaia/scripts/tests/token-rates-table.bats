@@ -2,12 +2,12 @@
 #
 # Bats suite for the SHIPPED rate table, .gaia/scripts/token-rates.json.
 #
-# Every other pricing suite drives the arithmetic through AUTHORED fixture
-# tables, so none of them notices when
-# the shipped table is missing a row for a model GAIA actually runs. That gap
-# is the whole of #1088: an absent key makes `rate_window` yield null,
-# `priced_row` maps a null window to 0, and the row still returns well-formed,
-# so a run priced at zero is indistinguishable from a run that cost nothing.
+# The other pricing suites use authored fixture tables or price only a few
+# models, so none of them notices when the shipped table is missing a row for a
+# model GAIA actually runs. An absent
+# key leaves `rate_windows` empty, `priced_row` counts that model as 0, and the
+# row still returns well-formed, so its dollars alone read like a run that cost
+# nothing.
 #
 # This suite asserts coverage of the shipped table itself. A model added to the
 # fleet gets a row here at the same time it gets a row in the table.
@@ -29,7 +29,7 @@ setup() {
   . "$PRICING_LIBRARY"
 }
 
-# rate_for <model> <date> -> "<input> <output>" via the REAL rate_window, so a
+# rate_for <model> <date> [long] -> "<input> <output>" via the REAL rate_windows, so a
 # row whose window is nested wrongly fails here exactly as it would in a
 # readout, rather than passing a shallow has-key check.
 #
@@ -39,15 +39,17 @@ setup() {
 # a quoted rate does not degrade one model, it makes `priced_row` yield null for
 # every run against the table, which reads as `cost unavailable` everywhere.
 rate_for() {
-  jq -r --arg model "$1" --arg date "$2" --slurpfile table "$TABLE" \
+  jq -r --arg model "$1" --arg date "$2" --arg prompt "${3:-short}" --slurpfile table "$TABLE" \
     '$table[0] as $rates | '"$GAIA_PRICING_JQ_DEFS"'
-     rate_window($model; $date) | if . == null then "NULL" else "\(.input) \(.output)" end' \
+     rate_windows($model; $date)
+     | if $prompt == "long" then map(select(.prompt_tokens_through == null)) else . end
+     | first | if . == null then "NULL" else "\(.input) \(.output)" end' \
     <<<'null' 2>/dev/null
 }
 
 @test "shipped table: the fleet's live model keys all resolve to a rate window" {
-  # Every model key that has appeared in a real ledger. An absent row here is
-  # the #1088 failure: silently priced at zero.
+  # Every model key that has appeared in a real ledger. An absent row here
+  # prices that model at zero.
   for model in claude-opus-5-6 claude-opus-5-5 claude-opus-5 claude-opus-4-8 \
            claude-sonnet-5-6 claude-sonnet-5-5 claude-sonnet-5 \
            claude-fable-5-1 claude-haiku-5-5 claude-haiku-4-5-20251001; do
@@ -56,11 +58,11 @@ rate_for() {
   done
 }
 
-# assert_rate <model> <date> <"input output">: the real rate_window resolves
+# assert_rate <model> <date> <"input output"> [long]: the real rate_windows resolves
 # the pair, or the failing case is named.
 assert_rate() {
   local got
-  got="$(rate_for "$1" "$2")"
+  got="$(rate_for "$1" "$2" "${4:-}")"
   [ "$got" = "$3" ] || { echo "case $1 at $2: got [$got], want [$3]" >&2; return 1; }
 }
 
@@ -69,7 +71,7 @@ assert_one_window() {
   [ "$(jq -r --arg model "$1" '.models[$model] | length' "$TABLE")" -eq 1 ] || { echo "case $1: not exactly one window" >&2; return 1; }
 }
 
-@test "shipped table: each model prices at its card rate (opus-5 5/25, opus-5-5 4/20, mythos-5 10/50 (the fable-5 tier), sonnet-5 2/10, sonnet-5-5 2/10 across the cut, haiku-5-5 0.1/0.5, fable-5-1 and mythos-5-1 10/50, opus-5-6 4/20, sonnet-5-6 2/10, fable-5-2 and mythos-5-2 8/40, opus and sonnet 4.5 and older)" {
+@test "shipped table: each model prices at its card rate (opus-5 5/25, opus-5-5 4/20, mythos-5 10/50 (the fable-5 tier), sonnet-5 2/10, sonnet-5-5 2/10 across the cut, haiku-5-5 0.1/0.5 and 0.5/2.5 over 100,000 prompt tokens, fable-5-1 and mythos-5-1 10/50, opus-5-6 4/20, sonnet-5-6 2/10, fable-5-2 and mythos-5-2 8/40, opus and sonnet 4.5 and older)" {
   # Opus 5's 1M context carries no long-context premium, so a single window with
   # no effective_through is correct: the same rate must resolve at any date.
   assert_rate claude-opus-5 2026-07-30 "5 25" || return 1
@@ -98,10 +100,11 @@ assert_one_window() {
   assert_rate claude-sonnet-5-5 2026-10-07 "2 10" || return 1
   assert_rate claude-sonnet-5-5 2030-01-01 "2 10" || return 1
 
-  # The table holds one rate per window, so a prompt over 100k tokens, which the
-  # card prices 5x higher, is priced at this short-prompt rate: a lower bound.
+  # A call whose prompt is over 100,000 tokens pays five times the rate.
   assert_rate claude-haiku-5-5 2026-10-07 "0.1 0.5" || return 1
   assert_rate claude-haiku-5-5 2030-01-01 "0.1 0.5" || return 1
+  assert_rate claude-haiku-5-5 2030-01-01 "0.5 2.5" long || return 1
+  jq -e '.models["claude-haiku-5-5"] | map(.prompt_tokens_through) == [100000, null]' "$TABLE" >/dev/null || { echo "case claude-haiku-5-5: not one limit at 100000" >&2; return 1; }
   jq -e '.models["claude-haiku-5-5"] | all(has("effective_through") | not)' "$TABLE" >/dev/null || { echo "case claude-haiku-5-5: has a dated window" >&2; return 1; }
 
   assert_rate claude-fable-5-1 2026-09-30 "10 50" || return 1
@@ -182,8 +185,8 @@ assert_cache_read() {
            "claude-sonnet-5", "claude-sonnet-5-5", "claude-sonnet-5-6"
          ]' "$TABLE" >/dev/null
 
-  # A window array emptied to [] makes rate_window yield null, which prices that
-  # model at zero: the #1088 failure with the key still present. The type test
+  # A window array emptied to [] leaves rate_windows empty, which prices that
+  # model at zero with the key still present. The type test
   # below iterates `.value[]`, so an empty array is vacuously true there.
   jq -e '.models | to_entries
          | all(.value | type == "array" and length > 0)' "$TABLE" >/dev/null

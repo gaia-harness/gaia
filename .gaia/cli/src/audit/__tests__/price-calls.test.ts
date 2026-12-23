@@ -1,4 +1,7 @@
-import {describe, expect, test} from 'vitest';
+import {describe, expect, onTestFinished, test} from 'vitest';
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {resolveRepoRootFromImportMeta} from '../../util/repo-root-fixture.js';
 import {realEffects} from '../effects.js';
 import {priceCalls} from '../price-calls.js';
@@ -50,10 +53,11 @@ const shippedPricing = () =>
 
 const price = (
   effects: ReturnType<typeof fakeEffects>,
-  calls: readonly ModelCallRecord[]
+  calls: readonly ModelCallRecord[],
+  machineryRoot = REPO_ROOT
 ) =>
   priceCalls(
-    {...contextFor(effects), machineryRoot: REPO_ROOT, root: REPO_ROOT},
+    {...contextFor(effects), machineryRoot, root: REPO_ROOT},
     calls,
     '2026-12-08'
   );
@@ -84,6 +88,21 @@ describe('priceCalls', () => {
       name: 'an unpriced model and no CLI figure: the priced part, as a minimum',
     },
     {
+      call: callOf(3, {'claude-haiku-5-5': 100_000}),
+      expected: {costUsd: 0.01, model: 'claude-haiku-5-5'},
+      name: 'a total no request can pass the price limit in: the ledger figure',
+    },
+    {
+      call: callOf(3, {'claude-haiku-5-5': 100_001}),
+      expected: {costUsd: 3, model: 'claude-haiku-5-5'},
+      name: 'a total past the price limit, which one request may have passed: the CLI figure',
+    },
+    {
+      call: callOf(0, {'claude-haiku-5-5': 200_000}),
+      expected: {costUsd: 0.02, isMinimum: true, model: 'claude-haiku-5-5'},
+      name: 'a total past the price limit and no CLI figure: the short-prompt price, as a minimum',
+    },
+    {
       call: callOf(3, {'us.anthropic.claude-opus-5-5': MILLION}),
       expected: {costUsd: 3, model: 'us.anthropic.claude-opus-5-5'},
       name: 'a model id without the claude- prefix: the CLI figure',
@@ -108,6 +127,27 @@ describe('priceCalls', () => {
       expected,
       priced,
     ]);
+  });
+
+  test('a pricing library older than prompt-size prices still prices the call', () => {
+    const machineryRoot = mkdtempSync(path.join(tmpdir(), 'gaia-price-calls-'));
+
+    onTestFinished(() => rmSync(machineryRoot, {force: true, recursive: true}));
+    mkdirSync(path.join(machineryRoot, '.gaia/scripts'), {recursive: true});
+    writeFileSync(
+      path.join(machineryRoot, '.gaia/scripts/token-pricing-lib.sh'),
+      `gaia_rates_load() { GAIA_RATES_JSON='{}'; }
+GAIA_PRICING_JQ_DEFS='def priced_row($row): {dollars: 7, missing_anchor: false, unpriced: []};'
+`
+    );
+
+    expect(
+      price(
+        shippedPricing(),
+        [callOf(3, {'claude-opus-5-5': MILLION})],
+        machineryRoot
+      )
+    ).toEqual([{costUsd: 7, model: 'claude-opus-5-5'}]);
   });
 
   test('when pricing fails the CLI figure stands and the most tokens name the model', () => {

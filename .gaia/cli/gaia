@@ -40006,7 +40006,11 @@ var writeReadOnlySettings = (effects, {
 import path69 from "node:path";
 var PRICING_TIMEOUT_SECONDS = 60;
 var pricedRowsSchema = external_exports.array(
-  external_exports.object({ dollars: external_exports.number(), unpriced: external_exports.array(external_exports.string()) })
+  external_exports.object({
+    dollars: external_exports.number(),
+    split_unknown: external_exports.array(external_exports.string()),
+    unpriced: external_exports.array(external_exports.string())
+  })
 );
 var tokenTotal = (buckets) => Object.values(buckets).reduce((sum, count) => sum + count, 0);
 var largestModel = (call, weights) => weights.reduce(
@@ -40035,7 +40039,7 @@ var priceCalls = (context, calls, date5) => {
     argv: [
       "bash",
       "-c",
-      '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | {dollars, unpriced}]"',
+      '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | {dollars, split_unknown: (.split_unknown // []), unpriced}]"',
       "price-calls",
       path69.join(machineryRoot, ".gaia/scripts/token-pricing-lib.sh"),
       mainRoot
@@ -40052,7 +40056,9 @@ var priceCalls = (context, calls, date5) => {
     const pricedRows = answer.data.slice(next, next + models.length);
     next += models.length;
     const costUsd = pricedRows.reduce((sum, row) => sum + row.dollars, 0);
-    if (models.length === 0 || models.some((model) => !model.startsWith("claude-")) || pricedRows.some((row) => row.unpriced.length > 0)) {
+    if (models.length === 0 || models.some((model) => !model.startsWith("claude-")) || pricedRows.some(
+      (row) => row.unpriced.length > 0 || row.split_unknown.length > 0
+    )) {
       return cliPriced(call, costUsd);
     }
     return {
