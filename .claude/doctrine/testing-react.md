@@ -231,7 +231,7 @@ GreetsTheUser.test('greets the user', async () => {
 });
 ```
 
-Why bad: renaming the key (`greeting.hello` → `pages.home.greeting`) breaks the test even though the user still sees "Hello, Ada". Assert `getByText('Hello, Ada')`.
+Why bad: it passes even when the greeting never reaches the page. Assert `getByText(i18next.t('greeting.hello', {name: 'Ada'}))`.
 
 ```tsx
 // BAD: mocks react-router, tests the mock

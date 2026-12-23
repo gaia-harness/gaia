@@ -545,3 +545,11 @@ first_match_row() {
   [ "$(first_match_row "$REGISTRY" cache/shared/update-check.json file)" = cache-shared ]
   [ "$(first_match_row "$REGISTRY" cache/shared/.update-check.lock file)" = cache-shared ]
 }
+
+# bats test_tags=whole-tree
+@test "registry: a cleanse report stays with its producer while the filing files beside it age out" {
+  [ "$(first_match_row "$REGISTRY" cleanse/KNOWLEDGE-20260101-0000.md file)" = cleanse-reports ]
+  [ "$(first_match_row "$REGISTRY" cleanse/finding-1.json file)" = tech-debt-filing-scratch ]
+  [ "$(first_match_row "$REGISTRY" cleanse/filing-outcomes-1.jsonl file)" = tech-debt-filing-scratch ]
+  [ "$(first_match_row "$REGISTRY" cleanse/filing-retry/1.json file)" = tech-debt-filing-scratch ]
+}

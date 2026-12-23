@@ -34,7 +34,7 @@ The type says what changed: it drives the semver bump and the CHANGELOG section.
 
 ## Worktree branches
 
-The harness names a worktree branch `worktree-<name>` with each `/` in the name written as `+`. GAIA renames it to the canonical name right after creating the worktree, so the local branch, the remote branch, and the PR head match, and the post-merge cleanup deletes the renamed branch. The rename's commands and the reason are in `.claude/skills/gaia/references/isolation.md` under `## Worktree creation`; the deletion is `## 8. Cleanup` in `.claude/skills/gaia/references/work-lifecycle.md`.
+The harness names a worktree branch `worktree-<name>` with each `/` in the name written as `+`. GAIA renames it to the canonical name right after creating the worktree, so the local branch, the remote branch, and the PR head match, and the post-merge cleanup deletes the renamed branch. The rename's commands are in `.claude/skills/gaia/references/isolation.md` under `## Worktree creation`; the deletion is `## 8. Cleanup` in `.claude/skills/gaia/references/work-lifecycle.md`.
 
 ## Enforcement
 

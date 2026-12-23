@@ -70,13 +70,13 @@ File every entry of the report's `## Out-of-scope findings` as an issue. Never f
 GAIA maintainers: before filing a finding on a harness path, Read `.claude/maintainers/harness-triage-threshold.md`; file none it waives, and name each waived one in your summary so the PR body lists it under `## Waived below triage threshold (not filed)`.
 <!-- gaia:maintainer-only:end -->
 
-Write each finding as JSON to a scratch file under `.gaia/local/cleanse/`, with one outcome file for the run:
+Write each finding as JSON to `.gaia/local/cleanse/finding-<unique>.json`, with one outcome file for the run:
 
 ```bash
-bash .gaia/scripts/file-tech-debt.sh file --finding <finding.json> --outcome-file .gaia/local/cleanse/filing-outcomes-<unique>.jsonl
+bash .gaia/scripts/file-tech-debt.sh file --finding .gaia/local/cleanse/finding-<unique>.json --outcome-file .gaia/local/cleanse/filing-outcomes-<unique>.jsonl
 ```
 
-`.claude/skills/file-tech-debt/SKILL.md` has the fields and what each answer means. `member` is `gaia-cleanse`. `difficulty` goes in as `grade`, `security_sensitive` as `security`, unchanged whatever the class, and `severity` as `issue_severity`, capitalized. Add a `title`. The other fields keep their names.
+`.claude/skills/file-tech-debt/SKILL.md` has the fields, what each answer means and when to delete the finding file. `member` is `gaia-cleanse`. `difficulty` goes in as `grade`, `security_sensitive` as `security`, unchanged whatever the class, and `severity` as `issue_severity`, capitalized. Add a `title`. The other fields keep their names.
 
 `matched <n>` counts as deduped, not as filed. For `refused-authored`, follow `wiki/concepts/Audit Disposition and Debt Fix.md` (`## Findings on lines the branch wrote`). List `absent`, `transient` and `failed` as not filed, and go on. Of a diverted finding, report only the count and the record's path.
 

@@ -7,15 +7,14 @@ The main conversation runs this after Stage 2, from `RESOLVED_ROOT`. When the pu
 Otherwise:
 
 1. Run the Quality Gate. `wiki/decisions/Quality Gate.md` `## When to skip the gate` says which steps a change to docs skips.
-2. On `--apply`, first ask the commit question of `wiki/decisions/Quality Gate.md` step 10. An `Apply` from an earlier run does not count.
-3. Commit from a message file, subject `chore(audit): <what was pruned, shrunk or promoted>`:
+2. Commit from a message file, subject `chore(audit): <what was pruned, shrunk or promoted>`:
 
    ```bash
    git add -A
    git commit -F <commit-message-file>
    ```
 
-4. Push, then open the pull request:
+3. Push, then open the pull request:
 
    ```bash
    git push -u origin <branch>
@@ -23,7 +22,7 @@ Otherwise:
    bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
    ```
 
-5. Follow `wiki/concepts/PR Merge Workflow.md` to the merge. Its `## Run the audit` says whether this pull request needs the audit. One that the merge hook lets through without an audit gets the review in `.claude/skills/gaia/references/pr-review.md` instead. Never ask the interactive merge question (`wiki/concepts/PR Merge Workflow.md` `### 4. Merge`); the `audit clean` question about a leftover with no usable file or line still comes first.
+4. Follow `wiki/concepts/PR Merge Workflow.md` to the merge. Its `## Run the audit` says whether this pull request needs the audit. One that the merge hook lets through without an audit gets the review in `.claude/skills/gaia/references/pr-review.md` instead. Never ask the interactive merge question (`wiki/concepts/PR Merge Workflow.md` `### 4. Merge`); the `audit clean` question about a leftover with no usable file or line still comes first.
    <!-- gaia:maintainer-only:start -->
 
    Before the audit, clear that page's **CHANGELOG gate**: pruning alone usually needs no entry, a change to a rule or a concept page does. When a test in `.gaia/tests/` fails because it pinned a passage this run replaced, change the test to pin what the owner file still says, and never put the copy back.
@@ -35,4 +34,4 @@ Otherwise:
    gh pr merge <N> --squash --delete-branch --auto --match-head-commit <full head sha>
    ```
 
-6. Run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and do what that page's `## Post-merge verification before cleanup` says for its verdict. Every verdict but `CONFLICTING` ends the run.
+5. Run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and do what that page's `## Post-merge verification before cleanup` says for its verdict. Every verdict but `CONFLICTING` ends the run.

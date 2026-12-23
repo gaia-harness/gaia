@@ -306,7 +306,7 @@ Keep for the summary:
 
 Run `wiki/decisions/Quality Gate.md` in the acting tree, with its auto-fixes.
 
-Red: ask with `AskUserQuestion` (header `Gate red`), the failing output in the question, `Fix it now (Recommended)` or `Stop here`. Fix and run it again, twice at most. Still red after that: show the failing output and stop. The update stays uncommitted in the worktree.
+Red: ask with `AskUserQuestion` (header `Gate red`), the failing output in the question, `Fix it now (Recommended)` or `Stop here`. Fix it, then run again what the page says to after a fix, twice at most. Still red after that: show the failing output and stop. The update stays uncommitted in the worktree.
 
 ## Review point
 
