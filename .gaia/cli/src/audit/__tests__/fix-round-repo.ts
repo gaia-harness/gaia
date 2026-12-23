@@ -42,7 +42,11 @@ const answerVerifier = (
 
   return isBaseline || errors.length === 0 ?
       ok()
-    : {exitCode: 1, stderr: '', stdout: ''};
+    : {
+        exitCode: 1,
+        stderr: errors.map(({detail, kind}) => `${kind}: ${detail}\n`).join(''),
+        stdout: '',
+      };
 };
 
 /** What the scripted parts of a round answer; each defaults to passing. */

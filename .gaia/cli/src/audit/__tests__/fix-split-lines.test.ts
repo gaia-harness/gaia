@@ -70,6 +70,59 @@ describe('splitProblem', () => {
     ).toContain('an import was lost: ./register.js');
   });
 
+  test("another split file's new file does not keep a module this one drops", () => {
+    const other = '.gaia/cli/src/example/other.ts';
+    const registers = "import './register.js';\n";
+
+    expect(
+      splitProblem(
+        [
+          {
+            after: 'const a = 1;\n',
+            before: `${registers}const a = 1;\nconst b = 2;\n`,
+            file: BIG,
+          },
+          {
+            after: 'const c = 3;\n',
+            before: `${registers}const c = 3;\nconst d = 4;\n`,
+            file: other,
+          },
+          {after: 'const b = 2;\n', before: undefined, file: SMALL},
+          {
+            after: `${registers}const d = 4;\n`,
+            before: undefined,
+            file: LIBRARY.replace('.sh', '.ts'),
+          },
+        ],
+        [BIG, other]
+      )
+    ).toContain('an import was lost: ./register.js');
+  });
+
+  test('an import line inside a template literal is compared as fixture text', () => {
+    const fixture =
+      "export const AFTER = `export {other} from './big-parts.js';\nconst a = 1;\n`;\n";
+    const wrapped = fixture.replace('`export', '`\nexport');
+    const before = `${wrapped}export const b = 2;\n`;
+    const split = (moved: string) =>
+      splitProblem(
+        [
+          {
+            after: "export {AFTER} from './big-parts.js';\nconst b = 2;\n",
+            before,
+            file: BIG,
+          },
+          {after: moved, before: undefined, file: SMALL},
+        ],
+        [BIG]
+      );
+
+    expect(split(wrapped)).toBeUndefined();
+    expect(
+      split(wrapped.replace("export {other} from './big-parts.js';\n", ''))
+    ).toContain('a line was lost or changed: export {other}');
+  });
+
   test('a declaration moved with its imports, exported and re-exported, is a pure move', () => {
     expect(problemOf(AFTER, MOVED)).toBeUndefined();
   });

@@ -30,6 +30,8 @@ export type GateStep = {
   command: string;
   /** Added to the driver's environment for this step. */
   env?: Readonly<Record<string, string>>;
+  /** Keeps all of the step's stdout in the gate log, not only its end. */
+  isLoggedWhole?: boolean;
   /** Whether a step that did not fail says it tested nothing, so it is logged as skipped. */
   isSkipped?: (result: ProcessResult) => boolean;
   /** Whether the result fails the step, and what to add to the log; else a non-zero exit fails it. */
@@ -88,6 +90,9 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
   {
     args: ['.gaia/tests/verify-harness.sh', 'round'],
     command: 'bash',
+    // The driver reads the over-limit files from the log, and the checks after
+    // line-limit print lists with no cap.
+    isLoggedWhole: true,
     name: 'verify-harness',
     // Shell-lint over the round's delta (whole tree when the delta touches a
     // shell-lint input), line-limit, the distribution checks, and, for each
@@ -250,7 +255,7 @@ export const runSteps = async (
     // throwing; the judge's note goes last, since a repair reads the log's end.
     context.effects.appendFile(
       logFile,
-      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n`
+      `${result.stdout.slice(step.isLoggedWhole ? 0 : -LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n`
     );
 
     let verdict: ReturnType<NonNullable<GateStep['judge']>>;

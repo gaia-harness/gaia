@@ -157,6 +157,10 @@ const unprotectedHomes = (
     : homes.map(({file}) => file).join(', ');
 };
 
+// The verifier's errors that say a test or an assertion was lost. It also
+// fails on a timeout or when it cannot read the tree, which say nothing of one.
+const LOST_TEST_ERROR = /^(?:assertion-removed|test-deleted|test-disabled): /m;
+
 // The fixer's own check exempts a security writer's files and a test a finding
 // names, and a split may take a test or an assertion out of neither.
 const checkTestsKept = async (
@@ -168,7 +172,9 @@ const checkTestsKept = async (
   if (!isPassing) {
     throw failedSplit(
       `the lost-test check refused it: ${errors}`,
-      'its split took a test or an assertion out of a test file'
+      LOST_TEST_ERROR.test(errors) ?
+        'its split took a test or an assertion out of a test file'
+      : 'the check for a lost test could not run on its split'
     );
   }
 };

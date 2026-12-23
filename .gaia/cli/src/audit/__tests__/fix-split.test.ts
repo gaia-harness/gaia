@@ -140,6 +140,27 @@ describe(
       expect(outcome.isCommitted).toBe(true);
     });
 
+    test('is split when later checks print more than the log keeps', async () => {
+      const {outcome, specs} = await overLimitRound(
+        (repositoryRoot) => [
+          edits(repositoryRoot, SPLIT),
+          answersManifest(repositoryRoot, PARTS, [FILE, PARTS]),
+        ],
+        {
+          harness: (repositoryRoot) => {
+            const round = lineLimitRound(repositoryRoot);
+
+            return round.exitCode === 0 ?
+                round
+              : {...round, stdout: `${round.stdout}${'leak\n'.repeat(5000)}`};
+          },
+        }
+      );
+
+      expect(specs[1]?.prompt).toContain('failed at its line-limit step');
+      expect(outcome.isCommitted).toBe(true);
+    });
+
     test("is dropped when a repair of a writer's split test is refused", async () => {
       let isWriterRefused = false;
       const changed = [FILE, SECURITY_TEST, SECURITY_PARTS];
@@ -268,6 +289,15 @@ describe(
         verifierErrors: (_root, argv) =>
           argv.includes('--writer-snapshot') ?
             [{detail: FILE, kind: 'assertion-removed'}]
+          : [],
+      },
+      {
+        name: 'cannot be checked for a lost test',
+        reason: 'the check for a lost test could not run on its split',
+        split: SPLIT,
+        verifierErrors: (_root, argv) =>
+          argv.includes('--writer-snapshot') ?
+            [{detail: 'cannot record the working tree', kind: 'bad-input'}]
           : [],
       },
       {

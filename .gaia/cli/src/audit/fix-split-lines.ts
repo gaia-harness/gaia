@@ -3,6 +3,7 @@
  * catches a rewritten, added or lost line, though not a reordered one or a
  * dropped blank one.
  */
+import path from 'node:path';
 import {linesLeft} from '../util/lines-left.js';
 
 /** One path a split changed; a text is undefined where the file is absent. */
@@ -31,28 +32,131 @@ const HASH_COMMENT = /^\s*#/;
 
 const isScript = (file: string): boolean => SCRIPT_FILE.test(file);
 
+// What in script code can hold a backtick or a brace, so that each is read as
+// text there.
+const CODE_TOKEN =
+  /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:\\.|[^'\\\n])*'?|"(?:\\.|[^"\\\n])*"?|\/(?:\\.|\[(?:\\.|[^\\\]\n])*\]|[^\n/[\\])+\/|[{}`]/g;
+const TEMPLATE_TOKEN = /\\[\s\S]|\$\{|`/g;
+// What a `/` follows when it opens a regular expression and does not divide.
+const BEFORE_EXPRESSION = '\n!%&(*+,-:;<=>?[^{|}~';
+
+type Span = readonly [start: number, end: number];
+
+const isDivision = (text: string, slash: number): boolean => {
+  let end = slash;
+
+  while (text[end - 1] === ' ' || text[end - 1] === '\t') end -= 1;
+
+  return (
+    end > 0 &&
+    !BEFORE_EXPRESSION.includes(text.charAt(end - 1)) &&
+    !text.slice(0, end).endsWith('return')
+  );
+};
+
+/** The next token from `position`, a division sign standing for itself. */
+const nextToken = (
+  text: string,
+  position: number,
+  isTemplate: boolean
+): undefined | {end: number; index: number; token: string} => {
+  const pattern = new RegExp(isTemplate ? TEMPLATE_TOKEN : CODE_TOKEN);
+
+  pattern.lastIndex = position;
+
+  const match = pattern.exec(text);
+
+  if (match === null) return undefined;
+
+  const [token] = match;
+  const {index} = match;
+  const isRegexShaped =
+    token.startsWith('/') && !token.startsWith('//') && token[1] !== '*';
+
+  return isRegexShaped && isDivision(text, index) ?
+      {end: index + 1, index, token: '/'}
+    : {end: pattern.lastIndex, index, token};
+};
+
+/** Where the outermost template literals of a script's `text` stand. */
+const templateSpans = (text: string): Span[] => {
+  const spans: Span[] = [];
+  // True for a template literal, false for a brace in code.
+  const open: boolean[] = [];
+  let start = 0;
+  let next = nextToken(text, 0, false);
+
+  while (next !== undefined) {
+    const {end, index, token} = next;
+
+    if (token === '`' && open.at(-1) === true) {
+      open.pop();
+
+      if (!open.includes(true)) spans.push([start, end]);
+    } else if (token === '`') {
+      if (!open.includes(true)) start = index;
+      open.push(true);
+    } else if (token === '{' || token === '${') {
+      open.push(false);
+    } else if (token === '}') {
+      open.pop();
+    }
+
+    next = nextToken(text, end, open.at(-1) === true);
+  }
+
+  if (open.includes(true)) spans.push([start, text.length]);
+
+  return spans;
+};
+
+const isInside = (spans: readonly Span[], offset: number): boolean =>
+  spans.some(([start, end]) => offset > start && offset < end);
+
+// A statement inside a template literal is fixture text, so it stays.
 const withoutWiring = (file: string, text: string): string =>
   isScript(file) ?
-    [IMPORT_STATEMENT, EXPORT_FROM, EXPORT_LIST].reduce(
-      (rest, pattern) => rest.replaceAll(pattern, ''),
-      text
-    )
+    [IMPORT_STATEMENT, EXPORT_FROM, EXPORT_LIST].reduce((rest, pattern) => {
+      const spans = templateSpans(rest);
+
+      return rest.replaceAll(pattern, (statement: string, offset: number) =>
+        isInside(spans, offset) ? statement : ''
+      );
+    }, text)
   : text;
 
 /** The modules a script's text imports or re-exports from. */
-const modulesOf = (file: string, text = ''): string[] =>
-  isScript(file) ?
-    [IMPORT_STATEMENT, EXPORT_FROM]
-      .flatMap((pattern) => [...text.matchAll(pattern)])
-      .flatMap(([statement]) => MODULE_SPECIFIER.exec(statement)?.[1] ?? [])
-  : [];
+const modulesOf = (file: string, text = ''): string[] => {
+  if (!isScript(file)) return [];
+
+  const spans = templateSpans(text);
+
+  return [IMPORT_STATEMENT, EXPORT_FROM]
+    .flatMap((pattern) => [...text.matchAll(pattern)])
+    .filter(({index}) => !isInside(spans, index))
+    .flatMap(([statement]) => MODULE_SPECIFIER.exec(statement)?.[1] ?? []);
+};
 
 // A moved declaration may gain `export`, so the word is left out of the line.
-const codeLines = (file: string, text = ''): string[] =>
-  withoutWiring(file, text)
+const codeLines = (file: string, text = ''): string[] => {
+  const rest = withoutWiring(file, text);
+  const spans = isScript(file) ? templateSpans(rest) : [];
+  let offset = 0;
+
+  return rest
     .split('\n')
-    .map((line) => (isScript(file) ? line.replace(/^export /, '') : line))
+    .map((line) => {
+      const start = offset;
+      offset += line.length + 1;
+
+      return isScript(file) && !isInside(spans, start) ?
+          line.replace(/^export /, '')
+        : line;
+    })
     .filter((line) => line.trim() !== '');
+};
+
+const moduleStem = (file: string): string => file.replace(SCRIPT_FILE, '');
 
 const isAddable = (file: string, line: string): boolean =>
   isScript(file) ?
@@ -63,7 +167,8 @@ const isAddable = (file: string, line: string): boolean =>
  * Why `changes` are not a pure move out of `overLimit` into new files, or
  * undefined when they are: every line an over-limit file lost, imports, export
  * lists and re-exports aside, stands in a new file; every module it imported or
- * re-exported from is still named by it or a new file; and every other line added
+ * re-exported from is still named by it or a new file made from it; a statement
+ * inside a template literal counts as a line; and every other line added
  * is an import, an export list, a re-export, a source line or a comment. A
  * declaration may gain or lose `export`. A dropped export or imported name is
  * not checked here: the typecheck catches it in TypeScript, and nothing does in
@@ -102,10 +207,30 @@ export const splitProblem = (
 
   if (unmoved !== undefined) return `a line was lost or changed: ${unmoved}`;
 
-  const inCreated = created.flatMap(({after, file}) => modulesOf(file, after));
-  // Per file: another split file's import of the same module keeps nothing here.
+  // Per file: another split file's imports keep nothing here, its new file's
+  // included. A new file speaks for a shrunk one that imports it, or whose
+  // lines it holds that no other shrunk file lost.
   const [dropped] = shrunk.flatMap(({after, before, file}) => {
-    const kept = new Set([...inCreated, ...modulesOf(file, after)]);
+    const own = modulesOf(file, after);
+    const imported = new Set(
+      own.map((module) =>
+        moduleStem(path.posix.join(path.posix.dirname(file), module))
+      )
+    );
+    const lostHere = linesLeft(codeLines(file, before), codeLines(file, after));
+    const lostElsewhere = new Set(linesLeft(lost, lostHere));
+    const onlyLostHere = new Set(
+      lostHere.filter((line) => !lostElsewhere.has(line))
+    );
+    const homes = created.filter(
+      (home) =>
+        imported.has(moduleStem(home.file)) ||
+        codeLines(home.file, home.after).some((line) => onlyLostHere.has(line))
+    );
+    const kept = new Set([
+      ...own,
+      ...homes.flatMap((home) => modulesOf(home.file, home.after)),
+    ]);
 
     return modulesOf(file, before).filter((module) => !kept.has(module));
   });
