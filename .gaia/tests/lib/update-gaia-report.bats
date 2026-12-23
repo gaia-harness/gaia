@@ -605,6 +605,84 @@ release_copy() {
   [ "$output" = "UNREFERENCED" ]
 }
 
+@test "references: a shared file name used through its folder is REFERENCED" {
+  local removed mention
+  make_reference_repo
+  mkdir -p "$REFERENCE_REPO/app/error-stack" "$REFERENCE_REPO/app/other" "$REFERENCE_REPO/actions/cache" "$REFERENCE_REPO/actions/other"
+  printf 'x\n' | tee "$REFERENCE_REPO"/app/{error-stack,other}/index.tsx "$REFERENCE_REPO"/actions/{cache,other}/action.yml
+  add_skill naming-conventions
+  add_skill react-code
+  while IFS='|' read -r removed mention; do
+    start_case "$mention"
+    printf '%s\n' "$mention" >"$REFERENCE_REPO/readme.md"
+    run_references "$removed"
+    [ "$output" = "REFERENCED readme.md" ]
+  done <<'CASES'
+app/error-stack/index.tsx|import {ErrorStack} from '~/error-stack';
+actions/cache/action.yml|uses: ./actions/cache
+.claude/skills/naming-conventions/SKILL.md|Run /naming-conventions first.
+CASES
+  start_case 'another file in the folder'
+  printf 'see app/error-stack/notes.md and app/error-stack-list\n' >"$REFERENCE_REPO/readme.md"
+  run_references app/error-stack/index.tsx
+  [ "$output" = "UNREFERENCED" ]
+}
+
+@test "references: a shared file name is REFERENCED by a relative mention from its own folders, and not from elsewhere" {
+  local mention_file mention expected
+  make_reference_repo
+  mkdir -p "$REFERENCE_REPO"/skills/{first,second}/references
+  printf 'x\n' | tee "$REFERENCE_REPO"/skills/{first,second}/references/publish.md
+  while IFS='|' read -r mention_file mention expected; do
+    start_case "$mention_file: $mention"
+    printf '%s\n' "$mention" >"$REFERENCE_REPO/$mention_file"
+    run_references skills/first/references/publish.md
+    [ "$output" = "$expected" ]
+    rm "$REFERENCE_REPO/$mention_file"
+  done <<'CASES'
+skills/first/references/apply.md|see publish.md|REFERENCED skills/first/references/apply.md
+skills/first/SKILL.md|see references/publish.md|REFERENCED skills/first/SKILL.md
+skills/second/SKILL.md|see references/publish.md|UNREFERENCED
+readme.md|see publish.md|UNREFERENCED
+CASES
+}
+
+@test "references: a longer file name that starts with the removed one is no reference to it, and a sentence end is" {
+  make_reference_repo
+  printf 'see old-tool.mdx and old-tool.md-draft\n' >"$REFERENCE_REPO/readme.md"
+  run_references docs/old-tool.md
+  [ "$output" = "UNREFERENCED" ]
+  printf 'Read old-tool.md.\n' >"$REFERENCE_REPO/readme.md"
+  run_references docs/old-tool.md
+  [ "$output" = "REFERENCED readme.md" ]
+}
+
+@test "references: an old copy the update leaves alone, in an established design system, still counts" {
+  local baseline_rule=apps/web/.claude/rules/design-baseline.md
+  make_reference_repo
+  write_manifest "$BASELINE" docs/old-tool.md
+  write_manifest "$LATEST" readme.md
+  mkdir -p "$REFERENCE_REPO/wiki/concepts"
+  release_copy "$REFERENCE_REPO" "$baseline_rule" 'see docs/old-tool.md'
+  release_copy "$BASELINE" "$baseline_rule" 'see docs/old-tool.md'
+  release_copy "$LATEST" "$baseline_rule" 'no mention'
+  printf -- '---\nestablished: false\n---\n' >"$REFERENCE_REPO/wiki/concepts/Design System.md"
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "UNREFERENCED" ]
+  printf -- '---\nestablished: true\n---\n' >"$REFERENCE_REPO/wiki/concepts/Design System.md"
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "REFERENCED $baseline_rule" ]
+}
+
+@test "references: a path only the update's decision log names is UNREFERENCED" {
+  make_reference_repo
+  mkdir -p "$REFERENCE_REPO/.gaia"
+  jq -n '{decisions: [{path: "docs/old-tool.md", decision: "deferred"}]}' >"$REFERENCE_REPO/.gaia/update-decisions.json"
+  run_references docs/old-tool.md
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+}
+
 @test "references: an unreadable release manifest exits 1, and one release directory without the other exits 2" {
   make_reference_repo
   run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$WORK/no-such-release"

@@ -169,6 +169,12 @@ design_system_established() {
   ' "$page"
 }
 
+# The paths the update leaves alone when the design system is the project's own.
+kept_design_paths() {
+  design_system_established || return 0
+  printf 'wiki/concepts/Design System.md\napps/web/.claude/rules/design-baseline.md\n'
+}
+
 both_changed() {
   local set excluded='' pairs deferred_paths='' pair_path pair_tag extra tag dir
   local path base_root a b l
@@ -181,9 +187,7 @@ both_changed() {
 $(registered_package_dirs)
 EOF
   excluded="${excluded}pnpm-workspace.yaml$NL"
-  if design_system_established; then
-    excluded="${excluded}wiki/concepts/Design System.md${NL}apps/web/.claude/rules/design-baseline.md$NL"
-  fi
+  excluded="$excluded$(kept_design_paths)$NL"
   while IFS="$TAB" read -r pair_path pair_tag; do
     [ -n "$pair_path" ] && deferred_paths="$deferred_paths$pair_path$NL"
   done <<EOF
@@ -506,17 +510,24 @@ EOF
 
 # ---------- references ----------
 
-# The shortest end of $PATH_ARG, cut at a slash, that no other file ends with,
-# tracked or new in the latest release (the walk adds those untracked):
-# `old-tool.md` for a name used once, `naming-conventions/SKILL.md` for a
-# shared one. The whole path when every shorter end is shared.
-identifying_suffix() {
+# Where to look for $PATH_ARG by name, one `folder<TAB>end of the path` per line.
+# First the whole tree, for the shortest end no other file has, tracked or new in
+# the latest release (the walk adds those untracked): `old-tool.md` for a name
+# used once, `naming-conventions/SKILL.md` for a shared one, the whole path when
+# every shorter end is shared. Then each shorter end, only in the folder it is
+# relative to: a file in `references/` calls its neighbor `publish.md`.
+searches() {
   local tracked from_latest=''
   tracked="$(git -C "$TREE" -c core.quotePath=false ls-files)" || return 1
   if [ -n "$LATEST_DIR" ]; then
     from_latest="$(manifest_keys "$LATEST_DIR")" || return 1
   fi
   printf '%s\n%s\n' "$tracked" "$from_latest" | wanted="$PATH_ARG" awk '
+    function end_of(size,   k, text) {
+      text = part[count]
+      for (k = 1; k < size; k++) text = part[count - k] "/" text
+      return text
+    }
     BEGIN { wanted = ENVIRON["wanted"]; count = split(wanted, part, "/"); depth = 1 }
     $0 != "" && $0 != wanted {
       other_count = split($0, other, "/")
@@ -526,9 +537,9 @@ identifying_suffix() {
     }
     END {
       if (depth > count) depth = count
-      suffix = part[count]
-      for (k = 1; k < depth; k++) suffix = part[count - k] "/" suffix
-      print suffix
+      print ".\t" end_of(depth)
+      for (size = depth - 1; size >= 1; size--)
+        print substr(wanted, 1, length(wanted) - length(end_of(size)) - 1) "\t" end_of(size)
     }
   '
 }
@@ -560,14 +571,41 @@ generated_settings() {
   done < <(gaia_packages_list)
 }
 
-# True when the user never edited <file> and the latest release's copy, if any,
-# has no match for <pattern>: the old copy is no reason to keep a file.
+# True when the user never edited <file>, the update replaces or removes it, and
+# the latest release's copy, if any, has no match for <pattern>: the old copy is
+# no reason to keep a file.
 outdated_copy() {
   local file="$1" pattern="$2"
   [ -n "$BASELINE_DIR" ] || return 1
   cmp -s "$TREE/$file" "$BASELINE_DIR/$file" || return 1
+  kept_design_paths | grep -qxF -e "$file" && return 1
   [ -f "$LATEST_DIR/$file" ] || return 0
   ! grep -qE -e "$pattern" "$LATEST_DIR/$file"
+}
+
+escape_ere() {
+  printf '%s' "$1" | sed 's/[][\\.*^$+?(){}|]/\\&/g'
+}
+
+# find_mention <folder> <pattern> <ignored paths>: sets MENTION to the first
+# file under <folder> that matches and counts as a reference, or to nothing.
+# Left out of the search: the project's manifest, which is still the old
+# release's here and lists every shipped path; the update's own decision log,
+# which names each removal the user put off; and the migration notes, which
+# describe past updates and use no file they name.
+find_mention() {
+  local folder="$1" pattern="$2" ignored="$3" hits status hit
+  MENTION=''
+  hits="$(git -C "$TREE" -c core.quotePath=false grep -lE -e "$pattern" -- ":(literal)$folder" \
+    ':(exclude).gaia/manifest.json' ':(exclude).gaia/update-decisions.json' ':(exclude).gaia/migrations' 2>/dev/null)"
+  status=$?
+  [ "$status" -le 1 ] || die 1 "git grep failed in $TREE"
+  while IFS= read -r hit; do
+    [ -n "$hit" ] || continue
+    outdated_copy "$hit" "$pattern" && continue
+    MENTION="$hit"
+    return 0
+  done < <(printf '%s\n' "$hits" | grep -vxF -e "$ignored")
 }
 
 # The two directories are optional because the merge replaces this script while
@@ -576,33 +614,35 @@ outdated_copy() {
 # copy the update replaces, counts.
 cmd_references() {
   require_set TREE PATH_ARG
-  local ignored="$PATH_ARG" generated removed suffix pattern hits rc hit
-  generated="$(generated_settings)"
-  ignored="$ignored$NL$generated"
+  local ignored="$PATH_ARG" removed search_list folder name
+  # A longer file or folder name around the one searched for is another file. A
+  # dot may follow, since a sentence can end there.
+  local before='(^|[^[:alnum:]_.-])' after='($|[^[:alnum:]_-])'
+  ignored="$ignored$NL$(generated_settings)"
   if [ -n "$BASELINE_DIR$LATEST_DIR" ]; then
     require_set BASELINE_DIR LATEST_DIR
     removed="$(removed_upstream)" || exit 1
     ignored="$ignored$NL$removed"
   fi
-  suffix="$(identifying_suffix)" || die 1 "cannot list the files of $TREE"
-  [ -n "$suffix" ] || die 1 "cannot list the files of $TREE"
-  # A longer file or folder name that ends in the suffix is another file.
-  pattern="(^|[^[:alnum:]_.-])$(printf '%s' "$suffix" | sed 's/[][\\.*^$+?(){}|]/\\&/g')"
-  # The project's manifest is still the old release's here, and lists every
-  # shipped path. A migration note describes a past update and uses no file it
-  # names.
-  hits="$(git -C "$TREE" -c core.quotePath=false grep -lE -e "$pattern" -- . ':(exclude).gaia/manifest.json' ':(exclude).gaia/migrations' 2>/dev/null)"
-  rc=$?
-  [ "$rc" -le 1 ] || die 1 "git grep failed in $TREE"
-  while IFS= read -r hit; do
-    [ -n "$hit" ] || continue
-    outdated_copy "$hit" "$pattern" && continue
-    printf 'REFERENCED %s\n' "$hit"
-    return 0
-  done <<EOF_HITS
-$(printf '%s\n' "$hits" | grep -vxF -e "$ignored")
-EOF_HITS
-  printf 'UNREFERENCED\n'
+  search_list="$(searches)" || die 1 "cannot list the files of $TREE"
+  while IFS="$TAB" read -r folder name; do
+    find_mention "$folder" "$before$(escape_ere "$name")$after" "$ignored"
+    [ -z "$MENTION" ] || break
+  done <<EOF_SEARCHES
+$search_list
+EOF_SEARCHES
+  # An import, a workflow step or a slash command names these by their folder.
+  case "$PATH_ARG" in
+    */index.* | */action.yml | */action.yaml | */SKILL.md)
+      folder="${PATH_ARG%/*}"
+      [ -n "$MENTION" ] || find_mention . "/$(escape_ere "${folder##*/}")($|[^[:alnum:]_/-])" "$ignored"
+      ;;
+  esac
+  if [ -n "$MENTION" ]; then
+    printf 'REFERENCED %s\n' "$MENTION"
+  else
+    printf 'UNREFERENCED\n'
+  fi
 }
 
 # ---------- prepare ----------
