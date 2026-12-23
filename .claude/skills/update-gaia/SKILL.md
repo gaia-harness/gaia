@@ -358,7 +358,7 @@ git -C <acting tree> commit -m "chore(gaia): update to <LATEST_TAG>"
 2. `git -C <acting tree> show <branch>:.gaia/VERSION` must print `<LATEST>`; if not, the update is not committed on this branch.
 3. `bash <main checkout path>/.gaia/scripts/update-claim.sh list --tree <main checkout path>`, read by `references/claim-flow.md` `## Step 11: the claim-aware pull request`. A teammate's claim on another branch stops the run before the push.
 4. `git -C <acting tree> push -u origin <branch>`. Never force it.
-5. With `CLAIM_PR` set, that section updates its PR. Otherwise look for an open one with `gh pr list --head <branch> --state open --json number,url`; the push has updated it. With none, run `gh pr create --draft --base <default branch> --head <branch> --title "chore(gaia): update to <LATEST_TAG>" --body "Pulls GAIA <LATEST_TAG> into the project. Per-file outcomes are in the update summary above."`, then `bash .gaia/scripts/pr-body-stamp.sh write --pr <N>`.
+5. With `CLAIM_PR` set, that section updates its PR. Otherwise look for an open one with `gh pr list --head <branch> --state open --json number,url`; the push has updated it. With none, run `gh pr create --draft --base <default branch> --head <branch> --title "chore(gaia): update to <LATEST_TAG>" --body "Pulls GAIA <LATEST_TAG> into the project. Per-file outcomes are in the update summary above."`.
 6. Print the worktree notice. The PR Merge Workflow merges the PR and cleans up later.
 
 If the push or `gh` fails, give the user git's error and the branch and base to open the PR by hand. Once the PR is open, remove the run directory:

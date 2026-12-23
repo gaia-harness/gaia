@@ -62,7 +62,6 @@
     ".gaia/scripts/notebook/notebook-lib-paths.sh",
     ".gaia/scripts/notebook/notebook-lib.sh",
     ".gaia/scripts/ports.sh",
-    ".gaia/scripts/pr-body-stamp.sh",
     ".gaia/scripts/pr-review-gate.sh",
     ".gaia/scripts/rate-limit-main-root-probe-lib.sh",
     ".gaia/statusline/**",

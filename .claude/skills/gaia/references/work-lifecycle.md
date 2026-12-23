@@ -74,7 +74,6 @@ In feature-branch mode, skip this step.
 1. Commit through the Quality Gate.
 2. `git push -u origin <branch-name>`
 3. `gh pr create --draft`, titled by `wiki/decisions/Naming Conventions.md`.
-4. `bash .gaia/scripts/pr-body-stamp.sh write --pr <N>`
 
 End the body's `## Summary` with one `Closes #<n>` for each issue the work closes, and `Refs #<n>` or `Part of #<n>` for one it only touches. Never put a closing keyword in a commit message: the squash merge carries it to `main`, where it closes the issue whatever the body says.
 

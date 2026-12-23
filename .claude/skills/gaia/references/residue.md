@@ -227,7 +227,6 @@ Only when this run isolated, from `RESOLVED_ROOT`. When a `git` or `gh` command 
 
    ```bash
    gh pr create --draft --title "<commit subject>" --body-file <pr-body-file>
-   bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
    ```
 
 4. Read `wiki/concepts/PR Merge Workflow.md`. Its `## Run the audit` says whether this pull request needs the audit; when it does, run it.

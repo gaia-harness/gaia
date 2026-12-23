@@ -292,7 +292,7 @@ open_record() {
   grep -qE '^Reviewed head `[0-9a-f]{9}`; coverage: no spec\.$' <<<"$output" || return 1
 }
 
-@test "a body line led by NBSP is not a stamp to the strip under a UTF-8 locale" {
+@test "a body line led by NBSP is not a marker to the strip under a UTF-8 locale" {
   local nbsp_line
   nbsp_line="$(printf '\xc2\xa0<!-- gaia-pr-body-head: abc -->')"
   # Only an awk that counts NBSP as `[[:space:]]` under UTF-8 (BSD) strips the
@@ -304,8 +304,6 @@ open_record() {
     "$locale_log" "$real_awk" >"$BATS_TEST_TMPDIR/awk-shim/awk"
   chmod +x "$BATS_TEST_TMPDIR/awk-shim/awk"
   PATH="$BATS_TEST_TMPDIR/awk-shim:$PATH"
-  # shellcheck source=/dev/null
-  . "$REPO_ROOT/.claude/hooks/lib/pr-body-stamp.sh"
   # shellcheck source=/dev/null
   . "$SCRIPTS/pr-review-bundle-lib.sh"
   LC_ALL=en_US.UTF-8 run prb_strip_body <<<"$nbsp_line"

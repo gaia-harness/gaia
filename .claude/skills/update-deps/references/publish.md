@@ -27,7 +27,7 @@ The subject is `chore(deps): <what moved>`, and names the security work, such as
 
 1. `git push -u origin <branch-name>`
 2. `gh pr list --head <branch-name> --state open --json number,url`. An open PR is this branch's own: reuse it.
-   With none, open one with `gh pr create --draft` against the default branch: the title is the commit subject, and the body is the report, through `--body-file`. Reused or new, run `bash .gaia/scripts/pr-body-stamp.sh write --pr <N>`.
+   With none, open one with `gh pr create --draft` against the default branch: the title is the commit subject, and the body is the report, through `--body-file`.
 3. Print the worktree notice (`.claude/skills/update-deps/references/worktree.md`).
 4. Merge by `wiki/concepts/PR Merge Workflow.md`. Never ask the interactive merge question (`### 4. Merge` there); the `audit clean` question about a leftover with no usable file or line still comes first.
    - Run its audit (`## Run the audit`), unless every changed file is a dependency manifest (`.gaia/scripts/chore-deps-skip.sh` holds the list): then the `chore(deps)` title lets the merge gate pass without one, as long as `bash .gaia/scripts/resolve-audit-members.sh` prints nothing or exactly `app`.
