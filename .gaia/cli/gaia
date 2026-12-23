@@ -30330,11 +30330,13 @@ var maintainerFixTierSteps = [
     timeoutSeconds: 1800
   }
 ];
+var DEV_SMOKE_SKIPPED = "GAIA dev smoke: skipped";
 var finalTierSteps = [
   { args: ["pw"], command: "pnpm", name: "e2e", timeoutSeconds: 1800 },
   {
     args: [".gaia/scripts/dev-smoke.sh"],
     command: "bash",
+    isSkipped: ({ stdout }) => stdout.startsWith(DEV_SMOKE_SKIPPED),
     name: "dev-smoke",
     timeoutSeconds: 600
   },
@@ -30396,6 +30398,7 @@ var runSteps = async (context, {
   tier
 }) => {
   const passed = [];
+  const skipped2 = [];
   for (const planned of steps) {
     const step = typeof planned === "function" ? planned() : planned;
     context.effects.appendFile(
@@ -30429,12 +30432,13 @@ ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
       logEvent(context, { failed: step.name, kind: "gate", label, tier });
       return { failedStep: step.name, isPassing: false, logFile };
     }
-    passed.push(step.name);
+    (step.isSkipped?.(result) ? skipped2 : passed).push(step.name);
   }
   logEvent(context, {
     kind: "gate",
     label,
     passed: passed.join(","),
+    ...skipped2.length > 0 && { skipped: skipped2.join(",") },
     tier
   });
   return { isPassing: true, logFile };
@@ -35960,7 +35964,12 @@ var ADOPTER_OWNED_SENTINELS2 = /* @__PURE__ */ new Set([
   ".gaia/VERSION",
   // The record of the local build a project was synced from: adopter-owned,
   // and never present in GAIA's own tree.
-  ".gaia/VERSION-dev"
+  ".gaia/VERSION-dev",
+  // The project's resolved dependencies and its position in its own history.
+  // A new project starts from the shipped copies; from then on a merge would
+  // put GAIA's dependency graph or GAIA's commit ids into it.
+  "pnpm-lock.yaml",
+  "wiki/.state.json"
 ]);
 var SHARED = /* @__PURE__ */ new Set([
   ".claude/rules/typescript.md",

@@ -99,6 +99,13 @@ describe('classifyPath', () => {
         name: 'adopter sentinels return null',
       },
       {
+        cases: [
+          ['pnpm-lock.yaml', null],
+          ['wiki/.state.json', null],
+        ],
+        name: "the project's lockfile and wiki position have no class",
+      },
+      {
         // The root settings file has no package prefix and stays shared. The
         // overlay is the hand-edited input, so it is shared, not generated.
         cases: [
@@ -141,7 +148,7 @@ describe('classifyPath', () => {
       },
       {
         cases: [['.claude/rules/typescript.md', 'shared']],
-        name: 'the TypeScript rule is shared, since a newly owned path would overwrite an adopter rule already there',
+        name: 'the TypeScript rule is shared',
       },
       {
         cases: [

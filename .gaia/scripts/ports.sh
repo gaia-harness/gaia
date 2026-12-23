@@ -7,7 +7,8 @@
 #
 # Exit codes: 0 success, 2 usage (or a tree outside a git checkout), 3 linked
 # worktree with no port file (nothing on stdout), 4 malformed port file, 5 no
-# package with a react-router config.
+# package that uses GAIA's dev ports, or an unreadable package registry and no
+# single package identified without it.
 #
 # site_url precedence: an exported SITE_URL, then the port file, then (slot 0)
 # the port package's .env, then http://localhost:<dev>.
@@ -48,10 +49,15 @@ tree_root="$(gaia_resolve_tree_root "$tree_argument" 2>/dev/null)" || {
   exit 2
 }
 
-package_directory="$(gaia_ports_package_directory "$tree_root")" || {
-  printf 'GAIA: no package under %s has a react-router.config.* file, so there is no port package to read ports for.\n' "$tree_root" >&2
+package_status=0
+package_directory="$(gaia_ports_package_directory "$tree_root")" || package_status=$?
+if [ "$package_status" -eq 4 ]; then
+  gaia_ports_registry_error "$tree_root" >&2
   exit 5
-}
+elif [ "$package_status" -ne 0 ]; then
+  printf 'GAIA: no package under %s has a react-router.config.* file or a vite.config.* that uses devPortsPlugin, so there is no port package to read ports for.\n' "$tree_root" >&2
+  exit 5
+fi
 port_file="$package_directory/$GAIA_PORTS_FILE_NAME"
 
 if [ -e "$port_file" ]; then

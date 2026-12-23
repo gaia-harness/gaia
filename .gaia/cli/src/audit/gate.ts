@@ -30,6 +30,8 @@ export type GateStep = {
   command: string;
   /** Added to the driver's environment for this step. */
   env?: Readonly<Record<string, string>>;
+  /** Whether a step that did not fail says it tested nothing, so it is logged as skipped. */
+  isSkipped?: (result: ProcessResult) => boolean;
   /** Whether the result fails the step, and what to add to the log; else a non-zero exit fails it. */
   judge?: (result: ProcessResult) => {isFailing: boolean; log: string};
   name: string;
@@ -94,11 +96,15 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
   },
 ];
 
+// The opening of the line dev-smoke.sh prints when it exits 0 with no server to test.
+const DEV_SMOKE_SKIPPED = 'GAIA dev smoke: skipped';
+
 export const finalTierSteps: readonly GateStep[] = [
   {args: ['pw'], command: 'pnpm', name: 'e2e', timeoutSeconds: 1800},
   {
     args: ['.gaia/scripts/dev-smoke.sh'],
     command: 'bash',
+    isSkipped: ({stdout}) => stdout.startsWith(DEV_SMOKE_SKIPPED),
     name: 'dev-smoke',
     timeoutSeconds: 600,
   },
@@ -221,6 +227,7 @@ export const runSteps = async (
   }
 ): Promise<GateResult> => {
   const passed: string[] = [];
+  const skipped: string[] = [];
 
   for (const planned of steps) {
     const step = typeof planned === 'function' ? planned() : planned;
@@ -264,13 +271,14 @@ export const runSteps = async (
       return {failedStep: step.name, isPassing: false, logFile};
     }
 
-    passed.push(step.name);
+    (step.isSkipped?.(result) ? skipped : passed).push(step.name);
   }
 
   logEvent(context, {
     kind: 'gate',
     label,
     passed: passed.join(','),
+    ...(skipped.length > 0 && {skipped: skipped.join(',')}),
     tier,
   });
 
