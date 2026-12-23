@@ -22,18 +22,24 @@ An `overrides:` key in `pnpm-workspace.yaml` settles a peer-dependency conflict 
    1. Remove that key only.
    2. Run `pnpm dedupe`. A plain `pnpm install` does not apply a change to `overrides:`. If it fails, restore the key as **retained (install error)** and go to the next one.
    3. Run `pnpm ls 2>&1` and look for peer-dependency errors.
-   4. Capture the advisories again and list the new ones:
+   4. Capture the advisory findings again, list the new ones (advisory id, installed version, path), and list the findings whose paths pnpm truncated:
 
       ```bash
       bash .gaia/scripts/override-audit-advisory-ids.sh <now file>
       ```
 
       ```bash
-      comm -13 <baseline file> <now file>
+      LC_ALL=C comm -13 <baseline file> <now file>
       ```
 
+      ```bash
+      grep '^truncated' <now file>
+      ```
+
+      A `grep` that prints nothing and exits 1 means no finding is truncated.
+
       When the capture fails, compare nothing: restore the key, run `pnpm dedupe` and end the loop. This key and every key not yet tested are **retained (pnpm audit unavailable: <reason>)**. Keys already decided keep their verdict.
-   5. A peer error, or a new advisory of any severity: restore the key as **retained**, naming the test that failed and, for a floor, the advisory (the id you were given with the key, else its GHSA id (`github_advisory_id`), else its pnpm id) and package. Neither: leave it out, as **removed**.
+   5. A peer error, or a new finding of any severity: restore the key as **retained**, naming the test that failed and, for a floor, the advisory (the id you were given with the key, else the new line's id), package and path. A `truncated` line for the package the key names: restore the key as **retained (paths truncated: they could not be compared in full)**, even with nothing new. None of these: leave it out, as **removed**.
 
 3. **Check the lockfile.** Its top-level `overrides:` block must list exactly the keys in `pnpm-workspace.yaml`. If not, run `pnpm dedupe` and then the quality gate. A lockfile diff wider than the key you tested is normal.
 
