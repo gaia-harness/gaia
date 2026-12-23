@@ -57,9 +57,7 @@
 # cache whose wikiStateSha differs from the state file's is past its TTL too,
 # and so is one whose fitnessBasisVersion differs from the main checkout's
 # .gaia/VERSION (a cache with no such key, once). The blend record is
-# deliberately not a basis: /update-gaia writes it before its own cache bust,
-# so a record checksum here would undo that bust and recompute against a
-# .gaia/VERSION that has not landed yet. A record change cannot raise the count
+# deliberately not a basis: a record change cannot raise the count
 # before its update lands, and the landing changes .gaia/VERSION. A cache whose
 # dependencyBasis differs from the main checkout's lockfile is past its TTL too,
 # so the values an update run did not recompute refresh once the main checkout
@@ -67,8 +65,8 @@
 # nothing.
 #
 # A bust's updateHold keeps the count it cleared (and, after a GAIA update,
-# gaiaHasUpdate false unless a newer release appears) through a refresh that
-# another of these checks forces while the update is not on the main checkout.
+# gaiaHasUpdate false unless a newer release appears) through any refresh that
+# runs while the update is not on the main checkout.
 # Limits: the hold ends TTL seconds after the bust, so an update still unmerged
 # then is counted again from the main checkout; and any other merge that changes
 # the lockfile or .gaia/VERSION ends it too.
@@ -202,7 +200,7 @@ if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1; then
   # No prev_ seed for gaiaCurrent or gaiaHasUpdate, unlike their siblings here:
   # gaiaCurrent is read from the local .gaia/VERSION file (authoritative; a stale
   # cached value would be worse than none), and gaiaHasUpdate is derived from
-  # gaia_current + gaia_latest, both of which already carry their own fallbacks.
+  # gaia_current, gaia_latest and the held version.
   previous_gaia_latest=$(jq -r '.gaiaLatest // ""' "$CACHE_FILE" 2>/dev/null)
   previous_origin_version=$(jq -r '.gaiaOriginVersion // ""' "$CACHE_FILE" 2>/dev/null)
   previous_codify_count=$(jq -r '.codifyCandidateCount // 0' "$CACHE_FILE" 2>/dev/null)
@@ -419,7 +417,10 @@ if [ "$update_hold" != "null" ]; then
   case "$outdated_count" in
     ''|*[!0-9]*) outdated_count=0 ;;
   esac
-  held_version="$(printf '%s' "$update_hold" | jq -r '.version // ""' 2>/dev/null)"
+  # versionAt times the GAIA version apart from the count: a later deps bust
+  # renews `at` and must not renew this.
+  held_version="$(printf '%s' "$update_hold" | jq -r --argjson now "$now" --argjson ttl "$TTL" \
+    'if (.versionAt | type) == "number" and ($now - .versionAt) < $ttl then .version // "" else "" end' 2>/dev/null)"
 fi
 
 # ---------- securityCount / securitySource / securityUnavailableReason ----------
@@ -950,6 +951,17 @@ if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1 \
   && [ "$cache_checked_at_before" != "0" ] \
   && [ "$(jq -r '.checkedAt // 0' "$CACHE_FILE" 2>/dev/null)" = "0" ]; then
   checked_at_to_write=0
+fi
+
+# A refresh inside a hold dates the cache from the bust, not from now, so the
+# held values are recounted when the hold ends rather than a TTL after that.
+if [ "$update_hold" != "null" ] && [ "$checked_at_to_write" != "0" ]; then
+  held_since="$(printf '%s' "$update_hold" | jq -r --arg held "$held_version" \
+    'if $held != "" then .versionAt else .at end | floor' 2>/dev/null)"
+  case "$held_since" in
+    ''|*[!0-9]*) ;;
+    *) checked_at_to_write="$held_since" ;;
+  esac
 fi
 
 # ---------- Write cache atomically ----------

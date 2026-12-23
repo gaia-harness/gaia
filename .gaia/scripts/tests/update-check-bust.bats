@@ -32,7 +32,7 @@ write_populated_cache() {
 EOF
 }
 
-@test "deps zeroes outdatedCount, refreshes checkedAt and carries every other field across" {
+@test "deps zeroes outdatedCount, refreshes checkedAt, records a hold and carries every other field across" {
   write_populated_cache
   local before_seconds
   before_seconds="$(date +%s)"
@@ -63,7 +63,7 @@ EOF
   [ "$actual" = "$expected" ]
 }
 
-@test "gaia sets the five keys and carries every other field across" {
+@test "gaia sets the version, count, time and hold keys and carries every other field across" {
   write_populated_cache
   local before_seconds
   before_seconds="$(date +%s)"

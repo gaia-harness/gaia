@@ -16,12 +16,12 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
-- **The statusline nudges `/gaia-fitness` for grade B+ or below:** a grade of A- or better, which info findings alone can produce, no longer shows the nudge. Blended files and harness commits still do.
+- **The statusline nudges `/gaia-fitness` for grade B+ or below:** a grade of A- or better, which means info findings at most, no longer shows the nudge. Blended files and harness commits still do.
 - **New tagline:** GAIA now describes itself as "a disciplined harness for Claude Code", and the README intro calls what clears a source change for merge "the audit" instead of "the Code Audit Team" (#4497).
 
 ### Fixed
 
-- **The statusline refreshes after an update run:** once a dependency or GAIA update reaches your main checkout, the next check recomputes the values the run did not, instead of showing old ones for up to 6 hours. The count the run cleared stays cleared while the update is unmerged, for up to 6 hours.
+- **The statusline refreshes after an update run:** once a dependency update reaches your main checkout, the next check recomputes the values the run did not, instead of showing old ones for up to 6 hours. The outdated count and the GAIA update notice the run cleared stay cleared while the update is unmerged, for up to 6 hours.
 - **The cost box lines up its figures:** tokens, price, elapsed time and active time are each right-aligned in their own column.
 - **`/update-deps` keeps a security floor that still protects a path:** the override audit compared advisory ids only, so it could remove a floor when the same advisory was already open elsewhere in your tree. It now compares each affected version and dependency path, keeps every override under test when `pnpm audit` truncates any finding's path list, and sees findings below your `auditLevel` (#4498).
 

@@ -1093,3 +1093,21 @@ seed_stale_cache() {
   refresh_within_ttl
   assert_held
 }
+
+@test "a refresh inside a hold dates the cache from the bust" {
+  seed_stale_cache
+  bust --mode deps
+  cache_edit '.updateHold.at -= 100 | .checkedAt = 0'
+  run_refresher
+  [ "$(cache_value checkedAt)" = "$(cache_value updateHold.at)" ]
+}
+
+@test "a deps bust does not restart an expired GAIA hold" {
+  seed_stale_cache
+  bust --mode gaia --version 1.1.0
+  cache_edit '.updateHold.versionAt -= 21600'
+  bust --mode deps
+  cache_edit '.checkedAt = 0'
+  run_refresher
+  [ "$(cache_value gaiaHasUpdate)" = "true" ]
+}

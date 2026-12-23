@@ -418,7 +418,7 @@ gaia_statusline_right() {
           fi
         fi
         # Fitness nudge: arms on the first true of a cached grade of B+ or below
-        # (A+, A and A- come from info findings alone), a positive
+        # (info findings alone never go below A-), a positive
         # blended-file count, or a harness-commit count at or past the cached
         # threshold (15 when the cache holds none usable). Reads only the
         # fields the refresher cached.

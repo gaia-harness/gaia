@@ -20,10 +20,8 @@
 #
 # `deps` and `gaia` stamp checkedAt so a refresh does not restore the cleared
 # count while the update is only in a worktree or an open pull request, and
-# record updateHold for a refresh that check-updates.sh forces early. The values
-# the run did not recompute stay cached until the main checkout's lockfile or
-# .gaia/VERSION changes, or the TTL passes; check-updates.sh owns both rules and
-# the hold's limits.
+# record updateHold, which keeps it cleared through an early refresh.
+# check-updates.sh owns when a refresh is forced and the hold's limits.
 #
 # EVERY OTHER FIELD CARRIES ACROSS UNCHANGED, named above or not. The cache
 # holds observations nothing can reconstruct (cleanseMemoryBaseline, the
@@ -174,15 +172,17 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 3
 fi
 
-# The jq programs name jq variables ($now, $version, $drop), not shell ones.
-# shellcheck disable=SC2016
 # The bases are the ones the last refresh computed against, not the tree's now:
 # the second deps bust runs after the merge, and reading the tree then would
-# hold the count over the very update that changed it.
+# hold the count over the very update that changed it. A deps bust carries a
+# GAIA hold's version with its own time, so it never restarts that one.
 # shellcheck disable=SC2016
 hold_program='.updateHold = {at: ($now | tonumber), dependencyBasis: (.dependencyBasis // ""), versionBasis: (.fitnessBasisVersion // ""),
-  version: (if $version != "" then $version else (.updateHold.version? // "") end)}'
+  version: (if $version != "" then $version else (.updateHold.version? // "") end),
+  versionAt: (if $version != "" then ($now | tonumber) else (.updateHold.versionAt? // 0) end)}'
 
+# The jq programs name jq variables ($now, $version, $drop), not shell ones.
+# shellcheck disable=SC2016
 case "$MODE" in
   deps)
     jq_program='if type == "object" then '"$hold_program"' | .outdatedCount = 0 | .checkedAt = ($now | tonumber) else error("not an object") end'

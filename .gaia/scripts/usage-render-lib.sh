@@ -520,8 +520,7 @@ usage_render_box() {
 # active Note; `marker` prints nothing about it, for a caller that says it as a
 # marker of its own.
 # Tokens, price, elapsed time and active time are each right-aligned to the
-# widest value in that column, the Total's included, so every figure is collected
-# before any row prints.
+# widest value in that column, the Total's included.
 # Every figure is rounded once, to the 0.1M and the cent it shows, and the Total
 # row adds those rounded rows, so the column on screen always sums. The box is
 # plain ASCII, so its width counted in bytes is its width on screen, and the

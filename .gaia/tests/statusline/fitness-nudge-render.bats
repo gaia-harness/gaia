@@ -97,7 +97,7 @@ assert_no_fitness() {
   grep -qF -- '(1 blended files)' <<<"$plain" && return 1
   true
 
-  echo "case: a cached grade arms the nudge"
+  echo "case: a cached grade of B+ or below arms the nudge"
   assert_renders '{"fitnessGrade":"B+"}' '💪 /gaia-fitness (grade B+)'
   assert_renders '{"fitnessGrade":"F"}' '(grade F)'
   assert_renders '{"fitnessGrade":"D-"}' '(grade D-)'
