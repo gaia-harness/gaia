@@ -111,7 +111,7 @@ bash .gaia/scripts/merge-cleanup.sh --pr <N>
 It finds the branch and its worktree, removes both, prunes the branch's local state, and pulls the default branch. Whatever it says it skipped or left in place, relay with its next steps. Run it by the section below that matches how this session holds the branch.
 
 - On a non-zero exit, stop and show its whole output. When it kept a worktree, name that worktree in the run's final report.
-- After `ExitWorktree`, a hook the merged branch added can refuse every call, this script included, because the main checkout is not pulled yet. When it does, stop and tell the user to restart the session, or, with the main checkout on its default branch, to type `! git pull --ff-only` in this one. Give them the script's command too: it still has to run after either.
+- After `ExitWorktree`, a hook the merged branch added can refuse every call, this script included, because the main checkout is not pulled yet. When it does, stop and tell the user to restart the session, or, with the main checkout on its default branch, to type `! git pull --ff-only` in this one. Give them the script's command too, and every cleanup step after it: all of that still has to run after either.
 - Never force a pull, and never stash. Never delete by hand what the script refused to delete, unless the user decides it.
 - A main checkout older than the script lacks it. On its default branch, pull it first with `git pull --ff-only origin <default branch>`; the script then runs the install that pull needs. On any other branch, delete nothing and report that the cleanup is still to do.
 
