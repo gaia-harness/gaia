@@ -357,7 +357,8 @@ provision_ports() {
       gaia_ports_write_file "$tree" "$slot_number" || write_status=$?
       case "$write_status" in
         0) ;;
-        3) log "PORT FILE SKIPPED (non-fatal) for $tree: no package carrying a react-router config was found" ;;
+        3) log "PORT FILE SKIPPED (non-fatal) for $tree: no package that uses GAIA's dev ports was found" ;;
+        4) log "PORT FILE SKIPPED (non-fatal) for $tree: $(gaia_ports_registry_error "$tree")" ;;
         *) log "PORT FILE WRITE FAILED (non-fatal) for $tree" ;;
       esac
     else
