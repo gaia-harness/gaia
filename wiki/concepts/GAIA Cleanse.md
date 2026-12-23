@@ -96,5 +96,5 @@ Guardrails and portability details live in `.claude/skills/gaia/references/clean
 
 - [[Claude Integration]]: registered alongside the other GAIA workflows as a discrete `/gaia-*` command
 - [[Quality Gate]]: code-correctness counterpart; knowledge cleansing is the same idea for docs
-- [[PR Merge Workflow]]: the publish step drives the cleanse PR to merge through it; the out-of-scope bypass clears a wiki-only cleanse PR that edits no instruction-named page, and the audit runs on one that edits such a page or a protected path
+- [[PR Merge Workflow]]: the publish step drives the cleanse PR to merge through it; the out-of-scope bypass clears a wiki-only cleanse PR that edits no audited page, and the audit runs on one that edits an audited page or a protected path
 - [[Audit Disposition and Debt Fix]]: the `tech-debt` filing contract the cleanse reuses for its out-of-scope findings, and where `/gaia-debt` later fixes them
