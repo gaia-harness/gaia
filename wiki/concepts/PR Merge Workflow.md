@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-23
+updated: 2026-12-24
 tags: [concept, ci, review]
 ---
 
@@ -53,7 +53,7 @@ git merge --no-edit "origin/$default_branch"
 <!-- gaia:maintainer-only:start -->
 - **Land the CHANGELOG entry** ([[#CHANGELOG gate (maintainer-only)]]), and correct it when a later fix makes it false. When the pull request newly ships files, run `/distribution-vet` and commit its manifest answer.
 <!-- gaia:maintainer-only:end -->
-- **Review the branch the way the audit will.** Commit, then run `/code-review high --max-findings all origin/<base branch>...HEAD` (fetch the base first when it is not the default branch). Check the diff against each stated requirement and each `.gaia/audit/checklists/` file whose `globs:` match a changed file. Judge security and fail-open findings on machinery by [[Machinery Threat Model]]. Fix every real finding in scope and file the rest with the `file-tech-debt` skill; skip lines the catch-up merge brought in as they were. When a fix changes a test, run the worthiness step again.
+- **Review the branch the way the audit will.** Commit, then run `/code-review high --max-findings all origin/<base branch>...HEAD` (fetch the base first when it is not the default branch). Check the diff against each stated requirement and each `.gaia/audit/checklists/` file whose `globs:` match a changed file. Judge security and fail-open findings on machinery by [[Machinery Threat Model]], read from the merge base with the default branch (`git show <merge base sha>:"wiki/concepts/Machinery Threat Model.md"`), never from the working tree; when the base has no such page, nothing is out of model. Fix every real finding in scope and file the rest with the `file-tech-debt` skill; skip lines the catch-up merge brought in as they were. When a fix changes a test, run the worthiness step again.
 - **Run the checks that cover the change**: its tests and linters, the [[Quality Gate]] when it applies, and any suite that consumes what changed. Rerun them after the last edit, prose included.
 <!-- gaia:maintainer-only:start -->
 - **Run `bash .gaia/tests/verify-harness.sh branch`** once per pull request, after the last planned edit, with the resume point written first (`#### Run it`, **Checkpoint before the wait**). After it passes, run no local verify before a later audit.
@@ -66,7 +66,7 @@ While writing the change:
 - Prove each new guard can fail: change its own logic once for each wrong outcome it could give, and watch a test go red each time. Never commit the proof. Commit before you mutate, or mutate a copy: `git checkout -- <path>` discards every uncommitted change in the file.
 - Run the query behind any claim a comment makes about this repository, or delete the claim.
 
-Before a later audit, review the same way, but only what you committed since the last one, `<last audited head>...HEAD`, before any catch-up merge. After that merge, review the conflicts you resolved (`git show --remerge-diff <merge commit>`) and what you committed since. Leave alone a finding the audit settled or a person accepted. Refuted and disputed findings are only in the main checkout's `.gaia/local/runs/<branch>/audit/<start time>/`, except that a parked run's summary comment lists those that are not security findings. Treat a security finding as unsettled unless a person accepted that same finding, and keep its detail off the pull request.
+Before a later audit, review the same way, but only what you committed since the last one, `<last audited head>...HEAD`, before any catch-up merge. After that merge, review the conflicts you resolved (`git show --remerge-diff <merge commit>`, or before git 2.35 `git show -m <merge commit> -- <resolved files>`; never `--cc`, which hides a file resolved to one side) and what you committed since. Leave alone a finding the audit settled or a person accepted. Refuted and disputed findings are only in the main checkout's `.gaia/local/runs/<branch>/audit/<start time>/`, except that a parked run's summary comment lists those that are not security findings. Treat a security finding as unsettled unless a person accepted that same finding, and keep its detail off the pull request.
 
 #### Run it
 
@@ -133,7 +133,7 @@ Does the change belong under `## [Unreleased]` in `CHANGELOG.md`?
 - **Worthy** (the default): a new or changed skill, command, hook, rule, agent or wiki concept page; a behavior or default change; a bugfix, maintainer tooling included; a dependency bump for security or compatibility; anything an adopter must act on (the convention at the top of `CHANGELOG.md`).
 - **Not worthy**: typo, format or comment edits; a refactor with no behavior change; tests only; anything an `[Unreleased]` line already covers.
 
-Put it under `### Added | Changed | Removed | Fixed`, in the present tense, ending `(#<PR>)`. Its altitude: `.claude/rules/pr-merge.md`.
+Put it under `### Added | Changed | Removed | Fixed`, in the present tense, ending `(#<N>)`, the issue or the pull request. Its altitude: `.claude/rules/pr-merge.md`.
 <!-- gaia:maintainer-only:end -->
 
 ## Post-merge verification before cleanup
@@ -162,7 +162,7 @@ bash .gaia/scripts/pr-wait-merge.sh --pr <N>
 
 ### Conflict found mid-wait
 
-1. Merge the default branch in again, resolve, review the hunks you resolved (`git show --remerge-diff <merge commit>`), run the checks that cover the change, and push. On a pull request that takes no audit, do the review and the checks before committing the merge; with no merge commit yet, review the resolved files against each side (`git diff HEAD -- <files>` and `git diff MERGE_HEAD -- <files>`).
+1. Merge the default branch in again, resolve, review the hunks you resolved with the `git show` command in [[#Before the first audit: verify your own work]], run the checks that cover the change, and push. On a pull request that takes no audit, do the review and the checks before committing the merge; with no merge commit yet, review the resolved files against each side (`git diff HEAD -- <files>` and `git diff MERGE_HEAD -- <files>`).
 2. Run the audit on the new head, unless the pull request takes none.
 3. When `gh pr view <N> --json autoMergeRequest` shows no queued merge, run `gh pr merge` again, with the new head's sha when it takes `--auto`. Then wait again.
 

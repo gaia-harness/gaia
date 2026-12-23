@@ -17,6 +17,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 ### Changed
 
 - **New tagline:** GAIA now describes itself as "a disciplined harness for Claude Code", and the README intro calls what clears a source change for merge "the audit" instead of "the Code Audit Team" (#4497).
+- **A bug fix in code that chooses between outcomes now gets a test of every combination:** the testing doctrine has Claude write down the outcome each combination must give before changing the code, so a fix that is right for the reported case and wrong for its neighbors fails its own test. The self-review before an audit also reads the machinery threat model from the merge base, as the audit does, so it no longer drops a finding the audit then raises (#4376, #4313).
 
 ### Fixed
 
