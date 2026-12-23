@@ -7881,7 +7881,7 @@ var BREACH_RULES = {
   "new-file": {
     detection: `over ${HARNESS_CODE_LINE_BUDGET} lines that is new since the base`,
     messageOf: ({ lines: lines2 }, noun) => `The new file is ${lines2} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun}.`,
-    remediationOf: () => `${SPLIT} A new file has no older code to work around.`,
+    remediationOf: () => SPLIT,
     severity: "error"
   }
 };
@@ -30355,8 +30355,8 @@ var maintainerFixTierSteps = [
     command: "bash",
     name: "verify-harness",
     // Shell-lint over the round's delta (whole tree when the delta touches a
-    // shell-lint input), line-limit, the distribution checks, and a merge-base
-    // re-run of each that fails.
+    // shell-lint input), line-limit, the distribution checks, and, for each
+    // that fails, a re-run on the merge base (line-limit: the audited head).
     timeoutSeconds: 1800
   }
 ];
@@ -30409,7 +30409,10 @@ var tierSteps = (context, {
   if (tier === "final") return isAffecting ? finalTierSteps : [];
   const harnessSteps = maintainerFixTierSteps.map((step) => ({
     ...step,
-    env: { GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead }
+    env: {
+      GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD: context.preAuditHead,
+      GAIA_VERIFY_LINE_LIMIT_BASE: context.base
+    }
   }));
   const hasDelta = paths === void 0 || paths.length > 0;
   const maintainerSteps = context.isMaintainerRepo && hasDelta ? [...manifestStep ? [manifestStep] : [], ...harnessSteps] : [];
@@ -35288,13 +35291,18 @@ var SCRIPT_FILE = /\.(?:[cm]?js|ts)$/;
 var IMPORT_STATEMENT = /^import\s(?:[^'";]*\sfrom\s)?\s*['"][^'"\n]+['"][^;\n]*(?:;[\t ]*)?$/gm;
 var EXPORT_FROM = /^export\s[^'"=;()]*\sfrom\s+['"][^'"\n]+['"];?[\t ]*$/gm;
 var EXPORT_LIST2 = /^export\s+(?:type\s+)?\{[^}]*\};?[\t ]*$/gm;
-var SOURCE_LINE2 = /^[\t ]*(?:source|\.|load)[\t ][^;\n]+$/gm;
+var MODULE_SPECIFIER = /['"]([^'"\n]+)['"]/;
+var SOURCE_LINE2 = /^\s*(?:source|\.|load)\s[^&;`|]+(?:\|\|\s*(?:exit|return)(?:\s+\d+)?\s*)?$/;
 var SCRIPT_COMMENT = /^\s*(?:\/\/|\/\*|\*(?:[\s/]|$))/;
 var HASH_COMMENT = /^\s*#/;
 var isScript = (file2) => SCRIPT_FILE.test(file2);
-var withoutWiring = (file2, text) => (isScript(file2) ? [IMPORT_STATEMENT, EXPORT_FROM, EXPORT_LIST2] : [SOURCE_LINE2]).reduce((rest, pattern2) => rest.replaceAll(pattern2, ""), text);
+var withoutWiring = (file2, text) => isScript(file2) ? [IMPORT_STATEMENT, EXPORT_FROM, EXPORT_LIST2].reduce(
+  (rest, pattern2) => rest.replaceAll(pattern2, ""),
+  text
+) : text;
+var modulesOf = (file2, text = "") => isScript(file2) ? [IMPORT_STATEMENT, EXPORT_FROM].flatMap((pattern2) => [...text.matchAll(pattern2)]).flatMap(([statement]) => MODULE_SPECIFIER.exec(statement)?.[1] ?? []) : [];
 var codeLines2 = (file2, text = "") => withoutWiring(file2, text).split("\n").map((line) => isScript(file2) ? line.replace(/^export /, "") : line).filter((line) => line.trim() !== "");
-var isComment = (file2, line) => (isScript(file2) ? SCRIPT_COMMENT : HASH_COMMENT).test(line);
+var isAddable = (file2, line) => isScript(file2) ? SCRIPT_COMMENT.test(line) : HASH_COMMENT.test(line) || SOURCE_LINE2.test(line);
 var splitProblem = (changes, overLimit) => {
   const created = changes.filter(({ before }) => before === void 0);
   const shrunk = changes.filter(({ before }) => before !== void 0);
@@ -35320,17 +35328,22 @@ var splitProblem = (changes, overLimit) => {
   const received = createdLines.flatMap(({ after }) => after);
   const [unmoved] = linesLeft(lost, received);
   if (unmoved !== void 0) return `a line was lost or changed: ${unmoved}`;
+  const imported = new Set(
+    changes.flatMap(({ after, file: file2 }) => modulesOf(file2, after))
+  );
+  const dropped = shrunk.flatMap(({ before, file: file2 }) => modulesOf(file2, before)).find((module) => !imported.has(module));
+  if (dropped !== void 0) return `an import was lost: ${dropped}`;
   let moved = lost;
   for (const { after, file: file2 } of createdLines) {
     const added = linesLeft(after, moved).find(
-      (line) => !isComment(file2, line)
+      (line) => !isAddable(file2, line)
     );
     if (added !== void 0) return `${file2} gained a line: ${added}`;
     moved = linesLeft(moved, after);
   }
   for (const { after, before, file: file2 } of shrunkLines) {
     const added = linesLeft(after, before).find(
-      (line) => !isComment(file2, line)
+      (line) => !isAddable(file2, line)
     );
     if (added !== void 0) return `${file2} gained a line: ${added}`;
   }

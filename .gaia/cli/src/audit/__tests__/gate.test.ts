@@ -218,7 +218,7 @@ describe('runGate fix tier', () => {
     }
   });
 
-  test("the harness round measures line growth from the audit's starting head, not the PR base", async () => {
+  test("the harness round measures line growth from the PR base and is told the audit's starting head", async () => {
     const {context, effects} = gateIn(['src/a.ts'], {isMaintainerRepo: true});
 
     await runGate(context, 'fix', 'fix-1-1');
@@ -227,9 +227,10 @@ describe('runGate fix tier', () => {
       run.args.includes('.gaia/tests/verify-harness.sh')
     );
 
-    expect(harness?.options?.env?.GAIA_VERIFY_LINE_LIMIT_BASE).toBe(
-      context.preAuditHead
-    );
+    expect(harness?.options?.env).toMatchObject({
+      GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD: context.preAuditHead,
+      GAIA_VERIFY_LINE_LIMIT_BASE: context.base,
+    });
     expect(context.preAuditHead).not.toBe(context.base);
   });
 

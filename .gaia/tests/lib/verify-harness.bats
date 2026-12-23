@@ -43,7 +43,7 @@ missing_manifest_diagnostic() {
   has '.claude/hooks/x.sh'
   has_line '^PASS  shell-lint \([0-9]+s\)$'
   has '  reproduce: bash .gaia/tests/distribution/01-files-present.sh'
-  has 'VERDICT  fail: 2 check(s) failed and were not shown pre-existing on the merge base'
+  has 'VERDICT  fail: 2 check(s) failed and were not shown pre-existing on their base commit'
   lacks 'PRE-EXISTING'
 }
 

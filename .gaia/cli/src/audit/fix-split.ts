@@ -1,7 +1,7 @@
 /**
  * The repair for a fix that takes a file past the harness line limit: the
  * fixer moves code into a new file, and the driver proves that nothing but a
- * move happened, since no review reads the result.
+ * move happened, since the default audit reviews no fix.
  */
 import path from 'node:path';
 import {FixAbandoned} from './fix-abandoned.js';
@@ -30,7 +30,7 @@ const OFFENDING_FILE =
 
 /**
  * The files the harness round's `log` names as failing its line-limit check;
- * empty when another check or step failed.
+ * empty when that check passed or another step failed.
  */
 export const overLimitFiles = (
   failedStep: string,

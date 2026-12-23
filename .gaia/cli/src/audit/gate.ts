@@ -90,8 +90,8 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
     command: 'bash',
     name: 'verify-harness',
     // Shell-lint over the round's delta (whole tree when the delta touches a
-    // shell-lint input), line-limit, the distribution checks, and a merge-base
-    // re-run of each that fails.
+    // shell-lint input), line-limit, the distribution checks, and, for each
+    // that fails, a re-run on the merge base (line-limit: the audited head).
     timeoutSeconds: 1800,
   },
 ];
@@ -178,11 +178,14 @@ const tierSteps = (
 
   if (tier === 'final') return isAffecting ? finalTierSteps : [];
 
-  // The round measures line growth from the head the audit started on, so it
-  // charges the fixer only for its own growth, never the author's.
+  // The round measures line growth from the pull request's base, as CI does, and
+  // excuses a file that already failed at the head the audit started on.
   const harnessSteps = maintainerFixTierSteps.map((step) => ({
     ...step,
-    env: {GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead},
+    env: {
+      GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD: context.preAuditHead,
+      GAIA_VERIFY_LINE_LIMIT_BASE: context.base,
+    },
   }));
   const hasDelta = paths === undefined || paths.length > 0;
   // Built at its turn, after the bundle rebuild: building it stages the index

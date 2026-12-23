@@ -42,8 +42,8 @@ const isInScope = (relative: string): boolean =>
 const isTest = (relative: string): boolean =>
   TEST_DIRECTORY.test(relative) || TEST_FILE.test(relative);
 
-// Wider than `isInScope`: measuring only in-scope old paths would let a file
-// moved in from outside the harness come back larger as new. A test or fixture
+// Wider than `isInScope`: measuring only in-scope old paths would fail a long
+// file moved in unchanged from outside the harness as new. A test or fixture
 // file name counts only for a file that is still a test, so one turned into
 // other harness code starts as new.
 const isRenameSourceFor =
@@ -156,8 +156,7 @@ const BREACH_RULES: Record<Breach, BreachRule> = {
     detection: `over ${HARNESS_CODE_LINE_BUDGET} lines that is new since the base`,
     messageOf: ({lines}, noun) =>
       `The new file is ${lines} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun}.`,
-    remediationOf: () =>
-      `${SPLIT} A new file has no older code to work around.`,
+    remediationOf: () => SPLIT,
     severity: 'error',
   },
 };

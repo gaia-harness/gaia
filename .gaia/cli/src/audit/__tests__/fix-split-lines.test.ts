@@ -85,6 +85,12 @@ describe('splitProblem', () => {
       problem: `${BIG} gained a line: void total();`,
     },
     {
+      after: AFTER.replace("import {first} from './numbers.js';\n", ''),
+      moved: MOVED.replace('./numbers.js', './other-numbers.js'),
+      name: 'an import dropped',
+      problem: 'an import was lost: ./numbers.js',
+    },
+    {
       after: AFTER,
       moved: undefined,
       name: 'lines cut with no new file',
@@ -107,15 +113,16 @@ describe('splitProblem', () => {
     ).toContain('src/importer.ts');
   });
 
-  test('a shell function moves behind a source line, and a case arm added is code', () => {
-    const before = '#!/usr/bin/env bash\nhelp() {\n  echo hi\n}\nhelp\n';
+  test('a shell function moves behind a source line, while a command added or a source line lost is not a move', () => {
+    const before =
+      '#!/usr/bin/env bash\n. ./other-lib.sh\nhelp() {\n  echo hi\n}\nhelp\n';
     const after =
-      '#!/usr/bin/env bash\n. "${BASH_SOURCE[0]%/*}/big-lib.sh"\nhelp\n';
+      '#!/usr/bin/env bash\n. ./other-lib.sh\n. "${BASH_SOURCE[0]%/*}/big-lib.sh" || exit 1\nhelp\n';
     const library = '# Private to big.sh.\nhelp() {\n  echo hi\n}\n';
-    const split = (moved: string) =>
+    const split = (moved: string, kept = after) =>
       splitProblem(
         [
-          {after, before, file: SCRIPT},
+          {after: kept, before, file: SCRIPT},
           {after: moved, before: undefined, file: LIBRARY},
         ],
         [SCRIPT]
@@ -123,5 +130,11 @@ describe('splitProblem', () => {
 
     expect(split(library)).toBeUndefined();
     expect(split(`${library}*) exit 0 ;;\n`)).toContain('gained a line: *)');
+    expect(split(`${library}. ./more.sh && help\n`)).toContain(
+      'gained a line: . ./more.sh'
+    );
+    expect(split(library, after.replace('. ./other-lib.sh\n', ''))).toContain(
+      'a line was lost or changed: . ./other-lib.sh'
+    );
   });
 });

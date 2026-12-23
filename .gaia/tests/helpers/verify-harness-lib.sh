@@ -5,7 +5,7 @@
 # shellcheck disable=SC2154,SC2034,SC2016
 #
 # Private to .gaia/tests/verify-harness.sh: sourced by that runner and by
-# nothing else. Defines functions and constants only. The merge-base worktree
+# nothing else. Defines functions and constants only. The base worktree
 # helpers live beside it in verify-harness-base-lib.sh, and the run record's
 # step timing in verify-run-record.sh.
 #
@@ -16,12 +16,12 @@
 #   symlink_list_file        every node_modules symlink, removed before its
 #                            worktree so a forced removal never walks into the
 #                            verified checkout's dependencies
-#   base_worktree_map_file   "<merge-base> <path>" for each base worktree
+#   base_worktree_map_file   "<base-commit> <path>" for each base worktree
 #   new_failure_count        checks with at least one failure not shown pre-existing on the base
 #   jq_missing, rsync_missing  the runner's tool probes, read by the distribution step
 #
 # Pre-existing classification never downgrades on doubt: an item counts as
-# reproduced only when the merge-base re-run positively shows it. A check
+# reproduced only when the re-run on the base commit positively shows it. A check
 # absent at the base and a base re-run that cannot start both leave a failure
 # new.
 #
@@ -33,7 +33,8 @@ verify_empty_tree_object=4b825dc642cb6eb9a060e54bf8d69288fbee4904
 # line-limit rules, which run in under a second. Unlike CI, it reads the
 # tree's own suppression file, not the base branch's, so a pull request that
 # suppresses its own breach passes here and still fails CI. The rules compare
-# against verify_line_limit_base, the run's merge base, appended as --base;
+# against verify_line_limit_base, the run's merge base or the base the audit
+# driver names, appended as --base;
 # with none they report nothing.
 verify_line_limit_command='./.gaia/cli/gaia fitness check --json --scope all --fail-on error --only authoring.harness --config .claude/gaia-fitness.json'
 verify_line_limit_base=""
