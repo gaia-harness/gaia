@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 #
-# kept-worktrees.sh: the ledger of worktrees a post-merge cleanup kept, and the
-# session-start reminder that lists the orphaned ones.
+# kept-worktrees.sh: the ledger of worktrees a post-merge cleanup or a removal
+# check kept, and the session-start reminder that lists the orphaned ones.
 #
 #   bash .gaia/scripts/kept-worktrees.sh record --tree <path> --branch <branch> --why <text> [--pull-request <n>]
 #   bash .gaia/scripts/kept-worktrees.sh occupy --session <id> --tree <path>
@@ -32,13 +32,14 @@
 #
 # A candidate is listed only when it is orphaned, and unknown on any term
 # means not listed:
-#   merged   a ledger tree is merged by contract: only the post-merge
-#            cleanup records one. An entry that names a pull request may hold
-#            commits that pull request did not merge, so its next step is the
-#            cleanup, which checks everything again, never a forced removal.
-#            An entry whose tree has another branch checked out, or a detached
-#            HEAD when the entry names a branch, is not listed, since nothing
-#            says that work is merged. A [gone] tree
+#   merged   not tested for a ledger tree. A direct run of the check records
+#            one too, with no pull request and no proof of a merge. An entry
+#            that names a pull request may hold commits that pull request did
+#            not merge, so its next step is the cleanup, which checks everything
+#            again, never a forced removal. An entry whose tree has another
+#            branch checked out, or a detached HEAD when the entry names a
+#            branch, is not listed, since the entry says nothing about that
+#            work. A [gone] tree
 #            is merged when its tip is an ancestor of its remote's HEAD
 #            branch, or when the cached lookup found a merged pull request
 #            whose head is that tip. A squash merge defeats the ancestry
@@ -413,7 +414,7 @@ EOF
 
   [ "$unconfirmed" = false ] || spawn_lookup "$main_root"
   if [ -n "$listing" ]; then
-    printf 'Kept worktrees: merged, kept by post-merge cleanup or never removed, and no live Claude session is using them.\n'
+    printf 'Kept worktrees: kept by post-merge cleanup or a removal check, or merged and never removed, and no live Claude session is using them.\n'
     printf '%s' "$listing"
   fi
   [ "$held_count" -eq 0 ] || printf '%s more kept worktree(s) not listed: a live Claude session is using them, or whether one is could not be read.\n' "$held_count"

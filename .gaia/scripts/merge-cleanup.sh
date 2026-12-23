@@ -212,7 +212,11 @@ fi
 main_branch="$(git -C "$main_root" rev-parse --abbrev-ref HEAD)" || refuse "the main checkout's branch cannot be read. Nothing was changed."
 
 if [ "$main_branch" = "$branch" ]; then
-  if [ -n "$(git -C "$main_root" status --porcelain --untracked-files=no)" ]; then
+  # A failed status prints nothing to stdout, which would read as no changes.
+  if ! tracked_changes="$(git -C "$main_root" status --porcelain --untracked-files=no)"; then
+    refuse "git status failed in the main checkout, so whether it holds uncommitted changes is unknown. Nothing was changed."
+  fi
+  if [ -n "$tracked_changes" ]; then
     git -C "$main_root" status --short --untracked-files=no >&2
     stop "the main checkout is on $branch with uncommitted changes. Nothing was changed." \
       "commit those changes to a new branch, or discard them, then run this again."
@@ -248,8 +252,14 @@ git -C "$main_root" fetch --prune origin \
 report_unmatched
 
 if [ "$main_branch" != "$default_branch" ]; then
-  printf 'Cleaned up after pull request #%s. The main checkout is on %s, held by a peer session: skipped the pull and the install. Next steps: %s.\n' \
-    "$pull_request" "$main_branch" "$pull_steps"
+  if [ "$main_branch" = HEAD ]; then
+    main_state="has a detached HEAD, which may be a peer session's"
+  else
+    main_state="is on $main_branch, held by a peer session"
+  fi
+  # A pull moves whatever is checked out, so the steps wait for the default branch.
+  printf 'Cleaned up after pull request #%s. The main checkout %s: skipped the pull and the install. Next steps, only once the main checkout is back on %s: %s.\n' \
+    "$pull_request" "$main_state" "$default_branch" "$pull_steps"
   exit 0
 fi
 

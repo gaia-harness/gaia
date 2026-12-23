@@ -313,7 +313,32 @@ check_peer_branch_left_alone() { # <dir> <feature|path|name>
   [ "$(git -C "$MAIN" symbolic-ref --short HEAD)" = peer ] || { echo "FAIL: HEAD left the peer branch"; return 1; }
   [ "$(git -C "$MAIN" rev-parse HEAD)" = "$OLD_SHA" ] || { echo "FAIL: the peer branch moved: a pull ran"; return 1; }
   [ ! -s "$PNPM_LOG" ] || { echo "FAIL: pnpm was called: $(cat "$PNPM_LOG")"; return 1; }
-  says "held by a peer session" && says "pull --ff-only origin $FIXTURE_DEFAULT" && says "install --frozen-lockfile"
+  says "held by a peer session" && says "pull --ff-only origin $FIXTURE_DEFAULT" && says "install --frozen-lockfile" || return 1
+  says "only once the main checkout is back on $FIXTURE_DEFAULT"
+}
+
+check_detached_main_left_alone() { # <dir>
+  make_fixture "$1" feat-merged || return 1
+  git -C "$MAIN" checkout -q --detach "$OLD_SHA" || return 1
+  clean_up
+  succeeded && branch_removed || return 1
+  [ "$(git -C "$MAIN" rev-parse HEAD)" = "$OLD_SHA" ] || { echo "FAIL: the detached HEAD moved: a pull ran"; return 1; }
+  says "has a detached HEAD" && says "only once the main checkout is back on $FIXTURE_DEFAULT"
+}
+
+# A git whose tracked-only status fails and prints nothing, as a read error does.
+check_stop_when_main_status_fails() { # <dir>
+  local real_git
+  make_fixture "$1" feat-merged || return 1
+  git -C "$MAIN" checkout -q "$BRANCH" || return 1
+  printf 'unsaved edit\n' >>"$MAIN/base" || return 1
+  real_git=$(command -v git) || return 1
+  mkdir -p "$1/failing-git" || return 1
+  printf '#!/usr/bin/env bash\ncase "$*" in *"status --porcelain --untracked-files=no"*) exit 128 ;; esac\nexec %q "$@"\n' \
+    "$real_git" >"$1/failing-git/git" || return 1
+  chmod +x "$1/failing-git/git" || return 1
+  PATH="$1/failing-git:$PATH"
+  stops_untouched 2 "git status failed in the main checkout"
 }
 
 check_cwd_inside_the_tree() { # <dir>
@@ -682,6 +707,7 @@ run_case() {
   run_case "the printed rename keeps an uncommitted edit" main "" check_printed_rename_clears_the_stop dirty feature || return 1
   run_case "the printed rename keeps an unmerged commit" main "" check_printed_rename_clears_the_stop unpushed local-only || return 1
   run_case "feature branch: uncommitted edit" main "" check_feature_stop_on_uncommitted_edit || return 1
+  run_case "feature branch: git status fails" main "" check_stop_when_main_status_fails || return 1
   run_case "feature branch: unmerged commit" main "" check_feature_stop_on_unmerged_commit
 }
 
@@ -701,6 +727,7 @@ run_case() {
   for arrival in feature path name; do
     run_case "$arrival" main "" check_peer_branch_left_alone "$arrival" || return 1
   done
+  run_case "detached HEAD" main "" check_detached_main_left_alone
 }
 
 @test "a pull that changed the lockfile installs once, and a failed pull or install is reported" {
