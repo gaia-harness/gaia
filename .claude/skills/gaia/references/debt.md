@@ -179,7 +179,7 @@ bash .gaia/scripts/branch-name-lib.sh name debt <n1> <n2> ...
 
 The first form is for one issue, the second for every member of a batch.
 
-Then read `.claude/skills/gaia/references/isolation.md` and apply it with `{{SUBJECT}}` = "this debt fix", `{{WORKER}}` = "the fix", `{{OWNER}}` = "this fix", `{{SIBLING}}` = "another task". Pass the stated mode as the user's answer to its question; its checks before the question still win.
+Then read `.claude/skills/gaia/references/isolation.md` and apply it with `{{SUBJECT}}` = "this debt fix", `{{WORKER}}` = "the fix", `{{OWNER}}` = "this fix", `{{SIBLING}}` = "another task". Pass the stated mode as the user's answer to its question, which it then does not ask, except in the one failure case the reference's `## Worktree creation` names. Its checks before the question still win.
 
 **A fix that must be on a branch.** When a member's body or comments say it must be fixed on a branch in the main checkout, pass a **required** feature-branch answer instead, and say so if the user had stated `worktree`. On `RESOLVED_MODE=blocked`, release every claim, print `#<N> must be fixed on a branch in the main checkout, which this session cannot cut from here (<the condition the reference named>); released this run's claims and stopped. Re-run /gaia-debt from the main checkout on main.`, and end the run.
 

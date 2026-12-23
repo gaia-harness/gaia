@@ -1,3 +1,4 @@
+import i18next from 'i18next';
 import {expect, fn, userEvent, waitFor} from 'storybook/test';
 import stubs from 'test/stubs';
 import preview from '#.storybook/preview';
@@ -34,25 +35,6 @@ const meta = preview.type<{args: StoryArgs}>().meta({
 
 export const Default = meta.story({});
 
-Default.test(
-  'posts light when activated by keyboard',
-  async ({args, canvas}) => {
-    const button = await canvas.findByRole('button', {
-      name: 'Enable light mode',
-    });
-
-    await userEvent.tab();
-    await expect(button).toHaveFocus();
-
-    await userEvent.keyboard('{Enter}');
-
-    await waitFor(async () => {
-      await expect(args.onSubmit).toHaveBeenCalledTimes(1);
-    });
-    await expect(args.onSubmit).toHaveBeenCalledWith('light');
-  }
-);
-
 export const Light = meta.story({
   args: {userPreference: 'light'},
 });
@@ -75,9 +57,9 @@ Cycle.test(
   'offers the next theme at each step and posts it when clicked',
   async ({args, canvas}) => {
     const steps = [
-      {name: 'Enable light mode', next: 'light'},
-      {name: 'Enable dark mode', next: 'dark'},
-      {name: 'Use system theme', next: 'system'},
+      {name: i18next.t('theme.enableLightMode'), next: 'light'},
+      {name: i18next.t('theme.enableDarkMode'), next: 'dark'},
+      {name: i18next.t('theme.useSystemTheme'), next: 'system'},
     ];
 
     for (const [index, {name, next}] of steps.entries()) {

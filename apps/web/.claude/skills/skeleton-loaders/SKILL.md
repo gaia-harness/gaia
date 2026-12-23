@@ -28,7 +28,9 @@ const NAME = 'Placeholder';
 
 ## Accessibility
 
-Set `aria-hidden={true}` and `inert={true}` on the skeleton's root. The region that receives the content carries `aria-busy={true}` while loading, or a visually hidden `role="status"` message.
+Set `aria-hidden={true}` and `inert={true}` on the skeleton's root. The region that receives the content carries `aria-busy={true}` while loading. It may also hold a visually hidden `role="status"` message, but never that message alone: the story checks wait only for a busy region to clear, so they would check the skeleton as if it were the loaded page.
+
+The dark story check fails a story that still shows a busy region after 10 seconds. A story that keeps one on screen on purpose sets `parameters: {storyScan: {rendersBusy: true}}`.
 
 ## Prove it matches
 

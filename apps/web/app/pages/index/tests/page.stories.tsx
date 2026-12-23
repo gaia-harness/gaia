@@ -1,8 +1,8 @@
+import i18next from 'i18next';
 import {expect} from 'storybook/test';
 import stubs from 'test/stubs';
 import preview from '#.storybook/preview';
 import {LANGUAGES} from '~/languages';
-import common from '~/languages/en/common';
 import type {RequestInfo} from '~/utils/request-info';
 import IndexPage from '../page';
 
@@ -35,11 +35,13 @@ Default.test(
   async ({canvas}) => {
     const headings = await canvas.findAllByRole('heading', {level: 1});
     await expect(headings).toHaveLength(1);
-    await expect(headings[0]).toHaveTextContent(common.meta.siteName);
+    await expect(headings[0]).toHaveTextContent(i18next.t('meta.siteName'));
 
     // The language select renders only once a second locale is configured, so
     // the expectation follows the configured language count.
-    const languageSelect = canvas.queryByRole('combobox', {name: /language/i});
+    const languageSelect = canvas.queryByRole('combobox', {
+      name: i18next.t('language'),
+    });
     // Annotated as number so lint does not read the literal length of an
     // `as const` LANGUAGES tuple and flag this branch as always one way.
     const languageCount: number = LANGUAGES.length;
@@ -54,7 +56,7 @@ Default.test(
     // stub registers no route the root loader data hangs off, so no stored
     // preference reaches the component and the mode is the "system" default.
     await expect(
-      canvas.getByRole('button', {name: common.theme.enableLightMode})
+      canvas.getByRole('button', {name: i18next.t('theme.enableLightMode')})
     ).toBeInTheDocument();
   }
 );
@@ -68,7 +70,9 @@ StoredDarkTheme.test(
   async ({canvas}) => {
     // A stored dark preference makes the switch offer the system theme next.
     await expect(
-      await canvas.findByRole('button', {name: common.theme.useSystemTheme})
+      await canvas.findByRole('button', {
+        name: i18next.t('theme.useSystemTheme'),
+      })
     ).toBeInTheDocument();
   }
 );

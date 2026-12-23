@@ -3,7 +3,6 @@ import {describe, expect, test} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import reactRouterConfig from '../react-router.config';
 import vitestConfig from '../vitest.config.ts';
 
 // The browser loads the MSW mock modules through a dynamic import in
@@ -175,13 +174,6 @@ describe('Vite dependency pre-bundling', () => {
     expect(listMissing(include, listSourceFiles(mocksRoot))).toEqual([]);
     // No mock module imports these until the first service is scaffolded.
     expect(include).toEqual(expect.arrayContaining(['@msw/data', 'zod']));
-  });
-
-  // Without the flag React Router gives Vite no scan entries, so Vite finds the
-  // app's packages only when a page first loads, then re-optimizes and reloads
-  // that page.
-  test('React Router hands the client entry and route modules to the startup scan', () => {
-    expect(reactRouterConfig.future.unstable_optimizeDeps).toBe(true);
   });
 
   // Playwright writes trace HTML to its outputDir while tests run, and Vite

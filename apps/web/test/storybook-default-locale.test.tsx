@@ -1,5 +1,6 @@
 import {describe, expect, test, vi} from 'vitest';
 import type * as I18nModule from '~/i18n';
+import {LANGUAGES} from '~/languages';
 
 // Every app locale is 'en' by default, so a literal 'en' in the Storybook setup
 // is indistinguishable from DEFAULT_LOCALE until a project changes it. Swapping
@@ -36,8 +37,8 @@ describe('Storybook default locale', () => {
     const {default: i18n} = await import('../.storybook/i18next');
     const [loadLocale] = [preview.input.loaders].flat();
 
-    await loadLocale?.({globals: {locale: 'en'}} as never);
-    expect(i18n.language).toBe('en');
+    await loadLocale?.({globals: {locale: LANGUAGES[0]}} as never);
+    expect(i18n.language).toBe(LANGUAGES[0]);
     await i18n.changeLanguage('cimode');
   });
 });

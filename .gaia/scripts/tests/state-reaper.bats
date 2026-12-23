@@ -297,8 +297,11 @@ stash_on() {
     "cache-shared-orphan-temps|file|cache/shared/.updates.young1|cache/shared/.updates.old001"
     "telemetry-usage-tmp|file|telemetry/.usage-young.tmp.1|telemetry/.usage-old.tmp.1"
     "audit-security-notes|file|audit/security/young.md|audit/security/old.md"
+    "tech-debt-filing-scratch|file|audit/finding-young.json|audit/finding-old.json"
+    "tech-debt-filing-scratch|file|audit/filing-young.jsonl|audit/filing-old.jsonl"
+    "tech-debt-filing-scratch|file|audit/filing-retry/young.json|audit/filing-retry/old.json"
   )
-  [ "${#pairs[@]}" -eq 6 ]
+  [ "${#pairs[@]}" -eq 9 ]
   for pair in "${pairs[@]}"; do
     IFS='|' read -r row_id kind young old <<<"$pair"
     days="$(window "$row_id")"
