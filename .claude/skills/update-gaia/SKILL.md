@@ -369,7 +369,7 @@ rm -rf <main checkout path>/.gaia/local/cache/shared/update-gaia/run
 
 ### Step 12: The leftover-file cleanup
 
-Run no cleanup here: the main checkout still holds the old release. Tell the user that merging the PR through Claude also offers to delete the files this release retired and carries the machine-scope setup features Step 9c deferred (`.claude/skills/gaia/references/work-lifecycle.md`, `### Leftover-file cleanup after an update merge`). After a merge made elsewhere, `/setup-gaia` from the main checkout carries those features.
+Run no cleanup here: the main checkout still holds the old release. Tell the user that merging the PR through Claude also offers to delete the leftover `.gaia/local` state of retired features and carries the machine-scope setup features Step 9c deferred (`.claude/skills/gaia/references/work-lifecycle.md`, `### Leftover-file cleanup after an update merge`). After a merge made elsewhere, `/setup-gaia` from the main checkout carries those features.
 
 ## Cost record (run end)
 

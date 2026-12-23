@@ -605,6 +605,23 @@ release_copy() {
   [ "$output" = "UNREFERENCED" ]
 }
 
+@test "references: another file's path ending in the whole removed path is no reference to it" {
+  local mention
+  make_reference_repo
+  mkdir -p "$REFERENCE_REPO"/{.claude,apps/web/.claude}/rules
+  printf 'x\n' | tee "$REFERENCE_REPO"/{.claude,apps/web/.claude}/rules/foo.md
+  printf 'see apps/web/.claude/rules/foo.md\n' >"$REFERENCE_REPO/readme.md"
+  run_references .claude/rules/foo.md
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+  for mention in 'see .claude/rules/foo.md' 'see ./.claude/rules/foo.md' 'see $ROOT/.claude/rules/foo.md'; do
+    start_case "$mention"
+    printf '%s\n' "$mention" >"$REFERENCE_REPO/readme.md"
+    run_references .claude/rules/foo.md
+    [ "$output" = "REFERENCED readme.md" ]
+  done
+}
+
 @test "references: a shared file name used through its folder is REFERENCED" {
   local removed mention
   make_reference_repo
@@ -621,6 +638,8 @@ release_copy() {
 app/error-stack/index.tsx|import {ErrorStack} from '~/error-stack';
 actions/cache/action.yml|uses: ./actions/cache
 .claude/skills/naming-conventions/SKILL.md|Run /naming-conventions first.
+.claude/skills/naming-conventions/SKILL.md|see `.claude/skills/naming-conventions/`
+.claude/skills/naming-conventions/SKILL.md|see .claude/skills/naming-conventions/
 CASES
   start_case 'nobody imports a test by its folder'
   mkdir -p "$REFERENCE_REPO"/app/{error-stack,other}/tests

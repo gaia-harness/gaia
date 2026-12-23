@@ -511,7 +511,8 @@ EOF
 # ---------- references ----------
 
 # Where to look for $PATH_ARG by name, one `folder<TAB>end of the path` per line.
-# First the whole tree, for the shortest end no other file has, tracked or new in
+# A third `capped` field says another file's path ends in this whole path, so a
+# mention with a folder name in front is that file. First the whole tree, for the shortest end no other file has, tracked or new in
 # the latest release (the walk adds those untracked): `old-tool.md` for a name
 # used once, `naming-conventions/SKILL.md` for a shared one, the whole path when
 # every shorter end is shared. Then each shorter end, only in the folder it is
@@ -536,8 +537,9 @@ searches() {
       if (shared + 1 > depth) depth = shared + 1
     }
     END {
-      if (depth > count) depth = count
-      print ".\t" end_of(depth)
+      capped = ""
+      if (depth > count) { depth = count; capped = "\tcapped" }
+      print ".\t" end_of(depth) capped
       for (size = depth - 1; size >= 1; size--)
         print substr(wanted, 1, length(wanted) - length(end_of(size)) - 1) "\t" end_of(size)
     }
@@ -643,7 +645,7 @@ find_extensionless_mention() {
 # copy the update replaces, counts.
 cmd_references() {
   require_set TREE PATH_ARG
-  local ignored="$PATH_ARG" removed search_list folder name
+  local ignored="$PATH_ARG" removed search_list folder name capped
   # A longer file or folder name around the one searched for is another file. A
   # dot may follow, since a sentence can end there, and underscores may stand on
   # both sides, since Markdown italics do.
@@ -658,8 +660,8 @@ cmd_references() {
     ignored="$ignored$NL$removed"
   fi
   search_list="$(searches)" || die 1 "cannot list the files of $TREE"
-  while IFS="$TAB" read -r folder name; do
-    [ "$folder" = . ] || before="$before_relative"
+  while IFS="$TAB" read -r folder name capped; do
+    [ "$folder" = . ] && [ -z "$capped" ] || before="$before_relative"
     find_mention "$folder" "$before$(escape_ere "$name")$after" "$ignored"
     [ -z "$MENTION" ] || break
   done <<EOF_SEARCHES
@@ -671,7 +673,8 @@ EOF_SEARCHES
     */index.test.* | */index.spec.* | */index.stories.*) ;;
     */index.* | */action.yml | */action.yaml | */SKILL.md)
       folder="${PATH_ARG%/*}"
-      [ -n "$MENTION" ] || find_mention . "/$(escape_ere "${folder##*/}")[_-]*($|[^[:alnum:]_/-])" "$ignored"
+      # A slash may end the mention; a name after it is another file.
+      [ -n "$MENTION" ] || find_mention . "/$(escape_ere "${folder##*/}")[_-]*($|[^[:alnum:]_/-]|/($|[^[:alnum:]_./-]))" "$ignored"
       ;;
   esac
   if [ -n "$MENTION" ]; then
