@@ -42,7 +42,7 @@ secret_name_endings='_TOKEN|_SECRET|_KEY|_PASSWORD'
 # starts with an open-ended name takes quadratic time on a long unbroken line.
 # grep cuts the matches out for the same reason: bash is that slow at cutting
 # text off the front of such a line.
-secret_literal_name_end="(${secret_name_endings}|-(TOKEN|SECRET|KEY|PASSWORD)|[_-](token|secret|key|password)|[A-Za-z0-9_-](Token|Secret|Key|Password))"
+secret_literal_name_end="(${secret_name_endings}|-(TOKEN|SECRET|KEY|PASSWORD)|[_-](token|secret|key|password|apikey|Apikey|APIKEY)|[A-Za-z0-9_-](Token|Secret|Key|Password))"
 secret_literal_whole_name='(token|secret|password|apikey|Token|Secret|Password|Apikey|TOKEN|SECRET|PASSWORD|APIKEY)'
 secret_literal_target="((const|let|var)[[:space:]]+([A-Za-z0-9_\$]*${secret_literal_name_end}|${secret_literal_whole_name})[[:space:]]*(:[^=;]*)?=|(${secret_literal_name_end}|(^|[^A-Za-z0-9_\$])${secret_literal_whole_name})[\"']?:)[[:space:]]*"
 # The caller runs `grep -noE` with this. It matches a target with its literal, a

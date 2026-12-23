@@ -28,8 +28,8 @@
 #
 #   bash .gaia/scripts/worktree-removal-check.sh --removal-step --tree <path> --branch <branch>
 # prints only the deliberate-removal clause, and `--keep-step` in its place only
-# the clause that keeps the work: the one wording of each, for that reminder to
-# reuse. The branch `HEAD` means a detached tree, which has none.
+# the clause that keeps the work, for that reminder to reuse. The branch `HEAD`
+# means a detached tree, which has none.
 #
 # `.gaia-backup/` is never consulted: it is gitignored, and after the merge its
 # pre-image is the worktree's base commit, which git still holds.
