@@ -241,13 +241,20 @@ real_fitness_cli() {
   begin_case "a file that only warned at the audited head is not excused once the fix makes it fail"
   vhf_git checkout -q -- .gaia/scripts
   vhf_git rm -q .gaia/scripts/doubled.sh
-  seq 1 324 >.gaia/scripts/grown.sh
-  vhf_commit "the author's breach is gone"
-  seq 1 404 >.gaia/scripts/grown.sh
-  run env GAIA_VERIFY_LINE_LIMIT_BASE="$merge_base" GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD="$(vhf_git rev-parse HEAD)" \
+  seq 1 400 >.gaia/scripts/grown.sh
+  vhf_commit "a base with a script at the limit"
+  warned_base="$(vhf_git rev-parse HEAD)"
+  seq 1 450 >.gaia/scripts/grown.sh
+  # A real error beside the warning: a passing audited head is never read.
+  seq 1 401 >.gaia/scripts/breach.sh
+  vhf_commit "the author warns on one script and breaches with another"
+  warned_head="$(vhf_git rev-parse HEAD)"
+  seq 1 501 >.gaia/scripts/grown.sh
+  run env GAIA_VERIFY_LINE_LIMIT_BASE="$warned_base" GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD="$warned_head" \
     bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
   [ "$status" -eq 1 ]
-  has '  .gaia/scripts/grown.sh:1 authoring.harness.growth: The file grew from 260 to 404 lines'
+  [ "$(block_after 'PRE-EXISTING  line-limit' | sed -n 1p)" = "  .gaia/scripts/breach.sh" ]
+  [ "$(block_after 'FAIL  line-limit' | sed -n 1p)" = "  .gaia/scripts/grown.sh" ]
 }
 
 # One fixture for both refusals: the dirty file is restored before HEAD is
