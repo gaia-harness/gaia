@@ -34,7 +34,7 @@ If no version was supplied and an `[Unreleased]` block exists, ask the maintaine
 
 ### The date is never yours to invent
 
-Whether historical or live, the date comes from the CHANGELOG header or the shell, **never** from your own notion of "today." Models routinely misdate by months; a wrong `date` silently ships a wrong timeline to every visitor.
+Whether historical or live, the date comes from the CHANGELOG header or the shell, **never** from your own notion of "today." A wrong `date` silently ships a wrong timeline to every visitor.
 
 ## Output (a): the release data file
 
