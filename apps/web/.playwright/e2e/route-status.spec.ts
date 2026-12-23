@@ -1,6 +1,6 @@
 import {DEFAULT_LOCALE} from '~/i18n';
+import resources from '~/languages';
 import {ACTION_PATHS} from '../../app/action-paths';
-import common from '../../app/languages/en/common';
 import {expect, test} from '../fixtures';
 import {parseHtml} from '../html';
 
@@ -12,7 +12,7 @@ type PageHeading = {
 // Each check asserts the heading the page component itself owns, so a route that
 // imports the wrong page fails here even when the status is still 200.
 const PAGES: readonly PageHeading[] = [
-  {heading: common.meta.siteName, path: '/'},
+  {heading: resources[DEFAULT_LOCALE].common.meta.siteName, path: '/'},
 ];
 
 for (const {heading, path} of PAGES) {

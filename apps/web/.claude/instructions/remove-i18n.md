@@ -284,7 +284,7 @@ grep -rnE "~/(languages|i18n|middleware/i18next|sessions\.server/language)\b" ap
 Edit every match until the grep prints only files Section C deletes:
 
 - `apps/web/app/routes/_public._index.tsx`: delete the loader, which only translates the title and description, the `useLoaderData` call, and the `useLoaderData`, `getInstance` and `Route` imports, then write both strings into the `<title>` and `<meta>` elements.
-- `apps/web/app/pages/index/tests/page.stories.tsx`: delete the language import and the language-select check with its comments (`languageSelect`, `languageCount` and the `if`/`else`), and replace each `i18next.t(...)` call with the string it names.
+- `apps/web/app/pages/index/tests/page.stories.tsx`: delete the `import i18next from 'i18next';` line, the `~/languages` import and the language-select check with its comments (`languageSelect`, `languageCount` and the `if`/`else`), and replace each `i18next.t(...)` call with the string it names.
 - `apps/web/test/root-toast.server.test.ts`: delete the `i18nextMiddleware` import and call `loader(args)` directly, so `runRootLoader` ends with `return loader(args);`.
 - Any other test: delete it when it tests only the i18n setup, otherwise replace what it imports with the literal it names.
 
@@ -372,9 +372,9 @@ For each caller, drop the import and replace any usage with the literal `'en'`.
 
 ### D3. `apps/web/.playwright/e2e/route-status.spec.ts`, `apps/web/.playwright/e2e/home-a11y.spec.ts` and `apps/web/app/action-paths.ts`
 
-Delete both set-language tests (`'set-language action redirects and sets the language cookie'` and `'set-language action refuses a redirect target on another host'`, the two that POST to `ACTION_PATHS.setLanguage`) from `apps/web/.playwright/e2e/route-status.spec.ts`, leaving the page-status test. Delete the `ACTION_PATHS` and `DEFAULT_LOCALE` imports, which only those two used.
+Delete both set-language tests (`'set-language action redirects and sets the language cookie'` and `'set-language action refuses a redirect target on another host'`, the two that POST to `ACTION_PATHS.setLanguage`) from `apps/web/.playwright/e2e/route-status.spec.ts`, leaving the page-status test. Delete the `ACTION_PATHS` import, which only those two used.
 
-The page-status test imports `common` from `../../app/languages/en/common` for the expected `/` heading, and Section C deletes that module. Drop the import and replace `common.meta.siteName` in the `PAGES` entry with the value of `meta.siteName` noted in Section C.
+The page-status test reads the expected `/` heading through `DEFAULT_LOCALE` and `resources`, and Section C deletes both modules. Delete those two imports and replace `resources[DEFAULT_LOCALE].common.meta.siteName` in the `PAGES` entry with the value of `meta.siteName` noted in Section C.
 
 In `apps/web/.playwright/e2e/home-a11y.spec.ts`, delete the `DEFAULT_LOCALE` and `resources` imports, the `const {theme} = ...` line, and the `test.use` line with its comment, and replace each `theme.*` reference with its value noted in Section C.
 
