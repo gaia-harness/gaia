@@ -54,7 +54,9 @@
 # carrying GAIA_AUDIT_CHILD=1, refused before anything else. A failed park is
 # reported, never retried.
 #
-# The script reads no autonomy setting: its callers decide when to park.
+# The script reads no autonomy setting: its callers decide when to park. It
+# cannot tell a sub-agent's call from the main session's, since both share one
+# environment; while the switch is live, autonomy-sweep.sh refuses a sub-agent's.
 
 set -u
 

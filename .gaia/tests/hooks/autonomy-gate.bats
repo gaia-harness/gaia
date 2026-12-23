@@ -405,6 +405,43 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
   [[ "$output" == "Parked question on feat/gate."* ]]
 }
 
+# bats test_tags=protected
+@test "a sub-agent's denied edit or question is denied as the main thread's is, and told to report instead of parking" {
+  local agent
+  local edit="{\"file_path\":\"$MAIN/.claude/hooks/h.sh\"}" question
+  question=$(jq -nc --argjson questions "$(question Scope A B)" '{questions: $questions}')
+  switch_on
+  for agent in '{"agent_id": "a1b2c3", "agent_type": "general-purpose"}' '{"agent_id": "a1b2c3", "agent_type": "fork"}'; do
+    echo "sub-agent case: $agent"
+    HOOK_AGENT=$agent hook_event "$GATE" PreToolUse Write "$edit"
+    denied || return 1
+    [[ "$(reason)" == *".claude/hooks/h.sh governs the harness"* ]] || return 1
+    reports || return 1
+    HOOK_AGENT=$agent hook_event "$GATE" PreToolUse AskUserQuestion "$question"
+    denied || return 1
+    reports || return 1
+  done
+  # No usable id: the main thread, which is given the park command. A key inside
+  # tool_input is not the payload's.
+  for agent in null '{"agent_id": null}' '{"agent_id": ""}' '{"agent_id": 5}' '{"agent_id": {"x": "a1"}}' '{"agent_type": "general-purpose"}' \
+    "{\"tool_input\": {\"file_path\": \"$MAIN/.claude/hooks/h.sh\", \"agent_id\": \"a1b2c3\"}}"; do
+    echo "main thread case: $agent"
+    HOOK_AGENT=$agent hook_event "$GATE" PreToolUse Write "$edit"
+    denied || return 1
+    [[ "$(reason)" == *"Park this run: "*"autonomy-park.sh --reason question"* ]] || return 1
+  done
+  echo "case: without the library that reads the caller, the denial stands with the park command"
+  rm "$MAIN/.claude/hooks/lib/payload-agent.sh"
+  HOOK_AGENT='{"agent_id": "a1b2c3"}' hook_event "$GATE" PreToolUse Write "$edit"
+  denied
+  [[ "$(reason)" == *"autonomy-park.sh --reason question"* ]]
+  echo "case: the same with that library left in conflict, under the bash macOS ships too"
+  printf '<<<<<<< HEAD\n' >"$MAIN/.claude/hooks/lib/payload-agent.sh"
+  run feed "$(jq -nc --arg cwd "$MAIN" --argjson input "$edit" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Write", tool_input: $input}')" "$GATE"
+  denied
+  [[ "$(reason)" == *"autonomy-park.sh --reason question"* ]]
+}
+
 @test "a refusal on the default branch or a detached HEAD names a park command that parks there" {
   # An inherited GAIA_AUDIT_CHILD=1 would refuse every park in this test.
   unset GAIA_AUDIT_CHILD
@@ -519,11 +556,10 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
 }
 
 @test "cost: with the switch on an edit of a protected file is judged within 200 ms" {
-  local payload elapsed
+  local payload measure
   switch_on
   payload=$(jq -nc --arg cwd "$MAIN" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: {file_path: ($cwd + "/.claude/hooks/x.sh")}}')
-  elapsed=$(cpu_ms 7 feed "$payload" "$HOOK")
-  [ "$elapsed" -le 200 ]
-  elapsed=$(wall_ms 7 feed "$payload" "$HOOK")
-  [ "$elapsed" -le 200 ]
+  for measure in cpu_ms wall_ms; do
+    within_ms 200 "$measure" feed "$payload" "$HOOK" || return 1
+  done
 }

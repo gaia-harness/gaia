@@ -17,6 +17,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 ### Fixed
 
 - **The audit no longer parks on a fix its own finding asked for in words:** when a finding asks to correct "the fixer prompt" without giving the path, that file now counts as part of the fix, as long as exactly one existing file fits the words. Before, the run stopped and waited for a person (#4509).
+- **While the autonomy switch is on, a sub-agent can no longer end the run:** when a protected edit, a question only a person can answer or a merge is refused, a sub-agent is now told to stop and report to the agent that started it, and a park it tries is refused. Before, it was given the park command, which ended the whole run even when the main session could have gone on (#4178).
 
 ## [2.4.1] - 2026-12-23
 

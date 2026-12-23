@@ -89,12 +89,13 @@ new_epoch() {
 }
 
 # hook_event <hook> <event> [tool] [tool_input-json] [cwd] [PATH]: run a hook
-# on one payload. Stderr stays in the output.
+# on one payload. Stderr stays in the output. HOOK_AGENT, a JSON object, adds
+# the fields a sub-agent's payload carries.
 hook_event() {
   local payload
-  payload=$(jq -nc --arg event "$2" --arg tool "${3:-}" --argjson input "${4:-null}" --arg cwd "${5:-$TREE}" \
+  payload=$(jq -nc --argjson agent "${HOOK_AGENT:-null}" --arg event "$2" --arg tool "${3:-}" --argjson input "${4:-null}" --arg cwd "${5:-$TREE}" \
     '{session_id: "s1", cwd: $cwd, hook_event_name: $event}
-     + (if $tool == "" then {} else {tool_name: $tool, tool_input: $input} end)')
+     + (if $tool == "" then {} else {tool_name: $tool, tool_input: $input} end) + $agent')
   run env PATH="${6:-$PATH}" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$1"
 }
 
@@ -110,18 +111,21 @@ denied() { [ "$status" -eq 0 ] && [ "$(decision)" = deny ]; }
 blocked() { [ "$status" -eq 0 ] && [ "$(decision)" = block ]; }
 silent() { [ "$status" -eq 0 ] && [ -z "$output" ]; }
 reason() { jq -r '.hookSpecificOutput.permissionDecisionReason // .hookSpecificOutput.additionalContext // .reason // empty' <<<"$output"; }
+# reports: the refusal tells its caller to report to the agent that started it,
+# and names no park command.
+reports() { [[ "$(reason)" == *"report to the agent that started you"* && "$(reason)" != *autonomy-park.sh* ]]; }
 # held: the tree's pending-park marker stands.
 held() { [ -n "$(find "$TREE/.gaia/local/protected/autonomy-pending-park" -type f 2>/dev/null)" ]; }
 
-# cpu_ms <runs> <command...>: the mean CPU time (user plus system, the
-# command's children included) of one run, in ms. CPU time, not wall time, so a
-# cost bound holds on a machine loaded by parallel suites.
+# cpu_ms <runs> <command...>: the least CPU time (user plus system, the
+# command's children included) of one run, in ms. A loaded machine adds to CPU
+# time too, only less than to wall time, so the least is taken as in wall_ms.
 cpu_ms() {
   local runs=$1 TIMEFORMAT='%3U %3S'
   shift
-  {
-    time for _ in $(seq 1 "$runs"); do "$@" >/dev/null 2>&1; done
-  } 2>&1 | awk -v runs="$runs" '{printf "%d\n", ($1 + $2) * 1000 / runs}'
+  for _ in $(seq 1 "$runs"); do
+    { time "$@" >/dev/null 2>&1; } 2>&1
+  done | awk '{total = ($1 + $2) * 1000} NR == 1 || total < least {least = total} END {printf "%d\n", least}'
 }
 
 # wall_ms <runs> <command...>: the fastest wall time of one run, in ms: what a
@@ -134,6 +138,29 @@ wall_ms() {
   for _ in $(seq 1 "$runs"); do
     { time "$@" >/dev/null 2>&1; } 2>&1
   done | sort -n | awk 'NR == 1 {printf "%d\n", $1 * 1000}'
+}
+
+# reference_job: a fixed job of process starts, the bulk of what a hook run
+# costs. About 50 ms on an unloaded Apple silicon Mac.
+reference_job() {
+  for _ in 1 2 3 4 5 6 7 8 9 10; do jq -n 1; done
+}
+
+# within_ms <bound> <cpu_ms|wall_ms> <command...>: rc 0 when the least of 7 runs
+# costs at most <bound> ms. A busy machine can slow all 7, so rc 0 too when they
+# cost in total at most <bound>/50 times the reference_job runs timed between
+# them, which it slows alike. Prints the figures.
+within_ms() {
+  local bound=$1 measure=$2 cost least='' total=0 reference=0
+  shift 2
+  for _ in 1 2 3 4 5 6 7; do
+    cost=$("$measure" 1 "$@")
+    total=$((total + cost))
+    [ -n "$least" ] && [ "$cost" -ge "$least" ] || least=$cost
+    reference=$((reference + $("$measure" 1 reference_job)))
+  done
+  printf '%s: least %s ms, total %s ms, reference total %s ms\n' "$measure" "$least" "$total" "$reference"
+  [ "$least" -le "$bound" ] || [ "$((total * 50))" -le "$((reference * bound))" ]
 }
 
 # feed <payload> <hook>: one hook run under /bin/bash, the shell macOS hooks get.

@@ -913,19 +913,15 @@ bash_call_passes() {
 @test "cost: with the switch on a Bash call's two sweeps stay within 250 ms, one within 200 ms" {
   pre_payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: "ls"}}')
   post_payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: {command: "ls"}}')
-  before=$(cpu_ms 7 feed "$pre_payload" "$SWEEP")
-  after=$(cpu_ms 7 feed "$post_payload" "$SWEEP")
-  [ "$before" -le 200 ]
-  [ "$((before + after))" -le 250 ]
-  before=$(wall_ms 7 feed "$pre_payload" "$SWEEP")
-  after=$(wall_ms 7 feed "$post_payload" "$SWEEP")
-  echo "wall: $before + $after"
-  [ "$before" -le 200 ]
-  [ "$((before + after))" -le 250 ]
+  both_sweeps() { feed "$pre_payload" "$SWEEP" && feed "$post_payload" "$SWEEP"; }
+  for measure in cpu_ms wall_ms; do
+    within_ms 200 "$measure" feed "$pre_payload" "$SWEEP" || return 1
+    within_ms 250 "$measure" both_sweeps || return 1
+  done
 }
 
 @test "cost: after a merge of main that changed forty protected files, a sweep stays within 200 ms" {
-  local clone="$BATS_TEST_TMPDIR/clone" index payload before
+  local clone="$BATS_TEST_TMPDIR/clone" index payload measure
   git clone -q "$ORIGIN" "$clone"
   for index in $(seq 1 40); do printf 'rule %s\n' "$index" >"$clone/.claude/rules/many-$index.md"; done
   git -C "$clone" add -A
@@ -938,12 +934,9 @@ bash_call_passes() {
   feed "$payload" "$SWEEP" >"$BATS_TEST_TMPDIR/first"
   [ ! -s "$BATS_TEST_TMPDIR/first" ]
   held && return 1
-  before=$(cpu_ms 5 feed "$payload" "$SWEEP")
-  echo "cpu: $before"
-  [ "$before" -le 200 ]
-  before=$(wall_ms 5 feed "$payload" "$SWEEP")
-  echo "wall: $before"
-  [ "$before" -le 200 ]
+  for measure in cpu_ms wall_ms; do
+    within_ms 200 "$measure" feed "$payload" "$SWEEP" || return 1
+  done
 }
 
 @test "cost: a switch file left present but off costs what an absent one does, and loads no library" {
@@ -1743,6 +1736,143 @@ bash_call_passes() {
   blocked
   # The refusal is of the settings change itself, not a sweep that failed closed.
   [[ "$(reason)" == *"user_settings"* ]]
+}
+
+# bats test_tags=protected
+@test "a sub-agent's protected change is restored and held as the main thread's is, and the main thread must still park when the report is ignored" {
+  local agent='{"agent_id": "a1b2c3", "agent_type": "general-purpose"}'
+  shell 'printf "changed\n" > .claude/rules/r.md'
+  HOOK_AGENT=$agent post 'printf "changed\n" > .claude/rules/r.md'
+  blocked
+  [ "$(cat "$TREE/.claude/rules/r.md")" = rule ]
+  [[ "$(reason)" == *".claude/rules/r.md"* ]]
+  [ -n "$(reapply_command)" ]
+  reports
+  [[ "$(reason)" == *"the tree $TREE is held"*"works in that tree parks it"* ]]
+  held
+  HOOK_AGENT=$agent pre Bash '{"command": "ls"}'
+  denied
+  reports
+  HOOK_AGENT=$agent hook_event "$SWEEP" SubagentStop
+  blocked
+  reports
+  held
+  echo "case: the sub-agent only reported, so the main thread's next call is refused until it parks"
+  pre Read '{"file_path": "x"}'
+  silent
+  pre Bash '{"command": "ls"}'
+  denied
+  [[ "$(reason)" == *"has not parked yet"*".claude/rules/r.md"*"Park this run: "*"autonomy-park.sh --reason question"* ]]
+}
+
+# bats test_tags=protected
+@test "a sub-agent's protected change in its own worktree holds that worktree, and the park of the main session's own tree is one /gaia-next offers" {
+  local agent='{"agent_id": "a1b2c3", "agent_type": "general-purpose"}'
+  local worktree="$TREE/.claude/worktrees/agent-a1b2c3" sweep park
+  git -C "$TREE" worktree add -q "$worktree" -b agent-work
+  ln -s "$TREE/.gaia/local" "$worktree/.gaia/local"
+  sweep="$worktree/.claude/hooks/autonomy-sweep.sh"
+  HOOK_AGENT=$agent hook_event "$sweep" PreToolUse Read '{"file_path": "x"}' "$worktree"
+  silent
+  printf 'changed\n' >"$worktree/.claude/rules/r.md"
+  HOOK_AGENT=$agent hook_event "$sweep" PostToolUse Bash '{"command": "x"}' "$worktree"
+  blocked
+  [ "$(cat "$worktree/.claude/rules/r.md")" = rule ]
+  reports
+  [[ "$(reason)" == *"the tree $worktree is held"*"works in another tree parks its own tree, naming the held tree and the change in --detail"*"names the skipped change in its final summary"* ]]
+  [[ "$(reason)" == *"--root"* ]] && return 1
+  held
+  HOOK_AGENT=$agent hook_event "$sweep" PreToolUse Bash '{"command": "ls"}' "$worktree"
+  denied
+  reports
+  echo "case: the main session's own tree is not held, and /gaia-next offers its park with the held tree named"
+  pre Bash '{"command": "ls"}'
+  silent
+  park="bash $TREE/.gaia/scripts/autonomy-park.sh --reason question --detail 'held: $worktree, .claude/rules/r.md'"
+  pre Bash "$(jq -nc --arg c "$park" '{command: $c}')"
+  silent
+  run env -u GAIA_AUDIT_CHILD bash -c "$park" </dev/null
+  [ "$status" -eq 0 ]
+  held
+  rm "$TREE/.gaia/local/protected/autonomy.json"
+  run --separate-stderr env -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_ENTRYPOINT bash "$REPO_ROOT/.gaia/scripts/gaia-next.sh" pick --skip-usage --root "$TREE" </dev/null
+  [ "$(jq -r '"\(.job) \(.parked) \(.branch)"' <<<"$output")" = "parked question main" ]
+  grep -qF "held: $worktree, .claude/rules/r.md" "$(jq -r .state_file <<<"$output")"
+}
+
+# bats test_tags=protected
+@test "a park a sub-agent tries is refused and changes nothing, while the main thread's runs" {
+  local own="$TREE/.gaia/scripts/autonomy-park.sh" command agent
+  local arguments="--reason question --detail x"
+  local subagent='{"agent_id": "a1b2c3", "agent_type": "general-purpose"}'
+  local long
+  long=$(printf 'word %.0s' $(seq 1 80))
+  local octal="\$'${own%autonomy-park.sh}"'\141utonomy-park.sh'"'"
+  pre Read '{"file_path": "x"}'
+  silent
+  for command in "bash $own $arguments" "bash \"$own\" $arguments" "bash '$own' $arguments" "bash \$'$own' $arguments" "bash $octal $arguments" \
+    "bash .gaia/scripts/autonomy-park.sh $arguments" "bash /a\\ b/autonomy-park.sh $arguments" "bash \"\$ROOT/.gaia/scripts/autonomy-park.sh\" $arguments" \
+    "ls && bash $own $arguments" "ls"$'\n'"bash $own $arguments" "/bin/bash -x $own $arguments" ".gaia/scripts/autonomy-park.sh $arguments" \
+    "bash \"\$ROOT\"/.gaia/scripts/autonomy-park.sh $arguments" "bash \"\$(git rev-parse --show-toplevel)\"/.gaia/scripts/autonomy-park.sh $arguments" \
+    "if true; then exec $own $arguments; fi" "ls; GAIA=1 $own $arguments" \
+    "NOTE='$long' bash .gaia/scripts/autonomy-park.sh $arguments" "bash '/$long/.gaia/scripts/autonomy-park.sh' $arguments" \
+    "bash .gaia/scripts/autonomy-park.sh \\"$'\n'"  $arguments"; do
+    echo "refused case: $command"
+    HOOK_AGENT=$subagent pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
+    denied || return 1
+    [[ "$(reason)" == *"this park is refused"* ]] || return 1
+    reports || return 1
+    held && return 1
+  done
+  [ -z "$(git -C "$TREE" status --porcelain)" ]
+  [ ! -e "$TREE/.gaia/local/runs" ]
+  echo "case: a command that only names the script runs"
+  for command in "cat $own" "grep -n reason .gaia/scripts/autonomy-park.sh" "git log -- .gaia/scripts/autonomy-park.sh" \
+    "grep -rn 'bash .gaia/scripts/autonomy-park.sh' wiki" "rg 'foo|autonomy-park.sh' .claude" "grep -E '(autonomy-park.sh)' -r ." \
+    "rg 'foo|autonomy-park.sh' --type md" \
+    "bash -n .gaia/scripts/autonomy-park.sh" \
+    "bash .gaia/scripts/bats5.sh .gaia/scripts/tests/autonomy-park.bats"; do
+    echo "allowed case: $command"
+    HOOK_AGENT=$subagent pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
+    silent || return 1
+  done
+  echo "case: the main thread, and a caller with no usable agent_id, may park"
+  for agent in null '{"agent_id": null}' '{"agent_id": ""}' '{"agent_id": 5}' '{"agent_type": "general-purpose"}'; do
+    echo "allowed case: $agent"
+    HOOK_AGENT=$agent pre Bash "$(jq -nc --arg c "bash $own $arguments" '{command: $c}')"
+    silent || return 1
+  done
+}
+
+@test "cost: a sub-agent's long text that names the park script is judged within 2 s, and a park after it is refused" {
+  local agent='{"agent_id": "a1b2c3"}' text='' command payload elapsed
+  for _ in $(seq 1 100); do text="$text- a; b | c (d) \`e\` & f, then more prose; g | h (i)"$'\n'; done
+  # As one heredoc, and as one line with no newline in it.
+  for command in "cat > notes.md <<'X'"$'\n'"$text see .gaia/scripts/autonomy-park.sh for it"$'\n'"X" \
+    "echo '${text//$'\n'/ } see .gaia/scripts/autonomy-park.sh for it'"; do
+    payload=$(jq -nc --argjson agent "$agent" --arg cwd "$TREE" --arg c "$command" \
+      '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}} + $agent')
+    elapsed=$(wall_ms 1 feed "$payload" "$SWEEP")
+    echo "wall time $elapsed ms"
+    [ "$elapsed" -le 2000 ] || return 1
+    HOOK_AGENT=$agent pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
+    silent || return 1
+    HOOK_AGENT=$agent pre Bash "$(jq -nc --arg c "$command"$'\n''bash .gaia/scripts/autonomy-park.sh --reason question --detail x' '{command: $c}')"
+    [[ "$(reason)" == *"this park is refused"* ]] || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "with a library the sweep cannot load, a sub-agent's park is refused with the report text and the main thread's runs" {
+  local park="bash $TREE/.gaia/scripts/autonomy-park.sh --reason question --detail x"
+  local subagent='{"agent_id": "a1b2c3"}'
+  printf '<<<<<<< HEAD\n' >"$TREE/.gaia/scripts/autonomy-lib.sh"
+  HOOK_AGENT=$subagent pre Bash "$(jq -nc --arg c "$park" '{command: $c}')"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"cannot load autonomy-lib.sh"*"report to the agent that started you"* ]]
+  [[ "$output" == *autonomy-park.sh* ]] && return 1
+  pre Bash "$(jq -nc --arg c "$park" '{command: $c}')"
+  silent
 }
 
 # bats test_tags=protected
