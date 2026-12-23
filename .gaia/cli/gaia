@@ -67503,6 +67503,7 @@ var commitDetails = (sinceSha, cwd) => {
       "log",
       "--no-merges",
       "--reverse",
+      "--topo-order",
       "--shortstat",
       `--format=COMMIT %H%n%s%n%b%n${recordSeparator}`,
       `${sinceSha}..HEAD`
@@ -68140,11 +68141,38 @@ var classify2 = (commit2, paths) => {
   return classifyHardSkip(commit2, header) ?? classifyStrongWorthy(commit2, header) ?? classifyTouchedDomains(commit2, paths) ?? classifyArchSuppressibleChore(commit2, header) ?? classifyFeatureCommit(commit2, header, paths) ?? classifyCatchAll(commit2, header);
 };
 
+// src/wiki/util/resume-points.ts
+var resumePoints = (sinceSha, cwd) => {
+  const since = runGit(["rev-parse", "--verify", `${sinceSha}^{commit}`], {
+    cwd
+  }).trim();
+  const walk2 = runGit(
+    ["rev-list", "--reverse", "--topo-order", "--parents", `${since}..HEAD`],
+    { cwd }
+  ).split("\n").filter((line) => line !== "").map((line) => line.split(" "));
+  const points = /* @__PURE__ */ new Map();
+  const openHeads = /* @__PURE__ */ new Set([since]);
+  let lastListed;
+  for (const [index, [sha2 = "", ...parents]] of walk2.entries()) {
+    for (const parent of parents) openHeads.delete(parent);
+    openHeads.add(sha2);
+    if (parents.length < 2) {
+      lastListed = sha2;
+      points.set(sha2, null);
+    }
+    const isSafe = openHeads.size === 1 || index === walk2.length - 1;
+    if (isSafe && lastListed !== void 0) points.set(lastListed, sha2);
+  }
+  return points;
+};
+
 // src/wiki/commit-classify.ts
 var HELP_TEXT69 = `Usage: gaia wiki commit-classify --since <sha> [--json]
 
   Emit a deterministic WORTHY/SKIP suggestion for every commit in
-  <sha>..HEAD. Without --json, prints a tabular summary.
+  <sha>..HEAD, every commit after its ancestors. Without --json, prints a
+  tabular summary. In the JSON, a commit's resume_sha is the <sha> that makes
+  a later run list exactly the commits after it, or null when none does.
 `;
 var HELP_TOKENS68 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var parseFlags15 = (argv) => {
@@ -68242,8 +68270,10 @@ var run76 = (argv, options = {}) => {
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
   let details;
+  let resumeShas;
   try {
     details = commitDetails(parsed.flags.since, repoRoot);
+    resumeShas = resumePoints(parsed.flags.since, repoRoot);
   } catch (error62) {
     structuredError({
       code: "git_failed",
@@ -68273,6 +68303,7 @@ var run76 = (argv, options = {}) => {
       deletions: detail.deletions,
       files_changed: detail.files_changed,
       insertions: detail.insertions,
+      resume_sha: resumeShas.get(detail.sha) ?? null,
       sha: detail.sha,
       subject: detail.subject,
       suggestion: decision.suggestion,

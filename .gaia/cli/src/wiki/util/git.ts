@@ -15,7 +15,10 @@ type RunOptions = {
 
 // `git log` over a large history easily exceeds the 1 MiB default and
 // throws ENOBUFS; the shared bound covers any realistic sync window.
-const runGit = (args: readonly string[], options: RunOptions = {}): string => {
+export const runGit = (
+  args: readonly string[],
+  options: RunOptions = {}
+): string => {
   const cwd = options.cwd ?? process.cwd();
   const result = execFileSync('git', args, {
     cwd,
@@ -299,9 +302,9 @@ const parseChunk = (chunk: string): ChunkParse => {
 };
 
 /**
- * Return commit details for every non-merge commit in `<sinceSha>..HEAD` in
- * oldest-first order. Returns full SHA, subject, body, and stat counters per
- * commit.
+ * Return commit details for every non-merge commit in `<sinceSha>..HEAD`,
+ * every commit after its ancestors, in the order `resumePoints` walks. Returns
+ * full SHA, subject, body, and stat counters per commit.
  *
  * Implementation: a single `git log` call with `--shortstat` plus a unique
  * record separator (`---END-COMMIT---`). `git log` emits the shortstat
@@ -326,6 +329,7 @@ export const commitDetails = (
       'log',
       '--no-merges',
       '--reverse',
+      '--topo-order',
       '--shortstat',
       `--format=COMMIT %H%n%s%n%b%n${recordSeparator}`,
       `${sinceSha}..HEAD`,

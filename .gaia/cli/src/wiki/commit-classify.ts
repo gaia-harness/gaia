@@ -70,11 +70,14 @@ import type {
 } from './commit-classify-rules.js';
 import {commitDetails} from './util/git.js';
 import type {CommitDetail} from './util/git.js';
+import {resumePoints} from './util/resume-points.js';
 
 const HELP_TEXT = `Usage: gaia wiki commit-classify --since <sha> [--json]
 
   Emit a deterministic WORTHY/SKIP suggestion for every commit in
-  <sha>..HEAD. Without --json, prints a tabular summary.
+  <sha>..HEAD, every commit after its ancestors. Without --json, prints a
+  tabular summary. In the JSON, a commit's resume_sha is the <sha> that makes
+  a later run list exactly the commits after it, or null when none does.
 `;
 
 const HELP_TOKENS = new Set(['--help', '-h', 'help']);
@@ -103,6 +106,8 @@ type ClassifiedCommit = {
   deletions: number;
   files_changed: number;
   insertions: number;
+  /** The `--since` that lists exactly the commits after this one; null when none does. */
+  resume_sha: null | string;
   sha: string;
   subject: string;
   suggestion: CommitSuggestion;
@@ -266,9 +271,11 @@ export const run = (
   }
 
   let details: CommitDetail[];
+  let resumeShas: Map<string, null | string>;
 
   try {
     details = commitDetails(parsed.flags.since, repoRoot);
+    resumeShas = resumePoints(parsed.flags.since, repoRoot);
   } catch (error) {
     structuredError({
       code: 'git_failed',
@@ -305,6 +312,7 @@ export const run = (
       deletions: detail.deletions,
       files_changed: detail.files_changed,
       insertions: detail.insertions,
+      resume_sha: resumeShas.get(detail.sha) ?? null,
       sha: detail.sha,
       subject: detail.subject,
       suggestion: decision.suggestion,

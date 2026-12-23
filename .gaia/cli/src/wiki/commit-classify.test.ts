@@ -230,7 +230,10 @@ const captureStdio = (): {
   };
 };
 
-const classify = (sandbox: Sandbox): CommitClassification => {
+const classify = (
+  sandbox: Sandbox,
+  since = sandbox.initialSha
+): CommitClassification => {
   let out = '';
   const stdoutSpy = vi
     .spyOn(process.stdout, 'write')
@@ -239,13 +242,32 @@ const classify = (sandbox: Sandbox): CommitClassification => {
 
       return true;
     });
-  const exit = run(['--since', sandbox.initialSha, '--json'], {
-    cwd: sandbox.root,
-  });
+  const exit = run(['--since', since, '--json'], {cwd: sandbox.root});
   stdoutSpy.mockRestore();
   expect(exit).toBe(0);
 
   return JSON.parse(out.trim()) as CommitClassification;
+};
+
+const listResumePoints = (sandbox: Sandbox, since?: string) =>
+  classify(sandbox, since).commits.map(({resume_sha, sha}) => ({
+    resume_sha,
+    sha,
+  }));
+
+// Stopping after any commit that has a resume point and starting again
+// there reads the whole range, each commit once.
+const expectEveryResumeReadsOnce = (sandbox: Sandbox, since?: string): void => {
+  const all = listResumePoints(sandbox, since);
+  const shas = all.map(({sha}) => sha);
+
+  for (const [index, {resume_sha: resumeSha}] of all.entries()) {
+    if (resumeSha !== null) {
+      const rest = listResumePoints(sandbox, resumeSha).map(({sha}) => sha);
+
+      expect([...shas.slice(0, index + 1), ...rest]).toEqual(shas);
+    }
+  }
 };
 
 const withConfig = (wikiClassify: unknown): string =>
@@ -765,6 +787,44 @@ describe('wiki commit-classify', () => {
   // is nothing to review" with exit 0, so anything downstream of the sync
   // stage of `/gaia-wiki` that trusts a zero count reads a transient git
   // failure as a clean, up-to-date wiki.
+  describe('resume points', () => {
+    test('in a linear history every commit is its own resume point', () => {
+      const shas = ['one', 'two', 'three'].map((name) =>
+        sandbox.commit(`feat: ${name}`, {[`app/${name}.ts`]: `${name}\n`})
+      );
+
+      expect(listResumePoints(sandbox)).toEqual(
+        shas.map((sha) => ({resume_sha: sha, sha}))
+      );
+      expectEveryResumeReadsOnce(sandbox);
+    });
+
+    test('a parallel branch has no resume point until its merge', () => {
+      const before = sandbox.commit('feat: before', {'app/before.ts': '1\n'});
+      sandboxGit(sandbox.root, ['checkout', '-q', '-b', 'side']);
+      sandbox.commit('feat: side one', {'app/side.ts': '1\n'});
+      sandbox.commit('feat: side two', {'app/side.ts': '2\n'});
+      sandboxGit(sandbox.root, ['checkout', '-q', 'main']);
+      const trunk = sandbox.commit('feat: trunk', {'app/trunk.ts': '1\n'});
+      sandboxGit(sandbox.root, ['merge', '-q', '--no-ff', '--no-edit', 'side']);
+      const merge = sandboxGit(sandbox.root, ['rev-parse', 'HEAD']);
+      const after = sandbox.commit('feat: after', {'app/after.ts': '1\n'});
+
+      const points = listResumePoints(sandbox).map(
+        ({resume_sha: resumeSha}) => resumeSha
+      );
+
+      expect(points).toHaveLength(5);
+      expect(points[0]).toBe(before);
+      expect(points.slice(1, 4)).toContain(null);
+      expect(points[3]).toBe(merge);
+      expect(points[4]).toBe(after);
+      expectEveryResumeReadsOnce(sandbox);
+      // The side branch was cut before this one, so it does not contain it.
+      expectEveryResumeReadsOnce(sandbox, trunk);
+    });
+  });
+
   test('a failing git log reports git_failed, not an empty range', () => {
     // Well-formed but absent from the sandbox, so `git log <sha>..HEAD` exits
     // non-zero rather than resolving. Nothing validates `--since` ahead of the

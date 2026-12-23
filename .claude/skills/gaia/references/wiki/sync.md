@@ -2,7 +2,7 @@
 
 Decide for every commit since the last sync whether the wiki needs a change, and make it. Commit nothing, and run no branch, push or `gh pr` command.
 
-Contents: Step 1, Find the commits; Step 2, Classify them; Step 3, Change the pages; Step 4, Check that the edits are on disk; Step 5, Advance the state; Step 6, Report.
+Contents: Step 1, Find the commits; Step 2, Classify them; Step 3, Change the pages; Step 4, Check that the edits are on disk; Step 5, Advance the state; Step 6, Report; Stopping early.
 
 ## Step 1, Find the commits
 
@@ -30,7 +30,7 @@ Take its `suggestion` for each commit: `WORTHY` or `SKIP`.
 
 ## Step 3, Change the pages
 
-Read `.claude/rules/wiki-style.md` first. Then, for each `WORTHY` commit, read `git show <sha>` and edit the pages that describe what it changed. When the diff turns out to need no wiki change, count the commit as skipped.
+Read `.claude/rules/wiki-style.md` first. Then, for each `WORTHY` commit, in the order printed, read `git show <sha>` and edit the pages that describe what it changed. When the diff turns out to need no wiki change, count the commit as skipped.
 
 - A service: `wiki/modules/Services.md`. A hook: `wiki/modules/Hooks.md`. A route group: `wiki/decisions/Thin Routes.md` or `wiki/modules/Pages.md`.
 - A dependency: `wiki/dependencies/<name>.md`, created when missing. A pattern: its page in `wiki/concepts/`.
@@ -48,7 +48,7 @@ Read `.claude/rules/wiki-style.md` first. Then, for each `WORTHY` commit, read `
   ---
   ```
 
-When you have to stop before every page is done, do not do Step 5: leave the edits, print `SYNC_PARTIAL: true` and stop.
+When you have to stop before the last commit is done, go to `## Stopping early`.
 
 ## Step 4, Check that the edits are on disk
 
@@ -101,3 +101,18 @@ Wiki sync complete.
 
 SYNC_COMPLETE: true
 ```
+
+## Stopping early
+
+1. Finish the commit you are on, then each one after it, up to the first whose `resume_sha` in the Step 2 output is not null. A `SKIP` commit counts as finished.
+2. Do Step 4 for the finished commits only.
+3. Instead of Step 5, record that `resume_sha`, with the commit's own time and not today's:
+
+   ```bash
+   .gaia/cli/gaia wiki state-bump last_evaluated_sha "<resume_sha>"
+   .gaia/cli/gaia wiki state-bump last_evaluated_at "$(TZ=UTC git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd <resume_sha>)"
+   ```
+
+4. Print Step 6's summary for the finished commits, with `Wiki sync stopped early.` as its first line, `<resume_sha>` as `<head>`, the line `  Left:     <number> commits, for the next /gaia-wiki run` after `Skipped`, and `SYNC_PARTIAL: true` as the last line instead of `SYNC_COMPLETE: true`.
+
+When you have to stop before any commit is finished, leave the state as it is, say that no commit was finished and that `/gaia-wiki` has to run again, and print neither of the two lines.

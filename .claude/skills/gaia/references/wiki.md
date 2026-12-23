@@ -26,7 +26,7 @@ The stages commit nothing. Every commit, push and pull request goes through `gai
 
 3. **Read how sync ended.** Only these lines in its summary decide what comes next:
    - `SYNC_COMPLETE: true`: go on with step 4.
-   - `SYNC_PARTIAL: true`: skip steps 4 and 5. Do steps 6 to 8, and tell the user what sync said.
+   - `SYNC_PARTIAL: true`: skip steps 4 and 5. Do steps 6 to 8, and tell the user what sync said, any commits left for the next run included.
    - Neither: skip steps 4, 5 and 6, and never commit: sync stopped, or its result cannot be trusted. Do step 7, and tell the user what sync said.
 
 4. **Consolidate**, by `## Consolidate`.
