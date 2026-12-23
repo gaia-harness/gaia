@@ -81,11 +81,11 @@ A `ScheduleWakeup` below applies inside a self-paced `/loop` only. After a job, 
 - **A pr job that ended with its required checks still running**: park nothing and record nothing; the next pick offers it again. In a self-paced `/loop`, call `ScheduleWakeup` with `delaySeconds` 300. A check that never started (queued without a runner, or `Expected` with no run) is not running: take the next ending.
 - **A pr job that ended with no progress**: a required check failing on infrastructure the run cannot fix, a required check that never started, or a wait on a human review; no commit pushed, and the PR neither merged nor closed; and no required check still running. In this order:
   1. In an unattended run, park the PR first: `bash .gaia/scripts/autonomy-park.sh --reason question --pr <pr> --detail "<what it waits on>"`.
-  2. In every run, leave its worktree with `ExitWorktree({action: "keep"})`.
-  3. Then, in every run and as the run's last action on the PR, record the give-up: `bash .gaia/scripts/gaia-next-give-up.sh --pr <pr> --branch <branch>`. This session then skips the PR until something new happens on it. Never write the record by hand.
-  4. Do what a successful park printed, and start no other job this run. In a self-paced `/loop`, call `ScheduleWakeup` with `delaySeconds` 60, scheduling no work on the PR.
+  2. Then, in every run and as the run's last action on the PR, record the give-up: `bash .gaia/scripts/gaia-next-give-up.sh --pr <pr> --branch <branch>`. This session then skips the PR until something new happens on it. Never write the record by hand.
+  3. Do what a successful park printed, and start no other job this run. In a self-paced `/loop`, call `ScheduleWakeup` with `delaySeconds` 60, scheduling no work on the PR.
+  4. In every run, leave its worktree last, with `ExitWorktree({action: "keep"})`: a hook the branch added can refuse every call after that.
 
-  A failed park is reported, and the writer still runs. A failed `ExitWorktree` is reported, and the writer still runs. A failed writer's stderr line is reported, and the park stands. None of them blocks the ending.
+  A failed park is reported, and the writer still runs. A failed writer's stderr line is reported, and the park stands. A failed `ExitWorktree` is reported. None of them blocks the ending.
 - **A park:** `.gaia/scripts/autonomy-park.sh` prints what to do next; do it, and start no other job this run. In a self-paced `/loop`, then call `ScheduleWakeup` with `delaySeconds` 60, scheduling no work on the parked item.
 - **A failed pick or worktree, or a step 1 ending:** `gaia-next.sh pick` exited non-zero, or `gaia-next.sh worktree` exited non-zero in a pr job, or step 1 ended the run (a debt branch, a named branch with an open pull request, or a dirty checkout). In a self-paced `/loop`, call `ScheduleWakeup` with `stop: true`. A fixed-interval `/loop` makes no `CronDelete`, and its cron job keeps its interval.
 - **`none` or `handoff`:** end the loop: `ScheduleWakeup` with `stop: true` in a self-paced one, `CronDelete` of its job in a fixed-interval one. Outside a loop, say on `none` that no work remains.

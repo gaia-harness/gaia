@@ -28,7 +28,7 @@ opening() {
 }
 
 @test "/gaia-next: the no-progress pr bullet covers an infrastructure check failure and a wait on a human review, parks with --reason question only in an unattended run, then runs the give-up writer as its last action on the PR" {
-  local bullet before_park before_exit before_writer
+  local bullet before_park before_exit before_wake before_writer
   bullet=$(ending 'A pr job that ended with no progress')
   [ -n "$bullet" ]
   [[ "$bullet" == *'a required check failing on infrastructure the run cannot fix'* ]]
@@ -37,12 +37,14 @@ opening() {
   [[ "$bullet" == *"in every run and as the run's last action on the PR, record the give-up: \`bash .gaia/scripts/gaia-next-give-up.sh --pr <pr> --branch <branch>\`"* ]]
   [[ "$bullet" == *'Never write the record by hand'* ]]
   [[ "$bullet" == *'ExitWorktree({action: "keep"})'* ]]
-  # Order: park, then ExitWorktree, then the writer.
+  # Order: park, then the writer, then the wake, then ExitWorktree.
   before_park=${bullet%%autonomy-park.sh*}
   before_exit=${bullet%%ExitWorktree*}
   before_writer=${bullet%%gaia-next-give-up.sh*}
-  [ ${#before_park} -lt ${#before_exit} ]
-  [ ${#before_exit} -lt ${#before_writer} ]
+  before_wake=${bullet%%ScheduleWakeup*}
+  [ ${#before_park} -lt ${#before_writer} ]
+  [ ${#before_writer} -lt ${#before_wake} ]
+  [ ${#before_wake} -lt ${#before_exit} ]
 }
 
 @test "/gaia-next: only the no-progress pr bullet runs the give-up writer, and it excludes a pushed commit, a merge, a close, a checks-running ending, and a park" {
@@ -100,7 +102,7 @@ opening() {
   bullet=$(ending 'A pr job that ended with no progress')
   [ -n "$bullet" ]
   [[ "$bullet" == *'A failed park is reported, and the writer still runs'* ]]
-  [[ "$bullet" == *'A failed `ExitWorktree` is reported, and the writer still runs'* ]]
+  [[ "$bullet" == *'A failed `ExitWorktree` is reported'* ]]
   [[ "$bullet" == *"A failed writer's stderr line is reported, and the park stands"* ]]
   [[ "$bullet" == *'None of them blocks the ending'* ]]
 }
