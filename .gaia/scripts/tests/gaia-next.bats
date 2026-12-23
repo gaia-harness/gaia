@@ -183,10 +183,10 @@ park_marker() {
   jq -e '.job == "backlog" and .skipped == [{item: "pr #1", reason: "parked (question)"}]' <<<"$output"
 }
 
-@test "gaia-next.md: every job that carries a park removes its marker after the resume step, and keeps it while the question is open" {
+@test "gaia-next.md: every job that carries a park removes its marker before acting on the answer, and keeps it while the question is open" {
   local paragraph
   paragraph="$(grep '^When the job carries `parked`' "$REPO_ROOT/.claude/commands/gaia-next.md")"
-  [[ "$paragraph" == *'do its `Resume:` step with the user.'*'When that step is done, run `rm -f <marker>`'* ]]
+  [[ "$paragraph" == *'do its `Resume:` step with the user.'*'before you act on the answer, run `rm -f <marker>`'* ]]
   [[ "$paragraph" == *'Keep the marker while the user leaves the question open.'* ]]
 }
 

@@ -283,7 +283,7 @@ pick() {
   fi
   read_park_marker_name
   # The default branch moves under every merge, so its marker's head never
-  # releases it: the interactive run that takes the job removes the marker. A
+  # releases it: the interactive run that settles the question removes the marker. A
   # detached-HEAD park has no branch to key it, so it sits in its session's run
   # folder and is released the same way.
   branch="$(gaia_usage_default_branch "$tree_root")"
