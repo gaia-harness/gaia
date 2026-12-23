@@ -124,11 +124,37 @@ _gaia_ports_has_router_config() {
   return 1
 }
 
-# A call behind a comment marker on its line does not count.
+# A call inside a comment or a string does not count. Strings are tracked so
+# that the `//` of a URL or the `/*` of a glob opens no comment. Regex literals
+# are not parsed: an unescaped quote or `/*` inside one can hide a later call.
 _gaia_ports_has_port_plugin() {
   local candidate
   for candidate in "$1"/vite.config.*; do
-    [ -f "$candidate" ] && grep -Eq '^([^/]|/[^/*])*devPortsPlugin\(' "$candidate" 2>/dev/null && return 0
+    [ -f "$candidate" ] || continue
+    LC_ALL=C awk '
+      {
+        code = ""
+        for (i = 1; i <= length($0); i++) {
+          character = substr($0, i, 1)
+          pair = substr($0, i, 2)
+          if (block) { if (pair == "*/") { block = 0; i++ } continue }
+          if (quote != "") {
+            if (character == "\\") i++
+            else if (character == quote) quote = ""
+            continue
+          }
+          if (pair == "//") break
+          if (pair == "/*") { block = 1; i++; code = code " "; continue }
+          if (character == "\\") { i++; continue }
+          if (character == "\"" || character == "\047" || character == "`") { quote = character; continue }
+          code = code character
+        }
+        # Only a template literal runs on to the next line.
+        if (quote != "`") quote = ""
+        if (index(code, "devPortsPlugin(")) { found = 1; exit }
+      }
+      END { exit !found }
+    ' "$candidate" 2>/dev/null && return 0
   done
   return 1
 }
@@ -137,23 +163,29 @@ _gaia_ports_has_port_plugin() {
 # ports. React Router treats its config file as optional, so GAIA's port plugin
 # in the Vite config counts too, but only when no directory has a router config:
 # another app that wires the plugin must not take the web app's place.
+# A non-empty second argument says the directories are not in registry order, so
+# a plugin match counts only when it is the sole one.
 _gaia_ports_first_port_package() {
-  local directories="$1" uses_ports entry
+  local directories="$1" sole_plugin="${2:-}" uses_ports entry found=''
   for uses_ports in _gaia_ports_has_router_config _gaia_ports_has_port_plugin; do
     while IFS= read -r entry; do
       [ -n "$entry" ] || continue
-      if "$uses_ports" "$entry"; then
+      "$uses_ports" "$entry" || continue
+      if [ -z "$sole_plugin" ] || [ "$uses_ports" = _gaia_ports_has_router_config ]; then
         printf '%s\n' "$entry"
         return 0
       fi
+      [ -z "$found" ] || return 1
+      found="$entry"
     done <<<"$directories"
   done
-  return 1
+  [ -n "$found" ] || return 1
+  printf '%s\n' "$found"
 }
 
 # Exit codes: 0 the directory is on stdout, 3 no package uses GAIA's dev ports,
-# 4 none was found but the project's registry could not be loaded, so one may
-# (gaia_ports_registry_error prints the reason).
+# 4 the project's registry could not be loaded and the directory scan cannot
+# name the package without it (gaia_ports_registry_error prints the reason).
 gaia_ports_package_directory() {
   local tree_root="${1:-}" load_status=0 name package_path registered=''
   [ -n "$tree_root" ] && [ -d "$tree_root" ] || return 3
@@ -174,8 +206,10 @@ gaia_ports_package_directory() {
   # Without jq (or with an unreadable registry) the registry cannot be read;
   # the first directory in byte order, up to two levels down (a member sits at
   # `apps/<name>`), using GAIA's ports is the stock layout's answer.
-  _gaia_ports_first_port_package "$(find "$tree_root" -mindepth 1 -maxdepth 2 -type d \( -name node_modules -o -name .git \) -prune -o -type d -print 2>/dev/null | LC_ALL=C sort)" && return 0
-  [ "$load_status" -ne 0 ] && [ -e "$tree_root/.gaia/packages.json" ] && return 4
+  local unread_registry=''
+  [ "$load_status" -ne 0 ] && [ -e "$tree_root/.gaia/packages.json" ] && unread_registry=1
+  _gaia_ports_first_port_package "$(find "$tree_root" -mindepth 1 -maxdepth 2 -type d \( -name node_modules -o -name .git \) -prune -o -type d -print 2>/dev/null | LC_ALL=C sort)" "$unread_registry" && return 0
+  [ -n "$unread_registry" ] && return 4
   return 3
 }
 
@@ -187,7 +221,7 @@ gaia_ports_registry_error() {
 
 gaia_ports_file_path() {
   local package_directory
-  package_directory="$(gaia_ports_package_directory "${1:-}")" || return 3
+  package_directory="$(gaia_ports_package_directory "${1:-}")" || return $?
   printf '%s\n' "$package_directory/$GAIA_PORTS_FILE_NAME"
 }
 
@@ -462,7 +496,7 @@ gaia_ports_site_url() {
 gaia_ports_write_file() {
   local tree_root="${1:-}" slot="${2:-}" file dev_port storybook_port site_url content
   case "$slot" in '' | *[!0-9]*) return 1 ;; esac
-  file="$(gaia_ports_file_path "$tree_root")" || return 3
+  file="$(gaia_ports_file_path "$tree_root")" || return $?
   dev_port=$(( $(gaia_ports_dev_base_port) + slot ))
   storybook_port=$(( $(gaia_ports_storybook_base_port) + slot ))
   site_url="$(gaia_ports_site_url "$tree_root" "$dev_port")"

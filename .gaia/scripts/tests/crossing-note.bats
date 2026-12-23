@@ -127,7 +127,7 @@ tree_state() {
   cd "$PROJECT" || return 1
   run --separate-stderr "${words[@]}"
   [ "$status" -eq 0 ]
-  grep -qxF "BLOCKING 2.5.0 $BUNDLE/.gaia/migrations/2.5.0.md" <<<"$output"
+  [ "$output" = "$(printf 'AFTER_MERGE 2.4.1 %s\nBLOCKING 2.5.0 %s' "$BUNDLE/.gaia/migrations/2.4.1.md" "$BUNDLE/.gaia/migrations/2.5.0.md")" ]
   [ "$(tree_state)" = "$before" ]
   local stop branch
   stop="$(line_of "$NOTE" 'A `BLOCKING` line from it: stop before any merge')"

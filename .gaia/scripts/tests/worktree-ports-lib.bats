@@ -473,7 +473,7 @@ add_other_project_tree() {
 @test "package directory: without jq the first top-level directory with a router config is used" {
   stub="$BATS_TEST_TMPDIR/no-jq-bin"
   mkdir -p "$stub"
-  for tool in git env find sort sed tr tail date mkdir rm mv cat stat sleep dirname rmdir touch; do
+  for tool in git env find sort sed tr tail date mkdir rm mv cat stat sleep dirname rmdir touch awk grep; do
     ln -s "$(command -v "$tool")" "$stub/$tool"
   done
   [ -z "$(PATH="$stub" command -v jq)" ]
@@ -511,6 +511,55 @@ add_other_project_tree() {
   printf 'export default {plugins: [devPortsPlugin(directory)]};\n' >"$FIXTURE_MAIN/apps/web/vite.config.ts"
   result="$(gaia_ports_package_directory "$FIXTURE_MAIN")"
   [ "$result" = "$FIXTURE_MAIN/apps/web" ]
+
+  # A call inside a multi-line block comment is not wired.
+  printf 'export default {\n  plugins: [\n    /*\n    devPortsPlugin(directory),\n    */\n  ],\n};\n' >"$FIXTURE_MAIN/apps/web/vite.config.ts"
+  code=0
+  gaia_ports_package_directory "$FIXTURE_MAIN" || code=$?
+  [ "$code" -eq 3 ]
+
+  # A live call after a closed comment, a URL or a glob is wired.
+  for before in '/* ports */ ' "base: 'http://localhost', plugins: " "include: ['app/**/*.ts'], plugins: "; do
+    printf 'export default {%s[devPortsPlugin(directory)]};\n' "$before" >"$FIXTURE_MAIN/apps/web/vite.config.ts"
+    result="$(gaia_ports_package_directory "$FIXTURE_MAIN")"
+    [ "$result" = "$FIXTURE_MAIN/apps/web" ]
+  done
+}
+
+# add_registered_package <name>: a package under apps/ with a valid descriptor.
+add_registered_package() {
+  mkdir -p "$FIXTURE_MAIN/apps/$1"
+  jq --arg name "$1" '.name = $name' "$REPO_ROOT/apps/web/gaia.package.json" >"$FIXTURE_MAIN/apps/$1/gaia.package.json"
+}
+
+@test "package directory: in a loaded registry a router config wins over an earlier package's port plugin" {
+  add_registered_package admin
+  add_registered_package web
+  mkdir -p "$FIXTURE_MAIN/.gaia"
+  printf '[{"name":"admin","path":"apps/admin"},{"name":"web","path":"apps/web"}]\n' >"$FIXTURE_MAIN/.gaia/packages.json"
+  printf 'export default {plugins: [devPortsPlugin(directory)]};\n' >"$FIXTURE_MAIN/apps/admin/vite.config.ts"
+  gaia_packages_load "$FIXTURE_MAIN"
+  result="$(gaia_ports_package_directory "$FIXTURE_MAIN")"
+  [ "$result" = "$FIXTURE_MAIN/apps/web" ]
+}
+
+@test "package directory: with an unreadable registry only a sole port plugin match is taken" {
+  rm "$FIXTURE_MAIN/apps/web/react-router.config.ts"
+  mkdir -p "$FIXTURE_MAIN/apps/admin" "$FIXTURE_MAIN/.gaia"
+  printf 'not json\n' >"$FIXTURE_MAIN/.gaia/packages.json"
+  printf 'export default {plugins: [devPortsPlugin(directory)]};\n' >"$FIXTURE_MAIN/apps/web/vite.config.ts"
+  result="$(gaia_ports_package_directory "$FIXTURE_MAIN")"
+  [ "$result" = "$FIXTURE_MAIN/apps/web" ]
+
+  cp "$FIXTURE_MAIN/apps/web/vite.config.ts" "$FIXTURE_MAIN/apps/admin/vite.config.ts"
+  code=0
+  result="$(gaia_ports_package_directory "$FIXTURE_MAIN")" || code=$?
+  [ "$code" -eq 4 ]
+  [ -z "$result" ]
+
+  # The writer keeps status 4, so provisioning can name the registry.
+  run gaia_ports_write_file "$FIXTURE_MAIN" 3
+  [ "$status" -eq 4 ]
 }
 
 @test "package directory: a router config wins over another app that only wires the port plugin" {
