@@ -54,14 +54,24 @@ verify_probe_tools() {
 
 # verify_run_line_limit: the line-limit check, or the reason it is skipped.
 verify_run_line_limit() {
-  # The audit driver names the head its audit started on, so a fix round
-  # answers only for the fixer's own growth.
-  local line_limit_base="$merge_base"
+  # The audit driver names the pull request's own base, so a round measures
+  # growth as CI does, and the head its audit started on, whose failures are
+  # the author's: the fixer answers only for a file its fix pushed over.
+  local line_limit_base="$merge_base" rerun_commit="$merge_base" rerun_name="merge base"
   if [ "$mode" = round ] && [ -n "${GAIA_VERIFY_LINE_LIMIT_BASE:-}" ]; then
     if verify_git rev-parse -q --verify "${GAIA_VERIFY_LINE_LIMIT_BASE}^{commit}" >/dev/null 2>&1; then
       line_limit_base="$GAIA_VERIFY_LINE_LIMIT_BASE"
+      rerun_commit="$line_limit_base"
     else
       printf 'WARN  GAIA_VERIFY_LINE_LIMIT_BASE names no commit here; line-limit measures from the merge base with main\n'
+    fi
+  fi
+  if [ "$mode" = round ] && [ -n "${GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD:-}" ]; then
+    if verify_git rev-parse -q --verify "${GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD}^{commit}" >/dev/null 2>&1; then
+      rerun_commit="$GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD"
+      rerun_name="audited head"
+    else
+      printf 'WARN  GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD names no commit here; a file already over the line limit counts as new\n'
     fi
   fi
   if [ "$node_missing" -eq 1 ]; then
@@ -74,7 +84,7 @@ verify_run_line_limit() {
     verify_skip line-limit "no merge base with refs/remotes/origin/main to measure growth from (run git fetch origin main)"
   else
     verify_line_limit_base="$line_limit_base"
-    verify_run_check line-limit "$verified_root" "$line_limit_base" "" ""
+    verify_run_check line-limit "$verified_root" "$rerun_commit" "" "" "$rerun_name"
   fi
 }
 

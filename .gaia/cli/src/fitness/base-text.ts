@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {execGaiaGitRaw} from '../util/git-env.js';
 import {splitZStream} from '../util/git-z.js';
+import {linesLeft} from '../util/lines-left.js';
 
 /**
  * A path's text at the base commit, read under its old path when the change
@@ -70,23 +71,9 @@ const KEPT_LINES_FRACTION = 0.9;
 type Rename = {oldPath: string; score: number};
 
 const keepsNearlyAllLines = (oldText: string, newText: string): boolean => {
-  const available = new Map<string, number>();
-
-  for (const line of newText.split('\n')) {
-    available.set(line, (available.get(line) ?? 0) + 1);
-  }
-
   const oldLines = oldText.split('\n');
-  let kept = 0;
-
-  for (const line of oldLines) {
-    const count = available.get(line) ?? 0;
-
-    if (count > 0) {
-      kept += 1;
-      available.set(line, count - 1);
-    }
-  }
+  const kept =
+    oldLines.length - linesLeft(oldLines, newText.split('\n')).length;
 
   return kept >= oldLines.length * KEPT_LINES_FRACTION;
 };

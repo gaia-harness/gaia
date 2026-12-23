@@ -204,6 +204,52 @@ real_fitness_cli() {
   has '.gaia/scripts/grown.sh:1 authoring.harness.growth: The file grew from 400 to 501 lines'
 }
 
+# The audit's fix gate: growth is measured from the pull request's base, as CI
+# does, and only the files the author had already pushed over are excused.
+# bats test_tags=protected
+@test "round mode fails a fix that pushes a file over the line limit and excuses the author's own breach" {
+  fixture --no-branch
+  real_fitness_cli
+  seq 1 260 >.gaia/scripts/grown.sh
+  seq 1 260 >.gaia/scripts/doubled.sh
+  vhf_commit "two short scripts on main"
+  vhf_branch
+  merge_base="$(vhf_git rev-parse HEAD)"
+  seq 1 399 >.gaia/scripts/grown.sh
+  seq 1 520 >.gaia/scripts/doubled.sh
+  seq 1 398 >.gaia/scripts/added.sh
+  vhf_commit "the pull request grows both and adds a third"
+  audited_head="$(vhf_git rev-parse HEAD)"
+
+  begin_case "a fix that leaves every file on its side of the limit passes"
+  seq 1 400 >.gaia/scripts/grown.sh
+  seq 1 525 >.gaia/scripts/doubled.sh
+  run env GAIA_VERIFY_LINE_LIMIT_BASE="$merge_base" GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD="$audited_head" \
+    bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
+  [ "$status" -eq 0 ]
+  has_line '^PRE-EXISTING  line-limit: also fails on audited head [0-9a-f]+ \([0-9]+s\)$'
+  [ "$(block_after 'PRE-EXISTING  line-limit' | sed -n 1p)" = "  .gaia/scripts/doubled.sh" ]
+
+  begin_case "a fix that takes a grown file and a new one past the limit fails on those two alone"
+  seq 1 404 >.gaia/scripts/grown.sh
+  seq 1 401 >.gaia/scripts/added.sh
+  run env GAIA_VERIFY_LINE_LIMIT_BASE="$merge_base" GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD="$audited_head" \
+    bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
+  [ "$status" -eq 1 ]
+  [ "$(block_after 'FAIL  line-limit' | sed -n 1,2p)" = "$(printf '  .gaia/scripts/added.sh\n  .gaia/scripts/grown.sh')" ]
+
+  begin_case "a file that only warned at the audited head is not excused once the fix makes it fail"
+  vhf_git checkout -q -- .gaia/scripts
+  vhf_git rm -q .gaia/scripts/doubled.sh
+  seq 1 324 >.gaia/scripts/grown.sh
+  vhf_commit "the author's breach is gone"
+  seq 1 404 >.gaia/scripts/grown.sh
+  run env GAIA_VERIFY_LINE_LIMIT_BASE="$merge_base" GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD="$(vhf_git rev-parse HEAD)" \
+    bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
+  [ "$status" -eq 1 ]
+  has '  .gaia/scripts/grown.sh:1 authoring.harness.growth: The file grew from 260 to 404 lines'
+}
+
 # One fixture for both refusals: the dirty file is restored before HEAD is
 # detached. Neither refusal runs a check, so the log stays empty throughout.
 # bats test_tags=protected

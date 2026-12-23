@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 #
-# harness-split-issues.sh: keep one open tech-debt split issue for each harness
-# code file over the line limit that a change added or grew.
+# harness-split-issues.sh: keep one open tech-debt split issue for each existing
+# harness code file over the line limit that a change grew. A new file over the
+# limit cannot merge, so one named here got past the check and is filed too. A
+# test file gets no issue: it warns or fails only in its own pull request.
 #
 # It runs the authoring.harness rules in
 # .gaia/cli/src/fitness/rules/line-limit.ts against --base, then passes every
-# file they name to file-tech-debt.sh, whose dedup key (member line-limit, class
-# holistic/unclassified, the file's path, line 1) makes the issue one per file.
+# file they name, less those under authoring.harness.tests, to file-tech-debt.sh,
+# whose dedup key (member line-limit, class holistic/unclassified, the file's
+# path, line 1) makes the issue one per file.
 # It files with --key-only, so a keyless issue citing the file (one covering
 # several files, say) is never taken as the file's own. A new issue gets the highest open x.y.z milestone. A new or matched issue
 # gets its `**Line count:**` body line set to the file's current length at this
@@ -217,6 +220,6 @@ while IFS= read -r path; do
     status=1
   fi
   printf '%s %s\n' "$outcome" "$path"
-done < <(jq -r '.findings[] | select(.rule_id | startswith("authoring.harness.")) | .file' "$report" | sort -u)
+done < <(jq -r '.findings[] | select(.rule_id | startswith("authoring.harness.") and (startswith("authoring.harness.tests.") | not)) | .file' "$report" | sort -u)
 
 exit "$status"

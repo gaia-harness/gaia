@@ -20,6 +20,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
+- **An audit fix no longer fails GAIA's file line limit in CI (maintainer repo only):** `gaia audit run` now measures harness file growth from the pull request's base, as CI does, and when a fix takes a file over the limit it splits the file in the same run instead of dropping the fix. The limit itself now fails a new harness file over 400 lines, which only warned before, and covers test files: a new one over the limit fails, and an existing one is judged only on what the change adds.
 - **`/update-deps` keeps a security floor that still protects a path:** the override audit compared advisory ids only, so it could remove a floor when the same advisory was already open elsewhere in your tree. It now compares each affected version and dependency path, keeps every override under test when `pnpm audit` truncates any finding's path list, and sees findings below your `auditLevel` (#4498).
 
 ## [2.4.0] - 2026-12-23

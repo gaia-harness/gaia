@@ -29,9 +29,20 @@ The grade is a pure function of the finding set. The CLI owns the bands and the 
 
 GAIA's own CI also holds harness code to a split threshold, through the `authoring.harness.*` rules. They run only where the maintainer marker those rules name is tracked, so an adopter is never failed on a GAIA-shipped file it cannot split. The threshold and the growth fraction live in `budgets.ts`; the rules' detections say which files count.
 
-The rules compare each file with its size at `--base` (CI passes the pull request's base, the verification runner the merge base) and judge only what the change added. A file that ends over the threshold after being added or grown warns (`authoring.harness.max-lines`); one that existed at the base and grew by more than the growth fraction fails (`authoring.harness.growth`). Without `--base` neither rule reports. A soft limit, because a fix that pushes a file past it is no reason to stall the change; the split is tracked instead. A renamed file is measured under its old path when it keeps most of the old file's content, except one renamed from a test or fixture file name or from a file that is not code, which reads as new.
+The rules compare each file with its size at `--base` (CI passes the pull request's base, the verification runner the merge base) and judge only what the change added; without `--base` none reports. Every line counts, comments and blank lines included. For a file that ends over the threshold:
 
-On every push to main, `.github/workflows/harness-split-issues.yml` runs `.gaia/scripts/harness-split-issues.sh`, which files one tech-debt split issue per file either rule names, through `file-tech-debt.sh`, or updates the open one's line count.
+- **New since the base:** it fails (`authoring.harness.new-file`). Its author chose its size, and splitting it costs nothing yet.
+- **Existing, grown by more than the growth fraction:** it fails (`authoring.harness.growth`).
+- **Existing, grown by less:** it warns (`authoring.harness.max-lines`), because a fix that pushes a file slightly over is no reason to stall the change.
+- **Existing, not grown:** nothing is reported, whatever its length.
+
+Test files follow the same rules under ids of their own, `authoring.harness.tests.*`.
+
+A renamed file is measured under its old path when it keeps most of the old file's content. Two renames read as new: one from a file that is not code, and one from a test or fixture file name to a file that is no test.
+
+On every push to main, `.github/workflows/harness-split-issues.yml` runs `.gaia/scripts/harness-split-issues.sh`, which files one tech-debt split issue for each existing file that grew over the threshold, through `file-tech-debt.sh`, or updates the open one's line count. A test file gets none: long test files are split when someone works on them.
+
+**In an audit**, the fix gate measures each file from the pull request's base, as CI does, so a fix that CI would fail for file length fails inside the run. A file that already failed at the head the audit started on is the author's and is excused. The fixer then splits the file, outside its scope budget and its count of gate repairs, and the driver compares the tree before and after: every line taken out must stand in the new file, and anything else added must be an import, an export, a source line or a comment. A split that fails that check, leaves a file over the threshold or needs a path the fixer may not change drops the fix, and the finding keeps the reason.
 <!-- gaia:maintainer-only:end -->
 
 ## Heal protocol

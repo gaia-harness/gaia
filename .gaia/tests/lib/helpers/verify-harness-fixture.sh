@@ -298,6 +298,16 @@ has_line() {
   return 1
 }
 
+# block_after <line prefix>: the indented lines following the first output
+# line that starts with the prefix.
+block_after() {
+  awk -v prefix="$1" '
+    found && /^  / { print; next }
+    found { exit }
+    index($0, prefix) == 1 { found = 1 }
+  ' <<<"$output"
+}
+
 # every_label_is <SKIP|PASS> <label>...: each label's one outcome line.
 every_label_is() {
   local outcome="$1" label

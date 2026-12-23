@@ -18,7 +18,9 @@
 # the same delta, the rest over the whole tree),
 # line-limit (the fitness lint's harness line-limit rules, against the merge
 # base; round mode measures from GAIA_VERIFY_LINE_LIMIT_BASE instead when it
-# names a commit, as the audit driver sets it to the head its audit started on),
+# names a commit, as the audit driver sets it to the pull request's base, and
+# excuses a file that also fails at GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD, the
+# head its audit started on),
 # the release-scrub leak check (a bare build-staging into an empty directory),
 # 01-files-present, 02-marker-strip. Push mode runs the last three only, per
 # pushed commit, then .gaia/scripts/push-knip.sh over the pushed commits, which

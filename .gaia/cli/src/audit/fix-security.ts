@@ -4,13 +4,17 @@
  * run, and a test still red after one code fix held out for the judge.
  */
 import path from 'node:path';
-import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {continueFixer} from './fix-fixer.js';
 import {runSecurityTest} from './fix-security-run.js';
 import {siblingLine} from './fix-security-sibling.js';
 import type {FixSession, SecurityBehavior} from './fix-session.js';
-import {readJson, restoreFromTree, workingTreeId} from './fix-session.js';
+import {
+  listTreeChanges,
+  readJson,
+  restoreFromTree,
+  workingTreeId,
+} from './fix-session.js';
 import {verifyWithRetry} from './fix-verify.js';
 import type {Writer} from './fix-writer.js';
 import {callWriter, continueWriter, restartWriter} from './fix-writer.js';
@@ -18,7 +22,7 @@ import {runBoundedAsync} from './gate.js';
 import {readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import {logEvent, timeStage} from './state.js';
-import {git, stringOrEmpty} from './step-helpers.js';
+import {stringOrEmpty} from './step-helpers.js';
 
 type WrittenTest = {
   behavior: string;
@@ -86,28 +90,17 @@ const checkWriterDelta = async (
 /** Puts back everything that changed since `snapshot`. */
 const revertDelta = (session: FixSession, snapshot: string): void => {
   const now = workingTreeId(session, 'revert');
-  // NUL-separated: git quotes a non-ASCII path in its line output, and a quoted
-  // path restores nothing.
-  const listed = git(
-    session.context,
-    ...gitZArgs('diff-tree', [
-      '-r',
-      '--name-only',
-      '--no-renames',
-      snapshot,
-      now,
-    ])
-  );
+  const listed = listTreeChanges(session.context, snapshot, now);
 
   // A failed listing would read as nothing to revert.
-  if (listed.exitCode !== 0) {
+  if ('error' in listed) {
     throw new FixAbandoned(
-      `revert: the listing failed: ${listed.stderr.trim().slice(-300)}`,
+      `revert: the listing failed: ${listed.error}`,
       'the edits to revert could not be listed'
     );
   }
 
-  for (const file of splitZStream(listed.stdout)) {
+  for (const file of listed.paths) {
     restoreFromTree(session, snapshot, file);
   }
 };
