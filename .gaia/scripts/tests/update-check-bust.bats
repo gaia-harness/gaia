@@ -46,7 +46,7 @@ EOF
   [ "$checked_at" -ge "$before_seconds" ]
   [ "$checked_at" -le $((before_seconds + 5)) ]
   local expected actual
-  expected="$(jq -S 'del(.outdatedCount, .checkedAt)' <<'EOF'
+  expected="$(jq -S 'del(.outdatedCount, .checkedAt, .updateHold)' <<'EOF'
 {
   "outdatedCount": 7,
   "checkedAt": 1000,
@@ -59,7 +59,7 @@ EOF
 }
 EOF
 )"
-  actual="$(jq -S 'del(.outdatedCount, .checkedAt)' "$CACHE")"
+  actual="$(jq -S 'del(.outdatedCount, .checkedAt, .updateHold)' "$CACHE")"
   [ "$actual" = "$expected" ]
 }
 
@@ -79,7 +79,7 @@ EOF
   [ "$checked_at" -ge "$before_seconds" ]
   [ "$checked_at" -le $((before_seconds + 5)) ]
   local expected actual
-  expected="$(jq -S 'del(.outdatedCount, .checkedAt, .gaiaCurrent, .gaiaLatest, .gaiaHasUpdate)' <<'EOF'
+  expected="$(jq -S 'del(.outdatedCount, .checkedAt, .gaiaCurrent, .gaiaLatest, .gaiaHasUpdate, .updateHold)' <<'EOF'
 {
   "outdatedCount": 7,
   "checkedAt": 1000,
@@ -92,8 +92,25 @@ EOF
 }
 EOF
 )"
-  actual="$(jq -S 'del(.outdatedCount, .checkedAt, .gaiaCurrent, .gaiaLatest, .gaiaHasUpdate)' "$CACHE")"
+  actual="$(jq -S 'del(.outdatedCount, .checkedAt, .gaiaCurrent, .gaiaLatest, .gaiaHasUpdate, .updateHold)' "$CACHE")"
   [ "$actual" = "$expected" ]
+}
+
+@test "deps and gaia record a hold with the time and the bases the cache was computed against" {
+  local mode
+  for mode in deps gaia; do
+    printf '{"dependencyBasis":"123 45","fitnessBasisVersion":"1.0.0"}' >"$CACHE"
+    if [ "$mode" = gaia ]; then
+      run bash "$BUST" --cache "$CACHE" --mode gaia --version 2.3.0
+    else
+      run bash "$BUST" --cache "$CACHE" --mode deps
+    fi
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.updateHold.dependencyBasis' "$CACHE")" = "123 45" ]
+    [ "$(jq -r '.updateHold.versionBasis' "$CACHE")" = "1.0.0" ]
+    [ "$(jq '.updateHold.at == .checkedAt' "$CACHE")" = "true" ]
+  done
+  [ "$(jq -r '.updateHold.version' "$CACHE")" = "2.3.0" ]
 }
 
 write_cache_with_claims() {

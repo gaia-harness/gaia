@@ -18,6 +18,13 @@
 # refresh landing between the two would stamp the old anchor. checkedAt is
 # integer Unix seconds.
 #
+# `deps` and `gaia` stamp checkedAt so a refresh does not restore the cleared
+# count while the update is only in a worktree or an open pull request, and
+# record updateHold for a refresh that check-updates.sh forces early. The values
+# the run did not recompute stay cached until the main checkout's lockfile or
+# .gaia/VERSION changes, or the TTL passes; check-updates.sh owns both rules and
+# the hold's limits.
+#
 # EVERY OTHER FIELD CARRIES ACROSS UNCHANGED, named above or not. The cache
 # holds observations nothing can reconstruct (cleanseMemoryBaseline, the
 # codify* fields), so a rewrite that dropped a field it did not know would
@@ -169,12 +176,19 @@ fi
 
 # The jq programs name jq variables ($now, $version, $drop), not shell ones.
 # shellcheck disable=SC2016
+# The bases are the ones the last refresh computed against, not the tree's now:
+# the second deps bust runs after the merge, and reading the tree then would
+# hold the count over the very update that changed it.
+# shellcheck disable=SC2016
+hold_program='.updateHold = {at: ($now | tonumber), dependencyBasis: (.dependencyBasis // ""), versionBasis: (.fitnessBasisVersion // ""),
+  version: (if $version != "" then $version else (.updateHold.version? // "") end)}'
+
 case "$MODE" in
   deps)
-    jq_program='if type == "object" then .outdatedCount = 0 | .checkedAt = ($now | tonumber) else error("not an object") end'
+    jq_program='if type == "object" then '"$hold_program"' | .outdatedCount = 0 | .checkedAt = ($now | tonumber) else error("not an object") end'
     ;;
   gaia)
-    jq_program='if type == "object" then .gaiaCurrent = $version | .gaiaLatest = $version | .gaiaHasUpdate = false | .outdatedCount = 0 | .checkedAt = ($now | tonumber) | (if $drop != "" and (.gaiaUpdateClaims | type) == "array" then .gaiaUpdateClaims |= map(select((.number | tostring) != $drop)) else . end) else error("not an object") end'
+    jq_program='if type == "object" then .gaiaCurrent = $version | .gaiaLatest = $version | .gaiaHasUpdate = false | .outdatedCount = 0 | .checkedAt = ($now | tonumber) | '"$hold_program"' | (if $drop != "" and (.gaiaUpdateClaims | type) == "array" then .gaiaUpdateClaims |= map(select((.number | tostring) != $drop)) else . end) else error("not an object") end'
     ;;
   pull)
     jq_program='def core: split("-")[0] | split(".") | map(tonumber? // 0);

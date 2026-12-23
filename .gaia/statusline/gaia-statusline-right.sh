@@ -417,7 +417,8 @@ gaia_statusline_right() {
             nudge_set 4 '01;32' '/gaia-cleanse' '/gaia-cleanse' '' '🔎'
           fi
         fi
-        # Fitness nudge: arms on the first true of a cached grade, a positive
+        # Fitness nudge: arms on the first true of a cached grade of B+ or below
+        # (A+, A and A- come from info findings alone), a positive
         # blended-file count, or a harness-commit count at or past the cached
         # threshold (15 when the cache holds none usable). Reads only the
         # fields the refresher cached.
@@ -425,7 +426,7 @@ gaia_statusline_right() {
         fitness_mid=""
         case "$fitness_grade" in
           # subset of .gaia/cli/src/fitness/types.ts#Grade
-          'A+'|A|A-|'B+'|B|B-|'C+'|C|C-|'D+'|D|D-|F)
+          'B+'|B|B-|'C+'|C|C-|'D+'|D|D-|F)
             fitness_large="/gaia-fitness (grade $fitness_grade)"
             fitness_mid="$fitness_grade"
             ;;

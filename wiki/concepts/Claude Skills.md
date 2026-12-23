@@ -31,7 +31,7 @@ The right side fits itself to the statusline row, which is the terminal width le
 | ⌛️   | none (a teammate's update in progress) | none          | `01;93` bright yellow    |
 | 📦   | `/update-deps`      | outdated plus security advisory count | `01;33` yellow      |
 | 🔎   | `/gaia-cleanse`     | none                             | `01;32` green            |
-| 💪   | `/gaia-fitness`     | a grade, blended file count, or harness commit count | `01;94` bright blue |
+| 💪   | `/gaia-fitness`     | a grade of B+ or below, blended file count, or harness commit count | `01;94` bright blue |
 | 🔨   | `/gaia-codify`      | candidate count (none when zero) | `01;35` magenta          |
 | 🐛   | `/gaia-debt`        | open issue count                 | `01;91` bright red       |
 | 🧹   | `/gaia-residue`     | aged residual count              | `01` default foreground  |
