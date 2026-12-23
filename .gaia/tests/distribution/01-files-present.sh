@@ -63,7 +63,7 @@ for sentinel in .gaia/VERSION .gaia/manifest.json; do
 done
 
 # The project's own files ship, so a new project starts with them, but an update
-# from this release lists neither: both halves of the merge walk read this set.
+# from this release lists neither: this set holds every path the merge walk visits.
 EXPECTED_PATHS="$(bash "$STAGING/.gaia/scripts/update-gaia-report.sh" expected-paths --baseline-dir "$STAGING" --latest-dir "$STAGING")"
 [ -n "$EXPECTED_PATHS" ] || { fail "the update's expected path set is empty"; exit 1; }
 for project_file in pnpm-lock.yaml wiki/.state.json; do

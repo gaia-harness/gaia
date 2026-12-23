@@ -130,7 +130,7 @@ provisioned_worktree() {
   grep -qF -- "bash .claude/hooks/provision-worktree.sh $tree" "$BATS_TEST_TMPDIR/stderr"
 }
 
-@test "a tree with no router config exits 5 naming the missing config, with and without jq" {
+@test "a tree with no router config and no port plugin exits 5 naming what is missing, with and without jq" {
   bare="$BATS_TEST_TMPDIR/bare-tree"
   mkdir -p "$bare/apps/web"
   git init -q -b main "$bare"
