@@ -255,12 +255,39 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
         'in a direction',
         finding({direction: 'Correct the Fixer prompt', file: PARK_STAGES}),
       ],
+      [
+        'across a line break, in a direction',
+        finding({direction: 'Correct the fixer\nprompt', file: PARK_STAGES}),
+      ],
     ])('is in budget when named %s', async (_where, target) => {
       await expectCommitted(target, FIXER, world());
     });
 
     test.each([
+      ['wiki/dependencies/Zod.md', 'the Zod dependency'],
+      ['src/classes/parser.ts', 'the parser class'],
+    ])('%s is in budget as "%s"', async (file, words) => {
+      await expectCommitted(
+        citing(`Fix: correct ${words}.`),
+        file,
+        world({[file]: ''})
+      );
+    });
+
+    test.each([
       ['words outside the fix text', 'the fixer prompt is wrong', FIXER, {}],
+      [
+        'words before the last `Fix:` sentence',
+        '`{runFix: fake}` skips what the fixer prompt describes. Fix: call it.',
+        FIXER,
+        {},
+      ],
+      [
+        'two words a spaced dash parts',
+        'Fix: change the fixer - prompt text stays as it is',
+        FIXER,
+        {},
+      ],
       [
         'a name two tracked files fit',
         'Fix: correct the fixer prompt',
@@ -272,6 +299,12 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
         'Fix: correct the PR review prompt',
         REVIEW,
         {'.gaia/audit/prompts/pr-review.md': ''},
+      ],
+      [
+        "a longer file's name that starts with the words",
+        'Fix: correct the fixer prompt loader',
+        FIXER,
+        {'tools/fixer-prompt-loader.ts': ''},
       ],
       [
         "another file's whole name",

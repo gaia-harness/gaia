@@ -33846,43 +33846,248 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
 
 // src/audit/worded-name.ts
 import path39 from "node:path";
-var FIX_MARK = "Fix:";
-var afterFixMark = (text) => {
-  const at = text.indexOf(FIX_MARK);
-  return at === -1 ? "" : text.slice(at + FIX_MARK.length);
+
+// src/residue/left-row.ts
+var FOLDED_DETAIL_CLOSE = "</details>";
+var ROW_FOLD_OPEN = "<details><summary>Impact and suggested fix</summary>";
+var DRIVER_PROSE_PREFIX = "prose on a driver hunk";
+var SEVERITY_DOTS = {
+  Critical: "\u{1F6A8}",
+  Major: "\u{1F534}",
+  Minor: "\u{1F535}"
 };
+var oneLine2 = (text) => defuseMarkup(text.replaceAll(/\s+/g, " ")).trim();
+var LOOK_FIELD_LABELS = ["Impact", "Suggested fix"];
+var LOOK_FIELD_SPLIT = new RegExp(
+  String.raw`\*\*(${LOOK_FIELD_LABELS.join("|")}):\*\*`
+);
+var rowText = (text) => oneLine2(text).replaceAll(new RegExp(LOOK_FIELD_SPLIT, "g"), "**$1**:");
+var DRIVER_PROSE_QUOTE = new RegExp(
+  String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
+);
+var QUOTED_SPAN = /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
+var leadOf = (problem) => problem.slice(
+  0,
+  firstSentence(
+    // The quote marks stay: one opens a sentence.
+    problem.replace(DRIVER_PROSE_QUOTE, (quoted2) => "_".repeat(quoted2.length)).replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', "_")).replaceAll(/(?<=(['/]))"(?=\1)/g, "_").replaceAll(
+      QUOTED_SPAN,
+      (span, quoted2) => new RegExp("\\p{N}$", "u").test(quoted2) && /[.!?]\s/.test(quoted2) ? span : `"${"_".repeat(quoted2.length)}"`
+    )
+  ).length
+);
+var NOT_GIVEN_BY_REVIEW = "not given by the review";
+var NO_LINE = "No line to link to.";
+var FILE_WITHOUT_LINE = ` \xB7 ${NO_LINE}`;
+var FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
+var BARE_FIX = /\sFix:\s+/g;
+var splitFix = (summary) => {
+  const flat = summary.replaceAll(/\s+/g, " ").trim();
+  const last = [...flat.matchAll(FIX_SENTENCE)].pop() ?? [...flat.matchAll(BARE_FIX)].pop();
+  if (last === void 0) return { fix: void 0, problem: flat };
+  return {
+    fix: flat.slice(last.index + last[0].length).trim() || void 0,
+    // A summary that is only a `Fix:` sentence still owes the row a sentence.
+    problem: flat.slice(0, last.index).trim() || flat
+  };
+};
+var severityOf = (severity) => severity === "Critical" || severity === "Major" ? severity : "Minor";
+var CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
+var linkText = (text) => text.replaceAll(
+  new RegExp(String.raw`${CODE_SPAN}|[[\\\]\x60]`, "g"),
+  (part2, fence2) => fence2 === void 0 ? `\\${part2}` : part2
+);
+var LINK_TEXT_PART = new RegExp(
+  String.raw`${CODE_SPAN}|\\([[\\\]\x60])|\]\(`,
+  "g"
+);
+var encodedPath = (file2) => file2.split("/").map(
+  (segment) => encodeURIComponent(segment).replaceAll("(", "%28").replaceAll(")", "%29")
+).join("/");
+var MARKDOWN_FILE = /\.(?:markdown|md|mdx)$/i;
+var isUntracked = (file2) => file2 === PR_BODY_FILE || /^(?:\/|\.notebook\/|\.gaia\/local\/)/.test(file2);
+var lineLink = (links, { file: file2, lines: [line], raisedAt }) => {
+  if (links === void 0 || file2 === "" || file2 === "-" || isUntracked(file2) || line === void 0 || line < 1) {
+    return void 0;
+  }
+  const linked = links.linkedFile(file2, raisedAt);
+  return linked === void 0 ? void 0 : `${links.repositoryUrl}/blob/${links.head}/${encodedPath(linked)}${MARKDOWN_FILE.test(linked) ? "?plain=1" : ""}#L${line}`;
+};
+var rowSeverity = (severity) => {
+  const word = severityOf(severity);
+  return `${SEVERITY_DOTS[word]} **${word}**`;
+};
+var hasLine = (row) => row.file !== "" && row.file !== "-" && (row.lines[0] ?? 0) > 0;
+var leftRowLines = (given, links) => {
+  const row = { ...given, lines: given.lines.filter((line) => line > 0) };
+  const { fix, problem } = splitFix(row.summary);
+  const lead = leadOf(problem);
+  const title = rowText(lead === "" ? problem : asSentenceEnd(lead));
+  const impact = rowText(row.impact ?? "") || rowText(problem.slice(lead.length)) || NOT_GIVEN_BY_REVIEW;
+  const severity = severityOf(row.severity);
+  const link = lineLink(links, row);
+  const labels = [
+    row.number === void 0 ? "" : `Finding ${row.number}`,
+    row.label ?? "",
+    row.tag ?? "",
+    row.note === void 0 ? "" : rowText(row.note),
+    // Last, since it may hold the separator and is read to the line's end.
+    row.question === void 0 ? "" : `Unsettled: ${asSentenceEnd(rowText(row.question))}`
+  ].filter((label) => label !== "");
+  const key = row.key === void 0 ? "" : ` <!-- gaia-debt-key: v1 ${row.key} -->`;
+  const hasFile = row.file !== "" && row.file !== "-";
+  const location2 = hasLine(row) ? codeSpan(oneLine2(`${row.file}:${row.lines.join(", ")}`)) : hasFile ? `${codeSpan(oneLine2(row.file))}${FILE_WITHOUT_LINE}` : NO_LINE;
+  const detail = [
+    `  **Impact:** ${impact}`,
+    "",
+    `  **Suggested fix:** ${fix === void 0 ? NOT_GIVEN_BY_REVIEW : rowText(fix)}`,
+    "",
+    `  ${location2}`
+  ];
+  const shownTitle = link === void 0 ? linkText(title) : `[${linkText(title)}](${link})`;
+  const labelLine = labels.length === 0 ? "" : `<br>${labels.join(" \xB7 ")}`;
+  const head = `- ${rowSeverity(severity)} \xB7 ${shownTitle}${labelLine}${key}`;
+  return severity === "Minor" ? [
+    head,
+    `  ${ROW_FOLD_OPEN}`,
+    "",
+    ...detail,
+    "",
+    `  ${FOLDED_DETAIL_CLOSE}`
+  ] : [head, "", ...detail, ""];
+};
+var withoutLocation2 = (field2) => {
+  const trimmed = field2.trim();
+  const isFileWithoutLine = trimmed.endsWith(FILE_WITHOUT_LINE);
+  if (!isFileWithoutLine && trimmed.endsWith(NO_LINE)) {
+    return trimmed.slice(0, -NO_LINE.length).trim();
+  }
+  const text = isFileWithoutLine ? trimmed.slice(0, -FILE_WITHOUT_LINE.length).trim() : trimmed;
+  if (!text.endsWith("`")) return text;
+  let fenceLength = 0;
+  while (text.at(-1 - fenceLength) === "`") fenceLength += 1;
+  const fence2 = "`".repeat(fenceLength);
+  const open2 = text.lastIndexOf(fence2, text.length - fence2.length - 1);
+  return open2 === -1 ? text : text.slice(0, open2).trim();
+};
+var withoutEscapes = (text) => text.replaceAll(
+  LINK_TEXT_PART,
+  (part2, _fence, escaped) => escaped ?? part2
+);
+var lookTitle = (rest) => {
+  const end = [rest.indexOf("<br>"), rest.indexOf("**Impact:**")].filter((index) => index !== -1).reduce((first, index) => Math.min(first, index), rest.length);
+  const close = rest.startsWith("[") ? [...rest.slice(0, end).matchAll(LINK_TEXT_PART)].find(
+    ({ 0: part2, index }) => part2 === "](" && /^https?:/.test(rest.slice(index + part2.length))
+  ) : void 0;
+  if (close === void 0) {
+    return {
+      after: rest.slice(end),
+      title: withoutEscapes(rest.slice(0, end)).trim()
+    };
+  }
+  const linkEnd = rest.indexOf(")", close.index);
+  return {
+    after: linkEnd === -1 ? "" : rest.slice(linkEnd + 1),
+    title: withoutEscapes(rest.slice(1, close.index))
+  };
+};
+var lookRowFailureMode = (flat) => {
+  const opening = Object.entries(SEVERITY_DOTS).map(([word, dot]) => `${dot} **${word}** \xB7 `).find((prefix) => flat.startsWith(prefix));
+  if (opening === void 0) return void 0;
+  const { after, title } = lookTitle(
+    flat.slice(opening.length).replace(ROW_FOLD_OPEN, " ").replace(FOLDED_DETAIL_CLOSE, " ").trim()
+  );
+  const [labels = "", ...parts] = after.split(LOOK_FIELD_SPLIT);
+  const question = /(?:<br>| · )(Unsettled: .*)$/.exec(labels.trim())?.[1];
+  const fields = LOOK_FIELD_LABELS.flatMap((label) => {
+    const index = parts.indexOf(label);
+    const value = index === -1 ? void 0 : parts[index + 1];
+    if (value === void 0) return [];
+    const text = index + 2 === parts.length ? withoutLocation2(value) : value.trim();
+    return [asSentenceEnd(`${label}: ${text}`)];
+  });
+  return [
+    asSentenceEnd(title),
+    ...question === void 0 ? [] : [asSentenceEnd(question)],
+    ...fields
+  ].join(" ");
+};
+
+// src/scaffold/service-names.ts
+var toPascal = (kebab) => kebab.split("-").flatMap(
+  (part2) => part2.length > 0 ? [part2.charAt(0).toUpperCase() + part2.slice(1)] : []
+).join("");
+var toCamel = (kebab) => {
+  const pascal = toPascal(kebab);
+  return pascal.charAt(0).toLowerCase() + pascal.slice(1);
+};
+var toUpperConst = (kebab) => kebab.toUpperCase().replaceAll("-", "_");
+var singularize = (kebab) => {
+  if (kebab.endsWith("ies") && kebab.length > 3) {
+    return `${kebab.slice(0, -3)}y`;
+  }
+  if (kebab.endsWith("sses")) {
+    return kebab.slice(0, -2);
+  }
+  if (kebab.endsWith("xes") || kebab.endsWith("ches") || kebab.endsWith("shes")) {
+    return kebab.slice(0, -2);
+  }
+  if (kebab.endsWith("s") && !kebab.endsWith("ss")) {
+    return kebab.slice(0, -1);
+  }
+  return kebab;
+};
+var deriveNames = (name) => {
+  const singularKebab = singularize(name);
+  return {
+    name,
+    NAME_UPPER: toUpperConst(name),
+    Plural: toPascal(name),
+    plural: toCamel(name),
+    Singular: toPascal(singularKebab),
+    singular: toCamel(singularKebab)
+  };
+};
+
+// src/audit/worded-name.ts
 var fixTexts = ({
   direction = "",
   failureScenario,
   summary
 }) => [
-  afterFixMark(summary),
-  afterFixMark(failureScenario),
+  splitFix(summary).fix ?? "",
+  splitFix(failureScenario).fix ?? "",
   direction
 ];
 var nameWords = (file2) => path39.posix.parse(file2).name.toLowerCase().split(/[\s._-]+/).filter((word) => word !== "");
 var phraseWords = (file2) => {
-  const kind = /^(.*[a-z])s$/.exec(
-    path39.posix.basename(path39.posix.dirname(file2)).toLowerCase()
-  )?.[1];
+  const folder = path39.posix.basename(path39.posix.dirname(file2)).toLowerCase();
+  const kind = singularize(folder);
   const words2 = nameWords(file2);
-  return kind === void 0 || words2.length === 0 ? void 0 : [...words2, kind];
+  return kind === folder || words2.length === 0 ? void 0 : [...words2, kind];
 };
-var WORD_GAP = String.raw`[\s\x60'"*_-]+`;
-var phrasePattern = (words2) => String.raw`(?<![\w./-])${words2.map(escapeRegExp).join(WORD_GAP)}`;
-var endsWith = (words2, tail) => tail.every((word, index) => words2.at(index - tail.length) === word);
-var isNamedInWords = (finding, file2, listTracked) => {
+var WORD_GAP = String.raw`[\x60'"*_]*[\s_-][\x60'"*_]*`;
+var usesOf = (text, words2) => [
+  ...text.matchAll(
+    new RegExp(
+      String.raw`(?<![\w./-])${words2.map(escapeRegExp).join(WORD_GAP)}(?![\w-])`,
+      "gi"
+    )
+  )
+].map(({ 0: { length }, index }) => ({ end: index + length, start: index }));
+var holds = (words2, run84) => ` ${words2.join(" ")} `.includes(` ${run84.join(" ")} `);
+var isNamedInWords = (finding, file2, listFiles2) => {
   const words2 = phraseWords(file2);
   if (words2 === void 0) return false;
-  const phrase = new RegExp(String.raw`${phrasePattern(words2)}(?![\w-])`, "gi");
-  const uses = fixTexts(finding).flatMap(
-    (text) => [...text.matchAll(phrase)].map(
-      (match) => text.slice(0, match.index + match[0].length)
-    )
-  );
-  if (uses.length === 0) return false;
-  const rivals = [...listTracked()].filter((other) => other !== file2).flatMap((other) => [nameWords(other), phraseWords(other) ?? []]).filter((other) => endsWith(other, words2)).map((other) => new RegExp(`${phrasePattern(other)}$`, "i"));
-  return uses.some((use) => !rivals.some((rival) => rival.test(use)));
+  const named = fixTexts(finding).map((text) => ({ text, uses: usesOf(text, words2) })).filter(({ uses }) => uses.length > 0);
+  if (named.length === 0) return false;
+  const rivals = listFiles2().filter((other) => other !== file2).flatMap((other) => [nameWords(other), phraseWords(other) ?? []]).filter((other) => holds(other, words2));
+  return named.some(({ text, uses }) => {
+    const taken = rivals.flatMap((rival) => usesOf(text, rival));
+    return uses.some(
+      ({ end, start }) => !taken.some((other) => other.start <= start && other.end >= end)
+    );
+  });
 };
 
 // src/audit/fix-attribution.ts
@@ -33913,7 +34118,7 @@ var listedOrAbandon = (listed, reason) => {
 };
 var budgetReads = (context) => {
   let changed2;
-  let tracked2;
+  let headFiles;
   const named = /* @__PURE__ */ new Map();
   const texts = /* @__PURE__ */ new Map();
   return {
@@ -33934,16 +34139,13 @@ var budgetReads = (context) => {
       named.set(cited, files);
       return files;
     },
+    headFiles: () => {
+      headFiles ??= listHead(context);
+      return headFiles;
+    },
     headText: (file2) => {
       if (!texts.has(file2)) texts.set(file2, readHead(context, file2));
       return texts.get(file2);
-    },
-    tracked: () => {
-      tracked2 ??= listedOrAbandon(
-        trackedFiles(context),
-        "git could not list the files a finding may name"
-      );
-      return tracked2;
     }
   };
 };
@@ -33962,7 +34164,7 @@ var isInBudget = (context, finding, {
   if (file2 === MANIFEST || generated.includes(file2)) return false;
   if (anchors.includes(file2)) return true;
   if (reads.changed().has(file2)) return true;
-  if (isNamedInWords(finding, file2, reads.tracked)) return true;
+  if (isNamedInWords(finding, file2, reads.headFiles)) return true;
   const own2 = finding.trackedFile ?? finding.file;
   if (own2 !== "") {
     const ownText = reads.headText(own2);
@@ -34610,7 +34812,7 @@ var wholeLinePattern = (line) => {
     String.raw`^[[:space:]]*((>|//|#+|\*)[[:space:]]*)*(([-*+]|[0-9]+[.)])[[:space:]]+)?${literal2}[[:space:]]*$`
   ];
 };
-var filesHolding = (context, line, { holds, patterns }) => {
+var filesHolding = (context, line, { holds: holds2, patterns }) => {
   const found = git(
     context,
     ...gitZArgs("grep", ["--no-color", "-l", "-I", ...patterns, "HEAD"])
@@ -34622,7 +34824,7 @@ var filesHolding = (context, line, { holds, patterns }) => {
       "the approved wording check could not run"
     );
   }
-  return splitZStream(found.stdout).map((entry) => entry.replace(/^HEAD:/, "")).filter((file2) => holds(showAt(context, "HEAD", file2) ?? "", line));
+  return splitZStream(found.stdout).map((entry) => entry.replace(/^HEAD:/, "")).filter((file2) => holds2(showAt(context, "HEAD", file2) ?? "", line));
 };
 var recordUnchecked = (context, line, where) => {
   const summary = `approved wording found in ${where}, so no fix is checked against it: "${line}"`;
@@ -34640,10 +34842,10 @@ var approvedWordingCheck = (context) => {
   const text = context.approvedFile === void 0 || context.approvedFile === "" ? void 0 : context.effects.readFile(context.approvedFile);
   if (text === void 0) return void 0;
   const lostFrom = /* @__PURE__ */ new Set();
-  const isLost = (line, holds, holders) => {
+  const isLost = (line, holds2, holders) => {
     if (holders.length === 0) recordUnchecked(context, line, "no file");
     const lost = holders.filter(
-      (file2) => !holds(
+      (file2) => !holds2(
         context.effects.readFile(path42.join(context.root, file2)) ?? "",
         line
       )
@@ -37130,174 +37332,6 @@ var runPrReview = async (context) => {
 
 // src/audit/prose-check.ts
 import path58 from "node:path";
-
-// src/residue/left-row.ts
-var FOLDED_DETAIL_CLOSE = "</details>";
-var ROW_FOLD_OPEN = "<details><summary>Impact and suggested fix</summary>";
-var DRIVER_PROSE_PREFIX = "prose on a driver hunk";
-var SEVERITY_DOTS = {
-  Critical: "\u{1F6A8}",
-  Major: "\u{1F534}",
-  Minor: "\u{1F535}"
-};
-var oneLine2 = (text) => defuseMarkup(text.replaceAll(/\s+/g, " ")).trim();
-var LOOK_FIELD_LABELS = ["Impact", "Suggested fix"];
-var LOOK_FIELD_SPLIT = new RegExp(
-  String.raw`\*\*(${LOOK_FIELD_LABELS.join("|")}):\*\*`
-);
-var rowText = (text) => oneLine2(text).replaceAll(new RegExp(LOOK_FIELD_SPLIT, "g"), "**$1**:");
-var DRIVER_PROSE_QUOTE = new RegExp(
-  String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
-);
-var QUOTED_SPAN = /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
-var leadOf = (problem) => problem.slice(
-  0,
-  firstSentence(
-    // The quote marks stay: one opens a sentence.
-    problem.replace(DRIVER_PROSE_QUOTE, (quoted2) => "_".repeat(quoted2.length)).replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', "_")).replaceAll(/(?<=(['/]))"(?=\1)/g, "_").replaceAll(
-      QUOTED_SPAN,
-      (span, quoted2) => new RegExp("\\p{N}$", "u").test(quoted2) && /[.!?]\s/.test(quoted2) ? span : `"${"_".repeat(quoted2.length)}"`
-    )
-  ).length
-);
-var NOT_GIVEN_BY_REVIEW = "not given by the review";
-var NO_LINE = "No line to link to.";
-var FILE_WITHOUT_LINE = ` \xB7 ${NO_LINE}`;
-var FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
-var BARE_FIX = /\sFix:\s+/g;
-var splitFix = (summary) => {
-  const flat = summary.replaceAll(/\s+/g, " ").trim();
-  const last = [...flat.matchAll(FIX_SENTENCE)].pop() ?? [...flat.matchAll(BARE_FIX)].pop();
-  if (last === void 0) return { fix: void 0, problem: flat };
-  return {
-    fix: flat.slice(last.index + last[0].length).trim() || void 0,
-    // A summary that is only a `Fix:` sentence still owes the row a sentence.
-    problem: flat.slice(0, last.index).trim() || flat
-  };
-};
-var severityOf = (severity) => severity === "Critical" || severity === "Major" ? severity : "Minor";
-var CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
-var linkText = (text) => text.replaceAll(
-  new RegExp(String.raw`${CODE_SPAN}|[[\\\]\x60]`, "g"),
-  (part2, fence2) => fence2 === void 0 ? `\\${part2}` : part2
-);
-var LINK_TEXT_PART = new RegExp(
-  String.raw`${CODE_SPAN}|\\([[\\\]\x60])|\]\(`,
-  "g"
-);
-var encodedPath = (file2) => file2.split("/").map(
-  (segment) => encodeURIComponent(segment).replaceAll("(", "%28").replaceAll(")", "%29")
-).join("/");
-var MARKDOWN_FILE = /\.(?:markdown|md|mdx)$/i;
-var isUntracked = (file2) => file2 === PR_BODY_FILE || /^(?:\/|\.notebook\/|\.gaia\/local\/)/.test(file2);
-var lineLink = (links, { file: file2, lines: [line], raisedAt }) => {
-  if (links === void 0 || file2 === "" || file2 === "-" || isUntracked(file2) || line === void 0 || line < 1) {
-    return void 0;
-  }
-  const linked = links.linkedFile(file2, raisedAt);
-  return linked === void 0 ? void 0 : `${links.repositoryUrl}/blob/${links.head}/${encodedPath(linked)}${MARKDOWN_FILE.test(linked) ? "?plain=1" : ""}#L${line}`;
-};
-var rowSeverity = (severity) => {
-  const word = severityOf(severity);
-  return `${SEVERITY_DOTS[word]} **${word}**`;
-};
-var hasLine = (row) => row.file !== "" && row.file !== "-" && (row.lines[0] ?? 0) > 0;
-var leftRowLines = (given, links) => {
-  const row = { ...given, lines: given.lines.filter((line) => line > 0) };
-  const { fix, problem } = splitFix(row.summary);
-  const lead = leadOf(problem);
-  const title = rowText(lead === "" ? problem : asSentenceEnd(lead));
-  const impact = rowText(row.impact ?? "") || rowText(problem.slice(lead.length)) || NOT_GIVEN_BY_REVIEW;
-  const severity = severityOf(row.severity);
-  const link = lineLink(links, row);
-  const labels = [
-    row.number === void 0 ? "" : `Finding ${row.number}`,
-    row.label ?? "",
-    row.tag ?? "",
-    row.note === void 0 ? "" : rowText(row.note),
-    // Last, since it may hold the separator and is read to the line's end.
-    row.question === void 0 ? "" : `Unsettled: ${asSentenceEnd(rowText(row.question))}`
-  ].filter((label) => label !== "");
-  const key = row.key === void 0 ? "" : ` <!-- gaia-debt-key: v1 ${row.key} -->`;
-  const hasFile = row.file !== "" && row.file !== "-";
-  const location2 = hasLine(row) ? codeSpan(oneLine2(`${row.file}:${row.lines.join(", ")}`)) : hasFile ? `${codeSpan(oneLine2(row.file))}${FILE_WITHOUT_LINE}` : NO_LINE;
-  const detail = [
-    `  **Impact:** ${impact}`,
-    "",
-    `  **Suggested fix:** ${fix === void 0 ? NOT_GIVEN_BY_REVIEW : rowText(fix)}`,
-    "",
-    `  ${location2}`
-  ];
-  const shownTitle = link === void 0 ? linkText(title) : `[${linkText(title)}](${link})`;
-  const labelLine = labels.length === 0 ? "" : `<br>${labels.join(" \xB7 ")}`;
-  const head = `- ${rowSeverity(severity)} \xB7 ${shownTitle}${labelLine}${key}`;
-  return severity === "Minor" ? [
-    head,
-    `  ${ROW_FOLD_OPEN}`,
-    "",
-    ...detail,
-    "",
-    `  ${FOLDED_DETAIL_CLOSE}`
-  ] : [head, "", ...detail, ""];
-};
-var withoutLocation2 = (field2) => {
-  const trimmed = field2.trim();
-  const isFileWithoutLine = trimmed.endsWith(FILE_WITHOUT_LINE);
-  if (!isFileWithoutLine && trimmed.endsWith(NO_LINE)) {
-    return trimmed.slice(0, -NO_LINE.length).trim();
-  }
-  const text = isFileWithoutLine ? trimmed.slice(0, -FILE_WITHOUT_LINE.length).trim() : trimmed;
-  if (!text.endsWith("`")) return text;
-  let fenceLength = 0;
-  while (text.at(-1 - fenceLength) === "`") fenceLength += 1;
-  const fence2 = "`".repeat(fenceLength);
-  const open2 = text.lastIndexOf(fence2, text.length - fence2.length - 1);
-  return open2 === -1 ? text : text.slice(0, open2).trim();
-};
-var withoutEscapes = (text) => text.replaceAll(
-  LINK_TEXT_PART,
-  (part2, _fence, escaped) => escaped ?? part2
-);
-var lookTitle = (rest) => {
-  const end = [rest.indexOf("<br>"), rest.indexOf("**Impact:**")].filter((index) => index !== -1).reduce((first, index) => Math.min(first, index), rest.length);
-  const close = rest.startsWith("[") ? [...rest.slice(0, end).matchAll(LINK_TEXT_PART)].find(
-    ({ 0: part2, index }) => part2 === "](" && /^https?:/.test(rest.slice(index + part2.length))
-  ) : void 0;
-  if (close === void 0) {
-    return {
-      after: rest.slice(end),
-      title: withoutEscapes(rest.slice(0, end)).trim()
-    };
-  }
-  const linkEnd = rest.indexOf(")", close.index);
-  return {
-    after: linkEnd === -1 ? "" : rest.slice(linkEnd + 1),
-    title: withoutEscapes(rest.slice(1, close.index))
-  };
-};
-var lookRowFailureMode = (flat) => {
-  const opening = Object.entries(SEVERITY_DOTS).map(([word, dot]) => `${dot} **${word}** \xB7 `).find((prefix) => flat.startsWith(prefix));
-  if (opening === void 0) return void 0;
-  const { after, title } = lookTitle(
-    flat.slice(opening.length).replace(ROW_FOLD_OPEN, " ").replace(FOLDED_DETAIL_CLOSE, " ").trim()
-  );
-  const [labels = "", ...parts] = after.split(LOOK_FIELD_SPLIT);
-  const question = /(?:<br>| · )(Unsettled: .*)$/.exec(labels.trim())?.[1];
-  const fields = LOOK_FIELD_LABELS.flatMap((label) => {
-    const index = parts.indexOf(label);
-    const value = index === -1 ? void 0 : parts[index + 1];
-    if (value === void 0) return [];
-    const text = index + 2 === parts.length ? withoutLocation2(value) : value.trim();
-    return [asSentenceEnd(`${label}: ${text}`)];
-  });
-  return [
-    asSentenceEnd(title),
-    ...question === void 0 ? [] : [asSentenceEnd(question)],
-    ...fields
-  ].join(" ");
-};
-
-// src/audit/prose-check.ts
 var proseOutputSchema = external_exports.object({
   findings: external_exports.array(
     external_exports.object({
@@ -48671,42 +48705,6 @@ var resolveLayer = (packageDir, requested) => {
   const found = candidates.length === 0 ? "none" : candidates.join(", ");
   return {
     error: `cannot pick the domain-layer folder under app/services/ (found: ${found}); pass --layer <folder>`
-  };
-};
-
-// src/scaffold/service-names.ts
-var toPascal = (kebab) => kebab.split("-").flatMap(
-  (part2) => part2.length > 0 ? [part2.charAt(0).toUpperCase() + part2.slice(1)] : []
-).join("");
-var toCamel = (kebab) => {
-  const pascal = toPascal(kebab);
-  return pascal.charAt(0).toLowerCase() + pascal.slice(1);
-};
-var toUpperConst = (kebab) => kebab.toUpperCase().replaceAll("-", "_");
-var singularize = (kebab) => {
-  if (kebab.endsWith("ies") && kebab.length > 3) {
-    return `${kebab.slice(0, -3)}y`;
-  }
-  if (kebab.endsWith("sses")) {
-    return kebab.slice(0, -2);
-  }
-  if (kebab.endsWith("xes") || kebab.endsWith("ches") || kebab.endsWith("shes")) {
-    return kebab.slice(0, -2);
-  }
-  if (kebab.endsWith("s") && !kebab.endsWith("ss")) {
-    return kebab.slice(0, -1);
-  }
-  return kebab;
-};
-var deriveNames = (name) => {
-  const singularKebab = singularize(name);
-  return {
-    name,
-    NAME_UPPER: toUpperConst(name),
-    Plural: toPascal(name),
-    plural: toCamel(name),
-    Singular: toPascal(singularKebab),
-    singular: toCamel(singularKebab)
   };
 };
 
@@ -60922,8 +60920,8 @@ var findHighestUnderCeiling = (versions, ceiling) => {
   }
   return best?.raw;
 };
-var applyHoldCap = (params, holds, getVersions) => {
-  const ceiling = holds.get(params.name);
+var applyHoldCap = (params, holds2, getVersions) => {
+  const ceiling = holds2.get(params.name);
   if (ceiling === void 0) return { kind: "pass" };
   if (matchesCeilingPrefix(params.latest, ceiling)) return { kind: "pass" };
   const capped = findHighestUnderCeiling(getVersions(params.name), ceiling);
@@ -60987,13 +60985,13 @@ var createVersionFetcher = (cwd, pnpmRunner) => {
   };
 };
 var adjustOutdatedEntry = (entry, context) => {
-  const { cooldown, getVersions, holds, pkg } = context;
+  const { cooldown, getVersions, holds: holds2, pkg } = context;
   const eslintDecision = applyEslintCap(entry, getVersions);
   if (eslintDecision.kind === "drop") return { kind: "dropped" };
   const eslintLatest = eslintDecision.kind === "rewrite" ? eslintDecision.latest : entry.latest;
   const holdDecision = applyHoldCap(
     { current: entry.current, latest: eslintLatest, name: entry.name },
-    holds,
+    holds2,
     getVersions
   );
   if (holdDecision.kind === "drop") {
@@ -61046,7 +61044,7 @@ var adjustOutdatedEntry = (entry, context) => {
 
 // src/update-deps/run-compute-waves.ts
 var expandGroupSibling = (siblingName, group, context) => {
-  const { cooldown, getVersions, holds, pkg, pnpmRunner } = context;
+  const { cooldown, getVersions, holds: holds2, pkg, pnpmRunner } = context;
   const spec = lookupSpec(pkg, siblingName);
   const current = readInstalledVersion(cooldown.cwd, siblingName) ?? (spec === void 0 ? "" : stripRange(spec));
   const latest = fetchLatestVersion(siblingName, cooldown.cwd, pnpmRunner);
@@ -61063,7 +61061,7 @@ var expandGroupSibling = (siblingName, group, context) => {
   }
   const holdDecision = applyHoldCap(
     { current, latest, name: siblingName },
-    holds,
+    holds2,
     getVersions
   );
   if (holdDecision.kind === "drop") {
@@ -61206,8 +61204,8 @@ var mergeManifests = (rootPackage, pkg) => ({
 });
 var buildWorkspaceWaves = (args) => {
   const { entries, expandContext, workspace } = args;
-  const { cooldown, getVersions, holds, pkg } = expandContext;
-  const adjustContext = { cooldown, getVersions, holds, pkg };
+  const { cooldown, getVersions, holds: holds2, pkg } = expandContext;
+  const adjustContext = { cooldown, getVersions, holds: holds2, pkg };
   const adjusted = [];
   const skipped2 = [];
   for (const entry of entries) {
@@ -61261,13 +61259,13 @@ var computeUpdates = (options) => {
     pnpmRunner,
     repoRoot
   });
-  const holds = readUpdateDepsHolds(rootPackage);
+  const holds2 = readUpdateDepsHolds(rootPackage);
   const appWaves = buildWorkspaceWaves({
     entries: raw,
     expandContext: {
       cooldown,
       getVersions: createVersionFetcher(packageDir, pnpmRunner),
-      holds,
+      holds: holds2,
       pkg,
       pnpmRunner
     },
@@ -61284,7 +61282,7 @@ var computeUpdates = (options) => {
       expandContext: {
         cooldown: { ...cooldown, cwd: memberDirectory },
         getVersions: createVersionFetcher(memberDirectory, pnpmRunner),
-        holds,
+        holds: holds2,
         pkg: readPackageJson(memberDirectory),
         pnpmRunner
       },

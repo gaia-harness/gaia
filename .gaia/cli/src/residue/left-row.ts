@@ -131,13 +131,14 @@ const FILE_WITHOUT_LINE = ` · ${NO_LINE}`;
 // A review ends its summary with a `Fix:` sentence. One that follows a sentence
 // end or a closing mark opens it; the last of those wins, since the text before
 // it may quote an earlier fix. With none, the last bare `Fix:` is taken, which
-// cuts a summary that only mentions one in mid-sentence: nothing is lost, but
-// the rest of the sentence shows as the fix.
+// cuts a summary that only mentions one in mid-sentence: a row loses nothing,
+// but the rest of the sentence shows as the fix, and a file it names in words
+// enters the fix budget (`worded-name.ts`).
 const FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
 const BARE_FIX = /\sFix:\s+/g;
 
 /** `summary` on one line, split at its trailing `Fix:` sentence. */
-const splitFix = (
+export const splitFix = (
   summary: string
 ): {fix: string | undefined; problem: string} => {
   const flat = summary.replaceAll(/\s+/g, ' ').trim();
