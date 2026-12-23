@@ -633,7 +633,7 @@
       "writer": "code",
       "retention": {
         "class": "owned",
-        "owner": "the kept-worktree reminder (kept-worktrees.sh remind), which drops the line of a tree git no longer lists as a live worktree, or that has left a branch that is now deleted"
+        "owner": "the kept-worktree reminder (kept-worktrees.sh remind), which drops the line of a tree git no longer lists as a live worktree, or of a tree with another branch checked out when the branch the line names does not exist"
       }
     },
     {

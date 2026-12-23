@@ -127,16 +127,19 @@ blocked_ledger_run() {
   [ -z "$output" ] || { printf '%s\n' "$output"; return 1; }
 }
 
-@test "an entry recorded on a detached tree keeps its line while a branch is checked out" {
+@test "an entry recorded on a detached tree is dropped once a branch is checked out, so later detached work is not listed" {
   git -C "$TREE" switch -q --detach || return 1
   printf 'edited\n' >>"$TREE/base"
   run bash "$CHECK" --tree "$TREE"
   [ "$status" -eq 1 ] || { printf '%s\n' "$output"; return 1; }
+  remind
+  plain_output | grep -Fxq -- "- $TREE (branch HEAD): uncommitted changes" || { printf '%s\n' "$output"; return 1; }
   git -C "$TREE" switch -q "$BRANCH" || return 1
   remind
   git -C "$TREE" switch -q --detach || return 1
   remind
-  plain_output | grep -Fxq -- "- $TREE (branch HEAD): uncommitted changes" || { printf '%s\n' "$output"; return 1; }
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output"; return 1; }
+  [ -z "$output" ] || { printf '%s\n' "$output"; return 1; }
 }
 
 @test "a linked worktree whose upstream reads [gone] is listed" {

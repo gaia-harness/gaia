@@ -62,9 +62,9 @@
 # Every subcommand exits 0 on every path and prints nothing when a read or
 # write fails, so none can fail the check's stop or a session start. The
 # reminder never removes a tree. It drops a ledger line when git no longer lists
-# its tree as a live worktree, or when the tree has left the branch the line
-# names and that branch is deleted. It drops the occupancy records of a tree it
-# checks whose session has exited. The ports reap drops the rest.
+# its tree as a live worktree, or when the tree has another branch checked out
+# and the branch the line names does not exist. It drops the occupancy records
+# of a tree it checks whose session has exited. The ports reap drops the rest.
 #
 # Cost, paid at every session start: one `git worktree list --porcelain`, one
 # `git for-each-ref`, one ledger read and one awk. Only when a candidate
@@ -303,8 +303,9 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
   # and the survivors are written only when something was dropped. An entry
   # whose tree has another branch checked out is not listed. It keeps its line,
   # so it returns with its branch, until that branch is deleted: a new branch of
-  # the same name would otherwise be listed as merged. A tree recorded while
-  # detached names `HEAD`, not a branch, so that never drops it. With no local
+  # the same name would otherwise be listed as merged. A line
+  # recorded on a detached tree names `HEAD`, so any branch checked out there
+  # drops it: kept, it would list later detached work as merged. With no local
   # branch read, the listing failed and nothing is dropped for that. Each
   # candidate is printed once,
   # `tree<US>branch<US>why<US>source<US>tip<US>remote<US>pull request`,
@@ -342,7 +343,7 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
     next
   }
   if ((tree in branch_reference) && $2 != "" && short(branch_reference[tree]) != $2) {
-    if (reference_count > 0 && $2 != "HEAD" && !(("refs/heads/" $2) in exists)) dropped++
+    if (reference_count > 0 && !(("refs/heads/" $2) in exists)) dropped++
     else survivor[++survivor_count] = $0
     next
   }
