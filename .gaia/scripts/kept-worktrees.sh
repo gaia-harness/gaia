@@ -36,14 +36,14 @@
 #            cleanup records one. An entry that names a pull request holds
 #            commits that pull request did not merge, so its next step is the
 #            cleanup, which checks everything again, never a forced removal.
-#            A tree with another branch checked out is not listed, since
-#            nothing says that branch is merged. A [gone] tree is merged when its tip is an
-#            ancestor of its remote's HEAD branch, or when the cached lookup
-#            found a merged pull request whose head is that tip. A squash
-#            merge defeats the ancestry test, so `lookup-merged` asks gh, in a
-#            detached process at most once per LOOKUP_INTERVAL_MINUTES, never
-#            on the session-start path; until it answers the tree is not
-#            listed.
+#            An entry whose tree has another branch checked out is not
+#            listed, since nothing says that branch is merged. A [gone] tree
+#            is merged when its tip is an ancestor of its remote's HEAD
+#            branch, or when the cached lookup found a merged pull request
+#            whose head is that tip. A squash merge defeats the ancestry
+#            test, so `lookup-merged` asks gh, in a detached process at most
+#            once per LOOKUP_INTERVAL_MINUTES, never on the session-start
+#            path; until it answers the tree is not listed.
 #   unheld   no live Claude session occupies it. `occupy`, which worktree
 #            provisioning runs on session start and on EnterWorktree, records
 #            the session's tree; the session's host process comes from the
@@ -61,9 +61,10 @@
 #
 # Every subcommand exits 0 on every path and prints nothing when a read or
 # write fails, so none can fail the check's stop or a session start. The
-# reminder never removes a tree: it only drops ledger lines whose tree
-# is no longer listed, and the occupancy records of a tree it checks whose
-# session has exited. The ports reap drops the rest.
+# reminder never removes a tree: it only drops ledger lines whose tree git no
+# longer lists as a live worktree or has left a branch that is now deleted, and
+# the occupancy records of a tree it checks whose session has exited. The ports
+# reap drops the rest.
 #
 # Cost, paid at every session start: one `git worktree list --porcelain`, one
 # `git for-each-ref`, one ledger read and one awk. Only when a candidate
@@ -299,9 +300,12 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
   # A worktree counts as live when git lists it and does not mark it
   # prunable (its directory is gone). The first entry is the main checkout,
   # never a kept tree. Ledger lines for trees that are not live are dropped,
-  # and the survivors are written only when something was dropped. A tree with
-  # another branch checked out keeps its line and is not listed, so it returns
-  # with its branch. Each candidate is printed once,
+  # and the survivors are written only when something was dropped. An entry
+  # whose tree has another branch checked out is not listed. It keeps its line,
+  # so it returns with its branch, until that branch is deleted: a new branch of
+  # the same name would otherwise be listed as merged. With no local branch read,
+  # the listing failed and nothing is dropped for that. Each candidate is
+  # printed once,
   # `tree<US>branch<US>why<US>source<US>tip<US>remote<US>pull request`,
   # ledger first (source `checked`: a cleanup check stopped on it) then [gone]
   # (`unchecked`); US, not tab, because a tab IFS collapses an empty field.
@@ -324,6 +328,7 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
     reference_count = split(ENVIRON["KEPT_REFERENCES"], references, "\n")
     for (i = 1; i <= reference_count; i++) {
       field_count = split(references[i], fields, "\t")
+      if (field_count > 0) exists[fields[1]] = 1
       if (field_count >= 3 && fields[2] == "[gone]") {
         gone[fields[1]] = 1; tip[fields[1]] = fields[3]; remote[fields[1]] = fields[4]
       }
@@ -335,8 +340,12 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
     dropped++
     next
   }
+  if ((tree in branch_reference) && $2 != "" && short(branch_reference[tree]) != $2) {
+    if (reference_count > 0 && !(("refs/heads/" $2) in exists)) dropped++
+    else survivor[++survivor_count] = $0
+    next
+  }
   survivor[++survivor_count] = $0
-  if ((tree in branch_reference) && $2 != "" && short(branch_reference[tree]) != $2) next
   branch = (tree in branch_reference) ? short(branch_reference[tree]) : $2
   print tree us branch us $3 us "checked" us "" us "" us $4
   printed[tree] = 1

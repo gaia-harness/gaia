@@ -116,6 +116,17 @@ blocked_ledger_run() {
   plain_output | grep -Fxq -- "- $TREE (branch $BRANCH): uncommitted changes" || { printf '%s\n' "$output"; return 1; }
 }
 
+@test "an entry is dropped once its tree moved on and its branch is deleted, so a reused branch name is not listed" {
+  seed_ledger "$TREE" "$BRANCH" "uncommitted changes"
+  git -C "$TREE" switch -q -c follow-up || return 1
+  git -C "$TREE" branch -q -D "$BRANCH" || return 1
+  remind
+  git -C "$TREE" switch -q -c "$BRANCH" || return 1
+  remind
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output"; return 1; }
+  [ -z "$output" ] || { printf '%s\n' "$output"; return 1; }
+}
+
 @test "a linked worktree whose upstream reads [gone] is listed" {
   gone_upstream || return 1
   remind

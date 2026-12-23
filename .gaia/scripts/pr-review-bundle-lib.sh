@@ -14,7 +14,7 @@
 #   prb_select_rules <root> <changed-files-file>   selected CLAUDE.md and rule paths
 
 # A line opening with an HTML comment whose key starts `gaia:`, or is
-# `gaia-pr-body-head:`, which a pull request opened by an older GAIA may carry.
+# `gaia-pr-body-head:`, which nothing writes now but an old pull request may hold.
 PRB_MARKER_COMMENT_PATTERN='^[[:space:]]*<!--[[:space:]]*(gaia|gaia-pr-body-head):'
 
 # Strips every audit-written section: each heading the shared definition prints,
