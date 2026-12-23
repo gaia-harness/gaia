@@ -4,5 +4,5 @@ The gate fails a repair that takes a harness file over 400 lines, tests included
 - When `export` in front of a declaration would make the formatter wrap its line, leave the line alone and add `export {<name>};` instead.
 - Edit no other file: re-export what moved from the original file, or source the new file there, so no importer changes.
 - In a test file, move helpers and fixture data, never a test or a helper that holds an assertion: the verifier refuses any assertion that leaves its file.
-- Give the new file a name that is not on the list of files you may never edit and, only when you were told that some paths are protected in this run, is not a protected path. When no such name exists, change nothing.
+- Give the new file a name that is not on the list of files you may never edit and, only when you were told that some paths are protected in this run, is not a protected path. When the file you split is itself protected (`.gaia/autonomy-protected-paths.json` lists it or a pattern there matches it), the new file's name must match that set too, since the code it takes stays protected. When no such name exists, change nothing.
 - Add the new file to `changed_paths`, at the top level and in the entry whose repair grew the file.

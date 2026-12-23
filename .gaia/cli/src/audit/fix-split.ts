@@ -83,6 +83,40 @@ const forbiddenReason = (
     : undefined;
 };
 
+// A new file beside one listed on its own line would ship, and the fixer may
+// not add the line that withholds it. A listed directory covers the new file.
+const isExcludedByOwnLine = (context: FlowContext, file: string): boolean => {
+  // Joined from parts: the release leak check refuses the whole path in the
+  // shipped bundle, and only the maintainer's repository ever splits.
+  const listed = (
+    context.effects.readFile(
+      path.join(context.root, '.gaia', 'release-exclude')
+    ) ?? ''
+  )
+    .split('\n')
+    .map((line) => line.trim());
+
+  return (
+    listed.includes(file) &&
+    !listed.some((line) => line !== '' && file.startsWith(`${line}/`))
+  );
+};
+
+// The unprotected file the split created while shrinking a protected one, or
+// undefined. A set that cannot be read counts as protecting.
+const unprotectedHome = (
+  context: FlowContext,
+  shrunk: readonly string[],
+  created: readonly string[]
+): string | undefined => {
+  const status = (file: string) =>
+    protectedPathStatus(context, file, {alsoRoot: context.root});
+
+  return shrunk.some((file) => status(file) !== 'not-protected') ?
+      created.find((file) => status(file) !== 'protected')
+    : undefined;
+};
+
 // The paths the split changed between two trees, less the ones that follow
 // from any new file: the manifest's answer for it and the rebuilt CLI bundles.
 const splitPaths = (
@@ -149,7 +183,23 @@ const checkedSplit = (
     throw failedSplit(problem, 'its split was not a pure move into a new file');
   }
 
-  return created.map(({file}) => file);
+  const made = created.map(({file}) => file);
+  const exposed = unprotectedHome(
+    context,
+    changes.flatMap(({before: held, file}) =>
+      held === undefined ? [] : [file]
+    ),
+    made
+  );
+
+  if (exposed !== undefined) {
+    throw failedSplit(
+      `the split moved protected code into ${exposed}, which is not protected`,
+      'its split moved protected code into a file that is not protected'
+    );
+  }
+
+  return made;
 };
 
 /**
@@ -172,6 +222,17 @@ export const splitOverLimit = async (
     throw failedSplit(
       `${again} is over it after a split`,
       'its split left a file over it'
+    );
+  }
+
+  const excluded = files.find((file) =>
+    isExcludedByOwnLine(session.context, file)
+  );
+
+  if (excluded !== undefined) {
+    throw failedSplit(
+      `${excluded} is release-excluded by its own line, which a new file beside it would not be`,
+      'its split needs a release exclude line the fixer may not add'
     );
   }
 

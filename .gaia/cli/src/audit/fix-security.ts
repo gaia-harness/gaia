@@ -328,6 +328,15 @@ export const repairWriterFile = async (
 
   if (delta.isPassing) return;
 
+  // The snapshot predates the split, so restoring it would leave the new file
+  // holding a second copy of what moved.
+  if (session.split?.tried.has(file) === true) {
+    throw new FixAbandoned(
+      `security writer: a refused repair of ${file} cannot be reverted after its split`,
+      'a security test repair was refused after a split'
+    );
+  }
+
   restoreFromTree(session, written.snapshot, file);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file);
   addTestNote(session, 'A security test repair was refused and reverted.');

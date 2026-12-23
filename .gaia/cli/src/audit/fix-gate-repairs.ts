@@ -85,10 +85,9 @@ export const gateWithRepairs = async (
   while (!gate.isPassing) {
     const {failedStep = 'unknown', logFile} = gate;
     const log = session.context.effects.readFile(logFile) ?? '';
-    // A security writer's test is its writer's to repair, like any other failure.
-    const overLimit = overLimitFiles(failedStep, log).filter(
-      (file) => !session.writers.has(file)
-    );
+    // A security writer's test included: its writer may edit no other file, so
+    // only the fixer can split it.
+    const overLimit = overLimitFiles(failedStep, log);
 
     if (overLimit.length > 0) {
       // eslint-disable-next-line no-await-in-loop -- the tier reruns on the split just made

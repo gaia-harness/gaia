@@ -35278,6 +35278,12 @@ var repairWriterFile = async (session, file2, gate) => {
   );
   const delta = await checkWriterDelta(session, before, written.sibling);
   if (delta.isPassing) return;
+  if (session.split?.tried.has(file2) === true) {
+    throw new FixAbandoned(
+      `security writer: a refused repair of ${file2} cannot be reverted after its split`,
+      "a security test repair was refused after a split"
+    );
+  }
   restoreFromTree(session, written.snapshot, file2);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file2);
   addTestNote(session, "A security test repair was refused and reverted.");
@@ -35377,6 +35383,16 @@ var forbiddenReason = (context, limit, file2) => {
   if ("unread" in limit) return limit.unread;
   return limit.isUnoffered(file2) ? "no specialist audit was offered for it" : void 0;
 };
+var isExcludedByOwnLine = (context, file2) => {
+  const listed = (context.effects.readFile(
+    path48.join(context.root, ".gaia", "release-exclude")
+  ) ?? "").split("\n").map((line) => line.trim());
+  return listed.includes(file2) && !listed.some((line) => line !== "" && file2.startsWith(`${line}/`));
+};
+var unprotectedHome = (context, shrunk, created) => {
+  const status = (file2) => protectedPathStatus(context, file2, { alsoRoot: context.root });
+  return shrunk.some((file2) => status(file2) !== "not-protected") ? created.find((file2) => status(file2) !== "protected") : void 0;
+};
 var splitPaths = ({ context }, before, after) => {
   const listed = listTreeChanges(context, before, after);
   if ("error" in listed) {
@@ -35419,7 +35435,21 @@ var checkedSplit = (session, files, { after, before }) => {
   if (problem !== void 0) {
     throw failedSplit(problem, "its split was not a pure move into a new file");
   }
-  return created.map(({ file: file2 }) => file2);
+  const made = created.map(({ file: file2 }) => file2);
+  const exposed = unprotectedHome(
+    context,
+    changes.flatMap(
+      ({ before: held, file: file2 }) => held === void 0 ? [] : [file2]
+    ),
+    made
+  );
+  if (exposed !== void 0) {
+    throw failedSplit(
+      `the split moved protected code into ${exposed}, which is not protected`,
+      "its split moved protected code into a file that is not protected"
+    );
+  }
+  return made;
 };
 var splitOverLimit = async (session, files, logFile) => {
   session.split ??= { created: /* @__PURE__ */ new Set(), tried: /* @__PURE__ */ new Set() };
@@ -35429,6 +35459,15 @@ var splitOverLimit = async (session, files, logFile) => {
     throw failedSplit(
       `${again} is over it after a split`,
       "its split left a file over it"
+    );
+  }
+  const excluded = files.find(
+    (file2) => isExcludedByOwnLine(session.context, file2)
+  );
+  if (excluded !== void 0) {
+    throw failedSplit(
+      `${excluded} is release-excluded by its own line, which a new file beside it would not be`,
+      "its split needs a release exclude line the fixer may not add"
     );
   }
   for (const file2 of files) tried.add(file2);
@@ -36233,9 +36272,7 @@ var gateWithRepairs = async (session, pass = "") => {
   while (!gate.isPassing) {
     const { failedStep = "unknown", logFile } = gate;
     const log = session.context.effects.readFile(logFile) ?? "";
-    const overLimit = overLimitFiles(failedStep, log).filter(
-      (file2) => !session.writers.has(file2)
-    );
+    const overLimit = overLimitFiles(failedStep, log);
     if (overLimit.length > 0) {
       await splitOverLimit(session, overLimit, logFile);
     } else {

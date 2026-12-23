@@ -23,9 +23,10 @@ const valueAfter = (argv: readonly string[], flag: string): string =>
 
 // The fix verifier: its baseline, and a verdict with no errors.
 const answerVerifier = (argv: readonly string[]): ProcessResult => {
-  const out = valueAfter(argv, '--out');
+  // A writer's check passes no `--out`.
+  if (argv.includes('--out')) {
+    const out = valueAfter(argv, '--out');
 
-  if (out !== '') {
     writeFileSync(
       out,
       argv.includes('baseline') ? '{"schema":1}' : '{"errors":[]}'
@@ -39,8 +40,12 @@ const answerVerifier = (argv: readonly string[]): ProcessResult => {
 export type RoundAnswers = {
   /** The harness round's exit and output, read at each gate run. */
   harness?: (root: string) => ProcessResult;
-  /** The paths the unattended run's protected set holds; given, the run is unattended. */
+  /** Whether a run given `protectedPaths` stays attended. */
+  isAttended?: boolean;
+  /** The paths the run's protected set holds; given, the run is unattended unless `isAttended`. */
   protectedPaths?: readonly string[];
+  /** The text read as `.gaia/release-exclude`. */
+  releaseExclude?: string;
 };
 
 /**
@@ -50,9 +55,16 @@ export type RoundAnswers = {
  */
 const partlyRealEffects = (
   root: string,
-  {harness = () => ok(), protectedPaths = []}: RoundAnswers
+  {harness = () => ok(), protectedPaths = [], releaseExclude}: RoundAnswers
 ): Effects => ({
   ...realEffects,
+  readFile: (file) =>
+    (
+      releaseExclude !== undefined &&
+      file === path.join(root, '.gaia/release-exclude')
+    ) ?
+      releaseExclude
+    : realEffects.readFile(file),
   run: (command, args, options) => {
     if (command === 'bash' && args[2] === 'confirm-protected-path') {
       const isProtected = protectedPaths.includes(args.at(-1) ?? '');
@@ -90,7 +102,11 @@ const resultFileOf = (prompt: string): string =>
   /then rewrite (\S+\.json)/.exec(prompt)?.[1] ??
   '';
 
-export const writeResult = (prompt: string, changed: string[]): void => {
+export const writeResult = (
+  prompt: string,
+  changed: string[],
+  securityBehaviors: readonly {behavior: string; kind: string}[] = []
+): void => {
   writeFileSync(
     resultFileOf(prompt),
     JSON.stringify({
@@ -104,7 +120,7 @@ export const writeResult = (prompt: string, changed: string[]): void => {
       ],
       reverted_paths: [],
       schema: 1,
-      security_behaviors: [],
+      security_behaviors: securityBehaviors,
     })
   );
 };
@@ -149,7 +165,8 @@ export const fixRound = async (
     briefFile: path.join(auditFolder, 'brief.md'),
     effects: partlyRealEffects(root, answers),
     isMaintainerRepo: true,
-    isUnattendedAutonomy: answers.protectedPaths !== undefined,
+    isUnattendedAutonomy:
+      answers.protectedPaths !== undefined && answers.isAttended !== true,
     machineryRoot: MACHINERY,
     mainRoot: root,
     preAuditHead: before,
