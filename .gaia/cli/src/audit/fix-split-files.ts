@@ -59,8 +59,9 @@ export const withoutDeferredSplit = (log: string): string => {
  * The over-limit files `log` names, for the fixer to split. Empty when one of
  * them is not TypeScript, since no other kind is split, or is a file the fix
  * did not change, since its length is not the fixer's to answer for. Empty too
- * while another check fails: a split drops the fix on any later failure, so
- * that one is repaired first. The step is then repaired as any other.
+ * while another check fails: after a split, any later failure but the release
+ * manifest's drops the fix, so that one is repaired first. The step is then
+ * repaired as any other.
  */
 export const filesToSplit = (
   {context}: FixSession,

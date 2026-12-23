@@ -187,8 +187,8 @@ const tierSteps = (
   // as CI does, and excuses one that already failed at the head the audit
   // started on. It measures every other file from that head, so a fix that takes
   // one past the limit from the base alone passes here and fails in CI.
-  // The runner is the audited tree's own and may be older than this driver: it
-  // reads only BASE, for every file, so BASE holds the head too.
+  // The runner is the audited tree's own and may be older than this driver. An
+  // older one reads only BASE, for every file, so BASE holds the head too.
   const harnessSteps = maintainerFixTierSteps.map((step) => ({
     ...step,
     env: {

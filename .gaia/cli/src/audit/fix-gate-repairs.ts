@@ -40,7 +40,7 @@ const isRepairSpent = (
   return repaired.has(failedStep) || counted >= MAX_GATE_REPAIRS;
 };
 
-/** Sends an ordinary failure to the security writers whose tests `log` names, else to the fixer. */
+/** Sends an ordinary failure to the security writers whose tests `log` names (`withoutDeferredSplit`), else to the fixer. */
 const repairStep = async (
   session: FixSession,
   {failedStep, log, logFile}: {failedStep: string; log: string; logFile: string}

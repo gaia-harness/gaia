@@ -129,7 +129,7 @@ STUB
   [ "$(vhf_log_entries shell-lint-mode)" = "narrowed" ] || { cat "$VERIFY_FIXTURE_LOG" >&2; return 1; }
 }
 
-@test "round mode measures line growth from the pull request's base the audit names, not the merge base with main" {
+@test "round mode measures line growth from the commit GAIA_VERIFY_LINE_LIMIT_BASE names, not the merge base with main" {
   fixture
   mkdir -p content
   printf 'stacked\n' >content/parent.txt
