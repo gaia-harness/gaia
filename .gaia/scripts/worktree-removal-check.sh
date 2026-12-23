@@ -19,9 +19,9 @@
 #       git work tree
 #
 # On exit 1 it also records the tree in the kept-worktree ledger through
-# kept-worktrees.sh beside it, whose session-start reminder lists the tree
-# until it is removed. The record's status is ignored: a ledger that cannot be
-# written never changes the stop, its output, or its exit code.
+# kept-worktrees.sh beside it, whose session-start reminder lists the tree.
+# The record's status is ignored: a ledger that cannot be written never changes
+# the stop, its output, or its exit code.
 #
 #   bash .gaia/scripts/worktree-removal-check.sh --removal-step --tree <path> --branch <branch>
 # prints only the deliberate-removal clause, the one wording of the removal

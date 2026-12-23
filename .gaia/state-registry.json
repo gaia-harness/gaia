@@ -629,7 +629,7 @@
       "kind": "file",
       "scope": "shared",
       "keyed_by": "tree root, one line per linked worktree a post-merge cleanup kept (tree, branch, why, pull request); a second stop of the same tree replaces its line, written temp-then-mv",
-      "why": "Post-merge cleanup records each tree it stops removing, so the session-start reminder can list it until it is removed. Main-anchored so every tree reads and writes one ledger.",
+      "why": "Post-merge cleanup records each tree it stops removing, so the session-start reminder can list it. Main-anchored so every tree reads and writes one ledger.",
       "writer": "code",
       "retention": {
         "class": "owned",

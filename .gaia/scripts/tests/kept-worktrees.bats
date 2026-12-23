@@ -94,18 +94,26 @@ blocked_ledger_run() {
   plain_output | grep -Fxq -- "- $TREE (branch $BRANCH): commits pull request #7 did not merge" || { printf '%s\n' "$output"; return 1; }
   printf '%s\n' "$output" | grep -Fq 'merge-cleanup.sh --pr 7' || { printf '%s\n' "$output"; return 1; }
   printf '%s\n' "$output" | grep -Eq -- '--force|branch -D' && { printf 'removal command: %s\n' "$output"; return 1; }
+  # A later stop of the removal check on the same tree keeps the way back.
+  printf 'more\n' >"$TREE/more"
+  run bash "$CHECK" --tree "$TREE"
+  [ "$status" -eq 1 ] || { printf '%s\n' "$output"; return 1; }
+  remind
+  printf '%s\n' "$output" | grep -Fq 'merge-cleanup.sh --pr 7' || { printf 'after the check: %s\n' "$output"; return 1; }
+  printf '%s\n' "$output" | grep -Eq -- '--force|branch -D' && { printf 'removal command after the check: %s\n' "$output"; return 1; }
   true
 }
 
 # bats test_tags=protected
-@test "an entry whose tree moved to another branch is dropped and not listed" {
+@test "a tree on another branch is not listed, and returns with its branch" {
   seed_ledger "$TREE" "$BRANCH" "uncommitted changes"
   git -C "$TREE" switch -q -c follow-up || return 1
   remind
   [ "$status" -eq 0 ] || { printf '%s\n' "$output"; return 1; }
   [ -z "$output" ] || { printf '%s\n' "$output"; return 1; }
-  grep -Fq "$TREE" "$LEDGER" && { printf 'not dropped:\n'; cat "$LEDGER"; return 1; }
-  true
+  git -C "$TREE" switch -q "$BRANCH" || return 1
+  remind
+  plain_output | grep -Fxq -- "- $TREE (branch $BRANCH): uncommitted changes" || { printf '%s\n' "$output"; return 1; }
 }
 
 @test "a linked worktree whose upstream reads [gone] is listed" {

@@ -748,9 +748,9 @@ cmd_file() {
       ;;
   esac
 
-  # A security-class finding waits until here for its field check: a failed
-  # visibility read, probe or dedup above saves it on this machine even with a
-  # field missing.
+  # A security-class finding waits until here for its field check: above, a
+  # repository that does not read PRIVATE, or a failed probe or dedup, saves it
+  # on this machine even with a field missing.
   [ "$sensitive" -eq 0 ] || check_fields
 
   local body_file="$work_directory/issue-body.md"

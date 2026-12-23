@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 #
 # kept-worktrees.sh: the ledger of worktrees a post-merge cleanup kept, and the
-# session-start reminder that lists the orphaned ones until they are removed.
+# session-start reminder that lists the orphaned ones.
 #
 #   bash .gaia/scripts/kept-worktrees.sh record --tree <path> --branch <branch> --why <text> [--pull-request <n>]
 #   bash .gaia/scripts/kept-worktrees.sh occupy --session <id> --tree <path>
@@ -36,8 +36,8 @@
 #            cleanup records one. An entry that names a pull request holds
 #            commits that pull request did not merge, so its next step is the
 #            cleanup, which checks everything again, never a forced removal.
-#            An entry is dropped once its tree has another branch checked out,
-#            since nothing says that branch is merged. A [gone] tree is merged when its tip is an
+#            A tree with another branch checked out is not listed, since
+#            nothing says that branch is merged. A [gone] tree is merged when its tip is an
 #            ancestor of its remote's HEAD branch, or when the cached lookup
 #            found a merged pull request whose head is that tip. A squash
 #            merge defeats the ancestry test, so `lookup-merged` asks gh, in a
@@ -69,7 +69,7 @@
 # `git for-each-ref`, one ledger read and one awk. Only when a candidate
 # exists: an occupancy read and a `ps` per occupying session, an ancestry test
 # per [gone] candidate, one `git log` per listed tree, and one check call per
-# listed ledger tree.
+# listed ledger tree that names no pull request.
 # No fetch and no network on this path, no per-tree `git status`, no jq.
 #
 # Bash 3.2 compatible. Never `cd`, except in the detached lookup's subshell:
@@ -113,19 +113,24 @@ is_session_id() {
 }
 
 record() { # <tree> <branch> <why> [pull request]
-  local tree_root main_root ledger ledger_directory temporary
+  local tree_root main_root ledger ledger_directory temporary pull_request=${4:-}
   tree_root=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 0
   main_root=$(gaia_resolve_main_root "$tree_root" 2>/dev/null) || return 0
   ledger=$(ledger_path "$main_root")
   ledger_directory=${ledger%/*}
   mkdir -p "$ledger_directory" 2>/dev/null || return 0
   temporary="$ledger.$$.tmp"
+  # The removal check knows no pull request. The one on record stays, or the
+  # reminder would offer a forced removal of commits that were never merged.
+  if [ -z "$pull_request" ] && [ -f "$ledger" ]; then
+    pull_request=$(KEPT_TREE="$tree_root" KEPT_BRANCH="$2" awk -F '\t' '$1 == ENVIRON["KEPT_TREE"] && $2 == ENVIRON["KEPT_BRANCH"] { print $4; exit }' "$ledger" 2>/dev/null)
+  fi
   # One line per tree path: a second stop of the same tree replaces its line.
   if {
     if [ -f "$ledger" ]; then
       KEPT_TREE="$tree_root" awk -F '\t' '$1 != ENVIRON["KEPT_TREE"]' "$ledger"
     fi
-    printf '%s\t%s\t%s\t%s\n' "$tree_root" "$2" "$3" "${4:-}"
+    printf '%s\t%s\t%s\t%s\n' "$tree_root" "$2" "$3" "$pull_request"
   } >"$temporary" 2>/dev/null; then
     mv -f "$temporary" "$ledger" 2>/dev/null || rm -f "$temporary" 2>/dev/null
   else
@@ -293,9 +298,10 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
 
   # A worktree counts as live when git lists it and does not mark it
   # prunable (its directory is gone). The first entry is the main checkout,
-  # never a kept tree. Ledger lines for trees that are not live, or that have
-  # another branch checked out, are dropped, and the survivors are written only
-  # when something was dropped. Each candidate is printed once,
+  # never a kept tree. Ledger lines for trees that are not live are dropped,
+  # and the survivors are written only when something was dropped. A tree with
+  # another branch checked out keeps its line and is not listed, so it returns
+  # with its branch. Each candidate is printed once,
   # `tree<US>branch<US>why<US>source<US>tip<US>remote<US>pull request`,
   # ledger first (source `checked`: a cleanup check stopped on it) then [gone]
   # (`unchecked`); US, not tab, because a tab IFS collapses an empty field.
@@ -325,12 +331,12 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
   }
   {
   tree = $1
-  moved = (tree in branch_reference) && $2 != "" && short(branch_reference[tree]) != $2
-  if (!(tree in listed) || (tree in printed) || moved) {
+  if (!(tree in listed) || (tree in printed)) {
     dropped++
     next
   }
   survivor[++survivor_count] = $0
+  if ((tree in branch_reference) && $2 != "" && short(branch_reference[tree]) != $2) next
   branch = (tree in branch_reference) ? short(branch_reference[tree]) : $2
   print tree us branch us $3 us "checked" us "" us "" us $4
   printed[tree] = 1
@@ -377,7 +383,7 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
         "git worktree remove $tree" "git branch -D $branch")
 "
     elif [ -n "$pull_request" ]; then
-      listing="$listing$(printf '  Next step: move those commits to a new branch and open a pull request, or delete them deliberately, then run \140%s\140, which checks the tree again before it removes it.' \
+      listing="$listing$(printf '  Next step: finish or discard what it holds, then run \140%s\140, which checks everything again before it removes the tree.' \
         "bash .gaia/scripts/merge-cleanup.sh --pr $pull_request")
 "
     else
@@ -391,7 +397,7 @@ EOF
 
   [ "$unconfirmed" = false ] || spawn_lookup "$main_root"
   if [ -n "$listing" ]; then
-    printf 'Kept worktrees: merged, kept by post-merge cleanup or never removed, and no live Claude session is using them. Each stays listed until it is removed.\n'
+    printf 'Kept worktrees: merged, kept by post-merge cleanup or never removed, and no live Claude session is using them.\n'
     printf '%s' "$listing"
   fi
   [ "$held_count" -eq 0 ] || printf '%s more kept worktree(s) not listed: a live Claude session is using them, or whether one is could not be read.\n' "$held_count"
