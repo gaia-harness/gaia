@@ -9,6 +9,7 @@ import type {Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
 import {MANIFEST} from '../fix-companions.js';
 import {runFix} from '../fix.js';
+import type {AuditState} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {fakeEffects, ok} from './fake-effects.js';
 import type {ScriptedCall} from './fix-world.js';
@@ -63,6 +64,8 @@ export type RoundAnswers = {
   protectedPaths?: readonly string[];
   /** The text read as `.gaia/release-exclude`. */
   releaseExclude?: string;
+  /** Signal paths; given, the run is a default audit whose specialist signal did not fire. */
+  unofferedPaths?: readonly string[];
   /** The errors the fix verifier reports, read at each of its checks from the tree and the check's arguments. */
   verifierErrors?: (
     root: string,
@@ -73,8 +76,9 @@ export type RoundAnswers = {
 /**
  * The real effects, but for what these tests do not prove: the fix verifier,
  * every gate step but the release manifest's, the push, the machinery's
- * protected-set and enforcement lookups, and, when `releaseExclude` is given,
- * the text of `.gaia/release-exclude`. Git and the CLI bundle run for real.
+ * protected-set and enforcement lookups, the text of `.gaia/release-exclude`
+ * when `releaseExclude` is given, and the split prompt, which
+ * `isSplitPromptMissing` hides. Git and the CLI bundle run for real.
  */
 const partlyRealEffects = (
   root: string,
@@ -84,6 +88,7 @@ const partlyRealEffects = (
     isSplitPromptMissing = false,
     protectedPaths = [],
     releaseExclude,
+    unofferedPaths = [],
     verifierErrors = () => [],
   }: RoundAnswers
 ): Effects => ({
@@ -113,7 +118,9 @@ const partlyRealEffects = (
       return {exitCode: isProtected ? 0 : 1, stderr: '', stdout: ''};
     }
 
-    if (command === 'bash' && args[2] === 'enforcement-paths') return ok();
+    if (command === 'bash' && args[2] === 'enforcement-paths') {
+      return ok(unofferedPaths.join('\n'));
+    }
 
     return realEffects.run(command, args, options);
   },
@@ -192,6 +199,19 @@ export const answersManifest =
     return undefined;
   };
 
+// The state of a default audit whose specialist signal, read at `signalHead`,
+// did not fire.
+const unfiredSignal = (signalHead: string): Partial<AuditState> => ({
+  route: 'default',
+  signalHead,
+  specialistAuditSignal: {
+    findingCounts: {critical: 0, major: 0, security: 0},
+    firedPaths: [],
+    isFired: false,
+    reasons: [],
+  },
+});
+
 /** One fix round on a finding on `file` in a fresh repository under `scratch`, its fixer calls scripted by `steps`. */
 export const fixRound = async (
   scratch: string,
@@ -220,7 +240,11 @@ export const fixRound = async (
     preAuditHead: before,
     root,
     runFolder: path.join(scratch, 'run'),
-    state: {...emptyAuditState(), isPreAuditCiSettled: true},
+    state: {
+      ...emptyAuditState(),
+      isPreAuditCiSettled: true,
+      ...(answers.unofferedPaths && unfiredSignal(before)),
+    },
     temporaryRoot,
   });
   const target = finding({file, line: 1});

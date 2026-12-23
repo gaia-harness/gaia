@@ -216,6 +216,7 @@ describe(
       releaseExclude?: string;
       split: Record<string, string>;
       splitBlocked?: string;
+      unofferedPaths?: readonly string[];
       verifierErrors?: NonNullable<RoundAnswers['verifierErrors']>;
     }>([
       {
@@ -273,6 +274,12 @@ describe(
         split: SPLIT,
       },
       {
+        name: 'makes a file no specialist audit was offered for',
+        reason: 'its split needs a path the fixer may not change',
+        split: SPLIT,
+        unofferedPaths: [PARTS],
+      },
+      {
         name: 'makes a file the fix verifier refuses as an enforcement path',
         reason: 'its split needs a path the fixer may not change',
         split: SPLIT,
@@ -317,6 +324,7 @@ describe(
         releaseExclude,
         split,
         splitBlocked,
+        unofferedPaths,
         verifierErrors,
       }) => {
         // Only the split that passes the driver's check reaches the gate again.
@@ -333,6 +341,7 @@ describe(
             isProtectedSetUnread,
             protectedPaths,
             releaseExclude,
+            unofferedPaths,
             verifierErrors,
           }
         );

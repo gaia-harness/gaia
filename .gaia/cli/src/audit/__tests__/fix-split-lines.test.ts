@@ -99,7 +99,7 @@ describe('splitProblem', () => {
     ).toContain('an import was lost: ./register.js');
   });
 
-  test('an import line inside a template literal is compared as fixture text', () => {
+  test('a re-export inside a template literal is compared as fixture text', () => {
     const fixture =
       "export const AFTER = `export {other} from './big-parts.js';\nconst a = 1;\n`;\n";
     const wrapped = fixture.replace('`export', '`\nexport');

@@ -91,7 +91,7 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
     args: ['.gaia/tests/verify-harness.sh', 'round'],
     command: 'bash',
     // The driver reads the over-limit files from the log, and the checks after
-    // line-limit print lists with no cap.
+    // line-limit can print more than the log's tail holds.
     isLoggedWhole: true,
     name: 'verify-harness',
     // Shell-lint over the round's delta (whole tree when the delta touches a
