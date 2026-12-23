@@ -710,6 +710,23 @@ release_copy() {
   [ "$output" = 'REFERENCED data.bin' ]
 }
 
+@test "references: a skill is REFERENCED by its bare name, and a longer name is not it" {
+  local mention expected
+  make_reference_repo
+  add_skill naming-conventions
+  while IFS='|' read -r mention expected; do
+    start_case "$mention"
+    printf '%s\n' "$mention" >"$REFERENCE_REPO/readme.md"
+    run_references .claude/skills/naming-conventions/SKILL.md
+    [ "$status" -eq 0 ]
+    [ "$output" = "$expected" ]
+  done <<'CASES'
+See the naming-conventions skill.|REFERENCED readme.md
+skills: [naming-conventions]|REFERENCED readme.md
+my-naming-conventions and naming-conventions-extra|UNREFERENCED
+CASES
+}
+
 @test "references: a shared file name used through its folder is REFERENCED" {
   local removed mention
   make_reference_repo

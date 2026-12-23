@@ -263,14 +263,19 @@ cmd_references() {
 $search_list
 EOF_SEARCHES
   [ -n "$MENTION" ] || find_extensionless_mention "$ignored"
-  # An agent is dispatched by its bare name or `@agent-<name>`, and a command is
-  # run as `/name`, unless a skill of that name still answers to it after the
-  # update.
+  # An agent is dispatched by its bare name or `@agent-<name>`, prose and
+  # `skills:` frontmatter name a skill by its bare name, and a command is run as
+  # `/name`, unless a skill of that name still answers to it after the update.
   name="${PATH_ARG##*/}"
   name="$(escape_ere "${name%.md}")"
+  local bare_before='(^|[^[:alnum:]_.-]|@agent-)_*' bare_after='[_-]*($|[^[:alnum:]_-])'
   case "$PATH_ARG" in
     .claude/agents/*.md | */.claude/agents/*.md)
-      [ -n "$MENTION" ] || find_mention . "(^|[^[:alnum:]_.-]|@agent-)_*${name}[_-]*($|[^[:alnum:]_-])" "$ignored"
+      [ -n "$MENTION" ] || find_mention . "$bare_before$name$bare_after" "$ignored"
+      ;;
+    .claude/skills/*/SKILL.md | */.claude/skills/*/SKILL.md)
+      folder="${PATH_ARG%/SKILL.md}"
+      [ -n "$MENTION" ] || find_mention . "$bare_before$(escape_ere "${folder##*/}")$bare_after" "$ignored"
       ;;
     .claude/commands/*.md | */.claude/commands/*.md)
       folder="${PATH_ARG%/commands/*}/skills/$(basename -- "$PATH_ARG" .md)/SKILL.md"
