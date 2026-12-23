@@ -504,15 +504,15 @@ seed_nudge_and_stage_sync() {
   stage_state_advance "$REPOSITORY_FIXTURE"
 }
 
-# The work lifecycle's feature-branch cleanup, run in <directory> once the
-# merge wait reports MERGED: back to main, fast-forward, delete the branch.
+# The git steps merge-cleanup.sh runs for a feature branch, in its order: back
+# to main, delete the branch, fetch with prune, fast-forward.
 run_lifecycle_cleanup() {
   local directory="$1" branch
   branch=$(git -C "$directory" rev-parse --abbrev-ref HEAD)
   git -C "$directory" checkout --quiet main
-  git -C "$directory" pull --quiet --ff-only origin main
   git -C "$directory" branch --quiet -D "$branch"
   git -C "$directory" fetch --quiet --prune origin
+  git -C "$directory" pull --quiet --ff-only origin main
 }
 
 run_refresh_nudge() {

@@ -95,7 +95,7 @@ The code: `.gaia/scripts/worktree-ports-lib.sh` and `.gaia/scripts/server-proces
 
 ## Kept worktrees
 
-Cleanup keeps a merged worktree that still holds work. Later session starts list it with the reason and the next step, once no live Claude session is in it. Remove a listed tree only when the user names it, and confirm each one when the user says to remove them all: someone may be working there outside Claude. A tree listed because its remote branch is gone was never checked, so run the check and the comparison the list prints first. The header of `.gaia/scripts/kept-worktrees.sh` owns the rest.
+Cleanup, or a direct run of the removal check, keeps a worktree that still holds work, which may not be merged. Later session starts list it with the reason and the next step, once no live Claude session is in it. Remove a listed tree only when the user names it, and confirm each one when the user says to remove them all: someone may be working there outside Claude. A tree listed because its remote branch is gone was never checked, so run the check and the comparison the list prints first. The header of `.gaia/scripts/kept-worktrees.sh` owns the rest.
 
 ## See also
 

@@ -411,7 +411,9 @@ check_printed_commands_run_with_a_spaced_path() { # <dir>
   commit_file "$MAIN" local-only || return 1
   clean_up
   [ "$STATUS" -eq 1 ] || { echo "FAIL: a failed pull exited $STATUS: $OUT"; return 1; }
-  command=$(printf '%s\n' "$OUT" | sed -n 's/.*then remove it with \(git worktree remove .*\)\.$/\1/p')
+  command=$(printf '%s\n' "$OUT" | sed -n 's/^Left in place:.*run `\(bash [^`]*\)`.*/\1/p')
+  [ "$(cd "$MAIN" && bash -c "$command" 2>&1)" = CLEAR ] || { echo "FAIL: the printed check is not CLEAR: $command"; return 1; }
+  command=$(printf '%s\n' "$OUT" | sed -n 's/^Left in place:.*`\(git worktree remove [^`]*\)`\.$/\1/p')
   [ -n "$command" ] || { echo "FAIL: no removal command: $OUT"; return 1; }
   (cd "$MAIN" && bash -c "$command") || { echo "FAIL: does not run: $command"; return 1; }
   [ ! -e "$TREE" ] || { echo "FAIL: the worktree survives: $command"; return 1; }
@@ -626,8 +628,11 @@ check_second_run_without_an_installed_folder() { # <dir>
   succeeded && says "Its dependencies are not installed" && says "install --frozen-lockfile"
 }
 
+# The printed check has to see a file that git's config hides, because the
+# printed removal deletes it without a word.
 check_unmatched_tree_is_reported() { # <dir> <detached|renamed>
-  prepare_tree "$1" nolock clean || return 1
+  local command
+  prepare_tree "$1" nolock untracked-hidden || return 1
   if [ "$2" = detached ]; then
     git -C "$TREE" checkout -q --detach || return 1
   else
@@ -636,7 +641,14 @@ check_unmatched_tree_is_reported() { # <dir> <detached|renamed>
   clean_up
   succeeded || return 1
   [ -e "$TREE/feature" ] || { echo "FAIL: the unmatched worktree was removed"; return 1; }
-  says "Left in place: the worktree at $(cd "$TREE" && pwd -P)"
+  says "Left in place: the worktree at $(cd "$TREE" && pwd -P)" || return 1
+  says "worktree-removal-check.sh --tree $(printf '%q' "$(cd "$TREE" && pwd -P)")" || return 1
+  command=$(printf '%s\n' "$OUT" | sed -n 's/^Left in place:.*run `\(bash [^`]*\)`.*/\1/p')
+  [ -n "$command" ] || { echo "FAIL: no check command: $OUT"; return 1; }
+  STATUS=0
+  OUT=$(cd "$MAIN" && bash -c "$command" 2>&1) || STATUS=$?
+  [ "$STATUS" -eq 1 ] || { echo "FAIL: the printed check exited $STATUS: $OUT"; return 1; }
+  says "?? stray-notes.txt"
 }
 
 check_unmerged_stop_is_recorded() { # <dir>
@@ -700,7 +712,7 @@ run_case() {
   run_case "a fork's pull request, the branch at its head" main "" check_fork_branch_at_the_head
 }
 
-@test "a second run finishes a partial one and repeats nothing" {
+@test "a second run finishes a partial one or names the install still owed, and repeats nothing" {
   run_case "after a full run" main "" check_second_run_after_a_full_one || return 1
   run_case "after a failed pull" main "" check_second_run_after_a_failed_pull || return 1
   run_case "after a failed install" main "" check_second_run_after_a_failed_install || return 1
@@ -742,9 +754,12 @@ run_case() {
   run_case "--check names a tree on another branch" main "" check_stop_when_the_checked_tree_is_another_one || return 1
   run_case "a fork's pull request, a local branch behind its head" main "" check_stop_on_a_fork_branch_behind_the_head || return 1
   run_case "a locked tree" main "" check_stop_on_a_locked_tree || return 1
-  run_case "a tree git could only partly delete" main "" check_stop_on_a_partly_removed_tree || return 1
   run_case "the tree's own copy, with none in the main checkout" main "" check_trees_own_copy_without_one_in_main || return 1
   run_case "a linked worktree holds the default branch" main "" check_feature_stop_when_a_linked_tree_holds_the_default
+}
+
+@test "a tree git could only partly delete stops the cleanup and keeps the branch" {
+  run_case "a tree git could only partly delete" main "" check_stop_on_a_partly_removed_tree
 }
 
 @test "a peer branch in the main checkout is neither moved nor pulled, and the skipped steps are printed" {

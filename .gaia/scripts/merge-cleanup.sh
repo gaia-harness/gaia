@@ -143,8 +143,8 @@ if [ -z "$tree" ] && ! branch_exists; then nothing_found=true; fi
 # report_unmatched: names what the cleanup did not find or did not remove.
 report_unmatched() {
   if [ -n "$unmatched_tree" ]; then
-    printf 'Left in place: the worktree at %s is on the merged commit but does not have %s checked out. Next step: check it for work, then remove it with git worktree remove %q.\n' \
-      "$unmatched_tree" "$branch" "$unmatched_tree"
+    printf 'Left in place: the worktree at %s is on the merged commit but does not have %s checked out. Next step: run `bash %s/.gaia/scripts/worktree-removal-check.sh --tree %q --merged-head %s`, and only when it prints CLEAR remove the tree with `git worktree remove %q`.\n' \
+      "$unmatched_tree" "$branch" "$quoted_main_root" "$unmatched_tree" "$merged_head" "$unmatched_tree"
   elif [ "$nothing_found" = true ]; then
     printf 'No local branch or worktree for %s was found, so there was none to remove.\n' "$branch"
   fi
