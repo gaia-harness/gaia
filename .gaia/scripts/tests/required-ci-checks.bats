@@ -13,10 +13,19 @@ setup() {
   printf '%s\n' '{"features":[{"id":"other"},{"id":"required-ci-checks","checks":["First job","Second job","Absent job"]}]}' \
     >"$PROJECT/.gaia/setup-features.json"
   printf '%s\n' 'jobs:' '  one:' '    name: First job' '  two:' '    name: Second job' '  three:' '    name: Unlisted job' \
-    '    steps:' '      - name: Absent job' >"$PROJECT/.github/workflows/tests.yml"
+    '    steps:' '      - name: Absent job' >"$BATS_TEST_TMPDIR/remote-tests.yml"
+  export REMOTE_WORKFLOW="$BATS_TEST_TMPDIR/remote-tests.yml"
+  # The checkout is ahead of the default branch by one listed job.
+  { cat "$REMOTE_WORKFLOW"; printf '%s\n' '  four:' '    name: Absent job'; } >"$PROJECT/.github/workflows/tests.yml"
   # Applies the caller's own --jq filter to a canned answer, as gh does.
   cat >"$BATS_TEST_TMPDIR/bin/gh" <<'STUB'
 #!/usr/bin/env bash
+if [ "$1 $2 $3" = 'api -H Accept: application/vnd.github.raw' ]; then
+  [ "$4" = 'repos/acme/app/contents/.github/workflows/tests.yml?ref=trunk' ] || exit 2
+  [ -z "${WORKFLOW_FAILURE:-}" ] || { echo "gh: $WORKFLOW_FAILURE" >&2; exit 1; }
+  cat "$REMOTE_WORKFLOW"
+  exit 0
+fi
 [ "$1" = api ] && [ "$3" = --jq ] || exit 2
 case "$2" in
   repos/acme/app) answer='{"default_branch":"trunk"}' ;;
@@ -58,6 +67,15 @@ protection_with() {
   [ -z "$output" ]
 }
 
+@test "a job only the checkout has is reported with --local-jobs and never otherwise" {
+  run_script missing --owner acme --repo app --local-jobs
+  [ "$status" -eq 0 ]
+  [ "$output" = $'First job\nSecond job\nAbsent job' ]
+  run_script jobs --owner acme --repo app
+  [ "$status" -eq 0 ]
+  [ "$output" = $'First job\nSecond job' ]
+}
+
 @test "an unreadable list or GitHub answer exits 1 with a reason, never an empty answer" {
   local case_name
   for case_name in PROTECTION RULES; do
@@ -68,10 +86,13 @@ protection_with() {
   run_script missing --owner acme --repo gone
   [ "$status" -eq 1 ]
   grep -qF 'could not read the default branch of acme/gone' <<<"$output"
+  WORKFLOW_FAILURE='Server Error (HTTP 500)' run_script jobs --owner acme --repo app
+  [ "$status" -eq 1 ]
+  grep -qF 'could not read .github/workflows/tests.yml on trunk' <<<"$output"
   local list
   for list in '{"features":[{"id":"required-ci-checks"}]}' '{"features":[{"id":"required-ci-checks","checks":[]}]}' '{"features":[]}' '{'; do
     printf '%s\n' "$list" >"$PROJECT/.gaia/setup-features.json"
-    run_script jobs
+    run_script jobs --owner acme --repo app
     [ "$status" -eq 1 ] || { echo "$list: $status $output"; return 1; }
     grep -qF '.gaia/setup-features.json' <<<"$output" || { echo "$list: $output"; return 1; }
   done
@@ -79,13 +100,12 @@ protection_with() {
 
 @test "a usage error exits 2, and a project with no tests workflow has no job" {
   local arguments
-  for arguments in '' 'other' 'missing' 'missing --owner acme' 'missing --owner acme --repo' 'jobs --bad value'; do
+  for arguments in '' 'other' 'missing' 'missing --owner acme' 'missing --owner acme --repo' 'jobs' 'jobs --owner acme --repo app --bad value' 'jobs --owner acme --repo app --local-jobs'; do
     # shellcheck disable=SC2086 # each word is one argument
     run_script $arguments
     [ "$status" -eq 2 ] || { echo "'$arguments': $status"; return 1; }
   done
-  rm "$PROJECT/.github/workflows/tests.yml"
-  run_script jobs
+  WORKFLOW_FAILURE='Not Found (HTTP 404)' run_script jobs --owner acme --repo app
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
@@ -95,7 +115,7 @@ protection_with() {
   expected="$(jq -r '.features[] | select(.id == "required-ci-checks") | .checks[]' "$REPO_ROOT/.gaia/setup-features.json")"
   [ -n "$expected" ]
   PROJECT="$REPO_ROOT"
-  run_script jobs
+  REMOTE_WORKFLOW="$REPO_ROOT/.github/workflows/tests.yml" run_script jobs --owner acme --repo app
   [ "$status" -eq 0 ]
   [ "$output" = "$expected" ]
 }

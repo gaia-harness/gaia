@@ -77,7 +77,7 @@ if [ "$scope" != machine ] && printf '%s' "$drift_json" | jq -e '.decided["requi
   read_github_origin
   if [ -n "$remote_owner" ] && [ -n "$remote_repo" ]; then
     checks_error_file="$(mktemp)"
-    if ! missing_checks="$(bash .gaia/scripts/required-ci-checks.sh missing --owner "$remote_owner" --repo "$remote_repo" 2>"$checks_error_file")"; then
+    if ! missing_checks="$(bash .gaia/scripts/required-ci-checks.sh missing --owner "$remote_owner" --repo "$remote_repo" --local-jobs 2>"$checks_error_file")"; then
       checks_failure="$(head -n 1 "$checks_error_file")"
       checks_failure="${checks_failure:-the required CI checks could not be compared}"
     elif [ -n "$missing_checks" ]; then

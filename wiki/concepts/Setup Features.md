@@ -33,9 +33,9 @@ Project-scope decisions live in `.gaia/project.json` under `setup_decisions` (se
 
 ## A list that grows
 
-A release can add a check to `required-ci-checks`, and a recorded project is not undecided, so drift alone never reports it. `.gaia/scripts/required-ci-checks.sh missing` compares the list with what the default branch requires now, through branch protection or a ruleset, and names each listed check that the project runs but does not require. No record of the settled checks is kept, because GitHub holds the answer.
+A release can add a check to `required-ci-checks`, and a recorded project is not undecided, so drift alone never reports it. `.gaia/scripts/required-ci-checks.sh missing` compares the list with what the default branch requires now, through branch protection or a ruleset, and names each listed check whose job is on the default branch but is not required. The update's drift step passes `--local-jobs`, so it also reports a job the update itself brings. No record of the settled checks is kept, because GitHub holds the answer.
 
-- Only an `applied` record is compared. `declined` and `not-applicable` are never asked again.
+- Only an `applied` record is compared.
 - `/setup-gaia` asks an admin on the default branch, on each run until the check is required or skipped. An admin may have removed a check on purpose, so a recorded project never gets one added without a question. Skipping records `declined`, which ends the offers for later checks too, and leaves the checks already required in place.
 - When only a ruleset protects the default branch, the admin is told to add the check in the repository settings: registration writes to classic branch protection only.
 - `/update-gaia` never asks about or registers these checks, for an undecided project either: it reports them and points to `/setup-gaia`. The new job reaches the default branch when the update merges, and requiring it earlier would block every other pull request.
@@ -54,7 +54,7 @@ A release can add a check to `required-ci-checks`, and a recorded project is not
 
 A feature's own state (the sandbox marker, the user's statusline setting, a `.gaia/project.json` key, a GitHub setting) governs behavior and its phase's own gate. The record only answers whether the id has been decided.
 
-- A `declined` record satisfies the phase's gate on a plain run, so only `--reconfigure` re-asks a declined feature. The one exception is a `sandbox` record with no sandbox marker: that is the shipped default-off, not an answer, so a later team recommendation still asks the machine.
+- A `declined` record satisfies the phase's gate on a plain run, so only `--reconfigure` re-asks a declined feature, and nothing re-asks a declined standalone one. The one exception is a `sandbox` record with no sandbox marker: that is the shipped default-off, not an answer, so a later team recommendation still asks the machine.
 - A feature with a shipped default (the isolation policy, the sandbox recommendation, and the sandbox when the team does not recommend it) records the default on a plain run without asking.
 - An `applied` or `not-applicable` record never suppresses a gate that says the feature is owed. The phase asks or applies again and the new answer overwrites the record.
 

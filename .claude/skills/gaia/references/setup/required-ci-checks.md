@@ -2,8 +2,6 @@
 
 `/setup-gaia` Phase 5 runs this for the `required-ci-checks` feature. It makes the jobs of `.github/workflows/tests.yml` that the feature's `checks` list in `.gaia/setup-features.json` names required on the default branch, beside `GAIA-Audit`. Never add `Run Chromatic` to that list: it is optional, and a project out of snapshots could merge nothing.
 
-Phase 5 runs only `## A listed check that is not required yet` when the feature is already recorded as `applied`.
-
 ## Detect
 
 ```bash
@@ -18,10 +16,10 @@ Phase 5 runs only `## A listed check that is not required yet` when the feature 
 
 `admin` is not `true`, or `auth_status` is not `"ok"`: record nothing, say `Making the CI checks required needs a repository admin: ask one to run /setup-gaia.`, and stop.
 
-List the jobs this project still has. Never require one it lacks: that would block every pull request.
+List the jobs the default branch still has. Never require one it lacks: that would block every pull request.
 
 ```bash
-bash .gaia/scripts/required-ci-checks.sh jobs
+bash .gaia/scripts/required-ci-checks.sh jobs --owner <owner> --repo <repo>
 ```
 
 A non-zero exit: show the error, record nothing and stop. No line: record `not-applicable` and stop. Otherwise the lines are `<contexts>`.
@@ -68,7 +66,7 @@ On success, tell the user:
 bash .gaia/scripts/required-ci-checks.sh missing --owner <owner> --repo <repo>
 ```
 
-`<owner>` and `<repo>` come from the `detect-remote` call in `## Detect`. A non-zero exit: show the error, record nothing and stop. No line: nothing is missing, so stop. Otherwise the lines are `<contexts>`. Read the default branch with the last call of `## Detect`, then the endpoint `## Register` writes to:
+`<owner>` and `<repo>` come from the `detect-remote` call in `## Detect`. A non-zero exit: show the error, record nothing and stop. No line: nothing is missing, so stop. Otherwise the lines are `<contexts>`. Read the default branch with the last call of `## Detect`, then the required checks as `## Register` reads them:
 
 ```bash
 gh api "repos/<owner>/<repo>/branches/<default-branch>/protection/required_status_checks" --jq '.contexts'

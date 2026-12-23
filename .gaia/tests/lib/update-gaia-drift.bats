@@ -74,7 +74,7 @@ write_checks_stub() {
   cp "$REPO_ROOT/.gaia/setup-features.json" "$PROJECT/bundle/.gaia/"
   cat > "$PROJECT/.gaia/scripts/required-ci-checks.sh" <<'STUB'
 #!/usr/bin/env bash
-[ "$*" = 'missing --owner acme --repo app' ] || { echo "unexpected call: $*" >&2; exit 2; }
+[ "$*" = 'missing --owner acme --repo app --local-jobs' ] || { echo "unexpected call: $*" >&2; exit 2; }
 echo called >> "$CHECKS_LOG"
 [ -z "${CHECKS_FAIL:-}" ] || { echo 'GitHub unreadable' >&2; exit 1; }
 [ -z "${MISSING_CHECKS:-}" ] || printf '%s\n' "$MISSING_CHECKS"
