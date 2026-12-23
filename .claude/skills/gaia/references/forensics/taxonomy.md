@@ -27,7 +27,7 @@ You are the classifier: apply the table above, which is the contract, with this 
 4. If multiple classes match: pick the **first** in the table's declared order. Cite all matched signal phrases in the evidence note.
 5. If zero classes match: class is `other`. Evidence note: `no taxonomy class matched`.
 
-No LLM weighting beyond the table. Classifier improvements happen by revising this file, not through prompt drift.
+No LLM weighting beyond the table.
 
 ## Evidence cite shape
 

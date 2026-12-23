@@ -152,7 +152,7 @@ One after another. When one fails, show its error as printed and follow `## On f
 
 `configure-data-layer` prints a `next` list: run each command in it before `rename`.
 
-## Step 4: Locale-specific scaffolding (when not stripping i18n)
+## Step 4: Locale scaffolding
 
 If `STRIP_I18N == true`, read `apps/web/.claude/instructions/remove-i18n.md` and execute every step. Stop on any failure.
 

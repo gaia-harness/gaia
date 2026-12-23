@@ -4,7 +4,7 @@
 
 ## Scope
 
-**Harness:** `.claude/**`, `.gaia/**`, `.github/**`, `.githooks/**`, CLAUDE.md files, wiki pages a rule or skill has Claude execute. **Product** (`app/**`, `test/**`, `.playwright/**`, `.storybook/**`, root build config) is unaffected. Judge shipped harness as an adopter: no maintainer context, maybe a smaller model.
+**Harness:** `.claude/**`, `.gaia/**`, `.github/**`, `.githooks/**`, CLAUDE.md files, wiki pages a rule or skill has Claude execute. **Product** (`apps/web/app/**`, `apps/web/test/**`, `apps/web/.playwright/**`, `apps/web/.storybook/**`, build config) is unaffected. Judge shipped harness as an adopter: no maintainer context, maybe a smaller model.
 
 **Graded:** pre-existing and out-of-scope harness findings only. A finding on lines the pull request wrote is never graded here (`## Precedence`).
 

@@ -50,9 +50,9 @@ The report's `store_counts:` is the output of:
 
 ## Step 2, Compare with the wiki
 
-Take every file in the `memory` and `rules` stores, search the wiki for two or three phrases from each entry, and give the file one class:
+Take every file in the `memory`, `rules` and `claude_md` stores, search the wiki for two or three phrases from each entry, and give the file one class:
 
-- **DUPLICATE**: the wiki holds the same fact. Delete the entry. A rule with a `paths:` glob may repeat the wiki, because it is there to load by itself; any other rule links to the page instead.
+- **DUPLICATE**: the wiki holds the same fact. Delete the entry. A rule with a `paths:` glob may repeat the wiki, because it is there to load by itself; any other rule, and a CLAUDE.md file, links to the page instead.
 - **PROMOTE**: lasting knowledge that only memory holds. Move it to a wiki page you name.
 - **KEEP-LOCAL**: true for this machine or person only.
 - **STALE**: it names a file, branch or feature that is gone. Start from the CLI's findings, the inventory's `memory.dead-path` ones and those of `.gaia/cli/gaia fitness check --json --scope all --only claudemd.dead-path --only rules.dead-path --only wiki.dead-paths` (`findings` and `upstream`), and confirm each in the repository.

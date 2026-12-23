@@ -1,6 +1,6 @@
 ---
 name: gaia-codify
-description: Drafts a guard (deterministic check, skill, or path-scoped rule) for a recurring code-audit finding class, with approval. Reviews recurring audit findings and drafts the lowest-context-weight form into the working tree.
+description: Reviews recurring code-audit findings and, with approval, turns each into a guard. Publishes a path-scoped rule or an enforcement edit as a pull request, and outlines a deterministic check or a skill for the user to finish.
 disable-model-invocation: true
 ---
 
@@ -16,8 +16,6 @@ Detection (run this first, before anything else):
 . .gaia/scripts/main-only-lib.sh
 gaia_refuse_if_worktree "/gaia-codify" || exit 1
 ```
-
-Anchor for the next pre-flight step: a check that must pass before this command starts goes here, after the worktree check and before the workflow dispatch line.
 
 ```bash
 . .gaia/scripts/main-only-lib.sh

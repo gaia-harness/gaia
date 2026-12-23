@@ -472,8 +472,6 @@ pnpm install
 
 Under `## Components`, delete the lines that start "One `useTranslation()` per component", "To style part of a sentence" and "Before adding a string".
 
-If there is an "Adding New Keys" section that references `apps/web/app/languages/`, delete that section.
-
 ### F2. `apps/web/.claude/skills/new-route/SKILL.md`
 
 In workflow step 1, delete the sentence "Pass `--i18n` whenever the project has i18n (`app/i18n.ts` exists): without it the page carries literal text, which lint (`i18next/no-literal-string`) rejects."

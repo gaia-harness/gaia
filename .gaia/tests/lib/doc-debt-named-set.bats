@@ -161,7 +161,7 @@ security_arm_has() {
 
 @test "a named set screens security, design and branch name before the scorer and prints nothing identifying a security-class member" {
   case_row "security, design, branch-name, then the scorer, in order" named_set_order_holds
-  case_row "fixed security rejection line" section_has_ci "\`#<P> can't join a batch on a non-private repo; drain it alone.\`"
+  case_row "fixed security rejection line" section_has_ci "\`#<P> can't join a batch on a non-private repo, and /gaia-debt does not fix it there. Name the others without it.\`"
   case_row "no-disclosure covers printed messages" section_has_ci 'covers the run'"'"'s printed messages'
   case_row "no printed message names a security-class member" section_has_ci 'no printed message names a security-class member'"'"'s title, body, or path'
   case_row "staleness annotation never printed for a security-class member" section_has_ci 'staleness probe'"'"'s annotation is never printed for a named set'"'"'s security-class member'

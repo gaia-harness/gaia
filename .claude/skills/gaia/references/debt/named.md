@@ -83,7 +83,7 @@ Runs only when `## Argument parsing` in `debt.md` resolved two or more issue num
    - On a **confirmed-PRIVATE** repo nothing is filtered: a security-class member passes and batches normally.
    - On a non-private repo, classify each named member with the fail-safe content classification `## Fix-time security screen` in `debt.md` applies, read from the emitted `body`. A **benign member** passes. For each security-class member print exactly this line, and nothing else about it:
 
-     `#<P> can't join a batch on a non-private repo; drain it alone.`
+     `#<P> can't join a batch on a non-private repo, and /gaia-debt does not fix it there. Name the others without it.`
 
      Then stop when any member was rejected: no claim, no force, even when a `footprint:unknown` member is also named. (Run ends here; see `## Cost record (run end)` in `debt.md`.)
 
