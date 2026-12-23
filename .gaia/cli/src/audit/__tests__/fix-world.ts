@@ -220,6 +220,11 @@ const answerRead = (
     );
   }
 
+  // Every tracked file.
+  if (joined.endsWith(' ls-files -z')) {
+    return ok(Object.keys(world.headFiles ?? {}).join('\0'));
+  }
+
   return joined.startsWith('check-attr ') ?
       answerAttributes(world, args)
     : undefined;

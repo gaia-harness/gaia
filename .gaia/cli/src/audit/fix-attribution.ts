@@ -17,9 +17,11 @@ import {readJson} from './fix-session.js';
 import {changedByBranch} from './fix-siblings.js';
 import {isFixableMinor} from './minor-rubric.js';
 import {callsFile, hasPath, hasWord, loadsFile} from './names-file.js';
+import {trackedFiles} from './repo-relative.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 import {isRecord, stringOrEmpty} from './step-helpers.js';
+import {isNamedInWords} from './worded-name.js';
 
 // The files whose tests and direct callers are in `finding`'s budget. A finding
 // that names no file is bounded by `fileless`, the files the pull request
@@ -32,12 +34,13 @@ const anchorsOf = (
   finding.file === '' ? fileless : [finding.trackedFile ?? finding.file];
 
 // Read on first need and once per `attribute` call: the files the pull request
-// changes, the tracked files a short spelling can stand for, and a file's text
-// at HEAD.
+// changes, the tracked files a short spelling can stand for, a file's text at
+// HEAD, and every tracked file.
 type BudgetReads = {
   changed: () => ReadonlySet<string>;
   filesNamedBy: (cited: string) => readonly string[];
   headText: (file: string) => string | undefined;
+  tracked: () => ReadonlySet<string>;
 };
 
 // Whether `text` cites `file` by line through a shorter spelling, a bare
@@ -101,6 +104,7 @@ export const listedOrAbandon = <T>(
 
 const budgetReads = (context: FlowContext): BudgetReads => {
   let changed: ReadonlySet<string> | undefined;
+  let tracked: ReadonlySet<string> | undefined;
   const named = new Map<string, readonly string[]>();
   const texts = new Map<string, string | undefined>();
 
@@ -131,6 +135,14 @@ const budgetReads = (context: FlowContext): BudgetReads => {
       if (!texts.has(file)) texts.set(file, readHead(context, file));
 
       return texts.get(file);
+    },
+    tracked: () => {
+      tracked ??= listedOrAbandon(
+        trackedFiles(context),
+        'git could not list the files a finding may name'
+      );
+
+      return tracked;
     },
   };
 };
@@ -170,6 +182,8 @@ const isInBudget = (
   if (anchors.includes(file)) return true;
 
   if (reads.changed().has(file)) return true;
+
+  if (isNamedInWords(finding, file, reads.tracked)) return true;
 
   const own = finding.trackedFile ?? finding.file;
 

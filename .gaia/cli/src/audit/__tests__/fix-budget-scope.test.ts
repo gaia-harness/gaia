@@ -222,6 +222,77 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
     );
   });
 
+  describe('a file the fix text names in words', () => {
+    const FIXER = '.gaia/audit/prompts/fixer.md';
+    const REVIEW = '.gaia/audit/prompts/review.md';
+    const RELEASE = '.github/workflows/release.yml';
+    const world = (extra: Record<string, string> = {}) =>
+      newWorld({
+        headFiles: {
+          ...HEAD_FILES,
+          [FIXER]: 'Fix it.\n',
+          [RELEASE]: 'on: push\n',
+          [REVIEW]: 'Review it.\n',
+          ...extra,
+        },
+      });
+
+    test.each([
+      [
+        'after `Fix:`',
+        citing(
+          'the anchors are empty. Fix: correct the wiki and the fixer prompt.'
+        ),
+      ],
+      [
+        'quoted, in the failure scenario',
+        finding({
+          failureScenario: 'it parks. Fix: reword the `fixer` prompt',
+          file: PARK_STAGES,
+        }),
+      ],
+      [
+        'in a direction',
+        finding({direction: 'Correct the Fixer prompt', file: PARK_STAGES}),
+      ],
+    ])('is in budget when named %s', async (_where, target) => {
+      await expectCommitted(target, FIXER, world());
+    });
+
+    test.each([
+      ['words outside the fix text', 'the fixer prompt is wrong', FIXER, {}],
+      [
+        'a name two tracked files fit',
+        'Fix: correct the fixer prompt',
+        FIXER,
+        {'tools/prompts/fixer.md': ''},
+      ],
+      [
+        "a longer file's name",
+        'Fix: correct the PR review prompt',
+        REVIEW,
+        {'.gaia/audit/prompts/pr-review.md': ''},
+      ],
+      [
+        "another file's whole name",
+        'Fix: match Release Workflow',
+        RELEASE,
+        {'wiki/concepts/Release Workflow.md': ''},
+      ],
+      ['a folder that is no plural', 'Fix: run audit twice', RUN, {}],
+    ])('%s admits nothing', async (_kind, summary, other, extra) => {
+      await expectParked(citing(summary), other, world(extra));
+    });
+
+    test('a file the fix creates stays outside', async () => {
+      await expectParked(
+        citing('Fix: add a splitter prompt'),
+        '.gaia/audit/prompts/splitter.md',
+        world()
+      );
+    });
+  });
+
   test('a git failure listing the pull request abandons the fix without parking', async () => {
     const failing = newWorld({auditDiffExit: 128, headFiles: HEAD_FILES});
     const {context, outcome} = await fixOf(
