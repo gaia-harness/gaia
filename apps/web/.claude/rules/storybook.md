@@ -57,7 +57,7 @@ render: (args) => <Toggle label="Notifications" {...args} onChange={() => {}} />
 
 Which stories and `.test()`s a component or page needs, including keyboard and focus code, render-only stories and the page landmark check: `.claude/doctrine/testing-react.md` (`## Components, pages and stories`). Name each `.test()` for the behavior (`'submits on Enter'`, not `'test 1'`). A story with no `.test()` still runs and is axe-checked, but an axe pass says nothing about focus order, keyboard operation or the accessible state of controls a user drives. When a keyboard or focus test is owed, assert the keyboard path (Tab, Enter, Escape, arrows as the widget requires) and the focus outcome (where focus lands, or that it returns to the trigger).
 
-Configure a story through props and args (for example `LanguageSelect`'s `languages` prop, which its stories set to `['en', 'ja']`), not by mutating shared constants.
+Configure a story through props and args (for example `LanguageSelect`'s `languages` prop, which its stories set to the default locale and one other language), not by mutating shared constants.
 
 ## Accessibility
 

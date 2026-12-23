@@ -91,7 +91,7 @@ Publish it by step 7. An unattended run then asks nothing and parks with the com
 bash .gaia/scripts/pr-review-record.sh dispose --run-folder <RUN_FOLDER> --id pr-<n> --disposition <fix | file | waive-out-of-scope | dismiss> [--reason <text>] [--issue <n>] [--basis <triage-threshold | cross-remit>]
 ```
 
-- `fix` is the default, without a question. A Critical or security finding takes it, with one exception: when step 6 has routed its fix and evidence shows it is not a defect, run `bash .gaia/scripts/pr-review-record.sh dropped --run-folder <RUN_FOLDER> --id pr-<n> --by <who> --evidence <text>`, then dispose it `dismiss`. When the script refuses a disposition (exit 1), the finding is still undecided: choose one the printed line allows. The severity and the security flag are the reviewer's: never change them.
+- `fix` is the default, without a question. A Critical or security finding always takes it, unless its fix was dropped. When step 6 has routed a finding's fix, of any severity, and evidence shows it is not a defect, run `bash .gaia/scripts/pr-review-record.sh dropped --run-folder <RUN_FOLDER> --id pr-<n> --by <who> --evidence <text>`, then dispose it `dismiss`. When the script refuses a disposition (exit 1), the finding is still undecided: choose one the printed line allows. The severity and the security flag are the reviewer's: never change them.
 - `dismiss` needs the evidence that it is not a defect as its reason.
 - `file` needs a reason and the number of an issue filed with `.gaia/scripts/file-tech-debt.sh` (the `file-tech-debt` skill). When no number comes back, dispose the finding another way.
 - `waive-out-of-scope` needs a reason and a basis. An unattended run never takes it: a finding it does not fix, it files or dismisses.
