@@ -1,8 +1,11 @@
 import type {Page} from '@playwright/test';
 import {afterEach, describe, expect, test, vi} from 'vitest';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import type {AddressInfo} from 'node:net';
+import path from 'node:path';
 import {loadStory} from '../.playwright/storybook';
 import {
   findRunInProgressMessage,
@@ -120,3 +123,33 @@ describe('a second run while one is serving the build', () => {
     }
   });
 });
+
+// The server and the guard must agree on the readiness answer, so the real
+// server is run here; a stub would pass with the guard switched off.
+test('the guard recognizes the real Storybook server', async () => {
+  const {port, server: placeholder} = await listenWith('');
+  placeholder.close();
+  await once(placeholder, 'close');
+  const child = spawn(
+    process.execPath,
+    ['--import', 'tsx', '.playwright/storybook-server.ts', String(port)],
+    {cwd: path.resolve(import.meta.dirname, '..'), stdio: 'ignore'}
+  );
+
+  try {
+    await vi.waitFor(
+      async () => {
+        const message = await findRunInProgressMessage({
+          port,
+          probe: () => ({kind: 'own', pid: 7}),
+          treeRoot: '/tree',
+        });
+
+        expect(message).toContain('run is in progress');
+      },
+      {interval: 100, timeout: 10_000}
+    );
+  } finally {
+    child.kill();
+  }
+}, 15_000);

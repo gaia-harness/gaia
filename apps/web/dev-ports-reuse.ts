@@ -43,7 +43,7 @@ export const findRunInProgressMessage = async ({
   if (owner.kind !== 'own') return undefined;
   if ((await readReadyBody(port)) !== STORYBOOK_SERVER_MARKER) return undefined;
 
-  return `GAIA: a \`pnpm pw\` or \`pnpm pw-ui\` run is in progress in this tree: its Storybook server is on port ${port} (PID ${owner.pid}), and a new build would delete the files it is serving. Wait for that run to end, then run this again. If no run is going, that server was left behind: stop PID ${owner.pid}.`;
+  return `GAIA: a \`pnpm pw\` or \`pnpm pw-ui\` run is in progress in this tree: its Storybook server is on port ${port} (PID ${owner.pid}), and a new build would delete the files it is serving. Wait for that run to end, then run this again. If no run is going, that server was left behind: ask the user before stopping PID ${owner.pid}.`;
 };
 
 /**

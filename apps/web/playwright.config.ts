@@ -112,21 +112,13 @@ export default defineConfig({
   },
 
   webServer: [
-    {
-      command: 'pnpm dev',
-      reuseExistingServer: decideServerReuse({
-        isContinuousIntegration: !!process.env.CI,
-        port: ports.devPort,
-        treeRoot: ports.treeRoot,
-      }),
-      timeout: WEB_SERVER_START_TIMEOUT_MILLISECONDS,
-      url: devUrl,
-    },
     // Serves the built Storybook for the Storybook specs. The server starts
     // without a build so the other specs run; every Storybook spec fails, never
     // skips, naming the build command. It shares the Storybook port with
     // `pnpm storybook`: if that is running, this server exits with a message
     // naming the conflict and the run aborts, so stop `pnpm storybook` first.
+    // Listed first, so it is up before the slow dev-server start: the guard that
+    // refuses a second `pnpm pw` sees only a listening server.
     {
       command: `pnpm exec tsx .playwright/storybook-server.ts ${ports.storybookPort}`,
       reuseExistingServer: decideServerReuse({
@@ -136,6 +128,16 @@ export default defineConfig({
       }),
       timeout: WEB_SERVER_START_TIMEOUT_MILLISECONDS,
       url: `http://127.0.0.1:${ports.storybookPort}${STORYBOOK_READY_PATH}`,
+    },
+    {
+      command: 'pnpm dev',
+      reuseExistingServer: decideServerReuse({
+        isContinuousIntegration: !!process.env.CI,
+        port: ports.devPort,
+        treeRoot: ports.treeRoot,
+      }),
+      timeout: WEB_SERVER_START_TIMEOUT_MILLISECONDS,
+      url: devUrl,
     },
   ],
 

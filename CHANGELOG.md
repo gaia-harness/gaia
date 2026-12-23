@@ -16,7 +16,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
-- **A second `pnpm pw` no longer breaks the first:** starting `pnpm pw` or `pnpm pw-ui` while another run in the same checkout was serving Storybook deleted the build under it, so its Storybook specs could fail at random. The second run now stops before building and says a run is in progress (#4341).
+- **A second `pnpm pw` no longer deletes a build being served:** starting `pnpm pw` or `pnpm pw-ui` while another run in the same checkout was serving Storybook deleted the build under it, so its Storybook specs could fail at random. The second run now stops before building and says a run is in progress (#4341).
 
 ## [2.4.1] - 2026-12-23
 
