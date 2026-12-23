@@ -16,7 +16,7 @@ An `overrides:` key in `pnpm-workspace.yaml` settles a peer-dependency conflict 
    bash .gaia/scripts/override-audit-advisory-ids.sh <baseline file>
    ```
 
-   A non-zero exit means `pnpm audit` did not answer, which is not an empty result: remove no key, change nothing, and note the audit as **Not run (pnpm audit unavailable: <reason>)**.
+   A non-zero exit means the capture failed, which is not an empty result: remove no key, change nothing, and note the audit as **Not run (pnpm audit unavailable: <reason>)**.
 
 2. **Test one key at a time:**
    1. Remove that key only.
@@ -36,10 +36,10 @@ An `overrides:` key in `pnpm-workspace.yaml` settles a peer-dependency conflict 
       grep '^truncated' <now file>
       ```
 
-      A `grep` that prints nothing and exits 1 means no finding is truncated.
+      Skip a `truncated` line in the `comm` output: the `grep` reads those. A `grep` that prints nothing and exits 1 means no finding is truncated.
 
       When the capture fails, compare nothing: restore the key, run `pnpm dedupe` and end the loop. This key and every key not yet tested are **retained (pnpm audit unavailable: <reason>)**. Keys already decided keep their verdict.
-   5. A peer error, or a new finding of any severity: restore the key as **retained**, naming the test that failed and, for a floor, the advisory (the id you were given with the key, else the new line's id), package and path. A `truncated` line for the package the key names: restore the key as **retained (paths truncated: they could not be compared in full)**, even with nothing new. None of these: leave it out, as **removed**.
+   5. A peer error, or a new finding of any severity: restore the key as **retained**, naming the test that failed and, for a floor, the advisory (the id you were given with the key, else the new line's id), package and path. A `truncated` line whose second column is the package the key overrides (the child of a `parent>child` key, without any version range): restore the key as **retained (paths truncated: they could not be compared in full)**, even with nothing new. None of these: leave it out, as **removed**.
 
 3. **Check the lockfile.** Its top-level `overrides:` block must list exactly the keys in `pnpm-workspace.yaml`. If not, run `pnpm dedupe` and then the quality gate. A lockfile diff wider than the key you tested is normal.
 
