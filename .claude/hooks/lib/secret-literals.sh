@@ -27,15 +27,17 @@ secret_name_endings='_TOKEN|_SECRET|_KEY|_PASSWORD'
 # A literal counts in two forms: a const / let / var declaration, and an object
 # property, its name quoted or not. A property has no space before its colon,
 # which tells it from a ternary. The names are the endings above, their
-# lowercase, camelCase and hyphenated forms, and `token`, `secret`, `password`
-# or `apikey` alone. The literal is judged by secret_shaped alone, since
-# `const STORAGE_KEY = 'theme'` is ordinary code.
+# lowercase, camelCase and hyphenated forms, `token`, `secret`, `password` or
+# `apikey` alone, and `apikey` after a `_` or `-`. The literal is judged by
+# secret_shaped alone, since `const STORAGE_KEY = 'theme'` is ordinary code.
 #
 # What this does not catch: whatever secret_shaped clears, any other name that
-# joins its words in one case, such as `authtoken`, a class field, a
-# later assignment, a second declarator, a literal that is not the first thing
-# after the `=` or `:`, and one that starts more than a line below it. An
-# ordinary value with a 13+ run mixing letters and digits is refused.
+# joins its words in one case, such as `authtoken`, a camelCase name ending in
+# `Apikey`, a class field, a later assignment, a second declarator, a literal
+# that is not the first thing after the `=` or `:`, and one that starts more than
+# a line below it. The hook's shell and dotenv assignment rule does not catch a
+# name ending in `_APIKEY`. An ordinary value with a 13+ run mixing letters and
+# digits is refused.
 #
 # Speed is part of the guard, since a hook that outruns its timeout does not
 # block. A property is matched from its name's ending, because a pattern that
