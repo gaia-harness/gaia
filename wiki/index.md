@@ -90,7 +90,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[TypeScript Language Files]]
 - [[Test Layering]]: the reasons behind the testing trophy's layering (rationale page; the rules live in `.claude/doctrine/testing.md` and the stack files it names); the route surface, the stack mapping and which layer fails for which authorization bug.
 - [[Testing Trophy Doctrine|Testing Trophy Doctrine]]: the reasons for placing tests by the testing trophy (rationale page; the rules live in `.claude/doctrine/testing.md`).
-- [[TypeScript 7 Readiness]]: tsconfig pre-adopts the TS7 strict baseline; the 7.1 upgrade is a dep swap gated on typescript-eslint's programmatic API.
+- [[TypeScript 7 Readiness]]: tsconfig pre-adopts the TS7 strict baseline; TypeScript is held at 6.0 until the lint stack accepts 7.1 and GAIA's own source readers are ported to its API.
 - [[Thin Routes]]
 - [[Co-located Tests Folder]]
 - [[Stories as Tests]]: the story doctrine owner: a story is a visual state, a behavior is a `.test()` on it, and a play only reaches the state; how `.test()` runs, where the format is enforced and the Vitest projects.
@@ -183,9 +183,9 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[GAIA Cleanse]]: `/gaia-cleanse`: two-stage knowledge-store hygiene sweep.
 - [[Wiki Sync]]: the sync stage of `/gaia-wiki` and the statusline drift nudge: keep the wiki convergent with code without spawned sub-Claudes.
 - [[Wiki Consolidate]]: the consolidate stage of `/gaia-wiki`: cross-page redundancy and contradiction audit; surfaces supersession candidates, reversed decisions, near-collision slugs, and subject-orphans.
-- [[GAIA Init Workflow]]: `/gaia init` subcommands, one section each.
+- [[GAIA Init Workflow]]: `gaia init` subcommands, one section each.
 - [[Toolchain Floors]]: the tools GAIA needs, who checks them, and how a miss is told to the user.
 - [[GAIA CLI]]: the `.gaia/cli/` workspace, the `.gaia/cli/gaia` bundled binary, and the adoption ping (`gaia ping`) sent on `/gaia-init`, `/setup-gaia`, and `/update-gaia` completion.
 - [[Token Cost Readout]]: read-time token-to-dollar pricing off one shared pricing lib; the distributed rate table, the optional local price override, the unpriced and unparseable-override markers, and the pinned `Cost:` line.
-- [[Usage Ledger]]: the only cost store, an append-only per-message usage ledger under `.gaia/local/telemetry/`; start and close bindings with latest-start-wins pairing, agent fields on segments, `usage.sh record` and `represented`, read-time attribution through a lineage graph, the per-PR block with its Code Audit Team line, and initiative readouts.
+- [[Usage Ledger]]: the only cost store, an append-only per-message usage ledger under `.gaia/local/telemetry/`; start and close bindings with latest-start-wins pairing, agent fields on segments, `usage.sh record` and `represented`, read-time attribution through a lineage graph, the one-line per-PR cost, and initiative readouts.
 - [[React Perf Diagnostic]]: `/gaia-react-perf`: measure-only runtime render-performance diagnostic built on bippy; capture -> reduce CLI -> ranked `memoDefeated` findings with a structural-fix cross-reference.

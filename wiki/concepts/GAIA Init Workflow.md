@@ -2,13 +2,13 @@
 type: concept
 status: active
 created: 2026-05-07
-updated: 2026-12-22
+updated: 2026-12-23
 tags: [concept, claude, cli, workflow]
 ---
 
 # GAIA Init Workflow
 
-The `/gaia init` namespace provides subcommands for on-boarding a project cloned from GAIA. Each subcommand handles a distinct phase of the setup process.
+The `gaia init` CLI namespace provides subcommands for on-boarding a project cloned from GAIA. Each subcommand handles a distinct phase of the setup process.
 
 ## Subcommands
 

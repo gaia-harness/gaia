@@ -3,7 +3,7 @@ type: concept
 title: Update Workflow
 status: active
 created: 2026-04-22
-updated: 2026-12-03
+updated: 2026-12-23
 tags: [release, claude, adopter, drift]
 ---
 
@@ -32,7 +32,7 @@ The manifest assigns each file it lists exactly one class. The merge ignores any
 | `wiki-owned` | GAIA-seeded wiki pages adopter may edit.                                                | Same as `shared`.                                                                                                                                                                      |
 | _(implicit)_ | Adopter-owned. `CHANGELOG.md` and any file the adopter created.                                                             | Never touched by `/update-gaia`.                                                                                                                                                       |
 
-**Drift handling is identical across all three classes**: a drifted file the release also changed is three-way merged, and any part the merge cannot settle becomes a question asked during the run. The class decides two other things: which summary bucket a clean overwrite reports under (`owned` → overwritten, `shared` / `wiki-owned` → merged), and what happens when the release newly owns a path the adopter already has, where `owned` backs the file up and overwrites it while the other two fall through to the ordinary rows.
+**Drift handling is identical across all three classes**: a drifted file the release also changed is three-way merged, and any part the merge cannot settle becomes a question asked during the run. The class decides two other things: which summary bucket a clean overwrite reports under (`owned` → overwritten, `shared` / `wiki-owned` → merged), and what happens when the release newly ships a path the adopter already has, where `owned` backs the file up and overwrites it, and the other two ask when the copies differ, since there is no baseline to merge against.
 
 Sentinel paths (always adopter-owned regardless of what GAIA ships): `CHANGELOG.md`, `.gaia/VERSION`, `.gaia/VERSION-dev`, `.gaia/manifest.json`, `.gaia/packages.json`, `.gaia/finding-classes.json`, `.gaia/update-decisions.json`.
 
@@ -49,7 +49,7 @@ The step list, its order, and every command live in the `update-gaia` skill (`.c
 - **Migration notes come from the verified target bundle only.** The target release's own selector picks the notes the update crosses, so a mode a later release adds is judged by that release. A blocking note stops the run before anything is branched, pruned or merged, and owns the hop to its own version. After-merge notes are followed after the three-way merge and before the version bump. See [[Migration Notes]] for the note format and what each mode obliges.
 - **The adopter sees the full CHANGELOG range** from the baseline to the target, and confirms. The update worktree and its branch are created only after that confirmation.
 - **A run in the main checkout works in its own worktree, on any branch.** Everything before Proceed runs in the main checkout and leaves its branch and files as they are. Proceed creates a linked worktree on the update branch, cut from the default branch on `origin`, and the merge, backups, questions, version write, the adopter's commit and the draft PR all happen there; the main checkout's branch, files and `node_modules` do not move, whichever branch it holds. A re-run classifies an existing update branch from its own state: merged but not bumped resumes in a worktree holding it, and applied but uncommitted, or committed, is reported with its next step and never re-merged. See [Worktree isolation](#worktree-isolation).
-- **The execution agent merges and reports.** It walks the target manifest with the decision table below, applies what merges cleanly, and writes a report of every file it could not settle. The orchestrator asks those questions, applies the answers, and runs the follow-ups. The summary cross-references `**Action required:**`-anchored CHANGELOG entries and surfaces opt-in cleanup actions; it never auto-removes a dependency, and it deletes a file only when the adopter never edited it.
+- **The execution agent merges and reports.** It walks the target manifest with the decision table below, applies what merges cleanly, and writes a report of every file it could not settle. The orchestrator asks those questions, applies the answers, and runs the follow-ups. The summary cross-references `**Action required:**`-anchored CHANGELOG entries and surfaces opt-in cleanup actions; it never auto-removes a dependency, and it deletes a file without asking only when the adopter never edited it.
 - **Setup drift carries new setup features.** The target bundle's feature list is compared with the project's decision records: a standalone feature is applied or asked through its own setup reference and recorded, an admin-gated one met by a non-admin is left owed, and the rest are handed to `/setup-gaia`. A machine-scope feature is never applied inside the update worktree, which cannot see main-checkout leftovers; the post-merge cleanup runs it from the pulled main checkout, and `/setup-gaia` carries it after a merge made elsewhere. See [[Setup Features]].
 - **The version is written last.** The manifest copy, the update ping and the blend record come first, then `.gaia/VERSION`. The blend record lists the harness files the update blended (clean both-sides merges and Combine answers) so the statusline can nudge `/gaia-fitness` to review them; it is best-effort, and a failed write never stops the update. The adopter then reviews the diff and the summary and answers one "Commit this update?" confirm; the [[Quality Gate]] runs before that confirm.
 
@@ -110,6 +110,7 @@ For every file `P` in the latest manifest. **Rows match in declared order; the f
 | Not in adopter, not in baseline                           | **New file**: added, no prompt.                                        |
 | Not in adopter, present in baseline                       | Adopter deleted: **skip** (respect intent).                            |
 | Not in baseline, `owned`, adopter has the path            | Release newly owns it: back up, then **overwrite** with latest.        |
+| Not in baseline, `shared` or `wiki-owned`, adopter's copy differs from latest | Asked: keep the adopter's copy (recommended), take latest, or defer. |
 | `baseline[P] == latest[P]`                                | **Skip** (no upstream change), drifted or not.                          |
 | `adopter[P] == baseline[P]`                               | Back up, then **overwrite** with latest (any class).                   |
 | `adopter[P] == latest[P]`                                 | **Skip** (already at latest).                                          |
@@ -183,7 +184,7 @@ The rename map lives in `.gaia/cli/src/update/merge-package.ts`.
 ## Safety invariants
 
 - **Never touch adopter-owned paths.** Anything not in the manifest is invisible.
-- **Never auto-clobber drift.** Drift in any class is three-way merged into a candidate, never into the adopter's file; a clean independent merge is written, and every other case is a question the adopter answers before anything is written over their copy.
+- **Never auto-clobber drift.** Drift in any class is three-way merged into a candidate, never into the adopter's file; a clean independent merge is written, and every other case is a question the adopter answers before anything is written over their copy. Exception: when a release newly ships an `owned` file at a path the adopter already has, their copy is backed up and overwritten without a question.
 - **Verify before reading.** No unverified tarball or tree is read, and no migration note is read from anywhere but the verified target bundle.
 - **A blocking note stops before any change.** Nothing is branched, pruned or merged when the update crosses a blocking note; the adopter follows the note or stops.
 - **Version marker last.** `.gaia/VERSION` flips to the target as the run's last write, after every other step that records the update; `.claude/skills/update-gaia/SKILL.md` (`## Step 9d: Record the update`) owns the order. An interruption anywhere before that write leaves the version at the baseline; the next run finds the update branch for the same target and resumes in a worktree holding it, keeping `.gaia-backup/` and repeating the idempotent merge, notes and drift. An interruption between the ping and the version write can repeat the ping, which beats losing it. A version bumped but not committed is detected from the update branch's own state, never from the main checkout's `.gaia/VERSION`, and surfaced.
