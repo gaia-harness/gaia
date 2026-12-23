@@ -531,12 +531,45 @@ run_references() {
   printf 'see docs/old-tool.md\n' >"$REFERENCE_REPO/docs/also-removed.md"
   write_manifest "$BASELINE" docs/old-tool.md docs/also-removed.md readme.md
   write_manifest "$LATEST" readme.md
+  release_copy "$BASELINE" docs/also-removed.md 'see docs/old-tool.md'
   run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
   [ "$status" -eq 0 ]
   [ "$output" = "UNREFERENCED" ]
   printf 'see docs/old-tool.md\n' >"$REFERENCE_REPO/readme.md"
   run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
   [ "$output" = "REFERENCED readme.md" ]
+}
+
+@test "references: a removed file the user edited still counts for another removed file" {
+  make_reference_repo
+  write_manifest "$BASELINE" docs/old-tool.md docs/guide.md
+  write_manifest "$LATEST" readme.md
+  printf 'see docs/old-tool.md\n' >"$REFERENCE_REPO/docs/guide.md"
+  mkdir -p "$BASELINE/docs"
+  cp "$REFERENCE_REPO/docs/guide.md" "$BASELINE/docs/guide.md"
+  printf 'my own line\n' >>"$REFERENCE_REPO/docs/guide.md"
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$status" -eq 0 ]
+  [ "$output" = "REFERENCED docs/guide.md" ]
+}
+
+@test "references: an agent is REFERENCED by its bare name and a command by its slash name" {
+  local removed mention expected
+  make_reference_repo
+  mkdir -p "$REFERENCE_REPO/.claude/agents" "$REFERENCE_REPO/.claude/commands"
+  while IFS='|' read -r removed mention expected; do
+    start_case "$removed: $mention"
+    printf '%s\n' "$mention" >"$REFERENCE_REPO/readme.md"
+    run_references "$removed"
+    [ "$output" = "$expected" ]
+  done <<'CASES'
+.claude/agents/test-writer.md|Agent(subagent_type: "test-writer")|REFERENCED readme.md
+.claude/agents/test-writer.md|ask @agent-test-writer|REFERENCED readme.md
+.claude/agents/test-writer.md|the security-test-writer and test-writers|UNREFERENCED
+.claude/commands/ship-it.md|then run /ship-it.|REFERENCED readme.md
+.claude/commands/ship-it.md|`/ship-it`|REFERENCED readme.md
+.claude/commands/ship-it.md|we ship-it in docs/ship-it and /ship-items|UNREFERENCED
+CASES
 }
 
 # add_package <name> <path> [web]: a registered package's descriptor.

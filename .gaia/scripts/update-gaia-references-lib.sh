@@ -107,14 +107,6 @@ mentions() {
   fi
 }
 
-# The files the update removes: in the baseline manifest and not in the latest.
-removed_upstream() {
-  local from_baseline from_latest
-  from_baseline="$(manifest_keys "$BASELINE_DIR")" || return 1
-  from_latest="$(manifest_keys "$LATEST_DIR")" || return 1
-  LC_ALL=C comm -23 <(printf '%s\n' "$from_baseline" | LC_ALL=C sort) <(printf '%s\n' "$from_latest" | LC_ALL=C sort)
-}
-
 # The settings files GAIA generates for registered packages, from the root
 # settings and the package's overlay. Both sources are searched themselves, and
 # Step 7e writes the files again after this check. A hand-written settings file
@@ -229,7 +221,7 @@ find_extensionless_mention() {
 # copy the update replaces, counts.
 cmd_references() {
   require_set TREE PATH_ARG
-  local ignored="$PATH_ARG" removed known search_list folder name
+  local ignored="$PATH_ARG" known search_list folder name
   # A longer file or folder name around the one searched for is another file. A
   # dot may follow, since a sentence can end there, and underscores may stand on
   # both sides, since Markdown italics do.
@@ -240,8 +232,6 @@ cmd_references() {
   ignored="$ignored$NL$(generated_settings)"
   if [ -n "$BASELINE_DIR$LATEST_DIR" ]; then
     require_set BASELINE_DIR LATEST_DIR
-    removed="$(removed_upstream)" || exit 1
-    ignored="$ignored$NL$removed"
   fi
   known="$(known_paths)" || die 1 "cannot list the files of $TREE"
   search_list="$(printf '%s\n' "$known" | searches)" || die 1 "cannot search the files of $TREE"
@@ -254,6 +244,18 @@ cmd_references() {
 $search_list
 EOF_SEARCHES
   [ -n "$MENTION" ] || find_extensionless_mention "$ignored"
+  # An agent is dispatched by its bare name or `@agent-<name>`, and a command is
+  # run as `/name`.
+  name="${PATH_ARG##*/}"
+  name="$(escape_ere "${name%.md}")"
+  case "$PATH_ARG" in
+    .claude/agents/*.md | */.claude/agents/*.md)
+      [ -n "$MENTION" ] || find_mention . "(^|[^[:alnum:]_.-]|@agent-)_*${name}[_-]*($|[^[:alnum:]_-])" "$ignored"
+      ;;
+    .claude/commands/*.md | */.claude/commands/*.md)
+      [ -n "$MENTION" ] || find_mention . "(^|[^[:alnum:]_./-])_*/${name}[_-]*($|[^[:alnum:]_/-])" "$ignored"
+      ;;
+  esac
   # An import, a workflow step or a slash command names these by their folder.
   case "$PATH_ARG" in
     */index.test.* | */index.spec.* | */index.stories.*) ;;

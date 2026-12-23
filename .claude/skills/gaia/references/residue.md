@@ -214,14 +214,16 @@ fi
 
 Only when this run isolated, from `RESOLVED_ROOT`. When a `git` or `gh` command here fails, print its error and stop: never retry, force-push or amend.
 
-1. `git status --porcelain`. When it is empty, release the isolation by isolation.md's `## Releasing an isolation that holds nothing`, say so, and stop. During a merge, cherry-pick or bisect, do not commit: name the branch and its path, say the changes ship through a normal pull request, and stop.
-2. Commit from a message file, subject `chore(residue): <what was promoted or dismissed>`:
+1. `git status --porcelain`, then `git log --oneline <base>..HEAD`, with `<base>` as isolation.md's `## Releasing an isolation that holds nothing` defines it. When both are empty, release the isolation by that section, say so, and stop. During a merge, cherry-pick or bisect, do not commit: name the branch and its path, say the changes ship through a normal pull request, and stop.
+2. When the status is not empty, commit from a message file, subject `chore(residue): <what was promoted or dismissed>`:
 
    ```bash
    git add -A && git commit -F <commit-message-file> && git push -u origin <branch>
    ```
 
-3. In a second call:
+   When it is empty, an earlier publish committed and then stopped: run `git push -u origin <branch>` alone.
+
+3. Run `gh pr list --head <branch> --state open --json number,url`. An open pull request is this sweep's: use its number and skip the create. In a second call:
 
    ```bash
    gh pr create --draft --title "<commit subject>" --body-file <pr-body-file>
