@@ -142,7 +142,12 @@ if [ -z "$tree" ] && ! branch_exists; then nothing_found=true; fi
 
 # report_unmatched: names what the cleanup did not find or did not remove.
 report_unmatched() {
-  if [ -n "$unmatched_tree" ]; then
+  if [ -n "$unmatched_tree" ] && [ ! -e "$unmatched_tree" ]; then
+    # The removal check needs a work tree, so it cannot run on a deleted folder.
+    # shellcheck disable=SC2016 # the backticks are printed, not run
+    printf 'Left in place: git still lists a worktree at %s on the merged commit, but its folder is gone. Next step: run `git worktree remove %q`.\n' \
+      "$unmatched_tree" "$unmatched_tree"
+  elif [ -n "$unmatched_tree" ]; then
     # shellcheck disable=SC2016 # the backticks are printed, not run
     printf 'Left in place: the worktree at %s is on the merged commit but does not have %s checked out. Next step: run `bash %s/.gaia/scripts/worktree-removal-check.sh --tree %q --merged-head %s`, and only when it prints CLEAR remove the tree with `git worktree remove %q`.\n' \
       "$unmatched_tree" "$branch" "$quoted_main_root" "$unmatched_tree" "$merged_head" "$unmatched_tree"

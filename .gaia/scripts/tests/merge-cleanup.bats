@@ -663,6 +663,23 @@ check_unmatched_tree_is_reported() { # <dir> <detached|renamed>
   says "?? stray-notes.txt"
 }
 
+check_unmatched_tree_with_no_folder() { # <dir>
+  local command tree_path
+  prepare_tree "$1" nolock clean || return 1
+  git -C "$TREE" checkout -q --detach || return 1
+  tree_path=$(cd "$TREE" && pwd -P)
+  rm -rf "$TREE"
+  clean_up
+  succeeded && says "its folder is gone" || return 1
+  grep -qF 'worktree-removal-check.sh' <<<"$OUT" && { echo "FAIL: a check that cannot run is printed: $OUT"; return 1; }
+  # shellcheck disable=SC2016 # the backticks are matched, not run
+  command=$(printf '%s\n' "$OUT" | sed -n 's/^Left in place:.*`\(git worktree remove [^`]*\)`\.$/\1/p')
+  [ -n "$command" ] || { echo "FAIL: no removal command: $OUT"; return 1; }
+  (cd "$MAIN" && bash -c "$command") || { echo "FAIL: does not run: $command"; return 1; }
+  git -C "$MAIN" worktree list --porcelain | grep -qxF "worktree $tree_path" && { echo "FAIL: the entry survives: $command"; return 1; }
+  true
+}
+
 check_unmerged_stop_is_recorded() { # <dir>
   prepare_tree "$1" nolock unpushed || return 1
   clean_up
@@ -735,6 +752,7 @@ run_case() {
 @test "a worktree the cleanup keeps is named, and one with unmerged commits is recorded" {
   run_case "detached HEAD" main "" check_unmatched_tree_is_reported detached || return 1
   run_case "another branch name" main "" check_unmatched_tree_is_reported renamed || return 1
+  run_case "detached HEAD, folder deleted by hand" main "" check_unmatched_tree_with_no_folder || return 1
   run_case "unmerged commit" main "" check_unmerged_stop_is_recorded
 }
 
