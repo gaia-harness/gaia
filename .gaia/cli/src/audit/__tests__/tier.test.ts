@@ -26,6 +26,7 @@ const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
 const temporaryDirectory = registerTemporaryDirectories('gaia-tier-');
 const MACHINERY = '/machinery';
 const BUNDLE_CHECK = `${MACHINERY}/.gaia/scripts/verify-cli-bundle-fresh.sh`;
+const BUNDLES = ['.gaia/cli/gaia', '.gaia/cli/gaia-maintainer'];
 const RECORDS = '/main/.gaia/local/protected/audit';
 const DRIVER = '/main/.gaia/cli/gaia';
 const BASE = 'b'.repeat(40);
@@ -37,6 +38,8 @@ const OTHER = 'e'.repeat(40);
 type World = {
   /** The bundle rebuild check's exit code; the merge base has none without it. */
   bundleCheckExit?: number;
+  /** The CLI bundles HEAD still holds; both when unset. */
+  bundlesAtHead?: string[];
   /** Paths the branch changed since the seed's reviewed head. */
   changed?: string[];
   enforcement?: string[];
@@ -149,6 +152,7 @@ const gitAnswer = (
     grep: () =>
       world.mentions === undefined ? fail('', 1) : ok(world.mentions),
     'ls-files': () => ok((world.listed ?? []).join('\0')),
+    'ls-tree': () => ok(`${(world.bundlesAtHead ?? BUNDLES).join('\n')}\n`),
     'merge-base': () => (world.notAncestor === true ? fail('', 1) : ok()),
     'rev-list': () => ok(world.hasMerge === true ? 'm\n' : ''),
     'rev-parse': () => ok(`${HEAD}\n`),
@@ -1064,7 +1068,6 @@ describe('the full audit is planned', () => {
   });
 });
 
-const BUNDLES = ['.gaia/cli/gaia', '.gaia/cli/gaia-maintainer'];
 const SKILL_PAGE = '.claude/skills/gaia/references/debt.md';
 
 /** A world whose every changed file is protected. */
@@ -1204,6 +1207,27 @@ describe('a rerun over a branch reviewed in full, with a protected file changed'
       .map((call) => argvOf(call).join(' '))
       .filter((line) => /verify-cli-bundle|checkout|clean/.test(line));
   };
+
+  test.each([
+    ['one bundle', BUNDLES.slice(0, 1), 1],
+    ['both bundles', [], 0],
+  ])(
+    'a branch that deleted %s is reviewed in full, and only a bundle it still holds is put back',
+    (_kind, bundlesAtHead, checkouts) => {
+      const world = changedProtected(BUNDLES, {
+        bundleCheckExit: 1,
+        bundlesAtHead,
+      });
+
+      expect(plan(world).tier).toBe('full');
+      expect(runsOf(world).filter((line) => line.includes('checkout'))).toEqual(
+        Array.from(
+          {length: checkouts},
+          () => `git -C /tree checkout HEAD -- ${bundlesAtHead.join(' ')}`
+        )
+      );
+    }
+  );
 
   test('a stale bundle is put back for the review to read', () => {
     const intermediates = BUNDLES.map((file) => `${file}.tmp`).join(' ');

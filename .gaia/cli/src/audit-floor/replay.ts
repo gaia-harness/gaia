@@ -1,13 +1,14 @@
 /**
  * The no-model replay check. For each recorded re-run it asks the current
  * `planTier` what that run would review, from the run's tape, then names each
- * labelled finding the rule would not have reviewed in any run whose first or
- * pull request review raised it. A finding counts as reviewed when the review
- * that raised it reads the whole branch, when that review is narrowed but
- * shows its line (each changed hunk widened to its enclosing function or
- * section, as the tape recorded it), or when it repeats a finding the earlier
- * run hands on, which a narrowed first review is given to re-check whatever
- * its hunks show. The prose tier runs none of these reviews.
+ * labelled finding the rule would not have reviewed in any run whose first,
+ * escalated or pull request review raised it. A finding counts as reviewed when
+ * the review that raised it reads the whole branch, when that review is
+ * narrowed but shows its line (each changed hunk widened to its enclosing
+ * function or section, as the tape recorded it), or when it repeats a finding
+ * the earlier run hands on, which a narrowed first or escalated review is given
+ * to re-check whatever its hunks show. The prose tier runs none of these
+ * reviews.
  */
 import {z} from 'zod';
 import {PR_BODY_FILE} from '../audit/state.js';
@@ -203,17 +204,22 @@ export const replayRun = (
         name: 'pull request review',
       });
   const planned = new Set(paths);
+  const plannedOnly = (
+    scope: Record<string, LineRange[]>
+  ): Record<string, LineRange[]> =>
+    Object.fromEntries(
+      Object.entries(scope).filter(([file]) => planned.has(file))
+    );
 
   return {
     missing,
     plan,
     run,
     shown: {
-      escalated,
+      escalated:
+        escalated === 'everything' ? escalated : plannedOnly(escalated),
       prReview,
-      review: Object.fromEntries(
-        Object.entries(review).filter(([file]) => planned.has(file))
-      ),
+      review: plannedOnly(review),
     },
   };
 };
@@ -269,10 +275,10 @@ const isShown = (
 };
 
 /**
- * Whether the replayed plan hands the first review the finding `handedOn`
- * names: the driver gives a narrowed review every finding its seed left
- * standing. The pull request review is handed only those on the body, which
- * `isShown` already counts.
+ * Whether the replayed plan hands `review` the finding `handedOn` names: the
+ * driver gives a narrowed first or escalated review every finding its seed left
+ * standing except those on the pull request body, which only the pull request
+ * review is handed and `isShown` already counts.
  */
 const isHandedOn = (
   {plan}: ReplayedRun,
@@ -282,7 +288,9 @@ const isHandedOn = (
   handedOn !== undefined &&
   review !== 'prReview' &&
   plan.tier === 'delta' &&
-  plan.priorFindings.some(({id}) => id === handedOn);
+  plan.priorFindings.some(
+    ({file, id}) => id === handedOn && file !== PR_BODY_FILE
+  );
 
 const PR_REVIEW_STEP = /^pr-review(?:-\d+)?$/;
 

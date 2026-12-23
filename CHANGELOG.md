@@ -26,7 +26,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **The dev smoke test works without a `react-router.config` file:** the Quality Gate and `/update-gaia` now start and test a web app that has no such file but uses GAIA's dev ports. When no package uses them, the step says it was skipped instead of failing.
 - **The 1.x migration names the current repository:** the download command `/update-gaia` prints for a 1.x project, and the 2.0.0 migration note, now use `gaia-harness/gaia`.
 - **`/update-deps` keeps a security floor that still protects a path:** the override audit compared advisory ids only, so it could remove a floor when the same advisory was already open elsewhere in your tree. It now compares each affected version and dependency path, keeps every override under test when `pnpm audit` truncates any finding's path list, and sees findings below your `auditLevel` (#4498).
-- **GAIA's own check on narrowed audits covers every narrowed review:** the maintainer replay that shows whether a smaller re-audit would miss a known real finding now also scores the pull request review and the specialist review, so a rule that narrows them too far fails before it ships (#4518).
+- **GAIA's own check on narrowed audits covers every narrowed review (maintainer repo only):** the maintainer replay that shows whether a smaller re-audit would miss a known real finding now also scores the pull request review and the specialist review, so a rule that narrows them too far fails before it ships (#4518).
 
 ## [2.4.0] - 2026-12-23
 

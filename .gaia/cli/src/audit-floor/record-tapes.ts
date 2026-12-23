@@ -50,6 +50,10 @@ import type {RunTape, Tape} from './tape.js';
 
 const INSTALL_TIMEOUT_SECONDS = 300;
 
+// Every earlier run is written as a full one, so a run with no pull request
+// review of its own leaves no `pr_reviewed_head`. The driver carries an earlier
+// head through a narrow run, so it would narrow the next run's pull request
+// review where the replay scores that review as whole.
 const synthesizedRecord = (
   run: MeasuredRun,
   {hasSecurity, rule}: {hasSecurity: boolean; rule: ScopeRule}

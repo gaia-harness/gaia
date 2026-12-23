@@ -327,19 +327,29 @@ describe('recording the replay tapes', {timeout: 60_000}, () => {
 
   test('a finding is credited to the plan that hands it on, and a different finding on its line is not', () => {
     const tapes = build([
-      runRow(1, {standing: [['Major', 'src/a.ts', 3]]}),
+      runRow(1, {
+        standing: [
+          ['Major', 'src/a.ts', 3],
+          ['Major', PR_BODY_FILE, null],
+        ],
+      }),
       runRow(2),
     ]);
     const {dropped, handedOn} = score(tapes, [
       row('repeats-the-earlier-one', 3, {handedOn: 'run-1#0'}),
       row('another-defect-on-that-line', 3),
-      row('names-no-standing-finding', 3, {handedOn: 'run-1#1'}),
+      row('names-no-standing-finding', 3, {handedOn: 'run-1#2'}),
+      row('repeats-one-on-the-body', 3, {
+        file: PR_BODY_FILE,
+        handedOn: 'run-1#1',
+      }),
     ]);
 
     expect(handedOn).toEqual(['repeats-the-earlier-one']);
     expect(dropped).toEqual([
       'another-defect-on-that-line',
       'names-no-standing-finding',
+      'repeats-one-on-the-body',
     ]);
   });
 
@@ -393,6 +403,27 @@ describe('recording the replay tapes', {timeout: 60_000}, () => {
       ['first-review-never-saw-it', 'outside-the-delta'],
       ['first-review-never-saw-it'],
     ]);
+  });
+
+  test("neither narrowed review of an escalated run shows a file today's plan leaves out, though the tape holds its lines", () => {
+    const [tape] = build([
+      runRow(1, {request: 'specialist', route: 'specialist'}),
+      runRow(2, {escalatedHead: heads[5], request: 'default'}),
+    ]) as [RunTape];
+    const scopes = tape.rules.driver?.scopes;
+
+    for (const scope of [scopes?.review, scopes?.escalated]) {
+      if (scope !== undefined) scope.ranges['src/left-out.ts'] = [[1, 9]];
+    }
+
+    expect(
+      score(
+        [tape],
+        ['first-review', 'review'].map((step) =>
+          row(step, 3, {file: 'src/left-out.ts', step})
+        )
+      ).dropped
+    ).toEqual(['first-review', 'review']);
   });
 
   test('a run is planned from the audit it was asked for, not the route it ended on', () => {

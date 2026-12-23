@@ -32613,7 +32613,15 @@ var isBundleRebuilt = (context) => {
     script2
   ]);
   if (checked.exitCode === 0) return true;
-  gitText(context, "checkout", "HEAD", "--", ...CLI_BUNDLES);
+  const held = gitText(
+    context,
+    "ls-tree",
+    "--name-only",
+    "HEAD",
+    "--",
+    ...CLI_BUNDLES
+  ).split("\n").filter((file2) => file2 !== "");
+  if (held.length > 0) gitText(context, "checkout", "HEAD", "--", ...held);
   gitText(
     context,
     "clean",

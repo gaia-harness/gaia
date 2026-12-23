@@ -265,7 +265,20 @@ const isBundleRebuilt = (context: FlowContext): boolean => {
 
   if (checked.exitCode === 0) return true;
 
-  gitText(context, 'checkout', 'HEAD', '--', ...CLI_BUNDLES);
+  // git refuses to check out a bundle the branch deleted.
+  const held = gitText(
+    context,
+    'ls-tree',
+    '--name-only',
+    'HEAD',
+    '--',
+    ...CLI_BUNDLES
+  )
+    .split('\n')
+    .filter((file) => file !== '');
+
+  if (held.length > 0) gitText(context, 'checkout', 'HEAD', '--', ...held);
+
   // A build stopped part way leaves its intermediate file.
   gitText(
     context,
