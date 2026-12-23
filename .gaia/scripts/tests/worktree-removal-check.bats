@@ -113,6 +113,17 @@ check_tree() {
 }
 
 # bats test_tags=protected
+@test "refusal: a tree whose git status fails exits 2 and is never CLEAR" {
+  printf 'edited\n' >>"$TREE/base"
+  printf 'garbage' >"$(git -C "$TREE" rev-parse --git-dir)/index"
+  check_tree
+  [ "$status" -eq 2 ] || { printf '%s\n' "$output"; return 1; }
+  printf '%s\n' "$output" | grep -Fq "git status failed in $TREE" || { printf '%s\n' "$output"; return 1; }
+  printf '%s\n' "$output" | grep -Fxq "CLEAR" && { printf '%s\n' "$output"; return 1; }
+  true
+}
+
+# bats test_tags=protected
 @test "failing state: a commit ahead of an existing upstream reports Unpushed" {
   printf 'more\n' >"$TREE/more"
   git -C "$TREE" add more

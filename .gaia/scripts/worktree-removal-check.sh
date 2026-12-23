@@ -15,8 +15,8 @@
 #         DIRTY     a `git status --porcelain` line (untracked files count,
 #                   ignored files never do), and an `Unpushed:` line when HEAD
 #                   is ahead of the branch's upstream
-#   2   a refusal rather than a verdict: a usage error, or the path is not a
-#       git work tree
+#   2   a refusal rather than a verdict: a usage error, the path is not a
+#       git work tree, or `git status` fails there
 #
 # On exit 1 it also records the tree in the kept-worktree ledger through
 # kept-worktrees.sh beside it, whose session-start reminder lists the tree.
@@ -95,7 +95,11 @@ if [ "$(git -C "$tree" rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; 
   exit 2
 fi
 
-dirty=$(git -C "$tree" status --porcelain)
+# A failed status prints nothing to stdout, which would read as a clean tree.
+if ! dirty=$(git -C "$tree" status --porcelain); then
+  printf 'worktree-removal-check: git status failed in %s, so what it holds is unknown. Keep the worktree.\n' "$tree" >&2
+  exit 2
+fi
 
 unpushed_line=""
 if upstream=$(git -C "$tree" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null); then
