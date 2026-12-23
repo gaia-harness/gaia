@@ -485,6 +485,15 @@ run_references() {
   [ "$output" = "UNREFERENCED" ]
 }
 
+@test "references: a path only a migration note names is UNREFERENCED" {
+  make_reference_repo
+  mkdir -p "$REFERENCE_REPO/.gaia/migrations"
+  printf 'Move docs/old-tool.md by hand.\n' >"$REFERENCE_REPO/.gaia/migrations/2.0.0.md"
+  run_references docs/old-tool.md
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+}
+
 @test "references: a mention of another skill's SKILL.md is no reference to a removed one" {
   make_reference_repo
   add_skill naming-conventions

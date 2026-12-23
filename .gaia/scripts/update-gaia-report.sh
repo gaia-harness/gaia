@@ -589,8 +589,9 @@ cmd_references() {
   # A longer file or folder name that ends in the suffix is another file.
   pattern="(^|[^[:alnum:]_.-])$(printf '%s' "$suffix" | sed 's/[][\\.*^$+?(){}|]/\\&/g')"
   # The project's manifest is still the old release's here, and lists every
-  # shipped path.
-  hits="$(git -C "$TREE" -c core.quotePath=false grep -lE -e "$pattern" -- . ':(exclude).gaia/manifest.json' 2>/dev/null)"
+  # shipped path. A migration note describes a past update and uses no file it
+  # names.
+  hits="$(git -C "$TREE" -c core.quotePath=false grep -lE -e "$pattern" -- . ':(exclude).gaia/manifest.json' ':(exclude).gaia/migrations' 2>/dev/null)"
   rc=$?
   [ "$rc" -le 1 ] || die 1 "git grep failed in $TREE"
   while IFS= read -r hit; do
