@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Citation check for the merge runbook (`wiki/concepts/PR Merge Workflow.md`).
 #
-# Why this suite exists. Rules, skills, commands, agents, hook deny text, script
+# Why this suite exists. Rules, skills, agents, hook deny text, script
 # error output and wiki pages cite a heading on this page by wikilink
 # (`[[PR Merge Workflow#Run the audit]]`) or by repo path plus a heading
 # (`wiki/concepts/PR Merge Workflow.md` followed by a backticked `#### ...`

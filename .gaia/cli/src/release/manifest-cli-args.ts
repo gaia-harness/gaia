@@ -16,8 +16,9 @@ export const HELP_TEXT = `Usage: gaia-maintainer release manifest [--out <path>]
        gaia-maintainer release manifest --check [--json]
 
   Regenerate .gaia/manifest.json. Walks git ls-files, subtracts
-  release-exclude patterns and adopter-owned sentinels, classifies the
-  remainder, and writes a sorted JSON manifest.
+  release-exclude patterns, adopter-owned sentinels, scaffold-only files and
+  generated package settings, classifies the remainder, and writes a sorted
+  JSON manifest.
 
   Refuses, in every output mode, to produce a manifest while any file that
   would newly ship lacks an explicit answer. Answer each one with --ship or

@@ -295,8 +295,7 @@ ACTUAL_STATUSLINE="$(node -e '
 grep -q '"statusLine":' "$SETTINGS" \
   || { fail "wire-statusline did not insert statusLine key"; exit 1; }
 
-# Step 6; finalize. Removes the interceptor hook + init skill, prunes
-# the matching UserPromptExpansion entry from settings.json.
+# Step 6; finalize. Removes the init skill folder.
 run_step "finalize" \
   init finalize
 

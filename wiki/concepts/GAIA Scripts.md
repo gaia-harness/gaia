@@ -13,7 +13,7 @@ tags: [concept, gaia, scripts]
 The directory carries one structure, the name prefix, and the prefix tracks what a script is for. This page describes each family at that level, and its family tables name no individual file, so adding a script to a family cannot make them false. Two other sources answer the per-file questions:
 
 - **What a file is.** Its own header comment states what it does. Read the header, not a table.
-- **Whether it ships.** `.gaia/manifest.json` lists every shipped file. A family below that reads "mostly ships" or "mixed" has members on both sides of the release boundary.
+- **Whether it ships.** `.gaia/manifest.json` lists every shipped script. A family below that reads "mostly ships" or "mixed" has members on both sides of the release boundary.
 <!-- gaia:maintainer-only:start -->
   In GAIA's source, `.gaia/release-exclude` owns the withheld side, and its comment above each withheld entry says why. See [[Bundle-time Scrub]] and [[Release Workflow]].
 <!-- gaia:maintainer-only:end -->

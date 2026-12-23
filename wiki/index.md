@@ -36,7 +36,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Testing]]
 - [[Storybook Stories]]
 - [[MSW Handlers]]
-- [[Claude Integration]]: how commands, rules, hooks, agents and skills are laid out, and the statusline and how to change its left side
+- [[Claude Integration]]: how rules, hooks, agents and skills are laid out, and the statusline and how to change its left side
 - [[CLI Scaffolding]]: component/hook/route/service generators
 
 ## Flows

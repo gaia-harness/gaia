@@ -2,7 +2,7 @@
 type: module
 path: .claude/
 status: active
-purpose: Claude Code integration, commands, rules, hooks, agents, skills
+purpose: Claude Code integration, rules, hooks, agents, skills
 created: 2026-04-20
 updated: 2026-12-23
 tags: [module, claude, hooks]
@@ -78,7 +78,7 @@ The pre-merge audit is `gaia audit run` ([[Audit Driver]]), run before a PR merg
 
 `.claude/skills/` holds workflow and context-triggered skills, and `apps/web/.claude/skills/` holds the scaffolders and the web app's context-triggered skills; list the folders directly for the current inventory.
 
-Workflow skills are user-invoked. Scaffolder and context-triggered skills activate automatically when their `description:` matches the task (`skeleton-loaders` when a task adds a loading state).
+Claude cannot start a skill with `disable-model-invocation: true` on its own: the user types it ([[Claude Skills]] names the one exception). Every other skill also activates when its `description:` matches the task (`skeleton-loaders` when a task adds a loading state).
 
 ## settings.json
 

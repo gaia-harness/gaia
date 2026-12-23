@@ -41,7 +41,7 @@ FIXTURES="$HERE/fixtures/data-layer"
 stage_adopter_tree query-off
 INIT_COMMAND_DOC="$SCAFFOLD/.claude/skills/gaia-init/SKILL.md"
 
-# --- 1. Step 3, sourced from the shipped command doc -------------------------
+# --- 1. Step 3, sourced from the shipped /gaia-init skill --------------------
 
 # The Automatic mode table is the one statement of the defaults, so each Step 3
 # value is read from its row.

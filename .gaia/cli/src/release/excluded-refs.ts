@@ -32,7 +32,10 @@ export type ExcludedRefTokens = {
 // `excluded-workflow-ref` owns excluded workflows: it derives them from the
 // exclude list itself.
 const WORKFLOWS_PREFIX = '.github/workflows/';
-const COMMAND_PATTERN = /^\.claude\/skills\/(?<command>[\w-]+)$/;
+// `release manifest --withhold` writes a skill's `SKILL.md` path; a hand edit may
+// name its folder.
+const COMMAND_PATTERN =
+  /^\.claude\/skills\/(?<command>[\w-]+)(?:\/SKILL\.md)?$/;
 const AGENT_PATTERN = /^\.claude\/agents\/(?<agent>[\w-]+)\.md$/;
 // Code file names are distinctive enough to stand alone in prose. Data and
 // fixture names (`usage.jsonl`) are not: adopters generate files of the same

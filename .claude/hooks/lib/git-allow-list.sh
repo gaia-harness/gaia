@@ -18,7 +18,7 @@
 # `git-merge-<name>` from PATH), opens an editor or pager that would hang an
 # unattended run, or writes a file the caller names (`--output`) or writes a path an edit prompt guards (`restore --source`, `checkout <tree-ish> -- <path>`). `apply`, `rm` and `mv` are absent for the same reason: a patch can target `.claude/`, and an operand's text does not say which path git resolves (`-C`, the cwd, `:/`).
 #
-# Subcommands are chosen from what GAIA's commands, skills, rules, agents and
+# Subcommands are chosen from what GAIA's skills, rules, agents and
 # executed wiki pages tell Claude to run, and from a scan of session
 # transcripts. A subcommand absent here falls through; it is never denied for
 # being absent.

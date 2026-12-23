@@ -112,7 +112,7 @@ graduation is idempotent, re-running with the same version is a no-op.
 .gaia/cli/gaia-maintainer release manifest --allow-undecided
 ```
 
-Writes `.gaia/manifest.json`, sorted alphabetically. Walks `git ls-files`, subtracts `.gaia/release-exclude` patterns and adopter-owned sentinels, classifies the remainder as `owned` / `shared` / `wiki-owned`. Adopters use this manifest in `/update-gaia` to decide which files to overwrite, three-way merge, or leave alone.
+Writes `.gaia/manifest.json`, sorted alphabetically. Walks `git ls-files`, subtracts `.gaia/release-exclude` patterns, adopter-owned sentinels, scaffold-only files and generated package settings, classifies the remainder as `owned` / `shared` / `wiki-owned`. Adopters use this manifest in `/update-gaia` to decide which files to overwrite, three-way merge, or leave alone.
 
 `--allow-undecided` is deliberate: without it the CLI refuses to produce a manifest while a shipping file has no explicit ship-or-withhold answer. That decision is made in `/distribution-vet`, which never carries this token, not during a release.
 

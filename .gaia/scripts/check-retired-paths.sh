@@ -7,9 +7,9 @@
 # one of those at the root is a coupling the move missed: it resolves to
 # nothing, and a guard that resolves to nothing fails silently. This gate fails
 # on any such citation unless the line is named in the committed allowlist with
-# a reason. The deleted overlap pass's script, script folder and agent and the
-# deleted test-design machinery are retired the same way (the last two tuning
-# bullets below).
+# a reason. The deleted overlap pass's script, script folder and agent, the
+# deleted test-design machinery and GAIA's 12 former command files are retired
+# the same way (the last three tuning bullets below).
 #
 # Usage: check-retired-paths.sh [--root <dir>] [--allowlist <file>]
 #
