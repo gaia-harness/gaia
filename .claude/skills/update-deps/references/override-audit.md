@@ -2,7 +2,7 @@
 
 An `overrides:` key in `pnpm-workspace.yaml` settles a peer-dependency conflict or holds a security floor. A key is obsolete only when removing it brings back neither. Test each key you were given; with no list, test every key.
 
-1. **Capture the baseline** with every override in place. Run `pnpm dedupe` first, so a later capture does not count what a first dedupe moves as new. If it fails, remove no key and note the audit as **Not run (install error)**. Carry both printed paths, and delete both files at the end:
+1. **Capture the baseline** with every override in place. Run `pnpm dedupe` first, so a later capture does not count what a first dedupe moves as new. If it fails, remove no key and report the audit as **Not run (install error)**. Carry both printed paths, and delete both files at the end:
 
    ```bash
    mktemp .gaia/local/cache/shared/.override-audit-baseline.XXXXXX
@@ -16,9 +16,7 @@ An `overrides:` key in `pnpm-workspace.yaml` settles a peer-dependency conflict 
    bash .gaia/scripts/override-audit-advisory-ids.sh <baseline file>
    ```
 
-   A non-zero exit means the capture failed, which is not an empty result: remove no key, change nothing, and note the audit as **Not run (pnpm audit unavailable: <reason>)**.
-
-   Your reply carries either `Not run` note, as written, whatever else it returns.
+   A non-zero exit means the capture failed, which is not an empty result: remove no key, change nothing, and report the audit as **Not run (pnpm audit unavailable: <reason>)**.
 
 2. **Test one key at a time:**
    1. Remove that key only.
