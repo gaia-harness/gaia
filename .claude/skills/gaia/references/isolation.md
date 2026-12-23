@@ -68,7 +68,7 @@ git -C <RESOLVED_ROOT> branch --show-current
 git -C <RESOLVED_ROOT> branch -m <the printed name> <branch-name>
 ```
 
-**When the call or the rename fails**, usually because a crashed run left that worktree or branch behind, say what failed and name the path or branch. Then stop without a question, also when only the rename failed. One exception: when HEAD is on `main` or `master`, `EnterWorktree` itself failed and the policy is `always-worktree`, ask `### The isolation question`, branch first. Never go on in the current checkout without saying so.
+**When the call or the rename fails**, usually because a crashed run left that worktree or branch behind, say what failed and name the path or branch. Then stop without a question, also when only the rename failed. One exception: when HEAD is on `main` or `master`, `EnterWorktree` itself failed and the policy is `always-worktree`, ask `### The isolation question`, branch first, even when the caller passed an answer. Never go on in the current checkout without saying so.
 
 ## Releasing an isolation that holds nothing
 

@@ -83,7 +83,7 @@ When the `Agent` call is refused because `pr-reviewer` is not loaded, close the 
 bash .gaia/scripts/pr-review-record.sh not-run --run-folder <RUN_FOLDER> --reason "<reason>"
 ```
 
-Publish it by step 7. An unattended run then asks nothing and parks with the command in `## Stop for a human`. Otherwise ask with `AskUserQuestion`, header `PR review`, with the reason in the question: `Hold (Recommended)` leaves the pull request open and stops; `Retry review` starts again at step 3, with `--retry` added to `open`. Nothing merges while the record says this and no clean audit covers the head.
+Publish it by step 7. An unattended run then asks nothing and parks with the command in `## Stop for a human`. With the reason `reviewer agent not loaded`, in a session that still lacks `pr-reviewer`, stop without a question: a retry there is refused again. Otherwise ask with `AskUserQuestion`, header `PR review`, with the reason in the question: `Hold (Recommended)` leaves the pull request open and stops; `Retry review` starts again at step 3, with `--retry` added to `open`. Nothing merges while the record says this and no clean audit covers the head.
 
 ## 5. Dispose every finding
 
