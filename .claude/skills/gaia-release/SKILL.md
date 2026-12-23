@@ -280,7 +280,7 @@ git -C "$WEB" fetch origin --quiet && git -C "$WEB" checkout main --quiet && git
 
 On a non-zero exit, STOP and report the reason.
 
-**Version constant**, set every `GAIA_VERSION` that `git -C "$WEB" grep -n 'GAIA_VERSION =' -- src` finds to `'<NEW_VERSION>'`. No match means the site has none: go on.
+**Version constant**, set every `GAIA_VERSION` that `git -C /abs/path/to/website grep -n 'GAIA_VERSION =' -- src` finds to `'<NEW_VERSION>'`. No match means the site has none: go on.
 
 **Structured data (JSON-LD)**, the `SoftwareApplication` schema in the site's root `index.html` carries a `softwareVersion` field. Always set it to `<NEW_VERSION>` (the latest released version; no `v` prefix, matching the existing string form):
 

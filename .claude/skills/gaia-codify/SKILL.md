@@ -8,7 +8,7 @@ Run the GAIA **codify** workflow.
 
 ## Pre-flight: Worktree check
 
-This command drafts repo-wide rules, checks, and skills from a repo-wide finding tally and publishes them through a pull request of its own. It starts from the main checkout and isolates its own work right before its first write, through `.claude/skills/gaia/references/isolation.md`, so it never writes onto the branch the checkout holds. A linked worktree holds someone else's work, so it refuses to run in one (`gaia_refuse_if_worktree`, `.gaia/scripts/main-only-lib.sh`).
+This command works from a repo-wide finding tally and publishes the rules, enforcement edits and declines it writes through a pull request of its own. It starts from the main checkout and isolates its own work right before its first write, through `.claude/skills/gaia/references/isolation.md`, so it never writes onto the branch the checkout holds. A linked worktree holds someone else's work, so it refuses to run in one (`gaia_refuse_if_worktree`, `.gaia/scripts/main-only-lib.sh`).
 
 Detection (run this first, before anything else):
 

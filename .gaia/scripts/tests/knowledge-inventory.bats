@@ -54,7 +54,7 @@ inventory() {
 
 # write_report <store-counts> [scope]: a clean 0-action report whose
 # frontmatter records <store-counts> and <scope> (default full), with a Step 2
-# coverage line for every memory and rules file the fixture holds.
+# coverage line for every memory, rules and CLAUDE.md file the fixture holds.
 write_report() {
   REPORT="$BATS_TEST_TMPDIR/KNOWLEDGE-2026-10-08-1200.md"
   cat >"$REPORT" <<EOF
@@ -81,6 +81,8 @@ project_root: $PROJECT
 - \`<memory>/fact.md\`: KEEP-LOCAL
 - \`.claude/rules/house.md\`: NO-MATCH
 - \`.claude/rules/quality-gate.md\`: NO-MATCH
+- \`CLAUDE.md\`: NO-MATCH
+- \`apps/web/CLAUDE.md\`: NO-MATCH
 
 ## Actions
 
@@ -244,8 +246,14 @@ class_of() {
   sed '/^- `\.claude\/rules\/house\.md`: /d' "$REPORT" >"$REPORT.tmp" && mv "$REPORT.tmp" "$REPORT"
   inventory verify "$REPORT"
   [ "$status" -eq 1 ]
-  [[ "$stderr" == *"refuse: Step 2 coverage lists 3 of 4 memory and rules files (missing .claude/rules/house.md)"* ]]
+  [[ "$stderr" == *"refuse: Step 2 coverage lists 5 of 6 memory, rules and CLAUDE.md files (missing .claude/rules/house.md)"* ]]
   [[ "$stderr" == *"re-run /gaia-cleanse"* ]]
+
+  write_report "$EXPECTED_COUNTS"
+  sed '/^- `apps\/web\/CLAUDE\.md`: /d' "$REPORT" >"$REPORT.tmp" && mv "$REPORT.tmp" "$REPORT"
+  inventory verify "$REPORT"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"(missing apps/web/CLAUDE.md)"* ]]
 }
 
 @test "verify red twin: a coverage line outside the Step 2 coverage section does not count" {

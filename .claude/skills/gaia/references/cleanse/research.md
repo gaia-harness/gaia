@@ -148,7 +148,7 @@ git_status_snapshot: |
 {None., or the entries below}
 ````
 
-`## Step 2 coverage` has one line for every file in the `memory` and `rules` stores. Without it, a clean report is not accepted.
+`## Step 2 coverage` has one line for every file in the `memory`, `rules` and `claude_md` stores. Without it, a clean report is not accepted.
 
 ### Action blocks
 
