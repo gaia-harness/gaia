@@ -3,17 +3,19 @@ import {execFileSync} from 'node:child_process';
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {PR_BODY_FILE} from '../../audit/state.js';
 import {runTypeScript} from '../../util/run-typescript-fixture.js';
 import {loadMachineryDigests, loadTapes} from '../load.js';
-import {securityRunsOf} from '../record-tapes.js';
 import {inlineScriptDigests, replayRun, scoreRule} from '../replay.js';
 import type {LabelRow} from '../replay.js';
+import {securityRunsOf} from '../run-table.js';
 import {securityTraces} from '../tape.js';
 import type {RunTape} from '../tape.js';
 
@@ -25,6 +27,14 @@ const REAL_PATH_CLASSES = path.resolve(
   '../../../../audit/path-classes.json'
 );
 const BUILD_TAPES = path.resolve(import.meta.dirname, '../build-tapes.ts');
+const REPLAY_CLI = path.resolve(import.meta.dirname, '../replay-cli.ts');
+// The maintainer's own git settings (signing, attributes, hooks) must not
+// reach the fixture or the recorder.
+const FIXTURE_ENVIRONMENT = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+};
 
 const functionText = (name: string, body: string): string =>
   [
@@ -50,7 +60,7 @@ const git = (...args: string[]): string =>
       'user.email=fixture@example.com',
       ...args,
     ],
-    {cwd: repository, encoding: 'utf8'}
+    {cwd: repository, encoding: 'utf8', env: FIXTURE_ENVIRONMENT}
   ).trim();
 
 const write = (file: string, text: string): void => {
@@ -65,37 +75,49 @@ const commit = (message: string): string => {
   return git('rev-parse', 'HEAD');
 };
 
-const runRow = (n: number): Record<string, unknown> => ({
+type RunFields = Record<string, unknown>;
+
+/** A specialist run on the fixture's `n`th head, with `fields` in place of its own. */
+const runRow = (n: number, fields: RunFields = {}): RunFields => ({
   base: heads[0],
   end: `2026-12-0${n}T00:00:00.000Z`,
   fixes: [],
   head: heads[n],
   n,
   pr: 7,
-  route: ['default'],
+  request: 'specialist',
+  route: 'specialist',
   run: `run-${n}`,
+  standing: [],
   tier: [['delta']],
   verdict: 'parked',
+  ...fields,
 });
 
-// The folder the last build wrote, for its machinery digests.
-let builtFolder = '';
+const makeFolder = (): string => mkdtempSync(path.join(scratch, 'tapes-'));
 
 /**
- * Records tapes through the build-tapes command, with a findings table only
- * when `securityRuns` is given, as the local security half records them.
+ * Records tapes of `runs` into `out` through the build-tapes command, with a
+ * findings table only when `securityRuns` is given, as the local security half
+ * records them, and with `toolFolder` searched for commands first.
  */
 const build = (
-  securityRuns: readonly string[] | undefined,
-  runs: readonly number[] = [1, 2]
+  runs: readonly RunFields[],
+  {
+    out = makeFolder(),
+    securityRuns,
+    toolFolder,
+  }: {
+    out?: string;
+    securityRuns?: readonly string[];
+    toolFolder?: string;
+  } = {}
 ): RunTape[] => {
-  const out = mkdtempSync(path.join(scratch, 'tapes-'));
+  const inputs = mkdtempSync(path.join(scratch, 'inputs-'));
+  const runsFile = path.join(inputs, 'runs.json');
+  const findingsFile = path.join(inputs, 'findings.json');
 
-  builtFolder = out;
-  const runsFile = path.join(out, 'runs-input.json');
-  const findingsFile = path.join(out, 'findings-input.json');
-
-  writeFileSync(runsFile, JSON.stringify(runs.map((n) => runRow(n))));
+  writeFileSync(runsFile, JSON.stringify(runs));
   writeFileSync(
     findingsFile,
     JSON.stringify((securityRuns ?? []).map((run) => ({run, security: true})))
@@ -117,27 +139,67 @@ const build = (
       out,
       ...(securityRuns === undefined ? [] : ['--findings', findingsFile]),
     ],
-    {env: {...process.env, TMPDIR: scratch}, timeout: 50_000}
+    {
+      env: {
+        ...FIXTURE_ENVIRONMENT,
+        PATH: [toolFolder, process.env.PATH]
+          .filter((entry) => entry !== undefined)
+          .join(path.delimiter),
+        TMPDIR: scratch,
+      },
+      stdio: 'pipe',
+      timeout: 50_000,
+    }
   );
 
   return loadTapes(out);
 };
+
+let plain: undefined | {out: string; tapes: RunTape[]};
+
+/** The tapes of two runs with nothing set, recorded once for the tests that only read them. */
+const plainTapes = (): {out: string; tapes: RunTape[]} => {
+  if (plain === undefined) {
+    const out = makeFolder();
+
+    plain = {out, tapes: build([runRow(1), runRow(2)], {out})};
+  }
+
+  return plain;
+};
+
+const score = (tapes: readonly RunTape[], rows: readonly LabelRow[]) =>
+  scoreRule('driver', {machinery: repository, rows, tapes});
+
+/** The tier of a run asked for as `request`, after one on `seedRoute`. */
+const tierOf = (seedRoute: string, request: string): string[] =>
+  build([
+    runRow(1, {request: seedRoute, route: seedRoute}),
+    runRow(2, {request, route: 'specialist'}),
+  ]).map((tape) => replayRun(tape, 'driver', repository).plan.tier);
 
 const row = (
   id: string,
   line: number,
   {
     file = 'src/a.ts',
+    handedOn,
+    label = 'real',
     run = 'run-2',
+    status = 'agreed',
     step = 'first-review',
-  }: {file?: string; run?: string; step?: string} = {}
+  }: Partial<Pick<LabelRow, 'file' | 'label' | 'status'>> & {
+    handedOn?: string;
+    run?: string;
+    step?: string;
+  } = {}
 ): LabelRow => ({
   file,
   id,
-  label: 'real',
-  occurrences: [{line, run, severity: 'Major', step}],
+  label,
+  occurrences: [{handedOn, line, run, severity: 'Major', step}],
   pr: 7,
-  status: 'agreed',
+  status,
 });
 
 beforeAll(() => {
@@ -178,6 +240,11 @@ beforeAll(() => {
   heads.push(commit('third run'));
   write('src/asset.bin', 'asset\0');
   heads.push(commit('fourth run'));
+  write(
+    'src/a.ts',
+    `${functionText('one', '100')}\n${functionText('two', '20')}`
+  );
+  heads.push(commit('a fix before the second review'));
 });
 
 afterAll(() => {
@@ -187,7 +254,7 @@ afterAll(() => {
 // Recording clones the fixture and runs every git call the tier plan makes.
 describe('recording the replay tapes', {timeout: 60_000}, () => {
   test('a tape built with no security history replays a delta that reviews only the changed function', () => {
-    const tapes = build(undefined);
+    const {out, tapes} = plainTapes();
     const [tape] = tapes;
 
     expect(tapes.map(({n, pr}) => `${pr}-${n}`)).toEqual(['7-2']);
@@ -201,28 +268,26 @@ describe('recording the replay tapes', {timeout: 60_000}, () => {
 
     // The inline scripts the plan ran while recording are the ones it runs
     // on replay, so the local drift check starts clean.
-    const {scripts} = loadMachineryDigests(builtFolder);
+    const {scripts} = loadMachineryDigests(out);
 
     expect(scripts.length).toBeGreaterThan(0);
     expect(scripts).toEqual(inlineScriptDigests(tapes, repository));
 
-    const score = scoreRule('driver', {
-      machinery: repository,
-      rows: [
-        row('in-changed-function', 16),
-        row('in-unchanged-function', 3),
-        // A fix review raises its findings whatever the tier rule.
-        row('raised-by-a-fix-review', 3, {step: 'fix-review-1'}),
-      ],
-      tapes,
-    });
+    const {dropped, unscored} = score(tapes, [
+      row('in-changed-function', 16),
+      row('in-unchanged-function', 3),
+      row('disputed-as-not-real', 3, {label: 'not-real', status: 'disputed'}),
+      row('agreed-not-real', 3, {label: 'not-real'}),
+      // A fix review raises its findings whatever the tier rule.
+      row('raised-by-a-fix-review', 3, {step: 'fix-review-1'}),
+    ]);
 
-    expect(score.dropped).toEqual(['in-unchanged-function']);
-    expect(score.unscored).toEqual(['raised-by-a-fix-review']);
+    expect(dropped).toEqual(['in-unchanged-function', 'disputed-as-not-real']);
+    expect(unscored).toEqual(['raised-by-a-fix-review']);
   });
 
   test('a binary file the driver shows widens the replayed delta to full; a generated one does not, and its lines go unreviewed', () => {
-    const tapes = build(undefined, [1, 2, 3, 4]);
+    const tapes = build([1, 2, 3, 4].map((n) => runRow(n)));
     const plans = Object.fromEntries(
       tapes.map((tape) => [
         tape.run,
@@ -237,18 +302,14 @@ describe('recording the replay tapes', {timeout: 60_000}, () => {
     });
     // The driver lists a generated file by name only.
     expect(
-      scoreRule('driver', {
-        machinery: repository,
-        rows: [
-          row('in-generated', 1, {file: 'src/generated.txt', run: 'run-3'}),
-        ],
-        tapes,
-      }).dropped
+      score(tapes, [
+        row('in-generated', 1, {file: 'src/generated.txt', run: 'run-3'}),
+      ]).dropped
     ).toEqual(['in-generated']);
   });
 
   test("a tape built with a run's security finding plans full and shows the traces a committed tape must not", () => {
-    const [tape] = build(['run-1']);
+    const [tape] = build([runRow(1), runRow(2)], {securityRuns: ['run-1']});
 
     expect(
       tape === undefined ? undefined : (
@@ -262,6 +323,183 @@ describe('recording the replay tapes', {timeout: 60_000}, () => {
         "the live driver's tier",
       ])
     );
+  });
+
+  test('a finding is credited to the plan that hands it on, and a different finding on its line is not', () => {
+    const tapes = build([
+      runRow(1, {standing: [['Major', 'src/a.ts', 3]]}),
+      runRow(2),
+    ]);
+    const {dropped, handedOn} = score(tapes, [
+      row('repeats-the-earlier-one', 3, {handedOn: 'run-1#0'}),
+      row('another-defect-on-that-line', 3),
+      row('names-no-standing-finding', 3, {handedOn: 'run-1#1'}),
+    ]);
+
+    expect(handedOn).toEqual(['repeats-the-earlier-one']);
+    expect(dropped).toEqual([
+      'another-defect-on-that-line',
+      'names-no-standing-finding',
+    ]);
+  });
+
+  test('a pull request review narrows to the changes since the last one, unless there was none or the run holds a security finding', () => {
+    const rows = [
+      row('in-changed-function', 16, {step: 'pr-review'}),
+      row('in-unchanged-function', 3, {step: 'pr-review-2'}),
+      row('handed-to-the-first-review-only', 3, {
+        handedOn: 'run-1#0',
+        step: 'pr-review',
+      }),
+      row('on-the-body', 3, {file: PR_BODY_FILE, step: 'pr-review'}),
+    ];
+    const first = runRow(1, {
+      prReviewHead: heads[1],
+      standing: [['Major', 'src/a.ts', 3]],
+    });
+    const second = runRow(2, {prReviewHead: heads[2]});
+
+    const droppedFrom = (tapes: readonly RunTape[]): string[] => {
+      const {dropped, missing} = score(tapes, rows);
+
+      expect(missing).toEqual([]);
+
+      return dropped;
+    };
+
+    expect(droppedFrom(build([first, second]))).toEqual([
+      'in-unchanged-function',
+      'handed-to-the-first-review-only',
+    ]);
+    expect(droppedFrom(build([runRow(1), second]))).toEqual([]);
+    expect(
+      droppedFrom(build([first, second], {securityRuns: ['run-2']}))
+    ).toEqual([]);
+  });
+
+  test("an escalated run's second review is scored at the head it read, and in full over a seed no specialist read", () => {
+    const rows = [
+      row('fixed-before-the-second-review', 3, {step: 'review'}),
+      row('first-review-never-saw-it', 3),
+      row('outside-the-delta', 1, {file: 'src/other.ts', step: 'review'}),
+    ];
+    const escalated = runRow(2, {escalatedHead: heads[5], request: 'default'});
+    const seeds = ['specialist', 'default'].map((route) =>
+      build([runRow(1, {request: route, route}), escalated])
+    );
+
+    expect(seeds.map((tapes) => score(tapes, rows).missing)).toEqual([[], []]);
+    expect(seeds.map((tapes) => score(tapes, rows).dropped)).toEqual([
+      ['first-review-never-saw-it', 'outside-the-delta'],
+      ['first-review-never-saw-it'],
+    ]);
+  });
+
+  test('a run is planned from the audit it was asked for, not the route it ended on', () => {
+    expect(tierOf('default', 'default')).toEqual(['delta']);
+    expect(tierOf('default', 'specialist')).toEqual(['full']);
+    // A loop run narrows only from a loop seed.
+    expect(tierOf('specialist', 'loop')).toEqual(['full']);
+  });
+
+  test('a recording replaces the whole tape set, and one that fails leaves it alone', () => {
+    const out = makeFolder();
+
+    writeFileSync(path.join(out, '9-9.json.gz'), 'stale');
+    writeFileSync(path.join(out, 'notes.md'), 'not a tape');
+
+    expect(() =>
+      build([runRow(1), runRow(2), runRow(3, {head: 'f'.repeat(40)})], {out})
+    ).toThrow(/f{40}/);
+    expect(readdirSync(out)).toEqual(['9-9.json.gz', 'notes.md']);
+
+    build([runRow(1), runRow(2)], {out});
+
+    expect(readdirSync(out)).toEqual([
+      '7-2.json.gz',
+      'machinery.json',
+      'notes.md',
+    ]);
+  });
+
+  test('a git too old for the attribute-source options is named as the cause', () => {
+    const toolFolder = mkdtempSync(path.join(scratch, 'old-git-'));
+
+    writeFileSync(
+      path.join(toolFolder, 'git'),
+      `#!/bin/bash
+for argument in "$@"; do
+  case "$argument" in --source | --attr-source=*) exit 129 ;; esac
+done
+PATH=\${PATH#*:} exec git "$@"
+`,
+      {mode: 0o755}
+    );
+
+    expect(() => build([runRow(1), runRow(2)], {toolFolder})).toThrow(
+      /upgrade to git 2\.41/
+    );
+  });
+
+  test('a record a later driver wrote still shows its run was left unreviewed, and one that cannot be read is reported', () => {
+    const [tape] = plainTapes().tapes as [RunTape];
+    const recordFile =
+      Object.keys(tape.rules.driver?.reads ?? {}).find((file) =>
+        file.includes('/record-')
+      ) ?? '';
+    const tracesWith = (record: string): string[] =>
+      securityTraces({
+        ...tape,
+        rules: {driver: {calls: {}, reads: {[recordFile]: record}}},
+      });
+
+    expect(tracesWith('{"reviewed": true, "later": 1}')).toEqual([]);
+    expect(tracesWith('{"reviewed": false, "later": 1}')).toEqual([
+      `an unreviewed record at ${recordFile}`,
+    ]);
+    expect(tracesWith('{"later": 1}')).toEqual([
+      `an unreadable record at ${recordFile}`,
+    ]);
+  });
+
+  test('the replay command exits 0 only when the drops are exactly the accepted ones', () => {
+    const {out} = plainTapes();
+    const labelFile = path.join(scratch, 'labels.json');
+
+    writeFileSync(labelFile, JSON.stringify([row('dropped', 3)]));
+
+    const exitWith = (accepted: readonly string[] | undefined): unknown => {
+      const baselineFile = path.join(scratch, 'baseline.json');
+
+      writeFileSync(
+        baselineFile,
+        JSON.stringify({driver: accepted, 'post-fix-anchor': []})
+      );
+
+      try {
+        runTypeScript(
+          REPLAY_CLI,
+          [
+            '--tapes',
+            out,
+            '--labels',
+            labelFile,
+            '--machinery',
+            repository,
+            ...(accepted === undefined ? [] : ['--baseline', baselineFile]),
+          ],
+          {stdio: 'pipe'}
+        );
+
+        return 0;
+      } catch (error) {
+        return (error as {status?: unknown}).status;
+      }
+    };
+
+    expect(exitWith(['dropped'])).toBe(0);
+    expect(exitWith(undefined)).toBe(1);
+    expect(exitWith(['dropped', 'no-longer-dropped'])).toBe(1);
   });
 
   test('a security flag spelled any other way fails the findings table parse', () => {

@@ -3,16 +3,20 @@
  *
  *   pnpm --dir .gaia/cli exec tsx src/audit-floor/replay-cli.ts \
  *     --tapes <folder> --labels <file> [--rule driver|post-fix-anchor] \
- *     [--machinery <checkout>]
+ *     [--baseline <file>] [--machinery <checkout>]
  *
  * `--machinery` is the checkout whose machinery the replay reads, this one by
- * default. Prints one JSON object: each run's planned tier, and its recorded
- * tier where the tape holds one, the rows the rule drops, any question a tape
+ * default. `--baseline` holds the drops already accepted, as
+ * `test-fixtures/audit-floor/baseline.json` does; without one, none is. Prints
+ * one JSON object: each run's planned tier, and its recorded tier where the
+ * tape holds one, the rows the rule drops and how they differ from the
+ * baseline, the rows reviewed only as a handed-on finding, any question a tape
  * could not answer, the rows raised in a run with no tape, and the taped
  * machinery files whose content in the checkout has changed since recording,
  * with a count of the driver's inline tier-plan scripts that have.
- * Exits 1 when any of the last three is non-empty: the first two leave rows
- * unchecked, and the third means the taped answers may lag the scripts.
+ * Exits 1 when the drops differ from the baseline, or when any of the last
+ * three is non-empty: the first two leave rows unchecked, and the third means
+ * the taped answers may lag the scripts.
  *
  * CI scores the committed tapes without the drift check: re-recording needs
  * every audited head in one machine's object store, and routine changes to
@@ -21,7 +25,9 @@
 import path from 'node:path';
 import {parseArgs} from 'node:util';
 import {
+  baselineDifference,
   inlineScriptDrift,
+  loadBaseline,
   loadLabels,
   loadMachineryDigests,
   loadTapes,
@@ -32,6 +38,7 @@ import {securityTraces} from './tape.js';
 
 const {values} = parseArgs({
   options: {
+    baseline: {type: 'string'},
     labels: {type: 'string'},
     machinery: {
       default: path.resolve(import.meta.dirname, '../../../..'),
@@ -44,7 +51,7 @@ const {values} = parseArgs({
 
 if (values.tapes === undefined || values.labels === undefined) {
   throw new Error(
-    'usage: replay-cli.ts --tapes <folder> --labels <file> [--rule driver|post-fix-anchor] [--machinery <checkout>]'
+    'usage: replay-cli.ts --tapes <folder> --labels <file> [--rule driver|post-fix-anchor] [--baseline <file>] [--machinery <checkout>]'
   );
 }
 
@@ -67,10 +74,16 @@ const score = scoreRule(rule, {
   tapes,
 });
 
+const difference = baselineDifference(
+  score.dropped,
+  values.baseline === undefined ? [] : loadBaseline(values.baseline)[rule]
+);
+
 process.stdout.write(
   `${JSON.stringify(
     {
       ...score,
+      ...difference,
       drift,
       rule,
       runs: score.runs.map(({plan, run}, index) => ({
@@ -105,7 +118,12 @@ if (drift.length > 0) {
   );
 }
 
-process.exitCode =
-  score.missing.length > 0 || score.untaped.length > 0 || drift.length > 0 ?
-    1
-  : 0;
+const problems = [
+  ...difference.noLongerDropped,
+  ...difference.notAccepted,
+  ...drift,
+  ...score.missing,
+  ...score.untaped,
+];
+
+process.exitCode = problems.length > 0 ? 1 : 0;

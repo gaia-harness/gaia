@@ -1,25 +1,27 @@
 /** Reads a folder of run tapes and a label file, validated. */
+import {z} from 'zod';
 import {existsSync, readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {gunzipSync} from 'node:zlib';
-import {labelFileSchema} from './replay.js';
-import type {LabelRow} from './replay.js';
+import {labelFileSchema, scopeRuleSchema} from './replay.js';
+import type {LabelRow, ScopeRule} from './replay.js';
 import {
   contentDigest,
   MACHINERY_DIGESTS_FILE,
   machineryDigestsSchema,
   runTapeSchema,
+  TAPE_SUFFIX,
 } from './tape.js';
 import type {MachineryDigests, RunTape} from './tape.js';
 
 /**
- * Every `*.json.gz` tape in `folder`, in name order. Tapes are stored gzipped
+ * Every tape in `folder`, in name order. Tapes are stored gzipped
  * because they hold raw recorded git output, whose text the repository's
  * whole-tree prose guards would otherwise read as live references.
  */
 export const loadTapes = (folder: string): RunTape[] =>
   readdirSync(folder)
-    .filter((name) => name.endsWith('.json.gz'))
+    .filter((name) => name.endsWith(TAPE_SUFFIX))
     .toSorted((first, second) => first.localeCompare(second))
     .map((name) =>
       runTapeSchema.parse(
@@ -32,6 +34,26 @@ export const loadTapes = (folder: string): RunTape[] =>
 /** The label rows in `file`. */
 export const loadLabels = (file: string): LabelRow[] =>
   labelFileSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
+
+/** The rows each scope rule is already known, and accepted, to drop. */
+const baselineSchema = z.record(scopeRuleSchema, z.array(z.string()));
+
+/** The accepted drops in `file`, by rule. */
+export const loadBaseline = (file: string): Record<ScopeRule, string[]> =>
+  baselineSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
+
+/**
+ * Where a rule's drops differ from the accepted ones: rows it drops that are
+ * not accepted, and accepted rows it no longer drops, which would hide a later
+ * regression on the same row.
+ */
+export const baselineDifference = (
+  dropped: readonly string[],
+  accepted: readonly string[]
+): {noLongerDropped: string[]; notAccepted: string[]} => ({
+  noLongerDropped: accepted.filter((id) => !dropped.includes(id)),
+  notAccepted: dropped.filter((id) => !accepted.includes(id)),
+});
 
 /** `file`'s digest in the `root` checkout, or null where it is absent. */
 export const checkoutDigest = (root: string, file: string): null | string => {

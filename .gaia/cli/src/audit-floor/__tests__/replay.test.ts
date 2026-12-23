@@ -11,7 +11,9 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {runTypeScript} from '../../util/run-typescript-fixture.js';
 import {
+  baselineDifference,
   checkoutDigest,
+  loadBaseline,
   loadLabels,
   loadMachineryDigests,
   loadTapes,
@@ -62,11 +64,8 @@ const readRegistry = (): string | undefined => {
 };
 const tapes = loadTapes(path.join(FLOOR, 'tapes'));
 const labels = loadLabels(path.join(FLOOR, 'labels.json'));
-const baseline = z
-  .record(z.literal(scopeRules), z.array(z.string()))
-  .parse(
-    JSON.parse(readFileSync(path.join(FLOOR, 'baseline.json'), 'utf8'))
-  ) satisfies Record<ScopeRule, string[]>;
+const BASELINE = path.join(FLOOR, 'baseline.json');
+const baseline = loadBaseline(BASELINE);
 
 const scores = Object.fromEntries(
   scopeRules.map((rule) => [
@@ -74,9 +73,6 @@ const scores = Object.fromEntries(
     scoreRule(rule, {machinery: REPOSITORY, rows: labels, tapes}),
   ])
 ) as Record<ScopeRule, ReturnType<typeof scoreRule>>;
-
-const byText = (first: string, second: string): number =>
-  first.localeCompare(second);
 
 /** The first tape with its first driver call taken out, and that call's key. */
 const withFirstCallDropped = (): {dropKey: string; tape: RunTape} => {
@@ -93,14 +89,6 @@ const withFirstCallDropped = (): {dropKey: string; tape: RunTape} => {
   );
 
   return {dropKey, tape: {...tape, rules: {driver: {...driver, calls}}}};
-};
-
-const tapeOf = (pullRequest: number, run: number): RunTape => {
-  const tape = tapes.find(({n, pr}) => pr === pullRequest && n === run);
-
-  if (tape === undefined) throw new Error(`no tape ${pullRequest}-${run}`);
-
-  return tape;
 };
 
 describe('audit floor replay', () => {
@@ -128,9 +116,10 @@ describe('audit floor replay', () => {
   test.each(scopeRules)(
     "the %s rule's drops match the baseline exactly",
     (rule) => {
-      expect(scores[rule].dropped.toSorted(byText)).toEqual(
-        baseline[rule].toSorted(byText)
-      );
+      expect(baselineDifference(scores[rule].dropped, baseline[rule])).toEqual({
+        noLongerDropped: [],
+        notAccepted: [],
+      });
     }
   );
 
@@ -236,11 +225,20 @@ describe('audit floor replay', () => {
         );
       };
 
-      const replay = (labelFile: string): {status: number; stderr: string} => {
+      const replay = (
+        labelFile: string,
+        baselineArguments: readonly string[] = ['--baseline', BASELINE]
+      ): {status: number; stderr: string} => {
         try {
           runTypeScript(
             REPLAY_CLI,
-            ['--tapes', scratchTapes, '--labels', labelFile],
+            [
+              '--tapes',
+              scratchTapes,
+              '--labels',
+              labelFile,
+              ...baselineArguments,
+            ],
             // Bounded inside the test's timeout, so a hung replay is killed.
             {stdio: 'pipe', timeout: REPLAY_TIMEOUT}
           );
@@ -297,7 +295,7 @@ describe('audit floor replay', () => {
         writeDigests(current);
 
         expect(replay(path.join(FLOOR, 'labels.json')).status).toBe(0);
-        expect(replay(untaped).status).toBe(1);
+        expect(replay(untaped, []).status).toBe(1);
 
         const [drifted = ''] = Object.keys(current);
 
@@ -325,19 +323,6 @@ describe('audit floor replay', () => {
     },
     5 * REPLAY_TIMEOUT
   );
-
-  // A loop run narrows only from a loop seed, as the live driver plans it; a
-  // specialist run over the same specialist seed narrows.
-  test('a loop run over a specialist seed replays full', () => {
-    const tape = tapeOf(4164, 3);
-
-    expect(
-      replayRun({...tape, route: 'specialist'}, 'driver', REPOSITORY).plan.tier
-    ).toBe('delta');
-    expect(
-      replayRun({...tape, route: 'loop'}, 'driver', REPOSITORY).plan.tier
-    ).toBe('full');
-  });
 
   test('a tape missing an answer reports the question instead of guessing', () => {
     const {dropKey, tape} = withFirstCallDropped();

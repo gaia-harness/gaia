@@ -17,10 +17,12 @@ A release change that requires the adopter to act, run a command or hand-migrate
 ### Changed
 
 - **New tagline:** GAIA now describes itself as "a disciplined harness for Claude Code", and the README intro calls what clears a source change for merge "the audit" instead of "the Code Audit Team" (#4497).
+- **A re-audit stays small when you edit rules, skills or `CLAUDE.md`:** once an audit has reviewed the whole pull request, a later `gaia audit run` reviews only the changes even when they touch protected instruction prose (rules, skills, commands and `CLAUDE.md` files), so a small wording fix no longer pays for a second full audit. Scripts, hooks, agent definitions, audit prompts, settings and enforcement paths still get the full audit (#4477).
 
 ### Fixed
 
 - **`/update-deps` keeps a security floor that still protects a path:** the override audit compared advisory ids only, so it could remove a floor when the same advisory was already open elsewhere in your tree. It now compares each affected version and dependency path, keeps every override under test when `pnpm audit` truncates any finding's path list, and sees findings below your `auditLevel` (#4498).
+- **GAIA's own check on narrowed audits covers every narrowed review:** the maintainer replay that shows whether a smaller re-audit would miss a known real finding now also scores the pull request review and the specialist review, so a rule that narrows them too far fails before it ships (#4239).
 
 ## [2.4.0] - 2026-12-23
 

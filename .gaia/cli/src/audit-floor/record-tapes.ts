@@ -5,29 +5,37 @@
  * of the run's head, and the machinery at the given revision.
  * Records from before the tier plan existed lack the fields it reads, so
  * real ones would plan every run full; synthesized ones let the replay ask
- * what today's plan would do with that history. They carry no standing
- * findings. Given the runs that raised a security finding, each leaves the
+ * what today's plan would do with that history. Given the runs that raised a
+ * security finding, each leaves the
  * security-seen marker and is not marked reviewed, as the driver does; with
  * none, every run is recorded as if no security finding was raised, which is
  * how the committed tapes are built.
  */
 import {z} from 'zod';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {gzipSync} from 'node:zlib';
 import {realEffects} from '../audit/effects.js';
+import type {Effects} from '../audit/effects.js';
+import {CLI_BUNDLE_CHECK} from '../audit/machinery.js';
 import {writeRecord} from '../audit/publish.js';
 import type {AuditRecord} from '../audit/record.js';
 import {recordDirectory} from '../audit/record.js';
 import {SCOPE_ATTRIBUTES} from '../audit/review-scope.js';
-import {runRoute} from '../audit/run-route.js';
 import {markSecuritySeen} from '../audit/security-seen.js';
-import {recordRoutes} from '../audit/state.js';
 import {execGaiaGit, execGaiaGitRaw} from '../util/git-env.js';
-import {scopeRanges} from './record-tapes-scope.js';
+import {reviewScopes} from './record-tapes-scope.js';
 import {scopeRules, scopeRuleSeeds} from './replay.js';
 import type {ScopeRule} from './replay.js';
+import {measuredRunSchema, standingFindings} from './run-table.js';
+import type {MeasuredRun} from './run-table.js';
 import {
   contentDigest,
   MACHINERY_DIGESTS_FILE,
@@ -36,68 +44,11 @@ import {
   recordingEffects,
   REPLAY_DRIVER,
   REPLAY_ROOTS,
+  TAPE_SUFFIX,
 } from './tape.js';
 import type {RunTape, Tape} from './tape.js';
 
-/** One archived audit run, as the measurement table holds it. */
-export const measuredRunSchema = z
-  .object({
-    base: z.string(),
-    end: z.string(),
-    // A fix outcome the driver writes once a fix ends; any other spelling,
-    // or a commit with no head, fails the parse rather than reading as no
-    // commit.
-    fixes: z.array(
-      z.discriminatedUnion('outcome', [
-        z.object({head: z.string(), outcome: z.literal('committed')}),
-        z.object({
-          head: z.string().optional(),
-          outcome: z.literal('nothing to commit'),
-        }),
-      ])
-    ),
-    head: z.string(),
-    n: z.number().int().positive(),
-    pr: z.number().int().positive(),
-    route: z.array(z.literal(recordRoutes)),
-    run: z.string(),
-    // The live driver's tier: only a local run table holds it, since beside
-    // a tier replayed with no security history it shows which pull requests
-    // that history forced full.
-    tier: z.array(z.array(z.unknown())).optional(),
-    verdict: z.literal(['clean', 'parked']),
-  })
-  .transform((run) => ({
-    ...run,
-    lastFixHead: run.fixes.findLast((fix) => fix.outcome === 'committed')?.head,
-    // A loop run narrows only from a loop seed, so it never replays as a
-    // specialist one.
-    route: runRoute({
-      isLoop: run.route.includes('loop'),
-      isSpecialist: run.route.includes('specialist'),
-    }),
-  }));
-
-type MeasuredRun = z.infer<typeof measuredRunSchema>;
-
-// The measurement tables spell the flag as a JSON boolean or as Python's
-// text; any other spelling fails the parse rather than reading as false.
-const measuredFindingSchema = z.object({
-  run: z.string(),
-  security: z.union([z.boolean(), z.literal(['True', 'False'])]),
-});
-
-/** The runs that raised a security finding, from a findings table. */
-export const securityRunsOf = (findings: unknown): Set<string> =>
-  new Set(
-    z
-      .array(measuredFindingSchema)
-      .parse(findings)
-      .filter(
-        (finding) => finding.security === true || finding.security === 'True'
-      )
-      .map((finding) => finding.run)
-  );
+const INSTALL_TIMEOUT_SECONDS = 300;
 
 const synthesizedRecord = (
   run: MeasuredRun,
@@ -106,10 +57,14 @@ const synthesizedRecord = (
   audit_folder: REPLAY_ROOTS.run,
   base: run.base,
   driver: REPLAY_DRIVER,
-  findings: [],
+  findings: standingFindings(run),
   // The head the run's last committed fix left, or the run's own head.
   head: run.lastFixHead ?? run.head,
   pr: run.pr,
+  pr_reviewed: run.prReviewHead !== undefined,
+  ...(run.prReviewHead === undefined ?
+    {}
+  : {pr_reviewed_head: run.prReviewHead}),
   reason: run.verdict,
   reviewed: !hasSecurity,
   reviewed_head: scopeRuleSeeds[rule](run),
@@ -119,6 +74,40 @@ const synthesizedRecord = (
   tier: 'full',
   verdict: run.verdict,
   written_at: new Date(run.end).toISOString(),
+});
+
+/**
+ * The real effects, with the CLI's packages installed in `root` before a
+ * bundle check runs there: a clone has none, so every check would fail and be
+ * taped as a stale bundle.
+ */
+const effectsWithPackages = (root: string): Effects => ({
+  ...realEffects,
+  run: (command, args, options) => {
+    if (args.some((argument) => argument.endsWith(`/${CLI_BUNDLE_CHECK}`))) {
+      const installed = realEffects.run(
+        'pnpm',
+        [
+          '-C',
+          root,
+          '--filter',
+          './.gaia/cli',
+          'install',
+          '--frozen-lockfile',
+          '--ignore-scripts',
+        ],
+        {timeoutSeconds: INSTALL_TIMEOUT_SECONDS}
+      );
+
+      if (installed.exitCode !== 0) {
+        throw new Error(
+          `cannot install the packages the CLI bundle check needs: ${installed.stderr || installed.stdout}`
+        );
+      }
+    }
+
+    return realEffects.run(command, args, options);
+  },
 });
 
 const recordTape = (
@@ -175,19 +164,22 @@ const recordTape = (
           mapped.replaceAll(replayRoot, realRoot),
         text
       );
+
+    // Every rule starts at the run's head: recording the pull request review's
+    // scope moves the checkout.
+    execGaiaGit(['checkout', '-q', '--detach', '-f', run.head], root);
+
     const tape: Tape = {calls: {}, reads: {}};
     const plan = planReplayRun(
-      run,
-      recordingEffects(realEffects, toReal, {scripts, tape})
+      {base: run.base, pr: run.pr, route: run.request},
+      recordingEffects(effectsWithPackages(root), toReal, {scripts, tape})
     );
 
     if (plan.tier === 'delta') {
-      const ranges = scopeRanges({attributesFile, root}, plan, run);
-
-      tape.hunks =
-        ranges === undefined ?
-          {ancestor: plan.ancestor, isWidened: true, ranges: {}}
-        : {ancestor: plan.ancestor, ranges};
+      tape.scopes = reviewScopes({attributesFile, root}, plan, {
+        hasSecurity: securityRuns.has(run.run),
+        run,
+      });
     }
 
     return tape;
@@ -196,9 +188,13 @@ const recordTape = (
   }
 };
 
+const isTapeSetFile = (name: string): boolean =>
+  name.endsWith(TAPE_SUFFIX) || name === MACHINERY_DIGESTS_FILE;
+
 /**
- * Writes `<pr>-<n>.json.gz` for every re-run in `runs`, and `machinery.json`,
- * the digests of the machinery its calls stand for, into `out`, from the
+ * Replaces the tape set in `out` with one `<pr>-<n>.json.gz` for every re-run
+ * in `runs`, and `machinery.json`, the digests of the machinery its calls
+ * stand for, from the
  * checkout at `repository`, which must hold every run's head and base. Given
  * `securityRuns`, the tapes carry the real security history, and the live
  * driver's tier where `runs` holds it, and are for local use only.
@@ -237,7 +233,6 @@ export const recordTapes = ({
 
     execGaiaGit(['checkout', '-q', '--detach', machinerySha], machineryRoot);
     writeFileSync(attributesFile, SCOPE_ATTRIBUTES);
-    mkdirSync(out, {recursive: true});
 
     const runsByPr = new Map<number, MeasuredRun[]>();
 
@@ -259,18 +254,20 @@ export const recordTapes = ({
       .filter(({run}) => run.n > 1);
 
     for (const {earlier, run} of reruns) {
-      execGaiaGit(['checkout', '-q', '--detach', '-f', run.head], root);
-
       const [recordedTier] = run.tier?.[0] ?? [];
       const tape: RunTape = {
         base: run.base,
         head: run.head,
+        isEscalated: run.escalatedHead !== undefined,
         n: run.n,
         pr: run.pr,
-        route: run.route,
+        ...(run.prReviewHead === undefined ?
+          {}
+        : {prReviewHead: run.prReviewHead}),
         ...(securityRuns !== undefined && typeof recordedTier === 'string' ?
           {recordedTier}
         : {}),
+        route: run.request,
         rules: Object.fromEntries(
           scopeRules.map((rule) => [
             rule,
@@ -288,10 +285,6 @@ export const recordTapes = ({
       };
 
       tapes.push(tape);
-      writeFileSync(
-        path.join(out, `${run.pr}-${run.n}.json.gz`),
-        gzipSync(`${JSON.stringify(tape)}\n`)
-      );
     }
 
     const showAtMachinery = (file: string): string | undefined => {
@@ -319,6 +312,22 @@ export const recordTapes = ({
     const sortedScripts = scriptList.toSorted((first, second) =>
       first.localeCompare(second)
     );
+
+    // Written only now, with every tape in hand: a recording that fails part
+    // way leaves the folder as it was, and one that ends leaves no tape the
+    // run table no longer lists.
+    mkdirSync(out, {recursive: true});
+
+    for (const name of readdirSync(out).filter(isTapeSetFile)) {
+      rmSync(path.join(out, name));
+    }
+
+    for (const tape of tapes) {
+      writeFileSync(
+        path.join(out, `${tape.pr}-${tape.n}${TAPE_SUFFIX}`),
+        gzipSync(`${JSON.stringify(tape)}\n`)
+      );
+    }
 
     writeFileSync(
       path.join(out, MACHINERY_DIGESTS_FILE),

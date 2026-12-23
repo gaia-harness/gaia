@@ -1,17 +1,20 @@
 /**
  * The no-model replay check. For each recorded re-run it asks the current
  * `planTier` what that run would review, from the run's tape, then names each
- * labelled finding the rule would not have reviewed in any run whose first
- * review raised it. A finding counts as reviewed when its run is full, or a
- * delta whose scoped review shows its line: each changed hunk widened to its
- * enclosing function or section, as the tape recorded it. The prose tier runs
- * no code review.
+ * labelled finding the rule would not have reviewed in any run whose first or
+ * pull request review raised it. A finding counts as reviewed when the review
+ * that raised it reads the whole branch, when that review is narrowed but
+ * shows its line (each changed hunk widened to its enclosing function or
+ * section, as the tape recorded it), or when it repeats a finding the earlier
+ * run hands on, which a narrowed first review is given to re-check whatever
+ * its hunks show. The prose tier runs none of these reviews.
  */
 import {z} from 'zod';
+import {PR_BODY_FILE} from '../audit/state.js';
 import {widenedPlan} from '../audit/tier.js';
 import type {TierPlan} from '../audit/tier.js';
 import {planReplayRun, replayEffects} from './tape.js';
-import type {LineRange, RunTape} from './tape.js';
+import type {LineRange, ReviewScopeTape, RunTape} from './tape.js';
 
 /** An earlier run's heads: the one its review read, and its last fix commit's. */
 export type RunHeads = {head: string; lastFixHead?: string};
@@ -50,6 +53,12 @@ const labelRowSchema = z.object({
   occurrences: z
     .array(
       z.object({
+        /**
+         * The finding of an earlier run that this one repeats, by its
+         * standing-finding id: the same defect, judged by both texts, never by
+         * place alone, since one line can hold two defects.
+         */
+        handedOn: z.string().optional(),
         line: z.number().int(),
         run: z.string(),
         severity: z.string(),
@@ -70,16 +79,49 @@ export type LabelRow = z.infer<typeof labelRowSchema>;
 export const labelFileSchema = z.array(labelRowSchema);
 
 export type ReplayedRun = {
-  /** The lines a delta plan's scoped review shows, by path. */
-  hunks?: Record<string, LineRange[]>;
   missing: string[];
   plan: TierPlan;
   run: string;
+  /** What each review shows; one the tier does not run is absent. */
+  shown: Partial<Record<NarrowedReview, 'everything' | ShownRanges>>;
+};
+
+/** The reviews a tier narrows, as the tape names their scopes. */
+type NarrowedReview = 'escalated' | 'prReview' | 'review';
+
+type ShownRanges = Record<string, LineRange[]>;
+
+const EVERYTHING_SHOWN: ReplayedRun['shown'] = {
+  escalated: 'everything',
+  prReview: 'everything',
+  review: 'everything',
+};
+
+/**
+ * What a review narrowed to the changes since `from` shows, by the tape. Adds
+ * the question it leaves open to `missing` when the tape holds no such scope.
+ */
+const readScope = (
+  scope: ReviewScopeTape | undefined,
+  {from, missing, name}: {from: string; missing: string[]; name: string}
+): 'everything' | ShownRanges => {
+  let shown: 'everything' | ShownRanges = {};
+
+  if (scope?.from !== from) {
+    missing.push(`the ${name} scope since ${from.slice(0, 9)}`);
+  } else if (scope.isWidened === true) {
+    shown = 'everything';
+  } else {
+    shown = scope.ranges;
+  }
+
+  return shown;
 };
 
 /**
  * The tier plan the current driver makes for one taped run under `rule`,
- * reading the machinery from the `machinery` checkout.
+ * reading the machinery from the `machinery` checkout, and what each review
+ * of that run would show under it.
  */
 export const replayRun = (
   tape: RunTape,
@@ -88,12 +130,14 @@ export const replayRun = (
 ): ReplayedRun => {
   const recorded = tape.rules[rule];
   const missing: string[] = [];
+  const {isEscalated, prReviewHead, run} = tape;
 
   if (recorded === undefined) {
     return {
       missing: [`no ${rule} tape`],
       plan: {reason: 'no tape', tier: 'full'},
-      run: tape.run,
+      run,
+      shown: EVERYTHING_SHOWN,
     };
   }
 
@@ -102,36 +146,75 @@ export const replayRun = (
     replayEffects(recorded, {machinery, missing})
   );
 
-  if (plan.tier !== 'delta') return {missing, plan, run: tape.run};
+  if (plan.tier === 'full') {
+    return {missing, plan, run, shown: EVERYTHING_SHOWN};
+  }
 
-  // The tape holds the scope of the delta the recording planned; a plan from
-  // another ancestor, or with a path it never diffed, has none to score.
-  const {hunks} = recorded;
-  const isSameAncestor = hunks?.ancestor === plan.ancestor;
+  if (plan.tier === 'prose') return {missing, plan, run, shown: {}};
 
-  if (isSameAncestor && hunks.isWidened === true) {
+  const {scopes} = recorded;
+  const {ancestor, isSpecialistSeed, paths, prReviewedHead} = plan;
+  const review = readScope(scopes?.review, {
+    from: ancestor,
+    missing,
+    name: 'first review',
+  });
+
+  if (review === 'everything') {
     return {
       missing,
       plan: widenedPlan('the delta scope could not be read'),
-      run: tape.run,
+      run,
+      shown: EVERYTHING_SHOWN,
     };
   }
 
-  const unscoped =
-    isSameAncestor ?
-      plan.paths.filter((file) => !Object.hasOwn(hunks.ranges, file))
-    : plan.paths;
+  // The tape holds the scope of the paths the recording planned; a path only
+  // today's plan covers was never diffed.
+  if (scopes?.review.from === ancestor) {
+    missing.push(
+      ...paths
+        .filter((file) => !Object.hasOwn(review, file))
+        .map((file) => `hunks of ${file} since ${ancestor.slice(0, 9)}`)
+    );
+  }
+
+  const escalated =
+    isEscalated && isSpecialistSeed ?
+      readScope(scopes?.escalated, {
+        from: ancestor,
+        missing,
+        name: 'escalated review',
+      })
+    : 'everything';
+  // Widening either review replaces the run's plan, and its pull request
+  // review then covers everything, as it does with no earlier one to start from.
+  const isWidenedLater = isEscalated && escalated === 'everything';
+  const prReview =
+    (
+      prReviewHead === undefined ||
+      prReviewedHead === undefined ||
+      isWidenedLater
+    ) ?
+      'everything'
+    : readScope(scopes?.prReview, {
+        from: prReviewedHead,
+        missing,
+        name: 'pull request review',
+      });
+  const planned = new Set(paths);
 
   return {
-    hunks: hunks?.ranges,
-    missing: [
-      ...missing,
-      ...unscoped.map(
-        (file) => `hunks of ${file} since ${plan.ancestor.slice(0, 9)}`
-      ),
-    ],
+    missing,
     plan,
-    run: tape.run,
+    run,
+    shown: {
+      escalated,
+      prReview,
+      review: Object.fromEntries(
+        Object.entries(review).filter(([file]) => planned.has(file))
+      ),
+    },
   };
 };
 
@@ -160,28 +243,66 @@ export const inlineScriptDigests = (
   return digests.toSorted((first, second) => first.localeCompare(second));
 };
 
-/** Whether `replayed` reviews `line` of `file`. */
-const isReviewed = (
-  {hunks, plan}: ReplayedRun,
-  {file, line}: {file: string; line: number}
-): boolean =>
-  plan.tier === 'full' ||
-  (plan.tier === 'delta' &&
-    plan.paths.includes(file) &&
-    (hunks?.[file] ?? []).some(
-      ([first, last]) => line >= first && line <= last
-    ));
+type Occurrence = LabelRow['occurrences'][number];
 
-// The steps that run a run's first review: the default flow's and the
-// specialist flow's. A fix review or prose check raises its findings whatever
-// the rule, at lines of a later head. The tier also narrows the pull request
-// review, which the replay does not model, so its rows go unscored too. A
-// step the driver renames leaves its rows unscored, which the floor test
-// reports.
-const firstReviewSteps: ReadonlySet<string> = new Set([
-  'first-review',
-  'review',
-]);
+/** Whether `review` shows a finding at `line` of `file` under the replayed plan. */
+const isShown = (
+  {shown}: ReplayedRun,
+  review: NarrowedReview,
+  {file, line}: {file: string; line: number}
+): boolean => {
+  const scope = shown[review];
+
+  if (scope === undefined) return false;
+
+  // The pull request review's bundle always holds the whole body.
+  if (
+    scope === 'everything' ||
+    (review === 'prReview' && file === PR_BODY_FILE)
+  ) {
+    return true;
+  }
+
+  return (scope[file] ?? []).some(
+    ([first, last]) => line >= first && line <= last
+  );
+};
+
+/**
+ * Whether the replayed plan hands the first review the finding `handedOn`
+ * names: the driver gives a narrowed review every finding its seed left
+ * standing. The pull request review is handed only those on the body, which
+ * `isShown` already counts.
+ */
+const isHandedOn = (
+  {plan}: ReplayedRun,
+  review: NarrowedReview,
+  {handedOn}: Occurrence
+): boolean =>
+  handedOn !== undefined &&
+  review !== 'prReview' &&
+  plan.tier === 'delta' &&
+  plan.priorFindings.some(({id}) => id === handedOn);
+
+const PR_REVIEW_STEP = /^pr-review(?:-\d+)?$/;
+
+/**
+ * Which narrowed review a run's `step` is. A default run's first review is its
+ * own step, so `review` is the specialist flow's: the first one of a
+ * specialist run, the second one of a default run that escalated. Undefined
+ * for a fix review or prose check, which raises its findings whatever the
+ * rule, at lines of a later head. A step the driver renames is undefined too
+ * and leaves its rows unscored, which the floor test reports.
+ */
+const reviewOfStep = (
+  step: string,
+  isEscalated: boolean
+): NarrowedReview | undefined => {
+  if (step === 'first-review') return 'review';
+  if (step === 'review') return isEscalated ? 'escalated' : 'review';
+
+  return PR_REVIEW_STEP.test(step) ? 'prReview' : undefined;
+};
 
 /**
  * A row the replay holds against a rule: every row a person or both labelers
@@ -193,10 +314,15 @@ export const isCounted = (row: LabelRow): boolean =>
 export type RuleScore = {
   /** Counted rows no run that raised them would have reviewed. */
   dropped: string[];
+  /**
+   * Counted rows reviewed only because the plan hands on the finding they
+   * repeat: no review that raised them shows their line.
+   */
+  handedOn: string[];
   /** Questions a tape could not answer; a non-empty list makes the score void. */
   missing: string[];
   runs: ReplayedRun[];
-  /** Counted rows no first review raised, which the replay does not score. */
+  /** Counted rows no review the tier narrows raised, which the replay does not score. */
   unscored: string[];
   /** Counted rows a run that raised them had no tape for. */
   untaped: string[];
@@ -220,35 +346,51 @@ export const scoreRule = (
   }: {machinery: string; rows: readonly LabelRow[]; tapes: readonly RunTape[]}
 ): RuleScore => {
   const runs = tapes.map((tape) => replayRun(tape, rule, machinery));
-  const byRun = new Map(runs.map((replayed) => [replayed.run, replayed]));
+  const byRun = new Map(
+    tapes.map((tape, index) => [
+      tape.run,
+      {isEscalated: tape.isEscalated, replayed: runs[index]},
+    ])
+  );
   const dropped: string[] = [];
+  const handedOn: string[] = [];
   const unscored: string[] = [];
   const untaped: string[] = [];
 
   for (const row of rows.filter(isCounted)) {
-    const raised = row.occurrences.filter((occurrence) =>
-      firstReviewSteps.has(occurrence.step)
+    const raised = row.occurrences.filter(
+      ({step}) => reviewOfStep(step, false) !== undefined
     );
+    const verdicts = raised.flatMap((occurrence) => {
+      const {isEscalated = false, replayed} = byRun.get(occurrence.run) ?? {};
+      const review = reviewOfStep(occurrence.step, isEscalated);
 
-    const replayed = raised.flatMap((occurrence) => {
-      const run = byRun.get(occurrence.run);
-
-      return run === undefined ? [] : [{line: occurrence.line, run}];
+      return replayed === undefined || review === undefined ?
+          []
+        : [
+            {
+              isHandedOn: isHandedOn(replayed, review, occurrence),
+              isShown: isShown(replayed, review, {
+                file: row.file,
+                line: occurrence.line,
+              }),
+            },
+          ];
     });
 
     if (raised.length === 0) {
       unscored.push(row.id);
-    } else if (replayed.length < raised.length) {
+    } else if (verdicts.length < raised.length) {
       untaped.push(row.id);
-    } else if (
-      !replayed.some(({line, run}) => isReviewed(run, {file: row.file, line}))
-    ) {
-      dropped.push(row.id);
+    } else if (!verdicts.some((verdict) => verdict.isShown)) {
+      (verdicts.some((verdict) => verdict.isHandedOn) ? handedOn : dropped
+      ).push(row.id);
     }
   }
 
   return {
     dropped,
+    handedOn,
     missing: runs.flatMap((replayed) =>
       replayed.missing.map((question) => `${replayed.run}: ${question}`)
     ),
