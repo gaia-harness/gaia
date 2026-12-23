@@ -526,7 +526,7 @@ run_references() {
   [ "$output" = "UNREFERENCED" ]
 }
 
-@test "references: a file the same update removes is no reference, and a file it keeps is one" {
+@test "references: an unedited file the same update removes is no reference, and a file it keeps is one" {
   make_reference_repo
   printf 'see docs/old-tool.md\n' >"$REFERENCE_REPO/docs/also-removed.md"
   write_manifest "$BASELINE" docs/old-tool.md docs/also-removed.md readme.md
