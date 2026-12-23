@@ -51,9 +51,11 @@ tree_root="$(gaia_resolve_tree_root "$tree_argument" 2>/dev/null)" || {
 
 package_status=0
 package_directory="$(gaia_ports_package_directory "$tree_root")" || package_status=$?
-if [ "$package_status" -ne 0 ]; then
-  # On 4 the lookup has printed why the registry cannot be read.
-  [ "$package_status" -eq 4 ] || printf 'GAIA: no package under %s has a react-router.config.* file or a vite.config.* that uses devPortsPlugin, so there is no port package to read ports for.\n' "$tree_root" >&2
+if [ "$package_status" -eq 4 ]; then
+  gaia_ports_registry_error "$tree_root" >&2
+  exit 5
+elif [ "$package_status" -ne 0 ]; then
+  printf 'GAIA: no package under %s has a react-router.config.* file or a vite.config.* that uses devPortsPlugin, so there is no port package to read ports for.\n' "$tree_root" >&2
   exit 5
 fi
 port_file="$package_directory/$GAIA_PORTS_FILE_NAME"

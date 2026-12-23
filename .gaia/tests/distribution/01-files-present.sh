@@ -62,16 +62,12 @@ for sentinel in .gaia/VERSION .gaia/manifest.json; do
   [ -e "$STAGING/$sentinel" ] || { fail "sentinel missing: $sentinel"; exit 1; }
 done
 
-# The project's own files ship, so a new project starts with them, but an update
-# from this release lists neither: this set holds every path the merge walk visits.
-EXPECTED_PATHS="$(bash "$STAGING/.gaia/scripts/update-gaia-report.sh" expected-paths --baseline-dir "$STAGING" --latest-dir "$STAGING")"
-[ -n "$EXPECTED_PATHS" ] || { fail "the update's expected path set is empty"; exit 1; }
+# The project's own files ship, so a new project starts with them, but the
+# manifest lists neither, so an update from this release never visits them.
 for project_file in pnpm-lock.yaml wiki/.state.json; do
   [ -s "$STAGING/$project_file" ] || { fail "missing from staging: $project_file"; exit 1; }
-  if grep -qxF -- "$project_file" <<<"$EXPECTED_PATHS"; then
-    fail "an update would merge the project's own $project_file"
-    exit 1
-  fi
+  jq -e --arg path "$project_file" '.files | type == "object" and (has($path) | not)' "$STAGING/.gaia/manifest.json" >/dev/null \
+    || { fail "an update would merge the project's own $project_file"; exit 1; }
 done
 
 # .gaia/VERSION should be a single line ending with a newline,

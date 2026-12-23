@@ -83,7 +83,7 @@ tree_root="$(gaia_resolve_tree_root "$tree_argument" 2>/dev/null)" || {
 package_status=0
 package_directory="$(gaia_ports_package_directory "$tree_root")" || package_status=$?
 if [ "$package_status" -eq 4 ]; then
-  printf 'GAIA dev smoke: cannot tell which package to test.\n' >&2
+  printf 'GAIA dev smoke: cannot tell which package to test. %s\n' "$(gaia_ports_registry_error "$tree_root")" >&2
   exit 3
 elif [ "$package_status" -ne 0 ]; then
   printf "GAIA dev smoke: skipped, no server was started or tested, because no package under %s uses GAIA's dev ports. To have one tested, add devPortsPlugin (dev-ports-vite-plugin.ts) to its vite.config.\n" "$tree_root"
