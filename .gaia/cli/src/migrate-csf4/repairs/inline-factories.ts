@@ -6,9 +6,7 @@
  * `.test()` attached to it would dereference nothing.
  */
 import type {
-  BindingName,
   CallExpression,
-  Expression,
   Identifier,
   Node,
   ObjectLiteralExpression,
@@ -27,6 +25,14 @@ import {
 } from './ast.js';
 import type {StoryFactory, Ts} from './ast.js';
 import {
+  boundNames,
+  hasDependentDefault,
+  isCaptured,
+  isNamePosition,
+  isWritten,
+} from './parameter-bindings.js';
+import type {Binding, Bindings} from './parameter-bindings.js';
+import {
   applyEdits,
   dropTypeAnnotation,
   removeStatementEdit,
@@ -35,10 +41,6 @@ import type {TextEdit} from './text-edits.js';
 
 /** An argument that needs no parentheses wherever it is substituted. */
 const SIMPLE_ARGUMENT = /^(?:[\w$.]+|'[^'\\]*'|"[^"\\]*"|`[^`\\$]*`)$/u;
-
-type Binding = {node: Expression | undefined; text: string};
-
-type Bindings = ReadonlyMap<string, Binding>;
 
 /** The object literal a factory returns, unwrapping a `meta.story(...)` wrapper. */
 const returnedObject = (
@@ -72,23 +74,6 @@ const returnedObject = (
 
 const escapeTemplateText = (text: string): string =>
   text.replaceAll('\\', '\\\\').replaceAll('`', '\\`').replaceAll('${', '\\${');
-
-/** Whether `node` names a property, member or declaration rather than a value. */
-const isNamePosition = (ts: Ts, node: Identifier): boolean => {
-  const {parent} = node;
-
-  return (
-    ((ts.isPropertyAccessExpression(parent) ||
-      ts.isPropertyAssignment(parent) ||
-      ts.isMethodDeclaration(parent) ||
-      ts.isJsxAttribute(parent) ||
-      ts.isParameter(parent) ||
-      ts.isVariableDeclaration(parent) ||
-      ts.isBindingElement(parent)) &&
-      parent.name === node) ||
-    (ts.isBindingElement(parent) && parent.propertyName === node)
-  );
-};
 
 /** The edit replacing one parameter reference, relative to `offset`. */
 const referenceEdit = (
@@ -132,14 +117,6 @@ const referenceEdit = (
   return {end, start, text};
 };
 
-/** Every name a parameter binds, through any nesting of patterns. */
-const boundNames = (ts: Ts, name: BindingName): string[] =>
-  ts.isIdentifier(name) ?
-    [name.text]
-  : name.elements.flatMap((element) =>
-      ts.isBindingElement(element) ? boundNames(ts, element.name) : []
-    );
-
 /** `scope` without the names a function's own parameters shadow. */
 const unshadowed = (ts: Ts, node: Node, scope: Bindings): Bindings => {
   if (!ts.isFunctionLike(node)) return scope;
@@ -152,13 +129,17 @@ const unshadowed = (ts: Ts, node: Node, scope: Bindings): Bindings => {
     : scope;
 };
 
-/** `literal`'s text with each parameter reference replaced by its argument. */
+/**
+ * `literal`'s text with each parameter reference replaced by its argument, or
+ * undefined when a parameter is written to, which no argument text can take.
+ */
 const substitute = (
   ts: Ts,
   source: string,
   {bindings, literal}: {bindings: Bindings; literal: ObjectLiteralExpression}
-): string => {
+): string | undefined => {
   const edits: TextEdit[] = [];
+  const writes: Node[] = [];
   const offset = literal.getStart();
 
   const visit = (node: Node, scope: Bindings): void => {
@@ -166,6 +147,7 @@ const substitute = (
     const binding = ts.isIdentifier(node) ? inner.get(node.text) : undefined;
 
     if (binding && ts.isIdentifier(node) && !isNamePosition(ts, node)) {
+      if (isWritten(ts, node)) writes.push(node);
       const edit = referenceEdit(ts, node, {binding, offset});
 
       if (edit) edits.push(edit);
@@ -177,7 +159,9 @@ const substitute = (
 
   visit(literal, bindings);
 
-  return applyEdits(source.slice(offset, literal.end), edits);
+  return writes.length > 0 ?
+      undefined
+    : applyEdits(source.slice(offset, literal.end), edits);
 };
 
 const metaNameOf = (ts: Ts, file: SourceFile): string => {
@@ -233,10 +217,17 @@ const inlineEdits = (
     ) && !call.arguments.some((argument) => ts.isSpreadElement(argument));
 
   if (!literal || !plainCall) return undefined;
-  const objectText = substitute(ts, source, {
-    bindings: bindArguments(source, built),
-    literal,
-  });
+  const bindings = bindArguments(source, built);
+
+  if (
+    hasDependentDefault(ts, {...built, bindings}) ||
+    isCaptured(ts, literal, bindings)
+  ) {
+    return undefined;
+  }
+  const objectText = substitute(ts, source, {bindings, literal});
+
+  if (objectText === undefined) return undefined;
 
   return {
     edits: [
@@ -280,7 +271,7 @@ export const inlineFactoryExports = (
       );
     } else {
       notes.push(
-        `could not inline the factory-built story ${name}: its factory is not a plain object factory`
+        `could not inline the factory-built story ${name}: its factory is not a plain object factory, or inlining it would change what a parameter or argument means`
       );
     }
   }

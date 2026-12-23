@@ -4,6 +4,10 @@
 # Quality Gate already lints staged files, so CI is the backstop for commits
 # that skipped it, and a whole-tree lint is slow at scale.
 #
+# What it does not catch: a type-aware rule judges a file by the types it
+# imports, so a changed type can put an error in an untouched importer. That
+# file is not in the delta, and only a whole-app lint reports it.
+#
 # Usage: frontend-lint-delta.sh --root <dir> --base <ref> [--plan]
 #
 # --base is the last-green base the job resolved (.github/audit/resolve-check-base.sh).

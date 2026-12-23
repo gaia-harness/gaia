@@ -1,0 +1,123 @@
+#!/usr/bin/env bats
+# Tests for the lint scripts' cache wrapper (.gaia/scripts/eslint-keyed-cache.mjs).
+#
+# The wrapper's cases run a copy of it inside a scratch workspace, with a stub
+# `eslint` on PATH that records the cache location it is given, so no case
+# lints anything.
+#
+# Run under bash 5 (.claude/rules/bats-assertions.md):
+#   bash .gaia/scripts/bats5.sh .gaia/scripts/tests/eslint-keyed-cache.bats
+
+bats_require_minimum_version 1.5.0
+
+setup() {
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  FIXTURE="$BATS_TEST_TMPDIR/fixture"
+  PACKAGE="$FIXTURE/apps/web"
+  CACHE="$PACKAGE/node_modules/.cache/eslint"
+  mkdir -p "$FIXTURE/.gaia/scripts" "$PACKAGE/app" "$FIXTURE/packages/shared" \
+    "$PACKAGE/node_modules/.cache" "$BATS_TEST_TMPDIR/bin"
+  cp "$REPO_ROOT/.gaia/scripts/eslint-keyed-cache.mjs" "$FIXTURE/.gaia/scripts/"
+  WRAPPER="$FIXTURE/.gaia/scripts/eslint-keyed-cache.mjs"
+  printf 'export const provided = 1;\n' > "$PACKAGE/app/provider.ts"
+  printf 'export const shared = 1;\n' > "$FIXTURE/packages/shared/index.ts"
+  printf '{}\n' > "$PACKAGE/tsconfig.json"
+  printf 'lockfileVersion: 9\n' > "$FIXTURE/pnpm-lock.yaml"
+  cat > "$BATS_TEST_TMPDIR/bin/eslint" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" > "$ESLINT_ARGUMENTS"
+while [ "$#" -gt 0 ]; do
+  [ "$1" = --cache-location ] && { mkdir -p "$(dirname "$2")"; : >> "$2"; }
+  shift
+done
+exit "${ESLINT_STATUS:-0}"
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/eslint"
+  export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  export ESLINT_ARGUMENTS="$BATS_TEST_TMPDIR/arguments"
+}
+
+# run_wrapper: lint the fixture package and leave the cache file's name in KEY.
+run_wrapper() {
+  cd "$PACKAGE" || return 1
+  run node "$WRAPPER" ./node_modules/.cache/eslint --max-warnings=0 src
+  KEY="$(ls "$CACHE")"
+}
+
+@test "the cache is reused while nothing changes and dropped when any input changes" {
+  run_wrapper
+  [ "$status" -eq 0 ]
+  first="$KEY"
+  grep -qF -- "--cache --cache-location " "$ESLINT_ARGUMENTS"
+  grep -qF -- "node_modules/.cache/eslint/$first --max-warnings=0 src" "$ESLINT_ARGUMENTS"
+
+  echo "case: build output and installed packages are not inputs"
+  printf 'kept\n' > "$CACHE/$first"
+  mkdir -p "$PACKAGE/build" "$PACKAGE/.playwright/output" "$PACKAGE/node_modules/dependency"
+  printf '{}\n' > "$PACKAGE/.playwright/output/results.json"
+  printf 'export const built = 1;\n' > "$PACKAGE/build/server.js"
+  printf 'export const installed = 1;\n' > "$PACKAGE/node_modules/dependency/index.js"
+  run_wrapper
+  [ "$KEY" = "$first" ]
+  grep -qxF kept "$CACHE/$first"
+
+  previous="$first"
+  for input in app/provider.ts app/added.ts app/coverage/types.ts app/styles/theme.css \
+    app/logo.svg tsconfig.json eslint.config.mjs .react-router/types/routes.d.ts \
+    ../../packages/shared/dist/index.d.ts ../../tsconfig.base.json ../../pnpm-lock.yaml \
+    ../../node_modules/.pnpm/lock.yaml ../../.editorconfig; do
+    mkdir -p "$PACKAGE/$(dirname "$input")"
+    printf '// changed\n' >> "$PACKAGE/$input"
+    run_wrapper
+    # One file in the directory: the earlier key's cache is gone.
+    [ "$(wc -l <<<"$KEY")" -eq 1 ] || { echo "stale cache kept after $input" >&2; return 1; }
+    [ "$KEY" != "$previous" ] || { echo "same key after $input" >&2; return 1; }
+    previous="$KEY"
+  done
+}
+
+@test "a cache file at the directory path is replaced, and eslint's exit status passes through" {
+  : > "$CACHE"
+  export ESLINT_STATUS=1
+  run_wrapper
+  [ "$status" -eq 1 ]
+  [ -d "$CACHE" ]
+}
+
+# bats test_tags=protected
+@test "a cache directory outside node_modules is never cleared" {
+  cd "$PACKAGE"
+  # Named like a cache key, the one shape the wrapper deletes.
+  hex_named="app/$(printf 'a%.0s' $(seq 1 64))"
+  : > "$hex_named"
+  run node "$WRAPPER" app
+  [ "$status" -eq 0 ]
+  [ -f "$hex_named" ]
+  grep -qF -- "linting without a cache" <<<"$output"
+}
+
+@test "inputs that cannot be read lint without a cache" {
+  mkdir -p "$PACKAGE/app/locked"
+  chmod 000 "$PACKAGE/app/locked"
+  cd "$PACKAGE"
+  run node "$WRAPPER" ./node_modules/.cache/eslint src
+  chmod 755 "$PACKAGE/app/locked"
+  [ "$status" -eq 0 ]
+  grep -qF -- "linting without a cache" <<<"$output"
+  [ "$(cat "$ESLINT_ARGUMENTS")" = src ]
+}
+
+@test "a missing cache directory argument is a usage error" {
+  cd "$PACKAGE"
+  run node "$WRAPPER"
+  [ "$status" -eq 2 ]
+}
+
+# bats test_tags=whole-tree
+@test "each lint script that keeps a cache keys it through the wrapper" {
+  for manifest in apps/web/package.json apps/web/.lintstagedrc.json .gaia/cli/package.json; do
+    [ -f "$REPO_ROOT/$manifest" ] || { echo "missing $manifest" >&2; return 1; }
+    grep -qE -- '--cache([ "]|-location)' "$REPO_ROOT/$manifest" && { echo "unkeyed cache in $manifest" >&2; return 1; }
+    grep -qF -- 'eslint-keyed-cache.mjs' "$REPO_ROOT/$manifest" || { echo "no wrapper in $manifest" >&2; return 1; }
+  done
+}

@@ -72,7 +72,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[knip]]
 - [[react-doctor]]: React security/perf/a11y scanner (`npx`); advisory, single canonical `apps/web/doctor.config.ts`, duplicate-config guard.
 - [[pnpm-audit]]: dependency-CVE advisory oracle (`pnpm audit --json`); read-only, advisory, baseline-scoped.
-- [[pnpm-overrides]]: applying `overrides`/security-floor changes needs `pnpm dedupe`; `pnpm install` short-circuits "Already up to date".
+- [[pnpm-overrides]]: how an `overrides`/security-floor change reaches the lockfile, and how to verify it.
 - [[Vitest]]
 - [[Playwright]]
 - [[playwright-cli]]: global `@playwright/cli` install, the scoped `npx` fallback, the deprecated unscoped package trap, and which invocation wins over the vendored skill's own advice.

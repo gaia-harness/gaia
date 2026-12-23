@@ -52053,6 +52053,82 @@ var foldStoryAssignments = (ts, source, filePath) => {
   return { notes, source: current };
 };
 
+// src/migrate-csf4/repairs/parameter-bindings.ts
+var isNamePosition = (ts, node2) => {
+  const { parent } = node2;
+  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isJsxAttribute(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent)) && parent.name === node2 || ts.isBindingElement(parent) && parent.propertyName === node2;
+};
+var boundNames = (ts, name) => ts.isIdentifier(name) ? [name.text] : name.elements.flatMap(
+  (element2) => ts.isBindingElement(element2) ? boundNames(ts, element2.name) : []
+);
+var innerBindings = (ts, node2) => {
+  const declarations = /* @__PURE__ */ new Set();
+  const parameters = /* @__PURE__ */ new Set();
+  const visit2 = (child) => {
+    if (ts.isParameter(child)) {
+      for (const name of boundNames(ts, child.name)) parameters.add(name);
+    } else if (ts.isVariableDeclaration(child)) {
+      for (const name of boundNames(ts, child.name)) declarations.add(name);
+    } else if ((ts.isFunctionDeclaration(child) || ts.isFunctionExpression(child) || ts.isClassDeclaration(child) || ts.isClassExpression(child) || ts.isEnumDeclaration(child)) && child.name) {
+      declarations.add(child.name.text);
+    }
+    ts.forEachChild(child, visit2);
+  };
+  visit2(node2);
+  return { declarations, parameters };
+};
+var isBoundWithin = (ts, node2, root) => {
+  for (let scope = node2.parent; ; scope = scope.parent) {
+    const names = ts.isFunctionLike(scope) ? scope.parameters.flatMap(({ name }) => boundNames(ts, name)) : ts.isBlock(scope) ? scope.statements.flatMap(
+      (statement) => ts.isVariableStatement(statement) ? statement.declarationList.declarations.flatMap(
+        ({ name }) => boundNames(ts, name)
+      ) : []
+    ) : [];
+    if (names.includes(node2.text)) return true;
+    if (scope === root) return false;
+  }
+};
+var outsideReads = (ts, node2) => {
+  const names = [];
+  const visit2 = (child) => {
+    if (ts.isIdentifier(child) && !isNamePosition(ts, child) && (child === node2 || !isBoundWithin(ts, child, node2))) {
+      names.push(child.text);
+    }
+    ts.forEachChild(child, visit2);
+  };
+  visit2(node2);
+  return names;
+};
+var isCaptured = (ts, literal2, bindings) => {
+  const { declarations, parameters } = innerBindings(ts, literal2);
+  return [...bindings].some(
+    ([name, { node: node2 }]) => declarations.has(name) || node2 !== void 0 && outsideReads(ts, node2).some(
+      (read) => declarations.has(read) || parameters.has(read)
+    )
+  );
+};
+var isWritten = (ts, node2) => {
+  const { parent } = node2;
+  if (ts.isBinaryExpression(parent)) {
+    return parent.left === node2 && parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
+  }
+  if (ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent)) {
+    return parent.operator === ts.SyntaxKind.PlusPlusToken || parent.operator === ts.SyntaxKind.MinusMinusToken;
+  }
+  if (ts.isForInStatement(parent) || ts.isForOfStatement(parent)) {
+    return parent.initializer === node2;
+  }
+  const isPatternPart = ts.isArrayLiteralExpression(parent) || ts.isObjectLiteralExpression(parent) || ts.isSpreadElement(parent) || ts.isSpreadAssignment(parent) || ts.isShorthandPropertyAssignment(parent) || ts.isPropertyAssignment(parent) && parent.initializer === node2 || ts.isParenthesizedExpression(parent) || ts.isNonNullExpression(parent) || ts.isAsExpression(parent) || ts.isSatisfiesExpression(parent);
+  return isPatternPart && isWritten(ts, parent);
+};
+var hasDependentDefault = (ts, {
+  bindings,
+  call,
+  factory
+}) => factory.node.parameters.slice(call.arguments.length).some(
+  ({ initializer: initializer3 }) => initializer3 !== void 0 && outsideReads(ts, initializer3).some((name) => bindings.has(name))
+);
+
 // src/migrate-csf4/repairs/inline-factories.ts
 var SIMPLE_ARGUMENT = /^(?:[\w$.]+|'[^'\\]*'|"[^"\\]*"|`[^`\\$]*`)$/u;
 var returnedObject = (ts, factory) => {
@@ -52070,10 +52146,6 @@ var returnedObject = (ts, factory) => {
   return ts.isObjectLiteralExpression(object2) ? object2 : void 0;
 };
 var escapeTemplateText = (text) => text.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
-var isNamePosition = (ts, node2) => {
-  const { parent } = node2;
-  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isJsxAttribute(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent)) && parent.name === node2 || ts.isBindingElement(parent) && parent.propertyName === node2;
-};
 var referenceEdit = (ts, node2, { binding, offset }) => {
   const { parent } = node2;
   const start = node2.getStart() - offset;
@@ -52095,9 +52167,6 @@ var referenceEdit = (ts, node2, { binding, offset }) => {
   const text = SIMPLE_ARGUMENT.test(binding.text) ? binding.text : `(${binding.text})`;
   return { end, start, text };
 };
-var boundNames = (ts, name) => ts.isIdentifier(name) ? [name.text] : name.elements.flatMap(
-  (element2) => ts.isBindingElement(element2) ? boundNames(ts, element2.name) : []
-);
 var unshadowed = (ts, node2, scope) => {
   if (!ts.isFunctionLike(node2)) return scope;
   const shadowed = new Set(
@@ -52107,11 +52176,13 @@ var unshadowed = (ts, node2, scope) => {
 };
 var substitute = (ts, source, { bindings, literal: literal2 }) => {
   const edits = [];
+  const writes = [];
   const offset = literal2.getStart();
   const visit2 = (node2, scope) => {
     const inner = unshadowed(ts, node2, scope);
     const binding = ts.isIdentifier(node2) ? inner.get(node2.text) : void 0;
     if (binding && ts.isIdentifier(node2) && !isNamePosition(ts, node2)) {
+      if (isWritten(ts, node2)) writes.push(node2);
       const edit = referenceEdit(ts, node2, { binding, offset });
       if (edit) edits.push(edit);
     }
@@ -52120,7 +52191,7 @@ var substitute = (ts, source, { bindings, literal: literal2 }) => {
     });
   };
   visit2(literal2, bindings);
-  return applyEdits(source.slice(offset, literal2.end), edits);
+  return writes.length > 0 ? void 0 : applyEdits(source.slice(offset, literal2.end), edits);
 };
 var metaNameOf = (ts, file2) => {
   const previewImport = findPreviewImport(ts, file2);
@@ -52147,10 +52218,12 @@ var inlineEdits = (ts, source, {
     (parameter) => ts.isIdentifier(parameter.name) && !parameter.dotDotDotToken
   ) && !call.arguments.some((argument) => ts.isSpreadElement(argument));
   if (!literal2 || !plainCall) return void 0;
-  const objectText = substitute(ts, source, {
-    bindings: bindArguments(source, built),
-    literal: literal2
-  });
+  const bindings = bindArguments(source, built);
+  if (hasDependentDefault(ts, { ...built, bindings }) || isCaptured(ts, literal2, bindings)) {
+    return void 0;
+  }
+  const objectText = substitute(ts, source, { bindings, literal: literal2 });
+  if (objectText === void 0) return void 0;
   return {
     edits: [
       ...dropTypeAnnotation(declaration),
@@ -52183,7 +52256,7 @@ var inlineFactoryExports = (ts, source, { exportNames, filePath }) => {
       );
     } else {
       notes.push(
-        `could not inline the factory-built story ${name}: its factory is not a plain object factory`
+        `could not inline the factory-built story ${name}: its factory is not a plain object factory, or inlining it would change what a parameter or argument means`
       );
     }
   }

@@ -49,7 +49,7 @@ Dependencies are pinned exactly in `package.json` (`savePrefix: ''` makes `pnpm 
 
 ## Override audit
 
-Overrides drift. The `update-deps` skill audits every `overrides` key before a run and re-audits the retained ones after the waves land; its Phase 0 section in `.claude/skills/update-deps/references/override-audit.md` owns the procedure and the verdicts it reports. The re-resolution primitive it uses is `pnpm dedupe`, not `pnpm install`: an overrides-only change does not re-resolve under `pnpm install`, which short-circuits with "Already up to date" and leaves the floor unapplied. See [[pnpm-overrides]].
+Overrides drift. The `update-deps` skill audits every `overrides` key before a run and re-audits the retained ones after the waves land; its Phase 0 section in `.claude/skills/update-deps/references/override-audit.md` owns the procedure and the verdicts it reports. See [[pnpm-overrides]].
 
 ## Transitive refresh
 

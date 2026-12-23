@@ -327,7 +327,7 @@ export const Warning: Story = badgeStory('warning', 'Careful');
 });
 
 /** A one-story file whose factory sets `format` to `nested`, repaired. */
-const repairNested = (nested: string): string => {
+const repairNested = (nested: string, argument = "'info'"): string => {
   const original = `import type {Meta, StoryObj} from '@storybook/react-vite';
 import Badge from '..';
 
@@ -339,7 +339,7 @@ type Story = StoryObj<typeof meta>;
 
 const badgeStory = (id: string): Story => ({args: {format: ${nested}}});
 
-export const Info: Story = badgeStory('info');
+export const Info: Story = badgeStory(${argument});
 `;
 
   return repair(original, original).source;
@@ -367,5 +367,117 @@ describe('repairStoryFile inlining a factory whose nested functions reuse its pa
     ],
   ])('substitutes a reference in %s', (_label, nested, inlined) => {
     expect(repairNested(nested)).toContain(`{format: ${inlined}}`);
+  });
+
+  test.each([
+    ['a destructured const', '(row) => { const {id} = row; return id; }'],
+    ['a let', '(row) => { let id = row; return id; }'],
+    ['a loop variable', '() => { for (const id of []) { use(id); } }'],
+    ['a catch variable', '() => { try {} catch (id) { use(id); } }'],
+    ['a function declaration', '() => { function id() {} return id; }'],
+    ['a class declaration', '() => { class id {} return id; }'],
+  ])('leaves the story alone when a body declares %s', (_label, nested) => {
+    const source = repairNested(nested);
+
+    expect(source).toContain(`{format: ${nested}}`);
+    expect(source).toContain(`badgeStory('info')`);
+  });
+});
+
+describe('repairStoryFile inlining a factory whose nested functions may bind a name the argument reads', () => {
+  test.each([
+    [
+      'a declaration',
+      "() => { const color = 'red'; return paint(color, id); }",
+    ],
+    ['a parameter', '(items) => items.map((color) => id)'],
+  ])('leaves the story alone for %s', (_label, nested) => {
+    const source = repairNested(nested, 'color');
+
+    expect(source).toContain(`{format: ${nested}}`);
+    expect(source).toContain('badgeStory(color)');
+  });
+
+  test.each([
+    ['its own parameter', '(row) => row'],
+    ['its own local', '() => { const row = 1; return row; }'],
+  ])('inlines an argument that reads %s', (_label, argument) => {
+    expect(
+      repairNested('(items) => items.map((row) => id)', argument)
+    ).toContain(`{format: (items) => items.map((row) => (${argument}))}`);
+  });
+
+  test('leaves the story alone when an argument also reads the name outside', () => {
+    expect(
+      repairNested('(items) => items.map((row) => id)', '[row, (row) => row]')
+    ).toContain('badgeStory([row, (row) => row])');
+  });
+
+  test('inlines an argument no nested binding takes', () => {
+    expect(repairNested('(row) => paint(row, id)', 'color')).toContain(
+      '{format: (row) => paint(row, color)}'
+    );
+  });
+});
+
+/** A factory whose second parameter defaults to its first, called with `call`. */
+const repairDefaulted = (call: string): string => {
+  const original = `import type {Meta, StoryObj} from '@storybook/react-vite';
+import Badge from '..';
+
+const meta = {component: Badge} satisfies Meta<typeof Badge>;
+
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+const badgeStory = (label: string, title = label): Story => ({args: {title}});
+
+export const Info: Story = ${call};
+`;
+
+  return repair(original, original).source;
+};
+
+describe('repairStoryFile inlining a factory that does more than read its parameters', () => {
+  test.each([
+    ['an assignment', "() => { id = 'x'; }"],
+    ['a compound assignment', '() => { id += 1; }'],
+    ['a postfix increment', '() => { id++; }'],
+    ['a prefix decrement', '() => { --id; }'],
+    ['an array destructuring assignment', '(row) => { [id] = row; }'],
+    ['an object destructuring assignment', '(row) => { ({id} = row); }'],
+    ['a renamed destructuring target', '(row) => { ({key: id = 1} = row); }'],
+    ['a rest destructuring target', '(row) => { [...id] = row; }'],
+    ['a for-of target', '(rows) => { for (id of rows) { use(); } }'],
+    ['a for-in target', '(row) => { for (id in row) { use(); } }'],
+  ])('leaves the story alone for %s', (_label, nested) => {
+    const source = repairNested(nested);
+
+    expect(source).toContain(`{format: ${nested}}`);
+    expect(source).toContain(`badgeStory('info')`);
+  });
+
+  test.each([
+    [
+      'a write to a nested parameter of the same name',
+      '(id) => { id += 1; }',
+      '(id) => { id += 1; }',
+    ],
+    [
+      'the value a write takes',
+      '(row) => { row.key = id; }',
+      "(row) => { row.key = 'info'; }",
+    ],
+  ])('still inlines past %s', (_label, nested, inlined) => {
+    expect(repairNested(nested)).toContain(`{format: ${inlined}}`);
+  });
+
+  test('leaves the story alone when a used default reads a parameter', () => {
+    expect(repairDefaulted("badgeStory('x')")).toContain("badgeStory('x')");
+  });
+
+  test('inlines when the call passes the argument the default would give', () => {
+    expect(repairDefaulted("badgeStory('x', 'y')")).toContain("title: 'y'");
   });
 });
