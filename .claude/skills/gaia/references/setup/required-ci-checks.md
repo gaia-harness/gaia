@@ -1,8 +1,8 @@
 # Required CI checks
 
-`/setup-gaia` Phase 5 and `/update-gaia` Step 9c run this for the `required-ci-checks` feature. It makes the jobs of `.github/workflows/tests.yml` that the feature's `checks` list in `.gaia/setup-features.json` names required on the default branch, beside `GAIA-Audit`. Never add `Run Chromatic` to that list: it is optional, and a project out of snapshots could merge nothing.
+`/setup-gaia` Phase 5 runs this for the `required-ci-checks` feature. It makes the jobs of `.github/workflows/tests.yml` that the feature's `checks` list in `.gaia/setup-features.json` names required on the default branch, beside `GAIA-Audit`. Never add `Run Chromatic` to that list: it is optional, and a project out of snapshots could merge nothing.
 
-When the feature is already recorded as `applied`, skip to `## A listed check that is not required yet`.
+Phase 5 runs only `## A listed check that is not required yet` when the feature is already recorded as `applied`.
 
 ## Detect
 
@@ -45,7 +45,7 @@ if jq -en --argjson current "$current_contexts" --argjson wanted "$wanted_contex
 else
   jq -n --argjson current "$current_contexts" --argjson wanted "$wanted_contexts" \
     '{contexts: ($current + ($wanted - $current))}' \
-    | gh api -X PUT "$required_checks_endpoint/contexts" --input - >/dev/null
+    | gh api -X PUT "$required_checks_endpoint/contexts" --input - >/dev/null || exit 1
   echo "Now required on <default-branch>: <contexts, comma-separated>."
 fi
 ```
@@ -68,14 +68,26 @@ On success, tell the user:
 bash .gaia/scripts/required-ci-checks.sh missing --owner <owner> --repo <repo>
 ```
 
-`<owner>` and `<repo>` come from the `detect-remote` call in `## Detect`. A non-zero exit: show the error, record nothing and stop. No line: nothing is missing, so stop. Otherwise the lines are `<contexts>`. Ask with `AskUserQuestion` (header `CI checks`):
+`<owner>` and `<repo>` come from the `detect-remote` call in `## Detect`. A non-zero exit: show the error, record nothing and stop. No line: nothing is missing, so stop. Otherwise the lines are `<contexts>`. Read the default branch with the last call of `## Detect`, then the endpoint `## Register` writes to:
+
+```bash
+gh api "repos/<owner>/<repo>/branches/<default-branch>/protection/required_status_checks" --jq '.contexts'
+```
+
+A non-zero exit: this branch has no classic rule to add them to, as when a ruleset protects it. Ask nothing, record nothing, tell the user this and stop:
+
+```
+The CI checks <contexts, comma-separated> run on this project, but a pull request can merge while they are red. GAIA could not read a branch protection rule with required status checks on <default-branch>, so a repository admin needs to add them in the repository settings, to the ruleset or the branch protection rule.
+```
+
+Otherwise ask with `AskUserQuestion` (header `CI checks`):
 
 > The CI checks <contexts, comma-separated> run on this project, but a pull request can merge while they are red. Make them required on the default branch? A pull request opened before a check existed has to merge the default branch in before it can merge.
 >
 > - **Make them required** (Recommended)
 > - **Skip**: GAIA stops offering required CI checks for this project, later ones included. Checks already required stay required.
 
-- **Make them required**: read the default branch with the last call of `## Detect`, then run `## Register` with these `<contexts>`.
+- **Make them required**: run `## Register` with these `<contexts>`.
 - **Skip**: `.gaia/cli/gaia setup record required-ci-checks declined`.
 - A dismissed question changes and records nothing, so the next run asks again.
 

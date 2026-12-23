@@ -3,8 +3,12 @@
 #
 # update-gaia-drift.sh: report the setup features a release lists that this
 # project has not decided yet, one token per line. A project that recorded
-# required-ci-checks as applied is also asked about a listed check its default
-# branch does not require yet.
+# required-ci-checks as applied also gets that id when its default branch does
+# not require a listed check yet.
+#
+# required-ci-checks is only ever `SETUP`: a new job reaches the default branch
+# when the update merges, and requiring it before that would block every other
+# pull request.
 #
 #   bash .gaia/scripts/update-gaia-drift.sh --features <path to the target bundle's .gaia/setup-features.json> [--scope machine]
 #
@@ -66,6 +70,8 @@ read_github_origin() {
   remote_repo="$(printf '%s' "$remote_json" | jq -r 'select(.found == true and .host == "github.com") | .repo // empty' 2>/dev/null)"
 }
 
+drift_json="$(jq -c '(.undecided[] | select(.id == "required-ci-checks") | .action) = "setup"' <<<"$drift_json")"
+
 checks_failure=''
 if [ "$scope" != machine ] && printf '%s' "$drift_json" | jq -e '.decided["required-ci-checks"] == "applied"' >/dev/null 2>&1; then
   read_github_origin
@@ -76,7 +82,7 @@ if [ "$scope" != machine ] && printf '%s' "$drift_json" | jq -e '.decided["requi
       checks_failure="${checks_failure:-the required CI checks could not be compared}"
     elif [ -n "$missing_checks" ]; then
       drift_json="$(jq -c --slurpfile list "$features" '
-        .undecided += [$list[0].features[] | select(.id == "required-ci-checks") | . + {action: "ask"}]' <<<"$drift_json")"
+        .undecided += [$list[0].features[] | select(.id == "required-ci-checks") | . + {action: "setup"}]' <<<"$drift_json")"
     fi
     rm -f "$checks_error_file"
   fi

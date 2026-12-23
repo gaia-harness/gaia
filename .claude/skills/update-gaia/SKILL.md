@@ -263,7 +263,7 @@ The second lists the release's machine-scope ids. A machine-scope feature is nev
 - **`APPLY <id> <reference>`**: follow the reference with no question, then `.gaia/cli/gaia setup record <id> applied`.
 - **`ASK <id> <reference>`**: ask once with `AskUserQuestion`, the reference's recommended answer first, then `.gaia/cli/gaia setup record <id> <applied|declined|not-applicable>`. Record nothing for a dismissed question.
 - **`OWED_ADMIN <id>`**: needs a repository admin. Only report it.
-- **`SETUP <id>`**: report it as "run /setup-gaia".
+- **`SETUP <id>`**: report it as "run /setup-gaia". For `required-ci-checks`, report instead that the default branch may not require every CI check GAIA lists, and that a repository admin runs `/setup-gaia` once this update is merged.
 - **`DRIFT_FAILED <reason>`**: report it and continue.
 
 A feature that fails to apply or record is reported as failed, and the next run tries it again.
@@ -299,7 +299,7 @@ bash <main checkout path>/.gaia/scripts/update-check-bust.sh --cache <main check
 Keep for the summary:
 
 - each migration note followed, by version and path;
-- the setup features applied, asked (with the answer), owed by an admin, failed, and handed to `/setup-gaia`, or the `DRIFT_FAILED` reason;
+- the setup features applied, asked (with the answer), owed by an admin, failed, and handed to `/setup-gaia`, and any `DRIFT_FAILED` reason;
 - the machine-scope features deferred to the main checkout, each by id.
 
 ## Quality gate

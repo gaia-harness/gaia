@@ -14,9 +14,9 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
-### Fixed
+### Changed
 
-- **A CI check a release adds can now block merges in a project that is already set up:** `/setup-gaia` and `/update-gaia` compare the CI checks GAIA lists with the ones your default branch requires, and ask a repository admin to add any that is missing, such as `Value sets`. Before, a project that had already recorded its required checks was never offered a new one. The update that installs this release does not ask yet, so have an admin run `/setup-gaia` once it is merged.
+- **A CI check a release adds can now block merges in a project that is already set up:** `/setup-gaia` compares the CI checks GAIA lists with the ones your default branch requires, and asks a repository admin to add any that is missing, such as `Value sets`. From the update after this one, `/update-gaia` tells you when one is missing and no longer adds any itself, because requiring a check before the update merges blocks your other pull requests. **Action required:** once this update is merged, have a repository admin run `/setup-gaia`.
 
 ## [2.4.1] - 2026-12-23
 

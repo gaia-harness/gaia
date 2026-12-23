@@ -12,13 +12,13 @@ A setup feature is one decision `/setup-gaia` owns: a machine tool, a GitHub set
 
 ## The list
 
-`.gaia/setup-features.json` is the shipped list; this page names no id, the file is the list. Each entry carries:
+`.gaia/setup-features.json` is the shipped list. Each entry carries:
 
 - `id`: kebab-case and unique. Ids are stable forever. A feature whose behavior changes gets a new id and the old one retires from the list. A recorded id no longer listed is ignored and kept.
 - `scope`: `machine` (gitignored or user-level state) or `project` (the committed `.gaia/project.json` or a GitHub setting).
 - `required`: mirrors what the feature's phase does today. True means the phase applies it without asking, false means it asks. The list reclassifies nothing.
 - `admin`: applying it needs a repository admin.
-- `standalone`: its reference runs on what it probes itself, with nothing from the calling phase. Every feature added after 2.0.0 must be standalone, so `/update-gaia` can apply or ask it without the full setup flow.
+- `standalone`: its reference runs on what it probes itself, with nothing from the calling phase. Every feature added after 2.0.0 must be standalone, so it runs without the full setup flow.
 - `reference`: the repo-relative file that holds the feature's logic.
 - `checks`: on `required-ci-checks` only, the tests workflow jobs the default branch should require. This is their one definition, and the list can grow under the same id: see `## A list that grows`.
 
@@ -36,17 +36,17 @@ Project-scope decisions live in `.gaia/project.json` under `setup_decisions` (se
 A release can add a check to `required-ci-checks`, and a recorded project is not undecided, so drift alone never reports it. `.gaia/scripts/required-ci-checks.sh missing` compares the list with what the default branch requires now, through branch protection or a ruleset, and names each listed check that the project runs but does not require. No record of the settled checks is kept, because GitHub holds the answer.
 
 - Only an `applied` record is compared. `declined` and `not-applicable` are never asked again.
-- An admin is asked once, by `/setup-gaia` or `/update-gaia`. An admin may have removed a check on purpose, so a recorded project never gets one added without a question. Skipping records `declined`, which ends the offers for later checks too, and leaves the checks already required in place.
+- `/setup-gaia` asks an admin on the default branch, on each run until the check is required or skipped. An admin may have removed a check on purpose, so a recorded project never gets one added without a question. Skipping records `declined`, which ends the offers for later checks too, and leaves the checks already required in place.
+- When only a ruleset protects the default branch, the admin is told to add the check in the repository settings: registration writes to classic branch protection only.
+- `/update-gaia` never asks about or registers these checks, for an undecided project either: it reports them and points to `/setup-gaia`. The new job reaches the default branch when the update merges, and requiring it earlier would block every other pull request.
 - Anyone else is told that an admin's `/setup-gaia` still owes it. The comparison needs only read access.
 - When GitHub cannot be read, the run says so and changes nothing.
-
-`/update-gaia` runs the main checkout's copy of its drift script, so the update that first brings this comparison does not make it. `/setup-gaia` does, once that update is merged.
 
 ## Who uses it
 
 - **`/gaia-init`** records the shipped defaults for the sandbox recommendation and the isolation policy, asking nothing.
 - **`/setup-gaia`** treats a phase whose id is undecided as owed on every run, even once setup is complete, and probes first: a feature already in place is recorded with no question. The command routes; the phase bodies live in its setup references (`.claude/skills/gaia/references/setup/`), and `.claude/skills/setup-gaia/SKILL.md` is the map. Project-scope records are made only by a run on the default branch, which lands them there: an admin run on a github.com origin, or a run on another host's origin that records only `not-applicable` for the GitHub ids. A standalone feature is run by its own reference.
-- **`/update-gaia`**'s drift step compares the target bundle's list with the records. It applies or asks only standalone features, names every other undecided feature as "run /setup-gaia", and never applies or asks a non-admin what needs an admin. See [[Update Workflow]].
+- **`/update-gaia`**'s drift step compares the target bundle's list with the records. It applies or asks only standalone features other than `required-ci-checks` (`## A list that grows`), names every other undecided feature as "run /setup-gaia", and never applies or asks a non-admin what needs an admin. See [[Update Workflow]].
 - **Pull mode** applies the machine-scope features the pulled release lists, with the same `APPLY`, `ASK` and `SETUP` handling as the update's drift step, and leaves project-scope features to the full update. See [[Update Workflow]] (`## Pull mode`).
 - **The statusline** arms a `/setup-gaia` nudge on the main checkout when setup is complete and a machine-scope id has no recorded decision or a project-scope id this machine can act on is owed (`.gaia/statusline/setup-owed.sh` owns which).
 

@@ -6,7 +6,8 @@
 # the base_branch each attempt's view read sets; it owns DECLARED_REQUIRED and
 # GREEN_BLOCKER, which the parent initializes, reporting GREEN_BLOCKER on
 # TIMEOUT, and DECLARED_OTHER_THAN_AUDIT, which it sets alongside
-# DECLARED_REQUIRED.
+# DECLARED_REQUIRED. required-ci-checks.sh sources it for
+# resolve_declared_required alone, with REPO set and no PR.
 #
 # Bash 3.2 compatible. Never `cd`.
 

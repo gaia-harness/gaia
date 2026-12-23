@@ -81,21 +81,29 @@ echo called >> "$CHECKS_LOG"
 STUB
 }
 
-@test "a recorded required-ci-checks is asked again only when applied and a listed check is missing" {
+@test "required-ci-checks is only ever sent to setup: undecided, or applied with a listed check missing" {
   make_drift_fixture
   write_checks_stub
-  local reference checks_log="$BATS_TEST_TMPDIR/checks.log" applied value
-  reference="$(jq -r '.features[] | select(.id == "required-ci-checks") | .reference' "$REPO_ROOT/.gaia/setup-features.json")"
-  [ -n "$reference" ]
+  local checks_log="$BATS_TEST_TMPDIR/checks.log" applied value
   applied='{"decided":{"required-ci-checks":"applied"},"undecided":[]}'
+  local probe_log="$BATS_TEST_TMPDIR/probe.log" undecided admin
+  undecided="$(jq -c '{decided: {}, undecided: [.features[] | select(.id == "required-ci-checks") | . + {action: "apply"}]}' "$REPO_ROOT/.gaia/setup-features.json")"
+  [ "$(jq '.undecided | length' <<<"$undecided")" -eq 1 ]
   : >"$checks_log"
-  echo "case: an admin is asked"
-  run_drift DRIFT_JSON="$applied" ADMIN_ANSWER=true CHECKS_LOG="$checks_log" MISSING_CHECKS='Value sets'
+  : >"$probe_log"
+  for admin in true false; do
+    echo "case: undecided, admin $admin, is never applied, asked or probed"
+    run_drift DRIFT_JSON="$undecided" ADMIN_ANSWER="$admin" PROBE_LOG="$probe_log" CHECKS_LOG="$checks_log"
+    [ "$status" -eq 0 ]
+    [ "$output" = 'SETUP required-ci-checks' ]
+  done
+  [ ! -s "$probe_log" ]
+  [ ! -s "$checks_log" ]
+  echo "case: a missing check, even for an admin, is never asked or applied here"
+  run_drift DRIFT_JSON="$applied" ADMIN_ANSWER=true PROBE_LOG="$probe_log" CHECKS_LOG="$checks_log" MISSING_CHECKS='Value sets'
   [ "$status" -eq 0 ]
-  [ "$output" = "ASK required-ci-checks $reference" ]
-  echo "case: anyone else is told an admin owes it"
-  run_drift DRIFT_JSON="$applied" ADMIN_ANSWER=false CHECKS_LOG="$checks_log" MISSING_CHECKS='Value sets'
-  [ "$output" = 'OWED_ADMIN required-ci-checks' ]
+  [ "$output" = 'SETUP required-ci-checks' ]
+  grep -qxF check-admin "$probe_log" && return 1
   echo "case: nothing missing"
   run_drift DRIFT_JSON="$applied" ADMIN_ANSWER=true CHECKS_LOG="$checks_log"
   [ "$status" -eq 0 ]
