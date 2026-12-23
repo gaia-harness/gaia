@@ -81,8 +81,8 @@ A `ScheduleWakeup` below applies inside a self-paced `/loop` only. After a job, 
 - **A pr job that ended with its required checks still running**: park nothing and record nothing; the next pick offers it again. In a self-paced `/loop`, call `ScheduleWakeup` with `delaySeconds` 300. A check that never started (queued without a runner, or `Expected` with no run) is not running: take the next ending.
 - **A pr job that ended with no progress**: a required check failing on infrastructure the run cannot fix, a required check that never started, or a wait on a human review; no commit pushed, and the PR neither merged nor closed; and no required check still running. In this order:
   1. In an unattended run, park the PR first: `bash .gaia/scripts/autonomy-park.sh --reason question --pr <pr> --detail "<what it waits on>"`.
-  2. Then, in every run and as the run's last action on the PR, record the give-up: `bash .gaia/scripts/gaia-next-give-up.sh --pr <pr> --branch <branch>`. This session then skips the PR until something new happens on it. Never write the record by hand.
-  3. Do what a successful park printed, and start no other job this run. In a self-paced `/loop`, call `ScheduleWakeup` with `delaySeconds` 60, scheduling no work on the PR.
+  2. Then, in every run and as the run's last action on the PR, record the give-up: `bash .gaia/scripts/gaia-next-give-up.sh --pr <pr> --branch <branch>`. On exit 127 the branch is older than the script: run the main checkout's copy instead, by its absolute path. This session then skips the PR until something new happens on it. Never write the record by hand.
+  3. Do what a successful park printed, but end the run only after 4, and start no other job this run. In a self-paced `/loop`, call `ScheduleWakeup` with `delaySeconds` 60, scheduling no work on the PR.
   4. In every run, leave its worktree last, with `ExitWorktree({action: "keep"})`: a hook the branch added can refuse every call after that.
 
   A failed park is reported, and the writer still runs. A failed writer's stderr line is reported, and the park stands. A failed `ExitWorktree` is reported. None of them blocks the ending.

@@ -17,7 +17,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 ### Fixed
 
 - **The audit no longer parks on a fix its own finding asked for in words:** when a finding asks to correct "the fixer prompt" without giving the path, that file now counts as part of the fix, as long as exactly one existing file fits the words. Before, the run stopped and waited for a person (#4509).
-- **Leaving a worktree is less likely to block a session's tools:** when a branch adds a hook that blocks if its script is missing, leaving its worktree could refuse every later tool call. Claude now sends what it still owes before it leaves, and `/gaia-next` records a pull request it gave up on before it leaves too.
+- **Leaving a worktree no longer strands unfinished work:** when a branch adds a hook that blocks if its script is missing, every tool call can be refused once the session leaves that branch's worktree. Claude now finishes what it owes before it leaves, `/gaia-next` included, and tells you how to recover when calls are refused after a merge.
 
 ## [2.4.1] - 2026-12-23
 
