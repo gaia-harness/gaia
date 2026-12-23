@@ -1,6 +1,6 @@
 # Wiki lint, fixing
 
-The main conversation runs this right after the lint subagent. Every finding ends up fixed, filed, or left by the user. Read `.claude/rules/wiki-style.md` before the first edit. Commit nothing.
+The main conversation runs this right after the lint subagent. Every finding ends up fixed, filed, or listed in the summary. Read `.claude/rules/wiki-style.md` before the first edit. Commit nothing.
 
 ## Step 1, Collect
 

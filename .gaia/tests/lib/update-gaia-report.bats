@@ -610,16 +610,33 @@ release_copy() {
   make_reference_repo
   mkdir -p "$REFERENCE_REPO"/{.claude,apps/web/.claude}/rules
   printf 'x\n' | tee "$REFERENCE_REPO"/{.claude,apps/web/.claude}/rules/foo.md
-  printf 'see apps/web/.claude/rules/foo.md\n' >"$REFERENCE_REPO/readme.md"
-  run_references .claude/rules/foo.md
-  [ "$status" -eq 0 ]
-  [ "$output" = "UNREFERENCED" ]
-  for mention in 'see .claude/rules/foo.md' 'see ./.claude/rules/foo.md' 'see $ROOT/.claude/rules/foo.md'; do
+  for mention in 'see apps/web/.claude/rules/foo.md' '_apps/web/.claude/rules/foo.md_' 'see ../web/.claude/rules/foo.md' \
+    'https://github.com/o/p/blob/main/apps/web/.claude/rules/foo.md'; do
+    start_case "$mention"
+    printf '%s\n' "$mention" >"$REFERENCE_REPO/readme.md"
+    run_references .claude/rules/foo.md
+    [ "$status" -eq 0 ]
+    [ "$output" = "UNREFERENCED" ]
+  done
+  for mention in 'see .claude/rules/foo.md' 'see ./.claude/rules/foo.md' 'see $ROOT/.claude/rules/foo.md' \
+    'https://github.com/o/p/blob/main/.claude/rules/foo.md' 'cat /workspaces/web/.claude/rules/foo.md' \
+    'see apps/web/.claude/rules/foo.md and .claude/rules/foo.md'; do
     start_case "$mention"
     printf '%s\n' "$mention" >"$REFERENCE_REPO/readme.md"
     run_references .claude/rules/foo.md
     [ "$output" = "REFERENCED readme.md" ]
   done
+
+  start_case 'a quote in the name of the file that holds the mention'
+  mv "$REFERENCE_REPO/readme.md" "$REFERENCE_REPO/a\"b.md"
+  run_references .claude/rules/foo.md
+  [ "$output" = 'REFERENCED a"b.md' ]
+
+  start_case 'a mention after a NUL byte and a byte that is not UTF-8'
+  rm "$REFERENCE_REPO/a\"b.md"
+  printf '\351\n x\0 see .claude/rules/foo.md\n' >"$REFERENCE_REPO/data.bin"
+  LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 run_references .claude/rules/foo.md
+  [ "$output" = 'REFERENCED data.bin' ]
 }
 
 @test "references: a shared file name used through its folder is REFERENCED" {
@@ -640,6 +657,7 @@ actions/cache/action.yml|uses: ./actions/cache
 .claude/skills/naming-conventions/SKILL.md|Run /naming-conventions first.
 .claude/skills/naming-conventions/SKILL.md|see `.claude/skills/naming-conventions/`
 .claude/skills/naming-conventions/SKILL.md|see .claude/skills/naming-conventions/
+.claude/skills/naming-conventions/SKILL.md|see .claude/skills/naming-conventions/.
 CASES
   start_case 'nobody imports a test by its folder'
   mkdir -p "$REFERENCE_REPO"/app/{error-stack,other}/tests
@@ -682,10 +700,10 @@ readme.md|see publish.md|UNREFERENCED
 CASES
 }
 
-@test "references: a wikilink or an extensionless import is a reference, and a longer name is not" {
+@test "references: a wikilink, an extensionless import or a .js import is a reference, and a longer name is not" {
   local removed mention_file mention expected
   make_reference_repo
-  mkdir -p "$REFERENCE_REPO/wiki/concepts" "$REFERENCE_REPO/apps/web/app/utils"
+  mkdir -p "$REFERENCE_REPO/wiki/concepts" "$REFERENCE_REPO/apps/web/app/utils/time/zone"
   while IFS='|' read -r removed mention_file mention expected; do
     start_case "$removed: $mention"
     # `^` stands for the table's own separator.
@@ -697,11 +715,22 @@ CASES
 wiki/concepts/Old Page.md|readme.md|see [[Old Page]]|REFERENCED readme.md
 wiki/concepts/Old Page.md|readme.md|see [[Old Page#Heading]]|REFERENCED readme.md
 wiki/concepts/Old Page.md|readme.md|see [[Old Page^the page]]|REFERENCED readme.md
-wiki/concepts/Old Page.md|readme.md|see [[Old Page Two]] and Old Page|UNREFERENCED
+wiki/concepts/Old Page.md|readme.md|see [[concepts/Old Page]]|REFERENCED readme.md
+wiki/concepts/Old Page.md|readme.md|see [[wiki/concepts/Old Page^the page]]|REFERENCED readme.md
+wiki/concepts/Old Page.md|readme.md|see [the page](wiki/concepts/Old%20Page.md)|REFERENCED readme.md
+wiki/concepts/Old Page.md|readme.md|see [[Old Page Two]], [[concepts/My Old Page]] and Old Page|UNREFERENCED
 apps/web/app/utils/date.ts|readme.md|import {day} from '~/utils/date';|REFERENCED readme.md
 apps/web/app/utils/date.ts|apps/web/app/utils/format.ts|import {day} from './date';|REFERENCED apps/web/app/utils/format.ts
 apps/web/app/date.ts|readme.md|import {day} from '~/date';|REFERENCED readme.md
-apps/web/app/utils/date.ts|readme.md|the date, utils/date-fns and utils/date.css|UNREFERENCED
+apps/web/app/utils/date.ts|apps/web/app/root.tsx|import {day} from './utils/date.js';|REFERENCED apps/web/app/root.tsx
+apps/web/app/utils/date.ts|apps/web/app/utils/format.ts|import {day} from './date.js';|REFERENCED apps/web/app/utils/format.ts
+apps/web/app/utils/date.ts|readme.md|the date, utils/date-fns, utils/date.css and utils/date.json|UNREFERENCED
+apps/web/app/utils/date.ts|apps/web/app/utils/time/clock.ts|import {day} from '../date';|REFERENCED apps/web/app/utils/time/clock.ts
+apps/web/app/utils/date.ts|apps/web/app/utils/time/clock.ts|import {day} from '.././date';|REFERENCED apps/web/app/utils/time/clock.ts
+apps/web/app/utils/date.ts|apps/web/app/utils/time/zone/utc.ts|import {day} from '../../date.js';|REFERENCED apps/web/app/utils/time/zone/utc.ts
+apps/web/app/utils/date.ts|apps/web/app/utils/time/clock.ts|import {day} from './date';|UNREFERENCED
+apps/web/app/utils/date.ts|apps/web/app/utils/format.ts|import {day} from '../date';|UNREFERENCED
+apps/web/app/utils/date.ts|readme.md|import {day} from '~/utils/date/format';|UNREFERENCED
 apps/web/app/utils/date.ts|readme.md|import {day} from './date';|UNREFERENCED
 CASES
 }

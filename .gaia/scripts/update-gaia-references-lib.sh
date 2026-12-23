@@ -6,20 +6,25 @@
 #
 # Bash 3.2 and BSD tools safe.
 
-# Where to look for $PATH_ARG by name, one `folder<TAB>end of the path` per line.
-# A third `capped` field says another file's path ends in this whole path, so a
-# mention with a folder name in front is that file. First the whole tree, for the shortest end no other file has, tracked or new in
-# the latest release (the walk adds those untracked): `old-tool.md` for a name
-# used once, `naming-conventions/SKILL.md` for a shared one, the whole path when
-# every shorter end is shared. Then each shorter end, only in the folder it is
-# relative to: a file in `references/` calls its neighbor `publish.md`.
-searches() {
+# Every file path a mention can name: tracked, or new in the latest release (the
+# walk adds those untracked).
+known_paths() {
   local tracked from_latest=''
-  tracked="$(set -o pipefail; git -C "$TREE" ls-files -z | tr '\0' '\n')" || return 1
+  tracked="$(set -o pipefail; git -C "$TREE" ls-files -z | LC_ALL=C tr '\0' '\n')" || return 1
   if [ -n "$LATEST_DIR" ]; then
     from_latest="$(manifest_keys "$LATEST_DIR")" || return 1
   fi
-  printf '%s\n%s\n' "$tracked" "$from_latest" | wanted="$PATH_ARG" awk '
+  printf '%s\n%s\n' "$tracked" "$from_latest"
+}
+
+# Where to look for $PATH_ARG by name, one `folder<TAB>end of the path` per line,
+# from the known paths on stdin. First the whole tree, for the shortest end no
+# other file has: `old-tool.md` for a name used once,
+# `naming-conventions/SKILL.md` for a shared one, the whole path when every
+# shorter end is shared. Then each shorter end, only in the folder it is relative
+# to: a file in `references/` calls its neighbor `publish.md`.
+searches() {
+  wanted="$PATH_ARG" awk '
     function end_of(size,   k, text) {
       text = part[count]
       for (k = 1; k < size; k++) text = part[count - k] "/" text
@@ -33,13 +38,73 @@ searches() {
       if (shared + 1 > depth) depth = shared + 1
     }
     END {
-      capped = ""
-      if (depth > count) { depth = count; capped = "\tcapped" }
-      print ".\t" end_of(depth) capped
+      if (depth > count) depth = count
+      print ".\t" end_of(depth)
       for (size = depth - 1; size >= 1; size--)
         print substr(wanted, 1, length(wanted) - length(end_of(size)) - 1) "\t" end_of(size)
     }
   '
+}
+
+# From the known paths on stdin, the longer paths that end in the whole
+# $PATH_ARG, one per line, each also as a relative link writes it: `../web/a.md`
+# for `apps/web/a.md`. A mention of one of them holds $PATH_ARG too.
+longer_paths() {
+  wanted="/$PATH_ARG" awk '
+    BEGIN { wanted = ENVIRON["wanted"]; size = length(wanted) }
+    length($0) > size && substr($0, length($0) - size + 1) == wanted {
+      print
+      rest = $0
+      while (length(rest) > size) {
+        print "./" rest
+        print "../" rest
+        rest = substr(rest, index(rest, "/") + 1)
+      }
+    }
+  '
+}
+
+# Prints <file> without the mentions of a longer path. Compares text and builds
+# no pattern from the paths, since a monorepo can hold thousands of them. That
+# many do not fit in an environment variable either, and the macOS awk cuts a
+# line at a NUL byte.
+without_longer_paths() {
+  wanted="/$PATH_ARG" LC_ALL=C awk '
+    BEGIN { wanted = ENVIRON["wanted"] }
+    NR == FNR {
+      is_longer[$0] = 1
+      if (!seen[length($0)]++) size[++sizes] = length($0)
+      next
+    }
+    {
+      gsub(/%20/, " ")
+      done = ""
+      while ((at = index($0, wanted)) > 0) {
+        done = done substr($0, 1, at + length(wanted) - 1)
+        $0 = substr($0, at + length(wanted))
+        for (k = 1; k <= sizes; k++) {
+          start = length(done) - size[k]
+          if (start >= 0 && (substr(done, start + 1) in is_longer) && substr(done, 1, start) ~ /(^|[^A-Za-z0-9_.-])_*$/) {
+            done = substr(done, 1, start)
+            break
+          }
+        }
+      }
+      print done $0
+    }
+  ' <(printf '%s\n' "$LONGER_PATHS") <(LC_ALL=C tr '\0' '\n' <"$1")
+}
+
+# True when <file> matches <pattern> outside the mentions of a longer path. When
+# awk fails, those mentions count too, and so does a file that cannot be read.
+mentions() {
+  local file="$1" pattern="$2"
+  [ -r "$file" ] || return 0
+  if [ -z "$LONGER_PATHS" ]; then
+    LC_ALL=C grep -qE -e "$pattern" "$file"
+  else
+    LC_ALL=C grep -qE -e "$pattern" < <(without_longer_paths "$file" 2>/dev/null || cat "$file")
+  fi
 }
 
 # The files the update removes: in the baseline manifest and not in the latest.
@@ -70,38 +135,57 @@ generated_settings() {
 }
 
 # True when the user never edited <file>, the update replaces or removes it, and
-# the latest release's copy, if any, has no match for <pattern>: the old copy is
-# no reason to keep a file.
+# the latest release's copy, if any, has no mention that <pattern> matches: the
+# old copy is no reason to keep a file.
 outdated_copy() {
   local file="$1" pattern="$2"
   [ -n "$BASELINE_DIR" ] || return 1
   cmp -s "$TREE/$file" "$BASELINE_DIR/$file" || return 1
   grep -qxF -e "$file" < <(kept_design_paths) && return 1
   [ -f "$LATEST_DIR/$file" ] || return 0
-  ! LC_ALL=C grep -qE -e "$pattern" "$LATEST_DIR/$file"
+  ! mentions "$LATEST_DIR/$file" "$pattern"
 }
 
+# A link's URL writes a space as `%20`.
 escape_ere() {
-  printf '%s' "$1" | sed 's/[][\\.*^$+?(){}|]/\\&/g'
+  printf '%s' "$1" | sed -e 's/[][\\.*^$+?(){}|]/\\&/g' -e 's/ /( |%20)/g'
 }
 
-# find_mention <folder> <pattern> <ignored paths>: sets MENTION to the first
-# file under <folder> that matches and counts as a reference, or to nothing.
-# Left out of the search: the project's manifest, which is still the old
+# relative_import <folder> <file> <name>: an ERE for a quoted import in <file>,
+# which sits in <folder> or below it, that leads to <name> in <folder>.
+relative_import() {
+  local below="$2" steps='([.]/)+' quote="['\"\`]"
+  [ "$1" = . ] || below="${below#"$1"/}"
+  if [ "$below" != "${below#*/}" ]; then
+    steps='([.]/)*'
+    while [ "$below" != "${below#*/}" ]; do
+      steps="$steps[.][.]/([.]/)*"
+      below="${below#*/}"
+    done
+  fi
+  printf '%s' "$quote$steps$3$quote"
+}
+
+# find_mention <folder> <pattern> <ignored paths> [<module>]: sets MENTION to the
+# first file under <folder> that matches and counts as a reference, or to
+# nothing. Left out of the search: the project's manifest, which is still the old
 # release's here and lists every shipped path; the update's own decision log,
 # which names each removal the user put off; and the migration notes, which
-# describe past updates and use no file they name. Both searches run in the C
+# describe past updates and use no file they name. Every search runs in the C
 # locale, where a character outside ASCII is no letter: Japanese or Chinese text
-# may touch a name with no space.
+# may touch a name with no space. With <module>, an ERE for a name in <folder>,
+# a file counts only when it imports that module by a relative path.
 find_mention() {
-  local folder="$1" pattern="$2" ignored="$3" hits status hit
+  local folder="$1" pattern="$2" ignored="$3" module="${4:-}" hits status hit
   MENTION=''
-  hits="$(LC_ALL=C git -C "$TREE" -c core.quotePath=false grep -lE -e "$pattern" -- ":(literal)$folder" \
-    ':(exclude).gaia/manifest.json' ':(exclude).gaia/update-decisions.json' ':(exclude).gaia/migrations' 2>/dev/null)"
+  hits="$(set -o pipefail; LC_ALL=C git -C "$TREE" grep -lzE -e "$pattern" -- ":(literal)$folder" \
+    ':(exclude).gaia/manifest.json' ':(exclude).gaia/update-decisions.json' ':(exclude).gaia/migrations' 2>/dev/null | LC_ALL=C tr '\0' '\n')"
   status=$?
   [ "$status" -le 1 ] || die 1 "git grep failed in $TREE"
   while IFS= read -r hit; do
     [ -n "$hit" ] || continue
+    [ -z "$module" ] || pattern="$(relative_import "$folder" "$hit" "$module")"
+    [ -z "$LONGER_PATHS$module" ] || mentions "$TREE/$hit" "$pattern" || continue
     outdated_copy "$hit" "$pattern" && continue
     MENTION="$hit"
     return 0
@@ -109,20 +193,24 @@ find_mention() {
 }
 
 # A wikilink names a wiki page, and an import names a module, without the
-# extension. An import is searched by folder and name, by `~/name` for a file
-# directly in `app/`, and, in the file's own folder and those below it, by a
-# quoted relative path. A module of the same folder and name elsewhere counts
-# too, which errs on the side of keeping the file.
+# extension; a TypeScript module may be imported as `.js` or `.jsx`. An import is
+# searched by folder and name, by `~/name` for a file directly in `app/`, and, in
+# the file's own folder and those below it, by a quoted relative path. A module of
+# the same folder and name elsewhere counts too, and so does a page of the same
+# name in another folder, which errs on the side of keeping the file.
 find_extensionless_mention() {
   local ignored="$1" stem="${PATH_ARG%.*}" folder=. parent name ends
   local before='(^|[^[:alnum:]_.-])_*'
-  # No `.ext` may follow: `date.css` is another file.
-  local after='[_-]*($|[^[:alnum:]_.-]|[.]($|[^[:alnum:]_]))'
-  local quote="['\"\`]"
+  # No folder separator and no other `.ext` may follow: `date/format` and
+  # `date.css` are other files.
+  local after='[_-]*($|[^[:alnum:]_./-]|[.]($|[^[:alnum:]_]))'
   name="$(escape_ere "${stem##*/}")"
   case "$PATH_ARG" in
-    wiki/*.md | */wiki/*.md) find_mention . "\[\[$name(]]|[#|\\])" "$ignored" ;;
+    wiki/*.md | */wiki/*.md) find_mention . "\[\[([^]|#]*/)?$name(]]|[#|\\])" "$ignored" ;;
     *.ts | *.tsx | *.js | *.jsx | *.mjs)
+      case "$PATH_ARG" in
+        *.ts | *.tsx) name="$name([.]jsx?)?" ;;
+      esac
       if [ "$stem" != "${stem##*/}" ]; then
         folder="${stem%/*}"
         parent="${folder##*/}"
@@ -130,7 +218,7 @@ find_extensionless_mention() {
         [ "$parent" != app ] || ends="$ends|~/$name"
         find_mention . "$before($ends)$after" "$ignored"
       fi
-      [ -n "$MENTION" ] || find_mention "$folder" "$quote([.][.]?/)+$name$quote" "$ignored"
+      [ -n "$MENTION" ] || find_mention "$folder" "[.]/$name" "$ignored" "$name"
       ;;
   esac
 }
@@ -141,14 +229,13 @@ find_extensionless_mention() {
 # copy the update replaces, counts.
 cmd_references() {
   require_set TREE PATH_ARG
-  local ignored="$PATH_ARG" removed search_list folder name capped
+  local ignored="$PATH_ARG" removed known search_list folder name
   # A longer file or folder name around the one searched for is another file. A
   # dot may follow, since a sentence can end there, and underscores may stand on
   # both sides, since Markdown italics do.
   local before='(^|[^[:alnum:]_.-])_*' after='[_-]*($|[^[:alnum:]_-])'
-  # A short name in its own folder, and a `capped` whole path anywhere, may follow
-  # `./`, `../` or a folder held in a variable or placeholder, but not a folder
-  # name: that path is another file.
+  # In its own folder a short name may follow `./`, `../` or a folder held in a
+  # variable or placeholder, but not a folder name: that path is another file.
   local before_relative='(^|[^[:alnum:]_./-]|(^|[^[:alnum:]_.-])/|[.]/|[$%][[:alnum:]_]+/)_*'
   ignored="$ignored$NL$(generated_settings)"
   if [ -n "$BASELINE_DIR$LATEST_DIR" ]; then
@@ -156,9 +243,11 @@ cmd_references() {
     removed="$(removed_upstream)" || exit 1
     ignored="$ignored$NL$removed"
   fi
-  search_list="$(searches)" || die 1 "cannot list the files of $TREE"
-  while IFS="$TAB" read -r folder name capped; do
-    [ "$folder" = . ] && [ -z "$capped" ] || before="$before_relative"
+  known="$(known_paths)" || die 1 "cannot list the files of $TREE"
+  search_list="$(printf '%s\n' "$known" | searches)" || die 1 "cannot search the files of $TREE"
+  LONGER_PATHS="$(printf '%s\n' "$known" | longer_paths)"
+  while IFS="$TAB" read -r folder name; do
+    [ "$folder" = . ] || before="$before_relative"
     find_mention "$folder" "$before$(escape_ere "$name")$after" "$ignored"
     [ -z "$MENTION" ] || break
   done <<EOF_SEARCHES
@@ -171,7 +260,7 @@ EOF_SEARCHES
     */index.* | */action.yml | */action.yaml | */SKILL.md)
       folder="${PATH_ARG%/*}"
       # A slash may end the mention; a name after it is another file.
-      [ -n "$MENTION" ] || find_mention . "/$(escape_ere "${folder##*/}")[_-]*($|[^[:alnum:]_/-]|/($|[^[:alnum:]_./-]))" "$ignored"
+      [ -n "$MENTION" ] || find_mention . "/$(escape_ere "${folder##*/}")[_-]*($|[^[:alnum:]_/-]|/[._-]*($|[^[:alnum:]_./-]))" "$ignored"
       ;;
   esac
   if [ -n "$MENTION" ]; then
