@@ -101,7 +101,7 @@ case "$args" in
     [ -f "$stub/closed-page2.json" ] && rest_issues "$stub/closed-page2.json"
     ;;
   "issue create"*)
-    [ -f "$stub/create-fail" ] && exit 1
+    [ -f "$stub/create-fail" ] && { cat "$stub/create-fail" >&2; exit 1; }
     # With label-create-fail set, reject a label the repository does not have.
     if [ -f "$stub/label-create-fail" ]; then
       while IFS= read -r label; do
@@ -763,11 +763,69 @@ assert_class_diverts() {
   true
 }
 
-@test "a create that itself fails on a present backend writes failed" {
-  touch "$STUB/create-fail"
-  run_file
-  [ "$status" -eq 1 ]
-  [ "$(jq -r '.outcome' "$OUTCOMES")" = failed ]
+@test "a create that itself fails writes failed and puts only gh's error on stderr" {
+  local filter
+  # The second is security-class, which reaches the create on a private repository.
+  for filter in '.' '.security = true'; do
+    reset_state
+    printf 'HTTP 403: Resource not accessible\n' >"$STUB/create-fail"
+    make_finding "$filter"
+    run_file_split
+    [ "$status" -eq 1 ] || { echo "$filter: status $status"; return 1; }
+    [ "$output" = "failed create" ] || { echo "$filter: $output"; return 1; }
+    [ "$stderr" = "file-tech-debt: create: HTTP 403: Resource not accessible" ] || { echo "$filter: stderr $stderr"; return 1; }
+    [ "$(jq -r '.outcome' "$OUTCOMES")" = failed ] || { echo "$filter: outcome"; return 1; }
+  done
+}
+
+@test "every field problem is named in one run, before any gh call, and the first is the answer" {
+  local filter answer reasons reason checked=0
+  while IFS='|' read -r filter answer reasons; do
+    reset_state
+    make_finding "$filter"
+    run --separate-stderr bash "$SCRIPT" file --finding "$FINDING" --outcome-file "$OUTCOMES"
+    [ "$status" -eq 1 ] || { echo "$filter: status $status"; return 1; }
+    [ "$output" = "failed $answer" ] || { echo "$filter: $output"; return 1; }
+    [ "$(sed 's/^file-tech-debt: \([a-z-]*\): .*/\1/' <<<"$stderr" | tr '\n' ' ')" = "$reasons " ] || { echo "$filter: stderr $stderr"; return 1; }
+    [ ! -s "$STUB/log" ] || { echo "$filter: gh ran: $(cat "$STUB/log")"; return 1; }
+    [ "$(jq -r '.outcome' "$OUTCOMES")" = failed ] || { echo "$filter: outcome"; return 1; }
+    checked=$((checked + 1))
+  done <<'CASES'
+del(.title, .severity)|missing-title|missing-title missing-severity
+del(.failure_mode, .suggested_fix) + {difficulty: "hard"}|missing-failure-mode|missing-failure-mode missing-suggested-fix difficulty-key-use-grade
+.severity = "investigate"|missing-investigate-question|missing-investigate-question missing-investigate-settled-by
+del(.suggested_fix) + {investigate_question: "Q"}|missing-suggested-fix|missing-suggested-fix investigate-fields-on-graded-finding
+CASES
+  [ "$checked" -eq 4 ]
+}
+
+# bats test_tags=protected
+@test "a security finding with missing fields is still saved wherever a complete one is, and no detail reaches stderr" {
+  local scenario
+  for scenario in public absent lists-unreadable; do
+    reset_state
+    rm -f "$STUB/probe-fail" "$STUB/list-fail"
+    printf 'PRIVATE\n' >"$STUB/visibility"
+    case "$scenario" in
+      public) printf 'PUBLIC\n' >"$STUB/visibility" ;;
+      absent) printf 'Could not resolve to a Repository\n' >"$STUB/probe-fail" ;;
+      lists-unreadable) touch "$STUB/list-fail" ;;
+    esac
+    make_finding '.security = true | del(.title, .suggested_fix)'
+    run_file_split
+    [ "$status" -eq 0 ] || { echo "$scenario: status $status $output"; return 1; }
+    case "$output" in "diverted 1 "*) ;; *) echo "$scenario: $output"; return 1 ;; esac
+    grep -rqF 'FAILURE-SENTINEL' "$WORK_REPO/.gaia/local/audit/security" || { echo "$scenario: not saved"; return 1; }
+    grep -qF 'SENTINEL' <<<"$stderr" && { echo "$scenario: detail on stderr: $stderr"; return 1; }
+  done
+  # A private repository that can take the finding refuses it by name instead.
+  reset_state
+  rm -f "$STUB/list-fail"
+  run_file_split
+  [ "$output" = "failed missing-title" ] || { echo "private: $output"; return 1; }
+  grep -qF 'missing-suggested-fix' <<<"$stderr" || return 1
+  grep -qF 'SENTINEL' <<<"$stderr" && return 1
+  true
 }
 
 @test "a metadata check failure files nothing and writes failed" {
@@ -787,7 +845,7 @@ assert_class_diverts() {
   for filter in '.difficulty = "hard" | del(.grade)' '.difficulty = "hard" | .grade = ""'; do
     reset_state
     make_finding "$filter"
-    run_file
+    run_file_split
     [ "$status" -eq 1 ] || { echo "$filter: status $status"; return 1; }
     [ "$output" = "failed difficulty-key-use-grade" ] || { echo "$filter: $output"; return 1; }
     [ "$(jq -r '.outcome' "$OUTCOMES")" = failed ] || { echo "$filter: outcome"; return 1; }
@@ -984,7 +1042,7 @@ investigate_filter='.severity = "investigate" | .investigate_question = "QUESTIO
   while IFS='|' read -r filter reason; do
     reset_state
     make_finding "$investigate_filter | $filter"
-    run_file
+    run_file_split
     [ "$status" -eq 1 ] || { echo "$filter: status $status"; return 1; }
     [ "$output" = "failed $reason" ] || { echo "$filter: $output"; return 1; }
     [ "$(jq -r '.outcome' "$OUTCOMES")" = failed ] || { echo "$filter: outcome"; return 1; }
@@ -1004,7 +1062,7 @@ CASES
   for filter in '.investigate_question = "Q"' '.investigate_settled_by = "S"' '.severity = "minor" | .investigate_question = "Q" | .investigate_settled_by = "S"'; do
     reset_state
     make_finding "$filter"
-    run_file
+    run_file_split
     [ "$status" -eq 1 ] || { echo "$filter: status $status"; return 1; }
     [ "$output" = "failed investigate-fields-on-graded-finding" ] || { echo "$filter: $output"; return 1; }
     grep -q '^issue create' "$STUB/log" && { echo "$filter: created"; return 1; }

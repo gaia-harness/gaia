@@ -165,6 +165,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
+- **A tech-debt filing that fails says why:** `file-tech-debt.sh` printed only `failed create` when GitHub refused the issue, and named one bad field per run, after several calls to GitHub. It now prints gh's own error, and names every missing or misnamed field in one run before it calls GitHub (#4440).
 - **`/setup-gaia` turns the sandbox on as its last step:** a yes used to turn it on at once, so setup's own push and GitHub calls ran inside it and were blocked, and the closing message wrongly said that it starts in your next session (#4448)
 - **An SSH alias for GitHub counts as GitHub:** with an origin such as `git@github-work:owner/repo`, `/setup-gaia` asked how to connect the project to GitHub on every run, `/update-deps` could not read its Dependabot alerts, and `/update-gaia` did not see that you are an admin. All three now ask your SSH configuration where the alias leads
 - **`gaia sandbox apply` and `gaia codify-tally` work from any folder of the project:** from a subfolder, `sandbox apply` recorded the machine as sandboxed while the sandbox stayed off, and `codify-tally` could propose a rule you already have. Both now use the root of the checkout they run in, and `sandbox apply` writes nothing outside a git repository

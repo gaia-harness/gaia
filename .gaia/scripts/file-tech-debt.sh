@@ -38,7 +38,9 @@
 #    "issue":<int|null>,"record":"<path|null>"[,"authorship":"unchecked"]}
 #   and prints one stdout line: `filed <n>`, `matched <n>`,
 #   `diverted <count> <record-path>`, `refused-authored`, `absent`, `transient` or
-#   `failed <reason>`. `refused-authored` means the finding's site is in the
+#   `failed <reason>`. A finding with field problems names every one on stderr
+#   and fails with the first. `failed create` prints gh's error on stderr.
+#   `refused-authored` means the finding's site is in the
 #   committed diff of the tree holding this script against its merge base with
 #   the default branch: no issue is created, any retry copy is removed, and
 #   stderr names the outcomes (fixed on the branch; parked when too large; a
@@ -95,10 +97,10 @@
 # never written to the body.
 # gaia:maintainer-only:end
 #
-# Order for file: screen, then (non-security only) the authorship test, then
-# (security-class only) a first visibility read,
-# probe, dedup, a second visibility read as the last gh call before the first
-# write, label creation, create, verify-after-file. A security-class finding
+# Order for file: screen, then (non-security only) the authorship test and the
+# field checks, then (security-class only) a first visibility read, probe, dedup,
+# (security-class only) the field checks and a second visibility read as the last
+# gh call before the first write, label creation, create, verify-after-file. A security-class finding
 # files only when BOTH reads answer exactly PRIVATE and the backend is present;
 # every other path runs no gh write verb (issue create/edit, label
 # create, api POST/PATCH/PUT): it diverts, ends `failed <reason>` when a check
@@ -560,6 +562,37 @@ investigate_field() {
   jq -r --arg key "$2" '.[$key] | if type == "string" then gsub("\\s*\\n\\s*"; " ") | gsub("^\\s+|\\s+$"; "") else "" end' "$1"
 }
 
+# field_problem <reason> <what the finding needs>: one line on stderr. The first
+# reason becomes the answer.
+field_problem() {
+  first_field_problem="${first_field_problem:-$1}"
+  printf 'file-tech-debt: %s: %s\n' "$1" "$2" >&2
+}
+
+# check_fields: names every field problem in one run, then fails with the first.
+# The messages carry field names only, never a value: the finding may be
+# security-class. Reads cmd_file's locals.
+# shellcheck disable=SC2016 # the backticks quote field names in the messages
+check_fields() {
+  local first_field_problem=""
+  [ -n "$title" ] || field_problem missing-title 'the finding needs a non-empty `title`'
+  [ -n "$failure_mode" ] || field_problem missing-failure-mode 'the finding needs a non-empty `failure_mode`'
+  [ -n "$suggested_fix" ] || field_problem missing-suggested-fix 'the finding needs a non-empty `suggested_fix`'
+  [ -n "$tier" ] || field_problem missing-severity 'the finding needs `severity` critical, major, minor or investigate, or an `issue_severity`'
+  # The label is difficulty:<grade>, so `difficulty` is the natural misspelling
+  # of `grade`; unrefused, it files with exit 0 and silently drops the label.
+  if [ -z "$grade" ] && jq -e 'has("difficulty")' "$finding_file" >/dev/null 2>&1; then
+    field_problem difficulty-key-use-grade 'name the key `grade`, not `difficulty`'
+  fi
+  if [ "$tier" = investigate ]; then
+    [ -n "$investigate_question" ] || field_problem missing-investigate-question 'an investigate severity needs a non-empty `investigate_question`'
+    [ -n "$investigate_settled_by" ] || field_problem missing-investigate-settled-by 'an investigate severity needs a non-empty `investigate_settled_by`'
+  elif [ -n "$tier" ] && jq -e '(.investigate_question // "") != "" or (.investigate_settled_by // "") != ""' "$finding_file" >/dev/null 2>&1; then
+    field_problem investigate-fields-on-graded-finding 'only an investigate severity takes `investigate_question` and `investigate_settled_by`'
+  fi
+  [ -z "$first_field_problem" ] || finish_failed "$first_field_problem"
+}
+
 cmd_file() {
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -638,6 +671,21 @@ cmd_file() {
     esac
   fi
 
+  local title failure_mode suggested_fix tier grade footprint audience=""
+  title="$(jq -r '.title // ""' "$finding_file")"
+  failure_mode="$(jq -r '.failure_mode // ""' "$finding_file")"
+  suggested_fix="$(jq -r '.suggested_fix // ""' "$finding_file")"
+  tier="$(severity_label "$finding_file")"
+  grade="$(jq -r '.grade // ""' "$finding_file")"
+  footprint="$(jq -r '.footprint // ""' "$finding_file")"
+  # gaia:maintainer-only:start
+  audience="$(jq -r '.audience // ""' "$finding_file")"
+  # gaia:maintainer-only:end
+  local investigate_question investigate_settled_by
+  investigate_question="$(investigate_field "$finding_file" investigate_question)"
+  investigate_settled_by="$(investigate_field "$finding_file" investigate_settled_by)"
+  [ "$sensitive" -eq 1 ] || check_fields
+
   if [ -z "$repo" ]; then
     gh_output="$(cd "$root" && gh repo view --json nameWithOwner --jq .nameWithOwner 2>"$work_directory/gh-error")"
     gh_status=$?
@@ -677,17 +725,6 @@ cmd_file() {
       ;;
   esac
 
-  local title failure_mode suggested_fix tier grade footprint audience=""
-  title="$(jq -r '.title // ""' "$finding_file")"
-  failure_mode="$(jq -r '.failure_mode // ""' "$finding_file")"
-  suggested_fix="$(jq -r '.suggested_fix // ""' "$finding_file")"
-  tier="$(severity_label "$finding_file")"
-  grade="$(jq -r '.grade // ""' "$finding_file")"
-  footprint="$(jq -r '.footprint // ""' "$finding_file")"
-  # gaia:maintainer-only:start
-  audience="$(jq -r '.audience // ""' "$finding_file")"
-  # gaia:maintainer-only:end
-
   if ! fetch_lists; then
     [ "$sensitive" -eq 1 ] && finish_diverted "$security_trigger"
     finish_transient
@@ -709,23 +746,9 @@ cmd_file() {
       ;;
   esac
 
-  [ -n "$title" ] || finish_failed "missing-title"
-  [ -n "$failure_mode" ] || finish_failed "missing-failure-mode"
-  [ -n "$suggested_fix" ] || finish_failed "missing-suggested-fix"
-  [ -n "$tier" ] || finish_failed "missing-severity"
-  # The label is difficulty:<grade>, so `difficulty` is the natural misspelling
-  # of `grade`; unrefused, it files with exit 0 and silently drops the label.
-  [ -z "$grade" ] && jq -e 'has("difficulty")' "$finding_file" >/dev/null 2>&1 && finish_failed "difficulty-key-use-grade"
-
-  local investigate_question investigate_settled_by
-  investigate_question="$(investigate_field "$finding_file" investigate_question)"
-  investigate_settled_by="$(investigate_field "$finding_file" investigate_settled_by)"
-  if [ "$tier" = investigate ]; then
-    [ -n "$investigate_question" ] || finish_failed "missing-investigate-question"
-    [ -n "$investigate_settled_by" ] || finish_failed "missing-investigate-settled-by"
-  elif jq -e '(.investigate_question // "") != "" or (.investigate_settled_by // "") != ""' "$finding_file" >/dev/null 2>&1; then
-    finish_failed "investigate-fields-on-graded-finding"
-  fi
+  # The security-class check runs only here, past every point that saves the
+  # finding on this machine, so a missing field never costs a saved record.
+  [ "$sensitive" -eq 0 ] || check_fields
 
   local body_file="$work_directory/issue-body.md"
   {
@@ -832,6 +855,7 @@ cmd_file() {
 
   local created_url
   if ! created_url="$(gh issue create --repo "$repo" --title "$title" ${label_arguments[@]+"${label_arguments[@]}"} --body-file "$body_file" 2>"$work_directory/create-error")"; then
+    printf 'file-tech-debt: create: %s\n' "$(cat "$work_directory/create-error")" >&2
     finish_failed "create"
   fi
 
