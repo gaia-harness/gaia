@@ -1559,7 +1559,7 @@
       "signal": "transcript_listing",
       "floor": false,
       "source": "Claude Code skills docs: disable-model-invocation removes the description from the listing",
-      "cited_run": null
+      "cited_run": ".gaia/tests/claude-probe/cited-runs/20261223T055407Z-skills-listing"
     },
     {
       "id": "root-model-invocable-commands-listed",
@@ -1572,7 +1572,7 @@
       "signal": "transcript_listing",
       "floor": false,
       "source": "Claude Code skills docs: disable-model-invocation removes the description from the listing",
-      "cited_run": null
+      "cited_run": ".gaia/tests/claude-probe/cited-runs/20261223T055407Z-skills-listing"
     },
     {
       "id": "manual-q1-bash-read-no-lazy-load",

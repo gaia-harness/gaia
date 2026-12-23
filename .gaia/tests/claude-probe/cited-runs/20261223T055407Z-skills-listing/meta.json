@@ -1,0 +1,12 @@
+{
+  "expectations_commit": "9798c3a2cb7060c0a600cc278c1c19fe13f22fe1",
+  "table_sha256": "8af256d761278d163b9f6cab427b35eabe35674317f46946425e4d599b532bf2",
+  "reps": 1,
+  "max_usd": 1,
+  "model": "sonnet",
+  "launches": [
+    "root"
+  ],
+  "only": "root-*-commands-*listed",
+  "started_at": "2026-12-23T05:54:07Z"
+}
