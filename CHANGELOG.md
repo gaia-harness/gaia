@@ -16,11 +16,15 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
-- **New tagline:** GAIA now describes itself as "a disciplined harness for Claude Code", and the README intro calls what clears a source change for merge "the audit" instead of "the Code Audit Team" (#4497).
+- **New tagline:** GAIA now describes itself as "a disciplined harness for Claude Code" (#4497).
 - **A re-audit stays small when you edit rules, skills or `CLAUDE.md`:** once an audit has reviewed the whole pull request, a later `gaia audit run` reviews only the changes even when they touch protected instruction prose (rules, skills, commands and `CLAUDE.md` files), so a small wording fix no longer pays for a second full audit. Scripts, hooks, agent definitions, audit prompts, settings and enforcement paths still get the full audit (#4477).
 
 ### Fixed
 
+- **`/update-gaia` never replaces a file of yours without asking:** when a release starts shipping a file at a path where your project already has its own, the update now asks and leaves yours untouched until you answer. This holds for updates that start from this release or later.
+- **Your lockfile and wiki position stay yours:** `/update-gaia` no longer merges, replaces or asks about `pnpm-lock.yaml` and `wiki/.state.json`; it only runs pnpm to bring your lockfile up to date. This holds for updates that start from this release or later.
+- **The dev smoke test works without a `react-router.config` file:** the Quality Gate and `/update-gaia` now start and test a web app that has no such file but uses GAIA's dev ports. When no package uses them, the step says it was skipped instead of failing.
+- **The 1.x migration names the current repository:** the download command `/update-gaia` prints for a 1.x project, and the 2.0.0 migration note, now use `gaia-harness/gaia`.
 - **`/update-deps` keeps a security floor that still protects a path:** the override audit compared advisory ids only, so it could remove a floor when the same advisory was already open elsewhere in your tree. It now compares each affected version and dependency path, keeps every override under test when `pnpm audit` truncates any finding's path list, and sees findings below your `auditLevel` (#4498).
 - **GAIA's own check on narrowed audits covers every narrowed review:** the maintainer replay that shows whether a smaller re-audit would miss a known real finding now also scores the pull request review and the specialist review, so a rule that narrows them too far fails before it ships (#4239).
 

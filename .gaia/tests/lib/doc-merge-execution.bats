@@ -125,3 +125,12 @@ run_service_layer_sentinel() {
   run_service_layer_sentinel "$MERGE_EXECUTION"
   [ "$status" -ne 0 ]
 }
+
+# --- A file the project already has at a path new in this release -------------
+
+@test "a path new in the release never overwrites the project's own file, whatever its class" {
+  rows="$(awk -F'|' '$3 ~ /^ B missing, A / { print }' "$MERGE_EXECUTION")"
+  [ "$rows" = "$(printf '%s\n' \
+    '| any | B missing, A equals L | Nothing | `skip`, note `already-latest` |' \
+    '| any | B missing, A differs from L | Nothing | `open`, kind `absent-baseline` |')" ]
+}
