@@ -663,6 +663,30 @@ readme.md|see publish.md|UNREFERENCED
 CASES
 }
 
+@test "references: a wikilink or an extensionless import is a reference, and a longer name is not" {
+  local removed mention_file mention expected
+  make_reference_repo
+  mkdir -p "$REFERENCE_REPO/wiki/concepts" "$REFERENCE_REPO/apps/web/app/utils"
+  while IFS='|' read -r removed mention_file mention expected; do
+    start_case "$removed: $mention"
+    # `^` stands for the table's own separator.
+    printf '%s\n' "${mention//^/|}" >"$REFERENCE_REPO/$mention_file"
+    run_references "$removed"
+    [ "$output" = "$expected" ]
+    rm "$REFERENCE_REPO/$mention_file"
+  done <<'CASES'
+wiki/concepts/Old Page.md|readme.md|see [[Old Page]]|REFERENCED readme.md
+wiki/concepts/Old Page.md|readme.md|see [[Old Page#Heading]]|REFERENCED readme.md
+wiki/concepts/Old Page.md|readme.md|see [[Old Page^the page]]|REFERENCED readme.md
+wiki/concepts/Old Page.md|readme.md|see [[Old Page Two]] and Old Page|UNREFERENCED
+apps/web/app/utils/date.ts|readme.md|import {day} from '~/utils/date';|REFERENCED readme.md
+apps/web/app/utils/date.ts|apps/web/app/utils/format.ts|import {day} from './date';|REFERENCED apps/web/app/utils/format.ts
+apps/web/app/date.ts|readme.md|import {day} from '~/date';|REFERENCED readme.md
+apps/web/app/utils/date.ts|readme.md|the date, utils/date-fns and utils/date.css|UNREFERENCED
+apps/web/app/utils/date.ts|readme.md|import {day} from './date';|UNREFERENCED
+CASES
+}
+
 @test "references: a longer file name that starts with the removed one is no reference to it, and a sentence end is" {
   make_reference_repo
   printf 'see old-tool.mdx and old-tool.md-draft\n' >"$REFERENCE_REPO/readme.md"

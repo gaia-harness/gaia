@@ -610,6 +610,33 @@ find_mention() {
   done < <(printf '%s\n' "$hits" | grep -vxF -e "$ignored")
 }
 
+# A wikilink names a wiki page, and an import names a module, without the
+# extension. An import is searched by folder and name, by `~/name` for a file
+# directly in `app/`, and from the file's own folders by a quoted relative path.
+# A module of the same folder and name elsewhere counts too, which errs on the
+# side of keeping the file.
+find_extensionless_mention() {
+  local ignored="$1" stem="${PATH_ARG%.*}" folder=. parent name ends
+  local before='(^|[^[:alnum:]_.-])_*'
+  # No `.ext` may follow: `date.css` is another file.
+  local after='[_-]*($|[^[:alnum:]_.-]|[.]($|[^[:alnum:]_]))'
+  local quote="['\"\`]"
+  name="$(escape_ere "${stem##*/}")"
+  case "$PATH_ARG" in
+    wiki/*.md | */wiki/*.md) find_mention . "\[\[$name(]]|[#|\\])" "$ignored" ;;
+    *.ts | *.tsx | *.js | *.jsx | *.mjs)
+      if [ "$stem" != "${stem##*/}" ]; then
+        folder="${stem%/*}"
+        parent="${folder##*/}"
+        ends="$(escape_ere "$parent")/$name"
+        [ "$parent" != app ] || ends="$ends|~/$name"
+        find_mention . "$before($ends)$after" "$ignored"
+      fi
+      [ -n "$MENTION" ] || find_mention "$folder" "$quote([.][.]?/)+$name$quote" "$ignored"
+      ;;
+  esac
+}
+
 # The two directories are optional because the merge replaces this script while
 # the agent still follows the previous release's instructions, which pass
 # neither. Without them, a mention in a file the update removes, or in an old
@@ -638,6 +665,7 @@ cmd_references() {
   done <<EOF_SEARCHES
 $search_list
 EOF_SEARCHES
+  [ -n "$MENTION" ] || find_extensionless_mention "$ignored"
   # An import, a workflow step or a slash command names these by their folder.
   case "$PATH_ARG" in
     */index.test.* | */index.spec.* | */index.stories.*) ;;
