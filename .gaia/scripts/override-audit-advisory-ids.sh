@@ -60,7 +60,7 @@ findings_filter='
   def list: if type == "array" and length > 0 then . else error("unreadable") end;
   def text: if type == "string" and length > 0 then . else error("unreadable") end;
   .advisories | to_entries[]
-  | (.value.github_advisory_id // .key) as $id
+  | ((.value.github_advisory_id | select(. != "")) // .key) as $id
   | .value as $advisory
   | $advisory.findings | list[]
   | (.version | text) as $version

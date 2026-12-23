@@ -49,7 +49,7 @@ capture() {
 }
 
 @test "an answered audit writes one sorted line per finding path, by GHSA id else pnpm id, and an empty advisories object writes an empty set" {
-  capture '{"advisories":{"1102":{"github_advisory_id":"GHSA-a","module_name":"minimatch","findings":[{"version":"9.0.0","paths":["x>minimatch"]},{"version":"10.2.6","paths":["b>minimatch","a>minimatch"]}]},"1099":{"module_name":"ms","findings":[{"version":"2.0.0","paths":["c>ms"]}]}}}' "$OUT"
+  capture '{"advisories":{"1102":{"github_advisory_id":"GHSA-a","module_name":"minimatch","findings":[{"version":"9.0.0","paths":["x>minimatch"]},{"version":"10.2.6","paths":["b>minimatch","a>minimatch"]}]},"1099":{"github_advisory_id":"","module_name":"ms","findings":[{"version":"2.0.0","paths":["c>ms"]}]}}}' "$OUT"
   [ "$(cat "$OUT")" = "$(printf '1099\t2.0.0\tc>ms\nGHSA-a\t10.2.6\ta>minimatch\nGHSA-a\t10.2.6\tb>minimatch\nGHSA-a\t9.0.0\tx>minimatch')" ] || { echo "lines: got '$(cat "$OUT")'"; return 1; }
 
   rm -f "$OUT"
