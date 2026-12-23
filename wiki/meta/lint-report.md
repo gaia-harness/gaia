@@ -17,6 +17,10 @@ status: developing
 
 ✓ No dead repo-relative paths.
 
+## #13: FLOW/SPEC narrative-ref drift
+
+✓ No working-document ids in instruction files.
+
 ## #14: Orphan pages
 
 ✓ No orphan pages.
@@ -32,7 +36,3 @@ status: developing
 ## #17: Broken wikilinks
 
 ✓ No broken wikilinks.
-
-## #13: FLOW/SPEC narrative-ref drift
-
-✓ No working-document ids in instruction files.
