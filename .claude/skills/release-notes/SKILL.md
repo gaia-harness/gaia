@@ -211,5 +211,5 @@ export default {
 
 ## See
 
-- `.claude/skills/gaia-release/SKILL.md`, the release process this feeds: Step 13 invokes this skill for the changelog page entry and locksteps the other website version sites.
+- `.claude/skills/gaia-release/SKILL.md`, the release process this feeds: Step 13 invokes this skill for the changelog page entry and sets `softwareVersion` in the website's structured data.
 - `CHANGELOG.md`, the source.
