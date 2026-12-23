@@ -8,8 +8,8 @@ import {FixAbandoned} from './fix-abandoned.js';
 import {findingClass} from './fix-commit.js';
 import {isCompanion, MANIFEST} from './fix-companions.js';
 import {isFollowThrough} from './fix-follow-through.js';
-import {isRebuiltBy} from './fix-generated.js';
-import {readHead} from './fix-head.js';
+import {isGeneratedPath, isRebuiltBy} from './fix-generated.js';
+import {listHead, readHead} from './fix-head.js';
 import {heldRenames} from './fix-renames.js';
 import type {Rename} from './fix-renames.js';
 import type {FixSession} from './fix-session.js';
@@ -20,6 +20,7 @@ import {callsFile, hasPath, hasWord, loadsFile} from './names-file.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 import {isRecord, stringOrEmpty} from './step-helpers.js';
+import {isNamedInWords} from './worded-name.js';
 
 // The files whose tests and direct callers are in `finding`'s budget. A finding
 // that names no file is bounded by `fileless`, the files the pull request
@@ -32,11 +33,12 @@ const anchorsOf = (
   finding.file === '' ? fileless : [finding.trackedFile ?? finding.file];
 
 // Read on first need and once per `attribute` call: the files the pull request
-// changes, the tracked files a short spelling can stand for, and a file's text
-// at HEAD.
+// changes, the tracked files a short spelling can stand for, every file at HEAD,
+// and a file's text there.
 type BudgetReads = {
   changed: () => ReadonlySet<string>;
   filesNamedBy: (cited: string) => readonly string[];
+  headFiles: () => readonly string[];
   headText: (file: string) => string | undefined;
 };
 
@@ -101,6 +103,7 @@ export const listedOrAbandon = <T>(
 
 const budgetReads = (context: FlowContext): BudgetReads => {
   let changed: ReadonlySet<string> | undefined;
+  let headFiles: readonly string[] | undefined;
   const named = new Map<string, readonly string[]>();
   const texts = new Map<string, string | undefined>();
 
@@ -126,6 +129,11 @@ const budgetReads = (context: FlowContext): BudgetReads => {
       named.set(cited, files);
 
       return files;
+    },
+    headFiles: () => {
+      headFiles ??= listHead(context);
+
+      return headFiles;
     },
     headText: (file) => {
       if (!texts.has(file)) texts.set(file, readHead(context, file));
@@ -162,14 +170,21 @@ const isInBudget = (
   const before = reads.headText(file);
 
   // A file the fix created, one the pull request deleted among them, is in
-  // budget only when the finding names it.
+  // budget only when the finding names it by path.
   if (before === undefined) return false;
 
   if (file === MANIFEST || generated.includes(file)) return false;
 
-  if (anchors.includes(file)) return true;
+  if (anchors.includes(file) || reads.changed().has(file)) return true;
 
-  if (reads.changed().has(file)) return true;
+  // `generated` is empty outside the maintainer repository, and a worded name
+  // admits no generated file in any.
+  if (
+    isNamedInWords(finding, file, reads.headFiles) &&
+    !isGeneratedPath(context, file)
+  ) {
+    return true;
+  }
 
   const own = finding.trackedFile ?? finding.file;
 
