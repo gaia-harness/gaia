@@ -170,7 +170,7 @@ const isInBudget = (
   const before = reads.headText(file);
 
   // A file the fix created, one the pull request deleted among them, is in
-  // budget only when the finding names it by path or cites it by line.
+  // budget only when the finding names it by path.
   if (before === undefined) return false;
 
   if (file === MANIFEST || generated.includes(file)) return false;
