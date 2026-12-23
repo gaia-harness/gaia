@@ -80,7 +80,7 @@ jobs:
       pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # PRs that touch no shell script report this check green without
+      # PRs that match no path below report this check green without
       # installing or running anything.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request'
@@ -146,11 +146,18 @@ jobs:
               - '**/*.md'
               # check-retired-paths scans this file, and no glob above matches it.
               - '.gaia/setup-features.json'
-              # It also scans the CLI sources and templates and the web
-              # package's settings file, in file types no glob above matches.
+              # It also scans the CLI sources and templates, GAIA's scripts and
+              # the web package's .claude folder, which hold file types no glob
+              # above matches.
               - '.gaia/cli/src/**'
               - '.gaia/cli/templates/**'
-              - 'apps/web/.claude/settings.json'
+              - '.gaia/scripts/**'
+              - 'apps/web/.claude/**'
+              # The same guard scans every file type in these two folders, and
+              # fails on a stale or malformed row of its allowlist.
+              - '.claude/hooks/**'
+              - '.gaia/statusline/**'
+              - '.gaia/retired-paths-allowlist.tsv'
               # The hook jq-availability guard reads .claude/settings.json
               # through hook-registration-lib.sh, a surface nothing above
               # matches. Without this line a pull request that only registers

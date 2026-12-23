@@ -285,7 +285,7 @@ if [ "$main_branch" != "$default_branch" ]; then
 fi
 
 head_before_pull="$(git -C "$main_root" rev-parse HEAD)"
-git -C "$main_root" pull --ff-only origin "$default_branch" \
+git -C "$main_root" pull --quiet --ff-only origin "$default_branch" \
   || stop "The pull failed. $branch is already cleaned up, and no work was lost: pull request #$pull_request merged all of it." "finish by hand: $pull_steps."
 
 # An install rewrites .modules.yaml, so a newer lockfile was pulled by hand or

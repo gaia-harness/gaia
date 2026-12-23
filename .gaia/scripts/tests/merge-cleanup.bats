@@ -192,6 +192,11 @@ clean_up_by() {
 
 says() { printf '%s\n' "$OUT" | grep -Fq -- "$1" || { printf 'FAIL: the output lacks "%s": %s\n' "$1" "$OUT"; return 1; }; }
 
+no_diffstat_printed() {
+  printf '%s\n' "$OUT" | grep -Eq '^Updating |files? changed' && { echo "FAIL: the pull printed its diffstat: $OUT"; return 1; }
+  true
+}
+
 no_removal_claimed() {
   printf '%s\n' "$OUT" | grep -Fq 'Removed the worktree' && { echo "FAIL: the output claims a removal: $OUT"; return 1; }
   true
@@ -301,7 +306,7 @@ check_feature_branch() { # <dir> <merged|default: the branch the main checkout i
   make_fixture "$1" feat-merged || return 1
   if [ "$2" = merged ]; then git -C "$MAIN" checkout -q "$BRANCH" || return 1; fi
   clean_up
-  succeeded && branch_removed && main_is_pulled && says "was pulled to origin/$FIXTURE_DEFAULT"
+  succeeded && branch_removed && main_is_pulled && no_diffstat_printed && says "was pulled to origin/$FIXTURE_DEFAULT"
 }
 
 check_worktree() { # <dir> <path|name> <state>

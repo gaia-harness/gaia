@@ -686,7 +686,7 @@ standalone_not_applicable_block() {
 INIT_COMMAND_PATH='.claude/skills/gaia-init/SKILL.md'
 
 sandbox_route_block() {
-  block_under "$SETUP_COMMAND" '## Phase 2: Per-machine setup (skip if finalized and nothing is owed)'
+  block_under "$SETUP_COMMAND" '## Phase 2: Per-machine setup'
 }
 
 default_off_block() {

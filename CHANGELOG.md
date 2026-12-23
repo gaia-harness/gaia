@@ -312,6 +312,9 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **`.env` write guard and ESLint config prompt match any capitalization:** a write to `.ENV` is refused and an edit to `ESLint.config.MJS` asks, as the default macOS filesystem treats those names as the same file.
 - **The web template's production error page no longer shows a browser error's message and stack trace:** it shows the generic error text, and the browser console keeps the details; development still shows both (#4403).
 - **`/gaia-residue` files a promoted audit leftover as an issue:** answering `Promote` on a leftover the audit recorded saved it as a private security record and offered it again on the next run. It now becomes a tech-debt issue, unless you mark it as a security problem or rate it Critical (#4438)
+- **`/gaia-cleanse` and `/gaia-wiki` no longer read a missing result as a clean one:** the agents that check a cleanse report, and the one that looks for wiki pages to merge, now write their results to files that are checked, so an agent that stopped early can no longer pass as one that found nothing. `/gaia-cleanse` also compares your `CLAUDE.md` files with the wiki, as its description said it did (#4375)
+- **`/update-gaia` asks you to commit once:** the Quality Gate asked before you had seen the summary of the update, and the review point then asked again. Only the review point asks now (#4375)
+- **`/gaia-debt` no longer sends you to a run that cannot fix the issue:** when you name a security issue in a batch on a repository that is not private, it told you to run that issue alone, which ends with nothing fixed. It now says that it does not fix such an issue there, and to name the others without it (#4375)
 
 ### Security
 

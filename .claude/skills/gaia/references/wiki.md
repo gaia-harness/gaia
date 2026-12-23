@@ -58,9 +58,9 @@ Relay the summary word for word.
 
 1. Dispatch a `general-purpose` agent, model `sonnet`, description `Wiki consolidate (detection)`:
 
-   > You are running the detection stage of the GAIA wiki consolidate. Work in `<RESOLVED_ROOT>`. Read `.claude/skills/gaia/references/wiki/consolidate.md` there and follow its `## Detect`, nothing after it. Reply only with the JSON it describes.
+   > You are running the detection stage of the GAIA wiki consolidate. Work in `<RESOLVED_ROOT>`. Read `.claude/skills/gaia/references/wiki/consolidate.md` there and follow its `## Detect`, nothing after it. Write the JSON it describes to `<output file>` with the Write tool, and reply only with the number of findings.
 
-2. Read `.claude/skills/gaia/references/wiki/consolidate.md` and follow its `## Apply` in this conversation, with the findings that came back.
+2. Check the file with `--report-key findings`. Without a usable file, never go on as if there were no findings: `## Apply` would record the wiki as consolidated. With one, read `.claude/skills/gaia/references/wiki/consolidate.md` and follow its `## Apply` in this conversation, with the findings in the file.
 
 ## Lint
 

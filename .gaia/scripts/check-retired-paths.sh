@@ -34,11 +34,11 @@
 #     `apps/web/.claude/settings.json`, their hook registrations), and
 #     the frontmatter of .claude/rules/*.md and .claude/rules/maintainers/*.md
 #     (the `paths:` globs).
-#   `frontend/` tier, the retired package root and the 12 command files only: the bodies of those rule
-#     files, `apps/web/.claude/**`, and every other tracked Markdown file
-#     (`wiki/**`, root docs, `docs/**`, the migration notes) except the
-#     frozen history file `CHANGELOG.md`. Tests and fixtures
-#     directories are skipped here too. The rest of `apps/web/.claude/**` is
+#   `frontend/` tier, the retired package root and the 12 command files only:
+#     the bodies of those rule files, `apps/web/.claude/**`, and every other
+#     tracked Markdown file (`wiki/**`, root docs, `docs/**`, the migration
+#     notes) except the frozen history file `CHANGELOG.md`. Tests and
+#     fixtures directories are skipped here too. The rest of `apps/web/.claude/**` is
 #     package-relative by contract and is not scanned for the other tokens.
 #     `.claude/doctrine/*.md` is in this tier because it cites the web app's
 #     paths package-relative.
@@ -78,7 +78,8 @@
 #     before matching.
 #   - In code files (anything but Markdown) a comment-only line is skipped:
 #     comments describe layouts package-relative by the repo convention, so they
-#     cite `app/` without naming the root. Markdown has no comment form and is
+#     cite `app/` without naming the root. A former command file has no such
+#     package-relative form, so its citation counts in a comment too. Markdown has no comment form and is
 #     scanned line by line. A code line carrying a trailing comment is scanned.
 #   - `frontend/` must not follow a letter, digit, `_`, `.`, `\` or `-`, and not
 #     `/` either: `code-audit-frontend/` and `apps/web/frontend/` are other
@@ -282,7 +283,7 @@ BEGIN {
         if (line_number == 1 && line == "---") { in_front = 1; seen_open = 1; continue }
         if (in_front && line == "---") { in_front = 0; continue }
       }
-      if (!is_markdown && line ~ /^[ \t]*(#|\/\/|\*|\/\*)/) continue
+      if (!is_markdown && line ~ /^[ \t]*(#|\/\/|\*|\/\*)/ && !command_file_hit(line)) continue
       if (full && (!is_rule || in_front)) {
         if (!hit_kind(line) && !frontend_hit(line)) continue
       } else {

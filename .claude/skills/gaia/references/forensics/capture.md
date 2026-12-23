@@ -104,6 +104,6 @@ class_state_files:
   - <repo-relative path>: <one-line summary>
 ```
 
-`class_state_files` is a YAML-style list of `<repo-relative path>: <one-line summary>` entries, one entry per file inspected for the detected class, in the order listed in the class-specific table above. For `quality-gate`, the single entry is `user-supplied output: <verbatim output>`. For `other`, `class_state_files` is an empty list (`[]`).
+`class_state_files` is a YAML-style list of `<repo-relative path>: <one-line summary>` entries, one entry per file inspected for the detected class, in the order listed in the class-specific table above. For `quality-gate`, the single entry is `user-supplied verbatim output`. For `other`, `class_state_files` is an empty list (`[]`).
 
 If a file is absent, its entry is `<repo-relative path>: absent`. If a field cannot be read, its entry is `<repo-relative path>: unreadable`.

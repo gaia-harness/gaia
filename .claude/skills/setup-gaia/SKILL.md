@@ -8,7 +8,7 @@ Set up this machine, the GitHub repository and the team settings, doing only wha
 
 Values in capitals (`OWNER`, `MAY_RECORD_PROJECT`) are yours to remember. Each Bash call is a new shell, so declare the ones a block uses in the same call. `<owner>`, `<repo>` and `<default-branch>` stand for the same values.
 
-Contents: Pre-flight: Worktree check; Argument parse; Phase 0: Prerequisites (every run); Phase 1: Detect the situation; Phase 2: Per-machine setup (skip if finalized and nothing is owed); Phase 3: GitHub repository; Phase 3.5: Team settings (every run); Phase 3.7: Squash-only merges; Phase 4.5: Label sync (always evaluated); Phase 4.6: Statusline left side (every run); Phase 5: Owed setup features (every run); Phase 5.5: Land setup decisions; Phase 6: Finalize; On failure: re-run.
+Contents: Pre-flight: Worktree check; Argument parse; Phase 0: Prerequisites (every run); Phase 1: Detect the situation; Phase 2: Per-machine setup; Phase 3: GitHub repository; Phase 3.5: Team settings (every run); Phase 3.7: Squash-only merges; Phase 4.5: Label sync (always evaluated); Phase 4.6: Statusline left side (every run); Phase 5: Owed setup features (every run); Phase 5.5: Land setup decisions; Phase 6: Finalize; On failure: re-run.
 
 ## Pre-flight: Worktree check
 
@@ -103,7 +103,7 @@ Read `.claude/skills/gaia/references/setup/setup-decisions.md` now and run its `
 
 When `SITUATION` is first adopter, the default branch is not pushed, or `MAY_RECORD_PROJECT` is not `none`, tell the user this now: `When setup changes the code owner or a project setting, it may commit to your default branch and push, without asking first.`
 
-## Phase 2: Per-machine setup (skip if finalized and nothing is owed)
+## Phase 2: Per-machine setup
 
 **Sandbox, on every run:**
 

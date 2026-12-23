@@ -49,7 +49,7 @@ bash .gaia/scripts/verify-main-green.sh
 
 `verify-main-green.sh` refuses while main is red: an open `ci-red-main` issue, or a push-to-main run of `GAIA: Audit CI Tests` on the commit that is not `success`. A pull request runs only the bats suites its change can affect, and the full suite on main is the backstop for the rest, so a release cut from a red main can ship a defect no pull request run saw. Its header owns the exit codes. On non-zero, STOP and relay its refusal, which names the run or issue and the repair: fix main, wait for a run still in progress (`gh run watch <id>`), or rerun a flaky leg (`gh run rerun <id> --failed`). There is no bypass. Steps 10 and 11 run it again.
 
-Verifies: on `main`, clean working tree, and `wiki/.state.json` is current. The wiki check reads `gaia wiki state --json`: a reachable state passes on `commits_ahead === 0`; an orphaned state (`reachable:false`, the normal post-squash-merge condition, where `commits_ahead` is `0`) is judged on `drift_count`, counted from the orphaned SHA while its object is present locally and from `suggested_base` otherwise, so an un-evaluated window isn't read as a silent zero. Either way, drift that is only wiki-sync squash artifacts passes; substantive drift exits non-zero with an explanation. STOP and report; the maintainer fixes (commit, push, run bare `/gaia-wiki`, which runs sync, consolidate prompts, and lint's fix loop (which can file tech-debt issues) and lands them through its own PR, so expect it to finish before re-running `/gaia-release`).
+`release preflight` verifies: on `main`, clean working tree, and `wiki/.state.json` is current. The wiki check reads `gaia wiki state --json`: a reachable state passes on `commits_ahead === 0`; an orphaned state (`reachable:false`, the normal post-squash-merge condition, where `commits_ahead` is `0`) is judged on `drift_count`, counted from the orphaned SHA while its object is present locally and from `suggested_base` otherwise, so an un-evaluated window isn't read as a silent zero. Either way, drift that is only wiki-sync squash artifacts passes; substantive drift exits non-zero with an explanation. STOP and report; the maintainer fixes (commit, push, run bare `/gaia-wiki`, which runs sync, consolidate prompts, and lint's fix loop (which can file tech-debt issues) and lands them through its own PR, so expect it to finish before re-running `/gaia-release`).
 
 ### 2. Apply the bump
 
@@ -69,7 +69,7 @@ Apply by path:
 
 ### 3. Quality gate
 
-Run the quality gate per `wiki/decisions/Quality Gate.md`. Stop on failure, fix, recommit, re-run from Step 1.
+Run the quality gate per `wiki/decisions/Quality Gate.md`. On failure, STOP and report. The fix lands on `main` through its own pull request: undo Step 2's version edits first, and re-run from Step 1 once it has merged.
 
 ### 4. Switch to the release branch
 
@@ -267,39 +267,36 @@ npm view create-gaia@<NEW_VERSION> version    # registry CDN may lag a minute
 
 ### 13. Lockstep website
 
-The marketing/docs site (`../website` relative to this repo) embeds two version references, a minor-version announcement on the homepage, and a public changelog entry that must match the release just cut. Update all of them before considering the release complete.
+The marketing site (`../website` relative to this repo) carries the released version in its structured data and a public changelog entry for it. Update both before considering the release complete.
 
 ```bash
 WEB="$(git rev-parse --show-toplevel)/../website"
 [ -d "$WEB" ] || { echo "website checkout not found at $WEB, lockstep cannot complete here"; exit 1; }
 WEB="$(git -C "$WEB" rev-parse --show-toplevel)"   # canonical absolute path
 echo "website resolved to: $WEB"                   # ← note this literal path; inline it (NOT $WEB) into the commit and push below
+[ -z "$(git -C "$WEB" status --porcelain --untracked-files=no)" ] || { echo "the website checkout at $WEB has uncommitted changes, lockstep cannot complete here"; exit 1; }
+git -C "$WEB" fetch origin --quiet && git -C "$WEB" checkout main --quiet && git -C "$WEB" pull --ff-only origin main --quiet || exit 1
+[ "$(git -C "$WEB" rev-list --count origin/main..main)" = "0" ] || { echo "main in the website checkout at $WEB has unpushed commits, lockstep cannot complete here"; exit 1; }
 ```
 
-**GetStarted page**, update the `GAIA_VERSION` constant:
-
-- `$WEB/src/pages/get-started/sections/GetStarted.tsx` → `const GAIA_VERSION = '<NEW_VERSION>';`
+On a non-zero exit, STOP and report the reason.
 
 **Structured data (JSON-LD)**, the `SoftwareApplication` schema in the site's root `index.html` carries a `softwareVersion` field. Always set it to `<NEW_VERSION>` (the latest released version; no `v` prefix, matching the existing string form):
 
 - `$WEB/index.html` → `"softwareVersion": "<NEW_VERSION>",`
 
-**Homepage hero pill**, on a minor or major release only (`<NEW_VERSION>` is `X.Y.0`), update the announcement to the new `<major.minor>`; a patch release leaves it alone. Find it by its text, not a line number:
-
-- `$WEB/src/pages/home/sections/Hero.tsx` → `GAIA <major.minor> is out.`
-
 **Public changelog page (release notes).** The `release-notes` skill owns the human-readable "what's new" entry on the site's changelog page. Generate it for the version just cut:
 
 - Invoke the `release-notes` skill with `<NEW_VERSION>` (no leading `v`). It reads the released `## [<NEW_VERSION>]` block from `CHANGELOG.md`, rewrites it as adopter-facing notes, writes `$WEB/src/pages/changelog/releases/<NEW_VERSION>.ts` (the page auto-discovers the file via `import.meta.glob`; there is no index to update), and prints an editorial-decisions report.
-- The report is a human gate: review the **Dropped** and **Consolidated** lists and resolve every **Needs a human ruling** item before accepting, then adjust the file per the maintainer's rulings. Ask each ruling through `AskUserQuestion` (header `Ruling`), up to 4 questions per call, the skill's suggested reading first, its label ending ` (Recommended)`; then ask (header `Notes`) `Accept the notes (Recommended)` or `Adjust`.
+- The report is a human gate. The skill has already asked the maintainer every **Needs a human ruling** item and applied the answers: do not ask those again. Show the maintainer the **Dropped** and **Consolidated** lists, then ask with `AskUserQuestion` (header `Notes`) `Accept the notes (Recommended)` or `Adjust`.
 - The skill only reads `CHANGELOG.md`; never edit the changelog here.
 
-Stage the generated `<NEW_VERSION>.ts` alongside the version edits (and the hero pill on a minor or major release) so they all land in one website commit.
+Stage the generated `<NEW_VERSION>.ts` alongside the version edit so they land in one website commit.
 
 Commit and push directly to `main` in the website repo (no branch protection on `website`). Both follow Step 12's sibling-repo commit and push protocol.
 
 ```bash
-git -C /abs/path/to/website add src/pages/get-started/sections/GetStarted.tsx index.html src/pages/home/sections/Hero.tsx src/pages/changelog/releases/<NEW_VERSION>.ts && git -C /abs/path/to/website commit -m "chore: lockstep GAIA v<NEW_VERSION>"
+git -C /abs/path/to/website add index.html src/pages/changelog/releases/<NEW_VERSION>.ts && git -C /abs/path/to/website commit -m "chore: lockstep GAIA v<NEW_VERSION>"
 ```
 
 Push, per the commit and push protocol:
@@ -326,7 +323,12 @@ DOCS="$(git rev-parse --show-toplevel)/../docs"
 [ -d "$DOCS/.git" ] || { echo "docs checkout not found at $DOCS, lockstep cannot complete here"; exit 1; }
 DOCS="$(git -C "$DOCS" rev-parse --show-toplevel)"   # canonical absolute path
 echo "docs resolved to: $DOCS"                       # ← note this literal path; inline it (NOT $DOCS) into the commit and push below
+[ -z "$(git -C "$DOCS" status --porcelain --untracked-files=no)" ] || { echo "the docs checkout at $DOCS has uncommitted changes, lockstep cannot complete here"; exit 1; }
+git -C "$DOCS" fetch origin --quiet && git -C "$DOCS" checkout main --quiet && git -C "$DOCS" pull --ff-only origin main --quiet || exit 1
+[ "$(git -C "$DOCS" rev-list --count origin/main..main)" = "0" ] || { echo "main in the docs checkout at $DOCS has unpushed commits, lockstep cannot complete here"; exit 1; }
 ```
+
+On a non-zero exit, STOP and report the reason.
 
 - `$DOCS/src/version.ts` → `export const GAIA_VERSION = '<NEW_VERSION>';` (imported by `src/overrides/PageSidebar.astro`'s colophon)
 

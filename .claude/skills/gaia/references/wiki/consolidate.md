@@ -59,7 +59,7 @@ Run summary: <n> findings across <n> domains.
 
 `## Reversed decisions` has the same lines plus `- **Phrase:** "<the words found>"`. `## Near-collision slugs` has `- **Page A:**`, `- **Page B:**`, `- **Distance:**` and `- **Action:**`. `## Subject-orphaned pages` has `- **Path:**`, `- **Last touched:** <n> days ago` and `- **Action:**`. Leave out a section with no findings. The action here and the `summary` below name the page that stays and the page that moves to `wiki/_archived/`.
 
-Then reply with this JSON and stop:
+Then write this JSON to the output file your prompt names, and stop:
 
 ```json
 {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # Conformance suite for .gaia/scripts/check-retired-paths.sh, the gate that fails
-# on a harness citation of a root path that moved under apps/web/.
+# on a citation of a retired path.
 #
 # Every test builds a temporary git repository holding a copy of the gate, so
 # the verdict never depends on the real tree's state or on git history. One test
@@ -167,6 +167,16 @@ case_lacks() {
   case_has 'RETIRED .gaia/statusline/x.sh:1:' || return 1
   case_has 'RETIRED .claude/doctrine/x.md:1:' || return 1
   case_has 'RETIRED .gaia/setup-features.json:1:' || return 1
+
+  reset_repo commands
+  mkdir -p "$repo/apps/web/.claude/hooks"
+  printf '%s\n' '#!/usr/bin/env bash' '# .claude/commands/gaia-init.md runs this' >"$repo/.claude/hooks/x.sh"
+  printf '%s\n' '#!/usr/bin/env bash' '# .claude/commands/ship-it.md runs this' >"$repo/.claude/hooks/own.sh"
+  printf '%s\n' '// .claude/commands/gaia-debt.md runs this' >"$repo/apps/web/.claude/hooks/x.mjs"
+  gate_case "old command paths in code comments" "$repo" 1
+  case_has 'RETIRED .claude/hooks/x.sh:2:' || return 1
+  case_has 'RETIRED apps/web/.claude/hooks/x.mjs:1:' || return 1
+  case_lacks '.claude/hooks/own.sh' || return 1
 
   reset_repo commands
   mkdir -p "$repo/.claude/rules" "$repo/wiki" "$repo/.gaia/migrations" "$repo/.gaia/cli/health"

@@ -31,7 +31,7 @@
 #           `Actions proposed: 0`, an `## Out-of-scope findings` section (a
 #           report cut short lacks its last section), a `## Step 2 coverage`
 #           section with a `` - `<path>`: <classification> `` line for every
-#           memory and rules file the recount lists, and every store count
+#           memory, rules and CLAUDE.md file the recount lists, and every store count
 #           equal to a fresh recount. The recount is the CLI's
 #           (`<script dir>/../cli/gaia fitness inventory --json`, each store's
 #           `count`). Otherwise exit 1 with one `refuse: <reason>` line per
@@ -172,20 +172,20 @@ read_inventory() {
 
 # step_two_refusal <report> <inventory>: one refusal line on stdout when the
 # report's `## Step 2 coverage` section is absent or does not name every
-# memory and rules file the inventory lists, nothing otherwise. Step 2 is the
+# memory, rules and CLAUDE.md file the inventory lists, nothing otherwise. Step 2 is the
 # only step whose clean outcome is the absence of findings, so without this a
 # Stage 1 that skipped it reads exactly like one that ran and found nothing.
 # It checks that each file is listed, not that its classification is right:
 # the verification round and the human gate own that.
 step_two_refusal() {
   local report="$1" inventory="$2" coverage expected path total=0 listed=0 missing="" next_step
-  next_step="re-run /gaia-cleanse so Stage 1 runs Step 2 (cross-store duplication) over every memory and rules file"
+  next_step="re-run /gaia-cleanse so Stage 1 runs Step 2 (cross-store duplication) over every memory, rules and CLAUDE.md file"
   if ! grep -qx '## Step 2 coverage' "$report"; then
     printf 'report has no ## Step 2 coverage section; %s\n' "$next_step"
     return 0
   fi
   coverage=$'\n'"$(awk '$0 == "## Step 2 coverage" { inside = 1; next } inside && /^## / { exit } inside' "$report")"
-  expected="$(jq -r '(.stores.memory.files // [])[].path, (.stores.rules.files // [])[].path' <<<"$inventory" 2>/dev/null)"
+  expected="$(jq -r '(.stores.memory.files // [])[].path, (.stores.rules.files // [])[].path, (.stores.claude_md.files // [])[].path' <<<"$inventory" 2>/dev/null)"
   while IFS= read -r path; do
     [ -n "$path" ] || continue
     total=$((total + 1))
@@ -195,7 +195,7 @@ step_two_refusal() {
     esac
   done <<<"$expected"
   [ -z "$missing" ] ||
-    printf 'Step 2 coverage lists %s of %s memory and rules files (missing %s); %s\n' "$listed" "$total" "$missing" "$next_step"
+    printf 'Step 2 coverage lists %s of %s memory, rules and CLAUDE.md files (missing %s); %s\n' "$listed" "$total" "$missing" "$next_step"
 }
 
 # frontmatter_value <report> <key>: the value of <key> in the report's

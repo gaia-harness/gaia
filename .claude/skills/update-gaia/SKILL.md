@@ -304,7 +304,7 @@ Keep for the summary:
 
 ## Quality gate
 
-Run `wiki/decisions/Quality Gate.md` in the acting tree, with its auto-fixes.
+Run `wiki/decisions/Quality Gate.md` in the acting tree, with its auto-fixes, and stop before its step 10: `## Review point` asks the one commit question.
 
 Red: ask with `AskUserQuestion` (header `Gate red`), the failing output in the question, `Fix it now (Recommended)` or `Stop here`. Fix it, then run again what the page says to after a fix, twice at most. Still red after that: show the failing output and stop. The update stays uncommitted in the worktree.
 
@@ -323,7 +323,7 @@ Run the provisioning wait again. Then show the summary, from `<run dir>/report.j
 Show the change, untracked files included:
 
 ```bash
-git -C <acting tree> diff --stat
+git -C <acting tree> diff HEAD --stat
 ```
 
 ```bash
@@ -331,7 +331,7 @@ git -C <acting tree> status --short
 ```
 
 ```bash
-git -C <acting tree> diff
+git -C <acting tree> diff HEAD
 ```
 
 Then ask once with `AskUserQuestion`:
