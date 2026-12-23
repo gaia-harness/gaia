@@ -20,11 +20,11 @@ On `Skip the round`, or when you cannot start agents (say `classification-verifi
 
 ## Dispatch the lenses
 
-Say which lenses you start, by name. Dispatch one `general-purpose` agent per lens, all in one message. The fourth, XF, runs only when an action has `grounds: cross-file-duplicate`. Each prompt is the text below plus that lens's paragraph:
+Say which lenses you start, by name. Dispatch one `general-purpose` agent per lens, all in one message. The fourth, XF, runs only when an action has `grounds: cross-file-duplicate`. Give each lens its own output file, and check it with `--report-key findings`. A lens without a usable file has not run: never set `audit_hardened: true` until it has. Each prompt is the text below plus that lens's paragraph:
 
-> You check a GAIA knowledge-audit report at `<report path>`. The repository is `<repo root>`, project memory is `<memory_dir from the report>`. Change nothing. Look for actions that would make a wrong or destructive edit. Open what each action cites and confirm it; give `file:line` as evidence, and report nothing a reader could not confirm by opening one file. A deleted memory entry cannot be brought back, so when you cannot confirm the basis of a delete, report it. Severity: `critical` for an action that makes a wrong or destructive edit, `major` for one that is probably wrong, `minor` for the rest.
+> You check a GAIA knowledge-audit report at `<report path>`. The repository is `<repo root>`, project memory is `<memory_dir from the report>`. Change nothing but your output file. Look for actions that would make a wrong or destructive edit. Open what each action cites and confirm it; give `file:line` as evidence, and report nothing a reader could not confirm by opening one file. A deleted memory entry cannot be brought back, so when you cannot confirm the basis of a delete, report it. Severity: `critical` for an action that makes a wrong or destructive edit, `major` for one that is probably wrong, `minor` for the rest.
 >
-> Reply with this JSON only:
+> Write this JSON to `<output file>` with the Write tool, and reply only with the number of findings:
 >
 > `{"dimension": "<lens>", "findings": [{"id": "<lens code>-NNN", "severity": "critical | major | minor", "title": "", "location": "<action id>", "issue": "<one sentence>", "evidence": "<file:line>", "recommendation": "<one sentence>"}]}`
 
@@ -33,7 +33,7 @@ Say which lenses you start, by name. Dispatch one `general-purpose` agent per le
 - **ES, edit safety.** For each promote and shrink: does the target, or the text left in place, hold everything the removed text said, apart from a line a conflict replaces? For each memory delete and delete-entry: does the wiki place its `reason` names exist? A stale entry names what is gone instead, which CL checks. An action that loses text, or whose place does not exist, is a finding.
 - **XF, cross-file duplication.** For each action with `grounds: cross-file-duplicate`: the file at `owner_path` says the same as `before`, with the same detail; `after` keeps every detail of the copy's own case that the owner lacks; the file and the heading its pointer names exist; there is no pointer where the reader already has the owner loaded; and none of the `## Exceptions` in `.claude/skills/gaia/references/cleanse/cross-file.md` applies. Anything that fails is a finding.
 
-**A second opinion on conflicts.** For each CF finding, dispatch one more `general-purpose` agent that decides the same conflict without seeing the first answer. The action stays only when both say the conflict is real and name the same source as right. Otherwise drop it.
+**A second opinion on conflicts.** For each CF finding, dispatch one more `general-purpose` agent that decides the same conflict without seeing the first answer. It writes `[{"real": <true | false>, "right_source": "<file:line>"}]` to an output file of its own, checked with `--expect-count 1`. The action stays only when both say the conflict is real and name the same source as right. Otherwise drop it.
 
 ## Correct the report
 
