@@ -68,9 +68,6 @@ capture() {
   [ "$added" = "$(printf 'GHSA-a\t10.2.6\tb>minimatch')" ] || { echo "added: '$added'"; return 1; }
 }
 
-# The override audit keeps a key when the capture taken without it holds any
-# `truncated` line, whichever package the line names, so the marker carries no
-# condition on the key.
 # bats test_tags=protected
 @test "a finding with 100 paths is marked truncated even when nothing is new, and one with 99 is not" {
   local count paths i
@@ -89,6 +86,9 @@ capture() {
   done
 }
 
+# The override audit keeps a key when the capture taken without it holds any
+# `truncated` line, whichever package the line names, so the marker carries no
+# condition on the key.
 # bats test_tags=protected
 @test "a truncated finding on a package other than the floored one is still marked" {
   local json
@@ -97,6 +97,24 @@ capture() {
     "2": {github_advisory_id: "GHSA-b", module_name: "bar", findings: [{version: "2.0.0", paths: [range(100) | "p\(.)>bar"]}]}}}')"
   capture "$json" "${OUT}.now"
   [ "$(grep '^truncated' "${OUT}.now")" = "$(printf 'truncated\tbar\tGHSA-b\t2.0.0')" ] || { echo "marked: '$(grep '^truncated' "${OUT}.now")'"; return 1; }
+}
+
+# A project's auditLevel makes pnpm leave lower-severity advisories out of the
+# JSON unless the capture asks for every level.
+# bats test_tags=protected
+@test "the capture asks for every severity, so an auditLevel hides no finding" {
+  advisory_json 'a>minimatch' >"${BATS_TEST_TMPDIR}/pnpm.out"
+  cat >"${STUB_BIN}/pnpm" <<STUB
+#!/bin/sh
+case " \$* " in
+  *" --audit-level info "*) cat '${BATS_TEST_TMPDIR}/pnpm.out' ;;
+  *) printf '{"advisories":{}}' ;;
+esac
+STUB
+  chmod +x "${STUB_BIN}/pnpm"
+  run_script "$OUT"
+  [ "$status" -eq 0 ] || { echo "status $status, output '$output'"; return 1; }
+  [ "$(cat "$OUT")" = "$(printf 'GHSA-a\t10.2.6\ta>minimatch')" ] || { echo "lines: '$(cat "$OUT")'"; return 1; }
 }
 
 # bats test_tags=protected

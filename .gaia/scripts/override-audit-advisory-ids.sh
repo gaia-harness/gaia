@@ -22,6 +22,9 @@
 # Exit 2: usage error, jq is missing, or the output file or its temporary
 #   files cannot be written.
 #
+# pnpm leaves advisories below the configured `auditLevel` out of the JSON, so
+# the capture asks for every level.
+#
 # `pnpm audit` exits non-zero whenever an advisory is open, so its exit status
 # says nothing about whether it answered; the JSON shape is the only signal.
 # A future pnpm that reports advisories under another key reads as not
@@ -47,7 +50,7 @@ raw_stderr="$(mktemp "${output_file}.err.XXXXXX")" || {
 }
 trap 'rm -f "$raw_json" "$raw_stderr"' EXIT
 
-pnpm audit --json >"$raw_json" 2>"$raw_stderr"
+pnpm audit --json --audit-level info >"$raw_json" 2>"$raw_stderr"
 
 # pnpm caps the paths it lists for one finding (`MAX_PATHS_PER_FINDING` in its
 # `audit.rs`), so a list that long may hide a path.
