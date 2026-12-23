@@ -89,6 +89,7 @@ Ask the user about every item in every entry's `items`, up to four per `AskUserQ
 
 - **Options** in the item's order, the first with ` (Recommended)`. Give the item's `reason` when the recommendation is not obvious, and put the combined lines in a `combine` option's `preview`.
 - **Wording**: `<path>: you changed <adopterChange>. GAIA <LATEST> changed <gaiaChange> because <changelogReason, or "no CHANGELOG entry names this file">. Combine them?` When the recommended option is not `combine`, end with that option as the question: "Use 5.4.2, the higher version?", "Remove it?", "Keep yours?". Name a field item's `key` after the path, and add an item's `suggestion`.
+- **An `absent-baseline` item**: `<path>: this file is yours, and GAIA <LATEST> now ships its own file at the same path, which <gaiaChange>. Keep yours?` Always give its `reason`.
 - **`earlierDecision`** adds a first sentence. For `keep`: "In 2.0.4 you kept yours over GAIA's; GAIA <LATEST> revised it again: <gaiaChange>." For `blend`: "In 2.0.4 you combined yours with GAIA's; GAIA <LATEST> revised it again: <gaiaChange>."
 - **A dismissed question is `Decide later`.** A typed answer that names no option: discuss it, then ask again.
 

@@ -43,6 +43,11 @@ export const ADOPTER_OWNED_SENTINELS: ReadonlySet<string> = new Set([
   // The record of the local build a project was synced from: adopter-owned,
   // and never present in GAIA's own tree.
   '.gaia/VERSION-dev',
+  // The project's resolved dependencies and its position in its own history.
+  // A new project starts from the shipped copies; from then on a merge would
+  // put GAIA's dependency graph or GAIA's commit ids into it.
+  'pnpm-lock.yaml',
+  'wiki/.state.json',
 ]);
 
 // `package.json` and `pnpm-workspace.yaml` are `shared` but special-cased out

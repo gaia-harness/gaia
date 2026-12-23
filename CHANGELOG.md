@@ -17,12 +17,16 @@ A release change that requires the adopter to act, run a command or hand-migrate
 ### Changed
 
 - **The statusline nudges `/gaia-fitness` for grade B+ or below:** a grade of A- or better, which means info findings at most, no longer shows the nudge. Blended files and harness commits still do.
-- **New tagline:** GAIA now describes itself as "a disciplined harness for Claude Code", and the README intro calls what clears a source change for merge "the audit" instead of "the Code Audit Team" (#4497).
+- **New tagline:** GAIA now describes itself as "a disciplined harness for Claude Code" (#4497).
 
 ### Fixed
 
 - **The statusline refreshes after an update run:** once a dependency update reaches your main checkout, the next check recomputes the values the run did not, instead of showing old ones for up to 6 hours. The outdated count and the GAIA update notice the run cleared stay cleared while the update is unmerged, for up to 6 hours.
 - **The cost box lines up its figures:** tokens, price, elapsed time and active time are each right-aligned in their own column.
+- **`/update-gaia` never replaces a file of yours without asking:** when a release starts shipping a file at a path where your project already has its own, the update now asks and leaves yours untouched until you answer. This holds for updates that start from this release or later.
+- **Your lockfile and wiki position stay yours:** `/update-gaia` no longer merges, replaces or asks about `pnpm-lock.yaml` and `wiki/.state.json`; it only runs pnpm to bring your lockfile up to date. This holds for updates that start from this release or later.
+- **The dev smoke test works without a `react-router.config` file:** the Quality Gate and `/update-gaia` now start and test a web app that has no such file but uses GAIA's dev ports. When no package uses them, the step says it was skipped instead of failing.
+- **The 1.x migration names the current repository:** the download command `/update-gaia` prints for a 1.x project, and the 2.0.0 migration note, now use `gaia-harness/gaia`.
 - **`/update-deps` keeps a security floor that still protects a path:** the override audit compared advisory ids only, so it could remove a floor when the same advisory was already open elsewhere in your tree. It now compares each affected version and dependency path, keeps every override under test when `pnpm audit` truncates any finding's path list, and sees findings below your `auditLevel` (#4498).
 
 ## [2.4.0] - 2026-12-23
