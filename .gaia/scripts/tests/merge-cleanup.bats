@@ -57,8 +57,8 @@ STUB
   export PATH="$BATS_TEST_TMPDIR/stub-bin:$PATH"
 }
 
-gh_answers() { # <state> <head branch> <head commit>
-  printf '%s\t%s\t%s\n' "$1" "$2" "$3" >"$GH_ANSWER"
+gh_answers() { # <state> <head branch> <head commit> [from a fork: true|false]
+  printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "${4:-false}" >"$GH_ANSWER"
 }
 
 commit_file() { # repo name
@@ -333,7 +333,65 @@ check_trees_own_copy_without_one_in_main() { # <dir>
   OUT=$(cd "$TREE" && bash .gaia/scripts/merge-cleanup.sh --pr 7 2>&1) || STATUS=$?
   [ "$STATUS" -eq 1 ] || { echo "FAIL: exit $STATUS: $OUT"; return 1; }
   says "the main checkout has no merge-cleanup.sh yet" || return 1
+  says "pull --ff-only origin $FIXTURE_DEFAULT" || return 1
   [ "$(snapshot)" = "$before" ] || { echo "FAIL: the stop changed something"; return 1; }
+  # On a peer's branch a pull would move that branch, so none is printed.
+  git -C "$MAIN" checkout -q -b peer || return 1
+  STATUS=0
+  OUT=$(cd "$TREE" && bash .gaia/scripts/merge-cleanup.sh --pr 7 2>&1) || STATUS=$?
+  [ "$STATUS" -eq 1 ] || { echo "FAIL: exit $STATUS: $OUT"; return 1; }
+  says "delete nothing" || return 1
+  printf '%s\n' "$OUT" | grep -Fq 'pull --ff-only' && { echo "FAIL: a pull is printed for a peer's branch: $OUT"; return 1; }
+  true
+}
+
+# A fork's branch name can match an older local branch that is not its work.
+check_stop_on_a_fork_branch_behind_the_head() { # <dir>
+  local ahead
+  prepare_tree "$1" lock clean || return 1
+  git clone -q "$ORIGIN" "$1/other" 2>/dev/null || return 1
+  git -C "$1/other" fetch -q "$MAIN" "$BRANCH" || return 1
+  git -C "$1/other" checkout -q --detach FETCH_HEAD || return 1
+  commit_file "$1/other" added-in-the-fork || return 1
+  ahead=$(git -C "$1/other" rev-parse HEAD)
+  git -C "$1/other" push -q origin "$ahead:refs/pull/7/head" 2>/dev/null || return 1
+  gh_answers MERGED "$BRANCH" "$ahead" true
+  stops_untouched 1 "comes from a fork"
+}
+
+check_fork_branch_at_the_head() { # <dir>
+  prepare_tree "$1" nolock clean || return 1
+  gh_answers MERGED "$BRANCH" "$(git -C "$MAIN" rev-parse "refs/heads/$BRANCH")" true
+  clean_up
+  succeeded && branch_removed && main_is_pulled
+}
+
+# The printed commands have to run as printed when a path holds a space.
+check_printed_commands_run_with_a_spaced_path() { # <dir>
+  local command
+  prepare_tree "$1/my projects" nolock clean || return 1
+  git -C "$TREE" checkout -q --detach || return 1
+  commit_file "$MAIN" local-only || return 1
+  clean_up
+  [ "$STATUS" -eq 1 ] || { echo "FAIL: a failed pull exited $STATUS: $OUT"; return 1; }
+  command=$(printf '%s\n' "$OUT" | sed -n 's/.*then remove it with \(git worktree remove .*\)\.$/\1/p')
+  [ -n "$command" ] || { echo "FAIL: no removal command: $OUT"; return 1; }
+  (cd "$MAIN" && bash -c "$command") || { echo "FAIL: does not run: $command"; return 1; }
+  [ ! -e "$TREE" ] || { echo "FAIL: the worktree survives: $command"; return 1; }
+  command=$(printf '%s\n' "$OUT" | sed -n 's/.*finish by hand: \(git -C .*\), then (cd .*/\1/p')
+  [ -n "$command" ] || { echo "FAIL: no pull command: $OUT"; return 1; }
+  git -C "$MAIN" reset -q --hard "$OLD_SHA" || return 1
+  bash -c "$command" >/dev/null 2>&1 || { echo "FAIL: does not run: $command"; return 1; }
+  main_is_pulled
+}
+
+check_feature_branch_install() { # <dir>
+  make_fixture "$1" feat-merged lock || return 1
+  git -C "$MAIN" checkout -q "$BRANCH" || return 1
+  clean_up
+  succeeded && branch_removed && main_is_pulled || return 1
+  [ "$(cat "$PNPM_LOG" 2>/dev/null)" = "$(cd "$MAIN" && pwd -P)|install --frozen-lockfile" ] \
+    || { echo "FAIL: pnpm was not called once in the main checkout: $(cat "$PNPM_LOG" 2>/dev/null)"; return 1; }
 }
 
 # The merged head can be ahead of the local branch, when a commit was added on
@@ -387,7 +445,9 @@ check_stop_on_tree_state() { # <dir> <state> <exit> <reason> [check]
 check_dirty_stop_prints_the_way_on() { # <dir>
   prepare_tree "$1" lock dirty || return 1
   stops_untouched 1 " M feature" || return 1
-  says "Next step:" && says "git worktree remove --force $(cd "$TREE" && pwd -P)" && says "git branch -D $BRANCH"
+  says "Next step:" && says "git worktree remove --force $(printf '%q' "$(cd "$TREE" && pwd -P)")" && says "git branch -D $BRANCH" || return 1
+  grep -F "$(cd "$TREE" && pwd -P)"$'\t'"$BRANCH"$'\t' "$MAIN/.gaia/local/kept-worktrees.tsv" | grep -qE $'\t7$' \
+    || { echo "FAIL: the dirty tree is not in the ledger with its pull request"; return 1; }
 }
 
 check_stop_on_unmerged_pull_request() { # <dir> <OPEN|CLOSED> [check]
@@ -559,7 +619,8 @@ run_case() {
   done
   run_case "cwd inside the tree" main "" check_cwd_inside_the_tree || return 1
   run_case "the tree's own copy of the script" main "" check_run_from_the_trees_own_copy || return 1
-  run_case "merged head ahead of the local branch" main "" check_merged_head_ahead_of_the_local_branch
+  run_case "merged head ahead of the local branch" main "" check_merged_head_ahead_of_the_local_branch || return 1
+  run_case "a fork's pull request, the branch at its head" main "" check_fork_branch_at_the_head
 }
 
 @test "a second run finishes a partial one and repeats nothing" {
@@ -596,6 +657,7 @@ run_case() {
   run_case "the merged head cannot be fetched" main "" check_stop_when_the_merged_head_is_unavailable || return 1
   run_case "the pull request's branch has the default branch's name" main "" check_stop_on_a_branch_named_as_the_default || return 1
   run_case "--check names a tree on another branch" main "" check_stop_when_the_checked_tree_is_another_one || return 1
+  run_case "a fork's pull request, a local branch behind its head" main "" check_stop_on_a_fork_branch_behind_the_head || return 1
   run_case "a locked tree" main "" check_stop_on_a_locked_tree || return 1
   run_case "the tree's own copy, with none in the main checkout" main "" check_trees_own_copy_without_one_in_main || return 1
   run_case "a linked worktree holds the default branch" main "" check_feature_stop_when_a_linked_tree_holds_the_default
@@ -614,8 +676,10 @@ run_case() {
     run_case "$arrival: lockfile changed" main "" check_install "$arrival" lock || return 1
     run_case "$arrival: lockfile unchanged" main "" check_install "$arrival" nolock || return 1
   done
+  run_case "feature branch: lockfile changed" main "" check_feature_branch_install || return 1
   run_case "failed install" main "" check_failed_install_is_reported || return 1
-  run_case "failed pull" main "" check_failed_pull_is_reported
+  run_case "failed pull" main "" check_failed_pull_is_reported || return 1
+  run_case "printed commands, a path with a space" main "" check_printed_commands_run_with_a_spaced_path
 }
 
 @test "the default branch is resolved: master with no origin/HEAD, and origin/HEAD naming trunk" {

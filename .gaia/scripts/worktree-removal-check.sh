@@ -7,6 +7,7 @@
 # discard_changes: true})`, and both destroy whatever the tree still holds. Run it by any path that resolves; the
 # spelling below assumes a shell at the checkout root:
 #   bash .gaia/scripts/worktree-removal-check.sh --tree <absolute worktree path>
+# merge-cleanup.sh adds `--pull-request <n>`, which only goes into the record.
 #
 # Exit codes:
 #   0   CLEAR   nothing in the tree is lost by removing it
@@ -46,11 +47,11 @@
 set -u
 
 usage() {
-  printf 'usage: worktree-removal-check.sh --tree <absolute worktree path>\n       worktree-removal-check.sh --removal-step --tree <path> --branch <branch>\n' >&2
+  printf 'usage: worktree-removal-check.sh --tree <absolute worktree path> [--pull-request <n>]\n       worktree-removal-check.sh --removal-step --tree <path> --branch <branch>\n' >&2
 }
 
 removal_step() { # <tree> <branch>
-  printf "remove the worktree deliberately from the main checkout with \`git worktree remove --force %s\` then \`git branch -D %s\`, knowing --force discards what it holds.\n" "$1" "$2"
+  printf "remove the worktree deliberately from the main checkout with \`git worktree remove --force %q\` then \`git branch -D %q\`, knowing --force discards what it holds.\n" "$1" "$2"
 }
 
 here=${BASH_SOURCE[0]%/*}
@@ -58,9 +59,15 @@ here=${BASH_SOURCE[0]%/*}
 
 tree=""
 branch=""
+pull_request=""
 removal_step_only=false
 while [ $# -gt 0 ]; do
   case "$1" in
+    --pull-request)
+      [ $# -ge 2 ] || { usage; exit 2; }
+      pull_request=$2
+      shift 2
+      ;;
     --tree)
       [ $# -ge 2 ] || { usage; exit 2; }
       tree=$2
@@ -120,7 +127,8 @@ why=""
 [ -z "$dirty" ] || why="uncommitted changes"
 [ -z "$unpushed_line" ] || why="${why:+$why, }$ahead unpushed commit(s)"
 if [ -f "$here/kept-worktrees.sh" ]; then
-  bash "$here/kept-worktrees.sh" record --tree "$tree" --branch "$branch" --why "$why" >/dev/null 2>&1 || true
+  bash "$here/kept-worktrees.sh" record --tree "$tree" --branch "$branch" --why "$why" \
+    --pull-request "$pull_request" >/dev/null 2>&1 || true
 fi
 
 if [ -n "$dirty" ] || [ -n "$unpushed_line" ]; then

@@ -33,11 +33,12 @@
 # A candidate is listed only when it is orphaned, and unknown on any term
 # means not listed:
 #   merged   a ledger tree is merged by contract: only the post-merge
-#            cleanup records one. An entry that names a pull request holds
+#            cleanup records one. An entry that names a pull request may hold
 #            commits that pull request did not merge, so its next step is the
 #            cleanup, which checks everything again, never a forced removal.
-#            An entry whose tree has another branch checked out is not
-#            listed, since nothing says that branch is merged. A [gone] tree
+#            An entry whose tree has another branch checked out, or a detached
+#            HEAD when the entry names a branch, is not listed, since nothing
+#            says that work is merged. A [gone] tree
 #            is merged when its tip is an ancestor of its remote's HEAD
 #            branch, or when the cached lookup found a merged pull request
 #            whose head is that tip. A squash merge defeats the ancestry
@@ -62,8 +63,9 @@
 # Every subcommand exits 0 on every path and prints nothing when a read or
 # write fails, so none can fail the check's stop or a session start. The
 # reminder never removes a tree. It drops a ledger line when git no longer lists
-# its tree as a live worktree, or when the tree has another branch checked out
-# and the branch the line names does not exist. It drops the occupancy records
+# its tree as a live worktree, or when the tree has moved off the branch the
+# line names (to another branch or a detached HEAD) and that branch does not
+# exist. It drops the occupancy records
 # of a tree it checks whose session has exited. The ports reap drops the rest.
 #
 # Cost, paid at every session start: one `git worktree list --porcelain`, one
@@ -121,8 +123,8 @@ record() { # <tree> <branch> <why> [pull request]
   ledger_directory=${ledger%/*}
   mkdir -p "$ledger_directory" 2>/dev/null || return 0
   temporary="$ledger.$$.tmp"
-  # The removal check knows no pull request. The one on record stays, or the
-  # reminder would offer a forced removal of commits that were never merged.
+  # A removal check run by hand names no pull request. The one on record stays,
+  # or the reminder would offer a forced removal of commits never merged.
   if [ -z "$pull_request" ] && [ -f "$ledger" ]; then
     pull_request=$(KEPT_TREE="$tree_root" KEPT_BRANCH="$2" awk -F '\t' '$1 == ENVIRON["KEPT_TREE"] && $2 == ENVIRON["KEPT_BRANCH"] { print $4; exit }' "$ledger" 2>/dev/null)
   fi
@@ -301,7 +303,8 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
   # prunable (its directory is gone). The first entry is the main checkout,
   # never a kept tree. Ledger lines for trees that are not live are dropped,
   # and the survivors are written only when something was dropped. An entry
-  # whose tree has another branch checked out is not listed. It keeps its line,
+  # whose tree has another branch checked out, or has been detached from the
+  # branch it names, is not listed. It keeps its line,
   # so it returns with its branch, until that branch is deleted: a new branch of
   # the same name would otherwise be listed as merged. A line
   # recorded on a detached tree names `HEAD`, so any branch checked out there
@@ -342,7 +345,8 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
     dropped++
     next
   }
-  if ((tree in branch_reference) && $2 != "" && short(branch_reference[tree]) != $2) {
+  checked_out = (tree in branch_reference) ? short(branch_reference[tree]) : "HEAD"
+  if ($2 != "" && checked_out != $2) {
     if (reference_count > 0 && !(("refs/heads/" $2) in exists)) dropped++
     else survivor[++survivor_count] = $0
     next
@@ -390,8 +394,8 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
       # No removal check ran on this tree, and with the upstream gone the
       # check cannot count its unpushed commits, so the step verifies first.
       listing="$listing$(printf '  Next step: run \140%s\140, confirm every commit on %s landed on the base branch (a squash merge leaves them in \140git log\140), then \140%s\140 and \140%s\140.' \
-        "bash .gaia/scripts/worktree-removal-check.sh --tree $tree" "$branch" \
-        "git worktree remove $tree" "git branch -D $branch")
+        "bash .gaia/scripts/worktree-removal-check.sh --tree $(printf '%q' "$tree")" "$branch" \
+        "git worktree remove $(printf '%q' "$tree")" "git branch -D $(printf '%q' "$branch")")
 "
     elif [ -n "$pull_request" ]; then
       listing="$listing$(printf '  Next step: finish or discard what it holds, then run \140%s\140, which checks everything again before it removes the tree.' \

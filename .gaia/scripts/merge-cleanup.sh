@@ -17,6 +17,7 @@
 #   - the branch is not the default branch (a fork's pull request can come
 #     from a branch of that name)
 #   - the branch holds no commit the merged pull request lacks
+#   - for a fork's pull request, the branch is at the merged head exactly
 #   - its worktree passes worktree-removal-check.sh
 #   - a main checkout sitting on the branch has no uncommitted tracked change,
 #     and no linked worktree holds the default branch it has to move to
@@ -91,11 +92,11 @@ esac
 main_root="$(gaia_resolve_main_root "$SCRIPT_DIRECTORY")" || exit 2
 
 command -v gh >/dev/null 2>&1 || refuse "gh is not on PATH, so the merge cannot be confirmed. Nothing was changed."
-pull_request_fields="$(cd "$main_root" && gh pr view "$pull_request" --json state,headRefName,headRefOid \
-  --jq '[.state, .headRefName, .headRefOid] | @tsv')" \
+pull_request_fields="$(cd "$main_root" && gh pr view "$pull_request" --json state,headRefName,headRefOid,isCrossRepository \
+  --jq '[.state, .headRefName, .headRefOid, .isCrossRepository] | @tsv')" \
   || refuse "pull request #$pull_request cannot be read, so the merge cannot be confirmed. Nothing was changed."
-IFS=$'\t' read -r pull_request_state branch merged_head <<<"$pull_request_fields"
-if [ -z "$pull_request_state" ] || [ -z "${branch:-}" ] || [ -z "${merged_head:-}" ]; then
+IFS=$'\t' read -r pull_request_state branch merged_head from_fork <<<"$pull_request_fields"
+if [ -z "$pull_request_state" ] || [ -z "${branch:-}" ] || [ -z "${merged_head:-}" ] || [ -z "${from_fork:-}" ]; then
   refuse "gh gave an incomplete answer for pull request #$pull_request. Nothing was changed."
 fi
 
@@ -105,8 +106,10 @@ if [ "$pull_request_state" != MERGED ]; then
 fi
 
 default_branch="$(gaia_default_branch "$main_root")"
-install_step="(cd $main_root && pnpm install --frozen-lockfile)"
-pull_steps="git -C $main_root pull --ff-only origin $default_branch, then $install_step"
+# Every path in a printed command is quoted, so it can be run as printed.
+quoted_main_root="$(printf '%q' "$main_root")"
+install_step="(cd $quoted_main_root && pnpm install --frozen-lockfile)"
+pull_steps="git -C $quoted_main_root pull --ff-only origin $default_branch, then $install_step"
 if [ "$branch" = "$default_branch" ]; then
   stop "pull request #$pull_request comes from a branch named $branch, which is this repository's default branch. Nothing was changed." \
     "clean up by hand: find which local branch and worktree held this work, and leave $branch alone."
@@ -139,7 +142,7 @@ if [ -z "$tree" ] && ! branch_exists; then nothing_found=true; fi
 # report_unmatched: names what the cleanup did not find or did not remove.
 report_unmatched() {
   if [ -n "$unmatched_tree" ]; then
-    printf 'Left in place: the worktree at %s is on the merged commit but does not have %s checked out. Next step: check it for work, then remove it with git worktree remove %s.\n' \
+    printf 'Left in place: the worktree at %s is on the merged commit but does not have %s checked out. Next step: check it for work, then remove it with git worktree remove %q.\n' \
       "$unmatched_tree" "$branch" "$unmatched_tree"
   elif [ "$nothing_found" = true ]; then
     printf 'No local branch or worktree for %s was found, so there was none to remove.\n' "$branch"
@@ -174,10 +177,16 @@ if branch_exists; then
     stop "$branch holds work that was not merged. Nothing was changed${tree:+; the worktree stays at $tree}." \
       "move those commits to a new branch and open a pull request, or delete them deliberately, then run this again."
   fi
+  # A fork's branch name says nothing about a local branch of that name: an
+  # older one of this repository's own is an ancestor of the merged head too.
+  if [ "$from_fork" != false ] && [ "$(git -C "$main_root" rev-parse "refs/heads/$branch")" != "$merged_head" ]; then
+    stop "pull request #$pull_request comes from a fork, and the local branch $branch is not at its merged commit $merged_head, so it may be another branch of the same name. Nothing was changed." \
+      "check what $branch holds; if it is this pull request's work, delete it and its worktree by hand."
+  fi
 fi
 
 if [ -n "$tree" ] && [ -e "$tree" ]; then
-  bash "$SCRIPT_DIRECTORY/worktree-removal-check.sh" --tree "$tree" || exit $?
+  bash "$SCRIPT_DIRECTORY/worktree-removal-check.sh" --tree "$tree" --pull-request "$pull_request" || exit $?
 fi
 
 if [ "$check_only" = true ]; then
@@ -187,8 +196,15 @@ fi
 # This copy of the script goes away with the tree, and so do the scripts beside it.
 if [ -n "$tree" ] && [ "$(gaia_resolve_tree_root "$SCRIPT_DIRECTORY" 2>/dev/null)" = "$(gaia_resolve_tree_root "$tree" 2>/dev/null)" ]; then
   main_copy="$main_root/.gaia/scripts/$PROGRAM_NAME"
-  [ -f "$main_copy" ] || stop "the main checkout has no $PROGRAM_NAME yet, and this copy is inside the worktree it would remove. Nothing was changed." \
-    "run $pull_steps, then bash $main_copy --pr $pull_request."
+  if [ ! -f "$main_copy" ]; then
+    # A pull moves whatever branch is checked out, which may be a peer's.
+    if [ "$(git -C "$main_root" rev-parse --abbrev-ref HEAD 2>/dev/null)" = "$default_branch" ]; then
+      next_step="run $pull_steps, then bash $(printf '%q' "$main_copy") --pr $pull_request."
+    else
+      next_step="delete nothing and report that the cleanup is still to do: the main checkout is not on $default_branch, so do not pull it."
+    fi
+    stop "the main checkout has no $PROGRAM_NAME yet, and this copy is inside the worktree it would remove. Nothing was changed." "$next_step"
+  fi
   exec bash "$main_copy" --pr "$pull_request"
 fi
 
@@ -210,7 +226,7 @@ fi
 if [ -n "$tree" ]; then
   git -C "$main_root" worktree remove --force "$tree" \
     || stop "git could not remove the worktree at $tree. The branch was not deleted." \
-      "read git's message above. A lock names the session using the tree: close that session, or once its process has exited run git -C $main_root worktree unlock $tree, then run this again."
+      "read git's message above. A lock names the session using the tree: close that session, or once its process has exited run git -C $quoted_main_root worktree unlock $(printf '%q' "$tree"), then run this again."
 fi
 
 if [ "$main_branch" = "$branch" ]; then
