@@ -15,7 +15,8 @@
 # a run that merges deletes its working branch before the run ends, so
 # a branch-keyed breadcrumb could never be reclaimed at that point.
 #
-# No side effects at source time; this file defines functions only. Every
+# No side effects at source time beyond setting
+# GAIA_GH_PULL_REQUEST_URL_PATTERN, which capture-gh-artifact.sh also reads. Every
 # function below returns 0 and degrades to nothing on failure, never
 # blocking a caller, never fabricating a value, except gaia_gh_artifact_write,
 # which PROPAGATES failure (non-zero when nothing reached disk) so a lost

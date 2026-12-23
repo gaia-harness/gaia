@@ -175,7 +175,7 @@ _gh_drop_command_prefix() {
 _gh_create_prints_nothing() {
   # In a variable, because GNU regex reads an escaped `>` as a word end.
   local word silent_word='^(--web|--dry-run|-[def]*w[def]*|1?>[^[:space:]]*)$'
-  for word in "${GAIA_FIRST_COMMAND_WORDS[@]}"; do
+  for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
     if [[ $word =~ $silent_word ]]; then return 0; fi
   done
   return 1
@@ -207,7 +207,7 @@ _gh_passes_url_on() {
     grep) ;;
     *) return 1 ;;
   esac
-  for word in "${GAIA_FIRST_COMMAND_WORDS[@]}"; do
+  for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
     case "$word" in
       --*) ;;
       -*[qcnlLv]*) return 1 ;;

@@ -452,7 +452,7 @@ check_edge() {
 # start_edge_case BRANCH: a fresh repository with origin gaia-react/gaia.
 start_edge_case() {
   build_repo
-  cd "$REPO"
+  cd "$REPO" || return 1
   unset GAIA_USAGE_HOOKS_DISABLE
   git remote add origin https://github.com/gaia-react/gaia.git
   git checkout -b "$1" --quiet
@@ -576,8 +576,9 @@ CASES
 }
 
 # The scanner reports byte offsets. A walk that sliced by characters would stop
-# before a create after multibyte text, and the earlier gh command would then
-# make it read as quoted text, so no edge would be recorded.
+# before a create after multibyte text. The earlier gh command, one that can
+# print a pull request URL, would then make the create read as quoted text, so no
+# edge would be recorded.
 @test "a create after multibyte text is still read in a UTF-8 locale" {
   local multibyte_text
   build_repo
@@ -587,7 +588,7 @@ CASES
   printf -v multibyte_text 'é%.0s' {1..300}
   use_utf8_locale
 
-  run_hook "gh auth status && echo $multibyte_text && gh pr create --title t" "https://github.com/x/y/pull/90"
+  run_hook "gh pr list && echo $multibyte_text && gh pr create --title t" "https://github.com/x/y/pull/90"
 
   check_status_zero multibyte
   [ "$(jq -sc '[.[] | .child]' "$(edge_file)" 2>/dev/null)" = '["pr:90"]' ]
