@@ -91,8 +91,8 @@ POST_MERGE_BUST_CALL='bash <main checkout path>/.gaia/scripts/update-check-bust.
 
 # The decision-time bust lands before the bump reaches the main checkout, and
 # its hold ends after the TTL, so a later refresh can recount against the
-# pre-merge tree. Only a bust after MERGED, once cleanup has pulled the main
-# checkout, leaves the cache true.
+# pre-merge tree. A bust after MERGED, once cleanup has pulled the main
+# checkout, clears the count at once rather than at the next check.
 check_post_merge_bust() {
   local arm
   arm="$(grep -F -- '**`MERGED`**' "$PUBLISH")"
