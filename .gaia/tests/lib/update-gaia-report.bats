@@ -654,6 +654,8 @@ skills/first/SKILL.md|see references/publish.md|REFERENCED skills/first/SKILL.md
 skills/first/SKILL.md|see ./references/publish.md|REFERENCED skills/first/SKILL.md
 skills/first/SKILL.md|see $SKILL/references/publish.md|REFERENCED skills/first/SKILL.md
 skills/first/SKILL.md|see ${SKILL}/references/publish.md|REFERENCED skills/first/SKILL.md
+skills/first/SKILL.md|see %s/references/publish.md|REFERENCED skills/first/SKILL.md
+skills/first/SKILL.md|/references/publish.md|REFERENCED skills/first/SKILL.md
 skills/first/SKILL.md|see skills/second/references/publish.md|UNREFERENCED
 skills/first/references/apply.md|see ../../second/references/publish.md|UNREFERENCED
 skills/second/SKILL.md|see references/publish.md|UNREFERENCED

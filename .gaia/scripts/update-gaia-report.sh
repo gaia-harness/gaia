@@ -623,7 +623,7 @@ cmd_references() {
   local before='(^|[^[:alnum:]_.-])_*' after='[_-]*($|[^[:alnum:]_-])'
   # In its own folder a short name may follow `./`, `../` or a folder held in a
   # variable or placeholder, but not a folder name: that path is another file.
-  local before_relative='(^|[^[:alnum:]_./-]|[^[:alnum:]_.-]/|[.]/|[$][[:alnum:]_]+/)_*'
+  local before_relative='(^|[^[:alnum:]_./-]|(^|[^[:alnum:]_.-])/|[.]/|[$%][[:alnum:]_]+/)_*'
   ignored="$ignored$NL$(generated_settings)"
   if [ -n "$BASELINE_DIR$LATEST_DIR" ]; then
     require_set BASELINE_DIR LATEST_DIR
