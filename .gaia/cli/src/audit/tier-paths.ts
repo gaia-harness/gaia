@@ -9,6 +9,7 @@ import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {runBounded} from './bounded-run.js';
 import {protectedPathStatus} from './fix-commit.js';
 import {ENFORCEMENT_LIST_PATH, tryReadEnforcementPaths} from './fix-routing.js';
+import {MANIFEST_CLI} from './gate-manifest.js';
 import {CLI_BUNDLE_CHECK} from './machinery.js';
 import {changedPaths, globMatcher} from './path-classes.js';
 import type {PathClassesResult} from './path-classes.js';
@@ -240,10 +241,7 @@ export const unprovableModePaths = (
   return unprovable;
 };
 
-const CLI_BUNDLES: readonly string[] = [
-  '.gaia/cli/gaia',
-  '.gaia/cli/gaia-maintainer',
-];
+const CLI_BUNDLES: readonly string[] = ['.gaia/cli/gaia', MANIFEST_CLI];
 
 // The rebuild takes seconds; the bound is for a hung package manager.
 const BUNDLE_CHECK_TIMEOUT_SECONDS = 300;

@@ -29813,7 +29813,7 @@ var settleAcceptedByDesign = (accepts, findings) => {
 };
 
 // src/audit/ci.ts
-import path34 from "node:path";
+import path41 from "node:path";
 
 // src/audit/ci-checks.ts
 var PASSING_CONCLUSIONS = /* @__PURE__ */ new Set(["neutral", "skipped", "success"]);
@@ -30503,7 +30503,7 @@ var runOracles = async (context) => {
 
 // src/audit/review.ts
 var import_picomatch2 = __toESM(require_picomatch2(), 1);
-import path33 from "node:path";
+import path40 from "node:path";
 
 // src/audit/finding-numbers.ts
 var lastFindingNumber = ({
@@ -30781,7 +30781,7 @@ var absorbReReport = (context, entry, tracked2) => {
 };
 
 // src/audit/tier.ts
-import path32 from "node:path";
+import path39 from "node:path";
 
 // src/audit/path-classes.ts
 var import_picomatch = __toESM(require_picomatch2(), 1);
@@ -30988,7 +30988,7 @@ var markSecuritySeen = ({
 };
 
 // src/audit/tier-paths.ts
-import path29 from "node:path";
+import path36 from "node:path";
 
 // src/audit/fix-commit.ts
 import path27 from "node:path";
@@ -31581,6 +31581,933 @@ var routeUnfixable = (context, targets, enforcementPaths) => targets.filter((fin
   return true;
 });
 
+// src/audit/gate-manifest.ts
+import path35 from "node:path";
+
+// src/release/manifest.ts
+import path33 from "node:path";
+
+// src/wiki/dead-paths.ts
+import { readFileSync as readFileSync7, statSync as statSync5 } from "node:fs";
+import path32 from "node:path";
+
+// src/exit.ts
+var EXIT_CODES = {
+  CONFIG_INVALID: 30,
+  COULD_NOT_RUN: 3,
+  INVALID_ARGUMENTS: 2,
+  OK: 0,
+  PAYLOAD_VALIDATION_FAILED: 11,
+  STORAGE_INACCESSIBLE: 20,
+  UNKNOWN_SUBCOMMAND: 1
+};
+
+// src/util/packages.ts
+import { lstatSync, readFileSync as readFileSync6 } from "node:fs";
+import path29 from "node:path";
+
+// src/util/glob-regexp.ts
+var globToBody = (glob) => glob.replaceAll(/[\\.+^$()[\]|]/g, String.raw`\$&`).replaceAll("**/", "").replaceAll("**", "").replaceAll("*", "").replaceAll("?", "").replaceAll(
+  /\{([^{}]+)\}/g,
+  (_match, inner) => `${inner.replaceAll(",", "\x07")}`
+).replaceAll(/[{}]/g, String.raw`\$&`).replaceAll("", "(.*/)?").replaceAll("", ".*").replaceAll("", "[^/]*").replaceAll("", "[^/]").replaceAll("", "(").replaceAll("", ")").replaceAll("\x07", "|");
+var globToRegExp = (glob) => new RegExp(`^${globToBody(glob)}$`);
+var joinGlob = (packagePath, glob) => packagePath === "." ? glob : `${packagePath}/${glob}`;
+
+// src/util/packages.ts
+var REGISTRY_FILE = ".gaia/packages.json";
+var DESCRIPTOR_NAME = "gaia.package.json";
+var NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
+var PATH_PATTERN = /^(\.|[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*)$/;
+var CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/;
+var GLOB_KEYS = [
+  "unitTests",
+  "strictCandidates",
+  "emergentTests",
+  "preCommitSource",
+  "doctorConfigs",
+  "dependencyManifests"
+];
+var cleanString = external_exports.string().min(1).refine((value) => !CONTROL_CHARACTER.test(value));
+var globList = external_exports.array(cleanString);
+var wikiList = external_exports.array(external_exports.string().refine((v) => !CONTROL_CHARACTER.test(v)));
+var registryEntrySchema = external_exports.object({
+  name: external_exports.string().regex(NAME_PATTERN),
+  path: external_exports.string().regex(PATH_PATTERN)
+});
+var isRegistrablePath = (candidate2) => registryEntrySchema.shape.path.safeParse(candidate2).success;
+var registrySchema = external_exports.array(registryEntrySchema);
+var descriptorSchema = (expectedName) => external_exports.object({
+  generatedSettings: external_exports.boolean().optional(),
+  globs: external_exports.object({
+    dependencyManifests: globList,
+    doctorConfigs: globList,
+    emergentTests: globList,
+    preCommitSource: globList,
+    strictCandidates: globList,
+    unitTests: globList
+  }),
+  name: external_exports.literal(expectedName),
+  schemaVersion: external_exports.literal(1),
+  stack: external_exports.literal("web").optional(),
+  wiki: external_exports.object({
+    flowPaths: wikiList,
+    inventoryPaths: wikiList,
+    sourcePaths: wikiList
+  })
+});
+var BUILTIN_REGISTRY = [
+  { name: "web", path: "apps/web" }
+];
+var registryError = (reason) => {
+  const detail = reason === "" ? "" : `: ${reason}`;
+  return {
+    code: "REGISTRY_MALFORMED",
+    message: `gaia-packages: ${REGISTRY_FILE} is malformed${detail}. Next step: fix ${REGISTRY_FILE} so it is a JSON array of {"name","path"} entries, or delete it to use the built-in default.`,
+    ok: false
+  };
+};
+var missingNextStep = (file2, source) => source === "builtin" ? `restore it with git checkout origin/main -- ${file2}, or run /update-gaia` : `restore ${file2} from the GAIA release, or correct the path in ${REGISTRY_FILE}`;
+var fieldNextStep = (file2) => `restore ${file2} from the GAIA release, or correct the field it names`;
+var descriptorError = (file2, status, nextStep) => ({
+  code: "DESCRIPTOR_INVALID",
+  message: `gaia-packages: ${file2} is ${status}. Next step: ${nextStep}.`,
+  ok: false
+});
+var descriptorFileFor = (packagePath) => packagePath === "." ? DESCRIPTOR_NAME : `${packagePath}/${DESCRIPTOR_NAME}`;
+var registryIssueReason = (issue2) => {
+  const [index, field2] = issue2.path;
+  if (index === void 0) {
+    return "not a JSON array";
+  }
+  if (field2 === void 0) {
+    return `entry ${String(index)} is not an object`;
+  }
+  return `entry ${String(index)} ${String(field2)} is invalid`;
+};
+var duplicateReason = (entries) => {
+  const names = /* @__PURE__ */ new Set();
+  const paths = /* @__PURE__ */ new Set();
+  for (const [index, entry] of entries.entries()) {
+    if (names.has(entry.name)) {
+      return `entry ${String(index)} name is a duplicate`;
+    }
+    if (paths.has(entry.path)) {
+      return `entry ${String(index)} path is a duplicate`;
+    }
+    names.add(entry.name);
+    paths.add(entry.path);
+  }
+  return null;
+};
+var SECTION_ORDER = [
+  "schemaVersion",
+  "name",
+  "globs",
+  "wiki",
+  "stack",
+  "generatedSettings"
+];
+var WIKI_KEY_ORDER = ["sourcePaths", "inventoryPaths", "flowPaths"];
+var issueRank = (issue2) => {
+  const [section, key] = issue2.path;
+  const sectionRank = SECTION_ORDER.indexOf(String(section));
+  const keyOrder = section === "wiki" ? WIKI_KEY_ORDER : [...GLOB_KEYS];
+  const keyRank = key === void 0 ? -1 : keyOrder.indexOf(String(key));
+  return (section === void 0 ? -1 : sectionRank) * 100 + keyRank;
+};
+var descriptorIssueReason = (issue2, expectedName) => {
+  const [section, key] = issue2.path;
+  if (section === void 0) {
+    return "not a JSON object";
+  }
+  if (section === "schemaVersion") {
+    return "schemaVersion must be 1";
+  }
+  if (section === "name") {
+    return `name must be "${expectedName}"`;
+  }
+  if (section === "globs") {
+    return key === void 0 ? "globs must be an object" : `globs.${String(key)} must be an array of non-empty strings without control characters`;
+  }
+  if (section === "stack") {
+    return 'stack must be "web"';
+  }
+  if (section === "generatedSettings") {
+    return "generatedSettings must be a boolean";
+  }
+  return key === void 0 ? "wiki must be an object" : `wiki.${String(key)} must be an array of strings without control characters`;
+};
+var readFileState = (file2) => {
+  try {
+    lstatSync(file2);
+  } catch (error62) {
+    return {
+      kind: error62.code === "ENOENT" ? "absent" : "unreadable"
+    };
+  }
+  try {
+    return { kind: "text", text: readFileSync6(file2, "utf8") };
+  } catch {
+    return { kind: "unreadable" };
+  }
+};
+var parseJson3 = (state) => {
+  if (state.kind !== "text") {
+    return null;
+  }
+  try {
+    return { value: JSON.parse(state.text) };
+  } catch {
+    return null;
+  }
+};
+var loadRegistry = (repoRoot) => {
+  const read = readFileState(path29.join(repoRoot, REGISTRY_FILE));
+  if (read.kind === "absent") {
+    return { entries: BUILTIN_REGISTRY, source: "builtin" };
+  }
+  const parsed = parseJson3(read);
+  if (parsed === null) {
+    return registryError("");
+  }
+  const registry2 = registrySchema.safeParse(parsed.value);
+  if (!registry2.success) {
+    const [issue2] = registry2.error.issues;
+    return registryError(
+      issue2 === void 0 ? "not a JSON array" : registryIssueReason(issue2)
+    );
+  }
+  const duplicate = duplicateReason(registry2.data);
+  return duplicate === null ? { entries: registry2.data, source: "registry" } : registryError(duplicate);
+};
+var loadDescriptor = (repoRoot, entry, source) => {
+  const file2 = descriptorFileFor(entry.path);
+  const read = readFileState(path29.join(repoRoot, file2));
+  if (read.kind === "absent") {
+    return descriptorError(file2, "missing", missingNextStep(file2, source));
+  }
+  const parsed = parseJson3(read);
+  if (parsed === null) {
+    return descriptorError(file2, "malformed", fieldNextStep(file2));
+  }
+  const descriptor = descriptorSchema(entry.name).safeParse(parsed.value);
+  if (descriptor.success) {
+    return { ...entry, descriptor: descriptor.data };
+  }
+  const [issue2] = descriptor.error.issues.toSorted(
+    (a, b) => issueRank(a) - issueRank(b)
+  );
+  const reason = issue2 === void 0 ? "not a JSON object" : descriptorIssueReason(issue2, entry.name);
+  return descriptorError(file2, `invalid: ${reason}`, fieldNextStep(file2));
+};
+var loadPackages = (repoRoot) => {
+  const registry2 = loadRegistry(repoRoot);
+  if ("ok" in registry2) {
+    return registry2;
+  }
+  const packages = [];
+  for (const entry of registry2.entries) {
+    const loaded = loadDescriptor(repoRoot, entry, registry2.source);
+    if ("ok" in loaded) {
+      return loaded;
+    }
+    packages.push(loaded);
+  }
+  return { ok: true, packages, source: registry2.source };
+};
+var webMembers = (packages) => packages.filter((entry) => entry.descriptor.stack === "web");
+var wantsGeneratedSettings = (entry) => entry.descriptor.stack === "web" || entry.descriptor.generatedSettings === true;
+var globsFor = (entry, key) => {
+  const globs2 = entry.descriptor.globs[key];
+  return globs2.length === 0 && key === "preCommitSource" ? ["**"] : globs2;
+};
+var repoRegExps = (packages, key) => packages.flatMap(
+  (entry) => globsFor(entry, key).map((glob) => globToRegExp(joinGlob(entry.path, glob)))
+);
+
+// src/wiki/util/markdown-corpus.ts
+import { statSync as statSync4 } from "node:fs";
+import path31 from "node:path";
+
+// src/util/tree-walk.ts
+import { readdirSync } from "node:fs";
+import path30 from "node:path";
+var EVERY_EXTENSION = "every-extension";
+var normalizeEntry = (entry, separator) => entry.split(separator).join("/");
+var collectTreeFiles = (root, extensions) => {
+  const walk2 = (directory) => readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const absolute = path30.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      return walk2(absolute);
+    }
+    return entry.isFile() && (extensions === EVERY_EXTENSION || extensions.has(path30.extname(entry.name).toLowerCase())) ? [normalizeEntry(path30.relative(root, absolute), path30.sep)] : [];
+  });
+  return walk2(root).toSorted((a, b) => a.localeCompare(b));
+};
+
+// src/wiki/util/markdown-corpus.ts
+var WIKI_DIR = "wiki";
+var MARKDOWN_EXTENSIONS = /* @__PURE__ */ new Set([".md"]);
+var WIKI_SCAN_EXEMPT_PREFIXES = ["wiki/meta/"];
+var isWikiScanExempt = (relativePath) => WIKI_SCAN_EXEMPT_PREFIXES.some((prefix) => relativePath.startsWith(prefix));
+var collectWikiMarkdown = (cwd) => {
+  const wikiDir = path31.join(cwd, WIKI_DIR);
+  try {
+    statSync4(wikiDir);
+  } catch {
+    return [];
+  }
+  return collectTreeFiles(wikiDir, MARKDOWN_EXTENSIONS).map(
+    (relativePath) => path31.posix.join(WIKI_DIR, relativePath)
+  );
+};
+
+// src/wiki/dead-paths.ts
+var HELP_TEXT = `Usage: gaia wiki dead-paths [--json]
+
+  Scan wiki/**/*.md for backticked repo-relative paths under .claude/, .gaia/,
+  wiki/ and the registered package paths (apps/web/) that no longer exist on
+  disk, plus any reference to
+  sibling-monorepo paths (studio/, website/) which reach outside the GAIA
+  tarball and never resolve on a single-repo clone. Excludes wiki/meta/**
+  (audit reports that legitimately reference historical paths).
+`;
+var HELP_TOKENS = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HARNESS_PREFIXES = [".claude/", ".gaia/", "wiki/"];
+var ROOT_PACKAGE_PREFIXES = ["app/", "test/"];
+var trackedPrefixes = (repoRoot) => {
+  const loaded = loadPackages(repoRoot);
+  if (!loaded.ok) {
+    throw new Error(loaded.message);
+  }
+  return [
+    ...HARNESS_PREFIXES,
+    ...loaded.packages.flatMap(
+      (entry) => entry.path === "." ? ROOT_PACKAGE_PREFIXES : [`${entry.path}/`]
+    )
+  ];
+};
+var SIBLING_REPO_PATTERN = /(?:^|\/)(?:studio|website)\//;
+var LOCAL_EXEMPT_PREFIX = "wiki/.state.json";
+var RUNTIME_PREFIXES = [".gaia/local/"];
+var ADOPTER_OWNED_SENTINELS = /* @__PURE__ */ new Set([
+  ".gaia/flow-runners.json",
+  ".gaia/project.json",
+  ".gaia/update-decisions.json",
+  ".gaia/value-sets.json"
+]);
+var MACHINE_LOCAL_PATHS = /* @__PURE__ */ new Set([
+  ".claude/settings.local.json",
+  "apps/web/.env"
+]);
+var SCAFFOLD_ONLY_PATHS = /* @__PURE__ */ new Set([
+  ".claude/skills/gaia-init/SKILL.md"
+]);
+var ABSENT_BY_DESIGN_PATHS = /* @__PURE__ */ new Set([
+  ...SCAFFOLD_ONLY_PATHS,
+  ".claude/gaia-fitness.json"
+]);
+var PATH_TOKEN_PATTERN = /`([^`\n]+)`/g;
+var PLACEHOLDER_PATTERN = /[<>*${}]|N{3,}|X{3,}/;
+var HISTORICAL_BULLET_PATTERN = /^\s*-\s+\*\*(?:Removed|Deleted|Renamed|Migrated|Replaced)\*\*/i;
+var isTrackedPath = (token, prefixes) => {
+  if (PLACEHOLDER_PATTERN.test(token)) return false;
+  if (!token.includes("/")) return false;
+  if (!/\.[a-z0-9]{1,8}$/i.test(token)) return false;
+  if (ADOPTER_OWNED_SENTINELS.has(token)) return false;
+  if (MACHINE_LOCAL_PATHS.has(token)) return false;
+  if (ABSENT_BY_DESIGN_PATHS.has(token)) return false;
+  if (TOOLING_PATHS.has(token)) return false;
+  if (RUNTIME_PREFIXES.some((prefix) => token.startsWith(prefix))) return false;
+  if (SIBLING_REPO_PATTERN.test(token)) return true;
+  return prefixes.some((prefix) => token.startsWith(prefix));
+};
+var shouldSkipFile = (relPath) => isWikiScanExempt(relPath) || relPath.startsWith(LOCAL_EXEMPT_PREFIX);
+var pathExists = (root, candidate2) => {
+  try {
+    statSync5(path32.join(root, candidate2));
+    return true;
+  } catch {
+    return false;
+  }
+};
+var isDeadToken = (cwd, token) => SIBLING_REPO_PATTERN.test(token) || !pathExists(cwd, token);
+var collectFindingsInLine = (ctx, lineNumber, line) => {
+  if (HISTORICAL_BULLET_PATTERN.test(line)) return { dead: [] };
+  const dead = [...line.matchAll(PATH_TOKEN_PATTERN)].flatMap((match) => {
+    const token = match[1];
+    return token !== void 0 && isTrackedPath(token, ctx.prefixes) && isDeadToken(ctx.cwd, token) ? [{ filePath: ctx.filePath, line: lineNumber, path: token }] : [];
+  });
+  return { dead };
+};
+var collectFindingsInFile = (ctx) => {
+  const content = readFileSync7(path32.join(ctx.cwd, ctx.filePath), "utf8");
+  const lines2 = content.split("\n");
+  const perLine = lines2.map(
+    (line, index) => collectFindingsInLine(ctx, index + 1, line)
+  );
+  return {
+    dead: perLine.flatMap((found) => found.dead)
+  };
+};
+var scanWikiPaths = (cwd) => {
+  const prefixes = trackedPrefixes(cwd);
+  const perFile2 = collectWikiMarkdown(cwd).filter((filePath) => !shouldSkipFile(filePath)).map((filePath) => collectFindingsInFile({ cwd, filePath, prefixes }));
+  return {
+    dead: perFile2.flatMap((found) => found.dead)
+  };
+};
+var run2 = (argv, options = {}) => {
+  let json2 = false;
+  for (const token of argv) {
+    if (HELP_TOKENS.has(token)) {
+      process.stdout.write(HELP_TEXT);
+      return EXIT_CODES.OK;
+    }
+    if (token === "--json") {
+      json2 = true;
+    } else {
+      structuredError({
+        code: "invalid_arguments",
+        message: `unknown flag: ${token}`,
+        subcommand: "wiki dead-paths"
+      });
+      return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+    }
+  }
+  try {
+    const cwd = options.cwd ?? process.cwd();
+    const { dead } = scanWikiPaths(cwd);
+    if (json2) {
+      process.stdout.write(`${JSON.stringify({ dead }, null, 2)}
+`);
+      return EXIT_CODES.OK;
+    }
+    const lines2 = dead.map((ref) => `${ref.filePath}:${ref.line}  ${ref.path}`);
+    if (lines2.length === 0) return EXIT_CODES.OK;
+    process.stdout.write(`${lines2.join("\n")}
+`);
+    return EXIT_CODES.OK;
+  } catch (error62) {
+    structuredError({
+      code: "dead_paths_failed",
+      message: error62 instanceof Error ? error62.message : String(error62),
+      subcommand: "wiki dead-paths"
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+};
+
+// src/release/manifest-answers.ts
+var REJECTED_PATH_CHARACTERS = [
+  "(",
+  ")",
+  "*",
+  "?",
+  "[",
+  "\\",
+  "]",
+  "^",
+  "{",
+  "|",
+  "}",
+  "$"
+];
+var hasRejectedExcludeMetacharacter = (value) => REJECTED_PATH_CHARACTERS.some((character) => value.includes(character));
+
+// src/update/region-markers.ts
+var REGION_PLACEHOLDER = "<<<gaia:region>>>";
+var scanRegion = (source, startMarker, endMarker) => {
+  if (startMarker.trim() === "" || endMarker.trim() === "") {
+    return { kind: "absent" };
+  }
+  let startLine = null;
+  let endLine = null;
+  let startCount = 0;
+  let endCount = 0;
+  for (const [index, line] of source.split("\n").entries()) {
+    if (line === startMarker) {
+      startCount += 1;
+      startLine ??= index + 1;
+    }
+    if (line === endMarker) {
+      endCount += 1;
+      endLine ??= index + 1;
+    }
+  }
+  if (startCount > 1) {
+    return { kind: "malformed", reason: "duplicate-start" };
+  }
+  if (endCount > 1) {
+    return { kind: "malformed", reason: "duplicate-end" };
+  }
+  if (startLine === null && endLine === null) {
+    return { kind: "absent" };
+  }
+  if (startLine === null || endLine === null) {
+    return { kind: "malformed", reason: "unbalanced" };
+  }
+  if (startLine >= endLine) {
+    return { kind: "malformed", reason: "inverted" };
+  }
+  return { endLine, kind: "region", startLine };
+};
+var maskRegion = (source, startMarker, endMarker) => {
+  const scan = scanRegion(source, startMarker, endMarker);
+  if (scan.kind !== "region") {
+    return { masked: source, scan };
+  }
+  const lines2 = source.split("\n");
+  const before = lines2.slice(0, scan.startLine);
+  const after = lines2.slice(scan.endLine - 1);
+  const masked = [...before, REGION_PLACEHOLDER, ...after].join("\n");
+  return { masked, scan };
+};
+
+// src/release/manifest.ts
+var ADOPTER_OWNED_SENTINELS2 = /* @__PURE__ */ new Set([
+  // The project finding-class vocabulary ships empty and is the adopter's to
+  // fill, so /update-gaia must never merge or overwrite it.
+  ".gaia/finding-classes.json",
+  ".gaia/manifest.json",
+  // The package registry is adopter-owned from first install: an adopter adds
+  // a package by editing it, so /update-gaia must never merge or overwrite it.
+  ".gaia/packages.json",
+  ".gaia/VERSION",
+  // The record of the local build a project was synced from: adopter-owned,
+  // and never present in GAIA's own tree.
+  ".gaia/VERSION-dev",
+  // The project's resolved dependencies and its position in its own history.
+  // A new project starts from the shipped copies; from then on a merge would
+  // put GAIA's dependency graph or GAIA's commit ids into it.
+  "pnpm-lock.yaml",
+  "wiki/.state.json"
+]);
+var SHARED = /* @__PURE__ */ new Set([
+  ".claude/rules/typescript.md",
+  ".claude/settings.json",
+  ".gaia/audit/path-classes.json",
+  ".github/FUNDING.yml",
+  "apps/web/.claude/settings.overlay.json",
+  "apps/web/app/styles/theme.css",
+  "apps/web/CLAUDE.md",
+  "apps/web/components.json",
+  "apps/web/gaia.package.json",
+  "apps/web/package.json",
+  "CLAUDE.md",
+  "package.json",
+  "pnpm-workspace.yaml",
+  "wiki/index.md"
+]);
+var SHARED_PREFIXES = [".github/workflows/"];
+var WIKI_OWNED_PREFIXES = [
+  "wiki/components/",
+  "wiki/concepts/",
+  "wiki/decisions/",
+  "wiki/dependencies/",
+  "wiki/flows/",
+  "wiki/modules/",
+  "wiki/sources/"
+];
+var WIKI_OWNED_EXACT = /* @__PURE__ */ new Set(["wiki/overview.md", "wiki/README.md"]);
+var MANIFEST_CLASSES = ["owned", "shared", "wiki-owned"];
+var parseExcludeLines = (text) => text.split("\n").flatMap((line) => {
+  const trimmed = line.trim();
+  if (trimmed.length === 0 || trimmed.startsWith("#")) return [];
+  return [trimmed];
+});
+var validateExcludeText = (text) => {
+  const offenders = text.split("\n").filter((line) => {
+    const normalized = line.replace(/\r$/, "");
+    const trimmed = normalized.trim();
+    if (trimmed.length === 0 || trimmed.startsWith("#")) return false;
+    return normalized !== trimmed || hasRejectedExcludeMetacharacter(trimmed);
+  });
+  if (offenders.length > 0) {
+    throw new Error(
+      `.gaia/release-exclude entries must be literal paths (no glob/regex metacharacters, no indentation); offending line(s): ${offenders.map((line) => JSON.stringify(line)).join(", ")}`
+    );
+  }
+};
+var compileExcludeRegexStrings = (text) => parseExcludeLines(text).map((line) => `^${escapeRegExp(line)}(/|$)`);
+var parseExcludePatterns = (text) => compileExcludeRegexStrings(text).map((source) => new RegExp(source));
+var GENERATED_PACKAGE_SETTINGS = /^.+\/\.claude\/settings\.json$/;
+var classifyPath = (relativePath) => {
+  if (ADOPTER_OWNED_SENTINELS2.has(relativePath)) return null;
+  if (SCAFFOLD_ONLY_PATHS.has(relativePath)) return null;
+  if (GENERATED_PACKAGE_SETTINGS.test(relativePath)) return null;
+  if (SHARED.has(relativePath)) return "shared";
+  if (SHARED_PREFIXES.some((prefix) => relativePath.startsWith(prefix)))
+    return "shared";
+  if (WIKI_OWNED_EXACT.has(relativePath)) return "wiki-owned";
+  if (WIKI_OWNED_PREFIXES.some((prefix) => relativePath.startsWith(prefix)))
+    return "wiki-owned";
+  return "owned";
+};
+var ManifestClassSchema = external_exports.literal(MANIFEST_CLASSES);
+var RegionRegenerateSchema = external_exports.object({
+  args: external_exports.array(external_exports.string()),
+  interpreter: external_exports.string().min(1),
+  operand: external_exports.string().min(1)
+});
+var RegionDeclarationSchema = external_exports.object({
+  endMarker: external_exports.string().min(1),
+  id: external_exports.string().min(1),
+  // `.min(1)` on the element, matching every sibling field: an empty declared
+  // path resolves to the repository root at every downstream use site, which
+  // turns the regeneration runner's snapshot scope into a recursive walk of
+  // the whole tree.
+  paths: external_exports.array(external_exports.string().min(1)),
+  regenerate: RegionRegenerateSchema,
+  startMarker: external_exports.string().min(1)
+});
+var ManifestSchema = external_exports.object({
+  files: external_exports.record(external_exports.string(), ManifestClassSchema),
+  generated: external_exports.string(),
+  regions: external_exports.array(RegionDeclarationSchema).optional(),
+  version: external_exports.string()
+});
+var resolveExcludePath = (repoRoot) => path33.resolve(repoRoot, ".gaia/release-exclude");
+
+// src/audit/fix-companions.ts
+import path34 from "node:path";
+import { isDeepStrictEqual } from "node:util";
+
+// src/audit/fix-head.ts
+var unread = () => {
+  const reason = "git could not read the tree the fix started from";
+  return new FixAbandoned(`fix budget: ${reason}`, reason);
+};
+var listHead = (context, paths = []) => {
+  const listed = git(
+    context,
+    ...gitZArgs("ls-tree", ["-r", "--name-only", "HEAD", "--", ...paths])
+  );
+  if (listed.exitCode !== 0) throw unread();
+  return splitZStream(listed.stdout);
+};
+var readHead = (context, file2) => {
+  const text = showAt(context, "HEAD", file2);
+  if (text === void 0 && listHead(context, [file2]).includes(file2)) {
+    throw unread();
+  }
+  return text;
+};
+
+// src/audit/fix-companions.ts
+var CHANGELOG = "CHANGELOG.md";
+var MANIFEST = ".gaia/manifest.json";
+var parseManifest = (text) => {
+  try {
+    const parsed = JSON.parse(text);
+    if (!isRecord(parsed) || !isRecord(parsed.files)) return void 0;
+    const { files, ...rest } = parsed;
+    return {
+      files,
+      rest: Object.fromEntries(
+        Object.entries(rest).filter(([key]) => key !== "generated")
+      )
+    };
+  } catch {
+    return void 0;
+  }
+};
+var readTree = (context, file2) => context.effects.readFile(path34.join(context.root, file2)) ?? void 0;
+var isAddedOrDeleted = (context, file2) => readHead(context, file2) === void 0 !== (readTree(context, file2) === void 0);
+var withoutMovedRegionPaths = (rest, isMoved) => Array.isArray(rest.regions) ? {
+  ...rest,
+  regions: rest.regions.map(
+    (region) => isRecord(region) && Array.isArray(region.paths) ? {
+      ...region,
+      paths: region.paths.filter(
+        (file2) => typeof file2 !== "string" || !isMoved(file2)
+      )
+    } : region
+  )
+} : rest;
+var isFileSetAnswer = (context) => {
+  const before = parseManifest(readHead(context, MANIFEST) ?? "");
+  const after = parseManifest(readTree(context, MANIFEST) ?? "");
+  if (before === void 0 || after === void 0) return false;
+  const presence = /* @__PURE__ */ new Map();
+  const presenceOf = (file2) => {
+    const known = presence.get(file2);
+    if (known) return known;
+    const found = {
+      inHead: readHead(context, file2) !== void 0,
+      inTree: readTree(context, file2) !== void 0
+    };
+    presence.set(file2, found);
+    return found;
+  };
+  const isAdded = (file2) => !presenceOf(file2).inHead && presenceOf(file2).inTree;
+  const isDeleted = (file2) => presenceOf(file2).inHead && !presenceOf(file2).inTree;
+  const isMoved = (file2) => presenceOf(file2).inHead !== presenceOf(file2).inTree;
+  return isDeepStrictEqual(
+    withoutMovedRegionPaths(before.rest, isMoved),
+    withoutMovedRegionPaths(after.rest, isMoved)
+  ) && Object.entries(before.files).every(
+    ([file2, answer]) => file2 in after.files ? isDeepStrictEqual(after.files[file2], answer) : isDeleted(file2)
+  ) && Object.keys(after.files).filter((file2) => !(file2 in before.files)).every(isAdded);
+};
+var isCompanion = (context, file2) => file2 === CHANGELOG || file2 === MANIFEST && context.isMaintainerRepo && isFileSetAnswer(context);
+var unreleasedSpan = (text) => {
+  const lines2 = text.split("\n");
+  const start = lines2.findIndex((line) => line.startsWith("## [Unreleased]"));
+  if (start === -1) return void 0;
+  const next = lines2.findIndex(
+    (line, index) => index > start && line.startsWith("## [")
+  );
+  return { first: start + 1, last: next === -1 ? lines2.length : next };
+};
+var HUNK = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/;
+var ENTRY_OPENER = /^\s*(?:[-*+]|#+)\s/;
+var addsEntry = (diff) => diff.split(/^@@ /m).slice(1).some((hunk) => {
+  const lines2 = hunk.split("\n").slice(1);
+  const openers = (sign) => lines2.filter(
+    (line) => line.startsWith(sign) && ENTRY_OPENER.test(line.slice(1))
+  ).length;
+  return openers("+") > openers("-");
+});
+var changelogScopeCheck = (context) => {
+  const untracked = listUntrackedPaths(context);
+  const tracked2 = listTrackedChanges(context);
+  if (untracked === void 0 || tracked2 === void 0) {
+    return new FixAbandoned(
+      "changelog: git could not list what the fix changed",
+      "git could not list what the fix changed, so any CHANGELOG.md edit it made could not be checked"
+    );
+  }
+  if (untracked.includes(CHANGELOG)) {
+    return new FixAbandoned(
+      "changelog: the fix created CHANGELOG.md",
+      "a fix created CHANGELOG.md, which has no Unreleased section to edit"
+    );
+  }
+  if (!tracked2.includes(CHANGELOG)) return void 0;
+  const span = unreleasedSpan(showAt(context, "HEAD", CHANGELOG) ?? "");
+  const diff = git(
+    context,
+    "diff",
+    "-U0",
+    "--no-color",
+    "--no-ext-diff",
+    "HEAD",
+    "--",
+    CHANGELOG
+  );
+  if (diff.exitCode !== 0) {
+    return new FixAbandoned(
+      `changelog: the diff failed: ${diff.stderr.trim().slice(-300)}`,
+      "the fix to CHANGELOG.md could not be checked"
+    );
+  }
+  const hunks = diff.stdout.split("\n").flatMap((line) => {
+    const hunk = HUNK.exec(line);
+    return hunk === null ? [] : [
+      {
+        removed: hunk[2] === void 0 ? 1 : Number(hunk[2]),
+        start: Number(hunk[1])
+      }
+    ];
+  });
+  if (hunks.length === 0 && diff.stdout.trim() !== "") {
+    return new FixAbandoned(
+      "changelog: the diff held no hunk header",
+      "the fix to CHANGELOG.md could not be checked"
+    );
+  }
+  if (addsEntry(diff.stdout)) {
+    return new FixAbandoned(
+      "changelog: an added entry",
+      "a fix added an entry to CHANGELOG.md"
+    );
+  }
+  const isInside = hunks.every(
+    ({ removed, start }) => span !== void 0 && (removed === 0 ? start >= span.first && start <= span.last : start > span.first && start + removed - 1 <= span.last)
+  );
+  return isInside ? void 0 : new FixAbandoned(
+    "changelog: an edit outside ## [Unreleased]",
+    "a fix edited CHANGELOG.md outside its Unreleased section"
+  );
+};
+
+// src/audit/gate-manifest.ts
+var MANIFEST_CLI = ".gaia/cli/gaia-maintainer";
+var CHECK_ARGS = [MANIFEST_CLI, "release", "manifest", "--check", "--json"];
+var CHECK_TIMEOUT_SECONDS = 300;
+var MANIFEST_STEP_NAME = "release-manifest";
+var MERGE_ENTRIES_SCRIPT = [
+  'const fs=require("fs")',
+  'const path=require("path")',
+  "const [cli,...given]=process.argv.slice(1)",
+  'const root=path.resolve(cli,"../../..")',
+  "const paths=given.map((p)=>path.relative(root,path.resolve(root,p)))",
+  `const expected=JSON.parse(require("child_process").execFileSync("node",[cli,"release","manifest","--allow-undecided","--stdout"],{cwd:root,maxBuffer:1e9,timeout:${CHECK_TIMEOUT_SECONDS * 1e3}}))`,
+  'const file=path.join(root,".gaia/manifest.json")',
+  'const manifest=JSON.parse(fs.readFileSync(file,"utf8"))',
+  "const unknown=given.filter((_,i)=>!(paths[i] in expected.files)&&(!(paths[i] in manifest.files)||fs.existsSync(path.join(root,paths[i]))))",
+  'if(unknown.length>0){console.error("not a file the fix adds that the manifest would list, nor a shipped file it deletes: "+unknown.join(" "));process.exit(1)}',
+  "for(const p of paths){if(p in expected.files)manifest.files[p]=expected.files[p];else delete manifest.files[p]}",
+  "const wanted=expected.regions??[]",
+  "const regions=manifest.regions??[]",
+  "for(const e of wanted){if(!regions.some((r)=>r.id===e.id)&&e.paths.some((p)=>paths.includes(p)))regions.push({...e,paths:[]})}",
+  "for(const r of regions){const listed=wanted.find((e)=>e.id===r.id)?.paths??[];r.paths=[...new Set([...r.paths.filter((p)=>!paths.includes(p)),...paths.filter((p)=>listed.includes(p))])].sort((a,b)=>a.localeCompare(b))}",
+  "if(regions.length>0)manifest.regions=regions",
+  "manifest.files=Object.fromEntries(Object.entries(manifest.files).sort(([a],[b])=>a.localeCompare(b)))",
+  String.raw`fs.writeFileSync(file,JSON.stringify(manifest,null,2)+"\n")`
+].join(";");
+var driftReportSchema = external_exports.looseObject({
+  drift: external_exports.array(external_exports.unknown()),
+  extra: external_exports.array(external_exports.unknown()),
+  missing: external_exports.array(external_exports.unknown()),
+  regionDrift: external_exports.array(
+    external_exports.object({
+      contractDrift: external_exports.string().optional(),
+      extra: external_exports.array(external_exports.string()),
+      missing: external_exports.array(external_exports.string()),
+      regionId: external_exports.string()
+    })
+  )
+});
+var driftItems = (result) => {
+  if (result.exitCode === 0) return /* @__PURE__ */ new Set();
+  const report2 = driftReportSchema.safeParse(parseJson(result.stdout));
+  if (!report2.success) return void 0;
+  const { regionDrift, ...rest } = report2.data;
+  return /* @__PURE__ */ new Set([
+    ...Object.entries(rest).flatMap(
+      ([kind, value]) => (Array.isArray(value) ? value : value === void 0 ? [] : [value]).map((entry) => `${kind} ${JSON.stringify(entry)}`)
+    ),
+    ...regionDrift.flatMap(({ contractDrift, extra, missing, regionId }) => [
+      ...missing.map((file2) => `region ${regionId} missing ${file2}`),
+      ...extra.map((file2) => `region ${regionId} extra ${file2}`),
+      ...contractDrift === void 0 ? [] : [`region ${regionId} contract ${contractDrift}`]
+    ])
+  ]);
+};
+var readManifestBaseline = async (context) => driftItems(
+  await runBoundedAsync(context, CHECK_TIMEOUT_SECONDS, [
+    "node",
+    ...CHECK_ARGS
+  ])
+);
+var shellQuote = (value) => {
+  const escaped = value.replaceAll("'", String.raw`'\''`);
+  return `'${escaped}'`;
+};
+var repairNote = (root, indexFile, hasEarlierDrift) => {
+  const cli = shellQuote(path35.join(root, MANIFEST_CLI));
+  const index = shellQuote(indexFile);
+  const command = `GIT_INDEX_FILE=${index} node ${cli} release manifest`;
+  if (hasEarlierDrift) {
+    return [
+      "The manifest drifted, or the check gave no report, when the round opened, so do not regenerate it. Print the manifest the check expects with",
+      `  ${command} --allow-undecided --stdout`,
+      "A hook blocks an edit of .gaia/manifest.json, so copy your own entries into it with this command, naming in place of <path>... each file the fix adds that the manifest would list and each shipped file it deletes, and no other path:",
+      `  GAIA_MANIFEST_WRITE=1 GIT_INDEX_FILE=${index} node -e '${MERGE_ENTRIES_SCRIPT}' ${cli} <path>...`,
+      "Then list .gaia/manifest.json in changed_paths."
+    ].join("\n");
+  }
+  return [
+    "To repair: for a file the fix adds that the manifest would list, run",
+    `  ${command} --ship <path>`,
+    "For a shipped file the fix deletes, run the same command with no --ship: it drops the entry.",
+    "Then list .gaia/manifest.json in changed_paths."
+  ].join("\n");
+};
+var namesAny = (item, files) => files.some(
+  (file2) => item.includes(`"file":${JSON.stringify(file2)}`) || item.endsWith(` ${file2}`)
+);
+var movesNeedingAnswers = (context, moved, excludeFile2) => {
+  const manifest = parseJson(readHead(context, MANIFEST) ?? "");
+  const files = typeof manifest === "object" && manifest !== null && "files" in manifest ? manifest.files : void 0;
+  const excludeText = readHead(context, excludeFile2);
+  if (typeof files !== "object" || files === null || excludeText === void 0) {
+    return [...moved];
+  }
+  let excludePatterns;
+  try {
+    validateExcludeText(excludeText);
+    excludePatterns = parseExcludePatterns(excludeText);
+  } catch {
+    return [...moved];
+  }
+  const wouldShip = (file2) => !excludePatterns.some((pattern2) => pattern2.test(file2)) && classifyPath(file2) !== null;
+  return moved.filter((file2) => file2 in files || wouldShip(file2));
+};
+var needingAnswers = (context, stagePaths) => {
+  const excludeFile2 = path35.relative(
+    context.root,
+    resolveExcludePath(context.root)
+  );
+  const answers2 = movesNeedingAnswers(
+    context,
+    stagePaths.filter((file2) => isAddedOrDeleted(context, file2)),
+    excludeFile2
+  );
+  const tracked2 = listTrackedChanges(context);
+  const changesExclude = tracked2 === void 0 || stagePaths.includes(excludeFile2) && (tracked2.includes(excludeFile2) || isAddedOrDeleted(context, excludeFile2));
+  return changesExclude && !answers2.includes(excludeFile2) ? [...answers2, excludeFile2] : answers2;
+};
+var releaseManifestStep = (session) => {
+  const { context, folder, manifestBaseline } = session;
+  const indexFile = path35.join(folder, "index-gate");
+  const stagePaths = [
+    .../* @__PURE__ */ new Set([...declaredPaths(session), ...trackedChanges(context)])
+  ];
+  const { isStaged, stderr } = stageIndexCopy(context, indexFile, stagePaths);
+  if (!isStaged) {
+    throw new FixAbandoned(
+      `gate: the index copy was not staged: ${stderr.trim().slice(-300)}`,
+      "the release manifest check could not read what the fix would commit"
+    );
+  }
+  return {
+    args: CHECK_ARGS,
+    command: "node",
+    env: { GIT_INDEX_FILE: indexFile },
+    judge: (result) => {
+      const staged = driftItems(result);
+      if (staged === void 0) {
+        if (manifestBaseline !== void 0) {
+          return { isFailing: true, log: "the check printed no drift report\n" };
+        }
+        const unchecked2 = needingAnswers(context, stagePaths);
+        if (unchecked2.length > 0) {
+          throw new FixAbandoned(
+            `gate: the release manifest check gave no report, so these answers cannot be checked: ${unchecked2.join(", ")}`,
+            "the release manifest check gave no report, so the answer for a file the fix adds or deletes, or for its change to the release exclude list, could not be checked"
+          );
+        }
+        return {
+          isFailing: false,
+          log: "the check printed no drift report, as it did when the round opened\n"
+        };
+      }
+      const made = [...staged].filter(
+        (item) => manifestBaseline === void 0 ? namesAny(item, stagePaths) : !manifestBaseline.has(item)
+      );
+      if (made.length === 0) {
+        return {
+          isFailing: false,
+          log: staged.size === 0 ? "" : "every drift reported was there when the round opened or names no file the fix stages\n"
+        };
+      }
+      return {
+        isFailing: true,
+        log: `drift the fix made:
+${made.join("\n")}
+${repairNote(context.root, indexFile, manifestBaseline?.size !== 0)}
+`
+      };
+    },
+    name: MANIFEST_STEP_NAME,
+    timeoutSeconds: CHECK_TIMEOUT_SECONDS
+  };
+};
+
 // src/audit/tier-paths.ts
 var branchChangesSince = (context, head) => {
   const sinceHead = changedPaths2(context, `${head}..HEAD`);
@@ -31676,13 +32603,10 @@ var unprovableModePaths = (context, range) => {
   }
   return unprovable;
 };
-var CLI_BUNDLES = [
-  ".gaia/cli/gaia",
-  ".gaia/cli/gaia-maintainer"
-];
+var CLI_BUNDLES = [".gaia/cli/gaia", MANIFEST_CLI];
 var BUNDLE_CHECK_TIMEOUT_SECONDS = 300;
 var isBundleRebuilt = (context) => {
-  const script2 = path29.join(context.machineryRoot, CLI_BUNDLE_CHECK);
+  const script2 = path36.join(context.machineryRoot, CLI_BUNDLE_CHECK);
   if (context.effects.readFile(script2) === void 0) return false;
   const checked = runBounded(context, BUNDLE_CHECK_TIMEOUT_SECONDS, [
     "bash",
@@ -31740,22 +32664,11 @@ var whyRerunNeedsFullAudit = (context, {
 };
 
 // src/audit/tier-prose.ts
-import path31 from "node:path";
-
-// src/exit.ts
-var EXIT_CODES = {
-  CONFIG_INVALID: 30,
-  COULD_NOT_RUN: 3,
-  INVALID_ARGUMENTS: 2,
-  OK: 0,
-  PAYLOAD_VALIDATION_FAILED: 11,
-  STORAGE_INACCESSIBLE: 20,
-  UNKNOWN_SUBCOMMAND: 1
-};
+import path38 from "node:path";
 
 // src/labels/registry.ts
-import { existsSync as existsSync3, readFileSync as readFileSync6 } from "node:fs";
-import path30 from "node:path";
+import { existsSync as existsSync3, readFileSync as readFileSync8 } from "node:fs";
+import path37 from "node:path";
 
 // src/schemas/labels.ts
 var LABEL_AXES = [
@@ -31892,16 +32805,16 @@ var summarizeZodError = (filePath, error62) => {
 };
 
 // src/labels/registry.ts
-var labelsRegistryPath = (repoRoot) => path30.join(repoRoot, ".gaia", "labels.json");
-var forensicsWorkflowPath = (repoRoot) => path30.join(repoRoot, ".github", "workflows", "forensics-triage.yml");
+var labelsRegistryPath = (repoRoot) => path37.join(repoRoot, ".gaia", "labels.json");
+var forensicsWorkflowPath = (repoRoot) => path37.join(repoRoot, ".github", "workflows", "forensics-triage.yml");
 var hasDependabot = (repoRoot) => ["dependabot.yml", "dependabot.yaml"].some(
-  (fileName) => existsSync3(path30.join(repoRoot, ".github", fileName))
+  (fileName) => existsSync3(path37.join(repoRoot, ".github", fileName))
 );
 var readRegistry = (repoRoot) => {
   const filePath = labelsRegistryPath(repoRoot);
   let raw;
   try {
-    raw = readFileSync6(filePath, "utf8");
+    raw = readFileSync8(filePath, "utf8");
   } catch (error62) {
     const detail = error62 instanceof Error ? error62.message : String(error62);
     throw new Error(`${filePath}: unreadable: ${detail}`);
@@ -31934,7 +32847,7 @@ var suggestedColorFor = (registry2, name) => {
   const family = registry2.labels.filter((entry) => entry.color !== null && entry.name.startsWith(prefix)).toSorted((a, b) => a.name.localeCompare(b.name));
   return family[0]?.color ?? null;
 };
-var resolveAudience = (repoRoot) => existsSync3(path30.join(repoRoot, ".gaia", "cli", "src")) ? "maintainer" : "adopter";
+var resolveAudience = (repoRoot) => existsSync3(path37.join(repoRoot, ".gaia", "cli", "src")) ? "maintainer" : "adopter";
 var resolveFeatures = (repoRoot) => {
   const features = ["tech-debt"];
   if (hasDependabot(repoRoot)) features.push("dependabot");
@@ -32181,12 +33094,12 @@ var whyNotProse = ({
 
 // src/audit/tier-prose.ts
 var TEST_FILE2 = /(?:(?:^|[._-])(?:(?:test|spec|e2e)\.[cm]?[jt]sx?|test\.(?:py|go|rb|sh))|\.bats|^test_.*\.(?:py|rb|sh)|^(?:tests|conftest)\.py|_spec\.rb)$/;
-var isTestFile = (file2) => TEST_FILE2.test(path31.posix.basename(file2));
+var isTestFile = (file2) => TEST_FILE2.test(path38.posix.basename(file2));
 var isBesideTest = (context, file2) => {
-  const folder = path31.posix.dirname(file2);
+  const folder = path38.posix.dirname(file2);
   const listed = git(context, "ls-files", "-z", "--", `:(literal)${folder}`);
   if (listed.exitCode !== 0) return void 0;
-  return listed.stdout.split("\0").some((entry) => path31.posix.dirname(entry) === folder && isTestFile(entry));
+  return listed.stdout.split("\0").some((entry) => path38.posix.dirname(entry) === folder && isTestFile(entry));
 };
 var whyNotProseTier = (context, {
   ancestor,
@@ -32221,7 +33134,7 @@ var whyNotProseTier = (context, {
 // src/audit/tier.ts
 var DELTA_PROMPT = "review-delta";
 var hasDeltaPrompt = (context) => context.effects.readFile(
-  path32.join(
+  path39.join(
     context.machineryRoot,
     ".gaia/audit/prompts",
     `${DELTA_PROMPT}.md`
@@ -32248,7 +33161,7 @@ var whyPrReviewHistory = (context) => {
   const parsed = prReviewRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(
-        path32.join(context.runFolder, PR_REVIEW_RECORD)
+        path39.join(context.runFolder, PR_REVIEW_RECORD)
       ) ?? ""
     )
   );
@@ -32264,7 +33177,7 @@ var whySecurityHistory = (context, names) => {
   const parsed = securityRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(
-        path32.join(recordDirectory(context.mainRoot), recordName)
+        path39.join(recordDirectory(context.mainRoot), recordName)
       ) ?? ""
     )
   );
@@ -32281,7 +33194,7 @@ var readRecords = (context, names) => {
     (entry) => /^record-[0-9a-f]{40}\.json$/.test(entry)
   )) {
     const json2 = parseJson(
-      context.effects.readFile(path32.join(directory, name)) ?? ""
+      context.effects.readFile(path39.join(directory, name)) ?? ""
     );
     const parsed = auditRecordSchema.safeParse(json2);
     if (parsed.success) {
@@ -32404,7 +33317,7 @@ var scopePrompt = (context, scope) => {
 // src/audit/review.ts
 var CHECKLIST_DIRECTORY = ".gaia/audit/checklists";
 var readChecklist = (context, fileName) => {
-  const file2 = path33.join(context.machineryRoot, CHECKLIST_DIRECTORY, fileName);
+  const file2 = path40.join(context.machineryRoot, CHECKLIST_DIRECTORY, fileName);
   const text = context.effects.readFile(file2);
   if (text === void 0) {
     throw new Error(`cannot read the ${fileName} checklist`);
@@ -32422,7 +33335,7 @@ var readChecklist = (context, fileName) => {
   };
 };
 var matchedChecklists = (context, changedPaths3) => {
-  const directory = path33.join(context.machineryRoot, CHECKLIST_DIRECTORY);
+  const directory = path40.join(context.machineryRoot, CHECKLIST_DIRECTORY);
   const listed = context.effects.run("ls", ["-1", directory]);
   if (listed.exitCode !== 0) {
     throw new Error("cannot list the review checklists");
@@ -32623,7 +33536,7 @@ var readRequiredNames = (context) => {
     "-c",
     'REPO=""; . "$1" && resolve_declared_required "$2" && printf "%s" "$DECLARED_REQUIRED"',
     "read-required",
-    path34.join(
+    path41.join(
       context.machineryRoot,
       ".gaia/scripts/pr-wait-merge-green-lib.sh"
     ),
@@ -32753,7 +33666,7 @@ var waitForCi = async (context) => {
     async () => context.effects.runAsync(
       "bash",
       [
-        path34.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
+        path41.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
         "--pr",
         String(context.pr),
         "--until-green",
@@ -32797,10 +33710,10 @@ var waitForCi = async (context) => {
 };
 
 // src/audit/direction-check.ts
-import path36 from "node:path";
+import path43 from "node:path";
 
 // src/audit/requirement-quotes.ts
-import path35 from "node:path";
+import path42 from "node:path";
 
 // src/audit/context-only-requirements.ts
 var ISSUE_NUMBER_PATTERN = /#(\d+)/g;
@@ -33171,12 +34084,12 @@ var textsOf = (label, sources) => {
   ];
 };
 var trackedFileReader = (effects, root) => (relativePath) => {
-  const relative = path35.relative(root, path35.resolve(root, relativePath));
-  const isOutside = relative === "" || relative.startsWith("..") || path35.isAbsolute(relative);
+  const relative = path42.relative(root, path42.resolve(root, relativePath));
+  const isOutside = relative === "" || relative.startsWith("..") || path42.isAbsolute(relative);
   if (isOutside) return void 0;
   const shown = effects.run(
     "git",
-    ["-C", root, "show", `HEAD:${relative.split(path35.sep).join("/")}`],
+    ["-C", root, "show", `HEAD:${relative.split(path42.sep).join("/")}`],
     { cwd: root, timeoutSeconds: GIT_SHOW_TIMEOUT_SECONDS }
   );
   return shown.exitCode === 0 ? shown.stdout : void 0;
@@ -33265,8 +34178,8 @@ var redirectFinding = (finding, approach) => {
 var settledConflict = (finding) => finding.isJudgeRedirected === true ? finding.challengerText : void 0;
 var checkDirection = async (context, finding) => {
   if (finding.isSecurity) return void 0;
-  const prompts = path36.join(context.machineryRoot, ".gaia/audit/prompts");
-  if (context.effects.readFile(path36.join(prompts, `${PROMPT}.md`)) === void 0) {
+  const prompts = path43.join(context.machineryRoot, ".gaia/audit/prompts");
+  if (context.effects.readFile(path43.join(prompts, `${PROMPT}.md`)) === void 0) {
     logEvent(context, {
       finding: finding.id,
       kind: "direction-check-skipped",
@@ -33302,7 +34215,7 @@ var checkDirection = async (context, finding) => {
         void 0,
         2
       ),
-      FIXER_PROMPT_FILE: path36.join(prompts, "fixer.md"),
+      FIXER_PROMPT_FILE: path43.join(prompts, "fixer.md"),
       // A Critical's fixer is tried first: it may repair another way, and a
       // refusal over a protected path can still be named for an accept.
       PROTECTED_PATHS: finding.severity === "Major" ? protectedPromptList(context) : ""
@@ -33373,173 +34286,10 @@ var isRetryPending = (context) => {
 };
 
 // src/audit/fix-budget.ts
-import path41 from "node:path";
-
-// src/audit/fix-companions.ts
-import path37 from "node:path";
-import { isDeepStrictEqual } from "node:util";
-
-// src/audit/fix-head.ts
-var unread = () => {
-  const reason = "git could not read the tree the fix started from";
-  return new FixAbandoned(`fix budget: ${reason}`, reason);
-};
-var listHead = (context, paths = []) => {
-  const listed = git(
-    context,
-    ...gitZArgs("ls-tree", ["-r", "--name-only", "HEAD", "--", ...paths])
-  );
-  if (listed.exitCode !== 0) throw unread();
-  return splitZStream(listed.stdout);
-};
-var readHead = (context, file2) => {
-  const text = showAt(context, "HEAD", file2);
-  if (text === void 0 && listHead(context, [file2]).includes(file2)) {
-    throw unread();
-  }
-  return text;
-};
-
-// src/audit/fix-companions.ts
-var CHANGELOG = "CHANGELOG.md";
-var MANIFEST = ".gaia/manifest.json";
-var parseManifest = (text) => {
-  try {
-    const parsed = JSON.parse(text);
-    if (!isRecord(parsed) || !isRecord(parsed.files)) return void 0;
-    const { files, ...rest } = parsed;
-    return {
-      files,
-      rest: Object.fromEntries(
-        Object.entries(rest).filter(([key]) => key !== "generated")
-      )
-    };
-  } catch {
-    return void 0;
-  }
-};
-var readTree = (context, file2) => context.effects.readFile(path37.join(context.root, file2)) ?? void 0;
-var isAddedOrDeleted = (context, file2) => readHead(context, file2) === void 0 !== (readTree(context, file2) === void 0);
-var withoutMovedRegionPaths = (rest, isMoved) => Array.isArray(rest.regions) ? {
-  ...rest,
-  regions: rest.regions.map(
-    (region) => isRecord(region) && Array.isArray(region.paths) ? {
-      ...region,
-      paths: region.paths.filter(
-        (file2) => typeof file2 !== "string" || !isMoved(file2)
-      )
-    } : region
-  )
-} : rest;
-var isFileSetAnswer = (context) => {
-  const before = parseManifest(readHead(context, MANIFEST) ?? "");
-  const after = parseManifest(readTree(context, MANIFEST) ?? "");
-  if (before === void 0 || after === void 0) return false;
-  const presence = /* @__PURE__ */ new Map();
-  const presenceOf = (file2) => {
-    const known = presence.get(file2);
-    if (known) return known;
-    const found = {
-      inHead: readHead(context, file2) !== void 0,
-      inTree: readTree(context, file2) !== void 0
-    };
-    presence.set(file2, found);
-    return found;
-  };
-  const isAdded = (file2) => !presenceOf(file2).inHead && presenceOf(file2).inTree;
-  const isDeleted = (file2) => presenceOf(file2).inHead && !presenceOf(file2).inTree;
-  const isMoved = (file2) => presenceOf(file2).inHead !== presenceOf(file2).inTree;
-  return isDeepStrictEqual(
-    withoutMovedRegionPaths(before.rest, isMoved),
-    withoutMovedRegionPaths(after.rest, isMoved)
-  ) && Object.entries(before.files).every(
-    ([file2, answer]) => file2 in after.files ? isDeepStrictEqual(after.files[file2], answer) : isDeleted(file2)
-  ) && Object.keys(after.files).filter((file2) => !(file2 in before.files)).every(isAdded);
-};
-var isCompanion = (context, file2) => file2 === CHANGELOG || file2 === MANIFEST && context.isMaintainerRepo && isFileSetAnswer(context);
-var unreleasedSpan = (text) => {
-  const lines2 = text.split("\n");
-  const start = lines2.findIndex((line) => line.startsWith("## [Unreleased]"));
-  if (start === -1) return void 0;
-  const next = lines2.findIndex(
-    (line, index) => index > start && line.startsWith("## [")
-  );
-  return { first: start + 1, last: next === -1 ? lines2.length : next };
-};
-var HUNK = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/;
-var ENTRY_OPENER = /^\s*(?:[-*+]|#+)\s/;
-var addsEntry = (diff) => diff.split(/^@@ /m).slice(1).some((hunk) => {
-  const lines2 = hunk.split("\n").slice(1);
-  const openers = (sign) => lines2.filter(
-    (line) => line.startsWith(sign) && ENTRY_OPENER.test(line.slice(1))
-  ).length;
-  return openers("+") > openers("-");
-});
-var changelogScopeCheck = (context) => {
-  const untracked = listUntrackedPaths(context);
-  const tracked2 = listTrackedChanges(context);
-  if (untracked === void 0 || tracked2 === void 0) {
-    return new FixAbandoned(
-      "changelog: git could not list what the fix changed",
-      "git could not list what the fix changed, so any CHANGELOG.md edit it made could not be checked"
-    );
-  }
-  if (untracked.includes(CHANGELOG)) {
-    return new FixAbandoned(
-      "changelog: the fix created CHANGELOG.md",
-      "a fix created CHANGELOG.md, which has no Unreleased section to edit"
-    );
-  }
-  if (!tracked2.includes(CHANGELOG)) return void 0;
-  const span = unreleasedSpan(showAt(context, "HEAD", CHANGELOG) ?? "");
-  const diff = git(
-    context,
-    "diff",
-    "-U0",
-    "--no-color",
-    "--no-ext-diff",
-    "HEAD",
-    "--",
-    CHANGELOG
-  );
-  if (diff.exitCode !== 0) {
-    return new FixAbandoned(
-      `changelog: the diff failed: ${diff.stderr.trim().slice(-300)}`,
-      "the fix to CHANGELOG.md could not be checked"
-    );
-  }
-  const hunks = diff.stdout.split("\n").flatMap((line) => {
-    const hunk = HUNK.exec(line);
-    return hunk === null ? [] : [
-      {
-        removed: hunk[2] === void 0 ? 1 : Number(hunk[2]),
-        start: Number(hunk[1])
-      }
-    ];
-  });
-  if (hunks.length === 0 && diff.stdout.trim() !== "") {
-    return new FixAbandoned(
-      "changelog: the diff held no hunk header",
-      "the fix to CHANGELOG.md could not be checked"
-    );
-  }
-  if (addsEntry(diff.stdout)) {
-    return new FixAbandoned(
-      "changelog: an added entry",
-      "a fix added an entry to CHANGELOG.md"
-    );
-  }
-  const isInside = hunks.every(
-    ({ removed, start }) => span !== void 0 && (removed === 0 ? start >= span.first && start <= span.last : start > span.first && start + removed - 1 <= span.last)
-  );
-  return isInside ? void 0 : new FixAbandoned(
-    "changelog: an edit outside ## [Unreleased]",
-    "a fix edited CHANGELOG.md outside its Unreleased section"
-  );
-};
+import path47 from "node:path";
 
 // src/audit/names-file.ts
-import path38 from "node:path";
+import path44 from "node:path";
 var MODULE_EXTENSIONS = [
   ".ts",
   ".tsx",
@@ -33558,17 +34308,17 @@ var hasPath = (text, file2) => new RegExp(
   String.raw`(?<![\w./-])(?:\./)?${escapeRegExp(file2)}(?![\w/-]|\.\w)`
 ).test(text);
 var withoutModuleExtension = (file2) => {
-  const extension = path38.posix.extname(file2);
+  const extension = path44.posix.extname(file2);
   return MODULE_EXTENSIONS.includes(extension) ? file2.slice(0, -extension.length) : file2;
 };
 var resolvesTo = (specifier, importer, target) => {
   const stem = withoutModuleExtension(target);
   const spellings2 = [
     stem,
-    ...path38.posix.basename(stem) === "index" ? [path38.posix.dirname(stem)] : []
+    ...path44.posix.basename(stem) === "index" ? [path44.posix.dirname(stem)] : []
   ];
   if (specifier.startsWith(".")) {
-    const joined = path38.posix.join(path38.posix.dirname(importer), specifier);
+    const joined = path44.posix.join(path44.posix.dirname(importer), specifier);
     return spellings2.includes(
       withoutModuleExtension(joined.replace(/\/$/, ""))
     );
@@ -33584,7 +34334,7 @@ var resolvesTo = (specifier, importer, target) => {
     return root === "" ? !NESTED_PACKAGE.test(importer) : importer.startsWith(root);
   });
 };
-var isModulePath = (file2) => MODULE_EXTENSIONS.includes(path38.posix.extname(file2));
+var isModulePath = (file2) => MODULE_EXTENSIONS.includes(path44.posix.extname(file2));
 var specifiersIn = (text) => [...text.matchAll(QUOTED)].map((match) => match[1] ?? "");
 var importedModules = (text, importer, files) => {
   const specifiers = specifiersIn(text);
@@ -33592,11 +34342,11 @@ var importedModules = (text, importer, files) => {
     (file2) => isModulePath(file2) && specifiers.some((specifier) => resolvesTo(specifier, importer, file2))
   );
 };
-var isSharedName = (file2) => SHARED_STEMS.includes(path38.posix.basename(file2, path38.posix.extname(file2)));
+var isSharedName = (file2) => SHARED_STEMS.includes(path44.posix.basename(file2, path44.posix.extname(file2)));
 var VARIABLE_ROOT = /\$\{?\w+\}?\//g;
 var SHELL_EXTENSIONS = [".bash", ".sh"];
 var namesBase = (text, importer, target) => {
-  const base = path38.posix.basename(target);
+  const base = path44.posix.basename(target);
   const mention = new RegExp(
     String.raw`(?<![\w.-])((?:[\w.$\{\}-]+/)*)${escapeRegExp(base)}(?![\w$-])`,
     "g"
@@ -33609,13 +34359,13 @@ var namesBase = (text, importer, target) => {
       (folder) => !["", ".", ".."].includes(folder) && !folder.includes("$")
     );
     if (folders.length > 0) {
-      return `/${path38.posix.dirname(target)}`.endsWith(`/${folders.join("/")}`);
+      return `/${path44.posix.dirname(target)}`.endsWith(`/${folders.join("/")}`);
     }
-    if (SHELL_EXTENSIONS.includes(path38.posix.extname(target)) && (text[match.index - 1] === "/" || prefix.includes("$"))) {
+    if (SHELL_EXTENSIONS.includes(path44.posix.extname(target)) && (text[match.index - 1] === "/" || prefix.includes("$"))) {
       return true;
     }
     const steps = segments.filter((segment) => !segment.includes("$"));
-    return path38.posix.join(path38.posix.dirname(importer), ...steps, base) === target;
+    return path44.posix.join(path44.posix.dirname(importer), ...steps, base) === target;
   });
 };
 var PATH_LIST = /(?:\.tsv|ignore|-exclude|CODEOWNERS)$/;
@@ -33634,7 +34384,7 @@ var isImportedConstant = (text, { importer, name, value }, readText2) => {
     const declared = names.split(",").map((entry) => entry.trim().split(" as ")).find((entry) => entry.at(-1) === name)?.[0];
     if (declared === void 0) return false;
     const stem = withoutModuleExtension(
-      path38.posix.join(path38.posix.dirname(importer), specifier)
+      path44.posix.join(path44.posix.dirname(importer), specifier)
     );
     for (const extension of MODULE_EXTENSIONS) {
       const module = readText2(`${stem}${extension}`);
@@ -33653,11 +34403,11 @@ var withoutComments = (text, token) => text.replaceAll(
 var isAuditPrompt = (file2) => file2.startsWith(".gaia/audit/prompts/");
 var loadsPrompt = (text, { importer, readText: readText2 }, target) => {
   const isModule = isModulePath(importer);
-  if (!isModule && (PATH_LIST.test(importer) || !SOURCING_EXTENSIONS.includes(path38.posix.extname(importer)))) {
+  if (!isModule && (PATH_LIST.test(importer) || !SOURCING_EXTENSIONS.includes(path44.posix.extname(importer)))) {
     return false;
   }
   const code = withoutComments(text, isModule ? MODULE_TOKEN : SHELL_TOKEN);
-  const stem = path38.posix.basename(target, path38.posix.extname(target));
+  const stem = path44.posix.basename(target, path44.posix.extname(target));
   const quotedPath = new RegExp(String.raw`(["'\`])${escapeRegExp(target)}\1`);
   return quotedPath.test(code) || (isModule ? [...code.matchAll(PROMPT_LOADER)] : []).some(
     ([, quoted2, name]) => quoted2 === stem || name !== void 0 && (isConstant(code, name, stem) || isImportedConstant(code, { importer, name, value: stem }, readText2))
@@ -33676,28 +34426,28 @@ var sourcedPath = (loaded) => {
   } while (rest !== previous);
   return (FIRST_WORD.exec(rest)?.[0] ?? "").replaceAll(/["']/g, "");
 };
-var sourcesLibrary = (text, importer, target) => SOURCING_EXTENSIONS.includes(path38.posix.extname(importer)) && SHELL_EXTENSIONS.includes(path38.posix.extname(target)) && [...text.matchAll(SOURCE_LINE)].some(([, loaded = ""]) => {
+var sourcesLibrary = (text, importer, target) => SOURCING_EXTENSIONS.includes(path44.posix.extname(importer)) && SHELL_EXTENSIONS.includes(path44.posix.extname(target)) && [...text.matchAll(SOURCE_LINE)].some(([, loaded = ""]) => {
   const sourced = sourcedPath(loaded);
-  return sourced === path38.posix.basename(target) || namesBase(sourced, importer, target);
+  return sourced === path44.posix.basename(target) || namesBase(sourced, importer, target);
 });
 var loadsFile = (text, {
   importer,
   readText: readText2 = () => void 0
-}, target) => isAuditPrompt(target) ? loadsPrompt(text, { importer, readText: readText2 }, target) : isModulePath(importer) && IMPORTED_EXTENSIONS.includes(path38.posix.extname(target)) && specifiersIn(withoutComments(text, MODULE_TOKEN)).some(
+}, target) => isAuditPrompt(target) ? loadsPrompt(text, { importer, readText: readText2 }, target) : isModulePath(importer) && IMPORTED_EXTENSIONS.includes(path44.posix.extname(target)) && specifiersIn(withoutComments(text, MODULE_TOKEN)).some(
   (specifier) => resolvesTo(specifier, importer, target)
 ) || sourcesLibrary(text, importer, target);
 var namesFile = (text, importer, target) => {
   if (PATH_LIST.test(importer)) return false;
-  if (isModulePath(target) && path38.posix.extname(importer) === ".md") {
+  if (isModulePath(target) && path44.posix.extname(importer) === ".md") {
     return runsModule(text, target);
   }
   if (hasPath(text.replaceAll(VARIABLE_ROOT, ""), target) || importedModules(text, importer, [target]).length > 0 || loadsFile(text, { importer }, target)) {
     return true;
   }
-  const base = path38.posix.basename(target);
+  const base = path44.posix.basename(target);
   const isModule = isModulePath(target);
   if (isSharedName(target)) {
-    const parent = path38.posix.basename(path38.posix.dirname(target));
+    const parent = path44.posix.basename(path44.posix.dirname(target));
     return !isModule && hasWord(text, `${parent}/${base}`);
   }
   return !isModule && namesBase(text, importer, target);
@@ -33742,7 +34492,7 @@ var isCallerTest = (context, test, { anchors, text }) => (isTestFile(test) || te
 var isFollowThrough = (context, file2, facts) => isWikiFollowThrough(context, file2, facts) || isCallerTest(context, file2, facts);
 
 // src/audit/fix-renames.ts
-import path39 from "node:path";
+import path45 from "node:path";
 var EXPORT_DECLARATION = /\bexport\s+(?:(?:default|declare|abstract|async)\s+)*(?:const|let|var|function\*?|class|type|interface|enum)\s+([\w$]+)/g;
 var EXPORT_LIST = /\bexport\s+(?:type\s+)?\{([^}]*)\}/g;
 var SHELL_FUNCTION = /^[\t ]*(?:function[\t ]+)?([\w:-]+)[\t ]?\(\)/gm;
@@ -33755,7 +34505,7 @@ var isSharedName2 = (text, name) => COMPOUND_NAME.test(name) || [...text.matchAl
 var heldRenames = (context, files, renames) => {
   if (renames.length === 0) return [];
   const texts = files.map((file2) => ({
-    after: context.effects.readFile(path39.join(context.root, file2)) ?? "",
+    after: context.effects.readFile(path45.join(context.root, file2)) ?? "",
     before: readHead(context, file2) ?? ""
   }));
   return renames.filter(
@@ -33766,7 +34516,7 @@ var heldRenames = (context, files, renames) => {
 };
 
 // src/audit/fix-siblings.ts
-import path40 from "node:path";
+import path46 from "node:path";
 var changedByBranch = (context) => {
   const diff = git(
     context,
@@ -33864,7 +34614,7 @@ var sameDefect = (origin, file2) => {
     }
   };
 };
-var spelled = (context, file2) => file2 === "" ? "" : path40.posix.normalize(repoRelative(context, file2));
+var spelled = (context, file2) => file2 === "" ? "" : path46.posix.normalize(repoRelative(context, file2));
 var editedSiblings = (session, targets, changed2) => {
   const { context } = session;
   const own2 = new Set(
@@ -34258,7 +35008,7 @@ var maintainerFixerPrompts = (context) => {
   if (!context.isMaintainerRepo) return "";
   const listed = context.effects.run("ls", [
     "-1",
-    path41.join(context.machineryRoot, ".gaia/audit/prompts")
+    path47.join(context.machineryRoot, ".gaia/audit/prompts")
   ]);
   if (listed.exitCode !== 0) {
     throw new FixAbandoned(
@@ -34433,7 +35183,7 @@ var droppedNote2 = (session) => {
 };
 
 // src/audit/fix-fixer.ts
-import path42 from "node:path";
+import path48 from "node:path";
 var fixerLabel = (round, attempt, isRestart = false) => {
   const pass = attempt === 1 ? [] : attempt === 2 ? ["second pass"] : [`pass ${attempt}`];
   const notes = isRestart ? [...pass, "restart"] : pass;
@@ -34460,7 +35210,7 @@ var callFixer = async (session, prompt, { isRestart = false } = {}) => {
 };
 var restartNote = (session) => {
   const securityPaths = session.securityPaths.join(", ") || "none";
-  const file2 = path42.join(
+  const file2 = path48.join(
     session.context.machineryRoot,
     ".gaia/audit/prompts/fixer-restart.md"
   );
@@ -34493,7 +35243,7 @@ var continueFixer = async (session, name, values) => {
 
 // src/audit/fix-guards.ts
 import { createHash as createHash4 } from "node:crypto";
-import path43 from "node:path";
+import path49 from "node:path";
 
 // src/util/git-status.ts
 var porcelainZPaths = (out) => {
@@ -34682,7 +35432,7 @@ var approvedWordingCheck = (context) => {
     if (holders.length === 0) recordUnchecked(context, line, "no file");
     const lost = holders.filter(
       (file2) => !holds(
-        context.effects.readFile(path43.join(context.root, file2)) ?? "",
+        context.effects.readFile(path49.join(context.root, file2)) ?? "",
         line
       )
     );
@@ -34793,20 +35543,20 @@ var fixTreeChecks = [
 ];
 
 // src/audit/fix-security.ts
-import path49 from "node:path";
+import path55 from "node:path";
 
 // src/audit/fix-security-run.ts
-import path44 from "node:path";
+import path50 from "node:path";
 var SECURITY_TEST_TIMEOUT_SECONDS = 1800;
 var owningPackage = (context, file2) => {
-  let directory = path44.dirname(file2);
+  let directory = path50.dirname(file2);
   while (directory !== "." && directory !== "/") {
     if (context.effects.readFile(
-      path44.join(context.root, directory, "package.json")
+      path50.join(context.root, directory, "package.json")
     ) !== void 0) {
-      return { directory, relative: path44.relative(directory, file2) };
+      return { directory, relative: path50.relative(directory, file2) };
     }
-    directory = path44.dirname(directory);
+    directory = path50.dirname(directory);
   }
   return { directory: ".", relative: file2 };
 };
@@ -34827,10 +35577,10 @@ var runSecurityTest = async (session, file2) => {
 };
 
 // src/audit/fix-security-sibling.ts
-import path46 from "node:path";
+import path52 from "node:path";
 
 // src/audit/route.ts
-import path45 from "node:path";
+import path51 from "node:path";
 var ROUTER_SCRIPT = ".gaia/scripts/audit-light-route.sh";
 var CLASSIFIER_NOT_LIGHT = "full";
 var WEB_APP_PREFIX = "apps/web/";
@@ -34841,7 +35591,7 @@ var specialist = (reason) => ({
 var routeAudit = (context) => {
   const { base, effects, machineryRoot, root } = context;
   const routed = effects.run("bash", [
-    path45.join(machineryRoot, ROUTER_SCRIPT),
+    path51.join(machineryRoot, ROUTER_SCRIPT),
     "--root",
     root,
     "--first-dispatch",
@@ -34917,7 +35667,7 @@ var siblingLine = ({ context }, { behavior, kind, sibling }) => {
   if (kind !== "forgery") return "";
   if (sibling?.title) {
     const file2 = spelled(context, sibling.file);
-    const text = context.effects.readFile(path46.join(context.root, file2)) ?? "";
+    const text = context.effects.readFile(path52.join(context.root, file2)) ?? "";
     if (declaresTest(text, sibling.title) && isRequestTest(file2, text)) {
       return `
 Sibling: ${file2} \u203A ${sibling.title}`;
@@ -34933,7 +35683,7 @@ Sibling: ${file2} \u203A ${sibling.title}`;
 };
 
 // src/audit/fix-verify.ts
-import path47 from "node:path";
+import path53 from "node:path";
 var lostTestKinds = ["assertion-removed", "test-deleted"];
 var lostTestNotes = {
   "assertion-removed": "it removed a test assertion",
@@ -34953,7 +35703,7 @@ var verify = async (session, extraDeclared) => {
     `${JSON.stringify({ ...raw, attempt: session.attempts, round: session.round })}
 `
   );
-  const out = path47.join(session.folder, `verifier-${session.attempts}.json`);
+  const out = path53.join(session.folder, `verifier-${session.attempts}.json`);
   const args = [
     session.verifierScript,
     "check",
@@ -34977,7 +35727,7 @@ var verify = async (session, extraDeclared) => {
     out
   ];
   if (extraDeclared.length > 0) {
-    const extraFile = path47.join(
+    const extraFile = path53.join(
       session.folder,
       `extra-${session.attempts}.paths`
     );
@@ -35039,7 +35789,7 @@ var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
 };
 
 // src/audit/fix-writer.ts
-import path48 from "node:path";
+import path54 from "node:path";
 var callWriter = async (context, { label, prompt, step }, resume = "") => callStep(context, {
   agent: "security-test-writer",
   kind: "security-writer",
@@ -35050,7 +35800,7 @@ var callWriter = async (context, { label, prompt, step }, resume = "") => callSt
   step
 });
 var restartNote2 = (context, report2) => {
-  const file2 = path48.join(
+  const file2 = path54.join(
     context.machineryRoot,
     ".gaia/audit/prompts/security-writer-restart.md"
   );
@@ -35207,7 +35957,7 @@ var runWrittenTest = async (session, test, snapshot) => {
 };
 var writeOne = async (session, behavior, index) => {
   const snapshot = workingTreeId(session, `writer-${index}`);
-  const report2 = path49.join(session.scratch, `security-${index}.json`);
+  const report2 = path55.join(session.scratch, `security-${index}.json`);
   const sibling = siblingLine(session, behavior);
   const step = `security-${session.round}-${index}`;
   const values = {
@@ -35301,7 +36051,7 @@ var repairWriterFile = async (session, file2, gate) => {
         LOG: gate.logFile,
         STEP: gate.failedStep
       }),
-      step: `security-${session.round}-gate-${session.attempts}-${path49.basename(file2)}`
+      step: `security-${session.round}-gate-${session.attempts}-${path55.basename(file2)}`
     }
   );
   const delta = await checkWriterDelta(session, before, written.sibling);
@@ -35309,759 +36059,6 @@ var repairWriterFile = async (session, file2, gate) => {
   restoreFromTree(session, written.snapshot, file2);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file2);
   addTestNote(session, "A security test repair was refused and reverted.");
-};
-
-// src/audit/gate-manifest.ts
-import path55 from "node:path";
-
-// src/release/manifest.ts
-import path54 from "node:path";
-
-// src/wiki/dead-paths.ts
-import { readFileSync as readFileSync8, statSync as statSync5 } from "node:fs";
-import path53 from "node:path";
-
-// src/util/packages.ts
-import { lstatSync, readFileSync as readFileSync7 } from "node:fs";
-import path50 from "node:path";
-
-// src/util/glob-regexp.ts
-var globToBody = (glob) => glob.replaceAll(/[\\.+^$()[\]|]/g, String.raw`\$&`).replaceAll("**/", "").replaceAll("**", "").replaceAll("*", "").replaceAll("?", "").replaceAll(
-  /\{([^{}]+)\}/g,
-  (_match, inner) => `${inner.replaceAll(",", "\x07")}`
-).replaceAll(/[{}]/g, String.raw`\$&`).replaceAll("", "(.*/)?").replaceAll("", ".*").replaceAll("", "[^/]*").replaceAll("", "[^/]").replaceAll("", "(").replaceAll("", ")").replaceAll("\x07", "|");
-var globToRegExp = (glob) => new RegExp(`^${globToBody(glob)}$`);
-var joinGlob = (packagePath, glob) => packagePath === "." ? glob : `${packagePath}/${glob}`;
-
-// src/util/packages.ts
-var REGISTRY_FILE = ".gaia/packages.json";
-var DESCRIPTOR_NAME = "gaia.package.json";
-var NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
-var PATH_PATTERN = /^(\.|[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*)$/;
-var CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/;
-var GLOB_KEYS = [
-  "unitTests",
-  "strictCandidates",
-  "emergentTests",
-  "preCommitSource",
-  "doctorConfigs",
-  "dependencyManifests"
-];
-var cleanString = external_exports.string().min(1).refine((value) => !CONTROL_CHARACTER.test(value));
-var globList = external_exports.array(cleanString);
-var wikiList = external_exports.array(external_exports.string().refine((v) => !CONTROL_CHARACTER.test(v)));
-var registryEntrySchema = external_exports.object({
-  name: external_exports.string().regex(NAME_PATTERN),
-  path: external_exports.string().regex(PATH_PATTERN)
-});
-var isRegistrablePath = (candidate2) => registryEntrySchema.shape.path.safeParse(candidate2).success;
-var registrySchema = external_exports.array(registryEntrySchema);
-var descriptorSchema = (expectedName) => external_exports.object({
-  generatedSettings: external_exports.boolean().optional(),
-  globs: external_exports.object({
-    dependencyManifests: globList,
-    doctorConfigs: globList,
-    emergentTests: globList,
-    preCommitSource: globList,
-    strictCandidates: globList,
-    unitTests: globList
-  }),
-  name: external_exports.literal(expectedName),
-  schemaVersion: external_exports.literal(1),
-  stack: external_exports.literal("web").optional(),
-  wiki: external_exports.object({
-    flowPaths: wikiList,
-    inventoryPaths: wikiList,
-    sourcePaths: wikiList
-  })
-});
-var BUILTIN_REGISTRY = [
-  { name: "web", path: "apps/web" }
-];
-var registryError = (reason) => {
-  const detail = reason === "" ? "" : `: ${reason}`;
-  return {
-    code: "REGISTRY_MALFORMED",
-    message: `gaia-packages: ${REGISTRY_FILE} is malformed${detail}. Next step: fix ${REGISTRY_FILE} so it is a JSON array of {"name","path"} entries, or delete it to use the built-in default.`,
-    ok: false
-  };
-};
-var missingNextStep = (file2, source) => source === "builtin" ? `restore it with git checkout origin/main -- ${file2}, or run /update-gaia` : `restore ${file2} from the GAIA release, or correct the path in ${REGISTRY_FILE}`;
-var fieldNextStep = (file2) => `restore ${file2} from the GAIA release, or correct the field it names`;
-var descriptorError = (file2, status, nextStep) => ({
-  code: "DESCRIPTOR_INVALID",
-  message: `gaia-packages: ${file2} is ${status}. Next step: ${nextStep}.`,
-  ok: false
-});
-var descriptorFileFor = (packagePath) => packagePath === "." ? DESCRIPTOR_NAME : `${packagePath}/${DESCRIPTOR_NAME}`;
-var registryIssueReason = (issue2) => {
-  const [index, field2] = issue2.path;
-  if (index === void 0) {
-    return "not a JSON array";
-  }
-  if (field2 === void 0) {
-    return `entry ${String(index)} is not an object`;
-  }
-  return `entry ${String(index)} ${String(field2)} is invalid`;
-};
-var duplicateReason = (entries) => {
-  const names = /* @__PURE__ */ new Set();
-  const paths = /* @__PURE__ */ new Set();
-  for (const [index, entry] of entries.entries()) {
-    if (names.has(entry.name)) {
-      return `entry ${String(index)} name is a duplicate`;
-    }
-    if (paths.has(entry.path)) {
-      return `entry ${String(index)} path is a duplicate`;
-    }
-    names.add(entry.name);
-    paths.add(entry.path);
-  }
-  return null;
-};
-var SECTION_ORDER = [
-  "schemaVersion",
-  "name",
-  "globs",
-  "wiki",
-  "stack",
-  "generatedSettings"
-];
-var WIKI_KEY_ORDER = ["sourcePaths", "inventoryPaths", "flowPaths"];
-var issueRank = (issue2) => {
-  const [section, key] = issue2.path;
-  const sectionRank = SECTION_ORDER.indexOf(String(section));
-  const keyOrder = section === "wiki" ? WIKI_KEY_ORDER : [...GLOB_KEYS];
-  const keyRank = key === void 0 ? -1 : keyOrder.indexOf(String(key));
-  return (section === void 0 ? -1 : sectionRank) * 100 + keyRank;
-};
-var descriptorIssueReason = (issue2, expectedName) => {
-  const [section, key] = issue2.path;
-  if (section === void 0) {
-    return "not a JSON object";
-  }
-  if (section === "schemaVersion") {
-    return "schemaVersion must be 1";
-  }
-  if (section === "name") {
-    return `name must be "${expectedName}"`;
-  }
-  if (section === "globs") {
-    return key === void 0 ? "globs must be an object" : `globs.${String(key)} must be an array of non-empty strings without control characters`;
-  }
-  if (section === "stack") {
-    return 'stack must be "web"';
-  }
-  if (section === "generatedSettings") {
-    return "generatedSettings must be a boolean";
-  }
-  return key === void 0 ? "wiki must be an object" : `wiki.${String(key)} must be an array of strings without control characters`;
-};
-var readFileState = (file2) => {
-  try {
-    lstatSync(file2);
-  } catch (error62) {
-    return {
-      kind: error62.code === "ENOENT" ? "absent" : "unreadable"
-    };
-  }
-  try {
-    return { kind: "text", text: readFileSync7(file2, "utf8") };
-  } catch {
-    return { kind: "unreadable" };
-  }
-};
-var parseJson3 = (state) => {
-  if (state.kind !== "text") {
-    return null;
-  }
-  try {
-    return { value: JSON.parse(state.text) };
-  } catch {
-    return null;
-  }
-};
-var loadRegistry = (repoRoot) => {
-  const read = readFileState(path50.join(repoRoot, REGISTRY_FILE));
-  if (read.kind === "absent") {
-    return { entries: BUILTIN_REGISTRY, source: "builtin" };
-  }
-  const parsed = parseJson3(read);
-  if (parsed === null) {
-    return registryError("");
-  }
-  const registry2 = registrySchema.safeParse(parsed.value);
-  if (!registry2.success) {
-    const [issue2] = registry2.error.issues;
-    return registryError(
-      issue2 === void 0 ? "not a JSON array" : registryIssueReason(issue2)
-    );
-  }
-  const duplicate = duplicateReason(registry2.data);
-  return duplicate === null ? { entries: registry2.data, source: "registry" } : registryError(duplicate);
-};
-var loadDescriptor = (repoRoot, entry, source) => {
-  const file2 = descriptorFileFor(entry.path);
-  const read = readFileState(path50.join(repoRoot, file2));
-  if (read.kind === "absent") {
-    return descriptorError(file2, "missing", missingNextStep(file2, source));
-  }
-  const parsed = parseJson3(read);
-  if (parsed === null) {
-    return descriptorError(file2, "malformed", fieldNextStep(file2));
-  }
-  const descriptor = descriptorSchema(entry.name).safeParse(parsed.value);
-  if (descriptor.success) {
-    return { ...entry, descriptor: descriptor.data };
-  }
-  const [issue2] = descriptor.error.issues.toSorted(
-    (a, b) => issueRank(a) - issueRank(b)
-  );
-  const reason = issue2 === void 0 ? "not a JSON object" : descriptorIssueReason(issue2, entry.name);
-  return descriptorError(file2, `invalid: ${reason}`, fieldNextStep(file2));
-};
-var loadPackages = (repoRoot) => {
-  const registry2 = loadRegistry(repoRoot);
-  if ("ok" in registry2) {
-    return registry2;
-  }
-  const packages = [];
-  for (const entry of registry2.entries) {
-    const loaded = loadDescriptor(repoRoot, entry, registry2.source);
-    if ("ok" in loaded) {
-      return loaded;
-    }
-    packages.push(loaded);
-  }
-  return { ok: true, packages, source: registry2.source };
-};
-var webMembers = (packages) => packages.filter((entry) => entry.descriptor.stack === "web");
-var wantsGeneratedSettings = (entry) => entry.descriptor.stack === "web" || entry.descriptor.generatedSettings === true;
-var globsFor = (entry, key) => {
-  const globs2 = entry.descriptor.globs[key];
-  return globs2.length === 0 && key === "preCommitSource" ? ["**"] : globs2;
-};
-var repoRegExps = (packages, key) => packages.flatMap(
-  (entry) => globsFor(entry, key).map((glob) => globToRegExp(joinGlob(entry.path, glob)))
-);
-
-// src/wiki/util/markdown-corpus.ts
-import { statSync as statSync4 } from "node:fs";
-import path52 from "node:path";
-
-// src/util/tree-walk.ts
-import { readdirSync } from "node:fs";
-import path51 from "node:path";
-var EVERY_EXTENSION = "every-extension";
-var normalizeEntry = (entry, separator) => entry.split(separator).join("/");
-var collectTreeFiles = (root, extensions) => {
-  const walk2 = (directory) => readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const absolute = path51.join(directory, entry.name);
-    if (entry.isDirectory()) {
-      return walk2(absolute);
-    }
-    return entry.isFile() && (extensions === EVERY_EXTENSION || extensions.has(path51.extname(entry.name).toLowerCase())) ? [normalizeEntry(path51.relative(root, absolute), path51.sep)] : [];
-  });
-  return walk2(root).toSorted((a, b) => a.localeCompare(b));
-};
-
-// src/wiki/util/markdown-corpus.ts
-var WIKI_DIR = "wiki";
-var MARKDOWN_EXTENSIONS = /* @__PURE__ */ new Set([".md"]);
-var WIKI_SCAN_EXEMPT_PREFIXES = ["wiki/meta/"];
-var isWikiScanExempt = (relativePath) => WIKI_SCAN_EXEMPT_PREFIXES.some((prefix) => relativePath.startsWith(prefix));
-var collectWikiMarkdown = (cwd) => {
-  const wikiDir = path52.join(cwd, WIKI_DIR);
-  try {
-    statSync4(wikiDir);
-  } catch {
-    return [];
-  }
-  return collectTreeFiles(wikiDir, MARKDOWN_EXTENSIONS).map(
-    (relativePath) => path52.posix.join(WIKI_DIR, relativePath)
-  );
-};
-
-// src/wiki/dead-paths.ts
-var HELP_TEXT = `Usage: gaia wiki dead-paths [--json]
-
-  Scan wiki/**/*.md for backticked repo-relative paths under .claude/, .gaia/,
-  wiki/ and the registered package paths (apps/web/) that no longer exist on
-  disk, plus any reference to
-  sibling-monorepo paths (studio/, website/) which reach outside the GAIA
-  tarball and never resolve on a single-repo clone. Excludes wiki/meta/**
-  (audit reports that legitimately reference historical paths).
-`;
-var HELP_TOKENS = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var HARNESS_PREFIXES = [".claude/", ".gaia/", "wiki/"];
-var ROOT_PACKAGE_PREFIXES = ["app/", "test/"];
-var trackedPrefixes = (repoRoot) => {
-  const loaded = loadPackages(repoRoot);
-  if (!loaded.ok) {
-    throw new Error(loaded.message);
-  }
-  return [
-    ...HARNESS_PREFIXES,
-    ...loaded.packages.flatMap(
-      (entry) => entry.path === "." ? ROOT_PACKAGE_PREFIXES : [`${entry.path}/`]
-    )
-  ];
-};
-var SIBLING_REPO_PATTERN = /(?:^|\/)(?:studio|website)\//;
-var LOCAL_EXEMPT_PREFIX = "wiki/.state.json";
-var RUNTIME_PREFIXES = [".gaia/local/"];
-var ADOPTER_OWNED_SENTINELS = /* @__PURE__ */ new Set([
-  ".gaia/flow-runners.json",
-  ".gaia/project.json",
-  ".gaia/update-decisions.json",
-  ".gaia/value-sets.json"
-]);
-var MACHINE_LOCAL_PATHS = /* @__PURE__ */ new Set([
-  ".claude/settings.local.json",
-  "apps/web/.env"
-]);
-var SCAFFOLD_ONLY_PATHS = /* @__PURE__ */ new Set([
-  ".claude/skills/gaia-init/SKILL.md"
-]);
-var ABSENT_BY_DESIGN_PATHS = /* @__PURE__ */ new Set([
-  ...SCAFFOLD_ONLY_PATHS,
-  ".claude/gaia-fitness.json"
-]);
-var PATH_TOKEN_PATTERN = /`([^`\n]+)`/g;
-var PLACEHOLDER_PATTERN = /[<>*${}]|N{3,}|X{3,}/;
-var HISTORICAL_BULLET_PATTERN = /^\s*-\s+\*\*(?:Removed|Deleted|Renamed|Migrated|Replaced)\*\*/i;
-var isTrackedPath = (token, prefixes) => {
-  if (PLACEHOLDER_PATTERN.test(token)) return false;
-  if (!token.includes("/")) return false;
-  if (!/\.[a-z0-9]{1,8}$/i.test(token)) return false;
-  if (ADOPTER_OWNED_SENTINELS.has(token)) return false;
-  if (MACHINE_LOCAL_PATHS.has(token)) return false;
-  if (ABSENT_BY_DESIGN_PATHS.has(token)) return false;
-  if (TOOLING_PATHS.has(token)) return false;
-  if (RUNTIME_PREFIXES.some((prefix) => token.startsWith(prefix))) return false;
-  if (SIBLING_REPO_PATTERN.test(token)) return true;
-  return prefixes.some((prefix) => token.startsWith(prefix));
-};
-var shouldSkipFile = (relPath) => isWikiScanExempt(relPath) || relPath.startsWith(LOCAL_EXEMPT_PREFIX);
-var pathExists = (root, candidate2) => {
-  try {
-    statSync5(path53.join(root, candidate2));
-    return true;
-  } catch {
-    return false;
-  }
-};
-var isDeadToken = (cwd, token) => SIBLING_REPO_PATTERN.test(token) || !pathExists(cwd, token);
-var collectFindingsInLine = (ctx, lineNumber, line) => {
-  if (HISTORICAL_BULLET_PATTERN.test(line)) return { dead: [] };
-  const dead = [...line.matchAll(PATH_TOKEN_PATTERN)].flatMap((match) => {
-    const token = match[1];
-    return token !== void 0 && isTrackedPath(token, ctx.prefixes) && isDeadToken(ctx.cwd, token) ? [{ filePath: ctx.filePath, line: lineNumber, path: token }] : [];
-  });
-  return { dead };
-};
-var collectFindingsInFile = (ctx) => {
-  const content = readFileSync8(path53.join(ctx.cwd, ctx.filePath), "utf8");
-  const lines2 = content.split("\n");
-  const perLine = lines2.map(
-    (line, index) => collectFindingsInLine(ctx, index + 1, line)
-  );
-  return {
-    dead: perLine.flatMap((found) => found.dead)
-  };
-};
-var scanWikiPaths = (cwd) => {
-  const prefixes = trackedPrefixes(cwd);
-  const perFile2 = collectWikiMarkdown(cwd).filter((filePath) => !shouldSkipFile(filePath)).map((filePath) => collectFindingsInFile({ cwd, filePath, prefixes }));
-  return {
-    dead: perFile2.flatMap((found) => found.dead)
-  };
-};
-var run2 = (argv, options = {}) => {
-  let json2 = false;
-  for (const token of argv) {
-    if (HELP_TOKENS.has(token)) {
-      process.stdout.write(HELP_TEXT);
-      return EXIT_CODES.OK;
-    }
-    if (token === "--json") {
-      json2 = true;
-    } else {
-      structuredError({
-        code: "invalid_arguments",
-        message: `unknown flag: ${token}`,
-        subcommand: "wiki dead-paths"
-      });
-      return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-    }
-  }
-  try {
-    const cwd = options.cwd ?? process.cwd();
-    const { dead } = scanWikiPaths(cwd);
-    if (json2) {
-      process.stdout.write(`${JSON.stringify({ dead }, null, 2)}
-`);
-      return EXIT_CODES.OK;
-    }
-    const lines2 = dead.map((ref) => `${ref.filePath}:${ref.line}  ${ref.path}`);
-    if (lines2.length === 0) return EXIT_CODES.OK;
-    process.stdout.write(`${lines2.join("\n")}
-`);
-    return EXIT_CODES.OK;
-  } catch (error62) {
-    structuredError({
-      code: "dead_paths_failed",
-      message: error62 instanceof Error ? error62.message : String(error62),
-      subcommand: "wiki dead-paths"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-};
-
-// src/release/manifest-answers.ts
-var REJECTED_PATH_CHARACTERS = [
-  "(",
-  ")",
-  "*",
-  "?",
-  "[",
-  "\\",
-  "]",
-  "^",
-  "{",
-  "|",
-  "}",
-  "$"
-];
-var hasRejectedExcludeMetacharacter = (value) => REJECTED_PATH_CHARACTERS.some((character) => value.includes(character));
-
-// src/update/region-markers.ts
-var REGION_PLACEHOLDER = "<<<gaia:region>>>";
-var scanRegion = (source, startMarker, endMarker) => {
-  if (startMarker.trim() === "" || endMarker.trim() === "") {
-    return { kind: "absent" };
-  }
-  let startLine = null;
-  let endLine = null;
-  let startCount = 0;
-  let endCount = 0;
-  for (const [index, line] of source.split("\n").entries()) {
-    if (line === startMarker) {
-      startCount += 1;
-      startLine ??= index + 1;
-    }
-    if (line === endMarker) {
-      endCount += 1;
-      endLine ??= index + 1;
-    }
-  }
-  if (startCount > 1) {
-    return { kind: "malformed", reason: "duplicate-start" };
-  }
-  if (endCount > 1) {
-    return { kind: "malformed", reason: "duplicate-end" };
-  }
-  if (startLine === null && endLine === null) {
-    return { kind: "absent" };
-  }
-  if (startLine === null || endLine === null) {
-    return { kind: "malformed", reason: "unbalanced" };
-  }
-  if (startLine >= endLine) {
-    return { kind: "malformed", reason: "inverted" };
-  }
-  return { endLine, kind: "region", startLine };
-};
-var maskRegion = (source, startMarker, endMarker) => {
-  const scan = scanRegion(source, startMarker, endMarker);
-  if (scan.kind !== "region") {
-    return { masked: source, scan };
-  }
-  const lines2 = source.split("\n");
-  const before = lines2.slice(0, scan.startLine);
-  const after = lines2.slice(scan.endLine - 1);
-  const masked = [...before, REGION_PLACEHOLDER, ...after].join("\n");
-  return { masked, scan };
-};
-
-// src/release/manifest.ts
-var ADOPTER_OWNED_SENTINELS2 = /* @__PURE__ */ new Set([
-  // The project finding-class vocabulary ships empty and is the adopter's to
-  // fill, so /update-gaia must never merge or overwrite it.
-  ".gaia/finding-classes.json",
-  ".gaia/manifest.json",
-  // The package registry is adopter-owned from first install: an adopter adds
-  // a package by editing it, so /update-gaia must never merge or overwrite it.
-  ".gaia/packages.json",
-  ".gaia/VERSION",
-  // The record of the local build a project was synced from: adopter-owned,
-  // and never present in GAIA's own tree.
-  ".gaia/VERSION-dev",
-  // The project's resolved dependencies and its position in its own history.
-  // A new project starts from the shipped copies; from then on a merge would
-  // put GAIA's dependency graph or GAIA's commit ids into it.
-  "pnpm-lock.yaml",
-  "wiki/.state.json"
-]);
-var SHARED = /* @__PURE__ */ new Set([
-  ".claude/rules/typescript.md",
-  ".claude/settings.json",
-  ".gaia/audit/path-classes.json",
-  ".github/FUNDING.yml",
-  "apps/web/.claude/settings.overlay.json",
-  "apps/web/app/styles/theme.css",
-  "apps/web/CLAUDE.md",
-  "apps/web/components.json",
-  "apps/web/gaia.package.json",
-  "apps/web/package.json",
-  "CLAUDE.md",
-  "package.json",
-  "pnpm-workspace.yaml",
-  "wiki/index.md"
-]);
-var SHARED_PREFIXES = [".github/workflows/"];
-var WIKI_OWNED_PREFIXES = [
-  "wiki/components/",
-  "wiki/concepts/",
-  "wiki/decisions/",
-  "wiki/dependencies/",
-  "wiki/flows/",
-  "wiki/modules/",
-  "wiki/sources/"
-];
-var WIKI_OWNED_EXACT = /* @__PURE__ */ new Set(["wiki/overview.md", "wiki/README.md"]);
-var MANIFEST_CLASSES = ["owned", "shared", "wiki-owned"];
-var parseExcludeLines = (text) => text.split("\n").flatMap((line) => {
-  const trimmed = line.trim();
-  if (trimmed.length === 0 || trimmed.startsWith("#")) return [];
-  return [trimmed];
-});
-var validateExcludeText = (text) => {
-  const offenders = text.split("\n").filter((line) => {
-    const normalized = line.replace(/\r$/, "");
-    const trimmed = normalized.trim();
-    if (trimmed.length === 0 || trimmed.startsWith("#")) return false;
-    return normalized !== trimmed || hasRejectedExcludeMetacharacter(trimmed);
-  });
-  if (offenders.length > 0) {
-    throw new Error(
-      `.gaia/release-exclude entries must be literal paths (no glob/regex metacharacters, no indentation); offending line(s): ${offenders.map((line) => JSON.stringify(line)).join(", ")}`
-    );
-  }
-};
-var compileExcludeRegexStrings = (text) => parseExcludeLines(text).map((line) => `^${escapeRegExp(line)}(/|$)`);
-var parseExcludePatterns = (text) => compileExcludeRegexStrings(text).map((source) => new RegExp(source));
-var GENERATED_PACKAGE_SETTINGS = /^.+\/\.claude\/settings\.json$/;
-var classifyPath = (relativePath) => {
-  if (ADOPTER_OWNED_SENTINELS2.has(relativePath)) return null;
-  if (SCAFFOLD_ONLY_PATHS.has(relativePath)) return null;
-  if (GENERATED_PACKAGE_SETTINGS.test(relativePath)) return null;
-  if (SHARED.has(relativePath)) return "shared";
-  if (SHARED_PREFIXES.some((prefix) => relativePath.startsWith(prefix)))
-    return "shared";
-  if (WIKI_OWNED_EXACT.has(relativePath)) return "wiki-owned";
-  if (WIKI_OWNED_PREFIXES.some((prefix) => relativePath.startsWith(prefix)))
-    return "wiki-owned";
-  return "owned";
-};
-var ManifestClassSchema = external_exports.literal(MANIFEST_CLASSES);
-var RegionRegenerateSchema = external_exports.object({
-  args: external_exports.array(external_exports.string()),
-  interpreter: external_exports.string().min(1),
-  operand: external_exports.string().min(1)
-});
-var RegionDeclarationSchema = external_exports.object({
-  endMarker: external_exports.string().min(1),
-  id: external_exports.string().min(1),
-  // `.min(1)` on the element, matching every sibling field: an empty declared
-  // path resolves to the repository root at every downstream use site, which
-  // turns the regeneration runner's snapshot scope into a recursive walk of
-  // the whole tree.
-  paths: external_exports.array(external_exports.string().min(1)),
-  regenerate: RegionRegenerateSchema,
-  startMarker: external_exports.string().min(1)
-});
-var ManifestSchema = external_exports.object({
-  files: external_exports.record(external_exports.string(), ManifestClassSchema),
-  generated: external_exports.string(),
-  regions: external_exports.array(RegionDeclarationSchema).optional(),
-  version: external_exports.string()
-});
-var resolveExcludePath = (repoRoot) => path54.resolve(repoRoot, ".gaia/release-exclude");
-
-// src/audit/gate-manifest.ts
-var MANIFEST_CLI = ".gaia/cli/gaia-maintainer";
-var CHECK_ARGS = [MANIFEST_CLI, "release", "manifest", "--check", "--json"];
-var CHECK_TIMEOUT_SECONDS = 300;
-var MANIFEST_STEP_NAME = "release-manifest";
-var MERGE_ENTRIES_SCRIPT = [
-  'const fs=require("fs")',
-  'const path=require("path")',
-  "const [cli,...given]=process.argv.slice(1)",
-  'const root=path.resolve(cli,"../../..")',
-  "const paths=given.map((p)=>path.relative(root,path.resolve(root,p)))",
-  `const expected=JSON.parse(require("child_process").execFileSync("node",[cli,"release","manifest","--allow-undecided","--stdout"],{cwd:root,maxBuffer:1e9,timeout:${CHECK_TIMEOUT_SECONDS * 1e3}}))`,
-  'const file=path.join(root,".gaia/manifest.json")',
-  'const manifest=JSON.parse(fs.readFileSync(file,"utf8"))',
-  "const unknown=given.filter((_,i)=>!(paths[i] in expected.files)&&(!(paths[i] in manifest.files)||fs.existsSync(path.join(root,paths[i]))))",
-  'if(unknown.length>0){console.error("not a file the fix adds that the manifest would list, nor a shipped file it deletes: "+unknown.join(" "));process.exit(1)}',
-  "for(const p of paths){if(p in expected.files)manifest.files[p]=expected.files[p];else delete manifest.files[p]}",
-  "const wanted=expected.regions??[]",
-  "const regions=manifest.regions??[]",
-  "for(const e of wanted){if(!regions.some((r)=>r.id===e.id)&&e.paths.some((p)=>paths.includes(p)))regions.push({...e,paths:[]})}",
-  "for(const r of regions){const listed=wanted.find((e)=>e.id===r.id)?.paths??[];r.paths=[...new Set([...r.paths.filter((p)=>!paths.includes(p)),...paths.filter((p)=>listed.includes(p))])].sort((a,b)=>a.localeCompare(b))}",
-  "if(regions.length>0)manifest.regions=regions",
-  "manifest.files=Object.fromEntries(Object.entries(manifest.files).sort(([a],[b])=>a.localeCompare(b)))",
-  String.raw`fs.writeFileSync(file,JSON.stringify(manifest,null,2)+"\n")`
-].join(";");
-var driftReportSchema = external_exports.looseObject({
-  drift: external_exports.array(external_exports.unknown()),
-  extra: external_exports.array(external_exports.unknown()),
-  missing: external_exports.array(external_exports.unknown()),
-  regionDrift: external_exports.array(
-    external_exports.object({
-      contractDrift: external_exports.string().optional(),
-      extra: external_exports.array(external_exports.string()),
-      missing: external_exports.array(external_exports.string()),
-      regionId: external_exports.string()
-    })
-  )
-});
-var driftItems = (result) => {
-  if (result.exitCode === 0) return /* @__PURE__ */ new Set();
-  const report2 = driftReportSchema.safeParse(parseJson(result.stdout));
-  if (!report2.success) return void 0;
-  const { regionDrift, ...rest } = report2.data;
-  return /* @__PURE__ */ new Set([
-    ...Object.entries(rest).flatMap(
-      ([kind, value]) => (Array.isArray(value) ? value : value === void 0 ? [] : [value]).map((entry) => `${kind} ${JSON.stringify(entry)}`)
-    ),
-    ...regionDrift.flatMap(({ contractDrift, extra, missing, regionId }) => [
-      ...missing.map((file2) => `region ${regionId} missing ${file2}`),
-      ...extra.map((file2) => `region ${regionId} extra ${file2}`),
-      ...contractDrift === void 0 ? [] : [`region ${regionId} contract ${contractDrift}`]
-    ])
-  ]);
-};
-var readManifestBaseline = async (context) => driftItems(
-  await runBoundedAsync(context, CHECK_TIMEOUT_SECONDS, [
-    "node",
-    ...CHECK_ARGS
-  ])
-);
-var shellQuote = (value) => {
-  const escaped = value.replaceAll("'", String.raw`'\''`);
-  return `'${escaped}'`;
-};
-var repairNote = (root, indexFile, hasEarlierDrift) => {
-  const cli = shellQuote(path55.join(root, MANIFEST_CLI));
-  const index = shellQuote(indexFile);
-  const command = `GIT_INDEX_FILE=${index} node ${cli} release manifest`;
-  if (hasEarlierDrift) {
-    return [
-      "The manifest drifted, or the check gave no report, when the round opened, so do not regenerate it. Print the manifest the check expects with",
-      `  ${command} --allow-undecided --stdout`,
-      "A hook blocks an edit of .gaia/manifest.json, so copy your own entries into it with this command, naming in place of <path>... each file the fix adds that the manifest would list and each shipped file it deletes, and no other path:",
-      `  GAIA_MANIFEST_WRITE=1 GIT_INDEX_FILE=${index} node -e '${MERGE_ENTRIES_SCRIPT}' ${cli} <path>...`,
-      "Then list .gaia/manifest.json in changed_paths."
-    ].join("\n");
-  }
-  return [
-    "To repair: for a file the fix adds that the manifest would list, run",
-    `  ${command} --ship <path>`,
-    "For a shipped file the fix deletes, run the same command with no --ship: it drops the entry.",
-    "Then list .gaia/manifest.json in changed_paths."
-  ].join("\n");
-};
-var namesAny = (item, files) => files.some(
-  (file2) => item.includes(`"file":${JSON.stringify(file2)}`) || item.endsWith(` ${file2}`)
-);
-var movesNeedingAnswers = (context, moved, excludeFile2) => {
-  const manifest = parseJson(readHead(context, MANIFEST) ?? "");
-  const files = typeof manifest === "object" && manifest !== null && "files" in manifest ? manifest.files : void 0;
-  const excludeText = readHead(context, excludeFile2);
-  if (typeof files !== "object" || files === null || excludeText === void 0) {
-    return [...moved];
-  }
-  let excludePatterns;
-  try {
-    validateExcludeText(excludeText);
-    excludePatterns = parseExcludePatterns(excludeText);
-  } catch {
-    return [...moved];
-  }
-  const wouldShip = (file2) => !excludePatterns.some((pattern2) => pattern2.test(file2)) && classifyPath(file2) !== null;
-  return moved.filter((file2) => file2 in files || wouldShip(file2));
-};
-var needingAnswers = (context, stagePaths) => {
-  const excludeFile2 = path55.relative(
-    context.root,
-    resolveExcludePath(context.root)
-  );
-  const answers2 = movesNeedingAnswers(
-    context,
-    stagePaths.filter((file2) => isAddedOrDeleted(context, file2)),
-    excludeFile2
-  );
-  const tracked2 = listTrackedChanges(context);
-  const changesExclude = tracked2 === void 0 || stagePaths.includes(excludeFile2) && (tracked2.includes(excludeFile2) || isAddedOrDeleted(context, excludeFile2));
-  return changesExclude && !answers2.includes(excludeFile2) ? [...answers2, excludeFile2] : answers2;
-};
-var releaseManifestStep = (session) => {
-  const { context, folder, manifestBaseline } = session;
-  const indexFile = path55.join(folder, "index-gate");
-  const stagePaths = [
-    .../* @__PURE__ */ new Set([...declaredPaths(session), ...trackedChanges(context)])
-  ];
-  const { isStaged, stderr } = stageIndexCopy(context, indexFile, stagePaths);
-  if (!isStaged) {
-    throw new FixAbandoned(
-      `gate: the index copy was not staged: ${stderr.trim().slice(-300)}`,
-      "the release manifest check could not read what the fix would commit"
-    );
-  }
-  return {
-    args: CHECK_ARGS,
-    command: "node",
-    env: { GIT_INDEX_FILE: indexFile },
-    judge: (result) => {
-      const staged = driftItems(result);
-      if (staged === void 0) {
-        if (manifestBaseline !== void 0) {
-          return { isFailing: true, log: "the check printed no drift report\n" };
-        }
-        const unchecked2 = needingAnswers(context, stagePaths);
-        if (unchecked2.length > 0) {
-          throw new FixAbandoned(
-            `gate: the release manifest check gave no report, so these answers cannot be checked: ${unchecked2.join(", ")}`,
-            "the release manifest check gave no report, so the answer for a file the fix adds or deletes, or for its change to the release exclude list, could not be checked"
-          );
-        }
-        return {
-          isFailing: false,
-          log: "the check printed no drift report, as it did when the round opened\n"
-        };
-      }
-      const made = [...staged].filter(
-        (item) => manifestBaseline === void 0 ? namesAny(item, stagePaths) : !manifestBaseline.has(item)
-      );
-      if (made.length === 0) {
-        return {
-          isFailing: false,
-          log: staged.size === 0 ? "" : "every drift reported was there when the round opened or names no file the fix stages\n"
-        };
-      }
-      return {
-        isFailing: true,
-        log: `drift the fix made:
-${made.join("\n")}
-${repairNote(context.root, indexFile, manifestBaseline?.size !== 0)}
-`
-      };
-    },
-    name: MANIFEST_STEP_NAME,
-    timeoutSeconds: CHECK_TIMEOUT_SECONDS
-  };
 };
 
 // src/audit/fix-gate-repairs.ts
