@@ -192,6 +192,11 @@ clean_up_by() {
 
 says() { printf '%s\n' "$OUT" | grep -Fq -- "$1" || { printf 'FAIL: the output lacks "%s": %s\n' "$1" "$OUT"; return 1; }; }
 
+no_removal_claimed() {
+  printf '%s\n' "$OUT" | grep -Fq 'Removed the worktree' && { echo "FAIL: the output claims a removal: $OUT"; return 1; }
+  true
+}
+
 succeeded() { [ "$STATUS" -eq 0 ] || { echo "FAIL: exit $STATUS: $OUT"; return 1; }; }
 
 ref_exists() { git -C "$MAIN" show-ref --verify --quiet "$1"; }
@@ -228,7 +233,7 @@ stops_untouched() {
   before=$(snapshot)
   clean_up "$MAIN" "$@"
   [ "$STATUS" -eq "$wanted_status" ] || { echo "FAIL: exit $STATUS, not $wanted_status: $OUT"; return 1; }
-  says "$reason" || return 1
+  says "$reason" && no_removal_claimed || return 1
   [ "$(snapshot)" = "$before" ] || { printf 'FAIL: the stop changed something.\nbefore:\n%s\nafter:\n%s\n' "$before" "$(snapshot)"; return 1; }
 }
 
@@ -300,9 +305,16 @@ check_feature_branch() { # <dir> <merged|default: the branch the main checkout i
 }
 
 check_worktree() { # <dir> <path|name> <state>
+  local tree_path
   prepare_tree "$1" nolock "$3" || return 1
+  tree_path=$(cd "$TREE" && pwd -P) || return 1
+  if [ "$2" = name ]; then
+    clean_up "$TREE" --check "$TREE"
+    says "Nothing blocks removing the worktree at $tree_path." || return 1
+  fi
   clean_up_by "$2" || return 1
-  succeeded && branch_removed && main_is_pulled
+  succeeded && branch_removed && main_is_pulled || return 1
+  if [ "$2" = name ]; then no_removal_claimed; else says "Removed the worktree at $tree_path."; fi
 }
 
 check_peer_branch_left_alone() { # <dir> <feature|path|name>
@@ -552,7 +564,7 @@ check_stop_on_a_partly_removed_tree() { # <dir>
   [ "$STATUS" -eq 1 ] || { echo "FAIL: exit $STATUS: $OUT"; return 1; }
   [ -e "$TREE/node_modules/pkg.js" ] || { echo "FAIL: nothing was left on disk: $OUT"; return 1; }
   ref_exists "refs/heads/$BRANCH" || { echo "FAIL: the branch was deleted"; return 1; }
-  says "git no longer lists the worktree at $(cd "$TREE" && pwd -P)" && says "delete it by hand"
+  says "git no longer lists the worktree at $(cd "$TREE" && pwd -P)" && says "delete it by hand" && no_removal_claimed
 }
 
 check_feature_stop_when_a_linked_tree_holds_the_default() { # <dir>

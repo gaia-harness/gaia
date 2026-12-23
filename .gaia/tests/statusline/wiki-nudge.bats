@@ -578,9 +578,9 @@ assert_nudge_cleared_without_refresher() {
 
 # A protected-branch landing runs where its branch is checked out. `main` cannot be
 # checked out in two trees, so the main checkout parks on `holding` and a linked
-# worktree takes `main`. Cleanup fast-forwards the worktree's `main`, never the
-# main checkout, so refresh-nudge, which measures the main checkout, keeps the
-# nudge until the main checkout itself catches up.
+# worktree takes `main`. The steps below fast-forward the worktree's `main`, not
+# the main checkout, so refresh-nudge, which measures the main checkout, keeps
+# the nudge until the main checkout itself catches up.
 @test "refresh-nudge after a landing from a linked worktree measures the main checkout, clearing once it catches up" {
   make_repo
   add_drift 20
@@ -596,7 +596,7 @@ assert_nudge_cleared_without_refresher() {
   [ "$status" -eq 0 ]
   run_lifecycle_cleanup "${REPOSITORY_FIXTURE}-wt"
   [ "$(jq -r '.last_evaluated_sha' "${REPOSITORY_FIXTURE}-wt/wiki/.state.json")" = "$landed_sha" ]
-  # The main checkout's own state file was not the one the cleanup advanced.
+  # The main checkout's own state file was not the one those steps advanced.
   [ "$(jq -r '.last_evaluated_sha' "$REPOSITORY_FIXTURE/wiki/.state.json")" != "$landed_sha" ]
 
   run_refresh_nudge "${REPOSITORY_FIXTURE}-wt"

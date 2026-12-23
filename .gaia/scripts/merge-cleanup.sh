@@ -31,8 +31,8 @@
 # skipped.
 #
 # Exit codes:
-#   0   done, or with --check nothing blocks the removal. The last line says
-#       whether the main checkout was pulled.
+#   0   done, and the last line says whether the main checkout was pulled. With
+#       --check, nothing blocks the removal.
 #   1   stopped, with the reason and a `Next step:` line. A failed pull or
 #       install comes after the removal, and the message says so.
 #   2   a usage error, or the pull request, the repository or the worktree
@@ -187,10 +187,16 @@ if branch_exists; then
 fi
 
 if [ -n "$tree" ] && [ -e "$tree" ]; then
-  bash "$SCRIPT_DIRECTORY/worktree-removal-check.sh" --tree "$tree" --pull-request "$pull_request" --merged-head "$merged_head" || exit $?
+  check_status=0
+  check_output="$(bash "$SCRIPT_DIRECTORY/worktree-removal-check.sh" --tree "$tree" --pull-request "$pull_request" --merged-head "$merged_head")" || check_status=$?
+  if [ "$check_status" -ne 0 ]; then
+    [ -z "$check_output" ] || printf '%s\n' "$check_output"
+    exit "$check_status"
+  fi
 fi
 
 if [ "$check_only" = true ]; then
+  printf 'Nothing blocks removing the worktree at %s.\n' "$tree"
   exit 0
 fi
 
@@ -240,6 +246,7 @@ if [ -n "$tree" ]; then
     stop "git could not remove the worktree at $tree. The branch was not deleted." \
       "read git's message above. A lock names the session using the tree: close that session, or once its process has exited run git -C $quoted_main_root worktree unlock $(printf '%q' "$tree"), then run this again."
   fi
+  printf 'Removed the worktree at %s.\n' "$tree"
 fi
 
 if [ "$main_branch" = "$branch" ]; then

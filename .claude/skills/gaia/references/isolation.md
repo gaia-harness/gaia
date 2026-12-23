@@ -75,7 +75,7 @@ git -C <RESOLVED_ROOT> branch -m <the printed name> <branch-name>
 For a run that ends with nothing to publish. Two separate commands:
 
 ```bash
-git -C <RESOLVED_ROOT> status --porcelain
+git -C <RESOLVED_ROOT> status --porcelain --untracked-files=normal
 ```
 
 ```bash

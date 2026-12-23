@@ -164,12 +164,12 @@ When the record fails, say that the review is complete but was not recorded, wit
 
 ## Publish
 
-When no rule, enforcement edit, decline or suppression was written, say so and end the run. When `git status --porcelain` is empty, release the isolation by isolation.md `## Releasing an isolation that holds nothing`, say that nothing landed, and end the run. When a merge, cherry-pick or bisect is in progress, commit nothing, name the branch and its path, and end the run.
+When no rule, enforcement edit, decline or suppression was written, say so and end the run. When `git status --porcelain --untracked-files=normal` is empty, release the isolation by isolation.md `## Releasing an isolation that holds nothing`, say that nothing landed, and end the run. When a merge, cherry-pick or bisect is in progress, commit nothing, name the branch and its path, and end the run.
 
 When any `git` or `gh` command below fails, print its error and end the run. Do not retry, amend or force-push.
 
 1. **Remove lapsed declines**: `git rm --quiet -- <path>` for each path `.gaia/cli/gaia codify-ledger lapsed` prints.
-2. **Commit everything and push**, with the message in a file: `chore(codify): <what was approved and declined>`.
+2. **Commit every file this run wrote or removed, and no other, and push**, with the message in a file: `chore(codify): <what was approved and declined>`.
 3. **Open the pull request**: `gh pr create --draft --title "<the commit subject>" --body-file <file>`.
 4. **Audit it.** Read `wiki/concepts/PR Merge Workflow.md` and run its `## Run the audit`. A pull request that only changes `.gaia/codify-declines/` is out of audit scope: it skips the checks before the first audit too. Give it its review now instead, by `.claude/skills/gaia/references/pr-review.md`. When that review stops, say why and end the run with the pull request open.
 5. **Wait for the required checks** with `gh pr checks <N> --required --watch`. When one fails, read its log, say which and why, and end the run with the pull request open. When `gh` says no checks are reported, or none are required, go on. When they are only slow, go on.

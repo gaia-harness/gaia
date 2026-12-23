@@ -55,9 +55,9 @@ When you have to stop before the last commit is done, go to `## Stopping early`.
 `CLAIMED` holds every page you decided to edit or create.
 
 ```bash
-git status --porcelain -- wiki/ ':(exclude)wiki/.state.json' ':(exclude)wiki/meta/'
+git status --porcelain --untracked-files=normal -- wiki/ ':(exclude)wiki/.state.json' ':(exclude)wiki/meta/'
 for page in "${CLAIMED[@]}"; do
-  [ -z "$(git status --porcelain -- "$page")" ] && echo "MISSING: $page"
+  [ -z "$(git status --porcelain --untracked-files=normal -- "$page")" ] && echo "MISSING: $page"
 done
 ```
 
