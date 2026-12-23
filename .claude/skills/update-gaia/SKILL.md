@@ -323,7 +323,7 @@ Run the provisioning wait again. Then show the summary, from `<run dir>/report.j
 Show the change, untracked files included:
 
 ```bash
-git -C <acting tree> diff --stat
+git -C <acting tree> diff HEAD --stat
 ```
 
 ```bash
@@ -331,7 +331,7 @@ git -C <acting tree> status --short
 ```
 
 ```bash
-git -C <acting tree> diff
+git -C <acting tree> diff HEAD
 ```
 
 Then ask once with `AskUserQuestion`:

@@ -267,7 +267,7 @@ npm view create-gaia@<NEW_VERSION> version    # registry CDN may lag a minute
 
 ### 13. Lockstep website
 
-The marketing site (`../website` relative to this repo) carries the released version in its structured data and a public changelog entry for it, and may also show it in a `GAIA_VERSION` constant and a homepage announcement. Update each one it has before considering the release complete.
+The marketing site (`../website` relative to this repo) carries the released version in its structured data and a public changelog entry for it. Update both before considering the release complete.
 
 ```bash
 WEB="$(git rev-parse --show-toplevel)/../website"
@@ -275,20 +275,15 @@ WEB="$(git rev-parse --show-toplevel)/../website"
 WEB="$(git -C "$WEB" rev-parse --show-toplevel)"   # canonical absolute path
 echo "website resolved to: $WEB"                   # ← note this literal path; inline it (NOT $WEB) into the commit and push below
 [ -z "$(git -C "$WEB" status --porcelain --untracked-files=no)" ] || { echo "the website checkout at $WEB has uncommitted changes, lockstep cannot complete here"; exit 1; }
-git -C "$WEB" fetch origin --quiet && git -C "$WEB" checkout main --quiet && git -C "$WEB" pull --ff-only origin main --quiet
+git -C "$WEB" fetch origin --quiet && git -C "$WEB" checkout main --quiet && git -C "$WEB" pull --ff-only origin main --quiet || exit 1
+[ "$(git -C "$WEB" rev-list --count origin/main..main)" = "0" ] || { echo "main in the website checkout at $WEB has unpushed commits, lockstep cannot complete here"; exit 1; }
 ```
 
 On a non-zero exit, STOP and report the reason.
 
-**Version constant**, set every `GAIA_VERSION` that `git -C /abs/path/to/website grep -n 'GAIA_VERSION =' -- src` finds to `'<NEW_VERSION>'`. No match means the site has none: go on.
-
 **Structured data (JSON-LD)**, the `SoftwareApplication` schema in the site's root `index.html` carries a `softwareVersion` field. Always set it to `<NEW_VERSION>` (the latest released version; no `v` prefix, matching the existing string form):
 
 - `$WEB/index.html` → `"softwareVersion": "<NEW_VERSION>",`
-
-**Homepage hero pill**, on a minor or major release only (`<NEW_VERSION>` is `X.Y.0`), update the announcement to the new `<major.minor>`; a patch release leaves it alone. Find it by its text, not a line number; when the page has no such text, there is nothing to update:
-
-- `$WEB/src/pages/home/sections/Hero.tsx` → `GAIA <major.minor> is out.`
 
 **Public changelog page (release notes).** The `release-notes` skill owns the human-readable "what's new" entry on the site's changelog page. Generate it for the version just cut:
 
@@ -296,12 +291,12 @@ On a non-zero exit, STOP and report the reason.
 - The report is a human gate. The skill has already asked the maintainer every **Needs a human ruling** item and applied the answers: do not ask those again. Show the maintainer the **Dropped** and **Consolidated** lists, then ask with `AskUserQuestion` (header `Notes`) `Accept the notes (Recommended)` or `Adjust`.
 - The skill only reads `CHANGELOG.md`; never edit the changelog here.
 
-Stage the generated `<NEW_VERSION>.ts` alongside the version edits (and the hero pill when you updated it) so they all land in one website commit.
+Stage the generated `<NEW_VERSION>.ts` alongside the version edit so they land in one website commit.
 
 Commit and push directly to `main` in the website repo (no branch protection on `website`). Both follow Step 12's sibling-repo commit and push protocol.
 
 ```bash
-git -C /abs/path/to/website add index.html src/pages/changelog/releases/<NEW_VERSION>.ts <each other file edited above> && git -C /abs/path/to/website commit -m "chore: lockstep GAIA v<NEW_VERSION>"
+git -C /abs/path/to/website add index.html src/pages/changelog/releases/<NEW_VERSION>.ts && git -C /abs/path/to/website commit -m "chore: lockstep GAIA v<NEW_VERSION>"
 ```
 
 Push, per the commit and push protocol:
@@ -329,7 +324,8 @@ DOCS="$(git rev-parse --show-toplevel)/../docs"
 DOCS="$(git -C "$DOCS" rev-parse --show-toplevel)"   # canonical absolute path
 echo "docs resolved to: $DOCS"                       # ← note this literal path; inline it (NOT $DOCS) into the commit and push below
 [ -z "$(git -C "$DOCS" status --porcelain --untracked-files=no)" ] || { echo "the docs checkout at $DOCS has uncommitted changes, lockstep cannot complete here"; exit 1; }
-git -C "$DOCS" fetch origin --quiet && git -C "$DOCS" checkout main --quiet && git -C "$DOCS" pull --ff-only origin main --quiet
+git -C "$DOCS" fetch origin --quiet && git -C "$DOCS" checkout main --quiet && git -C "$DOCS" pull --ff-only origin main --quiet || exit 1
+[ "$(git -C "$DOCS" rev-list --count origin/main..main)" = "0" ] || { echo "main in the docs checkout at $DOCS has unpushed commits, lockstep cannot complete here"; exit 1; }
 ```
 
 On a non-zero exit, STOP and report the reason.
