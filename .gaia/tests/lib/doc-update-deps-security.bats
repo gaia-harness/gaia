@@ -115,6 +115,7 @@ check_report_only_reading() {
 
 ADVISORY_CAPTURE='bash .gaia/scripts/override-audit-advisory-ids.sh'
 BASELINE_UNANSWERED='remove no key, change nothing, and note the audit as **Not run (pnpm audit unavailable: <reason>)**'
+TRUNCATED_RETAINS='Any `truncated` line, whichever package it names: restore the key as **retained (paths truncated: they could not be compared in full)**, even with nothing new.'
 PER_KEY_UNANSWERED='This key and every key not yet tested are **retained (pnpm audit unavailable: <reason>)**'
 
 check_override_audit_fails_closed() {
@@ -134,6 +135,11 @@ check_override_audit_fails_closed() {
     echo "an unanswered per-key audit no longer retains the untested keys" >&2
     return 1
   }
+}
+
+# bats test_tags=protected
+@test "the override audit keeps a key when any finding is truncated" {
+  grep -qF -- "$TRUNCATED_RETAINS" "$OVERRIDE_AUDIT"
 }
 
 @test "the override audit fails closed when pnpm audit does not answer" {

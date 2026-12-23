@@ -68,6 +68,9 @@ capture() {
   [ "$added" = "$(printf 'GHSA-a\t10.2.6\tb>minimatch')" ] || { echo "added: '$added'"; return 1; }
 }
 
+# The override audit keeps a key when the capture taken without it holds any
+# `truncated` line, whichever package the line names, so the marker carries no
+# condition on the key.
 # bats test_tags=protected
 @test "a finding with 100 paths is marked truncated even when nothing is new, and one with 99 is not" {
   local count paths i
@@ -84,6 +87,16 @@ capture() {
       [ -z "$marked" ] || { echo "99: marked '$marked'"; return 1; }
     fi
   done
+}
+
+# bats test_tags=protected
+@test "a truncated finding on a package other than the floored one is still marked" {
+  local json
+  json="$(jq -cn '{advisories: {
+    "1": {github_advisory_id: "GHSA-a", module_name: "foo", findings: [{version: "1.0.0", paths: ["a>foo"]}]},
+    "2": {github_advisory_id: "GHSA-b", module_name: "bar", findings: [{version: "2.0.0", paths: [range(100) | "p\(.)>bar"]}]}}}')"
+  capture "$json" "${OUT}.now"
+  [ "$(grep '^truncated' "${OUT}.now")" = "$(printf 'truncated\tbar\tGHSA-b\t2.0.0')" ] || { echo "marked: '$(grep '^truncated' "${OUT}.now")'"; return 1; }
 }
 
 # bats test_tags=protected
