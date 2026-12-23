@@ -27,7 +27,11 @@ const MODULE_SPECIFIER = /['"]([^'"\n]+)['"]/;
 const SOURCE_LINE =
   /^\s*(?:source|\.|load)\s[^&;`|]+(?:\|\|\s*(?:exit|return)(?:\s+\d+)?\s*)?$/;
 
-const SCRIPT_COMMENT = /^\s*(?:\/\/|\/\*|\*(?:[\s/]|$))/;
+// Prefixes on a script line's compared text, so that commenting code out, or
+// back in, changes the line: a line that is all comment, and one that starts
+// inside a comment and also holds code.
+const COMMENT_MARK = '\u0000';
+const PARTIAL_COMMENT_MARK = '\u0001';
 const HASH_COMMENT = /^\s*#/;
 
 const isScript = (file: string): boolean => SCRIPT_FILE.test(file);
@@ -78,8 +82,9 @@ const nextToken = (
     : {end: pattern.lastIndex, index, token};
 };
 
-/** Where the outermost template literals of a script's `text` stand. */
-const templateSpans = (text: string): Span[] => {
+/** Where the comments and the outermost template literals of a script's `text` stand. */
+const scanSpans = (text: string): {comments: Span[]; templates: Span[]} => {
+  const comments: Span[] = [];
   const spans: Span[] = [];
   // True for a template literal, false for a brace in code.
   const open: boolean[] = [];
@@ -100,6 +105,8 @@ const templateSpans = (text: string): Span[] => {
       open.push(false);
     } else if (token === '}') {
       open.pop();
+    } else if (token.startsWith('//') || token.startsWith('/*')) {
+      comments.push([index, end]);
     }
 
     next = nextToken(text, end, open.at(-1) === true);
@@ -107,21 +114,40 @@ const templateSpans = (text: string): Span[] => {
 
   if (open.includes(true)) spans.push([start, text.length]);
 
-  return spans;
+  return {comments, templates: spans};
 };
 
 const isInside = (spans: readonly Span[], offset: number): boolean =>
   spans.some(([start, end]) => offset > start && offset < end);
 
-// A statement inside a template literal is fixture text, so it stays.
+const blankSpans = (text: string, spans: readonly Span[]): string =>
+  spans.reduceRight(
+    (rest, [start, end]) =>
+      rest.slice(0, start) +
+      rest.slice(start, end).replaceAll(/[^\n]/g, ' ') +
+      rest.slice(end),
+    text
+  );
+
+// A statement inside a template literal is fixture text, and one inside a
+// comment or opening a comment that runs past it is compared as written.
 const withoutWiring = (file: string, text: string): string =>
   isScript(file) ?
     [IMPORT_STATEMENT, EXPORT_FROM, EXPORT_LIST].reduce((rest, pattern) => {
-      const spans = templateSpans(rest);
+      const {comments, templates} = scanSpans(rest);
 
-      return rest.replaceAll(pattern, (statement: string, offset: number) =>
-        isInside(spans, offset) ? statement : ''
-      );
+      return rest.replaceAll(pattern, (statement: string, offset: number) => {
+        const statementEnd = offset + statement.length;
+        const isKept =
+          isInside(templates, offset) ||
+          isInside(comments, offset) ||
+          comments.some(
+            ([start, end]) =>
+              start >= offset && start < statementEnd && end > statementEnd
+          );
+
+        return isKept ? statement : '';
+      });
     }, text)
   : text;
 
@@ -129,38 +155,50 @@ const withoutWiring = (file: string, text: string): string =>
 const modulesOf = (file: string, text = ''): string[] => {
   if (!isScript(file)) return [];
 
-  const spans = templateSpans(text);
+  const {comments, templates} = scanSpans(text);
 
   return [IMPORT_STATEMENT, EXPORT_FROM]
     .flatMap((pattern) => [...text.matchAll(pattern)])
-    .filter(({index}) => !isInside(spans, index))
+    .filter(
+      ({index}) => !isInside(templates, index) && !isInside(comments, index)
+    )
     .flatMap(([statement]) => MODULE_SPECIFIER.exec(statement)?.[1] ?? []);
 };
 
 // A moved declaration may gain `export`, so the word is left out of the line.
 const codeLines = (file: string, text = ''): string[] => {
   const rest = withoutWiring(file, text);
-  const spans = isScript(file) ? templateSpans(rest) : [];
+  const lines = rest.split('\n');
+
+  if (!isScript(file)) return lines.filter((line) => line.trim() !== '');
+
+  const {comments, templates} = scanSpans(rest);
+  const code = blankSpans(rest, comments).split('\n');
   let offset = 0;
 
-  return rest
-    .split('\n')
-    .map((line) => {
-      const start = offset;
-      offset += line.length + 1;
+  return lines.flatMap((line, row) => {
+    const start = offset;
+    offset += line.length + 1;
 
-      return isScript(file) && !isInside(spans, start) ?
-          line.replace(/^export /, '')
-        : line;
-    })
-    .filter((line) => line.trim() !== '');
+    if (line.trim() === '') return [];
+    if (code[row]?.trim() === '') return [`${COMMENT_MARK}${line}`];
+    if (isInside(comments, start)) return [`${PARTIAL_COMMENT_MARK}${line}`];
+
+    return [isInside(templates, start) ? line : line.replace(/^export /, '')];
+  });
 };
+
+// A compared line as the file spells it, less any `export`.
+const shownLine = (line: string): string =>
+  line.startsWith(COMMENT_MARK) || line.startsWith(PARTIAL_COMMENT_MARK) ?
+    line.slice(1)
+  : line;
 
 const moduleStem = (file: string): string => file.replace(SCRIPT_FILE, '');
 
 const isAddable = (file: string, line: string): boolean =>
   isScript(file) ?
-    SCRIPT_COMMENT.test(line)
+    line.startsWith(COMMENT_MARK)
   : HASH_COMMENT.test(line) || SOURCE_LINE.test(line);
 
 /**
@@ -170,6 +208,8 @@ const isAddable = (file: string, line: string): boolean =>
  * re-exported from is still named by it or a new file made from it; a statement
  * inside a template literal counts as a line; and every other line added
  * is an import, an export list, a re-export, a source line or a comment. A
+ * script line commented out, or back in, is a changed line, and a comment that
+ * shares its line with code is not a comment line. A
  * declaration may gain or lose `export`. A dropped export or imported name is
  * not checked here: the typecheck catches it in TypeScript, and nothing does in
  * a plain JavaScript file.
@@ -205,7 +245,9 @@ export const splitProblem = (
   const received = createdLines.flatMap(({after}) => after);
   const [unmoved] = linesLeft(lost, received);
 
-  if (unmoved !== undefined) return `a line was lost or changed: ${unmoved}`;
+  if (unmoved !== undefined) {
+    return `a line was lost or changed: ${shownLine(unmoved)}`;
+  }
 
   // Per file: another split file's imports keep nothing here, its new file's
   // included. A new file speaks for a shrunk one that imports it, or whose
@@ -245,7 +287,9 @@ export const splitProblem = (
       (line) => !isAddable(file, line)
     );
 
-    if (added !== undefined) return `${file} gained a line: ${added}`;
+    if (added !== undefined) {
+      return `${file} gained a line: ${shownLine(added)}`;
+    }
 
     moved = linesLeft(moved, after);
   }
@@ -255,7 +299,9 @@ export const splitProblem = (
       (line) => !isAddable(file, line)
     );
 
-    if (added !== undefined) return `${file} gained a line: ${added}`;
+    if (added !== undefined) {
+      return `${file} gained a line: ${shownLine(added)}`;
+    }
   }
 
   return undefined;

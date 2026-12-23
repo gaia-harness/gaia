@@ -59,7 +59,7 @@ export const overLimitFiles = (
 // The machinery comes from the merge base, and a branch cut before the split
 // prompt shipped has none: its split request carries this shorter built-in one.
 const BUILT_IN_SPLIT_NOTE =
-  ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it, move whole functions, constants or types there unchanged, add only imports, re-exports, source lines and comments, and leave both at 400 lines or fewer. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make the new file of a protected file protected too, and add it to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
+  ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, add only imports, re-exports, source lines and comments, and leave each new file at 400 lines or fewer; the file you split may stop at 400 lines or, when it existed at the merge base, at 25% over its size there, whichever is larger. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
 
 const splitNote = ({effects, machineryRoot}: FlowContext): string => {
   const prompt = path.join(

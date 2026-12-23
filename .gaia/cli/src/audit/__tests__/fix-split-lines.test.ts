@@ -162,6 +162,18 @@ describe('splitProblem', () => {
       problem: `${BIG} gained a line: void total();`,
     },
     {
+      after: `${AFTER}/* x */ process.exit(1);\n`,
+      moved: MOVED,
+      name: 'code added behind a block comment',
+      problem: `${BIG} gained a line: /* x */ process.exit(1);`,
+    },
+    {
+      after: `${AFTER.replace('export const total', '/*\nexport const total')}*/\n`,
+      moved: MOVED,
+      name: 'kept code commented out',
+      problem: 'a line was lost or changed: const total',
+    },
+    {
       after: AFTER.replace("import {first} from './numbers.js';\n", ''),
       moved: MOVED.replace('./numbers.js', './other-numbers.js'),
       name: 'an import dropped',

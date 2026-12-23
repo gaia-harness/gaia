@@ -35671,7 +35671,8 @@ var EXPORT_FROM = /^export\s[^'"=;()]*\sfrom\s+['"][^'"\n]+['"];?[\t ]*$/gm;
 var EXPORT_LIST2 = /^export\s+(?:type\s+)?\{[^}]*\};?[\t ]*$/gm;
 var MODULE_SPECIFIER = /['"]([^'"\n]+)['"]/;
 var SOURCE_LINE2 = /^\s*(?:source|\.|load)\s[^&;`|]+(?:\|\|\s*(?:exit|return)(?:\s+\d+)?\s*)?$/;
-var SCRIPT_COMMENT = /^\s*(?:\/\/|\/\*|\*(?:[\s/]|$))/;
+var COMMENT_MARK = "\0";
+var PARTIAL_COMMENT_MARK = "";
 var HASH_COMMENT = /^\s*#/;
 var isScript = (file2) => SCRIPT_FILE.test(file2);
 var CODE_TOKEN = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:\\.|[^'\\\n])*'?|"(?:\\.|[^"\\\n])*"?|\/(?:\\.|\[(?:\\.|[^\\\]\n])*\]|[^\n/[\\])+\/|[{}`]/g;
@@ -35692,7 +35693,8 @@ var nextToken = (text, position, isTemplate) => {
   const isRegexShaped = token.startsWith("/") && !token.startsWith("//") && token[1] !== "*";
   return isRegexShaped && isDivision(text, index) ? { end: index + 1, index, token: "/" } : { end: pattern2.lastIndex, index, token };
 };
-var templateSpans = (text) => {
+var scanSpans = (text) => {
+  const comments = [];
   const spans = [];
   const open2 = [];
   let start = 0;
@@ -35709,37 +35711,55 @@ var templateSpans = (text) => {
       open2.push(false);
     } else if (token === "}") {
       open2.pop();
+    } else if (token.startsWith("//") || token.startsWith("/*")) {
+      comments.push([index, end]);
     }
     next = nextToken(text, end, open2.at(-1) === true);
   }
   if (open2.includes(true)) spans.push([start, text.length]);
-  return spans;
+  return { comments, templates: spans };
 };
 var isInside = (spans, offset) => spans.some(([start, end]) => offset > start && offset < end);
+var blankSpans = (text, spans) => spans.reduceRight(
+  (rest, [start, end]) => rest.slice(0, start) + rest.slice(start, end).replaceAll(/[^\n]/g, " ") + rest.slice(end),
+  text
+);
 var withoutWiring = (file2, text) => isScript(file2) ? [IMPORT_STATEMENT, EXPORT_FROM, EXPORT_LIST2].reduce((rest, pattern2) => {
-  const spans = templateSpans(rest);
-  return rest.replaceAll(
-    pattern2,
-    (statement, offset) => isInside(spans, offset) ? statement : ""
-  );
+  const { comments, templates } = scanSpans(rest);
+  return rest.replaceAll(pattern2, (statement, offset) => {
+    const statementEnd = offset + statement.length;
+    const isKept = isInside(templates, offset) || isInside(comments, offset) || comments.some(
+      ([start, end]) => start >= offset && start < statementEnd && end > statementEnd
+    );
+    return isKept ? statement : "";
+  });
 }, text) : text;
 var modulesOf = (file2, text = "") => {
   if (!isScript(file2)) return [];
-  const spans = templateSpans(text);
-  return [IMPORT_STATEMENT, EXPORT_FROM].flatMap((pattern2) => [...text.matchAll(pattern2)]).filter(({ index }) => !isInside(spans, index)).flatMap(([statement]) => MODULE_SPECIFIER.exec(statement)?.[1] ?? []);
+  const { comments, templates } = scanSpans(text);
+  return [IMPORT_STATEMENT, EXPORT_FROM].flatMap((pattern2) => [...text.matchAll(pattern2)]).filter(
+    ({ index }) => !isInside(templates, index) && !isInside(comments, index)
+  ).flatMap(([statement]) => MODULE_SPECIFIER.exec(statement)?.[1] ?? []);
 };
 var codeLines2 = (file2, text = "") => {
   const rest = withoutWiring(file2, text);
-  const spans = isScript(file2) ? templateSpans(rest) : [];
+  const lines2 = rest.split("\n");
+  if (!isScript(file2)) return lines2.filter((line) => line.trim() !== "");
+  const { comments, templates } = scanSpans(rest);
+  const code = blankSpans(rest, comments).split("\n");
   let offset = 0;
-  return rest.split("\n").map((line) => {
+  return lines2.flatMap((line, row) => {
     const start = offset;
     offset += line.length + 1;
-    return isScript(file2) && !isInside(spans, start) ? line.replace(/^export /, "") : line;
-  }).filter((line) => line.trim() !== "");
+    if (line.trim() === "") return [];
+    if (code[row]?.trim() === "") return [`${COMMENT_MARK}${line}`];
+    if (isInside(comments, start)) return [`${PARTIAL_COMMENT_MARK}${line}`];
+    return [isInside(templates, start) ? line : line.replace(/^export /, "")];
+  });
 };
+var shownLine = (line) => line.startsWith(COMMENT_MARK) || line.startsWith(PARTIAL_COMMENT_MARK) ? line.slice(1) : line;
 var moduleStem = (file2) => file2.replace(SCRIPT_FILE, "");
-var isAddable = (file2, line) => isScript(file2) ? SCRIPT_COMMENT.test(line) : HASH_COMMENT.test(line) || SOURCE_LINE2.test(line);
+var isAddable = (file2, line) => isScript(file2) ? line.startsWith(COMMENT_MARK) : HASH_COMMENT.test(line) || SOURCE_LINE2.test(line);
 var splitProblem = (changes, overLimit) => {
   const created = changes.filter(({ before }) => before === void 0);
   const shrunk = changes.filter(({ before }) => before !== void 0);
@@ -35764,7 +35784,9 @@ var splitProblem = (changes, overLimit) => {
   );
   const received = createdLines.flatMap(({ after }) => after);
   const [unmoved] = linesLeft(lost, received);
-  if (unmoved !== void 0) return `a line was lost or changed: ${unmoved}`;
+  if (unmoved !== void 0) {
+    return `a line was lost or changed: ${shownLine(unmoved)}`;
+  }
   const [dropped] = shrunk.flatMap(({ after, before, file: file2 }) => {
     const own2 = modulesOf(file2, after);
     const imported = new Set(
@@ -35792,14 +35814,18 @@ var splitProblem = (changes, overLimit) => {
     const added = linesLeft(after, moved).find(
       (line) => !isAddable(file2, line)
     );
-    if (added !== void 0) return `${file2} gained a line: ${added}`;
+    if (added !== void 0) {
+      return `${file2} gained a line: ${shownLine(added)}`;
+    }
     moved = linesLeft(moved, after);
   }
   for (const { after, before, file: file2 } of shrunkLines) {
     const added = linesLeft(after, before).find(
       (line) => !isAddable(file2, line)
     );
-    if (added !== void 0) return `${file2} gained a line: ${added}`;
+    if (added !== void 0) {
+      return `${file2} gained a line: ${shownLine(added)}`;
+    }
   }
   return void 0;
 };
@@ -35819,7 +35845,7 @@ var overLimitFiles = (failedStep, log) => {
   const end = block3.findIndex((line) => !line.startsWith("  "));
   return block3.slice(0, end === -1 ? block3.length : end).flatMap((line) => OFFENDING_FILE.exec(line)?.[1] ?? []);
 };
-var BUILT_IN_SPLIT_NOTE = ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it, move whole functions, constants or types there unchanged, add only imports, re-exports, source lines and comments, and leave both at 400 lines or fewer. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make the new file of a protected file protected too, and add it to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
+var BUILT_IN_SPLIT_NOTE = ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, add only imports, re-exports, source lines and comments, and leave each new file at 400 lines or fewer; the file you split may stop at 400 lines or, when it existed at the merge base, at 25% over its size there, whichever is larger. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
 var splitNote = ({ effects, machineryRoot }) => {
   const prompt = path50.join(
     machineryRoot,
