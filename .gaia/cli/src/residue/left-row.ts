@@ -92,16 +92,14 @@ const DRIVER_PROSE_QUOTE = new RegExp(
 // A double quote opens a quoted span only when no letter or digit precedes it
 // and text follows it, and closes one only the other way round, or between two
 // spaces. So an inch mark (`5"`), a bare mark or a bracketed one (`("). `) opens
-// none. A span of a few punctuation marks or spaces (`". "`) needs no text. A
-// quote after a digit may be an inch mark, so it closes no span that crosses a
-// sentence end.
+// none. A span of a few punctuation marks or spaces (`". "`) needs no text.
 const QUOTED_SPAN =
   /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
 
 // The first sentence of `problem`, kept whole across a double-quoted span unless
-// the span holds a sentence end and finishes on a digit (`"Done. Step 2"`). A
-// quote inside a code span, or alone between single quotes or slashes (`'"'`,
-// `/"/`), opens none.
+// the span holds a sentence end and finishes on a digit (`"Done. Step 2"`), where
+// the closing quote may be an inch mark. A quote inside a code span, or alone
+// between single quotes or slashes (`'"'`, `/"/`), opens none.
 const leadOf = (problem: string): string =>
   problem.slice(
     0,
@@ -135,20 +133,34 @@ const FILE_WITHOUT_LINE = ` · ${NO_LINE}`;
 // the rest of the sentence shows as the fix.
 const FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
 const BARE_FIX = /\sFix:\s+/g;
-// A marker that opens a sentence, bold or emphasized or not.
-const FIX_OPENING = /(?:^|(?<=[!"'.?\])`…”’*_])\s)[*_]*Fix:[*_]*\s+/u;
+// A marker that opens a sentence, bold or emphasized or not. Emphasis that
+// closes after a plain word ends no sentence.
+const FIX_OPENING = /(?:^|(?<=[!"'.?\])`…”’][*_]{0,3})\s)[*_]*Fix:[*_]*\s+/u;
 
 const onOneLine = (summary: string): string =>
   summary.replaceAll(/\s+/g, ' ').trim();
 
+// `text` at the same length, with what its code spans and double quotes hold
+// blanked out.
+const withoutQuoted = (text: string): string =>
+  text
+    .replaceAll(/`[^`]*`/g, (code) => `\`${'_'.repeat(code.length - 2)}\``)
+    .replaceAll(
+      QUOTED_SPAN,
+      (_span, quoted: string) => `"${'_'.repeat(quoted.length)}"`
+    )
+    .replaceAll(/“[^“”]*”/g, (span) => `“${'_'.repeat(span.length - 2)}”`);
+
 /**
  * Everything `summary` asks to change: the text after the first `Fix:` that
  * opens a sentence, so a later one hides no earlier ask, else after the last
- * bare one. Empty with neither.
+ * bare one. A quoted `Fix:` is no ask. Empty with none.
  */
 export const fixRequest = (summary: string): string => {
   const flat = onOneLine(summary);
-  const marker = FIX_OPENING.exec(flat) ?? [...flat.matchAll(BARE_FIX)].pop();
+  const unquoted = withoutQuoted(flat);
+  const marker =
+    FIX_OPENING.exec(unquoted) ?? [...unquoted.matchAll(BARE_FIX)].pop();
 
   return marker === undefined ? '' : (
       flat.slice(marker.index + marker[0].length)

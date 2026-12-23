@@ -33885,11 +33885,16 @@ var NO_LINE = "No line to link to.";
 var FILE_WITHOUT_LINE = ` \xB7 ${NO_LINE}`;
 var FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
 var BARE_FIX = /\sFix:\s+/g;
-var FIX_OPENING = /(?:^|(?<=[!"'.?\])`…”’*_])\s)[*_]*Fix:[*_]*\s+/u;
+var FIX_OPENING = /(?:^|(?<=[!"'.?\])`…”’][*_]{0,3})\s)[*_]*Fix:[*_]*\s+/u;
 var onOneLine = (summary) => summary.replaceAll(/\s+/g, " ").trim();
+var withoutQuoted = (text) => text.replaceAll(/`[^`]*`/g, (code) => `\`${"_".repeat(code.length - 2)}\``).replaceAll(
+  QUOTED_SPAN,
+  (_span, quoted2) => `"${"_".repeat(quoted2.length)}"`
+).replaceAll(/“[^“”]*”/g, (span) => `\u201C${"_".repeat(span.length - 2)}\u201D`);
 var fixRequest = (summary) => {
   const flat = onOneLine(summary);
-  const marker = FIX_OPENING.exec(flat) ?? [...flat.matchAll(BARE_FIX)].pop();
+  const unquoted = withoutQuoted(flat);
+  const marker = FIX_OPENING.exec(unquoted) ?? [...unquoted.matchAll(BARE_FIX)].pop();
   return marker === void 0 ? "" : flat.slice(marker.index + marker[0].length);
 };
 var splitFix = (summary) => {

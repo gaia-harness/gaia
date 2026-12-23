@@ -11,8 +11,8 @@ import {escapeRegExp} from '../util/escape-regexp.js';
 import type {Finding} from './state.js';
 
 // The texts that ask for a change: what follows `Fix:`, and a whole direction.
-// A direction keeps its line breaks, so list items stay apart, but not the
-// indent of a wrapped line.
+// A direction keeps its line breaks, so words a blank line parts stay apart, but
+// not the indent of a wrapped line.
 const fixTexts = ({
   direction = '',
   failureScenario,

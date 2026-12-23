@@ -275,6 +275,12 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
         ),
       ],
       [
+        'after a bold sentence',
+        citing(
+          '**It is stale.** Fix: correct the fixer prompt. Fix: also update the test.'
+        ),
+      ],
+      [
         'after a bold `Fix:`',
         citing('It is stale. **Fix:** correct the fixer prompt.'),
       ],
@@ -299,6 +305,30 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
       [
         'words before the first `Fix:` sentence',
         '`{runFix: fake}` skips what the fixer prompt describes. Fix: call it.',
+        FIXER,
+        {},
+      ],
+      [
+        'an earlier fix the problem quotes',
+        'The note reads "Broken. Fix: correct the fixer prompt." and is stale. Fix: delete it.',
+        FIXER,
+        {},
+      ],
+      [
+        'an earlier fix in curly quotes',
+        'The note reads “Broken. Fix: correct the fixer prompt.” and is stale. Fix: delete it.',
+        FIXER,
+        {},
+      ],
+      [
+        'an earlier fix in a code span',
+        'The note reads `Broken. Fix: correct the fixer prompt.` and is stale. Fix: delete it.',
+        FIXER,
+        {},
+      ],
+      [
+        'a `Fix:` in mid-sentence after a bold word',
+        'A **bold** Fix: marker drops what the fixer prompt describes. Fix: widen it.',
         FIXER,
         {},
       ],
