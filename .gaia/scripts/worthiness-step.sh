@@ -34,8 +34,8 @@
 #
 # route prints a JSON array, one element per test the selection library emits:
 # {file, fullName, signal, firstLine, authored, route, artifact}. Exit 3 on an
-# extractor refusal, a package error or a missing classifier, with the reason on
-# stderr: a silent empty list would read as nothing to do. A base that does not
+# extractor refusal, a package error, a missing classifier or extractor, or one
+# that cannot run, with the reason on stderr: a silent empty list would read as nothing to do. A base that does not
 # resolve prints [] and exits 0, as the merge hook allows.
 #
 # WORTHINESS_LEDGER_PATH is a test seam shared with the ledger writer; route and
@@ -155,6 +155,9 @@ cmd_route() {
   [ "$packages_status" -eq 0 ] || die_input "$GAIA_PACKAGES_ERROR"
   local classifier="$script_root/.gaia/scripts/classifier/classify-determinism.mjs"
   [ -f "$classifier" ] || die_input "the determinism classifier is missing at $classifier, so the tests in scope are unknown"
+  # The walk reads a missing extractor as a file with no tests. Its cause goes to
+  # stderr from the check itself.
+  test_signals_available || die_input "the test-signal extractor cannot run in $root, so the tests in scope are unknown. Next step: merge the default branch in, or restore $(test_signals_signal_script); when node is what is missing, put it on PATH"
 
   prov="$(audit_resolve_base_provenance "$root" default-branch)" || prov=''
   IFS=$'\t' read -r _ _ base <<<"$prov" || true

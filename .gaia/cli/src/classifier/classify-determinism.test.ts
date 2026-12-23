@@ -29,6 +29,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import {resolveRepoRootFromImportMeta} from '../util/repo-root-fixture.js';
+import {runOnParserlessTypescript} from '../util/typescript-stub-fixture.js';
 
 const REPO_ROOT = resolveRepoRootFromImportMeta(import.meta.url);
 const HELPER = path.join(
@@ -926,5 +927,21 @@ describe('classify-determinism', () => {
         expect(parsed.classification).toBeUndefined();
       });
     });
+  });
+});
+
+describe('classify-determinism on a typescript with no parser API', () => {
+  test('exits 3 naming the version found and the line needed', () => {
+    const result = runOnParserlessTypescript({
+      copied: ['.gaia/scripts/classifier', '.claude/hooks/lib'],
+      cwd: FIXTURE_ROOT,
+      repoRoot: REPO_ROOT,
+      script: '.gaia/scripts/classifier/classify-determinism.mjs',
+      scriptArgs: ['apps/web/app/utils/string.ts'],
+    });
+
+    expect(result.status).toBe(3);
+    expect(result.stderr).toContain('"typescript" 7.1.2 has no parser API');
+    expect(result.stderr).toContain('the 6.0 line is needed');
   });
 });

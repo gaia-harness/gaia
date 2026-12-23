@@ -24,6 +24,7 @@ EMERGENT_GLOBS='["app/components/**/*.test.tsx",".playwright/**/*.spec.ts","app/
 setup() {
   HOME_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   . "$HOME_ROOT/.gaia/tests/hooks/helpers/package-fixture.sh"
+  . "$HOME_ROOT/.gaia/tests/hooks/helpers/stub-tool.sh"
   . "$HOME_ROOT/.gaia/tests/hooks/helpers/require-node-typescript.sh"
   . "$HOME_ROOT/.gaia/tests/helpers/path.sh"
   require_node_typescript "$HOME_ROOT"
@@ -325,6 +326,36 @@ reset_verdict_state() {
   [ "$status" -eq 3 ] || { echo "row extractor-refusal: status $status" >&2; return 1; }
   grep -qF -- "old-format" <<<"$stderr" || { echo "row extractor-refusal: stderr lacks the reason: $stderr" >&2; return 1; }
   [ "$output" != "[]" ] || { echo "row extractor-refusal: printed an empty list" >&2; return 1; }
+}
+
+@test "route stops on a classifier or signal extractor that cannot run, never an empty list" {
+  commit_widget_edits
+  local tool stub status_code
+  for tool in 'classifier/classify-determinism' 'test-signals/extract-test-signals'; do
+    stub="$REPO/.gaia/scripts/$tool.mjs"
+    rm -f "$REPO/.gaia/scripts/${tool%/*}"
+    mkdir -p "$REPO/.gaia/scripts/${tool%/*}"
+    for status_code in 3 1; do
+      write_stub_tool "$stub" "$status_code" '' "stub cause $status_code"
+      run_route
+      [ "$status" -eq 3 ] || { echo "row $tool exit $status_code: status $status" >&2; return 1; }
+      grep -qF -- "cannot run on $WIDGET (exit $status_code)" <<<"$stderr" &&
+        grep -qF -- "stub cause $status_code" <<<"$stderr" || { echo "row $tool exit $status_code: $stderr" >&2; return 1; }
+      [ "$output" != "[]" ] || { echo "row $tool exit $status_code: printed an empty list" >&2; return 1; }
+    done
+    rm -rf "$REPO/.gaia/scripts/${tool%/*}"
+    ln -sfn "$HOME_ROOT/.gaia/scripts/${tool%/*}" "$REPO/.gaia/scripts/${tool%/*}"
+  done
+}
+
+@test "route stops on a missing signal extractor, naming it and the next step, never an empty list" {
+  commit_widget_edits
+  rm -f "$REPO/.gaia/scripts/test-signals"
+  run_route
+  [ "$status" -eq 3 ] || { echo "row missing-extractor: status $status $output" >&2; return 1; }
+  grep -qF -- "signal helper missing at .gaia/scripts/test-signals/extract-test-signals.mjs" <<<"$stderr" &&
+    grep -qF -- "Next step: merge the default branch in" <<<"$stderr" || { echo "row missing-extractor: $stderr" >&2; return 1; }
+  [ "$output" != "[]" ] || { echo "row missing-extractor: printed an empty list" >&2; return 1; }
 }
 
 @test "record then route in one case reads the line record wrote through the ledger seam" {
