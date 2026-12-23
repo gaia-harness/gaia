@@ -32,14 +32,20 @@ const gateIn = (
   return {context, effects, world};
 };
 
+const readEvents = (
+  files: ReadonlyMap<string, string>,
+  auditFolder: string
+): {kind: string; name?: string}[] =>
+  (files.get(`${auditFolder}/events.jsonl`) ?? '')
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as {kind: string; name?: string});
+
 const stageNames = (
   files: ReadonlyMap<string, string>,
   auditFolder: string
 ): string[] =>
-  (files.get(`${auditFolder}/events.jsonl`) ?? '')
-    .split('\n')
-    .filter((line) => line !== '')
-    .map((line) => JSON.parse(line) as {kind: string; name?: string})
+  readEvents(files, auditFolder)
     .filter(({kind}) => kind === 'stage-time')
     .map(({name}) => name ?? '');
 
@@ -293,11 +299,9 @@ describe('runGate final tier', () => {
     };
 
     const result = await runGate(context, 'final', 'final-1');
-    const gateEvent = (files.get(`${AUDIT}/events.jsonl`) ?? '')
-      .split('\n')
-      .filter((line) => line !== '')
-      .map((line) => JSON.parse(line) as Record<string, unknown>)
-      .find(({kind}) => kind === 'gate');
+    const gateEvent = readEvents(files, AUDIT).find(
+      ({kind}) => kind === 'gate'
+    );
 
     expect(result.isPassing).toBe(true);
     expect(gateEvent).toMatchObject({

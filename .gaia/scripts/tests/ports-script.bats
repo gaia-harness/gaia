@@ -153,3 +153,14 @@ provisioned_worktree() {
   [ "$code" -eq 0 ]
   [ "$result" = "5173" ]
 }
+
+@test "an unreadable package registry is named as the reason, never a missing port plugin" {
+  rm "$FIXTURE_MAIN/apps/web/react-router.config.ts"
+  mkdir -p "$FIXTURE_MAIN/.gaia"
+  printf 'not json\n' >"$FIXTURE_MAIN/.gaia/packages.json"
+  run bash "$PORTS_SCRIPT" --tree "$FIXTURE_MAIN"
+  [ "$status" -eq 5 ]
+  [[ "$output" == *"packages.json"* ]]
+  [[ "$output" == *"devPortsPlugin"* ]] && return 1
+  true
+}

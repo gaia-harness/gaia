@@ -152,7 +152,8 @@ _gaia_ports_first_port_package() {
 }
 
 # Exit codes: 0 the directory is on stdout, 3 no package uses GAIA's dev ports,
-# 4 none was found but the project's registry could not be loaded, so one may.
+# 4 none was found but the project's registry could not be loaded, so one may;
+# the reason is on stderr.
 gaia_ports_package_directory() {
   local tree_root="${1:-}" load_status=0 name package_path registered=''
   [ -n "$tree_root" ] && [ -d "$tree_root" ] || return 3
@@ -174,7 +175,10 @@ gaia_ports_package_directory() {
   # the first directory in byte order, up to two levels down (a member sits at
   # `apps/<name>`), using GAIA's ports is the stock layout's answer.
   _gaia_ports_first_port_package "$(find "$tree_root" -mindepth 1 -maxdepth 2 -type d \( -name node_modules -o -name .git \) -prune -o -type d -print 2>/dev/null | LC_ALL=C sort)" && return 0
-  [ "$load_status" -ne 0 ] && [ -e "$tree_root/.gaia/packages.json" ] && return 4
+  if [ "$load_status" -ne 0 ] && [ -e "$tree_root/.gaia/packages.json" ]; then
+    printf '%s\n' "$GAIA_PACKAGES_ERROR" >&2
+    return 4
+  fi
   return 3
 }
 
@@ -419,7 +423,7 @@ gaia_ports_site_url() {
   local scheme after authority rest userinfo hostport host default_url
   default_url="http://localhost:$dev_port"
 
-  package_directory="$(gaia_ports_package_directory "$tree_root")" || { printf '%s\n' "$default_url"; return 0; }
+  package_directory="$(gaia_ports_package_directory "$tree_root" 2>/dev/null)" || { printf '%s\n' "$default_url"; return 0; }
   env_file="$package_directory/.env"
   [ -f "$env_file" ] || { printf '%s\n' "$default_url"; return 0; }
 

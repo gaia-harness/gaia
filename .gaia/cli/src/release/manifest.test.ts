@@ -148,7 +148,7 @@ describe('classifyPath', () => {
       },
       {
         cases: [['.claude/rules/typescript.md', 'shared']],
-        name: 'the TypeScript rule is shared, since a newly owned path would overwrite an adopter rule already there',
+        name: 'the TypeScript rule is shared',
       },
       {
         cases: [
