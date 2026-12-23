@@ -540,6 +540,19 @@ check_stop_on_a_locked_tree() { # <dir>
   stops_untouched 1 "The branch was not deleted"
 }
 
+# A directory that cannot be written to makes git fail partway through the
+# delete, as a process still writing into the tree does.
+check_stop_on_a_partly_removed_tree() { # <dir>
+  prepare_tree "$1" lock ignored || return 1
+  chmod a-w "$TREE/node_modules" || return 1
+  clean_up
+  chmod u+w "$TREE/node_modules" || return 1
+  [ "$STATUS" -eq 1 ] || { echo "FAIL: exit $STATUS: $OUT"; return 1; }
+  [ -e "$TREE/node_modules/pkg.js" ] || { echo "FAIL: nothing was left on disk: $OUT"; return 1; }
+  ref_exists "refs/heads/$BRANCH" || { echo "FAIL: the branch was deleted"; return 1; }
+  says "git no longer lists the worktree at $(cd "$TREE" && pwd -P)" && says "delete it by hand"
+}
+
 check_feature_stop_when_a_linked_tree_holds_the_default() { # <dir>
   make_fixture "$1" feat-merged || return 1
   git -C "$MAIN" checkout -q "$BRANCH" || return 1
@@ -729,6 +742,7 @@ run_case() {
   run_case "--check names a tree on another branch" main "" check_stop_when_the_checked_tree_is_another_one || return 1
   run_case "a fork's pull request, a local branch behind its head" main "" check_stop_on_a_fork_branch_behind_the_head || return 1
   run_case "a locked tree" main "" check_stop_on_a_locked_tree || return 1
+  run_case "a tree git could only partly delete" main "" check_stop_on_a_partly_removed_tree || return 1
   run_case "the tree's own copy, with none in the main checkout" main "" check_trees_own_copy_without_one_in_main || return 1
   run_case "a linked worktree holds the default branch" main "" check_feature_stop_when_a_linked_tree_holds_the_default
 }

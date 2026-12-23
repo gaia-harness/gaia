@@ -229,9 +229,17 @@ fi
 
 # Everything below is safe to do in one order: the branch is proven merged above.
 if [ -n "$tree" ]; then
-  git -C "$main_root" worktree remove --force "$tree" \
-    || stop "git could not remove the worktree at $tree. The branch was not deleted." \
+  if ! git -C "$main_root" worktree remove --force "$tree"; then
+    # A removal that fails while deleting files still drops git's record of the
+    # tree, so no later run can find what is left on disk.
+    if remaining_list="$(git -C "$main_root" worktree list --porcelain)" \
+      && ! grep -qxF -- "worktree $tree" <<<"$remaining_list" && [ -e "$tree" ]; then
+      stop "git no longer lists the worktree at $tree but could not delete all of it. The branch was not deleted." \
+        "check that directory for anything to keep, delete it by hand, then run this again."
+    fi
+    stop "git could not remove the worktree at $tree. The branch was not deleted." \
       "read git's message above. A lock names the session using the tree: close that session, or once its process has exited run git -C $quoted_main_root worktree unlock $(printf '%q' "$tree"), then run this again."
+  fi
 fi
 
 if [ "$main_branch" = "$branch" ]; then
