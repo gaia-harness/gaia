@@ -42,12 +42,13 @@ const HEAD_FILES: Record<string, string> = {
 const fixOf = async (
   target: Finding,
   other: string,
-  world: World = newWorld({headFiles: HEAD_FILES})
+  world: World = newWorld({headFiles: HEAD_FILES}),
+  isMaintainerRepo = false
 ) => {
   const effects = worldEffects(world);
   const changes = [target.file, other].filter((file) => file !== '');
   const {call} = scriptedCalls([fixer(world, effects, {changes})]);
-  const context = flowContext(effects, call);
+  const context = flowContext(effects, call, {isMaintainerRepo});
   const outcome = await runFix(context, 'round-1', [target]).catch(
     (error: unknown) => error
   );
@@ -69,9 +70,10 @@ const expectCommitted = async (
 const expectParked = async (
   target: Finding,
   other: string,
-  world?: World
+  world?: World,
+  isMaintainerRepo?: boolean
 ): Promise<void> => {
-  const parked = await fixOf(target, other, world);
+  const parked = await fixOf(target, other, world, isMaintainerRepo);
 
   expect(parked.outcome).toBeInstanceOf(AuditStop);
   expect((parked.outcome as AuditStop).message).toContain(`changed ${other}`);
@@ -259,6 +261,23 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
         'across a line break, in a direction',
         finding({direction: 'Correct the fixer\nprompt', file: PARK_STAGES}),
       ],
+      [
+        'on a wrapped, indented line of a direction',
+        finding({direction: 'Correct the fixer\n  prompt', file: PARK_STAGES}),
+      ],
+      ['in curly quotes', citing('Fix: reword the “fixer” prompt.')],
+      ['under emphasis underscores', citing('Fix: reword the _fixer_ prompt.')],
+      ['inside one emphasis', citing('Fix: reword the _fixer prompt_.')],
+      [
+        'before a second `Fix:` sentence',
+        citing(
+          'It is stale. Fix: correct the fixer prompt. Fix: also update the test.'
+        ),
+      ],
+      [
+        'after a bold `Fix:`',
+        citing('It is stale. **Fix:** correct the fixer prompt.'),
+      ],
     ])('is in budget when named %s', async (_where, target) => {
       await expectCommitted(target, FIXER, world());
     });
@@ -266,6 +285,7 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
     test.each([
       ['wiki/dependencies/Zod.md', 'the Zod dependency'],
       ['src/classes/parser.ts', 'the parser class'],
+      ['tools/probe-hooks/if-gate.sh', 'the if-gate probe hook'],
     ])('%s is in budget as "%s"', async (file, words) => {
       await expectCommitted(
         citing(`Fix: correct ${words}.`),
@@ -313,8 +333,41 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
         {'wiki/concepts/Release Workflow.md': ''},
       ],
       ['a folder that is no plural', 'Fix: run audit twice', RUN, {}],
+      [
+        "another file's whole name, the folder hyphenated,",
+        'Fix: correct the if-gate probe hook',
+        'tools/probe-hooks/if-gate.sh',
+        {
+          'tools/probe-hooks/if-gate.sh': '',
+          'wiki/concepts/If Gate Probe Hook.md': '',
+        },
+      ],
+      [
+        'a longer word joined by an underscore',
+        'Fix: correct my_fixer prompt',
+        FIXER,
+        {},
+      ],
     ])('%s admits nothing', async (_kind, summary, other, extra) => {
       await expectParked(citing(summary), other, world(extra));
+    });
+
+    test('words in two list items of a direction admit nothing', async () => {
+      await expectParked(
+        finding({direction: '- the fixer\n  - prompt', file: PARK_STAGES}),
+        FIXER,
+        world()
+      );
+    });
+
+    test('a generated file stays outside', async () => {
+      const target = citing('Fix: correct the fixer prompt.');
+      const marked = newWorld({
+        generated: {[FIXER]: 'set'},
+        headFiles: {...HEAD_FILES, [FIXER]: 'Fix it.\n'},
+      });
+
+      await expectParked(target, FIXER, marked, true);
     });
 
     test('a file the fix creates stays outside', async () => {

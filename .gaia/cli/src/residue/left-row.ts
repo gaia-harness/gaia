@@ -131,17 +131,35 @@ const FILE_WITHOUT_LINE = ` · ${NO_LINE}`;
 // A review ends its summary with a `Fix:` sentence. One that follows a sentence
 // end or a closing mark opens it; the last of those wins, since the text before
 // it may quote an earlier fix. With none, the last bare `Fix:` is taken, which
-// cuts a summary that only mentions one in mid-sentence: a row loses nothing,
-// but the rest of the sentence shows as the fix, and a file it names in words
-// enters the fix budget (`worded-name.ts`).
+// cuts a summary that only mentions one in mid-sentence: nothing is lost, but
+// the rest of the sentence shows as the fix.
 const FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
 const BARE_FIX = /\sFix:\s+/g;
+// A marker that opens a sentence, bold or emphasized or not.
+const FIX_OPENING = /(?:^|(?<=[!"'.?\])`…”’*_])\s)[*_]*Fix:[*_]*\s+/u;
+
+const onOneLine = (summary: string): string =>
+  summary.replaceAll(/\s+/g, ' ').trim();
+
+/**
+ * Everything `summary` asks to change: the text after the first `Fix:` that
+ * opens a sentence, so a later one hides no earlier ask, else after the last
+ * bare one. Empty with neither.
+ */
+export const fixRequest = (summary: string): string => {
+  const flat = onOneLine(summary);
+  const marker = FIX_OPENING.exec(flat) ?? [...flat.matchAll(BARE_FIX)].pop();
+
+  return marker === undefined ? '' : (
+      flat.slice(marker.index + marker[0].length)
+    );
+};
 
 /** `summary` on one line, split at its trailing `Fix:` sentence. */
-export const splitFix = (
+const splitFix = (
   summary: string
 ): {fix: string | undefined; problem: string} => {
-  const flat = summary.replaceAll(/\s+/g, ' ').trim();
+  const flat = onOneLine(summary);
   const last =
     [...flat.matchAll(FIX_SENTENCE)].pop() ??
     [...flat.matchAll(BARE_FIX)].pop();

@@ -33885,8 +33885,15 @@ var NO_LINE = "No line to link to.";
 var FILE_WITHOUT_LINE = ` \xB7 ${NO_LINE}`;
 var FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
 var BARE_FIX = /\sFix:\s+/g;
+var FIX_OPENING = /(?:^|(?<=[!"'.?\])`…”’*_])\s)[*_]*Fix:[*_]*\s+/u;
+var onOneLine = (summary) => summary.replaceAll(/\s+/g, " ").trim();
+var fixRequest = (summary) => {
+  const flat = onOneLine(summary);
+  const marker = FIX_OPENING.exec(flat) ?? [...flat.matchAll(BARE_FIX)].pop();
+  return marker === void 0 ? "" : flat.slice(marker.index + marker[0].length);
+};
 var splitFix = (summary) => {
-  const flat = summary.replaceAll(/\s+/g, " ").trim();
+  const flat = onOneLine(summary);
   const last = [...flat.matchAll(FIX_SENTENCE)].pop() ?? [...flat.matchAll(BARE_FIX)].pop();
   if (last === void 0) return { fix: void 0, problem: flat };
   return {
@@ -34059,22 +34066,25 @@ var fixTexts = ({
   failureScenario,
   summary
 }) => [
-  splitFix(summary).fix ?? "",
-  splitFix(failureScenario).fix ?? "",
-  direction
+  fixRequest(summary),
+  fixRequest(failureScenario),
+  direction.replaceAll(/[ \t\r]+/g, " ").replaceAll(/ ?\n ?/g, "\n")
 ];
-var nameWords = (file2) => path39.posix.parse(file2).name.toLowerCase().split(/[\s._-]+/).filter((word) => word !== "");
+var splitWords = (text) => text.toLowerCase().split(/[\s._-]+/).filter((word) => word !== "");
+var nameWords = (file2) => splitWords(path39.posix.parse(file2).name);
 var phraseWords = (file2) => {
   const folder = path39.posix.basename(path39.posix.dirname(file2)).toLowerCase();
   const kind = singularize(folder);
   const words2 = nameWords(file2);
-  return kind === folder || words2.length === 0 ? void 0 : [...words2, kind];
+  return kind === folder || words2.length === 0 ? void 0 : [...words2, ...splitWords(kind)];
 };
-var WORD_GAP = String.raw`[\x60'"*_]*[\s_-][\x60'"*_]*`;
+var QUOTE_OR_EMPHASIS = String.raw`[\x60'"“”‘’*_]*`;
+var WORD_GAP = String.raw`${QUOTE_OR_EMPHASIS}[\s_-]${QUOTE_OR_EMPHASIS}`;
 var usesOf = (text, words2) => [
   ...text.matchAll(
     new RegExp(
-      String.raw`(?<![\w./-])${words2.map(escapeRegExp).join(WORD_GAP)}(?![\w-])`,
+      // Underscores may emphasize either end, but not join a longer word.
+      `(?<![a-z0-9./-]_*)${words2.map(escapeRegExp).join(WORD_GAP)}(?!_*[a-z0-9-])`,
       "gi"
     )
   )
