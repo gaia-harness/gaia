@@ -15,9 +15,10 @@ mkdir -p .gaia/local/codify && .gaia/cli/gaia codify-tally > .gaia/local/codify/
 Tell the user each file or error a line on stderr names, with its reason. In the JSON:
 
 - `gh_ok`: `false` when the merged pull requests could not be read.
-- `candidates`: the recurring findings to decide on, each with `finding_class`, `distinct_pr_count`, `pr_numbers`, `area_tags`, `severity_max` and `is_oracle`.
+- `candidates`: the recurring findings to decide on, each with `finding_class`, `distinct_pr_count`, `pr_numbers`, `area_tags`, `severity_max`, `is_oracle` and `example` (`pr_number`, `path`, `line`, `outcome`, or `null`).
 - `team_declined`: the same shape, for classes the team has declined.
-- `unclassified`: findings that fit no class, counted together, or `null`.
+- `unclassified`: findings from before `gaia audit run` whose class the vocabulary does not hold, counted together, or `null`.
+- `category_counts`: how many pull requests had findings no class was named for, by the audit's category. Never a pattern: offer none of them.
 - `audited_pr_count` and `window_days`: what the counts are a share of.
 
 Then take the first that holds:
@@ -26,7 +27,7 @@ Then take the first that holds:
 2. **There are candidates**: go on to the next section.
 3. **`unclassified` is not `null`**: explain it as `### Explaining an item` says, then ask with `AskUserQuestion` (header `Unclassified signal`): `Record the suppression (Recommended)` or `Do not record it`. Then `### The unclassified signal`, `## Record the review`, `## Publish`.
 4. **`team_declined` is not empty**: show the list from `### Classes the team declined`, then ask (header `Team declines`): `Leave all declined (Recommended)` or `Reconsider some`. On the first, do `## Record the review` and end the run. On the second, ask which, and treat each as a candidate the user is approving.
-5. **Nothing**: say no finding recurred often enough in the window, do `## Record the review`, and end the run.
+5. **Nothing**: say no finding recurred often enough in the window. When `category_counts` is not empty, add in one sentence that the audits also raised findings they named no cause for, which cannot be counted as patterns. Then do `## Record the review`, and end the run.
 
 ## Choose a recommendation
 
@@ -50,7 +51,7 @@ First search `.claude/rules`, `.claude/skills`, `.claude/hooks`, `apps/web/.clau
 Explain in plain words first. A class name or a word from this file means nothing to the user.
 
 - **What keeps going wrong**, in one sentence.
-- **One example**: the file and what was wrong there. Find it by parsing the `gaia-debt-key` comment (`<!-- gaia-debt-key: v1 class=<class> path=<path> line=<n> -->`) out of issue and pull request bodies yourself and matching `class=` exactly, because GitHub's search splits on `/`. Look first in `gh issue list --label tech-debt --state all --limit 1000 --json number,title,body`, read once for all items, then in the bodies of the item's five newest pull requests. The unclassified signal's class is `holistic/unclassified`. With no match, write "no recorded example"; never guess from a title.
+- **One example**: the file and what was wrong there. Use the item's `example` when it has one; its `path` holds a `-` for each space in the file's real path. When its `outcome` is `fixed`, read how `path` changed in that pull request's audit fix commits, because the merged diff leaves out a defect the pull request itself added: `gh pr view <pr_number> --json commits --jq '.commits[] | select(.messageHeadline | startswith("fix(audit): address ")) | .oid'`, then for each `gh api repos/{owner}/{repo}/commits/<oid> --jq '.files[] | select((.filename | gsub(" +"; "-")) == "<path>") | .patch'`. When no commit changed `path`, the fix is in another file of those commits. For any other outcome, read the code at `path` and `line`. Without an `example`, parse the `gaia-debt-key` comment (`<!-- gaia-debt-key: v1 class=<class> path=<path> line=<n> -->`) out of issue and pull request bodies yourself and match `class=` exactly, because GitHub's search splits on `/`. Search `gh issue list --label tech-debt --state all --limit 1000 --json number,title,body`, read once for all items, then the bodies of the item's five newest pull requests. The unclassified signal's class is `holistic/unclassified`. With no match, write "no recorded example"; never guess from a title.
 - **How often**, as a share: "on 106 of the last 394 audited pull requests, about 1 in 4".
 - **What the recommendation does**: which file is added or changed and when it loads, or that you write an outline and nothing is switched on. For a decline: the whole team stops seeing it once merged, until it gets noticeably worse or one window passes. For a defer: nothing changes, and it comes back in the next review.
 - **Why**, in one sentence they can check against the example and the share.

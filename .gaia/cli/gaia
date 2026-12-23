@@ -38488,7 +38488,11 @@ var ORACLE_SLUG_PATTERN = /^[A-Z0-9][\w.-]*(?:\/[A-Z0-9][\w.-]*)*$/i;
 var ORACLE_SLUG_MAX_LENGTH = 128;
 var isOracleSlug = (slug) => slug.length <= ORACLE_SLUG_MAX_LENGTH && ORACLE_SLUG_PATTERN.test(slug);
 var AUDIT_CATEGORY_PREFIX = "audit";
-var auditFindingClass = (category) => `${AUDIT_CATEGORY_PREFIX}/${category.toLowerCase()}`;
+var DEFAULT_AUDIT_CATEGORY = "defect";
+var auditFindingClass = (category) => {
+  const slug = category.toLowerCase();
+  return `${AUDIT_CATEGORY_PREFIX}/${isOracleSlug(slug) ? slug : DEFAULT_AUDIT_CATEGORY}`;
+};
 var HOLISTIC_FINDING_CLASSES = [
   "holistic/missing-auth-check",
   "holistic/secret-exposure",
@@ -38561,13 +38565,22 @@ var isOracleFindingClass = (findingClass2, vocabulary = EMPTY_FINDING_CLASS_VOCA
   const parts = splitPrefix(findingClass2);
   return parts !== void 0 && isOraclePrefix(parts.prefix, vocabulary);
 };
+var isClosedClass = (value, vocabulary) => CLOSED_VOCABULARY.has(value) || vocabulary.classes.includes(value);
 var isValidFindingClass = (value, vocabulary = EMPTY_FINDING_CLASS_VOCABULARY) => {
   const parts = splitPrefix(value);
   if (parts === void 0) return false;
   if (isOpenPrefix(parts.prefix, vocabulary)) {
     return isOracleSlug(parts.slug);
   }
-  return CLOSED_VOCABULARY.has(value) || vocabulary.classes.includes(value);
+  return isClosedClass(value, vocabulary);
+};
+var resolveAuditClass = (findingClass2, vocabulary = EMPTY_FINDING_CLASS_VOCABULARY) => {
+  const parts = splitPrefix(findingClass2);
+  return parts?.prefix === AUDIT_CATEGORY_PREFIX && isClosedClass(parts.slug, vocabulary) ? parts.slug : findingClass2;
+};
+var auditCategoryOf = (findingClass2) => {
+  const parts = splitPrefix(findingClass2);
+  return parts?.prefix === AUDIT_CATEGORY_PREFIX ? parts.slug : void 0;
 };
 var KEBAB_SEGMENT = "[a-z0-9]+(?:-[a-z0-9]+)*";
 var CLOSED_SLUG_PATTERN = new RegExp(`^${KEBAB_SEGMENT}$`);
@@ -42700,7 +42713,7 @@ var RISE_RATIO_NUM = 5;
 var RISE_RATIO_DEN = 4;
 var RISE_MIN_PR_DELTA = 3;
 var MIN_TRUSTED_AUDITED_PRS = 20;
-var TALLY_SCHEMA_VERSION = 7;
+var TALLY_SCHEMA_VERSION = 8;
 var isMaterialRise = ({
   baseAuditedPrCount,
   baseCount,
@@ -43341,11 +43354,20 @@ var SEVERITY_RANK = {
   minor: 1
 };
 var maxSeverity = (a, b) => SEVERITY_RANK[a] >= SEVERITY_RANK[b] ? a : b;
+var betterExample = (a, b) => {
+  if (a === null || b === null) return a ?? b;
+  const isFixedA = a.outcome === "fixed";
+  const isFixedB = b.outcome === "fixed";
+  if (isFixedA !== isFixedB) return isFixedA ? a : b;
+  return b.pr_number > a.pr_number ? b : a;
+};
 var collapsePr = (pr, vocabulary) => {
   const severity = /* @__PURE__ */ new Map();
   const areaTags = /* @__PURE__ */ new Map();
+  const examples = /* @__PURE__ */ new Map();
   for (const finding of pr.findings) {
-    const key = isValidFindingClass(finding.finding_class, vocabulary) ? finding.finding_class : OUT_OF_SCOPE_FALLBACK_FINDING_CLASS;
+    const findingClass2 = resolveAuditClass(finding.finding_class, vocabulary);
+    const key = isValidFindingClass(findingClass2, vocabulary) ? findingClass2 : OUT_OF_SCOPE_FALLBACK_FINDING_CLASS;
     const existing = severity.get(key);
     severity.set(
       key,
@@ -43354,11 +43376,19 @@ var collapsePr = (pr, vocabulary) => {
     const tags = areaTags.get(key) ?? /* @__PURE__ */ new Set();
     for (const tag of finding.area_tags) tags.add(tag);
     areaTags.set(key, tags);
+    examples.set(
+      key,
+      betterExample(
+        examples.get(key) ?? null,
+        finding.location === void 0 ? null : { ...finding.location, pr_number: pr.pr_number }
+      )
+    );
   }
-  return { areaTags, severity };
+  return { areaTags, examples, severity };
 };
 var mergeAggregate = ({
   byClass,
+  example,
   findingClass: findingClass2,
   prNumber,
   severity,
@@ -43367,6 +43397,7 @@ var mergeAggregate = ({
   const existing = byClass.get(findingClass2);
   const aggregate = existing ?? {
     areaTags: [],
+    example: null,
     prNumbers: [],
     severityMax: severity
   };
@@ -43374,6 +43405,7 @@ var mergeAggregate = ({
     aggregate.severityMax = maxSeverity(aggregate.severityMax, severity);
   }
   aggregate.prNumbers.push(prNumber);
+  aggregate.example = betterExample(aggregate.example, example);
   const seenTags = new Set(aggregate.areaTags);
   for (const tag of tags) {
     if (!seenTags.has(tag)) {
@@ -43386,10 +43418,11 @@ var mergeAggregate = ({
 var aggregateByClass = (prs, vocabulary) => {
   const byClass = /* @__PURE__ */ new Map();
   for (const pr of prs) {
-    const { areaTags, severity } = collapsePr(pr, vocabulary);
+    const { areaTags, examples, severity } = collapsePr(pr, vocabulary);
     for (const [findingClass2, findingSeverity] of severity) {
       mergeAggregate({
         byClass,
+        example: examples.get(findingClass2) ?? null,
         findingClass: findingClass2,
         prNumber: pr.pr_number,
         severity: findingSeverity,
@@ -43429,6 +43462,7 @@ var seededEntry = ({
   const entry = {
     area_tags: aggregate.areaTags,
     distinct_pr_count: distinctPrCount,
+    example: aggregate.example,
     finding_class: findingClass2,
     is_oracle: isOracle,
     pr_numbers: aggregate.prNumbers,
@@ -43482,12 +43516,19 @@ var computeTally = ({
 }) => {
   const byClass = aggregateByClass(prs, vocabulary);
   const auditedPrCount = prs.length;
+  const classes = [...byClass].filter(
+    ([findingClass2]) => auditCategoryOf(findingClass2) === void 0
+  );
+  const categoryCounts = [...byClass].flatMap(([findingClass2, aggregate]) => {
+    const category = auditCategoryOf(findingClass2);
+    return category === void 0 ? [] : [{ category, distinct_pr_count: aggregate.prNumbers.length }];
+  });
   const candidates = [];
   const classInventory = [];
   const teamDeclined = [];
   let unclassified = null;
   let unclassifiedWindowCount = null;
-  for (const [findingClass2, aggregate] of byClass) {
+  for (const [findingClass2, aggregate] of classes) {
     const outcome = classOutcome({
       aggregate,
       auditedPrCount,
@@ -43510,6 +43551,7 @@ var computeTally = ({
     audited_pr_count: auditedPrCount,
     candidate_count: candidates.length,
     candidates,
+    category_counts: categoryCounts,
     class_inventory: classInventory,
     team_declined: teamDeclined,
     unclassified,
@@ -43936,7 +43978,7 @@ var parseFindingsBlock = (body, onReject = defaultOnReject) => {
 };
 var AUDIT_DRIVER_AUDITOR = "gaia-audit";
 var AUDIT_FINDING_LINE_PATTERN = new RegExp(
-  String.raw`^${FINDING_LINE_PREFIX} v1 severity=(?<severity>\S+) outcome=(?<outcome>\S+) category=(?<category>\S+) source=\S+ path=(?<path>\S+) line=\d+(?: [a-z_]+=\S+)* -->$`,
+  String.raw`^${FINDING_LINE_PREFIX} v1 severity=(?<severity>\S+) outcome=(?<outcome>\S+) category=(?<category>\S+) source=\S+ path=(?<path>\S+) line=(?<line>\d+)(?: [a-z_]+=\S+)* -->$`,
   "u"
 );
 var auditAreaTag = (filePath) => {
@@ -43945,6 +43987,18 @@ var auditAreaTag = (filePath) => {
   if (second === void 0) return ".";
   const isContainer = first === APPS_DIRECTORY || first === PACKAGES_DIRECTORY || first.startsWith(".");
   return isContainer && segments.length > 2 ? `${first}/${second}` : first;
+};
+var FILELESS_PATHS = /* @__PURE__ */ new Set([
+  EMPTY_FIELD_VALUE,
+  PR_BODY_FILE.replaceAll(" ", "-")
+]);
+var findingLocation2 = (groups) => {
+  const { line, path: path188 } = groups;
+  const outcome = findingOutcomes.find((known) => known === groups.outcome);
+  if (path188 === void 0 || outcome === void 0 || FILELESS_PATHS.has(path188)) {
+    return void 0;
+  }
+  return { line: Number(line) || null, outcome, path: path188 };
 };
 var parseAuditFindingLine = (line, onReject) => {
   const groups = AUDIT_FINDING_LINE_PATTERN.exec(line)?.groups;
@@ -43961,6 +44015,7 @@ var parseAuditFindingLine = (line, onReject) => {
   return {
     area_tags: groups.path === EMPTY_FIELD_VALUE ? [] : [auditAreaTag(groups.path)],
     finding_class: auditFindingClass(groups.category),
+    location: findingLocation2(groups),
     severity: severity.toLowerCase()
   };
 };
@@ -44185,6 +44240,7 @@ var HELP_TEXT4 = `Usage: gaia codify-tally
   as the \`unclassified\` field instead of a candidate.
 
   Also emits audited_pr_count (the window's audited-PR denominator),
+  category_counts (audit categories that name no root cause, never candidates),
   class_inventory (every uncovered, unsuppressed counted class,
   below-threshold included), team_declined (the at-threshold classes a
   decline suppresses, same shape as candidates), unclassified_window_count (the classless

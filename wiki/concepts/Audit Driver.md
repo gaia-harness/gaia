@@ -20,7 +20,7 @@ A later run on the same pull request reviews only what changed since an earlier 
 
 ## What the run trusts
 
-The run uses the merge base's prompts, checklists, scripts, conventions and `.gaia/audit/path-classes.json`. A branch's own edits to them take effect only after it merges.
+The run uses the merge base's prompts, checklists, scripts, conventions and `.gaia/audit/path-classes.json`. A branch's own edits to them take effect only after it merges. The finding class definitions are read from the audited branch instead: a class only labels a finding and gates nothing.
 
 ## The verdict
 

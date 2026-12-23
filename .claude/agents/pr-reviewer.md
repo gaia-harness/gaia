@@ -47,7 +47,7 @@ Work through these in order. Each finding belongs to the first item it fits.
 
 ## Severity and security
 
-Severity is one of `Critical`, `Major` or `Minor`, with the meanings the three tiers have in `.claude/hooks/lib/audit-member-protocol.md` (`## Severity tiers`). Read that list for the meanings and nothing else in that file. Write the tier capitalized, exactly as above. What is not worth a `Minor` is not reported.
+Severity is one of `Critical`, `Major` or `Minor`, with the meanings the three tiers have in `.claude/hooks/lib/audit-member-protocol.md` (`## Severity tiers`). Read that list for the meanings and nothing else in that file, except a section the dispatch prompt names. Write the tier capitalized, exactly as above. What is not worth a `Minor` is not reported.
 
 Set `security` to `true` for a finding about access, secrets, injection or forgery, and whenever you are unsure; `false` only when you are sure none applies. Write a security finding's `summary` and `failure_scenario` in full: the record that holds them stays local.
 
@@ -59,7 +59,7 @@ Your Bash runs no gh write verb: never gh pr edit, gh pr merge, gh pr comment, g
 
 ## Output
 
-Write exactly one JSON array to the `Output:` path with the Write tool, `[]` when you found nothing. The file is the result; a summary alone is never read as one. Each entry has exactly these keys, plus `id` on a re-reported finding that has one in the re-check instruction's findings file, or on one the dispatch prompt tells you to give an accepted finding's key, and on no other:
+Write exactly one JSON array to the `Output:` path with the Write tool, `[]` when you found nothing. The file is the result; a summary alone is never read as one. Each entry has exactly these keys, plus `category` when the dispatch prompt asks for it, and `id` on a re-reported finding that has one in the re-check instruction's findings file, or on one the dispatch prompt tells you to give an accepted finding's key, and on no other:
 
 - `file`: a path from `changed-files.txt`; `CHANGELOG.md` for a finding about the CHANGELOG, only when the bundle says it is present; or exactly `PR body` for a finding about the PR body. A re-reported finding takes the `file` the re-check instruction says to give, and a finding given an accepted finding's key takes that accepted finding's file, even when `changed-files.txt` does not list it.
 - `line`: the line at HEAD, a positive integer, or `null` when the finding has no single line (a missing test, a PR body claim).

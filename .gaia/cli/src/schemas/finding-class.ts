@@ -10,15 +10,17 @@
  *   shape is accepted: `react-doctor/<rule-id>`, `axe/<rule-id>`, `knip/<issue-type>`,
  *   `cve/<advisory-id>`.
  * - The audit bucket is open too: `audit/<category>` carries the audit
- *   driver's finding category (`gaia audit run`'s summary comment). The
- *   driver keeps no closed category set (a reviewer names it, `defect` by
- *   default), so any slug of the same safe id shape is accepted. It is not an
- *   oracle: `isOracleFindingClass` stays false for it.
+ *   driver's finding category (`gaia audit run`'s summary comment). A reviewer
+ *   puts a holistic or project class there when one names the finding's root cause, and
+ *   `resolveAuditClass` reads any closed class back; any other category (`defect` by
+ *   default) says nothing about the cause, so the tally only counts it. It is
+ *   not an oracle: `isOracleFindingClass` stays false for it.
  * - Holistic / rule / workflow subagent buckets carry a CLOSED controlled
  *   vocabulary (the `as const` unions below). A holistic, rule, or workflow
  *   finding only becomes a countable class once its class is a seeded member:
  *   `isValidFindingClass` rejects an unseeded one, and the tally counts it
- *   under `holistic/unclassified`.
+ *   under `holistic/unclassified`, except in an audit finding's category,
+ *   where it stays a plain category.
  * - A project extends both through `.gaia/finding-classes.json`: extra closed
  *   classes and extra open oracle prefixes, read by
  *   `readProjectFindingClasses` and passed as an optional vocabulary.
@@ -67,13 +69,19 @@ const isOracleSlug = (slug: string): boolean =>
 // The open bucket for the audit driver's finding categories.
 const AUDIT_CATEGORY_PREFIX: FindingClassPrefix = 'audit';
 
+// What the driver records for a finding its reviewer gave no category.
+const DEFAULT_AUDIT_CATEGORY = 'defect';
+
 /**
  * The finding_class of an audit-driver finding: `audit/<category>`, the
  * category lowercased so the reviewer's casing never splits one class in two.
- * Validate the result with `isValidFindingClass`.
+ * A category outside the safe id shape reads as the driver's default one.
  */
-export const auditFindingClass = (category: string): string =>
-  `${AUDIT_CATEGORY_PREFIX}/${category.toLowerCase()}`;
+export const auditFindingClass = (category: string): string => {
+  const slug = category.toLowerCase();
+
+  return `${AUDIT_CATEGORY_PREFIX}/${isOracleSlug(slug) ? slug : DEFAULT_AUDIT_CATEGORY}`;
+};
 
 /**
  * Closed-vocabulary members for the holistic bucket: one closed set of
@@ -233,6 +241,12 @@ export const isOracleFindingClass = (
   return parts !== undefined && isOraclePrefix(parts.prefix, vocabulary);
 };
 
+const isClosedClass = (
+  value: string,
+  vocabulary: FindingClassVocabulary
+): boolean =>
+  CLOSED_VOCABULARY.has(value) || vocabulary.classes.includes(value);
+
 /**
  * True when `value` matches the per-bucket convention: a well-formed open id
  * (any slug of the safe id shape after a known oracle prefix or `audit/`) or
@@ -253,7 +267,33 @@ export const isValidFindingClass = (
     return isOracleSlug(parts.slug);
   }
 
-  return CLOSED_VOCABULARY.has(value) || vocabulary.classes.includes(value);
+  return isClosedClass(value, vocabulary);
+};
+
+/**
+ * The closed class an audit finding's category holds, when it holds one;
+ * otherwise `findingClass` unchanged. An oracle id is not read back: only the
+ * tool itself reports under its prefix.
+ */
+export const resolveAuditClass = (
+  findingClass: string,
+  vocabulary: FindingClassVocabulary = EMPTY_FINDING_CLASS_VOCABULARY
+): string => {
+  const parts = splitPrefix(findingClass);
+
+  return (
+      parts?.prefix === AUDIT_CATEGORY_PREFIX &&
+        isClosedClass(parts.slug, vocabulary)
+    ) ?
+      parts.slug
+    : findingClass;
+};
+
+/** The category of an `audit/<category>` class, `undefined` for any other class. */
+export const auditCategoryOf = (findingClass: string): string | undefined => {
+  const parts = splitPrefix(findingClass);
+
+  return parts?.prefix === AUDIT_CATEGORY_PREFIX ? parts.slug : undefined;
 };
 
 const KEBAB_SEGMENT = '[a-z0-9]+(?:-[a-z0-9]+)*';

@@ -509,6 +509,7 @@ describe('computeTally', () => {
       {
         area_tags: ['app'],
         distinct_pr_count: 4,
+        example: null,
         finding_class: 'rule/switch-statement',
         is_oracle: false,
         pr_numbers: [1, 2, 3, 4],
@@ -517,6 +518,7 @@ describe('computeTally', () => {
       {
         area_tags: ['app'],
         distinct_pr_count: 3,
+        example: null,
         finding_class: 'holistic/n-plus-one',
         is_oracle: false,
         pr_numbers: [6, 7, 8],

@@ -1,5 +1,11 @@
 import {afterEach, describe, expect, test, vi} from 'vitest';
-import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -157,7 +163,12 @@ describe('codify-tally run over driver summary comments', () => {
     vi.restoreAllMocks();
   });
 
-  test('a driver category recurring on three merged pull requests is a candidate', () => {
+  test('findings that share only a category are counted and never a candidate, and a shared root cause is one candidate naming it', () => {
+    // The fixture's one `prose` finding becomes one whose review named its cause.
+    const comment = DRIVER_COMMENT.replace(
+      'category=prose',
+      'category=holistic/stale-figure'
+    );
     const root = mkdtempSync(path.join(tmpdir(), 'gaia-tally-driver-'));
     const out: string[] = [];
 
@@ -174,7 +185,7 @@ describe('codify-tally run over driver summary comments', () => {
           body: '',
           // Two summary comments with the same findings: each class still
           // counts the PR once.
-          comments: [DRIVER_COMMENT, DRIVER_COMMENT].map((body) => ({
+          comments: [comment, comment].map((body) => ({
             authorAssociation: 'MEMBER',
             body,
           })),
@@ -201,22 +212,26 @@ describe('codify-tally run over driver summary comments', () => {
         is_oracle: boolean;
         severity_max: string;
       }[];
+      category_counts: {category: string; distinct_pr_count: number}[];
+      class_inventory: {finding_class: string}[];
     };
 
     expect(printed.audited_pr_count).toBe(3);
-    expect(
-      new Set(printed.candidates.map((candidate) => candidate.finding_class))
-    ).toEqual(new Set(['audit/defect', 'audit/prose']));
-    expect(
-      printed.candidates.find(
-        (candidate) => candidate.finding_class === 'audit/defect'
-      )
-    ).toMatchObject({
-      area_tags: ['.gaia/cli'],
-      distinct_pr_count: 3,
-      is_oracle: false,
-      severity_max: 'major',
-    });
+    expect(printed.candidates).toMatchObject([
+      {
+        area_tags: ['.gaia/cli'],
+        distinct_pr_count: 3,
+        finding_class: 'holistic/stale-figure',
+        is_oracle: false,
+        severity_max: 'minor',
+      },
+    ]);
+    expect(printed.category_counts).toEqual([
+      {category: 'defect', distinct_pr_count: 3},
+    ]);
+    expect(printed.class_inventory.map((entry) => entry.finding_class)).toEqual(
+      ['holistic/stale-figure']
+    );
   });
 });
 
@@ -261,8 +276,18 @@ const EDITED_WINDOW: runProcess.ProcessResult = {
   ),
 };
 
-const runTally = (window: runProcess.ProcessResult, history = window) => {
+const runTally = (
+  window: runProcess.ProcessResult,
+  history = window,
+  projectClasses: readonly string[] = []
+) => {
   const root = mkdtempSync(path.join(tmpdir(), 'gaia-tally-history-'));
+
+  mkdirSync(path.join(root, '.gaia'));
+  writeFileSync(
+    path.join(root, '.gaia/finding-classes.json'),
+    JSON.stringify({classes: projectClasses, oracle_prefixes: []})
+  );
   const out: string[] = [];
 
   vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
@@ -287,7 +312,8 @@ const runTally = (window: runProcess.ProcessResult, history = window) => {
     gh,
     printed: JSON.parse(out.join('')) as {
       audited_pr_count: number;
-      candidates: {distinct_pr_count: number; finding_class: string}[];
+      candidates: {example: unknown; finding_class: string}[];
+      category_counts: {category: string; distinct_pr_count: number}[];
       gh_ok: boolean;
     },
   };
@@ -325,8 +351,8 @@ describe('codify-tally run over an edited summary comment', () => {
     ).toEqual([]);
     expect(printed.gh_ok).toBe(true);
     expect(printed.audited_pr_count).toBe(3);
-    expect(printed.candidates).toMatchObject([
-      {distinct_pr_count: 3, finding_class: 'audit/defect'},
+    expect(printed.category_counts).toEqual([
+      {category: 'defect', distinct_pr_count: 3},
     ]);
   });
 
@@ -365,13 +391,85 @@ describe('codify-tally run over an older leftovers heading', () => {
     });
 
     expect(printed.audited_pr_count).toBe(3);
-    expect(printed.candidates).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          distinct_pr_count: 3,
-          finding_class: 'audit/defect',
-        }),
-      ])
-    );
+    expect(printed.category_counts).toContainEqual({
+      category: 'defect',
+      distinct_pr_count: 3,
+    });
+  });
+});
+
+describe('codify-tally run over findings that name a project class', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  type FindingFields = Parameters<typeof fixtureFinding>[0];
+
+  const windowOf = (
+    findingsByPr: Readonly<Record<number, readonly FindingFields[]>>
+  ): runProcess.ProcessResult => ({
+    exitCode: 0,
+    stderr: '',
+    stdout: JSON.stringify(
+      Object.entries(findingsByPr).map(([prNumber, findings]) => ({
+        body: '',
+        comments: [
+          {
+            authorAssociation: 'MEMBER',
+            body: summaryBody(
+              findings.map((fields) =>
+                fixtureFinding({category: 'team/flaky-import', ...fields})
+              )
+            ),
+          },
+        ],
+        number: Number(prNumber),
+      }))
+    ),
+  });
+
+  test('the class is one candidate, its example the newest fixed finding that names a file', () => {
+    const window = windowOf({
+      11: [{file: 'src/older.ts', line: 3, outcome: 'fixed'}],
+      12: [
+        {file: 'src/open.ts', line: 5, outcome: 'open'},
+        {file: 'src/fixed.ts', line: 7, outcome: 'fixed'},
+      ],
+      13: [
+        {file: 'src/newest.ts', line: 9, outcome: 'recorded'},
+        {file: 'PR body', outcome: 'fixed'},
+      ],
+    });
+    const {printed} = runTally(window, window, ['team/flaky-import']);
+
+    expect(printed.candidates).toMatchObject([
+      {
+        example: {
+          line: 7,
+          outcome: 'fixed',
+          path: 'src/fixed.ts',
+          pr_number: 12,
+        },
+        finding_class: 'team/flaky-import',
+      },
+    ]);
+  });
+
+  test('a class whose findings name no file has no example', () => {
+    const fileless = [{file: 'PR body'}];
+    const window = windowOf({11: fileless, 12: fileless, 13: [{file: ''}]});
+    const {printed} = runTally(window, window, ['team/flaky-import']);
+
+    expect(printed.candidates).toMatchObject([{example: null}]);
+  });
+
+  test('a class the project does not list is only counted', () => {
+    const window = windowOf({11: [{}], 12: [{}], 13: [{}]});
+    const {printed} = runTally(window);
+
+    expect(printed.candidates).toEqual([]);
+    expect(printed.category_counts).toEqual([
+      {category: 'team/flaky-import', distinct_pr_count: 3},
+    ]);
   });
 });

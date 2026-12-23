@@ -9,7 +9,8 @@
  * covers or a decline
  * (committed store or legacy ledger) suppresses, and prints the candidate
  * list, the classes a decline suppresses (`team_declined`) and the classless
- * `unclassified` recurrence signal as JSON to stdout. The
+ * `unclassified` recurrence signal as JSON to stdout. An audit category that
+ * names no root cause is only counted (`category_counts`). The
  * statusline refresher composes a nudge reason from `triggers` (or from
  * counts when no review snapshot exists); `/gaia-codify` re-runs this
  * to get the live list.
@@ -53,6 +54,7 @@ const HELP_TEXT = `Usage: gaia codify-tally
   as the \`unclassified\` field instead of a candidate.
 
   Also emits audited_pr_count (the window's audited-PR denominator),
+  category_counts (audit categories that name no root cause, never candidates),
   class_inventory (every uncovered, unsuppressed counted class,
   below-threshold included), team_declined (the at-threshold classes a
   decline suppresses, same shape as candidates), unclassified_window_count (the classless
