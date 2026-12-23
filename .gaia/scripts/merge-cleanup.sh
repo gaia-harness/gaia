@@ -105,7 +105,8 @@ if [ "$pull_request_state" != MERGED ]; then
 fi
 
 default_branch="$(gaia_default_branch "$main_root")"
-pull_steps="git -C $main_root pull --ff-only origin $default_branch, then pnpm -C $main_root install --frozen-lockfile"
+install_step="(cd $main_root && pnpm install --frozen-lockfile)"
+pull_steps="git -C $main_root pull --ff-only origin $default_branch, then $install_step"
 if [ "$branch" = "$default_branch" ]; then
   stop "pull request #$pull_request comes from a branch named $branch, which is this repository's default branch. Nothing was changed." \
     "clean up by hand: find which local branch and worktree held this work, and leave $branch alone."
@@ -166,7 +167,7 @@ if branch_exists; then
   if ! git -C "$main_root" merge-base --is-ancestor "refs/heads/$branch" "$merged_head"; then
     if [ -n "$tree" ] && [ -f "$SCRIPT_DIRECTORY/kept-worktrees.sh" ]; then
       bash "$SCRIPT_DIRECTORY/kept-worktrees.sh" record --tree "$tree" --branch "$branch" \
-        --why "commits pull request #$pull_request did not merge" >/dev/null 2>&1 || true
+        --why "commits pull request #$pull_request did not merge" --pull-request "$pull_request" >/dev/null 2>&1 || true
     fi
     printf 'Commits on %s that pull request #%s did not merge:\n' "$branch" "$pull_request" >&2
     git -C "$main_root" log --oneline "$merged_head..refs/heads/$branch" >&2
@@ -248,6 +249,6 @@ if ! git -C "$main_root" diff --quiet "$head_before_pull" HEAD -- pnpm-lock.yaml
   || { [ -d "$modules_directory" ] && [ "$lockfile" -nt "$modules_directory/.modules.yaml" ]; }; then
   (cd "$main_root" && pnpm install --frozen-lockfile) \
     || stop "The install failed. $branch and its worktree are already cleaned up, and the main checkout is pulled." \
-      "run pnpm -C $main_root install --frozen-lockfile and read its output."
+      "run $install_step and read its output."
 fi
 printf 'Cleaned up after pull request #%s. The main checkout was pulled to origin/%s.\n' "$pull_request" "$default_branch"

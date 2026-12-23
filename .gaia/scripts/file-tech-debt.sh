@@ -38,8 +38,9 @@
 #    "issue":<int|null>,"record":"<path|null>"[,"authorship":"unchecked"]}
 #   and prints one stdout line: `filed <n>`, `matched <n>`,
 #   `diverted <count> <record-path>`, `refused-authored`, `absent`, `transient` or
-#   `failed <reason>`. A finding with field problems names every one on stderr
-#   and fails with the first. `failed create` prints gh's error on stderr.
+#   `failed <reason>`. A finding with missing or misnamed fields has each
+#   named on stderr and fails with the first; a bad label value fails later, as
+#   `metadata-check`. `failed create` prints gh's error on stderr.
 #   `refused-authored` means the finding's site is in the
 #   committed diff of the tree holding this script against its merge base with
 #   the default branch: no issue is created, any retry copy is removed, and
@@ -569,7 +570,8 @@ field_problem() {
   printf 'file-tech-debt: %s: %s\n' "$1" "$2" >&2
 }
 
-# check_fields: names every field problem in one run, then fails with the first.
+# check_fields: names every missing or misnamed field in one run, then fails with
+# the first. Label values, `audience` included, are `metadata-check`'s.
 # The messages carry field names only, never a value: the finding may be
 # security-class. Reads cmd_file's locals.
 # shellcheck disable=SC2016 # the backticks quote field names in the messages
@@ -746,8 +748,9 @@ cmd_file() {
       ;;
   esac
 
-  # The security-class check runs only here, past every point that saves the
-  # finding on this machine, so a missing field never costs a saved record.
+  # A security-class finding waits until here for its field check: a failed
+  # visibility read, probe or dedup above saves it on this machine even with a
+  # field missing.
   [ "$sensitive" -eq 0 ] || check_fields
 
   local body_file="$work_directory/issue-body.md"

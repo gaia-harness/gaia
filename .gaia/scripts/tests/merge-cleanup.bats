@@ -506,8 +506,8 @@ check_unmerged_stop_is_recorded() { # <dir>
   prepare_tree "$1" nolock unpushed || return 1
   clean_up
   [ "$STATUS" -eq 1 ] || { echo "FAIL: exit $STATUS: $OUT"; return 1; }
-  grep -qF "$(cd "$TREE" && pwd -P)"$'\t'"$BRANCH"$'\t' "$MAIN/.gaia/local/kept-worktrees.tsv" \
-    || { echo "FAIL: the kept tree is not in the ledger"; return 1; }
+  grep -F "$(cd "$TREE" && pwd -P)"$'\t'"$BRANCH"$'\t' "$MAIN/.gaia/local/kept-worktrees.tsv" | grep -qE $'\t[0-9]+$' \
+    || { echo "FAIL: the kept tree is not in the ledger with its pull request"; return 1; }
 }
 
 check_failed_pull_is_reported() { # <dir>

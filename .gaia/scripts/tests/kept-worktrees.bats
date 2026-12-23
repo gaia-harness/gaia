@@ -87,6 +87,27 @@ blocked_ledger_run() {
   printf '%s\n' "$output" | grep -Fq "git worktree remove --force $TREE" || { printf '%s\n' "$output"; return 1; }
 }
 
+# bats test_tags=protected
+@test "an entry for unmerged commits sends the reader to the cleanup and prints no removal command" {
+  bash "$KEPT" record --tree "$TREE" --branch "$BRANCH" --why "commits pull request #7 did not merge" --pull-request 7
+  remind
+  plain_output | grep -Fxq -- "- $TREE (branch $BRANCH): commits pull request #7 did not merge" || { printf '%s\n' "$output"; return 1; }
+  printf '%s\n' "$output" | grep -Fq 'merge-cleanup.sh --pr 7' || { printf '%s\n' "$output"; return 1; }
+  printf '%s\n' "$output" | grep -Eq -- '--force|branch -D' && { printf 'removal command: %s\n' "$output"; return 1; }
+  true
+}
+
+# bats test_tags=protected
+@test "an entry whose tree moved to another branch is dropped and not listed" {
+  seed_ledger "$TREE" "$BRANCH" "uncommitted changes"
+  git -C "$TREE" switch -q -c follow-up || return 1
+  remind
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output"; return 1; }
+  [ -z "$output" ] || { printf '%s\n' "$output"; return 1; }
+  grep -Fq "$TREE" "$LEDGER" && { printf 'not dropped:\n'; cat "$LEDGER"; return 1; }
+  true
+}
+
 @test "a linked worktree whose upstream reads [gone] is listed" {
   gone_upstream || return 1
   remind
