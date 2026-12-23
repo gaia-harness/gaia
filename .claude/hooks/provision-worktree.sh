@@ -441,21 +441,29 @@ install_workspace() {
 # what keeps them current rather than merely present, which is the property a
 # create-time run cannot hold once the branch moves.
 #
-# Typegen runs once per registered package that carries a react-router config,
-# from that package's own directory, since the app's routes and its installed
-# CLI live there and not at the repository root.
+# Typegen runs once per registered package that carries a react-router config or
+# whose Vite config wires GAIA's port plugin, from that package's own directory,
+# since the app's routes and its installed CLI live there and not at the
+# repository root.
 #
 # Prefer the package's OWN installed CLI: the install step above is what gives
 # the tree its own `node_modules`, and once it exists that is the copy whose
 # resolution matches the app's own imports. Borrowing the main checkout's copy
 # of the same package is the fallback for a tree where the install above could
 # not run (no lockfile, no pnpm on PATH, or the install itself failed). A CLI
-# at the repository root is deliberately never tried: a package that resolves
-# nothing of its own is reported FAILED, not silently run from the wrong cwd.
+# at the repository root is deliberately never tried: a package with no CLI of
+# its own in this tree or in the main checkout is logged, never run from the wrong
+# cwd.
 generate_typed_routes() {
   # shellcheck disable=SC1091
   if ! source "$self_directory/lib/gaia-packages.sh" 2>/dev/null; then
     log "TYPEGEN FAILED (non-fatal): .claude/hooks/lib/gaia-packages.sh is missing, so the packages to generate routes for are unknown"
+    return 0
+  fi
+  # shellcheck disable=SC1091
+  if ! source "$self_directory/../../.gaia/scripts/worktree-ports-lib.sh" 2>/dev/null \
+    || ! type gaia_ports_has_port_plugin >/dev/null 2>&1; then
+    log "TYPEGEN FAILED (non-fatal): .gaia/scripts/worktree-ports-lib.sh is missing or out of date, so which packages have typed routes is unknown"
     return 0
   fi
   local packages_status=0
@@ -464,7 +472,7 @@ generate_typed_routes() {
     log "TYPEGEN FAILED (non-fatal): $GAIA_PACKAGES_ERROR"
     return 0
   fi
-  local main_root package_name package_path package_prefix package_directory has_router_config router_config cli
+  local main_root package_name package_path package_prefix package_directory has_router_config cli
   main_root="$(gaia_resolve_main_root "$tree" 2>/dev/null)" || main_root=""
   while IFS=$'\t' read -r package_name package_path; do
     [ -n "$package_name" ] || continue
@@ -475,16 +483,21 @@ generate_typed_routes() {
     fi
     package_directory="${tree}/${package_prefix%/}"
     has_router_config=0
-    for router_config in "$package_directory"/react-router.config.*; do
-      [ -e "$router_config" ] && has_router_config=1
-    done
-    [ "$has_router_config" -eq 1 ] || continue
+    if gaia_ports_has_router_config "$package_directory"; then
+      has_router_config=1
+    else
+      gaia_ports_has_port_plugin "$package_directory" || continue
+    fi
 
     cli="$tree/${package_prefix}node_modules/.bin/react-router"
     if [ ! -x "$cli" ] && [ -n "$main_root" ]; then
       cli="$main_root/${package_prefix}node_modules/.bin/react-router"
     fi
-    if [ ! -x "$cli" ]; then
+    # The plugin alone does not say the package uses React Router, so without a
+    # CLI there is nothing to report as broken.
+    if [ ! -x "$cli" ] && [ "$has_router_config" -eq 0 ]; then
+      log "typegen skipped for package $package_name: it wires GAIA's port plugin but has no react-router config and no react-router CLI"
+    elif [ ! -x "$cli" ]; then
       log "TYPEGEN FAILED (non-fatal) for package $package_name: no react-router CLI at ${package_prefix}node_modules/.bin in $tree or the main checkout -- run 'pnpm install' there"
     elif (cd "$package_directory" && "$cli" typegen) >/dev/null; then
       log "generated typed routes for package $package_name in $package_directory"
