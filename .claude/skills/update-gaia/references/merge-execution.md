@@ -66,9 +66,8 @@ The note is `service-layer-changed` when L exists and B is missing or differs fr
 |---|---|---|---|
 | any | A and B missing | Copy L | `add` |
 | any | A missing, B exists | Nothing: the user deleted it | `removed` |
-| `owned` | B missing, A exists | Back up A, then copy L over it | `overwrite` |
-| `shared`, `wiki-owned` | B missing, A equals L | Nothing | `skip`, note `already-latest` |
-| `shared`, `wiki-owned` | B missing, A differs from L | Nothing | `open`, kind `absent-baseline` |
+| any | B missing, A equals L | Nothing | `skip`, note `already-latest` |
+| any | B missing, A differs from L | Nothing | `open`, kind `absent-baseline` |
 | any | B equals L | Nothing | `skip`, note `no-upstream-change` |
 | any | A equals B | Back up A, then copy L over it | `overwrite` for `owned`, else `merge` |
 | any | A equals L | Nothing | `skip`, note `already-latest` |
