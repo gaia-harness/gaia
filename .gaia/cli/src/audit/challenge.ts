@@ -2,7 +2,6 @@
  * Challengers try to refute each Critical or Major finding against the code
  * and the brief; a dispute settles a fixer's refusal from the brief alone.
  */
-import path from 'node:path';
 import {findVerdict, verdictDetail} from './challenge-verdict.js';
 import {callChallenger} from './challenger-call.js';
 import {
@@ -10,6 +9,12 @@ import {
   requireCitation,
   VERDICT_TEXT_LIMIT,
 } from './citation.js';
+import {
+  findingLocation,
+  freshStep,
+  publicName,
+  publicStem,
+} from './finding-names.js';
 import {threatModelFile} from './machinery.js';
 import {AuditStop, readPrompt} from './model.js';
 import type {Finding, FlowContext, Severity} from './state.js';
@@ -34,6 +39,14 @@ const disputeKeywords = [
   'BRIEF-SILENT',
 ] as const;
 
+export {
+  findingLocation,
+  freshStep,
+  pathSafe,
+  publicName,
+  publicStem,
+} from './finding-names.js';
+
 /**
  * A refute with no `file:line` reads as STANDS when `isCitationRequired`.
  * `settleConflicts` rules on the open Critical and Major requirement
@@ -47,51 +60,6 @@ type ChallengeOptions = {
     ruling?: {isRulingAllowed: boolean}
   ) => Promise<Finding[]>;
 };
-
-/** A finding id as a file stem under `calls/`. */
-export const pathSafe = (id: string): string => id.replaceAll(/[^\w.-]+/g, '-');
-
-/**
- * `base`, or `base-<n>` for the first n whose prompt file is absent: a
- * finding disputed in two fixes must not overwrite its first call's files.
- */
-export const freshStep = (context: FlowContext, base: string): string => {
-  const isTaken = (step: string): boolean =>
-    context.effects.readFile(
-      path.join(context.auditFolder, 'calls', `${step}.prompt.txt`)
-    ) !== undefined;
-
-  if (!isTaken(base)) return base;
-
-  let attempt = 2;
-
-  while (isTaken(`${base}-${attempt}`)) attempt += 1;
-
-  return `${base}-${attempt}`;
-};
-
-// A diverted security finding never reaches the PR by id: labels, step names
-// and park reasons name it through these.
-export const publicName = (finding: Finding): string =>
-  finding.isSecurity ? 'a security finding' : finding.id;
-
-/**
- * The finding's part of a step name or fix label, which reach the PR in an
- * interrupted reason. A security finding takes its position in the local
- * record, unique without being its id. A finding marked security only later
- * keeps its id in an earlier interrupted reason; commit messages never carry a
- * stem (`fix-commit.ts`).
- */
-export const publicStem = (context: FlowContext, finding: Finding): string =>
-  finding.isSecurity ?
-    `security-${context.state.findings.indexOf(finding) + 1}`
-  : pathSafe(finding.id);
-
-/** `file:line`, or the file alone when the finding names no line. */
-export const findingLocation = (
-  finding: Pick<Finding, 'file' | 'line'>
-): string =>
-  finding.line === undefined ? finding.file : `${finding.file}:${finding.line}`;
 
 const severityRank = (severity: Severity): number =>
   severities.indexOf(severity);
