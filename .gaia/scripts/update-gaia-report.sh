@@ -518,7 +518,7 @@ EOF
 # relative to: a file in `references/` calls its neighbor `publish.md`.
 searches() {
   local tracked from_latest=''
-  tracked="$(git -C "$TREE" -c core.quotePath=false ls-files)" || return 1
+  tracked="$(set -o pipefail; git -C "$TREE" ls-files -z | tr '\0' '\n')" || return 1
   if [ -n "$LATEST_DIR" ]; then
     from_latest="$(manifest_keys "$LATEST_DIR")" || return 1
   fi
