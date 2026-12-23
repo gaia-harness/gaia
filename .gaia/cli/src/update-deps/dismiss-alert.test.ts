@@ -92,7 +92,7 @@ describe('dismiss-alert refusals send no request', () => {
         error: 'non-github-remote',
         exit: 1,
         name: 'a gitlab.com origin is non-github-remote',
-        origin: 'git@gitlab.com:acme/widgets.git',
+        origin: 'https://gitlab.com/acme/widgets.git',
       },
       {
         alert: 41,

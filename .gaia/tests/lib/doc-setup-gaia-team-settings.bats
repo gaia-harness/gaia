@@ -76,9 +76,9 @@ real_surface() {
 # check_project_json <file>: every jq read of a .gaia/*.json file targets
 # .gaia/project.json, the sandbox recommendation is read from it (the
 # isolation policy is read only by the isolation reference, checked below),
-# and exactly two
-# commits stage it: the isolation-policy commit and the land step that commits
-# recorded setup decisions. A read of .gaia/local/settings.json is not a
+# and exactly one
+# commit stages it: the land step, which carries every team setting and
+# recorded setup decision. A read of .gaia/local/settings.json is not a
 # team setting: it is the per-machine opt-ins file (the statusline left-side
 # choice), so it is left out of the read set.
 check_project_json() {
@@ -98,8 +98,8 @@ check_project_json() {
     return 1
   }
   staged="$(grep -cE '^git add \.gaia/project\.json' "$file" || true)"
-  [ "$staged" -eq 2 ] || {
-    echo "expected 2 commits staging .gaia/project.json (the isolation policy and the land step), found ${staged}" >&2
+  [ "$staged" -eq 1 ] || {
+    echo "expected 1 commit staging .gaia/project.json (the land step), found ${staged}" >&2
     return 1
   }
 }
@@ -134,6 +134,35 @@ check_isolation_reference() {
 
 @test "the isolation reference reads its policy from .gaia/project.json" {
   check_isolation_reference "$ISOLATION_REFERENCE"
+}
+
+# records_after_who_records <host> <admin> <github-repository record>: run the
+# `## Who records project decisions` block of setup-decisions.md on the default
+# branch of a throwaway repository, then print the recorded ids.
+records_after_who_records() {
+  local repo="${BATS_TEST_TMPDIR}/records-$1-$2-$3" block
+  block="$(awk '/^## / { seen = ($0 == "## Who records project decisions") }
+    seen && /^```$/ { exit }
+    seen && inside { print }
+    seen && /^```bash$/ { inside = 1 }' "${REFERENCES_DIRECTORY}/setup-decisions.md")"
+  [ -n "$block" ] || return 1
+  git init -q -b main "$repo"
+  mkdir "${repo}/.gaia"
+  jq -n --arg repository "$3" '{setup_decisions: {
+    "github-repository": $repository,
+    "squash-only": "not-applicable",
+    "auto-merge": "not-applicable",
+    "isolation-policy": "applied"}}' >"${repo}/.gaia/project.json"
+  (cd "$repo" && FOUND=true HOST="$1" ADMIN="$2" AUTH_STATUS=ok DEFAULT_BRANCH=main \
+    bash -c "$block" >/dev/null) || return 1
+  jq -r '.setup_decisions | keys | join(" ")' "${repo}/.gaia/project.json"
+}
+
+@test "an admin on GitHub drops the not-applicable records made while the origin read as another host" {
+  local every='auto-merge github-repository isolation-policy squash-only'
+  [ "$(records_after_who_records github.com true not-applicable)" = isolation-policy ]
+  [ "$(records_after_who_records github.com true applied)" = "$every" ]
+  [ "$(records_after_who_records github.com false not-applicable)" = "$every" ]
 }
 
 # ---------------------------------------------------------------------------

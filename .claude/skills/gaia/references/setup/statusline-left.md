@@ -1,10 +1,8 @@
-# Statusline left-side question
+# Statusline left side
 
-`/setup-gaia` Phase 4.6 reads this file, whole, on every run for `## The routing warning`, and when its gate says a choice or a record is owed. Control returns to Phase 4.6 of `setup-gaia.md`, which falls through to Phase 5.
+`setup-gaia.md` Phase 4.6 names the sections to run.
 
 ## The routing warning
-
-Find the statusLine the project actually runs: the first of `.claude/settings.local.json`, `.claude/settings.json` and `~/.claude/settings.json` that sets `statusLine.command`.
 
 ```bash
 EFFECTIVE_STATUSLINE=""; EFFECTIVE_SOURCE=""
@@ -15,24 +13,18 @@ done
 printf '%s\n%s\n' "$EFFECTIVE_SOURCE" "$EFFECTIVE_STATUSLINE"
 ```
 
-The command routes through GAIA when its text names `gaia-statusline.sh`, or when it runs a wrapper script whose own text names `gaia-statusline.sh` (read the script the command runs, one level deep). Otherwise print this warning, filling in the source file, and continue; it is advisory and changes nothing:
+The command is right when it names `gaia-statusline.sh`, or runs a script whose own text does; read that script. Otherwise print this and continue with the choice:
 
 > Warning: this project's effective statusLine (from `<EFFECTIVE_SOURCE>`) does not run `.gaia/statusline/gaia-statusline.sh`. Without it you get no GAIA nudges, and no context readings are written, so the context checkpoint has no reading to act on. To fix it, remove the `statusLine` key from `<EFFECTIVE_SOURCE>` (when that is `.claude/settings.local.json`), or point it at a wrapper that runs `gaia-statusline.sh`.
 
-The choice below still runs after the warning: it takes effect once the statusLine is routed through GAIA again.
-
 ## The question
 
-Use `AskUserQuestion`, header **`Statusline`**, question "You have your own global statusline. Which one should draw the left side of the statusline in this project?", with these two options in this exact order:
+`AskUserQuestion`, header `Statusline`: "You have your own global statusline. Which one should draw the left side of the statusline in this project?", options in this order:
 
 - **Use GAIA's statusline bar (Recommended)**: project, branch, model and effort, a context bar whose colors match the context checkpoint bands, and 5-hour and 7-day usage when Claude Code reports them.
 - **Keep my own statusline**: your global `statusLine.command` keeps drawing the left side.
 
-Either way GAIA's nudges stay on the right and context readings are still written. Choosing "Other" or dismissing the question writes nothing, so the question re-fires on a later `/setup-gaia` run.
-
-## The write
-
-Write `gaia` for the first option or `user` for the second, keeping any other key already in the file. A file without version 1, or one that does not parse, is replaced, since the statusline reads it as missing anyway:
+Dismissed: write and record nothing. Otherwise write `gaia` or `user`; the block keeps the file's other keys:
 
 ```bash
 LEFT="<gaia|user>"
@@ -45,13 +37,9 @@ else
 fi && mv -f "$tmp" .gaia/local/settings.json || rm -f "$tmp"
 ```
 
-Then record the choice: `gaia` runs `.gaia/cli/gaia setup record statusline-left applied`, `user` runs `.gaia/cli/gaia setup record statusline-left declined`. "Other" or a dismissal wrote nothing and records nothing.
-
-The statusline reads the choice on its next render; no restart is needed. Nothing is committed: the file is gitignored. This file is not `.gaia/local/protected/checkpoint-override.json`, the human-only audit checkpoint override, which Claude never writes.
+Then record it: `gaia` is `.gaia/cli/gaia setup record statusline-left applied`, `user` is `.gaia/cli/gaia setup record statusline-left declined`. It shows on the next render, with no restart. Never write `.gaia/local/protected/checkpoint-override.json`: only the user does.
 
 ## Record a settled choice
-
-Run when `statusline-left` is owed and no question is needed: no global statusline, or a `gaia` or `user` choice that stands. Run with Phase 4.6's `GLOBAL_STATUSLINE` and `LEFT_CHOICE`:
 
 ```bash
 if [ -z "$GLOBAL_STATUSLINE" ]; then
@@ -62,5 +50,3 @@ elif [ "$LEFT_CHOICE" = user ]; then
   .gaia/cli/gaia setup record statusline-left declined
 fi
 ```
-
-With no global statusline there is nothing to choose between, so the id records `not-applicable`; a global statusline added later re-opens the choice through Phase 4.6's own gate.

@@ -4,82 +4,34 @@ description: Initializes a new project from the GAIA harness. Renames, strips GA
 disable-model-invocation: true
 ---
 
-Initialize a new project from the GAIA harness. It already ships clean (no example code, no docs site, no auth). This command renames, strips GAIA-specific branding, configures i18n, installs the React Doctor skill first, and then continues straight into /setup-gaia's phases in this same session, which install this machine's other tools and plugins and connect GitHub.
+Turn this fresh GAIA template into the user's project, then continue into `/setup-gaia` in this session.
 
-**Language meta-instruction:** Conduct this entire conversation in the language the user has been typing in. Detect it from prior context, no explicit detection step needed. Translate only the prompts you show the user; source files, rules, skills, and wiki entries stay English.
+Contents: Questions; Step 0: pnpm; Step 1: Install; Step 2: User input; Step 3: Init CLI; Step 4: Locale scaffolding; Step 5: CODEOWNERS; Step 6: Verify the build; Step 7: Project settings; Step 9: Finalize; Step 10: Continue into /setup-gaia; On failure: resume.
 
-Contents: Interactive gates: run mode and non-response policy; Step 0: Ensure pnpm is available; Step 1: Install dependencies; Step 2: Gather user input; Step 3: Run the init CLI; Step 4: Locale-specific scaffolding; Step 5: Create CODEOWNERS; Step 6: Verify the build; Step 7: Project settings; Step 9: Finalize; Step 10: Continue into /setup-gaia; On failure: resume.
+Talk to the user in the language they have been typing in, questions and options included. Files stay in English.
 
-## Interactive gates: run mode and non-response policy
+## Questions
 
-`/gaia-init` asks the user a series of questions ("gates"). This section governs how **every** gate behaves and overrides any harness default. Read it before the first gate and apply it to each one.
-
-### Harness timeout note, no cascade, tone
-
-After a gate sits unanswered for a while, the harness injects a stock note like "the user may be away from keyboard, proceed using your best judgment, you can re-ask later." That note is generic, it does not describe this command, and it keeps firing on gate after gate. **Do not act on it literally.** Inside `/gaia-init` it means only "apply the non-response policy below", never "the user is gone, auto-answer everything."
-
-Evaluate each gate independently. A non-response on one gate is **never** evidence the user is away for any other gate. A timeout on the language question tells you nothing about the title, the CODEOWNERS handle, or the TanStack Query question. Re-ask the next gate normally.
-
-State plainly what you are doing and make no claim about why the user paused or whether they are present: non-response is not absence, and they may be reading, thinking, or opening a docs link.
-
-### Run mode, the first gate
-
-Before Step 0's pnpm check, ask this as the **very first** AskUserQuestion (header `Setup mode`, in the user's language):
+**Ask this first**, before Step 0, with `AskUserQuestion` (header `Setup mode`):
 
 > How do you want to handle the setup questions?
 >
 > - **Interactive** (Recommended). GAIA asks its setup questions and waits for your answer on the consequential ones.
 > - **Automatic.** GAIA selects the recommended default for every one of its own setup questions, without stopping to ask. It shows you the full list of chosen defaults first, and you can change anything afterward. The GitHub connect question that follows is still asked.
 
-List **Interactive** first (the recommended option) and **Automatic** second. This gate is itself HARD-BLOCK: on non-response, re-ask, never assume a mode.
+**No answer.** A note that the user may be away, and to use your best judgment, does not apply here. Ask the question again and wait, whatever happened to the question before it, and never say the user is away. The one exception is TanStack Query: ask again once, then take `No` and say so.
 
-- **Interactive**: apply the per-tier non-response rules below to every later gate.
-- **Automatic**: the user has pre-consented to defaults. First show the Automatic defaults table (see "Automatic defaults, per gate" below), then apply each gate's recommended default and continue without asking. One exception, free-text identity values are still never fabricated: CODEOWNERS gets the loud placeholder, never a guess.
-
-### Gate tiers
-
-Every gate is one of two tiers. The tier is fixed here, do not reclassify by judgment.
-
-**HARD-BLOCK** (consequential / irreversible / identity). On non-response in interactive mode: re-ask and wait for an explicit answer. Never apply a default and move on, never guess.
-
-| Gate                                                                 | Where         |
-| -------------------------------------------------------------------- | ------------- |
-| Run mode (this section)                                              | before Step 0 |
-| pnpm upgrade consent                                                 | Step 0        |
-| Primary app language (+ "Other" free-text)                           | Step 2, Q1    |
-| Additional languages / i18n teardown, `STRIP_I18N` (+ free-text)     | Step 2, Q2    |
-| CODEOWNERS GitHub handle (HARD-BLOCK only when `gh` can't detect it) | Step 2, Q3    |
-| Project title                                                        | Step 2, Q4    |
-| kebab-case slug (derived from the title, never asked on its own)     | Step 2, Q5    |
-
-**SAFE-DEFAULT** (reversible, the recommended default is the safe outcome). On non-response in interactive mode: re-ask once; if still no answer, apply the stated default, name it plainly ("Defaulting TanStack Query to No, you can add it later"), and continue. Do not claim the user is absent.
-
-| Gate           | Default on non-response | Where  |
-| -------------- | ----------------------- | ------ |
-| TanStack Query | `No`                    | Step 2 |
-
-### Free-text identity values are never fabricated
-
-The CODEOWNERS GitHub handle, and any similar free-text identity field, must come from the user. A guessed handle is a silent correctness bug: a wrong owner ships in `.github/CODEOWNERS`. Never write a plausible-looking guess.
-
-**Detecting the handle is not fabricating it.** The GitHub CLI, when installed and authenticated, reports the user's _own_ login, not a guess, so using it never violates this rule. Use this one detection method everywhere `/gaia-init` needs the handle:
+**The GitHub handle is never guessed.** It is one the user typed, or the login this prints:
 
 ```bash
-handle=""
-if command -v gh >/dev/null 2>&1; then
-  handle="$(gh api user --jq .login 2>/dev/null)"
-fi
-# $handle is the authenticated login, or empty on any failure
+command -v gh >/dev/null 2>&1 && gh api user --jq .login 2>/dev/null
 ```
 
-`gh api user` is the most reliable method: a single call both verifies auth and returns the login. Treat detection as **failed** if `gh` is absent, unauthenticated, or the call returns empty. Do **not** fall back to `git config user.name` (a display name, not a handle) or remote-URL parsing (there is no remote at init time). Never invent a plausible-looking handle: write only one the user typed or `gh` detected, or, in Automatic mode, the placeholder below.
+Never take it from `git config` or a URL. The placeholder `REPLACE-WITH-YOUR-GITHUB-HANDLE` stands in only when the user picks `Set it later`, or when Automatic mode finds no login.
 
-- Interactive: offer the gh-detected handle as the recommended default; the user can override it. HARD-BLOCK applies only when detection failed (no default to fall back to): re-ask, do not reach Step 5 without a real handle.
-- Automatic: use the gh-detected handle when available. Only when detection also fails, write a loud placeholder that fails visibly, never a guess. Use `REPLACE-WITH-YOUR-GITHUB-HANDLE`, GitHub flags it as an unknown owner so the gap is obvious, and surface it as a required follow-up in Step 10's `### CODEOWNERS follow-up`.
+### Automatic mode
 
-### Automatic defaults, per gate
-
-When the user chose Automatic, first detect the project folder name (`basename "$(git rev-parse --show-toplevel)"`), run the GitHub-handle detection from "Free-text identity values are never fabricated" above, and use the already-detected primary language, then show the user this table (substitute the bracketed values, leave everything else verbatim) so they can catch anything before init proceeds:
+Read the folder name (Step 2) and the handle, show this table with the bracketed values filled in, then go on with these values and ask nothing. A pnpm update (Step 0) counts as agreed.
 
 > **Automatic mode. Applying these defaults:**
 >
@@ -94,71 +46,45 @@ When the user chose Automatic, first detect the project folder name (`basename "
 > | Sandbox recommendation    | Not recommended (GAIA's default, never asked)                                           | Yes, `/setup-gaia --reconfigure`                           |
 > | Team git isolation policy | Always use worktrees (GAIA's default, never asked)                                      | Yes, `/setup-gaia --reconfigure`                           |
 
-Exactly one row per setting. The CODEOWNERS row shows the gh-detected handle, otherwise the `REPLACE-WITH-YOUR-GITHUB-HANDLE` placeholder, and nothing else.
-
-Then apply the defaults and proceed without stopping (the user chose Automatic; do not block, they can interrupt if they want to change something):
-
-- pnpm upgrade (Step 0): upgrade (Yes), it is required to continue.
-- Primary language (Q1): the detected user language.
-- Additional languages / i18n (Q2): primary-only, keep i18n scaffolding (`STRIP_I18N=false`). The teardown is never auto-selected.
-- CODEOWNERS (Q3): the gh-detected handle when available; otherwise the `REPLACE-WITH-YOUR-GITHUB-HANDLE` placeholder, flagged as a required Step 10 follow-up.
-- Project title (Q4): title-cased folder name.
-- kebab slug (Q5): the slug derived from the folder name, or `app` when that derives nothing.
-- TanStack Query (Step 2): `No` (`QUERY=false`).
-
-Step 7's two team defaults are the same in both modes, so they need no Automatic default of their own.
-
 ## Step 0: Ensure pnpm is available (and new enough)
 
-**First, ask the run-mode gate** ("Interactive gates: run mode and non-response policy" above) and hold the answer for every later gate. Then read `.claude/skills/gaia/references/toolchain.md` and run its `## pnpm`. It runs here because Step 1 needs pnpm. Its consent question is the pnpm upgrade gate: _non-response is HARD-BLOCK, re-ask and never auto-upgrade or auto-exit on a timeout; Automatic mode answers Yes._ A stop here exits `/gaia-init`, and Step 0 runs before any file is installed or renamed, so it leaves the clone untouched.
+Read `.claude/skills/gaia/references/toolchain.md` and follow its `## pnpm`. When its update question gets no answer, ask it again and wait: only a no stops. A stop there ends `/gaia-init`; nothing has changed yet.
 
 ## Step 1: Install dependencies
 
-The project was just created from the template, `node_modules/` does not exist yet. Install before doing anything else so later steps (typecheck, tests, build) can run.
-
-Tell the user: "Installing dependencies, this may take a minute…" then run:
+A failure in the first or second command stops `/gaia-init`. Say "Installing dependencies, this may take a minute…":
 
 ```bash
 pnpm install --config.confirm-modules-purge=false
 ```
 
-`--config.confirm-modules-purge=false` keeps the install non-interactive. `/gaia-init` runs with no TTY, so if the clone carries a stale or mismatched `node_modules/`, a bare `pnpm install` aborts with `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY` waiting for a purge confirmation it can never receive. The flag suppresses only that prompt and leaves lockfile resolution untouched. (Do not use `CI=true`: it forces `--frozen-lockfile`, which refuses any lockfile change.)
+Say "Installing Chromium for the browser tests…" and run `pnpm -C apps/web exec playwright install chromium`. When it fails, or when a browser launch on Linux later reports missing dependencies (Step 6 is the first), follow `toolchain.md`'s `## Chromium`, and stop until it is fixed.
 
-If install fails, stop and report the error.
-
-Then tell the user "Installing Chromium for the browser tests…" and run `pnpm -C apps/web exec playwright install chromium`. It runs here because Step 6's `pnpm test:ci` fails without a browser. If it fails, or a Linux browser launch reports missing dependencies, follow `## Chromium` in `.claude/skills/gaia/references/toolchain.md`, and stop `/gaia-init` until it is fixed.
-
-Then tell the user "Installing the React Doctor skill…" and run `bash .gaia/scripts/install-react-doctor.sh`. It runs here, before any later step reads a file under `apps/web/`, because Claude Code lists the skills in `apps/web/.claude/skills/` the first time the session reads a file in that folder, and a skill added after that scan appears only from the next session. It records nothing: `/setup-gaia`'s tool step finds the skill already installed and records it. If it fails, show its error as a warning and continue; `/setup-gaia` runs the same install again.
+Say "Installing the React Doctor skill…" and run `bash .gaia/scripts/install-react-doctor.sh`, before you read any file under `apps/web/`: this session sees only the skills that are there at that first read. When it fails, show the error as a warning and continue.
 
 ## Step 2: Gather user input (in the user's language)
-
-Keep every prompt below in the user's language.
-
-Before asking any questions, detect the project folder name:
 
 ```bash
 basename "$(git rev-parse --show-toplevel)"
 ```
 
-Use this as the slug default. Derive the title default by replacing hyphens and underscores with spaces and applying title case (e.g. `my-cool-app` → `My Cool App`).
+The default title is the folder name with hyphens and underscores as spaces, in title case (`my-cool-app` is `My Cool App`).
 
-Ask the two language questions one at a time (Q2 interpolates Q1's answer), then batch the two asked project-identity questions (the slug is derived), then ask the data-layer question alone.
+The tool adds Other to every question by itself: never add an option for it.
 
 ### Q1, Primary app language (asked alone)
 
-_Non-response: HARD-BLOCK. Re-ask; never auto-pick. Automatic mode: the detected user language._
-
-Use AskUserQuestion (header `UI language`) with this single question:
+`AskUserQuestion`, header `UI language`:
 
 > What should be the primary language for this app's UI?
 >
 > - {detected user language} (Recommended): what you've been typing in.
 > - {second language}
 
-`{second language}` is always a real language different from the first option, never a repeat of it:
+`{second language}` is never the first one again:
 
 - Detected language is not English: English.
-- Detected language is English: the system locale's language when it is not English, else Spanish. Read the locale with the command below; an empty value, `C`, `POSIX`, or an English code (`en`) counts as English.
+- Detected language is English: the system's language when it is not English, else Spanish. Empty, `C`, `POSIX` and `en` count as English:
 
 ```bash
 locale_code="${LC_ALL:-${LC_MESSAGES:-$LANG}}"
@@ -166,21 +92,11 @@ locale_code="${LC_ALL:-${LC_MESSAGES:-$LANG}}"
 printf '%s\n' "${locale_code%%[_.@-]*}"
 ```
 
-Resolve the printed code to its English language name (e.g. `de` → German).
-
-Do not add an "Other" option: the tool adds its own, and a hand-added one is an inert button with no input field. A language not listed arrives as typed text through the tool's own Other answer, however the user likes to write it, a name or a code, in English or its own script (e.g. `Polish`, `pl`, or `polski`).
-
-Interpret a typed reply yourself: resolve it to an ISO 639-1 code plus English name. Only ask again if it's genuinely ambiguous or you can't identify the language.
-
-Then confirm a typed reply with an AskUserQuestion (header `Language`) so the user can catch a misread before anything runs, e.g. `Primary language: French (fr). Look right?`, options `Looks right (Recommended)` and `Change it`. A correction typed through Other, or `Change it`, resolves the language again and re-confirms.
-
-Hold the resolved choice as `{primary}` (ISO code + English name); the next batch interpolates it into its labels, which is why Q1 is asked first and alone.
+Take a typed answer in any form (`Polish`, `pl`, `polski`), and ask again only when you cannot tell which language it is. Confirm it (header `Language`): `Primary language: French (fr). Look right?`, `Looks right (Recommended)` / `Change it`. The result is `{primary}`.
 
 ### Q2, Additional languages + i18n scaffolding (asked alone)
 
-_Non-response: HARD-BLOCK. Re-ask; the i18n teardown (`STRIP_I18N=true`) is never auto-selected. Automatic mode: primary-only, keep scaffolding (`STRIP_I18N=false`)._
-
-The primary is now known, so its name can appear in the labels below. Ask this as its own AskUserQuestion (header `Languages`). The localize-later choice is an option of the no-additional-languages branch, so it needs no round-trip of its own:
+`AskUserQuestion`, header `Languages`:
 
 > Primary language is {primary}. Any additional languages?
 >
@@ -188,61 +104,43 @@ The primary is now known, so its name can appear in the labels below. Ask this a
 > - Add more languages now: add locales on top of {primary} during init. You can also ask Claude to add languages later if you'd rather skip this for now.
 > - {primary} only, remove i18n entirely: no additional languages, remove i18n. Smaller bundle, less infra, but a long teardown now, and hard to reverse (you'd rebuild scaffolding and re-wrap every string by hand). Only do this if you're confident the app will remain single-language.
 
-Mark "{primary} only, keep i18n scaffolding" as the recommended/default option.
-
-If the user picks "Add more languages now", ask for the languages as a plain chat message, not AskUserQuestion (its preset options cannot capture free text, and a hand-added "Other" option is an inert button), and wait for the user to type their reply in the prompt. Automatic mode never reaches this question: it keeps primary-only.
+On "Add more languages now", ask in plain text, since the answer is a free list:
 
 > Which languages? List them however you like, names or codes, in English or their own script, separated by commas (e.g. `fr, german, 日本語`).
 
-Interpret the reply yourself: resolve each entry to an ISO 639-1 code, dedupe, and drop any that match {primary}. Only ask again about an entry you genuinely can't identify, don't make the user learn code syntax.
+Drop repeats and `{primary}`, then confirm (header `Locales`): `Adding: German (de), Japanese (ja), Spanish (es). Look right?`, `Looks right (Recommended)` / `Change it`.
 
-Then confirm the resolved list with an AskUserQuestion (header `Locales`) so the user can catch a misread before anything runs, e.g. `Adding: German (de), Japanese (ja), Spanish (es). Look right?`, options `Looks right (Recommended)` and `Change it`. Corrections typed through Other, or `Change it`, resolve the list again and re-confirm before moving to Step 3.
-
-Resolve two values from the answer:
-
-- `LOCALES = unique({primary} code, any additional codes entered above)`. Either {primary}-only option leaves `LOCALES` as just `[{primary}]`.
-- `STRIP_I18N = true` only when the user chose "{primary} only, remove i18n entirely"; otherwise `false`. Adding languages or keeping the scaffolding both leave it `false`.
+- `LOCALES`: the ISO 639-1 code of `{primary}`, then the added ones.
+- `STRIP_I18N`: `true` only when the user chose to remove i18n entirely, otherwise `false`.
 
 ### Q3–Q5, Project identity (one AskUserQuestion; the slug is derived)
 
-_Non-response: title is HARD-BLOCK, re-ask, never guess. CODEOWNERS: offer the gh-detected handle as the recommended default; HARD-BLOCK only when detection failed (no default to fall back to), re-ask, never guess. The slug is never asked: it is derived from the chosen title. Automatic mode: title-cased folder name (title), the slug derived from the folder name or `app` when that derives nothing (slug), and the gh-detected handle (CODEOWNERS) when available, else the `REPLACE-WITH-YOUR-GITHUB-HANDLE` placeholder flagged as a required Step 10 follow-up._
+Ask Q3 and Q4 in one call.
 
-Ask Q3 and Q4 in a single AskUserQuestion call. Each question carries exactly the two real options below, its default first; the tool's own Other takes a typed value. Never add an option that only points at Other (such as "Enter another" or "Type a value"): the tool adds its own, and a hand-added one is an inert button that returns no value.
+**Q3, GitHub username for CODEOWNERS.** Header `CODEOWNERS`. With no detected login, leave it out of the call and ask for the handle in plain text, since a handle is free text.
 
-**Q3, GitHub username for CODEOWNERS.** First run the GitHub-handle detection from "Free-text identity values are never fabricated" above (reuse the automatic-mode result if it already ran). If it yields a handle, the call's AskUserQuestion question (header `CODEOWNERS`) has these options:
+- `@{handle} (Recommended)`, described as `your authenticated GitHub login`.
+- `Set it later`: writes the placeholder.
 
-- `@{handle} (Recommended)`, description: `your authenticated GitHub login`. A gh-detected handle is the user's own identity, not a guess, so it is safe to default to.
-- `Set it later`: writes the `REPLACE-WITH-YOUR-GITHUB-HANDLE` placeholder to `.github/CODEOWNERS` and flags it as a required Step 10 follow-up.
+**Q4, Project title.** Header `Title`.
 
-A different handle arrives through Other. Suggest `@username` format; store the bare handle. If detection fails there is no default, so this stays a free-text identity value that is **never fabricated**: leave Q3 out of the call and ask for the handle as a plain chat message (its answer is open-ended free text), and on interactive non-response HARD-BLOCK and re-ask rather than guessing; in automatic mode, use the loud placeholder so a wrong owner never ships.
+- `{title-cased folder name} (Recommended)`, described as `slug {the slug it derives}`.
+- `{folder name as-is}`, described the same way. When the two are equal, offer the folder name in lower case.
 
-**Q4, Project title.** The call's AskUserQuestion question (header `Title`) has these options:
-
-- `{title-cased folder name} (Recommended)`, description: `slug {the slug it derives}`.
-- `{folder name as-is}`, description: `slug {the slug it derives}`. When the folder name already equals its title-cased form (e.g. `Convene`), offer the folder name lowercased instead.
-
-**Q5, kebab-case slug (derived, not asked).** Derive the slug from the chosen title: lowercase it, replace each run of characters other than `a-z` and `0-9` with one hyphen, and trim leading and trailing hyphens. When that leaves nothing (a title with no ASCII letters or digits, such as one in a non-Latin script), ask for the slug as a plain chat message, since its answer is free text, and re-ask until it is valid kebab-case; automatic mode uses `app`. A title typed through Other re-derives the slug from it. A typed reply of the form `Title / slug` (e.g. `Convene / convene-app`) sets both: the part before ` / ` is the title and the part after is the slug, used as typed once it is valid kebab-case (re-ask if it is not).
+**Q5, kebab-case slug (derived, not asked).** The title in lower case, each run of characters other than `a-z` and `0-9` as one hyphen, none at either end. When nothing is left, ask for a slug in plain text until it is valid kebab-case; Automatic mode takes `app`. A typed `Title / slug` sets both; ask again when that slug is not valid.
 
 ### Q6, TanStack Query (asked alone)
 
-_Non-response: SAFE-DEFAULT. Re-ask once, then `No` (`QUERY=false`). Automatic mode: `No`._
-
-Ask this as its own AskUserQuestion (header `Data layer`):
+`AskUserQuestion`, header `Data layer`. `QUERY` is `false` for No, `true` for Yes:
 
 > Add TanStack Query for client-owned data?
 >
 > - No (Recommended): route loaders own the data; nothing extra is installed.
 > - Yes: pins TanStack Query and wires its provider and Storybook decorator. You can also add it later with `gaia init configure-data-layer --query true`.
 
-Map the answer to `QUERY`: `No` is `false`, `Yes` is `true`.
-
 ## Step 3: Run the init CLI
 
-The deterministic surface lives behind `gaia init`. Each subcommand is idempotent and records its own state in `.gaia/init-state.json`, with its arguments once it succeeds, so `gaia init resume` skips the steps already complete.
-
-`STRIP_I18N` and `LOCALES` were resolved in Step 2: `STRIP_I18N` is `true` only when the user chose "remove i18n entirely", otherwise `false`.
-
-Run sequentially, stopping at the first non-zero exit:
+One after another. When one fails, show its error as printed and follow `## On failure: resume`:
 
 ```bash
 .gaia/cli/gaia init strip-branding --title "<Project Title>"
@@ -252,39 +150,29 @@ Run sequentially, stopping at the first non-zero exit:
 .gaia/cli/gaia init wire-statusline
 ```
 
-`configure-data-layer` prints one JSON line on stdout, `{"changed": [...], "next": [...]}`. Run every command the `next` list names (with Query on that is `pnpm install`) before continuing.
-
-If any of these exit non-zero, surface the structured error verbatim (the CLI prints a JSON line to stderr), then follow "On failure: resume" below.
+`configure-data-layer` prints a `next` list: run each command in it before `rename`.
 
 ## Step 4: Locale-specific scaffolding (when not stripping i18n)
 
-If `STRIP_I18N == false` and `LOCALES` holds any locale other than `en`, read `apps/web/.claude/instructions/add-locale.md` once, then:
+If `STRIP_I18N == true`, read `apps/web/.claude/instructions/remove-i18n.md` and execute every step. Stop on any failure.
 
-1. For each locale in `LOCALES` that is not `en`: resolve its English display name (e.g. `Polish`), native display name (e.g. `Polski`), and RTL flag (`true` for `ar`/`he`/`fa`/`ur`, otherwise `false`); substitute the four template variables, `{{LOCALE_CODE}}`, `{{LANGUAGE_NAME_EN}}`, `{{LANGUAGE_NAME_NATIVE}}`, `{{IS_RTL}}`; and execute Steps 1 to 7.
-2. After the last locale, re-run Step 3's `configure-i18n` line with the same arguments. Every picked locale is registered by now, so it drops any template locale the user did not pick (`en`, when `LOCALES` leaves it out).
+Otherwise, when `LOCALES` holds any locale other than `en`, read `apps/web/.claude/instructions/add-locale.md`, then:
+
+1. For each locale in `LOCALES` that is not `en`, fill in its variables and execute Steps 1 to 7.
+2. After the last locale, re-run Step 3's `configure-i18n` line with the same arguments: it drops the template's `en` when the user did not pick it.
 3. Run Step 8 (verify) once, then print Step 9's summary line for each locale.
 
-Stop on any failure. `add-locale.md` (`## When this runs`) says why verify runs once.
-
-If `STRIP_I18N == true`, read `apps/web/.claude/instructions/remove-i18n.md` and execute every step. Stop on any failure.
+Stop on any failure.
 
 ## Step 5: Create CODEOWNERS
 
-GAIA does not ship a `.github/CODEOWNERS`, so create one: a single line naming the user's GitHub username as the repo-wide code owner.
+With the handle from Q3, no leading `@`, or the placeholder:
 
 ```bash
 printf '* @%s\n' "<github-username>" > .github/CODEOWNERS
 ```
 
-`<github-username>` is the bare handle (no leading `@`); the `* @` prefix makes that user the default owner for every path.
-
-`<github-username>` is the handle Q3 resolved: the user's typed handle, or the gh-detected login when the user accepted (or automatic mode used) that default. Any of these is a real handle, write `* @<handle>` and emit **no** Step 10 follow-up warning.
-
-Only when Q3 obtained no real handle (the user picked `Set it later`, or automatic mode where gh detection also failed) is `<github-username>` the placeholder `REPLACE-WITH-YOUR-GITHUB-HANDLE`. Write it anyway, GitHub flags the unknown owner in its CODEOWNERS validation, so the gap is visible. Step 10's `### CODEOWNERS follow-up` prints the warning.
-
 ## Step 6: Verify the build
-
-Run sequentially from the repository root, stopping at the first failure (the root `typecheck`, `lint` and `test:ci` run in every workspace member, and `build` runs in `apps/web`):
 
 ```bash
 pnpm typecheck && pnpm lint && pnpm test:ci && pnpm build
@@ -294,9 +182,7 @@ Fix any issues before moving on.
 
 ## Step 7: Project settings
 
-Write GAIA's two team-level defaults to `.gaia/project.json` and record them, with no question: the sandbox is not recommended, and the git isolation policy is left unset, which is GAIA's default, `always-worktree` (every `/gaia-debt` and ad-hoc task works in its own worktree). GAIA is built for concurrent multi-agent work, so worktrees are the default; the OS-level Bash sandbox breaks `gh`, git-over-https and `docker` until allowlisted, and GAIA's lifecycle runs on `gh`, so it is not recommended. The file is committed and team-shared, and `/update-gaia`'s merge never overwrites it. A repo admin changes either setting later with `/setup-gaia --reconfigure`.
-
-Run, always, including on a resumed run:
+Ask nothing. Run it on a resumed run too. When it fails, show its error as printed and follow `## On failure: resume`:
 
 ```bash
 .gaia/cli/gaia init write-project-config --sandbox-recommended false &&
@@ -304,29 +190,23 @@ Run, always, including on a resumed run:
   .gaia/cli/gaia setup record isolation-policy applied
 ```
 
-If it exits non-zero, surface the structured-error JSON verbatim, then follow "On failure: resume" below.
-
-The two records mean `/setup-gaia` owes neither decision.
-
-End of Step 7.
-
 ## Step 9: Finalize
 
-Seed `apps/web/.env` first: the Quality Gate below runs E2E and the dev smoke test, which need it. The CLI copies `apps/web/.env.example` only when `.env` is absent and records no setup step. Never `cp` it: the `Edit(**/.env)` deny refuses that. On non-zero, surface the error and stop:
+Create the app's `.env`, which the Quality Gate needs. Never copy it yourself: the `.env` deny refuses that. When it fails, show the error and stop:
 
 ```bash
 .gaia/cli/gaia setup bootstrap-env
 ```
 
-Then run the Quality Gate over the init output: read `wiki/decisions/Quality Gate.md` and run its steps as written. Run every step even though nothing is staged yet: the page's skip check reads only staged files and would skip the whole gate. When a step cannot pass, stop here, before the marker, finalize and commit, and say what blocks it; once fixed, continue from this gate, never through `gaia init resume`, which would run finalize ungated.
+Read `wiki/decisions/Quality Gate.md` and run every step of it, whatever its skip check says: nothing is staged yet. When a step cannot pass, stop here and say what blocks it. Once that is fixed, continue from this gate.
 
-Then mark setup as running, in its own call. Finalize deletes this command file, which ends the statusline's mid-init gate, and setup runs next in this session, so the marker keeps the statusline from telling the user to run the setup that is about to run:
+Then, in a call of its own:
 
 ```bash
 mkdir -p .gaia/local && touch .gaia/local/setup-running
 ```
 
-This step deletes this command file and, once every init step is recorded complete, the `.gaia/init-state.json` resume cursor:
+This deletes this command file; the rest of it still applies:
 
 ```bash
 .gaia/cli/gaia init finalize
@@ -334,37 +214,30 @@ This step deletes this command file and, once every init step is recorded comple
 
 ### Commit the init output
 
-`/gaia-init` lands its own changes as one commit on the current branch, so `/setup-gaia`'s first push carries them: `gh repo create --push` pushes commits only, and every branch or worktree cut later starts from the last commit, never from uncommitted files. The `block-main-destructive-git.sh` PreToolUse hook denies `git commit` on `main` or `master`, so the same machine-local sentinel `/setup-gaia` uses (`.gaia/local/setup-in-progress`, gitignored) suspends it for this one commit.
+A hook refuses a commit on the default branch unless this file exists before the call. First, in a call of its own: `mkdir -p .gaia/local && touch .gaia/local/setup-in-progress`
 
-**First, in its own call**, since the hook reads the sentinel before a command runs: `mkdir -p .gaia/local && touch .gaia/local/setup-in-progress`
-
-**Then, in its own call.** The `rm` runs whether or not the commit succeeds, because a lingering sentinel keeps main-branch protection suspended on this machine:
+Then, in a second call, whose last line turns the hook back on:
 
 ```bash
 git add -A && git commit -m "chore: initialize project with /gaia-init" && echo COMMITTED || echo COMMIT_FAILED
 rm -f .gaia/local/setup-in-progress
 ```
 
-On `COMMIT_FAILED`, surface the commit's error and hold it for Step 10, which stops before the handoff. Do not retry with `--no-verify`.
+On `COMMIT_FAILED`, show the error. Never use `--no-verify`.
 
 ## Step 10: Continue into /setup-gaia
 
 ### Send the adoption ping
 
-Send a fire-and-forget adoption ping in its own Bash call, separate from the `init finalize` call above. It never gates `/gaia-init`'s success or failure. Run it even though `init finalize` just deleted this command file, because the instructions are already loaded for the rest of this run:
+`$MODE` is `interactive` or `automatic`. `$I18N_COUNT` is the number of locales in `LOCALES`, or `0` when `STRIP_I18N` is `true`. Whatever it returns, continue:
 
 ```bash
 .gaia/cli/gaia ping --event init --mode "$MODE" --i18n "$I18N_COUNT" || true
 ```
 
-Derive the two values from state this run already holds, never from a state file:
-
-- **`$MODE`** is the run-mode answer from the very first gate ("Interactive gates: run mode and non-response policy" above): `interactive` or `automatic`. Held for the whole run.
-- **`$I18N_COUNT`** is `0` when `STRIP_I18N` is `true` (Step 2 Q2, i18n stripped); otherwise the number of locales in `LOCALES` (the count passed to `gaia init configure-i18n --locales`). Automatic mode keeps i18n with only the detected primary language, so `$I18N_COUNT` is `1` there.
-
 ### Stop on an uncommitted init
 
-When Step 9 printed `COMMIT_FAILED`, stop; do not continue into `/setup-gaia`, whose GitHub step pushes only what is committed. Remove the setup marker first, since setup will not run, then print the warning below it:
+After `COMMIT_FAILED`, once the ping is sent, run this, print the warning and end here, without `/setup-gaia`:
 
 ```bash
 rm -f .gaia/local/setup-running
@@ -374,11 +247,9 @@ rm -f .gaia/local/setup-running
 ⚠ Required: the init changes are not committed. Review them with `git status`, commit them on your default branch, then run `/setup-gaia`.
 ```
 
-A project created with `--no-git` stops here.
-
 ### CODEOWNERS follow-up
 
-**If `.github/CODEOWNERS` holds the `REPLACE-WITH-YOUR-GITHUB-HANDLE` placeholder** (automatic mode where gh detection also failed, or any run where a real handle was never obtained), print this warning now, before the handoff:
+When `.github/CODEOWNERS` holds the placeholder, print:
 
 ```
 ⚠ `.github/CODEOWNERS` has a placeholder owner. `/setup-gaia` offers to set your GitHub handle before its first push.
@@ -386,23 +257,20 @@ A project created with `--no-git` stops here.
 
 ### Hand off to /setup-gaia
 
-First print this line, in the user's language:
+Print this:
 
 > <Project Title> is configured. Setup is now running: GAIA continues with /setup-gaia in this session. After your first push, `/setup-gaia` registers the `GAIA-Audit` required check. The statusline shows /update-deps when packages are outdated or have security advisories; run it when you are ready.
 
-From here on, this command's interactive-gate rules and its `## On failure: resume` no longer apply. Setup's phases run under setup's own gates: the run mode chosen at the first gate, Automatic included, covered init's questions only, and setup's repo connect question is always asked, never answered for the user. Any halt during setup's phases, a step Claude Code's auto-mode classifier denies included, tells the user to re-run `/setup-gaia`, never `gaia init resume`.
+From here `/setup-gaia`'s own rules hold and this file's no longer do. Automatic mode covered init's questions only, so setup asks its own, the GitHub connect question always. A halt there tells the user to re-run `/setup-gaia`.
 
-Read `.claude/commands/setup-gaia.md` now, the whole file, and run it from its `## Pre-flight: Worktree check` with `RECONFIGURE` false, then Phase 0 onward through Phase 6. A file read this way gets no `$ARGUMENTS` substitution, so its Argument parse finds no flag. Its closing message ends this session's onboarding.
+Read `.claude/commands/setup-gaia.md` now, the whole file, and run it from its `## Pre-flight: Worktree check` to its end, with `RECONFIGURE` empty.
 
 ## On failure: resume
 
-If any `gaia init <step>` invocation exits non-zero, the structured-error JSON on stderr explains the cause. Claude recovers the run itself; the user only fixes a cause Claude cannot (a credential, a system package, a disk or network problem):
+For a `gaia init` step that fails, before the handoff:
 
-1. Name the cause from the error. When Claude can fix it within the project, fix it and go to item 3.
-2. Otherwise say what the user needs to change, and ask with `AskUserQuestion` (header `Init failed`) whether it is fixed: `Fixed, resume (Recommended)` and `Stop here`. On `Stop here`, end the run and say that asking Claude to resume `/gaia-init` later continues from the failed step.
-3. Re-run the failed command with its flags, then run the commands that follow it in its step.
+1. Name the cause from its error. When you can fix it within the project, do that and go to 3.
+2. Otherwise say what the user has to change, and ask (header `Init failed`): `Fixed, resume (Recommended)` / `Stop here`. On `Stop here`, end the run, and say that asking Claude to resume `/gaia-init` later continues from the failed step.
+3. Run the failed command again with its flags. When it fails again, go back to 1. When it passes, the run continues with the remaining steps through Step 10.
 
-When it fails again, return to item 1 with its new error.
-
-`.gaia/init-state.json` lists the `gaia init` steps already complete. Do not run `gaia init resume` here: it stops with `missing_step_args` at a step that takes flags and has not succeeded, since arguments are saved only on success, and when it reaches finalize it runs it without Step 9's Quality Gate.
-After the fix, the run continues with the remaining steps through Step 10, which hands off to `/setup-gaia` as on a first run. This section covers Steps 0 to 10 up to the handoff; once Step 10 hands off, a halt follows `.claude/commands/setup-gaia.md` `## On failure: re-run`.
+`.gaia/init-state.json` lists the steps already complete. Never run `gaia init resume`: it lacks a failed step's flags, and it finalizes without the Quality Gate.
