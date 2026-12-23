@@ -76,8 +76,8 @@ workflow_path=.github/workflows/tests.yml
 if [ "$local_jobs" = yes ]; then
   workflow="$(cat "$workflow_path" 2>/dev/null)" || workflow=''
 elif ! workflow="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$owner/$repository/contents/$workflow_path" 2>&1)"; then
-  # A project without the workflow has none of the jobs; any other failure
-  # leaves the jobs unknown.
+  # A default branch without the workflow has none of the jobs; any other
+  # failure leaves the jobs unknown.
   if ! grep -qF '(HTTP 404)' <<<"$workflow"; then
     echo "could not read $workflow_path on $default_branch of $owner/$repository" >&2
     exit 1

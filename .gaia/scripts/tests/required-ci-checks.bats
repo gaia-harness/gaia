@@ -98,7 +98,7 @@ protection_with() {
   done
 }
 
-@test "a usage error exits 2, and only a project with no tests workflow anywhere has no job" {
+@test "a usage error exits 2, and a missing workflow on GitHub is no job only when the checkout has none either" {
   local arguments
   for arguments in '' 'other' 'missing' 'missing --owner acme' 'missing --owner acme --repo' 'jobs' 'jobs --owner acme --repo app --bad value' 'jobs --owner acme --repo app --local-jobs'; do
     # shellcheck disable=SC2086 # each word is one argument
