@@ -530,6 +530,72 @@ run_references() {
   [ "$output" = "REFERENCED readme.md" ]
 }
 
+# add_package <name> <path> [web]: a registered package's descriptor.
+add_package() {
+  mkdir -p "$REFERENCE_REPO/$2/.claude"
+  jq --arg name "$1" --arg stack "${3:-}" '.name = $name | if $stack == "" then del(.stack) else .stack = $stack end' "$REPO_ROOT/apps/web/gaia.package.json" >"$REFERENCE_REPO/$2/gaia.package.json"
+}
+
+# release_copy <release dir> <path> <text>
+release_copy() {
+  mkdir -p "$(dirname "$1/$2")"
+  printf '%s\n' "$3" >"$1/$2"
+}
+
+@test "references: an old copy the user never edited is no reference once the latest copy drops the mention" {
+  make_reference_repo
+  write_manifest "$BASELINE" docs/old-tool.md
+  write_manifest "$LATEST" readme.md
+  printf 'see docs/old-tool.md\n' >"$REFERENCE_REPO/readme.md"
+  release_copy "$BASELINE" readme.md 'see docs/old-tool.md'
+  release_copy "$LATEST" readme.md 'see docs/new-tool.md'
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+
+  start_case 'the latest copy still has the mention'
+  release_copy "$LATEST" readme.md 'see docs/old-tool.md, now shorter'
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "REFERENCED readme.md" ]
+
+  start_case 'the user edited the copy'
+  release_copy "$LATEST" readme.md 'see docs/new-tool.md'
+  printf 'my own line\n' >>"$REFERENCE_REPO/readme.md"
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "REFERENCED readme.md" ]
+}
+
+@test "references: a package's generated settings are no reference, and the root, overlay and hand-written settings are" {
+  local settings
+  make_reference_repo
+  mkdir -p "$REFERENCE_REPO/.gaia" "$REFERENCE_REPO/.claude"
+  printf '[{"name": "root", "path": "."}, {"name": "web", "path": "apps/web"}, {"name": "tool", "path": "libs/tool"}]\n' >"$REFERENCE_REPO/.gaia/packages.json"
+  add_package root .
+  add_package web apps/web web
+  add_package tool libs/tool
+  printf 'docs/old-tool.md\n' >"$REFERENCE_REPO/apps/web/.claude/settings.json"
+  run_references docs/old-tool.md
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+  for settings in .claude/settings.json apps/web/.claude/settings.overlay.json libs/tool/.claude/settings.json; do
+    start_case "$settings"
+    printf 'docs/old-tool.md\n' >"$REFERENCE_REPO/$settings"
+    run_references docs/old-tool.md
+    [ "$output" = "REFERENCED $settings" ]
+    rm "$REFERENCE_REPO/$settings"
+  done
+}
+
+@test "references: a name a file new in the latest release shares does not identify the removed one" {
+  make_reference_repo
+  write_manifest "$BASELINE" docs/old-tool.md
+  write_manifest "$LATEST" guides/old-tool.md
+  printf 'see guides/old-tool.md\n' >"$REFERENCE_REPO/readme.md"
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+}
+
 @test "references: an unreadable release manifest exits 1, and one release directory without the other exits 2" {
   make_reference_repo
   run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$WORK/no-such-release"

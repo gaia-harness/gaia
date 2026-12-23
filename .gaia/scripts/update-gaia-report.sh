@@ -506,13 +506,19 @@ EOF
 
 # ---------- references ----------
 
-# The shortest end of $PATH_ARG, cut at a slash, that no other tracked file ends
-# with: `old-tool.md` for a name used once, `naming-conventions/SKILL.md` for a
+# The shortest end of $PATH_ARG, cut at a slash, that no other file ends with,
+# tracked or new in the latest release (the walk adds those untracked):
+# `old-tool.md` for a name used once, `naming-conventions/SKILL.md` for a
 # shared one. The whole path when every shorter end is shared.
 identifying_suffix() {
-  git -C "$TREE" -c core.quotePath=false ls-files | wanted="$PATH_ARG" awk '
+  local tracked from_latest=''
+  tracked="$(git -C "$TREE" -c core.quotePath=false ls-files)" || return 1
+  if [ -n "$LATEST_DIR" ]; then
+    from_latest="$(manifest_keys "$LATEST_DIR")" || return 1
+  fi
+  printf '%s\n%s\n' "$tracked" "$from_latest" | wanted="$PATH_ARG" awk '
     BEGIN { wanted = ENVIRON["wanted"]; count = split(wanted, part, "/"); depth = 1 }
-    $0 != wanted {
+    $0 != "" && $0 != wanted {
       other_count = split($0, other, "/")
       shared = 0
       while (shared < count && shared < other_count && part[count - shared] == other[other_count - shared]) shared++
@@ -535,18 +541,50 @@ removed_upstream() {
   LC_ALL=C comm -23 <(printf '%s\n' "$from_baseline" | LC_ALL=C sort) <(printf '%s\n' "$from_latest" | LC_ALL=C sort)
 }
 
+# The settings files GAIA generates for registered packages, from the root
+# settings and the package's overlay. Both sources are searched themselves, and
+# Step 7e writes the files again after this check. A hand-written settings file
+# is not listed. A registry that does not load lists none, so their mentions
+# count.
+generated_settings() {
+  local library name package_path
+  library="$(dirname -- "${BASH_SOURCE[0]}")/../../.claude/hooks/lib/gaia-packages.sh"
+  [ -f "$library" ] || return 0
+  # shellcheck source=../../.claude/hooks/lib/gaia-packages.sh
+  . "$library"
+  gaia_packages_load "$TREE" || return 0
+  while IFS="$TAB" read -r name package_path; do
+    if [ "$package_path" != . ] && gaia_package_wants_settings "$name"; then
+      printf '%s/.claude/settings.json\n' "$package_path"
+    fi
+  done < <(gaia_packages_list)
+}
+
+# True when the user never edited <file> and the latest release's copy, if any,
+# has no match for <pattern>: the old copy is no reason to keep a file.
+outdated_copy() {
+  local file="$1" pattern="$2"
+  [ -n "$BASELINE_DIR" ] || return 1
+  cmp -s "$TREE/$file" "$BASELINE_DIR/$file" || return 1
+  [ -f "$LATEST_DIR/$file" ] || return 0
+  ! grep -qE -e "$pattern" "$LATEST_DIR/$file"
+}
+
 # The two directories are optional because the merge replaces this script while
 # the agent still follows the previous release's instructions, which pass
-# neither. Without them, a mention in a file the update removes counts.
+# neither. Without them, a mention in a file the update removes, or in an old
+# copy the update replaces, counts.
 cmd_references() {
   require_set TREE PATH_ARG
-  local ignored="$PATH_ARG" removed suffix pattern hits rc hit
+  local ignored="$PATH_ARG" generated removed suffix pattern hits rc hit
+  generated="$(generated_settings)"
+  ignored="$ignored$NL$generated"
   if [ -n "$BASELINE_DIR$LATEST_DIR" ]; then
     require_set BASELINE_DIR LATEST_DIR
     removed="$(removed_upstream)" || exit 1
     ignored="$ignored$NL$removed"
   fi
-  suffix="$(identifying_suffix)"
+  suffix="$(identifying_suffix)" || die 1 "cannot list the files of $TREE"
   [ -n "$suffix" ] || die 1 "cannot list the files of $TREE"
   # A longer file or folder name that ends in the suffix is another file.
   pattern="(^|[^[:alnum:]_.-])$(printf '%s' "$suffix" | sed 's/[][\\.*^$+?(){}|]/\\&/g')"
@@ -555,12 +593,15 @@ cmd_references() {
   hits="$(git -C "$TREE" -c core.quotePath=false grep -lE -e "$pattern" -- . ':(exclude).gaia/manifest.json' 2>/dev/null)"
   rc=$?
   [ "$rc" -le 1 ] || die 1 "git grep failed in $TREE"
-  hit="$(printf '%s\n' "$hits" | grep -vxF -e "$ignored" | grep -v '^$' | head -n 1)"
-  if [ -n "$hit" ]; then
+  while IFS= read -r hit; do
+    [ -n "$hit" ] || continue
+    outdated_copy "$hit" "$pattern" && continue
     printf 'REFERENCED %s\n' "$hit"
-  else
-    printf 'UNREFERENCED\n'
-  fi
+    return 0
+  done <<EOF_HITS
+$(printf '%s\n' "$hits" | grep -vxF -e "$ignored")
+EOF_HITS
+  printf 'UNREFERENCED\n'
 }
 
 # ---------- prepare ----------
