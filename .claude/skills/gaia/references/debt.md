@@ -216,11 +216,11 @@ When no member is left, close the pull request unmerged if one is open, and end 
 
 Read `wiki/concepts/PR Merge Workflow.md` and follow it from its first step to the verified merge, with `RESOLVED_ROOT` as the worktree. After a clean audit, run the late pass (`.claude/skills/gaia/references/worthiness-step.md`, `## The late pass`). Then merge without asking: never put that page's interactive merge question to the user.
 
-Ask that page's other questions as it says. One of them comes before the merge: its `audit clean` step asks the user about a leftover with no usable file or line, because nothing offers it again later. When they say to hold, do not merge.
+Ask that page's other questions as it says. One of them comes before the merge: its `audit clean` step asks the user about a leftover with no usable file or line, because nothing offers it again later. When they say to hold, or nobody is there to answer, do not merge.
 
 How a run that does not merge ends:
 
-- **Keep every claim**, and leave the pull request, the branch and the worktree as they are: the merge is held, the audit parked or was interrupted, or the merge wait answered `TIMEOUT`, `CHECK_FAILED` or exit 2.
+- **Keep every claim**, and leave the pull request, the branch and the worktree as they are: the merge is held or parked for an answer, the audit parked or was interrupted, or the merge wait answered `TIMEOUT`, `CHECK_FAILED` or exit 2.
 - **Release every claim**: the Quality Gate or the audit cannot be made to pass, a push is rejected, or the merge wait answered `CLOSED`.
 
 Either way report why, with the pull request's URL, and end the run.

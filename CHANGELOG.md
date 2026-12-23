@@ -150,6 +150,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **A quality gate that stays red ends `/update-gaia`:** after two fixes the run stops with the failing output, where it used to ask a question with one answer. The update stays uncommitted in its worktree (#4445)
 - **`/gaia-codify` waits for the required checks itself:** it watches them until they finish, and goes on to the merge question when the repository has none (#4442)
 - **`/gaia-codify` reviews a pull request that only records declines before it asks to merge:** the review ran after you had already chosen `Merge`, so you answered without its findings (#4442)
+- **`/gaia-debt` waits when a finding needs your decision and nobody is there:** a clean audit can leave a finding with no usable file or line, which `/gaia-residue` cannot offer later. An unattended run used to merge over it; now it parks the pull request until you answer (#4436)
 
 ### Removed
 
