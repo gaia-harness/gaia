@@ -146,6 +146,11 @@ jobs:
               - '**/*.md'
               # check-retired-paths scans this file, and no glob above matches it.
               - '.gaia/setup-features.json'
+              # It also scans the CLI sources and templates and the web
+              # package's settings file, in file types no glob above matches.
+              - '.gaia/cli/src/**'
+              - '.gaia/cli/templates/**'
+              - 'apps/web/.claude/settings.json'
               # The hook jq-availability guard reads .claude/settings.json
               # through hook-registration-lib.sh, a surface nothing above
               # matches. Without this line a pull request that only registers

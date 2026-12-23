@@ -41,7 +41,11 @@
 #     directories are skipped here too. The rest of `apps/web/.claude/**` is
 #     package-relative by contract and is not scanned for the other tokens.
 #     `.claude/doctrine/*.md` is in this tier because it cites the web app's
-#     paths package-relative, and is checked for the 12 command files as well.
+#     paths package-relative.
+#     Every file in this tier is checked for the 12 command files as well,
+#     except on the history lines that name them: the migration note in
+#     `.gaia/migrations/2.0.0.md` and the past audit findings in
+#     `.gaia/cli/health/taxonomy.md`.
 #
 # The gate itself is not scanned: its patterns and its tracked-path table spell
 # every retired name by design.
@@ -212,6 +216,9 @@ function frontend_hit(line) {
 function command_file_hit(line) {
   return (line ~ /(^|[^A-Za-z0-9_-])\.claude\/commands\/(distribution-vet|gaia-cleanse|gaia-codify|gaia-debt|gaia-fitness|gaia-forensics|gaia-init|gaia-next|gaia-release|gaia-residue|gaia-truth|setup-gaia)\.md/)
 }
+function command_history_line(path, line) {
+  return (path == ".gaia/migrations/2.0.0.md" || (path == ".gaia/cli/health/taxonomy.md" && line ~ /8th audit/))
+}
 function hit_kind(line,    rest, offset, before, lead) {
   gsub(/public\/(internal|private)|test\/(CI|describe)|Dockerfile\.dockerignore/, "", line)
   if (line ~ /(^|[^A-Za-z0-9_.\\\/-])(app|test|public)\//) return 1
@@ -280,7 +287,7 @@ BEGIN {
       if (full && (!is_rule || in_front)) {
         if (!hit_kind(line) && !frontend_hit(line)) continue
       } else {
-        if (!frontend_hit(line) && !(path ~ /^\.claude\/doctrine\// && command_file_hit(line))) continue
+        if (!frontend_hit(line) && !(command_file_hit(line) && !command_history_line(path, line))) continue
       }
       allowed = 0
       for (i = 0; i < allow_count; i++) {

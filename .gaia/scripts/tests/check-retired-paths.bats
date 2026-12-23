@@ -167,6 +167,22 @@ case_lacks() {
   case_has 'RETIRED .gaia/statusline/x.sh:1:' || return 1
   case_has 'RETIRED .claude/doctrine/x.md:1:' || return 1
   case_has 'RETIRED .gaia/setup-features.json:1:' || return 1
+
+  reset_repo commands
+  mkdir -p "$repo/.claude/rules" "$repo/wiki" "$repo/.gaia/migrations" "$repo/.gaia/cli/health"
+  printf '%s\n' '---' 'paths:' '  - "apps/web/**"' '---' 'See `.claude/commands/gaia-release.md`.' >"$repo/.claude/rules/r.md"
+  printf 'See `.claude/commands/gaia-release.md`.\n' >"$repo/CONTRIBUTING.md"
+  printf 'See `.claude/commands/gaia-debt.md`.\n' >"$repo/wiki/page.md"
+  printf 'Delete `.claude/commands/gaia-cleanse.md`.\n' >"$repo/.gaia/migrations/2.0.0.md"
+  printf '%s\n' '`.claude/commands/gaia-init.md` (8th audit fix)' 'See `.claude/commands/gaia-init.md`.' \
+    >"$repo/.gaia/cli/health/taxonomy.md"
+  gate_case "old command paths in docs" "$repo" 1
+  case_has 'RETIRED .claude/rules/r.md:5:' || return 1
+  case_has 'RETIRED CONTRIBUTING.md:1:' || return 1
+  case_has 'RETIRED wiki/page.md:1:' || return 1
+  case_has 'RETIRED .gaia/cli/health/taxonomy.md:2:' || return 1
+  case_lacks 'RETIRED .gaia/cli/health/taxonomy.md:1:' || return 1
+  case_lacks 'RETIRED .gaia/migrations/2.0.0.md' || return 1
 }
 
 @test "an over-match negative stays clean and its near-miss is still reported" {
