@@ -284,6 +284,7 @@
     ".gaia/migrations/2.0.0.md": "owned",
     ".gaia/migrations/2.3.0.md": "owned",
     ".gaia/migrations/2.4.0.md": "owned",
+    ".gaia/migrations/2.4.1.md": "owned",
     ".gaia/react-doctor-version": "owned",
     ".gaia/scripts/audit-code-review-child.sh": "owned",
     ".gaia/scripts/audit-code-review-guard.sh": "owned",
@@ -853,7 +854,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-23T15:17:40.146Z",
+  "generated": "2026-12-23T15:30:14.644Z",
   "regions": [],
   "version": "2.4.0"
 }
