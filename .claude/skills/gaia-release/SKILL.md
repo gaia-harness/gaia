@@ -204,8 +204,12 @@ CG="$(git rev-parse --show-toplevel)/../create-gaia"
 [ -d "$CG/.git" ] || { echo "create-gaia checkout not found at $CG, lockstep cannot complete here"; exit 1; }
 CG="$(git -C "$CG" rev-parse --show-toplevel)"   # canonical absolute path
 echo "create-gaia resolved to: $CG"              # ← note this literal path; inline it (NOT $CG) into the commit and push commands below
-git -C "$CG" fetch origin --quiet && git -C "$CG" checkout main --quiet && git -C "$CG" pull --ff-only origin main --quiet
+[ -z "$(git -C "$CG" status --porcelain --untracked-files=no)" ] || { echo "the create-gaia checkout at $CG has uncommitted changes, lockstep cannot complete here"; exit 1; }
+git -C "$CG" fetch origin --quiet && git -C "$CG" checkout main --quiet && git -C "$CG" pull --ff-only origin main --quiet || exit 1
+[ "$(git -C "$CG" rev-list --count origin/main..main)" = "0" ] || { echo "main in the create-gaia checkout at $CG has unpushed commits, lockstep cannot complete here"; exit 1; }
 ```
+
+On a non-zero exit, STOP and report the reason.
 
 Set both version sites to `<NEW_VERSION>` (no `v` in `package.json`, `v`-prefixed in `FALLBACK_VERSION`):
 
@@ -305,7 +309,7 @@ Push, per the commit and push protocol:
 git -C /abs/path/to/website push origin main
 ```
 
-**GitHub release body (adopter notes).** Step 11's tag fired `release.yml`, which created the GitHub release with the raw `## [<NEW_VERSION>]` CHANGELOG block as a fallback body. That block is contributor-facing (terse, internal, issue-numbered); overwrite it with the same adopter notes just generated. `render-release-md.mjs` derives markdown from the committed `<NEW_VERSION>.ts`, so the GitHub release and the website changelog never drift:
+**GitHub release body (adopter notes).** Step 11's tag fired `release.yml`, which created the GitHub release with a fallback body taken from the CHANGELOG. The CHANGELOG is contributor-facing (terse, internal, issue-numbered); overwrite the body with the same adopter notes just generated. `render-release-md.mjs` derives markdown from the committed `<NEW_VERSION>.ts`, so the GitHub release and the website changelog never drift:
 
 ```bash
 node "$WEB/scripts/render-release-md.mjs" <NEW_VERSION> > "/tmp/gh-notes-v<NEW_VERSION>.md"

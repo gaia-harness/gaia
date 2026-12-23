@@ -16,6 +16,8 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
+- **A very long changelog no longer breaks a release (maintainer repo only):** when a version's section is too long for a GitHub release page, the release publishes a short note linking to the changelog. Before, publishing would have failed after the tag was already public (#4492).
+- **A release no longer ships unfinished `create-gaia` work (maintainer repo only):** `/gaia-release` now stops when that checkout has uncommitted changes or unpushed commits on `main`, before it can publish them to npm (#4483).
 - **The audit no longer parks on a fix its own finding asked for in words:** when a finding asks to correct "the fixer prompt" without giving the path, that file now counts as part of the fix, as long as exactly one existing file fits the words. Before, the run stopped and waited for a person (#4509).
 
 ## [2.4.1] - 2026-12-23
