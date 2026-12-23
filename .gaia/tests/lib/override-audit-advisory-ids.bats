@@ -127,6 +127,13 @@ STUB
     [ "$status" -eq 1 ] || { echo "$advisory: status $status"; return 1; }
     [ ! -s "$OUT" ] || { echo "$advisory: output '$(cat "$OUT")'"; return 1; }
   done
+
+  # A readable advisory ahead of an unreadable one has its line written before
+  # the filter fails.
+  stub_pnpm '{"advisories":{"1":{"module_name":"ms","findings":[{"version":"2.0.0","paths":["c>ms"]}]},"2":{"module_name":"ms","findings":[]}}}' '' 1
+  run_script "$OUT"
+  [ "$status" -eq 1 ] || { echo "partial: status $status"; return 1; }
+  [ ! -s "$OUT" ] || { echo "partial: output '$(cat "$OUT")'"; return 1; }
 }
 
 # bats test_tags=protected
