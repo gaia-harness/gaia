@@ -21,6 +21,7 @@
 #   merge-judgments --report <file> --judgment <file>...
 #   apply-auto     --report <file> --run-dir <abs> --tree <dir>
 #   references     --tree <dir> --path <p>
+#                  [--baseline-dir <dir> --latest-dir <dir>]
 #
 # The expected set of report paths is keys(baseline manifest .files) union
 # keys(latest manifest .files) union the path of every `deferred` entry in the
@@ -505,14 +506,56 @@ EOF
 
 # ---------- references ----------
 
+# The shortest end of $PATH_ARG, cut at a slash, that no other tracked file ends
+# with: `old-tool.md` for a name used once, `naming-conventions/SKILL.md` for a
+# shared one. The whole path when every shorter end is shared.
+identifying_suffix() {
+  git -C "$TREE" -c core.quotePath=false ls-files | wanted="$PATH_ARG" awk '
+    BEGIN { wanted = ENVIRON["wanted"]; count = split(wanted, part, "/"); depth = 1 }
+    $0 != wanted {
+      other_count = split($0, other, "/")
+      shared = 0
+      while (shared < count && shared < other_count && part[count - shared] == other[other_count - shared]) shared++
+      if (shared + 1 > depth) depth = shared + 1
+    }
+    END {
+      if (depth > count) depth = count
+      suffix = part[count]
+      for (k = 1; k < depth; k++) suffix = part[count - k] "/" suffix
+      print suffix
+    }
+  '
+}
+
+# The files the update removes: in the baseline manifest and not in the latest.
+removed_upstream() {
+  local from_baseline from_latest
+  from_baseline="$(manifest_keys "$BASELINE_DIR")" || return 1
+  from_latest="$(manifest_keys "$LATEST_DIR")" || return 1
+  LC_ALL=C comm -23 <(printf '%s\n' "$from_baseline" | LC_ALL=C sort) <(printf '%s\n' "$from_latest" | LC_ALL=C sort)
+}
+
+# The two directories are optional because the merge replaces this script while
+# the agent still follows the previous release's instructions, which pass
+# neither. Without them, a mention in a file the update removes counts.
 cmd_references() {
   require_set TREE PATH_ARG
-  local base hits rc hit
-  base="$(basename -- "$PATH_ARG")"
-  hits="$(git -C "$TREE" grep -lF -e "$PATH_ARG" -e "$base" -- . 2>/dev/null)"
+  local ignored="$PATH_ARG" removed suffix pattern hits rc hit
+  if [ -n "$BASELINE_DIR$LATEST_DIR" ]; then
+    require_set BASELINE_DIR LATEST_DIR
+    removed="$(removed_upstream)" || exit 1
+    ignored="$ignored$NL$removed"
+  fi
+  suffix="$(identifying_suffix)"
+  [ -n "$suffix" ] || die 1 "cannot list the files of $TREE"
+  # A longer file or folder name that ends in the suffix is another file.
+  pattern="(^|[^[:alnum:]_.-])$(printf '%s' "$suffix" | sed 's/[][\\.*^$+?(){}|]/\\&/g')"
+  # The project's manifest is still the old release's here, and lists every
+  # shipped path.
+  hits="$(git -C "$TREE" -c core.quotePath=false grep -lE -e "$pattern" -- . ':(exclude).gaia/manifest.json' 2>/dev/null)"
   rc=$?
   [ "$rc" -le 1 ] || die 1 "git grep failed in $TREE"
-  hit="$(printf '%s\n' "$hits" | grep -vxF -e "$PATH_ARG" | grep -v '^$' | head -n 1)"
+  hit="$(printf '%s\n' "$hits" | grep -vxF -e "$ignored" | grep -v '^$' | head -n 1)"
   if [ -n "$hit" ]; then
     printf 'REFERENCED %s\n' "$hit"
   else

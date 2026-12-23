@@ -137,7 +137,7 @@ For each path in the expected set that the latest manifest lacks, with `class: n
 - **A differs from B**: `open`, kind `removal`. The answer of this call sets the options' order, and `reason` names the file it prints:
 
 ```bash
-bash .gaia/scripts/update-gaia-report.sh references --tree . --path <path>
+bash .gaia/scripts/update-gaia-report.sh references --tree . --path <path> --baseline-dir "$BASELINE_DIR" --latest-dir "$LATEST_DIR"
 ```
 
 ### Step 7e: Package settings

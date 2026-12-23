@@ -455,6 +455,89 @@ make_reference_repo() {
   printf 'unrelated\n' >"$REFERENCE_REPO/other.md"
 }
 
+# add_skill <name>: a .claude/skills/<name>/SKILL.md that names no other file.
+add_skill() {
+  mkdir -p "$REFERENCE_REPO/.claude/skills/$1"
+  printf 'the %s skill\n' "$1" >"$REFERENCE_REPO/.claude/skills/$1/SKILL.md"
+}
+
+# write_manifest <tree> <path>...: a manifest listing the paths. Built under
+# another name and copied in, as copy_fixture does and for the same reason.
+write_manifest() {
+  local tree="$1"
+  shift
+  mkdir -p "$tree/.gaia"
+  jq -n '{files: ($ARGS.positional | map({key: ., value: {class: "owned"}}) | from_entries)}' --args "$@" >"$BATS_TEST_TMPDIR/manifest-listing.json"
+  cp "$BATS_TEST_TMPDIR/manifest-listing.json" "$tree/.gaia/manifest.json"
+}
+
+# run_references <path> [flag]...: over every file of the reference repository.
+run_references() {
+  git -C "$REFERENCE_REPO" add -A
+  run helper references --tree "$REFERENCE_REPO" --path "$@"
+}
+
+@test "references: a path only the project's manifest names is UNREFERENCED" {
+  make_reference_repo
+  write_manifest "$REFERENCE_REPO" docs/old-tool.md
+  run_references docs/old-tool.md
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+}
+
+@test "references: a mention of another skill's SKILL.md is no reference to a removed one" {
+  make_reference_repo
+  add_skill naming-conventions
+  add_skill react-code
+  printf 'Read .claude/skills/react-code/SKILL.md, a SKILL.md file.\n' >"$REFERENCE_REPO/readme.md"
+  run_references .claude/skills/naming-conventions/SKILL.md
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+}
+
+@test "references: a removed SKILL.md is REFERENCED by its folder and name or by its full path" {
+  local mention
+  make_reference_repo
+  add_skill naming-conventions
+  add_skill react-code
+  for mention in naming-conventions/SKILL.md .claude/skills/naming-conventions/SKILL.md; do
+    start_case "$mention"
+    printf 'Read `%s` first.\n' "$mention" >"$REFERENCE_REPO/readme.md"
+    run_references .claude/skills/naming-conventions/SKILL.md
+    [ "$status" -eq 0 ]
+    [ "$output" = "REFERENCED readme.md" ]
+  done
+}
+
+@test "references: a longer file name ending in the removed one is no reference to it" {
+  make_reference_repo
+  printf 'see very-old-tool.md\n' >"$REFERENCE_REPO/readme.md"
+  run_references docs/old-tool.md
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+}
+
+@test "references: a file the same update removes is no reference, and a file it keeps is one" {
+  make_reference_repo
+  printf 'see docs/old-tool.md\n' >"$REFERENCE_REPO/docs/also-removed.md"
+  write_manifest "$BASELINE" docs/old-tool.md docs/also-removed.md readme.md
+  write_manifest "$LATEST" readme.md
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+  printf 'see docs/old-tool.md\n' >"$REFERENCE_REPO/readme.md"
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "REFERENCED readme.md" ]
+}
+
+@test "references: an unreadable release manifest exits 1, and one release directory without the other exits 2" {
+  make_reference_repo
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$WORK/no-such-release"
+  [ "$status" -eq 1 ]
+  run_references docs/old-tool.md --baseline-dir "$BASELINE"
+  [ "$status" -eq 2 ]
+}
+
 @test "references reports REFERENCED or UNREFERENCED and fails outside git" {
   report_case 'references prints REFERENCED and the first tracked file naming the path'
   make_reference_repo
