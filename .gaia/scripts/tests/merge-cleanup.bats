@@ -259,6 +259,18 @@ prepare_tree() {
     unpushed)
       commit_file "$TREE" local-only || return 1
       ;;
+    tracks-default)
+      # Every commit of the branch is ahead of this upstream, merged or not.
+      git -C "$TREE" branch -q --set-upstream-to "origin/$FIXTURE_DEFAULT" || return 1
+      ;;
+    tracks-default-and-unmerged)
+      git -C "$TREE" branch -q --set-upstream-to "origin/$FIXTURE_DEFAULT" || return 1
+      commit_file "$TREE" local-only || return 1
+      ;;
+    untracked-hidden)
+      printf 'notes\n' >"$TREE/stray-notes.txt" || return 1
+      git -C "$MAIN" config status.showUntrackedFiles no || return 1
+      ;;
     unpushed-and-pruned)
       # The upstream ref is gone, so only the merged head can show the commit.
       commit_file "$TREE" local-only || return 1
@@ -450,6 +462,23 @@ check_dirty_stop_prints_the_way_on() { # <dir>
     || { echo "FAIL: the dirty tree is not in the ledger with its pull request"; return 1; }
 }
 
+# The printed way to keep the work has to clear the stop, and lose nothing.
+check_printed_rename_clears_the_stop() { # <dir> <state> <file the tree holds>
+  local command
+  prepare_tree "$1" nolock "$2" || return 1
+  clean_up
+  [ "$STATUS" -eq 1 ] || { echo "FAIL: exit $STATUS: $OUT"; return 1; }
+  command=$(printf '%s\n' "$OUT" | sed -n 's/^Next step:.*`\(git branch -m [^`]*\) <new name>`.*/\1/p')
+  [ -n "$command" ] || { echo "FAIL: no rename command: $OUT"; return 1; }
+  (cd "$MAIN" && bash -c "$command kept-work") || { echo "FAIL: does not run: $command"; return 1; }
+  clean_up
+  succeeded && main_is_pulled || return 1
+  ref_exists "refs/heads/$BRANCH" && { echo "FAIL: the merged branch survives"; return 1; }
+  [ "$(git -C "$TREE" symbolic-ref --short HEAD)" = kept-work ] || { echo "FAIL: the tree is not on the new branch"; return 1; }
+  [ "$2" != dirty ] || grep -Fq 'unsaved edit' "$TREE/$3" || { echo "FAIL: the edit is gone"; return 1; }
+  [ -e "$TREE/$3" ] || { echo "FAIL: $3 is gone"; return 1; }
+}
+
 check_stop_on_unmerged_pull_request() { # <dir> <OPEN|CLOSED> [check]
   prepare_tree "$1" lock clean || return 1
   gh_answers "$2" "$BRANCH" "$(git -C "$MAIN" rev-parse "refs/heads/$BRANCH")"
@@ -613,7 +642,7 @@ run_case() {
   run_case "feature branch, main checkout on it" main "" check_feature_branch merged || return 1
   run_case "feature branch, main checkout on the default branch" main "" check_feature_branch default || return 1
   for arrival in path name; do
-    for state in clean ignored backup-only; do
+    for state in clean ignored backup-only tracks-default; do
       run_case "worktree by $arrival, $state" main "" check_worktree "$arrival" "$state" || return 1
     done
   done
@@ -641,6 +670,8 @@ run_case() {
   local mode
   for mode in run check; do
     run_case "$mode: untracked file" main "" check_stop_on_tree_state untracked 1 stray-notes.txt "$mode" || return 1
+    run_case "$mode: untracked file, hidden by git's config" main "" check_stop_on_tree_state untracked-hidden 1 stray-notes.txt "$mode" || return 1
+    run_case "$mode: unmerged commit, the upstream is the default branch" main "" check_stop_on_tree_state tracks-default-and-unmerged 1 "holds work that was not merged" "$mode" || return 1
     run_case "$mode: uncommitted edit" main "" check_stop_on_tree_state dirty 1 " M feature" "$mode" || return 1
     run_case "$mode: unpushed commit" main "" check_stop_on_tree_state unpushed 1 "holds work that was not merged" "$mode" || return 1
     run_case "$mode: unpushed commit, upstream pruned" main "" check_stop_on_tree_state unpushed-and-pruned 1 "holds work that was not merged" "$mode" || return 1
@@ -648,6 +679,8 @@ run_case() {
     run_case "$mode: closed unmerged" main "" check_stop_on_unmerged_pull_request CLOSED "$mode" || return 1
   done
   run_case "the uncommitted stop prints the removal commands" main "" check_dirty_stop_prints_the_way_on || return 1
+  run_case "the printed rename keeps an uncommitted edit" main "" check_printed_rename_clears_the_stop dirty feature || return 1
+  run_case "the printed rename keeps an unmerged commit" main "" check_printed_rename_clears_the_stop unpushed local-only || return 1
   run_case "feature branch: uncommitted edit" main "" check_feature_stop_on_uncommitted_edit || return 1
   run_case "feature branch: unmerged commit" main "" check_feature_stop_on_unmerged_commit
 }

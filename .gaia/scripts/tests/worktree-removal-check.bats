@@ -88,6 +88,9 @@ check_tree() {
   check_tree
   [ "$status" -eq 1 ] || { printf 'case untracked: %s\n' "$output"; return 1; }
   printf '%s\n' "$output" | grep -Fq "?? untracked.txt" || { printf 'case untracked: %s\n' "$output"; return 1; }
+  git -C "$TREE" config status.showUntrackedFiles no
+  check_tree
+  [ "$status" -eq 1 ] || { printf 'case untracked, hidden by config: %s\n' "$output"; return 1; }
 }
 
 @test "ignored paths alone are CLEAR: .gaia-backup and node_modules" {
@@ -132,6 +135,38 @@ check_tree() {
   [ "$status" -eq 1 ] || { printf '%s\n' "$output"; return 1; }
   printf '%s\n' "$output" | grep -Fxq "Unpushed: 1 commit(s) ahead of origin/$BRANCH" || { printf '%s\n' "$output"; return 1; }
   printf '%s\n' "$output" | grep -Fxq "DIRTY" || { printf '%s\n' "$output"; return 1; }
+}
+
+# bats test_tags=protected
+@test "with --merged-head, only a commit that neither it nor the upstream holds is Unpushed" {
+  local merged_head
+  git -C "$TREE" branch -q --set-upstream-to origin/main
+  printf 'more\n' >"$TREE/more"
+  git -C "$TREE" add more
+  git -C "$TREE" commit -q -m more
+  merged_head=$(git -C "$TREE" rev-parse HEAD)
+  run bash "$CHECK" --tree "$TREE" --merged-head "$merged_head"
+  [ "$output" = "CLEAR" ] || { printf 'case merged: %s\n' "$output"; return 1; }
+
+  printf 'extra\n' >"$TREE/extra"
+  git -C "$TREE" add extra
+  git -C "$TREE" commit -q -m extra
+  run bash "$CHECK" --tree "$TREE" --merged-head "$merged_head"
+  [ "$status" -eq 1 ] || { printf 'case extra commit: %s\n' "$output"; return 1; }
+  printf '%s\n' "$output" | grep -Fxq "Unpushed: 1 commit(s) ahead of origin/main and the merged commit" || { printf 'case extra commit: %s\n' "$output"; return 1; }
+
+  git -C "$TREE" branch -q --unset-upstream
+  run bash "$CHECK" --tree "$TREE" --merged-head "$merged_head"
+  [ "$status" -eq 1 ] || { printf 'case no upstream: %s\n' "$output"; return 1; }
+}
+
+# bats test_tags=protected
+@test "refusal: commits that cannot be counted exit 2 and are never CLEAR" {
+  run bash "$CHECK" --tree "$TREE" --merged-head 1111111111111111111111111111111111111111
+  [ "$status" -eq 2 ] || { printf '%s\n' "$output"; return 1; }
+  printf '%s\n' "$output" | grep -Fq "commits in $TREE cannot be counted" || { printf '%s\n' "$output"; return 1; }
+  printf '%s\n' "$output" | grep -Fxq "CLEAR" && { printf '%s\n' "$output"; return 1; }
+  true
 }
 
 @test "the same commit with the upstream ref deleted is CLEAR" {

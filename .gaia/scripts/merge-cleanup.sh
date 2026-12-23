@@ -35,7 +35,8 @@
 #       whether the main checkout was pulled.
 #   1   stopped, with the reason and a `Next step:` line. A failed pull or
 #       install comes after the removal, and the message says so.
-#   2   a usage error, or the pull request or the repository cannot be read
+#   2   a usage error, or the pull request, the repository or the worktree
+#       cannot be read
 #
 # Bash 3.2 compatible. Never `cd` outside a subshell.
 
@@ -153,7 +154,7 @@ if [ "$check_only" = true ]; then
   check_root="$(gaia_resolve_tree_root "$check_tree")" || refuse "$check_tree is not a git work tree. Nothing was changed."
   if [ -z "$tree" ] || [ "$(gaia_resolve_tree_root "$tree" 2>/dev/null)" != "$check_root" ]; then
     stop "$check_tree does not have $branch, the branch of pull request #$pull_request, checked out. Nothing was changed." \
-      "check the pull request number, or switch the worktree back to $branch, then run this again."
+      "check the pull request number, or switch the worktree back to $branch, then run this again. To keep this worktree, run this without --check instead."
   fi
 fi
 
@@ -175,7 +176,7 @@ if branch_exists; then
     printf 'Commits on %s that pull request #%s did not merge:\n' "$branch" "$pull_request" >&2
     git -C "$main_root" log --oneline "$merged_head..refs/heads/$branch" >&2
     stop "$branch holds work that was not merged. Nothing was changed${tree:+; the worktree stays at $tree}." \
-      "move those commits to a new branch and open a pull request, or delete them deliberately, then run this again."
+      "to keep them, rename the branch from the main checkout with \`git branch -m $(printf '%q' "$branch") <new name>\` and open a pull request from it; otherwise delete them deliberately. Then run this again."
   fi
   # A fork's branch name says nothing about a local branch of that name: an
   # older one of this repository's own can be an ancestor of the merged head too.
@@ -186,7 +187,7 @@ if branch_exists; then
 fi
 
 if [ -n "$tree" ] && [ -e "$tree" ]; then
-  bash "$SCRIPT_DIRECTORY/worktree-removal-check.sh" --tree "$tree" --pull-request "$pull_request" || exit $?
+  bash "$SCRIPT_DIRECTORY/worktree-removal-check.sh" --tree "$tree" --pull-request "$pull_request" --merged-head "$merged_head" || exit $?
 fi
 
 if [ "$check_only" = true ]; then
