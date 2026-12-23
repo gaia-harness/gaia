@@ -1,7 +1,14 @@
+import {DEFAULT_LOCALE} from '~/i18n';
+import resources from '~/languages';
 import {expectNoSeriousA11yViolations} from '../a11y';
 import {expect, test} from '../fixtures';
 import {expectDarkTheme} from '../theme';
 import {hydration} from '../utils';
+
+const {theme} = resources[DEFAULT_LOCALE].common;
+
+// The server prefers the browser's language to the default one.
+test.use({locale: DEFAULT_LOCALE});
 
 test('home page has no serious a11y violations', async ({
   makeAxeBuilder,
@@ -44,20 +51,21 @@ test('home dark mode has no serious a11y violations', async ({
   await page.goto('/');
   await hydration(page);
 
-  const toggle = page.getByRole('button', {
-    name: /enable (dark|light) mode|use system theme/i,
-  });
+  const toggle = page
+    .getByRole('button', {name: theme.enableLightMode})
+    .or(page.getByRole('button', {name: theme.enableDarkMode}))
+    .or(page.getByRole('button', {name: theme.useSystemTheme}));
   await expect(toggle).toBeVisible();
 
   // From default system state, dark requires two clicks (system -> light -> dark).
   await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-label', 'Enable dark mode');
+  await expect(toggle).toHaveAttribute('aria-label', theme.enableDarkMode);
 
   await toggle.click();
   await expect(page.locator('html')).toHaveClass(/dark/);
 
   // The toggle stays labeled and keyboard-operable in dark mode.
-  await expect(toggle).toHaveAttribute('aria-label', 'Use system theme');
+  await expect(toggle).toHaveAttribute('aria-label', theme.useSystemTheme);
   await toggle.focus();
   await expect(toggle).toBeFocused();
 

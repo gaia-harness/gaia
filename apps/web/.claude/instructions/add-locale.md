@@ -120,6 +120,8 @@ No additional work is needed for the four standard ISO 639-1 RTL codes that i18n
 
 ## Step 6, Playwright spec
 
+Skip this step when the project does not keep English: `/gaia-init` drops it when the user did not pick it.
+
 Check whether `apps/web/.playwright/e2e/language-switch-a11y.spec.ts` exists.
 
 **Pick a verification key that genuinely differs between English and `{{LOCALE_CODE}}`.** Do **not** assert against `common:meta.siteName` (the seed's only rendered string): the Step 1 translation rule copies a brand / proper-noun value verbatim, so it is identical in every locale and a switch assertion against it never changes. Pick a key the index page renders whose English and `{{LOCALE_CODE}}` values differ, adding a body string to the index page first if it renders none. Read the English value from the English language file that holds it and the translated value from the matching `apps/web/app/languages/{{LOCALE_CODE}}/` file. Before writing the assertion, confirm the two values actually differ.

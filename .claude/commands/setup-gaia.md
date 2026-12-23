@@ -101,6 +101,8 @@ Read `.claude/skills/gaia/references/setup/setup-decisions.md` now and run its `
 - **fresh clone**: `completed_at` is null.
 - **provisioned**: anything else.
 
+When `SITUATION` is first adopter, the default branch is not pushed, or `MAY_RECORD_PROJECT` is not `none`, tell the user this now: `When setup changes the code owner or a project setting, it may commit to your default branch and push, without asking first.`
+
 ## Phase 2: Per-machine setup (skip if finalized and nothing is owed)
 
 **Sandbox, on every run:**

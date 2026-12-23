@@ -1,8 +1,12 @@
+import i18next from 'i18next';
 import {expect, fireEvent, fn, waitFor} from 'storybook/test';
 import stubs from 'test/stubs';
 import preview from '#.storybook/preview';
 import {ACTION_PATHS} from '~/action-paths';
+import {DEFAULT_LOCALE} from '~/i18n';
 import LanguageSelect from '..';
+
+const OTHER_LANGUAGE = (DEFAULT_LOCALE as string) === 'ja' ? 'en' : 'ja';
 
 type StoryArgs = {
   actionDelayMilliseconds: number;
@@ -13,7 +17,7 @@ type StoryArgs = {
 const meta = preview.type<{args: StoryArgs}>().meta({
   args: {
     actionDelayMilliseconds: 0,
-    languages: ['en', 'ja'],
+    languages: [DEFAULT_LOCALE, OTHER_LANGUAGE],
     onSubmit: fn(),
   },
   component: LanguageSelect,
@@ -53,7 +57,7 @@ const settle = async () =>
 
 const findSelect = async (canvas: {
   findByRole: (role: string, options: {name: string}) => Promise<HTMLElement>;
-}) => canvas.findByRole('combobox', {name: 'Language'});
+}) => canvas.findByRole('combobox', {name: i18next.t('language')});
 
 // A closed native select changes value on Arrow keys (Windows browsers), and
 // Chromium's closed-select arrow behavior is platform-dependent, so the keyboard
@@ -82,9 +86,9 @@ Default.test(
 
     // An earlier arrow keydown must not swallow the pointer choice.
     await fireEvent.keyDown(select, {key: 'ArrowDown'});
-    await userEvent.selectOptions(select, 'ja');
+    await userEvent.selectOptions(select, OTHER_LANGUAGE);
 
-    await expectSubmittedOnce(args.onSubmit, 'ja');
+    await expectSubmittedOnce(args.onSubmit, OTHER_LANGUAGE);
   }
 );
 
@@ -93,7 +97,7 @@ Default.test(
   async ({args, canvas}) => {
     const select = await findSelect(canvas);
 
-    await arrowTo(select, 'ja');
+    await arrowTo(select, OTHER_LANGUAGE);
 
     await settle();
     await expect(args.onSubmit).not.toHaveBeenCalled();
@@ -105,9 +109,9 @@ Default.test('submits on Enter', async ({args, canvas, userEvent}) => {
 
   await userEvent.tab();
   await expect(select).toHaveFocus();
-  await arrowTo(select, 'ja');
+  await arrowTo(select, OTHER_LANGUAGE);
   await userEvent.keyboard('{Enter}');
-  await expectSubmittedOnce(args.onSubmit, 'ja');
+  await expectSubmittedOnce(args.onSubmit, OTHER_LANGUAGE);
 
   // Leaving after Enter must not submit a second time.
   await userEvent.tab();
@@ -122,11 +126,11 @@ Default.test(
 
     await userEvent.tab();
     await expect(select).toHaveFocus();
-    await arrowTo(select, 'ja');
+    await arrowTo(select, OTHER_LANGUAGE);
     await userEvent.tab();
     await expect(select).not.toHaveFocus();
 
-    await expectSubmittedOnce(args.onSubmit, 'ja');
+    await expectSubmittedOnce(args.onSubmit, OTHER_LANGUAGE);
   }
 );
 
@@ -136,8 +140,8 @@ Default.test(
     const select = await findSelect(canvas);
 
     select.focus();
-    await arrowTo(select, 'ja');
-    await arrowTo(select, 'en');
+    await arrowTo(select, OTHER_LANGUAGE);
+    await arrowTo(select, DEFAULT_LOCALE);
     await userEvent.tab();
 
     await settle();
@@ -154,11 +158,11 @@ InFlightSubmit.test(
   async ({args, canvas, userEvent}) => {
     const select = await findSelect(canvas);
 
-    await userEvent.selectOptions(select, 'ja');
-    await userEvent.selectOptions(select, 'en');
+    await userEvent.selectOptions(select, OTHER_LANGUAGE);
+    await userEvent.selectOptions(select, DEFAULT_LOCALE);
 
     await waitFor(async () => {
-      await expect(args.onSubmit).toHaveBeenLastCalledWith('en');
+      await expect(args.onSubmit).toHaveBeenLastCalledWith(DEFAULT_LOCALE);
     });
   }
 );

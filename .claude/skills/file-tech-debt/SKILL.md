@@ -1,6 +1,6 @@
 ---
 name: file-tech-debt
-description: Files a new tech-debt GitHub issue for an out-of-scope code-review finding. Builds the dedup key, skips an open or declined-closed match, else creates the labeled issue and touches the debt-count sentinel. Trigger on asks like "file a tech-debt issue", "record this as tech-debt", "file this finding as debt". Do NOT trigger on draining, fixing, listing, or prioritizing existing debt (that's `/gaia-debt`), nor on general "clean up the code" or "fix this bug" asks that aren't about filing a new tracked issue.
+description: Files a new tech-debt GitHub issue for an out-of-scope code-review finding. Builds the dedup key, skips an open or declined-closed match, else creates the labeled issue and touches the debt-count sentinel. Trigger on asks like "file a tech-debt issue", "record this as tech-debt", "file this finding as debt". Do NOT trigger on listing existing debt, on draining, fixing or prioritizing it (that's `/gaia-debt`), nor on general "clean up the code" or "fix this bug" asks that aren't about filing a new tracked issue.
 ---
 
 # File a tech-debt issue
@@ -58,6 +58,8 @@ Never file a tech-debt issue with `gh issue create`. The script checks for a sec
 - `absent`: this repository takes no issues from you. Nothing was filed; say so.
 - `transient`: GitHub did not answer, or could not be read. Nothing was filed; run the same command again later.
 - `failed <reason>`: correct what the reason or stderr names, then run it again. After `create` or a `verify-after-file` reason, first check whether the issue exists.
+
+After `filed`, `matched` or `diverted`, delete the finding file.
 
 ## Choosing the labels
 
