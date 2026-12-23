@@ -21,6 +21,7 @@
 #   merge-judgments --report <file> --judgment <file>...
 #   apply-auto     --report <file> --run-dir <abs> --tree <dir>
 #   references     --tree <dir> --path <p>
+#                  [--baseline-dir <dir> --latest-dir <dir>]
 #
 # The expected set of report paths is keys(baseline manifest .files) union
 # keys(latest manifest .files) union the path of every `deferred` entry in the
@@ -78,6 +79,7 @@ parse_args() {
         ;;
       --tree | --baseline-dir | --latest-dir | --decisions | --extra | --run-dir | --size | --report | --path)
         [ $# -ge 2 ] || die 2 "$1 needs a value"
+        # shellcheck disable=SC2034  # PATH_ARG is read by update-gaia-references-lib.sh
         case "$1" in
           --tree) TREE="$2" ;;
           --baseline-dir) BASELINE_DIR="$2" ;;
@@ -168,6 +170,12 @@ design_system_established() {
   ' "$page"
 }
 
+# The paths the update leaves alone when the design system is the project's own.
+kept_design_paths() {
+  design_system_established || return 0
+  printf 'wiki/concepts/Design System.md\napps/web/.claude/rules/design-baseline.md\n'
+}
+
 both_changed() {
   local set excluded='' pairs deferred_paths='' pair_path pair_tag extra tag dir
   local path base_root a b l
@@ -180,9 +188,7 @@ both_changed() {
 $(registered_package_dirs)
 EOF
   excluded="${excluded}pnpm-workspace.yaml$NL"
-  if design_system_established; then
-    excluded="${excluded}wiki/concepts/Design System.md${NL}apps/web/.claude/rules/design-baseline.md$NL"
-  fi
+  excluded="$excluded$(kept_design_paths)$NL"
   while IFS="$TAB" read -r pair_path pair_tag; do
     [ -n "$pair_path" ] && deferred_paths="$deferred_paths$pair_path$NL"
   done <<EOF
@@ -505,19 +511,12 @@ EOF
 
 # ---------- references ----------
 
-cmd_references() {
-  require_set TREE PATH_ARG
-  local base hits rc hit
-  base="$(basename -- "$PATH_ARG")"
-  hits="$(git -C "$TREE" grep -lF -e "$PATH_ARG" -e "$base" -- . 2>/dev/null)"
-  rc=$?
-  [ "$rc" -le 1 ] || die 1 "git grep failed in $TREE"
-  hit="$(printf '%s\n' "$hits" | grep -vxF -e "$PATH_ARG" | grep -v '^$' | head -n 1)"
-  if [ -n "$hit" ]; then
-    printf 'REFERENCED %s\n' "$hit"
-  else
-    printf 'UNREFERENCED\n'
-  fi
+# Sourced here and not at the top: the update can replace this script before it
+# adds the library, and every other subcommand has to keep working then.
+load_references() {
+  # shellcheck source=update-gaia-references-lib.sh
+  . "$(dirname -- "${BASH_SOURCE[0]}")/update-gaia-references-lib.sh" \
+    || die 1 'cannot load update-gaia-references-lib.sh'
 }
 
 # ---------- prepare ----------
@@ -556,6 +555,6 @@ case "$SUBCOMMAND" in
   validate) cmd_validate ;;
   merge-judgments) cmd_merge_judgments ;;
   apply-auto) cmd_apply_auto ;;
-  references) cmd_references ;;
+  references) load_references; cmd_references ;;
   *) die 2 "unknown subcommand: $SUBCOMMAND" ;;
 esac

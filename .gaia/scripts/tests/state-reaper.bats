@@ -300,8 +300,11 @@ stash_on() {
     "tech-debt-filing-scratch|file|audit/finding-young.json|audit/finding-old.json"
     "tech-debt-filing-scratch|file|audit/filing-young.jsonl|audit/filing-old.jsonl"
     "tech-debt-filing-scratch|file|audit/filing-retry/young.json|audit/filing-retry/old.json"
+    "tech-debt-filing-scratch|file|cleanse/finding-young.json|cleanse/finding-old.json"
+    "tech-debt-filing-scratch|file|cleanse/filing-outcomes-young.jsonl|cleanse/filing-outcomes-old.jsonl"
+    "tech-debt-filing-scratch|file|cleanse/filing-retry/young.json|cleanse/filing-retry/old.json"
   )
-  [ "${#pairs[@]}" -eq 9 ]
+  [ "${#pairs[@]}" -eq 12 ]
   for pair in "${pairs[@]}"; do
     IFS='|' read -r row_id kind young old <<<"$pair"
     days="$(window "$row_id")"

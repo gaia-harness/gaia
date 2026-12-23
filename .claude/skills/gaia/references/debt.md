@@ -1,22 +1,16 @@
 # /gaia-debt
 
-Fix the `tech-debt` backlog the audit files. `/gaia-debt` reads the open `tech-debt` issues, orders them deterministically (highest severity then oldest first, no model call), recommends the top candidate, and resolves **one fix unit** per invocation, a single issue, a user-approved related batch of issues, an offered budget batch of small unrelated issues, or a batch the operator names by number, on a fresh branch through the same audit gate every feature PR passes, with one `Closes #N` per member issue in the PR body so the merge closes every issue in the unit natively.
+Fixes one **fix unit** of the open `tech-debt` backlog per run, on its own branch, through the audit and the merge. A unit is one issue, a related batch the user confirmed, a budget batch the user picked, or the numbers the user named. Never go on to an issue the user did not choose.
 
-Contents: Execution model; Argument parsing; Backend probe; Read and order the backlog (stale-claim reconcile, backlog pass, staleness probe, offer-time reads, route by the parse); Claim the fix unit; Fix-time security, staleness, and design screens; Pre-flight isolation; Resolve the selected unit; Drive the PR to merge; Cost record; Guardrails.
+Do the work yourself in this conversation and run to the merge without stopping. Ask only what this playbook or a file it sends you to asks; stop only where one says so. `.claude/doctrine/execution.md` and `.claude/doctrine/context-checkpoint.md` apply where this file does not say otherwise.
 
-## Execution model, READ FIRST
+Contents: Argument parsing; Backend probe; Read and order the backlog; Claim the fix unit; Fix-time security, staleness and design screens; Pre-flight isolation; Resolve the selected unit; Drive the PR to merge; Cost record.
 
-Execute the playbook yourself in the current conversation. The happy path runs start to finish without stopping, exactly like `/update-deps`: once the fix unit is chosen and isolated the skill implements the fix, runs the Quality Gate, commits, pushes, opens the PR, clears the audit, and merges, all in one invocation. There are **up to three** interactive decisions, in order: (1) the pick: with no issue number named, the candidate/batch pick, only when the backlog holds two or more issues; with one number named, the cluster offer, only when that issue heads a batchable cluster; with two or more numbers named, only the design pre-filter prompt or the over-budget prompt, when one applies (`## Fix a named set (two or more numbers)` in `debt/named.md`), and (2) the isolation-mode pick (`## Pre-flight isolation (branch vs worktree)` below), resolved through the shared isolation reference: on `main`/`master` the team's isolation policy decides whether this surfaces a prompt at all, and on any other branch it is always a silent forced worktree with no prompt, and (3) on a lone `footprint:unknown` issue, the design calls that are the user's (`debt/design-pass.md`). After those, the flow does not pause for confirmation. Pause only when input is genuinely needed (those decisions) or something stops the path: an unrecognized argument, a named number that cannot be drained, a named member that cannot join a batch, a named batch whose branch name would exceed the branch-name limit, or something unexpected that blocks it (a security-class diversion, an issue whose premise the staleness screen finds no longer holds, a member that must be fixed on a branch when this session cannot cut one, a rejected push, a gate that will not go green). Resolve **one fix unit** per invocation, a single issue, a user-confirmed related batch, an offered budget batch, or an operator-named batch; the skill never auto-advances to an unrelated issue.
-
-The skill drives a fix PR through the **full** PR Merge Workflow (cut a branch, implement, run the Quality Gate, commit, push, `gh pr create --draft`, then the audit and merge). Once the PR is up it drives straight through to merge with no second confirmation, resolving the PR to completion the standard way: the same audit every feature PR passes, then `gh pr merge`.
-
-The Workflow Doctrine (`wiki/concepts/Workflow Doctrine.md`) defines roles, git ownership, checkpoint and resume, and model choice. This playbook's own contract governs where it differs (for example it implements inline on the main thread and runs the Quality Gate once for the combined diff).
-
-This file is the entry point every run reads. Procedures only some runs need live in sub-references under `.claude/skills/gaia/references/debt/`; read each one whole at the line here that says to Read it now, because its procedure is not restated here.
+**To release a claim**: `gh issue edit <n> --remove-label in-progress`. **To end the run**: go to `## Cost record (run end)`.
 
 ## Argument parsing
 
-Parse the argument first, before `## Backend probe` and the stale-claim reconcile, so an argument the grammar does not accept stops the run before anything is read or written. The grammar is executable, not prose to interpret: hand `$ARGUMENTS` to the parser verbatim, through a quoted heredoc so nothing in it is expanded by the shell:
+Before anything else, hand the arguments to the parser word for word:
 
 ```bash
 bash .gaia/scripts/debt-parse-args.sh <<'GAIA_DEBT_ARGUMENTS'
@@ -24,46 +18,39 @@ bash .gaia/scripts/debt-parse-args.sh <<'GAIA_DEBT_ARGUMENTS'
 GAIA_DEBT_ARGUMENTS
 ```
 
-The one accepted form is `/gaia-debt [<issue-number> ...] [[use] worktree|branch]`, and the parser's header owns the rest of the grammar. Its first stdout line is the result; map it:
+- `top`: no number was given.
+- `numbers <N>`: the one issue the user named.
+- `numbers <N1> <N2> ...`: the batch the user named.
+- `unrecognized <token>`: show its two stderr lines unchanged and end the run.
+- No stdout: show the stderr line and end the run.
 
-- `top` (empty `$ARGUMENTS`, or a bare `[use] worktree|branch`) → the full interactive flow, recommending the top-of-backlog candidate. This is the default the statusline nudge (`🐛 /gaia-debt (N issues)`) points at, and these forms are the only ones that run it. After the backend probe and the backlog read below, `### Route by the parse` routes it: Read `.claude/skills/gaia/references/debt/recommend.md` there and follow its `## Recommend and present`.
-- `numbers <N>` (one number) → after the backend probe and the backlog read below, follow `### Route by the parse` for `#<N>`.
-- `numbers <N1> <N2> ...` (two or more numbers) → after the backend probe and the backlog read below, follow `### Route by the parse`.
-- `unrecognized <token>` (the parser refused the argument) → relay its two stderr lines verbatim (the unrecognized token, then the accepted form), claim nothing, run no backend probe and no reconcile, and end the run. (Run ends here; see `## Cost record (run end)`.)
-
-A `top` or `numbers` result may carry a second line, `isolation worktree` or `isolation branch`: the operator already chose the isolation mode. Carry it to `## Pre-flight isolation (branch vs worktree)` below as the **stated mode** and run everything else unchanged. No second line means no mode was stated, and the isolation question asks as usual.
-
-If the parser reports that it was misused or could not read its input (no stdout line, one `debt-parse-args:` stderr line), report that line and end the run the same way: nothing claimed, no probe. (Run ends here; see `## Cost record (run end)`.)
+A second line, `isolation worktree` or `isolation branch`, is the **stated mode** for `## Pre-flight isolation (branch vs worktree)`.
 
 ## Backend probe
 
-Probe the issue backend before reading the backlog. Three outcomes:
-
-- **Definitive-absent** → report "no GitHub issues backend; /gaia-debt no-ops" and stop. Triggers: repo unresolvable, `gh` unauthenticated, Issues disabled (`gh repo view --json hasIssuesEnabled` false **or** a structurally-failing issue-list probe, **never** `gh repo view` resolution alone), or the viewer lacks write permission. (Run ends here; see `## Cost record (run end)`.)
-- **Transient/ambiguous** (timeout, rate-limit, 5xx) → surface the failure and stop without action. Retrying later is safe; nothing was authored. (Run ends here; see `## Cost record (run end)`.)
-- **Present** → proceed.
+Read `gh repo view --json hasIssuesEnabled,viewerPermission,visibility` and list one issue. End the run when the repository has no usable issues (no repository, `gh` signed out, issues disabled, no write permission): "no GitHub issues backend; /gaia-debt no-ops". On a timeout, a rate limit or a server error, report it and end the run; it is safe to retry later.
 
 ## Read and order the backlog (deterministic, no LLM evaluator)
 
-Read the open backlog and order it with a pure sort. No model call ranks the backlog; the order is reproducible from this source.
-
 ### Reconcile stale claims
 
-This reconcile runs on every `top` or `numbers` parse, **before** the backlog read below, so it recovers a claim leaked by a session that died ungracefully mid-fix before the ordering and the backlog pass below ever see the backlog.
-
-Ask the verdict helper which claims are stale. It owns the whole liveness rule and computes it rather than leaving any part of it to judgment:
+Every run does this first, issues the user named included:
 
 ```bash
 bash .gaia/scripts/debt-stale-claims.sh
 ```
 
-It prints the number of every stale claim, one per line, and nothing else. A claim is **live** when a branch names the issue as a debt member (local or remote-tracking, in either the plain or the worktree spelling, every member of a batch branch counted) or leads with it as an ad-hoc `<type>/<n>-<slug>` branch, when an open pull request names it by head branch or by a closing keyword in its body, or when the issue was updated within the grace window; the script's header states each arm and the window. For each number printed, strip the claim (`gh issue edit <n> --remove-label in-progress`, best-effort). **On a non-zero exit, strip nothing:** the helper fails closed when any input it needs cannot be read, because stripping a live claim hands one issue to two sessions while leaving a stale one costs a single reconcile cycle. Report the reason it printed on stderr and continue to the backlog read.
+Release the claim of each number it prints. On a non-zero exit release nothing, report its stderr, and go on.
 
-The verdict is repo-wide over open `tech-debt` issues and carries no origin check, so a claim set by hand rather than by a drain is stripped on the same terms.
+### The ordered backlog
 
-The grace window covers a claim that has no branch yet, since the claim lands before any branch is cut (`## Claim the fix unit` below), and the branch arm reads names through the same naming library `## Pre-flight isolation (branch vs worktree)` mints them with.
+Make a folder for this run and use its printed path in every later call as `<offer directory>`:
 
-This reconcile queries and strips only `in-progress`.
+```bash
+mktemp -d <scratchpad>/gaia-debt.XXXXXX
+```
+
+With no scratchpad, use `mktemp -d "${TMPDIR:-/tmp}/gaia-debt.XXXXXX"`. This is the ordering command:
 
 ```bash
 gh issue list --label tech-debt --state open --limit 1000 \
@@ -90,74 +77,49 @@ gh issue list --label tech-debt --state open --limit 1000 \
   '
 ```
 
-Order: severity descending (`critical` 3, `major` 2, `minor` 1, `investigate` 0), then `createdAt` ascending, oldest first (`gh` returns a `Z`-normalized RFC 3339 string, so string order is chronological). An issue with no severity label takes rank 1, the minor band, so a human-filed fieldless issue is a valid candidate; the rank is a sort position, never a label. `severity:investigate` sorts below every band and is excluded from candidacy (the backlog pass below). Each issue also carries `body` (raw, always populated), `labels` (names), `key` (the parsed dedup key: `class`, `path`, an integer `line`; `null` when absent or malformed) and `footprint` (the `footprint:<class>` label minus its prefix, `narrow` | `wide` | `unknown`, or `null`); they play no part in the sort, and the passes below read them.
-
-Run the ordering command on every parse and keep the array it prints: that array is **the ordered backlog** every later section and sub-reference reads (each issue's title, severity, age, body, labels, and footprint). On a `top` or single-number parse the scripts below read it from one ordering read: the array is written once to a file, and the backlog pass, the staleness probe, and the offer's budget scorer each read that file, so nothing reruns the ordering query. Make a fresh directory inside this session's scratchpad directory (`<scratchpad>`), print its path once, and repeat that path literally in every later call, because shell state does not persist between calls (`<offer directory>` below). A named set skips the backlog pass and keeps its own pipe into the scorer; `## Validate named numbers` in `debt/named.md` reads the ordered backlog directly.
-
-```bash
-mktemp -d <scratchpad>/gaia-debt.XXXXXX
-```
-
-When the session lists no scratchpad, make it with `mktemp -d "${TMPDIR:-/tmp}/gaia-debt.XXXXXX"` instead.
-
 ```bash
 <the ordering command above> > "<offer directory>/backlog.json"
 bash .gaia/scripts/debt-backlog.sh --backlog "<offer directory>/backlog.json" > "<offer directory>/report.json"
 ```
 
-It prints one JSON object, and its header owns the rules it applies. `candidates` is the pool the offer draws from, in backlog order. `excluded` lists the issues set aside, each in exactly one of `in_progress` and `investigate`; an excluded issue is open work that is not offered and never drags a sibling into a batch. `clusters` lists the related groups of 2 or more candidates, each with its `members`, its `paths`, and the `signal` that joined it (`path`, `class-dir`, or `mixed`); a candidate in no cluster fixes the normal one-issue way. Every later section reads these fields and derives none of them by hand. The pass never changes the sort order, calls no model, and is security-blind: the offer applies the security and design reads (`### Offer-time reads` below).
+`backlog.json` is **the ordered backlog**. `report.json` holds `candidates` (what may be offered), `excluded` (`in_progress`, `investigate`) and `clusters` (related candidates). A named set of two or more skips the report. On a non-zero exit, report stderr and end the run.
 
-**A non-zero exit stops the run before anything is claimed.** Report the reason it printed on stderr: an exclusion that did not run could offer an issue another session holds. (Run ends here; see `## Cost record (run end)`.)
-
-**When every candidate is excluded as investigate** (`candidates` is empty and `excluded.investigate` is not), say so and name those issues with their open questions, rather than reporting an empty backlog. An investigate issue returns to the pool once its question is answered and it is re-graded, the grade and the block moving together in one call: `gh issue edit <n> --remove-label severity:investigate --add-label severity:<tier> --body-file <path>`, where the body carries the answer in its failure-mode prose and no `gaia-investigate` block. `/gaia-debt` never answers an investigate question.
+When `candidates` is empty and `excluded.investigate` is not, name those issues and their open questions. `/gaia-debt` never answers one. Once somebody has, re-grade the issue in one call, with the answer in the body and the `gaia-investigate` block removed: `gh issue edit <n> --remove-label severity:investigate --add-label severity:<tier> --body-file <path>`.
 
 <!-- gaia:maintainer-only:start -->
-On the maintainer repository the re-grade's rewritten body keeps the `gaia-debt-source` line verbatim on line 2.
+GAIA maintainers: the rewritten body keeps its `gaia-debt-source` line, unchanged, on line 2.
 <!-- gaia:maintainer-only:end -->
 
 ### Staleness probe
-
-An issue asserts things about the tree: the dedup key's `path=`, the `file:line` locations its body cites, and any count its suggested fix depends on. Nothing re-checks those when the backlog is read, so an issue whose subject was renamed, moved, or already fixed keeps offering itself and still reads as actionable. Draining one that way documents a change that is not the change the code needs.
-
-Run the quick half of that verification here, over every candidate, from the `key.path` the ordering query already emits. Feed the probe script the written ordered backlog from `## Read and order the backlog` above on its stdin:
 
 ```bash
 bash .gaia/scripts/debt-path-probe.sh < "<offer directory>/backlog.json" > "<offer directory>/probe.json" || rm "<offer directory>/probe.json"
 ```
 
-It prints one JSON array with a `{number, path, status}` entry per issue, in backlog order. `status` is `gone` when the path is not in the index, so an untracked build artifact sitting at the path does not read as a live source file; `tracked` when it is; and `keyless` when the emitted `key` is `null`. A non-zero exit means no report, and the command above leaves no `probe.json` behind: say the probe could not run and annotate nothing, rather than marking every issue stale.
+An issue whose `status` is `gone` can still be offered, with `[stale: path gone]` in its description, but never in a budget batch. When the probe fails, say so and mark nothing.
 
-A `key.path` is text from an editable issue body, so never place it, or any other body text, in a command line yourself: not to re-run the probe on one issue, not to check a path by hand. The script reads every path as JSON data; read the `status` it prints.
-
-This probe is **advisory**: the drain still offers a `gone` issue as a one-at-a-time or cluster option, with `[stale: path gone]` carried into its option description, and annotates a `keyless` issue with nothing. Only the budget batch leaves out a `gone` issue, since the staleness screen below would likely release it.
-
-The cited `file:line` locations and stated counts are re-checked once, for the selected unit only, in `## Fix-time staleness screen` below.
+A path or any other text from an issue body never goes into a command line you write.
 
 ### Offer-time reads
 
-The no-argument offer (`debt/recommend.md`) and the direct-number cluster offer (`debt/named.md`) both apply these reads before presenting a batch, and both handle the pick the same way.
+Before offering a batch:
 
-**Offer-time security read.** Clustering itself is security-blind, but a security-class issue can never share a public `Closes #N` PR, so the offer is not. Before presenting, read repo visibility once: `gh repo view --json visibility`. On a **confirmed-PRIVATE** repo every cluster is public-batch-eligible as-is. On any **non-PRIVATE** repo, apply the same fail-safe security classification the Fix-time security screen (below) defines, reading each candidate's content from the emitted `body`, to every candidate issue in the backlog, and treat any security-class issue as not public-batch-eligible: it never appears inside a batch option, only as its own single candidate. Reuse this one read for the Fix-time security screen after selection; it never becomes a second prompt.
+- **Security.** On a repository not confirmed `PRIVATE`, classify every candidate by `## Fix-time security screen`. A security-class issue is offered only alone, never in a batch.
+- **Design.** On every repository, a `footprint: "unknown"` issue is offered only alone. Its cluster siblings can still batch with each other, but no part of its cluster joins a budget batch.
 
-The same read yields the **withheld list** for the budget batch's scorer call; `debt/recommend.md` owns its arms.
-
-**Offer-time design read.** A candidate whose emitted `footprint` equals `"unknown"` needs a design pass and drains alone (`## Fix-time design screen` below). An unclassified issue emits `footprint: null`, which is not `unknown`, like any fieldless human-filed issue; the class comes from the label, so keylessness has no bearing on it. Unlike the security read, this check is **unconditional**, on every repo. An `unknown` issue is withheld from every batch option and offered only as its own single candidate; its `narrow`/`wide` siblings still batch normally by the max-over-members rule in a cluster option. For a budget batch, a withheld or `unknown` member keeps its whole cluster out of the batch at the pick: the cluster is not a batch part, and the member is offered only as its own single candidate.
-
-Honor whatever the human picks or types into **Other**. If a typed value is not an open `tech-debt` issue number in the backlog, say so and re-prompt; do not fix an off-list issue. The skill never auto-advances past the human's choice.
+A number typed into **Other** must be an open `tech-debt` issue in the backlog. If it is not, say so and ask again.
 
 ### Route by the parse
 
-The backlog read ends here. Route by the `## Argument parsing` result; every route returns to `## Claim the fix unit` below once the pick is made:
+- `top`: Read `.claude/skills/gaia/references/debt/recommend.md` now and follow it.
+- One number: run `bash .gaia/scripts/debt-stuck-fixes.sh --issue <N>`. When it prints a line, Read `.claude/skills/gaia/references/debt/resume.md` now and follow it instead of the next bullet.
+- One number or several: Read `.claude/skills/gaia/references/debt/named.md` now and follow it.
 
-- `top` → Read `.claude/skills/gaia/references/debt/recommend.md` now and follow its `## Recommend and present`.
-- `numbers`, one number → first run `bash .gaia/scripts/debt-stuck-fixes.sh --issue <N>`. When it prints a line, a fix of #`<N>` stopped before its pull request opened: Read `.claude/skills/gaia/references/debt/resume.md` now and follow it instead of the route below. No output, or a non-zero exit, takes the route below.
-- `numbers`, one number or several → Read `.claude/skills/gaia/references/debt/named.md` now and follow its `## Validate named numbers`, then `## Fix a specific issue (direct-number path)` for one number or `## Fix a named set (two or more numbers)` for two or more.
+Each comes back to the next section once the unit is chosen.
 
 ## Claim the fix unit
 
-Run this section **first** after the pick above, before the Fix-time security, staleness, and design screens and before Pre-flight isolation (branch/worktree) below, to minimize the window in which a peer session also picks the same ticket.
-
-Reconcile the label via the registry, idempotently:
+Do this first after the choice. Make sure the label exists:
 
 ```bash
 .gaia/cli/gaia labels sync 2>/dev/null || true
@@ -165,84 +127,36 @@ gh label list --json name --jq '.[].name' 2>/dev/null | grep -qx 'in-progress' \
   || gh label create 'in-progress' 2>/dev/null || true
 ```
 
-The fallback create covers a sync that leaves the label uncreated because of a CLI predating the `labels` command or a resolved audience or feature set that does not reach the entry; a token without label-write scope fails both. A label that already exists is not an error. The registry is what makes the label gaia-owned, not a name prefix, so this **registry reconcile** never deletes a label a human created by hand: `labels sync` deletes only a deprecated entry under `--prune-deprecated` or one the registry blocks. That is a different operation from the **stale-claim reconcile** at `## Reconcile stale claims`, which does strip; no promise made about either one carries to the other.
+Then read each member's labels again (`gh issue view <n> --json labels`) and claim it (`gh issue edit <n> --add-label in-progress`). When a member already carries `in-progress`, another session has it:
 
-Then, for a single issue or **every member of a confirmed batch**:
-
-1. **Re-read each member's labels** (`gh issue view <n> --json labels`) before claiming. The order of re-read and claim depends on how the selection was made.
-
-   **A named selection** is one the operator named by number: the issue a single-number run named, a fitting named set, a subset picked from the over-budget offer, a forced set, and the member the design pre-filter drains alone. For a named selection, re-read and claim each member in backlog order, interleaved: re-read `#A`'s labels, claim `#A`, re-read `#B`, claim `#B`, and so on, so this run's claims at any point are exactly the members before the one being re-read. If a member's re-read finds `in-progress`, the named selection is lost:
-   - release every claim this run already set (the members claimed before it), `gh issue edit <n> --remove-label in-progress` each;
-   - print `#<N> was claimed by another session before this run could claim it; released this run's claims and stopped. Re-run /gaia-debt with the numbers you still want.`, naming the lost member and why;
-   - cut no branch, drain nothing, and end the run without re-presenting the backlog. A named selection never shrinks silently and never falls through to another issue. (Run ends here; see `## Cost record (run end)`.)
-
-   When the direct-number cluster offer's batch option was picked, `#<N>` is the named member and is re-read and claimed first under this rule; the siblings the offer added then follow the rule for every other selection below.
-
-   **Every other selection** (the no-argument flow's pick, a batch it recommended, a budget batch it offered, a number typed into its Other, and the cluster siblings above): re-read every member first, then claim the survivors in step 2. If `in-progress` is already present, a peer session won the race:
-   - **single issue** → report "issue #N was just claimed by another session" and re-present the refreshed backlog; do not fix it. (Run ends here; see `## Cost record (run end)`.)
-   - **batch** → drop that member and proceed with the surviving members if 1 or more remain; if none remain, report the whole batch was claimed and re-present the refreshed backlog. (The none-remain case ends the run here; see `## Cost record (run end)`.)
-
-   A budget batch is a non-named selection, so a member lost at this re-read drops with no refill: nothing from the backlog replaces it, and the surviving members proceed. A drop or peel that splits a cluster leaves its survivors as one batch part.
-
-   Every selection path (recommend, direct-number, named set, Other) reaches this re-read after the pick, so it catches a claimed issue however it was selected, backstopping the direct-number ineligible list, the offer-time security read, and the in-progress exclusion.
-2. **Claim every surviving member**: `gh issue edit <n> --add-label in-progress`. A confirmed batch claims all of its members, not just the top one. A named selection's members are already claimed, one by one, by step 1's interleave.
-
-The label spelling is the same shared contract `.gaia/scripts/debt-count-refresh.sh` reads to exclude claimed issues from the open count. The `gh issue edit` PostToolUse hook refreshes the statusline's debt count after every claim and release, so the playbook never touches the count sentinel itself.
-
-Because the claim happens here, before the screens below, any member one of them later peels already carries `in-progress`; the peeling screen strips it.
+1. **Issues the user named**: read and claim one at a time, in backlog order. At the first one taken, release every claim this run made, print `#<N> was claimed by another session before this run could claim it; released this run's claims and stopped. Re-run /gaia-debt with the numbers you still want.`, and end the run. In a batch offered around one named number, that number comes first under this rule, and its siblings follow the next one.
+2. **Issues the run offered**: read all of them, then claim the free ones. Drop a taken member from a batch and add nothing in its place. When none is left, say who was taken, show the refreshed backlog, and end the run.
 
 ## Fix-time security screen
 
-Before opening any fix PR, screen **every member of the selected fix unit** (a single issue, or every issue in a confirmed batch). Apply the security screen `bash .gaia/scripts/file-tech-debt.sh screen --finding <json>` runs, screening each member's **content**, read from the emitted `body`, machine-filed or human-filed: an issue is security-class if its content reads as a security concern (an exploitable weakness), it was a Critical, or it is secret-shaped. When in doubt, treat it as security-class.
+The three screens run in this order, over every member, before any branch exists.
 
-**The screen reads content, never the dedup key's `class=` field.** `holistic/unclassified` is the expected class for most out-of-scope findings, not a security signal, so it is not a trigger; the script's header is the single source for that rule and this screen never restates a stricter one.
+A member is security-class when its content reads as an exploitable weakness, it was rated Critical, or it holds something shaped like a secret. When in doubt, it is. Judge the body, never the key's `class=` field.
 
-This screen backstops a **human-filed** security-sensitive issue and a repo that **flipped PRIVATE → PUBLIC** with security issues in its backlog; it is not a re-judgment of the machine-filed backlog.
+Read `gh repo view --json visibility` again right before acting:
 
-Re-read `gh repo view --json visibility` immediately before acting (a repo can flip from PRIVATE to PUBLIC), reusing the offer-time read above when it already ran; do not add a second prompt:
-
-- **confirmed PRIVATE** → no member peels. The whole unit, single or batch, fixes as one private PR; fixing proceeds normally.
-- **PUBLIC or INTERNAL** → any member that screens security-class is **peeled** from the unit and **diverted individually**: surface a count-only pointer to the operator and wait; never auto-disclose, never auto-draft an advisory, never open a public fix PR for it. Strip its claim (`gh issue edit <n> --remove-label in-progress`) so it re-enters the open count and a peer session's offer. The remaining non-security members proceed as the (possibly smaller) unit, keeping their claims. If every member peels, there is nothing left to open a public PR for: strip every member's claim the same way, report the diverts, and stop. (Run ends here; see `## Cost record (run end)`.) The label name is generic and non-disclosing, and machine-filed security-class issues only exist in the backlog on confirmed-PRIVATE repos, so a brief label is not a disclosure concern. On a public repo, opening a `Closes #N` PR for a security issue completes a coordinated-disclosure failure, which this screen exists to prevent.
-
-This member-level screen is the **backstop** to the offer-time exclusion in `### Offer-time reads` above: on a non-PRIVATE repo a security-class issue is already withheld from the offered batch, so this screen mainly guarantees the invariant for a member reached via **Other**. Every budget batch member passes this screen too, which backstops a classification that missed one.
-
-**Its position ahead of implementation is load-bearing:** a member peeled here has no commits, so stripping its claim completes the peel; moved after the commit step, every peel would owe `### Dropping a member after its commits are written`'s commit-message rewrite.
-
-A security-class issue's detail never reaches the PR body, the PR comment, or the `GAIA-Audit` status description.
+- **Confirmed `PRIVATE`**: nothing is held back.
+- **Anything else**: take each security-class member out of the unit and release its claim. Tell the user only how many there were, and wait for them on those. Never open a public pull request for one, never draft an advisory, and never put its detail in a pull request, a comment or a commit. Go on with the rest; when none is left, end the run.
 
 ## Fix-time staleness screen
 
-Runs after the pick, the claim, and the Fix-time security screen above, and **before** the Fix-time design screen below. It screens **every member of the selected fix unit** (a single issue, or every surviving member after the security screen peels any security-class member) by reading each member's cited code and each member's comments. Reading either needs no branch, which is why this screen sits with the other pre-isolation screens: a unit that fails here stops before any branch or worktree exists.
+Check each member against the code, opening cited files with the Read tool:
 
-It runs before the design screen because the design screen grades the cited code, and its position ahead of implementation is load-bearing for the security screen's reason: a unit stopped here has no commits, so the stop owes no commit-message rewrite.
+1. The path in its key is tracked.
+2. Every `file:line` it cites still says what the issue says it does.
+3. Every count the fix depends on is still right.
 
-**This screen blocks.** It is not an advisory note in the run's output. On any mismatch, do not drain: release the unit and hand the decision back to the operator.
+Then read its comments (`gh issue view <n> --json comments`), the newest winning:
 
-### 1. Re-verify the body's assertions against the tree
+- A correction replaces that part of the body. Before you implement, say which comment replaced what. A corrected footprint counts as the member's footprint.
+- A comment that says the fix is already made, was reverted, or is unsafe as written is a mismatch.
 
-Per member, in order, and stop at the first mismatch:
-
-1. **The dedup key's `path=` resolves.** The advisory probe in `### Staleness probe` above already annotated this; here its `status` for the member is a verdict rather than an annotation.
-2. **Every `file:line` the body cites resolves to a real line in the named file**, and the line still carries what the body says is there. Reading the surrounding lines is the point: a citation that resolves to a *different* statement is worse than one that does not resolve at all, because it looks correct. Open each cited file with the Read tool, never with a shell command that names it: a cited path is body text, held to the same rule as the probe's `key.path`.
-3. **Every count the fix depends on re-derives.** A body that says "41 `unowned:` entries at `<path>:239-298`" is asserting a number and a range. Re-derive both. A count the suggested fix does not depend on is not worth stopping over; a count it is built around is the fix's premise.
-
-**On a mismatch:** report it precisely, naming the member, the assertion, and what the tree says instead. Then release the unit exactly as a controlled stop does: strip `in-progress` from every claimed member (`gh issue edit <n> --remove-label in-progress`) so the issue re-enters the open count and a peer session's offer. Do not edit the issue to repair the drift and do not proceed on a re-derived premise: which of the issue and the code is wrong is the operator's call. (Run ends here; see `## Cost record (run end)`.)
-
-**On a batch**, a single failing member does not condemn the unit: peel that member, release its claim alone, and proceed with the survivors, the same shape the security screen's peel takes. If every member fails, the run stops as above.
-
-### 2. Read the issue's comments
-
-A correction is often posted as a comment while the body stands, so read each selected member's comments, **per member, not per backlog**: one call per selected member, once per run; the backlog read in `## Read and order the backlog` never reads comments.
-
-```bash
-gh issue view <n> --json comments
-```
-
-Classify what the comments say against the body, newest comment winning where two comments disagree:
-
-- **Nothing that touches the body's claims** → the body governs; proceed.
-- **A correction that supersedes part of the body** (a wrong suggested fix, a re-graded footprint class, a corrected citation) → the comment governs that part. State plainly, before implementing, which comment supersedes which part of the body, so the human sees the substitution rather than inferring it from the diff. A comment re-grading the footprint class feeds the Fix-time design screen below as that member's footprint value, in place of the `footprint:` label. Obey such a comment even though re-labelling, a single `gh issue edit` that every reader sees, is the stronger form for this one field.
-- **A comment reporting the fix as already implemented, already reverted, or unsafe as specified** → this is not a correction to apply, it is the issue's premise failing. Treat it exactly as a mismatch in part 1: peel or stop, release the claim, report. Rebuilding something a comment records as deliberately reverted is the single worst outcome this screen exists to prevent, and it is indistinguishable from ordinary progress in the resulting diff.
+On any mismatch do not fix the member: report what the issue says and what the code says, release its claim, and leave the issue as it is for the user to decide. Go on with the rest; when none is left, end the run.
 
 <!-- gaia:maintainer-only:start -->
 GAIA maintainers: before fixing a member whose cited paths are harness, Read `.claude/maintainers/harness-triage-threshold.md` and re-triage the member under it; propose closing one that meets no criterion rather than fixing it.
@@ -250,134 +164,72 @@ GAIA maintainers: before fixing a member whose cited paths are harness, Read `.c
 
 ## Fix-time design screen
 
-Runs after the pick, the claim, the Fix-time security screen, and the Fix-time staleness screen above, and before `## Pre-flight isolation (branch vs worktree)` below. It grades **every member of the selected fix unit** by reading its cited code, against a footprint class a comment may already have re-graded. Reading code needs no branch, so a unit that stops here leaves none.
+Read each member's cited code and correct its footprint where the label is wrong (`gh issue edit <n> --add-label footprint:<class> --remove-label footprint:<old>`): `narrow` for one file with no change to a public contract, `wide` for anything larger, `unknown` when the code does not settle the approach.
 
-**The class is advisory, in both directions.** A `footprint:unknown` member whose approach the code already settles is re-graded `narrow` or `wide` (`gh issue edit <n> --add-label footprint:<class> --remove-label footprint:unknown`) and stays in the unit. A `narrow`/`wide` member whose approach the code does not settle is re-graded `unknown` the same way.
-
-**An `unknown` member drains alone.** In a unit of two or more, peel every `unknown` member: strip its claim (`gh issue edit <n> --remove-label in-progress`) and name it in the report as needing its own run (`/gaia-debt <n>`); the survivors proceed as the smaller unit. If every member is peeled, the run stops here with no branch: report each peeled member. (Run ends here; see `## Cost record (run end)`.) A single `unknown` issue stays: Read `.claude/skills/gaia/references/debt/design-pass.md` now and follow it, then continue as it directs.
-
-Its position ahead of implementation is load-bearing for the security screen's reason: a member peeled here has no commits, so the peel owes no commit-message rewrite.
+An `unknown` member is fixed alone. In a unit of several, release its claim and tell the user to run `/gaia-debt <n>` for it; when none is left, end the run. When it is the whole unit, Read `.claude/skills/gaia/references/debt/design-pass.md` now and follow it.
 
 ## Pre-flight isolation (branch vs worktree)
 
-This section runs once per fix, single issue or batch, after the security screen, the staleness screen, and the design screen above, and before the fix unit's branch or worktree exists. Each of those three can end the run (the security screen diverts a security-class fix, the staleness screen releases a unit whose premise no longer holds, the design screen stops on a design call the user declines), so isolating after them means an ended run never creates a branch or worktree.
+Get the branch name, never write one by hand:
 
-**Branch naming.** Mint the name from `.gaia/scripts/branch-name-lib.sh`, which owns GAIA's branch-naming convention; never assemble it by hand. Single-issue fix, with `<slug>` a 2-4 word reduction of the issue title: `bash .gaia/scripts/branch-name-lib.sh name debt <issue-number> --slug "<slug>"`. Batch fix, every surviving member: `bash .gaia/scripts/branch-name-lib.sh name debt <n1> <n2> ...`. A batch name carries every member, which is what lets the stale-claim reconcile above protect a non-lowest batch member past branch-cut without leaning on the age grace. Whichever isolation mode runs, including the forced worktree, pass exactly this output as the branch or worktree name.
+```bash
+bash .gaia/scripts/branch-name-lib.sh name debt <n> --slug "<two to four words>"
+bash .gaia/scripts/branch-name-lib.sh name debt <n1> <n2> ...
+```
 
-Then isolate the fix:
+The first form is for one issue, the second for every member of a batch.
 
-> Read `.claude/skills/gaia/references/isolation.md` and apply it now, with `{{SUBJECT}}` = "this debt fix", `{{WORKER}}` = "the fix", `{{OWNER}}` = "this fix", `{{SIBLING}}` = "another task".
+Then read `.claude/skills/gaia/references/isolation.md` and apply it with `{{SUBJECT}}` = "this debt fix", `{{WORKER}}` = "the fix", `{{OWNER}}` = "this fix", `{{SIBLING}}` = "another task". Pass the stated mode as the user's answer to its question, which it then does not ask, except in the one failure case the reference's `## Worktree creation` names. Its checks before the question still win.
 
-When `## Argument parsing` carried a stated mode, pass it as the reference's stated answer (`worktree` → the worktree answer, `branch` → the feature-branch answer): it answers the isolation question without asking, except in the one failure case the reference's `## Worktree creation` names, where it asks anyway. A stated mode is the operator's preference, and the logic of the run outranks it: the reference's arms that precede the question still win (a stated `branch` while HEAD is off `main` becomes a worktree), and so does the requirement below.
+**A fix that must be on a branch.** When a member's body or comments say it must be fixed on a branch in the main checkout, pass a **required** feature-branch answer instead, and say so if the user had stated `worktree`. On `RESOLVED_MODE=blocked`, release every claim, print `#<N> must be fixed on a branch in the main checkout, which this session cannot cut from here (<the condition the reference named>); released this run's claims and stopped. Re-run /gaia-debt from the main checkout on main.`, and end the run.
 
-**An issue that must be fixed on a branch.** When any surviving member's body, or a comment the Fix-time staleness screen read, states that its fix must run on a feature branch in the main checkout rather than in a worktree, pass the reference a **required** feature-branch answer in place of any stated mode, and name the member when that overrides a stated `worktree`. When the reference returns `RESOLVED_MODE=blocked` (this session is inside a worktree, or HEAD is not on `main`), stop: release every member's claim (`gh issue edit <n> --remove-label in-progress` each), then print `#<N> must be fixed on a branch in the main checkout, which this session cannot cut from here (<the condition the reference named>); released this run's claims and stopped. Re-run /gaia-debt from the main checkout on main.` (Run ends here; see `## Cost record (run end)`.) The reference owns the decision order, the prompt, and the worktree-creation call; take the branch name it needs from the naming rule above. In worktree mode every later step, implementing the fix(es), the Quality Gate, commit, push, `gh pr create`, the Code Audit Team marker gate, and the merge, runs from inside the worktree.
+Everything after this runs in `RESOLVED_ROOT`.
 
 ## Resolve the selected unit
 
-The **fix unit** is the selected member set as it stands after the pre-isolation screens above have peeled every member they peel: a single issue, or every surviving member of a confirmed batch. It is still **one fix unit per invocation**. This definition names no individual screen deliberately, so adding or reordering one is a change to that screen's own section and to nothing here.
+1. **Say how far the unit reaches**: `wide` when any member is, otherwise `narrow`.
+2. **For a budget batch**, do steps 3 and 4 by `### Committing a budget batch`.
+3. **Implement every fix** on the one branch.
+4. **Run the Quality Gate once**, over the whole diff, then commit and push. One commit, except for a budget batch. Its type is what changed (`fix`, `refactor`, `test`, `docs`), never `debt`. No commit message carries a closing keyword (`Closes`, `Fixes`, `Resolves`) against an issue, because the squash merge would close that issue whatever the pull request says; write a bare `#N`.
+5. **Open one pull request.** Read `.claude/skills/gaia/references/work-lifecycle.md` `## 5. Commit and open the draft PR` now and follow it, with one `Closes #N` line for each member.
 
-A **batch part** is one cluster or one singleton inside the selection. The fix unit stays the whole selection, however many batch parts it holds; only a budget batch is split into batch parts for committing.
+### Committing a budget batch
 
-1. **Confirm the footprint class for the unit.** Each member issue's emitted `footprint` field carries an advisory `narrow`, `wide`, or `unknown`, or, for an unclassified human-filed issue, `null`. The Fix-time design screen above settles every `unknown` member before isolation, so by the time this step runs every surviving member is `narrow`/`wide`. This step grades **narrow-versus-wide**: `narrow` when confined to one file with no public-contract change and no cross-module ripple, `wide` otherwise. Both drain inline, through the same Quality Gate, PR, and audit gate; the class records how far the change reaches and routes nothing. The unit's effective class is the **maximum** over members: `wide` if any member is `wide` (or any fix is cross-module / contract-changing), else `narrow`. A multi-issue batch is usually `wide`. State the honest class before implementing so the human knows the scope.
-2. **The unit is already isolated.** `## Pre-flight isolation (branch vs worktree)` above already cut the branch or created the worktree before this step, on the name `.gaia/scripts/branch-name-lib.sh` minted for it. This step does no branch creation of its own.
-3. **Implement all fixes in the unit** on the one branch, following the project's normal conventions (Test What Matters, surgical changes). For a budget batch, implement part by part, in `parts` order, making each part's changes in the working tree only (no `git mv`, `git rm` or `git add` before its record, because `git diff` reads only unstaged changes). Before staging each part, record what it changed since the last stage, in a file in the offer directory: `git diff --name-only` plus `git ls-files --others --exclude-standard`. If any of those paths is already in an earlier part's list, merge this part and every earlier part whose list holds one of them into the earliest of those parts: one part, one path list, one commit that reverts together. Then stage the paths (`git add -A -- <paths>`), so everything is staged at gate time.
-4. **Run the Quality Gate** once for the combined diff, then commit and push. On a budget batch the whole combined diff is staged at gate time, because the gate's skip test reads the staged set; the Quality Gate runs once over it, and one commit per batch part follows, in sequence, in `parts` order: `git reset -q`, then `git add -A -- <that part's recorded paths>`, commit. Before the commits, add any path the gate changed (a lint autofix, or a fix to the combined diff) that no part recorded to the list of the part whose change caused it; after the last part `git status --porcelain` must be empty. The parts are `offer.json`'s `parts` minus every member lost before this step: a part with no survivor has no commit, and a split cluster's survivors stay one part. A cluster is one batch part and one commit. A single issue or any other batch is one commit. The subject's type is what the fix changed (`fix`, `refactor`, `test`, `docs`, ...), never `debt`, which the `commit-msg` hook rejects; the `debt/` branch prefix already records the workflow (`wiki/decisions/Naming Conventions.md`). **No commit message on the branch carries a closing keyword against an issue number**, not `Closes #N`, and not the `fixes` / `resolves` spellings GitHub acts on identically; name a member as a bare `#N` where a message has to name one. A squash merge concatenates the branch's commit bodies into the merge commit message and GitHub reads closing keywords out of that message, so a trailer written here closes its issue on merge whatever the PR body says. Keeping it out of every commit is what leaves step 5's PR body the **sole carrier**, and only a sole carrier is correctable when a member is dropped.
-5. **Open one PR** with `gh pr create --draft`. The PR body includes **one `Closes #N` line per member issue** (GitHub's auto-close keyword), placed per `.claude/skills/gaia/references/work-lifecycle.md` `## 5. Commit and open the draft PR`, so the single merge closes every issue in the unit natively. No security-class member or detail ever reaches a public PR: the offered batch withholds the issue, or the screen above peels and diverts it. Stamp the body with `bash .gaia/scripts/pr-body-stamp.sh write --pr <N>`.
+Each entry of `parts` in `offer.json`, less any member already dropped, is one commit:
 
-The PR is an ordinary in-scope source change: it passes the **same** audit as any feature PR, one audit for the combined diff. Running it and completing the merge are covered under *Drive the PR to merge* below.
+1. Implement part by part, in order, without staging. After each part, write the paths it changed to a file in the offer directory (`git diff --name-only` and `git ls-files --others --exclude-standard`), then stage them with `git add -A -- <paths>`. When a path is already on an earlier part's list, merge the two parts into the earlier one.
+2. Run the Quality Gate once with everything staged. Add any path it changed to the list of the part that caused it.
+3. `git reset -q`, then for each part `git add -A -- <its paths>` and commit. At the end `git status --porcelain` prints nothing.
 
 ### Dropping a member after its commits are written
 
-A member can leave the unit after step 4 has written commits, when its fix is reverted or its premise falls over mid-implementation. Three corrections, all of them required. On a budget batch a revert comes first, ahead of them:
+1. On a budget batch, revert the commit that holds the member (`revert: <what was dropped>`). Every other issue in that commit is dropped with it.
+2. Release its claim.
+3. Remove its `Closes #N` line from the pull request body.
+4. Read `git log --format=%B "refs/remotes/origin/<default branch>..HEAD"`, and reword any commit that closes it, then force-push.
 
-- A dropped singleton's commit is reverted. A dropped cluster member's cluster commit is reverted, and the cluster's siblings are dropped alongside it, since they share that commit; each dropped member takes the three corrections below. Parts that touch one file were committed as one merged commit, so they revert together and every member of that commit is dropped alongside.
-- A part's commit normally reverts alone. When the audit's fix commits landed on top, the revert can conflict; resolve it by hand.
-- The revert's subject is a Conventional Commits `revert:` subject that names what was dropped, with members named as a bare `#N`.
-- A member found security-class after its commit is not reverted alone, because the revert leaves its isolated fix commit in public pull request history. It requires a history rewrite that removes the commit from the branch, force-pushed, and leaves a count-only pointer for the operator. The rewrite narrows the exposure and does not erase what GitHub already served.
-- **Every part dropped.** When no batch part survives, strip every member's claim (correction 1 below), close an open draft pull request unmerged, report it, and end the run through `## Cost record (run end)`, passing `--pr` only when one was opened. Follow `.claude/skills/gaia/references/work-lifecycle.md` `## Releasing the claim on an unmerged ending`.
+A member that turns out to be security-class is not reverted: the history would keep its fix. Rewrite the branch without that commit, force-push, and tell the user only the count.
 
-1. Strip its claim (`gh issue edit <n> --remove-label in-progress`), so it re-enters the open count and a peer session's offer.
-2. Remove its `Closes #N` line from the PR body.
-3. **Rewrite every commit message on the branch that closes it**, `git commit --amend` for the tip commit and an interactive rewrite for an older one, then force-push. Step 4's rule means there is normally nothing to rewrite; read `git log --format=%B "refs/remotes/origin/<default>..HEAD"` and check anyway, because a surviving trailer reaches the squash-merge message and closes the issue as `COMPLETED` with nothing fixed, and no other step in this playbook reads commit bodies. `<default>` is the repository's default branch (`git symbolic-ref --quiet refs/remotes/origin/HEAD` with its `refs/remotes/origin/` prefix stripped, `main` when that is unset); the ref is spelled in full so a local branch or tag named `origin/<default>` cannot shadow it and hide commits from the range.
-
-The **intended close set** is the unit as it stands after every drop: exactly the members whose `Closes #N` lines the PR body carries at merge time. *Drive the PR to merge* below verifies that the merge closed that set and nothing else.
+When no member is left, close the pull request unmerged if one is open, and end the run.
 
 ## Drive the PR to merge
 
-Once the PR is up, drive it straight to merge with no confirmation prompt, the interactive merge question of `wiki/concepts/PR Merge Workflow.md` included: the fix unit (single issue or confirmed batch) was chosen up front, so this back half runs autonomously, exactly like `/update-deps` merging a dep-bump PR on a `main` run. The only things that stop the flow here are genuine blockers, a rejected push, an audit that never ends clean, or any merge-wait arm other than `MERGED` or `CONFLICTING` (the arm list below states what each one does); those are reported, not worked around. On a controlled stop before merge, gate never green, rejected push, or another blocker/observable abort, strip `in-progress` from every claimed member (`gh issue edit <n> --remove-label in-progress`) so the freed issue re-enters the offer and the count. (Run ends here; see `## Cost record (run end)`, passing `--pr` only if the PR was already opened before the stop.)
+Read `wiki/concepts/PR Merge Workflow.md` and follow it from its first step to the verified merge, with `RESOLVED_ROOT` as the worktree. After a clean audit, run the late pass (`.claude/skills/gaia/references/worthiness-step.md`, `## The late pass`). Then merge without asking: never put that page's interactive merge question to the user.
 
-Four endings look like that controlled stop and are not it. Each keeps its claim, because the work may still be going somewhere, and `## Cost record (run end)` covers when each one's record is written. The arm list below states what each of them reports, except an audit park, which has no arm of its own:
+Ask that page's other questions as it says. One of them comes before the merge: its `audit clean` step asks the user about a leftover with no usable file or line, because nothing offers it again later. When they say to hold, or nobody is there to answer, do not merge. With nobody there, park the pull request as that `audit clean` step says before you end.
 
-- **A `--auto` merge still queued when the poll window closes** (the `TIMEOUT` arm, exit 5). It is still progressing toward merge, so the claim stays in place until it resolves.
-- **An audit that ends `audit parked` or `audit interrupted`** (`wiki/concepts/PR Merge Workflow.md`, `## Run the audit`). The PR stays open and the `in-progress` claim stays in place: report the verdict and its reason. On a park with a person present (never in an unattended run, nor in a `/loop` with nobody there), ask that page's parked question (`#### Run it`) and follow the answer; a drain never reruns the audit past a park without that pick.
-- **A merge wait that refused (exit 2) rather than returning a verdict.** It read nothing, so it establishes neither that the merge landed nor that it did not, and the queued merge may land moments later. Assert no state for the pull request and leave the claim in place.
-- **A `CHECK_FAILED` verdict.** The merge stays queued and lands once the failing check is fixed, so the claim stays in place.
+How a run that does not merge ends:
 
-A `CLOSED` verdict is not one of them: it is read from GitHub and it is terminal, so it releases the unit exactly as the controlled stop above does.
+- **Keep every claim**, and leave the pull request, the branch and the worktree as they are: the merge is held or parked for an answer, the audit parked or was interrupted, or the merge wait answered `TIMEOUT`, `CHECK_FAILED` or exit 2.
+- **Release every claim**: the Quality Gate or the audit cannot be made to pass, a push is rejected, or the merge wait answered `CLOSED`.
 
-Resolve the PR to completion through `wiki/concepts/PR Merge Workflow.md`, read it, don't merge from memory. Follow its audit; do **not** substitute a bare `gh pr merge`:
+Either way report why, with the pull request's URL, and end the run.
 
-- **Run the worthiness step first.** Read `.claude/skills/gaia/references/worthiness-step.md` and run it in the same `RESOLVED_ROOT` (a debt fix has no planner, so it keeps the full worthiness review: the selection covers strict, route and emergent tests), after the draft PR opens and before the pre-audit verification and `gaia audit run`, so a fix commit it makes lands before the audit.
-  <!-- gaia:maintainer-only:start -->
-- **Clear the CHANGELOG gate's first moment beside it.** The workflow's maintainer-only CHANGELOG gate applies to debt PRs too: decide whether the fix needs an `## [Unreleased]` entry and land any entry before the pre-audit verification; at merge, run the gate's verify-only check. Scrubbed from adopter bundles, so adopters never run this step.
-  <!-- gaia:maintainer-only:end -->
-- **Run the audit on HEAD.** The local merge hook denies `gh pr merge` until a `clean` verdict record covers the PR's head, and `--auto` cannot skip this. Run it per `wiki/concepts/PR Merge Workflow.md` `## Run the audit`, with `--root` set to the `RESOLVED_ROOT` the `## Pre-flight isolation (branch vs worktree)` section above resolved; the merge hook's out-of-scope bypass applies when the resolver prints no label. Write the resume point `#### Run it` describes before starting the run. Never write or fake the record: an in-scope debt fix earns its verdict the same way every feature PR does.
-- **Merge, then verify before cleanup.** Run `gh pr merge <N> --squash --delete-branch`; if branch protection rejects with "base branch policy prohibits the merge", add `--auto --match-head-commit <HEAD>`, `<HEAD>` being the pull request's full head sha that `wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup` names (never `--admin` without explicit permission) so GitHub queues the merge behind the repository's remaining required checks. Then run the merge wait, `bash .gaia/scripts/pr-wait-merge.sh --pr <N>`, the bounded poll (~2-3 minutes) `wiki/concepts/PR Merge Workflow.md` (`## Post-merge verification before cleanup`) prescribes. It issues no `gh pr merge` of its own, so nothing here re-merges. One arm per verdict plus one for the exit-2 refusal, and the script's `--help` is the authority on both:
+After `MERGED`:
 
-  - On `MERGED` (exit 0), proceed to the confirmed-`MERGED` steps below.
-  - On `CONFLICTING` (exit 3), repair it per that page's `### Conflict found mid-wait` and run the wait again; it is not a controlled stop and the merge commit needs a new audit.
-  - On `CHECK_FAILED` (exit 4), report the failing check and return **without** cleanup, the same way as a queued merge, and keep every member's claim.
-  - On `TIMEOUT` (exit 5), the window closed with the pull request still open: report "merge queued via --auto; completes when checks pass" and return **without** cleanup, since deleting the local branch, or discarding the worktree, before `MERGED` strands it against an open PR, and keep every member's claim; close-on-merge and the next fix's reconcile settle it once the merge completes.
-  - On `CLOSED` (exit 6), the pull request was closed without merging, so no wait can clear it and no `Closes #N` line will ever fire: report the closure, return without cleanup, and release the unit the way any controlled stop does, stripping `in-progress` from every claimed member.
-  - On exit 2 the wait refused rather than answered: report what it could not read, return without cleanup, and assert **no** state for the pull request, since nothing about it was read. Keep every member's claim, because a claim stripped over an unread pull request hands a peer session an issue whose merge may be seconds from landing.
-
-  On confirmed `MERGED`, each member's `Closes #N` already closed its issue, and a closed issue leaves the open backlog and the count on its own, so stripping `in-progress` here is best-effort/cosmetic: `gh issue edit <n> --remove-label in-progress` for each member, ignoring failure.
-
-  On confirmed `MERGED`, also **verify the close set**, one `gh issue view <n> --json state` per issue: every member of the **intended close set**, the members whose `Closes #N` lines the PR body carries at merge time, must read `CLOSED`, and every member dropped from the unit **after its commits were written** (`### Dropping a member after its commits are written` above) must read `OPEN`. Report any mismatch loudly, naming the issue. Such a member reading `CLOSED` was closed by a stale trailer with nothing fixed, so reopen it (`gh issue reopen <n>`), and strip `in-progress` to return it to the backlog. Only this check reads the outcome rather than the intent, and nothing else reveals the failure: a wrongly-closed issue looks exactly like a fixed one.
-
-  **Only post-commit drops are checked; never reopen any other member.** A member released by a pre-isolation screen, or lost to a peer session at claim time never reached this PR's body, so no trailer of this run closes it, while another PR (a peer's fix carrying `Closes #N`) may legitimately close it: `CLOSED` is the success case for those, and reopening would undo a real fix.
-
-  On `MERGED`, run `.claude/skills/gaia/references/work-lifecycle.md` `## 8. Cleanup`: feature-branch mode takes `### Feature branch`, and worktree mode takes `### Worktree entered by name in this session` (or `### Worktree entered by path or in an earlier session` for a resumed run), with the sub-agent case taking `### Sub-agent context: continuation prompt`. A stop at the pre-removal check goes into the run's final report with the check's output and the removal commands; the merge itself still counts as done. (Run ends here; see `## Cost record (run end)`.)
-
-  Every arm above but `MERGED` and `CONFLICTING` ends the run there (the report above and the return without cleanup); see `## Cost record (run end)`.
-
-On merge, the `Closes #N` lines in the PR body close every member issue, so make no separate close call.
+1. Check each issue with `gh issue view <n> --json state`. Every member with a `Closes #N` line must be `CLOSED`. A member dropped after its commits were written must be `OPEN`: if it is not, reopen it (`gh issue reopen <n>`), release its claim and tell the user. Never reopen any other issue.
+2. Clean up by `.claude/skills/gaia/references/work-lifecycle.md` `## 8. Cleanup`, and end the run.
 
 ## Cost record (run end)
 
-Every path that ends a `/gaia-debt` run appends exactly one cost record, the run-ending paths above:
-
-- The argument parser's unrecognized-argument stop, or its misuse stop. This stop precedes the backend probe and the stale-claim reconcile, so the run read and wrote nothing before it.
-- The backend probe's definitive-absent or transient/ambiguous stop.
-- The validation stop: `## Validate named numbers` (`debt/named.md`) found a named number ineligible.
-- The named-set security pre-filter rejecting a security-class member on a non-private repo.
-- The named-set design pre-filter prompt cancelled (Cancel, Other, or a declined or dismissed prompt).
-- The named-set branch-name dry-run stop: the batch branch name would exceed the branch-name limit.
-- The named-set over-budget prompt cancelled (Other, or a declined or dismissed prompt).
-- The named-set scorer stopping on usage or malformed input, or on unreadable input (a missing `jq` included).
-- A named selection losing a member at the claim-time re-read.
-- Zero remaining candidates.
-- The backlog pass exiting non-zero.
-- Claiming the fix unit losing the race to a peer session (single issue, or every batch member).
-- The security screen diverting every member.
-- The staleness screen releasing every member, whether on a body assertion that no longer holds or on a comment recording the fix as already implemented, reverted, or unsafe. This path opened no PR, so it passes no `--pr`.
-- The design screen peeling every member of a batch. This path opened no PR, so it passes no `--pr`.
-- Pre-flight isolation blocked: a member must be fixed on a branch in the main checkout and the session cannot cut one. This path opened no PR, so it passes no `--pr`.
-- The design pass stopping: a declined, deferred or unanswerable design call, or a failed premise. This path opened no PR, so it passes no `--pr`.
-- Every batch part of a budget batch dropped after its commits were written (`### Dropping a member after its commits are written`): the draft pull request is closed unmerged, and the record passes `--pr` only when a pull request was opened.
-- Driving the PR to merge: `MERGED` cleanup, a still-queued `--auto` merge, a failed required check, a pull request closed without merging, a merge wait that refused because it read nothing, an audit park, or a controlled stop before merge.
-- Worktree mode's isolation-context continuation prompt (`work-lifecycle.md` `### Sub-agent context: continuation prompt`).
-
-The parser, validation, named-set, and named-selection claim-time stops above all end the run before a PR exists, so none of them passes `--pr`.
-
-Apply the shared record recipe in `.claude/skills/gaia/references/cost-record.md` with `{{COMMAND}}` = `gaia-debt`. Pass-through is mode-agnostic: worktree mode reads the same URL from the same tool result, nothing about the worktree changes the call.
-
-Then, when the run made an offer directory, remove it with `rm -rf "<offer directory>"`.
-
-## Guardrails
-
-- **One fix unit per invocation.** A single issue, a user-confirmed related batch, an offered budget batch, or an operator-named batch; the skill never auto-advances to an unrelated issue. Batching is always the user's choice: a related batch the clustering pass recommends and the user confirms, a budget batch the offer proposes and the user picks, or a batch the operator names by number, under the named-batch budget. One-at-a-time stays the explicit opt-out. Security-class issues never join a public batch, and `footprint:unknown` members and, on a non-private repo, security-class members never join a named batch, forced or not.
-- **A named number never drains a different issue without the operator choosing it.** There is no automatic fall-through: an unrecognized argument, an ineligible named number, and a named selection's claim-time loss each stop the run with a reason. The direct-number cluster offer's next-available option is the operator's choice, not a fall-through.
-- **The PR body is the sole `Closes` carrier.** No commit message on the branch closes an issue, so dropping a member stays correctable by editing the PR body; a member dropped after its commits exist also gets those commit messages rewritten, and the post-merge close-set check catches a stale trailer that reaches the merge by any other route.
-- **Difficulty feeds one scorer, for two uses.** No `/gaia-debt` path requires a `difficulty:*` label to be present; the scorer reads it for its cost, which decides both the named-batch budget and the budget batch's eligibility, and an ungraded issue scores as medium there.
-- Use repo-relative paths only.
+Every run ends here, however it ended, exactly once. Apply `.claude/skills/gaia/references/cost-record.md` with `{{COMMAND}}` = `gaia-debt`. Then delete the offer directory, when the run made one: `rm -rf "<offer directory>"`.

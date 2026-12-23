@@ -37,7 +37,9 @@
 # skip, else {"job":"none",...}.
 # Every object carries "skipped": [{"item","reason"}], and each skip is also
 # printed to stderr as `gaia-next: skipped <item>: <reason>`. A pr job whose
-# branch holds a parked marker carries "parked": <its reason code>.
+# branch holds a parked marker, and a debt-resume job alike, carries
+# "parked": <its reason code> and "marker": <abs>, the file whose removal
+# releases the park.
 #
 # Skips apply in an unattended run only (autonomy_active or
 # autonomy_session_headless in autonomy-lib.sh), except a branch another live
@@ -209,13 +211,17 @@ read_park_marker_name() {
   [[ "$PARK_MARKER_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || next_fail "cannot read the parked marker name from $NEXT_PARK_REASONS_FILE"
 }
 
+# park_marker <branch>: prints the path of the branch's parked marker.
+park_marker() {
+  printf '%s\n' "$main_root/.gaia/local/runs/$(gaia_branch_normalize "$1")/$PARK_MARKER_NAME"
+}
+
 # parked_reason <branch>: prints the reason code of the branch's parked marker
 # and returns 0 while the marker stands; returns 1 when there is none or a new
 # commit on the branch released it.
 parked_reason() {
-  local branch="$1" key marker marker_head reason branch_head
-  key="$(gaia_branch_normalize "$branch")"
-  marker="$main_root/.gaia/local/runs/$key/$PARK_MARKER_NAME"
+  local branch="$1" marker marker_head reason branch_head
+  marker="$(park_marker "$branch")"
   [ -e "$marker" ] || return 1
   # An unreadable marker still stands: only a readable head can release it.
   reason="$(jq -r '.reason // empty' "$marker" 2>/dev/null)" || reason=""
@@ -277,11 +283,11 @@ pick() {
   fi
   read_park_marker_name
   # The default branch moves under every merge, so its marker's head never
-  # releases it: the interactive run that takes the job removes the marker. A
+  # releases it: the interactive run that settles the question removes the marker. A
   # detached-HEAD park has no branch to key it, so it sits in its session's run
   # folder and is released the same way.
   branch="$(gaia_usage_default_branch "$tree_root")"
-  for default_marker in "$main_root/.gaia/local/runs/$(gaia_branch_normalize "$branch")/$PARK_MARKER_NAME" \
+  for default_marker in "$(park_marker "$branch")" \
     "$main_root"/.gaia/local/runs/session-*/"$PARK_MARKER_NAME"; do
     [ -e "$default_marker" ] || continue
     reason="$(jq -r '.reason // empty' "$default_marker" 2>/dev/null)" || reason=""
@@ -318,8 +324,8 @@ pick() {
       skip "pr #$number" "parked ($reason)"
       continue
     fi
-    answer "$(jq -cn --argjson pr "$number" --arg branch "$branch" --arg parked "$reason" \
-      '{job: "pr", pr: $pr, branch: $branch} + (if $parked == "" then {} else {parked: $parked} end)')"
+    answer "$(jq -cn --argjson pr "$number" --arg branch "$branch" --arg parked "$reason" --arg marker "$(park_marker "$branch")" \
+      '{job: "pr", pr: $pr, branch: $branch} + (if $parked == "" then {} else {parked: $parked, marker: $marker} end)')"
   done <<<"$prs"
 
   # A debt fix that stopped before its pull request opened has no PR,
@@ -349,8 +355,8 @@ pick() {
         continue
       fi
     fi
-    answer "$(jq -cn --argjson issue "$number" --arg branch "$branch" --arg parked "$reason" \
-      '{job: "debt-resume", issue: $issue, branch: $branch} + (if $parked == "" then {} else {parked: $parked} end)')"
+    answer "$(jq -cn --argjson issue "$number" --arg branch "$branch" --arg parked "$reason" --arg marker "$(park_marker "$branch")" \
+      '{job: "debt-resume", issue: $issue, branch: $branch} + (if $parked == "" then {} else {parked: $parked, marker: $marker} end)')"
   done <<<"$stuck"
 
   answer '{"job":"backlog"}'

@@ -1,198 +1,118 @@
-# wiki-sync playbook
+# Wiki sync
 
-Dispatched by the `/gaia-wiki` router (`references/wiki.md` → "Sync"). Runs in a Sonnet subagent context.
+Decide for every commit since the last sync whether the wiki needs a change, and make it. Commit nothing, and run no branch, push or `gh pr` command.
 
-Contents: Playbook; Step 1: Read state and compute drift; Step 2: Drift cap check; Step 3: First-pass, classify commits; Step 4: Second-pass, read diffs for WORTHY commits only; Step 5: Fabrication guard, verify edits landed on disk; Step 6: Advance state file; Step 7: Leave the edits uncommitted; Step 8: Report; Failure modes.
+Contents: Step 1, Find the commits; Step 2, Classify them; Step 3, Change the pages; Step 4, Check that the edits are on disk; Step 5, Advance the state; Step 6, Report; Stopping early.
 
-## Playbook
+## Step 1, Find the commits
 
-Evaluate every commit between `wiki/.state.json` `last_evaluated_sha` and HEAD. For each, decide whether the wiki needs an update. Edit pages, advance state. Sync commits nothing: its edits stay uncommitted, and the router lands them with the later stages' edits in the run's one commit (`gaia wiki chain commit`, `references/wiki.md` → "The run", step 6).
+Run `.gaia/cli/gaia wiki state --json`. When `wiki/.state.json` exists and is not valid JSON, change nothing, say so and stop. `<base>` is where the evaluation starts; the first row that fits decides:
 
-Which stage writes which `wiki/.state.json` field, and which readers (the statusline nudge among them) only read it: `wiki/concepts/Wiki Sync.md` (The pieces).
-
-## Step 1: Read state and compute drift
-
-Run `.gaia/cli/gaia wiki state --json` and parse the result. Use `head_short`, `state_sha`, `commits_ahead`, `drift_count`, `reachable`, and `suggested_base` directly.
-
-Throughout this playbook, **the evaluation baseline** is the ref Steps 2, 3, and 8 evaluate from. On the normal path it is `last_evaluated_sha`; on the recovery path (below) it is `suggested_base`. Each branch states which.
-
-- If `state_sha` is empty, this is a fresh project (no prior sync). Treat the first commit as the baseline. Run `.gaia/cli/gaia wiki state-init "$(git rev-list --max-parents=0 HEAD | tail -1)"` to create `wiki/.state.json` with `{version, last_evaluated_sha, last_evaluated_at}`. Stop, no commits to evaluate yet: print `SYNC_PARTIAL: true` on its own line so the router commits the new state file, and emit no `SYNC_COMPLETE: true` line.
-- If `drift_count === 0`: skip the evaluation pass (no commits to evaluate), print `Wiki already in sync at {short_sha}.` and then, on its own line, `SYNC_COMPLETE: true`.
-- If `reachable === false`: the recorded `last_evaluated_sha` is not in HEAD's history. A squash-merge can orphan it (when the recorded SHA was a branch commit, which the squash replaces with a new commit on `main`), as can a manual rebase. Recover the un-evaluated window instead of discarding it:
-  - **Recovery path, when `suggested_base` is non-empty.** The CLI resolved `suggested_base` to the newest commit on HEAD's **first-parent chain** at or older than `last_evaluated_at`. That can sit before where the orphaned SHA left off, so expect some already-evaluated commits in the window: one whose page already states its change needs no edit, so Step 4 demotes it to SKIP. Adopt `suggested_base` as the evaluation baseline and run the normal pass (Steps 2–8) from it, ending with `SYNC_COMPLETE: true`. Do NOT jump to HEAD: the window is evaluated, not abandoned. Step 6 advances `last_evaluated_sha` to HEAD as usual.
-  - **Fallback path, when `suggested_base` is empty.** Only when the CLI cannot resolve a baseline (no `last_evaluated_at`, or it predates all history) revert to the lossy-but-safe re-anchor: run `.gaia/cli/gaia wiki state-bump last_evaluated_sha "$(git rev-parse HEAD)"`, then print `SYNC_PARTIAL: true` on its own line so the router commits the re-anchor, and exit. Emit no `SYNC_COMPLETE: true` line, there is no recovered range to evaluate.
-- Otherwise proceed with the evaluation pass on the normal baseline (`last_evaluated_sha`).
-
-## Step 2: Drift cap check
-
-If drift > 30 commits, ASK the user via `AskUserQuestion`:
-
-- Header: `Wiki sync`
-- Question: `Wiki is {N} commits behind HEAD. Syncing all may cost ~${estimated} in tokens. Proceed?`
-- Options:
-  - `Sync all {N} commits` (description: full evaluation)
-  - `Sync recent N commits only` (description: evaluate the last 20 commits, re-anchor state)
-  - `Cancel` (description: do nothing)
-- Mark `Sync all {N} commits` ` (Recommended)`: the full evaluation is the one that leaves no drift behind.
-
-`Cancel` is an abort: do nothing and emit no `SYNC_COMPLETE: true` line.
-
-Only proceed automatically when drift ≤ 30.
-
-The drift count is `drift_count`, on the normal path and on the recovery path alike. The CLI already counts from the right base (the recorded SHA while its commit object is present locally, else `suggested_base`) and leaves out the wiki bookkeeping commits, so do not recompute it with `git rev-list`. Apply the cap to `drift_count`. A batch that landed since the last sync (worst case, a whole release) shows up here and is capped exactly like normal drift.
-
-## Step 3: First-pass, classify commits
-
-Run, using the evaluation baseline from Step 1 (normal path: `last_evaluated_sha`; recovery path: `suggested_base`):
+| State | What to do |
+|---|---|
+| `state_sha` is empty | create the state file with the command below the table, print `SYNC_PARTIAL: true` and stop |
+| `drift_count` is 0 | print `Wiki already in sync at <head_short>.`, then `SYNC_COMPLETE: true`, and stop |
+| `reachable` is false, `suggested_base` is empty | `.gaia/cli/gaia wiki state-bump last_evaluated_sha "$(git rev-parse HEAD)"`, print `SYNC_PARTIAL: true` and stop |
+| `reachable` is false, `suggested_base` is set | `<base>` is `suggested_base`. Some of these commits may already be in the wiki; those need no edit |
+| Anything else | `<base>` is `last_evaluated_sha` in `wiki/.state.json` |
 
 ```bash
-# Normal path: BASE=$(jq -r .last_evaluated_sha wiki/.state.json)
-# Recovery path: BASE=<suggested_base from `.gaia/cli/gaia wiki state --json`>
-.gaia/cli/gaia wiki commit-classify --since "$BASE" --json
+.gaia/cli/gaia wiki state-init "$(git rev-list --max-parents=0 HEAD | tail -1)"
 ```
 
-On the recovery path, classify from `suggested_base`, NOT the orphaned `last_evaluated_sha`. `suggested_base` is reachable from `HEAD` and time-anchored, so it covers at least the commits the orphaned range does.
-
-The CLI emits a deterministic `suggestion` field per commit (`WORTHY` or `SKIP`) along with `subject`, `body`, file stats, and `suggestion_reason`. Treat the `WORTHY` subset as candidates for deep-read. Take the CLI's `suggestion` as the classification.
-
-## Step 4: Second-pass, read diffs for WORTHY commits only
-
-For each WORTHY commit:
+## Step 2, Classify them
 
 ```bash
-git show <sha>
+.gaia/cli/gaia wiki commit-classify --since "<base>" --json
 ```
 
-Read the diff. Decide what wiki page(s) need updating:
+Take its `suggestion` for each commit: `WORTHY` or `SKIP`.
 
-- New service in `apps/web/app/services/`: edit `wiki/modules/Services.md`
-- New hook in `apps/web/app/hooks/`: edit `wiki/modules/Hooks.md`
-- New route group: edit `wiki/decisions/Thin Routes.md` and/or `wiki/modules/Pages.md`
-- Dependency change: edit `wiki/dependencies/<name>.md` (create if needed)
-- Architectural pattern: edit relevant `wiki/concepts/<topic>.md`
-- ADR-worthy: create new `wiki/decisions/<title>.md` with frontmatter:
+## Step 3, Change the pages
+
+Read `.claude/rules/wiki-style.md` first. Then, for each `WORTHY` commit, in the order printed, read `git show <sha>` and edit the pages that describe what it changed. When the diff turns out to need no wiki change, count the commit as skipped.
+
+- A service: `wiki/modules/Services.md`. A hook: `wiki/modules/Hooks.md`. A route group: `wiki/decisions/Thin Routes.md` or `wiki/modules/Pages.md`.
+- A dependency: `wiki/dependencies/<name>.md`, created when missing. A pattern: its page in `wiki/concepts/`.
+- A decision worth recording: a new `wiki/decisions/<title>.md` with this frontmatter, the commit's date from `git show -s --format=%cs <sha>` and today's from `date +%F`:
 
   ```
   ---
   type: decision
   status: active
   priority: 1
-  date: <commit date, YYYY-MM-DD>
-  created: <commit date, YYYY-MM-DD>
-  updated: <today, YYYY-MM-DD>
+  date: <commit date>
+  created: <commit date>
+  updated: <today>
   tags: [decision, ...]
   ---
   ```
 
-  Derive `<today>` from `date +%F` (shell), never guess the current date. Take the `date`/`created` commit-date values from the commit itself: `git show -s --format=%cs <sha>`.
+When you have to stop before the last commit is done, go to `## Stopping early`.
 
-Match the existing wiki voice: declarative, no preamble, concrete examples where useful. Extract the load-bearing facts from the commit and integrate them into the page's narrative.
+## Step 4, Check that the edits are on disk
 
-**Follow `.claude/rules/wiki-style.md` when writing or editing prose.**
-
-If a commit's diff turns out NOT to be wiki-worthy on closer inspection (e.g. subject suggested feature but it was a refactor), demote to SKIP and proceed.
-
-## Step 5: Fabrication guard, verify edits landed on disk
-
-Before advancing state (Step 6) and handing the edits to the router's commit, prove that every page edit Step 4 decided on for a WORTHY commit was written to disk. Without this check a model can satisfy the workflow's success signal (summary + state) while writing no content, and the router's commit launders that empty sync into a green commit.
-
-`CLAIMED` is the set of page paths Step 4 decided to edit or create for WORTHY commits, the same paths the Step 8 "Pages edited" / "ADRs created" lists report.
-
-Check each claimed path individually (wiki filenames contain spaces, so do NOT field-split a combined listing):
+`CLAIMED` holds every page you decided to edit or create.
 
 ```bash
-# 1. No-empty-WORTHY check: WORTHY commits must produce at least one content change.
-CONTENT_CHANGES=$(git status --porcelain -- wiki/ \
-  ':(exclude)wiki/.state.json' \
-  ':(exclude)wiki/meta/')
-
-# 2. Per-claim check: every CLAIMED path must show as changed/created.
-#    git status --porcelain -- "<path>" is empty when the path is unmodified.
-for p in "${CLAIMED[@]}"; do
-  [ -z "$(git status --porcelain -- "$p")" ] && echo "MISSING: $p"
+git status --porcelain -- wiki/ ':(exclude)wiki/.state.json' ':(exclude)wiki/meta/'
+for page in "${CLAIMED[@]}"; do
+  [ -z "$(git status --porcelain -- "$page")" ] && echo "MISSING: $page"
 done
 ```
 
-ABORT on either failure, do NOT run Step 6, leave the working tree untouched, and print the failure block below **instead of** the Step 8 summary, then stop:
-
-1. **No empty WORTHY sync.** `N_worthy >= 1` but `CONTENT_CHANGES` is empty ⇒ edits were decided but none written. Abort.
-2. **Every claimed page exists in the diff.** Any `MISSING:` line from the loop ⇒ that edit was narrated, not written. Abort, naming the missing pages.
-
-The all-SKIP case is legitimate: `N_worthy == 0` with empty `CONTENT_CHANGES` and an empty `CLAIMED` passes both checks, proceed to Step 6 normally.
-
-Failure block:
+It fails when a `WORTHY` commit is left and the first command prints nothing, or when a `MISSING:` line comes out. Then do not do Step 5, change nothing more, print this instead of the summary, and stop:
 
 ```
 Wiki sync ABORTED, fabrication guard tripped.
 
-  Worthy commits:   {N_worthy}
-  Pages claimed:    {CLAIMED}
-  Pages on disk:    {changed wiki content paths}
-  Missing:          {CLAIMED minus on-disk}
+  Worthy commits:   <number>
+  Pages claimed:    <CLAIMED>
+  Pages on disk:    <changed wiki pages>
+  Missing:          <claimed and not on disk>
 
-State not advanced. Nothing committed. Re-run sync; if this recurs, the dispatched
-model is narrating edits without performing them, escalate the model.
+State not advanced. Nothing committed. Run /gaia-wiki again; if this recurs, the
+agent reports edits it does not make, so use a stronger model.
 ```
 
-The abort emits neither `SYNC_COMPLETE: true` nor `SYNC_PARTIAL: true`, and the router (`references/wiki.md` → "The run") treats the absence of both as a known-incomplete state: it skips consolidate, lint, and the commit, so an abort fails the whole run safely and leaves the uncommitted tree for the maintainer.
-
-## Step 6: Advance state file
-
-Run:
+## Step 5, Advance the state
 
 ```bash
-NEW_HEAD=$(git rev-parse HEAD)
-NEW_HEAD_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-.gaia/cli/gaia wiki state-bump last_evaluated_sha "$NEW_HEAD"
-.gaia/cli/gaia wiki state-bump last_evaluated_at "$NEW_HEAD_AT"
+.gaia/cli/gaia wiki state-bump last_evaluated_sha "$(git rev-parse HEAD)"
+.gaia/cli/gaia wiki state-bump last_evaluated_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 ```
 
-If `last_consolidated_sha` is absent on the existing state (first sync ever): bootstrap it with `.gaia/cli/gaia wiki state-bump last_consolidated_sha "$NEW_HEAD"`, so the field always holds a commit.
+When `wiki/.state.json` has no `last_consolidated_sha`, set that to the same commit too.
 
-## Step 7: Leave the edits uncommitted
+## Step 6, Report
 
-Commit nothing, and run no branch, push, or `gh pr` command: the page edits and the advanced state file stay in the working tree for the router's one commit.
-
-## Step 8: Report
-
-Print a brief summary:
+Print this, with the last line on its own and unindented. Print that line only here and where Step 1 says so:
 
 ```
 Wiki sync complete.
 
-  Range:    {baseline}..{head_sha}
-  Total:    {N} commits
-  Worthy:   {N_worthy}
-  Skipped:  {N_skipped}
-  Pages edited: {list}
-  ADRs created: {list, if any}
-  State advanced to {head_sha}.
-```
-
-`{baseline}` is `state_sha` on the normal path and `suggested_base` on the recovery path, the ref the range was actually evaluated from.
-
-After the summary block, print `SYNC_COMPLETE: true` on its own line (no leading whitespace). The router (`references/wiki.md` → "The run") reads this line to decide whether consolidate and lint run next. Example final summary:
-
-```
-Wiki sync complete.
-
-  Range:    abc123..def456
-  Total:    5 commits
-  Worthy:   3
-  Skipped:  2
-  Pages edited: wiki/decisions/auth-strategy.md, wiki/modules/Sessions.md
-  ADRs created: wiki/decisions/auth-strategy.md
-  State advanced to def456.
+  Range:    <base>..<head>
+  Total:    <number> commits
+  Worthy:   <number>
+  Skipped:  <number>
+  Pages edited: <list>
+  ADRs created: <list, if any>
+  State advanced to <head>.
 
 SYNC_COMPLETE: true
 ```
 
-The line is omitted on the state-init path, the fallback re-anchor path (`suggested_base` empty), the Step 2 `Cancel` answer, and every entry under Failure modes.
+## Stopping early
 
-`SYNC_PARTIAL: true`, on its own line and never alongside `SYNC_COMPLETE: true`, marks an incomplete sync the router still commits. It prints only on the state-init path, the fallback re-anchor path, and a mid-sync interruption; every other path that omits `SYNC_COMPLETE: true` prints neither, so the router commits nothing there.
+1. Finish the commit you are on, then each one after it, up to the first whose `resume_sha` in the Step 2 output is not null. A `SKIP` commit counts as finished.
+2. Do Step 4 for the finished commits only.
+3. Instead of Step 5, record that `resume_sha`, with the commit's own time and not today's:
 
-## Failure modes
+   ```bash
+   .gaia/cli/gaia wiki state-bump last_evaluated_sha "<resume_sha>"
+   .gaia/cli/gaia wiki state-bump last_evaluated_at "$(TZ=UTC git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd <resume_sha>)"
+   ```
 
-- **Mid-sync interruption.** If you've edited some pages but not all, do NOT advance state. Leave the partial wiki edits uncommitted, print `SYNC_PARTIAL: true` on its own line so the router commits them, and stop, emitting no `SYNC_COMPLETE: true` line. The next sync resumes from the original `last_evaluated_sha`, not the partial one.
-- **Fabrication guard abort (Step 5).** WORTHY commits were classified but the decided edits are absent from the working tree. State is not advanced, and neither signal line is emitted, so the router commits nothing and the next sync re-evaluates the same range from the unchanged `last_evaluated_sha`. Distinct from a mid-sync interruption: here the gap is between decided and written, not started and finished.
-- **`wiki/.state.json` is corrupted or invalid JSON.** Stop and surface to the user. Do not auto-rewrite, they may have made manual edits worth preserving. No `SYNC_COMPLETE: true` line is emitted.
+4. Print Step 6's summary for the finished commits, with `Wiki sync stopped early.` as its first line, `<resume_sha>` as `<head>`, the line `  Left:     <number> commits, for the next /gaia-wiki run` after `Skipped`, and `SYNC_PARTIAL: true` as the last line instead of `SYNC_COMPLETE: true`.
+
+When you have to stop before you reach such a commit, leave the state as it is, say that no progress was recorded and that `/gaia-wiki` has to run again, and print neither of the two lines.

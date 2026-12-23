@@ -1,6 +1,6 @@
 # Local bundles and recorded builds
 
-SKILL.md reads this file at Step 1 when the invocation carries `--local <tarball>` or the checkout the run starts in holds `.gaia/VERSION-dev`, and then applies the section below at each step that names it. It covers two situations:
+SKILL.md reads this file at Step 1 when the invocation carries `--local <tarball>` or the checkout the run starts in holds `.gaia/VERSION-dev`, and then applies the section it has for each step. It covers two situations:
 
 - **A local run**: `/update-gaia --local <tarball>`. The source is a bundle the maintainer built from an unreleased, committed GAIA checkout. No target release is looked up, downloaded or checked against a release checksum. The run records the bundle's plain release version in `.gaia/VERSION` and its build id (`dev.<sha>`) in `.gaia/VERSION-dev`, last.
 - **A release run after a local sync**: no `--local`, and the project holds a committed `.gaia/VERSION-dev`. The run merges against the recorded build when this machine still caches it (else against the plain release, with a warning), does not stop as up to date when the latest release equals the project's version, and removes `.gaia/VERSION-dev` last.
@@ -9,7 +9,7 @@ This file never replaces a step's merge logic. Every merge runs through `conflic
 
 **Values.** A local run carries `LOCAL_TAG` (`v<core>-dev.<sha>`), `LOCAL_CORE`, `LOCAL_BUILD` (`dev.<sha>`), `LOCAL_COMMIT` (the sha) and `LATEST_DIR` from the source step, and sets `LATEST_TAG` = `<LOCAL_TAG>` and `LATEST` = `<LOCAL_CORE>`, so every SKILL.md step that names `<LATEST_TAG>` or `<LATEST>` takes the local values. Every run that reads this file carries `BASELINE_TAG` from the baseline step; any other run's `BASELINE_TAG` is `v<BASELINE>`. A **dev tag** is a tag of the form `v<core>-dev.<sha>`.
 
-Contents: Trust label at invocation; The source step; The baseline; Step 3 on a local run; Step 3 on a release run after a local sync; Pull check on a local run; Claim on a local run; Step 3c with a local build; Step 3d on a local run; Step 4 on a local run; Step 4 on a release run after a local sync; Step 4 worktree check with a recorded build; Step 4b with a local build; Conflict flow with a local build; Step 9d on a local run; Step 9d on a release run after a local sync; Review point with a local build; Step 11 with a local build; Rollback; Run ends.
+Contents: Trust label at invocation; The source step; The baseline; Step 3 on a local run; Step 3 on a release run after a local sync; Pull check on a local run; Claim on a local run; Step 3c with a local build; Step 3d on a local run; Step 4 on a local run; Step 4 on a release run after a local sync; Step 4 worktree check with a recorded build; Step 4b with a local build; Conflict flow with a local build; Step 9d on a local run; Step 9d on a release run after a local sync; Review point with a local build; Step 11 with a local build; Rollback.
 
 ## Trust label at invocation
 
@@ -71,7 +71,7 @@ Never print "up to date" on version alone: the source step owns the already-sync
 git diff --quiet HEAD -- .gaia/VERSION .gaia/VERSION-dev
 ```
 
-A non-zero exit means an earlier in-place run wrote them and never committed: tell the user, as Step 3's uncommitted-bump bullet does, to review `git diff` and commit it (or discard both files with `git checkout -- .gaia/VERSION .gaia/VERSION-dev` and re-run), and exit. Otherwise classify with the build marker:
+A non-zero exit means an earlier in-place run wrote them and never committed: tell the user, as Step 3 does for an uncommitted update, to review `git diff` and commit it (or discard both files with `git checkout -- .gaia/VERSION .gaia/VERSION-dev` and re-run), and exit. Otherwise classify with the build marker:
 
 ```bash
 bash .gaia/scripts/update-gaia-branch-state.sh classify --tag <LOCAL_TAG> --latest <LOCAL_CORE> --build <LOCAL_BUILD>
@@ -209,13 +209,13 @@ The build id, last:
 echo <LOCAL_BUILD> > .gaia/VERSION-dev
 ```
 
-A failed manifest copy is the `MANIFEST_COPY_FAILED` stop, as in Step 9d. `.gaia/VERSION-dev` is the written-last marker: an interruption before its write leaves the earlier record (or none), so the next run classifies the branch as a resume and repeats the idempotent steps. Then bust the update-check cache as Step 9d does, with the local core:
+A failed manifest copy stops the run, as in Step 9d. `.gaia/VERSION-dev` is the written-last marker: an interruption before its write leaves the earlier record (or none), so the next run classifies the branch as a resume and repeats the idempotent steps. Then bust the update-check cache as Step 9d does, with the local core:
 
 ```bash
 bash <main checkout path>/.gaia/scripts/update-check-bust.sh --cache <main checkout path>/.gaia/local/cache/shared/update-check.json --mode gaia --version <LOCAL_CORE>
 ```
 
-Read it back as Step 9d says, and keep its addendum.
+Keep what Step 9d keeps for the summary.
 
 ## Step 9d on a release run after a local sync
 
@@ -229,7 +229,7 @@ It runs after the version write so an interruption before it still finds the rec
 
 ## Review point with a local build
 
-On a local run the summary opens with the source: `local, unverified bundle <LOCAL_TAG>`, build commit `<LOCAL_COMMIT>`. It names the baseline (the recorded build `<BASELINE_TAG>`, or the fallback to `v<BASELINE>` with the uncached build's id) and lists every `NOT_RUN` note as `<version> (<mode>) <path>: not run, follow it by hand to test it`. The commit message is Step 4's pattern with the local tag, `chore(gaia): update to <LOCAL_TAG>`.
+On a local run the summary opens with the source: `local, unverified bundle <LOCAL_TAG>`, build commit `<LOCAL_COMMIT>`. It names the baseline (the recorded build `<BASELINE_TAG>`, or the fallback to `v<BASELINE>` with the uncached build's id) and lists every `NOT_RUN` note as `<version> (<mode>) <path>: not run, follow it by hand to test it`. The commit message is the review point's, with the local tag, `chore(gaia): update to <LOCAL_TAG>`.
 
 On a release run after a local sync, the summary names the baseline the same way and says `.gaia/VERSION-dev` was removed.
 
@@ -270,7 +270,3 @@ bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
 ## Rollback
 
 A broken local sync is undone with `git revert` of the update PR's merge commit, merged like any other change, then `/update-gaia` again (with or without `--local`). The revert restores both `.gaia/VERSION` and `.gaia/VERSION-dev`, so the next run merges against the build the project held before.
-
-## Run ends
-
-Every stop this file adds appends the cost record like SKILL.md's other run ends: already synced, a source refusal, an invalid record or version at the baseline step, an uncommitted sync, a cache miss or failed check at Step 3c, a mode 1 branch whose sync needs `--local`, and a failed worktree record check.

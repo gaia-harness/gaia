@@ -24,7 +24,8 @@
 # A third `audited` set is derived at init, never stored: each tracked
 # `wiki/**/*.md` page whose repo-relative path occurs, as a fixed string, in a
 # file an `instruction` glob matches. Claude executes such a page as an
-# instruction, so it is audited although `wiki/**` is out of scope. A caller
+# instruction, so it is audited although `wiki/**` is out of scope. The pages
+# under `wiki/meta/` and `wiki/index.md` are never in it. A caller
 # that names a tree-ish or a page base adds that commit's pages to the working
 # tree's, so a named page the branch added or deleted still counts.
 #

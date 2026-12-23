@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-05-03
-updated: 2026-12-03
+updated: 2026-12-23
 tags: [concept, claude, workflow, wiki]
 ---
 
@@ -44,7 +44,7 @@ Wiki updates lag the code deliberately. The statusline nudge is the convergence 
 
 `last_evaluated_sha` is the commit through which the sync stage of `/gaia-wiki` has fully evaluated. Drift is the commit count of `<last_evaluated_sha>..HEAD`, minus wiki bookkeeping commits.
 
-`last_evaluated_at` is the timestamp of that evaluation, and it anchors recovery. A squash- or rebase-merge replaces the recorded commit and leaves it unreachable, so the timestamp is a stable second anchor: `gaia wiki state` resolves a reachable baseline from it and reports it as `suggested_base`, the baseline a recovering sync resumes from (see the Orphaned baseline failure mode below).
+`last_evaluated_at` is the timestamp of that evaluation, or, after a sync that stopped early, the recorded commit's own time. It anchors recovery. A squash- or rebase-merge replaces the recorded commit and leaves it unreachable, so the timestamp is a stable second anchor: `gaia wiki state` resolves a reachable baseline from it and reports it as `suggested_base`, the baseline a recovering sync resumes from (see the Orphaned baseline failure mode below).
 
 `last_consolidated_sha` is owned by the consolidate stage of `/gaia-wiki`. The first sync that bootstraps this field sets it to the new HEAD value.
 
@@ -62,7 +62,7 @@ The sync stage of `/gaia-wiki` is where the real cost lives. Two-pass design kee
 | 5–10       | ~30K                    | ~$0.10                  |
 | 20+        | ~80K                    | ~$0.25                  |
 
-If drift exceeds 30 commits, the sync stage asks before proceeding; long-skipped projects shouldn't surprise-bill.
+`/gaia-wiki` syncs every commit since the last sync, however many there are, without asking.
 
 `/gaia-wiki` dispatches a Sonnet subagent in a fresh context to run the playbook; Sonnet handles the judgment and prose work (deep-reading WORTHY diffs, locating the right page, writing accurate edits and ADRs), and the fresh context keeps git diffs and log content out of the parent (which may be on Opus). All cost still lives in the user's Claude Code session; there are no `claude -p` background invocations.
 
@@ -73,7 +73,7 @@ For each commit since `last_evaluated_sha`:
 1. **First-pass:** read subject + file stats. Classify WORTHY (likely needs a wiki update) or SKIP (typo, formatting, dep bump with no behavior change, etc.). The classifier's source-path discrimination (which paths count as this project's source, as opposed to tests or tooling) is a declared, repo-configurable input under `gaia.wikiClassify` in `package.json`, defaulting to values sized for an adopter app under `apps/web/app/**`; a repo whose source lives elsewhere (GAIA's own template repo included) tunes it there, and `/update-gaia` never touches keys outside its managed sections, so the tuning survives an update. Each run also reports a health signal, the share of evaluated commits that reached a fail-open default rather than a discriminating rule, and warns when that share crosses a threshold, so a stale or mistuned path vocabulary is visible rather than silently classifying every commit WORTHY.
 2. **Second-pass on WORTHY only:** read the diff. Edit the relevant `wiki/modules/`, `wiki/concepts/`, `wiki/decisions/`, `wiki/dependencies/`, etc. pages. If a commit looks worthy from its subject but turns out to be a refactor on diff inspection, demote to SKIP.
 3. **Fabrication guard.** Before advancing state, asserts every WORTHY edit was actually written to disk: a per-path porcelain check confirms each claimed page shows as changed or created, and a broader content-change check confirms at least one wiki content file is modified when the WORTHY set is non-empty. Any failure aborts the run before state advances, leaving `last_evaluated_sha` unchanged so the next sync re-evaluates the same range.
-4. **Advance state** to current HEAD.
+4. **Advance state** to current HEAD, or, when the sync stops early, to the last commit it finished.
 5. **Leave the edits uncommitted** for the run's one commit. Sync commits nothing itself.
 
 `/gaia-wiki` runs the stage as the first of three: the run isolates on its own wiki branch, `gaia wiki chain begin` refuses `main`, sync, consolidate, and lint leave their edits in the working tree, `gaia wiki chain commit` lands them as one commit with the subject `wiki: <YYYY-MM-DD> <HH:MM> UTC`, and `gaia wiki chain finish` opens one PR under that title. An incomplete sync that still has edits to land (an initialized or re-anchored state file, a mid-sync interruption) is committed alone; one that aborts, such as on the fabrication guard, is not committed. `.claude/skills/gaia/references/wiki.md` owns invocation and landing: the merge wait and local cleanup follow the shared work lifecycle, and `gaia wiki chain refresh-nudge` then clears the statusline nudge. [[Local Working State|The session-start janitor]] is the backstop for a session that ended before its cleanup ran.
@@ -89,7 +89,7 @@ Consolidate runs on every chain whose sync completes normally: sync's summary en
 - When the `🧠 /gaia-wiki` nudge shows
 - After landing a meaningful change yourself
 - Before opening a PR with substantive code changes
-- When the lint stage of `/gaia-wiki` flags drift as WARN or ERROR
+- When the lint stage of `/gaia-wiki` reports `medium` or `high` drift
 <!-- gaia:maintainer-only:start -->
 - Before `/gaia-release` (which refuses to bump version on non-zero drift)
 <!-- gaia:maintainer-only:end -->
@@ -104,9 +104,9 @@ You don't need to run it after every commit. The nudge lets you defer with full 
 
 ## Failure modes
 
-- **Mid-sync interruption.** The sync stage does not advance state on partial completion. The next sync resumes from the original `last_evaluated_sha`.
-- **Fabrication guard abort.** If WORTHY commits were classified but the decided edits are absent from the working tree (a model narrated edits without writing them), the run aborts before Step 6/7. State is not advanced and nothing is committed; the next sync re-evaluates the same range from the unchanged `last_evaluated_sha`. Distinct from a mid-sync interruption: here the gap is between decided and written, not started and finished.
-- **`wiki/.state.json` corrupted.** The sync stage stops and asks; it won't auto-rewrite over manual edits.
+- **Mid-sync interruption.** Sync works oldest first. When it has to stop early, it records the last commit it finished, the run lands that much, and the next `/gaia-wiki` run continues from there. Parallel branches make some commits unsafe to stop at, because the next range would list others again, so `gaia wiki commit-classify` names a `resume_sha` for each commit where stopping is safe and sync finishes up to the next one. When it stops before reaching such a commit, the state does not move and nothing is committed.
+- **Fabrication guard abort.** If WORTHY commits were classified but the decided edits are absent from the working tree (a model narrated edits without writing them), the run aborts. State is not advanced and nothing is committed; the next sync re-evaluates the same range from the unchanged `last_evaluated_sha`. Distinct from a mid-sync interruption: here the gap is between decided and written, not started and finished.
+- **`wiki/.state.json` corrupted.** The sync stage changes nothing, says so and stops; it won't auto-rewrite over manual edits.
 - **Orphaned baseline.** GAIA's squash-merge flow replaces the evaluated branch SHA with a new squash commit on every merge, so `last_evaluated_sha` is regularly unreachable from HEAD, not just after a manual rebase. The sync stage evaluates from `suggested_base`, the newest commit on HEAD's first-parent chain at or older than `last_evaluated_at`, while the SHA is unreachable; the drift count falls back to it only when the recorded commit object is absent locally. The first-parent walk is what keeps the window honest, since a commit's committer date is not when it reached the trunk: a merge commit carries the merged branch's original dates onto the trunk later, so a baseline resolved over every ancestor can settle on a commit that arrived after the marker and drop it from the window. Resolving along the trunk's own integration points errs toward re-evaluating commits instead. See `.claude/skills/gaia/references/wiki/sync.md` (Step 1).
 
 ## Adopters

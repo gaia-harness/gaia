@@ -1,24 +1,15 @@
-# wiki-lint playbook
+# Wiki lint
 
-Dispatched by the `/gaia-wiki` router (`references/wiki.md` → "Lint", stage 1). Runs in a Haiku subagent context, the lookup, scaffold, mechanical row of the model table in `wiki/concepts/Workflow Doctrine.md`. It detects and reports only; the parent fixes the findings afterwards (`references/wiki/lint-fix.md`).
+Run seven checks and write their findings to one report. Fix nothing.
 
-Contents: Playbook; Step 1: Create the report shell; Step 2: GAIA check #11: Wiki drift; Step 3: GAIA check #12: Dead repo-relative paths; Step 4: GAIA check #13: FLOW/SPEC narrative-ref drift; Step 5: GAIA check #14: Orphan pages; Step 6: GAIA check #15: Frontmatter gaps; Step 7: GAIA check #16: Empty sections; Step 8: GAIA check #17: Broken wikilinks; Step 9: Surface to the user; Notes.
+Contents: Step 1, Start the report; Step 2, Wiki drift; Step 3, Checks from the CLI; Step 4, Working-document ids; Step 5, Summary.
 
-## Playbook
+## Step 1, Start the report
 
-Builds the report shell, then runs checks #11 to #17 into it. Every check except #13 (two greps) re-derives from a live `.gaia/cli/gaia wiki` primitive on each run.
-
-## Step 1: Create the report shell
-
-Compute today's date from the shell clock first: no LLM has a clock, so the model's notion of "today" is unreliable.
+This replaces the report of the last run:
 
 ```bash
 DATE=$(date +%F)
-```
-
-**Regenerate the report from scratch every run.** The report lives at one fixed path, `wiki/meta/lint-report.md`, and each run overwrites it: it is a point-in-time snapshot, and the commit history holds earlier runs. `wiki/meta/` is release-excluded, so a freshly scaffolded adopter clone has no such directory yet; create it, then write the report shell with the standard frontmatter and H1 heading. The `cat >` truncates the previous run's report:
-
-```bash
 mkdir -p wiki/meta/
 cat > wiki/meta/lint-report.md <<EOF
 ---
@@ -34,308 +25,50 @@ status: developing
 EOF
 ```
 
-Use `wiki/meta/lint-report.md` as the canonical report path for every subsequent step and the Step 9 summary. The GAIA checks below write into this same file: each **replaces** its own `## #NN` section if one already exists, otherwise appends it at the bottom.
+Steps 2 to 4 each add their sections to it, in the order of their numbers.
 
-## Step 2: GAIA check #11: Wiki drift
+## Step 2, Wiki drift
 
-Always run `.gaia/cli/gaia wiki state --json` fresh and write the `## #11: Wiki drift check` section from its output, replacing any existing `## #11` section in the report.
+Run `.gaia/cli/gaia wiki state --json` and add `## #11: Wiki drift check` with the first line that fits:
 
-### 2a. Run the primitive
+| When | Line |
+|---|---|
+| `state_sha` is empty | `⚠ wiki/.state.json is missing: sync has never run. Run /gaia-wiki.` |
+| `reachable` is false | `⚠ The last evaluated commit (<state_sha>) is not in HEAD's history. Run /gaia-wiki.` |
+| `drift_severity` is `none` | `✓ Wiki in sync with HEAD (<head_short>).` |
+| `low` | `ℹ <commits_ahead> commits behind HEAD. Run /gaia-wiki at next opportunity.` |
+| `medium` | `⚠ <commits_ahead> commits behind HEAD. Run /gaia-wiki soon.` |
+| `high` | `✗ <commits_ahead> commits behind HEAD. Run /gaia-wiki now.` |
 
-```bash
-.gaia/cli/gaia wiki state --json
-```
+After `medium` and `high`, list up to five of its `recent_commits` as `- <sha> <subject>`.
 
-The CLI returns a JSON object with `drift_severity` (`none` | `low` | `medium` | `high`), `head_short`, `state_sha`, `commits_ahead`, `reachable`, `recent_commits`, and `suggested_base`. If the command prints an empty `state_sha`, append:
+## Step 3, Checks from the CLI
 
-```markdown
-## #11: Wiki drift check
+Run each command and add its section. When its list is empty, the section holds the clean line. Otherwise it holds `⚠ <number> found:` and then every entry, one per line; never shorten the list.
 
-⚠ `wiki/.state.json` missing: system has never run sync. Run `/gaia-wiki` to initialize.
-```
+| Section | Command (`.gaia/cli/gaia wiki ...`) | List | Clean line | One entry |
+|---|---|---|---|---|
+| `## #12: Dead repo-relative paths` | `dead-paths --json` | `dead` | `✓ No dead repo-relative paths.` | `` - `<filePath>:<line>` → `<path>` `` |
+| `## #14: Orphan pages` | `orphans --json` | `orphans` | `✓ No orphan pages.` | `` - `<path>` (<title>) `` |
+| `## #15: Frontmatter gaps` | `frontmatter --json` | `gaps` | `✓ No frontmatter gaps.` | `` - `<path>`: missing <fields> `` |
+| `## #16: Empty sections` | `empty-sections --json` | `empty` | `✓ No empty sections.` | `` - `<path>:<line>` → `<heading>` `` |
+| `## #17: Broken wikilinks` | `broken-links --json` | `broken` | `✓ No broken wikilinks.` | `` - `<path>:<line>` → `[[<target>]]` `` |
 
-Then stop the drift check.
+## Step 4, Working-document ids
 
-If `reachable === false`, the recorded SHA was orphaned (the squash-merge flow replaces the evaluated branch SHA on every merge). Append, and surface `suggested_base` when the CLI resolved a recovery baseline so the reader knows the window is recoverable, not lost:
-
-```markdown
-## #11: Wiki drift check
-
-⚠ `wiki/.state.json` `last_evaluated_sha` (`<state_sha>`) is not reachable from HEAD (squashed/rewritten history). Run `/gaia-wiki`: its sync stage resolves a recovery baseline (`<suggested_base>`) and evaluates the un-evaluated window.
-```
-
-When `suggested_base` is empty (no recoverable baseline), drop the parenthetical and say `it re-anchors to HEAD.` instead. Then stop.
-
-### 2b. Classify and append
-
-Map the CLI's `drift_severity` and `commits_ahead` to the report section:
-
-| `drift_severity` | Section to append                                                                                                          |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `none`           | `✓ Wiki in sync with HEAD ({head_short}).`                                                                                 |
-| `low`            | `ℹ {commits_ahead} commits behind HEAD. Run /gaia-wiki at next opportunity.`                                               |
-| `medium`         | `⚠ {commits_ahead} commits behind HEAD. Run /gaia-wiki soon.` + recent commits list                                        |
-| `high`           | `✗ {commits_ahead} commits behind HEAD. Wiki is significantly out of date. Run /gaia-wiki now.` + recent commits list      |
-
-For **medium** and **high**, list up to 5 of the `recent_commits` from the CLI output as `  - <sha> <subject>`.
-
-Example WARN (`medium`) section:
-
-```markdown
-## #11: Wiki drift check
-
-⚠ 7 commits behind HEAD. Run `/gaia-wiki` soon. Recent unsynced commits:
-
-- a1b2c3d feat: add new module
-- d4e5f6g fix: edge case in router
-- h7i8j9k chore: bump deps
-```
-
-## Step 3: GAIA check #12: Dead repo-relative paths
-
-Run the dead-paths primitive and append a `## #12: Dead repo-relative paths` section. Detects backticked paths in wiki body prose that reference files no longer present on disk (e.g. a hook removed in a refactor still cited in a concept page).
-
-### 3a. Run the primitive
+Instruction files may not name a working document (`.claude/rules/working-doc-ids.md`). Search them:
 
 ```bash
-.gaia/cli/gaia wiki dead-paths --json
-```
-
-Returns `{ "dead": [{ "filePath": "...", "line": N, "path": "..." }, ...] }`. Empty array means clean.
-
-### 3b. Append the section
-
-If `dead.length === 0`:
-
-```markdown
-## #12: Dead repo-relative paths
-
-✓ No dead repo-relative paths detected in wiki body prose.
-```
-
-Otherwise:
-
-```markdown
-## #12: Dead repo-relative paths
-
-⚠ {dead.length} dead path reference(s) in wiki/, files no longer exist on disk:
-
-- `wiki/concepts/Foo.md:23` → `.claude/hooks/old-hook.sh`
-- `wiki/concepts/Bar.md:45` → `.claude/hooks/missing-helper.sh`
-```
-
-List every dead reference (one per line). Do not truncate: the count is small enough to be actionable.
-
-## Step 4: GAIA check #13: FLOW/SPEC narrative-ref drift
-
-Detects narrative `FLOW-NNN` and concrete maintainer `SPEC-NNN` references that crept into instruction files. The rule is `.claude/rules/working-doc-ids.md`.
-
-### 4a. Run the greps
-
-From the repo root, run both scans:
-
-```bash
-# FLOW-NNN narrative refs in instruction files
-grep -rEn "FLOW-[0-9]{3}" \
-  .claude/skills/ .claude/commands/ .claude/agents/ .claude/rules/ .claude/hooks/ .claude/doctrine/ apps/web/.claude/
-
-# Concrete maintainer SPEC IDs in instruction files
-grep -rEn "\bSPEC-[0-9]{3,}\b" \
+grep -rEn "\b(FLOW-[0-9]{3,}|SPEC-[0-9]{3,})\b" \
   .claude/skills/ .claude/commands/ .claude/agents/ .claude/rules/ .claude/hooks/ .claude/doctrine/ apps/web/.claude/
 ```
 
-### 4b. Triage and append
+A match is a finding when the text names one document: in a heading, in brackets after a sentence, in a comment, or as a rule to follow (`operate under SPEC-<n>'s scope_boundaries`). It is not when it only shows a format: a template, a placeholder, a pattern, a variable or an argument's value.
 
-Both scans return raw match lines. Sort each match into structural or narrative:
+Add `## #13: FLOW/SPEC narrative-ref drift`, with `✓ No working-document ids in instruction files.` or `⚠ <number> found:` and one line each: `` - `<path>:<line>` → <what it names, and where> ``. Write the id itself as `FLOW-<n>` or `SPEC-<n>`: the commit hook refuses a real one in the report.
 
-- **Skip (structural, not findings):** template format examples (`- flow_id: FLOW-NNN`), CLI argument values and JS/Python/YAML literals (`flow_id: 'FLOW-<n>'`), regex targets that match SPEC YAML structure, generic placeholders (`SPEC-NNN`, `SPEC-NNN.md`), variable-name fragments (`flow_id`).
-- **Flag (narrative, findings):** section-header parentheticals (`#### 5b. Discuss-this escape (FLOW-<n>)`), inline narrative parentheticals (`(FLOW-<n>, FLOW-<n>)`), comments naming specific working-doc IDs, pass/fail label prefixes (`pass "FLOW-<n> …"`), prose using a maintainer SPEC ID as a system-wide constant (`operate under SPEC-<n>'s scope_boundaries`).
+## Step 5, Summary
 
-If both scans produce zero narrative findings (all matches are structural):
+Print the report path, then one line with the drift severity and commit count and every count that is not zero. Then each of these whose count is not zero, on its own line, the prefix followed by the count:
 
-```markdown
-## #13: FLOW/SPEC narrative-ref drift
-
-✓ No narrative `FLOW-NNN` or concrete maintainer `SPEC-NNN` references detected in instruction files.
-```
-
-Otherwise:
-
-```markdown
-## #13: FLOW/SPEC narrative-ref drift
-
-⚠ {N} narrative ref(s) found in instruction files:
-
-- `.claude/skills/foo/SKILL.md:42` → `(FLOW-<n>)` parenthetical in section header
-- `.claude/skills/gaia/references/bar.md:88` → `operate under SPEC-<n>'s scope_boundaries` prose
-```
-
-List every narrative finding (one per line).
-
-## Step 5: GAIA check #14: Orphan pages
-
-Run the orphans primitive and append a `## #14: Orphan pages` section, replacing any existing `## #14` section. Detects wiki pages that no other page links to with a wikilink.
-
-### 5a. Run the primitive
-
-```bash
-.gaia/cli/gaia wiki orphans --json
-```
-
-Returns `{ "orphans": [{ "path": "...", "title": "...", "domain": "..." }, ...] }`. Empty array means clean.
-
-A page that shows up here is a genuine orphan: it signals a missing cross-reference.
-
-<!-- gaia:maintainer-only:start -->
-Intentionally-unlinked maintainer-only pages are kept reachable via marker-wrapped links in `wiki/index.md`, so an orphan here is never a maintainer page.
-<!-- gaia:maintainer-only:end -->
-
-### 5b. Append the section
-
-If `orphans.length === 0`:
-
-```markdown
-## #14: Orphan pages
-
-✓ No orphan pages (every page has at least one inbound wikilink).
-```
-
-Otherwise:
-
-```markdown
-## #14: Orphan pages
-
-⚠ {orphans.length} orphan page(s), no inbound wikilinks:
-
-- `wiki/concepts/Foo.md` (Foo Concept)
-- `wiki/modules/Bar.md` (Bar Module)
-```
-
-List every orphan (one per line) as ``- `wiki/path.md` (title)``.
-
-## Step 6: GAIA check #15: Frontmatter gaps
-
-Run the frontmatter primitive and append a `## #15: Frontmatter gaps` section, replacing any existing `## #15` section. The required floor is `type` and `status`.
-
-### 6a. Run the primitive
-
-```bash
-.gaia/cli/gaia wiki frontmatter --json
-```
-
-Returns `{ "gaps": [{ "path": "...", "missing": ["type", "status"] }, ...] }`. Empty array means clean.
-
-### 6b. Append the section
-
-If `gaps.length === 0`:
-
-```markdown
-## #15: Frontmatter gaps
-
-✓ All wiki pages carry the required frontmatter (type, status).
-```
-
-Otherwise:
-
-```markdown
-## #15: Frontmatter gaps
-
-⚠ {gaps.length} page(s) missing required frontmatter:
-
-- `wiki/concepts/Foo.md`: missing status
-- `wiki/modules/Bar.md`: missing type, status
-```
-
-List every gap (one per line) as ``- `wiki/path.md`: missing {comma-joined fields}``.
-
-## Step 7: GAIA check #16: Empty sections
-
-Run the empty-sections primitive and append a `## #16: Empty sections` section, replacing any existing `## #16` section. Detects headings with no body content beneath them.
-
-### 7a. Run the primitive
-
-```bash
-.gaia/cli/gaia wiki empty-sections --json
-```
-
-Returns `{ "empty": [{ "path": "...", "line": N, "heading": "..." }, ...] }`. Empty array means clean.
-
-### 7b. Append the section
-
-If `empty.length === 0`:
-
-```markdown
-## #16: Empty sections
-
-✓ No empty sections detected.
-```
-
-Otherwise:
-
-```markdown
-## #16: Empty sections
-
-⚠ {empty.length} empty section(s):
-
-- `wiki/concepts/Foo.md:42` → `## Heading`
-- `wiki/modules/Bar.md:88` → `### Subheading`
-```
-
-List every empty section (one per line) as `` - `wiki/path.md:42` → `## Heading` ``.
-
-## Step 8: GAIA check #17: Broken wikilinks
-
-Run the broken-links primitive and append a `## #17: Broken wikilinks` section, replacing any existing `## #17` section. Detects `[[wikilinks]]` whose target matches no live wiki page.
-
-### 8a. Run the primitive
-
-```bash
-.gaia/cli/gaia wiki broken-links --json
-```
-
-Returns `{ "broken": [{ "path": "...", "line": N, "target": "..." }, ...] }`. Empty array means clean.
-
-### 8b. Append the section
-
-If `broken.length === 0`:
-
-```markdown
-## #17: Broken wikilinks
-
-✓ No broken wikilinks detected.
-```
-
-Otherwise:
-
-```markdown
-## #17: Broken wikilinks
-
-⚠ {broken.length} broken wikilink(s):
-
-- `wiki/concepts/A.md:7` → `[[Gone]]`
-- `wiki/modules/B.md:31` → `[[Missing Page]]`
-```
-
-List every broken link (one per line) as `` - `wiki/path.md:7` → `[[Target]]` ``.
-
-## Step 9: Surface to the user
-
-Print to the user:
-
-1. The report path, `wiki/meta/lint-report.md`.
-2. A one-line summary that includes the drift severity and count, plus each non-zero count among dead paths, orphans, frontmatter gaps, empty sections, broken links, and narrative refs.
-
-Then print each line below whose condition holds, on its own line, as the prefix followed by the count:
-
-- `WIKI DRIFT:` when `drift_severity` is `high` (count: `commits_ahead`)
-- `WIKI DEAD-PATHS:` when `dead.length > 0`
-- `FLOW-SPEC DRIFT:` when narrative-ref findings > 0
-- `WIKI ORPHANS:` when `orphans.length > 0`
-- `WIKI FRONTMATTER:` when `gaps.length > 0`
-- `WIKI EMPTY-SECTIONS:` when `empty.length > 0`
-- `WIKI BROKEN-LINKS:` when `broken.length > 0`
-
-## Notes
-
-- This workflow does not write `wiki/.state.json`. The writers are named in `wiki/concepts/Wiki Sync.md` (The pieces).
-- Drift count semantics: missing state file or unreachable SHA are surfaced as advisories, not silent zeroes. See [[Wiki Sync]] for the full design.
+`WIKI DRIFT:` (only when `drift_severity` is `high`; the count is `commits_ahead`), `WIKI DEAD-PATHS:`, `FLOW-SPEC DRIFT:`, `WIKI ORPHANS:`, `WIKI FRONTMATTER:`, `WIKI EMPTY-SECTIONS:`, `WIKI BROKEN-LINKS:`

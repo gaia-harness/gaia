@@ -55,8 +55,8 @@ setup() {
   local bullet fields field
   bullet="$(sed -n '/^- \*\*`pause`\*\*: a usage window/,/^- \*\*`/p' "$COMMAND_FILE")"
   [ -n "$bullet" ] || { echo "no pause bullet in $COMMAND_FILE"; return 1; }
-  # The fields come from two reads of the bullet: the parenthesized list on its
-  # opening line, and the resume_* fields its scheduling step names.
+  # The fields come from the bullet: the parenthesized list on its opening line,
+  # and any resume_* field it names elsewhere.
   fields="$({ head -n 1 <<<"$bullet" | grep -oE '\(`[^)]*\)' | grep -oE '`[a-z_]+`'
     grep -oE '`resume_[a-z]+`' <<<"$bullet"; } | tr -d '`' | sort -u)"
   for field in window used_percentage line resets_label resume_minute; do

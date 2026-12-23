@@ -1,6 +1,6 @@
 # Judgment pass fixtures
 
-Inputs for a manual or eval run of the /update-gaia execution agent's judgment pass (`.claude/skills/update-gaia/references/merge-execution.md`, "The judgment pass"). The deterministic suites cannot judge prose, so these pairs confirm the classification by hand. Each directory holds a baseline (`B.md`), the adopter's copy (`A.md`) and GAIA's latest copy (`L.md`) of one file. `git merge-file -p A.md B.md L.md` merges both pairs cleanly, which is the point: a clean text merge is not enough on its own.
+Inputs for a manual or eval run of the /update-gaia execution agent's judgment pass (`.claude/skills/update-gaia/references/merge-execution.md`, "The three-way merge"). The deterministic suites cannot judge prose, so these pairs confirm the classification by hand. Each directory holds a baseline (`B.md`), the adopter's copy (`A.md`) and GAIA's latest copy (`L.md`) of one file. `git merge-file -p A.md B.md L.md` merges both pairs cleanly, which is the point: a clean text merge is not enough on its own.
 
 ## `independent/`
 

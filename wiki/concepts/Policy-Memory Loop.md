@@ -38,7 +38,7 @@ An approved prose rule carries, on the first line after its frontmatter, a singl
 <!-- gaia-harden: promoted from recurring finding_class <class>; pruned by /gaia-cleanse on obsolescence/redundancy/supersession/duplication only, never for non-recurrence -->
 ```
 
-The `gaia-harden:` prefix is the stable binder: rules promoted before the rename carry an older tail, and both the covered-class reader and the pruner match on the prefix, so either tail keeps the never-prune-for-non-recurrence guardrail. The marker documents why the rule exists. It grants no special lifecycle: `/gaia-cleanse` recognizes it only to apply its existing obsolescence / duplicate / supersession signals without exemption, and to refuse non-recurrence as a staleness signal. Because the rule is path-scoped, it is the case the pruner's Rules-vs-wiki note already permits to duplicate wiki content.
+The `gaia-harden:` prefix is the stable binder: rules promoted before the rename carry an older tail, and both the covered-class reader and the pruner match on the prefix, so either tail keeps the never-prune-for-non-recurrence guardrail. The marker documents why the rule exists. It grants no special lifecycle: `/gaia-cleanse` recognizes it only to apply its existing obsolescence / duplicate / supersession signals without exemption, and to refuse non-recurrence as a staleness signal. Because the rule is path-scoped, it is a case where `/gaia-cleanse` already permits a rule to duplicate wiki content.
 
 ## Pairs with
 

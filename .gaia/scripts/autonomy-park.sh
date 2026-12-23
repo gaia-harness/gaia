@@ -37,8 +37,8 @@
 # the state and the marker land in the default branch's run folder, or for a
 # detached HEAD in .gaia/local/runs/session-<CLAUDE_CODE_SESSION_ID>/ with the
 # tree's path in the state, and an interactive /gaia-next offers them before
-# its queue, the default branch's first, and removes the marker when it takes
-# the park up. A detached HEAD with no
+# its queue, the default branch's first, and removes the marker once
+# the question is settled. A detached HEAD with no
 # session id to name that folder is refused. A second park in either folder
 # while the first's marker stands is refused, since it would overwrite the
 # first job's saved question.
@@ -232,7 +232,7 @@ fi
 
 mkdir -p "$run_directory" || park_fail "cannot create the run folder $run_directory"
 if [ "$local_only" = 1 ] && [ -e "$marker_file" ]; then
-  park_fail "a park is already pending on $park_place ($marker_file), and this park would overwrite its saved question; an interactive /gaia-next takes it up and removes its marker" 2
+  park_fail "a park is already pending on $park_place ($marker_file), and this park would overwrite its saved question; an interactive /gaia-next takes it up and removes its marker once the question is settled" 2
 fi
 rm -f "$marker_file" || park_fail "cannot remove the earlier parked marker $marker_file"
 prior_state=""
