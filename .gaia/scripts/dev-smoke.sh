@@ -26,7 +26,8 @@
 # smoke test failed (another final status, a redirect off that origin or past
 # the limit, the server exited or never answered in time, or the server it
 # started could not be stopped); 2 usage; 3 refused to start (no
-# resolvable port, the port is already held, or no process backend to tell who holds it).
+# resolvable port, the port is already held, no process backend to tell who
+# holds it, or an unreadable package registry and no package found without it).
 #
 # Test seam (not adopter tuning): GAIA_DEV_SMOKE_SERVER_COMMAND replaces
 # `pnpm dev` with a bash command string, run from the port package directory
@@ -79,10 +80,16 @@ tree_root="$(gaia_resolve_tree_root "$tree_argument" 2>/dev/null)" || {
   printf 'GAIA dev smoke: %s is not inside a git checkout.\n' "$tree_argument" >&2
   exit 2
 }
-package_directory="$(gaia_ports_package_directory "$tree_root")" || {
+package_status=0
+package_directory="$(gaia_ports_package_directory "$tree_root")" || package_status=$?
+if [ "$package_status" -eq 4 ]; then
+  gaia_packages_load "$tree_root" >/dev/null 2>&1
+  printf 'GAIA dev smoke: cannot tell which package to test. %s\n' "$GAIA_PACKAGES_ERROR" >&2
+  exit 3
+elif [ "$package_status" -ne 0 ]; then
   printf "GAIA dev smoke: skipped, no server was started or tested, because no package under %s uses GAIA's dev ports. To have one tested, add devPortsPlugin (dev-ports-vite-plugin.ts) to its vite.config.\n" "$tree_root"
   exit 0
-}
+fi
 # ports.sh prints its own reason on stderr when it cannot answer.
 dev_port="$(bash "$script_directory/ports.sh" --tree "$tree_root" --field dev)" || exit 3
 

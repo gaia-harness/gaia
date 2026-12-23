@@ -333,6 +333,16 @@ drop_router_config() {
   [ ! -e "$SCRATCH/started" ]
 }
 
+@test "an unreadable package registry is refused, never reported as skipped" {
+  rm "$TREE/apps/web/react-router.config.ts"
+  mkdir -p "$TREE/.gaia"
+  printf 'not json\n' >"$TREE/.gaia/packages.json"
+  run --separate-stderr bash "$SCRIPT" --tree "$TREE" --timeout 5
+  [ "$status" -eq 3 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"packages.json"* ]]
+}
+
 @test "usage: a route without a leading slash and a non-numeric timeout exit 2" {
   run bash "$SCRIPT" --tree "$TREE" --path about
   [ "$status" -eq 2 ]

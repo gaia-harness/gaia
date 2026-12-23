@@ -116,21 +116,45 @@ _gaia_ports_release_claim() {
   return 0
 }
 
-# rc 0 when the package uses GAIA's dev ports. React Router treats its config
-# file as optional, so GAIA's port plugin in the Vite config counts too.
-_gaia_ports_package_uses_ports() {
+_gaia_ports_has_router_config() {
   local candidate
   for candidate in "$1"/react-router.config.*; do
     [ -e "$candidate" ] && return 0
   done
+  return 1
+}
+
+# A call behind a comment marker on its line does not count.
+_gaia_ports_has_port_plugin() {
+  local candidate
   for candidate in "$1"/vite.config.*; do
-    [ -f "$candidate" ] && grep -q 'devPortsPlugin(' "$candidate" 2>/dev/null && return 0
+    [ -f "$candidate" ] && grep -Eq '^([^/]|/[^/*])*devPortsPlugin\(' "$candidate" 2>/dev/null && return 0
   done
   return 1
 }
 
+# Prints the first of the directories (one per line) that uses GAIA's dev
+# ports. React Router treats its config file as optional, so GAIA's port plugin
+# in the Vite config counts too, but only when no directory has a router config:
+# another app that wires the plugin must not take the web app's place.
+_gaia_ports_first_port_package() {
+  local directories="$1" uses_ports entry
+  for uses_ports in _gaia_ports_has_router_config _gaia_ports_has_port_plugin; do
+    while IFS= read -r entry; do
+      [ -n "$entry" ] || continue
+      if "$uses_ports" "$entry"; then
+        printf '%s\n' "$entry"
+        return 0
+      fi
+    done <<<"$directories"
+  done
+  return 1
+}
+
+# Exit codes: 0 the directory is on stdout, 3 no package uses GAIA's dev ports,
+# 4 none was found but the project's registry could not be loaded, so one may.
 gaia_ports_package_directory() {
-  local tree_root="${1:-}" load_status=0 name package_path candidate entry
+  local tree_root="${1:-}" load_status=0 name package_path registered=''
   [ -n "$tree_root" ] && [ -d "$tree_root" ] || return 3
 
   gaia_packages_load "$tree_root" >/dev/null 2>&1 || load_status=$?
@@ -138,27 +162,19 @@ gaia_ports_package_directory() {
     while IFS=$'\t' read -r name package_path; do
       [ -n "$name" ] || continue
       if [ "$package_path" = . ]; then
-        candidate="$tree_root"
+        registered="$registered$tree_root"$'\n'
       else
-        candidate="$tree_root/$package_path"
-      fi
-      if _gaia_ports_package_uses_ports "$candidate"; then
-        printf '%s\n' "$candidate"
-        return 0
+        registered="$registered$tree_root/$package_path"$'\n'
       fi
     done <<<"$(gaia_packages_list)"
+    _gaia_ports_first_port_package "$registered" && return 0
   fi
 
   # Without jq (or with an unreadable registry) the registry cannot be read;
   # the first directory in byte order, up to two levels down (a member sits at
   # `apps/<name>`), using GAIA's ports is the stock layout's answer.
-  while IFS= read -r entry; do
-    [ -n "$entry" ] || continue
-    if _gaia_ports_package_uses_ports "$entry"; then
-      printf '%s\n' "$entry"
-      return 0
-    fi
-  done <<<"$(find "$tree_root" -mindepth 1 -maxdepth 2 -type d \( -name node_modules -o -name .git \) -prune -o -type d -print 2>/dev/null | LC_ALL=C sort)"
+  _gaia_ports_first_port_package "$(find "$tree_root" -mindepth 1 -maxdepth 2 -type d \( -name node_modules -o -name .git \) -prune -o -type d -print 2>/dev/null | LC_ALL=C sort)" && return 0
+  [ "$load_status" -ne 0 ] && [ -e "$tree_root/.gaia/packages.json" ] && return 4
   return 3
 }
 

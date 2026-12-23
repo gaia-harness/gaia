@@ -503,7 +503,19 @@ add_other_project_tree() {
   [ "$code" -eq 3 ]
   [ -z "$result" ]
 
+  printf 'export default {\n  plugins: [\n    // devPortsPlugin(directory),\n  ],\n};\n' >"$FIXTURE_MAIN/apps/web/vite.config.ts"
+  code=0
+  gaia_ports_package_directory "$FIXTURE_MAIN" || code=$?
+  [ "$code" -eq 3 ]
+
   printf 'export default {plugins: [devPortsPlugin(directory)]};\n' >"$FIXTURE_MAIN/apps/web/vite.config.ts"
+  result="$(gaia_ports_package_directory "$FIXTURE_MAIN")"
+  [ "$result" = "$FIXTURE_MAIN/apps/web" ]
+}
+
+@test "package directory: a router config wins over another app that only wires the port plugin" {
+  mkdir -p "$FIXTURE_MAIN/apps/admin"
+  printf 'export default {plugins: [devPortsPlugin(directory)]};\n' >"$FIXTURE_MAIN/apps/admin/vite.config.ts"
   result="$(gaia_ports_package_directory "$FIXTURE_MAIN")"
   [ "$result" = "$FIXTURE_MAIN/apps/web" ]
 }
