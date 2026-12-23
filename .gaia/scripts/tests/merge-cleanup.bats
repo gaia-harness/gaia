@@ -313,7 +313,7 @@ check_peer_branch_left_alone() { # <dir> <feature|path|name>
   [ "$(git -C "$MAIN" symbolic-ref --short HEAD)" = peer ] || { echo "FAIL: HEAD left the peer branch"; return 1; }
   [ "$(git -C "$MAIN" rev-parse HEAD)" = "$OLD_SHA" ] || { echo "FAIL: the peer branch moved: a pull ran"; return 1; }
   [ ! -s "$PNPM_LOG" ] || { echo "FAIL: pnpm was called: $(cat "$PNPM_LOG")"; return 1; }
-  says "held by a peer session" && says "pull --ff-only origin $FIXTURE_DEFAULT" && says "install --frozen-lockfile" || return 1
+  says "is on peer, which is not $FIXTURE_DEFAULT" && says "pull --ff-only origin $FIXTURE_DEFAULT" && says "install --frozen-lockfile" || return 1
   says "only once the main checkout is back on $FIXTURE_DEFAULT"
 }
 
@@ -603,6 +603,16 @@ check_second_run_after_a_failed_install() { # <dir>
   [ "$(wc -l <"$PNPM_LOG" | tr -d ' ')" -eq 2 ] || { echo "FAIL: an up-to-date checkout was installed again"; return 1; }
 }
 
+check_second_run_without_an_installed_folder() { # <dir>
+  export PNPM_STUB_EXIT=1
+  prepare_tree "$1" lock clean || return 1
+  clean_up
+  [ "$STATUS" -eq 1 ] || { echo "FAIL: a failed install exited $STATUS: $OUT"; return 1; }
+  export PNPM_STUB_EXIT=0
+  clean_up
+  succeeded && says "Its dependencies are not installed" && says "install --frozen-lockfile"
+}
+
 check_unmatched_tree_is_reported() { # <dir> <detached|renamed>
   prepare_tree "$1" nolock clean || return 1
   if [ "$2" = detached ]; then
@@ -681,6 +691,7 @@ run_case() {
   run_case "after a full run" main "" check_second_run_after_a_full_one || return 1
   run_case "after a failed pull" main "" check_second_run_after_a_failed_pull || return 1
   run_case "after a failed install" main "" check_second_run_after_a_failed_install || return 1
+  run_case "after a failed install left no folder" main "" check_second_run_without_an_installed_folder || return 1
   run_case "after the tree's directory was deleted by hand" main "" check_tree_directory_already_deleted
 }
 

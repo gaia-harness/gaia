@@ -34,10 +34,13 @@ secret_name_endings='_TOKEN|_SECRET|_KEY|_PASSWORD'
 # What this does not catch: whatever secret_shaped clears, any other name that
 # joins its words in one case, such as `authtoken`, a camelCase name ending in
 # `Apikey`, a class field, a JSX attribute (`apiKey="..."`), a later assignment,
-# a second declarator, a literal that is not the first thing after the `=` or
-# `:`, and one that starts more than a line below it. The hook's shell and dotenv assignment rule does not catch a
-# name ending in `_APIKEY`. An ordinary value with a 13+ run mixing letters and
-# digits is refused.
+# a second declarator, a default value (`function connect(apiKey = '...')`,
+# `const {apiKey = '...'} = options`), a call argument
+# (`headers.set('x-api-key', '...')`), a literal that is not the first thing
+# after the `=` or `:`, and one that starts more than a line below it. The
+# hook's shell and dotenv assignment rule does not catch a name ending in
+# `_APIKEY`. An ordinary value with a 13+ run mixing letters and digits is
+# refused.
 #
 # Speed is part of the guard, since a hook that outruns its timeout does not
 # block. A property is matched from its name's ending, because a pattern that

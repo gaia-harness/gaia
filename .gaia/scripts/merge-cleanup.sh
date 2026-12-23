@@ -24,7 +24,7 @@
 # git itself refuses to remove a locked worktree, which is how a running
 # session marks the tree it is in; nothing is deleted then either.
 #
-# A main checkout on any other branch belongs to another session, so the pull
+# A main checkout on any other branch may belong to another session, so the pull
 # is skipped and said so. Nothing here forces a pull or stashes.
 #
 # Safe to run again after a stop or a partial run: a step already done is
@@ -255,7 +255,7 @@ if [ "$main_branch" != "$default_branch" ]; then
   if [ "$main_branch" = HEAD ]; then
     main_state="has a detached HEAD, which may be a peer session's"
   else
-    main_state="is on $main_branch, held by a peer session"
+    main_state="is on $main_branch, which is not $default_branch"
   fi
   # A pull moves whatever is checked out, so the steps wait for the default branch.
   printf 'Cleaned up after pull request #%s. The main checkout %s: skipped the pull and the install. Next steps, only once the main checkout is back on %s: %s.\n' \
@@ -272,10 +272,15 @@ git -C "$main_root" pull --ff-only origin "$default_branch" \
 # that was just removed, which may be this one, even with `pnpm -C`.
 lockfile="$main_root/pnpm-lock.yaml"
 modules_directory="$main_root/node_modules"
+owed_install=""
 if ! git -C "$main_root" diff --quiet "$head_before_pull" HEAD -- pnpm-lock.yaml \
   || { [ -d "$modules_directory" ] && [ "$lockfile" -nt "$modules_directory/.modules.yaml" ]; }; then
   (cd "$main_root" && pnpm install --frozen-lockfile) \
     || stop "The install failed. $branch and its worktree are already cleaned up, and the main checkout is pulled." \
       "run $install_step and read its output."
+elif [ -f "$lockfile" ] && [ ! -d "$modules_directory" ]; then
+  # A failed install can leave no folder to date, and so can a checkout that
+  # was never installed, so this reports and does not install.
+  owed_install=" Its dependencies are not installed. Next step: $install_step."
 fi
-printf 'Cleaned up after pull request #%s. The main checkout was pulled to origin/%s.\n' "$pull_request" "$default_branch"
+printf 'Cleaned up after pull request #%s. The main checkout was pulled to origin/%s.%s\n' "$pull_request" "$default_branch" "$owed_install"
