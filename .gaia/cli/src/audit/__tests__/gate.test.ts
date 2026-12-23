@@ -229,7 +229,8 @@ describe('runGate fix tier', () => {
 
     expect(harness?.options?.env).toMatchObject({
       GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD: context.preAuditHead,
-      GAIA_VERIFY_LINE_LIMIT_BASE: context.base,
+      GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead,
+      GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE: context.base,
     });
     expect(context.preAuditHead).not.toBe(context.base);
   });

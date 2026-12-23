@@ -18,7 +18,8 @@ setup() {
 
 # run_audit_round <base> <audited head>: round mode as the audit's fix gate runs it.
 run_audit_round() {
-  GAIA_VERIFY_LINE_LIMIT_BASE="$1" GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD="$2" run_runner round
+  GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE="$1" GAIA_VERIFY_LINE_LIMIT_BASE="$2" \
+    GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD="$2" run_runner round
 }
 
 # bats test_tags=protected

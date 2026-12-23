@@ -18,10 +18,11 @@
 # the same delta, the rest over the whole tree),
 # line-limit (the fitness lint's harness line-limit rules, against the merge
 # base; round mode measures from GAIA_VERIFY_LINE_LIMIT_BASE instead when it
-# names a commit, as the audit driver sets it to the pull request's base, and
-# excuses a file that also fails at GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD, the
-# head its audit started on; with that head named, a file that is not TypeScript
-# is measured from it instead),
+# names a commit, as the audit driver sets it to the head its audit started on.
+# When GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD and
+# GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE each name one too, a TypeScript file
+# is measured from that base and a file that also fails at the audited head is
+# excused; every other file is measured from the audited head),
 # the release-scrub leak check (a bare build-staging into an empty directory),
 # 01-files-present, 02-marker-strip. Push mode runs the last three only, per
 # pushed commit, then .gaia/scripts/push-knip.sh over the pushed commits, which
@@ -38,7 +39,8 @@
 #
 # A failing check is re-run on the merge base with refs/remotes/origin/main, in
 # a temporary worktree; round mode re-runs line-limit on the audited head
-# instead when GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD names a commit. A failure
+# instead when GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD and
+# GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE each name a commit. A failure
 # that reproduces there prints PRE-EXISTING (with "main is red" for the merge
 # base) and does not fail the run. The ref is never fetched; a missing one is a
 # WARN naming `git fetch origin main`, and then every failure without a re-run

@@ -66,6 +66,24 @@ export const lineLimitRound = (root: string): ProcessResult => {
       );
 };
 
+/** The line-limit round, with another check failing beside it the first time. */
+export const lintThenLineLimitRound = (): ((root: string) => ProcessResult) => {
+  let rounds = 0;
+
+  return (root) => {
+    const round = lineLimitRound(root);
+
+    rounds += 1;
+
+    return rounds === 1 ?
+        {
+          ...round,
+          stdout: `FAIL  shell-lint (1s)\n  app/a.sh:3: a finding\n${round.stdout}`,
+        }
+      : round;
+  };
+};
+
 /** A fixer call that writes `files`, declares every one the fix changed so far, and may report its split blocked. */
 export const edits =
   (

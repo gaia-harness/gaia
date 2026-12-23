@@ -30437,7 +30437,8 @@ var tierSteps = (context, {
     ...step,
     env: {
       GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD: context.preAuditHead,
-      GAIA_VERIFY_LINE_LIMIT_BASE: context.base
+      GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead,
+      GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE: context.base
     }
   }));
   const hasDelta = paths === void 0 || paths.length > 0;
@@ -36689,20 +36690,31 @@ var splitProblem = (changes, overLimit) => {
 // src/audit/fix-split-files.ts
 var FAILED_CHECK = /^FAIL {2}line-limit \(/;
 var OFFENDING_FILE = /^ {2}([^\s/:]*\/[^\s:]+)(?::\d+ authoring\.harness\..*)?$/;
+var OTHER_FAILED_CHECK = /^FAIL {2}(?!line-limit \().*\(\d+s\)$/m;
+var lineLimitBlock = (lines2) => {
+  const failed = lines2.findIndex((line) => FAILED_CHECK.test(line));
+  if (failed === -1) return [0, 0];
+  const end = lines2.findIndex(
+    (line, index) => index > failed && !line.startsWith("  ")
+  );
+  return [failed + 1, end === -1 ? lines2.length : end];
+};
 var overLimitFiles = (failedStep, log) => {
   if (!maintainerFixTierSteps.some((step) => step.name === failedStep)) {
     return [];
   }
   const lines2 = log.split("\n");
-  const start = lines2.findIndex((line) => FAILED_CHECK.test(line));
-  if (start === -1) return [];
-  const block3 = lines2.slice(start + 1);
-  const end = block3.findIndex((line) => !line.startsWith("  "));
-  return block3.slice(0, end === -1 ? block3.length : end).flatMap((line) => OFFENDING_FILE.exec(line)?.[1] ?? []);
+  return lines2.slice(...lineLimitBlock(lines2)).flatMap((line) => OFFENDING_FILE.exec(line)?.[1] ?? []);
+};
+var withoutDeferredSplit = (log) => {
+  if (!OTHER_FAILED_CHECK.test(log)) return log;
+  const lines2 = log.split("\n");
+  const [from, to] = lineLimitBlock(lines2);
+  return [...lines2.slice(0, from), ...lines2.slice(to)].join("\n");
 };
 var filesToSplit = ({ context }, failedStep, log) => {
   const files = overLimitFiles(failedStep, log);
-  if (files.length === 0) return [];
+  if (files.length === 0 || OTHER_FAILED_CHECK.test(log)) return [];
   const changed2 = /* @__PURE__ */ new Set([
     ...trackedChanges(context),
     ...untrackedPaths(context)
@@ -36903,8 +36915,9 @@ var isRepairSpent = (repaired, failedStep, isManifestRepaired) => {
   return repaired.has(failedStep) || counted >= MAX_GATE_REPAIRS;
 };
 var repairStep = async (session, { failedStep, log, logFile }) => {
+  const failures = withoutDeferredSplit(log);
   const writerFiles = session.securityPaths.filter(
-    (file2) => failedStep !== MANIFEST_STEP_NAME && session.writers.has(file2) && log.includes(file2)
+    (file2) => failedStep !== MANIFEST_STEP_NAME && session.writers.has(file2) && failures.includes(file2)
   );
   for (const file2 of writerFiles) {
     await repairWriterFile(session, file2, { failedStep, logFile });

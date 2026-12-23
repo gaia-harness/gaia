@@ -9,7 +9,7 @@ import {fixTreeChecks} from './fix-guards.js';
 import {repairWriterFile} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
 import {declaredPaths} from './fix-session.js';
-import {filesToSplit} from './fix-split-files.js';
+import {filesToSplit, withoutDeferredSplit} from './fix-split-files.js';
 import {checkSplitKept, splitOverLimit} from './fix-split.js';
 import {MANIFEST_STEP_NAME, releaseManifestStep} from './gate-manifest.js';
 import {runFixGate} from './gate.js';
@@ -47,11 +47,12 @@ const repairStep = async (
 ): Promise<void> => {
   // The manifest's report names a writer's new test, whose answer only the
   // fixer can give.
+  const failures = withoutDeferredSplit(log);
   const writerFiles = session.securityPaths.filter(
     (file) =>
       failedStep !== MANIFEST_STEP_NAME &&
       session.writers.has(file) &&
-      log.includes(file)
+      failures.includes(file)
   );
 
   for (const file of writerFiles) {
