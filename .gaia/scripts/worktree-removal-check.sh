@@ -121,7 +121,7 @@ held_by=()
 [ -z "$upstream" ] || held_by+=('@{upstream}')
 [ -z "$merged_head" ] || held_by+=("$merged_head")
 if [ "${#held_by[@]}" -gt 0 ]; then
-  if ! ahead=$(git -C "$tree" rev-list --count HEAD --not ${held_by[@]+"${held_by[@]}"}); then
+  if ! ahead=$(git -C "$tree" rev-list --count HEAD --not ${held_by[@]+"${held_by[@]}"} --); then
     printf 'worktree-removal-check: the commits in %s cannot be counted, so whether it holds unpushed work is unknown. Keep the worktree.\n' "$tree" >&2
     exit 2
   fi
@@ -152,7 +152,7 @@ if [ -n "$dirty" ] || [ -n "$unpushed_line" ]; then
 fi
 printf 'Worktree: %s\n' "$tree"
 if [ -n "$dirty" ] || [ -n "$unpushed_line" ]; then
-  printf "Next step: to keep that work, rename the branch from the main checkout with \`git branch -m %q <new name>\` and open a pull request from it; otherwise discard it. Then re-run the cleanup, or %s" "$branch" "$(removal_step "$tree" "$branch")"
+  printf "Next step: to keep that work, rename the branch from the main checkout with \`git branch -m %q <new name>\`, commit what is uncommitted, open a pull request from it, and re-run the cleanup. To lose it, discard it and re-run the cleanup, or %s" "$branch" "$(removal_step "$tree" "$branch")"
   printf '\n'
 fi
 exit 1

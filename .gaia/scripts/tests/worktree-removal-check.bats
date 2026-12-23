@@ -79,6 +79,8 @@ check_tree() {
   [ "$status" -eq 1 ] || { printf 'case modified: %s\n' "$output"; return 1; }
   printf '%s\n' "$output" | grep -Fxq "DIRTY" || { printf 'case modified: %s\n' "$output"; return 1; }
   printf '%s\n' "$output" | grep -Fq " M base" || { printf 'case modified: %s\n' "$output"; return 1; }
+  # The forced removal belongs to the discard choice, never to the one that keeps the work.
+  printf '%s\n' "$output" | grep -Eq '^Next step: to keep that work, .*<new name>`.*, commit .*To lose it, .*git worktree remove --force' || { printf 'case modified: %s\n' "$output"; return 1; }
   printf '%s\n' "$output" | grep -Fq "git worktree remove --force $TREE" || { printf 'case modified: %s\n' "$output"; return 1; }
   printf '%s\n' "$output" | grep -Fq "git branch -D $BRANCH" || { printf 'case modified: %s\n' "$output"; return 1; }
   git -C "$TREE" checkout -q -- base
@@ -91,6 +93,15 @@ check_tree() {
   git -C "$TREE" config status.showUntrackedFiles no
   check_tree
   [ "$status" -eq 1 ] || { printf 'case untracked, hidden by config: %s\n' "$output"; return 1; }
+}
+
+@test "a clean pushed tree that holds a file named HEAD is CLEAR" {
+  printf 'x\n' >"$TREE/HEAD"
+  git -C "$TREE" add HEAD
+  git -C "$TREE" commit -q -m head-file
+  git -C "$TREE" push -q origin "$BRANCH" 2>/dev/null
+  check_tree
+  [ "$output" = "CLEAR" ] || { printf '%s\n' "$output"; return 1; }
 }
 
 @test "ignored paths alone are CLEAR: .gaia-backup and node_modules" {

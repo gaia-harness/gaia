@@ -539,6 +539,8 @@ check_message() {
     "const pair = {apiKey: 'short', authToken: '@'};"
     "const openAIKey = '@';"
     "const APIKey = '@';"
+    "const API_Key = '@';"
+    "const config = {Auth_Token: '@'};"
     "const config = {userIDToken: '@'};"
     "headers: {'x-api-key': '@'},"
     "headers: {\"X-Auth-Token\": \"@\"},"

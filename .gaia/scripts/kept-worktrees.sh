@@ -398,7 +398,7 @@ remind() { # [directory] | --main-root <path> [--own-tree <path>]
         "git worktree remove $(printf '%q' "$tree")" "git branch -D $(printf '%q' "$branch")")
 "
     elif [ -n "$pull_request" ]; then
-      listing="$listing$(printf '  Next step: to keep what it holds, rename its branch with \140%s\140; otherwise discard it. Then run \140%s\140, which checks everything again before it removes a tree.' \
+      listing="$listing$(printf '  Next step: to keep what it holds, rename its branch with \140%s\140 and commit what is uncommitted; otherwise discard it. Then run \140%s\140, which checks everything again before it removes a tree.' \
         "git branch -m $(printf '%q' "$branch") <new name>" "bash .gaia/scripts/merge-cleanup.sh --pr $pull_request")
 "
     else
