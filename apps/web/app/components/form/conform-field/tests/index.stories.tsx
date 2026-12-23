@@ -7,6 +7,7 @@ import {
   useInputControl,
 } from '@conform-to/react';
 import {getZodConstraint, parseWithZod} from '@conform-to/zod/v4';
+import i18next from 'i18next';
 import {expect, waitFor} from 'storybook/test';
 import {z} from 'zod';
 import preview from '#.storybook/preview';
@@ -225,7 +226,9 @@ WithError.test(
     const email = canvas.getByRole('textbox', {name: 'Email'});
 
     await expect(email).toHaveAttribute('aria-invalid', 'true');
-    await expect(email).toHaveAccessibleDescription(/Email is invalid/);
+    await expect(email).toHaveAccessibleDescription(
+      expect.stringContaining(i18next.t('validation.email', {ns: 'errors'}))
+    );
     await expect(email).toHaveAccessibleDescription(/We never share it/);
     const emailLabel = canvas.getByText('Email');
     const validLabel = canvas.getByText('Bio');
@@ -242,6 +245,8 @@ WithError.test(
     const terms = canvas.getByRole('checkbox', {name: 'I accept the terms'});
 
     await expect(terms).toHaveAttribute('aria-invalid', 'true');
-    await expect(terms).toHaveAccessibleDescription('Required');
+    await expect(terms).toHaveAccessibleDescription(
+      i18next.t('validation.required', {ns: 'errors'})
+    );
   }
 );

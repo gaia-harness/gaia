@@ -219,6 +219,9 @@ expect_recognizes() {
     "cleanse/filing-retry/x.json|ephemeral"
     "audit/KNOWLEDGE-2026-07-23.md|residue"
     "audit/issue-body-abc.md|ephemeral"
+    "audit/finding-abc.json|ephemeral"
+    "audit/filing-abc.jsonl|ephemeral"
+    "audit/filing-retry/x.json|ephemeral"
     "mentorship.json|residue"
     "telemetry/cost"".jsonl|residue"
     "telemetry/token-rates.json|residue"
@@ -479,6 +482,7 @@ statusline-wrappers keep - - - - -
 machine-markers keep - - - - -
 react-perf-run-scratch age 7 - - - -
 audit-scratch-files age 7 - - - -
+tech-debt-filing-scratch age 7 - - - -
 cleanse-reports owned - - - - -
 captures age 30 - - file -
 runs branch-spent 7 normalized-path 30 - -

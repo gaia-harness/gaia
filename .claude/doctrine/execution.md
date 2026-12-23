@@ -1,34 +1,32 @@
 # Execution doctrine
 
-This session is on a working branch or in a linked worktree, so it executes. The reasons behind each line, and the model table, live in `wiki/concepts/Workflow Doctrine.md`. When a running command defines its own contract (a debt fix's inline flow), its own contract governs where the two differ.
+This session is on a working branch or in a linked worktree. A running command's own instructions win where they differ. The model table: `wiki/concepts/Workflow Doctrine.md`.
 
 ## Roles and git
 
-- Read-only advisors investigate and write plan JSON; the main thread decides; executors edit files; a verifier checks executor output against the plan JSON before the Quality Gate.
-- Only the main thread runs git that changes state: stage, commit, push, branch. Executors and advisors may run only read-only git queries, such as `git rev-parse`.
-- The main thread runs the Quality Gate (`wiki/decisions/Quality Gate.md`) once per commit: after that commit's executors finish and the verifier passes, and before the commit.
-- To open, merge and clean up this branch's pull request, follow `.claude/skills/gaia/references/work-lifecycle.md` (`## 7. Merge (when asked)` and `## 8. Cleanup`); a running command's own contract still governs.
+- Only the main thread runs git that changes state: stage, commit, push, branch. A sub-agent runs read-only git at most.
+- A sub-agent either investigates, read-only, or edits files. Before the gate, another one checks the edits against the written plan.
+- The main thread runs the Quality Gate (`wiki/decisions/Quality Gate.md`) once per commit, after that check and before the commit.
+- To open, merge and clean up this branch's pull request, follow `.claude/skills/gaia/references/work-lifecycle.md` (`## 7. Merge (when asked)` and `## 8. Cleanup`).
 
 ## Inline floor
 
-Stay on the main thread when the work is small, tightly iterative (edit-run-fix), or needs the user. Sub-agents cannot prompt the user. Keep dispatch depth-1. The pre-merge audit is `gaia audit run`, never an agent dispatch.
+Do small work, tight edit-run-fix work and anything that needs the user yourself: a sub-agent cannot ask the user. A sub-agent never starts another. The pre-merge audit is `gaia audit run`, never an agent.
 
 ## Run folder
 
-One per normalized branch key, `branch:` prefix dropped, slashes nesting: `branch:feat/<n>-<slug>` uses `.gaia/local/runs/feat/<n>-<slug>/`; a detached HEAD uses `.gaia/local/runs/session-<session id>/`. `runs/` is registered in `.gaia/state-registry.json`. It holds:
+`.gaia/local/runs/<branch>/`, slashes nesting: `feat/<n>-<slug>` uses `.gaia/local/runs/feat/<n>-<slug>/`. A detached HEAD uses `.gaia/local/runs/session-<session id>/`. It holds:
 
-- `STATE.md`: Facts, a Status checklist recording each dispatch's expected artifact count, and one `NEXT:` line. At most 4 KB, rewritten in place.
-- One JSON artifact per dispatch, named `<role>-<round>-<slug>.json`.
-- `log.md`, append-only. Append only with Bash (`printf '...\n' >> <abs path>/log.md`), never Edit or Write, so appending never loads it.
+- `STATE.md`: facts, a status checklist with the item count expected from each dispatch, and one `NEXT:` line. At most 4 KB, rewritten in place.
+- `<role>-<round>-<slug>.json`: one for each dispatch.
+- `log.md`: append only, with `printf '...\n' >> <absolute path>/log.md`. Never read it.
 
-The reaper removes a run folder once its branch and worktree are gone and it sits idle; a `session-<id>` save expires on a longer window (registry `runs` row).
-
-In a linked worktree, `.gaia/local` resolves into the shared main checkout (the clone's primary working directory, on any branch): the runtime's worktree isolation refuses an Edit or Write there, and refuses a Bash command it cannot verify stays in the worktree (a heredoc, a pipe, a compound command, a redirect after another command). So write each run-folder file with Write into the session's scratchpad directory, then copy it in with one plain command, `cp <scratch file> <main checkout absolute path>/<file>`, and read it back. A plain `cp` passes, and so does the one-line `printf >>` above, which appends `log.md`; a heredoc does not, even alone. A command whose output belongs in the run folder redirects to the scratchpad and is copied in the same way.
+In a worktree, `.gaia/local` is the main checkout's, and Edit, Write, heredocs, pipes and compound commands are refused there. Write the file in the session's scratchpad directory, copy it in with one plain command, `cp <scratch file> <main checkout absolute path>/<file>`, and read it back. The one-line `printf >>` also passes. Send command output to the scratchpad and copy it in the same way.
 
 ## Resume
 
-Read `STATE.md` and list the artifacts. Never read `log.md`. Re-dispatch any dispatch whose artifact is missing. If `STATE.md` is over 4 KB, compact it before continuing.
+Read `STATE.md` and list the folder. Dispatch again whatever has no result file.
 
 ## Initiative linking and research
 
-Once per branch, run the key line's `usage.sh link` command unless the branch name already derives the issue edge. How a research write binds: `wiki/concepts/Workflow Doctrine.md` (`## Research attribution`).
+Once per branch, run the key line's `usage.sh link` command, unless the branch name already carries the issue number. How a research write binds: `wiki/concepts/Workflow Doctrine.md` (`## Research attribution`).

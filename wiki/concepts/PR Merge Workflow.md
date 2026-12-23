@@ -66,7 +66,7 @@ While writing the change:
 - Prove each new guard can fail: change its own logic once for each wrong outcome it could give, and watch a test go red each time. Never commit the proof. Commit before you mutate, or mutate a copy: `git checkout -- <path>` discards every uncommitted change in the file.
 - Run the query behind any claim a comment makes about this repository, or delete the claim.
 
-Before a later audit, review the same way, but only what you committed since the last one, `<last audited head>...HEAD`, before any catch-up merge. After that merge, review the conflicts you resolved (`git show --remerge-diff <merge commit>`) and what you committed since. Leave alone a finding the audit settled or a person accepted. After a clean run, refuted and disputed findings are only in the main checkout's `.gaia/local/runs/<branch>/audit/<start time>/`. Treat a security finding as unsettled unless a person accepted that same finding, and keep its detail off the pull request.
+Before a later audit, review the same way, but only what you committed since the last one, `<last audited head>...HEAD`, before any catch-up merge. After that merge, review the conflicts you resolved (`git show --remerge-diff <merge commit>`) and what you committed since. Leave alone a finding the audit settled or a person accepted. Refuted and disputed findings are only in the main checkout's `.gaia/local/runs/<branch>/audit/<start time>/`, except that a parked run's summary comment lists those that are not security findings. Treat a security finding as unsettled unless a person accepted that same finding, and keep its detail off the pull request.
 
 #### Run it
 

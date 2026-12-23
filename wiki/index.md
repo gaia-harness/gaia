@@ -139,7 +139,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Coding Guidelines]]
 - [[Design System]]
 - [[Per-session Rate-limit Reading And Dispatch Checkpoint|Per-session rate-limit reading and dispatch checkpoint]]
-- [[Autonomy Switch]]: the human-written file that turns a checkout unattended until it expires, its fields, the authoritative reader, the question gate, and the guard's accepted residuals
+- [[Autonomy Switch]]: the human-written file that turns a checkout unattended until it expires, its fields, the commands that set it, the question gate, the merge, and the guard's accepted residuals
 - [[GAIA Next]]: `/gaia-next` and `.claude/loop.md`: the one-job-per-run queue a `/loop` drives, its skips under autonomy, untrusted review comments, how the loop ends, and the permission mode an unattended run needs
 - [[Shell Testing and CI]]: the audit's shell checklist, the bats stack (`pnpm test:shell`), and the default-on `Shellcheck and bats` CI job for a project's own shell
 - [[API Service Pattern]]
@@ -151,8 +151,8 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[PR Merge Workflow]]: the main-thread merge runbook: fork-PR refusal, pre-audit verification, running `gaia audit run` and acting on its verdict, the merge and the post-merge cleanup.
 - [[Audit Driver]]: what a session needs to know about `gaia audit run`: its routes, what it trusts, the verdict it writes, and accepting a parked finding.
 - [[Single-session First-time Onboarding|Single-session first-time onboarding]]
-- [[Workflow Doctrine]]: the one execution doctrine (roles, git ownership, checkpoint and resume, model choice, the no-op guard against silent subagents) and the hook that injects it on a branch.
-- [[Audit Disposition and Debt Fix]]: filing findings as deduped tech-debt issues through one door, `file-tech-debt.sh`; security-class divert; the /gaia-debt fix loop (single issue, recommended related batch, optional budget batch, or operator-named batch, isolated per the team's isolation policy) and statusline nudge; /gaia-residue drains the audit's recorded leftovers.
+- [[Workflow Doctrine]]: the model table, how research binds to its cost, and what to do when a subagent returns nothing.
+- [[Audit Disposition and Debt Fix]]: what happens to a problem that is found and not fixed on the spot: filing a `tech-debt` issue, the security divert, findings on lines the branch wrote, and the statusline debt count.
 - [[Issue Writing]]: how Claude writes any GitHub issue body, for a fresh-context agent first and a skimming human second; principles and per-kind prompts, not a form.
 - [[GitHub Labels]]: the label registry at `.gaia/labels.json`, the palette rule, the generated page, and `gaia labels sync`, and where project labels go.
 - [[Policy-Memory Loop]]: prune-first self-improvement; recurring finding_class (read from the audit driver's summary comments) -> statusline nudge -> `/gaia-codify` -> path-scoped rule -> `/gaia-cleanse` prunes only on obsolescence/redundancy/supersession/duplication.
@@ -169,7 +169,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Claude Integration Conventions]]: Conventions for Claude's config surface: monorepo retrofit, service swaps, domain isolation.
 - [[Local Working State]]: the gitignored `.gaia/local/` working-state folder and its pointer to the state registry; the SessionStart janitor's wiki-landing catch-up.
 - [[Notebook]]: the gitignored, main-anchored `.notebook/` that holds research, its catalog, lifecycle and one-time move.
-- [[Worktrees]]: the worktree model a feature author needs: tree identity from the acting event's working directory, the single main-checkout resolver, the single `.gaia/local` symlink, and the state registry's four scopes.
+- [[Worktrees]]: how code finds its tree and the main checkout, the scopes of local state, and how to spell a command that is refused in a worktree.
 - [[Claude Skills]]
 - [[Update Workflow]]: `/update-gaia` three-way diff, manifest classes (`owned` / `shared` / `wiki-owned`), conflicts answered during the run.
 - [[Local Bundle Sync (Concept)|Local Bundle Sync]]: `/update-gaia --local <tarball>` merges a locally built bundle through the release updater; the build record, dev tags, and the baseline after a local sync.

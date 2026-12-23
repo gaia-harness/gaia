@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # The tech-debt dedup check: answers whether a finding at <path>:<line> already
-# has an issue, so the caller (.claude/skills/file-tech-debt/SKILL.md) files
-# only when this says no. Prints exactly one JSON line on exit 0 or 1.
+# has an issue, so the caller (.gaia/scripts/file-tech-debt.sh) files only when
+# this says no. Prints exactly one JSON line on exit 0 or 1.
 #
 # Usage:
 #   bash .gaia/scripts/debt-dedup.sh --path <repo-relative-posix-path> --line <integer> [--key-only]

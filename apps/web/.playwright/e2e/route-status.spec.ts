@@ -1,5 +1,6 @@
+import {DEFAULT_LOCALE} from '~/i18n';
+import resources from '~/languages';
 import {ACTION_PATHS} from '../../app/action-paths';
-import common from '../../app/languages/en/common';
 import {expect, test} from '../fixtures';
 import {parseHtml} from '../html';
 
@@ -11,7 +12,7 @@ type PageHeading = {
 // Each check asserts the heading the page component itself owns, so a route that
 // imports the wrong page fails here even when the status is still 200.
 const PAGES: readonly PageHeading[] = [
-  {heading: common.meta.siteName, path: '/'},
+  {heading: resources[DEFAULT_LOCALE].common.meta.siteName, path: '/'},
 ];
 
 for (const {heading, path} of PAGES) {
@@ -27,7 +28,7 @@ test('set-language action redirects and sets the language cookie', async ({
   request,
 }) => {
   const response = await request.post(ACTION_PATHS.setLanguage, {
-    form: {language: 'en', redirectUrl: '/'},
+    form: {language: DEFAULT_LOCALE, redirectUrl: '/'},
     maxRedirects: 0,
   });
   expect(response.status()).toBe(302);
@@ -39,7 +40,7 @@ test('set-language action refuses a redirect target on another host', async ({
   request,
 }) => {
   const response = await request.post(ACTION_PATHS.setLanguage, {
-    form: {language: 'en', redirectUrl: '//example.com'},
+    form: {language: DEFAULT_LOCALE, redirectUrl: '//example.com'},
     maxRedirects: 0,
   });
   expect(response.status()).toBe(400);
