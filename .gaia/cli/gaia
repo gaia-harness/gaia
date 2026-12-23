@@ -29960,6 +29960,19 @@ var runBoundedAsync = async (context, timeoutSeconds, command) => {
 // src/audit/fix-generated.ts
 import path19 from "node:path";
 
+// src/audit/fix-abandoned.ts
+var FixAbandoned = class extends Error {
+  constructor(message, shownReason, guard2) {
+    super(message);
+    this.shownReason = shownReason;
+    this.guard = guard2;
+  }
+  shownReason;
+  guard;
+  /** The files an approved line is gone from; set by the check that found it. */
+  lostFrom = [];
+};
+
 // src/audit/review-scope.ts
 import path18 from "node:path";
 
@@ -30178,6 +30191,14 @@ var generatedPaths2 = (context, paths) => {
   if (looked.exitCode !== 0) return void 0;
   const generated = parseGeneratedPaths(looked.stdout);
   return paths.filter((file2) => generated.has(file2));
+};
+var isGeneratedPath = (context, file2) => {
+  const found = generatedPaths2(context, [file2]);
+  if (found === void 0) {
+    const reason = "git could not read which changed files are generated";
+    throw new FixAbandoned(`fix budget: ${reason}`, reason);
+  }
+  return found.length > 0;
 };
 var CLI_BUNDLE_INPUT_PATTERN = /^(?:\.gaia\/cli\/(?:src\/|package\.json$|tsconfig[^/]*\.json$)|pnpm-lock\.yaml$)/;
 var CLI_FOLDER = ".gaia/cli";
@@ -31425,19 +31446,6 @@ var markSecuritySeen = ({
 
 // src/audit/fix-commit.ts
 import path28 from "node:path";
-
-// src/audit/fix-abandoned.ts
-var FixAbandoned = class extends Error {
-  constructor(message, shownReason, guard2) {
-    super(message);
-    this.shownReason = shownReason;
-    this.guard = guard2;
-  }
-  shownReason;
-  guard;
-  /** The files an approved line is gone from; set by the check that found it. */
-  lostFrom = [];
-};
 
 // src/audit/fix-push.ts
 import { homedir } from "node:os";
@@ -33887,10 +33895,28 @@ var FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
 var BARE_FIX = /\sFix:\s+/g;
 var FIX_OPENING = /(?:^|(?<=[!"'.?\])`…”’][*_]{0,3})\s)[*_]*Fix:[*_]*\s+/u;
 var onOneLine = (summary) => summary.replaceAll(/\s+/g, " ").trim();
-var withoutQuoted = (text) => text.replaceAll(/`[^`]*`/g, (code) => `\`${"_".repeat(code.length - 2)}\``).replaceAll(
+var CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
+var SINGLE_QUOTED_SPAN = /(?<![\p{L}\p{N}])'(?!\s)(?:[^']|'(?=[\p{L}\p{N}]))+?(?<!\s)'(?![\p{L}\p{N}])|‘(?:[^‘’]|’(?=[\p{L}\p{N}]))*’(?![\p{L}\p{N}])/gu;
+var withoutStrayBacktick = (text) => {
+  if ((text.match(/(?<!`)`(?!`)/g)?.length ?? 0) % 2 === 0) return text;
+  const stray = [...text.matchAll(new RegExp(CODE_SPAN, "g"))].find(
+    ([span, fence2]) => fence2 === "`" && FIX_OPENING.test(span.slice(1, -1))
+  );
+  return stray === void 0 ? text : `${text.slice(0, stray.index)}_${text.slice(stray.index + 1)}`;
+};
+var blanked = (length) => "_".repeat(length);
+var withoutQuoted = (text) => withoutStrayBacktick(
+  text.replace(DRIVER_PROSE_QUOTE, (quoted2) => blanked(quoted2.length))
+).replaceAll(
+  new RegExp(CODE_SPAN, "g"),
+  (span, fence2) => `${fence2}${blanked(span.length - 2 * fence2.length)}${fence2}`
+).replaceAll(/(?<=(['/]))"(?=\1)/g, "_").replaceAll(/(?<=(["/]))'(?=\1)/g, "_").replaceAll(
   QUOTED_SPAN,
-  (_span, quoted2) => `"${"_".repeat(quoted2.length)}"`
-).replaceAll(/“[^“”]*”/g, (span) => `\u201C${"_".repeat(span.length - 2)}\u201D`);
+  (_span, quoted2) => `"${blanked(quoted2.length)}"`
+).replaceAll(/“[^“”]*”/g, (span) => `\u201C${blanked(span.length - 2)}\u201D`).replaceAll(
+  SINGLE_QUOTED_SPAN,
+  (span) => `${span[0]}${blanked(span.length - 2)}${span.at(-1)}`
+);
 var fixRequest = (summary) => {
   const flat = onOneLine(summary);
   const unquoted = withoutQuoted(flat);
@@ -33908,7 +33934,6 @@ var splitFix = (summary) => {
   };
 };
 var severityOf = (severity) => severity === "Critical" || severity === "Major" ? severity : "Minor";
-var CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
 var linkText = (text) => text.replaceAll(
   new RegExp(String.raw`${CODE_SPAN}|[[\\\]\x60]`, "g"),
   (part2, fence2) => fence2 === void 0 ? `\\${part2}` : part2
@@ -34077,11 +34102,16 @@ var fixTexts = ({
 ];
 var splitWords = (text) => text.toLowerCase().split(/[\s._-]+/).filter((word) => word !== "");
 var nameWords = (file2) => splitWords(path39.posix.parse(file2).name);
-var phraseWords = (file2) => {
+var singularsOf = (folder) => [
+  .../* @__PURE__ */ new Set([
+    singularize(folder),
+    ...folder.endsWith("es") ? [folder.slice(0, -1), folder.slice(0, -2)] : []
+  ])
+].filter((kind) => kind !== folder && kind !== "");
+var phrasesOf = (file2) => {
   const folder = path39.posix.basename(path39.posix.dirname(file2)).toLowerCase();
-  const kind = singularize(folder);
   const words2 = nameWords(file2);
-  return kind === folder || words2.length === 0 ? void 0 : [...words2, ...splitWords(kind)];
+  return words2.length === 0 ? [] : singularsOf(folder).map((kind) => [...words2, ...splitWords(kind)]);
 };
 var QUOTE_OR_EMPHASIS = String.raw`[\x60'"“”‘’*_]*`;
 var WORD_GAP = String.raw`${QUOTE_OR_EMPHASIS}[\s_-]${QUOTE_OR_EMPHASIS}`;
@@ -34096,11 +34126,13 @@ var usesOf = (text, words2) => [
 ].map(({ 0: { length }, index }) => ({ end: index + length, start: index }));
 var holds = (words2, run84) => ` ${words2.join(" ")} `.includes(` ${run84.join(" ")} `);
 var isNamedInWords = (finding, file2, listFiles2) => {
-  const words2 = phraseWords(file2);
-  if (words2 === void 0) return false;
-  const named = fixTexts(finding).map((text) => ({ text, uses: usesOf(text, words2) })).filter(({ uses }) => uses.length > 0);
+  const phrases2 = phrasesOf(file2);
+  const named = fixTexts(finding).map((text) => ({
+    text,
+    uses: phrases2.flatMap((words2) => usesOf(text, words2))
+  })).filter(({ uses }) => uses.length > 0);
   if (named.length === 0) return false;
-  const rivals = listFiles2().filter((other) => other !== file2).flatMap((other) => [nameWords(other), phraseWords(other) ?? []]).filter((other) => holds(other, words2));
+  const rivals = listFiles2().filter((other) => other !== file2).flatMap((other) => [nameWords(other), ...phrasesOf(other)]).filter((other) => phrases2.some((words2) => holds(other, words2)));
   return named.some(({ text, uses }) => {
     const taken = rivals.flatMap((rival) => usesOf(text, rival));
     return uses.some(
@@ -34181,9 +34213,10 @@ var isInBudget = (context, finding, {
   const before = reads.headText(file2);
   if (before === void 0) return false;
   if (file2 === MANIFEST || generated.includes(file2)) return false;
-  if (anchors.includes(file2)) return true;
-  if (reads.changed().has(file2)) return true;
-  if (isNamedInWords(finding, file2, reads.headFiles)) return true;
+  if (anchors.includes(file2) || reads.changed().has(file2)) return true;
+  if (isNamedInWords(finding, file2, reads.headFiles) && !isGeneratedPath(context, file2)) {
+    return true;
+  }
   const own2 = finding.trackedFile ?? finding.file;
   if (own2 !== "") {
     const ownText = reads.headText(own2);

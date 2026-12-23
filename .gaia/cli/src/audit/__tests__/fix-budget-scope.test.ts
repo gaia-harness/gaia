@@ -284,6 +284,18 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
         'after a bold `Fix:`',
         citing('It is stale. **Fix:** correct the fixer prompt.'),
       ],
+      [
+        'after a lone double quote in single quotes',
+        citing(
+          `The parser splits on '"' only. Fix: escape '"' in the fixer prompt.`
+        ),
+      ],
+      [
+        'after a stray backtick',
+        citing(
+          'The line is cut at `run and stops. Fix: quote `run` in the fixer prompt.'
+        ),
+      ],
     ])('is in budget when named %s', async (_where, target) => {
       await expectCommitted(target, FIXER, world());
     });
@@ -291,6 +303,9 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
     test.each([
       ['wiki/dependencies/Zod.md', 'the Zod dependency'],
       ['src/classes/parser.ts', 'the parser class'],
+      ['src/caches/user.ts', 'the user cache'],
+      ['src/aliases/path.ts', 'the path alias'],
+      ['src/statuses/order.ts', 'the order status'],
       ['tools/probe-hooks/if-gate.sh', 'the if-gate probe hook'],
     ])('%s is in budget as "%s"', async (file, words) => {
       await expectCommitted(
@@ -323,6 +338,30 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
       [
         'an earlier fix in a code span',
         'The note reads `Broken. Fix: correct the fixer prompt.` and is stale. Fix: delete it.',
+        FIXER,
+        {},
+      ],
+      [
+        'an earlier fix in single quotes',
+        "The note reads 'Broken. Fix: correct the fixer prompt.' and is stale. Fix: delete it.",
+        FIXER,
+        {},
+      ],
+      [
+        'an earlier fix in curly single quotes',
+        'The note reads ‘Broken. Fix: correct the fixer prompt.’ and is stale. Fix: delete it.',
+        FIXER,
+        {},
+      ],
+      [
+        'an earlier fix in a double-backtick span',
+        'The note reads ``Broken `x`. Fix: correct the fixer prompt.`` and is stale. Fix: delete it.',
+        FIXER,
+        {},
+      ],
+      [
+        'an earlier fix in a prose-check quote holding quotes',
+        'prose on a driver hunk (stale): "It says "x". Fix: correct the fixer prompt." Fix: delete it.',
         FIXER,
         {},
       ],
@@ -390,15 +429,29 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
       );
     });
 
-    test('a generated file stays outside', async () => {
-      const target = citing('Fix: correct the fixer prompt.');
-      const marked = newWorld({
-        generated: {[FIXER]: 'set'},
-        headFiles: {...HEAD_FILES, [FIXER]: 'Fix it.\n'},
-      });
-
-      await expectParked(target, FIXER, marked, true);
+    test('words in the failure scenario outside its `Fix:` admit nothing', async () => {
+      await expectParked(
+        finding({
+          failureScenario: 'the fixer prompt then parks the run',
+          file: PARK_STAGES,
+        }),
+        FIXER,
+        world()
+      );
     });
+
+    test.each([true, false])(
+      'a generated file stays outside, maintainer repository: %s',
+      async (isMaintainerRepo) => {
+        const target = citing('Fix: correct the fixer prompt.');
+        const marked = newWorld({
+          generated: {[FIXER]: 'set'},
+          headFiles: {...HEAD_FILES, [FIXER]: 'Fix it.\n'},
+        });
+
+        await expectParked(target, FIXER, marked, isMaintainerRepo);
+      }
+    );
 
     test('a file the fix creates stays outside', async () => {
       await expectParked(

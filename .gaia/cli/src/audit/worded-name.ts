@@ -32,16 +32,27 @@ const splitWords = (text: string): string[] =>
 const nameWords = (file: string): string[] =>
   splitWords(path.posix.parse(file).name);
 
+// The spelling alone does not say whether an `-es` plural adds `es` or `s`
+// (`aliases`, `caches`), so both singulars are read.
+const singularsOf = (folder: string): string[] =>
+  [
+    ...new Set([
+      singularize(folder),
+      ...(folder.endsWith('es') ?
+        [folder.slice(0, -1), folder.slice(0, -2)]
+      : []),
+    ]),
+  ].filter((kind) => kind !== folder && kind !== '');
+
 // `prompts/fixer.md` reads "fixer prompt". Only a plural folder says what kind
 // of file it holds: `audit/review.ts` is no "review audit".
-const phraseWords = (file: string): string[] | undefined => {
+const phrasesOf = (file: string): string[][] => {
   const folder = path.posix.basename(path.posix.dirname(file)).toLowerCase();
-  const kind = singularize(folder);
   const words = nameWords(file);
 
-  return kind === folder || words.length === 0 ?
-      undefined
-    : [...words, ...splitWords(kind)];
+  return words.length === 0 ?
+      []
+    : singularsOf(folder).map((kind) => [...words, ...splitWords(kind)]);
 };
 
 // One space, line break, hyphen or underscore, with quotes or emphasis around it:
@@ -78,20 +89,20 @@ export const isNamedInWords = (
   file: string,
   listFiles: () => readonly string[]
 ): boolean => {
-  const words = phraseWords(file);
-
-  if (words === undefined) return false;
-
+  const phrases = phrasesOf(file);
   const named = fixTexts(finding)
-    .map((text) => ({text, uses: usesOf(text, words)}))
+    .map((text) => ({
+      text,
+      uses: phrases.flatMap((words) => usesOf(text, words)),
+    }))
     .filter(({uses}) => uses.length > 0);
 
   if (named.length === 0) return false;
 
   const rivals = listFiles()
     .filter((other) => other !== file)
-    .flatMap((other) => [nameWords(other), phraseWords(other) ?? []])
-    .filter((other) => holds(other, words));
+    .flatMap((other) => [nameWords(other), ...phrasesOf(other)])
+    .filter((other) => phrases.some((words) => holds(other, words)));
 
   return named.some(({text, uses}) => {
     const taken = rivals.flatMap((rival) => usesOf(text, rival));

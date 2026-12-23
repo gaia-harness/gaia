@@ -8,7 +8,7 @@ import {FixAbandoned} from './fix-abandoned.js';
 import {findingClass} from './fix-commit.js';
 import {isCompanion, MANIFEST} from './fix-companions.js';
 import {isFollowThrough} from './fix-follow-through.js';
-import {isRebuiltBy} from './fix-generated.js';
+import {isGeneratedPath, isRebuiltBy} from './fix-generated.js';
 import {listHead, readHead} from './fix-head.js';
 import {heldRenames} from './fix-renames.js';
 import type {Rename} from './fix-renames.js';
@@ -175,11 +175,16 @@ const isInBudget = (
 
   if (file === MANIFEST || generated.includes(file)) return false;
 
-  if (anchors.includes(file)) return true;
+  if (anchors.includes(file) || reads.changed().has(file)) return true;
 
-  if (reads.changed().has(file)) return true;
-
-  if (isNamedInWords(finding, file, reads.headFiles)) return true;
+  // `generated` is empty outside the maintainer repository, and a worded name
+  // admits no generated file in any.
+  if (
+    isNamedInWords(finding, file, reads.headFiles) &&
+    !isGeneratedPath(context, file)
+  ) {
+    return true;
+  }
 
   const own = finding.trackedFile ?? finding.file;
 

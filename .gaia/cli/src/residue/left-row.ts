@@ -140,16 +140,52 @@ const FIX_OPENING = /(?:^|(?<=[!"'.?\])`…”’][*_]{0,3})\s)[*_]*Fix:[*_]*\s+
 const onOneLine = (summary: string): string =>
   summary.replaceAll(/\s+/g, ' ').trim();
 
-// `text` at the same length, with what its code spans and double quotes hold
-// blanked out.
+// A code span: a run of backticks, closed by the next run of the same length.
+const CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
+
+// Single-quoted text, straight or curly. A mark after a letter or digit opens
+// none, and one before a letter or digit is an apostrophe, which closes none.
+const SINGLE_QUOTED_SPAN =
+  /(?<![\p{L}\p{N}])'(?!\s)(?:[^']|'(?=[\p{L}\p{N}]))+?(?<!\s)'(?![\p{L}\p{N}])|‘(?:[^‘’]|’(?=[\p{L}\p{N}]))*’(?![\p{L}\p{N}])/gu;
+
+// An odd count of single backticks leaves one unpaired, and it would pair across
+// a `Fix:` with the fix's own code span, so it is taken out of the pairing.
+const withoutStrayBacktick = (text: string): string => {
+  if ((text.match(/(?<!`)`(?!`)/g)?.length ?? 0) % 2 === 0) return text;
+
+  const stray = [...text.matchAll(new RegExp(CODE_SPAN, 'g'))].find(
+    ([span, fence]) => fence === '`' && FIX_OPENING.test(span.slice(1, -1))
+  );
+
+  return stray === undefined ? text : (
+      `${text.slice(0, stray.index)}_${text.slice(stray.index + 1)}`
+    );
+};
+
+const blanked = (length: number): string => '_'.repeat(length);
+
+// `text` at the same length, with what its code spans and quotes hold blanked
+// out. A double or single quote alone between a pair of marks opens no span.
 const withoutQuoted = (text: string): string =>
-  text
-    .replaceAll(/`[^`]*`/g, (code) => `\`${'_'.repeat(code.length - 2)}\``)
+  withoutStrayBacktick(
+    text.replace(DRIVER_PROSE_QUOTE, (quoted) => blanked(quoted.length))
+  )
+    .replaceAll(
+      new RegExp(CODE_SPAN, 'g'),
+      (span, fence: string) =>
+        `${fence}${blanked(span.length - 2 * fence.length)}${fence}`
+    )
+    .replaceAll(/(?<=(['/]))"(?=\1)/g, '_')
+    .replaceAll(/(?<=(["/]))'(?=\1)/g, '_')
     .replaceAll(
       QUOTED_SPAN,
-      (_span, quoted: string) => `"${'_'.repeat(quoted.length)}"`
+      (_span, quoted: string) => `"${blanked(quoted.length)}"`
     )
-    .replaceAll(/“[^“”]*”/g, (span) => `“${'_'.repeat(span.length - 2)}”`);
+    .replaceAll(/“[^“”]*”/g, (span) => `“${blanked(span.length - 2)}”`)
+    .replaceAll(
+      SINGLE_QUOTED_SPAN,
+      (span) => `${span[0]}${blanked(span.length - 2)}${span.at(-1)}`
+    );
 
 /**
  * Everything `summary` asks to change: the text after the first `Fix:` that
@@ -188,9 +224,6 @@ const splitFix = (
 /** `severity` as a row shows it: anything but Critical or Major reads as Minor. */
 export const severityOf = (severity: string | undefined): Severity =>
   severity === 'Critical' || severity === 'Major' ? severity : 'Minor';
-
-// A code span: a run of backticks, closed by the next run of the same length.
-const CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
 
 // Every title is written this way, linked or not, so a plain one that opens
 // with a bracket does not read as a link. Link text ends at the first unescaped
