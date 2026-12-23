@@ -455,6 +455,422 @@ make_reference_repo() {
   printf 'unrelated\n' >"$REFERENCE_REPO/other.md"
 }
 
+# add_skill <name>: a .claude/skills/<name>/SKILL.md that names no other file.
+add_skill() {
+  mkdir -p "$REFERENCE_REPO/.claude/skills/$1"
+  printf 'the %s skill\n' "$1" >"$REFERENCE_REPO/.claude/skills/$1/SKILL.md"
+}
+
+# write_manifest <tree> <path>...: a manifest listing the paths. Built under
+# another name and copied in, as copy_fixture does and for the same reason.
+write_manifest() {
+  local tree="$1"
+  shift
+  mkdir -p "$tree/.gaia"
+  jq -n '{files: ($ARGS.positional | map({key: ., value: {class: "owned"}}) | from_entries)}' --args "$@" >"$BATS_TEST_TMPDIR/manifest-listing.json"
+  cp "$BATS_TEST_TMPDIR/manifest-listing.json" "$tree/.gaia/manifest.json"
+}
+
+# run_references <path> [flag]...: over every file of the reference repository.
+run_references() {
+  git -C "$REFERENCE_REPO" add -A
+  run helper references --tree "$REFERENCE_REPO" --path "$@"
+}
+
+@test "references: a path only the project's manifest names is UNREFERENCED" {
+  make_reference_repo
+  write_manifest "$REFERENCE_REPO" docs/old-tool.md
+  run_references docs/old-tool.md
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+}
+
+@test "references: a path only a migration note names is UNREFERENCED" {
+  make_reference_repo
+  mkdir -p "$REFERENCE_REPO/.gaia/migrations"
+  printf 'Move docs/old-tool.md by hand.\n' >"$REFERENCE_REPO/.gaia/migrations/2.0.0.md"
+  run_references docs/old-tool.md
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+}
+
+@test "references: a mention of another skill's SKILL.md is no reference to a removed one" {
+  make_reference_repo
+  add_skill naming-conventions
+  add_skill react-code
+  printf 'Read .claude/skills/react-code/SKILL.md, a SKILL.md file.\n' >"$REFERENCE_REPO/readme.md"
+  run_references .claude/skills/naming-conventions/SKILL.md
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+}
+
+@test "references: a removed SKILL.md is REFERENCED by its folder and name or by its full path" {
+  local mention
+  make_reference_repo
+  add_skill naming-conventions
+  add_skill react-code
+  for mention in naming-conventions/SKILL.md .claude/skills/naming-conventions/SKILL.md; do
+    start_case "$mention"
+    printf 'Read `%s` first.\n' "$mention" >"$REFERENCE_REPO/readme.md"
+    run_references .claude/skills/naming-conventions/SKILL.md
+    [ "$status" -eq 0 ]
+    [ "$output" = "REFERENCED readme.md" ]
+  done
+}
+
+@test "references: a longer file name ending in the removed one is no reference to it" {
+  make_reference_repo
+  printf 'see very-old-tool.md\n' >"$REFERENCE_REPO/readme.md"
+  run_references docs/old-tool.md
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+}
+
+@test "references: an unedited file the same update removes is no reference, and a file it keeps is one" {
+  make_reference_repo
+  printf 'see docs/old-tool.md\n' >"$REFERENCE_REPO/docs/also-removed.md"
+  write_manifest "$BASELINE" docs/old-tool.md docs/also-removed.md readme.md
+  write_manifest "$LATEST" readme.md
+  release_copy "$BASELINE" docs/also-removed.md 'see docs/old-tool.md'
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+  printf 'see docs/old-tool.md\n' >"$REFERENCE_REPO/readme.md"
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "REFERENCED readme.md" ]
+}
+
+@test "references: a removed file the user edited still counts for another removed file" {
+  make_reference_repo
+  write_manifest "$BASELINE" docs/old-tool.md docs/guide.md
+  write_manifest "$LATEST" readme.md
+  printf 'see docs/old-tool.md\n' >"$REFERENCE_REPO/docs/guide.md"
+  mkdir -p "$BASELINE/docs"
+  cp "$REFERENCE_REPO/docs/guide.md" "$BASELINE/docs/guide.md"
+  printf 'my own line\n' >>"$REFERENCE_REPO/docs/guide.md"
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$status" -eq 0 ]
+  [ "$output" = "REFERENCED docs/guide.md" ]
+}
+
+@test "references: an agent is REFERENCED by its bare name and a command by its slash name" {
+  local removed mention expected
+  make_reference_repo
+  mkdir -p "$REFERENCE_REPO/.claude/agents" "$REFERENCE_REPO/.claude/commands"
+  while IFS='|' read -r removed mention expected; do
+    start_case "$removed: $mention"
+    printf '%s\n' "$mention" >"$REFERENCE_REPO/readme.md"
+    run_references "$removed"
+    [ "$output" = "$expected" ]
+  done <<'CASES'
+.claude/agents/test-writer.md|Agent(subagent_type: "test-writer")|REFERENCED readme.md
+.claude/agents/test-writer.md|ask @agent-test-writer|REFERENCED readme.md
+.claude/agents/test-writer.md|the security-test-writer and test-writers|UNREFERENCED
+.claude/commands/ship-it.md|then run /ship-it.|REFERENCED readme.md
+.claude/commands/ship-it.md|`/ship-it`|REFERENCED readme.md
+.claude/commands/ship-it.md|we ship-it in docs/ship-it and /ship-items|UNREFERENCED
+CASES
+
+  add_skill ship-it
+  start_case 'a skill of the same name answers to the slash name'
+  printf 'then run /ship-it.\n' >"$REFERENCE_REPO/readme.md"
+  run_references .claude/commands/ship-it.md
+  [ "$output" = "UNREFERENCED" ]
+  printf 'see .claude/commands/ship-it.md\n' >"$REFERENCE_REPO/readme.md"
+  run_references .claude/commands/ship-it.md
+  [ "$output" = "REFERENCED readme.md" ]
+
+  start_case 'the update removes the skill too'
+  printf 'then run /ship-it.\n' >"$REFERENCE_REPO/readme.md"
+  write_manifest "$BASELINE" .claude/commands/ship-it.md .claude/skills/ship-it/SKILL.md
+  write_manifest "$LATEST" readme.md
+  run_references .claude/commands/ship-it.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "REFERENCED readme.md" ]
+
+  start_case 'the latest release keeps the skill'
+  write_manifest "$LATEST" .claude/skills/ship-it/SKILL.md
+  run_references .claude/commands/ship-it.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "UNREFERENCED" ]
+
+  start_case "the skill is the project's own"
+  write_manifest "$BASELINE" .claude/commands/ship-it.md
+  write_manifest "$LATEST" readme.md
+  run_references .claude/commands/ship-it.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "UNREFERENCED" ]
+
+  rm -r "$REFERENCE_REPO/.claude/skills/ship-it"
+  start_case 'the latest release adds the skill'
+  write_manifest "$LATEST" .claude/skills/ship-it/SKILL.md
+  run_references .claude/commands/ship-it.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "UNREFERENCED" ]
+
+  start_case 'the user deleted the skill both releases ship'
+  write_manifest "$BASELINE" .claude/commands/ship-it.md .claude/skills/ship-it/SKILL.md
+  run_references .claude/commands/ship-it.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "REFERENCED readme.md" ]
+}
+
+# add_package <name> <path> [web]: a registered package's descriptor.
+add_package() {
+  mkdir -p "$REFERENCE_REPO/$2/.claude"
+  jq --arg name "$1" --arg stack "${3:-}" '.name = $name | if $stack == "" then del(.stack) else .stack = $stack end' "$REPO_ROOT/apps/web/gaia.package.json" >"$REFERENCE_REPO/$2/gaia.package.json"
+}
+
+# release_copy <release dir> <path> <text>
+release_copy() {
+  mkdir -p "$(dirname "$1/$2")"
+  printf '%s\n' "$3" >"$1/$2"
+}
+
+@test "references: an old copy the user never edited is no reference once the latest copy drops the mention" {
+  make_reference_repo
+  write_manifest "$BASELINE" docs/old-tool.md
+  write_manifest "$LATEST" readme.md
+  printf 'see docs/old-tool.md\n' >"$REFERENCE_REPO/readme.md"
+  release_copy "$BASELINE" readme.md 'see docs/old-tool.md'
+  release_copy "$LATEST" readme.md 'see docs/new-tool.md'
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+
+  start_case 'the latest copy still has the mention'
+  release_copy "$LATEST" readme.md 'see docs/old-tool.md, now shorter'
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "REFERENCED readme.md" ]
+
+  start_case 'the user edited the copy'
+  release_copy "$LATEST" readme.md 'see docs/new-tool.md'
+  printf 'my own line\n' >>"$REFERENCE_REPO/readme.md"
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "REFERENCED readme.md" ]
+}
+
+@test "references: a package's generated settings are no reference, and the root, overlay and hand-written settings are" {
+  local settings
+  make_reference_repo
+  mkdir -p "$REFERENCE_REPO/.gaia" "$REFERENCE_REPO/.claude"
+  printf '[{"name": "root", "path": "."}, {"name": "web", "path": "apps/web"}, {"name": "tool", "path": "libs/tool"}]\n' >"$REFERENCE_REPO/.gaia/packages.json"
+  add_package root .
+  add_package web apps/web web
+  add_package tool libs/tool
+  printf 'docs/old-tool.md\n' >"$REFERENCE_REPO/apps/web/.claude/settings.json"
+  run_references docs/old-tool.md
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+  for settings in .claude/settings.json apps/web/.claude/settings.overlay.json libs/tool/.claude/settings.json; do
+    start_case "$settings"
+    printf 'docs/old-tool.md\n' >"$REFERENCE_REPO/$settings"
+    run_references docs/old-tool.md
+    [ "$output" = "REFERENCED $settings" ]
+    rm "$REFERENCE_REPO/$settings"
+  done
+}
+
+@test "references: a name a file new in the latest release shares does not identify the removed one" {
+  make_reference_repo
+  write_manifest "$BASELINE" docs/old-tool.md
+  write_manifest "$LATEST" guides/old-tool.md
+  printf 'see guides/old-tool.md\n' >"$REFERENCE_REPO/readme.md"
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+}
+
+@test "references: another file's path ending in the whole removed path is no reference to it" {
+  local mention
+  make_reference_repo
+  mkdir -p "$REFERENCE_REPO"/{.claude,apps/web/.claude}/rules
+  printf 'x\n' | tee "$REFERENCE_REPO"/{.claude,apps/web/.claude}/rules/foo.md
+  for mention in 'see apps/web/.claude/rules/foo.md' '_apps/web/.claude/rules/foo.md_' 'see ../web/.claude/rules/foo.md' \
+    'https://github.com/o/p/blob/main/apps/web/.claude/rules/foo.md'; do
+    start_case "$mention"
+    printf '%s\n' "$mention" >"$REFERENCE_REPO/readme.md"
+    run_references .claude/rules/foo.md
+    [ "$status" -eq 0 ]
+    [ "$output" = "UNREFERENCED" ]
+  done
+  for mention in 'see .claude/rules/foo.md' 'see ./.claude/rules/foo.md' 'see $ROOT/.claude/rules/foo.md' \
+    'https://github.com/o/p/blob/main/.claude/rules/foo.md' 'cat /workspaces/web/.claude/rules/foo.md' \
+    'see apps/web/.claude/rules/foo.md and .claude/rules/foo.md'; do
+    start_case "$mention"
+    printf '%s\n' "$mention" >"$REFERENCE_REPO/readme.md"
+    run_references .claude/rules/foo.md
+    [ "$output" = "REFERENCED readme.md" ]
+  done
+
+  start_case 'a quote in the name of the file that holds the mention'
+  mv "$REFERENCE_REPO/readme.md" "$REFERENCE_REPO/a\"b.md"
+  run_references .claude/rules/foo.md
+  [ "$output" = 'REFERENCED a"b.md' ]
+
+  start_case 'a mention after a NUL byte and a byte that is not UTF-8'
+  rm "$REFERENCE_REPO/a\"b.md"
+  printf '\351\n x\0 see .claude/rules/foo.md\n' >"$REFERENCE_REPO/data.bin"
+  LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 run_references .claude/rules/foo.md
+  [ "$output" = 'REFERENCED data.bin' ]
+}
+
+@test "references: a skill is REFERENCED by its bare name, and a longer name is not it" {
+  local mention expected
+  make_reference_repo
+  add_skill naming-conventions
+  while IFS='|' read -r mention expected; do
+    start_case "$mention"
+    printf '%s\n' "$mention" >"$REFERENCE_REPO/readme.md"
+    run_references .claude/skills/naming-conventions/SKILL.md
+    [ "$status" -eq 0 ]
+    [ "$output" = "$expected" ]
+  done <<'CASES'
+See the naming-conventions skill.|REFERENCED readme.md
+skills: [naming-conventions]|REFERENCED readme.md
+my-naming-conventions and naming-conventions-extra|UNREFERENCED
+CASES
+}
+
+@test "references: a shared file name used through its folder is REFERENCED" {
+  local removed mention
+  make_reference_repo
+  mkdir -p "$REFERENCE_REPO/app/error-stack" "$REFERENCE_REPO/app/other" "$REFERENCE_REPO/actions/cache" "$REFERENCE_REPO/actions/other"
+  printf 'x\n' | tee "$REFERENCE_REPO"/app/{error-stack,other}/index.tsx "$REFERENCE_REPO"/actions/{cache,other}/action.yml
+  add_skill naming-conventions
+  add_skill react-code
+  while IFS='|' read -r removed mention; do
+    start_case "$mention"
+    printf '%s\n' "$mention" >"$REFERENCE_REPO/readme.md"
+    run_references "$removed"
+    [ "$output" = "REFERENCED readme.md" ]
+  done <<'CASES'
+app/error-stack/index.tsx|import {ErrorStack} from '~/error-stack';
+actions/cache/action.yml|uses: ./actions/cache
+.claude/skills/naming-conventions/SKILL.md|Run /naming-conventions first.
+.claude/skills/naming-conventions/SKILL.md|see `.claude/skills/naming-conventions/`
+.claude/skills/naming-conventions/SKILL.md|see .claude/skills/naming-conventions/
+.claude/skills/naming-conventions/SKILL.md|see .claude/skills/naming-conventions/.
+CASES
+  start_case 'nobody imports a test by its folder'
+  mkdir -p "$REFERENCE_REPO"/app/{error-stack,other}/tests
+  printf 'x\n' | tee "$REFERENCE_REPO"/app/{error-stack,other}/tests/index.{test.ts,stories.tsx}
+  printf 'exclude: **/tests\n' >"$REFERENCE_REPO/readme.md"
+  for removed in index.test.ts index.stories.tsx; do
+    run_references "app/error-stack/tests/$removed"
+    [ "$output" = "UNREFERENCED" ]
+  done
+
+  start_case 'another file in the folder'
+  printf 'see app/error-stack/notes.md and app/error-stack-list\n' >"$REFERENCE_REPO/readme.md"
+  run_references app/error-stack/index.tsx
+  [ "$output" = "UNREFERENCED" ]
+}
+
+@test "references: a shared file name is REFERENCED by a relative mention from its own folders, and not from elsewhere" {
+  local mention_file mention expected
+  make_reference_repo
+  mkdir -p "$REFERENCE_REPO"/skills/{first,second}/references
+  printf 'x\n' | tee "$REFERENCE_REPO"/skills/{first,second}/references/publish.md
+  while IFS='|' read -r mention_file mention expected; do
+    start_case "$mention_file: $mention"
+    printf '%s\n' "$mention" >"$REFERENCE_REPO/$mention_file"
+    run_references skills/first/references/publish.md
+    [ "$output" = "$expected" ]
+    rm "$REFERENCE_REPO/$mention_file"
+  done <<'CASES'
+skills/first/references/apply.md|see publish.md|REFERENCED skills/first/references/apply.md
+skills/first/SKILL.md|see references/publish.md|REFERENCED skills/first/SKILL.md
+skills/first/SKILL.md|see ./references/publish.md|REFERENCED skills/first/SKILL.md
+skills/first/SKILL.md|see $SKILL/references/publish.md|REFERENCED skills/first/SKILL.md
+skills/first/SKILL.md|see ${SKILL}/references/publish.md|REFERENCED skills/first/SKILL.md
+skills/first/SKILL.md|see %s/references/publish.md|REFERENCED skills/first/SKILL.md
+skills/first/SKILL.md|/references/publish.md|REFERENCED skills/first/SKILL.md
+skills/first/SKILL.md|see skills/second/references/publish.md|UNREFERENCED
+skills/first/references/apply.md|see ../../second/references/publish.md|UNREFERENCED
+skills/second/SKILL.md|see references/publish.md|UNREFERENCED
+readme.md|see publish.md|UNREFERENCED
+CASES
+}
+
+@test "references: a wikilink, an extensionless import or a .js import is a reference, and a longer name is not" {
+  local removed mention_file mention expected
+  make_reference_repo
+  mkdir -p "$REFERENCE_REPO/wiki/concepts" "$REFERENCE_REPO/apps/web/app/utils/time/zone"
+  while IFS='|' read -r removed mention_file mention expected; do
+    start_case "$removed: $mention"
+    # `^` stands for the table's own separator.
+    printf '%s\n' "${mention//^/|}" >"$REFERENCE_REPO/$mention_file"
+    run_references "$removed"
+    [ "$output" = "$expected" ]
+    rm "$REFERENCE_REPO/$mention_file"
+  done <<'CASES'
+wiki/concepts/Old Page.md|readme.md|see [[Old Page]]|REFERENCED readme.md
+wiki/concepts/Old Page.md|readme.md|see [[Old Page#Heading]]|REFERENCED readme.md
+wiki/concepts/Old Page.md|readme.md|see [[Old Page^the page]]|REFERENCED readme.md
+wiki/concepts/Old Page.md|readme.md|see [[concepts/Old Page]]|REFERENCED readme.md
+wiki/concepts/Old Page.md|readme.md|see [[wiki/concepts/Old Page^the page]]|REFERENCED readme.md
+wiki/concepts/Old Page.md|readme.md|see [the page](wiki/concepts/Old%20Page.md)|REFERENCED readme.md
+wiki/concepts/Old Page.md|readme.md|see [[Old Page Two]], [[concepts/My Old Page]] and Old Page|UNREFERENCED
+apps/web/app/utils/date.ts|readme.md|import {day} from '~/utils/date';|REFERENCED readme.md
+apps/web/app/utils/date.ts|apps/web/app/utils/format.ts|import {day} from './date';|REFERENCED apps/web/app/utils/format.ts
+apps/web/app/date.ts|readme.md|import {day} from '~/date';|REFERENCED readme.md
+apps/web/app/utils/date.ts|apps/web/app/root.tsx|import {day} from './utils/date.js';|REFERENCED apps/web/app/root.tsx
+apps/web/app/utils/date.ts|apps/web/app/utils/format.ts|import {day} from './date.js';|REFERENCED apps/web/app/utils/format.ts
+apps/web/app/utils/date.ts|readme.md|the date, utils/date-fns, utils/date.css and utils/date.json|UNREFERENCED
+apps/web/app/utils/date.ts|apps/web/app/utils/time/clock.ts|import {day} from '../date';|REFERENCED apps/web/app/utils/time/clock.ts
+apps/web/app/utils/date.ts|apps/web/app/utils/time/clock.ts|import {day} from '.././date';|REFERENCED apps/web/app/utils/time/clock.ts
+apps/web/app/utils/date.ts|apps/web/app/utils/time/zone/utc.ts|import {day} from '../../date.js';|REFERENCED apps/web/app/utils/time/zone/utc.ts
+apps/web/app/utils/date.ts|apps/web/app/utils/time/clock.ts|import {day} from './date';|UNREFERENCED
+apps/web/app/utils/date.ts|apps/web/app/utils/format.ts|import {day} from '../date';|UNREFERENCED
+apps/web/app/utils/date.ts|readme.md|import {day} from '~/utils/date/format';|UNREFERENCED
+apps/web/app/utils/date.ts|readme.md|import {day} from './date';|UNREFERENCED
+CASES
+}
+
+@test "references: a longer file name that starts with the removed one is no reference to it, and a sentence end is" {
+  make_reference_repo
+  printf 'see old-tool.mdx and old-tool.md-draft\n' >"$REFERENCE_REPO/readme.md"
+  run_references docs/old-tool.md
+  [ "$output" = "UNREFERENCED" ]
+  local mention
+  for mention in 'Read old-tool.md.' '_See docs/old-tool.md_' '_old-tool.md_ first' 'まずold-tool.mdを読む'; do
+    start_case "$mention"
+    printf '%s\n' "$mention" >"$REFERENCE_REPO/readme.md"
+    LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 run_references docs/old-tool.md
+    [ "$output" = "REFERENCED readme.md" ]
+  done
+}
+
+@test "references: an old copy the update leaves alone, in an established design system, still counts" {
+  local baseline_rule=apps/web/.claude/rules/design-baseline.md
+  make_reference_repo
+  write_manifest "$BASELINE" docs/old-tool.md
+  write_manifest "$LATEST" readme.md
+  mkdir -p "$REFERENCE_REPO/wiki/concepts"
+  release_copy "$REFERENCE_REPO" "$baseline_rule" 'see docs/old-tool.md'
+  release_copy "$BASELINE" "$baseline_rule" 'see docs/old-tool.md'
+  release_copy "$LATEST" "$baseline_rule" 'no mention'
+  printf -- '---\nestablished: false\n---\n' >"$REFERENCE_REPO/wiki/concepts/Design System.md"
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "UNREFERENCED" ]
+  printf -- '---\nestablished: true\n---\n' >"$REFERENCE_REPO/wiki/concepts/Design System.md"
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$LATEST"
+  [ "$output" = "REFERENCED $baseline_rule" ]
+}
+
+@test "references: a path only the update's decision log names is UNREFERENCED" {
+  make_reference_repo
+  mkdir -p "$REFERENCE_REPO/.gaia"
+  jq -n '{decisions: [{path: "docs/old-tool.md", decision: "deferred"}]}' >"$REFERENCE_REPO/.gaia/update-decisions.json"
+  run_references docs/old-tool.md
+  [ "$status" -eq 0 ]
+  [ "$output" = "UNREFERENCED" ]
+}
+
+@test "references: an unreadable release manifest exits 1, and one release directory without the other exits 2" {
+  make_reference_repo
+  run_references docs/old-tool.md --baseline-dir "$BASELINE" --latest-dir "$WORK/no-such-release"
+  [ "$status" -eq 1 ]
+  run_references docs/old-tool.md --baseline-dir "$BASELINE"
+  [ "$status" -eq 2 ]
+}
+
 @test "references reports REFERENCED or UNREFERENCED and fails outside git" {
   report_case 'references prints REFERENCED and the first tracked file naming the path'
   make_reference_repo

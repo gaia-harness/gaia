@@ -2,7 +2,7 @@
  * `gaia wiki page-index [--json]` handler.
  *
  * Walks `wiki/<domain>/*.md`, parses frontmatter, and counts inbound /
- * outbound `[[wikilinks]]`. Replaces the prose Step 1 page-index walk in
+ * outbound `[[wikilinks]]`. Replaces the prose page-index walk in
  * `.claude/skills/gaia/references/wiki/consolidate.md`.
  *
  * Per-domain `_index.md` and `_archived/` are skipped; `meta/` and

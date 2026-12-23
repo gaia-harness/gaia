@@ -1,211 +1,129 @@
-# wiki-consolidate playbook
+# Wiki consolidate
 
-Dispatched by the `/gaia-wiki` router (`references/wiki.md` → "Consolidate"). Detection runs in a Sonnet subagent; apply/state/report run in the parent.
+Find pages that repeat, replace or contradict each other, and merge or retire them on a yes. A subagent does `## Detect`; the main conversation does `## Apply`.
 
-Contents: Playbook; Step 1, Build the page index; Step 2, Detection passes; Step 3, Render the report (subagent-final step); Step 4, Action prompts (parent-side, interactive); Step 5, Advance consolidate state; Step 6, Report; Notes.
+Contents: Detect; Apply.
 
-## Playbook
+A page is **newer** when its `promoted_at` is later, or, when either page has none, its first commit is: `git log --diff-filter=A --format=%cI -- <path> | tail -1`. Most pages have no `promoted_at` or `pr_number`; that is normal.
 
-This workflow complements but does not replace the sync stage (commit-driven updates) or the lint stage (broken-thing detection and repair). It detects **redundancy and contradiction** across the wiki and proposes merges so the wiki stays an accurate "today's state of the app" snapshot.
+## Detect
 
-**Follow `.claude/rules/wiki-style.md` when writing prose during apply actions.** The `## Historical context (from <older-title>)` archival heading defined in Step 4 is a deliberate exception, it labels content lifted from a superseded page so it remains discoverable.
-
-Older pages may carry `pr_number: <N>` and `promoted_at: <ISO>` frontmatter, legacy provenance from a promotion step that no longer exists. Treat it as optional: a page without the fields is not an anomaly. Wherever this procedure says one page is **newer**, it means the page with the later `promoted_at`, or the later first-commit date (`git log --diff-filter=A --format=%cI -- <path> | tail -1`) when either page lacks it.
-
-## Step 1, Build the page index
-
-Run `.gaia/cli/gaia wiki page-index --json` and use the returned shape. Ignore entries whose `domain` is `meta` or `entities`: the CLI emits them.
-
-Each entry in `pages[]` provides `path`, `domain`, `title`, `type`, `status`, `tags`, `inbound_links`, and `outbound_links`. Augment with the consolidation-only fields the CLI does not surface, read each page's frontmatter for:
-
-- `slug`, last path component of `path` without `.md`
-- `pr_number`, number, list of numbers, or null
-- `promoted_at`, ISO or null
-- `consolidation_ack`, list of slugs the user previously confirmed should coexist, or `self` for a subject-orphan kept or confirmed relevant (skip-flags written by prior runs)
-
-Treat a missing `status` as `active`. Pages with `status: superseded` or `status: archived` are excluded as the **newer** side of a comparison but remain visible as the **older** side (used to suppress already-handled findings).
-
-## Step 2, Detection passes
-
-Run all four passes; collect findings before prompting any actions.
+Run `.gaia/cli/gaia wiki page-index --json`, and leave out the domains `meta` and `entities`. Read `pr_number`, `promoted_at` and `consolidation_ack` from each page's frontmatter. A page without a `status` is `active`. One that is `superseded` or `archived` is never the newer side of a pair.
 
 ### 2a. Same-subject pages (supersession)
 
-For each pair of pages in the same `domain`, compare:
-
-- **Title match**: case-insensitive equality OR Jaccard similarity ≥ 0.7 over title tokens (split on whitespace + punctuation, lowercase, drop tokens shorter than 3 chars).
-- **Provenance gap**: both pages have non-null `pr_number`, the values differ, and `promoted_at` of one is at least 30 days newer than the other.
-
-When both conditions hold, flag a **supersession candidate**: newer page is the canonical, older is the supersession candidate.
+Two pages in one domain whose titles are equal or nearly so (a Jaccard similarity of 0.7 or more over lower-case title words of three letters and up), whose `pr_number` values are set and differ, and whose `promoted_at` dates are 30 days or more apart. The newer page is the canonical one.
 
 ### 2b. Reversed decisions
 
-Scope: `wiki/decisions/` only.
-
-For each pair of decision pages where one is newer than the other (as defined above), scan the newer page's body for negation patterns referencing the older page's title:
-
-- `"no longer use"`, `"replaces"`, `"supersedes"`, `"deprecated in favor of"`, `"reversed"`, `"obsoletes"` (case-insensitive)
-
-If a match references the older page's title (substring, case-insensitive), flag the older page for **retirement**.
+In `wiki/decisions/`: a newer page that names an older page's title together with "no longer use", "replaces", "supersedes", "deprecated in favor of", "reversed" or "obsoletes", all in any letter case. The newer page is the canonical one.
 
 ### 2c. Near-collision slugs
 
-Run `.gaia/cli/gaia wiki near-collisions --max-distance 2` and surface its output. The CLI emits per-domain pairs that are within Levenshtein distance 2 as tabular text. Flag each as a **near-collision** candidate. The newer page (as defined above, ties broken by file mtime) is the canonical.
-
-Distance 2 is the right floor: distance 3 produces excessive false positives in dense domains with short slugs (e.g. `Ky` matches every dependency, `State` collides with `Styles`).
+Every pair that `.gaia/cli/gaia wiki near-collisions --max-distance 2` prints. The newer page is the canonical one, the later file date on a tie.
 
 ### 2d. Subject-orphaned pages
 
-Run `.gaia/cli/gaia wiki orphans` to enumerate pages with zero inbound wikilinks. For each candidate, refine: keep only pages where the body title also has zero case-insensitive substring matches in `wiki/concepts/` and `wiki/modules/`, AND the page has not been touched in 90+ days (`git log -1 --format=%aI -- <path>`). Flag the survivors as **subject-orphaned**.
+Every page that `.gaia/cli/gaia wiki orphans` prints, whose title appears nowhere in `wiki/concepts/` and `wiki/modules/` in any letter case, and whose last commit is 90 days old or more.
 
-### 2e. Suppress acknowledged findings
+### Drop what the user already answered
 
-For every candidate, check the canonical page's `consolidation_ack` frontmatter array. If it contains the comparison page's slug, drop the finding, the user already said keep both. Drop a subject-orphan finding when the page's own `consolidation_ack` contains `self`, the value `Confirm relevant` and `Keep both` write for one.
+Drop a pair when the canonical page's `consolidation_ack` holds the other page's slug, and an orphan when its own holds `self`.
 
-## Step 3, Render the report (subagent-final step)
+### Report
 
-This is the last step the detection subagent runs. After writing the report file and emitting the findings JSON per the router's contract, the subagent STOPS, it does NOT proceed to Steps 4–6.
-
-`wiki/meta/` is release-excluded, so a freshly scaffolded adopter clone has no such directory yet; create it before the report write:
-
-```bash
-mkdir -p wiki/meta/
-```
-
-Write to `wiki/meta/consolidate-report.md`, overwriting the previous run's report: it is a point-in-time snapshot, and the commit history holds earlier runs. `<YYYY-MM-DD>` below is `date +%F` (shell), derive it deterministically, never guess the current date. It fills the frontmatter `created`/`updated` and the H1.
-
-Frontmatter:
-
-```yaml
----
-type: meta
-title: Consolidate Report, <YYYY-MM-DD>
-status: active
-created: <YYYY-MM-DD>
-updated: <YYYY-MM-DD>
-tags: [meta, consolidate]
----
-```
-
-Body sections (omit any section with zero findings, do not emit empty H2s):
+Write `wiki/meta/consolidate-report.md`, over the old one (`mkdir -p wiki/meta/` first), with today's date from `date +%F`:
 
 ```markdown
-# Consolidate Report, <YYYY-MM-DD>
+---
+type: meta
+title: Consolidate Report, <date>
+status: active
+created: <date>
+updated: <date>
+tags: [meta, consolidate]
+---
 
-Run summary: <total> findings across <domain count> domains.
+# Consolidate Report, <date>
 
-## Supersession candidates (<count>)
+Run summary: <n> findings across <n> domains.
 
-### <domain>: <newer-title> supersedes <older-title>
+## Supersession candidates (<n>)
 
-- **Newer:** [[<newer-title>]] (`<newer-path>`), promoted in PR #<pr_number_new> on `<date>`
-- **Older:** [[<older-title>]] (`<older-path>`), promoted in PR #<pr_number_old> on `<date>`
-- **Action:** merge older into newer; mark older `status: superseded`; retire older to `wiki/_archived/<older-slug>.md`.
+### <domain>: <newer title> supersedes <older title>
 
-## Reversed decisions (<count>)
-
-### <newer-title> reverses <older-title>
-
-- **Newer:** [[<newer-title>]], promoted in PR #<pr_number_new> on `<date>`, or first committed on `<date>` when it has no `pr_number`
-- **Older:** [[<older-title>]], promoted in PR #<pr_number_old> on `<date>`, or first committed on `<date>` when it has no `pr_number`
-- **Negation phrase:** "<phrase>"
-- **Action:** retire older to `wiki/_archived/<older-slug>.md`.
-
-## Near-collision slugs (<count>)
-
-### <domain>: <slug-a> vs <slug-b>
-
-- **Page A:** [[<title-a>]] (`<path-a>`)
-- **Page B:** [[<title-b>]] (`<path-b>`)
-- **Distance:** <int>
-- **Action:** rename one or merge.
-
-## Subject-orphaned pages (<count>)
-
-### [[<title>]]
-
-- **Path:** `<path>`
-- **No references** in `wiki/concepts/` or `wiki/modules/`
-- **Last touched:** <N> days ago
-- **Action:** retire to `wiki/_archived/<slug>.md` OR confirm still relevant (sets `consolidation_ack: [self]` on the page).
+- **Newer:** [[<title>]] (`<path>`), <promoted in PR #<n> on <date>, or first committed on <date>>
+- **Older:** [[<title>]] (`<path>`), <the same>
+- **Action:** <what applying it would do>
 ```
 
-## Step 4, Action prompts (parent-side, interactive)
+`## Reversed decisions` has the same lines plus `- **Phrase:** "<the words found>"`. `## Near-collision slugs` has `- **Page A:**`, `- **Page B:**`, `- **Distance:**` and `- **Action:**`. `## Subject-orphaned pages` has `- **Path:**`, `- **Last touched:** <n> days ago` and `- **Action:**`. Leave out a section with no findings. The action here and the `summary` below name the page that stays and the page that moves to `wiki/_archived/`.
 
-The parent (the agent reading this file in the live conversation) iterates the findings JSON returned by the detection subagent and surfaces each via `AskUserQuestion`. The subagent does not run this step.
+Then reply with this JSON and stop:
 
-For each finding:
+```json
+{
+  "report_path": "wiki/meta/consolidate-report.md",
+  "findings": [
+    {
+      "id": "<kind>-<n>",
+      "kind": "supersession | reversed | near_collision | subject_orphan",
+      "domain": "<domain>",
+      "label": "<short label for a question>",
+      "canonical": {"path": "", "title": "", "slug": ""},
+      "other": {"path": "", "title": "", "slug": ""},
+      "summary": "<one sentence: what applying it does, which page stays and which moves to wiki/_archived/>"
+    }
+  ]
+}
+```
 
-- Question: use the finding's `label` followed by `. Action?` (e.g. `decisions: auth-strategy supersedes auth-flow. Action?`)
-- Header: `Consolidate`
-- Options:
-  - `{ label: "Apply (Recommended)", description: "<short summary of the merge or retire>." }`
-  - `{ label: "Keep both", description: "Mark consolidation_ack on the canonical page; suppresses re-flagging on future runs." }`
-  - `{ label: "Skip", description: "Leave it for now; it resurfaces on the next /gaia-wiki run." }`
+A subject orphan is the `canonical` page and has `"other": null`.
 
-Process findings in this order: **supersession → reversed → near-collision → subject-orphan**. Most-impactful first.
+## Apply
 
-### Apply actions
+Read `.claude/rules/wiki-style.md` before the first edit. Take the findings in this order: supersession, reversed, near-collision, subject-orphan. Ask about each with `AskUserQuestion`, header `Consolidate`, "<label>. Action?"
+- `Apply (Recommended)`: "<summary>"
+- `Keep both`: "Remember that both stay; this is not asked again."
+- `Skip`: "Leave it for now; it comes back on the next /gaia-wiki run."
 
-**Supersession / reversed:**
+For a near-collision, read both pages first. When they are about two different subjects (`Vite` and `Vitest`), put `Keep both` first and mark that one ` (Recommended)` instead.
 
-1. Read older page body. Extract any content not already present in the newer page (LLM judgment, preserve newer page's structure, no duplication).
-2. If non-empty unique content: append to newer page under H2 `## Historical context (from <older-title>)`. The heading itself is the archival label; do NOT add a working-document id in the preamble (per `.claude/rules/working-doc-ids.md`).
-3. Update older page's frontmatter: `status: superseded`, `superseded_by: <newer-slug>`, `superseded_at: <ISO>`. Preserve `created`, `pr_number`, `promoted_at`.
-4. Move older page: `mkdir -p wiki/_archived/ && git mv <older-path> wiki/_archived/<older-slug>.md`. (Use `mv` if `git mv` fails due to staging state.)
-5. Update `wiki/index.md`: remove the older page's entry from its domain section.
-6. Repoint every wikilink to the older page at the newer page, which now holds its content. Find them with `grep -rnF "[[<older-title>" wiki/ --include="*.md"`, skipping `wiki/_archived/` and `wiki/meta/` (archived pages and audit reports keep their record). A match is a link to the older page only when `]]`, `|`, or `#` follows the title. Replace the title with `<newer-title>`, keeping any `|alias`; drop a `#heading` anchor the newer page has no matching heading for. A link that would now point the newer page at itself is removed, along with its list item when it is the item's only content. Lint's check #17 reports any link this step misses, and lint's fix loop repairs it later in the same `/gaia-wiki` run.
-7. Update newer page's `pr_number`: if currently a number, convert to a list `[<old_provenance>, <new_provenance>]`. If already a list, append.
+With nobody to answer, do not ask: skip them all.
 
-**Near-collision:**
+**Keep both**: add the other page's slug to the canonical page's `consolidation_ack` list; for a subject orphan, add `self` to its own.
 
-1. Surface a follow-up `AskUserQuestion` (header `Canonical`): `Which slug should be canonical?` with options for each candidate slug, the one with more inbound wikilinks first and marked ` (Recommended)`. (Do not assume newer wins, slug choice is editorial.)
-2. Rename the non-canonical page: `git mv <non-canonical-path> <canonical-domain>/<canonical-slug>.md`.
-3. Repoint every wikilink from `<old-title>` to `<canonical-title>` by the matching rules of the supersession step that repoints links, aliased and anchored links included.
-4. Update `wiki/index.md` to drop the old entry and ensure the canonical entry is present.
+**Apply, supersession or reversed:**
 
-**Subject-orphan:**
+1. Move what only the older page says into the newer page. A rule or fact that still holds goes into the newer page's own text, where it belongs. Only what no longer holds, because the newer page or the code says otherwise, goes under `## Historical context (from <older title>)`. Repeat nothing the newer page already has.
+2. In the older page set `status: superseded`, `superseded_by: <newer slug>` and `superseded_at: <ISO time>`, and keep its other fields.
+3. `mkdir -p wiki/_archived/ && git mv <older path> wiki/_archived/`, so it keeps its file name. Use `mv -n` in place of `git mv` when git does not track the page yet
+4. Take the older page out of `wiki/index.md`, and list the newer one when it is not there.
+5. Repoint every link to it, by `### Repoint links`.
+6. When the pages have a `pr_number`, make the newer page's a list of both.
 
-1. Surface a follow-up `AskUserQuestion` (header `Retire page`): `Retire <title>, or confirm still relevant?`, options `Retire (Recommended)` and `Confirm relevant`.
-2. **Retire:** move to `wiki/_archived/<slug>.md`, set `status: archived`, drop entry from `wiki/index.md`.
-3. **Confirm relevant:** add `consolidation_ack: [self]` to the page's frontmatter. Suppresses future subject-orphan flags for this page.
+**Apply, near-collision:**
 
-### Keep both
+1. Ask, header `Canonical`: "Which slug should be canonical?", one option per slug, the one with more inbound links first and marked ` (Recommended)`.
+2. Merge the other page into the chosen one by steps 1 to 6 above, with the chosen page as the newer one. Both pages were current, so in step 1 put the text where it belongs in the page, without the history heading. Where the two disagree, keep what the code shows. Carry over the other page's tags and `consolidation_ack` entries. Before step 3, check that every fact of the other page is in the chosen one.
 
-Append the comparison page's slug to the canonical page's `consolidation_ack` frontmatter array. Create the field if absent. A subject-orphan has no comparison page: append `self` to the page's own `consolidation_ack` instead. No other changes. `Keep both`, and `Confirm relevant` on a subject-orphan, are the answers that suppress a finding on later runs.
+**Apply, subject orphan:** ask, header `Retire page`: "Retire <title>, or confirm still relevant?"
+- `Retire (Recommended)`: "Move it to wiki/_archived/ and out of the index."
+- `Confirm relevant`: "Keep it, and do not ask again."
 
-### Skip
+Retire: set `status: archived`, move it as above, and take it out of `wiki/index.md`. Confirm relevant: add `self` to its `consolidation_ack`.
 
-No-op. The finding stays active and resurfaces on the next `/gaia-wiki` run.
+### Repoint links
 
-## Step 5, Advance consolidate state
+Find them with `grep -rnF "[[<old title>" wiki/ --include="*.md"`, but leave `wiki/_archived/` and `wiki/meta/` alone. It is a link to that page only when `]]`, `|` or `#` follows the title. Put the new title in, keep a `|alias`, and drop a `#heading` the new page does not have. Remove a link that would point a page at itself, with its list item when nothing else is in it.
 
-Update `wiki/.state.json` via the CLI primitive (preserves sibling fields and key order automatically):
+### Advance the state
 
-1. Confirm the file exists. It should, the sync stage creates it on its first run. If missing, skip this step entirely and emit a warning in the Step 6 summary.
-2. Run `.gaia/cli/gaia wiki state-bump last_consolidated_sha "$(git rev-parse HEAD)"` (full 40-char SHA at consolidate-completion time, before any of this run's edits get committed).
-3. Run `.gaia/cli/gaia wiki state-bump last_consolidated_at "$(date -u +%FT%TZ)"`.
+Always, also when nothing was found or applied. When `wiki/.state.json` is missing, skip this and say so.
 
-Advance state on every completion regardless of how many findings were applied, including zero findings and all-skip runs.
+```bash
+.gaia/cli/gaia wiki state-bump last_consolidated_sha "$(git rev-parse HEAD)"
+.gaia/cli/gaia wiki state-bump last_consolidated_at "$(date -u +%FT%TZ)"
+```
 
-The `wiki/.state.json` file is committed by the router's one `chain commit` after lint (`references/wiki.md` → "The run", step 6). Consolidate itself does not commit, see Step 6.
-
-## Step 6, Report
-
-Do NOT commit. The router commits these edits with every other stage's in the run's one `chain commit` (`references/wiki.md` → "The run", step 6).
-
-Print:
-
-1. The report path, `wiki/meta/consolidate-report.md`.
-2. One-line summary: `<applied> applied, <kept> kept, <skipped> skipped across <total> findings.`
-
-If any HIGH-severity supersession or reversed-decision was applied, prefix the summary with `WIKI CONSOLIDATE: ` so the parent agent surfaces it prominently.
-
-## Notes
-
-- **`pr_number` after a merge.** After a merge action, the canonical page's `pr_number` becomes a list.
-- **Boundary with lint.** Lint finds and fixes broken things (dead repo paths, orphan pages, missing frontmatter, empty sections, broken wikilinks (#17)). Consolidate finds redundant things (two pages with competing claims). `/gaia-wiki` runs lint after consolidate, so lint's checks see the pages consolidate moved, renamed, or archived, and check #17 catches any link the apply actions above leave dangling.
-- **`wiki/_archived/`** is excluded from the index and from future consolidation candidacy. Pages there remain readable but are out of the live spec.
-- **Idempotence.** Re-running consolidate on the same wiki state surfaces the same findings, minus those acknowledged via `consolidation_ack`. Apply actions are not idempotent (they mutate); the guard against applying twice is that the older page has left its original domain, which the page index reflects on the next run.
-- **Runs every time.** Consolidate runs on every `/gaia-wiki` run whose sync completes normally. A `Skip`ped finding resurfaces on the next `/gaia-wiki` run, while `Keep both`, and `Confirm relevant` on a subject-orphan, dismiss a finding for good.
-- **Shared state file.** Do not delete `wiki/.state.json`: sync and consolidate both write it, and the statusline and lint read it.
+Then print the report path and `<applied> applied, <kept> kept, <skipped> skipped across <total> findings.`, starting with `WIKI CONSOLIDATE: ` when a supersession or a reversed decision was applied. Commit nothing.

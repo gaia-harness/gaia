@@ -177,7 +177,7 @@ MAIN_CHECKOUT_MODE='2. **Main checkout.** On `main`, `master` or any other branc
 branch_check_holds() {
   local section
   section="$(section_file "$1" '## Pre-flight: Branch check')" || return 1
-  grep -F -- "$MAIN_CHECKOUT_MODE" "$section" | grep -qF 'Set `SHOULD_CREATE_WORKTREE=true`' || return 1
+  grep -F -- "$MAIN_CHECKOUT_MODE" "$section" | grep -qF 'Create nothing before Step 4, which makes the update worktree.' || return 1
   grep -qF 'SHOULD_CREATE_WORKTREE=false` and work on the current branch' "$section" && return 1
   grep -qE '^3\. ' "$section" && return 1
   return 0
@@ -407,8 +407,8 @@ MACHINE_IDS_CALL="jq -r '.features[] | select(.scope == \"machine\") | .id' <LAT
 
 # 0 when SKILL.md copy `$1` keeps every machine-scope feature out of the update
 # worktree: Step 9c lists the machine-scope ids, never applies, asks or records
-# one there, and hands them to the post-merge cleanup; Step 9d's addendum and
-# Step 12 name the hand-off.
+# one there, and hands them to the post-merge cleanup; Step 9d's summary list
+# and Step 12 name the hand-off.
 machine_scope_rule_holds() {
   local section
   section="$(section_of "$1" "$STEP_9C")"

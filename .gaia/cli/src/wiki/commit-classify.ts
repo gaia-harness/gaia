@@ -3,13 +3,11 @@
  *
  * Walks every commit in `<since>..HEAD` and emits a deterministic
  * WORTHY/SKIP suggestion plus the rule that fired. Replaces the
- * subject-only first pass in Step 3 of `.claude/skills/gaia/references/wiki/sync.md`.
+ * subject-only first pass of `.claude/skills/gaia/references/wiki/sync.md`.
  *
  * This module is the WORTHY/SKIP contract. The sync playbook at
- * `.claude/skills/gaia/references/wiki/sync.md` defers to it ("Trust the CLI's
- * classification, do not re-derive WORTHY/SKIP rules in prose"), so the rule
- * precedence below is the source of truth and the playbook mirrors it, not the
- * other way round.
+ * `.claude/skills/gaia/references/wiki/sync.md` takes its `suggestion` for each
+ * commit, so the rule precedence below is the source of truth.
  *
  * Rule precedence (first match wins):
  *
@@ -72,11 +70,15 @@ import type {
 } from './commit-classify-rules.js';
 import {commitDetails} from './util/git.js';
 import type {CommitDetail} from './util/git.js';
+import {resumePoints} from './util/resume-points.js';
 
 const HELP_TEXT = `Usage: gaia wiki commit-classify --since <sha> [--json]
 
   Emit a deterministic WORTHY/SKIP suggestion for every commit in
-  <sha>..HEAD. Without --json, prints a tabular summary.
+  <sha>..HEAD, every commit after its ancestors. Without --json, prints a
+  tabular summary. In the JSON, a commit's resume_sha is the <sha> that makes
+  a later run list exactly the commits after it, or null when the walk finds
+  no safe one.
 `;
 
 const HELP_TOKENS = new Set(['--help', '-h', 'help']);
@@ -105,6 +107,8 @@ type ClassifiedCommit = {
   deletions: number;
   files_changed: number;
   insertions: number;
+  /** The `--since` that lists exactly the commits after this one; null when `resumePoints` finds none. */
+  resume_sha: null | string;
   sha: string;
   subject: string;
   suggestion: CommitSuggestion;
@@ -196,7 +200,7 @@ const warnIfInert = (health: ClassificationHealth): void => {
   process.stderr.write(
     `commit-classify: ${health.deferred} of ${health.evaluated} commits (${asPercent(health.deferral_rate)}) reached a fail-open default, ` +
       `above the ${asPercent(health.threshold)} threshold. The rule table has likely stopped matching the subjects this repo writes; ` +
-      'the first pass is not filtering and Step 4 will deep-read nearly the whole range.\n'
+      'the first pass is not filtering and the sync will deep-read nearly the whole range.\n'
   );
 };
 
@@ -268,9 +272,11 @@ export const run = (
   }
 
   let details: CommitDetail[];
+  let resumeShas: Map<string, null | string>;
 
   try {
     details = commitDetails(parsed.flags.since, repoRoot);
+    resumeShas = resumePoints(parsed.flags.since, repoRoot);
   } catch (error) {
     structuredError({
       code: 'git_failed',
@@ -307,6 +313,7 @@ export const run = (
       deletions: detail.deletions,
       files_changed: detail.files_changed,
       insertions: detail.insertions,
+      resume_sha: resumeShas.get(detail.sha) ?? null,
       sha: detail.sha,
       subject: detail.subject,
       suggestion: decision.suggestion,

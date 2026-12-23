@@ -550,12 +550,12 @@
     },
     {
       "id": "tech-debt-filing-scratch",
-      "path": "audit/finding-*.json|audit/filing-*.jsonl|audit/filing-retry/*",
+      "path": "audit/finding-*.json|audit/filing-*.jsonl|audit/filing-retry/*|cleanse/finding-*.json|cleanse/filing-outcomes-*.jsonl|cleanse/filing-retry/*",
       "match": "glob",
       "kind": "file",
       "scope": "ephemeral",
       "keyed_by": null,
-      "why": "The finding file the file-tech-debt skill writes for file-tech-debt.sh, and the outcome and retry files the script writes. A finding can hold security detail, so none outlives a week.",
+      "why": "The finding file the file-tech-debt skill or /gaia-cleanse writes for file-tech-debt.sh, and the outcome and retry files the script writes. A finding can hold security detail, so none outlives a week.",
       "writer": "code",
       "retention": {
         "class": "age",
@@ -564,12 +564,12 @@
     },
     {
       "id": "cleanse-reports",
-      "path": "cleanse/KNOWLEDGE-*.md|cleanse/filing-outcomes-*.jsonl|cleanse/filing-retry/*",
+      "path": "cleanse/KNOWLEDGE-*.md",
       "match": "glob",
       "kind": "file",
       "scope": "ephemeral",
       "keyed_by": null,
-      "why": "/gaia-cleanse findings reports, the filing outcomes it hands the tech-debt filer, and the filer's retry records beside them, keyed by timestamp/run stamp and self-pruned by their producer. The newest applied report's mtime anchors the statusline cleanse nudge.",
+      "why": "/gaia-cleanse findings reports, keyed by timestamp and self-pruned by their producer. The newest applied report's mtime anchors the statusline cleanse nudge.",
       "writer": "code",
       "retention": {
         "class": "owned",

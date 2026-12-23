@@ -6,9 +6,10 @@
  * to `wc -l` or similar. With `--json`, each orphan is enriched with its
  * `title` and `domain` (both already derived by the page-index walk).
  *
- * Backs the enumeration half of the subject-orphan pass in Step 2d of
- * `.claude/skills/gaia/references/wiki/consolidate.md`: it lists zero-inbound-link pages. The step's title-substring and
- * 90-day-staleness refine over that list stays in the prose.
+ * Backs the enumeration half of the subject-orphan pass of
+ * `.claude/skills/gaia/references/wiki/consolidate.md`: it lists
+ * zero-inbound-link pages. The pass's title-substring and 90-day-staleness
+ * refine over that list stays in the prose.
  */
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';

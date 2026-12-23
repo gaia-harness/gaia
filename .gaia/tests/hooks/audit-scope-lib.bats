@@ -304,6 +304,26 @@ PATHS
   [ "$output" = "$(printf '%s\t%s\n' 'wiki/concepts/A Page.md' audited wiki/concepts/B.md - wiki/concepts/C.md audited)" ]
 }
 
+@test "derived wiki scope: a report under wiki/meta/ and wiki/index.md are not audited though an instruction file names them" {
+  local fixture="$BATS_TEST_TMPDIR/reports"
+  mkdir -p "$fixture"
+  write_wiki_fixture "$fixture"
+  mkdir -p "$fixture/wiki/meta"
+  printf 'Write wiki/meta/lint-report.md, then read wiki/index.md and wiki/concepts/index.md.\n' > "$fixture/.claude/rules/y.md"
+  printf 'doc\n' > "$fixture/wiki/meta/lint-report.md"
+  printf 'doc\n' > "$fixture/wiki/index.md"
+  printf 'doc\n' > "$fixture/wiki/concepts/index.md"
+  git -C "$fixture" add -A
+  run bash -c '. "$1"; audit_scope_init "$2" && audit_labels_for_paths' _ "$SCOPE_LIBRARY" "$fixture" <<'PATHS'
+wiki/meta/lint-report.md
+wiki/index.md
+wiki/concepts/index.md
+wiki/concepts/A Page.md
+PATHS
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\t%s\n' wiki/meta/lint-report.md - wiki/index.md - wiki/concepts/index.md audited 'wiki/concepts/A Page.md' audited)" ]
+}
+
 @test "derived wiki scope: a classifier copied without its wiki sibling refuses to init, naming it" {
   local fixture="$BATS_TEST_TMPDIR/lone" scratch="$BATS_TEST_TMPDIR/lone-library" sibling
   mkdir -p "$fixture" "$scratch"
@@ -895,6 +915,8 @@ EOF
     '.claude/skills/gaia/helper.py|audited'
     'apps/web/.claude/settings.json|audited'
     'wiki/concepts/x.md|'
+    'wiki/meta/lint-report.md|'
+    'wiki/index.md|'
   )
   # shellcheck source=/dev/null
   . "$SCOPE_LIBRARY"

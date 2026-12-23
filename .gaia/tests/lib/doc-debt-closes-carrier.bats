@@ -21,11 +21,8 @@
 #   3. the post-merge block verifies the set of issues the merge actually
 #      closed against the set the run intended to close, which is what turns a
 #      silent wrong outcome into a visible one;
-#   4. all three pre-implementation peels (the security, staleness, and design
-#      screens)
-#      state that their position ahead of the commit step is load-bearing, so a
-#      later reordering onto the drop path is a deliberate act rather than an
-#      accident.
+#   4. the three screens (security, staleness, design) run before any branch
+#      exists, so a member one of them takes out has no commit to correct.
 #
 # Section-scoped, not whole-file: every assertion runs over the body of the one
 # section that owns the invariant, so a phrase surviving somewhere else in the
@@ -86,14 +83,14 @@ extract_section() {
   grep -Eiq "no commit message" <<<"$section" || { echo "case: forbids it in any commit message" >&2; return 1; }
   # `Closes` is not the only spelling GitHub acts on; the needle is the pair as
   # written, since a bare `fixes` is satisfied by "Implement all fixes".
-  grep -qF -- '`fixes` / `resolves`' <<<"$section" || { echo "case: names the alternate spellings" >&2; return 1; }
-  grep -Eiq "squash merge concatenates" <<<"$section" || { echo "case: names the squash concatenation" >&2; return 1; }
+  grep -qF -- '(`Closes`, `Fixes`, `Resolves`)' <<<"$section" || { echo "case: names the alternate spellings" >&2; return 1; }
+  grep -qF -- "the squash merge would close that issue whatever the pull request says" <<<"$section" || { echo "case: says why" >&2; return 1; }
 }
 
-@test "the PR body is stated as the sole carrier" {
+@test "the pull request body carries one closing line for each member" {
   section="$(extract_section '## Resolve the selected unit')"
   [ -n "$section" ]
-  grep -Eiq "sole carrier" <<<"$section"
+  grep -qF -- 'with one `Closes #N` line for each member' <<<"$section"
 }
 
 # --- 2. the drop path reaches the commit messages ---------------------------
@@ -101,8 +98,7 @@ extract_section() {
 @test "the drop path rewrites the commit messages, not only the PR body" {
   section="$(extract_section '### Dropping a member after its commits are written')"
   [ -n "$section" ]
-  grep -qF -- "--amend" <<<"$section"
-  grep -Eiq "force-push" <<<"$section"
+  grep -qF -- "reword any commit that closes it, then force-push" <<<"$section"
 }
 
 @test "the drop path also corrects the PR body and releases the claim" {
@@ -112,8 +108,8 @@ extract_section() {
   # exists to prevent.
   section="$(extract_section '### Dropping a member after its commits are written')"
   [ -n "$section" ]
-  grep -qF -- "line from the PR body" <<<"$section"
-  grep -qF -- "--remove-label in-progress" <<<"$section"
+  grep -qF -- "line from the pull request body" <<<"$section"
+  grep -qF -- "Release its claim" <<<"$section"
 }
 
 # --- 3. the post-merge close-set check --------------------------------------
@@ -121,18 +117,23 @@ extract_section() {
 @test "the post-merge block verifies the closed set against the intended set" {
   section="$(extract_section '## Drive the PR to merge')"
   [ -n "$section" ]
-  grep -Eiq "intended close set" <<<"$section"
+  grep -qF -- 'line must be `CLOSED`' <<<"$section"
+  grep -qF -- "must be \`OPEN\`" <<<"$section"
   grep -qF -- "gh issue reopen" <<<"$section"
 }
 
-# --- 4. the three pre-implementation peels pin their ordering ---------------
+# --- 4. the three screens run before any commit exists ----------------------
 
-@test "each fix-time screen states its place before implementation is load-bearing because a member it peels has no commits" {
-  local heading section
-  for heading in '## Fix-time security screen' '## Fix-time staleness screen' '## Fix-time design screen'; do
-    section="$(extract_section "$heading")"
-    [ -n "$section" ] || { echo "case: $heading has no section" >&2; return 1; }
-    grep -Eiq "load-bearing" <<<"$section" || { echo "case: $heading lacks load-bearing" >&2; return 1; }
-    grep -Eiq "no commits" <<<"$section" || { echo "case: $heading lacks no commits" >&2; return 1; }
+@test "the three fix-time screens run over every member before any branch exists" {
+  section="$(extract_section '## Fix-time security screen')"
+  [ -n "$section" ]
+  grep -qF -- "The three screens run in this order, over every member, before any branch exists." <<<"$section"
+  # The playbook is followed top to bottom, so the order of its sections is the order of the run.
+  local heading line previous=0
+  for heading in '## Fix-time security screen' '## Fix-time staleness screen' '## Fix-time design screen' '## Pre-flight isolation' '## Resolve the selected unit'; do
+    line="$(awk -v want="$heading" 'index($0, want) == 1 { print NR; exit }' "$DEBT_MD")"
+    [ -n "$line" ] || { echo "case: $heading has no section" >&2; return 1; }
+    [ "$line" -gt "$previous" ] || { echo "case: $heading is out of order" >&2; return 1; }
+    previous=$line
   done
 }

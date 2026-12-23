@@ -1,7 +1,7 @@
 /**
- * Named exit codes for the gaia CLI. The `/gaia-codify` playbook (`codify.md`) reads these to distinguish
- * payload/config validation failure (PAYLOAD_VALIDATION_FAILED,
- * CONFIG_INVALID) from operational failure (STORAGE_INACCESSIBLE).
+ * Named exit codes for the gaia CLI. They separate payload/config validation
+ * failure (PAYLOAD_VALIDATION_FAILED, CONFIG_INVALID) from operational failure
+ * (STORAGE_INACCESSIBLE).
  *
  * Codes intentionally leave gaps so that future per-domain ranges
  * (storage: 20–29, config: 30–39) can extend without renumbering.

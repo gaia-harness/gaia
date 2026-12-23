@@ -1,16 +1,14 @@
-# update-gaia: generated content during the merge
+# update-gaia: declared regions
 
-The execution agent reads this file in full before Step 6 of `merge-execution.md`, alongside that file and `merge-report.md`. It holds the mechanics for content the merge never hand-merges because a machine regenerates it: declared generated regions (loaded in Step 6, compared in the Step 7 walk, regenerated in Step 7d), the generated package settings (Step 7e), and the GitHub label sync (Step 8c). Each outcome lands in the report's `regions`, `settings` or `labels` object; nothing here asks the user anything, and the orchestrator renders those objects as `merge-report.md` describes.
+Read this only when a release's manifest declares a region. It adds to `merge-execution.md` for the merge agent, and to `conflict-flow.md` and `merge-report.md` for the orchestrator.
 
-Every CLI call here follows **Command resolution** in `merge-execution.md`.
+Contents: Load; Compare; Regenerate; After the answers; Summary rows.
 
-Contents:
+Two rules for the commands here: an `update` subcommand runs from `$LATEST_DIR`, never the project's CLI; the regeneration program a declaration names runs from the project's own tree, because the region's body comes from the merged project.
 
-- Load the region declarations (Step 6)
-- Compare a declared path (Step 7)
-- Step 7d: Regenerate declared regions
-- Step 7e: Regenerate package settings
-- Step 8c: Sync GitHub labels
+A judgment-only agent compares a declared path the same way and records the verdict's row, but never writes A: for `no-adopter-drift` it records `auto-merged`, with the latest copy as the `.auto` candidate.
+
+The report's `regions` object holds `awarenessOff` (boolean), `declarationsLoaded` (number), `droppedDeclarations` (region ids), `fallbacks` (`{path, reason}` with reason `absent-markers`, `malformed-markers` or `oracle-failed`), `malformedDeclarations` (`{index, reason}`), `regen` (the regeneration runner's report, absent when it did not run), `rewrittenPaths` and `unregeneratedPaths`.
 
 ## Load the region declarations (Step 6)
 
@@ -91,7 +89,7 @@ The judgment pass then reads B to A and B to L in those normalized bodies. A div
 
 ## Step 7d: Regenerate declared regions
 
-**Run this step after the field-aware merges (Step 7b) and before Step 8.** A declared region's body is derived from the adopter's own tree, which Step 7b merges, so regenerating earlier would read the pre-merge tree, and the region would miss a GAIA-authored change this release just merged. Running before Step 8 keeps the whole merge, including this write, inside the window `.gaia/VERSION` still names the baseline, so an interrupted run stays resumable.
+**Run this step after the field-aware merges (Step 7b) and before Step 7e.** A declared region's body is derived from the adopter's own tree, which Step 7b merges, so regenerating earlier would read the pre-merge tree, and the region would miss a GAIA-authored change this release just merged. Running it here keeps the whole merge, including this write, inside the window `.gaia/VERSION` still names the baseline, so an interrupted run stays resumable.
 
 ```bash
 if [ "$REGION_AWARE" = true ] && [ "$REGION_DECLS" != "[]" ]; then
@@ -106,7 +104,7 @@ if [ "$REGION_AWARE" = true ] && [ "$REGION_DECLS" != "[]" ]; then
 fi
 ```
 
-Both resolutions in that call follow **Command resolution**: the `regen-regions` subcommand resolves from `$LATEST_DIR` (rule 1), and `--root .` points the runner at the acting tree so it runs the copy of the regeneration program the walk just wrote (rule 2).
+That call follows the two rules above: the `regen-regions` subcommand resolves from `$LATEST_DIR`, and `--root .` points the runner at the acting tree so it runs the copy of the regeneration program the walk just wrote.
 
 Build the three repeatable flag groups from this run's own entries:
 
@@ -147,68 +145,33 @@ What the step guarantees, and what it does not:
   Symlinks take the same rule, because a link's pre-image is the target string it holds: one the command retargets or swaps for a regular file is put back as a link on its original target, and one it creates is removed. Restoring a link writes no content and follows nothing.
 - **The operand guard is well-formedness, not security.** The runner refuses an operand that is absolute, carries a parent-directory segment, resolves through a symlink out of the repository, or is not an exact key of the same manifest's shipped file map. This guards against a stale, corrupt, or hand-edited declaration. It is **not** a defense against anyone who controls the manifest: the flow already runs the release tarball's bundled tool.
 
-## Step 7e: Regenerate package settings
+## After the answers
 
-**Runs after Step 7d and before Step 8**, so the root `.claude/settings.json` the walk just merged is the input and an interrupted run stays resumable. A registered package's `<path>/.claude/settings.json` (`apps/web/.claude/settings.json` in a stock tree) is **generated** from the root settings plus the package's `settings.overlay.json` (a web-stack or opted-in package; any other gets a stub), never merged: it is not in the release manifest, so a root hook, deny rule, or permission this release changed reaches the package only through this step. A session launched inside `apps/web/` reads that file and never the root one, so skipping the step leaves a guard silently absent there.
-
-```bash
-./.gaia/cli/gaia packages sync-settings \
-  && bash .gaia/scripts/check-settings-drift.sh
-```
-
-By now the walk has replaced `.gaia/cli/gaia` and `.gaia/scripts/check-settings-drift.sh` with the release's copies, so the acting tree's commands are the right ones here (unlike the region subcommands, which resolve from `$LATEST_DIR` under **Command resolution** rule 1).
-
-Record the report's `settings` object:
-
-- **`.claude/settings.json` is unresolved** (its entry is `open` or `pending-judgment`): `state: "pending-resolution"`, whatever the commands returned, with their outcome in `detail`. The regeneration ran from the adopter's pre-answer root settings, so the orchestrator re-runs the sync and the drift check after the answer.
-- **Otherwise, exit 0 from both:** `state: "regenerated"`.
-- **`sync-settings` exits non-zero** (a malformed registry, or an overlay that tries to remove a root deny): do not retry or edit the overlay. `state: "stale"`, with the error text in `detail`.
-- **The drift check exits 1:** the generated file still disagrees with the root settings. `state: "stale"`, with the drift output in `detail`.
-- **The package has no `settings.overlay.json`:** not an error, the overlay is optional.
-
-## Step 8c: Sync GitHub labels
-
-Runs after the walk and Step 7d have settled the tree, and before Step 9. The walk is what delivers a new release's `.gaia/labels.json`, so syncing before it would sync the registry the adopter is upgrading away from.
+The orchestrator runs this as a follow-up when `regions.unregeneratedPaths` names a path an answer resolved, or `regions.regen` skipped a region because of one. Pass no `--conflicted` flag for a path now resolved; a path still deferred keeps its `--conflicted <path>`, and a path the report lists as `removed` keeps its `--absent-path <path>`:
 
 ```bash
-labels_sync_err="$(mktemp)"
-labels_sync_json="$(.gaia/cli/gaia labels sync --json 2>"$labels_sync_err")" || labels_sync_json=''
+<LATEST_DIR>/.gaia/cli/gaia update regen-regions --manifest <LATEST_DIR>/.gaia/manifest.json --root <acting tree> --backup-dir <backupDir> --json
 ```
 
-Keep the stderr rather than discarding it. Under `--json` the plan owns stdout alone, so the marker saying the sync could not write goes to stderr; a step that drops it cannot tell a sync that reconciled the repository from one that only described what it would have done.
+A failed or refused regeneration never fails the update; the summary names its command as a follow-up.
 
-No `--adopt` flag. Color drift stays reported, never applied, on every run this step makes: an adopter's own recolor of a label always wins over the registry's suggested color.
+## Summary rows
 
-This step is advisory and never fails the update; a token without label-write scope is common on an org-owned repository. A sync that cannot write still exits 0. Under `--json` the manual `gh label create` / `gh label edit` commands survive only as `manual-command` actions inside the plan, so recording them is this step's job.
+**Regions.** Counts come from `regions.regen` (`ran`, `failed`, `skipped`, `refused`) and `regions.fallbacks`.
 
-```bash
-count_kind() {
-  printf '%s' "$labels_sync_json" \
-    | jq "[.actions[]? | select(.kind == \"$1\")] | length" 2>/dev/null \
-    || printf '0'
-}
+- `awarenessOff` true → `Regions: awareness off for this run (GAIA_UPDATE_NO_REGIONS=1); every declared path used the whole-file comparison`, and nothing else in this section.
+- `regen.refused` carries a `kind: 'manifest'` entry → `Regions: this release's manifest could not be read (<reason>); no region guarantee applied to this run`. This row outranks the next one: a `regions` key present but not an array loads zero declarations, so the other order would tell the adopter the release declares no regions when it declares regions this run could not read.
+- `declarationsLoaded` 0 → `Regions: none declared by this release`.
+- Every count zero → `Regions: all declared regions current (no regeneration needed)`.
+- Otherwise `Regions: <r> regenerated, <f> failed, <s> skipped, <x> refused`, then `Region fallbacks: <n>` counting only `malformed-markers` and `oracle-failed` (the paths that took the whole-file comparison), and `Pre-region paths: <n>` counting `absent-markers` (normalized per side, nothing wrong). Omit either of the last two rows when its count is zero.
 
-if [ -z "$labels_sync_json" ]; then
-  LABELS_STATE=nonzero
-elif grep -q '^labels-sync: degraded' "$labels_sync_err"; then
-  LABELS_STATE=degraded
-  LABELS_MANUAL_CMDS=$(printf '%s' "$labels_sync_json" | jq -r '.actions[]? | select(.kind == "manual-command") | .command' 2>/dev/null)
-  LABELS_MANUAL=$(count_kind manual-command)
-  LABELS_DEGRADED_AT=$(printf '%s' "$labels_sync_json" | jq -r '.degradedAt // "unknown"' 2>/dev/null || printf 'unknown')
-else
-  LABELS_STATE=applied
-  LABELS_CREATED=$(count_kind create)
-  LABELS_RENAMED=$(count_kind rename)
-  LABELS_DESC=$(count_kind drift-description)
-  LABELS_DRIFT=$(count_kind drift-color)
-fi
-rm -f "$labels_sync_err"
-```
+Then, whenever each applies:
 
-Record the report's `labels` object from those values: `state` from `LABELS_STATE`; for `applied`, `created`, `renamed`, `descriptions` and `colorDrift`; for `degraded`, `degradedAt`, `manualCount` and `manualCommands` (one string per line of `LABELS_MANUAL_CMDS`).
-
-The empty test comes first. `$labels_sync_json` is emptied by the `||` on **any** non-zero exit, and that case writes no degraded marker either, so a block testing the marker first would fall to the `applied` arm, count zeros, and report a sync that never applied anything as already in sync. Do not read `nonzero` as "the sync never ran": it covers a CLI predating the subcommand, a usage or environment error, and a real `gh` failure that can stop partway through with earlier creates and renames already written.
-
-**Count all four applied kinds, not three.** Description drift is written on every sync (the registry wins on description), while color drift is withheld without `--adopt` and only reported. Counting creates, renames, and color drift alone would render a repository whose descriptions were just rewritten as unchanged.
-
-**Read `degradedAt`** (`"read"` or `"write"`) before treating the manual list as the remainder: it is the remainder only after a refused write, and `merge-report.md`'s three `degraded` rows own the literal each case prints. The fallback is `unknown`, not `write`: a CLI predating the field gives no way to tell which refusal degraded it.
+1. **Rewritten regions.** Name every path in `rewrittenPaths` and state that those files now intentionally differ from the release copy because their region is derived from this adopter's own configuration.
+2. **Failed or refused regenerations.** One entry per region with the literal argument vector from its `argv`, inside a fenced code block. Report each `failed[].kind` distinctly (`exit`: read what the program said; `spawn`: install the interpreter or make it executable; `killed`: cut short by a signal, its paths may hold half-written output), and on `killed` report `cause` too (`timeout` or `maxBuffer`: a ceiling this flow imposes, so make the command finish sooner or say less; `external`: something on the adopter's machine stopped it). A `kind: 'declaration'` refusal has no `argv`: print the defect and say the remedy is upstream, never a fabricated command.
+3. **Skipped regenerations.** The region, the runner's reason, and the literal command from its `argv` in a fenced code block. The follow-up is always the regeneration program, never a CLI invocation: the release-resolved CLI points into the update cache, which a later run prunes.
+4. **Un-regenerated regions.** Every path in `unregeneratedPaths`, whatever its status, as carrying a generated block that does not match what this adopter's own configuration would produce. Suppression is region-granular, so a sibling path that took GAIA's copy can carry GAIA's region instead of the adopter's.
+5. **Whole-file fallbacks.** Every `fallbacks` entry by reason: `oracle-failed` and `malformed-markers` returned that path to pre-region behavior for this run, so a divergence confined to its region reads as ordinary drift; `absent-markers` means the file does not carry the region yet, the expected state before its first regeneration.
+6. **Dropped declarations.** Every id in `droppedDeclarations`: its paths return to whole-file comparison from now on.
+7. **Malformed declarations.** Each entry with its index and reason, paired with the off switch: `GAIA_UPDATE_NO_REGIONS=1` disables region awareness for one run.
+8. **Confined writes.** Each `regen.confined` entry with its action. `restored` and `removed` are writes outside the region's declared paths that the runner undid; `reported` is one it left alone (a write outside the region's directories, or a restore it could not complete), and that is the one the adopter has to look at.

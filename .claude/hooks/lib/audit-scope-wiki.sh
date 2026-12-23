@@ -12,7 +12,10 @@
 # working tree's tracked files, or the named tree-ish's. The caller makes every
 # such page skippable, as the owner records are. One `git grep` for
 # every page at once, matching fixed strings because page names hold spaces.
-# Any matched text that is not a listed page name is left out. The candidates
+# Any matched text that is not a listed page name is left out. So are the
+# reports under wiki/meta/ and wiki/index.md: an instruction file names a
+# report as the place to write to, and the index is a list of links that
+# changes with every page added, so neither is an instruction. The candidates
 # are the working tree's pages plus the tree-ish's or, in working-tree mode,
 # <page-base>'s, so a named page the branch added, deleted or renamed away is
 # still audited.
@@ -38,7 +41,7 @@ _audit_scope_wiki_records() {
     rm -f "$pages_file"
     return 1
   fi
-  if ! printf '%s\n' "$listing" | awk '/^wiki\/.*\.md$/' > "$pages_file"; then
+  if ! printf '%s\n' "$listing" | awk '/^wiki\/.*\.md$/ && !/^wiki\/meta\// && $0 != "wiki/index.md"' > "$pages_file"; then
     rm -f "$pages_file"
     return 1
   fi
