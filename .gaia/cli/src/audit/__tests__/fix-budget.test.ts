@@ -351,11 +351,14 @@ describe('the names that put a file in budget', () => {
   test.each([
     ['apps/web/app/x.test.tsx', false],
     ['test/x.test.ts', true],
-  ])('an alias import from %s reaches a root file', (importer, isNamed) => {
-    expect(namesFile("import 'test/setup';\n", importer, 'test/setup.ts')).toBe(
-      isNamed
-    );
-  });
+  ])(
+    'whether an alias import from %s reaches a root file',
+    (importer, isNamed) => {
+      expect(
+        namesFile("import 'test/setup';\n", importer, 'test/setup.ts')
+      ).toBe(isNamed);
+    }
+  );
 
   test('a rename to a longer name counts the old one as gone', () => {
     expect(hasWord('parseStrict()', 'parse')).toBe(false);
