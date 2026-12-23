@@ -34063,9 +34063,13 @@ var deriveNames = (name) => {
 };
 
 // src/audit/worded-name.ts
-var FIX_OPENING = /(?:^|(?<=[!"'.?\])`…”’][*_]{0,3})\s)[*_]*Fix[*_]*:[*_]*\s+/u;
-var BARE_REQUEST = /\s[*_]*Fix[*_]*:[*_]*\s+/g;
-var SINGLE_QUOTED_SPAN = /(?<![\p{L}\p{N}`"”’)\]}])'(?!\s|s(?![\p{L}\p{N}]))(?:[^']|'(?=[\p{L}\p{N}]))+?(?<!\s)'(?![\p{L}\p{N}])|‘(?:[^‘’]|’(?=[\p{L}\p{N}]))*’(?![\p{L}\p{N}])/gu;
+var FIX_OPENING = /(?:^|(?<=[!"'.?\])`…”’][*_]{0,3})\s)[([{]?[*_]*Fix[*_]*:[*_]*\s+/u;
+var BARE_REQUEST = /\s[([{]?[*_]*Fix[*_]*:[*_]*\s+/g;
+var OPENING_MARK = String.raw`(?<![\p{L}\p{N}\x60"”’)\]}])'(?!\s|s(?![\p{L}\p{N}]))`;
+var SINGLE_QUOTED_SPAN = new RegExp(
+  String.raw`${OPENING_MARK}(?:[^']|'(?=[\p{L}\p{N}]))+?(?<!\s)'(?![\p{L}\p{N}])|‘(?:[^‘’]|’(?=[\p{L}\p{N}]))*’(?![\p{L}\p{N}])`,
+  "gu"
+);
 var withoutStrayBacktick = (text) => {
   const outsideFences = text.replaceAll(
     new RegExp(CODE_SPAN, "g"),
@@ -34082,7 +34086,7 @@ var withoutStrayBacktick = (text) => {
 var blanked = (length) => "_".repeat(length);
 var isStrayOpened = (span, after) => {
   const inner = span.slice(1, -1);
-  return FIX_OPENING.test(inner) && (/(?<![\p{L}\p{N}])'(?!\s)/u.test(inner) || inner.endsWith("s") && new RegExp("^\\s\\p{Ll}", "u").test(after));
+  return FIX_OPENING.test(inner) && (new RegExp(OPENING_MARK, "u").test(inner) || inner.endsWith("s") && new RegExp("^\\s\\p{Ll}", "u").test(after) && !FIX_OPENING.test(after));
 };
 var withoutSingleQuoted = (text) => text.replaceAll(
   SINGLE_QUOTED_SPAN,
@@ -34100,10 +34104,10 @@ var withoutQuoted = (text) => withoutSingleQuoted(
   ).replaceAll(/“[^“”]*”/g, (span) => `\u201C${blanked(span.length - 2)}\u201D`)
 );
 var fixRequest = (summary) => {
-  const flat = onOneLine(summary);
-  const unquoted = withoutQuoted(flat);
+  const paragraphs = summary.split(/\n\s*\n/).map((paragraph) => onOneLine(paragraph)).filter((paragraph) => paragraph !== "");
+  const unquoted = withoutQuoted(paragraphs.join(" "));
   const marker = FIX_OPENING.exec(unquoted) ?? [...unquoted.matchAll(BARE_REQUEST)].pop();
-  return marker === void 0 ? "" : flat.slice(marker.index + marker[0].length);
+  return marker === void 0 ? "" : paragraphs.join("\xB6").slice(marker.index + marker[0].length);
 };
 var fixTexts = ({
   direction = "",
@@ -34117,9 +34121,41 @@ var fixTexts = ({
 var splitWords = (text) => text.toLowerCase().split(/[\s._-]+/).filter((word) => word !== "");
 var nameWords = (file2) => splitWords(path39.posix.parse(file2).name);
 var casedWords = (file2) => splitWords(
-  path39.posix.parse(file2).name.replaceAll(new RegExp("(?<=\\p{Ll})(?=\\p{Lu})", "gu"), " ")
+  path39.posix.parse(file2).name.replaceAll(
+    new RegExp("(?<=[\\p{Ll}\\p{N}])(?=\\p{Lu})|(?<=\\p{Lu})(?=\\p{Lu}\\p{Ll})", "gu"),
+    " "
+  )
 );
-var singularsOf = (folder) => [
+var NON_PLURALS = /* @__PURE__ */ new Set([
+  "alias",
+  "analysis",
+  "atlas",
+  "axis",
+  "basis",
+  "bias",
+  "bonus",
+  "bus",
+  "campus",
+  "canvas",
+  "census",
+  "chaos",
+  "corpus",
+  "devops",
+  "focus",
+  "gas",
+  "https",
+  "ios",
+  "js",
+  "lens",
+  "macos",
+  "news",
+  "radius",
+  "redis",
+  "status",
+  "ts",
+  "virus"
+]);
+var singularsOf = (folder) => NON_PLURALS.has(folder) ? [] : [
   .../* @__PURE__ */ new Set([
     singularize(folder),
     ...folder.endsWith("es") ? [folder.slice(0, -1), folder.slice(0, -2)] : []
@@ -34154,13 +34190,14 @@ var usesOf = (text, phrase) => [
     )
   )
 ].map(({ 0: { length }, index }) => ({ end: index + length, start: index }));
+var runsIntoPath = (text, { end }) => /^_*(?:\/|\.[a-z0-9])/i.test(text.slice(end));
 var wordsOf2 = ({ kind, name }) => ` ${[...name, ...kind].join(" ")} `;
 var holds = (phrase, run84) => wordsOf2(phrase).includes(wordsOf2(run84));
 var isNamedInWords = (finding, file2, listFiles2) => {
   const phrases2 = phrasesOf(file2);
   const named = fixTexts(finding).map((text) => ({
     text,
-    uses: phrases2.flatMap((phrase) => usesOf(text, phrase))
+    uses: phrases2.flatMap((phrase) => usesOf(text, phrase)).filter((use) => !runsIntoPath(text, use))
   })).filter(({ uses }) => uses.length > 0);
   if (named.length === 0) return false;
   const rivals = listFiles2().filter((other) => other !== file2).flatMap((other) => rivalsOf(other)).filter((other) => phrases2.some((phrase) => holds(other, phrase)));

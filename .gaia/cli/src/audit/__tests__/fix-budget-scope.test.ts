@@ -323,6 +323,10 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
         'after a bold `Fix:` that follows a dash',
         citing('It is stale - **Fix:** correct the fixer prompt'),
       ],
+      [
+        'after a `Fix:` in parentheses',
+        citing('the anchors are empty (Fix: correct the fixer prompt).'),
+      ],
     ])('is in budget when named %s', async (_where, target) => {
       await expectCommitted(target, FIXER, world());
     });
@@ -436,6 +440,42 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
         {'app/lib/UserService.ts': '', 'app/services/user.ts': ''},
       ],
       [
+        'an earlier fix in single quotes that end in `s`',
+        "The note reads 'Broken. Fix: correct the fixer prompt for callers' and is stale. Fix: delete it.",
+        FIXER,
+        {},
+      ],
+      [
+        'an earlier fix in single quotes holding a possessive on a code span',
+        "The note reads 'Broken `x`'s guard. Fix: correct the fixer prompt.' and is stale. Fix: delete it.",
+        FIXER,
+        {},
+      ],
+      [
+        "another file's whole name after an acronym",
+        'Fix: correct the API service',
+        'app/services/api.ts',
+        {'app/lib/APIService.ts': '', 'app/services/api.ts': ''},
+      ],
+      [
+        "a new file's hyphenated name",
+        'Fix: add user-service.test.ts for the missing case.',
+        'app/services/user.ts',
+        {'app/services/user.ts': ''},
+      ],
+      [
+        'a folder in a path',
+        'Fix: add fixer-prompt/index.ts for the missing case.',
+        FIXER,
+        {},
+      ],
+      [
+        'a folder that ends in `s` and is no plural',
+        'Fix: give the banner new text.',
+        'app/news/banner.ts',
+        {'app/news/banner.ts': ''},
+      ],
+      [
         'an earlier fix in a code span, beside a fenced backtick',
         'A `` ` `` before `Broken. Fix: correct the fixer prompt.` is misread. Fix: delete it.',
         FIXER,
@@ -464,6 +504,18 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
     test('words in two list items of a direction admit nothing', async () => {
       await expectParked(
         finding({direction: '- the fixer\n  - prompt', file: PARK_STAGES}),
+        FIXER,
+        world()
+      );
+    });
+
+    test('words a blank line parts in a failure scenario admit nothing', async () => {
+      await expectParked(
+        finding({
+          failureScenario:
+            'It parks. Fix: rerun the fixer\n\nPrompt wording stays as it is.',
+          file: PARK_STAGES,
+        }),
         FIXER,
         world()
       );

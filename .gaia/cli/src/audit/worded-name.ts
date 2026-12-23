@@ -16,17 +16,22 @@ import {escapeRegExp} from '../util/escape-regexp.js';
 import type {Finding} from './state.js';
 
 // A marker that opens a sentence, bold or emphasized or not. Emphasis that
-// closes after a plain word ends no sentence.
+// closes after a plain word ends no sentence. An opening bracket may lead it.
 const FIX_OPENING =
-  /(?:^|(?<=[!"'.?\])`…”’][*_]{0,3})\s)[*_]*Fix[*_]*:[*_]*\s+/u;
+  /(?:^|(?<=[!"'.?\])`…”’][*_]{0,3})\s)[([{]?[*_]*Fix[*_]*:[*_]*\s+/u;
 // The last bare marker, emphasized or not, when none opens a sentence.
-const BARE_REQUEST = /\s[*_]*Fix[*_]*:[*_]*\s+/g;
+const BARE_REQUEST = /\s[([{]?[*_]*Fix[*_]*:[*_]*\s+/g;
 
-// Single-quoted text, straight or curly. A mark after a letter, digit, backtick,
-// closing quote or closing bracket opens none, nor does a possessive `'s`; one
-// before a letter or digit is an apostrophe, which closes none.
-const SINGLE_QUOTED_SPAN =
-  /(?<![\p{L}\p{N}`"”’)\]}])'(?!\s|s(?![\p{L}\p{N}]))(?:[^']|'(?=[\p{L}\p{N}]))+?(?<!\s)'(?![\p{L}\p{N}])|‘(?:[^‘’]|’(?=[\p{L}\p{N}]))*’(?![\p{L}\p{N}])/gu;
+// A straight single quote that can open a span: a mark after a letter, digit,
+// backtick, closing quote or closing bracket cannot, nor can a possessive `'s`.
+const OPENING_MARK = String.raw`(?<![\p{L}\p{N}\x60"”’)\]}])'(?!\s|s(?![\p{L}\p{N}]))`;
+
+// Single-quoted text, straight or curly. A mark before a letter or digit is an
+// apostrophe, which closes none.
+const SINGLE_QUOTED_SPAN = new RegExp(
+  String.raw`${OPENING_MARK}(?:[^']|'(?=[\p{L}\p{N}]))+?(?<!\s)'(?![\p{L}\p{N}])|‘(?:[^‘’]|’(?=[\p{L}\p{N}]))*’(?![\p{L}\p{N}])`,
+  'gu'
+);
 
 // An odd count of single backticks leaves one unpaired, and it would pair across
 // a `Fix:` with the fix's own code span, so it is taken out of the pairing. A
@@ -54,13 +59,17 @@ const blanked = (length: number): string => '_'.repeat(length);
 
 // A span across a sentence-opening `Fix:` quotes nothing when its opening mark
 // is unpaired: another mark opens inside it, or it ends on a plural possessive.
+// A quote may end the same way, so the possessive reading holds only when no
+// later `Fix:` is left to be the finding's own.
 const isStrayOpened = (span: string, after: string): boolean => {
   const inner = span.slice(1, -1);
 
   return (
     FIX_OPENING.test(inner) &&
-    (/(?<![\p{L}\p{N}])'(?!\s)/u.test(inner) ||
-      (inner.endsWith('s') && /^\s\p{Ll}/u.test(after)))
+    (new RegExp(OPENING_MARK, 'u').test(inner) ||
+      (inner.endsWith('s') &&
+        /^\s\p{Ll}/u.test(after) &&
+        !FIX_OPENING.test(after)))
   );
 };
 
@@ -94,15 +103,20 @@ const withoutQuoted = (text: string): string =>
 
 // What `summary` asks to change: the text after the first `Fix:` that opens a
 // sentence, so a later one hides no earlier ask, else after the last bare one. A
-// quoted `Fix:` is no ask. Empty with none.
+// quoted `Fix:` is no ask. Empty with none. The marker is read on one line, and
+// the text returned marks each blank line, so words it parts stay apart.
 const fixRequest = (summary: string): string => {
-  const flat = onOneLine(summary);
-  const unquoted = withoutQuoted(flat);
+  const paragraphs = summary
+    .split(/\n\s*\n/)
+    .map((paragraph) => onOneLine(paragraph))
+    .filter((paragraph) => paragraph !== '');
+  const unquoted = withoutQuoted(paragraphs.join(' '));
   const marker =
     FIX_OPENING.exec(unquoted) ?? [...unquoted.matchAll(BARE_REQUEST)].pop();
 
+  // Both joins are one character wide, so the marker's offset holds in each.
   return marker === undefined ? '' : (
-      flat.slice(marker.index + marker[0].length)
+      paragraphs.join('¶').slice(marker.index + marker[0].length)
     );
 };
 
@@ -128,24 +142,62 @@ const splitWords = (text: string): string[] =>
 const nameWords = (file: string): string[] =>
   splitWords(path.posix.parse(file).name);
 
-// `UserService.ts` also reads "user service". Only a rival is read this way, so
-// the split never admits a file.
+// `UserService.ts` also reads "user service", and `APIService.ts` "api service".
+// Only a rival is read this way, so the split never admits a file.
 const casedWords = (file: string): string[] =>
   splitWords(
-    path.posix.parse(file).name.replaceAll(/(?<=\p{Ll})(?=\p{Lu})/gu, ' ')
+    path.posix
+      .parse(file)
+      .name.replaceAll(
+        /(?<=[\p{Ll}\p{N}])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})/gu,
+        ' '
+      )
   );
+
+// Folder names that end in `s` and are no plural.
+const NON_PLURALS = new Set([
+  'alias',
+  'analysis',
+  'atlas',
+  'axis',
+  'basis',
+  'bias',
+  'bonus',
+  'bus',
+  'campus',
+  'canvas',
+  'census',
+  'chaos',
+  'corpus',
+  'devops',
+  'focus',
+  'gas',
+  'https',
+  'ios',
+  'js',
+  'lens',
+  'macos',
+  'news',
+  'radius',
+  'redis',
+  'status',
+  'ts',
+  'virus',
+]);
 
 // The spelling alone does not say whether an `-es` plural adds `es` or `s`
 // (`aliases`, `caches`), so both singulars are read.
 const singularsOf = (folder: string): string[] =>
-  [
-    ...new Set([
-      singularize(folder),
-      ...(folder.endsWith('es') ?
-        [folder.slice(0, -1), folder.slice(0, -2)]
-      : []),
-    ]),
-  ].filter((kind) => kind !== folder && kind !== '');
+  NON_PLURALS.has(folder) ?
+    []
+  : [
+      ...new Set([
+        singularize(folder),
+        ...(folder.endsWith('es') ?
+          [folder.slice(0, -1), folder.slice(0, -2)]
+        : []),
+      ]),
+    ].filter((kind) => kind !== folder && kind !== '');
 
 // A file's name, its extension, and its folder in the singular (none when the
 // name stands alone).
@@ -199,6 +251,11 @@ const usesOf = (text: string, phrase: Phrase): Span[] =>
     ),
   ].map(({0: {length}, index}) => ({end: index + length, start: index}));
 
+// A `/`, or a dot and more, makes the words part of another file's path or name.
+// Only an admitting use is refused for it: a rival still takes its words.
+const runsIntoPath = (text: string, {end}: Span): boolean =>
+  /^_*(?:\/|\.[a-z0-9])/i.test(text.slice(end));
+
 const wordsOf = ({kind, name}: Phrase): string =>
   ` ${[...name, ...kind].join(' ')} `;
 
@@ -222,7 +279,9 @@ export const isNamedInWords = (
   const named = fixTexts(finding)
     .map((text) => ({
       text,
-      uses: phrases.flatMap((phrase) => usesOf(text, phrase)),
+      uses: phrases
+        .flatMap((phrase) => usesOf(text, phrase))
+        .filter((use) => !runsIntoPath(text, use)),
     }))
     .filter(({uses}) => uses.length > 0);
 
