@@ -33,7 +33,8 @@ import {
   loadTapes,
   machineryDrift,
 } from './load.js';
-import {inlineScriptDigests, scopeRuleSchema, scoreRule} from './replay.js';
+import {inlineScriptDigests, scopeRuleSchema} from './replay.js';
+import {scoreRule} from './score.js';
 import {securityTraces} from './tape.js';
 
 const {values} = parseArgs({

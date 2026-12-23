@@ -3,8 +3,10 @@ import {z} from 'zod';
 import {existsSync, readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {gunzipSync} from 'node:zlib';
-import {labelFileSchema, scopeRuleSchema} from './replay.js';
-import type {LabelRow, ScopeRule} from './replay.js';
+import {scopeRuleSchema} from './replay.js';
+import type {ScopeRule} from './replay.js';
+import {labelFileSchema} from './score.js';
+import type {LabelRow} from './score.js';
 import {
   contentDigest,
   MACHINERY_DIGESTS_FILE,

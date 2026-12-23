@@ -19,14 +19,9 @@ import {
   loadTapes,
   machineryDrift,
 } from '../load.js';
-import {
-  inlineScriptDigests,
-  isCounted,
-  replayRun,
-  scopeRules,
-  scoreRule,
-} from '../replay.js';
+import {inlineScriptDigests, replayRun, scopeRules} from '../replay.js';
 import type {ScopeRule} from '../replay.js';
+import {isCounted, scoreRule} from '../score.js';
 import {
   contentDigest,
   MACHINERY_DIGESTS_FILE,

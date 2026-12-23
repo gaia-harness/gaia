@@ -13,9 +13,10 @@ import path from 'node:path';
 import {PR_BODY_FILE} from '../../audit/state.js';
 import {runTypeScript} from '../../util/run-typescript-fixture.js';
 import {loadMachineryDigests, loadTapes} from '../load.js';
-import {inlineScriptDigests, replayRun, scoreRule} from '../replay.js';
-import type {LabelRow} from '../replay.js';
+import {inlineScriptDigests, replayRun} from '../replay.js';
 import {securityRunsOf} from '../run-table.js';
+import {scoreRule} from '../score.js';
+import type {LabelRow} from '../score.js';
 import {securityTraces} from '../tape.js';
 import type {RunTape} from '../tape.js';
 
