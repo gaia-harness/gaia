@@ -44,7 +44,7 @@ _audit_scope_wiki_records() {
     rm -f "$pages_file"
     return 1
   fi
-  if ! printf '%s\n' "$listing" | NEVER="$(printf '%s\n' "${_AUDIT_SCOPE_WIKI_NEVER_INSTRUCTION[@]}")" awk '
+  if ! printf '%s\n' "$listing" | NEVER="$(printf '%s\n' ${_AUDIT_SCOPE_WIKI_NEVER_INSTRUCTION[@]+"${_AUDIT_SCOPE_WIKI_NEVER_INSTRUCTION[@]}"})" awk '
     BEGIN { count = split(ENVIRON["NEVER"], never, "\n") }
     /^wiki\/.*\.md$/ {
       for (i = 1; i <= count; i++) {
