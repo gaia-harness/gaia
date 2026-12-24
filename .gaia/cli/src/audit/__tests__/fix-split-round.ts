@@ -205,7 +205,7 @@ export const DROPPED_SPLITS: DroppedSplit[] = [
       : [{detail: PARTS, kind: 'enforcement-path'}],
   },
   {
-    name: 'has an enforcement path refused after more errors than the log keeps',
+    name: 'has an enforcement path refused after more errors than the abandon message keeps',
     reason: 'its split needs a path the fixer may not change',
     split: SPLIT,
     verifierErrors: (root) =>
