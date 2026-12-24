@@ -1,9 +1,11 @@
 #!/usr/bin/env bats
 
-# Tests for where .claude/hooks/block-rm-rf.sh ends an `rm` segment when the
-# command holds quotes. block-rm-rf.bats covers which targets are denied.
+# Tests for which text .claude/hooks/block-rm-rf.sh reads as the targets of an
+# `rm`: where a segment ends when the command holds quotes, and where a target
+# ends when a shell character touches it. block-rm-rf.bats covers which targets
+# are denied.
 #
-# The rule: a target counts only when it is an operand of that `rm`. A separator
+# The rule for a segment: a target counts only when it is an operand of that `rm`. A separator
 # inside quotes is part of an operand and ends nothing. A quote character with no
 # quoting force (in a heredoc body, in a comment, after a backslash) changes
 # nothing about where the segment ends.
@@ -45,6 +47,28 @@ setup() {
   expect_rm_verdict "absolute path" allow "${before}rm -f notes.txt; cat /etc/hosts" || failed=1
   expect_rm_verdict "a piped commit whose message has an apostrophe" allow \
     "git commit -F - <<'E' 2>&1 | tail -3"$'\n'"the audit's rewrite"$'\n'"E"$'\n'"rm -f notes.txt; git diff -- ." || failed=1
+  [ "$failed" -eq 0 ]
+}
+
+@test "a target keeps its verdict when a shell character touches it with no space" {
+  local failed=0 target verdict shape command
+  # Every combination of a target and what touches it. The target decides alone.
+  for target in . ./ '*' '~' '$HOME' '${HOME}' '"$HOME"' '$PWD' .git .claude node_modules /etc dist build/output '$(pwd)'; do
+    case "$target" in dist | build/output | '$(pwd)') verdict=allow ;; *) verdict=deny ;; esac
+    for shape in '(@)' '$(@)' '"$(@)"' '`@`' '(cd x && (@))' '@;ls' '@&' '@|cat' '@<in' '@>out' '@>>out' '(@>out)'; do
+      command="${shape%%@*}rm -rf $target${shape#*@}"
+      expect_rm_verdict "$command" "$verdict" "$command" || failed=1
+    done
+  done
+  [ "$failed" -eq 0 ]
+}
+
+@test "a target refused as written stays refused, and a name ending in a parenthesis stays allowed" {
+  local failed=0
+  expect_rm_verdict "an absolute path ending in a substitution" deny 'rm -rf /tmp/$(pwd)' || failed=1
+  expect_rm_verdict "a home path ending in a parenthesis" deny 'rm -rf ~/x)' || failed=1
+  expect_rm_verdict "a quoted name ending in a parenthesis" allow 'rm -rf "notes(old)"' || failed=1
+  expect_rm_verdict "output sent to a file" allow 'rm -rf dist >out 2>&1' || failed=1
   [ "$failed" -eq 0 ]
 }
 

@@ -28,7 +28,7 @@ deny() {
 # lib/rm-scratch-paths.sh loaded.
 # shellcheck disable=SC2154  # those locals belong to the caller
 _rm_judge_segment() {
-  local rm_segment="$1" tokens token i first_segment flags_given rm_label repository_root_physical
+  local rm_segment="$1" tokens token i word_count first_segment flags_given rm_label repository_root_physical
 
   # Tokenize and inspect non-flag args.
   read -r -a tokens < <(printf '%s\n' "$rm_segment")
@@ -87,6 +87,20 @@ _rm_judge_segment() {
     fi
   done
   rm_label="rm${flags_given}"
+
+  # A redirection, a closing parenthesis or a backtick can end a word with no
+  # space, so the target of `(rm -rf .)` arrives as `.)`. Judge each such word
+  # twice: as written, because a target may really end in one (`/x/$(pwd)`), and
+  # again, after every word as written, without them.
+  word_count=${#tokens[@]}
+  for ((i = 1; i < word_count; i++)); do
+    gaia_safe_strip_quote_bytes_or_refuse "${tokens[i]}"
+    token=${GAIA_SAFE_STRIPPED%%[<>]*}
+    while [[ "$token" == *[\)\`] ]]; do token=${token%?}; done
+    if [[ -n "$token" && "$token" != "$GAIA_SAFE_STRIPPED" ]]; then
+      tokens[${#tokens[@]}]=$token
+    fi
+  done
 
   for ((i = 1; i < ${#tokens[@]}; i++)); do
     token=${tokens[i]}
