@@ -41,6 +41,7 @@ import type {RecordFinding} from './record.js';
 import {
   comparableFile,
   hasSecurityWords,
+  holdsSecurity,
   isCoveredBy,
   statedProblem,
 } from './run-security.js';
@@ -215,12 +216,15 @@ const rowKey = (location: string, words: string): string =>
 
 /**
  * An earlier run's unfixed findings this run left unchecked and the comment
- * withholds as security. No finding of this run counts them. One a person's
+ * withholds as security: the ones the set covers, or every one when this run
+ * raised a security finding, which empties the carried list
+ * (`carriedFindings`). No finding of this run counts them. One a person's
  * accept settles is `keptSecurityLines`' to count.
  */
 export const withheldPriors = (summary: AuditSummary): Finding[] => {
   const set = publishedSecuritySet(summary);
   const accepts = settlingOf(summary);
+  const dropsEveryPrior = holdsSecurity(summary.findings);
 
   return uncheckedPriors(summary)
     .map(asPriorFinding)
@@ -228,7 +232,7 @@ export const withheldPriors = (summary: AuditSummary): Finding[] => {
       (finding) =>
         (finding.outcome === 'deferred' ||
           unfixedOutcomes.has(finding.outcome)) &&
-        isCoveredBy(set, finding) &&
+        (dropsEveryPrior || isCoveredBy(set, finding)) &&
         !isAcceptedFinding(accepts, finding)
     )
     .map((finding) => ({...finding, isSecurity: true}));

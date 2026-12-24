@@ -209,12 +209,18 @@ export const authoredOpenMinors = (
 export const deferralNote = (deferral: Deferral): string =>
   `deferred (criterion ${deferral.criterion}, by the ${deferral.by}): ${deferral.reason}`;
 
-/** Marks `finding` deferred under `deferral`. */
+/**
+ * Marks `finding` deferred under `deferral`. Never one marked security, one
+ * marked only by a security finding's words included: the comment gives it no
+ * row or key, so it stays standing and the run parks on it.
+ */
 export const deferFinding = (
   context: Pick<FlowContext, 'auditFolder' | 'effects'>,
   finding: Finding,
   deferral: Deferral
 ): void => {
+  if (finding.isSecurity) return;
+
   finding.outcome = 'deferred';
   finding.deferral = deferral;
   finding.notes.push(deferralNote(deferral));

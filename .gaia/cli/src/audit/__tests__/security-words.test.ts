@@ -9,7 +9,11 @@ import {NO_RESIDUALS} from '../comment-opening.js';
 import type {AuditSummary} from '../comment.js';
 import {runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
-import {isFixableMinor} from '../minor-rubric.js';
+import {
+  deferByDriver,
+  isFixableMinor,
+  parkOnAuthoredLeftStanding,
+} from '../minor-rubric.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import type {RecordFinding} from '../record.js';
 import {addFindings} from '../review.js';
@@ -339,5 +343,41 @@ describe('an earlier run’s finding a prose run’s fixed security finding cove
 
     expect(comment).toContain('Diverted security findings: 2, 1 not fixed');
     expect(comment).not.toContain(NO_RESIDUALS);
+  });
+
+  test('counts a deferred finding the security finding does not cover', () => {
+    const comment = publishedComment({
+      findings: [flagged({outcome: 'fixed'})],
+      tier: prosePlan([
+        {
+          file: 'src/plain.ts',
+          id: 'review#1',
+          outcome: 'deferred',
+          severity: 'Minor',
+          summary: 'The reader is slow.',
+        },
+      ]),
+    });
+
+    expect(comment).toContain('Diverted security findings: 2, 1 not fixed');
+    expect(comment).not.toContain(NO_RESIDUALS);
+  });
+});
+
+const isAuthored = (entry: Finding): boolean => entry.id === 'review#1';
+
+describe('a Minor marked security only by repeating a finding’s words', () => {
+  test('is never deferred in the full loop, so the run parks on it', () => {
+    const run = context();
+    const minor = plain({isSecurity: true, outcome: 'open'});
+
+    run.loop = {isAuthored, isUnacceptedAuthored: isAuthored};
+    run.state.findings = [flagged({outcome: 'fixed'}), minor];
+    deferByDriver(run, [minor], 'after-last-round');
+
+    expect(minor.outcome).toBe('open');
+    expect(() => {
+      parkOnAuthoredLeftStanding(run, isAuthored);
+    }).toThrow('neither fixed nor deferred');
   });
 });

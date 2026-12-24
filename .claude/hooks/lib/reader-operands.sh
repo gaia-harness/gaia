@@ -369,7 +369,7 @@ _gaia_ro_grep_operands() {
 # regardless of command word, since the target may be a bare assignment
 # (`x=$(<f)`) with no recognizable command word at all.
 _gaia_ro_redirect_operand() {
-  local segment="$1" before rest candidate
+  local segment="$1" before rest candidate open_before
   case "$segment" in
     *'<'*) : ;;
     *) return 0 ;;
@@ -391,6 +391,13 @@ _gaia_ro_redirect_operand() {
   rest=${rest#"${rest%%[![:space:]]*}"}
   candidate=${rest%%[[:space:])]*}
   if [ -n "$candidate" ]; then
+    # A segment that leaves a quote open was cut inside a quoted string, so the
+    # quote read as opening before the `<` closes that string instead.
+    open_before=$_gaia_ro_open_quote
+    _gaia_ro_open_quote=''
+    _gaia_ro_track_quotes "$segment"
+    [ -z "$_gaia_ro_open_quote" ] || open_before=''
+    _gaia_ro_open_quote=$open_before
     _gaia_ro_track_quotes "$candidate"
     _gaia_ro_emit_path "$candidate"
   fi

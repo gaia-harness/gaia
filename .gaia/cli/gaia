@@ -31013,6 +31013,7 @@ var authoredOpenMinors = (context, findings) => {
 };
 var deferralNote = (deferral) => `deferred (criterion ${deferral.criterion}, by the ${deferral.by}): ${deferral.reason}`;
 var deferFinding = (context, finding, deferral) => {
+  if (finding.isSecurity) return;
   finding.outcome = "deferred";
   finding.deferral = deferral;
   finding.notes.push(deferralNote(deferral));
@@ -41849,8 +41850,9 @@ var rowKey2 = (location2, words2) => `${location2}\0${words2}`;
 var withheldPriors = (summary) => {
   const set2 = publishedSecuritySet(summary);
   const accepts = settlingOf(summary);
+  const dropsEveryPrior = holdsSecurity(summary.findings);
   return uncheckedPriors(summary).map(asPriorFinding).filter(
-    (finding) => (finding.outcome === "deferred" || unfixedOutcomes.has(finding.outcome)) && isCoveredBy(set2, finding) && !isAcceptedFinding(accepts, finding)
+    (finding) => (finding.outcome === "deferred" || unfixedOutcomes.has(finding.outcome)) && (dropsEveryPrior || isCoveredBy(set2, finding)) && !isAcceptedFinding(accepts, finding)
   ).map((finding) => ({ ...finding, isSecurity: true }));
 };
 var withheldRowCount = (summary) => {

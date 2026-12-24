@@ -297,7 +297,16 @@ run_settings_row() {
     'cat "$directory"/mode=test/".env"' \
     "sed -n 1p config/'.env'.local" \
     "awk 1 \"\$directory\"/'.env'" \
-    'sed -n 1,3p "$directory"/".env"'; do
+    'sed -n 1,3p "$directory"/".env"' \
+    'grep -c "(TOKEN)" < "$directory"/".env"' \
+    "grep -c 'a|b' < \"\$directory\"/'.env'" \
+    'grep -c "a;b" < "$directory"/".env"' \
+    "grep -c 'a&b' < \"\$directory\"/'.env'" \
+    'grep -c "(" < "$directory"/".env"' \
+    'grep -c "b)" < "$directory"/".env"' \
+    $'grep -c "a\nb" < "$directory"/".env"' \
+    'grep -c "a;b" < "$directory"/"secrets"/prod.json' \
+    'echo "a;b"; cat < "$directory"/".env"'; do
     run_verdict_row "Bash|deny|$command" || return 1
   done
   # The walk reads a word in pieces of 200 characters: here the backslash ends
@@ -328,7 +337,8 @@ run_settings_row() {
 # copies the whole of it each time.
 # bats test_tags=protected
 @test "a command holding hundreds of quoted words is judged in seconds" {
-  local glued spaced row verdict command_line payload start=$SECONDS
+  local glued spaced row verdict command_line payload TIMEFORMAT='%U %S'
+  : >"$BATS_TEST_TMPDIR/times"
   glued=$(printf '"a%s"' {1..600})
   spaced=$(printf ' "a%s"' {1..600})
   for row in \
@@ -338,11 +348,15 @@ run_settings_row() {
     "deny|grep TOKEN$spaced .env"; do
     verdict=${row%%|*} command_line=${row#*|}
     payload=$(jq -n --arg command "$command_line" '{tool_name: "Bash", tool_input: {command: $command}}')
-    run /bin/bash "$HOOK_ABSOLUTE_PATH" <<<"$payload"
+    status=0
+    { time /bin/bash "$HOOK_ABSOLUTE_PATH" <<<"$payload" >"$BATS_TEST_TMPDIR/output" 2>&1; } \
+      2>>"$BATS_TEST_TMPDIR/times" || status=$?
+    output=$(cat "$BATS_TEST_TMPDIR/output")
     [ "$status" -eq 0 ] || return 1
     if [ "$verdict" = deny ]; then assert_denied_by_json || return 1; else assert_allowed_by_json || return 1; fi
   done
-  [ $((SECONDS - start)) -lt 10 ]
+  # CPU time, because a busy machine stretches the wall time.
+  awk '{ total += $1 + $2 } END { print "user and system seconds: " total; exit !(NR == 4 && total < 10) }' "$BATS_TEST_TMPDIR/times"
 }
 
 # The limit is above what judging these commands takes, and below what they take
@@ -409,6 +423,24 @@ run_settings_row() {
   done
   gaia_names_sensitive_word 'pnpm test 2>&1' && return 1
   return 0
+}
+
+# The other half of the segment skip: it walks only a segment that may dump or
+# holds a reader, so a reader its pattern misses is never judged.
+# bats test_tags=protected
+@test "every reader and dump word is still judged, plain and quoted" {
+  local reader readers=()
+  . "$HOOKS_SOURCE_DIRECTORY/lib/reader-operands.sh"
+  read -r -a readers <<<"$_GAIA_RO_PLAIN_READERS $_GAIA_RO_GREP_READERS"
+  [ "${#readers[@]}" -gt 20 ] || return 1
+  for reader in "${readers[@]}"; do
+    run_verdict_row "Bash|deny|$reader x .env" || return 1
+    run_verdict_row "Bash|deny|\"$reader\" x .env" || return 1
+  done
+  for reader in env printenv; do
+    run_verdict_row "Bash|deny|$reader" || return 1
+    run_verdict_row "Bash|deny|\"$reader\"" || return 1
+  done
 }
 
 # Commands a shipped skill runs through a variable: a quoted grep pattern with a
