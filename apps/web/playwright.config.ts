@@ -117,10 +117,10 @@ export default defineConfig({
     // skips, naming the build command. It shares the Storybook port with
     // `pnpm storybook`: if that is running, this server exits with a message
     // naming the conflict and the run aborts, so stop `pnpm storybook` first.
-    // Listed first, so it is up before the slow dev-server start: the guard that
-    // refuses a second `pnpm pw` sees only a listening server.
+    // Listed first, so it is up before the slow dev-server start: a direct
+    // `pnpm build-storybook` sees a run that holds no lock only by its server.
     {
-      command: `pnpm exec tsx .playwright/storybook-server.ts ${ports.storybookPort}`,
+      command: `pnpm exec tsx .playwright/storybook-server.ts ${ports.storybookPort} ${process.pid}`,
       reuseExistingServer: decideServerReuse({
         isContinuousIntegration: !!process.env.CI,
         port: ports.storybookPort,

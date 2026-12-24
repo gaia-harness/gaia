@@ -135,7 +135,7 @@ const askOperatingSystemForPort = async (): Promise<number> =>
 // the dev server's own start-up check probes: a loopback-only server (Vite's
 // default) coexists with a wildcard bind on macOS, so a wildcard bind alone
 // would accept a port another worker's server already answers on.
-const findFreePort = async (): Promise<number> => {
+export const findFreePort = async (): Promise<number> => {
   for (;;) {
     const port = await askOperatingSystemForPort();
 

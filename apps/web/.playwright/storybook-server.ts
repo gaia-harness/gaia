@@ -6,12 +6,15 @@ import {
   STORYBOOK_READY_PATH,
   STORYBOOK_SERVER_MARKER,
 } from '../dev-ports-reuse';
+import {isProcessAlive} from './worker-server';
 
 // Serves the built Storybook (`pnpm build-storybook`) for the Storybook specs.
 // A missing build still starts the server, so the other specs run; every
 // Storybook spec fails, naming the build command. `/__ready` answers 200
 // regardless, so Playwright's readiness probe never depends on the build. Its
-// body tells `storybook-build-guard.ts` this server apart from `pnpm storybook`.
+// body tells `storybook-run.ts` this server apart from `pnpm storybook`. Given
+// the Playwright runner's PID, it exits once that process is gone, since a
+// killed run cannot stop it and the leftover server would refuse the next one.
 
 const MIME_TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
@@ -34,9 +37,11 @@ const root = path.resolve(
   'storybook-static'
 );
 const port = Number(process.argv[2]);
+const runnerArgument = process.argv.at(3);
+const RUNNER_CHECK_INTERVAL_MILLISECONDS = 500;
 
 if (!Number.isInteger(port) || port < 1) {
-  throw new Error('Usage: tsx storybook-server.ts <port>');
+  throw new Error('Usage: tsx storybook-server.ts <port> [runner-pid]');
 }
 
 const server = http.createServer((request, response) => {
@@ -92,3 +97,13 @@ server.on('error', (error: NodeJS.ErrnoException) => {
 });
 
 server.listen(port, '127.0.0.1');
+
+if (runnerArgument !== undefined) {
+  const watch = setInterval(() => {
+    if (isProcessAlive(Number(runnerArgument))) return;
+
+    clearInterval(watch);
+    server.close();
+    server.closeAllConnections();
+  }, RUNNER_CHECK_INTERVAL_MILLISECONDS);
+}
