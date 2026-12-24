@@ -60,7 +60,7 @@ choose() {
 }
 
 changed_since_base() {
-  git -C "$CHECKOUT" diff --name-only "$BASE" "$MERGED" | tr '\n' ' '
+  git -C "$CHECKOUT" diff --name-only -z "$BASE" "$MERGED" | tr '\0' ' '
 }
 
 @test "a pull request with an earlier green run compares with the commit that run tested, main's changes since included (case table: branch moved, main moved, main merged in, nothing changed)" {
