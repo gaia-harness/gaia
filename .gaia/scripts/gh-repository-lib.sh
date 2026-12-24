@@ -131,7 +131,7 @@ _gaia_gh_opener_is_literal() {
 # not closed, so a later command's flag can still count as gh's. With
 # `keep-running`, a body the shell runs a substitution in (unquoted WORD) stays.
 _gaia_gh_collapse_heredocs() {
-  local text="$1" newline=$'\n' collapsed="" before after delimiter terminator body rest quoted_word=$'^-?[ \t]*[\'"\\]'
+  local text="$1" newline=$'\n' collapsed="" before after delimiter terminator body live_body rest quoted_word=$'^-?[ \t]*[\'"\\]'
   # shellcheck disable=SC2016  # the literal opener text, never expanded
   local opener='$(cat <<'
   local delimiter_pattern=$'^-?[ \t]*[\'"\\]?([A-Za-z_][A-Za-z0-9_]*)[\'"]?[ \t]*\n' indented_terminator
@@ -155,8 +155,11 @@ _gaia_gh_collapse_heredocs() {
     rest="${body#*"$terminator"}"
     [ "$rest" != "$body" ] || break
     if [ "${2:-}" = keep-running ] && ! [[ $after =~ $quoted_word ]]; then
+      # An escaped character starts no substitution.
+      live_body="${body%%"$terminator"*}"
+      live_body="${live_body//\\?/}"
       # shellcheck disable=SC2016  # literal patterns, never expanded
-      case "${body%%"$terminator"*}" in
+      case "$live_body" in
         *'$('* | *'`'*)
           collapsed="$collapsed$before$opener"
           text="$after"

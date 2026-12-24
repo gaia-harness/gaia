@@ -115,14 +115,19 @@ fi
 # A quote inside a `$(cat <<WORD` body would end the quoted span around it, so
 # its text would read as commands, pipes and redirections. The counts of other gh
 # commands below read $command_view, which keeps a body the shell runs a
-# substitution in, and every body when the create stands nowhere else: the
-# command is then another one that mentions it.
+# substitution in. It keeps every body when no create stands outside them, since
+# the command may only mention one, and when a shell or `eval` may run them.
 if type _gaia_gh_collapse_heredocs >/dev/null 2>&1; then
   _gaia_gh_collapse_heredocs "$statements_text"
   # shellcheck disable=SC2154  # set by the call above
   statements_text="$_gaia_gh_collapsed"
   _gaia_gh_collapse_heredocs "$command_view" keep-running
-  if [[ $_gaia_gh_collapsed =~ $verb_pattern ]]; then command_view="$_gaia_gh_collapsed"; fi
+  _gh_create_command='gh[[:space:]]+((-R|--repo)[=[:space:]]*[^[:space:]]+[[:space:]]+)?pr[[:space:]]+create([[:space:]]|$)'
+  # Unquoted words may stand ahead of the shell (`env`, `timeout 5`, a path).
+  _gh_shell_command=$'(^|[;&|(`\n])([^"\';&|()`]*[[:space:]/])?(eval|ssh|(ba|da|k|z)?sh)([[:space:])]|$)'
+  if [[ $_gaia_gh_collapsed =~ $_gh_create_command ]] && ! [[ $_gaia_gh_collapsed =~ $_gh_shell_command ]]; then
+    command_view="$_gaia_gh_collapsed"
+  fi
 fi
 
 # Which pull request URL is the create's. A create prints its URL alone on a
@@ -288,8 +293,8 @@ fi
 # With the create unseen, a lone URL may come from another substitution. Only a
 # second command of a kind that answers with pull request links casts that
 # doubt, so `$(gh release view)` beside the create does not. Known limit: a
-# mention in a title, or a later `$(gh pr view "$url")`, casts it too and loses
-# the edge.
+# mention in a title or in a body left in $command_view, or a later
+# `$(gh pr view "$url")`, casts it too and loses the edge.
 _gh_link_command='(^|[^[:alnum:]_-])gh[[:space:]]+((-R|--repo)[=[:space:]]*[^[:space:]]+[[:space:]]+)?(pr|issue|api|search|status)([[:space:]]|$)'
 if [ "$_gh_create_seen" = 0 ] && [[ $command_view =~ $_gh_link_command ]] &&
   [[ ${command_view#*"${BASH_REMATCH[0]}"} =~ $_gh_link_command ]]; then
