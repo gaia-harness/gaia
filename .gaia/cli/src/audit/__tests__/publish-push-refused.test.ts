@@ -1,7 +1,7 @@
 import {expect, test} from 'vitest';
 import {publishVerdict} from '../publish.js';
-import {fail, fakeEffects, ok} from './fake-effects.js';
-import {contextFor, FOLDER, isGh, summary} from './publish-world.js';
+import {fail, fakeEffects} from './fake-effects.js';
+import {contextFor, FOLDER, githubAt, summary} from './publish-world.js';
 
 // The head on GitHub: a refused push leaves it behind the fix commit.
 const PUSHED_HEAD = 'c'.repeat(40);
@@ -12,12 +12,6 @@ test.each([true, false])(
     let posted: string | undefined;
     const effects = fakeEffects({
       onRun: (call) => {
-        if (isGh(call, 'repo', 'view')) return ok('o/r\n');
-
-        if (isGh(call, 'pr', 'view') && call.args.includes('headRefOid')) {
-          return ok(`${PUSHED_HEAD}\n`);
-        }
-
         if (call.args.some((argument) => argument.startsWith('body=@'))) {
           posted = effects.files.get(`${FOLDER}/pr-comment.md`);
         }
@@ -26,7 +20,7 @@ test.each([true, false])(
             call.args.some((argument) => argument.endsWith('autonomy-park.sh'))
           ) ?
             fail('autonomy-park: push refused: FAIL  knip apps/web', 1)
-          : undefined;
+          : githubAt(PUSHED_HEAD)(call);
       },
     });
 

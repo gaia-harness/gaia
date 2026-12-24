@@ -2,7 +2,8 @@
 # push-knip.sh: run knip immediately before a push, for each knip target below
 # that the pushed branch changes, so an unused export fails the push instead of
 # a CI run.
-# Never run at commit time: work in progress has exports nothing imports yet.
+# Never run by the pre-commit hook: work in progress has exports nothing imports
+# yet. An audit fix is finished work, so --working-tree checks it before its commit.
 # CI's knip step stays the fail-safe.
 #
 # Usage: bash .gaia/scripts/push-knip.sh <root> <sha>...
@@ -25,7 +26,9 @@
 # needs knip prints SKIP, as does a run with no pnpm on PATH, a package holding
 # an untracked file (knip would read a file the push does not carry), a package
 # whose untracked files git cannot list, or a package whose knip is not
-# installed; CI's knip is then the check.
+# installed; CI's knip is then the check. Under --working-tree, modified and
+# untracked files are part of what is checked, so neither causes a SKIP; a
+# working tree git cannot snapshot does.
 #
 # A knip that reports findings is run again on HEAD's merge base, in a
 # temporary detached worktree that links this checkout's node_modules

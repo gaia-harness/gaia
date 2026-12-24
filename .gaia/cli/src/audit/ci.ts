@@ -327,7 +327,7 @@ export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
   );
 };
 
-/** Waits for CI after the last push; parks on a timeout, a conflict, a closed pull request or a refusal. */
+/** Waits for CI after the last push; parks on a timeout, a conflict, a closed pull request, a refusal or a base branch that requires no check. */
 export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
   context.stage?.(CI_WAIT_STAGE);
   const waited = await timeStage(context, CI_WAIT_STAGE, async () =>

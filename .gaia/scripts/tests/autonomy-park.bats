@@ -345,7 +345,10 @@ no_side_effects() {
   [ "$output" = "autonomy-park: push refused: FAIL  knip apps/web: fix the findings above" ]
 }
 
-@test "a push refused as not a fast-forward names git's rejection" {
+@test "a push refused as not a fast-forward names git's rejection, not the passing hook's output" {
+  mkdir -p "$WORK/.git/hooks"
+  printf '#!/bin/sh\necho "PASS  knip apps/web"\n' > "$WORK/.git/hooks/pre-push"
+  chmod +x "$WORK/.git/hooks/pre-push"
   git -C "$WORK" push -q origin feat/12-park-me
   git -C "$WORK" commit -q --amend --allow-empty -m rewritten
   park --reason merge-ready --pr 34

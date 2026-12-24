@@ -10,6 +10,7 @@ import {
   scriptedCalls,
   worldEffects,
 } from './fix-world.js';
+import {readEvents} from './gate-events.js';
 
 const gateIn = (
   changed: string[],
@@ -31,15 +32,6 @@ const gateIn = (
 
   return {context, effects, world};
 };
-
-const readEvents = (
-  files: ReadonlyMap<string, string>,
-  auditFolder: string
-): {kind: string; name?: string}[] =>
-  (files.get(`${auditFolder}/events.jsonl`) ?? '')
-    .split('\n')
-    .filter((line) => line !== '')
-    .map((line) => JSON.parse(line) as {kind: string; name?: string});
 
 const stageNames = (
   files: ReadonlyMap<string, string>,
@@ -246,6 +238,24 @@ describe('runGate fix tier', () => {
     await runGate(context, 'fix', 'fix-1-1');
 
     expect(ranGateSteps(world)).toEqual(['value-sets', 'verify-harness']);
+  });
+
+  // A security writer's test named in the log takes the repair from the fixer.
+  test('a failing step is logged without naming the declared files', async () => {
+    const {context, effects} = gateIn(['src/a.ts'], {gate: {typecheck: [1]}});
+
+    const {failedStep, logFile} = await runFixGate(context, 'fix-1-1', {
+      manifestStep: () => ({
+        args: [],
+        command: 'true',
+        name: 'manifest',
+        timeoutSeconds: 1,
+      }),
+      newFiles: ['src/a.ts', 'test/auth.test.ts'],
+    });
+
+    expect(failedStep).toBe('typecheck');
+    expect(effects.files.get(logFile)).not.toContain('test/auth.test.ts');
   });
 
   test('the first failing step stops the gate and is logged under its header', async () => {

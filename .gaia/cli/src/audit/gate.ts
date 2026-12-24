@@ -8,7 +8,7 @@ import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
-import {undeclaredFilesStep, withNewFilesMarked} from './gate-new-files.js';
+import {runOnNewFiles, undeclaredFilesStep} from './gate-new-files.js';
 import {selectGatePaths} from './gate-path-pattern.js';
 import {unfinishedPark} from './model.js';
 import {oracleOutcome} from './oracle-notice.js';
@@ -77,8 +77,8 @@ export const cliBundleStep: GateStep = {
 };
 
 // Exit 2 is a copy on the audited branch that predates `--working-tree`, and
-// 127 a branch without the script: neither is a finding, and the push still
-// checks.
+// 127 a branch without the script: neither is a finding, and CI still runs
+// knip.
 const KNIP_NOT_RUN_EXITS: readonly number[] = [2, 127];
 
 export const fixTierSteps: readonly GateStep[] = [
@@ -238,7 +238,7 @@ const tierSteps = (
   // selects, so it runs on any non-empty maintainer delta.
   if (!isAffecting) return [...leadSteps, ...maintainerSteps];
 
-  // The harness round runs ahead of typecheck, lint and unit: it is cheaper;
+  // The harness round runs ahead of the `fixTierSteps`: it is cheaper;
   // its header in .gaia/tests/verify-harness.sh lists what it runs.
   return [...leadSteps, ...maintainerSteps, ...fixTierSteps];
 };
@@ -361,7 +361,7 @@ const runTier = async (
       runSteps(context, {label, logFile, steps, tier})
     );
 
-  return withNewFilesMarked(context, newFiles ?? [], run);
+  return newFiles ? runOnNewFiles(context, newFiles, run) : run();
 };
 
 /**

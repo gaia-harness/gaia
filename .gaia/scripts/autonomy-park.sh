@@ -260,17 +260,19 @@ mv -f "$scratch/STATE.md" "$state_file" || park_fail "cannot save $state_file"
 if [ -n "$held_commit" ]; then
   printf 'autonomy-park: not pushed: commit %s holds an unexplained protected change\n' "$held_commit" >&2
 elif [ "$local_only" = 0 ] && ! push_output="$(git -C "$tree_root" push -u origin "$branch" 2>&1)"; then
-  # Git ends a refused push with its own lines, which never say why: a hook's or
-  # the server's reason is above them. GAIA's pre-push checks name each failure
-  # on a FAIL line, with a summary after it. Git's `! [rejected]` line is the
-  # reason only when nothing else gives one.
+  # Git ends a refused push with its own lines, which never say why. The reason
+  # is above them: a FAIL line of GAIA's pre-push checks, which print a summary
+  # after it; else the server's last `remote:` line; else git's `! [rejected]`
+  # line, since a pre-push hook that passed has printed lines of its own; else
+  # the last line of the hook that refused.
   park_fail "push refused: $(printf '%s\n' "$push_output" | awk '
-    { sub(/\r$/, ""); sub(/^remote: */, ""); sub(/[[:space:]]+$/, "") }
+    { sub(/[[:space:]]+$/, "") }
+    /^remote:/ { sub(/^remote: */, ""); if ($0 != "") remote = $0; next }
     /^$/ || /^To [^ ]+$/ || /^hint: / || /^error: failed to push some refs/ { if ($0 != "") closing = $0; next }
     /^ ! \[/ { rejected = $0; sub(/^ /, "", rejected); next }
     /^FAIL / { failed = $0 }
     { reason = $0 }
-    END { print (failed != "" ? failed : reason != "" ? reason : rejected != "" ? rejected : closing) }')"
+    END { print (failed != "" ? failed : remote != "" ? remote : rejected != "" ? rejected : reason != "" ? reason : closing) }')"
 fi
 
 if [ -n "$pr" ] && [ "$comment" = 1 ]; then

@@ -3,6 +3,7 @@ import {existsSync, mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {MANIFEST} from '../fix-companions.js';
+import {fail, ok} from './fake-effects.js';
 import {
   answersManifest,
   committedFiles,
@@ -73,6 +74,37 @@ describe(
           (spec) => {
             rmSync(path.join(repositoryRoot, HELPER));
             write(repositoryRoot, FIXED, 'export const help = 1;\n');
+            writeResult(spec.prompt, [FIXED]);
+
+            return undefined;
+          },
+        ],
+      });
+
+      expect(outcome.isCommitted).toBe(true);
+      expect(committedFiles(root, before)).toEqual([FIXED]);
+    });
+
+    test("a check's own untracked output does not fail the gate's next run", async () => {
+      const {before, outcome, root} = await fixRound(scratch, FIXED, {
+        harness: (repositoryRoot) => {
+          const output = path.join(repositoryRoot, 'upload/out.txt');
+
+          if (existsSync(output)) return ok();
+
+          write(repositoryRoot, 'upload/out.txt', 'written by a check\n');
+
+          return fail('a failing check');
+        },
+        steps: (repositoryRoot) => [
+          (spec) => {
+            write(repositoryRoot, FIXED, 'export const help = 1;\n');
+            writeResult(spec.prompt, [FIXED]);
+
+            return undefined;
+          },
+          (spec) => {
+            write(repositoryRoot, FIXED, 'export const help = 2;\n');
             writeResult(spec.prompt, [FIXED]);
 
             return undefined;

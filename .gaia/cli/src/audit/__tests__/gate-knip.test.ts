@@ -14,6 +14,7 @@ import {
   scriptedCalls,
   worldEffects,
 } from './fix-world.js';
+import {readEvents} from './gate-events.js';
 
 describe('the unused-export check in the fix tier', () => {
   test('a fix that leaves an unused export is repaired once and then commits', async () => {
@@ -60,12 +61,9 @@ describe('the unused-export check in the fix tier', () => {
       'fix',
       'fix-1-1'
     );
-    const events = (files.get(`${AUDIT}/events.jsonl`) ?? '')
-      .split('\n')
-      .filter((line) => line.includes('"kind":"gate"'))
-      .map((line) => JSON.parse(line) as {passed?: string; skipped?: string});
+    const event = readEvents(files, AUDIT).find(({kind}) => kind === 'gate');
 
-    return {isPassing: result.isPassing, ...events[0]};
+    return {isPassing: result.isPassing, ...event};
   };
 
   test.each<[string, ProcessResult]>([
