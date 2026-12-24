@@ -6,6 +6,7 @@ import {toLedgerRow} from './ledger.js';
 import {ledgerPath} from './stages-fixture.js';
 import {
   commitToMain,
+  extract,
   git,
   GUIDE,
   judge,
@@ -17,7 +18,7 @@ import {
   write,
 } from './sweep-fixture.js';
 import {openTree} from './tree.js';
-import type {Claim} from './types.js';
+import type {Chunk, Claim} from './types.js';
 
 // Real git over a real repository, on a machine that may be busy.
 vi.setConfig({testTimeout: 30_000});
@@ -116,6 +117,52 @@ test('judges the new text and the records the branch put in doubt, and blocks no
   expect(readLedger()).toStrictEqual(ledger);
 });
 
+test('the plan names each claim and each new text it would judge', async () => {
+  recordCount(git('rev-parse', 'HEAD'));
+  branch();
+
+  const {calls, truth} = world();
+
+  expect(await truth('check --plan')).toBe(0);
+  expect(calls).toHaveLength(0);
+  expect(output()).toContain(
+    '- .gaia/scripts/lookup.sh:4: the lookup finds three results'
+  );
+  expect(output()).toMatch(/^- wiki\/concepts\/Guide\.md:\d+-7$/m);
+});
+
+test('a confirmed fix names the tests that hold the old text, and says when it deletes', async () => {
+  branch();
+
+  const {truth} = world({
+    answers: {
+      confirm: (rows: readonly Claim[]) =>
+        rejudge(rows).map((row) => ({
+          ...row,
+          action: 'delete',
+          new: '',
+          old: NEW_TEXT,
+          pins: ['.gaia/tests/guide.bats'],
+        })),
+      extract: (rows: readonly Chunk[], tree: string) =>
+        extract(rows, tree).map((row) => ({
+          ...row,
+          claims: row.claims.map((claim) => ({...claim, surface: 'doc'})),
+        })),
+    },
+  });
+
+  await truth('check');
+
+  expect(output()).toContain(
+    [
+      `  - old: ${NEW_TEXT}`,
+      '  - new: none, the fix deletes the old text',
+      '  - tests that assert the old text: .gaia/tests/guide.bats',
+    ].join('\n')
+  );
+});
+
 test('a sentence the code broke is a bug to file, never a false statement to fix', async () => {
   branch();
 
@@ -206,7 +253,12 @@ test('reads removed flags from tables, sets and list tests, and keeps a flag the
   ]);
   commitToMain();
   git('checkout', '-q', '-b', 'feat/x');
-  write(file, ["const TABLE = {'--kebab': kebab};", "spawn(['--moved']);"]);
+  write(file, [
+    "const TABLE = {'--kebab': kebab};",
+    "spawn(['--moved']);",
+    "// Once took '--prune', and argv.includes('--taken').",
+    'const NOTE = "it once took `--has`";',
+  ]);
   git('commit', '-q', '-a', '-m', 'remove');
 
   const {truth} = world();
@@ -223,13 +275,15 @@ test('reads removed flags from tables, sets and list tests, and keeps a flag the
   ]);
 });
 
-test('exits 3 when a model call fails short of a stop, and the same command goes on', async () => {
+test('exits 3 when a batch stays unfinished short of a stop, and the same command goes on', async () => {
   branch();
 
   const failed = world({answers: {extract: () => new Error('logged out')}});
 
   expect(await failed.truth('check')).toBe(3);
-  expect(output()).toContain('The same command goes on from here.');
+  expect(output()).toContain(
+    'stopped (failures): a batch was still unfinished after two tries, so some claims or new text still wait for an answer\nThe same command goes on from here.'
+  );
 
   const {calls, truth} = world();
 
@@ -237,12 +291,17 @@ test('exits 3 when a model call fails short of a stop, and the same command goes
   expect(judgedClaims(calls)).toStrictEqual([NEW_TEXT]);
 });
 
-test('exits 3 when it stops early, and the same command goes on from there', async () => {
+test('stops finding with money left to confirm, and the same command goes on from there', async () => {
   branch();
 
-  const stopped = world({costUsd: 14});
+  // Another call would fit under the cap, but not under finding's share of it.
+  const stopped = world({costUsd: 10});
 
   expect(await stopped.truth('check')).toBe(3);
+  expect(stopped.calls.map(({brief}) => brief)).toStrictEqual(['extract']);
+  expect(output()).toContain(
+    'goes on from here with a --cap above 15. Finding may spend $11.25 of a $15.00 cap.'
+  );
 
   const {calls, truth} = world({answers: {judge}});
 

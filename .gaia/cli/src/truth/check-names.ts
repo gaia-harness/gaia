@@ -2,6 +2,7 @@
  * Paths and flags a branch removed that GAIA's text still names. No model
  * reads these: a name is either there or gone.
  */
+import {isCommentLine} from './gates.js';
 import type {Range} from './ledger.js';
 import {stratumOf} from './scope.js';
 import type {Tree} from './tree.js';
@@ -92,10 +93,12 @@ const codeLines = (
 ): (readonly string[])[] =>
   files
     .filter((file) => !file.endsWith('.md') && stratumOf(file) !== undefined)
-    .map((file) => tree.lines(file) ?? []);
+    .map((file) =>
+      (tree.lines(file) ?? []).filter((line) => !isCommentLine(line))
+    );
 
 const quotedFlags = (text: string): string[] =>
-  [...text.matchAll(/(?<quote>['"`])(?<flag>--[a-z][\w-]*)=?\k<quote>/g)].map(
+  [...text.matchAll(/(?<quote>['"])(?<flag>--[a-z][\w-]*)=?\k<quote>/g)].map(
     (match) => match.groups?.flag ?? ''
   );
 
@@ -188,7 +191,8 @@ export const findGoneNames = (
   const {base, head} = trees;
   const files = head.files();
   // Only a changed file can have lost a declaration. A flag the code still
-  // quotes may be declared in a form no pattern reads, so it is not gone.
+  // quotes may be declared in a form no pattern reads, so it is not gone. One
+  // that only comment lines quote is gone.
   const flags = goneFrom(
     declaredFlags(base, changed),
     new Set([

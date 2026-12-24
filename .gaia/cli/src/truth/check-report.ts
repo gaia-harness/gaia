@@ -31,12 +31,20 @@ const recordsText = ({records}: Selection): string =>
   : `Of ${records.totalCount} recorded claims, last brought up to date at ${records.commit.slice(0, 9)}, ${records.standingCount} still had their line at the merge base. ${records.staleCount} that touch the changed files were already false, unsettled or out of date there, so they are not checked.`;
 
 const falseText = ({claim, confirmation}: SettledClaim): string => {
-  const {new: next, old, reason = '', truth} = confirmation ?? {};
+  const {new: next, old, pins = [], reason = '', truth} = confirmation ?? {};
 
   return [
     placeOf(claim),
     `  - true: ${truth ?? reason}`,
-    ...(old ? [`  - old: ${old}`, `  - new: ${next ?? ''}`] : []),
+    ...(old ?
+      [
+        `  - old: ${old}`,
+        `  - new: ${next?.trim() ? next : 'none, the fix deletes the old text'}`,
+      ]
+    : []),
+    ...(pins.length > 0 ?
+      [`  - tests that assert the old text: ${pins.join(', ')}`]
+    : []),
   ].join('\n');
 };
 
@@ -52,13 +60,15 @@ export const planText = (
   return reportText('# Claims this branch may have made false: the plan', [
     ['Records', recordsText(selection)],
     [
-      'To judge',
+      'Size and cost',
       list([
         `recorded claims whose evidence this branch changed: ${recheck.length}`,
         `new text: ${Math.round(thousandWords(extract) * 1000)} words`,
         `expected cost to find what is false: ${usd(leftToFind(context, tree))}, with a second look at each doubtful claim, and a confirmation of each one it does not clear, on top`,
       ]),
     ],
+    ['Recorded claims to judge', list(recheck.map((claim) => placeOf(claim)))],
+    ['New text to judge', list(extract.map((chunk) => rowKey(chunk)))],
     ['Removed names still in the text', goneNamesText(selection)],
   ]);
 };

@@ -6,7 +6,7 @@
 import type {Stop} from './progress.js';
 import type {Measured, Spend} from './run-store.js';
 
-/** The share of the cap finding may spend; the rest settles what it found and lands the fixes. */
+/** The share of the cap finding may spend; the rest settles what it found and, in a sweep, lands the fixes. */
 const FINDING_SHARE = 0.75;
 
 /** The share finding, re-judging and confirming may spend together. */

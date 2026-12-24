@@ -5,10 +5,12 @@
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
 import {EXIT_CODES} from '../exit.js';
+import {findingStop} from './budget.js';
 import {checkText, planText} from './check-report.js';
 import {selectForCheck} from './check-select.js';
 import type {Commits, Selection} from './check-select.js';
 import {ledgerFolder} from './ledger-store.js';
+import {usd} from './markdown.js';
 import {openState} from './open-state.js';
 import {runAlone} from './run-lock.js';
 import {judgedTree, writeRun, writeStart} from './run-record.js';
@@ -127,7 +129,7 @@ const checkIn = async (
       commit: commits.head,
       // The branch's own text is what gets fixed, so nothing is confirmed on main.
       confirmCommit: commits.head,
-      findingUsd: capUsd,
+      findingUsd: findingStop(capUsd),
       id: path.basename(runFolder),
       isClaimsOnly: true,
       isJudgingExtracted: true,
@@ -149,12 +151,13 @@ const checkIn = async (
 
     say(checkText(context, selection));
 
-    // A batch can fail both its attempts without enough failures to stop the run.
+    // A batch can stay unfinished after both attempts without enough failures to stop the run.
     const ended =
       stop ??
       (isStillOwed(context) ?
         {
-          detail: 'model calls failed, so not everything was judged',
+          detail:
+            'a batch was still unfinished after two tries, so some claims or new text still wait for an answer',
           reason: 'failures',
         }
       : undefined);
@@ -163,7 +166,7 @@ const checkIn = async (
 
     const raise =
       ['budget', 'projection'].includes(ended.reason) ?
-        ` with a --cap above ${capUsd}`
+        ` with a --cap above ${capUsd}. Finding may spend ${usd(findingStop(capUsd))} of a ${usd(capUsd)} cap`
       : '';
 
     say(

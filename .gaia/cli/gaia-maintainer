@@ -32077,11 +32077,15 @@ var goneNamesText = ({ goneNames }) => list(
 );
 var recordsText = ({ records }) => records === void 0 ? "This machine has no usable claim ledger, so only the new text and the removed names are checked. `gaia-maintainer truth finish` writes one at the end of a sweep." : `Of ${records.totalCount} recorded claims, last brought up to date at ${records.commit.slice(0, 9)}, ${records.standingCount} still had their line at the merge base. ${records.staleCount} that touch the changed files were already false, unsettled or out of date there, so they are not checked.`;
 var falseText = ({ claim: claim2, confirmation }) => {
-  const { new: next, old, reason = "", truth } = confirmation ?? {};
+  const { new: next, old, pins = [], reason = "", truth } = confirmation ?? {};
   return [
     placeOf(claim2),
     `  - true: ${truth ?? reason}`,
-    ...old ? [`  - old: ${old}`, `  - new: ${next ?? ""}`] : []
+    ...old ? [
+      `  - old: ${old}`,
+      `  - new: ${next?.trim() ? next : "none, the fix deletes the old text"}`
+    ] : [],
+    ...pins.length > 0 ? [`  - tests that assert the old text: ${pins.join(", ")}`] : []
   ].join("\n");
 };
 var planText = (context, selection) => {
@@ -32091,13 +32095,15 @@ var planText = (context, selection) => {
   return reportText("# Claims this branch may have made false: the plan", [
     ["Records", recordsText(selection)],
     [
-      "To judge",
+      "Size and cost",
       list([
         `recorded claims whose evidence this branch changed: ${recheck.length}`,
         `new text: ${Math.round(thousandWords(extract) * 1e3)} words`,
         `expected cost to find what is false: ${usd(leftToFind(context, tree))}, with a second look at each doubtful claim, and a confirmation of each one it does not clear, on top`
       ])
     ],
+    ["Recorded claims to judge", list(recheck.map((claim2) => placeOf(claim2)))],
+    ["New text to judge", list(extract.map((chunk) => rowKey(chunk)))],
     ["Removed names still in the text", goneNamesText(selection)]
   ]);
 };
@@ -32181,8 +32187,10 @@ var FLAG_DECLARATIONS = [
 var caseArmFlags = (line) => (/^\s*\(?(['"]?-[^)]*)\)/.exec(line)?.[1] ?? "").split("|").flatMap(
   (part) => /^(--[a-z][\w-]*)(?:=\*)?$/.exec(part.replaceAll(/[\s'"]/g, ""))?.[1] ?? []
 );
-var codeLines = (tree, files) => files.filter((file2) => !file2.endsWith(".md") && stratumOf(file2) !== void 0).map((file2) => tree.lines(file2) ?? []);
-var quotedFlags = (text) => [...text.matchAll(/(?<quote>['"`])(?<flag>--[a-z][\w-]*)=?\k<quote>/g)].map(
+var codeLines = (tree, files) => files.filter((file2) => !file2.endsWith(".md") && stratumOf(file2) !== void 0).map(
+  (file2) => (tree.lines(file2) ?? []).filter((line) => !isCommentLine(line))
+);
+var quotedFlags = (text) => [...text.matchAll(/(?<quote>['"])(?<flag>--[a-z][\w-]*)=?\k<quote>/g)].map(
   (match) => match.groups?.flag ?? ""
 );
 var setFlags = (lines2) => [...lines2.join("\n").matchAll(/\bnew Set\(\[([^\]]*)\]/g)].flatMap(
@@ -32531,7 +32539,7 @@ var checkIn = async (context, { capUsd, commits, isPlan }) => {
       commit: commits.head,
       // The branch's own text is what gets fixed, so nothing is confirmed on main.
       confirmCommit: commits.head,
-      findingUsd: capUsd,
+      findingUsd: findingStop(capUsd),
       id: path40.basename(runFolder),
       isClaimsOnly: true,
       isJudgingExtracted: true,
@@ -32548,11 +32556,11 @@ var checkIn = async (context, { capUsd, commits, isPlan }) => {
     const stop = await runSweep(context, { isPastProjection: false });
     say(checkText(context, selection));
     const ended = stop ?? (isStillOwed(context) ? {
-      detail: "model calls failed, so not everything was judged",
+      detail: "a batch was still unfinished after two tries, so some claims or new text still wait for an answer",
       reason: "failures"
     } : void 0);
     if (ended === void 0) return EXIT_CODES.OK;
-    const raise = ["budget", "projection"].includes(ended.reason) ? ` with a --cap above ${capUsd}` : "";
+    const raise = ["budget", "projection"].includes(ended.reason) ? ` with a --cap above ${capUsd}. Finding may spend ${usd(findingStop(capUsd))} of a ${usd(capUsd)} cap` : "";
     say(
       `stopped (${ended.reason}): ${ended.detail}
 The same command goes on from here${raise}.`
