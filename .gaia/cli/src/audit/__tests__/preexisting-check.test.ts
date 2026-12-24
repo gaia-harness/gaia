@@ -27,6 +27,7 @@ import {
   isProvenPreexisting,
   provePreexisting,
 } from '../preexisting-check.js';
+import {recordPreexisting} from '../preexisting-settle.js';
 import {recordDirectory} from '../record.js';
 import type {FlowContext} from '../state.js';
 import {callResult} from './challenge-fixtures.js';
@@ -278,5 +279,19 @@ describe('provePreexisting', () => {
       })
     ).resolves.toBeUndefined();
     expect(call).not.toHaveBeenCalled();
+  });
+
+  test('the run records a proven finding and still parks on the others', async () => {
+    const base = commit({'limit.cjs': WRONG});
+    const proven = finding({isSecurity: true});
+    const other = finding({id: 'review#2'});
+
+    await expect(
+      recordPreexisting(contextAt(base), [proven, other], {
+        isWorking: async () => true,
+        run: readLimit,
+      })
+    ).resolves.toEqual([other]);
+    expect([proven.outcome, other.outcome]).toEqual(['recorded', 'open']);
   });
 });

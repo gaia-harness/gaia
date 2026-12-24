@@ -5,7 +5,7 @@ import {runLoopFlow} from '../loop-flow.js';
 import type {LoopSteps} from '../loop-flow.js';
 import type {Finding, FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
-import {finding, flowContext} from './fix-world.js';
+import {finding, flowContext, proveNothing} from './fix-world.js';
 
 export type Harness = {context: FlowContext; log: string[]; steps: LoopSteps};
 
@@ -86,6 +86,7 @@ export const harness = (script: Script): Harness => {
             ];
       });
     },
+    recordPreexisting: proveNothing,
     repairFinalGate: async () => {
       log.push('final gate');
 

@@ -22,6 +22,7 @@ import {flowSteps} from './flow-steps.js';
 import {settleConflicts} from './judge.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {AuditStop} from './model.js';
+import {recordPreexisting} from './preexisting-settle.js';
 import {runProseCheck} from './prose-check.js';
 import {runReview} from './review.js';
 import {fixRound} from './run-repair.js';
@@ -38,6 +39,7 @@ export type DefaultFlowSteps = {
   challengeFindings: typeof challengeFindings;
   checkDirection: typeof checkDirection;
   isProtectedPath: typeof isProtectedPath;
+  recordPreexisting: typeof recordPreexisting;
   repairFinalGate: typeof repairFinalGate;
   runFix: typeof runFix;
   runProseCheck: typeof runProseCheck;
@@ -52,6 +54,7 @@ const defaultFlowSteps: DefaultFlowSteps = {
   challengeFindings,
   checkDirection,
   isProtectedPath,
+  recordPreexisting,
   repairFinalGate,
   runFix,
   runProseCheck,
@@ -86,6 +89,7 @@ const defaultCi = async (
   context: FlowContext,
   steps: DefaultFlowSteps
 ): Promise<void> => {
+  await steps.recordPreexisting(context, context.state.findings);
   parkOnLeftovers(context);
 
   const first = await steps.waitForCi(context);
@@ -219,5 +223,6 @@ export const runDefaultFlow = async (
   parkOnDiscardedTest(context);
   await steps.runWorthiness(context);
   await defaultCi(context, steps);
+  await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
 };

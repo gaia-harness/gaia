@@ -9,7 +9,7 @@ import type {Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
 import {MANIFEST} from '../fix-companions.js';
 import {runFix} from '../fix.js';
-import type {AuditState} from '../state.js';
+import type {AuditState, Finding} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {fakeEffects, ok} from './fake-effects.js';
 import type {ScriptedCall} from './fix-world.js';
@@ -64,6 +64,8 @@ export type RoundAnswers = {
   protectedPaths?: readonly string[];
   /** The text read as `.gaia/release-exclude`. */
   releaseExclude?: string;
+  /** What differs from a plain Major in the finding the round fixes. */
+  target?: Partial<Finding>;
   /** Signal paths; given, the run is a default audit whose specialist signal did not fire. */
   unofferedPaths?: readonly string[];
   /** The errors the fix verifier reports, read at each of its checks from the tree and the check's arguments. */
@@ -247,7 +249,7 @@ export const fixRound = async (
     },
     temporaryRoot,
   });
-  const target = finding({file, line: 1});
+  const target = finding({file, line: 1, ...answers.target});
   const outcome = await runFix(context, 'round-1', [target]);
 
   // The log of the fix tier's `run`th pass.
