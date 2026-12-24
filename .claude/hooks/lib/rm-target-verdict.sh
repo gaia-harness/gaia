@@ -357,7 +357,7 @@ _rm_judge_segment() {
       # Normalization keeps a trailing slash, so an arm that is not a prefix match
       # lists that spelling too. In a file written through a heredoc, a `*/` also
       # closes a block comment. Not caught: a `*/` target in a call that holds both
-      # a `<<` and a `/*` that does not follow a name.
+      # a `<<` and a `/*` that `block_comment_opening` matches.
       '*'|'./*'|'*/')
         [[ "$token" == '*/' && "$command" == *'<<'* && "$command" =~ $block_comment_opening ]] && continue
         deny "BLOCKED: ${rm_label} of unscoped glob ('*') is forbidden. It matches every folder in the working directory that is not hidden, and every file too unless a slash follows it."
