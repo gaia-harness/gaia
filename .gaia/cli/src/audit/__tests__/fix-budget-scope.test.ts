@@ -42,12 +42,13 @@ const HEAD_FILES: Record<string, string> = {
 const fixOf = async (
   target: Finding,
   other: string,
-  world: World = newWorld({headFiles: HEAD_FILES})
+  world: World = newWorld({headFiles: HEAD_FILES}),
+  isMaintainerRepo = false
 ) => {
   const effects = worldEffects(world);
   const changes = [target.file, other].filter((file) => file !== '');
   const {call} = scriptedCalls([fixer(world, effects, {changes})]);
-  const context = flowContext(effects, call);
+  const context = flowContext(effects, call, {isMaintainerRepo});
   const outcome = await runFix(context, 'round-1', [target]).catch(
     (error: unknown) => error
   );
@@ -69,9 +70,10 @@ const expectCommitted = async (
 const expectParked = async (
   target: Finding,
   other: string,
-  world?: World
+  world?: World,
+  isMaintainerRepo?: boolean
 ): Promise<void> => {
-  const parked = await fixOf(target, other, world);
+  const parked = await fixOf(target, other, world, isMaintainerRepo);
 
   expect(parked.outcome).toBeInstanceOf(AuditStop);
   expect((parked.outcome as AuditStop).message).toContain(`changed ${other}`);
@@ -220,6 +222,336 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
       citing('fix-siblings.ts:188 tests the flag first'),
       'src/fix-siblings.ts'
     );
+  });
+
+  describe('a file the fix text names in words', () => {
+    const FIXER = '.gaia/audit/prompts/fixer.md';
+    const REVIEW = '.gaia/audit/prompts/review.md';
+    const RELEASE = '.github/workflows/release.yml';
+    const world = (extra: Record<string, string> = {}) =>
+      newWorld({
+        headFiles: {
+          ...HEAD_FILES,
+          [FIXER]: 'Fix it.\n',
+          [RELEASE]: 'on: push\n',
+          [REVIEW]: 'Review it.\n',
+          ...extra,
+        },
+      });
+
+    test.each([
+      [
+        'after `Fix:`',
+        citing(
+          'the anchors are empty. Fix: correct the wiki and the fixer prompt.'
+        ),
+      ],
+      [
+        'quoted, in the failure scenario',
+        finding({
+          failureScenario: 'it parks. Fix: reword the `fixer` prompt',
+          file: PARK_STAGES,
+        }),
+      ],
+      [
+        'in a direction',
+        finding({direction: 'Correct the Fixer prompt', file: PARK_STAGES}),
+      ],
+      [
+        'across a line break, in a direction',
+        finding({direction: 'Correct the fixer\nprompt', file: PARK_STAGES}),
+      ],
+      [
+        'on a wrapped, indented line of a direction',
+        finding({direction: 'Correct the fixer\n  prompt', file: PARK_STAGES}),
+      ],
+      ['in curly quotes', citing('Fix: reword the “fixer” prompt.')],
+      ['under emphasis underscores', citing('Fix: reword the _fixer_ prompt.')],
+      ['inside one emphasis', citing('Fix: reword the _fixer prompt_.')],
+      [
+        'before a second `Fix:` sentence',
+        citing(
+          'It is stale. Fix: correct the fixer prompt. Fix: also update the test.'
+        ),
+      ],
+      [
+        'after a bold sentence',
+        citing(
+          '**It is stale.** Fix: correct the fixer prompt. Fix: also update the test.'
+        ),
+      ],
+      [
+        'after a bold `Fix:`',
+        citing('It is stale. **Fix:** correct the fixer prompt.'),
+      ],
+      [
+        'after a lone double quote in single quotes',
+        citing(
+          `The parser splits on '"' only. Fix: escape '"' in the fixer prompt.`
+        ),
+      ],
+      [
+        'after a stray backtick',
+        citing(
+          'The line is cut at `run and stops. Fix: quote `run` in the fixer prompt.'
+        ),
+      ],
+      [
+        'after a possessive on a code span',
+        citing(
+          "`runFix`'s guard drops the file. Fix: correct the callers' list in the fixer prompt."
+        ),
+      ],
+      [
+        'after a stray single quote',
+        citing(
+          "The line is cut at 'run and stops. Fix: quote 'run' in the fixer prompt."
+        ),
+      ],
+      [
+        'after a stray single quote, before a plural possessive',
+        citing(
+          "The line is cut at 'run and stops. Fix: correct the callers' list in the fixer prompt."
+        ),
+      ],
+      ['with its extension', citing('Fix: correct the `fixer.md` prompt.')],
+      [
+        'after a `Fix` bold without its colon',
+        citing('It is stale. **Fix**: correct the fixer prompt.'),
+      ],
+      [
+        'after a bold `Fix:` that follows a dash',
+        citing('It is stale - **Fix:** correct the fixer prompt'),
+      ],
+      [
+        'after a `Fix:` in parentheses',
+        citing('the anchors are empty (Fix: correct the fixer prompt).'),
+      ],
+    ])('is in budget when named %s', async (_where, target) => {
+      await expectCommitted(target, FIXER, world());
+    });
+
+    test.each([
+      ['wiki/dependencies/Zod.md', 'the Zod dependency'],
+      ['src/classes/parser.ts', 'the parser class'],
+      ['src/caches/user.ts', 'the user cache'],
+      ['src/aliases/path.ts', 'the path alias'],
+      ['src/statuses/order.ts', 'the order status'],
+      ['tools/probe-hooks/if-gate.sh', 'the if-gate probe hook'],
+      ['app/utils/http.server.ts', 'the `http.server` util'],
+    ])('%s is in budget as "%s"', async (file, words) => {
+      await expectCommitted(
+        citing(`Fix: correct ${words}.`),
+        file,
+        world({[file]: ''})
+      );
+    });
+
+    test.each([
+      ['words outside the fix text', 'the fixer prompt is wrong', FIXER, {}],
+      [
+        'words before the first `Fix:` sentence',
+        '`{runFix: fake}` skips what the fixer prompt describes. Fix: call it.',
+        FIXER,
+        {},
+      ],
+      [
+        'an earlier fix the problem quotes',
+        'The note reads "Broken. Fix: correct the fixer prompt." and is stale. Fix: delete it.',
+        FIXER,
+        {},
+      ],
+      [
+        'an earlier fix in curly quotes',
+        'The note reads “Broken. Fix: correct the fixer prompt.” and is stale. Fix: delete it.',
+        FIXER,
+        {},
+      ],
+      [
+        'an earlier fix in a code span',
+        'The note reads `Broken. Fix: correct the fixer prompt.` and is stale. Fix: delete it.',
+        FIXER,
+        {},
+      ],
+      [
+        'an earlier fix in single quotes',
+        "The note reads 'Broken. Fix: correct the fixer prompt.' and is stale. Fix: delete it.",
+        FIXER,
+        {},
+      ],
+      [
+        'an earlier fix in curly single quotes',
+        'The note reads ‘Broken. Fix: correct the fixer prompt.’ and is stale. Fix: delete it.',
+        FIXER,
+        {},
+      ],
+      [
+        'an earlier fix in a double-backtick span',
+        'The note reads ``Broken `x`. Fix: correct the fixer prompt.`` and is stale. Fix: delete it.',
+        FIXER,
+        {},
+      ],
+      [
+        'an earlier fix in a prose-check quote holding quotes',
+        'prose on a driver hunk (stale): "It says "x". Fix: correct the fixer prompt." Fix: delete it.',
+        FIXER,
+        {},
+      ],
+      [
+        'a `Fix:` in mid-sentence after a bold word',
+        'A **bold** Fix: marker drops what the fixer prompt describes. Fix: widen it.',
+        FIXER,
+        {},
+      ],
+      [
+        'two words a spaced dash parts',
+        'Fix: change the fixer - prompt text stays as it is',
+        FIXER,
+        {},
+      ],
+      [
+        'a name two tracked files fit',
+        'Fix: correct the fixer prompt',
+        FIXER,
+        {'tools/prompts/fixer.md': ''},
+      ],
+      [
+        "a longer file's name",
+        'Fix: correct the PR review prompt',
+        REVIEW,
+        {'.gaia/audit/prompts/pr-review.md': ''},
+      ],
+      [
+        "a longer file's name that starts with the words",
+        'Fix: correct the fixer prompt loader',
+        FIXER,
+        {'tools/fixer-prompt-loader.ts': ''},
+      ],
+      [
+        "another file's whole name",
+        'Fix: match Release Workflow',
+        RELEASE,
+        {'wiki/concepts/Release Workflow.md': ''},
+      ],
+      [
+        "another file's whole name in PascalCase",
+        'Fix: correct the user service',
+        'app/services/user.ts',
+        {'app/lib/UserService.ts': '', 'app/services/user.ts': ''},
+      ],
+      [
+        'an earlier fix in single quotes that end in `s`',
+        "The note reads 'Broken. Fix: correct the fixer prompt for callers' and is stale. Fix: delete it.",
+        FIXER,
+        {},
+      ],
+      [
+        'an earlier fix in single quotes holding a possessive on a code span',
+        "The note reads 'Broken `x`'s guard. Fix: correct the fixer prompt.' and is stale. Fix: delete it.",
+        FIXER,
+        {},
+      ],
+      [
+        "another file's whole name after an acronym",
+        'Fix: correct the API service',
+        'app/services/api.ts',
+        {'app/lib/APIService.ts': '', 'app/services/api.ts': ''},
+      ],
+      [
+        "a new file's hyphenated name",
+        'Fix: add user-service.test.ts for the missing case.',
+        'app/services/user.ts',
+        {'app/services/user.ts': ''},
+      ],
+      [
+        'a folder in a path',
+        'Fix: add fixer-prompt/index.ts for the missing case.',
+        FIXER,
+        {},
+      ],
+      [
+        'a folder that ends in `s` and is no plural',
+        'Fix: give the banner new text.',
+        'app/news/banner.ts',
+        {'app/news/banner.ts': ''},
+      ],
+      [
+        'an earlier fix in a code span, beside a fenced backtick',
+        'A `` ` `` before `Broken. Fix: correct the fixer prompt.` is misread. Fix: delete it.',
+        FIXER,
+        {},
+      ],
+      ['a folder that is no plural', 'Fix: run audit twice', RUN, {}],
+      [
+        "another file's whole name, the folder hyphenated,",
+        'Fix: correct the if-gate probe hook',
+        'tools/probe-hooks/if-gate.sh',
+        {
+          'tools/probe-hooks/if-gate.sh': '',
+          'wiki/concepts/If Gate Probe Hook.md': '',
+        },
+      ],
+      [
+        'a longer word joined by an underscore',
+        'Fix: correct my_fixer prompt',
+        FIXER,
+        {},
+      ],
+    ])('%s admits nothing', async (_kind, summary, other, extra) => {
+      await expectParked(citing(summary), other, world(extra));
+    });
+
+    test('words in two list items of a direction admit nothing', async () => {
+      await expectParked(
+        finding({direction: '- the fixer\n  - prompt', file: PARK_STAGES}),
+        FIXER,
+        world()
+      );
+    });
+
+    test('words a blank line parts in a failure scenario admit nothing', async () => {
+      await expectParked(
+        finding({
+          failureScenario:
+            'It parks. Fix: rerun the fixer\n\nPrompt wording stays as it is.',
+          file: PARK_STAGES,
+        }),
+        FIXER,
+        world()
+      );
+    });
+
+    test('words in the failure scenario outside its `Fix:` admit nothing', async () => {
+      await expectParked(
+        finding({
+          failureScenario: 'the fixer prompt then parks the run',
+          file: PARK_STAGES,
+        }),
+        FIXER,
+        world()
+      );
+    });
+
+    test.each([true, false])(
+      'a generated file stays outside, maintainer repository: %s',
+      async (isMaintainerRepo) => {
+        const target = citing('Fix: correct the fixer prompt.');
+        const marked = newWorld({
+          generated: {[FIXER]: 'set'},
+          headFiles: {...HEAD_FILES, [FIXER]: 'Fix it.\n'},
+        });
+
+        await expectParked(target, FIXER, marked, isMaintainerRepo);
+      }
+    );
+
+    test('a file the fix creates stays outside', async () => {
+      await expectParked(
+        citing('Fix: add a splitter prompt'),
+        '.gaia/audit/prompts/splitter.md',
+        world()
+      );
+    });
   });
 
   test('a git failure listing the pull request abandons the fix without parking', async () => {

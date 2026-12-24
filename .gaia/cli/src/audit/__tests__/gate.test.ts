@@ -32,14 +32,20 @@ const gateIn = (
   return {context, effects, world};
 };
 
+const readEvents = (
+  files: ReadonlyMap<string, string>,
+  auditFolder: string
+): {kind: string; name?: string}[] =>
+  (files.get(`${auditFolder}/events.jsonl`) ?? '')
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as {kind: string; name?: string});
+
 const stageNames = (
   files: ReadonlyMap<string, string>,
   auditFolder: string
 ): string[] =>
-  (files.get(`${auditFolder}/events.jsonl`) ?? '')
-    .split('\n')
-    .filter((line) => line !== '')
-    .map((line) => JSON.parse(line) as {kind: string; name?: string})
+  readEvents(files, auditFolder)
     .filter(({kind}) => kind === 'stage-time')
     .map(({name}) => name ?? '');
 
@@ -212,7 +218,7 @@ describe('runGate fix tier', () => {
     }
   });
 
-  test("the harness round measures line growth from the audit's starting head, not the PR base", async () => {
+  test("the harness round measures line growth from the PR base and is told the audit's starting head", async () => {
     const {context, effects} = gateIn(['src/a.ts'], {isMaintainerRepo: true});
 
     await runGate(context, 'fix', 'fix-1-1');
@@ -221,9 +227,11 @@ describe('runGate fix tier', () => {
       run.args.includes('.gaia/tests/verify-harness.sh')
     );
 
-    expect(harness?.options?.env?.GAIA_VERIFY_LINE_LIMIT_BASE).toBe(
-      context.preAuditHead
-    );
+    expect(harness?.options?.env).toMatchObject({
+      GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD: context.preAuditHead,
+      GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead,
+      GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE: context.base,
+    });
     expect(context.preAuditHead).not.toBe(context.base);
   });
 
@@ -273,6 +281,35 @@ describe('runGate final tier', () => {
     await runGate(context, 'final', 'final-1');
 
     expect(ranGateSteps(world)).toEqual(['e2e', 'dev-smoke', 'build']);
+  });
+
+  test('a dev smoke step that says it skipped is logged as skipped, never as passed', async () => {
+    const {context, effects} = gateIn([], {
+      auditChanged: ['apps/web/app/x.tsx'],
+    });
+    const {files, runAsync} = effects;
+
+    effects.runAsync = async (command, args, options) => {
+      const result = await runAsync(command, args, options);
+
+      return args.includes('.gaia/scripts/dev-smoke.sh') ?
+          {
+            ...result,
+            stdout: 'GAIA dev smoke: skipped, no server was tested.\n',
+          }
+        : result;
+    };
+
+    const result = await runGate(context, 'final', 'final-1');
+    const gateEvent = readEvents(files, AUDIT).find(
+      ({kind}) => kind === 'gate'
+    );
+
+    expect(result.isPassing).toBe(true);
+    expect(gateEvent).toMatchObject({
+      passed: 'e2e,build',
+      skipped: 'dev-smoke',
+    });
   });
 
   test('an audited change with no source runs nothing', async () => {

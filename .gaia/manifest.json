@@ -284,6 +284,7 @@
     ".gaia/migrations/2.0.0.md": "owned",
     ".gaia/migrations/2.3.0.md": "owned",
     ".gaia/migrations/2.4.0.md": "owned",
+    ".gaia/migrations/2.4.1.md": "owned",
     ".gaia/react-doctor-version": "owned",
     ".gaia/scripts/audit-code-review-child.sh": "owned",
     ".gaia/scripts/audit-code-review-guard.sh": "owned",
@@ -714,14 +715,12 @@
     "commitlint.config.mjs": "owned",
     "package.json": "shared",
     "packages/.gitkeep": "owned",
-    "pnpm-lock.yaml": "owned",
     "pnpm-workspace.yaml": "shared",
     "prettier.config.mjs": "owned",
     "wiki/.obsidian/app.json": "owned",
     "wiki/.obsidian/appearance.json": "owned",
     "wiki/.obsidian/core-plugins.json": "owned",
     "wiki/.obsidian/graph.json": "owned",
-    "wiki/.state.json": "owned",
     "wiki/concepts/Accessibility.md": "wiki-owned",
     "wiki/concepts/API Service Pattern.md": "wiki-owned",
     "wiki/concepts/Audit Disposition and Debt Fix.md": "wiki-owned",
@@ -855,7 +854,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-23T13:52:44.487Z",
+  "generated": "2026-12-23T17:48:24.618Z",
   "regions": [],
-  "version": "2.4.0"
+  "version": "2.4.1"
 }

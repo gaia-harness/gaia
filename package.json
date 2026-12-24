@@ -1,6 +1,6 @@
 {
   "name": "gaia",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "GAIA: A disciplined harness for Claude Code",
   "author": "Steven Sacks <stevensacks@gmail.com>",
   "sideEffects": false,

@@ -21512,7 +21512,12 @@ var ADOPTER_OWNED_SENTINELS2 = /* @__PURE__ */ new Set([
   ".gaia/VERSION",
   // The record of the local build a project was synced from: adopter-owned,
   // and never present in GAIA's own tree.
-  ".gaia/VERSION-dev"
+  ".gaia/VERSION-dev",
+  // The project's resolved dependencies and its position in its own history.
+  // A new project starts from the shipped copies; from then on a merge would
+  // put GAIA's dependency graph or GAIA's commit ids into it.
+  "pnpm-lock.yaml",
+  "wiki/.state.json"
 ]);
 var SHARED = /* @__PURE__ */ new Set([
   ".claude/rules/typescript.md",

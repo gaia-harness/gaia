@@ -73,6 +73,7 @@ const strayPaths = (session: FixSession): string[] => {
 /**
  * The drop, or undefined when the fix cannot go alone and the whole round
  * must: a security target or security behaviors, whose changes no entry owns;
+ * a line-limit split, whose new file holds code of a file that would go back;
  * an overrun no finding claims among several; an overrun that charges no
  * finding, such as a CLI bundle alone that no in-budget source rebuilt; a
  * round-shared path a dropped finding may have changed; a path no entry lists
@@ -90,7 +91,7 @@ const planDrop = (
   targets: readonly Finding[],
   overrun: BudgetOverrun
 ): Drop | undefined => {
-  const {hasSecurityWork, writers} = session;
+  const {hasSecurityWork, split, writers} = session;
   const {generated, overruns, paths, tooWide} = overrun;
 
   // A bundle no in-budget source rebuilt is charged as an overrun, often to
@@ -101,6 +102,7 @@ const planDrop = (
     targets.some((finding) => finding.isSecurity) ||
     hasSecurityWork === true ||
     writers.size > 0 ||
+    (split?.created.size ?? 0) > 0 ||
     charged.some((over) => over.isUnclaimed)
   ) {
     return undefined;

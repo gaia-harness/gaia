@@ -33,6 +33,8 @@
 # The audit fixer's release-manifest instruction drives the maintainer-only
 # release CLI and is appended only in the maintainer repo.
 .gaia/audit/prompts/maintainer-fixer-manifest.md
+# Its line-limit instruction answers a limit only GAIA's own repository checks.
+.gaia/audit/prompts/maintainer-fixer-line-limit.md
 # verify-required-checks.sh declares the required_status_checks the GAIA team's own
 # branch ruleset must enforce (job names like "Audit CI Tests" that only exist
 # on maintainer-only, release-excluded workflows); an adopter clone has no such
@@ -227,11 +229,11 @@ apps/web/.storybook/storybook.lock
 # The audit-residual dismissal store records this repository's own triage
 # decisions: assertions about this repository's code that are false about
 # an adopter's. The machinery ships and the data does not. Without this
-# line the store would ship as an `owned` file, costing an adopter one
-# overwrite at the newly-owned transition and a perpetual conflict
-# question thereafter. The manifest is derived by skipping what this
-# file excludes, so the store's absence from `.gaia/manifest.json` is a
-# consequence of this line and never the mechanism.
+# line the store would ship as an `owned` file, costing an adopter a
+# conflict question whenever GAIA's copy changes. The manifest is derived
+# by skipping what this file excludes, so the store's absence from
+# `.gaia/manifest.json` is a consequence of this line and never the
+# mechanism.
 .gaia/audit-residual-dismissals.jsonl
 # The codify decline folder is the adopter's own data, one file per decline
 # written by /gaia-codify. The machinery ships and the data does not. The
@@ -283,8 +285,8 @@ apps/web/test/same-layout.test.tsx
 # asserts the committed bundles are what rebuilding from
 # `.gaia/cli/src` produces, and both that source and `gaia-maintainer` are
 # excluded above. On an adopter clone there is nothing to rebuild from, so the
-# check could only fail or mislead. Its two callers (cli-tests.yml,
-# release.yml) are maintainer-only and release-excluded in category 9.
+# check could only fail or mislead. The audit's tier plan, which ships, also
+# names it and gives a changed bundle the full audit where it is absent.
 .gaia/scripts/verify-cli-bundle-fresh.sh
 # The pre-commit CLI bundle rebuild. It builds from `.gaia/cli/src`, excluded above, and the hook arm that calls it is a maintainer-only block the release scrub strips.
 .gaia/scripts/cli-autobundle.sh
