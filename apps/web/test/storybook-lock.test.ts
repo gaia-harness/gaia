@@ -25,7 +25,7 @@ import {
   readProcessStatFields,
 } from '../.playwright/worker-server';
 
-// Every export keeps its behavior; a test can stage one answer.
+// Every export keeps its behavior until a test stages it.
 vi.mock('../.playwright/worker-server', {spy: true});
 
 const createLockDirectory = () => {
@@ -61,7 +61,8 @@ afterEach(() => {
   for (const sleeper of sleepers.splice(0)) sleeper.kill('SIGKILL');
 });
 
-// Real processes hold the lock, so the start-time and liveness reads run.
+// Real processes hold the lock, so the start-time and liveness reads run
+// unless a test stages them.
 describe('the lock one checkout’s builds and runs share', () => {
   test('refuses a second holder until the first releases', async () => {
     const directory = createLockDirectory();
@@ -106,7 +107,8 @@ describe('the lock one checkout’s builds and runs share', () => {
   });
 
   // The first check is faked, so the start-time read meets a holder already
-  // gone. The caller's PID is the higher one, which never retries.
+  // gone. The caller's PID is the higher one, which never retries: a retry
+  // would find the holder gone and hide a failure.
   test('a holder that exits while it is checked blocks nothing', async () => {
     const directory = createLockDirectory();
     const exited = spawnSync(process.execPath, ['-e', '']);
@@ -115,6 +117,23 @@ describe('the lock one checkout’s builds and runs share', () => {
 
     await expect(
       acquireStorybookLock(directory, exited.pid + 1)
+    ).resolves.toMatchObject({kind: 'acquired'});
+  });
+
+  // A zombie still has a start time, so only the second check can tell.
+  test('a holder that exits with its start time still readable blocks nothing', async () => {
+    const directory = createLockDirectory();
+    const holderPid = startHolder();
+    writeEntry(directory, holderPid, readStartTime(holderPid)!);
+    onTestFinished(() => {
+      vi.mocked(isProcessAlive).mockReset();
+    });
+    vi.mocked(isProcessAlive)
+      .mockReturnValueOnce(true)
+      .mockReturnValueOnce(false);
+
+    await expect(
+      acquireStorybookLock(directory, startHolder())
     ).resolves.toMatchObject({kind: 'acquired'});
   });
 
