@@ -1,4 +1,12 @@
-import {afterEach, beforeEach, describe, expect, test} from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
 import {spawn, spawnSync} from 'node:child_process';
 import {once} from 'node:events';
 import fs from 'node:fs';
@@ -25,6 +33,33 @@ beforeEach(() => {
 
 afterEach(() => {
   fs.rmSync(directory, {force: true, recursive: true});
+});
+
+describe('isProcessAlive', () => {
+  // The first probe is faked, so the state read meets a process already reaped.
+  test('a process reaped between the probe and the state read is dead', () => {
+    const exited = spawnSync(process.execPath, ['-e', '']);
+    const probe = vi.spyOn(process, 'kill').mockImplementationOnce(() => true);
+    onTestFinished(() => probe.mockRestore());
+
+    expect(isProcessAlive(exited.pid)).toBe(false);
+  });
+
+  // Claims to be Linux, so the read is one a test can make fail everywhere.
+  test('a running process whose state cannot be read is alive', () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', {...platform, value: 'linux'});
+    const read = vi.spyOn(fs, 'readFileSync').mockImplementation(() => {
+      throw new Error('unreadable');
+    });
+    onTestFinished(() => {
+      read.mockRestore();
+      Object.defineProperty(process, 'platform', platform);
+    });
+
+    expect(isProcessAlive(process.pid)).toBe(true);
+    expect(read).toHaveBeenCalledWith(`/proc/${process.pid}/stat`, 'utf8');
+  });
 });
 
 describe('acquireStartLock', () => {
