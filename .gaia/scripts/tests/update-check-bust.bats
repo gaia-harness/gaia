@@ -96,7 +96,7 @@ EOF
   [ "$actual" = "$expected" ]
 }
 
-@test "deps and gaia record a hold with the time and the bases the cache was computed against" {
+@test "deps and gaia record a hold with the time and, with no main checkout file to read, the bases recorded in the cache" {
   local mode
   for mode in deps gaia; do
     printf '{"dependencyBasis":"123 45","fitnessBasisVersion":"1.0.0"}' >"$CACHE"
