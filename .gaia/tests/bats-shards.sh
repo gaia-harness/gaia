@@ -42,7 +42,9 @@
 # `--within <range>`, right after the shard id, caps the share at what that
 # range alone would run: a suite both changes select runs, a suite only one
 # selects does not. CI passes the whole pull request, because the change since
-# its last green run can hold the base branch's own changes too.
+# its last green run can hold the base branch's own changes too. When only one of
+# the two changes is a whole-shard answer, the other decides alone, so a leg runs
+# whole only when both are.
 #
 # `plan` answers once, before the leg installs anything, what the leg will run
 # and what that needs: it prints `mode` (`full`, `scoped` or `none`), `reason`,

@@ -264,6 +264,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PULL_REQUEST: ${{ github.event.pull_request.number }}
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
           MERGE_COMMIT: ${{ github.sha }}
           EVENT_NAME: ${{ github.event_name }}
           BASE_SELECTION_CHANGED: ${{ steps.whole-pull-request.outputs.base-selection }}
@@ -273,7 +274,7 @@ jobs:
             echo "comparing the whole pull request: it changes how the commit to compare with is chosen"
             exit 0
           fi
-          TESTED_COMMIT="$(timeout 60 bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --print tested 'Vitest (.gaia/cli)')" || TESTED_COMMIT=""
+          TESTED_COMMIT="$(timeout 60 bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --head-commit "$HEAD_COMMIT" --print tested 'Vitest (.gaia/cli)')" || TESTED_COMMIT=""
           export TESTED_COMMIT
           bash .gaia/tests/ci-change-base.sh "$GITHUB_OUTPUT"
       # The same filters over the change since the last green run. An empty token

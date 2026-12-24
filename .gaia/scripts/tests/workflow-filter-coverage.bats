@@ -1167,7 +1167,7 @@ YAML
 
 AUDIT_WORKFLOW_RELATIVE='.github/workflows/audit-ci-tests.yml'
 
-# The `code` entries before harness machinery became the only full-run arm:
+# The `code` entries before that filter was cut down to harness machinery:
 # fixed data, not read from the workflow, so it cannot drift with the edit it
 # guards. Every one must still arm a bats leg, through `code` or `scoped`.
 OLD_CODE_ENTRIES='.github/audit/**

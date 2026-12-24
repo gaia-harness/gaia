@@ -122,7 +122,15 @@ const failureLogTail = (
 
   logs.set(runId, log);
 
-  const tail = log.trimEnd().split('\n').slice(-LOG_TAIL_LINES).join('\n');
+  // A required job that gathers other jobs' results fails with them and prints
+  // last, so one tail over the whole run would lose the end of theirs.
+  const isOwnLine = (line: string): boolean =>
+    line.startsWith(`${row?.name}\t`);
+  const lines = log.trimEnd().split('\n');
+  const tail = [
+    ...lines.filter((line) => !isOwnLine(line)).slice(-LOG_TAIL_LINES),
+    ...lines.filter(isOwnLine).slice(-LOG_TAIL_LINES),
+  ].join('\n');
 
   return tail === '' ? `the failed job's log is empty (${row?.url})` : tail;
 };

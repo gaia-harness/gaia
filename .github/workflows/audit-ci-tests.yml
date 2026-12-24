@@ -21,9 +21,9 @@ name: 'GAIA: Audit CI Tests'
 #   actions/setup-node  @ 820762786026740c76f36085b0efc47a31fe5020 (v7.0.0)
 
 # A pull request runs each bats leg change-scoped (the suites its change can
-# affect, plus the whole-tree-marked tests) unless that change touches harness
-# machinery, or the pull request changes how the commit to compare with is
-# chosen.
+# affect, plus the whole-tree-marked tests) unless that change holds harness
+# machinery the pull request itself changes, or the pull request changes how the
+# commit to compare with is chosen.
 # Its change is what differs from the merge commit the last green `Audit CI
 # Tests` run on it tested, so a suite that change cannot affect rests on its
 # pass there; without such a run, and on a fork pull request, it is the whole
@@ -97,8 +97,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PULL_REQUEST: ${{ github.event.pull_request.number }}
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
         run: |
-          tested="$(timeout 60 bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --print tested 'Audit CI Tests')" || tested=""
+          tested="$(timeout 60 bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --head-commit "$HEAD_COMMIT" --print tested 'Audit CI Tests')" || tested=""
           echo "tested=${tested}" >> "$GITHUB_OUTPUT"
 
   # The fan-out matrix: one leg per bats shard, plus the sandbox conformance
@@ -198,7 +199,9 @@ jobs:
             # they run, so a change to one can alter any suite's outcome while
             # being named by none of them. Matching any of these plans every
             # bats leg whole, unless an earlier green run tested a commit and
-            # none of the matching files changed since. This list equals the
+            # none of the matching files changed since. This workflow is the
+            # exception: `base-selection` below plans every leg whole for it on
+            # each push. This list equals the
             # change classifier's static harness list (`bash .gaia/tests/bats-change-scope.sh
             # --list-harness-paths`), entry for entry; audit-ci-shards.bats
             # holds the two in lockstep.
@@ -211,7 +214,7 @@ jobs:
               # The temp-dir leak check every bats leg's run step runs under.
               - '.gaia/tests/tmpdir-leak-check.sh'
               # The classifier the sharder asks whether a change is harness
-              # scope, which is what decides whole shard or change-scoped.
+              # scope.
               - '.gaia/tests/bats-change-scope.sh'
               # The selector that picks the change-scoped suites.
               - '.gaia/scripts/bats-suites-for-change.sh'
@@ -611,7 +614,11 @@ jobs:
           elif [ "${CODE_CHANGED:-}" = true ] && [ -z "$CODE_FILES" ]; then
             FULL_RUN=true
             echo "planning the whole shard: the code filter matched and listed no file"
-          elif [ "$FULL_RUN" != true ] && [ -n "$CODE_FILES" ]; then
+          elif [ "$FULL_RUN" = true ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            echo "planning the whole shard: the code filter matched, with no usable earlier green run to compare with"
+          elif [ "$FULL_RUN" = true ]; then
+            echo "planning the whole shard: a $GITHUB_EVENT_NAME run does not select from a change"
+          elif [ -n "$CODE_FILES" ]; then
             code_files="$(jq -r '.[]' <<<"$CODE_FILES")"
             changed_since="$(git diff --name-only --no-renames -z "$CHANGE_BASE" "$MERGE_COMMIT" | tr '\0' '\n')"
             if [ -n "$code_files" ] && grep -qxF -f <(printf '%s\n' "$code_files") <<<"$changed_since"; then

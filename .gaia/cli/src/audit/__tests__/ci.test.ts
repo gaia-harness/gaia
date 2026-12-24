@@ -82,6 +82,33 @@ describe('waitForCi', () => {
     ).toMatch(/boom$/);
   });
 
+  test('keeps the end of a failed leg when the job that gathers it prints last', async () => {
+    const leg = Array.from(
+      {length: 80},
+      (_, index) => `leg\tRun\tline ${index}`
+    );
+    const gatherer = Array.from({length: 50}, () => 'test\tRequire\tscript');
+    const {context} = setup({
+      heads: {
+        [NEW_HEAD]: {runs: [checkRun('failure')]},
+        [OLD_HEAD]: {runs: [checkRun('success', '1')]},
+      },
+      log: [...leg, ...gatherer].join('\n'),
+      wait: {exitCode: 4},
+    });
+    const result = await waitForCi(context);
+    const [finding] = (result.kind === 'new-failures' ?
+      result.findings
+    : []) as unknown as {
+      failure_scenario: string;
+    }[];
+
+    expect(finding?.failure_scenario.split('\n')).toEqual([
+      ...leg.slice(-60),
+      ...gatherer,
+    ]);
+  });
+
   test('lists a check already red before the audit and returns green', async () => {
     const {context} = setup({
       heads: {

@@ -19,26 +19,8 @@
 #
 
 setup() {
-  THIS_DIRECTORY="$( cd "$( dirname "$BATS_TEST_FILENAME" )" && pwd )"
-  SCRIPT="$THIS_DIRECTORY/../resolve-check-base.sh"
-  [ -x "$SCRIPT" ]
-
-  CHECK="Vitest and Playwright"
-
-  SANDBOX="$BATS_TEST_TMPDIR/sandbox"
-  mkdir -p "$SANDBOX"
-
-  git -C "$SANDBOX" init --quiet --initial-branch=main
-  git -C "$SANDBOX" config user.email "test@example.com"
-  git -C "$SANDBOX" config user.name "Test"
-  git -C "$SANDBOX" config commit.gpgsign false
-
-  # Base commit on main; the PR branch diverges from here.
-  echo "# readme" > "$SANDBOX/README.md"
-  git -C "$SANDBOX" add README.md
-  git -C "$SANDBOX" commit --quiet -m "init"
-
-  git -C "$SANDBOX" checkout --quiet -b feature
+  . "$BATS_TEST_DIRNAME/helpers/resolve-check-base-sandbox.sh"
+  make_check_base_sandbox
 
   # Default: gh reachable with a token, but no green checks mapped yet.
   install_gh_mock
@@ -52,18 +34,6 @@ run_in_sandbox() {
 # Run the script with an explicit (or empty) check-name argument.
 run_in_sandbox_named() {
   ( cd "$SANDBOX" && "$SCRIPT" "$@" )
-}
-
-# Add a commit on the feature branch. $1 = file/commit marker.
-add_commit() {
-  local marker="$1"
-  echo "$marker" > "$SANDBOX/${marker}.txt"
-  git -C "$SANDBOX" add "${marker}.txt"
-  git -C "$SANDBOX" commit --quiet -m "$marker"
-}
-
-sha_of() {
-  git -C "$SANDBOX" rev-parse "$1"
 }
 
 # Install a fake `gh`. $@ = "sha=check-name" pairs, each meaning "this commit
@@ -223,152 +193,4 @@ a base ref declared outside Actions is ignored|-|release|origin/main"
   [ "$status" -eq 0 ]
   [ "$output" = "$newer" ]
   [ "$output" != "$older" ]
-}
-
-# The --pull-request form. The mock answers with a pull request holding two
-# commits, runs the caller's own --jq filter over it with real jq, and fails the
-# call when $GH_FAILS is set. $1 and $2 are the older and the newer commit's run:
-# a conclusion, `<conclusion>+recorded` when the run also recorded the commit it
-# tested, or `missing`.
-install_pull_request_mock() {
-  local older_commit newer_commit
-  older_commit="$(sha_of HEAD~1)"
-  newer_commit="$(sha_of HEAD)"
-  GH_BIN="$BATS_TEST_TMPDIR/pull-request-bin"
-  mkdir -p "$GH_BIN"
-  jq -n --arg older "$older_commit" --arg newer "$newer_commit" --arg older_run "$1" --arg newer_run "$2" \
-    --arg check "$CHECK" --arg older_tested "$OLDER_TESTED" --arg newer_tested "$NEWER_TESTED" '
-    def run_of(run; tested): if run == "missing" then [] else [{checkRuns: {nodes: [{
-        name: $check, conclusion: (run | split("+")[0]),
-        annotations: {nodes: ([{title: "Another notice", message: tested}]
-          + (if (run | endswith("+recorded")) then [{title: "Tested commit", message: tested}] else [] end))}}]}}] end;
-    {data: {repository: {pullRequest: {isCrossRepository: false, commits: {nodes: [
-      {commit: {oid: $older, checkSuites: {nodes: run_of($older_run; $older_tested)}}},
-      {commit: {oid: $newer, checkSuites: {nodes: run_of($newer_run; $newer_tested)}}}]}}}}}' \
-    > "$BATS_TEST_TMPDIR/pull-request.json"
-  cat > "$GH_BIN/gh" <<EOF
-#!/usr/bin/env bash
-[ -z "\${GH_FAILS:-}" ] || exit 1
-# GitHub answers a suite filter by check name with no suite for a GitHub Actions
-# check, so a query using one finds no run here either.
-grep -qE 'checkSuites\([^)]*checkName' <<<"\$*" && exit 0
-while [ "\$1" != --jq ]; do shift; done
-jq -r "\$2" "$BATS_TEST_TMPDIR/pull-request.json"
-EOF
-  chmod +x "$GH_BIN/gh"
-  export PATH="$GH_BIN:$PATH"
-}
-
-resolve_for_pull_request() {
-  run bash -c 'cd "$1" && shift && "$@" 2>/dev/null' _ "$SANDBOX" "$SCRIPT" "$@"
-  [ "$status" -eq 0 ]
-}
-
-# The rule: only a success that recorded what it tested is a base, the newest
-# such run wins, and anything else is the whole pull request.
-# bats test_tags=protected
-@test "the pull request form rests only on a green run that recorded its commit (case table: green, unrecorded, failed, cancelled, skipped, missing; with and without main merged in)" {
-  local merged newer older expected_commit expected_tested checked=0
-  OLDER_TESTED="$(printf 'a%.0s' {1..40})"
-  NEWER_TESTED="$(printf 'b%.0s' {1..40})"
-  for merged in no yes; do
-    if [ "$merged" = yes ]; then
-      git -C "$SANDBOX" checkout --quiet main
-      add_commit moved
-      git -C "$SANDBOX" checkout --quiet feature
-      git -C "$SANDBOX" merge --quiet --no-edit main
-    fi
-    add_commit "older-$merged"
-    add_commit "newer-$merged"
-    for newer in SUCCESS+recorded SUCCESS FAILURE+recorded FAILURE CANCELLED SKIPPED missing; do
-      for older in SUCCESS+recorded SUCCESS FAILURE CANCELLED SKIPPED missing; do
-        install_pull_request_mock "$older" "$newer"
-        expected_commit=main
-        expected_tested=""
-        if [ "$newer" = SUCCESS+recorded ]; then
-          expected_commit="$(sha_of HEAD)"
-          expected_tested="$NEWER_TESTED"
-        elif [ "$older" = SUCCESS+recorded ]; then
-          expected_commit="$(sha_of HEAD~1)"
-          expected_tested="$OLDER_TESTED"
-        fi
-        resolve_for_pull_request --pull-request 7 --print commit "$CHECK"
-        [ "$output" = "$expected_commit" ] || { echo "merged=$merged older=$older newer=$newer: commit $output, expected $expected_commit"; return 1; }
-        resolve_for_pull_request --pull-request 7 --print tested "$CHECK"
-        [ "$output" = "$expected_tested" ] || { echo "merged=$merged older=$older newer=$newer: tested '$output', expected '$expected_tested'"; return 1; }
-        checked=$((checked + 1))
-      done
-    done
-  done
-  [ "$checked" -eq 84 ]
-}
-
-@test "the pull request form compares the whole pull request when it cannot look an earlier run up (case table)" {
-  OLDER_TESTED="$(printf 'a%.0s' {1..40})"
-  NEWER_TESTED="$(printf 'b%.0s' {1..40})"
-  add_commit older
-  add_commit newer
-  install_pull_request_mock SUCCESS+recorded SUCCESS+recorded
-  # The lookup works, so each case below fails on its own condition.
-  resolve_for_pull_request --pull-request 7 --print tested "$CHECK"
-  [ "$output" = "$NEWER_TESTED" ]
-
-  echo "case: a run no pull request started"
-  resolve_for_pull_request --pull-request "" --print commit "$CHECK"
-  [ "$output" = main ]
-  resolve_for_pull_request --pull-request "" --print tested "$CHECK"
-  [ -z "$output" ]
-
-  echo "case: GitHub does not answer"
-  GH_FAILS=1 resolve_for_pull_request --pull-request 7 --print commit "$CHECK"
-  [ "$output" = main ]
-  GH_FAILS=1 resolve_for_pull_request --pull-request 7 --print tested "$CHECK"
-  [ -z "$output" ]
-
-  echo "case: a green commit the branch no longer holds is no diff base"
-  git -C "$SANDBOX" checkout --quiet -B feature main
-  add_commit rewritten
-  resolve_for_pull_request --pull-request 7 --print commit "$CHECK"
-  [ "$output" = main ]
-
-  echo "case: a record that is no commit"
-  add_commit newest
-  NEWER_TESTED="not a commit"
-  OLDER_TESTED="not a commit"
-  install_pull_request_mock SUCCESS+recorded SUCCESS+recorded
-  resolve_for_pull_request --pull-request 7 --print tested "$CHECK"
-  [ -z "$output" ]
-
-  echo "case: no token"
-  NEWER_TESTED="$(printf 'b%.0s' {1..40})"
-  install_pull_request_mock SUCCESS+recorded SUCCESS+recorded
-  unset GH_TOKEN
-  resolve_for_pull_request --pull-request 7 --print tested "$CHECK"
-  [ -z "$output" ]
-}
-
-# A fork's own workflow writes its records, so they can name any commit, the
-# head holding the code under test included.
-# bats test_tags=protected
-@test "the pull request form never rests on a record from a pull request whose head is another repository" {
-  add_commit older
-  add_commit newer
-  OLDER_TESTED="$(sha_of HEAD)"
-  NEWER_TESTED="$(sha_of HEAD)"
-  install_pull_request_mock SUCCESS+recorded SUCCESS+recorded
-  # The same records are a base while the head is this repository, so the
-  # refusal below comes from the other repository alone.
-  resolve_for_pull_request --pull-request 7 --print commit "$CHECK"
-  [ "$output" = "$(sha_of HEAD)" ] || return 1
-  resolve_for_pull_request --pull-request 7 --print tested "$CHECK"
-  [ "$output" = "$NEWER_TESTED" ] || return 1
-
-  jq '.data.repository.pullRequest.isCrossRepository = true' "$BATS_TEST_TMPDIR/pull-request.json" \
-    > "$BATS_TEST_TMPDIR/pull-request.cross.json"
-  mv "$BATS_TEST_TMPDIR/pull-request.cross.json" "$BATS_TEST_TMPDIR/pull-request.json"
-
-  resolve_for_pull_request --pull-request 7 --print commit "$CHECK"
-  [ "$output" = main ] || return 1
-  resolve_for_pull_request --pull-request 7 --print tested "$CHECK"
-  [ -z "$output" ]
 }

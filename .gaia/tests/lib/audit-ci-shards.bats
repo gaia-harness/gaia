@@ -2635,8 +2635,8 @@ without_substring() {
 }
 
 # W20. Harness lockstep. The `code` filter is what plans every bats leg whole
-# on a pull request with no earlier green run, and the change classifier is what
-# plans a leg whole from inside the sharder; they must name the same harness machinery, or a path
+# on a pull request with no earlier green run, or when a file it matched changed
+# since that run, and the change classifier is what plans a leg whole from inside the sharder; they must name the same harness machinery, or a path
 # arms one and not the other. And every install input the classifier lists
 # must arm the change-scoped legs (`scoped`) and the commitlint leg, whose
 # suites run against the install those inputs produce.

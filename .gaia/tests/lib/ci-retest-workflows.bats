@@ -86,7 +86,7 @@ print(eval(sys.argv[2]))' "$WORKFLOWS/$1" "$2"
 # bats test_tags=whole-tree
 @test "each required check records the commit it tested, under the title and check name the lookup reads, and only when its legs tested it" {
   require_yaml_parser
-  local workflow job name legs gate title record pattern
+  local workflow job name legs gate title record pattern lookup
   title="$(sed -n "s/^RECORD_TITLE='\(.*\)'$/\1/p" "$RESOLVER")"
   [ -n "$title" ]
   while IFS='|' read -r workflow job name legs; do
@@ -94,8 +94,14 @@ print(eval(sys.argv[2]))' "$WORKFLOWS/$1" "$2"
     [ "$(TESTED_COMMIT=abc bash -c "$record")" = "::notice title=$title::abc" ]
     # shellcheck disable=SC2016 # a workflow expression
     [ "$(field "$workflow" "jobs['$job']['steps'][-1]['env']['TESTED_COMMIT']")" = '${{ github.sha }}' ]
-    pattern="--pull-request \"\\\$PULL_REQUEST\" --print (tested|commit) '$(sed 's/[().]/\\&/g' <<<"$name")'"
+    pattern="--pull-request \"\\\$PULL_REQUEST\" --head-commit \"\\\$HEAD_COMMIT\" --print (tested|commit) '$(sed 's/[().]/\\&/g' <<<"$name")'"
     [ "$(grep -cE -- "$pattern" "$WORKFLOWS/$workflow")" -eq 1 ]
+    # The step gets the head under test, and its job may read what the lookup
+    # reads: without `actions`, no record would ever count.
+    lookup="[(j, s) for j in jobs.values() for s in j['steps'] if '--pull-request' in s.get('run', '')][0]"
+    # shellcheck disable=SC2016 # a workflow expression
+    [ "$(field "$workflow" "$lookup[1]['env']['HEAD_COMMIT']")" = '${{ github.event.pull_request.head.sha }}' ]
+    [ "$(field "$workflow" "[$lookup[0]['permissions'].get(k) for k in ('actions', 'checks', 'pull-requests')]")" = "['read', 'read', 'read']" ]
   done < <(retesting_checks)
 
   [ "$(field audit-ci-tests.yml "jobs['audit-ci-tests']['steps'][-1]['if']")" = "needs.shards.result == 'success'" ]
@@ -136,7 +142,7 @@ EOF
 # bats test_tags=whole-tree,protected
 @test "the plan step runs the whole shard for a code file changed since the base or a changed base chooser, whatever the sharder would plan (case table)" {
   require_yaml_parser
-  local body repository base head full_run selection code_files expected checked=0
+  local body repository base head full_run selection code_files expected reason event checked=0
   body="$(field audit-ci-tests.yml "[s['run'] for s in jobs['shards']['steps'] if s.get('id') == 'selection'][0]")"
   repository="$BATS_TEST_TMPDIR/repository"
   git init -q "$repository"
@@ -152,10 +158,10 @@ EOF
   git -C "$repository" -c user.name=t -c user.email=t@t commit -qm head
   head="$(git -C "$repository" rev-parse HEAD)"
 
-  # FULL_RUN | base-selection | code_files | expected mode | logged reason
-  while IFS='|' read -r full_run selection code_files expected reason; do
+  # event | FULL_RUN | base-selection | code_files | expected mode | logged reason
+  while IFS='|' read -r event full_run selection code_files expected reason; do
     : >"$BATS_TEST_TMPDIR/output"
-    run env SHARD=misc FULL_RUN="$full_run" BASE_SELECTION_CHANGED="$selection" \
+    run env GITHUB_EVENT_NAME="$event" SHARD=misc FULL_RUN="$full_run" BASE_SELECTION_CHANGED="$selection" \
       CODE_FILES="$code_files" CHANGE_BASE="$base" MERGE_COMMIT="$head" \
       GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" bash -c 'cd "$1" && bash -c "$2"' _ "$repository" "$body"
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
@@ -164,17 +170,22 @@ EOF
     if [ -n "$reason" ]; then
       grep -qF -- "planning the whole shard: $reason" <<<"$output" \
         || { echo "$full_run|$selection|$code_files logged: $output"; return 1; }
+    elif [ "$expected" = full ]; then
+      echo "a whole run needs the reason it logs"
+      return 1
     fi
     checked=$((checked + 1))
   done <<'EOF'
-false|false|["changed"]|full|a file the code filter matched changed since
-false|true|[]|full|the pull request changes how the commit to compare with is chosen
-true|false|[]|full|
-false|false|["other"]|none|
-false|false|[]|none|
-false|false||none|
+pull_request|false|false|["changed"]|full|a file the code filter matched changed since
+pull_request|false|true|[]|full|the pull request changes how the commit to compare with is chosen
+pull_request|true|false|["changed"]|full|the code filter matched, with no usable earlier green run to compare with
+push|true|||full|a push run does not select from a change
+workflow_dispatch|true|||full|a workflow_dispatch run does not select from a change
+pull_request|false|false|["other"]|none|
+pull_request|false|false|[]|none|
+pull_request|false|false||none|
 EOF
-  [ "$checked" -eq 6 ]
+  [ "$checked" -eq 8 ]
 
   # A filter that matched and listed nothing is broken wiring, so it plans whole.
   : >"$BATS_TEST_TMPDIR/output"
@@ -223,7 +234,7 @@ EOF
   printf 'echo stub\n' >"$stub/.github/audit/resolve-check-base.sh"
   while IFS='|' read -r changed expected; do
     : >"$BATS_TEST_TMPDIR/output"
-    run env BASE_SELECTION_CHANGED="$changed" PULL_REQUEST=1 GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" \
+    run env BASE_SELECTION_CHANGED="$changed" PULL_REQUEST=1 HEAD_COMMIT= GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" \
       bash -c 'cd "$1" && bash -c "$2"' _ "$stub" "$body"
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     [ "$(cat "$BATS_TEST_TMPDIR/output")" = "$expected" ] \
@@ -240,9 +251,9 @@ EOF
 # bats test_tags=whole-tree,protected
 @test "the app suite compares the whole pull request when it changes what chooses the base (case table: resolver, workflow, neither, unreadable)" {
   require_yaml_parser
-  local body repository case_name path expected checked=0
+  local body repository case_name path expected reason checked=0
   body="$(field tests.yml "[s['run'] for s in jobs['tests']['steps'] if s.get('id') == 'base'][0]")"
-  while IFS='|' read -r case_name path expected; do
+  while IFS='|' read -r case_name path expected reason; do
     repository="$BATS_TEST_TMPDIR/app-$case_name"
     git init -q "$repository"
     git -C "$repository" config commit.gpgsign false
@@ -256,21 +267,21 @@ EOF
     git -C "$repository" add -A
     git -C "$repository" -c user.name=t -c user.email=t@t commit -qm head
     : >"$BATS_TEST_TMPDIR/output"
-    run env PULL_REQUEST=1 GITHUB_BASE_REF=main GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" \
+    run env PULL_REQUEST=1 HEAD_COMMIT= GITHUB_BASE_REF=main GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" \
       bash -c 'cd "$1" && bash -c "$2"' _ "$repository" "$body"
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     [ "$(cat "$BATS_TEST_TMPDIR/output")" = "base=$expected" ] \
       || { echo "$case_name gave $(cat "$BATS_TEST_TMPDIR/output")"; return 1; }
     if [ "$expected" != green ]; then
-      grep -qF -- 'comparing the whole pull request: it changes how' <<<"$output" \
+      grep -qF -- "comparing the whole pull request: $reason" <<<"$output" \
         || { echo "$case_name logged: $output"; return 1; }
     fi
     checked=$((checked + 1))
   done <<'EOF'
-resolver|.github/audit/resolve-check-base.sh|refs/remotes/origin/main
-workflow|.github/workflows/tests.yml|refs/remotes/origin/main
-neither|other|green
-unreadable|other|refs/remotes/origin/main
+resolver|.github/audit/resolve-check-base.sh|refs/remotes/origin/main|it changes how
+workflow|.github/workflows/tests.yml|refs/remotes/origin/main|it changes how
+neither|other|green|
+unreadable|other|refs/remotes/origin/main|git could not read
 EOF
   [ "$checked" -eq 4 ]
 }

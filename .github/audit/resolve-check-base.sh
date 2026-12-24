@@ -24,7 +24,7 @@
 #   gh + GITHUB_REPOSITORY are available) the GitHub Checks API.
 #
 #   .github/audit/resolve-check-base.sh --pull-request <number>
-#     --print commit|tested "<check-context-name>"
+#     --head-commit <sha> --print commit|tested "<check-context-name>"
 #
 #   The stricter form. A success counts only when its run also recorded the
 #   commit it tested, as a notice annotation titled RECORD_TITLE whose message
@@ -32,9 +32,13 @@
 #   record, and only when its suites ran or the change it compared, since an
 #   earlier recorded run or the whole pull request, held nothing they test: a
 #   run that skipped them for another reason (a dependency bump, a release fast
-#   path) is green and records nothing, so no later commit rests on it. One GraphQL call reads the
-#   pull request's newest commits, so the checkout needs no history for
-#   `tested`.
+#   path) is green and records nothing, so no later commit rests on it. A record
+#   counts only when the workflow run that wrote it came from this repository:
+#   another repository's workflow could name any commit, such as one holding the
+#   very code under test. One made on <sha>, the head commit this run tests,
+#   never counts, so a re-run tests again what its first attempt tested. One
+#   GraphQL call reads the pull request's newest commits, so the checkout needs
+#   no history for `tested`, and one call per record reads its run.
 #     commit  prints the newest such commit that HEAD descends from, with the
 #             fallbacks below
 #     tested  prints the commit that run tested, which on a pull_request event
@@ -43,9 +47,8 @@
 #             changes included. Prints an empty line when there is none: the
 #             caller then compares the whole pull request.
 #   An empty <number> (a run no pull request started) takes the fallback, and so
-#   does a pull request from another repository: its own workflow writes the
-#   record, and could name any commit, such as one holding the very code under
-#   test. A log line on stderr gives the answer and its reason.
+#   does a <sha> that is not one. A log line on stderr gives the answer and its
+#   reason.
 #
 # Output (stdout, single line; suitable for `base...HEAD` diffs, except
 # `--print tested`, described above)
@@ -90,12 +93,17 @@ RECORD_TITLE='Tested commit'
 
 pull_request_given=0
 pull_request=""
+head_commit=""
 print_kind=commit
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --pull-request)
       pull_request_given=1
       pull_request="${2:-}"
+      shift 2 || shift $#
+      ;;
+    --head-commit)
+      head_commit="${2:-}"
       shift 2 || shift $#
       ;;
     --print)
@@ -156,37 +164,47 @@ main_reference="$(resolve_main_reference)"
 # The --pull-request form.
 # -----------------------------------------------------------------------------
 
-# recorded_runs: `<commit> <tested commit>` for each of the pull request's
-# newest commits on which the check succeeded and recorded what it tested,
-# newest first, or the single word `cross-repository` unless GitHub says the
-# pull request's head is this repository. Non-zero when GitHub did not give a
-# complete answer. The check's name filters the runs, never the suites: GitHub answers a suite filter by name
-# with no suite at all for a check that GitHub Actions ran.
+# recorded_runs: `<commit> <tested commit> <workflow run id>` for each success of
+# the check on the pull request's newest commits that recorded what it tested,
+# newest first; the id is `none` for a check no workflow run made. Non-zero when
+# GitHub did not give a complete answer. The check's name filters the runs, never
+# the suites: GitHub answers a suite filter by name with no suite at all for a
+# check that GitHub Actions ran.
 recorded_runs() {
   local query filter
   # shellcheck disable=SC2016 # GraphQL variables, not shell ones
   query='query($owner: String!, $name: String!, $number: Int!, $check: String!, $commits: Int!, $suites: Int!) {
     repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-      isCrossRepository
       commits(last: $commits) { nodes { commit { oid
-        checkSuites(last: $suites) { nodes {
+        checkSuites(last: $suites) { nodes { workflowRun { databaseId }
           checkRuns(first: 1, filterBy: {checkName: $check, checkType: LATEST}) { nodes {
             name conclusion annotations(first: 10) { nodes { title message } } } } } } } } } } } }'
   # shellcheck disable=SC2016 # jq variables
   filter='.data.repository.pullRequest
-    | if .isCrossRepository != false then "cross-repository" else
-      .commits.nodes | reverse | .[].commit
-      | .oid as $commit
-      | [.checkSuites.nodes[].checkRuns.nodes[]
-          | select(.name == env.CHECK_NAME and .conclusion == "SUCCESS")
-          | .annotations.nodes[] | select(.title == env.RECORD_TITLE) | .message
-          | select(test("^[0-9a-f]{40}$"))]
-      | select(length > 0) | "\($commit) \(last)"
-    end'
+    | .commits.nodes | reverse | .[].commit
+    | .oid as $commit
+    | [.checkSuites.nodes[]
+        | (.workflowRun.databaseId // "none") as $run
+        | .checkRuns.nodes[]
+        | select(.name == env.CHECK_NAME and .conclusion == "SUCCESS")
+        | .annotations.nodes[] | select(.title == env.RECORD_TITLE) | .message
+        | select(test("^[0-9a-f]{40}$"))
+        | "\($commit) \(.) \($run)"]
+    | reverse | .[]'
   CHECK_NAME="$check_name" RECORD_TITLE="$RECORD_TITLE" gh api graphql \
     -f query="$query" -f owner="${GITHUB_REPOSITORY%%/*}" -f name="${GITHUB_REPOSITORY#*/}" \
     -F number="$pull_request" -f check="$check_name" -F commits="$LOOKUP_COMMIT_COUNT" -F suites="$LOOKUP_CHECK_SUITE_COUNT" \
     --jq "$filter"
+}
+
+# came_from_this_repository <workflow run id>: 0 when GitHub names this
+# repository as the one whose commit the run was started for, 1 when it names
+# another or none, 2 when it did not answer.
+came_from_this_repository() {
+  local head_repository
+  [ "$1" != none ] || return 1
+  head_repository="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$1" --jq '.head_repository.full_name // ""')" || return 2
+  [ "$head_repository" = "$GITHUB_REPOSITORY" ]
 }
 
 # print_fallback <reason>: the whole pull request, as each --print kind says it.
@@ -205,14 +223,17 @@ if [ "$pull_request_given" -eq 1 ]; then
     '') print_fallback "no pull request started this run" ;;
     *[!0-9]*) print_fallback "the pull request number is not a number" ;;
   esac
+  if ! [[ "$head_commit" =~ ^[0-9a-f]{40}$ ]]; then
+    print_fallback "no head commit given, so a run could rest on its own earlier attempt"
+  fi
   if [ -z "$check_name" ] || [ -z "${GH_TOKEN:-}" ] || [ -z "${GITHUB_REPOSITORY:-}" ] \
     || ! command -v gh >/dev/null 2>&1; then
     print_fallback "no check name, repository, token or gh to look up earlier runs with"
   fi
   runs="$(recorded_runs)" || print_fallback "GitHub did not answer the lookup of earlier runs"
-  [ "$runs" != cross-repository ] || print_fallback "the pull request comes from another repository, whose records are not trusted"
-  while read -r commit tested; do
-    [ -n "$tested" ] || continue
+  while read -r commit tested run; do
+    [ -n "$run" ] || continue
+    [ "$commit" != "$head_commit" ] || continue
     if [ "$print_kind" = tested ]; then
       base="$tested"
     elif git -C "$repo_root" merge-base --is-ancestor "$commit" HEAD 2>/dev/null; then
@@ -220,12 +241,16 @@ if [ "$pull_request_given" -eq 1 ]; then
     else
       continue
     fi
+    origin_status=0
+    came_from_this_repository "$run" || origin_status=$?
+    [ "$origin_status" -ne 2 ] || print_fallback "GitHub did not say which repository an earlier run came from"
+    [ "$origin_status" -eq 0 ] || continue
     printf 'resolve-check-base: %s: comparing with %s (the check passed on %s, testing %s)\n' \
       "$check_name" "$base" "$commit" "$tested" >&2
     printf '%s\n' "$base"
     exit 0
   done <<<"$runs"
-  print_fallback "no earlier commit passed this check and recorded what it tested"
+  print_fallback "no earlier commit passed this check in a run of this repository that recorded what it tested"
 fi
 
 # -----------------------------------------------------------------------------

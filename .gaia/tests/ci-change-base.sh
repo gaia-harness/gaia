@@ -50,7 +50,7 @@ if [ "$EVENT_NAME" != pull_request ]; then
   decide "" "$MERGE_COMMIT^1" "testing everything: a $EVENT_NAME run does not select from a change"
 fi
 if [ -z "$tested" ]; then
-  compare_whole_pull_request "no earlier green run of this check to compare with"
+  compare_whole_pull_request "no usable earlier green run of this check to compare with"
 fi
 if ! [[ "$tested" =~ ^[0-9a-f]{40}$ ]]; then
   compare_whole_pull_request "the earlier run recorded no usable commit"

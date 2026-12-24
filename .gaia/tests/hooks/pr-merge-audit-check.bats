@@ -10,8 +10,8 @@
 # stdin, run from the sandbox repository (helpers/merge-gate-fixture.sh). The
 # hook exits 0 either way; a deny prints a permissionDecision deny on stdout,
 # an allow prints nothing. pr-merge-audit-check-scope.bats covers which changes
-# need no record, and pr-merge-audit-check-binding.bats which merge a bypass
-# clears. The bypass stamp's POSTs live in bypass-audit-stamp.bats and the fork refusal in cross-repo-refusal.bats.
+# need no record, pr-merge-audit-check-binding.bats which merge a bypass clears,
+# and pr-merge-audit-check-path-classes.bats how the path classes are read. The bypass stamp's POSTs live in bypass-audit-stamp.bats and the fork refusal in cross-repo-refusal.bats.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/tests/hooks/pr-merge-audit-check.bats < /dev/null
 # Assertion style: .claude/rules/bats-assertions.md.

@@ -33734,7 +33734,12 @@ var failureLogTail = (context, row, logs) => {
     timeoutSeconds: GH_TIMEOUT_SECONDS
   }).stdout;
   logs.set(runId, log);
-  const tail = log.trimEnd().split("\n").slice(-LOG_TAIL_LINES).join("\n");
+  const isOwnLine = (line) => line.startsWith(`${row?.name}	`);
+  const lines2 = log.trimEnd().split("\n");
+  const tail = [
+    ...lines2.filter((line) => !isOwnLine(line)).slice(-LOG_TAIL_LINES),
+    ...lines2.filter(isOwnLine).slice(-LOG_TAIL_LINES)
+  ].join("\n");
   return tail === "" ? `the failed job's log is empty (${row?.url})` : tail;
 };
 var requiredChecksProblem = (context, head, { isEveryRowRequired = false } = {}) => {

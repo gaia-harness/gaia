@@ -47,9 +47,10 @@ a manifest-only `chore(deps)` push and on a change set that matches none of its
 The gated workflow does two things before its expensive steps:
 
 1. **Resolve the last-green base.** `.github/audit/resolve-check-base.sh
-   --pull-request <n> --print commit "Vitest and Playwright"` reads the pull
+   --pull-request <n> --head-commit <sha> --print commit "Vitest and Playwright"` reads the pull
    request's commits, newest first, and returns the most recent ancestor of
-   HEAD on which that check succeeded and recorded what it tested.
+   HEAD, other than this run's own head commit, on which that check succeeded
+   and recorded what it tested, in a run that came from this repository.
 2. **Diff `<base>...HEAD` against a path allowlist.** The workflow lists the
    changed files in the un-passed delta and matches them (ERE) against the
    files that affect it. No match → gate the expensive steps off; the job still
@@ -71,7 +72,7 @@ untouched file red, so it lints everything instead.
 When no such ancestor exists (the first run on a PR, or every prior run failed
 or was cancelled, leaving no green signal), on a manual run, when GitHub's API
 is unreachable, on a fork PR (its own workflow writes the record, so the
-helper does not trust it), or when the PR changes `tests.yml` or the helper
+helper does not trust it), on a re-run of the only commit that passed, or when the PR changes `tests.yml` or the helper
 (a base they choose could hide the change under test), the run takes the
 branch the PR merges into and the diff covers the full PR scope. That branch is `GITHUB_BASE_REF`, read under
 Actions only, where the event sets it rather than the caller: a value that
@@ -107,9 +108,10 @@ behind a subsequent prose commit.
 
 ## Permissions
 
-`resolve-check-base.sh` reads the check runs of the pull request's commits, so
-`tests.yml` declares `contents`, `checks` and `pull-requests` as `read` and
-exports `GH_TOKEN` to the resolve step. Without a readable token the helper falls back to
+`resolve-check-base.sh` reads the check runs of the pull request's commits,
+and the workflow run that wrote each record, so `tests.yml` declares
+`contents`, `actions`, `checks` and `pull-requests` as `read` and exports
+`GH_TOKEN` to the resolve step. Without a readable token the helper falls back to
 full scope.
 
 ## Source-of-truth links

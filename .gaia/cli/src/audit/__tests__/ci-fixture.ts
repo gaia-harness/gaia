@@ -44,6 +44,8 @@ export const setup = (options: {
   annotations?: Record<number, string>;
   heads?: Heads;
   laterRuns?: LaterRuns;
+  /** What `gh run view --log-failed` prints. */
+  log?: string;
   required?: string[];
   wait: {exitCode: number; stderr?: string};
 }): {context: FlowContext; effects: FakeEffects} => {
@@ -57,7 +59,7 @@ export const setup = (options: {
       if (call.command === 'gh' && call.args[0] === 'pr') return ok('main\n');
 
       if (call.command === 'gh' && call.args[0] === 'run') {
-        return ok(`${'line\n'.repeat(100)}boom`);
+        return ok(options.log ?? `${'line\n'.repeat(100)}boom`);
       }
 
       const annotated = /check-runs\/(\d+)\/annotations$/.exec(

@@ -47,13 +47,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # Both let resolve-check-base.sh read the check runs of the pull
-      # request's commits, to find the last one this check passed on.
+      # These let resolve-check-base.sh read the check runs of the pull
+      # request's commits, to find the last one this check passed on, and which
+      # repository each workflow run came from.
+      actions: read
       checks: read
       pull-requests: read
       # gaia:maintainer-only:start
-      actions: read # the release fast path reads main's push runs
-      issues: read # and its ci-red-main issues
+      issues: read # the release fast path reads main's ci-red-main issues
       # gaia:maintainer-only:end
     env:
       # Only SESSION_SECRET comes from a repo secret; its placeholder fallback lets PRs from forks
@@ -113,13 +114,20 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PULL_REQUEST: ${{ github.event.pull_request.number }}
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
         run: |
           set -eu
-          if [ -n "$PULL_REQUEST" ] && ! git diff --quiet "refs/remotes/origin/${GITHUB_BASE_REF}...HEAD" -- .github/audit/resolve-check-base.sh .github/workflows/tests.yml; then
+          # `git diff --quiet` exits 1 when the files differ, higher on an error.
+          chooser_status=0
+          [ -z "$PULL_REQUEST" ] || git diff --quiet "refs/remotes/origin/${GITHUB_BASE_REF}...HEAD" -- .github/audit/resolve-check-base.sh .github/workflows/tests.yml || chooser_status=$?
+          if [ "$chooser_status" -eq 1 ]; then
             base="refs/remotes/origin/${GITHUB_BASE_REF}"
-            echo "tests: comparing the whole pull request: it changes how the commit to compare with is chosen, or that could not be read" >&2
+            echo "tests: comparing the whole pull request: it changes how the commit to compare with is chosen" >&2
+          elif [ "$chooser_status" -ne 0 ]; then
+            base="refs/remotes/origin/${GITHUB_BASE_REF}"
+            echo "tests: comparing the whole pull request: git could not read what it changes" >&2
           else
-            base="$(bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --print commit 'Vitest and Playwright' || echo refs/remotes/origin/main)"
+            base="$(bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --head-commit "$HEAD_COMMIT" --print commit 'Vitest and Playwright' || echo refs/remotes/origin/main)"
           fi
           echo "base=${base}" >> "$GITHUB_OUTPUT"
           echo "tests: incremental base = ${base}" >&2
