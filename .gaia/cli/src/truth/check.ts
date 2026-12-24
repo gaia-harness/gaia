@@ -9,9 +9,11 @@ import {checkText, planText} from './check-report.js';
 import {selectForCheck} from './check-select.js';
 import type {Commits, Selection} from './check-select.js';
 import {ledgerFolder} from './ledger-store.js';
+import {openState} from './open-state.js';
 import {runAlone} from './run-lock.js';
 import {judgedTree, writeRun, writeStart} from './run-record.js';
 import {readJson, writeJson} from './run-store.js';
+import {settleRun} from './settle.js';
 import {runSweep} from './stages.js';
 import {readFlags, readUsd, registerLedger, say} from './step.js';
 import type {Surroundings} from './step.js';
@@ -99,6 +101,15 @@ const removeTrees = (
   }
 };
 
+/** Whether claims or new text are left that the same command would ask about. */
+const isStillOwed = (context: SweepContext): boolean => {
+  const {effects, runFolder} = context;
+  const tree = openTree(effects, judgedTree(runFolder));
+  const {claims, judgments} = settleRun(effects, runFolder, tree);
+
+  return openState(context, {claims, judgments, tree}).isOpen;
+};
+
 const checkIn = async (
   context: SweepContext,
   {capUsd, commits, isPlan}: {capUsd: number; commits: Commits; isPlan: boolean}
@@ -138,15 +149,25 @@ const checkIn = async (
 
     say(checkText(context, selection));
 
-    if (stop === undefined) return EXIT_CODES.OK;
+    // A batch can fail both its attempts without enough failures to stop the run.
+    const ended =
+      stop ??
+      (isStillOwed(context) ?
+        {
+          detail: 'model calls failed, so not everything was judged',
+          reason: 'failures',
+        }
+      : undefined);
+
+    if (ended === undefined) return EXIT_CODES.OK;
 
     const raise =
-      ['budget', 'projection'].includes(stop.reason) ?
+      ['budget', 'projection'].includes(ended.reason) ?
         ` with a --cap above ${capUsd}`
       : '';
 
     say(
-      `stopped (${stop.reason}): ${stop.detail}\nThe same command goes on from here${raise}.`
+      `stopped (${ended.reason}): ${ended.detail}\nThe same command goes on from here${raise}.`
     );
 
     return EXIT_CODES.COULD_NOT_RUN;

@@ -188,6 +188,55 @@ test('names the removed paths and flags the text still names, with no model call
   ]);
 });
 
+test('reads removed flags from tables, sets and list tests, and keeps a flag the code still quotes', async () => {
+  const file = '.gaia/cli/src/flags.ts';
+
+  write(file, [
+    "const TABLE = {'--prune': prune, '--alias': 'alias'};",
+    "const SPECS = [{flag: '--taken'}];",
+    'const HELP = new Set([',
+    "  '--listed',",
+    ']);',
+    "argv.includes('--has');",
+    "if (token === '--kebab') kebab();",
+    "if (token === '--moved') move();",
+  ]);
+  write('wiki/concepts/Use.md', [
+    '`--prune` `--alias` `--taken` `--listed` `--has` `--kebab` `--moved`',
+  ]);
+  commitToMain();
+  git('checkout', '-q', '-b', 'feat/x');
+  write(file, ["const TABLE = {'--kebab': kebab};", "spawn(['--moved']);"]);
+  git('commit', '-q', '-a', '-m', 'remove');
+
+  const {truth} = world();
+
+  await truth('check --plan');
+
+  // The longest name is reported first.
+  expect(output().match(/Use\.md:\d+: names .*/g)).toStrictEqual([
+    'Use.md:1: names `--listed`',
+    'Use.md:1: names `--prune`',
+    'Use.md:1: names `--alias`',
+    'Use.md:1: names `--taken`',
+    'Use.md:1: names `--has`',
+  ]);
+});
+
+test('exits 3 when a model call fails short of a stop, and the same command goes on', async () => {
+  branch();
+
+  const failed = world({answers: {extract: () => new Error('logged out')}});
+
+  expect(await failed.truth('check')).toBe(3);
+  expect(output()).toContain('The same command goes on from here.');
+
+  const {calls, truth} = world();
+
+  expect(await truth('check')).toBe(0);
+  expect(judgedClaims(calls)).toStrictEqual([NEW_TEXT]);
+});
+
 test('exits 3 when it stops early, and the same command goes on from there', async () => {
   branch();
 

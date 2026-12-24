@@ -32169,6 +32169,9 @@ var gonePaths = ({ base, head }, renames) => {
   ]);
 };
 var FLAG_DECLARATIONS = [
+  /'(--[a-z][\w-]*)':/g,
+  /\bflag: '(--[a-z][\w-]*)'/g,
+  /\bincludes\('(--[a-z][\w-]*)'\)/g,
   /=\s+["']?(--[a-z][\w-]*)["']?(?=[\s);]|$)/g,
   /\bstartsWith\('(--[a-z][\w-]*)=?'/g,
   /\btakeValue\(.*'(--[a-z][\w-]*)'/g,
@@ -32178,14 +32181,24 @@ var FLAG_DECLARATIONS = [
 var caseArmFlags = (line) => (/^\s*\(?(['"]?-[^)]*)\)/.exec(line)?.[1] ?? "").split("|").flatMap(
   (part) => /^(--[a-z][\w-]*)(?:=\*)?$/.exec(part.replaceAll(/[\s'"]/g, ""))?.[1] ?? []
 );
+var codeLines = (tree, files) => files.filter((file2) => !file2.endsWith(".md") && stratumOf(file2) !== void 0).map((file2) => tree.lines(file2) ?? []);
+var quotedFlags = (text) => [...text.matchAll(/(?<quote>['"`])(?<flag>--[a-z][\w-]*)=?\k<quote>/g)].map(
+  (match) => match.groups?.flag ?? ""
+);
+var setFlags = (lines2) => [...lines2.join("\n").matchAll(/\bnew Set\(\[([^\]]*)\]/g)].flatMap(
+  ([, members2 = ""]) => quotedFlags(members2)
+);
 var declaredFlags = (tree, files) => new Set(
-  files.filter((file2) => !file2.endsWith(".md") && stratumOf(file2) !== void 0).flatMap((file2) => tree.lines(file2) ?? []).flatMap((line) => [
-    ...caseArmFlags(line),
-    ...FLAG_DECLARATIONS.flatMap(
-      (declaration) => [...line.matchAll(declaration)].map(
-        ([, name = ""]) => name.startsWith("--") ? name : `--${name}`
+  codeLines(tree, files).flatMap((lines2) => [
+    ...setFlags(lines2),
+    ...lines2.flatMap((line) => [
+      ...caseArmFlags(line),
+      ...FLAG_DECLARATIONS.flatMap(
+        (declaration) => [...line.matchAll(declaration)].map(
+          ([, name = ""]) => name.startsWith("--") ? name : `--${name}`
+        )
       )
-    )
+    ])
   ])
 );
 var spansOf = (line, name) => {
@@ -32217,7 +32230,12 @@ var findGoneNames = (trees, {
   const files = head.files();
   const flags = goneFrom(
     declaredFlags(base, changed),
-    declaredFlags(head, files)
+    /* @__PURE__ */ new Set([
+      ...declaredFlags(head, files),
+      ...codeLines(head, files).flatMap(
+        (lines2) => quotedFlags(lines2.join("\n"))
+      )
+    ])
   );
   const gone = new Map([
     ...gonePaths(trees, renames),
@@ -32341,6 +32359,75 @@ var selectForCheck = (effects, mainRoot, { commits, trees }) => {
   };
 };
 
+// src/truth/open-state.ts
+var answersOf = ({ effects, runFolder }, stages) => stages.flatMap(
+  (stage) => readPlan(effects, runFolder, stage).map(
+    ({ id, rows }) => answeredSoFar({ effects, runFolder }, { id, input: rows })
+  )
+);
+var closedAtConfirm = (context) => new Set(
+  answersOf(context, ["confirm-prose", "confirm-code"]).flatMap(
+    (answer) => answer.missing
+  )
+);
+var owesChecks = (context, tree) => {
+  const { effects, runFolder } = context;
+  if (!isPlanned(effects, runFolder, "wording-check")) {
+    return foundWordings(effects, runFolder).length > 0;
+  }
+  const planned = new Set(
+    readPlan(effects, runFolder, "wording-check").flatMap(
+      ({ rows }) => rows.map(({ id }) => id)
+    )
+  );
+  const current = openTree(
+    effects,
+    confirmTree(runFolder, readRun(effects, runFolder))
+  );
+  return answersOf(context, ["wording-check"]).some(({ left }) => left.length > 0) || wordingsToCheck(context, tree, current).some(({ id }) => !planned.has(id));
+};
+var openState = (context, {
+  claims,
+  judgments,
+  tree
+}) => {
+  const { held, unjudged, waiting } = openClaims(claims, judgments);
+  const byStep = [
+    {
+      answers: answersOf(context, ["judge-prose", "judge-code"]),
+      rows: unjudged
+    },
+    {
+      answers: answersOf(context, ["rejudge-prose", "rejudge-code"]),
+      rows: waiting
+    },
+    {
+      answers: answersOf(context, ["confirm-prose", "confirm-code"]),
+      rows: held
+    }
+  ].map(({ answers, rows }) => {
+    const missing = new Set(answers.flatMap((answer) => answer.missing));
+    const closed = rows.filter(({ id }) => missing.has(id));
+    return { closed, isOpen: closed.length < rows.length };
+  });
+  const owesRanges = (stage) => {
+    const closed = new Set(
+      answersOf(context, [stage]).flatMap((answer) => answer.missing)
+    );
+    return unreadChunks(context, tree, stage).some(
+      (chunk) => !closed.has(rowKey(chunk))
+    );
+  };
+  return {
+    closedCount: byStep.reduce((sum, { closed }) => sum + closed.length, 0),
+    isOpen: byStep.some(({ isOpen }) => isOpen) || owesRanges("extract"),
+    owesWording: owesRanges("wording") || owesChecks(context, tree),
+    uncheckedCount: answersOf(context, ["wording-check"]).flatMap(
+      (answer) => answer.missing
+    ).length
+  };
+};
+
 // src/truth/run-lock.ts
 import path39 from "node:path";
 var isRunning = (effects, pid) => {
@@ -32425,6 +32512,12 @@ var removeTrees = (effects, mainRoot, runFolder) => {
     }
   }
 };
+var isStillOwed = (context) => {
+  const { effects, runFolder } = context;
+  const tree = openTree(effects, judgedTree(runFolder));
+  const { claims, judgments } = settleRun(effects, runFolder, tree);
+  return openState(context, { claims, judgments, tree }).isOpen;
+};
 var checkIn = async (context, { capUsd, commits, isPlan }) => {
   const { effects, mainRoot, runFolder } = context;
   try {
@@ -32454,10 +32547,14 @@ var checkIn = async (context, { capUsd, commits, isPlan }) => {
     }
     const stop = await runSweep(context, { isPastProjection: false });
     say(checkText(context, selection));
-    if (stop === void 0) return EXIT_CODES.OK;
-    const raise = ["budget", "projection"].includes(stop.reason) ? ` with a --cap above ${capUsd}` : "";
+    const ended = stop ?? (isStillOwed(context) ? {
+      detail: "model calls failed, so not everything was judged",
+      reason: "failures"
+    } : void 0);
+    if (ended === void 0) return EXIT_CODES.OK;
+    const raise = ["budget", "projection"].includes(ended.reason) ? ` with a --cap above ${capUsd}` : "";
     say(
-      `stopped (${stop.reason}): ${stop.detail}
+      `stopped (${ended.reason}): ${ended.detail}
 The same command goes on from here${raise}.`
     );
     return EXIT_CODES.COULD_NOT_RUN;
@@ -32482,75 +32579,6 @@ var check2 = async (around, args) => {
     { folder: runFolder },
     async () => checkIn(context, { capUsd, commits, isPlan: flags.plan === true })
   );
-};
-
-// src/truth/open-state.ts
-var answersOf = ({ effects, runFolder }, stages) => stages.flatMap(
-  (stage) => readPlan(effects, runFolder, stage).map(
-    ({ id, rows }) => answeredSoFar({ effects, runFolder }, { id, input: rows })
-  )
-);
-var closedAtConfirm = (context) => new Set(
-  answersOf(context, ["confirm-prose", "confirm-code"]).flatMap(
-    (answer) => answer.missing
-  )
-);
-var owesChecks = (context, tree) => {
-  const { effects, runFolder } = context;
-  if (!isPlanned(effects, runFolder, "wording-check")) {
-    return foundWordings(effects, runFolder).length > 0;
-  }
-  const planned = new Set(
-    readPlan(effects, runFolder, "wording-check").flatMap(
-      ({ rows }) => rows.map(({ id }) => id)
-    )
-  );
-  const current = openTree(
-    effects,
-    confirmTree(runFolder, readRun(effects, runFolder))
-  );
-  return answersOf(context, ["wording-check"]).some(({ left }) => left.length > 0) || wordingsToCheck(context, tree, current).some(({ id }) => !planned.has(id));
-};
-var openState = (context, {
-  claims,
-  judgments,
-  tree
-}) => {
-  const { held, unjudged, waiting } = openClaims(claims, judgments);
-  const byStep = [
-    {
-      answers: answersOf(context, ["judge-prose", "judge-code"]),
-      rows: unjudged
-    },
-    {
-      answers: answersOf(context, ["rejudge-prose", "rejudge-code"]),
-      rows: waiting
-    },
-    {
-      answers: answersOf(context, ["confirm-prose", "confirm-code"]),
-      rows: held
-    }
-  ].map(({ answers, rows }) => {
-    const missing = new Set(answers.flatMap((answer) => answer.missing));
-    const closed = rows.filter(({ id }) => missing.has(id));
-    return { closed, isOpen: closed.length < rows.length };
-  });
-  const owesRanges = (stage) => {
-    const closed = new Set(
-      answersOf(context, [stage]).flatMap((answer) => answer.missing)
-    );
-    return unreadChunks(context, tree, stage).some(
-      (chunk) => !closed.has(rowKey(chunk))
-    );
-  };
-  return {
-    closedCount: byStep.reduce((sum, { closed }) => sum + closed.length, 0),
-    isOpen: byStep.some(({ isOpen }) => isOpen) || owesRanges("extract"),
-    owesWording: owesRanges("wording") || owesChecks(context, tree),
-    uncheckedCount: answersOf(context, ["wording-check"]).flatMap(
-      (answer) => answer.missing
-    ).length
-  };
 };
 
 // src/truth/fix.ts

@@ -63,9 +63,12 @@ const gonePaths = (
   ]);
 };
 
-// A comparison or a constant, a prefix test, a call or handler table that takes
-// the flag's name, and a `parseArgs` option.
+// A comparison or a constant, a prefix or list test, a call, pair or object
+// table that takes the flag's name, and a `parseArgs` option.
 const FLAG_DECLARATIONS = [
+  /'(--[a-z][\w-]*)':/g,
+  /\bflag: '(--[a-z][\w-]*)'/g,
+  /\bincludes\('(--[a-z][\w-]*)'\)/g,
   /=\s+["']?(--[a-z][\w-]*)["']?(?=[\s);]|$)/g,
   /\bstartsWith\('(--[a-z][\w-]*)=?'/g,
   /\btakeValue\(.*'(--[a-z][\w-]*)'/g,
@@ -83,19 +86,38 @@ const caseArmFlags = (line: string): string[] =>
         []
     );
 
+const codeLines = (
+  tree: Tree,
+  files: readonly string[]
+): (readonly string[])[] =>
+  files
+    .filter((file) => !file.endsWith('.md') && stratumOf(file) !== undefined)
+    .map((file) => tree.lines(file) ?? []);
+
+const quotedFlags = (text: string): string[] =>
+  [...text.matchAll(/(?<quote>['"`])(?<flag>--[a-z][\w-]*)=?\k<quote>/g)].map(
+    (match) => match.groups?.flag ?? ''
+  );
+
+/** The flags listed in a `new Set([...])`, which may span lines. */
+const setFlags = (lines: readonly string[]): string[] =>
+  [...lines.join('\n').matchAll(/\bnew Set\(\[([^\]]*)\]/g)].flatMap(
+    ([, members = '']) => quotedFlags(members)
+  );
+
 const declaredFlags = (tree: Tree, files: readonly string[]): Set<string> =>
   new Set(
-    files
-      .filter((file) => !file.endsWith('.md') && stratumOf(file) !== undefined)
-      .flatMap((file) => tree.lines(file) ?? [])
-      .flatMap((line) => [
+    codeLines(tree, files).flatMap((lines) => [
+      ...setFlags(lines),
+      ...lines.flatMap((line) => [
         ...caseArmFlags(line),
         ...FLAG_DECLARATIONS.flatMap((declaration) =>
           [...line.matchAll(declaration)].map(([, name = '']) =>
             name.startsWith('--') ? name : `--${name}`
           )
         ),
-      ])
+      ]),
+    ])
   );
 
 type Span = {end: number; start: number};
@@ -165,10 +187,16 @@ export const findGoneNames = (
 ): GoneName[] => {
   const {base, head} = trees;
   const files = head.files();
-  // Only a changed file can have lost a declaration.
+  // Only a changed file can have lost a declaration. A flag the code still
+  // quotes may be declared in a form no pattern reads, so it is not gone.
   const flags = goneFrom(
     declaredFlags(base, changed),
-    declaredFlags(head, files)
+    new Set([
+      ...declaredFlags(head, files),
+      ...codeLines(head, files).flatMap((lines) =>
+        quotedFlags(lines.join('\n'))
+      ),
+    ])
   );
   const gone = new Map([
     ...gonePaths(trees, renames),
