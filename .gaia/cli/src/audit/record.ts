@@ -168,8 +168,9 @@ export const auditRecordSchema = z.strictObject({
   wall_seconds: z.number().int().nonnegative().optional(),
   /**
    * How many deferred findings marked security the run left out of `findings`.
-   * A rerun that a person's accepts start at this head never holds them, and
-   * its comment still counts them.
+   * A rerun that a person's accepts start at this head never reads them from
+   * here, so its comment counts them, unless its own PR review ran and could
+   * raise them again.
    */
   withheld_deferred: z.number().int().positive().optional(),
   written_at: z.iso.datetime(),

@@ -3,6 +3,7 @@ import type {Acceptance} from '../accept.js';
 import {runStagesAfterAcceptedPark} from '../accepted-park-stages.js';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
+import type {LoopSteps} from '../loop-flow.js';
 import {unacceptedAuthored} from '../minor-rubric.js';
 import type {AuditRecord, RecordFinding} from '../record.js';
 import type {Finding, FlowContext} from '../state.js';
@@ -39,8 +40,10 @@ export const raisedAgain = (file = 'src/own.ts'): Finding =>
     summary: STANDING.summary,
   });
 
+const isEveryLineAuthored = (): boolean => true;
+
 // The rerun over a park whose record holds `findings`. Lines in src/own.ts are
-// the pull request's own.
+// the pull request's own; in the full loop, every line is.
 export const rerun = async (
   findings: readonly RecordFinding[],
   {
@@ -49,6 +52,8 @@ export const rerun = async (
     isUnattendedAutonomy = false,
     leftovers = [],
     prReview = [],
+    runStages = runStagesAfterAcceptedPark,
+    withheldDeferred,
     ...overrides
   }: Partial<FlowSteps> & {
     earlierAccepts?: Acceptance[];
@@ -56,6 +61,8 @@ export const rerun = async (
     isUnattendedAutonomy?: boolean;
     leftovers?: NonNullable<AuditRecord['leftovers']>;
     prReview?: Finding[];
+    runStages?: (context: FlowContext, steps: LoopSteps) => Promise<void>;
+    withheldDeferred?: number;
   } = {}
 ): Promise<{context: FlowContext; fixed: string[]}> => {
   const effects = fakeEffects({onRun: () => ok('')});
@@ -92,11 +99,13 @@ export const rerun = async (
       route_reason: 'asked for',
       schema: 1,
       verdict: 'parked',
+      withheld_deferred: withheldDeferred,
       written_at: '2026-12-09T00:00:00.000Z',
     })
   );
 
   const steps = {
+    authoredLines: () => isEveryLineAuthored,
     challengeFindings: async () => {},
     repairFinalGate: async () => NO_FIX,
     runFix: async (_context, _label, targets) => {
@@ -118,9 +127,9 @@ export const rerun = async (
     runWorthiness: async () => {},
     waitForCi: async () => ({kind: 'green'}),
     ...overrides,
-  } as Partial<FlowSteps> as FlowSteps;
+  } as Partial<LoopSteps> as LoopSteps;
 
-  await runStagesAfterAcceptedPark(context, steps).catch((error: unknown) => {
+  await runStages(context, steps).catch((error: unknown) => {
     context.state.routeReason = String(error);
   });
 

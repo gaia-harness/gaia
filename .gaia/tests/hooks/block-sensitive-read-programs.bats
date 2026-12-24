@@ -31,6 +31,10 @@ setup() {
     "sed -i '' 's/Secrets/Tokens/' notes.txt" \
     "sed -Ei .bak 's/Secrets/Tokens/' notes.txt" \
     "awk -i inplace '/Secrets/ { print }' notes.txt" \
+    "awk -i inplace -F : '/Secrets/ { print }' notes.txt" \
+    "awk -f print.awk -F /Secrets/ notes.txt" \
+    "awk -l readdir -F : '/Secrets/ { print }' notes.txt" \
+    "perl -I lib -ne 'print if /Secrets/' notes.txt" \
     "sed -i.bak -e 's/Secrets/Tokens/' notes.txt" \
     "sed -ne'/Secrets/p' notes.txt" \
     "sed -ie 's/Secrets/Tokens/' notes.txt" \
@@ -87,6 +91,8 @@ setup() {
     "perl -mlocale Secrets/print.pl" \
     "perl -Ilibrarye Secrets/print.pl" \
     "perl print.pl -e Secrets/prod.json" \
+    "perl -I lib print.pl -e Secrets/prod.json" \
+    "awk -i inplace 1 -v Secrets/prod.json" \
     'ssh host "cd app && sed s/a/b/" < /srv/".env"' \
     'ssh host "cd app && awk 1" < /srv/Secrets/prod.json' \
     'ssh host "cd app; cat < Secrets/prod.json"' \
@@ -94,6 +100,45 @@ setup() {
     "awk '{ print; next }' notes.txt; cat Secrets/prod.json" \
     'ssh host "cd app && cat > settings" < "$directory"/".env"' \
     'ssh host "cd app && sed s/a/b/" < "$directory"/".env"'; do
+    run_verdict_row "Bash|deny|$command" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "a reader that the split finds inside a quoted program or setting is judged by its paths" {
+  local command
+  # shellcheck disable=SC2016
+  for command in \
+    'sed "s/x/$(cat .ENV)/" notes.txt' \
+    'sed "s/x/$(< .ENV)/" notes.txt' \
+    'sed "s/a/b/; s/$(cat Secrets/a)/x/" notes.txt' \
+    'awk -v key="$(cat "$directory"/".env")" "{ print key }" notes.txt' \
+    'awk -v a="$(date)" -v key="$(cat Secrets/key)" "{ print key }" notes.txt' \
+    'env TOKEN="Bearer $(cat "$directory"/".env")" node build.js' \
+    'env TOKEN="Bearer $(< Secrets/token)" node build.js' \
+    'env TOKEN="Bearer $(cd app && cat Secrets/token)" node build.js' \
+    'env TOKEN="Bearer $(cd app; cat "$directory"/".env")" node build.js' \
+    'env MSG="fix a; cat Secrets/prod.json" node build.js'; do
+    run_verdict_row "Bash|deny|$command" || return 1
+  done
+  # The program or value goes on after the substitution, and `\$(` opens none.
+  for command in \
+    'awk "/$(date)/ { print; next } \$1 < /Secrets/" notes.txt' \
+    'awk "\$(NF) < /Secrets/" notes.txt' \
+    'env MSG="on $(date); a < Secrets/x" node build.js'; do
+    run_verdict_row "Bash|allow|$command" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "a reader after a quote that only the guard still reads as open is judged by its paths" {
+  local command
+  # shellcheck disable=SC2016
+  for command in \
+    "awk -F \$'\\'' '{ print \$2 }' notes.txt; cat Secrets/prod.json" \
+    "awk -F \$'\\'' '{ print \$2 }' notes.txt; cat \"\$directory\"/\".env\"" \
+    "awk 1 notes.txt # stop; sed doesn't work"$'\n'"cat Secrets/prod.json" \
+    "cat <<X"$'\n'"the sed script doesn't work"$'\n'"X"$'\n'"cat .ENV"; do
     run_verdict_row "Bash|deny|$command" || return 1
   done
 }
@@ -114,9 +159,10 @@ setup() {
   done
 }
 
-# The split cuts a quoted value at `(`, `;`, `|` and `&`, so the program after it
-# lands in another segment.
-@test "env with a quoted value that the split cuts is allowed when the value runs on" {
+# In some rows the split cuts the quoted value at `(`, `;`, `|` or `&`, so the
+# program after it lands in another segment. The `git commit` row holds `env` as
+# prose in a message, which is no dump either.
+@test "env that runs a program after a quoted value is allowed, and one that names none is denied" {
   local command
   for command in \
     'env PR_TITLE="Fix #123 (web)" node build.js' \
@@ -126,13 +172,18 @@ setup() {
     'env QUERY="total > 10 && active" node build.js' \
     'env FILTER="size > 5 | sort" node build.js' \
     'env MSG="fix --all; done" node build.js' \
-    'env MSG="fix a; cat Secrets/prod.json" node build.js' \
     'env MSG="a <Secrets/x; c" node build.js' \
+    'env GREETING="hello world" node build.js' \
+    'env MSG="hello world (web)" node build.js' \
+    'env -S"node build.js"' \
+    'env MESSAGE="hello world" STAMP=$(date +%s) node build.js' \
+    'env NODE_OPTIONS="--a --b" PORT=$((3000 + 1)) node build.js' \
+    'env MESSAGE="hello world" URL=http://x.test/?a=1\&b=2 node build.js' \
+    "git commit -m \"docs: name the build step (env TITLE='a b')\"" \
     'env A="x > y" B="c;d" node build.js'; do
     run_verdict_row "Bash|allow|$command" || return 1
   done
-  # Each value here is whole, so nothing after it can name a program.
-  for command in 'env TITLE="Fix #123" | sort' 'env A="x #1" B=2 > dump.txt' 'env A="x > y" | sort'; do
+  for command in 'env GREETING="hello world"' 'env A="a b" | sort' 'env A="x y" B=2 > dump.txt' 'env TITLE="Fix #123" | sort' 'env A="x #1" B=2 > dump.txt' 'env A="x > y" | sort'; do
     run_verdict_row "Bash|deny|$command" || return 1
   done
 }

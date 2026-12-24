@@ -25,7 +25,11 @@ import {
 } from './minor-rubric.js';
 import type {DeferralCriterion} from './minor-rubric.js';
 import {AuditStop} from './model.js';
-import {isKeptDeferred, parkedMinors} from './parked-minors.js';
+import {
+  carryWithheldDeferred,
+  isKeptDeferred,
+  parkedMinors,
+} from './parked-minors.js';
 import {fixAndHold, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
 import {finishFlow, prReviewPath, specialistRounds} from './run.js';
@@ -259,7 +263,9 @@ export const runLoopStagesAfterAcceptedPark = async (
       );
 
       flow.context.state.findings.push(...carried);
-      await prReviewPath(flow, carried);
-      await lastRoundAndFinish(flow, loop);
+      await carryWithheldDeferred(context, async () => {
+        await prReviewPath(flow, carried);
+        await lastRoundAndFinish(flow, loop);
+      });
     }
   );

@@ -145,6 +145,26 @@ export const parkedLeftovers = (
 export const parkedWithheldDeferred = (context: ParkedContext): number =>
   parkedRecord(context)?.withheld_deferred ?? 0;
 
+/**
+ * Runs the stages a cut-short park owes with the park's count of withheld
+ * deferred findings in the state. Once their PR review ran the count is dropped,
+ * since that review can raise the findings again.
+ */
+export const carryWithheldDeferred = async (
+  context: FlowContext,
+  runStages: () => Promise<void>
+): Promise<void> => {
+  const {state} = context;
+
+  state.withheldDeferred = parkedWithheldDeferred(context);
+
+  try {
+    await runStages();
+  } finally {
+    if (state.hasPrReviewRun === true) delete state.withheldDeferred;
+  }
+};
+
 /** The leftovers a run publishes: its own, then the earlier run's it did not raise itself. */
 export const reportedLeftovers = ({
   earlierLeftovers = [],

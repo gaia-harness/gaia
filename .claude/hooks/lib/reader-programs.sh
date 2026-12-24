@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The readers that take a program or a pattern beside their files (sed, awk,
-# perl, less, diff): which of their words are text and which are paths. The same
-# question for what follows a `<`, which a program also uses to compare.
+# perl, less, more, diff): which of their words are text and which are paths. The same
+# question for what follows a `<`, which a program also uses to compare, and which
+# `env` commands only print the environment.
 #
 # Sourced by .claude/hooks/block-sensitive-read.sh after lib/reader-operands.sh,
 # which calls it for every reader outside the grep family and for every `<`, and
@@ -18,20 +19,47 @@
 _gaia_ro_command_quote=''
 _gaia_ro_command_text=0
 _gaia_ro_command_reader=''
+# The same three for the double quote that a `$(` interrupts.
+_gaia_ro_outer_quote=''
+_gaia_ro_outer_text=0
+_gaia_ro_outer_reader=''
 
 # Call it before the first segment of a command.
 gaia_reader_start_command() {
   _gaia_ro_command_quote='' _gaia_ro_command_text=0 _gaia_ro_command_reader=''
+  _gaia_ro_outer_quote=''
 }
 
 # gaia_reader_leave_segment <segment>: call it after each segment, a skipped one
-# included, to carry the open quote into the next.
+# included, to carry the open quote into the next. A segment that ends in `$`
+# inside a double quote is taken as cut at a `$(`, though `a$|b` ends the same way:
+# the next one is read as a command of its own, and the quote goes on after that
+# one segment, even when the substitution holds more.
 gaia_reader_leave_segment() {
-  case "$1" in *[\"\']*) ;; *) return 0 ;; esac
-  _gaia_ro_follow_text "$1" || return 1
-  _gaia_ro_command_quote=$_gaia_ro_open_quote
-  _gaia_ro_command_text=$_gaia_ro_quote_is_text
-  _gaia_ro_command_reader=$_gaia_ro_quote_reader
+  case "$1" in
+    *[\"\']*)
+      _gaia_ro_follow_text "$1" || return 1
+      _gaia_ro_command_quote=$_gaia_ro_open_quote
+      _gaia_ro_command_text=$_gaia_ro_quote_is_text
+      _gaia_ro_command_reader=$_gaia_ro_quote_reader
+      ;;
+  esac
+  if [ -n "$_gaia_ro_outer_quote" ] && [ -z "$_gaia_ro_command_quote" ]; then
+    _gaia_ro_command_quote=$_gaia_ro_outer_quote
+    _gaia_ro_command_text=$_gaia_ro_outer_text
+    _gaia_ro_command_reader=$_gaia_ro_outer_reader
+  fi
+  _gaia_ro_outer_quote=''
+  [ "$_gaia_ro_command_quote" = '"' ] || return 0
+  case "$1" in
+    *\\\$) ;;
+    *\$)
+      _gaia_ro_outer_quote=$_gaia_ro_command_quote
+      _gaia_ro_outer_text=$_gaia_ro_command_text
+      _gaia_ro_outer_reader=$_gaia_ro_command_reader
+      _gaia_ro_command_quote=''
+      ;;
+  esac
 }
 
 # Read a text's quotes from the start of the segment. A quote opened after sed, awk
@@ -67,13 +95,15 @@ _gaia_ro_follow_text() {
   done
 }
 
-# The word after `-i` that is no script: a backup suffix, or gawk's extension.
-_gaia_ro_in_place_pattern="^(awk -i .*|sed -[[:alpha:]]*[iI] [\"']*(\.[^[:space:]]*)?)\$"
+# The word after a flag that is no script: a backup suffix, or a gawk library.
+_gaia_ro_flag_value_pattern="^(awk -[il] .*|sed -[[:alpha:]]*[iI] [\"']*(\.[^[:space:]]*)?)\$"
 
 # Emit every argument of a plain reader: as text where the reader takes a script
 # or a pattern, as a path everywhere else. Arguments are the command word and the
 # tokens after it. Whatever this grammar does not know stays a path, the
-# direction that denies more.
+# direction that denies more. A segment that the split starts inside quoted text
+# is read by the same grammar, never as all text: a `$(` in that text runs its
+# reader, and a quote the guard miscounts would hide every later command.
 _gaia_ro_plain_operands() {
   local command_word="$1" tokens=("${@:2}")
   # As in _gaia_ro_grep_operands.
@@ -102,11 +132,6 @@ _gaia_ro_plain_operands() {
 
   _gaia_ro_redirect_pending=''
   _gaia_ro_open_quote=''
-  if [ "$_gaia_ro_command_text" -eq 1 ] && [ -n "$_gaia_ro_command_quote" ]; then
-    # A segment that starts inside a program, with a word that reads as a reader.
-    _gaia_ro_open_quote=$_gaia_ro_command_quote _gaia_ro_is_text=1
-    _gaia_ro_track_quotes "$command_word"
-  fi
   for token in ${tokens[@]+"${tokens[@]}"}; do
     opened_before=$_gaia_ro_open_quote
     _gaia_ro_track_quotes "$token"
@@ -136,11 +161,15 @@ _gaia_ro_plain_operands() {
         less:+* | more:+*) _gaia_ro_is_text=1 ;;
         *:-*) ;;
         *)
-          # perl and awk read no flag after their first positional.
-          case "$command_word" in perl | awk) text_flag_pattern='' ;; esac
+          # perl and awk read no flag after their first positional, which the
+          # value of one of these flags is not.
+          case "$command_word $previous" in
+            'perl -I' | 'awk -f' | 'awk -i' | 'awk -l') ;;
+            perl\ * | awk\ *) text_flag_pattern='' ;;
+          esac
           if [ "$script_taken" -eq 1 ]; then
             if [ "$command_word" = awk ] && [[ "$token" =~ $_gaia_ro_assignment_pattern ]]; then _gaia_ro_is_text=1; fi
-          elif [[ ! "$command_word $previous $token" =~ $_gaia_ro_in_place_pattern ]]; then
+          elif [[ ! "$command_word $previous $token" =~ $_gaia_ro_flag_value_pattern ]]; then
             _gaia_ro_is_text=1 script_taken=1
             if [ "$_gaia_ro_in_quoted_string" -eq 0 ]; then positional_script=$_gaia_ro_unquoted; fi
           fi
@@ -200,9 +229,10 @@ _gaia_ro_redirect_operand() {
 # _gaia_ro_redirect_is_text <text before the `<`> <quote the segment leaves open>
 # Set _gaia_ro_is_text for what follows a `<`: awk and perl compare with it too.
 # A `<` inside a quote that holds text is text. An `env` setting counts only when
-# the split cut it. The quotes are read once from what the command leaves open, and
-# again for the segment alone when it closes every quote it opens, because an
-# apostrophe in a comment or a heredoc can leave the first reading wrong.
+# the split cut it. The quotes are read from what the command leaves open. When
+# that finds no text and the segment closes every quote it opens, they are read
+# again for the segment alone, because an apostrophe in a comment or a heredoc can
+# leave the first reading wrong.
 _gaia_ro_redirect_is_text() {
   local before="$1" ends_open="$2"
 
@@ -213,5 +243,64 @@ _gaia_ro_redirect_is_text() {
   fi
   [ -n "$_gaia_ro_open_quote" ] && [ "$_gaia_ro_quote_is_text" -eq 1 ] || return 0
   if [ "$_gaia_ro_quote_reader" != env ] || [ -n "$ends_open$_gaia_ro_command_quote" ]; then _gaia_ro_is_text=1; fi
+  return 0
+}
+
+# A plain read redirect, with or without its descriptor number and its file.
+_gaia_ro_plain_read_redirect_pattern='^[0-9]*<(.*)$'
+
+# `env` is a dump with no command operand (bare, or with only option flags,
+# settings and redirects). With a command operand it is a runner rather than a
+# dump.
+#
+#   gaia_reader_env_is_dump <word>...
+#
+# Takes the words after `env`, up to the end of the segment. Returns 0 for a dump.
+gaia_reader_env_is_dump() {
+  local tokens=("$@")
+  local token opened_before setting_seen=0 value_runs_on=0 quote_in_setting=0 value_has_words=0
+
+  _gaia_ro_redirect_pending='' _gaia_ro_open_quote=''
+  for token in ${tokens[@]+"${tokens[@]}"}; do
+    opened_before=$_gaia_ro_open_quote
+    _gaia_ro_track_quotes "$token"
+    # A word inside a quoted value that is no setting: the value runs on. Before
+    # any setting, a flag can be `env`'s own, so it does not count.
+    case "$token" in
+      [A-Za-z_]*=*) setting_seen=1 ;;
+      -*) [ -z "$opened_before" ] || value_runs_on=$((value_runs_on | setting_seen)) ;;
+      *) [ -z "$opened_before" ] || value_runs_on=1 ;;
+    esac
+    if [ -z "$opened_before" ]; then
+      case "$token" in [A-Za-z_]*=*) quote_in_setting=1 ;; *) quote_in_setting=0 ;; esac
+    elif [ "$quote_in_setting" -eq 1 ]; then
+      value_has_words=1
+    fi
+    # A redirect says where the dump goes, never what to run.
+    if _gaia_ro_take_redirect "$token"; then continue; fi
+    if [[ "$token" =~ $_gaia_ro_plain_read_redirect_pattern ]]; then
+      [ -n "${BASH_REMATCH[1]}" ] || _gaia_ro_redirect_pending='read'
+      continue
+    fi
+    case "$token" in
+      '#'*) [ -n "$opened_before" ] || break ;;
+      -* | [A-Za-z_]*=*) ;;
+      # A later word of a setting's quoted value is no program. When the segment
+      # starts inside a quoted string, `env` itself is likely prose.
+      *) [ -n "$opened_before" ] && [ "$quote_in_setting" -eq 1 ] && [ -z "$_gaia_ro_command_quote" ] || return 1 ;;
+    esac
+  done
+  # The split cut this redirect from its target (`2>&1`, `<&3`), and a program may
+  # follow it. The Bash arm judges the segment again with the redirect rewritten
+  # or dropped. A process substitution (`<(...)`) is never rewritten: `env` runs its
+  # path as a program.
+  [ -z "$_gaia_ro_redirect_pending" ] || return 1
+  # The split cut a quoted value, so a program can follow in a later segment.
+  if [ "$value_runs_on" -eq 1 ] && [ -n "$_gaia_ro_open_quote" ]; then return 1; fi
+  # So can it when the split cut a `$(`, a `<(` or a `\&` in or after a quoted
+  # value of several words.
+  if [ "$value_has_words" -eq 1 ]; then
+    case "$token" in *[\$\<\\]) return 1 ;; esac
+  fi
   return 0
 }

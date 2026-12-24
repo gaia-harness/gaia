@@ -2,6 +2,7 @@
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {
+  carryWithheldDeferred,
   parkedDescriptionFindings,
   parkedIds,
   parkedLeftovers,
@@ -42,8 +43,10 @@ export const runStagesAfterAcceptedPark = async (
   carryLeftovers(state, parkedLeftovers(context));
 
   try {
-    await prReviewPath(flow, carried);
-    await finishFlow(flow);
+    await carryWithheldDeferred(context, async () => {
+      await prReviewPath(flow, carried);
+      await finishFlow(flow);
+    });
   } finally {
     // The PR review read the description as it stands now, so what it raised
     // replaces what the parked run did.

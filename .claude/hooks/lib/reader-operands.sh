@@ -20,9 +20,9 @@
 # It forks only for a segment holding `<<`, because a long command has hundreds
 # of segments. Returns 1 when a split fails, for the caller to deny. Callers
 # source lib/safe-read.sh too, and split the full command into segments
-# themselves, because the bare-env dump judgement belongs to
-# block-sensitive-read.sh, not this library. They source lib/reader-programs.sh
-# after this file, for the readers that take a program or a pattern, and call its
+# themselves, because a segment can also be an `env` dump. They source
+# lib/reader-programs.sh after this file, for the readers that take a program or a
+# pattern and for `env` (gaia_reader_env_is_dump), and call its
 # gaia_reader_start_command before the first segment of a command and its
 # gaia_reader_leave_segment after each one.
 #

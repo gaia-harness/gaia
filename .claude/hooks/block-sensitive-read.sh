@@ -106,12 +106,12 @@
 # a bare `env` sitting inside a quoted regex becomes a segment whose only word
 # is `env`. check_dump_tokens reads that as a bare process dump carrying no
 # command operand and denies the whole tool call: an ordinary search such as a
-# grep whose alternation happens to contain the word is refused. The dotenv
-# reader arm has the same defect: a line of a multi-line quoted string, or of a
-# heredoc body not proven data, that starts with a reader and names a dotenv
-# path is denied as a read, as in a body handed to `python3 -` or piped into
-# gh. Both deny reasons say it is a text match and name an allowed spelling
-# rather than the guard being repaired here. The same split also lets a read
+# grep whose alternation happens to contain the word is refused. The reader
+# arm has the same defect for both path classes: a piece of a quoted string, or of
+# a heredoc body not proven data, that the split starts at a reader can be denied as
+# a read when it names a protected path, as in a body handed to `python3 -` or piped
+# into gh. The dump and dotenv deny reasons say it is a text match and name an
+# allowed spelling rather than the guard being repaired here. The same split also lets a read
 # through: a quoted pattern holding one of those characters cuts the reader from
 # its file, so `grep 'a|b' .env` is allowed. The repair is a split that does not
 # start a segment from inside a quoted string, or a word that must sit in a real
@@ -157,6 +157,7 @@ set +e
 set -e
 if ! type gaia_reader_operands >/dev/null 2>&1 \
   || ! type gaia_reader_leave_segment >/dev/null 2>&1 \
+  || ! type gaia_reader_env_is_dump >/dev/null 2>&1 \
   || ! type gaia_reader_may_open >/dev/null 2>&1 \
   || ! type gaia_reader_read_tokens >/dev/null 2>&1 \
   || ! type gaia_reader_strip_quotes >/dev/null 2>&1 \
@@ -254,49 +255,6 @@ deny() {
   exit 0
 }
 
-# A plain read redirect, with or without its descriptor number and its file.
-read_redirect_pattern='^[0-9]*<(.*)$'
-
-# `env` is a dump with no command operand (bare `env`, option flags only,
-# `env -0`, a redirect). With a command operand it is a runner rather than a
-# dump, so this arm only has to decide the dump question.
-check_env_tokens() {
-  local tokens=("$@")
-  local token opened_before setting_seen=0 value_runs_on=0
-
-  _gaia_ro_redirect_pending='' _gaia_ro_open_quote=''
-  for token in ${tokens[@]+"${tokens[@]}"}; do
-    opened_before=$_gaia_ro_open_quote
-    _gaia_ro_track_quotes "$token"
-    # A word inside a quoted value that is no setting: the value runs on. Before
-    # any setting, a flag can be `env`'s own, so it does not count.
-    case "$token" in
-      [A-Za-z_]*=*) setting_seen=1 ;;
-      -*) [ -z "$opened_before" ] || value_runs_on=$((value_runs_on | setting_seen)) ;;
-      *) [ -z "$opened_before" ] || value_runs_on=1 ;;
-    esac
-    # A redirect says where the dump goes, never what to run.
-    if _gaia_ro_take_redirect "$token"; then continue; fi
-    if [[ "$token" =~ $read_redirect_pattern ]]; then
-      [ -n "${BASH_REMATCH[1]}" ] || _gaia_ro_redirect_pending='read'
-      continue
-    fi
-    case "$token" in
-      '#'*) [ -n "$opened_before" ] || break ;;
-      -* | [A-Za-z_]*=*) ;;
-      *) return 0 ;;
-    esac
-  done
-  # The split cut this redirect from its target (`2>&1`, `<&3`), and a program may
-  # follow it. The Bash arm judges the segment again with the redirect rewritten
-  # or dropped. A process substitution (`<(...)`) is never rewritten: `env` runs its
-  # path as a program.
-  [ -z "$_gaia_ro_redirect_pending" ] || return 0
-  # The split cut a quoted value, so a program can follow in a later segment.
-  if [ "$value_runs_on" -eq 1 ] && [ -n "$_gaia_ro_open_quote" ]; then return 0; fi
-  deny "$DENY_DUMP"
-}
-
 # Process-environment dumps only. File reads are the operand walk's job.
 check_dump_tokens() {
   local tokens=("$@")
@@ -304,7 +262,7 @@ check_dump_tokens() {
   gaia_reader_set_stripped "${tokens[0]:-}"
   case "$GAIA_READER_STRIPPED" in
     env)
-      check_env_tokens "${tokens[@]:1}"
+      if gaia_reader_env_is_dump "${tokens[@]:1}"; then deny "$DENY_DUMP"; fi
       ;;
     printenv)
       # printenv has no runner form; with or without a NAME it only ever

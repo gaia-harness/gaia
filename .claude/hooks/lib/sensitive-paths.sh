@@ -9,7 +9,7 @@
 # Every path either predicate matches, and every `env` or `printenv` dump, holds
 # a word of GAIA_SENSITIVE_WORDS in some letter case. Text holding none,
 # with its quotes removed and its wrapped lines joined, needs no judging: the
-# hook's per-segment skip rests on that. A new secret class adds its word to
+# hook skips a whole command, and each segment, on that. A new secret class adds its word to
 # _GAIA_SECRET_PATH_WORDS, because is_secret_path allows a path holding none of
 # those; any other new class adds its word to GAIA_SENSITIVE_WORDS.
 _GAIA_SECRET_PATH_WORDS=(.key .pem credential secrets)

@@ -3,13 +3,16 @@
  * words, against one its own flag or its file marks.
  */
 import {describe, expect, test} from 'vitest';
+import {runStagesAfterAcceptedPark} from '../accepted-park-stages.js';
 import {SECURITY_QUESTION_NOTE} from '../comment-attention.js';
 import {NO_RESIDUALS} from '../comment-opening.js';
 import {settleConflicts} from '../judge.js';
 import {settleLeftovers} from '../leftover-settle.js';
+import {runLoopStagesAfterAcceptedPark} from '../loop-flow.js';
 import {publishVerdict} from '../publish.js';
 import type {AuditState, Finding} from '../state.js';
 import {publishedRecord, RECORD} from './accept-heads-world.js';
+import {rerun} from './accepted-park-world.js';
 import type {FakeEffects} from './fake-effects.js';
 import {
   parked,
@@ -118,6 +121,35 @@ describe('a Minor a park deferred and withheld', () => {
     const {withheldDeferred} = await rerunState(effects);
 
     expect(withheldDeferred).toBe(1);
+  });
+
+  // The rerun's PR review reads the whole pull request, so it can raise the Minor
+  // again.
+  describe.each([
+    ['the specialist route', runStagesAfterAcceptedPark],
+    ['the full loop', runLoopStagesAfterAcceptedPark],
+  ])('over a cut-short park, in %s', (_route, runStages) => {
+    test('is no longer counted once the rerun’s PR review ran', async () => {
+      const {context: rerunContext} = await rerun([], {
+        runStages,
+        withheldDeferred: 1,
+      });
+
+      expect(rerunContext.state.hasPrReviewRun).toBe(true);
+      expect(rerunContext.state.withheldDeferred).toBeUndefined();
+    });
+
+    test('is still counted when that PR review did not run', async () => {
+      const {context: rerunContext} = await rerun([], {
+        runPrReview: async () => {
+          throw new Error('rate limit');
+        },
+        runStages,
+        withheldDeferred: 1,
+      });
+
+      expect(rerunContext.state.withheldDeferred).toBe(1);
+    });
   });
 });
 

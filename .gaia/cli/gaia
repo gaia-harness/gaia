@@ -27856,8 +27856,9 @@ var auditRecordSchema = external_exports.strictObject({
   wall_seconds: external_exports.number().int().nonnegative().optional(),
   /**
    * How many deferred findings marked security the run left out of `findings`.
-   * A rerun that a person's accepts start at this head never holds them, and
-   * its comment still counts them.
+   * A rerun that a person's accepts start at this head never reads them from
+   * here, so its comment counts them, unless its own PR review ran and could
+   * raise them again.
    */
   withheld_deferred: external_exports.number().int().positive().optional(),
   written_at: external_exports.iso.datetime()
@@ -38736,6 +38737,15 @@ var parkedIds = (context) => (parkedRecord(context)?.findings ?? []).flatMap(
 );
 var parkedLeftovers = (context) => parkedRecord(context)?.leftovers ?? [];
 var parkedWithheldDeferred = (context) => parkedRecord(context)?.withheld_deferred ?? 0;
+var carryWithheldDeferred = async (context, runStages) => {
+  const { state } = context;
+  state.withheldDeferred = parkedWithheldDeferred(context);
+  try {
+    await runStages();
+  } finally {
+    if (state.hasPrReviewRun === true) delete state.withheldDeferred;
+  }
+};
 var reportedLeftovers = ({
   earlierLeftovers = [],
   leftovers
@@ -39619,8 +39629,10 @@ var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
   ];
   carryLeftovers(state, parkedLeftovers(context));
   try {
-    await prReviewPath(flow, carried);
-    await finishFlow(flow);
+    await carryWithheldDeferred(context, async () => {
+      await prReviewPath(flow, carried);
+      await finishFlow(flow);
+    });
   } finally {
     if (state.hasPrReviewRun === true) {
       state.findings = state.findings.filter(
@@ -40352,8 +40364,10 @@ var runLoopStagesAfterAcceptedPark = async (context, steps = loopSteps) => withL
       (finding) => finding.outcome === "deferred" ? isKept(finding) : loop.isUnacceptedAuthored(finding)
     );
     flow.context.state.findings.push(...carried);
-    await prReviewPath(flow, carried);
-    await lastRoundAndFinish(flow, loop);
+    await carryWithheldDeferred(context, async () => {
+      await prReviewPath(flow, carried);
+      await lastRoundAndFinish(flow, loop);
+    });
   }
 );
 
@@ -40440,15 +40454,15 @@ var auditFlow = async (session) => {
       count: accepted.length,
       kind: "accepted-park"
     });
-    const parked = {
-      effects,
-      mainRoot: options.mainRoot,
-      pr: options.pr,
-      preAuditHead: preflight.preAuditHead
-    };
-    state.withheldDeferred = parkedWithheldDeferred(parked);
     if (didParkRunEveryStage(acceptContext)) {
       state.routeReason = "a person accepted every finding the last park stopped on";
+      const parked = {
+        effects,
+        mainRoot: options.mainRoot,
+        pr: options.pr,
+        preAuditHead: preflight.preAuditHead
+      };
+      state.withheldDeferred = parkedWithheldDeferred(parked);
       state.headAccepts = state.accepted;
       state.everyAccept = withEarlierAccepts(state.accepted);
       const carried = parkedMinors(parked, { isOutcomeKept: true });
