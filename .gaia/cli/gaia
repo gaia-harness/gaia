@@ -27857,8 +27857,8 @@ var auditRecordSchema = external_exports.strictObject({
   /**
    * How many standing security findings no accept settles, left out of `findings`.
    * A rerun that a person's accepts start at this head never reads them from
-   * here, so its comment counts them, unless its own PR review ran and could
-   * raise them again.
+   * here, so its comment adds this count, less each one the rerun's own stages
+   * raised again.
    */
   withheld_deferred: external_exports.number().int().positive().optional(),
   written_at: external_exports.iso.datetime()
@@ -36171,12 +36171,11 @@ var isSettledOutsideRun = (context, finding) => (
   // left open still needs the specialist audit's challenger to read the ruling.
   (finding.outcome === "recorded" || finding.outcome === "scope-exceeded") && isAcceptedFinding(settlingAccepts(context.state), finding) || finding.outcome === "recorded" && (finding.isSibling === true || finding.source === "sibling")
 );
-var isUnresolvedSevere = (finding) => !finding.isSecurity && isCriticalOrMajor(finding) && !resolvedOutcomes.has(finding.outcome) && finding.isPrecedenceSettled !== true;
-var findingReasons = (unresolved, findings) => {
+var isUnresolvedSevere = (finding) => isCriticalOrMajor(finding) && !resolvedOutcomes.has(finding.outcome) && finding.isPrecedenceSettled !== true;
+var findingReasons = (unresolved, security) => {
   const severe = unresolved.map(
-    (finding) => `the review left a ${finding.severity} unfixed (${finding.outcome}): ${finding.id}`
+    (finding) => `the review left a ${finding.severity} unfixed (${finding.outcome}): ${publicName(finding)}`
   );
-  const security = findings.filter((finding) => finding.isSecurity).length;
   return security > 0 ? [
     ...severe,
     `the review raised ${security} security finding${security === 1 ? "" : "s"}`
@@ -36186,13 +36185,17 @@ var countWhere = (findings, keep) => findings.filter(keep).length;
 var specialistAuditSignal = (context, findings) => {
   const enforcementPaths = tryReadEnforcementPaths(context);
   const firedPaths = firedPathsOf(context, enforcementPaths);
+  const runFindings = [...context.state.findings, ...findings];
+  const held = new Set(
+    findings.filter((finding) => isHeldAsSecurity(runFindings, finding))
+  );
   const unresolved = findings.filter(
-    (finding) => isUnresolvedSevere(finding) && !isSettledOutsideRun(context, finding)
+    (finding) => !held.has(finding) && isUnresolvedSevere(finding) && !isSettledOutsideRun(context, finding)
   );
   const reasons = [
     ...pathReasons(firedPaths),
     ...enforcementPaths === void 0 ? ["the enforcement list could not be read"] : [],
-    ...findingReasons(unresolved, findings)
+    ...findingReasons(unresolved, held.size)
   ];
   return {
     findingCounts: {
@@ -36201,7 +36204,7 @@ var specialistAuditSignal = (context, findings) => {
         (finding) => finding.severity === "Critical"
       ),
       major: countWhere(unresolved, (finding) => finding.severity === "Major"),
-      security: countWhere(findings, (finding) => finding.isSecurity)
+      security: held.size
     },
     firedPaths,
     isFired: reasons.length > 0,
@@ -38696,6 +38699,43 @@ var flowSteps = {
 
 // src/audit/parked-minors.ts
 import path64 from "node:path";
+
+// src/audit/accept-defects.ts
+var isSameContent = (one, other) => one.file === other.file && one.summary === other.summary && (one.file !== "" || one.id === other.id);
+var severityRank2 = ({ finding }) => severities.indexOf(finding.severity);
+var distinctLines = (accepts) => [
+  ...new Set(accepts.map(({ finding }) => finding.line ?? 0))
+];
+var defectOf = (first, accepts) => {
+  const lines2 = distinctLines(accepts);
+  const bySeverity = accepts.toSorted(
+    (one, other) => severityRank2(one) - severityRank2(other)
+  );
+  const impact = bySeverity.find((accept2) => accept2.impact)?.impact;
+  return {
+    accept: bySeverity[0] ?? first,
+    accepts,
+    count: Math.max(
+      ...accepts.map(
+        ({ head }) => distinctLines(accepts.filter((other) => other.head === head)).length
+      )
+    ),
+    ...impact === void 0 ? {} : { impact },
+    lines: lines2.toSorted((one, other) => one - other)
+  };
+};
+var acceptedDefects = (accepts) => accepts.flatMap((accept2, index) => {
+  const same = accepts.filter(
+    (other) => isSameContent(other.finding, accept2.finding)
+  );
+  return accepts.indexOf(same[0] ?? accept2) === index ? [defectOf(accept2, same)] : [];
+});
+var findingsOn = ({ accept: accept2, accepts }, findings) => findings.filter(
+  (finding) => isSameContent(accept2.finding, finding) || isAcceptedFinding(accepts, finding)
+);
+var findingsEnding = (defect, findings) => defect.count > 1 ? [] : findingsOn(defect, findings);
+
+// src/audit/parked-minors.ts
 var isOnCode = (finding) => finding.id !== void 0 && finding.file !== PR_BODY_FILE;
 var isCarriedMinor = (finding) => isOnCode(finding) && !isCriticalOrMajor(finding) && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
 var REFIXED = ["open", "polish", "recorded"];
@@ -38750,11 +38790,11 @@ var parkedLeftovers = (context) => parkedRecord(context)?.leftovers ?? [];
 var parkedWithheldDeferred = (context) => parkedRecord(context)?.withheld_deferred ?? 0;
 var problemKey = ({ file: file2, summary }) => JSON.stringify([comparableFile(file2), statedProblem(summary)]);
 var countRaisedAgain = (context, raised) => {
-  const accepted = new Set(
-    (context.state.everyAccept ?? []).map(({ finding }) => finding.id)
-  );
+  const accepts = settlingAccepts(context.state);
   const withheld = new Set(
-    readStandingSecurity(context).filter(({ id, summary }) => !accepted.has(id) && summary !== "").map((entry) => problemKey(entry))
+    readStandingSecurity(context).filter(
+      (entry) => entry.summary !== "" && !accepts.some(({ finding }) => isSameContent(finding, entry))
+    ).map((entry) => problemKey(entry))
   );
   return raised.filter(
     (finding) => finding.isSecurity && finding.outcome !== "refuted" && withheld.delete(problemKey(finding))
@@ -41830,43 +41870,6 @@ var loopFindingFields = (finding) => ` authored=${finding.isAuthored === true ? 
 
 // src/audit/comment-accepted.ts
 import path74 from "node:path";
-
-// src/audit/accept-defects.ts
-var isSameContent = (one, other) => one.file === other.file && one.summary === other.summary && (one.file !== "" || one.id === other.id);
-var severityRank2 = ({ finding }) => severities.indexOf(finding.severity);
-var distinctLines = (accepts) => [
-  ...new Set(accepts.map(({ finding }) => finding.line ?? 0))
-];
-var defectOf = (first, accepts) => {
-  const lines2 = distinctLines(accepts);
-  const bySeverity = accepts.toSorted(
-    (one, other) => severityRank2(one) - severityRank2(other)
-  );
-  const impact = bySeverity.find((accept2) => accept2.impact)?.impact;
-  return {
-    accept: bySeverity[0] ?? first,
-    accepts,
-    count: Math.max(
-      ...accepts.map(
-        ({ head }) => distinctLines(accepts.filter((other) => other.head === head)).length
-      )
-    ),
-    ...impact === void 0 ? {} : { impact },
-    lines: lines2.toSorted((one, other) => one - other)
-  };
-};
-var acceptedDefects = (accepts) => accepts.flatMap((accept2, index) => {
-  const same = accepts.filter(
-    (other) => isSameContent(other.finding, accept2.finding)
-  );
-  return accepts.indexOf(same[0] ?? accept2) === index ? [defectOf(accept2, same)] : [];
-});
-var findingsOn = ({ accept: accept2, accepts }, findings) => findings.filter(
-  (finding) => isSameContent(accept2.finding, finding) || isAcceptedFinding(accepts, finding)
-);
-var findingsEnding = (defect, findings) => defect.count > 1 ? [] : findingsOn(defect, findings);
-
-// src/audit/comment-accepted.ts
 var hasEnded = (summary, defect, ending) => findingsEnding(defect, summary.findings).some(
   ({ outcome }) => outcome === ending
 );
@@ -41905,10 +41908,10 @@ var isWithheld = (summary, defect, set2) => {
   ].some((text) => hasSecurityWords(set2, text));
 };
 var keptUncounted = (summary, defect, set2) => {
-  if (defect.accepts.some(({ finding }) => finding.isSecurity)) {
-    return defect.count;
-  }
-  return !isWithheld(summary, defect, set2) || hasEnded(summary, defect, "disputed") || isShown(summary, defect) ? 0 : Math.max(0, defect.count - standingOnDefect(summary, defect).length);
+  const isSecurityAccept = defect.accepts.some(
+    ({ finding }) => finding.isSecurity
+  );
+  return !isSecurityAccept && (!isWithheld(summary, defect, set2) || hasEnded(summary, defect, "disputed") || isShown(summary, defect)) ? 0 : Math.max(0, defect.count - standingOnDefect(summary, defect).length);
 };
 
 // src/audit/comment-left.ts

@@ -316,3 +316,30 @@ describe('an accepted finding this run’s security finding repeats on another f
     expect(comment).toContain('Kept by decision: a security finding');
   });
 });
+
+describe('an accepted security finding a later run raises again unflagged', () => {
+  test.each<[string, boolean, Partial<Finding>]>([
+    ['left standing, which the diverted count holds', false, {}],
+    ['on another file, which is another problem', true, {file: 'src/b.ts'}],
+    ['refuted', true, {outcome: 'refuted'}],
+  ])('%s: is in the kept count: %s', (_name, isKept, overrides) => {
+    const comment = publishedComment({
+      everyAccept: [SECURITY],
+      findings: [
+        securityWorded({
+          file: SECURITY.finding.file,
+          isSecurity: false,
+          summary: SECURITY.finding.summary,
+          ...overrides,
+        }),
+      ],
+      headAccepts: [],
+    });
+
+    expect(comment).not.toContain('X races Y.');
+    expect(comment).toContain('Diverted security findings: 1');
+    expect(comment.includes('Kept by decision: a security finding')).toBe(
+      isKept
+    );
+  });
+});

@@ -154,22 +154,23 @@ export const isWithheld = (
   );
 };
 
-// How many findings of `defect` only the kept line counts: every one of a
-// security accept; of any other, those the kept rows withhold that this run
-// neither lists itself nor counts among its own diverted findings.
+// How many findings of `defect` only the kept line counts: those of a security
+// accept, or the ones the kept rows withhold that this run does not list itself;
+// of either, less those this run counts among its own diverted findings.
 export const keptUncounted = (
   summary: AuditSummary,
   defect: AcceptedDefect,
   set: RunSecuritySet
 ): number => {
-  if (defect.accepts.some(({finding}) => finding.isSecurity)) {
-    return defect.count;
-  }
+  const isSecurityAccept = defect.accepts.some(
+    ({finding}) => finding.isSecurity
+  );
 
   return (
-      !isWithheld(summary, defect, set) ||
-        hasEnded(summary, defect, 'disputed') ||
-        isShown(summary, defect)
+      !isSecurityAccept &&
+        (!isWithheld(summary, defect, set) ||
+          hasEnded(summary, defect, 'disputed') ||
+          isShown(summary, defect))
     ) ?
       0
     : Math.max(0, defect.count - standingOnDefect(summary, defect).length);

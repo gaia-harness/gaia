@@ -1,5 +1,6 @@
 /** What a parked run's record left standing at the head an accepted park reruns. */
 import path from 'node:path';
+import {isSameContent} from './accept-defects.js';
 import {settlingAccepts} from './accept-settle.js';
 import type {RecordedAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
@@ -156,12 +157,14 @@ const countRaisedAgain = (
   context: FlowContext,
   raised: readonly Finding[]
 ): number => {
-  const accepted = new Set(
-    (context.state.everyAccept ?? []).map(({finding}) => finding.id)
-  );
+  const accepts = settlingAccepts(context.state);
   const withheld = new Set(
     readStandingSecurity(context)
-      .filter(({id, summary}) => !accepted.has(id) && summary !== '')
+      .filter(
+        (entry) =>
+          entry.summary !== '' &&
+          !accepts.some(({finding}) => isSameContent(finding, entry))
+      )
       .map((entry) => problemKey(entry))
   );
 

@@ -163,6 +163,49 @@ describe('a Minor a park deferred and withheld', () => {
       expect(rerunContext.state.withheldDeferred).toBe(1);
     });
 
+    // A later run reuses an id for another finding.
+    test('is no longer counted once raised again, whatever finding an earlier accept gave its id', async () => {
+      const accept = {
+        finding: {
+          ...flagged({file: 'src/other.ts', summary: 'Another problem.'}),
+          number: 1,
+        },
+        reason: 'by design',
+      };
+      const {context: rerunContext} = await rerun([], {
+        earlierAccepts: [accept],
+        prReview: [flagged({id: 'pr-review#1', outcome: 'recorded'})],
+        runStages,
+        securityRecord: [flagged()],
+        withheldDeferred: 1,
+      });
+
+      expect(rerunContext.state.withheldDeferred).toBeUndefined();
+    });
+
+    // The park's count never held a finding an accept settles, whatever id a
+    // review gave it.
+    test('is still counted when the rerun raises an accepted finding instead', async () => {
+      const settled = flagged({
+        file: 'src/other.ts',
+        summary: 'Another problem.',
+      });
+      const {context: rerunContext} = await rerun([], {
+        earlierAccepts: [
+          {
+            finding: {...settled, id: 'review#7', number: 1},
+            reason: 'by design',
+          },
+        ],
+        prReview: [{...settled, id: 'pr-review#1', outcome: 'recorded'}],
+        runStages,
+        securityRecord: [flagged(), settled],
+        withheldDeferred: 1,
+      });
+
+      expect(rerunContext.state.withheldDeferred).toBe(1);
+    });
+
     test('is still counted when that PR review did not run', async () => {
       const {context: rerunContext} = await rerun([], {
         runPrReview: async () => {

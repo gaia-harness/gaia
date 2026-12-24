@@ -169,8 +169,8 @@ export const auditRecordSchema = z.strictObject({
   /**
    * How many standing security findings no accept settles, left out of `findings`.
    * A rerun that a person's accepts start at this head never reads them from
-   * here, so its comment counts them, unless its own PR review ran and could
-   * raise them again.
+   * here, so its comment adds this count, less each one the rerun's own stages
+   * raised again.
    */
   withheld_deferred: z.number().int().positive().optional(),
   written_at: z.iso.datetime(),
