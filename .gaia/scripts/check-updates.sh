@@ -306,6 +306,15 @@ if [ -n "$dependency_basis" ] && [ -n "$previous_dependency_basis" ] \
   previous_checked_at=0
 fi
 
+# A bust's hold expires on its own clock: a later writer can stamp checkedAt
+# after the hold began, so checkedAt alone would extend it.
+if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1 \
+  && jq -e --argjson now "$now" --argjson ttl "$TTL" \
+    '.updateHold | type == "object" and ([.at, .versionAt] | any(type == "number" and . > 0 and ($now - .) >= $ttl))' \
+    "$CACHE_FILE" >/dev/null 2>&1; then
+  previous_checked_at=0
+fi
+
 # TTL gate.
 age=$((now - previous_checked_at))
 if [ "$age" -lt "$TTL" ]; then
@@ -408,7 +417,12 @@ if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1; then
         and .at <= $now and ($now - .at) < $ttl
         and (.dependencyBasis == "" or .dependencyBasis == $dependencyBasis)
         and (.versionBasis == "" or .versionBasis == $versionBasis)
-      then . else null end
+      then
+        # An expired version half is cleared, or the gate above would force a
+        # refresh on every check for as long as the count half lasts.
+        if (.versionAt | type) == "number" and ($now - .versionAt) >= $ttl
+        then .version = "" | .versionAt = 0 else . end
+      else null end
   ' "$CACHE_FILE" 2>/dev/null)"
   [ -n "$update_hold" ] || update_hold="null"
 fi

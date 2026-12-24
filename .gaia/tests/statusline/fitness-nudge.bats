@@ -1111,3 +1111,27 @@ seed_stale_cache() {
   run_refresher
   [ "$(cache_value gaiaHasUpdate)" = "true" ]
 }
+
+@test "an expired hold forces a refresh however fresh checkedAt is" {
+  write_lockfile before
+  seed_stale_cache
+  bust --mode deps
+
+  echo "case: a later writer stamped checkedAt after the hold began"
+  cache_edit '.updateHold.at -= 21600 | .outdatedCount = 7 | .probe = 1'
+  run_refresher
+  assert_recomputed
+  [ "$(cache_value outdatedCount)" = "0" ]
+
+  echo "case: a GAIA hold expires while a later deps hold is live, and forces one refresh only"
+  seed_stale_cache
+  bust --mode gaia --version 1.1.0
+  cache_edit '.updateHold.versionAt -= 21600'
+  bust --mode deps
+  cache_edit '.gaiaHasUpdate = false | .probe = 1'
+  run_refresher
+  assert_recomputed
+  [ "$(cache_value gaiaHasUpdate)" = "true" ]
+  refresh_within_ttl
+  assert_held
+}
