@@ -11,8 +11,8 @@ import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {write} from './gate-manifest-repo.js';
 
-// A real repository and real machinery scripts, so what git lists and what the
-// check's exit code means are git's and bash's own answers.
+// A real repository, and stand-in machinery scripts that bash really runs, so
+// what git lists and what the check's exit code means are their own answers.
 const temporaryDirectory = registerTemporaryDirectories('gaia-fix-review-');
 
 export const BUNDLE = '.gaia/cli/gaia';

@@ -4,8 +4,8 @@
  * touched a protected or enforcement path, which re-reviews the whole branch. A
  * CLI bundle proven to be a rebuild of its source is the exception: that review
  * reads the fix, and in full every file this run's fixes edited.
- * A run that holds a security finding does not scope its fix commits, and a
- * whole-branch fix review is handed no finding from a security finding's file.
+ * A run that holds a security finding does not scope its fix commits, and no fix
+ * review is handed a finding from a security finding's file.
  */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {CLI_BUNDLES} from './bundle-check.js';
@@ -202,10 +202,10 @@ const planFixReview = (context: FlowContext, fix: FixSpan): FixReviewPlan => {
  * The range and scope of a review that reads only `fix`: its commits, scoped
  * with the findings still to re-check and every other one held in `fullFiles`.
  * While the run holds a security finding that is not refuted, they are not
- * scoped, and only the findings held in `fullFiles` are handed on. With no delta
- * review prompt at the merge base they are not scoped and none are. A scope that
- * cannot be written keeps its findings, and a narrow run also widens to the
- * whole branch.
+ * scoped, and only the findings held in `fullFiles` that are clear of its
+ * security set are handed on. With no delta review prompt at the merge base they
+ * are not scoped and none are. A scope that cannot be written keeps its
+ * findings, and a narrow run also widens to the whole branch.
  */
 const narrowFixRange = (
   context: FlowContext,

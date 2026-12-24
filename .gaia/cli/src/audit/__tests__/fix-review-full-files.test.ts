@@ -174,7 +174,7 @@ test.each<[string, (world: AuditWorld) => void]>([
     },
   ],
 ])(
-  'a run that %s still reads the edited files in full, and is handed nothing else',
+  'a run that %s, and no finding to hand on, still reads the edited files in full, unscoped',
   (_kind, arrange) => {
     const world = auditWorld();
 

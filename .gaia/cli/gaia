@@ -33591,14 +33591,14 @@ var readChecklist = (context, fileName) => {
     name: fileName
   };
 };
-var matchedChecklists = (context, reviewedPaths) => {
+var matchedChecklists = (context, changedPaths3) => {
   const directory = path40.join(context.machineryRoot, CHECKLIST_DIRECTORY);
   const listed = context.effects.run("ls", ["-1", directory]);
   if (listed.exitCode !== 0) {
     throw new Error("cannot list the review checklists");
   }
   return listed.stdout.split("\n").filter((fileName) => fileName.endsWith(".md")).toSorted((first, second) => first.localeCompare(second)).map((fileName) => readChecklist(context, fileName)).filter(
-    (checklist) => (!checklist.isMaintainerOnly || context.isMaintainerRepo) && reviewedPaths.some((file2) => checklist.matches(file2))
+    (checklist) => (!checklist.isMaintainerOnly || context.isMaintainerRepo) && changedPaths3.some((changedPath) => checklist.matches(changedPath))
   ).toSorted(
     (first, second) => Number(first.isMaintainerOnly) - Number(second.isMaintainerOnly)
   );

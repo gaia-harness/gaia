@@ -77,7 +77,7 @@ const readChecklist = (context: FlowContext, fileName: string): Checklist => {
  */
 const matchedChecklists = (
   context: FlowContext,
-  reviewedPaths: readonly string[]
+  changedPaths: readonly string[]
 ): Checklist[] => {
   const directory = path.join(context.machineryRoot, CHECKLIST_DIRECTORY);
   const listed = context.effects.run('ls', ['-1', directory]);
@@ -94,7 +94,7 @@ const matchedChecklists = (
     .filter(
       (checklist) =>
         (!checklist.isMaintainerOnly || context.isMaintainerRepo) &&
-        reviewedPaths.some((file) => checklist.matches(file))
+        changedPaths.some((changedPath) => checklist.matches(changedPath))
     )
     .toSorted(
       (first, second) =>
@@ -331,8 +331,8 @@ export const addFindings = (
 };
 
 /**
- * Reviews `range` once, retrying an unreadable answer once before parking;
- * with a scope, only its hunks and the findings it re-checks.
+ * Reviews `range` once, as any scope directs, retrying an unreadable answer
+ * once before parking.
  */
 export const runReview = async (
   context: FlowContext,
