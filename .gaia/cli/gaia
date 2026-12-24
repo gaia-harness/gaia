@@ -29567,7 +29567,8 @@ var markRunSecurity = (findings, set2) => {
   }
   return findings;
 };
-var isSecurityHeldConflict = (finding, set2) => finding.isPrecedenceSettled === true && finding.outcome === "disputed" && isHeldBy(set2, finding);
+var isPrecedenceSettledConflict = (finding) => finding.isPrecedenceSettled === true && finding.outcome === "disputed";
+var isSecurityHeldConflict = (finding, set2) => isPrecedenceSettledConflict(finding) && isHeldBy(set2, finding);
 var securityIds = (findings) => {
   const set2 = runSecuritySet(findings);
   return new Set(
@@ -31370,7 +31371,7 @@ var changedPaths2 = (context, range) => {
 
 // src/audit/security-record.ts
 import path23 from "node:path";
-var isSettledByWordsAlone = (finding) => finding.isSecurityByWords === true && finding.isPrecedenceSettled === true && finding.outcome === "disputed";
+var isSettledByWordsAlone = (finding) => finding.isSecurityByWords === true && isPrecedenceSettledConflict(finding);
 var isUnfixedSecurity = (finding) => finding.isSecurity && finding.outcome !== "fixed" && !isSettledByWordsAlone(finding) && (finding.outcome !== "refuted" || isFlagged(finding));
 var isStandingSecurity = (finding) => isUnfixedSecurity(finding) && finding.outcome !== "refuted";
 var securityRecordName = (pr) => `security-${pr}.json`;

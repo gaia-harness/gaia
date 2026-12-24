@@ -99,9 +99,9 @@
 # extension filters.
 #
 # THE GUARD ALSO DENIES SOME THINGS IT SHOULD NOT, which the list above cannot
-# express because every entry there is a read that gets through. A sed, awk, perl
-# or less pattern that spells a protected directory name in lowercase between
-# slashes is refused as a path. And the Bash arm
+# express because every entry there is a read that gets through. A sed, awk, perl,
+# less, more or diff pattern that reads as a protected path in lowercase, such as
+# `/secrets/` or awk's `/.env/`, is refused as a path. And the Bash arm
 # splits command text on its character set with no regard for shell quoting, so
 # a bare `env` sitting inside a quoted regex becomes a segment whose only word
 # is `env`. check_dump_tokens reads that as a bare process dump carrying no
@@ -268,15 +268,13 @@ check_env_tokens() {
   for token in ${tokens[@]+"${tokens[@]}"}; do
     opened_before=$_gaia_ro_open_quote
     _gaia_ro_track_quotes "$token"
-    # Inside a quoted value, a word that is no setting.
-    if [ -n "$opened_before" ]; then
-      case "$token" in
-        [A-Za-z_]*=*) ;;
-        -*) value_runs_on=$((value_runs_on | setting_seen)) ;;
-        *) value_runs_on=1 ;;
-      esac
-    fi
-    case "$token" in [A-Za-z_]*=*) setting_seen=1 ;; esac
+    # A word inside a quoted value that is no setting: the value runs on. Before
+    # any setting, a flag can be `env`'s own, so it does not count.
+    case "$token" in
+      [A-Za-z_]*=*) setting_seen=1 ;;
+      -*) [ -z "$opened_before" ] || value_runs_on=$((value_runs_on | setting_seen)) ;;
+      *) [ -z "$opened_before" ] || value_runs_on=1 ;;
+    esac
     # A redirect says where the dump goes, never what to run.
     if _gaia_ro_take_redirect "$token"; then continue; fi
     if [[ "$token" =~ $read_redirect_pattern ]]; then
@@ -424,6 +422,10 @@ case "$tool_name" in
         command_view="$command_view"$'\n'"$joined_view"
         ;;
     esac
+    # Most commands name no protected word anywhere, so none of their segments does.
+    gaia_safe_strip_quote_bytes_or_refuse "$command_view"
+    gaia_names_sensitive_word "$GAIA_SAFE_STRIPPED" || exit 0
+
     segments=$(printf '%s\n' "$command_view" | tr '|&;()' '\n') || deny "$DENY_SECRET_READER"
     process_segments "$segments"
 

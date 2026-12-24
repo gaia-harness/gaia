@@ -54,6 +54,8 @@ _gaia_ro_follow_text() {
         sed | awk | perl | env) _gaia_ro_quote_reader=$word ;;
       esac
     fi
+    # Reading a word's quotes is slow, and most words have none.
+    case "$word" in *[\"\']*) ;; *) continue ;; esac
     _gaia_ro_track_quotes "$word"
     [ -z "$opened_before" ] && [ -n "$_gaia_ro_open_quote" ] || continue
     _gaia_ro_quote_is_text=0
@@ -157,7 +159,7 @@ _gaia_ro_plain_operands() {
 # regardless of command word, since the target may be a bare assignment
 # (`x=$(<f)`) with no recognizable command word at all.
 _gaia_ro_redirect_operand() {
-  local segment="$1" before rest candidate open_before
+  local segment="$1" before rest candidate ends_open open_before
   case "$segment" in
     *'<'*) : ;;
     *) return 0 ;;
@@ -176,16 +178,17 @@ _gaia_ro_redirect_operand() {
   rest=${rest#"${rest%%[![:space:]]*}"}
   candidate=${rest%%[[:space:])]*}
   if [ -n "$candidate" ]; then
-    _gaia_ro_redirect_is_text "$segment" "$before" || return 1
+    _gaia_ro_open_quote=''
+    _gaia_ro_track_quotes "$segment"
+    ends_open=$_gaia_ro_open_quote
+    _gaia_ro_redirect_is_text "$before" "$ends_open" || return 1
     # A segment that leaves a quote open was cut inside a quoted string. When the
     # cut fell before it, the quote read as opening before the `<` closes that
     # string instead. Which side was cut is unknown, so the `<` counts as unquoted.
     _gaia_ro_open_quote=''
     _gaia_ro_track_quotes "$before"
     open_before=$_gaia_ro_open_quote
-    _gaia_ro_open_quote=''
-    _gaia_ro_track_quotes "$segment"
-    [ -z "$_gaia_ro_open_quote" ] || open_before=''
+    [ -z "$ends_open" ] || open_before=''
     _gaia_ro_open_quote=$open_before
     _gaia_ro_track_quotes "$candidate"
     _gaia_ro_emit_path "$candidate"
@@ -194,24 +197,21 @@ _gaia_ro_redirect_operand() {
   return 0
 }
 
+# _gaia_ro_redirect_is_text <text before the `<`> <quote the segment leaves open>
 # Set _gaia_ro_is_text for what follows a `<`: awk and perl compare with it too.
 # A `<` inside a quote that holds text is text. An `env` setting counts only when
 # the split cut it. The quotes are read once from what the command leaves open, and
 # again for the segment alone when it closes every quote it opens, because an
 # apostrophe in a comment or a heredoc can leave the first reading wrong.
 _gaia_ro_redirect_is_text() {
-  local segment="$1" before="$2" ends_open
-  _gaia_ro_open_quote=''
-  _gaia_ro_track_quotes "$segment"
-  ends_open=$_gaia_ro_open_quote
+  local before="$1" ends_open="$2"
 
   _gaia_ro_follow_text "$before" || return 1
-  if [ -n "$_gaia_ro_open_quote" ] && [ "$_gaia_ro_quote_is_text" -eq 1 ]; then
-    if [ "$_gaia_ro_quote_reader" != env ] || [ -n "$ends_open$_gaia_ro_command_quote" ]; then _gaia_ro_is_text=1; fi
-  elif [ -n "$_gaia_ro_command_quote" ] && [ -z "$ends_open" ]; then
+  if [ -n "$_gaia_ro_command_quote" ] && [ -z "$ends_open" ] && { [ -z "$_gaia_ro_open_quote" ] || [ "$_gaia_ro_quote_is_text" -eq 0 ]; }; then
     local _gaia_ro_command_quote=''
     _gaia_ro_follow_text "$before" || return 1
-    if [ -n "$_gaia_ro_open_quote" ] && [ "$_gaia_ro_quote_is_text" -eq 1 ] && [ "$_gaia_ro_quote_reader" != env ]; then _gaia_ro_is_text=1; fi
   fi
+  [ -n "$_gaia_ro_open_quote" ] && [ "$_gaia_ro_quote_is_text" -eq 1 ] || return 0
+  if [ "$_gaia_ro_quote_reader" != env ] || [ -n "$ends_open$_gaia_ro_command_quote" ]; then _gaia_ro_is_text=1; fi
   return 0
 }

@@ -193,6 +193,10 @@ export const markRunSecurity = <Marked extends Finding>(
   return findings;
 };
 
+/** A requirement conflict the judge settled by precedence, its outcome unchanged since. */
+export const isPrecedenceSettledConflict = (finding: Finding): boolean =>
+  finding.isPrecedenceSettled === true && finding.outcome === 'disputed';
+
 /**
  * A requirement conflict the judge settled by precedence that is now flagged
  * security or in a file `set` covers: it stands, since a security conflict is never settled that way. Read
@@ -202,10 +206,7 @@ export const markRunSecurity = <Marked extends Finding>(
 export const isSecurityHeldConflict = (
   finding: Finding,
   set: RunSecuritySet
-): boolean =>
-  finding.isPrecedenceSettled === true &&
-  finding.outcome === 'disputed' &&
-  isHeldBy(set, finding);
+): boolean => isPrecedenceSettledConflict(finding) && isHeldBy(set, finding);
 
 /** The ids of `findings` the set covers or that carry the security mark. */
 const securityIds = (findings: readonly Finding[]): ReadonlySet<string> => {
