@@ -350,6 +350,41 @@ def filters_in(steps):
     return found
 
 
+def narrowed_outputs(steps, filters):
+    """The outputs of every step that only narrows a paths-filter output, as
+    {(step id, output): (filter step id, output)}.
+
+    cli-tests.yml arms on what both the whole pull request and the change since
+    its last green run match, and one `run:` step joins the two. An `env:` entry
+    `NAME: steps.<filter>.outputs.<name> == 'true' && (...)` counts, when the
+    step writes `<name>=` and `$NAME`: the output is true only where the
+    filter's is, so a gate on it is read as a gate on the filter. Any other
+    shape stays unread, and the hand-rolled check reports it.
+    """
+    narrowed = {}
+    for step in steps:
+        if not isinstance(step, dict) or not step.get('id') or not isinstance(step.get('env'), dict):
+            continue
+        body = str(step.get('run', ''))
+        for name, value in step['env'].items():
+            match = re.match(r"steps\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z0-9_-]+) == 'true' && \(.*\)$", normalize(value))
+            if not match or match.group(1) not in filters:
+                continue
+            output = match.group(2)
+            if output == str(name).lower() and output + '=' in body and '$' + str(name) in body:
+                narrowed[(str(step['id']), output)] = (match.group(1), output)
+    return narrowed
+
+
+def read_through(gate, narrowed):
+    """The gate with each narrowed output replaced by the filter output it narrows."""
+    def resolve(match):
+        pair = (match.group(1), match.group(2))
+        return 'steps.%s.outputs.%s' % narrowed.get(pair, pair)
+
+    return re.sub(r'steps\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z0-9_-]+)', resolve, gate)
+
+
 def literal_env(*scopes):
     """Merge `env:` mappings, inner scopes last, keeping only literal strings.
 
@@ -508,10 +543,11 @@ for path in sys.argv[3:]:
         job_env = literal_env(doc.get('env'), job.get('env'))
         filters = filters_in(steps)
         plan_steps = plan_steps_in(steps, filters)
+        narrowed = narrowed_outputs(steps, filters)
         for step in steps:
             if not isinstance(step, dict):
                 continue
-            gate_text = normalize(step.get('if', ''))
+            gate_text = read_through(normalize(step.get('if', '')), narrowed)
             gates = GATE.findall(gate_text)
             name = str(step.get('name', '')) or str(step.get('uses', ''))
             if mode == 'handrolled':
@@ -959,6 +995,47 @@ YAML
     echo "expected exactly the fixture reported once, got: ${output}" >&2
     return 1
   }
+
+  echo "case: a run step that only narrows a paths-filter output is read as that filter, one that widens it is reported"
+  local narrowing operator
+  directory="$BATS_TEST_TMPDIR/sb9"
+  mkdir -p "$directory/.github/workflows"
+  : > "$directory/tracked"
+  for operator in '&&' '||'; do
+    narrowing="steps.whole.outputs.code == 'true' $operator (steps.change.outputs.tested == '')"
+    cat > "$directory/.github/workflows/fixture.yml" <<YAML
+name: Fixture
+on:
+  pull_request:
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: dorny/paths-filter@v4
+        id: whole
+        with:
+          filters: |
+            code:
+              - 'scripts/other.sh'
+      - id: filter
+        env:
+          CODE: \${{ $narrowing }}
+        run: echo "code=\$CODE" >> "\$GITHUB_OUTPUT"
+      - if: steps.filter.outputs.code == 'true'
+        name: Gated step
+        run: bash scripts/guard.sh
+YAML
+    run filter_coverage handrolled "$directory/tracked" "$directory/.github/workflows/fixture.yml"
+    [ "$status" -eq 0 ] || { echo "extractor failed: $output" >&2; return 1; }
+    if [ "$operator" = '&&' ]; then
+      [ -z "$output" ] || { echo "a narrowed filter output was reported: ${output}" >&2; return 1; }
+      # Still graded: the filter does not list the workflow itself.
+      run filter_coverage pairs "$directory/tracked" "$directory/.github/workflows/fixture.yml"
+      grep -q "^unreached.*whole.code" <<<"$output" || { echo "a narrowed gate went ungraded: ${output}" >&2; return 1; }
+    else
+      [ "$output" = ".github/workflows/fixture.yml" ] || { echo "a widened filter output was not reported" >&2; return 1; }
+    fi
+  done
 
   echo "case: a plan step no filter gates is reported"
   directory="$BATS_TEST_TMPDIR/sb8"

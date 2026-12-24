@@ -99,17 +99,11 @@ jobs:
       # step entirely and every step below falls back to running unconditionally.
       # That is the intent of a manual re-run: it exists to produce a real green
       # on the dispatched HEAD, and a full run is the only thing that proves one.
-      #
-      # With a token the action reads the whole pull request's files from GitHub
-      # and ignores `base`; with an empty one it diffs `base` against the
-      # checkout, two-dot.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request' && steps.release.outputs.fast != 'true'
-        id: filter
+        id: whole-pull-request
         with:
-          token: ${{ steps.change.outputs.tested == '' && github.token || '' }}
-          base: ${{ steps.change.outputs.tested }}
-          filters: |
+          filters: &change-filters |
             code:
               - '.gaia/cli/**'
               # The CLI's resolved dependency tree lives in the root pair, not
@@ -269,6 +263,25 @@ jobs:
               # Those checks also read paths the wiki and rules cite anywhere
               # in the tree, so deleting or renaming any file must run them.
               - deleted|renamed: '**'
+      # The same filters over the change since the last green run. An empty token
+      # makes the action diff `base` against the checkout, two-dot; with one it
+      # would read the whole pull request from GitHub and ignore `base`.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        if: steps.whole-pull-request.conclusion == 'success' && steps.change.outputs.tested != ''
+        id: since-green
+        with:
+          token: ''
+          base: ${{ steps.change.outputs.tested }}
+          filters: *change-filters
+      # That change can include main's own, which the whole pull request does not
+      # test, so a filter arms only when the whole pull request arms it too.
+      - if: steps.whole-pull-request.conclusion == 'success'
+        name: Decide what this run tests
+        id: filter
+        env:
+          CODE: ${{ steps.whole-pull-request.outputs.code == 'true' && (steps.change.outputs.tested == '' || steps.since-green.outputs.code == 'true') }}
+          FITNESS: ${{ steps.whole-pull-request.outputs.fitness == 'true' && (steps.change.outputs.tested == '' || steps.since-green.outputs.fitness == 'true') }}
+        run: printf 'code=%s\nfitness=%s\n' "$CODE" "$FITNESS" | tee -a "$GITHUB_OUTPUT"
       - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch' || (matrix.node == 'pinned' && steps.filter.outputs.fitness == 'true')
         name: Setup Node and install the CLI member
         uses: ./.github/actions/gaia-setup-node

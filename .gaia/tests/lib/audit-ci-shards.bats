@@ -2699,9 +2699,10 @@ case_w20_adversarial_dropping_one_harness_glob_from_code_or_one_install_inp() {
 
 # W21. The permissions map, exactly. The workflow default-denies, and each job
 # holds only what it uses: the release fast path reads the tree, main's runs,
-# its red-main issues and the check runs of the pull request's commits, the shards read the tree and the pull request's
-# changed files, the aggregator reads nothing, and the reporter is the one job
-# with a write scope, issues only. A job joining the workflow must be added
+# its red-main issues and the check runs of the pull request's commits, the
+# shards read the tree and the pull request's changed files, the aggregator
+# reads nothing, and the reporter is the one job with a write scope, issues
+# only. A job joining the workflow must be added
 # here on purpose.
 
 # w21_check <workflow>

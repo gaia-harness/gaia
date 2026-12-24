@@ -1142,6 +1142,72 @@ clear_plan_stubs() {
   [ "$output" = "$(printf 'mode=none\nreason=nothing-selected\nneeds_node=0\nneeds_chromium=0')" ]
 }
 
+# The rule: a suite runs when both the change since the last green run and the
+# whole pull request select it, and a change to harness machinery, or one that
+# cannot be read, selects every suite. So main taking a harness change after the
+# green run adds nothing to a small pull request, and reruns everything on one
+# that changes the harness itself.
+@test "--within runs what both changes select (case table: each change harness, unreadable, or selecting suites)" {
+  local directory="$BATS_TEST_TMPDIR/within" row since_green pull_request expected actual checked=0
+  local whole="dependent extract-test-signals-stories-reporter marked unrelated"
+  mkdir -p "$directory"
+  write_plan_fixture "$directory"
+  # Both stubs answer by the diff they are handed: `green merge` is the change
+  # since the last green run, `base..merge` the whole pull request.
+  cat >"$directory/classifier.sh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in *base..merge) selected="$STUB_PULL_REQUEST" ;; *"green merge") selected="$STUB_SINCE_GREEN" ;; *) exit 2 ;; esac
+case "$selected" in harness) printf 'harness\tx.sh\n' ;; unreadable) exit 3 ;; esac
+exit 0
+STUB
+  cat >"$directory/selector.sh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in *base..merge) selected="$STUB_PULL_REQUEST" ;; *"green merge") selected="$STUB_SINCE_GREEN" ;; *) exit 2 ;; esac
+for name in ${selected//,/ }; do printf '%s\n' "$STUB_DIRECTORY/audit/$name.bats"; done
+STUB
+  export CHANGE_SCOPE_SCRIPT="$directory/classifier.sh" STUB_DIRECTORY="$directory"
+  while IFS='|' read -r since_green pull_request expected; do
+    [ "$expected" != whole ] || expected="$whole"
+    export STUB_SINCE_GREEN="$since_green" STUB_PULL_REQUEST="$pull_request"
+    row="since green: $since_green, pull request: $pull_request"
+    run plan_fixture "$SCRIPT" "$directory" files-for-change audit --within base..merge green merge
+    [ "$status" -eq 0 ] || { echo "$row: status $status"; return 1; }
+    actual="$(sed 's|.*/||; s|\.bats$||' <<<"$output" | LC_ALL=C sort | tr '\n' ' ')"
+    [ "$actual" = "$expected " ] || { echo "$row: ran '$actual', expected '$expected'"; return 1; }
+    run plan_fixture "$SCRIPT" "$directory" plan audit --within base..merge green merge
+    if [ "$expected" = "$whole" ]; then
+      grep -qx 'mode=full' <<<"$output" || { echo "$row: not planned whole"; return 1; }
+    else
+      grep -qx 'mode=scoped' <<<"$output" || { echo "$row: not planned scoped"; return 1; }
+    fi
+    checked=$((checked + 1))
+  done <<'EOF'
+harness|unrelated|marked unrelated
+harness|harness|whole
+harness|unreadable|whole
+unreadable|unrelated|marked unrelated
+unreadable|harness|whole
+unreadable|unreadable|whole
+unrelated|harness|marked unrelated
+unrelated|unreadable|marked unrelated
+unrelated,dependent|unrelated|marked unrelated
+unrelated|unrelated,dependent|marked unrelated
+dependent|unrelated|marked
+EOF
+  [ "$checked" -eq 11 ]
+
+  # A suite the whole pull request runs only for its whole-tree tests runs no
+  # more than those.
+  export STUB_SINCE_GREEN=marked STUB_PULL_REQUEST=unrelated
+  run plan_fixture "$SCRIPT" "$directory" run-for-change audit --within base..merge green merge
+  [ "$status" -eq 0 ]
+  grep -qE '^ok [0-9]+ marked whole-tree$' <<<"$output"
+  grep -qE 'marked plain$' <<<"$output" && return 1
+  export STUB_PULL_REQUEST=marked
+  run plan_fixture "$SCRIPT" "$directory" run-for-change audit --within base..merge green merge
+  grep -qE '^ok [0-9]+ marked plain$' <<<"$output"
+}
+
 # bats test_tags=whole-tree
 @test "P9: a lockfile-only change owes every real shard its installed-dependencies and whole-tree suites" {
   local shard_id shard_file expected actual union='' marked_count=0

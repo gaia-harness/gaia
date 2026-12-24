@@ -13,13 +13,9 @@
 #   MERGE_COMMIT        the commit under test (github.sha), checked out with its
 #                       first parent
 #   EVENT_NAME          github.event_name; only a pull_request narrows
-#   WHOLE_PULL_REQUEST  `true` for a job that compares the whole pull request on
-#                       purpose
 #
 # Appends to the output file:
-#   tested=<sha>  the earlier commit, or empty for the whole pull request. The
-#                 paths filter reads its changes from GitHub when this is empty
-#                 and from a git diff against it otherwise.
+#   tested=<sha>  the earlier commit, or empty for the whole pull request
 #   base=<rev>    the left side of the diff the change selector reads
 # and prints the base and the reason.
 #
@@ -27,8 +23,8 @@
 # by its sha, one commit deep. A fetch or a diff that fails falls back to the
 # whole pull request: a commit that cannot be compared never reads as "nothing
 # changed". The branch's own history is not needed, because the two trees are
-# compared directly; that also covers a base branch that moved, was merged in,
-# or was reverted since.
+# compared directly. The change therefore holds what the base branch gained since
+# too, so the caller drops whatever the whole pull request does not select.
 #
 # Exit 0 decided, 2 usage error.
 set -uo pipefail
@@ -52,9 +48,6 @@ compare_whole_pull_request() {
 
 if [ "$EVENT_NAME" != pull_request ]; then
   decide "" "$MERGE_COMMIT^1" "testing everything: a $EVENT_NAME run does not select from a change"
-fi
-if [ "${WHOLE_PULL_REQUEST:-}" = true ]; then
-  compare_whole_pull_request "this job checks the whole pull request on purpose"
 fi
 if [ -z "$tested" ]; then
   compare_whole_pull_request "no earlier green run of this check to compare with"

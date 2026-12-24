@@ -163,15 +163,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: ${{ matrix.shard == 'protected-tests' && '0' || '2' }}
-      # The protected-test gate compares the whole pull request with main, so
-      # its leg keeps the whole pull request's changes.
       - name: Choose the commit to compare with
         id: change
         env:
           TESTED_COMMIT: ${{ needs.release-fast-path.outputs.tested }}
           MERGE_COMMIT: ${{ github.sha }}
           EVENT_NAME: ${{ github.event_name }}
-          WHOLE_PULL_REQUEST: ${{ matrix.shard == 'protected-tests' }}
         run: bash .gaia/tests/ci-change-base.sh "$GITHUB_OUTPUT"
       # A pull request that touches nothing these filters list reports this
       # check green without installing or running anything.
@@ -183,15 +180,12 @@ jobs:
       # commit, and a full run is the only thing that proves one: the selection
       # step below plans every bats leg whole for both.
       #
-      # With a token the action reads the whole pull request's files from GitHub
-      # and ignores `base`. With an empty one it diffs `base` against the
-      # checkout, two-dot, which is how a run compares with an earlier commit.
+      # It always reads the whole pull request, so what it arms is the most a
+      # push can run; the selection step narrows the bats legs from there.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request'
         id: filter
         with:
-          token: ${{ steps.change.outputs.tested == '' && github.token || '' }}
-          base: ${{ steps.change.outputs.tested }}
           filters: |
             # Harness machinery: the files that decide which suites run and how
             # they run, so a change to one can alter any suite's outcome while
@@ -572,16 +566,18 @@ jobs:
       # Chromium. Every bats-leg install step and the run step below gate on it,
       # so a leg with nothing selected installs nothing and greens, and a skipped
       # selection step (a pull request that arms neither `code` nor `scoped`)
-      # skips them too. `code`, a push and a manual dispatch plan the whole
-      # shard (`--full`); `scoped` alone plans the change since the base the step
-      # above chose, up to the merge commit the checkout holds. A non-zero
+      # skips them too. A push, a manual dispatch, and `code` with no earlier
+      # green run plan the whole shard (`--full`). Everything else plans the
+      # change since the base the step above chose, up to the merge commit the
+      # checkout holds; that change can include main's own, so `--within` drops
+      # what the whole pull request does not select. A non-zero
       # `plan` fails the leg rather than greening it empty.
       - if: matrix.shard != 'sandbox' && matrix.shard != 'concurrency' && matrix.shard != 'commitlint' && matrix.shard != 'protected-tests' && (steps.filter.outputs.code == 'true' || steps.filter.outputs.scoped == 'true' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         id: selection
         name: Plan this shard's suites
         env:
           SHARD: ${{ matrix.shard }}
-          FULL_RUN: ${{ steps.filter.outputs.code == 'true' || github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+          FULL_RUN: ${{ (steps.filter.outputs.code == 'true' && steps.change.outputs.tested == '') || github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
           MERGE_COMMIT: ${{ github.sha }}
           CHANGE_BASE: ${{ steps.change.outputs.base }}
         run: |
@@ -589,7 +585,7 @@ jobs:
           if [ "$FULL_RUN" = true ]; then
             plan="$(bash .gaia/tests/bats-shards.sh plan "$SHARD" --full)"
           else
-            plan="$(bash .gaia/tests/bats-shards.sh plan "$SHARD" "$CHANGE_BASE" "$MERGE_COMMIT")"
+            plan="$(bash .gaia/tests/bats-shards.sh plan "$SHARD" --within "$MERGE_COMMIT^1..$MERGE_COMMIT" "$CHANGE_BASE" "$MERGE_COMMIT")"
           fi
           printf '%s\n' "$plan"
           printf '%s\n' "$plan" >> "$GITHUB_OUTPUT"
@@ -902,7 +898,7 @@ jobs:
           if [ "$PLAN_MODE" = full ]; then
             bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run "$SHARD"
           else
-            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$CHANGE_BASE" "$MERGE_COMMIT"
+            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" --within "$MERGE_COMMIT^1..$MERGE_COMMIT" "$CHANGE_BASE" "$MERGE_COMMIT"
           fi
       - if: contains(fromJSON('["scripts-1", "scripts-2", "scripts-3", "scripts-4", "scripts-5", "scripts-6", "scripts-7"]'), matrix.shard) && contains(fromJSON('["full","scoped"]'), steps.selection.outputs.mode)
         name: Run a bats shard (scripts group)
@@ -917,7 +913,7 @@ jobs:
           if [ "$PLAN_MODE" = full ]; then
             bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run "$SHARD"
           else
-            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$CHANGE_BASE" "$MERGE_COMMIT"
+            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" --within "$MERGE_COMMIT^1..$MERGE_COMMIT" "$CHANGE_BASE" "$MERGE_COMMIT"
           fi
       - if: contains(fromJSON('["lib-1", "lib-2", "lib-3"]'), matrix.shard) && contains(fromJSON('["full","scoped"]'), steps.selection.outputs.mode)
         name: Run a bats shard (lib group)
@@ -932,7 +928,7 @@ jobs:
           if [ "$PLAN_MODE" = full ]; then
             bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run "$SHARD"
           else
-            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$CHANGE_BASE" "$MERGE_COMMIT"
+            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" --within "$MERGE_COMMIT^1..$MERGE_COMMIT" "$CHANGE_BASE" "$MERGE_COMMIT"
           fi
       - if: contains(fromJSON('["hooks-1", "autonomy-gate", "audit", "misc"]'), matrix.shard) && contains(fromJSON('["full","scoped"]'), steps.selection.outputs.mode)
         name: Run a bats shard (single-shard legs)
@@ -947,7 +943,7 @@ jobs:
           if [ "$PLAN_MODE" = full ]; then
             bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run "$SHARD"
           else
-            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$CHANGE_BASE" "$MERGE_COMMIT"
+            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" --within "$MERGE_COMMIT^1..$MERGE_COMMIT" "$CHANGE_BASE" "$MERGE_COMMIT"
           fi
       # The sandbox-enablement conformance tree, on its own leg with its own
       # filter output. Gated on `sandbox` rather than `code`, so a PR touching

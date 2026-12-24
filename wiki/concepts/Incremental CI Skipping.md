@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-06-02
-updated: 2026-12-10
+updated: 2026-12-24
 tags: [concept, ci]
 ---
 
@@ -25,7 +25,10 @@ which the local audit posts.
 GAIA's expensive required checks are **job-level**: the required context equals
 the job `name:`. A job that runs but gates its expensive steps off still
 completes and posts a green check under that name, so a required-check rule
-stays satisfied with no external check stamping.
+stays satisfied with no external check stamping. The suite itself runs in a
+matrix, one leg per end of the supported Node range, and the job that carries
+the required name only reads their result: anything but success from both legs
+fails it.
 
 Incremental skipping applies to the expensive check, `Vitest and Playwright`
 (`.github/workflows/tests.yml`). The audit is not a CI job: it runs locally
@@ -43,15 +46,20 @@ a manifest-only `chore(deps)` push and on a change set that matches none of its
 
 The gated workflow does two things before its expensive steps:
 
-1. **Resolve the last-green base.** Walk `merge-base(origin/main, HEAD)..HEAD`,
-   newest→oldest, skipping HEAD, and return the most recent ancestor that
-   already passed. `tests.yml` uses `.github/audit/resolve-check-base.sh
-   "Vitest and Playwright"`; the base is the most recent ancestor whose
-   `check-runs` include that context with `conclusion == "success"`.
+1. **Resolve the last-green base.** `.github/audit/resolve-check-base.sh
+   --pull-request <n> --print commit "Vitest and Playwright"` reads the pull
+   request's commits, newest first, and returns the most recent ancestor of
+   HEAD on which that check succeeded and recorded what it tested.
 2. **Diff `<base>...HEAD` against a path allowlist.** The workflow lists the
    changed files in the un-passed delta and matches them (ERE) against the
    files that affect it. No match → gate the expensive steps off; the job still
    reports its required check green.
+
+The record is a notice annotation titled `Tested commit` that the required job
+writes when both legs tested the commit, or compared it with an earlier recorded
+run and found nothing to test. A run that skips the suite for another reason,
+such as a dependency bump, is green and records nothing, so no later commit
+rests on it.
 
 When the suite does run, its lint step reuses the same base: it lints only the
 JavaScript and TypeScript files under `apps/web/` that `<base>...HEAD` adds or
@@ -60,9 +68,9 @@ lints staged files and CI is the backstop. A change to a lint input (the ESLint
 or Prettier config, a tsconfig, a manifest or the lockfile) can turn an
 untouched file red, so it lints everything instead.
 
-When no green ancestor exists (the first run on a PR, or every prior run failed
-or was cancelled, leaving no green signal) or the Checks API is unreachable (as
-on a fork PR, whose token the helper falls back from), the helper emits the
+When no such ancestor exists (the first run on a PR, or every prior run failed
+or was cancelled, leaving no green signal), on a manual run, or when GitHub's API
+is unreachable (as on a fork PR, whose token the helper falls back from), the helper emits the
 branch the PR merges into and the diff covers the full PR scope. That branch is `GITHUB_BASE_REF`, read under
 Actions only, where the event sets it rather than the caller: a value that
 resolves near HEAD would shrink what a check reads, so the helpers take it
@@ -71,6 +79,18 @@ therefore falls back to its own base rather than to the repository default,
 whose divergence it never introduced; `origin/main` is the answer outside
 Actions and whenever no base ref is declared. The helpers never anchor on an un-passed commit, so they
 never skip code the check has not cleared.
+
+<!-- gaia:maintainer-only:start -->
+`Audit CI Tests` and `Vitest (.gaia/cli)` use the same record with `--print
+tested`: `.gaia/tests/ci-change-base.sh` fetches the merge commit that run tested
+and compares it with the one under test. What main gained since is part of that
+comparison, and the whole pull request is the upper limit, so a push never runs
+more than a first run of the same commit would. A bats leg runs the suites both
+changes select ([[Sharded CI Test Matrix]]), and the CLI suite runs when both
+match its paths filter. The protected-test leg always reads the whole pull
+request, and the fitness lint keeps its own base for the line limits and the
+suppressions. Each job logs the commit it compared with and why.
+<!-- gaia:maintainer-only:end -->
 
 ## Why "last green", not "last run"
 
@@ -83,9 +103,9 @@ behind a subsequent prose commit.
 
 ## Permissions
 
-`resolve-check-base.sh` reads the Checks API, so `tests.yml` declares
-`permissions: { contents: read, checks: read }` and exports `GH_TOKEN` to the
-resolve step. Without a readable token (some fork PRs) the helper falls back to
+`resolve-check-base.sh` reads the check runs of the pull request's commits, so
+`tests.yml` declares `contents`, `checks` and `pull-requests` as `read` and
+exports `GH_TOKEN` to the resolve step. Without a readable token (some fork PRs) the helper falls back to
 full scope.
 
 ## Source-of-truth links
