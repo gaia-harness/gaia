@@ -542,7 +542,8 @@ CASES
     $'bash -c "git commit -m $(cat <<\'EOF\'\nx; gh pr view 5\nEOF\n)"; url=$(gh pr create --fill)' \
     $'git commit -m "docs; gh pr create guard" -m "$(cat <<\'EOF\'\nUse gh pr view.\nEOF\n)" && gh auth status && cat log.txt' \
     $'gh pr create --dry-run --body "$(cat <<\'EOF\'\nSee gh pr view.\nEOF\n)"' \
-    'out=$(gh pr create --fill --dry-run); echo "$out"' 'gh pr create --body y 2>&1 --dry-run'; do
+    'out=$(gh pr create --fill --dry-run); echo "$out"' 'gh pr create --body y 2>&1 --dry-run' \
+    'gh pr create --body y --dry-run; echo done' 'gh pr create --fill --web; cat notes'; do
     rm -f "$(edge_file)"
     run_hook "$create_command" "Prev $pull/5"
     check_no_pr_edge "$create_command"
@@ -554,6 +555,8 @@ CASES
     "gh pr create --body $body > out.txt; cat out.txt" "gh auth status && url=\$(gh pr create --body $body)" \
     "url=\$(gh -R gaia-react/gaia pr create --title 'fix(bash): x' --body $body)" \
     "bash check.sh && url=\$(gh pr create --body $body)" "GH_TOKEN=\$(gh auth token) gh pr create --body $body" \
+    'gh pr create --title "add --dry-run flag" --body x; git push --dry-run' 'url=$(gh pr create --title "add --dry-run flag")' \
+    'gh pr create --fill | grep -w https' \
     $'url=$(gh pr create --body "$(cat <<EOF\nRun \\`gh pr view\\`.\nEOF\n)")'; do
     rm -f "$(edge_file)"
     run_hook "$create_command" "$pull/9"

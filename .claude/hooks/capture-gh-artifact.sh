@@ -133,7 +133,7 @@ branch="$(git branch --show-current 2>/dev/null || true)"
 # (a substitution, a nested shell) records only when no top-level gh command
 # could have printed the URL instead. A heredoc the arming walk proves is data
 # is masked.
-_gh_create_seen=0 _gh_other_seen=0 _gh_create_silent=0 _gh_prefix_repository=""
+_gh_create_seen=0 _gh_other_seen=0 _gh_create_silent=0 _gh_create_opens_nothing=0 _gh_prefix_repository=""
 
 # Drops what the shell reads ahead of a command's own first word: a group
 # opener, a reserved word, an assignment. An assignment holding a substitution
@@ -157,16 +157,22 @@ _gh_drop_command_prefix() {
 # 0 when the create in GAIA_FIRST_COMMAND_WORDS prints no URL to stdout: it
 # opens a browser, only previews, or its stdout goes to a file. A word holding
 # whitespace was quoted, so a body opening with a `> ` quote is no redirection.
+# Sets _gh_create_opens_nothing for a browser or a preview.
 # Known limits, both beside another gh command that can print a pull request
 # URL: a later command that prints that file still loses the edge, and a create
 # in a substitution is never read.
 _gh_create_prints_nothing() {
   # In a variable, because GNU regex reads an escaped `>` as a word end.
-  local word silent_word='^(--web|--dry-run|-[def]*w[def]*|1?>[^[:space:]]*)$'
+  local word redirection_word='^1?>[^[:space:]]*$' opens_nothing_word='^(--web|--dry-run(=true)?|-[def]*w[def]*)$'
   for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
     # A subshell leaves its closing parenthesis on the last word.
     word="${word%"${word##*[!)]}"}"
-    if [[ $word =~ $silent_word ]]; then return 0; fi
+    if [[ $word =~ $redirection_word ]]; then return 0; fi
+    # Past a pipe, `-w` is another command's flag.
+    if [ "$_gh_continues" != '|' ] && [[ $word =~ $opens_nothing_word ]]; then
+      _gh_create_opens_nothing=1
+      return 0
+    fi
   done
   return 1
 }
@@ -303,10 +309,14 @@ fi
 # A URL alone on its line, beside a create that did not print its own that way,
 # is another gh command's.
 if [ "$_gh_create_silent" = 1 ] && [ "$_gh_alone" = 0 ]; then _gh_url_unsure=1; fi
-# A preview prints a body that can name any pull request. A real create beside
-# one loses the edge too.
-_gh_preview='pr[[:space:]]+create[[:space:]](.*[[:space:]])?--dry-run([[:space:])]|$)'
-if [[ $command_view =~ $_gh_preview ]]; then _gh_url_unsure=1; fi
+# A create that opened a browser or a preview printed no URL of its own, and a
+# preview's body can name any. One the read does not enter is found by its text,
+# with quoted values skipped.
+_gh_unread_preview=$'pr[[:space:]]+create([[:space:]]+([^[:space:]"\';&|()`]|"[^"]*"|\'[^\']*\')+)*[[:space:]]+(--dry-run|--web|-w)([^[:alnum:]-]|$)'
+if [ "$_gh_create_opens_nothing" = 1 ] ||
+  { [ "$_gh_create_seen" = 0 ] && [[ $command_view =~ $_gh_unread_preview ]]; }; then
+  _gh_url_unsure=1
+fi
 # Only the edge needs the matcher: without it the breadcrumb is still written.
 if ! type gaia_gh_repository_names_origin >/dev/null 2>&1; then
   _gh_write_breadcrumb
