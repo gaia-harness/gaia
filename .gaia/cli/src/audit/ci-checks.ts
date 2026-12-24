@@ -16,8 +16,9 @@ export type CheckRow = {
   url: string;
 };
 
-// 'stopped' is a run that never finished (cancelled, stale, action_required):
-// it fails the head it sits on but is no evidence the check was red.
+// 'stopped' is a run that gave no verdict (cancelled, stale, action_required, or
+// a failure `stopCancelledLegs` finds only reports cancelled legs): it fails the
+// head it sits on but is no evidence the check was red.
 export type CheckState = 'fail' | 'pass' | 'pending' | 'stopped';
 
 const PASSING_CONCLUSIONS = new Set(['neutral', 'skipped', 'success']);
@@ -135,9 +136,10 @@ export const readRows = (
   ];
 };
 
-// The notice title a job that gathers a matrix's legs writes when they were
-// cancelled and none failed. It has to fail then, so its conclusion alone reads
-// as a red check.
+// The notice title the required jobs of tests.yml and cli-tests.yml write when
+// their Node legs were cancelled and none failed. Such a job has to fail then, so
+// its conclusion alone reads as a red check. audit-ci-tests.yml writes no such
+// notice, so its cancelled shards still read as red.
 const CANCELLED_LEGS_TITLE = 'Cancelled legs';
 
 /**
