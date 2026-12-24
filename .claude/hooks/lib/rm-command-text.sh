@@ -1,69 +1,21 @@
 #!/usr/bin/env bash
 # rm-command-text.sh: how block-rm-rf.sh reads the text of a command: which
-# separators end an `rm` segment, and the patterns for the `rm` command word and
-# its destructive flags. block-rm-rf.sh sources it from the lib/ folder beside
-# itself; it is never run on its own and does no work at source time beyond the
-# assignments.
+# separators end an `rm` segment. block-rm-rf.sh sources it from the lib/ folder
+# beside itself; it is never run on its own and does no work at source time.
 #
 # Bash 3.2 compatible (macOS default).
 
-# shellcheck disable=SC2034  # block-rm-rf.sh reads the patterns
-
-# The `rm` command word, matched the way bash RESOLVES it rather than the way it
-# is spelled. Bash removes quote and backslash bytes from a word before resolving
-# it, so `r""m`, `"r"m`, `r"m"`, and `r\m` are all the command `rm`; and macOS
-# ships a case-insensitive volume by default, so `/bin/RM` really is `/bin/rm` and
-# `RM -rf ~` really deletes home.
-#
-# The target half of this guard already normalizes exactly this way (it strips
-# quotes and backslashes per token). The command half has to agree, or a
-# spelling of the WORD carries every protected target out through the matching
-# sites in one move, before a single deny arm is reachable. The flag half was
-# already case-tolerant (`[rRfF]`), which is what made the command half's
-# case-sensitivity an oversight rather than a decision.
-#
-# The class is the three bytes bash's quote removal drops: backslash, double
-# quote, single quote. The backslash leads it deliberately. A POSIX bracket
-# expression takes a backslash literally, so the set is the same either way, but a
-# TRAILING one would sit against the closing `]` and read as an escape of it to
-# anything that does not implement that rule, leaving the bracket unterminated.
-# Leading, the worst case is that a stricter engine reads `\"` as an escaped quote
-# and the set quietly loses the backslash: the pattern stays well-formed and only
-# `r\m` degrades to today's verdict.
-#
-# All THREE `rm`-matching sites in block-rm-rf.sh share this rule: the two greps,
-# which take it as an ERE, and the walk gate, which needs the glob spelling of it.
-# Anything that widens one has to widen the others in step, so the greps take it
-# from one definition and the gate's comment states the tie explicitly.
-rm_word="[Rr][\\\"']*[Mm][\\\"']*"
-rm_anchor="(^|[^[:alnum:]_-])${rm_word}[[:space:]]+"
-
-# The destructive flag, shared by the hook's short-circuit probe and segment
-# extraction so the two cannot drift. They have to agree: the probe decides
-# whether to look at the command at all, and the extraction decides which segments
-# get judged. When only the probe carried this clause, a flag anywhere in the
-# command licensed judging every `rm` segment in it, including segments that were
-# not removals at all.
-#
-# A flag is its own shell WORD, and requiring that is what separates `-rf` from a
-# hyphenated path component. `-[a-zA-Z]*[rRfF]` alone matches the `-matcher` inside
-# `c-text-matcher-guards`, so a flagless `rm /path/to/c-text-matcher-guards/x`
-# read as a destructive `rm -r` on the strength of a directory NAME. That is not a
-# hypothetical shape: `-matcher`, `-perf`, `-refactor`, and `-user` are all
-# ordinary branch and directory names, and an agent that cannot delete its own
-# scratch routes around the guard entirely.
-#
-# The boundary is a separate piece from the flag because it has to sit INSIDE the
-# segment's own `[^;&|]*` run rather than in front of it. The anchor above already
-# consumes the whitespace after the command word, so a boundary byte demanded
-# ahead of the flag would have nothing left to match in `rm -rf /`.
-#
-# Quote and backslash bytes count as boundaries alongside whitespace. Bash drops
-# them during quote removal, so `rm "-rf" /` is a genuine flag and has to stay
-# denied; this is the same three-byte class the command word above matches through,
-# and it is a boundary here for the same reason.
-rm_flag_boundary="([^;&|]*[\\\"'[:space:]])?"
-rm_flag="(-[a-zA-Z]*[rRfF]|--recursive|--force|--no-preserve-root)"
+# _rm_ends_find_action <text since the last line break> <character after a \;>
+# Whether that `\;` ends the action of a `find`: a word of its own, in a command
+# that has an action. What follows it belongs to find, not to an `rm` in the
+# action.
+_rm_ends_find_action() {
+  local command_text=$1
+  [[ "$command_text" == *[[:space:]] ]] || return 1
+  case "$2" in ''|[[:space:]\;\&\|\)\`]) ;; *) return 1 ;; esac
+  command_text=${command_text##*[\;\&\|]}
+  [[ "$command_text" =~ [[:space:]]-(exec|execdir|ok|okdir)[[:space:]] ]]
+}
 
 # Neutralize `;`, `&`, and `|` INSIDE quoted spans, rewriting each to a space.
 #
@@ -125,9 +77,12 @@ rm_flag="(-[a-zA-Z]*[rRfF]|--recursive|--force|--no-preserve-root)"
 # of its own, each command text that holds one, with the substitution emptied to
 # `$()`. Judging those lines too can only add denials.
 #
-# Not caught: an operand after a separator escaped outside quotes, or after a line
-# break inside quotes. Reading on there would also judge the text after
-# `find -exec rm ... \;` and the later lines of a quoted message.
+# ESCAPED SEPARATORS. A separator after a backslash is part of a word and ends
+# nothing, so it is rewritten too. The one exception is the `\;` that ends the
+# action of a `find`: `find -exec rm ... \; -o -path .git` names .git for find.
+#
+# Not caught: an operand after a line break inside quotes. Reading on there would
+# also judge the later lines of a quoted message.
 #
 # A heredoc body is judged as a script of its own, because `bash <<'E'` runs it:
 # it starts on an empty stack, a quoted separator in it is rewritten, a heredoc in
@@ -145,6 +100,9 @@ neutralize_quoted_separators() {
   local LC_ALL=C
   local text=$1 length=${#1} neutralized_text='' i=0 character next chunk depth=0
   local stack='' context='' previous=$'\n' at_line_start=1
+  # Where the current line starts in neutralized_text. A continued line does not
+  # move it, and the whole text is never searched, so a long command stays fast.
+  local line_start=0
   # The heredocs named but not yet read: entries heredoc_index to heredoc_count.
   local -a delimiters=() tab_flags=()
   local heredoc_count=0 heredoc_index=0 delimiter='' strips_tabs=0 offset word_quote
@@ -199,6 +157,7 @@ neutralize_quoted_separators() {
 
     if [[ "$character" == $'\n' ]]; then
       neutralized_text+=$character
+      line_start=${#neutralized_text}
       previous=$character
       at_line_start=1
       if [[ "$context" == k ]]; then
@@ -248,10 +207,12 @@ neutralize_quoted_separators() {
         ;;
     esac
 
-    # Backslash: the next character opens and closes nothing. A separator after
-    # it inside quotes is still rewritten.
+    # Backslash: the next character opens and closes nothing.
     if [[ "$character" == \\ ]]; then
-      case "$context$next" in [dacC]';'|[dacC]'&'|[dacC]'|') next=' ' ;; esac
+      case "$context$next" in
+        ';'|[pub]';') _rm_ends_find_action "${neutralized_text:line_start}" "${text:i+1:1}" || next=' ' ;;
+        *';'|*'&'|*'|') next=' ' ;;
+      esac
       neutralized_text+=$character$next
       i=$((i + 1))
       if [[ "$next" == $'\n' ]]; then

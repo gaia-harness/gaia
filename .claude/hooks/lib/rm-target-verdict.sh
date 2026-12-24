@@ -1,13 +1,71 @@
 #!/usr/bin/env bash
 # SC2016 is intentional file-wide: single-quoted case patterns match the literal
 # text $HOME/$PWD/${PWD}, so shell expansion is deliberately suppressed.
-# shellcheck disable=SC2016
-# rm-target-verdict.sh: judges the targets of one `rm` segment for
-# block-rm-rf.sh, whose header says which targets are denied and what this check
-# does not catch. block-rm-rf.sh sources it from the lib/ folder beside itself; it
-# is never run on its own and does no work at source time.
+# SC2034: block-rm-rf.sh reads the patterns.
+# shellcheck disable=SC2016,SC2034
+# rm-target-verdict.sh: the patterns that find a flagged `rm` segment, and the
+# verdict on the targets of one, for block-rm-rf.sh, whose header says which
+# targets are denied and what this check does not catch. block-rm-rf.sh sources it
+# from the lib/ folder beside itself; it is never run on its own and does no work
+# at source time beyond the assignments.
 #
 # Bash 3.2 compatible (macOS default).
+
+# The `rm` command word, matched the way bash RESOLVES it rather than the way it
+# is spelled. Bash removes quote and backslash bytes from a word before resolving
+# it, so `r""m`, `"r"m`, `r"m"`, and `r\m` are all the command `rm`; and macOS
+# ships a case-insensitive volume by default, so `/bin/RM` really is `/bin/rm` and
+# `RM -rf ~` really deletes home.
+#
+# The target half of this guard already normalizes exactly this way (it strips
+# quotes and backslashes per token). The command half has to agree, or a
+# spelling of the WORD carries every protected target out through the matching
+# sites in one move, before a single deny arm is reachable. The flag half was
+# already case-tolerant (`[rRfF]`), which is what made the command half's
+# case-sensitivity an oversight rather than a decision.
+#
+# The class is the three bytes bash's quote removal drops: backslash, double
+# quote, single quote. The backslash leads it deliberately. A POSIX bracket
+# expression takes a backslash literally, so the set is the same either way, but a
+# TRAILING one would sit against the closing `]` and read as an escape of it to
+# anything that does not implement that rule, leaving the bracket unterminated.
+# Leading, the worst case is that a stricter engine reads `\"` as an escaped quote
+# and the set quietly loses the backslash: the pattern stays well-formed and only
+# `r\m` degrades to today's verdict.
+#
+# All THREE `rm`-matching sites in block-rm-rf.sh share this rule: the two greps,
+# which take it as an ERE, and the walk gate, which needs the glob spelling of it.
+# Anything that widens one has to widen the others in step, so the greps take it
+# from one definition and the gate's comment states the tie explicitly.
+rm_word="[Rr][\\\"']*[Mm][\\\"']*"
+rm_anchor="(^|[^[:alnum:]_-])${rm_word}[[:space:]]+"
+
+# The destructive flag, shared by the hook's short-circuit probe and segment
+# extraction so the two cannot drift. They have to agree: the probe decides
+# whether to look at the command at all, and the extraction decides which segments
+# get judged. When only the probe carried this clause, a flag anywhere in the
+# command licensed judging every `rm` segment in it, including segments that were
+# not removals at all.
+#
+# A flag is its own shell WORD, and requiring that is what separates `-rf` from a
+# hyphenated path component. `-[a-zA-Z]*[rRfF]` alone matches the `-matcher` inside
+# `c-text-matcher-guards`, so a flagless `rm /path/to/c-text-matcher-guards/x`
+# read as a destructive `rm -r` on the strength of a directory NAME. That is not a
+# hypothetical shape: `-matcher`, `-perf`, `-refactor`, and `-user` are all
+# ordinary branch and directory names, and an agent that cannot delete its own
+# scratch routes around the guard entirely.
+#
+# The boundary is a separate piece from the flag because it has to sit INSIDE the
+# segment's own `[^;&|]*` run rather than in front of it. The anchor above already
+# consumes the whitespace after the command word, so a boundary byte demanded
+# ahead of the flag would have nothing left to match in `rm -rf /`.
+#
+# Quote and backslash bytes count as boundaries alongside whitespace. Bash drops
+# them during quote removal, so `rm "-rf" /` is a genuine flag and has to stay
+# denied; this is the same three-byte class the command word above matches through,
+# and it is a boundary here for the same reason.
+rm_flag_boundary="([^;&|]*[\\\"'[:space:]])?"
+rm_flag="(-[a-zA-Z]*[rRfF]|--recursive|--force|--no-preserve-root)"
 
 deny() {
   jq -n --arg reason "$1" '{
@@ -34,7 +92,7 @@ _rm_judge_segment() {
   read -r -a tokens < <(printf '%s\n' "$rm_segment")
 
   # Start at index 1. Token 0 is the `rm` command word, and it is never an operand:
-  # the anchor in rm-command-text.sh begins every segment AT that word (after its
+  # the anchor above begins every segment AT that word (after its
   # leading boundary byte, if any), so whatever spelling carried it here (`rm`,
   # `RM`, `r""m`, `r\m`) arrives first and nothing else can.
   #

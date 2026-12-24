@@ -124,7 +124,8 @@
 # hook before `main` could refuse the call.
 
 # The definitions, in three libraries beside this hook: how the command text is
-# read, which absolute paths are removable, and the verdict on one `rm` segment.
+# read, which absolute paths are removable, and which `rm` segments are judged and
+# how.
 # Located by parameter expansion, because this runs on every Bash call and a
 # `dirname` would cost a process. `main` refuses the call when one did not load.
 case "${BASH_SOURCE[0]}" in
@@ -223,7 +224,7 @@ main() {
   # the same verdict on the walked command as on the unwalked one, which makes
   # skipping the walk a no-op by construction, not a judgment call.
   #
-  # The probe is the glob spelling of `rm_word` in lib/rm-command-text.sh, and it
+  # The probe is the glob spelling of `rm_word` in lib/rm-target-verdict.sh, and it
   # has to stay in step with it: drop the bytes bash's quote removal drops, then match `rm`
   # case-insensitively. A gate that knows only the literal lowercase spelling skips
   # the walk for `RM -rf ";" $HOME`, segment extraction then stops at the quoted `;`,
@@ -232,7 +233,7 @@ main() {
   #
   # The probe reads a spliced copy, so an `rm` split by a continuation is still
   # seen. The walk reads the text as sent; its own comment says why.
-  if [[ "$GAIA_SAFE_STRIPPED" == *[Rr][Mm]* && "$command" == *[\"\'\`\(\{]* && "$command" == *[\;\&\|$'\n']* ]]; then
+  if [[ "$GAIA_SAFE_STRIPPED" == *[Rr][Mm]* && "$command" == *[\\\"\'\`\(\{]* && "$command" == *[\;\&\|$'\n']* ]]; then
     command=$(neutralize_quoted_separators "$command" with-emptied-substitutions)
   fi
 

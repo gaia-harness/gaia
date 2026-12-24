@@ -70,6 +70,32 @@ setup() {
   [ "$failed" -eq 0 ]
 }
 
+@test "an escaped separator ends no rm, unless it ends the action of a find" {
+  local failed=0 operand separator command action
+  # Every combination of what the rm names first and the separator escaped after
+  # it, inside that word or as a word of its own.
+  for operand in notes.txt "don\\'t" 'a\"b' '"a\"b"' "\$'it\\'s'"; do
+    for separator in '\;' '\&' '\|' ' \;' ' \&' ' \|' '\;x' ' \;x'; do
+      command="rm -rf $operand$separator"
+      expect_rm_verdict "$command, then ." deny "$command ." "BLOCKED: rm -rf of cwd ('.') is forbidden." || failed=1
+      expect_rm_verdict "$command, then dist" allow "$command dist" || failed=1
+      expect_rm_verdict "$command, then the next command" allow "$command; ls ." || failed=1
+    done
+  done
+  expect_rm_verdict "the flag after an escaped separator" deny "rm don\\'t\\; -rf ~" || failed=1
+  # What follows the \; that ends an action belongs to find.
+  for action in -exec -execdir -ok -okdir; do
+    expect_rm_verdict "find $action" allow "find . $action rm -rf {} \\; -o -path .git -prune" || failed=1
+    expect_rm_verdict "a second $action" allow "find . $action echo {} \\; $action rm -rf {} \\; -o -path .git" || failed=1
+    expect_rm_verdict "find $action on a continued line" allow \
+      "find . \\"$'\n'"  $action rm -rf {} \\; \\"$'\n'"  -o -path .git -prune" || failed=1
+    expect_rm_verdict "a target inside find $action" deny "find . $action rm -rf .git \\;" || failed=1
+    expect_rm_verdict "an rm after find $action" deny "find . $action echo {} \\; ; rm -rf a \\; ." || failed=1
+    expect_rm_verdict "an rm on the line after find $action" deny "find . $action echo {} +"$'\n'"rm -rf a \\; ." || failed=1
+  done
+  [ "$failed" -eq 0 ]
+}
+
 @test "a target of the command after the rm is not judged, whatever kind of target it is" {
   local failed=0 before="# don't keep it"$'\n'
   expect_rm_verdict "home directory" allow "${before}rm -f notes.txt && ls ~" || failed=1
