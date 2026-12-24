@@ -60,21 +60,19 @@
 # over-deny a union is often assumed to degrade into, so a value-less collision
 # fails the guard open in exactly the case it exists to catch.
 #
-# Three collisions were found that way and are deliberately NOT discard-listed:
-# -r (GNU --recursive, value-less; ripgrep --replace, value-taking), -T (GNU
-# --initial-tab, value-less; ripgrep --type-not, value-taking), and the bare
-# --color / --colour spelling (optional-value for GNU, value-taking for
-# ripgrep). Leaving them out costs an over-read on ripgrep's spelling, where the
-# replacement text is taken as the pattern and the real pattern is emitted as an
-# operand. That is the fail-CLOSED direction: an extra candidate can only ever
-# add a deny, and it denies only if the pattern text itself looks like a secret
-# path. --colors (plural, ripgrep-only) keeps its entry because no GNU spelling
-# collides with it, and the --color=auto form is unaffected either way because
-# the `=` split supplies its own value and never reaches for the next token.
+# Collisions found that way are deliberately NOT discard-listed, such as -r (GNU
+# --recursive, value-less; ripgrep --replace, value-taking) and the bare --color
+# (optional-value for GNU, value-taking for ripgrep). They take a value only when
+# the command word is rg (_GAIA_RO_RG_SHORT_VALUE and --color), and the pattern
+# after one is then judged as text, since its letter case says nothing about a
+# file. --colour is left as it is for both. --colors (plural, ripgrep-only) keeps
+# its entry because no GNU spelling collides with it, and the --color=auto form is
+# unaffected either way because the `=` split supplies its own value and never
+# reaches for the next token.
 #
 # ADDING A FLAG: check it against BOTH tools first. Value-taking in both, or
 # absent from one, is safe to discard-list. Value-less or optional-value in
-# either is not, and belongs in the exception list above instead.
+# either is not, and belongs in the rg-only set instead.
 
 # Readers whose every argument is judged. `awk`, `sed` and `perl` take a PROGRAM
 # much as grep takes a pattern; it is still judged, since a sed script can name a
@@ -103,6 +101,12 @@ gaia_reader_may_open() {
 # whose own content this walk does not treat as a candidate). The value is
 # discarded.
 _GAIA_RO_SHORT_DISCARD='emABCDdtf'
+
+# Short flags that take a value for rg and none for some grep, so they count for
+# rg alone, as the bare `--color` does.
+_GAIA_RO_RG_SHORT_VALUE='ErTjM'
+# Set by the dispatch for the grep-family walk.
+_gaia_ro_is_rg=0
 
 # Short and long flags whose value is a glob selecting the files a search reads.
 # Each non-negated element of the value is emitted. Not a closed set of every
@@ -322,6 +326,9 @@ _gaia_ro_grep_operands() {
   # A quoted pattern or here-string holding a blank is split over several tokens,
   # and each continuation is text, never a path. Set while such a quote is open.
   local pattern_quoted=0
+  # Set once an rg-only flag has taken a value, so the pattern that follows is
+  # judged as text.
+  local pattern_as_text=0
 
   _gaia_ro_redirect_pending=''
   _gaia_ro_open_quote=''
@@ -343,7 +350,15 @@ _gaia_ro_grep_operands() {
 
     if [ -n "$pending" ]; then
       if [ "$pending" = 'select' ]; then _gaia_ro_emit_select "$token" || return 1; fi
-      if [ "$pending" = 'discard' ] && [ -n "$_gaia_ro_open_quote" ]; then pattern_quoted=1; fi
+      # An rg-only flag's value outside the pattern's place is judged as text.
+      if [ "$pending" = 'rg_value' ]; then
+        if [ "$pattern_flagged" -eq 0 ] || [ "$pattern_taken" -eq 0 ]; then
+          _gaia_ro_is_text=1
+          _gaia_ro_emit "$token"
+        fi
+        pattern_as_text=1
+      fi
+      if [ "$pending" != 'select' ] && [ -n "$_gaia_ro_open_quote" ]; then pattern_quoted=1; fi
       pending=''
       continue
     fi
@@ -367,6 +382,8 @@ _gaia_ro_grep_operands() {
         if [ "$name" = '--regexp' ] || [ "$name" = '--file' ]; then pattern_flagged=0; fi
         if [ -z "$flag_value" ]; then pending='discard'; fi
         [ -z "$_gaia_ro_open_quote" ] || pattern_quoted=1
+      elif [ "$_gaia_ro_is_rg" -eq 1 ] && [ "$token" = '--color' ]; then
+        pending='rg_value'
       fi
       continue
     fi
@@ -390,6 +407,10 @@ _gaia_ro_grep_operands() {
           [ -z "$_gaia_ro_open_quote" ] || pattern_quoted=1
           break
         fi
+        if [ "$_gaia_ro_is_rg" -eq 1 ] && [ "$_GAIA_RO_RG_SHORT_VALUE" != "${_GAIA_RO_RG_SHORT_VALUE/$flag_character/}" ]; then
+          if [ -z "$rest" ]; then pending='rg_value'; fi
+          break
+        fi
         j=$((j + 1))
       done
       continue
@@ -400,6 +421,10 @@ _gaia_ro_grep_operands() {
     if [ "$pattern_flagged" -ne 0 ] && [ "$pattern_taken" -ne 0 ]; then
       pattern_taken=0
       [ -z "$_gaia_ro_open_quote" ] || pattern_quoted=1
+      if [ "$pattern_as_text" -eq 1 ]; then
+        _gaia_ro_is_text=1
+        _gaia_ro_emit "$token"
+      fi
       continue
     fi
     _gaia_ro_emit_path "$token"
@@ -421,26 +446,38 @@ gaia_reader_read_tokens() {
   GAIA_READER_TOKENS=(${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"})
 }
 
-# Sets GAIA_READER_STRIPPED to the segment's words ahead of the first one that
-# starts with `#` outside quotes, read from the quote its command leaves open.
-# It is for the joined reading of a wrapped command only, where a trailing
-# comment stays on the line: the line-by-line reading judges every word. Returns 1
-# when the split fails, for the caller to deny.
+# Sets GAIA_READER_STRIPPED to the segment's words ahead of its trailing comment,
+# the first word that starts with `#` outside quotes, read from the quote its
+# command leaves open, and GAIA_READER_HAS_COMMENT to 1. A segment with no
+# comment is left as it is. A `#` after an escaped blank starts no comment.
+# Returns 1 when the split fails, for the caller to deny.
+GAIA_READER_HAS_COMMENT=0
 gaia_reader_cut_comment() {
-  local word
+  local word before previous=''
   local -a kept=()
   GAIA_READER_STRIPPED=$1
-  case "$1" in *'#'*) ;; *) return 0 ;; esac
+  GAIA_READER_HAS_COMMENT=0
+  case "$1" in '#'* | *[[:blank:]]'#'*) ;; *) return 0 ;; esac
   gaia_safe_read_words "$1" || return 1
   # shellcheck disable=SC2154 # set by lib/reader-programs.sh
   _gaia_ro_open_quote=$_gaia_ro_command_quote
   for word in ${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"}; do
     if [ -z "$_gaia_ro_open_quote" ]; then
-      case "$word" in '#'*) break ;; esac
+      before=${previous##*[!\\]}
+      case "$word" in
+        '#'*)
+          if [ $((${#before} % 2)) -eq 0 ]; then
+            GAIA_READER_HAS_COMMENT=1
+            break
+          fi
+          ;;
+      esac
     fi
     case "$word" in *[\"\']*) _gaia_ro_track_quotes "$word" ;; esac
     kept[${#kept[@]}]=$word
+    previous=$word
   done
+  [ "$GAIA_READER_HAS_COMMENT" -eq 1 ] || return 0
   local IFS=' '
   GAIA_READER_STRIPPED="${kept[*]-}"
 }
@@ -505,6 +542,8 @@ _gaia_ro_dispatch() {
   command_word=$GAIA_READER_STRIPPED
 
   if _gaia_ro_in_list "$command_word" "$_GAIA_RO_GREP_READERS"; then
+    _gaia_ro_is_rg=0
+    [ "$command_word" != rg ] || _gaia_ro_is_rg=1
     _gaia_ro_grep_operands "${tokens[@]:1}" || return 1
   elif _gaia_ro_in_list "$command_word" "$_GAIA_RO_PLAIN_READERS"; then
     _gaia_ro_plain_operands "$command_word" "${tokens[@]:1}"

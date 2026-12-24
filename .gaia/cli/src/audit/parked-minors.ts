@@ -158,22 +158,32 @@ const countRaisedAgain = (
   raised: readonly Finding[]
 ): number => {
   const accepts = settlingAccepts(context.state);
-  const withheld = new Set(
-    readStandingSecurity(context)
-      .filter(
-        (entry) =>
-          entry.summary !== '' &&
-          !accepts.some(({finding}) => isSameContent(finding, entry))
-      )
-      .map((entry) => problemKey(entry))
-  );
+  // Two findings can state one problem at different lines of a file, so each
+  // key holds how many of them are still to be raised.
+  const withheld = new Map<string, number>();
 
-  return raised.filter(
-    (finding) =>
-      finding.isSecurity &&
-      finding.outcome !== 'refuted' &&
-      withheld.delete(problemKey(finding))
-  ).length;
+  for (const entry of readStandingSecurity(context)) {
+    if (
+      entry.summary !== '' &&
+      !accepts.some(({finding}) => isSameContent(finding, entry))
+    ) {
+      const key = problemKey(entry);
+      withheld.set(key, (withheld.get(key) ?? 0) + 1);
+    }
+  }
+
+  return raised.filter((finding) => {
+    if (!finding.isSecurity || finding.outcome === 'refuted') return false;
+
+    const key = problemKey(finding);
+    const count = withheld.get(key) ?? 0;
+
+    if (count === 0) return false;
+
+    withheld.set(key, count - 1);
+
+    return true;
+  }).length;
 };
 
 /**

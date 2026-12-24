@@ -38792,14 +38792,21 @@ var parkedWithheldDeferred = (context) => parkedRecord(context)?.withheld_deferr
 var problemKey = ({ file: file2, summary }) => JSON.stringify([comparableFile(file2), statedProblem(summary)]);
 var countRaisedAgain = (context, raised) => {
   const accepts = settlingAccepts(context.state);
-  const withheld = new Set(
-    readStandingSecurity(context).filter(
-      (entry) => entry.summary !== "" && !accepts.some(({ finding }) => isSameContent(finding, entry))
-    ).map((entry) => problemKey(entry))
-  );
-  return raised.filter(
-    (finding) => finding.isSecurity && finding.outcome !== "refuted" && withheld.delete(problemKey(finding))
-  ).length;
+  const withheld = /* @__PURE__ */ new Map();
+  for (const entry of readStandingSecurity(context)) {
+    if (entry.summary !== "" && !accepts.some(({ finding }) => isSameContent(finding, entry))) {
+      const key = problemKey(entry);
+      withheld.set(key, (withheld.get(key) ?? 0) + 1);
+    }
+  }
+  return raised.filter((finding) => {
+    if (!finding.isSecurity || finding.outcome === "refuted") return false;
+    const key = problemKey(finding);
+    const count = withheld.get(key) ?? 0;
+    if (count === 0) return false;
+    withheld.set(key, count - 1);
+    return true;
+  }).length;
 };
 var carryWithheldDeferred = async (context, runStages) => {
   const { state } = context;

@@ -152,6 +152,23 @@ describe('a Minor a park withheld', () => {
       expect(rerunContext.state.withheldDeferred).toBeUndefined();
     });
 
+    test('counts two findings stating one problem at two lines apart', async () => {
+      const {context: rerunContext} = await rerun([], {
+        prReview: [
+          flagged({id: 'pr-review#1', line: 10, outcome: 'recorded'}),
+          flagged({id: 'pr-review#2', line: 40, outcome: 'recorded'}),
+        ],
+        runStages,
+        securityRecord: [
+          flagged({line: 10}),
+          flagged({id: 'review#8', line: 40}),
+        ],
+        withheldDeferred: 2,
+      });
+
+      expect(rerunContext.state.withheldDeferred).toBeUndefined();
+    });
+
     test('is still counted when that PR review does not raise it again', async () => {
       const {context: rerunContext} = await rerun([], {
         runStages,

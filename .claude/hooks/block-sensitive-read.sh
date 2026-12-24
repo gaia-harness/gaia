@@ -31,8 +31,8 @@
 #     against secret paths: a basename ending .key or .pem, a basename
 #     containing "credential" unless it is a TypeScript file, and any path under
 #     a directory named secrets. Both classes match in any letter case, except
-#     in program or search text (a sed script, a less pattern), where only a
-#     credential file's name does;
+#     in program or search text (a sed script, a less pattern) and in a trailing
+#     comment, where only a credential file's name does;
 #   - the Grep tool's `path` and `glob`, which in content mode return file
 #     contents and so read a path exactly as Read does;
 #   - Bash and Monitor readers against the same sets: cat, head, tail, sed, xxd, od,
@@ -305,11 +305,8 @@ process_segment() {
   # 3.2 under `set -u` a bare "${GAIA_READER_TOKENS[@]}" on an empty array aborts the hook.
   [ "${#GAIA_READER_TOKENS[@]}" -eq 0 ] || check_dump_tokens "${GAIA_READER_TOKENS[@]}"
 
-  if [ "$joined_reading" -eq 1 ]; then
-    gaia_reader_cut_comment "$segment" || deny "$DENY_SECRET_READER"
-    segment=$GAIA_READER_STRIPPED
-  fi
-  gaia_reader_operands "$segment" || deny "$DENY_SECRET_READER"
+  gaia_reader_cut_comment "$segment" || deny "$DENY_SECRET_READER"
+  gaia_reader_operands "$GAIA_READER_STRIPPED" || deny "$DENY_SECRET_READER"
   # The joined reading judges files alone: program or search text keeps the
   # verdict its own line gets.
   [ "$joined_reading" -eq 0 ] || GAIA_READER_TEXT_OPERANDS=()
@@ -321,7 +318,21 @@ process_segment() {
       secret_reader_hit=1
     fi
   done
-  for operand in ${GAIA_READER_TEXT_OPERANDS[@]+"${GAIA_READER_TEXT_OPERANDS[@]}"}; do
+  judge_text_operands ${GAIA_READER_TEXT_OPERANDS[@]+"${GAIA_READER_TEXT_OPERANDS[@]}"}
+
+  # A comment's words are text, so the whole segment is judged once more with
+  # letter case counting.
+  if [ "$joined_reading" -eq 0 ] && [ "$GAIA_READER_HAS_COMMENT" -eq 1 ]; then
+    gaia_reader_operands "$segment" || deny "$DENY_SECRET_READER"
+    judge_text_operands ${GAIA_READER_OPERANDS[@]+"${GAIA_READER_OPERANDS[@]}"} \
+      ${GAIA_READER_TEXT_OPERANDS[@]+"${GAIA_READER_TEXT_OPERANDS[@]}"}
+  fi
+  return 0
+}
+
+judge_text_operands() {
+  local operand
+  for operand in "$@"; do
     if is_dotenv_text "$operand"; then
       deny "$DENY_DOTENV_READER"
     fi
