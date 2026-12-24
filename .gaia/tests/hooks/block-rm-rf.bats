@@ -97,7 +97,7 @@ expect_helper_result() {
   expect_rm_verdict "the absolute-path traversal denial states its reason" deny 'rm -rf /tmp/../etc' "Its '..' segment makes it resolve somewhere its spelling does not name." || failed=1
   expect_rm_verdict "the \$HOME denial states its reason" deny 'rm -rf ~' 'The home directory holds far more than this repository, and git history cannot restore what it holds outside it. Name the target by a repository-relative path instead.' || failed=1
   expect_rm_verdict "the cwd denial states its reason" deny 'rm -rf .' 'It asks to wipe the whole working directory, .git and .claude included.' || failed=1
-  expect_rm_verdict "the unscoped-glob denial states its reason" deny 'rm -rf *' 'It removes every file and folder in the working directory that is not hidden.' || failed=1
+  expect_rm_verdict "the unscoped-glob denial states its reason" deny 'rm -rf *' 'It matches every folder in the working directory that is not hidden' || failed=1
   expect_rm_verdict "the .git denial states its reason" deny 'rm -rf .git' "It holds the repository's history and refs, and a commit not yet pushed exists nowhere else." || failed=1
   # Proves the second segment is what fired, not an accidental match on the first.
   expect_rm_verdict "a chained dangerous segment denies via the target's own arm" deny 'rm -rf dist && rm -rf .git' 'BLOCKED: rm -rf of .git is forbidden.' || failed=1
@@ -263,6 +263,22 @@ t' || failed=1
   expect_rm_verdict "rm -rf \$PWD/ (trailing slash) denies via the cwd arm" deny 'rm -rf $PWD/' "BLOCKED: rm -rf of cwd ('.') is forbidden." || failed=1
   expect_rm_verdict "rm -rf \${PWD}/ (brace form, trailing slash) denies via the cwd arm" deny 'rm -rf ${PWD}/' "BLOCKED: rm -rf of cwd ('.') is forbidden." || failed=1
   expect_rm_verdict "rm -rf ~root (a named user's home) is denied" deny 'rm -rf ~root' 'BLOCKED: rm -rf of $HOME / ~ is forbidden.' || failed=1
+  [ "$failed" -eq 0 ]
+}
+
+@test "a trailing slash on a target does not change its verdict" {
+  local failed=0 row target verdict slash
+  # Every combination of a target and the slash that shell completion adds.
+  for row in 'deny node_modules' 'deny a/node_modules' 'deny ./a/node_modules' 'deny *' 'deny ./*' 'deny .' \
+    'deny .git' 'deny .claude' 'deny ~' 'deny $HOME' 'deny $PWD' 'deny /etc' \
+    'allow a/node_modules/x' 'allow a/node_modules_backup' 'allow dist' \
+    'allow /Users/you/projects/my-app/dist/node_modules'; do
+    verdict=${row%% *}
+    target=${row#* }
+    for slash in '' /; do
+      expect_rm_verdict "$target$slash" "$verdict" "rm -rf $target$slash" || failed=1
+    done
+  done
   [ "$failed" -eq 0 ]
 }
 

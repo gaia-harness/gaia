@@ -293,8 +293,10 @@ _rm_judge_segment() {
       '.'|'./')
         deny "BLOCKED: ${rm_label} of cwd ('.') is forbidden. It asks to wipe the whole working directory, .git and .claude included."
         ;;
-      '*'|'./*')
-        deny "BLOCKED: ${rm_label} of unscoped glob ('*') is forbidden. It removes every file and folder in the working directory that is not hidden."
+      # Normalization keeps a trailing slash, so an arm that is not a prefix match
+      # lists that spelling too.
+      '*'|'./*'|'*/')
+        deny "BLOCKED: ${rm_label} of unscoped glob ('*') is forbidden. It matches every folder in the working directory that is not hidden, and every file too unless a slash follows it."
         ;;
       .git|./.git|.git/*|./.git/*)
         deny "BLOCKED: ${rm_label} of .git is forbidden. It holds the repository's history and refs, and a commit not yet pushed exists nowhere else."
@@ -317,7 +319,7 @@ _rm_judge_segment() {
       .claude/*|./.claude/*)
         deny "BLOCKED: rm or git rm with -r or -f under .claude/ is forbidden, it can remove hooks, skills, agents, or settings. Remove one exact file with a flagless 'rm <file>', or 'git rm -q -- <file>' when it is tracked."
         ;;
-      node_modules|./node_modules|*/node_modules|node_modules/*)
+      node_modules|./node_modules|*/node_modules|*/node_modules/|node_modules/*)
         deny "BLOCKED: ${rm_label} of node_modules is forbidden, it deletes every installed dependency at once. To repair a broken or stale install, run 'pnpm install', which fixes node_modules in place. A full removal is the user's call: ask the user to run it themselves."
         ;;
       *)
