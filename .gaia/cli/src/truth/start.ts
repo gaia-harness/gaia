@@ -19,7 +19,7 @@ import {readJson, writeJson} from './run-store.js';
 import {isProse, stratumOf} from './scope.js';
 import {openTree} from './tree.js';
 import type {Tree} from './tree.js';
-import type {Chunk} from './types.js';
+import type {Chunk, Claim} from './types.js';
 import {addWorktree, currentMain, git} from './worktrees.js';
 
 export type StartOptions = {
@@ -131,6 +131,46 @@ const stillStated = (
   });
 };
 
+/** A ledger row as a claim to judge, by its place in the list. */
+export const claimAgain = (row: LedgerRow, index: number): Claim => ({
+  claim: row.claim,
+  id: recheckId(index),
+  kind: row.kind,
+  line: row.line,
+  path: row.path,
+  quote: row.quote,
+  stratum: row.stratum,
+  surface: row.surface,
+});
+
+/**
+ * The rows that stand at `sha`, and those to judge again. Text read again
+ * gives its claims again, so its old rows are in neither; `nextRows` decides
+ * which of them stay. A row whose line changed is always such text, or the
+ * statement is gone.
+ */
+export const splitRows = ({
+  extract,
+  rows,
+  ...at
+}: Parameters<typeof selectRecheck>[0] & {
+  /** The text that is read again. */
+  extract: readonly Chunk[];
+}): ReturnType<typeof selectRecheck> => {
+  const {kept, recheck} = selectRecheck({
+    ...at,
+    rows: stillStated(at.effects, {...at, rows}),
+  });
+  const isReadAgain = holds(extract);
+
+  return {
+    kept: kept.filter((row) => !isReadAgain(row)),
+    recheck: recheck.filter(
+      ({row, why}) => why !== 'line' && !isReadAgain(row)
+    ),
+  };
+};
+
 /** What changed since the ledger: new text to extract, and old claims to judge again. */
 const changesPlan = (
   effects: Effects,
@@ -154,35 +194,19 @@ const changesPlan = (
   const renamed = (files: readonly string[]): Set<string> =>
     new Set(files.map((file) => renames.get(file) ?? file));
   const extract = chunksOf(tree, {files: renamed(head.notExtracted), ranges});
-  const {kept, recheck} = selectRecheck({
+  const {kept: standing, recheck: again} = splitRows({
     effects,
+    extract,
     from: head.commit,
-    rows: stillStated(effects, {from: head.commit, rows, sha: commit, tree}),
+    rows,
     sampleSize: SAMPLED_SKIPS,
     seed,
     sha: commit,
     tree,
   });
-  // Text read again gives its claims again, so its old rows are not judged
-  // here too; `nextRows` decides which of them stay. A row whose line changed
-  // is always such text, or the statement is gone.
-  const isReadAgain = holds(extract);
-  const standing = kept.filter((row) => !isReadAgain(row));
-  const again = recheck.filter(
-    ({row, why}) => why !== 'line' && !isReadAgain(row)
-  );
   const notReworded = renamed(head.notReadForWording);
   const judgedAgain = again.map(({row, why}, index) => ({
-    claim: {
-      claim: row.claim,
-      id: recheckId(index),
-      kind: row.kind,
-      line: row.line,
-      path: row.path,
-      quote: row.quote,
-      stratum: row.stratum,
-      surface: row.surface,
-    },
+    claim: claimAgain(row, index),
     why,
   }));
 

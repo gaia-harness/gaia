@@ -448,6 +448,15 @@ main() {
 
   [[ -n "$command" ]] || exit 0
 
+  set +e
+  # shellcheck source=lib/safe-read.sh
+  [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/safe-read.sh" ] && . "$_jq_library_directory/safe-read.sh" 2>/dev/null
+  set -e
+  if ! type gaia_safe_strip_quote_bytes_or_refuse >/dev/null 2>&1 || ! type gaia_safe_splice_continuations >/dev/null 2>&1; then
+    printf 'BLOCKED: block-rm-rf.sh cannot load lib/safe-read.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+    exit 2
+  fi
+
   # Splice backslash-newline continuations before anything else looks at $command.
   # Both greps below are line-oriented, so a target on a continuation line carries
   # no `rm` token of its own, no segment is ever extracted for it, and it becomes
@@ -461,7 +470,8 @@ main() {
   # fragments that match no pattern, which is the bypass rather than the fix. The
   # space that already precedes a normal continuation's backslash is what keeps
   # the token boundary in the idiomatic case, so nothing is lost here.
-  command=${command//\\$'\n'/}
+  gaia_safe_splice_continuations "$command"
+  command=$GAIA_SAFE_STRIPPED
 
   # Only pay for the character walk when it could change an outcome. This hook runs
   # on EVERY Bash call, and the walk is O(n) bash over the command string, so a long
@@ -480,7 +490,8 @@ main() {
   # the walk for `RM -rf ";" $HOME`, segment extraction then stops at the quoted `;`,
   # and `$HOME` is never tokenized, so widening the greps alone leaves this site
   # blind and the whole fix hollow.
-  if [[ "${command//[\"\'\\]/}" == *[Rr][Mm]* && "$command" == *[\"\']* && "$command" == *[\;\&\|]* ]]; then
+  gaia_safe_strip_quote_bytes_or_refuse "$command"
+  if [[ "$GAIA_SAFE_STRIPPED" == *[Rr][Mm]* && "$command" == *[\"\']* && "$command" == *[\;\&\|]* ]]; then
     command=$(neutralize_quoted_separators "$command")
   fi
 
@@ -623,7 +634,8 @@ main() {
     # `rm -f` rather than claiming a recursive removal nobody asked for.
     flags_given=''
     for ((i = 1; i < ${#tokens[@]}; i++)); do
-      token=${tokens[i]//[\"\'\\]/}
+      gaia_safe_strip_quote_bytes_or_refuse "${tokens[i]}"
+      token=$GAIA_SAFE_STRIPPED
       # A bare `--` ends option parsing. Only flag-shaped words count (a dash and
       # letters, or a long option), so a dashed number or value in quoted prose stays
       # out of the label. A dash-and-letters word in that prose still counts; the cost
@@ -650,13 +662,12 @@ main() {
       # covers `rm -rf "$HOME"/projects`, where the quotes sit mid-token. A path
       # whose real name contains a quote character is not a case worth protecting
       # here: the cost is a false deny, which fails safe.
-      token=${token//\"/}
-      token=${token//\'/}
       # Backslash goes for the same reason, and it is the same defect: bash strips
       # a backslash before an ordinary character, so `\/` reassembles into `/` and
       # hands root to rm while matching no pattern here. Stripping quotes but not
       # escapes would be half a fix.
-      token=${token//\\/}
+      gaia_safe_strip_quote_bytes_or_refuse "$token"
+      token=$GAIA_SAFE_STRIPPED
       [[ -n "$token" ]] || continue
 
       # `$PWD` spells the cwd, so `$PWD/.git` IS `.git` and a bare `$PWD` IS `.`.
