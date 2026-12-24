@@ -65,8 +65,9 @@
 # nothing.
 #
 # A bust's updateHold keeps the count it cleared (and, after a GAIA update,
-# gaiaHasUpdate false unless a newer release appears) through any refresh that
-# runs while the update is not on the main checkout.
+# gaiaHasUpdate false unless a newer release appears, with the claim the bust
+# dropped still absent from gaiaUpdateClaims) through any refresh that runs
+# while the update is not on the main checkout.
 # Limits: the hold ends TTL seconds after the bust, so an update still unmerged
 # then is counted again from the main checkout; and any other merge that changes
 # the lockfile or .gaia/VERSION ends it too.
@@ -409,6 +410,7 @@ esac
 # An empty base, copied by the bust or read now, is unknown, not changed.
 update_hold="null"
 held_version=""
+held_claim=""
 if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1; then
   update_hold="$(jq -c --argjson now "$now" --argjson ttl "$TTL" \
     --arg dependencyBasis "$dependency_basis" --arg versionBasis "$fitness_basis_version" '
@@ -421,7 +423,7 @@ if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1; then
         # An expired version half is cleared, or the gate above would force a
         # refresh on every check for as long as the count half lasts.
         if (.versionAt | type) == "number" and ($now - .versionAt) >= $ttl
-        then .version = "" | .versionAt = 0 else . end
+        then .version = "" | .versionAt = 0 | .claim = null else . end
       else null end
   ' "$CACHE_FILE" 2>/dev/null)"
   [ -n "$update_hold" ] || update_hold="null"
@@ -435,6 +437,9 @@ if [ "$update_hold" != "null" ]; then
   # renews `at` and must not renew this.
   held_version="$(printf '%s' "$update_hold" | jq -r --argjson now "$now" --argjson ttl "$TTL" \
     'if (.versionAt | type) == "number" and ($now - .versionAt) < $ttl then .version // "" else "" end' 2>/dev/null)"
+  if [ -n "$held_version" ]; then
+    held_claim="$(printf '%s' "$update_hold" | jq -r '.claim | if type == "number" then . else "" end' 2>/dev/null)"
+  fi
 fi
 
 # ---------- securityCount / securitySource / securityUnavailableReason ----------
@@ -917,6 +922,13 @@ if command -v jq >/dev/null 2>&1; then
 fi
 [ -n "$origin_version" ] || origin_version="$previous_origin_version"
 [ -n "$update_claims_json" ] || update_claims_json="[]"
+# The run's own claim stays open after it finishes; listing it would offer to
+# resume a finished update. Every other claim still shows.
+if [ -n "$held_claim" ]; then
+  update_claims_json="$(printf '%s' "$update_claims_json" \
+    | jq -c --argjson claim "$held_claim" 'map(select(.number != $claim))' 2>/dev/null)"
+  [ -n "$update_claims_json" ] || update_claims_json="[]"
+fi
 
 # ---------- codify reason race check ----------
 # A completed review clears codifyNudgeReason in the cache directly (the

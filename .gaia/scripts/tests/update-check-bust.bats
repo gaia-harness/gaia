@@ -340,3 +340,14 @@ temp_file_count() {
   [ "$status" -eq 0 ] || { echo "case latest pulled: status $status" >&2; return 1; }
   [ "$(jq '.gaiaHasUpdate' "$CACHE")" = "false" ] || { echo "case latest pulled: gaiaHasUpdate not cleared" >&2; return 1; }
 }
+
+@test "a deps bust over a hold that is not an object still writes the cache" {
+  local shape
+  for shape in '"held"' '5' '[1]'; do
+    echo "case: updateHold is $shape"
+    printf '{"outdatedCount":4,"updateHold":%s}\n' "$shape" >"$CACHE"
+    run bash "$BUST" --cache "$CACHE" --mode deps
+    [ "$output" = "BUSTED" ]
+    [ "$(jq -r '.outdatedCount' "$CACHE")" = "0" ]
+  done
+}

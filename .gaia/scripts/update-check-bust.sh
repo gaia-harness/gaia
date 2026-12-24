@@ -181,11 +181,14 @@ fi
 # The bases are the ones the last refresh computed against, not the tree's now:
 # reading the tree would hold the count over an update the main checkout already
 # holds but no refresh has counted. A deps bust carries a GAIA hold's version
-# with its own time, so it never restarts that one.
+# with its own time, so it never restarts that one. `claim` is the dropped pull
+# request, which stays open and so is listed again by a refresh; it belongs to
+# the version half, so only a bust that sets a version replaces it.
 # shellcheck disable=SC2016
 hold_program='.updateHold = {at: ($now | tonumber), dependencyBasis: (.dependencyBasis // ""), versionBasis: (.fitnessBasisVersion // ""),
   version: (if $version != "" then $version else (.updateHold.version? // "") end),
-  versionAt: (if $version != "" then ($now | tonumber) else (.updateHold.versionAt? // 0) end)}'
+  versionAt: (if $version != "" then ($now | tonumber) else (.updateHold.versionAt? // 0) end),
+  claim: (if $version == "" then (.updateHold.claim? // null) elif $drop != "" then ($drop | tonumber) else null end)}'
 
 # The jq programs name jq variables ($now, $version, $drop), not shell ones.
 # shellcheck disable=SC2016
