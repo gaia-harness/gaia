@@ -51,7 +51,7 @@ case "$1" in
         *) shift ;;
       esac
     done
-    [ -n "$output_path" ] && printf '{"actionable_count":0}' > "$output_path"
+    [ -n "$output_path" ] && printf '{"actionable_count":%s}' "${OUTDATED_COUNT_STUB:-0}" > "$output_path"
     exit 0
     ;;
   codify-tally)
@@ -130,7 +130,7 @@ new_fixture() {
   COMMIT_WHEN="2026-02-01T12:00:00Z"
   CACHE_FILE="$REPOSITORY_FIXTURE/.gaia/local/cache/shared/update-check.json"
   RENDER_ROOT="$REPOSITORY_FIXTURE"
-  unset FITNESS_EXIT FITNESS_USE_REAL_BUNDLE FITNESS_CLI_LOG GAIA_FITNESS_OWNERSHIP_CLASSIFIER
+  unset FITNESS_EXIT FITNESS_USE_REAL_BUNDLE FITNESS_CLI_LOG GAIA_FITNESS_OWNERSHIP_CLASSIFIER OUTDATED_COUNT_STUB
   write_report A
 }
 
@@ -1030,6 +1030,8 @@ seed_stale_cache() {
   assert_held
 
   echo "case: a refresh another check forces keeps the cleared count while the update is unmerged"
+  # A recount of the unmerged tree reads 5, so only the hold can leave 0.
+  export OUTDATED_COUNT_STUB=5
   cache_edit '.wikiStateSha = "moved" | .outdatedCount = 0 | .probe = 1'
   write_report B+ "[$(adopter_finding)]"
   run_refresher
@@ -1045,6 +1047,7 @@ seed_stale_cache() {
   run_refresher
   assert_recomputed
   [ "$(cache_value fitnessGrade)" = "" ]
+  [ "$(cache_value outdatedCount)" = "5" ]
   [ "$(cache_value 'updateHold // "none"')" = "none" ]
 }
 
@@ -1078,6 +1081,17 @@ seed_stale_cache() {
   cache_edit '.checkedAt = 0 | .gaiaLatest = "1.2.0"'
   run_refresher
   [ "$(cache_value gaiaHasUpdate)" = "true" ]
+
+  echo "case: the version landing on main recomputes and drops the hold"
+  seed_stale_cache
+  bust --mode gaia --version 1.1.0
+  set_version 1.1.0
+  export OUTDATED_COUNT_STUB=5
+  cache_edit '.probe = 1'
+  run_refresher
+  assert_recomputed
+  [ "$(cache_value outdatedCount)" = "5" ]
+  [ "$(cache_value 'updateHold // "none"')" = "none" ]
 }
 
 @test "a missing lockfile or a cache with no basis forces no refresh" {
@@ -1092,6 +1106,16 @@ seed_stale_cache() {
   cache_edit 'del(.dependencyBasis)'
   refresh_within_ttl
   assert_held
+
+  echo "case: a lockfile gone during a hold does not end it"
+  seed_stale_cache
+  bust --mode deps
+  rm "$REPOSITORY_FIXTURE/pnpm-lock.yaml"
+  export OUTDATED_COUNT_STUB=5
+  cache_edit '.checkedAt = 0'
+  run_refresher
+  [ "$(cache_value outdatedCount)" = "0" ]
+  [ "$(cache_value 'updateHold // "none"')" != "none" ]
 }
 
 @test "a refresh inside a hold dates the cache from the bust" {

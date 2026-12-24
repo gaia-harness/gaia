@@ -205,6 +205,16 @@ JSON
   cmp "$BATS_TEST_TMPDIR/expected" "$BATS_TEST_TMPDIR/actual"
 }
 
+@test "recheck keeps the count a refresh computed and records no hold" {
+  write_populated_cache
+  jq -S '.checkedAt = 0' "$CACHE" >"$BATS_TEST_TMPDIR/expected"
+  run bash "$BUST" --cache "$CACHE" --mode recheck
+  [ "$status" -eq 0 ]
+  [ "$output" = "BUSTED" ]
+  jq -S . "$CACHE" >"$BATS_TEST_TMPDIR/actual"
+  cmp "$BATS_TEST_TMPDIR/expected" "$BATS_TEST_TMPDIR/actual"
+}
+
 # seed_cache <mode>: write the fixture cache the mode's cases start from.
 seed_cache() {
   case "$1" in

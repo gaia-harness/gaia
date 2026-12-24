@@ -406,7 +406,7 @@ case "$outdated_count" in
 esac
 
 # ---------- updateHold ----------
-# A base the bust copied as empty is unknown, not changed.
+# An empty base, copied by the bust or read now, is unknown, not changed.
 update_hold="null"
 held_version=""
 if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1; then
@@ -415,8 +415,8 @@ if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1; then
     .updateHold
     | if type == "object" and (.at | type) == "number"
         and .at <= $now and ($now - .at) < $ttl
-        and (.dependencyBasis == "" or .dependencyBasis == $dependencyBasis)
-        and (.versionBasis == "" or .versionBasis == $versionBasis)
+        and (.dependencyBasis == "" or $dependencyBasis == "" or .dependencyBasis == $dependencyBasis)
+        and (.versionBasis == "" or $versionBasis == "" or .versionBasis == $versionBasis)
       then
         # An expired version half is cleared, or the gate above would force a
         # refresh on every check for as long as the count half lasts.

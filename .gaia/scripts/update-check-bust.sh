@@ -10,18 +10,23 @@
 #   bash .gaia/scripts/update-check-bust.sh --cache <absolute path> --mode gaia --version <x.y.z> --drop-claim <number>
 #   bash .gaia/scripts/update-check-bust.sh --cache <absolute path> --mode pull --version <x.y.z>
 #   bash .gaia/scripts/update-check-bust.sh --cache <absolute path> --mode fitness
+#   bash .gaia/scripts/update-check-bust.sh --cache <absolute path> --mode recheck
 #
 # `deps` sets outdatedCount to 0 and checkedAt to now. `gaia` sets gaiaCurrent
 # and gaiaLatest to the version, gaiaHasUpdate to false, outdatedCount to 0 and
-# checkedAt to now. `fitness` sets checkedAt to 0 and nothing else, so the next
-# refresh recomputes; run it after the run's cost record is appended, because a
-# refresh landing between the two would stamp the old anchor. checkedAt is
-# integer Unix seconds.
+# checkedAt to now. `fitness` and `recheck` set checkedAt to 0 and nothing else,
+# so the next refresh recomputes. Run `fitness` after the run's cost record is
+# appended, because a refresh landing between the two would stamp the old anchor.
+# `recheck` is for after a dependency update merges: a refresh may already have
+# counted what is still outstanding, so zeroing the count then would hide it.
+# checkedAt is integer Unix seconds.
 #
 # `deps` and `gaia` stamp checkedAt so a refresh does not restore the cleared
 # count while the update is only in a worktree or an open pull request, and
-# record updateHold, which keeps it cleared through an early refresh.
-# check-updates.sh owns when a refresh is forced and the hold's limits.
+# record updateHold, which keeps it cleared through an early refresh. The hold
+# lasts at most the refresh TTL, and another merge that changes the main
+# checkout's pnpm-lock.yaml or .gaia/VERSION also ends it. check-updates.sh owns
+# when a refresh is forced.
 #
 # EVERY OTHER FIELD CARRIES ACROSS UNCHANGED, named above or not. The cache
 # holds observations nothing can reconstruct (cleanseMemoryBaseline, the
@@ -58,10 +63,11 @@ Usage: bash .gaia/scripts/$PROGRAM_NAME --cache <absolute path> --mode deps
        bash .gaia/scripts/$PROGRAM_NAME --cache <absolute path> --mode gaia --version <x.y.z> [--drop-claim <number>]
        bash .gaia/scripts/$PROGRAM_NAME --cache <absolute path> --mode pull --version <x.y.z>
        bash .gaia/scripts/$PROGRAM_NAME --cache <absolute path> --mode fitness
+       bash .gaia/scripts/$PROGRAM_NAME --cache <absolute path> --mode recheck
 
   --cache    the update-check cache file. Required, absolute.
-  --mode     deps, gaia, pull or fitness. Required.
-  --version  the version the run landed on. Required with --mode gaia or pull; refused with --mode fitness.
+  --mode     deps, gaia, pull, fitness or recheck. Required.
+  --version  the version the run landed on. Required with --mode gaia or pull; refused with --mode fitness or recheck.
   --drop-claim  a pull request number whose claim entry is removed. Digits only; --mode gaia only.
 
 Prints BUSTED, SKIPPED no cache, or BUST_FAILED <reason>. Exit 2 is a usage error.
@@ -149,14 +155,14 @@ case "$MODE" in
       exit 2
     fi
     ;;
-  fitness)
+  fitness | recheck)
     if [ -n "$VERSION" ]; then
-      printf '%s: --version is not valid with --mode fitness\n' "$PROGRAM_NAME" >&2
+      printf '%s: --version is not valid with --mode %s\n' "$PROGRAM_NAME" "$MODE" >&2
       exit 2
     fi
     ;;
   *)
-    printf '%s: --mode must be deps, gaia, pull or fitness, got: %s\n' "$PROGRAM_NAME" "$MODE" >&2
+    printf '%s: --mode must be deps, gaia, pull, fitness or recheck, got: %s\n' "$PROGRAM_NAME" "$MODE" >&2
     usage >&2
     exit 2
     ;;
@@ -173,9 +179,9 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 # The bases are the ones the last refresh computed against, not the tree's now:
-# the second deps bust runs after the merge, and reading the tree then would
-# hold the count over the very update that changed it. A deps bust carries a
-# GAIA hold's version with its own time, so it never restarts that one.
+# reading the tree would hold the count over an update the main checkout already
+# holds but no refresh has counted. A deps bust carries a GAIA hold's version
+# with its own time, so it never restarts that one.
 # shellcheck disable=SC2016
 hold_program='.updateHold = {at: ($now | tonumber), dependencyBasis: (.dependencyBasis // ""), versionBasis: (.fitnessBasisVersion // ""),
   version: (if $version != "" then $version else (.updateHold.version? // "") end),
@@ -195,7 +201,7 @@ case "$MODE" in
       def higher($a; $b): ($a | core) as $x | ($b | core) as $y | if $x != $y then $y > $x else (($a | contains("-")) and (($b | contains("-")) | not)) end;
       if type == "object" then .gaiaCurrent = $version | .gaiaOriginVersion = $version | .gaiaHasUpdate = ((.gaiaLatest | type) == "string" and higher($version; .gaiaLatest)) | .checkedAt = 0 else error("not an object") end'
     ;;
-  fitness)
+  fitness | recheck)
     jq_program='if type == "object" then .checkedAt = 0 else error("not an object") end'
     ;;
 esac
