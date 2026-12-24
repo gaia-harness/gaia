@@ -254,6 +254,8 @@ jobs:
               # and asserts which staged paths reach the Quality Gate floor.
               - '.githooks/**'
               - '.gaia/packages.json'
+              # The setup feature list, read by the suites that name it.
+              - '.gaia/setup-features.json'
               - '.gaia/scripts/**'
               # Every tracked shell file. A suite testing one script names it,
               # and the whole-tree-marked suites that enumerate tracked shell
