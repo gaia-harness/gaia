@@ -72,6 +72,8 @@ export type FixSession = {
   scratch: string;
   /** The security writer's test files still in the tree. */
   securityPaths: string[];
+  /** The line-limit splits so far: the files they made, the over-limit files each was tried on, and the tree the last one left. */
+  split?: {created: Set<string>; tree: string; tried: Set<string>};
   verifierScript: string;
   /** Per written test file: its writer and the tree before it ran. */
   writers: Map<string, {sibling: string; snapshot: string; writer: Writer}>;
@@ -116,6 +118,29 @@ export const listUntrackedPaths = (
 
 export const untrackedPaths = (context: FlowContext): string[] =>
   listUntrackedPaths(context) ?? [];
+
+/** The paths that differ between two trees, a rename as both its names, or git's error output. */
+export const listTreeChanges = (
+  context: FlowContext,
+  before: string,
+  after: string
+): {error: string} | {paths: string[]} => {
+  // NUL-separated, for the reason `listUntrackedPaths` gives.
+  const listed = git(
+    context,
+    ...gitZArgs('diff-tree', [
+      '-r',
+      '--name-only',
+      '--no-renames',
+      before,
+      after,
+    ])
+  );
+
+  return listed.exitCode === 0 ?
+      {paths: splitZStream(listed.stdout)}
+    : {error: listed.stderr.trim().slice(-300)};
+};
 
 export const resetTree = (context: FlowContext): void => {
   git(context, 'reset', '-q', '--hard', 'HEAD');
