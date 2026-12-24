@@ -15,20 +15,15 @@ capture_fixture_setup() {
   CACHE="$BATS_TEST_TMPDIR/cache"
   mkdir -p "$CACHE"
   export GAIA_GH_ARTIFACT_CACHE_DIRECTORY="$CACHE"
-  # This suite runs the REAL hook, so the PR-to-branch edge would be written
-  # into the real tree's ledger from every case. The seam keeps the existing
-  # breadcrumb cases exactly as they were; the edge cases unset it.
+  # Skips the PR-to-branch edge, which the hook would write into $REPO's ledger.
+  # The edge cases unset it.
   export GAIA_USAGE_HOOKS_DISABLE=1
 }
 
-# Scaffolds a tmp git repo with the real lib copied in at its repo-relative
-# path, so the hook's `source .gaia/scripts/gh-artifact-lib.sh` resolves.
-# Also copies audit-key-lib.sh beside it: gaia_gh_artifact_path sources it via
-# BASH_SOURCE (the same idiom gaia_gh_artifact_cache_directory uses for
-# main-root-lib.sh), so without its sibling present the hook's own internal
-# source would fail and no breadcrumb would ever be written, breaking every
-# "writes the breadcrumb" test for a reason unrelated to what they mean
-# to exercise. Sets $REPO.
+# Scaffolds a tmp git repo and sets $REPO. Only a hook staged in it
+# (stage_hook_repo) loads the libs copied here; $HOOK_ABSOLUTE_PATH loads the
+# real checkout's. audit-key-lib.sh is there because gaia_gh_artifact_path
+# sources it from beside gh-artifact-lib.sh.
 build_repo() {
   REPO="$("$HELPERS/tmp-git-repo.sh")"
   mkdir -p "$REPO/.gaia/scripts"
@@ -64,11 +59,8 @@ breadcrumb_path() {
 }
 
 # any_breadcrumb_exists: true iff ANY gh-artifact-pr*.json breadcrumb sits in
-# $CACHE, regardless of its branch-slug. The "should not write" tests
-# assert no breadcrumb was written at all, not merely that one specific keyed
-# name is absent, so this is a stronger and simpler check than reconstructing
-# an exact expected filename for every negative case (several of which never
-# check out a named branch at all).
+# $CACHE, regardless of its branch-slug, so a negative case also catches one
+# written under the wrong branch.
 any_breadcrumb_exists() {
   compgen -G "$CACHE/gh-artifact-pr*.json" >/dev/null 2>&1
 }
@@ -77,9 +69,9 @@ reset_cache() {
   rm -f "$CACHE"/gh-artifact-pr*.json
 }
 
-# The verb-arming load resolves off the hook's own BASH_SOURCE, so corrupting
-# it needs a COPY of the hook staged inside the tmp repo. $HOOK_ABSOLUTE_PATH would
-# always reach the real checkout's lib, where the case cannot be expressed.
+# The hook loads its libs off its own BASH_SOURCE, so a case that removes one
+# needs a COPY of the hook staged inside the tmp repo. $HOOK_ABSOLUTE_PATH would
+# always reach the real checkout's libs.
 stage_hook_repo() {
   build_repo
   mkdir -p "$REPO/.claude/hooks/lib"

@@ -770,7 +770,7 @@ CASES
   check_no_pr_edge dash-heredoc
 }
 
-# The seam (GAIA_USAGE_HOOKS_DISABLE) keeps the real ledger untouched while the
+# The seam (GAIA_USAGE_HOOKS_DISABLE) keeps the edge unwritten while the
 # breadcrumb still lands; an unwritable breadcrumb cache must not take the edge
 # down with it.
 @test "an unwritable breadcrumb cache never drops the edge, and the test seam keeps the edge unwritten" {
