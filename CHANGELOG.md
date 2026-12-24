@@ -18,7 +18,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 - **A re-audit stays small when you edit rules, skills or `CLAUDE.md`:** once an audit has reviewed the whole pull request, a later `gaia audit run` reviews only the changes even when they touch protected instruction prose (rules, skills, commands and `CLAUDE.md` files), so a small wording fix no longer pays for a second full audit. Scripts, hooks, agent definitions, audit prompts, settings and enforcement paths still get the full audit (#4518).
 - **Labels on an enhancement issue:** an `enhancement` issue carries no `difficulty:` or `footprint:` label; only a tech-debt issue is graded that way (#4505).
-- **A bug fix in code that chooses between outcomes now gets a test of every combination:** the testing doctrine has Claude write down the outcome each combination must give before changing the code, so a fix that is right for the reported case and wrong for its neighbors fails its own test. The self-review before an audit also reads the machinery threat model from the merge base, as the audit does, so a branch that edits that page cannot make it drop a finding the audit then raises (#4376, #4313).
+- **A bug fix in code that chooses between outcomes now gets a test of every combination:** the testing doctrine has Claude write down the outcome each combination must give before changing the code, so a fix that is right for the reported case and wrong for its neighbors fails its own test. The self-review before an audit also reads the audit checklists and the machinery threat model from the merge base, as the audit does, so a branch that edits them cannot make it drop a finding the audit then raises (#4376, #4313).
 
 ### Fixed
 
