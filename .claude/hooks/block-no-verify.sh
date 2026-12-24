@@ -159,6 +159,10 @@ floor_message() {
 saw_commit=0
 saw_push=0
 while IFS= read -r segment; do
+  # Only a `git` segment is judged or remembered, and the command word below
+  # forks for each segment it reads.
+  [[ "$segment" == *git* ]] || continue
+
   # Command word = the first token past the prefixes lib/git-segments.sh strips.
   segment_command=$(gaia_segment_command_word "$segment")
   [[ "$segment_command" =~ ^git([[:space:]]|$) ]] || continue

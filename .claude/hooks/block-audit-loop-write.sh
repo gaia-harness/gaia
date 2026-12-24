@@ -256,7 +256,7 @@ if ! type runs_guarded_script >/dev/null 2>&1; then
 fi
 # The scan sources safe-read.sh itself. Without it no reading can split a
 # command, so refuse here, naming the missing library.
-if ! type gaia_safe_read_segments >/dev/null 2>&1; then
+if ! type gaia_safe_read_segments >/dev/null 2>&1 || ! type gaia_safe_strip_quotes >/dev/null 2>&1 || ! type gaia_safe_read_lines >/dev/null 2>&1; then
   printf 'BLOCKED: block-audit-loop-write.sh cannot load lib/safe-read.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi

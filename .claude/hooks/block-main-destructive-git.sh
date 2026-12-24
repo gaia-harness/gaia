@@ -313,6 +313,10 @@ while IFS= read -r segment; do
     continue
   fi
 
+  # Only a `git` segment is judged and only a `cd` or `git` one is remembered,
+  # and the command word below forks for each segment it reads.
+  [[ "$segment" == *git* || "$segment" == *cd* ]] || continue
+
   # Command word = the first token past the prefixes lib/git-segments.sh strips.
   segment_command=$(gaia_segment_command_word "$segment")
 

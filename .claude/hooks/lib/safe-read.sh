@@ -2,10 +2,8 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034 # the GAIA_SAFE_* results are read by the callers
 #
-# The in-shell splits for the write readings (audit-loop-write-scan.sh,
-# bash-write-target.sh and the guards that call them) and for the autonomy
-# library's protected-set match. They run
-# with no file, pipe or fork, which is faster than a here-string read loop.
+# In-shell splits and strips of text. They run with no file, pipe or fork,
+# which is faster than a here-string read loop.
 #
 #   gaia_safe_read_words <text>
 #       Fills GAIA_SAFE_WORDS with the words of the text's first line, split at
@@ -21,8 +19,20 @@
 #       is cut at newlines and at `$(` ; & | ( ) and backtick. A `$` is dropped
 #       only as part of `$(`. A segment can be empty, so a caller skips one with
 #       no words.
+#   gaia_safe_strip <text> <characters>
+#       Sets GAIA_SAFE_STRIPPED to the text with every one of the characters
+#       removed.
 #   gaia_safe_strip_quotes <word>
-#       Sets GAIA_SAFE_STRIPPED to the word with every `"` and `'` removed.
+#       gaia_safe_strip of `"` and `'`.
+#   gaia_safe_strip_quotes_and_backslashes <text>
+#       gaia_safe_strip of the bytes bash's quote removal drops: `"`, `'` and `\`.
+#   gaia_safe_strip_quote_bytes_or_refuse <text>
+#       gaia_safe_strip_quotes_and_backslashes for a blocking hook: when the
+#       split fails it exits 2, naming the calling hook. Inside $(...) that ends
+#       only the subshell, so such a caller adds `|| exit 2`.
+#   gaia_safe_splice_continuations <text>
+#       Sets GAIA_SAFE_STRIPPED to the text with every backslash-newline
+#       removed, as bash removes a line continuation.
 #   gaia_safe_read_lines <text>
 #       Fills GAIA_SAFE_LINES with the text's lines as a `while IFS= read -r`
 #       loop over a here-string of it reads them: empty lines kept, and always
@@ -64,7 +74,7 @@ gaia_safe_read_fields() {
   [ "$glob_was_off" -eq 1 ] || set +f
 }
 
-# Here and in gaia_safe_strip_quotes, not `${text//.../...}`: on bash 3.2 its
+# Here and in gaia_safe_strip, not `${text//.../...}`: on bash 3.2 its
 # time grows far faster than the text when the pattern matches often, seconds at
 # a few kilobytes. An IFS split's does not.
 gaia_safe_read_segments() {
@@ -88,13 +98,35 @@ gaia_safe_read_segments() {
   gaia_safe_read_fields "$joined" $';&|`)\n'
 }
 
+gaia_safe_strip() {
+  local LC_ALL=C
+  gaia_safe_read_fields "$1" "$2" || return 1
+  local IFS=''
+  GAIA_SAFE_STRIPPED="${GAIA_SAFE_FIELDS[*]-}"
+}
+
 gaia_safe_strip_quotes() {
   GAIA_SAFE_STRIPPED="$1"
   case "$1" in *[\"\']*) ;; *) return 0 ;; esac
+  gaia_safe_strip "$1" "\"'"
+}
+
+gaia_safe_strip_quotes_and_backslashes() {
+  gaia_safe_strip "$1" "\"'\\"
+}
+
+gaia_safe_strip_quote_bytes_or_refuse() {
+  gaia_safe_strip_quotes_and_backslashes "$1" && return 0
+  local hook_path="${BASH_SOURCE[1]}"
+  printf 'BLOCKED: %s cannot split this command, so it cannot be checked. Retry the call; if it is refused again, stop and report it.\n' "${hook_path##*/}" >&2
+  exit 2
+}
+
+# A two-character match, which an IFS split cannot make. In the C locale
+# bash 3.2 runs the substitution several times faster than in a UTF-8 one.
+gaia_safe_splice_continuations() {
   local LC_ALL=C
-  gaia_safe_read_fields "$1" "\"'" || return 1
-  local IFS=''
-  GAIA_SAFE_STRIPPED="${GAIA_SAFE_FIELDS[*]-}"
+  GAIA_SAFE_STRIPPED=${1//\\$'\n'/}
 }
 
 gaia_safe_read_lines() {

@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 
 # Tests for .claude/hooks/block-pattern-kill.sh: a kill chosen by name or
-# pattern is denied, a kill of a named PID passes. The hook always exits 0 and
-# carries a deny in its JSON, so every deny case doubles as a jq canary.
+# pattern is denied, a kill of a named PID passes. A deny exits 0 and is carried
+# in the JSON, so every deny case doubles as a jq canary; a library that does not
+# load exits 2.
 
 setup() {
   . "$BATS_TEST_DIRNAME/helpers/run-hook.sh"
@@ -92,4 +93,67 @@ run_table() {
 
 @test "block-pattern-kill.sh is executable" {
   [ -x "$HOOK_ABSOLUTE_PATH" ]
+}
+
+@test "block-pattern-kill.sh and block-rm-rf.sh refuse the call when safe-read.sh is missing or cut short" {
+  local hooks_copy="$BATS_TEST_TMPDIR/hooks" hook state shell
+  cp -R "$HOOKS_SOURCE_DIRECTORY" "$hooks_copy"
+  for state in cut-short missing; do
+    if [ "$state" = cut-short ]; then
+      # A conflict marker above this function leaves the earlier ones defined.
+      awk '/^gaia_safe_splice_continuations\(\)/ { print "<<<<<<< HEAD" } { print }' \
+        "$HOOKS_SOURCE_DIRECTORY/lib/safe-read.sh" >"$hooks_copy/lib/safe-read.sh"
+    else
+      rm "$hooks_copy/lib/safe-read.sh"
+    fi
+    printf '%s' '{"tool_name":"Bash","tool_input":{"command":"ls"}}' >"$BATS_TEST_TMPDIR/payload"
+    for hook in block-pattern-kill.sh block-rm-rf.sh; do
+      for shell in /bin/bash "$(command -v bash)"; do
+        echo "case: $state $hook $shell"
+        run "$shell" "$hooks_copy/$hook" <"$BATS_TEST_TMPDIR/payload"
+        [ "$status" -eq 2 ] || return 1
+        [[ "$output" == *'cannot load lib/safe-read.sh'* ]] || return 1
+      done
+    done
+  done
+}
+
+# The command-word reading forks sed for each segment it walks, so counting sed
+# runs shows which segments were walked, whatever the machine's load.
+@test "a segment that only holds skill is not walked" {
+  local shim_directory="$BATS_TEST_TMPDIR/shim" real_sed
+  real_sed=$(command -v sed)
+  mkdir -p "$shim_directory"
+  printf '#!/bin/sh\necho sed >>"%s/calls.log"\nexec "%s" "$@"\n' "$BATS_TEST_TMPDIR" "$real_sed" >"$shim_directory/sed"
+  chmod +x "$shim_directory/sed"
+
+  PATH="$shim_directory:$PATH" run_hook 'echo skill; ls .claude/skills | grep SKILL.md'
+  check_verdict 'skill only' allow || return 1
+  [ ! -e "$BATS_TEST_TMPDIR/calls.log" ] || return 1
+
+  PATH="$shim_directory:$PATH" run_hook 'echo skill; kill 123'
+  check_verdict 'skill beside a kill' allow || return 1
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/calls.log")" -eq 1 ]
+}
+
+# bash 3.2 in a UTF-8 locale is the slow case, so the guards run under /bin/bash
+# with that locale set. The limit is many times what either guard takes, and far
+# below what a pattern substitution over the command takes at this size.
+@test "a long quoted command is read in seconds under /bin/bash" {
+  [ -x /bin/bash ] && /bin/bash -c '[ "${BASH_VERSINFO[0]}" -eq 3 ]' || skip "no bash 3.2 at /bin/bash"
+  local prose='' word='' case_number=0 hook command started
+  while [ "${#prose}" -lt 6000 ]; do prose="${prose}say \"a\" é and more words here"$'\n'; done
+  while [ "${#word}" -lt 6000 ]; do word="$word{\"a\":\"b\"},"; done
+  for command in "git commit -m '$prose'" "kill 123 $word" "rm -rf dist $word"; do
+    case_number=$((case_number + 1))
+    jq -n --arg command "$command" --arg cwd "$HOOKS_SOURCE_DIRECTORY" \
+      '{tool_name: "Bash", cwd: $cwd, tool_input: {command: $command}}' >"$BATS_TEST_TMPDIR/payload"
+    for hook in block-pattern-kill.sh block-rm-rf.sh; do
+      started=$SECONDS
+      run env LC_ALL=en_US.UTF-8 /bin/bash "$HOOKS_SOURCE_DIRECTORY/$hook" <"$BATS_TEST_TMPDIR/payload"
+      echo "case: $case_number $hook seconds: $((SECONDS - started))"
+      [ "$status" -eq 0 ] || return 1
+      [ "$((SECONDS - started))" -lt 12 ] || return 1
+    done
+  done
 }
