@@ -30471,6 +30471,13 @@ var tierSteps = (context, {
   if (!isAffecting) return [...leadSteps, ...maintainerSteps];
   return [...leadSteps, ...maintainerSteps, ...fixTierSteps];
 };
+var parkOnRefusal = (step, { exitCode }) => {
+  if (exitCode === 75) {
+    throw unfinishedPark(
+      `final gate: ${step.name} was refused while another run or Storybook server was using this checkout's Storybook build`
+    );
+  }
+};
 var runSteps = async (context, {
   label,
   logFile,
@@ -30499,6 +30506,7 @@ ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
     );
     let verdict;
     try {
+      parkOnRefusal(step, result);
       verdict = step.judge?.(result) ?? {
         isFailing: result.exitCode !== 0,
         log: ""

@@ -267,7 +267,7 @@ export const runFix = async (
 /**
  * Runs the final tier; a failing step gets one repair (`maximumRepairs` in
  * all), each committed through a fix with its own fix tier. Still failing
- * parks.
+ * parks; a refused step (exit 75) parks with no repair.
  */
 export const repairFinalGate = async (
   context: FlowContext,
