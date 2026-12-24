@@ -133,6 +133,7 @@ branch="$(git branch --show-current 2>/dev/null || true)"
 # could have printed the URL instead. A heredoc the arming walk proves is data
 # is masked.
 _gh_create_seen=0 _gh_other_seen=0 _gh_create_silent=0 _gh_prefix_repository=""
+_gh_create_previews=0 _gh_create_masked=0 _gh_link_printer_seen=0
 
 # Drops what the shell reads ahead of a command's own first word: a group
 # opener, a reserved word, an assignment. An assignment holding a substitution
@@ -153,21 +154,64 @@ _gh_drop_command_prefix() {
   done
 }
 
-# 0 when the create in GAIA_FIRST_COMMAND_WORDS prints no URL to stdout: it
-# opens a browser, only previews, or its stdout goes to a file. A word holding
-# whitespace was quoted, so a body opening with a `> ` quote is no redirection.
-# Known limits, both beside another gh command that can print a pull request
-# URL: a later command that prints that file still loses the edge, and a create
-# in a substitution is never read.
-_gh_create_prints_nothing() {
-  # In a variable, because GNU regex reads an escaped `>` as a word end.
-  local word silent_word='^(--web|--dry-run|-[def]*w[def]*|1?>[^[:space:]]*)$'
+# 0 when a word of GAIA_FIRST_COMMAND_WORDS matches the pattern <$1>.
+_gh_any_word_matches() {
+  local word
   for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
     # A subshell leaves its closing parenthesis on the last word.
     word="${word%"${word##*[!)]}"}"
-    if [[ $word =~ $silent_word ]]; then return 0; fi
+    if [[ $word =~ $1 ]]; then return 0; fi
   done
   return 1
+}
+
+# 0 when the create's own words open a browser or only preview, so it has no URL
+# of its own at all. Never ask this of a later pipe segment: `grep -w` is not
+# gh's `--web`. Known limit: a create in a substitution is never read.
+_gh_create_opens_no_pull_request() {
+  _gh_any_word_matches '^(--web|--dry-run|-[def]*w[def]*)$'
+}
+
+# 0 when the words send stdout to a file. A word holding whitespace was quoted,
+# so a body opening with a `> ` quote is no redirection. Known limits, both
+# beside another gh command that can print a pull request URL: a later command
+# that prints that file still loses the edge, and a create in a substitution is
+# never read.
+_gh_redirects_stdout() {
+  # In a variable, because GNU regex reads an escaped `>` as a word end.
+  local redirection_word='^1?>[^[:space:]]*$'
+  _gh_any_word_matches "$redirection_word"
+}
+
+# Called for every statement of <text>, in order. A command after the create
+# that is joined by anything but `&&` can hide the create's failure from the
+# call's exit status; _gh_create_masked records one.
+_gh_note_chaining() {
+  # The walk's offsets count bytes.
+  local LC_ALL=C word
+  # An empty piece is the second half of `&&` or `||`.
+  [ "${#GAIA_FIRST_COMMAND_WORDS[@]}" -gt 0 ] || return 0
+  word="${GAIA_FIRST_COMMAND_WORDS[0]}"
+  word="${word#"${word%%[!(]*}"}"
+  case "${word%%)*}" in
+    '' | '}' | fi | done | 'esac') ;;
+    *) [ "$_gh_create_seen$_gh_unchained" != 11 ] || _gh_create_masked=1 ;;
+  esac
+  _gh_unchained=1
+  if [ "${1:$((GAIA_WALK_END - 1)):2}" = '&&' ] || gaia_cut_in_redirection "$1" "$GAIA_WALK_END"; then
+    _gh_unchained=0
+  fi
+}
+
+# 0 when the gh statement in GAIA_FIRST_COMMAND_WORDS, already past
+# gaia_gh_subcommand_index, can print a pull request URL alone on a line.
+_gh_statement_prints_link() {
+  local subcommand verb
+  subcommand="${GAIA_FIRST_COMMAND_WORDS[$GAIA_GH_SUBCOMMAND_INDEX]:-}"
+  verb="${GAIA_FIRST_COMMAND_WORDS[$((GAIA_GH_SUBCOMMAND_INDEX + 1))]:-}"
+  [ "${subcommand%%)*}" != api ] || return 0
+  [ "$subcommand ${verb%%)*}" != 'pr edit' ] || return 0
+  _gh_any_word_matches '^--json(=.*)?$'
 }
 
 # Sets _gh_continues to how the statement gaia_walk_next last read in <text>
@@ -208,30 +252,38 @@ _gh_passes_url_on() {
 }
 
 _gh_read_statements() {
-  local verb
-  _gh_continues=""
+  local verb piped=0
+  _gh_continues="" _gh_unchained=0
   gaia_walk_start "$1"
   while gaia_walk_next; do
+    _gh_note_chaining "$1"
     # The rest of the create's own pipeline: what becomes of its URL.
     if [ -n "$_gh_continues" ]; then
       # A comment after the pipe reads as a piece with no words.
       [ "${#GAIA_FIRST_COMMAND_WORDS[@]}" -gt 0 ] || continue
-      if _gh_create_prints_nothing || { [ "$_gh_continues" = '|' ] && ! _gh_passes_url_on; }; then _gh_create_silent=1; fi
+      [ "$_gh_continues" != '|' ] || piped=1
+      # Before any pipe, the piece is still the create's own words, past a `&`.
+      if [ "$piped" = 0 ] && _gh_create_opens_no_pull_request; then _gh_create_previews=1; fi
+      if _gh_redirects_stdout || { [ "$_gh_continues" = '|' ] && ! _gh_passes_url_on; }; then _gh_create_silent=1; fi
       _gh_read_continuation "$1"
       continue
     fi
     _gh_drop_command_prefix
     [ "${#GAIA_FIRST_COMMAND_WORDS[@]}" -ge 1 ] && [ "${GAIA_FIRST_COMMAND_WORDS[0]}" = gh ] || continue
-    if gaia_gh_subcommand_index && [ "${GAIA_FIRST_COMMAND_WORDS[$GAIA_GH_SUBCOMMAND_INDEX]:-}" = pr ]; then
-      # `(gh pr create)` leaves the closing parenthesis on the verb.
-      verb="${GAIA_FIRST_COMMAND_WORDS[$((GAIA_GH_SUBCOMMAND_INDEX + 1))]:-}"
-      if [ "${verb%%)*}" = create ]; then
-        _gh_create_seen=1
-        [ "$GAIA_GH_PREFIX_REPOSITORY_GIVEN" = 0 ] || _gh_prefix_repository="$GAIA_GH_PREFIX_REPOSITORY"
-        if _gh_create_prints_nothing; then _gh_create_silent=1; fi
-        _gh_read_continuation "$1"
-        continue
+    if gaia_gh_subcommand_index; then
+      if [ "${GAIA_FIRST_COMMAND_WORDS[$GAIA_GH_SUBCOMMAND_INDEX]:-}" = pr ]; then
+        # `(gh pr create)` leaves the closing parenthesis on the verb.
+        verb="${GAIA_FIRST_COMMAND_WORDS[$((GAIA_GH_SUBCOMMAND_INDEX + 1))]:-}"
+        if [ "${verb%%)*}" = create ]; then
+          _gh_create_seen=1 piped=0
+          [ "$GAIA_GH_PREFIX_REPOSITORY_GIVEN" = 0 ] || _gh_prefix_repository="$GAIA_GH_PREFIX_REPOSITORY"
+          if _gh_create_opens_no_pull_request; then _gh_create_previews=1; fi
+          if _gh_redirects_stdout; then _gh_create_silent=1; fi
+          _gh_read_continuation "$1"
+          continue
+        fi
       fi
+      if _gh_statement_prints_link; then _gh_link_printer_seen=1; fi
     fi
     _gh_other_seen=1
   done
@@ -260,8 +312,8 @@ fi
 # Accepted limits: when the output holds exactly one pull request link, and it is
 # another's, two commands record that pull request here. One is a commit message
 # naming `gh pr create` beside a gh call that prints no pull request link, such as
-# `gh auth status`. The other is a `--dry-run` whose heading line is filtered off
-# and whose body holds the link.
+# `gh auth status`. The other is a `--dry-run` in a substitution whose heading
+# line is filtered off and whose body holds the link.
 _gh_command_word='(^|[^[:alnum:]_-])gh[[:space:]]+(-|(pr|issue|api|search|status|project|release|repo|run)([[:space:]]|$))'
 _gh_alone=1
 if [[ $command_view =~ $_gh_command_word ]] &&
@@ -308,6 +360,11 @@ fi
 # A URL alone on its line, beside a create that did not print its own that way,
 # is another gh command's.
 if [ "$_gh_create_silent" = 1 ] && [ "$_gh_alone" = 0 ]; then _gh_url_unsure=1; fi
+# A create that opened a browser or previewed left no URL, whatever ran beside it.
+if [ "$_gh_create_previews" = 1 ]; then _gh_url_unsure=1; fi
+# A create whose failure the call's exit status hides may have printed nothing,
+# leaving the other command's link as the lone one.
+if [ "$_gh_create_masked$_gh_link_printer_seen" = 11 ]; then _gh_url_unsure=1; fi
 # gh heads every `--dry-run` preview with this line, and the body under it can
 # name any pull request.
 case "$stdout_text" in *'Would have created a Pull Request with:'*) _gh_url_unsure=1 ;; esac

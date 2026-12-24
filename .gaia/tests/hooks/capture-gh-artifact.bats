@@ -473,7 +473,8 @@ start_edge_case() {
     'gh pr create --fill | grep --line-number github' \
     'gh pr create --fill &>/dev/null'; do
     rm -f "$(edge_file)"
-    run_hook "$create_command; gh pr view 5 --json url -q .url" "Created: $pull/9"$'\n'"$pull/5"
+    # `gh issue view` leaves only the pipe's own reading to drop the link.
+    run_hook "$create_command; gh issue view 5" "Created: $pull/9"$'\n'"$pull/5"
     check_no_pr_edge "$create_command"
   done
 
@@ -532,6 +533,40 @@ CASES
   rm -f "$(edge_file)"
   run_hook 'gh pr list && (gh pr create --fill | cat)' "$pull/9"
   check_edge grouped-pipe pr:9
+
+  # `grep -w` in the create's pipeline is not gh's `--web`.
+  rm -f "$(edge_file)"
+  run_hook 'gh pr list && gh pr create --fill | grep -w https' "$pull/9"
+  check_edge grep-word-beside-list pr:9
+
+  # A browser or preview create has no URL of its own, so a lone link is
+  # another command's even with no other gh command in the call.
+  for create_command in 'gh pr create --fill --web && git log -1' \
+    'gh pr create --fill --dry-run && git log -1' 'gh pr create --fill 2>&1 -w && git log -1'; do
+    rm -f "$(edge_file)"
+    reset_cache
+    run_hook "$create_command" "See $pull/5"
+    check_no_pr_edge "$create_command"
+    check_breadcrumb_for "$create_command" feat/bare-url
+  done
+
+  # The create may have failed behind a masked exit status, leaving only the
+  # other command's link.
+  for create_command in 'gh pr edit 5 --add-label x; gh pr create --draft --fill | tail -1' \
+    'gh pr edit 5 --add-label x && gh pr create --draft --fill || true' \
+    'gh pr create --draft --fill; gh pr view 5 --json url -q .url' \
+    'gh api repos/o/r/pulls/5 -q .html_url; gh pr create --draft --fill 2>&1 | cat'; do
+    rm -f "$(edge_file)"
+    reset_cache
+    run_hook "$create_command" "$pull/5"
+    check_no_pr_edge "$create_command"
+    check_breadcrumb_for "$create_command" feat/bare-url
+  done
+
+  # An `&&` chain fails with the create, so the lone link is the create's.
+  rm -f "$(edge_file)"
+  run_hook 'gh pr edit 5 --add-label x && gh pr create --draft --fill 2>&1 && echo done' "$pull/9"
+  check_edge chained pr:9
 
   # The link may come from a substitution in an unquoted heredoc body, from a body
   # a shell is handed, or from a command that only mentions a create.
@@ -612,9 +647,17 @@ CASES
 
 @test "without the repository matcher the breadcrumb is still written and no edge is" {
   stage_hook_repo
-  rm -f "$REPO/.gaia/scripts/gh-repository-lib.sh"
+  cp "$REPO_ROOT"/.gaia/scripts/*.sh "$REPO/.gaia/scripts/"
   cd "$REPO"
   unset GAIA_USAGE_HOOKS_DISABLE
+
+  # Control: the staged repository records an edge while the matcher is there.
+  git checkout -b feat/matcher --quiet
+  run_staged_hook "gh pr create --fill" "https://github.com/gaia-react/gaia/pull/6"
+  check_silent matcher-present
+  check_edge matcher-present pr:6
+
+  rm -f "$REPO/.gaia/scripts/gh-repository-lib.sh" "$(edge_file)"
   git checkout -b feat/no-matcher --quiet
   run_staged_hook "gh pr create --fill" "https://github.com/gaia-react/gaia/pull/7"
   check_silent matcher-absent
