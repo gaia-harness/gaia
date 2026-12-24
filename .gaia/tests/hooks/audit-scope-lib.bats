@@ -325,15 +325,18 @@ PATHS
 }
 
 @test "derived wiki scope: a classifier copied without its wiki sibling refuses to init, naming it" {
-  local fixture="$BATS_TEST_TMPDIR/lone" scratch="$BATS_TEST_TMPDIR/lone-library" sibling
+  local fixture="$BATS_TEST_TMPDIR/lone" scratch="$BATS_TEST_TMPDIR/lone-library" name sibling
   mkdir -p "$fixture" "$scratch"
   write_wiki_fixture "$fixture"
-  cp "$SCOPE_LIBRARY" "$scratch/"
-  for sibling in absent unsourceable; do
-    [ "$sibling" = absent ] || printf 'return 1\n' > "$scratch/audit-scope-wiki.sh"
-    run bash -c '. "$1/audit-scope.sh"; audit_scope_init "$2"' _ "$scratch" "$fixture"
-    [ "$status" -eq 1 ] || { echo "$sibling: $status $output"; return 1; }
-    grep -qF 'audit-scope-wiki.sh' <<<"$output" || { echo "$sibling: $output"; return 1; }
+  # The owners sibling is required the same way, so each is left out in turn.
+  for name in audit-scope-wiki.sh audit-scope-owners.sh; do
+    for sibling in absent unsourceable; do
+      cp "$SCOPE_LIBRARY" "${SCOPE_LIBRARY%/*}/audit-scope-wiki.sh" "${SCOPE_LIBRARY%/*}/audit-scope-owners.sh" "$scratch/"
+      if [ "$sibling" = absent ]; then rm "$scratch/$name"; else printf 'return 1\n' > "$scratch/$name"; fi
+      run bash -c '. "$1/audit-scope.sh"; audit_scope_init "$2"' _ "$scratch" "$fixture"
+      [ "$status" -eq 1 ] || { echo "$name $sibling: $status $output"; return 1; }
+      grep -qF "$name" <<<"$output" || { echo "$name $sibling: $output"; return 1; }
+    done
   done
 }
 
@@ -527,6 +530,7 @@ golden_setup() {
   chmod +x "$GREPO/.gaia/scripts/resolve-audit-members.sh"
   cp "$SCOPE_LIBRARY" "$GREPO/.claude/hooks/lib/audit-scope.sh"
   cp "$REPO_ROOT/.claude/hooks/lib/audit-scope-wiki.sh" "$GREPO/.claude/hooks/lib/audit-scope-wiki.sh"
+  cp "$REPO_ROOT/.claude/hooks/lib/audit-scope-owners.sh" "$GREPO/.claude/hooks/lib/audit-scope-owners.sh"
   cp "$MACHINERY_LIBRARY" "$GREPO/.claude/hooks/lib/audit-machinery.sh"
   cp "$REPO_ROOT/.claude/hooks/lib/audit-base-provenance.sh" "$GREPO/.claude/hooks/lib/audit-base-provenance.sh"
 

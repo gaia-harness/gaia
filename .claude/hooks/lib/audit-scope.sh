@@ -82,6 +82,15 @@ if [ ! -f "$_audit_scope_wiki_library" ] || ! . "$_audit_scope_wiki_library" 2>/
   _audit_scope_wiki_records() { printf 'audit-scope: cannot load audit-scope-wiki.sh beside audit-scope.sh; restore it from the copy GAIA ships\n' >&2; return 1; }
 fi
 unset _audit_scope_wiki_library
+case "${BASH_SOURCE[0]}" in
+  */*) _audit_scope_owners_library="${BASH_SOURCE[0]%/*}/audit-scope-owners.sh" ;;
+  *) _audit_scope_owners_library="audit-scope-owners.sh" ;;
+esac
+# shellcheck source=/dev/null
+if [ ! -f "$_audit_scope_owners_library" ] || ! . "$_audit_scope_owners_library" 2>/dev/null; then
+  _audit_scope_owner_records() { printf 'audit-scope: cannot load audit-scope-owners.sh beside audit-scope.sh; restore it from the copy GAIA ships\n' >&2; return 1; }
+fi
+unset _audit_scope_owners_library
 
 # The glob compiler every matcher here shares, so a class glob, a
 # lightHardFull glob and a floor glob can never disagree on the dialect.
@@ -138,41 +147,6 @@ _AUDIT_SCOPE_CLASSES_JQ='
     (($root.releaseSkip // []) as $skip | ($root.audited // [])[] | select(. as $glob | $skip | index([$glob])) | ["skip", .])
   | @tsv
 '
-
-# _audit_scope_owner_records <protected-file> <enforcement-file>
-#
-# Prints an `audited` and a `skip` record for each protected `root` and
-# `maintainerRoot` glob and each ENFORCEMENT_PATHS entry. An absent file adds
-# nothing. Returns 1 when a present file does not parse: a protected set whose
-# `root`, or `maintainerRoot` when present, is not an array of non-empty strings, or an ENFORCEMENT_PATHS array that is missing, unclosed, empty, or
-# holds a line that is not a comment or one single-quoted path.
-# shellcheck disable=SC2016 # jq variables, not shell expansions
-_audit_scope_owner_records() {
-  if [ -f "$1" ]; then
-    jq -r 'def globs: type == "array" and all(.[]; type == "string" and length > 0);
-      if (.root | globs) and ((.maintainerRoot // []) | globs) then . else error("root") end
-      | .root[], (.maintainerRoot // [])[] | (["audited", .], ["skip", .]) | @tsv' "$1" 2>/dev/null || return 1
-  fi
-  if [ -f "$2" ]; then
-    awk '
-      BEGIN { quote = sprintf("%c", 39) }
-      /^ENFORCEMENT_PATHS=\(/ { inside = 1; next }
-      inside && /^\)/ { closed = 1; exit }
-      inside {
-        line = $0
-        sub(/^[ \t]+/, "", line)
-        if (line == "" || substr(line, 1, 1) == "#") next
-        rest = substr(line, 2)
-        end = index(rest, quote)
-        if (substr(line, 1, 1) != quote || end < 2) { bad = 1; exit }
-        print "audited\t" substr(rest, 1, end - 1)
-        print "skip\t" substr(rest, 1, end - 1)
-        count++
-      }
-      END { if (bad || !closed || count == 0) exit 1 }
-    ' "$2" || return 1
-  fi
-}
 
 # audit_scope_read_classes <classes-file> [name for messages]
 #

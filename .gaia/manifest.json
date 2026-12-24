@@ -57,6 +57,7 @@
     ".claude/hooks/lib/audit-quick-classify-lib.sh": "owned",
     ".claude/hooks/lib/audit-quick-classify-lines-lib.sh": "owned",
     ".claude/hooks/lib/audit-quick-classify-paths-lib.sh": "owned",
+    ".claude/hooks/lib/audit-scope-owners.sh": "owned",
     ".claude/hooks/lib/audit-scope-release.sh": "owned",
     ".claude/hooks/lib/audit-scope-wiki.sh": "owned",
     ".claude/hooks/lib/audit-scope.sh": "owned",
@@ -862,7 +863,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-24T16:09:36.266Z",
+  "generated": "2026-12-24T16:40:13.304Z",
   "regions": [],
   "version": "2.4.1"
 }
