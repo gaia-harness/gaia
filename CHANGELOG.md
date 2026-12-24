@@ -14,6 +14,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Added
+
+- **`/gaia-truth` can check one branch before its first audit (maintainer repo only):** `gaia-maintainer truth check` finds statements a branch made false, and the removed paths and flags GAIA's text still names. It reports and blocks nothing (#4520).
+
 ### Changed
 
 - **A re-audit stays small when you edit rules, skills or `CLAUDE.md`:** once an audit has reviewed the whole pull request, a later `gaia audit run` reviews only the changes even when they touch protected instruction prose (rules, skills, commands and `CLAUDE.md` files), so a small wording fix no longer pays for a second full audit. Scripts, hooks, agent definitions, audit prompts, settings and enforcement paths still get the full audit (#4518).
@@ -22,12 +26,14 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
+- **Five safety checks no longer stall on long commands on a stock Mac:** on a command of a few kilobytes full of quotes or punctuation, the process-kill, `rm -rf` and guarded-script checks could take 10 seconds or more, and the main-branch and hook-bypass checks several seconds. All five are now far faster on such commands (#4545).
 - **A new worktree gets route types without a `react-router.config` file:** React Router treats that file as optional, but a project that deleted it got no types in a new worktree, so lint reported errors on code the branch never touched. Types are now also generated for a package whose Vite config uses GAIA's dev ports plugin (#4511).
 - **GAIA's own check on narrowed audits can score every narrowed review (maintainer repo only):** the maintainer replay that shows whether a smaller re-audit would miss a known real finding can now also score the pull request review and the second review of an audit that escalated. No recorded finding comes from either review yet, so neither is covered until some are added (#4518).
 - **The audit no longer parks on a fix its own finding asked for in words:** when a finding asks to correct "the fixer prompt" without giving the path, that file now counts as part of the fix, as long as exactly one existing file fits the words. Before, the run stopped and waited for a person (#4509).
 - **An audit fix to a TypeScript file no longer fails GAIA's file line limit in CI (maintainer repo only):** `gaia audit run` now measures the growth of a harness TypeScript file from the pull request's base, as CI does, and when a fix takes one over the limit it splits the file in the same run, dropping the fix only when the file cannot be split safely (one the release exclude list names on its own line never is) or the split does not pass the audit's checks. Other files are measured as before, so a fix to one can still fail the limit in CI. The limit itself now fails a new harness file over 400 lines, which only warned before, and covers test files: a new one over the limit fails, and an existing one is judged only on what the change adds (#4510).
 - **`/update-deps` says when the override audit did not run:** its final report now carries the audit's "Not run" note and reason, so a report no longer reads as if your overrides were checked (#4505).
 - **Doctrine-only pull requests run their bats suites:** in GAIA's own repository, a pull request that changes only doctrine files now runs the bats suites that name those files before merge (#4505).
+- **A truth sweep is no longer stopped for up to a week by a limit your account does not have (maintainer repo only):** after an account switch, it drops the old account's weekly usage window once a new five-hour window is read without one (#4520).
 - **The `gh` guards and the pull request cost record read more commands correctly:** the draft, title and machine-local-reference guards no longer skip a `gh` command that follows accented or other multibyte text, and a new pull request is linked to its branch by its own URL, never by one another command printed. The merge gate now denies a pull request that breaks or removes `.gaia/audit/path-classes.json`, naming the problem, and a commit or push denied over an unreadable `git -C "$VAR"` says to spell the directory out. The build cost in a pull request says "Not yet recorded" when a zero total may be incomplete (#4285, #4299, #4159).
 
 ## [2.4.1] - 2026-12-23

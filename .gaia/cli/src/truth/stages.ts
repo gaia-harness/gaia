@@ -25,8 +25,8 @@ import type {Tree} from './tree.js';
 import {addWorktree, currentMain} from './worktrees.js';
 
 /**
- * The tree falses are confirmed in: main as it was when confirming started,
- * since that is the text the fixes edit.
+ * The tree falses are confirmed in, the text the fixes edit: the commit the run
+ * record names, or else main as it is when confirming starts.
  */
 const openConfirmTree = (
   {effects, mainRoot, runFolder}: SweepContext,
@@ -101,7 +101,7 @@ export const runSweep = async (
       limitUsd: record.findingUsd,
       plans: [
         () => judgeBatches(context, tree, 'prose'),
-        () => wordingBatches(context, tree),
+        ...(record.isClaimsOnly ? [] : [() => wordingBatches(context, tree)]),
         () => judgeBatches(context, tree, 'code'),
       ],
       tree,
@@ -124,7 +124,9 @@ export const runSweep = async (
       () => rejudgeBatches(context, tree, {isRepeat: false, text: 'code'}),
       () => rejudgeBatches(context, tree, {isRepeat: true, text: 'code'}),
       () => confirmBatches(context, tree, {current, text: 'code'}),
-      () => wordingCheckBatches(context, tree, current),
+      ...(record.isClaimsOnly ?
+        []
+      : [() => wordingCheckBatches(context, tree, current)]),
     ],
     tree,
   });

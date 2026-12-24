@@ -722,7 +722,7 @@ golden_run_hook() {
   cp "$REPO_ROOT/.claude/hooks/lib/verb-arming-view.sh" "$SANDBOX/.claude/hooks/lib/verb-arming-view.sh"
   cp "$REPO_ROOT/.claude/hooks/lib/verb-arming-live-helpers.sh" "$SANDBOX/.claude/hooks/lib/verb-arming-live-helpers.sh"
   cp "$REPO_ROOT/.claude/hooks/lib/verb-arming-live-view.sh" "$SANDBOX/.claude/hooks/lib/verb-arming-live-view.sh"
-  cp "$REPO_ROOT"/.claude/hooks/lib/repo-scope*.sh "$SANDBOX/.claude/hooks/lib/"
+  cp "$REPO_ROOT"/.claude/hooks/lib/repo-scope*.sh "$REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$SANDBOX/.claude/hooks/lib/"
   # The unattended-merge sibling denies without the autonomy library, ahead of
   # the classifier, so the sandbox carries it.
   mkdir -p "$SANDBOX/.gaia/scripts"

@@ -239,7 +239,18 @@ in_directory() {
 @test "git -C <sibling> with the main-root resolver unavailable: home (enforce, fail closed)" {
   local stage="$BATS_TEST_TMPDIR/stage"
   mkdir -p "$stage/.claude/hooks/lib"
+  cp "${LIBRARY_FILE%/*}"/repo-scope*.sh "${LIBRARY_FILE%/*}/safe-read.sh" "$stage/.claude/hooks/lib/"
+  run bash -c 'cd "$1" && . "$2" && command_targets_foreign_repo "$3"' _ \
+    "$HOME_REPO" "$stage/.claude/hooks/lib/repo-scope.sh" \
+    "git -C $SIBLING_REPO push origin main"
+  [ "$status" -ne 0 ]
+}
+
+@test "git -C <sibling> with safe-read.sh unavailable: home (enforce, fail closed)" {
+  local stage="$BATS_TEST_TMPDIR/stage-no-safe-read"
+  mkdir -p "$stage/.claude/hooks/lib" "$stage/.gaia/scripts"
   cp "${LIBRARY_FILE%/*}"/repo-scope*.sh "$stage/.claude/hooks/lib/"
+  cp "${LIBRARY_FILE%/*}/../../../.gaia/scripts/main-root-lib.sh" "$stage/.gaia/scripts/"
   run bash -c 'cd "$1" && . "$2" && command_targets_foreign_repo "$3"' _ \
     "$HOME_REPO" "$stage/.claude/hooks/lib/repo-scope.sh" \
     "git -C $SIBLING_REPO push origin main"
