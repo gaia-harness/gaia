@@ -31,8 +31,9 @@ run_registered() {
 refused_with_the_way_out() { # <script> <case>
   [ "$STATUS" -eq 2 ] || { echo "FAIL $1, $2: exit $STATUS: $OUT"; return 1; }
   grep -qF "the hook script $1 is missing" <<<"$OUT" || { echo "FAIL $1, $2: script not named: $OUT"; return 1; }
-  grep -qF 'Call EnterWorktree' <<<"$OUT" || { echo "FAIL $1, $2: no way out: $OUT"; return 1; }
+  grep -qF 'call EnterWorktree' <<<"$OUT" || { echo "FAIL $1, $2: no way out: $OUT"; return 1; }
   grep -qF '! git pull --ff-only' <<<"$OUT" || { echo "FAIL $1, $2: no way out without a worktree: $OUT"; return 1; }
+  grep -qF 'its branch is not merged' <<<"$OUT" || { echo "FAIL $1, $2: sent back into a merged worktree: $OUT"; return 1; }
 }
 
 @test "a blocking hook whose script is missing refuses the call and gives the way out" {
@@ -48,12 +49,16 @@ refused_with_the_way_out() { # <script> <case>
   done
 }
 
-@test "with the sweep's script missing, EnterWorktree alone goes through, by the payload's own tool_name" {
+@test "with the sweep's script missing, only EnterWorktree and the ToolSearch that loads it go through, by the payload's own tool_name" {
   local file command payload
   for file in "${SETTINGS_FILES[@]}"; do
     command=$(blocking_commands "$file" | grep -F autonomy-sweep.sh)
-    run_registered "$command" '{"tool_name":"EnterWorktree","tool_input":{"path":"/x"}}'
-    [ "$STATUS" -eq 0 ] || { echo "FAIL: EnterWorktree exited $STATUS: $OUT"; return 1; }
+    for payload in \
+      '{"tool_name":"EnterWorktree","tool_input":{"path":"/x"}}' \
+      '{"tool_name":"ToolSearch","tool_input":{"query":"select:EnterWorktree"}}'; do
+      run_registered "$command" "$payload"
+      [ "$STATUS" -eq 0 ] || { echo "FAIL: payload [$payload] exited $STATUS: $OUT"; return 1; }
+    done
     for payload in \
       '{"tool_name":"mcp__x__y","tool_input":{"tool_name":"EnterWorktree"}}' \
       '{"tool_name":"EnterWorktree"' \
@@ -70,13 +75,24 @@ refused_with_the_way_out() { # <script> <case>
   for file in "${SETTINGS_FILES[@]}"; do
     while IFS= read -r command; do
       script="$(script_of "$command")"
-      for code in 0 1 2 126; do
+      for code in 0 1 2 126 127; do
         printf '#!/bin/sh\ncat\nexit %s\n' "$code" >"$CHECKOUT/.claude/hooks/$script"
         chmod +x "$CHECKOUT/.claude/hooks/$script"
         run_registered "$command" 'the payload'
         [ "$STATUS" -eq "$code" ] && [ "$OUT" = 'the payload' ] || { echo "FAIL $script: exit $STATUS for $code: $OUT"; return 1; }
       done
       rm "$CHECKOUT/.claude/hooks/$script"
+    done < <(blocking_commands "$file")
+  done
+}
+
+@test "a refusal reads the whole payload, so a large one does not break the pipe" {
+  local file command big="$BATS_TEST_TMPDIR/big" writer
+  { printf '{"tool_name":"Write" broken '; head -c 3000000 /dev/zero | tr '\0' a; } >"$big"
+  for file in "${SETTINGS_FILES[@]}"; do
+    while IFS= read -r command; do
+      writer=$(cd "$CHECKOUT" && { cat "$big" 2>/dev/null; echo "$?" >"$BATS_TEST_TMPDIR/writer"; } | sh -c "$command" 2>/dev/null; cat "$BATS_TEST_TMPDIR/writer")
+      [ "$writer" = 0 ] || { echo "FAIL $(script_of "$command"): the writer exited $writer"; return 1; }
     done < <(blocking_commands "$file")
   done
 }
