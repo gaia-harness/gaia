@@ -1,19 +1,17 @@
+import {spawn} from 'node:child_process';
+import type {ChildProcess} from 'node:child_process';
+import {once} from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {setImmediate} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {requireDevPorts} from '../dev-ports';
 import {findRunInProgressMessage} from '../dev-ports-reuse';
-import {acquireStorybookLock, LOCK_HOLDER_VARIABLE} from './storybook-lock';
-import {
-  findRefusal,
-  readLaunchers,
-  runSteps,
-  startSupervisedStep,
-  storybookSteps,
-} from './storybook-steps';
 
-// Runs `pnpm build-storybook`, `pnpm pw` and `pnpm pw-ui` under the checkout's
-// Storybook lock: `tsx storybook-run.ts <build|test> [arguments]`.
+// Runs `pnpm build-storybook`, `pnpm pw` and `pnpm pw-ui`, one at a time per
+// checkout: `tsx storybook-run.ts <build|test> [arguments]`. A build deletes
+// `storybook-static` first, which fails a run already serving it.
 
 const [mode, ...extraArguments] = process.argv.slice(2);
 
@@ -22,8 +20,48 @@ if (mode !== 'build' && mode !== 'test') {
 }
 
 const packageDirectory = fileURLToPath(new URL('..', import.meta.url));
+const lockFile = path.join(
+  packageDirectory,
+  'node_modules/.cache/gaia-storybook.lock'
+);
+const holderFile = `${lockFile}.pid`;
 // The audit's final gate reads this as "refused, no test ran", not a failure.
 const REFUSED_EXIT_CODE = 75;
+const SQLITE_BUSY = 5;
+
+/**
+ * Takes the checkout's lock, or returns undefined when another run holds it.
+ * SQLite takes it as an operating system file lock, which ends with the process
+ * however that dies, so a killed run's lock never needs clearing.
+ */
+const acquireLock = (): DatabaseSync | undefined => {
+  fs.mkdirSync(path.dirname(lockFile), {recursive: true});
+  const lock = new DatabaseSync(lockFile, {timeout: 0});
+
+  try {
+    lock.exec('BEGIN EXCLUSIVE');
+  } catch (error) {
+    if ((error as {errcode?: number}).errcode === SQLITE_BUSY) return undefined;
+
+    throw error;
+  }
+
+  fs.writeFileSync(holderFile, String(process.pid));
+
+  return lock;
+};
+
+const describeHeldLock = (): string => {
+  let holder = '';
+
+  try {
+    holder = ` (PID ${fs.readFileSync(holderFile, 'utf8')})`;
+  } catch {
+    // The holder took the lock a moment ago and has not written its PID yet.
+  }
+
+  return `GAIA: a \`pnpm pw\`, \`pnpm pw-ui\` or \`pnpm build-storybook\` run is in progress in this tree${holder}, and a new build would delete the files it builds or serves. Wait for that run to end, then run this again.`;
+};
 
 /**
  * A run started without these scripts holds no lock, but its server shows. With
@@ -45,43 +83,80 @@ const findServingRun = async (): Promise<string | undefined> => {
   });
 };
 
-const lockDirectory = fileURLToPath(
-  new URL('../node_modules/.cache/gaia-storybook-lock', import.meta.url)
-);
-// The variable counts only while its holder's file is in this checkout's lock.
-const inheritedHolder = process.env[LOCK_HOLDER_VARIABLE];
-const isInherited =
-  inheritedHolder !== undefined &&
-  fs.existsSync(path.join(lockDirectory, inheritedHolder));
-const holder = isInherited ? inheritedHolder : String(process.pid);
-
-// A killed `pnpm` above this process ends the run; one already dead starts none.
-const launchers = readLaunchers();
-
-if (launchers === undefined) {
-  throw new Error('The pnpm that started this run is gone, so it stops.');
-}
-
-const lock =
-  isInherited ? undefined : await acquireStorybookLock(lockDirectory);
-
-try {
-  const refusal = await findRefusal({findServingRun, lock, mode});
-
-  if (refusal === undefined) {
-    process.exitCode = await runSteps({
-      launchers,
-      startStep: (step) =>
-        startSupervisedStep(['pnpm', ...step], {
-          cwd: packageDirectory,
-          env: {...process.env, [LOCK_HOLDER_VARIABLE]: holder},
-        }),
-      steps: storybookSteps(mode, extraArguments),
-    });
-  } else {
-    process.stderr.write(`${refusal}\n`);
-    process.exitCode = REFUSED_EXIT_CODE;
+const planSteps = async (): Promise<string[][]> => {
+  if (mode === 'build') {
+    return [['storybook', 'build', '--test', ...extraArguments]];
   }
-} finally {
-  if (lock?.kind === 'acquired') lock.release();
+
+  // Loaded only here: it loads TypeScript, which would slow every build and
+  // refusal.
+  const {needsStorybookBuild} = await import('./storybook-selection');
+  const testStep = ['playwright', 'test', ...extraArguments];
+
+  if (needsStorybookBuild(packageDirectory, extraArguments)) {
+    return [['storybook', 'build', '--test'], testStep];
+  }
+
+  // Without the old build, a Storybook test this missed fails instead of passing
+  // on old code.
+  fs.rmSync(path.join(packageDirectory, 'storybook-static'), {
+    force: true,
+    recursive: true,
+  });
+
+  return [testStep];
+};
+
+let child: ChildProcess | undefined;
+let isInterrupted = false;
+
+// The run outlives a signaled step, so the lock holds while that step cleans up.
+// Playwright stops its servers only on a SIGINT, and a second one makes it quit
+// without that. Ctrl-C reaches it by itself, so only the other signals, which it
+// would not clean up after, are turned into one.
+process.on('SIGINT', () => {
+  isInterrupted = true;
+});
+
+const stopStep = () => {
+  isInterrupted = true;
+  child?.kill('SIGINT');
+};
+process.on('SIGHUP', stopStep);
+process.on('SIGTERM', stopStep);
+
+const runSteps = async (): Promise<number> => {
+  const steps = await planSteps();
+  // Planning can block for seconds, and a signal sent meanwhile is only seen
+  // after a turn of the event loop.
+  await setImmediate();
+
+  for (const [command, ...commandArguments] of steps) {
+    if (isInterrupted) return 1;
+
+    // Not through `pnpm`, which passes no signal on.
+    child = spawn(
+      path.join(packageDirectory, 'node_modules/.bin', command),
+      commandArguments,
+      {cwd: packageDirectory, stdio: 'inherit'}
+    );
+    const [code] = (await once(child, 'exit')) as [null | number];
+    if (code !== 0) return code ?? 1;
+  }
+
+  // A step that exits 0 after a signal still fails the run.
+  return isInterrupted ? 1 : 0;
+};
+
+const lock = acquireLock();
+const refusal =
+  lock === undefined ? describeHeldLock() : await findServingRun();
+
+if (refusal === undefined) {
+  process.exitCode = await runSteps();
+} else {
+  process.stderr.write(`${refusal}\n`);
+  process.exitCode = REFUSED_EXIT_CODE;
 }
+
+lock?.close();

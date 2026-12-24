@@ -5,13 +5,14 @@ import {once} from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import type {AddressInfo} from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
-import {setTimeout as delay} from 'node:timers/promises';
 import {loadStory} from '../.playwright/storybook';
+import {needsStorybookBuild} from '../.playwright/storybook-selection';
 import {findFreePort} from '../.playwright/worker-server';
+import {PORT_FILE_NAME} from '../dev-ports';
 import {
   findRunInProgressMessage,
-  STORYBOOK_READY_PATH,
   STORYBOOK_SERVER_MARKER,
 } from '../dev-ports-reuse';
 
@@ -29,24 +30,17 @@ const readScripts = (): Record<string, string> =>
     ) as {scripts: Record<string, string>}
   ).scripts;
 
-const startStorybookServer = (port: number, ...runnerArguments: string[]) => {
+const packageDirectory = path.resolve(import.meta.dirname, '..');
+
+const startStorybookServer = (port: number) => {
   const server = spawn(
     process.execPath,
-    [
-      '--import',
-      'tsx',
-      '.playwright/storybook-server.ts',
-      String(port),
-      ...runnerArguments,
-    ],
-    {cwd: path.resolve(import.meta.dirname, '..'), stdio: 'ignore'}
+    ['--import', 'tsx', '.playwright/storybook-server.ts', String(port)],
+    {cwd: packageDirectory, stdio: 'ignore'}
   );
-  // Also after a timeout, which skips a test's own `finally`.
   onTestFinished(() => {
     server.kill();
   });
-
-  return server;
 };
 
 const createPageStub = () => {
@@ -94,17 +88,18 @@ describe('Storybook build guard', () => {
 
 // A real listener, so the guard's HTTP read is exercised; only ownership is
 // stubbed, which `dev-ports.test.ts` covers.
-const listenWith = async (
-  body: string
-): Promise<{port: number; server: http.Server}> => {
+const listenWith = async (body: string, port = 0): Promise<number> => {
   const server = http.createServer((_request, response) => {
     response.writeHead(200).end(body);
   });
   await new Promise<void>((resolve) => {
-    server.listen(0, '127.0.0.1', resolve);
+    server.listen(port, '127.0.0.1', resolve);
+  });
+  onTestFinished(() => {
+    server.close();
   });
 
-  return {port: (server.address() as AddressInfo).port, server};
+  return (server.address() as AddressInfo).port;
 };
 
 describe('a second run while one is serving the build', () => {
@@ -134,19 +129,15 @@ describe('a second run while one is serving the build', () => {
       true,
     ],
   ] as const)('%s', async (_label, owner, body, isRefused) => {
-    const {port, server} = await listenWith(body);
+    const port = await listenWith(body);
 
-    try {
-      const message = await findRunInProgressMessage({
-        port,
-        probe: () => owner,
-        treeRoot: '/tree',
-      });
+    const message = await findRunInProgressMessage({
+      port,
+      probe: () => owner,
+      treeRoot: '/tree',
+    });
 
-      expect(message?.includes('run is in progress') ?? false).toBe(isRefused);
-    } finally {
-      server.close();
-    }
+    expect(message?.includes('run is in progress') ?? false).toBe(isRefused);
   });
 });
 
@@ -154,74 +145,273 @@ describe('a second run while one is serving the build', () => {
 // server is run here: a stub still passes if the server stops sending the marker.
 test('the guard recognizes the real Storybook server', async () => {
   const port = await findFreePort();
-  const child = startStorybookServer(port);
+  startStorybookServer(port);
 
-  try {
-    await vi.waitFor(
-      async () => {
-        const message = await findRunInProgressMessage({
-          port,
-          probe: () => ({kind: 'own', pid: 7}),
-          treeRoot: '/tree',
-        });
+  await vi.waitFor(
+    async () => {
+      const message = await findRunInProgressMessage({
+        port,
+        probe: () => ({kind: 'own', pid: 7}),
+        treeRoot: '/tree',
+      });
 
-        expect(message).toContain('run is in progress');
-      },
-      {interval: 100, timeout: 10_000}
-    );
-  } finally {
-    child.kill();
-  }
+      expect(message).toContain('run is in progress');
+    },
+    {interval: 100, timeout: 10_000}
+  );
 }, 15_000);
 
-// A killed run cannot stop its own server, and a leftover one refuses the next.
-test('the Storybook server exits once the run that started it is gone', async () => {
-  const port = await findFreePort();
-  const runner = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
-  const server = startStorybookServer(port, String(runner.pid));
-  const exited = once(server, 'exit');
+// The real script in a checkout of its own, so a run in this one is never
+// refused. Its steps are stand-ins that log their name and any SIGINT, and end
+// once `finish` names them. Asked for a list, Playwright's names its last argument.
+const STEP_SCRIPT = String.raw`
+const fs = require('node:fs');
+const log = (line) => fs.appendFileSync('log', line + '\n');
+if (process.argv.includes('--list')) {
+  const suites = [{file: process.argv.at(-1)}];
+  console.log(JSON.stringify({config: {rootDir: process.cwd()}, errors: [], suites}));
+  process.exit(0);
+}
+process.on('SIGINT', () => log('interrupted'));
+log(process.argv[2]);
+setInterval(() => {
+  if (fs.existsSync('finish-' + process.argv[2])) process.exit(0);
+}, 20);
+`;
 
-  try {
-    await vi.waitFor(
-      async () => {
-        await fetch(`http://127.0.0.1:${port}${STORYBOOK_READY_PATH}`);
-      },
-      {interval: 100, timeout: 10_000}
-    );
-    runner.kill('SIGKILL');
+const WAIT = {interval: 50, timeout: 10_000};
 
-    await expect(exited).resolves.toStrictEqual([0, null]);
-  } finally {
-    runner.kill('SIGKILL');
-    server.kill();
+const createCheckout = async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-storybook-'));
+  const storybookPort = await findFreePort();
+  const files = {
+    'package.json': '{"type": "module"}',
+    'plain.spec.ts': "import './setup';",
+    [PORT_FILE_NAME]: `GAIA_PORT_SLOT=1\nDEV_PORT=1\nSTORYBOOK_PORT=${storybookPort}\nSITE_URL=http://localhost:1\n`,
+    'setup.ts': "import 'node:fs';",
+    'step.cjs': STEP_SCRIPT,
+    'stories.spec.ts': "import './stories';",
+    'stories.ts': "export const folder = 'storybook-static';",
+    'storybook-static/index.json': '{}',
+    'tsconfig.json': '{"compilerOptions": {"moduleResolution": "bundler"}}',
+  };
+  fs.mkdirSync(path.join(directory, 'node_modules/.bin'), {recursive: true});
+  fs.mkdirSync(path.join(directory, 'storybook-static'));
+  fs.symlinkSync(
+    path.join(packageDirectory, 'node_modules/typescript'),
+    path.join(directory, 'node_modules/typescript')
+  );
+
+  for (const [name, text] of Object.entries(files)) {
+    fs.writeFileSync(path.join(directory, name), text);
   }
-}, 15_000);
 
-// Only Playwright passes the server a PID to watch: one started by hand, and
-// `pnpm storybook`, must stay up until someone stops them.
-test('a server given no runner, and `pnpm storybook`, never stop themselves', async () => {
-  const scripts = readScripts();
-
-  expect(scripts.storybook).not.toMatch(/storybook-(server|run)/);
-
-  const port = await findFreePort();
-  const server = startStorybookServer(port);
-
-  const isUp = async () => {
-    const response = await fetch(
-      `http://127.0.0.1:${port}${STORYBOOK_READY_PATH}`
+  for (const name of ['playwright', 'storybook']) {
+    fs.writeFileSync(
+      path.join(directory, 'node_modules/.bin', name),
+      `#!/bin/sh\nexec "${process.execPath}" step.cjs ${name} "$@"\n`,
+      {mode: 0o755}
     );
+  }
 
-    return response.ok;
+  for (const name of [
+    '.playwright/storybook-run.ts',
+    '.playwright/storybook-selection.ts',
+    'dev-ports-reuse.ts',
+    'dev-ports.ts',
+  ]) {
+    fs.cpSync(path.join(packageDirectory, name), path.join(directory, name));
+  }
+
+  const start = (mode: 'build' | 'test', ...runArguments: string[]) => {
+    // Its own process group, which a terminal's Ctrl-C signals as a whole.
+    const run = spawn(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        path.join(directory, '.playwright/storybook-run.ts'),
+        mode,
+        ...runArguments,
+      ],
+      {
+        cwd: packageDirectory,
+        detached: true,
+        stdio: ['ignore', 'ignore', 'pipe'],
+      }
+    );
+    let errorOutput = '';
+    run.stderr.on('data', (chunk: Buffer) => {
+      errorOutput += chunk.toString();
+    });
+    const ended = once(run, 'close').then(([exitCode]) => ({
+      errorOutput,
+      exitCode: exitCode as null | number,
+    }));
+    onTestFinished(() => {
+      try {
+        process.kill(-run.pid!, 'SIGKILL');
+      } catch {
+        // Already gone.
+      }
+    });
+
+    return {ended, run};
   };
 
-  try {
-    await vi.waitFor(isUp, {interval: 100, timeout: 10_000});
-    // Past several of the watch's intervals.
-    await delay(1500);
+  const readLog = () => {
+    try {
+      return fs.readFileSync(path.join(directory, 'log'), 'utf8').split('\n');
+    } catch {
+      return [];
+    }
+  };
 
-    await expect(isUp()).resolves.toBe(true);
-  } finally {
-    server.kill();
-  }
-}, 15_000);
+  const waitForLog = async (line: string) =>
+    vi.waitFor(() => {
+      expect(readLog()).toContain(line);
+    }, WAIT);
+
+  const finish = (step: string) => {
+    fs.writeFileSync(path.join(directory, `finish-${step}`), '');
+  };
+
+  onTestFinished(() => {
+    fs.rmSync(directory, {force: true, maxRetries: 3, recursive: true});
+  });
+
+  const hasBuild = () =>
+    fs.existsSync(path.join(directory, 'storybook-static'));
+
+  return {finish, hasBuild, readLog, start, storybookPort, waitForLog};
+};
+
+describe('one Storybook build or run per checkout', () => {
+  test('others are refused from a run’s build to its end', async () => {
+    const {finish, readLog, start, waitForLog} = await createCheckout();
+    const first = start('test');
+
+    for (const step of ['storybook', 'playwright']) {
+      await waitForLog(step);
+
+      const refusals = await Promise.all([
+        start('build').ended,
+        start('test').ended,
+      ]);
+
+      for (const {errorOutput, exitCode} of refusals) {
+        expect(exitCode).toBe(75);
+        expect(errorOutput).toContain(`(PID ${first.run.pid})`);
+      }
+
+      finish(step);
+    }
+
+    await expect(first.ended).resolves.toMatchObject({exitCode: 0});
+    expect(readLog()).toStrictEqual(['storybook', 'playwright', '']);
+    await expect(start('build').ended).resolves.toMatchObject({exitCode: 0});
+  }, 30_000);
+
+  test('a killed run blocks nothing', async () => {
+    const {finish, readLog, start, waitForLog} = await createCheckout();
+    const killed = start('build');
+    await waitForLog('storybook');
+    const exited = once(killed.run, 'exit');
+    killed.run.kill('SIGKILL');
+    await exited;
+
+    // The step the killed run started is still going, and holds nothing.
+    const next = start('build');
+    await vi.waitFor(() => {
+      expect(readLog()).toStrictEqual(['storybook', 'storybook', '']);
+    }, WAIT);
+    finish('storybook');
+
+    await expect(next.ended).resolves.toMatchObject({exitCode: 0});
+  }, 30_000);
+
+  // Playwright cleans up only after a SIGINT, which Ctrl-C sends to all of a run.
+  test.each([
+    ['Ctrl-C', 'SIGINT', (pid: number) => -pid],
+    ['a SIGTERM to the run alone', 'SIGTERM', (pid: number) => pid],
+  ] as const)(
+    'after %s the lock holds until the step has cleaned up',
+    async (_label, signal, findTarget) => {
+      const {finish, readLog, start, waitForLog} = await createCheckout();
+      const interrupted = start('test');
+      await waitForLog('storybook');
+      process.kill(findTarget(interrupted.run.pid!), signal);
+      await waitForLog('interrupted');
+
+      await expect(start('build').ended).resolves.toMatchObject({exitCode: 75});
+
+      finish('storybook');
+
+      await expect(interrupted.ended).resolves.toMatchObject({exitCode: 1});
+      expect(readLog()).not.toContain('playwright');
+    },
+    30_000
+  );
+
+  // A server with no lock behind it: a run started without the script, or one
+  // that was killed.
+  test.each(['build', 'test'] as const)(
+    'a %s is refused under a serving Storybook server',
+    async (mode) => {
+      const {readLog, start, storybookPort} = await createCheckout();
+      await listenWith(STORYBOOK_SERVER_MARKER, storybookPort);
+
+      const {errorOutput, exitCode} = await start(mode).ended;
+
+      expect(exitCode).toBe(75);
+      expect(errorOutput).toContain(`port ${storybookPort}`);
+      expect(readLog()).toStrictEqual([]);
+    },
+    30_000
+  );
+});
+
+describe('building Storybook only for a run that uses it', () => {
+  // Playwright reads the real specs, so its own rules pick the tests.
+  test.each([
+    [['.playwright/e2e/home-a11y.spec.ts'], false],
+    [['.playwright/e2e/storybook-focus.spec.ts'], true],
+    [['--grep', 'home page has no serious'], false],
+    [['--grep', 'checkbox keeps a focus indicator'], true],
+    [['--project', 'chromium'], true],
+    [['--not-a-playwright-flag', 'home-a11y'], true],
+    [['--ui', 'home-a11y'], true],
+    [[], true],
+  ])(
+    '%j: builds %s',
+    (playwrightArguments, expected) => {
+      expect(needsStorybookBuild(packageDirectory, playwrightArguments)).toBe(
+        expected
+      );
+    },
+    30_000
+  );
+
+  // A missed Storybook test must not pass on an old build, so none is left.
+  test('a run that needs no build takes no build step and leaves no old build', async () => {
+    const {finish, hasBuild, readLog, start} = await createCheckout();
+    finish('playwright');
+
+    await expect(start('test', 'plain.spec.ts').ended).resolves.toMatchObject({
+      exitCode: 0,
+    });
+    expect(readLog()).toStrictEqual(['playwright', '']);
+    expect(hasBuild()).toBe(false);
+  }, 30_000);
+
+  test('a spec that reaches Storybook through a helper builds it', async () => {
+    const {finish, readLog, start} = await createCheckout();
+    finish('playwright');
+    finish('storybook');
+
+    await expect(start('test', 'stories.spec.ts').ended).resolves.toMatchObject(
+      {exitCode: 0}
+    );
+    expect(readLog()).toStrictEqual(['storybook', 'playwright', '']);
+  }, 30_000);
+});
