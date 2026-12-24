@@ -141,13 +141,13 @@ export const parkedLeftovers = (
 ): NonNullable<AuditRecord['leftovers']> =>
   parkedRecord(context)?.leftovers ?? [];
 
-/** How many deferred findings the parked run at this head withheld as security. */
+/** How many unaccepted findings the parked run at this head withheld as security. */
 export const parkedWithheldDeferred = (context: ParkedContext): number =>
   parkedRecord(context)?.withheld_deferred ?? 0;
 
 /**
  * Runs the stages a cut-short park owes with the park's count of withheld
- * deferred findings in the state. Once their PR review ran the count is dropped,
+ * security findings in the state. Once their PR review ran the count is dropped,
  * since that review can raise the findings again.
  */
 export const carryWithheldDeferred = async (

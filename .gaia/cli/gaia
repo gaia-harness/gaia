@@ -27855,7 +27855,7 @@ var auditRecordSchema = external_exports.strictObject({
   /** The run's wall time in seconds, as the summary comment reports it. */
   wall_seconds: external_exports.number().int().nonnegative().optional(),
   /**
-   * How many deferred findings marked security the run left out of `findings`.
+   * How many standing security findings no accept settles, left out of `findings`.
    * A rerun that a person's accepts start at this head never reads them from
    * here, so its comment counts them, unless its own PR review ran and could
    * raise them again.
@@ -41564,14 +41564,11 @@ var uncheckedPriors = (published) => {
   return unreported.filter((finding) => finding.file === PR_BODY_FILE);
 };
 var carriedFindings2 = (published) => holdsSecurity(published.findings) ? [] : uncheckedPriors(published);
-var tierFields = (published) => {
+var tierFields = (published, withheldDeferred = 0) => {
   const plan = published.tier ?? { reason: "", tier: "full" };
   const narrow = plan.tier === "full" ? void 0 : plan;
   const reviewedHead = published.findings.some((finding) => finding.isSecurity) ? void 0 : published.reviewedHead;
   const prReviewedHead = published.prReviewedHead ?? narrow?.prReviewedHead;
-  const withheldDeferred = (published.withheldDeferred ?? 0) + published.findings.filter(
-    (finding) => finding.isSecurity && finding.outcome === "deferred"
-  ).length;
   return {
     ...narrow === void 0 ? {} : { ancestor: narrow.ancestor },
     findings: [
@@ -41924,6 +41921,16 @@ var withheldPriors = (summary) => {
   return uncheckedPriors(summary).map(asPriorFinding).filter(
     (finding) => (finding.outcome === "deferred" || unfixedOutcomes.has(finding.outcome)) && (dropsEveryPrior || isCoveredBy(set2, finding)) && !shown.has(rowKey2(rowLocation(finding), finding.summary)) && !isAcceptedFinding(accepts, finding)
   ).map((finding) => ({ ...finding, isSecurity: true }));
+};
+var withheldStandingCount = (summary) => {
+  const accepts = settlingOf(summary);
+  const own2 = summary.findings.filter(
+    (finding) => isStandingSecurity(finding) && !isAcceptedFinding(accepts, finding) && !summary.stoppingFindings.some(
+      (stopping) => stopping.id === finding.id && stopping.file === finding.file && stopping.summary === finding.summary
+    )
+  );
+  const dropped = holdsSecurity(summary.findings) ? withheldPriors(summary).length : 0;
+  return own2.length + dropped + (summary.withheldDeferred ?? 0);
 };
 var withheldRowCount = (summary) => {
   const set2 = publishedSecuritySet(summary);
@@ -42931,7 +42938,7 @@ var publishVerdict = (context, summary) => {
       route: published.route,
       route_reason: published.routeReason,
       schema: 1,
-      ...tierFields(published),
+      ...tierFields(published, withheldStandingCount(published)),
       verdict,
       wall_seconds: published.wallSeconds,
       written_at: effects.now().toISOString()

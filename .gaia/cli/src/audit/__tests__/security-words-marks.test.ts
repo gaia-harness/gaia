@@ -110,6 +110,17 @@ describe('a Minor a park deferred and withheld', () => {
     }
   });
 
+  test('is still counted when it was recorded, not deferred', async () => {
+    const effects = published({
+      ...park,
+      findings: [flagged({outcome: 'fixed'}), plain()],
+    });
+
+    const {withheldDeferred} = await rerunState(effects);
+
+    expect(withheldDeferred).toBe(1);
+  });
+
   test('is still counted when an interrupted run replaced the park’s record', async () => {
     const effects = published({
       ...park,

@@ -2,7 +2,7 @@ import path from 'node:path';
 import {numberStopping, writeStopping} from './accept.js';
 import {replaceBuildCost} from './build-cost.js';
 import {totalCost} from './comment-format.js';
-import {withheldPriors} from './comment-left.js';
+import {withheldPriors, withheldStandingCount} from './comment-left.js';
 import {publishedSecuritySet} from './comment-withheld.js';
 import type {AuditSummary} from './comment.js';
 import {renderComment, scrubForGitHubChecked} from './comment.js';
@@ -167,7 +167,7 @@ export const publishVerdict = (
       route: published.route,
       route_reason: published.routeReason,
       schema: 1,
-      ...tierFields(published),
+      ...tierFields(published, withheldStandingCount(published)),
       verdict,
       wall_seconds: published.wallSeconds,
       written_at: effects.now().toISOString(),

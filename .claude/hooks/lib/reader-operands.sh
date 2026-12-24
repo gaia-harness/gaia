@@ -312,13 +312,18 @@ _gaia_ro_grep_operands() {
   local pattern_taken=1
   local end_of_flags=1
   local token name flag_value rest flag_character j
+  # A quoted pattern holding a blank is split over several tokens, and each
+  # continuation is pattern text, never a path. Set while such a quote is open.
+  local pattern_quoted=0 continues_pattern=0
 
   _gaia_ro_redirect_pending=''
   _gaia_ro_open_quote=''
   while [ "$i" -lt "$token_count" ]; do
     token="${tokens[$i]}"
     i=$((i + 1))
+    continues_pattern=$pattern_quoted
     _gaia_ro_track_quotes "$token"
+    [ -n "$_gaia_ro_open_quote" ] || pattern_quoted=0
 
     # The shell takes a redirect before grep sees any argument, so it never
     # fills a flag's value or the pattern's place.
@@ -326,6 +331,7 @@ _gaia_ro_grep_operands() {
 
     if [ -n "$pending" ]; then
       if [ "$pending" = 'select' ]; then _gaia_ro_emit_select "$token" || return 1; fi
+      if [ "$pending" = 'discard' ] && [ -n "$_gaia_ro_open_quote" ]; then pattern_quoted=1; fi
       pending=''
       continue
     fi
@@ -348,6 +354,7 @@ _gaia_ro_grep_operands() {
       elif _gaia_ro_in_list "$name" "$_GAIA_RO_LONG_DISCARD"; then
         if [ "$name" = '--regexp' ] || [ "$name" = '--file' ]; then pattern_flagged=0; fi
         if [ -z "$flag_value" ]; then pending='discard'; fi
+        [ -z "$_gaia_ro_open_quote" ] || pattern_quoted=1
       fi
       continue
     fi
@@ -368,6 +375,7 @@ _gaia_ro_grep_operands() {
         if [ "$_GAIA_RO_SHORT_DISCARD" != "${_GAIA_RO_SHORT_DISCARD/$flag_character/}" ]; then
           if [ "$flag_character" = 'e' ] || [ "$flag_character" = 'f' ]; then pattern_flagged=0; fi
           if [ -z "$rest" ]; then pending='discard'; fi
+          [ -z "$_gaia_ro_open_quote" ] || pattern_quoted=1
           break
         fi
         j=$((j + 1))
@@ -379,9 +387,12 @@ _gaia_ro_grep_operands() {
     # supplied it.
     if [ "$pattern_flagged" -ne 0 ] && [ "$pattern_taken" -ne 0 ]; then
       pattern_taken=0
+      [ -z "$_gaia_ro_open_quote" ] || pattern_quoted=1
       continue
     fi
+    _gaia_ro_is_text=$continues_pattern
     _gaia_ro_emit_path "$token"
+    _gaia_ro_is_text=0
   done
   return 0
 }

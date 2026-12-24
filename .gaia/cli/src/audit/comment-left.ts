@@ -134,8 +134,33 @@ export const withheldPriors = (summary: AuditSummary): Finding[] => {
 };
 
 /**
+ * The withheld security findings no accept settles that the record can hold
+ * only as a count. A park's stopping findings are left out: its rerun needs
+ * each accepted, and `keptSecurityLines` then counts them. An earlier run's
+ * finding the record still carries is not counted here.
+ */
+export const withheldStandingCount = (summary: AuditSummary): number => {
+  const accepts = settlingOf(summary);
+  const own = summary.findings.filter(
+    (finding) =>
+      isStandingSecurity(finding) &&
+      !isAcceptedFinding(accepts, finding) &&
+      !summary.stoppingFindings.some(
+        (stopping) =>
+          stopping.id === finding.id &&
+          stopping.file === finding.file &&
+          stopping.summary === finding.summary
+      )
+  );
+  const dropped =
+    holdsSecurity(summary.findings) ? withheldPriors(summary).length : 0;
+
+  return own.length + dropped + (summary.withheldDeferred ?? 0);
+};
+
+/**
  * How many rows the comment withholds as security that no finding of this run
- * counts, those an accepted park deferred included.
+ * counts, those an accepted park withheld included.
  */
 export const withheldRowCount = (summary: AuditSummary): number => {
   const set = publishedSecuritySet(summary);

@@ -250,6 +250,7 @@ run_settings_row() {
   run_verdict_row "Bash|deny|cat $(printf 'a%.0s' {1..199})\\\"/\".env\""
 }
 
+# bats test_tags=protected
 @test "a quoted protected word in program text, a setting, a write target or a longer string is allowed" {
   local command
   # shellcheck disable=SC2016
@@ -263,8 +264,35 @@ run_settings_row() {
     'nl -s/"secrets"/ notes.txt' \
     'awk 1 file=/"secrets"/ notes.txt' \
     'cat .env.example > "$directory"/".env"' \
-    "grep 'a /\"secrets\"/ b' notes.txt"; do
+    "grep 'a /\"secrets\"/ b' notes.txt" \
+    'grep -rn "GitHub Secrets page" docs/' \
+    'grep -rn "if entry.Key == nil" src/' \
+    'grep -e "GitHub Secrets page" docs/' \
+    'rg --regexp="GitHub Secrets page" docs/' \
+    'grep -rne"GitHub Secrets page" docs/' \
+    'grep "set .ENV here" notes.txt' \
+    'rg "set .ENV here" notes.txt' \
+    'grep -e "open SERVER.KEY now" notes.txt' \
+    "grep --regexp 'the Secrets/ folder' notes.txt" \
+    'rg --regexp="set .ENV here" notes.txt' \
+    'grep -rne"open SERVER.KEY now" notes.txt'; do
     run_verdict_row "Bash|allow|$command" || return 1
+  done
+  # A file after a quoted pattern is still a path, judged in any letter case; a
+  # continuation word spelled exactly as a protected path is still judged.
+  for command in \
+    'grep "a b" .ENV' \
+    'rg "a b" .ENV' \
+    "grep 'a b c' certs/SERVER.KEY" \
+    'grep -e "a b" certs/SERVER.KEY' \
+    'grep --regexp "a b" Secrets/prod.json' \
+    'rg --regexp="a b" .ENV' \
+    'grep -rne"a b" certs/SERVER.KEY' \
+    'grep -n -- "a b" .ENV' \
+    'grep "see .env now" notes.txt' \
+    'grep -e "open server.key now" notes.txt' \
+    'rg --regexp="the secrets/ folder" notes.txt'; do
+    run_verdict_row "Bash|deny|$command" || return 1
   done
 }
 

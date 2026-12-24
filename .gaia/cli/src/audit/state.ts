@@ -300,7 +300,7 @@ export type AuditState = {
    */
   withheldAccepts?: Acceptance[];
   /**
-   * Set on the rerun after an accepted park: how many deferred findings that
+   * Set on the rerun after an accepted park: how many unaccepted findings that
    * park withheld as security, which this run holds only as a count. Deleted
    * once this run's own PR review ran, since that can raise them again.
    */

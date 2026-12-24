@@ -167,7 +167,7 @@ export const auditRecordSchema = z.strictObject({
   /** The run's wall time in seconds, as the summary comment reports it. */
   wall_seconds: z.number().int().nonnegative().optional(),
   /**
-   * How many deferred findings marked security the run left out of `findings`.
+   * How many standing security findings no accept settles, left out of `findings`.
    * A rerun that a person's accepts start at this head never reads them from
    * here, so its comment counts them, unless its own PR review ran and could
    * raise them again.
