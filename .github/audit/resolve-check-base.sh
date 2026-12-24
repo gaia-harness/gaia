@@ -23,6 +23,28 @@
 #   (e.g. "Vitest and Playwright"). Reads HEAD's ancestry and (when GH_TOKEN +
 #   gh + GITHUB_REPOSITORY are available) the GitHub Checks API.
 #
+#   .github/audit/resolve-check-base.sh --pull-request <number>
+#     --print commit|tested "<check-context-name>"
+#
+#   The stricter form. A success counts only when its run also recorded the
+#   commit it tested, as a notice annotation titled RECORD_TITLE whose message
+#   is that commit's full sha. The job that carries the check's name writes the
+#   record, and only when its suites ran or a comparison with an earlier
+#   recorded run showed they did not have to: a run that skipped them for
+#   another reason (a dependency bump, a release fast path) is green and
+#   records nothing, so no later commit rests on it. One GraphQL call reads the
+#   pull request's newest commits, so the checkout needs no history for
+#   `tested`.
+#     commit  prints the newest such commit that HEAD descends from, with the
+#             fallbacks below
+#     tested  prints the commit that run tested, which on a pull_request event
+#             is the merge with the base branch as it was then, so a two-dot
+#             diff from it holds whatever changed since, the base branch's own
+#             changes included. Prints an empty line when there is none: the
+#             caller then compares the whole pull request.
+#   An empty <number> (a run no pull request started) takes the fallback. The
+#   answer and its reason go to stderr.
+#
 # Output (stdout, single line; suitable for `base...HEAD` diffs)
 #   <40-hex-sha>: resolved incremental base (a green ancestor of HEAD)
 #   origin/<base-ref>: fallback: diff the full PR/branch scope, scoped to the
@@ -56,7 +78,25 @@ set -euo pipefail
 # Defensive cap on the ancestry walk (PRs rarely exceed this many commits; the
 # merge-base bound usually keeps the list far shorter).
 MAXIMUM_WALK_COMMIT_COUNT=50
+RECORD_TITLE='Tested commit'
 
+pull_request_given=0
+pull_request=""
+print_kind=commit
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --pull-request)
+      pull_request_given=1
+      pull_request="${2:-}"
+      shift 2 || shift $#
+      ;;
+    --print)
+      print_kind="${2:-}"
+      shift 2 || shift $#
+      ;;
+    *) break ;;
+  esac
+done
 check_name="${1:-}"
 
 # -----------------------------------------------------------------------------
@@ -67,7 +107,7 @@ repo_root=$(git rev-parse --show-toplevel 2>/dev/null || true)
 if [ -z "$repo_root" ]; then
   # Defensive: not in a git repo. Full scope; the caller's git will error
   # loudly on the broken environment.
-  printf 'origin/main\n'
+  if [ "$print_kind" = tested ]; then printf '\n'; else printf 'origin/main\n'; fi
   exit 0
 fi
 
@@ -103,6 +143,74 @@ resolve_main_reference() {
   printf 'origin/main'
 }
 main_reference="$(resolve_main_reference)"
+
+# -----------------------------------------------------------------------------
+# The --pull-request form.
+# -----------------------------------------------------------------------------
+
+# recorded_runs: `<commit> <tested commit>` for each of the pull request's
+# newest commits on which the check succeeded and recorded what it tested,
+# newest first. Non-zero when GitHub did not give a complete answer.
+recorded_runs() {
+  local query filter
+  # shellcheck disable=SC2016 # GraphQL variables, not shell ones
+  query='query($owner: String!, $name: String!, $number: Int!, $check: String!, $count: Int!) {
+    repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+      commits(last: $count) { nodes { commit { oid
+        checkSuites(last: 3, filterBy: {checkName: $check}) { nodes {
+          checkRuns(first: 1, filterBy: {checkName: $check, checkType: LATEST}) { nodes {
+            name conclusion annotations(first: 10) { nodes { title message } } } } } } } } } } } }'
+  # shellcheck disable=SC2016 # jq variables
+  filter='.data.repository.pullRequest.commits.nodes | reverse | .[].commit
+    | .oid as $commit
+    | [.checkSuites.nodes[].checkRuns.nodes[]
+        | select(.name == env.CHECK_NAME and .conclusion == "SUCCESS")
+        | .annotations.nodes[] | select(.title == env.RECORD_TITLE) | .message
+        | select(test("^[0-9a-f]{40}$"))]
+    | select(length > 0) | "\($commit) \(last)"'
+  CHECK_NAME="$check_name" RECORD_TITLE="$RECORD_TITLE" gh api graphql \
+    -f query="$query" -f owner="${GITHUB_REPOSITORY%%/*}" -f name="${GITHUB_REPOSITORY#*/}" \
+    -F number="$pull_request" -f check="$check_name" -F count="$MAXIMUM_WALK_COMMIT_COUNT" \
+    --jq "$filter"
+}
+
+# print_fallback <reason>: the whole pull request, as each --print kind says it.
+print_fallback() {
+  printf 'resolve-check-base: %s: comparing the whole pull request (%s)\n' "$check_name" "$1" >&2
+  if [ "$print_kind" = tested ]; then
+    printf '\n'
+  else
+    printf '%s\n' "$main_reference"
+  fi
+  exit 0
+}
+
+if [ "$pull_request_given" -eq 1 ]; then
+  case "$pull_request" in
+    '') print_fallback "no pull request started this run" ;;
+    *[!0-9]*) print_fallback "the pull request number is not a number" ;;
+  esac
+  if [ -z "$check_name" ] || [ -z "${GH_TOKEN:-}" ] || [ -z "${GITHUB_REPOSITORY:-}" ] \
+    || ! command -v gh >/dev/null 2>&1; then
+    print_fallback "no check name, repository, token or gh to look up earlier runs with"
+  fi
+  runs="$(recorded_runs)" || print_fallback "GitHub did not answer the lookup of earlier runs"
+  while read -r commit tested; do
+    [ -n "$tested" ] || continue
+    if [ "$print_kind" = tested ]; then
+      base="$tested"
+    elif git -C "$repo_root" merge-base --is-ancestor "$commit" HEAD 2>/dev/null; then
+      base="$commit"
+    else
+      continue
+    fi
+    printf 'resolve-check-base: %s: comparing with %s (the check passed on %s, testing %s)\n' \
+      "$check_name" "$base" "$commit" "$tested" >&2
+    printf '%s\n' "$base"
+    exit 0
+  done <<<"$runs"
+  print_fallback "no earlier commit passed this check and recorded what it tested"
+fi
 
 # -----------------------------------------------------------------------------
 # A check name is required, and the Checks API is the only signal; without

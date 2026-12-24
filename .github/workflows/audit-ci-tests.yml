@@ -19,8 +19,11 @@ name: 'GAIA: Audit CI Tests'
 #   pnpm/action-setup   @ ea17c68df8912ef543352723c149a84f56e3d413 (v6.1.0)
 #   actions/setup-node  @ 820762786026740c76f36085b0efc47a31fe5020 (v7.0.0)
 
-# A pull request runs each bats leg change-scoped (the suites its diff can
+# A pull request runs each bats leg change-scoped (the suites its change can
 # affect, plus the whole-tree-marked tests) unless it touches harness machinery.
+# Its change is what differs from the merge commit the last green `Audit CI
+# Tests` run on it tested, so a suite that change cannot affect rests on its
+# pass there; without such a run it is the whole pull request.
 # Every push to main runs every leg whole, bar a release-bookkeeping commit on a
 # green main (release-fast-path job): the backstop for whatever the selection
 # cannot see, and `report-main-status` below keeps one `ci-red-main` issue open.
@@ -65,8 +68,12 @@ jobs:
       contents: read
       actions: read
       issues: read
+      # The lookup of the pull request's last green run.
+      checks: read
+      pull-requests: read
     outputs:
       fast: ${{ steps.release.outputs.fast }}
+      tested: ${{ steps.last-green.outputs.tested }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,6 +85,17 @@ jobs:
           event: ${{ github.event_name }}
           workflow: audit-ci-tests.yml
           token: ${{ github.token }}
+      # Here rather than in each leg, so one run makes one lookup. It never
+      # fails the job: an empty answer makes every leg use the whole pull
+      # request.
+      - id: last-green
+        name: Find the commit the last green run tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: |
+          tested="$(timeout 60 bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --print tested 'Audit CI Tests')" || tested=""
+          echo "tested=${tested}" >> "$GITHUB_OUTPUT"
 
   # The fan-out matrix: one leg per bats shard, plus the sandbox conformance
   # tree, the INV-7 concurrency meter, the commitlint config suite and the
@@ -133,8 +151,9 @@ jobs:
       matrix:
         shard: [hooks-1, hooks-2, hooks-3, hooks-4, hooks-5, hooks-6, autonomy-gate, scripts-1, scripts-2, scripts-3, scripts-4, scripts-5, scripts-6, scripts-7, audit, lib-1, lib-2, lib-3, misc, sandbox, concurrency, commitlint, protected-tests]
     steps:
-      # Depth 2 so the change-scoped run can diff the pull request's merge
-      # commit against its first parent, the base branch it merges into.
+      # Depth 2 so a run with no earlier green commit can diff the pull
+      # request's merge commit against its first parent, the base branch it
+      # merges into.
       # The protected-test leg alone takes the full history (depth 0), which
       # also maps every branch to refs/remotes/origin/*: its gate needs
       # origin/main for the merge base and every commit since it for the
@@ -144,6 +163,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: ${{ matrix.shard == 'protected-tests' && '0' || '2' }}
+      # The protected-test gate compares the whole pull request with main, so
+      # its leg keeps the whole pull request's changes.
+      - name: Choose the commit to compare with
+        id: change
+        env:
+          TESTED_COMMIT: ${{ needs.release-fast-path.outputs.tested }}
+          MERGE_COMMIT: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          WHOLE_PULL_REQUEST: ${{ matrix.shard == 'protected-tests' }}
+        run: bash .gaia/tests/ci-change-base.sh "$GITHUB_OUTPUT"
       # A pull request that touches nothing these filters list reports this
       # check green without installing or running anything.
       #
@@ -153,10 +182,16 @@ jobs:
       # to main or a manual re-run exists to produce a real verdict on that
       # commit, and a full run is the only thing that proves one: the selection
       # step below plans every bats leg whole for both.
+      #
+      # With a token the action reads the whole pull request's files from GitHub
+      # and ignores `base`. With an empty one it diffs `base` against the
+      # checkout, two-dot, which is how a run compares with an earlier commit.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request'
         id: filter
         with:
+          token: ${{ steps.change.outputs.tested == '' && github.token || '' }}
+          base: ${{ steps.change.outputs.tested }}
           filters: |
             # Harness machinery: the files that decide which suites run and how
             # they run, so a change to one can alter any suite's outcome while
@@ -178,6 +213,9 @@ jobs:
               - '.gaia/tests/bats-change-scope.sh'
               # The selector that picks the change-scoped suites.
               - '.gaia/scripts/bats-suites-for-change.sh'
+              # The two scripts that decide which commit a run compares with.
+              - '.gaia/tests/ci-change-base.sh'
+              - '.github/audit/resolve-check-base.sh'
               # The installer every leg's bats install step calls (also listed
               # in `sandbox:` and `commitlint:`, whose legs call it too).
               - '.gaia/tests/install-bats.sh'
@@ -535,8 +573,8 @@ jobs:
       # so a leg with nothing selected installs nothing and greens, and a skipped
       # selection step (a pull request that arms neither `code` nor `scoped`)
       # skips them too. `code`, a push and a manual dispatch plan the whole
-      # shard (`--full`); `scoped` alone plans the pull request's net change, the
-      # merge commit the checkout holds against its first parent. A non-zero
+      # shard (`--full`); `scoped` alone plans the change since the base the step
+      # above chose, up to the merge commit the checkout holds. A non-zero
       # `plan` fails the leg rather than greening it empty.
       - if: matrix.shard != 'sandbox' && matrix.shard != 'concurrency' && matrix.shard != 'commitlint' && matrix.shard != 'protected-tests' && (steps.filter.outputs.code == 'true' || steps.filter.outputs.scoped == 'true' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         id: selection
@@ -545,12 +583,13 @@ jobs:
           SHARD: ${{ matrix.shard }}
           FULL_RUN: ${{ steps.filter.outputs.code == 'true' || github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
           MERGE_COMMIT: ${{ github.sha }}
+          CHANGE_BASE: ${{ steps.change.outputs.base }}
         run: |
           set -euo pipefail
           if [ "$FULL_RUN" = true ]; then
             plan="$(bash .gaia/tests/bats-shards.sh plan "$SHARD" --full)"
           else
-            plan="$(bash .gaia/tests/bats-shards.sh plan "$SHARD" "$MERGE_COMMIT^1" "$MERGE_COMMIT")"
+            plan="$(bash .gaia/tests/bats-shards.sh plan "$SHARD" "$CHANGE_BASE" "$MERGE_COMMIT")"
           fi
           printf '%s\n' "$plan"
           printf '%s\n' "$plan" >> "$GITHUB_OUTPUT"
@@ -848,9 +887,8 @@ jobs:
       #
       # `full` runs the whole shard; `scoped` runs the shard's change-scoped
       # share. On a pull_request event github.sha is the merge commit the
-      # checkout holds, and its first parent is the base it merges into, so
-      # that pair is the pull request's net change as it would land, the same
-      # pair the selection step planned.
+      # checkout holds, so it is the pull request as it would land. The step
+      # reads the same pair the selection step planned.
       - if: contains(fromJSON('["hooks-2", "hooks-3", "hooks-4", "hooks-5", "hooks-6"]'), matrix.shard) && contains(fromJSON('["full","scoped"]'), steps.selection.outputs.mode)
         name: Run a bats shard (hooks group)
         timeout-minutes: 12
@@ -858,12 +896,13 @@ jobs:
           SHARD: ${{ matrix.shard }}
           PLAN_MODE: ${{ steps.selection.outputs.mode }}
           MERGE_COMMIT: ${{ github.sha }}
+          CHANGE_BASE: ${{ steps.change.outputs.base }}
         run: |
           set -euo pipefail
           if [ "$PLAN_MODE" = full ]; then
             bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run "$SHARD"
           else
-            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$MERGE_COMMIT^1" "$MERGE_COMMIT"
+            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$CHANGE_BASE" "$MERGE_COMMIT"
           fi
       - if: contains(fromJSON('["scripts-1", "scripts-2", "scripts-3", "scripts-4", "scripts-5", "scripts-6", "scripts-7"]'), matrix.shard) && contains(fromJSON('["full","scoped"]'), steps.selection.outputs.mode)
         name: Run a bats shard (scripts group)
@@ -872,12 +911,13 @@ jobs:
           SHARD: ${{ matrix.shard }}
           PLAN_MODE: ${{ steps.selection.outputs.mode }}
           MERGE_COMMIT: ${{ github.sha }}
+          CHANGE_BASE: ${{ steps.change.outputs.base }}
         run: |
           set -euo pipefail
           if [ "$PLAN_MODE" = full ]; then
             bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run "$SHARD"
           else
-            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$MERGE_COMMIT^1" "$MERGE_COMMIT"
+            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$CHANGE_BASE" "$MERGE_COMMIT"
           fi
       - if: contains(fromJSON('["lib-1", "lib-2", "lib-3"]'), matrix.shard) && contains(fromJSON('["full","scoped"]'), steps.selection.outputs.mode)
         name: Run a bats shard (lib group)
@@ -886,12 +926,13 @@ jobs:
           SHARD: ${{ matrix.shard }}
           PLAN_MODE: ${{ steps.selection.outputs.mode }}
           MERGE_COMMIT: ${{ github.sha }}
+          CHANGE_BASE: ${{ steps.change.outputs.base }}
         run: |
           set -euo pipefail
           if [ "$PLAN_MODE" = full ]; then
             bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run "$SHARD"
           else
-            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$MERGE_COMMIT^1" "$MERGE_COMMIT"
+            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$CHANGE_BASE" "$MERGE_COMMIT"
           fi
       - if: contains(fromJSON('["hooks-1", "autonomy-gate", "audit", "misc"]'), matrix.shard) && contains(fromJSON('["full","scoped"]'), steps.selection.outputs.mode)
         name: Run a bats shard (single-shard legs)
@@ -900,12 +941,13 @@ jobs:
           SHARD: ${{ matrix.shard }}
           PLAN_MODE: ${{ steps.selection.outputs.mode }}
           MERGE_COMMIT: ${{ github.sha }}
+          CHANGE_BASE: ${{ steps.change.outputs.base }}
         run: |
           set -euo pipefail
           if [ "$PLAN_MODE" = full ]; then
             bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run "$SHARD"
           else
-            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$MERGE_COMMIT^1" "$MERGE_COMMIT"
+            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$CHANGE_BASE" "$MERGE_COMMIT"
           fi
       # The sandbox-enablement conformance tree, on its own leg with its own
       # filter output. Gated on `sandbox` rather than `code`, so a PR touching
@@ -980,6 +1022,14 @@ jobs:
             echo "::error::at least one shard did not conclude success: $SHARDS_RESULT" >&2
             exit 1
           fi
+      # What a later push to the pull request compares with. Only a run whose
+      # legs ran records it: a release fast path is green having tested nothing.
+      # .github/audit/resolve-check-base.sh reads the notice by its title.
+      - name: Record the tested commit
+        if: needs.shards.result == 'success'
+        env:
+          TESTED_COMMIT: ${{ github.sha }}
+        run: echo "::notice title=Tested commit::${TESTED_COMMIT}"
 
   # Keeps one `ci-red-main` issue open while main is red: a failed push run
   # opens it or comments on it, and a green push run on the red commit or a

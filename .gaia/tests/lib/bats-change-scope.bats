@@ -243,6 +243,8 @@ echo done'
     '.gaia/tests/tmpdir-leak-check.sh' \
     '.gaia/tests/bats-change-scope.sh' \
     '.gaia/scripts/bats-suites-for-change.sh' \
+    '.gaia/tests/ci-change-base.sh' \
+    '.github/audit/resolve-check-base.sh' \
     '.gaia/tests/install-bats.sh' \
     '.gaia/tests/vendor/**' \
     '.gaia/tests/helpers/**' \
