@@ -242,7 +242,7 @@ install_pull_request_mock() {
         name: $check, conclusion: (run | split("+")[0]),
         annotations: {nodes: ([{title: "Another notice", message: tested}]
           + (if (run | endswith("+recorded")) then [{title: "Tested commit", message: tested}] else [] end))}}]}}] end;
-    {data: {repository: {pullRequest: {commits: {nodes: [
+    {data: {repository: {pullRequest: {isCrossRepository: false, commits: {nodes: [
       {commit: {oid: $older, checkSuites: {nodes: run_of($older_run; $older_tested)}}},
       {commit: {oid: $newer, checkSuites: {nodes: run_of($newer_run; $newer_tested)}}}]}}}}}' \
     > "$BATS_TEST_TMPDIR/pull-request.json"
@@ -343,6 +343,32 @@ resolve_for_pull_request() {
   NEWER_TESTED="$(printf 'b%.0s' {1..40})"
   install_pull_request_mock SUCCESS+recorded SUCCESS+recorded
   unset GH_TOKEN
+  resolve_for_pull_request --pull-request 7 --print tested "$CHECK"
+  [ -z "$output" ]
+}
+
+# A fork's own workflow writes its records, so they can name any commit, the
+# head holding the code under test included.
+# bats test_tags=protected
+@test "the pull request form never rests on a record from a pull request whose head is another repository" {
+  add_commit older
+  add_commit newer
+  OLDER_TESTED="$(sha_of HEAD)"
+  NEWER_TESTED="$(sha_of HEAD)"
+  install_pull_request_mock SUCCESS+recorded SUCCESS+recorded
+  # The same records are a base while the head is this repository, so the
+  # refusal below comes from the other repository alone.
+  resolve_for_pull_request --pull-request 7 --print commit "$CHECK"
+  [ "$output" = "$(sha_of HEAD)" ] || return 1
+  resolve_for_pull_request --pull-request 7 --print tested "$CHECK"
+  [ "$output" = "$NEWER_TESTED" ] || return 1
+
+  jq '.data.repository.pullRequest.isCrossRepository = true' "$BATS_TEST_TMPDIR/pull-request.json" \
+    > "$BATS_TEST_TMPDIR/pull-request.cross.json"
+  mv "$BATS_TEST_TMPDIR/pull-request.cross.json" "$BATS_TEST_TMPDIR/pull-request.json"
+
+  resolve_for_pull_request --pull-request 7 --print commit "$CHECK"
+  [ "$output" = main ] || return 1
   resolve_for_pull_request --pull-request 7 --print tested "$CHECK"
   [ -z "$output" ]
 }

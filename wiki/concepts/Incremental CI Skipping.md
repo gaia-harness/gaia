@@ -69,8 +69,9 @@ or Prettier config, a tsconfig, a manifest or the lockfile) can turn an
 untouched file red, so it lints everything instead.
 
 When no such ancestor exists (the first run on a PR, or every prior run failed
-or was cancelled, leaving no green signal), on a manual run, or when GitHub's API
-is unreachable (as on a fork PR, whose token the helper falls back from), the helper emits the
+or was cancelled, leaving no green signal), on a manual run, when GitHub's API
+is unreachable, or on a fork PR (its own workflow writes the record, so the
+helper does not trust it), the helper emits the
 branch the PR merges into and the diff covers the full PR scope. That branch is `GITHUB_BASE_REF`, read under
 Actions only, where the event sets it rather than the caller: a value that
 resolves near HEAD would shrink what a check reads, so the helpers take it
@@ -105,7 +106,7 @@ behind a subsequent prose commit.
 
 `resolve-check-base.sh` reads the check runs of the pull request's commits, so
 `tests.yml` declares `contents`, `checks` and `pull-requests` as `read` and
-exports `GH_TOKEN` to the resolve step. Without a readable token (some fork PRs) the helper falls back to
+exports `GH_TOKEN` to the resolve step. Without a readable token the helper falls back to
 full scope.
 
 ## Source-of-truth links

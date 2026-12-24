@@ -42,8 +42,10 @@
 #             diff from it holds whatever changed since, the base branch's own
 #             changes included. Prints an empty line when there is none: the
 #             caller then compares the whole pull request.
-#   An empty <number> (a run no pull request started) takes the fallback. A log
-#   line on stderr gives the answer and its reason.
+#   An empty <number> (a run no pull request started) takes the fallback, and so
+#   does a pull request from another repository: its own workflow writes the
+#   record, and could name any commit, such as one holding the very code under
+#   test. A log line on stderr gives the answer and its reason.
 #
 # Output (stdout, single line; suitable for `base...HEAD` diffs, except
 # `--print tested`, described above)
@@ -156,26 +158,31 @@ main_reference="$(resolve_main_reference)"
 
 # recorded_runs: `<commit> <tested commit>` for each of the pull request's
 # newest commits on which the check succeeded and recorded what it tested,
-# newest first. Non-zero when GitHub did not give a complete answer. The check's
-# name filters the runs, never the suites: GitHub answers a suite filter by name
+# newest first, or the single word `cross-repository` unless GitHub says the
+# pull request's head is this repository. Non-zero when GitHub did not give a
+# complete answer. The check's name filters the runs, never the suites: GitHub answers a suite filter by name
 # with no suite at all for a check that GitHub Actions ran.
 recorded_runs() {
   local query filter
   # shellcheck disable=SC2016 # GraphQL variables, not shell ones
   query='query($owner: String!, $name: String!, $number: Int!, $check: String!, $commits: Int!, $suites: Int!) {
     repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+      isCrossRepository
       commits(last: $commits) { nodes { commit { oid
         checkSuites(last: $suites) { nodes {
           checkRuns(first: 1, filterBy: {checkName: $check, checkType: LATEST}) { nodes {
             name conclusion annotations(first: 10) { nodes { title message } } } } } } } } } } } }'
   # shellcheck disable=SC2016 # jq variables
-  filter='.data.repository.pullRequest.commits.nodes | reverse | .[].commit
-    | .oid as $commit
-    | [.checkSuites.nodes[].checkRuns.nodes[]
-        | select(.name == env.CHECK_NAME and .conclusion == "SUCCESS")
-        | .annotations.nodes[] | select(.title == env.RECORD_TITLE) | .message
-        | select(test("^[0-9a-f]{40}$"))]
-    | select(length > 0) | "\($commit) \(last)"'
+  filter='.data.repository.pullRequest
+    | if .isCrossRepository != false then "cross-repository" else
+      .commits.nodes | reverse | .[].commit
+      | .oid as $commit
+      | [.checkSuites.nodes[].checkRuns.nodes[]
+          | select(.name == env.CHECK_NAME and .conclusion == "SUCCESS")
+          | .annotations.nodes[] | select(.title == env.RECORD_TITLE) | .message
+          | select(test("^[0-9a-f]{40}$"))]
+      | select(length > 0) | "\($commit) \(last)"
+    end'
   CHECK_NAME="$check_name" RECORD_TITLE="$RECORD_TITLE" gh api graphql \
     -f query="$query" -f owner="${GITHUB_REPOSITORY%%/*}" -f name="${GITHUB_REPOSITORY#*/}" \
     -F number="$pull_request" -f check="$check_name" -F commits="$LOOKUP_COMMIT_COUNT" -F suites="$LOOKUP_CHECK_SUITE_COUNT" \
@@ -203,6 +210,7 @@ if [ "$pull_request_given" -eq 1 ]; then
     print_fallback "no check name, repository, token or gh to look up earlier runs with"
   fi
   runs="$(recorded_runs)" || print_fallback "GitHub did not answer the lookup of earlier runs"
+  [ "$runs" != cross-repository ] || print_fallback "the pull request comes from another repository, whose records are not trusted"
   while read -r commit tested; do
     [ -n "$tested" ] || continue
     if [ "$print_kind" = tested ]; then

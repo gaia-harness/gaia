@@ -25,7 +25,8 @@ name: 'GAIA: Audit CI Tests'
 # machinery.
 # Its change is what differs from the merge commit the last green `Audit CI
 # Tests` run on it tested, so a suite that change cannot affect rests on its
-# pass there; without such a run it is the whole pull request.
+# pass there; without such a run, and on a fork pull request, it is the whole
+# pull request.
 # Every push to main runs every leg whole, bar a release-bookkeeping commit on a
 # green main (release-fast-path job): the backstop for whatever the selection
 # cannot see, and `report-main-status` below keeps one `ci-red-main` issue open.
