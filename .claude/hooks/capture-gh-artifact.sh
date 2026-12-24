@@ -257,6 +257,11 @@ fi
 # `gh auth status` nor the word gh in a title does. Quoted text spelling one of
 # them still counts, which can lose the breadcrumb or the edge, never write a
 # wrong one.
+# Accepted limits: when the output holds exactly one pull request link, and it is
+# another's, two commands record that pull request here. One is a commit message
+# naming `gh pr create` beside a gh call that prints no pull request link, such as
+# `gh auth status`. The other is a `--dry-run` whose heading line is filtered off
+# and whose body holds the link.
 _gh_command_word='(^|[^[:alnum:]_-])gh[[:space:]]+(-|(pr|issue|api|search|status|project|release|repo|run)([[:space:]]|$))'
 _gh_alone=1
 if [[ $command_view =~ $_gh_command_word ]] &&
