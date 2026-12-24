@@ -2,6 +2,23 @@ const LOG_TAIL_LINES = 60;
 // Shared by the run's other failed jobs, so a wide matrix stays readable.
 const OTHER_JOBS_LOG_LINES = 300;
 
+// Each finding's log prints whole in the summary comment, and GitHub refuses a
+// comment over 65,536 characters, so the CI findings of one run share these.
+const FIRST_WAIT_CHARACTERS = 40_000;
+const LATER_WAIT_CHARACTERS = 10_000;
+
+/**
+ * The characters the logs of one CI wait's findings share, given the findings
+ * the run already holds. A wait after one that found failures gets less: both
+ * sets can print in the one comment, and a fixer reads only the first.
+ */
+export const logCharacters = (
+  held: readonly {readonly source: string}[]
+): number =>
+  held.some(({source}) => source === 'ci') ?
+    LATER_WAIT_CHARACTERS
+  : FIRST_WAIT_CHARACTERS;
+
 // `gh run view --log-failed` starts each line with its job's name and a tab.
 const jobOf = (line: string): string =>
   line.includes('\t') ? line.slice(0, line.indexOf('\t')) : '';

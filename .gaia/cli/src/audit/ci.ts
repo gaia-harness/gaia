@@ -13,7 +13,7 @@ import {
   stopCancelledLegs,
   wasRed,
 } from './ci-checks.js';
-import {gatheredBy, tailPerJob} from './ci-log-tail.js';
+import {gatheredBy, logCharacters, tailPerJob} from './ci-log-tail.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {runBounded} from './gate.js';
 import {AuditStop, unfinishedPark} from './model.js';
@@ -38,11 +38,6 @@ const WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
 
 // Both waits take this stage name, so progress and the stage-time events show them as one stage.
 const CI_WAIT_STAGE = 'Waiting for CI';
-
-// Each finding's log prints whole in the summary comment, and GitHub refuses a
-// comment over 65,536 characters. The CI findings share this much of it, which
-// leaves the rest for the comment's other text.
-const CI_LOG_CHARACTERS = 40_000;
 
 // The audit's own status is not a CI check: the driver's publish step posts
 // it after the flow ends.
@@ -279,7 +274,9 @@ const classifyFailures = async (context: FlowContext): Promise<CiResult> => {
           row.name === name && (row.state === 'fail' || row.state === 'stopped')
       ),
       {
-        maxCharacters: Math.floor(CI_LOG_CHARACTERS / blamed.length),
+        maxCharacters: Math.floor(
+          logCharacters(context.state.findings) / blamed.length
+        ),
         required,
         runs,
       }

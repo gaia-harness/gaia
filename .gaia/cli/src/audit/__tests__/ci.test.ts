@@ -5,8 +5,21 @@ import type {FakeEffects} from './fake-effects.js';
 import {fail} from './fake-effects.js';
 
 vi.mock('../review.js', () => ({
-  addFindings: (_context: unknown, source: string, raw: object[]) =>
-    raw.map((entry, index) => ({...entry, id: `${source}#${index + 1}`})),
+  addFindings: (
+    context: {state: {findings: object[]}},
+    source: string,
+    raw: object[]
+  ) => {
+    const added = raw.map((entry, index) => ({
+      ...entry,
+      id: `${source}#${index + 1}`,
+      source,
+    }));
+
+    context.state.findings.push(...added);
+
+    return added;
+  },
 }));
 
 const checkRun = (conclusion: string, id = '99'): object => ({
@@ -198,6 +211,19 @@ describe('waitForCi', () => {
 
     expect(scenarios).toHaveLength(2);
     expect(scenarios.join('').length).toBeLessThanOrEqual(40_000);
+
+    // A second wait's findings print in the same comment as the first's.
+    const again = await waitForCi(context);
+    const later = (again.kind === 'new-failures' ?
+      again.findings
+    : []) as unknown as {
+      failure_scenario: string;
+    }[];
+
+    expect(later).toHaveLength(2);
+    expect(
+      later.map((finding) => finding.failure_scenario).join('').length
+    ).toBeLessThanOrEqual(10_000);
 
     for (const scenario of scenarios) {
       for (const name of jobs) {

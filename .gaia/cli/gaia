@@ -30005,6 +30005,9 @@ var isUnfinished = (rows, name) => stateOf(rows, name) === "pending" && rows.som
 // src/audit/ci-log-tail.ts
 var LOG_TAIL_LINES = 60;
 var OTHER_JOBS_LOG_LINES = 300;
+var FIRST_WAIT_CHARACTERS = 4e4;
+var LATER_WAIT_CHARACTERS = 1e4;
+var logCharacters = (held) => held.some(({ source }) => source === "ci") ? LATER_WAIT_CHARACTERS : FIRST_WAIT_CHARACTERS;
 var jobOf = (line) => line.includes("	") ? line.slice(0, line.indexOf("	")) : "";
 var lastWithin = (lines2, characters) => {
   const kept = [];
@@ -33774,7 +33777,6 @@ var WAIT_INTERVAL_SECONDS = 30;
 var WAIT_ATTEMPTS = WAIT_BOUND_MINUTES * 60 / WAIT_INTERVAL_SECONDS + 1;
 var WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
 var CI_WAIT_STAGE = "Waiting for CI";
-var CI_LOG_CHARACTERS = 4e4;
 var AUDIT_STATUS = "GAIA-Audit";
 var readRequiredNames = (context) => {
   const base = context.effects.run(
@@ -33908,7 +33910,9 @@ var classifyFailures = async (context) => {
         (row) => row.name === name && (row.state === "fail" || row.state === "stopped")
       ),
       {
-        maxCharacters: Math.floor(CI_LOG_CHARACTERS / blamed.length),
+        maxCharacters: Math.floor(
+          logCharacters(context.state.findings) / blamed.length
+        ),
         required: required2,
         runs
       }
