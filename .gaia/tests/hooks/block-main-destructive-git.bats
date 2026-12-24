@@ -531,6 +531,7 @@ add_worktree() {
 @test "an unreadable -C on a main checkout is denied naming the literal spelling" {
   local verb
   on_main
+  foreign_on_sidebranch
   for verb in "commit -m x" push; do
     # shellcheck disable=SC2016 # the hook must receive the unexpanded variable
     run_hook "W=$FOREIGN; git -C \"\$W\" $verb"

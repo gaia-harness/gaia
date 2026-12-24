@@ -519,6 +519,28 @@ CASES
   run_hook 'prev=$(gh pr view 12 --json url -q .url); new=$(gh pr create --draft --fill); echo "$prev $new"' "$pull/12 $pull/18"
   check_no_pr_edge two-substitutions
   check_breadcrumb_for two-substitutions feat/bare-url
+
+  reset_cache
+  run_hook 'prev=$(gh pr view 12 --json url -q .url); new=$(gh pr create --draft --fill); echo "$prev"' "$pull/12"
+  check_no_pr_edge one-of-two-substitutions
+  check_breadcrumb_for one-of-two-substitutions feat/bare-url
+
+  for create_command in 'gh pr view 5 --json url -q .url && (gh pr create --fill --web)' \
+    'gh pr view 5 --json url -q .url && (gh pr create --fill -w)' \
+    'gh pr view 5 --json url -q .url && (gh pr create --fill --dry-run)'; do
+    rm -f "$(edge_file)"
+    run_hook "$create_command" "$pull/5"
+    check_no_pr_edge "$create_command"
+  done
+
+  rm -f "$(edge_file)"
+  run_hook 'gh pr list && (gh pr create --fill | cat)' "$pull/9"
+  check_edge grouped-pipe pr:9
+
+  # Body text is data, however its quotes and pipes read.
+  rm -f "$(edge_file)"
+  run_hook $'gh pr create --body "$(cat <<\'EOF\'\nThe guard skipped "gh pr list | head" after accents.\nEOF\n)"' "$pull/9"
+  check_edge heredoc-body-mention pr:9
 }
 
 @test "a create in a subshell or brace group is read, and an environment prefix does not hide another gh command" {

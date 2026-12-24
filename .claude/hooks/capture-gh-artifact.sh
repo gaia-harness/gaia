@@ -106,6 +106,18 @@ _gh_repository_library="${_hook_library_directory:+$_hook_library_directory/../.
 stdout_text=$(jq -r '.tool_response.stdout // ""' <<<"$payload")
 [ -n "$(gaia_gh_artifact_parse_url "$stdout_text")" ] || exit 0
 statements_text="${GAIA_VERB_ARM_VIEW:-$command}"
+# verb-arming.sh loads the scanner only when its own decision needed it.
+if ! type gaia_walk_next >/dev/null 2>&1; then
+  # shellcheck source=/dev/null
+  "${BASH:-bash}" -n "$_hook_library_directory/repo-scope.sh" 2>/dev/null && . "$_hook_library_directory/repo-scope.sh" 2>/dev/null || true
+fi
+# A `$(cat <<WORD` body is data, and a quote inside it would end the quoted span
+# around it, so its text would read as commands, pipes and redirections.
+if type _gaia_gh_collapse_heredocs >/dev/null 2>&1; then
+  _gaia_gh_collapse_heredocs "$statements_text"
+  # shellcheck disable=SC2154  # set by the call above
+  statements_text="$_gaia_gh_collapsed"
+fi
 
 # Which pull request URL is the create's. A create prints its URL alone on a
 # line, and another command's output can mention any other, so one URL alone on
@@ -177,6 +189,8 @@ _gh_create_prints_nothing() {
   # In a variable, because GNU regex reads an escaped `>` as a word end.
   local word silent_word='^(--web|--dry-run|-[def]*w[def]*|1?>[^[:space:]]*)$'
   for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
+    # A subshell leaves its closing parenthesis on the last word.
+    word="${word%"${word##*[!)]}"}"
     if [[ $word =~ $silent_word ]]; then return 0; fi
   done
   return 1
@@ -203,7 +217,7 @@ _gh_read_continuation() {
 # that prints something else (`-q`, `-c`, `-n`, `-l`, `-L`, `-v`, or a long form).
 _gh_passes_url_on() {
   local word names_url=1
-  case "${GAIA_FIRST_COMMAND_WORDS[0]}" in
+  case "${GAIA_FIRST_COMMAND_WORDS[0]%%)*}" in
     cat | head | tail | tee) return 0 ;;
     grep) ;;
     *) return 1 ;;
@@ -248,11 +262,6 @@ _gh_read_statements() {
     _gh_other_seen=1
   done
 }
-# verb-arming.sh loads the scanner only when its own decision needed it.
-if ! type gaia_walk_next >/dev/null 2>&1; then
-  # shellcheck source=/dev/null
-  "${BASH:-bash}" -n "$_hook_library_directory/repo-scope.sh" 2>/dev/null && . "$_hook_library_directory/repo-scope.sh" 2>/dev/null || true
-fi
 if type gaia_walk_next >/dev/null 2>&1; then _gh_read_statements "$statements_text"; fi
 _gh_write_breadcrumb() {
   local cache_directory breadcrumb_path
@@ -268,6 +277,15 @@ if [ "$_gh_other_seen" = 1 ] && [ "$_gh_create_seen" = 0 ] && [ "$_gh_alone" = 0
   # name another pull request.
   [ "$_gh_create_in_substitution" = 0 ] || _gh_write_breadcrumb
   exit 0
+fi
+
+# With the create unseen, a lone URL may come from another substitution. Only a
+# second command of a kind that answers with pull request links casts that
+# doubt, so `$(gh release view)` beside the create does not.
+_gh_link_command='(^|[^[:alnum:]_-])gh[[:space:]]+((-R|--repo)[=[:space:]]*[^[:space:]]+[[:space:]]+)?(pr|issue|api|search|status)([[:space:]]|$)'
+if [ "$_gh_create_seen" = 0 ] && [[ $statements_text =~ $_gh_link_command ]] &&
+  [[ ${statements_text#*"${BASH_REMATCH[0]}"} =~ $_gh_link_command ]]; then
+  _gh_url_unsure=1
 fi
 
 # A URL alone on its line, beside a create that did not print its own that way,
