@@ -37,7 +37,7 @@ A release can add a check to `required-ci-checks`, and a recorded project is not
 
 - Only an `applied` record is compared.
 - `/setup-gaia` asks an admin on the default branch, on each run until the check is required or skipped. An admin may have removed a check on purpose, so a recorded project never gets one added without a question. Skipping records `declined`, which ends the offers for later checks too, and leaves the checks already required in place.
-- When only a ruleset protects the default branch, the admin is told to add the check in the repository settings: registration writes to classic branch protection only.
+- Registration writes to classic branch protection only. When an admin's run cannot read required status checks there (a classic rule without them, or no rule because `/setup-gaia` could not create one), the admin is told to add the check in the repository settings. On a branch only a ruleset protects, `/setup-gaia` first creates a classic rule, so it asks and registers there.
 - `/update-gaia` never asks about or registers these checks, for an undecided project either: it reports them and points to `/setup-gaia`. The new job reaches the default branch when the update merges, and requiring it earlier would block every other pull request.
 - Anyone else is told that an admin's `/setup-gaia` still owes it. The comparison needs only read access.
 - When GitHub cannot be read, the run says so and changes nothing.

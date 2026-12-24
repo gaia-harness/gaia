@@ -22,7 +22,13 @@ List the jobs the default branch still has. Never require one it lacks: that wou
 bash .gaia/scripts/required-ci-checks.sh jobs --owner <owner> --repo <repo>
 ```
 
-A non-zero exit: show the error, record nothing and stop. No line: record `not-applicable` and stop. Otherwise the lines are `<contexts>`.
+A non-zero exit: show the error, record nothing and stop. No line: record `not-applicable` and stop. Otherwise the lines are `<contexts>`. See whether any of them is not required yet, through branch protection or a ruleset:
+
+```bash
+bash .gaia/scripts/required-ci-checks.sh missing --owner <owner> --repo <repo>
+```
+
+A non-zero exit: show the error, record nothing and stop. No line: every check is already required, so record `applied` and stop.
 
 ```bash
 gh api "repos/<owner>/<repo>" --jq '.default_branch'
@@ -72,7 +78,7 @@ A non-zero exit: show the error, record nothing and stop. No line: nothing is mi
 gh api "repos/<owner>/<repo>/branches/<default-branch>/protection/required_status_checks" --jq '.contexts'
 ```
 
-A non-zero exit: `## Register` would fail too, as when only a ruleset protects the branch. Ask nothing, record nothing, tell the user this and stop:
+A non-zero exit: `## Register` would fail too, as when the branch protection rule has no required status checks, or there is no rule because Phase 3 could not create one. Ask nothing, record nothing, tell the user this and stop:
 
 ```
 The CI checks <contexts, comma-separated> run on this project, but a pull request can merge while they are red. GAIA could not read a branch protection rule with required status checks on <default-branch>, so a repository admin needs to add them in the repository settings, to the ruleset or the branch protection rule.
@@ -91,4 +97,4 @@ Otherwise ask with `AskUserQuestion` (header `CI checks`):
 
 ## Record
 
-`.gaia/cli/gaia setup record required-ci-checks not-applicable` where `## Detect` says so, `.gaia/cli/gaia setup record required-ci-checks applied` after a successful `## Register`.
+`.gaia/cli/gaia setup record required-ci-checks not-applicable` where `## Detect` says so, `.gaia/cli/gaia setup record required-ci-checks applied` where `## Detect` finds nothing missing, or after a successful `## Register`.
