@@ -587,6 +587,8 @@ run_settings_row() {
     'out=$(git status); cat <<< "$out"' \
     'list=$(ls); while read -r f; do echo "$f"; done <<< "$list"' \
     'out=$(git status); rg -q clean <<< $out' \
+    'cat <<< "<p>the Secrets page</p>"' \
+    'grep -c page <<< "<p>the Secrets page</p>"' \
     'cat <<< .env'; do
     run_verdict_row "Bash|allow|$command" || return 1
   done

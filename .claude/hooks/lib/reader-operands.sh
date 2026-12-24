@@ -271,7 +271,6 @@ _gaia_ro_take_redirect() {
   elif [ "$kind" != 'text' ]; then
     _gaia_ro_emit "$target"
   else
-    if [ -n "$_gaia_ro_open_quote" ]; then _gaia_ro_stdin_text_runs_on=1; fi
     # The shell ends a stdin word at the next redirect (`<<<x<.env` reads
     # .env), so the walk reads on from there.
     case "$target" in
@@ -280,6 +279,8 @@ _gaia_ro_take_redirect() {
         _gaia_ro_take_redirect "$target" || _gaia_ro_emit "${target#<}"
         ;;
     esac
+    # Set after the call above, which resets it.
+    if [ -n "$_gaia_ro_open_quote" ]; then _gaia_ro_stdin_text_runs_on=1; fi
   fi
   return 0
 }
