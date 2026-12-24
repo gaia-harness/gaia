@@ -352,7 +352,6 @@ const checkPreflight = (
   };
 };
 
-/** Checks every precondition, then resolves the base and the audit folder. */
 export const runPreflight = (
   effects: Effects,
   options: AuditOptions
