@@ -1,0 +1,199 @@
+import {describe, expect, test} from 'vitest';
+import {PATH_CLASSES_FILE} from '../path-classes.js';
+import {
+  runSpecialistQuestion,
+  SPECIALIST_QUESTION_EXIT,
+} from '../specialist-question.js';
+import type {FakeEffects} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
+
+const ANSWER_FILE = '/main/.gaia/local/runs/feat/x/specialist-answer.json';
+const FOLDER = '/scratch/question';
+
+type World = {
+  changed: 'unreadable' | string[];
+  effects: FakeEffects;
+  enforcement: 'unreadable' | string[];
+};
+
+const makeWorld = (changed: World['changed'] = []): World => {
+  const world: World = {
+    changed,
+    effects: fakeEffects({
+      onRun: ({args, command}) => {
+        if (command === 'gh') return ok('{"baseRefName":"main"}');
+        if (command === 'mktemp') return ok(`${FOLDER}\n`);
+        if (args.includes('branch-normalize')) return ok('feat/x\n');
+
+        if (args.includes('enforcement-paths')) {
+          return world.enforcement === 'unreadable' ?
+              fail('no list')
+            : ok(world.enforcement.join('\n'));
+        }
+
+        if (args.includes('--show-current')) return ok('feat/x\n');
+        if (args.includes('merge-base')) return ok('base-sha\n');
+
+        if (args.includes('--name-only') && args.includes('diff')) {
+          return world.changed === 'unreadable' ?
+              fail('bad revision')
+            : ok(world.changed.map((file) => `${file}\0`).join(''));
+        }
+
+        return undefined;
+      },
+    }),
+    enforcement: [],
+  };
+
+  // The merge base's rules, in the copy the check makes.
+  world.effects.files.set(
+    `${FOLDER}/machinery/${PATH_CLASSES_FILE}`,
+    JSON.stringify({schema: 1, specialist: ['**/auth/**', 'pnpm-lock.yaml']})
+  );
+
+  return world;
+};
+
+const ask = (
+  world: World,
+  options: {answer?: 'no' | 'yes'; pr?: number} = {}
+): {exitCode: number; output: unknown} => {
+  const written: string[] = [];
+  const exitCode = runSpecialistQuestion(
+    world.effects,
+    {mainRoot: '/main', pr: 7, root: '/tree', ...options},
+    (text) => {
+      written.push(text);
+    }
+  );
+
+  return {
+    exitCode,
+    output: written.length === 0 ? undefined : JSON.parse(written.join('')),
+  };
+};
+
+const questionOf = (world: World): unknown =>
+  (ask(world).output as {question: unknown}).question;
+
+describe('the question before an audit run', () => {
+  const AUTH = 'src/auth/login.ts';
+  const LOCK = 'pnpm-lock.yaml';
+
+  // The rule: a yes holds whatever changed since. A no holds while every fired
+  // path is one it covered and every input was read. With no answer, a fired
+  // path or an unread input asks, and nothing else does.
+  test.each`
+    recorded     | changed         | enforcement     | question
+    ${undefined} | ${['src/a.ts']} | ${[]}           | ${'none'}
+    ${undefined} | ${[AUTH]}       | ${[]}           | ${'ask'}
+    ${undefined} | ${['src/a.ts']} | ${['src/a.ts']} | ${'ask'}
+    ${undefined} | ${'unreadable'} | ${[]}           | ${'ask'}
+    ${undefined} | ${['src/a.ts']} | ${'unreadable'} | ${'ask'}
+    ${'no'}      | ${['src/a.ts']} | ${[]}           | ${'no'}
+    ${'no'}      | ${[AUTH]}       | ${[]}           | ${'no'}
+    ${'no'}      | ${[AUTH, LOCK]} | ${[]}           | ${'ask'}
+    ${'no'}      | ${'unreadable'} | ${[]}           | ${'ask'}
+    ${'no'}      | ${[AUTH]}       | ${'unreadable'} | ${'ask'}
+    ${'yes'}     | ${['src/a.ts']} | ${[]}           | ${'yes'}
+    ${'yes'}     | ${[AUTH]}       | ${[]}           | ${'yes'}
+    ${'yes'}     | ${[AUTH, LOCK]} | ${[]}           | ${'yes'}
+    ${'yes'}     | ${'unreadable'} | ${[]}           | ${'yes'}
+    ${'yes'}     | ${[AUTH]}       | ${'unreadable'} | ${'yes'}
+  `(
+    'answer $recorded for the auth path, then $changed changed, enforcement $enforcement: $question',
+    ({
+      changed,
+      enforcement,
+      question,
+      recorded,
+    }: {
+      changed: World['changed'];
+      enforcement: World['enforcement'];
+      question: string;
+      recorded: 'no' | 'yes' | undefined;
+    }) => {
+      const world = makeWorld([AUTH]);
+
+      // With no answer to record, this only reads.
+      ask(world, {answer: recorded});
+      world.changed = changed;
+      world.enforcement = enforcement;
+
+      expect(questionOf(world)).toBe(question);
+    }
+  );
+
+  test('names the fired paths a no does not cover', () => {
+    const world = makeWorld([AUTH, 'src/a.ts']);
+
+    ask(world, {answer: 'no'});
+    world.changed = [AUTH, 'src/a.ts', LOCK];
+
+    expect(ask(world)).toEqual({
+      exitCode: SPECIALIST_QUESTION_EXIT.ok,
+      output: {paths: [LOCK], question: 'ask', unread: []},
+    });
+  });
+
+  test('a second no keeps the paths the first one covered', () => {
+    const world = makeWorld([AUTH]);
+
+    ask(world, {answer: 'no'});
+    world.changed = [LOCK];
+    ask(world, {answer: 'no'});
+    world.changed = [AUTH, LOCK];
+
+    expect(questionOf(world)).toBe('no');
+  });
+
+  test.each([
+    ['lost', ''],
+    ['unreadable', '{"answer":"no"'],
+    ['in an unknown shape', '{"answer":"no","pr":7}'],
+  ])('asks again when the record is %s', (_state, text) => {
+    const world = makeWorld([AUTH]);
+
+    ask(world, {answer: 'no'});
+
+    // The CLI reads a missing file and an empty one alike, as no record.
+    world.effects.files.set(ANSWER_FILE, text);
+
+    expect(questionOf(world)).toBe('ask');
+  });
+
+  test("never takes another pull request's answer", () => {
+    const world = makeWorld([AUTH]);
+
+    ask(world, {answer: 'yes', pr: 6});
+
+    expect(questionOf(world)).toBe('ask');
+  });
+
+  test('writes nothing unless it is given an answer', () => {
+    const world = makeWorld([AUTH]);
+
+    ask(world);
+
+    expect(
+      [...world.effects.files.keys()].filter(
+        (file) => !file.startsWith(`${FOLDER}/`)
+      )
+    ).toEqual([]);
+  });
+
+  test('refuses, with no output, when the path rules cannot be read', () => {
+    const world = makeWorld([AUTH]);
+
+    world.effects.files.set(
+      `${FOLDER}/machinery/${PATH_CLASSES_FILE}`,
+      '{"schema":2}'
+    );
+
+    expect(ask(world)).toEqual({
+      exitCode: SPECIALIST_QUESTION_EXIT.refused,
+      output: undefined,
+    });
+  });
+});
