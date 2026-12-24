@@ -966,6 +966,19 @@ SH
   run bash "$WORKTREE_PATH/.claude/hooks/provision-worktree.sh" "$WORKTREE_PATH"
   [ "$status" -eq 0 ]
   grep -qF -- "worktree-ports-lib.sh is missing or out of date" <<<"$output" || return 1
+  [ "$(cat "$WORKTREE_PATH/apps/web/.react-router/types/.stamp")" = "$WORKTREE_PATH/apps/web" ] || return 1
+
+  begin_row "an absent ports library logs a FAILED line"
+  make_main
+  git -C "$MAIN" rm -q .gaia/scripts/worktree-ports-lib.sh
+  git -C "$MAIN" commit -q -m "no ports library"
+  stub_typegen
+  WORKTREE_PATH="$(add_worktree feat-pkg-nolib)"
+
+  run bash "$WORKTREE_PATH/.claude/hooks/provision-worktree.sh" "$WORKTREE_PATH"
+  [ "$status" -eq 0 ]
+  grep -qF -- "worktree-ports-lib.sh is missing or out of date" <<<"$output" || return 1
+  [ "$(cat "$WORKTREE_PATH/apps/web/.react-router/types/.stamp")" = "$WORKTREE_PATH/apps/web" ] || return 1
 
   begin_row "a registry whose descriptor is missing logs the gaia-packages message, skips typegen, and stays non-fatal"
   make_main

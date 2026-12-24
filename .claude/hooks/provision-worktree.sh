@@ -463,8 +463,17 @@ generate_typed_routes() {
   # shellcheck disable=SC1091
   if ! source "$self_directory/../../.gaia/scripts/worktree-ports-lib.sh" 2>/dev/null \
     || ! type gaia_ports_has_port_plugin >/dev/null 2>&1; then
-    log "TYPEGEN FAILED (non-fatal): .gaia/scripts/worktree-ports-lib.sh is missing or out of date, so which packages have typed routes is unknown"
-    return 0
+    log "TYPEGEN FAILED (non-fatal): .gaia/scripts/worktree-ports-lib.sh is missing or out of date, so only packages with a react-router config get typed routes"
+    # A package with a config file never needed the library, so it keeps its
+    # types; only the plugin-only detection is lost.
+    gaia_ports_has_router_config() {
+      local candidate
+      for candidate in "$1"/react-router.config.*; do
+        [ -e "$candidate" ] && return 0
+      done
+      return 1
+    }
+    gaia_ports_has_port_plugin() { return 1; }
   fi
   local packages_status=0
   gaia_packages_load "$tree" || packages_status=$?
