@@ -12,18 +12,6 @@ import {isProcessAlive} from './worker-server';
 /** Hands the lock to the `pnpm build-storybook` a `pnpm pw` run starts. */
 export const LOCK_HOLDER_VARIABLE = 'GAIA_STORYBOOK_LOCK_HOLDER';
 
-/**
- * The `pnpm` commands each kind of run takes, in order. A run builds first:
- * `storybook-static` is gitignored, so a fresh checkout has none to serve.
- */
-export const storybookSteps = (
-  mode: 'build' | 'test',
-  extraArguments: string[]
-): string[][] =>
-  mode === 'build' ?
-    [['exec', 'storybook', 'build', '--test', ...extraArguments]]
-  : [['build-storybook'], ['exec', 'playwright', 'test', ...extraArguments]];
-
 const RETRY_COUNT = 5;
 const RETRY_DELAY_MILLISECONDS = 100;
 
@@ -41,22 +29,41 @@ export const readStartTime = (pid: number): string | undefined => {
   }
 };
 
-// A killed holder's PID can pass to an unrelated process, which its recorded
-// start time gives away. Anything unreadable counts as still held.
+/**
+ * A holder's file blocks while its process lives, unless the recorded and
+ * current start times are both known and differ: a killed holder's PID can pass
+ * to an unrelated process.
+ */
+export const isEntryHeld = ({
+  currentStartTime,
+  isAlive,
+  recordedStartTime,
+}: {
+  currentStartTime: string | undefined;
+  isAlive: boolean;
+  recordedStartTime: string;
+}): boolean =>
+  isAlive &&
+  (recordedStartTime === '' ||
+    currentStartTime === undefined ||
+    recordedStartTime === currentStartTime);
+
 const isStillHolding = (entry: string, pid: number): boolean => {
   if (!isProcessAlive(pid)) return false;
 
-  let recorded;
+  let recordedStartTime;
 
   try {
-    recorded = fs.readFileSync(entry, 'utf8');
+    recordedStartTime = fs.readFileSync(entry, 'utf8');
   } catch {
     return false;
   }
 
-  const current = readStartTime(pid);
-
-  return recorded === '' || current === undefined || recorded === current;
+  return isEntryHeld({
+    currentStartTime: readStartTime(pid),
+    isAlive: true,
+    recordedStartTime,
+  });
 };
 
 const findOtherHolders = (directory: string, pid: number): number[] =>
@@ -73,11 +80,12 @@ const findOtherHolders = (directory: string, pid: number): number[] =>
     });
 
 /** What a refused run prints. */
-export const describeHeldLock = (holderPid: number): string =>
-  `GAIA: a \`pnpm pw\`, \`pnpm pw-ui\` or \`pnpm build-storybook\` run is in progress in this tree (PID ${holderPid}), and a new build would delete the files it serves. Wait for that run to end, then run this again. If no run is going, ask the user before stopping PID ${holderPid}.`;
+export const describeHeldLock = (holderPid: number, entry: string): string =>
+  `GAIA: a \`pnpm pw\`, \`pnpm pw-ui\` or \`pnpm build-storybook\` run is in progress in this tree (PID ${holderPid}), and a new build would delete the files it serves. Wait for that run to end, then run this again. If PID ${holderPid} is not such a run, delete ${entry} and run this again.`;
 
 export type StorybookLock =
-  {holderPid: number; kind: 'held'} | {kind: 'acquired'; release: () => void};
+  | {entry: string; holderPid: number; kind: 'held'}
+  | {kind: 'acquired'; release: () => void};
 
 export const acquireStorybookLock = async (
   directory: string,
@@ -97,7 +105,9 @@ export const acquireStorybookLock = async (
   // the higher one to back out, so one of them still runs.
   for (
     let attempt = 0;
-    attempt < RETRY_COUNT && others.length > 0 && others.every((o) => pid < o);
+    attempt < RETRY_COUNT &&
+    others.length > 0 &&
+    others.every((otherPid) => pid < otherPid);
     attempt += 1
   ) {
     await sleep(RETRY_DELAY_MILLISECONDS);
@@ -108,5 +118,11 @@ export const acquireStorybookLock = async (
 
   release();
 
-  return {holderPid: others[0], kind: 'held'};
+  const [holderPid] = others;
+
+  return {
+    entry: path.join(directory, String(holderPid)),
+    holderPid,
+    kind: 'held',
+  };
 };

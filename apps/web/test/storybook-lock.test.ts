@@ -1,0 +1,264 @@
+import {afterEach, describe, expect, onTestFinished, test, vi} from 'vitest';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  acquireStorybookLock,
+  describeHeldLock,
+  isEntryHeld,
+  readStartTime,
+} from '../.playwright/storybook-lock';
+import type {StorybookLock} from '../.playwright/storybook-lock';
+import {
+  findRefusal,
+  runSteps,
+  storybookSteps,
+} from '../.playwright/storybook-steps';
+import {isProcessAlive} from '../.playwright/worker-server';
+
+const createLockDirectory = () =>
+  fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-lock-'));
+
+const sleepers: ReturnType<typeof spawnSleeper>[] = [];
+
+const spawnSleeper = (script = 'setInterval(() => {}, 1000)') =>
+  spawn(process.execPath, ['-e', script]);
+
+const startHolder = (): number => {
+  const sleeper = spawnSleeper();
+  sleepers.push(sleeper);
+
+  return sleeper.pid!;
+};
+
+const writeEntry = (directory: string, pid: number, startTime: string) => {
+  fs.writeFileSync(path.join(directory, String(pid)), startTime);
+};
+
+const releaseLock = (lock: StorybookLock) => {
+  if (lock.kind === 'acquired') lock.release();
+};
+
+afterEach(() => {
+  for (const sleeper of sleepers.splice(0)) sleeper.kill('SIGKILL');
+});
+
+// Real processes hold the lock, so the start-time and liveness reads run.
+describe('the lock one checkout’s builds and runs share', () => {
+  test('refuses a second holder until the first releases', async () => {
+    const directory = createLockDirectory();
+    const [firstPid, secondPid] = [startHolder(), startHolder()];
+    const first = await acquireStorybookLock(directory, firstPid);
+
+    await expect(
+      acquireStorybookLock(directory, secondPid)
+    ).resolves.toStrictEqual({
+      entry: path.join(directory, String(firstPid)),
+      holderPid: firstPid,
+      kind: 'held',
+    });
+
+    releaseLock(first);
+
+    await expect(
+      acquireStorybookLock(directory, secondPid)
+    ).resolves.toMatchObject({kind: 'acquired'});
+  });
+
+  test('a killed holder blocks nothing', async () => {
+    const directory = createLockDirectory();
+    await acquireStorybookLock(directory, startHolder());
+    const [killed] = sleepers;
+    const exited = once(killed, 'exit');
+    killed.kill('SIGKILL');
+    await exited;
+
+    await expect(
+      acquireStorybookLock(directory, startHolder())
+    ).resolves.toMatchObject({kind: 'acquired'});
+  });
+
+  test('a PID that now names another process blocks nothing', async () => {
+    const directory = createLockDirectory();
+    writeEntry(directory, startHolder(), 'Thu Jan  1 00:00:00 1970');
+
+    await expect(
+      acquireStorybookLock(directory, startHolder())
+    ).resolves.toMatchObject({kind: 'acquired'});
+  });
+
+  // Two that start together each see the other's file; the higher PID backs out.
+  test('the lower PID waits for the higher one to back out', async () => {
+    const directory = createLockDirectory();
+    const holders = [startHolder(), startHolder()];
+    const lowerPid = Math.min(...holders);
+    const higherPid = Math.max(...holders);
+    writeEntry(directory, higherPid, readStartTime(higherPid)!);
+    setTimeout(() => {
+      fs.rmSync(path.join(directory, String(higherPid)));
+    }, 150);
+
+    await expect(
+      acquireStorybookLock(directory, lowerPid)
+    ).resolves.toMatchObject({kind: 'acquired'});
+  });
+
+  test('a refused run is told what holds the lock and what to do', () => {
+    expect(describeHeldLock(4321, '/lock/4321')).toMatch(
+      /run is in progress .*\(PID 4321\).*Wait for that run to end.*delete \/lock\/4321/
+    );
+  });
+});
+
+// A file blocks while its process lives, unless both start times are known and
+// differ.
+test.each([
+  [true, 'then', 'then', true],
+  [true, 'then', 'now', false],
+  [true, 'then', undefined, true],
+  [true, '', 'then', true],
+  [true, '', 'now', true],
+  [true, '', undefined, true],
+  [false, 'then', 'then', false],
+  [false, 'then', 'now', false],
+  [false, 'then', undefined, false],
+  [false, '', 'then', false],
+  [false, '', 'now', false],
+  [false, '', undefined, false],
+])(
+  'alive %s, recorded "%s", current %s: held %s',
+  (isAlive, recordedStartTime, currentStartTime, expected) => {
+    expect(isEntryHeld({currentStartTime, isAlive, recordedStartTime})).toBe(
+      expected
+    );
+  }
+);
+
+const LOCKS = {
+  acquired: {kind: 'acquired', release: () => {}},
+  held: {entry: '/lock/7', holderPid: 7, kind: 'held'},
+  inherited: undefined,
+} satisfies Record<string, StorybookLock | undefined>;
+
+// A held lock refuses any run; otherwise a build refuses under a serving
+// server; everything else runs.
+test.each([
+  ['held', 'build', 'serving', 'lock'],
+  ['held', 'build', 'quiet', 'lock'],
+  ['held', 'test', 'serving', 'lock'],
+  ['held', 'test', 'quiet', 'lock'],
+  ['acquired', 'build', 'serving', 'server'],
+  ['acquired', 'build', 'quiet', 'none'],
+  ['acquired', 'test', 'serving', 'none'],
+  ['acquired', 'test', 'quiet', 'none'],
+  ['inherited', 'build', 'serving', 'server'],
+  ['inherited', 'build', 'quiet', 'none'],
+  ['inherited', 'test', 'serving', 'none'],
+  ['inherited', 'test', 'quiet', 'none'],
+] as const)(
+  '%s lock, %s, server %s: refused by %s',
+  async (lock, mode, server, refusedBy) => {
+    const refusal = await findRefusal({
+      findServingRun: async () =>
+        server === 'serving' ? 'server refusal' : undefined,
+      lock: LOCKS[lock],
+      mode,
+    });
+    const expected = {
+      lock: describeHeldLock(7, '/lock/7'),
+      none: undefined,
+      server: 'server refusal',
+    };
+
+    expect(refusal).toBe(expected[refusedBy]);
+  }
+);
+
+test('a run builds Storybook before Playwright, keeping its arguments', () => {
+  expect(storybookSteps('test', ['--ui'])).toStrictEqual([
+    ['build-storybook'],
+    ['exec', 'playwright', 'test', '--ui'],
+  ]);
+});
+
+// Signals reach the listeners directly: raising a real one would hit Vitest.
+const startSignaledRun = (script = 'setInterval(() => {}, 1000)') => {
+  const listeners = new Map<NodeJS.Signals, (signal: NodeJS.Signals) => void>();
+  const startStep = vi.fn(() => {
+    const sleeper = spawnSleeper(script);
+    sleepers.push(sleeper);
+
+    return sleeper;
+  });
+  const exitCode = runSteps({
+    signals: {
+      off: (signal) => listeners.delete(signal),
+      on: (signal, listener) => listeners.set(signal, listener),
+    },
+    startStep,
+    steps: [['first'], ['second']],
+  });
+
+  const raise = (signal: NodeJS.Signals) => {
+    listeners.get(signal)!(signal);
+  };
+
+  return {exitCode, raise, startStep};
+};
+
+describe('a signal to the wrapper alone', () => {
+  test.each(['SIGHUP', 'SIGTERM'] as const)(
+    '%s stops the step and starts no other',
+    async (signal) => {
+      const {exitCode, raise, startStep} = startSignaledRun();
+      raise(signal);
+
+      await expect(exitCode).resolves.toBe(1);
+      expect(startStep).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  test('SIGINT is not passed on, and starts no other step', async () => {
+    const {exitCode, raise, startStep} = startSignaledRun();
+    const [child] = sleepers;
+    raise('SIGINT');
+
+    expect(child.killed).toBe(false);
+
+    child.kill('SIGKILL');
+
+    await expect(exitCode).resolves.toBe(1);
+    expect(startStep).toHaveBeenCalledTimes(1);
+  });
+
+  test('a step that ends well after Ctrl-C still stops the run', async () => {
+    const {exitCode, raise, startStep} = startSignaledRun(
+      'setTimeout(() => {}, 200)'
+    );
+    raise('SIGINT');
+
+    await expect(exitCode).resolves.toBe(1);
+    expect(startStep).toHaveBeenCalledTimes(1);
+  });
+
+  // `pnpm`'s launcher exits on a signal and leaves what it started running.
+  test('SIGTERM reaches what the step started, not only the step', async () => {
+    const {exitCode, raise} = startSignaledRun(`
+      const {spawn} = require('node:child_process');
+      const below = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {stdio: 'ignore'});
+      console.log(below.pid);
+    `);
+    const [step] = sleepers;
+    const [output] = (await once(step.stdout, 'data')) as [Buffer];
+    const belowId = Number(output.toString());
+    onTestFinished(() => {
+      if (isProcessAlive(belowId)) process.kill(belowId, 'SIGKILL');
+    });
+    raise('SIGTERM');
+
+    await expect(exitCode).resolves.toBe(1);
+    expect(isProcessAlive(belowId)).toBe(false);
+  });
+});

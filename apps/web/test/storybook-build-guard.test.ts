@@ -1,23 +1,17 @@
 import type {Page} from '@playwright/test';
-import {afterEach, describe, expect, test, vi} from 'vitest';
+import {afterEach, describe, expect, onTestFinished, test, vi} from 'vitest';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import type {AddressInfo} from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {loadStory} from '../.playwright/storybook';
-import {
-  acquireStorybookLock,
-  describeHeldLock,
-  storybookSteps,
-} from '../.playwright/storybook-lock';
-import type {StorybookLock} from '../.playwright/storybook-lock';
 import {findFreePort} from '../.playwright/worker-server';
 import {
   findRunInProgressMessage,
+  STORYBOOK_READY_PATH,
   STORYBOOK_SERVER_MARKER,
 } from '../dev-ports-reuse';
 
@@ -35,8 +29,8 @@ const readScripts = (): Record<string, string> =>
     ) as {scripts: Record<string, string>}
   ).scripts;
 
-const startStorybookServer = (port: number, ...runnerArguments: string[]) =>
-  spawn(
+const startStorybookServer = (port: number, ...runnerArguments: string[]) => {
+  const server = spawn(
     process.execPath,
     [
       '--import',
@@ -47,6 +41,13 @@ const startStorybookServer = (port: number, ...runnerArguments: string[]) =>
     ],
     {cwd: path.resolve(import.meta.dirname, '..'), stdio: 'ignore'}
   );
+  // Also after a timeout, which skips a test's own `finally`.
+  onTestFinished(() => {
+    server.kill();
+  });
+
+  return server;
+};
 
 const createPageStub = () => {
   const goto = vi.fn();
@@ -88,99 +89,6 @@ describe('Storybook build guard', () => {
     const scripts = readScripts();
 
     expect(scripts[name]).toMatch(command);
-  });
-
-  test('a run builds Storybook before Playwright, keeping its arguments', () => {
-    expect(storybookSteps('test', ['--ui'])).toStrictEqual([
-      ['build-storybook'],
-      ['exec', 'playwright', 'test', '--ui'],
-    ]);
-  });
-});
-
-const createLockDirectory = () =>
-  fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-lock-'));
-
-const spawnSleeper = () =>
-  spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
-
-const releaseLock = (lock: StorybookLock) => {
-  if (lock.kind === 'acquired') lock.release();
-};
-
-// Real processes hold the lock, so the start-time and liveness reads run.
-describe('the lock one checkout’s builds and runs share', () => {
-  const sleepers: ReturnType<typeof spawnSleeper>[] = [];
-
-  const startHolder = () => {
-    const sleeper = spawnSleeper();
-    sleepers.push(sleeper);
-
-    return sleeper.pid!;
-  };
-
-  afterEach(() => {
-    for (const sleeper of sleepers.splice(0)) sleeper.kill('SIGKILL');
-  });
-
-  test('refuses a second holder until the first releases', async () => {
-    const directory = createLockDirectory();
-    const [firstPid, secondPid] = [startHolder(), startHolder()];
-    const first = await acquireStorybookLock(directory, firstPid);
-
-    await expect(
-      acquireStorybookLock(directory, secondPid)
-    ).resolves.toStrictEqual({holderPid: firstPid, kind: 'held'});
-
-    releaseLock(first);
-
-    await expect(
-      acquireStorybookLock(directory, secondPid)
-    ).resolves.toMatchObject({kind: 'acquired'});
-  });
-
-  test('a killed holder blocks nothing', async () => {
-    const directory = createLockDirectory();
-    await acquireStorybookLock(directory, startHolder());
-    const [killed] = sleepers;
-    const exited = once(killed, 'exit');
-    killed.kill('SIGKILL');
-    await exited;
-
-    await expect(
-      acquireStorybookLock(directory, startHolder())
-    ).resolves.toMatchObject({kind: 'acquired'});
-  });
-
-  test('a PID that now names another process blocks nothing', async () => {
-    const directory = createLockDirectory();
-    const reusedPid = startHolder();
-    fs.writeFileSync(
-      path.join(directory, String(reusedPid)),
-      'Thu Jan  1 00:00:00 1970'
-    );
-
-    await expect(
-      acquireStorybookLock(directory, startHolder())
-    ).resolves.toMatchObject({kind: 'acquired'});
-  });
-
-  test('lets exactly one of two that start together run', async () => {
-    const directory = createLockDirectory();
-    const results = await Promise.all([
-      acquireStorybookLock(directory, startHolder()),
-      acquireStorybookLock(directory, startHolder()),
-    ]);
-
-    expect(
-      results.map(({kind}) => kind).toSorted((a, b) => a.localeCompare(b))
-    ).toStrictEqual(['acquired', 'held']);
-  });
-
-  test('a refused run is told what holds the lock and what to do', () => {
-    expect(describeHeldLock(4321)).toMatch(
-      /run is in progress .*\(PID 4321\).*Wait for that run to end.*ask the user before stopping PID 4321/
-    );
   });
 });
 
@@ -269,14 +177,14 @@ test('the guard recognizes the real Storybook server', async () => {
 // A killed run cannot stop its own server, and a leftover one refuses the next.
 test('the Storybook server exits once the run that started it is gone', async () => {
   const port = await findFreePort();
-  const runner = spawnSleeper();
+  const runner = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
   const server = startStorybookServer(port, String(runner.pid));
   const exited = once(server, 'exit');
 
   try {
     await vi.waitFor(
       async () => {
-        await fetch(`http://127.0.0.1:${port}/__ready`);
+        await fetch(`http://127.0.0.1:${port}${STORYBOOK_READY_PATH}`);
       },
       {interval: 100, timeout: 10_000}
     );
@@ -300,7 +208,9 @@ test('a server given no runner, and `pnpm storybook`, never stop themselves', as
   const server = startStorybookServer(port);
 
   const isUp = async () => {
-    const response = await fetch(`http://127.0.0.1:${port}/__ready`);
+    const response = await fetch(
+      `http://127.0.0.1:${port}${STORYBOOK_READY_PATH}`
+    );
 
     return response.ok;
   };

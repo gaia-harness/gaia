@@ -526,6 +526,7 @@
     "apps/web/.playwright/storybook-lock.ts": "owned",
     "apps/web/.playwright/storybook-run.ts": "owned",
     "apps/web/.playwright/storybook-server.ts": "owned",
+    "apps/web/.playwright/storybook-steps.ts": "owned",
     "apps/web/.playwright/storybook.ts": "owned",
     "apps/web/.playwright/theme.ts": "owned",
     "apps/web/.playwright/utils.ts": "owned",
