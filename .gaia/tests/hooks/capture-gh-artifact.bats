@@ -533,15 +533,16 @@ CASES
   run_hook 'gh pr list && (gh pr create --fill | cat)' "$pull/9"
   check_edge grouped-pipe pr:9
 
-  # The shell runs a substitution in an unquoted heredoc body, and a shell
-  # handed a body runs all of it, so its link counts.
+  # The link may come from a substitution in an unquoted heredoc body, from a body
+  # a shell is handed, or from a command that only mentions or previews a create.
   for create_command in $'gh pr create --fill --web; echo "$(cat <<EOF\nPrev $(gh pr view 5 --json url -q .url)\nEOF\n)"' \
     $'echo "$(cat <<EOF\nPrev $(gh pr view 5 --json url -q .url)\nEOF\n)"; url=$(gh pr create --fill)' \
     $'GH_TOKEN="$t" bash -c "$(cat <<\'EOF\'\ngh pr view 5 --json url -q .url\nEOF\n)"; gh pr create --fill --web' \
     $'echo "$(cat <<\'EOF\'\ngh pr view 5\nEOF\n)" | bash; url=$(gh pr create --fill)' \
     $'bash -c "git commit -m $(cat <<\'EOF\'\nx; gh pr view 5\nEOF\n)"; url=$(gh pr create --fill)' \
     $'git commit -m "docs; gh pr create guard" -m "$(cat <<\'EOF\'\nUse gh pr view.\nEOF\n)" && gh auth status && cat log.txt' \
-    $'gh pr create --dry-run --body "$(cat <<\'EOF\'\nSee gh pr view.\nEOF\n)"'; do
+    $'gh pr create --dry-run --body "$(cat <<\'EOF\'\nSee gh pr view.\nEOF\n)"' \
+    'out=$(gh pr create --fill --dry-run); echo "$out"' 'gh pr create --body y 2>&1 --dry-run'; do
     rm -f "$(edge_file)"
     run_hook "$create_command" "Prev $pull/5"
     check_no_pr_edge "$create_command"
@@ -552,7 +553,7 @@ CASES
   for create_command in "gh pr create --body $body" "url=\$(gh pr create --body $body); echo \"\$url\"" \
     "gh pr create --body $body > out.txt; cat out.txt" "gh auth status && url=\$(gh pr create --body $body)" \
     "url=\$(gh -R gaia-react/gaia pr create --title 'fix(bash): x' --body $body)" \
-    "bash check.sh && url=\$(gh pr create --body $body)" \
+    "bash check.sh && url=\$(gh pr create --body $body)" "GH_TOKEN=\$(gh auth token) gh pr create --body $body" \
     $'url=$(gh pr create --body "$(cat <<EOF\nRun \\`gh pr view\\`.\nEOF\n)")'; do
     rm -f "$(edge_file)"
     run_hook "$create_command" "$pull/9"
