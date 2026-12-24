@@ -26,7 +26,7 @@
 # compared directly. The change therefore holds what the base branch gained since
 # too, so the caller drops whatever the whole pull request does not select.
 #
-# Exit 0 decided, 2 usage error.
+# Exit 0 decided, 2 usage error or an output file it cannot write.
 set -uo pipefail
 
 output_file="${1:-}"

@@ -95,9 +95,11 @@ setup() {
   # such steps the workflow happens to have rather than of the apt step, and a
   # second one made it ambiguous. Naming the step stays true as steps are
   # added.
-  # Runs on every leg of every event, before the filter, and installs nothing.
-  CHANGE_BASE_STEP_NAME='Choose the commit to compare with'
   MATRIX_SHARD_PATTERN='^ *shard: \['
+
+  # This step runs on every leg of every event, before the filter, and installs
+  # nothing.
+  CHANGE_BASE_STEP_NAME='Choose the commit to compare with'
 
   # Committed fixtures for the lever-one guards (W13, W14, W15). They sit
   # under a fixtures/ sibling of this suite's directory.
@@ -2632,8 +2634,8 @@ without_substring() {
 }
 
 # W20. Harness lockstep. The `code` filter is what plans every bats leg whole
-# on a pull request, and the change classifier is what plans a leg whole from
-# inside the sharder; they must name the same harness machinery, or a path
+# on a pull request with no earlier green run, and the change classifier is what
+# plans a leg whole from inside the sharder; they must name the same harness machinery, or a path
 # arms one and not the other. And every install input the classifier lists
 # must arm the change-scoped legs (`scoped`) and the commitlint leg, whose
 # suites run against the install those inputs produce.

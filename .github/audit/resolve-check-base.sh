@@ -29,10 +29,10 @@
 #   The stricter form. A success counts only when its run also recorded the
 #   commit it tested, as a notice annotation titled RECORD_TITLE whose message
 #   is that commit's full sha. The job that carries the check's name writes the
-#   record, and only when its suites ran or a comparison with an earlier
-#   recorded run showed they did not have to: a run that skipped them for
-#   another reason (a dependency bump, a release fast path) is green and
-#   records nothing, so no later commit rests on it. One GraphQL call reads the
+#   record, and only when its suites ran or the change it compared, since an
+#   earlier recorded run or the whole pull request, held nothing they test: a
+#   run that skipped them for another reason (a dependency bump, a release fast
+#   path) is green and records nothing, so no later commit rests on it. One GraphQL call reads the
 #   pull request's newest commits, so the checkout needs no history for
 #   `tested`.
 #     commit  prints the newest such commit that HEAD descends from, with the
@@ -42,10 +42,11 @@
 #             diff from it holds whatever changed since, the base branch's own
 #             changes included. Prints an empty line when there is none: the
 #             caller then compares the whole pull request.
-#   An empty <number> (a run no pull request started) takes the fallback. The
-#   answer and its reason go to stderr.
+#   An empty <number> (a run no pull request started) takes the fallback. A log
+#   line on stderr gives the answer and its reason.
 #
-# Output (stdout, single line; suitable for `base...HEAD` diffs)
+# Output (stdout, single line; suitable for `base...HEAD` diffs, except
+# `--print tested`, described above)
 #   <40-hex-sha>: resolved incremental base (a green ancestor of HEAD)
 #   origin/<base-ref>: fallback: diff the full PR/branch scope, scoped to the
 #     branch the PR merges into (GITHUB_BASE_REF, read under Actions only,
@@ -78,6 +79,11 @@ set -euo pipefail
 # Defensive cap on the ancestry walk (PRs rarely exceed this many commits; the
 # merge-base bound usually keeps the list far shorter).
 MAXIMUM_WALK_COMMIT_COUNT=50
+# The --pull-request form's bounds. One lookup's rate-limit cost grows with their
+# product, and every job that makes one draws on the repository's hourly limit.
+# A pull request whose last green run is further back is compared whole.
+LOOKUP_COMMIT_COUNT=20
+LOOKUP_CHECK_SUITE_COUNT=20
 RECORD_TITLE='Tested commit'
 
 pull_request_given=0
@@ -150,14 +156,16 @@ main_reference="$(resolve_main_reference)"
 
 # recorded_runs: `<commit> <tested commit>` for each of the pull request's
 # newest commits on which the check succeeded and recorded what it tested,
-# newest first. Non-zero when GitHub did not give a complete answer.
+# newest first. Non-zero when GitHub did not give a complete answer. The check's
+# name filters the runs, never the suites: GitHub answers a suite filter by name
+# with no suite at all for a check that GitHub Actions ran.
 recorded_runs() {
   local query filter
   # shellcheck disable=SC2016 # GraphQL variables, not shell ones
-  query='query($owner: String!, $name: String!, $number: Int!, $check: String!, $count: Int!) {
+  query='query($owner: String!, $name: String!, $number: Int!, $check: String!, $commits: Int!, $suites: Int!) {
     repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-      commits(last: $count) { nodes { commit { oid
-        checkSuites(last: 3, filterBy: {checkName: $check}) { nodes {
+      commits(last: $commits) { nodes { commit { oid
+        checkSuites(last: $suites) { nodes {
           checkRuns(first: 1, filterBy: {checkName: $check, checkType: LATEST}) { nodes {
             name conclusion annotations(first: 10) { nodes { title message } } } } } } } } } } } }'
   # shellcheck disable=SC2016 # jq variables
@@ -170,7 +178,7 @@ recorded_runs() {
     | select(length > 0) | "\($commit) \(last)"'
   CHECK_NAME="$check_name" RECORD_TITLE="$RECORD_TITLE" gh api graphql \
     -f query="$query" -f owner="${GITHUB_REPOSITORY%%/*}" -f name="${GITHUB_REPOSITORY#*/}" \
-    -F number="$pull_request" -f check="$check_name" -F count="$MAXIMUM_WALK_COMMIT_COUNT" \
+    -F number="$pull_request" -f check="$check_name" -F commits="$LOOKUP_COMMIT_COUNT" -F suites="$LOOKUP_CHECK_SUITE_COUNT" \
     --jq "$filter"
 }
 

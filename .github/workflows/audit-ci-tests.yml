@@ -1,7 +1,8 @@
 name: 'GAIA: Audit CI Tests'
 
 # Runs the bats suites for the .github/audit/ helper
-# resolve-check-base.sh (tests.yml's check base), plus the
+# resolve-check-base.sh (the last-green lookup of this workflow, cli-tests.yml
+# and tests.yml), plus the
 # pr-merge-audit-check.sh PreToolUse merge hook (GAIA-Audit status reader).
 # Maintainer-only:
 # adopters receive these as GAIA-controlled (`owned`) code they never
@@ -20,7 +21,8 @@ name: 'GAIA: Audit CI Tests'
 #   actions/setup-node  @ 820762786026740c76f36085b0efc47a31fe5020 (v7.0.0)
 
 # A pull request runs each bats leg change-scoped (the suites its change can
-# affect, plus the whole-tree-marked tests) unless it touches harness machinery.
+# affect, plus the whole-tree-marked tests) unless that change touches harness
+# machinery.
 # Its change is what differs from the merge commit the last green `Audit CI
 # Tests` run on it tested, so a suite that change cannot affect rests on its
 # pass there; without such a run it is the whole pull request.
@@ -151,9 +153,10 @@ jobs:
       matrix:
         shard: [hooks-1, hooks-2, hooks-3, hooks-4, hooks-5, hooks-6, autonomy-gate, scripts-1, scripts-2, scripts-3, scripts-4, scripts-5, scripts-6, scripts-7, audit, lib-1, lib-2, lib-3, misc, sandbox, concurrency, commitlint, protected-tests]
     steps:
-      # Depth 2 so a run with no earlier green commit can diff the pull
-      # request's merge commit against its first parent, the base branch it
-      # merges into.
+      # Depth 2 so every change-scoped run can diff the pull request's merge
+      # commit against its first parent, the base branch it merges into: that
+      # range caps the selection, and is the change itself without an earlier
+      # green run.
       # The protected-test leg alone takes the full history (depth 0), which
       # also maps every branch to refs/remotes/origin/*: its gate needs
       # origin/main for the merge base and every commit since it for the
@@ -190,8 +193,9 @@ jobs:
             # Harness machinery: the files that decide which suites run and how
             # they run, so a change to one can alter any suite's outcome while
             # being named by none of them. Matching any of these plans every
-            # bats leg whole. This list equals the change classifier's static
-            # harness list (`bash .gaia/tests/bats-change-scope.sh
+            # bats leg whole, unless an earlier green run lets the sharder plan
+            # from the change since it. This list equals the change classifier's
+            # static harness list (`bash .gaia/tests/bats-change-scope.sh
             # --list-harness-paths`), entry for entry; audit-ci-shards.bats
             # holds the two in lockstep.
             code:
@@ -568,7 +572,7 @@ jobs:
       # selection step (a pull request that arms neither `code` nor `scoped`)
       # skips them too. A push, a manual dispatch, and `code` with no earlier
       # green run plan the whole shard (`--full`). Everything else plans the
-      # change since the base the step above chose, up to the merge commit the
+      # change since the base the `change` step chose, up to the merge commit the
       # checkout holds; that change can include main's own, so `--within` drops
       # what the whole pull request does not select. A non-zero
       # `plan` fails the leg rather than greening it empty.
@@ -884,7 +888,7 @@ jobs:
       # `full` runs the whole shard; `scoped` runs the shard's change-scoped
       # share. On a pull_request event github.sha is the merge commit the
       # checkout holds, so it is the pull request as it would land. The step
-      # reads the same pair the selection step planned.
+      # passes the same cap, base and merge commit the selection step planned with.
       - if: contains(fromJSON('["hooks-2", "hooks-3", "hooks-4", "hooks-5", "hooks-6"]'), matrix.shard) && contains(fromJSON('["full","scoped"]'), steps.selection.outputs.mode)
         name: Run a bats shard (hooks group)
         timeout-minutes: 12

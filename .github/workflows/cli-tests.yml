@@ -352,8 +352,8 @@ jobs:
       # PR-time half of the bundle-freshness gate; release.yml runs the same
       # script at tag-push. A PR that edits .gaia/cli/src/** without rebuilding
       # the committed bundles would otherwise merge a stale binary that only the
-      # release cut later catches, and this job is a required check, so what it
-      # misses merges. Both callers run one script rather than a copy each,
+      # release cut later catches, and the required check rests on this job, so
+      # what it misses merges. Both callers run one script rather than a copy each,
       # which is what keeps them from drifting: a comment asking a human to hold
       # two copies in lockstep is not an enforcement mechanism. Full rationale
       # lives in the script's docblock.

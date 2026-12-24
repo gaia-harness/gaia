@@ -56,8 +56,8 @@ The gated workflow does two things before its expensive steps:
    reports its required check green.
 
 The record is a notice annotation titled `Tested commit` that the required job
-writes when both legs tested the commit, or compared it with an earlier recorded
-run and found nothing to test. A run that skips the suite for another reason,
+writes when both legs tested the commit, or found nothing to test in the change
+since their base. A run that skips the suite for another reason,
 such as a dependency bump, is green and records nothing, so no later commit
 rests on it.
 
@@ -87,9 +87,9 @@ and compares it with the one under test. What main gained since is part of that
 comparison, and the whole pull request is the upper limit, so a push never runs
 more than a first run of the same commit would. A bats leg runs the suites both
 changes select ([[Sharded CI Test Matrix]]), and the CLI suite runs when both
-match its paths filter. The protected-test leg always reads the whole pull
-request, and the fitness lint keeps its own base for the line limits and the
-suppressions. Each job logs the commit it compared with and why.
+match its paths filter. The sandbox, concurrency, commitlint and protected-test
+legs always read the whole pull request, and the fitness lint keeps its own base
+for the line limits and the suppressions. Each job logs the commit it compared with and why.
 <!-- gaia:maintainer-only:end -->
 
 ## Why "last green", not "last run"

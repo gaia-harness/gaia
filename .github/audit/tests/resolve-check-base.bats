@@ -249,6 +249,9 @@ install_pull_request_mock() {
   cat > "$GH_BIN/gh" <<EOF
 #!/usr/bin/env bash
 [ -z "\${GH_FAILS:-}" ] || exit 1
+# GitHub answers a suite filter by check name with no suite for a GitHub Actions
+# check, so a query using one finds no run here either.
+grep -qE 'checkSuites\([^)]*checkName' <<<"\$*" && exit 0
 while [ "\$1" != --jq ]; do shift; done
 jq -r "\$2" "$BATS_TEST_TMPDIR/pull-request.json"
 EOF
