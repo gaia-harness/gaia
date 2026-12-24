@@ -10,7 +10,6 @@ import {
   runSteps,
   startSupervisedStep,
   storybookSteps,
-  watchLaunchers,
 } from './storybook-steps';
 
 // Runs `pnpm build-storybook`, `pnpm pw` and `pnpm pw-ui` under the checkout's
@@ -56,8 +55,12 @@ const isInherited =
   fs.existsSync(path.join(lockDirectory, inheritedHolder));
 const holder = isInherited ? inheritedHolder : String(process.pid);
 
-// A killed `pnpm` above this process ends the run as a SIGTERM to it would.
-watchLaunchers(readLaunchers(), () => process.emit('SIGTERM', 'SIGTERM'));
+// A killed `pnpm` above this process ends the run; one already dead starts none.
+const launchers = readLaunchers();
+
+if (launchers === undefined) {
+  throw new Error('The pnpm that started this run is gone, so it stops.');
+}
 
 const lock =
   isInherited ? undefined : await acquireStorybookLock(lockDirectory);
@@ -67,6 +70,7 @@ try {
 
   if (refusal === undefined) {
     process.exitCode = await runSteps({
+      launchers,
       startStep: (step) =>
         startSupervisedStep(['pnpm', ...step], {
           cwd: packageDirectory,

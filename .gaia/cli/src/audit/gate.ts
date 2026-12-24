@@ -10,7 +10,7 @@ import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
 import {withNewFilesMarked} from './gate-new-files.js';
 import {selectGatePaths} from './gate-path-pattern.js';
-import {AuditStop} from './model.js';
+import {unfinishedPark} from './model.js';
 import {oracleOutcome} from './oracle-notice.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -230,8 +230,7 @@ const tierSteps = (
 // there is nothing for a repair to fix.
 const parkOnRefusal = (step: GateStep, {exitCode}: ProcessResult): void => {
   if (exitCode === 75) {
-    throw new AuditStop(
-      'parked',
+    throw unfinishedPark(
       `final gate: ${step.name} was refused while another run or Storybook server was using this checkout's Storybook build`
     );
   }
@@ -276,11 +275,10 @@ export const runSteps = async (
       `${result.stdout.slice(step.isLoggedWhole ? 0 : -LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n`
     );
 
-    parkOnRefusal(step, result);
-
     let verdict: ReturnType<NonNullable<GateStep['judge']>>;
 
     try {
+      parkOnRefusal(step, result);
       verdict = step.judge?.(result) ?? {
         isFailing: result.exitCode !== 0,
         log: '',

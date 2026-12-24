@@ -196,7 +196,8 @@ test('a run builds Storybook before Playwright, keeping its arguments', () => {
 // Signals reach the listeners directly: raising a real one would hit Vitest.
 const startSignaledRun = (
   script = 'setInterval(() => {}, 1000)',
-  interruptGraceMilliseconds?: number
+  interruptGraceMilliseconds?: number,
+  launchers?: number[]
 ) => {
   const listeners = new Map<NodeJS.Signals, (signal: NodeJS.Signals) => void>();
   const startStep = vi.fn(() => {
@@ -207,6 +208,7 @@ const startSignaledRun = (
   });
   const exitCode = runSteps({
     interruptGraceMilliseconds,
+    launchers,
     signals: {
       off: (signal) => listeners.delete(signal),
       on: (signal, listener) => listeners.set(signal, listener),
@@ -248,6 +250,31 @@ describe('a signal to the wrapper alone', () => {
     await expect(exitCode).resolves.toBe(1);
     expect(startStep).toHaveBeenCalledTimes(1);
   });
+
+  // Ctrl-C ends `pnpm` while the step below it is still cleaning up.
+  test.each([
+    ['no SIGINT', [], 'SIGTERM'],
+    ['a SIGINT', ['SIGINT'], null],
+  ] as const)(
+    'a launcher that dies after %s sends the step %s',
+    async (_label, interrupts, sent) => {
+      const launcherId = startHolder();
+      const {exitCode, raise} = startSignaledRun(undefined, undefined, [
+        launcherId,
+      ]);
+      const step = sleepers.at(-1)!;
+      for (const interrupt of interrupts) raise(interrupt);
+      process.kill(launcherId, 'SIGKILL');
+      // Past several of the watch's intervals.
+      await delay(1500);
+
+      expect(step.signalCode).toBe(sent);
+
+      step.kill('SIGKILL');
+
+      await expect(exitCode).resolves.toBe(1);
+    }
+  );
 
   // `kill -INT <pid>` reaches the wrapper only.
   test('a step still running after a SIGINT is stopped', async () => {
@@ -376,6 +403,19 @@ test('a run notices that a `pnpm` above it was killed', async () => {
 
   // Up to the outermost `pnpm`, so the shell that ran it is not watched.
   expect(findLaunchers(table, 70)).toStrictEqual([60, 50, 40, 30, 20]);
+
+  // A `pnpm` that died before the table was read leaves its shell under PID 1.
+  const orphaned = [
+    '    1     0 /sbin/init',
+    '   60     1 sh -c tsx .playwright/storybook-run.ts test',
+    '   70    60 node storybook-run.ts test',
+  ].join('\n');
+
+  expect(findLaunchers(orphaned, 70, 'pnpm/12')).toBeUndefined();
+  expect(findLaunchers(orphaned, 70)).toStrictEqual([]);
+  expect(
+    findLaunchers(orphaned.replace('/sbin/init', 'pnpm pw'), 70, 'pnpm/12')
+  ).toStrictEqual([]);
 
   const launcher = spawnSleeper();
   sleepers.push(launcher);

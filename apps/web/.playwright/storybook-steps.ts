@@ -203,9 +203,15 @@ const PNPM_COMMAND =
 /**
  * The ancestors of a process up to its outermost `pnpm`, read from a
  * `ps -o pid=,ppid=,command=` table: the processes a user or a supervisor kills
- * to stop the run. Empty without a `pnpm` above.
+ * to stop the run. Empty without a `pnpm` above. Undefined when `userAgent` says
+ * `pnpm` started the run, yet the whole chain up to PID 1 holds none: that
+ * `pnpm` is already dead.
  */
-export const findLaunchers = (table: string, processId: number): number[] => {
+export const findLaunchers = (
+  table: string,
+  processId: number,
+  userAgent?: string
+): number[] | undefined => {
   const rows = new Map(
     table.split('\n').map((line) => {
       const [id, parentId, ...command] = line.trim().split(/\s+/);
@@ -227,31 +233,75 @@ export const findLaunchers = (table: string, processId: number): number[] => {
     current = parentId;
   }
 
-  return ancestors.slice(0, launcherCount);
+  // PID 1 is never watched, but a container can run `pnpm` as it.
+  const isOrphaned =
+    userAgent?.startsWith('pnpm/') === true &&
+    launcherCount === 0 &&
+    rows.has(processId) &&
+    current <= 1 &&
+    !PNPM_COMMAND.test(rows.get(1)?.command ?? '');
+
+  return isOrphaned ? undefined : ancestors.slice(0, launcherCount);
 };
 
-/** This process's launchers, or none when the process table is unreadable. */
-export const readLaunchers = (): number[] => {
+/**
+ * This process's launchers, or none when the process table is unreadable.
+ * Undefined when they died before it could read them.
+ */
+export const readLaunchers = (): number[] | undefined => {
+  let table: string;
+
   try {
-    return findLaunchers(readProcessTable(), process.pid);
+    table = readProcessTable();
   } catch {
     return [];
+  }
+
+  return findLaunchers(table, process.pid, process.env.npm_config_user_agent);
+};
+
+// Off Linux `isProcessAlive` spawns a `ps` per process, too many for a poll.
+const areAllAlive = (processIds: number[]): boolean => {
+  if (process.platform === 'linux' || processIds.length === 0) {
+    return processIds.every(isProcessAlive);
+  }
+
+  try {
+    const states = execFileSync(
+      '/bin/ps',
+      ['-o', 'stat=', '-p', processIds.join(',')],
+      {encoding: 'utf8'}
+    );
+
+    // An exited process has no line, and a zombie's starts with Z.
+    return (
+      states.split('\n').filter((state) => /^\s*[^\sZ]/.test(state)).length ===
+      processIds.length
+    );
+  } catch (error) {
+    // `ps` exits 1 when none of them exists; another failure says nothing.
+    return (error as {status?: number}).status !== 1;
   }
 };
 
 /**
  * Calls `onGone` once a launcher has died, again on each check until it returns
  * true. A killed `pnpm` passes nothing on, so nothing else tells the run.
+ * Returns what stops the watch.
  */
 export const watchLaunchers = (
   launchers: number[],
   onGone: () => boolean
-): void => {
+): (() => void) => {
   const watch = setInterval(() => {
-    if (launchers.every(isProcessAlive)) return;
+    if (areAllAlive(launchers)) return;
     if (onGone()) clearInterval(watch);
   }, LAUNCHER_CHECK_INTERVAL_MILLISECONDS);
   watch.unref();
+
+  return () => {
+    clearInterval(watch);
+  };
 };
 
 /**
@@ -259,15 +309,18 @@ export const watchLaunchers = (
  * signaled child so that one can clean up before the lock is released, and
  * starts no further step. A step still running `interruptGraceMilliseconds`
  * after a SIGINT gets a SIGTERM: a SIGINT sent to this process alone never
- * reached it.
+ * reached it. A dead launcher stops the run as a SIGTERM does, except after a
+ * SIGINT: Ctrl-C reaches `pnpm` too, and must not cut that grace short.
  */
 export const runSteps = async ({
   interruptGraceMilliseconds = EXIT_TIMEOUT_MILLISECONDS,
+  launchers = [],
   signals = process,
   startStep,
   steps,
 }: {
   interruptGraceMilliseconds?: number;
+  launchers?: number[];
   signals?: SignalSource;
   startStep: (step: string[]) => ChildProcess;
   steps: string[][];
@@ -285,7 +338,10 @@ export const runSteps = async ({
     }
   };
 
+  let isInterruptedBySigint = false;
+
   const markInterrupted = () => {
+    isInterruptedBySigint = true;
     interruption.abort();
 
     if (child?.pid === undefined) return;
@@ -303,6 +359,12 @@ export const runSteps = async ({
 
   for (const signal of FORWARDED_SIGNALS) signals.on(signal, forwardSignal);
 
+  const stopWatching = watchLaunchers(launchers, () => {
+    if (!isInterruptedBySigint) forwardSignal('SIGTERM');
+
+    return true;
+  });
+
   try {
     for (const step of steps) {
       child = startStep(step);
@@ -315,6 +377,7 @@ export const runSteps = async ({
 
     return 0;
   } finally {
+    stopWatching();
     clearTimeout(escalation);
     await waitForExit(signaledIds);
     signals.off('SIGINT', markInterrupted);
