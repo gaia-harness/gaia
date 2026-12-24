@@ -11,15 +11,18 @@
  * files that file imports, the libraries it sources, the audit prompts it
  * loads, the files the pull request changes other than the release manifest
  * and, in the maintainer repository, a generated file, a file its finding names
- * or cites by `file:line`, a file swept for a shared name the entry renamed,
+ * or cites by `file:line`, an existing file its fix text asks for in words
+ * (`worded-name.ts`; a generated one in no repository), a file swept for a
+ * shared name the entry renamed,
  * its follow-through (`fix-follow-through.ts`), the release companions
  * (`fix-companions.ts`) and, in the maintainer repository, a
  * `linguist-generated` file when the fix changes an in-budget input it rebuilds
  * from (`isRebuiltBy` in `fix-generated.ts`). A finding that names no file (a
  * final-gate repair among them) takes the pull request's changed files and
  * those the run's committed fixes changed in place of one, though the same two
- * exceptions stay out of its budget. A path in any budgeted finding's budget is
- * in the fix's budget, whichever entry lists it.
+ * exceptions stay out of its budget. A file made by splitting one the fix took
+ * past the harness line limit (`fix-split.ts`) spends no budget. A path in any
+ * budgeted finding's budget is in the fix's budget, whichever entry lists it.
  */
 import path from 'node:path';
 import {publicName} from './challenge.js';
@@ -221,7 +224,7 @@ const assess = (
     wide,
   }: {isAboutToCommit: boolean; wide: BudgetOverrun['tooWide']}
 ): BudgetOverrun | undefined => {
-  const {context} = session;
+  const {context, split} = session;
   // Without both listings, an out-of-budget edit would commit unchecked.
   const reason = 'git could not list what the fix changed';
   const tracked = listedOrAbandon(listTrackedChanges(context), reason);
@@ -234,7 +237,7 @@ const assess = (
       ...declaredPaths(session).filter((file) => differing.has(file)),
       ...(isAboutToCommit ? tracked : []),
     ]),
-  ];
+  ].filter((file) => split?.created.has(file) !== true);
   const generated =
     context.isMaintainerRepo ?
       listedOrAbandon(
@@ -322,7 +325,7 @@ export const checkFixBudget = (
 
 // Found by prefix, since a release-excluded prompt's name stays out of the
 // shipped bundle.
-const MAINTAINER_PREFIX = 'maintainer-fixer-';
+export const MAINTAINER_PREFIX = 'maintainer-fixer-';
 
 /**
  * The fixer's maintainer-only instructions, appended in the maintainer repo

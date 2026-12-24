@@ -336,6 +336,11 @@ transforms:
           # maintainer bundle, which only the maintainer repository holds.
           # Anchored to the one bundled declaration.
           - "^var MANIFEST_CLI = \"\\.gaia/cli/gaia-maintainer\";$"
+          # The audit's tier plan runs the CLI bundle's rebuild check from the
+          # merge base's copy; an adopter's clone does not have the script, and
+          # the plan then runs the full audit. Anchored to the one bundled
+          # declaration.
+          - "^var CLI_BUNDLE_CHECK = \"\\.gaia/scripts/verify-cli-bundle-fresh\\.sh\";$"
           # The cross-file candidate script gates its GAIA-shipped edit arm on
           # the maintainer marker file existing; on an adopter clone the file
           # is absent, which keeps the arm off. Anchored to the one declaration.

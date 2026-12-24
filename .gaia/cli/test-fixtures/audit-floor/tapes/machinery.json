@@ -1,17 +1,19 @@
 {
   "files": {
-    ".claude/hooks/lib/gaia-packages.sh": "304a4b6750c438afb58fc07a6b1cc038c9a6584db18dbeb00ca746cc4bd34dfc",
+    ".claude/hooks/lib/gaia-packages.sh": "858e86fbd0635512519274bf55251047e63c5f18c10f2bfb7c2e8f8b085af1a9",
     ".claude/hooks/lib/safe-read.sh": "a2c4259eaa016e9eef052aef1e4494203dbe67991654c0032af9f4dcea0c92c3",
-    ".gaia/autonomy-protected-paths.json": "8fc3e4b997e5dff4c7ace248c14858d7f2e15677f9a6b46378eede7a3f2ed255",
+    ".gaia/autonomy-protected-paths.json": "678c9aa9b9bc8b0979e0fe8989cfe7eceb4f8b123a833a35812db388ac3b7ca7",
     ".gaia/packages.json": "e86cf57ec22d08c16e2955c48cd3574c782e07c902b75671d03ba40da664ace7",
     ".gaia/scripts/audit-fix-verify-state-lib.sh": "9d8be4552610f5b4ccb852f3b60ec6777b5cb92a20c646e6ee3eff84143b8877",
-    ".gaia/scripts/autonomy-lib.sh": "d5018332aba21f0281caa1cc6aa202783382175bc9df842c108fb1619e93a64f",
+    ".gaia/scripts/autonomy-lib.sh": "a45e9c37251d31b56e5764c53094da75c4a821008b6f2f21e329440c272472b1",
     ".gaia/scripts/main-root-lib.sh": "3a57569d4eeb4f12011beb7218a4e4d82faad29c63412d02d5045e4a01f1d986",
+    ".gaia/scripts/verify-cli-bundle-fresh.sh": "7510119caaa99e533c9d3d6348fd5313abbb406e4476912b24c3a2d4e5769af0",
     "apps/web/gaia.package.json": "4c56107594eacfbb2d64ebdf9cd1f7b9cf21fd3c61d77b28ef7e37be99bb9d43"
   },
-  "revision": "3121bd35ba5d04cdbf7ab626c091c129140ad940",
+  "revision": "7c4c41c9650d871cb14463d9da4af32d6c28b3f9",
   "scripts": [
     "be79161dd7b2a0eaef42e291b855f8390637887a1ad58774c55839f36a5e3529",
-    "c34ee97daa82209a80cb85566e03d8879f0f1257d6cdc62c65cb4c027c6d3560"
+    "c34ee97daa82209a80cb85566e03d8879f0f1257d6cdc62c65cb4c027c6d3560",
+    "e6ad132c7e48ef2e22dfa39c3dc0e6fb48e52dc2106b4c9a12f21ea6524a7f63"
   ]
 }
