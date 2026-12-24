@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, onTestFinished, test, vi} from 'vitest';
-import {spawn} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {once} from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,7 +20,13 @@ import {
   storybookSteps,
   watchLaunchers,
 } from '../.playwright/storybook-steps';
-import {isProcessAlive} from '../.playwright/worker-server';
+import {
+  isProcessAlive,
+  readProcessStatFields,
+} from '../.playwright/worker-server';
+
+// Every export keeps its behavior; a test can stage one answer.
+vi.mock('../.playwright/worker-server', {spy: true});
 
 const createLockDirectory = () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-lock-'));
@@ -97,6 +103,39 @@ describe('the lock one checkout’s builds and runs share', () => {
     await expect(
       acquireStorybookLock(directory, startHolder())
     ).resolves.toMatchObject({kind: 'acquired'});
+  });
+
+  // The first check is faked, so the start-time read meets a holder already
+  // gone. The caller's PID is the higher one, which never retries.
+  test('a holder that exits while it is checked blocks nothing', async () => {
+    const directory = createLockDirectory();
+    const exited = spawnSync(process.execPath, ['-e', '']);
+    writeEntry(directory, exited.pid, 'Thu Jan  1 00:00:00 1970');
+    vi.mocked(isProcessAlive).mockReturnValueOnce(true);
+
+    await expect(
+      acquireStorybookLock(directory, exited.pid + 1)
+    ).resolves.toMatchObject({kind: 'acquired'});
+  });
+
+  // Claims to be Linux, so the start-time read is one a test can make fail.
+  test('a running holder whose start time cannot be read still blocks', async () => {
+    const directory = createLockDirectory();
+    const holderPid = startHolder();
+    writeEntry(directory, holderPid, 'Thu Jan  1 00:00:00 1970');
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', {...platform, value: 'linux'});
+    vi.mocked(readProcessStatFields).mockImplementation(() => {
+      throw new Error('unreadable');
+    });
+    onTestFinished(() => {
+      vi.mocked(readProcessStatFields).mockReset();
+      Object.defineProperty(process, 'platform', platform);
+    });
+
+    await expect(
+      acquireStorybookLock(directory, startHolder())
+    ).resolves.toMatchObject({holderPid, kind: 'held'});
   });
 
   // Two that start together each see the other's file; the higher PID backs out.

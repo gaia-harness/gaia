@@ -71,8 +71,13 @@ const isStillHolding = (entry: string, pid: number): boolean => {
     return false;
   }
 
+  const currentStartTime = readStartTime(pid);
+
+  // The read also fails when the holder is reaped after the check above.
+  if (currentStartTime === undefined && !isProcessAlive(pid)) return false;
+
   return isEntryHeld({
-    currentStartTime: readStartTime(pid),
+    currentStartTime,
     isAlive: true,
     recordedStartTime,
   });
