@@ -77,7 +77,7 @@ Before a later audit, review the same way, but only what you committed since the
 <main-checkout>/.gaia/cli/gaia audit specialist-question --pr <N> --root <worktree>
 ```
 
-When the person already said which audit to run, add `--answer yes` (the specialist audit) or `--answer no` (the default one), which records it for this pull request, and run that audit. Otherwise act on `question` in the JSON line it prints:
+When the person asked for one of the two audits themselves since the last run, add `--answer yes` (the specialist audit) or `--answer no` (the default one), which records it for this pull request, and run that audit. Otherwise act on `question` in the JSON line it prints:
 
 - `yes`: the person chose the specialist audit earlier. Add `--specialist` to the command in step 5.
 - `no` or `none`: run the default audit and ask nothing.
@@ -111,7 +111,7 @@ Then read the log's last line, `audit <verdict> head <sha>`:
 - **Exit 2**: fix what stderr names and run again.
 - **Exit 1**: report the stderr line. Offer another run on a driver error. On `audit publish-failed`, do not merge.
 
-**The specialist offer.** After a clean audit, with a person present, when the line before the verdict starts `specialist audit offered:` or `specialist audit not offered`, run the command of **The specialist question** again. When it prints `no` and no reason on that line starts with `the review`, the person already declined for these paths: ask nothing. Otherwise, also when the command fails, ask one `AskUserQuestion`, header `Specialist`, "Run a specialist audit?": `Run specialist audit` (the same command with `--specialist`; its verdict replaces this one) and `Skip (merge on the audit result)`. When offered, name the files in `paths`, anything in `unread` and each reason that starts with `the review`, or every reason on that line when the command failed; recommend the run when there is such a reason, and by that question's rule when there is none. When not offered, recommend `Skip` and say nothing fired. Name no price. Record the answer the same way, with `--answer`.
+**The specialist offer.** After a clean audit, with a person present, when the line before the verdict starts `specialist audit offered:` or `specialist audit not offered`, run the command of **The specialist question** again. When it prints `no` and no reason on that line starts with `the review`, the person already declined for these paths: ask nothing. Otherwise, also when the command fails, ask one `AskUserQuestion`, header `Specialist`, "Run a specialist audit?": `Run specialist audit` (the same command with `--specialist`; its verdict replaces this one) and `Skip (merge on the audit result)`. When offered, name the files in `paths`, anything in `unread` and each reason that starts with `the review`, or every reason on that line when the command failed; recommend the run when a reason starts with `the review`, and otherwise by that question's rule. When not offered, recommend `Skip` and say nothing fired. Name no price. Record the answer the same way, with `--answer`.
 
 **The oracle results.** After a `--specialist` or `--loop` audit, whatever its verdict, read `oracles/results.md` in the record's `audit_folder` when it exists. Tell the user each high or critical advisory, and each oracle that failed or did not finish.
 
