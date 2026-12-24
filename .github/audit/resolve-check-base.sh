@@ -86,9 +86,11 @@ set -euo pipefail
 MAXIMUM_WALK_COMMIT_COUNT=50
 # The --pull-request form's bounds. One lookup's rate-limit cost grows with their
 # product, and every job that makes one draws on the repository's hourly limit.
-# A pull request whose last green run is further back is compared whole.
+# A pull request whose last green run is further back is compared whole. The
+# suite bound is wide because every title or body edit of the pull request can
+# start one more workflow run, and so one more suite, on its head commit.
 LOOKUP_COMMIT_COUNT=20
-LOOKUP_CHECK_SUITE_COUNT=20
+LOOKUP_CHECK_SUITE_COUNT=50
 RECORD_TITLE='Tested commit'
 
 pull_request_given=0

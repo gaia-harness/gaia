@@ -136,6 +136,38 @@ export const readRows = (
   ];
 };
 
+// GitHub creates a job that waits on others a moment after the last of them
+// ends, so one read in that gap shows neither that job nor anything running.
+const MISSING_CHECK_REREAD_SECONDS = 10;
+
+/**
+ * `readRows`, read a second time when a required check has no run although
+ * Actions jobs ran there and none runs now.
+ */
+export const readSettledRows = (
+  context: Pick<FlowContext, 'effects' | 'root'>,
+  sha: string,
+  required: readonly string[]
+): CheckRow[] | undefined => {
+  const rows = readRows(context, sha);
+
+  if (
+    rows === undefined ||
+    !rows.some((row) => row.isActionsRun === true) ||
+    rows.some((row) => row.isRunningAction === true) ||
+    required.every((name) => rows.some((row) => row.name === name))
+  ) {
+    return rows;
+  }
+
+  context.effects.run('sleep', [String(MISSING_CHECK_REREAD_SECONDS)], {
+    cwd: context.root,
+    timeoutSeconds: GH_TIMEOUT_SECONDS,
+  });
+
+  return readRows(context, sha);
+};
+
 // The notice title the required jobs of tests.yml and cli-tests.yml write when
 // their Node legs were cancelled and none failed. Such a job has to fail then, so
 // its conclusion alone reads as a red check. audit-ci-tests.yml writes no such

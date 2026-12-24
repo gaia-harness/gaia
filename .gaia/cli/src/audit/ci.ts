@@ -8,11 +8,12 @@ import type {CheckRow} from './ci-checks.js';
 import {
   isUnfinished,
   readRows,
+  readSettledRows,
   stateOf,
   stopCancelledLegs,
   wasRed,
 } from './ci-checks.js';
-import {tailPerJob} from './ci-log-tail.js';
+import {gatheredBy, tailPerJob} from './ci-log-tail.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {runBounded} from './gate.js';
 import {AuditStop, unfinishedPark} from './model.js';
@@ -104,12 +105,20 @@ const readRequiredNames = (context: CiReadContext): string[] | undefined => {
   }
 };
 
-// Checks from one workflow run share its log: `logs` holds each run's log,
-// fetched once.
+// Checks from one workflow run share its log: `runs` holds each run's log and
+// job times, fetched once.
 const failureLogTail = (
   context: FlowContext,
   row: CheckRow | undefined,
-  {logs, maxCharacters}: {logs: Map<string, string>; maxCharacters: number}
+  {
+    maxCharacters,
+    required,
+    runs,
+  }: {
+    maxCharacters: number;
+    required: readonly string[];
+    runs: Map<string, {jobTimes: string; log: string}>;
+  }
 ): string => {
   const runId = /\/actions\/runs\/(\d+)/.exec(row?.url ?? '')?.[1];
 
@@ -117,20 +126,28 @@ const failureLogTail = (
     return `no job log is available for this check (${row?.url ?? 'no link'})`;
   }
 
-  const log =
-    logs.get(runId) ??
-    context.effects.run('gh', ['run', 'view', runId, '--log-failed'], {
+  const view = (...query: string[]): string =>
+    context.effects.run('gh', ['run', 'view', runId, ...query], {
       cwd: context.root,
       timeoutSeconds: GH_TIMEOUT_SECONDS,
     }).stdout;
+  const run = runs.get(runId) ?? {
+    jobTimes: view(
+      '--json',
+      'jobs',
+      '--jq',
+      '.jobs[] | [.name, .startedAt, .completedAt] | @tsv'
+    ),
+    log: view('--log-failed'),
+  };
 
-  logs.set(runId, log);
+  runs.set(runId, run);
 
-  const tail = tailPerJob(
-    log.trimEnd().split('\n'),
-    row?.name,
-    maxCharacters
-  ).join('\n');
+  const tail = tailPerJob(run.log.trimEnd().split('\n'), {
+    isGathered: gatheredBy(run.jobTimes, row?.name, required),
+    maxCharacters,
+    ownJob: row?.name,
+  }).join('\n');
 
   return tail === '' ? `the failed job's log is empty (${row?.url})` : tail;
 };
@@ -149,7 +166,10 @@ export const requiredChecksProblem = (
   {isEveryRowRequired = false}: {isEveryRowRequired?: boolean} = {}
 ): string | undefined => {
   const required = readRequiredNames(context);
-  const rows = readRows(context, head);
+  const rows =
+    required === undefined ? undefined : (
+      readSettledRows(context, head, required)
+    );
 
   if (required === undefined || rows === undefined) {
     return `cannot read PR ${context.pr}'s required checks with gh`;
@@ -249,7 +269,7 @@ const classifyFailures = async (context: FlowContext): Promise<CiResult> => {
 
   if (blamed.length === 0) return {kind: 'green'};
 
-  const logs = new Map<string, string>();
+  const runs = new Map<string, {jobTimes: string; log: string}>();
   const raw = blamed.map((name) => ({
     category: 'ci',
     failure_scenario: failureLogTail(
@@ -258,7 +278,11 @@ const classifyFailures = async (context: FlowContext): Promise<CiResult> => {
         (row) =>
           row.name === name && (row.state === 'fail' || row.state === 'stopped')
       ),
-      {logs, maxCharacters: Math.floor(CI_LOG_CHARACTERS / blamed.length)}
+      {
+        maxCharacters: Math.floor(CI_LOG_CHARACTERS / blamed.length),
+        required,
+        runs,
+      }
     ),
     file: name,
     severity: 'Critical',
@@ -273,7 +297,7 @@ const waitOutPreAuditChecks = async (
   required: readonly string[]
 ): Promise<void> => {
   for (let attempt = 1; attempt <= WAIT_ATTEMPTS; attempt += 1) {
-    const rows = readRows(context, context.preAuditHead);
+    const rows = readSettledRows(context, context.preAuditHead, required);
 
     if (rows === undefined) return;
 

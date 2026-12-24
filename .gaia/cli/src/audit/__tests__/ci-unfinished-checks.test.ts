@@ -102,6 +102,31 @@ const UNFINISHED_TABLE: readonly (readonly [
   ['red, third-party status pending', FAILED, THIRD_PARTY_STATUS, RED, false],
 ];
 
+// The first read lands after the last leg ends and before GitHub lists the job
+// that waits on it.
+test.each([
+  ['running', PENDING, NOT_PASSED],
+  ['red', FAILED, RED],
+  ['still missing', MISSING, MAY_START],
+])(
+  'a required check missing from the first read and %s on the second',
+  (_name, second, refusal) => {
+    const leg = reported('leg', 'failure');
+    const {context} = setup({
+      heads: {[OLD_HEAD]: {runs: [leg]}},
+      laterRuns: {
+        [OLD_HEAD]: [[leg, ...(second === undefined ? [] : [second])]],
+      },
+      required: ['build'],
+      wait: {exitCode: 0},
+    });
+
+    expect(requiredChecksProblem(context, OLD_HEAD) ?? MAY_START).toContain(
+      refusal
+    );
+  }
+);
+
 test('the refusal names a job that holds the audit, so a stuck one can be found', () => {
   const {context} = setup({
     heads: {[OLD_HEAD]: {runs: [GREEN, reported('stuck job', null)]}},

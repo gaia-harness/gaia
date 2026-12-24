@@ -286,6 +286,57 @@ EOF
   [ "$checked" -eq 4 ]
 }
 
+# bats test_tags=whole-tree
+@test "the app suite compares with the pull request's base branch when the lookup is cut off" {
+  require_yaml_parser
+  local body repository="$BATS_TEST_TMPDIR/cut-off" bin="$BATS_TEST_TMPDIR/cut-off-bin"
+  body="$(field tests.yml "[s['run'] for s in jobs['tests']['steps'] if s.get('id') == 'base'][0]")"
+  git init -q "$repository"
+  git -C "$repository" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm base --allow-empty
+  git -C "$repository" update-ref refs/remotes/origin/release HEAD
+  # `timeout` exits 124 when it stops a command that ran too long.
+  mkdir -p "$bin"
+  # shellcheck disable=SC2016 # the stub's own arguments
+  printf '#!/bin/sh\n[ "$1" = 60 ] || exit 0\nexit 124\n' >"$bin/timeout"
+  chmod +x "$bin/timeout"
+  : >"$BATS_TEST_TMPDIR/output"
+  run env PATH="$bin:$PATH" PULL_REQUEST=1 HEAD_COMMIT= GITHUB_BASE_REF=release GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" \
+    bash -c 'cd "$1" && bash -c "$2"' _ "$repository" "$body"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$(cat "$BATS_TEST_TMPDIR/output")" = base=refs/remotes/origin/release ]
+}
+
+# bats test_tags=whole-tree
+@test "only a bats leg of the audit suite chooses an earlier commit, and the others log what they compare (case table)" {
+  require_yaml_parser
+  local body stub="$BATS_TEST_TMPDIR/shard-chooser" shard expected checked=0
+  body="$(field audit-ci-tests.yml "[s['run'] for s in jobs['shards']['steps'] if s.get('id') == 'change'][0]")"
+  # shellcheck disable=SC2016 # a workflow expression
+  [ "$(field audit-ci-tests.yml "[s['env']['SHARD'] for s in jobs['shards']['steps'] if s.get('id') == 'change'][0]")" = '${{ matrix.shard }}' ]
+  mkdir -p "$stub/.gaia/tests"
+  # shellcheck disable=SC2016 # the stub's own variables
+  printf 'echo tested=stub >>"$1"\n' >"$stub/.gaia/tests/ci-change-base.sh"
+  while IFS='|' read -r shard expected; do
+    : >"$BATS_TEST_TMPDIR/output"
+    run env SHARD="$shard" GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" \
+      bash -c 'cd "$1" && bash -c "$2"' _ "$stub" "$body"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(cat "$BATS_TEST_TMPDIR/output")" = "$expected" ] \
+      || { echo "$shard gave $(cat "$BATS_TEST_TMPDIR/output")"; return 1; }
+    if [ -z "$expected" ]; then
+      grep -qF "comparing the whole pull request" <<<"$output" || { echo "$shard logged: $output"; return 1; }
+    fi
+    checked=$((checked + 1))
+  done <<'EOF'
+sandbox|
+concurrency|
+commitlint|
+protected-tests|
+misc|tested=stub
+EOF
+  [ "$checked" -eq 5 ]
+}
+
 # The rule: a filter arms the CLI suite when the whole pull request matches it
 # and, with an earlier green run, the change since that run matches it too.
 # bats test_tags=whole-tree

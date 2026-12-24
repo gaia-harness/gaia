@@ -176,7 +176,14 @@ jobs:
           TESTED_COMMIT: ${{ needs.release-fast-path.outputs.tested }}
           MERGE_COMMIT: ${{ github.sha }}
           EVENT_NAME: ${{ github.event_name }}
-        run: bash .gaia/tests/ci-change-base.sh "$GITHUB_OUTPUT"
+          SHARD: ${{ matrix.shard }}
+        run: |
+          case "$SHARD" in
+            sandbox | concurrency | commitlint | protected-tests)
+              echo "comparing the whole pull request: this leg never narrows to the change since an earlier run"
+              ;;
+            *) bash .gaia/tests/ci-change-base.sh "$GITHUB_OUTPUT" ;;
+          esac
       # A pull request that touches nothing these filters list reports this
       # check green without installing or running anything.
       #

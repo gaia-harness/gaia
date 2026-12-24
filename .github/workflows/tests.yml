@@ -127,7 +127,7 @@ jobs:
             base="refs/remotes/origin/${GITHUB_BASE_REF}"
             echo "tests: comparing the whole pull request: git could not read what it changes" >&2
           else
-            base="$(bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --head-commit "$HEAD_COMMIT" --print commit 'Vitest and Playwright' || echo refs/remotes/origin/main)"
+            base="$(timeout 60 bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --head-commit "$HEAD_COMMIT" --print commit 'Vitest and Playwright' || echo "refs/remotes/origin/${GITHUB_BASE_REF:-main}")"
           fi
           echo "base=${base}" >> "$GITHUB_OUTPUT"
           echo "tests: incremental base = ${base}" >&2

@@ -43,6 +43,16 @@ esac
 # GitHub answers a suite filter by check name with no suite for a GitHub Actions
 # check, so a query using one finds no run here either.
 grep -qE 'checkSuites\([^)]*checkName' <<<"\$*" && exit 0
+# Each commit answers with its newest suites alone, as GitHub's \`last:\` does.
+for argument in "\$@"; do
+  case "\$argument" in
+    suites=*)
+      jq --argjson suites "\${argument#suites=}" '.data.repository.pullRequest.commits.nodes[].commit.checkSuites.nodes |= .[-\$suites:]' \\
+        "$BATS_TEST_TMPDIR/pull-request.json" >"$BATS_TEST_TMPDIR/newest-suites.json"
+      mv "$BATS_TEST_TMPDIR/newest-suites.json" "$BATS_TEST_TMPDIR/pull-request.json"
+      ;;
+  esac
+done
 while [ "\$1" != --jq ]; do shift; done
 jq -r "\$2" "$BATS_TEST_TMPDIR/pull-request.json"
 EOF
@@ -206,6 +216,22 @@ EOF
     "$BATS_TEST_TMPDIR/pull-request.json" >"$BATS_TEST_TMPDIR/edited.json"
   mv "$BATS_TEST_TMPDIR/edited.json" "$BATS_TEST_TMPDIR/pull-request.json"
   printf '{"head_repository": {"full_name": "someone/gaia"}}\n' >"$BATS_TEST_TMPDIR/run-103.json"
+  resolve_for_pull_request --pull-request 7 --print tested "$CHECK"
+  [ "$output" = "$NEWER_TESTED" ]
+}
+
+# Each title or body edit of a pull request can add a workflow run, and so a
+# suite, to its head commit.
+@test "the pull request form still finds a record behind many later workflow runs on the same commit" {
+  add_commit older
+  add_commit newer
+  OLDER_TESTED="$(printf 'a%.0s' {1..40})"
+  NEWER_TESTED="$(printf 'b%.0s' {1..40})"
+  install_pull_request_mock FAILURE SUCCESS+recorded
+  jq '.data.repository.pullRequest.commits.nodes[1].commit.checkSuites.nodes
+      += [range(30) | {workflowRun: {databaseId: (200 + .)}, checkRuns: {nodes: []}}]' \
+    "$BATS_TEST_TMPDIR/pull-request.json" >"$BATS_TEST_TMPDIR/edited.json"
+  mv "$BATS_TEST_TMPDIR/edited.json" "$BATS_TEST_TMPDIR/pull-request.json"
   resolve_for_pull_request --pull-request 7 --print tested "$CHECK"
   [ "$output" = "$NEWER_TESTED" ]
 }

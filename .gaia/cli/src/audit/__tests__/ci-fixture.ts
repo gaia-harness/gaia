@@ -43,6 +43,8 @@ export const setup = (options: {
   /** Annotation titles by check run id. */
   annotations?: Record<number, string>;
   heads?: Heads;
+  /** What `gh run view --json jobs` prints. */
+  jobs?: string;
   laterRuns?: LaterRuns;
   /** What `gh run view --log-failed` prints. */
   log?: string;
@@ -59,6 +61,8 @@ export const setup = (options: {
       if (call.command === 'gh' && call.args[0] === 'pr') return ok('main\n');
 
       if (call.command === 'gh' && call.args[0] === 'run') {
+        if (call.args.includes('--json')) return ok(options.jobs ?? '');
+
         return ok(options.log ?? `${'line\n'.repeat(100)}boom`);
       }
 

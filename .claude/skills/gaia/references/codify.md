@@ -172,7 +172,7 @@ When any `git` or `gh` command below fails, print its error and end the run. Do 
 2. **Commit every file this run wrote or removed, and no other, and push**, with the message in a file: `chore(codify): <what was approved and declined>`.
 3. **Open the pull request**: `gh pr create --draft --title "<the commit subject>" --body-file <file>`.
 4. **Audit it.** Read `wiki/concepts/PR Merge Workflow.md` and run its `## Run the audit`. A pull request that only changes `.gaia/codify-declines/` is out of audit scope: it skips the checks before the first audit too. Give it its review now instead, by `.claude/skills/gaia/references/pr-review.md`. When that review stops, say why and end the run with the pull request open.
-5. **Wait for the required checks** with `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 90` in the background.
+5. **Wait for the required checks** with `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 90` in the background with a `timeout` of 3600000, since a background call with no `timeout` is stopped after 10 minutes. When it ends with no verdict line, run it again.
    - `GREEN`: go on. When `gh pr checks <N> --required` lists no check but `GAIA-Audit`, or none at all, first wait with `gh run watch <run id>` for the workflow runs `gh pr checks <N>` lists, and treat a failed one as `CHECK_FAILED`. `gh pr checks` also exits non-zero when a check failed or is pending, or none is listed: here that does not end the run.
    - `TIMEOUT`: when stderr says that no required check is declared, first wait for the workflow runs as under `GREEN`. Otherwise go on.
    - `CHECK_FAILED`: read the check's log, say which and why, and end the run with the pull request open.

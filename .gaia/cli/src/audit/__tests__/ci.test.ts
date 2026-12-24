@@ -36,6 +36,10 @@ const stageNames = (
 const logOf = (name: string, count: number): string[] =>
   Array.from({length: count}, (_, index) => `${name}\tRun\tline ${index}`);
 
+// A job's line of `gh run view --json jobs`, its start and end as `mm:ss`.
+const times = (job: string, start: string, end: string): string =>
+  `${job}\t2026-01-01T00:${start}Z\t2026-01-01T00:${end}Z`;
+
 const longLogOf = (name: string): string[] =>
   logOf(name, 60).map((line) => `${line} ${'x'.repeat(200)}`);
 
@@ -138,8 +142,41 @@ describe('waitForCi', () => {
     }
   );
 
+  // `value sets` runs beside the legs and `test` waits on them.
+  test.each([
+    ['value sets', ['value sets']],
+    ['test', ['leg', 'test']],
+  ])(
+    'the finding for %s holds only the jobs it gathers, never another required check',
+    async (name, kept) => {
+      const row = {...checkRun('failure'), name};
+      const {context} = setup({
+        heads: {[NEW_HEAD]: {runs: [row]}},
+        jobs: [
+          times('value sets', '00:00', '01:00'),
+          times('leg', '00:00', '05:00'),
+          times('other required', '00:00', '00:30'),
+          times('test', '05:05', '05:30'),
+        ].join('\n'),
+        log: ['value sets', 'leg', 'other required', 'test']
+          .flatMap((job) => logOf(job, 1))
+          .join('\n'),
+        required: ['value sets', 'test', 'other required'],
+        wait: {exitCode: 4},
+      });
+      const result = await waitForCi(context);
+      const [finding] = (result.kind === 'new-failures' ?
+        result.findings
+      : []) as unknown as {failure_scenario: string}[];
+
+      expect(finding?.failure_scenario.split('\n')).toEqual(
+        kept.flatMap((job) => logOf(job, 1))
+      );
+    }
+  );
+
   test('keeps the findings of long logs small enough for one comment', async () => {
-    const jobs = ['leg 1', 'leg 2', 'leg 3', 'leg 4', 'leg 5', 'test'];
+    const jobs = ['leg 1', 'leg 2', 'leg 3', 'leg 4', 'leg 5', 'gather'];
     const {context} = setup({
       heads: {
         [NEW_HEAD]: {runs: [checkRun('failure'), build('failure')]},

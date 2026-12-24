@@ -53,16 +53,59 @@ const shareCharacters = (
   return shared;
 };
 
+// GitHub's job times. A `gh` answer in any other shape is no time.
+const JOB_TIME = /^\d{4}-\d\d-\d\dT[\d.:]+Z$/u;
+
 /**
- * The end of each failed job's log, the check's own job last. A required job
- * that gathers other jobs' results fails with them, so its own log alone, or
- * one tail over the whole run, would lose the failure itself. `maxCharacters`
- * bounds the whole result, newlines included.
+ * Which of a workflow run's other jobs `ownJob` gathers, from `jobTimes`, one
+ * `<name>\t<startedAt>\t<completedAt>` line per job: a job that waits on others
+ * starts after they end, and one beside them starts before. A job in `required`
+ * is never gathered, since it gets its own finding. A job with no time to
+ * compare counts as gathered, so a failed read loses no log.
+ */
+export const gatheredBy = (
+  jobTimes: string,
+  ownJob: string | undefined,
+  required: readonly string[]
+): ((job: string) => boolean) => {
+  const times = new Map(
+    jobTimes.split('\n').map((line) => {
+      const [name = '', ...stamps] = line.split('\t');
+
+      return [
+        name,
+        stamps.map((stamp) => (JOB_TIME.test(stamp) ? stamp : undefined)),
+      ] as const;
+    })
+  );
+  const ownStart = times.get(ownJob ?? '')?.[0];
+
+  return (job) => {
+    if (required.includes(job)) return false;
+
+    const end = times.get(job)?.[1];
+
+    return ownStart === undefined || end === undefined || end <= ownStart;
+  };
+};
+
+/**
+ * The end of the check's own failed log, after that of each job `isGathered`
+ * names. A required job that gathers other jobs' results fails with them, so
+ * its own log alone, or one tail over the whole run, would lose the failure
+ * itself. `maxCharacters` bounds the whole result, newlines included.
  */
 export const tailPerJob = (
   lines: readonly string[],
-  ownJob: string | undefined,
-  maxCharacters: number
+  {
+    isGathered,
+    maxCharacters,
+    ownJob,
+  }: {
+    isGathered: (job: string) => boolean;
+    maxCharacters: number;
+    ownJob: string | undefined;
+  }
 ): string[] => {
   const linesByJob = new Map<string, string[]>();
 
@@ -76,7 +119,7 @@ export const tailPerJob = (
 
   const own = linesByJob.get(ownJob ?? '') ?? [];
   const others = [...linesByJob]
-    .filter(([job]) => job !== (ownJob ?? ''))
+    .filter(([job]) => job !== (ownJob ?? '') && isGathered(job))
     .map(([, jobLines]) => jobLines);
   const otherTail = Math.min(
     LOG_TAIL_LINES,
