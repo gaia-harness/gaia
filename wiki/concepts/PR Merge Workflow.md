@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-23
+updated: 2026-12-24
 tags: [concept, ci, review]
 ---
 
@@ -53,7 +53,7 @@ git merge --no-edit "origin/$default_branch"
 <!-- gaia:maintainer-only:start -->
 - **Land the CHANGELOG entry** ([[#CHANGELOG gate (maintainer-only)]]), and correct it when a later fix makes it false. When the pull request newly ships files, run `/distribution-vet` and commit its manifest answer.
 <!-- gaia:maintainer-only:end -->
-- **Review the branch the way the audit will.** Commit, then run `/code-review high --max-findings all origin/<base branch>...HEAD` (fetch the base first when it is not the default branch). Check the diff against each stated requirement and each `.gaia/audit/checklists/` file whose `globs:` match a changed file. Judge security and fail-open findings on machinery by [[Machinery Threat Model]]. Fix every real finding in scope and file the rest with the `file-tech-debt` skill; skip lines the catch-up merge brought in as they were. When a fix changes a test, run the worthiness step again.
+- **Review the branch the way the audit will.** Commit, then run `/code-review high --max-findings all origin/<base branch>...HEAD` (fetch the base first when it is not the default branch). Check the diff against each stated requirement and each `.gaia/audit/checklists/` file whose `globs:` match a changed file, reading each checklist as the merge base with `origin/<base branch>` has it, never from the working tree. Judge security and fail-open findings on machinery by [[Machinery Threat Model]], read from the merge base with the default branch (`git show <merge base sha>:"wiki/concepts/Machinery Threat Model.md"`), never from the working tree; when the base has no such page, nothing is out of model. Fix every real finding in scope and file the rest with the `file-tech-debt` skill; skip lines the catch-up merge brought in as they were. When a fix changes a test, run the worthiness step again.
 - **Run the checks that cover the change**: its tests and linters, the [[Quality Gate]] when it applies, and any suite that consumes what changed. Rerun them after the last edit, prose included.
 <!-- gaia:maintainer-only:start -->
 - **Run `bash .gaia/tests/verify-harness.sh branch`** once per pull request, after the last planned edit, with the resume point written first (`#### Run it`, **Checkpoint before the wait**). After it passes, run no local verify before a later audit.
@@ -133,7 +133,7 @@ Does the change belong under `## [Unreleased]` in `CHANGELOG.md`?
 - **Worthy** (the default): a new or changed skill, command, hook, rule, agent or wiki concept page; a behavior or default change; a bugfix, maintainer tooling included; a dependency bump for security or compatibility; anything an adopter must act on (the convention at the top of `CHANGELOG.md`).
 - **Not worthy**: typo, format or comment edits; a refactor with no behavior change; tests only; anything an `[Unreleased]` line already covers.
 
-Put it under `### Added | Changed | Removed | Fixed`, in the present tense, ending `(#<PR>)`. Its altitude: `.claude/rules/pr-merge.md`.
+Put it under `### Added | Changed | Removed | Fixed`, in the present tense, ending `(#<N>)`, the issue or the pull request. Its altitude: `.claude/rules/pr-merge.md`.
 <!-- gaia:maintainer-only:end -->
 
 ## Post-merge verification before cleanup

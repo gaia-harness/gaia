@@ -84,7 +84,7 @@ After `filed`, `matched` or `diverted`, delete the finding file.
 The two are separate: a one-file fix whose correct behavior is in question is `narrow` and `hard`.
 <!-- gaia:maintainer-only:start -->
 
-**`audience`** (GAIA maintainers), who can observe the defect: `adopter` when something GAIA ships misbehaves, misleads or blocks them; `maintainer` when it shows only in GAIA's own repository. Start from the cited path (release-excluded means `maintainer`), then let the failure decide.
+**`audience`** (GAIA maintainers), who can observe the defect or proposed change: `adopter` when something GAIA ships misbehaves, misleads or blocks them, or would change for them; `maintainer` when it shows only in GAIA's own repository. Start from the cited path (release-excluded means `maintainer`), then let the failure or the change decide.
 <!-- gaia:maintainer-only:end -->
 
 To decline a tech-debt issue, close it as not planned: only that, or the `wontfix` label, stops it from being filed again. Close a fix as completed and a duplicate as a duplicate.
