@@ -57,7 +57,8 @@ const describeHeldLock = (): string => {
   try {
     holder = ` (PID ${fs.readFileSync(holderFile, 'utf8')})`;
   } catch {
-    // The holder took the lock a moment ago and has not written its PID yet.
+    // The checkout's first holder has not written its PID yet. The file is never
+    // removed, so a later one can briefly read as the previous holder.
   }
 
   return `GAIA: a \`pnpm pw\`, \`pnpm pw-ui\` or \`pnpm build-storybook\` run is in progress in this tree${holder}, and a new build would delete the files it builds or serves. Wait for that run to end, then run this again.`;

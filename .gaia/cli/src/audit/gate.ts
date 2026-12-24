@@ -226,7 +226,7 @@ const tierSteps = (
 };
 
 // `pnpm pw` exits 75 when another run holds the Storybook lock, or when a
-// Storybook server started without it is serving the build: no test ran, so
+// Storybook server with no lock behind it is still listening: no test ran, so
 // there is nothing for a repair to fix.
 const parkOnRefusal = (step: GateStep, {exitCode}: ProcessResult): void => {
   if (exitCode === 75) {

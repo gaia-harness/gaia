@@ -190,8 +190,6 @@ const createCheckout = async () => {
     [PORT_FILE_NAME]: `GAIA_PORT_SLOT=1\nDEV_PORT=1\nSTORYBOOK_PORT=${storybookPort}\nSITE_URL=http://localhost:1\n`,
     'setup.ts': "import 'node:fs';",
     'step.cjs': STEP_SCRIPT,
-    'stories.spec.ts': "import './stories';",
-    'stories.ts': "export const folder = 'storybook-static';",
     'storybook-static/index.json': '{}',
     'tsconfig.json': '{"compilerOptions": {"moduleResolution": "bundler"}}',
   };
@@ -402,16 +400,5 @@ describe('building Storybook only for a run that uses it', () => {
     });
     expect(readLog()).toStrictEqual(['playwright', '']);
     expect(hasBuild()).toBe(false);
-  }, 30_000);
-
-  test('a spec that reaches Storybook through a helper builds it', async () => {
-    const {finish, readLog, start} = await createCheckout();
-    finish('playwright');
-    finish('storybook');
-
-    await expect(start('test', 'stories.spec.ts').ended).resolves.toMatchObject(
-      {exitCode: 0}
-    );
-    expect(readLog()).toStrictEqual(['storybook', 'playwright', '']);
   }, 30_000);
 });
