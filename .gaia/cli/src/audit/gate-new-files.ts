@@ -3,8 +3,7 @@
  * and refused when the fixer's result does not declare them.
  */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
-import {excludeUntracked} from './fix-exclude.js';
-import type {GateResult, GateStep} from './gate.js';
+import type {GateStep} from './gate.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {git, succeeded} from './step-helpers.js';
@@ -26,11 +25,11 @@ const logFailure = (
 // strings: a declared directory, `./` path or glob marks what the commit
 // stages. An untracked file outside them stays unmarked, since the commit
 // leaves it out. When git cannot list or mark them, the checks run without
-// the marks, and this returns undefined.
+// the marks.
 const markNewFiles = (
   context: GitContext,
   newFiles: readonly string[]
-): string[] | undefined => {
+): string[] => {
   if (newFiles.length === 0) return [];
 
   const listed = git(
@@ -46,7 +45,7 @@ const markNewFiles = (
   if (listed.exitCode !== 0) {
     logFailure(context, 'list');
 
-    return undefined;
+    return [];
   }
 
   const added = splitZStream(listed.stdout);
@@ -65,7 +64,7 @@ const markNewFiles = (
   if (marked.exitCode !== 0) {
     logFailure(context, 'mark');
 
-    return undefined;
+    return [];
   }
 
   return added;
@@ -98,7 +97,7 @@ const takeMarksOff = (
   succeeded("git reset of the fix's new files", reset, cause);
 };
 
-const UNDECLARED_FILES_STEP_NAME = 'undeclared-files';
+export const UNDECLARED_FILES_STEP_NAME = 'undeclared-files';
 
 /**
  * Fails on an untracked file the fix did not declare: the checks after it read
@@ -139,18 +138,17 @@ export const undeclaredFilesStep = (
   timeoutSeconds: 60,
 });
 
-/** Runs `checks` with the untracked files `newFiles` names marked intent-to-add, and takes the marks off after; throws when they cannot come off. `checks` is told whether the marks are on. */
+/** Runs `checks` with the untracked files `newFiles` names marked intent-to-add, and takes the marks off after; throws when they cannot come off. */
 export const withNewFilesMarked = async <Result>(
   context: GitContext,
   newFiles: readonly string[],
-  checks: (areMarksOn: boolean) => Promise<Result>
+  checks: () => Promise<Result>
 ): Promise<Result> => {
-  const added = markNewFiles(context, newFiles);
-  const marked = added ?? [];
+  const marked = markNewFiles(context, newFiles);
   let result: Result;
 
   try {
-    result = await checks(added !== undefined);
+    result = await checks();
   } catch (error) {
     takeMarksOff(context, marked, error);
 
@@ -161,26 +159,3 @@ export const withNewFilesMarked = async <Result>(
 
   return result;
 };
-
-/** Runs the fix tier's `checks`, `undeclaredFilesStep` first, with the marks on. */
-export const runOnNewFiles = async (
-  context: FlowContext,
-  newFiles: readonly string[],
-  checks: () => Promise<GateResult>
-): Promise<GateResult> =>
-  withNewFilesMarked(context, newFiles, async (areMarksOn) => {
-    const result = await checks();
-
-    // Past the undeclared-files step no file of the fix is untracked, so what
-    // is untracked now is a check's own output. Hidden, it does not fail that
-    // step when the gate runs again on the repair.
-    if (
-      areMarksOn &&
-      !result.isPassing &&
-      result.failedStep !== UNDECLARED_FILES_STEP_NAME
-    ) {
-      excludeUntracked(context);
-    }
-
-    return result;
-  });

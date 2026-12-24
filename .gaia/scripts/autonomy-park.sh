@@ -264,11 +264,11 @@ elif [ "$local_only" = 0 ] && ! push_output="$(git -C "$tree_root" push -u origi
   # is above them: a FAIL line of GAIA's pre-push checks, which print a summary
   # after it; else the server's last `remote:` line; else git's `! [rejected]`
   # line, since a pre-push hook that passed has printed lines of its own; else
-  # the last line of the hook that refused.
+  # the last line of the hook that refused, or of an ssh that could not connect.
   park_fail "push refused: $(printf '%s\n' "$push_output" | awk '
     { sub(/[[:space:]]+$/, "") }
     /^remote:/ { sub(/^remote: */, ""); if ($0 != "") remote = $0; next }
-    /^$/ || /^To [^ ]+$/ || /^hint: / || /^error: failed to push some refs/ { if ($0 != "") closing = $0; next }
+    /^$/ || /^To [^ ]+$/ || /^hint: / || /^error: failed to push some refs/ || /^fatal: Could not read from remote repository/ || /^Please make sure you have the correct access rights$/ || /^and the repository exists\.$/ { if ($0 != "") closing = $0; next }
     /^ ! \[/ { rejected = $0; sub(/^ /, "", rejected); next }
     /^FAIL / { failed = $0 }
     { reason = $0 }

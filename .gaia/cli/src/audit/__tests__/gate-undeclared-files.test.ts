@@ -3,7 +3,8 @@ import {existsSync, mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {MANIFEST} from '../fix-companions.js';
-import {fail, ok} from './fake-effects.js';
+import {runFix} from '../fix.js';
+import {ok} from './fake-effects.js';
 import {
   answersManifest,
   committedFiles,
@@ -11,6 +12,14 @@ import {
   writeResult,
 } from './fix-round-repo.js';
 import type {ScriptedCall} from './fix-world.js';
+import {
+  finding,
+  fixer,
+  flowContext,
+  newWorld,
+  scriptedCalls,
+  worldEffects,
+} from './fix-world.js';
 import {REAL_CLI_TIMEOUT_MILLISECONDS, write} from './gate-manifest-repo.js';
 
 let scratch = '';
@@ -85,37 +94,6 @@ describe(
       expect(committedFiles(root, before)).toEqual([FIXED]);
     });
 
-    test("a check's own untracked output does not fail the gate's next run", async () => {
-      const {before, outcome, root} = await fixRound(scratch, FIXED, {
-        harness: (repositoryRoot) => {
-          const output = path.join(repositoryRoot, 'upload/out.txt');
-
-          if (existsSync(output)) return ok();
-
-          write(repositoryRoot, 'upload/out.txt', 'written by a check\n');
-
-          return fail('a failing check');
-        },
-        steps: (repositoryRoot) => [
-          (spec) => {
-            write(repositoryRoot, FIXED, 'export const help = 1;\n');
-            writeResult(spec.prompt, [FIXED]);
-
-            return undefined;
-          },
-          (spec) => {
-            write(repositoryRoot, FIXED, 'export const help = 2;\n');
-            writeResult(spec.prompt, [FIXED]);
-
-            return undefined;
-          },
-        ],
-      });
-
-      expect(outcome.isCommitted).toBe(true);
-      expect(committedFiles(root, before)).toEqual([FIXED]);
-    });
-
     test('abandons the fix when the repair leaves it undeclared, so no commit imports a missing file', async () => {
       const {outcome, root} = await fixRound(scratch, FIXED, {
         steps: (repositoryRoot) => [
@@ -132,3 +110,29 @@ describe(
     });
   }
 );
+
+test('the undeclared-files repair does not count toward the most a fix gets', async () => {
+  const world = newWorld({gate: {lint: [1], typecheck: [1]}});
+  const effects = worldEffects(world);
+  const {runAsync} = effects;
+  // The first gate run leaves a file behind, which the second one finds.
+  const listings = ['', 'upload/out.txt'];
+
+  effects.runAsync = async (command, args, options) =>
+    args.includes('--others') ?
+      ok(listings.shift() ?? '')
+    : runAsync(command, args, options);
+  const {call, specs} = scriptedCalls([
+    fixer(world, effects),
+    fixer(world, effects),
+    fixer(world, effects),
+    fixer(world, effects),
+  ]);
+  const outcome = await runFix(flowContext(effects, call), 'round-1', [
+    finding(),
+  ]);
+
+  expect(specs[2]?.prompt).toContain('failed at its undeclared-files step');
+  expect(specs).toHaveLength(4);
+  expect(outcome.isCommitted).toBe(true);
+});

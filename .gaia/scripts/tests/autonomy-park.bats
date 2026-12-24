@@ -356,6 +356,15 @@ no_side_effects() {
   [[ "$output" == "autonomy-park: push refused: ! [rejected]"*"(non-fast-forward)" ]]
 }
 
+@test "a push whose ssh cannot connect names ssh's own line, not git's advice after it" {
+  git -C "$WORK" remote set-url --push origin git@example.invalid:o/r.git
+  printf '#!/bin/sh\necho "ssh: could not resolve the host" >&2\nexit 255\n' > "$BATS_TEST_TMPDIR/failing-ssh"
+  chmod +x "$BATS_TEST_TMPDIR/failing-ssh"
+  GIT_SSH_COMMAND="$BATS_TEST_TMPDIR/failing-ssh" park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: ssh: could not resolve the host" ]
+}
+
 # bats test_tags=protected
 @test "a failed gh comment exits 1, names gh, and writes no marker" {
   GH_STUB_FAIL=1 park --reason merge-ready --pr 34

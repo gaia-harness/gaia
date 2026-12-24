@@ -8,7 +8,7 @@ import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
-import {runOnNewFiles, undeclaredFilesStep} from './gate-new-files.js';
+import {undeclaredFilesStep, withNewFilesMarked} from './gate-new-files.js';
 import {selectGatePaths} from './gate-path-pattern.js';
 import {unfinishedPark} from './model.js';
 import {oracleOutcome} from './oracle-notice.js';
@@ -361,7 +361,7 @@ const runTier = async (
       runSteps(context, {label, logFile, steps, tier})
     );
 
-  return newFiles ? runOnNewFiles(context, newFiles, run) : run();
+  return withNewFilesMarked(context, newFiles ?? [], run);
 };
 
 /**
