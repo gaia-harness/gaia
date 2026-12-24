@@ -702,7 +702,12 @@ CASES
 
   for create_command in 'gh pr create --draft --fill && ls -laR dist' \
     'gh pr create --draft --fill; grep -R TODO app' \
-    'url=$(gh pr create --draft --fill) && cp -R dist out'; do
+    'url=$(gh pr create --draft --fill) && cp -R dist out' \
+    'gh pr create --draft --fill 2>&1; cp -R dist out' \
+    'gh pr create --draft --fill 2>&1 | tail -1; grep -R TODO app' \
+    'url=$(gh pr create --draft --fill 2>&1); cp -R dist out; echo "$url"' \
+    'gh pr create --draft --fill 2>&1 1>&2; cp -R dist out' \
+    'git push &>push.log; url=$(gh pr create --draft --fill); cp -R dist out'; do
     rm -f "$(edge_file)"
     run_hook "$create_command" "https://github.com/gaia-react/gaia/pull/15"
     check_status_zero "$create_command"
@@ -717,9 +722,14 @@ CASES
   check_status_zero flag-after-heredoc
   check_no_pr_edge flag-after-heredoc
 
-  run_hook 'gh pr create --title t 2>&1 -R upstream/repo' "https://github.com/upstream/repo/pull/812"
-  check_status_zero flag-after-redirect
-  check_no_pr_edge flag-after-redirect
+  for create_command in 'gh pr create --title t 2>&1 -R upstream/repo' \
+    'gh pr create --title t 2>&1 1>&2 -R upstream/repo; cp -R dist out' \
+    'gh pr create --title t <&3 -R upstream/repo && ls'; do
+    rm -f "$(edge_file)"
+    run_hook "$create_command" "https://github.com/upstream/repo/pull/812"
+    check_status_zero "$create_command"
+    check_no_pr_edge "$create_command"
+  done
 }
 
 # A `gh pr create` line in a heredoc body or a quoted message ahead of the real

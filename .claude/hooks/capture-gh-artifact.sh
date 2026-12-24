@@ -208,7 +208,7 @@ _gh_read_continuation() {
   case "$around" in
     ?'||'*) ;;
     ?'|'*) _gh_continues='|' ;;
-    [\<\>]'&'* | ?'&>'*) _gh_continues='&' ;;
+    *) if gaia_cut_in_redirection "$1" "$GAIA_WALK_END"; then _gh_continues='&'; fi ;;
   esac
 }
 

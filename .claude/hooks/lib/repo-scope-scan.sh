@@ -213,6 +213,16 @@ gaia_scan_first_command() {
   return 0
 }
 
+# gaia_cut_in_redirection <text> <end>: 0 when the scan above, having ended at
+# byte <end> of <text>, cut at the `&` of a redirection (`2>&1`, `<&3`,
+# `&>file`), so the command goes on from there.
+gaia_cut_in_redirection() {
+  local LC_ALL=C
+  [ "$2" -ge 2 ] && [ "$2" -lt "${#1}" ] || return 1
+  case "${1:$(($2 - 2)):3}" in [\<\>]'&'* | ?'&>'*) return 0 ;; esac
+  return 1
+}
+
 # gaia_walk_start <text>, then `while gaia_walk_next; do ... done`: read every
 # top-level command of <text> in turn. Each gaia_walk_next runs the scan above
 # at the next command, so the loop body reads GAIA_FIRST_COMMAND_WORDS (empty

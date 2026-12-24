@@ -173,10 +173,7 @@ _gaia_gh_read_command_ends() {
   while gaia_walk_next; do
     piece="${1:$GAIA_WALK_START:$((GAIA_WALK_END - GAIA_WALK_START))}"
     ! _gaia_gh_can_misread "$piece" || return 0
-    # The scanner ends a command at the `&` of these.
-    case "$piece" in *'>&'* | *'<&'*) return 0 ;; esac
-    # `&>file` is a redirection of this command, not the end of it.
-    [ "${1:$GAIA_WALK_END:1}" != '>' ] || return 0
+    if gaia_cut_in_redirection "$1" "$GAIA_WALK_END"; then continue; fi
     _gaia_gh_command_ends[${#_gaia_gh_command_ends[@]}]=$GAIA_WALK_END
   done
 }
@@ -186,7 +183,7 @@ _gaia_gh_read_command_ends() {
 # command takes (`grep -R`) is not read as gh's. A `$(cat <<WORD` body is
 # collapsed first. <text> whole when the command scanner
 # (.claude/hooks/lib/repo-scope.sh) is not loaded, or when the command holds any
-# other substitution or heredoc, `$'` or `>&`, which the scanner can cut short.
+# other substitution or heredoc, or `$'`, which the scanner can cut short.
 # Whole errs toward reading a later flag as gh's.
 GAIA_GH_STATEMENT=""
 
@@ -196,12 +193,16 @@ gaia_gh_first_statement() {
   GAIA_GH_STATEMENT="$_gaia_gh_collapsed"
   type gaia_scan_first_command >/dev/null 2>&1 || return 0
   # The scanner reports byte offsets, so the slice below must count bytes.
-  local LC_ALL=C
-  gaia_scan_first_command "$GAIA_GH_STATEMENT" 0 || true
-  local statement="${GAIA_GH_STATEMENT:0:$GAIA_FIRST_COMMAND_END}"
+  local LC_ALL=C end=0 statement
+  while :; do
+    gaia_scan_first_command "$GAIA_GH_STATEMENT" "$end" || true
+    end=$GAIA_FIRST_COMMAND_END
+    gaia_cut_in_redirection "$GAIA_GH_STATEMENT" "$end" || break
+  done
+  statement="${GAIA_GH_STATEMENT:0:$end}"
   # shellcheck disable=SC2016  # literal patterns, never expanded
   case "$statement" in
-    *'<<'* | *'$('* | *'`'* | *"\$'"* | *'>&'*) return 0 ;;
+    *'<<'* | *'$('* | *'`'* | *"\$'"*) return 0 ;;
   esac
   GAIA_GH_STATEMENT="$statement"
 }
