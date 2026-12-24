@@ -36,6 +36,9 @@ const stageNames = (
 const logOf = (name: string, count: number): string[] =>
   Array.from({length: count}, (_, index) => `${name}\tRun\tline ${index}`);
 
+const longLogOf = (name: string): string[] =>
+  logOf(name, 60).map((line) => `${line} ${'x'.repeat(200)}`);
+
 describe('waitForCi', () => {
   test('returns green on a green wait', async () => {
     const {context} = setup({wait: {exitCode: 0}});
@@ -134,6 +137,37 @@ describe('waitForCi', () => {
       ]);
     }
   );
+
+  test('keeps the findings of long logs small enough for one comment', async () => {
+    const jobs = ['leg 1', 'leg 2', 'leg 3', 'leg 4', 'leg 5', 'test'];
+    const {context} = setup({
+      heads: {
+        [NEW_HEAD]: {runs: [checkRun('failure'), build('failure')]},
+        [OLD_HEAD]: {
+          runs: [checkRun('success', '1'), {...build('success'), url: ''}],
+        },
+      },
+      log: jobs.flatMap((name) => longLogOf(name)).join('\n'),
+      required: ['test', 'build'],
+      wait: {exitCode: 4},
+    });
+    const result = await waitForCi(context);
+    const findings = (result.kind === 'new-failures' ?
+      result.findings
+    : []) as unknown as {
+      failure_scenario: string;
+    }[];
+    const scenarios = findings.map((finding) => finding.failure_scenario);
+
+    expect(scenarios).toHaveLength(2);
+    expect(scenarios.join('').length).toBeLessThanOrEqual(40_000);
+
+    for (const scenario of scenarios) {
+      for (const name of jobs) {
+        expect(scenario).toContain(longLogOf(name).at(-1));
+      }
+    }
+  });
 
   test('lists a check already red before the audit and returns green', async () => {
     const {context} = setup({

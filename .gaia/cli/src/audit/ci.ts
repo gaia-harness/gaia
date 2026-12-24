@@ -38,6 +38,11 @@ const WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
 // Both waits take this stage name, so progress and the stage-time events show them as one stage.
 const CI_WAIT_STAGE = 'Waiting for CI';
 
+// Each finding's log prints whole in the summary comment, and GitHub refuses a
+// comment over 65,536 characters. The CI findings share this much of it, which
+// leaves the rest for the comment's other text.
+const CI_LOG_CHARACTERS = 40_000;
+
 // The audit's own status is not a CI check: the driver's publish step posts
 // it after the flow ends.
 const AUDIT_STATUS = 'GAIA-Audit';
@@ -104,7 +109,7 @@ const readRequiredNames = (context: CiReadContext): string[] | undefined => {
 const failureLogTail = (
   context: FlowContext,
   row: CheckRow | undefined,
-  logs: Map<string, string>
+  {logs, maxCharacters}: {logs: Map<string, string>; maxCharacters: number}
 ): string => {
   const runId = /\/actions\/runs\/(\d+)/.exec(row?.url ?? '')?.[1];
 
@@ -121,7 +126,11 @@ const failureLogTail = (
 
   logs.set(runId, log);
 
-  const tail = tailPerJob(log.trimEnd().split('\n'), row?.name).join('\n');
+  const tail = tailPerJob(
+    log.trimEnd().split('\n'),
+    row?.name,
+    maxCharacters
+  ).join('\n');
 
   return tail === '' ? `the failed job's log is empty (${row?.url})` : tail;
 };
@@ -249,7 +258,7 @@ const classifyFailures = async (context: FlowContext): Promise<CiResult> => {
         (row) =>
           row.name === name && (row.state === 'fail' || row.state === 'stopped')
       ),
-      logs
+      {logs, maxCharacters: Math.floor(CI_LOG_CHARACTERS / blamed.length)}
     ),
     file: name,
     severity: 'Critical',

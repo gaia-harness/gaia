@@ -29994,7 +29994,35 @@ var isUnfinished = (rows, name) => stateOf(rows, name) === "pending" && rows.som
 var LOG_TAIL_LINES = 60;
 var OTHER_JOBS_LOG_LINES = 300;
 var jobOf = (line) => line.includes("	") ? line.slice(0, line.indexOf("	")) : "";
-var tailPerJob = (lines2, ownJob) => {
+var lastWithin = (lines2, characters) => {
+  const kept = [];
+  let left = characters;
+  for (const line of lines2.toReversed()) {
+    if (line.length >= left) {
+      if (kept.length === 0) kept.push(line.slice(0, Math.max(left - 1, 0)));
+      break;
+    }
+    kept.unshift(line);
+    left -= line.length + 1;
+  }
+  return kept;
+};
+var sizeOf = (lines2) => lines2.reduce((total, line) => total + line.length + 1, 0);
+var shareCharacters = (tails, characters) => {
+  const shared = [...tails];
+  const smallestFirst = tails.map((tail, index) => ({ index, size: sizeOf(tail), tail })).toSorted((first, second) => first.size - second.size);
+  let left = characters;
+  for (const [position, { index, tail }] of smallestFirst.entries()) {
+    const kept = lastWithin(
+      tail,
+      Math.floor(left / (smallestFirst.length - position))
+    );
+    shared[index] = kept;
+    left -= sizeOf(kept);
+  }
+  return shared;
+};
+var tailPerJob = (lines2, ownJob, maxCharacters) => {
   const linesByJob = /* @__PURE__ */ new Map();
   for (const line of lines2) {
     const job = jobOf(line);
@@ -30008,10 +30036,13 @@ var tailPerJob = (lines2, ownJob) => {
     LOG_TAIL_LINES,
     Math.ceil(OTHER_JOBS_LOG_LINES / Math.max(others.length, 1))
   );
-  return [
-    ...others.flatMap((jobLines) => jobLines.slice(-otherTail)),
-    ...own2.slice(-LOG_TAIL_LINES)
-  ];
+  return shareCharacters(
+    [
+      ...others.map((jobLines) => jobLines.slice(-otherTail)),
+      own2.slice(-LOG_TAIL_LINES)
+    ],
+    maxCharacters
+  ).flat();
 };
 
 // src/audit/gate.ts
@@ -33709,6 +33740,7 @@ var WAIT_INTERVAL_SECONDS = 30;
 var WAIT_ATTEMPTS = WAIT_BOUND_MINUTES * 60 / WAIT_INTERVAL_SECONDS + 1;
 var WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
 var CI_WAIT_STAGE = "Waiting for CI";
+var CI_LOG_CHARACTERS = 4e4;
 var AUDIT_STATUS = "GAIA-Audit";
 var readRequiredNames = (context) => {
   const base = context.effects.run(
@@ -33747,7 +33779,7 @@ var readRequiredNames = (context) => {
     return void 0;
   }
 };
-var failureLogTail = (context, row, logs) => {
+var failureLogTail = (context, row, { logs, maxCharacters }) => {
   const runId = /\/actions\/runs\/(\d+)/.exec(row?.url ?? "")?.[1];
   if (runId === void 0) {
     return `no job log is available for this check (${row?.url ?? "no link"})`;
@@ -33757,7 +33789,11 @@ var failureLogTail = (context, row, logs) => {
     timeoutSeconds: GH_TIMEOUT_SECONDS
   }).stdout;
   logs.set(runId, log);
-  const tail = tailPerJob(log.trimEnd().split("\n"), row?.name).join("\n");
+  const tail = tailPerJob(
+    log.trimEnd().split("\n"),
+    row?.name,
+    maxCharacters
+  ).join("\n");
   return tail === "" ? `the failed job's log is empty (${row?.url})` : tail;
 };
 var requiredChecksProblem = (context, head, { isEveryRowRequired = false } = {}) => {
@@ -33824,7 +33860,7 @@ var classifyFailures = async (context) => {
       now.find(
         (row) => row.name === name && (row.state === "fail" || row.state === "stopped")
       ),
-      logs
+      { logs, maxCharacters: Math.floor(CI_LOG_CHARACTERS / blamed.length) }
     ),
     file: name,
     severity: "Critical",
