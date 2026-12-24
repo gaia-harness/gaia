@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 #
-# harness-split-issues.sh: keep one open tech-debt split issue for each harness
-# code file over the line limit that a change added or grew.
+# harness-split-issues.sh: keep one open tech-debt split issue for each existing
+# harness code file over the line limit that a change grew. A test file gets no
+# issue: it warns or fails only in its own pull request. Neither does a file new
+# since --base, which is printed instead: a base that spans several merges can
+# call a file new that a later one grew.
 #
 # It runs the authoring.harness rules in
 # .gaia/cli/src/fitness/rules/line-limit.ts against --base, then passes every
-# file they name to file-tech-debt.sh, whose dedup key (member line-limit, class
-# holistic/unclassified, the file's path, line 1) makes the issue one per file.
+# file they name, less those under authoring.harness.new-file and
+# authoring.harness.tests, to file-tech-debt.sh,
+# whose dedup key (member line-limit, class holistic/unclassified, the file's
+# path, line 1) makes the issue one per file.
 # It files with --key-only, so a keyless issue citing the file (one covering
 # several files, say) is never taken as the file's own. A new issue gets the highest open x.y.z milestone. A new or matched issue
 # gets its `**Line count:**` body line set to the file's current length at this
@@ -31,9 +36,10 @@
 #
 # GAIA_CLI overrides the fitness CLI (default .gaia/cli/gaia) for tests.
 #
-# Prints one line per file: `filed <n> <path>` or `matched <n> <path>`.
-# Exit 0 when every file ended filed or matched, 1 when any did not (the
-# filer's own outcome is printed), a milestone, line-count or duplicate
+# Prints one line per file: `filed <n> <path>`, `matched <n> <path>` or
+# `skipped (new since <base>) <path>`.
+# Exit 0 when every file ended filed, matched or skipped, 1 when any did not
+# (the filer's own outcome is printed), a milestone, line-count or duplicate
 # reconcile step failed (each file is still reached), or the fitness
 # check produced no report, 2 on a usage error.
 
@@ -85,6 +91,8 @@ if ! jq -e '.findings | type == "array"' "$report" >/dev/null 2>&1; then
   cat "$report" >&2
   exit 1
 fi
+
+jq -r --arg base "$base" '[.findings[] | select(.rule_id == "authoring.harness.new-file") | .file] | unique[] | "skipped (new since \($base)) \(.)"' "$report"
 
 # highest_open_milestone <path>: empty when there is no x.y.z milestone or the
 # read fails, which it reports: the issue then gets none, and the run goes on to
@@ -217,6 +225,6 @@ while IFS= read -r path; do
     status=1
   fi
   printf '%s %s\n' "$outcome" "$path"
-done < <(jq -r '.findings[] | select(.rule_id | startswith("authoring.harness.")) | .file' "$report" | sort -u)
+done < <(jq -r '.findings[] | select(.rule_id | startswith("authoring.harness.") and . != "authoring.harness.new-file" and (startswith("authoring.harness.tests.") | not)) | .file' "$report" | sort -u)
 
 exit "$status"

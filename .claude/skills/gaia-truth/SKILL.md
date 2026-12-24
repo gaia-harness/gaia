@@ -1,18 +1,34 @@
 ---
 name: gaia-truth
-description: Maintainer-only. Finds statements in GAIA's own text that the code no longer makes true, and wording that can work better for Claude, then fixes both, one pull request per area. Run before a release.
+description: Maintainer-only. Finds statements in GAIA's own text that the code no longer makes true, and wording that can work better for Claude, then fixes both, one pull request per area. Run before a release; `## Check a branch` runs once per pull request.
 disable-model-invocation: true
 ---
 
 # /gaia-truth
 
-Contents: Run; Fix; Finish; Calibrate.
+Contents: Check a branch; Run; Fix; Finish; Calibrate.
 
 Maintainer-only. Thin orchestrator over `.gaia/cli/gaia-maintainer truth`, which judges, counts the money and decides when to stop. `truth --help` lists every step and flag.
 
 It covers statements the code no longer makes true, and word choice. `/gaia-fitness` owns structural lint, and `/gaia-cleanse` owns duplication and contradiction with the wiki: a true statement repeated across files is left to `/gaia-cleanse --cross-file`.
 
 A run can cost about its cap, $1,000 unless `--cap` says otherwise. Before `start`, show the maintainer the projection in calibration's report (`checks/report.md` in the `truth-ledger` research folder) and get their explicit go. With no such report, offer `## Calibrate` first.
+
+## Check a branch
+
+Once per pull request, before its first audit, in its worktree with everything committed. Run it in the background, with the output in a log, because it can pass the 10-minute limit of a foreground command:
+
+```bash
+.gaia/cli/gaia-maintainer truth check
+```
+
+It judges the text the branch wrote and the recorded claims whose evidence the branch changed, and lists the paths and flags the branch removed that GAIA's text still names. It reads the ledger and never writes it. With no ledger on this machine, it checks only the branch's own text and the removed names.
+
+1. To see what it would judge and the expected cost first, add `--plan`: that makes no model call. Its cap is $15 unless `--cap <usd>` says otherwise, and it needs no go from the maintainer at that cap.
+2. It blocks nothing. Fix each confirmed false statement, then read each line under `Removed names still in the text`: a script found those, so one that speaks of the past on purpose stays. File a behavior bug the branch did not cause as an issue.
+3. Exit 3 means it stopped early; the last lines give the reason. While the commits are the same, the same command goes on from there. After a `budget` or `projection` stop it needs a higher `--cap`, and that needs the maintainer's go. Handle `tree` and `failures` as `## Run` step 2 says before you run it again, but a check's run folder is `branch-checks/<head>-<base>` in the `truth-ledger` research folder.
+
+It misses a claim the branch made false while the claim's recorded evidence still holds and it names nothing removed. It knows a flag by how the code parses it, so it can also miss a removed flag, and it does not report one removed from a command while other code still declares or quotes it. Only a sweep opened with `truth start --full` judges all of those again.
 
 ## Run
 

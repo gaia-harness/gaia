@@ -38,7 +38,7 @@ install_tree_links() {
   local directory="$1"
   mkdir -p "$directory/.claude/hooks/lib" "$directory/.gaia/scripts"
   ln -sfn "$HOME_ROOT/.claude/hooks/lib/test-signals.sh" "$directory/.claude/hooks/lib/test-signals.sh"
-  for repo_scope_file in repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh; do
+  for repo_scope_file in repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh safe-read.sh; do
     ln -sfn "$HOME_ROOT/.claude/hooks/lib/$repo_scope_file" "$directory/.claude/hooks/lib/$repo_scope_file"
   done
   ln -sfn "$HOME_ROOT/.claude/hooks/lib/worthiness-ledger.sh" "$directory/.claude/hooks/lib/worthiness-ledger.sh"

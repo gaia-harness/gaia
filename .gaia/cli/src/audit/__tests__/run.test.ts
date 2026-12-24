@@ -1,5 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import {confirmedFindings} from '../challenge.js';
+import {AuditStop} from '../model.js';
 import {runFlow} from '../run.js';
 import type {Finding} from '../state.js';
 import {isCriticalOrMajor} from '../state.js';
@@ -424,6 +425,38 @@ describe('the specialist route', () => {
     await runFlow(run.context, run.steps);
 
     expect(fixed[0]).toEqual(['review#1', 'first-review#1']);
+  });
+
+  describe('the reviewed head, once a default audit has recorded its own and escalates', () => {
+    test('is gone when the specialist review stops before it finishes', async () => {
+      const run = harness({});
+
+      run.context.state.reviewedHead = run.context.preAuditHead;
+
+      run.steps.runReview = async () => {
+        throw new AuditStop('parked', 'the reviewer wrote no findings');
+      };
+
+      await expect(runFlow(run.context, run.steps)).rejects.toThrow(
+        'the reviewer wrote no findings'
+      );
+      expect(run.context.state.reviewedHead).toBeUndefined();
+    });
+
+    test('is the one the specialist review read once that finishes, whatever stops the run later', async () => {
+      const run = harness({reviews: {review: [MAJOR]}});
+
+      run.context.state.reviewedHead = 'an earlier head';
+
+      run.steps.runFix = async () => {
+        throw new AuditStop('parked', 'the fix stopped');
+      };
+
+      await expect(runFlow(run.context, run.steps)).rejects.toThrow(
+        'the fix stopped'
+      );
+      expect(run.context.state.reviewedHead).toBe(run.context.preAuditHead);
+    });
   });
 
   describe('an authored Minor this run already tried, raised again under a new id', () => {
