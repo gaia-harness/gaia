@@ -146,16 +146,21 @@ _library_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" 2>/dev/null && pwd
 set +e
 # shellcheck source=lib/reader-operands.sh
 [ -n "$_library_directory" ] && [ -f "$_library_directory/reader-operands.sh" ] && . "$_library_directory/reader-operands.sh" 2>/dev/null
+# shellcheck source=lib/reader-programs.sh
+[ -n "$_library_directory" ] && [ -f "$_library_directory/reader-programs.sh" ] && . "$_library_directory/reader-programs.sh" 2>/dev/null
 # shellcheck source=lib/sensitive-paths.sh
 [ -n "$_library_directory" ] && [ -f "$_library_directory/sensitive-paths.sh" ] && . "$_library_directory/sensitive-paths.sh" 2>/dev/null
 set -e
 if ! type gaia_reader_operands >/dev/null 2>&1 \
+  || ! type gaia_reader_set_command >/dev/null 2>&1 \
   || ! type gaia_reader_may_open >/dev/null 2>&1 \
   || ! type gaia_reader_read_tokens >/dev/null 2>&1 \
   || ! type gaia_reader_strip_quotes >/dev/null 2>&1 \
   || ! type gaia_reader_drop_data_heredoc_bodies >/dev/null 2>&1 \
   || ! type is_dotenv_path >/dev/null 2>&1 \
   || ! type is_secret_path >/dev/null 2>&1 \
+  || ! type is_dotenv_text >/dev/null 2>&1 \
+  || ! type is_secret_text >/dev/null 2>&1 \
   || ! type gaia_names_sensitive_word >/dev/null 2>&1; then
   # A guard that cannot load its own grammar must not report clean, and only
   # exit 2 or a structured deny achieves that. Under this hook's registration any
@@ -168,7 +173,7 @@ if ! type gaia_reader_operands >/dev/null 2>&1 \
   # intended cost: a missing or unparseable library means this hook is not
   # guarding anything, and a loud stop is preferable to a silent one on a broken
   # install.
-  printf 'block-sensitive-read.sh: cannot load lib/reader-operands.sh or lib/sensitive-paths.sh\n' >&2
+  printf 'block-sensitive-read.sh: cannot load lib/reader-operands.sh, lib/reader-programs.sh or lib/sensitive-paths.sh\n' >&2
   # Spelled in jq's own output shape, spaces included, because that is the
   # form every other deny in this tree emits and the form the suites' shared
   # assertion matches on. A compact spelling is equally valid JSON and would
@@ -178,7 +183,7 @@ if ! type gaia_reader_operands >/dev/null 2>&1 \
   "hookSpecificOutput": {
     "hookEventName": "PreToolUse",
     "permissionDecision": "deny",
-    "permissionDecisionReason": "BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh or lib/sensitive-paths.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore both files in .claude/hooks/lib/ to clear it."
+    "permissionDecisionReason": "BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh, lib/reader-programs.sh or lib/sensitive-paths.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore these files in .claude/hooks/lib/ to clear it."
   }
 }
 DENY_JSON
@@ -253,12 +258,16 @@ read_redirect_pattern='^[0-9]*<(.*)$'
 # dump, so this arm only has to decide the dump question.
 check_env_tokens() {
   local tokens=("$@")
-  local token opened_before
+  local token opened_before cut_value=0
 
   _gaia_ro_redirect_pending='' _gaia_ro_open_quote=''
   for token in ${tokens[@]+"${tokens[@]}"}; do
     opened_before=$_gaia_ro_open_quote
     _gaia_ro_track_quotes "$token"
+    # Inside a quoted value these two are its text.
+    if [ -n "$opened_before" ]; then
+      case "$token" in '#'* | *'<'* | *'>'*) cut_value=1 ;; esac
+    fi
     # A redirect says where the dump goes, never what to run.
     if _gaia_ro_take_redirect "$token"; then continue; fi
     if [[ "$token" =~ $read_redirect_pattern ]]; then
@@ -276,6 +285,9 @@ check_env_tokens() {
   # or dropped. A process substitution (`<(...)`) is never rewritten: `env` runs its
   # path as a program.
   [ -z "$_gaia_ro_redirect_pending" ] || return 0
+  # The split cut a quoted value that held a `#` or a redirect character, so the
+  # program is in a segment after this one.
+  if [ "$cut_value" -eq 1 ] && [ -n "$_gaia_ro_open_quote" ]; then return 0; fi
   deny "$DENY_DUMP"
 }
 
@@ -336,6 +348,14 @@ process_segment() {
       secret_reader_hit=1
     fi
   done
+  for operand in ${GAIA_READER_TEXT_OPERANDS[@]+"${GAIA_READER_TEXT_OPERANDS[@]}"}; do
+    if is_dotenv_text "$operand"; then
+      deny "$DENY_DOTENV_READER"
+    fi
+    if [ "$secret_reader_hit" -eq 0 ] && is_secret_text "$operand"; then
+      secret_reader_hit=1
+    fi
+  done
   return 0
 }
 
@@ -386,6 +406,7 @@ case "$tool_name" in
         command_view="$command_view"$'\n'"$joined_view"
         ;;
     esac
+    gaia_reader_set_command "$command_view"
     segments=$(printf '%s\n' "$command_view" | tr '|&;()' '\n') || deny "$DENY_SECRET_READER"
     while IFS= read -r segment; do
       process_segment "$segment"

@@ -98,12 +98,14 @@ setup() {
   # behaviors SPEC-028 added to it are intact.
   local hook="$REPO_ROOT/.claude/hooks/block-sensitive-read.sh"
   local reader_operands_library="$REPO_ROOT/.claude/hooks/lib/reader-operands.sh"
+  local reader_programs_library="$REPO_ROOT/.claude/hooks/lib/reader-programs.sh"
   local sensitive_paths_library="$REPO_ROOT/.claude/hooks/lib/sensitive-paths.sh"
   local matcher event
 
   [ -f "$hook" ]
   [ -x "$hook" ]
   [ -f "$reader_operands_library" ]
+  [ -f "$reader_programs_library" ]
   [ -f "$sensitive_paths_library" ]
 
   # Registered on every tool surface it guards. Asserted per matcher rather than

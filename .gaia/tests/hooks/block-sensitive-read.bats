@@ -20,39 +20,8 @@
 # forces a manual approval prompt on every recursive search or copy in the tree.
 
 setup() {
-  . "$BATS_TEST_DIRNAME/helpers/run-hook.sh"
-  HOOKS_SOURCE_DIRECTORY=$(cd "$BATS_TEST_DIRNAME/../../../.claude/hooks" && pwd)
-  HOOK_ABSOLUTE_PATH="$HOOKS_SOURCE_DIRECTORY/block-sensitive-read.sh"
+  . "$BATS_TEST_DIRNAME/helpers/read-guard.sh"
   SETTINGS_ABSOLUTE_PATH="${HOOKS_SOURCE_DIRECTORY%/hooks}/settings.json"
-}
-
-# Several payloads below carry Bash commands with single quotes of their own
-# (grep '.env' .gitignore), so delivery goes through `invoke_hook`
-# (helpers/run-hook.sh) rather than any local variant.
-run_hook_read() {
-  local path="$1"
-  local json
-  json=$(jq -n --arg file_path "$path" '{tool_name: "Read", tool_input: {file_path: $file_path}}')
-  invoke_hook "$json" "$HOOK_ABSOLUTE_PATH"
-}
-
-run_hook_bash() {
-  local command_line="$1"
-  local json
-  json=$(jq -n --arg command "$command_line" '{tool_name: "Bash", tool_input: {command: $command}}')
-  invoke_hook "$json" "$HOOK_ABSOLUTE_PATH"
-}
-
-run_hook_grep() {
-  local path="$1" glob="$2"
-  local json
-  json=$(jq -n --arg search_path "$path" --arg glob "$glob" '{
-    tool_name: "Grep",
-    tool_input: ({pattern: "x"}
-      + (if $search_path == "" then {} else {path: $search_path} end)
-      + (if $glob == "" then {} else {glob: $glob} end))
-  }')
-  invoke_hook "$json" "$HOOK_ABSOLUTE_PATH"
 }
 
 # Run the hook with lib/reader-operands.sh absent, to exercise the grammar-load
@@ -82,36 +51,6 @@ run_hook_without_library() {
 
 # The Bash|Monitor matcher delivers Monitor payloads too, and a Monitor
 # command reads files exactly as a Bash command does.
-run_hook_monitor() {
-  local command_line="$1"
-  local json
-  json=$(jq -n --arg command "$command_line" '{tool_name: "Monitor", tool_input: {command: $command}}')
-  invoke_hook "$json" "$HOOK_ABSOLUTE_PATH"
-}
-
-# run_verdict_row <tool>|<allow|deny>|<input>: drive one case-table row and
-# check its verdict, reporting the row on failure. <tool> is Read, Bash,
-# Monitor, GrepPath or GrepGlob. The input is everything after the second `|`,
-# so a command may carry pipes of its own.
-run_verdict_row() {
-  local row="$1" tool verdict input
-  tool=${row%%|*}; row=${row#*|}; verdict=${row%%|*}; input=${row#*|}
-  case "$tool" in
-    Read) run_hook_read "$input" ;;
-    Bash) run_hook_bash "$input" ;;
-    Monitor) run_hook_monitor "$input" ;;
-    GrepPath) run_hook_grep "$input" "" ;;
-    GrepGlob) run_hook_grep "" "$input" ;;
-    *) echo "unknown row tool: $tool"; return 1 ;;
-  esac
-  [ "$status" -eq 0 ] || { echo "case $tool $input: status=$status output=$output"; return 1; }
-  if grep -qF -- '"permissionDecision": "deny"' <<<"$output"; then
-    [ "$verdict" = deny ] || { echo "case $tool $input: denied, expected allow"; return 1; }
-  else
-    [ "$verdict" = allow ] || { echo "case $tool $input: allowed, expected deny"; return 1; }
-  fi
-}
-
 # run_settings_row <label> <jq expression>: the expression holds over settings.json.
 run_settings_row() {
   run jq -e "$2" "$SETTINGS_ABSOLUTE_PATH"
@@ -329,6 +268,23 @@ run_settings_row() {
     'cat .env.example > "$directory"/".env"' \
     "grep 'a /\"secrets\"/ b' notes.txt"; do
     run_verdict_row "Bash|allow|$command" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "a long run of backslashes before a protected name is judged in a second under /bin/bash" {
+  local backslash_count TIMEFORMAT='%U %S'
+  for backslash_count in 8000 20000; do
+    jq -n --arg command "cat $(printf '%*s' "$backslash_count" '' | tr ' ' '\\') .env" \
+      '{tool_name: "Bash", tool_input: {command: $command}}' >"$BATS_TEST_TMPDIR/payload"
+    status=0
+    { time /bin/bash "$HOOK_ABSOLUTE_PATH" <"$BATS_TEST_TMPDIR/payload" >"$BATS_TEST_TMPDIR/output" 2>&1; } \
+      2>"$BATS_TEST_TMPDIR/times" || status=$?
+    output=$(cat "$BATS_TEST_TMPDIR/output")
+    echo "$backslash_count backslashes, user and system seconds: $(cat "$BATS_TEST_TMPDIR/times")"
+    assert_denied_by_json || return 1
+    # CPU time, because a busy machine stretches the wall time.
+    awk '{ exit !($1 + $2 < 2) }' "$BATS_TEST_TMPDIR/times" || return 1
   done
 }
 
@@ -888,7 +844,7 @@ run_settings_row() {
 # session's own calls; it refuses with exit 2.
 @test "a missing reader-operands or hook-payload library denies rather than allows" {
   local label command_line scratch_directory json
-  local reader_operands_message='BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh or lib/sensitive-paths.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore both files in .claude/hooks/lib/ to clear it.'
+  local reader_operands_message='BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh, lib/reader-programs.sh or lib/sensitive-paths.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore these files in .claude/hooks/lib/ to clear it.'
   for label in reader-operands-dotenv reader-operands-secret-path; do
     case "$label" in
       reader-operands-dotenv) command_line='cat .env.local' ;;
@@ -950,19 +906,28 @@ run_settings_row() {
   done
 }
 
-# A scratch copy of the hooks directory with lib/sensitive-paths.sh removed, for
-# the same reason as above: the real library is never hidden from live calls.
-@test "a missing sensitive-paths library denies rather than allows" {
+# expect_denied_without_library <file>: a scratch copy of the hooks directory with
+# one library removed, for the same reason as above: the real library is never
+# hidden from live calls.
+expect_denied_without_library() {
   local scratch_directory json
-  scratch_directory="$BATS_TEST_TMPDIR/no-sensitive-paths-lib"
+  scratch_directory="$BATS_TEST_TMPDIR/without-$1"
   mkdir -p "$scratch_directory"
   cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$scratch_directory/lib"
-  rm -f "$scratch_directory/lib/sensitive-paths.sh"
+  rm -f "$scratch_directory/lib/$1"
   cp "$HOOK_ABSOLUTE_PATH" "$scratch_directory/"
   json=$(jq -n --arg command 'cat README.md' '{tool_name: "Bash", tool_input: {command: $command}}')
   invoke_hook "$json" "$scratch_directory/block-sensitive-read.sh"
-  [ "$status" -eq 0 ]
-  grep -qF -- 'could not load lib/reader-operands.sh or lib/sensitive-paths.sh' <<<"$output"
+  [ "$status" -eq 0 ] || return 1
+  grep -qF -- 'could not load lib/reader-operands.sh, lib/reader-programs.sh or lib/sensitive-paths.sh' <<<"$output"
+}
+
+@test "a missing sensitive-paths library denies rather than allows" {
+  expect_denied_without_library sensitive-paths.sh
+}
+
+@test "a missing reader-programs library denies rather than allows" {
+  expect_denied_without_library reader-programs.sh
 }
 
 # --- The sandbox tier the removed Read() rules used to carry ---

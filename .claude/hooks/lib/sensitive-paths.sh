@@ -98,23 +98,38 @@ is_secret_path() {
   _gaia_ignoring_case _gaia_is_secret_path "$1"
 }
 
+# The two predicates for program or search text, where a word such as `/Secrets/`
+# is a pattern: letter case counts, except in a credential file's name.
+is_dotenv_text() {
+  _gaia_is_dotenv_path "$1"
+}
+
+is_secret_text() {
+  _gaia_is_secret_path "$1"
+}
+
+# A TypeScript file whose name mentions credentials is source or tests about
+# them (a login test named for invalid credentials), not a credential store;
+# no tool writes a secret store under those extensions. Markdown is not
+# excepted: a hand-written credentials note would be one.
+_gaia_is_credential_name() {
+  case "$1" in
+    *.ts | *.tsx | *.mts | *.cts) return 1 ;;
+    *credential*) return 0 ;;
+  esac
+  return 1
+}
+
 _gaia_is_secret_path() {
   local candidate_path base
-  _gaia_names_any_word "$1" ${_GAIA_SECRET_PATH_WORDS[@]+"${_GAIA_SECRET_PATH_WORDS[@]}"} || return 1
+  _gaia_ignoring_case _gaia_names_any_word "$1" ${_GAIA_SECRET_PATH_WORDS[@]+"${_GAIA_SECRET_PATH_WORDS[@]}"} || return 1
   _gaia_split_candidate "$1" || return 1
   case "$base" in
     *.key | *.pem) return 0 ;;
   esac
 
-  # A TypeScript file whose name mentions credentials is source or tests about
-  # them (a login test named for invalid credentials), not a credential store;
-  # no tool writes a secret store under those extensions. Markdown is not
-  # excepted: a hand-written credentials note would be one.
-  # A secrets/ directory below still denies one.
-  case "$base" in
-    *.ts | *.tsx | *.mts | *.cts) ;;
-    *credential*) return 0 ;;
-  esac
+  # A secrets/ directory below still denies a TypeScript file.
+  _gaia_ignoring_case _gaia_is_credential_name "$base" && return 0
 
   # A `secrets` directory anywhere on the path. The leading and trailing slashes
   # make the comparison segment-bounded, so `mysecrets/` and `secrets-old/` do

@@ -15,11 +15,17 @@
 # Fills GAIA_READER_OPERANDS with every token in one already-split command
 # segment that a recognized reader would open. Leaves it empty when the
 # segment's command word is not a reader and the segment carries no read
-# redirect. It forks only for a segment holding `<<`, because a long command
-# has hundreds of segments. Returns 1 when a split fails, for the caller to
-# deny. Callers source lib/safe-read.sh too, and split the
-# full command into segments themselves, because the bare-env dump judgement
-# belongs to block-sensitive-read.sh, not this library.
+# redirect. Program or search text of such a reader (a sed script, an awk
+# program) goes into GAIA_READER_TEXT_OPERANDS instead, for the caller to judge
+# as written: there `/Secrets/` is a pattern and never a directory. A word of a
+# program that opens a file or runs a command stays in GAIA_READER_OPERANDS.
+# It forks only for a segment holding `<<`, because a long command has hundreds
+# of segments. Returns 1 when a split fails, for the caller to deny. Callers
+# source lib/safe-read.sh too, and split the full command into segments
+# themselves, because the bare-env dump judgement belongs to
+# block-sensitive-read.sh, not this library. They source lib/reader-programs.sh
+# after this file, for the readers that take a program or a pattern, and pass the
+# full command to its gaia_reader_set_command first.
 #
 # WHY grep NEEDS ITS OWN ARM. In `grep PATTERN FILE` the first operand is a
 # pattern, not a path. The blanket "every token is a candidate" treatment the
@@ -72,11 +78,10 @@
 # absent from one, is safe to discard-list. Value-less or optional-value in
 # either is not, and belongs in the exception list above instead.
 
-# Readers whose every argument is a candidate path. This is the historical set
-# from the dotenv read guard, unchanged: `awk` and `perl` take a PROGRAM as their
-# first operand much as grep takes a pattern, but they have always been scanned
-# whole, and narrowing them here would loosen a guard while claiming to refactor
-# it. The grep family is handled separately below.
+# Readers whose every argument is judged. `awk`, `sed` and `perl` take a PROGRAM
+# much as grep takes a pattern; it is still judged, since a sed script can name a
+# file to read, but as text (_gaia_ro_plain_operands). The grep family is handled
+# separately below.
 _GAIA_RO_PLAIN_READERS='cat head tail sed xxd od hexdump strings nl less more diff cut tac paste awk perl source .'
 
 # The grep family: pattern-first grammar, handled by _gaia_ro_grep_operands.
@@ -158,18 +163,20 @@ _gaia_ro_unquoted=''
 # copies what is left of it: over the whole text, the time bash 3.2 needs grows
 # with the square of its length. Clear _gaia_ro_open_quote before each walk.
 _gaia_ro_track_quotes() {
-  local text="$1" rest before
+  local text="$1" rest before run_length
   local opened_before=$_gaia_ro_open_quote
 
   _gaia_ro_unquoted=''
   while [ -n "$text" ]; do
     rest=${text:0:200}
     text=${text:200}
-    # A backslash stays in one piece with the character it escapes.
-    while [ -n "$text" ] && [ "${rest%\\}" != "$rest" ]; do
+    # A backslash stays in one piece with the character it escapes: only an odd
+    # run of them at the end escapes the character after the cut.
+    before=${rest##*[!\\]}
+    if [ $((${#before} % 2)) -eq 1 ]; then
       rest+=${text:0:1}
       text=${text:1}
-    done
+    fi
     while :; do
       case "$_gaia_ro_open_quote" in
         \') before=${rest%%\'*} ;;
@@ -180,7 +187,13 @@ _gaia_ro_track_quotes() {
       [ "$before" != "$rest" ] || break
       rest=${rest:${#before}}
       case "$rest" in
-        \\*) _gaia_ro_unquoted+=${rest:0:2}; rest=${rest:1} ;;
+        \\*)
+          # A run of backslashes at once, with the character an odd one escapes.
+          before=${rest%%[!\\]*}
+          run_length=$((${#before} + ${#before} % 2))
+          _gaia_ro_unquoted+=${rest:0:run_length}
+          rest=${rest:run_length - 1}
+          ;;
         *) if [ -n "$_gaia_ro_open_quote" ]; then _gaia_ro_open_quote=''; else _gaia_ro_open_quote=${rest:0:1}; fi ;;
       esac
       rest=${rest:1}
@@ -191,24 +204,35 @@ _gaia_ro_track_quotes() {
   if [ -n "$opened_before$_gaia_ro_open_quote" ]; then _gaia_ro_in_quoted_string=1; fi
 }
 
-# Add one operand to GAIA_READER_OPERANDS. An empty token is dropped, so a
-# caller never has to re-check for emptiness.
+# Add one operand to GAIA_READER_OPERANDS, or to GAIA_READER_TEXT_OPERANDS when
+# _gaia_ro_judge_as_text says so. An empty token is dropped, so a caller never has to
+# re-check for emptiness.
 GAIA_READER_OPERANDS=()
+GAIA_READER_TEXT_OPERANDS=()
+_gaia_ro_is_text=0
 _gaia_ro_emit() {
   gaia_reader_set_stripped "$1"
-  if [ -n "$GAIA_READER_STRIPPED" ]; then GAIA_READER_OPERANDS+=("$GAIA_READER_STRIPPED"); fi
+  [ -n "$GAIA_READER_STRIPPED" ] || return 0
+  if _gaia_ro_judge_as_text "$1"; then
+    GAIA_READER_TEXT_OPERANDS+=("$GAIA_READER_STRIPPED")
+  else
+    GAIA_READER_OPERANDS+=("$GAIA_READER_STRIPPED")
+  fi
 }
 
+_gaia_ro_assignment_pattern='^[A-Za-z_][A-Za-z0-9_]*='
+
 # Emit one operand, and again without its quoting when it is a path quoted in
-# part (`"$directory"/".env"`). A piece of a longer quoted string, a flag and a
-# `name="value"` setting are no such path, so they are emitted as written alone.
-# The caller passes each token to _gaia_ro_track_quotes first.
+# part (`"$directory"/".env"`). Text, a piece of a longer quoted string, a flag
+# and a `name="value"` setting are no such path, so they are emitted as written
+# alone. The caller passes each token to _gaia_ro_track_quotes first.
 _gaia_ro_emit_path() {
   _gaia_ro_emit "$1"
   [ "$_gaia_ro_in_quoted_string" -eq 0 ] || return 0
+  if _gaia_ro_judge_as_text "$1"; then return 0; fi
   case "$1" in
     -*) ;;
-    *[\"\']*) [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] || _gaia_ro_emit "$_gaia_ro_unquoted" ;;
+    *[\"\']*) [[ "$1" =~ $_gaia_ro_assignment_pattern ]] || _gaia_ro_emit "$_gaia_ro_unquoted" ;;
   esac
 }
 
@@ -365,46 +389,6 @@ _gaia_ro_grep_operands() {
   return 0
 }
 
-# Redirection FROM a path: `< <path>`, `<> <path>` or `$(< <path>)`. Applies
-# regardless of command word, since the target may be a bare assignment
-# (`x=$(<f)`) with no recognizable command word at all.
-_gaia_ro_redirect_operand() {
-  local segment="$1" before rest candidate open_before
-  case "$segment" in
-    *'<'*) : ;;
-    *) return 0 ;;
-  esac
-  # A here-string or heredoc word is stdin text, not a file to open.
-  case "$segment" in
-    *'<<'*) segment=$(printf '%s' "$segment" | sed -E 's/<<[<-]?[[:space:]]*[^[:space:]<>]*//g') || return 1 ;;
-  esac
-  case "$segment" in
-    *'<'*) : ;;
-    *) return 0 ;;
-  esac
-  # A `<` inside a quoted string leaves its quote open for the candidate.
-  _gaia_ro_open_quote=''
-  before=${segment%<*}
-  _gaia_ro_track_quotes "$before"
-  rest=${segment:$((${#before} + 1))}
-  rest=${rest#>}
-  rest=${rest#"${rest%%[![:space:]]*}"}
-  candidate=${rest%%[[:space:])]*}
-  if [ -n "$candidate" ]; then
-    # A segment that leaves a quote open was cut inside a quoted string. When the
-    # cut fell before it, the quote read as opening before the `<` closes that
-    # string instead. Which side was cut is unknown, so the `<` counts as unquoted.
-    open_before=$_gaia_ro_open_quote
-    _gaia_ro_open_quote=''
-    _gaia_ro_track_quotes "$segment"
-    [ -z "$_gaia_ro_open_quote" ] || open_before=''
-    _gaia_ro_open_quote=$open_before
-    _gaia_ro_track_quotes "$candidate"
-    _gaia_ro_emit_path "$candidate"
-  fi
-  return 0
-}
-
 # Strip leading NAME=value assignments and shell reserved words (a loop or
 # conditional keyword, a group's `{`, a `!`, `time` with or without its `-p`)
 # so the real command word is exposed: `do cat FILE` runs cat as surely as
@@ -469,29 +453,26 @@ gaia_reader_drop_data_heredoc_bodies() {
 # Dispatch on a token list whose first element is the command word.
 _gaia_ro_dispatch() {
   local tokens=("$@")
-  local command_word token
+  local command_word
   # As in _gaia_ro_grep_operands.
   set --
 
   [ "${#tokens[@]}" -gt 0 ] || return 0
   gaia_reader_set_stripped "${tokens[0]}"
   command_word=$GAIA_READER_STRIPPED
+  _gaia_ro_find_openers "$command_word"
 
   if _gaia_ro_in_list "$command_word" "$_GAIA_RO_GREP_READERS"; then
     _gaia_ro_grep_operands "${tokens[@]:1}" || return 1
   elif _gaia_ro_in_list "$command_word" "$_GAIA_RO_PLAIN_READERS"; then
-    _gaia_ro_redirect_pending=''
-    _gaia_ro_open_quote=''
-    for token in "${tokens[@]:1}"; do
-      _gaia_ro_track_quotes "$token"
-      _gaia_ro_take_redirect "$token" || _gaia_ro_emit_path "$token"
-    done
+    _gaia_ro_plain_operands "$command_word" "${tokens[@]:1}"
   fi
   return 0
 }
 
 gaia_reader_operands() {
   GAIA_READER_OPERANDS=()
+  GAIA_READER_TEXT_OPERANDS=()
   gaia_reader_read_tokens "$1" || return 1
   _gaia_ro_dispatch ${GAIA_READER_TOKENS[@]+"${GAIA_READER_TOKENS[@]}"} || return 1
   _gaia_ro_redirect_operand "$1"
