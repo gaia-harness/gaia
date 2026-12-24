@@ -76,6 +76,8 @@
 # closed set.
 #
 # A command wrapped over lines with a backslash is judged joined, up to a comment.
+# The joined reading judges file operands only, so program or search text gets
+# the verdict of the line it sits on.
 # The search for that comment follows quotes only within the wrapped lines and no
 # nested expansion, so a `#` in the tail of a multi-line string or inside `${...}`
 # or `"$(...)"` can pass for a comment, and a read wrapped after it is allowed.
@@ -303,7 +305,14 @@ process_segment() {
   # 3.2 under `set -u` a bare "${GAIA_READER_TOKENS[@]}" on an empty array aborts the hook.
   [ "${#GAIA_READER_TOKENS[@]}" -eq 0 ] || check_dump_tokens "${GAIA_READER_TOKENS[@]}"
 
+  if [ "$joined_reading" -eq 1 ]; then
+    gaia_reader_cut_comment "$segment" || deny "$DENY_SECRET_READER"
+    segment=$GAIA_READER_STRIPPED
+  fi
   gaia_reader_operands "$segment" || deny "$DENY_SECRET_READER"
+  # The joined reading judges files alone: program or search text keeps the
+  # verdict its own line gets.
+  [ "$joined_reading" -eq 0 ] || GAIA_READER_TEXT_OPERANDS=()
   for operand in ${GAIA_READER_OPERANDS[@]+"${GAIA_READER_OPERANDS[@]}"}; do
     if is_dotenv_path "$operand"; then
       deny "$DENY_DOTENV_READER"
@@ -331,6 +340,27 @@ process_segments() {
     process_segment "$segment"
     gaia_reader_leave_segment "$segment" || deny "$DENY_SECRET_READER"
   done < <(printf '%s\n' "$1")
+}
+
+# Set while the joined copy of a wrapped command is judged.
+joined_reading=0
+
+judge_view() {
+  local view="$1" segments
+
+  segments=$(printf '%s\n' "$view" | tr '|&;()' '\n') || deny "$DENY_SECRET_READER"
+  process_segments "$segments"
+
+  # The split above cuts inside `>|`, `>&`, `>&|`, `<&`, `&>` and `&>>`, so a
+  # command holding one is judged again with each rewritten to a plain redirect.
+  # `<&` opens no file, so it is dropped; digits before it name a descriptor only
+  # when they are a whole word.
+  case "$view" in
+    *'>|'* | *'>&'* | *'<&'* | *'&>'*)
+      segments=$(printf '%s\n' "$view" | LC_ALL=C sed 's/&>/>/g; s/>&\{0,1\}|\{0,1\}/>/g; s/^[0-9]*<&/<\&/; s/\([[:blank:]|&;()]\)[0-9]*<&/\1<\&/g; s/<&[[:blank:]]*[^[:blank:]|&;()<>]*/ /g' | tr '|&;()' '\n') || deny "$DENY_SECRET_READER"
+      process_segments "$segments"
+      ;;
+  esac
 }
 
 case "$tool_name" in
@@ -373,30 +403,22 @@ case "$tool_name" in
     # line. The joined text is masked again, because a wrapped opener can hide its
     # heredoc from the first mask; that heredoc's lines are still judged as they
     # stand.
+    joined_view=''
     case "$command_view" in
       *$'\\\n'* | *\\)
         joined_view=$(gaia_safe_join_wrapped_lines "$command_view") || deny "$DENY_SECRET_READER"
         joined_view=$(gaia_reader_drop_data_heredoc_bodies "$joined_view") || deny "$DENY_SECRET_READER"
-        command_view="$command_view"$'\n'"$joined_view"
         ;;
     esac
     # Most commands name no protected word anywhere, so none of their segments does.
-    gaia_safe_strip_quote_bytes_or_refuse "$command_view"
+    gaia_safe_strip_quote_bytes_or_refuse "$command_view"$'\n'"$joined_view"
     gaia_names_sensitive_word "$GAIA_SAFE_STRIPPED" || exit 0
 
-    segments=$(printf '%s\n' "$command_view" | tr '|&;()' '\n') || deny "$DENY_SECRET_READER"
-    process_segments "$segments"
-
-    # The split above cuts inside `>|`, `>&`, `>&|`, `<&`, `&>` and `&>>`, so a
-    # command holding one is judged again with each rewritten to a plain redirect.
-    # `<&` opens no file, so it is dropped; digits before it name a descriptor only
-    # when they are a whole word.
-    case "$command_view" in
-      *'>|'* | *'>&'* | *'<&'* | *'&>'*)
-        segments=$(printf '%s\n' "$command_view" | LC_ALL=C sed 's/&>/>/g; s/>&\{0,1\}|\{0,1\}/>/g; s/^[0-9]*<&/<\&/; s/\([[:blank:]|&;()]\)[0-9]*<&/\1<\&/g; s/<&[[:blank:]]*[^[:blank:]|&;()<>]*/ /g' | tr '|&;()' '\n') || deny "$DENY_SECRET_READER"
-        process_segments "$segments"
-        ;;
-    esac
+    judge_view "$command_view"
+    if [ -n "$joined_view" ]; then
+      joined_reading=1
+      judge_view "$joined_view"
+    fi
 
     [ "$secret_reader_hit" -eq 0 ] || deny "$DENY_SECRET_READER"
     exit 0

@@ -149,6 +149,12 @@ run_settings_row() {
     "Bash|allow|cat > notes.md <<'EOF'"$'\n'"cat $wrap  .env \\"$'\nEOF' \
     "Bash|allow|grep -n TOKEN $wrap  .env.example" \
     "Bash|allow|grep -n $wrap  '.env' .gitignore" \
+    "Bash|allow|grep -rn dotenv $wrap  scripts/ # skips .env" \
+    "Bash|allow|cat notes.txt $wrap  # not $wrap" \
+    "Bash|deny|cat notes.txt $wrap  .env # the local one" \
+    "Bash|deny|grep '# note' $wrap  .env" \
+    "Bash|allow|sed -e 's/a/b/' $wrap  -e '/secrets/d' notes.txt" \
+    "Bash|deny|sed -e 's/a/b/' $wrap  certs/server.key" \
     "Bash|allow|cat README.md && $wrap  ls .env" \
     "Bash|allow|cat $wrap  > notes.md <<'EOF'"$'\n'"cat $wrap  .env"$'\nEOF' \
     "Bash|allow|git commit $wrap  -F - <<'EOF'"$'\n'"cat $wrap  .env"$'\nEOF' \
@@ -171,7 +177,7 @@ run_settings_row() {
 # bats test_tags=protected
 @test "a # inside a word or a quoted string does not end a wrapped read" {
   local start wrap=$'\\\n'
-  for start in 'grep a#b' "grep '# note'" 'grep "a # b"' 'grep \# notes.txt' 'cat `# the notes`' 'echo $(ls)#b ; cat' "grep a$wrap#b" 'grep "a \" # b"' "echo \$\$'a\\' ; cat 'a # b'" "awk '{ # x"; do
+  for start in 'grep a#b' "grep '# note'" 'grep "a # b"' 'grep \# notes.txt' 'cat `# the notes`' 'echo $(ls)#b ; cat' "grep a$wrap#b" 'grep "a \" # b"' "echo \$\$'a\\' ; cat 'a # b'" "awk '{ # x'"; do
     run_verdict_row "Bash|deny|$start $wrap  notes.txt .env" || return 1
   done
 }

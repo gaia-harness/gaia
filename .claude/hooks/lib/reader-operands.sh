@@ -420,6 +420,30 @@ gaia_reader_read_tokens() {
   GAIA_READER_TOKENS=(${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"})
 }
 
+# Sets GAIA_READER_STRIPPED to the segment's words ahead of the first one that
+# starts with `#` outside quotes, read from the quote its command leaves open.
+# It is for the joined reading of a wrapped command only, where a trailing
+# comment stays on the line: the line-by-line reading judges every word. Returns 1
+# when the split fails, for the caller to deny.
+gaia_reader_cut_comment() {
+  local word
+  local -a kept=()
+  GAIA_READER_STRIPPED=$1
+  case "$1" in *'#'*) ;; *) return 0 ;; esac
+  gaia_safe_read_words "$1" || return 1
+  # shellcheck disable=SC2154 # set by lib/reader-programs.sh
+  _gaia_ro_open_quote=$_gaia_ro_command_quote
+  for word in ${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"}; do
+    if [ -z "$_gaia_ro_open_quote" ]; then
+      case "$word" in '#'*) break ;; esac
+    fi
+    case "$word" in *[\"\']*) _gaia_ro_track_quotes "$word" ;; esac
+    kept[${#kept[@]}]=$word
+  done
+  local IFS=' '
+  GAIA_READER_STRIPPED="${kept[*]-}"
+}
+
 # Prints the full command text with the body of each data-only heredoc masked,
 # for the caller to split into segments afterwards. The decision of which body
 # is data belongs to gaia_verb_arm_view (lib/verb-arming-walk.sh's header lists
