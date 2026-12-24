@@ -125,9 +125,9 @@
 
 # The definitions, in three libraries beside this hook: how the command text is
 # read, which absolute paths are removable, and which `rm` segments are judged and
-# how.
-# Located by parameter expansion, because this runs on every Bash call and a
-# `dirname` would cost a process. `main` refuses the call when one did not load.
+# how. Located by parameter expansion, because this runs on every Bash call and a
+# `dirname` would cost a process. When one did not load, `main` refuses a call
+# that may name `rm`.
 case "${BASH_SOURCE[0]}" in
   */*) _rm_library_directory="${BASH_SOURCE[0]%/*}/lib" ;;
   *) _rm_library_directory=lib ;;
@@ -200,7 +200,8 @@ main() {
   fi
 
   # Each library's last definition, so one cut short part way refuses too. Only a
-  # call that can run an `rm` is refused, so the copy that restores it still runs.
+  # call that holds `rm` and then whitespace is refused, so the copy that restores
+  # it still runs.
   gaia_safe_splice_continuations "$command"
   gaia_safe_strip_quote_bytes_or_refuse "$GAIA_SAFE_STRIPPED"
   for definition in rm-command-text:neutralize_quoted_separators \
@@ -233,7 +234,11 @@ main() {
   #
   # The probe reads a spliced copy, so an `rm` split by a continuation is still
   # seen. The walk reads the text as sent; its own comment says why.
-  if [[ "$GAIA_SAFE_STRIPPED" == *[Rr][Mm]* && "$command" == *[\\\"\'\`\(\{]* && "$command" == *[\;\&\|$'\n']* ]]; then
+  #
+  # The byte after `rm` is whitespace, or a separator the walk may turn into a
+  # space: without either, no segment can start, and a long file that only holds a
+  # word such as `format` skips the walk.
+  if [[ "$GAIA_SAFE_STRIPPED" == *[Rr][Mm][[:space:]\;\&\|]* && "$command" == *[\\\"\'\`\(\{]* && "$command" == *[\;\&\|$'\n']* ]]; then
     command=$(neutralize_quoted_separators "$command" with-emptied-substitutions)
   fi
 

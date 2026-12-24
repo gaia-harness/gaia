@@ -33,8 +33,9 @@
 # and the set quietly loses the backslash: the pattern stays well-formed and only
 # `r\m` degrades to today's verdict.
 #
-# All THREE `rm`-matching sites in block-rm-rf.sh share this rule: the two greps,
-# which take it as an ERE, and the walk gate, which needs the glob spelling of it.
+# Every `rm`-matching site in block-rm-rf.sh shares this rule: the two greps, which
+# take it as an ERE, and the missing-library check and the walk gate, which need
+# the glob spelling of it.
 # Anything that widens one has to widen the others in step, so the greps take it
 # from one definition and the gate's comment states the tie explicitly.
 rm_word="[Rr][\\\"']*[Mm][\\\"']*"
@@ -81,7 +82,7 @@ deny() {
 # _rm_judge_segment <segment>
 # Denies, and so exits the hook, on the first forbidden target. Returns 0 when
 # the segment names none. Reads the locals `main` resolved once for the whole
-# command: repository_root, rm_whitelist, user_id, temporary_root,
+# command: command, repository_root, rm_whitelist, user_id, temporary_root,
 # temporary_root_alias and scratchpad_hint. Needs lib/safe-read.sh and
 # lib/rm-scratch-paths.sh loaded.
 # shellcheck disable=SC2154  # those locals belong to the caller
@@ -152,7 +153,9 @@ _rm_judge_segment() {
   for ((i = 1; i < word_count; i++)); do
     gaia_safe_strip_quote_bytes_or_refuse "${tokens[i]}"
     token=${GAIA_SAFE_STRIPPED%%[<>]*}
-    while [[ "$token" == *[\)\`] ]]; do token=${token%?}; done
+    # A pair of backticks is a substitution, so what it follows is only part of a
+    # name.
+    while [[ "$token" == *[\)\`] && "$token" != *\`\` ]]; do token=${token%?}; done
     if [[ -n "$token" && "$token" != "$GAIA_SAFE_STRIPPED" ]]; then
       tokens[${#tokens[@]}]=$token
     fi
@@ -352,8 +355,10 @@ _rm_judge_segment() {
         deny "BLOCKED: ${rm_label} of cwd ('.') is forbidden. It asks to wipe the whole working directory, .git and .claude included."
         ;;
       # Normalization keeps a trailing slash, so an arm that is not a prefix match
-      # lists that spelling too.
+      # lists that spelling too. After a `/*` that opens a block comment, the `*/`
+      # closes it.
       '*'|'./*'|'*/')
+        [[ "$token" == '*/' && "$command" =~ (^|[[:space:]\;\(\){}])/\* ]] && continue
         deny "BLOCKED: ${rm_label} of unscoped glob ('*') is forbidden. It matches every folder in the working directory that is not hidden, and every file too unless a slash follows it."
         ;;
       .git|./.git|.git/*|./.git/*)

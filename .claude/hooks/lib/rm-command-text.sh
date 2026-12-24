@@ -5,16 +5,15 @@
 #
 # Bash 3.2 compatible (macOS default).
 
-# _rm_ends_find_action <text since the last line break> <character after a \;>
-# Whether that `\;` ends the action of a `find`: a word of its own, in a command
-# that has an action. What follows it belongs to find, not to an `rm` in the
-# action.
-_rm_ends_find_action() {
-  local command_text=$1
-  [[ "$command_text" == *[[:space:]] ]] || return 1
-  case "$2" in ''|[[:space:]\;\&\|\)\`]) ;; *) return 1 ;; esac
-  command_text=${command_text##*[\;\&\|]}
-  [[ "$command_text" =~ [[:space:]]-(exec|execdir|ok|okdir)[[:space:]] ]]
+# _rm_escaped_separator_ends <the command so far> <separator> <the text after it>
+# Whether an escaped separator still ends an `rm` in that command: `ssh` and `eval`
+# hand it bare to a shell, and a `\;` that is a word of its own ends the action of
+# a `find`, where what follows belongs to find.
+_rm_escaped_separator_ends() {
+  [[ "$1" =~ ^[[:space:]]*(ssh|eval)[[:space:]] ]] && return 0
+  [[ "$2" == ';' && "$1" == *[[:space:]] ]] || return 1
+  case "$3" in ''|[[:space:]\;\&\|\)\`]*|\\$'\n'*) ;; *) return 1 ;; esac
+  [[ "$1" =~ [[:space:]]-(exec|execdir|ok|okdir)[[:space:]] ]]
 }
 
 # Neutralize `;`, `&`, and `|` INSIDE quoted spans, rewriting each to a space.
@@ -36,9 +35,10 @@ _rm_ends_find_action() {
 #
 # Substituting rather than DELETING is also what lets the hook's gate skip this walk
 # for any command whose raw text holds no `rm`. That skip is provably a no-op only
-# because the walk writes each character back in its own position and the only byte
-# it ever writes is a space, so it cannot close a gap and manufacture an `rm` the
-# raw text did not already contain. A deletion could: a quoted `r;m` would close up
+# because the walk writes each character back in its own position and changes one
+# only to a space, and the lines a second argument adds keep the delimiters of
+# each substitution they empty. So neither can close a gap and manufacture an `rm`
+# the raw text did not already contain. A deletion could: a quoted `r;m` would close up
 # into `rm`. That particular one is a phantom (bash reads `"r;m"` as a command
 # literally named `r;m`, never as `rm`), so the divergence would surface as a false
 # deny rather than a bypass, but the gate's justification is an equivalence proof
@@ -74,12 +74,14 @@ _rm_ends_find_action() {
 # SUBSTITUTIONS. A separator inside `$(...)`, `<(...)` or backticks ends a command
 # there, but not the `rm` whose operand the substitution is, as in
 # `rm -rf "$(a | b)" .`. So with a second argument the walk also prints, on lines
-# of its own, each command text that holds one, with the substitution emptied to
-# `$()`. Judging those lines too can only add denials.
+# of its own, each command text that holds such a substitution, with the
+# substitution emptied and its delimiters kept. Judging those lines too can only add denials.
+# A line break splits only a real substitution: in the body of a heredoc, a word
+# with a parenthesis or two backticks are often just text that spans lines.
 #
 # ESCAPED SEPARATORS. A separator after a backslash is part of a word and ends
-# nothing, so it is rewritten too. The one exception is the `\;` that ends the
-# action of a `find`: `find -exec rm ... \; -o -path .git` names .git for find.
+# nothing, so it is rewritten too, except where _rm_escaped_separator_ends says
+# otherwise: `find -exec rm ... \; -o -path .git` names .git for find.
 #
 # Not caught: an operand after a line break inside quotes. Reading on there would
 # also judge the later lines of a quoted message.
@@ -100,9 +102,9 @@ neutralize_quoted_separators() {
   local LC_ALL=C
   local text=$1 length=${#1} neutralized_text='' i=0 character next chunk depth=0
   local stack='' context='' previous=$'\n' at_line_start=1
-  # Where the current line starts in neutralized_text. A continued line does not
-  # move it, and the whole text is never searched, so a long command stays fast.
-  local line_start=0
+  # Where the current command starts in neutralized_text. Tracked, because
+  # searching back for the last separator is quadratic in bash 3.2.
+  local command_start=0
   # The heredocs named but not yet read: entries heredoc_index to heredoc_count.
   local -a delimiters=() tab_flags=()
   local heredoc_count=0 heredoc_index=0 delimiter='' strips_tabs=0 offset word_quote
@@ -111,8 +113,8 @@ neutralize_quoted_separators() {
   local body_depth=0 level
   # One frame for each substitution the walk is inside, the whole text first.
   # frame_texts holds a frame's own text up to its frame_starts offset.
-  local -a frame_texts=('') frame_starts=(0) frame_opens=(0) frame_splits=(0)
-  local frame=0 emptied_texts=''
+  local -a frame_texts=('') frame_starts=(0) frame_opens=(0) frame_splits=(0) frame_line_breaks=(0)
+  local frame=0 emptied_texts='' line_breaks_split
 
   while ((i < length)); do
     if ((at_line_start)); then
@@ -157,13 +159,13 @@ neutralize_quoted_separators() {
 
     if [[ "$character" == $'\n' ]]; then
       neutralized_text+=$character
-      line_start=${#neutralized_text}
       previous=$character
       at_line_start=1
       if [[ "$context" == k ]]; then
         stack=${stack%?}
         context=${stack: -1}
       fi
+      case "$context" in ''|[pub]) command_start=${#neutralized_text} ;; esac
       # The bodies start on the line after the command that names them.
       while ((heredoc_index < heredoc_count)); do
         case "$context" in ''|[pub]) ;; *) break ;; esac
@@ -210,8 +212,10 @@ neutralize_quoted_separators() {
     # Backslash: the next character opens and closes nothing.
     if [[ "$character" == \\ ]]; then
       case "$context$next" in
-        ';'|[pub]';') _rm_ends_find_action "${neutralized_text:line_start}" "${text:i+1:1}" || next=' ' ;;
-        *';'|*'&'|*'|') next=' ' ;;
+        [dacC]';'|[dacC]'&'|[dacC]'|') next=' ' ;;
+        *';'|*'&'|*'|')
+          _rm_escaped_separator_ends "${neutralized_text:command_start}" "$next" "${text:i+1:2}" || next=' '
+          ;;
       esac
       neutralized_text+=$character$next
       i=$((i + 1))
@@ -228,9 +232,12 @@ neutralize_quoted_separators() {
       "a'"|d\"|b\`|p\)|[cC]\})
         if [[ "$context" == [bp] ]]; then
           chunk=${neutralized_text:frame_opens[frame]}
+          line_breaks_split=${frame_line_breaks[frame]}
           ((frame_splits[frame])) && emptied_texts+=${frame_texts[frame]}${neutralized_text:frame_starts[frame]}$'\n'
           frame=$((frame - 1))
-          [[ "$chunk" == *[\;\&\|$'\n']* ]] && frame_splits[frame]=1
+          if [[ "$chunk" == *[\;\&\|]* ]] || { ((line_breaks_split)) && [[ "$chunk" == *$'\n'* ]]; }; then
+            frame_splits[frame]=1
+          fi
           frame_starts[frame]=${#neutralized_text}
         fi
         stack=${stack%?}
@@ -244,6 +251,10 @@ neutralize_quoted_separators() {
         ;;
       [dacC]';'|[dacC]'&'|[dacC]'|')
         character=' '
+        ;;
+      ';'|'&'|'|'|[pub]';'|[pub]'&'|[pub]'|')
+        previous=$character
+        command_start=$((${#neutralized_text} + 1))
         ;;
       a*)
         ;;
@@ -347,6 +358,11 @@ neutralize_quoted_separators() {
       frame=$((frame + 1))
       frame_texts[frame]=''
       frame_splits[frame]=0
+      case "${neutralized_text: -2}" in
+        [\$\<\>]\() frame_line_breaks[frame]=1 ;;
+        ?\`) frame_line_breaks[frame]=$((body_depth == 0)) ;;
+        *) frame_line_breaks[frame]=0 ;;
+      esac
       frame_starts[frame]=${#neutralized_text}
       frame_opens[frame]=${#neutralized_text}
     fi

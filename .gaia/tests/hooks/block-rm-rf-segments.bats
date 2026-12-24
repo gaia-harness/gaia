@@ -51,7 +51,7 @@ setup() {
   [ "$failed" -eq 0 ]
 }
 
-@test "a target after a command substitution is judged, and a target of the command inside it is not" {
+@test "a target after a command substitution is judged, and a target of the next command is not" {
   local failed=0 inner shape operand
   # Every combination of what ends a command inside the substitution and how the
   # substitution is written. The rm it is an operand of goes on after it.
@@ -66,11 +66,18 @@ setup() {
   expect_rm_verdict "the flag after a substitution" deny 'rm "$(a; b)" -rf ~' || failed=1
   expect_rm_verdict "an rm inside a substitution, with one of its own" deny 'echo "$(rm -rf "$(a | b)" .)"' || failed=1
   expect_rm_verdict "an rm inside a substitution, then the next command" allow 'echo "$(rm -rf dist; ls .)"' || failed=1
+  expect_rm_verdict "an extended glob" deny 'rm -rf !(a|b) .' || failed=1
+  expect_rm_verdict "a computed name after ./" allow 'rm -rf ./`cat name | head -1`' || failed=1
+  # Parentheses and backticks in the text of a file join no lines.
+  expect_rm_verdict "a call that spans lines" allow \
+    "cat > a.js <<'E'"$'\n'"run('rm -rf dist', list("$'\n'"  a), '.')"$'\n'E || failed=1
+  expect_rm_verdict "backticks on two lines of prose" allow \
+    "cat > a.md <<'E'"$'\n'"Use rm -rf dist\` here"$'\n'"and \` there . ok"$'\n'E || failed=1
   expect_rm_verdict "a separator inside a parameter expansion" deny 'rm -rf ${a#;} .' || failed=1
   [ "$failed" -eq 0 ]
 }
 
-@test "an escaped separator ends no rm, unless it ends the action of a find" {
+@test "an escaped separator ends no rm, except for a find action, ssh and eval" {
   local failed=0 operand separator command action
   # Every combination of what the rm names first and the separator escaped after
   # it, inside that word or as a word of its own.
@@ -89,9 +96,22 @@ setup() {
     expect_rm_verdict "a second $action" allow "find . $action echo {} \\; $action rm -rf {} \\; -o -path .git" || failed=1
     expect_rm_verdict "find $action on a continued line" allow \
       "find . \\"$'\n'"  $action rm -rf {} \\; \\"$'\n'"  -o -path .git -prune" || failed=1
+    expect_rm_verdict "a line break right after the \\; of $action" allow \
+      "find . $action rm -rf {} \\;\\"$'\n'" -o -path .git -prune" || failed=1
+    expect_rm_verdict "a quoted script on lines of its own in $action" allow \
+      "find . $action bash -c '"$'\n'"rm -rf \"\$1\"' _ {} \\; -o -path .git -prune" || failed=1
     expect_rm_verdict "a target inside find $action" deny "find . $action rm -rf .git \\;" || failed=1
     expect_rm_verdict "an rm after find $action" deny "find . $action echo {} \\; ; rm -rf a \\; ." || failed=1
     expect_rm_verdict "an rm on the line after find $action" deny "find . $action echo {} +"$'\n'"rm -rf a \\; ." || failed=1
+  done
+  expect_rm_verdict "an operand named eval" deny "rm -rf don\\'t eval \\; ." || failed=1
+  # These two hand the bare separator to a shell, where it ends the rm.
+  for command in 'ssh host' eval; do
+    for separator in '\;' '\&\&' '\|'; do
+      expect_rm_verdict "$command $separator, . belongs to the next command" allow "$command rm -rf dist $separator ls ." || failed=1
+      expect_rm_verdict "$command $separator, . belongs to the rm" deny "$command rm -rf . $separator ls" || failed=1
+    done
+    expect_rm_verdict "an rm after $command" deny "$command ls; rm -rf a \\; ." || failed=1
   done
   [ "$failed" -eq 0 ]
 }

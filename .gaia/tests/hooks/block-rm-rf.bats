@@ -279,6 +279,11 @@ t' || failed=1
       expect_rm_verdict "$target$slash" "$verdict" "rm -rf $target$slash" || failed=1
     done
   done
+  # A */ also closes a block comment.
+  expect_rm_verdict "a one-line block comment" allow "cat > a.js <<'E'"$'\n''/* run rm -rf dist */'$'\n'E || failed=1
+  expect_rm_verdict "a block comment opened on an earlier line" allow \
+    "cat > a.js <<'E'"$'\n''/**'$'\n'' * rm -rf dist */'$'\n'E || failed=1
+  expect_rm_verdict "a glob over folders beside a path that ends in /*" deny 'ls a/*; rm -rf */' || failed=1
   [ "$failed" -eq 0 ]
 }
 
@@ -355,7 +360,7 @@ t' || failed=1
   # Bash strips a backslash before an ordinary character, so `r\m` IS `rm`, the
   # same defect as the quote-split spellings and the same fix.
   expect_rm_verdict "r\\\\m -rf / (backslash-split command word) is denied" deny 'r\m -rf /' 'rm -rf of absolute path' || failed=1
-  # The command-word rule has to hold at all three `rm`-matching sites, not just
+  # The command-word rule has to hold at every `rm`-matching site, not just
   # the two greps. The quoted-separator walk is gated on the command looking like
   # an `rm` at all, so a gate that only knows the literal lowercase spelling skips
   # the walk here, segment extraction then stops at the quoted `;`, and the target
@@ -704,9 +709,11 @@ EOF' || failed=1
 #
 # The `*rm*` fast-path gate skips the quoted-separator walk for any command whose
 # raw text holds no `rm`. That skip is a no-op ONLY because the walk is
-# position-preserving: it writes every character back into its own slot and the
-# only byte it ever writes is a space, so it can never close a gap and manufacture
-# an `rm` the raw text lacked. A deletion could: a quoted `r;m` would close up into
+# position-preserving: it writes every character back into its own slot and
+# changes one only to a space, so it can never close a gap and manufacture an `rm`
+# the raw text lacked. These cases cover that output. The lines a second argument
+# adds are safe for another reason: they keep the delimiters of each substitution
+# they empty. A deletion could: a quoted `r;m` would close up into
 # `rm`.
 #
 # Nothing above can catch a regression here. Substitution-plus-gate and
@@ -937,7 +944,7 @@ run_fixture_main_rmrf() {
 # off BASH_SOURCE to read the scratch whitelist, under the `set -euo pipefail`
 # in `main`. That is a function rather than a subshell, so an abort there IS
 # the hook's exit -- and exit 2 is the PreToolUse deny code, refusing every
-# Bash tool call rather than the rm footguns alone.
+# flagged rm, the allowed targets included.
 #
 # Expressing this needs a COPY of the hook in a tree the test controls, since
 # the real $HOOK_ABSOLUTE_PATH always resolves the real checkout's libs. Pinned to stock
