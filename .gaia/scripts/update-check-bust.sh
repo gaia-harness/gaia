@@ -17,10 +17,10 @@
 # checkedAt to now. `fitness` and `recheck` set checkedAt to 0, so the next
 # refresh recomputes. Run `fitness` after the run's cost record is appended,
 # because a refresh landing between the two would stamp the old anchor.
-# `recheck` is for after a dependency update merges: it also releases a hold's
-# count, so that refresh recounts even when the merge left the lockfile alone. It
-# leaves outdatedCount as it is, since a refresh may already have counted what is
-# still outstanding.
+# `recheck` is for after a merged dependency update is pulled into the main
+# checkout: it also releases a hold's count, so that refresh recounts even when
+# the merge left the lockfile alone. It leaves outdatedCount as it is, since a
+# refresh may already have counted what is still outstanding.
 # checkedAt is integer Unix seconds.
 #
 # `deps` and `gaia` stamp checkedAt and record updateHold, so a refresh does not
