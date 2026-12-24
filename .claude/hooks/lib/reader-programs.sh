@@ -7,68 +7,64 @@
 # which calls it for every reader outside the grep family and for every `<`, and
 # whose quote, redirect and emit functions it uses. Does no work at source time.
 #
-# A caller passes the full command to gaia_reader_set_command before it asks for
-# the operands of a segment: the split into segments cuts a program at `;` and
-# `(`, so the call that opens a file can sit in a later segment than the file's
-# name.
-#
 # This file sets the operand walk's shared variables, which the linter cannot see
 # from here.
 # shellcheck disable=SC2034,SC2154
 
-# Which programs open a file or run a command, by what the program itself says.
-# sed: the `e` command or the `e` flag of `s`; `r`, `R`, `w` and `W` name their
-# file in the next word, so _gaia_ro_plain_operands reads those.
-_gaia_ro_sed_opens_pattern=$'([\'"/|#@{;0-9]|[\'"/0-9;{!][[:space:]]+|[\'{;,][[:space:]]*[$][[:space:]]*)[gpiImM0-9]*e[gpiImM0-9]*[\'"]?([[:space:];}]|$)'
-_gaia_ro_awk_opens_pattern=$'getline[^;}\n]*<|[|]&?[[:space:]]*getline|print[^;}\n]*([|]&?|>)[[:space:]]*[\\]?"|system[[:space:]]*[(]|ARGV|@(include|load)'
-_gaia_ro_perl_opens_pattern=$'`|ARGV|(IO|File)::|(^|[^[:alnum:]_$@%/.-])(qx|(sys)?open[[:space:]]*[(]?[[:space:]]*((my|our|local)[[:space:]]*)?[$*]?[[:alnum:]_{}]+[[:space:]]*,|(do|require|system|exec|glob|read_file|slurp|path|copy|move)[[:space:]]*[(]?[[:space:]]*([\\]?["\'$]|q))'
+# The quoted text that the split into segments cuts. The split cuts a program at
+# `;` and `(`, so a segment can start inside one. At the start of a segment:
+# the quote its command leaves open, whether that quote holds text, and the
+# command that text would belong to.
+_gaia_ro_command_quote=''
+_gaia_ro_command_text=0
+_gaia_ro_command_reader=''
 
-# gaia_reader_set_command <text>: the full command the next segments come from.
-_gaia_ro_command=''
-_gaia_ro_opens_known=' '
-_gaia_ro_opens_files=0
-gaia_reader_set_command() {
-  _gaia_ro_command="$1"
-  _gaia_ro_opens_known=' '
+# Call it before the first segment of a command.
+gaia_reader_start_command() {
+  _gaia_ro_command_quote='' _gaia_ro_command_text=0 _gaia_ro_command_reader=''
 }
 
-# Set _gaia_ro_opens_files for a command word. One answer is kept per reader,
-# because the pattern reads the whole command and segments can alternate readers.
-_gaia_ro_find_openers() {
-  local opens_pattern
-  _gaia_ro_opens_files=0
-  case "$1" in
-    sed) opens_pattern=$_gaia_ro_sed_opens_pattern ;;
-    awk) opens_pattern=$_gaia_ro_awk_opens_pattern ;;
-    perl) opens_pattern=$_gaia_ro_perl_opens_pattern ;;
-    *) return 0 ;;
-  esac
-  case "$_gaia_ro_opens_known" in
-    *" $1=0 "*) return 0 ;;
-    *" $1=1 "*) _gaia_ro_opens_files=1; return 0 ;;
-  esac
-  [[ ! "$_gaia_ro_command" =~ $opens_pattern ]] || _gaia_ro_opens_files=1
-  _gaia_ro_opens_known+="$1=$_gaia_ro_opens_files "
+# gaia_reader_leave_segment <segment>: call it after each segment, a skipped one
+# included, to carry the open quote into the next.
+gaia_reader_leave_segment() {
+  case "$1" in *[\"\']*) ;; *) return 0 ;; esac
+  _gaia_ro_follow_text "$1" || return 1
+  _gaia_ro_command_quote=$_gaia_ro_open_quote
+  _gaia_ro_command_text=$_gaia_ro_quote_is_text
+  _gaia_ro_command_reader=$_gaia_ro_quote_reader
 }
 
-# Whether a word is judged as text: in a program that opens files, only a whole
-# pattern of its own (`/Secrets/`), which names no file.
-_gaia_ro_whole_pattern=$'^[\'"]?/[^/]*/([^[:alnum:]_./*"$].*)?$'
-_gaia_ro_judge_as_text() {
-  [ "$_gaia_ro_is_text" -eq 1 ] || return 1
-  [ "$_gaia_ro_opens_files" -eq 0 ] || [[ "$1" =~ $_gaia_ro_whole_pattern ]]
+# Read a text's quotes from the start of the segment. A quote opened after sed, awk
+# or perl holds text, and so does one in a setting that `env` passes on. A word
+# that starts with `#` outside quotes ends the text.
+_gaia_ro_quote_is_text=0
+_gaia_ro_quote_reader=''
+_gaia_ro_follow_text() {
+  local word opened_before
+  _gaia_ro_open_quote=$_gaia_ro_command_quote
+  _gaia_ro_quote_is_text=$_gaia_ro_command_text
+  _gaia_ro_quote_reader=''
+  [ -z "$_gaia_ro_open_quote" ] || _gaia_ro_quote_reader=$_gaia_ro_command_reader
+  gaia_safe_read_words "$1" || return 1
+  for word in ${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"}; do
+    opened_before=$_gaia_ro_open_quote
+    if [ -z "$opened_before" ]; then
+      case "$word" in
+        '#'*) return 0 ;;
+        sed | awk | perl | env) _gaia_ro_quote_reader=$word ;;
+      esac
+    fi
+    _gaia_ro_track_quotes "$word"
+    [ -z "$opened_before" ] && [ -n "$_gaia_ro_open_quote" ] || continue
+    _gaia_ro_quote_is_text=0
+    case "$_gaia_ro_quote_reader" in
+      '') ;;
+      env) [[ ! "$word" =~ $_gaia_ro_assignment_pattern ]] || _gaia_ro_quote_is_text=1 ;;
+      *) _gaia_ro_quote_is_text=1 ;;
+    esac
+  done
 }
 
-# Emit a word of program text that names a file.
-_gaia_ro_emit_as_path() {
-  local _gaia_ro_is_text=0
-  _gaia_ro_emit_path "$1"
-}
-
-# sed's `r`, `R`, `w` and `W`, after an address or the flags of `s`: as the end of
-# a word, with the file in the next one, and with the file glued on.
-_gaia_ro_sed_file_pattern=$'(^|[^[:alpha:]])[gpiImM]*[rRwW][\'"]*$'
-_gaia_ro_sed_glued_file_pattern=$'^[\'"]?(([0-9]+|[$]|/[^/]*/[IM]*)(,([0-9]+|[$]|/[^/]*/[IM]*))?)?[!{;]*[rRwW][\'"]*[./~$]'
 # The word after `-i` that is no script: a backup suffix, or gawk's extension.
 _gaia_ro_in_place_pattern="^(awk -i .*|sed -[[:alpha:]]*[iI] [\"']*(\.[^[:space:]]*)?)\$"
 
@@ -88,33 +84,33 @@ _gaia_ro_plain_operands() {
   # script follows it, as GNU sed allows.
   local positional_script='' script_flagged=0
   # A short flag whose value is text: a script, a pattern, a separator or an awk
-  # setting.
+  # setting. A letter that takes another value ends the cluster, so the letters
+  # before the flag exclude it.
   local text_flag_pattern=''
 
   case "$command_word" in
     # In `sed -ie` the `e` is the backup suffix of `-i`, never the `-e` flag.
-    sed) script_taken=0 text_flag_pattern='^-[^fiI./=-]*e(.*)$' ;;
-    awk) script_taken=0 text_flag_pattern='^-[^f./=-]*[Fv](.*)$' ;;
-    perl) text_flag_pattern='^-[^f./=-]*[eE](.*)$' ;;
-    less | more) text_flag_pattern='^-[^f./=-]*p(.*)$' ;;
-    diff) text_flag_pattern='^-[^f./=-]*[xI](.*)$' ;;
+    sed) script_taken=0 text_flag_pattern='^-[^efiI./=-]*e(.*)$' ;;
+    awk) script_taken=0 text_flag_pattern='^-[^Ffv./=-]*[Fv](.*)$' ;;
+    perl) text_flag_pattern='^-[^eEFfiImM./=-]*[eE](.*)$' ;;
+    # `more -p` takes no value on Linux.
+    less) text_flag_pattern='^-[^bDhjkoOpPtTxyz./=-]*p(.*)$' ;;
+    diff) text_flag_pattern='^-[^CDFILSUWXx./=-]*[xI](.*)$' ;;
   esac
 
   _gaia_ro_redirect_pending=''
   _gaia_ro_open_quote=''
+  if [ "$_gaia_ro_command_text" -eq 1 ] && [ -n "$_gaia_ro_command_quote" ]; then
+    # A segment that starts inside a program, with a word that reads as a reader.
+    _gaia_ro_open_quote=$_gaia_ro_command_quote _gaia_ro_is_text=1
+    _gaia_ro_track_quotes "$command_word"
+  fi
   for token in ${tokens[@]+"${tokens[@]}"}; do
     opened_before=$_gaia_ro_open_quote
     _gaia_ro_track_quotes "$token"
     if [ -n "$opened_before" ]; then
-      # The rest of a quoted word is what the word is, apart from the file that
-      # sed's own `r` or `w` command names.
-      if _gaia_ro_take_redirect "$token"; then
-        :
-      elif [ "$command_word$_gaia_ro_is_text" = sed1 ] && [[ "$previous" =~ $_gaia_ro_sed_file_pattern ]]; then
-        _gaia_ro_emit_as_path "$token"
-      else
-        _gaia_ro_emit_path "$token"
-      fi
+      # The rest of a quoted word is what the word is.
+      _gaia_ro_take_redirect "$token" || _gaia_ro_emit_path "$token"
       previous=$token
       continue
     fi
@@ -130,12 +126,16 @@ _gaia_ro_plain_operands() {
       if [ -z "${BASH_REMATCH[1]}" ]; then next_is_text=1; fi
     else
       case "$command_word:$token" in
-        sed:--file* | awk:-f* | awk:--file*) script_taken=1 script_flagged=1 ;;
+        # Not flagged: awk never takes a file before this flag.
+        awk:-f* | awk:--file*) script_taken=1 ;;
+        sed:--file*) script_taken=1 script_flagged=1 ;;
         sed:--* | sed:-i*) ;;
         sed:-*f*) script_taken=1 script_flagged=1 ;;
         less:+* | more:+*) _gaia_ro_is_text=1 ;;
         *:-*) ;;
         *)
+          # perl and awk read no flag after their first positional.
+          case "$command_word" in perl | awk) text_flag_pattern='' ;; esac
           if [ "$script_taken" -eq 1 ]; then
             if [ "$command_word" = awk ] && [[ "$token" =~ $_gaia_ro_assignment_pattern ]]; then _gaia_ro_is_text=1; fi
           elif [[ ! "$command_word $previous $token" =~ $_gaia_ro_in_place_pattern ]]; then
@@ -145,11 +145,7 @@ _gaia_ro_plain_operands() {
           ;;
       esac
     fi
-    if [ "$command_word$_gaia_ro_is_text" = sed1 ] && [[ "$token" =~ $_gaia_ro_sed_glued_file_pattern ]]; then
-      _gaia_ro_emit_as_path "$token"
-    else
-      _gaia_ro_emit_path "$token"
-    fi
+    _gaia_ro_emit_path "$token"
     previous=$token
   done
   _gaia_ro_is_text=0
@@ -174,22 +170,21 @@ _gaia_ro_redirect_operand() {
     *'<'*) : ;;
     *) return 0 ;;
   esac
-  # A `<` inside a quoted string leaves its quote open for the candidate.
-  _gaia_ro_open_quote=''
   before=${segment%<*}
-  _gaia_ro_track_quotes "$before"
   rest=${segment:$((${#before} + 1))}
   rest=${rest#>}
   rest=${rest#"${rest%%[![:space:]]*}"}
   candidate=${rest%%[[:space:])]*}
   if [ -n "$candidate" ]; then
+    _gaia_ro_redirect_is_text "$segment" "$before" || return 1
     # A segment that leaves a quote open was cut inside a quoted string. When the
     # cut fell before it, the quote read as opening before the `<` closes that
     # string instead. Which side was cut is unknown, so the `<` counts as unquoted.
+    _gaia_ro_open_quote=''
+    _gaia_ro_track_quotes "$before"
     open_before=$_gaia_ro_open_quote
     _gaia_ro_open_quote=''
     _gaia_ro_track_quotes "$segment"
-    if [ -n "$open_before" ] && _gaia_ro_quoted_redirect_is_text "$candidate"; then _gaia_ro_is_text=1; fi
     [ -z "$_gaia_ro_open_quote" ] || open_before=''
     _gaia_ro_open_quote=$open_before
     _gaia_ro_track_quotes "$candidate"
@@ -199,15 +194,24 @@ _gaia_ro_redirect_operand() {
   return 0
 }
 
-# Whether what follows a `<` that reads as quoted is program text. awk and perl
-# compare with `<` too, and a pattern starts with a slash where a file they open
-# is a string of its own. sed never reads through `<`, but in a segment that
-# leaves a quote open the `<` may be the shell's, so there a slash is needed too.
-_gaia_ro_quoted_redirect_is_text() {
-  gaia_reader_set_stripped "${GAIA_READER_TOKENS[0]:-}"
-  case "$GAIA_READER_STRIPPED:$1" in
-    sed:/* | awk:/* | perl:/*) return 0 ;;
-    sed:*) [ -z "$_gaia_ro_open_quote" ] ;;
-    *) return 1 ;;
-  esac
+# Set _gaia_ro_is_text for what follows a `<`: awk and perl compare with it too.
+# A `<` inside a quote that holds text is text. An `env` setting counts only when
+# the split cut it. The quotes are read once from what the command leaves open, and
+# again for the segment alone when it closes every quote it opens, because an
+# apostrophe in a comment or a heredoc can leave the first reading wrong.
+_gaia_ro_redirect_is_text() {
+  local segment="$1" before="$2" ends_open
+  _gaia_ro_open_quote=''
+  _gaia_ro_track_quotes "$segment"
+  ends_open=$_gaia_ro_open_quote
+
+  _gaia_ro_follow_text "$before" || return 1
+  if [ -n "$_gaia_ro_open_quote" ] && [ "$_gaia_ro_quote_is_text" -eq 1 ]; then
+    if [ "$_gaia_ro_quote_reader" != env ] || [ -n "$ends_open$_gaia_ro_command_quote" ]; then _gaia_ro_is_text=1; fi
+  elif [ -n "$_gaia_ro_command_quote" ] && [ -z "$ends_open" ]; then
+    local _gaia_ro_command_quote=''
+    _gaia_ro_follow_text "$before" || return 1
+    if [ -n "$_gaia_ro_open_quote" ] && [ "$_gaia_ro_quote_is_text" -eq 1 ] && [ "$_gaia_ro_quote_reader" != env ]; then _gaia_ro_is_text=1; fi
+  fi
+  return 0
 }

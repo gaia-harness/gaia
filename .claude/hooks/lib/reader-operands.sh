@@ -7,8 +7,7 @@
 # name or select a file that a reader will open?", and applies the path
 # predicates in lib/sensitive-paths.sh to the answer. This library owns the
 # question; the predicates own its answers. Splitting it this way keeps the
-# grep arm below, the only part that needs real argument grammar, separate from
-# the predicates.
+# argument grammar separate from the predicates.
 #
 #   gaia_reader_operands <segment-text>
 #
@@ -17,19 +16,18 @@
 # segment's command word is not a reader and the segment carries no read
 # redirect. Program or search text of such a reader (a sed script, an awk
 # program) goes into GAIA_READER_TEXT_OPERANDS instead, for the caller to judge
-# as written: there `/Secrets/` is a pattern and never a directory. A word of a
-# program that opens a file or runs a command stays in GAIA_READER_OPERANDS.
+# as written: there `/Secrets/` is a pattern and never a directory.
 # It forks only for a segment holding `<<`, because a long command has hundreds
 # of segments. Returns 1 when a split fails, for the caller to deny. Callers
 # source lib/safe-read.sh too, and split the full command into segments
 # themselves, because the bare-env dump judgement belongs to
 # block-sensitive-read.sh, not this library. They source lib/reader-programs.sh
-# after this file, for the readers that take a program or a pattern, and pass the
-# full command to its gaia_reader_set_command first.
+# after this file, for the readers that take a program or a pattern, and call its
+# gaia_reader_start_command before the first segment of a command and its
+# gaia_reader_leave_segment after each one.
 #
 # WHY grep NEEDS ITS OWN ARM. In `grep PATTERN FILE` the first operand is a
-# pattern, not a path. The blanket "every token is a candidate" treatment the
-# other readers get would therefore deny `grep '.env' .gitignore`: a search of a
+# pattern, not a path. Judging every token as a path would therefore deny `grep '.env' .gitignore`: a search of a
 # committed file for a string that merely LOOKS like a dotenv name. That command
 # is the reason grep sat outside the recognized-reader set until now, and the
 # arm below is what lets it come in. It skips the pattern operand, and skips the
@@ -205,7 +203,7 @@ _gaia_ro_track_quotes() {
 }
 
 # Add one operand to GAIA_READER_OPERANDS, or to GAIA_READER_TEXT_OPERANDS when
-# _gaia_ro_judge_as_text says so. An empty token is dropped, so a caller never has to
+# _gaia_ro_is_text is set. An empty token is dropped, so a caller never has to
 # re-check for emptiness.
 GAIA_READER_OPERANDS=()
 GAIA_READER_TEXT_OPERANDS=()
@@ -213,7 +211,7 @@ _gaia_ro_is_text=0
 _gaia_ro_emit() {
   gaia_reader_set_stripped "$1"
   [ -n "$GAIA_READER_STRIPPED" ] || return 0
-  if _gaia_ro_judge_as_text "$1"; then
+  if [ "$_gaia_ro_is_text" -eq 1 ]; then
     GAIA_READER_TEXT_OPERANDS+=("$GAIA_READER_STRIPPED")
   else
     GAIA_READER_OPERANDS+=("$GAIA_READER_STRIPPED")
@@ -228,8 +226,7 @@ _gaia_ro_assignment_pattern='^[A-Za-z_][A-Za-z0-9_]*='
 # alone. The caller passes each token to _gaia_ro_track_quotes first.
 _gaia_ro_emit_path() {
   _gaia_ro_emit "$1"
-  [ "$_gaia_ro_in_quoted_string" -eq 0 ] || return 0
-  if _gaia_ro_judge_as_text "$1"; then return 0; fi
+  [ "$_gaia_ro_in_quoted_string$_gaia_ro_is_text" = 00 ] || return 0
   case "$1" in
     -*) ;;
     *[\"\']*) [[ "$1" =~ $_gaia_ro_assignment_pattern ]] || _gaia_ro_emit "$_gaia_ro_unquoted" ;;
@@ -460,7 +457,6 @@ _gaia_ro_dispatch() {
   [ "${#tokens[@]}" -gt 0 ] || return 0
   gaia_reader_set_stripped "${tokens[0]}"
   command_word=$GAIA_READER_STRIPPED
-  _gaia_ro_find_openers "$command_word"
 
   if _gaia_ro_in_list "$command_word" "$_GAIA_RO_GREP_READERS"; then
     _gaia_ro_grep_operands "${tokens[@]:1}" || return 1

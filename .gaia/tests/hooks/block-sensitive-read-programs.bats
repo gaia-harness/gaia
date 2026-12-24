@@ -8,9 +8,9 @@ setup() {
   . "$BATS_TEST_DIRNAME/helpers/read-guard.sh"
 }
 
-# A sed or awk program, a perl one-liner and a search for text are never paths,
-# so a protected word in one, in any letter case, reads nothing.
-@test "program text that spells a protected directory name is allowed" {
+# Letter case counts in program and search text, and a path quoted in part is not
+# joined there. A lowercase directory name between slashes is still refused.
+@test "program text that spells a protected directory name capitalized or quoted is allowed" {
   local command
   # shellcheck disable=SC2016
   for command in \
@@ -45,6 +45,11 @@ setup() {
     "awk '/Secrets/ { print | \"sort\" }' notes.txt" \
     "awk '{ print \"Secrets/\" }' notes.txt > \"\$output\"" \
     "perl -pe 's/my Secrets/my Tokens/' notes.txt; open README.md" \
+    "awk '{ if (NR > 1) next } \$1 < /Secrets/' notes.txt" \
+    "awk -v day=\"\$(date)\" '\$1 < /Secrets/' notes.txt" \
+    "xargs awk '\$1 < /Secrets/'" \
+    "sed -E 's/(cat|less) Secrets/x/' notes.txt" \
+    "cd app # don't stop"$'\n'"awk '\$1 < /\"secrets\"/ || NR > 5' notes.txt" \
     'less +/Secrets/ notes.txt' \
     'less -p Secrets notes.txt'; do
     run_verdict_row "Bash|allow|$command" || return 1
@@ -64,17 +69,29 @@ setup() {
     "sed -nfprint.sed Secrets/prod.json" \
     'sed p -ie Secrets/prod.json' \
     "sed -i '' 's/a/b/' \"\$directory\"/\".env\"" \
-    "sed 'r Secrets/prod.json' notes.txt" \
     "sed 's/a/b/' < Secrets/prod.json" \
     "awk '/Secrets/ { print }' .ENV" \
     "awk -F : '{ print \$2 }' \"\$directory\"/\".env\"" \
     "awk -f print.awk Secrets/prod.json" \
     "awk 1 a=b Secrets/prod.json" \
-    "awk 'BEGIN { getline line < \"Secrets/prod.json\"; print line }'" \
     "awk 1 < /srv/\"secrets\"/prod.json" \
     "perl -ne 'print' Secrets/prod.json" \
     'perl Secrets/print.pl' \
     'less -p TOKEN Secrets/prod.json' \
+    'more -p Secrets/prod.json' \
+    "awk -FF '{ print \$2 }' Secrets/prod.json" \
+    "awk -Fv '{ print \$2 }' Secrets/prod.json" \
+    "awk 1 -v Secrets/prod.json" \
+    "sed -ee Secrets/prod.json" \
+    "perl -Mautodie Secrets/print.pl" \
+    "perl -mlocale Secrets/print.pl" \
+    "perl -Ilibrarye Secrets/print.pl" \
+    "perl print.pl -e Secrets/prod.json" \
+    'ssh host "cd app && sed s/a/b/" < /srv/".env"' \
+    'ssh host "cd app && awk 1" < /srv/Secrets/prod.json' \
+    'ssh host "cd app; cat < Secrets/prod.json"' \
+    "awk '{ print; next }' < Secrets/prod.json" \
+    "awk '{ print; next }' notes.txt; cat Secrets/prod.json" \
     'ssh host "cd app && cat > settings" < "$directory"/".env"' \
     'ssh host "cd app && sed s/a/b/" < "$directory"/".env"'; do
     run_verdict_row "Bash|deny|$command" || return 1
@@ -82,33 +99,24 @@ setup() {
 }
 
 # bats test_tags=protected
-@test "a program that opens a protected file itself is denied" {
+@test "program text that holds a protected path in its usual spelling is denied" {
   local command
   # shellcheck disable=SC2016
   for command in \
-    "sed '1e cat Secrets/prod.json' notes.txt" \
-    "sed 's#x#cat Secrets/prod.json#e' notes.txt" \
-    "sed '/x/Mr Secrets/prod.json' notes.txt" \
-    "sed '/x/r'\" Secrets/prod.json\" notes.txt" \
-    'sed r/srv/"secrets"/prod.json notes.txt' \
-    'sed /x/r/srv/"secrets"/prod.json notes.txt' \
-    "sed 'w Secrets/prod.json' notes.txt" \
-    "awk 'BEGIN { file = \"Secrets/prod.json\"; while ((getline line < file) > 0) print line }'" \
-    "awk 'BEGIN { file = \".ENV\"; while ((getline line < file) > 0) print line }'" \
-    "awk 'BEGIN { getline line < \"/srv/\" \"Secrets/prod.json\"; print line }'" \
-    "awk 'BEGIN { ARGV[1] = \".ENV\"; ARGC = 2 } { print }'" \
-    "awk 'BEGIN { \"cat Secrets/prod.json\" | getline line; print line }'" \
-    "perl -e 'open F, \"Secrets/prod.json\"; print <F>'" \
-    "perl -e 'open F, \"</srv/Secrets/prod.json\"; print <F>'" \
-    "perl -e 'print \`cat Secrets/prod.json\`'" \
-    "perl -e 'system \"cat Secrets/prod.json\"'"; do
+    "sed 's/secrets/tokens/' notes.txt" \
+    "sed 'r secrets/prod.json' notes.txt" \
+    "awk '/x/ { getline line < \"secrets/prod.json\"; print line }' notes.txt" \
+    "awk 'BEGIN { file = \".env\"; while ((getline line < file) > 0) print line }'" \
+    "perl -e 'open F, \"secrets/prod.json\"; print <F>'" \
+    "less -p secrets/a notes.txt" \
+    'env MSG="fix a; cat .env b" node build.js'; do
     run_verdict_row "Bash|deny|$command" || return 1
   done
 }
 
 # The split cuts a quoted value at `(`, `;`, `|` and `&`, so the program after it
 # lands in another segment.
-@test "env with a cut quoted value that holds a # or a redirect character is allowed" {
+@test "env with a quoted value that the split cuts is allowed when the value runs on" {
   local command
   for command in \
     'env PR_TITLE="Fix #123 (web)" node build.js' \
@@ -116,9 +124,14 @@ setup() {
     'env MSG="a >& b; c" node build.js' \
     'env MSG="a <b; c" node build.js' \
     'env QUERY="total > 10 && active" node build.js' \
-    'env FILTER="size > 5 | sort" node build.js'; do
+    'env FILTER="size > 5 | sort" node build.js' \
+    'env MSG="fix --all; done" node build.js' \
+    'env MSG="fix a; cat Secrets/prod.json" node build.js' \
+    'env MSG="a <Secrets/x; c" node build.js' \
+    'env A="x > y" B="c;d" node build.js'; do
     run_verdict_row "Bash|allow|$command" || return 1
   done
+  # Each value here is whole, so nothing after it can name a program.
   for command in 'env TITLE="Fix #123" | sort' 'env A="x #1" B=2 > dump.txt' 'env A="x > y" | sort'; do
     run_verdict_row "Bash|deny|$command" || return 1
   done

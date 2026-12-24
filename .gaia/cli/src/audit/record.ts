@@ -143,6 +143,7 @@ export const auditRecordSchema = z.strictObject({
       findings: z.array(recordFindingSchema).optional(),
       leftovers: recordLeftoversSchema.optional(),
       route: z.literal(recordRoutes),
+      withheld_deferred: z.number().int().positive().optional(),
     })
     .optional(),
   pr: z.number().int().positive(),
@@ -165,6 +166,12 @@ export const auditRecordSchema = z.strictObject({
   verdict: z.literal(recordVerdicts),
   /** The run's wall time in seconds, as the summary comment reports it. */
   wall_seconds: z.number().int().nonnegative().optional(),
+  /**
+   * How many deferred findings marked security the run left out of `findings`.
+   * A rerun that a person's accepts start at this head never holds them, and
+   * its comment still counts them.
+   */
+  withheld_deferred: z.number().int().positive().optional(),
   written_at: z.iso.datetime(),
 });
 

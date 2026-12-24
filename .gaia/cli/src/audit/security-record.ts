@@ -12,13 +12,24 @@ import type {Finding} from './state.js';
 import {parseJson} from './step-helpers.js';
 
 /**
+ * A requirement conflict the judge settled by precedence on a finding only
+ * another's words mark security. It is settled as an unmarked one would be.
+ */
+export const isSettledByWordsAlone = (finding: Finding): boolean =>
+  finding.isSecurityByWords === true &&
+  finding.isPrecedenceSettled === true &&
+  finding.outcome === 'disputed';
+
+/**
  * A diverted security finding the run did not fix. A flagged one the
  * challenger refuted counts, so a person can check the refutation; a refuted
- * finding marked only by the run's security set does not.
+ * finding marked only by the run's security set does not, nor does one
+ * `isSettledByWordsAlone`.
  */
 export const isUnfixedSecurity = (finding: Finding): boolean =>
   finding.isSecurity &&
   finding.outcome !== 'fixed' &&
+  !isSettledByWordsAlone(finding) &&
   (finding.outcome !== 'refuted' || isFlagged(finding));
 
 /** An unfixed security finding the challenger did not refute. */

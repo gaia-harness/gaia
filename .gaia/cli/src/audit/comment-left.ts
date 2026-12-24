@@ -133,7 +133,10 @@ export const withheldPriors = (summary: AuditSummary): Finding[] => {
     .map((finding) => ({...finding, isSecurity: true}));
 };
 
-/** How many rows the comment withholds as security that no finding of this run counts. */
+/**
+ * How many rows the comment withholds as security that no finding of this run
+ * counts, those an accepted park deferred included.
+ */
 export const withheldRowCount = (summary: AuditSummary): number => {
   const set = publishedSecuritySet(summary);
   const priors = withheldPriors(summary);
@@ -147,7 +150,9 @@ export const withheldRowCount = (summary: AuditSummary): number => {
     .map((entry) => rowKey(`${entry.path}:${entry.line}`, entry.summary))
     .filter((row) => !counted.has(row));
 
-  return priors.length + new Set(uncounted).size;
+  return (
+    priors.length + new Set(uncounted).size + (summary.withheldDeferred ?? 0)
+  );
 };
 
 const keptRows = (summary: AuditSummary): LeftRow[] => {
@@ -169,7 +174,7 @@ const keptRows = (summary: AuditSummary): LeftRow[] => {
   ];
 };
 
-/** The kept line: a count of the accepted findings the kept rows withhold. */
+/** The kept line: a count of the accepted findings only it reports (`keptUncounted`). */
 export const keptSecurityLines = (summary: AuditSummary): string[] => {
   const set = keptRowSecuritySet(summary);
   const count = standingDefects(summary).reduce(

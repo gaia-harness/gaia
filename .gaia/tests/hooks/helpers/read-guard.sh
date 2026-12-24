@@ -7,7 +7,7 @@
 HOOKS_SOURCE_DIRECTORY=$(cd "$BATS_TEST_DIRNAME/../../../.claude/hooks" && pwd)
 HOOK_ABSOLUTE_PATH="$HOOKS_SOURCE_DIRECTORY/block-sensitive-read.sh"
 
-# Several payloads below carry Bash commands with single quotes of their own
+# Several payloads in the suites carry Bash commands with single quotes of their own
 # (grep '.env' .gitignore), so delivery goes through `invoke_hook`
 # (helpers/run-hook.sh) rather than any local variant.
 run_hook_read() {
@@ -36,6 +36,8 @@ run_hook_grep() {
   invoke_hook "$json" "$HOOK_ABSOLUTE_PATH"
 }
 
+# The Bash|Monitor matcher delivers Monitor payloads too, and a Monitor
+# command reads files exactly as a Bash command does.
 run_hook_monitor() {
   local command_line="$1"
   local json

@@ -25,7 +25,8 @@ export const statedProblem = (summary: string): string =>
 
 /**
  * The files of this run's security findings, or every file when one names none,
- * and the problems (`statedProblem`) they and any accepts given with them state.
+ * and the problems (`statedProblem`) they and any accepts given with them state,
+ * plus the summary of any stale reference to a finding they mark.
  */
 export type RunSecuritySet = {
   files: ReadonlySet<string>;
@@ -115,7 +116,7 @@ export const hasSecurityWords = (
 const isFileCovered = (set: RunSecuritySet, finding: Finding): boolean =>
   set.isEveryFile || set.files.has(findingFile(finding));
 
-/** The same, or its own flag: never by its words alone. */
+/** Whether `finding`'s own flag or its file, never its words, makes it security. */
 const isHeldBy = (set: RunSecuritySet, finding: Finding): boolean =>
   isFlagged(finding) || isFileCovered(set, finding);
 
@@ -126,8 +127,8 @@ export const isCoveredBy = (set: RunSecuritySet, finding: Finding): boolean =>
 /**
  * Whether the security handling holds `finding`: its own flag, or a security
  * finding of `findings` in its file. One marked only by a security finding's
- * words keeps its text out of what is published and is otherwise handled like
- * any other finding.
+ * words keeps its text out of what is published and out of later reviews, and is
+ * otherwise fixed, challenged, ruled on and deferred like any other finding.
  */
 export const isHeldAsSecurity = (
   findings: readonly Finding[],
@@ -173,7 +174,16 @@ export const markRunSecurity = <Marked extends Finding>(
   set: RunSecuritySet
 ): Marked[] => {
   for (const finding of findings) {
-    finding.isSecurity = isFlagged(finding) || isCoveredBy(set, finding);
+    const isHeld = isHeldBy(set, finding);
+    const isByWords = !isHeld && hasSecurityWords(set, finding.summary);
+
+    finding.isSecurity = isHeld || isByWords;
+
+    if (isByWords) {
+      finding.isSecurityByWords = true;
+    } else {
+      delete finding.isSecurityByWords;
+    }
 
     // Only the finding's own flag reopens it: a cover a later refute ends would
     // leave it reopened, undeferred and settled untracked.

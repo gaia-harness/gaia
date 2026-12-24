@@ -29,6 +29,7 @@ import {
   parkedMinors,
   parkedRecordedMajors,
   parkedRoute,
+  parkedWithheldDeferred,
 } from './parked-minors.js';
 import {runProseTier} from './prose-tier.js';
 import {runRoute} from './run-route.js';
@@ -124,19 +125,23 @@ export const auditFlow: AuditFlow = async (session) => {
       kind: 'accepted-park',
     });
 
+    // No flow context exists without a brief; the record read takes only these
+    // fields.
+    const parked = {
+      effects,
+      mainRoot: options.mainRoot,
+      pr: options.pr,
+      preAuditHead: preflight.preAuditHead,
+    };
+
+    state.withheldDeferred = parkedWithheldDeferred(parked);
+
     if (didParkRunEveryStage(acceptContext)) {
       state.routeReason =
         'a person accepted every finding the last park stopped on';
       // The parked run's Minors, and the Critical and Major ones it recorded,
       // are still in the code, so the clean record and comment keep them, less
-      // a deferred one a person's accept settles at this head. No flow context exists without a brief; the record read
-      // takes only these fields.
-      const parked = {
-        effects,
-        mainRoot: options.mainRoot,
-        pr: options.pr,
-        preAuditHead: preflight.preAuditHead,
-      };
+      // a deferred one a person's accept settles at this head.
       // Every head's accepts, as a rerun that reads them as rulings carries
       // them, so the comment keeps an earlier head's kept findings too.
       state.headAccepts = state.accepted;

@@ -30,7 +30,9 @@
 #     .env.<anything>), excluding the committed .env.example placeholder, and
 #     against secret paths: a basename ending .key or .pem, a basename
 #     containing "credential" unless it is a TypeScript file, and any path under
-#     a directory named secrets. Both classes match in any letter case;
+#     a directory named secrets. Both classes match in any letter case, except
+#     in program or search text (a sed script, a less pattern), where only a
+#     credential file's name does;
 #   - the Grep tool's `path` and `glob`, which in content mode return file
 #     contents and so read a path exactly as Read does;
 #   - Bash and Monitor readers against the same sets: cat, head, tail, sed, xxd, od,
@@ -96,8 +98,10 @@
 # `rg --type-add e:.env* -te`, `rg --type-add k:*.key -tk`, and ugrep's
 # extension filters.
 #
-# THE GUARD ALSO DENIES ONE THING IT SHOULD NOT, which the list above cannot
-# express because every entry there is a read that gets through. The Bash arm
+# THE GUARD ALSO DENIES SOME THINGS IT SHOULD NOT, which the list above cannot
+# express because every entry there is a read that gets through. A sed, awk, perl
+# or less pattern that spells a protected directory name in lowercase between
+# slashes is refused as a path. And the Bash arm
 # splits command text on its character set with no regard for shell quoting, so
 # a bare `env` sitting inside a quoted regex becomes a segment whose only word
 # is `env`. check_dump_tokens reads that as a bare process dump carrying no
@@ -152,7 +156,7 @@ set +e
 [ -n "$_library_directory" ] && [ -f "$_library_directory/sensitive-paths.sh" ] && . "$_library_directory/sensitive-paths.sh" 2>/dev/null
 set -e
 if ! type gaia_reader_operands >/dev/null 2>&1 \
-  || ! type gaia_reader_set_command >/dev/null 2>&1 \
+  || ! type gaia_reader_leave_segment >/dev/null 2>&1 \
   || ! type gaia_reader_may_open >/dev/null 2>&1 \
   || ! type gaia_reader_read_tokens >/dev/null 2>&1 \
   || ! type gaia_reader_strip_quotes >/dev/null 2>&1 \
@@ -258,16 +262,21 @@ read_redirect_pattern='^[0-9]*<(.*)$'
 # dump, so this arm only has to decide the dump question.
 check_env_tokens() {
   local tokens=("$@")
-  local token opened_before cut_value=0
+  local token opened_before setting_seen=0 value_runs_on=0
 
   _gaia_ro_redirect_pending='' _gaia_ro_open_quote=''
   for token in ${tokens[@]+"${tokens[@]}"}; do
     opened_before=$_gaia_ro_open_quote
     _gaia_ro_track_quotes "$token"
-    # Inside a quoted value these two are its text.
+    # Inside a quoted value, a word that is no setting.
     if [ -n "$opened_before" ]; then
-      case "$token" in '#'* | *'<'* | *'>'*) cut_value=1 ;; esac
+      case "$token" in
+        [A-Za-z_]*=*) ;;
+        -*) value_runs_on=$((value_runs_on | setting_seen)) ;;
+        *) value_runs_on=1 ;;
+      esac
     fi
+    case "$token" in [A-Za-z_]*=*) setting_seen=1 ;; esac
     # A redirect says where the dump goes, never what to run.
     if _gaia_ro_take_redirect "$token"; then continue; fi
     if [[ "$token" =~ $read_redirect_pattern ]]; then
@@ -285,9 +294,8 @@ check_env_tokens() {
   # or dropped. A process substitution (`<(...)`) is never rewritten: `env` runs its
   # path as a program.
   [ -z "$_gaia_ro_redirect_pending" ] || return 0
-  # The split cut a quoted value that held a `#` or a redirect character, so the
-  # program is in a segment after this one.
-  if [ "$cut_value" -eq 1 ] && [ -n "$_gaia_ro_open_quote" ]; then return 0; fi
+  # The split cut a quoted value, so a program can follow in a later segment.
+  if [ "$value_runs_on" -eq 1 ] && [ -n "$_gaia_ro_open_quote" ]; then return 0; fi
   deny "$DENY_DUMP"
 }
 
@@ -359,6 +367,16 @@ process_segment() {
   return 0
 }
 
+# Judge each line of the split command text.
+process_segments() {
+  local segment
+  gaia_reader_start_command
+  while IFS= read -r segment; do
+    process_segment "$segment"
+    gaia_reader_leave_segment "$segment" || deny "$DENY_SECRET_READER"
+  done < <(printf '%s\n' "$1")
+}
+
 case "$tool_name" in
   Read)
     file_path="$GAIA_HOOK_FILE_PATH"
@@ -406,11 +424,8 @@ case "$tool_name" in
         command_view="$command_view"$'\n'"$joined_view"
         ;;
     esac
-    gaia_reader_set_command "$command_view"
     segments=$(printf '%s\n' "$command_view" | tr '|&;()' '\n') || deny "$DENY_SECRET_READER"
-    while IFS= read -r segment; do
-      process_segment "$segment"
-    done < <(printf '%s\n' "$segments")
+    process_segments "$segments"
 
     # The split above cuts inside `>|`, `>&`, `>&|`, `<&`, `&>` and `&>>`, so a
     # command holding one is judged again with each rewritten to a plain redirect.
@@ -419,9 +434,7 @@ case "$tool_name" in
     case "$command_view" in
       *'>|'* | *'>&'* | *'<&'* | *'&>'*)
         segments=$(printf '%s\n' "$command_view" | LC_ALL=C sed 's/&>/>/g; s/>&\{0,1\}|\{0,1\}/>/g; s/^[0-9]*<&/<\&/; s/\([[:blank:]|&;()]\)[0-9]*<&/\1<\&/g; s/<&[[:blank:]]*[^[:blank:]|&;()<>]*/ /g' | tr '|&;()' '\n') || deny "$DENY_SECRET_READER"
-        while IFS= read -r segment; do
-          process_segment "$segment"
-        done < <(printf '%s\n' "$segments")
+        process_segments "$segments"
         ;;
     esac
 

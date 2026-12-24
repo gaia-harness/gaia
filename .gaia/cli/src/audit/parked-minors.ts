@@ -83,9 +83,16 @@ export const replacedPark = (
     return record?.park === undefined ? {} : {park: record.park};
   }
 
-  const {findings, leftovers, route} = record;
+  const {
+    findings,
+    leftovers,
+    route,
+    withheld_deferred: withheldDeferred,
+  } = record;
 
-  return {park: {findings, leftovers, route}};
+  return {
+    park: {findings, leftovers, route, withheld_deferred: withheldDeferred},
+  };
 };
 
 // A record finding as this run's, carried from `from`; `parkedMinors` says
@@ -133,6 +140,10 @@ export const parkedLeftovers = (
   context: ParkedContext
 ): NonNullable<AuditRecord['leftovers']> =>
   parkedRecord(context)?.leftovers ?? [];
+
+/** How many deferred findings the parked run at this head withheld as security. */
+export const parkedWithheldDeferred = (context: ParkedContext): number =>
+  parkedRecord(context)?.withheld_deferred ?? 0;
 
 /** The leftovers a run publishes: its own, then the earlier run's it did not raise itself. */
 export const reportedLeftovers = ({

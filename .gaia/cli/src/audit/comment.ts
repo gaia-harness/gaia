@@ -129,6 +129,8 @@ export type AuditSummary = {
   wallSeconds: number;
   /** The accepts that only withhold text; see `AuditState`. */
   withheldAccepts?: readonly Acceptance[];
+  /** Deferred findings an accepted park withheld; see `AuditState`. */
+  withheldDeferred?: number;
 };
 
 /** The step a finding came from, as a finding line's `source` field names it. */

@@ -25,6 +25,7 @@ import {asPriorFinding} from './parked-minors.js';
 import {leftStandingTag, REASON_TAGS} from './reason-tags.js';
 import {uncheckedPriors} from './record-tier-fields.js';
 import type {RecordFinding} from './record.js';
+import {isSettledByWordsAlone} from './security-record.js';
 import type {Finding} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 
@@ -248,6 +249,7 @@ export const hasSecurityQuestion = (summary: AuditSummary): boolean => {
   return summary.findings.some(
     (finding) =>
       finding.isSecurity &&
+      !isSettledByWordsAlone(finding) &&
       ((finding.question !== undefined &&
         (finding.isQuestionCarried !== true ||
           finding.isFlaggedSecurity === true)) ||

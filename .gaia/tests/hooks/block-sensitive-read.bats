@@ -48,9 +48,6 @@ run_hook_without_library() {
   invoke_hook "$json" "$directory/$(basename "$HOOK_ABSOLUTE_PATH")"
 }
 
-
-# The Bash|Monitor matcher delivers Monitor payloads too, and a Monitor
-# command reads files exactly as a Bash command does.
 # run_settings_row <label> <jq expression>: the expression holds over settings.json.
 run_settings_row() {
   run jq -e "$2" "$SETTINGS_ABSOLUTE_PATH"
@@ -272,7 +269,7 @@ run_settings_row() {
 }
 
 # bats test_tags=protected
-@test "a long run of backslashes before a protected name is judged in a second under /bin/bash" {
+@test "a long run of backslashes before a protected name is judged in seconds under /bin/bash" {
   local backslash_count TIMEFORMAT='%U %S'
   for backslash_count in 8000 20000; do
     jq -n --arg command "cat $(printf '%*s' "$backslash_count" '' | tr ' ' '\\') .env" \

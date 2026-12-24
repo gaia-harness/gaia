@@ -27831,7 +27831,8 @@ var auditRecordSchema = external_exports.strictObject({
   park: external_exports.strictObject({
     findings: external_exports.array(recordFindingSchema).optional(),
     leftovers: recordLeftoversSchema.optional(),
-    route: external_exports.literal(recordRoutes)
+    route: external_exports.literal(recordRoutes),
+    withheld_deferred: external_exports.number().int().positive().optional()
   }).optional(),
   pr: external_exports.number().int().positive(),
   /** A PR review covered the pull request up to `pr_reviewed_head`. */
@@ -27853,6 +27854,12 @@ var auditRecordSchema = external_exports.strictObject({
   verdict: external_exports.literal(recordVerdicts),
   /** The run's wall time in seconds, as the summary comment reports it. */
   wall_seconds: external_exports.number().int().nonnegative().optional(),
+  /**
+   * How many deferred findings marked security the run left out of `findings`.
+   * A rerun that a person's accepts start at this head never holds them, and
+   * its comment still counts them.
+   */
+  withheld_deferred: external_exports.number().int().positive().optional(),
   written_at: external_exports.iso.datetime()
 });
 var recordDirectory = (mainRoot) => path9.join(mainRoot, ".gaia/local/protected/audit");
@@ -29548,7 +29555,14 @@ var reopenDeferredSecurity = (finding) => {
 };
 var markRunSecurity = (findings, set2) => {
   for (const finding of findings) {
-    finding.isSecurity = isFlagged(finding) || isCoveredBy(set2, finding);
+    const isHeld2 = isHeldBy(set2, finding);
+    const isByWords = !isHeld2 && hasSecurityWords(set2, finding.summary);
+    finding.isSecurity = isHeld2 || isByWords;
+    if (isByWords) {
+      finding.isSecurityByWords = true;
+    } else {
+      delete finding.isSecurityByWords;
+    }
     if (finding.isFlaggedSecurity === true) reopenDeferredSecurity(finding);
   }
   return findings;
@@ -31356,7 +31370,8 @@ var changedPaths2 = (context, range) => {
 
 // src/audit/security-record.ts
 import path23 from "node:path";
-var isUnfixedSecurity = (finding) => finding.isSecurity && finding.outcome !== "fixed" && (finding.outcome !== "refuted" || isFlagged(finding));
+var isSettledByWordsAlone = (finding) => finding.isSecurityByWords === true && finding.isPrecedenceSettled === true && finding.outcome === "disputed";
+var isUnfixedSecurity = (finding) => finding.isSecurity && finding.outcome !== "fixed" && !isSettledByWordsAlone(finding) && (finding.outcome !== "refuted" || isFlagged(finding));
 var isStandingSecurity = (finding) => isUnfixedSecurity(finding) && finding.outcome !== "refuted";
 var securityRecordName = (pr) => `security-${pr}.json`;
 var writtenRecordSchema = external_exports.object({
@@ -38693,8 +38708,15 @@ var replacedPark = (context) => {
   if (record2?.verdict !== "parked") {
     return record2?.park === void 0 ? {} : { park: record2.park };
   }
-  const { findings, leftovers, route } = record2;
-  return { park: { findings, leftovers, route } };
+  const {
+    findings,
+    leftovers,
+    route,
+    withheld_deferred: withheldDeferred
+  } = record2;
+  return {
+    park: { findings, leftovers, route, withheld_deferred: withheldDeferred }
+  };
 };
 var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => {
   const outcome = prior.outcome === void 0 || !isOutcomeKept && REFIXED.includes(prior.outcome) ? "open" : prior.outcome;
@@ -38712,6 +38734,7 @@ var parkedIds = (context) => (parkedRecord(context)?.findings ?? []).flatMap(
   ({ id, summary }) => [id, originIdOf(summary)].filter((named) => named !== void 0)
 );
 var parkedLeftovers = (context) => parkedRecord(context)?.leftovers ?? [];
+var parkedWithheldDeferred = (context) => parkedRecord(context)?.withheld_deferred ?? 0;
 var reportedLeftovers = ({
   earlierLeftovers = [],
   leftovers
@@ -40416,14 +40439,15 @@ var auditFlow = async (session) => {
       count: accepted.length,
       kind: "accepted-park"
     });
+    const parked = {
+      effects,
+      mainRoot: options.mainRoot,
+      pr: options.pr,
+      preAuditHead: preflight.preAuditHead
+    };
+    state.withheldDeferred = parkedWithheldDeferred(parked);
     if (didParkRunEveryStage(acceptContext)) {
       state.routeReason = "a person accepted every finding the last park stopped on";
-      const parked = {
-        effects,
-        mainRoot: options.mainRoot,
-        pr: options.pr,
-        preAuditHead: preflight.preAuditHead
-      };
       state.headAccepts = state.accepted;
       state.everyAccept = withEarlierAccepts(state.accepted);
       const carried = parkedMinors(parked, { isOutcomeKept: true });
@@ -41530,6 +41554,9 @@ var tierFields = (published) => {
   const narrow = plan.tier === "full" ? void 0 : plan;
   const reviewedHead = published.findings.some((finding) => finding.isSecurity) ? void 0 : published.reviewedHead;
   const prReviewedHead = published.prReviewedHead ?? narrow?.prReviewedHead;
+  const withheldDeferred = (published.withheldDeferred ?? 0) + published.findings.filter(
+    (finding) => finding.isSecurity && finding.outcome === "deferred"
+  ).length;
   return {
     ...narrow === void 0 ? {} : { ancestor: narrow.ancestor },
     findings: [
@@ -41540,7 +41567,8 @@ var tierFields = (published) => {
     ...prReviewedHead === void 0 ? {} : { pr_reviewed_head: prReviewedHead },
     reviewed: reviewedHead !== void 0,
     ...reviewedHead === void 0 ? {} : { reviewed_head: reviewedHead },
-    tier: plan.tier
+    tier: plan.tier,
+    ...withheldDeferred === 0 ? {} : { withheld_deferred: withheldDeferred }
   };
 };
 
@@ -41655,7 +41683,7 @@ var SECURITY_QUESTION_LINE = "- A security finding raised a requirement question
 var hasSecurityQuestion = (summary) => {
   const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
   return summary.findings.some(
-    (finding) => finding.isSecurity && (finding.question !== void 0 && (finding.isQuestionCarried !== true || finding.isFlaggedSecurity === true) || isBlocking(finding, stopping) && finding.challenger === "requirement-conflict")
+    (finding) => finding.isSecurity && !isSettledByWordsAlone(finding) && (finding.question !== void 0 && (finding.isQuestionCarried !== true || finding.isFlaggedSecurity === true) || isBlocking(finding, stopping) && finding.challenger === "requirement-conflict")
   );
 };
 var SECURITY_QUESTION_NOTE = "A security finding raised a requirement question (recorded locally).";
@@ -41891,7 +41919,7 @@ var withheldRowCount = (summary) => {
     )
   );
   const uncounted = summary.leftovers.filter((entry) => hasSecurityWords(set2, entry.summary)).map((entry) => rowKey2(`${entry.path}:${entry.line}`, entry.summary)).filter((row) => !counted.has(row));
-  return priors.length + new Set(uncounted).size;
+  return priors.length + new Set(uncounted).size + (summary.withheldDeferred ?? 0);
 };
 var keptRows = (summary) => {
   const set2 = keptRowSecuritySet(summary);

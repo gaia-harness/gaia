@@ -118,6 +118,8 @@ export type Finding = {
   isQuestionCarried?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
+  /** Only another finding's words mark it security, not its own flag or its file; set with the mark. */
+  isSecurityByWords?: boolean;
   /** A review, a re-report or an earlier run's record says it repeats another finding's defect in unchanged code. */
   isSibling?: boolean;
   /** Set when a tracked-file listing fails, on every finding present then and every one `addFindings` adds in that call, so its file may not match the one another spelling names. */
@@ -297,6 +299,11 @@ export type AuditState = {
    * settle nothing, but a security one's words still stay out of the comment.
    */
   withheldAccepts?: Acceptance[];
+  /**
+   * Set on the rerun after an accepted park: how many deferred findings that
+   * park withheld as security, which this run holds only as a count.
+   */
+  withheldDeferred?: number;
 };
 
 /** One fix as the run recorded it, for the judge and the comment. */
