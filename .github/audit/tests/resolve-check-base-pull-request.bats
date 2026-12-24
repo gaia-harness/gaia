@@ -13,7 +13,8 @@ setup() {
 
 # The --pull-request form. The mock answers with a pull request holding two
 # commits, runs the caller's own --jq filter over it with real jq, and fails the
-# call when $GH_FAILS is set. $1 and $2 are the older and the newer commit's run:
+# call when $GH_FAILS is set, or on a page past the newest when
+# $GH_FAILS_OLDER_PAGE is. It logs each GraphQL call to graphql-calls. $1 and $2 are the older and the newer commit's run:
 # a conclusion, `<conclusion>+recorded` when the run also recorded the commit it
 # tested, or `missing`. Both runs came from this repository.
 install_pull_request_mock() {
@@ -43,18 +44,27 @@ esac
 # GitHub answers a suite filter by check name with no suite for a GitHub Actions
 # check, so a query using one finds no run here either.
 grep -qE 'checkSuites\([^)]*checkName' <<<"\$*" && exit 0
-# Each commit answers with its newest suites alone, as GitHub's \`last:\` does.
+# A page holds the newest commits before the cursor, here a commit's index, and
+# each commit its newest suites alone, as GitHub's \`last:\` does.
+commits=100 before=null suites=100
 for argument in "\$@"; do
   case "\$argument" in
-    suites=*)
-      jq --argjson suites "\${argument#suites=}" '.data.repository.pullRequest.commits.nodes[].commit.checkSuites.nodes |= .[-\$suites:]' \\
-        "$BATS_TEST_TMPDIR/pull-request.json" >"$BATS_TEST_TMPDIR/newest-suites.json"
-      mv "$BATS_TEST_TMPDIR/newest-suites.json" "$BATS_TEST_TMPDIR/pull-request.json"
-      ;;
+    commits=*) commits="\${argument#commits=}" ;;
+    before=*) before="\${argument#before=}" ;;
+    suites=*) suites="\${argument#suites=}" ;;
   esac
 done
+echo call >>"$BATS_TEST_TMPDIR/graphql-calls"
+[ "\$before" = null ] || [ -z "\${GH_FAILS_OLDER_PAGE:-}" ] || exit 1
+jq --argjson commits "\$commits" --argjson before "\$before" --argjson suites "\$suites" '
+  .data.repository.pullRequest.commits |= (.nodes as \$all
+    | (\$before // (\$all | length)) as \$end
+    | ([\$end - \$commits, 0] | max) as \$start
+    | {pageInfo: {hasPreviousPage: (\$start > 0), startCursor: (\$start | tostring)},
+       nodes: [\$all[\$start:\$end][] | .commit.checkSuites.nodes |= .[-\$suites:]]})' \\
+  "$BATS_TEST_TMPDIR/pull-request.json" >"$BATS_TEST_TMPDIR/page.json"
 while [ "\$1" != --jq ]; do shift; done
-jq -r "\$2" "$BATS_TEST_TMPDIR/pull-request.json"
+jq -r "\$2" "$BATS_TEST_TMPDIR/page.json"
 EOF
   chmod +x "$GH_BIN/gh"
   export PATH="$GH_BIN:$PATH"
@@ -234,6 +244,44 @@ EOF
   mv "$BATS_TEST_TMPDIR/edited.json" "$BATS_TEST_TMPDIR/pull-request.json"
   resolve_for_pull_request --pull-request 7 --print tested "$CHECK"
   [ "$output" = "$NEWER_TESTED" ]
+}
+
+# Each page costs rate limit, so the lookup reads no more of them than it needs.
+@test "the pull request form reads older commits a page at a time and stops at the first usable record (case table: newest page, older page, older page unanswered, past the bound)" {
+  local newer_count expected calls checked=0
+  add_commit older
+  add_commit newer
+  OLDER_TESTED="$(printf 'a%.0s' {1..40})"
+  NEWER_TESTED="$(printf 'b%.0s' {1..40})"
+  while IFS='|' read -r newer_count expected calls; do
+    install_pull_request_mock SUCCESS+recorded missing
+    jq --argjson count "$newer_count" '.data.repository.pullRequest.commits.nodes
+        |= [.[0]] + [range($count) | {commit: {oid: ("d" * 40), checkSuites: {nodes: []}}}]' \
+      "$BATS_TEST_TMPDIR/pull-request.json" >"$BATS_TEST_TMPDIR/edited.json"
+    mv "$BATS_TEST_TMPDIR/edited.json" "$BATS_TEST_TMPDIR/pull-request.json"
+    rm -f "$BATS_TEST_TMPDIR/graphql-calls"
+    [ "$expected" != older ] || expected="$OLDER_TESTED"
+    resolve_for_pull_request --pull-request 7 --print tested "$CHECK"
+    [ "$output" = "$expected" ] || { echo "newer=$newer_count: tested '$output', expected '$expected'"; return 1; }
+    [ "$(grep -c call "$BATS_TEST_TMPDIR/graphql-calls")" -eq "$calls" ] \
+      || { echo "newer=$newer_count: $(grep -c call "$BATS_TEST_TMPDIR/graphql-calls") calls, expected $calls"; return 1; }
+    checked=$((checked + 1))
+  done <<'EOF'
+4|older|1
+5|older|2
+12|older|3
+20||4
+EOF
+  [ "$checked" -eq 4 ]
+
+  echo "case: GitHub does not answer for an older page"
+  install_pull_request_mock SUCCESS+recorded missing
+  jq '.data.repository.pullRequest.commits.nodes
+      |= [.[0]] + [range(5) | {commit: {oid: ("d" * 40), checkSuites: {nodes: []}}}]' \
+    "$BATS_TEST_TMPDIR/pull-request.json" >"$BATS_TEST_TMPDIR/edited.json"
+  mv "$BATS_TEST_TMPDIR/edited.json" "$BATS_TEST_TMPDIR/pull-request.json"
+  GH_FAILS_OLDER_PAGE=1 resolve_for_pull_request --pull-request 7 --print tested "$CHECK"
+  [ -z "$output" ]
 }
 
 # bats test_tags=protected

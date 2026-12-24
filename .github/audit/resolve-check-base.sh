@@ -36,9 +36,10 @@
 #   counts only when the workflow run that wrote it came from this repository:
 #   another repository's workflow could name any commit, such as one holding the
 #   very code under test. One made on <sha>, the head commit this run tests,
-#   never counts, so a re-run tests again what its first attempt tested. One
-#   GraphQL call reads the pull request's newest commits, so the checkout needs
-#   no history for `tested`, and one call per record reads its run.
+#   never counts, so a re-run tests again what its first attempt tested.
+#   GraphQL reads the pull request's newest commits a small page at a time,
+#   stopping at the first usable record, so the checkout needs no history for
+#   `tested`, and one call per record reads its run.
 #     commit  prints the newest such commit that HEAD descends from, with the
 #             fallbacks below
 #     tested  prints the commit that run tested, which on a pull_request event
@@ -84,12 +85,15 @@ set -euo pipefail
 # Defensive cap on the ancestry walk (PRs rarely exceed this many commits; the
 # merge-base bound usually keeps the list far shorter).
 MAXIMUM_WALK_COMMIT_COUNT=50
-# The --pull-request form's bounds. One lookup's rate-limit cost grows with their
-# product, and every job that makes one draws on the repository's hourly limit.
-# A pull request whose last green run is further back is compared whole. The
-# suite bound is wide because every title or body edit of the pull request can
-# start one more workflow run, and so one more suite, on its head commit.
+# The --pull-request form's bounds. One query's rate-limit cost grows with its
+# commit count times its suite count, and every job that makes one draws on the
+# repository's hourly limit, so commits are read a page at a time.
+# A pull request whose last green run is further back than the commit bound is
+# compared whole. The suite bound is wide because every title or body edit of the
+# pull request can start one more workflow run, and so one more suite, on its
+# head commit.
 LOOKUP_COMMIT_COUNT=20
+LOOKUP_PAGE_COMMIT_COUNT=5
 LOOKUP_CHECK_SUITE_COUNT=50
 RECORD_TITLE='Tested commit'
 
@@ -166,36 +170,41 @@ main_reference="$(resolve_main_reference)"
 # The --pull-request form.
 # -----------------------------------------------------------------------------
 
-# recorded_runs: `<commit> <tested commit> <workflow run id>` for each success of
-# the check on the pull request's newest commits that recorded what it tested,
+# recorded_runs <cursor>: reads one page of the pull request's commits, the newest
+# for an empty cursor, else those before it. Prints `older <cursor>` when more
+# commits precede the page, then `<commit> <tested commit> <workflow run id>` for
+# each success of the check on the page's commits that recorded what it tested,
 # newest first; the id is `none` for a check no workflow run made. Non-zero when
 # GitHub did not give a complete answer. The check's name filters the runs, never
 # the suites: GitHub answers a suite filter by name with no suite at all for a
 # check that GitHub Actions ran.
 recorded_runs() {
   local query filter
+  local page=(-F commits="$LOOKUP_PAGE_COMMIT_COUNT")
+  [ -z "$1" ] || page+=(-f before="$1")
   # shellcheck disable=SC2016 # GraphQL variables, not shell ones
-  query='query($owner: String!, $name: String!, $number: Int!, $check: String!, $commits: Int!, $suites: Int!) {
+  query='query($owner: String!, $name: String!, $number: Int!, $check: String!, $commits: Int!, $before: String, $suites: Int!) {
     repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-      commits(last: $commits) { nodes { commit { oid
+      commits(last: $commits, before: $before) { pageInfo { hasPreviousPage startCursor } nodes { commit { oid
         checkSuites(last: $suites) { nodes { workflowRun { databaseId }
           checkRuns(first: 1, filterBy: {checkName: $check, checkType: LATEST}) { nodes {
             name conclusion annotations(first: 10) { nodes { title message } } } } } } } } } } } }'
   # shellcheck disable=SC2016 # jq variables
-  filter='.data.repository.pullRequest
-    | .commits.nodes | reverse | .[].commit
-    | .oid as $commit
-    | [.checkSuites.nodes[]
-        | (.workflowRun.databaseId // "none") as $run
-        | .checkRuns.nodes[]
-        | select(.name == env.CHECK_NAME and .conclusion == "SUCCESS")
-        | .annotations.nodes[] | select(.title == env.RECORD_TITLE) | .message
-        | select(test("^[0-9a-f]{40}$"))
-        | "\($commit) \(.) \($run)"]
-    | reverse | .[]'
+  filter='.data.repository.pullRequest.commits
+    | (.pageInfo | select(.hasPreviousPage) | "older \(.startCursor)"),
+      (.nodes | reverse | .[].commit
+        | .oid as $commit
+        | [.checkSuites.nodes[]
+            | (.workflowRun.databaseId // "none") as $run
+            | .checkRuns.nodes[]
+            | select(.name == env.CHECK_NAME and .conclusion == "SUCCESS")
+            | .annotations.nodes[] | select(.title == env.RECORD_TITLE) | .message
+            | select(test("^[0-9a-f]{40}$"))
+            | "\($commit) \(.) \($run)"]
+        | reverse | .[])'
   CHECK_NAME="$check_name" RECORD_TITLE="$RECORD_TITLE" gh api graphql \
     -f query="$query" -f owner="${GITHUB_REPOSITORY%%/*}" -f name="${GITHUB_REPOSITORY#*/}" \
-    -F number="$pull_request" -f check="$check_name" -F commits="$LOOKUP_COMMIT_COUNT" -F suites="$LOOKUP_CHECK_SUITE_COUNT" \
+    -F number="$pull_request" -f check="$check_name" "${page[@]}" -F suites="$LOOKUP_CHECK_SUITE_COUNT" \
     --jq "$filter"
 }
 
@@ -232,26 +241,37 @@ if [ "$pull_request_given" -eq 1 ]; then
     || ! command -v gh >/dev/null 2>&1; then
     print_fallback "no check name, repository, token or gh to look up earlier runs with"
   fi
-  runs="$(recorded_runs)" || print_fallback "GitHub did not answer the lookup of earlier runs"
-  while read -r commit tested run; do
-    [ -n "$run" ] || continue
-    [ "$commit" != "$head_commit" ] || continue
-    if [ "$print_kind" = tested ]; then
-      base="$tested"
-    elif git -C "$repo_root" merge-base --is-ancestor "$commit" HEAD 2>/dev/null; then
-      base="$commit"
-    else
-      continue
-    fi
-    origin_status=0
-    came_from_this_repository "$run" || origin_status=$?
-    [ "$origin_status" -ne 2 ] || print_fallback "GitHub did not say which repository an earlier run came from"
-    [ "$origin_status" -eq 0 ] || continue
-    printf 'resolve-check-base: %s: comparing with %s (the check passed on %s, testing %s)\n' \
-      "$check_name" "$base" "$commit" "$tested" >&2
-    printf '%s\n' "$base"
-    exit 0
-  done <<<"$runs"
+  cursor=""
+  looked=0
+  while [ "$looked" -lt "$LOOKUP_COMMIT_COUNT" ]; do
+    runs="$(recorded_runs "$cursor")" || print_fallback "GitHub did not answer the lookup of earlier runs"
+    cursor=""
+    while read -r commit tested run; do
+      if [ "$commit" = older ]; then
+        cursor="$tested"
+        continue
+      fi
+      [ -n "$run" ] || continue
+      [ "$commit" != "$head_commit" ] || continue
+      if [ "$print_kind" = tested ]; then
+        base="$tested"
+      elif git -C "$repo_root" merge-base --is-ancestor "$commit" HEAD 2>/dev/null; then
+        base="$commit"
+      else
+        continue
+      fi
+      origin_status=0
+      came_from_this_repository "$run" || origin_status=$?
+      [ "$origin_status" -ne 2 ] || print_fallback "GitHub did not say which repository an earlier run came from"
+      [ "$origin_status" -eq 0 ] || continue
+      printf 'resolve-check-base: %s: comparing with %s (the check passed on %s, testing %s)\n' \
+        "$check_name" "$base" "$commit" "$tested" >&2
+      printf '%s\n' "$base"
+      exit 0
+    done <<<"$runs"
+    [ -n "$cursor" ] || break
+    looked=$((looked + LOOKUP_PAGE_COMMIT_COUNT))
+  done
   print_fallback "no earlier commit passed this check in a run of this repository that recorded what it tested"
 fi
 

@@ -253,6 +253,11 @@ EOF
   require_yaml_parser
   local body repository case_name path expected reason checked=0
   body="$(field tests.yml "[s['run'] for s in jobs['tests']['steps'] if s.get('id') == 'base'][0]")"
+  # A stock Mac has no `timeout`, so the step would never reach the resolver.
+  mkdir -p "$BATS_TEST_TMPDIR/app-bin"
+  # shellcheck disable=SC2016 # the stub's own arguments
+  printf '#!/bin/sh\nshift\nexec "$@"\n' >"$BATS_TEST_TMPDIR/app-bin/timeout"
+  chmod +x "$BATS_TEST_TMPDIR/app-bin/timeout"
   while IFS='|' read -r case_name path expected reason; do
     repository="$BATS_TEST_TMPDIR/app-$case_name"
     git init -q "$repository"
@@ -267,7 +272,7 @@ EOF
     git -C "$repository" add -A
     git -C "$repository" -c user.name=t -c user.email=t@t commit -qm head
     : >"$BATS_TEST_TMPDIR/output"
-    run env PULL_REQUEST=1 HEAD_COMMIT= GITHUB_BASE_REF=main GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" \
+    run env PATH="$BATS_TEST_TMPDIR/app-bin:$PATH" PULL_REQUEST=1 HEAD_COMMIT= GITHUB_BASE_REF=main GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" \
       bash -c 'cd "$1" && bash -c "$2"' _ "$repository" "$body"
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     [ "$(cat "$BATS_TEST_TMPDIR/output")" = "base=$expected" ] \
