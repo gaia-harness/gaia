@@ -350,6 +350,22 @@ def filters_in(steps):
     return found
 
 
+def one_group(text):
+    """True when the parenthesis that opens `text` is the one that closes it."""
+    depth = 0
+    quoted = False
+    for index, character in enumerate(text):
+        if character == "'":
+            quoted = not quoted
+        elif not quoted and character == '(':
+            depth += 1
+        elif not quoted and character == ')':
+            depth -= 1
+            if depth == 0:
+                return index == len(text) - 1
+    return False
+
+
 def narrowed_outputs(steps, filters):
     """The outputs of every step that only narrows a paths-filter output, as
     {(step id, output): (filter step id, output)}.
@@ -367,8 +383,9 @@ def narrowed_outputs(steps, filters):
             continue
         body = str(step.get('run', ''))
         for name, value in step['env'].items():
-            match = re.match(r"steps\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z0-9_-]+) == 'true' && \(.*\)$", normalize(value))
-            if not match or match.group(1) not in filters:
+            expression = normalize(value)
+            match = re.match(r"steps\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z0-9_-]+) == 'true' && (?=\()", expression)
+            if not match or match.group(1) not in filters or not one_group(expression[match.end():]):
                 continue
             output = match.group(2)
             if output == str(name).lower() and output + '=' in body and '$' + str(name) in body:
@@ -997,12 +1014,16 @@ YAML
   }
 
   echo "case: a run step that only narrows a paths-filter output is read as that filter, one that widens it is reported"
-  local narrowing operator
+  local narrowing shape
   directory="$BATS_TEST_TMPDIR/sb9"
   mkdir -p "$directory/.github/workflows"
   : > "$directory/tracked"
-  for operator in '&&' '||'; do
-    narrowing="steps.whole.outputs.code == 'true' $operator (steps.change.outputs.tested == '')"
+  for shape in narrows either-operand trailing-or; do
+    case "$shape" in
+      narrows) narrowing="steps.whole.outputs.code == 'true' && (steps.change.outputs.tested == '' || (steps.since.outputs.code == 'true'))" ;;
+      either-operand) narrowing="steps.whole.outputs.code == 'true' || (steps.change.outputs.tested == '')" ;;
+      trailing-or) narrowing="steps.whole.outputs.code == 'true' && (steps.change.outputs.tested == '') || (steps.since.outputs.code == 'true')" ;;
+    esac
     cat > "$directory/.github/workflows/fixture.yml" <<YAML
 name: Fixture
 on:
@@ -1027,7 +1048,7 @@ jobs:
 YAML
     run filter_coverage handrolled "$directory/tracked" "$directory/.github/workflows/fixture.yml"
     [ "$status" -eq 0 ] || { echo "extractor failed: $output" >&2; return 1; }
-    if [ "$operator" = '&&' ]; then
+    if [ "$shape" = narrows ]; then
       [ -z "$output" ] || { echo "a narrowed filter output was reported: ${output}" >&2; return 1; }
       # Still graded: the filter does not list the workflow itself.
       run filter_coverage pairs "$directory/tracked" "$directory/.github/workflows/fixture.yml"

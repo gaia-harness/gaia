@@ -272,6 +272,8 @@ if [ "$pull_request_given" -eq 1 ]; then
     [ -n "$cursor" ] || break
     looked=$((looked + LOOKUP_PAGE_COMMIT_COUNT))
   done
+  [ -z "$cursor" ] \
+    || print_fallback "the lookup was cut off after the pull request's newest $looked commits, and older ones were not read"
   print_fallback "no earlier commit passed this check in a run of this repository that recorded what it tested"
 fi
 

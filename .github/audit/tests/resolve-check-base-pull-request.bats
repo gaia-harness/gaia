@@ -274,6 +274,25 @@ EOF
 EOF
   [ "$checked" -eq 4 ]
 
+  echo "case: the log tells a cut-off lookup from a finished one"
+  for newer_count in 20 12; do
+    install_pull_request_mock missing missing
+    jq --argjson count "$newer_count" '.data.repository.pullRequest.commits.nodes
+        |= [.[0]] + [range($count) | {commit: {oid: ("d" * 40), checkSuites: {nodes: []}}}]' \
+      "$BATS_TEST_TMPDIR/pull-request.json" >"$BATS_TEST_TMPDIR/edited.json"
+    mv "$BATS_TEST_TMPDIR/edited.json" "$BATS_TEST_TMPDIR/pull-request.json"
+    run bash -c 'cd "$1" && shift && "$@" 2>&1 >/dev/null' _ "$SANDBOX" "$SCRIPT" \
+      --head-commit "$(printf 'c%.0s' {1..40})" --pull-request 7 --print tested "$CHECK"
+    [ "$status" -eq 0 ] || return 1
+    if [ "$newer_count" -eq 20 ]; then
+      grep -qF "the lookup was cut off after the pull request's newest 20 commits" <<<"$output" \
+        || { echo "cut off, logged: $output"; return 1; }
+      grep -qF "no earlier commit passed" <<<"$output" && { echo "cut off, logged: $output"; return 1; }
+    else
+      grep -qF "no earlier commit passed" <<<"$output" || { echo "finished, logged: $output"; return 1; }
+    fi
+  done
+
   echo "case: GitHub does not answer for an older page"
   install_pull_request_mock SUCCESS+recorded missing
   jq '.data.repository.pullRequest.commits.nodes
