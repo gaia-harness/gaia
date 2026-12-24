@@ -253,6 +253,84 @@ _gaia_ro_redirect_is_text() {
   return 0
 }
 
+# gaia_reader_command_dumps_env <command text>
+#
+# The split cuts inside quotes, so a quoted value of several words hides whether a
+# program follows it. This reads the whole text with its quotes and substitutions,
+# and only ever adds a refusal. Returns 0 when some command in it is `env` with
+# only flags, settings and redirects, 1 when none is, 2 when it cannot be read.
+# A command whose quote never closes is not judged.
+gaia_reader_command_dumps_env() {
+  local verdict
+  verdict=$(printf '%s\n' "$1" | LC_ALL=C awk '
+    function open_frame(closer) {
+      depth++
+      closes[depth] = closer; quote[depth] = ""; word[depth] = ""
+      started[depth] = 0; phase[depth] = 0; target[depth] = 0
+    }
+    function add(text) { word[depth] = word[depth] text; started[depth] = 1 }
+    function end_word(value) {
+      if (!started[depth]) return
+      value = word[depth]; word[depth] = ""; started[depth] = 0
+      if (target[depth]) { target[depth] = 0; return }
+      if (phase[depth] == 0) {
+        if (value == "env") phase[depth] = 1
+        else if (value !~ /^([A-Za-z_][^=]*=.*|[{!]|then|do|else|elif|if|while|until|time)$/) phase[depth] = 2
+      } else if (phase[depth] == 1) {
+        if (value ~ /^(-S|--split-string)/ || value !~ /^(-|[A-Za-z_].*=)/) phase[depth] = 2
+      }
+    }
+    function end_command() {
+      end_word()
+      if (phase[depth] == 1) found = 1
+      phase[depth] = 0; target[depth] = 0
+    }
+    { text = text $0 "\n" }
+    END {
+      depth = 0; open_frame("")
+      size = length(text)
+      for (i = 1; i <= size; i++) {
+        c = substr(text, i, 1); n = substr(text, i + 1, 1); q = quote[depth]
+        if (q == "\047") { if (c == q) quote[depth] = ""; else add(c); continue }
+        if (c == "\\") {
+          i++
+          if (n == "\n") continue
+          if (q == "\"" && n !~ /["\\$`]/) add(c)
+          add(n); continue
+        }
+        if (c == "$" && n == "(") { add(c); open_frame(")"); i++; continue }
+        if (c == "`") {
+          if (closes[depth] == "`") { end_command(); depth-- } else { add("$"); open_frame("`") }
+          continue
+        }
+        if (q == "\"") { if (c == q) quote[depth] = ""; else add(c); continue }
+        if (c == "\"" || c == "\047") { quote[depth] = c; add(""); continue }
+        if (c == " " || c == "\t") { end_word(); continue }
+        if (c == "#" && !started[depth]) {
+          while (i < size && substr(text, i + 1, 1) != "\n") i++
+          continue
+        }
+        if ((c == "<" || c == ">") && n == "(") { add(c); open_frame(")"); i++; continue }
+        if (c == "<" || c == ">") {
+          if (word[depth] ~ /^[0-9]+$/) { word[depth] = ""; started[depth] = 0 } else end_word()
+          run = c
+          while (i < size && substr(text, i + 1, 1) ~ /[<>&|-]/) run = run substr(text, ++i, 1)
+          target[depth] = (run !~ /&-$/)
+          continue
+        }
+        if (c == "&" && n == ">") { end_word(); continue }
+        if (c == "(") { end_word(); open_frame(")"); continue }
+        if (c == ")") { end_command(); if (depth > 1 && closes[depth] == ")") depth--; continue }
+        if (c == ";" || c == "|" || c == "&" || c == "\n") { end_command(); continue }
+        add(c)
+      }
+      for (; depth > 0; depth--) if (quote[depth] == "") end_command()
+      print (found ? "dump" : "none")
+    }') || return 2
+  case "$verdict" in dump) return 0 ;; none) return 1 ;; esac
+  return 2
+}
+
 # A plain read redirect, with or without its descriptor number and its file.
 _gaia_ro_plain_read_redirect_pattern='^[0-9]*<(.*)$'
 
@@ -266,9 +344,16 @@ _gaia_ro_plain_read_redirect_pattern='^[0-9]*<(.*)$'
 gaia_reader_env_is_dump() {
   local tokens=("$@")
   local token opened_before setting_seen=0 value_runs_on=0 quote_in_setting=0 value_has_words=0
+  local only_leading_words=1 leading_setting_seen=0
 
   _gaia_ro_redirect_pending='' _gaia_ro_open_quote=''
   for token in ${tokens[@]+"${tokens[@]}"}; do
+    # Leading flags, then `NAME=value` words, read with quotes ignored.
+    case "$token" in
+      [A-Za-z_]*=*) leading_setting_seen=1 ;;
+      -*) [ "$leading_setting_seen" -eq 0 ] || only_leading_words=0 ;;
+      *) only_leading_words=0 ;;
+    esac
     opened_before=$_gaia_ro_open_quote
     _gaia_ro_track_quotes "$token"
     # A word inside a quoted value that is no setting: the value runs on. Before
@@ -297,6 +382,8 @@ gaia_reader_env_is_dump() {
       *) [ -n "$opened_before" ] && [ "$quote_in_setting" -eq 1 ] && [ -z "$_gaia_ro_command_quote" ] || return 1 ;;
     esac
   done
+  # Only leading flags and settings is a dump, whatever the split cut after it.
+  [ "$only_leading_words" -eq 0 ] || return 0
   # The split cut this redirect from its target (`2>&1`, `<&3`), and a program may
   # follow it. The Bash arm judges the segment again with the redirect rewritten
   # or dropped. A process substitution (`<(...)`) is never rewritten: `env` runs its

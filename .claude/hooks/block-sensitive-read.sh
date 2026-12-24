@@ -158,6 +158,7 @@ set -e
 if ! type gaia_reader_operands >/dev/null 2>&1 \
   || ! type gaia_reader_leave_segment >/dev/null 2>&1 \
   || ! type gaia_reader_env_is_dump >/dev/null 2>&1 \
+  || ! type gaia_reader_command_dumps_env >/dev/null 2>&1 \
   || ! type gaia_reader_may_open >/dev/null 2>&1 \
   || ! type gaia_reader_read_tokens >/dev/null 2>&1 \
   || ! type gaia_reader_strip_quotes >/dev/null 2>&1 \
@@ -255,6 +256,10 @@ deny() {
   exit 0
 }
 
+# Set when a segment's `env` was taken to run a program, which the split may
+# have misread, so the whole command is read once more.
+env_runner_seen=0
+
 # Process-environment dumps only. File reads are the operand walk's job.
 check_dump_tokens() {
   local tokens=("$@")
@@ -263,6 +268,7 @@ check_dump_tokens() {
   case "$GAIA_READER_STRIPPED" in
     env)
       if gaia_reader_env_is_dump "${tokens[@]:1}"; then deny "$DENY_DUMP"; fi
+      env_runner_seen=1
       ;;
     printenv)
       # printenv has no runner form; with or without a NAME it only ever
@@ -397,6 +403,21 @@ case "$tool_name" in
         process_segments "$segments"
         ;;
     esac
+
+    # A quoted value of several words looks like a program to the split.
+    if [ "$env_runner_seen" -eq 1 ]; then
+      case "$command_view" in
+        *[\"\']*)
+          env_status=0
+          gaia_reader_command_dumps_env "$command_view" || env_status=$?
+          case "$env_status" in
+            0) deny "$DENY_DUMP" ;;
+            1) ;;
+            *) deny "$DENY_SECRET_READER" ;;
+          esac
+          ;;
+      esac
+    fi
 
     [ "$secret_reader_hit" -eq 0 ] || deny "$DENY_SECRET_READER"
     exit 0

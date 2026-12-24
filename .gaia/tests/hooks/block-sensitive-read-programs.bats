@@ -183,7 +183,11 @@ setup() {
     'env A="x > y" B="c;d" node build.js'; do
     run_verdict_row "Bash|allow|$command" || return 1
   done
-  for command in 'env GREETING="hello world"' 'env A="a b" | sort' 'env A="x y" B=2 > dump.txt' 'env TITLE="Fix #123" | sort' 'env A="x #1" B=2 > dump.txt' 'env A="x > y" | sort'; do
+  for command in 'env GREETING="hello world"' 'env A="a b" | sort' 'env A="x y" B=2 > dump.txt' 'env TITLE="Fix #123" | sort' 'env A="x #1" B=2 > dump.txt' 'env A="x > y" | sort' \
+    'env CONNECTION="host=db port=$(cat port)"' \
+    'env OPTS="a=1 b=2" TAG=$(git rev-parse HEAD)' \
+    'env OPTS="a=1 b=2" URL=http://x.test/?a=1\&b=2' \
+    'env OPTS="a=1 b=2" FILE=<(date)'; do
     run_verdict_row "Bash|deny|$command" || return 1
   done
 }
