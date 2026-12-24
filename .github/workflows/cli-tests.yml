@@ -459,7 +459,8 @@ jobs:
         env:
           SUITES_RESULT: ${{ needs.cli-tests.result }}
         run: |
-          # `cancelled` means no leg failed. The GAIA audit reads this title so
+          # `cancelled` means no leg failed and at least one was cancelled, by a
+          # newer run or at its time limit. The GAIA audit reads this title so
           # that it does not count this failure as a check that was red.
           if [ "$SUITES_RESULT" = "cancelled" ]; then
             echo "::notice title=Cancelled legs::$SUITES_RESULT"
