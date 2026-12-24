@@ -242,13 +242,18 @@ _gaia_ro_write_redirect_pattern='^([0-9]+|&)?>(>|\|)?(.*)$'
 _gaia_ro_read_write_redirect_pattern='^[0-9]*<>(.*)$'
 _gaia_ro_stdin_text_pattern='^[0-9]*<<(<|-)?(.*)$'
 _gaia_ro_redirect_pending=''
+# Set when the token taken is stdin text that leaves its quote open, so the
+# tokens up to the closing quote are text too.
+_gaia_ro_stdin_text_runs_on=0
 
 # Take one token of a reader's operand walk if it is a redirect or the target
 # of one; return 1 to leave it to the walk. A write or read-write target is
-# judged by path; stdin text is not judged. Reset _gaia_ro_redirect_pending
-# before each walk.
+# judged by path; stdin text is not judged. Pass the token to
+# _gaia_ro_track_quotes first, and reset _gaia_ro_redirect_pending before each
+# walk.
 _gaia_ro_take_redirect() {
   local token="$1" kind target
+  _gaia_ro_stdin_text_runs_on=0
   if [ -n "$_gaia_ro_redirect_pending" ]; then
     kind=$_gaia_ro_redirect_pending target=$token
     _gaia_ro_redirect_pending=''
@@ -266,6 +271,7 @@ _gaia_ro_take_redirect() {
   elif [ "$kind" != 'text' ]; then
     _gaia_ro_emit "$target"
   else
+    if [ -n "$_gaia_ro_open_quote" ]; then _gaia_ro_stdin_text_runs_on=1; fi
     # The shell ends a stdin word at the next redirect (`<<<x<.env` reads
     # .env), so the walk reads on from there.
     case "$target" in
@@ -312,8 +318,8 @@ _gaia_ro_grep_operands() {
   local pattern_taken=1
   local end_of_flags=1
   local token name flag_value rest flag_character j
-  # A quoted pattern holding a blank is split over several tokens, and each
-  # continuation is pattern text, never a path. Set while such a quote is open.
+  # A quoted pattern or here-string holding a blank is split over several tokens,
+  # and each continuation is text, never a path. Set while such a quote is open.
   local pattern_quoted=0
 
   _gaia_ro_redirect_pending=''
@@ -329,7 +335,10 @@ _gaia_ro_grep_operands() {
 
     # The shell takes a redirect before grep sees any argument, so it never
     # fills a flag's value or the pattern's place.
-    if _gaia_ro_take_redirect "$token"; then continue; fi
+    if _gaia_ro_take_redirect "$token"; then
+      [ "$_gaia_ro_stdin_text_runs_on" -eq 0 ] || pattern_quoted=1
+      continue
+    fi
 
     if [ -n "$pending" ]; then
       if [ "$pending" = 'select' ]; then _gaia_ro_emit_select "$token" || return 1; fi

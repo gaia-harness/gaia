@@ -405,36 +405,6 @@ run_settings_row() {
   run_verdict_row 'Bash|allow|grep 2>&1<&- .env notes.md'
 }
 
-# bats test_tags=protected
-@test "an env command of only flags and settings is a dump however the split cut the text after it" {
-  local command
-  # shellcheck disable=SC2016
-  for command in \
-    'env -i' \
-    'env A=1' \
-    'env -i A=1 B=2' \
-    'env -i | sort' \
-    'env A=1; true' \
-    'env A=1 && ls' \
-    'env A=1 || ls' \
-    'env A=1 & wait' \
-    $'env A=1\nls' \
-    '(env -i A=1)' \
-    'x=$(env A=1)' \
-    'env A=$(date)' \
-    'env A="b|c"' \
-    'env A="b;c"' \
-    'env A="b&c"' \
-    'env A="(c)"' \
-    $'env A="b\nc"' \
-    'env TITLE="one two|three"' \
-    'env TITLE="one two;three"' \
-    'env -i TITLE="Fix bug (urgent)"' \
-    'env A=1 TITLE="one -two & three" | sort'; do
-    run_verdict_row "Bash|deny|$command" || return 1
-  done
-}
-
 # The hook judges only the segments holding one of these words, so a path either
 # predicate matches with none of them would be read unseen.
 @test "every protected path spelling holds a word the segment skip looks for" {

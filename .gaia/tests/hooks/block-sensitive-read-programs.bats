@@ -144,6 +144,64 @@ setup() {
 }
 
 # bats test_tags=protected
+@test "search text given by a long flag, a quoted flag or a here-string is no path, and a file beside it is" {
+  local command
+  for command in \
+    'diff -r --exclude Secrets old new' \
+    'diff -r --exclude=Secrets old new' \
+    'diff --ignore-matching-lines "/Secrets/" old new' \
+    'less --pattern=/Secrets/ notes.txt' \
+    'less --pattern /Secrets/ notes.txt' \
+    'less "+/Secrets/" notes.txt' \
+    "more '+/the Secrets/ page' notes.txt" \
+    "awk --field-separator /Secrets/ '{ print }' notes.txt" \
+    "awk --assign=name=/Secrets/ '{ print }' notes.txt" \
+    "perl -F/Secrets/ -ane 'print' notes.txt" \
+    "perl -lanF/Secrets/ -e 'print' notes.txt" \
+    'grep -c page <<< "the Secrets page"' \
+    'grep -c page <<<"the Secrets page"' \
+    'cat <<< "the Secrets page"' \
+    'sed s/a/b/ <<< "open Server.Key now"'; do
+    run_verdict_row "Bash|allow|$command" || return 1
+  done
+  for command in \
+    'diff -r --exclude build Secrets/old new' \
+    'diff --exclude-from Secrets/list old new' \
+    'less --pattern x Secrets/prod.json' \
+    'less "+e" Secrets/prod.json' \
+    "awk --assign a=1 1 Secrets/prod.json" \
+    "awk --field-separator : -f print.awk Secrets/prod.json" \
+    "perl -F: -ane 'print' Secrets/prod.json" \
+    "perl -F Secrets/print.pl" \
+    'grep -c page <<< "the page" Secrets/prod.json' \
+    'cat <<< "a b" Secrets/prod.json' \
+    'cat - Secrets/prod.json <<< "a b"' \
+    'cat <<< "the secrets/ page"' \
+    'grep -c page <<< "a b" .ENV'; do
+    run_verdict_row "Bash|deny|$command" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "a word glued to < in quoted text that the split cut is text, and a spaced one is a file" {
+  local command
+  for command in \
+    'git commit -m "feat: add panel (uses <Secrets />)"' \
+    'gh pr create --title "Panel" --body "One; two <Secrets/> three"' \
+    $'git commit -m "feat: add panel\n\nRender the <Secrets /> panel"'; do
+    run_verdict_row "Bash|allow|$command" || return 1
+  done
+  for command in \
+    'bash -c "cd app; jq . < Secrets/prod.json"' \
+    'bash -c "cd app; cat <Secrets/prod.json"' \
+    'ssh host "cd app && head -1 <Secrets/prod.json"' \
+    'bash -c "cd app; jq ." <Secrets/prod.json' \
+    'git commit -m "docs: open it (see <secrets/a>)"'; do
+    run_verdict_row "Bash|deny|$command" || return 1
+  done
+}
+
+# bats test_tags=protected
 @test "program text that holds a protected path in its usual spelling is denied" {
   local command
   # shellcheck disable=SC2016
@@ -180,7 +238,12 @@ setup() {
     'env NODE_OPTIONS="--a --b" PORT=$((3000 + 1)) node build.js' \
     'env MESSAGE="hello world" URL=http://x.test/?a=1\&b=2 node build.js' \
     "git commit -m \"docs: name the build step (env TITLE='a b')\"" \
-    'env A="x > y" B="c;d" node build.js'; do
+    'env A="x > y" B="c;d" node build.js' \
+    'env TITLE="Fix bug (urgent)" node build.js' \
+    'env OPTS="a=1 b two|c=3" node build.js' \
+    'git commit -m "docs: the order is (env > file > default)"' \
+    'git commit -m "fix: name the dump file (env >out.txt)"' \
+    $'git commit -m "docs: list the sources\n\nenv > file > default"'; do
     run_verdict_row "Bash|allow|$command" || return 1
   done
   for command in 'env GREETING="hello world"' 'env A="a b" | sort' 'env A="x y" B=2 > dump.txt' 'env TITLE="Fix #123" | sort' 'env A="x #1" B=2 > dump.txt' 'env A="x > y" | sort' \
@@ -190,4 +253,50 @@ setup() {
     'env OPTS="a=1 b=2" FILE=<(date)'; do
     run_verdict_row "Bash|deny|$command" || return 1
   done
+}
+
+# bats test_tags=protected
+@test "an env command of only flags and settings is a dump however the split cut the text after it" {
+  local command
+  # shellcheck disable=SC2016
+  for command in \
+    'env -i' \
+    'env A=1' \
+    'env -i A=1 B=2' \
+    'env -i | sort' \
+    'env A=1; true' \
+    'env A=1 && ls' \
+    'env A=1 || ls' \
+    'env A=1 & wait' \
+    $'env A=1\nls' \
+    '(env -i A=1)' \
+    'x=$(env A=1)' \
+    'env A=$(date)' \
+    'env A="b|c"' \
+    'env A="b;c"' \
+    'env A="b&c"' \
+    'env A="(c)"' \
+    $'env A="b\nc"'; do
+    run_verdict_row "Bash|deny|$command" || return 1
+  done
+}
+
+# bash 3.2 copies a function's own arguments at every call it makes.
+# bats test_tags=protected
+@test "env with a quoted value of 20,000 characters is judged in under a second under /bin/bash" {
+  [ -x /bin/bash ] && /bin/bash -c '[ "${BASH_VERSINFO[0]}" -eq 3 ]' || skip "no bash 3.2 at /bin/bash"
+  local words TIMEFORMAT='%U %S'
+  words=$(printf 'plain%.0s ' {1..3400})
+  jq -n --arg command "env PR_BODY=\"$words\" node publish.js" '{tool_name: "Bash", tool_input: {command: $command}}' >"$BATS_TEST_TMPDIR/payload"
+  # shellcheck disable=SC2034 # assert_allowed_by_json reads status and output
+  status=0
+  # shellcheck disable=SC2034
+  { time /bin/bash "$HOOK_ABSOLUTE_PATH" <"$BATS_TEST_TMPDIR/payload" >"$BATS_TEST_TMPDIR/output" 2>&1; } \
+    2>"$BATS_TEST_TMPDIR/times" || status=$?
+  # shellcheck disable=SC2034
+  output=$(cat "$BATS_TEST_TMPDIR/output")
+  echo "user and system seconds: $(cat "$BATS_TEST_TMPDIR/times")"
+  assert_allowed_by_json || return 1
+  # CPU time, because a busy machine stretches the wall time.
+  awk '{ exit !($1 + $2 < 1) }' "$BATS_TEST_TMPDIR/times"
 }

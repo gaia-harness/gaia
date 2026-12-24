@@ -119,15 +119,17 @@ _gaia_ro_plain_operands() {
   # setting. A letter that takes another value ends the cluster, so the letters
   # before the flag exclude it.
   local text_flag_pattern=''
+  # The long flags whose value is text, as `|` alternatives.
+  local long_text_flags='' flag
 
   case "$command_word" in
     # In `sed -ie` the `e` is the backup suffix of `-i`, never the `-e` flag.
-    sed) script_taken=0 text_flag_pattern='^-[^efiI./=-]*e(.*)$' ;;
-    awk) script_taken=0 text_flag_pattern='^-[^Ffv./=-]*[Fv](.*)$' ;;
+    sed) script_taken=0 text_flag_pattern='^-[^efiI./=-]*e(.*)$' long_text_flags='expression' ;;
+    awk) script_taken=0 text_flag_pattern='^-[^Ffv./=-]*[Fv](.*)$' long_text_flags='field-separator|assign' ;;
     perl) text_flag_pattern='^-[^eEFfiImM./=-]*[eE](.*)$' ;;
     # `more -p` takes no value on Linux.
-    less) text_flag_pattern='^-[^bDhjkoOpPtTxyz./=-]*p(.*)$' ;;
-    diff) text_flag_pattern='^-[^CDFILSUWXx./=-]*[xI](.*)$' ;;
+    less) text_flag_pattern='^-[^bDhjkoOpPtTxyz./=-]*p(.*)$' long_text_flags='pattern' ;;
+    diff) text_flag_pattern='^-[^CDFILSUWXx./=-]*[xI](.*)$' long_text_flags='exclude|ignore-matching-lines' ;;
   esac
 
   _gaia_ro_redirect_pending=''
@@ -143,22 +145,33 @@ _gaia_ro_plain_operands() {
     fi
 
     _gaia_ro_is_text=0
-    if _gaia_ro_take_redirect "$token"; then continue; fi
+    if _gaia_ro_take_redirect "$token"; then
+      _gaia_ro_is_text=$_gaia_ro_stdin_text_runs_on
+      continue
+    fi
 
+    # A flag is a flag in quotes too (`"+/pattern/"`).
+    flag=$_gaia_ro_unquoted
     if [ "$next_is_text" -eq 1 ]; then
       _gaia_ro_is_text=1 next_is_text=0
-    elif { [ -n "$text_flag_pattern" ] && [[ "$token" =~ $text_flag_pattern ]]; } || { [ "$command_word" = sed ] && [[ "$token" =~ ^--expression(=.*)?$ ]]; }; then
+    elif { [ -n "$text_flag_pattern" ] && [[ "$flag" =~ $text_flag_pattern ]]; } || { [ -n "$long_text_flags" ] && [[ "$flag" =~ ^--($long_text_flags)(=|$) ]]; }; then
       if [ "$command_word" = sed ]; then script_taken=1 script_flagged=1; fi
       _gaia_ro_is_text=1
-      if [ -z "${BASH_REMATCH[1]}" ]; then next_is_text=1; fi
+      case "$flag" in
+        --*=*) ;;
+        --*) next_is_text=1 ;;
+        *) if [ -z "${BASH_REMATCH[1]}" ]; then next_is_text=1; fi ;;
+      esac
     else
-      case "$command_word:$token" in
+      case "$command_word:$flag" in
         # Not flagged: awk never takes a file before this flag.
         awk:-f* | awk:--file*) script_taken=1 ;;
         sed:--file*) script_taken=1 script_flagged=1 ;;
         sed:--* | sed:-i*) ;;
         sed:-*f*) script_taken=1 script_flagged=1 ;;
         less:+* | more:+*) _gaia_ro_is_text=1 ;;
+        # The pattern of `perl -F` is glued to it.
+        perl:-F?* | perl:-[alnp]*F?*) _gaia_ro_is_text=1 ;;
         *:-*) ;;
         *)
           # perl and awk read no flag after their first positional, which the
@@ -188,7 +201,7 @@ _gaia_ro_plain_operands() {
 # regardless of command word, since the target may be a bare assignment
 # (`x=$(<f)`) with no recognizable command word at all.
 _gaia_ro_redirect_operand() {
-  local segment="$1" before rest candidate ends_open open_before
+  local segment="$1" before rest candidate ends_open open_before is_glued=0
   case "$segment" in
     *'<'*) : ;;
     *) return 0 ;;
@@ -203,6 +216,7 @@ _gaia_ro_redirect_operand() {
   esac
   before=${segment%<*}
   rest=${segment:$((${#before} + 1))}
+  case "$rest" in [!\>[:space:]]*) is_glued=1 ;; esac
   rest=${rest#>}
   rest=${rest#"${rest%%[![:space:]]*}"}
   candidate=${rest%%[[:space:])]*}
@@ -224,6 +238,14 @@ _gaia_ro_redirect_operand() {
     if [ -n "$open_before" ] && [ -z "$_gaia_ro_command_quote" ] \
       && [[ ! "${before#*"$open_before"}" =~ $_gaia_ro_reader_pattern ]]; then
       _gaia_ro_is_text=1
+    fi
+    # So is a word glued to the `<` when the segment starts inside a quote that
+    # is still open there and no reader is named before it. With a blank after
+    # the `<`, it stays a file, as in `bash -c "cd app; jq . < file"`.
+    if [ -n "$_gaia_ro_command_quote" ] && [ "$is_glued" -eq 1 ] && [[ ! "$before" =~ $_gaia_ro_reader_pattern ]]; then
+      _gaia_ro_open_quote=$_gaia_ro_command_quote
+      _gaia_ro_track_quotes "$before"
+      if [ -n "$_gaia_ro_open_quote" ]; then _gaia_ro_is_text=1; fi
     fi
     _gaia_ro_open_quote=$open_before
     _gaia_ro_track_quotes "$candidate"
@@ -253,84 +275,6 @@ _gaia_ro_redirect_is_text() {
   return 0
 }
 
-# gaia_reader_command_dumps_env <command text>
-#
-# The split cuts inside quotes, so a quoted value of several words hides whether a
-# program follows it. This reads the whole text with its quotes and substitutions,
-# and only ever adds a refusal. Returns 0 when some command in it is `env` with
-# only flags, settings and redirects, 1 when none is, 2 when it cannot be read.
-# A command whose quote never closes is not judged.
-gaia_reader_command_dumps_env() {
-  local verdict
-  verdict=$(printf '%s\n' "$1" | LC_ALL=C awk '
-    function open_frame(closer) {
-      depth++
-      closes[depth] = closer; quote[depth] = ""; word[depth] = ""
-      started[depth] = 0; phase[depth] = 0; target[depth] = 0
-    }
-    function add(text) { word[depth] = word[depth] text; started[depth] = 1 }
-    function end_word(value) {
-      if (!started[depth]) return
-      value = word[depth]; word[depth] = ""; started[depth] = 0
-      if (target[depth]) { target[depth] = 0; return }
-      if (phase[depth] == 0) {
-        if (value == "env") phase[depth] = 1
-        else if (value !~ /^([A-Za-z_][^=]*=.*|[{!]|then|do|else|elif|if|while|until|time)$/) phase[depth] = 2
-      } else if (phase[depth] == 1) {
-        if (value ~ /^(-S|--split-string)/ || value !~ /^(-|[A-Za-z_].*=)/) phase[depth] = 2
-      }
-    }
-    function end_command() {
-      end_word()
-      if (phase[depth] == 1) found = 1
-      phase[depth] = 0; target[depth] = 0
-    }
-    { text = text $0 "\n" }
-    END {
-      depth = 0; open_frame("")
-      size = length(text)
-      for (i = 1; i <= size; i++) {
-        c = substr(text, i, 1); n = substr(text, i + 1, 1); q = quote[depth]
-        if (q == "\047") { if (c == q) quote[depth] = ""; else add(c); continue }
-        if (c == "\\") {
-          i++
-          if (n == "\n") continue
-          if (q == "\"" && n !~ /["\\$`]/) add(c)
-          add(n); continue
-        }
-        if (c == "$" && n == "(") { add(c); open_frame(")"); i++; continue }
-        if (c == "`") {
-          if (closes[depth] == "`") { end_command(); depth-- } else { add("$"); open_frame("`") }
-          continue
-        }
-        if (q == "\"") { if (c == q) quote[depth] = ""; else add(c); continue }
-        if (c == "\"" || c == "\047") { quote[depth] = c; add(""); continue }
-        if (c == " " || c == "\t") { end_word(); continue }
-        if (c == "#" && !started[depth]) {
-          while (i < size && substr(text, i + 1, 1) != "\n") i++
-          continue
-        }
-        if ((c == "<" || c == ">") && n == "(") { add(c); open_frame(")"); i++; continue }
-        if (c == "<" || c == ">") {
-          if (word[depth] ~ /^[0-9]+$/) { word[depth] = ""; started[depth] = 0 } else end_word()
-          run = c
-          while (i < size && substr(text, i + 1, 1) ~ /[<>&|-]/) run = run substr(text, ++i, 1)
-          target[depth] = (run !~ /&-$/)
-          continue
-        }
-        if (c == "&" && n == ">") { end_word(); continue }
-        if (c == "(") { end_word(); open_frame(")"); continue }
-        if (c == ")") { end_command(); if (depth > 1 && closes[depth] == ")") depth--; continue }
-        if (c == ";" || c == "|" || c == "&" || c == "\n") { end_command(); continue }
-        add(c)
-      }
-      for (; depth > 0; depth--) if (quote[depth] == "") end_command()
-      print (found ? "dump" : "none")
-    }') || return 2
-  case "$verdict" in dump) return 0 ;; none) return 1 ;; esac
-  return 2
-}
-
 # A plain read redirect, with or without its descriptor number and its file.
 _gaia_ro_plain_read_redirect_pattern='^[0-9]*<(.*)$'
 
@@ -343,6 +287,8 @@ _gaia_ro_plain_read_redirect_pattern='^[0-9]*<(.*)$'
 # Takes the words after `env`, up to the end of the segment. Returns 0 for a dump.
 gaia_reader_env_is_dump() {
   local tokens=("$@")
+  # As in _gaia_ro_grep_operands.
+  set --
   local token opened_before setting_seen=0 value_runs_on=0 quote_in_setting=0 value_has_words=0
   local only_leading_words=1 leading_setting_seen=0
 
@@ -368,9 +314,14 @@ gaia_reader_env_is_dump() {
     elif [ "$quote_in_setting" -eq 1 ]; then
       value_has_words=1
     fi
-    # A redirect says where the dump goes, never what to run.
-    if _gaia_ro_take_redirect "$token"; then continue; fi
+    # A redirect says where the dump goes, never what to run. When the segment
+    # starts inside a quoted string, `env > file` is likely prose.
+    if _gaia_ro_take_redirect "$token"; then
+      [ -z "$_gaia_ro_command_quote" ] || return 1
+      continue
+    fi
     if [[ "$token" =~ $_gaia_ro_plain_read_redirect_pattern ]]; then
+      [ -z "$_gaia_ro_command_quote" ] || return 1
       [ -n "${BASH_REMATCH[1]}" ] || _gaia_ro_redirect_pending='read'
       continue
     fi
