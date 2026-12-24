@@ -10,6 +10,10 @@
 # hand it to a shell, bare unless an odd number of backslashes is left before it,
 # and a `\;` that is a word of its own ends the action of a `find`, where what
 # follows belongs to find.
+#
+# Not caught: an `rm` that is quoted or follows another word (`sudo rm`), with an
+# action word in a quoted operand; for `ssh` and `eval`, a backslash inside quotes
+# right before the separator.
 _rm_escaped_separator_ends() {
   if [[ "$1" =~ ^[[:space:]]*(ssh|eval)[[:space:]] ]]; then
     [[ "$1" =~ [\\]*$ ]]
@@ -17,7 +21,7 @@ _rm_escaped_separator_ends() {
   fi
   [[ "$2" == ';' && "$1" == *[[:space:]] ]] || return 1
   case "$3" in ''|[[:space:]\;\&\|\)\`]*|\\$'\n'*) ;; *) return 1 ;; esac
-  # Any command word but `rm`, because a find may be named by a variable.
+  # Any first word but a literal `rm`, because a variable may name the find.
   [[ "$1" =~ [[:space:]]-(exec|execdir|ok|okdir)[[:space:]] && ! "$1" =~ ^[[:space:]]*[^[:space:]]*[Rr][Mm][[:space:]] ]]
 }
 
@@ -90,8 +94,9 @@ _rm_escaped_separator_ends() {
 # otherwise: `find -exec rm ... \; -o -path .git` names .git for find.
 #
 # Not caught: an operand after a line break inside quotes. Reading on there would
-# also judge the later lines of a quoted message. Nor an operand after backticks
-# that span lines in a heredoc body.
+# also judge the later lines of a quoted message. Nor, in a heredoc body, an operand
+# after backticks that span lines, or after an extended glob that holds a
+# substitution that does.
 #
 # A heredoc body is judged as a script of its own, because `bash <<'E'` runs it:
 # it starts on an empty stack, a quoted separator in it is rewritten, a heredoc in

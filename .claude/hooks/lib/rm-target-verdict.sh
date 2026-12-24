@@ -88,7 +88,7 @@ deny() {
 # lib/rm-scratch-paths.sh loaded.
 # shellcheck disable=SC2154  # those locals belong to the caller
 _rm_judge_segment() {
-  local block_comment_opening='(^|[][[:space:](){},;=:])/[*]'
+  local block_comment_opening=$'(^|[][[:space:](){},;=:>`\'"])/[*]'
   local rm_segment="$1" tokens token i word_count first_segment flags_given rm_label repository_root_physical
 
   # Tokenize and inspect non-flag args.
@@ -357,7 +357,7 @@ _rm_judge_segment() {
       # Normalization keeps a trailing slash, so an arm that is not a prefix match
       # lists that spelling too. In a file written through a heredoc, a `*/` also
       # closes a block comment. Not caught: a `*/` target in a call that holds both
-      # a heredoc and a `/*`.
+      # a `<<` and a `/*` that does not follow a name.
       '*'|'./*'|'*/')
         [[ "$token" == '*/' && "$command" == *'<<'* && "$command" =~ $block_comment_opening ]] && continue
         deny "BLOCKED: ${rm_label} of unscoped glob ('*') is forbidden. It matches every folder in the working directory that is not hidden, and every file too unless a slash follows it."
