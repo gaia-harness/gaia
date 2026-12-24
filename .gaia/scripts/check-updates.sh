@@ -967,8 +967,9 @@ if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1 \
   checked_at_to_write=0
 fi
 
-# A refresh inside a hold dates the cache from the bust, not from now, so the
-# held values are recounted when the hold ends rather than a TTL after that.
+# A refresh inside a hold dates the cache from the bust, not from now, so its
+# age runs out when the hold does. The expired-hold gate above forces that
+# recount even when a later writer stamps checkedAt.
 if [ "$update_hold" != "null" ] && [ "$checked_at_to_write" != "0" ]; then
   held_since="$(printf '%s' "$update_hold" | jq -r --arg held "$held_version" \
     'if $held != "" then .versionAt else .at end | floor' 2>/dev/null)"
