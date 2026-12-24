@@ -5,21 +5,8 @@ import type {FakeEffects} from './fake-effects.js';
 import {fail} from './fake-effects.js';
 
 vi.mock('../review.js', () => ({
-  addFindings: (
-    context: {state: {findings: object[]}},
-    source: string,
-    raw: object[]
-  ) => {
-    const added = raw.map((entry, index) => ({
-      ...entry,
-      id: `${source}#${index + 1}`,
-      source,
-    }));
-
-    context.state.findings.push(...added);
-
-    return added;
-  },
+  addFindings: (_context: unknown, source: string, raw: object[]) =>
+    raw.map((entry, index) => ({...entry, id: `${source}#${index + 1}`})),
 }));
 
 const checkRun = (conclusion: string, id = '99'): object => ({
@@ -52,9 +39,6 @@ const logOf = (name: string, count: number): string[] =>
 // A job's line of `gh run view --json jobs`, its start and end as `mm:ss`.
 const times = (job: string, start: string, end: string): string =>
   `${job}\t2026-01-01T00:${start}Z\t2026-01-01T00:${end}Z`;
-
-const longLogOf = (name: string): string[] =>
-  logOf(name, 60).map((line) => `${line} ${'x'.repeat(200)}`);
 
 describe('waitForCi', () => {
   test('returns green on a green wait', async () => {
@@ -187,50 +171,6 @@ describe('waitForCi', () => {
       );
     }
   );
-
-  test('keeps the findings of long logs small enough for one comment', async () => {
-    const jobs = ['leg 1', 'leg 2', 'leg 3', 'leg 4', 'leg 5', 'gather'];
-    const {context} = setup({
-      heads: {
-        [NEW_HEAD]: {runs: [checkRun('failure'), build('failure')]},
-        [OLD_HEAD]: {
-          runs: [checkRun('success', '1'), {...build('success'), url: ''}],
-        },
-      },
-      log: jobs.flatMap((name) => longLogOf(name)).join('\n'),
-      required: ['test', 'build'],
-      wait: {exitCode: 4},
-    });
-    const result = await waitForCi(context);
-    const findings = (result.kind === 'new-failures' ?
-      result.findings
-    : []) as unknown as {
-      failure_scenario: string;
-    }[];
-    const scenarios = findings.map((finding) => finding.failure_scenario);
-
-    expect(scenarios).toHaveLength(2);
-    expect(scenarios.join('').length).toBeLessThanOrEqual(40_000);
-
-    // A second wait's findings print in the same comment as the first's.
-    const again = await waitForCi(context);
-    const later = (again.kind === 'new-failures' ?
-      again.findings
-    : []) as unknown as {
-      failure_scenario: string;
-    }[];
-
-    expect(later).toHaveLength(2);
-    expect(
-      later.map((finding) => finding.failure_scenario).join('').length
-    ).toBeLessThanOrEqual(10_000);
-
-    for (const scenario of scenarios) {
-      for (const name of jobs) {
-        expect(scenario).toContain(longLogOf(name).at(-1));
-      }
-    }
-  });
 
   test('lists a check already red before the audit and returns green', async () => {
     const {context} = setup({

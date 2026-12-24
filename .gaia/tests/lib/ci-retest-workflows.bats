@@ -178,7 +178,7 @@ EOF
   done <<'EOF'
 pull_request|false|false|["changed"]|full|a file the code filter matched changed since
 pull_request|false|true|[]|full|the pull request changes how the commit to compare with is chosen
-pull_request|true|false|["changed"]|full|the code filter matched, with no usable earlier green run to compare with
+pull_request|true|false|["changed"]|full|the code filter matched, with no commit of an earlier green run to compare with
 push|true|||full|a push run does not select from a change
 workflow_dispatch|true|||full|a workflow_dispatch run does not select from a change
 pull_request|false|false|["other"]|none|
@@ -292,27 +292,45 @@ EOF
 }
 
 # bats test_tags=whole-tree
-@test "the app suite compares with the pull request's base branch when the lookup is cut off" {
+@test "a lookup that is cut off leaves the whole pull request, and the log says so, never that no green run exists (case table)" {
   require_yaml_parser
-  local body repository="$BATS_TEST_TMPDIR/cut-off" bin="$BATS_TEST_TMPDIR/cut-off-bin"
-  body="$(field tests.yml "[s['run'] for s in jobs['tests']['steps'] if s.get('id') == 'base'][0]")"
+  local workflow job step expected body repository="$BATS_TEST_TMPDIR/cut-off" bin="$BATS_TEST_TMPDIR/cut-off-bin" checked=0
   git init -q "$repository"
   git -C "$repository" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm base --allow-empty
   git -C "$repository" update-ref refs/remotes/origin/release HEAD
+  mkdir -p "$repository/.gaia/tests"
+  cp "$REPO_ROOT/.gaia/tests/ci-change-base.sh" "$repository/.gaia/tests/"
   # `timeout` exits 124 when it stops a command that ran too long.
   mkdir -p "$bin"
   # shellcheck disable=SC2016 # the stub's own arguments
   printf '#!/bin/sh\n[ "$1" = 60 ] || exit 0\nexit 124\n' >"$bin/timeout"
   chmod +x "$bin/timeout"
-  : >"$BATS_TEST_TMPDIR/output"
-  run env PATH="$bin:$PATH" PULL_REQUEST=1 HEAD_COMMIT= GITHUB_BASE_REF=release GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" \
-    bash -c 'cd "$1" && bash -c "$2"' _ "$repository" "$body"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-  [ "$(cat "$BATS_TEST_TMPDIR/output")" = base=refs/remotes/origin/release ]
+  while IFS='|' read -r workflow job step expected; do
+    body="$(field "$workflow" "[s['run'] for s in jobs['$job']['steps'] if s.get('id') == '$step'][0]")"
+    : >"$BATS_TEST_TMPDIR/output"
+    run env PATH="$bin:$PATH" PULL_REQUEST=1 HEAD_COMMIT= MERGE_COMMIT=merge EVENT_NAME=pull_request \
+      GITHUB_BASE_REF=release GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" \
+      bash -c 'cd "$1" && bash -e -c "$2"' _ "$repository" "$body"
+    [ "$status" -eq 0 ] || { echo "$workflow: $output"; return 1; }
+    [ "$(head -n 1 "$BATS_TEST_TMPDIR/output")" = "$expected" ] \
+      || { echo "$workflow gave $(cat "$BATS_TEST_TMPDIR/output")"; return 1; }
+    grep -qF "exit status 124 (124 means cut off after 60 seconds)" <<<"$output" \
+      || { echo "$workflow logged: $output"; return 1; }
+    if grep -qE 'no (usable )?earlier green run' <<<"$output"; then
+      echo "$workflow claims there is no green run: $output"
+      return 1
+    fi
+    checked=$((checked + 1))
+  done <<'EOF'
+tests.yml|tests|base|base=refs/remotes/origin/release
+cli-tests.yml|cli-tests|change|tested=
+audit-ci-tests.yml|release-fast-path|last-green|tested=
+EOF
+  [ "$checked" -eq 3 ]
 }
 
 # bats test_tags=whole-tree
-@test "only a bats leg of the audit suite chooses an earlier commit, and the others log what they compare (case table)" {
+@test "only a bats leg of the audit suite chooses an earlier commit, and the others log that they never narrow (case table)" {
   require_yaml_parser
   local body stub="$BATS_TEST_TMPDIR/shard-chooser" shard expected checked=0
   body="$(field audit-ci-tests.yml "[s['run'] for s in jobs['shards']['steps'] if s.get('id') == 'change'][0]")"
@@ -329,7 +347,7 @@ EOF
     [ "$(cat "$BATS_TEST_TMPDIR/output")" = "$expected" ] \
       || { echo "$shard gave $(cat "$BATS_TEST_TMPDIR/output")"; return 1; }
     if [ -z "$expected" ]; then
-      grep -qF "comparing the whole pull request" <<<"$output" || { echo "$shard logged: $output"; return 1; }
+      grep -qF "this leg never narrows" <<<"$output" || { echo "$shard logged: $output"; return 1; }
     fi
     checked=$((checked + 1))
   done <<'EOF'

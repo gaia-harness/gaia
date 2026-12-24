@@ -103,9 +103,9 @@ jobs:
       # change and skips. A run that skipped the suite for a dependency bump is
       # green and never counts. Falls back to the base branch (the whole pull
       # request) when there is no such commit, on a manual run, when the API
-      # is unreachable, or on a fork PR, whose records are not trusted. So does a
-      # pull request that changes this file or the resolver: a base those choose
-      # could hide the change under test. A diff that fails counts as changed.
+      # is unreachable or slow to answer, or on a fork PR, whose records are not
+      # trusted. So does a pull request that changes this file or the resolver: a
+      # base those choose could hide the change under test. A diff that fails counts as changed.
       # Skipped jobs do not satisfy required checks under branch protection, so we
       # gate steps.
       - name: Resolve last-green base
@@ -127,7 +127,10 @@ jobs:
             base="refs/remotes/origin/${GITHUB_BASE_REF}"
             echo "tests: comparing the whole pull request: git could not read what it changes" >&2
           else
-            base="$(timeout 60 bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --head-commit "$HEAD_COMMIT" --print commit 'Vitest and Playwright' || echo "refs/remotes/origin/${GITHUB_BASE_REF:-main}")"
+            base="$(timeout 60 bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --head-commit "$HEAD_COMMIT" --print commit 'Vitest and Playwright')" || {
+              echo "tests: comparing the whole pull request: the lookup of the last green run was stopped with exit status $? (124 means cut off after 60 seconds)" >&2
+              base="refs/remotes/origin/${GITHUB_BASE_REF:-main}"
+            }
           fi
           echo "base=${base}" >> "$GITHUB_OUTPUT"
           echo "tests: incremental base = ${base}" >&2

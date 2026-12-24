@@ -9,7 +9,7 @@
 #
 # Environment:
 #   TESTED_COMMIT       what `.github/audit/resolve-check-base.sh --print
-#                       tested` printed; empty means no usable earlier run
+#                       tested` printed; empty when it named no commit
 #   MERGE_COMMIT        the commit under test (github.sha), checked out with its
 #                       first parent
 #   EVENT_NAME          github.event_name; only a pull_request narrows
@@ -50,7 +50,7 @@ if [ "$EVENT_NAME" != pull_request ]; then
   decide "" "$MERGE_COMMIT^1" "testing everything: a $EVENT_NAME run does not select from a change"
 fi
 if [ -z "$tested" ]; then
-  compare_whole_pull_request "no usable earlier green run of this check to compare with"
+  compare_whole_pull_request "no commit of an earlier green run was given; the log of the step that looks it up says why (for Audit CI Tests, in the Release bookkeeping check job)"
 fi
 if ! [[ "$tested" =~ ^[0-9a-f]{40}$ ]]; then
   compare_whole_pull_request "the earlier run recorded no usable commit"

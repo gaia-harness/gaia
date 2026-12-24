@@ -30005,38 +30005,7 @@ var isUnfinished = (rows, name) => stateOf(rows, name) === "pending" && rows.som
 // src/audit/ci-log-tail.ts
 var LOG_TAIL_LINES = 60;
 var OTHER_JOBS_LOG_LINES = 300;
-var FIRST_WAIT_CHARACTERS = 4e4;
-var LATER_WAIT_CHARACTERS = 1e4;
-var logCharacters = (held) => held.some(({ source }) => source === "ci") ? LATER_WAIT_CHARACTERS : FIRST_WAIT_CHARACTERS;
 var jobOf = (line) => line.includes("	") ? line.slice(0, line.indexOf("	")) : "";
-var lastWithin = (lines2, characters) => {
-  const kept = [];
-  let left = characters;
-  for (const line of lines2.toReversed()) {
-    if (line.length >= left) {
-      if (kept.length === 0) kept.push(line.slice(0, Math.max(left - 1, 0)));
-      break;
-    }
-    kept.unshift(line);
-    left -= line.length + 1;
-  }
-  return kept;
-};
-var sizeOf = (lines2) => lines2.reduce((total, line) => total + line.length + 1, 0);
-var shareCharacters = (tails, characters) => {
-  const shared = [...tails];
-  const smallestFirst = tails.map((tail, index) => ({ index, size: sizeOf(tail), tail })).toSorted((first, second) => first.size - second.size);
-  let left = characters;
-  for (const [position, { index, tail }] of smallestFirst.entries()) {
-    const kept = lastWithin(
-      tail,
-      Math.floor(left / (smallestFirst.length - position))
-    );
-    shared[index] = kept;
-    left -= sizeOf(kept);
-  }
-  return shared;
-};
 var JOB_TIME = /^\d{4}-\d\d-\d\dT[\d.:]+Z$/u;
 var gatheredBy = (jobTimes, ownJob, required2) => {
   const times = new Map(
@@ -30057,7 +30026,6 @@ var gatheredBy = (jobTimes, ownJob, required2) => {
 };
 var tailPerJob = (lines2, {
   isGathered,
-  maxCharacters,
   ownJob
 }) => {
   const linesByJob = /* @__PURE__ */ new Map();
@@ -30073,13 +30041,10 @@ var tailPerJob = (lines2, {
     LOG_TAIL_LINES,
     Math.ceil(OTHER_JOBS_LOG_LINES / Math.max(others.length, 1))
   );
-  return shareCharacters(
-    [
-      ...others.map((jobLines) => jobLines.slice(-otherTail)),
-      own2.slice(-LOG_TAIL_LINES)
-    ],
-    maxCharacters
-  ).flat();
+  return [
+    ...others.flatMap((jobLines) => jobLines.slice(-otherTail)),
+    ...own2.slice(-LOG_TAIL_LINES)
+  ];
 };
 
 // src/audit/gate.ts
@@ -33816,7 +33781,6 @@ var readRequiredNames = (context) => {
   }
 };
 var failureLogTail = (context, row, {
-  maxCharacters,
   required: required2,
   runs
 }) => {
@@ -33840,7 +33804,6 @@ var failureLogTail = (context, row, {
   runs.set(runId, run84);
   const tail = tailPerJob(run84.log.trimEnd().split("\n"), {
     isGathered: gatheredBy(run84.jobTimes, row?.name, required2),
-    maxCharacters,
     ownJob: row?.name
   }).join("\n");
   return tail === "" ? `the failed job's log is empty (${row?.url})` : tail;
@@ -33910,9 +33873,6 @@ var classifyFailures = async (context) => {
         (row) => row.name === name && (row.state === "fail" || row.state === "stopped")
       ),
       {
-        maxCharacters: Math.floor(
-          logCharacters(context.state.findings) / blamed.length
-        ),
         required: required2,
         runs
       }
@@ -34974,6 +34934,47 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
 // src/audit/worded-name.ts
 import path47 from "node:path";
 
+// src/residue/shortened.ts
+var SHOWN_CHARACTERS = 3e3;
+var PARTS = String.raw`\\.|(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)|\x60+|&#?\w{1,31};`;
+var partAt = (text, at) => {
+  for (const { 0: part2, 1: fence2 = "", index } of text.matchAll(
+    // eslint-disable-next-line sonarjs/super-linear-regex -- only hundreds of stray backtick runs, each of another length, are slow, and a scanner by hand would be longer than this file
+    new RegExp(PARTS, "gu")
+  )) {
+    if (index >= at) return void 0;
+    const end = index + part2.length;
+    if (end > at) return { end, fence: fence2, start: index };
+  }
+  return void 0;
+};
+var isInsidePair = (text, at) => text[at - 1] === "`" && text[at] === "`" || (text.codePointAt(at - 1) ?? 0) > 65535;
+var withoutTags = (text) => text.replaceAll(
+  new RegExp(`${PARTS}|<`, "gu"),
+  (part2) => part2 === "<" ? "&lt;" : part2
+);
+var shortened = (text) => {
+  if (text.length <= SHOWN_CHARACTERS) return text;
+  let headEnd = SHOWN_CHARACTERS / 2;
+  let tailStart = text.length - SHOWN_CHARACTERS / 2;
+  while (isInsidePair(text, headEnd)) headEnd -= 1;
+  while (isInsidePair(text, tailStart)) tailStart += 1;
+  const headPart = partAt(text, headEnd);
+  const tailPart = partAt(text, tailStart);
+  const headFence = headPart?.fence ?? "";
+  const tailFence = tailPart?.fence ?? "";
+  if (headPart !== void 0 && headFence === "") headEnd = headPart.start;
+  if (tailPart !== void 0 && tailFence === "") tailStart = tailPart.end;
+  const head = text.slice(0, headEnd).trimEnd();
+  const tail = text.slice(tailStart).trimStart();
+  const leftOut = tailStart - headEnd;
+  return [
+    withoutTags(headFence === "" ? head : `${head} ${headFence}`),
+    `[... ${leftOut} characters left out ...]`,
+    withoutTags(tailFence === "" ? tail : `${tailFence} ${tail}`)
+  ].join(" ");
+};
+
 // src/residue/left-row.ts
 var FOLDED_DETAIL_CLOSE = "</details>";
 var ROW_FOLD_OPEN = "<details><summary>Impact and suggested fix</summary>";
@@ -35051,7 +35052,9 @@ var leftRowLines = (given, links) => {
   const { fix, problem } = splitFix(row.summary);
   const lead = leadOf(problem);
   const title = rowText(lead === "" ? problem : asSentenceEnd(lead));
-  const impact = rowText(row.impact ?? "") || rowText(problem.slice(lead.length)) || NOT_GIVEN_BY_REVIEW;
+  const impact = shortened(
+    rowText(row.impact ?? "") || rowText(problem.slice(lead.length))
+  ) || NOT_GIVEN_BY_REVIEW;
   const severity = severityOf(row.severity);
   const link = lineLink(links, row);
   const labels = [

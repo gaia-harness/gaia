@@ -71,7 +71,7 @@ untouched file red, so it lints everything instead.
 
 When no such ancestor exists (the first run on a PR, or every prior run failed
 or was cancelled, leaving no green signal), on a manual run, when GitHub's API
-is unreachable, on a fork PR (its own workflow writes the record, so the
+is unreachable or the lookup takes over 60 seconds, on a fork PR (its own workflow writes the record, so the
 helper does not trust it), on a re-run of the only commit that passed, or when the PR changes `tests.yml` or the helper
 (a base they choose could hide the change under test), the run takes the
 branch the PR merges into and the diff covers the full PR scope. That branch is `GITHUB_BASE_REF`, read under
@@ -94,7 +94,7 @@ match its paths filter. A pull request that changes a script that chooses the co
 runs every bats leg whole, and its CLI suite compares the whole pull request; one
 that changes `audit-ci-tests.yml` or `cli-tests.yml` does so for that workflow only. The sandbox, concurrency, commitlint and protected-test
 legs always read the whole pull request, and the fitness lint keeps its own base
-for the line limits and the suppressions. Each job logs the commit it compared with and why.
+for the line limits and the suppressions. Each job that can narrow logs what it compared with and why.
 <!-- gaia:maintainer-only:end -->
 
 ## Why "last green", not "last run"

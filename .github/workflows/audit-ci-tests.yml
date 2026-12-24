@@ -100,7 +100,10 @@ jobs:
           PULL_REQUEST: ${{ github.event.pull_request.number }}
           HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
         run: |
-          tested="$(timeout 60 bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --head-commit "$HEAD_COMMIT" --print tested 'Audit CI Tests')" || tested=""
+          tested="$(timeout 60 bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --head-commit "$HEAD_COMMIT" --print tested 'Audit CI Tests')" || {
+            echo "the lookup of the last green run was stopped with exit status $? (124 means cut off after 60 seconds)"
+            tested=""
+          }
           echo "tested=${tested}" >> "$GITHUB_OUTPUT"
 
   # The fan-out matrix: one leg per bats shard, plus the sandbox conformance
@@ -180,7 +183,7 @@ jobs:
         run: |
           case "$SHARD" in
             sandbox | concurrency | commitlint | protected-tests)
-              echo "comparing the whole pull request: this leg never narrows to the change since an earlier run"
+              echo "this leg never narrows to the change since an earlier run"
               ;;
             *) bash .gaia/tests/ci-change-base.sh "$GITHUB_OUTPUT" ;;
           esac
@@ -623,7 +626,7 @@ jobs:
             FULL_RUN=true
             echo "planning the whole shard: the code filter matched and listed no file"
           elif [ "$FULL_RUN" = true ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            echo "planning the whole shard: the code filter matched, with no usable earlier green run to compare with"
+            echo "planning the whole shard: the code filter matched, with no commit of an earlier green run to compare with"
           elif [ "$FULL_RUN" = true ]; then
             echo "planning the whole shard: a $GITHUB_EVENT_NAME run does not select from a change"
           elif [ -n "$CODE_FILES" ]; then

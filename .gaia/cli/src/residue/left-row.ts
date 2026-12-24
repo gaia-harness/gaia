@@ -12,6 +12,7 @@ import {
   firstSentence,
 } from '../audit/comment-format.js';
 import {PR_BODY_FILE} from '../audit/state.js';
+import {shortened} from './shortened.js';
 
 /** Closes every fold a row opens. */
 export const FOLDED_DETAIL_CLOSE = '</details>';
@@ -237,8 +238,9 @@ const hasLine = (row: LeftRow): boolean =>
  * A row: the dot and severity word, the finding's first sentence linked to its
  * line, then the number, label, reason tag, note and question when given, and
  * the key. Below it the impact, the suggested fix and the location: in plain
- * view for a Critical or Major, folded for a Minor. With no impact given, the
- * summary between its first sentence and its fix stands in.
+ * view for a Critical or Major, folded for a Minor. A long impact is shortened.
+ * With no impact given, the summary between its first sentence and its fix
+ * stands in.
  */
 export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
   // An accept recorded with no line adds a 0 beside another accept's real one.
@@ -247,9 +249,9 @@ export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
   const lead = leadOf(problem);
   const title = rowText(lead === '' ? problem : asSentenceEnd(lead));
   const impact =
-    rowText(row.impact ?? '') ||
-    rowText(problem.slice(lead.length)) ||
-    NOT_GIVEN_BY_REVIEW;
+    shortened(
+      rowText(row.impact ?? '') || rowText(problem.slice(lead.length))
+    ) || NOT_GIVEN_BY_REVIEW;
   const severity = severityOf(row.severity);
   const link = lineLink(links, row);
   const labels = [

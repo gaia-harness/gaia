@@ -13,7 +13,7 @@ import {
   stopCancelledLegs,
   wasRed,
 } from './ci-checks.js';
-import {gatheredBy, logCharacters, tailPerJob} from './ci-log-tail.js';
+import {gatheredBy, tailPerJob} from './ci-log-tail.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {runBounded} from './gate.js';
 import {AuditStop, unfinishedPark} from './model.js';
@@ -106,11 +106,9 @@ const failureLogTail = (
   context: FlowContext,
   row: CheckRow | undefined,
   {
-    maxCharacters,
     required,
     runs,
   }: {
-    maxCharacters: number;
     required: readonly string[];
     runs: Map<string, {jobTimes: string; log: string}>;
   }
@@ -140,7 +138,6 @@ const failureLogTail = (
 
   const tail = tailPerJob(run.log.trimEnd().split('\n'), {
     isGathered: gatheredBy(run.jobTimes, row?.name, required),
-    maxCharacters,
     ownJob: row?.name,
   }).join('\n');
 
@@ -274,9 +271,6 @@ const classifyFailures = async (context: FlowContext): Promise<CiResult> => {
           row.name === name && (row.state === 'fail' || row.state === 'stopped')
       ),
       {
-        maxCharacters: Math.floor(
-          logCharacters(context.state.findings) / blamed.length
-        ),
         required,
         runs,
       }
