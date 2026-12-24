@@ -1,6 +1,6 @@
 import {expect, onTestFinished, test, vi} from 'vitest';
 import {spawnSync} from 'node:child_process';
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {registerTemporaryDirectories} from '../../fitness/check-support.js';
 import {isBundleRebuilt} from '../bundle-check.js';
@@ -36,6 +36,10 @@ const isolateGit = (): void => {
   });
 };
 
+const BUNDLE_COMMAND = ['gaia', 'gaia-maintainer']
+  .map((bundle) => `cp source "\${GAIA_BUNDLE_DIRECTORY:-.}/${bundle}"`)
+  .join(' && ');
+
 /** A workspace, not yet installed, holding two bundles and their source. */
 const bundleWorkspace = () => {
   isolateGit();
@@ -44,14 +48,17 @@ const bundleWorkspace = () => {
   const cli = path.join(root, '.gaia/cli');
   const manifest = path.join(cli, 'package.json');
 
-  const writeManifest = (dependencies: Record<string, string>): void => {
+  const writeManifest = (
+    dependencies: Record<string, string>,
+    bundle = BUNDLE_COMMAND
+  ): void => {
     writeFileSync(
       manifest,
       JSON.stringify({
         dependencies,
         name: 'cli',
         private: true,
-        scripts: {bundle: 'cp source gaia && cp source gaia-maintainer'},
+        scripts: {bundle},
         version: '1.0.0',
       })
     );
@@ -78,6 +85,7 @@ const bundleWorkspace = () => {
   writeManifest({});
 
   return {
+    cli,
     lockfile: path.join(root, 'pnpm-lock.yaml'),
     root,
     run,
@@ -156,5 +164,55 @@ test(
     expect(readFileSync(path.join(root, 'events.jsonl'), 'utf8')).toContain(
       'ERR_PNPM_VERIFY_DEPS_BEFORE_RUN'
     );
+  }
+);
+
+test.each<[string, string, string, string]>([
+  ['passes on bundles rebuilt from their source', BUNDLE_COMMAND, 'built', ''],
+  [
+    'fails on a stale bundle',
+    BUNDLE_COMMAND,
+    'changed',
+    '.gaia/cli/gaia is stale against src',
+  ],
+  [
+    'fails when the build stops part way',
+    'cp source "$GAIA_BUNDLE_DIRECTORY/gaia" && false',
+    'changed',
+    'ELIFECYCLE',
+  ],
+  [
+    'fails on a bundle command that ignores the output folder',
+    'cp source gaia && cp source gaia-maintainer',
+    'built',
+    'wrote no gaia to GAIA_BUNDLE_DIRECTORY',
+  ],
+])(
+  'the bundle check %s, building under TMPDIR and leaving the checkout alone',
+  {timeout: 60_000},
+  (_kind, bundle, source, failure) => {
+    const {cli, run, writeManifest} = bundleWorkspace();
+    const temporary = temporaryDirectory();
+
+    writeManifest({}, `echo "in $GAIA_BUNDLE_DIRECTORY" && ${bundle}`);
+    expect(run('pnpm', ['install', '--offline']).status).toBe(0);
+    writeFileSync(path.join(cli, 'source'), `${source}\n`);
+    vi.stubEnv('TMPDIR', temporary);
+
+    const before = readdirSync(cli);
+    const {status, stderr, stdout} = run('bash', [SCRIPT]);
+
+    expect(status).toBe(failure === '' ? 0 : 1);
+    expect(`${stdout}${stderr}`).toContain(failure);
+    expect(stdout).toContain(`in ${temporary}/verify-cli-bundle.`);
+    // Node keeps its compile cache there too.
+    expect(
+      readdirSync(temporary).filter((name) => name.startsWith('verify-'))
+    ).toEqual([]);
+    expect(readdirSync(cli)).toEqual(before);
+
+    for (const file of ['gaia', 'gaia-maintainer']) {
+      expect(readFileSync(path.join(cli, file), 'utf8')).toBe('built\n');
+    }
   }
 );

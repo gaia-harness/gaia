@@ -9,7 +9,8 @@
  * security finding, each leaves the
  * security-seen marker and is not marked reviewed, as the driver does; with
  * none, every run is recorded as if no security finding was raised, which is
- * how the committed tapes are built.
+ * how the committed tapes are built. An escalated run that stopped before its
+ * specialist review finished is not marked reviewed either way.
  */
 import {z} from 'zod';
 import {
@@ -46,10 +47,22 @@ import {
   REPLAY_DRIVER,
   REPLAY_ROOTS,
   TAPE_SUFFIX,
+  UNFINISHED_ESCALATION,
 } from './tape.js';
 import type {RunTape, Tape} from './tape.js';
 
 const INSTALL_TIMEOUT_SECONDS = 300;
+
+// The driver leaves such a run's reviewed head unset, so the next run cannot
+// start from it.
+const isUnfinishedEscalation = ({
+  escalatedHead,
+  request,
+  route,
+}: MeasuredRun): boolean =>
+  request === 'default' &&
+  route === 'specialist' &&
+  escalatedHead === undefined;
 
 // Every earlier run is written as a full one, so a run with no pull request
 // review of its own leaves no `pr_reviewed_head`. The driver carries an earlier
@@ -71,10 +84,15 @@ const synthesizedRecord = (
     {}
   : {pr_reviewed_head: run.prReviewHead}),
   reason: run.verdict,
-  reviewed: !hasSecurity,
-  reviewed_head: scopeRuleSeeds[rule](run),
+  // A security finding in an unfinished escalation still shows, by its marker.
+  ...(isUnfinishedEscalation(run) ?
+    {reviewed: false, route_reason: UNFINISHED_ESCALATION}
+  : {
+      reviewed: !hasSecurity,
+      reviewed_head: scopeRuleSeeds[rule](run),
+      route_reason: 'replayed',
+    }),
   route: run.route,
-  route_reason: 'replayed',
   schema: 1,
   tier: 'full',
   verdict: run.verdict,

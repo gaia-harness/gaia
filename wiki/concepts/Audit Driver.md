@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-12-07
-updated: 2026-12-24
+updated: 2026-12-25
 tags: [concept, audit, review]
 ---
 
@@ -20,6 +20,8 @@ A later run on the same pull request reviews only what changed since an earlier 
 
 <!-- gaia:maintainer-only:start -->
 The exception also covers the committed CLI bundles, when the merge base's `.gaia/scripts/verify-cli-bundle-fresh.sh` passes on the audited head. A failed or timed-out check means the full audit; the run parks only when git cannot put the committed bundles back. The kinds are `narrowableKinds` in `.gaia/cli/src/audit/tier-paths.ts`; a new kind is scored on the [[Audit Reliability Floor]] first.
+
+Inside a `--specialist` or `--loop` run, the review of a fix reads the whole branch when the fix changed a protected or enforcement path. A rebuilt CLI bundle alone does not cause that when the same check passes: the review then reads the fix, and in full every file any fix of the run edited. Protected instruction prose gets no such exception there.
 <!-- gaia:maintainer-only:end -->
 
 ## What the run trusts

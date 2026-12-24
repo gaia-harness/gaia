@@ -6,14 +6,27 @@ import type {Finding, FlowContext} from './state.js';
 import {isFixerNote, logEvent} from './state.js';
 import {git} from './step-helpers.js';
 
+export type ReviewScope = FullFilesScope | WrittenScope;
+
 /** A scoped review's two inputs, written into the audit folder. */
-export type ReviewScope = {
+export type WrittenScope = {
   contextFile: string;
+  /** Files the review also reads from first line to last. */
+  fullFiles?: readonly string[];
   /** No file holds the enclosing functions, so the reviewer reads them. */
   isContextMissing?: boolean;
   /** The review reads its whole range: only the re-check applies. */
   isWholeRange?: boolean;
   priorFindingsFile: string;
+};
+
+/** A review of its whole range, handed no findings, with files to read in full. */
+type FullFilesScope = {
+  contextFile?: undefined;
+  fullFiles: readonly string[];
+  isContextMissing?: undefined;
+  isWholeRange?: undefined;
+  priorFindingsFile?: undefined;
 };
 
 // git's built-in function-context drivers, so `diff -W` widens a hunk to its
@@ -137,7 +150,7 @@ const writeScopeFiles = (
     label: string;
     priorFindings: readonly PriorFinding[];
   }
-): ReviewScope => {
+): WrittenScope => {
   const contextFile = path.join(context.auditFolder, `${label}-context.diff`);
   const priorFindingsFile = path.join(
     context.auditFolder,
@@ -192,7 +205,7 @@ export const writeReviewScope = (
     priorFindings: readonly PriorFinding[];
     to: string;
   }
-): ReviewScope | undefined => {
+): undefined | WrittenScope => {
   const attributesFile = path.join(context.auditFolder, 'scope-attributes');
 
   context.effects.writeFile(attributesFile, SCOPE_ATTRIBUTES);
@@ -250,7 +263,7 @@ export const writeWholeRangeScope = (
     label,
     priorFindings,
   }: {label: string; priorFindings: readonly PriorFinding[]}
-): ReviewScope => ({
+): WrittenScope => ({
   ...writeScopeFiles(context, {
     content:
       '# The changes could not be narrowed, so this file limits nothing: review every change in the range this review names.\n',

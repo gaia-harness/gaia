@@ -32802,7 +32802,6 @@ var fullAuditNeeds = (context, files) => {
     return status === "unknown" ? [{ reason: `whether ${file2} is protected could not be read` }] : [];
   });
 };
-var fullAuditReasons = (context, files) => fullAuditNeeds(context, files).map(({ reason }) => reason);
 var instructionWikiMentions = (context, instructionGlobs) => {
   const result = git(
     context,
@@ -32853,16 +32852,42 @@ var unprovableModePaths = (context, range) => {
   return unprovable;
 };
 var INSTRUCTION_PROSE = /^(?:.+\/)?\.claude\/(?:commands|rules|skills)\/.+\.md$|^(?!(?:.+\/)?\.(?:claude|gaia)\/)(?:.+\/)?CLAUDE\.md$/;
-var narrowableKinds = [
-  {
-    check: {
-      failure: "its rebuild check did not pass",
-      isPassing: isBundleRebuilt
-    },
-    isKind: (file2) => CLI_BUNDLES.includes(file2)
+var bundleKind = {
+  check: {
+    failure: "its rebuild check did not pass",
+    isPassing: isBundleRebuilt
   },
+  isKind: (file2) => CLI_BUNDLES.includes(file2)
+};
+var narrowableKinds = [
+  bundleKind,
   { isKind: (file2) => INSTRUCTION_PROSE.test(file2) }
 ];
+var whyNotNarrowable = (context, {
+  kinds,
+  needs,
+  range
+}) => {
+  const blocking = needs.find(
+    ({ protectedFile }) => protectedFile === void 0 || !kinds.some(({ isKind }) => isKind(protectedFile))
+  );
+  if (blocking !== void 0) return blocking.reason;
+  const unprovable = unprovableModePaths(context, range);
+  if (unprovable === void 0) return "the file modes could not be read";
+  const relinked = needs.find(
+    ({ protectedFile = "" }) => unprovable.has(protectedFile)
+  );
+  if (relinked !== void 0) {
+    return `${relinked.reason}, and changes its file mode, or is a link or submodule`;
+  }
+  for (const { check: check3, isKind } of kinds) {
+    const need = needs.find(({ protectedFile = "" }) => isKind(protectedFile));
+    if (need !== void 0 && check3?.isPassing(context) === false) {
+      return `${need.reason}, and ${check3.failure}`;
+    }
+  }
+  return void 0;
+};
 var whyRerunNeedsFullAudit = (context, {
   ancestor,
   hasFullReview,
@@ -32871,26 +32896,13 @@ var whyRerunNeedsFullAudit = (context, {
   const [first] = needs;
   if (first === void 0) return void 0;
   if (!hasFullReview()) return first.reason;
-  const blocking = needs.find(
-    ({ protectedFile }) => protectedFile === void 0 || !narrowableKinds.some(({ isKind }) => isKind(protectedFile))
-  );
-  if (blocking !== void 0) return blocking.reason;
-  const unprovable = unprovableModePaths(context, `${ancestor}..HEAD`);
-  if (unprovable === void 0) return "the file modes could not be read";
-  const relinked = needs.find(
-    ({ protectedFile = "" }) => unprovable.has(protectedFile)
-  );
-  if (relinked !== void 0) {
-    return `${relinked.reason}, and changes its file mode, or is a link or submodule`;
-  }
-  for (const { check: check3, isKind } of narrowableKinds) {
-    const need = needs.find(({ protectedFile = "" }) => isKind(protectedFile));
-    if (need !== void 0 && check3?.isPassing(context) === false) {
-      return `${need.reason}, and ${check3.failure}`;
-    }
-  }
-  return void 0;
+  return whyNotNarrowable(context, {
+    kinds: narrowableKinds,
+    needs,
+    range: `${ancestor}..HEAD`
+  });
 };
+var whyFixNeedsFullReview = (context, { needs, range }) => whyNotNarrowable(context, { kinds: [bundleKind], needs, range });
 
 // src/audit/tier-prose.ts
 import path38 from "node:path";
@@ -33531,15 +33543,31 @@ var widenedPlan = (reason) => full(reason);
 
 // src/audit/scope-prompt.ts
 var RECHECK_MARKER = "<!-- re-check -->";
+var fullFilesPrompt = (files) => [
+  "This audit's fixes edited the files listed here. Read each one from its first line to its last in the current tree, not only its changed parts, and also report every defect in them that this pull request introduces or exposes, wherever in the file it is:",
+  ...files.map((file2) => `- ${JSON.stringify(file2)}`)
+].join("\n");
 var scopePrompt = (context, scope) => {
+  const {
+    contextFile,
+    fullFiles = [],
+    isContextMissing,
+    isWholeRange,
+    priorFindingsFile
+  } = scope;
+  const fullFilesParts = fullFiles.length === 0 ? [] : [fullFilesPrompt(fullFiles)];
+  if (contextFile === void 0) return fullFilesParts.join("");
   const prompt = readPrompt(context, DELTA_PROMPT, {
-    CONTEXT_FILE: scope.contextFile,
-    PRIOR_FINDINGS_FILE: scope.priorFindingsFile
+    CONTEXT_FILE: contextFile,
+    PRIOR_FINDINGS_FILE: priorFindingsFile
   }).trim();
-  if (scope.isWholeRange !== true) return prompt;
+  if (isWholeRange !== true) {
+    return [prompt, ...fullFilesParts].join("\n\n");
+  }
   return [
-    ...scope.isContextMissing === true ? ["Read each changed hunk with its whole enclosing function or section."] : [],
-    (prompt.split(RECHECK_MARKER)[1] ?? prompt).trim()
+    ...isContextMissing === true ? ["Read each changed hunk with its whole enclosing function or section."] : [],
+    (prompt.split(RECHECK_MARKER)[1] ?? prompt).trim(),
+    ...fullFilesParts
   ].join("\n\n");
 };
 
@@ -38837,22 +38865,42 @@ var fixRecheckFindings = (context) => {
     ).map(({ id: _id, ...prior }) => prior)
   ];
 };
-var fixReviewRange = (context, step, fix) => {
-  const range = `${fix.before}...${fix.after}`;
-  const paths = changedPaths2(context, `${fix.before}..${fix.after}`);
-  const reasons = paths === void 0 ? ["the fix paths could not be read"] : fullAuditReasons(context, paths);
-  if (paths === void 0 || reasons.length > 0) {
-    logEvent(context, { kind: "fix-review-full", reasons, step });
-    const held = hasDeltaPrompt(context) ? heldRunFindings(
-      clearOfSecurity(context.state.findings).filter(
-        (finding) => !isParked(context, finding)
-      )
-    ) : [];
-    return withPriorFindings(context, wholeBranch(context), {
-      label: step,
-      priorFindings: held
-    });
+var editedFiles = (context, head) => {
+  const edited = changedByFixes(context);
+  if (edited === void 0) return void 0;
+  const sources = [...new Set(edited)].filter(
+    (file2) => !CLI_BUNDLES.includes(file2)
+  );
+  if (sources.length === 0) return [];
+  const held = git(
+    context,
+    ...gitZArgs("ls-tree", [
+      "-r",
+      "--name-only",
+      "--full-tree",
+      head,
+      "--",
+      ...sources
+    ])
+  );
+  return held.exitCode === 0 ? splitZStream(held.stdout) : void 0;
+};
+var planFixReview = (context, fix) => {
+  const range = `${fix.before}..${fix.after}`;
+  const paths = changedPaths2(context, range);
+  if (paths === void 0)
+    return { reasons: ["the fix paths could not be read"] };
+  const needs = fullAuditNeeds(context, paths);
+  if (needs.length === 0) return { fullFiles: [], paths };
+  const why = whyFixNeedsFullReview(context, { needs, range });
+  if (why !== void 0) {
+    return { reasons: [.../* @__PURE__ */ new Set([...needs.map(({ reason }) => reason), why])] };
   }
+  const fullFiles = editedFiles(context, fix.after);
+  return fullFiles === void 0 ? { reasons: ["the files the fixes edited could not be read"] } : { fullFiles, paths };
+};
+var narrowFixRange = (context, step, { fix, paths }) => {
+  const range = `${fix.before}...${fix.after}`;
   if (!hasDeltaPrompt(context) || holdsSecurity(context.state.findings)) {
     return { range };
   }
@@ -38880,6 +38928,30 @@ var fixReviewRange = (context, step, fix) => {
       isContextMissing: true
     }
   };
+};
+var fixReviewRange = (context, step, fix) => {
+  const planned = planFixReview(context, fix);
+  if (planned.reasons !== void 0) {
+    logEvent(context, {
+      kind: "fix-review-full",
+      reasons: planned.reasons,
+      step
+    });
+    const held = hasDeltaPrompt(context) ? heldRunFindings(
+      clearOfSecurity(context.state.findings).filter(
+        (finding) => !isParked(context, finding)
+      )
+    ) : [];
+    return withPriorFindings(context, wholeBranch(context), {
+      label: step,
+      priorFindings: held
+    });
+  }
+  const { fullFiles, paths } = planned;
+  const narrowed = narrowFixRange(context, step, { fix, paths });
+  if (fullFiles.length === 0) return narrowed;
+  logEvent(context, { fullFiles, kind: "fix-review-full-files", step });
+  return { ...narrowed, scope: { ...narrowed.scope, fullFiles } };
 };
 
 // src/audit/run-repair.ts

@@ -123,12 +123,6 @@ export const fullAuditNeeds = (
   });
 };
 
-/** Why `files` need the full audit, none when they do not. */
-export const fullAuditReasons = (
-  context: FlowContext,
-  files: readonly string[]
-): string[] => fullAuditNeeds(context, files).map(({reason}) => reason);
-
 /**
  * The instruction files' lines that mention `wiki/`, at the merge base and at
  * HEAD. Matching a known page path against them, rather than parsing paths
@@ -244,30 +238,78 @@ export const unprovableModePaths = (
 const INSTRUCTION_PROSE =
   /^(?:.+\/)?\.claude\/(?:commands|rules|skills)\/.+\.md$|^(?!(?:.+\/)?\.(?:claude|gaia)\/)(?:.+\/)?CLAUDE\.md$/;
 
-/** A kind of protected file whose change a rerun may review without the rest. */
+/** A kind of protected file whose change may be reviewed without the whole branch. */
 type NarrowableKind = {
   /** Proves the change needs no review of its own; absent when it gets one. */
   check?: {failure: string; isPassing: (context: FlowContext) => boolean};
   isKind: (file: string) => boolean;
 };
 
-const narrowableKinds: readonly NarrowableKind[] = [
-  {
-    check: {
-      failure: 'its rebuild check did not pass',
-      isPassing: isBundleRebuilt,
-    },
-    isKind: (file) => CLI_BUNDLES.includes(file),
+const bundleKind: NarrowableKind = {
+  check: {
+    failure: 'its rebuild check did not pass',
+    isPassing: isBundleRebuilt,
   },
+  isKind: (file) => CLI_BUNDLES.includes(file),
+};
+
+const narrowableKinds: readonly NarrowableKind[] = [
+  bundleKind,
   {isKind: (file) => INSTRUCTION_PROSE.test(file)},
 ];
 
+// Why a change over `range` cannot be reviewed without the whole branch,
+// undefined when it can: every need must be a protected file of one of `kinds`,
+// still a plain file with its mode, that passes its kind's check. The checks
+// run last, so a rebuild is paid for only when nothing else forces the wider
+// review.
+const whyNotNarrowable = (
+  context: FlowContext,
+  {
+    kinds,
+    needs,
+    range,
+  }: {
+    kinds: readonly NarrowableKind[];
+    needs: readonly FullAuditNeed[];
+    range: string;
+  }
+): string | undefined => {
+  const blocking = needs.find(
+    ({protectedFile}) =>
+      protectedFile === undefined ||
+      !kinds.some(({isKind}) => isKind(protectedFile))
+  );
+
+  if (blocking !== undefined) return blocking.reason;
+
+  const unprovable = unprovableModePaths(context, range);
+
+  if (unprovable === undefined) return 'the file modes could not be read';
+
+  const relinked = needs.find(({protectedFile = ''}) =>
+    unprovable.has(protectedFile)
+  );
+
+  if (relinked !== undefined) {
+    return `${relinked.reason}, and changes its file mode, or is a link or submodule`;
+  }
+
+  for (const {check, isKind} of kinds) {
+    const need = needs.find(({protectedFile = ''}) => isKind(protectedFile));
+
+    if (need !== undefined && check?.isPassing(context) === false) {
+      return `${need.reason}, and ${check.failure}`;
+    }
+  }
+
+  return undefined;
+};
+
 /**
  * Why a rerun needs the full audit for `needs`, undefined when it does not: a
- * run must have reviewed the whole branch, and every need must be a protected
- * file of a narrowable kind, still a plain file with its mode, that passes its
- * kind's check. The checks run last, so a rebuild is paid for only when nothing
- * else forces the full audit.
+ * run must have reviewed the whole branch, and every need must be narrowable
+ * (`whyNotNarrowable`) by one of `narrowableKinds`.
  */
 export const whyRerunNeedsFullAudit = (
   context: FlowContext,
@@ -286,33 +328,21 @@ export const whyRerunNeedsFullAudit = (
   if (first === undefined) return undefined;
   if (!hasFullReview()) return first.reason;
 
-  const blocking = needs.find(
-    ({protectedFile}) =>
-      protectedFile === undefined ||
-      !narrowableKinds.some(({isKind}) => isKind(protectedFile))
-  );
-
-  if (blocking !== undefined) return blocking.reason;
-
-  const unprovable = unprovableModePaths(context, `${ancestor}..HEAD`);
-
-  if (unprovable === undefined) return 'the file modes could not be read';
-
-  const relinked = needs.find(({protectedFile = ''}) =>
-    unprovable.has(protectedFile)
-  );
-
-  if (relinked !== undefined) {
-    return `${relinked.reason}, and changes its file mode, or is a link or submodule`;
-  }
-
-  for (const {check, isKind} of narrowableKinds) {
-    const need = needs.find(({protectedFile = ''}) => isKind(protectedFile));
-
-    if (need !== undefined && check?.isPassing(context) === false) {
-      return `${need.reason}, and ${check.failure}`;
-    }
-  }
-
-  return undefined;
+  return whyNotNarrowable(context, {
+    kinds: narrowableKinds,
+    needs,
+    range: `${ancestor}..HEAD`,
+  });
 };
+
+/**
+ * Why the review of a fix over `range`, which ends at HEAD, must read the whole
+ * branch for `needs`, undefined when each is a CLI bundle proven to be a
+ * rebuild of its source. Protected prose is not let past here, as it is for a
+ * rerun.
+ */
+export const whyFixNeedsFullReview = (
+  context: FlowContext,
+  {needs, range}: {needs: readonly FullAuditNeed[]; range: string}
+): string | undefined =>
+  whyNotNarrowable(context, {kinds: [bundleKind], needs, range});

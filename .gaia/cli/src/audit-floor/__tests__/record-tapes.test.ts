@@ -78,6 +78,14 @@ const commit = (message: string): string => {
 
 type RunFields = Record<string, unknown>;
 
+// Each recording is killed at this. A test gets the sum for the recordings it
+// starts plus one more for its own work, so under load a recording fails by its
+// own bound, naming the cause, rather than by the test's.
+const RECORDING_TIMEOUT = 50_000;
+
+/** The time limit of a test that starts at most `count` recordings. */
+const recordings = (count: number): number => (count + 1) * RECORDING_TIMEOUT;
+
 /** A specialist run on the fixture's `n`th head, with `fields` in place of its own. */
 const runRow = (n: number, fields: RunFields = {}): RunFields => ({
   base: heads[0],
@@ -123,7 +131,7 @@ const build = (
     findingsFile,
     JSON.stringify((securityRuns ?? []).map((run) => ({run, security: true})))
   );
-  // Bounded inside the suite's timeout, so a hung recording is killed and
+  // Bounded inside each test's timeout, so a hung recording is killed and
   // fails here rather than outliving the test. A killed recording never
   // removes its temporary folders, so they go under the scratch folder this
   // suite removes.
@@ -149,7 +157,7 @@ const build = (
         TMPDIR: scratch,
       },
       stdio: 'pipe',
-      timeout: 50_000,
+      timeout: RECORDING_TIMEOUT,
     }
   );
 
@@ -253,7 +261,7 @@ afterAll(() => {
 });
 
 // Recording clones the fixture and runs every git call the tier plan makes.
-describe('recording the replay tapes', {timeout: 60_000}, () => {
+describe('recording the replay tapes', {timeout: recordings(1)}, () => {
   test('a tape built with no security history replays a delta that reviews only the changed function', () => {
     const {out, tapes} = plainTapes();
     const [tape] = tapes;
@@ -354,57 +362,71 @@ describe('recording the replay tapes', {timeout: 60_000}, () => {
     ]);
   });
 
-  test('a pull request review narrows to the changes since the last one, unless there was none or the run holds a security finding', () => {
-    const rows = [
-      row('in-changed-function', 16, {step: 'pr-review'}),
-      row('in-unchanged-function', 3, {step: 'pr-review-2'}),
-      row('handed-to-the-first-review-only', 3, {
-        handedOn: 'run-1#0',
-        step: 'pr-review',
-      }),
-      row('on-the-body', 3, {file: PR_BODY_FILE, step: 'pr-review'}),
-    ];
-    const first = runRow(1, {
-      prReviewHead: heads[1],
-      standing: [['Major', 'src/a.ts', 3]],
-    });
-    const second = runRow(2, {prReviewHead: heads[2]});
+  test(
+    'a pull request review narrows to the changes since the last one, unless there was none or the run holds a security finding',
+    {timeout: recordings(3)},
+    () => {
+      const rows = [
+        row('in-changed-function', 16, {step: 'pr-review'}),
+        row('in-unchanged-function', 3, {step: 'pr-review-2'}),
+        row('handed-to-the-first-review-only', 3, {
+          handedOn: 'run-1#0',
+          step: 'pr-review',
+        }),
+        row('on-the-body', 3, {file: PR_BODY_FILE, step: 'pr-review'}),
+      ];
+      const first = runRow(1, {
+        prReviewHead: heads[1],
+        standing: [['Major', 'src/a.ts', 3]],
+      });
+      const second = runRow(2, {prReviewHead: heads[2]});
 
-    const droppedFrom = (tapes: readonly RunTape[]): string[] => {
-      const {dropped, missing} = score(tapes, rows);
+      const droppedFrom = (tapes: readonly RunTape[]): string[] => {
+        const {dropped, missing} = score(tapes, rows);
 
-      expect(missing).toEqual([]);
+        expect(missing).toEqual([]);
 
-      return dropped;
-    };
+        return dropped;
+      };
 
-    expect(droppedFrom(build([first, second]))).toEqual([
-      'in-unchanged-function',
-      'handed-to-the-first-review-only',
-    ]);
-    expect(droppedFrom(build([runRow(1), second]))).toEqual([]);
-    expect(
-      droppedFrom(build([first, second], {securityRuns: ['run-2']}))
-    ).toEqual([]);
-  });
+      expect(droppedFrom(build([first, second]))).toEqual([
+        'in-unchanged-function',
+        'handed-to-the-first-review-only',
+      ]);
+      expect(droppedFrom(build([runRow(1), second]))).toEqual([]);
+      expect(
+        droppedFrom(build([first, second], {securityRuns: ['run-2']}))
+      ).toEqual([]);
+    }
+  );
 
-  test("an escalated run's second review is scored at the head it read, and in full over a seed no specialist read", () => {
-    const rows = [
-      row('fixed-before-the-second-review', 3, {step: 'review'}),
-      row('first-review-never-saw-it', 3),
-      row('outside-the-delta', 1, {file: 'src/other.ts', step: 'review'}),
-    ];
-    const escalated = runRow(2, {escalatedHead: heads[5], request: 'default'});
-    const seeds = ['specialist', 'default'].map((route) =>
-      build([runRow(1, {request: route, route}), escalated])
-    );
+  test(
+    "an escalated run's second review is scored at the head it read, and in full over a seed no specialist read",
+    {timeout: recordings(2)},
+    () => {
+      const rows = [
+        row('fixed-before-the-second-review', 3, {step: 'review'}),
+        row('first-review-never-saw-it', 3),
+        row('outside-the-delta', 1, {file: 'src/other.ts', step: 'review'}),
+      ];
+      const escalated = runRow(2, {
+        escalatedHead: heads[5],
+        request: 'default',
+      });
+      const seeds = ['specialist', 'default'].map((route) =>
+        build([runRow(1, {request: route, route}), escalated])
+      );
 
-    expect(seeds.map((tapes) => score(tapes, rows).missing)).toEqual([[], []]);
-    expect(seeds.map((tapes) => score(tapes, rows).dropped)).toEqual([
-      ['first-review-never-saw-it', 'outside-the-delta'],
-      ['first-review-never-saw-it'],
-    ]);
-  });
+      expect(seeds.map((tapes) => score(tapes, rows).missing)).toEqual([
+        [],
+        [],
+      ]);
+      expect(seeds.map((tapes) => score(tapes, rows).dropped)).toEqual([
+        ['first-review-never-saw-it', 'outside-the-delta'],
+        ['first-review-never-saw-it'],
+      ]);
+    }
+  );
 
   test("neither narrowed review of an escalated run shows a file today's plan leaves out, though the tape holds its lines", () => {
     const [tape] = build([
@@ -427,41 +449,78 @@ describe('recording the replay tapes', {timeout: 60_000}, () => {
     ).toEqual(['first-review', 'review']);
   });
 
-  test('a run is planned from the audit it was asked for, not the route it ended on', () => {
-    expect(tierOf('default', 'default')).toEqual(['delta']);
-    expect(tierOf('default', 'specialist')).toEqual(['full']);
-    // A loop run narrows only from a loop seed.
-    expect(tierOf('specialist', 'loop')).toEqual(['full']);
-  });
+  test(
+    'a run is planned from the audit it was asked for, not the route it ended on',
+    {timeout: recordings(3)},
+    () => {
+      expect(tierOf('default', 'default')).toEqual(['delta']);
+      expect(tierOf('default', 'specialist')).toEqual(['full']);
+      // A loop run narrows only from a loop seed.
+      expect(tierOf('specialist', 'loop')).toEqual(['full']);
+    }
+  );
 
-  test('a recording replaces the whole tape set, and one that fails leaves it alone', () => {
-    const out = makeFolder();
+  test(
+    'an escalated run that stopped before its specialist review finished is not a run to start from, and shows no security trace',
+    {timeout: recordings(2)},
+    () => {
+      const runs = [
+        runRow(1, {request: 'default', route: 'specialist'}),
+        runRow(2),
+      ];
+      const [tape] = build(runs) as [RunTape];
 
-    writeFileSync(path.join(out, '9-9.json.gz'), 'stale');
-    writeFileSync(path.join(out, 'notes.md'), 'not a tape');
+      expect(replayRun(tape, 'driver', repository)).toMatchObject({
+        missing: [],
+        plan: {tier: 'full'},
+      });
+      expect(securityTraces({...tape, recordedTier: undefined})).toEqual([]);
 
-    expect(() =>
-      build([runRow(1), runRow(2), runRow(3, {head: 'f'.repeat(40)})], {out})
-    ).toThrow(/f{40}/);
-    expect(readdirSync(out)).toEqual(['9-9.json.gz', 'notes.md']);
+      // The same run with a security finding still shows its own trace.
+      const [traced] = build(runs, {securityRuns: ['run-1']}) as [RunTape];
 
-    build([runRow(1), runRow(2)], {out});
+      expect(securityTraces(traced)).toContainEqual(
+        expect.stringContaining('security-seen')
+      );
+    }
+  );
 
-    expect(readdirSync(out)).toEqual([
-      '7-2.json.gz',
-      'machinery.json',
-      'notes.md',
-    ]);
-  });
+  test(
+    'a recording replaces the whole tape set, and one that fails leaves it alone',
+    {timeout: recordings(2)},
+    () => {
+      const out = makeFolder();
 
-  test('a standing finding on an unknown name is refused, and one on the pull request body is not', () => {
-    expect(() =>
-      build([runRow(1, {standing: [['Minor', 'PR-body', 0]]}), runRow(2)])
-    ).toThrow(/run-1 .*"PR-body"/);
-    expect(() =>
-      build([runRow(1, {standing: [['Minor', PR_BODY_FILE, 0]]}), runRow(2)])
-    ).not.toThrow();
-  });
+      writeFileSync(path.join(out, '9-9.json.gz'), 'stale');
+      writeFileSync(path.join(out, 'notes.md'), 'not a tape');
+
+      expect(() =>
+        build([runRow(1), runRow(2), runRow(3, {head: 'f'.repeat(40)})], {out})
+      ).toThrow(/f{40}/);
+      expect(readdirSync(out)).toEqual(['9-9.json.gz', 'notes.md']);
+
+      build([runRow(1), runRow(2)], {out});
+
+      expect(readdirSync(out)).toEqual([
+        '7-2.json.gz',
+        'machinery.json',
+        'notes.md',
+      ]);
+    }
+  );
+
+  test(
+    'a standing finding on an unknown name is refused, and one on the pull request body is not',
+    {timeout: recordings(2)},
+    () => {
+      expect(() =>
+        build([runRow(1, {standing: [['Minor', 'PR-body', 0]]}), runRow(2)])
+      ).toThrow(/run-1 .*"PR-body"/);
+      expect(() =>
+        build([runRow(1, {standing: [['Minor', PR_BODY_FILE, 0]]}), runRow(2)])
+      ).not.toThrow();
+    }
+  );
 
   test('a git too old for the attribute-source options is named as the cause', () => {
     const toolFolder = mkdtempSync(path.join(scratch, 'old-git-'));
