@@ -42,6 +42,7 @@
     ".claude/hooks/debt-session-reconcile.sh": "owned",
     ".claude/hooks/issue-claim-release.sh": "owned",
     ".claude/hooks/lib/audit-base-provenance.sh": "owned",
+    ".claude/hooks/lib/audit-branch-patch-records.sh": "owned",
     ".claude/hooks/lib/audit-branch-patch.sh": "owned",
     ".claude/hooks/lib/audit-bypass-stamp.sh": "owned",
     ".claude/hooks/lib/audit-light-route-lib.sh": "owned",
@@ -861,7 +862,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-24T16:03:09.858Z",
+  "generated": "2026-12-24T16:09:36.266Z",
   "regions": [],
   "version": "2.4.1"
 }

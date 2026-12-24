@@ -60,6 +60,7 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/audit-scope-wiki.sh'     # the path classifier's derived wiki set, loaded from the tree
   '.claude/hooks/lib/audit-machinery.sh'      # the machinery path list the light route and base resolution load
   '.claude/hooks/lib/audit-branch-patch.sh'   # the branch's own patch the light route reads
+  '.claude/hooks/lib/audit-branch-patch-records.sh' # that patch's per-path identity records
   '.claude/hooks/lib/audit-base-provenance.sh' # the base and provenance resolution the merge gate and label resolution load
   '.claude/hooks/lib/pr-review-verdict.sh'    # whether the PR review record is complete, for the recorder and the merge gate's bypasses
   '.claude/hooks/pr-merge-audit-check.sh'     # the merge gate, run from the acting tree
