@@ -7,16 +7,16 @@ import {z} from 'zod';
 import path from 'node:path';
 import type {Effects} from './effects.js';
 import {recordDirectory} from './record.js';
-import {isFlagged, isPrecedenceSettledConflict} from './run-security.js';
+import {isFlagged} from './run-security.js';
 import type {Finding} from './state.js';
 import {parseJson} from './step-helpers.js';
 
 /**
- * A requirement conflict the judge settled by precedence on a finding only
- * another's words mark security. It is settled as an unmarked one would be.
+ * A disputed finding only another's words mark security. It is settled as an
+ * unmarked one would be.
  */
 export const isSettledByWordsAlone = (finding: Finding): boolean =>
-  finding.isSecurityByWords === true && isPrecedenceSettledConflict(finding);
+  finding.isSecurityByWords === true && finding.outcome === 'disputed';
 
 /**
  * A diverted security finding the run did not fix. A flagged one the

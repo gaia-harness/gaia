@@ -192,6 +192,32 @@ describe('a requirement conflict the judge settled on a finding marked security'
   );
 });
 
+describe('a dispute the brief upheld on a finding marked security', () => {
+  test.each(MARKS)(
+    '%s, is left out of what is unfixed: %s',
+    (_name, isSettled, overrides) => {
+      const {files} = publishedRecord({
+        findings: [
+          flagged({outcome: 'fixed'}),
+          plain({
+            isSecurity: true,
+            outcome: 'disputed',
+            refutation: {by: 'Requirements', reason: 'Q1: allow it'},
+            severity: 'Minor',
+            ...overrides,
+          }),
+        ],
+      });
+      const comment = files.get(`${FOLDER}/pr-comment.md`) ?? '';
+
+      expect(comment).toContain('Diverted security findings: 2');
+      expect(comment.includes('1 not fixed')).toBe(!isSettled);
+      expect(comment.includes(NO_RESIDUALS)).toBe(isSettled);
+      expect(files.get(SECURITY_RECORD)?.includes(WORDS)).toBe(!isSettled);
+    }
+  );
+});
+
 describe('a requirement conflict on a finding marked security', () => {
   test.each(MARKS)('%s, is ruled on: %s', async (_name, isRuled, overrides) => {
     const run = context();

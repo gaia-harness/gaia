@@ -31372,7 +31372,7 @@ var changedPaths2 = (context, range) => {
 
 // src/audit/security-record.ts
 import path23 from "node:path";
-var isSettledByWordsAlone = (finding) => finding.isSecurityByWords === true && isPrecedenceSettledConflict(finding);
+var isSettledByWordsAlone = (finding) => finding.isSecurityByWords === true && finding.outcome === "disputed";
 var isUnfixedSecurity = (finding) => finding.isSecurity && finding.outcome !== "fixed" && !isSettledByWordsAlone(finding) && (finding.outcome !== "refuted" || isFlagged(finding));
 var isStandingSecurity = (finding) => isUnfixedSecurity(finding) && finding.outcome !== "refuted";
 var securityRecordName = (pr) => `security-${pr}.json`;

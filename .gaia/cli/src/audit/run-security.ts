@@ -194,7 +194,7 @@ export const markRunSecurity = <Marked extends Finding>(
 };
 
 /** A requirement conflict the judge settled by precedence, its outcome unchanged since. */
-export const isPrecedenceSettledConflict = (finding: Finding): boolean =>
+const isPrecedenceSettledConflict = (finding: Finding): boolean =>
   finding.isPrecedenceSettled === true && finding.outcome === 'disputed';
 
 /**
