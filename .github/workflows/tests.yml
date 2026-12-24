@@ -117,6 +117,7 @@ jobs:
           set -eu
           if [ -n "$PULL_REQUEST" ] && ! git diff --quiet "refs/remotes/origin/${GITHUB_BASE_REF}...HEAD" -- .github/audit/resolve-check-base.sh .github/workflows/tests.yml; then
             base="refs/remotes/origin/${GITHUB_BASE_REF}"
+            echo "tests: comparing the whole pull request: it changes how the commit to compare with is chosen, or that could not be read" >&2
           else
             base="$(bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --print commit 'Vitest and Playwright' || echo refs/remotes/origin/main)"
           fi

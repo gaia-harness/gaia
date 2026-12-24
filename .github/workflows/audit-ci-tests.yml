@@ -603,13 +603,18 @@ jobs:
           BASE_SELECTION_CHANGED: ${{ steps.filter.outputs.base-selection }}
         run: |
           set -euo pipefail
-          if [ "$BASE_SELECTION_CHANGED" = true ] || { [ "${CODE_CHANGED:-}" = true ] && [ -z "$CODE_FILES" ]; }; then
+          if [ "$BASE_SELECTION_CHANGED" = true ]; then
             FULL_RUN=true
+            echo "planning the whole shard: the pull request changes how the commit to compare with is chosen"
+          elif [ "${CODE_CHANGED:-}" = true ] && [ -z "$CODE_FILES" ]; then
+            FULL_RUN=true
+            echo "planning the whole shard: the code filter matched and listed no file"
           elif [ "$FULL_RUN" != true ] && [ -n "$CODE_FILES" ]; then
             code_files="$(jq -r '.[]' <<<"$CODE_FILES")"
             changed_since="$(git diff --name-only --no-renames -z "$CHANGE_BASE" "$MERGE_COMMIT" | tr '\0' '\n')"
             if [ -n "$code_files" ] && grep -qxF -f <(printf '%s\n' "$code_files") <<<"$changed_since"; then
               FULL_RUN=true
+              echo "planning the whole shard: a file the code filter matched changed since $CHANGE_BASE"
             fi
           fi
           if [ "$FULL_RUN" = true ]; then

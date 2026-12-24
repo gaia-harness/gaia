@@ -140,6 +140,7 @@ EOF
   body="$(field audit-ci-tests.yml "[s['run'] for s in jobs['shards']['steps'] if s.get('id') == 'selection'][0]")"
   repository="$BATS_TEST_TMPDIR/repository"
   git init -q "$repository"
+  git -C "$repository" config commit.gpgsign false
   mkdir -p "$repository/.gaia/tests"
   # shellcheck disable=SC2016 # the stub's own arguments
   printf 'case "$*" in *--full*) echo mode=full ;; *) echo mode=none ;; esac\n' >"$repository/.gaia/tests/bats-shards.sh"
@@ -151,8 +152,8 @@ EOF
   git -C "$repository" -c user.name=t -c user.email=t@t commit -qm head
   head="$(git -C "$repository" rev-parse HEAD)"
 
-  # FULL_RUN | base-selection | code_files | expected mode
-  while IFS='|' read -r full_run selection code_files expected; do
+  # FULL_RUN | base-selection | code_files | expected mode | logged reason
+  while IFS='|' read -r full_run selection code_files expected reason; do
     : >"$BATS_TEST_TMPDIR/output"
     run env SHARD=misc FULL_RUN="$full_run" BASE_SELECTION_CHANGED="$selection" \
       CODE_FILES="$code_files" CHANGE_BASE="$base" MERGE_COMMIT="$head" \
@@ -160,14 +161,18 @@ EOF
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     [ "$(cat "$BATS_TEST_TMPDIR/output")" = "mode=$expected" ] \
       || { echo "$full_run|$selection|$code_files gave $(cat "$BATS_TEST_TMPDIR/output")"; return 1; }
+    if [ -n "$reason" ]; then
+      grep -qF -- "planning the whole shard: $reason" <<<"$output" \
+        || { echo "$full_run|$selection|$code_files logged: $output"; return 1; }
+    fi
     checked=$((checked + 1))
   done <<'EOF'
-false|false|["changed"]|full
-false|true|[]|full
-true|false|[]|full
-false|false|["other"]|none
-false|false|[]|none
-false|false||none
+false|false|["changed"]|full|a file the code filter matched changed since
+false|true|[]|full|the pull request changes how the commit to compare with is chosen
+true|false|[]|full|
+false|false|["other"]|none|
+false|false|[]|none|
+false|false||none|
 EOF
   [ "$checked" -eq 6 ]
 
@@ -178,6 +183,7 @@ EOF
     GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" bash -c 'cd "$1" && bash -c "$2"' _ "$repository" "$body"
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
   [ "$(cat "$BATS_TEST_TMPDIR/output")" = mode=full ]
+  grep -qF -- "planning the whole shard: the code filter matched and listed no file" <<<"$output"
 }
 
 # The plan step's inputs come from the filter step by name, and a renamed output
@@ -239,6 +245,7 @@ EOF
   while IFS='|' read -r case_name path expected; do
     repository="$BATS_TEST_TMPDIR/app-$case_name"
     git init -q "$repository"
+    git -C "$repository" config commit.gpgsign false
     mkdir -p "$repository/.github/audit" "$repository/.github/workflows"
     printf 'echo green\n' >"$repository/.github/audit/resolve-check-base.sh"
     : >"$repository/.github/workflows/tests.yml"
@@ -254,6 +261,10 @@ EOF
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     [ "$(cat "$BATS_TEST_TMPDIR/output")" = "base=$expected" ] \
       || { echo "$case_name gave $(cat "$BATS_TEST_TMPDIR/output")"; return 1; }
+    if [ "$expected" != green ]; then
+      grep -qF -- 'comparing the whole pull request: it changes how' <<<"$output" \
+        || { echo "$case_name logged: $output"; return 1; }
+    fi
     checked=$((checked + 1))
   done <<'EOF'
 resolver|.github/audit/resolve-check-base.sh|refs/remotes/origin/main
