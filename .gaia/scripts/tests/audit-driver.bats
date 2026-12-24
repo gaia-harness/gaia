@@ -50,3 +50,13 @@ setup() {
   [ -z "$output" ] || { echo "guard answered: $output" >&2; return 1; }
   [ ! -s "$log" ]
 }
+
+@test "the review guard's path refusal says to Read a file the prompt names outside the review root" {
+  local log="$BATS_TEST_TMPDIR/guard.jsonl" outside="$TEMPORARY_DIRECTORY/design-choices.md" reason
+  run bash "$REPO_ROOT/.gaia/scripts/audit-code-review-guard.sh" "$log" "$TREE" \
+    < <(jq -nc --arg command "cat $outside" '{tool_name: "Bash", tool_input: {command: $command}}')
+  [ "$status" -eq 0 ]
+  jq -e '.hookSpecificOutput.permissionDecision == "deny"' <<<"$output"
+  reason="$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")"
+  [[ "$reason" == *'outside the review root that the prompt names, open it with the Read tool, in a call of its own.'* ]] || { echo "reason: $reason" >&2; return 1; }
+}

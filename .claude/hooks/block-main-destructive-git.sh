@@ -136,8 +136,8 @@ set +e
 [ -n "$_hook_root" ] && [ -f "$_repo_scope_library" ] && . "$_repo_scope_library" 2>/dev/null
 set -e
 #
-# This verdict stands down every rule below except the command-config rule and
-# the hop guard.
+# This verdict stands down every rule below except the ambiguous-redirect deny,
+# the command-config rule and the hop guard.
 # The helper answers "same repository", and every linked worktree of THIS
 # repository is the same repository. The hop guard asks a narrower question,
 # whether the target is the main checkout itself, so it makes its own test.

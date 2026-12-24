@@ -56,7 +56,7 @@ usage: bash .gaia/scripts/usage.sh <subcommand> [args]
   declare <research:slug|init:slug> [--session <sid>] [--at <iso>]
   pr [<pr>] [--branch <raw> | --key <branch-ref>] [--merged-at <iso>] [--partial] [--unconfirmed]
      [--exclude-sessions <file>] [--json | --line]
-                                                    the PR's cost box; --exclude-sessions drops
+                                                    the PR's Cost line; --exclude-sessions drops
                                                     the sessions the file lists, --json prints the view,
                                                     --line prints the figure as one sentence ("At
                                                     least" when transcripts are still unflushed; it

@@ -376,7 +376,7 @@ _usage_markers() {
 }
 
 # usage_render_pr <view-json> <hooks_ok> <unflushed> <partial 0|1> <unconfirmed 0|1> <raw branch or ""> [json 0|1]
-# The figures print as the cost box's one Total row. json prints the view
+# The figures print as the plain Cost line. json prints the view
 # itself, every figure unrounded.
 # Tab is IFS whitespace, so `read` collapses an empty field; every field the
 # view can leave empty is emitted as `-` and mapped back here.
