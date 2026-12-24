@@ -1051,6 +1051,18 @@ seed_stale_cache() {
   [ "$(cache_value 'updateHold // "none"')" = "none" ]
 }
 
+@test "a bust after an unrefreshed lockfile change on main still holds the count" {
+  write_lockfile before
+  seed_stale_cache
+  write_lockfile pulled
+  bust --mode deps
+  export OUTDATED_COUNT_STUB=5
+  cache_edit '.probe = 1'
+  run_refresher
+  assert_recomputed
+  [ "$(cache_value outdatedCount)" = "0" ]
+}
+
 @test "a hold older than the TTL no longer keeps the count" {
   write_lockfile before
   seed_stale_cache

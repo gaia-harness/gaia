@@ -178,19 +178,35 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 3
 fi
 
-# The bases are the ones the last refresh computed against, not the tree's now:
-# reading the tree would hold the count over an update the main checkout already
-# holds but no refresh has counted. A deps bust carries a GAIA hold's version
-# with its own time, so it never restarts that one. `claim` is the dropped pull
-# request, which stays open and so is listed again by a refresh; it belongs to
-# the version half, so only a bust that sets a version replaces it.
+# The bases are the main checkout's now: the lockfile or VERSION may have moved
+# since the last completed refresh, and a hold that starts stale is dropped by
+# the next one. The main checkout is the tree the cache path sits in. A file that
+# cannot be read there leaves the base that refresh recorded in the cache.
+main_root="${CACHE%/.gaia/local/cache/shared/*}"
+dependency_basis=""
+version_basis=""
+if [ "$main_root" != "$CACHE" ]; then
+  if [ -r "$main_root/pnpm-lock.yaml" ]; then
+    dependency_basis="$(cksum <"$main_root/pnpm-lock.yaml" 2>/dev/null)"
+  fi
+  if [ -r "$main_root/.gaia/VERSION" ]; then
+    version_basis="$(tr -d '[:space:]' <"$main_root/.gaia/VERSION" 2>/dev/null)"
+  fi
+fi
+
+# A deps bust carries a GAIA hold's version with its own time, so it never
+# restarts that one. `claim` is the dropped pull request, which stays open and so
+# is listed again by a refresh; it belongs to the version half, so only a bust
+# that sets a version replaces it.
 # shellcheck disable=SC2016
-hold_program='.updateHold = {at: ($now | tonumber), dependencyBasis: (.dependencyBasis // ""), versionBasis: (.fitnessBasisVersion // ""),
+hold_program='.updateHold = {at: ($now | tonumber),
+  dependencyBasis: (if $dependencyBasis != "" then $dependencyBasis else (.dependencyBasis // "") end),
+  versionBasis: (if $versionBasis != "" then $versionBasis else (.fitnessBasisVersion // "") end),
   version: (if $version != "" then $version else (.updateHold.version? // "") end),
   versionAt: (if $version != "" then ($now | tonumber) else (.updateHold.versionAt? // 0) end),
   claim: (if $version == "" then (.updateHold.claim? // null) elif $drop != "" then ($drop | tonumber) else null end)}'
 
-# The jq programs name jq variables ($now, $version, $drop), not shell ones.
+# The jq programs name jq variables ($now, $version and the rest), not shell ones.
 # shellcheck disable=SC2016
 case "$MODE" in
   deps)
@@ -218,7 +234,9 @@ if ! temporary_file="$(mktemp "$cache_directory/.update-check-bust.XXXXXX" 2>/de
   exit 3
 fi
 
-if ! jq --arg now "$now" --arg version "$VERSION" --arg drop "$DROP_CLAIM" "$jq_program" "$CACHE" >"$temporary_file" 2>/dev/null; then
+if ! jq --arg now "$now" --arg version "$VERSION" --arg drop "$DROP_CLAIM" \
+  --arg dependencyBasis "$dependency_basis" --arg versionBasis "$version_basis" \
+  "$jq_program" "$CACHE" >"$temporary_file" 2>/dev/null; then
   rm -f "$temporary_file"
   printf 'BUST_FAILED cache is not a JSON object jq can read\n'
   exit 3

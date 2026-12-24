@@ -407,7 +407,7 @@ case "$outdated_count" in
 esac
 
 # ---------- updateHold ----------
-# An empty base, copied by the bust or read now, is unknown, not changed.
+# An empty base, recorded by the bust or read now, is unknown, not changed.
 update_hold="null"
 held_version=""
 held_claim=""
