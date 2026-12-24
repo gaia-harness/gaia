@@ -402,11 +402,7 @@ check_no_pr_edge() {
 # one naming another repository records nothing, ahead of the subcommand too.
 @test "a repo flag naming origin records the pr:<N> edge in every spelling, and one naming another repository does not" {
   local create_command number=200
-  build_repo
-  cd "$REPO"
-  unset GAIA_USAGE_HOOKS_DISABLE
-  git remote add origin https://github.com/gaia-react/gaia.git
-  git checkout -b feat/home-flag --quiet
+  start_edge_case feat/home-flag
 
   while IFS= read -r create_command; do
     rm -f "$(edge_file)"
@@ -537,6 +533,14 @@ CASES
   run_hook 'gh pr list && (gh pr create --fill | cat)' "$pull/9"
   check_edge grouped-pipe pr:9
 
+  # The shell runs a substitution in an unquoted heredoc body, so its link counts.
+  for create_command in $'gh pr create --fill --web; echo "$(cat <<EOF\nPrev $(gh pr view 5 --json url -q .url)\nEOF\n)"' \
+    $'echo "$(cat <<EOF\nPrev $(gh pr view 5 --json url -q .url)\nEOF\n)"; url=$(gh pr create --fill)'; do
+    rm -f "$(edge_file)"
+    run_hook "$create_command" "Prev $pull/5"
+    check_no_pr_edge "$create_command"
+  done
+
   # Body text is data, however its quotes and pipes read.
   rm -f "$(edge_file)"
   run_hook $'gh pr create --body "$(cat <<\'EOF\'\nThe guard skipped "gh pr list | head" after accents.\nEOF\n)"' "$pull/9"
@@ -622,14 +626,11 @@ CASES
 # command can arm it; an earlier command's repo flag says nothing about the create.
 @test "a create quoted in another gh command records nothing, and another command's repo flag does not block a create" {
   local quoted_command
-  build_repo
-  cd "$REPO"
-  unset GAIA_USAGE_HOOKS_DISABLE
-  git remote add origin https://github.com/gaia-react/gaia.git
-  git checkout -b feat/quoted-gh --quiet
+  start_edge_case feat/quoted-gh
 
   for quoted_command in $'gh pr edit 12 --body "steps:\ngh pr create --draft"' \
-    'gh pr comment 12 --body "rebase && gh pr create --draft"'; do
+    'gh pr comment 12 --body "rebase && gh pr create --draft"' \
+    $'gh pr edit 12 --body "$(cat <<\'EOF\'\nsteps:\ngh pr create --draft\nEOF\n)"'; do
     run_hook "$quoted_command" "https://github.com/gaia-react/gaia/pull/12"
     check_status_zero "$quoted_command"
     check_no_pr_edge "$quoted_command"
@@ -652,11 +653,7 @@ CASES
 # only when no top-level gh command could have printed the URL.
 @test "a create the top-level read does not see records alone, not beside a gh command that can print a pull request URL, and not when its prefix flag names another repository" {
   local create_command
-  build_repo
-  cd "$REPO"
-  unset GAIA_USAGE_HOOKS_DISABLE
-  git remote add origin https://github.com/gaia-react/gaia.git
-  git checkout -b feat/substitution --quiet
+  start_edge_case feat/substitution
 
   run_hook 'PR_URL=$(gh pr create --draft --title t) && echo "$PR_URL"' \
     "https://github.com/gaia-react/gaia/pull/14"
@@ -679,11 +676,7 @@ CASES
 # The pull request URL may be another command's, so no edge is written, but the
 # session still opened a pull request from this branch and keeps the proof.
 @test "a create in a substitution beside another gh command keeps the ownership breadcrumb" {
-  build_repo
-  cd "$REPO"
-  unset GAIA_USAGE_HOOKS_DISABLE
-  git remote add origin https://github.com/gaia-react/gaia.git
-  git checkout -b feat/owned --quiet
+  start_edge_case feat/owned
 
   run_hook 'PR_URL=$(gh pr create --draft --fill) && gh pr view "$PR_URL"' \
     "url: https://github.com/gaia-react/gaia/pull/14"
@@ -694,11 +687,7 @@ CASES
 
 @test "a repo flag stops the edge only in the create's own statement" {
   local create_command
-  build_repo
-  cd "$REPO"
-  unset GAIA_USAGE_HOOKS_DISABLE
-  git remote add origin https://github.com/gaia-react/gaia.git
-  git checkout -b feat/later-flag --quiet
+  start_edge_case feat/later-flag
 
   for create_command in 'gh pr create --draft --fill && ls -laR dist' \
     'gh pr create --draft --fill; grep -R TODO app' \
@@ -736,11 +725,7 @@ CASES
 # create must not be the statement whose repo flag is read.
 @test "a create mentioned in data ahead of the real one does not hide its repo flag" {
   local create_command
-  build_repo
-  cd "$REPO"
-  unset GAIA_USAGE_HOOKS_DISABLE
-  git remote add origin https://github.com/gaia-react/gaia.git
-  git checkout -b feat/mentioned --quiet
+  start_edge_case feat/mentioned
 
   for create_command in \
     $'cat > body.md <<\'EOF\'\nThen gh pr create\nEOF\ngh pr create --repo upstream/repo --draft --body-file body.md' \
@@ -755,11 +740,7 @@ CASES
 # whose quotes and separators must not decide where the statement ends.
 @test "a later command's repo flag after a heredoc body does not stop the edge" {
   local create_command
-  build_repo
-  cd "$REPO"
-  unset GAIA_USAGE_HOOKS_DISABLE
-  git remote add origin https://github.com/gaia-react/gaia.git
-  git checkout -b feat/heredoc-later-flag --quiet
+  start_edge_case feat/heredoc-later-flag
 
   create_command=$'gh pr create --draft --title t --body "$(cat <<\'EOF\'\nsay "hi; then gh pr create -R x/y\nEOF\n)" && cp -R dist out'
   run_hook "$create_command" "https://github.com/gaia-react/gaia/pull/16"
@@ -771,11 +752,7 @@ CASES
 # to a later heredoc's terminator and erase the commands between.
 @test "a tab-indented <<- heredoc does not hide a later create's repo flag" {
   local create_command
-  build_repo
-  cd "$REPO"
-  unset GAIA_USAGE_HOOKS_DISABLE
-  git remote add origin https://github.com/gaia-react/gaia.git
-  git checkout -b feat/dash-heredoc --quiet
+  start_edge_case feat/dash-heredoc
 
   create_command=$'gh pr edit 1 --body "$(cat <<-EOF\n\tx\n\tEOF\n)" && gh pr create --repo upstream/repo --body "$(cat <<EOF\ny\nEOF\n)"'
   run_hook "$create_command" "https://github.com/upstream/repo/pull/812"

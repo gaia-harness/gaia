@@ -105,14 +105,17 @@ _gh_repository_library="${_hook_library_directory:+$_hook_library_directory/../.
 
 stdout_text=$(jq -r '.tool_response.stdout // ""' <<<"$payload")
 [ -n "$(gaia_gh_artifact_parse_url "$stdout_text")" ] || exit 0
-statements_text="${GAIA_VERB_ARM_VIEW:-$command}"
+command_view="${GAIA_VERB_ARM_VIEW:-$command}"
+statements_text="$command_view"
 # verb-arming.sh loads the scanner only when its own decision needed it.
 if ! type gaia_walk_next >/dev/null 2>&1; then
   # shellcheck source=/dev/null
   "${BASH:-bash}" -n "$_hook_library_directory/repo-scope.sh" 2>/dev/null && . "$_hook_library_directory/repo-scope.sh" 2>/dev/null || true
 fi
-# A `$(cat <<WORD` body is data, and a quote inside it would end the quoted span
-# around it, so its text would read as commands, pipes and redirections.
+# A quote inside a `$(cat <<WORD` body would end the quoted span around it, so
+# its text would read as commands, pipes and redirections. Only the statement
+# read below drops the body: the counts of other gh commands keep it, since it
+# can mention the create or, unquoted, run a gh command of its own.
 if type _gaia_gh_collapse_heredocs >/dev/null 2>&1; then
   _gaia_gh_collapse_heredocs "$statements_text"
   # shellcheck disable=SC2154  # set by the call above
@@ -131,8 +134,8 @@ fi
 # wrong one.
 _gh_command_word='(^|[^[:alnum:]_-])gh[[:space:]]+(-|(pr|issue|api|search|status|project|release|repo|run)([[:space:]]|$))'
 _gh_alone=1
-if [[ $statements_text =~ $_gh_command_word ]] &&
-  [[ ${statements_text#*"${BASH_REMATCH[0]}"} =~ $_gh_command_word ]]; then
+if [[ $command_view =~ $_gh_command_word ]] &&
+  [[ ${command_view#*"${BASH_REMATCH[0]}"} =~ $_gh_command_word ]]; then
   _gh_alone=0
 fi
 _gh_url_unsure=0
@@ -281,10 +284,12 @@ fi
 
 # With the create unseen, a lone URL may come from another substitution. Only a
 # second command of a kind that answers with pull request links casts that
-# doubt, so `$(gh release view)` beside the create does not.
+# doubt, so `$(gh release view)` beside the create does not. Known limit: a
+# mention in a title, or a later `gh pr view "$url"`, casts it too and loses the
+# edge.
 _gh_link_command='(^|[^[:alnum:]_-])gh[[:space:]]+((-R|--repo)[=[:space:]]*[^[:space:]]+[[:space:]]+)?(pr|issue|api|search|status)([[:space:]]|$)'
-if [ "$_gh_create_seen" = 0 ] && [[ $statements_text =~ $_gh_link_command ]] &&
-  [[ ${statements_text#*"${BASH_REMATCH[0]}"} =~ $_gh_link_command ]]; then
+if [ "$_gh_create_seen" = 0 ] && [[ $command_view =~ $_gh_link_command ]] &&
+  [[ ${command_view#*"${BASH_REMATCH[0]}"} =~ $_gh_link_command ]]; then
   _gh_url_unsure=1
 fi
 
