@@ -140,14 +140,27 @@ describe('a Minor a park deferred and withheld', () => {
     ['the specialist route', runStagesAfterAcceptedPark],
     ['the full loop', runLoopStagesAfterAcceptedPark],
   ])('over a cut-short park, in %s', (_route, runStages) => {
-    test('is no longer counted once the rerun’s PR review ran', async () => {
+    test('is no longer counted once the rerun’s PR review raised it again', async () => {
       const {context: rerunContext} = await rerun([], {
+        prReview: [flagged({id: 'pr-review#1', outcome: 'recorded'})],
         runStages,
+        securityRecord: [flagged()],
         withheldDeferred: 1,
       });
 
       expect(rerunContext.state.hasPrReviewRun).toBe(true);
       expect(rerunContext.state.withheldDeferred).toBeUndefined();
+    });
+
+    test('is still counted when that PR review does not raise it again', async () => {
+      const {context: rerunContext} = await rerun([], {
+        runStages,
+        securityRecord: [flagged()],
+        withheldDeferred: 1,
+      });
+
+      expect(rerunContext.state.hasPrReviewRun).toBe(true);
+      expect(rerunContext.state.withheldDeferred).toBe(1);
     });
 
     test('is still counted when that PR review did not run', async () => {

@@ -314,14 +314,16 @@ _gaia_ro_grep_operands() {
   local token name flag_value rest flag_character j
   # A quoted pattern holding a blank is split over several tokens, and each
   # continuation is pattern text, never a path. Set while such a quote is open.
-  local pattern_quoted=0 continues_pattern=0
+  local pattern_quoted=0
 
   _gaia_ro_redirect_pending=''
   _gaia_ro_open_quote=''
   while [ "$i" -lt "$token_count" ]; do
     token="${tokens[$i]}"
     i=$((i + 1))
-    continues_pattern=$pattern_quoted
+    # Whatever a continuation reads as (a redirect, a flag's glob, a file) is
+    # judged as written.
+    _gaia_ro_is_text=$pattern_quoted
     _gaia_ro_track_quotes "$token"
     [ -n "$_gaia_ro_open_quote" ] || pattern_quoted=0
 
@@ -390,10 +392,9 @@ _gaia_ro_grep_operands() {
       [ -z "$_gaia_ro_open_quote" ] || pattern_quoted=1
       continue
     fi
-    _gaia_ro_is_text=$continues_pattern
     _gaia_ro_emit_path "$token"
-    _gaia_ro_is_text=0
   done
+  _gaia_ro_is_text=0
   return 0
 }
 

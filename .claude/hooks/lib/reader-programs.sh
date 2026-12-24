@@ -218,6 +218,13 @@ _gaia_ro_redirect_operand() {
     _gaia_ro_track_quotes "$before"
     open_before=$_gaia_ro_open_quote
     [ -z "$ends_open" ] || open_before=''
+    # A `<` inside a quote of a segment that starts and ends outside quotes is
+    # text (a JSX tag in a pattern or a message), unless a reader is named ahead
+    # of it inside that quote, as in `bash -c 'cat < file'`.
+    if [ -n "$open_before" ] && [ -z "$_gaia_ro_command_quote" ] \
+      && [[ ! "${before#*"$open_before"}" =~ $_gaia_ro_reader_pattern ]]; then
+      _gaia_ro_is_text=1
+    fi
     _gaia_ro_open_quote=$open_before
     _gaia_ro_track_quotes "$candidate"
     _gaia_ro_emit_path "$candidate"

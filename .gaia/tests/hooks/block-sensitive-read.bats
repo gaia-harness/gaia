@@ -270,6 +270,14 @@ run_settings_row() {
     'grep -e "GitHub Secrets page" docs/' \
     'rg --regexp="GitHub Secrets page" docs/' \
     'grep -rne"GitHub Secrets page" docs/' \
+    'grep -rn "use -g Secrets here" docs' \
+    'grep -rn "pass --include Secrets now" docs' \
+    'grep -rn "a > Secrets now" docs' \
+    'grep -rn "<Secrets />" app' \
+    "grep -rn '<Secrets />' app" \
+    'git commit -m "feat: render <Secrets /> panel"' \
+    'grep -rn "the <.ENV> placeholder" docs/' \
+    "git commit -m 'docs: name the <SERVER.KEY> placeholder'" \
     'grep "set .ENV here" notes.txt' \
     'rg "set .ENV here" notes.txt' \
     'grep -e "open SERVER.KEY now" notes.txt' \
@@ -279,7 +287,8 @@ run_settings_row() {
     run_verdict_row "Bash|allow|$command" || return 1
   done
   # A file after a quoted pattern is still a path, judged in any letter case; a
-  # continuation word spelled exactly as a protected path is still judged.
+  # continuation word, or a word after a quoted `<`, spelled exactly as a protected
+  # path is still judged.
   for command in \
     'grep "a b" .ENV' \
     'rg "a b" .ENV' \
@@ -289,9 +298,13 @@ run_settings_row() {
     'rg --regexp="a b" .ENV' \
     'grep -rne"a b" certs/SERVER.KEY' \
     'grep -n -- "a b" .ENV' \
+    "bash -c 'cat < .ENV -n'" \
+    'bash -c "grep x < Secrets/prod.json"' \
     'grep "see .env now" notes.txt' \
     'grep -e "open server.key now" notes.txt' \
-    'rg --regexp="the secrets/ folder" notes.txt'; do
+    'rg --regexp="the secrets/ folder" notes.txt' \
+    'grep -rn "the <.env placeholder" docs/' \
+    "git commit -m 'docs: name the <server.key placeholder'"; do
     run_verdict_row "Bash|deny|$command" || return 1
   done
 }

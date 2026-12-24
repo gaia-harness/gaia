@@ -10,6 +10,8 @@ import {carriedFields, keptQuestion} from './re-report.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
 import type {AuditRecord, RecordFinding} from './record.js';
 import {LEFT_STANDING} from './review-scope.js';
+import {comparableFile, statedProblem} from './run-security.js';
+import {readStandingSecurity} from './security-record.js';
 import type {AuditState, Finding, FlowContext, Leftover} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 import {parseJson} from './step-helpers.js';
@@ -145,23 +147,61 @@ export const parkedLeftovers = (
 export const parkedWithheldDeferred = (context: ParkedContext): number =>
   parkedRecord(context)?.withheld_deferred ?? 0;
 
+const problemKey = ({file, summary}: {file: string; summary: string}): string =>
+  JSON.stringify([comparableFile(file), statedProblem(summary)]);
+
+// How many of the security record's unaccepted findings are among `raised`, by
+// file and stated problem. One worded another way matches none and stays counted.
+const countRaisedAgain = (
+  context: FlowContext,
+  raised: readonly Finding[]
+): number => {
+  const accepted = new Set(
+    (context.state.everyAccept ?? []).map(({finding}) => finding.id)
+  );
+  const withheld = new Set(
+    readStandingSecurity(context)
+      .filter(({id, summary}) => !accepted.has(id) && summary !== '')
+      .map((entry) => problemKey(entry))
+  );
+
+  return raised.filter(
+    (finding) =>
+      finding.isSecurity &&
+      finding.outcome !== 'refuted' &&
+      withheld.delete(problemKey(finding))
+  ).length;
+};
+
 /**
  * Runs the stages a cut-short park owes with the park's count of withheld
- * security findings in the state. Once their PR review ran the count is dropped,
- * since that review can raise the findings again.
+ * security findings in the state, then takes off each one those stages raised
+ * again, which this run counts as its own.
  */
 export const carryWithheldDeferred = async (
   context: FlowContext,
   runStages: () => Promise<void>
 ): Promise<void> => {
   const {state} = context;
+  const carried = new Set(state.findings);
 
   state.withheldDeferred = parkedWithheldDeferred(context);
 
   try {
     await runStages();
   } finally {
-    if (state.hasPrReviewRun === true) delete state.withheldDeferred;
+    const remaining =
+      state.withheldDeferred -
+      countRaisedAgain(
+        context,
+        state.findings.filter((finding) => !carried.has(finding))
+      );
+
+    if (remaining > 0) {
+      state.withheldDeferred = remaining;
+    } else {
+      delete state.withheldDeferred;
+    }
   }
 };
 

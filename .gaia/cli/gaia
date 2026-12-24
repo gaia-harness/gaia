@@ -31386,6 +31386,17 @@ var entryKey = ({
   id,
   summary
 }) => JSON.stringify([id, file2, summary]);
+var readStandingSecurity = ({
+  effects,
+  mainRoot,
+  pr
+}) => {
+  const file2 = path23.join(recordDirectory(mainRoot), securityRecordName(pr));
+  const record2 = writtenRecordSchema.safeParse(
+    parseJson(effects.readFile(file2) ?? "")
+  );
+  return record2.success ? record2.data.findings.filter((entry) => entry.outcome !== "refuted") : [];
+};
 var writeSecurityRecord = ({
   effects,
   isAdded = false,
@@ -38737,13 +38748,34 @@ var parkedIds = (context) => (parkedRecord(context)?.findings ?? []).flatMap(
 );
 var parkedLeftovers = (context) => parkedRecord(context)?.leftovers ?? [];
 var parkedWithheldDeferred = (context) => parkedRecord(context)?.withheld_deferred ?? 0;
+var problemKey = ({ file: file2, summary }) => JSON.stringify([comparableFile(file2), statedProblem(summary)]);
+var countRaisedAgain = (context, raised) => {
+  const accepted = new Set(
+    (context.state.everyAccept ?? []).map(({ finding }) => finding.id)
+  );
+  const withheld = new Set(
+    readStandingSecurity(context).filter(({ id, summary }) => !accepted.has(id) && summary !== "").map((entry) => problemKey(entry))
+  );
+  return raised.filter(
+    (finding) => finding.isSecurity && finding.outcome !== "refuted" && withheld.delete(problemKey(finding))
+  ).length;
+};
 var carryWithheldDeferred = async (context, runStages) => {
   const { state } = context;
+  const carried = new Set(state.findings);
   state.withheldDeferred = parkedWithheldDeferred(context);
   try {
     await runStages();
   } finally {
-    if (state.hasPrReviewRun === true) delete state.withheldDeferred;
+    const remaining = state.withheldDeferred - countRaisedAgain(
+      context,
+      state.findings.filter((finding) => !carried.has(finding))
+    );
+    if (remaining > 0) {
+      state.withheldDeferred = remaining;
+    } else {
+      delete state.withheldDeferred;
+    }
   }
 };
 var reportedLeftovers = ({

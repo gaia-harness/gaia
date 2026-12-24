@@ -12,6 +12,7 @@ import {fakeEffects, ok} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
 import {BASE} from './park-accept-world.js';
 import {HEAD} from './publish-world.js';
+import {SECURITY_RECORD} from './security-words-fixtures.js';
 
 export const NO_FIX: FixOutcome = {
   after: 'h',
@@ -53,6 +54,7 @@ export const rerun = async (
     leftovers = [],
     prReview = [],
     runStages = runStagesAfterAcceptedPark,
+    securityRecord,
     withheldDeferred,
     ...overrides
   }: Partial<FlowSteps> & {
@@ -62,6 +64,7 @@ export const rerun = async (
     leftovers?: NonNullable<AuditRecord['leftovers']>;
     prReview?: Finding[];
     runStages?: (context: FlowContext, steps: LoopSteps) => Promise<void>;
+    securityRecord?: readonly Finding[];
     withheldDeferred?: number;
   } = {}
 ): Promise<{context: FlowContext; fixed: string[]}> => {
@@ -103,6 +106,13 @@ export const rerun = async (
       written_at: '2026-12-09T00:00:00.000Z',
     })
   );
+
+  if (securityRecord !== undefined) {
+    effects.files.set(
+      SECURITY_RECORD,
+      JSON.stringify({findings: securityRecord, head: HEAD, pr: 12, schema: 1})
+    );
+  }
 
   const steps = {
     authoredLines: () => isEveryLineAuthored,

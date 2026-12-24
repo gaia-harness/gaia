@@ -55,6 +55,29 @@ const entryKey = ({
 }): string => JSON.stringify([id, file, summary]);
 
 /**
+ * The findings `security-<pr>.json` holds that were not refuted; none when it is
+ * absent or cannot be read.
+ */
+export const readStandingSecurity = ({
+  effects,
+  mainRoot,
+  pr,
+}: {
+  effects: Pick<Effects, 'readFile'>;
+  mainRoot: string;
+  pr: number;
+}): {file: string; id: string; summary: string}[] => {
+  const file = path.join(recordDirectory(mainRoot), securityRecordName(pr));
+  const record = writtenRecordSchema.safeParse(
+    parseJson(effects.readFile(file) ?? '')
+  );
+
+  return record.success ?
+      record.data.findings.filter((entry) => entry.outcome !== 'refuted')
+    : [];
+};
+
+/**
  * Writes `security-<pr>.json` for this head, replacing an earlier run's.
  * `isAdded` keeps the earlier entries ahead of these: a run cleared by accepts
  * holds only part of the accepted findings' detail. An earlier record that
