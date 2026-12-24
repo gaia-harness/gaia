@@ -16,6 +16,7 @@ import {
   findLaunchers,
   findRefusal,
   runSteps,
+  startSupervisedStep,
   storybookSteps,
   watchLaunchers,
 } from '../.playwright/storybook-steps';
@@ -302,10 +303,41 @@ describe('a signal to the wrapper alone', () => {
   });
 });
 
+// A step that records its PID, and is killed after the test if still running.
+const createRecordingStep = () => {
+  const idFile = path.join(createLockDirectory(), 'step');
+  const script = `require('node:fs').writeFileSync(${JSON.stringify(idFile)}, String(process.pid)); setInterval(() => {}, 1000);`;
+  const readStepId = () => Number(fs.readFileSync(idFile, 'utf8'));
+  onTestFinished(() => {
+    if (fs.existsSync(idFile) && isProcessAlive(readStepId())) {
+      process.kill(readStepId(), 'SIGKILL');
+    }
+  });
+
+  return {readStepId, script};
+};
+
+const packageDirectory = path.resolve(import.meta.dirname, '..');
+const WAIT = {interval: 100, timeout: 10_000};
+
+// The caller signals the supervisor only, as when it cannot list the command.
+test('a SIGTERM to the supervisor alone reaches its command', async () => {
+  const {readStepId, script} = createRecordingStep();
+  const command = [process.execPath, '-e', script];
+  const supervisor = startSupervisedStep(command, {cwd: packageDirectory});
+  await vi.waitFor(() => {
+    expect(readStepId()).toBeGreaterThan(0);
+  }, WAIT);
+  supervisor.kill('SIGTERM');
+
+  await vi.waitFor(() => {
+    expect(isProcessAlive(readStepId())).toBe(false);
+  }, WAIT);
+}, 25_000);
+
 // No handler runs in a SIGKILLed wrapper, so a real one is killed here.
 test('a killed wrapper leaves nothing of its step running', async () => {
-  const idFile = path.join(createLockDirectory(), 'step');
-  const step = `require('node:fs').writeFileSync(${JSON.stringify(idFile)}, String(process.pid)); setInterval(() => {}, 1000);`;
+  const {readStepId, script} = createRecordingStep();
   const wrapper = spawn(
     process.execPath,
     [
@@ -314,32 +346,19 @@ test('a killed wrapper leaves nothing of its step running', async () => {
       '--input-type=module',
       '-e',
       `const {startSupervisedStep} = await import('./.playwright/storybook-steps.ts');
-      startSupervisedStep(${JSON.stringify([process.execPath, '-e', step])});`,
+      startSupervisedStep(${JSON.stringify([process.execPath, '-e', script])});`,
     ],
-    {cwd: path.resolve(import.meta.dirname, '..'), stdio: 'ignore'}
+    {cwd: packageDirectory, stdio: 'ignore'}
   );
-  const readStepId = () => Number(fs.readFileSync(idFile, 'utf8'));
-  onTestFinished(() => {
-    wrapper.kill('SIGKILL');
-
-    if (fs.existsSync(idFile) && isProcessAlive(readStepId())) {
-      process.kill(readStepId(), 'SIGKILL');
-    }
-  });
-  await vi.waitFor(
-    () => {
-      expect(readStepId()).toBeGreaterThan(0);
-    },
-    {interval: 100, timeout: 10_000}
-  );
+  sleepers.push(wrapper as ReturnType<typeof spawnSleeper>);
+  await vi.waitFor(() => {
+    expect(readStepId()).toBeGreaterThan(0);
+  }, WAIT);
   wrapper.kill('SIGKILL');
 
-  await vi.waitFor(
-    () => {
-      expect(isProcessAlive(readStepId())).toBe(false);
-    },
-    {interval: 100, timeout: 10_000}
-  );
+  await vi.waitFor(() => {
+    expect(isProcessAlive(readStepId())).toBe(false);
+  }, WAIT);
 }, 25_000);
 
 // Killing any `pnpm` above the wrapper passes no signal down to it.

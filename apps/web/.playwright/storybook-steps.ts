@@ -159,14 +159,21 @@ export const startSupervisedStep = (
   );
 
 // The supervisor stays in the terminal's process group, so Ctrl-C and a closed
-// terminal reach the command. It ignores those signals itself, so the tree stays
-// listed under it while the command cleans up.
+// terminal reach the command. It outlives those signals, so the tree stays listed
+// under it while the command cleans up. SIGHUP and SIGTERM are also passed on:
+// the caller cannot list the command without `ps`, or before it has started.
 const supervise = ([executable, ...commandArguments]: string[]): void => {
-  for (const signal of ['SIGINT', ...FORWARDED_SIGNALS] as const) {
-    process.on(signal, () => {});
-  }
+  let child: ChildProcess | undefined;
+  process.on('SIGINT', () => {});
 
-  const child = spawn(executable, commandArguments, {stdio: 'inherit'});
+  // A listener runs only after this function returns, so `child` is set.
+  const passOn = (signal: NodeJS.Signals) => {
+    if (child?.pid !== undefined) signalProcessTree(child.pid, signal);
+  };
+
+  for (const signal of FORWARDED_SIGNALS) process.on(signal, passOn);
+
+  child = spawn(executable, commandArguments, {stdio: 'inherit'});
   const ownerPipe = new net.Socket({fd: OWNER_PIPE_DESCRIPTOR});
 
   const stopCommand = () => {
