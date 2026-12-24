@@ -133,7 +133,7 @@ branch="$(git branch --show-current 2>/dev/null || true)"
 # could have printed the URL instead. A heredoc the arming walk proves is data
 # is masked.
 _gh_create_seen=0 _gh_other_seen=0 _gh_create_silent=0 _gh_prefix_repository=""
-_gh_create_previews=0 _gh_create_masked=0 _gh_link_printer_seen=0
+_gh_create_previews=0 _gh_create_masked=0 _gh_link_printers=0
 
 # Drops what the shell reads ahead of a command's own first word: a group
 # opener, a reserved word, an assignment. An assignment holding a substitution
@@ -203,6 +203,25 @@ _gh_note_chaining() {
   fi
 }
 
+# 0 when a `--json` field list among the words can print a pull request URL:
+# it names `url` or a `...References` field, or it cannot be read.
+_gh_json_fields_hold_link() {
+  local word fields expects_fields=0 link_field='(^|,)(url|[A-Za-z]*References)(,|$)'
+  for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
+    case "$word" in
+      --json) expects_fields=1; continue ;;
+      --json=*) fields="${word#*=}" ;;
+      *) [ "$expects_fields" = 1 ] || continue; fields="$word" ;;
+    esac
+    expects_fields=0
+    case "$fields" in *'$'* | *'`'*) return 0 ;; esac
+    fields="${fields//[\"\')]/}"
+    if [[ $fields =~ $link_field ]]; then return 0; fi
+  done
+  # A `--json` with no word after it has a list this read cannot see.
+  [ "$expects_fields" = 1 ]
+}
+
 # 0 when the gh statement in GAIA_FIRST_COMMAND_WORDS, already past
 # gaia_gh_subcommand_index, can print a pull request URL alone on a line.
 _gh_statement_prints_link() {
@@ -211,7 +230,11 @@ _gh_statement_prints_link() {
   verb="${GAIA_FIRST_COMMAND_WORDS[$((GAIA_GH_SUBCOMMAND_INDEX + 1))]:-}"
   [ "${subcommand%%)*}" != api ] || return 0
   [ "$subcommand ${verb%%)*}" != 'pr edit' ] || return 0
-  _gh_any_word_matches '^--json(=.*)?$'
+  # The others answer `--json url` with a run, release or repository URL.
+  case "${subcommand%%)*}" in
+    pr | issue | search) _gh_json_fields_hold_link ;;
+    *) return 1 ;;
+  esac
 }
 
 # Sets _gh_continues to how the statement gaia_walk_next last read in <text>
@@ -283,7 +306,7 @@ _gh_read_statements() {
           continue
         fi
       fi
-      if _gh_statement_prints_link; then _gh_link_printer_seen=1; fi
+      if _gh_statement_prints_link; then _gh_link_printers=$((_gh_link_printers + 1)); fi
     fi
     _gh_other_seen=1
   done
@@ -300,8 +323,9 @@ fi
 
 # Which pull request URL is the create's. A create prints its URL alone on a
 # line, and another command's output can mention any other, so one URL alone on
-# a line decides. Without one, the only URL stdout holds decides, provided no
-# other gh command ran that could have printed it. _gh_url_unsure is 1 when
+# a line decides. Without one, the only URL stdout holds decides, provided the
+# create was not read at top level and no other gh command ran that could have
+# printed it. _gh_url_unsure is 1 when
 # neither settles it, or when a check below doubts the URL. No edge is written
 # then, but the breadcrumb is, since it proves only that this session ran a
 # create here; with nothing settled it takes the first URL.
@@ -321,8 +345,10 @@ if [[ $command_view =~ $_gh_command_word ]] &&
   _gh_alone=0
 fi
 _gh_url_unsure=0
-_gh_url="$(grep -E "^[[:space:]]*${GAIA_GH_PULL_REQUEST_URL_PATTERN}[[:space:]]*\$" <<<"$stdout_text" | tr -d '[:blank:]\r' | sort -u)" || true
-if [ -z "$_gh_url" ] && [ "$_gh_alone" = 1 ]; then
+_gh_bare_urls="$(grep -E "^[[:space:]]*${GAIA_GH_PULL_REQUEST_URL_PATTERN}[[:space:]]*\$" <<<"$stdout_text" | tr -d '[:blank:]\r')" || true
+_gh_url="$(sort -u <<<"$_gh_bare_urls")"
+# A create read at top level prints its URL alone on its line or not at all.
+if [ -z "$_gh_url" ] && [ "$_gh_alone" = 1 ] && [ "$_gh_create_seen" = 0 ]; then
   _gh_url="$(grep -Eo "$GAIA_GH_PULL_REQUEST_URL_PATTERN" <<<"$stdout_text" | sort -u)" || true
 fi
 case "$_gh_url" in '' | *$'\n'*) _gh_url_unsure=1 _gh_url="$stdout_text" ;; esac
@@ -363,8 +389,12 @@ if [ "$_gh_create_silent" = 1 ] && [ "$_gh_alone" = 0 ]; then _gh_url_unsure=1; 
 # A create that opened a browser or previewed left no URL, whatever ran beside it.
 if [ "$_gh_create_previews" = 1 ]; then _gh_url_unsure=1; fi
 # A create whose failure the call's exit status hides may have printed nothing,
-# leaving the other command's link as the lone one.
-if [ "$_gh_create_masked$_gh_link_printer_seen" = 11 ]; then _gh_url_unsure=1; fi
+# leaving the other command's link as the lone one. A URL on more lines than
+# there are other commands to print it is the create's too.
+if [ "$_gh_create_masked" = 1 ] && [ "$_gh_link_printers" -gt 0 ] &&
+  [ "$(grep -c . <<<"$_gh_bare_urls" || true)" -le "$_gh_link_printers" ]; then
+  _gh_url_unsure=1
+fi
 # gh heads every `--dry-run` preview with this line, and the body under it can
 # name any pull request.
 case "$stdout_text" in *'Would have created a Pull Request with:'*) _gh_url_unsure=1 ;; esac

@@ -601,6 +601,43 @@ CASES
   done
 }
 
+# A query whose output holds no pull request URL says nothing about the create's
+# line, a URL shown once per command is both commands', and a create read at top
+# level prints its URL alone or not at all.
+@test "a query printing no pull request URL or the create's own keeps the edge, and a redirected or failed create takes no mid-line link" {
+  local pull=https://github.com/gaia-react/gaia/pull create_command stdout_text
+  start_edge_case feat/queries
+
+  while IFS='~' read -r create_command stdout_text; do
+    rm -f "$(edge_file)"
+    # `;` in a row stands for the newline between two commands.
+    run_hook "${create_command//;/$'\n'}" "$(printf '%b' "${stdout_text//PULL/$pull}")"
+    check_edge "$create_command" pr:9
+  done <<'CASES'
+gh pr list --head feat/x --json number && gh pr create --draft 2>&1 | tail -1~[]\nPULL/9
+gh pr create --draft --fill; gh pr view --json number,title~PULL/9\n{"number":9}
+gh pr create --draft --fill; gh run list --json url~PULL/9\n[]
+gh pr create --draft --fill; gh pr edit --add-label x~PULL/9\nPULL/9
+gh pr create --draft --fill; gh pr view --json url -q .url~PULL/9\nPULL/9
+gh pr create --fill > out.txt && cat out.txt~PULL/9
+CASES
+
+  # One line, and the other command's `--json` list can print a pull request URL.
+  for create_command in $'gh pr create --draft --fill\ngh pr view 5 --json=number,url -q .url' \
+    $'gh pr create --draft --fill\ngh pr view 5 --json "$fields"' \
+    $'gh pr create --draft --fill\ngh issue view 7 --json closedByPullRequestsReferences'; do
+    rm -f "$(edge_file)"
+    run_hook "$create_command" "$pull/5"
+    check_no_pr_edge "$create_command"
+  done
+
+  for create_command in 'gh pr create --fill > out.txt && git log -1' 'gh pr create --fill; git log -1'; do
+    rm -f "$(edge_file)"
+    run_hook "$create_command" "Follow-up to $pull/5"
+    check_no_pr_edge "$create_command"
+  done
+}
+
 @test "a create in a subshell or brace group is read, and an environment prefix does not hide another gh command" {
   local create_command
   start_edge_case feat/grouped
