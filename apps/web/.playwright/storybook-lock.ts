@@ -81,7 +81,7 @@ const findOtherHolders = (directory: string, pid: number): number[] =>
 
 /** What a refused run prints. */
 export const describeHeldLock = (holderPid: number, entry: string): string =>
-  `GAIA: a \`pnpm pw\`, \`pnpm pw-ui\` or \`pnpm build-storybook\` run is in progress in this tree (PID ${holderPid}), and a new build would delete the files it serves. Wait for that run to end, then run this again. If PID ${holderPid} is not such a run, delete ${entry} and run this again.`;
+  `GAIA: a \`pnpm pw\`, \`pnpm pw-ui\` or \`pnpm build-storybook\` run is in progress in this tree (PID ${holderPid}), and a new build would delete the files it builds or serves. Wait for that run to end, then run this again. If PID ${holderPid} is not such a run, delete ${entry} and run this again.`;
 
 export type StorybookLock =
   | {entry: string; holderPid: number; kind: 'held'}

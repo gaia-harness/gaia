@@ -148,7 +148,7 @@ export const runSteps = async ({
       child = startStep(step);
       const [code] = (await once(child, 'exit')) as [null | number];
 
-      // A step that ends well after a signal still fails the run.
+      // A step that exits 0 after a signal still fails the run.
       if (code === 0 && interruption.signal.aborted) return 1;
       if (code !== 0) return code ?? 1;
     }

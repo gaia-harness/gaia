@@ -19,9 +19,9 @@ if (mode !== 'build' && mode !== 'test') {
 const packageDirectory = fileURLToPath(new URL('..', import.meta.url));
 
 /**
- * A run started without these scripts holds no lock, but its server shows. A
- * linked worktree with no port file has no port to look on, and building there
- * uses none, so the build goes on.
+ * A run started without these scripts holds no lock, but its server shows. With
+ * a malformed port file, or none in a linked worktree, there is no port to look
+ * on, and a build uses none, so the build goes on.
  */
 const findServingRun = async (): Promise<string | undefined> => {
   let ports;

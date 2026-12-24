@@ -135,7 +135,7 @@ pnpm pw-ui             # interactive UI mode
 pnpm install:browsers  # provision every browser + OS deps (run once locally; Vitest's browser projects need Chromium from it)
 ```
 
-`pnpm pw`, `pnpm pw-ui` and `pnpm build-storybook` build Storybook, which deletes `apps/web/storybook-static`, so `apps/web/.playwright/storybook-run.ts` lets one of them run per checkout at a time. A build also refuses while the Storybook server of a `playwright test` started without these scripts is listening. A `pnpm storybook` of your own does not trigger a refusal; a run then stops on the shared Storybook port. The Storybook server exits by itself when the Playwright process that started it is gone.
+`pnpm pw`, `pnpm pw-ui` and `pnpm build-storybook` build Storybook, which deletes `apps/web/storybook-static`, so `apps/web/.playwright/storybook-run.ts` lets one of them run per checkout at a time. A build also refuses while the Storybook server of a `playwright test` started without these scripts is listening. A `pnpm storybook` of your own does not trigger a refusal; a run then stops on the shared Storybook port.
 
 ## Companion packages
 

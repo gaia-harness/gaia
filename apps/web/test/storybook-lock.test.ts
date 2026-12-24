@@ -233,7 +233,7 @@ describe('a signal to the wrapper alone', () => {
     expect(startStep).toHaveBeenCalledTimes(1);
   });
 
-  test('a step that ends well after Ctrl-C still stops the run', async () => {
+  test('a step that exits 0 after Ctrl-C still stops the run', async () => {
     const {exitCode, raise, startStep} = startSignaledRun(
       'setTimeout(() => {}, 200)'
     );

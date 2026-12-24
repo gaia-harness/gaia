@@ -24,7 +24,7 @@ const readReadyBody = async (port: number): Promise<string | undefined> => {
 };
 
 /**
- * The refusal text when a `pnpm pw` or `pnpm pw-ui` run in this tree is serving
+ * The refusal text when a Playwright run in this tree is serving
  * the built Storybook, which a new build would delete under it; else undefined.
  * Another tree's server is left to `decideServerReuse`, and this tree's own
  * `pnpm storybook` to the server start, so each keeps its own message.
@@ -43,7 +43,7 @@ export const findRunInProgressMessage = async ({
   if (owner.kind !== 'own') return undefined;
   if ((await readReadyBody(port)) !== STORYBOOK_SERVER_MARKER) return undefined;
 
-  return `GAIA: a \`pnpm pw\` or \`pnpm pw-ui\` run is in progress in this tree: its Storybook server is on port ${port} (PID ${owner.pid}), and a new build would delete the files it is serving. Wait for that run to end, then run this again. If no run is going, that server was left behind: ask the user before stopping PID ${owner.pid}.`;
+  return `GAIA: a Playwright run is in progress in this tree: its Storybook server is on port ${port} (PID ${owner.pid}), and a new build would delete the files it is serving. Wait for that run to end, then run this again. If no run is going, that server was started by hand: ask the user before stopping PID ${owner.pid}.`;
 };
 
 /**
