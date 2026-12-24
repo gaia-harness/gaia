@@ -175,6 +175,7 @@ When any `git` or `gh` command below fails, print its error and end the run. Do 
 5. **Wait for the required checks** with `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 90` in the background.
    - `GREEN` or `TIMEOUT` (the checks are only slow, or none is required): go on.
    - `CHECK_FAILED`: read the check's log, say which and why, and end the run with the pull request open.
+   - Before going on from `GREEN`: when `gh pr checks <N> --required` lists no check but `GAIA-Audit`, wait with `gh run watch <run id>` for the workflow runs `gh pr checks <N>` lists, and treat a failed one as `CHECK_FAILED`.
    - `CONFLICTING`: repair it by steps 1 and 2 of that page's `### Conflict found mid-wait`, then come back to this step.
    - `MERGED`: go to step 8.
    - `CLOSED` or exit 2: print what stderr says and end the run.

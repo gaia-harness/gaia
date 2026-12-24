@@ -55,8 +55,13 @@ fi
 if ! [[ "$tested" =~ ^[0-9a-f]{40}$ ]]; then
   compare_whole_pull_request "the earlier run recorded no usable commit"
 fi
+# A stock Mac ships no `timeout`, and the suites run this script there.
+time_limit=()
+if command -v timeout >/dev/null 2>&1; then
+  time_limit=(timeout 60)
+fi
 if ! git cat-file -e "$tested^{commit}" 2>/dev/null \
-  && ! timeout 60 git fetch --quiet --no-tags --depth=1 origin "$tested"; then
+  && ! ${time_limit[@]+"${time_limit[@]}"} git fetch --quiet --no-tags --depth=1 origin "$tested"; then
   compare_whole_pull_request "the earlier green commit $tested could not be fetched"
 fi
 if ! git diff --name-only --no-renames -z "$tested" "$MERGE_COMMIT" >/dev/null; then

@@ -95,6 +95,20 @@ changed_since_base() {
   [ -z "$(changed_since_base)" ]
 }
 
+@test "an earlier green commit is still fetched on a machine with no timeout command" {
+  commit_file feature second
+  merge_commit
+  check_out_merge
+  local bare_path="$BATS_TEST_TMPDIR/bare-path"
+  mkdir -p "$bare_path"
+  ln -s "$(command -v git)" "$bare_path/git"
+  : >"$BATS_TEST_TMPDIR/output"
+  run bash -c 'cd "$1" && PATH="$2" EVENT_NAME=pull_request TESTED_COMMIT="$3" MERGE_COMMIT="$4" "$BASH" "$5" "$6"' _ \
+    "$CHECKOUT" "$bare_path" "$GREEN" "$MERGED" "$SCRIPT" "$BATS_TEST_TMPDIR/output"
+  [ "$status" -eq 0 ]
+  grep -qxF "tested=$GREEN" "$BATS_TEST_TMPDIR/output"
+}
+
 # bats test_tags=protected
 @test "anything but a readable earlier commit on a pull request compares the whole pull request (case table: none, malformed, unfetchable, unreadable, push, dispatch)" {
   local label event tested tree

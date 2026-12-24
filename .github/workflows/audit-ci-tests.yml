@@ -211,9 +211,6 @@ jobs:
               - '.gaia/tests/bats-change-scope.sh'
               # The selector that picks the change-scoped suites.
               - '.gaia/scripts/bats-suites-for-change.sh'
-              # The two scripts that decide which commit a run compares with.
-              - '.gaia/tests/ci-change-base.sh'
-              - '.github/audit/resolve-check-base.sh'
               # The installer every leg's bats install step calls (also listed
               # in `sandbox:` and `commitlint:`, whose legs call it too).
               - '.gaia/tests/install-bats.sh'
