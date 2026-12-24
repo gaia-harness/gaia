@@ -190,8 +190,8 @@ PINNED_AUTONOMY_GATE=(autonomy-gate.bats autonomy-sweep.bats)
 # `wiki/decisions/Sharded CI Test Matrix.md` carries the measurements.
 SCRIPTS_COST_OUTLIERS=(lint-errexit-status-read.bats audit-quick-corpus.bats research-reaper.bats audit-fix-verify.bats web-stack-reach.bats)
 
-# The hooks group's cost outliers, under the same membership rule: the
-# pr-merge-audit-check suites run the merge-gate hook against a fixture
+# The hooks group's cost outliers, under the same membership rule: the three
+# pr-merge-audit-check suites listed run the merge-gate hook against a fixture
 # repository per case, and the other runs real git pushes, so a small file can
 # hold more minutes than a large one. Weighed by
 # bytes alone they can draw onto one leg; anchored, no two of them share one.

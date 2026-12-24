@@ -33,6 +33,9 @@ const stageNames = (
     .filter(({kind}) => kind === 'stage-time')
     .map(({name}) => name ?? '');
 
+const logOf = (name: string, count: number): string[] =>
+  Array.from({length: count}, (_, index) => `${name}\tRun\tline ${index}`);
+
 describe('waitForCi', () => {
   test('returns green on a green wait', async () => {
     const {context} = setup({wait: {exitCode: 0}});
@@ -82,32 +85,55 @@ describe('waitForCi', () => {
     ).toMatch(/boom$/);
   });
 
-  test('keeps the end of a failed leg when the job that gathers it prints last', async () => {
-    const leg = Array.from(
-      {length: 80},
-      (_, index) => `leg\tRun\tline ${index}`
-    );
-    const gatherer = Array.from({length: 50}, () => 'test\tRequire\tscript');
-    const {context} = setup({
-      heads: {
-        [NEW_HEAD]: {runs: [checkRun('failure')]},
-        [OLD_HEAD]: {runs: [checkRun('success', '1')]},
-      },
-      log: [...leg, ...gatherer].join('\n'),
-      wait: {exitCode: 4},
-    });
-    const result = await waitForCi(context);
-    const [finding] = (result.kind === 'new-failures' ?
-      result.findings
-    : []) as unknown as {
-      failure_scenario: string;
-    }[];
+  // The check under test is the job named `test`, which gathers the others.
+  test.each([
+    {jobs: [{count: 80, kept: 60, name: 'leg'}], title: 'one failed leg'},
+    {
+      jobs: [
+        {count: 80, kept: 60, name: 'leg'},
+        {count: 90, kept: 60, name: 'other leg'},
+        {count: 5, kept: 5, name: 'short'},
+      ],
+      title: 'several failed jobs, the last not hiding the first',
+    },
+    {
+      jobs: Array.from({length: 20}, (_, index) => ({
+        count: 80,
+        kept: 15,
+        name: `shard ${index}`,
+      })),
+      title: 'a wide matrix, sharing the bound',
+    },
+  ])(
+    'keeps the end of each failed job when the job that gathers them prints last: $title',
+    async ({jobs}) => {
+      const gatherer = logOf('test', 50);
+      const {context} = setup({
+        heads: {
+          [NEW_HEAD]: {runs: [checkRun('failure')]},
+          [OLD_HEAD]: {runs: [checkRun('success', '1')]},
+        },
+        log: [
+          ...jobs.flatMap(({count, name}) => logOf(name, count)),
+          ...gatherer,
+        ].join('\n'),
+        wait: {exitCode: 4},
+      });
+      const result = await waitForCi(context);
+      const [finding] = (result.kind === 'new-failures' ?
+        result.findings
+      : []) as unknown as {
+        failure_scenario: string;
+      }[];
 
-    expect(finding?.failure_scenario.split('\n')).toEqual([
-      ...leg.slice(-60),
-      ...gatherer,
-    ]);
-  });
+      expect(finding?.failure_scenario.split('\n')).toEqual([
+        ...jobs.flatMap(({count, kept, name}) =>
+          logOf(name, count).slice(-kept)
+        ),
+        ...gatherer,
+      ]);
+    }
+  );
 
   test('lists a check already red before the audit and returns green', async () => {
     const {context} = setup({

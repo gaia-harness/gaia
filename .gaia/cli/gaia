@@ -29990,6 +29990,30 @@ var stateOf = (rows, name) => {
 };
 var isUnfinished = (rows, name) => stateOf(rows, name) === "pending" && rows.some((row) => row.name === name || row.isRunningAction === true);
 
+// src/audit/ci-log-tail.ts
+var LOG_TAIL_LINES = 60;
+var OTHER_JOBS_LOG_LINES = 300;
+var jobOf = (line) => line.includes("	") ? line.slice(0, line.indexOf("	")) : "";
+var tailPerJob = (lines2, ownJob) => {
+  const linesByJob = /* @__PURE__ */ new Map();
+  for (const line of lines2) {
+    const job = jobOf(line);
+    const jobLines = linesByJob.get(job);
+    if (jobLines === void 0) linesByJob.set(job, [line]);
+    else jobLines.push(line);
+  }
+  const own2 = linesByJob.get(ownJob ?? "") ?? [];
+  const others = [...linesByJob].filter(([job]) => job !== (ownJob ?? "")).map(([, jobLines]) => jobLines);
+  const otherTail = Math.min(
+    LOG_TAIL_LINES,
+    Math.ceil(OTHER_JOBS_LOG_LINES / Math.max(others.length, 1))
+  );
+  return [
+    ...others.flatMap((jobLines) => jobLines.slice(-otherTail)),
+    ...own2.slice(-LOG_TAIL_LINES)
+  ];
+};
+
 // src/audit/gate.ts
 import path20 from "node:path";
 
@@ -33684,7 +33708,6 @@ var WAIT_BOUND_MINUTES = 45;
 var WAIT_INTERVAL_SECONDS = 30;
 var WAIT_ATTEMPTS = WAIT_BOUND_MINUTES * 60 / WAIT_INTERVAL_SECONDS + 1;
 var WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
-var LOG_TAIL_LINES = 60;
 var CI_WAIT_STAGE = "Waiting for CI";
 var AUDIT_STATUS = "GAIA-Audit";
 var readRequiredNames = (context) => {
@@ -33734,12 +33757,7 @@ var failureLogTail = (context, row, logs) => {
     timeoutSeconds: GH_TIMEOUT_SECONDS
   }).stdout;
   logs.set(runId, log);
-  const isOwnLine = (line) => line.startsWith(`${row?.name}	`);
-  const lines2 = log.trimEnd().split("\n");
-  const tail = [
-    ...lines2.filter((line) => !isOwnLine(line)).slice(-LOG_TAIL_LINES),
-    ...lines2.filter(isOwnLine).slice(-LOG_TAIL_LINES)
-  ].join("\n");
+  const tail = tailPerJob(log.trimEnd().split("\n"), row?.name).join("\n");
   return tail === "" ? `the failed job's log is empty (${row?.url})` : tail;
 };
 var requiredChecksProblem = (context, head, { isEveryRowRequired = false } = {}) => {

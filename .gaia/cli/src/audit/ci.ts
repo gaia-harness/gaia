@@ -12,6 +12,7 @@ import {
   stopCancelledLegs,
   wasRed,
 } from './ci-checks.js';
+import {tailPerJob} from './ci-log-tail.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {runBounded} from './gate.js';
 import {AuditStop, unfinishedPark} from './model.js';
@@ -33,8 +34,6 @@ const WAIT_ATTEMPTS = (WAIT_BOUND_MINUTES * 60) / WAIT_INTERVAL_SECONDS + 1;
 // The script bounds its attempts but not a gh call hung inside one, so the
 // whole wait gets a deadline: its sleeps plus room for the reads themselves.
 const WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
-
-const LOG_TAIL_LINES = 60;
 
 // Both waits take this stage name, so progress and the stage-time events show them as one stage.
 const CI_WAIT_STAGE = 'Waiting for CI';
@@ -122,15 +121,7 @@ const failureLogTail = (
 
   logs.set(runId, log);
 
-  // A required job that gathers other jobs' results fails with them and prints
-  // last, so one tail over the whole run would lose the end of theirs.
-  const isOwnLine = (line: string): boolean =>
-    line.startsWith(`${row?.name}\t`);
-  const lines = log.trimEnd().split('\n');
-  const tail = [
-    ...lines.filter((line) => !isOwnLine(line)).slice(-LOG_TAIL_LINES),
-    ...lines.filter(isOwnLine).slice(-LOG_TAIL_LINES),
-  ].join('\n');
+  const tail = tailPerJob(log.trimEnd().split('\n'), row?.name).join('\n');
 
   return tail === '' ? `the failed job's log is empty (${row?.url})` : tail;
 };

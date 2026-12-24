@@ -21,8 +21,8 @@ name: 'GAIA: Audit CI Tests'
 #   actions/setup-node  @ 820762786026740c76f36085b0efc47a31fe5020 (v7.0.0)
 
 # A pull request runs each bats leg change-scoped (the suites its change can
-# affect, plus the whole-tree-marked tests) unless that change holds harness
-# machinery the pull request itself changes, or the pull request changes how the
+# affect, plus the whole-tree-marked tests) unless that change and the pull
+# request both hold harness machinery, or the pull request changes how the
 # commit to compare with is chosen.
 # Its change is what differs from the merge commit the last green `Audit CI
 # Tests` run on it tested, so a suite that change cannot affect rests on its
@@ -72,7 +72,8 @@ jobs:
       contents: read
       actions: read
       issues: read
-      # The lookup of the pull request's last green run.
+      # The lookup of the pull request's last green run, which also needs
+      # `actions` above.
       checks: read
       pull-requests: read
     outputs:
@@ -199,7 +200,7 @@ jobs:
             # they run, so a change to one can alter any suite's outcome while
             # being named by none of them. Matching any of these plans every
             # bats leg whole, unless an earlier green run tested a commit and
-            # none of the matching files changed since. This workflow is the
+            # no harness machinery changed since. This workflow is the
             # exception: `base-selection` below plans every leg whole for it on
             # each push. This list equals the
             # change classifier's static harness list (`bash .gaia/tests/bats-change-scope.sh
