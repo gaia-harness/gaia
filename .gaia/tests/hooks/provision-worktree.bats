@@ -39,7 +39,7 @@ teardown() {
   return 0
 }
 
-# make_main: a main checkout carrying the hook and the two libraries it needs,
+# make_main: a main checkout carrying the hook and the libraries it needs,
 # committed, so a linked worktree added from it checks out its own copies --
 # which is how the hook runs in production, from the tree it is provisioning.
 make_main() {
@@ -54,8 +54,8 @@ make_main() {
   cp "$HOOK_ABSOLUTE_PATH" "$MAIN/.claude/hooks/provision-worktree.sh"
   cp "$REPO_ROOT_REAL/.claude/hooks/lib/gaia-packages.sh" "$MAIN/.claude/hooks/lib/"
   cp "$REPO_ROOT_REAL/.claude/hooks/lib/safe-read.sh" "$MAIN/.claude/hooks/lib/"
-  # The built-in registry names `web`; typegen runs only for a package
-  # that carries a react-router config.
+  # The built-in registry names `web`. A package gets typegen for a
+  # react-router config or for GAIA's port plugin in its Vite config.
   echo 'export default {};' > "$MAIN/apps/web/react-router.config.ts"
   write_builtin_descriptor "$MAIN"
   cp "$REPO_ROOT_REAL/.gaia/scripts/main-root-lib.sh" "$MAIN/.gaia/scripts/"
@@ -843,7 +843,7 @@ SH
 }
 
 # The typegen skip kinds.
-@test "typegen is skipped without a CLI or a router config and logs no FAILED" {
+@test "typegen is skipped without a CLI, or with neither a router config nor the port plugin" {
   begin_row "a main checkout with no installed CLI provisions links and skips typegen"
   make_main
   WORKTREE_PATH="$(add_worktree feat-nocli)"
@@ -853,9 +853,11 @@ SH
   [ -L "$WORKTREE_PATH/.gaia/local" ] || return 1
   [ -e "$WORKTREE_PATH/apps/web/.react-router/types/.stamp" ] && return 1
 
-  begin_row "a package with no react-router config gets no typegen and no FAILED line"
+  begin_row "a package with no react-router config and no port plugin gets no typegen and no FAILED line"
   make_main
   git -C "$MAIN" rm -q apps/web/react-router.config.ts
+  printf 'export default {plugins: []};\n' > "$MAIN/apps/web/vite.config.ts"
+  git -C "$MAIN" add -A
   git -C "$MAIN" commit -q -m "drop router config"
   stub_typegen
   WORKTREE_PATH="$(add_worktree feat-pkg-noconfig)"
@@ -863,6 +865,37 @@ SH
   run bash "$HOOK_ABSOLUTE_PATH" "$WORKTREE_PATH"
   [ "$status" -eq 0 ]
   [ -e "$WORKTREE_PATH/apps/web/.react-router/types/.stamp" ] && return 1
+  grep -qF -- "TYPEGEN FAILED" <<<"$output" && return 1
+  true
+}
+
+# React Router treats its config file as optional, so GAIA's port plugin in the
+# Vite config marks the package too.
+@test "a package with only GAIA's port plugin gets typed routes, or says why not" {
+  begin_row "typegen runs from the package directory"
+  make_main
+  git -C "$MAIN" rm -q apps/web/react-router.config.ts
+  printf 'export default {plugins: [devPortsPlugin(directory)]};\n' > "$MAIN/apps/web/vite.config.ts"
+  git -C "$MAIN" add -A
+  git -C "$MAIN" commit -q -m "plugin only"
+  stub_typegen
+  WORKTREE_PATH="$(add_worktree feat-plugin-only)"
+
+  run bash "$HOOK_ABSOLUTE_PATH" "$WORKTREE_PATH"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$WORKTREE_PATH/apps/web/.react-router/types/.stamp")" = "$WORKTREE_PATH/apps/web" ] || return 1
+
+  begin_row "with no react-router CLI it is logged as skipped, not FAILED"
+  make_main
+  git -C "$MAIN" rm -q apps/web/react-router.config.ts
+  printf 'export default {plugins: [devPortsPlugin(directory)]};\n' > "$MAIN/apps/web/vite.config.ts"
+  git -C "$MAIN" add -A
+  git -C "$MAIN" commit -q -m "plugin only"
+  WORKTREE_PATH="$(add_worktree feat-plugin-nocli)"
+
+  run bash "$HOOK_ABSOLUTE_PATH" "$WORKTREE_PATH"
+  [ "$status" -eq 0 ]
+  grep -qF -- "typegen skipped for package web" <<<"$output" || return 1
   grep -qF -- "TYPEGEN FAILED" <<<"$output" && return 1
   true
 }
@@ -920,6 +953,32 @@ SH
   grep -qF -- "TYPEGEN FAILED (non-fatal) for package web" <<<"$output" || return 1
   [ -e "$WORKTREE_PATH/.react-router/types/.stamp" ] && return 1
   [ -e "$WORKTREE_PATH/apps/web/.react-router/types/.stamp" ] && return 1
+
+  begin_row "a ports library without the detectors logs a FAILED line"
+  make_main
+  : > "$MAIN/.gaia/scripts/worktree-ports-lib.sh"
+  git -C "$MAIN" add -A
+  git -C "$MAIN" commit -q -m "stale ports library"
+  stub_typegen
+  WORKTREE_PATH="$(add_worktree feat-pkg-stalelib)"
+
+  # The fixture's own copy of the hook, so it finds the fixture's library.
+  run bash "$WORKTREE_PATH/.claude/hooks/provision-worktree.sh" "$WORKTREE_PATH"
+  [ "$status" -eq 0 ]
+  grep -qF -- "worktree-ports-lib.sh is missing or out of date" <<<"$output" || return 1
+  [ "$(cat "$WORKTREE_PATH/apps/web/.react-router/types/.stamp")" = "$WORKTREE_PATH/apps/web" ] || return 1
+
+  begin_row "an absent ports library logs a FAILED line"
+  make_main
+  git -C "$MAIN" rm -q .gaia/scripts/worktree-ports-lib.sh
+  git -C "$MAIN" commit -q -m "no ports library"
+  stub_typegen
+  WORKTREE_PATH="$(add_worktree feat-pkg-nolib)"
+
+  run bash "$WORKTREE_PATH/.claude/hooks/provision-worktree.sh" "$WORKTREE_PATH"
+  [ "$status" -eq 0 ]
+  grep -qF -- "worktree-ports-lib.sh is missing or out of date" <<<"$output" || return 1
+  [ "$(cat "$WORKTREE_PATH/apps/web/.react-router/types/.stamp")" = "$WORKTREE_PATH/apps/web" ] || return 1
 
   begin_row "a registry whose descriptor is missing logs the gaia-packages message, skips typegen, and stays non-fatal"
   make_main
