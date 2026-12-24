@@ -18,14 +18,18 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 - **The statusline nudges `/gaia-fitness` for grade B+ or below:** a grade of A- or better, which means info findings at most, no longer shows the nudge. Blended files and harness commits still do.
 - **A re-audit stays small when you edit rules, skills or `CLAUDE.md`:** once an audit has reviewed the whole pull request, a later `gaia audit run` reviews only the changes even when they touch protected instruction prose (rules, skills, commands and `CLAUDE.md` files), so a small wording fix no longer pays for a second full audit. Scripts, hooks, agent definitions, audit prompts, settings and enforcement paths still get the full audit (#4518).
+- **Labels on an enhancement issue:** an `enhancement` issue carries no `difficulty:` or `footprint:` label; only a tech-debt issue is graded that way (#4505).
 
 ### Fixed
 
 - **The statusline refreshes after an update run:** once a dependency update reaches your main checkout, the next check recomputes the values the run did not, instead of showing old ones for up to 6 hours. The outdated count and the GAIA update notice the run cleared, its resume notice included, stay cleared while the update is unmerged, for up to 6 hours.
 - **The cost box lines up its figures:** tokens, price, elapsed time and active time are each right-aligned in their own column.
+- **A new worktree gets route types without a `react-router.config` file:** React Router treats that file as optional, but a project that deleted it got no types in a new worktree, so lint reported errors on code the branch never touched. Types are now also generated for a package whose Vite config uses GAIA's dev ports plugin (#4511).
 - **GAIA's own check on narrowed audits can score every narrowed review (maintainer repo only):** the maintainer replay that shows whether a smaller re-audit would miss a known real finding can now also score the pull request review and the second review of an audit that escalated. No recorded finding comes from either review yet, so neither is covered until some are added (#4518).
 - **The audit no longer parks on a fix its own finding asked for in words:** when a finding asks to correct "the fixer prompt" without giving the path, that file now counts as part of the fix, as long as exactly one existing file fits the words. Before, the run stopped and waited for a person (#4509).
 - **An audit fix to a TypeScript file no longer fails GAIA's file line limit in CI (maintainer repo only):** `gaia audit run` now measures the growth of a harness TypeScript file from the pull request's base, as CI does, and when a fix takes one over the limit it splits the file in the same run, dropping the fix only when the file cannot be split safely (one the release exclude list names on its own line never is) or the split does not pass the audit's checks. Other files are measured as before, so a fix to one can still fail the limit in CI. The limit itself now fails a new harness file over 400 lines, which only warned before, and covers test files: a new one over the limit fails, and an existing one is judged only on what the change adds (#4510).
+- **`/update-deps` says when the override audit did not run:** its final report now carries the audit's "Not run" note and reason, so a report no longer reads as if your overrides were checked (#4505).
+- **Doctrine-only pull requests run their bats suites:** in GAIA's own repository, a pull request that changes only doctrine files now runs the bats suites that name those files before merge (#4505).
 
 ## [2.4.1] - 2026-12-23
 

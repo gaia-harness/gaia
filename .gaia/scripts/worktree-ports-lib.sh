@@ -116,7 +116,7 @@ _gaia_ports_release_claim() {
   return 0
 }
 
-_gaia_ports_has_router_config() {
+gaia_ports_has_router_config() {
   local candidate
   for candidate in "$1"/react-router.config.*; do
     [ -e "$candidate" ] && return 0
@@ -127,7 +127,7 @@ _gaia_ports_has_router_config() {
 # A call inside a comment or a string does not count. Strings are tracked so
 # that the `//` of a URL or the `/*` of a glob opens no comment. Regex literals
 # are not parsed: an unescaped quote or `/*` inside one can hide a later call.
-_gaia_ports_has_port_plugin() {
+gaia_ports_has_port_plugin() {
   local candidate
   for candidate in "$1"/vite.config.*; do
     [ -f "$candidate" ] || continue
@@ -163,15 +163,15 @@ _gaia_ports_has_port_plugin() {
 # ports. React Router treats its config file as optional, so GAIA's port plugin
 # in the Vite config counts too, but only when no directory has a router config:
 # another app that wires the plugin must not take the web app's place.
-# A non-empty second argument says the directories are not in registry order, so
-# a plugin match counts only when it is the sole one.
+# A non-empty second argument says the project's registry file could not be loaded,
+# so its order is unknown and a plugin match counts only when it is the sole one.
 _gaia_ports_first_port_package() {
   local directories="$1" sole_plugin="${2:-}" uses_ports entry found=''
-  for uses_ports in _gaia_ports_has_router_config _gaia_ports_has_port_plugin; do
+  for uses_ports in gaia_ports_has_router_config gaia_ports_has_port_plugin; do
     while IFS= read -r entry; do
       [ -n "$entry" ] || continue
       "$uses_ports" "$entry" || continue
-      if [ -z "$sole_plugin" ] || [ "$uses_ports" = _gaia_ports_has_router_config ]; then
+      if [ -z "$sole_plugin" ] || [ "$uses_ports" = gaia_ports_has_router_config ]; then
         printf '%s\n' "$entry"
         return 0
       fi
