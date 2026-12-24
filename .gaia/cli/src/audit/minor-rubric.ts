@@ -1,7 +1,8 @@
 /**
  * The rule for a Minor on lines the pull request wrote. Every flow fixes it in
  * the run. One left unfixed is recorded, except in the full loop, which defers
- * it under a named criterion and never leaves it untracked: the
+ * it under a named criterion, or parks on it when it is marked security, and
+ * never leaves it untracked: the
  * driver decides the criteria it can read from the run (3, 4, 5); the judge
  * decides 1 and 2.
  */
@@ -288,7 +289,7 @@ const parkOnStanding = (standing: readonly Finding[]): void => {
 
   throw new AuditStop(
     'parked',
-    `a finding on the pull request's own lines was neither fixed nor deferred: ${publicName(first)}`,
+    `a finding on the pull request's own lines was neither fixed nor deferred with a row in the summary comment: ${publicName(first)}`,
     standing
   );
 };

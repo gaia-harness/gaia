@@ -190,9 +190,10 @@ export const parkOnLeftovers = (context: FlowContext): void => {
 };
 
 // The full loop's settle of the findings on the pull request's own lines: a
-// Minor raised after the last fix round, or whose fix reaches past the pull
-// request, is deferred; any other one still standing parks, since the loop
-// leaves none untracked. A finding a person accepted stays
+// Minor not marked security, raised after the last fix round or whose fix
+// reaches past the pull request, is deferred; any other one still standing
+// that the security handling does not hold (`isSecurityHeld`) parks, since the
+// loop leaves none untracked. A finding a person accepted stays
 // settled. Before it marks the last round, the loop parks on the standing
 // authored Minors its fix rounds own, so once marked, one standing here (raised
 // or reopened since, say, or carried from a parked run's prose check) has no

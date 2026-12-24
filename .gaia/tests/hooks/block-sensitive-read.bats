@@ -425,8 +425,8 @@ run_settings_row() {
   return 0
 }
 
-# The other half of the segment skip: it walks only a segment that may dump or
-# holds a reader, so a reader its pattern misses is never judged.
+# The other half of the segment skip: it walks only a segment that may dump, or
+# holds a reader or a `<`, so a reader its pattern misses is never judged.
 # bats test_tags=protected
 @test "every reader and dump word is still judged, plain and quoted" {
   local reader readers=()

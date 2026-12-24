@@ -146,7 +146,7 @@ describe('a Minor the judge redirects in the full loop', () => {
     );
 
     await expect(runLoopFlow(run.context, run.steps)).rejects.toThrow(
-      'neither fixed nor deferred: review#1'
+      'neither fixed nor deferred with a row in the summary comment: review#1'
     );
   });
 

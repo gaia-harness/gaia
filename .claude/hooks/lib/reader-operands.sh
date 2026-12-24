@@ -391,8 +391,9 @@ _gaia_ro_redirect_operand() {
   rest=${rest#"${rest%%[![:space:]]*}"}
   candidate=${rest%%[[:space:])]*}
   if [ -n "$candidate" ]; then
-    # A segment that leaves a quote open was cut inside a quoted string, so the
-    # quote read as opening before the `<` closes that string instead.
+    # A segment that leaves a quote open was cut inside a quoted string. When the
+    # cut fell before it, the quote read as opening before the `<` closes that
+    # string instead. Which side was cut is unknown, so the `<` counts as unquoted.
     open_before=$_gaia_ro_open_quote
     _gaia_ro_open_quote=''
     _gaia_ro_track_quotes "$segment"
