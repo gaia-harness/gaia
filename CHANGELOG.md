@@ -39,6 +39,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **`/update-deps` says when the override audit did not run:** its final report now carries the audit's "Not run" note and reason, so a report no longer reads as if your overrides were checked (#4505).
 - **Doctrine-only pull requests run their bats suites:** in GAIA's own repository, a pull request that changes only doctrine files now runs the bats suites that name those files before merge (#4505).
 - **A truth sweep is no longer stopped for up to a week by a limit your account does not have (maintainer repo only):** after an account switch, it drops the old account's weekly usage window once a new five-hour window is read without one (#4520).
+- **The `gh` guards and the pull request cost record read more commands correctly:** the draft, title and machine-local-reference guards no longer skip a `gh` command that follows accented or other multibyte text, and a new pull request is linked to its branch by its own URL, not by one another `gh` command printed. The merge gate now denies a pull request that breaks or removes `.gaia/audit/path-classes.json`, naming the problem, and a commit or push denied over an unreadable `git -C "$VAR"` says to spell the directory out. The build cost in a pull request says "Not yet recorded" when a zero total may be incomplete (#4285, #4299, #4159).
 
 ## [2.4.1] - 2026-12-23
 

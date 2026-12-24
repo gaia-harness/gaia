@@ -116,19 +116,21 @@ _AUDIT_SCOPE_GLOB_AWK='
 _AUDIT_SCOPE_CLASS_KEYS=(app audited instruction lightHardFull maintainerAudited maintainerSpecialist outOfScope releaseSkip schema specialist)
 
 # The jq program that flattens the definition into `<class>\t<glob>` records.
-# A schema other than 1, or a class that is not an array of non-empty strings
-# (an empty glob matches every path), or a glob holding `?` or `[` (git's
-# `:(glob)` pathspec and picomatch read them as wildcards, the compiler below as
-# literals), fails the read: a definition this reader does not understand is unanswerable, never
-# empty. `skip` marks an `audited` glob the release skip may drop.
+# A file holding no JSON value or several, a schema other than 1, a class that
+# is not an array of non-empty strings (an empty glob matches every path), or a
+# glob holding `?` or `[` (git's `:(glob)` pathspec and picomatch read them as
+# wildcards, the compiler below as literals) fails the read: a definition this
+# reader does not understand is unanswerable, never empty. `skip` marks an
+# `audited` glob the release skip may drop.
 # shellcheck disable=SC2016 # jq variables, not shell expansions
 _AUDIT_SCOPE_CLASSES_JQ='
-  if .schema != 1 then error("schema") else . end
-  | ([keys_unsorted[] | select(. != "$comment" and (startswith("_") | not))] - ($known | split(" ") | map(select(. != "")))) as $unknown
+  [inputs] | if length != 1 then error("documents") else .[0] end
+  | if .schema != 1 then error("schema") else . end
+  | ($known | split(" ") | map(select(. != ""))) as $names
+  | ([keys_unsorted[] | select(. != "$comment" and (startswith("_") | not))] - $names) as $unknown
   | if ($unknown | length) > 0 then error("unknown key " + ($unknown | map(if . == "" then "\"\"" else . end) | join(", "))) else . end
   | . as $root
-  | ["outOfScope", "audited", "maintainerAudited", "releaseSkip", "app", "lightHardFull", "instruction"] as $keys
-  | ($keys[] | . as $key | ($root[$key] // []) as $value
+  | (($names - ["schema"])[] | . as $key | ($root[$key] // []) as $value
       | if ($value | type) != "array" or ($value | all(type == "string" and length > 0) | not) then error($key) else . end
       | ([$value[] | select(test("[?\\[]"))] | first) as $wildcard
       | if $wildcard != null then error("wildcard glob " + $wildcard) else . end
@@ -172,6 +174,41 @@ _audit_scope_owner_records() {
   fi
 }
 
+# audit_scope_read_classes <classes-file> [name for messages]
+#
+# Prints the file's class records, `<class>\t<glob>`. Returns 1 with one stderr
+# line when the file is absent, jq is missing, or _AUDIT_SCOPE_CLASSES_JQ refuses it.
+audit_scope_read_classes() {
+  local classes_file="$1" classes_name="${2:-$1}" records known_keys read_error=""
+  # The keys are joined with an explicit space, the separator the jq program
+  # splits on: "${array[*]}" joins on the caller's IFS.
+  known_keys="$(printf '%s ' ${_AUDIT_SCOPE_CLASS_KEYS[@]+"${_AUDIT_SCOPE_CLASS_KEYS[@]}"})"
+  if [ -f "$classes_file" ] && command -v jq >/dev/null 2>&1; then
+    # A valid file may name no glob at all (every path audited), so success is
+    # jq's exit status, never a non-empty answer. jq's stderr never joins the
+    # records; on failure a second run reads it for the message.
+    if records="$(jq -nr --arg known "$known_keys" "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>/dev/null)"; then
+      printf '%s\n' "$records"
+      return 0
+    fi
+    read_error="$(jq -nr --arg known "$known_keys" "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>&1 >/dev/null)"
+  fi
+  case "$read_error" in
+    *'wildcard glob '*)
+      read_error="${read_error#*wildcard glob }"
+      printf 'audit-scope: the path classes in %s hold a glob with ? or [ (%s), which git and the audit driver read as wildcards; spell the path without them\n' "$classes_name" "${read_error%%$'\n'*}" >&2
+      ;;
+    *'unknown key '*)
+      read_error="${read_error#*unknown key }"
+      printf 'audit-scope: the path classes in %s hold a key that is not a class (%s); rename each to a class, or prefix it with _ to keep it as a note\n' "$classes_name" "${read_error%%$'\n'*}" >&2
+      ;;
+    *)
+      printf 'audit-scope: cannot read the path classes in %s; restore it from the copy GAIA ships (jq is required)\n' "$classes_name" >&2
+      ;;
+  esac
+  return 1
+}
+
 # --- audit_scope_init <root> [classes-file] [protected-file] [enforcement-file] [wiki-tree-ish] [page-base]
 #
 # Reads <root>/.gaia/audit/path-classes.json (or the named file) and compiles
@@ -184,10 +221,10 @@ _audit_scope_owner_records() {
 # merge base's copies). <page-base> adds its wiki pages to the working tree's
 # candidates (the diff base, for a caller that classifies a branch's changes in
 # its working tree). Safe to call more than once: each call resets. Returns 1, with
-# one stderr line, when the definition is absent, a file does not parse or
-# holds a key that is not a class, jq is missing, or git cannot list the wiki
-# pages or search the instruction files: there is no fallback definition, and a caller
-# reads that as "cannot answer", never as "nothing is in scope".
+# one stderr line, when audit_scope_read_classes refuses the definition, an
+# owner file does not parse, or git cannot list the wiki pages or search the
+# instruction files: there is no fallback definition, and a caller reads that as
+# "cannot answer", never as "nothing is in scope".
 
 audit_scope_init() {
   local root="$1" classes_file="${2:-}" records class regex owner_records wiki_records
@@ -206,32 +243,8 @@ audit_scope_init() {
   _AUDIT_SCOPE_LIGHT_HARD_FULL=""
   _AUDIT_SCOPE_READY=0
 
-  # A valid file may name no glob at all (every path audited), so success is
-  # jq's exit status, never a non-empty answer.
-  # The keys are joined with an explicit space, the separator the jq program
-  # splits on: "${array[*]}" joins on the caller's IFS. jq's stderr never joins
-  # the records; on failure a second run reads it for the message.
-  local readable=0 unknown_keys="" wildcard_glob="" read_error="" known_keys
-  records=""
-  known_keys="$(printf '%s ' ${_AUDIT_SCOPE_CLASS_KEYS[@]+"${_AUDIT_SCOPE_CLASS_KEYS[@]}"})"
-  if [ -f "$classes_file" ] && command -v jq >/dev/null 2>&1; then
-    records="$(jq -r --arg known "$known_keys" "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>/dev/null)" && readable=1
-    if [ "$readable" -ne 1 ]; then
-      read_error="$(jq -r --arg known "$known_keys" "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>&1 >/dev/null)"
-      case "$read_error" in *'unknown key '*) unknown_keys="${read_error#*unknown key }" ;; esac
-      case "$read_error" in *'wildcard glob '*) wildcard_glob="${read_error#*wildcard glob }" ;; esac
-      unknown_keys="${unknown_keys%%$'\n'*}" wildcard_glob="${wildcard_glob%%$'\n'*}"
-    fi
-  fi
-  if [ "$readable" -ne 1 ]; then
+  if ! records="$(audit_scope_read_classes "$classes_file")"; then
     _audit_scope_release_reset 0
-    if [ -n "$wildcard_glob" ]; then
-      printf 'audit-scope: the path classes in %s hold a glob with ? or [ (%s), which git and the audit driver read as wildcards; spell the path without them\n' "$classes_file" "$wildcard_glob" >&2
-    elif [ -n "$unknown_keys" ]; then
-      printf 'audit-scope: the path classes in %s hold a key that is not a class (%s); rename each to a class, or prefix it with _ to keep it as a note\n' "$classes_file" "$unknown_keys" >&2
-    else
-      printf 'audit-scope: cannot read the path classes in %s; restore it from the copy GAIA ships (jq is required)\n' "$classes_file" >&2
-    fi
     return 1
   fi
   if ! owner_records="$(_audit_scope_owner_records "$protected_file" "$enforcement_file")"; then

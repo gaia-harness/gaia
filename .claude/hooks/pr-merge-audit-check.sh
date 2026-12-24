@@ -49,7 +49,8 @@
 #   before it posts any stamp. A clean record for local HEAD sends it to the
 #   record check (4), with no review and no stamp.
 #
-#   4. The record check above.
+#   4. The record check above. It also denies when the pull request's own copy
+#      of .gaia/audit/path-classes.json does not read.
 #
 # Both bypasses bind to the pull request the command names, and on their allow
 # this gate posts the GAIA-Audit status branch protection waits on
