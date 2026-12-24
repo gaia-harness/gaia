@@ -67,6 +67,7 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/pr-merge-audit-check.sh'     # the merge gate, run from the acting tree
   '.claude/hooks/pr-merge-audit-check-binding.sh'    # the merge gate's audit record check
   '.claude/hooks/pr-merge-audit-check-bypass.sh'     # the merge gate's bypasses and their stamp
+  '.claude/hooks/pr-merge-audit-check-github.sh'     # the merge gate's bounded gh calls
   '.claude/hooks/pr-merge-audit-check-review.sh'     # the PR review a bypassed merge owes
   '.claude/hooks/pr-merge-audit-check-unattended.sh' # the merge gate's unattended arm
   '.claude/hooks/lib/cross-repo-refusal.sh'   # the fork refusal the audit and the merge gate apply

@@ -111,6 +111,7 @@
     ".claude/hooks/ports-session-start.sh": "owned",
     ".claude/hooks/pr-merge-audit-check-binding.sh": "owned",
     ".claude/hooks/pr-merge-audit-check-bypass.sh": "owned",
+    ".claude/hooks/pr-merge-audit-check-github.sh": "owned",
     ".claude/hooks/pr-merge-audit-check-review.sh": "owned",
     ".claude/hooks/pr-merge-audit-check-unattended.sh": "owned",
     ".claude/hooks/pr-merge-audit-check.sh": "owned",
@@ -863,7 +864,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-24T16:40:13.304Z",
+  "generated": "2026-12-24T17:22:20.270Z",
   "regions": [],
   "version": "2.4.1"
 }

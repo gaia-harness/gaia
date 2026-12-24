@@ -3,9 +3,9 @@
 #
 # pr-merge-audit-check.sh sources it from its own directory; it is never run on
 # its own. It reads the parent's globals ($command_line, $sha, $root,
-# $gate_arm_note), the libraries the parent loaded, and resolve_pr_record from
-# the bypass sibling. $root is the main checkout, which the parent derives
-# through main-root-lib.sh (gaia_resolve_main_root); the record lives there,
+# $gate_arm_note), the libraries the parent loaded, gate_gh_failure_hint from
+# the github sibling and resolve_pr_record from the bypass sibling. $root is
+# the main checkout, which the parent derives through main-root-lib.sh (gaia_resolve_main_root); the record lives there,
 # never in the acting worktree.
 #
 # .gaia/scripts/pr-review-gate.sh sources it too, only to run
@@ -18,19 +18,6 @@
 # Bash 3.2 compatible (macOS-default bash).
 
 # shellcheck disable=SC2034,SC2154  # the gate globals cross files: the parent and the other siblings set and read them
-
-# gate_gh_failure_hint: the one sentence a deny on a failed gh answer adds: the
-# spent gh budget once $SECONDS reaches it, else a check of gh. The parent's gh wrapper refuses every call once the hook has spent
-# $gate_gh_budget_seconds, and the pull-request record and head lookups drop
-# gh's stderr, so without this a spent budget would read as an auth or network
-# failure.
-gate_gh_failure_hint() {
-  if [ "$SECONDS" -ge "$gate_gh_budget_seconds" ]; then
-    printf 'This hook spent its %ss gh time budget, so gh did not run.' "$gate_gh_budget_seconds"
-  else
-    printf '%s' "Check gh (\`gh auth status\`, the network)."
-  fi
-}
 
 # gate_merge_command_readable: can this gate read the merge command exactly?
 #
