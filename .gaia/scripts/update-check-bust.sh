@@ -14,19 +14,24 @@
 #
 # `deps` sets outdatedCount to 0 and checkedAt to now. `gaia` sets gaiaCurrent
 # and gaiaLatest to the version, gaiaHasUpdate to false, outdatedCount to 0 and
-# checkedAt to now. `fitness` and `recheck` set checkedAt to 0 and nothing else,
-# so the next refresh recomputes. Run `fitness` after the run's cost record is
-# appended, because a refresh landing between the two would stamp the old anchor.
-# `recheck` is for after a dependency update merges: a refresh may already have
-# counted what is still outstanding, so zeroing the count then would hide it.
+# checkedAt to now. `fitness` and `recheck` set checkedAt to 0, so the next
+# refresh recomputes. Run `fitness` after the run's cost record is appended,
+# because a refresh landing between the two would stamp the old anchor.
+# `recheck` is for after a dependency update merges: it also releases a hold's
+# count, so that refresh recounts even when the merge left the lockfile alone. It
+# leaves outdatedCount as it is, since a refresh may already have counted what is
+# still outstanding.
 # checkedAt is integer Unix seconds.
 #
-# `deps` and `gaia` stamp checkedAt so a refresh does not restore the cleared
-# count while the update is only in a worktree or an open pull request, and
-# record updateHold, which keeps it cleared through an early refresh. The hold
-# lasts at most the refresh TTL, and another merge that changes the main
-# checkout's pnpm-lock.yaml or .gaia/VERSION also ends it. check-updates.sh owns
-# when a refresh is forced.
+# `deps` and `gaia` stamp checkedAt and record updateHold, so a refresh does not
+# undo them while the update is only in a worktree or an open pull request. The
+# hold keeps the cleared count and, from a `gaia` bust, the version (no update
+# notice for it) and the dropped claim (no resume notice). The other fields stay
+# cached until a refresh recomputes them, which the TTL running out or the update
+# reaching the main checkout forces if nothing else has. The hold
+# lasts at most the TTL, and another merge that changes the main checkout's
+# pnpm-lock.yaml or .gaia/VERSION also ends it. check-updates.sh owns when a
+# refresh is forced.
 #
 # EVERY OTHER FIELD CARRIES ACROSS UNCHANGED, named above or not. The cache
 # holds observations nothing can reconstruct (cleanseMemoryBaseline, the
@@ -181,7 +186,7 @@ fi
 # The bases are the main checkout's now: the lockfile or VERSION may have moved
 # since the last completed refresh, and a hold that starts stale is dropped by
 # the next one. The main checkout is the tree the cache path sits in. A file that
-# cannot be read there leaves the base that refresh recorded in the cache.
+# cannot be read there leaves the base the last completed refresh recorded in the cache.
 main_root="${CACHE%/.gaia/local/cache/shared/*}"
 dependency_basis=""
 version_basis=""
@@ -220,8 +225,11 @@ case "$MODE" in
       def higher($a; $b): ($a | core) as $x | ($b | core) as $y | if $x != $y then $y > $x else (($a | contains("-")) and (($b | contains("-")) | not)) end;
       if type == "object" then .gaiaCurrent = $version | .gaiaOriginVersion = $version | .gaiaHasUpdate = ((.gaiaLatest | type) == "string" and higher($version; .gaiaLatest)) | .checkedAt = 0 else error("not an object") end'
     ;;
-  fitness | recheck)
+  fitness)
     jq_program='if type == "object" then .checkedAt = 0 else error("not an object") end'
+    ;;
+  recheck)
+    jq_program='if type == "object" then .checkedAt = 0 | (if (.updateHold | type) == "object" then .updateHold.countReleased = true else . end) else error("not an object") end'
     ;;
 esac
 

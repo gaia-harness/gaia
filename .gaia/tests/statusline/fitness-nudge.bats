@@ -1051,7 +1051,7 @@ seed_stale_cache() {
   [ "$(cache_value 'updateHold // "none"')" = "none" ]
 }
 
-@test "a bust after an unrefreshed lockfile change on main still holds the count" {
+@test "a bust after an unrefreshed lockfile or VERSION change on main still holds the count" {
   write_lockfile before
   seed_stale_cache
   write_lockfile pulled
@@ -1061,6 +1061,39 @@ seed_stale_cache() {
   run_refresher
   assert_recomputed
   [ "$(cache_value outdatedCount)" = "0" ]
+
+  echo "case: .gaia/VERSION moved on main before the bust"
+  seed_stale_cache
+  set_version 1.0.1
+  bust --mode gaia --version 1.1.0
+  cache_edit '.probe = 1'
+  run_refresher
+  assert_recomputed
+  [ "$(cache_value outdatedCount)" = "0" ]
+  [ "$(cache_value 'updateHold // "none"')" != "none" ]
+}
+
+@test "a recheck over a live hold recounts and keeps the GAIA half" {
+  write_lockfile before
+  seed_stale_cache
+  bust --mode gaia --version 1.1.0 --drop-claim 42
+  bust --mode recheck
+  export OUTDATED_COUNT_STUB=5
+  cache_edit '.probe = 1'
+  run_refresher
+  assert_recomputed
+  [ "$(cache_value outdatedCount)" = "5" ]
+  [ "$(cache_value gaiaHasUpdate)" = "false" ]
+  [ "$(cache_value updateHold.claim)" = "42" ]
+
+  echo "case: a released hold with no version dates the refresh from now"
+  seed_stale_cache
+  bust --mode deps
+  bust --mode recheck
+  cache_edit '.updateHold.at -= 100 | .probe = 1'
+  run_refresher
+  assert_recomputed
+  [ "$(cache_value checkedAt)" -gt "$(($(cache_value updateHold.at) + 50))" ]
 }
 
 @test "a hold older than the TTL no longer keeps the count" {

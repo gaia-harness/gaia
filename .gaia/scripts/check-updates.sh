@@ -45,8 +45,9 @@
 #                     fitnessBasisVersion / fitnessBasisCloseAt (the
 #                     /gaia-fitness nudge signals, all measured against the
 #                     main checkout; the statusline reads only these fields)
-#   - dependencyBasis (cksum of the main checkout's pnpm-lock.yaml that
-#                     outdatedCount was computed against)
+#   - dependencyBasis (cksum of the main checkout's pnpm-lock.yaml at the last
+#                     refresh, recorded even when the count failed and
+#                     outdatedCount kept its previous value)
 #   - updateHold     (written by update-check-bust.sh; kept while it holds)
 #   - checkedAt      (Unix epoch seconds)
 #
@@ -70,7 +71,8 @@
 # while the update is not on the main checkout.
 # Limits: the hold ends TTL seconds after the bust, so an update still unmerged
 # then is counted again from the main checkout; and any other merge that changes
-# the lockfile or .gaia/VERSION ends it too.
+# the lockfile or .gaia/VERSION ends it too. `--mode recheck` releases the count
+# alone.
 #
 # Partial failures are tolerated; exit 0 even if some fields could not be
 # refreshed. Do NOT add `set -e`.
@@ -429,10 +431,12 @@ if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1; then
   [ -n "$update_hold" ] || update_hold="null"
 fi
 if [ "$update_hold" != "null" ]; then
-  outdated_count="$previous_outdated_count"
-  case "$outdated_count" in
-    ''|*[!0-9]*) outdated_count=0 ;;
-  esac
+  if [ "$(printf '%s' "$update_hold" | jq -r '.countReleased == true' 2>/dev/null)" != "true" ]; then
+    outdated_count="$previous_outdated_count"
+    case "$outdated_count" in
+      ''|*[!0-9]*) outdated_count=0 ;;
+    esac
+  fi
   # versionAt times the GAIA version apart from the count: a later deps bust
   # renews `at` and must not renew this.
   held_version="$(printf '%s' "$update_hold" | jq -r --argjson now "$now" --argjson ttl "$TTL" \
@@ -800,7 +804,8 @@ case "$cleanse_memory_baseline" in
 esac
 
 # ---------- fitness nudge ----------
-# Three reasons share one cached verdict: an adopter finding's grade, blended
+# Three reasons share one cached verdict: an adopter finding's grade (a reason
+# only at B+ or below, a limit the statusline applies), blended
 # harness files an update left behind, and the team's harness commits since the
 # last fitness run. Every git and file read is against STATE_ROOT, the main
 # checkout. Each signal that cannot be read this run keeps its previous cached
@@ -980,10 +985,11 @@ if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1 \
 fi
 
 # A refresh inside a hold dates the cache from the bust, not from now, so its
-# age runs out when the hold does.
+# age runs out when the hold does. A hold with its count released and no held
+# version keeps nothing, so that refresh is dated now.
 if [ "$update_hold" != "null" ] && [ "$checked_at_to_write" != "0" ]; then
   held_since="$(printf '%s' "$update_hold" | jq -r --arg held "$held_version" \
-    'if $held != "" then .versionAt else .at end | floor' 2>/dev/null)"
+    'if $held != "" then .versionAt elif .countReleased == true then empty else .at end | floor' 2>/dev/null)"
   case "$held_since" in
     ''|*[!0-9]*) ;;
     *) checked_at_to_write="$held_since" ;;
