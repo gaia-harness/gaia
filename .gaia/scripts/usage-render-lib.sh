@@ -5,7 +5,7 @@
 #
 # The merge hook prints the per-PR block verbatim, so its Cost line and marker
 # literals are a contract with that hook and with the usage-ledger wiki page,
-# not free text. Refs appear only inside labeled data lines.
+# not free text.
 #
 # Sourced by usage.sh after usage-lib.sh, usage-resolve-lib.sh and
 # usage-active-lib.sh: GAIA_USAGE_VIEW_JQ is composed from GAIA_USAGE_ACTIVE_JQ
