@@ -85,6 +85,9 @@ setup() {
     'more -p Secrets/prod.json' \
     "awk -FF '{ print \$2 }' Secrets/prod.json" \
     "awk -Fv '{ print \$2 }' Secrets/prod.json" \
+    "awk -F\" \" '{ print \$2 }' Secrets/prod.json" \
+    "awk -F' ' '{ print \$2 }' certs/SERVER.KEY" \
+    "sed -e' s/a/b/' Secrets/prod.json" \
     "awk 1 -v Secrets/prod.json" \
     "sed -ee Secrets/prod.json" \
     "perl -Mautodie Secrets/print.pl" \
@@ -183,7 +186,7 @@ setup() {
 }
 
 # bats test_tags=protected
-@test "a word glued to < in quoted text that the split cut is text, and a spaced one is a file" {
+@test "a word glued to < in quoted text is text, and a spaced one is a file" {
   local command
   for command in \
     'git commit -m "feat: add panel (uses <Secrets />)"' \
@@ -193,6 +196,8 @@ setup() {
   done
   for command in \
     'bash -c "cd app; jq . < Secrets/prod.json"' \
+    "bash -c 'jq -r .key < Secrets/prod.json'" \
+    'ssh host "wc -l < Secrets/prod.json"' \
     'bash -c "cd app; cat <Secrets/prod.json"' \
     'ssh host "cd app && head -1 <Secrets/prod.json"' \
     'bash -c "cd app; jq ." <Secrets/prod.json' \
@@ -218,7 +223,7 @@ setup() {
 }
 
 # In some rows the split cuts the quoted value at `(`, `;`, `|` or `&`, so the
-# program after it lands in another segment. The `git commit` row holds `env` as
+# program after it lands in another segment. The `git commit` rows hold `env` as
 # prose in a message, which is no dump either.
 @test "env that runs a program after a quoted value is allowed, and one that names none is denied" {
   local command

@@ -156,7 +156,7 @@ export const isWithheld = (
 
 // How many findings of `defect` only the kept line counts: those of a security
 // accept, or the ones the kept rows withhold that this run does not list itself;
-// of either, less those this run counts among its own diverted findings.
+// of either, less this run's own standing security findings on the defect.
 export const keptUncounted = (
   summary: AuditSummary,
   defect: AcceptedDefect,

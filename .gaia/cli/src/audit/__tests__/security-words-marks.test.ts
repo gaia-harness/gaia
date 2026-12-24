@@ -74,7 +74,7 @@ const rerunState = async (effects: FakeEffects): Promise<AuditState> => {
   return rerunAcceptedPark(effects);
 };
 
-describe('a Minor a park deferred and withheld', () => {
+describe('a Minor a park withheld', () => {
   const park = {
     isEveryStageRun: true,
     stoppingFindings: parked.stoppingFindings,

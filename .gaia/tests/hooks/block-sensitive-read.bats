@@ -251,7 +251,7 @@ run_settings_row() {
 }
 
 # bats test_tags=protected
-@test "a quoted protected word in program text, a setting, a write target or a longer string is allowed" {
+@test "a quoted protected word in program text, a setting, a write target or a longer string is allowed, and a file beside it is denied" {
   local command
   # shellcheck disable=SC2016
   for command in \
@@ -286,9 +286,9 @@ run_settings_row() {
     'grep -rne"open SERVER.KEY now" notes.txt'; do
     run_verdict_row "Bash|allow|$command" || return 1
   done
-  # A file after a quoted pattern is still a path, judged in any letter case; a
-  # continuation word, or a word after a quoted `<`, spelled exactly as a protected
-  # path is still judged.
+  # A file after a quoted pattern, or after a quoted `<` and a blank, is a path,
+  # judged in any letter case. A continuation word, or a word glued to a quoted
+  # `<`, is judged only when spelled exactly as a protected path.
   for command in \
     'grep "a b" .ENV' \
     'rg "a b" .ENV' \

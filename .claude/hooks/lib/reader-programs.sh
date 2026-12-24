@@ -160,7 +160,8 @@ _gaia_ro_plain_operands() {
       case "$flag" in
         --*=*) ;;
         --*) next_is_text=1 ;;
-        *) if [ -z "${BASH_REMATCH[1]}" ]; then next_is_text=1; fi ;;
+        # In `-F" "` the value goes on after the blank, inside the open quote.
+        *) if [ -z "${BASH_REMATCH[1]}$_gaia_ro_open_quote" ]; then next_is_text=1; fi ;;
       esac
     else
       case "$command_word:$flag" in
@@ -232,16 +233,16 @@ _gaia_ro_redirect_operand() {
     _gaia_ro_track_quotes "$before"
     open_before=$_gaia_ro_open_quote
     [ -z "$ends_open" ] || open_before=''
-    # A `<` inside a quote of a segment that starts and ends outside quotes is
-    # text (a JSX tag in a pattern or a message), unless a reader is named ahead
-    # of it inside that quote, as in `bash -c 'cat < file'`.
-    if [ -n "$open_before" ] && [ -z "$_gaia_ro_command_quote" ] \
+    # A word glued to a `<` inside a quote of a segment that starts and ends
+    # outside quotes is text (a JSX tag in a pattern or a message), unless a
+    # reader is named ahead of it inside that quote, as in `bash -c 'cat <file'`.
+    # With a blank after the `<`, it stays a file, as in `bash -c 'jq . < file'`.
+    if [ -n "$open_before" ] && [ "$is_glued" -eq 1 ] && [ -z "$_gaia_ro_command_quote" ] \
       && [[ ! "${before#*"$open_before"}" =~ $_gaia_ro_reader_pattern ]]; then
       _gaia_ro_is_text=1
     fi
     # So is a word glued to the `<` when the segment starts inside a quote that
-    # is still open there and no reader is named before it. With a blank after
-    # the `<`, it stays a file, as in `bash -c "cd app; jq . < file"`.
+    # is still open there and no reader is named before it.
     if [ -n "$_gaia_ro_command_quote" ] && [ "$is_glued" -eq 1 ] && [[ ! "$before" =~ $_gaia_ro_reader_pattern ]]; then
       _gaia_ro_open_quote=$_gaia_ro_command_quote
       _gaia_ro_track_quotes "$before"

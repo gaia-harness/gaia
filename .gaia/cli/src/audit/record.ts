@@ -167,7 +167,8 @@ export const auditRecordSchema = z.strictObject({
   /** The run's wall time in seconds, as the summary comment reports it. */
   wall_seconds: z.number().int().nonnegative().optional(),
   /**
-   * How many standing security findings no accept settles, left out of `findings`.
+   * How many standing security findings no accept settles, left out of `findings`,
+   * not counting those a park stopped on.
    * A rerun that a person's accepts start at this head never reads them from
    * here, so its comment adds this count, less each one the rerun's own stages
    * raised again.
