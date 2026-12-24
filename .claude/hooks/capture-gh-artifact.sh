@@ -134,6 +134,7 @@ branch="$(git branch --show-current 2>/dev/null || true)"
 # is masked.
 _gh_create_seen=0 _gh_other_seen=0 _gh_create_silent=0 _gh_prefix_repository=""
 _gh_create_previews=0 _gh_create_masked=0 _gh_link_printers=0
+_gh_later_printers=0 _gh_redirect_target=""
 
 # Drops what the shell reads ahead of a command's own first word: a group
 # opener, a reserved word, an assignment. An assignment holding a substitution
@@ -183,6 +184,29 @@ _gh_redirects_stdout() {
   _gh_any_word_matches "$redirection_word"
 }
 
+# Keeps the file the create's stdout was sent to, so reading it back is not
+# taken for another command's link.
+_gh_note_redirect_target() {
+  local word named=0 redirection_word='^1?>[^[:space:]]*$'
+  for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
+    if [ "$named" = 1 ]; then _gh_redirect_target="${word%)}"; return 0; fi
+    [[ $word =~ $redirection_word ]] || continue
+    word="${word#*>}"
+    word="${word#[>|]}"
+    if [ -n "$word" ]; then _gh_redirect_target="${word%)}"; return 0; fi
+    named=1
+  done
+}
+
+# 0 when the statement gaia_walk_next last read in <text> sends nothing to
+# stdout. The scanner cuts `&>file` at the ampersand, so that form shows only
+# in the text.
+_gh_statement_output_leaves() {
+  # The walk's offsets count bytes.
+  local LC_ALL=C
+  _gh_redirects_stdout || [ "${1:$((GAIA_WALK_END - 1)):2}" = '&>' ]
+}
+
 # Called for every statement of <text>, in order. A command after the create
 # that is joined by anything but `&&` can hide the create's failure from the
 # call's exit status; _gh_create_masked records one.
@@ -203,40 +227,6 @@ _gh_note_chaining() {
   fi
 }
 
-# 0 when a `--json` field list among the words can print a pull request URL:
-# it names `url` or a `...References` field, or it cannot be read.
-_gh_json_fields_hold_link() {
-  local word fields expects_fields=0 link_field='(^|,)(url|[A-Za-z]*References)(,|$)'
-  for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
-    case "$word" in
-      --json) expects_fields=1; continue ;;
-      --json=*) fields="${word#*=}" ;;
-      *) [ "$expects_fields" = 1 ] || continue; fields="$word" ;;
-    esac
-    expects_fields=0
-    case "$fields" in *'$'* | *'`'*) return 0 ;; esac
-    fields="${fields//[\"\')]/}"
-    if [[ $fields =~ $link_field ]]; then return 0; fi
-  done
-  # A `--json` with no word after it has a list this read cannot see.
-  [ "$expects_fields" = 1 ]
-}
-
-# 0 when the gh statement in GAIA_FIRST_COMMAND_WORDS, already past
-# gaia_gh_subcommand_index, can print a pull request URL alone on a line.
-_gh_statement_prints_link() {
-  local subcommand verb
-  subcommand="${GAIA_FIRST_COMMAND_WORDS[$GAIA_GH_SUBCOMMAND_INDEX]:-}"
-  verb="${GAIA_FIRST_COMMAND_WORDS[$((GAIA_GH_SUBCOMMAND_INDEX + 1))]:-}"
-  [ "${subcommand%%)*}" != api ] || return 0
-  [ "$subcommand ${verb%%)*}" != 'pr edit' ] || return 0
-  # The others answer `--json url` with a run, release or repository URL.
-  case "${subcommand%%)*}" in
-    pr | issue | search) _gh_json_fields_hold_link ;;
-    *) return 1 ;;
-  esac
-}
-
 # Sets _gh_continues to how the statement gaia_walk_next last read in <text>
 # goes on: `|` into a pipe, `&` when the scanner cut it at the ampersand of a
 # redirection (`2>&1`, `&>file`), empty when it ended.
@@ -253,27 +243,6 @@ _gh_read_continuation() {
   esac
 }
 
-# 0 when the pipe segment in GAIA_FIRST_COMMAND_WORDS leaves the create's URL
-# alone on its line. A grep does when it looks for the URL and has no option
-# that prints something else (`-q`, `-c`, `-n`, `-l`, `-L`, `-v`, or a long form).
-_gh_passes_url_on() {
-  local word names_url=1
-  case "${GAIA_FIRST_COMMAND_WORDS[0]%%)*}" in
-    cat | head | tail | tee) return 0 ;;
-    grep) ;;
-    *) return 1 ;;
-  esac
-  for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
-    case "$word" in
-      --quiet | --silent | --count | --line-number | --files-with* | --invert-match) return 1 ;;
-      --*) ;;
-      -*[qcnlLv]*) return 1 ;;
-      *http* | *github*) names_url=0 ;;
-    esac
-  done
-  return "$names_url"
-}
-
 _gh_read_statements() {
   local verb piped=0
   _gh_continues="" _gh_unchained=0
@@ -287,12 +256,20 @@ _gh_read_statements() {
       [ "$_gh_continues" != '|' ] || piped=1
       # Before any pipe, the piece is still the create's own words, past a `&`.
       if [ "$piped" = 0 ] && _gh_create_opens_no_pull_request; then _gh_create_previews=1; fi
+      _gh_note_redirect_target
       if _gh_redirects_stdout || { [ "$_gh_continues" = '|' ] && ! _gh_passes_url_on; }; then _gh_create_silent=1; fi
       _gh_read_continuation "$1"
       continue
     fi
     _gh_drop_command_prefix
-    [ "${#GAIA_FIRST_COMMAND_WORDS[@]}" -ge 1 ] && [ "${GAIA_FIRST_COMMAND_WORDS[0]}" = gh ] || continue
+    [ "${#GAIA_FIRST_COMMAND_WORDS[@]}" -ge 1 ] || continue
+    if [ "${GAIA_FIRST_COMMAND_WORDS[0]}" != gh ]; then
+      if [ "$_gh_create_seen" = 1 ] && ! _gh_statement_output_leaves "$1" && _gh_statement_reprints_link; then
+        _gh_link_printers=$((_gh_link_printers + 1))
+        _gh_later_printers=$((_gh_later_printers + 1))
+      fi
+      continue
+    fi
     if gaia_gh_subcommand_index; then
       if [ "${GAIA_FIRST_COMMAND_WORDS[$GAIA_GH_SUBCOMMAND_INDEX]:-}" = pr ]; then
         # `(gh pr create)` leaves the closing parenthesis on the verb.
@@ -301,12 +278,15 @@ _gh_read_statements() {
           _gh_create_seen=1 piped=0
           [ "$GAIA_GH_PREFIX_REPOSITORY_GIVEN" = 0 ] || _gh_prefix_repository="$GAIA_GH_PREFIX_REPOSITORY"
           if _gh_create_opens_no_pull_request; then _gh_create_previews=1; fi
+          _gh_note_redirect_target
           if _gh_redirects_stdout; then _gh_create_silent=1; fi
           _gh_read_continuation "$1"
           continue
         fi
       fi
-      if _gh_statement_prints_link; then _gh_link_printers=$((_gh_link_printers + 1)); fi
+      if _gh_statement_prints_link && ! _gh_statement_output_leaves "$1"; then
+        _gh_link_printers=$((_gh_link_printers + 1))
+      fi
     fi
     _gh_other_seen=1
   done
@@ -384,8 +364,10 @@ if [ "$_gh_create_seen" = 0 ] && [[ $command_view =~ $_gh_link_command ]] &&
 fi
 
 # A URL alone on its line, beside a create that did not print its own that way,
-# is another gh command's.
-if [ "$_gh_create_silent" = 1 ] && [ "$_gh_alone" = 0 ]; then _gh_url_unsure=1; fi
+# is another command's.
+if [ "$_gh_create_silent" = 1 ] && { [ "$_gh_alone" = 0 ] || [ "$_gh_later_printers" -gt 0 ]; }; then
+  _gh_url_unsure=1
+fi
 # A create that opened a browser or previewed left no URL, whatever ran beside it.
 if [ "$_gh_create_previews" = 1 ]; then _gh_url_unsure=1; fi
 # A create whose failure the call's exit status hides may have printed nothing,

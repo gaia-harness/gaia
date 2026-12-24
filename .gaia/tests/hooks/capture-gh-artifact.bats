@@ -620,12 +620,29 @@ gh pr create --draft --fill; gh run list --json url~PULL/9\n[]
 gh pr create --draft --fill; gh pr edit --add-label x~PULL/9\nPULL/9
 gh pr create --draft --fill; gh pr view --json url -q .url~PULL/9\nPULL/9
 gh pr create --fill > out.txt && cat out.txt~PULL/9
+gh pr create --draft --fill; gh pr view --json number,url,state~PULL/9\n{"number":9,"url":"PULL/9"}
+gh pr list --head feat/x --json number,url && gh pr create --draft --fill 2>&1 | tail -1~[]\nPULL/9
+gh pr create --draft --fill; gh api repos/o/r/issues/9/labels -f labels[]=x~PULL/9\n[]
+gh pr create --draft --fill; gh api repos/o/r/labels --jq '.[0].name'~PULL/9\nbug
+gh pr create --draft --fill; gh pr edit 9 --add-label x >/dev/null~PULL/9
+gh pr create --draft --fill; gh pr edit --add-label x &>/dev/null~PULL/9
+gh pr create --draft --fill; git log -1 --oneline~PULL/9\nabc1234 fix
 CASES
+
+  # A later command that is not a top-level gh query can print the link alone.
+  for create_command in 'gh pr create --draft --fill; git log -1 --format=%b' \
+    'gh pr create --fill > out.txt && git log -1 --format=%b' \
+    'gh pr create --fill; cat notes.txt' \
+    'gh pr create --fill; prev=$(gh pr view 5 --json url -q .url); echo "$prev"'; do
+    rm -f "$(edge_file)"
+    run_hook "$create_command" "$pull/5"
+    check_no_pr_edge "$create_command"
+  done
 
   # One line, and the other command's `--json` list can print a pull request URL.
   for create_command in $'gh pr create --draft --fill\ngh pr view 5 --json=number,url -q .url' \
-    $'gh pr create --draft --fill\ngh pr view 5 --json "$fields"' \
-    $'gh pr create --draft --fill\ngh issue view 7 --json closedByPullRequestsReferences'; do
+    $'gh pr create --draft --fill\ngh pr view 5 --json "$fields" -q .url' \
+    $'gh pr create --draft --fill\ngh issue view 7 --json closedByPullRequestsReferences -q ".closedByPullRequestsReferences[].url"'; do
     rm -f "$(edge_file)"
     run_hook "$create_command" "$pull/5"
     check_no_pr_edge "$create_command"
