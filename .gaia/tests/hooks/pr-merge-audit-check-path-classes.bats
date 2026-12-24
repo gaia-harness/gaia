@@ -108,7 +108,7 @@ class_sample() {
 # every app glob one that must be labeled and deny, so the table cannot pass by
 # both sides answering the same way everywhere.
 @test "the label resolver and the out-of-scope bypass agree on every outOfScope and app glob of the path classes" {
-  local classes="$MGF_REPO_ROOT/.gaia/audit/path-classes.json" row class glob sample labels rows=0 unlabeled=0 labeled=0
+  local classes="$MGF_REPO_ROOT/.gaia/audit/path-classes.json" class glob sample labels rows=0 unlabeled=0 labeled=0
   [ -f "$classes" ]
   while IFS="$(printf '\t')" read -r class glob; do
     sample="$(class_sample "$glob")"

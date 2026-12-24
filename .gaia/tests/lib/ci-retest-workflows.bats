@@ -100,8 +100,8 @@ print(eval(sys.argv[2]))' "$WORKFLOWS/$1" "$2"
     # reads: without `actions`, no record would ever count.
     lookup="[(j, s) for j in jobs.values() for s in j['steps'] if '--pull-request' in s.get('run', '')][0]"
     # shellcheck disable=SC2016 # a workflow expression
-    [ "$(field "$workflow" "$lookup[1]['env']['HEAD_COMMIT']")" = '${{ github.event.pull_request.head.sha }}' ]
-    [ "$(field "$workflow" "[$lookup[0]['permissions'].get(k) for k in ('actions', 'checks', 'pull-requests')]")" = "['read', 'read', 'read']" ]
+    [ "$(field "$workflow" "${lookup}[1]['env']['HEAD_COMMIT']")" = '${{ github.event.pull_request.head.sha }}' ]
+    [ "$(field "$workflow" "[${lookup}[0]['permissions'].get(k) for k in ('actions', 'checks', 'pull-requests')]")" = "['read', 'read', 'read']" ]
   done < <(retesting_checks)
 
   [ "$(field audit-ci-tests.yml "jobs['audit-ci-tests']['steps'][-1]['if']")" = "needs.shards.result == 'success'" ]
