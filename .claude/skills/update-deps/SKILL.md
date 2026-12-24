@@ -189,6 +189,8 @@ Two actions, once each:
   bash .gaia/scripts/update-check-bust.sh --cache <main checkout path>/.gaia/local/cache/shared/update-check.json --mode deps
   ```
 
+  The outdated count stays cleared for up to 6 hours while the update is not on the main checkout. The other cached values wait for a later refresh, which the update reaching the main checkout forces (header of `.gaia/scripts/check-updates.sh`).
+
 ## Baseline and revert for the override agents
 
 Two agents audit `overrides:`: the one for Phase 0 and Wave A, and the one for Phase 6. For each:
