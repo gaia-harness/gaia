@@ -7,6 +7,8 @@ import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
 
 export type CheckRow = {
   id: number;
+  /** A GitHub Actions job that is queued or running, and needs no person to go on. */
+  isRunningAction?: boolean;
   name: string;
   state: CheckState;
   url: string;
@@ -51,6 +53,15 @@ const checkRunState = (conclusion: unknown): CheckState => {
   return FAILING_CONCLUSIONS.has(conclusion) ? 'fail' : 'pending';
 };
 
+// `waiting` is a job held for a person's approval, such as a protected
+// environment's.
+const isRunningAction = ({
+  app,
+  state,
+  status,
+}: Record<string, unknown>): boolean =>
+  app === 'github-actions' && typeof state !== 'string' && status !== 'waiting';
+
 const commitStatusState = (state: unknown): CheckState => {
   if (state === 'success') return 'pass';
 
@@ -94,7 +105,7 @@ export const readRows = (
   };
   const runs = read(
     'check-runs',
-    '.check_runs[] | {id, name, state: .conclusion, url: .details_url}'
+    '.check_runs[] | {app: .app.slug, id, name, state: .conclusion, status, url: .details_url}'
   );
   const statuses = read(
     'statuses',
@@ -113,7 +124,10 @@ export const readRows = (
     });
 
   return [
-    ...parseLines(runs).map(toRow(checkRunState)),
+    ...parseLines(runs).map((row) => ({
+      ...toRow(checkRunState)(row),
+      isRunningAction: isRunningAction(row),
+    })),
     ...newestPerName(parseLines(statuses).map(toRow(commitStatusState))),
   ];
 };
@@ -148,3 +162,16 @@ export const stateOf = (
 
   return own.some((row) => row.state === 'pass') ? 'pass' : 'pending';
 };
+
+/**
+ * Whether a check has not finished at a head and still can. GitHub reports no
+ * run for a job that waits on others until those end, so a check with no run
+ * counts while any Actions job there runs, and not after: a path-filtered or
+ * renamed check never starts.
+ */
+export const isUnfinished = (
+  rows: readonly CheckRow[],
+  name: string
+): boolean =>
+  stateOf(rows, name) === 'pending' &&
+  rows.some((row) => row.name === name || row.isRunningAction === true);

@@ -5,7 +5,7 @@
  */
 import path from 'node:path';
 import type {CheckRow} from './ci-checks.js';
-import {readRows, stateOf, wasRed} from './ci-checks.js';
+import {isUnfinished, readRows, stateOf, wasRed} from './ci-checks.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {runBounded} from './gate.js';
 import {AuditStop, unfinishedPark} from './model.js';
@@ -127,7 +127,7 @@ const failureLogTail = (
  * starting head as pre-existing and never fixes it, so a run started on one
  * is spent for nothing. Checks that cannot be read refuse too. With
  * `isEveryRowRequired`, for a start that waits for no CI of its own, a
- * required check with no run on the head refuses as well.
+ * required check that never started on the head refuses as well.
  */
 export const requiredChecksProblem = (
   context: CiReadContext,
@@ -147,20 +147,23 @@ export const requiredChecksProblem = (
     return `required check ${red} is red or cancelled on the head; fix or rerun it, then run the audit again`;
   }
 
-  // Otherwise a check with no run on the head is not waited for, as in
-  // `settlePreAuditCi`: a path-filtered or renamed one never starts.
-  const pending = required.find(
-    (name) =>
-      stateOf(rows, name) === 'pending' &&
-      (isEveryRowRequired || rows.some((row) => row.name === name))
-  );
+  const unfinished = required.find((name) => isUnfinished(rows, name));
 
-  if (pending === undefined) return undefined;
+  if (unfinished !== undefined) {
+    return rows.some((row) => row.name === unfinished) ?
+        `required check ${unfinished} has not passed on the head yet; wait for every required check to pass, then run the audit again`
+      : `required check ${unfinished} has no run on the head yet while other GitHub Actions jobs still run there, and may be waiting for them; wait for them to finish, then run the audit again`;
+  }
 
   // Waiting never ends a check that has not started.
-  return rows.some((row) => row.name === pending) ?
-      `required check ${pending} has not passed on the head yet; wait for every required check to pass, then run the audit again`
-    : `required check ${pending} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`;
+  const unstarted =
+    isEveryRowRequired ?
+      required.find((name) => stateOf(rows, name) === 'pending')
+    : undefined;
+
+  return unstarted === undefined ? undefined : (
+      `required check ${unstarted} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`
+    );
 };
 
 const unreadable = (): AuditStop =>
@@ -257,10 +260,7 @@ const waitOutPreAuditChecks = async (
     if (rows === undefined) return;
 
     const running = required.filter(
-      (name) =>
-        stateOf(rows, name) === 'pending' &&
-        !wasRed(rows, name) &&
-        rows.some((row) => row.name === name)
+      (name) => isUnfinished(rows, name) && !wasRed(rows, name)
     );
 
     if (running.length === 0) return;
@@ -276,7 +276,7 @@ const waitOutPreAuditChecks = async (
  * Waits, once, for the required checks still running at the head the audit
  * started from, before the audit's first push. That push cancels them, and a
  * cancelled run is no verdict, so a failure already there would be blamed on
- * the audit. A check with no run yet is not waited for: it may never start.
+ * the audit.
  * At the bound the push goes ahead, and a cancelled check is blamed as before.
  */
 export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {

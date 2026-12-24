@@ -72,7 +72,13 @@ Before a later audit, review the same way, but only what you committed since the
 #### Run it
 
 1. Put wording the user approved word for word under `## Approved wording` in the pull request body, and each deliberate choice a reviewer may question under `## Design choices`, one bullet each. A choice never holds back a Critical, Major or security finding.
-2. Push, then wait for the required checks with `gh pr checks <N> --required --watch`.
+2. Push, then run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 90` in the background: it waits up to 45 minutes. Never use `gh pr checks --required --watch` for this: GitHub lists a required check that waits on other jobs, such as `Vitest and Playwright`, only when those jobs end, so the watch can end green before it.
+   - `GREEN`: go on.
+   - `CHECK_FAILED`: a `GAIA-Audit` failure is an earlier audit's verdict on this head, so go on when it is the only one. For any other, read the job log, run a flake again or push a fix, then wait again.
+   - `CONFLICTING`: merge the default branch in, push, and wait again.
+   - `TIMEOUT`: stderr says why. When no required check is declared, wait for the checks there are with `gh pr checks <N> --watch`, then go on. When a check it names still runs, wait again. When it never started and nothing else runs, go on.
+   - `MERGED` or `CLOSED`: stop, and say so.
+   - Exit 2: fix what stderr names and run it again.
 3. Run `bash .gaia/scripts/rate-limits.sh read`. Open `.claude/doctrine/rate-limit-checkpoint.md` only when a line prints `warning` or `critical`.
 4. **Checkpoint before the wait.** Rewrite `STATE.md` in `.gaia/local/runs/<branch>/` (from the default branch, `.gaia/local/runs/session-<session id>/`): what is running and its log path, the head sha, decisions in force, and what to do on each outcome. After a compaction, read it before acting.
 5. Run the audit in the background and wait for its exit notification; never poll it. `<main-checkout>` is the first line of `git worktree list`: always its bundle, never the branch's. `<worktree>` is the absolute path of the checkout holding the branch.
