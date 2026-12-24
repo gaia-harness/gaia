@@ -63,9 +63,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      actions: read # the release fast path reads main's push runs, the lookup below earlier runs
+      actions: read # the release fast path reads main's push runs
       issues: read # and its ci-red-main issues
-      checks: read # the lookup of the pull request's last green run
+      checks: read # the lookup of the pull request's last green run, which also needs `actions`
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
