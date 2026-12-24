@@ -1,11 +1,17 @@
-import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {requireDevPorts} from '../dev-ports';
 import {findRunInProgressMessage} from '../dev-ports-reuse';
 import {acquireStorybookLock, LOCK_HOLDER_VARIABLE} from './storybook-lock';
-import {findRefusal, runSteps, storybookSteps} from './storybook-steps';
+import {
+  findRefusal,
+  readLaunchers,
+  runSteps,
+  startSupervisedStep,
+  storybookSteps,
+  watchLaunchers,
+} from './storybook-steps';
 
 // Runs `pnpm build-storybook`, `pnpm pw` and `pnpm pw-ui` under the checkout's
 // Storybook lock: `tsx storybook-run.ts <build|test> [arguments]`.
@@ -48,6 +54,9 @@ const isInherited =
   fs.existsSync(path.join(lockDirectory, inheritedHolder));
 const holder = isInherited ? inheritedHolder : String(process.pid);
 
+// A killed `pnpm` above this process ends the run as a SIGTERM to it would.
+watchLaunchers(readLaunchers(), () => process.emit('SIGTERM', 'SIGTERM'));
+
 const lock =
   isInherited ? undefined : await acquireStorybookLock(lockDirectory);
 
@@ -57,10 +66,9 @@ try {
   if (refusal === undefined) {
     process.exitCode = await runSteps({
       startStep: (step) =>
-        spawn('pnpm', step, {
+        startSupervisedStep(['pnpm', ...step], {
           cwd: packageDirectory,
           env: {...process.env, [LOCK_HOLDER_VARIABLE]: holder},
-          stdio: 'inherit',
         }),
       steps: storybookSteps(mode, extraArguments),
     });

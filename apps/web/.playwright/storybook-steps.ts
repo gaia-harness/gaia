@@ -1,6 +1,7 @@
-import {execFileSync} from 'node:child_process';
-import type {ChildProcess} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
+import type {ChildProcess, SpawnOptions} from 'node:child_process';
 import {once} from 'node:events';
+import net from 'node:net';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {describeHeldLock} from './storybook-lock';
 import type {StorybookLock} from './storybook-lock';
@@ -110,6 +111,119 @@ const waitForExit = async (processIds: number[]): Promise<void> => {
   }
 };
 
+const OWNER_PIPE_DESCRIPTOR = 3;
+
+/**
+ * Starts a command under a supervisor that stops the command's process tree once
+ * the caller is gone. The caller holds the other end of a pipe, which the kernel
+ * closes even on SIGKILL, where no handler in the caller runs.
+ */
+export const startSupervisedStep = (
+  command: string[],
+  options: Pick<SpawnOptions, 'cwd' | 'env'> = {}
+): ChildProcess =>
+  spawn(
+    process.execPath,
+    ['--import', 'tsx', import.meta.filename, ...command],
+    {...options, stdio: ['inherit', 'inherit', 'inherit', 'pipe']}
+  );
+
+// The supervisor stays in the terminal's process group, so Ctrl-C and a closed
+// terminal reach the command. It ignores those signals itself, so the tree stays
+// listed under it while the command cleans up.
+const supervise = ([executable, ...commandArguments]: string[]): void => {
+  for (const signal of ['SIGINT', ...FORWARDED_SIGNALS] as const) {
+    process.on(signal, () => {});
+  }
+
+  const child = spawn(executable, commandArguments, {stdio: 'inherit'});
+  const ownerPipe = new net.Socket({fd: OWNER_PIPE_DESCRIPTOR});
+
+  const stopCommand = () => {
+    if (child.pid !== undefined) signalProcessTree(child.pid, 'SIGTERM');
+  };
+  ownerPipe.on('end', stopCommand);
+  ownerPipe.on('error', stopCommand);
+  ownerPipe.resume();
+
+  child.once('error', (error) => {
+    process.stderr.write(`${String(error)}\n`);
+    process.exitCode = 127;
+    ownerPipe.destroy();
+  });
+  child.once('exit', (code) => {
+    process.exitCode = code ?? 1;
+    ownerPipe.destroy();
+  });
+};
+
+const LAUNCHER_CHECK_INTERVAL_MILLISECONDS = 500;
+
+// `pnpm`, its native binary, or `node` running it.
+const PNPM_COMMAND =
+  /^(?:\S*\/)?(?:node\s+(?:--\S+\s+)*(?:\S*\/)?)?pnpm[\w.-]*(?:\s|$)/;
+
+/**
+ * The ancestors of a process up to its outermost `pnpm`, read from a
+ * `ps -o pid=,ppid=,command=` table: the processes a user or a supervisor kills
+ * to stop the run. Empty without a `pnpm` above.
+ */
+export const findLaunchers = (table: string, processId: number): number[] => {
+  const rows = new Map(
+    table.split('\n').map((line) => {
+      const [id, parentId, ...command] = line.trim().split(/\s+/);
+
+      return [
+        Number(id),
+        {command: command.join(' '), parentId: Number(parentId)},
+      ];
+    })
+  );
+  const ancestors: number[] = [];
+  let launcherCount = 0;
+  let current = rows.get(processId)?.parentId ?? 0;
+
+  while (current > 1 && rows.has(current) && !ancestors.includes(current)) {
+    const {command, parentId} = rows.get(current)!;
+    ancestors.push(current);
+    if (PNPM_COMMAND.test(command)) launcherCount = ancestors.length;
+    current = parentId;
+  }
+
+  return ancestors.slice(0, launcherCount);
+};
+
+/** This process's launchers, or none when `ps` cannot say. */
+export const readLaunchers = (): number[] => {
+  try {
+    return findLaunchers(
+      execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid=,command='], {
+        encoding: 'utf8',
+        // Every command line on the machine can pass the 1 MiB default.
+        maxBuffer: 64 * 1024 * 1024,
+      }),
+      process.pid
+    );
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Calls `onGone` once a launcher has died, again on each check until it returns
+ * true. A killed `pnpm` passes nothing on, so nothing else tells the run.
+ */
+export const watchLaunchers = (
+  launchers: number[],
+  onGone: () => boolean
+): void => {
+  const watch = setInterval(() => {
+    if (launchers.every(isProcessAlive)) return;
+    if (onGone()) clearInterval(watch);
+  }, LAUNCHER_CHECK_INTERVAL_MILLISECONDS);
+  watch.unref();
+};
+
 /**
  * Runs the steps in order and resolves with the exit code. It outlives a
  * signaled child so that one can clean up before the lock is released, and
@@ -161,3 +275,5 @@ export const runSteps = async ({
     for (const signal of FORWARDED_SIGNALS) signals.off(signal, forwardSignal);
   }
 };
+
+if (process.argv[1] === import.meta.filename) supervise(process.argv.slice(2));

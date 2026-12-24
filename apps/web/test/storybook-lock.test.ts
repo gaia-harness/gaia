@@ -12,9 +12,11 @@ import {
 } from '../.playwright/storybook-lock';
 import type {StorybookLock} from '../.playwright/storybook-lock';
 import {
+  findLaunchers,
   findRefusal,
   runSteps,
   storybookSteps,
+  watchLaunchers,
 } from '../.playwright/storybook-steps';
 import {isProcessAlive} from '../.playwright/worker-server';
 
@@ -261,4 +263,74 @@ describe('a signal to the wrapper alone', () => {
     await expect(exitCode).resolves.toBe(1);
     expect(isProcessAlive(belowId)).toBe(false);
   });
+});
+
+// No handler runs in a SIGKILLed wrapper, so a real one is killed here.
+test('a killed wrapper leaves nothing of its step running', async () => {
+  const idFile = path.join(createLockDirectory(), 'step');
+  const step = `require('node:fs').writeFileSync(${JSON.stringify(idFile)}, String(process.pid)); setInterval(() => {}, 1000);`;
+  const wrapper = spawn(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      '--input-type=module',
+      '-e',
+      `const {startSupervisedStep} = await import('./.playwright/storybook-steps.ts');
+      startSupervisedStep(${JSON.stringify([process.execPath, '-e', step])});`,
+    ],
+    {cwd: path.resolve(import.meta.dirname, '..'), stdio: 'ignore'}
+  );
+  const readStepId = () => Number(fs.readFileSync(idFile, 'utf8'));
+  onTestFinished(() => {
+    wrapper.kill('SIGKILL');
+
+    if (fs.existsSync(idFile) && isProcessAlive(readStepId())) {
+      process.kill(readStepId(), 'SIGKILL');
+    }
+  });
+  await vi.waitFor(
+    () => {
+      expect(readStepId()).toBeGreaterThan(0);
+    },
+    {interval: 100, timeout: 10_000}
+  );
+  wrapper.kill('SIGKILL');
+
+  await vi.waitFor(
+    () => {
+      expect(isProcessAlive(readStepId())).toBe(false);
+    },
+    {interval: 100, timeout: 10_000}
+  );
+}, 25_000);
+
+// Killing any `pnpm` above the wrapper passes no signal down to it.
+test('a run notices that a `pnpm` above it was killed', async () => {
+  const table = [
+    '    1     0 /sbin/init',
+    '   10     1 -zsh',
+    '   20    10 node /usr/local/bin/pnpm pw',
+    '   30    20 sh -c pnpm -C apps/web pw',
+    '   40    30 /cache/pnpm/pnpm-native -C apps/web pw',
+    '   50    40 sh -c tsx .playwright/storybook-run.ts test',
+    '   60    50 node /repo/node_modules/.bin/tsx storybook-run.ts test',
+    '   70    60 node storybook-run.ts test',
+  ].join('\n');
+
+  // Up to the outermost `pnpm`, so the shell that ran it is not watched.
+  expect(findLaunchers(table, 70)).toStrictEqual([60, 50, 40, 30, 20]);
+
+  const launcher = spawnSleeper();
+  sleepers.push(launcher);
+  const onGone = vi.fn(() => true);
+  watchLaunchers([process.pid, launcher.pid!], onGone);
+  launcher.kill('SIGKILL');
+
+  await vi.waitFor(
+    () => {
+      expect(onGone).toHaveBeenCalledExactlyOnceWith();
+    },
+    {interval: 100, timeout: 5000}
+  );
 });
