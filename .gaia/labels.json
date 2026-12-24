@@ -330,7 +330,7 @@
     {
       "name": "audience:adopter",
       "color": "d9a86c",
-      "description": "Defect an adopter can observe in something GAIA ships",
+      "description": "Adopters can observe it in something GAIA ships",
       "axis": "audience",
       "audience": "maintainer",
       "features": ["tech-debt"],
@@ -343,7 +343,7 @@
     {
       "name": "audience:maintainer",
       "color": "8a5a2b",
-      "description": "Defect observable only in the GAIA maintainer repository",
+      "description": "Observable only in the GAIA maintainer repository",
       "axis": "audience",
       "audience": "maintainer",
       "features": ["tech-debt"],

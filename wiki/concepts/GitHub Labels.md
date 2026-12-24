@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-08-20
-updated: 2026-12-03
+updated: 2026-12-24
 tags: [concept, github, labels, workflow]
 ---
 
@@ -27,7 +27,15 @@ Sync is conservative by design. It renames rather than deleting and recreating, 
 A label GAIA no longer files is kept in the registry with `"deprecated": true` and no feature, and `.gaia/labels.json` is the authority on which entries those are. `gaia labels sync --prune-deprecated` removes them from a repository, and the generated span below leaves deprecated entries out. The `security` label belongs to the `dependabot` feature, owed only when the repository's own Dependabot config file is present.
 <!-- gaia:maintainer-only:start -->
 
-The `audience` axis answers two questions at two layers, under one name. A registry entry's `audience` field decides which clones receive the label; an `audience:*` label records which side can observe the defect it is filed against. So the two `audience:*` entries carry `"audience": "maintainer"` themselves: only this repository files against the split, while `audience:adopter` still means an adopter can observe the defect.
+The `audience` axis answers two questions at two layers, under one name. A registry entry's `audience` field decides which clones receive the label; an `audience:*` label records which side can observe the defect or proposal it is filed on. So the two `audience:*` entries carry `"audience": "maintainer"` themselves: only this repository files against the split, while `audience:adopter` still means an adopter can observe it.
+<!-- gaia:maintainer-only:end -->
+
+## Enhancement issue labels
+
+An `enhancement` issue carries no `difficulty:` or `footprint:` label. One also labeled `tech-debt` is a tech-debt issue, labeled by the `file-tech-debt` skill.
+<!-- gaia:maintainer-only:start -->
+
+In the GAIA maintainer repository, an `enhancement` issue also takes one `audience:` label, chosen as `.claude/skills/file-tech-debt/SKILL.md` `## Choosing the labels` says.
 <!-- gaia:maintainer-only:end -->
 
 <!-- gaia:labels:generated-start -->
@@ -127,8 +135,8 @@ These labels serve the GAIA maintainer repository. Sync never creates them on an
 
 | Label | Color | Description | Created by |
 | --- | --- | --- | --- |
-| `audience:adopter` | `d9a86c` | Defect an adopter can observe in something GAIA ships | tech-debt |
-| `audience:maintainer` | `8a5a2b` | Defect observable only in the GAIA maintainer repository | tech-debt |
+| `audience:adopter` | `d9a86c` | Adopters can observe it in something GAIA ships | tech-debt |
+| `audience:maintainer` | `8a5a2b` | Observable only in the GAIA maintainer repository | tech-debt |
 
 <!-- gaia:maintainer-only:end -->
 ## Deliberately absent
