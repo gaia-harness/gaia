@@ -460,7 +460,7 @@ start_edge_case() {
 
 # A create prints its URL alone on a line. Another command's link, whether a
 # comment's or one mentioned in its output, is never the create's.
-@test "beside another gh command only a URL alone on its line is the create's, and a create that prints none records nothing" {
+@test "beside another gh command only a URL alone on its line is the create's, and a create that prints none writes no edge" {
   local pull=https://github.com/gaia-react/gaia/pull label create_command stdout_text
   start_edge_case feat/bare-url
 
@@ -473,6 +473,8 @@ start_edge_case() {
     "gh pr create --fill 2>&1 | tail -1 | sed 's/^/Created: /'" \
     'gh pr create --fill | grep -oE "[0-9]+$"' \
     'gh pr create --fill | grep -q github' \
+    'gh pr create --fill | grep --quiet github' \
+    'gh pr create --fill | grep --line-number github' \
     'gh pr create --fill &>/dev/null'; do
     rm -f "$(edge_file)"
     run_hook "$create_command; gh pr view 5 --json url -q .url" "Created: $pull/9"$'\n'"$pull/5"
@@ -626,7 +628,7 @@ CASES
 
 # The top-level read does not enter a substitution, so a create there records
 # only when no top-level gh command could have printed the URL.
-@test "a create the top-level read does not see records alone, not beside another gh command, and not when its prefix flag names another repository" {
+@test "a create the top-level read does not see records alone, not beside a gh command that can print a pull request URL, and not when its prefix flag names another repository" {
   local create_command
   build_repo
   cd "$REPO"

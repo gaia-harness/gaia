@@ -476,12 +476,14 @@ PATHS
   [ "$(grep -c '^grep$' "$BATS_TEST_TMPDIR/calls")" -eq 1 ]
 }
 
-@test "derived wiki scope: an instruction class that is not an array of non-empty strings fails the init" {
-  local fixture="$BATS_TEST_TMPDIR/derived-bad"
-  write_fixture_classes "$fixture" '{"schema": 1, "instruction": ".claude/**"}'
-  run bash -c '. "$1"; audit_scope_init "$2"' _ "$SCOPE_LIBRARY" "$fixture"
-  [ "$status" -eq 1 ]
-  grep -qF 'cannot read the path classes' <<<"$output"
+@test "a class that is not an array of non-empty strings, or holds a wildcard glob, fails the init" {
+  local fixture="$BATS_TEST_TMPDIR/derived-bad" classes
+  for classes in '"instruction": ".claude/**"' '"specialist": "x"' '"specialist": ["a?"]' '"maintainerSpecialist": [""]'; do
+    write_fixture_classes "$fixture" "{\"schema\": 1, $classes}"
+    run bash -c '. "$1"; audit_scope_init "$2"' _ "$SCOPE_LIBRARY" "$fixture"
+    [ "$status" -eq 1 ] || { echo "$classes: status $status"; return 1; }
+    grep -qF 'the path classes in' <<<"$output" || { echo "$classes: $output"; return 1; }
+  done
 }
 
 # ---------------------------------------------------------------------------

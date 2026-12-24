@@ -115,7 +115,8 @@ statements_text="${GAIA_VERB_ARM_VIEW:-$command}"
 # only that this session opened a pull request here, and no edge is written.
 # Only the gh commands that can print a pull request URL count, so neither
 # `gh auth status` nor the word gh in a title does. Quoted text spelling one of
-# them still counts, which can only drop an edge.
+# them still counts, which can lose the breadcrumb or the edge, never write a
+# wrong one.
 _gh_command_word='(^|[^[:alnum:]_-])gh[[:space:]]+(-|(pr|issue|api|search|status|project|release|repo|run)([[:space:]]|$))'
 _gh_alone=1
 if [[ $statements_text =~ $_gh_command_word ]] &&
@@ -199,7 +200,7 @@ _gh_read_continuation() {
 
 # 0 when the pipe segment in GAIA_FIRST_COMMAND_WORDS leaves the create's URL
 # alone on its line. A grep does when it looks for the URL and has no option
-# that prints something else (`-q`, `-c`, `-n`, `-l`, `-v`).
+# that prints something else (`-q`, `-c`, `-n`, `-l`, `-L`, `-v`, or a long form).
 _gh_passes_url_on() {
   local word names_url=1
   case "${GAIA_FIRST_COMMAND_WORDS[0]}" in
@@ -209,6 +210,7 @@ _gh_passes_url_on() {
   esac
   for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
     case "$word" in
+      --quiet | --silent | --count | --line-number | --files-with* | --invert-match) return 1 ;;
       --*) ;;
       -*[qcnlLv]*) return 1 ;;
       *http* | *github*) names_url=0 ;;

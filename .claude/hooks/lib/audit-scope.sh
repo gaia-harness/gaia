@@ -126,11 +126,11 @@ _AUDIT_SCOPE_CLASS_KEYS=(app audited instruction lightHardFull maintainerAudited
 _AUDIT_SCOPE_CLASSES_JQ='
   [inputs] | if length != 1 then error("documents") else .[0] end
   | if .schema != 1 then error("schema") else . end
-  | ([keys_unsorted[] | select(. != "$comment" and (startswith("_") | not))] - ($known | split(" ") | map(select(. != "")))) as $unknown
+  | ($known | split(" ") | map(select(. != ""))) as $names
+  | ([keys_unsorted[] | select(. != "$comment" and (startswith("_") | not))] - $names) as $unknown
   | if ($unknown | length) > 0 then error("unknown key " + ($unknown | map(if . == "" then "\"\"" else . end) | join(", "))) else . end
   | . as $root
-  | ["outOfScope", "audited", "maintainerAudited", "releaseSkip", "app", "lightHardFull", "instruction"] as $keys
-  | ($keys[] | . as $key | ($root[$key] // []) as $value
+  | (($names - ["schema"])[] | . as $key | ($root[$key] // []) as $value
       | if ($value | type) != "array" or ($value | all(type == "string" and length > 0) | not) then error($key) else . end
       | ([$value[] | select(test("[?\\[]"))] | first) as $wildcard
       | if $wildcard != null then error("wildcard glob " + $wildcard) else . end
@@ -177,8 +177,7 @@ _audit_scope_owner_records() {
 # audit_scope_read_classes <classes-file> [name for messages]
 #
 # Prints the file's class records, `<class>\t<glob>`. Returns 1 with one stderr
-# line when the file is absent, does not parse, or holds a key that is not a
-# class or a glob the audit driver reads otherwise, or jq is missing.
+# line when the file is absent, jq is missing, or _AUDIT_SCOPE_CLASSES_JQ refuses it.
 audit_scope_read_classes() {
   local classes_file="$1" classes_name="${2:-$1}" records known_keys read_error=""
   # The keys are joined with an explicit space, the separator the jq program
@@ -222,10 +221,10 @@ audit_scope_read_classes() {
 # merge base's copies). <page-base> adds its wiki pages to the working tree's
 # candidates (the diff base, for a caller that classifies a branch's changes in
 # its working tree). Safe to call more than once: each call resets. Returns 1, with
-# one stderr line, when the definition is absent, a file does not parse or
-# holds a key that is not a class, jq is missing, or git cannot list the wiki
-# pages or search the instruction files: there is no fallback definition, and a caller
-# reads that as "cannot answer", never as "nothing is in scope".
+# one stderr line, when audit_scope_read_classes refuses the definition, an
+# owner file does not parse, or git cannot list the wiki pages or search the
+# instruction files: there is no fallback definition, and a caller reads that as
+# "cannot answer", never as "nothing is in scope".
 
 audit_scope_init() {
   local root="$1" classes_file="${2:-}" records class regex owner_records wiki_records

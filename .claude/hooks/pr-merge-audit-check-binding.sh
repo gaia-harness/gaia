@@ -205,6 +205,8 @@ gate_require_readable_path_classes() {
 # a branch's changed driver, run from its worktree, does not clear a merge.
 # The driver refuses to run from any other bundle; a process that forges the
 # field still gets past this check, which reads only what the record says.
+# A clean record still denies when the head's path classes do not read
+# (gate_require_readable_path_classes).
 gate_require_clean_record() {
   local number head base_ref pr_answer record_file record_pr record_head record_base record_verdict record_reason
   local record_driver main_driver
