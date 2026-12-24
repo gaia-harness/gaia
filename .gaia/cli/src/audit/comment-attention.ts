@@ -1,8 +1,4 @@
-/**
- * The audit comment's lists of findings that still need a person: a stopped
- * run's blocking requirement questions and unfixed findings, and the refuted
- * and disputed findings, with who or what refuted each and why.
- */
+/** The audit comment's lists of findings a person still needs to read. */
 import {rowSeverity} from '../residue/left-row.js';
 import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
@@ -21,12 +17,13 @@ import {
   listText,
   rowLocation,
 } from './comment-format.js';
+import {publicCarried} from './comment-withheld.js';
 import type {AuditSummary} from './comment.js';
 import {unsettledQuestion} from './finding-notes.js';
 import {SECURITY_TEXT} from './park-comment.js';
-import {asFinding} from './parked-minors.js';
+import {asPriorFinding} from './parked-minors.js';
 import {leftStandingTag, REASON_TAGS} from './reason-tags.js';
-import {carriedFindings, uncheckedPriors} from './record-tier-fields.js';
+import {uncheckedPriors} from './record-tier-fields.js';
 import type {RecordFinding} from './record.js';
 import type {Finding} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
@@ -57,9 +54,7 @@ const unfixedOf = (
     .filter(
       ({outcome}) => outcome !== undefined && unfixedOutcomes.has(outcome)
     )
-    .map((prior) =>
-      asFinding({...prior, id: prior.id ?? ''}, true, 'the earlier run')
-    )
+    .map(asPriorFinding)
     .filter(
       (finding) =>
         !isAcceptedFinding(settlingOf(summary), finding) &&
@@ -73,7 +68,7 @@ const unfixedOf = (
 // The earlier run's unfixed findings a narrow run carried unchecked and lists
 // nowhere else: a run that stops settles them into no residual.
 const carriedUnfixed = (summary: AuditSummary): Finding[] =>
-  unfixedOf(summary, carriedFindings(summary));
+  unfixedOf(summary, publicCarried(summary));
 
 /** The earlier run's unfixed findings this run left unchecked, those a security finding keeps out of the comment included. */
 export const standingUnfixed = (summary: AuditSummary): Finding[] =>
@@ -247,8 +242,8 @@ const SECURITY_QUESTION_LINE =
 export const hasSecurityQuestion = (summary: AuditSummary): boolean => {
   const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
 
-  // A carried question stays silent when only the shared-file rule marks its
-  // finding security: it was asked of a finding no one flagged. One a review
+  // A carried question stays silent when only the run's security set marks
+  // its finding security: it was asked of a finding no one flagged. One a review
   // flags security this run is noted.
   return summary.findings.some(
     (finding) =>

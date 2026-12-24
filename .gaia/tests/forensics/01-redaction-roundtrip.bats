@@ -101,6 +101,9 @@ redact_case() {
 
   token="sk-$(repeat_char D 20)"
   redact_case "sk- OpenAI key is redacted" "key=$token" "$token" || return 1
+  token="sk-proj-$(repeat_char F 30)"
+  redact_equals "a segmented sk- key inside a sentence is redacted whole" \
+    "request failed for $token (401)" "request failed for <redacted> (401)" || return 1
   token="sk-ant-$(repeat_char E 20)"
   redact_case "sk-ant- takes priority over sk-" "key=$token" "$token" || return 1
 

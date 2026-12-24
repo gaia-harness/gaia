@@ -129,10 +129,7 @@ const settleUnfixedMinors = async (
   loop: LoopContext
 ): Promise<void> => {
   const {context, steps} = flow;
-  const unfixed = authoredStandingMinors(
-    context.state.findings,
-    isRoundAuthored(loop)
-  );
+  const unfixed = authoredStandingMinors(context, isRoundAuthored(loop));
 
   deferByDriver(context, unfixed, 'round');
 
@@ -186,10 +183,7 @@ const lastRoundAndFinish = async (
   loop: LoopContext
 ): Promise<void> => {
   await settleUnfixedMinors(flow, loop);
-  parkOnAuthoredStandingMinors(
-    flow.context.state.findings,
-    isRoundAuthored(loop)
-  );
+  parkOnAuthoredStandingMinors(flow.context, isRoundAuthored(loop));
   loop.lastRoundFindings = new Set(flow.context.state.findings);
   await finishFlow(flow);
 };

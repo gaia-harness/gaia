@@ -29,8 +29,8 @@
 #   - the Read tool against .env and any variant (.env.local, .env.production,
 #     .env.<anything>), excluding the committed .env.example placeholder, and
 #     against secret paths: a basename ending .key or .pem, a basename
-#     containing "credential" (case-insensitive) unless it is a TypeScript
-#     file, and any path under a directory named secrets;
+#     containing "credential" unless it is a TypeScript file, and any path under
+#     a directory named secrets. Both classes match in any letter case;
 #   - the Grep tool's `path` and `glob`, which in content mode return file
 #     contents and so read a path exactly as Read does;
 #   - Bash and Monitor readers against the same sets: cat, head, tail, sed, xxd, od,
@@ -43,8 +43,8 @@
 #
 # The secret-path class differs from the four Read() globs it replaced
 # (Read(**/*.key), Read(**/*.pem), Read(**/*credential*), Read(**/secrets/*))
-# in three ways. Two widen it: the credential match is case-insensitive where
-# the glob was case-sensitive, and any path under a secrets directory matches
+# in three ways. Two widen it: the match ignores letter case where the globs
+# did not, and any path under a secrets directory matches
 # where the glob reached only a file directly inside it. One narrows it: a
 # TypeScript file whose name mentions credentials is readable, because the bare
 # substring denied ordinary source and tests (a login spec named
@@ -73,12 +73,22 @@
 # guessed at. Treat this list as the spellings known to be open, never as a
 # closed set.
 #
+# A command wrapped over lines with a backslash is judged joined, up to a comment.
+# The search for that comment follows quotes only within the wrapped lines and no
+# nested expansion, so a `#` in the tail of a multi-line string or inside `${...}`
+# or `"$(...)"` can pass for a comment, and a read wrapped after it is allowed.
+# A comment straight after a `)` or a backtick passes for part of a word, so when
+# it ends in a backslash, a read wrapped on the lines after it is allowed too.
+# A heredoc body whose last line ends in a backslash takes in its closing line
+# when joined, so under a wrapped opener it can be judged as commands, and a
+# later heredoc can hide a wrapped read between the two.
+#
 # A search filter is judged as a glob by the path predicates, the same
 # best-effort reading the Grep tool arm gives its `glob`. It catches the literal
 # shapes (`rg -g '.env*'`, `--include=.env.local`, `rg -g '*.key'`,
 # `--include='*.pem'`) and passes any glob that only expands onto a protected
 # file: `--include='*'`, a brace glob such as `{.env,x}` or `*.{key,pem}`, a
-# bracket such as `.[e]nv`, an `--iglob` in another case. A filter element
+# bracket such as `.[e]nv`. A filter element
 # starting `!` or `^` is never judged, since ripgrep and ugrep read those as
 # exclusions, so GNU or BSD grep given `--include='!.env'` or
 # `--include='!x.key'` for a file really named that way also passes. File
@@ -96,12 +106,13 @@
 # reader arm has the same defect: a line of a multi-line quoted string, or of a
 # heredoc body not proven data, that starts with a reader and names a dotenv
 # path is denied as a read, as in a body handed to `python3 -` or piped into
-# gh. The direction is fail-closed and no secret escapes, so both deny reasons
-# say it is a text match and name an allowed spelling rather than the guard
-# being repaired here; the repair is a split that does not start a segment from
-# inside a quoted string, or a word that must sit in a real command position
-# before it is ruled on. Both are the same tokenizer work the spelling above
-# defers.
+# gh. Both deny reasons say it is a text match and name an allowed spelling
+# rather than the guard being repaired here. The same split also lets a read
+# through: a quoted pattern holding one of those characters cuts the reader from
+# its file, so `grep 'a|b' .env` is allowed. The repair is a split that does not
+# start a segment from inside a quoted string, or a word that must sit in a real
+# command position before it is ruled on. Both are the same tokenizer work the
+# spelling above defers.
 #
 # Some cases need no tokenizer and are repaired: a heredoc body that is plain
 # data for cat or tee, the file named literally or through a plain `$NAME` or
@@ -139,11 +150,13 @@ set +e
 [ -n "$_library_directory" ] && [ -f "$_library_directory/sensitive-paths.sh" ] && . "$_library_directory/sensitive-paths.sh" 2>/dev/null
 set -e
 if ! type gaia_reader_operands >/dev/null 2>&1 \
-  || ! type gaia_reader_strip_command_prefix >/dev/null 2>&1 \
+  || ! type gaia_reader_may_open >/dev/null 2>&1 \
+  || ! type gaia_reader_read_tokens >/dev/null 2>&1 \
   || ! type gaia_reader_strip_quotes >/dev/null 2>&1 \
   || ! type gaia_reader_drop_data_heredoc_bodies >/dev/null 2>&1 \
   || ! type is_dotenv_path >/dev/null 2>&1 \
-  || ! type is_secret_path >/dev/null 2>&1; then
+  || ! type is_secret_path >/dev/null 2>&1 \
+  || ! type gaia_names_sensitive_word >/dev/null 2>&1; then
   # A guard that cannot load its own grammar must not report clean, and only
   # exit 2 or a structured deny achieves that. Under this hook's registration any
   # other non-zero exit is NON-BLOCKING (`wiki/concepts/Claude Hooks.md`): the tool
@@ -185,11 +198,10 @@ if ! type gaia_require_jq >/dev/null 2>&1; then
   printf 'BLOCKED: block-sensitive-read.sh cannot load lib/jq-availability.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-gaia_require_jq 'the dotenv and secret-path read guard' "$payload" tool_input 'env' '.key' '.pem' 'credential' 'secrets'
-# `env` subsumes both `.env` and `printenv`. Matching is case-insensitive where
-# is_secret_path (lib/sensitive-paths.sh) is case-sensitive for the extensions,
-# so this arm is the wider of the two and refuses a superset of what the parsed
-# path predicates deny.
+gaia_require_jq 'the dotenv and secret-path read guard' "$payload" tool_input ${GAIA_SENSITIVE_WORDS[@]+"${GAIA_SENSITIVE_WORDS[@]}"}
+# `env` subsumes both `.env` and `printenv`. A word matches as a bare substring
+# of the payload text gaia_require_jq keeps, so this arm also refuses calls the
+# path predicates allow. It misses a word split by quotes or a line continuation.
 
 set +e
 # shellcheck source=lib/hook-payload.sh
@@ -200,6 +212,15 @@ if ! type gaia_hook_payload_read >/dev/null 2>&1; then
   exit 2
 fi
 gaia_hook_payload_read_or_refuse "$payload" block-sensitive-read.sh
+
+set +e
+# shellcheck source=lib/safe-read.sh
+[ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/safe-read.sh" ] && . "$_jq_library_directory/safe-read.sh" 2>/dev/null
+set -e
+if ! type gaia_safe_read_words >/dev/null 2>&1 || ! type gaia_safe_read_fields >/dev/null 2>&1 || ! type gaia_safe_strip_quote_bytes_or_refuse >/dev/null 2>&1 || ! type gaia_safe_join_wrapped_lines >/dev/null 2>&1; then
+  printf 'BLOCKED: block-sensitive-read.sh cannot load lib/safe-read.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+  exit 2
+fi
 tool_name="$GAIA_HOOK_TOOL_NAME"
 
 DENY_DOTENV_TOOL="BLOCKED: reading '.env' / '.env.*' files is denied to protect local secrets. Only '.env.example' is readable. Next step: refer to the variable by its name, never its value; read '.env.example' for the list of keys; and ask the user for any value that is not secret. Never copy, grep or re-encode the file to get around this guard. This guard is heuristic defense-in-depth, not a sandbox."
@@ -224,41 +245,46 @@ deny() {
   exit 0
 }
 
+# A plain read redirect, with or without its descriptor number and its file.
+read_redirect_pattern='^[0-9]*<(.*)$'
+
 # `env` is a dump with no command operand (bare `env`, option flags only,
-# `env -0`). With a command operand it is a runner rather than a dump, so this
-# arm only has to decide the dump question.
+# `env -0`, a redirect). With a command operand it is a runner rather than a
+# dump, so this arm only has to decide the dump question.
 check_env_tokens() {
   local tokens=("$@")
-  local token_count=${#tokens[@]}
-  local i=0
+  local token opened_before
 
-  while [ "$i" -lt "$token_count" ]; do
-    case "${tokens[$i]}" in
-      -*) i=$((i + 1)) ;;
-      *) break ;;
+  _gaia_ro_redirect_pending='' _gaia_ro_open_quote=''
+  for token in ${tokens[@]+"${tokens[@]}"}; do
+    opened_before=$_gaia_ro_open_quote
+    _gaia_ro_track_quotes "$token"
+    # A redirect says where the dump goes, never what to run.
+    if _gaia_ro_take_redirect "$token"; then continue; fi
+    if [[ "$token" =~ $read_redirect_pattern ]]; then
+      [ -n "${BASH_REMATCH[1]}" ] || _gaia_ro_redirect_pending='read'
+      continue
+    fi
+    case "$token" in
+      '#'*) [ -n "$opened_before" ] || break ;;
+      -* | [A-Za-z_]*=*) ;;
+      *) return 0 ;;
     esac
   done
-
-  while [ "$i" -lt "$token_count" ]; do
-    case "${tokens[$i]}" in
-      [A-Za-z_]*=*) i=$((i + 1)) ;;
-      *) break ;;
-    esac
-  done
-
-  if [ "$i" -ge "$token_count" ]; then
-    deny "$DENY_DUMP"
-  fi
-  return 0
+  # The split cut this redirect from its target (`2>&1`, `<&3`), and a program may
+  # follow it. The Bash arm judges the segment again with the redirect rewritten
+  # or dropped. A process substitution (`<(...)`) is never rewritten: `env` runs its
+  # path as a program.
+  [ -z "$_gaia_ro_redirect_pending" ] || return 0
+  deny "$DENY_DUMP"
 }
 
 # Process-environment dumps only. File reads are the operand walk's job.
 check_dump_tokens() {
   local tokens=("$@")
-  local command_word="${tokens[0]:-}"
-  command_word=$(gaia_reader_strip_quotes "$command_word")
 
-  case "$command_word" in
+  gaia_reader_set_stripped "${tokens[0]:-}"
+  case "$GAIA_READER_STRIPPED" in
     env)
       check_env_tokens "${tokens[@]:1}"
       ;;
@@ -276,30 +302,40 @@ check_dump_tokens() {
 # ruling: the dotenv class outranks the secret class across a whole command.
 secret_reader_hit=0
 
+# Whether `env` or `printenv` stands alone as a word, as it must to be the
+# command word of a dump. Forks nothing, like gaia_reader_may_open.
+dump_word_pattern='(^|[^[:alnum:]_./-])(print)?env([^[:alnum:]_./-]|$)'
+may_dump() {
+  local LC_ALL=C
+  [[ "$1" =~ $dump_word_pattern ]]
+}
+
 process_segment() {
   local segment="$1"
-  local segment_command operand
-  local tokens
+  local operand
 
-  segment_command=$(gaia_reader_strip_command_prefix "$segment")
-  # Not a here-string: bash 3.2 fails one it cannot write a temp file for, and
-  # under errexit that exits the hook non-zero, which lets the call through.
-  read -r -a tokens < <(printf '%s\n' "$segment_command")
+  # A segment that names no protected word, or holds nothing that could dump or
+  # read, cannot change the ruling, and a long command has hundreds of them.
+  # Quotes go before the first test, since one can split a word
+  # (`server."key"`).
+  gaia_safe_strip_quote_bytes_or_refuse "$segment"
+  gaia_names_sensitive_word "$GAIA_SAFE_STRIPPED" || return 0
+  may_dump "$segment" || gaia_reader_may_open "$segment" || return 0
 
-  # An empty segment (e.g. between the two words of `true && cat .env.local`,
-  # which the |&;() split turns into an empty run) yields an empty tokens array.
-  # On bash 3.2 under `set -u`, a bare "${tokens[@]}" on an empty array aborts
-  # with "unbound variable" before later segments are evaluated, so guard it.
-  [ "${#tokens[@]}" -eq 0 ] || check_dump_tokens "${tokens[@]}"
+  gaia_reader_read_tokens "$segment" || deny "$DENY_SECRET_READER"
+  # A segment of assignments that ends in a blank leaves no tokens, and on bash
+  # 3.2 under `set -u` a bare "${GAIA_READER_TOKENS[@]}" on an empty array aborts the hook.
+  [ "${#GAIA_READER_TOKENS[@]}" -eq 0 ] || check_dump_tokens "${GAIA_READER_TOKENS[@]}"
 
-  while IFS= read -r operand; do
+  gaia_reader_operands "$segment" || deny "$DENY_SECRET_READER"
+  for operand in ${GAIA_READER_OPERANDS[@]+"${GAIA_READER_OPERANDS[@]}"}; do
     if is_dotenv_path "$operand"; then
       deny "$DENY_DOTENV_READER"
     fi
     if [ "$secret_reader_hit" -eq 0 ] && is_secret_path "$operand"; then
       secret_reader_hit=1
     fi
-  done < <(gaia_reader_operands "$segment")
+  done
   return 0
 }
 
@@ -339,21 +375,32 @@ case "$tool_name" in
     # Captured rather than piped from a process substitution, whose exit status
     # nothing reads: a failed drop would leave the loop no input and allow.
     command_view=$(gaia_reader_drop_data_heredoc_bodies "$command_line") || deny "$DENY_SECRET_READER"
+    # A command wrapped with a backslash is judged joined as well as line by
+    # line. The joined text is masked again, because a wrapped opener can hide its
+    # heredoc from the first mask; that heredoc's lines are still judged as they
+    # stand.
+    case "$command_view" in
+      *$'\\\n'* | *\\)
+        joined_view=$(gaia_safe_join_wrapped_lines "$command_view") || deny "$DENY_SECRET_READER"
+        joined_view=$(gaia_reader_drop_data_heredoc_bodies "$joined_view") || deny "$DENY_SECRET_READER"
+        command_view="$command_view"$'\n'"$joined_view"
+        ;;
+    esac
+    segments=$(printf '%s\n' "$command_view" | tr '|&;()' '\n') || deny "$DENY_SECRET_READER"
     while IFS= read -r segment; do
       process_segment "$segment"
-    done < <(printf '%s\n' "$command_view" | tr '|&;()' '\n')
+    done < <(printf '%s\n' "$segments")
 
-    # The split above cuts `>|`, `>&`, `&>` and `&>>` apart from the reader, so
-    # a segment holding one is judged again with each rewritten to a plain
-    # redirect, which the reader walk tells apart from the operands it reads.
+    # The split above cuts inside `>|`, `>&`, `>&|`, `<&`, `&>` and `&>>`, so a
+    # command holding one is judged again with each rewritten to a plain redirect.
+    # `<&` opens no file, so it is dropped; digits before it name a descriptor only
+    # when they are a whole word.
     case "$command_view" in
-      *'>|'* | *'>&'* | *'&>'*)
-        rejoined_view=$(printf '%s\n' "$command_view" | LC_ALL=C sed 's/&>/>/g; s/>[|&]/>/g') || deny "$DENY_SECRET_READER"
+      *'>|'* | *'>&'* | *'<&'* | *'&>'*)
+        segments=$(printf '%s\n' "$command_view" | LC_ALL=C sed 's/&>/>/g; s/>&\{0,1\}|\{0,1\}/>/g; s/^[0-9]*<&/<\&/; s/\([[:blank:]|&;()]\)[0-9]*<&/\1<\&/g; s/<&[[:blank:]]*[^[:blank:]|&;()<>]*/ /g' | tr '|&;()' '\n') || deny "$DENY_SECRET_READER"
         while IFS= read -r segment; do
-          case "$segment" in
-            *'>'*) process_segment "$segment" ;;
-          esac
-        done < <(printf '%s\n' "$rejoined_view" | tr '|&;()' '\n')
+          process_segment "$segment"
+        done < <(printf '%s\n' "$segments")
         ;;
     esac
 

@@ -68,6 +68,8 @@ const acceptFileSchema = z.object({
 
 /** One recorded accept: the finding and the person's reason. */
 export type Acceptance = {
+  /** When the person gave it. */
+  at?: string;
   finding: StoppingFinding;
   /** The head it was recorded on. */
   head?: string;
@@ -235,10 +237,11 @@ export const readAccepts = (
 
   const impactOf = recordedImpacts(context, head);
 
-  return parsed.data.accepted.map(({finding, reason}) => {
+  return parsed.data.accepted.map(({at, finding, reason}) => {
     const impact = finding.impact ?? impactOf(finding);
 
     return {
+      at,
       finding,
       head,
       ...(impact === undefined ? {} : {impact}),

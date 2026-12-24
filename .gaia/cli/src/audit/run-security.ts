@@ -1,19 +1,37 @@
 /**
  * This run's security set, and the one rule every stage applies with it: a
  * finding in a file that holds a non-refuted security finding of this run is
- * security, whatever its reviewer's own `security` flag said. It keeps
- * findings marked security out of the public summary when another reviewer,
- * earlier or later in the run, reports the same issue without the flag. The
- * set is never carried to another run: a pull request that ever raised a
+ * security, whatever its reviewer's own `security` flag said, and so is one that
+ * states the problem of such a finding, or of a security finding a person
+ * accepted on any head. It keeps an issue out of the public summary when another
+ * reviewer, earlier or later in the run, reports it without the flag. Only an
+ * accept carries words to another run: a pull request that ever raised a
  * security finding is audited in full from then on (`security-seen.ts`).
  */
 import path from 'node:path';
+import {problemText} from '../residue/left-row.js';
 import {escapeRegExp} from '../util/escape-regexp.js';
+import type {Acceptance} from './accept.js';
 import {citedPath} from './repo-relative.js';
+import {withoutSameDefect} from './same-defect.js';
 import type {Finding, ModelCallRecord} from './state.js';
 
-/** The files of this run's security findings, or every file when one names none. */
-export type RunSecuritySet = {files: ReadonlySet<string>; isEveryFile: boolean};
+/**
+ * The problem a summary states, as findings compare it: a sibling's counts as
+ * its origin's.
+ */
+export const statedProblem = (summary: string): string =>
+  problemText(withoutSameDefect(summary));
+
+/**
+ * The files of this run's security findings, or every file when one names none,
+ * and the problems (`statedProblem`) they and any accepts given with them state.
+ */
+export type RunSecuritySet = {
+  files: ReadonlySet<string>;
+  isEveryFile: boolean;
+  words: ReadonlySet<string>;
+};
 
 /**
  * A finding's file as findings compare it: the cited path (`citedPath`)
@@ -44,9 +62,14 @@ export const findingFile = (
 export const isFlagged = (finding: Finding): boolean =>
   finding.isFlaggedSecurity ?? finding.isSecurity;
 
-/** The set from this run's findings: each non-refuted flagged finding's file. */
+/**
+ * The set from this run's findings: each non-refuted flagged finding's file and
+ * words, and the words, never the file, of each of `accepts` a person gave on a
+ * security finding.
+ */
 export const runSecuritySet = (
-  findings: readonly Finding[]
+  findings: readonly Finding[],
+  accepts: readonly Acceptance[] = []
 ): RunSecuritySet => {
   const security = findings.filter(
     (finding) => isFlagged(finding) && finding.outcome !== 'refuted'
@@ -62,12 +85,33 @@ export const runSecuritySet = (
       security.length > 0 &&
       (security.some((finding) => findingFile(finding) === '') ||
         findings.some((finding) => finding.isUnlisted)),
+    words: new Set(
+      [
+        ...security,
+        ...accepts
+          .map(({finding}) => finding)
+          .filter(({isSecurity}) => isSecurity),
+      ]
+        .map(({summary}) => statedProblem(summary))
+        // A finding with no summary states no problem two findings can share.
+        .filter((words) => words !== '')
+    ),
   };
 };
 
+/** Whether `summary` states the problem of a security finding in `set`. */
+export const hasSecurityWords = (
+  set: RunSecuritySet,
+  summary: string
+): boolean => set.words.has(statedProblem(summary));
+
+/** Whether a security finding in `set` shares `finding`'s file. */
+export const isFileCovered = (set: RunSecuritySet, finding: Finding): boolean =>
+  set.isEveryFile || set.files.has(findingFile(finding));
+
 /** Whether `set` makes `finding` security, whatever its own flag says. */
 export const isCoveredBy = (set: RunSecuritySet, finding: Finding): boolean =>
-  set.isEveryFile || set.files.has(findingFile(finding));
+  isFileCovered(set, finding) || hasSecurityWords(set, finding.summary);
 
 /** Whether this run holds a security finding a later stage must not narrow around. */
 export const holdsSecurity = (findings: readonly Finding[]): boolean =>
@@ -100,7 +144,7 @@ export const reopenDeferredSecurity = (finding: Finding): void => {
 /**
  * Sets each finding's mark, in place, to its own flag or the set's cover, and
  * returns them: a mark the set gave is taken back once the set no longer
- * covers the file. Applied as findings enter state, when the leftovers settle,
+ * covers the finding. Applied as findings enter state, when the leftovers settle,
  * and again before publishing.
  */
 export const markRunSecurity = <Marked extends Finding>(

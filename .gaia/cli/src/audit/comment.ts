@@ -25,7 +25,11 @@ import {
   listText,
   totalCost,
 } from './comment-format.js';
-import {keptSecurityLines, leftSection} from './comment-left.js';
+import {
+  keptSecurityLines,
+  leftSection,
+  withheldRowCount,
+} from './comment-left.js';
 import {offeredFields} from './comment-offer.js';
 import {
   costLines,
@@ -35,11 +39,11 @@ import {
 } from './comment-opening.js';
 import {emptyBriefLine} from './comment-sources.js';
 import {testsLines} from './comment-tables.js';
+import {publicCarried} from './comment-withheld.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import {oracleLine} from './oracle-notice.js';
 import type {PricedCall} from './price-calls.js';
-import {carriedFindings} from './record-tier-fields.js';
 import {isStandingSecurity} from './security-record.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {
@@ -123,6 +127,8 @@ export type AuditSummary = {
   tier?: TierPlan;
   verdict: RecordVerdict;
   wallSeconds: number;
+  /** The accepts that only withhold text; see `AuditState`. */
+  withheldAccepts?: readonly Acceptance[];
 };
 
 /** The step a finding came from, as a finding line's `source` field names it. */
@@ -196,12 +202,15 @@ export const renderComment = (
   steps: readonly string[] = []
 ): string => {
   const isClean = summary.verdict === 'clean';
-  const diverted = summary.findings.filter(
-    (finding) => finding.isSecurity
-  ).length;
-  const unfixedCount = summary.findings.filter(isStandingSecurity).length;
+  const carried = publicCarried(summary);
+  const withheldCount = withheldRowCount(summary);
+  const diverted =
+    summary.findings.filter((finding) => finding.isSecurity).length +
+    withheldCount;
+  const unfixedCount =
+    summary.findings.filter(isStandingSecurity).length + withheldCount;
   const unfixed = unfixedCount === 0 ? '' : `, ${unfixedCount} not fixed`;
-  const left = leftSection(summary, carriedFindings(summary));
+  const left = leftSection(summary, carried);
   const lines = [
     SUMMARY_MARKER,
     verdictHeading(summary),
@@ -212,7 +221,7 @@ export const renderComment = (
     ...lineBlock(emptyBriefLine(summary)),
     ...lineBlock(oracleLine(summary)),
     ...(isClean ?
-      descriptionSection(summary, carriedFindings(summary))
+      descriptionSection(summary, carried)
     : [
         ...blockingQuestionsSection(summary),
         ...unfixedSections(summary, {isWithSteps: steps.length > 0}),

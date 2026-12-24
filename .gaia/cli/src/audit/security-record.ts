@@ -14,7 +14,7 @@ import {parseJson} from './step-helpers.js';
 /**
  * A diverted security finding the run did not fix. A flagged one the
  * challenger refuted counts, so a person can check the refutation; a refuted
- * finding that was only marked by its file does not.
+ * finding marked only by the run's security set does not.
  */
 export const isUnfixedSecurity = (finding: Finding): boolean =>
   finding.isSecurity &&

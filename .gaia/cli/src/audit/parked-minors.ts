@@ -90,7 +90,7 @@ export const replacedPark = (
 
 // A record finding as this run's, carried from `from`; `parkedMinors` says
 // which outcome it takes.
-export const asFinding = (
+const asFinding = (
   prior: RecordFinding & {id: string},
   isOutcomeKept: boolean,
   from = 'the parked run at this head'
@@ -112,6 +112,10 @@ export const asFinding = (
     ...keptQuestion(prior, {outcome}),
   };
 };
+
+/** An earlier run's recorded finding as this run's, under its recorded outcome. */
+export const asPriorFinding = (prior: RecordFinding): Finding =>
+  asFinding({...prior, id: prior.id ?? ''}, true, 'the earlier run');
 
 /**
  * Every finding id the parked run at this head recorded, a fixed finding's

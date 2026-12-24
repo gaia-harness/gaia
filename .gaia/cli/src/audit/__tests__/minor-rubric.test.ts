@@ -7,7 +7,7 @@ import {
 import type {RaisedIn} from '../minor-rubric.js';
 import {AuditStop} from '../model.js';
 import type {Finding, LoopContext} from '../state.js';
-import {PROSE_SOURCE} from '../state.js';
+import {emptyAuditState, PROSE_SOURCE} from '../state.js';
 import {finding} from './comment-fixtures.js';
 
 describe('driverDeferral', () => {
@@ -44,7 +44,15 @@ const isAuthored = (entry: Finding): boolean => entry.file === 'src/new.ts';
 const parks = (overrides: Partial<Finding>): boolean => {
   try {
     parkOnAuthoredLeftStanding(
-      [finding({file: 'src/new.ts', ...overrides})],
+      {
+        state: {
+          ...emptyAuditState(),
+          findings: [
+            finding({file: 'src/hole.ts', isSecurity: true, summary: 'a hole'}),
+            finding({file: 'src/new.ts', ...overrides}),
+          ],
+        },
+      },
       isAuthored
     );
 
@@ -90,6 +98,17 @@ describe('parkOnAuthoredLeftStanding', () => {
       {isSecurity: true, outcome: 'recorded', severity: 'Minor'},
       false,
     ],
+    [
+      'an authored Minor that only repeats the words of a security finding',
+      {
+        isFlaggedSecurity: false,
+        isSecurity: true,
+        outcome: 'recorded',
+        severity: 'Minor',
+        summary: 'a hole',
+      },
+      true,
+    ],
   ] as const)('%s', (_name, overrides, expected) => {
     expect(parks(overrides)).toBe(expected);
   });
@@ -106,7 +125,10 @@ describe('isLoopAuthoredMinor', () => {
     ['a prose-check Minor, which bounds its own fixes', PROSE_SOURCE, false],
   ])('%s', (_name, source, expected) => {
     expect(
-      isLoopAuthoredMinor({loop}, finding({severity: 'Minor', source}))
+      isLoopAuthoredMinor(
+        {loop, state: emptyAuditState()},
+        finding({severity: 'Minor', source})
+      )
     ).toBe(expected);
   });
 });

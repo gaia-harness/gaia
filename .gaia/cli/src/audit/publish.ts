@@ -2,6 +2,8 @@ import path from 'node:path';
 import {numberStopping, writeStopping} from './accept.js';
 import {replaceBuildCost} from './build-cost.js';
 import {totalCost} from './comment-format.js';
+import {withheldPriors} from './comment-left.js';
+import {publishedSecuritySet} from './comment-withheld.js';
 import type {AuditSummary} from './comment.js';
 import {renderComment, scrubForGitHubChecked} from './comment.js';
 import type {Effects} from './effects.js';
@@ -24,7 +26,7 @@ import {
 } from './record.js';
 import type {AuditRecord} from './record.js';
 import {rowLinks} from './row-links.js';
-import {markRunSecurity, runSecuritySet} from './run-security.js';
+import {markRunSecurity} from './run-security.js';
 import {writeSecurityRecord} from './security-record.js';
 import type {RecordVerdict} from './state.js';
 import {appendEvent} from './state.js';
@@ -79,7 +81,7 @@ export const publishVerdict = (
   // The backstop to the marking at entry: an outcome set since the last add
   // (a refuted security finding, say) changes the set, so every mark is
   // recomputed before anything publishes.
-  markRunSecurity([...summary.findings], runSecuritySet(summary.findings));
+  markRunSecurity([...summary.findings], publishedSecuritySet(summary));
   let published: AuditSummary = summary;
   // The sha the status lands on: the host refuses one it has never seen, so a
   // local head that is not the PR head parks on the PR head, and the park script
@@ -202,7 +204,7 @@ export const publishVerdict = (
     writeSecurityRecord(
       {effects, isAdded: published.accepted.length > 0, mainRoot, pr},
       published.head,
-      published.findings
+      [...published.findings, ...withheldPriors(published)]
     );
   }
 

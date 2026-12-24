@@ -178,8 +178,13 @@ export const auditFlow: AuditFlow = async (session) => {
 
   // This head's own accepts are rulings too: they did not end the run above,
   // and a person's ruling still binds the judging, except a security accept,
-  // which `acceptRulings` drops.
-  if (!state.isAcceptUnavailable) {
+  // which `acceptRulings` drops. When no accept can count, they are read only to
+  // keep a security one's words out of the comment.
+  if (state.isAcceptUnavailable) {
+    state.withheldAccepts = withEarlierAccepts(
+      readAccepts(acceptContext, preflight.preAuditHead)
+    );
+  } else {
     state.headAccepts = readAccepts(acceptContext, preflight.preAuditHead);
     state.everyAccept = withEarlierAccepts(state.headAccepts);
   }

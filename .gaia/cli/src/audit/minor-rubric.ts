@@ -10,7 +10,7 @@ import {isAcceptedFinding} from './accept.js';
 import {publicName} from './challenge.js';
 import {AuditStop} from './model.js';
 import {LEFT_STANDING} from './review-scope.js';
-import {isCoveredBy, isFlagged, runSecuritySet} from './run-security.js';
+import {isFileCovered, isFlagged, runSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {
   isAbandonedFixNote,
@@ -80,45 +80,44 @@ const isTakenMinor = (
   isAuthored(finding);
 
 /**
- * Whether `finding` is security only because a test its own abandoned fix
- * discarded shares its file. `target` is the finding that fix was for, when
- * `finding` raises it again.
+ * Whether the security handling holds `finding` back from an ordinary fix: its
+ * own flag, or a security finding in its file. One that only states a security
+ * finding's problem in another file is still fixed, with its text kept out of
+ * the comment. Outside the full loop, so is one whose file is covered only by a
+ * test its own abandoned fix discarded. `target` is the finding that fix was
+ * for, when `finding` raises it again.
  */
-export const isSecurityByOwnTest = (
-  {state}: Pick<FlowContext, 'state'>,
+export const isSecurityHeld = (
+  {loop, state}: Pick<FlowContext, 'loop' | 'state'>,
   finding: Finding,
   target: Finding = finding
 ): boolean =>
   finding.isSecurity &&
-  !isFlagged(finding) &&
-  !isCoveredBy(
-    runSecuritySet(
-      state.findings.filter(
-        ({discardedTestTargets}) =>
-          discardedTestTargets?.includes(target.id) !== true
-      )
-    ),
-    finding
-  );
+  (isFlagged(finding) ||
+    isFileCovered(
+      runSecuritySet(
+        state.findings.filter(
+          ({discardedTestTargets}) =>
+            loop !== undefined ||
+            discardedTestTargets?.includes(target.id) !== true
+        )
+      ),
+      finding
+    ));
 
 /**
- * An authored Minor a fix takes; never one a person accepted, a security
- * finding, nor a prose-check finding, whose check bounds its own fixes. Outside
- * the full loop, one that is security only by its own discarded test still
- * counts, since only its retry can prove that test's hole closed.
+ * An authored Minor a fix takes; never one a person accepted, one the security
+ * handling holds (`isSecurityHeld`), nor a prose-check finding, whose check
+ * bounds its own fixes.
  */
 export const isFixableMinor = (
   context: MinorContext,
   finding: Finding
 ): boolean =>
-  context.loop === undefined ?
-    isTakenMinor(
-      context.isUnacceptedAuthored,
-      isSecurityByOwnTest(context, finding) ?
-        {...finding, isSecurity: false}
-      : finding
-    )
-  : isTakenMinor(context.loop.isUnacceptedAuthored, finding);
+  isTakenMinor((context.loop ?? context).isUnacceptedAuthored, {
+    ...finding,
+    isSecurity: isSecurityHeld(context, finding),
+  });
 
 /**
  * Whether a fix of `findings` holds only authored Minors outside the full
@@ -145,9 +144,9 @@ export const readsEarlierNotes = (
 
 /** An authored Minor the full loop settles; never one in any other flow. */
 export const isLoopAuthoredMinor = (
-  {loop}: Pick<FlowContext, 'loop'>,
+  context: Pick<FlowContext, 'loop' | 'state'>,
   finding: Finding
-): boolean => isTakenMinor(loop?.isUnacceptedAuthored, finding);
+): boolean => context.loop !== undefined && isFixableMinor(context, finding);
 
 const driverCriterion = (
   finding: Finding,
@@ -245,28 +244,30 @@ export const deferByDriver = (
   }
 };
 
+type StandingContext = Pick<FlowContext, 'loop' | 'state'>;
+
 /**
- * The authored, non-security findings a settle would leave standing as
- * residuals. In the full loop each one is a fault: it should have
- * been fixed, deferred or parked.
+ * The authored findings a settle would leave standing as residuals, less those
+ * the security handling holds (`isSecurityHeld`). In the full loop each one is
+ * a fault: it should have been fixed, deferred or parked.
  */
 const authoredLeftStanding = (
-  findings: readonly Finding[],
+  context: StandingContext,
   isAuthored: (finding: Finding) => boolean
 ): Finding[] =>
-  findings.filter(
+  context.state.findings.filter(
     (finding) =>
-      !finding.isSecurity &&
       (finding.outcome === 'open' || LEFT_STANDING.includes(finding.outcome)) &&
-      isAuthored(finding)
+      isAuthored(finding) &&
+      !isSecurityHeld(context, finding)
   );
 
-/** The authored Minors among `findings` a settle would leave standing as residuals. */
+/** The run's authored Minors a settle would leave standing as residuals. */
 export const authoredStandingMinors = (
-  findings: readonly Finding[],
+  context: StandingContext,
   isAuthored: (finding: Finding) => boolean
 ): Finding[] =>
-  authoredLeftStanding(findings, isAuthored).filter(
+  authoredLeftStanding(context, isAuthored).filter(
     (finding) => !isCriticalOrMajor(finding)
   );
 
@@ -284,16 +285,16 @@ const parkOnStanding = (standing: readonly Finding[]): void => {
 
 /** Parks when an authored finding would be left untracked. */
 export const parkOnAuthoredLeftStanding = (
-  findings: readonly Finding[],
+  context: StandingContext,
   isAuthored: (finding: Finding) => boolean
 ): void => {
-  parkOnStanding(authoredLeftStanding(findings, isAuthored));
+  parkOnStanding(authoredLeftStanding(context, isAuthored));
 };
 
 /** Parks when an authored Minor would be left untracked. */
 export const parkOnAuthoredStandingMinors = (
-  findings: readonly Finding[],
+  context: StandingContext,
   isAuthored: (finding: Finding) => boolean
 ): void => {
-  parkOnStanding(authoredStandingMinors(findings, isAuthored));
+  parkOnStanding(authoredStandingMinors(context, isAuthored));
 };

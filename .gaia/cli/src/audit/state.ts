@@ -103,9 +103,9 @@ export type Finding = {
   /** Set with a judge's `direction`, until `checkDirection` has read it. */
   isDirectionUnchecked?: boolean;
   /**
-   * The reviewer's own security flag. `isSecurity` is this flag or this run's
-   * shared-file rule (`run-security.ts`), recomputed as findings are added, when the
-   * leftovers settle, and again before publishing.
+   * The reviewer's own security flag. `isSecurity` is this flag or the cover of
+   * this run's security set, by file or by words (`run-security.ts`), recomputed
+   * as findings are added, when the leftovers settle, and again before publishing.
    */
   isFlaggedSecurity?: boolean;
   /** Set when the judge directed a different repair of it. */
@@ -221,7 +221,7 @@ export type AuditState = {
    * again. Absent when none can count.
    */
   headAccepts?: Acceptance[];
-  /** The branch changes what records an accept, so no accept counts for it. */
+  /** The branch changes what records an accept, so no accept counts for it (`withheldAccepts`). */
   isAcceptUnavailable?: boolean;
   /**
    * A requirement conflict parked the run from a challenge step, or on the
@@ -292,6 +292,11 @@ export type AuditState = {
   testValue: TestValueRecord | undefined;
   /** The planned tier, set before the first review; absent runs in full. */
   tier?: TierPlan;
+  /**
+   * Every accept recorded on this pull request when none can count: they
+   * settle nothing, but a security one's words still stay out of the comment.
+   */
+  withheldAccepts?: Acceptance[];
 };
 
 /** One fix as the run recorded it, for the judge and the comment. */

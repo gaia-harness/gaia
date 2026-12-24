@@ -619,8 +619,18 @@ describe('a security finding added after a ruling on a finding in its file', () 
 
   test('leaves an id that only starts with a security finding id unredacted', () => {
     const findings = [
-      {file: 'src/a.ts', id: 'review#1', isSecurity: true},
-      {file: 'src/b.ts', id: 'review#10', isSecurity: false},
+      {
+        file: 'src/a.ts',
+        id: 'review#1',
+        isSecurity: true,
+        summary: 'flagged',
+      },
+      {
+        file: 'src/b.ts',
+        id: 'review#10',
+        isSecurity: false,
+        summary: 'plain',
+      },
     ] as unknown as Finding[];
     const calls = [{label: 'Second look: review#10'}] as ModelCallRecord[];
 
