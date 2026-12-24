@@ -296,6 +296,8 @@ Then clear the statusline's update notice. Report a failure and continue:
 bash <main checkout path>/.gaia/scripts/update-check-bust.sh --cache <main checkout path>/.gaia/local/cache/shared/update-check.json --mode gaia --version <LATEST>
 ```
 
+The cleared outdated count and update notice stay cleared for up to 6 hours while the update is not on the main checkout, though a release newer than `<LATEST>` still shows. The other cached values wait for a later refresh, which the update reaching the main checkout forces (header of `.gaia/scripts/check-updates.sh`).
+
 Keep for the summary:
 
 - each migration note followed, by version and path;
