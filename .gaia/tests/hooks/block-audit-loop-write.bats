@@ -1081,6 +1081,24 @@ assert_recorder_run_denied_and_staging_allowed() {
   grep -qF -- 'cannot load lib/safe-read.sh' <<<"$output"
 }
 
+@test "a cut-short lib/safe-read.sh refuses a recorder run rather than allowing the call" {
+  local scratch_directory="$BATS_TEST_TMPDIR/cut-short-safe-read-lib" shell
+  mkdir -p "$scratch_directory"
+  cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$scratch_directory/lib"
+  # A conflict marker above the last function leaves the earlier ones defined.
+  awk '/^gaia_safe_read_lines\(\)/ { print "<<<<<<< HEAD" } { print }' \
+    "$HOOKS_SOURCE_DIRECTORY/lib/safe-read.sh" >"$scratch_directory/lib/safe-read.sh"
+  grep -q '^<<<<<<<' "$scratch_directory/lib/safe-read.sh" || return 1
+  cp "$HOOKS_SOURCE_DIRECTORY/block-audit-loop-write.sh" "$scratch_directory/"
+  command_payload Bash 'bash "my dir/audit-loop-grant.sh"' "$MAIN" >"$BATS_TEST_TMPDIR/payload"
+  for shell in /bin/bash "$(command -v bash)"; do
+    echo "case: $shell"
+    run "$shell" "$scratch_directory/block-audit-loop-write.sh" <"$BATS_TEST_TMPDIR/payload"
+    [ "$status" -eq 2 ] || return 1
+    [[ "$output" == *'cannot load lib/safe-read.sh'* ]] || return 1
+  done
+}
+
 @test "an ordinary Bash call runs no jq at all" {
   local shim_directory="$BATS_TEST_TMPDIR/shim" real_jq
   real_jq=$(command -v jq)

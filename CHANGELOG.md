@@ -22,6 +22,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
+- **Five safety checks no longer stall on long commands on a stock Mac:** on a command of a few kilobytes full of quotes or punctuation, the process-kill, `rm -rf` and guarded-script checks could take 10 seconds or more, and the main-branch and hook-bypass checks several seconds. All five are now far faster on such commands (#4545).
 - **A new worktree gets route types without a `react-router.config` file:** React Router treats that file as optional, but a project that deleted it got no types in a new worktree, so lint reported errors on code the branch never touched. Types are now also generated for a package whose Vite config uses GAIA's dev ports plugin (#4511).
 - **GAIA's own check on narrowed audits can score every narrowed review (maintainer repo only):** the maintainer replay that shows whether a smaller re-audit would miss a known real finding can now also score the pull request review and the second review of an audit that escalated. No recorded finding comes from either review yet, so neither is covered until some are added (#4518).
 - **The audit no longer parks on a fix its own finding asked for in words:** when a finding asks to correct "the fixer prompt" without giving the path, that file now counts as part of the fix, as long as exactly one existing file fits the words. Before, the run stopped and waited for a person (#4509).

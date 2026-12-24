@@ -1714,6 +1714,35 @@ run_hook_with_shim() {
   [ "$status_count" -lt "$commit_count" ]
 }
 
+# The command-word reading forks sed for each segment it walks, so counting sed
+# runs shows which segments were walked, whatever the machine's load.
+@test "a segment with no git or cd word is not walked, and a cd before a commit is" {
+  local shim_directory="$BATS_TEST_TMPDIR/sed-shim" real_sed row label command count plain_count
+  real_sed=$(command -v sed)
+  mkdir -p "$shim_directory"
+  printf '#!/bin/sh\necho sed >>"%s/calls.log"\nexec "%s" "$@"\n' "$BATS_TEST_TMPDIR" "$real_sed" >"$shim_directory/sed"
+  chmod +x "$shim_directory/sed"
+  on_feature
+
+  for row in 'plain|git commit -m x' \
+    'prose|ls .github; cat .gitignore; echo digit abcd; git commit -m x' \
+    'cd|cd .; git commit -m x'; do
+    label=${row%%|*}
+    command=${row#*|}
+    : >"$BATS_TEST_TMPDIR/calls.log"
+    PATH="$shim_directory:$PATH" run_hook "$command"
+    [ "$status" -eq 0 ] || return 1
+    [[ "$output" != *permissionDecision* ]] || return 1
+    count=$(wc -l <"$BATS_TEST_TMPDIR/calls.log")
+    echo "case: $label sed runs: $count"
+    case "$label" in
+      plain) plain_count=$count; [ "$count" -gt 0 ] || return 1 ;;
+      prose) [ "$count" -eq "$plain_count" ] || return 1 ;;
+      cd) [ "$count" -gt "$plain_count" ] || return 1 ;;
+    esac
+  done
+}
+
 # --- the one-jq payload reader ---
 
 

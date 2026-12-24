@@ -105,10 +105,11 @@ _GAIA_REPO_SCOPE_TOOL_RAW_REGEX='(^|[^[:alnum:]_.])g'"$_GAIA_REPO_SCOPE_DROPPED"
 # line continuation removed. The scan's words are that text split at
 # whitespace and separators, less what quoting keeps literal, so a pattern
 # absent from `flat` is absent from every word the scan hands back.
+# Returns non-zero when lib/safe-read.sh did not load or its split failed.
 _gaia_repo_scope_flatten() {
-  local backslash=\\ newline=$'\n' single_quote=$'\047'
-  flat="${1//"$backslash$newline"/}"
-  flat="${flat//[\"$single_quote\\]/}"
+  gaia_safe_splice_continuations "$1" 2>/dev/null || return 1
+  gaia_safe_strip_quotes_and_backslashes "$GAIA_SAFE_STRIPPED" || return 1
+  flat=$GAIA_SAFE_STRIPPED
 }
 
 # The verdict covers the whole tool call, and it is HOME when ANY command in
@@ -167,7 +168,7 @@ _gaia_repo_scope_verdict() {
   # The walk is a character loop in bash, so a large call costs real time on a
   # blocking hook's path; these checks skip it wherever it cannot change the
   # answer.
-  _gaia_repo_scope_flatten "$command_text"
+  _gaia_repo_scope_flatten "$command_text" || return 1
   [[ "$flat" =~ $_GAIA_REPO_SCOPE_MOVE_REGEX ]] || return 1
   _gaia_repo_scope_tool_end "$command_text"
 
@@ -323,18 +324,21 @@ _gaia_repo_scope_opens_group() {
 }
 
 # The rest of the library lives in sibling files, loaded from this file's own
-# directory so a worktree loads its own copies: the guard's per-command reader,
-# the first-command scan, and the act-on-home half. Every consumer reaches all
-# of them through this one source. A sibling that is missing or does not parse
-# leaves its functions undefined, and a call to one returns non-zero, which the
-# guard reads as home (enforce) and the act-on-home entry points read as a
-# reason to decline. Errexit is suspended across the three sources for the
-# reason given at _gaia_repo_scope_load_main_root.
+# directory so a worktree loads its own copies: the in-shell splits
+# (safe-read.sh), the guard's per-command reader, the first-command scan, and
+# the act-on-home half. Every consumer reaches all of them through this one
+# source. A sibling that is missing or does not parse leaves its functions
+# undefined, and a call to one returns non-zero, which the guard reads as home
+# (enforce) and the act-on-home entry points read as a reason to decline.
+# Errexit is suspended across these sources for the reason given at
+# _gaia_repo_scope_load_main_root.
 _gaia_repo_scope_directory="${BASH_SOURCE[0]%/*}"
 [ "$_gaia_repo_scope_directory" != "${BASH_SOURCE[0]}" ] || _gaia_repo_scope_directory=.
 _gaia_repo_scope_errexit_was=0
 case $- in *e*) _gaia_repo_scope_errexit_was=1 ;; esac
 set +e
+# shellcheck source=/dev/null
+. "$_gaia_repo_scope_directory/safe-read.sh" 2>/dev/null
 # shellcheck source=/dev/null
 . "$_gaia_repo_scope_directory/repo-scope-segment.sh" 2>/dev/null
 # shellcheck source=/dev/null
