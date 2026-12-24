@@ -58,9 +58,8 @@ afterAll(() => {
 });
 
 /**
- * Gives `root` a repository copied from one made once for each test file. A
- * scratch project's own `git init` and settings took four processes, and one
- * test can build a hundred projects.
+ * Gives `root` a copy of a repository made once for each test file. Making its
+ * own would take four git processes, and one test can build a hundred projects.
  */
 const initRepository = (root: string): void => {
   if (emptyRepository === undefined) {
