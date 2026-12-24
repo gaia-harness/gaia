@@ -207,22 +207,6 @@ main() {
     fi
   done
 
-  # Splice backslash-newline continuations before anything else looks at $command.
-  # Both greps below are line-oriented, so a target on a continuation line carries
-  # no `rm` token of its own, no segment is ever extracted for it, and it becomes
-  # invisible to the guard, while the byte-identical one-line command is denied.
-  # A multi-line `rm -rf \` is idiomatic, not contrived, and the target is a plain
-  # literal token, exactly what this guard claims to match.
-  #
-  # Join with NOTHING, not a space: bash removes the backslash-newline entirely,
-  # so a continuation splitting a token mid-word (`$HOM\` + newline + `E`)
-  # reassembles into that one token. A space-join would instead cut it into two
-  # fragments that match no pattern, which is the bypass rather than the fix. The
-  # space that already precedes a normal continuation's backslash is what keeps
-  # the token boundary in the idiomatic case, so nothing is lost here.
-  gaia_safe_splice_continuations "$command"
-  command=$GAIA_SAFE_STRIPPED
-
   # Only pay for the character walk when it could change an outcome. This hook runs
   # on EVERY Bash call, and the walk is O(n) bash over the command string, so a long
   # inline `git commit -m "…" && git push` would otherwise pay for nothing.
@@ -240,10 +224,31 @@ main() {
   # the walk for `RM -rf ";" $HOME`, segment extraction then stops at the quoted `;`,
   # and `$HOME` is never tokenized, so widening the greps alone leaves this site
   # blind and the whole fix hollow.
-  gaia_safe_strip_quote_bytes_or_refuse "$command"
+  #
+  # The probe reads a spliced copy, so an `rm` split by a continuation is still
+  # seen. The walk reads the text as sent: spliced first, a comment that ends in a
+  # backslash would swallow the line after it.
+  gaia_safe_splice_continuations "$command"
+  gaia_safe_strip_quote_bytes_or_refuse "$GAIA_SAFE_STRIPPED"
   if [[ "$GAIA_SAFE_STRIPPED" == *[Rr][Mm]* && "$command" == *[\"\']* && "$command" == *[\;\&\|]* ]]; then
     command=$(neutralize_quoted_separators "$command")
   fi
+
+  # Splice backslash-newline continuations before either grep reads $command.
+  # Both greps below are line-oriented, so a target on a continuation line carries
+  # no `rm` token of its own, no segment is ever extracted for it, and it becomes
+  # invisible to the guard, while the byte-identical one-line command is denied.
+  # A multi-line `rm -rf \` is idiomatic, not contrived, and the target is a plain
+  # literal token, exactly what this guard claims to match.
+  #
+  # Join with NOTHING, not a space: bash removes the backslash-newline entirely,
+  # so a continuation splitting a token mid-word (`$HOM\` + newline + `E`)
+  # reassembles into that one token. A space-join would instead cut it into two
+  # fragments that match no pattern, which is the bypass rather than the fix. The
+  # space that already precedes a normal continuation's backslash is what keeps
+  # the token boundary in the idiomatic case, so nothing is lost here.
+  gaia_safe_splice_continuations "$command"
+  command=$GAIA_SAFE_STRIPPED
 
   # Short-circuit: only act on commands containing `rm` with `-rf`/`-fr`/`-r -f`/etc.
   #

@@ -195,7 +195,7 @@ _rm_judge_segment() {
     # below: the escape `/repo/.gaia/local/audit/../../../.git` spells a
     # whitelisted scratch directory and lands on `.git`. Ordering this ahead of
     # the whitelist is what keeps the suffix match below from becoming a bypass.
-    # (Relative `..` escapes stay out of reach, as the SCOPE note above says;
+    # (Relative `..` escapes stay out of reach, as the SCOPE note in block-rm-rf.sh says;
     # this arm is not that claim.)
     #
     # The leading spellings are listed separately because the interior patterns

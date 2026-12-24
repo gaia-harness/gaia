@@ -87,6 +87,9 @@
     ".claude/hooks/lib/repo-scope-scan.sh": "owned",
     ".claude/hooks/lib/repo-scope-segment.sh": "owned",
     ".claude/hooks/lib/repo-scope.sh": "owned",
+    ".claude/hooks/lib/rm-command-text.sh": "owned",
+    ".claude/hooks/lib/rm-scratch-paths.sh": "owned",
+    ".claude/hooks/lib/rm-target-verdict.sh": "owned",
     ".claude/hooks/lib/run-state-inject.sh": "owned",
     ".claude/hooks/lib/safe-read.sh": "owned",
     ".claude/hooks/lib/secret-literals.sh": "owned",
@@ -858,7 +861,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-24T05:23:55.115Z",
+  "generated": "2026-12-24T16:03:09.858Z",
   "regions": [],
   "version": "2.4.1"
 }
