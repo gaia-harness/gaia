@@ -26,7 +26,7 @@ const LINE_LIMIT_STEP_NAME = 'line-limit';
 // The machinery comes from the merge base, and a branch cut before the split
 // prompt shipped has none: its split request carries this shorter built-in one.
 const BUILT_IN_SPLIT_NOTE =
-  ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, except that a declaration may gain `export`, add only imports, export lists, re-exports and comments, make only TypeScript files, and leave each new file at 400 lines or fewer; the file you split may stop at 400 lines or, when it existed at the merge base, at 25% over its size there, whichever is larger. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
+  ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, except that a declaration may gain `export` and an import may drop or gain names, keep every module the original imported still imported by it or a new file made from it, add only imports, export lists, re-exports and comments, make only TypeScript files, and leave each new file at 400 lines or fewer; the file you split may stop at 400 lines or, when it existed at the merge base, at 25% over its size there, whichever is larger. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
 
 const splitNote = ({effects, machineryRoot}: FlowContext): string => {
   const prompt = path.join(
@@ -48,8 +48,27 @@ const failedSplit = (detail: string, shown: string): FixAbandoned =>
 
 const FORBIDDEN_PATH_REASON = 'its split needs a path the fixer may not change';
 
-// The verifier's refusal of an enforcement path, among the errors it lists.
-const ENFORCEMENT_REFUSAL = /^verifier: (?:.*; )?enforcement-path: /;
+// The abandon message holds only the verifier's first errors, so the refusal
+// is read from the report `fix-verify.ts` had it write for the last attempt.
+const isEnforcementRefusal = (
+  session: FixSession,
+  {message}: FixAbandoned
+): boolean => {
+  if (!message.startsWith('verifier: ')) return false;
+
+  const report = readJson(
+    session,
+    path.join(session.folder, `verifier-${session.attempts}.json`)
+  );
+
+  return (
+    isRecord(report) &&
+    Array.isArray(report.errors) &&
+    report.errors.some(
+      (error) => isRecord(error) && error.kind === 'enforcement-path'
+    )
+  );
+};
 
 /** Why the fixer reports that no permitted name exists for the new file (`split_blocked` in its result), or empty. */
 const splitBlocked = (session: FixSession): string => {
@@ -179,9 +198,25 @@ const splitPaths = (
   );
 };
 
+// A new file elsewhere could ship code its source folder's release exclude line
+// withholds.
+const strayFile = (changes: readonly SplitChange[]): string | undefined => {
+  const sourceFolders = new Set(
+    changes
+      .filter(({before}) => before !== undefined)
+      .map(({file}) => path.posix.dirname(file))
+  );
+
+  return changes.find(
+    ({before, file}) =>
+      before === undefined && !sourceFolders.has(path.posix.dirname(file))
+  )?.file;
+};
+
 /**
  * Throws unless the change from tree `before` to tree `after` only moved code
- * out of `files` into files the fixer may create (`forbiddenReason`) and, when
+ * out of `files` into files beside them that the fixer may create
+ * (`forbiddenReason`) and, when
  * one of `files` it changed is protected, only into protected ones
  * (`unprotectedHomes`); returns the files it created.
  */
@@ -224,6 +259,15 @@ const checkedSplit = (
 
   if (problem !== undefined) {
     throw failedSplit(problem, 'its split was not a pure move into a new file');
+  }
+
+  const stray = strayFile(changes);
+
+  if (stray !== undefined) {
+    throw failedSplit(
+      `the split created ${stray} in a folder it took no lines from`,
+      'its split put a new file away from the file it came from'
+    );
   }
 
   const exposed = unprotectedHomes(context, changes);
@@ -290,7 +334,7 @@ export const splitOverLimit = async (
 
     throw failedSplit(
       error.message,
-      ENFORCEMENT_REFUSAL.test(error.message) ?
+      isEnforcementRefusal(session, error) ?
         FORBIDDEN_PATH_REASON
       : `its split failed: ${error.shownReason}`
     );

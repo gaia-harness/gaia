@@ -113,6 +113,10 @@ describe(
 
       expect(specs[0]?.prompt).not.toContain('FAIL  line-limit');
       expect(specs[1]?.prompt).toContain('create a new file beside it');
+      expect(specs[1]?.prompt).toContain('an import may drop or gain names');
+      expect(specs[1]?.prompt).toContain(
+        'keep every module the original imported still imported'
+      );
       expect(outcome.isCommitted).toBe(true);
     });
 

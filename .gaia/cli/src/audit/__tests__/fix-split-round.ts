@@ -16,6 +16,8 @@ export const PARTS = 'app/a-parts.ts';
 // Sorts before `PARTS`, so git lists it first of the two.
 const MORE_PARTS = 'app/a-more.ts';
 
+const STRAY_PARTS = 'lib/a-parts.ts';
+
 export const constants = (from: number, to: number): string =>
   Array.from(
     {length: to - from},
@@ -104,7 +106,7 @@ export const edits =
     for (const [file, text] of Object.entries(files)) write(root, file, text);
     writeResult(
       spec.prompt,
-      [FILE, PARTS, MORE_PARTS, SCRIPT].filter(
+      [FILE, PARTS, MORE_PARTS, STRAY_PARTS, SCRIPT].filter(
         (file) => lineCountOf(root, file) > 0
       ),
       {splitBlocked}
@@ -201,6 +203,29 @@ export const DROPPED_SPLITS: DroppedSplit[] = [
       lineCountOf(root, PARTS) === 0 ?
         []
       : [{detail: PARTS, kind: 'enforcement-path'}],
+  },
+  {
+    name: 'has an enforcement path refused after more errors than the log keeps',
+    reason: 'its split needs a path the fixer may not change',
+    split: SPLIT,
+    verifierErrors: (root) =>
+      lineCountOf(root, PARTS) === 0 ?
+        []
+      : [
+          ...['b', 'c', 'd'].map((name) => ({
+            detail: `app/${name}.ts`,
+            kind: 'undeclared-path',
+          })),
+          {detail: PARTS, kind: 'enforcement-path'},
+        ],
+  },
+  {
+    name: 'puts the new file in another folder',
+    reason: 'its split put a new file away from the file it came from',
+    split: {
+      [FILE]: SPLIT[FILE].replace('./a-parts.js', '../lib/a-parts.js'),
+      [STRAY_PARTS]: SPLIT[PARTS],
+    },
   },
   {
     name: 'takes an assertion out of a test file',

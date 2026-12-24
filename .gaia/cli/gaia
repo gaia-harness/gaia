@@ -6973,9 +6973,29 @@ var renamesSince = (root, commit2) => {
   }
   return renames;
 };
+var unchangedSince = (root, commit2) => {
+  const pathsOf = (args) => splitZStream(
+    execGaiaGitRaw(["-C", root, ...args], root, {
+      timeoutInMilliseconds: GIT_TIMEOUT_IN_MILLISECONDS
+    })
+  );
+  const changed2 = new Set(
+    pathsOf(["diff", "--name-only", "-z", "--no-renames", commit2])
+  );
+  return new Set(
+    pathsOf(["ls-tree", "-r", "--name-only", "-z", commit2]).filter(
+      (relative) => !changed2.has(relative)
+    )
+  );
+};
 var createTextAtBase = (root, commit2) => {
   let renames;
+  let unchanged;
   return (relative, isRenameSource) => {
+    unchanged ??= unchangedSince(root, commit2);
+    if (unchanged.has(relative)) {
+      return readFileSync(path3.join(root, relative), "utf8");
+    }
     const text = textAtCommit(root, commit2, relative);
     if (text !== void 0) return text;
     renames ??= renamesSince(root, commit2);
@@ -36728,7 +36748,7 @@ var withoutDeferredSplit = (session, failedStep, log) => {
 // src/audit/fix-split.ts
 import path58 from "node:path";
 var LINE_LIMIT_STEP_NAME = "line-limit";
-var BUILT_IN_SPLIT_NOTE = ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, except that a declaration may gain `export`, add only imports, export lists, re-exports and comments, make only TypeScript files, and leave each new file at 400 lines or fewer; the file you split may stop at 400 lines or, when it existed at the merge base, at 25% over its size there, whichever is larger. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
+var BUILT_IN_SPLIT_NOTE = ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, except that a declaration may gain `export` and an import may drop or gain names, keep every module the original imported still imported by it or a new file made from it, add only imports, export lists, re-exports and comments, make only TypeScript files, and leave each new file at 400 lines or fewer; the file you split may stop at 400 lines or, when it existed at the merge base, at 25% over its size there, whichever is larger. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
 var splitNote = ({ effects, machineryRoot }) => {
   const prompt = path58.join(
     machineryRoot,
@@ -36742,7 +36762,16 @@ var failedSplit = (detail, shown) => new FixAbandoned(
   `the fix takes a file over the line limit, and ${shown}`
 );
 var FORBIDDEN_PATH_REASON = "its split needs a path the fixer may not change";
-var ENFORCEMENT_REFUSAL = /^verifier: (?:.*; )?enforcement-path: /;
+var isEnforcementRefusal = (session, { message }) => {
+  if (!message.startsWith("verifier: ")) return false;
+  const report2 = readJson(
+    session,
+    path58.join(session.folder, `verifier-${session.attempts}.json`)
+  );
+  return isRecord(report2) && Array.isArray(report2.errors) && report2.errors.some(
+    (error62) => isRecord(error62) && error62.kind === "enforcement-path"
+  );
+};
 var splitBlocked = (session) => {
   const result = readJson(session, session.resultFile);
   return isRecord(result) ? stringOrEmpty(result.split_blocked).trim() : "";
@@ -36802,6 +36831,14 @@ var splitPaths = ({ context }, before, after) => {
     (file2) => !generated.includes(file2) && !(file2 === MANIFEST && isCompanion(context, file2))
   );
 };
+var strayFile = (changes) => {
+  const sourceFolders = new Set(
+    changes.filter(({ before }) => before !== void 0).map(({ file: file2 }) => path58.posix.dirname(file2))
+  );
+  return changes.find(
+    ({ before, file: file2 }) => before === void 0 && !sourceFolders.has(path58.posix.dirname(file2))
+  )?.file;
+};
 var checkedSplit = (session, files, { after, before }) => {
   const { context } = session;
   const changes = splitPaths(session, before, after).map((file2) => ({
@@ -36830,6 +36867,13 @@ var checkedSplit = (session, files, { after, before }) => {
   const problem = splitProblem(changes, files);
   if (problem !== void 0) {
     throw failedSplit(problem, "its split was not a pure move into a new file");
+  }
+  const stray = strayFile(changes);
+  if (stray !== void 0) {
+    throw failedSplit(
+      `the split created ${stray} in a folder it took no lines from`,
+      "its split put a new file away from the file it came from"
+    );
   }
   const exposed = unprotectedHomes(context, changes);
   if (exposed !== void 0) {
@@ -36871,7 +36915,7 @@ var splitOverLimit = async (session, files, logFile) => {
     if (!(error62 instanceof FixAbandoned)) throw error62;
     throw failedSplit(
       error62.message,
-      ENFORCEMENT_REFUSAL.test(error62.message) ? FORBIDDEN_PATH_REASON : `its split failed: ${error62.shownReason}`
+      isEnforcementRefusal(session, error62) ? FORBIDDEN_PATH_REASON : `its split failed: ${error62.shownReason}`
     );
   }
   const after = workingTreeId(session, `split-${session.attempts}-after`);

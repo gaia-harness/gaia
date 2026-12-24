@@ -113,11 +113,41 @@ const renamesSince = (
   return renames;
 };
 
-/** Reads `commit` in `root`; the rename list is read once, and only when needed. */
+// The paths at `commit` whose working copy does not differ from it.
+const unchangedSince = (root: string, commit: string): ReadonlySet<string> => {
+  const pathsOf = (args: readonly string[]): string[] =>
+    splitZStream(
+      execGaiaGitRaw(['-C', root, ...args], root, {
+        timeoutInMilliseconds: GIT_TIMEOUT_IN_MILLISECONDS,
+      })
+    );
+  const changed = new Set(
+    pathsOf(['diff', '--name-only', '-z', '--no-renames', commit])
+  );
+
+  return new Set(
+    pathsOf(['ls-tree', '-r', '--name-only', '-z', commit]).filter(
+      (relative) => !changed.has(relative)
+    )
+  );
+};
+
+/**
+ * Reads `commit` in `root`. An unchanged path is read from the working copy,
+ * since two git processes for every long file make the check slow. The change
+ * and rename lists are each read once, and only when needed.
+ */
 export const createTextAtBase = (root: string, commit: string): TextAtBase => {
   let renames: ReadonlyMap<string, Rename> | undefined;
+  let unchanged: ReadonlySet<string> | undefined;
 
   return (relative, isRenameSource) => {
+    unchanged ??= unchangedSince(root, commit);
+
+    if (unchanged.has(relative)) {
+      return readFileSync(path.join(root, relative), 'utf8');
+    }
+
     const text = textAtCommit(root, commit, relative);
 
     if (text !== undefined) return text;
