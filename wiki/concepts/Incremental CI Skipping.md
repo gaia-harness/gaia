@@ -90,7 +90,8 @@ comparison, and the whole pull request is the upper limit, so a push never runs
 more than a first run of the same commit would. A bats leg runs the suites both
 changes select ([[Sharded CI Test Matrix]]), and the CLI suite runs when both
 match its paths filter. A pull request that changes the workflow or a script
-that chooses the commit to compare with is compared whole. The sandbox, concurrency, commitlint and protected-test
+that chooses the commit to compare with runs every bats leg whole, and its CLI
+suite compares the whole pull request. The sandbox, concurrency, commitlint and protected-test
 legs always read the whole pull request, and the fitness lint keeps its own base
 for the line limits and the suppressions. Each job logs the commit it compared with and why.
 <!-- gaia:maintainer-only:end -->
