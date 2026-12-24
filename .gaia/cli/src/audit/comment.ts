@@ -164,10 +164,15 @@ const keyValue = (text: string): string =>
 const runLine = (summary: AuditSummary): string =>
   `<!-- gaia-audit-run: v1 audit=${auditLabel(summary)} verdict=${summary.verdict} head=${summary.head} ${offeredFields(summary)} cost_usd=${totalCost(summary).toFixed(2)} wall_seconds=${summary.wallSeconds} calls=${summary.calls.length} findings=${summary.findings.length} -->`;
 
-/** The keyed findings span: the run's totals, then one line per visible finding. */
+// The problems the comment only counts: this run's security findings and the
+// rows it withholds that no finding of this run counts.
+const divertedCount = (summary: AuditSummary): number =>
+  summary.findings.filter((finding) => finding.isSecurity).length +
+  withheldRowCount(summary);
+
+/** The keyed findings span: the run's totals, one line per visible finding, then the diverted count. */
 export const renderFindingsBlock = (summary: AuditSummary): string => {
   const visible = summary.findings.filter((finding) => !finding.isSecurity);
-  const diverted = summary.findings.length - visible.length;
 
   return [
     FINDINGS_START,
@@ -176,7 +181,7 @@ export const renderFindingsBlock = (summary: AuditSummary): string => {
       (finding) =>
         `${FINDING_LINE_PREFIX} v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(finding.file)} line=${finding.line ?? 0}${auditLabel(summary) === 'loop' ? loopFindingFields(finding) : ''}${deferralField(finding)} -->`
     ),
-    `<!-- gaia-audit-diverted: ${diverted} -->`,
+    `<!-- gaia-audit-diverted: ${divertedCount(summary)} -->`,
     FINDINGS_END,
   ].join('\n');
 };
@@ -203,12 +208,10 @@ export const renderComment = (
 ): string => {
   const isClean = summary.verdict === 'clean';
   const carried = publicCarried(summary);
-  const withheldCount = withheldRowCount(summary);
-  const diverted =
-    summary.findings.filter((finding) => finding.isSecurity).length +
-    withheldCount;
+  const diverted = divertedCount(summary);
   const unfixedCount =
-    summary.findings.filter(isStandingSecurity).length + withheldCount;
+    summary.findings.filter(isStandingSecurity).length +
+    withheldRowCount(summary);
   const unfixed = unfixedCount === 0 ? '' : `, ${unfixedCount} not fixed`;
   const left = leftSection(summary, carried);
   const lines = [

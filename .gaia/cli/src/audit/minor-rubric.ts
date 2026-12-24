@@ -1,17 +1,18 @@
 /**
  * The rule for a Minor on lines the pull request wrote. Every flow fixes it in
- * the run. One left unfixed is recorded, except in the full loop, which defers
- * it under a named criterion, or parks on it when it is marked security, and
- * never leaves it untracked: the
+ * the run, except one the security handling holds (`isSecurityHeld`), which is
+ * outside this rule. One left unfixed is recorded, except in the full loop,
+ * which defers it under a named criterion and never leaves it untracked: the
  * driver decides the criteria it can read from the run (3, 4, 5); the judge
- * decides 1 and 2.
+ * decides 1 and 2. The comment lists a deferred one, or only counts it when a
+ * security finding's words mark it; the local security record then holds it.
  */
 import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import {publicName} from './challenge.js';
 import {AuditStop} from './model.js';
 import {LEFT_STANDING} from './review-scope.js';
-import {isFileCovered, isFlagged, runSecuritySet} from './run-security.js';
+import {isHeldAsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {
   isAbandonedFixNote,
@@ -81,10 +82,9 @@ const isTakenMinor = (
   isAuthored(finding);
 
 /**
- * Whether the security handling holds `finding` back from an ordinary fix: its
- * own flag, or a security finding in its file. One that only states a security
- * finding's problem in another file is still fixed, with its text kept out of
- * the comment. Outside the full loop, so is one whose file is covered only by a
+ * Whether the security handling holds `finding` back from an ordinary fix
+ * (`isHeldAsSecurity`). One that only states a security finding's problem in
+ * another file is still fixed. Outside the full loop, so is one whose file is covered only by a
  * test its own abandoned fix discarded. `target` is the finding that fix was
  * for, when `finding` raises it again.
  */
@@ -93,18 +93,13 @@ export const isSecurityHeld = (
   finding: Finding,
   target: Finding = finding
 ): boolean =>
-  finding.isSecurity &&
-  (isFlagged(finding) ||
-    isFileCovered(
-      runSecuritySet(
-        state.findings.filter(
-          ({discardedTestTargets}) =>
-            loop !== undefined ||
-            discardedTestTargets?.includes(target.id) !== true
-        )
-      ),
-      finding
-    ));
+  isHeldAsSecurity(
+    state.findings.filter(
+      ({discardedTestTargets}) =>
+        loop !== undefined || discardedTestTargets?.includes(target.id) !== true
+    ),
+    finding
+  );
 
 /**
  * An authored Minor a fix takes; never one a person accepted, one the security
@@ -210,18 +205,12 @@ export const authoredOpenMinors = (
 export const deferralNote = (deferral: Deferral): string =>
   `deferred (criterion ${deferral.criterion}, by the ${deferral.by}): ${deferral.reason}`;
 
-/**
- * Marks `finding` deferred under `deferral`. Never one marked security, one
- * marked only by a security finding's words included: the comment gives it no
- * row or key, so it stays standing and the run parks on it.
- */
+/** Marks `finding` deferred under `deferral`. */
 export const deferFinding = (
   context: Pick<FlowContext, 'auditFolder' | 'effects'>,
   finding: Finding,
   deferral: Deferral
 ): void => {
-  if (finding.isSecurity) return;
-
   finding.outcome = 'deferred';
   finding.deferral = deferral;
   finding.notes.push(deferralNote(deferral));
@@ -255,10 +244,8 @@ type StandingContext = Pick<FlowContext, 'loop' | 'state'>;
 
 /**
  * The authored findings a settle would leave standing as residuals, less those
- * the security handling holds (`isSecurityHeld`). One deferred before a
- * security finding's words marked it counts too: the comment no longer gives it
- * a row or key. In the full loop each one is a fault: it should have been
- * fixed, deferred or parked.
+ * the security handling holds (`isSecurityHeld`). In the full loop each one is a
+ * fault: it should have been fixed, deferred or parked.
  */
 const authoredLeftStanding = (
   context: StandingContext,
@@ -266,9 +253,7 @@ const authoredLeftStanding = (
 ): Finding[] =>
   context.state.findings.filter(
     (finding) =>
-      (finding.outcome === 'open' ||
-        LEFT_STANDING.includes(finding.outcome) ||
-        (finding.outcome === 'deferred' && finding.isSecurity)) &&
+      (finding.outcome === 'open' || LEFT_STANDING.includes(finding.outcome)) &&
       isAuthored(finding) &&
       !isSecurityHeld(context, finding)
   );
@@ -289,7 +274,7 @@ const parkOnStanding = (standing: readonly Finding[]): void => {
 
   throw new AuditStop(
     'parked',
-    `a finding on the pull request's own lines was neither fixed nor deferred with a row in the summary comment: ${publicName(first)}`,
+    `a finding on the pull request's own lines was neither fixed nor deferred: ${publicName(first)}`,
     standing
   );
 };

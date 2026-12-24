@@ -13,7 +13,7 @@ import {problemText} from '../residue/left-row.js';
 import {escapeRegExp} from '../util/escape-regexp.js';
 import type {Acceptance} from './accept.js';
 import {citedPath} from './repo-relative.js';
-import {withoutSameDefect} from './same-defect.js';
+import {staleReferenceSummary, withoutSameDefect} from './same-defect.js';
 import type {Finding, ModelCallRecord} from './state.js';
 
 /**
@@ -65,7 +65,7 @@ export const isFlagged = (finding: Finding): boolean =>
 /**
  * The set from this run's findings: each non-refuted flagged finding's file and
  * words, and the words, never the file, of each of `accepts` a person gave on a
- * security finding.
+ * security finding. The words cover any stale reference to a finding they mark.
  */
 export const runSecuritySet = (
   findings: readonly Finding[],
@@ -74,6 +74,22 @@ export const runSecuritySet = (
   const security = findings.filter(
     (finding) => isFlagged(finding) && finding.outcome !== 'refuted'
   );
+  const words = new Set(
+    [
+      ...security,
+      ...accepts
+        .map(({finding}) => finding)
+        .filter(({isSecurity}) => isSecurity),
+    ]
+      .map(({summary}) => statedProblem(summary))
+      // A finding with no summary states no problem two findings can share.
+      .filter((problem) => problem !== '')
+  );
+  // A stale reference has words of its own, but it names a withheld finding's id
+  // and, by its path, points at the hole.
+  const staleWords = findings
+    .filter(({summary}) => words.has(statedProblem(summary)))
+    .map(({id}) => statedProblem(staleReferenceSummary(id)));
 
   return {
     files: new Set(security.map((finding) => findingFile(finding))),
@@ -85,17 +101,7 @@ export const runSecuritySet = (
       security.length > 0 &&
       (security.some((finding) => findingFile(finding) === '') ||
         findings.some((finding) => finding.isUnlisted)),
-    words: new Set(
-      [
-        ...security,
-        ...accepts
-          .map(({finding}) => finding)
-          .filter(({isSecurity}) => isSecurity),
-      ]
-        .map(({summary}) => statedProblem(summary))
-        // A finding with no summary states no problem two findings can share.
-        .filter((words) => words !== '')
-    ),
+    words: new Set([...words, ...staleWords]),
   };
 };
 
@@ -106,12 +112,27 @@ export const hasSecurityWords = (
 ): boolean => set.words.has(statedProblem(summary));
 
 /** Whether a security finding in `set` shares `finding`'s file. */
-export const isFileCovered = (set: RunSecuritySet, finding: Finding): boolean =>
+const isFileCovered = (set: RunSecuritySet, finding: Finding): boolean =>
   set.isEveryFile || set.files.has(findingFile(finding));
+
+/** The same, or its own flag: never by its words alone. */
+const isHeldBy = (set: RunSecuritySet, finding: Finding): boolean =>
+  isFlagged(finding) || isFileCovered(set, finding);
 
 /** Whether `set` makes `finding` security, whatever its own flag says. */
 export const isCoveredBy = (set: RunSecuritySet, finding: Finding): boolean =>
   isFileCovered(set, finding) || hasSecurityWords(set, finding.summary);
+
+/**
+ * Whether the security handling holds `finding`: its own flag, or a security
+ * finding of `findings` in its file. One marked only by a security finding's
+ * words keeps its text out of what is published and is otherwise handled like
+ * any other finding.
+ */
+export const isHeldAsSecurity = (
+  findings: readonly Finding[],
+  finding: Finding
+): boolean => finding.isSecurity && isHeldBy(runSecuritySet(findings), finding);
 
 /** Whether this run holds a security finding a later stage must not narrow around. */
 export const holdsSecurity = (findings: readonly Finding[]): boolean =>
@@ -163,8 +184,8 @@ export const markRunSecurity = <Marked extends Finding>(
 };
 
 /**
- * A requirement conflict the judge settled by precedence that `set` now
- * covers: it stands, since a security conflict is never settled that way. Read
+ * A requirement conflict the judge settled by precedence that is now flagged
+ * security or in a file `set` covers: it stands, since a security conflict is never settled that way. Read
  * from the set at each park, so a cover a later refute ends restores the
  * ruling, and the outcome stays disputed so no challenger or fixer takes it up.
  */
@@ -174,7 +195,7 @@ export const isSecurityHeldConflict = (
 ): boolean =>
   finding.isPrecedenceSettled === true &&
   finding.outcome === 'disputed' &&
-  (isFlagged(finding) || isCoveredBy(set, finding));
+  isHeldBy(set, finding);
 
 /** The ids of `findings` the set covers or that carry the security mark. */
 const securityIds = (findings: readonly Finding[]): ReadonlySet<string> => {

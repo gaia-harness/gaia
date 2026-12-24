@@ -189,8 +189,8 @@ export const unfixedSections = (
 
 /**
  * A clean run's findings on the pull request's description, this run's and
- * the ones in `carried`, every finding a narrow run carried from an earlier
- * run.
+ * the ones in `carried`: the findings a narrow run carried from an earlier run
+ * that the comment may show (`publicCarried`).
  */
 export const descriptionFindings = (
   summary: AuditSummary,

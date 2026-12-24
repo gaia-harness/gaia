@@ -29488,6 +29488,13 @@ var withoutSameDefect = (summary) => {
   while (LEADING_PREFIX.test(rest)) rest = rest.replace(LEADING_PREFIX, "");
   return rest;
 };
+var STALE_PREFIX = "a reference the fix for ";
+var STALE_SUFFIX = " left stale";
+var STALE_ORIGIN = new RegExp(
+  String.raw`^${STALE_PREFIX}(?<id>\S+)${STALE_SUFFIX}$`
+);
+var staleReferenceSummary = (id) => `${STALE_PREFIX}${id}${STALE_SUFFIX}`;
+var staleReferenceOrigin = (summary) => STALE_ORIGIN.exec(summary)?.groups?.id;
 
 // src/audit/run-security.ts
 var statedProblem = (summary) => problemText(withoutSameDefect(summary));
@@ -29501,6 +29508,13 @@ var runSecuritySet = (findings, accepts = []) => {
   const security = findings.filter(
     (finding) => isFlagged(finding) && finding.outcome !== "refuted"
   );
+  const words2 = new Set(
+    [
+      ...security,
+      ...accepts.map(({ finding }) => finding).filter(({ isSecurity }) => isSecurity)
+    ].map(({ summary }) => statedProblem(summary)).filter((problem) => problem !== "")
+  );
+  const staleWords = findings.filter(({ summary }) => words2.has(statedProblem(summary))).map(({ id }) => statedProblem(staleReferenceSummary(id)));
   return {
     files: new Set(security.map((finding) => findingFile(finding))),
     // A security finding with no file cannot say which findings share its
@@ -29508,17 +29522,14 @@ var runSecuritySet = (findings, accepts = []) => {
     // security finding once a finding is `isUnlisted`: a listing failed during
     // the run, so a finding may name a security finding's file in another spelling.
     isEveryFile: security.length > 0 && (security.some((finding) => findingFile(finding) === "") || findings.some((finding) => finding.isUnlisted)),
-    words: new Set(
-      [
-        ...security,
-        ...accepts.map(({ finding }) => finding).filter(({ isSecurity }) => isSecurity)
-      ].map(({ summary }) => statedProblem(summary)).filter((words2) => words2 !== "")
-    )
+    words: /* @__PURE__ */ new Set([...words2, ...staleWords])
   };
 };
 var hasSecurityWords = (set2, summary) => set2.words.has(statedProblem(summary));
 var isFileCovered = (set2, finding) => set2.isEveryFile || set2.files.has(findingFile(finding));
+var isHeldBy = (set2, finding) => isFlagged(finding) || isFileCovered(set2, finding);
 var isCoveredBy = (set2, finding) => isFileCovered(set2, finding) || hasSecurityWords(set2, finding.summary);
+var isHeldAsSecurity = (findings, finding) => finding.isSecurity && isHeldBy(runSecuritySet(findings), finding);
 var holdsSecurity = (findings) => runSecuritySet(findings).files.size > 0;
 var clearOfSecurity = (findings) => {
   const set2 = runSecuritySet(findings);
@@ -29542,7 +29553,7 @@ var markRunSecurity = (findings, set2) => {
   }
   return findings;
 };
-var isSecurityHeldConflict = (finding, set2) => finding.isPrecedenceSettled === true && finding.outcome === "disputed" && (isFlagged(finding) || isCoveredBy(set2, finding));
+var isSecurityHeldConflict = (finding, set2) => finding.isPrecedenceSettled === true && finding.outcome === "disputed" && isHeldBy(set2, finding);
 var securityIds = (findings) => {
   const set2 = runSecuritySet(findings);
   return new Set(
@@ -29951,25 +29962,22 @@ var isRecorderChanged = ({
 ).exitCode !== 0;
 var stoppingFile = (mainRoot, pr) => path17.join(recordDirectory(mainRoot), `stopping-${pr}.json`);
 var acceptFile = (mainRoot, head) => path17.join(recordDirectory(mainRoot), `accept-${head}.json`);
-var numberStopping = (findings, runFindings = findings) => {
-  const set2 = runSecuritySet(runFindings);
-  return severities.flatMap(
-    (severity) => findings.filter((finding) => finding.severity === severity)
-  ).map((finding, index) => ({
-    file: finding.file,
-    id: finding.id,
-    ...finding.isSecurity || finding.failureScenario === "" ? {} : { impact: finding.failureScenario },
-    ...finding.challenger === "requirement-conflict" ? { isConflict: true } : {},
-    ...finding.challenger === "not-challenged" ? { isNotChallenged: true } : {},
-    ...finding.outcome === "scope-exceeded" ? { isScopeExceeded: true } : {},
-    isSecurity: finding.isSecurity,
-    ...finding.isSecurity && !isFlagged(finding) && !isFileCovered(set2, finding) ? { isSecurityByWords: true } : {},
-    ...finding.line === void 0 ? {} : { line: finding.line },
-    number: index + 1,
-    severity: finding.severity,
-    summary: finding.summary
-  }));
-};
+var numberStopping = (findings, runFindings = findings) => severities.flatMap(
+  (severity) => findings.filter((finding) => finding.severity === severity)
+).map((finding, index) => ({
+  file: finding.file,
+  id: finding.id,
+  ...finding.isSecurity || finding.failureScenario === "" ? {} : { impact: finding.failureScenario },
+  ...finding.challenger === "requirement-conflict" ? { isConflict: true } : {},
+  ...finding.challenger === "not-challenged" ? { isNotChallenged: true } : {},
+  ...finding.outcome === "scope-exceeded" ? { isScopeExceeded: true } : {},
+  isSecurity: finding.isSecurity,
+  ...finding.isSecurity && !isHeldAsSecurity(runFindings, finding) ? { isSecurityByWords: true } : {},
+  ...finding.line === void 0 ? {} : { line: finding.line },
+  number: index + 1,
+  severity: finding.severity,
+  summary: finding.summary
+}));
 var writeStopping = (context, {
   base,
   head,
@@ -30980,14 +30988,12 @@ var deferralCriterionText = {
 var PAST_REACH_NOTE = "past the pull request's reach: no fixer may edit a file it needs";
 var unacceptedAuthored = (context, isAuthored) => (finding) => !isAcceptedFinding(settlingAccepts(context.state), finding) && isAuthored(finding);
 var isTakenMinor = (isAuthored, finding) => isAuthored !== void 0 && finding.source !== PROSE_SOURCE && !finding.isSecurity && !isCriticalOrMajor(finding) && isAuthored(finding);
-var isSecurityHeld = ({ loop, state }, finding, target = finding) => finding.isSecurity && (isFlagged(finding) || isFileCovered(
-  runSecuritySet(
-    state.findings.filter(
-      ({ discardedTestTargets }) => loop !== void 0 || discardedTestTargets?.includes(target.id) !== true
-    )
+var isSecurityHeld = ({ loop, state }, finding, target = finding) => isHeldAsSecurity(
+  state.findings.filter(
+    ({ discardedTestTargets }) => loop !== void 0 || discardedTestTargets?.includes(target.id) !== true
   ),
   finding
-));
+);
 var isFixableMinor = (context, finding) => isTakenMinor((context.loop ?? context).isUnacceptedAuthored, {
   ...finding,
   isSecurity: isSecurityHeld(context, finding)
@@ -31019,7 +31025,6 @@ var authoredOpenMinors = (context, findings) => {
 };
 var deferralNote = (deferral) => `deferred (criterion ${deferral.criterion}, by the ${deferral.by}): ${deferral.reason}`;
 var deferFinding = (context, finding, deferral) => {
-  if (finding.isSecurity) return;
   finding.outcome = "deferred";
   finding.deferral = deferral;
   finding.notes.push(deferralNote(deferral));
@@ -31038,7 +31043,7 @@ var deferByDriver = (context, findings, raisedIn) => {
   }
 };
 var authoredLeftStanding = (context, isAuthored) => context.state.findings.filter(
-  (finding) => (finding.outcome === "open" || LEFT_STANDING.includes(finding.outcome) || finding.outcome === "deferred" && finding.isSecurity) && isAuthored(finding) && !isSecurityHeld(context, finding)
+  (finding) => (finding.outcome === "open" || LEFT_STANDING.includes(finding.outcome)) && isAuthored(finding) && !isSecurityHeld(context, finding)
 );
 var authoredStandingMinors = (context, isAuthored) => authoredLeftStanding(context, isAuthored).filter(
   (finding) => !isCriticalOrMajor(finding)
@@ -31048,7 +31053,7 @@ var parkOnStanding = (standing) => {
   if (first === void 0) return;
   throw new AuditStop(
     "parked",
-    `a finding on the pull request's own lines was neither fixed nor deferred with a row in the summary comment: ${publicName(first)}`,
+    `a finding on the pull request's own lines was neither fixed nor deferred: ${publicName(first)}`,
     standing
   );
 };
@@ -34663,17 +34668,18 @@ var part = (text) => oneLine2(text).slice(0, PART_LIMIT);
 var isLeftToFixer = ({ severity }, { answer }) => answer === "over-budget" || answer === "infeasible" && severity === "Minor";
 var badDirection = (context, finding, { answer, barred, requirement_id: requirementId2, step }) => {
   const subject = `the judge's direction for ${publicName(finding)}`;
+  const shown = (text) => finding.isSecurity ? "recorded locally" : part(text);
   if (answer === "consistent" || part(step) === "") return void 0;
   if (answer === "conflicts") {
     const words2 = new Set(requirementId2.split(/[^\w-]+/));
     const named = context.state.requirements.map(({ id }) => id).filter((id) => words2.has(id));
     return named.length === 0 ? void 0 : {
-      reason: `${subject} conflicts with ${named.join(" and ")}: ${part(step)}`,
+      reason: `${subject} conflicts with ${named.join(" and ")}: ${shown(step)}`,
       stopping: []
     };
   }
   return part(barred) === "" ? void 0 : {
-    reason: `${subject} needs an edit the fixer may not make (${part(barred)}): ${part(step)}`,
+    reason: `${subject} needs an edit the fixer may not make (${shown(barred)}): ${shown(step)}`,
     stopping: [finding]
   };
 };
@@ -34685,7 +34691,7 @@ var redirectFinding = (finding, approach) => {
 };
 var settledConflict = (finding) => finding.isJudgeRedirected === true ? finding.challengerText : void 0;
 var checkDirection = async (context, finding) => {
-  if (finding.isSecurity) return void 0;
+  if (isHeldAsSecurity(context.state.findings, finding)) return void 0;
   const prompts = path43.join(context.machineryRoot, ".gaia/audit/prompts");
   if (context.effects.readFile(path43.join(prompts, `${PROMPT}.md`)) === void 0) {
     logEvent(context, {
@@ -35085,20 +35091,15 @@ var recordUnchangedSiblings = (context, findings) => {
     );
   }
 };
-var STALE_PREFIX = "a reference the fix for ";
-var STALE_SUFFIX = " left stale";
-var STALE_ORIGIN = new RegExp(
-  String.raw`^${STALE_PREFIX}(?<id>\S+)${STALE_SUFFIX}$`
-);
-var originIdOf = (summary) => sameDefectOrigin(summary) ?? STALE_ORIGIN.exec(summary)?.groups?.id;
-var staleReference = (origin, file2) => {
-  const summary = `${STALE_PREFIX}${origin.id}${STALE_SUFFIX}`;
+var originIdOf = (summary) => sameDefectOrigin(summary) ?? staleReferenceOrigin(summary);
+var staleReference = (origin, file2, security) => {
+  const summary = staleReferenceSummary(origin.id);
   return {
     prefix: summary,
     raw: {
       failure_scenario: `it names what the fix for ${origin.id} changed, and was left unedited outside that finding's scope budget`,
       file: file2,
-      security: origin.isSecurity,
+      security,
       severity: "Minor",
       summary
     }
@@ -35130,7 +35131,7 @@ var editedSiblings = (session, targets, changed2) => {
     // A stale reference is no sibling: a later fix may budget its file. A
     // carried one's record marks it as a sibling too.
     ...context.state.findings.filter(
-      (finding) => finding.outcome === "recorded" && (finding.isSibling === true || finding.source === "sibling") && !finding.summary.startsWith(STALE_PREFIX)
+      (finding) => finding.outcome === "recorded" && (finding.isSibling === true || finding.source === "sibling") && staleReferenceOrigin(finding.summary) === void 0
     ).map((finding) => finding.trackedFile ?? finding.file)
   ]);
   const candidates = changed2.filter(
@@ -35147,17 +35148,17 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
       (finding) => findingClass(finding) === entry.findingClass
     );
     if (origin === void 0) return [];
-    const isSiblingSecurity = isFlagged(origin) || isFileCovered(runSecuritySet(context.state.findings), origin);
+    const isFlagPassedOn = isHeldAsSecurity(context.state.findings, origin);
     const stale = isCommitted && origin.outcome !== "scope-exceeded" && dropped?.findings.includes(origin) !== true ? entry.staleReferences : [];
     return [
       ...entry.siblings.map((cited) => spelled(context, cited)).map((file2) => ({
-        ...sameDefect(origin, file2, isSiblingSecurity),
+        ...sameDefect(origin, file2, isFlagPassedOn),
         file: file2,
         isStale: false,
         origin
       })),
       ...stale.map((cited) => spelled(context, cited)).map((file2) => ({
-        ...staleReference(origin, file2),
+        ...staleReference(origin, file2, isFlagPassedOn),
         file: file2,
         isStale: true,
         origin
@@ -35741,10 +35742,12 @@ var strayPaths = (session) => {
   return untracked.filter((file2) => !declared.includes(file2));
 };
 var planDrop = (session, targets, overrun) => {
-  const { hasSecurityWork, split, writers } = session;
+  const { context, hasSecurityWork, split, writers } = session;
   const { generated, overruns: overruns2, paths, tooWide: tooWide2 } = overrun;
   const charged = overruns2.filter((over) => !generated.includes(over.file));
-  if (targets.some((finding) => finding.isSecurity) || hasSecurityWork === true || writers.size > 0 || (split?.created.size ?? 0) > 0 || charged.some((over) => over.isUnclaimed)) {
+  if (targets.some(
+    (finding) => isHeldAsSecurity(context.state.findings, finding)
+  ) || hasSecurityWork === true || writers.size > 0 || (split?.created.size ?? 0) > 0 || charged.some((over) => over.isUnclaimed)) {
     return void 0;
   }
   const attributed = paths.filter((file2) => !generated.includes(file2));
@@ -38072,7 +38075,7 @@ var settleConflicts = async (context, conflicts, {
   for (const finding of conflicts.filter(
     (conflict) => conflict.outcome === "open"
   )) {
-    const ruling = finding.isSecurity || !isRuling ? void 0 : await rulingUnlessInterrupted(context, finding, judge2);
+    const ruling = isHeldAsSecurity(context.state.findings, finding) || !isRuling ? void 0 : await rulingUnlessInterrupted(context, finding, judge2);
     if (ruling === "interrupted") isRuling = false;
     if (typeof ruling !== "object" || !applyConflictRuling(finding, ruling)) {
       parking.push(finding);
@@ -40026,7 +40029,7 @@ var defaultCi = async (context, steps) => {
 };
 var challengeProtectedMajors = async (context, steps) => {
   const protectedMajors = confirmedFindings(context.state.findings).filter(
-    (finding) => !finding.isSecurity && finding.severity === "Major" && steps.isProtectedPath(context, finding.file)
+    (finding) => !isHeldAsSecurity(context.state.findings, finding) && finding.severity === "Major" && steps.isProtectedPath(context, finding.file)
   );
   if (protectedMajors.length === 0) return;
   logEvent(context, {
@@ -40046,7 +40049,7 @@ var parkOnRedirect = (context) => {
   if (first === void 0) return;
   throw new AuditStop(
     "parked",
-    `the judge redirected the ${first.severity} finding ${publicName(first)}, which the audit fixes only once: ${(first.direction ?? "").slice(0, VERDICT_TEXT_LIMIT)}`,
+    `the judge redirected the ${first.severity} finding ${publicName(first)}, which the audit fixes only once: ${first.isSecurity ? "the repair is recorded locally" : (first.direction ?? "").slice(0, VERDICT_TEXT_LIMIT)}`,
     redirected
   );
 };
@@ -41753,7 +41756,7 @@ var deferredSection = (findings, carried = [], view = {}) => {
 var deferralField = ({ deferral, outcome }) => outcome === "deferred" && deferral !== void 0 ? ` deferred=${deferral.criterion}` : "";
 var loopFindingFields = (finding) => ` authored=${finding.isAuthored === true ? "yes" : "no"}`;
 
-// src/audit/comment-left.ts
+// src/audit/comment-accepted.ts
 import path74 from "node:path";
 
 // src/audit/accept-defects.ts
@@ -41791,22 +41794,7 @@ var findingsOn = ({ accept: accept2, accepts }, findings) => findings.filter(
 );
 var findingsEnding = (defect, findings) => defect.count > 1 ? [] : findingsOn(defect, findings);
 
-// src/audit/comment-left.ts
-var RESIDUALS_HEADING = `#${CANON_RESIDUALS}`;
-var RESIDUE_NEXT_STEP = "Run /gaia-residue after merging to decide on these.";
-var UNOFFERED_NEXT_STEP = "/gaia-residue cannot offer a row whose file or line number is missing or unusable; decide on those here.";
-var acceptedRow = ({
-  accept: { finding },
-  impact,
-  lines: [line = 0, ...otherLines]
-}) => ({
-  file: finding.file || "-",
-  ...impact === void 0 ? {} : { impact },
-  lines: [line, ...otherLines],
-  severity: finding.severity,
-  summary: finding.summary,
-  tag: REASON_TAGS.kept
-});
+// src/audit/comment-accepted.ts
 var hasEnded = (summary, defect, ending) => findingsEnding(defect, summary.findings).some(
   ({ outcome }) => outcome === ending
 );
@@ -41824,13 +41812,16 @@ var standingDefects = (summary) => acceptedDefects(settlingOf(summary)).filter(
   (defect) => !hasEnded(summary, defect, "fixed") && !wasFixedEarlier(summary, defect)
 );
 var isShown = (summary, defect) => findingsEnding(defect, summary.findings).some(
-  (finding) => summary.verdict !== "clean" && (finding.outcome === "refuted" || unfixedOutcomes.has(finding.outcome)) || summary.leftovers.some(
+  (finding) => summary.verdict !== "clean" && !finding.isSecurity && (finding.outcome === "refuted" || unfixedOutcomes.has(finding.outcome)) || summary.leftovers.some(
     (entry) => entry.tag === REASON_TAGS.kept && entry.path === (finding.file || "-") && entry.line === (finding.line ?? 0) && entry.summary === finding.summary
   )
 );
 var isKeyOf = ({ accepts }, id) => accepts.some((accept2) => acceptKey(accept2) === id);
 var securityFindingsOn = (summary, defect) => summary.findings.filter(
   (finding) => finding.isSecurity && (statedProblem(finding.summary) === statedProblem(defect.accept.finding.summary) || isKeyOf(defect, finding.id))
+);
+var standingOnDefect = (summary, defect) => securityFindingsOn(summary, defect).filter(
+  (finding) => isStandingSecurity(finding) && (isKeyOf(defect, finding.id) || findingFile(finding) === comparableFile(defect.accept.finding.file))
 );
 var isWithheld = (summary, defect, set2) => {
   const { file: file2, summary: words2 } = defect.accept.finding;
@@ -41841,6 +41832,29 @@ var isWithheld = (summary, defect, set2) => {
     ...findingsOn(defect, summary.findings).map((finding) => finding.summary)
   ].some((text) => hasSecurityWords(set2, text));
 };
+var keptUncounted = (summary, defect, set2) => {
+  if (defect.accepts.some(({ finding }) => finding.isSecurity)) {
+    return defect.count;
+  }
+  return !isWithheld(summary, defect, set2) || hasEnded(summary, defect, "disputed") || isShown(summary, defect) ? 0 : Math.max(0, defect.count - standingOnDefect(summary, defect).length);
+};
+
+// src/audit/comment-left.ts
+var RESIDUALS_HEADING = `#${CANON_RESIDUALS}`;
+var RESIDUE_NEXT_STEP = "Run /gaia-residue after merging to decide on these.";
+var UNOFFERED_NEXT_STEP = "/gaia-residue cannot offer a row whose file or line number is missing or unusable; decide on those here.";
+var acceptedRow = ({
+  accept: { finding },
+  impact,
+  lines: [line = 0, ...otherLines]
+}) => ({
+  file: finding.file || "-",
+  ...impact === void 0 ? {} : { impact },
+  lines: [line, ...otherLines],
+  severity: finding.severity,
+  summary: finding.summary,
+  tag: REASON_TAGS.kept
+});
 var isListedDescription = (summary, defect) => summary.verdict === "clean" && descriptionFindings(summary, publicCarried(summary)).some(
   // The same defect at any severity, or one this run settled under the
   // accept's echoed key, which `Settled by an earlier accept` pairs with the
@@ -41890,9 +41904,10 @@ var keptRows = (summary) => {
 };
 var keptSecurityLines = (summary) => {
   const set2 = keptRowSecuritySet(summary);
-  const count = standingDefects(summary).filter(
-    (defect) => defect.accepts.some(({ finding }) => finding.isSecurity) || isWithheld(summary, defect, set2) && !hasEnded(summary, defect, "disputed") && !isShown(summary, defect) && !securityFindingsOn(summary, defect).some(isStandingSecurity)
-  ).reduce((total, defect) => total + defect.count, 0);
+  const count = standingDefects(summary).reduce(
+    (total, defect) => total + keptUncounted(summary, defect, set2),
+    0
+  );
   if (count === 0) return [];
   const noun = count === 1 ? "a security finding" : `${count} security findings`;
   return [`Kept by decision: ${noun} (recorded locally).`];
@@ -42140,16 +42155,16 @@ var FINDING_LINE_PREFIX = "<!-- gaia-audit-finding:";
 var EMPTY_FIELD_VALUE = "none";
 var keyValue = (text) => defuseMarkup(text.trim().replaceAll(/\s+/g, "-")).replaceAll(" ", "_") || EMPTY_FIELD_VALUE;
 var runLine = (summary) => `<!-- gaia-audit-run: v1 audit=${auditLabel(summary)} verdict=${summary.verdict} head=${summary.head} ${offeredFields(summary)} cost_usd=${totalCost(summary).toFixed(2)} wall_seconds=${summary.wallSeconds} calls=${summary.calls.length} findings=${summary.findings.length} -->`;
+var divertedCount = (summary) => summary.findings.filter((finding) => finding.isSecurity).length + withheldRowCount(summary);
 var renderFindingsBlock = (summary) => {
   const visible = summary.findings.filter((finding) => !finding.isSecurity);
-  const diverted = summary.findings.length - visible.length;
   return [
     FINDINGS_START,
     runLine(summary),
     ...visible.map(
       (finding) => `${FINDING_LINE_PREFIX} v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(finding.file)} line=${finding.line ?? 0}${auditLabel(summary) === "loop" ? loopFindingFields(finding) : ""}${deferralField(finding)} -->`
     ),
-    `<!-- gaia-audit-diverted: ${diverted} -->`,
+    `<!-- gaia-audit-diverted: ${divertedCount(summary)} -->`,
     FINDINGS_END
   ].join("\n");
 };
@@ -42161,9 +42176,8 @@ var lineBlock = (line) => line === void 0 ? [] : [line, ""];
 var renderComment = (summary, steps = []) => {
   const isClean = summary.verdict === "clean";
   const carried = publicCarried(summary);
-  const withheldCount = withheldRowCount(summary);
-  const diverted = summary.findings.filter((finding) => finding.isSecurity).length + withheldCount;
-  const unfixedCount = summary.findings.filter(isStandingSecurity).length + withheldCount;
+  const diverted = divertedCount(summary);
+  const unfixedCount = summary.findings.filter(isStandingSecurity).length + withheldRowCount(summary);
   const unfixed = unfixedCount === 0 ? "" : `, ${unfixedCount} not fixed`;
   const left = leftSection(summary, carried);
   const lines2 = [

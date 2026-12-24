@@ -232,7 +232,7 @@ describe('an earlier run’s finding a prose run lists as a public leftover', ()
   });
 });
 
-describe('accepting a finding marked security only by its words', () => {
+describe('accepting a finding marked security', () => {
   const words = 'The reader trusts an unsigned name.';
   const other = 'X races Y.';
 
@@ -263,4 +263,56 @@ describe('accepting a finding marked security only by its words', () => {
       expect(comment.includes(other)).toBe(isShown);
     }
   );
+});
+
+describe('an accepted finding the comment withholds on a parked run', () => {
+  const accepted = {
+    ...MAJOR,
+    finding: {...MAJOR.finding, file: 'src/flagged.ts'},
+  };
+  const raisedAgain = finding({
+    file: 'src/flagged.ts',
+    id: 'review#5',
+    isFlaggedSecurity: false,
+    isSecurity: true,
+    line: MAJOR.finding.line,
+    severity: 'Major',
+    summary: MAJOR.finding.summary,
+  });
+
+  test.each<[string, Finding['outcome'], boolean]>([
+    // The refuted list hides it, so nothing else says it is still there.
+    ['refuted', 'refuted', true],
+    ['left unfixed, which the diverted count holds', 'recorded', false],
+  ])(
+    'raised again and %s, is in the kept count: %s',
+    (_name, outcome, isKept) => {
+      const comment = publishedComment({
+        everyAccept: [accepted],
+        findings: [flaggedHole(), {...raisedAgain, outcome}],
+        headAccepts: [],
+        verdict: 'parked',
+      });
+
+      expect(comment).not.toContain('X races Y.');
+      expect(comment).toContain('Diverted security findings: 2');
+      expect(comment.includes('Kept by decision: a security finding')).toBe(
+        isKept
+      );
+    }
+  );
+});
+
+describe('an accepted finding this run’s security finding repeats on another file', () => {
+  test('is in the kept count beside that finding', () => {
+    const comment = publishedComment({
+      everyAccept: [MAJOR],
+      findings: [flaggedHole({summary: MAJOR.finding.summary})],
+      headAccepts: [],
+    });
+
+    expect(comment).not.toContain('X races Y.');
+    expect(comment).toContain('Diverted security findings: 1, 1 not fixed');
+    expect(comment).toContain('Kept by decision: a security finding');
+  });
 });

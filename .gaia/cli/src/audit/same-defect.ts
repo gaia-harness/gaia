@@ -1,6 +1,7 @@
 /**
- * The summary of a finding recorded for the same defect in another file: the
- * origin's own summary behind a prefix that names its id.
+ * The summaries of the findings recorded beside another one, each naming that
+ * origin's id: the same defect in another file, which is the origin's own
+ * summary behind a prefix, and a reference the origin's fix left stale.
  */
 import {escapeRegExp} from '../util/escape-regexp.js';
 
@@ -27,3 +28,18 @@ export const withoutSameDefect = (summary: string): string => {
 
   return rest;
 };
+
+const STALE_PREFIX = 'a reference the fix for ';
+const STALE_SUFFIX = ' left stale';
+
+const STALE_ORIGIN = new RegExp(
+  String.raw`^${STALE_PREFIX}(?<id>\S+)${STALE_SUFFIX}$`
+);
+
+/** The summary of a reference the fix for `id` left stale. */
+export const staleReferenceSummary = (id: string): string =>
+  `${STALE_PREFIX}${id}${STALE_SUFFIX}`;
+
+/** The id such a summary names; undefined for any other summary. */
+export const staleReferenceOrigin = (summary: string): string | undefined =>
+  STALE_ORIGIN.exec(summary)?.groups?.id;

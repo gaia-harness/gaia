@@ -15,7 +15,7 @@ import {recordedImpacts} from './accept-history.js';
 import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
 import {recordDirectory} from './record.js';
-import {isFileCovered, isFlagged, runSecuritySet} from './run-security.js';
+import {isHeldAsSecurity} from './run-security.js';
 import type {Finding} from './state.js';
 import {severities} from './state.js';
 import {parseJson} from './step-helpers.js';
@@ -158,10 +158,8 @@ const acceptFile = (mainRoot: string, head: string): string =>
 export const numberStopping = (
   findings: readonly Finding[],
   runFindings: readonly Finding[] = findings
-): StoppingFinding[] => {
-  const set = runSecuritySet(runFindings);
-
-  return severities
+): StoppingFinding[] =>
+  severities
     .flatMap((severity) =>
       findings.filter((finding) => finding.severity === severity)
     )
@@ -179,11 +177,7 @@ export const numberStopping = (
       : {}),
       ...(finding.outcome === 'scope-exceeded' ? {isScopeExceeded: true} : {}),
       isSecurity: finding.isSecurity,
-      ...((
-        finding.isSecurity &&
-        !isFlagged(finding) &&
-        !isFileCovered(set, finding)
-      ) ?
+      ...(finding.isSecurity && !isHeldAsSecurity(runFindings, finding) ?
         {isSecurityByWords: true}
       : {}),
       ...(finding.line === undefined ? {} : {line: finding.line}),
@@ -191,7 +185,6 @@ export const numberStopping = (
       severity: finding.severity,
       summary: finding.summary,
     }));
-};
 
 /**
  * Writes the PR's stopping file for `head`: the numbered findings of a park

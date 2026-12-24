@@ -9,18 +9,13 @@ import {NO_RESIDUALS} from '../comment-opening.js';
 import type {AuditSummary} from '../comment.js';
 import {runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
-import {
-  deferByDriver,
-  isFixableMinor,
-  parkOnAuthoredLeftStanding,
-} from '../minor-rubric.js';
+import {isFixableMinor} from '../minor-rubric.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import type {RecordFinding} from '../record.js';
 import {addFindings} from '../review.js';
 import type {Finding} from '../state.js';
-import {publishedRecord, RECORD} from './accept-heads-world.js';
-import {finding, prosePlan} from './comment-fixtures.js';
-import {fakeEffects, ok} from './fake-effects.js';
+import {publishedRecord} from './accept-heads-world.js';
+import {prosePlan} from './comment-fixtures.js';
 import {
   fixer,
   flowContext,
@@ -28,30 +23,14 @@ import {
   scriptedCalls,
   worldEffects,
 } from './fix-world.js';
-import {FOLDER, HEAD} from './publish-world.js';
-
-const WORDS = 'The reader trusts an unsigned name.';
-
-const plain = (overrides: Partial<Finding> = {}): Finding =>
-  finding({
-    failureScenario: 'A renamed entry is read as another.',
-    file: 'src/plain.ts',
-    id: 'review#1',
-    isFlaggedSecurity: false,
-    outcome: 'recorded',
-    severity: 'Minor',
-    summary: WORDS,
-    ...overrides,
-  });
-
-const flagged = (overrides: Partial<Finding> = {}): Finding =>
-  plain({
-    file: 'src/flagged.ts',
-    id: 'review#2',
-    isFlaggedSecurity: true,
-    isSecurity: true,
-    ...overrides,
-  });
+import {FOLDER} from './publish-world.js';
+import {
+  context,
+  flagged,
+  plain,
+  SECURITY_RECORD,
+  WORDS,
+} from './security-words-fixtures.js';
 
 // Accepted on an earlier head as a requirement conflict, so it settles nothing
 // on this one.
@@ -68,15 +47,8 @@ const ACCEPTED: Acceptance = {
   reason: 'by design',
 };
 
-const SECURITY_RECORD = RECORD.replace(`record-${HEAD}`, 'security-12');
-
 const publishedComment = (overrides: Partial<AuditSummary>): string =>
   publishedRecord(overrides).files.get(`${FOLDER}/pr-comment.md`) ?? '';
-
-const context = () =>
-  flowContext(fakeEffects({onRun: () => ok(`${HEAD}\n`)}), async () => {
-    throw new Error('no model call');
-  });
 
 describe('a finding that states a security finding’s problem in another file', () => {
   test.each([
@@ -200,9 +172,14 @@ describe('what a fixer reports beside a finding marked security', () => {
           .map(({file, isFlaggedSecurity}) => [file, isFlaggedSecurity])
       ).toEqual([
         ['src/sibling.ts', expected],
-        // It repeats none of the words, so only a flag withholds it.
-        ['src/stale.ts', true],
+        ['src/stale.ts', expected],
       ]);
+      // Its path points at the hole, so it is withheld either way.
+      expect(
+        run.state.findings
+          .filter(({source}) => source === 'sibling')
+          .map(({isSecurity}) => isSecurity)
+      ).toEqual([true, true]);
     }
   );
 });
@@ -311,6 +288,7 @@ describe('words a person accepted as security on an earlier head', () => {
       expect(files.get(SECURITY_RECORD)).toContain(WORDS);
       expect(comment).not.toContain('unsigned name');
       expect(comment).toContain('Diverted security findings: 1, 1 not fixed');
+      expect(comment).toContain('<!-- gaia-audit-diverted: 1 -->');
       expect(comment).not.toContain(NO_RESIDUALS);
     }
   );
@@ -326,8 +304,8 @@ describe('words a person accepted as security on an earlier head', () => {
   });
 });
 
-describe('an earlier run’s finding a prose run’s fixed security finding covers', () => {
-  test('is counted, so the comment never says nothing is left', () => {
+describe('an earlier run’s finding on a prose run that fixed a security finding', () => {
+  test('is counted when the security finding covers it, so the comment never says nothing is left', () => {
     const comment = publishedComment({
       findings: [flagged({outcome: 'fixed'})],
       tier: prosePlan([
@@ -361,35 +339,5 @@ describe('an earlier run’s finding a prose run’s fixed security finding cove
 
     expect(comment).toContain('Diverted security findings: 2, 1 not fixed');
     expect(comment).not.toContain(NO_RESIDUALS);
-  });
-});
-
-const isAuthored = (entry: Finding): boolean => entry.id === 'review#1';
-
-describe('a Minor marked security only by repeating a finding’s words', () => {
-  test('is never deferred in the full loop, so the run parks on it', () => {
-    const run = context();
-    const minor = plain({isSecurity: true, outcome: 'open'});
-
-    run.loop = {isAuthored, isUnacceptedAuthored: isAuthored};
-    run.state.findings = [flagged({outcome: 'fixed'}), minor];
-    deferByDriver(run, [minor], 'after-last-round');
-
-    expect(minor.outcome).toBe('open');
-    expect(() => {
-      parkOnAuthoredLeftStanding(run, isAuthored);
-    }).toThrow('neither fixed nor deferred');
-  });
-
-  test('parks the run when it was deferred before the words were raised', () => {
-    const run = context();
-    const minor = plain({outcome: 'deferred'});
-
-    run.loop = {isAuthored, isUnacceptedAuthored: isAuthored};
-    run.state.findings = [flagged({outcome: 'fixed'}), minor];
-
-    expect(() => {
-      settleLeftovers(run);
-    }).toThrow('neither fixed nor deferred');
   });
 });
