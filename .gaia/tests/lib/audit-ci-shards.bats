@@ -1329,9 +1329,9 @@ case_w3_adversarial_a_needs_entry_whose_result_nothing_reads_is_caught() {
 # W4. A push or dispatch run has no paths-filter output (the filter step runs
 # on pull_request only), so every step and job gated on one has to admit both
 # events itself, or a push to main or a manual re-run silently skips it. And
-# every FULL_RUN expression has to plan full for a pull request arming code and
-# change-scoped for one arming scoped alone; push and dispatch reading true is
-# W27's.
+# every FULL_RUN expression has to plan full for a pull request arming code with
+# no earlier green run, and change-scoped for one arming scoped alone; push and
+# dispatch reading true is W27's.
 #
 # Exempt, and not read here: steps whose `if:` reads only
 # steps.selection.outputs. Push and dispatch reach them through the selection
@@ -1342,7 +1342,7 @@ case_w3_adversarial_a_needs_entry_whose_result_nothing_reads_is_caught() {
 # w4_check <workflow>: 0 when every filter-gated step and every job but the
 # reporter admit push and workflow_dispatch, negating neither, and every
 # FULL_RUN expression on the bats legs evaluates true for a pull request arming
-# code and false for one arming scoped alone.
+# code with no earlier green run and false for one arming scoped alone.
 w4_check() {
   local workflow="$1" job_id expression gaps="" count=0 event shard step value full_run_count bats_shards
   local queries="$BATS_TEST_TMPDIR/w4-queries" results="$BATS_TEST_TMPDIR/w4-results"
@@ -1380,8 +1380,9 @@ w4_check() {
   eval_batch "$workflow" "$queries" "$results" || return 1
 
   # Push and dispatch read FULL_RUN true through the selection step, which W27
-  # evaluates for every leg. Here: `code` plans full and a pull request arming
-  # `scoped` alone plans change-scoped, which is the whole point of the arm.
+  # evaluates for every leg. Here: `code` with no earlier green run plans full
+  # and a pull request arming `scoped` alone plans change-scoped, which is the
+  # whole point of the arm.
   full_run_count=0
   for shard in $bats_shards; do
     while IFS=$'\t' read -r step value; do

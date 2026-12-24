@@ -58,8 +58,8 @@ jobs:
     # PR's changed files through the API (the same reasoning spelled out in
     # audit-ci-tests.yml). Omitting it works only while this repo is
     # public; the day it went private every run would 403 with "Resource not
-    # accessible by integration", and since this is a required context that
-    # would block every merge rather than redden one advisory check.
+    # accessible by integration", and since the required check waits on this job
+    # that would block every merge rather than redden one advisory check.
     permissions:
       contents: read
       pull-requests: read
@@ -95,8 +95,8 @@ jobs:
       # this required check green without installing or running anything.
       #
       # paths-filter resolves changed files from the pull-request context, which
-      # a `workflow_dispatch` run does not have, so the dispatch lane skips this
-      # step entirely and every step below falls back to running unconditionally.
+      # a `workflow_dispatch` run does not have, so a dispatch skips this step and
+      # the two that narrow it, and each check below admits the dispatch itself.
       # That is the intent of a manual re-run: it exists to produce a real green
       # on the dispatched HEAD, and a full run is the only thing that proves one.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
