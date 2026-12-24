@@ -306,6 +306,7 @@ collapsed=$(gaia_collapsed_substitutions "$command")
 # parser drops every other redirect.
 # shellcheck disable=SC2034  # read by split_git_words in lib/main-git-guard-parse.sh
 git_words_drop_redirects=1
+remembered_word_pattern='(^|[[:space:]])(git|cd)([[:space:]<>]|$)'
 while IFS= read -r segment; do
   if [ "$segment" = "$walk_reset" ]; then
     lead_cd=""
@@ -314,8 +315,9 @@ while IFS= read -r segment; do
   fi
 
   # Only a `git` segment is judged and only a `cd` or `git` one is remembered,
-  # and the command word below forks for each segment it reads.
-  [[ "$segment" == *git* || "$segment" == *cd* ]] || continue
+  # and the command word below forks for each segment it reads. A command word
+  # stands at the start or after a blank, so `.github` or `abcd` does not count.
+  [[ "$segment" =~ $remembered_word_pattern ]] || continue
 
   # Command word = the first token past the prefixes lib/git-segments.sh strips.
   segment_command=$(gaia_segment_command_word "$segment")

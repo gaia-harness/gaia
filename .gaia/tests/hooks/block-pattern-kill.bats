@@ -118,6 +118,21 @@ run_table() {
   done
 }
 
+@test "block-pattern-kill.sh and block-rm-rf.sh refuse the call when the command cannot be split" {
+  local hooks_copy="$BATS_TEST_TMPDIR/hooks" hook shell
+  cp -R "$HOOKS_SOURCE_DIRECTORY" "$hooks_copy"
+  printf '\ngaia_safe_strip_quotes_and_backslashes() { return 1; }\n' >>"$hooks_copy/lib/safe-read.sh"
+  printf '%s' '{"tool_name":"Bash","tool_input":{"command":"kill 123; rm -rf dist"}}' >"$BATS_TEST_TMPDIR/payload"
+  for hook in block-pattern-kill.sh block-rm-rf.sh; do
+    for shell in /bin/bash "$(command -v bash)"; do
+      echo "case: $hook $shell"
+      run "$shell" "$hooks_copy/$hook" <"$BATS_TEST_TMPDIR/payload"
+      [ "$status" -eq 2 ] || return 1
+      [[ "$output" == *"BLOCKED: $hook cannot split this command"* ]] || return 1
+    done
+  done
+}
+
 # The command-word reading forks sed for each segment it walks, so counting sed
 # runs shows which segments were walked, whatever the machine's load.
 @test "a segment that only holds skill is not walked" {
@@ -153,7 +168,7 @@ run_table() {
       run env LC_ALL=en_US.UTF-8 /bin/bash "$HOOKS_SOURCE_DIRECTORY/$hook" <"$BATS_TEST_TMPDIR/payload"
       echo "case: $case_number $hook seconds: $((SECONDS - started))"
       [ "$status" -eq 0 ] || return 1
-      [ "$((SECONDS - started))" -lt 12 ] || return 1
+      [ "$((SECONDS - started))" -lt 5 ] || return 1
     done
   done
 }

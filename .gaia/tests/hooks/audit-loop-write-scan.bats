@@ -100,8 +100,8 @@ payload_for() {
 }
 
 # bash 3.2 in a UTF-8 locale is the slow case, so the guard runs under /bin/bash
-# with that locale set. The limit is several times what the guard takes on a busy
-# machine, and far below what a pattern substitution split takes at this size.
+# with that locale set. The limits are several times what the guard takes on a
+# busy machine, and below what a pattern substitution split takes at either size.
 @test "a long command naming a guarded script is read in seconds under /bin/bash" {
   [ -x /bin/bash ] && /bin/bash -c '[ "${BASH_VERSINFO[0]}" -eq 3 ]' || skip "no bash 3.2 at /bin/bash"
   local line='note; then | and (more) `words` $(here); usage.sh é' text='' word='' started
@@ -118,4 +118,15 @@ payload_for() {
   [ "$((SECONDS - started))" -lt 12 ] || return 1
   run env LC_ALL=en_US.UTF-8 /bin/bash "$HOOKS/block-audit-loop-write.sh" <"$BATS_TEST_TMPDIR/denied"
   [[ "$output" == *'"permissionDecision": "deny"'* ]] || return 1
+
+  # About 5 KB of separator-heavy prose naming one guarded script.
+  text=''
+  while [ "${#text}" -lt 5300 ]; do text="${text}note; then | and (more) "'`words` $(here) é'$'\n'; done
+  payload_for "git commit -m '$text usage.sh'" >"$BATS_TEST_TMPDIR/short"
+  started=$SECONDS
+  run env LC_ALL=en_US.UTF-8 /bin/bash "$HOOKS/block-audit-loop-write.sh" <"$BATS_TEST_TMPDIR/short"
+  [ "$status" -eq 0 ] || return 1
+  [[ "$output" != *permissionDecision* ]] || return 1
+  echo "5 KB seconds: $((SECONDS - started))"
+  [ "$((SECONDS - started))" -lt 5 ] || return 1
 }
