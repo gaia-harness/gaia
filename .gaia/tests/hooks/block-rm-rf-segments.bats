@@ -67,6 +67,8 @@ setup() {
   expect_rm_verdict "an rm inside a substitution, with one of its own" deny 'echo "$(rm -rf "$(a | b)" .)"' || failed=1
   expect_rm_verdict "an rm inside a substitution, then the next command" allow 'echo "$(rm -rf dist; ls .)"' || failed=1
   expect_rm_verdict "an extended glob" deny 'rm -rf !(a|b) .' || failed=1
+  expect_rm_verdict "a line break in a substitution inside a glob" deny 'rm -rf !(a$(b'$'\n''c)) .' || failed=1
+  expect_rm_verdict "an rm in nested backticks" deny 'echo `echo \`rm -rf .\``' || failed=1
   expect_rm_verdict "a computed name after ./" allow 'rm -rf ./`cat name | head -1`' || failed=1
   # Parentheses and backticks in the text of a file join no lines.
   expect_rm_verdict "a call that spans lines" allow \
@@ -89,6 +91,8 @@ setup() {
       expect_rm_verdict "$command, then the next command" allow "$command; ls ." || failed=1
     done
   done
+  expect_rm_verdict "an action word in a quoted operand" deny 'rm -rf "x -exec y" a \; .' || failed=1
+  expect_rm_verdict "a substitution inside a find action" allow 'find . -exec rm -rf "$(a | b)" \; -o -path .git' || failed=1
   expect_rm_verdict "the flag after an escaped separator" deny "rm don\\'t\\; -rf ~" || failed=1
   # What follows the \; that ends an action belongs to find.
   for action in -exec -execdir -ok -okdir; do
@@ -111,6 +115,11 @@ setup() {
       expect_rm_verdict "$command $separator, . belongs to the next command" allow "$command rm -rf dist $separator ls ." || failed=1
       expect_rm_verdict "$command $separator, . belongs to the rm" deny "$command rm -rf . $separator ls" || failed=1
     done
+    expect_rm_verdict "$command in parentheses" allow "($command rm -rf dist \\; ls .)" || failed=1
+    expect_rm_verdict "$command in a substitution" allow "x=\$($command rm -rf dist \\; ls .)" || failed=1
+    expect_rm_verdict "$command after a substitution" allow "$command \"\$(a | b)\" rm -rf dist \\; ls ." || failed=1
+    expect_rm_verdict "an rm in a substitution of $command" deny "$command \"\$(rm -rf a \\; .)\"" || failed=1
+    expect_rm_verdict "a separator still escaped after $command" deny "$command rm -rf a\\\\\\; ." || failed=1
     expect_rm_verdict "an rm after $command" deny "$command ls; rm -rf a \\; ." || failed=1
   done
   [ "$failed" -eq 0 ]

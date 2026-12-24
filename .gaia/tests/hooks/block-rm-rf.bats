@@ -283,7 +283,10 @@ t' || failed=1
   expect_rm_verdict "a one-line block comment" allow "cat > a.js <<'E'"$'\n''/* run rm -rf dist */'$'\n'E || failed=1
   expect_rm_verdict "a block comment opened on an earlier line" allow \
     "cat > a.js <<'E'"$'\n''/**'$'\n'' * rm -rf dist */'$'\n'E || failed=1
+  expect_rm_verdict "a block comment after code" allow "cat > a.js <<'E'"$'\n''run(); /* rm -rf dist */'$'\n'E || failed=1
   expect_rm_verdict "a glob over folders beside a path that ends in /*" deny 'ls a/*; rm -rf */' || failed=1
+  expect_rm_verdict "a glob over folders after a glob over the root" deny 'ls /*; rm -rf */' || failed=1
+  expect_rm_verdict "a glob over folders before a glob over the root" deny 'rm -rf */; ls /*' || failed=1
   [ "$failed" -eq 0 ]
 }
 
@@ -707,14 +710,13 @@ EOF' || failed=1
 
 # --- the walk's position-preserving invariant, asserted directly ---
 #
-# The `*rm*` fast-path gate skips the quoted-separator walk for any command whose
-# raw text holds no `rm`. That skip is a no-op ONLY because the walk is
-# position-preserving: it writes every character back into its own slot and
-# changes one only to a space, so it can never close a gap and manufacture an `rm`
-# the raw text lacked. These cases cover that output. The lines a second argument
-# adds are safe for another reason: they keep the delimiters of each substitution
-# they empty. A deletion could: a quoted `r;m` would close up into
-# `rm`.
+# The fast-path gate skips the quoted-separator walk for any command whose text
+# holds no `rm` with whitespace or a separator after it. That skip is a no-op ONLY
+# because the walk is position-preserving: it writes every character back into its
+# own slot and changes one only to a space, so it can never close a gap and
+# manufacture an `rm` the raw text lacked. A deletion could: a quoted `r;m` would close up into `rm`.
+# The cases below cover the walked text. The lines a second argument adds are safe
+# for another reason: they keep the delimiters of each substitution they empty.
 #
 # Nothing above can catch a regression here. Substitution-plus-gate and
 # deletion-plus-gate return identical verdicts on every command a caller could

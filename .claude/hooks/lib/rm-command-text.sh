@@ -7,13 +7,13 @@
 
 # _rm_escaped_separator_ends <the command so far> <separator> <the text after it>
 # Whether an escaped separator still ends an `rm` in that command: `ssh` and `eval`
-# hand it bare to a shell, and a `\;` that is a word of its own ends the action of
-# a `find`, where what follows belongs to find.
+# hand it bare to a shell unless a backslash is left before it, and a `\;` that is
+# a word of its own ends the action of a `find`, where what follows belongs to find.
 _rm_escaped_separator_ends() {
-  [[ "$1" =~ ^[[:space:]]*(ssh|eval)[[:space:]] ]] && return 0
+  [[ "$1" =~ ^[[:space:]]*(ssh|eval)[[:space:]] && "$1" != *\\ ]] && return 0
   [[ "$2" == ';' && "$1" == *[[:space:]] ]] || return 1
   case "$3" in ''|[[:space:]\;\&\|\)\`]*|\\$'\n'*) ;; *) return 1 ;; esac
-  [[ "$1" =~ [[:space:]]-(exec|execdir|ok|okdir)[[:space:]] ]]
+  [[ "$1" =~ find[[:space:]].*[[:space:]]-(exec|execdir|ok|okdir)[[:space:]] ]]
 }
 
 # Neutralize `;`, `&`, and `|` INSIDE quoted spans, rewriting each to a space.
@@ -75,16 +75,18 @@ _rm_escaped_separator_ends() {
 # there, but not the `rm` whose operand the substitution is, as in
 # `rm -rf "$(a | b)" .`. So with a second argument the walk also prints, on lines
 # of its own, each command text that holds such a substitution, with the
-# substitution emptied and its delimiters kept. Judging those lines too can only add denials.
-# A line break splits only a real substitution: in the body of a heredoc, a word
-# with a parenthesis or two backticks are often just text that spans lines.
+# substitution emptied and its delimiters kept. Judging those lines too can only
+# add denials. A line break splits `$(...)`, `<(...)` and `>(...)`, and backticks outside a
+# heredoc body. A word with a parenthesis, or two backticks in a body, is often
+# just text that spans lines.
 #
 # ESCAPED SEPARATORS. A separator after a backslash is part of a word and ends
 # nothing, so it is rewritten too, except where _rm_escaped_separator_ends says
 # otherwise: `find -exec rm ... \; -o -path .git` names .git for find.
 #
 # Not caught: an operand after a line break inside quotes. Reading on there would
-# also judge the later lines of a quoted message.
+# also judge the later lines of a quoted message. Nor an operand after backticks
+# that span lines in a heredoc body.
 #
 # A heredoc body is judged as a script of its own, because `bash <<'E'` runs it:
 # it starts on an empty stack, a quoted separator in it is rewritten, a heredoc in
@@ -102,8 +104,9 @@ neutralize_quoted_separators() {
   local LC_ALL=C
   local text=$1 length=${#1} neutralized_text='' i=0 character next chunk depth=0
   local stack='' context='' previous=$'\n' at_line_start=1
-  # Where the current command starts in neutralized_text. Tracked, because
-  # searching back for the last separator is quadratic in bash 3.2.
+  # Where the current command starts in neutralized_text: after the last separator,
+  # line break or opening parenthesis or backtick. Tracked, because searching back
+  # for it is quadratic in bash 3.2.
   local command_start=0
   # The heredocs named but not yet read: entries heredoc_index to heredoc_count.
   local -a delimiters=() tab_flags=()
@@ -113,7 +116,7 @@ neutralize_quoted_separators() {
   local body_depth=0 level
   # One frame for each substitution the walk is inside, the whole text first.
   # frame_texts holds a frame's own text up to its frame_starts offset.
-  local -a frame_texts=('') frame_starts=(0) frame_opens=(0) frame_splits=(0) frame_line_breaks=(0)
+  local -a frame_texts=('') frame_starts=(0) frame_opens=(0) frame_splits=(0) frame_line_breaks=(0) frame_command_starts=(0)
   local frame=0 emptied_texts='' line_breaks_split
 
   while ((i < length)); do
@@ -235,7 +238,11 @@ neutralize_quoted_separators() {
           line_breaks_split=${frame_line_breaks[frame]}
           ((frame_splits[frame])) && emptied_texts+=${frame_texts[frame]}${neutralized_text:frame_starts[frame]}$'\n'
           frame=$((frame - 1))
-          if [[ "$chunk" == *[\;\&\|]* ]] || { ((line_breaks_split)) && [[ "$chunk" == *$'\n'* ]]; }; then
+          command_start=${frame_command_starts[frame]}
+          # A pair of backticks left empty would read as two that close a command,
+          # and be trimmed off the name it is part of.
+          [[ "$context" == b ]] && frame_texts[frame]+='$'
+          if ((frame_splits[frame + 1])) || [[ "$chunk" == *[\;\&\|]* ]] || { ((line_breaks_split)) && [[ "$chunk" == *$'\n'* ]]; }; then
             frame_splits[frame]=1
           fi
           frame_starts[frame]=${#neutralized_text}
@@ -353,8 +360,10 @@ neutralize_quoted_separators() {
         ;;
     esac
     neutralized_text+=$character
+    ((${#stack} > depth)) && [[ "$context" == u ]] && command_start=${#neutralized_text}
     if ((${#stack} > depth)) && [[ "$context" == [bp] ]]; then
       frame_texts[frame]+=${neutralized_text:frame_starts[frame]}
+      frame_command_starts[frame]=$command_start
       frame=$((frame + 1))
       frame_texts[frame]=''
       frame_splits[frame]=0
@@ -365,6 +374,7 @@ neutralize_quoted_separators() {
       esac
       frame_starts[frame]=${#neutralized_text}
       frame_opens[frame]=${#neutralized_text}
+      command_start=${#neutralized_text}
     fi
   done
   printf '%s' "$neutralized_text"
