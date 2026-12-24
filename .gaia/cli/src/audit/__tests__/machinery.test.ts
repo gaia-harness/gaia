@@ -509,7 +509,7 @@ describe('a branch that weakens the audit machinery', () => {
     }
   });
 
-  // The child settings built for a registration, or the refusal message.
+  // The child settings built from a branch's settings file, or the refusal message.
   const isolate = (
     settingsText: string
   ): {machineryRoot: string; refusal?: string; settings: string} => {

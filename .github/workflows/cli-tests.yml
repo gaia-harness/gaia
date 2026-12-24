@@ -210,6 +210,10 @@ jobs:
               # check having run the guard zero times.
               - '.claude/skills/update-deps/references/security.md'
               - '.claude/skills/update-deps/references/transitive-refresh.md'
+              # src/audit/__tests__/machinery.test.ts rewrites every hook command
+              # in this file as the audit does. A command the rewrite refuses
+              # stops every audit once it is on the default branch.
+              - '.claude/settings.json'
             # Everything the fitness lint grades or reads: the harness files
             # themselves, the CLI that lints them, and the manifest, vendor
             # pins and ownership script that decide which files are GAIA's.
