@@ -15,8 +15,7 @@ setup() {
   printf '%s\n' 'jobs:' '  one:' '    name: First job' '  two:' '    name: Second job' '  three:' '    name: Unlisted job' \
     '    steps:' '      - name: Absent job' >"$BATS_TEST_TMPDIR/remote-tests.yml"
   export REMOTE_WORKFLOW="$BATS_TEST_TMPDIR/remote-tests.yml"
-  # The checkout is ahead of the default branch by one listed job.
-  { cat "$REMOTE_WORKFLOW"; printf '%s\n' '  four:' '    name: Absent job'; } >"$PROJECT/.github/workflows/tests.yml"
+  cp "$REMOTE_WORKFLOW" "$PROJECT/.github/workflows/tests.yml"
   # Applies the caller's own --jq filter to a canned answer, as gh does.
   cat >"$BATS_TEST_TMPDIR/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -67,10 +66,18 @@ protection_with() {
   [ -z "$output" ]
 }
 
-@test "a job only the checkout has is reported with --local-jobs and never otherwise" {
+@test "a job only the checkout has is reported with --local-jobs and stops the run otherwise" {
+  printf '%s\n' '  four:' '    name: Absent job' >>"$PROJECT/.github/workflows/tests.yml"
   run_script missing --owner acme --repo app --local-jobs
   [ "$status" -eq 0 ]
   [ "$output" = $'First job\nSecond job\nAbsent job' ]
+  local mode
+  for mode in jobs missing; do
+    run_script "$mode" --owner acme --repo app
+    [ "$status" -eq 1 ] || { echo "$mode: $status $output"; return 1; }
+    grep -qF '(Absent job) are not on trunk on GitHub yet: push or merge them' <<<"$output" || { echo "$mode: $output"; return 1; }
+  done
+  cp "$REMOTE_WORKFLOW" "$PROJECT/.github/workflows/tests.yml"
   run_script jobs --owner acme --repo app
   [ "$status" -eq 0 ]
   [ "$output" = $'First job\nSecond job' ]

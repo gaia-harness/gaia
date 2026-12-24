@@ -17,12 +17,14 @@
 # With `--local-jobs` it reads this checkout's workflow instead, to report a job
 # an unmerged update brings. Never register a check from that answer.
 #
+# Without `--local-jobs`, both stop when this checkout has a wanted job the
+# default branch lacks: it has to be pushed or merged first.
+#
 # Both need only read access to the repository, so they answer a non-admin too.
 # Run it with the working directory at the project root. It writes nothing.
 #
-# Exit codes: 0 answered; 1 the feature list or GitHub could not be read, or
-# `jobs` found the jobs only in this checkout, with the reason on stderr; 2 usage
-# error.
+# Exit codes: 0 answered; 1 the feature list or GitHub could not be read, or a
+# wanted job is only in this checkout, with the reason on stderr; 2 usage error.
 #
 # Bash 3.2 compatible. Never `cd`.
 set -uo pipefail
@@ -96,13 +98,21 @@ print_jobs() {
 }
 
 jobs="$(print_jobs "$workflow")"
-if [ "$mode" = jobs ]; then
-  # The caller records an empty answer as final, so a job that only waits for a
-  # push must not give one.
-  if [ -z "$jobs" ] && [ -n "$(print_jobs "$(cat "$workflow_path" 2>/dev/null)")" ]; then
-    echo "the CI jobs in $workflow_path are not on $default_branch on GitHub yet: push or merge them, then run this again" >&2
+# The caller takes a shorter or empty answer as final (it registers it, or says
+# nothing is missing), so a job that only waits for a push must not give one.
+if [ "$local_jobs" = no ]; then
+  unpushed_jobs=''
+  while IFS= read -r check; do
+    if [ -n "$check" ] && ! grep -qxF -- "$check" <<<"$jobs"; then
+      unpushed_jobs="${unpushed_jobs:+$unpushed_jobs, }$check"
+    fi
+  done <<<"$(print_jobs "$(cat "$workflow_path" 2>/dev/null)")"
+  if [ -n "$unpushed_jobs" ]; then
+    echo "the CI jobs in $workflow_path ($unpushed_jobs) are not on $default_branch on GitHub yet: push or merge them, then run this again" >&2
     exit 1
   fi
+fi
+if [ "$mode" = jobs ]; then
   [ -z "$jobs" ] || printf '%s\n' "$jobs"
   exit 0
 fi
