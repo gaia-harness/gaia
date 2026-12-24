@@ -135,12 +135,11 @@ describe(
       write(context.root, 'declared.txt', 'kept\n');
       write(context.root, 'stray.txt', 'scratch\n');
 
-      await runFixGate(context, 'fix-1-1', {
-        manifestStep: noManifestStep,
-        newFiles: ['declared.txt'],
-      });
-
-      const seen = readFileSync(path.join(context.root, 'seen.txt'), 'utf8');
+      const seen = await withNewFilesMarked(
+        context,
+        ['declared.txt'],
+        async () => git(context.root, 'ls-files')
+      );
 
       expect(seen).toContain('declared.txt');
       expect(seen).not.toContain('stray.txt');

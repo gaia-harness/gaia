@@ -30404,6 +30404,30 @@ var takeMarksOff = (context, marked, cause) => {
   logFailure(context, "reset");
   succeeded("git reset of the fix's new files", reset, cause);
 };
+var undeclaredFilesStep = ({ root }, declared) => ({
+  args: [
+    "-C",
+    root,
+    ...gitZArgs("ls-files", ["--others", "--exclude-standard"])
+  ],
+  command: "git",
+  judge: ({ exitCode, stdout }) => {
+    const undeclared = splitZStream(stdout).filter(
+      (file2) => !declared.includes(file2)
+    );
+    return exitCode !== 0 || undeclared.length === 0 ? { isFailing: false, log: "" } : {
+      isFailing: true,
+      log: [
+        "Untracked files the result file does not declare, which the commit would leave out:",
+        ...undeclared.map((file2) => `  ${file2}`),
+        "For each: when the fix needs it and the entry's scope budget allows it, list it in `changed_paths`, at the top level and in that entry; otherwise delete it with `rm`, and move what the fix needs from it into a file within the budget.",
+        ""
+      ].join("\n")
+    };
+  },
+  name: "undeclared-files",
+  timeoutSeconds: 60
+});
 var withNewFilesMarked = async (context, newFiles, checks) => {
   const marked = markNewFiles(context, newFiles);
   let result;
@@ -30475,12 +30499,26 @@ var cliBundleStep = {
   name: "cli-bundle",
   timeoutSeconds: 300
 };
+var KNIP_NOT_RUN_EXITS = [2, 127];
 var fixTierSteps = [
   {
     args: ["typecheck"],
     command: "pnpm",
     name: "typecheck",
     timeoutSeconds: 900
+  },
+  // The comparison the pre-push hook refuses a push on, made while a repair
+  // can still answer it.
+  {
+    args: [".gaia/scripts/push-knip.sh", "--working-tree", "."],
+    command: "bash",
+    isSkipped: ({ stdout }) => !/^(?:PASS|PRE-EXISTING) {2}knip /m.test(stdout),
+    judge: ({ exitCode }) => ({
+      isFailing: exitCode !== 0 && !KNIP_NOT_RUN_EXITS.includes(exitCode),
+      log: ""
+    }),
+    name: "knip",
+    timeoutSeconds: 600
   },
   { args: ["lint"], command: "pnpm", name: "lint", timeoutSeconds: 900 },
   { args: ["test:ci"], command: "pnpm", name: "unit", timeoutSeconds: 1800 }
@@ -30627,22 +30665,25 @@ ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
 var runTier = async (context, {
   label,
   manifestStep,
-  newFiles = [],
+  newFiles,
   tier
 }) => {
   const logFile = path20.join(context.auditFolder, `gate-${label}.log`);
-  const steps = tierSteps(context, {
-    manifestStep,
-    paths: changedPaths(context, tier),
-    tier
-  });
+  const steps = [
+    ...newFiles ? [undeclaredFilesStep(context, newFiles)] : [],
+    ...tierSteps(context, {
+      manifestStep,
+      paths: changedPaths(context, tier),
+      tier
+    })
+  ];
   context.stage?.("Checks");
   const run84 = async () => timeStage(
     context,
     "Checks",
     async () => runSteps(context, { label, logFile, steps, tier })
   );
-  return withNewFilesMarked(context, newFiles, run84);
+  return withNewFilesMarked(context, newFiles ?? [], run84);
 };
 var runGate = async (context, tier, label) => runTier(context, { label, tier });
 var runFixGate = async (context, label, {
@@ -33743,7 +33784,7 @@ var WAIT_ATTEMPTS = WAIT_BOUND_MINUTES * 60 / WAIT_INTERVAL_SECONDS + 1;
 var WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
 var CI_WAIT_STAGE = "Waiting for CI";
 var AUDIT_STATUS = "GAIA-Audit";
-var readRequiredNames = (context) => {
+var readDeclaredNames = (context) => {
   const base = context.effects.run(
     "gh",
     [
@@ -33773,13 +33814,12 @@ var readRequiredNames = (context) => {
   if (declared.exitCode !== 0) return void 0;
   try {
     const parsed = JSON.parse(declared.stdout);
-    return Array.isArray(parsed) ? parsed.filter(
-      (name) => typeof name === "string" && name !== AUDIT_STATUS
-    ) : void 0;
+    return Array.isArray(parsed) ? parsed.filter((name) => typeof name === "string") : void 0;
   } catch {
     return void 0;
   }
 };
+var readRequiredNames = (context) => readDeclaredNames(context)?.filter((name) => name !== AUDIT_STATUS);
 var failureLogTail = (context, row, {
   required: required2,
   runs
@@ -33943,6 +33983,11 @@ var waitForCi = async (context) => {
     );
   }
   if (waited.exitCode === 4) return classifyFailures(context);
+  if (waited.exitCode === 5 && readDeclaredNames(context)?.length === 0) {
+    throw unfinishedPark(
+      "the base branch requires no check, so CI cannot be shown to have passed: a repository admin runs /setup-gaia to register GAIA-Audit as a required check, then the audit runs again"
+    );
+  }
   if (waited.exitCode === 5 || waited.exitCode === TIMED_OUT_EXIT2) {
     throw unfinishedPark("CI did not finish");
   }

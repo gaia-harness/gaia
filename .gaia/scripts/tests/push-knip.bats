@@ -395,3 +395,65 @@ EOF
   grep -qF -- "FAIL  knip apps/web: knip exited 1 without a findings report, so it crashed or its configuration is wrong" <<<"$output"
   [[ "$output" != *'fix the findings above'* ]]
 }
+
+# check_working_tree: the check of the tree before it is committed.
+check_working_tree() {
+  run bash "$SCRIPT" --working-tree "$WORK"
+}
+
+@test "--working-tree fails on a finding in an uncommitted change, and leaves the branch and the index alone" {
+  printf 'export const added = 2;\n' >>"$WORK/apps/web/index.ts"
+  printf 'addedByEdit\n' >"$WORK/apps/web/knip-findings"
+  local head_before status_before
+  head_before="$(git -C "$WORK" rev-parse HEAD)"
+  status_before="$(git -C "$WORK" status --porcelain)"
+  check_working_tree
+  [ "$status" -eq 1 ]
+  grep -qF -- "    index.ts	exports	addedByEdit" <<<"$output"
+  grep -qF -- "FAIL  knip apps/web: fix the findings above; a finding" <<<"$output"
+  [ "$(git -C "$WORK" rev-parse HEAD)" = "$head_before" ]
+  [ "$(git -C "$WORK" status --porcelain)" = "$status_before" ]
+  [ "$(git -C "$WORK" worktree list | wc -l | tr -d ' ')" -eq 1 ]
+}
+
+@test "--working-tree runs knip for a change that is only a new, untracked file" {
+  printf 'export const helper = 1;\n' >"$WORK/apps/web/helper.ts"
+  check_working_tree
+  [ "$status" -eq 0 ]
+  [ "$(cat "$KNIP_LOG")" = "$(cd "$WORK" && pwd -P)/apps/web" ]
+  grep -qF -- "PASS  knip apps/web" <<<"$output"
+  [ "$(git -C "$WORK" status --porcelain)" = "?? apps/web/helper.ts" ]
+}
+
+@test "--working-tree passes a finding that is also on the merge base, given a relative root" {
+  commit_on_main apps/web/knip-tracked-findings staleOnMain
+  printf 'export const added = 2;\n' >>"$WORK/apps/web/index.ts"
+  run bash -c 'cd "$1" && bash "$2" --working-tree .' check "$WORK" "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -qF -- "PRE-EXISTING  knip apps/web" <<<"$output"
+}
+
+@test "--working-tree makes its snapshot with no git identity configured" {
+  git -C "$WORK" config --unset user.email
+  git -C "$WORK" config --unset user.name
+  git -C "$WORK" config user.useConfigOnly true
+  printf 'export const added = 2;\n' >>"$WORK/apps/web/index.ts"
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null check_working_tree
+  [ "$status" -eq 0 ]
+  grep -qF -- "PASS  knip apps/web" <<<"$output"
+}
+
+@test "--working-tree skips when git cannot snapshot the tree" {
+  printf 'export const added = 2;\n' >>"$WORK/apps/web/index.ts"
+  TMPDIR="$BATS_TEST_TMPDIR/no-such-directory" check_working_tree
+  [ "$status" -eq 0 ]
+  [ ! -s "$KNIP_LOG" ]
+  grep -qF -- "SKIP  knip: git could not snapshot the working tree" <<<"$output"
+}
+
+@test "--working-tree takes one root and nothing else" {
+  run bash "$SCRIPT" --working-tree
+  [ "$status" -eq 2 ]
+  run bash "$SCRIPT" --working-tree "$WORK" extra
+  [ "$status" -eq 2 ]
+}

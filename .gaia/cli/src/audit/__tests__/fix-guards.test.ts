@@ -429,7 +429,13 @@ const runLaterFix = async (
     (spec) => {
       edit();
 
-      return fixer(world, scripted)(spec);
+      // A fixer declares the files it adds, or the gate refuses them.
+      const added = realEffects
+        .run('git', ['-C', root, 'ls-files', '--others', '--exclude-standard'])
+        .stdout.split('\n')
+        .filter(Boolean);
+
+      return fixer(world, scripted, {declared: ['src/a.ts', ...added]})(spec);
     },
   ]);
   const head = (): string =>
@@ -639,7 +645,12 @@ describe('the tree checks', () => {
       commit(OTHER_MACHINERY_SCRIPT, 'echo one\n');
       const flow = driverChanged({isUncommitted: false});
 
-      await expect(runLaterFix(flow, label, edit)).resolves.toEqual({
+      await expect(
+        // The finding names the new prompt, so the scope budget admits it.
+        runLaterFix(flow, label, edit, {}, [
+          finding({direction: `add ${NEW_PROMPT}`}),
+        ])
+      ).resolves.toEqual({
         commits: [],
         parked: expect.stringContaining(
           'no specialist audit was offered for: .gaia/'

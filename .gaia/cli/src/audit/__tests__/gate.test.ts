@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import {GATE_PATH_PATTERN} from '../gate-path-pattern.js';
-import {runFixGate, runGate, runOracles} from '../gate.js';
+import {fixTierSteps, runFixGate, runGate, runOracles} from '../gate.js';
 import {argvOf} from './fake-effects.js';
 import {
   AUDIT,
@@ -67,6 +67,7 @@ describe('runGate fix tier', () => {
     expect(ranGateSteps(world)).toEqual([
       'value-sets',
       'typecheck',
+      'knip',
       'lint',
       'unit',
     ]);
@@ -92,6 +93,7 @@ describe('runGate fix tier', () => {
       'value-sets',
       'verify-harness',
       'typecheck',
+      'knip',
       'lint',
       'unit',
     ]);
@@ -163,7 +165,8 @@ describe('runGate fix tier', () => {
       .filter((run) => run.isAsync)
       .map((run) => [run.command, ...run.args].join(' '));
 
-    expect(order.slice(0, 3)).toEqual([
+    // The undeclared-files listing opens the tier.
+    expect(order.slice(1, 4)).toEqual([
       '.gaia/cli/gaia value-sets',
       'node manifest-check',
       'bash .gaia/tests/verify-harness.sh round',
@@ -254,7 +257,12 @@ describe('runGate fix tier', () => {
       isPassing: false,
       logFile: `${AUDIT}/gate-fix-1-1.log`,
     });
-    expect(ranGateSteps(world)).toEqual(['value-sets', 'typecheck', 'lint']);
+    expect(ranGateSteps(world)).toEqual([
+      'value-sets',
+      'typecheck',
+      'knip',
+      'lint',
+    ]);
     expect(effects.files.get(result.logFile)).toMatch(
       /===== lint: pnpm lint\n[\s\S]*===== lint exit 1\n$/
     );
@@ -267,7 +275,8 @@ describe('runGate fix tier', () => {
 
     const bounded = effects.runs.filter((run) => run.isAsync);
 
-    expect(bounded).toHaveLength(4);
+    // Value sets and the tier's own steps.
+    expect(bounded).toHaveLength(1 + fixTierSteps.length);
     expect(bounded.every((run) => (run.options?.timeoutSeconds ?? 0) > 0)).toBe(
       true
     );

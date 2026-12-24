@@ -50,10 +50,10 @@ type CiReadContext = Pick<
 >;
 
 /**
- * The required contexts the base branch declares, read by the wait script's
- * own library so the set has one reader.
+ * Every required context the base branch declares, the audit's own included,
+ * read by the wait script's own library so the set has one reader.
  */
-const readRequiredNames = (context: CiReadContext): string[] | undefined => {
+const readDeclaredNames = (context: CiReadContext): string[] | undefined => {
   const base = context.effects.run(
     'gh',
     [
@@ -90,15 +90,16 @@ const readRequiredNames = (context: CiReadContext): string[] | undefined => {
     const parsed: unknown = JSON.parse(declared.stdout);
 
     return Array.isArray(parsed) ?
-        parsed.filter(
-          (name): name is string =>
-            typeof name === 'string' && name !== AUDIT_STATUS
-        )
+        parsed.filter((name): name is string => typeof name === 'string')
       : undefined;
   } catch {
     return undefined;
   }
 };
+
+/** The declared contexts CI answers for. */
+const readRequiredNames = (context: CiReadContext): string[] | undefined =>
+  readDeclaredNames(context)?.filter((name) => name !== AUDIT_STATUS);
 
 // Checks from one workflow run share its log: `runs` holds each run's log and
 // job times, fetched once.
@@ -366,6 +367,14 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
     );
   }
   if (waited.exitCode === 4) return classifyFailures(context);
+
+  // The script also exits 5 when the base branch requires nothing, where no
+  // wait can prove CI green and another run would park the same way.
+  if (waited.exitCode === 5 && readDeclaredNames(context)?.length === 0) {
+    throw unfinishedPark(
+      'the base branch requires no check, so CI cannot be shown to have passed: a repository admin runs /setup-gaia to register GAIA-Audit as a required check, then the audit runs again'
+    );
+  }
 
   // The deadline's own exit is the same outcome as the script's bound: a hung
   // wait must park, or nobody is told the pull request needs them.

@@ -128,6 +128,7 @@ describe('runFix', () => {
     expect(ranGateSteps(world)).toEqual([
       'value-sets',
       'typecheck',
+      'knip',
       'lint',
       'unit',
     ]);

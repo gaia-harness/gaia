@@ -8,7 +8,7 @@ import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
-import {withNewFilesMarked} from './gate-new-files.js';
+import {undeclaredFilesStep, withNewFilesMarked} from './gate-new-files.js';
 import {selectGatePaths} from './gate-path-pattern.js';
 import {unfinishedPark} from './model.js';
 import {oracleOutcome} from './oracle-notice.js';
@@ -76,12 +76,30 @@ export const cliBundleStep: GateStep = {
   timeoutSeconds: 300,
 };
 
+// Exit 2 is a copy on the audited branch that predates `--working-tree`, and
+// 127 a branch without the script: neither is a finding, and the push still
+// checks.
+const KNIP_NOT_RUN_EXITS: readonly number[] = [2, 127];
+
 export const fixTierSteps: readonly GateStep[] = [
   {
     args: ['typecheck'],
     command: 'pnpm',
     name: 'typecheck',
     timeoutSeconds: 900,
+  },
+  // The comparison the pre-push hook refuses a push on, made while a repair
+  // can still answer it.
+  {
+    args: ['.gaia/scripts/push-knip.sh', '--working-tree', '.'],
+    command: 'bash',
+    isSkipped: ({stdout}) => !/^(?:PASS|PRE-EXISTING) {2}knip /m.test(stdout),
+    judge: ({exitCode}) => ({
+      isFailing: exitCode !== 0 && !KNIP_NOT_RUN_EXITS.includes(exitCode),
+      log: '',
+    }),
+    name: 'knip',
+    timeoutSeconds: 600,
   },
   {args: ['lint'], command: 'pnpm', name: 'lint', timeoutSeconds: 900},
   {args: ['test:ci'], command: 'pnpm', name: 'unit', timeoutSeconds: 1800},
@@ -316,21 +334,25 @@ const runTier = async (
   {
     label,
     manifestStep,
-    newFiles = [],
+    newFiles,
     tier,
   }: {
     label: string;
     manifestStep?: () => GateStep;
+    /** The fix's declared pathspecs; undefined when no result file declares any. */
     newFiles?: readonly string[];
     tier: GateTier;
   }
 ): Promise<GateResult> => {
   const logFile = path.join(context.auditFolder, `gate-${label}.log`);
-  const steps = tierSteps(context, {
-    manifestStep,
-    paths: changedPaths(context, tier),
-    tier,
-  });
+  const steps = [
+    ...(newFiles ? [undeclaredFilesStep(context, newFiles)] : []),
+    ...tierSteps(context, {
+      manifestStep,
+      paths: changedPaths(context, tier),
+      tier,
+    }),
+  ];
 
   context.stage?.('Checks');
 
@@ -339,7 +361,7 @@ const runTier = async (
       runSteps(context, {label, logFile, steps, tier})
     );
 
-  return withNewFilesMarked(context, newFiles, run);
+  return withNewFilesMarked(context, newFiles ?? [], run);
 };
 
 /**
@@ -357,7 +379,7 @@ export const runGate = async (
  * The fix tier, with `manifestStep` building its release manifest step in the
  * maintainer repository, and `newFiles`, the fix's declared pathspecs, with the
  * untracked files they name marked intent-to-add while it runs; throws when the
- * marks cannot come off.
+ * marks cannot come off. It opens by failing on an untracked file they leave out.
  */
 export const runFixGate = async (
   context: FlowContext,

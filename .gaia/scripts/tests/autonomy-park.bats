@@ -331,9 +331,26 @@ no_side_effects() {
   chmod +x "$REMOTE/hooks/pre-receive"
   park --reason merge-ready --pr 34
   [ "$status" -eq 1 ]
-  [[ "$output" == "autonomy-park: push refused:"* ]]
+  [ "$output" = "autonomy-park: push refused: rejected by policy" ]
   [ ! -e "$MARKER" ]
   [ ! -e "$GH_LOG" ]
+}
+
+@test "a push refused by the pre-push hook names the failed check, not the summary or git's own lines after it" {
+  mkdir -p "$WORK/.git/hooks"
+  printf '#!/bin/sh\necho "FAIL  knip apps/web: fix the findings above"\necho "TOTAL 3s"\nexit 1\n' > "$WORK/.git/hooks/pre-push"
+  chmod +x "$WORK/.git/hooks/pre-push"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: FAIL  knip apps/web: fix the findings above" ]
+}
+
+@test "a push refused as not a fast-forward names git's rejection" {
+  git -C "$WORK" push -q origin feat/12-park-me
+  git -C "$WORK" commit -q --amend --allow-empty -m rewritten
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [[ "$output" == "autonomy-park: push refused: ! [rejected]"*"(non-fast-forward)" ]]
 }
 
 # bats test_tags=protected

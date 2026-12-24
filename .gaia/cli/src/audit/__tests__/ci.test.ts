@@ -344,6 +344,38 @@ describe('waitForCi', () => {
     });
   });
 
+  test('parks naming /setup-gaia when the base branch requires no check', async () => {
+    const {context} = setup({declared: [], wait: {exitCode: 5}});
+
+    await expect(waitForCi(context)).rejects.toMatchObject({
+      isUnfinishedOnly: true,
+      message: expect.stringMatching(
+        /^the base branch requires no check.*\/setup-gaia to register GAIA-Audit/
+      ) as string,
+      verdict: 'parked',
+    });
+  });
+
+  test.each([
+    ['only GAIA-Audit is declared', ['GAIA-Audit'], 5],
+    ['a declared check is pending', ['test'], 5],
+    ["the wait's deadline passed", [], 124],
+  ])('parks on an unfinished CI when %s', async (_, declared, exitCode) => {
+    const {context} = setup({declared, wait: {exitCode}});
+
+    await expect(waitForCi(context)).rejects.toThrow('CI did not finish');
+  });
+
+  test('parks on an unfinished CI when the declared checks cannot be read', async () => {
+    const {context, effects} = setup({declared: [], wait: {exitCode: 5}});
+    const {run} = effects;
+
+    effects.run = (command, args, options) =>
+      command === 'gh' ? fail('gh down') : run(command, args, options);
+
+    await expect(waitForCi(context)).rejects.toThrow('CI did not finish');
+  });
+
   test('parks when the failed checks cannot be read', async () => {
     const {context, effects} = setup({wait: {exitCode: 4}});
 

@@ -26,6 +26,13 @@ The exception also covers the committed CLI bundles, when the merge base's `.gai
 
 The run uses the merge base's prompts, checklists, scripts, conventions and `.gaia/audit/path-classes.json`. A branch's own edits to them take effect only after it merges.
 
+## The checks after a fix
+
+Each fix passes the Quality Gate's fix tier ([[Quality Gate#The audit's tiers]]) before it is committed, with two more steps. A failure of either goes back to the fixer like any other step's.
+
+- **Undeclared files**, first: an untracked file that the fixer's result does not declare fails it, because the checks would read a file the commit leaves out.
+- **Unused exports**, after the typecheck: `.gaia/scripts/push-knip.sh --working-tree` makes the pre-push check's comparison on the uncommitted fix. The event log lists it as skipped when it checked nothing, such as in a project without knip.
+
 ## The verdict
 
 A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main checkout, one summary comment on the pull request, and the `GAIA-Audit` status.
