@@ -1,4 +1,12 @@
-import {afterEach, beforeEach, describe, expect, test} from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
 import {spawn, spawnSync} from 'node:child_process';
 import {once} from 'node:events';
 import fs from 'node:fs';
@@ -25,6 +33,80 @@ beforeEach(() => {
 
 afterEach(() => {
   fs.rmSync(directory, {force: true, recursive: true});
+});
+
+// A parent that never reaps (a container whose PID 1 is node, here a shell that
+// execs `sleep`) leaves an exited child as a zombie, which a signal probe still
+// finds.
+const startZombie = async (): Promise<number> => {
+  const parent = spawn('/bin/sh', ['-c', 'sleep 0 & echo $!; exec sleep 30'], {
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  onTestFinished(() => {
+    parent.kill('SIGKILL');
+  });
+
+  const [output] = (await once(parent.stdout, 'data')) as [Buffer];
+
+  // Lets `sleep 0` exit, so the child is a zombie when the caller reads it.
+  await delay(200);
+
+  return Number(String(output).trim());
+};
+
+// The answer to a signal probe of another user's process.
+const denySignalProbe = (): void => {
+  const probe = vi.spyOn(process, 'kill').mockImplementation(() => {
+    throw Object.assign(new Error('kill EPERM'), {code: 'EPERM'});
+  });
+  onTestFinished(() => probe.mockRestore());
+};
+
+// Claims to be Linux, so the state read is one a test can make fail everywhere.
+const failStateRead = () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', {...platform, value: 'linux'});
+  const read = vi.spyOn(fs, 'readFileSync').mockImplementation(() => {
+    throw new Error('unreadable');
+  });
+  onTestFinished(() => {
+    read.mockRestore();
+    Object.defineProperty(process, 'platform', platform);
+  });
+
+  return read;
+};
+
+describe('isProcessAlive', () => {
+  // The first probe is faked, so the state read meets a process already reaped.
+  test('a process reaped between the probe and the state read is dead', () => {
+    const exited = spawnSync(process.execPath, ['-e', '']);
+    const probe = vi.spyOn(process, 'kill').mockImplementationOnce(() => true);
+    onTestFinished(() => probe.mockRestore());
+
+    expect(isProcessAlive(exited.pid)).toBe(false);
+  });
+
+  test('a running process whose state cannot be read is alive', () => {
+    const read = failStateRead();
+
+    expect(isProcessAlive(process.pid)).toBe(true);
+    expect(read).toHaveBeenCalledWith(`/proc/${process.pid}/stat`, 'utf8');
+  });
+
+  test('a zombie owned by another user is dead', async () => {
+    const zombieProcessId = await startZombie();
+    denySignalProbe();
+
+    expect(isProcessAlive(zombieProcessId)).toBe(false);
+  });
+
+  test('a process of another user whose state cannot be read is alive', () => {
+    denySignalProbe();
+    failStateRead();
+
+    expect(isProcessAlive(process.pid)).toBe(true);
+  });
 });
 
 describe('acquireStartLock', () => {
@@ -58,33 +140,13 @@ describe('acquireStartLock', () => {
     release();
   });
 
-  // A parent that never reaps (a container whose PID 1 is node, here a shell
-  // that execs `sleep`) leaves an exited holder as a zombie, which a signal
-  // probe still finds.
   test('takes over a lock whose holder is a zombie', async () => {
-    const parent = spawn(
-      '/bin/sh',
-      ['-c', 'sleep 0 & echo $!; exec sleep 30'],
-      {
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }
-    );
+    fs.writeFileSync(lockFile, String(await startZombie()));
 
-    try {
-      const [output] = (await once(parent.stdout, 'data')) as [Buffer];
-      const zombieProcessId = Number(String(output).trim());
+    const release = await acquireStartLock(lockFile, 1000);
 
-      // Lets `sleep 0` exit, so the holder is a zombie at the first lock read.
-      await delay(200);
-      fs.writeFileSync(lockFile, String(zombieProcessId));
-
-      const release = await acquireStartLock(lockFile, 1000);
-
-      expect(fs.readFileSync(lockFile, 'utf8')).toBe(String(process.pid));
-      release();
-    } finally {
-      parent.kill('SIGKILL');
-    }
+    expect(fs.readFileSync(lockFile, 'utf8')).toBe(String(process.pid));
+    release();
   });
 
   test('a second release leaves a later holder lock in place', async () => {
