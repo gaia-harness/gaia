@@ -246,7 +246,7 @@ jobs:
               - '.gaia/scripts/**/lib/**'
               - '**/*-lib.sh'
             # Everything else that arms the bats legs. A pull request matching
-            # these, and nothing in `code` or `base-selection` above, runs each
+            # these, and nothing in `code` above or `base-selection` below, runs each
             # bats leg change-scoped (`bats-shards.sh run-for-change`): the suites the
             # change selector picks, in full, plus the leg's whole-tree-marked
             # tests, plus, for a change to an install input, the suites marked
@@ -442,10 +442,12 @@ jobs:
               # whole-tree mark. A wiki sync (page edits and a rewrite of
               # wiki/.state.json) is the routine case this output exists for.
               - 'wiki/**'
-            # The scripts that choose the commit to compare with. The plan
-            # cannot trust a diff against a base one of these chose, so a pull
-            # request changing either plans every bats leg whole.
+            # What chooses the commit to compare with: this workflow and the
+            # scripts it calls for that. The plan cannot trust a diff against a
+            # base one of these chose, so a pull request changing one plans every
+            # bats leg whole.
             base-selection:
+              - '.github/workflows/audit-ci-tests.yml'
               - '.gaia/tests/ci-change-base.sh'
               - '.github/audit/resolve-check-base.sh'
             # The .gaia/tests/sandbox/ conformance tree gets its own filter
@@ -586,8 +588,8 @@ jobs:
       #
       # The sharder, classifier and selector are under test too, so this step
       # also plans whole, without asking them, when a file the `code` filter
-      # matched changed since that base, or the pull request changes how the
-      # base is chosen.
+      # matched changed since that base, the filter matched and listed no file,
+      # or the pull request changes how the base is chosen.
       - if: matrix.shard != 'sandbox' && matrix.shard != 'concurrency' && matrix.shard != 'commitlint' && matrix.shard != 'protected-tests' && (steps.filter.outputs.code == 'true' || steps.filter.outputs.scoped == 'true' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         id: selection
         name: Plan this shard's suites
@@ -596,11 +598,12 @@ jobs:
           FULL_RUN: ${{ (steps.filter.outputs.code == 'true' && steps.change.outputs.tested == '') || github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
           MERGE_COMMIT: ${{ github.sha }}
           CHANGE_BASE: ${{ steps.change.outputs.base }}
+          CODE_CHANGED: ${{ steps.filter.outputs.code }}
           CODE_FILES: ${{ steps.filter.outputs.code_files }}
           BASE_SELECTION_CHANGED: ${{ steps.filter.outputs.base-selection }}
         run: |
           set -euo pipefail
-          if [ "$BASE_SELECTION_CHANGED" = true ]; then
+          if [ "$BASE_SELECTION_CHANGED" = true ] || { [ "${CODE_CHANGED:-}" = true ] && [ -z "$CODE_FILES" ]; }; then
             FULL_RUN=true
           elif [ "$FULL_RUN" != true ] && [ -n "$CODE_FILES" ]; then
             code_files="$(jq -r '.[]' <<<"$CODE_FILES")"

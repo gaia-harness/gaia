@@ -125,7 +125,8 @@ EOF
   # shellcheck disable=SC2016
   [ "$(grep -cF -- '"$SHARD" --within "$MERGE_COMMIT^1..$MERGE_COMMIT" "$CHANGE_BASE" "$MERGE_COMMIT"' <<<"$commands")" -eq "$command_count" ]
   [ "$(field audit-ci-tests.yml "sum(1 for s in jobs['shards']['steps'] if (s.get('env') or {}).get('CHANGE_BASE') == '\${{ steps.change.outputs.base }}')")" -eq "$command_count" ]
-  # With an earlier green run the plan decides, never the whole-shard flag.
+  # With an earlier green run the expression alone never forces a whole run; the
+  # step body still can.
   # shellcheck disable=SC2016
   [ "$(field audit-ci-tests.yml "[s['env']['FULL_RUN'] for s in jobs['shards']['steps'] if s.get('id') == 'selection'][0]")" = '${{ (steps.filter.outputs.code == '"'true'"' && steps.change.outputs.tested == '"''"') || github.event_name == '"'push'"' || github.event_name == '"'workflow_dispatch'"' }}' ]
 }
@@ -153,9 +154,9 @@ EOF
   # FULL_RUN | base-selection | code_files | expected mode
   while IFS='|' read -r full_run selection code_files expected; do
     : >"$BATS_TEST_TMPDIR/output"
-    run env -C "$repository" SHARD=misc FULL_RUN="$full_run" BASE_SELECTION_CHANGED="$selection" \
+    run env SHARD=misc FULL_RUN="$full_run" BASE_SELECTION_CHANGED="$selection" \
       CODE_FILES="$code_files" CHANGE_BASE="$base" MERGE_COMMIT="$head" \
-      GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" bash -c "$body"
+      GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" bash -c 'cd "$1" && bash -c "$2"' _ "$repository" "$body"
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     [ "$(cat "$BATS_TEST_TMPDIR/output")" = "mode=$expected" ] \
       || { echo "$full_run|$selection|$code_files gave $(cat "$BATS_TEST_TMPDIR/output")"; return 1; }
@@ -169,6 +170,98 @@ false|false|[]|none
 false|false||none
 EOF
   [ "$checked" -eq 6 ]
+
+  # A filter that matched and listed nothing is broken wiring, so it plans whole.
+  : >"$BATS_TEST_TMPDIR/output"
+  run env SHARD=misc FULL_RUN=false BASE_SELECTION_CHANGED=false CODE_CHANGED=true \
+    CODE_FILES= CHANGE_BASE="$base" MERGE_COMMIT="$head" \
+    GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" bash -c 'cd "$1" && bash -c "$2"' _ "$repository" "$body"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$(cat "$BATS_TEST_TMPDIR/output")" = mode=full ]
+}
+
+# The plan step's inputs come from the filter step by name, and a renamed output
+# expands to an empty string with nothing red.
+# bats test_tags=whole-tree
+@test "the plan step reads the code and base-selection outputs, listed as JSON, of filters that name what chooses the base" {
+  require_yaml_parser
+  local selection filter="[s for s in jobs['shards']['steps'] if s.get('id') == 'filter'][0]['with']"
+  selection="[s['env'] for s in jobs['shards']['steps'] if s.get('id') == 'selection'][0]"
+  [ "$(field audit-ci-tests.yml "${filter}['list-files']")" = json ]
+  # shellcheck disable=SC2016 # workflow expressions
+  {
+    [ "$(field audit-ci-tests.yml "${selection}['CODE_CHANGED']")" = '${{ steps.filter.outputs.code }}' ]
+    [ "$(field audit-ci-tests.yml "${selection}['CODE_FILES']")" = '${{ steps.filter.outputs.code_files }}' ]
+    [ "$(field audit-ci-tests.yml "${selection}['BASE_SELECTION_CHANGED']")" = '${{ steps.filter.outputs.base-selection }}' ]
+  }
+  [ "$(field audit-ci-tests.yml "'code' in yaml.safe_load(${filter}['filters'])")" = True ]
+  [ "$(field audit-ci-tests.yml "sorted(yaml.safe_load(${filter}['filters'])['base-selection'])")" = \
+    "['.gaia/tests/ci-change-base.sh', '.github/audit/resolve-check-base.sh', '.github/workflows/audit-ci-tests.yml']" ]
+}
+
+# The rule: a pull request that changes how the base is chosen is compared whole,
+# without running the chooser it changes.
+# bats test_tags=whole-tree,protected
+@test "the CLI suite ignores the earlier green run when the pull request changes what chooses the base (case table: changed, unchanged)" {
+  require_yaml_parser
+  local body selection changed expected stub="$BATS_TEST_TMPDIR/cli-chooser" checked=0
+  body="$(field cli-tests.yml "[s['run'] for s in jobs['cli-tests']['steps'] if s.get('id') == 'change'][0]")"
+  selection="[s['env']['BASE_SELECTION_CHANGED'] for s in jobs['cli-tests']['steps'] if s.get('id') == 'change'][0]"
+  # shellcheck disable=SC2016 # a workflow expression
+  [ "$(field cli-tests.yml "$selection")" = '${{ steps.whole-pull-request.outputs.base-selection }}' ]
+  [ "$(field cli-tests.yml "sorted(yaml.safe_load([s for s in jobs['cli-tests']['steps'] if s.get('id') == 'whole-pull-request'][0]['with']['filters'])['base-selection'])")" = \
+    "['.gaia/tests/ci-change-base.sh', '.github/audit/resolve-check-base.sh', '.github/workflows/cli-tests.yml']" ]
+  mkdir -p "$stub/.gaia/tests" "$stub/.github/audit"
+  # shellcheck disable=SC2016 # the stub's own variables
+  printf 'echo tested=stub >>"$1"\n' >"$stub/.gaia/tests/ci-change-base.sh"
+  printf 'echo stub\n' >"$stub/.github/audit/resolve-check-base.sh"
+  while IFS='|' read -r changed expected; do
+    : >"$BATS_TEST_TMPDIR/output"
+    run env BASE_SELECTION_CHANGED="$changed" PULL_REQUEST=1 GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" \
+      bash -c 'cd "$1" && bash -c "$2"' _ "$stub" "$body"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(cat "$BATS_TEST_TMPDIR/output")" = "$expected" ] \
+      || { echo "$changed gave $(cat "$BATS_TEST_TMPDIR/output")"; return 1; }
+    checked=$((checked + 1))
+  done <<'EOF'
+true|tested=
+false|tested=stub
+EOF
+  [ "$checked" -eq 2 ]
+}
+
+# The same rule for the app suite, which finds the change with git itself.
+# bats test_tags=whole-tree,protected
+@test "the app suite compares the whole pull request when it changes what chooses the base (case table: resolver, workflow, neither, unreadable)" {
+  require_yaml_parser
+  local body repository case_name path expected checked=0
+  body="$(field tests.yml "[s['run'] for s in jobs['tests']['steps'] if s.get('id') == 'base'][0]")"
+  while IFS='|' read -r case_name path expected; do
+    repository="$BATS_TEST_TMPDIR/app-$case_name"
+    git init -q "$repository"
+    mkdir -p "$repository/.github/audit" "$repository/.github/workflows"
+    printf 'echo green\n' >"$repository/.github/audit/resolve-check-base.sh"
+    : >"$repository/.github/workflows/tests.yml"
+    git -C "$repository" add -A
+    git -C "$repository" -c user.name=t -c user.email=t@t commit -qm base
+    [ "$case_name" = unreadable ] || git -C "$repository" update-ref refs/remotes/origin/main HEAD
+    printf '# x\n' >>"$repository/$path"
+    git -C "$repository" add -A
+    git -C "$repository" -c user.name=t -c user.email=t@t commit -qm head
+    : >"$BATS_TEST_TMPDIR/output"
+    run env PULL_REQUEST=1 GITHUB_BASE_REF=main GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" \
+      bash -c 'cd "$1" && bash -c "$2"' _ "$repository" "$body"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(cat "$BATS_TEST_TMPDIR/output")" = "base=$expected" ] \
+      || { echo "$case_name gave $(cat "$BATS_TEST_TMPDIR/output")"; return 1; }
+    checked=$((checked + 1))
+  done <<'EOF'
+resolver|.github/audit/resolve-check-base.sh|refs/remotes/origin/main
+workflow|.github/workflows/tests.yml|refs/remotes/origin/main
+neither|other|green
+unreadable|other|refs/remotes/origin/main
+EOF
+  [ "$checked" -eq 4 ]
 }
 
 # The rule: a filter arms the CLI suite when the whole pull request matches it

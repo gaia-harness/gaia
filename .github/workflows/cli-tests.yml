@@ -76,21 +76,6 @@ jobs:
         with:
           event: ${{ github.event_name }}
           token: ${{ github.token }}
-      # A pull request tests what changed since the commit its last green
-      # `Vitest (.gaia/cli)` run tested, or the whole pull request without one.
-      # The fitness lint keeps its own base for the line-limit rules and the
-      # suppressions; this only decides whether it runs.
-      - name: Choose the commit to compare with
-        id: change
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PULL_REQUEST: ${{ github.event.pull_request.number }}
-          MERGE_COMMIT: ${{ github.sha }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          TESTED_COMMIT="$(timeout 60 bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --print tested 'Vitest (.gaia/cli)')" || TESTED_COMMIT=""
-          export TESTED_COMMIT
-          bash .gaia/tests/ci-change-base.sh "$GITHUB_OUTPUT"
       # Maintainer-only surface. PRs that don't touch the CLI source report
       # this required check green without installing or running anything.
       #
@@ -238,6 +223,13 @@ jobs:
               # check having run the guard zero times.
               - '.claude/skills/update-deps/references/security.md'
               - '.claude/skills/update-deps/references/transitive-refresh.md'
+            # What chooses the commit to compare with. A diff against a base one
+            # of these chose cannot be trusted, so a pull request changing one is
+            # compared whole.
+            base-selection:
+              - '.github/workflows/cli-tests.yml'
+              - '.gaia/tests/ci-change-base.sh'
+              - '.github/audit/resolve-check-base.sh'
             # Everything the fitness lint grades or reads: the harness files
             # themselves, the CLI that lints them, and the manifest, vendor
             # pins and ownership script that decide which files are GAIA's.
@@ -263,6 +255,27 @@ jobs:
               # Those checks also read paths the wiki and rules cite anywhere
               # in the tree, so deleting or renaming any file must run them.
               - deleted|renamed: '**'
+      # A pull request tests what changed since the commit its last green
+      # `Vitest (.gaia/cli)` run tested, or the whole pull request without one.
+      # The fitness lint keeps its own base for the line-limit rules and the
+      # suppressions; this only decides whether it runs.
+      - name: Choose the commit to compare with
+        id: change
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          MERGE_COMMIT: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SELECTION_CHANGED: ${{ steps.whole-pull-request.outputs.base-selection }}
+        run: |
+          if [ "$BASE_SELECTION_CHANGED" = true ]; then
+            echo "tested=" >> "$GITHUB_OUTPUT"
+            echo "comparing the whole pull request: it changes how the commit to compare with is chosen"
+            exit 0
+          fi
+          TESTED_COMMIT="$(timeout 60 bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --print tested 'Vitest (.gaia/cli)')" || TESTED_COMMIT=""
+          export TESTED_COMMIT
+          bash .gaia/tests/ci-change-base.sh "$GITHUB_OUTPUT"
       # The same filters over the change since the last green run. An empty token
       # makes the action diff `base` against the checkout, two-dot; with one it
       # would read the whole pull request from GitHub and ignore `base`.

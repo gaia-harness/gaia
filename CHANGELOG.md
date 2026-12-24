@@ -30,7 +30,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
-- **App tests no longer rest on a run that skipped them:** when a dependency-bump pull request was green without running the app suite, a later commit that changed no app code could rest on that run and skip the suite again. Only a run that tested its commit now counts (#4553).
+- **App tests no longer rest on a run that skipped them:** when a dependency-bump pull request was green without running the app suite, a later commit that changed no app code could rest on that run and skip the suite again. Only a run that tested its commit now counts. A push to a pull request from a fork, or to one that changes `tests.yml` or its base resolver, now always compares the whole pull request, so a prose-only push there no longer skips the suite when the pull request holds app code (#4553).
 - **The statusline refreshes after an update run:** once a dependency update reaches your main checkout, the next check recomputes the values the run did not, instead of showing old ones for up to 6 hours. The outdated count and the GAIA update notice the run cleared, its resume notice included, stay cleared while the update is unmerged, for up to 6 hours.
 - **The cost box lines up its figures:** tokens, price, elapsed time and active time are each right-aligned in their own column.
 - **Five safety checks no longer stall on long commands on a stock Mac:** on a command of a few kilobytes full of quotes or punctuation, the process-kill, `rm -rf` and guarded-script checks could take 10 seconds or more, and the main-branch and hook-bypass checks several seconds. All five are now far faster on such commands (#4545).

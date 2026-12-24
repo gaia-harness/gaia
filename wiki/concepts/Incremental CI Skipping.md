@@ -70,8 +70,9 @@ untouched file red, so it lints everything instead.
 
 When no such ancestor exists (the first run on a PR, or every prior run failed
 or was cancelled, leaving no green signal), on a manual run, when GitHub's API
-is unreachable, or on a fork PR (its own workflow writes the record, so the
-helper does not trust it), the helper emits the
+is unreachable, on a fork PR (its own workflow writes the record, so the
+helper does not trust it), or when the PR changes `tests.yml` or the helper
+(a base they choose could hide the change under test), the run takes the
 branch the PR merges into and the diff covers the full PR scope. That branch is `GITHUB_BASE_REF`, read under
 Actions only, where the event sets it rather than the caller: a value that
 resolves near HEAD would shrink what a check reads, so the helpers take it
@@ -88,7 +89,8 @@ and compares it with the one under test. What main gained since is part of that
 comparison, and the whole pull request is the upper limit, so a push never runs
 more than a first run of the same commit would. A bats leg runs the suites both
 changes select ([[Sharded CI Test Matrix]]), and the CLI suite runs when both
-match its paths filter. The sandbox, concurrency, commitlint and protected-test
+match its paths filter. A pull request that changes the workflow or a script
+that chooses the commit to compare with is compared whole. The sandbox, concurrency, commitlint and protected-test
 legs always read the whole pull request, and the fitness lint keeps its own base
 for the line limits and the suppressions. Each job logs the commit it compared with and why.
 <!-- gaia:maintainer-only:end -->

@@ -1160,9 +1160,10 @@ YAML
 }
 
 # 6. The audit workflow's filter outputs, through the same translator. A pull
-#    request runs each bats leg whole only for harness machinery (`code`) and
-#    change-scoped for everything else (`scoped`), so these pin which side of
-#    that line a path falls on.
+#    request runs each bats leg whole only for harness machinery (`code`) or a
+#    change to what chooses the base (`base-selection`), and change-scoped for
+#    everything else (`scoped`). These pin which side of the `code` and `scoped`
+#    line a path falls on.
 
 AUDIT_WORKFLOW_RELATIVE='.github/workflows/audit-ci-tests.yml'
 

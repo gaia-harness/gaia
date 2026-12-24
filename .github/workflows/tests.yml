@@ -102,9 +102,11 @@ jobs:
       # change and skips. A run that skipped the suite for a dependency bump is
       # green and never counts. Falls back to the base branch (the whole pull
       # request) when there is no such commit, on a manual run, when the API
-      # is unreachable, or on a fork PR, whose records are not trusted. Skipped
-      # jobs do not satisfy required checks under branch protection, so we gate
-      # steps.
+      # is unreachable, or on a fork PR, whose records are not trusted. So does a
+      # pull request that changes this file or the resolver: a base those choose
+      # could hide the change under test. A diff that fails counts as changed.
+      # Skipped jobs do not satisfy required checks under branch protection, so we
+      # gate steps.
       - name: Resolve last-green base
         id: base
         if: steps.chore-deps.outputs.skip == 'false'
@@ -113,7 +115,11 @@ jobs:
           PULL_REQUEST: ${{ github.event.pull_request.number }}
         run: |
           set -eu
-          base="$(bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --print commit 'Vitest and Playwright' || echo refs/remotes/origin/main)"
+          if [ -n "$PULL_REQUEST" ] && ! git diff --quiet "refs/remotes/origin/${GITHUB_BASE_REF}...HEAD" -- .github/audit/resolve-check-base.sh .github/workflows/tests.yml; then
+            base="refs/remotes/origin/${GITHUB_BASE_REF}"
+          else
+            base="$(bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --print commit 'Vitest and Playwright' || echo refs/remotes/origin/main)"
+          fi
           echo "base=${base}" >> "$GITHUB_OUTPUT"
           echo "tests: incremental base = ${base}" >&2
       # Allowlist of paths that affect the test suite (ERE, matched against
