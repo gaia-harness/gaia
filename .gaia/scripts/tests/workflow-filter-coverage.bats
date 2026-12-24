@@ -351,7 +351,7 @@ def filters_in(steps):
 
 
 def one_group(text):
-    """True when the parenthesis that opens `text` is the one that closes it."""
+    """True when the parenthesis that opens `text` is closed by its last character."""
     depth = 0
     quoted = False
     for index, character in enumerate(text):
