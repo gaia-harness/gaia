@@ -213,10 +213,10 @@ const isTreeRead = (command: string, args: readonly string[]): boolean =>
 
 /**
  * Answers the git reads that tell whether a judged tree changed (branch, HEAD,
- * status) from the first of each. A run makes them before and after every model
- * call, eight processes a call, which slows a loaded machine past a test's time
- * limit. `verify` makes each once more, so a command that changes the tree it
- * judges still fails its test.
+ * HEAD's tree, status) from the first of each. A run makes them before and after
+ * every model call, eight processes a call, which slows a loaded machine past a
+ * test's time limit. `verify` makes each once more, so a command that changes
+ * the tree it judges still fails its test.
  */
 const heldTreeReads = () => {
   const held = new Map<string, ReturnType<Effects['run']>>();
