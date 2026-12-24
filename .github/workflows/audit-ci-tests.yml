@@ -496,6 +496,7 @@ jobs:
               - '.claude/hooks/lib/repo-scope-segment.sh'
               - '.claude/hooks/lib/repo-scope-scan.sh'
               - '.claude/hooks/lib/repo-scope-home.sh'
+              - '.claude/hooks/lib/safe-read.sh'
               - '.claude/settings.json'
               - '.gaia/tests/helpers/hook-registration.sh'
               - '.gaia/scripts/hook-registration-lib.sh'
