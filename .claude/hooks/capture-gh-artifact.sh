@@ -114,20 +114,15 @@ if ! type gaia_walk_next >/dev/null 2>&1; then
 fi
 # A quote inside a `$(cat <<WORD` body would end the quoted span around it, so
 # its text would read as commands, pipes and redirections. The counts of other gh
-# commands below read $command_view, which keeps a body the shell runs a
-# substitution in. It keeps every body when no create stands outside them, since
-# the command may only mention one, and when a shell or `eval` may run them.
+# commands below read $command_view, which drops only a body nothing can run, and
+# none when no create stands outside those, since the command may only mention one.
 if type _gaia_gh_collapse_heredocs >/dev/null 2>&1; then
   _gaia_gh_collapse_heredocs "$statements_text"
   # shellcheck disable=SC2154  # set by the call above
   statements_text="$_gaia_gh_collapsed"
-  _gaia_gh_collapse_heredocs "$command_view" keep-running
+  _gaia_gh_collapse_heredocs "$command_view" text-flags
   _gh_create_command='gh[[:space:]]+((-R|--repo)[=[:space:]]*[^[:space:]]+[[:space:]]+)?pr[[:space:]]+create([[:space:]]|$)'
-  # Unquoted words may stand ahead of the shell (`env`, `timeout 5`, a path).
-  _gh_shell_command=$'(^|[;&|(`\n])([^"\';&|()`]*[[:space:]/])?(eval|ssh|(ba|da|k|z)?sh)([[:space:])]|$)'
-  if [[ $_gaia_gh_collapsed =~ $_gh_create_command ]] && ! [[ $_gaia_gh_collapsed =~ $_gh_shell_command ]]; then
-    command_view="$_gaia_gh_collapsed"
-  fi
+  if [[ $_gaia_gh_collapsed =~ $_gh_create_command ]]; then command_view="$_gaia_gh_collapsed"; fi
 fi
 
 # Which pull request URL is the create's. A create prints its URL alone on a

@@ -533,12 +533,12 @@ CASES
   run_hook 'gh pr list && (gh pr create --fill | cat)' "$pull/9"
   check_edge grouped-pipe pr:9
 
-  # The shell runs a substitution in an unquoted heredoc body, and `bash -c` or
-  # `eval` runs a whole body, so its link counts.
+  # The shell runs a substitution in an unquoted heredoc body, and a shell
+  # handed a body runs all of it, so its link counts.
   for create_command in $'gh pr create --fill --web; echo "$(cat <<EOF\nPrev $(gh pr view 5 --json url -q .url)\nEOF\n)"' \
     $'echo "$(cat <<EOF\nPrev $(gh pr view 5 --json url -q .url)\nEOF\n)"; url=$(gh pr create --fill)' \
-    $'env bash -c "$(cat <<\'EOF\'\ngh pr view 5 --json url -q .url\nEOF\n)"; gh pr create --fill --web' \
-    $'eval "$(cat <<\'EOF\'\ngh pr view 5\nEOF\n)"; url=$(gh pr create --fill)'; do
+    $'GH_TOKEN="$t" bash -c "$(cat <<\'EOF\'\ngh pr view 5 --json url -q .url\nEOF\n)"; gh pr create --fill --web' \
+    $'echo "$(cat <<\'EOF\'\ngh pr view 5\nEOF\n)" | bash; url=$(gh pr create --fill)'; do
     rm -f "$(edge_file)"
     run_hook "$create_command" "Prev $pull/5"
     check_no_pr_edge "$create_command"
@@ -548,7 +548,8 @@ CASES
   body=$'"$(cat <<\'EOF\'\nThe guard skipped "gh pr list | head" after `accents`.\nEOF\n)"'
   for create_command in "gh pr create --body $body" "url=\$(gh pr create --body $body); echo \"\$url\"" \
     "gh pr create --body $body > out.txt; cat out.txt" "gh auth status && url=\$(gh pr create --body $body)" \
-    "url=\$(gh -R gaia-react/gaia pr create --title 'fix bash 3.2' --body $body)" \
+    "url=\$(gh -R gaia-react/gaia pr create --title 'fix(bash): x' --body $body)" \
+    "bash check.sh && url=\$(gh pr create --body $body)" \
     $'url=$(gh pr create --body "$(cat <<EOF\nRun \\`gh pr view\\`.\nEOF\n)")'; do
     rm -f "$(edge_file)"
     run_hook "$create_command" "$pull/9"

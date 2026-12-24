@@ -120,7 +120,7 @@ _gaia_gh_opener_is_literal() {
   [ "$last" = x ] && [ "$GAIA_WALK_END" = "${#probe}" ]
 }
 
-# _gaia_gh_collapse_heredocs <text> [keep-running]
+# _gaia_gh_collapse_heredocs <text> [text-flags]
 # Sets _gaia_gh_collapsed to <text> with each `$(cat <<WORD ... WORD )` replaced
 # by `x`: the body is data, and its quotes and separators would move the
 # scanner's cut. `<<-` closes at the first tab-indented terminator line, as in
@@ -129,9 +129,14 @@ _gaia_gh_opener_is_literal() {
 # other opener it cannot close it stops and leaves the rest as it is. Known
 # limit: `$(cat <<WORD | ...)` and other openers with more on their line are
 # not closed, so a later command's flag can still count as gh's. With
-# `keep-running`, a body the shell runs a substitution in (unquoted WORD) stays.
+# `text-flags`, only a body nothing can run is replaced: the value of a flag that
+# takes text (`--body`, `-m`), with no substitution the shell expands in it.
 _gaia_gh_collapse_heredocs() {
-  local text="$1" newline=$'\n' collapsed="" before after delimiter terminator body live_body rest quoted_word=$'^-?[ \t]*[\'"\\]'
+  local LC_ALL=C text="$1" newline=$'\n' collapsed="" before after delimiter terminator body rest
+  local text_flag='(^|[[:space:]])(--body|--message|--notes|-b|-a?m)[=[:space:]]+"?$' quoted_word=$'^-?[ \t]*[\'"\\]'
+  # An opener behind an odd number of backslashes is escaped.
+  # shellcheck disable=SC2016  # a literal pattern, never expanded
+  local live_substitution='(^|[^\])(\\\\)*(\$\(|`)'
   # shellcheck disable=SC2016  # the literal opener text, never expanded
   local opener='$(cat <<'
   local delimiter_pattern=$'^-?[ \t]*[\'"\\]?([A-Za-z_][A-Za-z0-9_]*)[\'"]?[ \t]*\n' indented_terminator
@@ -154,18 +159,11 @@ _gaia_gh_collapse_heredocs() {
     fi
     rest="${body#*"$terminator"}"
     [ "$rest" != "$body" ] || break
-    if [ "${2:-}" = keep-running ] && ! [[ $after =~ $quoted_word ]]; then
-      # An escaped character starts no substitution.
-      live_body="${body%%"$terminator"*}"
-      live_body="${live_body//\\?/}"
-      # shellcheck disable=SC2016  # literal patterns, never expanded
-      case "$live_body" in
-        *'$('* | *'`'*)
-          collapsed="$collapsed$before$opener"
-          text="$after"
-          continue
-          ;;
-      esac
+    if [ "${2:-}" = text-flags ] && { ! [[ $before =~ $text_flag ]] ||
+      { ! [[ $after =~ $quoted_word ]] && [[ ${body%%"$terminator"*} =~ $live_substitution ]]; }; }; then
+      collapsed="$collapsed$before$opener"
+      text="$after"
+      continue
     fi
     rest="${rest#"${rest%%[![:space:]]*}"}"
     [ "${rest:0:1}" = ')' ] || break
