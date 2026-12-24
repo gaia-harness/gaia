@@ -5,7 +5,13 @@
  */
 import path from 'node:path';
 import type {CheckRow} from './ci-checks.js';
-import {isUnfinished, readRows, stateOf, wasRed} from './ci-checks.js';
+import {
+  isUnfinished,
+  readRows,
+  stateOf,
+  stopCancelledLegs,
+  wasRed,
+} from './ci-checks.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {runBounded} from './gate.js';
 import {AuditStop, unfinishedPark} from './model.js';
@@ -210,11 +216,15 @@ const classifyFailures = async (context: FlowContext): Promise<CiResult> => {
   const head = context.effects
     .run('git', ['-C', context.root, 'rev-parse', 'HEAD'])
     .stdout.trim();
-  const before = readRows(context, context.preAuditHead);
+  const rows = readRows(context, context.preAuditHead);
 
-  if (required === undefined || head === '' || before === undefined) {
+  if (required === undefined || head === '' || rows === undefined) {
     throw unreadable();
   }
+
+  const before = stopCancelledLegs(context, rows, required);
+
+  if (before === undefined) throw unreadable();
 
   const now = await settledRows(context, head, {before, required});
   const failing = required.filter((name) => stateOf(now, name) === 'fail');

@@ -29939,10 +29939,37 @@ var readRows = (context, sha2) => {
   return [
     ...parseLines(runs).map((row) => ({
       ...toRow(checkRunState)(row),
+      isActionsRun: row.app === "github-actions",
       isRunningAction: isRunningAction(row)
     })),
     ...newestPerName(parseLines(statuses).map(toRow(commitStatusState)))
   ];
+};
+var CANCELLED_LEGS_TITLE = "Cancelled legs";
+var stopCancelledLegs = (context, rows, names) => {
+  const read = [];
+  for (const row of rows) {
+    if (row.isActionsRun !== true || row.state !== "fail" || !names.includes(row.name)) {
+      read.push(row);
+    } else {
+      const titles = context.effects.run(
+        "gh",
+        [
+          "api",
+          "--paginate",
+          `repos/{owner}/{repo}/check-runs/${row.id}/annotations`,
+          "--jq",
+          ".[].title"
+        ],
+        { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+      );
+      if (titles.exitCode !== 0) return void 0;
+      read.push(
+        titles.stdout.split("\n").includes(CANCELLED_LEGS_TITLE) ? { ...row, state: "stopped" } : row
+      );
+    }
+  }
+  return read;
 };
 var wasRed = (rows, name) => {
   const finished = rows.filter(
@@ -33749,10 +33776,12 @@ var settledRows = async (context, head, baseline) => {
 var classifyFailures = async (context) => {
   const required2 = readRequiredNames(context);
   const head = context.effects.run("git", ["-C", context.root, "rev-parse", "HEAD"]).stdout.trim();
-  const before = readRows(context, context.preAuditHead);
-  if (required2 === void 0 || head === "" || before === void 0) {
+  const rows = readRows(context, context.preAuditHead);
+  if (required2 === void 0 || head === "" || rows === void 0) {
     throw unreadable();
   }
+  const before = stopCancelledLegs(context, rows, required2);
+  if (before === void 0) throw unreadable();
   const now = await settledRows(context, head, { before, required: required2 });
   const failing2 = required2.filter((name) => stateOf(now, name) === "fail");
   const blamed = failing2.filter((name) => !wasRed(before, name));

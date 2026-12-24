@@ -7,6 +7,8 @@ import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
 
 export type CheckRow = {
   id: number;
+  /** A check run of a GitHub Actions job, which can carry annotations. */
+  isActionsRun?: boolean;
   /** A GitHub Actions job that is queued or running, and needs no person to go on. */
   isRunningAction?: boolean;
   name: string;
@@ -126,10 +128,60 @@ export const readRows = (
   return [
     ...parseLines(runs).map((row) => ({
       ...toRow(checkRunState)(row),
+      isActionsRun: row.app === 'github-actions',
       isRunningAction: isRunningAction(row),
     })),
     ...newestPerName(parseLines(statuses).map(toRow(commitStatusState))),
   ];
+};
+
+// The notice title a job that gathers a matrix's legs writes when they were
+// cancelled and none failed. It has to fail then, so its conclusion alone reads
+// as a red check.
+const CANCELLED_LEGS_TITLE = 'Cancelled legs';
+
+/**
+ * The rows with each failure that only reports cancelled legs turned into
+ * 'stopped', for the checks named. Undefined when an annotation read fails.
+ */
+export const stopCancelledLegs = (
+  context: Pick<FlowContext, 'effects' | 'root'>,
+  rows: readonly CheckRow[],
+  names: readonly string[]
+): CheckRow[] | undefined => {
+  const read: CheckRow[] = [];
+
+  for (const row of rows) {
+    if (
+      row.isActionsRun !== true ||
+      row.state !== 'fail' ||
+      !names.includes(row.name)
+    ) {
+      read.push(row);
+    } else {
+      const titles = context.effects.run(
+        'gh',
+        [
+          'api',
+          '--paginate',
+          `repos/{owner}/{repo}/check-runs/${row.id}/annotations`,
+          '--jq',
+          '.[].title',
+        ],
+        {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
+      );
+
+      if (titles.exitCode !== 0) return undefined;
+
+      read.push(
+        titles.stdout.split('\n').includes(CANCELLED_LEGS_TITLE) ?
+          {...row, state: 'stopped'}
+        : row
+      );
+    }
+  }
+
+  return read;
 };
 
 /**

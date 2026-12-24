@@ -61,6 +61,29 @@ print(eval(sys.argv[2]))' "$WORKFLOWS/$1" "$2"
 }
 
 # bats test_tags=whole-tree
+@test "each Node-matrix required check marks cancelled legs, under the title the audit driver reads, and no other result (case table: success, failure, cancelled, skipped, empty)" {
+  require_yaml_parser
+  local workflow job name legs title body result checked=0
+  title="$(sed -n "s/^const CANCELLED_LEGS_TITLE = '\(.*\)';$/\1/p" "$REPO_ROOT/.gaia/cli/src/audit/ci-checks.ts")"
+  [ -n "$title" ]
+  while IFS='|' read -r workflow job name legs; do
+    [ "$legs" != shards ] || continue
+    body="$(field "$workflow" "jobs['$job']['steps'][0]['run']")"
+    for result in success failure cancelled skipped ''; do
+      run env SUITES_RESULT="$result" bash -c "$body"
+      if [ "$result" = cancelled ]; then
+        grep -qF "::notice title=$title::" <<<"$output"
+      elif grep -qF "::notice title=$title::" <<<"$output"; then
+        echo "$workflow: '$result' was marked as cancelled"
+        return 1
+      fi
+      checked=$((checked + 1))
+    done
+  done < <(retesting_checks)
+  [ "$checked" -eq 10 ]
+}
+
+# bats test_tags=whole-tree
 @test "each required check records the commit it tested, under the title and check name the lookup reads, and only when its legs tested it" {
   require_yaml_parser
   local workflow job name legs gate title record pattern

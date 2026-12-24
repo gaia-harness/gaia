@@ -40,6 +40,8 @@ const checkRowReader = (
 };
 
 export const setup = (options: {
+  /** Annotation titles by check run id. */
+  annotations?: Record<number, string>;
   heads?: Heads;
   laterRuns?: LaterRuns;
   required?: string[];
@@ -56,6 +58,14 @@ export const setup = (options: {
 
       if (call.command === 'gh' && call.args[0] === 'run') {
         return ok(`${'line\n'.repeat(100)}boom`);
+      }
+
+      const annotated = /check-runs\/(\d+)\/annotations$/.exec(
+        call.args[2] ?? ''
+      )?.[1];
+
+      if (annotated !== undefined) {
+        return ok(options.annotations?.[Number(annotated)] ?? '');
       }
 
       if (call.command === 'gh') {

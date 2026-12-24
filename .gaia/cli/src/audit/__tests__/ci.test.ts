@@ -181,6 +181,30 @@ describe('waitForCi', () => {
     expect(context.state.ciPreexisting).toEqual([]);
   });
 
+  test.each([
+    ['Cancelled legs', 'new-failures', []],
+    ['', 'green', ['test']],
+  ])(
+    'reads a failure before the audit annotated "%s" as %s',
+    async (title, kind, preexisting) => {
+      const {context} = setup({
+        annotations: {10: title},
+        heads: {
+          [NEW_HEAD]: {runs: [checkRun('failure')]},
+          [OLD_HEAD]: {
+            runs: [
+              {...checkRun('failure', '1'), app: 'github-actions', id: 10},
+            ],
+          },
+        },
+        wait: {exitCode: 4},
+      });
+
+      await expect(waitForCi(context)).resolves.toMatchObject({kind});
+      expect(context.state.ciPreexisting).toEqual(preexisting);
+    }
+  );
+
   test('blames a check that failed then passed on a rerun before the audit', async () => {
     const {context} = setup({
       heads: {
