@@ -69,7 +69,7 @@ Dependabot security alerts are on. GAIA updates vulnerable packages for you and 
 
 Phase 6 says when to print. Print these in the user's language, each its own paragraph. Never ask for a reload or a restart.
 
-**1. The status line**, with the ids in place of the placeholder.
+**1. The status line**, with the ids in place of the placeholder. The check above does not count a recorded `required-ci-checks`, so first add it to `ADMIN_OWED_AT_END` when Phase 5 printed `CHECKS_OWED`, to `ADMIN_UNCHECKED_AT_END` when it printed `CHECKS_UNREADABLE` and `AUTH_STATUS` is not `ok`, and to `OWED_AT_END` on any other `CHECKS_UNREADABLE` or when `ASK_REQUIRED_CHECKS` ended with a check neither required nor skipped. When you add it, follow the id with the checks still missing, from `CHECKS_OWED <checks>` or `<contexts>`, as in `required-ci-checks (Value sets)`; whenever `required-ci-checks.sh missing` exited non-zero, in Phase 5's block (`CHECKS_UNREADABLE`) or in the section `ASK_REQUIRED_CHECKS` sends you to, write `required-ci-checks (the CI checks could not be compared)`.
 
 When `OWED_AT_END`, `ADMIN_UNCHECKED_AT_END` and `ADMIN_OWED_AT_END` are all empty:
 
@@ -86,7 +86,7 @@ Setup isn't finished: these project settings are still owed: <the OWED_AT_END id
 When `OWED_AT_END` is empty and `ADMIN_UNCHECKED_AT_END` is not:
 
 ```text
-Your part of setup is done, but these project settings are still undecided: <the ADMIN_UNCHECKED_AT_END ids>. GAIA couldn't check whether you're a repository admin, because gh isn't signed in, GitHub didn't answer, or the repository didn't exist yet when setup checked. Re-run /setup-gaia (after gh auth login if gh isn't signed in), or ask a repository admin to run it on the default branch.
+Your part of setup is done, but these project settings are not confirmed yet: <the ADMIN_UNCHECKED_AT_END ids>. GAIA couldn't check whether you're a repository admin, because gh isn't signed in, GitHub didn't answer, or the repository didn't exist yet when setup checked. Re-run /setup-gaia (after gh auth login if gh isn't signed in), or ask a repository admin to run it on the default branch.
 ```
 
 When `OWED_AT_END` and `ADMIN_UNCHECKED_AT_END` are empty and `ADMIN_OWED_AT_END` is not:

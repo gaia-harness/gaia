@@ -2,17 +2,25 @@
 # shellcheck shell=bash
 #
 # update-gaia-drift.sh: report the setup features a release lists that this
-# project has not decided yet, one token per line.
+# project has not decided yet, one token per line. A project that recorded
+# required-ci-checks as applied also gets that id when its default branch does
+# not require a listed check yet.
+#
+# required-ci-checks is only ever `SETUP`: a new job reaches the default branch
+# when the update merges, and requiring it before that would block every other
+# pull request.
 #
 #   bash .gaia/scripts/update-gaia-drift.sh --features <path to the target bundle's .gaia/setup-features.json> [--scope machine]
 #
 # `--scope machine` keeps only the machine-scope features and never runs the
 # admin probe (admin applies to project scope only). It is the one scope value
-# accepted; without the flag every undecided feature is reported.
+# accepted; without the flag every undecided feature is reported and the
+# required checks are compared.
 #
 # Tokens: `SETUP <id>`, `OWED_ADMIN <id>`, `APPLY <id> <reference>`,
-# `ASK <id> <reference>`, or one `DRIFT_FAILED <reason>`. Exit 0 always, except
-# a usage error (2): drift never fails an update.
+# `ASK <id> <reference>`, or one `DRIFT_FAILED <reason>`. When only the required
+# checks could not be compared, the `DRIFT_FAILED` line follows the other
+# tokens. Exit 0 always, except a usage error (2): drift never fails an update.
 #
 # Run it with the working directory at the project root, after the merge: it
 # calls the working tree's `.gaia/cli/gaia`, which is the updated CLI. It is a
@@ -52,13 +60,39 @@ if [ "$scope" = machine ]; then
   drift_json="$(jq -c '.undecided |= map(select(.scope == "machine"))' <<<"$drift_json")"
 fi
 
+remote_owner=''
+remote_repo=''
+# Sets remote_owner and remote_repo, both empty without a github.com origin.
+read_github_origin() {
+  local remote_json
+  remote_json="$(.gaia/cli/gaia setup detect-remote --json 2>/dev/null)" || remote_json=''
+  remote_owner="$(printf '%s' "$remote_json" | jq -r 'select(.found == true and .host == "github.com") | .owner // empty' 2>/dev/null)"
+  remote_repo="$(printf '%s' "$remote_json" | jq -r 'select(.found == true and .host == "github.com") | .repo // empty' 2>/dev/null)"
+}
+
+drift_json="$(jq -c '(.undecided[] | select(.id == "required-ci-checks") | .action) = "setup"' <<<"$drift_json")"
+
+checks_failure=''
+if [ "$scope" != machine ] && printf '%s' "$drift_json" | jq -e '.decided["required-ci-checks"] == "applied"' >/dev/null 2>&1; then
+  read_github_origin
+  if [ -n "$remote_owner" ] && [ -n "$remote_repo" ]; then
+    checks_error_file="$(mktemp)"
+    if ! missing_checks="$(bash .gaia/scripts/required-ci-checks.sh missing --owner "$remote_owner" --repo "$remote_repo" --local-jobs 2>"$checks_error_file")"; then
+      checks_failure="$(head -n 1 "$checks_error_file")"
+      checks_failure="${checks_failure:-the required CI checks could not be compared}"
+    elif [ -n "$missing_checks" ]; then
+      drift_json="$(jq -c --slurpfile list "$features" '
+        .undecided += [$list[0].features[] | select(.id == "required-ci-checks") | . + {action: "setup"}]' <<<"$drift_json")"
+    fi
+    rm -f "$checks_error_file"
+  fi
+fi
+
 # The admin probe runs once, and only when a project-scope admin feature is
 # due to be applied or asked. No GitHub origin or a failed probe is not an admin.
 is_admin=false
 if printf '%s' "$drift_json" | jq -e 'any(.undecided[]; (.action == "apply" or .action == "ask") and .scope == "project" and .admin == true)' >/dev/null 2>&1; then
-  remote_json="$(.gaia/cli/gaia setup detect-remote --json 2>/dev/null)" || remote_json=''
-  remote_owner="$(printf '%s' "$remote_json" | jq -r 'select(.found == true and .host == "github.com") | .owner // empty' 2>/dev/null)"
-  remote_repo="$(printf '%s' "$remote_json" | jq -r 'select(.found == true and .host == "github.com") | .repo // empty' 2>/dev/null)"
+  [ -n "$remote_owner" ] || read_github_origin
   if [ -n "$remote_owner" ] && [ -n "$remote_repo" ]; then
     admin_json="$(.gaia/cli/gaia setup check-admin --owner "$remote_owner" --repo "$remote_repo" --json 2>/dev/null)" || admin_json=''
     if printf '%s' "$admin_json" | jq -e '.admin == true and .auth_status == "ok"' >/dev/null 2>&1; then
@@ -75,4 +109,5 @@ printf '%s' "$drift_json" | jq -r --argjson is_admin "$is_admin" '
     elif .action == "ask" then "ASK \(.id) \(.reference)"
     else "SETUP \(.id)"
     end'
+[ -z "$checks_failure" ] || echo "DRIFT_FAILED $checks_failure"
 exit 0

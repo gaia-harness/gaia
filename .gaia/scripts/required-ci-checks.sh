@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+#
+# required-ci-checks.sh: compare the checks GAIA wants required with the ones a
+# project has. The wanted list is the `checks` array of the `required-ci-checks`
+# entry in the setup feature list.
+#
+#   bash .gaia/scripts/required-ci-checks.sh jobs --owner <owner> --repo <repo>
+#   bash .gaia/scripts/required-ci-checks.sh missing --owner <owner> --repo <repo> [--local-jobs]
+#
+# `jobs` prints each wanted check that the tests workflow on GitHub's default
+# branch has as a job, one per line. A check with no job there never reports, so
+# requiring it would block every pull request.
+#
+# `missing` prints the ones among them that the default branch does not require,
+# through branch protection or a ruleset. No output means nothing is missing.
+# With `--local-jobs` it reads this checkout's workflow instead, to report a job
+# an unmerged update brings. Never register a check from that answer.
+#
+# Without `--local-jobs`, both stop when this checkout has a wanted job the
+# default branch lacks: the job is new here, or it was removed there.
+#
+# Both need only read access to the repository, so they answer a non-admin too.
+# Run it with the working directory at the project root. It writes nothing.
+#
+# Exit codes: 0 answered; 1 the feature list or GitHub could not be read, or a
+# wanted job is only in this checkout, with the reason on stderr; 2 usage error.
+#
+# Bash 3.2 compatible. Never `cd`.
+set -uo pipefail
+
+script_directory="${BASH_SOURCE[0]%/*}"
+usage_line="usage: required-ci-checks.sh jobs --owner <owner> --repo <repo> | missing --owner <owner> --repo <repo> [--local-jobs]"
+
+usage_error() {
+  echo "$usage_line" >&2
+  exit 2
+}
+
+[ "$#" -gt 0 ] || usage_error
+mode="$1"
+shift
+owner=''
+repository=''
+local_jobs=no
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --local-jobs ] && [ "$mode" = missing ]; then
+    local_jobs=yes
+    shift
+    continue
+  fi
+  [ "$#" -ge 2 ] || usage_error
+  case "$1" in
+    --owner) owner="$2" ;;
+    --repo) repository="$2" ;;
+    *) usage_error ;;
+  esac
+  shift 2
+done
+case "$mode" in
+  jobs | missing) { [ -n "$owner" ] && [ -n "$repository" ]; } || usage_error ;;
+  *) usage_error ;;
+esac
+
+# An absent or empty array must fail, because an empty answer means nothing is
+# missing: jq -e exits non-zero when it prints nothing.
+if ! wanted_checks="$(jq -er '.features[] | select(.id == "required-ci-checks") | .checks[]' .gaia/setup-features.json 2>/dev/null)"; then
+  echo "could not read the required CI checks listed in .gaia/setup-features.json" >&2
+  exit 1
+fi
+
+if ! default_branch="$(gh api "repos/$owner/$repository" --jq '.default_branch' 2>/dev/null)" || [ -z "$default_branch" ]; then
+  echo "could not read the default branch of $owner/$repository" >&2
+  exit 1
+fi
+
+workflow_path=.github/workflows/tests.yml
+if [ "$local_jobs" = yes ]; then
+  workflow="$(cat "$workflow_path" 2>/dev/null)" || workflow=''
+elif ! workflow="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$owner/$repository/contents/$workflow_path" 2>&1)"; then
+  # A default branch without the workflow has none of the jobs; any other
+  # failure leaves the jobs unknown.
+  if ! grep -qF '(HTTP 404)' <<<"$workflow"; then
+    echo "could not read $workflow_path on $default_branch of $owner/$repository" >&2
+    exit 1
+  fi
+  workflow=''
+fi
+
+# print_jobs <workflow text>
+print_jobs() {
+  local check
+  while IFS= read -r check; do
+    if grep -qxF -- "    name: $check" <<<"$1"; then
+      printf '%s\n' "$check"
+    fi
+  done <<<"$wanted_checks"
+}
+
+jobs="$(print_jobs "$workflow")"
+# The caller takes a shorter or empty answer as final (it registers it, or says
+# nothing is missing), so a job only this checkout has must not give one.
+if [ "$local_jobs" = no ]; then
+  local_only_jobs=''
+  while IFS= read -r check; do
+    if [ -n "$check" ] && ! grep -qxF -- "$check" <<<"$jobs"; then
+      local_only_jobs="${local_only_jobs:+$local_only_jobs, }$check"
+    fi
+  done <<<"$(print_jobs "$(cat "$workflow_path" 2>/dev/null)")"
+  if [ -n "$local_only_jobs" ]; then
+    echo "this checkout has CI jobs in $workflow_path that $default_branch on GitHub lacks ($local_only_jobs): push or merge a job that is new, or update this checkout when the job was removed there, then run this again" >&2
+    exit 1
+  fi
+fi
+if [ "$mode" = jobs ]; then
+  [ -z "$jobs" ] || printf '%s\n' "$jobs"
+  exit 0
+fi
+
+# shellcheck disable=SC2034 # read by the sourced library
+REPO="$owner/$repository"
+DECLARED_REQUIRED=''
+GREEN_BLOCKER=''
+# shellcheck source=.gaia/scripts/pr-wait-merge-green-lib.sh
+. "$script_directory/pr-wait-merge-green-lib.sh"
+if ! resolve_declared_required "$default_branch"; then
+  echo "$GREEN_BLOCKER" >&2
+  exit 1
+fi
+
+[ -n "$jobs" ] || exit 0
+jq -Rr --argjson required "$DECLARED_REQUIRED" 'select(. as $check | $required | index([$check]) | not)' <<<"$jobs"
