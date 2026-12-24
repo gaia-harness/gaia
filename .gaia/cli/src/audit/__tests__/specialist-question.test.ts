@@ -14,6 +14,7 @@ type World = {
   changed: 'unreadable' | string[];
   effects: FakeEffects;
   enforcement: 'unreadable' | string[];
+  isGitHubDown: boolean;
 };
 
 const makeWorld = (changed: World['changed'] = []): World => {
@@ -21,7 +22,12 @@ const makeWorld = (changed: World['changed'] = []): World => {
     changed,
     effects: fakeEffects({
       onRun: ({args, command}) => {
-        if (command === 'gh') return ok('{"baseRefName":"main"}');
+        if (command === 'gh') {
+          return world.isGitHubDown ?
+              fail('no network')
+            : ok('{"baseRefName":"main"}');
+        }
+
         if (command === 'mktemp') return ok(`${FOLDER}\n`);
         if (args.includes('branch-normalize')) return ok('feat/x\n');
 
@@ -44,6 +50,7 @@ const makeWorld = (changed: World['changed'] = []): World => {
       },
     }),
     enforcement: [],
+    isGitHubDown: false,
   };
 
   // The merge base's rules, in the copy the check makes.
@@ -146,6 +153,15 @@ describe('the question before an audit run', () => {
     world.changed = [AUTH, LOCK];
 
     expect(questionOf(world)).toBe('no');
+  });
+
+  test('a yes is recorded and kept while the pull request cannot be read', () => {
+    const world = makeWorld([AUTH]);
+
+    world.isGitHubDown = true;
+    ask(world, {answer: 'yes'});
+
+    expect(questionOf(world)).toBe('yes');
   });
 
   test.each([

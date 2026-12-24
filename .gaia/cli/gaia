@@ -43443,38 +43443,44 @@ var recordedAnswer = (effects, file2, pr) => {
   );
   return parsed.success && parsed.data.pr === pr ? parsed.data : void 0;
 };
-var questionFor = (recorded, hasNewReason) => {
-  if (recorded?.answer === "yes") return "yes";
-  if (hasNewReason) return "ask";
-  return recorded === void 0 ? "none" : "no";
+var replyTo = (effects, options) => {
+  const { answer, pr } = options;
+  const file2 = answerFileOf(effects, options);
+  const recorded = recordedAnswer(effects, file2, pr);
+  const declined = recorded?.paths ?? [];
+  const record2 = (paths2) => {
+    if (answer === void 0) return;
+    effects.mkdir(path82.dirname(file2));
+    effects.writeFile(
+      file2,
+      `${JSON.stringify({ answer, paths: paths2, pr, schema: 1 })}
+`
+    );
+  };
+  if ((answer ?? recorded?.answer) === "yes") {
+    record2(declined);
+    return { paths: [], question: "yes", unread: [] };
+  }
+  const { firedPaths = [], unread: unread2 } = readPathSignal(effects, options);
+  const covered = new Set(
+    answer === "no" ? [...declined, ...firedPaths] : declined
+  );
+  record2([...covered]);
+  const paths = firedPaths.filter((fired) => !covered.has(fired));
+  if (paths.length > 0 || unread2.length > 0) {
+    return { paths, question: "ask", unread: unread2 };
+  }
+  return {
+    paths,
+    question: (answer ?? recorded?.answer) === "no" ? "no" : "none",
+    unread: unread2
+  };
 };
 var runSpecialistQuestion = (effects, options, write = (text) => {
   process.stdout.write(text);
 }) => {
-  const { answer, pr } = options;
   try {
-    const file2 = answerFileOf(effects, options);
-    const { firedPaths, unread: unread2 } = readPathSignal(effects, options);
-    const fired = firedPaths ?? [];
-    let recorded = recordedAnswer(effects, file2, pr);
-    if (answer !== void 0) {
-      recorded = {
-        answer,
-        paths: [.../* @__PURE__ */ new Set([...recorded?.paths ?? [], ...fired])],
-        pr,
-        schema: 1
-      };
-      effects.mkdir(path82.dirname(file2));
-      effects.writeFile(file2, `${JSON.stringify(recorded)}
-`);
-    }
-    const covered = new Set(recorded?.answer === "no" ? recorded.paths : []);
-    const paths = fired.filter((firedPath) => !covered.has(firedPath));
-    const question = questionFor(
-      recorded,
-      paths.length > 0 || unread2.length > 0
-    );
-    write(`${JSON.stringify({ paths, question, unread: unread2 })}
+    write(`${JSON.stringify(replyTo(effects, options))}
 `);
     return SPECIALIST_QUESTION_EXIT.ok;
   } catch (error62) {

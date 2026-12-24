@@ -9,7 +9,8 @@ import {z} from 'zod';
  * Prints one JSON line. `question` is `ask`; `yes` or `no`, a recorded answer
  * that still holds; or `none`, nothing fired and nothing is recorded. `paths`
  * lists the fired paths no recorded no covers, and `unread` the inputs that
- * could not be read, which ask again after a no.
+ * could not be read, which ask again after a no. A yes holds whatever changed,
+ * so with one the paths are not read and both lists are empty.
  *
  * Exit: 0, or 2 when it cannot say.
  */
@@ -131,17 +132,56 @@ const recordedAnswer = (
   return parsed.success && parsed.data.pr === pr ? parsed.data : undefined;
 };
 
-const questionFor = (
-  recorded: Answer | undefined,
-  hasNewReason: boolean
-): 'ask' | 'no' | 'none' | 'yes' => {
-  if (recorded?.answer === 'yes') return 'yes';
-  if (hasNewReason) return 'ask';
-
-  return recorded === undefined ? 'none' : 'no';
+type Reply = {
+  paths: string[];
+  question: 'ask' | 'no' | 'none' | 'yes';
+  unread: string[];
 };
 
-/** Runs the check, and records `answer` first when one is given. */
+const replyTo = (effects: Effects, options: Options): Reply => {
+  const {answer, pr} = options;
+  const file = answerFileOf(effects, options);
+  const recorded = recordedAnswer(effects, file, pr);
+  const declined = recorded?.paths ?? [];
+
+  const record = (paths: string[]): void => {
+    if (answer === undefined) return;
+
+    effects.mkdir(path.dirname(file));
+    effects.writeFile(
+      file,
+      `${JSON.stringify({answer, paths, pr, schema: 1} satisfies Answer)}\n`
+    );
+  };
+
+  // Before the paths are read, so a failed read never loses a yes.
+  if ((answer ?? recorded?.answer) === 'yes') {
+    record(declined);
+
+    return {paths: [], question: 'yes', unread: []};
+  }
+
+  const {firedPaths = [], unread} = readPathSignal(effects, options);
+  const covered = new Set(
+    answer === 'no' ? [...declined, ...firedPaths] : declined
+  );
+
+  record([...covered]);
+
+  const paths = firedPaths.filter((fired) => !covered.has(fired));
+
+  if (paths.length > 0 || unread.length > 0) {
+    return {paths, question: 'ask', unread};
+  }
+
+  return {
+    paths,
+    question: (answer ?? recorded?.answer) === 'no' ? 'no' : 'none',
+    unread,
+  };
+};
+
+/** Prints the reply, and records `answer` first when one is given. */
 export const runSpecialistQuestion = (
   effects: Effects,
   options: Options,
@@ -149,33 +189,8 @@ export const runSpecialistQuestion = (
     process.stdout.write(text);
   }
 ): number => {
-  const {answer, pr} = options;
-
   try {
-    const file = answerFileOf(effects, options);
-    const {firedPaths, unread} = readPathSignal(effects, options);
-    const fired = firedPaths ?? [];
-    let recorded = recordedAnswer(effects, file, pr);
-
-    if (answer !== undefined) {
-      recorded = {
-        answer,
-        paths: [...new Set([...(recorded?.paths ?? []), ...fired])],
-        pr,
-        schema: 1,
-      };
-      effects.mkdir(path.dirname(file));
-      effects.writeFile(file, `${JSON.stringify(recorded)}\n`);
-    }
-
-    const covered = new Set(recorded?.answer === 'no' ? recorded.paths : []);
-    const paths = fired.filter((firedPath) => !covered.has(firedPath));
-    const question = questionFor(
-      recorded,
-      paths.length > 0 || unread.length > 0
-    );
-
-    write(`${JSON.stringify({paths, question, unread})}\n`);
+    write(`${JSON.stringify(replyTo(effects, options))}\n`);
 
     return SPECIALIST_QUESTION_EXIT.ok;
   } catch (error: unknown) {
