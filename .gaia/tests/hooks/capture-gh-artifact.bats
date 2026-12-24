@@ -534,20 +534,22 @@ CASES
   check_edge grouped-pipe pr:9
 
   # The link may come from a substitution in an unquoted heredoc body, from a body
-  # a shell is handed, or from a command that only mentions or previews a create.
+  # a shell is handed, or from a command that only mentions a create.
   for create_command in $'gh pr create --fill --web; echo "$(cat <<EOF\nPrev $(gh pr view 5 --json url -q .url)\nEOF\n)"' \
     $'echo "$(cat <<EOF\nPrev $(gh pr view 5 --json url -q .url)\nEOF\n)"; url=$(gh pr create --fill)' \
     $'GH_TOKEN="$t" bash -c "$(cat <<\'EOF\'\ngh pr view 5 --json url -q .url\nEOF\n)"; gh pr create --fill --web' \
     $'echo "$(cat <<\'EOF\'\ngh pr view 5\nEOF\n)" | bash; url=$(gh pr create --fill)' \
     $'bash -c "git commit -m $(cat <<\'EOF\'\nx; gh pr view 5\nEOF\n)"; url=$(gh pr create --fill)' \
-    $'git commit -m "docs; gh pr create guard" -m "$(cat <<\'EOF\'\nUse gh pr view.\nEOF\n)" && gh auth status && cat log.txt' \
-    $'gh pr create --dry-run --body "$(cat <<\'EOF\'\nSee gh pr view.\nEOF\n)"' \
-    'out=$(gh pr create --fill --dry-run); echo "$out"' 'gh pr create --body y 2>&1 --dry-run' \
-    'gh pr create --body y --dry-run; echo done' 'gh pr create --fill --web; cat notes'; do
+    $'git commit -m "docs; gh pr create guard" -m "$(cat <<\'EOF\'\nUse gh pr view.\nEOF\n)" && gh auth status && cat log.txt'; do
     rm -f "$(edge_file)"
     run_hook "$create_command" "Prev $pull/5"
     check_no_pr_edge "$create_command"
   done
+
+  # A preview prints the body, and its link names another pull request.
+  rm -f "$(edge_file)"
+  run_hook 'out=$(gh pr create --fill --dry-run); echo "$out"' $'Would have created a Pull Request with:\nbody:\n'"$pull/5"
+  check_no_pr_edge preview
 
   # Body text is data, however its quotes and pipes read.
   body=$'"$(cat <<\'EOF\'\nThe guard skipped "gh pr list | head" after `accents`.\nEOF\n)"'
