@@ -538,7 +538,10 @@ CASES
   for create_command in $'gh pr create --fill --web; echo "$(cat <<EOF\nPrev $(gh pr view 5 --json url -q .url)\nEOF\n)"' \
     $'echo "$(cat <<EOF\nPrev $(gh pr view 5 --json url -q .url)\nEOF\n)"; url=$(gh pr create --fill)' \
     $'GH_TOKEN="$t" bash -c "$(cat <<\'EOF\'\ngh pr view 5 --json url -q .url\nEOF\n)"; gh pr create --fill --web' \
-    $'echo "$(cat <<\'EOF\'\ngh pr view 5\nEOF\n)" | bash; url=$(gh pr create --fill)'; do
+    $'echo "$(cat <<\'EOF\'\ngh pr view 5\nEOF\n)" | bash; url=$(gh pr create --fill)' \
+    $'bash -c "git commit -m $(cat <<\'EOF\'\nx; gh pr view 5\nEOF\n)"; url=$(gh pr create --fill)' \
+    $'git commit -m "docs; gh pr create guard" -m "$(cat <<\'EOF\'\nUse gh pr view.\nEOF\n)" && gh auth status && cat log.txt' \
+    $'gh pr create --dry-run --body "$(cat <<\'EOF\'\nSee gh pr view.\nEOF\n)"'; do
     rm -f "$(edge_file)"
     run_hook "$create_command" "Prev $pull/5"
     check_no_pr_edge "$create_command"

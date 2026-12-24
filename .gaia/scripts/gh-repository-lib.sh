@@ -129,11 +129,12 @@ _gaia_gh_opener_is_literal() {
 # other opener it cannot close it stops and leaves the rest as it is. Known
 # limit: `$(cat <<WORD | ...)` and other openers with more on their line are
 # not closed, so a later command's flag can still count as gh's. With
-# `text-flags`, only a body nothing can run is replaced: the value of a flag that
-# takes text (`--body`, `-m`), with no substitution the shell expands in it.
+# `text-flags`, only a body nothing can run is replaced: the quoted value of a
+# flag that takes text (`--body "$(cat`), with no substitution the shell expands
+# in it. An unquoted one can stand inside the string of a `bash -c`.
 _gaia_gh_collapse_heredocs() {
   local LC_ALL=C text="$1" newline=$'\n' collapsed="" before after delimiter terminator body rest
-  local text_flag='(^|[[:space:]])(--body|--message|--notes|-b|-a?m)[=[:space:]]+"?$' quoted_word=$'^-?[ \t]*[\'"\\]'
+  local text_flag='(^|[[:space:]])(--body|--message|--notes|-b|-a?m)[=[:space:]]+"$' quoted_word=$'^-?[ \t]*[\'"\\]'
   # An opener behind an odd number of backslashes is escaped.
   # shellcheck disable=SC2016  # a literal pattern, never expanded
   local live_substitution='(^|[^\])(\\\\)*(\$\(|`)'
