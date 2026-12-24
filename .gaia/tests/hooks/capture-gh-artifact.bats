@@ -457,7 +457,7 @@ start_edge_case() {
 # A create prints its URL alone on a line. Another command's link, whether a
 # comment's or one mentioned in its output, is never the create's.
 @test "beside another gh command only a URL alone on its line is the create's, and a create that prints none writes no edge" {
-  local pull=https://github.com/gaia-react/gaia/pull label create_command stdout_text
+  local pull=https://github.com/gaia-react/gaia/pull label body create_command stdout_text
   start_edge_case feat/bare-url
 
   run_hook "gh issue view 7 && gh pr create --draft" "see $pull/3 for more"$'\n'"$pull/15"
@@ -542,9 +542,14 @@ CASES
   done
 
   # Body text is data, however its quotes and pipes read.
-  rm -f "$(edge_file)"
-  run_hook $'gh pr create --body "$(cat <<\'EOF\'\nThe guard skipped "gh pr list | head" after accents.\nEOF\n)"' "$pull/9"
-  check_edge heredoc-body-mention pr:9
+  body=$'"$(cat <<\'EOF\'\nThe guard skipped "gh pr list | head" after `accents`.\nEOF\n)"'
+  for create_command in "gh pr create --body $body" "url=\$(gh pr create --body $body); echo \"\$url\"" \
+    "gh pr create --body $body > out.txt; cat out.txt" "gh auth status && url=\$(gh pr create --body $body)" \
+    $'url=$(gh pr create --body "$(cat <<EOF\nRun gh pr view.\nEOF\n)")'; do
+    rm -f "$(edge_file)"
+    run_hook "$create_command" "$pull/9"
+    check_edge "$create_command" pr:9
+  done
 }
 
 @test "a create in a subshell or brace group is read, and an environment prefix does not hide another gh command" {

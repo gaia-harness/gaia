@@ -113,13 +113,16 @@ if ! type gaia_walk_next >/dev/null 2>&1; then
   "${BASH:-bash}" -n "$_hook_library_directory/repo-scope.sh" 2>/dev/null && . "$_hook_library_directory/repo-scope.sh" 2>/dev/null || true
 fi
 # A quote inside a `$(cat <<WORD` body would end the quoted span around it, so
-# its text would read as commands, pipes and redirections. Only the statement
-# read below drops the body: the counts of other gh commands keep it, since it
-# can mention the create or, unquoted, run a gh command of its own.
+# its text would read as commands, pipes and redirections. The counts of other gh
+# commands below read $command_view, which keeps a body the shell runs a
+# substitution in, and every body when the create stands nowhere else: the
+# command is then another one that mentions it.
 if type _gaia_gh_collapse_heredocs >/dev/null 2>&1; then
   _gaia_gh_collapse_heredocs "$statements_text"
   # shellcheck disable=SC2154  # set by the call above
   statements_text="$_gaia_gh_collapsed"
+  _gaia_gh_collapse_heredocs "$command_view" keep-running
+  if [[ $_gaia_gh_collapsed =~ $verb_pattern ]]; then command_view="$_gaia_gh_collapsed"; fi
 fi
 
 # Which pull request URL is the create's. A create prints its URL alone on a
@@ -285,8 +288,8 @@ fi
 # With the create unseen, a lone URL may come from another substitution. Only a
 # second command of a kind that answers with pull request links casts that
 # doubt, so `$(gh release view)` beside the create does not. Known limit: a
-# mention in a title, or a later `gh pr view "$url"`, casts it too and loses the
-# edge.
+# mention in a title, or a later `$(gh pr view "$url")`, casts it too and loses
+# the edge.
 _gh_link_command='(^|[^[:alnum:]_-])gh[[:space:]]+((-R|--repo)[=[:space:]]*[^[:space:]]+[[:space:]]+)?(pr|issue|api|search|status)([[:space:]]|$)'
 if [ "$_gh_create_seen" = 0 ] && [[ $command_view =~ $_gh_link_command ]] &&
   [[ ${command_view#*"${BASH_REMATCH[0]}"} =~ $_gh_link_command ]]; then

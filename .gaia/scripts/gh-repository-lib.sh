@@ -120,7 +120,7 @@ _gaia_gh_opener_is_literal() {
   [ "$last" = x ] && [ "$GAIA_WALK_END" = "${#probe}" ]
 }
 
-# _gaia_gh_collapse_heredocs <text>
+# _gaia_gh_collapse_heredocs <text> [keep-running]
 # Sets _gaia_gh_collapsed to <text> with each `$(cat <<WORD ... WORD )` replaced
 # by `x`: the body is data, and its quotes and separators would move the
 # scanner's cut. `<<-` closes at the first tab-indented terminator line, as in
@@ -128,9 +128,10 @@ _gaia_gh_opener_is_literal() {
 # `x` too, so it neither ends the collapsing nor reads as a substitution. At any
 # other opener it cannot close it stops and leaves the rest as it is. Known
 # limit: `$(cat <<WORD | ...)` and other openers with more on their line are
-# not closed, so a later command's flag can still count as gh's.
+# not closed, so a later command's flag can still count as gh's. With
+# `keep-running`, a body the shell runs a substitution in (unquoted WORD) stays.
 _gaia_gh_collapse_heredocs() {
-  local text="$1" newline=$'\n' collapsed="" before after delimiter terminator body rest
+  local text="$1" newline=$'\n' collapsed="" before after delimiter terminator body rest quoted_word=$'^-?[ \t]*[\'"\\]'
   # shellcheck disable=SC2016  # the literal opener text, never expanded
   local opener='$(cat <<'
   local delimiter_pattern=$'^-?[ \t]*[\'"\\]?([A-Za-z_][A-Za-z0-9_]*)[\'"]?[ \t]*\n' indented_terminator
@@ -153,6 +154,16 @@ _gaia_gh_collapse_heredocs() {
     fi
     rest="${body#*"$terminator"}"
     [ "$rest" != "$body" ] || break
+    if [ "${2:-}" = keep-running ] && ! [[ $after =~ $quoted_word ]]; then
+      # shellcheck disable=SC2016  # literal patterns, never expanded
+      case "${body%%"$terminator"*}" in
+        *'$('* | *'`'*)
+          collapsed="$collapsed$before$opener"
+          text="$after"
+          continue
+          ;;
+      esac
+    fi
     rest="${rest#"${rest%%[![:space:]]*}"}"
     [ "${rest:0:1}" = ')' ] || break
     collapsed="$collapsed${before}x"
@@ -183,7 +194,7 @@ _gaia_gh_read_command_ends() {
 # command takes (`grep -R`) is not read as gh's. A `$(cat <<WORD` body is
 # collapsed first. <text> whole when the command scanner
 # (.claude/hooks/lib/repo-scope.sh) is not loaded, or when the command holds any
-# other substitution or heredoc, or `$'`, which the scanner can cut short.
+# other command substitution or heredoc, or `$'`, which the scanner can cut short.
 # Whole errs toward reading a later flag as gh's.
 GAIA_GH_STATEMENT=""
 
