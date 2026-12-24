@@ -132,9 +132,12 @@ case "${BASH_SOURCE[0]}" in
   */*) _rm_library_directory="${BASH_SOURCE[0]%/*}/lib" ;;
   *) _rm_library_directory=lib ;;
 esac
-for _rm_library in rm-command-text rm-scratch-paths rm-target-verdict; do
+# Each path is written out, because the protected-set check reads from it which
+# files this loads.
+for _rm_library in "$_rm_library_directory/rm-command-text.sh" \
+  "$_rm_library_directory/rm-scratch-paths.sh" "$_rm_library_directory/rm-target-verdict.sh"; do
   # shellcheck source=/dev/null
-  [[ -f "$_rm_library_directory/$_rm_library.sh" ]] && . "$_rm_library_directory/$_rm_library.sh" 2>/dev/null
+  [[ -f "$_rm_library" ]] && . "$_rm_library" 2>/dev/null
 done
 unset _rm_library _rm_library_directory
 
