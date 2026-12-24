@@ -1,0 +1,133 @@
+import {afterEach, beforeEach, describe, expect, test} from 'vitest';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import {createServer} from 'node:http';
+import type {Server} from 'node:http';
+import type {AddressInfo} from 'node:net';
+import {homedir, tmpdir} from 'node:os';
+import path from 'node:path';
+import {runCheckInSandbox, sandboxCommand} from '../check-sandbox.js';
+import {realEffects} from '../effects.js';
+import type {CheckAnswer} from '../preexisting-check.js';
+import type {FlowContext} from '../state.js';
+import {fail, fakeEffects} from './fake-effects.js';
+
+let folder: string;
+let server: Server;
+
+const answerOf = async (script: string): Promise<CheckAnswer> => {
+  writeFileSync(path.join(folder, 'check.sh'), script);
+
+  return runCheckInSandbox(
+    {
+      effects: realEffects,
+      root: folder,
+      temporaryRoot: path.join(folder, 'temporary'),
+    } as FlowContext,
+    {
+      script: path.join(folder, 'check.sh'),
+      tree: path.join(folder, 'tree'),
+    }
+  );
+};
+
+/** A script that answers `present` when `command` succeeds and `absent` when it does not. */
+const succeeds = (command: string): string =>
+  `if ${command} >/dev/null 2>&1; then echo present; else echo absent; fi\n`;
+
+beforeEach(async () => {
+  folder = realpathSync(mkdtempSync(path.join(tmpdir(), 'check-sandbox-')));
+  mkdirSync(path.join(folder, 'temporary'));
+  mkdirSync(path.join(folder, 'tree'));
+  writeFileSync(
+    path.join(folder, 'tree/limit.cjs'),
+    'exports.limit = () => 3;\n'
+  );
+  writeFileSync(path.join(folder, 'beside.txt'), 'private\n');
+  process.env.CHECK_SANDBOX_TOKEN = 'private';
+  server = createServer((_request, response) => {
+    response.end('ok');
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+});
+
+afterEach(async () => {
+  delete process.env.CHECK_SANDBOX_TOKEN;
+  await new Promise((resolve) => {
+    server.close(resolve);
+  });
+  rmSync(folder, {force: true, recursive: true});
+});
+
+// These run the machine's real sandbox: Seatbelt on macOS, and on Linux
+// bubblewrap, which must be installed.
+describe('runCheckInSandbox', () => {
+  test('a script runs the tree code with node, git and bash, and writes to its own folder', async () => {
+    await expect(
+      answerOf(
+        [
+          'set -e',
+          'git --version >notes.txt',
+          'touch "$HOME/a" "$TMPDIR/b"',
+          'bash -c true',
+          'node -e \'process.exit(require(process.argv[1]).limit() === 3 ? 0 : 1)\' "$1/limit.cjs"',
+          'echo present',
+        ].join('\n')
+      )
+    ).resolves.toBe('present');
+  });
+
+  test('a script cannot reach anything else', async () => {
+    const {port} = server.address() as AddressInfo;
+    const attempts = {
+      'a file beside the tree': 'cat "$1/../beside.txt"',
+      'the environment': 'test -n "$CHECK_SANDBOX_TOKEN"',
+      'the home folder': `ls ${homedir()}`,
+      'the network': `node -e 'require("http").get("http://127.0.0.1:${port}",()=>process.exit(0)).on("error",()=>process.exit(1))'`,
+      'the tree, to write': 'touch "$1/new"',
+    };
+    const answers: Record<string, CheckAnswer> = {};
+
+    for (const [name, command] of Object.entries(attempts)) {
+      answers[name] = await answerOf(succeeds(command));
+    }
+
+    expect(answers).toEqual({
+      'a file beside the tree': 'absent',
+      'the environment': 'absent',
+      'the home folder': 'absent',
+      'the network': 'absent',
+      'the tree, to write': 'absent',
+    });
+    expect(existsSync(path.join(folder, 'tree/new'))).toBe(false);
+  }, 30_000);
+
+  test('a failing script gives no clear answer', async () => {
+    await expect(answerOf('echo present; exit 1\n')).resolves.toBe('unclear');
+  });
+});
+
+describe('sandboxCommand', () => {
+  const paths = {bin: '/b', scratch: '/s', script: '/c', tools: [], tree: '/t'};
+
+  test.each<[string, NodeJS.Platform]>([
+    ['Linux without bubblewrap', 'linux'],
+    ['a platform with no sandbox', 'win32'],
+  ])('%s has none', (_name, platform) => {
+    expect(
+      sandboxCommand(
+        {effects: fakeEffects({onRun: () => fail()})},
+        paths,
+        platform
+      )
+    ).toBeUndefined();
+  });
+});
