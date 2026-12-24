@@ -54,26 +54,38 @@ const readProcessState = (processId: number): string => {
   }).stdout.trim();
 };
 
+// A signal probe: false only when no process has the ID.
+const isProcessPresent = (processId: number): boolean => {
+  try {
+    process.kill(processId, 0);
+
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+};
+
 /**
  * Whether a process is running. One owned by another user counts as alive;
  * one that exited but is not yet reaped (a zombie) counts as dead.
  */
 export const isProcessAlive = (processId: number): boolean => {
-  try {
-    process.kill(processId, 0);
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
-  }
+  if (!isProcessPresent(processId)) return false;
 
   // A signal probe still finds a zombie, and nothing reaps one whose parent
-  // never waits (a container whose PID 1 is node). A failed read keeps the
-  // probe's answer: a live holder taken for dead would let two starts run at
-  // once.
+  // never waits (a container whose PID 1 is node).
   try {
-    return !readProcessState(processId).startsWith('Z');
+    const state = readProcessState(processId);
+
+    if (state !== '') return !state.startsWith('Z');
   } catch {
-    return true;
+    // Falls through to the second probe.
   }
+
+  // The read fails, or `ps` prints nothing, when the process is reaped after the
+  // first probe. A process still present counts as alive: a live holder taken
+  // for dead would let two starts run at once.
+  return isProcessPresent(processId);
 };
 
 // A holder that died mid-start never removes its lock, so a lock whose
