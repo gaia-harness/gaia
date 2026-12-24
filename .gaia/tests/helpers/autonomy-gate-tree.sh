@@ -146,10 +146,16 @@ reference_job() {
   for _ in 1 2 3 4 5 6 7 8 9 10; do jq -n 1; done
 }
 
-# within_ms <bound> <cpu_ms|wall_ms> <command...>: rc 0 when the least of 7 runs
-# costs at most <bound> ms. A busy machine can slow all 7, so rc 0 too when they
-# cost in total at most <bound>/50 times the reference_job runs timed between
-# them, which it slows alike. Prints the figures.
+# holds_ms <bound> <least> <total> <reference>: rc 0 when the least run cost at
+# most <bound> ms. A busy machine can slow every run, so rc 0 too when they cost
+# in total at most <bound>/50 times the reference_job runs timed between them,
+# which it slows alike. Prints the figures.
+holds_ms() {
+  printf 'least %s ms, total %s ms, reference total %s ms\n' "$2" "$3" "$4"
+  [ "$2" -le "$1" ] || [ "$(($3 * 50))" -le "$(($4 * $1))" ]
+}
+
+# within_ms <bound> <cpu_ms|wall_ms> <command...>: holds_ms over 7 runs.
 within_ms() {
   local bound=$1 measure=$2 cost least='' total=0 reference=0
   shift 2
@@ -159,8 +165,8 @@ within_ms() {
     [ -n "$least" ] && [ "$cost" -ge "$least" ] || least=$cost
     reference=$((reference + $("$measure" 1 reference_job)))
   done
-  printf '%s: least %s ms, total %s ms, reference total %s ms\n' "$measure" "$least" "$total" "$reference"
-  [ "$least" -le "$bound" ] || [ "$((total * 50))" -le "$((reference * bound))" ]
+  printf '%s: ' "$measure"
+  holds_ms "$bound" "$least" "$total" "$reference"
 }
 
 # feed <payload> <hook>: one hook run under /bin/bash, the shell macOS hooks get.

@@ -990,16 +990,17 @@ bash_call_passes() {
 @test "cost: a new epoch records twenty trees within 3 s" {
   for index in $(seq 1 19); do git -C "$TREE" worktree add -q "$TREE/.claude/worktrees/t$index" -b "t$index"; done
   payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Read", tool_input: {file_path: "x"}}')
-  # The fastest of three builds, each a new epoch, so a scheduling stall is
-  # not the result.
-  samples=''
+  # Three builds, each a new epoch, so a scheduling stall is not the result.
+  least='' total=0 reference=0
   for _ in 1 2 3; do
     new_epoch
-    samples="$samples$(wall_ms 1 feed "$payload" "$SWEEP")"$'\n'
+    cost=$(wall_ms 1 feed "$payload" "$SWEEP")
+    total=$((total + cost))
+    [ -n "$least" ] && [ "$cost" -ge "$least" ] || least=$cost
+    reference=$((reference + $(wall_ms 1 reference_job)))
     [ "$(wc -l <"$(find "$TREE/.gaia/local/protected/autonomy-baseline" -name trees)" | tr -d ' ')" = 20 ]
   done
-  elapsed=$(printf '%s' "$samples" | sort -n | sed -n 1p)
-  [ "$elapsed" -le 3000 ]
+  holds_ms 3000 "$least" "$total" "$reference"
 }
 
 # bats test_tags=protected

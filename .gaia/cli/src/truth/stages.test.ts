@@ -220,6 +220,7 @@ test('a changed tree stops the run before anything is confirmed', async () => {
         return reword(rows);
       },
     },
+    isTreeChanged: true,
   });
 
   await truth('start');
