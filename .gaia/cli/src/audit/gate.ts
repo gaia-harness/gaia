@@ -35,7 +35,7 @@ export type GateStep = {
   isLoggedWhole?: boolean;
   /** Whether a step that did not fail says it tested nothing, so it is logged as skipped. */
   isSkipped?: (result: ProcessResult) => boolean;
-  /** Whether the result fails the step, and what to add to the log; else a non-zero exit fails it. */
+  /** Whether the result fails the step, and what to add to the log; else a non-zero exit fails it. Exit 75 parks before either. */
   judge?: (result: ProcessResult) => {isFailing: boolean; log: string};
   name: string;
   timeoutSeconds: number;
