@@ -76,7 +76,6 @@ payload_for() {
   jq -n --arg command "$1" --arg cwd "$HOOKS" '{tool_name: "Bash", cwd: $cwd, tool_input: {command: $command}}'
 }
 
-# bats test_tags=protected
 @test "a segment split that fails refuses the call and says why" {
   local hooks_copy="$BATS_TEST_TMPDIR/hooks" shell
   cp -R "$HOOKS" "$hooks_copy"
@@ -90,8 +89,7 @@ payload_for() {
   done
 }
 
-# bats test_tags=protected
-@test "a safe-read.sh with no segment split refuses the call by name" {
+@test "a safe-read.sh with no segment split refuses the call and names the library" {
   local hooks_copy="$BATS_TEST_TMPDIR/hooks"
   cp -R "$HOOKS" "$hooks_copy"
   printf '\nunset -f gaia_safe_read_segments\n' >>"$hooks_copy/lib/safe-read.sh"

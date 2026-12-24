@@ -71,8 +71,9 @@ gaia_safe_read_segments() {
   local LC_ALL=C piece joined position=0
   local -a pieces=()
   # `$(` is two characters, which an IFS split cannot cut at, so the text is
-  # first cut at every `(` and the `$` before each one dropped. The `(` added
-  # at the end keeps the last piece's own `$`.
+  # first cut at every `(` and the `$` before each one dropped. An IFS split
+  # drops the empty field after a final separator, so a `(` is added at the
+  # end: a text ending in `$(` then loses that `$` too.
   gaia_safe_read_fields "$1(" '(' || return 1
   local field_count=${#GAIA_SAFE_FIELDS[@]}
   for piece in ${GAIA_SAFE_FIELDS[@]+"${GAIA_SAFE_FIELDS[@]}"}; do

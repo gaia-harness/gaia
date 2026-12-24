@@ -407,7 +407,8 @@ words_run_guarded_script() {
 # segment is read twice, as the shell groups its quotes (a
 # quoted path with a space stays one word) and as blank-separated words with
 # their quotes stripped (a quote the segment split cut in half), and either
-# reading executing a recorder counts.
+# reading executing a recorder counts. Also rc 0, with SCRIPT_KIND unset, when
+# a split or read fails, so the caller refuses.
 runs_guarded_script() {
   local command_line="$1" matcher="${2:-guarded_script_kind}" segment words word_index count word
   local -a segment_lines
