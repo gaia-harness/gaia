@@ -18,7 +18,7 @@
 # an unmerged update brings. Never register a check from that answer.
 #
 # Without `--local-jobs`, both stop when this checkout has a wanted job the
-# default branch lacks: it has to be pushed or merged first.
+# default branch lacks: the job is new here, or it was removed there.
 #
 # Both need only read access to the repository, so they answer a non-admin too.
 # Run it with the working directory at the project root. It writes nothing.
@@ -99,16 +99,16 @@ print_jobs() {
 
 jobs="$(print_jobs "$workflow")"
 # The caller takes a shorter or empty answer as final (it registers it, or says
-# nothing is missing), so a job that only waits for a push must not give one.
+# nothing is missing), so a job only this checkout has must not give one.
 if [ "$local_jobs" = no ]; then
-  unpushed_jobs=''
+  local_only_jobs=''
   while IFS= read -r check; do
     if [ -n "$check" ] && ! grep -qxF -- "$check" <<<"$jobs"; then
-      unpushed_jobs="${unpushed_jobs:+$unpushed_jobs, }$check"
+      local_only_jobs="${local_only_jobs:+$local_only_jobs, }$check"
     fi
   done <<<"$(print_jobs "$(cat "$workflow_path" 2>/dev/null)")"
-  if [ -n "$unpushed_jobs" ]; then
-    echo "the CI jobs in $workflow_path ($unpushed_jobs) are not on $default_branch on GitHub yet: push or merge them, then run this again" >&2
+  if [ -n "$local_only_jobs" ]; then
+    echo "this checkout has CI jobs in $workflow_path that $default_branch on GitHub lacks ($local_only_jobs): push or merge a job that is new, or update this checkout when the job was removed there, then run this again" >&2
     exit 1
   fi
 fi

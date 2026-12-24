@@ -75,7 +75,7 @@ protection_with() {
   for mode in jobs missing; do
     run_script "$mode" --owner acme --repo app
     [ "$status" -eq 1 ] || { echo "$mode: $status $output"; return 1; }
-    grep -qF '(Absent job) are not on trunk on GitHub yet: push or merge them' <<<"$output" || { echo "$mode: $output"; return 1; }
+    grep -qF 'that trunk on GitHub lacks (Absent job): push or merge a job that is new, or update this checkout' <<<"$output" || { echo "$mode: $output"; return 1; }
   done
   cp "$REMOTE_WORKFLOW" "$PROJECT/.github/workflows/tests.yml"
   run_script jobs --owner acme --repo app
@@ -114,7 +114,7 @@ protection_with() {
   done
   WORKFLOW_FAILURE='Not Found (HTTP 404)' run_script jobs --owner acme --repo app
   [ "$status" -eq 1 ]
-  grep -qF 'not on trunk on GitHub yet' <<<"$output"
+  grep -qF 'that trunk on GitHub lacks (First job, Second job)' <<<"$output"
   rm "$PROJECT/.github/workflows/tests.yml"
   WORKFLOW_FAILURE='Not Found (HTTP 404)' run_script jobs --owner acme --repo app
   [ "$status" -eq 0 ]

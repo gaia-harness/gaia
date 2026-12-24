@@ -41,7 +41,7 @@ A release can add a check to `required-ci-checks`, and a recorded project is not
 - `/update-gaia` never asks about or registers these checks, for an undecided project either: it reports them and points to `/setup-gaia`. The new job reaches the default branch when the update merges, and requiring it earlier would block every other pull request.
 - Anyone else is told that an admin's `/setup-gaia` still owes it. The comparison needs only read access.
 - When GitHub cannot be read, the run says so and changes nothing.
-- When a listed job is in this checkout but not on the default branch, `/setup-gaia` asks for it to be pushed or merged and changes nothing.
+- When a listed job is in this checkout but not on the default branch, `/setup-gaia` changes nothing and says to push or merge the job when it is new, or to update the checkout when the job was removed there.
 
 ## Who uses it
 
