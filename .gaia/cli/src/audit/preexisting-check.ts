@@ -12,6 +12,8 @@ import {lstatSync, realpathSync} from 'node:fs';
 import path from 'node:path';
 import {runBounded} from './bounded-run.js';
 import {freshStep, publicName, publicStem} from './challenge.js';
+import type {CheckAnswer, CheckRunner} from './check-sandbox.js';
+import {CHECK_TIMEOUT_SECONDS} from './check-sandbox.js';
 import {readPrompt} from './model.js';
 import {recordDirectory} from './record.js';
 import type {Finding, FlowContext} from './state.js';
@@ -24,11 +26,6 @@ import {
 } from './step-helpers.js';
 
 const PROMPT = 'preexisting-check';
-
-/** What the check script said about one tree; `unclear` is every run that gave no clear answer. */
-export const checkAnswers = ['absent', 'present', 'unclear'] as const;
-
-export type CheckAnswer = (typeof checkAnswers)[number];
 
 /** The script's answer on each tree it ran on. */
 export type CheckResults = {
@@ -63,16 +60,7 @@ export type PreexistingProof = Check & {
   results: CheckResults;
 };
 
-/** Runs `script` on the tree at `tree` and reads its answer. */
-export type RunCheckScript = (
-  context: FlowContext,
-  paths: {script: string; tree: string}
-) => Promise<CheckAnswer>;
-
 type Check = z.infer<typeof checkReplySchema>;
-
-/** How long the script may run on one tree. */
-export const CHECK_TIMEOUT_SECONDS = 60;
 
 const EXPORT_TIMEOUT_SECONDS = 300;
 
@@ -91,21 +79,6 @@ const trees = ['empty', 'base', 'edited', 'head'] as const;
 /** Whether the four answers prove the behavior was there before the pull request. */
 export const isProvenPreexisting = (results: CheckResults): boolean =>
   trees.every((tree) => results[tree] === PROVING_RESULTS[tree]);
-
-/**
- * The answer in one run of the script: `present` or `absent` only when it
- * exited 0 and printed that word and nothing else.
- */
-export const readCheckAnswer = (
-  exitCode: number,
-  stdout: string
-): CheckAnswer => {
-  if (exitCode !== 0) return 'unclear';
-
-  const printed = stdout.replace(/\n$/, '');
-
-  return printed === 'present' || printed === 'absent' ? printed : 'unclear';
-};
 
 /**
  * Writes the files committed at `revision` into `tree`, through an index of its
@@ -158,7 +131,6 @@ export const applyCheckEdits = (
   tree: string,
   edits: readonly CheckEdit[]
 ): boolean => {
-  const before = new Map<string, string>();
   const after = new Map<string, string>();
 
   for (const {file, find, replace} of edits) {
@@ -178,12 +150,11 @@ export const applyCheckEdits = (
 
     if (edited.trim() === '') return false;
 
-    if (!before.has(file)) before.set(file, text);
     after.set(file, edited);
   }
 
   const changed = [...after].filter(
-    ([file, text]) => text !== before.get(file)
+    ([file, text]) => text !== effects.readFile(path.join(tree, file))
   );
 
   for (const [file, text] of changed) {
@@ -221,18 +192,18 @@ const writeCheck = async (
     shape: 'readOnly',
     step: freshStep(context, `${PROMPT}-${publicStem(context, finding)}`),
   });
-  const reply =
-    result.isOk ?
-      readStructuredReply(checkReplySchema, result.structured, result.result)
-    : undefined;
 
-  return (
-      reply === undefined ||
-        reply.script.trim() === '' ||
-        reply.edits.length === 0
-    ) ?
-      undefined
-    : reply;
+  if (!result.isOk) return undefined;
+
+  const reply = readStructuredReply(
+    checkReplySchema,
+    result.structured,
+    result.result
+  );
+  const isUsable =
+    reply !== undefined && reply.script.trim() !== '' && reply.edits.length > 0;
+
+  return isUsable ? reply : undefined;
 };
 
 // Each tree is written to the same path, so the path tells the script nothing
@@ -241,13 +212,13 @@ const writeCheck = async (
 const runOnTrees = async (
   context: FlowContext,
   {check, head}: {check: Check; head: string},
-  runScript: RunCheckScript
+  runner: CheckRunner
 ): Promise<CheckResults> => {
   const {base, effects} = context;
   const folder = makeTempDirectory(context, 'the pre-existing check');
   const script = path.join(folder, 'check.sh');
   const tree = path.join(folder, 'tree');
-  const revisions = {base, edited: base, empty: undefined, head};
+  const revisions = {base, empty: undefined, head};
   const results: CheckResults = {
     base: 'unclear',
     edited: 'unclear',
@@ -258,15 +229,18 @@ const runOnTrees = async (
   effects.writeFile(script, check.script);
 
   for (const name of trees) {
-    const revision = revisions[name];
+    // The edited tree is the merge base's, still in place from the run before.
+    if (name !== 'edited') {
+      const revision = revisions[name];
 
-    succeeded('rm', effects.run('rm', ['-rf', tree]));
-    effects.mkdir(tree);
+      succeeded('rm', effects.run('rm', ['-rf', tree]));
+      effects.mkdir(tree);
 
-    if (revision !== undefined) {
-      const index = path.join(folder, `${name}.index`);
+      if (revision !== undefined) {
+        const index = path.join(folder, `${name}.index`);
 
-      exportTree(context, {index, revision, tree});
+        exportTree(context, {index, revision, tree});
+      }
     }
 
     if (name === 'edited' && !applyCheckEdits(context, tree, check.edits)) {
@@ -274,7 +248,7 @@ const runOnTrees = async (
     }
 
     // eslint-disable-next-line no-await-in-loop -- the trees share one path, so each run ends before the next tree is written
-    results[name] = await runScript(context, {script, tree});
+    results[name] = await runner.run(context, {script, tree});
 
     if (results[name] !== PROVING_RESULTS[name]) break;
   }
@@ -306,7 +280,7 @@ const keepProof = (
           failureScenario: finding.failureScenario,
           file: finding.file,
           id: finding.id,
-          ...(finding.line === undefined ? {} : {line: finding.line}),
+          line: finding.line,
           severity: finding.severity,
           summary: finding.summary,
         },
@@ -328,7 +302,7 @@ const keepProof = (
 export const provePreexisting = async (
   context: FlowContext,
   finding: Finding,
-  runScript: RunCheckScript
+  runner: CheckRunner
 ): Promise<PreexistingProof | undefined> => {
   const {base, effects, machineryRoot} = context;
 
@@ -338,6 +312,17 @@ export const provePreexisting = async (
       path.join(machineryRoot, '.gaia/audit/prompts', `${PROMPT}.md`)
     ) === undefined
   ) {
+    return undefined;
+  }
+
+  // Asked first, so a machine that cannot run the script never pays for one.
+  if (!(await runner.isWorking(context))) {
+    logEvent(context, {
+      finding: finding.id,
+      kind: PROMPT,
+      results: 'no working sandbox',
+    });
+
     return undefined;
   }
 
@@ -357,7 +342,7 @@ export const provePreexisting = async (
   let results: CheckResults;
 
   try {
-    results = await runOnTrees(context, {check, head}, runScript);
+    results = await runOnTrees(context, {check, head}, runner);
   } catch (error: unknown) {
     logEvent(context, {
       detail: String(error).slice(0, 1000),

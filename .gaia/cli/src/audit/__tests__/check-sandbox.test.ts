@@ -12,29 +12,33 @@ import type {Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {homedir, tmpdir} from 'node:os';
 import path from 'node:path';
-import {runCheckInSandbox, sandboxCommand} from '../check-sandbox.js';
+import type {CheckAnswer} from '../check-sandbox.js';
+import {
+  readCheckAnswer,
+  sandboxCommand,
+  sandboxRunner,
+} from '../check-sandbox.js';
 import {realEffects} from '../effects.js';
-import type {CheckAnswer} from '../preexisting-check.js';
 import type {FlowContext} from '../state.js';
 import {fail, fakeEffects} from './fake-effects.js';
 
 let folder: string;
 let server: Server;
 
+const contextWith = (effects: FlowContext['effects']): FlowContext =>
+  ({
+    effects,
+    root: folder,
+    temporaryRoot: path.join(folder, 'temporary'),
+  }) as FlowContext;
+
 const answerOf = async (script: string): Promise<CheckAnswer> => {
   writeFileSync(path.join(folder, 'check.sh'), script);
 
-  return runCheckInSandbox(
-    {
-      effects: realEffects,
-      root: folder,
-      temporaryRoot: path.join(folder, 'temporary'),
-    } as FlowContext,
-    {
-      script: path.join(folder, 'check.sh'),
-      tree: path.join(folder, 'tree'),
-    }
-  );
+  return sandboxRunner.run(contextWith(realEffects), {
+    script: path.join(folder, 'check.sh'),
+    tree: path.join(folder, 'tree'),
+  });
 };
 
 /** A script that answers `present` when `command` succeeds and `absent` when it does not. */
@@ -69,7 +73,19 @@ afterEach(async () => {
 
 // These run the machine's real sandbox: Seatbelt on macOS, and on Linux
 // bubblewrap, which must be installed.
-describe('runCheckInSandbox', () => {
+describe('sandboxRunner', () => {
+  test('the sandbox works on this machine', async () => {
+    await expect(
+      sandboxRunner.isWorking(contextWith(realEffects))
+    ).resolves.toBe(true);
+  });
+
+  test('a machine whose sandbox cannot start has none that works', async () => {
+    await expect(
+      sandboxRunner.isWorking(contextWith(fakeEffects({onRun: () => fail()})))
+    ).resolves.toBe(false);
+  });
+
   test('a script runs the tree code with node, git and bash, and writes to its own folder', async () => {
     await expect(
       answerOf(
@@ -100,18 +116,28 @@ describe('runCheckInSandbox', () => {
       answers[name] = await answerOf(succeeds(command));
     }
 
-    expect(answers).toEqual({
-      'a file beside the tree': 'absent',
-      'the environment': 'absent',
-      'the home folder': 'absent',
-      'the network': 'absent',
-      'the tree, to write': 'absent',
-    });
+    expect(answers).toEqual(
+      Object.fromEntries(Object.keys(attempts).map((name) => [name, 'absent']))
+    );
     expect(existsSync(path.join(folder, 'tree/new'))).toBe(false);
   }, 30_000);
 
   test('a failing script gives no clear answer', async () => {
     await expect(answerOf('echo present; exit 1\n')).resolves.toBe('unclear');
+  });
+});
+
+describe('readCheckAnswer', () => {
+  test.each<[string, number, string, CheckAnswer]>([
+    ['the word present', 0, 'present\n', 'present'],
+    ['the word absent', 0, 'absent\n', 'absent'],
+    ['a failed script', 1, 'present\n', 'unclear'],
+    ['a script past its deadline', 124, 'present\n', 'unclear'],
+    ['no output', 0, '', 'unclear'],
+    ['both words', 0, 'present\nabsent\n', 'unclear'],
+    ['other output beside the word', 0, 'checking\npresent\n', 'unclear'],
+  ])('%s', (_name, exitCode, stdout, answer) => {
+    expect(readCheckAnswer(exitCode, stdout)).toBe(answer);
   });
 });
 

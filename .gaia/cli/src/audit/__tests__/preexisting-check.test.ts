@@ -1,5 +1,4 @@
-import {afterEach, beforeEach, describe, expect, test} from 'vitest';
-import {execFileSync} from 'node:child_process';
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {
   existsSync,
   mkdirSync,
@@ -13,26 +12,26 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {execGaiaGit} from '../../util/git-env.js';
+import type {RunCheckScript} from '../check-sandbox.js';
+import {checkAnswers} from '../check-sandbox.js';
 import {realEffects} from '../effects.js';
 import type {CallResult} from '../model.js';
 import type {
-  CheckAnswer,
   CheckEdit,
   CheckResults,
-  RunCheckScript,
+  PreexistingProof,
 } from '../preexisting-check.js';
 import {
   applyCheckEdits,
-  checkAnswers,
   isProvenPreexisting,
   provePreexisting,
-  readCheckAnswer,
 } from '../preexisting-check.js';
 import {recordDirectory} from '../record.js';
 import type {FlowContext} from '../state.js';
-import {emptyAuditState} from '../state.js';
 import {callResult} from './challenge-fixtures.js';
-import {finding} from './fix-world.js';
+import {fakeEffects} from './fake-effects.js';
+import {finding, flowContext} from './fix-world.js';
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
 const PROMPT = '.gaia/audit/prompts/preexisting-check.md';
@@ -48,11 +47,10 @@ const CHECK = {
 let folder: string;
 
 const git = (...args: string[]): string =>
-  execFileSync(
-    'git',
+  execGaiaGit(
     ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args],
-    {cwd: path.join(folder, 'repo'), encoding: 'utf8'}
-  ).trim();
+    path.join(folder, 'repo')
+  );
 
 const commit = (files: Record<string, string>): string => {
   for (const [file, text] of Object.entries(files)) {
@@ -65,24 +63,20 @@ const commit = (files: Record<string, string>): string => {
   return git('rev-parse', 'HEAD');
 };
 
-const contextAt = (base: string, reply: Partial<CallResult>): FlowContext => ({
-  auditFolder: path.join(folder, 'audit'),
-  base,
-  briefFile: '',
-  call: async () => callResult(reply),
-  effects: realEffects,
-  hasRequirements: false,
-  isMaintainerRepo: false,
-  isUnattendedAutonomy: false,
-  machineryRoot: path.join(folder, 'machinery'),
-  mainRoot: path.join(folder, 'main'),
-  pr: 7,
-  preAuditHead: 'head',
-  root: path.join(folder, 'repo'),
-  runFolder: folder,
-  state: emptyAuditState(),
-  temporaryRoot: path.join(folder, 'temporary'),
-});
+const contextAt = (
+  base: string,
+  call: FlowContext['call'] = async () => callResult({structured: CHECK})
+): FlowContext =>
+  flowContext(fakeEffects(), call, {
+    auditFolder: path.join(folder, 'audit'),
+    base,
+    effects: realEffects,
+    machineryRoot: path.join(folder, 'machinery'),
+    mainRoot: path.join(folder, 'main'),
+    root: path.join(folder, 'repo'),
+    runFolder: folder,
+    temporaryRoot: path.join(folder, 'temporary'),
+  });
 
 /** Stands in for the sandboxed script: reads the behavior from the tree itself. */
 const readLimit: RunCheckScript = async (_context, {tree}) => {
@@ -92,6 +86,15 @@ const readLimit: RunCheckScript = async (_context, {tree}) => {
       'present'
     : 'absent';
 };
+
+const prove = async (
+  context: FlowContext,
+  run: RunCheckScript = readLimit
+): Promise<PreexistingProof | undefined> =>
+  provePreexisting(context, finding({isSecurity: true}), {
+    isWorking: async () => true,
+    run,
+  });
 
 const proofFiles = (): string[] => {
   const directory = recordDirectory(path.join(folder, 'main'));
@@ -142,20 +145,6 @@ describe('isProvenPreexisting', () => {
   );
 });
 
-describe('readCheckAnswer', () => {
-  test.each<[string, number, string, CheckAnswer]>([
-    ['the word present', 0, 'present\n', 'present'],
-    ['the word absent', 0, 'absent\n', 'absent'],
-    ['a failed script', 1, 'present\n', 'unclear'],
-    ['a script past its deadline', 124, 'present\n', 'unclear'],
-    ['no output', 0, '', 'unclear'],
-    ['both words', 0, 'present\nabsent\n', 'unclear'],
-    ['other output beside the word', 0, 'checking\npresent\n', 'unclear'],
-  ])('%s', (_name, exitCode, stdout, answer) => {
-    expect(readCheckAnswer(exitCode, stdout)).toBe(answer);
-  });
-});
-
 describe('applyCheckEdits', () => {
   const edit = (overrides: Partial<CheckEdit> = {}): CheckEdit => ({
     file: 'limit.cjs',
@@ -169,7 +158,7 @@ describe('applyCheckEdits', () => {
 
     const tree = path.join(folder, 'repo');
 
-    expect(applyCheckEdits(contextAt('', {}), tree, [edit()])).toBe(true);
+    expect(applyCheckEdits({effects: realEffects}, tree, [edit()])).toBe(true);
     expect(readFileSync(path.join(tree, 'limit.cjs'), 'utf8')).toBe(
       'exports.limit = () => 5;\n'
     );
@@ -197,23 +186,18 @@ describe('applyCheckEdits', () => {
 
     symlinkSync(path.join(folder, 'outside.cjs'), path.join(tree, 'link.cjs'));
 
-    expect(applyCheckEdits(contextAt('', {}), tree, edits)).toBe(false);
+    expect(applyCheckEdits({effects: realEffects}, tree, edits)).toBe(false);
     expect(readFileSync(path.join(tree, 'limit.cjs'), 'utf8')).toBe(WRONG);
     expect(readFileSync(path.join(folder, 'outside.cjs'), 'utf8')).toBe(WRONG);
   });
 });
 
 describe('provePreexisting', () => {
-  const security = finding({isSecurity: true});
-
   test('a behavior on both the merge base and the head is proven, and a later run keeps its proof', async () => {
     const base = commit({'limit.cjs': WRONG});
     const head = commit({'other.cjs': 'exports.other = 1;\n'});
-    const context = contextAt(base, {structured: CHECK});
 
-    await expect(
-      provePreexisting(context, security, readLimit)
-    ).resolves.toEqual({
+    await expect(prove(contextAt(base))).resolves.toEqual({
       ...CHECK,
       base,
       head,
@@ -225,7 +209,7 @@ describe('provePreexisting', () => {
       },
     });
 
-    await provePreexisting(context, security, readLimit);
+    await prove(contextAt(base));
 
     expect(proofFiles()).toHaveLength(2);
   });
@@ -235,13 +219,7 @@ describe('provePreexisting', () => {
 
     commit({'limit.cjs': WRONG});
 
-    await expect(
-      provePreexisting(
-        contextAt(base, {structured: CHECK}),
-        security,
-        readLimit
-      )
-    ).resolves.toBeUndefined();
+    await expect(prove(contextAt(base))).resolves.toBeUndefined();
     expect(proofFiles()).toEqual([]);
   });
 
@@ -249,11 +227,8 @@ describe('provePreexisting', () => {
     const base = commit({'limit.cjs': WRONG});
 
     await expect(
-      provePreexisting(
-        contextAt(base, {structured: CHECK}),
-        security,
-        async (_context, {tree}) =>
-          existsSync(path.join(tree, 'limit.cjs')) ? 'present' : 'absent'
+      prove(contextAt(base), async (_context, {tree}) =>
+        existsSync(path.join(tree, 'limit.cjs')) ? 'present' : 'absent'
       )
     ).resolves.toBeUndefined();
   });
@@ -264,13 +239,7 @@ describe('provePreexisting', () => {
       'limit.cjs': WRONG,
     });
 
-    await expect(
-      provePreexisting(
-        contextAt(base, {structured: CHECK}),
-        security,
-        readLimit
-      )
-    ).resolves.toBeDefined();
+    await expect(prove(contextAt(base))).resolves.toBeDefined();
   });
 
   test.each<[string, Partial<CallResult>]>([
@@ -286,7 +255,7 @@ describe('provePreexisting', () => {
     const base = commit({'limit.cjs': WRONG});
 
     await expect(
-      provePreexisting(contextAt(base, reply), security, readLimit)
+      prove(contextAt(base, async () => callResult(reply)))
     ).resolves.toBeUndefined();
   });
 
@@ -295,12 +264,19 @@ describe('provePreexisting', () => {
 
     rmSync(path.join(folder, 'machinery'), {recursive: true});
 
+    await expect(prove(contextAt(base))).resolves.toBeUndefined();
+  });
+
+  test('a machine with no working sandbox asks the model for nothing', async () => {
+    const base = commit({'limit.cjs': WRONG});
+    const call = vi.fn<FlowContext['call']>();
+
     await expect(
-      provePreexisting(
-        contextAt(base, {structured: CHECK}),
-        security,
-        readLimit
-      )
+      provePreexisting(contextAt(base, call), finding({isSecurity: true}), {
+        isWorking: async () => false,
+        run: readLimit,
+      })
     ).resolves.toBeUndefined();
+    expect(call).not.toHaveBeenCalled();
   });
 });

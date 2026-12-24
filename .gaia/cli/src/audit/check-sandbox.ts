@@ -8,10 +8,31 @@
 import {realpathSync} from 'node:fs';
 import path from 'node:path';
 import {runBoundedAsync} from './bounded-run.js';
-import type {CheckAnswer, RunCheckScript} from './preexisting-check.js';
-import {CHECK_TIMEOUT_SECONDS, readCheckAnswer} from './preexisting-check.js';
 import type {FlowContext} from './state.js';
 import {makeTempDirectory, succeeded} from './step-helpers.js';
+
+/** What the check script said about one tree; `unclear` is every run that gave no clear answer. */
+export const checkAnswers = ['absent', 'present', 'unclear'] as const;
+
+export type CheckAnswer = (typeof checkAnswers)[number];
+
+/** What runs the check script on this machine. */
+export type CheckRunner = {
+  isWorking: (context: FlowContext) => Promise<boolean>;
+  run: RunCheckScript;
+};
+
+/**
+ * Runs `script` on the tree at `tree` and reads its answer. It leaves the tree
+ * as it was: the caller may use it again.
+ */
+export type RunCheckScript = (
+  context: FlowContext,
+  paths: {script: string; tree: string}
+) => Promise<CheckAnswer>;
+
+/** How long the script may run on one tree. */
+export const CHECK_TIMEOUT_SECONDS = 60;
 
 /** What one sandboxed run may touch, as real paths: neither sandbox follows a symlink in its rules. */
 export type SandboxPaths = {
@@ -82,18 +103,21 @@ const seatbeltProfile = ({
   script,
   tools,
   tree,
-}: SandboxPaths): string =>
-  [
+}: SandboxPaths): string => {
+  const readable = subpaths([...MACOS_READABLE, bin, scratch, tree]);
+
+  return [
     '(version 1)',
     '(deny default)',
     '(allow process-fork)',
-    `(allow process-exec ${subpaths([...MACOS_READABLE, bin, scratch, tree])} ${literals(tools)})`,
+    `(allow process-exec ${readable} ${literals(tools)})`,
     '(allow signal (target same-sandbox))',
     '(allow sysctl-read)',
     '(allow file-read-metadata)',
-    `(allow file-read* (literal "/") (subpath "/dev") ${subpaths([...MACOS_READABLE, bin, scratch, tree])} ${literals([script, ...tools])})`,
+    `(allow file-read* (literal "/") (subpath "/dev") ${readable} ${literals([script, ...tools])})`,
     `(allow file-write* ${subpaths([scratch])} (literal "/dev/null"))`,
   ].join('\n');
+};
 
 /** The bubblewrap arguments of one run. Its own process namespace ends every process left behind. */
 const bubblewrapArguments = ({
@@ -156,6 +180,21 @@ export const sandboxCommand = (
     );
 };
 
+/**
+ * The answer in one run of the script: `present` or `absent` only when it
+ * exited 0 and printed that word and nothing else.
+ */
+export const readCheckAnswer = (
+  exitCode: number,
+  stdout: string
+): CheckAnswer => {
+  if (exitCode !== 0) return 'unclear';
+
+  const printed = stdout.replace(/\n$/, '');
+
+  return printed === 'present' || printed === 'absent' ? printed : 'unclear';
+};
+
 const isUnder = (file: string, folders: readonly string[]): boolean =>
   folders.some((folder) => file.startsWith(`${folder}/`));
 
@@ -169,7 +208,7 @@ const SANDBOX_WRAPPER = [
 ].join('\n');
 
 /** Runs the check script on one tree inside the sandbox; anything but a clean, single-word answer is `unclear`. */
-export const runCheckInSandbox: RunCheckScript = async (
+const runCheckInSandbox: RunCheckScript = async (
   context,
   {script, tree}
 ): Promise<CheckAnswer> => {
@@ -236,4 +275,28 @@ export const runCheckInSandbox: RunCheckScript = async (
   ]);
 
   return readCheckAnswer(result.exitCode, effects.readFile(stdoutFile) ?? '');
+};
+
+/**
+ * Whether the sandbox starts here, asked with a script that needs nothing else.
+ * An installed bubblewrap is not enough: a kernel setting can still refuse it.
+ */
+const isSandboxWorking: CheckRunner['isWorking'] = async (context) => {
+  try {
+    const folder = makeTempDirectory(context, 'the sandbox probe');
+    const script = path.join(folder, 'check.sh');
+    const tree = path.join(folder, 'tree');
+
+    context.effects.mkdir(tree);
+    context.effects.writeFile(script, 'echo present\n');
+
+    return (await runCheckInSandbox(context, {script, tree})) === 'present';
+  } catch {
+    return false;
+  }
+};
+
+export const sandboxRunner: CheckRunner = {
+  isWorking: isSandboxWorking,
+  run: runCheckInSandbox,
 };
