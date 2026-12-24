@@ -174,10 +174,9 @@ _gh_create_opens_no_pull_request() {
 }
 
 # 0 when the words send stdout to a file. A word holding whitespace was quoted,
-# so a body opening with a `> ` quote is no redirection. Known limits, both
-# beside another gh command that can print a pull request URL: a later command
-# that prints that file still loses the edge, and a create in a substitution is
-# never read.
+# so a body opening with a `> ` quote is no redirection. Known limit: beside
+# another gh command that can print a pull request URL, a later command that
+# prints that file still loses the edge.
 _gh_redirects_stdout() {
   # In a variable, because GNU regex reads an escaped `>` as a word end.
   local redirection_word='^1?>[^[:space:]]*$'
@@ -213,7 +212,7 @@ _gh_statement_output_leaves() {
 _gh_note_chaining() {
   # The walk's offsets count bytes.
   local LC_ALL=C word
-  # An empty piece is the second half of `&&` or `||`.
+  # A comment line, or the end of the text, reads as a piece with no words.
   [ "${#GAIA_FIRST_COMMAND_WORDS[@]}" -gt 0 ] || return 0
   word="${GAIA_FIRST_COMMAND_WORDS[0]}"
   word="${word#"${word%%[!(]*}"}"
@@ -314,10 +313,11 @@ fi
 # them still counts, which can lose the breadcrumb or the edge, never write a
 # wrong one.
 # Accepted limits: when the output holds exactly one pull request link, and it is
-# another's, two commands record that pull request here. One is a commit message
-# naming `gh pr create` beside a gh call that prints no pull request link, such as
-# `gh auth status`. The other is a `--dry-run` in a substitution whose heading
-# line is filtered off and whose body holds the link.
+# another's, these record that pull request here: a commit message naming
+# `gh pr create` beside a gh call that prints no pull request link, such as
+# `gh auth status`; a `--dry-run` in a substitution whose heading line is
+# filtered off and whose body holds the link; and a create that failed beside a
+# program _gh_statement_reprints_link does not know, which printed the link.
 _gh_command_word='(^|[^[:alnum:]_-])gh[[:space:]]+(-|(pr|issue|api|search|status|project|release|repo|run)([[:space:]]|$))'
 _gh_alone=1
 if [[ $command_view =~ $_gh_command_word ]] &&
@@ -328,6 +328,8 @@ _gh_url_unsure=0
 _gh_bare_urls="$(grep -E "^[[:space:]]*${GAIA_GH_PULL_REQUEST_URL_PATTERN}[[:space:]]*\$" <<<"$stdout_text" | tr -d '[:blank:]\r')" || true
 _gh_url="$(sort -u <<<"$_gh_bare_urls")"
 # A create read at top level prints its URL alone on its line or not at all.
+# Known limit: a pipe that rewrites that line (`| sed 's/^/Created: /'`) loses
+# the edge.
 if [ -z "$_gh_url" ] && [ "$_gh_alone" = 1 ] && [ "$_gh_create_seen" = 0 ]; then
   _gh_url="$(grep -Eo "$GAIA_GH_PULL_REQUEST_URL_PATTERN" <<<"$stdout_text" | sort -u)" || true
 fi
