@@ -283,9 +283,13 @@ t' || failed=1
   expect_rm_verdict "a one-line block comment" allow "cat > a.js <<'E'"$'\n''/* run rm -rf dist */'$'\n'E || failed=1
   expect_rm_verdict "a block comment opened on an earlier line" allow \
     "cat > a.js <<'E'"$'\n''/**'$'\n'' * rm -rf dist */'$'\n'E || failed=1
-  expect_rm_verdict "a block comment after code" allow "cat > a.js <<'E'"$'\n''run(); /* rm -rf dist */'$'\n'E || failed=1
+  for target in 'run();' 'x := 1' 'run(a,' 'type A = [' '<p>{'; do
+    expect_rm_verdict "a block comment after $target" allow \
+      "cat > a.js <<'E'"$'\n'"$target /* rm -rf dist */"$'\n'E || failed=1
+  done
   expect_rm_verdict "a glob over folders beside a path that ends in /*" deny 'ls a/*; rm -rf */' || failed=1
   expect_rm_verdict "a glob over folders after a glob over the root" deny 'ls /*; rm -rf */' || failed=1
+  expect_rm_verdict "a glob over folders after a quoted /*" deny "git sparse-checkout set '/*'; rm -rf */" || failed=1
   expect_rm_verdict "a glob over folders before a glob over the root" deny 'rm -rf */; ls /*' || failed=1
   [ "$failed" -eq 0 ]
 }

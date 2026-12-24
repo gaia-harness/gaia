@@ -219,7 +219,8 @@ main() {
   #
   # All three ingredients are required, and gating on `rm` is equivalence-preserving
   # rather than a heuristic: the walk only ever rewrites `;`, `&`, and `|` to spaces
-  # and repeats text with a substitution emptied, its delimiters kept,
+  # and repeats text with a substitution emptied, its delimiters kept and a `$`
+  # put between two backticks,
   # so it can neither synthesize the letters of `rm` nor remove them, and it neither
   # writes nor deletes a quote or backslash byte. The probe below therefore returns
   # the same verdict on the walked command as on the unwalked one, which makes

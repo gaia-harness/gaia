@@ -33,10 +33,10 @@
 # and the set quietly loses the backslash: the pattern stays well-formed and only
 # `r\m` degrades to today's verdict.
 #
-# Every `rm`-matching site in block-rm-rf.sh shares this rule, except the check for
-# a missing jq, which knows only the literal: the two greps, which take it as an
-# ERE, and the missing-library check and the walk gate, which need the glob
-# spelling of it.
+# Every `rm`-matching site in block-rm-rf.sh shares this rule: the two greps, which
+# take it as an ERE, and the missing-library check and the walk gate, which need
+# the glob spelling of it. The check for a missing jq is the exception: it knows
+# only the literal `rm`.
 # Anything that widens one has to widen the others in step, so the greps take it
 # from one definition and the gate's comment states the tie explicitly.
 rm_word="[Rr][\\\"']*[Mm][\\\"']*"
@@ -88,7 +88,7 @@ deny() {
 # lib/rm-scratch-paths.sh loaded.
 # shellcheck disable=SC2154  # those locals belong to the caller
 _rm_judge_segment() {
-  local block_comment_opening=$'(^|[\n;(){}\'"])[[:space:]]*/[*]'
+  local block_comment_opening='(^|[][[:space:](){},;=:])/[*]'
   local rm_segment="$1" tokens token i word_count first_segment flags_given rm_label repository_root_physical
 
   # Tokenize and inspect non-flag args.
@@ -355,12 +355,11 @@ _rm_judge_segment() {
         deny "BLOCKED: ${rm_label} of cwd ('.') is forbidden. It asks to wipe the whole working directory, .git and .claude included."
         ;;
       # Normalization keeps a trailing slash, so an arm that is not a prefix match
-      # lists that spelling too. In the text of a file a `*/` also closes a block
-      # comment, whose `/*` stands where a shell operand cannot: first on its
-      # line, or after a bracket, a quote or a `;`. Not caught: a `*/` target
-      # anywhere in a call that also holds such an opening.
+      # lists that spelling too. In a file written through a heredoc, a `*/` also
+      # closes a block comment. Not caught: a `*/` target in a call that holds both
+      # a heredoc and a `/*`.
       '*'|'./*'|'*/')
-        [[ "$token" == '*/' && "$command" =~ $block_comment_opening ]] && continue
+        [[ "$token" == '*/' && "$command" == *'<<'* && "$command" =~ $block_comment_opening ]] && continue
         deny "BLOCKED: ${rm_label} of unscoped glob ('*') is forbidden. It matches every folder in the working directory that is not hidden, and every file too unless a slash follows it."
         ;;
       .git|./.git|.git/*|./.git/*)

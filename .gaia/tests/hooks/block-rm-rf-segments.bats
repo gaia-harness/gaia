@@ -73,6 +73,8 @@ setup() {
   # Parentheses and backticks in the text of a file join no lines.
   expect_rm_verdict "a call that spans lines" allow \
     "cat > a.js <<'E'"$'\n'"run('rm -rf dist', list("$'\n'"  a), '.')"$'\n'E || failed=1
+  expect_rm_verdict "a nested call that spans lines" allow \
+    "cat > a.js <<'E'"$'\n'"run('rm -rf dist', list(\$("$'\n'"  a)), '.')"$'\n'E || failed=1
   expect_rm_verdict "backticks on two lines of prose" allow \
     "cat > a.md <<'E'"$'\n'"Use rm -rf dist\` here"$'\n'"and \` there . ok"$'\n'E || failed=1
   expect_rm_verdict "a separator inside a parameter expansion" deny 'rm -rf ${a#;} .' || failed=1
@@ -91,6 +93,8 @@ setup() {
       expect_rm_verdict "$command, then the next command" allow "$command; ls ." || failed=1
     done
   done
+  expect_rm_verdict "a find with no path" allow 'find -exec rm -rf {} \; -o -path .git' || failed=1
+  expect_rm_verdict "a find named by a variable" allow '"$FIND" . -exec rm -rf {} \; -o -path .git' || failed=1
   expect_rm_verdict "an action word in a quoted operand" deny 'rm -rf "x -exec y" a \; .' || failed=1
   expect_rm_verdict "a substitution inside a find action" allow 'find . -exec rm -rf "$(a | b)" \; -o -path .git' || failed=1
   expect_rm_verdict "the flag after an escaped separator" deny "rm don\\'t\\; -rf ~" || failed=1
@@ -120,6 +124,7 @@ setup() {
     expect_rm_verdict "$command after a substitution" allow "$command \"\$(a | b)\" rm -rf dist \\; ls ." || failed=1
     expect_rm_verdict "an rm in a substitution of $command" deny "$command \"\$(rm -rf a \\; .)\"" || failed=1
     expect_rm_verdict "a separator still escaped after $command" deny "$command rm -rf a\\\\\\; ." || failed=1
+    expect_rm_verdict "a separator after an escaped backslash in $command" allow "$command rm -rf a\\\\\\\\\\; ls ." || failed=1
     expect_rm_verdict "an rm after $command" deny "$command ls; rm -rf a \\; ." || failed=1
   done
   [ "$failed" -eq 0 ]
