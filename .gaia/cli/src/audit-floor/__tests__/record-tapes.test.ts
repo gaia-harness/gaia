@@ -27,6 +27,10 @@ const REAL_PATH_CLASSES = path.resolve(
   import.meta.dirname,
   '../../../../audit/path-classes.json'
 );
+const REAL_BUNDLE_CHECK = path.resolve(
+  import.meta.dirname,
+  '../../../../scripts/verify-cli-bundle-fresh.sh'
+);
 const BUILD_TAPES = path.resolve(import.meta.dirname, '../build-tapes.ts');
 const REPLAY_CLI = path.resolve(import.meta.dirname, '../replay-cli.ts');
 // The maintainer's own git settings (signing, attributes, hooks) must not
@@ -74,6 +78,12 @@ const commit = (message: string): string => {
   git('commit', '-q', '-m', message);
 
   return git('rev-parse', 'HEAD');
+};
+
+const writeBundles = (source: string, bundle = source): void => {
+  write('.gaia/cli/source.txt', source);
+  write('.gaia/cli/gaia', bundle);
+  write('.gaia/cli/gaia-maintainer', bundle);
 };
 
 type RunFields = Record<string, unknown>;
@@ -227,8 +237,22 @@ beforeAll(() => {
   );
   write(
     '.gaia/scripts/autonomy-lib.sh',
-    'autonomy_protected_globs() { :; }\nautonomy_protected_match() { return 1; }\n'
+    'autonomy_protected_globs() { :; }\nautonomy_protected_match() { [ "$1" = .gaia/cli/gaia ]; }\n'
   );
+  write(
+    '.gaia/scripts/verify-cli-bundle-fresh.sh',
+    readFileSync(REAL_BUNDLE_CHECK, 'utf8')
+  );
+  // Builds in place, as heads from before the build had its own folder do.
+  write(
+    '.gaia/cli/package.json',
+    JSON.stringify({
+      scripts: {
+        bundle: 'cp source.txt gaia && cp source.txt gaia-maintainer',
+      },
+    })
+  );
+  writeBundles('one');
   write('.gaia/autonomy-protected-paths.json', '{}\n');
   write('.gitattributes', 'src/generated.* linguist-generated\n');
   write('src/a.ts', `${functionText('one', '1')}\n${functionText('two', '2')}`);
@@ -254,6 +278,10 @@ beforeAll(() => {
     `${functionText('one', '100')}\n${functionText('two', '20')}`
   );
   heads.push(commit('a fix before the second review'));
+  writeBundles('two');
+  heads.push(commit('a rebuilt bundle'));
+  writeBundles('three', 'stale');
+  heads.push(commit('a stale bundle'));
 });
 
 afterAll(() => {
@@ -521,6 +549,34 @@ describe('recording the replay tapes', {timeout: recordings(1)}, () => {
       ).not.toThrow();
     }
   );
+
+  test('a head whose bundle command cannot build outside the checkout is still taped by whether its bundle is fresh', () => {
+    const toolFolder = mkdtempSync(path.join(scratch, 'fake-pnpm-'));
+
+    // Installs nothing, and runs the checkout's own bundle command.
+    writeFileSync(
+      path.join(toolFolder, 'pnpm'),
+      `#!/bin/bash
+[ "\${!#}" = bundle ] || exit 0
+cd .gaia/cli && sh -c "$(node -p 'require("./package.json").scripts.bundle')"
+`,
+      {mode: 0o755}
+    );
+
+    const tapes = build([runRow(5, {n: 1}), runRow(6), runRow(7)], {
+      toolFolder,
+    });
+
+    expect(
+      tapes.map((tape) => [
+        tape.run,
+        replayRun(tape, 'driver', repository).plan.tier,
+      ])
+    ).toEqual([
+      ['run-6', 'delta'],
+      ['run-7', 'full'],
+    ]);
+  });
 
   test('a git too old for the attribute-source options is named as the cause', () => {
     const toolFolder = mkdtempSync(path.join(scratch, 'old-git-'));

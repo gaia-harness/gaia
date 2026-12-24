@@ -170,13 +170,13 @@ test(
 test.each<[string, string, string, string]>([
   ['passes on bundles rebuilt from their source', BUNDLE_COMMAND, 'built', ''],
   [
-    'fails on a stale bundle',
+    'fails on a stale bundle and leaves it as it was',
     BUNDLE_COMMAND,
     'changed',
     '.gaia/cli/gaia is stale against src',
   ],
   [
-    'fails when the build stops part way',
+    'fails when the build stops part way and leaves the checkout as it was',
     'cp source "$GAIA_BUNDLE_DIRECTORY/gaia" && false',
     'changed',
     'ELIFECYCLE',
@@ -188,7 +188,7 @@ test.each<[string, string, string, string]>([
     'wrote no gaia to GAIA_BUNDLE_DIRECTORY',
   ],
 ])(
-  'the bundle check %s, building under TMPDIR and leaving the checkout alone',
+  'the bundle check, building under TMPDIR, %s',
   {timeout: 60_000},
   (_kind, bundle, source, failure) => {
     const {cli, run, writeManifest} = bundleWorkspace();

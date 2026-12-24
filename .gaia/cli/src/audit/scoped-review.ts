@@ -18,7 +18,7 @@ import {
   writeWholeRangeScope,
 } from './review-scope.js';
 import type {PriorFinding, ReviewScope} from './review-scope.js';
-import {clearOfSecurity, holdsSecurity} from './run-security.js';
+import {clearOfSecurity, findingFile, holdsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, PR_BODY_FILE} from './state.js';
 import {git} from './step-helpers.js';
@@ -115,6 +115,20 @@ const fixRecheckFindings = (context: FlowContext): PriorFinding[] => {
   ];
 };
 
+/**
+ * Every finding the run holds that is clear of its security set, settled ones
+ * included, for a review that reads their code again.
+ */
+const heldFindings = (
+  context: FlowContext,
+  isWanted: (finding: Finding) => boolean = () => true
+): PriorFinding[] =>
+  heldRunFindings(
+    clearOfSecurity(context.state.findings).filter(
+      (finding) => !isParked(context, finding) && isWanted(finding)
+    )
+  );
+
 type FixSpan = {after: string; before: string};
 
 /**
@@ -186,23 +200,44 @@ const planFixReview = (context: FlowContext, fix: FixSpan): FixReviewPlan => {
 
 /**
  * The range and scope of a review that reads only `fix`: its commits, scoped
- * with the findings still to re-check. While the run holds a security finding
- * that is not refuted, or the merge base has no delta review prompt, they are
- * not scoped and are handed no findings. A scope that cannot be written keeps
- * those findings, and a narrow run also widens to the whole branch.
+ * with the findings still to re-check and every other one held in `fullFiles`.
+ * While the run holds a security finding that is not refuted, they are not
+ * scoped, and only the findings held in `fullFiles` are handed on. With no delta
+ * review prompt at the merge base they are not scoped and none are. A scope that
+ * cannot be written keeps its findings, and a narrow run also widens to the
+ * whole branch.
  */
 const narrowFixRange = (
   context: FlowContext,
   step: string,
-  {fix, paths}: {fix: FixSpan; paths: readonly string[]}
+  {
+    fix,
+    fullFiles,
+    paths,
+  }: {fix: FixSpan; fullFiles: readonly string[]; paths: readonly string[]}
 ): ScopedRange => {
   const range = `${fix.before}...${fix.after}`;
 
-  if (!hasDeltaPrompt(context) || holdsSecurity(context.state.findings)) {
-    return {range};
+  if (!hasDeltaPrompt(context)) return {range};
+
+  const heldInFullFiles = heldFindings(context, (finding) =>
+    fullFiles.includes(findingFile(finding))
+  );
+
+  if (holdsSecurity(context.state.findings)) {
+    return withPriorFindings(
+      context,
+      {range},
+      {label: step, priorFindings: heldInFullFiles}
+    );
   }
 
-  const priorFindings = fixRecheckFindings(context);
+  const recheck = fixRecheckFindings(context);
+  const recheckIds = new Set(recheck.map(({id}) => id));
+  const priorFindings = [
+    ...recheck,
+    ...heldInFullFiles.filter(({id}) => !recheckIds.has(id)),
+  ];
   const scope = writeReviewScope(context, {
     from: fix.before,
     label: step,
@@ -258,23 +293,14 @@ export const fixReviewRange = (
       step,
     });
 
-    const held =
-      hasDeltaPrompt(context) ?
-        heldRunFindings(
-          clearOfSecurity(context.state.findings).filter(
-            (finding) => !isParked(context, finding)
-          )
-        )
-      : [];
-
     return withPriorFindings(context, wholeBranch(context), {
       label: step,
-      priorFindings: held,
+      priorFindings: hasDeltaPrompt(context) ? heldFindings(context) : [],
     });
   }
 
   const {fullFiles, paths} = planned;
-  const narrowed = narrowFixRange(context, step, {fix, paths});
+  const narrowed = narrowFixRange(context, step, {fix, fullFiles, paths});
 
   if (fullFiles.length === 0) return narrowed;
 

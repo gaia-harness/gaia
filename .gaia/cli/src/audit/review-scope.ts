@@ -365,8 +365,8 @@ export const recheckFindings = (
 
 /**
  * Every non-security finding the run holds, settled ones included, with its id:
- * a fix review that re-reads the whole branch would otherwise raise each again
- * as new. `absorbReReport` (re-report.ts) decides what a re-report by id
+ * a fix review that re-reads the code they are in would otherwise raise each
+ * again as new. `absorbReReport` (re-report.ts) decides what a re-report by id
  * reopens.
  */
 export const heldRunFindings = (findings: readonly Finding[]): PriorFinding[] =>

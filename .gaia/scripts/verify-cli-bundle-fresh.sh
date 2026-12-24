@@ -17,14 +17,14 @@
 #     what it misses merges.
 #   * .github/workflows/release.yml   -- the tag-push gate, the last check
 #     before a tarball publishes.
-#   * the audit's tier plan -- runs the merge base's copy to decide whether a
-#     rerun may skip the full audit for a changed bundle.
+#   * the audit driver -- runs the merge base's copy to decide whether a rerun,
+#     or the review of a fix, may skip the whole branch for a changed bundle.
 #   * .gaia/tests/distribution/lib/build-local-bundle.sh -- refuses to package a
 #     stale bundle.
 #
 # This script is maintainer-only and release-excluded: it rebuilds from
-# .gaia/cli/src, which an adopter clone does not have. The tier plan does ship,
-# and where the script is absent a changed bundle gets the full audit.
+# .gaia/cli/src, which an adopter clone does not have. The driver does ship,
+# and where the script is absent a changed bundle means the whole branch is read.
 #
 # Run from the repository root. The rebuild goes to this script's own temporary
 # folder, never over the committed bundles, so a check that fails or is killed

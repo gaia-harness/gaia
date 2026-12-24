@@ -1,147 +1,26 @@
-import {expect, test, vi} from 'vitest';
-import {chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync} from 'node:fs';
+import {expect, test} from 'vitest';
+import {chmodSync, readFileSync, rmSync, symlinkSync} from 'node:fs';
 import path from 'node:path';
-import {registerTemporaryDirectories} from '../../fitness/check-support.js';
-import {execGaiaGit} from '../../util/git-env.js';
-import {realEffects} from '../effects.js';
 import {CLI_BUNDLE_CHECK} from '../machinery.js';
-import {scopePrompt} from '../scope-prompt.js';
-import {fixReviewRange} from '../scoped-review.js';
-import type {FlowContext} from '../state.js';
-import {emptyAuditState} from '../state.js';
-import {finding} from './fix-world.js';
+import {runReview} from '../review.js';
+import {
+  auditWorld,
+  BUNDLE,
+  DELTA_PROMPT,
+  editSource,
+  ENFORCED,
+  ENFORCEMENT_LIST,
+  priorSummaries,
+  promptOf,
+  PROTECTED_CODE,
+  PROTECTED_LIST,
+  PROTECTED_PROSE,
+  rebuild,
+  review,
+} from './fix-review-world.js';
+import type {AuditWorld} from './fix-review-world.js';
+import {finding, scriptedCalls} from './fix-world.js';
 import {write} from './gate-manifest-repo.js';
-
-// A real repository and real machinery scripts, so what git lists and what the
-// check's exit code means are git's and bash's own answers.
-const temporaryDirectory = registerTemporaryDirectories('gaia-fix-review-');
-
-const BUNDLE = '.gaia/cli/gaia';
-const ENFORCED = '.gaia/scripts/gate.sh';
-const PROTECTED_CODE = '.gaia/scripts/guard.sh';
-const PROTECTED_PROSE = '.claude/rules/naming.md';
-const ENFORCEMENT_LIST = '.gaia/scripts/audit-fix-verify-state-lib.sh';
-const PROTECTED_LIST = '.gaia/autonomy-protected-paths.json';
-const DELTA_PROMPT = '.gaia/audit/prompts/review-delta.md';
-// Longer than git's context, so an untouched line is in no scoped hunk.
-const FILLER = Array.from({length: 30}, (_, index) => `// ${index}\n`).join('');
-
-const auditWorld = ({check = 'exit 0'}: {check?: string} = {}) => {
-  vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
-  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
-
-  const scratch = temporaryDirectory();
-  const root = path.join(scratch, 'tree');
-  const machineryRoot = path.join(scratch, 'machinery');
-  const auditFolder = path.join(scratch, 'audit');
-
-  const git = (...args: string[]): string =>
-    execGaiaGit(
-      ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args],
-      root
-    );
-
-  const commit = (): string => {
-    git('add', '-A');
-    git('commit', '-qm', 'change');
-
-    return git('rev-parse', 'HEAD');
-  };
-
-  mkdirSync(auditFolder);
-  write(machineryRoot, CLI_BUNDLE_CHECK, `${check}\n`);
-  write(
-    machineryRoot,
-    '.gaia/scripts/autonomy-lib.sh',
-    [
-      `autonomy_protected_globs() { cat "$1/${PROTECTED_LIST}"; }`,
-      'autonomy_protected_match() { grep -qxF -- "$1" <<< "$2"; }',
-      '',
-    ].join('\n')
-  );
-  write(
-    machineryRoot,
-    DELTA_PROMPT,
-    readFileSync(
-      path.resolve(import.meta.dirname, '../../../../..', DELTA_PROMPT),
-      'utf8'
-    )
-  );
-
-  for (const tree of [machineryRoot, root]) {
-    write(tree, ENFORCEMENT_LIST, `ENFORCEMENT_PATHS=(\n'${ENFORCED}'\n)\n`);
-    write(
-      tree,
-      PROTECTED_LIST,
-      `${[BUNDLE, PROTECTED_CODE, PROTECTED_PROSE].join('\n')}\n`
-    );
-  }
-
-  git('init', '-q');
-  write(root, '.gitattributes', `${BUNDLE} linguist-generated -diff\n`);
-  write(root, BUNDLE, 'built 1\n');
-  write(root, '.gaia/cli/src/a.ts', `// top of a\n${FILLER}const a = 1;\n`);
-  write(root, '.gaia/cli/src/b.ts', `// top of b\n${FILLER}const b = 1;\n`);
-  write(root, '.gaia/cli/src/dropped.ts', 'const dropped = 1;\n');
-
-  const base = commit();
-  const context = {
-    auditFolder,
-    base,
-    effects: realEffects,
-    machineryRoot,
-    preAuditHead: base,
-    root,
-    state: emptyAuditState(),
-  } as unknown as FlowContext;
-
-  /** Commits `edit` as the run's next fix, as the fix step records it. */
-  const fix = (edit: () => void) => {
-    const before = git('rev-parse', 'HEAD');
-
-    edit();
-
-    const after = commit();
-
-    context.state.fixes.push({
-      after,
-      before,
-      isCommitted: true,
-      label: 'fix',
-      outcome: 'committed',
-      round: context.state.fixes.length + 1,
-    });
-
-    return {after, before};
-  };
-
-  return {context, fix, machineryRoot, root};
-};
-
-type AuditWorld = ReturnType<typeof auditWorld>;
-
-const editSource = ({root}: AuditWorld, file = 'a'): void => {
-  write(
-    root,
-    `.gaia/cli/src/${file}.ts`,
-    `// top of ${file}\n${FILLER}const ${file} = 2;\n`
-  );
-};
-
-const rebuild = ({root}: AuditWorld): void => {
-  write(root, BUNDLE, 'built 2\n');
-};
-
-const review = (
-  world: AuditWorld,
-  fix: {after: string; before: string}
-): ReturnType<typeof fixReviewRange> =>
-  fixReviewRange(world.context, 'fix-review-1', fix);
-
-const promptOf = (
-  {context}: AuditWorld,
-  {scope}: ReturnType<typeof fixReviewRange>
-): string => (scope === undefined ? '' : scopePrompt(context, scope));
 
 test('a fix that rebuilt the bundle is reviewed as the fix, plus every file any fix of the run edited in full', () => {
   const world = auditWorld();
@@ -178,6 +57,105 @@ test('a fix that rebuilt the bundle is reviewed as the fix, plus every file any 
   expect(prompt).toMatch(
     /- "\.gaia\/cli\/src\/a\.ts"\n- "\.gaia\/cli\/src\/b\.ts"$/
   );
+});
+
+test('a review that reads edited files in full is handed the findings already settled in them, and no others', () => {
+  const world = auditWorld();
+
+  world.context.state.findings.push(
+    finding({
+      file: '.gaia/cli/src/a.ts',
+      id: 'review#1',
+      outcome: 'refuted',
+      summary: 'settled in an edited file',
+    }),
+    finding({
+      file: '.gaia/cli/src/a.ts',
+      id: 'review#2',
+      outcome: 'fixed',
+      summary: 'fixed in an edited file',
+    }),
+    finding({
+      file: '.gaia/cli/src/b.ts',
+      id: 'review#3',
+      outcome: 'refuted',
+      summary: 'settled elsewhere',
+    })
+  );
+
+  const fix = world.fix(() => {
+    editSource(world);
+    rebuild(world);
+  });
+
+  expect(priorSummaries(review(world, fix))).toEqual([
+    'fixed in an edited file',
+    'settled in an edited file',
+  ]);
+});
+
+test('a run that holds a security finding hands on only what its edited files hold clear of it', () => {
+  const world = auditWorld();
+
+  world.context.state.findings.push(
+    finding({
+      file: '.gaia/cli/src/b.ts',
+      id: 'review#1',
+      isFlaggedSecurity: true,
+      isSecurity: true,
+      outcome: 'fixed',
+      summary: 'a hole',
+    }),
+    finding({
+      file: '.gaia/cli/src/b.ts',
+      id: 'review#2',
+      outcome: 'refuted',
+      summary: 'beside the hole',
+    }),
+    finding({
+      file: '.gaia/cli/src/a.ts',
+      id: 'review#3',
+      outcome: 'refuted',
+      summary: 'settled in an edited file',
+    })
+  );
+
+  const fix = world.fix(() => {
+    editSource(world);
+    editSource(world, 'b');
+    rebuild(world);
+  });
+  const reviewed = review(world, fix);
+
+  expect(reviewed.range).toBe(`${fix.before}...${fix.after}`);
+  expect(priorSummaries(reviewed)).toEqual(['settled in an edited file']);
+  expect(promptOf(world, reviewed)).not.toContain('Review only the changes');
+});
+
+test('a review gets the checklist of a file it reads in full that only an earlier fix edited', async () => {
+  const world = auditWorld();
+
+  world.fix(() => {
+    write(world.root, 'scripts/deploy.sh', 'echo deployed\n');
+  });
+
+  const fix = world.fix(() => {
+    editSource(world);
+    rebuild(world);
+  });
+  const {range, scope} = review(world, fix);
+  const {call, specs} = scriptedCalls([() => ({result: '[]'})]);
+
+  await runReview(
+    {...world.context, call},
+    {label: 'Fix review', scope, step: 'fix-review-1'},
+    range
+  );
+
+  const prompt = specs[0]?.prompt;
+
+  expect(prompt).toContain('For shell files, bats suites');
+  expect(prompt).not.toContain('For GitHub workflow');
 });
 
 test.each<[string, (world: AuditWorld) => void]>([

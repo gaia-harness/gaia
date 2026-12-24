@@ -33591,14 +33591,14 @@ var readChecklist = (context, fileName) => {
     name: fileName
   };
 };
-var matchedChecklists = (context, changedPaths3) => {
+var matchedChecklists = (context, reviewedPaths) => {
   const directory = path40.join(context.machineryRoot, CHECKLIST_DIRECTORY);
   const listed = context.effects.run("ls", ["-1", directory]);
   if (listed.exitCode !== 0) {
     throw new Error("cannot list the review checklists");
   }
   return listed.stdout.split("\n").filter((fileName) => fileName.endsWith(".md")).toSorted((first, second) => first.localeCompare(second)).map((fileName) => readChecklist(context, fileName)).filter(
-    (checklist) => (!checklist.isMaintainerOnly || context.isMaintainerRepo) && changedPaths3.some((changedPath) => checklist.matches(changedPath))
+    (checklist) => (!checklist.isMaintainerOnly || context.isMaintainerRepo) && reviewedPaths.some((file2) => checklist.matches(file2))
   ).toSorted(
     (first, second) => Number(first.isMaintainerOnly) - Number(second.isMaintainerOnly)
   );
@@ -33621,10 +33621,10 @@ var changedPathsOf = (context, step, range) => {
 };
 var reviewPrompt = (context, { range, scope, step }) => {
   const { briefFile, hasRequirements, machineryRoot } = context;
-  const checklists = matchedChecklists(
-    context,
-    changedPathsOf(context, step, range)
-  );
+  const checklists = matchedChecklists(context, [
+    ...changedPathsOf(context, step, range),
+    ...scope?.fullFiles ?? []
+  ]);
   return [
     `/code-review high --max-findings all ${range}`,
     ...hasRequirements ? [
@@ -38865,6 +38865,11 @@ var fixRecheckFindings = (context) => {
     ).map(({ id: _id, ...prior }) => prior)
   ];
 };
+var heldFindings = (context, isWanted = () => true) => heldRunFindings(
+  clearOfSecurity(context.state.findings).filter(
+    (finding) => !isParked(context, finding) && isWanted(finding)
+  )
+);
 var editedFiles = (context, head) => {
   const edited = changedByFixes(context);
   if (edited === void 0) return void 0;
@@ -38899,12 +38904,30 @@ var planFixReview = (context, fix) => {
   const fullFiles = editedFiles(context, fix.after);
   return fullFiles === void 0 ? { reasons: ["the files the fixes edited could not be read"] } : { fullFiles, paths };
 };
-var narrowFixRange = (context, step, { fix, paths }) => {
+var narrowFixRange = (context, step, {
+  fix,
+  fullFiles,
+  paths
+}) => {
   const range = `${fix.before}...${fix.after}`;
-  if (!hasDeltaPrompt(context) || holdsSecurity(context.state.findings)) {
-    return { range };
+  if (!hasDeltaPrompt(context)) return { range };
+  const heldInFullFiles = heldFindings(
+    context,
+    (finding) => fullFiles.includes(findingFile(finding))
+  );
+  if (holdsSecurity(context.state.findings)) {
+    return withPriorFindings(
+      context,
+      { range },
+      { label: step, priorFindings: heldInFullFiles }
+    );
   }
-  const priorFindings = fixRecheckFindings(context);
+  const recheck = fixRecheckFindings(context);
+  const recheckIds = new Set(recheck.map(({ id }) => id));
+  const priorFindings = [
+    ...recheck,
+    ...heldInFullFiles.filter(({ id }) => !recheckIds.has(id))
+  ];
   const scope = writeReviewScope(context, {
     from: fix.before,
     label: step,
@@ -38937,18 +38960,13 @@ var fixReviewRange = (context, step, fix) => {
       reasons: planned.reasons,
       step
     });
-    const held = hasDeltaPrompt(context) ? heldRunFindings(
-      clearOfSecurity(context.state.findings).filter(
-        (finding) => !isParked(context, finding)
-      )
-    ) : [];
     return withPriorFindings(context, wholeBranch(context), {
       label: step,
-      priorFindings: held
+      priorFindings: hasDeltaPrompt(context) ? heldFindings(context) : []
     });
   }
   const { fullFiles, paths } = planned;
-  const narrowed = narrowFixRange(context, step, { fix, paths });
+  const narrowed = narrowFixRange(context, step, { fix, fullFiles, paths });
   if (fullFiles.length === 0) return narrowed;
   logEvent(context, { fullFiles, kind: "fix-review-full-files", step });
   return { ...narrowed, scope: { ...narrowed.scope, fullFiles } };
