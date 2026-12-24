@@ -85,23 +85,21 @@ const rowText = (text: string): string =>
   oneLine(text).replaceAll(new RegExp(LOOK_FIELD_SPLIT, 'g'), '**$1**:');
 
 // The text a prose-check summary quotes, which may hold quotes of its own.
-const DRIVER_PROSE_QUOTE = new RegExp(
+export const DRIVER_PROSE_QUOTE = new RegExp(
   String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
 );
 
 // A double quote opens a quoted span only when no letter or digit precedes it
 // and text follows it, and closes one only the other way round, or between two
 // spaces. So an inch mark (`5"`), a bare mark or a bracketed one (`("). `) opens
-// none. A span of a few punctuation marks or spaces (`". "`) needs no text. A
-// quote after a digit may be an inch mark, so it closes no span that crosses a
-// sentence end.
-const QUOTED_SPAN =
+// none. A span of a few punctuation marks or spaces (`". "`) needs no text.
+export const QUOTED_SPAN =
   /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
 
 // The first sentence of `problem`, kept whole across a double-quoted span unless
-// the span holds a sentence end and finishes on a digit (`"Done. Step 2"`). A
-// quote inside a code span, or alone between single quotes or slashes (`'"'`,
-// `/"/`), opens none.
+// the span holds a sentence end and finishes on a digit (`"Done. Step 2"`), where
+// the closing quote may be an inch mark. A quote inside a code span, or alone
+// between single quotes or slashes (`'"'`, `/"/`), opens none.
 const leadOf = (problem: string): string =>
   problem.slice(
     0,
@@ -136,11 +134,17 @@ const FILE_WITHOUT_LINE = ` · ${NO_LINE}`;
 const FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
 const BARE_FIX = /\sFix:\s+/g;
 
+export const onOneLine = (summary: string): string =>
+  summary.replaceAll(/\s+/g, ' ').trim();
+
+// A code span: a run of backticks, closed by the next run of the same length.
+export const CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
+
 /** `summary` on one line, split at its trailing `Fix:` sentence. */
 const splitFix = (
   summary: string
 ): {fix: string | undefined; problem: string} => {
-  const flat = summary.replaceAll(/\s+/g, ' ').trim();
+  const flat = onOneLine(summary);
   const last =
     [...flat.matchAll(FIX_SENTENCE)].pop() ??
     [...flat.matchAll(BARE_FIX)].pop();
@@ -157,9 +161,6 @@ const splitFix = (
 /** `severity` as a row shows it: anything but Critical or Major reads as Minor. */
 export const severityOf = (severity: string | undefined): Severity =>
   severity === 'Critical' || severity === 'Major' ? severity : 'Minor';
-
-// A code span: a run of backticks, closed by the next run of the same length.
-const CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
 
 // Every title is written this way, linked or not, so a plain one that opens
 // with a bracket does not read as a link. Link text ends at the first unescaped

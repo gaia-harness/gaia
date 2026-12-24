@@ -121,7 +121,9 @@
 # tag, an early return), as does a marker in a new file or one that only moved
 # within its file; and a path in an --extra-declared file is not judged, so a
 # fixer repair edit to a test the security writer or the gate's autofix also
-# changed goes unchecked. An assertion wrapped over several lines is compared
+# changed goes unchecked, except a line-limit split, which the driver checks
+# with --writer-snapshot. An assertion wrapped over
+# several lines is compared
 # line by line, so a wrapped one added to a file can hide a wrapped one deleted
 # from it. Under --writer-sibling-snapshot a story's wrapped assertion is compared
 # whole, up to its first line ending in a semicolon, so a valid replacement

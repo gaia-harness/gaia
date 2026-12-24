@@ -318,9 +318,10 @@ jobs:
         name: Check the labels page is current with the registry
         run: ./.gaia/cli/gaia-maintainer labels docs --check
       # GAIA's own harness held to the lint adopters are graded on, over the
-      # whole tree (`--scope all`). Only the frontmatter category, the two
-      # 500-line caps and the three dead-path rules fail the job; every other
-      # finding stays advisory.
+      # whole tree (`--scope all`). Every error fails the job, those of the
+      # harness line limit's `growth` and `new-file` rules included, and so does
+      # any finding of the frontmatter category, the two 500-line caps and the
+      # three dead-path rules; every other finding stays advisory.
       #
       # The suppressions come from the base branch, never from the head: a pull
       # request that could edit its own suppression file would silence its own

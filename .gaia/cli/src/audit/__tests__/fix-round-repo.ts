@@ -1,0 +1,261 @@
+/**
+ * One fix round through `runFix` on a real repository, with the model calls,
+ * the fix verifier and the gate's other steps scripted.
+ */
+import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+import type {ProcessResult} from '../../util/run-process.js';
+import type {Effects} from '../effects.js';
+import {realEffects} from '../effects.js';
+import {MANIFEST} from '../fix-companions.js';
+import {runFix} from '../fix.js';
+import type {AuditState} from '../state.js';
+import {emptyAuditState} from '../state.js';
+import {fakeEffects, ok} from './fake-effects.js';
+import type {ScriptedCall} from './fix-world.js';
+import {finding, flowContext, scriptedCalls} from './fix-world.js';
+import {git, makeRepository, repair} from './gate-manifest-repo.js';
+
+// The checkout whose prompts the fixer is sent, as in a real run.
+const MACHINERY = path.resolve(import.meta.dirname, '../../../../..');
+
+const SPLIT_PROMPT = 'maintainer-fixer-line-limit.md';
+
+const valueAfter = (argv: readonly string[], flag: string): string =>
+  argv[argv.indexOf(flag) + 1] ?? '';
+
+type VerifierError = {detail: string; kind: string};
+
+// The fix verifier: its baseline, and a verdict with the given errors.
+const answerVerifier = (
+  argv: readonly string[],
+  errors: readonly VerifierError[]
+): ProcessResult => {
+  const isBaseline = argv.includes('baseline');
+
+  // A writer's check passes no `--out`.
+  if (argv.includes('--out')) {
+    writeFileSync(
+      valueAfter(argv, '--out'),
+      isBaseline ? '{"schema":1}' : JSON.stringify({errors})
+    );
+  }
+
+  return isBaseline || errors.length === 0 ?
+      ok()
+    : {
+        exitCode: 1,
+        stderr: errors.map(({detail, kind}) => `${kind}: ${detail}\n`).join(''),
+        stdout: '',
+      };
+};
+
+/** What the scripted parts of a round answer; each defaults to passing. */
+export type RoundAnswers = {
+  /** The harness round's exit and output, read at each gate run. */
+  harness?: (root: string) => ProcessResult;
+  /** Whether a run given `protectedPaths` stays attended. */
+  isAttended?: boolean;
+  /** Whether the protected set cannot be read. */
+  isProtectedSetUnread?: boolean;
+  /** Whether the machinery copy predates the line-limit split prompt. */
+  isSplitPromptMissing?: boolean;
+  /** The paths the run's protected set holds; given, the run is unattended unless `isAttended`. */
+  protectedPaths?: readonly string[];
+  /** The text read as `.gaia/release-exclude`. */
+  releaseExclude?: string;
+  /** Signal paths; given, the run is a default audit whose specialist signal did not fire. */
+  unofferedPaths?: readonly string[];
+  /** The errors the fix verifier reports, read at each of its checks from the tree and the check's arguments. */
+  verifierErrors?: (
+    root: string,
+    argv: readonly string[]
+  ) => readonly VerifierError[];
+};
+
+/**
+ * The real effects, but for what these tests do not prove: the fix verifier,
+ * every gate step but the release manifest's, the push, the machinery's
+ * protected-set and enforcement lookups, the text of `.gaia/release-exclude`
+ * when `releaseExclude` is given, and the split prompt, which
+ * `isSplitPromptMissing` hides. Git and the CLI bundle run for real.
+ */
+const partlyRealEffects = (
+  root: string,
+  {
+    harness = () => ok(),
+    isProtectedSetUnread = false,
+    isSplitPromptMissing = false,
+    protectedPaths = [],
+    releaseExclude,
+    unofferedPaths = [],
+    verifierErrors = () => [],
+  }: RoundAnswers
+): Effects => ({
+  ...realEffects,
+  readFile: (file) => {
+    if (isSplitPromptMissing && file.endsWith(SPLIT_PROMPT)) return undefined;
+
+    return (
+        releaseExclude !== undefined &&
+          file === path.join(root, '.gaia/release-exclude')
+      ) ?
+        releaseExclude
+      : realEffects.readFile(file);
+  },
+  run: (command, args, options) => {
+    if (isSplitPromptMissing && command === 'ls') {
+      const listed = realEffects.run(command, args, options);
+
+      return {...listed, stdout: listed.stdout.replace(SPLIT_PROMPT, '')};
+    }
+
+    if (command === 'bash' && args[2] === 'confirm-protected-path') {
+      if (isProtectedSetUnread) return {exitCode: 2, stderr: '', stdout: ''};
+
+      const isProtected = protectedPaths.includes(args.at(-1) ?? '');
+
+      return {exitCode: isProtected ? 0 : 1, stderr: '', stdout: ''};
+    }
+
+    if (command === 'bash' && args[2] === 'enforcement-paths') {
+      return ok(unofferedPaths.join('\n'));
+    }
+
+    return realEffects.run(command, args, options);
+  },
+  runAsync: async (command, args, options) => {
+    const argv = [command, ...args];
+
+    if (String(argv[1]).endsWith('audit-fix-verify.sh')) {
+      return answerVerifier(argv, verifierErrors(root, argv));
+    }
+
+    if (command === 'git' && args.includes('push')) return ok();
+
+    if (command === 'bash' && args[0] === '.gaia/tests/verify-harness.sh') {
+      return harness(root);
+    }
+
+    return ['.gaia/cli/gaia', 'pnpm'].includes(command) ? ok() : (
+        realEffects.runAsync(command, args, options)
+      );
+  },
+});
+
+const resultFileOf = (prompt: string): string =>
+  /Write your result as JSON with the Write tool to (\S+?):/.exec(
+    prompt
+  )?.[1] ??
+  /then rewrite (\S+\.json)/.exec(prompt)?.[1] ??
+  '';
+
+export const writeResult = (
+  prompt: string,
+  changed: string[],
+  {
+    securityBehaviors = [],
+    splitBlocked,
+  }: {
+    securityBehaviors?: readonly {behavior: string; kind: string}[];
+    splitBlocked?: string;
+  } = {}
+): void => {
+  writeFileSync(
+    resultFileOf(prompt),
+    JSON.stringify({
+      changed_paths: changed,
+      results: [
+        {
+          changed_paths: changed,
+          disposition: 'fixed',
+          finding_class: 'defect/review#1',
+        },
+      ],
+      reverted_paths: [],
+      schema: 1,
+      security_behaviors: securityBehaviors,
+      split_blocked: splitBlocked,
+    })
+  );
+};
+
+/**
+ * A fixer call that answers the failed release manifest step for the `shipped`
+ * file, undefined for a deletion, then declares `changed` and the manifest.
+ */
+export const answersManifest =
+  (
+    root: string,
+    shipped: string | undefined,
+    changed: string[]
+  ): ScriptedCall =>
+  (spec) => {
+    const log = /The log is (\S+?);/.exec(spec.prompt)?.[1] ?? '';
+
+    repair(root, readFileSync(log, 'utf8'), shipped);
+    writeResult(spec.prompt, [...changed, MANIFEST]);
+
+    return undefined;
+  };
+
+// The state of a default audit whose specialist signal, read at `signalHead`,
+// did not fire.
+const unfiredSignal = (signalHead: string): Partial<AuditState> => ({
+  route: 'default',
+  signalHead,
+  specialistAuditSignal: {
+    findingCounts: {critical: 0, major: 0, security: 0},
+    firedPaths: [],
+    isFired: false,
+    reasons: [],
+  },
+});
+
+/** One fix round on a finding on `file` in a fresh repository under `scratch`, its fixer calls scripted by `steps`. */
+export const fixRound = async (
+  scratch: string,
+  file: string,
+  {steps, ...answers}: RoundAnswers & {steps: (root: string) => ScriptedCall[]}
+) => {
+  const root = makeRepository(scratch);
+  const auditFolder = path.join(scratch, 'audit');
+  const temporaryRoot = path.join(scratch, 'tmp');
+
+  mkdirSync(auditFolder, {recursive: true});
+  mkdirSync(temporaryRoot, {recursive: true});
+
+  const before = git(root, 'rev-parse', 'HEAD').trim();
+  const {call, specs} = scriptedCalls(steps(root));
+  const context = flowContext(fakeEffects(), call, {
+    auditFolder,
+    base: before,
+    briefFile: path.join(auditFolder, 'brief.md'),
+    effects: partlyRealEffects(root, answers),
+    isMaintainerRepo: true,
+    isUnattendedAutonomy:
+      answers.protectedPaths !== undefined && answers.isAttended !== true,
+    machineryRoot: MACHINERY,
+    mainRoot: root,
+    preAuditHead: before,
+    root,
+    runFolder: path.join(scratch, 'run'),
+    state: {
+      ...emptyAuditState(),
+      isPreAuditCiSettled: true,
+      ...(answers.unofferedPaths && unfiredSignal(before)),
+    },
+    temporaryRoot,
+  });
+  const target = finding({file, line: 1});
+  const outcome = await runFix(context, 'round-1', [target]);
+
+  // The log of the fix tier's `run`th pass.
+  const gateLog = (run: number): string =>
+    readFileSync(path.join(auditFolder, `gate-fix-1-${run}.log`), 'utf8');
+
+  return {before, gateLog, outcome, root, specs, target};
+};
+
+export const committedFiles = (root: string, before: string): string[] =>
+  git(root, 'diff', '--name-only', `${before}..HEAD`).trim().split('\n');
