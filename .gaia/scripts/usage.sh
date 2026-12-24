@@ -60,7 +60,9 @@ usage: bash .gaia/scripts/usage.sh <subcommand> [args]
                                                     the sessions the file lists, --json prints the view,
                                                     --line prints the figure as one sentence ("At
                                                     least" when transcripts are still unflushed; it
-                                                    flushes nothing), its markers on stderr
+                                                    flushes nothing), its markers on stderr;
+                                                    a zero total prints nothing, or a "Not yet
+                                                    recorded" sentence when it may be low
   pr-branch <pr>                                    the branch key a PR is linked to
   initiative <ref>                                  spend under each root of <ref>
   initiative <ref> --line [--json]                  one Cost line for <ref> as the root

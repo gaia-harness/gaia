@@ -516,6 +516,8 @@ jobs:
               - '.github/workflows/audit-ci-tests.yml'
               # The suite itself.
               - '.gaia/tests/commitlint/**'
+              # The locale helper the title guard's suite sources.
+              - '.gaia/tests/helpers/utf8-locale.sh'
               # The config under test and the type list it reads at load time.
               - 'commitlint.config.mjs'
               - '.gaia/conventional-commits.json'

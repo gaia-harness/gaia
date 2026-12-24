@@ -94,6 +94,73 @@ setup() {
   reason | grep -qF -- "hold a key that is not a class (specalist)" || { printf 'the deny does not name the key: %s\n' "$(reason)" >&2; return 1; }
 }
 
+# A clean record does not carry a misspelled key onto the base branch: the copy
+# read is the pull request's head, even from a checkout on another branch.
+# bats test_tags=protected
+@test "path classes that do not read at the pull request's head deny a clean-record merge, naming the key" {
+  local classes="$REPO/.gaia/audit/path-classes.json" readable
+  readable="$(cat "$classes")"
+  mgf_commit ".gaia/audit/path-classes.json" "$(jq -c '. + {specalist: ["wiki/**"]}' "$classes")"
+  mgf_record 12 false "chore: x" ".gaia/audit/path-classes.json"
+  mgf_audit_record 12 clean >/dev/null
+  mgf_run_merge
+  assert_denied || return 1
+  reason | grep -qF -- "hold a key that is not a class (specalist)" || { printf 'the deny does not name the key: %s\n' "$(reason)" >&2; return 1; }
+
+  git -C "$REPO" checkout -q main
+  mgf_run_merge
+  assert_denied || return 1
+  reason | grep -qF -- "(specalist)" || { printf 'from main: %s\n' "$(reason)" >&2; return 1; }
+  git -C "$REPO" checkout -q feature
+
+  git -C "$REPO" rm -q .gaia/audit/path-classes.json
+  git -C "$REPO" commit -q -m "remove"
+  mgf_record 12 false "chore: x" ".gaia/audit/path-classes.json"
+  mgf_audit_record 12 clean >/dev/null
+  mgf_run_merge
+  assert_denied || return 1
+  reason | grep -qF -- "the branch removes" || { printf 'removed: %s\n' "$(reason)" >&2; return 1; }
+
+  mkdir -p "${classes%/*}"
+  mgf_commit ".gaia/audit/path-classes.json" "$readable" "apps/web/app/x.ts" "export const x = 1"
+  mgf_record 12 false "chore: x" "apps/web/app/x.ts"
+  mgf_audit_record 12 clean >/dev/null
+  mgf_run_merge
+  assert_allowed
+}
+
+# The gate's own reader is the acting checkout's, which can be older than the
+# one the pull request brings, as when a GAIA update is merged from main.
+# bats test_tags=protected
+@test "path classes are held to the reader their own pull request carries, not to the acting checkout's" {
+  local classes="$REPO/.gaia/audit/path-classes.json" reader=.claude/hooks/lib/audit-scope.sh new_reader
+  new_reader="$(sed 's/^_AUDIT_SCOPE_CLASS_KEYS=(/&brandNew /' "$MGF_REPO_ROOT/$reader")"
+  [[ $new_reader == *'_AUDIT_SCOPE_CLASS_KEYS=(brandNew '* ]]
+  mgf_commit "$reader" "$new_reader" .gaia/audit/path-classes.json "$(jq -c '. + {brandNew: ["wiki/**"]}' "$classes")"
+  mgf_record 12 false "chore: x" "$reader" .gaia/audit/path-classes.json
+  mgf_audit_record 12 clean >/dev/null
+  git -C "$REPO" checkout -q main
+  mgf_run_merge
+  assert_allowed || return 1
+
+  git -C "$REPO" checkout -q feature
+  mgf_commit .gaia/audit/path-classes.json "$(jq -c '. + {brandOld: ["wiki/**"]}' "$classes")"
+  mgf_record 12 false "chore: x" "$reader" .gaia/audit/path-classes.json
+  mgf_audit_record 12 clean >/dev/null
+  git -C "$REPO" checkout -q main
+  mgf_run_merge
+  assert_denied || return 1
+  reason | grep -qF -- "(brandOld)" || { printf 'the deny does not name only the unknown key: %s\n' "$(reason)" >&2; return 1; }
+
+  git -C "$REPO" checkout -q feature
+  mgf_commit "$reader" "${new_reader//.schema != 1/.schema != 2}" .gaia/audit/path-classes.json '{"schema": 2}'
+  mgf_record 12 false "chore: x" "$reader" .gaia/audit/path-classes.json
+  mgf_audit_record 12 clean >/dev/null
+  git -C "$REPO" checkout -q main
+  mgf_run_merge
+  assert_allowed
+}
+
 # class_sample <glob>: one path the glob matches, derived from the glob itself
 # so no class is retyped here: `**/` drops, `**` and `*` become a name.
 class_sample() {
