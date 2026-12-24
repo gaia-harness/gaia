@@ -10,6 +10,7 @@ import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
 import {withNewFilesMarked} from './gate-new-files.js';
 import {selectGatePaths} from './gate-path-pattern.js';
+import {AuditStop} from './model.js';
 import {oracleOutcome} from './oracle-notice.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -224,6 +225,17 @@ const tierSteps = (
   return [...leadSteps, ...maintainerSteps, ...fixTierSteps];
 };
 
+// `pnpm pw` exits 75 when another run holds the Storybook lock: no test ran, so
+// there is nothing for a repair to fix.
+const parkOnRefusal = (step: GateStep, {exitCode}: ProcessResult): void => {
+  if (exitCode === 75) {
+    throw new AuditStop(
+      'parked',
+      `final gate: ${step.name} was refused while another run held the lock`
+    );
+  }
+};
+
 /** Runs `steps` in order, logging each, and stops at the first that fails. */
 export const runSteps = async (
   context: FlowContext,
@@ -262,6 +274,8 @@ export const runSteps = async (
       logFile,
       `${result.stdout.slice(step.isLoggedWhole ? 0 : -LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n`
     );
+
+    parkOnRefusal(step, result);
 
     let verdict: ReturnType<NonNullable<GateStep['judge']>>;
 

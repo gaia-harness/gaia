@@ -30471,6 +30471,14 @@ var tierSteps = (context, {
   if (!isAffecting) return [...leadSteps, ...maintainerSteps];
   return [...leadSteps, ...maintainerSteps, ...fixTierSteps];
 };
+var parkOnRefusal = (step, { exitCode }) => {
+  if (exitCode === 75) {
+    throw new AuditStop(
+      "parked",
+      `final gate: ${step.name} was refused while another run held the lock`
+    );
+  }
+};
 var runSteps = async (context, {
   label,
   logFile,
@@ -30497,6 +30505,7 @@ ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
 ===== ${step.name} exit ${result.exitCode}
 `
     );
+    parkOnRefusal(step, result);
     let verdict;
     try {
       verdict = step.judge?.(result) ?? {

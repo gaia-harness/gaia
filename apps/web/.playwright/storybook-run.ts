@@ -23,6 +23,8 @@ if (mode !== 'build' && mode !== 'test') {
 }
 
 const packageDirectory = fileURLToPath(new URL('..', import.meta.url));
+// The audit's final gate reads this as "refused, no test ran", not a failure.
+const REFUSED_EXIT_CODE = 75;
 
 /**
  * A run started without these scripts holds no lock, but its server shows. With
@@ -74,7 +76,7 @@ try {
     });
   } else {
     process.stderr.write(`${refusal}\n`);
-    process.exitCode = 1;
+    process.exitCode = REFUSED_EXIT_CODE;
   }
 } finally {
   if (lock?.kind === 'acquired') lock.release();

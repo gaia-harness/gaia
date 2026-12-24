@@ -4,6 +4,7 @@ import {once} from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {
   acquireStorybookLock,
   describeHeldLock,
@@ -20,8 +21,14 @@ import {
 } from '../.playwright/storybook-steps';
 import {isProcessAlive} from '../.playwright/worker-server';
 
-const createLockDirectory = () =>
-  fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-lock-'));
+const createLockDirectory = () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-lock-'));
+  onTestFinished(() => {
+    fs.rmSync(directory, {force: true, recursive: true});
+  });
+
+  return directory;
+};
 
 const sleepers: ReturnType<typeof spawnSleeper>[] = [];
 
@@ -186,7 +193,10 @@ test('a run builds Storybook before Playwright, keeping its arguments', () => {
 });
 
 // Signals reach the listeners directly: raising a real one would hit Vitest.
-const startSignaledRun = (script = 'setInterval(() => {}, 1000)') => {
+const startSignaledRun = (
+  script = 'setInterval(() => {}, 1000)',
+  interruptGraceMilliseconds?: number
+) => {
   const listeners = new Map<NodeJS.Signals, (signal: NodeJS.Signals) => void>();
   const startStep = vi.fn(() => {
     const sleeper = spawnSleeper(script);
@@ -195,6 +205,7 @@ const startSignaledRun = (script = 'setInterval(() => {}, 1000)') => {
     return sleeper;
   });
   const exitCode = runSteps({
+    interruptGraceMilliseconds,
     signals: {
       off: (signal) => listeners.delete(signal),
       on: (signal, listener) => listeners.set(signal, listener),
@@ -226,13 +237,39 @@ describe('a signal to the wrapper alone', () => {
     const {exitCode, raise, startStep} = startSignaledRun();
     const [child] = sleepers;
     raise('SIGINT');
+    // Long enough for a signal that was sent to end the step.
+    await delay(200);
 
-    expect(child.killed).toBe(false);
+    expect(child.signalCode).toBeNull();
 
     child.kill('SIGKILL');
 
     await expect(exitCode).resolves.toBe(1);
     expect(startStep).toHaveBeenCalledTimes(1);
+  });
+
+  // `kill -INT <pid>` reaches the wrapper only.
+  test('a step still running after a SIGINT is stopped', async () => {
+    const {exitCode, raise} = startSignaledRun(undefined, 100);
+    raise('SIGINT');
+
+    await expect(exitCode).resolves.toBe(1);
+  });
+
+  test('after Ctrl-C the run waits for what outlives the step', async () => {
+    const {exitCode, raise} = startSignaledRun(`
+      const {spawn} = require('node:child_process');
+      const below = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1000)'], {stdio: 'ignore'});
+      console.log(below.pid);
+      setInterval(() => {}, 1000);
+    `);
+    const [step] = sleepers;
+    const [output] = (await once(step.stdout, 'data')) as [Buffer];
+    raise('SIGINT');
+    step.kill('SIGKILL');
+
+    await expect(exitCode).resolves.toBe(1);
+    expect(isProcessAlive(Number(output.toString()))).toBe(false);
   });
 
   test('a step that exits 0 after Ctrl-C still stops the run', async () => {

@@ -131,7 +131,7 @@ describe('a second run while one is serving the build', () => {
       'an owner it cannot tell',
       {kind: 'unknown'},
       STORYBOOK_SERVER_MARKER,
-      false,
+      true,
     ],
   ] as const)('%s', async (_label, owner, body, isRefused) => {
     const {port, server} = await listenWith(body);

@@ -1,11 +1,12 @@
 import {execFileSync, spawn} from 'node:child_process';
 import type {ChildProcess, SpawnOptions} from 'node:child_process';
 import {once} from 'node:events';
+import fs from 'node:fs';
 import net from 'node:net';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {describeHeldLock} from './storybook-lock';
 import type {StorybookLock} from './storybook-lock';
-import {isProcessAlive} from './worker-server';
+import {isProcessAlive, readProcessStatFields} from './worker-server';
 
 // What `storybook-run.ts` decides and drives once it has asked for the lock.
 
@@ -58,15 +59,43 @@ type SignalSource = {
 const EXIT_POLL_INTERVAL_MILLISECONDS = 100;
 const EXIT_TIMEOUT_MILLISECONDS = 10_000;
 
-/** A process and every descendant of it, or it alone when `ps` cannot say. */
+/**
+ * A `pid ppid command` line for every process, read from /proc on Linux, where
+ * a slim image has no `ps`. Throws when it cannot say.
+ */
+const readProcessTable = (): string => {
+  if (process.platform !== 'linux') {
+    return execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid=,command='], {
+      encoding: 'utf8',
+      // Every command line on the machine can pass the 1 MiB default.
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  }
+
+  return fs
+    .readdirSync('/proc')
+    .filter((name) => /^\d+$/.test(name))
+    .map((name) => {
+      try {
+        const [, parentId] = readProcessStatFields(Number(name));
+        const command = fs.readFileSync(`/proc/${name}/cmdline`, 'utf8');
+
+        return `${name} ${parentId} ${command.replaceAll(/[\0\s]+/g, ' ')}`;
+      } catch {
+        // Exited since the listing.
+        return '';
+      }
+    })
+    .join('\n');
+};
+
+/** A process and every descendant of it, or it alone when that is unknown. */
 const listProcessTree = (rootId: number): number[] => {
   const processIds = [rootId];
   let table: string;
 
   try {
-    table = execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid='], {
-      encoding: 'utf8',
-    });
+    table = readProcessTable();
   } catch {
     return processIds;
   }
@@ -193,17 +222,10 @@ export const findLaunchers = (table: string, processId: number): number[] => {
   return ancestors.slice(0, launcherCount);
 };
 
-/** This process's launchers, or none when `ps` cannot say. */
+/** This process's launchers, or none when the process table is unreadable. */
 export const readLaunchers = (): number[] => {
   try {
-    return findLaunchers(
-      execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid=,command='], {
-        encoding: 'utf8',
-        // Every command line on the machine can pass the 1 MiB default.
-        maxBuffer: 64 * 1024 * 1024,
-      }),
-      process.pid
-    );
+    return findLaunchers(readProcessTable(), process.pid);
   } catch {
     return [];
   }
@@ -227,13 +249,17 @@ export const watchLaunchers = (
 /**
  * Runs the steps in order and resolves with the exit code. It outlives a
  * signaled child so that one can clean up before the lock is released, and
- * starts no further step.
+ * starts no further step. A step still running `interruptGraceMilliseconds`
+ * after a SIGINT gets a SIGTERM: a SIGINT sent to this process alone never
+ * reached it.
  */
 export const runSteps = async ({
+  interruptGraceMilliseconds = EXIT_TIMEOUT_MILLISECONDS,
   signals = process,
   startStep,
   steps,
 }: {
+  interruptGraceMilliseconds?: number;
   signals?: SignalSource;
   startStep: (step: string[]) => ChildProcess;
   steps: string[][];
@@ -241,10 +267,7 @@ export const runSteps = async ({
   let child: ChildProcess | undefined;
   const interruption = new AbortController();
   const signaledIds: number[] = [];
-
-  const markInterrupted = () => {
-    interruption.abort();
-  };
+  let escalation: NodeJS.Timeout | undefined;
 
   const forwardSignal = (signal: NodeJS.Signals) => {
     interruption.abort();
@@ -252,6 +275,21 @@ export const runSteps = async ({
     if (child?.pid !== undefined) {
       signaledIds.push(...signalProcessTree(child.pid, signal));
     }
+  };
+
+  const markInterrupted = () => {
+    interruption.abort();
+
+    if (child?.pid === undefined) return;
+
+    // Listed, not signaled, so cleanup is waited for even once the launcher
+    // above it is gone.
+    signaledIds.push(...listProcessTree(child.pid));
+    escalation ??= setTimeout(
+      forwardSignal,
+      interruptGraceMilliseconds,
+      'SIGTERM'
+    );
   };
   signals.on('SIGINT', markInterrupted);
 
@@ -269,6 +307,7 @@ export const runSteps = async ({
 
     return 0;
   } finally {
+    clearTimeout(escalation);
     await waitForExit(signaledIds);
     signals.off('SIGINT', markInterrupted);
 

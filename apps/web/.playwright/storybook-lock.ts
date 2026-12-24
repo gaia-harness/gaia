@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {isProcessAlive} from './worker-server';
+import {isProcessAlive, readProcessStatFields} from './worker-server';
 
 // One Storybook build or `pnpm pw` run per checkout: the build deletes
 // `storybook-static` first, which fails a run already serving it. Each holder
@@ -15,9 +15,21 @@ export const LOCK_HOLDER_VARIABLE = 'GAIA_STORYBOOK_LOCK_HOLDER';
 const RETRY_COUNT = 5;
 const RETRY_DELAY_MILLISECONDS = 100;
 
-/** When a process started, as `ps` prints it; undefined when it cannot say. */
+// The index of `starttime`, in clock ticks since boot, among the stat fields.
+const START_TICKS_FIELD = 19;
+
+/**
+ * When a process started, in a form only meant to be compared; undefined when
+ * it cannot say. Linux takes the start ticks: its `ps` derives a date from the
+ * boot time, which moves when the clock is stepped, and slim images have no
+ * usable `ps`.
+ */
 export const readStartTime = (pid: number): string | undefined => {
   try {
+    if (process.platform === 'linux') {
+      return readProcessStatFields(pid)[START_TICKS_FIELD];
+    }
+
     return execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(pid)], {
       encoding: 'utf8',
       // The text is compared between two runs, whose shells may differ.
