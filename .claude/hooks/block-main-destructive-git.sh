@@ -16,8 +16,8 @@
 # payload, read by lib/payload-agent.sh:
 #   - no `agent_id` key (the main thread): allowed;
 #   - any sub-agent, a fork included: a listed subcommand in this
-#     repository is denied, except in the linked worktree isolation made for
-#     that agent (lib/subagent-git-policy.sh); read-only git (`status`, `diff`, `log`,
+#     repository is denied, except the few lib/subagent-git-policy.sh allows
+#     in the linked worktree isolation made for that agent; read-only git (`status`, `diff`, `log`,
 #     `stash list`, `stash show`) and git aimed at another repository are
 #     allowed;
 #   - an `agent_id` key whose value is malformed, or an `agent_type` that is

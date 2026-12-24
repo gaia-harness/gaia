@@ -66,7 +66,7 @@ usage: bash .gaia/scripts/usage.sh <subcommand> [args]
   pr-branch <pr>                                    the branch key a PR is linked to
   initiative <ref>                                  spend under each root of <ref>
   initiative <ref> --line [--json]                  one Cost line for <ref> as the root
-  initiative <ref> --box [--json]                   the labelled cost box for <ref>
+  initiative <ref> --box [--json]                   the labelled cost box for <ref>, or one Cost line
   reconcile                                         attributed vs unattributed spend
   record <ref> --workflow <w> [--pr <N>] [--issue <N>] [--start <iso>] [--json] [--quiet]
                                                     close a run, print its Cost line (--quiet prints none)

@@ -3,9 +3,9 @@
 # printers for the per-PR block, the initiative readout, the reconcile, and
 # the shared Cost line with the interval view it prices.
 #
-# The merge hook prints the per-PR block verbatim, so its box, Cost line and
-# marker literals are a contract with that hook and with the usage-ledger
-# wiki page, not free text. Refs appear only inside labeled data lines.
+# The merge hook prints the per-PR block verbatim, so its Cost line and marker
+# literals are a contract with that hook and with the usage-ledger wiki page,
+# not free text. Refs appear only inside labeled data lines.
 #
 # Sourced by usage.sh after usage-lib.sh, usage-resolve-lib.sh and
 # usage-active-lib.sh: GAIA_USAGE_VIEW_JQ is composed from GAIA_USAGE_ACTIVE_JQ
