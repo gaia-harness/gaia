@@ -78,9 +78,8 @@ esac
 # here, because the arm this replaced was `|| exit 0` and bash 5 reaches it for
 # an unparseable lib exactly as for a missing one; measured 2 and 0 on 3.2.57
 # and 5.3.15. Only a bare `.` with no arm dies on both shells, which is the
-# shape the verb-arming load above carried and this one did not. That is why
-# the conflict-marker case for this load is pinned to /bin/bash and ships no
-# unpinned counterpart. This is PostToolUse, so neither exit refuses the
+# shape the verb-arming load above carried and this one did not.
+# This is PostToolUse, so neither exit refuses the
 # `gh pr create` that already ran; both contradict the "degrade silently,
 # always exit 0" contract in this file's header. What degrades in the arm's
 # place is the `type` check.
@@ -251,8 +250,9 @@ fi
 # line, and another command's output can mention any other, so one URL alone on
 # a line decides. Without one, the only URL stdout holds decides, provided no
 # other gh command ran that could have printed it. _gh_url_unsure is 1 when
-# neither settles it: the breadcrumb then takes the first URL, since it proves
-# only that this session opened a pull request here, and no edge is written.
+# neither settles it, or when a check below doubts the URL. No edge is written
+# then, but the breadcrumb is, since it proves only that this session ran a
+# create here; with nothing settled it takes the first URL.
 # Only the gh commands that can print a pull request URL count, so neither
 # `gh auth status` nor the word gh in a title does. Quoted text spelling one of
 # them still counts, which can lose the breadcrumb or the edge, never write a
