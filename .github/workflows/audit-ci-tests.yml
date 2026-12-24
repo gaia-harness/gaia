@@ -248,6 +248,8 @@ jobs:
               # Rule files. A suite asserting on one rule names it; a suite
               # asserting a property of every rule carries the whole-tree mark.
               - '.claude/rules/**'
+              # Doctrine files. A suite asserting on one names it.
+              - '.claude/doctrine/**'
               # The git hooks. githooks-pre-commit.bats names .githooks/pre-commit
               # and asserts which staged paths reach the Quality Gate floor.
               - '.githooks/**'
