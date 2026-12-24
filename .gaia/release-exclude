@@ -33,6 +33,8 @@
 # The audit fixer's release-manifest instruction drives the maintainer-only
 # release CLI and is appended only in the maintainer repo.
 .gaia/audit/prompts/maintainer-fixer-manifest.md
+# Its line-limit instruction answers a limit only GAIA's own repository checks.
+.gaia/audit/prompts/maintainer-fixer-line-limit.md
 # verify-required-checks.sh declares the required_status_checks the GAIA team's own
 # branch ruleset must enforce (job names like "Audit CI Tests" that only exist
 # on maintainer-only, release-excluded workflows); an adopter clone has no such
