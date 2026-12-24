@@ -2,8 +2,8 @@
 #
 # Tests for the line-limit step of .gaia/tests/verify-harness.sh in an audit's
 # round, which names the pull request's base and the head the audit started on,
-# and for a lint that cannot run. Fixtures come from
-# .gaia/tests/lib/helpers/verify-harness-fixture.sh.
+# for a re-run on a named base, and for a lint that cannot run. Fixtures come
+# from .gaia/tests/lib/helpers/verify-harness-fixture.sh.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/tests/lib/verify-harness-line-limit.bats < /dev/null
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
@@ -30,6 +30,16 @@ run_audit_round() {
   [ "$status" -eq 1 ]
   has_line '^FAIL  line-limit \([0-9]+s\)$'
   has '  could_not_run'
+}
+
+# bats test_tags=protected
+@test "a failure that reproduces on a named base is not blamed on main" {
+  fixture
+  vhf_control line-limit ".claude/hooks/grown-hook.sh"
+  vhf_commit "a breach the named base holds too"
+  GAIA_VERIFY_LINE_LIMIT_BASE="$(vhf_git rev-parse HEAD)" run_runner round
+  [ "$status" -eq 0 ]
+  has_line '^PRE-EXISTING  line-limit: also fails on named base [0-9a-f]+ \([0-9]+s\)$'
 }
 
 # The audit's fix gate: growth is measured from the pull request's base, as CI

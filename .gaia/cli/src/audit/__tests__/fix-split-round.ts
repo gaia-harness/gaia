@@ -42,11 +42,18 @@ export const SECURITY_PARTS = 'app/a.test-parts.ts';
 
 export const SCRIPT = 'app/a.sh';
 
+export const SHELL_TEST = 'app/a.bats';
+
 // The runner's report on each file over the limit, in its own output shape.
 export const lineLimitRound = (root: string): ProcessResult => {
-  const over = [FILE, PARTS, SECURITY_TEST, SECURITY_PARTS, SCRIPT].filter(
-    (file) => lineCountOf(root, file) > 400
-  );
+  const over = [
+    FILE,
+    PARTS,
+    SECURITY_TEST,
+    SECURITY_PARTS,
+    SCRIPT,
+    SHELL_TEST,
+  ].filter((file) => lineCountOf(root, file) > 400);
 
   return over.length === 0 ?
       ok('PASS  line-limit (0s)\n')
@@ -66,8 +73,10 @@ export const lineLimitRound = (root: string): ProcessResult => {
       );
 };
 
-/** The line-limit round, with another check failing beside it the first time. */
-export const lintThenLineLimitRound = (): ((root: string) => ProcessResult) => {
+/** The line-limit round, with a lint finding on `linted` beside it the first time. */
+export const lintThenLineLimitRound = (
+  linted: string
+): ((root: string) => ProcessResult) => {
   let rounds = 0;
 
   return (root) => {
@@ -78,7 +87,7 @@ export const lintThenLineLimitRound = (): ((root: string) => ProcessResult) => {
     return rounds === 1 ?
         {
           ...round,
-          stdout: `FAIL  shell-lint (1s)\n  app/a.sh:3: a finding\n${round.stdout}`,
+          stdout: `FAIL  shell-lint (1s)\n  ${linted}:3: a finding\n${round.stdout}VERDICT  fail: 2 check(s) failed\n`,
         }
       : round;
   };
@@ -228,39 +237,44 @@ export const DROPPED_SPLITS: DroppedSplit[] = [
   },
 ];
 
-/** A fixer call that grows nothing and declares one access behavior. */
+/** A fixer call that grows nothing and declares each access behavior. */
 export const writesAccessBehavior =
-  (root: string): ScriptedCall =>
+  (root: string, behaviors = ['only owners read']): ScriptedCall =>
   (spec) => {
     write(root, FILE, constants(0, 10));
     writeResult(spec.prompt, [FILE], {
-      securityBehaviors: [{behavior: 'only owners read', kind: 'access'}],
+      securityBehaviors: behaviors.map((behavior) => ({
+        behavior,
+        kind: 'access',
+      })),
     });
 
     return undefined;
   };
 
-/** A security writer call whose own test is over the limit. */
-export const writesSecurityTest =
-  (root: string): ScriptedCall =>
+/** A security writer call that writes `file` and reports it. */
+export const writesTest =
+  (root: string, file: string, text: string): ScriptedCall =>
   (spec) => {
     const report =
       spec.prompt
         .split(/\s+/)
-        .find((word) => word.includes('security-1.json'))
-        ?.replace(/security-1\.json.*/, 'security-1.json') ?? '';
+        .find((word) => /security-\d+\.json/.test(word))
+        ?.replace(/\.json.*/, '.json') ?? '';
 
-    write(root, SECURITY_TEST, constants(0, 404));
+    write(root, file, text);
     write(
       root,
       path.relative(root, report),
-      JSON.stringify([
-        {file: SECURITY_TEST, status: 'written', title: 'denies'},
-      ])
+      JSON.stringify([{file, status: 'written', title: 'denies'}])
     );
 
     return undefined;
   };
+
+/** A security writer call whose own test is over the limit. */
+export const writesSecurityTest = (root: string): ScriptedCall =>
+  writesTest(root, SECURITY_TEST, constants(0, 404));
 
 /** A fixer call that splits the writer's test. */
 export const splitsSecurityTest =

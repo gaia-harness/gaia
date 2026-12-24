@@ -42,35 +42,17 @@ const overLimitFiles = (failedStep: string, log: string): readonly string[] => {
     .flatMap((line) => OFFENDING_FILE.exec(line)?.[1] ?? []);
 };
 
-/**
- * `log` without its line-limit list when another check failed too, so a file
- * listed only for its length does not pick who repairs that other failure.
- */
-export const withoutDeferredSplit = (log: string): string => {
-  if (!OTHER_FAILED_CHECK.test(log)) return log;
-
-  const lines = log.split('\n');
-  const [from, to] = lineLimitBlock(lines);
-
-  return [...lines.slice(0, from), ...lines.slice(to)].join('\n');
-};
-
-/**
- * The over-limit files `log` names, for the fixer to split. Empty when one of
- * them is not TypeScript, since no other kind is split, or is a file the fix
- * did not change, since its length is not the fixer's to answer for. Empty too
- * while another check fails: after a split, any later failure but the release
- * manifest's drops the fix, so that one is repaired first. The step is then
- * repaired as any other.
- */
-export const filesToSplit = (
+// The over-limit files `log` names when the fixer may split them: none when one
+// is not TypeScript, since no other kind is split, or is a file the fix did not
+// change, since its length is not the fixer's to answer for.
+const splittableFiles = (
   {context}: FixSession,
   failedStep: string,
   log: string
 ): readonly string[] => {
   const files = overLimitFiles(failedStep, log);
 
-  if (files.length === 0 || OTHER_FAILED_CHECK.test(log)) return [];
+  if (files.length === 0) return [];
 
   const changed = new Set([
     ...trackedChanges(context),
@@ -79,4 +61,44 @@ export const filesToSplit = (
 
   return files.every((file) => isTypeScript(file) && changed.has(file)) ? files
     : [];
+};
+
+/**
+ * The over-limit files `log` names, for the fixer to split; empty when they are
+ * no split's to answer, and the step is then repaired as any other. Empty too
+ * while another check fails: after a split, any later failure but the release
+ * manifest's drops the fix, so that one is repaired first
+ * (`withoutDeferredSplit`).
+ */
+export const filesToSplit = (
+  session: FixSession,
+  failedStep: string,
+  log: string
+): readonly string[] =>
+  OTHER_FAILED_CHECK.test(log) ? [] : splittableFiles(session, failedStep, log);
+
+/**
+ * `log` without its line-limit failure and the count of failed checks, when
+ * another check failed too and a split follows that one's repair: shown the
+ * length, that repair would answer it with no check that code only moved.
+ * Otherwise `log` as it stands.
+ */
+export const withoutDeferredSplit = (
+  session: FixSession,
+  failedStep: string,
+  log: string
+): string => {
+  if (
+    !OTHER_FAILED_CHECK.test(log) ||
+    splittableFiles(session, failedStep, log).length === 0
+  ) {
+    return log;
+  }
+
+  const lines = log.split('\n');
+  const [from, to] = lineLimitBlock(lines);
+
+  return [...lines.slice(0, from - 1), ...lines.slice(to)]
+    .filter((line) => !line.startsWith('VERDICT  '))
+    .join('\n');
 };

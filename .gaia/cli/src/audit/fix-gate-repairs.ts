@@ -40,28 +40,40 @@ const isRepairSpent = (
   return repaired.has(failedStep) || counted >= MAX_GATE_REPAIRS;
 };
 
-/** Sends an ordinary failure to the security writers whose tests `log` names (`withoutDeferredSplit`), else to the fixer. */
+/**
+ * Sends an ordinary failure to the security writers whose tests the log names,
+ * else to the fixer. While a split waits on this repair, both read a copy of the
+ * log that leaves the line-limit failure out (`withoutDeferredSplit`).
+ */
 const repairStep = async (
   session: FixSession,
   {failedStep, log, logFile}: {failedStep: string; log: string; logFile: string}
 ): Promise<void> => {
+  const shown = withoutDeferredSplit(session, failedStep, log);
+  const shownFile =
+    shown === log ? logFile : logFile.replace(/\.log$/, '-shown.log');
+
+  if (shown !== log) session.context.effects.writeFile(shownFile, shown);
+
   // The manifest's report names a writer's new test, whose answer only the
   // fixer can give.
-  const failures = withoutDeferredSplit(log);
   const writerFiles = session.securityPaths.filter(
     (file) =>
       failedStep !== MANIFEST_STEP_NAME &&
       session.writers.has(file) &&
-      failures.includes(file)
+      shown.includes(file)
   );
 
   for (const file of writerFiles) {
     // eslint-disable-next-line no-await-in-loop -- each writer repair is checked against the tree the one before it left
-    await repairWriterFile(session, file, {failedStep, logFile});
+    await repairWriterFile(session, file, {
+      failedStep,
+      logFile: shownFile,
+    });
   }
 
   if (writerFiles.length === 0) {
-    await repairByFixer(session, {logFile, step: failedStep});
+    await repairByFixer(session, {logFile: shownFile, step: failedStep});
   }
 };
 

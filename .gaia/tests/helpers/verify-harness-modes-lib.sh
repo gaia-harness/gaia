@@ -65,6 +65,7 @@ verify_run_line_limit() {
     if verify_git rev-parse -q --verify "${GAIA_VERIFY_LINE_LIMIT_BASE}^{commit}" >/dev/null 2>&1; then
       line_limit_base="$GAIA_VERIFY_LINE_LIMIT_BASE"
       rerun_commit="$line_limit_base"
+      rerun_name="named base"
     else
       printf 'WARN  GAIA_VERIFY_LINE_LIMIT_BASE names no commit here; line-limit measures from the merge base with main\n'
     fi

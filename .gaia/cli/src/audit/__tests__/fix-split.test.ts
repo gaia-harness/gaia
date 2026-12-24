@@ -15,7 +15,6 @@ import {
   GROWN,
   lineCountOf,
   lineLimitRound,
-  lintThenLineLimitRound,
   PARTS,
   SCRIPT,
   SECURITY_PARTS,
@@ -100,28 +99,6 @@ describe(
 
       expect(specs[3]?.prompt).toContain('failed at its line-limit step');
       expect(outcome.abandoned).toBeUndefined();
-      expect(outcome.isCommitted).toBe(true);
-    });
-
-    test('has another check of the same round repaired before the split', async () => {
-      const {outcome, specs} = await fixRound(scratch, FILE, {
-        harness: lintThenLineLimitRound(),
-        steps: (root) => [
-          writesAccessBehavior(root),
-          writesSecurityTest(root),
-          answersManifest(root, SECURITY_TEST, [FILE, SECURITY_TEST]),
-          edits(root, {}),
-          splitsSecurityTest(root),
-          answersManifest(root, SECURITY_PARTS, [
-            FILE,
-            SECURITY_TEST,
-            SECURITY_PARTS,
-          ]),
-        ],
-      });
-
-      expect(specs[3]?.prompt).toContain('failed at its verify-harness step');
-      expect(specs[4]?.prompt).toContain('failed at its line-limit step');
       expect(outcome.isCommitted).toBe(true);
     });
 

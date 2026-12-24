@@ -38,8 +38,9 @@
 # `release manifest --check` alone and reports every other step as skipped.
 #
 # A failing check is re-run on the merge base with refs/remotes/origin/main, in
-# a temporary worktree; round mode re-runs line-limit on the audited head
-# instead when GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD and
+# a temporary worktree; round mode re-runs line-limit on the commit
+# GAIA_VERIFY_LINE_LIMIT_BASE names instead, or on the audited head when
+# GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD and
 # GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE each name a commit. A failure
 # that reproduces there prints PRE-EXISTING (with "main is red" for the merge
 # base) and does not fail the run. The ref is never fetched; a missing one is a

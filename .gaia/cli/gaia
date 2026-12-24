@@ -36706,20 +36706,23 @@ var overLimitFiles = (failedStep, log) => {
   const lines2 = log.split("\n");
   return lines2.slice(...lineLimitBlock(lines2)).flatMap((line) => OFFENDING_FILE.exec(line)?.[1] ?? []);
 };
-var withoutDeferredSplit = (log) => {
-  if (!OTHER_FAILED_CHECK.test(log)) return log;
-  const lines2 = log.split("\n");
-  const [from, to] = lineLimitBlock(lines2);
-  return [...lines2.slice(0, from), ...lines2.slice(to)].join("\n");
-};
-var filesToSplit = ({ context }, failedStep, log) => {
+var splittableFiles = ({ context }, failedStep, log) => {
   const files = overLimitFiles(failedStep, log);
-  if (files.length === 0 || OTHER_FAILED_CHECK.test(log)) return [];
+  if (files.length === 0) return [];
   const changed2 = /* @__PURE__ */ new Set([
     ...trackedChanges(context),
     ...untrackedPaths(context)
   ]);
   return files.every((file2) => isTypeScript(file2) && changed2.has(file2)) ? files : [];
+};
+var filesToSplit = (session, failedStep, log) => OTHER_FAILED_CHECK.test(log) ? [] : splittableFiles(session, failedStep, log);
+var withoutDeferredSplit = (session, failedStep, log) => {
+  if (!OTHER_FAILED_CHECK.test(log) || splittableFiles(session, failedStep, log).length === 0) {
+    return log;
+  }
+  const lines2 = log.split("\n");
+  const [from, to] = lineLimitBlock(lines2);
+  return [...lines2.slice(0, from - 1), ...lines2.slice(to)].filter((line) => !line.startsWith("VERDICT  ")).join("\n");
 };
 
 // src/audit/fix-split.ts
@@ -36915,15 +36918,20 @@ var isRepairSpent = (repaired, failedStep, isManifestRepaired) => {
   return repaired.has(failedStep) || counted >= MAX_GATE_REPAIRS;
 };
 var repairStep = async (session, { failedStep, log, logFile }) => {
-  const failures = withoutDeferredSplit(log);
+  const shown = withoutDeferredSplit(session, failedStep, log);
+  const shownFile = shown === log ? logFile : logFile.replace(/\.log$/, "-shown.log");
+  if (shown !== log) session.context.effects.writeFile(shownFile, shown);
   const writerFiles = session.securityPaths.filter(
-    (file2) => failedStep !== MANIFEST_STEP_NAME && session.writers.has(file2) && failures.includes(file2)
+    (file2) => failedStep !== MANIFEST_STEP_NAME && session.writers.has(file2) && shown.includes(file2)
   );
   for (const file2 of writerFiles) {
-    await repairWriterFile(session, file2, { failedStep, logFile });
+    await repairWriterFile(session, file2, {
+      failedStep,
+      logFile: shownFile
+    });
   }
   if (writerFiles.length === 0) {
-    await repairByFixer(session, { logFile, step: failedStep });
+    await repairByFixer(session, { logFile: shownFile, step: failedStep });
   }
 };
 var gateWithRepairs = async (session, pass = "") => {
