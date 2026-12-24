@@ -225,13 +225,14 @@ const tierSteps = (
   return [...leadSteps, ...maintainerSteps, ...fixTierSteps];
 };
 
-// `pnpm pw` exits 75 when another run holds the Storybook lock: no test ran, so
+// `pnpm pw` exits 75 when another run holds the Storybook lock, or when a
+// Storybook server started without it is serving the build: no test ran, so
 // there is nothing for a repair to fix.
 const parkOnRefusal = (step: GateStep, {exitCode}: ProcessResult): void => {
   if (exitCode === 75) {
     throw new AuditStop(
       'parked',
-      `final gate: ${step.name} was refused while another run held the lock`
+      `final gate: ${step.name} was refused while another run or Storybook server was using this checkout's Storybook build`
     );
   }
 };

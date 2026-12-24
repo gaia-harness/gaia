@@ -8,7 +8,8 @@ import {describeHeldLock} from './storybook-lock';
 import type {StorybookLock} from './storybook-lock';
 import {isProcessAlive, readProcessStatFields} from './worker-server';
 
-// What `storybook-run.ts` decides and drives once it has asked for the lock.
+// What `storybook-run.ts` decides and drives around the lock. Run as a script,
+// this file is the supervisor `startSupervisedStep` starts.
 
 export type StorybookMode = 'build' | 'test';
 
