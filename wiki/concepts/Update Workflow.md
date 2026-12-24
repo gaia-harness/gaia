@@ -74,7 +74,7 @@ Two teammates never update at once: an update run claims its release with a draf
 - **A tie-break leaves one PR.** The run re-lists after opening its PR. When a claim with a lower PR number exists, it closes only its own PR and remote branch, removes its own worktree and local branch, and stops, naming the other claim.
 - **Claim gh failures fail open.** A missing or unauthenticated gh, a failed list, a refused claim commit, a rejected push or a failed create warns, skips the claim and continues the update. A failed fetch or close of the user's own earlier claim stops the run.
 - **Step 11 pushes into the existing PR.** The update commit goes onto the claim's branch and fills in the same draft PR rather than opening another.
-- **The statusline shows it.** A teammate's claim renders as an in-progress nudge, the user's own as a resume nudge; see [[Claude Integration]] (`### Statusline (no hook)`).
+- **The statusline shows it.** A teammate's claim renders as an in-progress nudge, the user's own as a resume nudge (except the claim a finished run dropped, while its update hold lasts); see [[Claude Integration]] (`### Statusline (no hook)`).
 
 ## Pull mode
 
