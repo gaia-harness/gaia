@@ -55,7 +55,7 @@ const HOOKS_SEGMENT = '.claude/hooks/';
  */
 const rewriteHookCommand = (command: string, hooksFolder: string): string => {
   const rewritten = command
-    .replace(HOOK_COMMAND_PREFIX, `"${hooksFolder}/`)
+    .replaceAll(HOOK_COMMAND_PREFIX, `"${hooksFolder}/`)
     .replaceAll(PROJECT_DIR_HOOKS, (_match, open?: string, close?: string) =>
       open === undefined ?
         `"${hooksFolder}"/`

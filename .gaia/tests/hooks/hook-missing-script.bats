@@ -49,7 +49,7 @@ refused_with_the_way_out() { # <script> <case>
   done
 }
 
-@test "with the sweep's script missing, only EnterWorktree and the ToolSearch that loads it go through, by the payload's own tool_name" {
+@test "with the sweep's script missing, only EnterWorktree and ToolSearch go through, by the payload's own tool_name" {
   local file command payload
   for file in "${SETTINGS_FILES[@]}"; do
     command=$(blocking_commands "$file" | grep -F autonomy-sweep.sh)

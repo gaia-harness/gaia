@@ -40422,7 +40422,7 @@ var parseSettings = (text, what) => {
 var PROJECT_DIR_HOOKS = /(")?\$\{?CLAUDE_PROJECT_DIR\}?(")?\/\.claude\/hooks\//g;
 var HOOKS_SEGMENT = ".claude/hooks/";
 var rewriteHookCommand = (command, hooksFolder) => {
-  const rewritten = command.replace(HOOK_COMMAND_PREFIX, `"${hooksFolder}/`).replaceAll(
+  const rewritten = command.replaceAll(HOOK_COMMAND_PREFIX, `"${hooksFolder}/`).replaceAll(
     PROJECT_DIR_HOOKS,
     (_match, open2, close) => open2 === void 0 ? `"${hooksFolder}"/` : `"${hooksFolder}${close === void 0 ? "" : '"'}/`
   );
