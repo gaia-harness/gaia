@@ -29888,6 +29888,11 @@ var checkRunState = (conclusion) => {
   if (STOPPED_CONCLUSIONS.has(conclusion)) return "stopped";
   return FAILING_CONCLUSIONS.has(conclusion) ? "fail" : "pending";
 };
+var isRunningAction = ({
+  app,
+  state,
+  status
+}) => app === "github-actions" && typeof state !== "string" && status !== "waiting";
 var commitStatusState = (state) => {
   if (state === "success") return "pass";
   return state === "failure" || state === "error" ? "fail" : "pending";
@@ -29918,7 +29923,7 @@ var readRows = (context, sha2) => {
   };
   const runs = read(
     "check-runs",
-    ".check_runs[] | {id, name, state: .conclusion, url: .details_url}"
+    ".check_runs[] | {app: .app.slug, id, name, state: .conclusion, status, url: .details_url}"
   );
   const statuses = read(
     "statuses",
@@ -29932,9 +29937,51 @@ var readRows = (context, sha2) => {
     url: typeof row.url === "string" ? row.url : ""
   });
   return [
-    ...parseLines(runs).map(toRow(checkRunState)),
+    ...parseLines(runs).map((row) => ({
+      ...toRow(checkRunState)(row),
+      isActionsRun: row.app === "github-actions",
+      isRunningAction: isRunningAction(row)
+    })),
     ...newestPerName(parseLines(statuses).map(toRow(commitStatusState)))
   ];
+};
+var MISSING_CHECK_REREAD_SECONDS = 10;
+var readSettledRows = (context, sha2, required2) => {
+  const rows = readRows(context, sha2);
+  if (rows === void 0 || !rows.some((row) => row.isActionsRun === true) || rows.some((row) => row.isRunningAction === true) || required2.every((name) => rows.some((row) => row.name === name))) {
+    return rows;
+  }
+  context.effects.run("sleep", [String(MISSING_CHECK_REREAD_SECONDS)], {
+    cwd: context.root,
+    timeoutSeconds: GH_TIMEOUT_SECONDS
+  });
+  return readRows(context, sha2);
+};
+var CANCELLED_LEGS_TITLE = "Cancelled legs";
+var stopCancelledLegs = (context, rows, names) => {
+  const read = [];
+  for (const row of rows) {
+    if (row.isActionsRun !== true || row.state !== "fail" || !names.includes(row.name)) {
+      read.push(row);
+    } else {
+      const titles = context.effects.run(
+        "gh",
+        [
+          "api",
+          "--paginate",
+          `repos/{owner}/{repo}/check-runs/${row.id}/annotations`,
+          "--jq",
+          ".[].title"
+        ],
+        { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+      );
+      if (titles.exitCode !== 0) return void 0;
+      read.push(
+        titles.stdout.split("\n").includes(CANCELLED_LEGS_TITLE) ? { ...row, state: "stopped" } : row
+      );
+    }
+  }
+  return read;
 };
 var wasRed = (rows, name) => {
   const finished = rows.filter(
@@ -29952,6 +29999,52 @@ var stateOf = (rows, name) => {
     return "fail";
   }
   return own2.some((row) => row.state === "pass") ? "pass" : "pending";
+};
+var isUnfinished = (rows, name) => stateOf(rows, name) === "pending" && rows.some((row) => row.name === name || row.isRunningAction === true);
+
+// src/audit/ci-log-tail.ts
+var LOG_TAIL_LINES = 60;
+var OTHER_JOBS_LOG_LINES = 300;
+var jobOf = (line) => line.includes("	") ? line.slice(0, line.indexOf("	")) : "";
+var JOB_TIME = /^\d{4}-\d\d-\d\dT[\d.:]+Z$/u;
+var gatheredBy = (jobTimes, ownJob, required2) => {
+  const times = new Map(
+    jobTimes.split("\n").map((line) => {
+      const [name = "", ...stamps] = line.split("	");
+      return [
+        name,
+        stamps.map((stamp) => JOB_TIME.test(stamp) ? stamp : void 0)
+      ];
+    })
+  );
+  const ownStart = times.get(ownJob ?? "")?.[0];
+  return (job) => {
+    if (required2.includes(job)) return false;
+    const end = times.get(job)?.[1];
+    return ownStart === void 0 || end === void 0 || end <= ownStart;
+  };
+};
+var tailPerJob = (lines2, {
+  isGathered,
+  ownJob
+}) => {
+  const linesByJob = /* @__PURE__ */ new Map();
+  for (const line of lines2) {
+    const job = jobOf(line);
+    const jobLines = linesByJob.get(job);
+    if (jobLines === void 0) linesByJob.set(job, [line]);
+    else jobLines.push(line);
+  }
+  const own2 = linesByJob.get(ownJob ?? "") ?? [];
+  const others = [...linesByJob].filter(([job]) => job !== (ownJob ?? "") && isGathered(job)).map(([, jobLines]) => jobLines);
+  const otherTail = Math.min(
+    LOG_TAIL_LINES,
+    Math.ceil(OTHER_JOBS_LOG_LINES / Math.max(others.length, 1))
+  );
+  return [
+    ...others.flatMap((jobLines) => jobLines.slice(-otherTail)),
+    ...own2.slice(-LOG_TAIL_LINES)
+  ];
 };
 
 // src/audit/gate.ts
@@ -33648,7 +33741,6 @@ var WAIT_BOUND_MINUTES = 45;
 var WAIT_INTERVAL_SECONDS = 30;
 var WAIT_ATTEMPTS = WAIT_BOUND_MINUTES * 60 / WAIT_INTERVAL_SECONDS + 1;
 var WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
-var LOG_TAIL_LINES = 60;
 var CI_WAIT_STAGE = "Waiting for CI";
 var AUDIT_STATUS = "GAIA-Audit";
 var readRequiredNames = (context) => {
@@ -33688,22 +33780,37 @@ var readRequiredNames = (context) => {
     return void 0;
   }
 };
-var failureLogTail = (context, row, logs) => {
+var failureLogTail = (context, row, {
+  required: required2,
+  runs
+}) => {
   const runId = /\/actions\/runs\/(\d+)/.exec(row?.url ?? "")?.[1];
   if (runId === void 0) {
     return `no job log is available for this check (${row?.url ?? "no link"})`;
   }
-  const log = logs.get(runId) ?? context.effects.run("gh", ["run", "view", runId, "--log-failed"], {
+  const view = (...query) => context.effects.run("gh", ["run", "view", runId, ...query], {
     cwd: context.root,
     timeoutSeconds: GH_TIMEOUT_SECONDS
   }).stdout;
-  logs.set(runId, log);
-  const tail = log.trimEnd().split("\n").slice(-LOG_TAIL_LINES).join("\n");
+  const run84 = runs.get(runId) ?? {
+    jobTimes: view(
+      "--json",
+      "jobs",
+      "--jq",
+      ".jobs[] | [.name, .startedAt, .completedAt] | @tsv"
+    ),
+    log: view("--log-failed")
+  };
+  runs.set(runId, run84);
+  const tail = tailPerJob(run84.log.trimEnd().split("\n"), {
+    isGathered: gatheredBy(run84.jobTimes, row?.name, required2),
+    ownJob: row?.name
+  }).join("\n");
   return tail === "" ? `the failed job's log is empty (${row?.url})` : tail;
 };
 var requiredChecksProblem = (context, head, { isEveryRowRequired = false } = {}) => {
   const required2 = readRequiredNames(context);
-  const rows = readRows(context, head);
+  const rows = required2 === void 0 ? void 0 : readSettledRows(context, head, required2);
   if (required2 === void 0 || rows === void 0) {
     return `cannot read PR ${context.pr}'s required checks with gh`;
   }
@@ -33711,11 +33818,12 @@ var requiredChecksProblem = (context, head, { isEveryRowRequired = false } = {})
   if (red !== void 0) {
     return `required check ${red} is red or cancelled on the head; fix or rerun it, then run the audit again`;
   }
-  const pending = required2.find(
-    (name) => stateOf(rows, name) === "pending" && (isEveryRowRequired || rows.some((row) => row.name === name))
-  );
-  if (pending === void 0) return void 0;
-  return rows.some((row) => row.name === pending) ? `required check ${pending} has not passed on the head yet; wait for every required check to pass, then run the audit again` : `required check ${pending} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`;
+  const unfinished = required2.find((name) => isUnfinished(rows, name));
+  if (unfinished !== void 0) {
+    return rows.some((row) => row.name === unfinished) ? `required check ${unfinished} has not passed on the head yet; wait for every required check to pass, then run the audit again` : `required check ${unfinished} has no run on the head yet and may be waiting for the GitHub Actions jobs still queued or running there, such as ${rows.find((row) => row.isRunningAction)?.name}; wait for them to finish, or cancel one that is stuck, then run the audit again`;
+  }
+  const unstarted = isEveryRowRequired ? required2.find((name) => stateOf(rows, name) === "pending") : void 0;
+  return unstarted === void 0 ? void 0 : `required check ${unstarted} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`;
 };
 var unreadable = () => new AuditStop("parked", "CI failed and its checks could not be read");
 var settledRows = async (context, head, baseline) => {
@@ -33739,10 +33847,12 @@ var settledRows = async (context, head, baseline) => {
 var classifyFailures = async (context) => {
   const required2 = readRequiredNames(context);
   const head = context.effects.run("git", ["-C", context.root, "rev-parse", "HEAD"]).stdout.trim();
-  const before = readRows(context, context.preAuditHead);
-  if (required2 === void 0 || head === "" || before === void 0) {
+  const rows = readRows(context, context.preAuditHead);
+  if (required2 === void 0 || head === "" || rows === void 0) {
     throw unreadable();
   }
+  const before = stopCancelledLegs(context, rows, required2);
+  if (before === void 0) throw unreadable();
   const now = await settledRows(context, head, { before, required: required2 });
   const failing2 = required2.filter((name) => stateOf(now, name) === "fail");
   const blamed = failing2.filter((name) => !wasRed(before, name));
@@ -33754,7 +33864,7 @@ var classifyFailures = async (context) => {
   }
   logEvent(context, { blamed, kind: "ci", preexisting });
   if (blamed.length === 0) return { kind: "green" };
-  const logs = /* @__PURE__ */ new Map();
+  const runs = /* @__PURE__ */ new Map();
   const raw = blamed.map((name) => ({
     category: "ci",
     failure_scenario: failureLogTail(
@@ -33762,7 +33872,10 @@ var classifyFailures = async (context) => {
       now.find(
         (row) => row.name === name && (row.state === "fail" || row.state === "stopped")
       ),
-      logs
+      {
+        required: required2,
+        runs
+      }
     ),
     file: name,
     severity: "Critical",
@@ -33772,10 +33885,10 @@ var classifyFailures = async (context) => {
 };
 var waitOutPreAuditChecks = async (context, required2) => {
   for (let attempt = 1; attempt <= WAIT_ATTEMPTS; attempt += 1) {
-    const rows = readRows(context, context.preAuditHead);
+    const rows = readSettledRows(context, context.preAuditHead, required2);
     if (rows === void 0) return;
     const running = required2.filter(
-      (name) => stateOf(rows, name) === "pending" && !wasRed(rows, name) && rows.some((row) => row.name === name)
+      (name) => isUnfinished(rows, name) && !wasRed(rows, name)
     );
     if (running.length === 0) return;
     context.stage?.(CI_WAIT_STAGE);
@@ -34821,6 +34934,47 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
 // src/audit/worded-name.ts
 import path47 from "node:path";
 
+// src/residue/shortened.ts
+var SHOWN_CHARACTERS = 3e3;
+var PARTS = String.raw`\\.|(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)|\x60+|&#?\w{1,31};`;
+var partAt = (text, at) => {
+  for (const { 0: part2, 1: fence2 = "", index } of text.matchAll(
+    // eslint-disable-next-line sonarjs/super-linear-regex -- only hundreds of stray backtick runs, each of another length, are slow, and a scanner by hand would be longer than this file
+    new RegExp(PARTS, "gu")
+  )) {
+    if (index >= at) return void 0;
+    const end = index + part2.length;
+    if (end > at) return { end, fence: fence2, start: index };
+  }
+  return void 0;
+};
+var isInsidePair = (text, at) => text[at - 1] === "`" && text[at] === "`" || (text.codePointAt(at - 1) ?? 0) > 65535;
+var withoutTags = (text) => text.replaceAll(
+  new RegExp(`${PARTS}|<`, "gu"),
+  (part2) => part2 === "<" ? "&lt;" : part2
+);
+var shortened = (text) => {
+  if (text.length <= SHOWN_CHARACTERS) return text;
+  let headEnd = SHOWN_CHARACTERS / 2;
+  let tailStart = text.length - SHOWN_CHARACTERS / 2;
+  while (isInsidePair(text, headEnd)) headEnd -= 1;
+  while (isInsidePair(text, tailStart)) tailStart += 1;
+  const headPart = partAt(text, headEnd);
+  const tailPart = partAt(text, tailStart);
+  const headFence = headPart?.fence ?? "";
+  const tailFence = tailPart?.fence ?? "";
+  if (headPart !== void 0 && headFence === "") headEnd = headPart.start;
+  if (tailPart !== void 0 && tailFence === "") tailStart = tailPart.end;
+  const head = text.slice(0, headEnd).trimEnd();
+  const tail = text.slice(tailStart).trimStart();
+  const leftOut = tailStart - headEnd;
+  return [
+    withoutTags(headFence === "" ? head : `${head} ${headFence}`),
+    `[... ${leftOut} characters left out ...]`,
+    withoutTags(tailFence === "" ? tail : `${tailFence} ${tail}`)
+  ].join(" ");
+};
+
 // src/residue/left-row.ts
 var FOLDED_DETAIL_CLOSE = "</details>";
 var ROW_FOLD_OPEN = "<details><summary>Impact and suggested fix</summary>";
@@ -34898,7 +35052,9 @@ var leftRowLines = (given, links) => {
   const { fix, problem } = splitFix(row.summary);
   const lead = leadOf(problem);
   const title = rowText(lead === "" ? problem : asSentenceEnd(lead));
-  const impact = rowText(row.impact ?? "") || rowText(problem.slice(lead.length)) || NOT_GIVEN_BY_REVIEW;
+  const impact = shortened(
+    rowText(row.impact ?? "") || rowText(problem.slice(lead.length))
+  ) || NOT_GIVEN_BY_REVIEW;
   const severity = severityOf(row.severity);
   const link = lineLink(links, row);
   const labels = [

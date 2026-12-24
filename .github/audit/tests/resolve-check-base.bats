@@ -19,26 +19,8 @@
 #
 
 setup() {
-  THIS_DIRECTORY="$( cd "$( dirname "$BATS_TEST_FILENAME" )" && pwd )"
-  SCRIPT="$THIS_DIRECTORY/../resolve-check-base.sh"
-  [ -x "$SCRIPT" ]
-
-  CHECK="Vitest and Playwright"
-
-  SANDBOX="$BATS_TEST_TMPDIR/sandbox"
-  mkdir -p "$SANDBOX"
-
-  git -C "$SANDBOX" init --quiet --initial-branch=main
-  git -C "$SANDBOX" config user.email "test@example.com"
-  git -C "$SANDBOX" config user.name "Test"
-  git -C "$SANDBOX" config commit.gpgsign false
-
-  # Base commit on main; the PR branch diverges from here.
-  echo "# readme" > "$SANDBOX/README.md"
-  git -C "$SANDBOX" add README.md
-  git -C "$SANDBOX" commit --quiet -m "init"
-
-  git -C "$SANDBOX" checkout --quiet -b feature
+  . "$BATS_TEST_DIRNAME/helpers/resolve-check-base-sandbox.sh"
+  make_check_base_sandbox
 
   # Default: gh reachable with a token, but no green checks mapped yet.
   install_gh_mock
@@ -52,18 +34,6 @@ run_in_sandbox() {
 # Run the script with an explicit (or empty) check-name argument.
 run_in_sandbox_named() {
   ( cd "$SANDBOX" && "$SCRIPT" "$@" )
-}
-
-# Add a commit on the feature branch. $1 = file/commit marker.
-add_commit() {
-  local marker="$1"
-  echo "$marker" > "$SANDBOX/${marker}.txt"
-  git -C "$SANDBOX" add "${marker}.txt"
-  git -C "$SANDBOX" commit --quiet -m "$marker"
-}
-
-sha_of() {
-  git -C "$SANDBOX" rev-parse "$1"
 }
 
 # Install a fake `gh`. $@ = "sha=check-name" pairs, each meaning "this commit
