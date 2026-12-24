@@ -524,7 +524,10 @@
     "apps/web/.playwright/react-perf/harness-entry.ts": "owned",
     "apps/web/.playwright/react-perf/types.ts": "owned",
     "apps/web/.playwright/story-index.ts": "owned",
+    "apps/web/.playwright/storybook-lock.ts": "owned",
+    "apps/web/.playwright/storybook-run.ts": "owned",
     "apps/web/.playwright/storybook-server.ts": "owned",
+    "apps/web/.playwright/storybook-steps.ts": "owned",
     "apps/web/.playwright/storybook.ts": "owned",
     "apps/web/.playwright/theme.ts": "owned",
     "apps/web/.playwright/utils.ts": "owned",
@@ -855,7 +858,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-23T19:28:15.898Z",
+  "generated": "2026-12-24T05:23:55.115Z",
   "regions": [],
   "version": "2.4.1"
 }

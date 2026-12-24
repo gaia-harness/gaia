@@ -10,6 +10,7 @@ import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
 import {withNewFilesMarked} from './gate-new-files.js';
 import {selectGatePaths} from './gate-path-pattern.js';
+import {unfinishedPark} from './model.js';
 import {oracleOutcome} from './oracle-notice.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -34,7 +35,7 @@ export type GateStep = {
   isLoggedWhole?: boolean;
   /** Whether a step that did not fail says it tested nothing, so it is logged as skipped. */
   isSkipped?: (result: ProcessResult) => boolean;
-  /** Whether the result fails the step, and what to add to the log; else a non-zero exit fails it. */
+  /** Whether the result fails the step, and what to add to the log; else a non-zero exit fails it. Exit 75 parks before either. */
   judge?: (result: ProcessResult) => {isFailing: boolean; log: string};
   name: string;
   timeoutSeconds: number;
@@ -224,6 +225,17 @@ const tierSteps = (
   return [...leadSteps, ...maintainerSteps, ...fixTierSteps];
 };
 
+// `pnpm pw` exits 75 when another run holds the Storybook lock, or when a
+// Storybook server started without it is serving the build: no test ran, so
+// there is nothing for a repair to fix.
+const parkOnRefusal = (step: GateStep, {exitCode}: ProcessResult): void => {
+  if (exitCode === 75) {
+    throw unfinishedPark(
+      `final gate: ${step.name} was refused while another run or Storybook server was using this checkout's Storybook build`
+    );
+  }
+};
+
 /** Runs `steps` in order, logging each, and stops at the first that fails. */
 export const runSteps = async (
   context: FlowContext,
@@ -266,6 +278,7 @@ export const runSteps = async (
     let verdict: ReturnType<NonNullable<GateStep['judge']>>;
 
     try {
+      parkOnRefusal(step, result);
       verdict = step.judge?.(result) ?? {
         isFailing: result.exitCode !== 0,
         log: '',
