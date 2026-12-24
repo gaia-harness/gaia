@@ -260,7 +260,7 @@ mv -f "$scratch/STATE.md" "$state_file" || park_fail "cannot save $state_file"
 if [ -n "$held_commit" ]; then
   printf 'autonomy-park: not pushed: commit %s holds an unexplained protected change\n' "$held_commit" >&2
 elif [ "$local_only" = 0 ] && ! push_output="$(git -C "$tree_root" push -u origin "$branch" 2>&1)"; then
-  # Git ends a refused push with its own lines, which never say why. The reason
+  # Git's own lines end a refused push and may not say why. The reason
   # is above them: a FAIL line of GAIA's pre-push checks, which print a summary
   # after it; else the server's last `remote:` line; else git's `! [rejected]`
   # line, since a pre-push hook that passed has printed lines of its own; else

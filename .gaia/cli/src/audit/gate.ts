@@ -339,7 +339,7 @@ const runTier = async (
   }: {
     label: string;
     manifestStep?: () => GateStep;
-    /** The fix's declared pathspecs; undefined when no result file declares any. */
+    /** The fix's declared pathspecs; `runGate` passes none, so its tier has no undeclared-files step. */
     newFiles?: readonly string[];
     tier: GateTier;
   }
