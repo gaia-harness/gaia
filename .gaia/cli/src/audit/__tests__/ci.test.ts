@@ -253,7 +253,7 @@ const preAuditReads = (effects: FakeEffects): number =>
   ).length;
 
 describe('requiredChecksProblem', () => {
-  test('judges a commit status by its newest post, and does not wait for a check with no run', () => {
+  test('judges a commit status by its newest post, and does not wait for a check with no run when no Actions job runs', () => {
     const {context, effects} = setup({
       heads: {
         [OLD_HEAD]: {
@@ -320,7 +320,7 @@ describe('settlePreAuditCi', () => {
     ]);
   });
 
-  test('does not wait for a required check with no run at the pre-audit head', async () => {
+  test('does not wait for a required check with no run when nothing runs at the pre-audit head', async () => {
     const {context, effects} = setup({wait: {exitCode: 0}});
     const slept = instantSleeps(effects);
 

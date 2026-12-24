@@ -74,7 +74,7 @@ Before a later audit, review the same way, but only what you committed since the
 1. Put wording the user approved word for word under `## Approved wording` in the pull request body, and each deliberate choice a reviewer may question under `## Design choices`, one bullet each. A choice never holds back a Critical, Major or security finding.
 2. Push, then run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 90` in the background: it waits up to 45 minutes. Never use `gh pr checks --required --watch` for this: GitHub lists a required check that waits on other jobs, such as `Vitest and Playwright`, only when those jobs end, so the watch can end green before it.
    - `GREEN`: go on.
-   - `CHECK_FAILED`: a `GAIA-Audit` failure is an earlier audit's verdict on this head, so go on when it is the only one. For any other, read the job log, run a flake again or push a fix, then wait again.
+   - `CHECK_FAILED`: a `GAIA-Audit` failure is an earlier audit's verdict on this head, so when it is the only one, wait for the rest with `gh pr checks <N> --watch` and go on. For any other, read the job log, run a flake again or push a fix, then wait again.
    - `CONFLICTING`: merge the default branch in, push, and wait again.
    - `TIMEOUT`: stderr says why. When no required check is declared, wait for the checks there are with `gh pr checks <N> --watch`, then go on. When a check it names still runs, wait again. When it never started and nothing else runs, go on.
    - `MERGED` or `CLOSED`: stop, and say so.

@@ -102,6 +102,18 @@ const UNFINISHED_TABLE: readonly (readonly [
   ['red, third-party status pending', FAILED, THIRD_PARTY_STATUS, RED, false],
 ];
 
+test('the refusal names a job that holds the audit, so a stuck one can be found', () => {
+  const {context} = setup({
+    heads: {[OLD_HEAD]: {runs: [GREEN, reported('stuck job', null)]}},
+    required: ['build', 'missing'],
+    wait: {exitCode: 0},
+  });
+
+  expect(requiredChecksProblem(context, OLD_HEAD)).toContain(
+    'such as stuck job;'
+  );
+});
+
 describe('a required check beside whatever else runs on the head', () => {
   test.each(UNFINISHED_TABLE)(
     '%s',

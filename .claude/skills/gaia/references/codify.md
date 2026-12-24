@@ -175,7 +175,7 @@ When any `git` or `gh` command below fails, print its error and end the run. Do 
 5. **Wait for the required checks** with `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 90` in the background.
    - `GREEN` or `TIMEOUT` (the checks are only slow, or none is required): go on.
    - `CHECK_FAILED`: read the check's log, say which and why, and end the run with the pull request open.
-   - `CONFLICTING`: repair it by that page's `### Conflict found mid-wait`, then come back to this step.
+   - `CONFLICTING`: repair it by steps 1 and 2 of that page's `### Conflict found mid-wait`, then come back to this step.
    - `MERGED`: go to step 8.
    - `CLOSED` or exit 2: print what stderr says and end the run.
 6. **Ask to merge** with `AskUserQuestion`, header `Merge codify PR?`, question `Merge PR #<N> now, or leave it open for review?`:

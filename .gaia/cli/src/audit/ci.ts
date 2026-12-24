@@ -152,7 +152,7 @@ export const requiredChecksProblem = (
   if (unfinished !== undefined) {
     return rows.some((row) => row.name === unfinished) ?
         `required check ${unfinished} has not passed on the head yet; wait for every required check to pass, then run the audit again`
-      : `required check ${unfinished} has no run on the head yet while other GitHub Actions jobs still run there, and may be waiting for them; wait for them to finish, then run the audit again`;
+      : `required check ${unfinished} has no run on the head yet and may be waiting for the GitHub Actions jobs still queued or running there, such as ${rows.find((row) => row.isRunningAction)?.name}; wait for them to finish, or cancel one that is stuck, then run the audit again`;
   }
 
   // Waiting never ends a check that has not started.
