@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# SC2016 is intentional file-wide: single-quoted case patterns match the literal
-# text $HOME/$PWD/${PWD}, so shell expansion is deliberately suppressed. SC2034
-# and SC2154 are off because this hook and its lib/rm-*.sh files share variables.
-# shellcheck disable=SC2016,SC2034,SC2154
+# SC2034 and SC2154 are off because this hook and its lib/rm-*.sh files share
+# variables.
+# shellcheck disable=SC2034,SC2154
 # PreToolUse Bash hook: deny dangerous `rm -rf` invocations.
 #
 # The `rm` command word is matched case-insensitively and through quote/backslash
@@ -115,13 +114,14 @@
 # sandbox. It is the second layer, never the first.
 #
 # LAYOUT. Everything above `main` loads definitions: sourcing this file defines
-# the helpers and constants of its three libraries and judges nothing. The executed body lives in `main`,
-# called from the bottom only when the file is run rather than sourced, so a test
-# can source the file and assert an internal helper directly instead of inferring
-# it from an end-to-end verdict. `set -euo pipefail` therefore sits inside `main`,
-# not at the top: at the top, a `source` would push those options onto the
-# *caller's* shell. Nothing above `main` depends on them: under errexit, a library
-# bash 3.2 cannot parse would end the hook before `main` could refuse the call.
+# the helpers and constants of its three libraries and judges nothing. The
+# executed body lives in `main`, called from the bottom only when the file is
+# run rather than sourced, so a test can source the file and assert an internal
+# helper directly instead of inferring it from an end-to-end verdict. `set -euo
+# pipefail` therefore sits inside `main`, not at the top: at the top, a `source`
+# would push those options onto the *caller's* shell. Nothing above `main`
+# depends on them: under errexit, a library bash 3.2 cannot parse would end the
+# hook before `main` could refuse the call.
 
 # The definitions, in three libraries beside this hook: how the command text is
 # read, which absolute paths are removable, and the verdict on one `rm` segment.
@@ -198,10 +198,14 @@ main() {
     exit 2
   fi
 
-  # Each library's last definition, so one cut short part way refuses too.
+  # Each library's last definition, so one cut short part way refuses too. Only a
+  # call that can run an `rm` is refused, so the copy that restores it still runs.
+  gaia_safe_splice_continuations "$command"
+  gaia_safe_strip_quote_bytes_or_refuse "$GAIA_SAFE_STRIPPED"
   for definition in rm-command-text:neutralize_quoted_separators \
     rm-scratch-paths:_rm_repository_relative_hint rm-target-verdict:_rm_judge_segment; do
     if ! type "${definition#*:}" >/dev/null 2>&1; then
+      [[ "$GAIA_SAFE_STRIPPED" == *[Rr][Mm][[:space:]]* ]] || exit 0
       printf 'BLOCKED: block-rm-rf.sh cannot load lib/%s.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' "${definition%%:*}" >&2
       exit 2
     fi
@@ -212,26 +216,24 @@ main() {
   # inline `git commit -m "…" && git push` would otherwise pay for nothing.
   #
   # All three ingredients are required, and gating on `rm` is equivalence-preserving
-  # rather than a heuristic: the walk only ever rewrites `;`, `&`, and `|` to spaces,
+  # rather than a heuristic: the walk only ever rewrites `;`, `&`, and `|` to spaces
+  # and repeats text with a substitution emptied, its delimiters kept,
   # so it can neither synthesize the letters of `rm` nor remove them, and it neither
   # writes nor deletes a quote or backslash byte. The probe below therefore returns
   # the same verdict on the walked command as on the unwalked one, which makes
   # skipping the walk a no-op by construction, not a judgment call.
   #
-  # The probe is the glob spelling of the command-word rule above, and it has to
-  # stay in step with it: drop the bytes bash's quote removal drops, then match `rm`
+  # The probe is the glob spelling of `rm_word` in lib/rm-command-text.sh, and it
+  # has to stay in step with it: drop the bytes bash's quote removal drops, then match `rm`
   # case-insensitively. A gate that knows only the literal lowercase spelling skips
   # the walk for `RM -rf ";" $HOME`, segment extraction then stops at the quoted `;`,
   # and `$HOME` is never tokenized, so widening the greps alone leaves this site
   # blind and the whole fix hollow.
   #
   # The probe reads a spliced copy, so an `rm` split by a continuation is still
-  # seen. The walk reads the text as sent: spliced first, a comment that ends in a
-  # backslash would swallow the line after it.
-  gaia_safe_splice_continuations "$command"
-  gaia_safe_strip_quote_bytes_or_refuse "$GAIA_SAFE_STRIPPED"
-  if [[ "$GAIA_SAFE_STRIPPED" == *[Rr][Mm]* && "$command" == *[\"\']* && "$command" == *[\;\&\|]* ]]; then
-    command=$(neutralize_quoted_separators "$command")
+  # seen. The walk reads the text as sent; its own comment says why.
+  if [[ "$GAIA_SAFE_STRIPPED" == *[Rr][Mm]* && "$command" == *[\"\'\`\(\{]* && "$command" == *[\;\&\|$'\n']* ]]; then
+    command=$(neutralize_quoted_separators "$command" with-emptied-substitutions)
   fi
 
   # Splice backslash-newline continuations before either grep reads $command.
@@ -261,7 +263,7 @@ main() {
   #
   # A looser short-circuit is fail-safe, not free. It can only ADD denials, never
   # turn a previously-denied command into an allow, because it decides what to
-  # *inspect* and the case arms below decide what to block. It does widen the
+  # *inspect* and the arms in lib/rm-target-verdict.sh decide what to block. It does widen the
   # false-deny surface: `git rm --cached -r .` now denies (the canonical
   # `git rm -r --cached .` already did), which is annoying but safe. Widen this
   # regex only with that asymmetry in mind.
@@ -305,10 +307,10 @@ main() {
   [[ -n "$rm_segments" ]] || exit 0
 
   # The registry-declared safe-scratch whitelist (block-rm-rf's only registry read),
-  # resolved ONCE per invocation. Best-effort: the hardcoded deny arms below do not
-  # depend on it, so if the resolver or registry is unreachable the guard keeps every
-  # protection and loses only the scratch carve-outs (an absolute scratch path then falls
-  # to the absolute-path deny -- the safe direction for a deny guard). No hardcoded
+  # resolved ONCE per invocation. Best-effort: lib/rm-target-verdict.sh's
+  # hardcoded deny arms do not depend on it, so if the resolver or registry is
+  # unreachable the guard keeps every protection and loses only the scratch
+  # carve-outs (an absolute scratch path then falls to the absolute-path deny -- the safe direction for a deny guard). No hardcoded
   # fallback list: an unreadable registry yields an empty whitelist,
   # never a hand-maintained copy of the set the registry now owns.
   # Both loads are bracketed in `set +e` because the errexit above sits in a

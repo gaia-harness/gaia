@@ -50,6 +50,7 @@ write_wiki_fixture() {
   write_fixture_classes "$1" '{"schema": 1, "outOfScope": ["wiki/**", ".claude/**", "**/*.md"],
     "instruction": [".claude/**", "**/CLAUDE.md"]}'
   mkdir -p "$1/.claude/rules" "$1/wiki/concepts" "$1/apps/web"
+  # shellcheck disable=SC2016  # literal Markdown backticks
   printf 'Read `wiki/concepts/A Page.md` and run it.\n' > "$1/.claude/rules/x.md"
   printf 'See wiki/concepts/C.md.\n' > "$1/apps/web/CLAUDE.md"
   printf 'doc\n' > "$1/wiki/concepts/A Page.md"

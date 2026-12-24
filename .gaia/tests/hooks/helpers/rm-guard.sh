@@ -21,11 +21,9 @@ rm_guard_setup() {
   SESSION_SCRATCHPAD="/private/tmp/claude-$CURRENT_USER_ID/-Users-you-projects-my-app/0b7c9e2a-1111-2222-3333-444455556666/scratchpad"
 }
 
-# Every payload here is about quoting, so the command text must reach the hook
-# byte-for-byte: delivery goes through `invoke_hook` (helpers/run-hook.sh)
-# rather than any local variant. Payloads are written in single quotes so
-# `$HOME` stays the literal 5-character string the guard must match, never this
-# machine's home.
+# The command text must reach the hook byte-for-byte, so delivery goes through
+# `invoke_hook` (helpers/run-hook.sh). Write a payload that holds `$HOME` in
+# single quotes: the guard matches the literal text, never this machine's home.
 run_hook_bash() {
   local command="$1"
   local json

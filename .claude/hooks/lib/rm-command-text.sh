@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # rm-command-text.sh: how block-rm-rf.sh reads the text of a command: which
 # separators end an `rm` segment, and the patterns for the `rm` command word and
-# its destructive flags. block-rm-rf.sh sources it from its own directory; it is
-# never run on its own and does no work at source time beyond the assignments.
+# its destructive flags. block-rm-rf.sh sources it from the lib/ folder beside
+# itself; it is never run on its own and does no work at source time beyond the
+# assignments.
 #
 # Bash 3.2 compatible (macOS default).
 
-# The patterns are read by block-rm-rf.sh.
-# shellcheck disable=SC2034
+# shellcheck disable=SC2034  # block-rm-rf.sh reads the patterns
 
 # The `rm` command word, matched the way bash RESOLVES it rather than the way it
 # is spelled. Bash removes quote and backslash bytes from a word before resolving
@@ -32,8 +32,9 @@
 # `r\m` degrades to today's verdict.
 #
 # All THREE `rm`-matching sites in block-rm-rf.sh share this rule: the two greps,
-# which take it as an ERE, and the walk gate, which needs the glob spelling of it. Anything that widens one has to widen the others in step, so the greps
-# take it from one definition and the gate's comment states the tie explicitly.
+# which take it as an ERE, and the walk gate, which needs the glob spelling of it.
+# Anything that widens one has to widen the others in step, so the greps take it
+# from one definition and the gate's comment states the tie explicitly.
 rm_word="[Rr][\\\"']*[Mm][\\\"']*"
 rm_anchor="(^|[^[:alnum:]_-])${rm_word}[[:space:]]+"
 
@@ -116,14 +117,23 @@ rm_flag="(-[a-zA-Z]*[rRfF]|--recursive|--force|--no-preserve-root)"
 #   p $(...) and any `(` that continues a word       u a plain (...)
 #   c ${...}   C ${...} inside double quotes, where a single quote is literal
 # An empty stack, p, u and b are command text: only there does a comment or a
-# heredoc start. Separators are rewritten in d, s, a and C.
+# heredoc start. Separators are rewritten in d, s, a, c and C.
+#
+# SUBSTITUTIONS. A separator inside `$(...)`, `<(...)` or backticks ends a command
+# there, but not the `rm` whose operand the substitution is, as in
+# `rm -rf "$(a | b)" .`. So with a second argument the walk also prints, on lines
+# of its own, each command text that holds one, with the substitution emptied to
+# `$()`. Judging those lines too can only add denials.
+#
+# Not caught: an operand after a separator escaped outside quotes, or after a line
+# break inside quotes. Reading on there would also judge the text after
+# `find -exec rm ... \;` and the later lines of a quoted message.
 #
 # A heredoc body is judged as a script of its own, because `bash <<'E'` runs it:
-# it starts on an empty stack, a quoted separator in it is rewritten, and its
-# terminator line puts back the stack the body interrupted. A `<<` whose
-# terminator line never comes is no heredoc here (`$((1 << 2))`), and a heredoc
-# inside a heredoc body is not tracked: an unpaired quote in it can still cause a
-# false deny.
+# it starts on an empty stack, a quoted separator in it is rewritten, a heredoc in
+# it has a body of its own, and its terminator line puts back the stack the body
+# interrupted, ending every body inside it. A `<<` whose terminator line never
+# comes is no heredoc here (`$((1 << 2))`); a `<<-` is not checked for one.
 #
 # The caller walks the text BEFORE it splices backslash-newline continuations.
 # Spliced first, a comment ending in a backslash would swallow the next line, and
@@ -133,32 +143,46 @@ rm_flag="(-[a-zA-Z]*[rRfF]|--recursive|--force|--no-preserve-root)"
 # whole: bash 3.2 converts the entire string on every cut in a multibyte locale.
 neutralize_quoted_separators() {
   local LC_ALL=C
-  local text=$1 length=${#1} neutralized_text='' i=0 character next chunk
-  local stack='' context='' interrupted_stack='' previous=$'\n' at_line_start=1
+  local text=$1 length=${#1} neutralized_text='' i=0 character next chunk depth=0
+  local stack='' context='' previous=$'\n' at_line_start=1
+  # The heredocs named but not yet read: entries heredoc_index to heredoc_count.
   local -a delimiters=() tab_flags=()
-  local heredoc_count=0 heredoc_index=0 in_body=0 delimiter='' strips_tabs=0 offset word_quote
+  local heredoc_count=0 heredoc_index=0 delimiter='' strips_tabs=0 offset word_quote
+  # The bodies the walk is inside, outermost first, each with what it interrupted.
+  local -a body_delimiters=() body_tab_flags=() body_stacks=() body_indexes=() body_counts=() body_frames=()
+  local body_depth=0 level
+  # One frame for each substitution the walk is inside, the whole text first.
+  # frame_texts holds a frame's own text up to its frame_starts offset.
+  local -a frame_texts=('') frame_starts=(0) frame_opens=(0) frame_splits=(0)
+  local frame=0 emptied_texts=''
 
   while ((i < length)); do
-    if ((in_body && at_line_start)); then
-      offset=$i
-      if ((strips_tabs)); then
-        while [[ "${text:offset:1}" == $'\t' ]]; do offset=$((offset + 1)); done
-      fi
-      if [[ "${text:offset:${#delimiter}}" == "$delimiter" ]]; then
-        next=${text:offset+${#delimiter}:1}
-        if [[ -z "$next" || "$next" == $'\n' ]]; then
-          offset=$((offset + ${#delimiter}))
-          neutralized_text+=${text:i:offset-i}
-          i=$offset
-          in_body=0
-          stack=$interrupted_stack
-          context=${stack: -1}
-          at_line_start=0
-          continue
+    if ((at_line_start)); then
+      at_line_start=0
+      for ((level = 0; level < body_depth; level++)); do
+        delimiter=${body_delimiters[level]}
+        offset=$i
+        if ((body_tab_flags[level])); then
+          while [[ "${text:offset:1}" == $'\t' ]]; do offset=$((offset + 1)); done
         fi
-      fi
+        [[ "${text:offset:${#delimiter}}" == "$delimiter" ]] || continue
+        next=${text:offset+${#delimiter}:1}
+        [[ -z "$next" || "$next" == $'\n' ]] || continue
+        offset=$((offset + ${#delimiter}))
+        neutralized_text+=${text:i:offset-i}
+        i=$offset
+        body_depth=$level
+        if ((frame != body_frames[level])); then
+          frame=${body_frames[level]}
+          frame_starts[frame]=$i
+        fi
+        stack=${body_stacks[level]}
+        context=${stack: -1}
+        heredoc_index=${body_indexes[level]}
+        heredoc_count=${body_counts[level]}
+        continue 2
+      done
     fi
-    at_line_start=0
 
     chunk=${text:i:128}
     chunk=${chunk%%[\\\"\'\$\`\(\)\}#\<\;\&\|$'\n']*}
@@ -182,14 +206,20 @@ neutralize_quoted_separators() {
         context=${stack: -1}
       fi
       # The bodies start on the line after the command that names them.
-      while ((heredoc_index < heredoc_count && !in_body)); do
+      while ((heredoc_index < heredoc_count)); do
         case "$context" in ''|[pub]) ;; *) break ;; esac
         delimiter=${delimiters[heredoc_index]}
         strips_tabs=${tab_flags[heredoc_index]}
         heredoc_index=$((heredoc_index + 1))
         if ((strips_tabs)) || [[ $'\n'"${text:i}"$'\n' == *$'\n'"$delimiter"$'\n'* ]]; then
-          in_body=1
-          interrupted_stack=$stack
+          body_delimiters[body_depth]=$delimiter
+          body_tab_flags[body_depth]=$strips_tabs
+          body_stacks[body_depth]=$stack
+          body_indexes[body_depth]=$heredoc_index
+          body_counts[body_depth]=$heredoc_count
+          body_frames[body_depth]=$frame
+          body_depth=$((body_depth + 1))
+          heredoc_index=$heredoc_count
           stack=''
           context=''
         fi
@@ -209,20 +239,19 @@ neutralize_quoted_separators() {
         ;;
       k)
         # A backtick ends the substitution the comment sits in, comment or not.
-        if [[ "$character" == '`' && "$stack" == *bk ]]; then
-          stack=${stack%??}
-          context=${stack: -1}
-          previous=x
+        if [[ "$character" != '`' || "$stack" != *bk ]]; then
+          neutralized_text+=$character
+          continue
         fi
-        neutralized_text+=$character
-        continue
+        stack=${stack%?}
+        context=b
         ;;
     esac
 
     # Backslash: the next character opens and closes nothing. A separator after
     # it inside quotes is still rewritten.
     if [[ "$character" == \\ ]]; then
-      case "$context$next" in [daC]';'|[daC]'&'|[daC]'|') next=' ' ;; esac
+      case "$context$next" in [dacC]';'|[dacC]'&'|[dacC]'|') next=' ' ;; esac
       neutralized_text+=$character$next
       i=$((i + 1))
       if [[ "$next" == $'\n' ]]; then
@@ -233,8 +262,16 @@ neutralize_quoted_separators() {
       continue
     fi
 
+    depth=${#stack}
     case "$context$character" in
       "a'"|d\"|b\`|p\)|[cC]\})
+        if [[ "$context" == [bp] ]]; then
+          chunk=${neutralized_text:frame_opens[frame]}
+          ((frame_splits[frame])) && emptied_texts+=${frame_texts[frame]}${neutralized_text:frame_starts[frame]}$'\n'
+          frame=$((frame - 1))
+          [[ "$chunk" == *[\;\&\|$'\n']* ]] && frame_splits[frame]=1
+          frame_starts[frame]=${#neutralized_text}
+        fi
         stack=${stack%?}
         context=${stack: -1}
         previous=x
@@ -244,7 +281,7 @@ neutralize_quoted_separators() {
         context=${stack: -1}
         previous=$character
         ;;
-      [daC]';'|[daC]'&'|[daC]'|')
+      [dacC]';'|[dacC]'&'|[dacC]'|')
         character=' '
         ;;
       a*)
@@ -304,7 +341,7 @@ neutralize_quoted_separators() {
           if [[ "${text:i:1}" == \< ]]; then
             character+=\<
             i=$((i + 1))
-          elif ((!in_body)); then
+          else
             # Read the delimiter ahead. The walk then passes over it as text.
             offset=$i
             strips_tabs=0
@@ -344,6 +381,20 @@ neutralize_quoted_separators() {
         ;;
     esac
     neutralized_text+=$character
+    if ((${#stack} > depth)) && [[ "$context" == [bp] ]]; then
+      frame_texts[frame]+=${neutralized_text:frame_starts[frame]}
+      frame=$((frame + 1))
+      frame_texts[frame]=''
+      frame_splits[frame]=0
+      frame_starts[frame]=${#neutralized_text}
+      frame_opens[frame]=${#neutralized_text}
+    fi
   done
   printf '%s' "$neutralized_text"
+  if [[ -n "${2:-}" ]]; then
+    ((frame == 0)) && frame_texts[0]+=${neutralized_text:frame_starts[0]}
+    ((frame_splits[0])) && emptied_texts+=${frame_texts[0]}
+    [[ -z "$emptied_texts" ]] || printf '\n%s' "$emptied_texts"
+  fi
+  return 0
 }

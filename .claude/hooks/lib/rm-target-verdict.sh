@@ -4,8 +4,8 @@
 # shellcheck disable=SC2016
 # rm-target-verdict.sh: judges the targets of one `rm` segment for
 # block-rm-rf.sh, whose header says which targets are denied and what this check
-# does not catch. block-rm-rf.sh sources it from its own directory; it is never
-# run on its own and does no work at source time.
+# does not catch. block-rm-rf.sh sources it from the lib/ folder beside itself; it
+# is never run on its own and does no work at source time.
 #
 # Bash 3.2 compatible (macOS default).
 
@@ -34,9 +34,9 @@ _rm_judge_segment() {
   read -r -a tokens < <(printf '%s\n' "$rm_segment")
 
   # Start at index 1. Token 0 is the `rm` command word, and it is never an operand:
-  # the anchor in rm-command-text.sh begins every segment AT that word (after its leading boundary
-  # byte, if any), so whatever spelling carried it here (`rm`, `RM`, `r""m`, `r\m`)
-  # arrives first and nothing else can.
+  # the anchor in rm-command-text.sh begins every segment AT that word (after its
+  # leading boundary byte, if any), so whatever spelling carried it here (`rm`,
+  # `RM`, `r""m`, `r\m`) arrives first and nothing else can.
   #
   # Skipping it by POSITION rather than by spelling is what admits a PATH-QUALIFIED
   # command word. `/bin/rm` reaches this loop as the token `/rm`, because the
@@ -63,9 +63,7 @@ _rm_judge_segment() {
   # assigns unconditionally, even on wordless input. Two edits would break that and
   # leave `tokens` unset at a count: adding a count UPSTREAM of the read, or making
   # the read CONDITIONAL. Either aborts the hook mid-body, and an aborted guard emits
-  # no deny, which is a silent allow. (A `continue` slipped between the read and the
-  # count is harmless by contrast: it skips the count along with the rest of the
-  # iteration.)
+  # no deny, which is a silent allow.
   #
   # (tokens is provably non-empty here anyway: rm_segment is guarded non-empty by the caller
   # and always carries the word.)

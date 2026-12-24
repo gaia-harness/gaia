@@ -11,8 +11,10 @@
 # Prints an `audited` and a `skip` record for each protected `root` and
 # `maintainerRoot` glob and each ENFORCEMENT_PATHS entry. An absent file adds
 # nothing. Returns 1 when a present file does not parse: a protected set whose
-# `root`, or `maintainerRoot` when present, is not an array of non-empty strings, or an ENFORCEMENT_PATHS array that is missing, unclosed, empty, or
-# holds a line that is not a comment or one single-quoted path.
+# `root`, or `maintainerRoot` when present, is not an array of non-empty
+# strings, or an ENFORCEMENT_PATHS array that is missing, unclosed, empty, or
+# holds a line that is not blank, not a comment and does not start with a
+# non-empty single-quoted path. Text after that path is ignored.
 # shellcheck disable=SC2016 # jq variables, not shell expansions
 _audit_scope_owner_records() {
   if [ -f "$1" ]; then

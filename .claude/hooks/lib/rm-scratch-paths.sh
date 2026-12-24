@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # rm-scratch-paths.sh: the absolute paths block-rm-rf.sh lets a flagged `rm`
 # remove, and the next step its absolute-path refusal names. block-rm-rf.sh
-# sources it from its own directory; it is never run on its own and does no work
-# at source time.
+# sources it from the lib/ folder beside itself; it is never run on its own and
+# does no work at source time.
 #
 # Bash 3.2 compatible (macOS default).
 
@@ -40,8 +40,8 @@ _rm_whitelisted_absolute() {
 # Code tells every session to keep its temporary files there, and GAIA's own dispatch
 # rule pre-clears output paths with `rm -f`, so denying it denied a prescribed spelling.
 # The scratchpad directory itself, the claude-<uid> directory, and the temp root stay
-# denied: only a child matches. An empty <uid> matches nothing, the safe direction. A `..`
-# escape never reaches this helper, because the traversal arm in `main` denies it first.
+# denied: only a child matches. An empty <uid> matches nothing, the safe direction. An absolute
+# `..` escape never reaches this helper: the traversal arm in `_rm_judge_segment` denies it first.
 _rm_in_session_scratchpad() {
   local token="$1" user_id="$2" temporary_root
   shift 2
@@ -67,8 +67,8 @@ _rm_in_session_scratchpad() {
 # parent that leads elsewhere does not match, and a token that is itself a symlink
 # never matches. <tmpdir> and its physical ancestors never match, even when the
 # name fits the template (a TMPDIR made with the same template under /tmp, or a
-# TMPDIR inside such a folder). A `..` segment never reaches this helper, because
-# the traversal arm in `main` denies it first.
+# TMPDIR inside such a folder). An absolute `..` path never reaches this helper, because
+# the traversal arm in `_rm_judge_segment` denies it first.
 _rm_in_gaia_temporary_folder() {
   local token="$1" temporary_directory="$2" name parent parent_physical root root_physical temporary_physical
   local template='^gaia-[a-z0-9]+(-[a-z0-9]+)*\.[A-Za-z0-9]{6}$'

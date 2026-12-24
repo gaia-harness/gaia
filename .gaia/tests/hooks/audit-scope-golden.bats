@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
-# The merge gate's decision over a golden table of path sets. Each case drives the real merge-gate hook end to end (a sandbox on a
-# `feature` branch off `main`, mirroring the sibling pr-merge-audit-check.bats
-# fixture) and asserts allow/deny.
+# The merge gate's decision over a golden table of path sets. Each case drives
+# the real merge-gate hook end to end (a sandbox on a `feature` branch off
+# `main`, mirroring the pr-merge-audit-check.bats fixture) and asserts
+# allow/deny.
 #
 # Assertion style: .claude/rules/bats-assertions.md.
 

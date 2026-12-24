@@ -5,6 +5,7 @@
 # Assertion style: .claude/rules/bats-assertions.md.
 
 setup() {
+  # shellcheck disable=SC2034  # the helper sourced below reads it
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   . "$BATS_TEST_DIRNAME/helpers/audit-scope-fixture.sh"
   audit_scope_fixture_setup

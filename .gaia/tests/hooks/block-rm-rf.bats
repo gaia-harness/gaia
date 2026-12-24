@@ -919,10 +919,9 @@ run_fixture_main_rmrf() {
 #
 # The guard resolves .gaia/scripts/main-root-lib.sh and state-registry-lib.sh
 # off BASH_SOURCE to read the scratch whitelist, under the `set -euo pipefail`
-# at :269. That errexit sits inside main(), which is a function rather than a
-# subshell, so an abort there IS the hook's exit -- and exit 2 is the
-# PreToolUse deny code, refusing every Bash tool call rather than the rm
-# footguns alone.
+# in `main`. That is a function rather than a subshell, so an abort there IS
+# the hook's exit -- and exit 2 is the PreToolUse deny code, refusing every
+# Bash tool call rather than the rm footguns alone.
 #
 # Expressing this needs a COPY of the hook in a tree the test controls, since
 # the real $HOOK_ABSOLUTE_PATH always resolves the real checkout's libs. Pinned to stock
@@ -1043,6 +1042,20 @@ run_staged_rmrf() {
   run bash -c 'cd "$1" && printf %s "$2" | bash "$3"' _ "$BATS_TEST_TMPDIR" "$payload" "$scratch_hooks/block-rm-rf.sh"
   [ "$status" -eq 2 ] || { echo "case 'lib/hook-payload.sh absent': status $status, output: $output"; failed=1; }
   grep -qF 'BLOCKED: block-rm-rf.sh cannot load lib/hook-payload.sh' <<<"$output" || { echo "case 'lib/hook-payload.sh absent': library not named: $output"; failed=1; }
+  # One of the guard's own three libraries: a flagged rm is refused, and the
+  # command that restores the library is not.
+  local library
+  for library in rm-command-text rm-scratch-paths rm-target-verdict; do
+    cp -R "$hooks_directory/." "$scratch_hooks/"
+    rm -f "$scratch_hooks/lib/$library.sh"
+    payload=$(jq -nc --arg command 'rm -rf dist' '{tool_name: "Bash", tool_input: {command: $command}}')
+    run bash "$scratch_hooks/block-rm-rf.sh" <<<"$payload"
+    [ "$status" -eq 2 ] || { echo "case '$library absent, rm': status $status, output: $output"; failed=1; }
+    grep -qF "cannot load lib/$library.sh" <<<"$output" || { echo "case '$library absent, rm': library not named: $output"; failed=1; }
+    payload=$(jq -nc --arg command "cp source/$library.sh .claude/hooks/lib/" '{tool_name: "Bash", tool_input: {command: $command}}')
+    run bash "$scratch_hooks/block-rm-rf.sh" <<<"$payload"
+    [ "$status" -eq 0 ] || { echo "case '$library absent, cp': status $status, output: $output"; failed=1; }
+  done
   [ "$failed" -eq 0 ]
 }
 

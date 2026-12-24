@@ -5,10 +5,10 @@
 # ends when a shell character touches it. block-rm-rf.bats covers which targets
 # are denied.
 #
-# The rule for a segment: a target counts only when it is an operand of that `rm`. A separator
-# inside quotes is part of an operand and ends nothing. A quote character with no
-# quoting force (in a heredoc body, in a comment, after a backslash) changes
-# nothing about where the segment ends.
+# The rule for a segment: a target counts only when it is an operand of that
+# `rm`. A separator inside quotes is part of an operand and ends nothing. A quote
+# character with no quoting force (in a heredoc body, in a comment, after a
+# backslash) changes nothing about where the segment ends.
 
 setup() {
   . "$BATS_TEST_DIRNAME/helpers/rm-guard.sh"
@@ -16,14 +16,24 @@ setup() {
 }
 
 @test "the rm segment ends at the same separator wherever an earlier quote sits" {
-  local failed=0 position quote separator before label
+  local failed=0 position quote separator before after label
   # Every combination of: where the quote sits before the rm, which quote it is,
   # which separator follows the rm, and whose operand the `.` is.
-  for position in none heredoc comment escaped quoted-lines; do
+  for position in none heredoc second-heredoc nested-heredoc nested-heredoc-tabs comment escaped quoted-lines; do
     for quote in "'" '"'; do
+      after=''
       case "$position" in
         none) before='echo one' ;;
         heredoc) before="git commit -F - <<E"$'\n'"the audit${quote}s rewrite"$'\n'"E" ;;
+        second-heredoc) before="cat <<E - <<F"$'\n'"one"$'\n'"E"$'\n'"the audit${quote}s rewrite"$'\n'"F" ;;
+        nested-heredoc)
+          before="bash <<'OUTER'"$'\n'"cat <<E"$'\n'"the audit${quote}s rewrite"$'\n'"E"
+          after=$'\n'OUTER
+          ;;
+        nested-heredoc-tabs)
+          before="bash <<'OUTER'"$'\n'"cat <<-E"$'\n\t'"the audit${quote}s rewrite"$'\n\t'"E"
+          after=$'\n'OUTER
+          ;;
         comment) before="# don${quote}t keep it" ;;
         escaped) before="echo it\\${quote}s" ;;
         quoted-lines) before="echo ${quote}one"$'\n'"two${quote}" ;;
@@ -31,13 +41,32 @@ setup() {
       for separator in ';' '&' '&&' '|' '||'; do
         label="$position $quote $separator"
         expect_rm_verdict "$label, . belongs to the next command" allow \
-          "$before"$'\n'"rm -f notes.txt $separator git diff -- ." || failed=1
+          "$before"$'\n'"rm -f notes.txt $separator git diff -- .$after" || failed=1
         expect_rm_verdict "$label, . belongs to the rm" deny \
-          "$before"$'\n'"rm -f notes.txt ${quote}${separator}${quote} ." \
+          "$before"$'\n'"rm -f notes.txt ${quote}${separator}${quote} .$after" \
           "BLOCKED: rm -f of cwd ('.') is forbidden." || failed=1
       done
     done
   done
+  [ "$failed" -eq 0 ]
+}
+
+@test "a target after a command substitution is judged, and a target of the command inside it is not" {
+  local failed=0 inner shape operand
+  # Every combination of what ends a command inside the substitution and how the
+  # substitution is written. The rm it is an operand of goes on after it.
+  for inner in 'a | b' 'a; b' 'a && b' 'a & b' $'a\nb' 'a; $(b | c)' $'cat <<E\nx; y\nE\n'; do
+    for shape in '"$(@)"' '$(@)' '"`@`"' '`@`' '<(@)' '"x$(@)/y"'; do
+      operand="${shape%%@*}$inner${shape#*@}"
+      expect_rm_verdict "$operand, then ." deny "rm -rf $operand ." "BLOCKED: rm -rf of cwd ('.') is forbidden." || failed=1
+      expect_rm_verdict "$operand, then dist" allow "rm -rf $operand dist" || failed=1
+      expect_rm_verdict "$operand, then the next command" allow "rm -rf $operand; ls ." || failed=1
+    done
+  done
+  expect_rm_verdict "the flag after a substitution" deny 'rm "$(a; b)" -rf ~' || failed=1
+  expect_rm_verdict "an rm inside a substitution, with one of its own" deny 'echo "$(rm -rf "$(a | b)" .)"' || failed=1
+  expect_rm_verdict "an rm inside a substitution, then the next command" allow 'echo "$(rm -rf dist; ls .)"' || failed=1
+  expect_rm_verdict "a separator inside a parameter expansion" deny 'rm -rf ${a#;} .' || failed=1
   [ "$failed" -eq 0 ]
 }
 
@@ -72,7 +101,7 @@ setup() {
   [ "$failed" -eq 0 ]
 }
 
-@test "an rm of the working directory is denied after or inside text with unpaired quotes" {
+@test "an rm of the working directory is denied whatever quotes, comments or heredocs surround it" {
   local failed=0 reason="of cwd ('.') is forbidden."
   expect_rm_verdict "rm -rf ." deny 'rm -rf .' "$reason" || failed=1
   expect_rm_verdict "rm -rf ./" deny 'rm -rf ./' "$reason" || failed=1
@@ -86,6 +115,9 @@ setup() {
     "bash <<'E'"$'\n'"rm -rf \";\" ."$'\n'"E" "$reason" || failed=1
   expect_rm_verdict "the line after a comment ending in a backslash" deny \
     '# note \'$'\n''rm -rf ";" .' "$reason" || failed=1
+  # The outer terminator ends every body inside it, as it does in the shell.
+  expect_rm_verdict "the line after a heredoc whose inner heredoc never ends" deny \
+    "cat <<'E'"$'\n'"cat <<-F"$'\n'"the audit's rewrite"$'\n'"E"$'\n'"rm -rf ';' ." "$reason" || failed=1
   # A # inside nested quotes starts no comment, so the quotes after it still count.
   expect_rm_verdict "a # inside nested quotes" deny \
     "echo \"\$(echo \"a # b\")\"; rm -rf ';' ." "$reason" || failed=1

@@ -2,21 +2,23 @@
 # pr-merge-audit-check-github.sh: the bounded gh every GitHub read of the merge
 # gate runs through, and the sentence a deny adds when gh gave no answer.
 #
-# pr-merge-audit-check.sh sources it from its own directory, ahead of the other
-# siblings; it is never run on its own. It needs _audit_github_deadline_seconds
-# from lib/audit-base-provenance.sh, which the parent loads first.
+# pr-merge-audit-check.sh sources it from its own directory, ahead of the
+# binding, bypass and review siblings; it is never run on its own. It needs
+# _audit_github_deadline_seconds from lib/audit-base-provenance.sh, which the
+# parent loads first.
 #
 # Bash 3.2 compatible (macOS-default bash).
 
 # Once this is loaded, every gh call of the gate, the sourced libraries'
-# included, runs through this function; none reaches the shared runner's direct entry points. The
-# harness lets a hook that times out pass its merge, so a hung call would fail
-# this gate open. Both bounds are wall-clock ($SECONDS, from process start),
-# not the shared runner's `sleep 0.1` tick count, which oversleeps under load.
-# A call is cut just past _audit_github_deadline_seconds (at most 15 s), and no
-# call starts after gate_gh_budget_seconds, so gh calls end by about 216 s,
-# leaving the rest of the 240 s registered timeout for local work. A cut or
-# unstarted call answers 124, which every caller reads as no answer.
+# included, runs through this function; none reaches the shared runner's direct
+# entry points. The harness lets a hook that times out pass its merge, so a hung
+# call would fail this gate open. Both bounds are wall-clock ($SECONDS, from
+# process start), not the shared runner's `sleep 0.1` tick count, which
+# oversleeps under load. A call is cut just past _audit_github_deadline_seconds
+# (at most 15 s), and no call starts after gate_gh_budget_seconds, so gh calls
+# end by about 216 s, leaving the rest of the 240 s registered timeout for local
+# work. A cut or unstarted call answers 124, which every caller reads as no
+# answer.
 gate_gh_budget_seconds=200
 # shellcheck disable=SC2329  # invoked by name: every later `gh` call in this hook and its sourced files resolves here
 gh() {
@@ -54,10 +56,9 @@ gh() {
 
 # gate_gh_failure_hint: the one sentence a deny on a failed gh answer adds: the
 # spent gh budget once $SECONDS reaches it, else a check of gh. The gh wrapper
-# above refuses every call once the hook has spent
-# $gate_gh_budget_seconds, and the pull-request record and head lookups drop
-# gh's stderr, so without this a spent budget would read as an auth or network
-# failure.
+# above refuses every call once the hook has spent $gate_gh_budget_seconds, and
+# the pull-request record and head lookups drop gh's stderr, so without this a
+# spent budget would read as an auth or network failure.
 gate_gh_failure_hint() {
   if [ "$SECONDS" -ge "$gate_gh_budget_seconds" ]; then
     printf 'This hook spent its %ss gh time budget, so gh did not run.' "$gate_gh_budget_seconds"

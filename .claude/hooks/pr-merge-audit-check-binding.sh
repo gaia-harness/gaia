@@ -5,8 +5,8 @@
 # its own. It reads the parent's globals ($command_line, $sha, $root,
 # $gate_arm_note), the libraries the parent loaded, gate_gh_failure_hint from
 # the github sibling and resolve_pr_record from the bypass sibling. $root is
-# the main checkout, which the parent derives through main-root-lib.sh (gaia_resolve_main_root); the record lives there,
-# never in the acting worktree.
+# the main checkout, which the parent derives through main-root-lib.sh
+# (gaia_resolve_main_root); the record lives there, never in the acting worktree.
 #
 # .gaia/scripts/pr-review-gate.sh sources it too, only to run
 # gate_require_clean_record: it stubs gate_merge_command_readable,
