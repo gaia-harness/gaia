@@ -21,7 +21,8 @@
 # never blocking a caller, never fabricating a value, except
 # gaia_gh_artifact_write, which PROPAGATES failure (non-zero when nothing reached
 # disk) so a lost breadcrumb is detectable. The _gh_* functions at the end are
-# capture-gh-artifact.sh's predicates and answer by exit status.
+# capture-gh-artifact.sh's statement readers: its predicates answer by exit
+# status, and _gh_note_redirect_target records a global.
 #
 # There is no consume function: the reader never deletes the file, because
 # every cumulative commit-triggered row on an execution branch must re-read
@@ -233,8 +234,50 @@ gaia_gh_artifact_read() {
   return 0
 }
 
-# The predicates below read one statement of a command, split into
+# The functions below read one statement of a command, split into
 # GAIA_FIRST_COMMAND_WORDS by .claude/hooks/lib/repo-scope-scan.sh.
+
+# 0 when a word of GAIA_FIRST_COMMAND_WORDS matches the pattern <$1>.
+_gh_any_word_matches() {
+  local word
+  for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
+    # A subshell leaves its closing parenthesis on the last word.
+    word="${word%"${word##*[!)]}"}"
+    if [[ $word =~ $1 ]]; then return 0; fi
+  done
+  return 1
+}
+
+# 0 when the create's own words open a browser or only preview, so it has no URL
+# of its own at all. Never ask this of a later pipe segment: `grep -w` is not
+# gh's `--web`. Known limit: a create in a substitution is never read.
+_gh_create_opens_no_pull_request() {
+  _gh_any_word_matches '^(--web|--dry-run|-[def]*w[def]*)$'
+}
+
+# 0 when the words send stdout to a file. A word holding whitespace was quoted,
+# so a body opening with a `> ` quote is no redirection. Known limit: beside
+# another gh command that can print a pull request URL, a later command that
+# prints that file still loses the edge.
+_gh_redirects_stdout() {
+  # In a variable, because GNU regex reads an escaped `>` as a word end.
+  local redirection_word='^1?>[^[:space:]]*$'
+  _gh_any_word_matches "$redirection_word"
+}
+
+# Keeps the file the create's stdout was sent to, so reading it back is not
+# taken for another command's link.
+_gh_note_redirect_target() {
+  local word named=0 redirection_word='^1?>[^[:space:]]*$'
+  for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
+    if [ "$named" = 1 ]; then _gh_redirect_target="${word%)}"; return 0; fi
+    [[ $word =~ $redirection_word ]] || continue
+    word="${word#*>}"
+    word="${word#[>|]}"
+    if [ -n "$word" ]; then _gh_redirect_target="${word%)}"; return 0; fi
+    named=1
+  done
+}
 
 # 0 when the pipe segment in GAIA_FIRST_COMMAND_WORDS leaves the create's URL
 # alone on its line. A grep does when it looks for the URL and has no option
