@@ -130,6 +130,47 @@ EOF
   [ "$(field audit-ci-tests.yml "[s['env']['FULL_RUN'] for s in jobs['shards']['steps'] if s.get('id') == 'selection'][0]")" = '${{ (steps.filter.outputs.code == '"'true'"' && steps.change.outputs.tested == '"''"') || github.event_name == '"'push'"' || github.event_name == '"'workflow_dispatch'"' }}' ]
 }
 
+# The sharder and selector are under test, so a push that changes them must not
+# be planned by them.
+# bats test_tags=whole-tree,protected
+@test "the plan step runs the whole shard for a code file changed since the base or a changed base chooser, whatever the sharder would plan (case table)" {
+  require_yaml_parser
+  local body repository base head full_run selection code_files expected checked=0
+  body="$(field audit-ci-tests.yml "[s['run'] for s in jobs['shards']['steps'] if s.get('id') == 'selection'][0]")"
+  repository="$BATS_TEST_TMPDIR/repository"
+  git init -q "$repository"
+  mkdir -p "$repository/.gaia/tests"
+  # shellcheck disable=SC2016 # the stub's own arguments
+  printf 'case "$*" in *--full*) echo mode=full ;; *) echo mode=none ;; esac\n' >"$repository/.gaia/tests/bats-shards.sh"
+  git -C "$repository" add -A
+  git -C "$repository" -c user.name=t -c user.email=t@t commit -qm base
+  base="$(git -C "$repository" rev-parse HEAD)"
+  printf 'x\n' >"$repository/changed"
+  git -C "$repository" add -A
+  git -C "$repository" -c user.name=t -c user.email=t@t commit -qm head
+  head="$(git -C "$repository" rev-parse HEAD)"
+
+  # FULL_RUN | base-selection | code_files | expected mode
+  while IFS='|' read -r full_run selection code_files expected; do
+    : >"$BATS_TEST_TMPDIR/output"
+    run env -C "$repository" SHARD=misc FULL_RUN="$full_run" BASE_SELECTION_CHANGED="$selection" \
+      CODE_FILES="$code_files" CHANGE_BASE="$base" MERGE_COMMIT="$head" \
+      GITHUB_OUTPUT="$BATS_TEST_TMPDIR/output" bash -c "$body"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(cat "$BATS_TEST_TMPDIR/output")" = "mode=$expected" ] \
+      || { echo "$full_run|$selection|$code_files gave $(cat "$BATS_TEST_TMPDIR/output")"; return 1; }
+    checked=$((checked + 1))
+  done <<'EOF'
+false|false|["changed"]|full
+false|true|[]|full
+true|false|[]|full
+false|false|["other"]|none
+false|false|[]|none
+false|false||none
+EOF
+  [ "$checked" -eq 6 ]
+}
+
 # The rule: a filter arms the CLI suite when the whole pull request matches it
 # and, with an earlier green run, the change since that run matches it too.
 # bats test_tags=whole-tree

@@ -22,7 +22,8 @@ name: 'GAIA: Audit CI Tests'
 
 # A pull request runs each bats leg change-scoped (the suites its change can
 # affect, plus the whole-tree-marked tests) unless that change touches harness
-# machinery.
+# machinery, or the pull request changes how the commit to compare with is
+# chosen.
 # Its change is what differs from the merge commit the last green `Audit CI
 # Tests` run on it tested, so a suite that change cannot affect rests on its
 # pass there; without such a run, and on a fork pull request, it is the whole
@@ -190,13 +191,15 @@ jobs:
         if: github.event_name == 'pull_request'
         id: filter
         with:
+          # The selection step reads `code_files`.
+          list-files: json
           filters: |
             # Harness machinery: the files that decide which suites run and how
             # they run, so a change to one can alter any suite's outcome while
             # being named by none of them. Matching any of these plans every
-            # bats leg whole, unless an earlier green run lets the sharder plan
-            # from the change since it. This list equals the change classifier's
-            # static harness list (`bash .gaia/tests/bats-change-scope.sh
+            # bats leg whole, unless an earlier green run tested a commit and
+            # none of the matching files changed since. This list equals the
+            # change classifier's static harness list (`bash .gaia/tests/bats-change-scope.sh
             # --list-harness-paths`), entry for entry; audit-ci-shards.bats
             # holds the two in lockstep.
             code:
@@ -243,8 +246,8 @@ jobs:
               - '.gaia/scripts/**/lib/**'
               - '**/*-lib.sh'
             # Everything else that arms the bats legs. A pull request matching
-            # these, and nothing in `code` above, runs each bats leg
-            # change-scoped (`bats-shards.sh run-for-change`): the suites the
+            # these, and nothing in `code` or `base-selection` above, runs each
+            # bats leg change-scoped (`bats-shards.sh run-for-change`): the suites the
             # change selector picks, in full, plus the leg's whole-tree-marked
             # tests, plus, for a change to an install input, the suites marked
             # as reading installed dependencies. The concurrency meter runs as it
@@ -439,6 +442,12 @@ jobs:
               # whole-tree mark. A wiki sync (page edits and a rewrite of
               # wiki/.state.json) is the routine case this output exists for.
               - 'wiki/**'
+            # The scripts that choose the commit to compare with. The plan
+            # cannot trust a diff against a base one of these chose, so a pull
+            # request changing either plans every bats leg whole.
+            base-selection:
+              - '.gaia/tests/ci-change-base.sh'
+              - '.github/audit/resolve-check-base.sh'
             # The .gaia/tests/sandbox/ conformance tree gets its own filter
             # output rather than joining `code:` above, so a sandbox-only edit
             # arms that leg's own steps without arming the full matrix.
@@ -574,6 +583,11 @@ jobs:
       # checkout holds; that change can include main's own, so `--within` drops
       # what the whole pull request does not select. A non-zero
       # `plan` fails the leg rather than greening it empty.
+      #
+      # The sharder, classifier and selector are under test too, so this step
+      # also plans whole, without asking them, when a file the `code` filter
+      # matched changed since that base, or the pull request changes how the
+      # base is chosen.
       - if: matrix.shard != 'sandbox' && matrix.shard != 'concurrency' && matrix.shard != 'commitlint' && matrix.shard != 'protected-tests' && (steps.filter.outputs.code == 'true' || steps.filter.outputs.scoped == 'true' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         id: selection
         name: Plan this shard's suites
@@ -582,8 +596,19 @@ jobs:
           FULL_RUN: ${{ (steps.filter.outputs.code == 'true' && steps.change.outputs.tested == '') || github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
           MERGE_COMMIT: ${{ github.sha }}
           CHANGE_BASE: ${{ steps.change.outputs.base }}
+          CODE_FILES: ${{ steps.filter.outputs.code_files }}
+          BASE_SELECTION_CHANGED: ${{ steps.filter.outputs.base-selection }}
         run: |
           set -euo pipefail
+          if [ "$BASE_SELECTION_CHANGED" = true ]; then
+            FULL_RUN=true
+          elif [ "$FULL_RUN" != true ] && [ -n "$CODE_FILES" ]; then
+            code_files="$(jq -r '.[]' <<<"$CODE_FILES")"
+            changed_since="$(git diff --name-only --no-renames -z "$CHANGE_BASE" "$MERGE_COMMIT" | tr '\0' '\n')"
+            if [ -n "$code_files" ] && grep -qxF -f <(printf '%s\n' "$code_files") <<<"$changed_since"; then
+              FULL_RUN=true
+            fi
+          fi
           if [ "$FULL_RUN" = true ]; then
             plan="$(bash .gaia/tests/bats-shards.sh plan "$SHARD" --full)"
           else
