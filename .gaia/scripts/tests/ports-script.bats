@@ -130,7 +130,7 @@ provisioned_worktree() {
   grep -qF -- "bash .claude/hooks/provision-worktree.sh $tree" "$BATS_TEST_TMPDIR/stderr"
 }
 
-@test "a tree with no router config exits 5 naming the missing config, with and without jq" {
+@test "a tree with no router config and no port plugin exits 5 naming what is missing, with and without jq" {
   bare="$BATS_TEST_TMPDIR/bare-tree"
   mkdir -p "$bare/apps/web"
   git init -q -b main "$bare"
@@ -152,4 +152,15 @@ provisioned_worktree() {
   result="$(PATH="$stub" "$BASH" "$PORTS_SCRIPT" --tree "$FIXTURE_MAIN" --field dev)" || code=$?
   [ "$code" -eq 0 ]
   [ "$result" = "5173" ]
+}
+
+@test "an unreadable package registry is named as the reason, never a missing port plugin" {
+  rm "$FIXTURE_MAIN/apps/web/react-router.config.ts"
+  mkdir -p "$FIXTURE_MAIN/.gaia"
+  printf 'not json\n' >"$FIXTURE_MAIN/.gaia/packages.json"
+  run bash "$PORTS_SCRIPT" --tree "$FIXTURE_MAIN"
+  [ "$status" -eq 5 ]
+  [[ "$output" == *"packages.json"* ]]
+  [[ "$output" == *"devPortsPlugin"* ]] && return 1
+  true
 }

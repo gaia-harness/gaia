@@ -114,7 +114,7 @@ refusal_command() {
   printf '%s' "$output" | grep -qF '.gaia/local/cache/shared/migrate-2/v2.0.0/tree/.gaia/migrations/2.0.0.md'
   command_line="$(refusal_command "$output")"
   [ -n "$command_line" ]
-  printf '%s' "$command_line" | grep -qF -- "gh release download v2.0.0 --repo gaia-react/gaia --pattern 'gaia-bundle-v2.0.0.tar.gz*' --dir .gaia/local/cache/shared/migrate-2/v2.0.0"
+  printf '%s' "$command_line" | grep -qF -- "gh release download v2.0.0 --repo gaia-harness/gaia --pattern 'gaia-bundle-v2.0.0.tar.gz*' --dir .gaia/local/cache/shared/migrate-2/v2.0.0"
   # Verification runs before extraction, and the extract lands in the note's tree.
   verify_at="$(printf '%s' "$command_line" | awk '{ print index($0, "shasum -a 256 -c") }')"
   extract_at="$(printf '%s' "$command_line" | awk '{ print index($0, "tar -xzf") }')"

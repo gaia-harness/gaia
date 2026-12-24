@@ -318,7 +318,7 @@ Run the provisioning wait again. Then show the summary, from `<run dir>/report.j
 - every answer, and every item still deferred, from this run or an earlier one;
 - the follow-ups run, and any that failed with its command;
 - the rows of `## Summary rows` in `references/merge-report.md`, which a run that skipped the merge reads now;
-- the notes and setup features kept in Step 9d, the quality gate's result and the provisioning `Log:` path.
+- the notes and setup features kept in Step 9d, the quality gate's result, with a dev smoke step that skipped named as skipped, and the provisioning `Log:` path.
 
 Show the change, untracked files included:
 

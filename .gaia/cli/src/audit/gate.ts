@@ -30,6 +30,10 @@ export type GateStep = {
   command: string;
   /** Added to the driver's environment for this step. */
   env?: Readonly<Record<string, string>>;
+  /** Keeps all of the step's stdout in the gate log, not only its end. */
+  isLoggedWhole?: boolean;
+  /** Whether a step that did not fail says it tested nothing, so it is logged as skipped. */
+  isSkipped?: (result: ProcessResult) => boolean;
   /** Whether the result fails the step, and what to add to the log; else a non-zero exit fails it. */
   judge?: (result: ProcessResult) => {isFailing: boolean; log: string};
   name: string;
@@ -86,19 +90,26 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
   {
     args: ['.gaia/tests/verify-harness.sh', 'round'],
     command: 'bash',
+    // The driver reads the over-limit files from the log, and the checks after
+    // line-limit can print more than the log's tail holds.
+    isLoggedWhole: true,
     name: 'verify-harness',
     // Shell-lint over the round's delta (whole tree when the delta touches a
-    // shell-lint input), line-limit, the distribution checks, and a merge-base
-    // re-run of each that fails.
+    // shell-lint input), line-limit, the distribution checks, and, for each
+    // that fails, a re-run on the merge base (line-limit: the audited head).
     timeoutSeconds: 1800,
   },
 ];
+
+// The opening of the line dev-smoke.sh prints when it exits 0 with no server to test.
+const DEV_SMOKE_SKIPPED = 'GAIA dev smoke: skipped';
 
 export const finalTierSteps: readonly GateStep[] = [
   {args: ['pw'], command: 'pnpm', name: 'e2e', timeoutSeconds: 1800},
   {
     args: ['.gaia/scripts/dev-smoke.sh'],
     command: 'bash',
+    isSkipped: ({stdout}) => stdout.startsWith(DEV_SMOKE_SKIPPED),
     name: 'dev-smoke',
     timeoutSeconds: 600,
   },
@@ -172,11 +183,19 @@ const tierSteps = (
 
   if (tier === 'final') return isAffecting ? finalTierSteps : [];
 
-  // The round measures line growth from the head the audit started on, so it
-  // charges the fixer only for its own growth, never the author's.
+  // The round measures a TypeScript file's growth from the pull request's base,
+  // as CI does, and excuses one that already failed at the head the audit
+  // started on. It measures every other file from that head, so a fix that takes
+  // one past the limit from the base alone passes here and fails in CI.
+  // The runner is the audited tree's own and may be older than this driver. An
+  // older one reads only BASE, for every file, so BASE holds the head too.
   const harnessSteps = maintainerFixTierSteps.map((step) => ({
     ...step,
-    env: {GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead},
+    env: {
+      GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD: context.preAuditHead,
+      GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead,
+      GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE: context.base,
+    },
   }));
   const hasDelta = paths === undefined || paths.length > 0;
   // Built at its turn, after the bundle rebuild: building it stages the index
@@ -221,6 +240,7 @@ export const runSteps = async (
   }
 ): Promise<GateResult> => {
   const passed: string[] = [];
+  const skipped: string[] = [];
 
   for (const planned of steps) {
     const step = typeof planned === 'function' ? planned() : planned;
@@ -240,7 +260,7 @@ export const runSteps = async (
     // throwing; the judge's note goes last, since a repair reads the log's end.
     context.effects.appendFile(
       logFile,
-      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n`
+      `${result.stdout.slice(step.isLoggedWhole ? 0 : -LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n`
     );
 
     let verdict: ReturnType<NonNullable<GateStep['judge']>>;
@@ -264,13 +284,14 @@ export const runSteps = async (
       return {failedStep: step.name, isPassing: false, logFile};
     }
 
-    passed.push(step.name);
+    (step.isSkipped?.(result) ? skipped : passed).push(step.name);
   }
 
   logEvent(context, {
     kind: 'gate',
     label,
     passed: passed.join(','),
+    ...(skipped.length > 0 && {skipped: skipped.join(',')}),
     tier,
   });
 
