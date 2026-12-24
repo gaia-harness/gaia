@@ -15,6 +15,7 @@ import {recordedImpacts} from './accept-history.js';
 import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
 import {recordDirectory} from './record.js';
+import {isFileCovered, isFlagged, runSecuritySet} from './run-security.js';
 import type {Finding} from './state.js';
 import {severities} from './state.js';
 import {parseJson} from './step-helpers.js';
@@ -31,6 +32,8 @@ const stoppingFindingSchema = z.object({
   /** Set when the park stopped on it as past its scope budget. */
   isScopeExceeded: z.boolean().optional(),
   isSecurity: z.boolean(),
+  /** Set when only a security finding's words marked it, never its own flag or its file. */
+  isSecurityByWords: z.boolean().optional(),
   line: z.number().int().optional(),
   number: z.number().int().positive(),
   severity: z.literal(severities),
@@ -148,11 +151,17 @@ const stoppingFile = (mainRoot: string, pr: number): string =>
 const acceptFile = (mainRoot: string, head: string): string =>
   path.join(recordDirectory(mainRoot), `accept-${head}.json`);
 
-/** The findings a park stopped on, most severe first, numbered from 1. */
+/**
+ * The findings a park stopped on, most severe first, numbered from 1.
+ * `runFindings`, every finding of the run, says which files are security.
+ */
 export const numberStopping = (
-  findings: readonly Finding[]
-): StoppingFinding[] =>
-  severities
+  findings: readonly Finding[],
+  runFindings: readonly Finding[] = findings
+): StoppingFinding[] => {
+  const set = runSecuritySet(runFindings);
+
+  return severities
     .flatMap((severity) =>
       findings.filter((finding) => finding.severity === severity)
     )
@@ -170,11 +179,19 @@ export const numberStopping = (
       : {}),
       ...(finding.outcome === 'scope-exceeded' ? {isScopeExceeded: true} : {}),
       isSecurity: finding.isSecurity,
+      ...((
+        finding.isSecurity &&
+        !isFlagged(finding) &&
+        !isFileCovered(set, finding)
+      ) ?
+        {isSecurityByWords: true}
+      : {}),
       ...(finding.line === undefined ? {} : {line: finding.line}),
       number: index + 1,
       severity: finding.severity,
       summary: finding.summary,
     }));
+};
 
 /**
  * Writes the PR's stopping file for `head`: the numbered findings of a park

@@ -29879,6 +29879,8 @@ var stoppingFindingSchema = external_exports.object({
   /** Set when the park stopped on it as past its scope budget. */
   isScopeExceeded: external_exports.boolean().optional(),
   isSecurity: external_exports.boolean(),
+  /** Set when only a security finding's words marked it, never its own flag or its file. */
+  isSecurityByWords: external_exports.boolean().optional(),
   line: external_exports.number().int().optional(),
   number: external_exports.number().int().positive(),
   severity: external_exports.literal(severities),
@@ -29949,21 +29951,25 @@ var isRecorderChanged = ({
 ).exitCode !== 0;
 var stoppingFile = (mainRoot, pr) => path17.join(recordDirectory(mainRoot), `stopping-${pr}.json`);
 var acceptFile = (mainRoot, head) => path17.join(recordDirectory(mainRoot), `accept-${head}.json`);
-var numberStopping = (findings) => severities.flatMap(
-  (severity) => findings.filter((finding) => finding.severity === severity)
-).map((finding, index) => ({
-  file: finding.file,
-  id: finding.id,
-  ...finding.isSecurity || finding.failureScenario === "" ? {} : { impact: finding.failureScenario },
-  ...finding.challenger === "requirement-conflict" ? { isConflict: true } : {},
-  ...finding.challenger === "not-challenged" ? { isNotChallenged: true } : {},
-  ...finding.outcome === "scope-exceeded" ? { isScopeExceeded: true } : {},
-  isSecurity: finding.isSecurity,
-  ...finding.line === void 0 ? {} : { line: finding.line },
-  number: index + 1,
-  severity: finding.severity,
-  summary: finding.summary
-}));
+var numberStopping = (findings, runFindings = findings) => {
+  const set2 = runSecuritySet(runFindings);
+  return severities.flatMap(
+    (severity) => findings.filter((finding) => finding.severity === severity)
+  ).map((finding, index) => ({
+    file: finding.file,
+    id: finding.id,
+    ...finding.isSecurity || finding.failureScenario === "" ? {} : { impact: finding.failureScenario },
+    ...finding.challenger === "requirement-conflict" ? { isConflict: true } : {},
+    ...finding.challenger === "not-challenged" ? { isNotChallenged: true } : {},
+    ...finding.outcome === "scope-exceeded" ? { isScopeExceeded: true } : {},
+    isSecurity: finding.isSecurity,
+    ...finding.isSecurity && !isFlagged(finding) && !isFileCovered(set2, finding) ? { isSecurityByWords: true } : {},
+    ...finding.line === void 0 ? {} : { line: finding.line },
+    number: index + 1,
+    severity: finding.severity,
+    summary: finding.summary
+  }));
+};
 var writeStopping = (context, {
   base,
   head,
@@ -31032,7 +31038,7 @@ var deferByDriver = (context, findings, raisedIn) => {
   }
 };
 var authoredLeftStanding = (context, isAuthored) => context.state.findings.filter(
-  (finding) => (finding.outcome === "open" || LEFT_STANDING.includes(finding.outcome)) && isAuthored(finding) && !isSecurityHeld(context, finding)
+  (finding) => (finding.outcome === "open" || LEFT_STANDING.includes(finding.outcome) || finding.outcome === "deferred" && finding.isSecurity) && isAuthored(finding) && !isSecurityHeld(context, finding)
 );
 var authoredStandingMinors = (context, isAuthored) => authoredLeftStanding(context, isAuthored).filter(
   (finding) => !isCriticalOrMajor(finding)
@@ -41541,7 +41547,9 @@ var keptRowSecuritySet = (summary) => {
   const set2 = publishedSecuritySet(summary);
   const files = /* @__PURE__ */ new Set([
     ...set2.files,
-    ...recordedAccepts(summary).filter(({ finding }) => finding.isSecurity).map(({ finding }) => comparableFile(finding.file))
+    ...recordedAccepts(summary).filter(
+      ({ finding }) => finding.isSecurity && finding.isSecurityByWords !== true
+    ).map(({ finding }) => comparableFile(finding.file))
   ]);
   return { ...set2, files, isEveryFile: set2.isEveryFile || files.has("") };
 };
@@ -41851,8 +41859,13 @@ var withheldPriors = (summary) => {
   const set2 = publishedSecuritySet(summary);
   const accepts = settlingOf(summary);
   const dropsEveryPrior = holdsSecurity(summary.findings);
+  const shown = new Set(
+    publicLeftovers(summary).map(
+      (entry) => rowKey2(`${entry.path}:${entry.line}`, entry.summary)
+    )
+  );
   return uncheckedPriors(summary).map(asPriorFinding).filter(
-    (finding) => (finding.outcome === "deferred" || unfixedOutcomes.has(finding.outcome)) && (dropsEveryPrior || isCoveredBy(set2, finding)) && !isAcceptedFinding(accepts, finding)
+    (finding) => (finding.outcome === "deferred" || unfixedOutcomes.has(finding.outcome)) && (dropsEveryPrior || isCoveredBy(set2, finding)) && !shown.has(rowKey2(rowLocation(finding), finding.summary)) && !isAcceptedFinding(accepts, finding)
   ).map((finding) => ({ ...finding, isSecurity: true }));
 };
 var withheldRowCount = (summary) => {
@@ -42835,7 +42848,7 @@ var publishVerdict = (context, summary) => {
       repository: repositoryNames
     })
   };
-  const stopping = published.verdict === "parked" && published.head === statusHead ? numberStopping(published.stoppingFindings) : [];
+  const stopping = published.verdict === "parked" && published.head === statusHead ? numberStopping(published.stoppingFindings, published.findings) : [];
   const record2 = (verdict, reason) => {
     writeRecord(effects, mainRoot, {
       ...published.accepted.length === 0 ? {} : {

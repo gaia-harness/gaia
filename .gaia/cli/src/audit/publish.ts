@@ -135,7 +135,7 @@ export const publishVerdict = (
   // person could accept at the audited head.
   const stopping =
     published.verdict === 'parked' && published.head === statusHead ?
-      numberStopping(published.stoppingFindings)
+      numberStopping(published.stoppingFindings, published.findings)
     : [];
 
   const record = (verdict: RecordVerdict, reason: string): void => {

@@ -380,4 +380,16 @@ describe('a Minor marked security only by repeating a finding’s words', () => 
       parkOnAuthoredLeftStanding(run, isAuthored);
     }).toThrow('neither fixed nor deferred');
   });
+
+  test('parks the run when it was deferred before the words were raised', () => {
+    const run = context();
+    const minor = plain({outcome: 'deferred'});
+
+    run.loop = {isAuthored, isUnacceptedAuthored: isAuthored};
+    run.state.findings = [flagged({outcome: 'fixed'}), minor];
+
+    expect(() => {
+      settleLeftovers(run);
+    }).toThrow('neither fixed nor deferred');
+  });
 });

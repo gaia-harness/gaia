@@ -218,13 +218,19 @@ const rowKey = (location: string, words: string): string =>
  * An earlier run's unfixed findings this run left unchecked and the comment
  * withholds as security: the ones the set covers, or every one when this run
  * raised a security finding, which empties the carried list
- * (`carriedFindings`). No finding of this run counts them. One a person's
- * accept settles is `keptSecurityLines`' to count.
+ * (`carriedFindings`). No finding of this run counts them. One with a public
+ * leftover row is shown, not withheld, and one a person's accept settles is
+ * `keptSecurityLines`' to count.
  */
 export const withheldPriors = (summary: AuditSummary): Finding[] => {
   const set = publishedSecuritySet(summary);
   const accepts = settlingOf(summary);
   const dropsEveryPrior = holdsSecurity(summary.findings);
+  const shown = new Set(
+    publicLeftovers(summary).map((entry) =>
+      rowKey(`${entry.path}:${entry.line}`, entry.summary)
+    )
+  );
 
   return uncheckedPriors(summary)
     .map(asPriorFinding)
@@ -233,6 +239,7 @@ export const withheldPriors = (summary: AuditSummary): Finding[] => {
         (finding.outcome === 'deferred' ||
           unfixedOutcomes.has(finding.outcome)) &&
         (dropsEveryPrior || isCoveredBy(set, finding)) &&
+        !shown.has(rowKey(rowLocation(finding), finding.summary)) &&
         !isAcceptedFinding(accepts, finding)
     )
     .map((finding) => ({...finding, isSecurity: true}));

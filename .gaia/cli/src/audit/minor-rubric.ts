@@ -254,8 +254,10 @@ type StandingContext = Pick<FlowContext, 'loop' | 'state'>;
 
 /**
  * The authored findings a settle would leave standing as residuals, less those
- * the security handling holds (`isSecurityHeld`). In the full loop each one is
- * a fault: it should have been fixed, deferred or parked.
+ * the security handling holds (`isSecurityHeld`). One deferred before a
+ * security finding's words marked it counts too: the comment no longer gives it
+ * a row or key. In the full loop each one is a fault: it should have been
+ * fixed, deferred or parked.
  */
 const authoredLeftStanding = (
   context: StandingContext,
@@ -263,7 +265,9 @@ const authoredLeftStanding = (
 ): Finding[] =>
   context.state.findings.filter(
     (finding) =>
-      (finding.outcome === 'open' || LEFT_STANDING.includes(finding.outcome)) &&
+      (finding.outcome === 'open' ||
+        LEFT_STANDING.includes(finding.outcome) ||
+        (finding.outcome === 'deferred' && finding.isSecurity)) &&
       isAuthored(finding) &&
       !isSecurityHeld(context, finding)
   );

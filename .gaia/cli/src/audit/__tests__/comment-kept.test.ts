@@ -1,11 +1,17 @@
 import {describe, expect, test} from 'vitest';
+import {numberStopping} from '../accept.js';
 import type {Acceptance} from '../accept.js';
 import {deferredSection} from '../comment-deferred.js';
 import {NO_RESIDUALS} from '../comment-opening.js';
 import {renderComment} from '../comment.js';
+import type {AuditSummary} from '../comment.js';
 import {settleCarriedLeftovers} from '../leftover-settle.js';
+import {REASON_TAGS} from '../reason-tags.js';
 import {emptyAuditState} from '../state.js';
-import {finding, summary} from './comment-fixtures.js';
+import type {Finding} from '../state.js';
+import {publishedRecord} from './accept-heads-world.js';
+import {finding, prosePlan, summary} from './comment-fixtures.js';
+import {FOLDER} from './publish-world.js';
 
 const MAJOR: Acceptance = {
   finding: {
@@ -176,4 +182,85 @@ describe('a carried Minor on a rerun a person’s accepts end', () => {
     expect(state.findings[0]?.isAuthored).toBe(true);
     expect(state.findings[0]?.notes.at(-1)).toMatch(/^deferred \(criterion /);
   });
+});
+
+const publishedComment = (overrides: Partial<AuditSummary>): string =>
+  publishedRecord(overrides).files.get(`${FOLDER}/pr-comment.md`) ?? '';
+
+const securityWorded = (overrides: Partial<Finding> = {}): Finding =>
+  finding({
+    file: 'src/plain.ts',
+    isFlaggedSecurity: false,
+    isSecurity: true,
+    outcome: 'recorded',
+    severity: 'Major',
+    summary: 'The reader trusts an unsigned name.',
+    ...overrides,
+  });
+
+const flaggedHole = (overrides: Partial<Finding> = {}): Finding =>
+  securityWorded({
+    file: 'src/flagged.ts',
+    id: 'review#2',
+    isFlaggedSecurity: true,
+    ...overrides,
+  });
+
+describe('an earlier run’s finding a prose run lists as a public leftover', () => {
+  test('is not also counted as a diverted security finding', () => {
+    const prior = {severity: 'Minor', summary: 'The reader is slow.'} as const;
+    const comment = publishedComment({
+      findings: [flaggedHole({outcome: 'fixed'})],
+      leftovers: [
+        {
+          ...prior,
+          class: 'audit-recorded',
+          line: 0,
+          path: 'src/plain.ts',
+          tag: REASON_TAGS.anotherRun,
+        },
+      ],
+      tier: prosePlan([
+        {...prior, file: 'src/plain.ts', id: 'review#1', outcome: 'recorded'},
+      ]),
+    });
+
+    expect(comment).toContain('The reader is slow.');
+    expect(comment).toContain(
+      'Diverted security findings: 1 (recorded locally, not shown).'
+    );
+  });
+});
+
+describe('accepting a finding marked security only by its words', () => {
+  const words = 'The reader trusts an unsigned name.';
+  const other = 'X races Y.';
+
+  test.each<[string, string, boolean]>([
+    ['only by its words', 'src/plain.ts', true],
+    ['by its file', 'src/flagged.ts', false],
+  ])(
+    'marked %s, withholds its words and leaves another accept on its file shown: %s',
+    (_name, file, isShown) => {
+      const marked = securityWorded({file, summary: words});
+      const unmarked = securityWorded({
+        file,
+        id: 'review#3',
+        isSecurity: false,
+        summary: other,
+      });
+      // The finding whose words mark it is in the run but never accepted, so
+      // only the marked finding's own accept can withhold those words.
+      const accepts = numberStopping(
+        [marked, unmarked],
+        [flaggedHole({outcome: 'fixed', summary: words}), marked, unmarked]
+      ).map((entry) => ({finding: entry, reason: 'by design'}));
+      const comment = publishedComment({accepted: accepts, findings: []});
+
+      expect(accepts.map(({finding: entry}) => entry.summary)).toContain(words);
+      expect(comment).toContain('(recorded locally)');
+      expect(comment).not.toContain('unsigned name');
+      expect(comment.includes(other)).toBe(isShown);
+    }
+  );
 });
