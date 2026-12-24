@@ -25,3 +25,24 @@ fi
 After `apply` or `ask`, record `applied`, `declined`, or `not-applicable` when it cannot apply here, with `.gaia/cli/gaia setup record <id> <value>`. A failure or a dismissed question records nothing.
 
 For each `SKIP_PROJECT <id>`, say that an admin's `/setup-gaia` on the default branch still owes it, and record nothing.
+
+## New required CI checks
+
+Run this last, with `HOST`, `OWNER`, `REPO` and `MAY_RECORD_PROJECT` declared. A release can add a check to a feature this project already recorded:
+
+```bash
+if [ "$HOST" = github.com ] && .gaia/cli/gaia setup drift --json | jq -e '.decided["required-ci-checks"] == "applied"' >/dev/null; then
+  if ! MISSING_CHECKS="$(bash .gaia/scripts/required-ci-checks.sh missing --owner "$OWNER" --repo "$REPO")"; then
+    echo CHECKS_UNREADABLE
+  elif [ -n "$MISSING_CHECKS" ] && [ "$MAY_RECORD_PROJECT" = admin ]; then
+    echo ASK_REQUIRED_CHECKS
+  elif [ -n "$MISSING_CHECKS" ]; then
+    printf 'CHECKS_OWED %s\n' "$(printf '%s' "$MISSING_CHECKS" | paste -sd, -)"
+  fi
+fi
+```
+
+- No output: say nothing.
+- `ASK_REQUIRED_CHECKS`: read `required-ci-checks.md` and follow its `## A listed check that is not required yet`.
+- `CHECKS_OWED <checks>`: say that these CI checks run but do not block a merge, and that an admin's `/setup-gaia` on the default branch can make them required.
+- `CHECKS_UNREADABLE`: show the error, say that the required CI checks could not be compared, and continue.
