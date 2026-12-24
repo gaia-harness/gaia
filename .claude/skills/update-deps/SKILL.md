@@ -230,7 +230,7 @@ Dispatch one agent (`model: "haiku"`) to follow `.claude/skills/update-deps/refe
 
 - It runs the quality gate once, at the end, and only when `git diff --quiet <baseline> -- pnpm-lock.yaml pnpm-workspace.yaml` exits 1: the audit changed one of them.
 - When that gate fails, it changes nothing more and reports the failure, with each key it removed as **retained (quality gate failed)**: the orchestrating session's revert puts them back.
-- It returns every key's verdict and the gate's result.
+- It returns every key's verdict, the gate's result and the override audit's `Not run` note, when it gave one.
 
 ## Phase 7: Final report
 

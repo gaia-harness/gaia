@@ -131,9 +131,9 @@ transforms:
       - "maintainerRoot"
 
   # Maintainer-audience entries in the label registry. `audience:adopter` and
-  # `audience:maintainer` classify a defect against GAIA's own distribution
-  # boundary, and the forensics-audience entries name a workflow an adopter
-  # never runs; unwrapped, both reach adopters as vocabulary nothing on their
+  # `audience:maintainer` classify a defect or proposal against GAIA's own
+  # distribution boundary, and the forensics-audience entries name a workflow an
+  # adopter never runs; unwrapped, both reach adopters as vocabulary nothing on their
   # clone creates or reads. The array is the registry itself, so only the
   # maintainer elements leave; a delete of the whole `labels` key is not the
   # shape, an adopter clone still needs its adopter-audience entries. A
@@ -362,7 +362,7 @@ transforms:
           - "**"
 
       # ---- Maintainer-only `audience:` label vocabulary ----
-      # The `audience:adopter` / `audience:maintainer` axis classifies a defect
+      # The `audience:adopter` / `audience:maintainer` axis classifies an issue
       # against GAIA's own distribution boundary, and its tie-breaker ("a
       # release-excluded path is audience:maintainer") is uncomputable on an
       # adopter clone, which has no release-exclude list. Unwrapped, it reaches
