@@ -366,7 +366,7 @@ no_side_effects() {
     shown='~'
     [ "$folder" != "$WORK" ] || shown=.
     for form in '**FOLDER/x.sh**' '*FOLDER/x.sh*' '_FOLDER/x.sh_' '***FOLDER***' '**FOLDER**' '_FOLDER_' '__FOLDER__.' \
-      '@FOLDER/x.sh' '#FOLDER/x.sh' '**-IFOLDER/x**' '_-LFOLDER/x_' '**bold**FOLDER/x.sh' 'log#FOLDER/x.sh' '“FOLDER/x.sh”' '“FOLDER”' '‘FOLDER’' 'vscode://fileFOLDER/x.sh:3' '[x](FOLDER/x.sh)' '…FOLDER…'; do
+      '@FOLDER/x.sh' '#FOLDER/x.sh' '**-IFOLDER/x**' '_-LFOLDER/x_' '**bold**FOLDER/x.sh' 'log#FOLDER/x.sh' '“FOLDER/x.sh”' '“FOLDER”' "‘FOLDER’" 'vscode://fileFOLDER/x.sh:3' '[x](FOLDER/x.sh)' '…FOLDER…'; do
       echo "case: $form in $folder"
       rm -f "$GH_BODY"
       before=${form%FOLDER*}

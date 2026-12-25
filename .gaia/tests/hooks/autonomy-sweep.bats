@@ -1432,7 +1432,7 @@ bash_call_passes() {
   shell 'printf new > .claude/rules/new.md && git add .claude/rules/new.md && rm .claude/rules/new.md'
   post 'git add .claude/rules/new.md'
   blocked
-  [ -z "$(git -C "$TREE" ls-files .claude/rules/new.md)" ]
+  git -C "$TREE" rev-parse -q --verify :.claude/rules/new.md && return 1
   shell "$(reason | sed -n 's/.*stage it again with: //p')"
   [ "$(git -C "$TREE" show :.claude/rules/new.md)" = new ]
   git -C "$TREE" rm -q --cached .claude/rules/new.md
