@@ -159,9 +159,10 @@ const countRaisedAgain = (
 ): number => {
   const accepts = settlingAccepts(context.state);
   // Two findings can state one problem at different lines of a file, so each
-  // key holds the ids still to be raised. The record can hold one finding twice,
-  // under one id, which counts once.
-  const withheld = new Map<string, Set<string>>();
+  // key holds the places still to be raised: the line, or the id of a finding
+  // that cites none. The record can hold one finding twice, under two ids, which
+  // counts once.
+  const withheld = new Map<string, Set<unknown>>();
 
   for (const entry of readStandingSecurity(context)) {
     if (
@@ -169,17 +170,20 @@ const countRaisedAgain = (
       !accepts.some(({finding}) => isSameContent(finding, entry))
     ) {
       const key = problemKey(entry);
-      withheld.set(key, (withheld.get(key) ?? new Set()).add(entry.id));
+      withheld.set(
+        key,
+        (withheld.get(key) ?? new Set()).add(entry.line ?? entry.id)
+      );
     }
   }
 
   return raised.filter((finding) => {
     if (!finding.isSecurity || finding.outcome === 'refuted') return false;
 
-    const ids = withheld.get(problemKey(finding)) ?? new Set<string>();
-    const [id = ''] = ids;
+    const places = withheld.get(problemKey(finding)) ?? new Set();
+    const [place] = places;
 
-    return ids.delete(id);
+    return places.delete(place);
   }).length;
 };
 

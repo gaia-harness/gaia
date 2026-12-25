@@ -200,7 +200,7 @@ export const readStandingSecurity = ({
   effects: Pick<Effects, 'readFile'>;
   mainRoot: string;
   pr: number;
-}): {file: string; id: string; summary: string}[] => {
+}): {file: string; id: string; line?: unknown; summary: string}[] => {
   const file = path.join(recordDirectory(mainRoot), securityRecordName(pr));
   const record = writtenRecordSchema.safeParse(
     parseJson(effects.readFile(file) ?? '')

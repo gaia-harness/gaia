@@ -39384,14 +39384,17 @@ var countRaisedAgain = (context, raised) => {
   for (const entry of readStandingSecurity(context)) {
     if (entry.summary !== "" && !accepts.some(({ finding }) => isSameContent(finding, entry))) {
       const key = problemKey(entry);
-      withheld.set(key, (withheld.get(key) ?? /* @__PURE__ */ new Set()).add(entry.id));
+      withheld.set(
+        key,
+        (withheld.get(key) ?? /* @__PURE__ */ new Set()).add(entry.line ?? entry.id)
+      );
     }
   }
   return raised.filter((finding) => {
     if (!finding.isSecurity || finding.outcome === "refuted") return false;
-    const ids = withheld.get(problemKey(finding)) ?? /* @__PURE__ */ new Set();
-    const [id = ""] = ids;
-    return ids.delete(id);
+    const places = withheld.get(problemKey(finding)) ?? /* @__PURE__ */ new Set();
+    const [place] = places;
+    return places.delete(place);
   }).length;
 };
 var carryWithheldDeferred = async (context, runStages) => {
