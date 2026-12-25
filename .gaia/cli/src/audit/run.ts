@@ -27,9 +27,11 @@ import {
 import type {FixOutcome} from './fix.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
+import {judgeStanding} from './judge-standing.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import {unfinishedPark} from './model.js';
+import {dropRecordedReRaised} from './preexisting-settle.js';
 import {proseBudget} from './prose-check.js';
 import {dropReRaised, foldTriedMinors} from './re-raised-minors.js';
 import {
@@ -37,7 +39,6 @@ import {
   confirmedForRepair,
   fixAndHold,
   fixRound,
-  judgeStanding,
   openFindings,
   park,
   reviewFix,
@@ -283,6 +284,7 @@ export const proseCheck = async (
 export const ciPath = async (flow: Flow): Promise<void> => {
   const {context, steps} = flow;
 
+  await steps.recordPreexisting(context, context.state.findings);
   parkOnLeftovers(context);
 
   const first = await steps.waitForCi(context);
@@ -310,6 +312,7 @@ export const finishFlow = async (flow: Flow): Promise<void> => {
   await steps.runOracles(context);
   await steps.runWorthiness(context);
   await ciPath(flow);
+  await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
 };
 
@@ -343,15 +346,20 @@ export const runFlow = async (
   context.state.routeReason = routed.reason;
   logEvent(context, {kind: 'route', ...routed});
 
+  // A default audit that escalated has set this to what its own review read. The
+  // record now names the specialist route, so kept through a stop it would let a
+  // later run narrow from a specialist review that never finished.
+  context.state.reviewedHead = undefined;
+
   const {range, scope} = firstReviewRange(context, {isSpecialist: true});
-  const findings = foldTriedMinors(
+  const raised = await steps.runReview(
     context,
-    await steps.runReview(
-      context,
-      {label: 'Review', scope, step: 'review'},
-      range
-    )
+    {label: 'Review', scope, step: 'review'},
+    range
   );
+  // A default audit that escalated may already have recorded one of these.
+  const isUnrecorded = dropRecordedReRaised(context, raised);
+  const findings = foldTriedMinors(context, raised.filter(isUnrecorded));
 
   context.state.reviewedHead = context.preAuditHead;
 

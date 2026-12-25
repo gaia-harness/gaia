@@ -49,7 +49,8 @@
 #   before it posts any stamp. A clean record for local HEAD sends it to the
 #   record check (4), with no review and no stamp.
 #
-#   4. The record check above.
+#   4. The record check above. It also denies when the pull request's own copy
+#      of .gaia/audit/path-classes.json does not read.
 #
 # Both bypasses bind to the pull request the command names, and on their allow
 # this gate posts the GAIA-Audit status branch protection waits on
@@ -203,7 +204,7 @@ fi
 # main checkout's records without it.
 _library_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" 2>/dev/null && pwd)"
 _repository_root_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)"
-_gate_libraries="audit-scope.sh audit-scope-wiki.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh cross-repo-refusal.sh audit-bypass-stamp.sh"
+_gate_libraries="audit-scope.sh audit-scope-wiki.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh safe-read.sh cross-repo-refusal.sh audit-bypass-stamp.sh"
 _gate_missing_library=''
 if [ -z "$_library_directory" ]; then
   _gate_missing_library='.claude/hooks/lib'

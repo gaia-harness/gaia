@@ -1,17 +1,13 @@
 /**
- * The no-model replay check. For each recorded re-run it asks the current
- * `planTier` what that run would review, from the run's tape, then names each
- * labelled finding the rule would not have reviewed in any run whose first
- * review raised it. A finding counts as reviewed when its run is full, or a
- * delta whose scoped review shows its line: each changed hunk widened to its
- * enclosing function or section, as the tape recorded it. The prose tier runs
- * no code review.
+ * Replays a recorded re-run: asks the current `planTier` what that run would
+ * review, from the run's tape and with no model call, and says what each review
+ * the tier narrows would show.
  */
 import {z} from 'zod';
 import {widenedPlan} from '../audit/tier.js';
 import type {TierPlan} from '../audit/tier.js';
 import {planReplayRun, replayEffects} from './tape.js';
-import type {LineRange, RunTape} from './tape.js';
+import type {LineRange, ReviewScopeTape, RunTape, Tape} from './tape.js';
 
 /** An earlier run's heads: the one its review read, and its last fix commit's. */
 export type RunHeads = {head: string; lastFixHead?: string};
@@ -33,53 +29,66 @@ export const scopeRules = Object.keys(scopeRuleSeeds) as ScopeRule[];
 
 export const scopeRuleSchema = z.literal(scopeRules);
 
-const floorLabels = ['real', 'not-real', 'out-of-scope'] as const;
-
-/** Where a row's label came from; `disputed` rows await the maintainer. */
-const labelStatuses = [
-  'adjudicated',
-  'agreed',
-  'disputed',
-  'maintainer',
-] as const;
-
-const labelRowSchema = z.object({
-  file: z.string(),
-  id: z.string(),
-  label: z.literal(floorLabels),
-  occurrences: z
-    .array(
-      z.object({
-        line: z.number().int(),
-        run: z.string(),
-        severity: z.string(),
-        /** The review step that raised it, as the run's records name it. */
-        step: z.string(),
-        summary: z.string().optional(),
-      })
-    )
-    .min(1),
-  pr: z.number().int().positive(),
-  /** Whether the finding's severity fit, where the label settles it. */
-  severityFit: z.literal(['agree', 'disputed', 'higher', 'lower']).optional(),
-  status: z.literal(labelStatuses),
-});
-
-export type LabelRow = z.infer<typeof labelRowSchema>;
-
-export const labelFileSchema = z.array(labelRowSchema);
+/** The reviews a tier narrows, as the tape names their scopes. */
+export type NarrowedReview = 'escalated' | 'prReview' | 'review';
 
 export type ReplayedRun = {
-  /** The lines a delta plan's scoped review shows, by path. */
-  hunks?: Record<string, LineRange[]>;
   missing: string[];
   plan: TierPlan;
   run: string;
+  /** What each review shows; one the tier does not run is absent. */
+  shown: Partial<Record<NarrowedReview, 'everything' | ShownRanges>>;
+};
+
+type ShownRanges = Record<string, LineRange[]>;
+
+const EVERYTHING_SHOWN: ReplayedRun['shown'] = {
+  escalated: 'everything',
+  prReview: 'everything',
+  review: 'everything',
+};
+
+/**
+ * What a review narrowed to the changes since `from` shows, by the tape. Adds
+ * the question it leaves open to `missing` when the tape holds no such scope.
+ */
+const readScope = (
+  scope: ReviewScopeTape | undefined,
+  {from, missing, name}: {from: string; missing: string[]; name: string}
+): 'everything' | ShownRanges => {
+  let shown: 'everything' | ShownRanges = {};
+
+  if (scope?.from !== from) {
+    missing.push(`the ${name} scope since ${from.slice(0, 9)}`);
+  } else if (scope.isWidened === true) {
+    shown = 'everything';
+  } else {
+    shown = scope.ranges;
+  }
+
+  return shown;
+};
+
+// The plan stops on some failed commands, and an unrecorded one is answered as
+// failed: the missing answer is then the thing to report, not the stop.
+const planFromTape = (
+  tape: RunTape,
+  recorded: Tape,
+  answers: Parameters<typeof replayEffects>[1]
+): TierPlan => {
+  try {
+    return planReplayRun(tape, replayEffects(recorded, answers));
+  } catch (error) {
+    if (answers.missing.length === 0) throw error;
+
+    return {reason: 'the tape is missing an answer', tier: 'full'};
+  }
 };
 
 /**
  * The tier plan the current driver makes for one taped run under `rule`,
- * reading the machinery from the `machinery` checkout.
+ * reading the machinery from the `machinery` checkout, and what each review
+ * of that run would show under it.
  */
 export const replayRun = (
   tape: RunTape,
@@ -88,50 +97,93 @@ export const replayRun = (
 ): ReplayedRun => {
   const recorded = tape.rules[rule];
   const missing: string[] = [];
+  const {isEscalated, prReviewHead, run} = tape;
 
   if (recorded === undefined) {
     return {
       missing: [`no ${rule} tape`],
       plan: {reason: 'no tape', tier: 'full'},
-      run: tape.run,
+      run,
+      shown: EVERYTHING_SHOWN,
     };
   }
 
-  const plan = planReplayRun(
-    tape,
-    replayEffects(recorded, {machinery, missing})
-  );
+  const plan = planFromTape(tape, recorded, {machinery, missing});
 
-  if (plan.tier !== 'delta') return {missing, plan, run: tape.run};
+  if (plan.tier === 'full') {
+    return {missing, plan, run, shown: EVERYTHING_SHOWN};
+  }
 
-  // The tape holds the scope of the delta the recording planned; a plan from
-  // another ancestor, or with a path it never diffed, has none to score.
-  const {hunks} = recorded;
-  const isSameAncestor = hunks?.ancestor === plan.ancestor;
+  if (plan.tier === 'prose') return {missing, plan, run, shown: {}};
 
-  if (isSameAncestor && hunks.isWidened === true) {
+  const {scopes} = recorded;
+  const {ancestor, isSpecialistSeed, paths, prReviewedHead} = plan;
+  const review = readScope(scopes?.review, {
+    from: ancestor,
+    missing,
+    name: 'first review',
+  });
+
+  if (review === 'everything') {
     return {
       missing,
       plan: widenedPlan('the delta scope could not be read'),
-      run: tape.run,
+      run,
+      shown: EVERYTHING_SHOWN,
     };
   }
 
-  const unscoped =
-    isSameAncestor ?
-      plan.paths.filter((file) => !Object.hasOwn(hunks.ranges, file))
-    : plan.paths;
+  // The tape holds the scope of the paths the recording planned; a path only
+  // today's plan covers was never diffed.
+  if (scopes?.review.from === ancestor) {
+    missing.push(
+      ...paths
+        .filter((file) => !Object.hasOwn(review, file))
+        .map((file) => `hunks of ${file} since ${ancestor.slice(0, 9)}`)
+    );
+  }
+
+  const escalated =
+    isEscalated && isSpecialistSeed ?
+      readScope(scopes?.escalated, {
+        from: ancestor,
+        missing,
+        name: 'escalated review',
+      })
+    : 'everything';
+  // Widening either review replaces the run's plan, and its pull request
+  // review then covers everything, as it does with no earlier one to start from.
+  const isWidenedLater = isEscalated && escalated === 'everything';
+  const prReview =
+    (
+      prReviewHead === undefined ||
+      prReviewedHead === undefined ||
+      isWidenedLater
+    ) ?
+      'everything'
+    : readScope(scopes?.prReview, {
+        from: prReviewedHead,
+        missing,
+        name: 'pull request review',
+      });
+  const planned = new Set(paths);
+  const plannedOnly = (
+    scope: Record<string, LineRange[]>
+  ): Record<string, LineRange[]> =>
+    Object.fromEntries(
+      Object.entries(scope).filter(([file]) => planned.has(file))
+    );
 
   return {
-    hunks: hunks?.ranges,
-    missing: [
-      ...missing,
-      ...unscoped.map(
-        (file) => `hunks of ${file} since ${plan.ancestor.slice(0, 9)}`
-      ),
-    ],
+    missing,
     plan,
-    run: tape.run,
+    run,
+    shown: {
+      escalated:
+        escalated === 'everything' ? escalated : plannedOnly(escalated),
+      prReview,
+      review: plannedOnly(review),
+    },
   };
 };
 
@@ -148,112 +200,11 @@ export const inlineScriptDigests = (
 
   for (const tape of tapes) {
     for (const recorded of Object.values(tape.rules)) {
-      planReplayRun(
-        tape,
-        replayEffects(recorded, {machinery, missing: [], scripts})
-      );
+      planFromTape(tape, recorded, {machinery, missing: [], scripts});
     }
   }
 
   const digests = [...scripts];
 
   return digests.toSorted((first, second) => first.localeCompare(second));
-};
-
-/** Whether `replayed` reviews `line` of `file`. */
-const isReviewed = (
-  {hunks, plan}: ReplayedRun,
-  {file, line}: {file: string; line: number}
-): boolean =>
-  plan.tier === 'full' ||
-  (plan.tier === 'delta' &&
-    plan.paths.includes(file) &&
-    (hunks?.[file] ?? []).some(
-      ([first, last]) => line >= first && line <= last
-    ));
-
-// The steps that run a run's first review: the default flow's and the
-// specialist flow's. A fix review or prose check raises its findings whatever
-// the rule, at lines of a later head. The tier also narrows the pull request
-// review, which the replay does not model, so its rows go unscored too. A
-// step the driver renames leaves its rows unscored, which the floor test
-// reports.
-const firstReviewSteps: ReadonlySet<string> = new Set([
-  'first-review',
-  'review',
-]);
-
-/**
- * A row the replay holds against a rule: every row a person or both labelers
- * called real, and every disputed row, since a disputed row may be real.
- */
-export const isCounted = (row: LabelRow): boolean =>
-  row.label === 'real' || row.status === 'disputed';
-
-export type RuleScore = {
-  /** Counted rows no run that raised them would have reviewed. */
-  dropped: string[];
-  /** Questions a tape could not answer; a non-empty list makes the score void. */
-  missing: string[];
-  runs: ReplayedRun[];
-  /** Counted rows no first review raised, which the replay does not score. */
-  unscored: string[];
-  /** Counted rows a run that raised them had no tape for. */
-  untaped: string[];
-};
-
-/**
- * Scores `rule` against the labelled rows over `tapes`. A taped script call
- * keeps its recorded answer even after the script changes. CI scores the
- * committed tapes without checking them against the current scripts, because
- * re-recording needs every audited head in one object store and a routine
- * script edit would otherwise fail CI with no fix there, so CI's answers lag
- * until the next local re-record; replay-cli.ts exits 1 when a taped script
- * has changed.
- */
-export const scoreRule = (
-  rule: ScopeRule,
-  {
-    machinery,
-    rows,
-    tapes,
-  }: {machinery: string; rows: readonly LabelRow[]; tapes: readonly RunTape[]}
-): RuleScore => {
-  const runs = tapes.map((tape) => replayRun(tape, rule, machinery));
-  const byRun = new Map(runs.map((replayed) => [replayed.run, replayed]));
-  const dropped: string[] = [];
-  const unscored: string[] = [];
-  const untaped: string[] = [];
-
-  for (const row of rows.filter(isCounted)) {
-    const raised = row.occurrences.filter((occurrence) =>
-      firstReviewSteps.has(occurrence.step)
-    );
-
-    const replayed = raised.flatMap((occurrence) => {
-      const run = byRun.get(occurrence.run);
-
-      return run === undefined ? [] : [{line: occurrence.line, run}];
-    });
-
-    if (raised.length === 0) {
-      unscored.push(row.id);
-    } else if (replayed.length < raised.length) {
-      untaped.push(row.id);
-    } else if (
-      !replayed.some(({line, run}) => isReviewed(run, {file: row.file, line}))
-    ) {
-      dropped.push(row.id);
-    }
-  }
-
-  return {
-    dropped,
-    missing: runs.flatMap((replayed) =>
-      replayed.missing.map((question) => `${replayed.run}: ${question}`)
-    ),
-    runs,
-    unscored,
-    untaped,
-  };
 };

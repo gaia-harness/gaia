@@ -20,6 +20,7 @@ import {
   finding,
   flowContext,
   newWorld,
+  proveNothing,
   scriptedCalls,
   worldEffects,
 } from './fix-world.js';
@@ -125,6 +126,7 @@ const auditSecurityFinding = async (
 
       return ruling;
     },
+    recordPreexisting: proveNothing,
     repairFinalGate: async () => ({
       after: 'c1',
       before: 'c1',

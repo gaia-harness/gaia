@@ -4,12 +4,13 @@
  * the audit's own machinery; changed paths or an enforcement list that cannot
  * be read; a Critical or Major the default audit did not fix or refute, other
  * than one a person's accept settled or a recorded sibling;
- * or any security finding. The classes are read from the
+ * or any finding the security handling holds. The classes are read from the
  * merge-base copy, so a branch cannot switch off its own offer, and an edit
  * to them takes effect only once it merges.
  */
 import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
+import {publicName} from './challenge.js';
 import type {Effects} from './effects.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
 import {
@@ -24,6 +25,7 @@ import {
   PATH_CLASSES_FILE,
   readPathClasses,
 } from './path-classes.js';
+import {isHeldAsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor} from './state.js';
 
@@ -135,23 +137,21 @@ export const isSettledOutsideRun = (
 
 // A requirement conflict the judge settled by the brief's quoted precedence
 // needs no specialist audit either; a fixer's dispute the brief settled still
-// does. A security finding is never settled that way: it fires by its own
-// count below.
+// does. A finding the security handling holds is never settled that way: it
+// fires by its own count below.
 const isUnresolvedSevere = (finding: Finding): boolean =>
-  !finding.isSecurity &&
   isCriticalOrMajor(finding) &&
   !resolvedOutcomes.has(finding.outcome) &&
   finding.isPrecedenceSettled !== true;
 
 const findingReasons = (
   unresolved: readonly Finding[],
-  findings: readonly Finding[]
+  security: number
 ): string[] => {
   const severe = unresolved.map(
     (finding) =>
-      `the review left a ${finding.severity} unfixed (${finding.outcome}): ${finding.id}`
+      `the review left a ${finding.severity} unfixed (${finding.outcome}): ${publicName(finding)}`
   );
-  const security = findings.filter((finding) => finding.isSecurity).length;
 
   // A security finding's detail stays in the local record.
   return security > 0 ?
@@ -174,9 +174,16 @@ export const specialistAuditSignal = (
 ): SpecialistAuditSignal => {
   const enforcementPaths = tryReadEnforcementPaths(context);
   const firedPaths = firedPathsOf(context, enforcementPaths);
+  // One marked only by a security finding's words counts like any other finding.
+  const runFindings = [...context.state.findings, ...findings];
+  const held = new Set(
+    findings.filter((finding) => isHeldAsSecurity(runFindings, finding))
+  );
   const unresolved = findings.filter(
     (finding) =>
-      isUnresolvedSevere(finding) && !isSettledOutsideRun(context, finding)
+      !held.has(finding) &&
+      isUnresolvedSevere(finding) &&
+      !isSettledOutsideRun(context, finding)
   );
   // An unread list fires: a changed path on it would otherwise go unoffered.
   const reasons = [
@@ -184,7 +191,7 @@ export const specialistAuditSignal = (
     ...(enforcementPaths === undefined ?
       ['the enforcement list could not be read']
     : []),
-    ...findingReasons(unresolved, findings),
+    ...findingReasons(unresolved, held.size),
   ];
 
   return {
@@ -194,7 +201,7 @@ export const specialistAuditSignal = (
         (finding) => finding.severity === 'Critical'
       ),
       major: countWhere(unresolved, (finding) => finding.severity === 'Major'),
-      security: countWhere(findings, (finding) => finding.isSecurity),
+      security: held.size,
     },
     firedPaths,
     isFired: reasons.length > 0,

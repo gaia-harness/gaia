@@ -526,6 +526,36 @@ add_worktree() {
   grep -qF -- "Commits to 'main' are forbidden" <<<"$output"
 }
 
+# The acting checkout on main is only the fallback for a directory the guard
+# cannot read, so the deny names the repair for the directory, not the branch.
+@test "an unreadable -C on a main checkout is denied naming the literal spelling" {
+  local verb
+  on_main
+  foreign_on_sidebranch
+  for verb in "commit -m x" push; do
+    # shellcheck disable=SC2016 # the hook must receive the unexpanded variable
+    run_hook "W=$FOREIGN; git -C \"\$W\" $verb"
+    assert_denied_by_json
+    grep -qF -- 'Spell the directory literally' <<<"$output" || { echo "case: $verb"; return 1; }
+  done
+  run_hook "git commit -m x"
+  grep -qF -- 'Spell the directory literally' <<<"$output" && return 1
+  grep -qF -- 'Create a feature branch first' <<<"$output"
+}
+
+@test "a commit or push after multibyte text is still denied on main in a UTF-8 locale" {
+  local command multibyte_text
+  . "$BATS_TEST_DIRNAME/../helpers/utf8-locale.sh"
+  use_utf8_locale
+  printf -v multibyte_text 'é%.0s' {1..300}
+  on_main
+  for command in "echo $multibyte_text && git commit -m x" "echo $multibyte_text; git push" \
+    "echo $multibyte_text;git commit -m $multibyte_text"; do
+    run_hook "$command"
+    assert_denied_by_json || { echo "case: ${command//é/}"; return 1; }
+  done
+}
+
 # Rule 3's ambiguity arm answered ahead of its refspec arm, so an operator
 # already on a feature branch was told the pushing checkout was unknown and
 # offered a repair they had applied: spelling the directory literally only
@@ -1712,6 +1742,35 @@ run_hook_with_shim() {
   commit_count=$(common_dir_call_count)
   [ "$commit_count" -gt 0 ]
   [ "$status_count" -lt "$commit_count" ]
+}
+
+# The command-word reading forks sed for each segment it walks, so counting sed
+# runs shows which segments were walked, whatever the machine's load.
+@test "a segment with no git or cd word is not walked, and a cd before a commit is" {
+  local shim_directory="$BATS_TEST_TMPDIR/sed-shim" real_sed row label command count plain_count
+  real_sed=$(command -v sed)
+  mkdir -p "$shim_directory"
+  printf '#!/bin/sh\necho sed >>"%s/calls.log"\nexec "%s" "$@"\n' "$BATS_TEST_TMPDIR" "$real_sed" >"$shim_directory/sed"
+  chmod +x "$shim_directory/sed"
+  on_feature
+
+  for row in 'plain|git commit -m x' \
+    'prose|ls .github; cat .gitignore; echo digit abcd; git commit -m x' \
+    'cd|cd .; git commit -m x'; do
+    label=${row%%|*}
+    command=${row#*|}
+    : >"$BATS_TEST_TMPDIR/calls.log"
+    PATH="$shim_directory:$PATH" run_hook "$command"
+    [ "$status" -eq 0 ] || return 1
+    [[ "$output" != *permissionDecision* ]] || return 1
+    count=$(wc -l <"$BATS_TEST_TMPDIR/calls.log")
+    echo "case: $label sed runs: $count"
+    case "$label" in
+      plain) plain_count=$count; [ "$count" -gt 0 ] || return 1 ;;
+      prose) [ "$count" -eq "$plain_count" ] || return 1 ;;
+      cd) [ "$count" -gt "$plain_count" ] || return 1 ;;
+    esac
+  done
 }
 
 # --- the one-jq payload reader ---

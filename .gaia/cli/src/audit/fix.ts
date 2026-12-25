@@ -169,7 +169,8 @@ const fixAndCommit = async (
  * alone when it separates cleanly (`dropOverBudget`), which leaves it
  * `scope-exceeded`: a Critical or Major then parks at the leftover park. One
  * that does not separate abandons the fix, and parks when a Critical or Major
- * is past its budget. `beforeFixer` sees the findings a fixer will get, before
+ * is past its budget. Neither parks on a security finding the merge base is
+ * proven to have already (`recordPreexisting`). `beforeFixer` sees the findings a fixer will get, before
  * any is paid for; what it throws stops the fix with nothing started.
  */
 /* eslint-disable max-params -- an optional options bag beside the three-argument contract every flow step and test stub codes against */
@@ -252,7 +253,7 @@ export const runFix = async (
     if (!(error instanceof FixAbandoned)) throw error;
 
     abandoned = error;
-    settleAbandonedFix(session, {error, record, targets});
+    await settleAbandonedFix(session, {error, record, targets});
   }
 
   return {
@@ -267,7 +268,7 @@ export const runFix = async (
 /**
  * Runs the final tier; a failing step gets one repair (`maximumRepairs` in
  * all), each committed through a fix with its own fix tier. Still failing
- * parks.
+ * parks; a refused step (exit 75) parks with no repair.
  */
 export const repairFinalGate = async (
   context: FlowContext,

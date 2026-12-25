@@ -16,9 +16,24 @@ concurrency:
 permissions: {}
 
 jobs:
+  # One leg per end of the supported Node range (engines.node is
+  # `^24.15.0 || >=26.0.0`): `pinned` runs every check on the Node that
+  # .node-version pins, `26` runs the Vitest suite alone. The job below this one
+  # carries the required check name and needs both.
   tests:
-    name: Vitest and Playwright
+    name: App suite (Node ${{ matrix.node }})
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    strategy:
+      # Each leg reports in full, so one failure does not hide the other's.
+      fail-fast: false
+      matrix:
+        node: [pinned, '26']
+    # Set by the leg whose key it is, once every step of that leg passed or had
+    # nothing to test; a leg that skipped the suite for a dependency bump sets
+    # nothing.
+    outputs:
+      tested_pinned: ${{ steps.tested.outputs.tested_pinned }}
+      tested_26: ${{ steps.tested.outputs.tested_26 }}
     # 30 minutes bounds execution: a job that hits the cap is cancelled and
     # reports an ordinary red check to re-run rather than hanging. A full run
     # here is a few minutes: typecheck, lint, Vitest (whose storybook and
@@ -32,12 +47,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # `checks: read` lets resolve-check-base.sh query prior commits' check-runs
-      # to find the last commit this check passed on (incremental scope).
+      # These let resolve-check-base.sh read the check runs of the pull
+      # request's commits, to find the last one this check passed on, and which
+      # repository each workflow run came from.
+      actions: read
       checks: read
+      pull-requests: read
       # gaia:maintainer-only:start
-      actions: read # the release fast path reads main's push runs
-      issues: read # and its ci-red-main issues
+      issues: read # the release fast path reads main's ci-red-main issues
       # gaia:maintainer-only:end
     env:
       # Only SESSION_SECRET comes from a repo secret; its placeholder fallback lets PRs from forks
@@ -79,24 +96,42 @@ jobs:
           [ "${RELEASE_FAST_PATH:-}" != true ] || skip=true
           # gaia:maintainer-only:end
           [ "$skip" = true ] || skip=false; echo "skip=${skip}" >> "$GITHUB_OUTPUT" # gates run only on `false`
-      # Incremental scope: resolve the most recent ancestor of HEAD on which
-      # "Vitest and Playwright" already passed, then gate the suite on whether
-      # the delta SINCE that green run touches a test-relevant file. A code
-      # commit that passes followed by a prose-only commit reviews an empty
-      # relevant delta and skips. Falls back to `refs/remotes/origin/main` (full
-      # scope) when no green ancestor exists, first run, prior runs
-      # failed/cancelled, or the API is unreachable (e.g. fork PRs without a
-      # token); the helper hardcodes that literal rather than deriving a default
-      # branch. Skipped jobs do not satisfy required checks under branch
-      # protection, so we gate steps.
+      # Incremental scope: find the pull request's newest commit on which
+      # "Vitest and Playwright" passed having tested it, then gate the suite on
+      # whether the change SINCE that commit touches a test-relevant file. A code
+      # commit that passes followed by a prose-only commit has no relevant
+      # change and skips. A run that skipped the suite for a dependency bump is
+      # green and never counts. Falls back to the base branch (the whole pull
+      # request) when there is no such commit, on a manual run, when the API
+      # is unreachable or slow to answer, or on a fork PR, whose records are not
+      # trusted. So does a pull request that changes this file or the resolver: a
+      # base those choose could hide the change under test. A diff that fails counts as changed.
+      # Skipped jobs do not satisfy required checks under branch protection, so we
+      # gate steps.
       - name: Resolve last-green base
         id: base
         if: steps.chore-deps.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
         run: |
           set -eu
-          base="$(bash .github/audit/resolve-check-base.sh 'Vitest and Playwright' || echo refs/remotes/origin/main)"
+          # `git diff --quiet` exits 1 when the files differ, higher on an error.
+          chooser_status=0
+          [ -z "$PULL_REQUEST" ] || git diff --quiet "refs/remotes/origin/${GITHUB_BASE_REF}...HEAD" -- .github/audit/resolve-check-base.sh .github/workflows/tests.yml || chooser_status=$?
+          if [ "$chooser_status" -eq 1 ]; then
+            base="refs/remotes/origin/${GITHUB_BASE_REF}"
+            echo "tests: comparing the whole pull request: it changes how the commit to compare with is chosen" >&2
+          elif [ "$chooser_status" -ne 0 ]; then
+            base="refs/remotes/origin/${GITHUB_BASE_REF}"
+            echo "tests: comparing the whole pull request: git could not read what it changes" >&2
+          else
+            base="$(timeout 60 bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --head-commit "$HEAD_COMMIT" --print commit 'Vitest and Playwright')" || {
+              echo "tests: comparing the whole pull request: the lookup of the last green run was stopped with exit status $? (124 means cut off after 60 seconds)" >&2
+              base="refs/remotes/origin/${GITHUB_BASE_REF:-main}"
+            }
+          fi
           echo "base=${base}" >> "$GITHUB_OUTPUT"
           echo "tests: incremental base = ${base}" >&2
       # Allowlist of paths that affect the test suite (ERE, matched against
@@ -138,6 +173,9 @@ jobs:
       - if: steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
         name: Setup Node and install
         uses: ./.github/actions/gaia-setup-node
+        with:
+          # Empty keeps the version .node-version pins.
+          node-version: ${{ matrix.node != 'pinned' && matrix.node || '' }}
       # Reads the version inline rather than through a Marketplace action. The
       # Marketplace option here is a CONTAINER action, and GitHub builds a
       # container action's image during job setup, before any step-level `if:`
@@ -163,11 +201,11 @@ jobs:
           set -euo pipefail
           version="$(jq -er .version package.json)"
           echo "current-version=${version}" >> "$GITHUB_OUTPUT"
-      - if: steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
+      - if: matrix.node == 'pinned' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
         name: Typecheck
         run: pnpm typecheck
       # Lints the delta since the last green base; the script's header says why.
-      - if: steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
+      - if: matrix.node == 'pinned' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
         name: Lint
         env:
           CHECK_BASE: ${{ steps.base.outputs.base }}
@@ -175,7 +213,7 @@ jobs:
       # Unused files, exports and dependencies. It runs here rather than in
       # pre-commit because work in progress has exports nothing imports yet,
       # while a pull request is the finished state.
-      - if: steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
+      - if: matrix.node == 'pinned' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
         name: Knip
         run: pnpm knip
       # Only the engine the suites run. Vitest's browser, storybook and
@@ -255,37 +293,62 @@ jobs:
           npm_package_version: ${{ steps.package-version.outputs.current-version}}
       # The story a11y scan serves this build (`storybook-static/`) and fails,
       # never skips, when it is absent.
-      - if: steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
+      - if: matrix.node == 'pinned' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
         name: Build Storybook
         run: pnpm -C apps/web build-storybook
-      - if: steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
+      - if: matrix.node == 'pinned' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
         name: Run Playwright tests
         run: pnpm -C apps/web exec playwright test --pass-with-no-tests
         env:
           COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           npm_package_version: ${{ steps.package-version.outputs.current-version}}
-      - if: ${{ (failure() || cancelled()) && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true' }}
+      - if: ${{ (failure() || cancelled()) && matrix.node == 'pinned' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         name: Upload Playwright failed test traces
         with:
           name: playwright-traces
           path: apps/web/.playwright/output
           retention-days: 5
-      # The other end of the supported Node range (engines.node is
-      # `^24.15.0 || >=26.0.0`): the pinned Node above is 24, so Vitest runs
-      # once more under Node 26 after a reinstall. It runs last so the
-      # Storybook and Playwright steps stay on the pinned Node.
-      - if: steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
-        name: Setup Node 26 and install
-        uses: ./.github/actions/gaia-setup-node
-        with:
-          node-version: '26'
-      - if: steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
-        name: Run Vitest tests on Node 26
-        run: pnpm test:ci
+      # Last, so a leg that failed anywhere sets nothing.
+      - if: steps.chore-deps.outputs.skip == 'false'
+        name: Report that this leg tested the commit
+        id: tested
         env:
-          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          npm_package_version: ${{ steps.package-version.outputs.current-version}}
+          NODE_LEG: ${{ matrix.node }}
+        run: echo "tested_${NODE_LEG}=true" >> "$GITHUB_OUTPUT"
+
+  # The required check. `always()` keeps it from being skipped when a leg fails,
+  # and anything but `success` from the legs, `skipped` and `cancelled`
+  # included, fails it. A leg with nothing to test concludes `success`.
+  vitest-and-playwright:
+    name: Vitest and Playwright
+    needs: [tests]
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require both Node versions to have concluded success
+        env:
+          SUITES_RESULT: ${{ needs.tests.result }}
+        run: |
+          # `cancelled` means no leg failed and at least one was cancelled, by a
+          # newer run or at its time limit. The GAIA audit reads this title so
+          # that it does not count this failure as a check that was red.
+          if [ "$SUITES_RESULT" = "cancelled" ]; then
+            echo "::notice title=Cancelled legs::$SUITES_RESULT"
+          fi
+          if [ "$SUITES_RESULT" != "success" ]; then
+            echo "::error::the suite did not conclude success on both Node versions: $SUITES_RESULT" >&2
+            exit 1
+          fi
+      # What a later push to the pull request compares with;
+      # .github/audit/resolve-check-base.sh reads the notice by its title.
+      - name: Record the tested commit
+        if: needs.tests.outputs.tested_pinned == 'true' && needs.tests.outputs.tested_26 == 'true'
+        env:
+          TESTED_COMMIT: ${{ github.sha }}
+        run: echo "::notice title=Tested commit::${TESTED_COMMIT}"
 
   # Lints the shell a pull request changes and runs the project's bats suite
   # when shell changed. It has no paths filter so it always reports, which is

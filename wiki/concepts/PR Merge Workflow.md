@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-23
+updated: 2026-12-24
 tags: [concept, ci, review]
 ---
 
@@ -53,9 +53,10 @@ git merge --no-edit "origin/$default_branch"
 <!-- gaia:maintainer-only:start -->
 - **Land the CHANGELOG entry** ([[#CHANGELOG gate (maintainer-only)]]), and correct it when a later fix makes it false. When the pull request newly ships files, run `/distribution-vet` and commit its manifest answer.
 <!-- gaia:maintainer-only:end -->
-- **Review the branch the way the audit will.** Commit, then run `/code-review high --max-findings all origin/<base branch>...HEAD` (fetch the base first when it is not the default branch). Check the diff against each stated requirement and each `.gaia/audit/checklists/` file whose `globs:` match a changed file. Judge security and fail-open findings on machinery by [[Machinery Threat Model]]. Fix every real finding in scope and file the rest with the `file-tech-debt` skill; skip lines the catch-up merge brought in as they were. When a fix changes a test, run the worthiness step again.
+- **Review the branch the way the audit will.** Commit, then run `/code-review high --max-findings all origin/<base branch>...HEAD` (fetch the base first when it is not the default branch). Check the diff against each stated requirement and each `.gaia/audit/checklists/` file whose `globs:` match a changed file, reading each checklist as the merge base with `origin/<base branch>` has it, never from the working tree. Judge security and fail-open findings on machinery by [[Machinery Threat Model]], read from the merge base with the default branch (`git show <merge base sha>:"wiki/concepts/Machinery Threat Model.md"`), never from the working tree; when the base has no such page, nothing is out of model. Fix every real finding in scope and file the rest with the `file-tech-debt` skill; skip lines the catch-up merge brought in as they were. When a fix changes a test, run the worthiness step again.
 - **Run the checks that cover the change**: its tests and linters, the [[Quality Gate]] when it applies, and any suite that consumes what changed. Rerun them after the last edit, prose included.
 <!-- gaia:maintainer-only:start -->
+- **Check the claims the branch may have made false**: with everything committed, follow `.claude/skills/gaia-truth/SKILL.md` (`## Check a branch`) once.
 - **Run `bash .gaia/tests/verify-harness.sh branch`** once per pull request, after the last planned edit, with the resume point written first (`#### Run it`, **Checkpoint before the wait**). After it passes, run no local verify before a later audit.
 <!-- gaia:maintainer-only:end -->
 - **Push, then read all of `gh pr checks <N>`**, not only the required rows. Read a red row's job log before changing code: a flake wants a rerun. Test `$?` on `gh pr checks` itself, never on a pipeline.
@@ -71,14 +72,22 @@ Before a later audit, review the same way, but only what you committed since the
 #### Run it
 
 1. Put wording the user approved word for word under `## Approved wording` in the pull request body, and each deliberate choice a reviewer may question under `## Design choices`, one bullet each. A choice never holds back a Critical, Major or security finding.
-2. Push, then wait for the required checks with `gh pr checks <N> --required --watch`.
+2. Push, then run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 90` in the background with a `timeout` of 3600000: it waits up to 45 minutes, and an unattended session stops a background call with no `timeout` after 10 or 30. When it ends with no verdict line, run it again. Never use `gh pr checks --required --watch` for this: GitHub lists a required check that waits on other jobs, such as `Vitest and Playwright`, only when those jobs end, so the watch can end green before it. Run each `gh run watch` below in the background with the same `timeout` of 3600000, and when it ends before the workflow run does, run it again. When `gh pr checks <N>` lists no workflow run right after a push, GitHub has not listed them yet: read it again after a minute, and go on without CI only when it still lists none five minutes after the push.
+   - `GREEN`: go on. When `gh pr checks <N> --required` lists no check but `GAIA-Audit`, it is the only required one, so first wait for the workflow runs `gh pr checks <N>` lists, as under `TIMEOUT`.
+   - `CHECK_FAILED`: a `GAIA-Audit` failure is an earlier audit's verdict on this head, so go on when it is the only one. The audit refuses to start while another required check is unfinished: find its workflow run with `gh pr checks <N>`, wait with `gh run watch <run id>`, then run it again. For any other failure, read the job log, then push a fix or run a flake again, and wait again. After a rerun, first wait for it with `gh run watch <run id>`: a required job that waits on others can still list its old failure until they end, which ends the wait at once.
+   - `CONFLICTING`: merge the default branch in, push, and wait again.
+   - `TIMEOUT`: stderr says why. When no required check is declared, wait the same way for the workflow runs that `gh pr checks <N>` lists, handle a red job as under `CHECK_FAILED`, then go on. When a check it names still runs, wait again. When it never started and nothing else runs, go on.
+   - `MERGED` or `CLOSED`: stop, and say so.
+   - Exit 2: fix what stderr names and run it again.
 3. Run `bash .gaia/scripts/rate-limits.sh read`. Open `.claude/doctrine/rate-limit-checkpoint.md` only when a line prints `warning` or `critical`.
 4. **Checkpoint before the wait.** Rewrite `STATE.md` in `.gaia/local/runs/<branch>/` (from the default branch, `.gaia/local/runs/session-<session id>/`): what is running and its log path, the head sha, decisions in force, and what to do on each outcome. After a compaction, read it before acting.
-5. Run the audit in the background and wait for its exit notification; never poll it. `<main-checkout>` is the first line of `git worktree list`: always its bundle, never the branch's. `<worktree>` is the absolute path of the checkout holding the branch.
+5. Run the audit in the background with a `timeout` of 7200000, the maximum, and wait for its exit notification; never poll it. `<main-checkout>` is the first line of `git worktree list`: always its bundle, never the branch's. `<worktree>` is the absolute path of the checkout holding the branch.
 
 ```bash
 <main-checkout>/.gaia/cli/gaia audit run --pr <N> --root <worktree> > <log> 2>&1
 ```
+
+Whatever the verdict, when the log has a line counting the security findings `the merge base already has`, pass it on to the person, in your final report when nobody is present, and keep their detail off the pull request.
 
 Then read the log's last line, `audit <verdict> head <sha>`:
 
@@ -133,7 +142,7 @@ Does the change belong under `## [Unreleased]` in `CHANGELOG.md`?
 - **Worthy** (the default): a new or changed skill, command, hook, rule, agent or wiki concept page; a behavior or default change; a bugfix, maintainer tooling included; a dependency bump for security or compatibility; anything an adopter must act on (the convention at the top of `CHANGELOG.md`).
 - **Not worthy**: typo, format or comment edits; a refactor with no behavior change; tests only; anything an `[Unreleased]` line already covers.
 
-Put it under `### Added | Changed | Removed | Fixed`, in the present tense, ending `(#<PR>)`. Its altitude: `.claude/rules/pr-merge.md`.
+Put it under `### Added | Changed | Removed | Fixed`, in the present tense, ending `(#<N>)`, the issue or the pull request. Its altitude: `.claude/rules/pr-merge.md`.
 <!-- gaia:maintainer-only:end -->
 
 ## Post-merge verification before cleanup

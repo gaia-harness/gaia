@@ -103,6 +103,7 @@
     ".gaia/scripts/release-bookkeeping-check.sh",
     ".gaia/scripts/verify-main-green.sh",
     ".gaia/scripts/cli-autobundle.sh",
+    ".gaia/scripts/verify-cli-bundle-fresh.sh",
     ".gaia/tests/verify-harness.sh",
     ".gaia/tests/shell-lint.sh",
     ".gaia/tests/helpers/verify-*.sh",

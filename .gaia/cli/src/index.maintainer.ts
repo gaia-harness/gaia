@@ -23,7 +23,7 @@ Maintainer-only binary. Adopters use 'gaia', which has none of these commands.
 
   release preflight|bump|changelog|manifest|scrub|runtime-deps|commit-and-tag|exclude-regex
 
-  truth start|run|report|fix|fixed|charge|finish|abandon|calibrate
+  truth start|run|report|fix|fixed|charge|check|finish|abandon|calibrate
 `;
 
 const SUBCOMMAND_HANDLERS: Readonly<
