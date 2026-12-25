@@ -19,9 +19,9 @@ export const isSettledByWordsAlone = (finding: Finding): boolean =>
   finding.isSecurityByWords === true && finding.outcome === 'disputed';
 
 /**
- * A diverted security finding the run did not fix. A flagged one the
- * challenger refuted counts, so a person can check the refutation; a refuted
- * finding marked only by the run's security set does not, nor does one
+ * A diverted security finding the run did not fix. A flagged one that was
+ * refuted counts, so a person can check the refutation; a refuted finding
+ * marked only by the run's security set does not, nor does one
  * `isSettledByWordsAlone`.
  */
 export const isUnfixedSecurity = (finding: Finding): boolean =>

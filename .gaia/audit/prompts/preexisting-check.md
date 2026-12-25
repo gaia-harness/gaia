@@ -32,6 +32,12 @@ Put it in `edits`, a list of exact replacements that apply to the code before th
 
 ## When it cannot be done
 
-When no script can tell, for example when the finding is about a design, a document, or something only a running service shows, when it names several places, or cases that different code handles, so that one answer could hide which of them is new, or when no small edit removes the behavior, leave `script` empty and `edits` an empty list. That is a correct answer: a person then rules on the finding.
+Leave `script` empty and `edits` an empty list when any of these is true:
+
+- No script can tell, for example when the finding is about a design, a document, or something only a running service shows.
+- The finding names the behavior in several places, or cases that different code handles: one answer could hide which of them is new.
+- No small edit removes the behavior.
+
+That is a correct answer: a person then rules on the finding.
 
 Say in `method`, in one to three sentences, what the script runs to see the behavior and what the edit changes, or why it cannot be done.
