@@ -15,6 +15,18 @@ import {appendEvent} from './state.js';
 import type {ChildRegistry} from './supervise.js';
 import {superviseChild} from './supervise.js';
 
+/**
+ * What runs beside a reading call. It may write to the tree for a moment, so
+ * the tree after the call is compared with how it stood before this started,
+ * and a changed one is compared once more after this settles. It must never
+ * wait on the call.
+ */
+export type Beside = {
+  settled: Promise<unknown>;
+  /** `snapshotTree` from before it started. */
+  treeBefore: string;
+};
+
 export type CallResult = {
   isOk: boolean;
   isRateLimited: boolean;
@@ -25,12 +37,7 @@ export type CallResult = {
 
 export type CallSpec = {
   agent?: string;
-  /**
-   * Settles when what runs beside this call does. Something that may write to
-   * the tree for a moment can run beside a reading call, so a changed tree is
-   * compared once more after it settles. It must never wait on this call.
-   */
-  beside?: Promise<unknown>;
+  beside?: Beside;
   /** Deadline in seconds; `deadlineSecondsFor` gives the per-kind default. */
   deadlineSeconds: number;
   jsonSchema?: object;
@@ -266,7 +273,8 @@ export const callModel = async (
   const {auditFolder, effects, machineryRoot, root} = context;
   const base = path.join(auditFolder, 'calls', spec.step);
   const isReading = spec.shape !== 'agentWrite';
-  const before = isReading ? snapshotTree(effects, root) : '';
+  const before =
+    isReading ? (spec.beside?.treeBefore ?? snapshotTree(effects, root)) : '';
   const started = effects.now().getTime();
 
   effects.mkdir(path.dirname(base));
@@ -328,7 +336,7 @@ export const callModel = async (
   let isChanged = isTreeChanged();
 
   if (isChanged && spec.beside !== undefined) {
-    await Promise.allSettled([spec.beside]);
+    await Promise.allSettled([spec.beside.settled]);
     isChanged = isTreeChanged();
   }
 

@@ -69,7 +69,6 @@ export const selectFlow = ({
   return isSpecialist ? runFlow : runDefaultFlow;
 };
 
-/** Builds the brief and the flow context, then runs the default flow, the specialist flow or the full loop. */
 export const auditFlow: AuditFlow = async (session) => {
   const {call, effects, options, preflight, stage, state, temporaryRoot} =
     session;

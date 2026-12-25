@@ -10,6 +10,7 @@ import type {FixOutcome} from './fix.js';
 import {joinSameLine} from './join-findings.js';
 import {judgeStanding} from './judge-standing.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
+import {recordLeft} from './prose-check.js';
 import {dropReRaised} from './re-raised-minors.js';
 import {
   challenge,
@@ -24,16 +25,23 @@ import {firstReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 import {failingSuite, parkOnFailingSuite, runDueSuite} from './suite.js';
+import {newWordingState, openWording} from './wording-beside.js';
+import type {WordingState} from './wording-beside.js';
 
 /** Fix reviews after the round-1 review's fix. */
 const MAXIMUM_FIX_REVIEWS = 2;
 
 type Bound = {
-  /** The last round follows this bound, so it takes every Minor left open. */
+  /**
+   * The last round follows this bound, so a Minor left open may still be fixed
+   * there (`authoredOpenMinors` says which).
+   */
   isFollowedByLastRound?: boolean;
   label: string;
-  maximumFixReviews: number;
 };
+
+const maximumFixReviews = ({isFollowedByLastRound}: Bound): number =>
+  isFollowedByLastRound === true ? MAXIMUM_FIX_REVIEWS : 1;
 
 // One fix review of `fix`: the next fix when the bound goes on, undefined
 // when it stops. The authored Minors it raises ride the next fix too; those the
@@ -41,17 +49,20 @@ type Bound = {
 // they are left, and the full loop defers them.
 const fixReview = async (
   flow: Flow,
-  {isFollowedByLastRound, label, maximumFixReviews}: Bound,
+  bound: Bound,
   {fix, review}: {fix: FixOutcome; review: number}
 ): Promise<FixOutcome | undefined> => {
   const {context} = flow;
+  const {isFollowedByLastRound, label} = bound;
   const step =
-    maximumFixReviews === 1 ? `${label}-fix-review` : `fix-review-${review}`;
+    isFollowedByLastRound === true ?
+      `fix-review-${review}`
+    : `${label}-fix-review`;
   const found = await reviewFix(flow, step, fix);
   const major = confirmedForRepair(context, found);
   const minors = authoredOpenMinors(context, found);
 
-  if (review === maximumFixReviews) {
+  if (review === maximumFixReviews(bound)) {
     if (isFollowedByLastRound !== true) {
       deferByDriver(context, minors, 'last-fix-review');
     }
@@ -59,40 +70,31 @@ const fixReview = async (
     return undefined;
   }
 
-  // An authored Minor an earlier fix left open (no fixer entry, dropped as
-  // chained, or a claimed fix the tree does not show) is retried with the new
-  // ones, even when this review raised nothing.
-  const leftOpen = authoredOpenMinors(context, context.state.findings);
-
+  // It reopens the suite's finding, which `confirmedForRepair` then takes.
   const suite = failingSuite(context);
 
-  if (
-    major.length === 0 &&
-    minors.length === 0 &&
-    leftOpen.length === 0 &&
-    suite.length === 0
-  ) {
+  // Wording findings and Minors an earlier fix left open wait for the last
+  // round, unless this review gives the run a round of its own.
+  if (major.length === 0 && minors.length === 0 && suite.length === 0) {
     return undefined;
   }
 
   return fixRound(flow, step, [
-    ...new Set([
-      ...suite,
-      ...confirmedForRepair(context, context.state.findings),
-      ...leftOpen,
-      ...minors,
-    ]),
+    ...confirmedForRepair(context, context.state.findings),
+    ...authoredOpenMinors(context, context.state.findings),
+    ...openWording(context, context.wording),
   ]);
 };
 
-// One review's findings through a fix and at most `maximumFixReviews` fix
-// reviews. Only a Minor on the pull request's own lines is fixed (`runFix`).
+// One review's findings through a fix and at most `maximumFixReviews`
+// fix reviews. Only a Minor on the pull request's own lines is fixed (`runFix`).
 const boundedFix = async (
   flow: Flow,
   findings: readonly Finding[],
   bound: Bound
 ): Promise<void> => {
-  const {isFollowedByLastRound, label, maximumFixReviews} = bound;
+  const {isFollowedByLastRound, label} = bound;
+  const maximum = maximumFixReviews(bound);
   let fix: FixOutcome | undefined = await fixRound(
     flow,
     label,
@@ -100,7 +102,7 @@ const boundedFix = async (
   );
   let review = 1;
 
-  while (fix?.isCommitted === true && review <= maximumFixReviews) {
+  while (fix?.isCommitted === true && review <= maximum) {
     // eslint-disable-next-line no-await-in-loop -- each fix review reads the commit the previous fix made
     fix = await fixReview(flow, bound, {fix, review});
     review += 1;
@@ -112,7 +114,7 @@ const boundedFix = async (
       isParkHeld:
         isFollowedByLastRound === true && isRetryPending(flow.context),
     },
-    `${label}: still standing after ${maximumFixReviews} fix review${maximumFixReviews === 1 ? '' : 's'}`,
+    `${label}: still standing after ${maximum} fix review${maximum === 1 ? '' : 's'}`,
     isFollowedByLastRound === true ? 'round' : 'last-fix-review'
   );
 };
@@ -134,10 +136,7 @@ export const settleSuite = async (flow: Flow): Promise<void> => {
 
   if (!suite.isRepairSpent) {
     suite.isRepairSpent = true;
-    await boundedFix(flow, failing, {
-      label: 'test-suite',
-      maximumFixReviews: 1,
-    });
+    await boundedFix(flow, failing, {label: 'test-suite'});
     await runDueSuite(context, 'repaired', steps.runSuite);
   }
 
@@ -166,23 +165,33 @@ export const reviewOnce = async (
 };
 
 /**
- * One fix and one fix review of every authored Minor no fix has settled, and of
- * a failing test suite. With none left it does not run.
+ * One fix and one fix review of the Minors `authoredOpenMinors` returns, of the
+ * open wording findings, and of a failing test suite. With none left it does
+ * not run. The final wording check reads what it writes.
  */
-const lastRound = async (flow: Flow): Promise<void> => {
+const lastRound = async (flow: Flow, wording: WordingState): Promise<void> => {
   const {context} = flow;
   const left = [
     ...failingSuite(context),
     ...authoredOpenMinors(context, context.state.findings),
+    ...openWording(context, wording),
   ];
 
   if (left.length === 0) return;
 
-  await boundedFix(flow, left, {label: 'last-round', maximumFixReviews: 1});
+  await boundedFix({...flow, isLastRound: true}, left, {label: 'last-round'});
+  recordLeft(context, openWording(context, wording), 'no fix of it landed');
 };
 
-// What a fix never takes from the PR review: its findings about the PR body,
-// and its Minors off the pull request's own lines or past a fix's reach.
+// Before the challengers, since none reads the PR body.
+const recordPrBody = (found: readonly Finding[]): void => {
+  for (const finding of found) {
+    if (finding.file === PR_BODY_FILE) finding.outcome = 'recorded';
+  }
+};
+
+// The PR review's Minors no fix takes: those off the pull request's own lines
+// or past a fix's reach.
 const recordUnfixedPrReview = (
   context: FlowContext,
   found: readonly Finding[]
@@ -190,10 +199,7 @@ const recordUnfixedPrReview = (
   const fixable = authoredOpenMinors(context, found);
 
   for (const finding of openFindings(found)) {
-    if (
-      finding.file === PR_BODY_FILE ||
-      (!isCriticalOrMajor(finding) && !fixable.includes(finding))
-    ) {
+    if (!isCriticalOrMajor(finding) && !fixable.includes(finding)) {
       finding.outcome = 'recorded';
     }
   }
@@ -220,10 +226,7 @@ export const prReviewPath = async (
   const found = reviewed.found.filter(isKept);
   const unchallenged = reviewed.unchallenged.filter(isKept);
 
-  for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
-    finding.outcome = 'recorded';
-  }
-
+  recordPrBody(found);
   await challenge(flow, openFindings(unchallenged));
 
   const minors = authoredOpenMinors(context, [
@@ -234,19 +237,12 @@ export const prReviewPath = async (
     ]),
   ]);
 
-  for (const finding of openFindings(found)) {
-    if (!isCriticalOrMajor(finding) && !minors.includes(finding)) {
-      finding.outcome = 'recorded';
-    }
-  }
+  recordUnfixedPrReview(context, found);
 
   const major = confirmedFindings(found);
 
   if (major.length > 0 || minors.length > 0) {
-    await boundedFix(flow, [...major, ...minors], {
-      label: 'pr-review',
-      maximumFixReviews: 1,
-    });
+    await boundedFix(flow, [...major, ...minors], {label: 'pr-review'});
   }
 
   await settleSuite(flow);
@@ -290,10 +286,7 @@ export const specialistRounds = async (
 ): Promise<void> => {
   const {context} = flow;
 
-  // A finding about the PR body is settled first: no challenger reads the body.
-  for (const finding of prReview) {
-    if (finding.file === PR_BODY_FILE) finding.outcome = 'recorded';
-  }
+  recordPrBody(prReview);
 
   // A carried finding skips the challengers, not the fix.
   settleAcceptedConflicts(context.state.headAccepts ?? [], found);
@@ -302,11 +295,14 @@ export const specialistRounds = async (
   const isKept = joinSameLine(context, found);
 
   recordUnfixedPrReview(context, prReview.filter(isKept));
-  await boundedFix(flow, found.filter(isKept), {
-    isFollowedByLastRound: true,
-    label: 'review',
-    maximumFixReviews: MAXIMUM_FIX_REVIEWS,
-  });
-  await lastRound(flow);
+
+  const wording = newWordingState(context.preAuditHead);
+
+  await boundedFix(
+    {...flow, context: {...context, wording}},
+    found.filter(isKept),
+    {isFollowedByLastRound: true, label: 'review'}
+  );
+  await lastRound(flow, wording);
   await settleSuite(flow);
 };

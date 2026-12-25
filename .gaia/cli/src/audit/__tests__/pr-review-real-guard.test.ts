@@ -153,7 +153,7 @@ test('the real guard passes a first review that ends beside it with a security f
     if (output === '') {
       // The PR review ends well after this review has settled.
       setTimeout(() => {
-        prReviewEnd.settle();
+        prReviewEnd.resolve(undefined);
       }, 50);
 
       return {

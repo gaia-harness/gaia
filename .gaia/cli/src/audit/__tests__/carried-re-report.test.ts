@@ -99,6 +99,21 @@ test.each([
   ]);
 });
 
+test('a carried finding joined from two is still one the check of the merge base skips', () => {
+  const context = carrying('recorded', {
+    prior: {joined: true, severity: 'Minor'},
+  });
+
+  addFindings(context, 'review', [{...RE_REPORT, severity: 'Critical'}]);
+
+  expect(context.state.findings).toEqual([
+    expect.objectContaining({isJoined: true}),
+  ]);
+  expect(recheckFindings(context.state.findings)).toEqual([
+    expect.objectContaining({id: 'review#4', joined: true}),
+  ]);
+});
+
 test.each([
   ['only the driver set its verdict', [], undefined],
   ['a challenger ruled on it', ['STANDS'], true],

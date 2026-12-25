@@ -4,25 +4,12 @@ import {runGate} from '../gate.js';
 import {newSuiteState} from '../suite.js';
 import {deferred} from './deferred.js';
 import {argvOf} from './fake-effects.js';
-import {
-  AUDIT,
-  flowContext,
-  newWorld,
-  ranGateSteps,
-  scriptedCalls,
-  worldEffects,
-} from './fix-world.js';
+import {AUDIT, ranGateSteps} from './fix-world.js';
 import type {World} from './fix-world.js';
+import {gateIn} from './gate-world.js';
 
-const maintainerGate = (overrides: Partial<World> = {}) => {
-  const world = newWorld({changed: ['src/a.ts'], ...overrides});
-  const effects = worldEffects(world);
-  const context = flowContext(effects, scriptedCalls([]).call, {
-    isMaintainerRepo: true,
-  });
-
-  return {context, effects, world};
-};
+const maintainerGate = (gate: World['gate'] = {}) =>
+  gateIn(['src/a.ts'], {gate, isMaintainerRepo: true});
 
 test('typecheck and the harness round run at once', async () => {
   const {context, effects} = maintainerGate();
@@ -35,12 +22,12 @@ test('typecheck and the harness round run at once', async () => {
     const argv = argvOf({args, command});
 
     if (argv.includes('typecheck')) {
-      typecheckStart.settle();
+      typecheckStart.resolve(undefined);
       await harnessStart.promise;
     }
 
     if (argv.includes('.gaia/tests/verify-harness.sh')) {
-      harnessStart.settle();
+      harnessStart.resolve(undefined);
       await typecheckStart.promise;
     }
 
@@ -75,7 +62,7 @@ test.each<{
 ])(
   'the gate fails at $failedStep, logs $logged last and runs no suite',
   async ({failedStep, gate, logged}) => {
-    const {context, effects, world} = maintainerGate({gate});
+    const {context, effects, world} = maintainerGate(gate);
     const result = await runGate(context, 'fix', 'fix-1-1');
     const exits = [
       ...(effects.files.get(`${AUDIT}/gate-fix-1-1.log`) ?? '').matchAll(

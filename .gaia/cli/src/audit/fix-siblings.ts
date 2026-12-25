@@ -285,6 +285,9 @@ export const recordReportedSiblings = (
     const [sibling] = isKnown ? [] : addFindings(context, 'sibling', [raw]);
 
     if (sibling !== undefined) {
+      // It repeats the origin's text, both halves of a joined one.
+      if (origin.isJoined === true) sibling.isJoined = true;
+
       if (!isStale && (changed === undefined || changed.has(file))) {
         sibling.notes.push(
           'the fixer reported it in code the pull request changes, or git could not list those: left open'

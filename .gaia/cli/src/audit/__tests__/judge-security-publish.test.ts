@@ -25,8 +25,7 @@ import {
   worldEffects,
 } from './fix-world.js';
 import {withFilesAtHead} from './head-files.js';
-import {pairOf} from './pair-steps.js';
-import {passingSuite} from './suite-steps.js';
+import {sideBySideSteps} from './side-by-side-steps.js';
 
 const HEAD = 'a'.repeat(40);
 const FILE = 'app/sessions/token-check.server.ts';
@@ -119,6 +118,7 @@ const auditSecurityFinding = async (
   );
   const reasonings: string[] = [];
   const steps: FlowSteps = {
+    ...sideBySideSteps(() => steps),
     challengeFindings: async () => {},
     checkDirection: async () => {},
     judgeFinding: async (...input) => {
@@ -162,8 +162,6 @@ const auditSecurityFinding = async (
 
       return raised;
     },
-    runReviewPair: async (...args) => pairOf(steps)(...args),
-    runSuite: passingSuite,
     runWorthiness: async () => {},
     waitForCi: async () => ({kind: 'green'}),
   };

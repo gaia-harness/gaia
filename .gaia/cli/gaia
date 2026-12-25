@@ -9289,7 +9289,7 @@ function isRecursive(inst, stack, resolve) {
     return PROVEN;
   stack.add(inst);
   let result = NONE;
-  const check3 = (child) => {
+  const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
       const answer = isRecursive(child, stack, resolve);
       if (answer > result)
@@ -9318,32 +9318,32 @@ function isRecursive(inst, stack, resolve) {
     case "object": {
       const raw = rawShape(def);
       merge2(raw ? shape(raw, true) : ASSUMED);
-      check3(def.catchall);
+      check2(def.catchall);
       break;
     }
     case "array":
-      check3(def.element);
+      check2(def.element);
       break;
     case "tuple":
       for (const el of def.items)
-        check3(el);
-      check3(def.rest);
+        check2(el);
+      check2(def.rest);
       break;
     case "record":
     case "map":
-      check3(def.keyType);
-      check3(def.valueType);
+      check2(def.keyType);
+      check2(def.valueType);
       break;
     case "set":
-      check3(def.valueType);
+      check2(def.valueType);
       break;
     case "union":
       for (const el of def.options)
-        check3(el);
+        check2(el);
       break;
     case "intersection":
-      check3(def.left);
-      check3(def.right);
+      check2(def.left);
+      check2(def.right);
       break;
     case "optional":
     case "nullable":
@@ -9354,15 +9354,15 @@ function isRecursive(inst, stack, resolve) {
     case "nonoptional":
     case "promise":
     case "success":
-      check3(def.innerType);
+      check2(def.innerType);
       break;
     case "pipe":
-      check3(def.in);
-      check3(def.out);
+      check2(def.in);
+      check2(def.out);
       break;
     case "function":
-      check3(def.input);
-      check3(def.output);
+      check2(def.input);
+      check2(def.output);
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
@@ -9403,10 +9403,10 @@ function isRecursive(inst, stack, resolve) {
         if (!value || typeof value !== "object")
           continue;
         if (value._zod)
-          check3(value);
+          check2(value);
         else if (Array.isArray(value))
           for (const el of value)
-            check3(el);
+            check2(el);
       }
     }
   }
@@ -17352,8 +17352,8 @@ function generateChecks(doc, ctx, schema, accessor) {
   if (!schemaChecks || schemaChecks.length === 0)
     return accessor;
   let currentAccessor = accessor;
-  for (const check3 of schemaChecks) {
-    const def = check3._zod.def;
+  for (const check2 of schemaChecks) {
+    const def = check2._zod.def;
     if (def.when && !WHEN_DEFAULTED_CHECKS.has(def.check)) {
       throw new ZodCompileUnsupportedError(`check with a custom "when" condition`);
     }
@@ -17401,7 +17401,7 @@ function generateChecks(doc, ctx, schema, accessor) {
         currentAccessor = generateStringFormatCheck(doc, ctx, def, currentAccessor);
         break;
       case "custom":
-        currentAccessor = generateCustomRefineCheck(doc, ctx, check3, currentAccessor);
+        currentAccessor = generateCustomRefineCheck(doc, ctx, check2, currentAccessor);
         break;
       case "bigint_format":
         generateBigIntFormatCheck(doc, def, currentAccessor);
@@ -17417,7 +17417,7 @@ function generateChecks(doc, ctx, schema, accessor) {
         break;
       case "overwrite": {
         const newAccessor = newVar(ctx);
-        generateOverwriteCheck(doc, ctx, check3, currentAccessor, newAccessor);
+        generateOverwriteCheck(doc, ctx, check2, currentAccessor, newAccessor);
         currentAccessor = newAccessor;
         break;
       }
@@ -17540,8 +17540,8 @@ function generatePropertyCheck(doc, ctx, def, accessor) {
   const propAccessor = `${accessor}[${JSON.stringify(def.property)}]`;
   generateCheck(doc, ctx, def.schema, propAccessor);
 }
-function generateOverwriteCheck(doc, ctx, check3, currentAccessor, newAccessor) {
-  const tx = check3._zod.def.tx;
+function generateOverwriteCheck(doc, ctx, check2, currentAccessor, newAccessor) {
+  const tx = check2._zod.def.tx;
   if (!tx) {
     throw new ZodCompileUnsupportedError("overwrite check without a transform function");
   }
@@ -17557,8 +17557,8 @@ function throwAsync() {
 function pushIssue(issue2) {
   this.issues.push(issue2);
 }
-function generateCustomRefineCheck(doc, ctx, check3, accessor) {
-  const def = check3._zod.def;
+function generateCustomRefineCheck(doc, ctx, check2, accessor) {
+  const def = check2._zod.def;
   if (def.fn) {
     if (isAsyncFunction(def.fn)) {
       throw new ZodCompileAsyncError("z.compile: async .refine() predicates are not supported");
@@ -17571,11 +17571,11 @@ function generateCustomRefineCheck(doc, ctx, check3, accessor) {
     doc.write(`if (!${resVar}) return INVALID;`);
     return accessor;
   }
-  if (check3._zod.check) {
-    if (isAsyncFunction(check3._zod.check)) {
+  if (check2._zod.check) {
+    if (isAsyncFunction(check2._zod.check)) {
       throw new ZodCompileAsyncError("z.compile: async .superRefine() / check functions are not supported");
     }
-    const checkFn = check3._zod.check;
+    const checkFn = check2._zod.check;
     const helperFn = (value) => {
       const fakePayload = { value, issues: [], addIssue: pushIssue };
       const result = checkFn(fakePayload);
@@ -18197,8 +18197,8 @@ function generateNullableCheck(doc, ctx, schema, accessor, buildsValue = true) {
   return outputVar;
 }
 function generateSizeGate(doc, schema, size) {
-  for (const [max, check3] of sizeCaps(schema._zod.def.checks)) {
-    doc.write(`if (${size} > ${numericOperand(max, check3._zod.def.check)}) return INVALID;`);
+  for (const [max, check2] of sizeCaps(schema._zod.def.checks)) {
+    doc.write(`if (${size} > ${numericOperand(max, check2._zod.def.check)}) return INVALID;`);
   }
 }
 function generateArrayCheck(doc, ctx, schema, accessor, buildsValue = true) {
@@ -21498,8 +21498,8 @@ var ZodType = /* @__PURE__ */ $constructor("ZodType", (inst, def) => {
     reg.add(this, meta3);
     return this;
   },
-  refine(check3, params) {
-    return this.check(refine(check3, params));
+  refine(check2, params) {
+    return this.check(refine(check2, params));
   },
   superRefine(refinement, params) {
     return this.check(superRefine(refinement, params));
@@ -24041,6 +24041,8 @@ var recordFindingSchema = external_exports.strictObject({
   failure_scenario: external_exports.string().optional(),
   file: external_exports.string(),
   id: external_exports.string().optional(),
+  /** Two findings of one line were joined into it (`Finding.isJoined`). */
+  joined: external_exports.boolean().optional(),
   line: external_exports.number().int().optional(),
   /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a reopened authored Minor's next fix reads, as does, outside a `--loop` run, that of a raise that replaces a carried one, and in a `--loop` run any carried finding's next fix and the judge. */
   notes: external_exports.array(external_exports.string()).optional(),
@@ -28683,7 +28685,7 @@ var callModel = async (context, spec) => {
   const { auditFolder, effects, machineryRoot, root } = context;
   const base = path11.join(auditFolder, "calls", spec.step);
   const isReading = spec.shape !== "agentWrite";
-  const before = isReading ? snapshotTree(effects, root) : "";
+  const before = isReading ? spec.beside?.treeBefore ?? snapshotTree(effects, root) : "";
   const started = effects.now().getTime();
   effects.mkdir(path11.dirname(base));
   effects.writeFile(`${base}.prompt.txt`, spec.prompt);
@@ -28736,7 +28738,7 @@ var callModel = async (context, spec) => {
   const isTreeChanged = () => isReading && snapshotTree(effects, root) !== before;
   let isChanged = isTreeChanged();
   if (isChanged && spec.beside !== void 0) {
-    await Promise.allSettled([spec.beside]);
+    await Promise.allSettled([spec.beside.settled]);
     isChanged = isTreeChanged();
   }
   if (isChanged) {
@@ -28974,7 +28976,11 @@ var parseArray = (candidate2) => {
   }
 };
 var callStep = async (context, spec) => {
-  const result = await context.call(spec);
+  const { beside } = context;
+  const result = await context.call({
+    ...spec,
+    ...beside === void 0 ? {} : { beside }
+  });
   if (result.isRateLimited) {
     throw new AuditStop("interrupted", `${spec.step} hit a rate limit`);
   }
@@ -30365,6 +30371,7 @@ var toRecordFinding = ({
   id,
   isCarriedChallenged,
   isChallenged,
+  isJoined,
   isSibling,
   line,
   notes,
@@ -30385,6 +30392,7 @@ var toRecordFinding = ({
     ...failureScenario === "" ? {} : { failure_scenario: failureScenario },
     file: file2,
     id,
+    ...isJoined === true ? { joined: true } : {},
     ...line === void 0 ? {} : { line },
     ...fixerNotes.length === 0 ? {} : { notes: fixerNotes },
     outcome,
@@ -31248,6 +31256,20 @@ var lintStep = {
   name: "lint",
   timeoutSeconds: 900
 };
+var routeTypeSteps = (context) => lines(
+  git(context, "ls-files", "--", ":(glob)**/react-router.config.*").stdout
+).map((config2) => ({
+  args: [
+    "--filter",
+    `./${path23.posix.dirname(config2)}`,
+    "exec",
+    "react-router",
+    "typegen"
+  ],
+  command: "pnpm",
+  name: "route-types",
+  timeoutSeconds: 300
+}));
 var typecheckStep = {
   args: ["typecheck"],
   command: "pnpm",
@@ -31340,7 +31362,7 @@ var tierSteps = (context, {
     // The steps that write files come before the ones that read them, and the
     // bundles before value sets, which runs one.
     ...isRebuildingBundles ? [cliBundleStep] : [],
-    ...isAffecting ? [lintStep] : [],
+    ...isAffecting ? [...routeTypeSteps(context), lintStep] : [],
     valueSetsStep,
     // Built at its turn: building it stages the index copy it reads, and a
     // failure to stage must not pre-empt an earlier step's failure, which a
@@ -31572,7 +31594,10 @@ var changedPaths3 = (context, range) => {
 
 // src/audit/suite-owed.ts
 var SETTLED = "settled";
-var owedFile = ({ mainRoot, pr }) => path25.join(recordDirectory(mainRoot), `suite-owed-${pr}`);
+var owedFile = ({
+  mainRoot,
+  pr
+}) => path25.join(recordDirectory(mainRoot), `suite-owed-${pr}`);
 var write = (context, text) => {
   context.effects.mkdir(recordDirectory(context.mainRoot));
   context.effects.writeFile(owedFile(context), `${text}
@@ -31828,6 +31853,7 @@ var carriedFields = (prior) => ({
   // A record holds no security finding, so a mark this run's set adds is never
   // the finding's own flag.
   isFlaggedSecurity: false,
+  ...prior.joined === true ? { isJoined: true } : {},
   isSecurity: false,
   ...prior.sibling === true ? { isSibling: true } : {},
   ...prior.line === void 0 ? {} : { line: prior.line },
@@ -33287,10 +33313,10 @@ var whyRerunNeedsFullAudit = (context, {
   if (relinked !== void 0) {
     return `${relinked.reason}, and changes its file mode, or is a link or submodule`;
   }
-  for (const { check: check3, isKind } of narrowableKinds) {
+  for (const { check: check2, isKind } of narrowableKinds) {
     const need = needs.find(({ protectedFile = "" }) => isKind(protectedFile));
-    if (need !== void 0 && check3?.isPassing(context) === false) {
-      return `${need.reason}, and ${check3.failure}`;
+    if (need !== void 0 && check2?.isPassing(context) === false) {
+      return `${need.reason}, and ${check2.failure}`;
     }
   }
   return void 0;
@@ -34250,6 +34276,7 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
     );
     const [sibling] = isKnown ? [] : addFindings(context, "sibling", [raw]);
     if (sibling !== void 0) {
+      if (origin.isJoined === true) sibling.isJoined = true;
       if (!isStale3 && (changed2 === void 0 || changed2.has(file2))) {
         sibling.notes.push(
           "the fixer reported it in code the pull request changes, or git could not list those: left open"
@@ -34264,11 +34291,98 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
   }
 };
 
+// src/audit/re-raised-minors.ts
+var isSameLine = (context, entry, raised) => {
+  const { file: file2, line, raisedAt: from } = entry;
+  const { raisedAt: to } = raised;
+  if (context.loop === void 0 && line === void 0) {
+    return raised.line === void 0;
+  }
+  if (line === void 0 || from === void 0 || to === void 0) {
+    return false;
+  }
+  if (from === to || git(context, "diff", "--quiet", from, to, "--", `:(literal)${file2}`).exitCode === 0) {
+    return line === raised.line;
+  }
+  if (context.loop !== void 0) return false;
+  const hunks = hunksBetween(context, { file: file2, from, to });
+  return hunks !== void 0 && !isLineRemoved(line, hunks) && shiftedLine(line, hunks) === raised.line;
+};
+var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || finding.outcome === "protected" && isUnattendedAutonomy || thisRunNotes(finding).some(
+  (note) => isAbandonedFixNote(note) || isFixerNote(note)
+));
+var isRaiseTaken = (context, { prior, raised }) => {
+  if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
+    return false;
+  }
+  if (context.loop !== void 0) return !isFixableMinor(context, prior);
+  return prior.outcome !== "deferred" && !isTriedMinor(context, prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
+};
+var foldOne = (context, { prior, raised }) => {
+  const isDeferred = prior.outcome === "deferred";
+  if (isRaiseTaken(context, { prior, raised })) {
+    const fixerNotes = prior.notes.filter(isFixerNote);
+    if (context.loop === void 0 && fixerNotes.length > 0) {
+      raised.notes.unshift(...carriedNotes({ notes: fixerNotes }, prior.id));
+    }
+    raised.notes.push(
+      `raises again ${prior.id}, ${isDeferred ? "deferred" : "left standing"} in an earlier run`
+    );
+    return prior;
+  }
+  if (isDeferred && isLoopAuthoredMinor(context, prior)) {
+    settleDeferredAgain(prior);
+  }
+  prior.notes.push(`raised again as ${raised.id}`);
+  if (prior.line !== raised.line) {
+    prior.line = raised.line;
+    prior.raisedAt = raised.raisedAt;
+  }
+  if (prior.failureScenario === "") {
+    prior.failureScenario = raised.failureScenario;
+  }
+  if (prior.category === "defect" && raised.category !== "") {
+    prior.category = raised.category;
+  }
+  return raised;
+};
+var isSameDefect = (context, entry, raised) => !isSecurityHeld(context, raised, entry) && raised.isFlaggedSecurity !== true && entry.file === raised.file && entry.summary === raised.summary && isSameLine(context, entry, raised);
+var isFoldable = ({ loop }, { outcome }) => outcome === "open" || outcome === "deferred" || loop === void 0 && LEFT_STANDING.includes(outcome);
+var foldReRaised = (context, found, carried) => {
+  const folded = /* @__PURE__ */ new Set();
+  const minors = found.filter(
+    (raised) => !isCriticalOrMajor(raised) && !carried.includes(raised)
+  );
+  for (const raised of minors) {
+    const prior = carried.find(
+      (entry) => isFoldable(context, entry) && isSameDefect(context, entry, raised)
+    );
+    if (prior !== void 0) folded.add(foldOne(context, { prior, raised }));
+  }
+  return folded;
+};
+var dropFindings = ({ state }, dropped) => {
+  const isKept = (finding) => !dropped.has(finding);
+  state.findings = state.findings.filter(isKept);
+  return isKept;
+};
+var dropReRaised = (context, found, carried) => dropFindings(context, foldReRaised(context, found, carried));
+var foldTriedMinors = (context, found) => {
+  if (context.loop !== void 0) return found;
+  const { state } = context;
+  const tried = state.findings.filter(
+    (finding) => !found.includes(finding) && isTriedMinor(context, finding)
+  );
+  return found.filter(dropReRaised(context, found, tried));
+};
+
 // src/audit/join-findings.ts
-var JOINED_NOTICE = "Two reviews each reported this line, and they may mean two separate defects. This entry is fixed, refuted or settled only when that holds for both.";
-var isJoinable = (context, finding) => finding.outcome === "open" && finding.line !== void 0 && finding.raisedAt !== void 0 && finding.isSibling !== true && finding.direction === void 0 && finding.challenger !== "requirement-conflict" && !isCarried(context, finding);
+var JOINED_NOTICE = "This line was reported twice, and the two reports may mean two separate defects. This entry is fixed, refuted or settled only when that holds for both.";
+var isJoinable = (context, finding) => finding.outcome === "open" && finding.line !== void 0 && finding.raisedAt !== void 0 && finding.isSibling !== true && (finding.direction === void 0 || finding.source === PROSE_SOURCE) && finding.challenger !== "requirement-conflict" && !(finding.isFlaggedSecurity === true && isCriticalOrMajor(finding)) && !isCarried(context, finding);
 var isSamePlace = (one, other) => one.source !== other.source && one.raisedAt === other.raisedAt && one.line === other.line && (one.trackedFile ?? one.file) === (other.trackedFile ?? other.file);
 var quoted = (finding) => `${finding.summary}: ${finding.failureScenario}`;
+var joinedDirection = (direction) => `${direction}
+That covers only the prose finding of the two. Repair the other as its own description asks, in code where it needs that.`;
 var joinInto = (kept, other) => {
   if (severities.indexOf(other.severity) < severities.indexOf(kept.severity)) {
     kept.severity = other.severity;
@@ -34276,11 +34390,14 @@ var joinInto = (kept, other) => {
     kept.challengerText = other.challengerText;
     kept.isChallenged = other.isChallenged;
   }
+  kept.isJoined = true;
   kept.failureScenario = `${JOINED_NOTICE}
 First: ${quoted(kept)}
 Second: ${quoted(other)}`;
   kept.summary = `${kept.summary}; also on this line: ${other.summary}`;
   kept.notes.push(...other.notes, `joined with ${other.id}`);
+  const direction = kept.direction ?? other.direction;
+  if (direction !== void 0) kept.direction = joinedDirection(direction);
   if (other.isFlaggedSecurity === true) kept.isFlaggedSecurity = true;
   if (other.isSecurity) {
     kept.isSecurityByWords = (!kept.isSecurity || kept.isSecurityByWords === true) && other.isSecurityByWords === true;
@@ -34302,9 +34419,7 @@ var joinSameLine = (context, found) => {
       dropped.add(other);
     }
   }
-  const isKept = (finding) => !dropped.has(finding);
-  context.state.findings = context.state.findings.filter(isKept);
-  return isKept;
+  return dropFindings(context, dropped);
 };
 
 // src/audit/direction-check.ts
@@ -34496,8 +34611,8 @@ var renderDistillerInput = (rows, context, droppedRows) => {
   const lines2 = [];
   const addCheck = () => {
     const index = readChecks.length + 1;
-    const check3 = digest(`${seed}:${index}`).slice(0, 12);
-    const value = `READ-CHECK-${index}-${check3}`;
+    const check2 = digest(`${seed}:${index}`).slice(0, 12);
+    const value = `READ-CHECK-${index}-${check2}`;
     readChecks.push(value);
     lines2.push(value, "");
   };
@@ -34822,7 +34937,7 @@ var checkDirection = async (context, finding) => {
     shape: "readOnly",
     step: freshStep(context, `${PROMPT}-${publicStem(context, finding)}`)
   });
-  const check3 = result.isOk ? readStructuredReply(
+  const check2 = result.isOk ? readStructuredReply(
     directionReplySchema,
     result.structured,
     result.result
@@ -34830,14 +34945,14 @@ var checkDirection = async (context, finding) => {
   logEvent(context, {
     finding: finding.id,
     kind: PROMPT,
-    ...check3 ?? { answer: "none" }
+    ...check2 ?? { answer: "none" }
   });
-  if (finding.severity === "Minor" && check3?.answer === "infeasible" && (check3.is_on_enforcement_list || enforcementPaths.some(
-    (file2) => check3.barred.includes(file2) || check3.step.includes(file2)
+  if (finding.severity === "Minor" && check2?.answer === "infeasible" && (check2.is_on_enforcement_list || enforcementPaths.some(
+    (file2) => check2.barred.includes(file2) || check2.step.includes(file2)
   ))) {
     finding.isDirectionPastReach = true;
   }
-  return check3 === void 0 || isLeftToFixer(finding, check3) ? void 0 : badDirection(context, finding, check3);
+  return check2 === void 0 || isLeftToFixer(finding, check2) ? void 0 : badDirection(context, finding, check2);
 };
 
 // src/audit/authored-lines.ts
@@ -35244,694 +35359,11 @@ var settleConflicts = async (context, conflicts, {
   return parking;
 };
 
-// src/audit/re-raised-minors.ts
-var isSameLine = (context, entry, raised) => {
-  const { file: file2, line, raisedAt: from } = entry;
-  const { raisedAt: to } = raised;
-  if (context.loop === void 0 && line === void 0) {
-    return raised.line === void 0;
-  }
-  if (line === void 0 || from === void 0 || to === void 0) {
-    return false;
-  }
-  if (from === to || git(context, "diff", "--quiet", from, to, "--", `:(literal)${file2}`).exitCode === 0) {
-    return line === raised.line;
-  }
-  if (context.loop !== void 0) return false;
-  const hunks = hunksBetween(context, { file: file2, from, to });
-  return hunks !== void 0 && !isLineRemoved(line, hunks) && shiftedLine(line, hunks) === raised.line;
-};
-var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || finding.outcome === "protected" && isUnattendedAutonomy || thisRunNotes(finding).some(
-  (note) => isAbandonedFixNote(note) || isFixerNote(note)
-));
-var isRaiseTaken = (context, { prior, raised }) => {
-  if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
-    return false;
-  }
-  if (context.loop !== void 0) return !isFixableMinor(context, prior);
-  return prior.outcome !== "deferred" && !isTriedMinor(context, prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
-};
-var foldOne = (context, { prior, raised }) => {
-  const isDeferred = prior.outcome === "deferred";
-  if (isRaiseTaken(context, { prior, raised })) {
-    const fixerNotes = prior.notes.filter(isFixerNote);
-    if (context.loop === void 0 && fixerNotes.length > 0) {
-      raised.notes.unshift(...carriedNotes({ notes: fixerNotes }, prior.id));
-    }
-    raised.notes.push(
-      `raises again ${prior.id}, ${isDeferred ? "deferred" : "left standing"} in an earlier run`
-    );
-    return prior;
-  }
-  if (isDeferred && isLoopAuthoredMinor(context, prior)) {
-    settleDeferredAgain(prior);
-  }
-  prior.notes.push(`raised again as ${raised.id}`);
-  if (prior.line !== raised.line) {
-    prior.line = raised.line;
-    prior.raisedAt = raised.raisedAt;
-  }
-  if (prior.failureScenario === "") {
-    prior.failureScenario = raised.failureScenario;
-  }
-  if (prior.category === "defect" && raised.category !== "") {
-    prior.category = raised.category;
-  }
-  return raised;
-};
-var isSameDefect = (context, entry, raised) => !isSecurityHeld(context, raised, entry) && raised.isFlaggedSecurity !== true && entry.file === raised.file && entry.summary === raised.summary && isSameLine(context, entry, raised);
-var isFoldable = ({ loop }, { outcome }) => outcome === "open" || outcome === "deferred" || loop === void 0 && LEFT_STANDING.includes(outcome);
-var foldReRaised = (context, found, carried) => {
-  const folded = /* @__PURE__ */ new Set();
-  const minors = found.filter(
-    (raised) => !isCriticalOrMajor(raised) && !carried.includes(raised)
-  );
-  for (const raised of minors) {
-    const prior = carried.find(
-      (entry) => isFoldable(context, entry) && isSameDefect(context, entry, raised)
-    );
-    if (prior !== void 0) folded.add(foldOne(context, { prior, raised }));
-  }
-  return folded;
-};
-var dropReRaised = (context, found, carried) => {
-  const folded = foldReRaised(context, found, carried);
-  const isKept = (finding) => !folded.has(finding);
-  context.state.findings = context.state.findings.filter(isKept);
-  return isKept;
-};
-var foldTriedMinors = (context, found) => {
-  if (context.loop !== void 0) return found;
-  const { state } = context;
-  const tried = state.findings.filter(
-    (finding) => !found.includes(finding) && isTriedMinor(context, finding)
-  );
-  return found.filter(dropReRaised(context, found, tried));
-};
-
-// src/audit/scoped-review.ts
-var wholeBranch = (context) => ({
-  range: `${context.base}...HEAD`
-});
-var withPriorFindings = (context, scoped, {
-  label,
-  priorFindings
-}) => priorFindings.length === 0 ? scoped : {
-  ...scoped,
-  scope: writeWholeRangeScope(context, { label, priorFindings })
-};
-var widen = (context, reason) => {
-  context.state.tier = widenedPlan(reason);
-  logEvent(context, { kind: "tier-widened", reason });
-  return wholeBranch(context);
-};
-var firstReviewRange = (context, { isSpecialist }) => {
-  const plan = context.state.tier;
-  if (plan === void 0 || plan.tier === "full") return wholeBranch(context);
-  if (isSpecialist && !plan.isSpecialistSeed) {
-    return widen(context, "the earlier record was not a specialist audit");
-  }
-  const scope = writeReviewScope(context, {
-    from: plan.ancestor,
-    label: "review",
-    paths: plan.paths,
-    // This reviewer cannot see the PR body; the PR review re-checks those.
-    priorFindings: plan.priorFindings.filter(
-      (finding) => finding.file !== PR_BODY_FILE
-    ),
-    to: "HEAD"
-  });
-  if (scope === void 0) {
-    return widen(context, "the delta scope could not be read");
-  }
-  return { range: `${plan.ancestor}..HEAD`, scope };
-};
-var isParked = ({ state: { parkedIds: parkedIds2 = [] } }, { id }) => parkedIds2.includes(id);
-var fixRecheckFindings = (context) => {
-  const { findings } = context.state;
-  return [
-    ...recheckRunFindings(
-      findings.filter((finding) => !isParked(context, finding))
-    ),
-    ...recheckRunFindings(
-      findings.filter(
-        (finding) => isParked(context, finding) && finding.outcome === "fixed"
-      )
-    ).map(({ id: _id, ...prior }) => prior)
-  ];
-};
-var fixReviewRange = (context, step, fix) => {
-  const range = `${fix.before}...${fix.after}`;
-  const paths = changedPaths3(context, `${fix.before}..${fix.after}`);
-  const reasons = paths === void 0 ? ["the fix paths could not be read"] : fullAuditReasons(context, paths);
-  if (paths === void 0 || reasons.length > 0) {
-    logEvent(context, { kind: "fix-review-full", reasons, step });
-    const held = hasDeltaPrompt(context) ? heldRunFindings(
-      clearOfSecurity(context.state.findings).filter(
-        (finding) => !isParked(context, finding)
-      )
-    ) : [];
-    return withPriorFindings(context, wholeBranch(context), {
-      label: step,
-      priorFindings: held
-    });
-  }
-  if (!hasDeltaPrompt(context) || holdsSecurity(context.state.findings)) {
-    return { range };
-  }
-  const priorFindings = fixRecheckFindings(context);
-  const scope = writeReviewScope(context, {
-    from: fix.before,
-    label: step,
-    paths,
-    priorFindings,
-    to: fix.after
-  });
-  if (scope !== void 0) return { range, scope };
-  logEvent(context, { kind: "scope-unreadable", step });
-  const plan = context.state.tier;
-  if (plan !== void 0 && plan.tier !== "full") {
-    return withPriorFindings(context, wholeBranch(context), {
-      label: step,
-      priorFindings
-    });
-  }
-  return {
-    range,
-    scope: {
-      ...writeWholeRangeScope(context, { label: step, priorFindings }),
-      isContextMissing: true
-    }
-  };
-};
-
-// src/audit/side-by-side.ts
-var messageOf = (reason) => reason instanceof Error ? reason.message : String(reason);
-var throwFailure = (context, settled) => {
-  const failures = settled.flatMap(
-    (result) => result.status === "rejected" ? [result.reason] : []
-  );
-  if (failures.length === 0) return;
-  const thrown = failures.find(
-    (failure2) => failure2 instanceof AuditStop && failure2.verdict === "interrupted"
-  ) ?? failures[0];
-  for (const failure2 of failures) {
-    if (failure2 !== thrown) {
-      logEvent(context, {
-        kind: "side-by-side-failure",
-        reason: messageOf(failure2)
-      });
-    }
-  }
-  throw thrown;
-};
-
-// src/audit/suite.ts
-import path46 from "node:path";
-var newSuiteState = () => ({ isRepairSpent: false });
-var TEST_TIMEOUT = /\b(?:Hook|Test) timed out in \d/;
-var isTimeout = ({ exitCode, stderr, stdout }) => exitCode === TIMED_OUT_EXIT2 || exitCode !== 0 && TEST_TIMEOUT.test(stdout + stderr);
-var runSuite = async (context, name) => {
-  const { auditFolder, effects, root } = context;
-  const logFile = path46.join(auditFolder, `gate-suite-${name}.log`);
-  const before = snapshotTree(effects, root);
-  const head = effects.run("git", ["-C", root, "rev-parse", "HEAD"]).stdout.trim();
-  let isTimedOut = false;
-  context.stage?.("Tests");
-  const { isPassing } = await timeStage(
-    context,
-    "Tests",
-    async () => runSteps(context, {
-      label: `suite-${name}`,
-      logFile,
-      steps: [
-        {
-          ...unitStep,
-          judge: (result) => {
-            isTimedOut = isTimeout(result);
-            return { isFailing: result.exitCode !== 0, log: "" };
-          }
-        }
-      ],
-      tier: "suite"
-    })
-  );
-  if (snapshotTree(effects, root) !== before) {
-    throw unfinishedPark("the test suite changed the tree it ran in");
-  }
-  return { head, isPassing, isTimedOut, logFile };
-};
-var isSuiteDue = (context) => {
-  const { suite } = context;
-  if (suite === void 0 || owedCommit(context) === void 0) return false;
-  const head = gitText(context, "rev-parse", "HEAD");
-  return suite.passedHead !== head && suite.failedHead !== head;
-};
-var failingSuite = ({ suite }) => {
-  if (suite?.failedHead === void 0 || suite.finding === void 0) return [];
-  suite.finding.outcome = "open";
-  return [suite.finding];
-};
-var scenarioOf = (logFile) => `the full test suite (\`pnpm test:ci\`) fails; the log is ${logFile}, read its end`;
-var recordFailure = (context, { logFile }) => {
-  const earlier = context.suite?.finding;
-  if (earlier !== void 0) {
-    earlier.outcome = "open";
-    earlier.failureScenario = scenarioOf(logFile);
-    earlier.notes.push("the test suite still fails after a fix");
-    return earlier;
-  }
-  const [added] = addFindings(context, SUITE_SOURCE, [
-    {
-      failure_scenario: scenarioOf(logFile),
-      file: "",
-      severity: "Major",
-      summary: "the full test suite fails"
-    }
-  ]);
-  if (added === void 0) throw new Error("the suite failure was not added");
-  added.challenger = "stands";
-  added.challengerText = "a failing test suite is not challenged";
-  return added;
-};
-var recordSuite = (context, run84) => {
-  const { suite } = context;
-  if (suite === void 0) return;
-  logEvent(context, {
-    head: run84.head,
-    isPassing: run84.isPassing,
-    isTimedOut: run84.isTimedOut,
-    kind: "suite"
-  });
-  if (!run84.isPassing) {
-    suite.finding = recordFailure(context, run84);
-    suite.failedHead = run84.head;
-    return;
-  }
-  settleSuiteOwed(context, run84.head);
-  suite.passedHead = run84.head;
-  suite.failedHead = void 0;
-  if (suite.finding !== void 0) suite.finding.outcome = "fixed";
-};
-var suitePark = (reason) => new AuditStop("parked", reason);
-var runSuiteAlone = async (context, name, run84) => {
-  const first = await run84(context, name);
-  return first.isTimedOut ? run84(context, `${name}-again`) : first;
-};
-var runDueSuite = async (context, name, run84) => {
-  if (isSuiteDue(context)) {
-    recordSuite(context, await runSuiteAlone(context, name, run84));
-  }
-};
-var parkOnFailingSuite = (context) => {
-  if (context.suite?.failedHead !== void 0) {
-    throw suitePark("the full test suite still fails after its repair");
-  }
-};
-var requireOwedSuite = async (context, run84 = runSuite) => {
-  if (owedCommit(context) === void 0) return;
-  const result = await runSuiteAlone(context, "owed", run84);
-  logEvent(context, {
-    head: result.head,
-    isPassing: result.isPassing,
-    kind: "suite-owed"
-  });
-  if (!result.isPassing) throw suitePark("the full test suite fails");
-  settleSuiteOwed(context, result.head);
-};
-
-// src/audit/run-repair.ts
-var park = (reason, stopping = []) => new AuditStop("parked", reason, stopping);
-var openFindings = (findings) => findings.filter((finding) => finding.outcome === "open");
-var parkOnBadDirection = async ({ context, steps }, findings) => {
-  for (const finding of findings) {
-    if (finding.isDirectionUnchecked === true) {
-      const isConflict = finding.isConflictDirection === true;
-      delete finding.isDirectionUnchecked;
-      delete finding.isConflictDirection;
-      const bad = await steps.checkDirection(context, finding);
-      if (bad !== void 0) {
-        if (isConflict && bad.stopping.length > 0) {
-          context.state.isConflictPark = true;
-        }
-        throw park(bad.reason, bad.stopping);
-      }
-    }
-  }
-};
-var notePastReach = (context, noteCounts, { abandoned }) => {
-  for (const [finding, count] of noteCounts) {
-    const isDeclined2 = finding.outcome === "recorded" && finding.notes.slice(count).some((note) => note.startsWith("cannot_fix:"));
-    const isAbandoned = abandoned !== void 0 && finding.outcome === "open";
-    if (finding.isDirectionPastReach === true && (isDeclined2 || isAbandoned) && isLoopAuthoredMinor(context, finding)) {
-      finding.notes.push(PAST_REACH_NOTE);
-    }
-    delete finding.isDirectionPastReach;
-  }
-};
-var fixAndHold = async (flow, label, findings) => {
-  const noteCounts = new Map(
-    findings.map((finding) => [finding, finding.notes.length])
-  );
-  const fix = await flow.steps.runFix(flow.context, label, findings, {
-    beforeFixer: async (targets) => parkOnBadDirection(flow, targets)
-  });
-  notePastReach(flow.context, noteCounts, fix);
-  flow.heldOut.push(...fix.heldOut);
-  return fix;
-};
-var needsOwnFix = ({ loop }, rest) => loop === void 0 ? openFindings(rest).some(
-  (finding) => isCriticalOrMajor(finding) || finding.source === PROSE_SOURCE
-) : confirmedFindings(rest).length > 0;
-var fixRound = async (flow, label, findings) => {
-  const minors = authoredOpenMinors(flow.context, findings);
-  const rest = findings.filter((finding) => !minors.includes(finding));
-  if (minors.length === 0 || !needsOwnFix(flow.context, rest)) {
-    return fixAndHold(flow, label, findings);
-  }
-  const first = await fixAndHold(flow, label, rest);
-  if (first.abandoned !== void 0) return first;
-  const second = await fixAndHold(flow, `${label}-minors`, minors);
-  if (!first.isCommitted) return second;
-  return second.isCommitted ? {
-    ...second,
-    before: first.before,
-    heldOut: [...first.heldOut, ...second.heldOut]
-  } : { ...first, heldOut: [...first.heldOut, ...second.heldOut] };
-};
-var unjudged = (context, findings) => findings.filter((finding) => !isCarriedJudged(context, finding));
-var confirmedForRepair = (context, findings) => confirmedFindings(withoutReportedSiblings(context, findings));
-var challenge = async ({ context, steps }, findings) => {
-  recordUnchangedSiblings(context, findings);
-  settleAcceptedOverBudget(settlingAccepts(context.state), findings);
-  settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
-  await steps.challengeFindings(context, findings, { settleConflicts });
-};
-var withReopened = async (context, review) => {
-  const { findings } = context.state;
-  const fixed = findings.filter((finding) => finding.outcome === "fixed");
-  const openMinors = openFindings(findings).filter(
-    (finding) => !isCriticalOrMajor(finding)
-  );
-  const fixedMinors = fixed.filter((finding) => !isCriticalOrMajor(finding));
-  const settled = findings.filter(
-    (finding) => finding.outcome !== "open" && finding.outcome !== "fixed"
-  );
-  const added = foldTriedMinors(context, await review());
-  const unchallenged = [
-    ...[...openMinors, ...openFindings(fixedMinors)].filter(isCriticalOrMajor),
-    ...openFindings(settled),
-    ...added
-  ];
-  return {
-    found: [.../* @__PURE__ */ new Set([...openFindings(fixed), ...unchallenged])],
-    unchallenged: unjudged(context, unchallenged)
-  };
-};
-var reviewFix = async (flow, step, fix) => {
-  const { context, steps } = flow;
-  const { range, scope } = fixReviewRange(context, step, fix);
-  const testing = isSuiteDue(context) ? steps.runSuite(context, step) : void 0;
-  const [suite, reviewed] = await Promise.allSettled([
-    testing,
-    withReopened(
-      context,
-      async () => steps.runReview(
-        context,
-        {
-          ...testing === void 0 ? {} : { beside: testing },
-          label: "Fix review",
-          scope,
-          step
-        },
-        range
-      )
-    )
-  ]);
-  const suiteRun = suite.status === "fulfilled" ? suite.value : void 0;
-  if (suiteRun?.isTimedOut === false) recordSuite(context, suiteRun);
-  throwFailure(context, [suite, reviewed]);
-  if (suiteRun?.isTimedOut === true) {
-    recordSuite(context, await steps.runSuite(context, `${step}-again`));
-  }
-  const { found, unchallenged } = reviewed.status === "fulfilled" ? reviewed.value : { found: [], unchallenged: [] };
-  await challenge(flow, unchallenged);
-  return found;
-};
-
-// src/audit/judge-standing.ts
-var standingSecurityTests = ({ state }) => state.findings.filter(
-  (finding) => finding.discardedTestTargets !== void 0 || finding.outcome === "open" && finding.source.startsWith("security-test-")
-);
-var offeredAlone = (context, finding, offeredByJudge) => standingSecurityTests(context).every(
-  (test) => test === finding || offeredByJudge.has(test)
-) ? [finding] : [];
-var followRedirect = async (flow, { approach, finding }, raisedIn) => {
-  const label = `judge-redirect-${publicStem(flow.context, finding)}`;
-  redirectFinding(finding, approach);
-  const judged = new Set(standingSecurityTests(flow.context));
-  const fix = await fixAndHold(flow, label, [finding]);
-  if (!fix.isCommitted) {
-    const unproven = await flow.steps.recordPreexisting(flow.context, [
-      finding
-    ]);
-    if (unproven.length === 0) return;
-    const offered = offeredAlone(flow.context, finding, judged);
-    if (isProtectedCritical(finding)) parkProtectedCritical(offered);
-    throw park(
-      `the judge's redirect for ${publicName(finding)} committed nothing`,
-      offered
-    );
-  }
-  if (isProtectedCritical(finding)) {
-    parkProtectedCritical(
-      await flow.steps.recordPreexisting(flow.context, [finding])
-    );
-  }
-  const found = await reviewFix(flow, `${label}-fix-review`, fix);
-  deferByDriver(
-    flow.context,
-    authoredOpenMinors(flow.context, found),
-    raisedIn
-  );
-  const standing = await flow.steps.recordPreexisting(
-    flow.context,
-    confirmedFindings([.../* @__PURE__ */ new Set([...found, finding])])
-  );
-  const [stands] = standing;
-  if (stands !== void 0) {
-    throw park(
-      `a confirmed ${stands.severity} stands after the judge's redirect: ${publicName(stands)}`,
-      standing
-    );
-  }
-};
-var parkOnRuling = async ({ context, steps }, finding, reasoning) => {
-  const unproven = await steps.recordPreexisting(context, [finding]);
-  if (unproven.length === 0) return;
-  throw explainedPark(
-    finding.isSecurity ? "the judge parked a security finding (reasoning recorded locally)" : `the judge parked ${finding.id}: ${reasoning}`.slice(0, 300),
-    unproven
-  );
-};
-var judgeStanding = async (flow, why, raisedIn) => {
-  const { context, heldOut, isParkHeld, steps } = flow;
-  const candidates = [.../* @__PURE__ */ new Set([...context.state.findings, ...heldOut])];
-  heldOut.length = 0;
-  parkProtectedCritical(
-    await steps.recordPreexisting(
-      context,
-      candidates.filter(isProtectedCritical)
-    )
-  );
-  const standing = confirmedForRepair(context, candidates).filter(
-    (finding) => finding.source !== SUITE_SOURCE
-  );
-  for (const finding of standing) {
-    if (finding.outcome === "open") {
-      const ruling = await steps.judgeFinding(context, finding, why);
-      if (ruling.decision === "park") {
-        await parkOnRuling(flow, finding, ruling.reasoning);
-      } else if (ruling.decision === "refute") {
-        finding.outcome = "refuted";
-        const reason = firstSentence(ruling.reasoning);
-        finding.refutation = { by: "Judge", reason };
-      } else {
-        await followRedirect(
-          flow,
-          { approach: ruling.approach, finding },
-          raisedIn
-        );
-      }
-    }
-  }
-  if (isParkHeld !== true) parkOnDiscardedTest(context);
-};
-
-// src/audit/bounded-rounds.ts
-var MAXIMUM_FIX_REVIEWS = 2;
-var fixReview = async (flow, { isFollowedByLastRound, label, maximumFixReviews }, { fix, review }) => {
-  const { context } = flow;
-  const step = maximumFixReviews === 1 ? `${label}-fix-review` : `fix-review-${review}`;
-  const found = await reviewFix(flow, step, fix);
-  const major = confirmedForRepair(context, found);
-  const minors = authoredOpenMinors(context, found);
-  if (review === maximumFixReviews) {
-    if (isFollowedByLastRound !== true) {
-      deferByDriver(context, minors, "last-fix-review");
-    }
-    return void 0;
-  }
-  const leftOpen = authoredOpenMinors(context, context.state.findings);
-  const suite = failingSuite(context);
-  if (major.length === 0 && minors.length === 0 && leftOpen.length === 0 && suite.length === 0) {
-    return void 0;
-  }
-  return fixRound(flow, step, [
-    .../* @__PURE__ */ new Set([
-      ...suite,
-      ...confirmedForRepair(context, context.state.findings),
-      ...leftOpen,
-      ...minors
-    ])
-  ]);
-};
-var boundedFix = async (flow, findings, bound) => {
-  const { isFollowedByLastRound, label, maximumFixReviews } = bound;
-  let fix = await fixRound(
-    flow,
-    label,
-    openFindings(withoutReportedSiblings(flow.context, findings))
-  );
-  let review = 1;
-  while (fix?.isCommitted === true && review <= maximumFixReviews) {
-    fix = await fixReview(flow, bound, { fix, review });
-    review += 1;
-  }
-  await judgeStanding(
-    {
-      ...flow,
-      isParkHeld: isFollowedByLastRound === true && isRetryPending(flow.context)
-    },
-    `${label}: still standing after ${maximumFixReviews} fix review${maximumFixReviews === 1 ? "" : "s"}`,
-    isFollowedByLastRound === true ? "round" : "last-fix-review"
-  );
-};
-var settleSuite = async (flow) => {
-  const { context, steps } = flow;
-  const { suite } = context;
-  await runDueSuite(context, "due", steps.runSuite);
-  const failing2 = failingSuite(context);
-  if (suite === void 0 || failing2.length === 0) return;
-  if (!suite.isRepairSpent) {
-    suite.isRepairSpent = true;
-    await boundedFix(flow, failing2, {
-      label: "test-suite",
-      maximumFixReviews: 1
-    });
-    await runDueSuite(context, "repaired", steps.runSuite);
-  }
-  parkOnFailingSuite(context);
-};
-var reviewOnce = async (flow, label, fix) => {
-  if (!fix.isCommitted) {
-    parkOnDiscardedTest(flow.context);
-    return;
-  }
-  await reviewFix(flow, `${label}-fix-review`, fix);
-  await judgeStanding(
-    flow,
-    `${label}: still standing after its fix review`,
-    "after-last-round"
-  );
-  await settleSuite(flow);
-};
-var lastRound = async (flow) => {
-  const { context } = flow;
-  const left = [
-    ...failingSuite(context),
-    ...authoredOpenMinors(context, context.state.findings)
-  ];
-  if (left.length === 0) return;
-  await boundedFix(flow, left, { label: "last-round", maximumFixReviews: 1 });
-};
-var recordUnfixedPrReview = (context, found) => {
-  const fixable = authoredOpenMinors(context, found);
-  for (const finding of openFindings(found)) {
-    if (finding.file === PR_BODY_FILE || !isCriticalOrMajor(finding) && !fixable.includes(finding)) {
-      finding.outcome = "recorded";
-    }
-  }
-};
-var prReviewPath = async (flow, carried = []) => {
-  const { context, steps } = flow;
-  const reviewed = await withReopened(
-    context,
-    async () => steps.runPrReview(context)
-  );
-  const isKept = dropReRaised(context, reviewed.found, carried);
-  const found = reviewed.found.filter(isKept);
-  const unchallenged = reviewed.unchallenged.filter(isKept);
-  for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
-    finding.outcome = "recorded";
-  }
-  await challenge(flow, openFindings(unchallenged));
-  const minors = authoredOpenMinors(context, [
-    .../* @__PURE__ */ new Set([
-      ...found,
-      ...carried.filter(isKept),
-      ...context.state.findings
-    ])
-  ]);
-  for (const finding of openFindings(found)) {
-    if (!isCriticalOrMajor(finding) && !minors.includes(finding)) {
-      finding.outcome = "recorded";
-    }
-  }
-  const major = confirmedFindings(found);
-  if (major.length > 0 || minors.length > 0) {
-    await boundedFix(flow, [...major, ...minors], {
-      label: "pr-review",
-      maximumFixReviews: 1
-    });
-  }
-  await settleSuite(flow);
-};
-var firstReviews = async (flow) => {
-  const { context, steps } = flow;
-  const { range, scope } = firstReviewRange(context, { isSpecialist: true });
-  let prReview = [];
-  const reviewed = await withReopened(context, async () => {
-    const pair = await steps.runReviewPair(
-      context,
-      { label: "Review", scope, step: "review" },
-      range
-    );
-    ({ prReview } = pair);
-    return [.../* @__PURE__ */ new Set([...pair.review, ...pair.prReview])];
-  });
-  return { ...reviewed, prReview };
-};
-var specialistRounds = async (flow, { found, prReview, unchallenged }) => {
-  const { context } = flow;
-  for (const finding of prReview) {
-    if (finding.file === PR_BODY_FILE) finding.outcome = "recorded";
-  }
-  settleAcceptedConflicts(context.state.headAccepts ?? [], found);
-  await challenge(flow, openFindings(unchallenged));
-  const isKept = joinSameLine(context, found);
-  recordUnfixedPrReview(context, prReview.filter(isKept));
-  await boundedFix(flow, found.filter(isKept), {
-    isFollowedByLastRound: true,
-    label: "review",
-    maximumFixReviews: MAXIMUM_FIX_REVIEWS
-  });
-  await lastRound(flow);
-  await settleSuite(flow);
-};
+// src/audit/prose-check.ts
+import path68 from "node:path";
 
 // src/audit/ci.ts
-import path47 from "node:path";
+import path46 from "node:path";
 
 // src/audit/ci-checks.ts
 var PASSING_CONCLUSIONS = /* @__PURE__ */ new Set(["neutral", "skipped", "success"]);
@@ -36142,7 +35574,7 @@ var readRequiredNames = (context) => {
     "-c",
     'REPO=""; . "$1" && resolve_declared_required "$2" && printf "%s" "$DECLARED_REQUIRED"',
     "read-required",
-    path47.join(
+    path46.join(
       context.machineryRoot,
       ".gaia/scripts/pr-wait-merge-green-lib.sh"
     ),
@@ -36293,7 +35725,7 @@ var waitForCi = async (context) => {
     async () => context.effects.runAsync(
       "bash",
       [
-        path47.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
+        path46.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
         "--pr",
         String(context.pr),
         "--until-green",
@@ -36337,10 +35769,10 @@ var waitForCi = async (context) => {
 };
 
 // src/audit/fix-budget.ts
-import path51 from "node:path";
+import path50 from "node:path";
 
 // src/audit/names-file.ts
-import path48 from "node:path";
+import path47 from "node:path";
 var MODULE_EXTENSIONS = [
   ".ts",
   ".tsx",
@@ -36359,17 +35791,17 @@ var hasPath = (text, file2) => new RegExp(
   String.raw`(?<![\w./-])(?:\./)?${escapeRegExp(file2)}(?![\w/-]|\.\w)`
 ).test(text);
 var withoutModuleExtension = (file2) => {
-  const extension = path48.posix.extname(file2);
+  const extension = path47.posix.extname(file2);
   return MODULE_EXTENSIONS.includes(extension) ? file2.slice(0, -extension.length) : file2;
 };
 var resolvesTo = (specifier, importer, target) => {
   const stem = withoutModuleExtension(target);
   const spellings2 = [
     stem,
-    ...path48.posix.basename(stem) === "index" ? [path48.posix.dirname(stem)] : []
+    ...path47.posix.basename(stem) === "index" ? [path47.posix.dirname(stem)] : []
   ];
   if (specifier.startsWith(".")) {
-    const joined = path48.posix.join(path48.posix.dirname(importer), specifier);
+    const joined = path47.posix.join(path47.posix.dirname(importer), specifier);
     return spellings2.includes(
       withoutModuleExtension(joined.replace(/\/$/, ""))
     );
@@ -36385,7 +35817,7 @@ var resolvesTo = (specifier, importer, target) => {
     return root === "" ? !NESTED_PACKAGE.test(importer) : importer.startsWith(root);
   });
 };
-var isModulePath = (file2) => MODULE_EXTENSIONS.includes(path48.posix.extname(file2));
+var isModulePath = (file2) => MODULE_EXTENSIONS.includes(path47.posix.extname(file2));
 var specifiersIn = (text) => [...text.matchAll(QUOTED)].map((match) => match[1] ?? "");
 var importedModules = (text, importer, files) => {
   const specifiers = specifiersIn(text);
@@ -36393,11 +35825,11 @@ var importedModules = (text, importer, files) => {
     (file2) => isModulePath(file2) && specifiers.some((specifier) => resolvesTo(specifier, importer, file2))
   );
 };
-var isSharedName = (file2) => SHARED_STEMS.includes(path48.posix.basename(file2, path48.posix.extname(file2)));
+var isSharedName = (file2) => SHARED_STEMS.includes(path47.posix.basename(file2, path47.posix.extname(file2)));
 var VARIABLE_ROOT = /\$\{?\w+\}?\//g;
 var SHELL_EXTENSIONS = [".bash", ".sh"];
 var namesBase = (text, importer, target) => {
-  const base = path48.posix.basename(target);
+  const base = path47.posix.basename(target);
   const mention = new RegExp(
     String.raw`(?<![\w.-])((?:[\w.$\{\}-]+/)*)${escapeRegExp(base)}(?![\w$-])`,
     "g"
@@ -36410,13 +35842,13 @@ var namesBase = (text, importer, target) => {
       (folder) => !["", ".", ".."].includes(folder) && !folder.includes("$")
     );
     if (folders.length > 0) {
-      return `/${path48.posix.dirname(target)}`.endsWith(`/${folders.join("/")}`);
+      return `/${path47.posix.dirname(target)}`.endsWith(`/${folders.join("/")}`);
     }
-    if (SHELL_EXTENSIONS.includes(path48.posix.extname(target)) && (text[match.index - 1] === "/" || prefix.includes("$"))) {
+    if (SHELL_EXTENSIONS.includes(path47.posix.extname(target)) && (text[match.index - 1] === "/" || prefix.includes("$"))) {
       return true;
     }
     const steps = segments.filter((segment) => !segment.includes("$"));
-    return path48.posix.join(path48.posix.dirname(importer), ...steps, base) === target;
+    return path47.posix.join(path47.posix.dirname(importer), ...steps, base) === target;
   });
 };
 var PATH_LIST = /(?:\.tsv|ignore|-exclude|CODEOWNERS)$/;
@@ -36435,7 +35867,7 @@ var isImportedConstant = (text, { importer, name, value }, readText2) => {
     const declared = names.split(",").map((entry) => entry.trim().split(" as ")).find((entry) => entry.at(-1) === name)?.[0];
     if (declared === void 0) return false;
     const stem = withoutModuleExtension(
-      path48.posix.join(path48.posix.dirname(importer), specifier)
+      path47.posix.join(path47.posix.dirname(importer), specifier)
     );
     for (const extension of MODULE_EXTENSIONS) {
       const module = readText2(`${stem}${extension}`);
@@ -36454,11 +35886,11 @@ var withoutComments = (text, token) => text.replaceAll(
 var isAuditPrompt = (file2) => file2.startsWith(".gaia/audit/prompts/");
 var loadsPrompt = (text, { importer, readText: readText2 }, target) => {
   const isModule = isModulePath(importer);
-  if (!isModule && (PATH_LIST.test(importer) || !SOURCING_EXTENSIONS.includes(path48.posix.extname(importer)))) {
+  if (!isModule && (PATH_LIST.test(importer) || !SOURCING_EXTENSIONS.includes(path47.posix.extname(importer)))) {
     return false;
   }
   const code = withoutComments(text, isModule ? MODULE_TOKEN : SHELL_TOKEN);
-  const stem = path48.posix.basename(target, path48.posix.extname(target));
+  const stem = path47.posix.basename(target, path47.posix.extname(target));
   const quotedPath = new RegExp(String.raw`(["'\`])${escapeRegExp(target)}\1`);
   return quotedPath.test(code) || (isModule ? [...code.matchAll(PROMPT_LOADER)] : []).some(
     ([, quoted3, name]) => quoted3 === stem || name !== void 0 && (isConstant(code, name, stem) || isImportedConstant(code, { importer, name, value: stem }, readText2))
@@ -36477,28 +35909,28 @@ var sourcedPath = (loaded) => {
   } while (rest !== previous);
   return (FIRST_WORD.exec(rest)?.[0] ?? "").replaceAll(/["']/g, "");
 };
-var sourcesLibrary = (text, importer, target) => SOURCING_EXTENSIONS.includes(path48.posix.extname(importer)) && SHELL_EXTENSIONS.includes(path48.posix.extname(target)) && [...text.matchAll(SOURCE_LINE)].some(([, loaded = ""]) => {
+var sourcesLibrary = (text, importer, target) => SOURCING_EXTENSIONS.includes(path47.posix.extname(importer)) && SHELL_EXTENSIONS.includes(path47.posix.extname(target)) && [...text.matchAll(SOURCE_LINE)].some(([, loaded = ""]) => {
   const sourced = sourcedPath(loaded);
-  return sourced === path48.posix.basename(target) || namesBase(sourced, importer, target);
+  return sourced === path47.posix.basename(target) || namesBase(sourced, importer, target);
 });
 var loadsFile = (text, {
   importer,
   readText: readText2 = () => void 0
-}, target) => isAuditPrompt(target) ? loadsPrompt(text, { importer, readText: readText2 }, target) : isModulePath(importer) && IMPORTED_EXTENSIONS.includes(path48.posix.extname(target)) && specifiersIn(withoutComments(text, MODULE_TOKEN)).some(
+}, target) => isAuditPrompt(target) ? loadsPrompt(text, { importer, readText: readText2 }, target) : isModulePath(importer) && IMPORTED_EXTENSIONS.includes(path47.posix.extname(target)) && specifiersIn(withoutComments(text, MODULE_TOKEN)).some(
   (specifier) => resolvesTo(specifier, importer, target)
 ) || sourcesLibrary(text, importer, target);
 var namesFile = (text, importer, target) => {
   if (PATH_LIST.test(importer)) return false;
-  if (isModulePath(target) && path48.posix.extname(importer) === ".md") {
+  if (isModulePath(target) && path47.posix.extname(importer) === ".md") {
     return runsModule(text, target);
   }
   if (hasPath(text.replaceAll(VARIABLE_ROOT, ""), target) || importedModules(text, importer, [target]).length > 0 || loadsFile(text, { importer }, target)) {
     return true;
   }
-  const base = path48.posix.basename(target);
+  const base = path47.posix.basename(target);
   const isModule = isModulePath(target);
   if (isSharedName(target)) {
-    const parent = path48.posix.basename(path48.posix.dirname(target));
+    const parent = path47.posix.basename(path47.posix.dirname(target));
     return !isModule && hasWord(text, `${parent}/${base}`);
   }
   return !isModule && namesBase(text, importer, target);
@@ -36543,7 +35975,7 @@ var isCallerTest = (context, test, { anchors, text }) => (isTestFile(test) || te
 var isFollowThrough = (context, file2, facts) => isWikiFollowThrough(context, file2, facts) || isCallerTest(context, file2, facts);
 
 // src/audit/fix-renames.ts
-import path49 from "node:path";
+import path48 from "node:path";
 var EXPORT_DECLARATION = /\bexport\s+(?:(?:default|declare|abstract|async)\s+)*(?:const|let|var|function\*?|class|type|interface|enum)\s+([\w$]+)/g;
 var EXPORT_LIST = /\bexport\s+(?:type\s+)?\{([^}]*)\}/g;
 var SHELL_FUNCTION = /^[\t ]*(?:function[\t ]+)?([\w:-]+)[\t ]?\(\)/gm;
@@ -36556,7 +35988,7 @@ var isSharedName2 = (text, name) => COMPOUND_NAME.test(name) || [...text.matchAl
 var heldRenames = (context, files, renames) => {
   if (renames.length === 0) return [];
   const texts = files.map((file2) => ({
-    after: context.effects.readFile(path49.join(context.root, file2)) ?? "",
+    after: context.effects.readFile(path48.join(context.root, file2)) ?? "",
     before: readHead(context, file2) ?? ""
   }));
   return renames.filter(
@@ -36567,7 +35999,7 @@ var heldRenames = (context, files, renames) => {
 };
 
 // src/audit/worded-name.ts
-import path50 from "node:path";
+import path49 from "node:path";
 
 // src/scaffold/service-names.ts
 var toPascal = (kebab) => kebab.split("-").flatMap(
@@ -36662,9 +36094,9 @@ var fixTexts = ({
   direction.replaceAll(/[ \t\r]+/g, " ").replaceAll(/ ?\n ?/g, "\n")
 ];
 var splitWords = (text) => text.toLowerCase().split(/[\s._-]+/).filter((word) => word !== "");
-var nameWords = (file2) => splitWords(path50.posix.parse(file2).name);
+var nameWords = (file2) => splitWords(path49.posix.parse(file2).name);
 var casedWords = (file2) => splitWords(
-  path50.posix.parse(file2).name.replaceAll(
+  path49.posix.parse(file2).name.replaceAll(
     new RegExp("(?<=[\\p{Ll}\\p{N}])(?=\\p{Lu})|(?<=\\p{Lu})(?=\\p{Lu}\\p{Ll})", "gu"),
     " "
   )
@@ -36705,8 +36137,8 @@ var singularsOf = (folder) => NON_PLURALS.has(folder) ? [] : [
   ])
 ].filter((kind) => kind !== folder && kind !== "");
 var phrasesOf = (file2, name = nameWords(file2)) => {
-  const folder = path50.posix.basename(path50.posix.dirname(file2)).toLowerCase();
-  const extension = path50.posix.extname(file2);
+  const folder = path49.posix.basename(path49.posix.dirname(file2)).toLowerCase();
+  const extension = path49.posix.extname(file2);
   return name.length === 0 ? [] : singularsOf(folder).map((kind) => ({
     extension,
     kind: splitWords(kind),
@@ -36714,7 +36146,7 @@ var phrasesOf = (file2, name = nameWords(file2)) => {
   }));
 };
 var rivalsOf = (file2) => [nameWords(file2), casedWords(file2)].flatMap((name) => [
-  { extension: path50.posix.extname(file2), kind: [], name },
+  { extension: path49.posix.extname(file2), kind: [], name },
   ...phrasesOf(file2, name)
 ]);
 var QUOTE_OR_EMPHASIS = String.raw`[\x60'"“”‘’*_]*`;
@@ -36915,7 +36347,7 @@ var overruns = (session, targets, { attribution, paths }) => {
   );
   const changed2 = paths.filter((file2) => !isRoundShared(session, file2));
   const found = [];
-  const check3 = (file2) => {
+  const check2 = (file2) => {
     const claimers = attribution.claimedBy(file2);
     const claimants = claimers.filter(
       (finding) => session.budgeted.has(finding)
@@ -36932,14 +36364,14 @@ var overruns = (session, targets, { attribution, paths }) => {
     }
   };
   const sources = changed2.filter((file2) => !generated.includes(file2));
-  for (const file2 of sources) check3(file2);
+  for (const file2 of sources) check2(file2);
   const inBudget = sources.filter(
     (source) => !found.some((overrun) => overrun.file === source)
   );
   for (const file2 of generated.filter(
     (other) => !isRebuiltBy(other, inBudget)
   )) {
-    check3(file2);
+    check2(file2);
   }
   return found;
 };
@@ -37085,7 +36517,7 @@ var maintainerFixerPrompts = (context) => {
   if (!context.isMaintainerRepo) return "";
   const listed = context.effects.run("ls", [
     "-1",
-    path51.join(context.machineryRoot, ".gaia/audit/prompts")
+    path50.join(context.machineryRoot, ".gaia/audit/prompts")
   ]);
   if (listed.exitCode !== 0) {
     throw new FixAbandoned(
@@ -37266,7 +36698,7 @@ var droppedNote2 = (session) => {
 };
 
 // src/audit/fix-fixer.ts
-import path52 from "node:path";
+import path51 from "node:path";
 var fixerLabel = (round, attempt, isRestart = false) => {
   const pass = attempt === 1 ? [] : attempt === 2 ? ["second pass"] : [`pass ${attempt}`];
   const notes = isRestart ? [...pass, "restart"] : pass;
@@ -37293,7 +36725,7 @@ var callFixer = async (session, prompt, { isRestart = false } = {}) => {
 };
 var restartNote = (session) => {
   const securityPaths = session.securityPaths.join(", ") || "none";
-  const file2 = path52.join(
+  const file2 = path51.join(
     session.context.machineryRoot,
     ".gaia/audit/prompts/fixer-restart.md"
   );
@@ -37325,12 +36757,12 @@ var continueFixer = async (session, name, values) => {
 };
 
 // src/audit/fix-exempt.ts
-import path53 from "node:path";
+import path52 from "node:path";
 var exemptFromLimit = (session, files) => {
   const { context, round } = session;
   if (files.length > 0) session.hasExemptedLength = true;
   for (const { file: file2, limit } of files) {
-    const absolute = path53.join(context.root, file2);
+    const absolute = path52.join(context.root, file2);
     const text = context.effects.readFile(absolute) ?? "";
     if (isExemptFrom(text, limit)) {
       throw new FixAbandoned(
@@ -37349,7 +36781,7 @@ var exemptFromLimit = (session, files) => {
 };
 var removeLintExemptions = ({ context }, files) => {
   for (const file2 of files) {
-    const absolute = path53.join(context.root, file2);
+    const absolute = path52.join(context.root, file2);
     context.effects.writeFile(
       absolute,
       withoutExemption(context.effects.readFile(absolute) ?? "", "lint")
@@ -37360,7 +36792,7 @@ var removeStaleMarkers = ({ context }) => {
   if (!context.isMaintainerRepo) return false;
   let isAnyRemoved = false;
   for (const file2 of changedPaths(context)) {
-    const absolute = path53.join(context.root, file2);
+    const absolute = path52.join(context.root, file2);
     const text = context.effects.readFile(absolute) ?? "";
     if (isMarkerStale(text)) {
       context.effects.writeFile(absolute, withoutExemption(text, "harness"));
@@ -37375,7 +36807,7 @@ var lengthNote = (session) => [
 ].join("");
 
 // src/audit/fix-verify.ts
-import path54 from "node:path";
+import path53 from "node:path";
 var lostTestKinds = ["assertion-removed", "test-deleted"];
 var lostTestNotes = {
   "assertion-removed": "it removed a test assertion",
@@ -37395,7 +36827,7 @@ var verify = async (session, extraDeclared) => {
     `${JSON.stringify({ ...raw, attempt: session.attempts, round: session.round })}
 `
   );
-  const out = path54.join(session.folder, `verifier-${session.attempts}.json`);
+  const out = path53.join(session.folder, `verifier-${session.attempts}.json`);
   const args = [
     session.verifierScript,
     "check",
@@ -37419,7 +36851,7 @@ var verify = async (session, extraDeclared) => {
     out
   ];
   if (extraDeclared.length > 0) {
-    const extraFile = path54.join(
+    const extraFile = path53.join(
       session.folder,
       `extra-${session.attempts}.paths`
     );
@@ -37430,7 +36862,7 @@ var verify = async (session, extraDeclared) => {
     );
     args.push("--extra-declared", extraFile);
   }
-  const check3 = await timeStage(
+  const check2 = await timeStage(
     session.context,
     "Fix verifier",
     async () => runBoundedAsync(session.context, VERIFIER_TIMEOUT_SECONDS, [
@@ -37442,9 +36874,9 @@ var verify = async (session, extraDeclared) => {
   const errors = (isRecord(report2) && Array.isArray(report2.errors) ? report2.errors : []).filter(isRecord).map(
     (error62) => `${stringOrEmpty(error62.kind)}: ${stringOrEmpty(error62.detail)}`
   );
-  if (check3.exitCode !== 0 && errors.length === 0) {
+  if (check2.exitCode !== 0 && errors.length === 0) {
     errors.push(
-      `verifier exit ${check3.exitCode}: ${check3.stderr.trim().slice(-300)}`
+      `verifier exit ${check2.exitCode}: ${check2.stderr.trim().slice(-300)}`
     );
   }
   for (const kind of lostTestKinds) {
@@ -37456,11 +36888,11 @@ var verify = async (session, extraDeclared) => {
   logEvent(session.context, {
     attempt: session.attempts,
     errors: errors.slice(0, 5).join(" | "),
-    isPassing: check3.exitCode === 0,
+    isPassing: check2.exitCode === 0,
     kind: "verify",
     round: session.round
   });
-  return { errors, isPassing: check3.exitCode === 0 };
+  return { errors, isPassing: check2.exitCode === 0 };
 };
 var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
   let verdict = await verify(session, extraDeclared);
@@ -37501,7 +36933,7 @@ var repairByFixer = async (session, { logFile, note = "", step }) => {
 
 // src/audit/fix-guards.ts
 import { createHash as createHash4 } from "node:crypto";
-import path55 from "node:path";
+import path54 from "node:path";
 
 // src/audit/approved-wording.ts
 var APPROVED_WORDING_HEADING = "## Approved wording";
@@ -37677,7 +37109,7 @@ var approvedWordingCheck = (context) => {
     if (holders.length === 0) recordUnchecked(context, line, "no file");
     const lost = holders.filter(
       (file2) => !holds2(
-        context.effects.readFile(path55.join(context.root, file2)) ?? "",
+        context.effects.readFile(path54.join(context.root, file2)) ?? "",
         line
       )
     );
@@ -37788,7 +37220,7 @@ var fixTreeChecks = [
 ];
 
 // src/audit/fix-length.ts
-import path56 from "node:path";
+import path55 from "node:path";
 var LINE_LIMIT_CHECK = "line-limit";
 var FAILURES_PREFIX = "FAILURES  ";
 var MAX_LINES_RULE = "max-lines";
@@ -37837,14 +37269,14 @@ var runCliLint = async (context, args, input2) => {
 };
 var lintMessages = (context, report2) => Array.isArray(report2) && report2.every(isRecord) ? report2.flatMap(
   ({ filePath, messages }) => (Array.isArray(messages) ? messages : []).filter(isRecord).map((found) => {
-    const file2 = path56.relative(context.root, stringOrEmpty(filePath));
+    const file2 = path55.relative(context.root, stringOrEmpty(filePath));
     return {
       file: file2,
       isMaxLines: found.ruleId === MAX_LINES_RULE,
       isStale: stringOrEmpty(found.message).startsWith(
         "Unused eslint-disable"
       ) && isLintExempt(
-        context.effects.readFile(path56.join(context.root, file2)) ?? ""
+        context.effects.readFile(path55.join(context.root, file2)) ?? ""
       )
     };
   })
@@ -37859,7 +37291,7 @@ var wasOverLint = async (context, file2) => {
       "eslint",
       "--stdin",
       "--stdin-filename",
-      path56.posix.relative(CLI_FOLDER, file2)
+      path55.posix.relative(CLI_FOLDER, file2)
     ],
     text
   );
@@ -37898,20 +37330,20 @@ var readLint = async (session, log) => {
 var readLengthFailure = async (session, failedStep, log) => failedStep === lintStep.name ? readLint(session, log) : readHarness(session, failedStep, log);
 
 // src/audit/fix-security.ts
-import path61 from "node:path";
+import path60 from "node:path";
 
 // src/audit/fix-security-run.ts
-import path57 from "node:path";
+import path56 from "node:path";
 var SECURITY_TEST_TIMEOUT_SECONDS = 1800;
 var owningPackage = (context, file2) => {
-  let directory = path57.dirname(file2);
+  let directory = path56.dirname(file2);
   while (directory !== "." && directory !== "/") {
     if (context.effects.readFile(
-      path57.join(context.root, directory, "package.json")
+      path56.join(context.root, directory, "package.json")
     ) !== void 0) {
-      return { directory, relative: path57.relative(directory, file2) };
+      return { directory, relative: path56.relative(directory, file2) };
     }
-    directory = path57.dirname(directory);
+    directory = path56.dirname(directory);
   }
   return { directory: ".", relative: file2 };
 };
@@ -37932,10 +37364,10 @@ var runSecurityTest = async (session, file2) => {
 };
 
 // src/audit/fix-security-sibling.ts
-import path59 from "node:path";
+import path58 from "node:path";
 
 // src/audit/route.ts
-import path58 from "node:path";
+import path57 from "node:path";
 var ROUTER_SCRIPT = ".gaia/scripts/audit-light-route.sh";
 var CLASSIFIER_NOT_LIGHT = "full";
 var WEB_APP_PREFIX = "apps/web/";
@@ -37946,7 +37378,7 @@ var specialist = (reason) => ({
 var routeAudit = (context) => {
   const { base, effects, machineryRoot, root } = context;
   const routed = effects.run("bash", [
-    path58.join(machineryRoot, ROUTER_SCRIPT),
+    path57.join(machineryRoot, ROUTER_SCRIPT),
     "--root",
     root,
     "--first-dispatch",
@@ -38022,7 +37454,7 @@ var siblingLine = ({ context }, { behavior, kind, sibling }) => {
   if (kind !== "forgery") return "";
   if (sibling?.title) {
     const file2 = spelled(context, sibling.file);
-    const text = context.effects.readFile(path59.join(context.root, file2)) ?? "";
+    const text = context.effects.readFile(path58.join(context.root, file2)) ?? "";
     if (declaresTest(text, sibling.title) && isRequestTest(file2, text)) {
       return `
 Sibling: ${file2} \u203A ${sibling.title}`;
@@ -38038,7 +37470,7 @@ Sibling: ${file2} \u203A ${sibling.title}`;
 };
 
 // src/audit/fix-writer.ts
-import path60 from "node:path";
+import path59 from "node:path";
 var callWriter = async (context, { label, prompt, step }, resume = "") => callStep(context, {
   agent: "security-test-writer",
   kind: "security-writer",
@@ -38049,7 +37481,7 @@ var callWriter = async (context, { label, prompt, step }, resume = "") => callSt
   step
 });
 var restartNote2 = (context, report2) => {
-  const file2 = path60.join(
+  const file2 = path59.join(
     context.machineryRoot,
     ".gaia/audit/prompts/security-writer-restart.md"
   );
@@ -38197,7 +37629,7 @@ var runWrittenTest = async (session, test, snapshot) => {
 };
 var writeOne = async (session, behavior, index) => {
   const snapshot = workingTreeId(session, `writer-${index}`);
-  const report2 = path61.join(session.scratch, `security-${index}.json`);
+  const report2 = path60.join(session.scratch, `security-${index}.json`);
   const sibling = siblingLine(session, behavior);
   const step = `security-${session.round}-${index}`;
   const values = {
@@ -38291,7 +37723,7 @@ var repairWriterFile = async (session, file2, gate) => {
         LOG: gate.logFile,
         STEP: gate.failedStep
       }),
-      step: `security-${session.round}-gate-${session.attempts}-${path61.basename(file2)}`
+      step: `security-${session.round}-gate-${session.attempts}-${path60.basename(file2)}`
     }
   );
   const delta = await checkWriterDelta(session, before, written.sibling);
@@ -38354,21 +37786,21 @@ var changedSinceSplit = (session) => {
 };
 
 // src/audit/fix-split.ts
-import path64 from "node:path";
+import path63 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/util/load-typescript.ts
 import { existsSync as existsSync4 } from "node:fs";
 import { createRequire } from "node:module";
-import path62 from "node:path";
+import path61 from "node:path";
 var loadTypescript = (projectDirectory, { isGated = false } = {}) => {
   if (isGated && !existsSync4(
-    path62.join(projectDirectory, "node_modules", "typescript", "package.json")
+    path61.join(projectDirectory, "node_modules", "typescript", "package.json")
   )) {
     return void 0;
   }
   try {
-    return createRequire(path62.join(projectDirectory, "package.json"))(
+    return createRequire(path61.join(projectDirectory, "package.json"))(
       "typescript"
     );
   } catch {
@@ -38377,7 +37809,7 @@ var loadTypescript = (projectDirectory, { isGated = false } = {}) => {
 };
 
 // src/audit/fix-split-statements.ts
-import path63 from "node:path";
+import path62 from "node:path";
 
 // src/util/typescript-nodes.ts
 var boundNames = (ts, name) => ts.isIdentifier(name) ? [name.text] : name.elements.flatMap(
@@ -38549,7 +37981,7 @@ var lostImport = (shrunk, created) => {
     const own2 = modulesOf(after);
     const imported = new Set(
       own2.map(
-        (module) => moduleStem(path63.posix.join(path63.posix.dirname(file2), module))
+        (module) => moduleStem(path62.posix.join(path62.posix.dirname(file2), module))
       )
     );
     const lostHere = lostFrom(change);
@@ -38661,7 +38093,7 @@ var limitNote = (files) => {
   return ` The files to split: ${named.join("; ")}.`;
 };
 var splitNote = ({ effects, machineryRoot }, files) => {
-  const prompt = path64.join(
+  const prompt = path63.join(
     machineryRoot,
     ".gaia/audit/prompts",
     `${MAINTAINER_PREFIX}${LINE_LIMIT_STEP_NAME}.md`
@@ -38684,7 +38116,7 @@ var forbiddenReason = (context, limit, file2) => {
 };
 var isExcludedByOwnLine = (context, file2) => {
   const listed = (context.effects.readFile(
-    path64.join(context.root, ".gaia", "release-exclude")
+    path63.join(context.root, ".gaia", "release-exclude")
   ) ?? "").split("\n").map((line) => line.trim());
   return listed.includes(file2) && !listed.some((line) => line !== "" && file2.startsWith(`${line}/`));
 };
@@ -38721,10 +38153,10 @@ var splitPaths = ({ context }, before, after) => {
 };
 var strayFile = (changes) => {
   const sourceFolders = new Set(
-    changes.filter(({ before }) => before !== void 0).map(({ file: file2 }) => path64.posix.dirname(file2))
+    changes.filter(({ before }) => before !== void 0).map(({ file: file2 }) => path63.posix.dirname(file2))
   );
   return changes.find(
-    ({ before, file: file2 }) => before === void 0 && !sourceFolders.has(path64.posix.dirname(file2))
+    ({ before, file: file2 }) => before === void 0 && !sourceFolders.has(path63.posix.dirname(file2))
   )?.file;
 };
 var checkedSplit = (session, files, { after, before }) => {
@@ -38750,7 +38182,7 @@ var checkedSplit = (session, files, { after, before }) => {
     changes,
     files,
     // The driver's own compiler, never one the audited tree names.
-    loadTypescript(path64.dirname(fileURLToPath(import.meta.url)))
+    loadTypescript(path63.dirname(fileURLToPath(import.meta.url)))
   );
   if (problem !== void 0) {
     throw new SplitRefused(`not a pure move: ${problem}`);
@@ -38797,7 +38229,7 @@ var splitFiles = async (session, files, logFile) => {
       tree: after
     };
     logEvent(context, {
-      created: made.map((file2) => path64.basename(file2)).join(", "),
+      created: made.map((file2) => path63.basename(file2)).join(", "),
       kind: "fix-split",
       round
     });
@@ -38906,14 +38338,14 @@ var gateWithRepairs = async (session, pass = "") => {
     runs += 1;
     gate = await fixGate(runs);
   }
-  for (const check3 of [...fixTreeChecks, changelogScopeCheck]) {
-    const problem = check3(session.context);
+  for (const check2 of [...fixTreeChecks, changelogScopeCheck]) {
+    const problem = check2(session.context);
     if (problem !== void 0) throw problem;
   }
 };
 
 // src/audit/fix-open.ts
-import path65 from "node:path";
+import path64 from "node:path";
 
 // src/audit/fix-dispositions.ts
 var earlierNotes = ({ notes }) => {
@@ -38958,24 +38390,24 @@ var writeDispositions = (context, file2, {
 // src/audit/fix-open.ts
 var BASELINE_TIMEOUT_SECONDS = 600;
 var openSession = async (context, round, findings) => {
-  const folder = path65.join(context.auditFolder, `fix-${round}`);
+  const folder = path64.join(context.auditFolder, `fix-${round}`);
   context.effects.mkdir(folder);
   excludeUntracked(context);
   const scratch = makeTempDirectory(context, "the fixer's scratch folder");
-  const dispositionsFile = path65.join(folder, "dispositions.json");
+  const dispositionsFile = path64.join(folder, "dispositions.json");
   const tree = gitText(context, "rev-parse", "HEAD^{tree}");
   const dispositionsSha = writeDispositions(context, dispositionsFile, {
     findings,
     round,
     tree
   });
-  const baselineFile = path65.join(folder, "baseline.json");
+  const baselineFile = path64.join(folder, "baseline.json");
   const baseline = await timeStage(
     context,
     "Fix verifier",
     async () => runBoundedAsync(context, BASELINE_TIMEOUT_SECONDS, [
       "bash",
-      path65.join(context.machineryRoot, ".gaia/scripts/audit-fix-verify.sh"),
+      path64.join(context.machineryRoot, ".gaia/scripts/audit-fix-verify.sh"),
       "baseline",
       "--root",
       context.root,
@@ -39009,11 +38441,11 @@ var openSession = async (context, round, findings) => {
     isMinorsOnly: isMinorsOnly(context, findings),
     manifestBaseline: context.isMaintainerRepo ? await readManifestBaseline(context) : void 0,
     repairedSteps: /* @__PURE__ */ new Set(),
-    resultFile: path65.join(scratch, "fixer-result.json"),
+    resultFile: path64.join(scratch, "fixer-result.json"),
     round,
     scratch,
     securityPaths: [],
-    verifierScript: path65.join(
+    verifierScript: path64.join(
       folder,
       `verifier-bin-${round}`,
       "audit-fix-verify.sh"
@@ -39035,7 +38467,7 @@ var rerunTargets = ({ guard: guard2 }, targets) => {
 
 // src/audit/check-sandbox.ts
 import { realpathSync as realpathSync4 } from "node:fs";
-import path66 from "node:path";
+import path65 from "node:path";
 var CHECK_TIMEOUT_SECONDS2 = 60;
 var TOOLS = ["bash", "git", "node"];
 var SEATBELT = "/usr/bin/sandbox-exec";
@@ -39124,7 +38556,7 @@ var commandPath = ({ effects }, name) => {
     name
   ]);
   const file2 = found.stdout.trim();
-  if (found.exitCode !== 0 || !path66.isAbsolute(file2)) return void 0;
+  if (found.exitCode !== 0 || !path65.isAbsolute(file2)) return void 0;
   try {
     return realpathSync4(file2);
   } catch {
@@ -39153,16 +38585,16 @@ var runCheckInSandbox = async (context, { script: script2, tree }) => {
   const folder = realpathSync4(
     makeTempDirectory(context, "one run of the check script")
   );
-  const bin = path66.join(folder, "bin");
-  const scratch = path66.join(folder, "scratch");
-  const stdoutFile = path66.join(folder, "stdout");
+  const bin = path65.join(folder, "bin");
+  const scratch = path65.join(folder, "scratch");
+  const stdoutFile = path65.join(folder, "stdout");
   effects.mkdir(bin);
   effects.mkdir(scratch);
   const tools = [];
   for (const name of TOOLS) {
     const program = commandPath(context, name);
     if (program !== void 0) {
-      succeeded("ln", effects.run("ln", ["-s", program, path66.join(bin, name)]));
+      succeeded("ln", effects.run("ln", ["-s", program, path65.join(bin, name)]));
       if (!isUnder(program, [...MACOS_READABLE, ...LINUX_READABLE])) {
         tools.push(program);
       }
@@ -39185,7 +38617,7 @@ var runCheckInSandbox = async (context, { script: script2, tree }) => {
     "check-sandbox",
     scratch,
     stdoutFile,
-    path66.join(folder, "stderr"),
+    path65.join(folder, "stderr"),
     // The run's effects set `TMPDIR` on every process they start, so the clean
     // environment is made here.
     "env",
@@ -39197,7 +38629,7 @@ var runCheckInSandbox = async (context, { script: script2, tree }) => {
     // git stops on a system configuration file it may not read.
     "GIT_CONFIG_NOSYSTEM=1",
     ...sandbox,
-    path66.join(bin, "bash"),
+    path65.join(bin, "bash"),
     scriptFile,
     treeFolder
   ]);
@@ -39206,8 +38638,8 @@ var runCheckInSandbox = async (context, { script: script2, tree }) => {
 var isSandboxWorking = async (context) => {
   try {
     const folder = makeTempDirectory(context, "the sandbox probe");
-    const script2 = path66.join(folder, "check.sh");
-    const tree = path66.join(folder, "tree");
+    const script2 = path65.join(folder, "check.sh");
+    const tree = path65.join(folder, "tree");
     context.effects.mkdir(tree);
     context.effects.writeFile(script2, "echo present\n");
     return await runCheckInSandbox(context, { script: script2, tree }) === "present";
@@ -39223,7 +38655,7 @@ var sandboxRunner = {
 // src/audit/preexisting-check.ts
 import { randomUUID } from "node:crypto";
 import { lstatSync as lstatSync2, realpathSync as realpathSync5 } from "node:fs";
-import path67 from "node:path";
+import path66 from "node:path";
 var PROMPT2 = "preexisting-check";
 var checkEditSchema = external_exports.object({
   file: external_exports.string(),
@@ -39261,10 +38693,10 @@ var exportTree = (context, { index, revision, tree }) => {
   }
 };
 var isRegularFileIn = (tree, file2) => {
-  if (path67.normalize(file2) !== file2 || file2.startsWith("..")) return false;
-  const target = path67.join(tree, file2);
+  if (path66.normalize(file2) !== file2 || file2.startsWith("..")) return false;
+  const target = path66.join(tree, file2);
   try {
-    return lstatSync2(target).isFile() && realpathSync5(target) === path67.join(realpathSync5(tree), file2);
+    return lstatSync2(target).isFile() && realpathSync5(target) === path66.join(realpathSync5(tree), file2);
   } catch {
     return false;
   }
@@ -39272,7 +38704,7 @@ var isRegularFileIn = (tree, file2) => {
 var applyCheckEdits = ({ effects }, tree, edits) => {
   const after = /* @__PURE__ */ new Map();
   for (const { file: file2, find, replace } of edits) {
-    const text = after.get(file2) ?? (isRegularFileIn(tree, file2) ? effects.readFile(path67.join(tree, file2)) : void 0);
+    const text = after.get(file2) ?? (isRegularFileIn(tree, file2) ? effects.readFile(path66.join(tree, file2)) : void 0);
     if (text === void 0 || find === "") return false;
     const parts = text.split(find);
     if (parts.length !== 2) return false;
@@ -39281,10 +38713,10 @@ var applyCheckEdits = ({ effects }, tree, edits) => {
     after.set(file2, edited);
   }
   const changed2 = [...after].filter(
-    ([file2, text]) => text !== effects.readFile(path67.join(tree, file2))
+    ([file2, text]) => text !== effects.readFile(path66.join(tree, file2))
   );
   for (const [file2, text] of changed2) {
-    effects.writeFile(path67.join(tree, file2), text);
+    effects.writeFile(path66.join(tree, file2), text);
   }
   return changed2.length > 0;
 };
@@ -39320,11 +38752,11 @@ var writeCheck = async (context, finding) => {
   const isUsable = reply !== void 0 && reply.script.trim() !== "" && reply.edits.length > 0;
   return isUsable ? reply : void 0;
 };
-var runOnTrees = async (context, { check: check3, head }, runner) => {
+var runOnTrees = async (context, { check: check2, head }, runner) => {
   const { base, effects } = context;
   const folder = makeTempDirectory(context, "the pre-existing check");
-  const script2 = path67.join(folder, "check.sh");
-  const tree = path67.join(folder, "tree");
+  const script2 = path66.join(folder, "check.sh");
+  const tree = path66.join(folder, "tree");
   const revisions = { base, empty: void 0, head };
   const results = {
     base: "unclear",
@@ -39332,18 +38764,18 @@ var runOnTrees = async (context, { check: check3, head }, runner) => {
     empty: "unclear",
     head: "unclear"
   };
-  effects.writeFile(script2, check3.script);
+  effects.writeFile(script2, check2.script);
   for (const name of trees) {
     if (name !== "edited") {
       const revision = revisions[name];
       succeeded("rm", effects.run("rm", ["-rf", tree]));
       effects.mkdir(tree);
       if (revision !== void 0) {
-        const index = path67.join(folder, `${name}.index`);
+        const index = path66.join(folder, `${name}.index`);
         exportTree(context, { index, revision, tree });
       }
     }
-    if (name === "edited" && !applyCheckEdits(context, tree, check3.edits)) {
+    if (name === "edited" && !applyCheckEdits(context, tree, check2.edits)) {
       break;
     }
     results[name] = await runner.run(context, { script: script2, tree });
@@ -39354,7 +38786,7 @@ var runOnTrees = async (context, { check: check3, head }, runner) => {
 var keepProof = ({ effects, mainRoot, pr }, finding, proof) => {
   const directory = recordDirectory(mainRoot);
   const stamp = effects.now().toISOString().replaceAll(":", "-");
-  const file2 = path67.join(
+  const file2 = path66.join(
     directory,
     `security-preexisting-${pr}-${stamp}-${randomUUID().slice(0, 8)}.json`
   );
@@ -39377,7 +38809,7 @@ var keepProof = ({ effects, mainRoot, pr }, finding, proof) => {
 var provePreexisting = async (context, finding, runner) => {
   const { base, effects, machineryRoot } = context;
   if (effects.readFile(
-    path67.join(machineryRoot, ".gaia/audit/prompts", `${PROMPT2}.md`)
+    path66.join(machineryRoot, ".gaia/audit/prompts", `${PROMPT2}.md`)
   ) === void 0) {
     return void 0;
   }
@@ -39389,8 +38821,8 @@ var provePreexisting = async (context, finding, runner) => {
     });
     return void 0;
   }
-  const check3 = await writeCheck(context, finding);
-  if (check3 === void 0) {
+  const check2 = await writeCheck(context, finding);
+  if (check2 === void 0) {
     logEvent(context, {
       finding: finding.id,
       kind: PROMPT2,
@@ -39401,7 +38833,7 @@ var provePreexisting = async (context, finding, runner) => {
   const head = gitText(context, "rev-parse", "HEAD");
   let results;
   try {
-    results = await runOnTrees(context, { check: check3, head }, runner);
+    results = await runOnTrees(context, { check: check2, head }, runner);
   } catch (error62) {
     logEvent(context, {
       detail: String(error62).slice(0, 1e3),
@@ -39413,14 +38845,15 @@ var provePreexisting = async (context, finding, runner) => {
   }
   logEvent(context, { finding: finding.id, kind: PROMPT2, results });
   if (!isProvenPreexisting(results)) return void 0;
-  const proof = { base, head, ...check3, results };
+  const proof = { base, head, ...check2, results };
   keepProof(context, finding, proof);
   return proof;
 };
 
 // src/audit/preexisting-settle.ts
 var isUnfixedPark = (context, finding) => {
-  if (!isFlagged(finding) || !isCriticalOrMajor(finding) || finding.challenger === "requirement-conflict" || finding.discardedTestTargets !== void 0 || finding.source.startsWith("security-test-")) {
+  if (!isFlagged(finding) || !isCriticalOrMajor(finding) || // The check proves one behavior, and a joined entry holds two.
+  finding.isJoined === true || finding.challenger === "requirement-conflict" || finding.discardedTestTargets !== void 0 || finding.source.startsWith("security-test-")) {
     return false;
   }
   return finding.outcome === "open" || isProtectedCritical(finding) || finding.outcome === "scope-exceeded" && !isAcceptedFinding(settlingAccepts(context.state), finding);
@@ -39515,7 +38948,7 @@ var settleAbandonedFix = async (session, { error: error62, isRerunning, record: 
 };
 
 // src/audit/neighbours.ts
-import path68 from "node:path";
+import path67 from "node:path";
 var listingSchema = external_exports.looseObject({ neighbours: external_exports.array(external_exports.unknown()) });
 var neighboursListSchema = listingSchema.extend({ truncated: external_exports.boolean() });
 var NEIGHBOURS_TIMEOUT_SECONDS = 120;
@@ -39555,8 +38988,8 @@ var listNeighbours = async (context, range, {
   stage: stage2 = "Prose neighbours",
   step
 }) => {
-  const file2 = path68.join(context.auditFolder, `${step}-neighbours.json`);
-  const lister = path68.join(
+  const file2 = path67.join(context.auditFolder, `${step}-neighbours.json`);
+  const lister = path67.join(
     context.machineryRoot,
     ".gaia/scripts/prose-neighbours.mjs"
   );
@@ -39606,7 +39039,7 @@ var fixerNeighbours = async (context, round) => {
       parseJson(effects.readFile(neighboursFile) ?? "")
     );
     if (!listing.success) return "";
-    const file2 = path68.join(auditFolder, `${step}-neighbours.json`);
+    const file2 = path67.join(auditFolder, `${step}-neighbours.json`);
     effects.writeFile(file2, keptListing(listing.data, keeps));
     return file2;
   }
@@ -39828,10 +39261,848 @@ var repairFinalGate = async (context, maximumRepairs = MAX_GATE_REPAIRS) => {
   return { after, before, heldOut, isCommitted: after !== before };
 };
 
-// src/audit/pr-review.ts
+// src/audit/prose-repeats.ts
+var quotedText = ({ summary }) => DRIVER_PROSE_QUOTE.exec(summary)?.[0];
+var foldRepeats = (context, raised) => {
+  const left = context.state.findings.filter(
+    (finding) => finding.source === PROSE_SOURCE && LEFT_STANDING.includes(finding.outcome) && !raised.includes(finding) && !isCarried(context, finding)
+  );
+  const repeats = /* @__PURE__ */ new Set();
+  for (const finding of raised) {
+    const text = quotedText(finding);
+    const prior = left.find(
+      (entry) => text !== void 0 && quotedText(entry) === text && entry.file === finding.file && isSameLine(context, entry, finding)
+    );
+    if (prior !== void 0) {
+      prior.notes.push(`raised again as ${finding.id}`);
+      repeats.add(finding);
+    }
+  }
+  return raised.filter(dropFindings(context, repeats));
+};
+
+// src/audit/prose-check.ts
+var proseOutputSchema = external_exports.object({
+  findings: external_exports.array(
+    external_exports.object({
+      criterion: external_exports.string(),
+      file: external_exports.string(),
+      fix: external_exports.string(),
+      line: external_exports.number().int(),
+      text: external_exports.string()
+    })
+  )
+});
+var PROSE_CHECK_OUTPUT_SCHEMA = external_exports.toJSONSchema(proseOutputSchema);
+var MAXIMUM_PROSE_ROUNDS = 3;
+var proseBudget = () => ({
+  checksLeft: MAXIMUM_PROSE_ROUNDS
+});
+var proseDirection = (fix) => `A prose finding: the sentence is the defect. Make this replacement, editing only that text or the neighbouring prose it contradicts; change no code: ${fix}`;
+var proseCheckSteps = { runFix, runGate };
+var unchecked = (context, why) => {
+  context.state.leftovers.push({
+    class: "audit-prose-unchecked",
+    line: 0,
+    path: "-",
+    summary: `the prose check ${why}`
+  });
+  logEvent(context, { kind: "prose-check-failed", why });
+};
+var REASON_LIMIT = 300;
+var park = (reason) => unfinishedPark(reason.slice(0, REASON_LIMIT));
+var recordPartialNeighbours = (context, kind, summary) => {
+  const { leftovers } = context.state;
+  logEvent(context, { kind });
+  if (leftovers.some((leftover) => leftover.class === `audit-${kind}`)) return;
+  leftovers.push({ class: `audit-${kind}`, line: 0, path: "-", summary });
+};
+var writeNeighbours = async (context, range, step) => {
+  const listed = await listNeighbours(context, range, { step });
+  if (listed.kind === "failed" || listed.kind === "unreadable") {
+    const how = listed.kind === "failed" ? `failed (exit ${listed.exitCode})` : "did not answer with a list";
+    throw park(
+      `the prose neighbours lister ${how} on ${range}, so the prose check cannot read the prose its change could contradict`
+    );
+  }
+  if (listed.kind === "missing") {
+    recordPartialNeighbours(
+      context,
+      "prose-neighbours-missing",
+      "the prose check read no neighbouring prose: the merge base has no lister"
+    );
+  } else if (listed.isTruncated) {
+    recordPartialNeighbours(
+      context,
+      "prose-neighbours-truncated",
+      `the prose check read a truncated neighbours list for ${range}`
+    );
+  }
+  return listed.file;
+};
+var readProse = async (context, { range, step }) => {
+  const prompt = path68.join(
+    context.machineryRoot,
+    ".gaia/audit/prompts/prose-check.md"
+  );
+  if (context.effects.readFile(prompt) === void 0) {
+    const why = `has no prompt at the merge base; ${range} is unchecked`;
+    unchecked(context, why);
+    throw park(`the prose check ${why}`);
+  }
+  const neighboursFile = await writeNeighbours(context, range, step);
+  const result = await callStep(context, {
+    jsonSchema: PROSE_CHECK_OUTPUT_SCHEMA,
+    kind: "prose-check",
+    label: "Prose check",
+    model: "opus",
+    prompt: readPrompt(context, "prose-check", {
+      NEIGHBOURS_FILE: neighboursFile,
+      RANGE: range
+    }),
+    shape: "readOnly",
+    step
+  });
+  const parsed = proseOutputSchema.safeParse(result.structured);
+  if (!parsed.success) {
+    const why = `did not answer on ${range}`;
+    unchecked(context, why);
+    throw park(`the prose check ${why}`);
+  }
+  return { neighboursFile, range, reported: parsed.data.findings, step };
+};
+var recordProse = (context, { range, reported: answered, step }) => {
+  const reported = answered.map(({ criterion, file: file2, fix, line, text }) => ({
+    entry: {
+      category: "prose",
+      failure_scenario: "",
+      file: file2,
+      line,
+      severity: "Minor",
+      summary: `${DRIVER_PROSE_PREFIX} (${criterion}): "${text}" Fix: ${fix}`
+    },
+    fix
+  }));
+  const fixBySummary = new Map(
+    reported.map(({ entry, fix }) => [entry.summary, fix])
+  );
+  const found = reported.length === 0 ? [] : foldRepeats(
+    context,
+    addFindings(
+      context,
+      PROSE_SOURCE,
+      reported.map(({ entry }) => entry)
+    )
+  );
+  for (const finding of found) {
+    finding.direction = proseDirection(
+      fixBySummary.get(finding.summary) ?? finding.summary
+    );
+  }
+  logEvent(context, { findings: found.length, kind: "prose-check", range, step });
+  return found;
+};
+var recordLeft = (context, found, why) => {
+  const left = found.filter(({ outcome }) => outcome === "open");
+  for (const finding of left) {
+    finding.outcome = "recorded";
+    finding.notes.push(`${DRIVER_PROSE_PREFIX}: recorded, ${why}`);
+  }
+  if (left.length > 0) {
+    logEvent(context, { count: left.length, kind: "prose-recorded", why });
+  }
+};
+var proseLoop = async (context, { budget, gate, range: firstRange, stem }, steps = proseCheckSteps) => {
+  let range = firstRange;
+  let span;
+  if (budget.checksLeft === 0) {
+    throw park(`the prose check has no rounds left to read ${range}`);
+  }
+  let round = 0;
+  while (budget.checksLeft > 0) {
+    round += 1;
+    const step = round === 1 ? stem : `${stem}-recheck-${round - 1}`;
+    budget.checksLeft -= 1;
+    const answer = await readProse(context, { range, step });
+    const found = recordProse(context, answer);
+    if (found.length === 0) return span;
+    if (budget.checksLeft === 0 && round > 1) {
+      recordLeft(context, found, "still found on the last prose check");
+      return span;
+    }
+    const fix = await steps.runFix(
+      { ...context, neighboursFile: answer.neighboursFile },
+      "prose",
+      found
+    );
+    if (!fix.isCommitted) {
+      recordLeft(context, found, "its fix committed nothing");
+      return span;
+    }
+    await gate(fix, `final-${step}`);
+    recordLeft(context, found, "its fix left it");
+    span = span === void 0 ? fix : {
+      ...fix,
+      before: span.before,
+      heldOut: [...span.heldOut, ...fix.heldOut]
+    };
+    range = `${fix.before}..${fix.after}`;
+  }
+  return span;
+};
+var runProseCheck = async (context, since, steps = proseCheckSteps) => {
+  const head = gitText(context, "rev-parse", "HEAD");
+  if (head === since) return void 0;
+  return proseLoop(
+    context,
+    {
+      budget: context.proseBudget ?? proseBudget(),
+      gate: async (_fix, step) => {
+        const gate = await steps.runGate(context, "final", step);
+        if (!gate.isPassing) {
+          throw new AuditStop(
+            "parked",
+            `final gate: ${gate.failedStep ?? "unknown"}`.slice(0, REASON_LIMIT)
+          );
+        }
+      },
+      range: `${since}..${head}`,
+      stem: `prose-check-${since.slice(0, 9)}`
+    },
+    steps
+  );
+};
+
+// src/audit/scoped-review.ts
+var wholeBranch = (context) => ({
+  range: `${context.base}...HEAD`
+});
+var withPriorFindings = (context, scoped, {
+  label,
+  priorFindings
+}) => priorFindings.length === 0 ? scoped : {
+  ...scoped,
+  scope: writeWholeRangeScope(context, { label, priorFindings })
+};
+var widen = (context, reason) => {
+  context.state.tier = widenedPlan(reason);
+  logEvent(context, { kind: "tier-widened", reason });
+  return wholeBranch(context);
+};
+var firstReviewRange = (context, { isSpecialist }) => {
+  const plan = context.state.tier;
+  if (plan === void 0 || plan.tier === "full") return wholeBranch(context);
+  if (isSpecialist && !plan.isSpecialistSeed) {
+    return widen(context, "the earlier record was not a specialist audit");
+  }
+  const scope = writeReviewScope(context, {
+    from: plan.ancestor,
+    label: "review",
+    paths: plan.paths,
+    // This reviewer cannot see the PR body; the PR review re-checks those.
+    priorFindings: plan.priorFindings.filter(
+      (finding) => finding.file !== PR_BODY_FILE
+    ),
+    to: "HEAD"
+  });
+  if (scope === void 0) {
+    return widen(context, "the delta scope could not be read");
+  }
+  return { range: `${plan.ancestor}..HEAD`, scope };
+};
+var isParked = ({ state: { parkedIds: parkedIds2 = [] } }, { id }) => parkedIds2.includes(id);
+var fixRecheckFindings = (context) => {
+  const { findings } = context.state;
+  return [
+    ...recheckRunFindings(
+      findings.filter((finding) => !isParked(context, finding))
+    ),
+    ...recheckRunFindings(
+      findings.filter(
+        (finding) => isParked(context, finding) && finding.outcome === "fixed"
+      )
+    ).map(({ id: _id, ...prior }) => prior)
+  ];
+};
+var fixReviewRange = (context, step, fix) => {
+  const range = `${fix.before}...${fix.after}`;
+  const paths = changedPaths3(context, `${fix.before}..${fix.after}`);
+  const reasons = paths === void 0 ? ["the fix paths could not be read"] : fullAuditReasons(context, paths);
+  if (paths === void 0 || reasons.length > 0) {
+    logEvent(context, { kind: "fix-review-full", reasons, step });
+    const held = hasDeltaPrompt(context) ? heldRunFindings(
+      clearOfSecurity(context.state.findings).filter(
+        (finding) => !isParked(context, finding)
+      )
+    ) : [];
+    return withPriorFindings(context, wholeBranch(context), {
+      label: step,
+      priorFindings: held
+    });
+  }
+  if (!hasDeltaPrompt(context) || holdsSecurity(context.state.findings)) {
+    return { range };
+  }
+  const priorFindings = fixRecheckFindings(context);
+  const scope = writeReviewScope(context, {
+    from: fix.before,
+    label: step,
+    paths,
+    priorFindings,
+    to: fix.after
+  });
+  if (scope !== void 0) return { range, scope };
+  logEvent(context, { kind: "scope-unreadable", step });
+  const plan = context.state.tier;
+  if (plan !== void 0 && plan.tier !== "full") {
+    return withPriorFindings(context, wholeBranch(context), {
+      label: step,
+      priorFindings
+    });
+  }
+  return {
+    range,
+    scope: {
+      ...writeWholeRangeScope(context, { label: step, priorFindings }),
+      isContextMissing: true
+    }
+  };
+};
+
+// src/audit/side-by-side.ts
+var messageOf = (reason) => reason instanceof Error ? reason.message : String(reason);
+var fulfilledOrThrow = (context, settled) => {
+  const failures = settled.flatMap(
+    (result) => result.status === "rejected" ? [result.reason] : []
+  );
+  if (failures.length === 0) {
+    return settled.map(
+      (result) => result.status === "fulfilled" ? result.value : void 0
+    );
+  }
+  const thrown = failures.find(
+    (failure2) => failure2 instanceof AuditStop && failure2.verdict === "interrupted"
+  ) ?? failures[0];
+  for (const failure2 of failures) {
+    if (failure2 !== thrown) {
+      logEvent(context, {
+        kind: "side-by-side-failure",
+        reason: messageOf(failure2)
+      });
+    }
+  }
+  throw thrown;
+};
+
+// src/audit/suite.ts
 import path69 from "node:path";
+var newSuiteState = () => ({ isRepairSpent: false });
+var TEST_TIMEOUT = /\b(?:Hook|Test) timed out in \d/;
+var isTimeout = ({ exitCode, stderr, stdout }) => exitCode === TIMED_OUT_EXIT2 || exitCode !== 0 && TEST_TIMEOUT.test(stdout + stderr);
+var runSuite = async (context, name) => {
+  const { auditFolder, effects, root } = context;
+  const logFile = path69.join(auditFolder, `gate-suite-${name}.log`);
+  const before = snapshotTree(effects, root);
+  const head = git(context, "rev-parse", "HEAD").stdout.trim();
+  let isTimedOut = false;
+  context.stage?.("Tests");
+  const { isPassing } = await timeStage(
+    context,
+    "Tests",
+    async () => runSteps(context, {
+      label: `suite-${name}`,
+      logFile,
+      steps: [
+        {
+          ...unitStep,
+          judge: (result) => {
+            isTimedOut = isTimeout(result);
+            return { isFailing: result.exitCode !== 0, log: "" };
+          }
+        }
+      ],
+      tier: "suite"
+    })
+  );
+  if (snapshotTree(effects, root) !== before) {
+    throw unfinishedPark("the test suite changed the tree it ran in");
+  }
+  return { head, isPassing, isTimedOut, logFile };
+};
+var isSuiteDue = (context) => {
+  const { suite } = context;
+  if (suite === void 0 || owedCommit(context) === void 0) return false;
+  return suite.last?.head !== gitText(context, "rev-parse", "HEAD");
+};
+var failingSuite = ({ suite }) => {
+  if (suite?.last?.isPassing !== false || suite.finding === void 0)
+    return [];
+  suite.finding.outcome = "open";
+  return [suite.finding];
+};
+var scenarioOf = (logFile) => `the full test suite (\`pnpm test:ci\`) fails; the log is ${logFile}, read its end`;
+var recordFailure = (context, { logFile }) => {
+  const earlier = context.suite?.finding;
+  if (earlier !== void 0) {
+    earlier.outcome = "open";
+    earlier.failureScenario = scenarioOf(logFile);
+    earlier.notes.push("the test suite still fails after a fix");
+    return earlier;
+  }
+  const [added] = addFindings(context, SUITE_SOURCE, [
+    {
+      failure_scenario: scenarioOf(logFile),
+      file: "",
+      severity: "Major",
+      summary: "the full test suite fails"
+    }
+  ]);
+  if (added === void 0) throw new Error("the suite failure was not added");
+  added.challenger = "stands";
+  added.challengerText = "a failing test suite is not challenged";
+  return added;
+};
+var recordSuite = (context, run84) => {
+  const { suite } = context;
+  if (suite === void 0) return;
+  logEvent(context, {
+    head: run84.head,
+    isPassing: run84.isPassing,
+    isTimedOut: run84.isTimedOut,
+    kind: "suite"
+  });
+  suite.last = { head: run84.head, isPassing: run84.isPassing };
+  if (!run84.isPassing) {
+    suite.finding = recordFailure(context, run84);
+    return;
+  }
+  settleSuiteOwed(context, run84.head);
+  if (suite.finding !== void 0) suite.finding.outcome = "fixed";
+};
+var suitePark = (reason) => new AuditStop("parked", reason);
+var settleTimeout = async (context, name, { first, run: run84 }) => first.isTimedOut ? run84(context, `${name}-again`) : first;
+var runSuiteAlone = async (context, name, run84) => settleTimeout(context, name, { first: await run84(context, name), run: run84 });
+var runDueSuite = async (context, name, run84) => {
+  if (isSuiteDue(context)) {
+    recordSuite(context, await runSuiteAlone(context, name, run84));
+  }
+};
+var parkOnFailingSuite = (context) => {
+  if (context.suite?.last?.isPassing === false) {
+    throw suitePark("the full test suite still fails after its repair");
+  }
+};
+var requireOwedSuite = async (context) => {
+  if (owedCommit(context) === void 0) return;
+  const result = await runSuiteAlone(context, "owed", runSuite);
+  logEvent(context, {
+    head: result.head,
+    isPassing: result.isPassing,
+    kind: "suite-owed"
+  });
+  if (!result.isPassing) throw suitePark("the full test suite fails");
+  settleSuiteOwed(context, result.head);
+};
+
+// src/audit/wording-beside.ts
+var newWordingState = (since) => ({
+  budget: proseBudget(),
+  checkedTo: since,
+  raised: []
+});
+var startWordingCheck = (context, readProse2, { fix, step }) => {
+  const { wording } = context;
+  if (wording === void 0 || wording.budget.checksLeft === 0) {
+    return void 0;
+  }
+  const range = `${wording.checkedTo}..${fix.after}`;
+  wording.budget.checksLeft -= 1;
+  wording.checkedTo = fix.after;
+  return readProse2(context, { range, step: `${step}-wording` });
+};
+var recordWordingCheck = (context, answer) => {
+  const found = recordProse(context, answer);
+  context.wording?.raised.push(...found);
+  return found;
+};
+var openWording = ({ state }, wording) => (wording?.raised ?? []).filter(
+  (finding) => finding.outcome === "open" && state.findings.includes(finding)
+);
+
+// src/audit/run-repair.ts
+var park2 = (reason, stopping = []) => new AuditStop("parked", reason, stopping);
+var openFindings = (findings) => findings.filter((finding) => finding.outcome === "open");
+var parkOnBadDirection = async ({ context, steps }, findings) => {
+  for (const finding of findings) {
+    if (finding.isDirectionUnchecked === true) {
+      const isConflict = finding.isConflictDirection === true;
+      delete finding.isDirectionUnchecked;
+      delete finding.isConflictDirection;
+      const bad = await steps.checkDirection(context, finding);
+      if (bad !== void 0) {
+        if (isConflict && bad.stopping.length > 0) {
+          context.state.isConflictPark = true;
+        }
+        throw park2(bad.reason, bad.stopping);
+      }
+    }
+  }
+};
+var notePastReach = (context, noteCounts, { abandoned }) => {
+  for (const [finding, count] of noteCounts) {
+    const isDeclined2 = finding.outcome === "recorded" && finding.notes.slice(count).some((note) => note.startsWith("cannot_fix:"));
+    const isAbandoned = abandoned !== void 0 && finding.outcome === "open";
+    if (finding.isDirectionPastReach === true && (isDeclined2 || isAbandoned) && isLoopAuthoredMinor(context, finding)) {
+      finding.notes.push(PAST_REACH_NOTE);
+    }
+    delete finding.isDirectionPastReach;
+  }
+};
+var fixAndHold = async (flow, label, findings) => {
+  const noteCounts = new Map(
+    findings.map((finding) => [finding, finding.notes.length])
+  );
+  const fix = await flow.steps.runFix(flow.context, label, findings, {
+    beforeFixer: async (targets) => parkOnBadDirection(flow, targets)
+  });
+  notePastReach(flow.context, noteCounts, fix);
+  flow.heldOut.push(...fix.heldOut);
+  if (fix.isCommitted) {
+    recordLeft(
+      flow.context,
+      findings.filter(({ source }) => source === PROSE_SOURCE),
+      "its fix left it"
+    );
+  }
+  return fix;
+};
+var needsOwnFix = ({ loop }, rest) => loop === void 0 ? openFindings(rest).some(
+  (finding) => isCriticalOrMajor(finding) || finding.source === PROSE_SOURCE
+) : confirmedFindings(rest).length > 0;
+var fixRound = async (flow, label, findings) => {
+  const minors = authoredOpenMinors(flow.context, findings);
+  const rest = findings.filter((finding) => !minors.includes(finding));
+  if (minors.length === 0 || !needsOwnFix(flow.context, rest)) {
+    return fixAndHold(flow, label, findings);
+  }
+  const first = await fixAndHold(flow, label, rest);
+  if (first.abandoned !== void 0 && flow.isLastRound !== true) return first;
+  const second = await fixAndHold(flow, `${label}-minors`, minors);
+  if (!first.isCommitted) return second;
+  return second.isCommitted ? {
+    ...second,
+    before: first.before,
+    heldOut: [...first.heldOut, ...second.heldOut]
+  } : { ...first, heldOut: [...first.heldOut, ...second.heldOut] };
+};
+var unjudged = (context, findings) => findings.filter((finding) => !isCarriedJudged(context, finding));
+var confirmedForRepair = (context, findings) => confirmedFindings(withoutReportedSiblings(context, findings));
+var challenge = async ({ context, steps }, findings) => {
+  recordUnchangedSiblings(context, findings);
+  settleAcceptedOverBudget(settlingAccepts(context.state), findings);
+  settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
+  await steps.challengeFindings(context, findings, { settleConflicts });
+};
+var withReopened = async (context, review) => {
+  const { findings } = context.state;
+  const fixed = findings.filter((finding) => finding.outcome === "fixed");
+  const openMinors = openFindings(findings).filter(
+    (finding) => !isCriticalOrMajor(finding)
+  );
+  const fixedMinors = fixed.filter((finding) => !isCriticalOrMajor(finding));
+  const settled = findings.filter(
+    (finding) => finding.outcome !== "open" && finding.outcome !== "fixed"
+  );
+  const added = foldTriedMinors(context, await review());
+  const unchallenged = [
+    ...[...openMinors, ...openFindings(fixedMinors)].filter(isCriticalOrMajor),
+    ...openFindings(settled),
+    ...added
+  ];
+  return {
+    found: [.../* @__PURE__ */ new Set([...openFindings(fixed), ...unchallenged])],
+    unchallenged: unjudged(context, unchallenged)
+  };
+};
+var reviewFix = async (flow, step, fix) => {
+  const { context, steps } = flow;
+  const { range, scope } = fixReviewRange(context, step, fix);
+  const isTesting = isSuiteDue(context);
+  const treeBefore = isTesting ? snapshotTree(context.effects, context.root) : "";
+  const testing = isTesting ? steps.runSuite(context, step) : void 0;
+  const reading = testing === void 0 ? context : { ...context, beside: { settled: testing, treeBefore } };
+  const checking = startWordingCheck(reading, steps.readProse, { fix, step });
+  const settled = await Promise.allSettled([
+    testing,
+    withReopened(
+      context,
+      async () => steps.runReview(reading, { label: "Fix review", scope, step }, range)
+    ),
+    checking
+  ]);
+  const [suite, , checked] = settled;
+  const suiteRun = suite.status === "fulfilled" ? suite.value : void 0;
+  if (suiteRun?.isTimedOut === false) recordSuite(context, suiteRun);
+  const wording = checked.status === "fulfilled" && checked.value !== void 0 ? recordWordingCheck(context, checked.value) : [];
+  const [, { found, unchallenged }] = fulfilledOrThrow(context, settled);
+  if (suiteRun?.isTimedOut === true) {
+    recordSuite(
+      context,
+      await settleTimeout(context, step, { first: suiteRun, run: steps.runSuite })
+    );
+  }
+  await challenge(flow, unchallenged);
+  return wording.length === 0 ? found : found.filter(joinSameLine(context, [...found, ...wording]));
+};
+
+// src/audit/judge-standing.ts
+var standingSecurityTests = ({ state }) => state.findings.filter(
+  (finding) => finding.discardedTestTargets !== void 0 || finding.outcome === "open" && finding.source.startsWith("security-test-")
+);
+var offeredAlone = (context, finding, offeredByJudge) => standingSecurityTests(context).every(
+  (test) => test === finding || offeredByJudge.has(test)
+) ? [finding] : [];
+var followRedirect = async (flow, { approach, finding }, raisedIn) => {
+  const label = `judge-redirect-${publicStem(flow.context, finding)}`;
+  redirectFinding(finding, approach);
+  const judged = new Set(standingSecurityTests(flow.context));
+  const fix = await fixAndHold(flow, label, [finding]);
+  if (!fix.isCommitted) {
+    const unproven = await flow.steps.recordPreexisting(flow.context, [
+      finding
+    ]);
+    if (unproven.length === 0) return;
+    const offered = offeredAlone(flow.context, finding, judged);
+    if (isProtectedCritical(finding)) parkProtectedCritical(offered);
+    throw park2(
+      `the judge's redirect for ${publicName(finding)} committed nothing`,
+      offered
+    );
+  }
+  if (isProtectedCritical(finding)) {
+    parkProtectedCritical(
+      await flow.steps.recordPreexisting(flow.context, [finding])
+    );
+  }
+  const found = await reviewFix(flow, `${label}-fix-review`, fix);
+  deferByDriver(
+    flow.context,
+    authoredOpenMinors(flow.context, found),
+    raisedIn
+  );
+  const standing = await flow.steps.recordPreexisting(
+    flow.context,
+    confirmedFindings([.../* @__PURE__ */ new Set([...found, finding])])
+  );
+  const [stands] = standing;
+  if (stands !== void 0) {
+    throw park2(
+      `a confirmed ${stands.severity} stands after the judge's redirect: ${publicName(stands)}`,
+      standing
+    );
+  }
+};
+var parkOnRuling = async ({ context, steps }, finding, reasoning) => {
+  const unproven = await steps.recordPreexisting(context, [finding]);
+  if (unproven.length === 0) return;
+  throw explainedPark(
+    finding.isSecurity ? "the judge parked a security finding (reasoning recorded locally)" : `the judge parked ${finding.id}: ${reasoning}`.slice(0, 300),
+    unproven
+  );
+};
+var judgeStanding = async (flow, why, raisedIn) => {
+  const { context, heldOut, isParkHeld, steps } = flow;
+  const candidates = [.../* @__PURE__ */ new Set([...context.state.findings, ...heldOut])];
+  heldOut.length = 0;
+  parkProtectedCritical(
+    await steps.recordPreexisting(
+      context,
+      candidates.filter(isProtectedCritical)
+    )
+  );
+  const standing = confirmedForRepair(context, candidates).filter(
+    (finding) => finding.source !== SUITE_SOURCE
+  );
+  for (const finding of standing) {
+    if (finding.outcome === "open") {
+      const ruling = await steps.judgeFinding(context, finding, why);
+      if (ruling.decision === "park") {
+        await parkOnRuling(flow, finding, ruling.reasoning);
+      } else if (ruling.decision === "refute") {
+        finding.outcome = "refuted";
+        const reason = firstSentence(ruling.reasoning);
+        finding.refutation = { by: "Judge", reason };
+      } else {
+        await followRedirect(
+          flow,
+          { approach: ruling.approach, finding },
+          raisedIn
+        );
+      }
+    }
+  }
+  if (isParkHeld !== true) parkOnDiscardedTest(context);
+};
+
+// src/audit/bounded-rounds.ts
+var MAXIMUM_FIX_REVIEWS = 2;
+var maximumFixReviews = ({ isFollowedByLastRound }) => isFollowedByLastRound === true ? MAXIMUM_FIX_REVIEWS : 1;
+var fixReview = async (flow, bound, { fix, review }) => {
+  const { context } = flow;
+  const { isFollowedByLastRound, label } = bound;
+  const step = isFollowedByLastRound === true ? `fix-review-${review}` : `${label}-fix-review`;
+  const found = await reviewFix(flow, step, fix);
+  const major = confirmedForRepair(context, found);
+  const minors = authoredOpenMinors(context, found);
+  if (review === maximumFixReviews(bound)) {
+    if (isFollowedByLastRound !== true) {
+      deferByDriver(context, minors, "last-fix-review");
+    }
+    return void 0;
+  }
+  const suite = failingSuite(context);
+  if (major.length === 0 && minors.length === 0 && suite.length === 0) {
+    return void 0;
+  }
+  return fixRound(flow, step, [
+    ...confirmedForRepair(context, context.state.findings),
+    ...authoredOpenMinors(context, context.state.findings),
+    ...openWording(context, context.wording)
+  ]);
+};
+var boundedFix = async (flow, findings, bound) => {
+  const { isFollowedByLastRound, label } = bound;
+  const maximum = maximumFixReviews(bound);
+  let fix = await fixRound(
+    flow,
+    label,
+    openFindings(withoutReportedSiblings(flow.context, findings))
+  );
+  let review = 1;
+  while (fix?.isCommitted === true && review <= maximum) {
+    fix = await fixReview(flow, bound, { fix, review });
+    review += 1;
+  }
+  await judgeStanding(
+    {
+      ...flow,
+      isParkHeld: isFollowedByLastRound === true && isRetryPending(flow.context)
+    },
+    `${label}: still standing after ${maximum} fix review${maximum === 1 ? "" : "s"}`,
+    isFollowedByLastRound === true ? "round" : "last-fix-review"
+  );
+};
+var settleSuite = async (flow) => {
+  const { context, steps } = flow;
+  const { suite } = context;
+  await runDueSuite(context, "due", steps.runSuite);
+  const failing2 = failingSuite(context);
+  if (suite === void 0 || failing2.length === 0) return;
+  if (!suite.isRepairSpent) {
+    suite.isRepairSpent = true;
+    await boundedFix(flow, failing2, { label: "test-suite" });
+    await runDueSuite(context, "repaired", steps.runSuite);
+  }
+  parkOnFailingSuite(context);
+};
+var reviewOnce = async (flow, label, fix) => {
+  if (!fix.isCommitted) {
+    parkOnDiscardedTest(flow.context);
+    return;
+  }
+  await reviewFix(flow, `${label}-fix-review`, fix);
+  await judgeStanding(
+    flow,
+    `${label}: still standing after its fix review`,
+    "after-last-round"
+  );
+  await settleSuite(flow);
+};
+var lastRound = async (flow, wording) => {
+  const { context } = flow;
+  const left = [
+    ...failingSuite(context),
+    ...authoredOpenMinors(context, context.state.findings),
+    ...openWording(context, wording)
+  ];
+  if (left.length === 0) return;
+  await boundedFix({ ...flow, isLastRound: true }, left, { label: "last-round" });
+  recordLeft(context, openWording(context, wording), "no fix of it landed");
+};
+var recordPrBody = (found) => {
+  for (const finding of found) {
+    if (finding.file === PR_BODY_FILE) finding.outcome = "recorded";
+  }
+};
+var recordUnfixedPrReview = (context, found) => {
+  const fixable = authoredOpenMinors(context, found);
+  for (const finding of openFindings(found)) {
+    if (!isCriticalOrMajor(finding) && !fixable.includes(finding)) {
+      finding.outcome = "recorded";
+    }
+  }
+};
+var prReviewPath = async (flow, carried = []) => {
+  const { context, steps } = flow;
+  const reviewed = await withReopened(
+    context,
+    async () => steps.runPrReview(context)
+  );
+  const isKept = dropReRaised(context, reviewed.found, carried);
+  const found = reviewed.found.filter(isKept);
+  const unchallenged = reviewed.unchallenged.filter(isKept);
+  recordPrBody(found);
+  await challenge(flow, openFindings(unchallenged));
+  const minors = authoredOpenMinors(context, [
+    .../* @__PURE__ */ new Set([
+      ...found,
+      ...carried.filter(isKept),
+      ...context.state.findings
+    ])
+  ]);
+  recordUnfixedPrReview(context, found);
+  const major = confirmedFindings(found);
+  if (major.length > 0 || minors.length > 0) {
+    await boundedFix(flow, [...major, ...minors], { label: "pr-review" });
+  }
+  await settleSuite(flow);
+};
+var firstReviews = async (flow) => {
+  const { context, steps } = flow;
+  const { range, scope } = firstReviewRange(context, { isSpecialist: true });
+  let prReview = [];
+  const reviewed = await withReopened(context, async () => {
+    const pair = await steps.runReviewPair(
+      context,
+      { label: "Review", scope, step: "review" },
+      range
+    );
+    ({ prReview } = pair);
+    return [.../* @__PURE__ */ new Set([...pair.review, ...pair.prReview])];
+  });
+  return { ...reviewed, prReview };
+};
+var specialistRounds = async (flow, { found, prReview, unchallenged }) => {
+  const { context } = flow;
+  recordPrBody(prReview);
+  settleAcceptedConflicts(context.state.headAccepts ?? [], found);
+  await challenge(flow, openFindings(unchallenged));
+  const isKept = joinSameLine(context, found);
+  recordUnfixedPrReview(context, prReview.filter(isKept));
+  const wording = newWordingState(context.preAuditHead);
+  await boundedFix(
+    { ...flow, context: { ...context, wording } },
+    found.filter(isKept),
+    { isFollowedByLastRound: true, label: "review" }
+  );
+  await lastRound(flow, wording);
+  await settleSuite(flow);
+};
+
+// src/audit/pr-review.ts
+import path70 from "node:path";
 var ATTEMPTS = 2;
-var script = (context, name) => path69.join(context.machineryRoot, ".gaia/scripts", name);
+var script = (context, name) => path70.join(context.machineryRoot, ".gaia/scripts", name);
 var narrowToDelta = (context, bundle) => {
   const plan = context.state.tier;
   if (plan === void 0 || plan.tier === "full" || plan.prReviewedHead === void 0 || holdsSecurity(context.state.findings)) {
@@ -39854,26 +40125,26 @@ var narrowToDelta = (context, bundle) => {
   const delta = scope === void 0 ? void 0 : context.effects.readFile(scope.contextFile);
   if (scope === void 0 || delta === void 0) return;
   const head = since.slice(0, 9);
-  const priorFindingsFile = path69.join(bundle, "prior-findings.json");
-  const diffFile = path69.join(bundle, "diff.patch");
+  const priorFindingsFile = path70.join(bundle, "prior-findings.json");
+  const diffFile = path70.join(bundle, "diff.patch");
   context.effects.writeFile(
     priorFindingsFile,
     context.effects.readFile(scope.priorFindingsFile) ?? "[]\n"
   );
   context.effects.writeFile(diffFile, delta);
   context.effects.writeFile(
-    path69.join(bundle, "changed-files.txt"),
+    path70.join(bundle, "changed-files.txt"),
     `${paths.join("\n")}
 `
   );
   context.effects.appendFile(
-    path69.join(bundle, "bundle.md"),
+    path70.join(bundle, "bundle.md"),
     `
 diff.patch and changed-files.txt start at ${head}, not at the merge base above.
 `
   );
   context.effects.appendFile(
-    path69.join(bundle, "spec.md"),
+    path70.join(bundle, "spec.md"),
     `
 
 This review covers only the changes since ${head}: an earlier run reviewed the pull request up to it. Each hunk in diff.patch is shown with its whole enclosing function or section.
@@ -39887,7 +40158,7 @@ This review covers only the changes since ${head}: an earlier run reviewed the p
 };
 var DESIGN_CHOICES_COPY = "design-choices.md";
 var buildBundle = (context, directory) => {
-  const bundle = path69.join(directory, "bundle");
+  const bundle = path70.join(directory, "bundle");
   const built = context.effects.run("bash", [
     script(context, "pr-review-bundle.sh"),
     "--root",
@@ -39908,9 +40179,9 @@ var buildBundle = (context, directory) => {
     );
   }
   const brief = context.effects.readFile(context.briefFile) ?? "";
-  context.effects.writeFile(path69.join(bundle, "spec.md"), brief);
+  context.effects.writeFile(path70.join(bundle, "spec.md"), brief);
   context.effects.writeFile(
-    path69.join(bundle, DESIGN_CHOICES_COPY),
+    path70.join(bundle, DESIGN_CHOICES_COPY),
     context.designChoicesFile === void 0 ? "" : context.effects.readFile(context.designChoicesFile) ?? ""
   );
   const recheck = narrowToDelta(context, bundle);
@@ -39929,15 +40200,15 @@ var guard = (context, args) => {
 var driverFiles = (context, steps) => [
   ...steps.flatMap(
     (step) => ["prompt.txt", "out.json", "stderr.txt"].map(
-      (suffix) => path69.join(context.auditFolder, "calls", `${step}.${suffix}`)
+      (suffix) => path70.join(context.auditFolder, "calls", `${step}.${suffix}`)
     )
   ),
-  path69.join(context.auditFolder, "events.jsonl")
+  path70.join(context.auditFolder, "events.jsonl")
 ];
 var attemptReview = async (context, paths, attempt) => {
-  const before = path69.join(paths.directory, `guard-before-${attempt}.json`);
-  const after = path69.join(paths.directory, `guard-after-${attempt}.json`);
-  const output2 = path69.join(paths.directory, "pr-review.json");
+  const before = path70.join(paths.directory, `guard-before-${attempt}.json`);
+  const after = path70.join(paths.directory, `guard-after-${attempt}.json`);
+  const output2 = path70.join(paths.directory, "pr-review.json");
   const step = `pr-review-${attempt}`;
   const snapshot = guard(context, [
     "snapshot",
@@ -39971,7 +40242,7 @@ var attemptReview = async (context, paths, attempt) => {
         OUTPUT: output2,
         SCRATCH: paths.scratch
       }),
-      ...minorLimits(context, path69.join(paths.bundle, DESIGN_CHOICES_COPY)),
+      ...minorLimits(context, path70.join(paths.bundle, DESIGN_CHOICES_COPY)),
       ...paths.recheck === void 0 ? [] : [paths.recheck]
     ].join("\n"),
     shape: "agentWrite",
@@ -40030,200 +40301,12 @@ var recordPrReview = (context, { raw, reviewedHead }) => {
 };
 var runPrReview = async (context) => recordPrReview(context, await readPrReview(context));
 
-// src/audit/prose-check.ts
-import path70 from "node:path";
-var proseOutputSchema = external_exports.object({
-  findings: external_exports.array(
-    external_exports.object({
-      criterion: external_exports.string(),
-      file: external_exports.string(),
-      fix: external_exports.string(),
-      line: external_exports.number().int(),
-      text: external_exports.string()
-    })
-  )
-});
-var PROSE_CHECK_OUTPUT_SCHEMA = external_exports.toJSONSchema(proseOutputSchema);
-var MAXIMUM_PROSE_ROUNDS = 3;
-var proseBudget = () => ({
-  checksLeft: MAXIMUM_PROSE_ROUNDS
-});
-var proseDirection = (fix) => `A prose finding: the sentence is the defect. Make this replacement, editing only that text or the neighbouring prose it contradicts; change no code: ${fix}`;
-var proseCheckSteps = { runFix, runGate };
-var unchecked = (context, why) => {
-  context.state.leftovers.push({
-    class: "audit-prose-unchecked",
-    line: 0,
-    path: "-",
-    summary: `the prose check ${why}`
-  });
-  logEvent(context, { kind: "prose-check-failed", why });
-};
-var REASON_LIMIT = 300;
-var park2 = (reason) => unfinishedPark(reason.slice(0, REASON_LIMIT));
-var recordPartialNeighbours = (context, kind, summary) => {
-  const { leftovers } = context.state;
-  logEvent(context, { kind });
-  if (leftovers.some((leftover) => leftover.class === `audit-${kind}`)) return;
-  leftovers.push({ class: `audit-${kind}`, line: 0, path: "-", summary });
-};
-var writeNeighbours = async (context, range, step) => {
-  const listed = await listNeighbours(context, range, { step });
-  if (listed.kind === "failed" || listed.kind === "unreadable") {
-    const how = listed.kind === "failed" ? `failed (exit ${listed.exitCode})` : "did not answer with a list";
-    throw park2(
-      `the prose neighbours lister ${how} on ${range}, so the prose check cannot read the prose its change could contradict`
-    );
-  }
-  if (listed.kind === "missing") {
-    recordPartialNeighbours(
-      context,
-      "prose-neighbours-missing",
-      "the prose check read no neighbouring prose: the merge base has no lister"
-    );
-  } else if (listed.isTruncated) {
-    recordPartialNeighbours(
-      context,
-      "prose-neighbours-truncated",
-      `the prose check read a truncated neighbours list for ${range}`
-    );
-  }
-  return listed.file;
-};
-var check2 = async (context, range, step) => {
-  const prompt = path70.join(
-    context.machineryRoot,
-    ".gaia/audit/prompts/prose-check.md"
-  );
-  if (context.effects.readFile(prompt) === void 0) {
-    const why = `has no prompt at the merge base; ${range} is unchecked`;
-    unchecked(context, why);
-    throw park2(`the prose check ${why}`);
-  }
-  const neighboursFile = await writeNeighbours(context, range, step);
-  const result = await callStep(context, {
-    jsonSchema: PROSE_CHECK_OUTPUT_SCHEMA,
-    kind: "prose-check",
-    label: "Prose check",
-    model: "opus",
-    prompt: readPrompt(context, "prose-check", {
-      NEIGHBOURS_FILE: neighboursFile,
-      RANGE: range
-    }),
-    shape: "readOnly",
-    step
-  });
-  const parsed = proseOutputSchema.safeParse(result.structured);
-  if (!parsed.success) {
-    const why = `did not answer on ${range}`;
-    unchecked(context, why);
-    throw park2(`the prose check ${why}`);
-  }
-  const reported = parsed.data.findings.map(
-    ({ criterion, file: file2, fix, line, text }) => ({
-      entry: {
-        category: "prose",
-        failure_scenario: "",
-        file: file2,
-        line,
-        severity: "Minor",
-        summary: `${DRIVER_PROSE_PREFIX} (${criterion}): "${text}" Fix: ${fix}`
-      },
-      fix
-    })
-  );
-  const fixBySummary = new Map(
-    reported.map(({ entry, fix }) => [entry.summary, fix])
-  );
-  const found = addFindings(
-    context,
-    PROSE_SOURCE,
-    reported.map(({ entry }) => entry)
-  );
-  for (const finding of found) {
-    finding.direction = proseDirection(
-      fixBySummary.get(finding.summary) ?? finding.summary
-    );
-  }
-  logEvent(context, { findings: found.length, kind: "prose-check", range, step });
-  return { found, neighboursFile };
-};
-var recordLeft = (context, found, why) => {
-  const left = found.filter(({ outcome }) => outcome === "open");
-  for (const finding of left) {
-    finding.outcome = "recorded";
-    finding.notes.push(`${DRIVER_PROSE_PREFIX}: recorded, ${why}`);
-  }
-  if (left.length > 0) {
-    logEvent(context, { count: left.length, kind: "prose-recorded", why });
-  }
-};
-var proseLoop = async (context, { budget, gate, range: firstRange, stem }, steps = proseCheckSteps) => {
-  let range = firstRange;
-  let span;
-  if (budget.checksLeft === 0) {
-    throw park2(`the prose check has no rounds left to read ${range}`);
-  }
-  let round = 0;
-  while (budget.checksLeft > 0) {
-    round += 1;
-    const step = round === 1 ? stem : `${stem}-recheck-${round - 1}`;
-    budget.checksLeft -= 1;
-    const { found, neighboursFile } = await check2(context, range, step);
-    if (found.length === 0) return span;
-    if (budget.checksLeft === 0 && round > 1) {
-      recordLeft(context, found, "still found on the last prose check");
-      return span;
-    }
-    const fix = await steps.runFix(
-      { ...context, neighboursFile },
-      "prose",
-      found
-    );
-    if (!fix.isCommitted) {
-      recordLeft(context, found, "its fix committed nothing");
-      return span;
-    }
-    await gate(fix, `final-${step}`);
-    recordLeft(context, found, "its fix left it");
-    span = span === void 0 ? fix : {
-      ...fix,
-      before: span.before,
-      heldOut: [...span.heldOut, ...fix.heldOut]
-    };
-    range = `${fix.before}..${fix.after}`;
-  }
-  return span;
-};
-var runProseCheck = async (context, since, steps = proseCheckSteps) => {
-  const head = gitText(context, "rev-parse", "HEAD");
-  if (head === since) return void 0;
-  return proseLoop(
-    context,
-    {
-      budget: context.proseBudget ?? proseBudget(),
-      gate: async (_fix, step) => {
-        const gate = await steps.runGate(context, "final", step);
-        if (!gate.isPassing) {
-          throw new AuditStop(
-            "parked",
-            `final gate: ${gate.failedStep ?? "unknown"}`.slice(0, REASON_LIMIT)
-          );
-        }
-      },
-      range: `${since}..${head}`,
-      stem: `prose-check-${since.slice(0, 9)}`
-    },
-    steps
-  );
-};
-
 // src/audit/run-review.ts
 var reviewCallSteps = (step) => [
   step,
   `${step}-retry`
 ];
-var readReview = async (context, { beside, label, scope, step }, range) => {
+var readReview = async (context, { label, scope, step }, range) => {
   const prompt = reviewPrompt(context, { range, scope, step });
   const [firstStep, retryStep] = reviewCallSteps(step);
   const attempts = [
@@ -40232,7 +40315,6 @@ var readReview = async (context, { beside, label, scope, step }, range) => {
   ];
   for (const attempt of attempts) {
     const result = await callStep(context, {
-      ...beside === void 0 ? {} : { beside },
       kind: "review",
       label: attempt.label,
       model: "opus",
@@ -40267,17 +40349,23 @@ var runReview = async (context, call, range) => recordReview(context, await read
 
 // src/audit/review-pair.ts
 var runReviewPair = async (context, call, range) => {
+  const treeBefore = snapshotTree(context.effects, context.root);
   const prReviewing = readPrReview(context, reviewCallSteps(call.step));
-  const [review, prReview] = await Promise.allSettled([
-    readReview(context, { ...call, beside: prReviewing }, range),
+  const settled = await Promise.allSettled([
+    readReview(
+      { ...context, beside: { settled: prReviewing, treeBefore } },
+      call,
+      range
+    ),
     prReviewing
   ]);
+  const [review, prReview] = settled;
   const reviewFindings = review.status === "fulfilled" ? recordReview(context, review.value) : [];
   const prReviewFindings = prReview.status === "fulfilled" ? recordPrReview(context, prReview.value) : [];
   if (review.status === "fulfilled") {
     context.state.reviewedHead = context.preAuditHead;
   }
-  throwFailure(context, [review, prReview]);
+  fulfilledOrThrow(context, settled);
   return { prReview: prReviewFindings, review: reviewFindings };
 };
 
@@ -40469,6 +40557,7 @@ var flowSteps = {
   challengeFindings,
   checkDirection,
   judgeFinding,
+  readProse,
   recordPreexisting,
   repairFinalGate,
   routeAudit,
@@ -40706,7 +40795,7 @@ var ciPath = async (flow) => {
   await proseCheck(flow, "ci-prose", fix.before);
   const second = await steps.waitForCi(context);
   if (second.kind === "new-failures") {
-    throw park(`CI red: ${second.findings[0]?.summary ?? "a required check"}`);
+    throw park2(`CI red: ${second.findings[0]?.summary ?? "a required check"}`);
   }
 };
 var finishFlow = async (flow) => {
@@ -41241,14 +41330,14 @@ import path75 from "node:path";
 var SECRET_HOOK_TIMEOUT_SECONDS = 30;
 var REDACTED = "[redacted: held a secret]";
 var UNCHECKED_REDACTED = "[redacted: not checked for a secret]";
-var markerOf = (check3) => check3 === "secret" ? REDACTED : UNCHECKED_REDACTED;
-var redactOne = async (requirement, check3, onQuoteRedacted) => {
+var markerOf = (check2) => check2 === "secret" ? REDACTED : UNCHECKED_REDACTED;
+var redactOne = async (requirement, check2, onQuoteRedacted) => {
   const { id, quote, text } = requirement;
-  const joined = await check3(quote === void 0 ? text : `${text}
+  const joined = await check2(quote === void 0 ? text : `${text}
 ${quote}`);
   if (joined === "safe") return requirement;
-  const textCheck = await check3(text);
-  const quoteCheck = quote === void 0 ? "safe" : await check3(quote);
+  const textCheck = await check2(text);
+  const quoteCheck = quote === void 0 ? "safe" : await check2(quote);
   const isNeitherFlagged = textCheck === "safe" && quoteCheck === "safe";
   const textReason = isNeitherFlagged ? joined : textCheck;
   const quoteReason = isNeitherFlagged ? joined : quoteCheck;
@@ -41271,7 +41360,7 @@ var redactSecrets = async (effects, {
 }, requirements) => {
   const hook = path75.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
   const state = { hasTimedOut: false };
-  const check3 = async (content) => {
+  const check2 = async (content) => {
     if (state.hasTimedOut) return "unchecked";
     const payload = JSON.stringify({
       tool_input: { content, file_path: "brief.md" },
@@ -41288,7 +41377,7 @@ var redactSecrets = async (effects, {
   };
   const redacted = [];
   for (const requirement of requirements) {
-    redacted.push(await redactOne(requirement, check3, onQuoteRedacted));
+    redacted.push(await redactOne(requirement, check2, onQuoteRedacted));
   }
   return redacted;
 };
@@ -41344,8 +41433,8 @@ var provesRead = (proof, reply) => {
     return false;
   }
   if (proof.readChecks === void 0) return true;
-  const echoed = new Set((reply.readChecks ?? []).map((check3) => check3.trim()));
-  return proof.readChecks.every((check3) => echoed.has(check3));
+  const echoed = new Set((reply.readChecks ?? []).map((check2) => check2.trim()));
+  return proof.readChecks.every((check2) => echoed.has(check2));
 };
 var distill = async (call, prompt, proof) => {
   const attempt = async (step, label) => {
@@ -46077,7 +46166,7 @@ var loadDeclineSources = ({
       }
     }
   }
-  const check3 = (findingClass2, currentPrCount, currentAuditedPrCount) => {
+  const check2 = (findingClass2, currentPrCount, currentAuditedPrCount) => {
     const verdictFor = (decline) => decline === void 0 ? "no_decline" : judge({
       currentAuditedPrCount,
       currentPrCount,
@@ -46098,7 +46187,7 @@ var loadDeclineSources = ({
       status: "resurface"
     };
   };
-  return { check: check3, reports };
+  return { check: check2, reports };
 };
 
 // src/util/merged-pr-window.ts

@@ -4,10 +4,11 @@
  * would change the audit's state, and a security one a file the PR review's
  * guard watches, while the PR review still runs.
  */
+import {snapshotTree} from './model.js';
 import {readPrReview, recordPrReview} from './pr-review.js';
 import {readReview, recordReview, reviewCallSteps} from './run-review.js';
 import type {ReviewCall} from './run-review.js';
-import {throwFailure} from './side-by-side.js';
+import {fulfilledOrThrow} from './side-by-side.js';
 import type {Finding, FlowContext} from './state.js';
 
 /** Both reviews' findings, in the order they are recorded. */
@@ -22,11 +23,17 @@ export const runReviewPair = async (
   call: ReviewCall,
   range: string
 ): Promise<ReviewPair> => {
+  const treeBefore = snapshotTree(context.effects, context.root);
   const prReviewing = readPrReview(context, reviewCallSteps(call.step));
-  const [review, prReview] = await Promise.allSettled([
-    readReview(context, {...call, beside: prReviewing}, range),
+  const settled = await Promise.allSettled([
+    readReview(
+      {...context, beside: {settled: prReviewing, treeBefore}},
+      call,
+      range
+    ),
     prReviewing,
   ]);
+  const [review, prReview] = settled;
   // In this order, so the PR review's findings are matched against the first review's.
   const reviewFindings =
     review.status === 'fulfilled' ? recordReview(context, review.value) : [];
@@ -39,7 +46,7 @@ export const runReviewPair = async (
     context.state.reviewedHead = context.preAuditHead;
   }
 
-  throwFailure(context, [review, prReview]);
+  fulfilledOrThrow(context, settled);
 
   return {prReview: prReviewFindings, review: reviewFindings};
 };

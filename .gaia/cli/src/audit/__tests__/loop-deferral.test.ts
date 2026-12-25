@@ -14,8 +14,7 @@ import type {AuditRecord} from '../record.js';
 import type {Finding, FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext, proveNothing} from './fix-world.js';
-import {pairOf} from './pair-steps.js';
-import {passingSuite} from './suite-steps.js';
+import {sideBySideSteps} from './side-by-side-steps.js';
 
 type Harness = {context: FlowContext; log: string[]; steps: LoopSteps};
 
@@ -53,6 +52,7 @@ const harness = (script: Script): Harness => {
   };
 
   const steps: LoopSteps = {
+    ...sideBySideSteps(() => steps),
     authoredLines: () => isEveryFindingAuthored,
     challengeFindings: async () => {},
     checkDirection: async () => {},
@@ -126,8 +126,6 @@ const harness = (script: Script): Harness => {
 
       return raised;
     },
-    runReviewPair: async (...args) => pairOf(steps)(...args),
-    runSuite: passingSuite,
     runWorthiness: async () => {},
     waitForCi: async () => ({kind: 'green'}),
   };
@@ -228,7 +226,7 @@ describe('a fix review with another fix left', () => {
     expect(byId(run.context, 'review#2')?.outcome).toBe('fixed');
   });
 
-  test('retries an authored Minor an earlier fix left open when that review raises nothing', async () => {
+  test('leaves an authored Minor an earlier fix left open to the last round when that review raises nothing', async () => {
     const run = harness({
       fixLeaves: {'review#2': 'open'},
       reviews: {review: [MAJOR, MINOR]},
@@ -236,7 +234,7 @@ describe('a fix review with another fix left', () => {
 
     await runLoopFlow(run.context, run.steps);
 
-    expect(run.log).toContain('fix fix-review-1 review#2');
+    expect(run.log).toContain('fix last-round review#2');
     expect(byId(run.context, 'review#2')?.outcome).toBe('fixed');
   });
 });

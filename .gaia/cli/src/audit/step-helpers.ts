@@ -125,12 +125,19 @@ export const parseArray = (candidate: string): undefined | unknown[] => {
   }
 };
 
-/** One model call; a rate-limited child stops the audit as interrupted. */
+/**
+ * One model call, told what runs beside it (`FlowContext.beside`); a
+ * rate-limited child stops the audit as interrupted.
+ */
 export const callStep = async (
   context: FlowContext,
-  spec: Omit<CallSpec, 'deadlineSeconds'>
+  spec: Omit<CallSpec, 'beside' | 'deadlineSeconds'>
 ): Promise<CallResult> => {
-  const result = await context.call(spec);
+  const {beside} = context;
+  const result = await context.call({
+    ...spec,
+    ...(beside === undefined ? {} : {beside}),
+  });
 
   if (result.isRateLimited) {
     throw new AuditStop('interrupted', `${spec.step} hit a rate limit`);

@@ -18,7 +18,11 @@ export type OwedContext = Pick<
   'effects' | 'mainRoot' | 'pr' | 'root'
 >;
 
-const owedFile = ({mainRoot, pr}: OwedContext): string =>
+/** Where the record is. */
+export const owedFile = ({
+  mainRoot,
+  pr,
+}: Pick<OwedContext, 'mainRoot' | 'pr'>): string =>
   path.join(recordDirectory(mainRoot), `suite-owed-${pr}`);
 
 const write = (context: OwedContext, text: string): void => {

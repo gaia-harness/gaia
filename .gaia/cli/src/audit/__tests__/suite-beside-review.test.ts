@@ -3,13 +3,9 @@ import {describe, expect, test} from 'vitest';
 import type {AuditStop} from '../model.js';
 import {deferred} from './deferred.js';
 import type {FakeEffects} from './fake-effects.js';
-import {MAJOR} from './run-harness.js';
-import {
-  OWED_FILE,
-  stopOf,
-  suiteFinding,
-  suiteHarness,
-} from './suite-harness.js';
+import {ok} from './fake-effects.js';
+import {MAJOR, stopOf} from './run-harness.js';
+import {OWED_FILE, suiteFinding, suiteHarness} from './suite-harness.js';
 import type {SuiteAnswer} from './suite-harness.js';
 
 const fixesOf = (log: readonly string[]): string[] =>
@@ -36,7 +32,7 @@ describe('the suite beside a fix review', () => {
 
     // Each answers only once the other has started, so one after the other hangs.
     run.steps.runSuite = async (...args) => {
-      suiteStart.settle();
+      suiteStart.resolve(undefined);
       await reviewStart.promise;
 
       return runSuite(...args);
@@ -44,7 +40,7 @@ describe('the suite beside a fix review', () => {
 
     run.steps.runReview = async (...args) => {
       if (args[1].step === 'fix-review-1') {
-        reviewStart.settle();
+        reviewStart.resolve(undefined);
         await suiteStart.promise;
       }
 
@@ -85,8 +81,8 @@ describe('the suite beside a fix review', () => {
     );
   });
 
-  // The fixes are the round's, two after its fix reviews, the last round's and
-  // the one repair after it.
+  // The fixes are the round's, the one after its first fix review, the last
+  // round's and the one repair after it.
   test.each<{
     ending: string | undefined;
     fixes: number;
@@ -117,6 +113,39 @@ describe('the suite beside a fix review', () => {
       expect((stop as AuditStop | undefined)?.stopping ?? []).toEqual([]);
     }
   );
+
+  test('the review checks the tree against how it stood before the suite started', async () => {
+    const run = suiteHarness({reviews: {review: [MAJOR]}}, []);
+    const effects = run.context.effects as FakeEffects;
+    const {run: runCommand} = effects;
+    const {runReview, runSuite} = run.steps;
+    let status = '';
+    let treeBefore: string | undefined;
+
+    effects.run = (command, args, options) =>
+      args.includes('--porcelain') ?
+        ok(status)
+      : runCommand(command, args, options);
+
+    run.steps.runSuite = async (...args) => {
+      status = '?? tmp';
+
+      return runSuite(...args);
+    };
+
+    run.steps.runReview = async (...args) => {
+      if (args[1].step === 'fix-review-1') {
+        treeBefore = args[0].beside?.treeBefore;
+      }
+
+      return runReview(...args);
+    };
+
+    await stopOf(run);
+
+    expect(treeBefore).toContain('c1');
+    expect(treeBefore).not.toContain('tmp');
+  });
 
   test('a suite that timed out runs again only after the review beside it', async () => {
     const run = suiteHarness({reviews: {review: [MAJOR]}}, ['timeout', 'pass']);

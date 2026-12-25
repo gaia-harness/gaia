@@ -23,6 +23,8 @@ const isUnfixedPark = (context: FlowContext, finding: Finding): boolean => {
   if (
     !isFlagged(finding) ||
     !isCriticalOrMajor(finding) ||
+    // The check proves one behavior, and a joined entry holds two.
+    finding.isJoined === true ||
     finding.challenger === 'requirement-conflict' ||
     finding.discardedTestTargets !== undefined ||
     finding.source.startsWith('security-test-')

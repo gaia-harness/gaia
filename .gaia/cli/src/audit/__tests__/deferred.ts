@@ -1,17 +1,4 @@
 /** A promise a test settles by hand, so it can order two calls that run at once. */
-
-type Deferred = {promise: Promise<undefined>; settle: () => void};
-
-export const deferred = (): Deferred => {
-  const resolvers: ((value: undefined) => void)[] = [];
-  const promise = new Promise<undefined>((resolve) => {
-    resolvers.push(resolve);
-  });
-
-  return {
-    promise,
-    settle: () => {
-      resolvers[0]?.(undefined);
-    },
-  };
-};
+export const deferred = (): PromiseWithResolvers<undefined> =>
+  // eslint-disable-next-line canonical/no-use-extend-native -- a false positive: the rule's list of native methods predates `Promise.withResolvers`
+  Promise.withResolvers<undefined>();

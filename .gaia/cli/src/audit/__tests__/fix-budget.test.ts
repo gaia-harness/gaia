@@ -1137,6 +1137,25 @@ describe('the sibling record', () => {
     }
   );
 
+  test('a sibling reported for a joined finding is marked joined too', async () => {
+    const {context, run} = await fixWith(['src/a.ts'], {
+      entries: [
+        {
+          changed_paths: ['src/a.ts'],
+          disposition: 'fixed',
+          siblings: ['src/c.ts'],
+        },
+      ],
+      target: finding({isJoined: true}),
+    });
+
+    await run;
+
+    expect(context.state.findings).toEqual([
+      expect.objectContaining({file: 'src/c.ts', isJoined: true}),
+    ]);
+  });
+
   test('a fix that edits a sibling it lists commits nothing', async () => {
     const world = newWorld({
       headFiles: HEAD_FILES,
