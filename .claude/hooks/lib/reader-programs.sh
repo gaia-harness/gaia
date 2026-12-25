@@ -5,8 +5,9 @@
 # `env` commands only print the environment.
 #
 # Sourced by .claude/hooks/block-sensitive-read.sh after lib/reader-operands.sh,
-# which calls it for every reader outside the grep family and for every `<`, and
-# whose quote, redirect and emit functions it uses. Does no work at source time.
+# which calls it for every reader outside the grep family and for every `<`. It
+# uses that file's redirect and emit functions and the quote functions of
+# lib/reader-quotes.sh, which that file loads. Does no work at source time.
 #
 # This file sets the operand walk's shared variables, which the linter cannot see
 # from here.

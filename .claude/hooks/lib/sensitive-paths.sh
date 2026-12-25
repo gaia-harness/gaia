@@ -3,8 +3,8 @@
 # and which are key, certificate or credential files.
 #
 # Sourced by .claude/hooks/block-sensitive-read.sh after lib/reader-operands.sh,
-# whose quote stripping both predicates use. Does no work at source
-# time.
+# which loads the quote stripping both predicates use (lib/reader-quotes.sh).
+# Does no work at source time.
 
 # Every path either predicate matches, and every `env` or `printenv` dump, holds
 # a word of GAIA_SENSITIVE_WORDS in some letter case. Text holding none,

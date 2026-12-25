@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Reader-operand extraction for the read-side secret guard.
 #
-# Sourced by .claude/hooks/block-sensitive-read.sh. Does no work at source time.
+# Sourced by .claude/hooks/block-sensitive-read.sh. At source time it only loads
+# lib/reader-quotes.sh.
 #
 # The guard asks one question of a Bash command segment, "which tokens in it
 # name or select a file that a reader will open?", and applies the path
