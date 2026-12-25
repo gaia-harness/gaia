@@ -1,6 +1,5 @@
 /** A real repository and the real tool over it, with every model call answered here. */
 import {
-  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -215,15 +214,36 @@ const isTreeRead = (command: string, args: readonly string[]): boolean =>
  * Answers the git reads that tell whether a judged tree changed (branch, HEAD,
  * HEAD's tree, status) from the first of each. A run makes them before and after
  * every model call, eight processes a call, which slows a loaded machine past a
- * test's time limit. `verify` makes each once more, so a command that changes
- * the tree it judges still fails its test.
+ * test's time limit. Each is made once more just before `git worktree remove`
+ * takes its tree, or else by `verify`, so a command that changes the tree it
+ * judges still fails its test.
  */
 const heldTreeReads = () => {
   const held = new Map<string, ReturnType<Effects['run']>>();
+  const changed: string[] = [];
+
+  // With no folder, every held read is made again.
+  const readAgain = (folder?: string): void => {
+    for (const [key, {stdout}] of held) {
+      const args = JSON.parse(key) as string[];
+
+      if (folder === undefined || args[1] === folder) {
+        if (realEffects.run('git', args).stdout !== stdout) {
+          changed.push(`git ${args.join(' ')}`);
+        }
+
+        held.delete(key);
+      }
+    }
+  };
 
   return {
     run: (...[command, args, options]: Parameters<Effects['run']>) => {
       if (!isTreeRead(command, args)) {
+        if (args[2] === 'worktree' && args[3] === 'remove') {
+          readAgain(args.at(-1));
+        }
+
         return realEffects.run(command, args, options);
       }
 
@@ -235,18 +255,13 @@ const heldTreeReads = () => {
       return result;
     },
     verify: (): void => {
-      for (const [key, {stdout}] of held) {
-        const args = JSON.parse(key) as string[];
-        const isStanding = existsSync(args[1] ?? '');
+      readAgain();
 
-        if (isStanding && realEffects.run('git', args).stdout !== stdout) {
-          throw new Error(
-            `the command changed its tree: git ${args.join(' ')}`
-          );
-        }
+      if (changed.length > 0) {
+        throw new Error(
+          `the command changed its tree: ${changed.splice(0).join(', ')}`
+        );
       }
-
-      held.clear();
     },
   };
 };
