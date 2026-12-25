@@ -33,7 +33,9 @@ export const callInSession = async (
   const treeBefore =
     spec.shape === 'agentWrite' ?
       undefined
-    : (spec.treeBefore ?? snapshotTree(effects, root));
+    : (spec.treeBefore ??
+      spec.beside?.treeBefore ??
+      snapshotTree(effects, root));
 
   return callWithRetry(
     {

@@ -54,7 +54,7 @@ const narrowToDelta = (
   }
 
   const since = plan.prReviewedHead;
-  // Read now, not at planning: the run's own fixes have committed since.
+  // Read now, not at planning: a fix of this run may have committed since.
   const paths = branchChangesSince(context, since);
 
   // With no path, the diff below would cover the whole range, base and all.

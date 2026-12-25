@@ -7,8 +7,9 @@
 import {readPrReview, recordPrReview} from './pr-review.js';
 import {readReview, recordReview, reviewCallSteps} from './run-review.js';
 import type {ReviewCall} from './run-review.js';
-import {throwFailure} from './side-by-side.js';
+import {fulfilledOrThrow} from './side-by-side.js';
 import type {Finding, FlowContext} from './state.js';
+import {snapshotTree} from './tree-check.js';
 
 /** Both reviews' findings, in the order they are recorded. */
 export type ReviewPair = {prReview: Finding[]; review: Finding[]};
@@ -22,9 +23,14 @@ export const runReviewPair = async (
   call: ReviewCall,
   range: string
 ): Promise<ReviewPair> => {
+  const treeBefore = snapshotTree(context.effects, context.root);
   const prReviewing = readPrReview(context, reviewCallSteps(call.step));
   const [review, prReview] = await Promise.allSettled([
-    readReview(context, {...call, beside: prReviewing}, range),
+    readReview(
+      {...context, beside: {settled: prReviewing, treeBefore}},
+      call,
+      range
+    ),
     prReviewing,
   ]);
   // In this order, so the PR review's findings are matched against the first review's.
@@ -39,7 +45,7 @@ export const runReviewPair = async (
     context.state.reviewedHead = context.preAuditHead;
   }
 
-  throwFailure(context, [
+  fulfilledOrThrow(context, [
     review,
     prReview.status === 'fulfilled' && prReview.value.stop !== undefined ?
       {reason: prReview.value.stop, status: 'rejected'}

@@ -10,6 +10,7 @@ import {
   shapeArguments,
   unfinishedPark,
 } from '../model.js';
+import {snapshotTree} from '../tree-check.js';
 import {deferred} from './deferred.js';
 import type {FakeEffects} from './fake-effects.js';
 import {fakeEffects, modelContext, ok} from './fake-effects.js';
@@ -163,25 +164,40 @@ test('usageBuckets maps the CLI usage to ledger buckets, deriving 5m writes when
   expect(usageBuckets(null)).toEqual({});
 });
 
-// `isLasting`: the change outlives the call beside.
-const callBesideAChange = async (isLasting: boolean): Promise<unknown> => {
+// `isLasting`: the change outlives the call beside; `isEarly`: it is there
+// before the reading call starts, and gone before that call ends.
+const callBesideAChange = async ({
+  isEarly = false,
+  isLasting = false,
+}: {
+  isEarly?: boolean;
+  isLasting?: boolean;
+}): Promise<unknown> => {
   let isChanged = false;
   const beside = deferred();
   const effects = fakeEffects({
     onRun: ({args}) =>
       isChanged && args.includes('--porcelain') ? ok('?? tmp') : undefined,
     onSpawn: (spec_, fake) => {
-      isChanged = true;
+      isChanged = !isEarly;
       setTimeout(() => {
         isChanged = isLasting;
-        beside.settle();
+        beside.resolve(undefined);
       }, 5);
 
       return childWriting({result: 'done'})(spec_, fake);
     },
   });
 
-  return callModel(contextFor(effects), spec({beside: beside.promise}));
+  const context = contextFor(effects);
+  const treeBefore = snapshotTree(effects, context.root);
+
+  isChanged = isEarly;
+
+  return callModel(
+    context,
+    spec({beside: {settled: beside.promise, treeBefore}})
+  );
 };
 
 describe('callModel', () => {
@@ -350,13 +366,19 @@ describe('callModel', () => {
   });
 
   test('a change to the tree that is gone once the call beside it settles passes', async () => {
-    await expect(callBesideAChange(false)).resolves.toMatchObject({
+    await expect(callBesideAChange({})).resolves.toMatchObject({
       result: 'done',
     });
   });
 
+  test('a change already there when the call starts, and gone once the call beside it settles, passes', async () => {
+    await expect(callBesideAChange({isEarly: true})).resolves.toMatchObject({
+      isOk: true,
+    });
+  });
+
   test('a change to the tree still there once the call beside it settles parks', async () => {
-    await expect(callBesideAChange(true)).rejects.toEqual(
+    await expect(callBesideAChange({isLasting: true})).rejects.toEqual(
       unfinishedPark('a read-only step changed the tree')
     );
   });

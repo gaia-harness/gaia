@@ -16,6 +16,18 @@ import type {ChildRegistry} from './supervise.js';
 import {DEADLINE_EXIT_CODE, superviseChild} from './supervise.js';
 import {setAsideStrayFiles, snapshotTree} from './tree-check.js';
 
+/**
+ * What runs beside a reading call. It may write to the tree for a moment, so
+ * the tree after the call is compared with how it stood before this started,
+ * and a changed one is compared once more after this settles. It must never
+ * wait on the call.
+ */
+export type Beside = {
+  settled: Promise<unknown>;
+  /** `snapshotTree` from before it started. */
+  treeBefore: string;
+};
+
 export type CallResult = {
   isOk: boolean;
   isRateLimited: boolean;
@@ -32,12 +44,7 @@ export type CallResult = {
 
 export type CallSpec = {
   agent?: string;
-  /**
-   * Settles when what runs beside this call does. Something that may write to
-   * the tree for a moment can run beside a reading call, so a changed tree is
-   * compared once more after it settles. It must never wait on this call.
-   */
-  beside?: Promise<unknown>;
+  beside?: Beside;
   /** Deadline in seconds; `deadlineSecondsFor` gives the per-kind default. */
   deadlineSeconds: number;
   /** Set on a caller's own second try, which is never tried again. */
@@ -282,7 +289,11 @@ export const callModel = async (
   const base = path.join(auditFolder, 'calls', spec.step);
   const isReading = spec.shape !== 'agentWrite';
   const before =
-    isReading ? (spec.treeBefore ?? snapshotTree(effects, root)) : '';
+    isReading ?
+      (spec.treeBefore ??
+      spec.beside?.treeBefore ??
+      snapshotTree(effects, root))
+    : '';
   const started = effects.now().getTime();
 
   effects.mkdir(path.dirname(base));
@@ -361,7 +372,7 @@ export const callModel = async (
   let isRetryUseful = true;
 
   if (isChanged && spec.beside !== undefined) {
-    const [beside] = await Promise.allSettled([spec.beside]);
+    const [beside] = await Promise.allSettled([spec.beside.settled]);
 
     isRetryUseful = beside.status === 'fulfilled';
     isChanged = isTreeChanged();

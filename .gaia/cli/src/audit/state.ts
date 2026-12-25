@@ -9,12 +9,13 @@ import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
 import type {Deferral} from './minor-rubric.js';
-import type {CallResult, CallSpec} from './model.js';
+import type {Beside, CallResult, CallSpec} from './model.js';
 import type {PreexistingProof} from './preexisting-check.js';
 import type {ProseBudget} from './prose-check.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {SuiteState} from './suite.js';
 import type {TierPlan} from './tier.js';
+import type {WordingState} from './wording-beside.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
 export const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
@@ -113,6 +114,8 @@ export type Finding = {
    * as findings are added, when the leftovers settle, and again before publishing.
    */
   isFlaggedSecurity?: boolean;
+  /** It holds two findings (`joinSameLine`), so proof of one says nothing of the other. */
+  isJoined?: boolean;
   /** Set when the judge directed a different repair of it. */
   isJudgeDirected?: boolean;
   /** Set when the judge redirected a requirement conflict's repair by the brief's quoted precedence. */
@@ -374,6 +377,8 @@ export type FlowContext = {
   auditFolder: string;
   /** The merge base every review range starts from. */
   base: string;
+  /** Set in the copy a reading call gets, for what runs beside it. */
+  beside?: Beside;
   /** Absolute path of `brief.md`, which every judging call reads. */
   briefFile: string;
   call: StepCall;
@@ -421,6 +426,8 @@ export type FlowContext = {
   suite?: SuiteState;
   /** The run's own temp root, removed when the run ends unless `--keep-temp` or a hook script still runs in it; every temp directory it makes lives inside. */
   temporaryRoot: string;
+  /** Set for the fix rounds whose fix reviews have a wording check beside them. */
+  wording?: WordingState;
 };
 
 /**

@@ -49,13 +49,13 @@ describe('runReviewPair', () => {
     // Each answers only once the other has started, so one after the other hangs.
     const context = pairContext({
       prReview: async (effects) => {
-        prReviewStart.settle();
+        prReviewStart.resolve(undefined);
         await reviewStart.promise;
 
         return prReviewed('from the PR review')(effects);
       },
       review: async () => {
-        reviewStart.settle();
+        reviewStart.resolve(undefined);
         await prReviewStart.promise;
 
         return reviewed('from the review');

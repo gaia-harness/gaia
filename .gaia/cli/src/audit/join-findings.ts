@@ -1,24 +1,34 @@
-/** One entry for two findings that reviews of the same head raised on the same line. */
+/** One entry for two findings that reviews, or a review and the wording check, of the same head raised on the same line. */
+import {dropFindings} from './re-raised-minors.js';
 import {isCarried} from './re-report.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent, severities} from './state.js';
+import {
+  isCriticalOrMajor,
+  logEvent,
+  PROSE_SOURCE,
+  severities,
+} from './state.js';
 
 /** What the scenario of a joined entry opens with, for the fixer, the judge and the comment alike. */
 export const JOINED_NOTICE =
-  'Two reviews each reported this line, and they may mean two separate defects. This entry is fixed, refuted or settled only when that holds for both.';
+  'This line was reported twice, and the two reports may mean two separate defects. This entry is fixed, refuted or settled only when that holds for both.';
 
 /**
  * Whether `finding` may join another: open, on a line, raised on this head by
  * this run, and with no ruling or accept of its own that the other lacks. A
- * requirement conflict keeps its own entry, since its direction answers only it.
+ * requirement conflict keeps its own entry, since its direction answers only it;
+ * the wording check gives every finding a direction, which the entry keeps. A
+ * Critical or Major its reviewer flagged security keeps its own too, since the
+ * check of the merge base proves one finding.
  */
 const isJoinable = (context: FlowContext, finding: Finding): boolean =>
   finding.outcome === 'open' &&
   finding.line !== undefined &&
   finding.raisedAt !== undefined &&
   finding.isSibling !== true &&
-  finding.direction === undefined &&
+  (finding.direction === undefined || finding.source === PROSE_SOURCE) &&
   finding.challenger !== 'requirement-conflict' &&
+  !(finding.isFlaggedSecurity === true && isCriticalOrMajor(finding)) &&
   !isCarried(context, finding);
 
 const isSamePlace = (one: Finding, other: Finding): boolean =>
@@ -30,6 +40,11 @@ const isSamePlace = (one: Finding, other: Finding): boolean =>
 const quoted = (finding: Finding): string =>
   `${finding.summary}: ${finding.failureScenario}`;
 
+// The wording check's direction limits its fix to that sentence, which must not
+// hold for the other defect of the entry.
+const joinedDirection = (direction: string): string =>
+  `${direction}\nThat covers only the prose finding of the two. Repair the other as its own description asks, in code where it needs that.`;
+
 // Joins `other` into `kept`. The entry takes the higher severity with the
 // challenger's verdict on it, and any security mark.
 const joinInto = (kept: Finding, other: Finding): void => {
@@ -40,9 +55,14 @@ const joinInto = (kept: Finding, other: Finding): void => {
     kept.isChallenged = other.isChallenged;
   }
 
+  kept.isJoined = true;
   kept.failureScenario = `${JOINED_NOTICE}\nFirst: ${quoted(kept)}\nSecond: ${quoted(other)}`;
   kept.summary = `${kept.summary}; also on this line: ${other.summary}`;
   kept.notes.push(...other.notes, `joined with ${other.id}`);
+
+  const direction = kept.direction ?? other.direction;
+
+  if (direction !== undefined) kept.direction = joinedDirection(direction);
 
   if (other.isFlaggedSecurity === true) kept.isFlaggedSecurity = true;
 
@@ -55,11 +75,11 @@ const joinInto = (kept: Finding, other: Finding): void => {
 };
 
 /**
- * Joins the findings of `found` that two reviews of one head raised on the same
- * file and line, and drops the second of each pair from the run. Called after
- * the challengers, so each text has its own verdict and a refuted one never
- * takes the other with it. Returns whether a finding is still held, for the
- * caller's own lists.
+ * Joins the findings of `found` that two reviews, or a review and the wording
+ * check, of one head raised on the same file and line, and drops the second of
+ * each pair from the run. Called after the challengers, so each text has its own
+ * verdict and a refuted one never takes the other with it. Returns whether a
+ * finding is still held, for the caller's own lists.
  */
 export const joinSameLine = (
   context: FlowContext,
@@ -84,9 +104,5 @@ export const joinSameLine = (
     }
   }
 
-  const isKept = (finding: Finding): boolean => !dropped.has(finding);
-
-  context.state.findings = context.state.findings.filter(isKept);
-
-  return isKept;
+  return dropFindings(context, dropped);
 };
