@@ -110,6 +110,13 @@ describe('sandboxRunner', () => {
     await expect(answerOf(succeeds('node -e 0'))).resolves.toBe('present');
   });
 
+  // A Homebrew node stops on an OpenSSL configuration the sandbox denies.
+  test('node in the sandbox reads no OpenSSL configuration of the machine', async () => {
+    await expect(
+      answerOf(succeeds('test "$OPENSSL_CONF" = /dev/null && node -e 0'))
+    ).resolves.toBe('present');
+  });
+
   test('a script runs the tree code with node, git and bash, and writes to its own folder', async () => {
     await expect(
       answerOf(

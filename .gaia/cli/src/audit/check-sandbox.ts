@@ -274,6 +274,9 @@ const runCheckInSandbox: RunCheckScript = async (
     'LANG=C.UTF-8',
     // git stops on a system configuration file it may not read.
     'GIT_CONFIG_NOSYSTEM=1',
+    // A Homebrew node loads its OpenSSL configuration from Homebrew's `etc` at
+    // startup, and stops on a file it may not read.
+    'OPENSSL_CONF=/dev/null',
     ...sandbox,
     path.join(bin, 'bash'),
     scriptFile,

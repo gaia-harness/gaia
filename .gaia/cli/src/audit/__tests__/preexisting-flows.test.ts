@@ -153,6 +153,31 @@ describe('the specialist flow', () => {
     }
   );
 
+  test('a security finding proven as its abandoned redirect fix is settled does not park', async () => {
+    const run = leaves(atJudge('redirect'), 'judge-redirect', {
+      outcome: 'recorded',
+      preexisting: {
+        base: 'b'.repeat(40),
+        edits: [],
+        head: 'c'.repeat(40),
+        method: 'calls limit()',
+        results: {
+          base: 'present',
+          edited: 'absent',
+          empty: 'absent',
+          head: 'present',
+        },
+        script: '# harmless',
+      },
+    });
+
+    // A finding already recorded is not proven a second time.
+    run.steps.recordPreexisting = proveNothing;
+    await runFlow(run.context, run.steps);
+
+    expect(run.log.at(-1)).toBe('ci');
+  });
+
   test('a proven security finding does not clear another finding the judge parks on', async () => {
     const run = harness({
       judge: {

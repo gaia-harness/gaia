@@ -13,6 +13,7 @@ import type {RaisedIn} from './minor-rubric.js';
 import {explainedPark} from './model.js';
 import {confirmedForRepair, fixAndHold, park, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
+import {isRecordedPreexisting} from './security-record.js';
 import type {Finding, FlowContext} from './state.js';
 
 // The findings that each stand for a failing security test: held out, or
@@ -62,6 +63,10 @@ const followRedirect = async (
   const fix = await fixAndHold(flow, label, [finding]);
 
   if (!fix.isCommitted) {
+    // An abandoned fix that ran past its scope budget is checked as it is
+    // settled, so the proof may already be on the finding.
+    if (isRecordedPreexisting(finding)) return;
+
     const unproven = await flow.steps.recordPreexisting(flow.context, [
       finding,
     ]);
