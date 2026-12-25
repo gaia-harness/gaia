@@ -7,13 +7,18 @@ import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
 
 export type CheckRow = {
   id: number;
+  /** A check run of a GitHub Actions job, which can carry annotations. */
+  isActionsRun?: boolean;
+  /** A GitHub Actions job that is queued or running, and needs no person to go on. */
+  isRunningAction?: boolean;
   name: string;
   state: CheckState;
   url: string;
 };
 
-// 'stopped' is a run that never finished (cancelled, stale, action_required):
-// it fails the head it sits on but is no evidence the check was red.
+// 'stopped' is a run that gave no verdict (cancelled, stale, action_required, or
+// a failure `stopCancelledLegs` finds only reports cancelled legs): it fails the
+// head it sits on but is no evidence the check was red.
 export type CheckState = 'fail' | 'pass' | 'pending' | 'stopped';
 
 const PASSING_CONCLUSIONS = new Set(['neutral', 'skipped', 'success']);
@@ -50,6 +55,15 @@ const checkRunState = (conclusion: unknown): CheckState => {
 
   return FAILING_CONCLUSIONS.has(conclusion) ? 'fail' : 'pending';
 };
+
+// `waiting` is a job held for a person's approval, such as a protected
+// environment's.
+const isRunningAction = ({
+  app,
+  state,
+  status,
+}: Record<string, unknown>): boolean =>
+  app === 'github-actions' && typeof state !== 'string' && status !== 'waiting';
 
 const commitStatusState = (state: unknown): CheckState => {
   if (state === 'success') return 'pass';
@@ -94,7 +108,7 @@ export const readRows = (
   };
   const runs = read(
     'check-runs',
-    '.check_runs[] | {id, name, state: .conclusion, url: .details_url}'
+    '.check_runs[] | {app: .app.slug, id, name, state: .conclusion, status, url: .details_url}'
   );
   const statuses = read(
     'statuses',
@@ -113,9 +127,95 @@ export const readRows = (
     });
 
   return [
-    ...parseLines(runs).map(toRow(checkRunState)),
+    ...parseLines(runs).map((row) => ({
+      ...toRow(checkRunState)(row),
+      isActionsRun: row.app === 'github-actions',
+      isRunningAction: isRunningAction(row),
+    })),
     ...newestPerName(parseLines(statuses).map(toRow(commitStatusState))),
   ];
+};
+
+// GitHub creates a job that waits on others a moment after the last of them
+// ends, so one read in that gap shows neither that job nor anything running.
+const MISSING_CHECK_REREAD_SECONDS = 10;
+
+/**
+ * `readRows`, read a second time when a required check has no run although
+ * Actions jobs ran there and none runs now.
+ */
+export const readSettledRows = (
+  context: Pick<FlowContext, 'effects' | 'root'>,
+  sha: string,
+  required: readonly string[]
+): CheckRow[] | undefined => {
+  const rows = readRows(context, sha);
+
+  if (
+    rows === undefined ||
+    !rows.some((row) => row.isActionsRun === true) ||
+    rows.some((row) => row.isRunningAction === true) ||
+    required.every((name) => rows.some((row) => row.name === name))
+  ) {
+    return rows;
+  }
+
+  context.effects.run('sleep', [String(MISSING_CHECK_REREAD_SECONDS)], {
+    cwd: context.root,
+    timeoutSeconds: GH_TIMEOUT_SECONDS,
+  });
+
+  return readRows(context, sha);
+};
+
+// The notice title the required jobs of tests.yml and cli-tests.yml write when
+// their Node legs were cancelled and none failed. Such a job has to fail then, so
+// its conclusion alone reads as a red check. audit-ci-tests.yml writes no such
+// notice, so its cancelled shards still read as red.
+const CANCELLED_LEGS_TITLE = 'Cancelled legs';
+
+/**
+ * The rows with each failure that only reports cancelled legs turned into
+ * 'stopped', for the checks named. Undefined when an annotation read fails.
+ */
+export const stopCancelledLegs = (
+  context: Pick<FlowContext, 'effects' | 'root'>,
+  rows: readonly CheckRow[],
+  names: readonly string[]
+): CheckRow[] | undefined => {
+  const read: CheckRow[] = [];
+
+  for (const row of rows) {
+    if (
+      row.isActionsRun !== true ||
+      row.state !== 'fail' ||
+      !names.includes(row.name)
+    ) {
+      read.push(row);
+    } else {
+      const titles = context.effects.run(
+        'gh',
+        [
+          'api',
+          '--paginate',
+          `repos/{owner}/{repo}/check-runs/${row.id}/annotations`,
+          '--jq',
+          '.[].title',
+        ],
+        {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
+      );
+
+      if (titles.exitCode !== 0) return undefined;
+
+      read.push(
+        titles.stdout.split('\n').includes(CANCELLED_LEGS_TITLE) ?
+          {...row, state: 'stopped'}
+        : row
+      );
+    }
+  }
+
+  return read;
 };
 
 /**
@@ -148,3 +248,16 @@ export const stateOf = (
 
   return own.some((row) => row.state === 'pass') ? 'pass' : 'pending';
 };
+
+/**
+ * Whether a check has not finished at a head and still can. GitHub reports no
+ * run for a job that waits on others until those end, so a check with no run
+ * counts while any Actions job there runs, and not after: a path-filtered or
+ * renamed check never starts.
+ */
+export const isUnfinished = (
+  rows: readonly CheckRow[],
+  name: string
+): boolean =>
+  stateOf(rows, name) === 'pending' &&
+  rows.some((row) => row.name === name || row.isRunningAction === true);

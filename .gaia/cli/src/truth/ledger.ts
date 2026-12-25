@@ -140,7 +140,7 @@ export const relocateRows = ({
   tree,
 }: {
   effects: Effects;
-  /** The commit the ledger was last written at, where every row's paths hold. */
+  /** The commit where every row's paths hold. */
   from: string;
   rows: readonly LedgerRow[];
   sha: string;
@@ -184,7 +184,7 @@ export const selectRecheck = ({
   tree,
 }: {
   effects: Effects;
-  /** The commit the ledger was last written at, where every row's paths hold. */
+  /** The commit where every row's paths hold. */
   from: string;
   rows: readonly LedgerRow[];
   sampleSize: number;

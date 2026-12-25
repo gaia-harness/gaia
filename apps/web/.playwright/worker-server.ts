@@ -31,19 +31,38 @@ export const START_LOCK_TIMEOUT_MILLISECONDS =
 const LOCK_POLL_INTERVAL_MILLISECONDS = 50;
 const READY_POLL_INTERVAL_MILLISECONDS = 250;
 
-// The process state letter: Linux's /proc stat field after the command name,
-// which can itself hold spaces and parentheses, so the last ')' ends it; other
-// systems have no /proc, so ask `ps`.
-const readProcessState = (processId: number): string => {
-  if (process.platform === 'linux') {
-    const stat = fs.readFileSync(`/proc/${processId}/stat`, 'utf8');
+/**
+ * The fields of Linux's `/proc/<pid>/stat` after the command name: the state
+ * letter first, then the parent's PID. The name can itself hold spaces and
+ * parentheses, so the last ')' ends it.
+ */
+export const readProcessStatFields = (processId: number): string[] => {
+  const stat = fs.readFileSync(`/proc/${processId}/stat`, 'utf8');
 
-    return stat.slice(stat.lastIndexOf(')') + 1).trim();
-  }
+  return stat
+    .slice(stat.lastIndexOf(')') + 1)
+    .trim()
+    .split(' ');
+};
+
+// The process state letter; systems other than Linux have no /proc, so ask `ps`.
+const readProcessState = (processId: number): string => {
+  if (process.platform === 'linux') return readProcessStatFields(processId)[0];
 
   return spawnSync('/bin/ps', ['-o', 'stat=', '-p', String(processId)], {
     encoding: 'utf8',
   }).stdout.trim();
+};
+
+// A signal probe: false only when no process has the ID.
+const isProcessPresent = (processId: number): boolean => {
+  try {
+    process.kill(processId, 0);
+
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
 };
 
 /**
@@ -51,21 +70,22 @@ const readProcessState = (processId: number): string => {
  * one that exited but is not yet reaped (a zombie) counts as dead.
  */
 export const isProcessAlive = (processId: number): boolean => {
-  try {
-    process.kill(processId, 0);
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
-  }
+  if (!isProcessPresent(processId)) return false;
 
   // A signal probe still finds a zombie, and nothing reaps one whose parent
-  // never waits (a container whose PID 1 is node). A failed read keeps the
-  // probe's answer: a live holder taken for dead would let two starts run at
-  // once.
+  // never waits (a container whose PID 1 is node).
   try {
-    return !readProcessState(processId).startsWith('Z');
+    const state = readProcessState(processId);
+
+    if (state !== '') return !state.startsWith('Z');
   } catch {
-    return true;
+    // Falls through to the second probe.
   }
+
+  // The read fails, or `ps` prints nothing, when the process is reaped after the
+  // first probe. A process still present counts as alive: a live holder taken
+  // for dead would let two starts run at once.
+  return isProcessPresent(processId);
 };
 
 // A holder that died mid-start never removes its lock, so a lock whose
@@ -135,7 +155,7 @@ const askOperatingSystemForPort = async (): Promise<number> =>
 // the dev server's own start-up check probes: a loopback-only server (Vite's
 // default) coexists with a wildcard bind on macOS, so a wildcard bind alone
 // would accept a port another worker's server already answers on.
-const findFreePort = async (): Promise<number> => {
+export const findFreePort = async (): Promise<number> => {
   for (;;) {
     const port = await askOperatingSystemForPort();
 

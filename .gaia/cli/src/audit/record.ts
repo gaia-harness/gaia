@@ -143,6 +143,7 @@ export const auditRecordSchema = z.strictObject({
       findings: z.array(recordFindingSchema).optional(),
       leftovers: recordLeftoversSchema.optional(),
       route: z.literal(recordRoutes),
+      withheld_deferred: z.number().int().positive().optional(),
     })
     .optional(),
   pr: z.number().int().positive(),
@@ -151,9 +152,10 @@ export const auditRecordSchema = z.strictObject({
   pr_reviewed_head: sha.optional(),
   reason: z.string(),
   /**
-   * The run's first review finished and it raised no security finding, so
-   * the pull request up to `reviewed_head` was reviewed and a later run may
-   * start there.
+   * The run's first review finished, and so did the specialist review of a
+   * default run that escalated, with no security finding raised: the pull
+   * request up to `reviewed_head` was reviewed and a later run may start
+   * there.
    */
   reviewed: z.boolean().optional(),
   reviewed_head: sha.optional(),
@@ -164,6 +166,14 @@ export const auditRecordSchema = z.strictObject({
   verdict: z.literal(recordVerdicts),
   /** The run's wall time in seconds, as the summary comment reports it. */
   wall_seconds: z.number().int().nonnegative().optional(),
+  /**
+   * How many standing security findings no accept settles, left out of `findings`,
+   * not counting those a park stopped on.
+   * A rerun that a person's accepts start at this head never reads them from
+   * here, so its comment adds this count, less each one the rerun's own stages
+   * raised again.
+   */
+  withheld_deferred: z.number().int().positive().optional(),
   written_at: z.iso.datetime(),
 });
 

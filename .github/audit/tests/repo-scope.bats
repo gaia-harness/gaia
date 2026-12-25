@@ -239,7 +239,18 @@ in_directory() {
 @test "git -C <sibling> with the main-root resolver unavailable: home (enforce, fail closed)" {
   local stage="$BATS_TEST_TMPDIR/stage"
   mkdir -p "$stage/.claude/hooks/lib"
+  cp "${LIBRARY_FILE%/*}"/repo-scope*.sh "${LIBRARY_FILE%/*}/safe-read.sh" "$stage/.claude/hooks/lib/"
+  run bash -c 'cd "$1" && . "$2" && command_targets_foreign_repo "$3"' _ \
+    "$HOME_REPO" "$stage/.claude/hooks/lib/repo-scope.sh" \
+    "git -C $SIBLING_REPO push origin main"
+  [ "$status" -ne 0 ]
+}
+
+@test "git -C <sibling> with safe-read.sh unavailable: home (enforce, fail closed)" {
+  local stage="$BATS_TEST_TMPDIR/stage-no-safe-read"
+  mkdir -p "$stage/.claude/hooks/lib" "$stage/.gaia/scripts"
   cp "${LIBRARY_FILE%/*}"/repo-scope*.sh "$stage/.claude/hooks/lib/"
+  cp "${LIBRARY_FILE%/*}/../../../.gaia/scripts/main-root-lib.sh" "$stage/.gaia/scripts/"
   run bash -c 'cd "$1" && . "$2" && command_targets_foreign_repo "$3"' _ \
     "$HOME_REPO" "$stage/.claude/hooks/lib/repo-scope.sh" \
     "git -C $SIBLING_REPO push origin main"
@@ -558,11 +569,11 @@ git status"
 # one, so a walk slicing in characters under a UTF-8 locale would miss the `#`
 # after multibyte text and read the comment's words as a command.
 @test "a comment after multibyte text is skipped, not read as a command: foreign (allow)" {
-  local utf8
-  utf8=$(locale -a 2>/dev/null | grep -i -m1 -E '^(C|en_US)\.utf-?8$') || skip "no UTF-8 locale"
+  . "$REPO_ROOT/.gaia/tests/helpers/utf8-locale.sh"
+  use_utf8_locale
   add_widget_remote "$HOME_REPO"
-  run bash -c 'export LC_ALL="$4"; cd "$1" && . "$2" && command_targets_foreign_repo "$3"' _ \
-    "$HOME_REPO" "$LIBRARY_FILE" "gh pr merge 5 -R other/x --body 'éééééééééé' # see git log" "$utf8"
+  run bash -c 'cd "$1" && . "$2" && command_targets_foreign_repo "$3"' _ \
+    "$HOME_REPO" "$LIBRARY_FILE" "gh pr merge 5 -R other/x --body 'éééééééééé' # see git log"
   [ "$status" -eq 0 ]
 }
 

@@ -17,6 +17,12 @@ library="$1"
 # shellcheck source=/dev/null
 . "$library/bash-write-target.sh" || exit 90
 # shellcheck source=/dev/null
+. "$library/hook-only-scripts-guard.sh" || exit 90
+# Loaded here so the frozen walk, whose own lazy load looks beside the
+# reference file, reads a heredoc through the same view as the live one.
+# shellcheck source=/dev/null
+. "$library/verb-arming-walk.sh" || exit 90
+# shellcheck source=/dev/null
 . "$2" || exit 90
 
 calls=''
@@ -57,6 +63,35 @@ words_view() { # <prefix> <text>
   printf '[%s]' "${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"}"
 }
 
+# The segments with a word in them, which are the ones the walk reads; an empty
+# or blank one is skipped wherever the split leaves it.
+segments_view() { # <prefix> <text> <array-name>
+  local segment
+  local -a split=()
+  "$1"gaia_safe_read_segments "$2" || printf 'failed'
+  if [ "$3" = GAIA_SAFE_LINES ]; then
+    split=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  else
+    split=(${GAIA_SAFE_FIELDS[@]+"${GAIA_SAFE_FIELDS[@]}"})
+  fi
+  for segment in ${split[@]+"${split[@]}"}; do
+    case "$segment" in *[!$' \t']*) printf '[%s]' "$segment" ;; esac
+  done
+}
+runs_view() { # <prefix> <text> <matcher>
+  local status=0
+  calls=''
+  SCRIPT_KIND=''
+  "$1"runs_guarded_script "$2" "$3" || status=$?
+  printf 'status=%s kind=%s calls=%s' "$status" "$SCRIPT_KIND" "$calls"
+}
+# A matcher outside the named ones, so it is offered every command word.
+# shellcheck disable=SC2329
+record_words() {
+  calls="$calls<$1|${2-}>"
+  return 1
+}
+
 differ() { printf 'differ %s: %q\n' "$1" "${2:0:160}"; }
 
 # compare_<reading> <text>: report every view of the reading that differs.
@@ -79,10 +114,20 @@ compare_words() {
   [ "$(words_view old_ "$1")" = "$(words_view '' "$1")" ] || differ words "$1"
 }
 
+compare_segments() {
+  [ "$(segments_view old_ "$1" GAIA_SAFE_LINES)" = "$(segments_view '' "$1" GAIA_SAFE_FIELDS)" ] || differ segments "$1"
+}
+compare_runs() {
+  local matcher
+  for matcher in record_words guarded_script_kind context_writer_execute_matcher context_writer_source_matcher; do
+    [ "$(runs_view old_ "$1" "$matcher")" = "$(runs_view '' "$1" "$matcher")" ] || differ "runs $matcher" "$1"
+  done
+}
+
 # The readings compared, each with the frozen function it enters through. The
 # suite checks that these entries reach every function the reference holds.
-reading_names=(scan writes tokens words)
-reading_entries=(old_shell_scan old_gaia_bash_command_writes_target old_gaia_write_target_tokenize_command old_gaia_safe_read_words)
+reading_names=(scan writes tokens words segments runs)
+reading_entries=(old_shell_scan old_gaia_bash_command_writes_target old_gaia_write_target_tokenize_command old_gaia_safe_read_words old_gaia_safe_read_segments old_runs_guarded_script)
 reading_counts=()
 
 repeat() { # <count> <text>
@@ -117,6 +162,16 @@ inputs=(
   "echo $(repeat 300 "'a b\" c=\"d e' f>'g h' ")"
   "echo 'x $(repeat 500 'w1 ')"
   "$(repeat 200 "'a \"b ") > package.json"
+  # Cuts: `$(` against a lone `$`, `(` and empty segments, with and without a
+  # final newline, and bytes a split could drop or double.
+  '$' '$(' '$((' '$$(' 'a$' 'a$(b)' 'a$$(b)' 'a$ (b)' 'a $' $'a$\n(b)' 'a)$' '(a)' '(((' ';;;' 'a;;b' ';a;' $'\n\na\n\n' $'a\n' 'x`y`z' '${a}(b)' '"$(a)"' "'\$(a); b'"
+  $'é$(日本;ü)|`ç` & x' $'a\001b;c' $'a\177(b\177)' $'\001;\177' $'\\\001$(x)' $' ;\t; a' $'a \\\n; b'
+  # Quote strips inside a word.
+  'bash "audit-loop-grant.sh"' "bash a'udit-loop'-grant.sh" 'bash audit-loop-grant.sh""' '"" bash audit-loop-grant.sh' "bash ''''audit-loop-grant.sh''''" 'x "é"日'"'"'本 y' '{"a":"b"},{"c":"d"}'
+  'bash .gaia/scripts/audit-loop-grant.sh' 'x; bash audit-loop-grant.sh' '$(bash state-reaper.sh)' '`state-reaper-lib.sh`' 'echo a$(audit-loop-grant.sh)' 'echo audit-loop-grant.sh; ls'
+  'a|sh "x y/audit-loop-grant.sh" z' "bash -n audit-loop-grant.sh && 'audit-loop-grant.sh'" 'x && ./gaia-statusline.sh' '(source usage.sh; gaia_context_write)' $'\n. context-reading.sh\n' 'echo "a;b" rate-limits-lib.sh'
+  $'cat > f <<\'EOF\'\naudit-loop-grant.sh\n$(state-reaper.sh)\nEOF\n' $'cat > f <<EOF\nusage.sh;(x)\nEOF\nbash usage.sh' $'bash <<EOF\naudit-loop-grant.sh\nEOF'
+  "$(repeat 150 'a;$(b)|é `c` ')audit-loop-grant.sh" "bash audit-loop-grant.sh $(repeat 300 'w; ')"
 )
 for text in "${inputs[@]}"; do
   for ((reading_index = 0; reading_index < ${#reading_names[@]}; reading_index++)); do

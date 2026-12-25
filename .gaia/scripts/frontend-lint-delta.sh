@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Lints the frontend files the tests workflow's `Vitest and Playwright` job
-# changed since its last green base, rather than the whole app: the commit-time
+# Lints the frontend files changed since the last green base of the tests
+# workflow's `Vitest and Playwright` check, rather than the whole app: the commit-time
 # Quality Gate already lints staged files, so CI is the backstop for commits
 # that skipped it, and a whole-tree lint is slow at scale.
 #

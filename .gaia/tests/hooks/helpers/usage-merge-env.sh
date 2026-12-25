@@ -44,7 +44,7 @@ build_repo() {
   cp "$SOURCE_ROOT/.claude/hooks/pr-merge-cost.sh" "$REPO/.claude/hooks/"
   for copied_file in verb-arming.sh verb-arming-walk.sh verb-arming-view.sh verb-arming-live-helpers.sh \
     verb-arming-live-view.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh \
-    hook-payload.sh; do
+    safe-read.sh hook-payload.sh; do
     cp "$SOURCE_ROOT/.claude/hooks/lib/$copied_file" "$REPO/.claude/hooks/lib/"
   done
   for copied_file in "$SOURCE_ROOT"/.gaia/scripts/usage*.sh "$SOURCE_ROOT"/.gaia/scripts/token-pricing-lib.sh \

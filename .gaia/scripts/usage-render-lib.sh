@@ -430,8 +430,10 @@ usage_render_pr() {
 # the PR's figure as one sentence for its body, `At least ` first when it is known to
 # be low (transcripts not yet flushed, an unpriced model, spend before coverage,
 # capture hooks not registered). The markers that say why go to stderr, so the body
-# carries the figure alone. Prints nothing on stdout when the branch is unresolved or
-# holds no spend, since a zero figure in the body would read as a measured one.
+# carries the figure alone. A zero total never prints as a figure, since it would read
+# as a measured one: nothing on stdout when the branch is unresolved or nothing marks the
+# total low, else the not-yet-recorded sentence, whose first words the audit matches
+# when it writes the build cost into the body.
 usage_render_pr_line() {
   local view_json="$1" hooks="$2" unflushed="$3" key tokens dollars elapsed active active_lower_bound lower_bound is_low line
   IFS=$'\t' read -r key tokens dollars elapsed active active_lower_bound lower_bound is_low < <(jq -r '[(.key // "-"), (.sum.total // 0),
@@ -443,10 +445,15 @@ usage_render_pr_line() {
   [ "$lower_bound" = true ] && extra[${#extra[@]}]="lower bound: branch spend may predate coverage start"
   [ "$active_lower_bound" = true ] && extra[${#extra[@]}]="$(usage_marker_active_minimum)"
   _usage_markers "$(jq -c '{sum}' <<<"$view_json")" "$hooks" "$unflushed" ${extra[@]+"${extra[@]}"} >&2
-  [ "$key" != - ] && [ "$tokens" != 0 ] || return 0
+  [ "$key" != - ] || return 0
+  if [ "$hooks" != 1 ] || [ -n "$unflushed" ]; then is_low=true; fi
+  if [ "$tokens" = 0 ]; then
+    [ "$is_low" != true ] || printf 'Not yet recorded: the usage ledger shows no spend for this pull request, and it may be incomplete.\n'
+    return 0
+  fi
   line="$(gaia_usage_cost_line "$tokens" "$dollars" "$elapsed" "$active" "$active_lower_bound")"
   line="${line#Cost: }"
-  if [ "$is_low" = true ] || [ "$hooks" != 1 ] || [ -n "$unflushed" ]; then line="At least $line"; fi
+  [ "$is_low" != true ] || line="At least $line"
   printf '%s.\n' "$line"
 }
 
@@ -519,6 +526,8 @@ usage_render_box() {
 # clock. When one shown figure is a minimum, `note` (the default) prints the
 # active Note; `marker` prints nothing about it, for a caller that says it as a
 # marker of its own.
+# Tokens, price, elapsed time and active time are each right-aligned to the
+# widest value in that column, the Total's included.
 # Every figure is rounded once, to the 0.1M and the cent it shows, and the Total
 # row adds those rounded rows, so the column on screen always sums. The box is
 # plain ASCII, so its width counted in bytes is its width on screen, and the
@@ -526,9 +535,9 @@ usage_render_box() {
 _usage_box_print() {
   local view_json="$1" title="$2" flush_command="$3" announce="${4:-note}"
   local label tokens dollars elapsed unpriced tenths cents row_count=0 label_width=0 content_width=0 total_tenths=0 total_cents=0 total_unpriced=false cents_unavailable=false
-  local row_total total_elapsed total_cents_or_null inner line border figure total_figure active active_lower_bound total_active total_active_lower_bound
-  local minimum_shown=false
-  local -a labels=() figures=()
+  local row_total total_elapsed total_cents_or_null inner line border active active_lower_bound total_active total_active_lower_bound
+  local minimum_shown=false index column_index
+  local -a labels=() row_tokens=() row_prices=() row_elapsed=() row_actives=() column_widths=(0 0 0 0) row_figures=()
   row_total="$(jq -r '.rows | length' <<<"$view_json")"
   if [ "$row_total" = 1 ]; then
     # One line item is one plain Cost line, the shape `record` prints.
@@ -554,10 +563,12 @@ _usage_box_print() {
     [ "$unpriced" != true ] || total_unpriced=true
     label="$(_usage_safe "$label")"
     [ "${#label}" -le "$label_width" ] || label_width=${#label}
-    figure="$((tenths / 10)).$((tenths % 10))M tokens, $(_usage_box_money "$cents" "$unpriced"), $(gaia_usage_human_duration "$elapsed")$(_usage_cost_active_suffix "$active" "$active_lower_bound")"
     if _usage_active_minimum_shown "$active" "$active_lower_bound"; then minimum_shown=true; fi
-    labels[${#labels[@]}]="$label"
-    figures[${#figures[@]}]="$figure"
+    labels[row_count]="$label"
+    row_tokens[row_count]="$((tenths / 10)).$((tenths % 10))"
+    row_prices[row_count]="$(_usage_box_money "$cents" "$unpriced")"
+    row_elapsed[row_count]="$(gaia_usage_human_duration "$elapsed")"
+    row_actives[row_count]="$(_usage_cost_active_suffix "$active" "$active_lower_bound")"
     row_count=$((row_count + 1))
   done < <(jq -r '.rows[] | [.label, .tokens, (.dollars // "null"), .elapsed_seconds, .unpriced,
       (.active_seconds // "-"), (.active_lower_bound // false)] | @tsv' <<<"$view_json")
@@ -568,31 +579,40 @@ _usage_box_print() {
   IFS=$'\t' read -r total_elapsed total_active total_active_lower_bound < <(jq -r '.total | [.elapsed_seconds,
       (.active_seconds // "-"), (.active_lower_bound // false)] | @tsv' <<<"$view_json")
   if [ "$cents_unavailable" = true ]; then total_cents_or_null=null; else total_cents_or_null=$total_cents; fi
-  if [ "$row_count" -gt 1 ]; then
-    [ "$label_width" -ge 5 ] || label_width=5
-    total_figure="$((total_tenths / 10)).$((total_tenths % 10))M tokens, $(_usage_box_money "$total_cents_or_null" "$total_unpriced"), $(gaia_usage_human_duration "$total_elapsed")$(_usage_cost_active_suffix "$total_active" "$total_active_lower_bound")"
-    if _usage_active_minimum_shown "$total_active" "$total_active_lower_bound"; then minimum_shown=true; fi
-  fi
-  local index=0
-  while [ "$index" -lt "$row_count" ]; do
-    [ $((label_width + 2 + ${#figures[$index]})) -le "$content_width" ] || content_width=$((label_width + 2 + ${#figures[$index]}))
+  # The Total is the last entry, under the rows' own columns.
+  [ "$label_width" -ge 5 ] || label_width=5
+  labels[row_count]=Total
+  row_tokens[row_count]="$((total_tenths / 10)).$((total_tenths % 10))"
+  row_prices[row_count]="$(_usage_box_money "$total_cents_or_null" "$total_unpriced")"
+  row_elapsed[row_count]="$(gaia_usage_human_duration "$total_elapsed")"
+  row_actives[row_count]="$(_usage_cost_active_suffix "$total_active" "$total_active_lower_bound")"
+  if _usage_active_minimum_shown "$total_active" "$total_active_lower_bound"; then minimum_shown=true; fi
+  index=0
+  while [ "$index" -le "$row_count" ]; do
+    column_index=0
+    for line in "${row_tokens[index]}" "${row_prices[index]}" "${row_elapsed[index]}" "${row_actives[index]}"; do
+      [ "${#line}" -le "${column_widths[column_index]}" ] || column_widths[column_index]=${#line}
+      column_index=$((column_index + 1))
+    done
     index=$((index + 1))
   done
-  if [ -n "${total_figure-}" ] && [ $((label_width + 2 + ${#total_figure})) -gt "$content_width" ]; then content_width=$((label_width + 2 + ${#total_figure})); fi
+  index=0
+  while [ "$index" -le "$row_count" ]; do
+    row_figures[index]="$(printf '%*sM tokens, %*s, %*s%*s' "${column_widths[0]}" "${row_tokens[index]}" "${column_widths[1]}" "${row_prices[index]}" \
+      "${column_widths[2]}" "${row_elapsed[index]}" "${column_widths[3]}" "${row_actives[index]}")"
+    [ $((label_width + 2 + ${#row_figures[index]})) -le "$content_width" ] || content_width=$((label_width + 2 + ${#row_figures[index]}))
+    index=$((index + 1))
+  done
   inner=$((content_width + 2))
   border="+$(printf '%*s' "$inner" '' | tr ' ' '-')+"
   printf '%s\n' "$border"
   index=0
-  while [ "$index" -lt "$row_count" ]; do
-    line="$(printf '%*s: %s' "$label_width" "${labels[$index]}" "${figures[$index]}")"
+  while [ "$index" -le "$row_count" ]; do
+    [ "$index" -ne "$row_count" ] || printf '%s\n' "$border"
+    line="$(printf '%*s: %s' "$label_width" "${labels[index]}" "${row_figures[index]}")"
     printf '| %-*s |\n' "$content_width" "$line"
     index=$((index + 1))
   done
-  if [ -n "${total_figure-}" ]; then
-    printf '%s\n' "$border"
-    line="$(printf '%*s: %s' "$label_width" Total "$total_figure")"
-    printf '| %-*s |\n' "$content_width" "$line"
-  fi
   printf '%s\n' "$border"
   _usage_override_marker
   [ "$announce" = note ] || minimum_shown=false

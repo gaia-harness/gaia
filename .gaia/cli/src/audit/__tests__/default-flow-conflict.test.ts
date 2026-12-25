@@ -6,6 +6,7 @@ import {VERDICT_TEXT_LIMIT} from '../citation.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {AuditStop} from '../model.js';
 import {replyingCall} from './challenge-fixtures.js';
+import type {Script} from './default-flow-harness.js';
 import {protectedMajor} from './default-flow-harness.js';
 
 const CONFLICT =
@@ -15,9 +16,10 @@ const PRECEDENCE = 'when R1 and R2 disagree, R2 wins';
 // A protected Major the fix leaves open, put to the real challenger and judge,
 // each answering by its step name.
 const conflictRun = (
-  replies: Record<string, string>
+  replies: Record<string, string>,
+  script: Script = {}
 ): ReturnType<typeof protectedMajor> & {calledSteps: string[]} => {
-  const run = protectedMajor({});
+  const run = protectedMajor(script);
   const {call, specs} = replyingCall(replies);
 
   run.context.call = call;
@@ -98,6 +100,38 @@ describe('a requirement conflict on the default route', () => {
       stopping: [run.context.state.findings[0]],
       verdict: 'parked',
     });
+  });
+
+  test('a redirect park keeps the repair of a finding marked security only by its words out of the reason', async () => {
+    const run = conflictRun(
+      {
+        'challenge-security-1': CONFLICT,
+        'judge-security-1': judged(
+          'redirect',
+          `R3: ${PRECEDENCE}`,
+          'trim only on save'
+        ),
+      },
+      {
+        review: [
+          {
+            file: '.claude/hooks/x.sh',
+            isFlaggedSecurity: false,
+            isSecurity: true,
+            severity: 'Major',
+          },
+        ],
+      }
+    );
+    const stop = await runDefaultFlow(run.context, run.steps).catch(
+      (error: unknown) => error
+    );
+
+    expect(stop).toBeInstanceOf(AuditStop);
+    expect((stop as AuditStop).message).toContain(
+      'the repair is recorded locally'
+    );
+    expect((stop as AuditStop).message).not.toContain('trim only on save');
   });
 
   test('a redirect park keeps the repair to the verdict text limit', async () => {
