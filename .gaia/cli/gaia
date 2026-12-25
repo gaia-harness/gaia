@@ -27810,7 +27810,7 @@ var auditRecordSchema = external_exports.strictObject({
       summary: external_exports.string().optional()
     })
   ).optional(),
-  /** The earlier head a delta or prose run planned from. */
+  /** The earlier head, or the merge base, a delta or prose run planned from. */
   ancestor: sha.optional(),
   audit_folder: external_exports.string(),
   base: external_exports.string(),
@@ -27865,6 +27865,9 @@ var auditRecordSchema = external_exports.strictObject({
   withheld_deferred: external_exports.number().int().positive().optional(),
   written_at: external_exports.iso.datetime()
 });
+var newestFirst = (records) => records.toSorted(
+  (first, second) => second.written_at.localeCompare(first.written_at)
+);
 var recordDirectory = (mainRoot) => path9.join(mainRoot, ".gaia/local/protected/audit");
 var recordedLeftovers = (leftovers) => {
   const own2 = leftovers.filter((leftover) => leftover.severity === void 0).map(({ class: leftoverClass, line, path: file2, summary, test }) => ({
@@ -29324,7 +29327,7 @@ var shortened = (text) => {
 // src/residue/left-row.ts
 var FOLDED_DETAIL_CLOSE = "</details>";
 var ROW_FOLD_OPEN = "<details><summary>Impact and suggested fix</summary>";
-var DRIVER_PROSE_PREFIX = "prose on a driver hunk";
+var PROSE_CHECK_PREFIX = "prose check";
 var SEVERITY_DOTS = {
   Critical: "\u{1F6A8}",
   Major: "\u{1F534}",
@@ -29336,15 +29339,15 @@ var LOOK_FIELD_SPLIT = new RegExp(
   String.raw`\*\*(${LOOK_FIELD_LABELS.join("|")}):\*\*`
 );
 var rowText = (text) => oneLine(text).replaceAll(new RegExp(LOOK_FIELD_SPLIT, "g"), "**$1**:");
-var DRIVER_PROSE_QUOTE = new RegExp(
-  String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
+var PROSE_CHECK_QUOTE = new RegExp(
+  String.raw`(?<=^${PROSE_CHECK_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
 );
 var QUOTED_SPAN = /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
 var leadOf = (problem) => problem.slice(
   0,
   firstSentence(
     // The quote marks stay: one opens a sentence.
-    problem.replace(DRIVER_PROSE_QUOTE, (quoted3) => "_".repeat(quoted3.length)).replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', "_")).replaceAll(/(?<=(['/]))"(?=\1)/g, "_").replaceAll(
+    problem.replace(PROSE_CHECK_QUOTE, (quoted3) => "_".repeat(quoted3.length)).replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', "_")).replaceAll(/(?<=(['/]))"(?=\1)/g, "_").replaceAll(
       QUOTED_SPAN,
       (span, quoted3) => new RegExp("\\p{N}$", "u").test(quoted3) && /[.!?]\s/.test(quoted3) ? span : `"${"_".repeat(quoted3.length)}"`
     )
@@ -31336,9 +31339,11 @@ var withoutNotes = (value) => typeof value === "object" && value !== null && !Ar
 var pathClassesShape = {
   app: globs,
   audited: globs,
+  executedWiki: globs,
   instruction: globs,
   lightHardFull: globs,
   maintainerAudited: globs,
+  maintainerExecutedWiki: globs,
   maintainerSpecialist: globs,
   outOfScope: globs,
   releaseSkip: globs,
@@ -31425,14 +31430,19 @@ var readPathClasses = (effects, machineryRoot) => {
   if (!parsed.success) {
     return invalid(PATH_CLASSES_FILE, schemaDetail(parsed.error));
   }
+  const {
+    executedWiki,
+    instruction,
+    maintainerExecutedWiki,
+    maintainerSpecialist,
+    specialist: specialist2
+  } = parsed.data;
   return {
     classes: {
-      instruction: parsed.data.instruction ?? [],
+      ...executedWiki ? { executedWiki: [...executedWiki, ...maintainerExecutedWiki ?? []] } : {},
+      instruction: instruction ?? [],
       isLegacy: false,
-      specialist: [
-        ...parsed.data.specialist ?? [],
-        ...parsed.data.maintainerSpecialist ?? []
-      ]
+      specialist: [...specialist2 ?? [], ...maintainerSpecialist ?? []]
     },
     ok: true
   };
@@ -33571,8 +33581,18 @@ var isTextMovedAcross = (before, after) => {
     return pairs.some(([x, y]) => x < offset !== y < current);
   });
 };
-var whyNotMarkdownProse = (file2, before, after) => {
-  if (frontmatterOf(before) !== frontmatterOf(after)) {
+var UPDATED_LINE = /^updated: (['"]?)\d{4}-\d{2}-\d{2}\1[ \t]*$/gm;
+var withoutUpdatedDate = (frontmatter) => frontmatter.replaceAll(UPDATED_LINE, "updated:");
+var whyNotMarkdownProse = ({
+  after,
+  before,
+  file: file2,
+  isUpdatedDateAllowed = false
+}) => {
+  const [oldFrontmatter, currentFrontmatter] = [before, after].map(
+    (text) => isUpdatedDateAllowed ? withoutUpdatedDate(frontmatterOf(text)) : frontmatterOf(text)
+  );
+  if (oldFrontmatter !== currentFrontmatter) {
     return `${file2} changes its frontmatter`;
   }
   const old = markdownDirectives(before);
@@ -33592,23 +33612,36 @@ var DATA_MARKDOWN = [
   /(?:^|\/)(?:[\w-]*fixtures?|__\w+__|tests?|specs?|testdata|snapshots?|e2e)\//i,
   /(?:^|\/)CHANGELOG\.md$/i
 ];
-var whyNotProse = ({
-  after,
-  before,
-  file: file2
-}) => {
+var whyNotProse = (candidate2) => {
+  const { file: file2 } = candidate2;
   if (!file2.endsWith(".md")) return `${file2} is not Markdown`;
-  return file2 === PAGE_RELATIVE_PATH || DATA_MARKDOWN.some((pattern2) => pattern2.test(file2)) ? `${file2} is Markdown that code reads as data` : whyNotMarkdownProse(file2, before, after);
+  return file2 === PAGE_RELATIVE_PATH || DATA_MARKDOWN.some((pattern2) => pattern2.test(file2)) ? `${file2} is Markdown that code reads as data` : whyNotMarkdownProse(candidate2);
 };
 
 // src/audit/tier-prose.ts
 var TEST_FILE2 = /(?:(?:^|[._-])(?:(?:test|spec|e2e)\.[cm]?[jt]sx?|test\.(?:py|go|rb|sh))|\.bats|^test_.*\.(?:py|rb|sh)|^(?:tests|conftest)\.py|_spec\.rb)$/;
 var isTestFile = (file2) => TEST_FILE2.test(path39.posix.basename(file2));
-var isBesideTest = (context, file2) => {
-  const folder = path39.posix.dirname(file2);
+var hasTestFile = (context, folder) => {
   const listed = git(context, "ls-files", "-z", "--", `:(literal)${folder}`);
   if (listed.exitCode !== 0) return void 0;
   return listed.stdout.split("\0").some((entry) => path39.posix.dirname(entry) === folder && isTestFile(entry));
+};
+var whyBesideTest = (context, paths) => {
+  const fileByFolder = new Map(
+    paths.map((file2) => [path39.posix.dirname(file2), file2])
+  );
+  for (const [folder, file2] of fileByFolder) {
+    if (hasTestFile(context, folder) !== false) {
+      return `${file2} sits beside a test file, or its folder cannot be listed`;
+    }
+  }
+  return void 0;
+};
+var whyModesUnprovable = (context, { ancestor, paths }) => {
+  const unprovable = unprovableModePaths(context, `${ancestor}..HEAD`);
+  if (unprovable === void 0) return "the file modes could not be read";
+  const relinked = paths.find((file2) => unprovable.has(file2));
+  return relinked === void 0 ? void 0 : `${relinked} changes its file mode, or is a link or submodule`;
 };
 var whyNotProseTier = (context, {
   ancestor,
@@ -33619,13 +33652,10 @@ var whyNotProseTier = (context, {
   if (merges.exitCode !== 0 || merges.stdout.trim() !== "") {
     return "a merge commit is in the delta";
   }
-  const unprovable = unprovableModePaths(context, `${ancestor}..HEAD`);
-  if (unprovable === void 0) return "the file modes could not be read";
+  const modes = whyModesUnprovable(context, { ancestor, paths });
+  if (modes !== void 0) return modes;
   const isInstruction = instructionProseFor(context, classes);
   for (const file2 of paths) {
-    if (unprovable.has(file2)) {
-      return `${file2} changes its file mode, or is a link or submodule`;
-    }
     if (isInstruction(file2)) return `${file2} is instruction prose`;
     const why = whyNotProse({
       after: showAt(context, "HEAD", file2),
@@ -33633,11 +33663,125 @@ var whyNotProseTier = (context, {
       file: file2
     });
     if (why !== void 0) return why;
-    if (isBesideTest(context, file2) !== false) {
-      return `${file2} sits beside a test file, or its folder cannot be listed`;
-    }
   }
-  return void 0;
+  return whyBesideTest(context, paths);
+};
+
+// src/audit/prose-summary.ts
+var proseSummary = ({ criterion, fix, text }) => `${PROSE_CHECK_PREFIX} (${criterion}): "${text}" Fix: ${fix}`;
+var isProseSummary = (summary) => summary.startsWith(`${PROSE_CHECK_PREFIX} (`);
+var PROSE_SUMMARY = new RegExp(
+  String.raw`^${PROSE_CHECK_PREFIX} \(([^)]*)\): "([\s\S]*?)" Fix: `
+);
+var readProseSummary = (summary) => {
+  const [, criterion, text] = PROSE_SUMMARY.exec(summary) ?? [];
+  return criterion === void 0 || text === void 0 ? void 0 : { criterion: criterion.trim().toLowerCase(), text };
+};
+
+// src/audit/tier-wiki.ts
+var WIKI = "wiki/";
+var REPORTS = "wiki/meta/";
+var STATE_FILE = "wiki/.state.json";
+var isSameShape = (before, after) => {
+  if (isRecord(before) && isRecord(after)) {
+    const keys = Object.keys(before);
+    return keys.length === Object.keys(after).length && keys.every(
+      (key) => Object.hasOwn(after, key) && isSameShape(before[key], after[key])
+    );
+  }
+  if (typeof before === "object" || typeof after === "object") {
+    return JSON.stringify(before) === JSON.stringify(after);
+  }
+  return typeof before === typeof after;
+};
+var whyNotNewValues = (before, after) => {
+  const [old, current] = [before, after].map((text) => parseJson(text ?? ""));
+  return isRecord(old) && isRecord(current) && isSameShape(old, current) ? void 0 : `${STATE_FILE} changes more than the values of its keys, or does not parse`;
+};
+var whyNotWikiWording = (context, file2) => {
+  if (file2.startsWith(REPORTS) && file2.endsWith(".md")) return void 0;
+  const after = showAt(context, "HEAD", file2);
+  const before = showAt(context, context.base, file2);
+  if (file2 === STATE_FILE) return whyNotNewValues(before, after);
+  return before === void 0 || after === void 0 ? `${file2} is added or deleted, or cannot be read` : whyNotProse({ after, before, file: file2, isUpdatedDateAllowed: true });
+};
+var whyNotReread = ({ findings, park: park3 }) => {
+  if (findings === void 0) {
+    return "an earlier record does not say what it left standing";
+  }
+  return [...findings, ...park3?.findings ?? []].every(
+    ({ summary }) => isProseSummary(summary)
+  ) ? void 0 : "an earlier run left a finding standing that is not about wording";
+};
+var whyNotWikiBranch = (context, {
+  executedWiki,
+  instruction,
+  paths,
+  records
+}) => {
+  for (const record2 of records) {
+    const why = whyNotReread(record2);
+    if (why !== void 0) return why;
+  }
+  const outside = paths.find((file2) => !file2.startsWith(WIKI));
+  if (outside !== void 0) return `${outside} is not a wiki file`;
+  const isFollowed = globMatcher([...executedWiki, ...instruction]);
+  const followed = paths.find((file2) => isFollowed(file2));
+  if (followed !== void 0) {
+    return `${followed} is an instruction file, or a page whose steps Claude executes`;
+  }
+  const modes = whyModesUnprovable(context, { ancestor: context.base, paths });
+  if (modes !== void 0) return modes;
+  for (const file2 of paths) {
+    const why = whyNotWikiWording(context, file2);
+    if (why !== void 0) return why;
+  }
+  return whyBesideTest(context, paths) ?? fullAuditNeeds(context, paths)[0]?.reason;
+};
+var leftoversToKeep = (records) => {
+  const [newest] = newestFirst(records).flatMap(
+    (record2) => record2.verdict === "interrupted" ? record2.park ?? [] : record2
+  );
+  return (newest?.leftovers ?? []).filter(
+    (row) => !row.class.startsWith("audit-prose-")
+  );
+};
+var refused = (why) => ({ ok: false, why });
+var planWikiWording = (context, {
+  classes,
+  records
+}) => {
+  const { executedWiki, instruction } = classes.classes;
+  if (executedWiki === void 0 || instruction.length === 0) {
+    return refused(
+      "the merge base lists no executed wiki pages, or no instruction files"
+    );
+  }
+  const paths = changedPaths2(context, `${context.base}...HEAD`);
+  if (paths === void 0) {
+    return refused("the changed paths could not be read");
+  }
+  if (paths.length === 0) return refused("the branch changes nothing");
+  const why = whyNotWikiBranch(context, {
+    executedWiki,
+    instruction,
+    paths,
+    records
+  });
+  if (why !== void 0) return refused(why);
+  return {
+    ok: true,
+    plan: {
+      ancestor: context.base,
+      isSpecialistSeed: false,
+      isWholeBranch: true,
+      leftovers: leftoversToKeep(records),
+      paths,
+      priorFindings: [],
+      reason: "the whole branch is wiki wording",
+      tier: "prose"
+    }
+  };
 };
 
 // src/audit/tier.ts
@@ -33717,9 +33861,6 @@ var readRecords = (context, names) => {
   }
   return { records, unreadable: unreadable2 };
 };
-var newestFirst = (records) => records.toSorted(
-  (first, second) => second.written_at.localeCompare(first.written_at)
-);
 var newestRecord = (context) => newestFirst(readRecords(context, listRecords(context) ?? []).records)[0];
 var findSeed = (context, { driver, records }) => {
   const head = git(context, "rev-parse", "HEAD").stdout.trim();
@@ -33750,27 +33891,33 @@ var whySeedUnusable = (seed, { records, route }) => {
   const { isUsable, kind } = SEEDS_BY_RUN_ROUTE[route];
   return isUsable(seed.route) ? void 0 : `the earlier record was not a ${kind} audit`;
 };
-var planTier = (context, { driver, route }) => {
+var unready = (why) => ({ ok: false, why });
+var readPlanInputs = (context) => {
   const names = listRecords(context);
-  if (names === void 0) return full("the audit records could not be listed");
+  if (names === void 0) {
+    return unready("the audit records could not be listed");
+  }
   const securityHistory = whySecurityHistory(context, names) ?? whyPrReviewHistory(context);
-  if (securityHistory !== void 0) return full(securityHistory);
+  if (securityHistory !== void 0) return unready(securityHistory);
   const { records, unreadable: unreadable2 } = readRecords(context, names);
   if (unreadable2.length > 0) {
-    return full(`a record could not be read: ${unreadable2.join(", ")}`);
+    return unready(`a record could not be read: ${unreadable2.join(", ")}`);
   }
   if (records.some((record2) => record2.tier === void 0)) {
-    return full(
+    return unready(
       "an earlier run on this pull request predates the security-seen marker"
     );
   }
   const classes = readPathClasses(context.effects, context.machineryRoot);
   if (!classes.ok || classes.classes.isLegacy) {
-    return full("the merge base has no path classes");
+    return unready("the merge base has no path classes");
   }
   if (!hasDeltaPrompt(context)) {
-    return full("the merge base has no scoped review prompt");
+    return unready("the merge base has no scoped review prompt");
   }
+  return { inputs: { classes, records }, ok: true };
+};
+var planFromRecord = (context, { classes, driver, records, route }) => {
   const seed = findSeed(context, { driver, records });
   if (seed?.reviewed_head === void 0 || seed.findings === void 0) {
     return full("no earlier reviewed record on this branch");
@@ -33807,6 +33954,17 @@ var planTier = (context, { driver, route }) => {
     return { ...scope, reason: `prose only since ${since}`, tier: "prose" };
   }
   return { ...scope, reason: `changes since ${since}`, tier: "delta" };
+};
+var planTier = (context, options) => {
+  const read = readPlanInputs(context);
+  if (!read.ok) return full(read.why);
+  const { inputs } = read;
+  if (options.route === "default") {
+    const wiki = planWikiWording(context, inputs);
+    if (wiki.ok) return wiki.plan;
+    logEvent(context, { kind: "wiki-wording-refused", why: wiki.why });
+  }
+  return planFromRecord(context, { ...inputs, ...options });
 };
 var widenedPlan = (reason) => full(reason);
 
@@ -36513,7 +36671,7 @@ var withoutSingleQuoted = (text) => text.replaceAll(
 );
 var withoutQuoted = (text) => withoutSingleQuoted(
   withoutStrayBacktick(
-    text.replace(DRIVER_PROSE_QUOTE, (quoted3) => blanked(quoted3.length))
+    text.replace(PROSE_CHECK_QUOTE, (quoted3) => blanked(quoted3.length))
   ).replaceAll(
     new RegExp(CODE_SPAN, "g"),
     (span, fence2) => `${fence2}${blanked(span.length - 2 * fence2.length)}${fence2}`
@@ -39652,7 +39810,7 @@ var check2 = async (context, range, step) => {
         file: file2,
         line,
         severity: "Minor",
-        summary: `${DRIVER_PROSE_PREFIX} (${criterion}): "${text}" Fix: ${fix}`
+        summary: proseSummary({ criterion, fix, text })
       },
       fix
     })
@@ -39677,7 +39835,7 @@ var recordLeft = (context, found, why) => {
   const left = found.filter(({ outcome }) => outcome === "open");
   for (const finding of left) {
     finding.outcome = "recorded";
-    finding.notes.push(`${DRIVER_PROSE_PREFIX}: recorded, ${why}`);
+    finding.notes.push(`${PROSE_CHECK_PREFIX}: recorded, ${why}`);
   }
   if (left.length > 0) {
     logEvent(context, { count: left.length, kind: "prose-recorded", why });
@@ -41354,6 +41512,50 @@ var runLoopStagesAfterAcceptedPark = async (context, steps = loopSteps) => withL
   }
 );
 
+// src/audit/false-wording.ts
+var STYLE_CRITERIA = /* @__PURE__ */ new Set(["brief", "leading-words", "no-op"]);
+var quotedLines = (context, finding, quote) => {
+  const { file: file2, line = 0, raisedAt = "HEAD", trackedFile = file2 } = finding;
+  const lines2 = showAt(context, raisedAt, trackedFile)?.split("\n") ?? [];
+  const first = lines2[line - 1];
+  const wanted = onOneLine(quote);
+  if (first === void 0 || wanted === "") return void 0;
+  const longest = onOneLine(first).length + 1 + wanted.length;
+  let covered = "";
+  for (let last = line; last <= lines2.length; last += 1) {
+    covered = onOneLine(`${covered} ${lines2[last - 1] ?? ""}`);
+    if (covered.includes(wanted)) {
+      return Array.from({ length: last - line + 1 }, (_, index) => line + index);
+    }
+    if (covered.length > longest) return void 0;
+  }
+  return void 0;
+};
+var parkOnFalseWording = (context) => {
+  const accepts = settlingAccepts(context.state);
+  const isAuthored = authoredLines(context);
+  const isFalseAndOwn = (finding) => {
+    const read = readProseSummary(finding.summary);
+    if (read === void 0) return true;
+    const { criterion, text } = read;
+    if (STYLE_CRITERIA.has(criterion)) return false;
+    if (criterion === "consistent") return true;
+    const lines2 = quotedLines(context, finding, text);
+    return lines2 === void 0 || lines2.some((line) => isAuthored({ ...finding, line }));
+  };
+  const standing = context.state.findings.filter(
+    (finding) => finding.source === PROSE_SOURCE && (finding.outcome === "open" || LEFT_STANDING.includes(finding.outcome)) && !isAcceptedFinding(accepts, finding) && isFalseAndOwn(finding)
+  );
+  const [first] = standing;
+  if (first === void 0) return;
+  context.state.isEveryStageRun = true;
+  throw new AuditStop(
+    "parked",
+    `a false sentence the pull request wrote was left unfixed: ${publicName(first)}`,
+    standing
+  );
+};
+
 // src/audit/prose-tier.ts
 var settleStandingPriors = (context, priors) => {
   const accepts = settlingAccepts(context.state);
@@ -41380,8 +41582,10 @@ var runProseTier = async (context, steps = flowSteps) => {
   carryLeftovers(context.state, plan.leftovers ?? []);
   await reviewOnce(flow, "final-gate", await steps.repairFinalGate(context));
   await proseCheck(flow, "prose", plan.ancestor);
+  if (plan.isWholeBranch === true) parkOnFalseWording(context);
   context.state.reviewedHead = context.preAuditHead;
   await ciPath(flow);
+  if (plan.isWholeBranch === true) parkOnFalseWording(context);
   await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
   settleStandingPriors(context, plan.priorFindings);
@@ -42373,7 +42577,7 @@ var renderLeftovers = (entries, { labelOf, links } = {}) => {
 
 // src/audit/comment-labels.ts
 var seenAs = (file2) => comparableFile(file2) || "-";
-var narrowPlan = (summary) => summary.tier === void 0 || summary.tier.tier === "full" ? void 0 : summary.tier;
+var narrowPlan = (summary) => summary.tier === void 0 || summary.tier.tier === "full" || summary.tier.isWholeBranch === true ? void 0 : summary.tier;
 var findingLabel = (summary, finding) => {
   const plan = narrowPlan(summary);
   if (plan === void 0) return void 0;
@@ -49512,7 +49716,7 @@ var readBase = (absolute) => {
     };
   }
 };
-var refused = (reason) => ({ kind: "refused", reason });
+var refused2 = (reason) => ({ kind: "refused", reason });
 var couldNotRun = (error62) => ({
   kind: "could-not-run",
   reason: error62 instanceof Error ? error62.message : String(error62)
@@ -49554,21 +49758,21 @@ var refuseUnlessFixableAdopter = (options, root, target) => {
   if (!report2.findings.some(
     (finding) => finding.fixable && finding.file === target
   )) {
-    return refused("target is not in the fixable set");
+    return refused2("target is not in the fixable set");
   }
   const classified2 = classifyOwnership({ env, paths: [target], root });
   const ownership = effectiveOwnership(
     classified2.get(target) ?? "unknown",
     kindsOfPath(target)
   );
-  return ownership === "adopter" ? void 0 : refused(`target ownership is ${ownership}, not adopter`);
+  return ownership === "adopter" ? void 0 : refused2(`target ownership is ${ownership}, not adopter`);
 };
 var symlinkRefusal = (root, target) => {
   try {
     const problem = findSymlinkProblem(root, target);
-    return problem === void 0 ? void 0 : refused(problem);
+    return problem === void 0 ? void 0 : refused2(problem);
   } catch {
-    return refused("target path cannot be resolved");
+    return refused2("target path cannot be resolved");
   }
 };
 var applyProposal = (options) => {
@@ -49579,9 +49783,9 @@ var applyProposal = (options) => {
   if (refusal !== void 0) return refusal;
   const absolute = path105.join(root, target);
   const base = readBase(absolute);
-  if ("error" in base) return refused(base.error);
+  if ("error" in base) return refused2(base.error);
   if ((base.exists ? base.sha256 : ABSENT) !== options.baseSha256) {
-    return refused("file changed since the diff was shown");
+    return refused2("file changed since the diff was shown");
   }
   let proposal;
   try {

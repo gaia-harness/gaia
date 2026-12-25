@@ -1,0 +1,196 @@
+import {describe, expect, test} from 'vitest';
+import type {FlowSteps} from '../flow-steps.js';
+import {AuditStop} from '../model.js';
+import {proseSummary} from '../prose-summary.js';
+import {runProseTier} from '../prose-tier.js';
+import type {Finding, FlowContext} from '../state.js';
+import {PROSE_SOURCE} from '../state.js';
+import type {NarrowPlan} from '../tier.js';
+import {finding} from './comment-fixtures.js';
+import {fakeEffects, ok} from './fake-effects.js';
+import {flowContext, proveNothing} from './fix-world.js';
+import {pairOf} from './pair-steps.js';
+import {passingSuite} from './suite-steps.js';
+
+const PAGE = 'wiki/modules/Styles.md';
+const RAISED_AT = 'c'.repeat(40);
+
+// Line 3 is the pull request's own; line 1 stood before it.
+const PAGE_LINES = ['An older claim.', '', 'A new claim', 'on two lines.'];
+const PAGE_DIFF = '@@ -3,0 +3,2 @@\n+A new claim\n+on two lines.\n';
+
+const plan = (overrides: Partial<NarrowPlan> = {}): NarrowPlan => ({
+  ancestor: 'b'.repeat(40),
+  isSpecialistSeed: false,
+  isWholeBranch: true,
+  paths: [PAGE],
+  priorFindings: [],
+  reason: 'the whole branch is wiki wording',
+  tier: 'prose',
+  ...overrides,
+});
+
+type Report = {
+  criterion?: string;
+  line?: number;
+  outcome?: Finding['outcome'];
+  text?: string;
+};
+
+const wording = ({
+  criterion = 'truthful',
+  line = 3,
+  outcome = 'recorded',
+  text = 'A new claim',
+}: Report): Finding => ({
+  ...finding({
+    file: PAGE,
+    id: `${PROSE_SOURCE}#1`,
+    line,
+    severity: 'Minor',
+    summary: proseSummary({criterion, fix: 'say what is true', text}),
+  }),
+  outcome,
+  raisedAt: RAISED_AT,
+  source: PROSE_SOURCE,
+});
+
+const uncommitted = {after: 'h', before: 'h', heldOut: [], isCommitted: false};
+
+const harness = (
+  found: readonly Finding[],
+  {whileCi = false}: {whileCi?: boolean} = {}
+): {context: FlowContext; log: string[]; steps: FlowSteps} => {
+  const log: string[] = [];
+  const context = flowContext(
+    fakeEffects({
+      onRun: ({args}) => {
+        if (args.includes('show')) return ok(PAGE_LINES.join('\n'));
+
+        return args.includes('--unified=0') ? ok(PAGE_DIFF) : undefined;
+      },
+    }),
+    async () => {
+      throw new Error('no model call');
+    }
+  );
+  const steps: FlowSteps = {
+    challengeFindings: async () => {},
+    checkDirection: async () => {},
+    judgeFinding: async () => {
+      throw new Error('nothing to judge');
+    },
+    recordPreexisting: proveNothing,
+    repairFinalGate: async () => uncommitted,
+    routeAudit: () => ({reason: 'test', route: 'specialist'}),
+    runFix: async () => uncommitted,
+    runOracles: async () => '',
+    runProseCheck: async () => {
+      if (!whileCi) context.state.findings.push(...found);
+
+      return undefined;
+    },
+    runPrReview: async () => [],
+    runReview: async () => [],
+    runReviewPair: async (...args) => pairOf(steps)(...args),
+    runSuite: passingSuite,
+    runWorthiness: async () => {},
+    waitForCi: async () => {
+      log.push('ci');
+
+      if (whileCi) context.state.findings.push(...found);
+
+      return {kind: 'green'};
+    },
+  };
+
+  return {context, log, steps};
+};
+
+const stopOf = async (run: Promise<void>): Promise<unknown> =>
+  run.then(
+    () => undefined,
+    (error: unknown) => error
+  );
+
+// The rule: a wording finding stops the run when it was left unfixed, says a
+// sentence is false, and that sentence is on a line the pull request wrote or
+// cannot be placed. A contradiction always has one side on such a line.
+describe('the wording check of a whole branch', () => {
+  test.each<[string, Report]>([
+    ['an unfixed untrue sentence of its own', {}],
+    ['an unfixed inaccurate one', {criterion: 'accurate'}],
+    ['one still open', {outcome: 'open'}],
+    ['one the fixer called polish', {outcome: 'polish'}],
+    ['a criterion it does not know', {criterion: 'wrong'}],
+    ['a sentence with no line', {line: 0}],
+    ['a quote that is not on its line', {text: 'Another claim'}],
+    [
+      'a quote running onto a line of its own',
+      {line: 2, text: 'A new claim on two lines.'},
+    ],
+    [
+      'a contradiction in an older line',
+      {criterion: 'consistent', line: 1, text: 'An older claim.'},
+    ],
+  ])('parks on %s', async (_name, report) => {
+    const found = wording(report);
+    const {context, log, steps} = harness([found]);
+
+    context.state.tier = plan();
+
+    const stop = await stopOf(runProseTier(context, steps));
+
+    expect(stop).toBeInstanceOf(AuditStop);
+    expect(stop).toMatchObject({stopping: [found], verdict: 'parked'});
+    expect(context.state.reviewedHead).toBeUndefined();
+    expect(context.state.isEveryStageRun).toBe(true);
+    expect(log).toEqual([]);
+  });
+
+  test.each<[string, Report]>([
+    ['an untrue sentence in an older line', {line: 1, text: 'An older claim.'}],
+    ['a fixed one', {outcome: 'fixed'}],
+    ['a refuted one', {outcome: 'refuted'}],
+    ['a long sentence', {criterion: 'brief'}],
+    ['a needless sentence', {criterion: 'no-op'}],
+    ['a loose term', {criterion: 'leading-words'}],
+  ])('ends clean on %s', async (_name, report) => {
+    const {context, steps} = harness([wording(report)]);
+
+    context.state.tier = plan();
+
+    expect(await stopOf(runProseTier(context, steps))).toBeUndefined();
+    expect(context.state.reviewedHead).toBe(context.preAuditHead);
+  });
+
+  test('a false sentence left by a fix during the CI wait parks too', async () => {
+    const {context, steps} = harness([wording({})], {whileCi: true});
+
+    context.state.tier = plan();
+
+    expect(await stopOf(runProseTier(context, steps))).toBeInstanceOf(
+      AuditStop
+    );
+  });
+
+  test('one a person accepted does not stop the run again', async () => {
+    const found = wording({});
+    const {context, steps} = harness([found]);
+
+    context.state.tier = plan();
+    context.state.everyAccept = [
+      {finding: {...found, number: 1}, reason: 'true enough'},
+    ];
+
+    expect(await stopOf(runProseTier(context, steps))).toBeUndefined();
+  });
+
+  test('a rerun from an earlier record keeps recording it', async () => {
+    const {context, steps} = harness([wording({})]);
+
+    context.state.tier = plan({isWholeBranch: undefined});
+
+    expect(await stopOf(runProseTier(context, steps))).toBeUndefined();
+  });
+});

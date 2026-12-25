@@ -84,7 +84,7 @@ RESOLVE_LABELS="$REPOSITORY/.gaia/scripts/resolve-audit-members.sh"
 CLASSIFIER="$REPOSITORY/.claude/hooks/lib/audit-scope.sh"
 CLASSES="$REPOSITORY/.gaia/audit/path-classes.json"
 [ -f "$CLASSES" ] || { fail "the staged bundle ships no .gaia/audit/path-classes.json"; exit 1; }
-if jq -e 'has("maintainerAudited") or has("maintainerSpecialist")' "$CLASSES" >/dev/null; then
+if jq -e 'has("maintainerAudited") or has("maintainerExecutedWiki") or has("maintainerSpecialist")' "$CLASSES" >/dev/null; then
   fail "the staged path classes still hold a maintainer class"; exit 1
 fi
 

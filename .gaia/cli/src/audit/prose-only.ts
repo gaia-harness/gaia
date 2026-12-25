@@ -1,6 +1,7 @@
 /**
  * The mechanical proof that a Markdown change is prose only: unchanged
- * frontmatter and directive comments (the `gaia:` and `gaia-` marker
+ * frontmatter (a new `updated:` date aside, where the caller allows it) and
+ * directive comments (the `gaia:` and `gaia-` marker
  * spellings among them), no fence, rule or other wordless line added, removed
  * or changed beyond its surrounding whitespace, nor a directive moved among
  * them, no code line or inline code span changed, and no text
@@ -287,12 +288,26 @@ const isTextMovedAcross = (
   );
 };
 
-const whyNotMarkdownProse = (
-  file: string,
-  before: string | undefined,
-  after: string | undefined
-): string | undefined => {
-  if (frontmatterOf(before) !== frontmatterOf(after)) {
+// A top-level line only, its value a plain date on both sides: a line holding
+// anything else is compared as written.
+const UPDATED_LINE = /^updated: (['"]?)\d{4}-\d{2}-\d{2}\1[ \t]*$/gm;
+
+const withoutUpdatedDate = (frontmatter: string): string =>
+  frontmatter.replaceAll(UPDATED_LINE, 'updated:');
+
+const whyNotMarkdownProse = ({
+  after,
+  before,
+  file,
+  isUpdatedDateAllowed = false,
+}: ProseCandidate): string | undefined => {
+  const [oldFrontmatter, currentFrontmatter] = [before, after].map((text) =>
+    isUpdatedDateAllowed ?
+      withoutUpdatedDate(frontmatterOf(text))
+    : frontmatterOf(text)
+  );
+
+  if (oldFrontmatter !== currentFrontmatter) {
     return `${file} changes its frontmatter`;
   }
 
@@ -321,6 +336,8 @@ export type ProseCandidate = {
   after: string | undefined;
   before: string | undefined;
   file: string;
+  /** A new date in the frontmatter's `updated:` line counts as no change. */
+  isUpdatedDateAllowed?: boolean;
 };
 
 // Markdown that tests compare against or release tooling parses, so its wording
@@ -331,11 +348,9 @@ const DATA_MARKDOWN = [
 ];
 
 /** Why one changed file is not prose only, or undefined when it is. */
-export const whyNotProse = ({
-  after,
-  before,
-  file,
-}: ProseCandidate): string | undefined => {
+export const whyNotProse = (candidate: ProseCandidate): string | undefined => {
+  const {file} = candidate;
+
   if (!file.endsWith('.md')) return `${file} is not Markdown`;
 
   // `labels docs --check` compares the page's generated span against
@@ -345,5 +360,5 @@ export const whyNotProse = ({
         DATA_MARKDOWN.some((pattern) => pattern.test(file))
     ) ?
       `${file} is Markdown that code reads as data`
-    : whyNotMarkdownProse(file, before, after);
+    : whyNotMarkdownProse(candidate);
 };

@@ -119,7 +119,7 @@ export const auditRecordSchema = z.strictObject({
       })
     )
     .optional(),
-  /** The earlier head a delta or prose run planned from. */
+  /** The earlier head, or the merge base, a delta or prose run planned from. */
   ancestor: sha.optional(),
   audit_folder: z.string(),
   base: z.string(),
@@ -178,6 +178,12 @@ export const auditRecordSchema = z.strictObject({
 });
 
 export type AuditRecord = z.infer<typeof auditRecordSchema>;
+
+/** `records`, the newest first. */
+export const newestFirst = (records: readonly AuditRecord[]): AuditRecord[] =>
+  records.toSorted((first, second) =>
+    second.written_at.localeCompare(first.written_at)
+  );
 
 /** The directory of records, which Claude's tools cannot write. */
 export const recordDirectory = (mainRoot: string): string =>

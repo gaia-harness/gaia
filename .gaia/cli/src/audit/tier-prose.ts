@@ -15,15 +15,11 @@ const TEST_FILE =
 export const isTestFile = (file: string): boolean =>
   TEST_FILE.test(path.posix.basename(file));
 
-/**
- * Whether a test file sits in `file`'s own folder, where the Markdown beside it
- * is likely an expected output; undefined when git cannot list the folder.
- */
-const isBesideTest = (
+/** Whether a test file sits in `folder` itself; undefined when git cannot list it. */
+const hasTestFile = (
   context: FlowContext,
-  file: string
+  folder: string
 ): boolean | undefined => {
-  const folder = path.posix.dirname(file);
   const listed = git(context, 'ls-files', '-z', '--', `:(literal)${folder}`);
 
   if (listed.exitCode !== 0) return undefined;
@@ -31,6 +27,43 @@ const isBesideTest = (
   return listed.stdout
     .split('\0')
     .some((entry) => path.posix.dirname(entry) === folder && isTestFile(entry));
+};
+
+/**
+ * Why one of `paths` may be a test's expected output, as Markdown in a test
+ * file's own folder likely is; undefined when none is.
+ */
+export const whyBesideTest = (
+  context: FlowContext,
+  paths: readonly string[]
+): string | undefined => {
+  const fileByFolder = new Map(
+    paths.map((file) => [path.posix.dirname(file), file])
+  );
+
+  for (const [folder, file] of fileByFolder) {
+    if (hasTestFile(context, folder) !== false) {
+      return `${file} sits beside a test file, or its folder cannot be listed`;
+    }
+  }
+
+  return undefined;
+};
+
+/** Why the file modes since `ancestor` rule out a proof by text, if they do. */
+export const whyModesUnprovable = (
+  context: FlowContext,
+  {ancestor, paths}: {ancestor: string; paths: readonly string[]}
+): string | undefined => {
+  const unprovable = unprovableModePaths(context, `${ancestor}..HEAD`);
+
+  if (unprovable === undefined) return 'the file modes could not be read';
+
+  const relinked = paths.find((file) => unprovable.has(file));
+
+  return relinked === undefined ? undefined : (
+      `${relinked} changes its file mode, or is a link or submodule`
+    );
 };
 
 /** Why the changes since `ancestor` are not proven prose only, if they are not. */
@@ -53,17 +86,13 @@ export const whyNotProseTier = (
     return 'a merge commit is in the delta';
   }
 
-  const unprovable = unprovableModePaths(context, `${ancestor}..HEAD`);
+  const modes = whyModesUnprovable(context, {ancestor, paths});
 
-  if (unprovable === undefined) return 'the file modes could not be read';
+  if (modes !== undefined) return modes;
 
   const isInstruction = instructionProseFor(context, classes);
 
   for (const file of paths) {
-    if (unprovable.has(file)) {
-      return `${file} changes its file mode, or is a link or submodule`;
-    }
-
     if (isInstruction(file)) return `${file} is instruction prose`;
 
     const why = whyNotProse({
@@ -73,11 +102,7 @@ export const whyNotProseTier = (
     });
 
     if (why !== undefined) return why;
-
-    if (isBesideTest(context, file) !== false) {
-      return `${file} sits beside a test file, or its folder cannot be listed`;
-    }
   }
 
-  return undefined;
+  return whyBesideTest(context, paths);
 };

@@ -7,8 +7,8 @@
 import path from 'node:path';
 import {
   CODE_SPAN,
-  DRIVER_PROSE_QUOTE,
   onOneLine,
+  PROSE_CHECK_QUOTE,
   QUOTED_SPAN,
 } from '../residue/left-row.js';
 import {singularize} from '../scaffold/service-names.js';
@@ -85,7 +85,7 @@ const withoutSingleQuoted = (text: string): string =>
 const withoutQuoted = (text: string): string =>
   withoutSingleQuoted(
     withoutStrayBacktick(
-      text.replace(DRIVER_PROSE_QUOTE, (quoted) => blanked(quoted.length))
+      text.replace(PROSE_CHECK_QUOTE, (quoted) => blanked(quoted.length))
     )
       .replaceAll(
         new RegExp(CODE_SPAN, 'g'),

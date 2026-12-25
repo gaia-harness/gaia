@@ -21,7 +21,7 @@ export const FOLDED_DETAIL_CLOSE = '</details>';
 const ROW_FOLD_OPEN = '<details><summary>Impact and suggested fix</summary>';
 
 /** Opens a prose-check finding's summary, so a person's own prose pass finds it; the criterion and the quoted text follow. */
-export const DRIVER_PROSE_PREFIX = 'prose on a driver hunk';
+export const PROSE_CHECK_PREFIX = 'prose check';
 
 /** The dot before each severity word; the word always follows, so no meaning rests on color. */
 const SEVERITY_DOTS = {
@@ -86,8 +86,8 @@ const rowText = (text: string): string =>
   oneLine(text).replaceAll(new RegExp(LOOK_FIELD_SPLIT, 'g'), '**$1**:');
 
 // The text a prose-check summary quotes, which may hold quotes of its own.
-export const DRIVER_PROSE_QUOTE = new RegExp(
-  String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
+export const PROSE_CHECK_QUOTE = new RegExp(
+  String.raw`(?<=^${PROSE_CHECK_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
 );
 
 // A double quote opens a quoted span only when no letter or digit precedes it
@@ -107,7 +107,7 @@ const leadOf = (problem: string): string =>
     firstSentence(
       // The quote marks stay: one opens a sentence.
       problem
-        .replace(DRIVER_PROSE_QUOTE, (quoted) => '_'.repeat(quoted.length))
+        .replace(PROSE_CHECK_QUOTE, (quoted) => '_'.repeat(quoted.length))
         .replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', '_'))
         .replaceAll(/(?<=(['/]))"(?=\1)/g, '_')
         .replaceAll(QUOTED_SPAN, (span, quoted: string) =>

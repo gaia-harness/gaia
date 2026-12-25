@@ -23,7 +23,7 @@
 #
 # A third `audited` set is derived at init, never stored: each tracked
 # `wiki/**/*.md` page whose repo-relative path occurs, as a fixed string, in a
-# file an `instruction` glob matches. Claude executes such a page as an
+# file an `instruction` glob matches. Claude may follow such a page as an
 # instruction, so it is audited although `wiki/**` is out of scope. The pages
 # under `wiki/meta/` and `wiki/index.md` are never in it. A caller
 # that names a tree-ish or a page base adds that commit's pages to the working
@@ -38,7 +38,7 @@
 # a branch that edits its own copy or shortens an owner cannot clear itself;
 # where that disagrees with the resolver, the audit record decides.
 #
-# `maintainerAudited` and `maintainerSpecialist` exist only in GAIA's own
+# The `maintainer*` classes exist only in GAIA's own
 # repository: the release scrub strips them, so an adopter's copy classifies
 # without them.
 #
@@ -113,7 +113,7 @@ _AUDIT_SCOPE_GLOB_AWK='
 # A key outside this list fails the read: a misspelled class would drop its
 # globs silently. A `$comment` or `_`-prefixed key is an adopter's note. The
 # driver's TypeScript reader keeps a verified copy of this list.
-_AUDIT_SCOPE_CLASS_KEYS=(app audited instruction lightHardFull maintainerAudited maintainerSpecialist outOfScope releaseSkip schema specialist)
+_AUDIT_SCOPE_CLASS_KEYS=(app audited executedWiki instruction lightHardFull maintainerAudited maintainerExecutedWiki maintainerSpecialist outOfScope releaseSkip schema specialist)
 
 # The jq program that flattens the definition into `<class>\t<glob>` records.
 # A file holding no JSON value or several, a schema other than 1, a class that

@@ -935,7 +935,7 @@ EOF
 
 @test "the shipped copy, without its maintainer keys, still audits the shipped audit machinery" {
   local classes="$BATS_TEST_TMPDIR/shipped-classes.json" path
-  jq 'del(.maintainerAudited, .maintainerSpecialist)' "$REPO_ROOT/.gaia/audit/path-classes.json" >"$classes"
+  jq 'del(.maintainerAudited, .maintainerExecutedWiki, .maintainerSpecialist)' "$REPO_ROOT/.gaia/audit/path-classes.json" >"$classes"
   # shellcheck source=/dev/null
   . "$SCOPE_LIBRARY"
   audit_scope_init "$REPO_ROOT" "$classes"

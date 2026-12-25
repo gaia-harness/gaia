@@ -526,20 +526,20 @@ describe('a row', () => {
   test.each([
     [
       'two quoted sentences',
-      'prose on a driver hunk (brief): "The gate waits. It then runs." Fix: Cut the second sentence.',
-      'prose on a driver hunk (brief): "The gate waits. It then runs."',
+      'prose check (brief): "The gate waits. It then runs." Fix: Cut the second sentence.',
+      'prose check (brief): "The gate waits. It then runs."',
       'Impact: not given by the review',
     ],
     [
       'one quoted sentence',
-      'prose on a driver hunk (brief): "The gate waits." Fix: Cut it.',
-      'prose on a driver hunk (brief): "The gate waits."',
+      'prose check (brief): "The gate waits." Fix: Cut it.',
+      'prose check (brief): "The gate waits."',
       'Impact: not given by the review',
     ],
     [
       'a quoted sentence that quotes another',
-      'prose on a driver hunk (brief): "The page says "Stop. Then go." twice. It repeats." Fix: Cut it to "once".',
-      'prose on a driver hunk (brief): "The page says "Stop. Then go." twice. It repeats."',
+      'prose check (brief): "The page says "Stop. Then go." twice. It repeats." Fix: Cut it to "once".',
+      'prose check (brief): "The page says "Stop. Then go." twice. It repeats."',
       'Impact: not given by the review',
     ],
     [
