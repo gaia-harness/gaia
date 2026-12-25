@@ -12,8 +12,8 @@
 # follows belongs to find.
 #
 # Not caught: an `rm` that is quoted or follows another word (`sudo rm`), with an
-# action word in a quoted operand; for `ssh` and `eval`, a backslash inside quotes
-# right before the separator.
+# action word in quotes; for `ssh` and `eval`, a backslash inside quotes right before
+# the separator.
 _rm_escaped_separator_ends() {
   if [[ "$1" =~ ^[[:space:]]*(ssh|eval)[[:space:]] ]]; then
     [[ "$1" =~ [\\]*$ ]]

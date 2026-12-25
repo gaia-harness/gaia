@@ -132,10 +132,11 @@ case "${BASH_SOURCE[0]}" in
   */*) _rm_library_directory="${BASH_SOURCE[0]%/*}/lib" ;;
   *) _rm_library_directory=lib ;;
 esac
-# Each path is written out, because the protected-set check reads from it which
-# files this loads.
+# Each path is written out on a line of its own, because the protected-set check
+# reads from them which files this loads, and misses the second of two on a line.
 for _rm_library in "$_rm_library_directory/rm-command-text.sh" \
-  "$_rm_library_directory/rm-scratch-paths.sh" "$_rm_library_directory/rm-target-verdict.sh"; do
+  "$_rm_library_directory/rm-scratch-paths.sh" \
+  "$_rm_library_directory/rm-target-verdict.sh"; do
   # shellcheck source=/dev/null
   [[ -f "$_rm_library" ]] && . "$_rm_library" 2>/dev/null
 done

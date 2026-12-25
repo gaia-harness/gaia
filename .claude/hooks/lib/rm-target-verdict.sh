@@ -88,7 +88,7 @@ deny() {
 # lib/rm-scratch-paths.sh loaded.
 # shellcheck disable=SC2154  # those locals belong to the caller
 _rm_judge_segment() {
-  local block_comment_opening=$'(^|[][[:space:](){},;=:>`\'"])/[*]'
+  local comment_opened_after_heredoc=$'(^|[^<])<<[^<].*[][[:space:](){},;=:>`\'"]/[*]'
   local rm_segment="$1" tokens token i word_count first_segment flags_given rm_label repository_root_physical
 
   # Tokenize and inspect non-flag args.
@@ -356,10 +356,12 @@ _rm_judge_segment() {
         ;;
       # Normalization keeps a trailing slash, so an arm that is not a prefix match
       # lists that spelling too. In a file written through a heredoc, a `*/` also
-      # closes a block comment. Not caught: a `*/` target in a call that holds both
-      # a `<<` and a `/*` that `block_comment_opening` matches.
+      # closes a block comment. Not caught: a `*/` target in a call that holds a
+      # `<<` and, after it, a `/*` that does not follow a name. When the call also has
+      # a substitution with a separator or a line break in it, such a `/*` before the
+      # `<<` counts too.
       '*'|'./*'|'*/')
-        [[ "$token" == '*/' && "$command" == *'<<'* && "$command" =~ $block_comment_opening ]] && continue
+        [[ "$token" == '*/' && "$command" =~ $comment_opened_after_heredoc ]] && continue
         deny "BLOCKED: ${rm_label} of unscoped glob ('*') is forbidden. It matches every folder in the working directory that is not hidden, and every file too unless a slash follows it."
         ;;
       .git|./.git|.git/*|./.git/*)

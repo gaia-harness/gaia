@@ -291,6 +291,12 @@ t' || failed=1
   expect_rm_verdict "a glob over folders after a glob over the root" deny 'ls /*; rm -rf */' || failed=1
   expect_rm_verdict "a glob over folders after a quoted /*" deny "git sparse-checkout set '/*'; rm -rf */" || failed=1
   expect_rm_verdict "a glob over folders before a glob over the root" deny 'rm -rf */; ls /*' || failed=1
+  expect_rm_verdict "a glob over folders after a here-string that holds /*" deny "cat <<< '/*'; rm -rf */" || failed=1
+  expect_rm_verdict "a glob over folders after a quoted /* and a heredoc" deny \
+    "ls '/*'; cat <<'E'"$'\n'a$'\n'E$'\n''rm -rf */' || failed=1
+  expect_rm_verdict "a block comment that starts with the rm" allow "cat > a.js <<'E'"$'\n''/*rm -rf dist */'$'\n'E || failed=1
+  expect_rm_verdict "a block comment after an rm on the same line" allow \
+    "cat > a.js <<'E'"$'\n''// rm -rf dist (/* note */ x)'$'\n'E || failed=1
   [ "$failed" -eq 0 ]
 }
 
