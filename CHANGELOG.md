@@ -26,6 +26,8 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **Park comments now shorten local paths:** in the question or detail that a parked run posts on its pull request, paths inside the project are made relative and your home folder is written `~`. The run's saved state keeps the full paths (#4541).
 - **A script Claude may not run directly is also refused behind grouped shell options:** `bash -euo pipefail <script>` was let through for GAIA's own hook-only scripts and is now refused like `bash <script>` (#4541).
 - **An untracked file no longer stops every audit after you accept a park:** when `gaia audit run` had stopped early and you accepted what it stopped on, a file git does not track, such as `notes.txt`, parked each new run without naming the file. The audit now hides such a file from its review and goes on (#4592).
+- **The test review no longer passes when its tools cannot run:** if TypeScript is not installed, is a 7.x release, or the tool reading your tests crashes, the merge now stops and names the cause and the next step, and the audit reports that the check could not run, instead of treating every changed test as nothing to review. A file that only fails to parse is still skipped.
+- **Unattended runs can no longer change the code that picks which tests get reviewed:** a change there now stops for a person.
 
 ## [2.4.2] - 2026-12-25
 
