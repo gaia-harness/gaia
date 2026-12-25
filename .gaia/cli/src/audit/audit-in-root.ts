@@ -17,7 +17,7 @@ import {priceCalls} from './price-calls.js';
 import {createProgress, stageOf} from './progress.js';
 import {publishVerdict} from './publish.js';
 import {publicCalls} from './run-security.js';
-import {isRecordedPreexisting} from './security-record.js';
+import {preexistingLine} from './security-record.js';
 import type {AuditFlow, AuditSession} from './session.js';
 import {runUntilSignal, tracked} from './session.js';
 import type {
@@ -53,22 +53,6 @@ export const offerLine = (state: AuditState): string | undefined => {
   return signal.isFired ?
       `specialist audit offered: ${signal.reasons.join('; ')}`
     : 'specialist audit not offered';
-};
-
-/**
- * How many security findings the run recorded, since the merge base already has
- * them, and the local file with their detail and proof: a clean verdict would
- * otherwise hide that a person still has them to rule on.
- */
-const preexistingLine = (
-  findings: readonly Finding[],
-  securityRecord: string | undefined
-): string | undefined => {
-  const count = findings.filter(isRecordedPreexisting).length;
-
-  if (count === 0 || securityRecord === undefined) return undefined;
-
-  return `${count} security ${count === 1 ? 'finding' : 'findings'} the merge base already has, recorded and not fixed: ${securityRecord}`;
 };
 
 type Stop = {
@@ -340,7 +324,11 @@ export const auditInRoot = async (
     process.stderr.write(`gaia audit: ${emptyBrief}\n`);
   }
 
-  const preexisting = preexistingLine(session.state.findings, securityRecord);
+  const preexisting = preexistingLine(
+    {effects, mainRoot: options.mainRoot, pr: options.pr},
+    session.state,
+    securityRecord
+  );
 
   if (preexisting !== undefined) process.stdout.write(`${preexisting}\n`);
 

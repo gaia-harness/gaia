@@ -8,10 +8,99 @@ import {isAcceptedFinding} from './accept.js';
 import {sandboxRunner} from './check-sandbox.js';
 import type {CheckRunner} from './check-sandbox.js';
 import {isProtectedCritical} from './leftover-settle.js';
+import {hunksBetween, isLineRemoved, shiftedLine} from './line-shift.js';
 import {provePreexisting} from './preexisting-check.js';
-import {isFlagged} from './run-security.js';
+import {findingFile, isFlagged, statedProblem} from './run-security.js';
+import {sameDefectOrigin} from './same-defect.js';
+import {isRecordedPreexisting} from './security-record.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor} from './state.js';
+
+/**
+ * A sibling the fixer reported carries its origin's flag even when the origin
+ * is held as security only for its file, so its mark counts only when the
+ * origin's own reviewer flagged it. An origin that cannot be found counts as
+ * not flagged.
+ */
+const isFlaggedByReviewer = (
+  findings: readonly Finding[],
+  finding: Finding
+): boolean => {
+  if (finding.source !== 'sibling') return true;
+
+  const id = sameDefectOrigin(finding.summary);
+  const origin = findings.find((entry) => entry.id === id);
+
+  return (
+    origin !== undefined &&
+    isFlagged(origin) &&
+    isFlaggedByReviewer(findings, origin)
+  );
+};
+
+// Whether the two cite one line, counted in the commit that raised each.
+const isSameLine = (
+  context: FlowContext,
+  recorded: Finding,
+  raised: Finding
+): boolean => {
+  const {line, raisedAt: from} = recorded;
+  const {raisedAt: to} = raised;
+
+  if (line === undefined || raised.line === undefined) {
+    return line === raised.line;
+  }
+
+  if (from === to) return line === raised.line;
+  if (from === undefined || to === undefined) return false;
+
+  const file = findingFile(recorded);
+  const hunks = hunksBetween(context, {file, from, to});
+
+  return (
+    hunks !== undefined &&
+    !isLineRemoved(line, hunks) &&
+    shiftedLine(line, hunks) === raised.line
+  );
+};
+
+/**
+ * Drops from the run each of `found` that raises again a security finding
+ * already recorded as on the merge base (reviews are never told of those), so
+ * one problem is checked, fixed and counted once. It must cite the same file,
+ * line and stated problem: a second instance stays its own finding and parks
+ * unless it is proven too. Returns whether a finding is still held, for the
+ * caller's own lists.
+ */
+export const dropRecordedReRaised = (
+  context: FlowContext,
+  found: readonly Finding[]
+): ((finding: Finding) => boolean) => {
+  const recorded = context.state.findings.filter(
+    (entry) => isRecordedPreexisting(entry) && !found.includes(entry)
+  );
+  const dropped = new Set(
+    found.filter((raised) => {
+      if (!isFlagged(raised)) return false;
+
+      const prior = recorded.find(
+        (entry) =>
+          findingFile(entry) === findingFile(raised) &&
+          statedProblem(entry.summary) === statedProblem(raised.summary) &&
+          isSameLine(context, entry, raised)
+      );
+
+      prior?.notes.push(`raised again as ${raised.id}`);
+
+      return prior !== undefined;
+    })
+  );
+  const isKept = (finding: Finding): boolean => !dropped.has(finding);
+
+  context.state.findings = context.state.findings.filter(isKept);
+
+  return isKept;
+};
 
 /**
  * Whether the run would park on `finding` only because nothing fixed it. A
@@ -25,6 +114,7 @@ import {isCriticalOrMajor} from './state.js';
 const isUnfixedPark = (context: FlowContext, finding: Finding): boolean => {
   if (
     !isFlagged(finding) ||
+    !isFlaggedByReviewer(context.state.findings, finding) ||
     !isCriticalOrMajor(finding) ||
     finding.challenger === 'requirement-conflict' ||
     finding.discardedTestTargets !== undefined ||

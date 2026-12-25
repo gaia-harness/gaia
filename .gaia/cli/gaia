@@ -31403,6 +31403,19 @@ var entryKey = ({
   id,
   summary
 }) => JSON.stringify([id, file2, summary]);
+var countRecordedProofs = (effects, file2) => {
+  const record2 = writtenRecordSchema.safeParse(
+    parseJson(effects.readFile(file2) ?? "")
+  );
+  return record2.success ? record2.data.findings.filter((entry) => entry.proof !== void 0).length : 0;
+};
+var preexistingLine = ({ effects, mainRoot, pr }, { accepted, findings }, securityRecord) => {
+  const found = findings.filter(isRecordedPreexisting).length;
+  const count = accepted.length > 0 && securityRecord !== void 0 ? Math.max(found, countRecordedProofs(effects, securityRecord)) : found;
+  if (count === 0) return void 0;
+  const location2 = securityRecord ?? path23.join(recordDirectory(mainRoot), `security-preexisting-${pr}-*.json`);
+  return `${count} security ${count === 1 ? "finding" : "findings"} the merge base already has, recorded and not fixed: ${location2}`;
+};
 var readStandingSecurity = ({
   effects,
   mainRoot,
@@ -37604,6 +37617,7 @@ var settleCarriedLeftovers = (state, standing, {
 
 // src/audit/check-sandbox.ts
 import { realpathSync as realpathSync4 } from "node:fs";
+import { homedir as homedir2 } from "node:os";
 import path60 from "node:path";
 var CHECK_TIMEOUT_SECONDS2 = 60;
 var TOOLS = ["bash", "git", "node"];
@@ -37647,10 +37661,17 @@ var seatbeltProfile = ({
   bin,
   scratch,
   script: script2,
+  toolFolders = [],
   tools,
   tree
 }) => {
-  const readable = subpaths([...MACOS_READABLE, bin, scratch, tree]);
+  const readable = subpaths([
+    ...MACOS_READABLE,
+    ...toolFolders,
+    bin,
+    scratch,
+    tree
+  ]);
   return [
     "(version 1)",
     "(deny default)",
@@ -37667,6 +37688,7 @@ var bubblewrapArguments = ({
   bin,
   scratch,
   script: script2,
+  toolFolders = [],
   tools,
   tree
 }) => [
@@ -37678,7 +37700,11 @@ var bubblewrapArguments = ({
   "/proc",
   "--dev",
   "/dev",
-  ...[bin, script2, tree, ...tools].flatMap((file2) => ["--ro-bind", file2, file2]),
+  ...[bin, script2, tree, ...toolFolders, ...tools].flatMap((file2) => [
+    "--ro-bind",
+    file2,
+    file2
+  ]),
   "--bind",
   scratch,
   scratch,
@@ -37712,6 +37738,21 @@ var readCheckAnswer = (exitCode, stdout) => {
   return printed === "present" || printed === "absent" ? printed : "unclear";
 };
 var isUnder = (file2, folders) => folders.some((folder) => file2.startsWith(`${folder}/`));
+var toolAccess = (program, { home, platform }) => {
+  const readable = platform === "darwin" ? MACOS_READABLE : LINUX_READABLE;
+  if (isUnder(program, readable)) return {};
+  const binary = path60.dirname(program);
+  const folder = path60.dirname(binary);
+  const isOwnFolder = path60.basename(binary) === "bin" && isUnder(folder, [home]) && path60.dirname(folder) !== home && folder !== path60.join(home, ".local/share");
+  return isOwnFolder ? { folder, tool: program } : { tool: program };
+};
+var realHome = () => {
+  try {
+    return realpathSync4(homedir2());
+  } catch {
+    return homedir2();
+  }
+};
 var SANDBOX_WRAPPER = [
   `ulimit -t ${CHECK_TIMEOUT_SECONDS2} -f 10240 || exit 1`,
   'cd "$1" || exit 1',
@@ -37728,13 +37769,18 @@ var runCheckInSandbox = async (context, { script: script2, tree }) => {
   effects.mkdir(bin);
   effects.mkdir(scratch);
   const tools = [];
+  const toolFolders = [];
+  const home = realHome();
   for (const name of TOOLS) {
     const program = name === "node" ? realpathSync4(process.execPath) : commandPath(context, name);
     if (program !== void 0) {
       succeeded("ln", effects.run("ln", ["-s", program, path60.join(bin, name)]));
-      if (!isUnder(program, [...MACOS_READABLE, ...LINUX_READABLE])) {
-        tools.push(program);
-      }
+      const { folder: installFolder, tool } = toolAccess(program, {
+        home,
+        platform: process.platform
+      });
+      if (tool !== void 0) tools.push(tool);
+      if (installFolder !== void 0) toolFolders.push(installFolder);
     }
   }
   const scriptFile = realpathSync4(script2);
@@ -37743,6 +37789,7 @@ var runCheckInSandbox = async (context, { script: script2, tree }) => {
     bin,
     scratch,
     script: scriptFile,
+    toolFolders,
     tools,
     tree: treeFolder
   });
@@ -37822,14 +37869,20 @@ var trees = ["empty", "base", "edited", "head"];
 var isProvenPreexisting = (results) => trees.every((tree) => results[tree] === PROVING_RESULTS[tree]);
 var exportTree = (context, { index, revision, tree }) => {
   const env = { ...process.env, GIT_INDEX_FILE: index };
-  for (const args of [
-    ["read-tree", revision],
-    ["checkout-index", "--all", `--prefix=${tree}/`]
-  ]) {
+  const commands = {
+    "checkout-index": [
+      `--attr-source=${revision}`,
+      "checkout-index",
+      "--all",
+      `--prefix=${tree}/`
+    ],
+    "read-tree": ["read-tree", revision]
+  };
+  for (const name of ["read-tree", "checkout-index"]) {
     succeeded(
-      `git ${args[0] ?? ""}`,
+      `git ${name}`,
       runBounded(context, EXPORT_TIMEOUT_SECONDS, {
-        argv: ["git", "-C", context.root, ...args],
+        argv: ["git", "-C", context.root, ...commands[name]],
         env
       })
     );
@@ -37867,7 +37920,9 @@ var writeCheck = async (context, finding) => {
   const result = await context.call({
     jsonSchema: PREEXISTING_CHECK_SCHEMA,
     kind: PROMPT2,
-    label: `Pre-existing check: ${publicName(finding)}`,
+    // The part before the first colon is posted as the public progress status,
+    // so it does not say which check this is.
+    label: `Judge: pre-existing check: ${publicName(finding)}`,
     model: "opus",
     prompt: readPrompt(context, PROMPT2, {
       BASE: context.base,
@@ -37964,7 +38019,21 @@ var provePreexisting = async (context, finding, runner) => {
     });
     return void 0;
   }
-  const check3 = await writeCheck(context, finding);
+  let check3;
+  try {
+    check3 = await writeCheck(context, finding);
+  } catch (error62) {
+    if (error62 instanceof AuditStop && error62.verdict === "interrupted") {
+      throw error62;
+    }
+    logEvent(context, {
+      detail: String(error62).slice(0, 1e3),
+      finding: finding.id,
+      kind: PROMPT2,
+      results: "call failed"
+    });
+    return void 0;
+  }
   if (check3 === void 0) {
     logEvent(context, {
       finding: finding.id,
@@ -37994,8 +38063,44 @@ var provePreexisting = async (context, finding, runner) => {
 };
 
 // src/audit/preexisting-settle.ts
+var isFlaggedByReviewer = (findings, finding) => {
+  if (finding.source !== "sibling") return true;
+  const id = sameDefectOrigin(finding.summary);
+  const origin = findings.find((entry) => entry.id === id);
+  return origin !== void 0 && isFlagged(origin) && isFlaggedByReviewer(findings, origin);
+};
+var isSameLine = (context, recorded, raised) => {
+  const { line, raisedAt: from } = recorded;
+  const { raisedAt: to } = raised;
+  if (line === void 0 || raised.line === void 0) {
+    return line === raised.line;
+  }
+  if (from === to) return line === raised.line;
+  if (from === void 0 || to === void 0) return false;
+  const file2 = findingFile(recorded);
+  const hunks = hunksBetween(context, { file: file2, from, to });
+  return hunks !== void 0 && !isLineRemoved(line, hunks) && shiftedLine(line, hunks) === raised.line;
+};
+var dropRecordedReRaised = (context, found) => {
+  const recorded = context.state.findings.filter(
+    (entry) => isRecordedPreexisting(entry) && !found.includes(entry)
+  );
+  const dropped = new Set(
+    found.filter((raised) => {
+      if (!isFlagged(raised)) return false;
+      const prior = recorded.find(
+        (entry) => findingFile(entry) === findingFile(raised) && statedProblem(entry.summary) === statedProblem(raised.summary) && isSameLine(context, entry, raised)
+      );
+      prior?.notes.push(`raised again as ${raised.id}`);
+      return prior !== void 0;
+    })
+  );
+  const isKept = (finding) => !dropped.has(finding);
+  context.state.findings = context.state.findings.filter(isKept);
+  return isKept;
+};
 var isUnfixedPark = (context, finding) => {
-  if (!isFlagged(finding) || !isCriticalOrMajor(finding) || finding.challenger === "requirement-conflict" || finding.discardedTestTargets !== void 0 || context.state.findings.some(
+  if (!isFlagged(finding) || !isFlaggedByReviewer(context.state.findings, finding) || !isCriticalOrMajor(finding) || finding.challenger === "requirement-conflict" || finding.discardedTestTargets !== void 0 || context.state.findings.some(
     ({ discardedTestTargets }) => discardedTestTargets?.includes(finding.id)
   ) || finding.source.startsWith("security-test-")) {
     return false;
@@ -39309,7 +39414,7 @@ var parkedStanding = (context) => {
 };
 
 // src/audit/re-raised-minors.ts
-var isSameLine = (context, entry, raised) => {
+var isSameLine2 = (context, entry, raised) => {
   const { file: file2, line, raisedAt: from } = entry;
   const { raisedAt: to } = raised;
   if (context.loop === void 0 && line === void 0) {
@@ -39363,7 +39468,7 @@ var foldOne = (context, { prior, raised }) => {
   }
   return raised;
 };
-var isSameDefect = (context, entry, raised) => !isSecurityHeld(context, raised, entry) && raised.isFlaggedSecurity !== true && entry.file === raised.file && entry.summary === raised.summary && isSameLine(context, entry, raised);
+var isSameDefect = (context, entry, raised) => !isSecurityHeld(context, raised, entry) && raised.isFlaggedSecurity !== true && entry.file === raised.file && entry.summary === raised.summary && isSameLine2(context, entry, raised);
 var isFoldable = ({ loop }, { outcome }) => outcome === "open" || outcome === "deferred" || loop === void 0 && LEFT_STANDING.includes(outcome);
 var foldReRaised = (context, found, carried) => {
   const folded = /* @__PURE__ */ new Set();
@@ -39744,8 +39849,9 @@ var prReviewPath = async (flow, carried = []) => {
     async () => steps.runPrReview(context)
   );
   const isKept = dropReRaised(context, reviewed.found, carried);
-  const found = reviewed.found.filter(isKept);
-  const unchallenged = reviewed.unchallenged.filter(isKept);
+  const isUnrecorded = dropRecordedReRaised(context, reviewed.found);
+  const found = reviewed.found.filter(isKept).filter(isUnrecorded);
+  const unchallenged = reviewed.unchallenged.filter(isKept).filter(isUnrecorded);
   for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
     finding.outcome = "recorded";
   }
@@ -43591,11 +43697,6 @@ var offerLine = (state) => {
   if (state.route !== "default" || signal === void 0) return void 0;
   return signal.isFired ? `specialist audit offered: ${signal.reasons.join("; ")}` : "specialist audit not offered";
 };
-var preexistingLine = (findings, securityRecord) => {
-  const count = findings.filter(isRecordedPreexisting).length;
-  if (count === 0 || securityRecord === void 0) return void 0;
-  return `${count} security ${count === 1 ? "finding" : "findings"} the merge base already has, recorded and not fixed: ${securityRecord}`;
-};
 var DRIVER_ERROR_REASON = "driver error: details recorded locally";
 var stopFor = (error62) => {
   const message = error62 instanceof Error ? error62.message : String(error62);
@@ -43816,7 +43917,11 @@ var auditInRoot = async (effects, {
     process.stderr.write(`gaia audit: ${emptyBrief}
 `);
   }
-  const preexisting = preexistingLine(session.state.findings, securityRecord);
+  const preexisting = preexistingLine(
+    { effects, mainRoot: options.mainRoot, pr: options.pr },
+    session.state,
+    securityRecord
+  );
   if (preexisting !== void 0) process.stdout.write(`${preexisting}
 `);
   const offer = offerLine(session.state);
@@ -49538,7 +49643,7 @@ var run10 = async (args) => {
 
 // src/fitness/inventory.ts
 import { readFileSync as readFileSync25, statSync as statSync13 } from "node:fs";
-import { homedir as homedir2 } from "node:os";
+import { homedir as homedir3 } from "node:os";
 import path107 from "node:path";
 
 // src/fitness/inventory-stores.ts
@@ -49757,7 +49862,7 @@ var run11 = (args) => {
     });
     return EXIT_CODES.COULD_NOT_RUN;
   }
-  const home = process.env.HOME ?? homedir2();
+  const home = process.env.HOME ?? homedir3();
   process.stdout.write(
     `${JSON.stringify(redactDeep(buildInventory(root, home)), null, 2)}
 `

@@ -1,7 +1,11 @@
 /** Which findings get the pre-existing check before a park. */
 import {describe, expect, test, vi} from 'vitest';
 import type {CheckRunner} from '../check-sandbox.js';
-import {recordPreexisting} from '../preexisting-settle.js';
+import {
+  dropRecordedReRaised,
+  recordPreexisting,
+} from '../preexisting-settle.js';
+import {sameDefectPrefix} from '../same-defect.js';
 import type {Finding} from '../state.js';
 import {finding, flowContext, newWorld, worldEffects} from './fix-world.js';
 
@@ -48,6 +52,87 @@ describe('recordPreexisting', () => {
     expect(isWorking).toHaveBeenCalledTimes(Number(isChecked));
   });
 });
+
+// A sibling takes its origin's flag even when the origin is held only for its
+// file, so the origin's own flag decides.
+test.each<[string, boolean]>([
+  ['flagged by its reviewer', true],
+  ['marked security only for its file', false],
+])('a sibling of a finding %s', async (_name, isOriginFlagged) => {
+  const isWorking = vi.fn<CheckRunner['isWorking']>(async () => false);
+  const context = flowContext(worldEffects(newWorld()), async () => {
+    throw new Error('no sandbox, so no call');
+  });
+  const sibling = finding({
+    ...SECURITY,
+    id: 'sibling#1',
+    isFlaggedSecurity: true,
+    source: 'sibling',
+    summary: `${sameDefectPrefix('review#1')} returns the wrong constant`,
+  });
+
+  context.state.findings.push(
+    finding({
+      ...SECURITY,
+      isFlaggedSecurity: isOriginFlagged,
+      outcome: 'fixed',
+    }),
+    sibling
+  );
+
+  await recordPreexisting(context, [sibling], {
+    isWorking,
+    run: async () => 'unclear',
+  });
+
+  expect(isWorking).toHaveBeenCalledTimes(Number(isOriginFlagged));
+});
+
+// Every row but the first is a second finding of its own, which parks unless it
+// is proven too.
+test.each<[string, Partial<Finding>, boolean]>([
+  ['the same file, line and problem', {}, true],
+  ['another file', {file: 'src/other.ts'}, false],
+  ['another line', {line: 90}, false],
+  ['another problem', {summary: 'leaks the key'}, false],
+])(
+  'a review raising a recorded finding again with %s',
+  (_name, overrides, isFolded) => {
+    const context = flowContext(worldEffects(newWorld()), async () => {
+      throw new Error('no call');
+    });
+    const recorded = finding({
+      ...SECURITY,
+      line: 4,
+      outcome: 'recorded',
+      preexisting: {
+        base: 'b'.repeat(40),
+        edits: [],
+        head: 'c'.repeat(40),
+        method: 'calls limit()',
+        results: {
+          base: 'present',
+          edited: 'absent',
+          empty: 'absent',
+          head: 'present',
+        },
+        script: '# harmless',
+      },
+    });
+    const raised = finding({
+      ...SECURITY,
+      id: 'pr-review#1',
+      isFlaggedSecurity: true,
+      line: 4,
+      ...overrides,
+    });
+
+    context.state.findings.push(recorded, raised);
+
+    expect(dropRecordedReRaised(context, [raised])(raised)).toBe(!isFolded);
+    expect(context.state.findings).toHaveLength(isFolded ? 1 : 2);
+  }
+);
 
 test('a finding whose abandoned fix discarded a security test is not checked', async () => {
   const isWorking = vi.fn<CheckRunner['isWorking']>(async () => false);

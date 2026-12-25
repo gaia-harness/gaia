@@ -31,6 +31,7 @@ import {judgeStanding} from './judge-standing.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import {unfinishedPark} from './model.js';
+import {dropRecordedReRaised} from './preexisting-settle.js';
 import {proseBudget} from './prose-check.js';
 import {dropReRaised, foldTriedMinors} from './re-raised-minors.js';
 import {
@@ -170,8 +171,11 @@ export const prReviewPath = async (
   );
 
   const isKept = dropReRaised(context, reviewed.found, carried);
-  const found = reviewed.found.filter(isKept);
-  const unchallenged = reviewed.unchallenged.filter(isKept);
+  const isUnrecorded = dropRecordedReRaised(context, reviewed.found);
+  const found = reviewed.found.filter(isKept).filter(isUnrecorded);
+  const unchallenged = reviewed.unchallenged
+    .filter(isKept)
+    .filter(isUnrecorded);
 
   for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
     finding.outcome = 'recorded';

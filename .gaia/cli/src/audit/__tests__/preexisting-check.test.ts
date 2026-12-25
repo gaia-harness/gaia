@@ -16,6 +16,7 @@ import {execGaiaGit} from '../../util/git-env.js';
 import type {RunCheckScript} from '../check-sandbox.js';
 import {checkAnswers} from '../check-sandbox.js';
 import {realEffects} from '../effects.js';
+import {AuditStop, unfinishedPark} from '../model.js';
 import type {CallResult} from '../model.js';
 import type {
   CheckEdit,
@@ -28,6 +29,7 @@ import {
   provePreexisting,
 } from '../preexisting-check.js';
 import {recordPreexisting} from '../preexisting-settle.js';
+import {stageOf} from '../progress.js';
 import {recordDirectory} from '../record.js';
 import type {FlowContext} from '../state.js';
 import {callResult} from './challenge-fixtures.js';
@@ -241,6 +243,74 @@ describe('provePreexisting', () => {
     });
 
     await expect(prove(contextAt(base))).resolves.toBeDefined();
+  });
+
+  test('the merge base is exported with its own attributes, not the branch ones', async () => {
+    const base = commit({'limit.cjs': WRONG});
+
+    commit({'.gitattributes': '*.cjs text eol=crlf\n'});
+
+    const exported: string[] = [];
+
+    await prove(contextAt(base), async (context, paths) => {
+      const file = path.join(paths.tree, 'limit.cjs');
+
+      if (existsSync(file)) exported.push(readFileSync(file, 'utf8'));
+
+      return readLimit(context, paths);
+    });
+
+    // The first export is the merge base's.
+    expect(exported[0]).toBe(WRONG);
+  });
+
+  test('the merge base and the head are each exported with their own commit attributes, never the working tree ones', async () => {
+    // `ident` expands `$Id$` on checkout and `eol=crlf` rewrites line ends, so
+    // each export shows which attributes it was written with.
+    const text = `// $Id$\n${WRONG}`;
+    const base = commit({'limit.cjs': text});
+
+    commit({'.gitattributes': '*.cjs text eol=crlf\n'});
+    // Never committed: only the audited working tree holds it.
+    writeFileSync(path.join(folder, 'repo', '.gitattributes'), '*.cjs ident\n');
+
+    const exported: string[] = [];
+
+    await prove(contextAt(base), async (context, paths) => {
+      const file = path.join(paths.tree, 'limit.cjs');
+
+      if (existsSync(file)) exported.push(readFileSync(file, 'utf8'));
+
+      return readLimit(context, paths);
+    });
+
+    // In run order: the merge base, the edited merge base, the head. The empty
+    // tree holds no file.
+    expect(exported).toHaveLength(3);
+    expect(exported[0]).toBe(text);
+    expect(exported[2]).toBe(text.replaceAll('\n', '\r\n'));
+  });
+
+  test('a call that throws is no proof, and the public stage does not name the check', async () => {
+    const base = commit({'limit.cjs': WRONG});
+    const call = vi.fn<FlowContext['call']>(async () => {
+      throw unfinishedPark('a read-only step changed the tree');
+    });
+
+    await expect(prove(contextAt(base, call))).resolves.toBeUndefined();
+    expect(stageOf(call.mock.calls[0]?.[0].label ?? '')).toBe('Judge');
+  });
+
+  test('an interruption during the call still interrupts the run', async () => {
+    const base = commit({'limit.cjs': WRONG});
+
+    await expect(
+      prove(
+        contextAt(base, async () => {
+          throw new AuditStop('interrupted', 'signal');
+        })
+      )
+    ).rejects.toThrow('signal');
   });
 
   test.each<[string, Partial<CallResult>]>([

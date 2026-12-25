@@ -14,7 +14,7 @@ import {runBounded} from './bounded-run.js';
 import {freshStep, publicName, publicStem} from './challenge.js';
 import type {CheckAnswer, CheckRunner} from './check-sandbox.js';
 import {CHECK_TIMEOUT_SECONDS} from './check-sandbox.js';
-import {readPrompt} from './model.js';
+import {AuditStop, readPrompt} from './model.js';
 import {recordDirectory} from './record.js';
 import {recordedDetail} from './security-record.js';
 import type {Finding, FlowContext} from './state.js';
@@ -84,7 +84,10 @@ export const isProvenPreexisting = (results: CheckResults): boolean =>
 /**
  * Writes the files committed at `revision` into `tree`, through an index of its
  * own. `git archive` would leave out the paths the tree's own `.gitattributes`
- * marks `export-ignore`, so a branch could choose what the check sees.
+ * marks `export-ignore`, so a branch could choose what the check sees. The
+ * attributes that convert a file on checkout (`eol`, `ident`) come from
+ * `revision` too, never from the working tree; a git too old for
+ * `--attr-source` fails here, which proves nothing.
  */
 const exportTree = (
   context: Pick<FlowContext, 'effects' | 'root'>,
@@ -92,14 +95,21 @@ const exportTree = (
 ): void => {
   const env = {...process.env, GIT_INDEX_FILE: index};
 
-  for (const args of [
-    ['read-tree', revision],
-    ['checkout-index', '--all', `--prefix=${tree}/`],
-  ]) {
+  const commands = {
+    'checkout-index': [
+      `--attr-source=${revision}`,
+      'checkout-index',
+      '--all',
+      `--prefix=${tree}/`,
+    ],
+    'read-tree': ['read-tree', revision],
+  };
+
+  for (const name of ['read-tree', 'checkout-index'] as const) {
     succeeded(
-      `git ${args[0] ?? ''}`,
+      `git ${name}`,
       runBounded(context, EXPORT_TIMEOUT_SECONDS, {
-        argv: ['git', '-C', context.root, ...args],
+        argv: ['git', '-C', context.root, ...commands[name]],
         env,
       })
     );
@@ -174,7 +184,9 @@ const writeCheck = async (
   const result = await context.call({
     jsonSchema: PREEXISTING_CHECK_SCHEMA,
     kind: PROMPT,
-    label: `Pre-existing check: ${publicName(finding)}`,
+    // The part before the first colon is posted as the public progress status,
+    // so it does not say which check this is.
+    label: `Judge: pre-existing check: ${publicName(finding)}`,
     model: 'opus',
     prompt: readPrompt(context, PROMPT, {
       BASE: context.base,
@@ -320,7 +332,26 @@ export const provePreexisting = async (
     return undefined;
   }
 
-  const check = await writeCheck(context, finding);
+  let check: Check | undefined;
+
+  // A call that throws (it changed the tree, say) must not replace the park the
+  // caller is about to make with one that names no finding.
+  try {
+    check = await writeCheck(context, finding);
+  } catch (error: unknown) {
+    if (error instanceof AuditStop && error.verdict === 'interrupted') {
+      throw error;
+    }
+
+    logEvent(context, {
+      detail: String(error).slice(0, 1000),
+      finding: finding.id,
+      kind: PROMPT,
+      results: 'call failed',
+    });
+
+    return undefined;
+  }
 
   if (check === undefined) {
     logEvent(context, {

@@ -81,6 +81,49 @@ const entryKey = ({
   summary: string;
 }): string => JSON.stringify([id, file, summary]);
 
+// The findings in the written record `file` that carry a proof; 0 when it
+// cannot be read.
+const countRecordedProofs = (
+  effects: Pick<Effects, 'readFile'>,
+  file: string
+): number => {
+  const record = writtenRecordSchema.safeParse(
+    parseJson(effects.readFile(file) ?? '')
+  );
+
+  return record.success ?
+      record.data.findings.filter((entry) => entry.proof !== undefined).length
+    : 0;
+};
+
+/**
+ * How many security findings were recorded, since the merge base already has
+ * them, and the local file with their detail and proof: a clean verdict would
+ * otherwise hide that a person still has them to rule on. A run on accepts
+ * starts without the findings its parked run recorded, so it counts the record
+ * too. With no record written (interrupted, or publishing failed), the line
+ * names the proof files each finding was kept in.
+ */
+export const preexistingLine = (
+  {effects, mainRoot, pr}: {effects: Effects; mainRoot: string; pr: number},
+  {accepted, findings}: {accepted: readonly unknown[]; findings: Finding[]},
+  securityRecord: string | undefined
+): string | undefined => {
+  const found = findings.filter(isRecordedPreexisting).length;
+  const count =
+    accepted.length > 0 && securityRecord !== undefined ?
+      Math.max(found, countRecordedProofs(effects, securityRecord))
+    : found;
+
+  if (count === 0) return undefined;
+
+  const location =
+    securityRecord ??
+    path.join(recordDirectory(mainRoot), `security-preexisting-${pr}-*.json`);
+
+  return `${count} security ${count === 1 ? 'finding' : 'findings'} the merge base already has, recorded and not fixed: ${location}`;
+};
+
 /**
  * The findings `security-<pr>.json` holds that were not refuted; none when it is
  * absent or cannot be read.

@@ -17,6 +17,7 @@ import {
   readCheckAnswer,
   sandboxCommand,
   sandboxRunner,
+  toolAccess,
 } from '../check-sandbox.js';
 import {realEffects} from '../effects.js';
 import type {FlowContext} from '../state.js';
@@ -153,6 +154,86 @@ describe('sandboxRunner', () => {
     expect(existsSync(path.join(folder, 'tree/new'))).toBe(false);
   }, 30_000);
 
+  test('a tool under the home folder reads its own install folder and nothing beside it', async () => {
+    const home = path.join(folder, 'home');
+    const install = path.join(home, 'tools/git');
+
+    mkdirSync(path.join(install, 'bin'), {recursive: true});
+    writeFileSync(path.join(install, 'bin/git'), '#!/bin/sh\n', {mode: 0o755});
+    writeFileSync(path.join(install, 'library'), 'library\n');
+    writeFileSync(path.join(home, 'private.txt'), 'private\n');
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('PATH', `${install}/bin:${process.env.PATH ?? ''}`);
+
+    await expect(answerOf(succeeds(`cat ${install}/library`))).resolves.toBe(
+      'present'
+    );
+    await expect(answerOf(succeeds(`cat ${home}/private.txt`))).resolves.toBe(
+      'absent'
+    );
+  });
+
+  // Every path is relative to the home folder. The script always reads the tool
+  // program, which shows that the sandbox opened this one.
+  test.each<[string, string, string, CheckAnswer]>([
+    [
+      'its own install folder is readable',
+      'tools/git/bin/git',
+      'tools/git/library',
+      'present',
+    ],
+    [
+      'a file in the home folder is not readable',
+      'tools/git/bin/git',
+      'private.txt',
+      'absent',
+    ],
+    [
+      'a file beside its install folder is not readable',
+      'tools/git/bin/git',
+      'tools/private.txt',
+      'absent',
+    ],
+    [
+      'a program in ~/bin opens no file of the home folder',
+      'bin/git',
+      'private.txt',
+      'absent',
+    ],
+    [
+      'a program in ~/.local/bin opens no file of ~/.local',
+      '.local/bin/git',
+      '.local/private.txt',
+      'absent',
+    ],
+    [
+      'a program in ~/.local/share/bin opens no file of ~/.local/share',
+      '.local/share/bin/git',
+      '.local/share/private.txt',
+      'absent',
+    ],
+    [
+      'a program outside a bin folder opens no file beside its folder',
+      'tools/git/git',
+      'tools/private.txt',
+      'absent',
+    ],
+  ])('a tool under the home folder: %s', async (_name, tool, file, answer) => {
+    const home = path.join(folder, 'home');
+    const program = path.join(home, tool);
+    const data = path.join(home, file);
+
+    mkdirSync(path.dirname(program), {recursive: true});
+    mkdirSync(path.dirname(data), {recursive: true});
+    writeFileSync(program, '#!/bin/sh\n', {mode: 0o755});
+    writeFileSync(data, 'private\n');
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('PATH', `${path.dirname(program)}:${process.env.PATH ?? ''}`);
+
+    await expect(answerOf(succeeds(`cat ${program}`))).resolves.toBe('present');
+    await expect(answerOf(succeeds(`cat ${data}`))).resolves.toBe(answer);
+  });
+
   test('a failing script gives no clear answer', async () => {
     await expect(answerOf('echo present; exit 1\n')).resolves.toBe('unclear');
   });
@@ -169,6 +250,33 @@ describe('readCheckAnswer', () => {
     ['other output beside the word', 0, 'checking\npresent\n', 'unclear'],
   ])('%s', (_name, exitCode, stdout, answer) => {
     expect(readCheckAnswer(exitCode, stdout)).toBe(answer);
+  });
+});
+
+describe('toolAccess', () => {
+  const home = '/home/me';
+
+  // A system folder is one of the platform's own list only; under home, a tool
+  // brings its install folder unless that folder is shared with other data.
+  test.each<[string, NodeJS.Platform, ReturnType<typeof toolAccess>]>([
+    ['/usr/local/git/bin/git', 'darwin', {tool: '/usr/local/git/bin/git'}],
+    ['/usr/local/git/bin/git', 'linux', {}],
+    ['/usr/bin/git', 'darwin', {}],
+    [
+      '/home/me/.local/git/bin/git',
+      'linux',
+      {folder: '/home/me/.local/git', tool: '/home/me/.local/git/bin/git'},
+    ],
+    ['/home/me/bin/git', 'linux', {tool: '/home/me/bin/git'}],
+    ['/home/me/.local/bin/git', 'linux', {tool: '/home/me/.local/bin/git'}],
+    [
+      '/home/me/.local/share/bin/git',
+      'linux',
+      {tool: '/home/me/.local/share/bin/git'},
+    ],
+    ['/home/me/tools/git/git', 'linux', {tool: '/home/me/tools/git/git'}],
+  ])('%s on %s', (program, platform, access) => {
+    expect(toolAccess(program, {home, platform})).toEqual(access);
   });
 });
 
