@@ -189,6 +189,43 @@ describe('the wording check beside a fix review', () => {
     expect(outcomes(run)).toContainEqual(['fix-review-2#1', 'fixed']);
   });
 
+  test('Minors whose shared fix was abandoned are each fixed alone in the last round', async () => {
+    const run = wordingHarness({
+      reviews: {review: [MINOR, {...MINOR, line: 40}]},
+    });
+    const {runFix} = run.steps;
+
+    run.context.isUnacceptedAuthored = () => true;
+
+    run.steps.runFix = async (...args) => {
+      const outcome = await runFix(...args);
+
+      if (args[1] !== 'review') return outcome;
+
+      for (const finding of args[2]) {
+        finding.outcome = 'open';
+        finding.notes.push('fix 1 failed: the gate failed');
+      }
+
+      return {
+        ...outcome,
+        abandoned: new FixAbandoned('the gate failed', 'the gate failed'),
+        isCommitted: false,
+      };
+    };
+
+    await runFlow(run.context, run.steps);
+
+    expect(run.fixed.slice(1)).toEqual([
+      ['last-round-retry-1', ['review#1']],
+      ['last-round-retry-2', ['review#2']],
+    ]);
+    expect(outcomes(run)).toEqual([
+      ['review#1', 'fixed'],
+      ['review#2', 'fixed'],
+    ]);
+  });
+
   test('a check that gives no answer stops the run, with the review’s finding kept', async () => {
     const run = wordingHarness({
       reviews: {'fix-review-1': [MAJOR], review: [MAJOR]},
@@ -307,6 +344,18 @@ describe('a later check that quotes a finding again', () => {
 
     expect(recordProse(context, answer(overrides))).toHaveLength(entries - 1);
     expect(context.state.findings).toHaveLength(entries);
+  });
+
+  test('one no fix landed on gives way to the one raised again, left to fix', () => {
+    const {context, found} = contextWithFound();
+
+    recordLeft(context, found, 'no fix of it landed');
+
+    const raised = recordProse(context, answer());
+
+    expect(raised.map(({outcome}) => outcome)).toEqual(['open']);
+    expect(context.state.findings).toEqual(raised);
+    expect(raised[0]?.id).not.toBe(found[0]?.id);
   });
 
   test('one its fix claimed to settle is a new entry', () => {

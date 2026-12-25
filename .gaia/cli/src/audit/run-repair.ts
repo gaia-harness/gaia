@@ -199,6 +199,20 @@ const repairedBy = (
   return (finding) => (isRecheckedOnceFixed(context, finding) ? paths : []);
 };
 
+/** Two fixes made in turn, as the one span a single fix review reads. */
+export const joinFixes = (
+  first: FixOutcome,
+  second: FixOutcome
+): FixOutcome => {
+  if (!first.isCommitted) return second;
+
+  const heldOut = [...first.heldOut, ...second.heldOut];
+
+  return second.isCommitted ?
+      {...second, before: first.before, heldOut}
+    : {...first, heldOut};
+};
+
 /**
  * One round's fix. An authored Minor goes in its own fix after the round's
  * other one (`needsOwnFix`), so an overrun of a Minor's scope budget that does
@@ -231,15 +245,7 @@ export const fixRound = async (
     minors
   );
 
-  if (!first.isCommitted) return second;
-
-  return second.isCommitted ?
-      {
-        ...second,
-        before: first.before,
-        heldOut: [...first.heldOut, ...second.heldOut],
-      }
-    : {...first, heldOut: [...first.heldOut, ...second.heldOut]};
+  return joinFixes(first, second);
 };
 
 // The findings no earlier run already judged worth fixing.

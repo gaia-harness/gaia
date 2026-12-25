@@ -11,10 +11,17 @@ import {PROSE_SOURCE} from './state.js';
 const quotedText = ({summary}: Finding): string | undefined =>
   DRIVER_PROSE_QUOTE.exec(summary)?.[0];
 
+/** Why a wording finding is recorded when no fix of it was committed. */
+export const NO_FIX_LANDED = 'no fix of it landed';
+
+const isUntried = ({notes}: Finding): boolean =>
+  notes.some((note) => note.endsWith(NO_FIX_LANDED));
+
 /**
  * `raised` less each finding that quotes the same text, on the same line of the
  * same file, as one a fix of this run already left standing. The one dropped
- * leaves the run too, so the comment lists the defect once.
+ * leaves the run too, so the comment lists the defect once. A match no fix ever
+ * landed on is dropped instead, so the one raised still gets its fix.
  */
 export const foldRepeats = (
   context: FlowContext,
@@ -28,6 +35,7 @@ export const foldRepeats = (
       !isCarried(context, finding)
   );
   const repeats = new Set<Finding>();
+  const superseded = new Set<Finding>();
 
   for (const finding of raised) {
     const text = quotedText(finding);
@@ -39,11 +47,16 @@ export const foldRepeats = (
         isSameLine(context, entry, finding)
     );
 
-    if (prior !== undefined) {
+    if (prior !== undefined && isUntried(prior)) {
+      finding.notes.push(`raised before as ${prior.id}`);
+      superseded.add(prior);
+    } else if (prior !== undefined) {
       prior.notes.push(`raised again as ${finding.id}`);
       repeats.add(finding);
     }
   }
 
-  return raised.filter(dropFindings(context, repeats));
+  return raised.filter(
+    dropFindings(context, new Set([...repeats, ...superseded]))
+  );
 };

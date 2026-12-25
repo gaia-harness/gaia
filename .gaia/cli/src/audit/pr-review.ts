@@ -19,6 +19,9 @@ import {DELTA_PROMPT} from './tier.js';
 
 const ATTEMPTS = 2;
 
+/** The park reason when the reviewer's guard saw the tree change. */
+export const PR_REVIEWER_CHANGED_TREE = 'the PR reviewer changed the tree';
+
 const script = (context: FlowContext, name: string): string =>
   path.join(context.machineryRoot, '.gaia/scripts', name);
 
@@ -258,7 +261,7 @@ const attemptReview = async (
       kind: 'pr-review-tree-changed',
     });
 
-    throw unfinishedPark('the PR reviewer changed the tree');
+    throw unfinishedPark(PR_REVIEWER_CHANGED_TREE);
   }
 
   return parseArray(context.effects.readFile(output) ?? '');

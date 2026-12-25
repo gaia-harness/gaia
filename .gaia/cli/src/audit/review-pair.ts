@@ -4,8 +4,12 @@
  * would change the audit's state, and a security one a file the PR review's
  * guard watches, while the PR review still runs.
  */
-import {snapshotTree} from './model.js';
-import {readPrReview, recordPrReview} from './pr-review.js';
+import {AuditStop, snapshotTree} from './model.js';
+import {
+  PR_REVIEWER_CHANGED_TREE,
+  readPrReview,
+  recordPrReview,
+} from './pr-review.js';
 import {readReview, recordReview, reviewCallSteps} from './run-review.js';
 import type {ReviewCall} from './run-review.js';
 import {holdsSecurity} from './run-security.js';
@@ -33,7 +37,16 @@ export const runReviewPair = async (
   });
   const settled = await Promise.allSettled([
     readReview(
-      {...context, beside: {settled: prReviewing, treeBefore}},
+      {
+        ...context,
+        beside: {
+          isOwnTreeChange: (failure) =>
+            failure instanceof AuditStop &&
+            failure.message === PR_REVIEWER_CHANGED_TREE,
+          settled: prReviewing,
+          treeBefore,
+        },
+      },
       call,
       range
     ),
@@ -57,7 +70,8 @@ export const runReviewPair = async (
     context.state.reviewedHead = context.preAuditHead;
   }
 
-  fulfilledOrThrow(context, settled);
+  // The PR review's first: its change to the tree is what the run stops on.
+  fulfilledOrThrow(context, [prReview, review]);
 
   if (isWidened) {
     const whole = await readPrReview(context, {step: 'pr-review-whole'});

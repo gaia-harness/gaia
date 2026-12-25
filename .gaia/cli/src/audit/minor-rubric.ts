@@ -201,6 +201,27 @@ export const authoredOpenMinors = (
   );
 };
 
+/**
+ * The open authored Minors among `findings` whose abandoned fix another finding
+ * shared, so none was ever tried on its own.
+ */
+export const sharedAbandonMinors = (
+  context: MinorContext,
+  findings: readonly Finding[]
+): Finding[] =>
+  findings.filter(
+    (finding) =>
+      finding.outcome === 'open' &&
+      isFixableMinor(context, finding) &&
+      finding.notes.some(
+        (note) =>
+          isAbandonedFixNote(note) &&
+          context.state.findings.some(
+            (other) => other !== finding && other.notes.includes(note)
+          )
+      )
+  );
+
 /** The note a deferred finding carries, which the judge reads. */
 export const deferralNote = (deferral: Deferral): string =>
   `deferred (criterion ${deferral.criterion}, by the ${deferral.by}): ${deferral.reason}`;

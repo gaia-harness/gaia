@@ -48,56 +48,69 @@ export const owedCommit = (context: OwedContext): string | undefined => {
 };
 
 /**
- * Records that `fix`'s commit owes a suite, when it changed anything a suite
- * could test. Returns what takes the record back, for a commit that is undone.
+ * Records that a fix commit about to be made owes a suite, before its sha is
+ * known, so a run stopped as the commit lands leaves the record. `restore` takes
+ * it back, for a commit that is refused or undone. `name` puts the commit's sha
+ * in it, or takes it back when the commit changed nothing a suite could test.
  */
 export const markSuiteOwed = (
-  context: FlowContext,
-  fix: FixRecord
-): (() => void) => {
-  const paths = changedPaths(context, `${fix.before}..${fix.after}`);
-
-  if (paths !== undefined && selectGatePaths(paths).length === 0) {
-    return () => {};
-  }
-
+  context: FlowContext
+): {name: (fix: FixRecord) => void; restore: () => void} => {
   const earlier = owedCommit(context);
 
-  write(context, fix.after);
-
-  return () => {
+  const restore = (): void => {
     write(context, earlier ?? SETTLED);
+  };
+
+  write(context, '');
+
+  return {
+    name: (fix) => {
+      const paths = changedPaths(context, `${fix.before}..${fix.after}`);
+
+      if (paths !== undefined && selectGatePaths(paths).length === 0) restore();
+      else write(context, fix.after);
+    },
+    restore,
   };
 };
 
 /**
- * Clears the record after a suite passed on `head`, unless the commit it names
- * is a later one, which that suite did not test.
+ * Clears the record after a suite passed on `head`, only when `head` is the
+ * commit it names or a later one. A commit since dropped from the branch is
+ * neither, so it stays owed. A record that names no commit takes any head.
  */
 export const settleSuiteOwed = (context: OwedContext, head: string): void => {
   const commit = owedCommit(context);
 
-  if (commit === undefined) return;
+  if (commit === undefined || head === '') return;
 
-  const isLater =
-    commit !== '' &&
-    commit !== head &&
-    git(context, 'merge-base', '--is-ancestor', head, commit).exitCode === 0;
+  const isCovered =
+    commit === '' ||
+    commit === head ||
+    git(context, 'merge-base', '--is-ancestor', commit, head).exitCode === 0;
 
-  if (!isLater) write(context, SETTLED);
+  if (isCovered) write(context, SETTLED);
 };
 
 /** The line a run prints when an earlier one had left a suite owed. */
 export const owedSuiteLine = (
   context: OwedContext,
-  {owedSuiteCommit}: Pick<AuditState, 'owedSuiteCommit'>
+  {
+    owedSuiteCommit,
+    suitePassedHead,
+  }: Pick<AuditState, 'owedSuiteCommit' | 'suitePassedHead'>
 ): string | undefined => {
   if (owedSuiteCommit === undefined) return undefined;
 
-  const ending =
-    owedCommit(context) === undefined ?
-      'this run ran the suite and it passed'
-    : 'the suite has still not passed';
+  let ending = 'this run ran the suite and it passed';
+
+  if (owedCommit(context) !== undefined) {
+    ending =
+      suitePassedHead === git(context, 'rev-parse', 'HEAD').stdout.trim() ?
+        'the suite passed on this head, which does not hold that fix, so it stays owed'
+      : 'the suite has still not passed';
+  }
 
   return `an earlier audit run stopped before the full test suite passed on its fix; ${ending}`;
 };

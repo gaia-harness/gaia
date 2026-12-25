@@ -384,6 +384,33 @@ describe('callModel', () => {
     });
   });
 
+  test('a lasting change the call beside says it made itself keeps the answer', async () => {
+    let isChanged = false;
+    const effects = fakeEffects({
+      onRun: ({args}) =>
+        isChanged && args.includes('--porcelain') ? ok('?? tmp') : undefined,
+      onSpawn: (spec_, fake) => {
+        isChanged = true;
+
+        return childWriting({result: 'done'})(spec_, fake);
+      },
+    });
+    const context = contextFor(effects);
+    const treeBefore = snapshotTree(effects, context.root);
+    const failed = Promise.reject(new Error('it changed the tree'));
+
+    failed.catch(() => {});
+
+    await expect(
+      callModel(
+        context,
+        spec({
+          beside: {isOwnTreeChange: () => true, settled: failed, treeBefore},
+        })
+      )
+    ).resolves.toMatchObject({result: 'done'});
+  });
+
   test('a change to the tree still there once the call beside it settles parks', async () => {
     await expect(callBesideAChange({isLasting: true})).rejects.toEqual(
       unfinishedPark('a read-only step changed the tree')

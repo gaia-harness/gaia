@@ -4,6 +4,7 @@ import {runReviewPair} from '../review-pair.js';
 import type {FlowContext, StepCall} from '../state.js';
 import {callResult} from './challenge-fixtures.js';
 import {deferred} from './deferred.js';
+import {fail} from './fake-effects.js';
 import type {FakeEffects} from './fake-effects.js';
 import {flowContext, newWorld, SCRATCH, worldEffects} from './fix-world.js';
 
@@ -85,6 +86,33 @@ describe('runReviewPair', () => {
     expect(context.state.reviewedHead).toBe(context.preAuditHead);
     expect(context.state.hasPrReviewRun).toBeUndefined();
     expect(context.state.prReviewedHead).toBeUndefined();
+  });
+
+  test('a tree the PR reviewer changed is told to the first review as not its own', async () => {
+    let isBlamedOnPrReview: boolean | undefined;
+    const effects = worldEffects(newWorld());
+    const {run} = effects;
+
+    effects.run = (command, args, options) =>
+      args.includes('compare') ? fail() : run(command, args, options);
+
+    const context = flowContext(effects, async ({beside, kind}) => {
+      if (kind === 'pr-review') return callResult({});
+
+      const [settled] = await Promise.allSettled([beside?.settled]);
+
+      isBlamedOnPrReview =
+        settled.status === 'rejected' &&
+        beside?.isOwnTreeChange?.(settled.reason);
+
+      return reviewed('kept');
+    });
+
+    await expect(runReviewPair(context, CALL, 'base...HEAD')).rejects.toThrow(
+      'the PR reviewer changed the tree'
+    );
+    expect(isBlamedOnPrReview).toBe(true);
+    expect(summaries(context)).toEqual(['kept']);
   });
 
   test('a first review with no answer parks, and the PR review is kept', async () => {

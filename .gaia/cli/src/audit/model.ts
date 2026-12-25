@@ -22,6 +22,11 @@ import {superviseChild} from './supervise.js';
  * wait on the call.
  */
 export type Beside = {
+  /**
+   * Whether its failure says it changed the tree itself, so the call keeps its
+   * own answer instead of parking for that change.
+   */
+  isOwnTreeChange?: (failure: unknown) => boolean;
   settled: Promise<unknown>;
   /** `snapshotTree` from before it started. */
   treeBefore: string;
@@ -337,8 +342,13 @@ export const callModel = async (
   let isChanged = isTreeChanged();
 
   if (isChanged && spec.beside !== undefined) {
-    await Promise.allSettled([spec.beside.settled]);
-    isChanged = isTreeChanged();
+    const [beside] = await Promise.allSettled([spec.beside.settled]);
+
+    isChanged =
+      !(
+        beside.status === 'rejected' &&
+        spec.beside.isOwnTreeChange?.(beside.reason) === true
+      ) && isTreeChanged();
   }
 
   if (isChanged) {

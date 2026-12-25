@@ -148,7 +148,7 @@ const recordFailure = (context: FlowContext, {logFile}: SuiteRun): Finding => {
  * finding, whatever the fixer said of it; a failure opens it.
  */
 export const recordSuite = (context: FlowContext, run: SuiteRun): void => {
-  const {suite} = context;
+  const {state, suite} = context;
 
   if (suite === undefined) return;
 
@@ -167,6 +167,7 @@ export const recordSuite = (context: FlowContext, run: SuiteRun): void => {
     return;
   }
 
+  state.suitePassedHead = run.head;
   settleSuiteOwed(context, run.head);
 
   if (suite.finding !== undefined) suite.finding.outcome = 'fixed';
@@ -214,13 +215,18 @@ export const parkOnFailingSuite = (context: FlowContext): void => {
 
 /**
  * The end of any audit: when a commit still owes a suite, runs it, and parks
- * unless it passes. A flow that ran its own suites leaves nothing owed, so this
- * is for a commit an earlier, stopped run left.
+ * unless it passes. It is for a commit an earlier, stopped run left. One dropped
+ * from the branch stays owed after a pass, so a head this run already passed on
+ * is not run again.
  */
 export const requireOwedSuite = async (
   context: SuiteContext
 ): Promise<void> => {
   if (owedCommit(context) === undefined) return;
+
+  const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
+
+  if (context.state.suitePassedHead === head) return;
 
   const result = await runSuiteAlone(context, 'owed', runSuite);
 
@@ -232,5 +238,6 @@ export const requireOwedSuite = async (
 
   if (!result.isPassing) throw suitePark('the full test suite fails');
 
+  context.state.suitePassedHead = result.head;
   settleSuiteOwed(context, result.head);
 };

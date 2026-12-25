@@ -4,6 +4,7 @@ import type {AuditStop} from '../model.js';
 import {deferred} from './deferred.js';
 import type {FakeEffects} from './fake-effects.js';
 import {ok} from './fake-effects.js';
+import {finding} from './fix-world.js';
 import {fixesOf, MAJOR, stopOf} from './run-harness.js';
 import {OWED_FILE, suiteFinding, suiteHarness} from './suite-harness.js';
 import type {SuiteAnswer} from './suite-harness.js';
@@ -156,6 +157,30 @@ describe('the suite beside a fix review', () => {
       'review fix-review-1 c0...c1',
       'suite fix-review-1-again',
     ]);
+  });
+
+  test('a repair of the suite after the final gate has that gate run again', async () => {
+    const run = suiteHarness({}, ['fail', 'pass']);
+    const {repairFinalGate} = run.steps;
+    let gates = 0;
+
+    // The first final gate commits a repair, whose fix review the suite runs beside.
+    run.steps.repairFinalGate = async (context) => {
+      gates += 1;
+
+      if (gates > 1) return repairFinalGate(context);
+
+      run.log.push('final gate');
+
+      return run.steps.runFix(context, 'final-gate-repair', [
+        finding({id: 'final-gate#1', source: 'final-gate'}),
+      ]);
+    };
+
+    expect(await stopOf(run)).toBeUndefined();
+    expect(
+      run.log.filter((line) => /^(?:final gate|fix test-suite)$/u.test(line))
+    ).toEqual(['final gate', 'fix test-suite', 'final gate']);
   });
 
   test('a failing suite whose repair commits nothing parks the run', async () => {
