@@ -76,6 +76,26 @@ run_wrapper() {
   done
 }
 
+@test "an unlisted file type is keyed by its path alone" {
+  printf '.provider {}\n' > "$PACKAGE/app/theme.scss"
+  run_wrapper
+  first="$KEY"
+
+  echo "case: an edit keeps the cache"
+  printf '.changed {}\n' >> "$PACKAGE/app/theme.scss"
+  run_wrapper
+  [ "$KEY" = "$first" ]
+
+  previous="$first"
+  mv "$PACKAGE/app/theme.scss" "$PACKAGE/app/renamed.scss"
+  run_wrapper
+  [ "$KEY" != "$previous" ] || { echo "same key after a rename" >&2; return 1; }
+  previous="$KEY"
+  rm "$PACKAGE/app/renamed.scss"
+  run_wrapper
+  [ "$KEY" != "$previous" ] || { echo "same key after a delete" >&2; return 1; }
+}
+
 @test "a cache file at the directory path is replaced, and eslint's exit status passes through" {
   : > "$CACHE"
   export ESLINT_STATUS=1

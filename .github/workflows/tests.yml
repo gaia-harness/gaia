@@ -16,24 +16,34 @@ concurrency:
 permissions: {}
 
 jobs:
-  # One leg per end of the supported Node range (engines.node is
-  # `^24.15.0 || >=26.0.0`): `pinned` runs every check on the Node that
-  # .node-version pins, `26` runs the Vitest suite alone. The job below this one
-  # carries the required check name and needs both.
+  # The `pinned` leg runs every check on the Node that .node-version pins. The
+  # job below this one carries the required check name and reads this result.
+  # gaia:maintainer-only:start
+  # A second leg, `26`, runs the Vitest suite alone: one leg per end of the
+  # supported Node range (engines.node is `^24.15.0 || >=26.0.0`).
+  # gaia:maintainer-only:end
   tests:
     name: App suite (Node ${{ matrix.node }})
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     strategy:
+      # gaia:maintainer-only:start
       # Each leg reports in full, so one failure does not hide the other's.
       fail-fast: false
+      # gaia:maintainer-only:end
       matrix:
-        node: [pinned, '26']
+        node:
+          - pinned
+          # gaia:maintainer-only:start
+          - '26'
+          # gaia:maintainer-only:end
     # Set by the leg whose key it is, once every step of that leg passed or had
     # nothing to test; a leg that skipped the suite for a dependency bump sets
     # nothing.
     outputs:
       tested_pinned: ${{ steps.tested.outputs.tested_pinned }}
+      # gaia:maintainer-only:start
       tested_26: ${{ steps.tested.outputs.tested_26 }}
+      # gaia:maintainer-only:end
     # 30 minutes bounds execution: a job that hits the cap is cancelled and
     # reports an ordinary red check to re-run rather than hanging. A full run
     # here is a few minutes: typecheck, lint, Vitest (whose storybook and
@@ -142,7 +152,7 @@ jobs:
       # root-level entries are the shared manifests and config: the one
       # workspace lockfile and manifest, `.node-version`, `.gaia/packages.json`
       # (the package registry the harness reads), this workflow, the apt archive
-      # cache action and the Lint step's script, which both serve this job.
+      # cache action, the Lint step's script and the lint cache wrapper.
       # `pnpm-workspace.yaml` and `.npmrc` are here because pnpm 11 reads
       # install behavior from them that the lockfile's own `settings:` block
       # does not carry, so a change to either can break `--frozen-lockfile` for
@@ -164,7 +174,7 @@ jobs:
           # rename detection reports only the new path, and a move to docs/
           # would read as no relevant change while its importers break.
           changed=$(set -o pipefail; git diff --name-only -z --no-renames "${CHECK_BASE}...HEAD" | tr '\0' '\n')
-          pattern='^(apps|packages)/|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.node-version)$|^\.gaia/packages\.json$|^\.github/workflows/tests\.yml$|^\.github/actions/gaia-apt-cache/|^\.gaia/scripts/frontend-lint-delta\.sh$'
+          pattern='^(apps|packages)/|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.node-version)$|^\.gaia/packages\.json$|^\.github/workflows/tests\.yml$|^\.github/actions/gaia-apt-cache/|^\.gaia/scripts/(frontend-lint-delta\.sh|eslint-keyed-cache\.mjs)$'
           if grep -qE "$pattern" < <(printf '%s\n' "$changed"); then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
@@ -317,9 +327,9 @@ jobs:
           NODE_LEG: ${{ matrix.node }}
         run: echo "tested_${NODE_LEG}=true" >> "$GITHUB_OUTPUT"
 
-  # The required check. `always()` keeps it from being skipped when a leg fails,
-  # and anything but `success` from the legs, `skipped` and `cancelled`
-  # included, fails it. A leg with nothing to test concludes `success`.
+  # The required check. `always()` keeps it from being skipped when the suite
+  # fails, and anything but `success` from the suite, `skipped` and `cancelled`
+  # included, fails it. A run with nothing to test concludes `success`.
   vitest-and-playwright:
     name: Vitest and Playwright
     needs: [tests]
@@ -328,27 +338,38 @@ jobs:
     timeout-minutes: 2
     permissions: {}
     steps:
-      - name: Require both Node versions to have concluded success
+      - name: Require the suite to have concluded success
         env:
           SUITES_RESULT: ${{ needs.tests.result }}
         run: |
-          # `cancelled` means no leg failed and at least one was cancelled, by a
+          # `cancelled` means nothing failed and the suite was cancelled, by a
           # newer run or at its time limit. The GAIA audit reads this title so
           # that it does not count this failure as a check that was red.
           if [ "$SUITES_RESULT" = "cancelled" ]; then
             echo "::notice title=Cancelled legs::$SUITES_RESULT"
           fi
           if [ "$SUITES_RESULT" != "success" ]; then
-            echo "::error::the suite did not conclude success on both Node versions: $SUITES_RESULT" >&2
+            echo "::error::the suite did not conclude success: $SUITES_RESULT" >&2
             exit 1
           fi
       # What a later push to the pull request compares with;
       # .github/audit/resolve-check-base.sh reads the notice by its title.
+      # The condition is in the script, one line per leg: a single `if:`
+      # expression cannot name a leg that some copies of this file do not have.
       - name: Record the tested commit
-        if: needs.tests.outputs.tested_pinned == 'true' && needs.tests.outputs.tested_26 == 'true'
         env:
           TESTED_COMMIT: ${{ github.sha }}
-        run: echo "::notice title=Tested commit::${TESTED_COMMIT}"
+          TESTED_PINNED: ${{ needs.tests.outputs.tested_pinned }}
+          # gaia:maintainer-only:start
+          TESTED_26: ${{ needs.tests.outputs.tested_26 }}
+          # gaia:maintainer-only:end
+        run: |
+          set -eu
+          [ "$TESTED_PINNED" = true ] || exit 0
+          # gaia:maintainer-only:start
+          [ "$TESTED_26" = true ] || exit 0
+          # gaia:maintainer-only:end
+          echo "::notice title=Tested commit::${TESTED_COMMIT}"
 
   # Lints the shell a pull request changes and runs the project's bats suite
   # when shell changed. It has no paths filter so it always reports, which is

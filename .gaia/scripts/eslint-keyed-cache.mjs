@@ -34,7 +34,9 @@ const repositoryRoot = path.resolve(
 // plus the lockfiles and workspace file. A type or config file anywhere else,
 // such as in a sibling app, is not covered, and neither is one reached through
 // a symlinked directory, which is not followed. Stylesheets and assets count: a
-// lint rule reads the stylesheet, and an import of an asset must resolve.
+// lint rule reads the stylesheet, and an import of an asset must resolve. A file
+// of any other type counts by its path alone, so deleting or renaming one that is
+// imported starts cold while editing it does not.
 const sharedSourceDirectory = 'packages';
 const dependencyFiles = [
   'pnpm-lock.yaml',
@@ -43,8 +45,8 @@ const dependencyFiles = [
   'node_modules/.pnpm/lock.yaml',
 ];
 // The dot files are formatter settings, which lint also reads.
-const inputFileNames =
-  /(?:\.(?:[cm]?[jt]sx?|json|css|svg|png|jpe?g|gif|webp|avif|ico|woff2?)|^\.(?:editorconfig|prettierrc))$/u;
+const contentFileNames =
+  /(?:\.(?:[cm]?[jt]sx?|json|ya?ml|css|svg|png|jpe?g|gif|webp|avif|ico|woff2?)|^\.(?:editorconfig|prettierrc))$/u;
 const ignoredDirectories = new Set(['.git', 'node_modules']);
 // Output that changes without any input changing. Matched from the linted
 // package's root only: a source folder can share one of these names.
@@ -87,16 +89,18 @@ const listInputFiles = (directory, {packageDirectory, recurse = true} = {}) =>
       return isSkipped ? [] : listInputFiles(entryPath, {packageDirectory});
     }
 
-    return inputFileNames.test(entry.name) ? [entryPath] : [];
+    return [entryPath];
   });
 
 const hashInputs = (packageDirectory) => {
-  const files = [
+  // A set: the root listing already holds some of the dependency files.
+  const inputs = new Set([
     ...listInputFiles(packageDirectory, {packageDirectory}),
     ...listInputFiles(path.join(repositoryRoot, sharedSourceDirectory)),
     ...listInputFiles(repositoryRoot, {recurse: false}),
     ...dependencyFiles.map((file) => path.join(repositoryRoot, file)),
-  ].sort();
+  ]);
+  const files = [...inputs].sort();
   const hash = createHash('sha256');
 
   for (const file of files) {
@@ -104,6 +108,7 @@ const hashInputs = (packageDirectory) => {
     // symlink that names no file.
     if (!statSync(file, {throwIfNoEntry: false})?.isFile()) continue;
     hash.update(`${path.relative(repositoryRoot, file)}\0`);
+    if (!contentFileNames.test(path.basename(file))) continue;
     hash.update(createHash('sha256').update(readFileSync(file)).digest());
   }
 
