@@ -1621,7 +1621,7 @@ report() {
 # refuse_held: the refusal while the tree's marker stands, whatever wrote it.
 refuse_held() {
   describe_held
-  respond "the autonomy sweep holds this tree, for a change to a protected path, a conflict in one or a failed check of the protected set, and the run has not parked yet.$HELD_TEXT$(next_step)"
+  respond "the autonomy sweep holds this tree, for a change to a protected path, a conflict in one or a failed check of the protected set.$HELD_TEXT$(next_step)"
 }
 
 # stop_unverified <reason>: a stop already held once ends, but the tree is

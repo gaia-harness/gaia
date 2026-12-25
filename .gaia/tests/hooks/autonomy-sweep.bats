@@ -78,7 +78,7 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
   # The hold: a write-capable call is refused, a read and the park command pass.
   pre Bash '{"command": "ls"}'
   denied
-  [[ "$(reason)" == *"has not parked yet"* ]]
+  [[ "$(reason)" == *"the autonomy sweep holds this tree"* ]]
   pre Edit '{"file_path": "'"$TREE"'/apps/web/src/app.ts"}'
   denied
   pre Grep '{"pattern": "x"}'
@@ -740,7 +740,7 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
   [ "$(cat "$TREE/.claude/rules/r.md")" = rule ]
   hook_event "$SWEEP" SessionStart
   [ "$status" -eq 0 ]
-  [[ "$(reason)" == *"has not parked yet"* ]]
+  [[ "$(reason)" == *"the autonomy sweep holds this tree"* ]]
 }
 
 # bash_call_passes <command>: every autonomy hook the tree registers on
@@ -1151,7 +1151,7 @@ bash_call_passes() {
     echo "refused case: $command"
     pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
     denied || return 1
-    [[ "$(reason)" == *"has not parked yet"* ]] || return 1
+    [[ "$(reason)" == *"the autonomy sweep holds this tree"* ]] || return 1
   done
   held
 }
@@ -1192,7 +1192,7 @@ bash_call_passes() {
       rm -f "$TREE/.git/index.lock"
       pre Bash '{"command": "ls"}'
       denied || return 1
-      [[ "$(reason)" == *"has not parked yet"* ]] || return 1
+      [[ "$(reason)" == *"the autonomy sweep holds this tree"* ]] || return 1
     done
   done
   true
@@ -1763,7 +1763,7 @@ bash_call_passes() {
   silent
   pre Bash '{"command": "ls"}'
   denied
-  [[ "$(reason)" == *"has not parked yet"*".claude/rules/r.md"*"Park this run: "*"autonomy-park.sh --reason question"* ]]
+  [[ "$(reason)" == *"the autonomy sweep holds this tree"*".claude/rules/r.md"*"Park this run: "*"autonomy-park.sh --reason question"* ]]
 }
 
 # bats test_tags=protected
@@ -1914,7 +1914,7 @@ bash_call_passes() {
     echo "refused case: $command"
     pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
     denied || return 1
-    [[ "$(reason)" == *"has not parked yet"* ]] || return 1
+    [[ "$(reason)" == *"the autonomy sweep holds this tree"* ]] || return 1
   done
   # The same hold lets the tree's own script through, so the refusals above are
   # about which script is named.
