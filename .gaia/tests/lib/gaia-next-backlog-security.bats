@@ -58,6 +58,13 @@ backlog_bullet() {
   [[ "$screen" == *'release its claim, record the hand-back'*'end the run'*'debt-backlog.sh --record-handback <n> --backlog "<offer directory>/backlog.json"'* ]]
 }
 
+@test "/gaia-debt: a member the harness re-triage hands back is recorded like a mismatch" {
+  local retriage
+  retriage=$(grep -F 're-triage the member' "$REPO_ROOT/.claude/skills/gaia/references/debt.md")
+  [ -n "$retriage" ]
+  [[ "$retriage" == *'hand it back by the steps for a mismatch above'* ]]
+}
+
 @test "/gaia-debt: the ordering command emits each issue's updated time, which the records are checked against" {
   local query
   query=$(awk "/--jq '/{f=1} f{print} f&&/^  '\$/{exit}" "$REPO_ROOT/.claude/skills/gaia/references/debt.md")

@@ -27,13 +27,13 @@
 # behind; `uncommitted` when a
 # tracked file at the path differs from HEAD there, or, in a tree that does not
 # hold the path, one whose path ends in it.
-# Only the cluster path is tracked, whatever else the issue cites. It is read
-# as each tree spells it: a path holding spaces, without leading Markdown marks,
-# or with the legacy package root mapped to apps/web. In a tree that does not
-# hold the path, the objects of the files whose path ends in it stand in, else
-# `absent`; an issue that cites none has null for all three. A path that no tree
-# and no deletion in history names is `unresolved`, which never matches. The
-# record hides the issue only while the updated time and both objects are
+# Only the cluster path is tracked, whatever else the issue cites. It is matched
+# to each tree's spelling: a name with spaces is restored from the body, leading
+# Markdown marks are dropped, and the legacy package root maps to apps/web. In a
+# tree that does not hold the path, the objects of the files whose path ends in
+# it stand in, else `absent`; an issue that cites none has null for all three. A
+# path that no tree and no deletion in history names is `unresolved`, which never
+# matches. The record hides the issue only while the updated time and both objects are
 # unchanged, on the default branch and at the main checkout's HEAD. A record that
 # is missing, unreadable or malformed hides nothing.
 #

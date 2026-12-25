@@ -172,7 +172,7 @@ bash .gaia/scripts/debt-backlog.sh --record-handback <n> --backlog "<offer direc
 ```
 
 <!-- gaia:maintainer-only:start -->
-GAIA maintainers: before fixing a member whose cited paths are harness, Read `.claude/maintainers/harness-triage-threshold.md` and re-triage the member under it; propose closing one that meets no criterion rather than fixing it.
+GAIA maintainers: before fixing a member whose cited paths are harness, Read `.claude/maintainers/harness-triage-threshold.md` and re-triage the member under it; propose closing one that meets no criterion rather than fixing it, and hand it back by the steps for a mismatch above.
 <!-- gaia:maintainer-only:end -->
 
 ## Fix-time design screen

@@ -257,7 +257,7 @@ cites() {
   [ "$(field '.candidates')" = '[1]' ]
 }
 
-@test "a cited file that was deleted stays hidden" {
+@test "an issue whose cited file was deleted before the hand-back stays hidden" {
   handback_repository
   git -C "$REPOSITORY" rm -q src/a.sh
   git -C "$REPOSITORY" -c user.name=t -c user.email=t@example.com commit -q -m remove
