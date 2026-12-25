@@ -10,11 +10,60 @@ import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {sleep} from './step-helpers.js';
 
+/** Starts a reading call among others on one tree: beside them, or `isAlone` with none running. */
+export type ReadingGroup = <T>(
+  isAlone: boolean,
+  start: () => Promise<T>
+) => Promise<T>;
+
 type RetryClass = 'cut-off' | 'rate-limit' | 'stray-files' | 'timeout';
 
 type RetryContext = Pick<FlowContext, 'auditFolder' | 'effects'> & {
+  /** Set for a call that only reads: the group of those that may run with it. */
+  group?: ReadingGroup;
   /** Whether the audit stopped, so a wait ends early and the process can exit. */
   isStopped: () => boolean;
+  /** Runs a wait as a step the audit's stop waits for and then refuses. */
+  track?: (wait: () => Promise<void>) => Promise<void>;
+};
+
+/**
+ * A group for the reading calls that may run at once on one tree. A file one of
+ * them leaves can be found by another, so the try that decides whether a call
+ * writes files runs with no other call of the group.
+ */
+export const createReadingGroup = (): ReadingGroup => {
+  const running = new Set<Promise<unknown>>();
+  let lastAlone: Promise<unknown> | undefined;
+
+  return async (isAlone, start) => {
+    if (isAlone) {
+      const alone = Promise.allSettled([lastAlone, ...running]).then(start);
+
+      lastAlone = alone;
+
+      try {
+        return await alone;
+      } finally {
+        if (lastAlone === alone) lastAlone = undefined;
+      }
+    }
+
+    while (lastAlone !== undefined) {
+      // eslint-disable-next-line no-await-in-loop -- another lone call can be queued while this one waits
+      await Promise.allSettled([lastAlone]);
+    }
+
+    const shared = start();
+
+    running.add(shared);
+
+    try {
+      return await shared;
+    } finally {
+      running.delete(shared);
+    }
+  };
 };
 
 type StepSpec = Omit<CallSpec, 'deadlineSeconds'>;
@@ -83,10 +132,17 @@ export const callWithRetry = async (
   spec: StepSpec,
   call: (spec: StepSpec) => Promise<CallResult>
 ): Promise<CallResult> => {
-  if (spec.isFinalTry === true) return call(spec);
+  const {group} = context;
+  const attempt = async (
+    tried: StepSpec,
+    isAlone: boolean
+  ): Promise<CallResult> =>
+    group === undefined ? call(tried) : group(isAlone, async () => call(tried));
+
+  if (spec.isFinalTry === true) return attempt(spec, false);
 
   // Undefined when the call left files in the tree, now out of it.
-  const first = await call(spec).catch((error: unknown) => {
+  const first = await attempt(spec, false).catch((error: unknown) => {
     if (error instanceof AuditStop && error.isStrayFilesOnly) return undefined;
 
     throw error;
@@ -112,14 +168,21 @@ export const callWithRetry = async (
 
   if (first !== undefined && isTooLong) return first;
 
-  await waitUnlessStopped(context, wait);
+  if (wait > 0) {
+    const waiting = async (): Promise<void> => waitUnlessStopped(context, wait);
 
-  const second = await call({
-    ...spec,
-    label: `${spec.label} (rerun)`,
-    prompt: spec.prepareRetry?.() ?? spec.prompt,
-    step: rerunStep(spec.step),
-  });
+    await (context.track?.(waiting) ?? waiting());
+  }
+
+  const second = await attempt(
+    {
+      ...spec,
+      label: `${spec.label} (rerun)`,
+      prompt: spec.prepareRetry?.() ?? spec.prompt,
+      step: rerunStep(spec.step),
+    },
+    retryClass === 'stray-files'
+  );
 
   return {...second, isRetried: true};
 };

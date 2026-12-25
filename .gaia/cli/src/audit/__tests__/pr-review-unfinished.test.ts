@@ -77,6 +77,7 @@ describe('a PR review cut off before its report is whole', () => {
 
     expect(prompts[0]).toContain('Time limit: 900 seconds');
     expect(prompts[0]).not.toContain('earlier call');
+    expect(prompts[1]).toContain('ran out of its time limit or went silent');
     expect(prompts[1]).toContain('was stopped before it finished');
     expect(prompts[1]).toContain(kept);
     expect(prompts[1]).toContain('src/a.ts, src/b.ts');
@@ -216,6 +217,19 @@ describe('a PR review cut off before its report is whole', () => {
 
     expect(summaries(context)).toEqual(['early']);
     expect(context.state.hasPrReviewRun).toBe(true);
+  });
+
+  test('keeps the first report when the second call is refused by a rate limit', async () => {
+    const {context} = setup([
+      {report: [unfinished(), found('early')], result: KILLED},
+      {result: {isOk: false, isRateLimited: true}},
+    ]);
+
+    await expect(runPrReview(context)).rejects.toMatchObject({
+      verdict: 'interrupted',
+    });
+    expect(summaries(context)).toEqual(['early']);
+    expect(context.state.hasPrReviewRun).toBeUndefined();
   });
 
   test('stops an audit whose first review beside it succeeded', async () => {

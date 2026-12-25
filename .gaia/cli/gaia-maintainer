@@ -27972,7 +27972,7 @@ var parseChildOutput = (text = "") => {
   const events = streamEvents(text);
   const result = events.findLast(({ type }) => type === "result");
   if (result !== void 0) return result;
-  const session = events.find(({ session_id: id }) => typeof id === "string");
+  const session = events.some(({ type }) => type === "assistant") ? events.find(({ session_id: id }) => typeof id === "string") : void 0;
   return {
     isCutOff: true,
     ...session !== void 0 && { session_id: session.session_id }

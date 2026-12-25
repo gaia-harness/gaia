@@ -217,7 +217,13 @@ describe('a call that hangs', () => {
         prepareRetry: () => 'start over',
         shape: 'agentWrite',
       })
-    ).resolves.toMatchObject({isCutOff: true, isOk: false, isRetried: true});
+    ).resolves.toMatchObject({
+      isCutOff: true,
+      isOk: false,
+      isRetried: true,
+      // An id printed before any model turn names no conversation to resume.
+      record: {sessionId: ''},
+    });
     expect(effects.spawned).toHaveLength(2);
     expect(effects.files.get(`${FOLDER}/calls/judge-1-rerun.prompt.txt`)).toBe(
       'start over'

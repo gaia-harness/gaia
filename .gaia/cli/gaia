@@ -27956,7 +27956,7 @@ var parseChildOutput = (text = "") => {
   const events = streamEvents(text);
   const result = events.findLast(({ type }) => type === "result");
   if (result !== void 0) return result;
-  const session = events.find(({ session_id: id }) => typeof id === "string");
+  const session = events.some(({ type }) => type === "assistant") ? events.find(({ session_id: id }) => typeof id === "string") : void 0;
   return {
     isCutOff: true,
     ...session !== void 0 && { session_id: session.session_id }
@@ -36136,30 +36136,44 @@ var restart = async (context, run84) => {
   );
   return !isStopped(context) && gh(context, "rerun", run84).isOk ? { isLeftCancelled: false, number: stuck.number, run: run84 } : { isLeftCancelled: isCancelled, run: run84 };
 };
-var waitForReruns = async (context, restarts) => (
-  // Until a new attempt is done, the head can still show the cancelled one's
-  // checks: a failure, or a skipped job that reads as a pass.
-  pollUntil(
-    context,
-    RERUN_POLLS,
-    () => restarts.every(({ number: number4 = 0, run: run84 }) => {
+var hasNewResults = (context, restarts, { head, required: required2, rows }) => {
+  const runs = new Set(restarts.map(({ run: run84 }) => run84));
+  const replaced = new Set(
+    rows.filter((row) => runs.has(runIdOf(row.url) ?? "")).map(({ id }) => id)
+  );
+  const now = readRows(context, head);
+  return now !== void 0 && required2.every((name) => {
+    const own2 = now.filter((row) => row.name === name);
+    return own2.length > 0 && own2.every((row) => row.state !== "pending" && !replaced.has(row.id));
+  });
+};
+var waitForReruns = async (context, restarts, waited) => (
+  // Until a new attempt has its own results, the head can still show the
+  // cancelled one's checks: a failure, or a skipped job that reads as a pass.
+  // A run can also stay open on a job no required check waits for.
+  pollUntil(context, RERUN_POLLS, () => {
+    const attempts = restarts.map(({ number: number4 = 0, run: run84 }) => {
       const now = attemptOf(context, run84);
-      return now !== void 0 && now.number > number4 && now.isCompleted;
-    })
-  )
+      return now !== void 0 && now.number > number4 ? now : void 0;
+    });
+    if (attempts.includes(void 0)) return false;
+    return attempts.every((attempt) => attempt?.isCompleted === true) || hasNewResults(context, restarts, waited);
+  })
 );
 var notRerun = { isFinished: false, leftCancelled: [] };
 var rerunStuckChecks = async (context, { head, required: required2 }) => {
   if (required2.length === 0 || isStopped(context)) return notRerun;
   const rows = readRows(context, head);
   if (rows === void 0) return notRerun;
-  const stuck = required2.filter((name) => stateOf(rows, name) === "pending");
+  const stuck = required2.filter(
+    (name) => stateOf(rows, name) === "pending" || rows.some((row) => row.name === name && row.state === "pending")
+  );
   if (stuck.length === 0) return { isFinished: true, leftCancelled: [] };
   const runs = stuckRuns(rows, stuck);
   const restarts = await Promise.all(
     runs.map(async (run84) => restart(context, run84))
   );
-  const isRerun = restarts.length > 0 && restarts.every(({ number: number4 }) => number4 !== void 0) && await waitForReruns(context, restarts);
+  const isRerun = restarts.length > 0 && restarts.every(({ number: number4 }) => number4 !== void 0) && await waitForReruns(context, restarts, { head, required: required2, rows });
   const leftCancelled = restarts.filter(({ isLeftCancelled }) => isLeftCancelled).map(({ run: run84 }) => run84);
   logEvent(context, { isRerun, kind: "ci-rerun", leftCancelled, runs, stuck });
   return { isFinished: isRerun, leftCancelled };
@@ -37356,6 +37370,14 @@ var undoableCall = (context, { prompt, resume, step }, { folder, reportFile }) =
       "."
     );
     if (restored.exitCode !== 0) throw notUndone(restored.stderr);
+    const undone = writeWorkingTree(
+      context,
+      path53.join(folder, `index-undone-${step}`)
+    );
+    if ("error" in undone) throw notUndone(undone.error);
+    if (undone.tree !== noted.tree) {
+      throw notUndone("files the call left are still in the tree");
+    }
     if (report2 === void 0) effects.run("rm", ["-f", "--", reportFile]);
     else effects.writeFile(reportFile, report2);
     return resume === void 0 ? prompt : `${UNDONE_NOTE}
@@ -40325,6 +40347,31 @@ var specialistRounds = async (flow, { found, prReview, unchallenged }) => {
 import path71 from "node:path";
 
 // src/audit/call-retry.ts
+var createReadingGroup = () => {
+  const running = /* @__PURE__ */ new Set();
+  let lastAlone;
+  return async (isAlone, start) => {
+    if (isAlone) {
+      const alone = Promise.allSettled([lastAlone, ...running]).then(start);
+      lastAlone = alone;
+      try {
+        return await alone;
+      } finally {
+        if (lastAlone === alone) lastAlone = void 0;
+      }
+    }
+    while (lastAlone !== void 0) {
+      await Promise.allSettled([lastAlone]);
+    }
+    const shared = start();
+    running.add(shared);
+    try {
+      return await shared;
+    } finally {
+      running.delete(shared);
+    }
+  };
+};
 var DEFAULT_LIMIT_WAIT_MILLISECONDS = 6e4;
 var MAXIMUM_LIMIT_WAIT_MILLISECONDS = 15 * 6e4;
 var WAIT_STEP_MILLISECONDS = 5e3;
@@ -40346,8 +40393,10 @@ var retryClassOf = (spec, result) => {
 };
 var limitWait = (context, result) => result.limitResetsAt === void 0 ? DEFAULT_LIMIT_WAIT_MILLISECONDS : Math.max(0, result.limitResetsAt - context.effects.now().getTime());
 var callWithRetry = async (context, spec, call) => {
-  if (spec.isFinalTry === true) return call(spec);
-  const first = await call(spec).catch((error62) => {
+  const { group } = context;
+  const attempt = async (tried, isAlone) => group === void 0 ? call(tried) : group(isAlone, async () => call(tried));
+  if (spec.isFinalTry === true) return attempt(spec, false);
+  const first = await attempt(spec, false).catch((error62) => {
     if (error62 instanceof AuditStop && error62.isStrayFilesOnly) return void 0;
     throw error62;
   });
@@ -40363,13 +40412,19 @@ var callWithRetry = async (context, spec, call) => {
     waitSeconds: Math.round(wait / 1e3)
   });
   if (first !== void 0 && isTooLong) return first;
-  await waitUnlessStopped(context, wait);
-  const second = await call({
-    ...spec,
-    label: `${spec.label} (rerun)`,
-    prompt: spec.prepareRetry?.() ?? spec.prompt,
-    step: rerunStep(spec.step)
-  });
+  if (wait > 0) {
+    const waiting = async () => waitUnlessStopped(context, wait);
+    await (context.track?.(waiting) ?? waiting());
+  }
+  const second = await attempt(
+    {
+      ...spec,
+      label: `${spec.label} (rerun)`,
+      prompt: spec.prepareRetry?.() ?? spec.prompt,
+      step: rerunStep(spec.step)
+    },
+    retryClass === "stray-files"
+  );
   return { ...second, isRetried: true };
 };
 
@@ -40752,7 +40807,7 @@ var stopReason = ({
   return isReadable ? "the PR reviewer did not finish its report" : "the PR reviewer left no findings array after a retry";
 };
 var restartLines = ({ isReadable, isTimedOut, read }, file2) => {
-  const ending = isTimedOut ? "was stopped before it finished" : "ended before it finished";
+  const ending = isTimedOut ? "ran out of its time limit or went silent, and was stopped before it finished" : "ended before it finished";
   if (!isReadable) {
     return [`An earlier call of this review ${ending} and left no report.`];
   }
@@ -40794,9 +40849,9 @@ var attemptReview = async (context, paths, previous) => {
   const previousReport = path71.join(paths.directory, "pr-review-first.json");
   const step = `${paths.step}-${attempt}`;
   let cutOff = previous;
-  const setAside = (report3) => {
-    cutOff = report3;
-    context.effects.writeFile(previousReport, report3.text);
+  const setAside = (report2) => {
+    cutOff = report2;
+    context.effects.writeFile(previousReport, report2.text);
     context.effects.run("rm", ["-f", "--", output2]);
   };
   if (previous !== void 0) setAside(previous);
@@ -40832,21 +40887,34 @@ var attemptReview = async (context, paths, previous) => {
     `Time limit: ${deadlineSecondsFor(PR_REVIEW_KIND)} seconds`,
     ...previous === void 0 ? [] : restartLines(previous, previousReport)
   ].join("\n");
-  const result = await callStep(context, {
-    agent: "pr-reviewer",
-    isFinalTry: previous !== void 0,
-    kind: PR_REVIEW_KIND,
-    label: "PR review",
-    ownsTimeoutRetry: true,
-    prepareRetry: () => {
-      const report3 = readReport2(context.effects.readFile(output2) ?? "", {});
-      setAside(report3);
-      return [prompt, ...restartLines(report3, previousReport)].join("\n");
-    },
-    prompt,
-    shape: "agentWrite",
-    step
-  });
+  const keepingEarlier = (report2) => isUsable(report2) || !report2.isUnfinished && report2.findings.length > 0 ? report2 : {
+    ...report2,
+    findings: withEarlier(report2.findings, cutOff?.findings ?? [])
+  };
+  let result;
+  try {
+    result = await callStep(context, {
+      agent: "pr-reviewer",
+      isFinalTry: previous !== void 0,
+      kind: PR_REVIEW_KIND,
+      label: "PR review",
+      ownsTimeoutRetry: true,
+      prepareRetry: () => {
+        const report2 = readReport2(context.effects.readFile(output2) ?? "", {});
+        setAside(report2);
+        return [prompt, ...restartLines(report2, previousReport)].join("\n");
+      },
+      prompt,
+      shape: "agentWrite",
+      step
+    });
+  } catch (error62) {
+    if (!(error62 instanceof AuditStop)) throw error62;
+    return {
+      ...keepingEarlier(readReport2(context.effects.readFile(output2) ?? "", {})),
+      stop: error62
+    };
+  }
   const compared = guard(context, [
     "compare",
     "--before",
@@ -40863,12 +40931,9 @@ var attemptReview = async (context, paths, previous) => {
     });
     throw unfinishedPark(PR_REVIEWER_CHANGED_TREE);
   }
-  const report2 = readReport2(context.effects.readFile(output2) ?? "", result);
-  const isWhole = isUsable(report2) || !report2.isUnfinished && report2.findings.length > 0;
-  return isWhole ? report2 : {
-    ...report2,
-    findings: withEarlier(report2.findings, cutOff?.findings ?? [])
-  };
+  return keepingEarlier(
+    readReport2(context.effects.readFile(output2) ?? "", result)
+  );
 };
 var readPrReview = async (context, {
   step = "pr-review",
@@ -40896,9 +40961,20 @@ var readPrReview = async (context, {
   };
   const isNarrowed = recheck !== void 0;
   const first = await attemptReview(context, paths);
-  const last = isUsable(first) || first.isRetried ? first : await attemptReview(context, paths, first);
+  let last = first;
+  if (first.stop === void 0 && !isUsable(first) && !first.isRetried) {
+    try {
+      last = await attemptReview(context, paths, first);
+    } catch (error62) {
+      if (!(error62 instanceof AuditStop) || error62.message === PR_REVIEWER_CHANGED_TREE) {
+        throw error62;
+      }
+      last = { ...first, stop: error62 };
+    }
+  }
   const answer = { isNarrowed, raw: last.findings, reviewedHead, step };
-  return isUsable(last) ? answer : { ...answer, stop: unfinishedPark(stopReason(last)) };
+  const stop2 = last.stop ?? (isUsable(last) ? void 0 : unfinishedPark(stopReason(last)));
+  return stop2 === void 0 ? answer : { ...answer, stop: stop2 };
 };
 var recordPrReview = (context, { raw, reviewedHead, step, stop: stop2 }) => {
   const findings = addFindings(context, step, raw);
@@ -44978,6 +45054,11 @@ var runUntilSignal = async (session, flow) => {
     handler.remove?.();
     if (!session.isInterrupted) killLiveChildren(session.model, "SIGKILL");
     await Promise.allSettled(session.pendingCalls);
+    if (session.isInterrupted) {
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+    }
   }
 };
 var refuseWhenStopped = (session) => {
@@ -45009,6 +45090,12 @@ var driverErrorReason = (error62) => {
   const errorClass = [name, code].filter((part2) => typeof part2 === "string" && /^\w{1,40}$/u.test(part2)).join(" ");
   return `driver error: ${errorClass || "unknown"}, details recorded locally`;
 };
+var readingGroups = /* @__PURE__ */ new WeakMap();
+var readingGroupOf = (session) => {
+  const group = readingGroups.get(session) ?? createReadingGroup();
+  readingGroups.set(session, group);
+  return group;
+};
 var callInSession = async (session, spec) => {
   const { auditFolder, effects, root } = session.model;
   const treeBefore = spec.shape === "agentWrite" ? void 0 : spec.treeBefore ?? spec.beside?.treeBefore ?? snapshotTree(effects, root);
@@ -45016,7 +45103,9 @@ var callInSession = async (session, spec) => {
     {
       auditFolder,
       effects,
-      isStopped: () => session.isStopped || session.isInterrupted
+      group: spec.shape === "agentWrite" ? void 0 : readingGroupOf(session),
+      isStopped: () => session.isStopped || session.isInterrupted,
+      track: async (wait) => tracked(session, wait)
     },
     { ...spec, treeBefore },
     async (attempt) => {

@@ -60,6 +60,14 @@ export const runUntilSignal = async (
     // after it.
     if (!session.isInterrupted) killLiveChildren(session.model, 'SIGKILL');
     await Promise.allSettled(session.pendingCalls);
+
+    // The interrupted flow goes on into its cleanup, such as undoing a fix, as
+    // its killed calls settle: publishing waits for that to run.
+    if (session.isInterrupted) {
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+    }
   }
 };
 

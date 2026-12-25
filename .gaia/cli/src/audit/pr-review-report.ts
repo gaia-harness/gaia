@@ -100,8 +100,11 @@ export const restartLines = (
   {isReadable, isTimedOut, read}: PrReviewReport,
   file: string
 ): string[] => {
+  // One flag covers both limits: the deadline and the silence limit.
   const ending =
-    isTimedOut ? 'was stopped before it finished' : 'ended before it finished';
+    isTimedOut ?
+      'ran out of its time limit or went silent, and was stopped before it finished'
+    : 'ended before it finished';
 
   if (!isReadable) {
     return [`An earlier call of this review ${ending} and left no report.`];

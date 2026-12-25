@@ -117,20 +117,64 @@ const restart = async (context: FlowContext, run: string): Promise<Restart> => {
     : {isLeftCancelled: isCancelled, run};
 };
 
-/** Waits for the new attempt of every one of `restarts`; false when one does not end. */
-const waitForReruns = async (
-  context: FlowContext,
-  restarts: readonly Restart[]
-): Promise<boolean> =>
-  // Until a new attempt is done, the head can still show the cancelled one's
-  // checks: a failure, or a skipped job that reads as a pass.
-  pollUntil(context, RERUN_POLLS, () =>
-    restarts.every(({number = 0, run}) => {
-      const now = attemptOf(context, run);
+type Waited = {
+  head: string;
+  required: readonly string[];
+  /** The head's rows from before any run was cancelled. */
+  rows: readonly CheckRow[];
+};
 
-      return now !== undefined && now.number > number && now.isCompleted;
+/** Whether no required check still waits on a row, and none shows a restarted run's old one. */
+const hasNewResults = (
+  context: FlowContext,
+  restarts: readonly Restart[],
+  {head, required, rows}: Waited
+): boolean => {
+  const runs = new Set(restarts.map(({run}) => run));
+  const replaced = new Set(
+    rows.filter((row) => runs.has(runIdOf(row.url) ?? '')).map(({id}) => id)
+  );
+  const now = readRows(context, head);
+
+  return (
+    now !== undefined &&
+    required.every((name) => {
+      const own = now.filter((row) => row.name === name);
+
+      return (
+        own.length > 0 &&
+        own.every((row) => row.state !== 'pending' && !replaced.has(row.id))
+      );
     })
   );
+};
+
+/**
+ * Waits for the required checks of the new attempts of `restarts`, or for those
+ * attempts to end; false when neither happens.
+ */
+const waitForReruns = async (
+  context: FlowContext,
+  restarts: readonly Restart[],
+  waited: Waited
+): Promise<boolean> =>
+  // Until a new attempt has its own results, the head can still show the
+  // cancelled one's checks: a failure, or a skipped job that reads as a pass.
+  // A run can also stay open on a job no required check waits for.
+  pollUntil(context, RERUN_POLLS, () => {
+    const attempts = restarts.map(({number = 0, run}) => {
+      const now = attemptOf(context, run);
+
+      return now !== undefined && now.number > number ? now : undefined;
+    });
+
+    if (attempts.includes(undefined)) return false;
+
+    return (
+      attempts.every((attempt) => attempt?.isCompleted === true) ||
+      hasNewResults(context, restarts, waited)
+    );
+  });
 
 export type CiRerun = {
   /** The checks finished, so CI can be read again. */
@@ -159,7 +203,12 @@ export const rerunStuckChecks = async (
 
   if (rows === undefined) return notRerun;
 
-  const stuck = required.filter((name) => stateOf(rows, name) === 'pending');
+  // One passed row does not finish a name: the wait needs every row of it.
+  const stuck = required.filter(
+    (name) =>
+      stateOf(rows, name) === 'pending' ||
+      rows.some((row) => row.name === name && row.state === 'pending')
+  );
 
   // The last one finished as the wait gave up.
   if (stuck.length === 0) return {isFinished: true, leftCancelled: []};
@@ -171,7 +220,7 @@ export const rerunStuckChecks = async (
   const isRerun =
     restarts.length > 0 &&
     restarts.every(({number}) => number !== undefined) &&
-    (await waitForReruns(context, restarts));
+    (await waitForReruns(context, restarts, {head, required, rows}));
   const leftCancelled = restarts
     .filter(({isLeftCancelled}) => isLeftCancelled)
     .map(({run}) => run);

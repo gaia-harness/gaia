@@ -8,8 +8,13 @@ import path from 'node:path';
 import {rerunStep} from './call-retry.js';
 import {guardDenialsFile} from './isolation.js';
 import {minorLimits} from './minor-limits.js';
-import type {AuditStop} from './model.js';
-import {deadlineSecondsFor, readPrompt, unfinishedPark} from './model.js';
+import type {CallResult} from './model.js';
+import {
+  AuditStop,
+  deadlineSecondsFor,
+  readPrompt,
+  unfinishedPark,
+} from './model.js';
 import {buildBundle, DESIGN_CHOICES_COPY, script} from './pr-review-bundle.js';
 import type {PrReviewReport} from './pr-review-report.js';
 import {
@@ -81,7 +86,7 @@ const attemptReview = async (
     stepsBeside: readonly string[];
   },
   previous?: PrReviewReport
-): Promise<PrReviewReport> => {
+): Promise<PrReviewReport & {stop?: AuditStop}> => {
   const attempt = previous === undefined ? 1 : 2;
   const before = path.join(paths.directory, `guard-before-${attempt}.json`);
   const after = path.join(paths.directory, `guard-after-${attempt}.json`);
@@ -137,23 +142,45 @@ const attemptReview = async (
     `Time limit: ${deadlineSecondsFor(PR_REVIEW_KIND)} seconds`,
     ...(previous === undefined ? [] : restartLines(previous, previousReport)),
   ].join('\n');
-  const result = await callStep(context, {
-    agent: 'pr-reviewer',
-    isFinalTry: previous !== undefined,
-    kind: PR_REVIEW_KIND,
-    label: 'PR review',
-    ownsTimeoutRetry: true,
-    prepareRetry: () => {
-      const report = readReport(context.effects.readFile(output) ?? '', {});
+  // A second call cut off before it copied the first one's findings loses none.
+  // One with findings and no marker had weighed them all, whatever cut it off
+  // then; an empty one may never have started its report.
+  const keepingEarlier = (report: PrReviewReport): PrReviewReport =>
+    isUsable(report) || (!report.isUnfinished && report.findings.length > 0) ?
+      report
+    : {
+        ...report,
+        findings: withEarlier(report.findings, cutOff?.findings ?? []),
+      };
 
-      setAside(report);
+  let result: CallResult;
 
-      return [prompt, ...restartLines(report, previousReport)].join('\n');
-    },
-    prompt,
-    shape: 'agentWrite',
-    step,
-  });
+  try {
+    result = await callStep(context, {
+      agent: 'pr-reviewer',
+      isFinalTry: previous !== undefined,
+      kind: PR_REVIEW_KIND,
+      label: 'PR review',
+      ownsTimeoutRetry: true,
+      prepareRetry: () => {
+        const report = readReport(context.effects.readFile(output) ?? '', {});
+
+        setAside(report);
+
+        return [prompt, ...restartLines(report, previousReport)].join('\n');
+      },
+      prompt,
+      shape: 'agentWrite',
+      step,
+    });
+  } catch (error: unknown) {
+    if (!(error instanceof AuditStop)) throw error;
+
+    return {
+      ...keepingEarlier(readReport(context.effects.readFile(output) ?? '', {})),
+      stop: error,
+    };
+  }
 
   const compared = guard(context, [
     'compare',
@@ -174,20 +201,9 @@ const attemptReview = async (
     throw unfinishedPark(PR_REVIEWER_CHANGED_TREE);
   }
 
-  const report = readReport(context.effects.readFile(output) ?? '', result);
-
-  // A second call cut off before it copied the first one's findings loses none.
-  // One with findings and no marker had weighed them all, whatever cut it off
-  // then; an empty one may never have started its report.
-  const isWhole =
-    isUsable(report) || (!report.isUnfinished && report.findings.length > 0);
-
-  return isWhole ? report : (
-      {
-        ...report,
-        findings: withEarlier(report.findings, cutOff?.findings ?? []),
-      }
-    );
+  return keepingEarlier(
+    readReport(context.effects.readFile(output) ?? '', result)
+  );
 };
 
 /** What the PR review answered, before any of it is recorded. */
@@ -243,16 +259,31 @@ export const readPrReview = async (
   };
   const isNarrowed = recheck !== undefined;
   const first = await attemptReview(context, paths);
-  const last =
-    isUsable(first) || first.isRetried ?
-      first
-    : await attemptReview(context, paths, first);
+  let last = first;
+
+  if (first.stop === undefined && !isUsable(first) && !first.isRetried) {
+    try {
+      last = await attemptReview(context, paths, first);
+    } catch (error: unknown) {
+      // A reviewer that changed the tree is thrown on: the call beside this one
+      // reads that rejection to keep its own answer.
+      if (
+        !(error instanceof AuditStop) ||
+        error.message === PR_REVIEWER_CHANGED_TREE
+      ) {
+        throw error;
+      }
+
+      last = {...first, stop: error};
+    }
+  }
 
   const answer = {isNarrowed, raw: last.findings, reviewedHead, step};
+  const stop =
+    last.stop ??
+    (isUsable(last) ? undefined : unfinishedPark(stopReason(last)));
 
-  return isUsable(last) ? answer : (
-      {...answer, stop: unfinishedPark(stopReason(last))}
-    );
+  return stop === undefined ? answer : {...answer, stop};
 };
 
 /** Adds the PR review's findings to the audit's state and, unless it stopped unfinished, marks the review done. */

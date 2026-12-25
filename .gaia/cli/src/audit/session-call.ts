@@ -1,5 +1,6 @@
 /** One model call of an audit run, with its one retry, and how an unexpected error is named. */
-import {callWithRetry} from './call-retry.js';
+import {callWithRetry, createReadingGroup} from './call-retry.js';
+import type {ReadingGroup} from './call-retry.js';
 import type {CallResult, CallSpec} from './model.js';
 import {callModel, deadlineSecondsFor} from './model.js';
 import {stageOf} from './progress.js';
@@ -22,6 +23,18 @@ export const driverErrorReason = (error: unknown): string => {
   return `driver error: ${errorClass || 'unknown'}, details recorded locally`;
 };
 
+// One per run. A PR reviewer writes its report, so it is no reading call and a
+// call that waits on it beside it cannot deadlock the group.
+const readingGroups = new WeakMap<AuditSession, ReadingGroup>();
+
+const readingGroupOf = (session: AuditSession): ReadingGroup => {
+  const group = readingGroups.get(session) ?? createReadingGroup();
+
+  readingGroups.set(session, group);
+
+  return group;
+};
+
 /** Runs `spec` while the session runs, each try under its kind's deadline and shown as its stage. */
 export const callInSession = async (
   session: AuditSession,
@@ -41,7 +54,9 @@ export const callInSession = async (
     {
       auditFolder,
       effects,
+      group: spec.shape === 'agentWrite' ? undefined : readingGroupOf(session),
       isStopped: () => session.isStopped || session.isInterrupted,
+      track: async (wait) => tracked(session, wait),
     },
     {...spec, treeBefore},
     async (attempt) => {

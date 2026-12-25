@@ -101,6 +101,43 @@ describe('waitForCi on a check that never finishes', () => {
     expect(ghRuns()).toEqual(['cancel 99', 'rerun 99']);
   });
 
+  test('reruns a check with a pending run although another run of that name passed', async () => {
+    const {context, ghRuns} = stuckOn(
+      [{name: 'test', state: 'success', url: ''}, running('test', '99')],
+      [5, 0]
+    );
+
+    await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
+    expect(ghRuns()).toEqual(['cancel 99', 'rerun 99']);
+  });
+
+  test('ends the wait on the new attempt’s own checks while its run stays open', async () => {
+    const {context, effects} = stuckOn([running('test', '99')], [5, 0], {
+      isRerunHung: true,
+    });
+    const {run} = effects;
+    let isRerun = false;
+
+    effects.run = (command, args, options) => {
+      if (args[1] === 'rerun') isRerun = true;
+
+      return isRerun && args[2]?.endsWith(`${NEW_HEAD}/check-runs`) ?
+          ok(
+            JSON.stringify({
+              app: 'github-actions',
+              id: 2,
+              name: 'test',
+              state: 'success',
+              status: 'completed',
+              url: 'https://github.com/o/r/actions/runs/99/job/2',
+            })
+          )
+        : run(command, args, options);
+    };
+
+    await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
+  });
+
   test('parks when the rerun does not finish either, with no second rerun', async () => {
     const {context, ghRuns} = stuckOn([running('test', '99')], [5, 5, 0]);
 

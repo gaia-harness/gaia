@@ -64,7 +64,7 @@ Only when the prompt carries a `Time limit: <n> seconds` line. Your call is kill
 
 1. After reading `bundle.md`, and before anything else, write the report file with one entry: `{"unfinished": true, "read": []}`. When the prompt names an earlier call's report, take its findings over into yours at once.
 2. Rewrite the file each time you confirm a finding or finish a few files: the `unfinished` entry first, its `read` listing every changed file you have read whole, then the findings so far.
-3. Start no command that can run for more than a minute or two, and give any that runs code the Bash tool's `timeout` of 120000. Never run a benchmark, a fuzz loop or a whole test suite: when the PR body reports one, judge what it reports and probe single cases yourself.
+3. Start no command that can run for more than about a minute, and give any that runs code the Bash tool's `timeout` of 60000. Never run a benchmark, a fuzz loop or a whole test suite: when the PR body reports one, judge what it reports and probe single cases yourself.
 4. Past two thirds of the limit, start no new check. Finish what is left by reading.
 5. When the review is complete, write the file a last time without the `unfinished` entry. A report that still holds it counts as cut off, never as a review that found nothing.
 

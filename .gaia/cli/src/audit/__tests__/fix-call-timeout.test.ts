@@ -100,6 +100,41 @@ describe(
       expect(read(root, 'app/b.ts')).toBe('export {};\n');
     });
 
+    test('abandons the fix when a file it left cannot be removed', async () => {
+      const {outcome, specs} = await fixRound(scratch, FILE, {
+        steps: (repository) => [
+          (spec: Omit<CallSpec, 'deadlineSeconds'>) => {
+            // `git clean -fd` skips a nested repository.
+            write(repository, 'app/nested/file.ts', 'half');
+            git(path.join(repository, 'app/nested'), 'init', '-q');
+            git(
+              path.join(repository, 'app/nested'),
+              '-c',
+              'user.name=t',
+              '-c',
+              'user.email=t@t',
+              'commit',
+              '-q',
+              '--allow-empty',
+              '-m',
+              'nested'
+            );
+            spec.prepareRetry?.();
+
+            return {isRetried: true};
+          },
+        ],
+      });
+
+      expect(specs).toHaveLength(1);
+      expect(outcome).toMatchObject({
+        abandoned: {
+          shownReason: 'the edits of a stopped call could not be undone',
+        },
+        isCommitted: false,
+      });
+    });
+
     test('twice abandons the fix, with no verifier retry and a clean tree', async () => {
       const {outcome, root, specs} = await fixRound(scratch, FILE, {
         steps: (repository) => [

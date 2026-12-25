@@ -64,6 +64,19 @@ const undoableCall = (
 
     if (restored.exitCode !== 0) throw notUndone(restored.stderr);
 
+    // The reset and clean report nothing, and `git clean` skips a nested
+    // repository, so only the tree itself says the call is undone.
+    const undone = writeWorkingTree(
+      context,
+      path.join(folder, `index-undone-${step}`)
+    );
+
+    if ('error' in undone) throw notUndone(undone.error);
+
+    if (undone.tree !== noted.tree) {
+      throw notUndone('files the call left are still in the tree');
+    }
+
     if (report === undefined) effects.run('rm', ['-f', '--', reportFile]);
     else effects.writeFile(reportFile, report);
 

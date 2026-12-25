@@ -40,7 +40,9 @@ const streamEvents = (text: string): StreamEvent[] =>
 /**
  * A child's result: the one object `--output-format json` prints, or the
  * `result` event that ends a `stream-json` one. Output with neither is cut off:
- * a child that was stopped or died, of which only the session id is read.
+ * a child that was stopped or died, of which only the session id is read, and
+ * only once a model turn is in it: the id is printed before then, and resuming
+ * it finds no conversation.
  */
 export const parseChildOutput = (text = ''): ChildOutput => {
   const whole = parseObject(text);
@@ -58,7 +60,10 @@ export const parseChildOutput = (text = ''): ChildOutput => {
 
   if (result !== undefined) return result;
 
-  const session = events.find(({session_id: id}) => typeof id === 'string');
+  const session =
+    events.some(({type}) => type === 'assistant') ?
+      events.find(({session_id: id}) => typeof id === 'string')
+    : undefined;
 
   return {
     isCutOff: true,
