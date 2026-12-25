@@ -15,12 +15,12 @@ export const JOINED_NOTICE =
   'This line was reported twice, and the two reports may mean two separate defects. This entry is fixed, refuted or settled only when that holds for both.';
 
 /**
- * Whether `finding` may join another: open, on a line, raised on this head by
- * this run, no sibling of another finding, and with no ruling or accept of its
- * own that the other lacks. A requirement conflict keeps its own entry, since its
+ * Whether `finding` may join another: open, on a line of a known commit, not
+ * carried from an earlier run and no sibling of another finding. A requirement
+ * conflict, or any other finding with a direction, keeps its own entry, since the
  * direction answers only it; the wording check gives every finding a direction,
- * which the entry keeps. A Critical or Major its reviewer flagged security keeps
- * its own too, since the check of the merge base proves one finding.
+ * which the joined entry keeps. A Critical or Major its reviewer flagged security
+ * keeps its own too, since the check of the merge base proves one finding.
  */
 const isJoinable = (context: FlowContext, finding: Finding): boolean =>
   finding.outcome === 'open' &&
