@@ -13,7 +13,7 @@
  * suite still failing after those rounds gets one repair with one fix review
  * (`settleSuite`); when that repair lands after the final gate, the gate runs
  * again, with one fix review of what it repairs (`reviewOnce`). The flow returns
- * on clean and throws `AuditStop` to park; nothing else in it can add a round.
+ * on clean and throws `AuditStop` to park.
  */
 import {
   settleAcceptedByDesign,

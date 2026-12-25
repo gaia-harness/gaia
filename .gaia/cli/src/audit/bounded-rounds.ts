@@ -192,10 +192,10 @@ export const reviewOnce = async (
 /**
  * One fix and one fix review of the Minors `authoredOpenMinors` returns, of the
  * open wording findings, and of a failing test suite. A Minor whose abandoned
- * fix others shared is fixed on its own, before the shared fix or, when that
- * one is what was abandoned, after it, so one bad repair cannot cost the rest
- * theirs. With none left it does not run. The final wording check reads what it
- * writes.
+ * fix others shared gets a fix of its own: before the shared fix when
+ * `authoredOpenMinors` leaves it out, after it when the shared fix took it and
+ * left it open, so one bad repair cannot cost the rest theirs. With none left
+ * it does not run. The final wording check reads what it writes.
  */
 const lastRound = async (flow: Flow, wording: WordingState): Promise<void> => {
   const {context} = flow;
