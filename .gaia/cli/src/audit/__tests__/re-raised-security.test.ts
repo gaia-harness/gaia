@@ -26,6 +26,7 @@ let root = '';
 // Two commits, tagged `first` and `second`: the second puts one line on top of
 // each file, rewrites line four of `edited.ts` and renames `old.ts` to `new.ts`.
 // Git shows no hunks for `packed.ts`, and an empty conversion of `shown.ts`.
+// `unbroken.ts` ends without a line break.
 beforeAll(() => {
   root = mkdtempSync(path.join(tmpdir(), 're-raised-security-'));
   git(root, 'init', '-q', '-b', 'main');
@@ -42,6 +43,7 @@ beforeAll(() => {
     ['second', ['zero', ...lines].join('\n')],
   ] as const) {
     for (const file of FILES) write(root, file, text);
+    write(root, 'src/unbroken.ts', text.trimEnd());
     write(
       root,
       'src/edited.ts',
@@ -123,6 +125,13 @@ test.each<[string, Partial<Finding>, Partial<Finding>, boolean]>([
     true,
   ],
   ['the last line', {line: 6}, {line: 7}, false],
+  ['the line just past the end', {line: 7}, {line: 8}, true],
+  [
+    'the last line of a file with no final line break',
+    {...at('src/unbroken.ts'), line: 6},
+    {...at('src/unbroken.ts'), line: 7},
+    false,
+  ],
   ['no problem, as the recorded one', {summary: ''}, {summary: ''}, true],
   [
     'a blank problem, as the recorded one',
