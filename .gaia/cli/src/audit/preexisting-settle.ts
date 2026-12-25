@@ -19,8 +19,8 @@ import {isCriticalOrMajor} from './state.js';
  * requirement conflict for a decision a person owes. A finding marked security
  * only for its file or its words is not one its reviewer called a security
  * problem. One whose abandoned fix discarded a failing security test keeps the
- * run from ending clean whatever is proven, and only a park on the finding
- * itself offers both for an accept.
+ * run from ending clean whatever is proven, and the park on that test alone
+ * offers nothing to accept, so the finding stays for a park to name.
  */
 const isUnfixedPark = (context: FlowContext, finding: Finding): boolean => {
   if (

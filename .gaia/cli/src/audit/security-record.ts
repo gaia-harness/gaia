@@ -30,7 +30,7 @@ export const isUnfixedSecurity = (finding: Finding): boolean =>
   !isSettledByWordsAlone(finding) &&
   (finding.outcome !== 'refuted' || isFlagged(finding));
 
-/** An unfixed security finding the challenger did not refute. */
+/** An unfixed security finding that was not refuted. */
 export const isStandingSecurity = (finding: Finding): boolean =>
   isUnfixedSecurity(finding) && finding.outcome !== 'refuted';
 

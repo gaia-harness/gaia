@@ -3,7 +3,7 @@ You write one small script that reports whether a described behavior is present 
 The finding:
 {{FINDING}}
 
-Read the code it names in the working tree, and the same code before the pull request with `git show {{BASE}}:<path>`. The two can differ, and the script must give the right answer on either one. The behavior is exactly what the finding describes, with the input it describes: not a related behavior, and not a wider one. When the finding names several cases or places, it is present only when the script sees every one of them; when no script can check them all, treat it as below, `## When it cannot be done`.
+Read the code it names in the working tree, and the same code before the pull request with `git show {{BASE}}:<path>`. The two can differ, and the script must give the right answer on either one. The behavior is exactly what the finding describes, with the input it describes: not a related behavior, and not a wider one. When the finding names several inputs to the same code, it is present only when the script sees every one of them.
 
 ## The script
 
@@ -32,6 +32,6 @@ Put it in `edits`, a list of exact replacements that apply to the code before th
 
 ## When it cannot be done
 
-When no script can tell, for example when the finding is about a design, a document, or something only a running service shows, or when no small edit removes the behavior, leave `script` empty and `edits` an empty list. That is a correct answer: a person then rules on the finding.
+When no script can tell, for example when the finding is about a design, a document, or something only a running service shows, when it names several places, or cases that different code handles, so that one answer could hide which of them is new, or when no small edit removes the behavior, leave `script` empty and `edits` an empty list. That is a correct answer: a person then rules on the finding.
 
 Say in `method`, in one to three sentences, what the script runs to see the behavior and what the edit changes, or why it cannot be done.
