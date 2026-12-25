@@ -265,9 +265,9 @@ const isSplittable = (session: FixSession, file: string): boolean =>
 
 /**
  * Has the fixer split `files`. A split that fails in any way (one that
- * `checkedSplit` or `checkTestsKept` refuses, or that the fixer reports it
- * cannot name a file for) is undone with every split before it, and the files
- * are exempted.
+ * `checkedSplit` or `checkTestsKept` refuses, or whose fixer call or verifier
+ * check abandons it) is undone with every split before it, and the files are
+ * exempted.
  */
 const splitFiles = async (
   session: FixSession,
