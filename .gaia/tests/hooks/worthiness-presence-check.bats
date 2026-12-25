@@ -842,6 +842,28 @@ test("renders a label", () => {
   done
 }
 
+# bats test_tags=whole-tree
+@test "a missing classifier or signal extractor script still allows the merge" {
+  local test_path="apps/web/app/components/X/tests/X.test.tsx"
+  commit_file "$test_path" "$EMERGENT_TEST"
+
+  install_stub_classifier_home 0 '{"file":"x","classification":"emergent","reasons":[]}'
+  run_merge_hook
+  expect_deny classifier-present
+  rm "$FAKE_HOME/.gaia/scripts/classifier/classify-determinism.mjs"
+  run_merge_hook
+  expect_allow classifier-missing
+
+  reset_row
+  commit_file "$test_path" "$EMERGENT_TEST"
+  run_merge_hook
+  expect_deny extractor-present
+  # The link only: its target is the real extractor directory.
+  rm "$REPO/.gaia/scripts/test-signals"
+  run_merge_hook
+  expect_allow extractor-missing
+}
+
 # --- story files: play stories are emergent and gated like component tests ---
 
 # A CSF4 story file with one story carrying one test, parameterized by the
