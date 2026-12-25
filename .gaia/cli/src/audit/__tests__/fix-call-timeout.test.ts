@@ -1,6 +1,6 @@
 /** A fixer call stopped halfway: its edits are undone before the second try, and the verifier's own retry stays unspent. */
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
-import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {CallSpec} from '../model.js';
@@ -98,6 +98,43 @@ describe(
       expect(outcome.isCommitted).toBe(true);
       expect(git(root, 'show', `HEAD:${FILE}`)).toBe('second\n');
       expect(read(root, 'app/b.ts')).toBe('export {};\n');
+    });
+
+    test('parks the run when a command it started may still be running', async () => {
+      let root = '';
+      let before = '';
+      let calls = 0;
+      let checks = 0;
+      const running = fixRound(scratch, FILE, {
+        steps: (repository) => {
+          root = repository;
+          before = git(repository, 'rev-parse', 'HEAD');
+
+          return [
+            () => {
+              calls += 1;
+              leaveHalfDone(repository);
+
+              return {hasSurvivors: true, isOk: false, isTimedOut: true};
+            },
+          ];
+        },
+        verifierErrors: (_root, argv) => {
+          if (!argv.includes('baseline')) checks += 1;
+
+          return [];
+        },
+      });
+
+      await expect(running).rejects.toMatchObject({
+        isUnfinishedOnly: true,
+        verdict: 'parked',
+      });
+      expect([calls, checks]).toEqual([1, 0]);
+      expect(git(root, 'rev-parse', 'HEAD')).toBe(before);
+      expect(existsSync(path.join(scratch, 'audit/gate-fix-1-1.log'))).toBe(
+        false
+      );
     });
 
     test('abandons the fix when a file it left cannot be removed', async () => {

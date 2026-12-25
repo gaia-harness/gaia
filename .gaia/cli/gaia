@@ -37417,9 +37417,13 @@ var callEditor = async (context, spec, editor) => {
     shape: "agentWrite"
   });
   if (result.hasSurvivors === true) {
-    throw new FixAbandoned(
-      `${title}: a command ${spec.step} started may still be running`,
-      `a command the stopped ${title} started may still be running`
+    logEvent(context, {
+      detail: `${title}: a command ${spec.step} started may still be running`,
+      kind: "survivor-park",
+      step: spec.step
+    });
+    throw unfinishedPark(
+      `a command the stopped ${title} started may still be running; end it before you run the audit again`
     );
   }
   if (result.isTimedOut === true) {

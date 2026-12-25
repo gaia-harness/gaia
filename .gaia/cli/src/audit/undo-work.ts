@@ -6,7 +6,9 @@ import path from 'node:path';
 import {FixAbandoned} from './fix-abandoned.js';
 import {resetTree, writeWorkingTree} from './fix-session.js';
 import type {CallResult, CallSpec} from './model.js';
+import {unfinishedPark} from './model.js';
 import type {FlowContext} from './state.js';
+import {logEvent} from './state.js';
 import {callStep, git} from './step-helpers.js';
 
 type Editor = {
@@ -89,7 +91,9 @@ const undoableCall = (
  * with no result is tried again on the tree it started from, unless
  * `isFinalTry`; after that, or when a second try leaves no session to go on
  * with, it abandons the fix. A call that resumes a session still has that one.
- * A stopped call whose command may still be running is not tried again at all.
+ * A stopped call whose command may still be running is not tried again, and it
+ * parks the run rather than the fix: any later call, gate or commit would share
+ * the tree with that command.
  */
 export const callEditor = async (
   context: FlowContext,
@@ -104,9 +108,14 @@ export const callEditor = async (
   });
 
   if (result.hasSurvivors === true) {
-    throw new FixAbandoned(
-      `${title}: a command ${spec.step} started may still be running`,
-      `a command the stopped ${title} started may still be running`
+    logEvent(context, {
+      detail: `${title}: a command ${spec.step} started may still be running`,
+      kind: 'survivor-park',
+      step: spec.step,
+    });
+
+    throw unfinishedPark(
+      `a command the stopped ${title} started may still be running; end it before you run the audit again`
     );
   }
 
