@@ -1994,7 +1994,16 @@ bash_call_passes() {
     "cat > notes.md 2>/dev/null <<'EOF' && bash x.sh </dev/null$newline$park${newline}EOF" \
     "cat > a.sh <<'EOF'; chmod +x a.sh; bash -n a.sh$newline$park${newline}EOF" \
     "cat > a.sh <<'EOF' && sh -n < a.sh$newline$park${newline}EOF" \
-    "cat <<'EOF' | bash -n$newline$park${newline}EOF"; do
+    "cat <<'EOF' | bash -n$newline$park${newline}EOF" \
+    "bash \"\$SCRIPT\" --body-file - <<'EOF'$newline$body${newline}EOF" \
+    "for f in a.sh b.sh; do bash \"\$f\"; done; cat > notes.md <<'EOF'$newline$park${newline}EOF" \
+    "bash \"\$SCRIPT\"; cat > notes.md <<'EOF'$newline$park${newline}EOF" \
+    "bash \$SCRIPT && cat > notes.md <<'EOF'$newline$park${newline}EOF" \
+    "sh \"\${SCRIPT}\" > out.log || tee notes.md <<'EOF'$newline$park${newline}EOF" \
+    "cat > notes.md <<'EOF' && bash \"\$SCRIPT\"$newline$park${newline}EOF" \
+    "cat > notes.md <<'EOF'; bash \"\$SCRIPT\"$newline$park${newline}EOF" \
+    "bash \"\$SCRIPT\"; printf '%s\\n' 'one$newline$park${newline}two' > notes.md" \
+    "bash \"\$SCRIPT\" && git commit -m \"one$newline$park${newline}two\""; do
     echo "allowed case: $command"
     HOOK_AGENT=$agent pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
     silent || return 1
@@ -2063,6 +2072,12 @@ bash_call_passes() {
     "bash +O extglob ${park#bash }" \
     "bash --norc ${park#bash }" \
     "bash \"\$FLAGS\" <<'EOF'$newline$park${newline}EOF" \
+    "bash \"\$FLAGS\" -s a <<'EOF'$newline$park${newline}EOF" \
+    "cat <<'EOF' | bash \$FLAGS$newline$park${newline}EOF" \
+    "cat <<'EOF' | (bash \$FLAGS)$newline$park${newline}EOF" \
+    "if true; then bash \$FLAGS <<'EOF'; fi$newline$park${newline}EOF" \
+    "bash \"\$SCRIPT\"; bash <<'EOF'$newline$park${newline}EOF" \
+    "bash \"\$SCRIPT\"; cat <<'EOF' | bash$newline$park${newline}EOF" \
     "bash /dev/stdin <<'EOF'$newline$park${newline}EOF" \
     "cat <<'EOF' | bash; bash x.sh$newline$park${newline}EOF" \
     "echo 'unclosed$newline$park"; do

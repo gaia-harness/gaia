@@ -28,7 +28,9 @@
 # compound command has started on the line, a shell run by any pipeline from there
 # on counts. A shell named only as an argument does not count, except behind a
 # launcher, nor one given `-n` as a word of its own, nor one handed a script file
-# with neither `-s` nor `-c` before it.
+# with neither `-s` nor `-c` before it. A script file spelled as a lone variable
+# or substitution may be an option instead: with no word after it, or `-s` or
+# `-c` next, the shell still reads a heredoc of its own pipeline.
 # READ AS TEXT: quoted words, comments and every other heredoc body.
 # Accepted: text that nothing runs is still read as commands when it is fed to
 # `bash -c`, or its file is a script's `<` input or was run earlier on the line.
@@ -58,6 +60,7 @@ gaia_simple_commands_naming() {
       counts[depth] = 0
       names_shell[depth] = 0
       is_compound[depth] = 0
+      pipeline_start[depth] = queued[bodies]
       reset_command()
     }
     # reset_command: what is known about the command in hand. runs_from and
@@ -83,6 +86,7 @@ gaia_simple_commands_naming() {
       outer = depth
       open_frame("group")
       names_shell[depth] = names_shell[outer]
+      pipeline_start[depth] = pipeline_start[outer]
       is_arithmetic[depth] = is_arithmetic[outer]
     }
     # settle_heredocs: give each heredoc of the pipeline that just ended the
@@ -101,6 +105,7 @@ gaia_simple_commands_naming() {
     # compound command is not tracked. A separator inside a substitution opened
     # after the heredoc does not end the pipeline of that heredoc.
     function end_pipeline() {
+      pipeline_start[depth] = queued[bodies]
       if (is_compound[depth] || kinds[depth] == "group") return
       if (settled[bodies] == queued[bodies] || queued_depth[bodies, settled[bodies] + 1] >= depth) settle_heredocs()
       names_shell[depth] = 0
@@ -199,9 +204,14 @@ gaia_simple_commands_naming() {
           else if (word ~ /^-[A-Za-z]*[cs][A-Za-z]*$/) reads_input = 1
           else if (word !~ /^[-+]/) {
             ran[file_name(word)] = 1
-            # A lone variable or substitution may be an option, not a script.
-            if (is_shell[depth] && !reads_input && word !~ /^([$][^\/]*|_|\/dev\/stdin|\/dev\/fd\/0|\/proc\/self\/fd\/0)$/)
-              names_shell[depth] = shell_named_before[depth]
+            if (is_shell[depth] && !reads_input && word !~ /^(\/dev\/stdin|\/dev\/fd\/0|\/proc\/self\/fd\/0)$/) {
+              # A lone variable or substitution may be an option, not a script:
+              # with nothing after it, only a heredoc of this pipeline counts, so
+              # that a loop running "$file" does not make later notes commands.
+              if (word !~ /^([$][^\/]*|_)$/ ||
+                  (position < counts[depth] ? words[depth, position + 1] !~ /^-[A-Za-z]*[cs][A-Za-z]*$/ : queued[bodies] == pipeline_start[depth]))
+                names_shell[depth] = shell_named_before[depth]
+            }
             break
           }
         }
@@ -365,6 +375,7 @@ gaia_simple_commands_naming() {
           end_line()
           names_shell[depth] = 0
           is_compound[depth] = 0
+          pipeline_start[depth] = queued[bodies]
           start_body()
         } else if (character == " " || character == "\t") {
           end_word()
