@@ -30,9 +30,11 @@ export type AcceptedDefect = {
 
 type Named = Pick<Finding, 'file' | 'id' | 'summary'>;
 
-// A finding that names no file also needs the id, since its summary does not
-// say which defect it is.
-const isSameContent = (one: Named, other: Named): boolean =>
+/**
+ * Whether two findings name the same file and summary. One that names no file
+ * also needs the id, since its summary does not say which defect it is.
+ */
+export const isSameContent = (one: Named, other: Named): boolean =>
   one.file === other.file &&
   one.summary === other.summary &&
   (one.file !== '' || one.id === other.id);

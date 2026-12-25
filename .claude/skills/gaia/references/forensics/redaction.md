@@ -80,11 +80,11 @@ Replace:  <redacted>
 ### 3. OpenAI API key
 
 ```
-Pattern:  \bsk-[A-Za-z0-9]{20,}\b
+Pattern:  \bsk-[A-Za-z0-9_-]{20,}\b
 Replace:  <redacted>
 ```
 
-It never matches an `sk-ant-` key: the hyphen after `ant` is outside its character class.
+Covers the plain `sk-` form and the ones with a segment after it, such as `sk-proj-`. Pattern 2 runs first, so an `sk-ant-` key is already gone when this one runs.
 
 ### 4. GitLab personal access token
 

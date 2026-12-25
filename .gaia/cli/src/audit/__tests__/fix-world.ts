@@ -2,6 +2,7 @@ import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import type {ProcessResult} from '../../util/run-process.js';
+import type {FlowSteps} from '../flow-steps.js';
 import {
   cliBundleStep,
   finalTierSteps,
@@ -625,6 +626,12 @@ export const finding = (overrides: Partial<Finding> = {}): Finding => ({
   summary: 'a defect',
   ...overrides,
 });
+
+/** The pre-existing check of a flow whose test is not about it: it proves nothing. */
+export const proveNothing: FlowSteps['recordPreexisting'] = async (
+  _context,
+  findings
+) => [...findings];
 
 type Entry = {
   changed_paths?: string[];

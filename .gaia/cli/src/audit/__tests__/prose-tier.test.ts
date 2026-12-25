@@ -9,7 +9,7 @@ import {PR_BODY_FILE} from '../state.js';
 import type {NarrowPlan} from '../tier.js';
 import {summary} from './comment-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
-import {flowContext} from './fix-world.js';
+import {flowContext, proveNothing} from './fix-world.js';
 
 const ANCESTOR = 'c'.repeat(40);
 
@@ -46,6 +46,7 @@ const harness = ({proseCommits = false}: {proseCommits?: boolean} = {}): {
     judgeFinding: async () => {
       throw new Error('nothing to judge');
     },
+    recordPreexisting: proveNothing,
     repairFinalGate: async () => {
       log.push('final gate');
 

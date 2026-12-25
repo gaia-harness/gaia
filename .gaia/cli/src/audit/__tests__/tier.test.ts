@@ -731,6 +731,7 @@ describe('a narrow tier is planned', () => {
       ancestor: READ,
       priorFindings: [{summary: 'left standing'}],
       reason: `changes since ${READ.slice(0, 9)}`,
+      recordedAt: '2026-12-11T00:00:00.000Z',
       tier: 'delta',
     });
   });
