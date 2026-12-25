@@ -233,9 +233,10 @@ const notRerun: CiRerun = {isFinished: false, leftCancelled: []};
 
 /**
  * Cancels and reruns the GitHub Actions runs behind the `required` checks still
- * unfinished on `head`, and waits for the new attempts once every run has one. A
- * check no run here stands behind (a status another service posts, a job held
- * for approval) cannot be rerun.
+ * unfinished on `head`, except a run that finished by itself first, and waits
+ * for the new attempts' results once every other run has one. A check no run
+ * here stands behind (a status another service posts, a job held for approval)
+ * cannot be rerun.
  */
 export const rerunStuckChecks = async (
   context: FlowContext,

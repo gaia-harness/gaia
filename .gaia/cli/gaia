@@ -37414,8 +37414,8 @@ import path54 from "node:path";
 import path53 from "node:path";
 var UNDONE_NOTE = "The call before this one ended before it finished, and every edit it made is undone: the files are as they were before it. Do all of the following from the start.";
 var notUndone = (detail) => new FixAbandoned(
-  `undo: the stopped call's edits could not be undone: ${detail.trim().slice(-300)}`,
-  "the edits of a stopped call could not be undone"
+  `undo: the unfinished call's edits could not be undone: ${detail.trim().slice(-300)}`,
+  "the edits of an unfinished call could not be undone"
 );
 var undoableCall = (context, { prompt, resume, step }, { folder, reportFile }) => {
   const { effects } = context;

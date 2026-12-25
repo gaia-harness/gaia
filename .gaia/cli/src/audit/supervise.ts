@@ -78,8 +78,9 @@ const noteDescendantGroups = (
   return true;
 };
 
-// Session hooks leave these running past a child. They write only under
-// `.gaia/local`, and the run waits for them at its end.
+// Session hooks leave these running past a child. They write no tracked file,
+// only ignored state such as `.gaia/local` and `.notebook`, and the run waits
+// for them at its end.
 const HOOK_SCRIPT = /\/(?:usage-flush|state-reaper|notebook\/reconcile)\.sh /;
 
 /**
@@ -173,9 +174,9 @@ const watchSilence = (
 /**
  * Runs one child to its exit, its deadline or the end of the silence allowed
  * it. At either limit the child's group gets SIGTERM, then SIGKILL after the
- * grace, and the call reports exit 124. `spawn` puts `callEnv` in the child's
- * environment, so what the child started is found after the parent links are
- * cut.
+ * grace, and the call reports exit 124. `spawn` puts `callEnvironment` in the
+ * child's environment, so what the child started is found after the parent
+ * links are cut.
  */
 export const superviseChild = async (
   context: SuperviseContext,

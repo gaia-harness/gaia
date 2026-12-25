@@ -1,6 +1,7 @@
 /**
  * A call that edits the working tree. The tree is put back before a second try
- * of one stopped halfway: what it left is neither judged nor built on.
+ * of one that was stopped or died halfway: what it left is neither judged nor
+ * built on.
  */
 import path from 'node:path';
 import {FixAbandoned} from './fix-abandoned.js';
@@ -27,8 +28,8 @@ const UNDONE_NOTE =
 
 const notUndone = (detail: string): FixAbandoned =>
   new FixAbandoned(
-    `undo: the stopped call's edits could not be undone: ${detail.trim().slice(-300)}`,
-    'the edits of a stopped call could not be undone'
+    `undo: the unfinished call's edits could not be undone: ${detail.trim().slice(-300)}`,
+    'the edits of an unfinished call could not be undone'
   );
 
 /**

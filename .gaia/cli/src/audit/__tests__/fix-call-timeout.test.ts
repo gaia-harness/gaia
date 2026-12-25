@@ -166,7 +166,7 @@ describe(
       expect(specs).toHaveLength(1);
       expect(outcome).toMatchObject({
         abandoned: {
-          shownReason: 'the edits of a stopped call could not be undone',
+          shownReason: 'the edits of an unfinished call could not be undone',
         },
         isCommitted: false,
       });
