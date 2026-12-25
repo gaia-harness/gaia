@@ -114,8 +114,6 @@ export type Finding = {
    * as findings are added, when the leftovers settle, and again before publishing.
    */
   isFlaggedSecurity?: boolean;
-  /** It holds two findings (`joinSameLine`), so proof of one says nothing of the other. */
-  isJoined?: boolean;
   /** Set when the judge directed a different repair of it. */
   isJudgeDirected?: boolean;
   /** Set when the judge redirected a requirement conflict's repair by the brief's quoted precedence. */

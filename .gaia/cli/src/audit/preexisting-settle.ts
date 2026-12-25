@@ -173,8 +173,6 @@ const isUnfixedPark = (context: FlowContext, finding: Finding): boolean => {
     !isFlagged(finding) ||
     !isFlaggedByReviewer(context.state.findings, finding) ||
     !isCriticalOrMajor(finding) ||
-    // The check proves one behavior, and a joined entry holds two.
-    finding.isJoined === true ||
     finding.challenger === 'requirement-conflict' ||
     finding.discardedTestTargets !== undefined ||
     context.state.findings.some(({discardedTestTargets}) =>

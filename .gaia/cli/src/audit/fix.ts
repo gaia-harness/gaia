@@ -13,6 +13,7 @@ import {
   recordMinors,
 } from './fix-budget.js';
 import {applyDispositions, commitAndPush} from './fix-commit.js';
+import type {IsRepairedEarlier} from './fix-commit.js';
 import {dropOverBudget, refuseRemadeDrops} from './fix-drop.js';
 import {callFixer, continueFixer, restartFixer} from './fix-fixer.js';
 import {gateWithRepairs, MAX_GATE_REPAIRS} from './fix-gate-repairs.js';
@@ -61,11 +62,13 @@ const fixAndCommit = async (
   {
     enforcementPaths,
     findings,
+    isRepairedEarlier,
     label,
     record,
   }: {
     enforcementPaths: readonly string[];
     findings: readonly Finding[];
+    isRepairedEarlier?: IsRepairedEarlier;
     label: string;
     record: FixRecord;
   }
@@ -144,7 +147,10 @@ const fixAndCommit = async (
     record,
   });
 
-  await applyDispositions(session, committing, committedPaths);
+  await applyDispositions(session, committing, {
+    committedPaths,
+    isRepairedEarlier,
+  });
   recordReportedSiblings(session, findings, record);
   logEvent(session.context, {
     fixed: findings.filter((finding) => finding.outcome === 'fixed').length,
@@ -172,6 +178,7 @@ const fixAndCommit = async (
  * is past its budget. Neither parks on a security finding the merge base is
  * proven to have already (`recordPreexisting`). `beforeFixer` sees the findings a fixer will get, before
  * any is paid for; what it throws stops the fix with nothing started.
+ * `isRepairedEarlier` lets a claimed repair this fix did not commit count.
  */
 /* eslint-disable max-params -- an optional options bag beside the three-argument contract every flow step and test stub codes against */
 export const runFix = async (
@@ -180,7 +187,11 @@ export const runFix = async (
   findings: readonly Finding[],
   {
     beforeFixer,
-  }: {beforeFixer?: (targets: readonly Finding[]) => Promise<void>} = {}
+    isRepairedEarlier,
+  }: {
+    beforeFixer?: (targets: readonly Finding[]) => Promise<void>;
+    isRepairedEarlier?: IsRepairedEarlier;
+  } = {}
 ): Promise<FixOutcome> => {
   /* eslint-enable max-params */
   const before = gitText(context, 'rev-parse', 'HEAD');
@@ -231,6 +242,7 @@ export const runFix = async (
     const committed = await fixAndCommit(session, {
       enforcementPaths,
       findings: targets,
+      isRepairedEarlier,
       label,
       record,
     });

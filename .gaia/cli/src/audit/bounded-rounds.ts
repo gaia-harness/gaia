@@ -7,7 +7,6 @@ import {confirmedFindings} from './challenge.js';
 import {isRetryPending, parkOnDiscardedTest} from './discarded-test.js';
 import {withoutReportedSiblings} from './fix-siblings.js';
 import type {FixOutcome} from './fix.js';
-import {joinSameLine} from './join-findings.js';
 import {judgeStanding} from './judge-standing.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import {recordLeft} from './prose-check.js';
@@ -79,7 +78,7 @@ const fixReview = async (
     return undefined;
   }
 
-  return fixRound(flow, step, [
+  return fixRound({...flow, isFixReviewed: true}, step, [
     ...confirmedForRepair(context, context.state.findings),
     ...authoredOpenMinors(context, context.state.findings),
     ...openWording(context, context.wording),
@@ -96,7 +95,7 @@ const boundedFix = async (
   const {isFollowedByLastRound, label} = bound;
   const maximum = maximumFixReviews(bound);
   let fix: FixOutcome | undefined = await fixRound(
-    flow,
+    {...flow, isFixReviewed: true},
     label,
     openFindings(withoutReportedSiblings(flow.context, findings))
   );
@@ -292,17 +291,14 @@ export const specialistRounds = async (
   settleAcceptedConflicts(context.state.headAccepts ?? [], found);
   await challenge(flow, openFindings(unchallenged));
 
-  const isKept = joinSameLine(context, found);
-
-  recordUnfixedPrReview(context, prReview.filter(isKept));
+  recordUnfixedPrReview(context, prReview);
 
   const wording = newWordingState(context.preAuditHead);
 
-  await boundedFix(
-    {...flow, context: {...context, wording}},
-    found.filter(isKept),
-    {isFollowedByLastRound: true, label: 'review'}
-  );
+  await boundedFix({...flow, context: {...context, wording}}, found, {
+    isFollowedByLastRound: true,
+    label: 'review',
+  });
   await lastRound(flow, wording);
   await settleSuite(flow);
 };

@@ -44,8 +44,6 @@ const recordFindingSchema = z.strictObject({
   failure_scenario: z.string().optional(),
   file: z.string(),
   id: z.string().optional(),
-  /** Two findings of one line were joined into it (`Finding.isJoined`). */
-  joined: z.boolean().optional(),
   line: z.number().int().optional(),
   /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a reopened authored Minor's next fix reads, as does, outside a `--loop` run, that of a raise that replaces a carried one, and in a `--loop` run any carried finding's next fix and the judge. */
   notes: z.array(z.string()).optional(),

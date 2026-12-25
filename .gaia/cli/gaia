@@ -27765,8 +27765,6 @@ var recordFindingSchema = external_exports.strictObject({
   failure_scenario: external_exports.string().optional(),
   file: external_exports.string(),
   id: external_exports.string().optional(),
-  /** Two findings of one line were joined into it (`Finding.isJoined`). */
-  joined: external_exports.boolean().optional(),
   line: external_exports.number().int().optional(),
   /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a reopened authored Minor's next fix reads, as does, outside a `--loop` run, that of a raise that replaces a carried one, and in a `--loop` run any carried finding's next fix and the judge. */
   notes: external_exports.array(external_exports.string()).optional(),
@@ -28752,10 +28750,10 @@ var BARE_FIRST_NAME = new RegExp(
 var unwrap = (cited) => {
   const trimmed = cited.trim().replace(LEADING_LOCATION, "");
   const match = QUOTED_PATH.exec(trimmed);
-  const quoted3 = match?.[2] ?? match?.[3] ?? match?.[4];
+  const quoted2 = match?.[2] ?? match?.[3] ?? match?.[4];
   return {
-    isQuoted: quoted3 !== void 0,
-    unwrapped: (quoted3?.trim() ?? trimmed).replace(BEFORE_PATH, "")
+    isQuoted: quoted2 !== void 0,
+    unwrapped: (quoted2?.trim() ?? trimmed).replace(BEFORE_PATH, "")
   };
 };
 var extensionCut = (unwrapped2, isQuoted) => {
@@ -29357,9 +29355,9 @@ var leadOf = (problem) => problem.slice(
   0,
   firstSentence(
     // The quote marks stay: one opens a sentence.
-    problem.replace(DRIVER_PROSE_QUOTE, (quoted3) => "_".repeat(quoted3.length)).replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', "_")).replaceAll(/(?<=(['/]))"(?=\1)/g, "_").replaceAll(
+    problem.replace(DRIVER_PROSE_QUOTE, (quoted2) => "_".repeat(quoted2.length)).replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', "_")).replaceAll(/(?<=(['/]))"(?=\1)/g, "_").replaceAll(
       QUOTED_SPAN,
-      (span, quoted3) => new RegExp("\\p{N}$", "u").test(quoted3) && /[.!?]\s/.test(quoted3) ? span : `"${"_".repeat(quoted3.length)}"`
+      (span, quoted2) => new RegExp("\\p{N}$", "u").test(quoted2) && /[.!?]\s/.test(quoted2) ? span : `"${"_".repeat(quoted2.length)}"`
     )
   ).length
 );
@@ -29510,9 +29508,6 @@ var SUFFIX = ":";
 var LEADING_PREFIX = new RegExp(
   String.raw`^${escapeRegExp(PREFIX)}(?<id>\S+)${escapeRegExp(SUFFIX)}\s*`
 );
-var JOINED_SEPARATOR = "; also on this line: ";
-var joinedSummary = (summaries) => summaries.join(JOINED_SEPARATOR);
-var summariesIn = (summary) => summary.split(JOINED_SEPARATOR);
 var sameDefectPrefix = (id) => `${PREFIX}${id}${SUFFIX}`;
 var sameDefectOrigin = (summary) => LEADING_PREFIX.exec(summary)?.groups?.id;
 var withoutSameDefect = (summary) => {
@@ -29529,8 +29524,7 @@ var staleReferenceSummary = (id) => `${STALE_PREFIX}${id}${STALE_SUFFIX}`;
 var staleReferenceOrigin = (summary) => STALE_ORIGIN.exec(summary)?.groups?.id;
 
 // src/audit/run-security.ts
-var statedProblems = (summary) => summariesIn(withoutSameDefect(summary)).map((part2) => problemText(part2));
-var statedProblem = (summary) => joinedSummary(statedProblems(summary));
+var statedProblem = (summary) => problemText(withoutSameDefect(summary));
 var comparableFile = (file2) => {
   const named = citedPath(file2);
   return named === "" ? "" : path15.posix.normalize(named).replace(/^[ab]\//, "").replace(/\/$/, "");
@@ -29545,11 +29539,9 @@ var runSecuritySet = (findings, accepts = []) => {
     [
       ...security,
       ...accepts.map(({ finding }) => finding).filter(({ isSecurity }) => isSecurity)
-    ].flatMap(({ summary }) => statedProblems(summary)).filter((problem) => problem !== "")
+    ].map(({ summary }) => statedProblem(summary)).filter((problem) => problem !== "")
   );
-  const staleWords = findings.filter(
-    ({ summary }) => statedProblems(summary).some((problem) => words2.has(problem))
-  ).map(({ id }) => statedProblem(staleReferenceSummary(id)));
+  const staleWords = findings.filter(({ summary }) => words2.has(statedProblem(summary))).map(({ id }) => statedProblem(staleReferenceSummary(id)));
   return {
     files: new Set(security.map((finding) => findingFile(finding))),
     // A security finding with no file cannot say which findings share its
@@ -29560,7 +29552,7 @@ var runSecuritySet = (findings, accepts = []) => {
     words: /* @__PURE__ */ new Set([...words2, ...staleWords])
   };
 };
-var hasSecurityWords = (set2, summary) => statedProblems(summary).some((problem) => set2.words.has(problem));
+var hasSecurityWords = (set2, summary) => set2.words.has(statedProblem(summary));
 var isFileCovered = (set2, finding) => set2.isEveryFile || set2.files.has(findingFile(finding));
 var isHeldBy = (set2, finding) => isFlagged(finding) || isFileCovered(set2, finding);
 var isCoveredBy = (set2, finding) => isFileCovered(set2, finding) || hasSecurityWords(set2, finding.summary);
@@ -30328,7 +30320,6 @@ var toRecordFinding = ({
   id,
   isCarriedChallenged,
   isChallenged,
-  isJoined,
   isSibling,
   line,
   notes,
@@ -30349,7 +30340,6 @@ var toRecordFinding = ({
     ...failureScenario === "" ? {} : { failure_scenario: failureScenario },
     file: file2,
     id,
-    ...isJoined === true ? { joined: true } : {},
     ...line === void 0 ? {} : { line },
     ...fixerNotes.length === 0 ? {} : { notes: fixerNotes },
     outcome,
@@ -31600,14 +31590,16 @@ var isCitedLineCommitted = (session, { file: file2, line, raisedAt }) => {
     ({ removed, start }) => cited >= start && cited <= start + (removed === 0 ? 1 : removed - 1)
   );
 };
-var applyEntry = async (session, finding, {
-  committedPaths,
-  entry
-}) => {
+var applyEntry = async (session, finding, { committedPaths, entry, isRepairedEarlier }) => {
   if (entry.disposition === "fixed") {
     const claimed = entry.changedPaths.length > 0 ? entry.changedPaths : [finding.file];
     if (claimed.some((file2) => committedPaths.includes(file2))) {
       finding.outcome = "fixed";
+    } else if (isRepairedEarlier?.(finding, claimed) === true) {
+      finding.outcome = "fixed";
+      finding.notes.push(
+        `fix ${session.round}: repaired by the fix before it in the same round`
+      );
     } else {
       finding.notes.push(
         `fix ${session.round}: the fixer claimed a repair the committed tree does not show`
@@ -31622,13 +31614,13 @@ var applyEntry = async (session, finding, {
     applyCannotFix(session.context, finding, entry);
   }
 };
-var applyDispositions = async (session, findings, committedPaths) => {
+var applyDispositions = async (session, findings, committed) => {
   for (const entry of readResult(session)?.entries ?? []) {
     const finding = findings.find(
       (candidate2) => findingClass(candidate2) === entry.findingClass
     );
     if (finding !== void 0) {
-      await applyEntry(session, finding, { committedPaths, entry });
+      await applyEntry(session, finding, { ...committed, entry });
     }
   }
 };
@@ -31744,7 +31736,6 @@ var carriedFields = (prior) => ({
   // A record holds no security finding, so a mark this run's set adds is never
   // the finding's own flag.
   isFlaggedSecurity: false,
-  ...prior.joined === true ? { isJoined: true } : {},
   isSecurity: false,
   ...prior.sibling === true ? { isSibling: true } : {},
   ...prior.line === void 0 ? {} : { line: prior.line },
@@ -34208,7 +34199,6 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
     );
     const [sibling] = isKnown ? [] : addFindings(context, "sibling", [raw]);
     if (sibling !== void 0) {
-      if (origin.isJoined === true) sibling.isJoined = true;
       if (!isStale3 && (changed2 === void 0 || changed2.has(file2))) {
         sibling.notes.push(
           "the fixer reported it in code the pull request changes, or git could not list those: left open"
@@ -34221,138 +34211,6 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
       }
     }
   }
-};
-
-// src/audit/re-raised-minors.ts
-var isSameLine = (context, entry, raised) => {
-  const { file: file2, line, raisedAt: from } = entry;
-  const { raisedAt: to } = raised;
-  if (context.loop === void 0 && line === void 0) {
-    return raised.line === void 0;
-  }
-  if (line === void 0 || from === void 0 || to === void 0) {
-    return false;
-  }
-  if (from === to || git(context, "diff", "--quiet", from, to, "--", `:(literal)${file2}`).exitCode === 0) {
-    return line === raised.line;
-  }
-  if (context.loop !== void 0) return false;
-  const hunks = hunksBetween(context, { file: file2, from, to });
-  return hunks !== void 0 && !isLineRemoved(line, hunks) && shiftedLine(line, hunks) === raised.line;
-};
-var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || finding.outcome === "protected" && isUnattendedAutonomy || thisRunNotes(finding).some(
-  (note) => isAbandonedFixNote(note) || isFixerNote(note)
-));
-var isRaiseTaken = (context, { prior, raised }) => {
-  if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
-    return false;
-  }
-  if (context.loop !== void 0) return !isFixableMinor(context, prior);
-  return prior.outcome !== "deferred" && !isTriedMinor(context, prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
-};
-var foldOne = (context, { prior, raised }) => {
-  const isDeferred = prior.outcome === "deferred";
-  if (isRaiseTaken(context, { prior, raised })) {
-    const fixerNotes = prior.notes.filter(isFixerNote);
-    if (context.loop === void 0 && fixerNotes.length > 0) {
-      raised.notes.unshift(...carriedNotes({ notes: fixerNotes }, prior.id));
-    }
-    raised.notes.push(
-      `raises again ${prior.id}, ${isDeferred ? "deferred" : "left standing"} in an earlier run`
-    );
-    return prior;
-  }
-  if (isDeferred && isLoopAuthoredMinor(context, prior)) {
-    settleDeferredAgain(prior);
-  }
-  prior.notes.push(`raised again as ${raised.id}`);
-  if (prior.line !== raised.line) {
-    prior.line = raised.line;
-    prior.raisedAt = raised.raisedAt;
-  }
-  if (prior.failureScenario === "") {
-    prior.failureScenario = raised.failureScenario;
-  }
-  if (prior.category === "defect" && raised.category !== "") {
-    prior.category = raised.category;
-  }
-  return raised;
-};
-var isSameDefect = (context, entry, raised) => !isSecurityHeld(context, raised, entry) && raised.isFlaggedSecurity !== true && entry.file === raised.file && entry.summary === raised.summary && isSameLine(context, entry, raised);
-var isFoldable = ({ loop }, { outcome }) => outcome === "open" || outcome === "deferred" || loop === void 0 && LEFT_STANDING.includes(outcome);
-var foldReRaised = (context, found, carried) => {
-  const folded = /* @__PURE__ */ new Set();
-  const minors = found.filter(
-    (raised) => !isCriticalOrMajor(raised) && !carried.includes(raised)
-  );
-  for (const raised of minors) {
-    const prior = carried.find(
-      (entry) => isFoldable(context, entry) && isSameDefect(context, entry, raised)
-    );
-    if (prior !== void 0) folded.add(foldOne(context, { prior, raised }));
-  }
-  return folded;
-};
-var dropFindings = ({ state }, dropped) => {
-  const isKept = (finding) => !dropped.has(finding);
-  state.findings = state.findings.filter(isKept);
-  return isKept;
-};
-var dropReRaised = (context, found, carried) => dropFindings(context, foldReRaised(context, found, carried));
-var foldTriedMinors = (context, found) => {
-  if (context.loop !== void 0) return found;
-  const { state } = context;
-  const tried = state.findings.filter(
-    (finding) => !found.includes(finding) && isTriedMinor(context, finding)
-  );
-  return found.filter(dropReRaised(context, found, tried));
-};
-
-// src/audit/join-findings.ts
-var JOINED_NOTICE = "This line was reported twice, and the two reports may mean two separate defects. This entry is fixed, refuted or settled only when that holds for both.";
-var isJoinable = (context, finding) => finding.outcome === "open" && // A review can give 0 when it has no line.
-(finding.line ?? 0) > 0 && finding.raisedAt !== void 0 && finding.isSibling !== true && (finding.direction === void 0 || finding.source === PROSE_SOURCE) && finding.challenger !== "requirement-conflict" && !(finding.isFlaggedSecurity === true && isCriticalOrMajor(finding)) && !isCarried(context, finding);
-var isSamePlace = (one, other) => one.source !== other.source && one.raisedAt === other.raisedAt && one.line === other.line && (one.trackedFile ?? one.file) === (other.trackedFile ?? other.file);
-var quoted = (finding) => `${finding.summary}: ${finding.failureScenario}`;
-var joinedDirection = (direction) => `${direction}
-That covers only the prose finding of the two. Repair the other as its own description asks, in code where it needs that.`;
-var joinInto = (kept, other) => {
-  if (severities.indexOf(other.severity) < severities.indexOf(kept.severity)) {
-    kept.severity = other.severity;
-    kept.challenger = other.challenger;
-    kept.challengerText = other.challengerText;
-    kept.isChallenged = other.isChallenged;
-  }
-  kept.isJoined = true;
-  kept.failureScenario = `${JOINED_NOTICE}
-First: ${quoted(kept)}
-Second: ${quoted(other)}`;
-  kept.summary = joinedSummary([kept.summary, other.summary]);
-  kept.notes.push(...other.notes, `joined with ${other.id}`);
-  const direction = kept.direction ?? other.direction;
-  if (direction !== void 0) kept.direction = joinedDirection(direction);
-  if (other.isFlaggedSecurity === true) kept.isFlaggedSecurity = true;
-  if (other.isSecurity) {
-    kept.isSecurityByWords = (!kept.isSecurity || kept.isSecurityByWords === true) && other.isSecurityByWords === true;
-    kept.isSecurity = true;
-  }
-};
-var joinSameLine = (context, found) => {
-  const dropped = /* @__PURE__ */ new Set();
-  const joinable = found.filter((finding) => isJoinable(context, finding));
-  for (const [index, kept] of joinable.entries()) {
-    const other = joinable.slice(index + 1).find((later) => !dropped.has(later) && isSamePlace(kept, later));
-    if (!dropped.has(kept) && other !== void 0) {
-      logEvent(context, {
-        finding: kept.id,
-        joined: other.id,
-        kind: "findings-joined"
-      });
-      joinInto(kept, other);
-      dropped.add(other);
-    }
-  }
-  return dropFindings(context, dropped);
 };
 
 // src/audit/direction-check.ts
@@ -35121,11 +34979,11 @@ var readReply = (structured, text) => readStructuredReply(judgeReplySchema, stru
 var MINIMUM_QUOTED_LENGTH = 12;
 var briefRequirements = (context) => context.state.requirements.map(({ id, text }) => ({ id, text: oneLine2(text) }));
 var quotedIn = (text, requirements) => {
-  const quoted3 = requirements.filter(
+  const quoted2 = requirements.filter(
     (requirement) => requirement.text.length >= MINIMUM_QUOTED_LENGTH && text.includes(requirement.text)
   );
-  return quoted3.filter(
-    (requirement) => !quoted3.some(
+  return quoted2.filter(
+    (requirement) => !quoted2.some(
       (other) => other.text.length > requirement.text.length && other.text.includes(requirement.text)
     )
   );
@@ -35800,8 +35658,7 @@ var dropRecordedReRaised = (context, found) => {
   return isKept;
 };
 var isUnfixedPark = (context, finding) => {
-  if (!isFlagged(finding) || !isFlaggedByReviewer(context.state.findings, finding) || !isCriticalOrMajor(finding) || // The check proves one behavior, and a joined entry holds two.
-  finding.isJoined === true || finding.challenger === "requirement-conflict" || finding.discardedTestTargets !== void 0 || context.state.findings.some(
+  if (!isFlagged(finding) || !isFlaggedByReviewer(context.state.findings, finding) || !isCriticalOrMajor(finding) || finding.challenger === "requirement-conflict" || finding.discardedTestTargets !== void 0 || context.state.findings.some(
     ({ discardedTestTargets }) => discardedTestTargets?.includes(finding.id)
   ) || finding.source.startsWith("security-test-")) {
     return false;
@@ -36359,7 +36216,7 @@ var loadsPrompt = (text, { importer, readText: readText2 }, target) => {
   const stem = path48.posix.basename(target, path48.posix.extname(target));
   const quotedPath = new RegExp(String.raw`(["'\`])${escapeRegExp(target)}\1`);
   return quotedPath.test(code) || (isModule ? [...code.matchAll(PROMPT_LOADER)] : []).some(
-    ([, quoted3, name]) => quoted3 === stem || name !== void 0 && (isConstant(code, name, stem) || isImportedConstant(code, { importer, name, value: stem }, readText2))
+    ([, quoted2, name]) => quoted2 === stem || name !== void 0 && (isConstant(code, name, stem) || isImportedConstant(code, { importer, name, value: stem }, readText2))
   );
 };
 var SOURCE_LINE = /^[\t ]*(?:\.|source)[\t ]+(\S.*)$/gm;
@@ -36535,13 +36392,13 @@ var withoutSingleQuoted = (text) => text.replaceAll(
 );
 var withoutQuoted = (text) => withoutSingleQuoted(
   withoutStrayBacktick(
-    text.replace(DRIVER_PROSE_QUOTE, (quoted3) => blanked(quoted3.length))
+    text.replace(DRIVER_PROSE_QUOTE, (quoted2) => blanked(quoted2.length))
   ).replaceAll(
     new RegExp(CODE_SPAN, "g"),
     (span, fence2) => `${fence2}${blanked(span.length - 2 * fence2.length)}${fence2}`
   ).replaceAll(/(?<=(['/]))"(?=\1)/g, "_").replaceAll(/(?<=(["/]))'(?=\1)/g, "_").replaceAll(
     QUOTED_SPAN,
-    (_span, quoted3) => `"${blanked(quoted3.length)}"`
+    (_span, quoted2) => `"${blanked(quoted2.length)}"`
   ).replaceAll(/“[^“”]*”/g, (span) => `\u201C${blanked(span.length - 2)}\u201D`)
 );
 var fixRequest = (summary) => {
@@ -38806,6 +38663,7 @@ var isIdle = (session) => trackedChanges(session.context).length === 0 && !(read
 var fixAndCommit = async (session, {
   enforcementPaths,
   findings,
+  isRepairedEarlier,
   label,
   record: record2
 }) => {
@@ -38858,7 +38716,10 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
     label,
     record: record2
   });
-  await applyDispositions(session, committing, committedPaths);
+  await applyDispositions(session, committing, {
+    committedPaths,
+    isRepairedEarlier
+  });
   recordReportedSiblings(session, findings, record2);
   logEvent(session.context, {
     fixed: findings.filter((finding) => finding.outcome === "fixed").length,
@@ -38871,7 +38732,8 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
   return committing;
 };
 var runFix = async (context, label, findings, {
-  beforeFixer
+  beforeFixer,
+  isRepairedEarlier
 } = {}) => {
   const before = gitText(context, "rev-parse", "HEAD");
   recordMinors(findings.filter((finding) => !isFixableMinor(context, finding)));
@@ -38910,6 +38772,7 @@ var runFix = async (context, label, findings, {
     const committed = await fixAndCommit(session, {
       enforcementPaths,
       findings: targets,
+      isRepairedEarlier,
       label,
       record: record2
     });
@@ -38968,6 +38831,91 @@ var repairFinalGate = async (context, maximumRepairs = MAX_GATE_REPAIRS) => {
   }
   const after = gitText(context, "rev-parse", "HEAD");
   return { after, before, heldOut, isCommitted: after !== before };
+};
+
+// src/audit/re-raised-minors.ts
+var isSameLine = (context, entry, raised) => {
+  const { file: file2, line, raisedAt: from } = entry;
+  const { raisedAt: to } = raised;
+  if (context.loop === void 0 && line === void 0) {
+    return raised.line === void 0;
+  }
+  if (line === void 0 || from === void 0 || to === void 0) {
+    return false;
+  }
+  if (from === to || git(context, "diff", "--quiet", from, to, "--", `:(literal)${file2}`).exitCode === 0) {
+    return line === raised.line;
+  }
+  if (context.loop !== void 0) return false;
+  const hunks = hunksBetween(context, { file: file2, from, to });
+  return hunks !== void 0 && !isLineRemoved(line, hunks) && shiftedLine(line, hunks) === raised.line;
+};
+var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || finding.outcome === "protected" && isUnattendedAutonomy || thisRunNotes(finding).some(
+  (note) => isAbandonedFixNote(note) || isFixerNote(note)
+));
+var isRaiseTaken = (context, { prior, raised }) => {
+  if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
+    return false;
+  }
+  if (context.loop !== void 0) return !isFixableMinor(context, prior);
+  return prior.outcome !== "deferred" && !isTriedMinor(context, prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
+};
+var foldOne = (context, { prior, raised }) => {
+  const isDeferred = prior.outcome === "deferred";
+  if (isRaiseTaken(context, { prior, raised })) {
+    const fixerNotes = prior.notes.filter(isFixerNote);
+    if (context.loop === void 0 && fixerNotes.length > 0) {
+      raised.notes.unshift(...carriedNotes({ notes: fixerNotes }, prior.id));
+    }
+    raised.notes.push(
+      `raises again ${prior.id}, ${isDeferred ? "deferred" : "left standing"} in an earlier run`
+    );
+    return prior;
+  }
+  if (isDeferred && isLoopAuthoredMinor(context, prior)) {
+    settleDeferredAgain(prior);
+  }
+  prior.notes.push(`raised again as ${raised.id}`);
+  if (prior.line !== raised.line) {
+    prior.line = raised.line;
+    prior.raisedAt = raised.raisedAt;
+  }
+  if (prior.failureScenario === "") {
+    prior.failureScenario = raised.failureScenario;
+  }
+  if (prior.category === "defect" && raised.category !== "") {
+    prior.category = raised.category;
+  }
+  return raised;
+};
+var isSameDefect = (context, entry, raised) => !isSecurityHeld(context, raised, entry) && raised.isFlaggedSecurity !== true && entry.file === raised.file && entry.summary === raised.summary && isSameLine(context, entry, raised);
+var isFoldable = ({ loop }, { outcome }) => outcome === "open" || outcome === "deferred" || loop === void 0 && LEFT_STANDING.includes(outcome);
+var foldReRaised = (context, found, carried) => {
+  const folded = /* @__PURE__ */ new Set();
+  const minors = found.filter(
+    (raised) => !isCriticalOrMajor(raised) && !carried.includes(raised)
+  );
+  for (const raised of minors) {
+    const prior = carried.find(
+      (entry) => isFoldable(context, entry) && isSameDefect(context, entry, raised)
+    );
+    if (prior !== void 0) folded.add(foldOne(context, { prior, raised }));
+  }
+  return folded;
+};
+var dropFindings = ({ state }, dropped) => {
+  const isKept = (finding) => !dropped.has(finding);
+  state.findings = state.findings.filter(isKept);
+  return isKept;
+};
+var dropReRaised = (context, found, carried) => dropFindings(context, foldReRaised(context, found, carried));
+var foldTriedMinors = (context, found) => {
+  if (context.loop !== void 0) return found;
+  const { state } = context;
+  const tried = state.findings.filter(
+    (finding) => !found.includes(finding) && isTriedMinor(context, finding)
+  );
+  return found.filter(dropReRaised(context, found, tried));
 };
 
 // src/audit/prose-repeats.ts
@@ -39220,6 +39168,7 @@ var firstReviewRange = (context, { isSpecialist }) => {
   return { range: `${plan.ancestor}..HEAD`, scope };
 };
 var isParked = ({ state: { parkedIds: parkedIds2 = [] } }, { id }) => parkedIds2.includes(id);
+var isRecheckedOnceFixed = (context, finding) => !finding.isSecurity && !isParked(context, finding) && hasDeltaPrompt(context) && !holdsSecurity(context.state.findings);
 var fixRecheckFindings = (context) => {
   const { findings } = context.state;
   return [
@@ -39430,9 +39379,7 @@ var startWordingCheck = (context, readProse2, { fix, step }) => {
   return readProse2(context, { range, step: `${step}-wording` });
 };
 var recordWordingCheck = (context, answer) => {
-  const found = recordProse(context, answer);
-  context.wording?.raised.push(...found);
-  return found;
+  context.wording?.raised.push(...recordProse(context, answer));
 };
 var openWording = ({ state }, wording) => (wording?.raised ?? []).filter(
   (finding) => finding.outcome === "open" && state.findings.includes(finding)
@@ -39472,7 +39419,8 @@ var fixAndHold = async (flow, label, findings) => {
     findings.map((finding) => [finding, finding.notes.length])
   );
   const fix = await flow.steps.runFix(flow.context, label, findings, {
-    beforeFixer: async (targets) => parkOnBadDirection(flow, targets)
+    beforeFixer: async (targets) => parkOnBadDirection(flow, targets),
+    isRepairedEarlier: flow.isRepairedEarlier
   });
   notePastReach(flow.context, noteCounts, fix);
   flow.heldOut.push(...fix.heldOut);
@@ -39505,6 +39453,11 @@ var fixPastProven = async (flow, label, findings) => {
   const retry = await fixPastProven(flow, `${label}-retry`, left);
   return { ...retry, heldOut: [...fix.heldOut, ...retry.heldOut] };
 };
+var repairedBy = ({ context, isFixReviewed }, first) => {
+  if (isFixReviewed !== true || !first.isCommitted) return void 0;
+  const paths = changedPaths2(context, `${first.before}..${first.after}`) ?? [];
+  return (finding, claimed) => claimed.some((file2) => paths.includes(file2)) && isRecheckedOnceFixed(context, finding);
+};
 var fixRound = async (flow, label, findings) => {
   const minors = authoredOpenMinors(flow.context, findings);
   const rest = findings.filter((finding) => !minors.includes(finding));
@@ -39513,7 +39466,11 @@ var fixRound = async (flow, label, findings) => {
   }
   const first = await fixPastProven(flow, label, rest);
   if (first.abandoned !== void 0 && flow.isLastRound !== true) return first;
-  const second = await fixAndHold(flow, `${label}-minors`, minors);
+  const second = await fixAndHold(
+    { ...flow, isRepairedEarlier: repairedBy(flow, first) },
+    `${label}-minors`,
+    minors
+  );
   if (!first.isCommitted) return second;
   return second.isCommitted ? {
     ...second,
@@ -39571,7 +39528,9 @@ var reviewFix = async (flow, step, fix) => {
   const [suite, , checked] = settled;
   const suiteRun = suite.status === "fulfilled" ? suite.value : void 0;
   if (suiteRun?.isTimedOut === false) recordSuite(context, suiteRun);
-  const wording = checked.status === "fulfilled" && checked.value !== void 0 ? recordWordingCheck(context, checked.value) : [];
+  if (checked.status === "fulfilled" && checked.value !== void 0) {
+    recordWordingCheck(context, checked.value);
+  }
   const [, { found, unchallenged }] = fulfilledOrThrow(context, settled);
   if (suiteRun?.isTimedOut === true) {
     recordSuite(
@@ -39580,7 +39539,7 @@ var reviewFix = async (flow, step, fix) => {
     );
   }
   await challenge(flow, unchallenged);
-  return wording.length === 0 ? found : found.filter(joinSameLine(context, [...found, ...wording]));
+  return found;
 };
 
 // src/audit/judge-standing.ts
@@ -39693,7 +39652,7 @@ var fixReview = async (flow, bound, { fix, review }) => {
   if (major.length === 0 && minors.length === 0 && suite.length === 0) {
     return void 0;
   }
-  return fixRound(flow, step, [
+  return fixRound({ ...flow, isFixReviewed: true }, step, [
     ...confirmedForRepair(context, context.state.findings),
     ...authoredOpenMinors(context, context.state.findings),
     ...openWording(context, context.wording)
@@ -39703,7 +39662,7 @@ var boundedFix = async (flow, findings, bound) => {
   const { isFollowedByLastRound, label } = bound;
   const maximum = maximumFixReviews(bound);
   let fix = await fixRound(
-    flow,
+    { ...flow, isFixReviewed: true },
     label,
     openFindings(withoutReportedSiblings(flow.context, findings))
   );
@@ -39816,14 +39775,12 @@ var specialistRounds = async (flow, { found, prReview, unchallenged }) => {
   recordPrBody(prReview);
   settleAcceptedConflicts(context.state.headAccepts ?? [], found);
   await challenge(flow, openFindings(unchallenged));
-  const isKept = joinSameLine(context, found);
-  recordUnfixedPrReview(context, prReview.filter(isKept));
+  recordUnfixedPrReview(context, prReview);
   const wording = newWordingState(context.preAuditHead);
-  await boundedFix(
-    { ...flow, context: { ...context, wording } },
-    found.filter(isKept),
-    { isFollowedByLastRound: true, label: "review" }
-  );
+  await boundedFix({ ...flow, context: { ...context, wording } }, found, {
+    isFollowedByLastRound: true,
+    label: "review"
+  });
   await lastRound(flow, wording);
   await settleSuite(flow);
 };
@@ -41234,7 +41191,7 @@ var buildBrief = async (input2, call) => {
     );
     const trusted = withoutContextOnlySources(distilled, context, kept);
     sources.contextOnlyDropped = distilled.length - trusted.length;
-    let quoted3 = trusted.map(
+    let quoted2 = trusted.map(
       ({ quote: _unchecked, ...rest }) => rest
     );
     if (template.includes("`quote`")) {
@@ -41243,7 +41200,7 @@ var buildBrief = async (input2, call) => {
         readRepositoryFile: trackedFileReader(effects, root),
         rows: kept
       });
-      quoted3 = checked.kept;
+      quoted2 = checked.kept;
       sources.quoteDropped = checked.dropped;
     }
     const redacted = [];
@@ -41254,7 +41211,7 @@ var buildBrief = async (input2, call) => {
         onQuoteRedacted: (id, reason) => redacted.push({ id, reason }),
         root
       },
-      quoted3
+      quoted2
     );
     if (sources.quoteDropped !== void 0) {
       requirements = requirements.filter(
@@ -42704,9 +42661,9 @@ var fence = (line, indent2 = "") => [
   `${indent2}${line}`,
   `${indent2}\`\`\``
 ];
-var quoted2 = (text) => `> ${text.replaceAll("\n", " ")}`;
+var quoted = (text) => `> ${text.replaceAll("\n", " ")}`;
 var quoteLines = (findings, reason) => {
-  if (findings.length === 0) return [quoted2(reason)];
+  if (findings.length === 0) return [quoted(reason)];
   const isNumbered = findings.length > 1;
   return findings.flatMap((finding, index) => {
     const label = isNumbered ? `**${finding.number}. ${finding.severity}**` : `**${finding.severity}**`;
@@ -42715,7 +42672,7 @@ var quoteLines = (findings, reason) => {
     return finding.isSecurity ? [...separator, `> ${label} \xB7 ${SECURITY_TEXT}${note}`] : [
       ...separator,
       `> ${label} \xB7 ${codeSpan(findingLocation(finding))}${note}`,
-      quoted2(finding.summary)
+      quoted(finding.summary)
     ];
   });
 };
@@ -47195,8 +47152,8 @@ var QUOTES_OPEN = '`"\u201C';
 var QUOTES_CLOSE = '`"\u201D';
 var labelBefore = (text, markerIndex) => {
   if (markerIndex > 0 && !/\s/.test(text.charAt(markerIndex - 1))) return "";
-  const quoted3 = markerIndex > 1 && text.charAt(markerIndex - 2) === "`";
-  if (quoted3 && text.charAt(markerIndex + MARKER_TEXT.length) === "`")
+  const quoted2 = markerIndex > 1 && text.charAt(markerIndex - 2) === "`";
+  if (quoted2 && text.charAt(markerIndex + MARKER_TEXT.length) === "`")
     return "";
   let end = markerIndex;
   while (end > 0 && LABEL_PADDING.includes(text.charAt(end - 1))) end -= 1;
@@ -54442,16 +54399,16 @@ var unknownAddonSpecifiers = (specifiers) => [
   )
 ];
 var addonImportLines = (wiring, { framework, quote }) => {
-  const quoted3 = (text) => quote + text + quote;
-  const csfInternal = quoted3("storybook/internal/csf");
+  const quoted2 = (text) => quote + text + quote;
+  const csfInternal = quoted2("storybook/internal/csf");
   return [
-    ...wiring.a11y ? [`import addonA11y from ${quoted3(A11Y)};`] : [],
-    ...wiring.docs ? [`import addonDocs from ${quoted3(DOCS)};`] : [],
-    ...wiring.links ? [`import addonLinks from ${quoted3(LINKS)};`] : [],
-    `import {definePreview} from ${quoted3(framework)};`,
-    ...wiring.msw ? [`import addonMsw from ${quoted3(MSW)};`] : [],
+    ...wiring.a11y ? [`import addonA11y from ${quoted2(A11Y)};`] : [],
+    ...wiring.docs ? [`import addonDocs from ${quoted2(DOCS)};`] : [],
+    ...wiring.links ? [`import addonLinks from ${quoted2(LINKS)};`] : [],
+    `import {definePreview} from ${quoted2(framework)};`,
+    ...wiring.msw ? [`import addonMsw from ${quoted2(MSW)};`] : [],
     ...wiring.i18next ? [
-      `import storybookReactI18next from ${quoted3(I18NEXT_PREVIEW)};`,
+      `import storybookReactI18next from ${quoted2(I18NEXT_PREVIEW)};`,
       "// Storybook internal import: it can change in any upgrade.",
       `import type {AddonTypes} from ${csfInternal};`,
       `import {definePreviewAddon} from ${csfInternal};`
@@ -59972,8 +59929,8 @@ var buildZodExpression = (typeToken) => {
       return trimmed.length > 0 ? [trimmed] : [];
     });
     if (variants.length === 0) return null;
-    const quoted3 = variants.map((value) => `'${value}'`).join(", ");
-    expression = `z.literal([${quoted3}])`;
+    const quoted2 = variants.map((value) => `'${value}'`).join(", ");
+    expression = `z.literal([${quoted2}])`;
   }
   if (expression === null) return null;
   return optional2 ? `${expression}.nullish()` : expression;

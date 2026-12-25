@@ -533,7 +533,7 @@ describe('the specialist route', () => {
       expect(run.context.state.findings).toHaveLength(2);
     });
 
-    test('is retried as the one entry while its discarded security test is unproven', async () => {
+    test('by both reviews at once, is retried under both entries while its discarded security test is unproven', async () => {
       const run = abandoning(true, {prReview: [RAISED], review: RAISED});
       const fixed: string[][] = [];
       const {runFix} = run.steps;
@@ -545,7 +545,10 @@ describe('the specialist route', () => {
       };
       await runFlow(run.context, run.steps);
 
-      expect(fixed).toEqual([['review#1'], ['review#1']]);
+      expect(fixed).toEqual([
+        ['review#1', 'pr-review#1'],
+        ['review#1', 'pr-review#1'],
+      ]);
     });
   });
 

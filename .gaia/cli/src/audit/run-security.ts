@@ -13,30 +13,19 @@ import {problemText} from '../residue/left-row.js';
 import {escapeRegExp} from '../util/escape-regexp.js';
 import type {Acceptance} from './accept.js';
 import {citedPath} from './repo-relative.js';
-import {
-  joinedSummary,
-  staleReferenceSummary,
-  summariesIn,
-  withoutSameDefect,
-} from './same-defect.js';
+import {staleReferenceSummary, withoutSameDefect} from './same-defect.js';
 import type {Finding, ModelCallRecord} from './state.js';
-
-// Split before each `Fix:` sentence is cut: a joined entry's first one would
-// take the problem after it along.
-const statedProblems = (summary: string): string[] =>
-  summariesIn(withoutSameDefect(summary)).map((part) => problemText(part));
 
 /**
  * The problem a summary states, as findings compare it: a sibling's counts as
- * its origin's, and a joined entry's is both of its problems, so it matches
- * neither alone.
+ * its origin's.
  */
 export const statedProblem = (summary: string): string =>
-  joinedSummary(statedProblems(summary));
+  problemText(withoutSameDefect(summary));
 
 /**
  * The files of this run's security findings, or every file when one names none,
- * and each problem (`statedProblems`) they and any accepts given with them state,
+ * and the problems (`statedProblem`) they and any accepts given with them state,
  * plus the summary of any stale reference to a finding they mark.
  */
 export type RunSecuritySet = {
@@ -93,16 +82,14 @@ export const runSecuritySet = (
         .map(({finding}) => finding)
         .filter(({isSecurity}) => isSecurity),
     ]
-      .flatMap(({summary}) => statedProblems(summary))
+      .map(({summary}) => statedProblem(summary))
       // A finding with no summary states no problem two findings can share.
       .filter((problem) => problem !== '')
   );
   // A stale reference has words of its own, but it names a withheld finding's id
   // and, by its path, points at the hole.
   const staleWords = findings
-    .filter(({summary}) =>
-      statedProblems(summary).some((problem) => words.has(problem))
-    )
+    .filter(({summary}) => words.has(statedProblem(summary)))
     .map(({id}) => statedProblem(staleReferenceSummary(id)));
 
   return {
@@ -119,11 +106,11 @@ export const runSecuritySet = (
   };
 };
 
-/** Whether `summary` states a problem of a security finding in `set`. */
+/** Whether `summary` states the problem of a security finding in `set`. */
 export const hasSecurityWords = (
   set: RunSecuritySet,
   summary: string
-): boolean => statedProblems(summary).some((problem) => set.words.has(problem));
+): boolean => set.words.has(statedProblem(summary));
 
 /** Whether a security finding in `set` shares `finding`'s file. */
 const isFileCovered = (set: RunSecuritySet, finding: Finding): boolean =>

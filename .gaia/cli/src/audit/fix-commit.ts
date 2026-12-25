@@ -170,13 +170,24 @@ const isCitedLineCommitted = (
   );
 };
 
+/**
+ * Whether the fix the round made before this one already repaired `finding`,
+ * given the files its fixer claims.
+ */
+export type IsRepairedEarlier = (
+  finding: Finding,
+  claimed: readonly string[]
+) => boolean;
+
+type Committed = {
+  committedPaths: readonly string[];
+  isRepairedEarlier?: IsRepairedEarlier;
+};
+
 const applyEntry = async (
   session: FixSession,
   finding: Finding,
-  {
-    committedPaths,
-    entry,
-  }: {committedPaths: readonly string[]; entry: FixerEntry}
+  {committedPaths, entry, isRepairedEarlier}: Committed & {entry: FixerEntry}
 ): Promise<void> => {
   if (entry.disposition === 'fixed') {
     const claimed =
@@ -184,6 +195,11 @@ const applyEntry = async (
 
     if (claimed.some((file) => committedPaths.includes(file))) {
       finding.outcome = 'fixed';
+    } else if (isRepairedEarlier?.(finding, claimed) === true) {
+      finding.outcome = 'fixed';
+      finding.notes.push(
+        `fix ${session.round}: repaired by the fix before it in the same round`
+      );
     } else {
       finding.notes.push(
         `fix ${session.round}: the fixer claimed a repair the committed tree does not show`
@@ -219,7 +235,7 @@ const applyEntry = async (
 export const applyDispositions = async (
   session: FixSession,
   findings: readonly Finding[],
-  committedPaths: readonly string[]
+  committed: Committed
 ): Promise<void> => {
   for (const entry of readResult(session)?.entries ?? []) {
     const finding = findings.find(
@@ -228,7 +244,7 @@ export const applyDispositions = async (
 
     if (finding !== undefined) {
       // eslint-disable-next-line no-await-in-loop -- disputes are settled one at a time, each its own refuter call
-      await applyEntry(session, finding, {committedPaths, entry});
+      await applyEntry(session, finding, {...committed, entry});
     }
   }
 };

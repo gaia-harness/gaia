@@ -165,7 +165,6 @@ export const carriedFields = (
   // A record holds no security finding, so a mark this run's set adds is never
   // the finding's own flag.
   isFlaggedSecurity: false,
-  ...(prior.joined === true ? {isJoined: true} : {}),
   isSecurity: false,
   ...(prior.sibling === true ? {isSibling: true} : {}),
   ...(prior.line === undefined ? {} : {line: prior.line}),

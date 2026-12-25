@@ -124,7 +124,7 @@ describe('the wording check beside a fix review', () => {
     expect(run.log).toContain('review last-round-fix-review c1...c2');
   });
 
-  test('on the line of a review finding, both are one entry, fixed once', async () => {
+  test('on the line of a review finding, both keep their own entry and share the fix', async () => {
     const run = wordingHarness(
       {
         reviews: {
@@ -139,16 +139,16 @@ describe('the wording check beside a fix review', () => {
 
     await runFlow(run.context, run.steps);
 
+    expect(run.fixed).toEqual([
+      ['review', ['review#1']],
+      ['fix-review-1', ['fix-review-1#1', 'prose-check#1']],
+    ]);
     expect(outcomes(run)).toEqual([
       ['review#1', 'fixed'],
       ['fix-review-1#1', 'fixed'],
+      ['prose-check#1', 'fixed'],
     ]);
-    const joined = run.context.state.findings[1];
-
-    expect(joined?.severity).toBe('Major');
-    expect(joined?.summary).toContain(untrue.text);
-    expect(joined?.direction).toContain(untrue.fix);
-    expect(joined?.direction).toContain('Repair the other');
+    expect(run.context.state.findings[1]?.direction).toBeUndefined();
   });
 
   test('a Minor that shares the last round with the check’s finding is fixed even when the fix of that finding is abandoned', async () => {
