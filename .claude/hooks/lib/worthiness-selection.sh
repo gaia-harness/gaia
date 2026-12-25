@@ -83,8 +83,8 @@ _worthiness_selection_cannot_run_reason() {
   local next_step='fix the cause above and retry.'
   local cause short_cause='' tool_folder summary
   # Status 3: `typescript` could not be loaded, or has no parser API. Node
-  # resolves it from the script's physical folder, which in a linked worktree
-  # can be in another checkout.
+  # resolves it from the script's physical folder. The classifier is the
+  # caller's own, so that folder can be in another checkout than <tree root>.
   if [ "$3" -eq 3 ]; then
     tool_folder=$(cd "$6" && cd -P "${5%/*}" 2>/dev/null && pwd -P) || tool_folder="${5%/*}"
     next_step="install the project's dependencies, with TypeScript on the 6.0 line, in the checkout that holds $tool_folder, and retry."
