@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 
-# The part of .claude/hooks/block-sensitive-read.sh that tells a program, a
+# The parts of .claude/hooks/block-sensitive-read.sh that tell a program, a
 # search text or a trailing comment from a path a reader opens, a path quoted in
-# part included. The guard's main suite is block-sensitive-read.bats.
+# part included, and an `env` that runs a program from one that dumps the
+# environment. The guard's main suite is block-sensitive-read.bats.
 
 setup() {
   . "$BATS_TEST_DIRNAME/helpers/read-guard.sh"
