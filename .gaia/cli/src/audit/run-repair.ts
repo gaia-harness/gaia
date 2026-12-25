@@ -17,9 +17,11 @@ import {
   PAST_REACH_NOTE,
 } from './minor-rubric.js';
 import {AuditStop} from './model.js';
+import {dropRecordedReRaised} from './preexisting-settle.js';
 import {foldTriedMinors} from './re-raised-minors.js';
 import {isCarriedJudged} from './re-report.js';
 import {fixReviewRange} from './scoped-review.js';
+import {isRecordedPreexisting} from './security-record.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PROSE_SOURCE} from './state.js';
 
@@ -141,10 +143,7 @@ const fixPastProven = async (
   const open = openFindings(findings);
   const fix = await fixAndHold(flow, label, findings);
 
-  if (
-    fix.abandoned === undefined ||
-    !open.some((finding) => finding.preexisting !== undefined)
-  ) {
+  if (fix.abandoned === undefined || !open.some(isRecordedPreexisting)) {
     return fix;
   }
 
@@ -246,7 +245,9 @@ export const withReopened = async (
   const settled = findings.filter(
     (finding) => finding.outcome !== 'open' && finding.outcome !== 'fixed'
   );
-  const added = foldTriedMinors(context, await review());
+  const raised = await review();
+  const isUnrecorded = dropRecordedReRaised(context, raised);
+  const added = foldTriedMinors(context, raised.filter(isUnrecorded));
   const unchallenged = [
     ...[...openMinors, ...openFindings(fixedMinors)].filter(isCriticalOrMajor),
     ...openFindings(settled),

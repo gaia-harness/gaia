@@ -1,4 +1,12 @@
-import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
 import {
   existsSync,
   mkdirSync,
@@ -22,6 +30,9 @@ import {
 import {realEffects} from '../effects.js';
 import type {FlowContext} from '../state.js';
 import {fail, fakeEffects} from './fake-effects.js';
+
+// Each real sandbox run starts several processes.
+vi.setConfig({testTimeout: 30_000});
 
 let folder: string;
 let server: Server;
@@ -135,10 +146,17 @@ describe('sandboxRunner', () => {
 
   test('a script cannot reach anything else', async () => {
     const {port} = server.address() as AddressInfo;
+    // A file, not the folder: bubblewrap creates the home folder as an empty
+    // parent when a tool is installed under it, so listing it succeeds.
+    const inHome = mkdtempSync(path.join(homedir(), '.check-sandbox-'));
+    onTestFinished(() => {
+      rmSync(inHome, {force: true, recursive: true});
+    });
+    writeFileSync(path.join(inHome, 'private.txt'), 'private\n');
     const attempts = {
       'a file beside the tree': 'cat "$1/../beside.txt"',
+      'a file in the home folder': `cat "${inHome}/private.txt"`,
       'the environment': 'test -n "$CHECK_SANDBOX_TOKEN"',
-      'the home folder': `ls ${homedir()}`,
       'the network': `node -e 'require("http").get("http://127.0.0.1:${port}",()=>process.exit(0)).on("error",()=>process.exit(1))'`,
       'the tree, to write': 'touch "$1/new"',
     };
@@ -152,25 +170,6 @@ describe('sandboxRunner', () => {
       Object.fromEntries(Object.keys(attempts).map((name) => [name, 'absent']))
     );
     expect(existsSync(path.join(folder, 'tree/new'))).toBe(false);
-  }, 30_000);
-
-  test('a tool under the home folder reads its own install folder and nothing beside it', async () => {
-    const home = path.join(folder, 'home');
-    const install = path.join(home, 'tools/git');
-
-    mkdirSync(path.join(install, 'bin'), {recursive: true});
-    writeFileSync(path.join(install, 'bin/git'), '#!/bin/sh\n', {mode: 0o755});
-    writeFileSync(path.join(install, 'library'), 'library\n');
-    writeFileSync(path.join(home, 'private.txt'), 'private\n');
-    vi.stubEnv('HOME', home);
-    vi.stubEnv('PATH', `${install}/bin:${process.env.PATH ?? ''}`);
-
-    await expect(answerOf(succeeds(`cat ${install}/library`))).resolves.toBe(
-      'present'
-    );
-    await expect(answerOf(succeeds(`cat ${home}/private.txt`))).resolves.toBe(
-      'absent'
-    );
   });
 
   // Every path is relative to the home folder. The script always reads the tool

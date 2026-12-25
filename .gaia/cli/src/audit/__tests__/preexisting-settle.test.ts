@@ -1,10 +1,13 @@
 /** Which findings get the pre-existing check before a park. */
 import {describe, expect, test, vi} from 'vitest';
 import type {CheckRunner} from '../check-sandbox.js';
+import {FixAbandoned} from '../fix-abandoned.js';
+import type {FlowSteps} from '../flow-steps.js';
 import {
   dropRecordedReRaised,
   recordPreexisting,
 } from '../preexisting-settle.js';
+import {fixRound, withReopened} from '../run-repair.js';
 import {sameDefectPrefix} from '../same-defect.js';
 import {preexistingLine} from '../security-record.js';
 import type {Finding} from '../state.js';
@@ -135,9 +138,13 @@ test.each<[string, Partial<Finding>, boolean]>([
   }
 );
 
-// A later review words the same hole its own way, so it is recorded again.
 test.each<[string, Partial<Finding>, string]>([
-  ['the same file and line', {}, '1 security finding '],
+  ['the same file, line and problem', {}, '1 security finding '],
+  [
+    'the same line with another problem',
+    {summary: 'leaks the key'},
+    '2 security findings ',
+  ],
   ['another line', {line: 90}, '2 security findings '],
   ['another file', {file: 'src/other.ts'}, '2 security findings '],
 ])('two recorded findings citing %s', (_name, overrides, counted) => {
@@ -161,12 +168,7 @@ test.each<[string, Partial<Finding>, string]>([
   };
   const findings = [
     finding(recorded),
-    finding({
-      ...recorded,
-      id: 'pr-review#1',
-      summary: 'worded again',
-      ...overrides,
-    }),
+    finding({...recorded, id: 'pr-review#1', ...overrides}),
   ];
 
   expect(
@@ -176,6 +178,74 @@ test.each<[string, Partial<Finding>, string]>([
       '/main/security-12.json'
     )
   ).toContain(counted);
+});
+
+const PROVEN: NonNullable<Finding['preexisting']> = {
+  base: 'b'.repeat(40),
+  edits: [],
+  head: 'c'.repeat(40),
+  method: 'calls limit()',
+  results: {
+    base: 'present',
+    edited: 'absent',
+    empty: 'absent',
+    head: 'present',
+  },
+  script: '# harmless',
+};
+
+test('a later review raising a recorded finding again adds nothing', async () => {
+  const context = flowContext(worldEffects(newWorld()), async () => {
+    throw new Error('no call');
+  });
+  const flagged = {...SECURITY, isFlaggedSecurity: true};
+  const recorded = finding({
+    ...flagged,
+    outcome: 'recorded',
+    preexisting: PROVEN,
+  });
+  const raised = finding({...flagged, id: 'fix-review-1#1'});
+
+  context.state.findings.push(recorded);
+
+  const {found} = await withReopened(context, async () => {
+    context.state.findings.push(raised);
+
+    return [raised];
+  });
+
+  expect(found).toEqual([]);
+  expect(context.state.findings).toEqual([recorded]);
+});
+
+// A re-report can reopen a recorded finding, which keeps its earlier proof.
+test('an abandoned fix of a reopened finding that keeps its proof is not retried', async () => {
+  const context = flowContext(worldEffects(newWorld()), async () => {
+    throw new Error('no call');
+  });
+  const reopened = finding({...SECURITY, preexisting: PROVEN});
+  const runFix = vi
+    .fn<FlowSteps['runFix']>()
+    .mockRejectedValue(new Error('retried'))
+    .mockResolvedValueOnce({
+      abandoned: new FixAbandoned('fix gate: red', 'red'),
+      after: 'head-1',
+      before: 'head-1',
+      heldOut: [],
+      isCommitted: false,
+    });
+
+  await fixRound(
+    {
+      context,
+      heldOut: [],
+      steps: {checkDirection: async () => undefined, runFix},
+    },
+    'review',
+    [reopened]
+  );
+
+  expect(runFix).toHaveBeenCalledTimes(1);
 });
 
 test('a finding whose abandoned fix discarded a security test is not checked', async () => {

@@ -171,11 +171,8 @@ export const prReviewPath = async (
   );
 
   const isKept = dropReRaised(context, reviewed.found, carried);
-  const isUnrecorded = dropRecordedReRaised(context, reviewed.found);
-  const found = reviewed.found.filter(isKept).filter(isUnrecorded);
-  const unchallenged = reviewed.unchallenged
-    .filter(isKept)
-    .filter(isUnrecorded);
+  const found = reviewed.found.filter(isKept);
+  const unchallenged = reviewed.unchallenged.filter(isKept);
 
   for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
     finding.outcome = 'recorded';
@@ -355,14 +352,14 @@ export const runFlow = async (
   context.state.reviewedHead = undefined;
 
   const {range, scope} = firstReviewRange(context, {isSpecialist: true});
-  const findings = foldTriedMinors(
+  const raised = await steps.runReview(
     context,
-    await steps.runReview(
-      context,
-      {label: 'Review', scope, step: 'review'},
-      range
-    )
+    {label: 'Review', scope, step: 'review'},
+    range
   );
+  // A default audit that escalated may already have recorded one of these.
+  const isUnrecorded = dropRecordedReRaised(context, raised);
+  const findings = foldTriedMinors(context, raised.filter(isUnrecorded));
 
   context.state.reviewedHead = context.preAuditHead;
 

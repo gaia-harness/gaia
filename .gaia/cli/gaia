@@ -31403,21 +31403,25 @@ var entryKey = ({
   id,
   summary
 }) => JSON.stringify([id, file2, summary]);
-var countPlaces = (entries) => new Set(
+var countProblems = (entries) => new Set(
   entries.map(
-    (entry) => JSON.stringify([findingFile(entry), entry.line ?? entry.id])
+    (entry) => JSON.stringify([
+      findingFile(entry),
+      entry.line ?? entry.id,
+      statedProblem(entry.summary)
+    ])
   )
 ).size;
 var countRecordedProofs = (effects, file2) => {
   const record2 = writtenRecordSchema.safeParse(
     parseJson(effects.readFile(file2) ?? "")
   );
-  return record2.success ? countPlaces(
+  return record2.success ? countProblems(
     record2.data.findings.filter((entry) => entry.proof !== void 0)
   ) : 0;
 };
 var preexistingLine = ({ effects, mainRoot, pr }, { accepted, findings }, securityRecord) => {
-  const found = countPlaces(findings.filter(isRecordedPreexisting));
+  const found = countProblems(findings.filter(isRecordedPreexisting));
   const count = accepted.length > 0 && securityRecord !== void 0 ? Math.max(found, countRecordedProofs(effects, securityRecord)) : found;
   if (count === 0) return void 0;
   const location2 = securityRecord ?? path23.join(recordDirectory(mainRoot), `security-preexisting-${pr}-*.json`);
@@ -39649,7 +39653,7 @@ var needsOwnFix = ({ loop }, rest) => loop === void 0 ? openFindings(rest).some(
 var fixPastProven = async (flow, label, findings) => {
   const open2 = openFindings(findings);
   const fix = await fixAndHold(flow, label, findings);
-  if (fix.abandoned === void 0 || !open2.some((finding) => finding.preexisting !== void 0)) {
+  if (fix.abandoned === void 0 || !open2.some(isRecordedPreexisting)) {
     return fix;
   }
   const settled = {
@@ -39697,7 +39701,9 @@ var withReopened = async (context, review) => {
   const settled = findings.filter(
     (finding) => finding.outcome !== "open" && finding.outcome !== "fixed"
   );
-  const added = foldTriedMinors(context, await review());
+  const raised = await review();
+  const isUnrecorded = dropRecordedReRaised(context, raised);
+  const added = foldTriedMinors(context, raised.filter(isUnrecorded));
   const unchallenged = [
     ...[...openMinors, ...openFindings(fixedMinors)].filter(isCriticalOrMajor),
     ...openFindings(settled),
@@ -39875,9 +39881,8 @@ var prReviewPath = async (flow, carried = []) => {
     async () => steps.runPrReview(context)
   );
   const isKept = dropReRaised(context, reviewed.found, carried);
-  const isUnrecorded = dropRecordedReRaised(context, reviewed.found);
-  const found = reviewed.found.filter(isKept).filter(isUnrecorded);
-  const unchallenged = reviewed.unchallenged.filter(isKept).filter(isUnrecorded);
+  const found = reviewed.found.filter(isKept);
+  const unchallenged = reviewed.unchallenged.filter(isKept);
   for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
     finding.outcome = "recorded";
   }
@@ -39985,14 +39990,13 @@ var runFlow = async (context, steps = flowSteps) => {
   logEvent(context, { kind: "route", ...routed });
   context.state.reviewedHead = void 0;
   const { range, scope } = firstReviewRange(context, { isSpecialist: true });
-  const findings = foldTriedMinors(
+  const raised = await steps.runReview(
     context,
-    await steps.runReview(
-      context,
-      { label: "Review", scope, step: "review" },
-      range
-    )
+    { label: "Review", scope, step: "review" },
+    range
   );
+  const isUnrecorded = dropRecordedReRaised(context, raised);
+  const findings = foldTriedMinors(context, raised.filter(isUnrecorded));
   context.state.reviewedHead = context.preAuditHead;
   const isLightDone = routed.route === "light" && await lightRoute(flow, findings);
   if (!isLightDone) {
