@@ -25,7 +25,8 @@
 # path below) and that path's object on the default branch (file_state) and at
 # HEAD of the tree the screen read (checkout_state, from --root), which may be
 # behind; `uncommitted` when a
-# tracked file at the path, or whose path ends in it, differs from HEAD there.
+# tracked file at the path differs from HEAD there, or, in a tree that does not
+# hold the path, one whose path ends in it.
 # Only the cluster path is tracked, whatever else the issue cites. In a tree that does not hold the path, the objects of the files
 # whose path ends in it stand in, else `absent`; an issue that cites none has null for all three. The
 # record hides the issue only while the updated time and both objects are
@@ -207,18 +208,22 @@ if [ -n "$record_number" ]; then
   screened_file="$temporary_directory/screened"
   changed_file="$temporary_directory/changed"
   { git -C "$screened_root" -c core.quotePath=false ls-tree -r -t --full-tree HEAD >"$screened_file" &&
-    git -C "$screened_root" diff --name-only -z HEAD >"$changed_file"; } ||
+    git -C "$screened_root" diff --name-only --no-renames --no-relative -z HEAD >"$changed_file"; } ||
     die "cannot read the checkout at $screened_root"
   record="$(printf '%s' "$backlog" | jq -ce --argjson number "$record_number" --arg updated_at "$updated_at" \
     --rawfile tree "$tree_file" --rawfile screened "$screened_file" \
     --rawfile changed "$changed_file" "$path_definitions"'
     map(select(.number == $number))[0] // empty
     | cluster_path as $path
+    | tree_objects($screened) as $objects
     | {issue: $number, updated_at: $updated_at, path: $path,
        file_state: state_in(tree_objects($tree); $path),
        checkout_state:
-         (if $path != null and any($changed | split("\u0000")[] | select(. != ""); names($path))
-          then "uncommitted" else state_in(tree_objects($screened); $path) end)}')" ||
+         (if $path != null and any($changed | split("\u0000")[] | select(. != "");
+              . as $file
+              | ($path | ltrimstr("./")) as $plain
+              | if $objects | has($plain) then $file == $plain else $file | names($path) end)
+          then "uncommitted" else state_in($objects; $path) end)}')" ||
     die "issue #$record_number is not in the backlog"
   { mkdir -p "$main_root/$records_directory" &&
     printf '%s\n' "$record" >"$temporary_directory/record" &&

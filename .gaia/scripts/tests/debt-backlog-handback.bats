@@ -181,6 +181,39 @@ skipping() {
   [ "$(field '.candidates')" = '[1,2]' ]
 }
 
+@test "a hand-back over an uncommitted rename of the cited file hides nothing" {
+  handback_repository
+  git -C "$REPOSITORY" mv src/a.sh src/b.sh
+  two_issues "$ISSUE_UPDATED_AT"
+  hand_back 1
+  skipping
+  [ "$(field '.candidates')" = '[1,2]' ]
+}
+
+# `diff.relative` narrows `git diff` to the directory it runs in.
+@test "a hand-back from a subdirectory sees an edit outside it under diff.relative" {
+  handback_repository
+  git -C "$REPOSITORY" config diff.relative true
+  mkdir "$REPOSITORY/other"
+  printf 'edited\n' >"$REPOSITORY/src/a.sh"
+  two_issues "$ISSUE_UPDATED_AT"
+  bash "$SCRIPT" --record-handback 1 --backlog "$BACKLOG" --root "$REPOSITORY/other"
+  skipping
+  [ "$(field '.candidates')" = '[1,2]' ]
+}
+
+@test "an uncommitted edit to a same-named file elsewhere leaves the record standing" {
+  handback_repository
+  mkdir -p "$REPOSITORY/src/nested/src"
+  printf 'first\n' >"$REPOSITORY/src/nested/src/a.sh"
+  commit_all
+  printf 'edited\n' >"$REPOSITORY/src/nested/src/a.sh"
+  two_issues "$ISSUE_UPDATED_AT"
+  hand_back 1
+  skipping
+  [ "$(field '.candidates')" = '[2]' ]
+}
+
 @test "a citation written with a leading ./ voids the record when the file changes" {
   handback_repository
   write_backlog "$(issue 1 - - "" code 'see ./src/a.sh:1' | jq -c --arg at "$ISSUE_UPDATED_AT" '. + {updatedAt: $at}')"
