@@ -31633,7 +31633,7 @@ var strayCommitStop = (context, { after }, error62) => {
   const head = headOf(context);
   if (head === after) return void 0;
   logEvent(context, { expected: after, head, kind: "stray-commit" });
-  const reason = `the branch has a commit the audit did not record (${head.slice(0, 9)}), so no review read it: keep it or revert it, then run the audit again`;
+  const reason = `the branch has a commit the audit did not record (${head.slice(0, 9)}), so no review read it: keep, revert or drop it, push the branch, then run the audit again`;
   return isStop ? Object.assign(
     new AuditStop(
       error62.verdict,
