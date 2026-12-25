@@ -49,7 +49,8 @@ const messagesFor = (text: string, count: number) => {
 const cliLint =
   (
     others: (root: string) => {message: string; ruleId: string}[] = () => [],
-    authored = 0
+    authored = 0,
+    otherMembers: () => ProcessResult = () => ok()
   ): NonNullable<RoundAnswers['pnpm']> =>
   (root, args, input): ProcessResult => {
     // The author's own copy, read from stdin.
@@ -63,6 +64,8 @@ const cliLint =
         ])
       );
     }
+
+    if (args.includes('--filter')) return otherMembers();
 
     if (!args.includes('lint')) return ok();
 
@@ -165,6 +168,72 @@ describe(
       expect(specs[1]?.prompt).toContain('-shown.log');
       expect(specs[2]?.prompt).toContain('failed at its line-limit step');
       expect(outcome.isCommitted).toBe(true);
+    });
+
+    test("waits for another workspace member's lint to be repaired before the split", async () => {
+      let isRepaired = false;
+      const {outcome, root, specs} = await fixRound(
+        temporaryDirectory(),
+        FILE,
+        {
+          pnpm: cliLint(undefined, 0, () =>
+            isRepaired ? ok() : failing('apps/web lint: Failed')
+          ),
+          steps: (repositoryRoot) => [
+            edits(repositoryRoot, LONG),
+            (spec) => {
+              isRepaired = true;
+
+              return edits(repositoryRoot, {})(spec);
+            },
+            edits(repositoryRoot, SPLIT_LONG),
+            answersManifest(repositoryRoot, PARTS, [FILE, PARTS]),
+          ],
+        }
+      );
+
+      expect(specs[1]?.prompt).toContain('failed at its lint step');
+      expect(specs[2]?.prompt).toContain('failed at its line-limit step');
+      expect(outcome.isCommitted).toBe(true);
+      expect(textOf(root, FILE)).toBe(SPLIT_LONG[FILE]);
+    });
+
+    test('keeps its exemption while another unused directive in the file is repaired', async () => {
+      let isRepaired = false;
+      const {eventField, outcome, root} = await fixRound(
+        temporaryDirectory(),
+        FILE,
+        {
+          pnpm: cliLint((repositoryRoot) =>
+            isRepaired || !isLintExempt(textOf(repositoryRoot, FILE)) ?
+              []
+            : [
+                {
+                  message:
+                    "Unused eslint-disable directive (no problems were reported from 'no-console').",
+                  ruleId: '',
+                },
+                {
+                  message: 'Function has too many lines.',
+                  ruleId: 'max-lines-per-function',
+                },
+              ]
+          ),
+          steps: (repositoryRoot) => [
+            edits(repositoryRoot, LONG),
+            edits(repositoryRoot, {[FILE]: constants(0, 299)}),
+            (spec) => {
+              isRepaired = true;
+
+              return edits(repositoryRoot, {})(spec);
+            },
+          ],
+        }
+      );
+
+      expect(outcome.isCommitted).toBe(true);
+      expect(textOf(root, FILE)).toBe(withExemption(LONG[FILE], FILE, 'lint'));
+      expect(eventField('fix-length-exempted', 'file')).toEqual([FILE]);
     });
 
     test('is repaired as any failing step when the author had pushed the file over it', async () => {

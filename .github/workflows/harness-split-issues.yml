@@ -4,8 +4,8 @@ name: 'GAIA: Harness Split Issues'
 # the line limit that a change on main grew, test files excepted, and one per
 # file, tests and new files included, that a change left over a limit under an
 # exemption comment. The pull request's own lint warns on such a file, and fails
-# one grown by more than the growth fraction or a new file over the limit; this
-# run, after the merge, is where the warning becomes a tracked issue. It
+# one without that comment that is new or grew by more than the growth fraction;
+# this run, after the merge, is where the warning becomes a tracked issue. It
 # runs on main because file-tech-debt.sh refuses a site in the diff of the tree
 # it runs from, and main's checkout has no such diff.
 #

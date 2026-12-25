@@ -114,7 +114,8 @@ highest_open_milestone() {
 # set_line_count <issue> <path>: replaces or appends the issue body's line-count line.
 set_line_count() {
   local issue="$1" path="$2" line_count commit body_file
-  # Newline characters, as the fitness rule counts lines.
+  # Newline characters, as the fitness rule counts lines, but with any
+  # exemption comment included.
   line_count="$(tr -cd '\n' <"$path" | wc -c | tr -d ' ')" || return 1
   commit="$(git rev-parse --short HEAD)" || return 1
   body_file="$work_directory/body-$issue.md"

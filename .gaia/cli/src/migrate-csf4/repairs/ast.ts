@@ -121,7 +121,7 @@ const topLevelDeclarations = (
       }))
     );
 
-/** The named `export const` declarations of `file`. */
+/** The top-level `export const`, `let` and `var` declarations of `file`, destructuring ones aside. */
 export const exportedDeclarations = (
   ts: Ts,
   file: SourceFile

@@ -29,29 +29,29 @@ The grade is a pure function of the finding set. The CLI owns the bands and the 
 
 GAIA's own CI also holds harness code to a split threshold, through the `authoring.harness.*` rules. They run only where the maintainer marker those rules name is tracked, so an adopter is never failed on a GAIA-shipped file it cannot split. The threshold and the growth fraction live in `budgets.ts`; the rules' detections say which files count.
 
-The rules compare each file with its size at `--base` (CI passes the pull request's base, the verification runner the merge base) and judge only what the change added; without `--base` none reports. Every line counts, comments and blank lines included. For a file that ends over the threshold:
+The rules compare each file with its size at `--base` (CI passes the pull request's base, the verification runner the merge base) and judge only what the change added; without `--base` none reports. Every line counts, comments and blank lines included, except the exemption comments below. For a file that ends over the threshold:
 
 - **New since the base:** it fails (`authoring.harness.new-file`). Its author chose its size, and splitting it costs nothing yet.
 - **Existing, grown by more than the growth fraction:** it fails (`authoring.harness.growth`).
 - **Existing, grown by less:** it warns (`authoring.harness.max-lines`), because a fix that pushes a file slightly over is no reason to stall the change.
-- **Existing, not grown:** nothing is reported, whatever its length.
+- **Existing, not grown:** nothing is reported, whatever its length, unless the change added an exemption comment.
 
 Test files follow the same rules under ids of their own, `authoring.harness.tests.*`.
 
 A renamed file is measured under its old path when it keeps most of the old file's content. Two renames read as new: one from a file that is not code, and one from a test or fixture file name to a file that is no test.
 
-On every push to main, `.github/workflows/harness-split-issues.yml` runs `.gaia/scripts/harness-split-issues.sh`, which files one tech-debt split issue for each existing file that grew over the threshold, through `file-tech-debt.sh`, or updates the open one's line count. It does the same for each file that carries an exemption comment, a new file or a test included. Any other test file gets no issue: long test files are split when someone works on them.
+On every push to main, `.github/workflows/harness-split-issues.yml` runs `.gaia/scripts/harness-split-issues.sh`, which files one tech-debt split issue for each existing file that grew over the threshold, through `file-tech-debt.sh`, or updates the open one's line count. It does the same for each file the push added, grew or newly exempted under an exemption comment, a test included. Any other test file gets no issue: long test files are split when someone works on them.
 
 **The exemption comment** lets a file stay over the threshold until it is split: `gaia-line-limit: exempt until this file is split`, as a comment on the first line or below a shebang. The file then warns (`authoring.harness.exempt`) in the pull request that added the comment or grew it, instead of failing. A file back within the threshold that still holds the comment warns too (`authoring.harness.stale-exemption`). The audit writes these comments; do not add one by hand to get past the limit. A second comment, an `eslint-disable max-lines` whose reason names `gaia-line-limit`, does the same for a file over ESLint's own lower limit.
 
-**In an audit**, a fix is never dropped for file length. The fix gate measures every harness file from the pull request's base, as CI does, and a file already failing at the head the audit started on is the author's and is excused. When length is all that fails:
+**In an audit**, a fix is dropped for file length in two cases only. The branch's own check is too old to read the exemption comment: merge the base branch, then audit again. Or the author had already pushed the file over ESLint's own limit, and the ordinary lint repair does not bring it back within. The fix gate measures every harness file from the pull request's base, as CI does, and a file already failing at the head the audit started on is the author's and is excused. When length is all that fails:
 
 - **A TypeScript file is split**, once, a security writer's own test included. The split is outside the fix's scope budget and the count of gate repairs. Anything else that failed in the same round is repaired first.
 - **Any other file is exempted** with the comment, and so is one that `.gaia/release-exclude` lists on its own line, since a new file beside it would ship.
 - **The driver proves the split only moved code.** It compares the top-level statements before and after with the TypeScript parser: each one taken out stands unchanged in a new file, though a declaration may gain or lose `export`; the ones that stayed keep their order; none that moved can depend on when it runs; and every module the original imported is still imported. Anything added is an import, an export list, a re-export or a comment. Each new file is TypeScript, stands beside a file it took code from, and is protected when that file is. No test or assertion leaves its test file.
 - **A split that fails is undone alone.** That covers a failed check above, a file still too long, a path the fixer may not change, a later gate failure other than the release manifest's, and a split file changed after its check. The fix stays, and its files are exempted instead.
 
-The audit's comment and the end of the run name each file the branch exempts, and the workflow above files its split issue after the merge.
+The audit's comment and the end of the run name each file the branch exempts, except one that is or may be a security finding's, which they only count. The workflow above files each split issue after the merge.
 <!-- gaia:maintainer-only:end -->
 
 ## Heal protocol

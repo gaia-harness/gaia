@@ -42,10 +42,10 @@ A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main 
 A run may take one of its own fixes back out of the tree, because the gate kept failing or the fix reached past its finding's scope budget, for example.
 
 - **The fix is kept as a patch.** Before it goes, it is saved as `dropped-fix-<round>-<n>.patch` in the run's audit folder. The end of the run prints the path of each one whose finding nothing fixed later, and the commit to apply it on with `git apply`. The pull request never shows the path.
-- **One fix past its budget does not cost the others.** When its files are its own, only that fix goes, and the rest are gated again and committed. When it shares a file with another fix, the whole round is reset and runs once more without that finding. The fixer reports files, not lines, so nothing says which lines of a shared file belong to which fix. A finding left out this way still parks the run at its end when it is Critical or Major.
+- **One fix past its budget does not cost the others.** When it separates cleanly, only that fix goes, with any fix that lists a file it changed, and the rest go on to the gate and the commit. When it does not, or no fix would be left, the whole round is reset, and runs once more without that finding if another is left to fix. A finding left out this way still parks the run at its end when it is Critical or Major.
 
 <!-- gaia:maintainer-only:start -->
-A fix is never dropped for file length: the file is split or exempted instead, as [[Claude Integration Fitness]] says under `### The harness line limit`.
+For a fix that makes a file too long, see [[Claude Integration Fitness]], `### The harness line limit`.
 <!-- gaia:maintainer-only:end -->
 
 ## Accepting a parked finding

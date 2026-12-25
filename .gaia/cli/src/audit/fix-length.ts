@@ -34,6 +34,9 @@ const FAILURES_PREFIX = 'FAILURES  ';
 
 const MAX_LINES_RULE = 'max-lines';
 
+// ESLint names the rules an unused directive disables, each in quotes.
+const UNUSED_MAX_LINES_DISABLE = /^Unused eslint-disable.*'max-lines'/;
+
 const LINT_TIMEOUT_SECONDS = 900;
 
 const nothingOfLength = (log: string): LengthFailure => ({
@@ -112,6 +115,25 @@ const runCliLint = async (
   return parseJson(stdout);
 };
 
+// The lint step runs every workspace member's lint, and a split made while
+// another member still fails would be undone at the next gate run.
+const areOtherMembersClean = async (context: FlowContext): Promise<boolean> => {
+  const {exitCode} = await runBoundedAsync(context, LINT_TIMEOUT_SECONDS, {
+    argv: [
+      'pnpm',
+      '-r',
+      '--filter',
+      `!./${CLI_FOLDER}`,
+      '--if-present',
+      '--no-bail',
+      'run',
+      'lint',
+    ],
+  });
+
+  return exitCode === 0;
+};
+
 type LintMessage = {file: string; isMaxLines: boolean; isStale: boolean};
 
 // Undefined when the output is not ESLint's, which proves nothing.
@@ -130,9 +152,7 @@ const lintMessages = (
             file,
             isMaxLines: found.ruleId === MAX_LINES_RULE,
             isStale:
-              stringOrEmpty(found.message).startsWith(
-                'Unused eslint-disable'
-              ) &&
+              UNUSED_MAX_LINES_DISABLE.test(stringOrEmpty(found.message)) &&
               isLintExempt(
                 context.effects.readFile(path.join(context.root, file)) ?? ''
               ),
@@ -198,7 +218,9 @@ const readLint = async (
   }
 
   return {
-    isAlone: found.every(({isMaxLines, isStale}) => isMaxLines || isStale),
+    isAlone:
+      found.every(({isMaxLines, isStale}) => isMaxLines || isStale) &&
+      (await areOtherMembersClean(context)),
     rest: log
       .split('\n')
       .filter((line) => !line.trimEnd().endsWith(` ${MAX_LINES_RULE}`))

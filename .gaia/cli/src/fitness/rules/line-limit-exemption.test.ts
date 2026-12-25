@@ -95,16 +95,30 @@ describe('the exemption comments', () => {
     ).toEqual([expect.stringMatching(/^error authoring\.harness\.growth /)]);
   });
 
-  test('a file kept over only the ESLint limit warns when the comment arrives or the file grows, and not after', () => {
-    const kept = exempt(SOURCE_PATH, 390, 'lint');
-    const warning = `warning ${EXEMPT} The file is over ESLint's max-lines limit, and a comment exempts it until it is split.`;
+  const kept = exempt(SOURCE_PATH, 390, 'lint');
 
-    expect(report(SOURCE_PATH, filler(390), kept)).toEqual([warning]);
-    expect(report(SOURCE_PATH, undefined, kept)).toEqual([warning]);
-    expect(report(SOURCE_PATH, exempt(SOURCE_PATH, 380, 'lint'), kept)).toEqual(
-      [warning]
-    );
-    expect(report(SOURCE_PATH, kept, kept)).toEqual([]);
+  test.each([
+    {before: filler(390), name: 'when the comment arrives'},
+    {before: undefined, name: 'when it is new'},
+    {before: exempt(SOURCE_PATH, 380, 'lint'), name: 'when it grows'},
+    {before: kept, isQuiet: true, name: 'no more once neither happens'},
+  ])(
+    'a file kept over only the ESLint limit warns $name',
+    ({before, isQuiet = false}) => {
+      expect(report(SOURCE_PATH, before, kept)).toEqual(
+        isQuiet ?
+          []
+        : [
+            `warning ${EXEMPT} The file is over ESLint's max-lines limit, and a comment exempts it until it is split.`,
+          ]
+      );
+    }
+  );
+
+  test('the ESLint exemption is reported when it arrives on a file over both limits that has not grown', () => {
+    expect(
+      report(SOURCE_PATH, filler(420), exempt(SOURCE_PATH, 420, 'lint'))
+    ).toEqual([expect.stringContaining("ESLint's max-lines")]);
   });
 
   test("a max-lines disable with a person's own reason reports nothing", () => {

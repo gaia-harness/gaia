@@ -68,11 +68,12 @@ const markOverrun = (
   const {findingIds: ids, unclaimedIds = []} = guard;
 
   for (const finding of targets.filter((target) => ids.includes(target.id))) {
-    // A path no finding claims says nothing about whose fix overran, so an
-    // authored Minor charged only with such paths stays open rather than
-    // count as past its own budget. The full loop retries it in a later fix
-    // round, or parks on it with none to follow; any other flow records it,
-    // unless `authoredOpenMinors` takes it again.
+    // A path no finding claims says nothing about whose fix overran, so a
+    // finding charged only with such paths stays open rather than count as past
+    // its own budget, when the round runs again or it is an authored Minor. A
+    // rerun takes it at once. With none, the full loop retries the Minor in a
+    // later fix round, or parks on it with none to follow; any other flow
+    // records it, unless `authoredOpenMinors` takes it again.
     if (
       unclaimedIds.includes(finding.id) &&
       (isRerunning || isMinorsOnly || isFixableMinor(context, finding))

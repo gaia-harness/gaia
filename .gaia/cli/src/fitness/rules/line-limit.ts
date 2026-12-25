@@ -78,6 +78,8 @@ type Growth = {
   baseLines: number | undefined;
   breach: Breach;
   file: string;
+  /** Whether the file holds the marker that exempts it from the harness limit. */
+  isMarked: boolean;
   lines: number;
 };
 
@@ -104,9 +106,16 @@ const judgeFile = (
   const lines = lineCountOf(text);
   const isOver = lines > HARNESS_CODE_LINE_BUDGET;
   const isKeptOverLint = file.endsWith('.ts') && isLintExempt(text);
+  const isMarked = isMarkedExempt(text);
 
   if (isMarkerStale(text)) {
-    return {baseLines: undefined, breach: 'stale-exemption', file, lines};
+    return {
+      baseLines: undefined,
+      breach: 'stale-exemption',
+      file,
+      isMarked,
+      lines,
+    };
   }
 
   if (!isOver && !isKeptOverLint) return undefined;
@@ -115,21 +124,19 @@ const judgeFile = (
   const sized: Sized = {
     baseLines: baseText === undefined ? undefined : lineCountOf(baseText),
     file,
+    isMarked,
     lines,
   };
 
-  if (isOver) {
-    if (!hasGrown(sized)) return undefined;
-
-    return {
-      ...sized,
-      breach: isMarkedExempt(text) ? 'exempt' : breachOf(sized),
-    };
+  if (isOver && !isMarked && hasGrown(sized)) {
+    return {...sized, breach: breachOf(sized)};
   }
 
-  const isNewlyExempt = baseText === undefined || !isLintExempt(baseText);
+  const isNewlyExempt =
+    (isMarked && !isMarkedExempt(baseText ?? '')) ||
+    (isKeptOverLint && !isLintExempt(baseText ?? ''));
 
-  return isNewlyExempt || hasGrown(sized) ?
+  return isNewlyExempt || ((isMarked || isKeptOverLint) && hasGrown(sized)) ?
       {...sized, breach: 'exempt'}
     : undefined;
 };
@@ -190,8 +197,8 @@ type BreachRule = {
 const BREACH_RULES: Record<Breach, BreachRule> = {
   exempt: {
     detection: `whose exemption comment lets it stay over ${HARNESS_CODE_LINE_BUDGET} lines, or over ESLint's own max-lines, until it is split, and that is new, newly exempt or longer since the base`,
-    messageOf: ({lines}, noun) =>
-      lines > HARNESS_CODE_LINE_BUDGET ?
+    messageOf: ({isMarked, lines}, noun) =>
+      isMarked ?
         `The file is ${lines} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun}, and a comment exempts it until it is split.`
       : `The file is over ESLint's max-lines limit, and a comment exempts it until it is split.`,
     remediationOf: () =>

@@ -14,10 +14,18 @@ import {
 
 type Effects = ReturnType<typeof treeWorld>['effects'];
 
+type FixerEntry = NonNullable<
+  NonNullable<Parameters<typeof fixer>[2]>['entries']
+>[number];
+
 const DROPPED = 'defect/review#2';
 
 /** A fixer call whose two fixes share src/a.ts, the second reaching past its budget to src/c.ts. */
-const overrunsOnSharedFile = (world: World, effects: Effects) =>
+const overrunsOnSharedFile = (
+  world: World,
+  effects: Effects,
+  otherEntries: FixerEntry[] = []
+) =>
   fixer(world, effects, {
     changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
     entries: [
@@ -27,6 +35,7 @@ const overrunsOnSharedFile = (world: World, effects: Effects) =>
         disposition: 'fixed',
         finding_class: DROPPED,
       },
+      ...otherEntries,
     ],
   });
 
@@ -37,11 +46,12 @@ const roundOf = (
   secondRound: (
     world: World,
     effects: Effects
-  ) => Parameters<typeof scriptedCalls>[0]
+  ) => Parameters<typeof scriptedCalls>[0],
+  otherEntries?: FixerEntry[]
 ) => {
   const {effects, world} = treeWorld({pullRequestChanged: ['src/a.ts']});
   const {call, specs} = scriptedCalls([
-    overrunsOnSharedFile(world, effects),
+    overrunsOnSharedFile(world, effects, otherEntries),
     ...secondRound(world, effects),
   ]);
   const context = flowContext(effects, call);
@@ -88,6 +98,35 @@ describe('one fix past its budget in a file another fix changes', () => {
     );
     expect(context.state.tests.join('\n')).toContain(
       'the round ran again without the fix past its scope budget'
+    );
+  });
+
+  test('is left out beside a finding the fixer returned as too wide', async () => {
+    const targets = [finding(), second(), third()];
+    const {effects, run, world} = roundOf(
+      targets,
+      (repository, files) => [
+        fixer(repository, files, {changes: ['src/a.ts'], entries: [keptFix]}),
+      ],
+      [
+        {
+          disposition: 'cannot_fix',
+          finding_class: 'defect/review#3',
+          reason: 'scope: needs a split',
+        },
+      ]
+    );
+
+    // The run parks later, at the leftover park, with this fix committed.
+    await expect(run).resolves.toMatchObject({isCommitted: true});
+    expect(targets.map(({outcome}) => outcome)).toEqual([
+      'fixed',
+      'scope-exceeded',
+      'scope-exceeded',
+    ]);
+    expect(commits(world)).toHaveLength(1);
+    expect(effects.files.get('/audit/fix-2/dispositions.json')).not.toContain(
+      'review#2'
     );
   });
 

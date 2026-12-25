@@ -30,7 +30,7 @@ type ModuleImport = {isBare: boolean; isTypeOnly: boolean; module: string};
 type ModuleParts = {
   /** The code statements, each by its text less any `export`. */
   code: {statement: Statement; text: string}[];
-  /** The comments that stand on lines of their own, a shebang included. */
+  /** The shebang and the comments outside any statement, less those sharing a line with a `code` statement. */
   comments: string[];
   /** The modules it imports or re-exports from, in order. */
   imports: ModuleImport[];

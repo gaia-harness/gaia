@@ -21,7 +21,7 @@
  * final-gate repair among them) takes the pull request's changed files and
  * those the run's committed fixes changed in place of one, though the same two
  * exceptions stay out of its budget. A file made by splitting one the fix took
- * past the harness line limit (`fix-split.ts`) spends no budget. A path in any
+ * past a length limit (`fix-split.ts`) spends no budget. A path in any
  * budgeted finding's budget is in the fix's budget, whichever entry lists it.
  */
 import path from 'node:path';
@@ -146,13 +146,30 @@ export const noteTooWide = (wide: BudgetOverrun['tooWide']): void => {
   }
 };
 
+// The findings `found` proves to have overrun: each claims a path past the
+// budget, or is the round's only target.
+const claimants = (found: readonly Overrun[]): Set<Finding> =>
+  new Set(
+    found
+      .filter((overrun) => !overrun.isUnclaimed)
+      .flatMap((overrun) => overrun.findings)
+  );
+
+// Every finding known to have overrun is in the guard, those with an edit past
+// their budget beside the too-wide ones, so that no rerun takes one again.
 const tooWideError = (
-  wide: readonly {finding: Finding; reason: string}[]
+  wide: readonly {finding: Finding; reason: string}[],
+  found: readonly Overrun[] = []
 ): FixAbandoned =>
   new FixAbandoned(
     `fix budget: ${wide.map(({finding}) => finding.id).join(', ')} cannot_fix`,
     `a fix needs more than its scope budget: ${wide[0] === undefined ? '' : publicName(wide[0].finding)}`,
-    {findingIds: wide.map(({finding}) => finding.id), kind: 'fix-budget'}
+    {
+      findingIds: [
+        ...new Set([...wide.map(({finding}) => finding), ...claimants(found)]),
+      ].map((finding) => finding.id),
+      kind: 'fix-budget',
+    }
   );
 
 const overrunError = (
@@ -164,11 +181,7 @@ const overrunError = (
   }: {first: Overrun; found: readonly Overrun[]; targets: readonly Finding[]}
 ): FixAbandoned => {
   const findings = [...new Set(found.flatMap((overrun) => overrun.findings))];
-  const claimed = new Set(
-    found
-      .filter((overrun) => !overrun.isUnclaimed)
-      .flatMap((overrun) => overrun.findings)
-  );
+  const claimed = claimants(found);
   const named = first.isUnclaimed ? undefined : first.findings[0];
   // Any security target hides the path: the fixer may list a file it touched
   // for that repair under another finding's entry. So does a security finding
@@ -266,7 +279,7 @@ const assess = (
     error:
       // A fixer's own cannot_fix is named first, as before any overrun.
       wide.length > 0 || first === undefined ?
-        tooWideError(wide)
+        tooWideError(wide, found)
       : overrunError(session, {first, found, targets}),
     overruns: found,
     paths,

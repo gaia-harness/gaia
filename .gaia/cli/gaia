@@ -27836,25 +27836,29 @@ var judgeFile = (context, textAtBase, file2) => {
   const lines2 = lineCountOf(text);
   const isOver = lines2 > HARNESS_CODE_LINE_BUDGET;
   const isKeptOverLint = file2.endsWith(".ts") && isLintExempt(text);
+  const isMarked = isMarkedExempt(text);
   if (isMarkerStale(text)) {
-    return { baseLines: void 0, breach: "stale-exemption", file: file2, lines: lines2 };
+    return {
+      baseLines: void 0,
+      breach: "stale-exemption",
+      file: file2,
+      isMarked,
+      lines: lines2
+    };
   }
   if (!isOver && !isKeptOverLint) return void 0;
   const baseText = textAtBase(file2, isRenameSourceFor(file2));
   const sized = {
     baseLines: baseText === void 0 ? void 0 : lineCountOf(baseText),
     file: file2,
+    isMarked,
     lines: lines2
   };
-  if (isOver) {
-    if (!hasGrown(sized)) return void 0;
-    return {
-      ...sized,
-      breach: isMarkedExempt(text) ? "exempt" : breachOf(sized)
-    };
+  if (isOver && !isMarked && hasGrown(sized)) {
+    return { ...sized, breach: breachOf(sized) };
   }
-  const isNewlyExempt = baseText === void 0 || !isLintExempt(baseText);
-  return isNewlyExempt || hasGrown(sized) ? { ...sized, breach: "exempt" } : void 0;
+  const isNewlyExempt = isMarked && !isMarkedExempt(baseText ?? "") || isKeptOverLint && !isLintExempt(baseText ?? "");
+  return isNewlyExempt || (isMarked || isKeptOverLint) && hasGrown(sized) ? { ...sized, breach: "exempt" } : void 0;
 };
 var findOffenders = (context) => {
   const { allTrackedPaths, textAtBase } = context;
@@ -27875,7 +27879,7 @@ var SPLIT = `Split it along its seams to ${HARNESS_CODE_LINE_BUDGET} lines or fe
 var BREACH_RULES = {
   exempt: {
     detection: `whose exemption comment lets it stay over ${HARNESS_CODE_LINE_BUDGET} lines, or over ESLint's own max-lines, until it is split, and that is new, newly exempt or longer since the base`,
-    messageOf: ({ lines: lines2 }, noun) => lines2 > HARNESS_CODE_LINE_BUDGET ? `The file is ${lines2} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun}, and a comment exempts it until it is split.` : `The file is over ESLint's max-lines limit, and a comment exempts it until it is split.`,
+    messageOf: ({ isMarked, lines: lines2 }, noun) => isMarked ? `The file is ${lines2} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun}, and a comment exempts it until it is split.` : `The file is over ESLint's max-lines limit, and a comment exempts it until it is split.`,
     remediationOf: () => "Split it along its seams to within the limit, and remove the exemption comment in the same change.",
     severity: "warning"
   },
@@ -36349,7 +36353,7 @@ var overruns = (session, targets, { attribution, paths }) => {
   const found = [];
   const check2 = (file2) => {
     const claimers = attribution.claimedBy(file2);
-    const claimants = claimers.filter(
+    const claimants2 = claimers.filter(
       (finding) => session.budgeted.has(finding)
     );
     const isUnbudgetedOwn = unbudgeted.some(
@@ -36358,8 +36362,8 @@ var overruns = (session, targets, { attribution, paths }) => {
     if (!isUnbudgetedOwn && attribution.coveredBy(file2).length === 0) {
       found.push({
         file: file2,
-        findings: claimants.length > 0 ? claimants : [...budgeted],
-        isUnclaimed: claimants.length === 0 && targets.length > 1
+        findings: claimants2.length > 0 ? claimants2 : [...budgeted],
+        isUnclaimed: claimants2.length === 0 && targets.length > 1
       });
     }
   };
@@ -36415,10 +36419,18 @@ var noteTooWide = (wide) => {
     finding.notes.push(`cannot_fix: ${reason.slice(0, 400)}`);
   }
 };
-var tooWideError = (wide) => new FixAbandoned(
+var claimants = (found) => new Set(
+  found.filter((overrun) => !overrun.isUnclaimed).flatMap((overrun) => overrun.findings)
+);
+var tooWideError = (wide, found = []) => new FixAbandoned(
   `fix budget: ${wide.map(({ finding }) => finding.id).join(", ")} cannot_fix`,
   `a fix needs more than its scope budget: ${wide[0] === void 0 ? "" : publicName(wide[0].finding)}`,
-  { findingIds: wide.map(({ finding }) => finding.id), kind: "fix-budget" }
+  {
+    findingIds: [
+      .../* @__PURE__ */ new Set([...wide.map(({ finding }) => finding), ...claimants(found)])
+    ].map((finding) => finding.id),
+    kind: "fix-budget"
+  }
 );
 var overrunError = (session, {
   first,
@@ -36426,9 +36438,7 @@ var overrunError = (session, {
   targets
 }) => {
   const findings = [...new Set(found.flatMap((overrun) => overrun.findings))];
-  const claimed = new Set(
-    found.filter((overrun) => !overrun.isUnclaimed).flatMap((overrun) => overrun.findings)
-  );
+  const claimed = claimants(found);
   const named = first.isUnclaimed ? void 0 : first.findings[0];
   const security = runSecuritySet(session.context.state.findings);
   const isPathHidden = targets.some((finding) => finding.isSecurity) || security.isEveryFile || security.files.has(findingFile({ file: first.file }));
@@ -36489,7 +36499,7 @@ var assess = (session, targets, {
     ...attribution,
     error: (
       // A fixer's own cannot_fix is named first, as before any overrun.
-      wide.length > 0 || first === void 0 ? tooWideError(wide) : overrunError(session, { first, found, targets })
+      wide.length > 0 || first === void 0 ? tooWideError(wide, found) : overrunError(session, { first, found, targets })
     ),
     overruns: found,
     paths,
@@ -36535,8 +36545,8 @@ ${readPrompt(context, name.slice(0, -".md".length), { ROOT: context.root })}`
 
 // src/audit/fix-drop.ts
 var ownersOf = (overrun, file2) => {
-  const claimants = overrun.claimedBy(file2);
-  return claimants.length > 0 ? claimants : overrun.coveredBy(file2);
+  const claimants2 = overrun.claimedBy(file2);
+  return claimants2.length > 0 ? claimants2 : overrun.coveredBy(file2);
 };
 var listChanges = (session) => {
   const tracked2 = listTrackedChanges(session.context);
@@ -36603,8 +36613,8 @@ var planDrop = (session, targets, overrun) => {
   const isSeparable = ![...own2, ...stray].some(
     (file2) => overrun.claimedBy(file2).length === 0 && isKeptCovered(file2)
   ) && shared.every((file2) => {
-    const claimants = overrun.claimedBy(file2);
-    return claimants.length > 0 && !claimants.some(isDropped);
+    const claimants2 = overrun.claimedBy(file2);
+    return claimants2.length > 0 && !claimants2.some(isDropped);
   }) && !reverted.some(isKeptFixCovered);
   if (!isSeparable) return void 0;
   const keptPaths = attributed.filter((file2) => !reverted.includes(file2));
@@ -37224,6 +37234,7 @@ import path55 from "node:path";
 var LINE_LIMIT_CHECK = "line-limit";
 var FAILURES_PREFIX = "FAILURES  ";
 var MAX_LINES_RULE = "max-lines";
+var UNUSED_MAX_LINES_DISABLE = /^Unused eslint-disable.*'max-lines'/;
 var LINT_TIMEOUT_SECONDS = 900;
 var nothingOfLength = (log) => ({
   isAlone: false,
@@ -37267,15 +37278,28 @@ var runCliLint = async (context, args, input2) => {
   });
   return parseJson(stdout);
 };
+var areOtherMembersClean = async (context) => {
+  const { exitCode } = await runBoundedAsync(context, LINT_TIMEOUT_SECONDS, {
+    argv: [
+      "pnpm",
+      "-r",
+      "--filter",
+      `!./${CLI_FOLDER}`,
+      "--if-present",
+      "--no-bail",
+      "run",
+      "lint"
+    ]
+  });
+  return exitCode === 0;
+};
 var lintMessages = (context, report2) => Array.isArray(report2) && report2.every(isRecord) ? report2.flatMap(
   ({ filePath, messages }) => (Array.isArray(messages) ? messages : []).filter(isRecord).map((found) => {
     const file2 = path55.relative(context.root, stringOrEmpty(filePath));
     return {
       file: file2,
       isMaxLines: found.ruleId === MAX_LINES_RULE,
-      isStale: stringOrEmpty(found.message).startsWith(
-        "Unused eslint-disable"
-      ) && isLintExempt(
+      isStale: UNUSED_MAX_LINES_DISABLE.test(stringOrEmpty(found.message)) && isLintExempt(
         context.effects.readFile(path55.join(context.root, file2)) ?? ""
       )
     };
@@ -37321,7 +37345,7 @@ var readLint = async (session, log) => {
     return nothingOfLength(log);
   }
   return {
-    isAlone: found.every(({ isMaxLines, isStale: isStale3 }) => isMaxLines || isStale3),
+    isAlone: found.every(({ isMaxLines, isStale: isStale3 }) => isMaxLines || isStale3) && await areOtherMembersClean(context),
     rest: log.split("\n").filter((line) => !line.trimEnd().endsWith(` ${MAX_LINES_RULE}`)).join("\n"),
     stale: stale.map(({ file: file2 }) => file2),
     tooLong: long.map(({ file: file2 }) => ({ file: file2, limit: "lint" }))
