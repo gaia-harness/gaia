@@ -16,15 +16,58 @@ type ChildOutput = {
   total_cost_usd?: number;
 };
 
-/** A child's `--output-format json` result; unreadable text reads as an empty one. */
-export const parseChildOutput = (text: string | undefined): ChildOutput => {
-  try {
-    const parsed: unknown = JSON.parse(text ?? '');
+type StreamEvent = ChildOutput & {
+  rate_limit_info?: {resetsAt?: unknown; status?: unknown};
+  type?: unknown;
+};
 
-    return parsed !== null && typeof parsed === 'object' ? parsed : {};
+const parseObject = (text: string): StreamEvent | undefined => {
+  try {
+    const parsed: unknown = JSON.parse(text);
+
+    return parsed !== null && typeof parsed === 'object' ? parsed : undefined;
   } catch {
-    return {};
+    return undefined;
   }
+};
+
+// A stopped child can leave its last line half written; it reads as no event.
+const streamEvents = (text: string): StreamEvent[] =>
+  text.split('\n').flatMap((line) => parseObject(line) ?? []);
+
+/**
+ * A child's result: the one object `--output-format json` prints, or the
+ * `result` event that ends a `stream-json` one. A stream with no such event is
+ * a child that was stopped: only its session id is read. Unreadable text reads
+ * as an empty result.
+ */
+export const parseChildOutput = (text = ''): ChildOutput => {
+  const whole = parseObject(text);
+
+  if (whole !== undefined) return whole;
+
+  const events = streamEvents(text);
+  const result = events.findLast(({type}) => type === 'result');
+
+  if (result !== undefined) return result;
+
+  const session = events.find(({session_id: id}) => typeof id === 'string');
+
+  return session === undefined ? {} : {session_id: session.session_id};
+};
+
+/**
+ * When the limit that refused a `stream-json` child ends, in milliseconds since
+ * the epoch; undefined when its stream names no such time.
+ */
+export const limitResetOf = (text = ''): number | undefined => {
+  const info = streamEvents(text).findLast(
+    ({type}) => type === 'rate_limit_event'
+  )?.rate_limit_info;
+
+  return info?.status === 'rejected' && typeof info.resetsAt === 'number' ?
+      info.resetsAt * 1000
+    : undefined;
 };
 
 /**

@@ -1,0 +1,122 @@
+/** A fixer call stopped halfway: its edits are undone before the second try, and the verifier's own retry stays unspent. */
+import {afterEach, beforeEach, describe, expect, test} from 'vitest';
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import type {CallSpec} from '../model.js';
+import {fixRound, writeResult} from './fix-round-repo.js';
+import type {ScriptedCall} from './fix-world.js';
+import {
+  git,
+  REAL_CLI_TIMEOUT_MILLISECONDS,
+  write,
+} from './gate-manifest-repo.js';
+
+const FILE = 'app/a.ts';
+
+let scratch = '';
+
+beforeEach(() => {
+  scratch = mkdtempSync(path.join(tmpdir(), 'fix-call-timeout-'));
+});
+
+afterEach(() => {
+  rmSync(scratch, {force: true, recursive: true});
+});
+
+const read = (root: string, file: string): string =>
+  readFileSync(path.join(root, file), 'utf8');
+
+/** Edits, deletes and adds files, as a call stopped halfway does. */
+const leaveHalfDone = (root: string): void => {
+  write(root, FILE, 'half');
+  rmSync(path.join(root, 'app/b.ts'));
+  write(root, 'app/stray.ts', 'half');
+};
+
+const fixes =
+  (root: string, text: string): ScriptedCall =>
+  ({prompt}) => {
+    write(root, FILE, text);
+    writeResult(prompt, [FILE]);
+
+    return undefined;
+  };
+
+describe(
+  'a fixer call that ran out of time',
+  {timeout: REAL_CLI_TIMEOUT_MILLISECONDS},
+  () => {
+    test('starts again on the tree the call began with, an earlier call’s edits included', async () => {
+      const seen: string[] = [];
+
+      // Stands in for the retry: the call stopped halfway, then its second try.
+      const stoppedThenFixes =
+        (root: string, text: string): ScriptedCall =>
+        (spec: Omit<CallSpec, 'deadlineSeconds'>) => {
+          leaveHalfDone(root);
+
+          const prompt = spec.prepareRetry?.() ?? '';
+
+          seen.push(
+            read(root, FILE),
+            git(root, 'status', '--porcelain').trim(),
+            prompt.includes('every edit it made is undone') ? 'told' : (
+              'not told'
+            )
+          );
+          fixes(root, text)({...spec, prompt});
+
+          return {isRetried: true};
+        };
+      let checks = 0;
+
+      const {outcome, root, specs} = await fixRound(scratch, FILE, {
+        steps: (repository) => [
+          stoppedThenFixes(repository, 'first\n'),
+          stoppedThenFixes(repository, 'second\n'),
+        ],
+        // The first check refuses, so the second call goes on from the first.
+        verifierErrors: (_root, argv) => {
+          if (argv.includes('baseline')) return [];
+
+          checks += 1;
+
+          return checks === 1 ? [{detail: 'not yet', kind: 'x'}] : [];
+        },
+      });
+
+      expect(seen).toEqual([
+        'export {};\n',
+        '',
+        'not told',
+        'first\n',
+        `M ${FILE}`,
+        'told',
+      ]);
+      expect(specs).toHaveLength(2);
+      expect(outcome.isCommitted).toBe(true);
+      expect(git(root, 'show', `HEAD:${FILE}`)).toBe('second\n');
+      expect(read(root, 'app/b.ts')).toBe('export {};\n');
+    });
+
+    test('twice abandons the fix, with no verifier retry and a clean tree', async () => {
+      const {outcome, root, specs} = await fixRound(scratch, FILE, {
+        steps: (repository) => [
+          () => {
+            leaveHalfDone(repository);
+
+            return {isOk: false, isRetried: true, isTimedOut: true};
+          },
+        ],
+      });
+
+      expect(specs).toHaveLength(1);
+      expect(outcome).toMatchObject({
+        abandoned: {shownReason: 'the fixer ran out of time'},
+        isCommitted: false,
+      });
+      expect(git(root, 'status', '--porcelain')).toBe('');
+    });
+  }
+);

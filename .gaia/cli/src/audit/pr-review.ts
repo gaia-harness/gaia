@@ -5,19 +5,28 @@
  * the fix step records it.
  */
 import path from 'node:path';
+import {rerunStep} from './call-retry.js';
 import {minorLimits} from './minor-limits.js';
-import {readPrompt, unfinishedPark} from './model.js';
+import type {AuditStop} from './model.js';
+import {deadlineSecondsFor, readPrompt, unfinishedPark} from './model.js';
+import type {PrReviewReport} from './pr-review-report.js';
+import {
+  isUsable,
+  readReport,
+  restartLines,
+  stopReason,
+} from './pr-review-report.js';
 import {isCarried} from './re-report.js';
 import {recheckRunFindings, writeReviewScope} from './review-scope.js';
 import {addFindings} from './review.js';
 import {holdsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, PR_BODY_FILE, timeStage} from './state.js';
-import {callStep, git, makeTempDirectory, parseArray} from './step-helpers.js';
+import {callStep, git, makeTempDirectory} from './step-helpers.js';
 import {branchChangesSince} from './tier-paths.js';
 import {DELTA_PROMPT} from './tier.js';
 
-const ATTEMPTS = 2;
+const PR_REVIEW_KIND = 'pr-review';
 
 const script = (context: FlowContext, name: string): string =>
   path.join(context.machineryRoot, '.gaia/scripts', name);
@@ -168,7 +177,7 @@ const guard = (
 
 /**
  * The files the driver itself writes during the review's model call: the files
- * of the call `step` and of the calls that may run beside it, and the event
+ * of the call's `steps` and of the calls that may run beside it, and the event
  * rows `callModel` appends. Nothing wider.
  */
 const driverFiles = (
@@ -183,7 +192,7 @@ const driverFiles = (
   path.join(context.auditFolder, 'events.jsonl'),
 ];
 
-/** One reviewer call between a snapshot and a compare; the findings, if any. */
+/** One reviewer call between a snapshot and a compare, and the report it left. */
 const attemptReview = async (
   context: FlowContext,
   paths: {
@@ -193,12 +202,27 @@ const attemptReview = async (
     scratch: string;
     stepsBeside: readonly string[];
   },
-  attempt: number
-): Promise<undefined | unknown[]> => {
+  previous?: PrReviewReport
+): Promise<PrReviewReport> => {
+  const attempt = previous === undefined ? 1 : 2;
   const before = path.join(paths.directory, `guard-before-${attempt}.json`);
   const after = path.join(paths.directory, `guard-after-${attempt}.json`);
   const output = path.join(paths.directory, 'pr-review.json');
+  // Where the second call reads what the first one reported.
+  const previousReport = path.join(paths.directory, 'pr-review-first.json');
   const step = `pr-review-${attempt}`;
+
+  const removeOutput = (): void => {
+    context.effects.run('rm', ['-f', '--', output]);
+  };
+
+  if (previous !== undefined) {
+    // Kept beside the output, never as it: a second call that writes nothing
+    // must not be answered by the first one's report.
+    context.effects.writeFile(previousReport, previous.text);
+    removeOutput();
+  }
+
   const snapshot = guard(context, [
     'snapshot',
     '--root',
@@ -209,10 +233,11 @@ const attemptReview = async (
     String(context.pr),
     '--out',
     before,
-    ...driverFiles(context, [step, ...paths.stepsBeside]).flatMap((file) => [
-      '--exempt',
-      file,
-    ]),
+    ...driverFiles(context, [
+      step,
+      rerunStep(step),
+      ...paths.stepsBeside,
+    ]).flatMap((file) => ['--exempt', file]),
   ]);
 
   if (snapshot.exitCode !== 0) {
@@ -224,19 +249,29 @@ const attemptReview = async (
     throw unfinishedPark('the tree could not be snapshotted for the PR review');
   }
 
-  await callStep(context, {
+  const prompt = [
+    readPrompt(context, 'pr-review', {
+      BUNDLE: paths.bundle,
+      OUTPUT: output,
+      SCRATCH: paths.scratch,
+    }),
+    ...minorLimits(context, path.join(paths.bundle, DESIGN_CHOICES_COPY)),
+    ...(paths.recheck === undefined ? [] : [paths.recheck]),
+    `Time limit: ${deadlineSecondsFor(PR_REVIEW_KIND)} seconds`,
+    ...(previous === undefined ? [] : restartLines(previous, previousReport)),
+  ].join('\n');
+  const result = await callStep(context, {
     agent: 'pr-reviewer',
-    kind: 'pr-review',
+    isFinalTry: previous !== undefined,
+    kind: PR_REVIEW_KIND,
     label: 'PR review',
-    prompt: [
-      readPrompt(context, 'pr-review', {
-        BUNDLE: paths.bundle,
-        OUTPUT: output,
-        SCRATCH: paths.scratch,
-      }),
-      ...minorLimits(context, path.join(paths.bundle, DESIGN_CHOICES_COPY)),
-      ...(paths.recheck === undefined ? [] : [paths.recheck]),
-    ].join('\n'),
+    ownsTimeoutRetry: true,
+    prepareRetry: () => {
+      removeOutput();
+
+      return prompt;
+    },
+    prompt,
     shape: 'agentWrite',
     step,
   });
@@ -260,7 +295,7 @@ const attemptReview = async (
     throw unfinishedPark('the PR reviewer changed the tree');
   }
 
-  return parseArray(context.effects.readFile(output) ?? '');
+  return readReport(context.effects.readFile(output) ?? '', result);
 };
 
 /** What the PR review answered, before any of it is recorded. */
@@ -268,12 +303,16 @@ export type PrReviewAnswer = {
   raw: readonly unknown[];
   /** The head the bundle holds; empty when git could not read it. */
   reviewedHead: string;
+  /** Set when the review never finished: `raw` is only what it had reported, and the audit stops on this. */
+  stop?: AuditStop;
 };
 
 /**
- * Runs the PR review and records nothing; parks on a failed bundle, a moved
- * tree, or no array twice. `stepsBeside` are the call steps of the calls that
- * may run at the same time.
+ * Runs the PR review and records nothing; parks on a failed bundle or a moved
+ * tree. A review with no finished report is made once more, from the report the
+ * first one left, unless the call's own retry is already spent; still
+ * unfinished, the answer carries the stop. `stepsBeside` are the call steps of
+ * the calls that may run at the same time.
  */
 export const readPrReview = async (
   context: FlowContext,
@@ -293,42 +332,57 @@ export const readPrReview = async (
     buildBundle(context, directory)
   );
 
-  for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
-    // Attempts are sequential on purpose: the second runs only after the first
-    // wrote nothing.
-    // eslint-disable-next-line no-await-in-loop -- a retry follows the failure
-    const raw = await attemptReview(
-      context,
-      {bundle, directory, recheck, scratch, stepsBeside},
-      attempt
-    );
+  const paths = {
+    bundle,
+    directory,
+    recheck,
+    scratch,
+    stepsBeside,
+  };
+  const first = await attemptReview(context, paths);
+  const last =
+    isUsable(first) || first.isRetried ?
+      first
+    : await attemptReview(context, paths, first);
 
-    if (raw !== undefined) return {raw, reviewedHead};
-  }
+  if (isUsable(last)) return {raw: last.findings, reviewedHead};
 
-  throw unfinishedPark('the PR reviewer wrote no findings array twice');
+  return {
+    raw: last.findings.length > 0 ? last.findings : first.findings,
+    reviewedHead,
+    stop: unfinishedPark(stopReason(last)),
+  };
 };
 
-/** Adds the PR review's findings to the audit's state and marks the review done. */
+/** Adds the PR review's findings to the audit's state and, unless it stopped unfinished, marks the review done. */
 export const recordPrReview = (
   context: FlowContext,
-  {raw, reviewedHead}: PrReviewAnswer
+  {raw, reviewedHead, stop}: PrReviewAnswer
 ): Finding[] => {
   const findings = addFindings(context, 'pr-review', raw);
 
-  context.state.hasPrReviewRun = true;
+  if (stop === undefined) {
+    context.state.hasPrReviewRun = true;
 
-  // A head `git rev-parse` could not read claims no coverage.
-  if (reviewedHead !== '') context.state.prReviewedHead = reviewedHead;
+    // A head `git rev-parse` could not read claims no coverage.
+    if (reviewedHead !== '') context.state.prReviewedHead = reviewedHead;
+  }
 
   logEvent(context, {
     findings: findings.filter((finding) => !isCarried(context, finding)).length,
     kind: 'pr-review',
+    ...(stop !== undefined && {isUnfinished: true}),
   });
 
   return findings;
 };
 
-/** `readPrReview`, then `recordPrReview`. */
-export const runPrReview = async (context: FlowContext): Promise<Finding[]> =>
-  recordPrReview(context, await readPrReview(context));
+/** `readPrReview`, then `recordPrReview`; throws the stop of a review that never finished. */
+export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
+  const answer = await readPrReview(context);
+  const findings = recordPrReview(context, answer);
+
+  if (answer.stop !== undefined) throw answer.stop;
+
+  return findings;
+};

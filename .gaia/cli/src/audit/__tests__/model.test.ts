@@ -12,7 +12,7 @@ import {
 } from '../model.js';
 import {deferred} from './deferred.js';
 import type {FakeEffects} from './fake-effects.js';
-import {fakeEffects, ok} from './fake-effects.js';
+import {fakeEffects, modelContext, ok} from './fake-effects.js';
 
 const FOLDER = '/main/.gaia/local/runs/feat/x/audit/t';
 
@@ -26,15 +26,8 @@ const spec = (overrides: Partial<CallSpec> = {}): CallSpec => ({
   ...overrides,
 });
 
-const contextFor = (effects: FakeEffects): ModelContext => ({
-  auditFolder: FOLDER,
-  children: new Set(),
-  effects,
-  machineryRoot: '/machinery',
-  readOnlySettingsFile: '/settings.json',
-  root: '/tree',
-  writeSettingsFile: '/write-settings.json',
-});
+const contextFor = (effects: FakeEffects): ModelContext =>
+  modelContext(effects, FOLDER);
 
 const FILES = {
   auditFolder: '/main/.gaia/local/runs/feat/x/audit/t',

@@ -297,6 +297,7 @@ const ignore = (): undefined => undefined;
 const INERT_EFFECTS: Omit<Effects, 'readFile' | 'run'> = {
   appendFile: ignore,
   exclusively: () => refuse('exclusively'),
+  isGroupAlive: () => false,
   killGroup: () => refuse('killGroup'),
   mkdir: ignore,
   now: () => new Date('2026-12-15T00:00:00Z'),

@@ -113,7 +113,7 @@ export const parseArray = (candidate: string): undefined | unknown[] => {
   }
 };
 
-/** One model call; a rate-limited child stops the audit as interrupted. */
+/** One model call; one still refused by a rate limit stops the audit as interrupted. */
 export const callStep = async (
   context: FlowContext,
   spec: Omit<CallSpec, 'deadlineSeconds'>

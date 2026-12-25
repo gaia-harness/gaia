@@ -7,12 +7,13 @@ import type {ProcessResult} from '../util/run-process.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {runSteps} from './gate-steps.js';
 import {unitStep} from './gate.js';
-import {AuditStop, snapshotTree, unfinishedPark} from './model.js';
+import {AuditStop, unfinishedPark} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, SUITE_SOURCE, timeStage} from './state.js';
 import {gitText} from './step-helpers.js';
 import {owedCommit, settleSuiteOwed} from './suite-owed.js';
+import {snapshotTree} from './tree-check.js';
 
 export type SuiteContext = Pick<
   FlowContext,

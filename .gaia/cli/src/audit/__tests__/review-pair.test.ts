@@ -79,7 +79,7 @@ describe('runReviewPair', () => {
     });
 
     await expect(runReviewPair(context, CALL, 'base...HEAD')).rejects.toThrow(
-      'the PR reviewer wrote no findings array twice'
+      'the PR reviewer left no findings array after a retry'
     );
     expect(summaries(context)).toEqual(['kept']);
     expect(context.state.reviewedHead).toBe(context.preAuditHead);

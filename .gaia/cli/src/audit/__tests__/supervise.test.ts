@@ -4,13 +4,7 @@ import {
   killLiveChildren,
   superviseChild,
 } from '../supervise.js';
-import {fakeEffects, pendingChild} from './fake-effects.js';
-
-const flush = async (): Promise<void> => {
-  await new Promise((resolve) => {
-    setImmediate(resolve);
-  });
-};
+import {fakeEffects, flushMacrotask, pendingChild} from './fake-effects.js';
 
 describe('superviseChild', () => {
   test('a child that exits before its deadline reports its own code and is never signalled', async () => {
@@ -79,7 +73,7 @@ describe('superviseChild', () => {
     );
 
     child.finish(null);
-    await flush();
+    await flushMacrotask();
 
     await expect(running).resolves.toBe(1);
   });

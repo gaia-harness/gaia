@@ -1,0 +1,157 @@
+/** CI checks still unfinished when the wait gives up: rerun once, then the audit parks. */
+import {describe, expect, test, vi} from 'vitest';
+import {waitForCi} from '../ci.js';
+import type {FlowContext} from '../state.js';
+import {instantSleeps, NEW_HEAD, OLD_HEAD, setup} from './ci-fixture.js';
+import type {FakeEffects} from './fake-effects.js';
+import {fail, ok} from './fake-effects.js';
+
+vi.mock('../review.js', () => ({
+  addFindings: (_context: unknown, source: string, raw: object[]) =>
+    raw.map((entry, index) => ({...entry, id: `${source}#${index + 1}`})),
+}));
+
+const running = (name: string, id: string): object => ({
+  app: 'github-actions',
+  name,
+  state: null,
+  status: 'in_progress',
+  url: `https://github.com/o/r/actions/runs/${id}/job/1`,
+});
+
+/** A wait that exits with each of `waits` in turn, over `runs` on the audited head. */
+const stuckOn = (
+  runs: object[],
+  waits: number[],
+  {
+    isRerunHung = false,
+    isRerunRefused = false,
+    required,
+  }: {
+    /** The new attempt never ends. */
+    isRerunHung?: boolean;
+    isRerunRefused?: boolean;
+    required?: string[];
+  } = {}
+): {context: FlowContext; effects: FakeEffects; ghRuns: () => string[]} => {
+  const {context, effects} = setup({
+    heads: {
+      [NEW_HEAD]: {runs},
+      [OLD_HEAD]: {runs: [{name: 'test', state: 'success', url: ''}]},
+    },
+    required,
+    wait: {exitCode: 0},
+  });
+  const {run} = effects;
+  const rerun = new Set<string>();
+
+  instantSleeps(effects);
+  effects.runAsync = async () => ({
+    exitCode: waits.shift() ?? 0,
+    stderr: '',
+    stdout: '',
+  });
+
+  effects.run = (command, args, options) => {
+    const answer = run(command, args, options);
+
+    if (command !== 'gh' || args[0] !== 'run') return answer;
+
+    const id = args[2] ?? '';
+
+    if (args[1] === 'rerun') {
+      if (isRerunRefused) return fail('not allowed');
+
+      rerun.add(id);
+    }
+
+    if (!rerun.has(id)) return ok('1 completed\n');
+
+    return ok(isRerunHung ? '2 in_progress\n' : '2 completed\n');
+  };
+
+  return {
+    context,
+    effects,
+    ghRuns: () =>
+      effects.runs
+        .filter(
+          ({args, command}) =>
+            command === 'gh' &&
+            args[0] === 'run' &&
+            ['cancel', 'rerun'].includes(args[1] ?? '')
+        )
+        .map(({args}) => args.slice(1).join(' ')),
+  };
+};
+
+describe('waitForCi on a check that never finishes', () => {
+  test('cancels and reruns the run behind it once, then goes green', async () => {
+    const {context, ghRuns} = stuckOn(
+      [running('test', '99'), running('docs', '55')],
+      [5, 0]
+    );
+
+    await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
+    expect(ghRuns()).toEqual(['cancel 99', 'rerun 99']);
+  });
+
+  test('parks when the rerun does not finish either, with no second rerun', async () => {
+    const {context, ghRuns} = stuckOn([running('test', '99')], [5, 5, 0]);
+
+    await expect(waitForCi(context)).rejects.toMatchObject({
+      isUnfinishedOnly: true,
+      message: 'CI did not finish',
+      verdict: 'parked',
+    });
+    expect(ghRuns()).toEqual(['cancel 99', 'rerun 99']);
+  });
+
+  test('reruns the runs still going when the check waits on them and has no run of its own', async () => {
+    const {context, ghRuns} = stuckOn([running('shard 1', '77')], [5, 0]);
+
+    await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
+    expect(ghRuns()).toEqual(['cancel 77', 'rerun 77']);
+  });
+
+  test('parks without reading the checks again while the new attempt has not finished', async () => {
+    const {context, ghRuns} = stuckOn([running('test', '99')], [5, 0], {
+      isRerunHung: true,
+    });
+
+    await expect(waitForCi(context)).rejects.toThrow('CI did not finish');
+    expect(ghRuns()).toEqual(['cancel 99', 'rerun 99']);
+  });
+
+  test('parks at once, with nothing rerun, when no check is required', async () => {
+    const {context, ghRuns} = stuckOn([running('test', '99')], [5, 0], {
+      required: [],
+    });
+
+    await expect(waitForCi(context)).rejects.toThrow('CI did not finish');
+    expect(ghRuns()).toEqual([]);
+  });
+
+  test.each<[string, object[], boolean, string[]]>([
+    [
+      'another service posts',
+      [{name: 'test', state: null, status: 'queued', url: 'https://ci.test/1'}],
+      false,
+      [],
+    ],
+    [
+      'GitHub refuses to rerun',
+      [running('test', '99')],
+      true,
+      ['cancel 99', 'rerun 99'],
+    ],
+  ])(
+    'parks at once on a check %s',
+    async (_title, runs, isRerunRefused, ghCalls) => {
+      const {context, ghRuns} = stuckOn(runs, [5, 0], {isRerunRefused});
+
+      await expect(waitForCi(context)).rejects.toThrow('CI did not finish');
+      expect(ghRuns()).toEqual(ghCalls);
+    }
+  );
+});

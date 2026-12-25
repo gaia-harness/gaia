@@ -145,10 +145,11 @@ const renderBrief = (
     : `${listed}\n# Rulings by a person\n\n${rulings.join('\n')}\n`;
 };
 
-type DistillAttempt =
+type DistillAttempt = {isRetried?: boolean} & (
   | {kind: 'invalid'}
   | {kind: 'ok'; requirements: QuotedRequirement[]}
-  | {kind: 'unread'};
+  | {kind: 'unread'}
+);
 
 /** What a reply must echo; an absent part is one the prompt never asks for. */
 type ReadProof = {marker?: string; readChecks?: readonly string[]};
@@ -172,11 +173,17 @@ const distill = async (
   prompt: string,
   proof: ReadProof
 ): Promise<QuotedRequirement[]> => {
-  const attempt = async (
-    step: string,
-    label: string
-  ): Promise<DistillAttempt> => {
+  const attempt = async ({
+    isFinalTry,
+    label,
+    step,
+  }: {
+    isFinalTry: boolean;
+    label: string;
+    step: string;
+  }): Promise<DistillAttempt> => {
     const result = await call({
+      isFinalTry,
       jsonSchema: DISTILLER_OUTPUT_SCHEMA,
       kind: 'distiller',
       label,
@@ -190,17 +197,28 @@ const distill = async (
       throw new AuditStop('interrupted', 'the distiller hit a rate limit');
     }
 
-    const parsed = distilledSchema.safeParse(result.structured);
+    const {isOk, isRetried, structured} = result;
+    const parsed = distilledSchema.safeParse(structured);
 
-    if (!result.isOk || !parsed.success) return {kind: 'invalid'};
+    if (!isOk || !parsed.success) return {isRetried, kind: 'invalid'};
 
     return provesRead(proof, parsed.data) ?
         {kind: 'ok', requirements: parsed.data.requirements}
-      : {kind: 'unread'};
+      : {isRetried, kind: 'unread'};
   };
-  const first = await attempt('distiller-1', 'Brief');
+  const first = await attempt({
+    isFinalTry: false,
+    label: 'Brief',
+    step: 'distiller-1',
+  });
   const final =
-    first.kind === 'ok' ? first : await attempt('distiller-2', 'Brief (retry)');
+    first.kind === 'ok' || first.isRetried === true ?
+      first
+    : await attempt({
+        isFinalTry: true,
+        label: 'Brief (retry)',
+        step: 'distiller-2',
+      });
 
   if (final.kind === 'ok') return final.requirements;
 

@@ -39,7 +39,12 @@ export const runReviewPair = async (
     context.state.reviewedHead = context.preAuditHead;
   }
 
-  throwFailure(context, [review, prReview]);
+  throwFailure(context, [
+    review,
+    prReview.status === 'fulfilled' && prReview.value.stop !== undefined ?
+      {reason: prReview.value.stop, status: 'rejected'}
+    : prReview,
+  ]);
 
   return {prReview: prReviewFindings, review: reviewFindings};
 };

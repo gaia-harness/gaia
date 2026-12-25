@@ -10,14 +10,15 @@ import {
 } from './isolation.js';
 import {acceptableStopping} from './leftover-settle.js';
 import type {ModelContext} from './model.js';
-import {AuditStop, callModel, deadlineSecondsFor} from './model.js';
+import {AuditStop} from './model.js';
 import {reportedLeftovers} from './parked-minors.js';
 import type {AuditOptions, Preflight} from './preflight.js';
 import {priceCalls} from './price-calls.js';
-import {createProgress, stageOf} from './progress.js';
+import {createProgress} from './progress.js';
 import {publishVerdict} from './publish.js';
 import {publicCalls} from './run-security.js';
 import {isRecordedPreexisting} from './security-record.js';
+import {callInSession, driverErrorReason} from './session-call.js';
 import type {AuditFlow, AuditSession} from './session.js';
 import {runUntilSignal, tracked} from './session.js';
 import type {
@@ -85,10 +86,6 @@ type Stop = {
   verdict: RecordVerdict;
 };
 
-// The record, comment and status publish the reason, and a driver error's
-// message carries raw command output.
-const DRIVER_ERROR_REASON = 'driver error: details recorded locally';
-
 const stopFor = (error: unknown): Stop => {
   const message = error instanceof Error ? error.message : String(error);
 
@@ -107,7 +104,7 @@ const stopFor = (error: unknown): Stop => {
     detail: message.slice(0, 1000),
     exitCode: EXIT.driverFailure,
     isUnfinishedOnly: true,
-    reason: DRIVER_ERROR_REASON,
+    reason: driverErrorReason(error),
     stopping: [],
     verdict: 'parked',
   };
@@ -159,16 +156,7 @@ export const auditInRoot = async (
     root: options.root,
   });
   const session: AuditSession = {
-    call: async (spec) => {
-      progress.stage(stageOf(spec.label));
-
-      return tracked(session, async () =>
-        callModel(model, {
-          ...spec,
-          deadlineSeconds: deadlineSecondsFor(spec.kind),
-        })
-      );
-    },
+    call: async (spec) => callInSession(session, spec),
     calls,
     effects: {
       ...effects,

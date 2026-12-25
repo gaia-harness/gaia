@@ -39,6 +39,8 @@ export type Effects = {
   appendFile: (filePath: string, text: string) => void;
   /** Runs `section` while holding `lockFile` against every other process. */
   exclusively: <Result>(lockFile: string, section: () => Result) => Result;
+  /** Whether any process of the group `pid` leads is left. */
+  isGroupAlive: (pid: number) => boolean;
   /** Sends `signal` to the process group `pid` leads, and to nothing else. */
   killGroup: (pid: number, signal: GroupSignal) => void;
   mkdir: (directory: string) => void;
@@ -147,11 +149,11 @@ export const TIMED_OUT_EXIT = 124;
 // short enough that a wedged group stops soon after.
 const GROUP_KILL_GRACE_MILLISECONDS = 5000;
 
-const GROUP_POLL_MILLISECONDS = 100;
+export const GROUP_POLL_MILLISECONDS = 100;
 
 // Past the KILL by a second: a group still answering then is only waiting to
 // be reaped, and the step settles rather than hang on it.
-const MAXIMUM_GROUP_POLLS =
+export const MAXIMUM_GROUP_POLLS =
   (GROUP_KILL_GRACE_MILLISECONDS + 1000) / GROUP_POLL_MILLISECONDS;
 
 const isGroupAlive = (pid: number): boolean => {
@@ -322,6 +324,7 @@ export const realEffects: Effects = {
     appendFileSync(filePath, text);
   },
   exclusively: withExclusiveFileLock,
+  isGroupAlive,
   killGroup: killGroupReal,
   mkdir: (directory) => {
     mkdirSync(directory, {recursive: true});

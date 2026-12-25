@@ -1,4 +1,5 @@
 /** One review call over a range, apart from recording what it found, so two reviews can run at once. */
+import {rerunStep} from './call-retry.js';
 import {unfinishedPark} from './model.js';
 import {isCarried} from './re-report.js';
 import type {ReviewScope} from './review-scope.js';
@@ -23,14 +24,16 @@ export type ReviewCall = {
   step: string;
 };
 
-/** Every call step a review of `step` may run: the first attempt and its retry. */
-export const reviewCallSteps = (step: string): [string, string] => [
+/** Every call step a review of `step` may run: the first try, then one of its two retries. */
+export const reviewCallSteps = (step: string): [string, string, string] => [
   step,
   `${step}-retry`,
+  rerunStep(step),
 ];
 
 /**
- * Reviews `range` once, retrying an unreadable answer once before parking;
+ * Reviews `range` once, retrying an unreadable answer once before parking,
+ * unless the call's own retry is already spent;
  * with a scope, only its hunks and the findings it re-checks. Records nothing.
  */
 export const readReview = async (
@@ -41,14 +44,15 @@ export const readReview = async (
   const prompt = reviewPrompt(context, {range, scope, step});
   const [firstStep, retryStep] = reviewCallSteps(step);
   const attempts = [
-    {label, step: firstStep},
-    {label: `${label} (retry)`, step: retryStep},
+    {isFinalTry: false, label, step: firstStep},
+    {isFinalTry: true, label: `${label} (retry)`, step: retryStep},
   ];
 
   for (const attempt of attempts) {
     // eslint-disable-next-line no-await-in-loop -- the retry runs only after the first answer proves unreadable
     const result = await callStep(context, {
       ...(beside === undefined ? {} : {beside}),
+      isFinalTry: attempt.isFinalTry,
       kind: 'review',
       label: attempt.label,
       model: 'opus',
@@ -62,6 +66,14 @@ export const readReview = async (
     if (raw !== undefined) return {range, raw, step};
 
     logEvent(context, {kind: 'review-unreadable', step: attempt.step});
+
+    if (result.isRetried === true) {
+      throw unfinishedPark(
+        result.isTimedOut === true ?
+          `${step}: the review ran out of time`
+        : `${step}: the review returned no findings list after a retry`
+      );
+    }
   }
 
   throw unfinishedPark(`${step}: the review returned no findings list twice`);

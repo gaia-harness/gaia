@@ -26,6 +26,20 @@ The exception also covers the committed CLI bundles, when the merge base's `.gai
 
 The run uses the merge base's prompts, checklists, scripts, conventions and `.gaia/audit/path-classes.json`. A branch's own edits to them take effect only after it merges.
 
+## A call that fails
+
+A model call that fails in a way a second try can clear is tried once more. No call is tried more than twice. A failed or cut-off step is never read as one that found nothing.
+
+| Failure | What the run does | When it fails again |
+| --- | --- | --- |
+| A call that hangs: past its deadline, or silent for `SILENCE_LIMIT_SECONDS` (`.gaia/cli/src/audit/model.ts`) | Stops it and starts it again. A fixer's or test writer's half-done edits are undone first, and the fix verifier's own retry stays unspent | Abandons the fix, or treats the step as failed: a review parks |
+| Rate limit or overloaded API | Waits until the limit ends, or a minute when none is named, then tries again. A limit ending more than 15 minutes later is not waited for | Stops as interrupted (exit 4); run the audit again. The test value check is skipped with a note instead, and the pre-existing security check parks |
+| A read-only call left new files in the tree | Moves them to `calls/<step>.stray/` in the run's audit folder and tries again | Parks |
+| A PR review cut off before its report is whole | Starts a second review from the first one's report | Parks, and keeps the findings the report holds |
+| Required checks still unfinished at the end of the CI wait | Cancels and reruns the GitHub Actions runs behind them once, then waits again | Parks |
+
+An unexpected error in the driver itself parks with its class in the reason (`driver error: TypeError, ...`).
+
 ## The verdict
 
 A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main checkout, one summary comment on the pull request, and the `GAIA-Audit` status.

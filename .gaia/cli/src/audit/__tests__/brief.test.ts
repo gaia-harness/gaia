@@ -270,6 +270,18 @@ describe('buildBrief', () => {
     );
   });
 
+  test('a distiller call whose own retry failed too parks with no other', async () => {
+    const effects = template(fakeEffects({onRun: githubWith('Body.')}));
+    const {call, specs} = fakeCall([
+      callResult({isOk: false, isRetried: true, isTimedOut: true}),
+    ]);
+
+    await expect(buildBrief(input(effects), call)).rejects.toMatchObject({
+      verdict: 'parked',
+    });
+    expect(specs).toHaveLength(1);
+  });
+
   test('a merge-base prompt that never asks for the end marker is not held to it', async () => {
     const effects = template(fakeEffects({onRun: githubWith('Body.')}));
     const {call, specs} = fakeCall([
