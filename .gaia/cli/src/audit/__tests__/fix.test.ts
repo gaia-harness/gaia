@@ -1,4 +1,5 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest';
+import {readFileSync} from 'node:fs';
 import {settleDispute} from '../challenge.js';
 import {FINDINGS_END, FINDINGS_START, renderComment} from '../comment.js';
 import {excludeUntracked, releaseExcluded} from '../fix-exclude.js';
@@ -125,9 +126,9 @@ describe('runFix', () => {
       'HEAD',
     ]);
     expect(ranGateSteps(world)).toEqual([
+      'lint',
       'value-sets',
       'typecheck',
-      'lint',
       'unit',
     ]);
     expect(
@@ -1512,7 +1513,7 @@ describe('the fix-tier gate', () => {
     const context = flowContext(effects, call, {isMaintainerRepo: true});
     const outcome = await runFix(context, 'round-1', [finding()]);
 
-    expect(specs[1]?.prompt).toContain('failed at its release-manifest step');
+    expect(specs[2]?.prompt).toContain('failed at its release-manifest step');
     expect(specs).toHaveLength(4);
     expect(outcome.isCommitted).toBe(true);
   });
@@ -1636,6 +1637,35 @@ describe('repairFinalGate', () => {
       outcome: 'fixed',
       source: 'final-gate',
     });
+  });
+
+  test('a refused step parks with no repair', async () => {
+    // Read from the wrapper, so its refusal code and the gate's cannot drift.
+    const wrapper = readFileSync(
+      new URL(
+        '../../../../../apps/web/.playwright/storybook-run.ts',
+        import.meta.url
+      ),
+      'utf8'
+    );
+    const refusedExitCode = Number(
+      /const REFUSED_EXIT_CODE = (\d+);/.exec(wrapper)?.[1]
+    );
+    const world = newWorld({gate: {e2e: [refusedExitCode]}});
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([]);
+
+    await expect(
+      repairFinalGate(flowContext(effects, call))
+    ).rejects.toMatchObject({
+      isUnfinishedOnly: true,
+      message: expect.stringContaining('final gate: e2e was refused'),
+      verdict: 'parked',
+    });
+    expect(specs).toHaveLength(0);
+    expect(effects.files.get(`${AUDIT}/events.jsonl`)).toMatch(
+      /"failed":"e2e".*"kind":"gate"|"kind":"gate".*"failed":"e2e"/
+    );
   });
 
   test('a step still failing after its repair parks', async () => {

@@ -69,16 +69,16 @@ Two or more line items print as a box, in a bare fenced block when a skill relay
 <n> Cost
 
 +---------------------------------------------------------+
-|    Execute: 3.0M tokens, $3.00, 58m0s (20m0s active)    |
+|    Execute: 3.0M tokens, $3.00,   58m0s  (20m0s active) |
 | Other work: 3.0M tokens, $3.00, 1h45m0s (10m0s+ active) |
 +---------------------------------------------------------+
-|      Total: 6.0M tokens, $6.00, 2h0m0s (25m0s+ active)  |
+|      Total: 6.0M tokens, $6.00,  2h0m0s (25m0s+ active) |
 +---------------------------------------------------------+
 
 Note: Some of this spend predates active-time tracking, so the active time is a minimum.
 ```
 
-The renderer, never the model, pads the box: one space between each border and its content, labels right-aligned to the colon at the width of the longest label present (`Execute` widens it, `Total` sets it otherwise), and every row ending in one column. The box is plain ASCII, so a byte count is its width on screen. Each row is rounded once to the 0.1M tokens and the cent it shows and the Total row adds those rounded rows, so the column always sums; the elapsed time of each row is its own interval and the Total spans the first to the last spend. The Total's active figure is the union of the root's active windows clipped to the Total's span, never the sum of the row figures, so work two rows share counts once (the two rows above add to more than 25m0s).
+The renderer, never the model, pads the box: one space between each border and its content, labels right-aligned to the colon at the width of the longest label present (`Execute` widens it, `Total` sets it otherwise), the tokens, price, elapsed time and active figure each right-aligned to the widest value in its column (`Total` included), and every row ending in one column. The box is plain ASCII, so a byte count is its width on screen. Each row is rounded once to the 0.1M tokens and the cent it shows and the Total row adds those rounded rows, so the column always sums; the elapsed time of each row is its own interval and the Total spans the first to the last spend. The Total's active figure is the union of the root's active windows clipped to the Total's span, never the sum of the row figures, so work two rows share counts once (the two rows above add to more than 25m0s).
 
 `<tokens>` abbreviates the distinct-segment token count to millions with one decimal. `<price>` renders `$X.XX`, or the literal `cost unavailable` when nothing could be priced. `<time>` renders `<N>h<M>m<S>s` with leading zero units dropped, and is followed by the active figure `(<dur> active)` in the same format when active time is known, or `(<dur>+ active)` when some of the spend predates active-time tracking and the figure is a minimum. When no spend carries activity facts the figure is omitted and the line reads as a wall-clock-only line. A figure is never fabricated: an unpriceable dollar amount always says so.
 

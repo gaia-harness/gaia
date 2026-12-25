@@ -56,15 +56,17 @@ usage: bash .gaia/scripts/usage.sh <subcommand> [args]
   declare <research:slug|init:slug> [--session <sid>] [--at <iso>]
   pr [<pr>] [--branch <raw> | --key <branch-ref>] [--merged-at <iso>] [--partial] [--unconfirmed]
      [--exclude-sessions <file>] [--json | --line]
-                                                    the PR's cost box; --exclude-sessions drops
+                                                    the PR's Cost line; --exclude-sessions drops
                                                     the sessions the file lists, --json prints the view,
                                                     --line prints the figure as one sentence ("At
                                                     least" when transcripts are still unflushed; it
-                                                    flushes nothing), its markers on stderr
+                                                    flushes nothing), its markers on stderr;
+                                                    a zero total prints nothing, or a "Not yet
+                                                    recorded" sentence when it may be low
   pr-branch <pr>                                    the branch key a PR is linked to
   initiative <ref>                                  spend under each root of <ref>
   initiative <ref> --line [--json]                  one Cost line for <ref> as the root
-  initiative <ref> --box [--json]                   the labelled cost box for <ref>
+  initiative <ref> --box [--json]                   the labelled cost box for <ref>; a single row prints as one Cost line
   reconcile                                         attributed vs unattributed spend
   record <ref> --workflow <w> [--pr <N>] [--issue <N>] [--start <iso>] [--json] [--quiet]
                                                     close a run, print its Cost line (--quiet prints none)

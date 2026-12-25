@@ -476,12 +476,14 @@ PATHS
   [ "$(grep -c '^grep$' "$BATS_TEST_TMPDIR/calls")" -eq 1 ]
 }
 
-@test "derived wiki scope: an instruction class that is not an array of non-empty strings fails the init" {
-  local fixture="$BATS_TEST_TMPDIR/derived-bad"
-  write_fixture_classes "$fixture" '{"schema": 1, "instruction": ".claude/**"}'
-  run bash -c '. "$1"; audit_scope_init "$2"' _ "$SCOPE_LIBRARY" "$fixture"
-  [ "$status" -eq 1 ]
-  grep -qF 'cannot read the path classes' <<<"$output"
+@test "a class that is not an array of non-empty strings, or holds a wildcard glob, fails the init" {
+  local fixture="$BATS_TEST_TMPDIR/derived-bad" classes
+  for classes in '"instruction": ".claude/**"' '"specialist": "x"' '"specialist": ["a?"]' '"maintainerSpecialist": [""]'; do
+    write_fixture_classes "$fixture" "{\"schema\": 1, $classes}"
+    run bash -c '. "$1"; audit_scope_init "$2"' _ "$SCOPE_LIBRARY" "$fixture"
+    [ "$status" -eq 1 ] || { echo "$classes: status $status"; return 1; }
+    grep -qF 'the path classes in' <<<"$output" || { echo "$classes: $output"; return 1; }
+  done
 }
 
 # ---------------------------------------------------------------------------
@@ -720,7 +722,7 @@ golden_run_hook() {
   cp "$REPO_ROOT/.claude/hooks/lib/verb-arming-view.sh" "$SANDBOX/.claude/hooks/lib/verb-arming-view.sh"
   cp "$REPO_ROOT/.claude/hooks/lib/verb-arming-live-helpers.sh" "$SANDBOX/.claude/hooks/lib/verb-arming-live-helpers.sh"
   cp "$REPO_ROOT/.claude/hooks/lib/verb-arming-live-view.sh" "$SANDBOX/.claude/hooks/lib/verb-arming-live-view.sh"
-  cp "$REPO_ROOT"/.claude/hooks/lib/repo-scope*.sh "$SANDBOX/.claude/hooks/lib/"
+  cp "$REPO_ROOT"/.claude/hooks/lib/repo-scope*.sh "$REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$SANDBOX/.claude/hooks/lib/"
   # The unattended-merge sibling denies without the autonomy library, ahead of
   # the classifier, so the sandbox carries it.
   mkdir -p "$SANDBOX/.gaia/scripts"
@@ -801,7 +803,8 @@ EOF
 }
 
 @test "audit_scope_init fails closed with a named reason on unreadable classes" {
-  # There is no fallback definition: absent, unparseable, another schema, a
+  # There is no fallback definition: absent, empty, several documents,
+  # unparseable, another schema, a
   # class of the wrong shape, an empty glob (which would match every path) or
   # a misspelled or empty class key (whose globs would silently drop) returns non-zero
   # and names the file, and never
@@ -809,10 +812,12 @@ EOF
   # committed classes read first, is audited afterwards, the over-review
   # direction.
   local fixture="$BATS_TEST_TMPDIR/unreadable" case_label
-  for case_label in absent unparseable schema-2 class-not-array empty-glob misspelled-case misspelled-letters empty-key; do
+  for case_label in absent empty-file two-documents unparseable schema-2 class-not-array empty-glob misspelled-case misspelled-letters empty-key; do
     rm -rf "$fixture"
     mkdir -p "$fixture/.gaia/audit"
     case "$case_label" in
+      empty-file) write_fixture_classes "$fixture" '' ;;
+      two-documents) write_fixture_classes "$fixture" '{"schema": 1} {"schema": 1}' ;;
       unparseable) write_fixture_classes "$fixture" '{"schema": 1,' ;;
       schema-2) write_fixture_classes "$fixture" '{"schema": 2}' ;;
       class-not-array) write_fixture_classes "$fixture" '{"schema": 1, "app": "src/**"}' ;;

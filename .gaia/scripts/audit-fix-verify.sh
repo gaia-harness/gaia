@@ -55,10 +55,12 @@
 #      "enforcement_paths_allowed":["<path>"],
 #      "entries":[{"member","finding_class","path","line","severity","title",
 #        "failure_mode","suggested_fix","direction","disposition","reason",
-#        "earlier_notes"}]}
+#        "earlier_notes","earlier_fix_paths"}]}
 #     earlier_notes (optional, a string array) holds an earlier fixer's
 #     reasons on a retried finding. It is the fixer's own text, so it never
 #     licenses removing or disabling a test.
+#     earlier_fix_paths (optional, a string array) names files the same round's
+#     earlier fixes changed, for the fixer alone; this script does not read it.
 #     enforcement_paths_allowed may name a path only when an entry whose
 #     disposition is fix names it.
 #
@@ -121,7 +123,9 @@
 # tag, an early return), as does a marker in a new file or one that only moved
 # within its file; and a path in an --extra-declared file is not judged, so a
 # fixer repair edit to a test the security writer or the gate's autofix also
-# changed goes unchecked. An assertion wrapped over several lines is compared
+# changed goes unchecked, except a line-limit split, which the driver checks
+# with --writer-snapshot. An assertion wrapped over
+# several lines is compared
 # line by line, so a wrapped one added to a file can hide a wrapped one deleted
 # from it. Under --writer-sibling-snapshot a story's wrapped assertion is compared
 # whole, up to its first line ending in a semicolon, so a valid replacement

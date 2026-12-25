@@ -671,10 +671,11 @@ WITH_AUDIT_DECLARED='"GAIA-Audit"
   grep -qF -- 'could not be read' <<<"$output"
 }
 
-@test "--until-green times out naming why when no required check is declared" {
+@test "--until-green ends at the first read, naming why, when no required check is declared" {
   stub_required "$(open_on_main)" '' '' "$BOTH_PASSED"
-  run bash "$WAIT" --pr 7 --until-green --attempts 1 --interval 0
+  run bash "$WAIT" --pr 7 --until-green --attempts 3 --interval 0
   [ "$status" -eq 5 ]
+  [ "$(grep -c 'pr view' "$TEMPORARY_DIRECTORY/argv.log")" -eq 1 ]
   grep -qF -- 'no required check is declared' <<<"$output"
 }
 

@@ -68,6 +68,64 @@ DRIFT_FIXTURE='{"features":"x","recorded":{"project":1,"machine":1},"decided":{}
   true
 }
 
+# A stub comparison script: prints $MISSING_CHECKS, or fails when $CHECKS_FAIL is set.
+write_checks_stub() {
+  mkdir -p "$PROJECT/.gaia/scripts" "$PROJECT/bundle/.gaia"
+  cp "$REPO_ROOT/.gaia/setup-features.json" "$PROJECT/bundle/.gaia/"
+  cat > "$PROJECT/.gaia/scripts/required-ci-checks.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "$*" = 'missing --owner acme --repo app --local-jobs' ] || { echo "unexpected call: $*" >&2; exit 2; }
+echo called >> "$CHECKS_LOG"
+[ -z "${CHECKS_FAIL:-}" ] || { echo 'GitHub unreadable' >&2; exit 1; }
+[ -z "${MISSING_CHECKS:-}" ] || printf '%s\n' "$MISSING_CHECKS"
+STUB
+}
+
+@test "required-ci-checks is only ever sent to setup: undecided, or applied with a listed check missing" {
+  make_drift_fixture
+  write_checks_stub
+  local checks_log="$BATS_TEST_TMPDIR/checks.log" applied value
+  applied='{"decided":{"required-ci-checks":"applied"},"undecided":[]}'
+  local probe_log="$BATS_TEST_TMPDIR/probe.log" undecided admin
+  undecided="$(jq -c '{decided: {}, undecided: [.features[] | select(.id == "required-ci-checks") | . + {action: "apply"}]}' "$REPO_ROOT/.gaia/setup-features.json")"
+  [ "$(jq '.undecided | length' <<<"$undecided")" -eq 1 ]
+  : >"$checks_log"
+  : >"$probe_log"
+  for admin in true false; do
+    echo "case: undecided, admin $admin, is never applied, asked or probed"
+    run_drift DRIFT_JSON="$undecided" ADMIN_ANSWER="$admin" PROBE_LOG="$probe_log" CHECKS_LOG="$checks_log"
+    [ "$status" -eq 0 ]
+    [ "$output" = 'SETUP required-ci-checks' ]
+  done
+  [ ! -s "$probe_log" ]
+  [ ! -s "$checks_log" ]
+  echo "case: a missing check, even for an admin, is never asked or applied here"
+  run_drift DRIFT_JSON="$applied" ADMIN_ANSWER=true PROBE_LOG="$probe_log" CHECKS_LOG="$checks_log" MISSING_CHECKS='Value sets'
+  [ "$status" -eq 0 ]
+  [ "$output" = 'SETUP required-ci-checks' ]
+  grep -qxF check-admin "$probe_log" && return 1
+  echo "case: nothing missing"
+  run_drift DRIFT_JSON="$applied" ADMIN_ANSWER=true CHECKS_LOG="$checks_log"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  echo "case: a failed comparison keeps the other tokens"
+  run_drift DRIFT_JSON="$(jq -c '.decided = {"required-ci-checks":"applied"}' <<<"$DRIFT_FIXTURE")" ADMIN_ANSWER=false CHECKS_LOG="$checks_log" CHECKS_FAIL=1
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -qxF 'APPLY A ref/a.md'
+  [ "$(tail -n 1 <<<"$output")" = 'DRIFT_FAILED GitHub unreadable' ]
+  : >"$checks_log"
+  echo "case: --scope machine never compares"
+  run_drift_with_args DRIFT_JSON="$applied" ADMIN_ANSWER=true CHECKS_LOG="$checks_log" MISSING_CHECKS='Value sets' -- --scope machine
+  [ -z "$output" ]
+  for value in declined not-applicable; do
+    echo "case: a $value record is never compared"
+    run_drift DRIFT_JSON="{\"decided\":{\"required-ci-checks\":\"$value\"},\"undecided\":[]}" ADMIN_ANSWER=true CHECKS_LOG="$checks_log" MISSING_CHECKS='Value sets'
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+  done
+  [ ! -s "$checks_log" ]
+}
+
 @test "a failing or unreadable drift prints DRIFT_FAILED and exits 0" {
   make_drift_fixture
   echo "case: drift fails"

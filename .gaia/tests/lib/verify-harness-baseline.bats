@@ -27,16 +27,6 @@ no_fail_line() {
   return 1
 }
 
-# block_after <line prefix>: the indented lines following the first output
-# line that starts with the prefix.
-block_after() {
-  awk -v prefix="$1" '
-    found && /^  / { print; next }
-    found { exit }
-    index($0, prefix) == 1 { found = 1 }
-  ' <<<"$output"
-}
-
 worktree_count() {
   vhf_git worktree list --porcelain | grep -c '^worktree '
 }

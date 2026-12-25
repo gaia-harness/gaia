@@ -134,6 +134,23 @@ describe('runWorthiness', () => {
     expect(context.state.leftovers).toEqual([]);
   });
 
+  test("a second try starts without the first one's verdict file", async () => {
+    const {calls, context, effects} = setup({
+      routes: [[element('evaluate')], [element('keep')]],
+    });
+
+    await runWorthiness(context);
+
+    const [call] = calls;
+    const verdictFile = /Verdict file: (\S+)/.exec(call?.prompt ?? '')?.[1];
+
+    expect(call?.prepareRetry?.()).toBe(call?.prompt);
+    expect(effects.runs.at(-1)).toMatchObject({
+      args: ['-f', '--', verdictFile],
+      command: 'rm',
+    });
+  });
+
   test('parks when the evaluator changes the tree', async () => {
     const {context, verbs} = setup({
       isCommitting: true,
