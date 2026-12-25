@@ -104,6 +104,42 @@ release_hold() {
   return 0
 }
 
+# The characters that open or close a path in --detail text. The `]` comes first
+# so it stays literal inside a bracket expression.
+PARK_PATH_DELIMITERS='][[:space:]`"'\''=,:;()<>{}|'
+# What may stand right before a path: a delimiter, a one-letter compiler style
+# flag (-I/path) or a file URL's scheme.
+PARK_PATH_START="([$PARK_PATH_DELIMITERS]|(^|[$PARK_PATH_DELIMITERS])-[A-Za-z]|file://)\$"
+# What may stand right after a folder named with nothing under it.
+PARK_PATH_END="^([$PARK_PATH_DELIMITERS!?]|\\.(\$|[$PARK_PATH_DELIMITERS]))"
+
+# cut_folder <folder> <under> <alone>: in posted_detail, write <under> for
+# "<folder>/" and <alone> for a <folder> that ends a path. An occurrence inside a
+# longer path or name, a relative path or a URL's path, is left as it is.
+cut_folder() {
+  local folder="$1" under="$2" alone="$3" kept="" rest="$posted_detail" before
+  while [[ "$rest" == *"$folder"* ]]; do
+    before=${rest%%"$folder"*}
+    kept=$kept$before
+    rest=${rest:$((${#before} + ${#folder}))}
+    if [ -n "$kept" ] && ! [[ "$kept" =~ $PARK_PATH_START ]]; then
+      kept=$kept$folder
+    elif [[ "$rest" == /* ]]; then
+      rest=${rest#/}
+      kept=$kept$under
+      # A removed prefix with nothing after it would leave no path at all.
+      if [ -z "$under" ] && { [ -z "$rest" ] || [[ "$rest" =~ $PARK_PATH_END ]]; }; then
+        kept=$kept./
+      fi
+    elif [ -z "$rest" ] || [[ "$rest" =~ $PARK_PATH_END ]]; then
+      kept=$kept$alone
+    else
+      kept=$kept$folder
+    fi
+  done
+  posted_detail=$kept$rest
+}
+
 reason="" pr="" detail="" detail_given=0 root_argument="" comment=1 body_file=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -219,38 +255,37 @@ if [ -n "$pr" ] && [ "$comment" = 1 ]; then
     # the main checkout becomes relative to it, any other under home starts ~.
     posted_detail=$detail
     main_physical="$(cd -P -- "$main_root" 2>/dev/null && pwd -P)" || main_physical=$main_root
-    # Each prefix is held in a variable: bash 3.2 reads a slash written inside
-    # the expansion as the end of the pattern.
-    for prefix in "$main_physical/" "$main_root/"; do
-      posted_detail=${posted_detail//"$prefix"/}
+    for folder in "$main_physical" "$main_root"; do
+      cut_folder "$folder" '' .
     done
-    # Held in a variable: bash 5 would expand a literal ~ back to the home path.
-    home_mark=\~/
     home_folder=${HOME:-}
     home_folder=${home_folder%/}
     case "$home_folder" in /?*) ;; *) home_folder='' ;; esac
     if [ -n "$home_folder" ]; then
       home_physical="$(cd -P -- "$home_folder" 2>/dev/null && pwd -P)" || home_physical=$home_folder
-      for prefix in "$home_physical/" "$home_folder/"; do
-        posted_detail=${posted_detail//"$prefix"/$home_mark}
+      for folder in "$home_physical" "$home_folder"; do
+        cut_folder "$folder" \~/ \~
       done
     fi
     # A symlink gives either folder spellings the text cuts above cannot list,
     # so each folder a remaining path passes through is compared by identity.
     while IFS= read -r local_path; do
-      folder=${local_path%/*}
+      local_path=${local_path#file://}
+      case "$local_path" in -[A-Za-z]/*) local_path=${local_path#-?} ;; esac
+      case "$local_path" in /*) ;; *) continue ;; esac
+      folder=${local_path%[.!?]}
+      folder=${folder%/}
       while [ -n "$folder" ]; do
-        prefix="$folder/"
         if [ "$folder" -ef "$main_physical" ]; then
-          posted_detail=${posted_detail//"$prefix"/}
+          cut_folder "$folder" '' .
           break
         elif [ -n "$home_folder" ] && [ "$folder" -ef "$home_folder" ]; then
-          posted_detail=${posted_detail//"$prefix"/$home_mark}
+          cut_folder "$folder" \~/ \~
           break
         fi
         folder=${folder%/*}
       done
-    done < <(printf '%s\n' "$posted_detail" | grep -oE "/[^][[:space:]\`\"'=,:;()<>{}|]+")
+    done < <(printf '%s\n' "$posted_detail" | grep -oE "(file://)?[^$PARK_PATH_DELIMITERS]+")
     printf '%s\n' "$posted_detail" > "$scratch/caller.txt"
     caller_option=--detail
   fi

@@ -348,6 +348,49 @@ no_side_effects() {
   true
 }
 
+@test "the park comment leaves a relative path or URL that only contains the home folder or main checkout as it is" {
+  local detail
+  detail="typecheck fails in src/usr/x.ts, https://example.test/usr/y and vendor$WORK/z.ts"
+  HOME=/usr park --reason audit --pr 34 --detail "$detail"
+  [ "$status" -eq 0 ] || return 1
+  grep -qxF -- "$detail" "$GH_BODY"
+}
+
+@test "the park comment cuts the home folder and main checkout when the detail names them bare" {
+  mkdir -p "$BATS_TEST_TMPDIR/real-home"
+  ln -s "$BATS_TEST_TMPDIR/real-home" "$BATS_TEST_TMPDIR/home-link"
+  ln -s "$BATS_TEST_TMPDIR/real-home" "$BATS_TEST_TMPDIR/other-link"
+  local detail
+  detail="git config is missing in $BATS_TEST_TMPDIR/home-link, or $BATS_TEST_TMPDIR/other-link. Root ($WORK) with -I$BATS_TEST_TMPDIR/home-link/include and file://$BATS_TEST_TMPDIR/home-link/a"
+  HOME="$BATS_TEST_TMPDIR/home-link" park --reason audit --pr 34 --detail "$detail"
+  [ "$status" -eq 0 ] || return 1
+  grep -qxF -- 'git config is missing in ~, or ~. Root (.) with -I~/include and file://~/a' "$GH_BODY" || return 1
+
+  # Each spelling of either folder, named with nothing under it: opening the
+  # detail, before a slash, before a period and closing the detail.
+  ln -s "$WORK" "$BATS_TEST_TMPDIR/checkout-link"
+  local folder spelling work_physical home_physical
+  work_physical=$(cd -P "$WORK" && pwd -P)
+  home_physical=$(cd -P "$BATS_TEST_TMPDIR/home-link" && pwd -P)
+  local folders=(
+    "$WORK" "$work_physical" "$BATS_TEST_TMPDIR/checkout-link"
+    "$BATS_TEST_TMPDIR/home-link" "$home_physical" "$BATS_TEST_TMPDIR/other-link"
+  )
+  for folder in "${folders[@]}"; do
+    rm -f "$GH_BODY"
+    detail="$(printf '%s\nbroke in %s/ and %s.\nlast seen in %s' "$folder" "$folder" "$folder" "$folder")"
+    HOME="$BATS_TEST_TMPDIR/home-link" park --reason audit --pr 34 --detail "$detail"
+    [ "$status" -eq 0 ] || return 1
+    grep -qF -- "$folder" "$RUN_DIRECTORY/STATE.md" || return 1
+    grep -qF -- 'broke in ' "$GH_BODY" || return 1
+    grep -qF -- 'last seen in ' "$GH_BODY" || return 1
+    for spelling in "${folders[@]}"; do
+      grep -qF -- "$spelling" "$GH_BODY" && return 1
+    done
+  done
+  true
+}
+
 # bats test_tags=protected
 @test "a refused push exits 1, names the push, and writes no marker or comment" {
   printf '#!/bin/sh\necho "rejected by policy" >&2\nexit 1\n' > "$REMOTE/hooks/pre-receive"
