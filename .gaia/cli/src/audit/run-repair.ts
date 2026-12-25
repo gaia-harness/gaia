@@ -10,6 +10,7 @@ import {
 } from './fix-siblings.js';
 import type {FixOutcome} from './fix.js';
 import type {FlowSteps} from './flow-steps.js';
+import {joinSameLine} from './join-findings.js';
 import {settleConflicts} from './judge.js';
 import {
   authoredOpenMinors,
@@ -17,6 +18,7 @@ import {
   PAST_REACH_NOTE,
 } from './minor-rubric.js';
 import {AuditStop} from './model.js';
+import {recordLeft} from './prose-check.js';
 import {foldTriedMinors} from './re-raised-minors.js';
 import {isCarriedJudged} from './re-report.js';
 import {fixReviewRange} from './scoped-review.js';
@@ -24,6 +26,7 @@ import {throwFailure} from './side-by-side.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PROSE_SOURCE} from './state.js';
 import {isSuiteDue, recordSuite} from './suite.js';
+import {recordWordingCheck, startWordingCheck} from './wording-beside.js';
 
 export const park = (
   reason: string,
@@ -118,6 +121,16 @@ export const fixAndHold = async (
 
   notePastReach(flow.context, noteCounts, fix);
   flow.heldOut.push(...fix.heldOut);
+
+  // As in the prose loop: a prose finding gets one fix. An abandoned round
+  // tried none, so there it stays open.
+  if (fix.isCommitted) {
+    recordLeft(
+      flow.context,
+      findings.filter(({source}) => source === PROSE_SOURCE),
+      'its fix left it'
+    );
+  }
 
   return fix;
 };
@@ -227,8 +240,9 @@ export const withReopened = async (
 
 /**
  * Reviews what `fix` committed and challenges what the review raised. A full
- * test suite the fix owes runs beside the review; its failure is an open
- * finding of the run, never among the ones returned.
+ * test suite the fix owes runs beside the review, as does a check of the
+ * audit's new wording where the flow has one. What those two find is open in
+ * the run, never among the findings returned.
  */
 export const reviewFix = async (
   flow: Flow,
@@ -239,7 +253,12 @@ export const reviewFix = async (
   const {range, scope} = fixReviewRange(context, step, fix);
   const testing =
     isSuiteDue(context) ? steps.runSuite(context, step) : undefined;
-  const [suite, reviewed] = await Promise.allSettled([
+  const checking = startWordingCheck(context, steps.readProse, {
+    beside: testing,
+    fix,
+    step,
+  });
+  const [suite, reviewed, checked] = await Promise.allSettled([
     testing,
     withReopened(context, async () =>
       steps.runReview(
@@ -253,14 +272,21 @@ export const reviewFix = async (
         range
       )
     ),
+    checking,
   ]);
   const suiteRun = suite.status === 'fulfilled' ? suite.value : undefined;
 
   if (suiteRun?.isTimedOut === false) recordSuite(context, suiteRun);
 
+  // After the review's own, so a joined entry keeps the review's id and source.
+  const wording =
+    checked.status === 'fulfilled' && checked.value !== undefined ?
+      recordWordingCheck(context, checked.value, fix)
+    : [];
+
   // The suite's first: when it changed the tree, the review's own complaint
   // about that is only the consequence.
-  throwFailure(context, [suite, reviewed]);
+  throwFailure(context, [suite, reviewed, checked]);
 
   if (suiteRun?.isTimedOut === true) {
     recordSuite(context, await steps.runSuite(context, `${step}-again`));
@@ -273,5 +299,7 @@ export const reviewFix = async (
 
   await challenge(flow, unchallenged);
 
-  return found;
+  return wording.length === 0 ?
+      found
+    : found.filter(joinSameLine(context, [...found, ...wording]));
 };

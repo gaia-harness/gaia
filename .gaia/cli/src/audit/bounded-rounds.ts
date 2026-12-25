@@ -10,6 +10,7 @@ import type {FixOutcome} from './fix.js';
 import {joinSameLine} from './join-findings.js';
 import {judgeStanding} from './judge-standing.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
+import {recordLeft} from './prose-check.js';
 import {dropReRaised} from './re-raised-minors.js';
 import {
   challenge,
@@ -24,6 +25,8 @@ import {firstReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 import {failingSuite, parkOnFailingSuite, runDueSuite} from './suite.js';
+import {newWordingState, openWording} from './wording-beside.js';
+import type {WordingState} from './wording-beside.js';
 
 /** Fix reviews after the round-1 review's fix. */
 const MAXIMUM_FIX_REVIEWS = 2;
@@ -59,19 +62,11 @@ const fixReview = async (
     return undefined;
   }
 
-  // An authored Minor an earlier fix left open (no fixer entry, dropped as
-  // chained, or a claimed fix the tree does not show) is retried with the new
-  // ones, even when this review raised nothing.
-  const leftOpen = authoredOpenMinors(context, context.state.findings);
-
   const suite = failingSuite(context);
 
-  if (
-    major.length === 0 &&
-    minors.length === 0 &&
-    leftOpen.length === 0 &&
-    suite.length === 0
-  ) {
+  // Wording findings and Minors an earlier fix left open wait for the last
+  // round, unless this review gives the run a round of its own.
+  if (major.length === 0 && minors.length === 0 && suite.length === 0) {
     return undefined;
   }
 
@@ -79,8 +74,9 @@ const fixReview = async (
     ...new Set([
       ...suite,
       ...confirmedForRepair(context, context.state.findings),
-      ...leftOpen,
+      ...authoredOpenMinors(context, context.state.findings),
       ...minors,
+      ...openWording(context, context.wording),
     ]),
   ]);
 };
@@ -166,19 +162,22 @@ export const reviewOnce = async (
 };
 
 /**
- * One fix and one fix review of every authored Minor no fix has settled, and of
- * a failing test suite. With none left it does not run.
+ * One fix and one fix review of every authored Minor no fix has settled, of the
+ * open wording findings, and of a failing test suite. With none left it does
+ * not run. The final wording check reads what it writes.
  */
-const lastRound = async (flow: Flow): Promise<void> => {
+const lastRound = async (flow: Flow, wording: WordingState): Promise<void> => {
   const {context} = flow;
   const left = [
     ...failingSuite(context),
     ...authoredOpenMinors(context, context.state.findings),
+    ...openWording(context, wording),
   ];
 
   if (left.length === 0) return;
 
   await boundedFix(flow, left, {label: 'last-round', maximumFixReviews: 1});
+  recordLeft(context, openWording(context, wording), 'no fix of it landed');
 };
 
 // What a fix never takes from the PR review: its findings about the PR body,
@@ -302,11 +301,18 @@ export const specialistRounds = async (
   const isKept = joinSameLine(context, found);
 
   recordUnfixedPrReview(context, prReview.filter(isKept));
-  await boundedFix(flow, found.filter(isKept), {
-    isFollowedByLastRound: true,
-    label: 'review',
-    maximumFixReviews: MAXIMUM_FIX_REVIEWS,
-  });
-  await lastRound(flow);
+
+  const wording = newWordingState(context.preAuditHead);
+
+  await boundedFix(
+    {...flow, context: {...context, wording}},
+    found.filter(isKept),
+    {
+      isFollowedByLastRound: true,
+      label: 'review',
+      maximumFixReviews: MAXIMUM_FIX_REVIEWS,
+    }
+  );
+  await lastRound(flow, wording);
   await settleSuite(flow);
 };

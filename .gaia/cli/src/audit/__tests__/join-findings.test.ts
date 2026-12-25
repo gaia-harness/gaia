@@ -1,7 +1,9 @@
 import {describe, expect, test} from 'vitest';
+import {renderComment} from '../comment.js';
 import {JOINED_NOTICE, joinSameLine} from '../join-findings.js';
 import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
+import {summary as commentSummary} from './comment-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
 import {harness, MAJOR, MINOR} from './run-harness.js';
@@ -52,7 +54,7 @@ describe('joinSameLine', () => {
       id: 'review#1',
       severity: 'Major',
     });
-    const {failureScenario, summary} = state.findings[0]!;
+    const {failureScenario, summary: title} = state.findings[0]!;
 
     expect(failureScenario.startsWith(JOINED_NOTICE)).toBe(true);
 
@@ -61,7 +63,7 @@ describe('joinSameLine', () => {
     }
 
     for (const text of ['reads a null id', 'counts one too many']) {
-      expect(summary).toContain(text);
+      expect(title).toContain(text);
       expect(failureScenario).toContain(text);
     }
   });
@@ -97,6 +99,32 @@ describe('joinSameLine', () => {
     ]);
     expect(state.findings[0]?.isSecurityByWords).not.toBe(true);
   });
+});
+
+test('the public comment only counts an entry one of whose two texts is a security finding', () => {
+  const {state} = join([
+    first(),
+    second({
+      failureScenario: 'any visitor reads the token',
+      isFlaggedSecurity: true,
+      isSecurity: true,
+      summary: 'the token is public',
+    }),
+  ]);
+  const comment = renderComment(
+    commentSummary({findings: state.findings, verdict: 'parked'})
+  );
+
+  expect(comment).toContain('Diverted security findings: 1');
+
+  for (const text of [
+    'any visitor reads the token',
+    'the token is public',
+    'reads a null id',
+    'a null id crashes',
+  ]) {
+    expect(comment).not.toContain(text);
+  }
 });
 
 test('of two defects on one line, the one left standing is still fixed when the other is refuted', async () => {

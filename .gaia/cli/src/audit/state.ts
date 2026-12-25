@@ -15,6 +15,7 @@ import type {ProseBudget} from './prose-check.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {SuiteState} from './suite.js';
 import type {TierPlan} from './tier.js';
+import type {WordingState} from './wording-beside.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
 export const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
@@ -421,6 +422,8 @@ export type FlowContext = {
   suite?: SuiteState;
   /** The run's own temp root, removed when the run ends unless `--keep-temp` or a hook script still runs in it; every temp directory it makes lives inside. */
   temporaryRoot: string;
+  /** Set for the fix rounds whose fix reviews have a wording check beside them. */
+  wording?: WordingState;
 };
 
 /**

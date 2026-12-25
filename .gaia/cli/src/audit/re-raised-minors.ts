@@ -12,10 +12,12 @@ import type {Finding, FlowContext} from './state.js';
 import {isAbandonedFixNote, isCriticalOrMajor, isFixerNote} from './state.js';
 import {git} from './step-helpers.js';
 
-// Whether `raised` cites the line `entry` does, each counted in the commit that
-// raised it. In the full loop, only while the file is unchanged between them;
-// outside it, two that cite no line cite the same one.
-const isSameLine = (
+/**
+ * Whether `raised` cites the line `entry` does, each counted in the commit that
+ * raised it. In the full loop, only while the file is unchanged between them;
+ * outside it, two that cite no line cite the same one.
+ */
+export const isSameLine = (
   context: FlowContext,
   entry: Finding,
   raised: Finding

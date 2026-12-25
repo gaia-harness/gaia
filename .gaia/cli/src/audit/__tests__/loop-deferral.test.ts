@@ -15,6 +15,7 @@ import type {Finding, FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext, proveNothing} from './fix-world.js';
 import {pairOf} from './pair-steps.js';
+import {cleanWording} from './prose-steps.js';
 import {passingSuite} from './suite-steps.js';
 
 type Harness = {context: FlowContext; log: string[]; steps: LoopSteps};
@@ -82,6 +83,7 @@ const harness = (script: Script): Harness => {
             ];
       });
     },
+    readProse: cleanWording,
     recordPreexisting: proveNothing,
     repairFinalGate: async () => {
       log.push('final gate');
@@ -228,7 +230,7 @@ describe('a fix review with another fix left', () => {
     expect(byId(run.context, 'review#2')?.outcome).toBe('fixed');
   });
 
-  test('retries an authored Minor an earlier fix left open when that review raises nothing', async () => {
+  test('leaves an authored Minor an earlier fix left open to the last round when that review raises nothing', async () => {
     const run = harness({
       fixLeaves: {'review#2': 'open'},
       reviews: {review: [MAJOR, MINOR]},
@@ -236,7 +238,7 @@ describe('a fix review with another fix left', () => {
 
     await runLoopFlow(run.context, run.steps);
 
-    expect(run.log).toContain('fix fix-review-1 review#2');
+    expect(run.log).toContain('fix last-round review#2');
     expect(byId(run.context, 'review#2')?.outcome).toBe('fixed');
   });
 });

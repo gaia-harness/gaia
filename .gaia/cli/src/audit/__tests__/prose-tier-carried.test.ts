@@ -11,6 +11,7 @@ import {finding, summary} from './comment-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
 import {flowContext, proveNothing} from './fix-world.js';
 import {pairOf} from './pair-steps.js';
+import {cleanWording} from './prose-steps.js';
 import {passingSuite} from './suite-steps.js';
 
 const ANCESTOR = 'c'.repeat(40);
@@ -28,6 +29,7 @@ const steps: FlowSteps = {
   judgeFinding: async () => {
     throw new Error('nothing to judge');
   },
+  readProse: cleanWording,
   recordPreexisting: proveNothing,
   repairFinalGate: async () => uncommitted,
   routeAudit: () => ({reason: 'test', route: 'specialist'}),

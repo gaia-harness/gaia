@@ -26,6 +26,7 @@ import {
 } from './fix-world.js';
 import {withFilesAtHead} from './head-files.js';
 import {pairOf} from './pair-steps.js';
+import {cleanWording} from './prose-steps.js';
 import {passingSuite} from './suite-steps.js';
 
 const HEAD = 'a'.repeat(40);
@@ -128,6 +129,7 @@ const auditSecurityFinding = async (
 
       return ruling;
     },
+    readProse: cleanWording,
     recordPreexisting: proveNothing,
     repairFinalGate: async () => ({
       after: 'c1',
