@@ -87,8 +87,7 @@ export const isProvenPreexisting = (results: CheckResults): boolean =>
  * own. `git archive` would leave out the paths the tree's own `.gitattributes`
  * marks `export-ignore`, so a branch could choose what the check sees. The
  * attributes that convert a file on checkout (`eol`, `ident`) come from
- * `revision` too, never from the working tree; a git too old for
- * `--attr-source` fails here, which proves nothing.
+ * `revision` too, never from the working tree.
  */
 const exportTree = (
   context: Pick<FlowContext, 'effects' | 'root'>,
