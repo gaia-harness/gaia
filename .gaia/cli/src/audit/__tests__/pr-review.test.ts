@@ -137,7 +137,7 @@ describe('runPrReview', () => {
       shape: 'agentWrite',
     });
     expect(calls[0]?.prompt).toBe(
-      `Bundle: ${TEMP}/bundle\nOutput: ${TEMP}/pr-review.json\nScratch: ${TEMP}/scratch\n`
+      `Bundle: ${TEMP}/bundle\nOutput: ${TEMP}/pr-review.json\nScratch: ${TEMP}/scratch\n\nTime limit: 900 seconds`
     );
   });
 

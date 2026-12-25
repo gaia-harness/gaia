@@ -89,7 +89,7 @@ describe('runReviewPair', () => {
     });
 
     await expect(runReviewPair(context, CALL, 'base...HEAD')).rejects.toThrow(
-      'the PR reviewer wrote no findings array twice'
+      'the PR reviewer left no findings array after a retry'
     );
     expect(summaries(context)).toEqual(['kept']);
     expect(context.state.reviewedHead).toBe(context.preAuditHead);
@@ -238,7 +238,12 @@ describe('a narrow run whose first review answers beside the PR review', () => {
       'in the changes',
       'outside the changes',
     ]);
-    expect(new Set(context.state.findings.map(({id}) => id)).size).toBe(3);
+    // The reliability floor takes a finding's step from its source.
+    expect(context.state.findings.map(({source}) => source)).toEqual([
+      'review',
+      'pr-review',
+      'pr-review-whole',
+    ]);
   });
 
   test('the reliability floor scores the second read as a whole-branch review', async () => {
@@ -279,7 +284,7 @@ describe('a narrow run whose first review answers beside the PR review', () => {
     });
 
     expect(error).toMatchObject({
-      message: 'the PR reviewer wrote no findings array twice',
+      message: 'the PR reviewer left no findings array after a retry',
       verdict: 'parked',
     });
     expect(reads).toEqual(['narrow', 'whole', 'whole']);

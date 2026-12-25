@@ -5,10 +5,11 @@
  * guard watches, while the PR review still runs.
  */
 import {excludeUntracked} from './fix-exclude.js';
-import {AuditStop, snapshotTree} from './model.js';
+import {AuditStop} from './model.js';
 import {
   PR_REVIEWER_CHANGED_TREE,
   readPrReview,
+  recordKeptFindings,
   recordPrReview,
 } from './pr-review.js';
 import {readReview, recordReview, reviewCallSteps} from './run-review.js';
@@ -16,6 +17,7 @@ import type {ReviewCall} from './run-review.js';
 import {holdsSecurity} from './run-security.js';
 import {fulfilledOrThrow} from './side-by-side.js';
 import type {Finding, FlowContext} from './state.js';
+import {snapshotTree} from './tree-check.js';
 
 const isPrReviewerTreeChange = (failure: unknown): boolean =>
   failure instanceof AuditStop && failure.message === PR_REVIEWER_CHANGED_TREE;
@@ -35,14 +37,14 @@ export const runReviewPair = async (
   call: ReviewCall,
   range: string
 ): Promise<ReviewPair> => {
-  // The PR review's guard refuses untracked files, and no fix has hidden them yet.
+  // The PR review's guard refuses untracked files, and no fix may have hidden them yet.
   excludeUntracked(context);
 
   const treeBefore = snapshotTree(context.effects, context.root);
   const prReviewing = readPrReview(context, {
     stepsBeside: reviewCallSteps(call.step),
   });
-  const settled = await Promise.allSettled([
+  const [review, prReview] = await Promise.allSettled([
     readReview(
       {
         ...context,
@@ -57,7 +59,6 @@ export const runReviewPair = async (
     ),
     prReviewing,
   ]);
-  const [review, prReview] = settled;
   // In this order, so the PR review's findings are matched against the first review's.
   const reviewFindings =
     review.status === 'fulfilled' ? recordReview(context, review.value) : [];
@@ -69,7 +70,7 @@ export const runReviewPair = async (
   const prReviewFindings =
     prReview.status === 'fulfilled' ?
       recordPrReview(context, prReview.value)
-    : [];
+    : recordKeptFindings(context, prReview.reason);
 
   // A first review that may have read the PR reviewer's change keeps its findings,
   // but the head does not count as reviewed.
@@ -81,12 +82,25 @@ export const runReviewPair = async (
   }
 
   // The PR review's first: its change to the tree is what the run stops on.
-  fulfilledOrThrow(context, [prReview, review]);
+  fulfilledOrThrow(context, [
+    prReview.status === 'fulfilled' && prReview.value.stop !== undefined ?
+      {reason: prReview.value.stop, status: 'rejected'}
+    : prReview,
+    review,
+  ]);
 
   if (isWidened) {
-    const whole = await readPrReview(context, {step: 'pr-review-whole'});
+    const whole = await readPrReview(context, {step: 'pr-review-whole'}).catch(
+      (error: unknown) => {
+        recordKeptFindings(context, error);
+
+        throw error;
+      }
+    );
 
     prReviewFindings.push(...recordPrReview(context, whole));
+
+    if (whole.stop !== undefined) throw whole.stop;
   }
 
   return {prReview: prReviewFindings, review: reviewFindings};

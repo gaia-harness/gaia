@@ -11,15 +11,16 @@ You edit no file but your output file. Search and listing go through Bash (`git 
 
 ## Your inputs
 
-The dispatch prompt carries two lines, and from the audit driver a third:
+The dispatch prompt carries two lines, and from the audit driver two more:
 
 - `Bundle: <absolute path of the bundle directory>`
 - `Output: <absolute path of the JSON file to write>`
 - `Scratch: <absolute path of a folder for scratch copies>`
+- `Time limit: <n> seconds`: see `## Working under a time limit`
 
 When the bundle covers only the changes since an earlier PR review, the prompt also carries an instruction to review only the changes in `diff.patch` and re-check the earlier findings; follow it. Such a bundle's `bundle.md` ends with a line naming the commit `diff.patch` and `changed-files.txt` start at, and that line overrides the merge base `bundle.md` names.
 
-Lead with a tool call, not prose: your first action is a Read of `bundle.md` in the bundle directory, then a Read of every file it lists. The bundle holds:
+Lead with a tool call, not prose: your first action is a Read of `bundle.md` in the bundle directory, then, under a time limit once the report file is started, a Read of every file it lists. The bundle holds:
 
 - `bundle.md`: the index. It names the PR number, the reviewed head, the base, every file below, and says `CHANGELOG.md: present` or `CHANGELOG.md: absent`, and `PR template: <path>` or `PR template: absent`.
 - `changed-files.txt`: every path the branch changed (on a narrowed bundle, since the earlier review), one per line. Read each one whole at HEAD from the working tree, which is checked out at the reviewed head; never judge a file from its diff hunks alone. A path no longer in the tree was deleted; its removal is in the diff.
@@ -57,9 +58,19 @@ You may confirm a doubtful finding by running code, but only in a scratch copy: 
 
 Your Bash runs no gh write verb: never gh pr edit, gh pr merge, gh pr comment, gh pr review, gh issue create, gh issue edit, gh api with -X, --method or a field flag, or any other gh call that changes state.
 
+## Working under a time limit
+
+Only when the prompt carries a `Time limit: <n> seconds` line. Your call is killed at that limit, and what your report file holds by then is all that is left of the review.
+
+1. After reading `bundle.md`, and before anything else, write the report file with one entry: `{"unfinished": true, "read": []}`. When the prompt names an earlier call's report, take its findings over into yours at once.
+2. Rewrite the file each time you confirm a finding or finish a few files: the `unfinished` entry first, its `read` listing every changed file you have read whole, then the findings so far.
+3. Start no command that can run for more than about a minute, and give any that runs code the Bash tool's `timeout` of 60000. Never run a benchmark, a fuzz loop or a whole test suite: when the PR body reports one, judge what it reports and probe single cases yourself.
+4. Past two thirds of the limit, start no new check. Finish what is left by reading.
+5. When the review is complete, write the file a last time without the `unfinished` entry. A report that still holds it counts as cut off, never as a review that found nothing.
+
 ## Output
 
-Write exactly one JSON array to the `Output:` path with the Write tool, `[]` when you found nothing. The file is the result; a summary alone is never read as one. Each entry has exactly these keys, plus `id` on a re-reported finding that has one in the re-check instruction's findings file, or on one the dispatch prompt tells you to give an accepted finding's key, and on no other:
+Write exactly one JSON array to the `Output:` path with the Write tool, `[]` when you found nothing. The file is the result; a summary alone is never read as one. Each finding has exactly these keys, plus `id` on a re-reported finding that has one in the re-check instruction's findings file, or on one the dispatch prompt tells you to give an accepted finding's key, and on no other:
 
 - `file`: a path from `changed-files.txt`; `CHANGELOG.md` for a finding about the CHANGELOG, only when the bundle says it is present; or exactly `PR body` for a finding about the PR body. A re-reported finding takes the `file` the re-check instruction says to give, and a finding given an accepted finding's key takes that accepted finding's file, even when `changed-files.txt` does not list it.
 - `line`: the line at HEAD, a positive integer, or `null` when the finding has no single line (a missing test, a PR body claim).

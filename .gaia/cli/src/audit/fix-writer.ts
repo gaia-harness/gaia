@@ -8,28 +8,44 @@ import {FixAbandoned} from './fix-abandoned.js';
 import type {CallResult} from './model.js';
 import {readPrompt} from './model.js';
 import type {FlowContext} from './state.js';
-import {callStep} from './step-helpers.js';
+import {callEditor} from './undo-work.js';
 
 /** One writer: its opening prompt, its report file and its session id ('' for none). */
 export type Writer = {opening: string; report: string; session: string};
 
-type WriterCallSpec = {label: string; prompt: string; step: string};
+type WriterCallSpec = {
+  /** Set on a restart, itself a second try. */
+  isFinalTry?: boolean;
+  label: string;
+  prompt: string;
+  /** The writer's report file, undone with its edits before a second try. */
+  report: string;
+  step: string;
+};
 
-/** One writer call, continuing `resume` when it names a session. */
+/** One writer call (`callEditor`), continuing `resume` when it names a session. */
 export const callWriter = async (
   context: FlowContext,
-  {label, prompt, step}: WriterCallSpec,
+  {isFinalTry, label, prompt, report, step}: WriterCallSpec,
   resume = ''
 ): Promise<CallResult> =>
-  callStep(context, {
-    agent: 'security-test-writer',
-    kind: 'security-writer',
-    label,
-    prompt,
-    resume: resume || undefined,
-    shape: 'agentWrite',
-    step,
-  });
+  callEditor(
+    context,
+    {
+      agent: 'security-test-writer',
+      isFinalTry,
+      kind: 'security-writer',
+      label,
+      prompt,
+      resume: resume || undefined,
+      step,
+    },
+    {
+      folder: path.dirname(report),
+      reportFile: report,
+      title: 'security test writer',
+    }
+  );
 
 // The machinery comes from the merge base, and a branch cut before the restart
 // note shipped has none: its restart sends this shorter built-in note.
@@ -56,15 +72,17 @@ export const restartWriter = async (
     followUp = '',
     label,
     step,
-  }: Omit<WriterCallSpec, 'prompt'> & {
+  }: Pick<WriterCallSpec, 'label' | 'step'> & {
     followUp?: string;
   }
 ): Promise<string> => {
   const result = await callWriter(context, {
+    isFinalTry: true,
     label: `${label} (restart)`,
     prompt: [writer.opening, restartNote(context, writer.report), followUp]
       .filter((part) => part !== '')
       .join('\n'),
+    report: writer.report,
     step: `${step}-restart`,
   });
   const {sessionId} = result.record;
@@ -86,7 +104,7 @@ export const restartWriter = async (
 export const continueWriter = async (
   context: FlowContext,
   writer: Writer,
-  spec: WriterCallSpec
+  spec: Pick<WriterCallSpec, 'label' | 'prompt' | 'step'>
 ): Promise<string> => {
   if (writer.session === '') {
     return restartWriter(context, writer, {
@@ -96,7 +114,7 @@ export const continueWriter = async (
     });
   }
 
-  await callWriter(context, spec, writer.session);
+  await callWriter(context, {...spec, report: writer.report}, writer.session);
 
   return writer.session;
 };

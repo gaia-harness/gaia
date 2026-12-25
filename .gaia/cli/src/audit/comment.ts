@@ -136,7 +136,7 @@ export type AuditSummary = {
 /** The step a finding came from, as a finding line's `source` field names it. */
 const sourceLabel = (source: string): string => {
   if (source.includes('fix-review')) return 'Fix review';
-  if (source === 'pr-review') return 'PR review';
+  if (source.startsWith('pr-review')) return 'PR review';
   if (source === 'ci') return 'CI';
   if (source === 'final-gate') return 'Final gate';
   if (source === SUITE_SOURCE) return 'Test suite';

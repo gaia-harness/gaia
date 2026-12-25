@@ -209,6 +209,7 @@ const writeOne = async (
   const first = await callWriter(session.context, {
     label,
     prompt: writer.opening,
+    report,
     step,
   });
 
