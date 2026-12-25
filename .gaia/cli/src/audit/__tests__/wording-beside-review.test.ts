@@ -151,7 +151,7 @@ describe('the wording check beside a fix review', () => {
     expect(joined?.direction).toContain('Repair the other');
   });
 
-  test('a Minor that shares the last round with its finding is fixed even when the fix of that finding is abandoned', async () => {
+  test('a Minor that shares the last round with the check’s finding is fixed even when the fix of that finding is abandoned', async () => {
     const run = wordingHarness(
       {
         reviews: {
