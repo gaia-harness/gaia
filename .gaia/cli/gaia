@@ -31403,14 +31403,21 @@ var entryKey = ({
   id,
   summary
 }) => JSON.stringify([id, file2, summary]);
+var countPlaces = (entries) => new Set(
+  entries.map(
+    (entry) => JSON.stringify([findingFile(entry), entry.line ?? entry.id])
+  )
+).size;
 var countRecordedProofs = (effects, file2) => {
   const record2 = writtenRecordSchema.safeParse(
     parseJson(effects.readFile(file2) ?? "")
   );
-  return record2.success ? record2.data.findings.filter((entry) => entry.proof !== void 0).length : 0;
+  return record2.success ? countPlaces(
+    record2.data.findings.filter((entry) => entry.proof !== void 0)
+  ) : 0;
 };
 var preexistingLine = ({ effects, mainRoot, pr }, { accepted, findings }, securityRecord) => {
-  const found = findings.filter(isRecordedPreexisting).length;
+  const found = countPlaces(findings.filter(isRecordedPreexisting));
   const count = accepted.length > 0 && securityRecord !== void 0 ? Math.max(found, countRecordedProofs(effects, securityRecord)) : found;
   if (count === 0) return void 0;
   const location2 = securityRecord ?? path23.join(recordDirectory(mainRoot), `security-preexisting-${pr}-*.json`);
@@ -38011,12 +38018,14 @@ var provePreexisting = async (context, finding, runner) => {
   ) === void 0) {
     return void 0;
   }
+  let blocker;
   if (!await runner.isWorking(context)) {
-    logEvent(context, {
-      finding: finding.id,
-      kind: PROMPT2,
-      results: "no working sandbox"
-    });
+    blocker = "no working sandbox";
+  } else if (git(context, `--attr-source=${base}`, "version").exitCode !== 0) {
+    blocker = "git is too old; upgrade to git 2.41 or newer";
+  }
+  if (blocker !== void 0) {
+    logEvent(context, { finding: finding.id, kind: PROMPT2, results: blocker });
     return void 0;
   }
   let check3;

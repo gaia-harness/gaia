@@ -20,6 +20,7 @@ import {recordedDetail} from './security-record.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {
+  git,
   gitText,
   makeTempDirectory,
   readStructuredReply,
@@ -322,12 +323,17 @@ export const provePreexisting = async (
   }
 
   // Asked first, so a machine that cannot run the script never pays for one.
+  // `exportTree` needs `--attr-source`, which a git older than 2.41 rejects.
+  let blocker: string | undefined;
+
   if (!(await runner.isWorking(context))) {
-    logEvent(context, {
-      finding: finding.id,
-      kind: PROMPT,
-      results: 'no working sandbox',
-    });
+    blocker = 'no working sandbox';
+  } else if (git(context, `--attr-source=${base}`, 'version').exitCode !== 0) {
+    blocker = 'git is too old; upgrade to git 2.41 or newer';
+  }
+
+  if (blocker !== undefined) {
+    logEvent(context, {finding: finding.id, kind: PROMPT, results: blocker});
 
     return undefined;
   }

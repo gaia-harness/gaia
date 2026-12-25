@@ -7,7 +7,7 @@ import {z} from 'zod';
 import path from 'node:path';
 import type {Effects} from './effects.js';
 import {recordDirectory} from './record.js';
-import {isFlagged} from './run-security.js';
+import {findingFile, isFlagged} from './run-security.js';
 import type {Finding} from './state.js';
 import {parseJson} from './step-helpers.js';
 
@@ -81,8 +81,25 @@ const entryKey = ({
   summary: string;
 }): string => JSON.stringify([id, file, summary]);
 
-// The findings in the written record `file` that carry a proof; 0 when it
-// cannot be read.
+// A later review can raise a recorded hole again in other words, which is
+// recorded as a finding of its own, so the places cited are counted. A finding
+// that cites no line counts alone.
+const countPlaces = (
+  entries: readonly {
+    file: string;
+    id: string;
+    line?: unknown;
+    trackedFile?: string;
+  }[]
+): number =>
+  new Set(
+    entries.map((entry) =>
+      JSON.stringify([findingFile(entry), entry.line ?? entry.id])
+    )
+  ).size;
+
+// The places cited by the findings in the written record `file` that carry a
+// proof; 0 when it cannot be read.
 const countRecordedProofs = (
   effects: Pick<Effects, 'readFile'>,
   file: string
@@ -92,13 +109,16 @@ const countRecordedProofs = (
   );
 
   return record.success ?
-      record.data.findings.filter((entry) => entry.proof !== undefined).length
+      countPlaces(
+        record.data.findings.filter((entry) => entry.proof !== undefined)
+      )
     : 0;
 };
 
 /**
- * How many security findings were recorded, since the merge base already has
- * them, and the local file with their detail and proof: a clean verdict would
+ * How many security findings were recorded, one per file and line they cite,
+ * since the merge base already has them, and the local file with their detail
+ * and proof: a clean verdict would
  * otherwise hide that a person still has them to rule on. A run on accepts
  * starts without the findings its parked run recorded, so it counts the record
  * too. With no record written (interrupted, or publishing failed), the line
@@ -109,7 +129,7 @@ export const preexistingLine = (
   {accepted, findings}: {accepted: readonly unknown[]; findings: Finding[]},
   securityRecord: string | undefined
 ): string | undefined => {
-  const found = findings.filter(isRecordedPreexisting).length;
+  const found = countPlaces(findings.filter(isRecordedPreexisting));
   const count =
     accepted.length > 0 && securityRecord !== undefined ?
       Math.max(found, countRecordedProofs(effects, securityRecord))

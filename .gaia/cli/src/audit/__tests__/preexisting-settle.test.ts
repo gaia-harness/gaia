@@ -6,6 +6,7 @@ import {
   recordPreexisting,
 } from '../preexisting-settle.js';
 import {sameDefectPrefix} from '../same-defect.js';
+import {preexistingLine} from '../security-record.js';
 import type {Finding} from '../state.js';
 import {finding, flowContext, newWorld, worldEffects} from './fix-world.js';
 
@@ -133,6 +134,49 @@ test.each<[string, Partial<Finding>, boolean]>([
     expect(context.state.findings).toHaveLength(isFolded ? 1 : 2);
   }
 );
+
+// A later review words the same hole its own way, so it is recorded again.
+test.each<[string, Partial<Finding>, string]>([
+  ['the same file and line', {}, '1 security finding '],
+  ['another line', {line: 90}, '2 security findings '],
+  ['another file', {file: 'src/other.ts'}, '2 security findings '],
+])('two recorded findings citing %s', (_name, overrides, counted) => {
+  const recorded: Partial<Finding> = {
+    ...SECURITY,
+    line: 4,
+    outcome: 'recorded',
+    preexisting: {
+      base: 'b'.repeat(40),
+      edits: [],
+      head: 'c'.repeat(40),
+      method: 'calls limit()',
+      results: {
+        base: 'present',
+        edited: 'absent',
+        empty: 'absent',
+        head: 'present',
+      },
+      script: '# harmless',
+    },
+  };
+  const findings = [
+    finding(recorded),
+    finding({
+      ...recorded,
+      id: 'pr-review#1',
+      summary: 'worded again',
+      ...overrides,
+    }),
+  ];
+
+  expect(
+    preexistingLine(
+      {effects: worldEffects(newWorld()), mainRoot: '/main', pr: 12},
+      {accepted: [], findings},
+      '/main/security-12.json'
+    )
+  ).toContain(counted);
+});
 
 test('a finding whose abandoned fix discarded a security test is not checked', async () => {
   const isWorking = vi.fn<CheckRunner['isWorking']>(async () => false);

@@ -351,6 +351,24 @@ describe('provePreexisting', () => {
     expect(call).not.toHaveBeenCalled();
   });
 
+  test('a git that rejects --attr-source asks the model for nothing', async () => {
+    const base = commit({'limit.cjs': WRONG});
+    const call = vi.fn<FlowContext['call']>();
+    const context = contextAt(base, call);
+
+    context.effects = {
+      ...realEffects,
+      // 129 is git's exit status for an option it does not know.
+      run: (command, args, options) =>
+        args.includes(`--attr-source=${base}`) ?
+          {exitCode: 129, stderr: 'unknown option', stdout: ''}
+        : realEffects.run(command, args, options),
+    };
+
+    await expect(prove(context)).resolves.toBeUndefined();
+    expect(call).not.toHaveBeenCalled();
+  });
+
   test('the run records a proven finding and still parks on the others', async () => {
     const base = commit({'limit.cjs': WRONG});
     const proven = finding({isSecurity: true});
