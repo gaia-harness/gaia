@@ -1,0 +1,175 @@
+/** The full test suite a fix owes, beside the fix review and through to the run's end. */
+import {describe, expect, test} from 'vitest';
+import type {AuditStop} from '../model.js';
+import {deferred} from './deferred.js';
+import type {FakeEffects} from './fake-effects.js';
+import {MAJOR} from './run-harness.js';
+import {
+  OWED_FILE,
+  stopOf,
+  suiteFinding,
+  suiteHarness,
+} from './suite-harness.js';
+import type {SuiteAnswer} from './suite-harness.js';
+
+const fixesOf = (log: readonly string[]): string[] =>
+  log.filter((line) => line.startsWith('fix '));
+
+/** The files a run leaves when it stops while its suite runs. */
+const stoppedRun = async (): Promise<Map<string, string>> => {
+  const run = suiteHarness({reviews: {review: [MAJOR]}}, ['stopped']);
+
+  expect(await stopOf(run)).toMatchObject({verdict: 'interrupted'});
+
+  return (run.context.effects as FakeEffects).files;
+};
+
+describe('the suite beside a fix review', () => {
+  test('both run at once, and what each found is read', async () => {
+    const run = suiteHarness(
+      {reviews: {'fix-review-1': [MAJOR], review: [MAJOR]}},
+      ['fail']
+    );
+    const suiteStart = deferred();
+    const reviewStart = deferred();
+    const {runReview, runSuite} = run.steps;
+
+    // Each answers only once the other has started, so one after the other hangs.
+    run.steps.runSuite = async (...args) => {
+      suiteStart.settle();
+      await reviewStart.promise;
+
+      return runSuite(...args);
+    };
+
+    run.steps.runReview = async (...args) => {
+      if (args[1].step === 'fix-review-1') {
+        reviewStart.settle();
+        await suiteStart.promise;
+      }
+
+      return runReview(...args);
+    };
+
+    expect(await stopOf(run)).toBeUndefined();
+    expect(
+      run.context.state.findings.map(({outcome, source}) => [source, outcome])
+    ).toEqual([
+      ['review', 'fixed'],
+      ['fix-review-1', 'fixed'],
+      ['test-suite', 'fixed'],
+    ]);
+  });
+
+  test('a failure alone still gets a fix round, and no judge rules on it', async () => {
+    const run = suiteHarness({reviews: {review: [MAJOR]}}, ['fail', 'pass']);
+
+    expect(await stopOf(run)).toBeUndefined();
+    expect(fixesOf(run.log)).toEqual(['fix review', 'fix fix-review-1']);
+    expect(run.log.filter((line) => line.startsWith('judge'))).toEqual([]);
+    expect(suiteFinding(run)?.outcome).toBe('fixed');
+  });
+
+  test('when the review fails, the suite result is still recorded', async () => {
+    const run = suiteHarness({reviews: {review: [MAJOR]}}, ['pass']);
+    const {runReview} = run.steps;
+
+    run.steps.runReview = async (...args) => {
+      if (args[1].step === 'fix-review-1') throw new Error('no answer');
+
+      return runReview(...args);
+    };
+
+    expect(await stopOf(run)).toMatchObject({message: 'no answer'});
+    expect((run.context.effects as FakeEffects).files.get(OWED_FILE)).toBe(
+      'settled\n'
+    );
+  });
+
+  // The fixes are the round's, two after its fix reviews, the last round's and
+  // the one repair after it.
+  test.each<{
+    ending: string | undefined;
+    fixes: number;
+    suites: SuiteAnswer[];
+  }>([
+    {ending: undefined, fixes: 1, suites: ['pass']},
+    {ending: undefined, fixes: 3, suites: ['fail', 'fail', 'pass']},
+    {ending: undefined, fixes: 4, suites: ['fail', 'fail', 'fail', 'pass']},
+    {
+      ending: 'the full test suite still fails after its repair',
+      fixes: 4,
+      suites: ['fail', 'fail', 'fail', 'fail'],
+    },
+    {ending: undefined, fixes: 1, suites: ['timeout', 'pass']},
+    {ending: undefined, fixes: 2, suites: ['timeout', 'fail', 'pass']},
+    {ending: undefined, fixes: 2, suites: ['timeout', 'timeout', 'pass']},
+  ])(
+    'suites that answer $suites take $fixes fixes and end with $ending',
+    async ({ending, fixes, suites}) => {
+      const run = suiteHarness({reviews: {review: [MAJOR]}}, suites);
+      const stop = await stopOf(run);
+
+      expect(fixesOf(run.log)).toHaveLength(fixes);
+
+      expect((stop as AuditStop | undefined)?.message).toBe(ending);
+      expect((stop as AuditStop | undefined)?.stopping ?? []).toEqual([]);
+    }
+  );
+
+  test('a suite that timed out runs again only after the review beside it', async () => {
+    const run = suiteHarness({reviews: {review: [MAJOR]}}, ['timeout', 'pass']);
+
+    await stopOf(run);
+
+    const from = run.log.indexOf('fix review') + 1;
+
+    expect(run.log.slice(from, from + 3)).toEqual([
+      'suite fix-review-1',
+      'review fix-review-1 c0...c1',
+      'suite fix-review-1-again',
+    ]);
+  });
+
+  test('a failing suite whose repair commits nothing parks the run', async () => {
+    const run = suiteHarness({reviews: {review: [MAJOR]}}, [
+      'fail',
+      'fail',
+      'fail',
+    ]);
+    const {runFix} = run.steps;
+
+    run.steps.runFix = async (...args) =>
+      args[1] === 'test-suite' ?
+        {after: 'c3', before: 'c3', heldOut: [], isCommitted: false}
+      : runFix(...args);
+
+    expect(await stopOf(run)).toMatchObject({verdict: 'parked'});
+  });
+});
+
+describe('a run stopped before its suite passed', () => {
+  test.each<{ending: string | undefined; suites: SuiteAnswer[]}>([
+    {ending: undefined, suites: ['pass']},
+    {
+      ending: 'the full test suite still fails after its repair',
+      suites: ['fail', 'fail'],
+    },
+  ])(
+    'the next run finds nothing to fix, runs the suite ($suites) and ends with $ending',
+    async ({ending, suites}) => {
+      const files = await stoppedRun();
+      const next = suiteHarness({}, suites);
+
+      (next.context.effects as FakeEffects).files.set(
+        OWED_FILE,
+        files.get(OWED_FILE) ?? ''
+      );
+
+      const stop = await stopOf(next);
+
+      expect(next.log).toContain('suite due');
+      expect((stop as Error | undefined)?.message).toBe(ending);
+    }
+  );
+});

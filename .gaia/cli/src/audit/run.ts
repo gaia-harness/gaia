@@ -40,6 +40,7 @@ import {firstReviewRange} from './scoped-review.js';
 import {isSettledOutsideRun} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
+import {newSuiteState} from './suite.js';
 
 /** Prose loops whose commits get a fix review, per prose check. */
 const MAXIMUM_PROSE_PASSES = 2;
@@ -209,16 +210,24 @@ export const runFlow = async (
       await lightReview(flow)
     : await firstReviews(flow);
 
-  if (first !== undefined) {
-    // A default audit that escalated can leave an authored Minor open, which
-    // these reviews may have raised again: one fix takes both entries.
-    const untried = authoredOpenMinors(context, context.state.findings);
+  if (first === undefined) {
+    await finishFlow(flow);
 
-    await specialistRounds(flow, {
-      ...first,
-      found: [...new Set([...first.found, ...untried])],
-    });
+    return;
   }
 
-  await finishFlow(flow);
+  // The light route, done by now, runs its suite before the commit instead.
+  const specialist: Flow = {
+    ...flow,
+    context: {...context, suite: newSuiteState()},
+  };
+  // A default audit that escalated can leave an authored Minor open, which
+  // these reviews may have raised again: one fix takes both entries.
+  const untried = authoredOpenMinors(context, context.state.findings);
+
+  await specialistRounds(specialist, {
+    ...first,
+    found: [...new Set([...first.found, ...untried])],
+  });
+  await finishFlow(specialist);
 };

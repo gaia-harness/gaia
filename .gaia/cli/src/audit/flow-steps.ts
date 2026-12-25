@@ -10,6 +10,7 @@ import {runProseCheck} from './prose-check.js';
 import {runReviewPair} from './review-pair.js';
 import {routeAudit} from './route.js';
 import {runReview} from './run-review.js';
+import {runSuite} from './suite.js';
 import {runWorthiness} from './worthiness.js';
 
 /** The steps the specialist flow orders; vitest swaps in fakes. */
@@ -26,6 +27,7 @@ export type FlowSteps = {
   runPrReview: typeof runPrReview;
   runReview: typeof runReview;
   runReviewPair: typeof runReviewPair;
+  runSuite: typeof runSuite;
   runWorthiness: typeof runWorthiness;
   waitForCi: typeof waitForCi;
 };
@@ -43,6 +45,7 @@ export const flowSteps: FlowSteps = {
   runPrReview,
   runReview,
   runReviewPair,
+  runSuite,
   runWorthiness,
   waitForCi,
 };

@@ -23,6 +23,7 @@ import type {Flow} from './run-repair.js';
 import {firstReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
+import {failingSuite, parkOnFailingSuite, runDueSuite} from './suite.js';
 
 /** Fix reviews after the round-1 review's fix. */
 const MAXIMUM_FIX_REVIEWS = 2;
@@ -63,12 +64,20 @@ const fixReview = async (
   // ones, even when this review raised nothing.
   const leftOpen = authoredOpenMinors(context, context.state.findings);
 
-  if (major.length === 0 && minors.length === 0 && leftOpen.length === 0) {
+  const suite = failingSuite(context);
+
+  if (
+    major.length === 0 &&
+    minors.length === 0 &&
+    leftOpen.length === 0 &&
+    suite.length === 0
+  ) {
     return undefined;
   }
 
   return fixRound(flow, step, [
     ...new Set([
+      ...suite,
       ...confirmedForRepair(context, context.state.findings),
       ...leftOpen,
       ...minors,
@@ -108,6 +117,33 @@ const boundedFix = async (
   );
 };
 
+/**
+ * Leaves no commit without a passing suite: runs one still due, gives a failing
+ * one the run's one repair, with its fix review and its rerun, and parks when it
+ * still fails.
+ */
+export const settleSuite = async (flow: Flow): Promise<void> => {
+  const {context, steps} = flow;
+  const {suite} = context;
+
+  await runDueSuite(context, 'due', steps.runSuite);
+
+  const failing = failingSuite(context);
+
+  if (suite === undefined || failing.length === 0) return;
+
+  if (!suite.isRepairSpent) {
+    suite.isRepairSpent = true;
+    await boundedFix(flow, failing, {
+      label: 'test-suite',
+      maximumFixReviews: 1,
+    });
+    await runDueSuite(context, 'repaired', steps.runSuite);
+  }
+
+  parkOnFailingSuite(context);
+};
+
 /** One fix review of `fix`, after the last fix round, then the judge for what still stands. */
 export const reviewOnce = async (
   flow: Flow,
@@ -126,19 +162,23 @@ export const reviewOnce = async (
     `${label}: still standing after its fix review`,
     'after-last-round'
   );
+  await settleSuite(flow);
 };
 
 /**
- * One fix and one fix review of every authored Minor no fix has settled. With
- * none left it does not run.
+ * One fix and one fix review of every authored Minor no fix has settled, and of
+ * a failing test suite. With none left it does not run.
  */
 const lastRound = async (flow: Flow): Promise<void> => {
   const {context} = flow;
-  const minors = authoredOpenMinors(context, context.state.findings);
+  const left = [
+    ...failingSuite(context),
+    ...authoredOpenMinors(context, context.state.findings),
+  ];
 
-  if (minors.length === 0) return;
+  if (left.length === 0) return;
 
-  await boundedFix(flow, minors, {label: 'last-round', maximumFixReviews: 1});
+  await boundedFix(flow, left, {label: 'last-round', maximumFixReviews: 1});
 };
 
 // What a fix never takes from the PR review: its findings about the PR body,
@@ -208,6 +248,8 @@ export const prReviewPath = async (
       maximumFixReviews: 1,
     });
   }
+
+  await settleSuite(flow);
 };
 
 /** What the specialist route's first fix round starts from. */
@@ -266,4 +308,5 @@ export const specialistRounds = async (
     maximumFixReviews: MAXIMUM_FIX_REVIEWS,
   });
   await lastRound(flow);
+  await settleSuite(flow);
 };

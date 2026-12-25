@@ -13,6 +13,7 @@ import {hunksBetween, shiftedLine} from './line-shift.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {isCriticalOrMajor, isPolishReason, logEvent} from './state.js';
 import {git, gitText, lines} from './step-helpers.js';
+import {markSuiteOwed} from './suite-owed.js';
 
 const auditCommitSubject = (label: string): string =>
   `fix(audit): address ${label} findings`;
@@ -299,7 +300,17 @@ export const commitAndPush = async (
   record.isCommitted = true;
   record.outcome = 'committed';
 
-  await pushFix(session, findings, record);
+  const unmarkSuiteOwed =
+    session.context.suite === undefined ?
+      undefined
+    : markSuiteOwed(session.context, record);
+
+  try {
+    await pushFix(session, findings, record);
+  } finally {
+    // The refused push took its commit back.
+    if (record.after === record.before) unmarkSuiteOwed?.();
+  }
 
   return staged;
 };

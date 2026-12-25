@@ -26,6 +26,7 @@ import {
 } from './fix-world.js';
 import {withFilesAtHead} from './head-files.js';
 import {pairOf} from './pair-steps.js';
+import {passingSuite} from './suite-steps.js';
 
 const HEAD = 'a'.repeat(40);
 const FILE = 'app/sessions/token-check.server.ts';
@@ -162,6 +163,7 @@ const auditSecurityFinding = async (
       return raised;
     },
     runReviewPair: async (...args) => pairOf(steps)(...args),
+    runSuite: passingSuite,
     runWorthiness: async () => {},
     waitForCi: async () => ({kind: 'green'}),
   };

@@ -31,7 +31,7 @@ import type {
   Leftover,
   LoopContext,
 } from './state.js';
-import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
+import {isCriticalOrMajor, PR_BODY_FILE, SUITE_SOURCE} from './state.js';
 
 /** A confirmed Critical whose only fix edits a protected path. */
 export const isProtectedCritical = (finding: Finding): boolean =>
@@ -90,7 +90,8 @@ const isStanding = (finding: Finding, set: RunSecuritySet): boolean =>
  * none offers nothing. A scope-exceeded one an accept already settles
  * (`settlingAccepts`) is not standing: it would be asked for again. A
  * requirement-conflict park offers only its conflicts: accepting them reruns
- * the whole flow (`acceptedPark`), which fixes or parks on the rest.
+ * the whole flow (`acceptedPark`), which fixes or parks on the rest. A failing
+ * test suite is never offered: no accept makes it pass.
  */
 export const acceptableStopping = (
   stopping: readonly Finding[],
@@ -109,6 +110,7 @@ export const acceptableStopping = (
   const standing = findings.filter(
     (finding) =>
       isStanding(finding, set) &&
+      finding.source !== SUITE_SOURCE &&
       !(
         finding.outcome === 'scope-exceeded' &&
         isAcceptedFinding(accepts, finding)

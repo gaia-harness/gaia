@@ -56,7 +56,7 @@ import type {
   SecurityTestRecord,
   TestValueRecord,
 } from './state.js';
-import {appendEvent} from './state.js';
+import {appendEvent, SUITE_SOURCE} from './state.js';
 import type {TierPlan} from './tier.js';
 
 export {SUMMARY_MARKER};
@@ -139,6 +139,7 @@ const sourceLabel = (source: string): string => {
   if (source === 'pr-review') return 'PR review';
   if (source === 'ci') return 'CI';
   if (source === 'final-gate') return 'Final gate';
+  if (source === SUITE_SOURCE) return 'Test suite';
   if (source.startsWith('security-test')) return 'Security test';
   if (source.endsWith('review')) return 'Review';
 

@@ -59,15 +59,15 @@ describe('runGate fix tier', () => {
     expect(ranGateSteps(world)).toEqual(['value-sets']);
   });
 
-  test('a source change runs value sets, typecheck, lint and unit', async () => {
+  test('a source change runs lint before the steps that read what it writes', async () => {
     const {context, world} = gateIn(['src/a.ts']);
 
     await runGate(context, 'fix', 'fix-1-1');
 
     expect(ranGateSteps(world)).toEqual([
+      'lint',
       'value-sets',
       'typecheck',
-      'lint',
       'unit',
     ]);
   });
@@ -83,16 +83,16 @@ describe('runGate fix tier', () => {
     expect(ranGateSteps(world)).toContain('unit');
   });
 
-  test('the maintainer repo runs the harness round ahead of typecheck, lint and unit', async () => {
+  test('the maintainer repo runs the harness round beside typecheck, ahead of unit', async () => {
     const {context, world} = gateIn(['src/a.ts'], {isMaintainerRepo: true});
 
     await runGate(context, 'fix', 'fix-1-1');
 
     expect(ranGateSteps(world)).toEqual([
-      'value-sets',
-      'verify-harness',
-      'typecheck',
       'lint',
+      'value-sets',
+      'typecheck',
+      'verify-harness',
       'unit',
     ]);
   });
@@ -106,8 +106,8 @@ describe('runGate fix tier', () => {
 
     expect(ranGateSteps(world).slice(0, 3)).toEqual([
       'cli-bundle',
+      'lint',
       'value-sets',
-      'verify-harness',
     ]);
   });
 
@@ -163,9 +163,11 @@ describe('runGate fix tier', () => {
       .filter((run) => run.isAsync)
       .map((run) => [run.command, ...run.args].join(' '));
 
-    expect(order.slice(0, 3)).toEqual([
+    expect(order.slice(0, 5)).toEqual([
+      'pnpm lint',
       '.gaia/cli/gaia value-sets',
       'node manifest-check',
+      'pnpm typecheck',
       'bash .gaia/tests/verify-harness.sh round',
     ]);
   });
@@ -188,7 +190,7 @@ describe('runGate fix tier', () => {
       gate: Record<string, number[]>;
       ranBeforeBuild: string[] | undefined;
     }[] = [
-      {gate: {}, ranBeforeBuild: ['cli-bundle', 'value-sets']},
+      {gate: {}, ranBeforeBuild: ['cli-bundle', 'lint', 'value-sets']},
       {gate: {'cli-bundle': [1]}, ranBeforeBuild: undefined},
       {gate: {'value-sets': [1]}, ranBeforeBuild: undefined},
     ];
@@ -254,7 +256,7 @@ describe('runGate fix tier', () => {
       isPassing: false,
       logFile: `${AUDIT}/gate-fix-1-1.log`,
     });
-    expect(ranGateSteps(world)).toEqual(['value-sets', 'typecheck', 'lint']);
+    expect(ranGateSteps(world)).toEqual(['lint']);
     expect(effects.files.get(result.logFile)).toMatch(
       /===== lint: pnpm lint\n[\s\S]*===== lint exit 1\n$/
     );

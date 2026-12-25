@@ -37,6 +37,8 @@ import {runFlow} from './run.js';
 import type {FlowContext} from './state.js';
 import {appendEvent} from './state.js';
 import {git} from './step-helpers.js';
+import {owedCommit} from './suite-owed.js';
+import {requireOwedSuite} from './suite.js';
 import {planTier} from './tier.js';
 import type {TierPlan} from './tier.js';
 import type {AuditFlow} from './index.js';
@@ -96,6 +98,18 @@ export const auditFlow: AuditFlow = async (session) => {
     ...headAccepts,
   ];
 
+  // For every way this run can end clean, the accepted park's below included.
+  const suiteContext = {
+    auditFolder: preflight.auditFolder,
+    effects,
+    mainRoot: options.mainRoot,
+    pr: options.pr,
+    root: options.root,
+    stage,
+    state,
+  };
+
+  state.owedSuiteCommit = owedCommit(suiteContext);
   state.isAcceptUnavailable = isRecorderChanged(roots, preflight.preAuditHead);
 
   // After a park that ran every stage, preflight decides whether an accept ends
@@ -177,6 +191,7 @@ export const auditFlow: AuditFlow = async (session) => {
       // No stage runs to raise the parked run's other leftovers again, and
       // the comment is edited in place, so they come from its record.
       state.leftovers.push(...parkedLeftovers(parked));
+      await requireOwedSuite(suiteContext);
 
       return;
     }
@@ -275,6 +290,7 @@ export const auditFlow: AuditFlow = async (session) => {
 
   try {
     await flow(context);
+    await requireOwedSuite(suiteContext);
   } finally {
     releaseExcluded(context);
   }

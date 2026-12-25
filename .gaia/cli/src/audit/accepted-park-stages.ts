@@ -13,6 +13,7 @@ import type {Flow} from './run-repair.js';
 import {finishFlow} from './run.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
+import {newSuiteState} from './suite.js';
 import {carryLeftovers} from './worthiness-recorded.js';
 
 /**
@@ -24,7 +25,11 @@ export const runStagesAfterAcceptedPark = async (
   context: FlowContext,
   steps: FlowSteps = flowSteps
 ): Promise<void> => {
-  const flow: Flow = {context, heldOut: [], steps};
+  const flow: Flow = {
+    context: {...context, suite: newSuiteState()},
+    heldOut: [],
+    steps,
+  };
 
   context.state.route = 'specialist';
   context.state.routeReason =

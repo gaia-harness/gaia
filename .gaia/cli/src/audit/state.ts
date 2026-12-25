@@ -13,6 +13,7 @@ import type {CallResult, CallSpec} from './model.js';
 import type {PreexistingProof} from './preexisting-check.js';
 import type {ProseBudget} from './prose-check.js';
 import type {SpecialistAuditSignal} from './signal.js';
+import type {SuiteState} from './suite.js';
 import type {TierPlan} from './tier.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
@@ -23,6 +24,9 @@ export const PR_BODY_FILE = 'PR body';
 
 /** The source every prose finding carries. */
 export const PROSE_SOURCE = 'prose-check';
+
+/** The source of the finding a failing full test suite raises: only a passing suite settles it. */
+export const SUITE_SOURCE = 'test-suite';
 
 /** Finding severities, most severe first. */
 export const severities = ['Critical', 'Major', 'Minor'] as const;
@@ -261,6 +265,8 @@ export type AuditState = {
   leftovers: Leftover[];
   /** What the advisory oracles found, once they ran: surfaced high or critical advisories, and the oracles with no result. */
   oracles?: {advisories: number; unfinished: readonly string[]};
+  /** The commit whose full test suite an earlier run left owed, when this run started. */
+  owedSuiteCommit?: string;
   /**
    * The finding ids an accepted park's record holds or its sibling and stale
    * reference summaries name, and every head's accepts hold, on its rerun
@@ -408,6 +414,11 @@ export type FlowContext = {
   /** Announces a stage that makes no model call; model calls announce their own. */
   stage?: (name: string) => void;
   state: AuditState;
+  /**
+   * Set in a flow that runs the full test suite beside its fix reviews, so its
+   * fixes' gate leaves the suite out; absent runs it before each commit.
+   */
+  suite?: SuiteState;
   /** The run's own temp root, removed when the run ends unless `--keep-temp` or a hook script still runs in it; every temp directory it makes lives inside. */
   temporaryRoot: string;
 };

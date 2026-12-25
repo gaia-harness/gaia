@@ -11,6 +11,7 @@ import {finding, summary} from './comment-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
 import {flowContext, proveNothing} from './fix-world.js';
 import {pairOf} from './pair-steps.js';
+import {passingSuite} from './suite-steps.js';
 
 const ANCESTOR = 'c'.repeat(40);
 
@@ -36,6 +37,7 @@ const steps: FlowSteps = {
   runPrReview: async () => [],
   runReview: async () => [],
   runReviewPair: async (...args) => pairOf(steps)(...args),
+  runSuite: passingSuite,
   runWorthiness: async () => {},
   waitForCi: async () => ({kind: 'green'}),
 };

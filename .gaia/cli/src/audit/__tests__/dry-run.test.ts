@@ -4,7 +4,7 @@
  * spent. Each scenario walks the whole flow from route to leftovers.
  */
 import {describe, expect, test} from 'vitest';
-import {finalTierSteps, fixTierSteps, valueSetsStep} from '../gate.js';
+import {finalTierSteps} from '../gate.js';
 import {explainedPark} from '../model.js';
 import {runFlow} from '../run.js';
 import type {FakeEffects} from './fake-effects.js';
@@ -113,6 +113,7 @@ describe('the audit flow, dry run', () => {
   test('specialist route: a Major is challenged, fixed and re-reviewed, a Minor recorded; the rest of the flow runs once', async () => {
     const world = newWorld({
       auditChanged: ['src/a.ts', 'scripts/b.sh'],
+      fixChanged: ['src/a.ts'],
       route: 'full\tthe branch touches a shell script',
       worthinessRoutes: [[testElement('evaluate')], [testElement('fix')]],
     });
@@ -145,8 +146,10 @@ describe('the audit flow, dry run', () => {
       /^\/code-review high --max-findings all base\.\.\.HEAD/
     );
     expect(specs[0]?.prompt).toContain(SHELL_ITEM);
+    // This world cannot tell whether the fixed file is protected, so the fix
+    // review reads the whole branch.
     expect(specs[4]?.prompt).toMatch(
-      /^\/code-review high --max-findings all head-1\.\.\.head-2/
+      /^\/code-review high --max-findings all base\.\.\.HEAD/
     );
     expect(context.state.route).toBe('specialist');
     expect(
@@ -158,11 +161,17 @@ describe('the audit flow, dry run', () => {
     expect(context.state.fixes.map((fix) => fix.outcome)).toEqual([
       'committed',
     ]);
-    expect(ranGateSteps(world)).toEqual(
-      [valueSetsStep, ...fixTierSteps, ...finalTierSteps].map(
-        (step) => step.name
-      )
-    );
+    // The suite runs once, beside the fix review and not before the commit.
+    expect(ranGateSteps(world)).toEqual([
+      'lint',
+      'value-sets',
+      'typecheck',
+      'unit',
+      ...finalTierSteps.map((step) => step.name),
+    ]);
+    expect(
+      world.runs.findIndex((argv) => argv.includes('test:ci'))
+    ).toBeGreaterThan(world.runs.findIndex((argv) => argv.includes('push')));
     expect(context.state.leftovers).toEqual([
       {
         class: 'worthiness/fix',

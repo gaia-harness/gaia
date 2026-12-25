@@ -10,7 +10,7 @@ import path from 'node:path';
 import {realEffects} from '../effects.js';
 import type {FixSession} from '../fix-session.js';
 import {releaseManifestStep} from '../gate-manifest.js';
-import {runSteps} from '../gate.js';
+import {runSteps} from '../gate-steps.js';
 import type {FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
 import {flowContext, scriptedCalls} from './fix-world.js';

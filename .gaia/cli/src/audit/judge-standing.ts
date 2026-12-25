@@ -13,6 +13,7 @@ import {explainedPark} from './model.js';
 import {confirmedForRepair, fixAndHold, park, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
 import type {Finding, FlowContext} from './state.js';
+import {SUITE_SOURCE} from './state.js';
 
 // The findings that each stand for a failing security test: held out, or
 // discarded with an abandoned fix.
@@ -142,7 +143,10 @@ export const judgeStanding = async (
     )
   );
 
-  const standing = confirmedForRepair(context, candidates);
+  // No ruling settles a failing test suite: only a passing one does.
+  const standing = confirmedForRepair(context, candidates).filter(
+    (finding) => finding.source !== SUITE_SOURCE
+  );
 
   for (const finding of standing) {
     // A redirect edits the tree the next ruling reads, and an earlier

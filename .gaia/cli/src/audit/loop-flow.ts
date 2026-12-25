@@ -8,6 +8,7 @@ import {authoredLines} from './authored-lines.js';
 import {
   firstReviews,
   prReviewPath,
+  settleSuite,
   specialistRounds,
 } from './bounded-rounds.js';
 import {confirmedFindings, publicName} from './challenge.js';
@@ -40,6 +41,7 @@ import type {Flow} from './run-repair.js';
 import {finishFlow} from './run.js';
 import type {Finding, FlowContext, LoopContext} from './state.js';
 import {isFixerNote, logEvent, PROSE_SOURCE} from './state.js';
+import {newSuiteState} from './suite.js';
 
 /** The steps the loop orders; vitest swaps in fakes. */
 export type LoopSteps = FlowSteps & {
@@ -108,6 +110,7 @@ const followMinorRedirects = async (
     ),
     'last-fix-review'
   );
+  await settleSuite(flow);
   await recordStanding(flow);
   parkOnStanding(flow.context);
 };
@@ -224,7 +227,14 @@ const withLoop = async (
   logEvent(context, {kind: 'route', reason, route: 'loop'});
 
   try {
-    await body({context: {...context, loop}, heldOut: [], steps}, loop);
+    await body(
+      {
+        context: {...context, loop, suite: newSuiteState()},
+        heldOut: [],
+        steps,
+      },
+      loop
+    );
   } finally {
     markAuthorship(context, loop);
   }
