@@ -45,6 +45,8 @@ export type FixOutcome = {
   abandoned?: FixAbandoned;
   after: string;
   before: string;
+  /** Targets whose fix went back to HEAD while the rest committed. */
+  dropped?: readonly Finding[];
   /** Majors raised for security tests still red after one code fix. */
   heldOut: Finding[];
   isCommitted: boolean;
@@ -269,6 +271,9 @@ export const runFix = async (
     ...(abandoned === undefined ? {} : {abandoned}),
     after: record.after,
     before,
+    ...(session.dropped === undefined ?
+      {}
+    : {dropped: session.dropped.findings}),
     heldOut: session.heldOut,
     isCommitted: record.isCommitted,
   };

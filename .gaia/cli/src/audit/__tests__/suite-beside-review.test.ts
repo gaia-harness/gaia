@@ -1,11 +1,13 @@
 /** The full test suite a fix owes, beside the fix review and through to the run's end. */
 import {describe, expect, test} from 'vitest';
+import {FixAbandoned} from '../fix-abandoned.js';
 import type {AuditStop} from '../model.js';
+import {runSuite} from '../suite.js';
 import {deferred} from './deferred.js';
 import type {FakeEffects} from './fake-effects.js';
 import {ok} from './fake-effects.js';
 import {finding} from './fix-world.js';
-import {fixesOf, MAJOR, stopOf} from './run-harness.js';
+import {fixesOf, MAJOR, MINOR, stopOf} from './run-harness.js';
 import {OWED_FILE, suiteFinding, suiteHarness} from './suite-harness.js';
 import type {SuiteAnswer} from './suite-harness.js';
 
@@ -26,14 +28,14 @@ describe('the suite beside a fix review', () => {
     );
     const suiteStart = deferred();
     const reviewStart = deferred();
-    const {runReview, runSuite} = run.steps;
+    const {runReview, runSuite: answerSuite} = run.steps;
 
     // Each answers only once the other has started, so one after the other hangs.
     run.steps.runSuite = async (...args) => {
       suiteStart.resolve(undefined);
       await reviewStart.promise;
 
-      return runSuite(...args);
+      return answerSuite(...args);
     };
 
     run.steps.runReview = async (...args) => {
@@ -116,7 +118,7 @@ describe('the suite beside a fix review', () => {
     const run = suiteHarness({reviews: {review: [MAJOR]}}, []);
     const effects = run.context.effects as FakeEffects;
     const {run: runCommand} = effects;
-    const {runReview, runSuite} = run.steps;
+    const {runReview, runSuite: answerSuite} = run.steps;
     let status = '';
     let treeBefore: string | undefined;
 
@@ -128,7 +130,7 @@ describe('the suite beside a fix review', () => {
     run.steps.runSuite = async (...args) => {
       status = '?? tmp';
 
-      return runSuite(...args);
+      return answerSuite(...args);
     };
 
     run.steps.runReview = async (...args) => {
@@ -143,6 +145,97 @@ describe('the suite beside a fix review', () => {
 
     expect(treeBefore).toContain('c1');
     expect(treeBefore).not.toContain('tmp');
+  });
+
+  test('Minors first tried together in the last round are each retried alone', async () => {
+    const minors = [MINOR, {...MINOR, line: 40}];
+    const run = suiteHarness(
+      {
+        reviews: {
+          'fix-review-1': [MAJOR],
+          'fix-review-2': minors,
+          review: [MAJOR],
+        },
+      },
+      []
+    );
+    const {runFix} = run.steps;
+    const fixed: [string, string[]][] = [];
+
+    run.context.isUnacceptedAuthored = () => true;
+
+    run.steps.runFix = async (...args) => {
+      fixed.push([args[1], args[2].map(({id}) => id)]);
+      const outcome = await runFix(...args);
+
+      if (args[1] !== 'last-round') return outcome;
+
+      for (const entry of args[2]) {
+        entry.outcome = 'open';
+        entry.notes.push('fix 1 failed: the gate failed');
+      }
+
+      return {
+        ...outcome,
+        abandoned: new FixAbandoned('the gate failed', 'the gate failed'),
+        isCommitted: false,
+      };
+    };
+
+    await stopOf(run);
+
+    expect(fixed.slice(-2)).toEqual([
+      ['last-round-retry-1', ['fix-review-2#1']],
+      ['last-round-retry-2', ['fix-review-2#2']],
+    ]);
+  });
+
+  test('a suite that changes the tree does not cost the review beside it', async () => {
+    const run = suiteHarness({reviews: {review: [MAJOR]}}, []);
+    let isKept: boolean | undefined;
+    const {runReview} = run.steps;
+
+    // The park `runSuite` throws, as the review's own tree check receives it.
+    run.steps.runSuite = async (context) => {
+      let status = '';
+
+      return runSuite(
+        {
+          ...context,
+          effects: {
+            ...context.effects,
+            run: (command, args, options) => {
+              if (!args.includes('--porcelain')) {
+                return context.effects.run(command, args, options);
+              }
+
+              const answer = ok(status);
+              status = '?? left.txt\n';
+
+              return answer;
+            },
+          },
+        },
+        'x'
+      );
+    };
+
+    run.steps.runReview = async (...args) => {
+      const {beside} = args[0];
+
+      if (args[1].step === 'fix-review-1' && beside !== undefined) {
+        isKept = await Promise.resolve(beside.settled).then(
+          () => false,
+          (error: unknown) => beside.isOwnTreeChange?.(error)
+        );
+      }
+
+      return runReview(...args);
+    };
+
+    await stopOf(run);
+
+    expect(isKept).toBe(true);
   });
 
   test('a suite that timed out runs again only after the review beside it', async () => {

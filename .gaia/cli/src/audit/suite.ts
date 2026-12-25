@@ -48,6 +48,40 @@ const isTimeout = ({exitCode, stderr, stdout}: ProcessResult): boolean =>
   exitCode === TIMED_OUT_EXIT ||
   (exitCode !== 0 && TEST_TIMEOUT.test(stdout + stderr));
 
+const TREE_CHANGE = 'changed the tree it ran in';
+
+/** Whether `failure` is the park for a suite that changed the tree. */
+export const isSuiteTreeChange = (failure: unknown): boolean =>
+  failure instanceof AuditStop && failure.message.includes(TREE_CHANGE);
+
+// The status lines, which are the last part of a tree snapshot.
+const statusLines = (snapshot: string): string[] =>
+  (snapshot.split('\0').at(-1) ?? '').split('\n').filter(Boolean);
+
+const addedPaths = (before: string, after: string): string[] => {
+  const earlier = new Set(statusLines(before));
+
+  return statusLines(after)
+    .filter((line) => !earlier.has(line))
+    .map((line) => line.slice(3));
+};
+
+// A failing suite's park is not unfinished only, so no comment on it can say
+// nothing blocks the merge. A timeout is no failure until its rerun.
+const treeChangePark = (
+  paths: readonly string[],
+  isFailing: boolean
+): AuditStop => {
+  if (!isFailing) return unfinishedPark(`the test suite ${TREE_CHANGE}`);
+
+  const named = paths.length === 0 ? '' : `: ${paths.join(', ')}`;
+
+  return new AuditStop(
+    'parked',
+    `the test suite failed and ${TREE_CHANGE}${named}`
+  );
+};
+
 /**
  * Runs the full suite on the tree as it stands and records nothing, since what
  * runs beside it may still be reading the audit's state. A suite that changes
@@ -83,8 +117,10 @@ export const runSuite = async (
     })
   );
 
-  if (snapshotTree(effects, root) !== before) {
-    throw unfinishedPark('the test suite changed the tree it ran in');
+  const after = snapshotTree(effects, root);
+
+  if (after !== before) {
+    throw treeChangePark(addedPaths(before, after), !isPassing && !isTimedOut);
   }
 
   return {head, isPassing, isTimedOut, logFile};

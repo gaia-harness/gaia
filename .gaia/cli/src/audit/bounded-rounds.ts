@@ -192,9 +192,10 @@ export const reviewOnce = async (
 /**
  * One fix and one fix review of the Minors `authoredOpenMinors` returns, of the
  * open wording findings, and of a failing test suite. A Minor whose abandoned
- * fix others shared is first fixed on its own, so one bad repair cannot cost the
- * rest theirs. With none left it does not run. The final wording check reads
- * what it writes.
+ * fix others shared is fixed on its own, before the shared fix or, when that
+ * one is what was abandoned, after it, so one bad repair cannot cost the rest
+ * theirs. With none left it does not run. The final wording check reads what it
+ * writes.
  */
 const lastRound = async (flow: Flow, wording: WordingState): Promise<void> => {
   const {context} = flow;
@@ -211,20 +212,43 @@ const lastRound = async (flow: Flow, wording: WordingState): Promise<void> => {
   if (left.length === 0 && alone.length === 0) return;
 
   const last: Flow = {...flow, isLastRound: true};
+  const retried: Finding[] = [];
   let earlier: FixOutcome | undefined;
 
-  for (const [index, finding] of alone.entries()) {
-    // eslint-disable-next-line no-await-in-loop -- each fix commits on the one before it
+  const fixNext = async (
+    label: string,
+    findings: readonly Finding[]
+  ): Promise<void> => {
     const fix = await fixRound(
       {...last, isFixReviewed: true},
-      `last-round-retry-${index + 1}`,
-      openFindings(withoutReportedSiblings(context, [finding]))
+      label,
+      openFindings(withoutReportedSiblings(context, findings))
     );
 
     earlier = earlier === undefined ? fix : joinFixes(earlier, fix);
+  };
+
+  const retryAlone = async (findings: readonly Finding[]): Promise<void> => {
+    for (const finding of findings) {
+      retried.push(finding);
+      // eslint-disable-next-line no-await-in-loop -- each fix commits on the one before it
+      await fixNext(`last-round-retry-${retried.length}`, [finding]);
+    }
+  };
+
+  await retryAlone(alone);
+
+  if (left.length > 0) {
+    await fixNext('last-round', left);
+    await retryAlone(
+      sharedAbandonMinors(context, context.state.findings).filter(
+        (finding) => !retried.includes(finding)
+      )
+    );
   }
 
-  await boundedFix(last, left, {earlier, label: 'last-round'});
+  // Every fix is made, so this is the round's one fix review and its judge.
+  await boundedFix(last, [], {earlier, label: 'last-round'});
   recordLeft(context, openWording(context, wording), NO_FIX_LANDED);
 };
 

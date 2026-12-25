@@ -34227,8 +34227,9 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
     if (origin === void 0) return [];
     const isFlagPassedOn = isHeldAsSecurity(context.state.findings, origin);
     const stale = isCommitted && origin.outcome !== "scope-exceeded" && dropped?.findings.includes(origin) !== true ? entry.staleReferences : [];
+    const siblings = origin.source === SUITE_SOURCE ? [] : entry.siblings;
     return [
-      ...entry.siblings.map((cited) => spelled(context, cited)).map((file2) => ({
+      ...siblings.map((cited) => spelled(context, cited)).map((file2) => ({
         ...sameDefect(origin, file2, isFlagPassedOn),
         file: file2,
         isStale: false,
@@ -38865,6 +38866,7 @@ var runFix = async (context, label, findings, {
     ...abandoned === void 0 ? {} : { abandoned },
     after: record2.after,
     before,
+    ...session.dropped === void 0 ? {} : { dropped: session.dropped.findings },
     heldOut: session.heldOut,
     isCommitted: record2.isCommitted
   };
@@ -39338,6 +39340,21 @@ import path65 from "node:path";
 var newSuiteState = () => ({ isRepairSpent: false });
 var TEST_TIMEOUT = /\b(?:Hook|Test) timed out in \d/;
 var isTimeout = ({ exitCode, stderr, stdout }) => exitCode === TIMED_OUT_EXIT2 || exitCode !== 0 && TEST_TIMEOUT.test(stdout + stderr);
+var TREE_CHANGE = "changed the tree it ran in";
+var isSuiteTreeChange = (failure2) => failure2 instanceof AuditStop && failure2.message.includes(TREE_CHANGE);
+var statusLines = (snapshot) => (snapshot.split("\0").at(-1) ?? "").split("\n").filter(Boolean);
+var addedPaths = (before, after) => {
+  const earlier = new Set(statusLines(before));
+  return statusLines(after).filter((line) => !earlier.has(line)).map((line) => line.slice(3));
+};
+var treeChangePark = (paths, isFailing) => {
+  if (!isFailing) return unfinishedPark(`the test suite ${TREE_CHANGE}`);
+  const named = paths.length === 0 ? "" : `: ${paths.join(", ")}`;
+  return new AuditStop(
+    "parked",
+    `the test suite failed and ${TREE_CHANGE}${named}`
+  );
+};
 var runSuite = async (context, name) => {
   const { auditFolder, effects, root } = context;
   const logFile = path65.join(auditFolder, `gate-suite-${name}.log`);
@@ -39363,8 +39380,9 @@ var runSuite = async (context, name) => {
       tier: "suite"
     })
   );
-  if (snapshotTree(effects, root) !== before) {
-    throw unfinishedPark("the test suite changed the tree it ran in");
+  const after = snapshotTree(effects, root);
+  if (after !== before) {
+    throw treeChangePark(addedPaths(before, after), !isPassing && !isTimedOut);
   }
   return { head, isPassing, isTimedOut, logFile };
 };
@@ -39510,11 +39528,13 @@ var fixAndHold = async (flow, label, findings) => {
   notePastReach(flow.context, noteCounts, fix);
   flow.heldOut.push(...fix.heldOut);
   if (fix.isCommitted) {
+    const prose = findings.filter(({ source }) => source === PROSE_SOURCE);
     recordLeft(
       flow.context,
-      findings.filter(({ source }) => source === PROSE_SOURCE),
-      "its fix left it"
+      prose.filter((finding) => fix.dropped?.includes(finding) === true),
+      NO_FIX_LANDED
     );
+    recordLeft(flow.context, prose, "its fix left it");
   }
   return fix;
 };
@@ -39600,7 +39620,14 @@ var reviewFix = async (flow, step, fix) => {
   const isTesting = isSuiteDue(context);
   const treeBefore = isTesting ? snapshotTree(context.effects, context.root) : "";
   const testing = isTesting ? steps.runSuite(context, step) : void 0;
-  const reading = testing === void 0 ? context : { ...context, beside: { settled: testing, treeBefore } };
+  const reading = testing === void 0 ? context : {
+    ...context,
+    beside: {
+      isOwnTreeChange: isSuiteTreeChange,
+      settled: testing,
+      treeBefore
+    }
+  };
   const checking = startWordingCheck(reading, steps.readProse, { fix, step });
   const settled = await Promise.allSettled([
     testing,
@@ -39812,16 +39839,32 @@ var lastRound = async (flow, wording) => {
   );
   if (left.length === 0 && alone.length === 0) return;
   const last = { ...flow, isLastRound: true };
+  const retried = [];
   let earlier;
-  for (const [index, finding] of alone.entries()) {
+  const fixNext = async (label, findings) => {
     const fix = await fixRound(
       { ...last, isFixReviewed: true },
-      `last-round-retry-${index + 1}`,
-      openFindings(withoutReportedSiblings(context, [finding]))
+      label,
+      openFindings(withoutReportedSiblings(context, findings))
     );
     earlier = earlier === void 0 ? fix : joinFixes(earlier, fix);
+  };
+  const retryAlone = async (findings) => {
+    for (const finding of findings) {
+      retried.push(finding);
+      await fixNext(`last-round-retry-${retried.length}`, [finding]);
+    }
+  };
+  await retryAlone(alone);
+  if (left.length > 0) {
+    await fixNext("last-round", left);
+    await retryAlone(
+      sharedAbandonMinors(context, context.state.findings).filter(
+        (finding) => !retried.includes(finding)
+      )
+    );
   }
-  await boundedFix(last, left, { earlier, label: "last-round" });
+  await boundedFix(last, [], { earlier, label: "last-round" });
   recordLeft(context, openWording(context, wording), NO_FIX_LANDED);
 };
 var recordPrBody = (found) => {

@@ -21,6 +21,7 @@ import {AuditStop, snapshotTree} from './model.js';
 import {changedPaths} from './path-classes.js';
 import {dropRecordedReRaised} from './preexisting-settle.js';
 import {recordLeft} from './prose-check.js';
+import {NO_FIX_LANDED} from './prose-repeats.js';
 import {foldTriedMinors} from './re-raised-minors.js';
 import {isCarriedJudged} from './re-report.js';
 import {fixReviewRange, isRecheckedOnceFixed} from './scoped-review.js';
@@ -28,7 +29,12 @@ import {isRecordedPreexisting} from './security-record.js';
 import {fulfilledOrThrow} from './side-by-side.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PROSE_SOURCE} from './state.js';
-import {isSuiteDue, recordSuite, settleTimeout} from './suite.js';
+import {
+  isSuiteDue,
+  isSuiteTreeChange,
+  recordSuite,
+  settleTimeout,
+} from './suite.js';
 import {recordWordingCheck, startWordingCheck} from './wording-beside.js';
 
 export const park = (
@@ -132,13 +138,17 @@ export const fixAndHold = async (
   flow.heldOut.push(...fix.heldOut);
 
   // As in the prose loop: a prose finding gets one fix. An abandoned round
-  // tried none, so there it stays open.
+  // tried none, so there it stays open. One whose fix was dropped had none land,
+  // so a later check that raises it again still gets it fixed.
   if (fix.isCommitted) {
+    const prose = findings.filter(({source}) => source === PROSE_SOURCE);
+
     recordLeft(
       flow.context,
-      findings.filter(({source}) => source === PROSE_SOURCE),
-      'its fix left it'
+      prose.filter((finding) => fix.dropped?.includes(finding) === true),
+      NO_FIX_LANDED
     );
+    recordLeft(flow.context, prose, 'its fix left it');
   }
 
   return fix;
@@ -328,7 +338,14 @@ export const reviewFix = async (
   const testing = isTesting ? steps.runSuite(context, step) : undefined;
   const reading =
     testing === undefined ? context : (
-      {...context, beside: {settled: testing, treeBefore}}
+      {
+        ...context,
+        beside: {
+          isOwnTreeChange: isSuiteTreeChange,
+          settled: testing,
+          treeBefore,
+        },
+      }
     );
   const checking = startWordingCheck(reading, steps.readProse, {fix, step});
   const settled = await Promise.allSettled([

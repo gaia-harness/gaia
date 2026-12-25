@@ -223,6 +223,16 @@ describe('runSuite', () => {
       verdict: 'parked',
     });
   });
+
+  test('a failing suite that leaves a file says both, as more than unfinished', async () => {
+    await expect(
+      suiteOf({exitCode: 1, status: ['', '?? left.txt\n']})
+    ).rejects.toMatchObject({
+      isUnfinishedOnly: false,
+      message: 'the test suite failed and changed the tree it ran in: left.txt',
+      verdict: 'parked',
+    });
+  });
 });
 
 const defaultRun = async (suiteExit: number) => {
