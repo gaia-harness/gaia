@@ -3,6 +3,7 @@
  * parameters and the call's arguments carry.
  */
 import type {
+  BinaryOperatorToken,
   BindingName,
   CallExpression,
   Expression,
@@ -10,29 +11,56 @@ import type {
   Node,
   ObjectLiteralExpression,
 } from 'typescript';
+import {unwrapExpression} from './ast.js';
 import type {StoryFactory, Ts} from './ast.js';
 
 export type Binding = {node: Expression | undefined; text: string};
 
 export type Bindings = ReadonlyMap<string, Binding>;
 
+/** JSX compiles an undotted tag starting in lowercase to a DOM element. */
+export const INTRINSIC_TAG = /^[a-z][^.]*$/u;
+
+export const isJsxTagName = (ts: Ts, node: Node): boolean => {
+  const {parent} = node;
+
+  return (
+    (ts.isJsxOpeningElement(parent) ||
+      ts.isJsxSelfClosingElement(parent) ||
+      ts.isJsxClosingElement(parent)) &&
+    parent.tagName === node
+  );
+};
+
 /**
- * Whether `node` names a property, method, JSX attribute, parameter or variable
- * rather than a value. Function, class, enum and accessor names are missed.
+ * Whether `node` names a property, method, accessor, label, type, DOM element,
+ * JSX attribute, parameter or variable rather than a value. Function, class and
+ * enum names are missed.
  */
 export const isNamePosition = (ts: Ts, node: Identifier): boolean => {
-  const {parent} = node;
+  const {parent, text} = node;
 
   return (
     ((ts.isPropertyAccessExpression(parent) ||
       ts.isPropertyAssignment(parent) ||
       ts.isMethodDeclaration(parent) ||
+      ts.isGetAccessorDeclaration(parent) ||
+      ts.isSetAccessorDeclaration(parent) ||
+      ts.isPropertyDeclaration(parent) ||
+      ts.isPropertySignature(parent) ||
+      ts.isMethodSignature(parent) ||
       ts.isJsxAttribute(parent) ||
       ts.isParameter(parent) ||
       ts.isVariableDeclaration(parent) ||
       ts.isBindingElement(parent)) &&
       parent.name === node) ||
-    (ts.isBindingElement(parent) && parent.propertyName === node)
+    (ts.isBindingElement(parent) && parent.propertyName === node) ||
+    ((ts.isLabeledStatement(parent) ||
+      ts.isBreakStatement(parent) ||
+      ts.isContinueStatement(parent)) &&
+      parent.label === node) ||
+    (ts.isTypeReferenceNode(parent) && parent.typeName === node) ||
+    (isJsxTagName(ts, node) && INTRINSIC_TAG.test(text))
   );
 };
 
@@ -147,6 +175,12 @@ export const isCaptured = (
   );
 };
 
+export const isAssignmentOperator = (
+  ts: Ts,
+  {kind}: BinaryOperatorToken
+): boolean =>
+  kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment;
+
 /**
  * Whether `node` is written to, alone or inside a destructuring target. A
  * shorthand target's default that is `node` itself (`{key = id}`) counts too:
@@ -157,9 +191,7 @@ export const isWritten = (ts: Ts, node: Node): boolean => {
 
   if (ts.isBinaryExpression(parent)) {
     return (
-      parent.left === node &&
-      parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-      parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+      parent.left === node && isAssignmentOperator(ts, parent.operatorToken)
     );
   }
 
@@ -192,7 +224,23 @@ export const isWritten = (ts: Ts, node: Node): boolean => {
   return isPatternPart && isWritten(ts, parent);
 };
 
-/** Whether the default of a parameter the call leaves off reads a parameter. */
+/**
+ * Whether the argument is missing or written as `undefined` or `void 0`, so the
+ * default applies. Any other expression giving `undefined` is missed.
+ */
+export const isOmitted = (
+  ts: Ts,
+  argument: Expression | undefined
+): boolean => {
+  if (!argument) return true;
+  const value = unwrapExpression(ts, argument);
+
+  return ts.isIdentifier(value) ?
+      value.text === 'undefined'
+    : ts.isVoidExpression(value) && ts.isLiteralExpression(value.expression);
+};
+
+/** Whether a default the call falls back to reads a parameter. */
 export const hasDependentDefault = (
   ts: Ts,
   {
@@ -201,10 +249,9 @@ export const hasDependentDefault = (
     factory,
   }: {bindings: Bindings; call: CallExpression; factory: StoryFactory}
 ): boolean =>
-  factory.node.parameters
-    .slice(call.arguments.length)
-    .some(
-      ({initializer}) =>
-        initializer !== undefined &&
-        outsideReads(ts, initializer).some((name) => bindings.has(name))
-    );
+  factory.node.parameters.some(
+    ({initializer}, index) =>
+      initializer !== undefined &&
+      isOmitted(ts, call.arguments[index]) &&
+      outsideReads(ts, initializer).some((name) => bindings.has(name))
+  );
