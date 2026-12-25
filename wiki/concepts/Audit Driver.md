@@ -28,7 +28,7 @@ The run uses the merge base's prompts, checklists, scripts, conventions and `.ga
 
 ## A call that fails
 
-A model call that fails in a way a second try can clear is tried once more. No call is tried more than twice. A failed or cut-off step is never read as one that found nothing.
+A model call that fails in a way a second try can clear is tried once more. No call is tried more than twice. A failed or cut-off review is never read as one that found nothing.
 
 | Failure | What the run does | When it fails again |
 | --- | --- | --- |
