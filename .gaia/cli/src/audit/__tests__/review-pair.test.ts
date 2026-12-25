@@ -88,7 +88,7 @@ describe('runReviewPair', () => {
     expect(context.state.prReviewedHead).toBeUndefined();
   });
 
-  test('a tree the PR reviewer changed is told to the first review as not its own', async () => {
+  test('a tree the PR reviewer changed is told to the first review as not its own, and leaves the head unreviewed', async () => {
     let isBlamedOnPrReview: boolean | undefined;
     const effects = worldEffects(newWorld());
     const {run} = effects;
@@ -113,6 +113,7 @@ describe('runReviewPair', () => {
     );
     expect(isBlamedOnPrReview).toBe(true);
     expect(summaries(context)).toEqual(['kept']);
+    expect(context.state.reviewedHead).toBeUndefined();
   });
 
   test('a first review with no answer parks, and the PR review is kept', async () => {

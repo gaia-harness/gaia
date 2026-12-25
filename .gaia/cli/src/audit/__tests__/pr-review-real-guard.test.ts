@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, expect, test} from 'vitest';
+import {afterEach, beforeEach, describe, expect, test} from 'vitest';
 import {execFileSync} from 'node:child_process';
 import {
   chmodSync,
@@ -12,6 +12,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {DetachedSpec, Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
+import {writeReadOnlySettings} from '../isolation.js';
 import type {ModelContext} from '../model.js';
 import {callModel} from '../model.js';
 import {runPrReview} from '../pr-review.js';
@@ -180,6 +181,106 @@ test('the real guard passes a first review that ends beside it with a security f
     prReview: [],
     review: [{isSecurity: true, summary: 'a hole'}],
   });
+});
+
+/** Runs the guard hook the audit's own read-only settings register, on `command`. */
+const runRegisteredGuard = (
+  {auditFolder, root}: FlowContext,
+  command: string
+): string => {
+  const settingsFile = writeReadOnlySettings(realEffects, {
+    auditFolder,
+    machineryRoot: REPOSITORY,
+    mainRoot: root,
+    root,
+  });
+  const {hooks} = JSON.parse(readFileSync(settingsFile, 'utf8')) as {
+    hooks: {PreToolUse: {hooks: {command: string}[]}[]};
+  };
+  const registered = hooks.PreToolUse.flatMap((entry) => entry.hooks).find(
+    (hook) => hook.command.includes('audit-code-review-guard.sh')
+  );
+
+  return execFileSync('bash', ['-c', registered?.command ?? 'exit 1'], {
+    encoding: 'utf8',
+    input: JSON.stringify({tool_input: {command}, tool_name: 'Bash'}),
+  });
+};
+
+const REFUSED = 'git log $HOME';
+
+/** Both reviews at once; `onReview` runs between the PR review's snapshot and its compare. */
+const pairWith = async (onReview: (context: FlowContext) => void) => {
+  const snapshotted = deferred();
+  const reviewed = deferred();
+  const {context} = setup((spec) => {
+    const output = outputPath(spec);
+
+    if (output === '') {
+      const act = async (): Promise<undefined> => {
+        await snapshotted.promise;
+        onReview(context);
+        reviewed.resolve(undefined);
+
+        return undefined;
+      };
+
+      return {exited: act(), result: '[]'};
+    }
+
+    writeFileSync(output, '[]');
+    snapshotted.resolve(undefined);
+
+    return {exited: reviewed.promise};
+  });
+
+  // The audit writes the settings before either review starts.
+  runRegisteredGuard(context, 'git status');
+
+  return runReviewPair(
+    context,
+    {label: 'Review', step: 'review'},
+    'HEAD...HEAD'
+  );
+};
+
+describe('while the first review runs beside the PR review', () => {
+  test('a git command the real hook refuses it is no change', async () => {
+    let answer = '';
+
+    await expect(
+      pairWith((context) => {
+        answer = runRegisteredGuard(context, REFUSED);
+      })
+    ).resolves.toMatchObject({prReview: [], review: []});
+    expect(answer).toContain('"permissionDecision": "deny"');
+  });
+
+  test.each([
+    ['another file among the calls', 'calls/other.txt'],
+    ['the brief', 'brief.md'],
+  ])('a write to %s still stops the run', async (_name, file) => {
+    await expect(
+      pairWith(({auditFolder}) => {
+        writeFileSync(path.join(auditFolder, file), 'x');
+      })
+    ).rejects.toThrow('the PR reviewer changed the tree');
+  });
+});
+
+test('a refused command is a change while no call runs beside the PR review', async () => {
+  const {context} = setup((spec) => {
+    writeFileSync(outputPath(spec), '[]');
+    runRegisteredGuard(context, REFUSED);
+
+    return {};
+  });
+
+  runRegisteredGuard(context, 'git status');
+
+  await expect(runPrReview(context)).rejects.toThrow(
+    'the PR reviewer changed the tree'
+  );
 });
 
 test('the real guard still stops on a reviewer write to any other run-folder file', async () => {

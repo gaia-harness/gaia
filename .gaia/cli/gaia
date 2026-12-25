@@ -31557,7 +31557,7 @@ var owedSuiteLine = (context, {
   if (owedSuiteCommit === void 0) return void 0;
   let ending = "this run ran the suite and it passed";
   if (owedCommit(context) !== void 0) {
-    ending = suitePassedHead === git(context, "rev-parse", "HEAD").stdout.trim() ? "the suite passed on this head, which does not hold that fix, so it stays owed" : "the suite has still not passed";
+    ending = suitePassedHead === git(context, "rev-parse", "HEAD").stdout.trim() ? "the suite passed on this head, which does not hold that commit, so it stays owed" : "the suite has still not passed";
   }
   return `an earlier audit run stopped before the full test suite passed on its fix; ${ending}`;
 };
@@ -34053,6 +34053,7 @@ var runTrackedFiles = (context, head) => {
   }
   return { isUnlisted: false, tracked: tracked2 };
 };
+var citedLine = (line) => typeof line === "number" && Number.isInteger(line) && line > 0 ? line : void 0;
 var addFindings = (context, source, raw) => {
   const { everyAccept = [], findings } = context.state;
   const head = git(context, "rev-parse", "HEAD");
@@ -34085,7 +34086,7 @@ var addFindings = (context, source, raw) => {
       isFlaggedSecurity: entry.security === true,
       isSecurity: entry.security === true,
       ...entry.sibling === true ? { isSibling: true } : {},
-      line: Number.isInteger(entry.line) ? entry.line : void 0,
+      line: citedLine(entry.line),
       notes: [],
       outcome: "open",
       ...raisedAt === "" ? {} : { raisedAt },
@@ -39339,7 +39340,16 @@ var fulfilledOrThrow = (context, settled) => {
 import path65 from "node:path";
 var newSuiteState = () => ({ isRepairSpent: false });
 var TEST_TIMEOUT = /\b(?:Hook|Test) timed out in \d/;
-var isTimeout = ({ exitCode, stderr, stdout }) => exitCode === TIMED_OUT_EXIT2 || exitCode !== 0 && TEST_TIMEOUT.test(stdout + stderr);
+var timeoutOf = ({
+  exitCode,
+  stderr,
+  stdout
+}) => {
+  if (exitCode === TIMED_OUT_EXIT2) {
+    return `reached its time limit of ${unitStep.timeoutSeconds} seconds`;
+  }
+  return exitCode !== 0 && TEST_TIMEOUT.test(stdout + stderr) ? "had a test reach its time limit" : void 0;
+};
 var TREE_CHANGE = "changed the tree it ran in";
 var isSuiteTreeChange = (failure2) => failure2 instanceof AuditStop && failure2.message.includes(TREE_CHANGE);
 var statusLines = (snapshot) => (snapshot.split("\0").at(-1) ?? "").split("\n").filter(Boolean);
@@ -39347,9 +39357,14 @@ var addedPaths = (before, after) => {
   const earlier = new Set(statusLines(before));
   return statusLines(after).filter((line) => !earlier.has(line)).map((line) => line.slice(3));
 };
-var treeChangePark = (paths, isFailing) => {
-  if (!isFailing) return unfinishedPark(`the test suite ${TREE_CHANGE}`);
+var treeChangePark = (paths, { isPassing, timeout }) => {
+  if (isPassing) return unfinishedPark(`the test suite ${TREE_CHANGE}`);
   const named = paths.length === 0 ? "" : `: ${paths.join(", ")}`;
+  if (timeout !== void 0) {
+    return unfinishedPark(
+      `the test suite ${timeout} and ${TREE_CHANGE}${named}`
+    );
+  }
   return new AuditStop(
     "parked",
     `the test suite failed and ${TREE_CHANGE}${named}`
@@ -39360,7 +39375,7 @@ var runSuite = async (context, name) => {
   const logFile = path65.join(auditFolder, `gate-suite-${name}.log`);
   const before = snapshotTree(effects, root);
   const head = git(context, "rev-parse", "HEAD").stdout.trim();
-  let isTimedOut = false;
+  let timeout;
   context.stage?.("Tests");
   const { isPassing } = await timeStage(
     context,
@@ -39372,7 +39387,7 @@ var runSuite = async (context, name) => {
         {
           ...unitStep,
           judge: (result) => {
-            isTimedOut = isTimeout(result);
+            timeout = timeoutOf(result);
             return { isFailing: result.exitCode !== 0, log: "" };
           }
         }
@@ -39382,9 +39397,9 @@ var runSuite = async (context, name) => {
   );
   const after = snapshotTree(effects, root);
   if (after !== before) {
-    throw treeChangePark(addedPaths(before, after), !isPassing && !isTimedOut);
+    throw treeChangePark(addedPaths(before, after), { isPassing, timeout });
   }
-  return { head, isPassing, isTimedOut, logFile };
+  return { head, isPassing, isTimedOut: timeout !== void 0, logFile };
 };
 var isSuiteDue = (context) => {
   const { suite } = context;
@@ -39936,10 +39951,261 @@ var specialistRounds = async (flow, { found, prReview, unchallenged }) => {
 };
 
 // src/audit/pr-review.ts
+import path68 from "node:path";
+
+// src/audit/isolation.ts
+import path67 from "node:path";
+
+// src/audit/child-permissions.ts
 import path66 from "node:path";
+var DRIVER_OWNED_FILES = [
+  "approved.md",
+  "brief.md",
+  "calls/**",
+  "child-sessions.txt",
+  "design-choices.md",
+  "distiller-input.md",
+  "events.jsonl",
+  "fix-*/**",
+  "gate-*.log",
+  "instructions.md",
+  "machinery/**",
+  "oracles/**",
+  "park-comment.md",
+  "pr-body.md",
+  "pr-comment.md",
+  "read-only-settings.json",
+  "worthiness/route.json",
+  "write-settings.json"
+];
+var UNREADABLE_BY_CHILDREN = "calls/**";
+var permissionRule = (tool, auditFolder, file2) => `${tool}(/${path66.join(auditFolder, file2)})`;
+var denyPrivateReads = (auditFolder) => ({
+  permissions: {
+    deny: [permissionRule("Read", auditFolder, UNREADABLE_BY_CHILDREN)]
+  }
+});
+var denyDriverFiles = (auditFolder) => ({
+  permissions: {
+    deny: [
+      ...DRIVER_OWNED_FILES.map(
+        (file2) => permissionRule("Edit", auditFolder, file2)
+      ),
+      ...denyPrivateReads(auditFolder).permissions.deny
+    ]
+  }
+});
+
+// src/audit/isolation.ts
+var HOOK_COMMAND_PREFIX = '"$(git rev-parse --show-toplevel 2>/dev/null || printf %s "${CLAUDE_PROJECT_DIR:-.}")/.claude/hooks/';
+var OWNER_ONLY = 384;
+var isObject2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+var parseSettings = (text, what) => {
+  if (text === void 0) return {};
+  try {
+    const parsed = JSON.parse(text);
+    if (isObject2(parsed)) return parsed;
+  } catch {
+  }
+  throw new Error(`${what} is not a JSON object`);
+};
+var PROJECT_DIR_HOOKS = /(")?\$\{?CLAUDE_PROJECT_DIR\}?(")?\/\.claude\/hooks\//g;
+var HOOKS_SEGMENT = ".claude/hooks/";
+var rewriteHookCommand = (command, hooksFolder) => {
+  const rewritten = command.replace(HOOK_COMMAND_PREFIX, `"${hooksFolder}/`).replaceAll(
+    PROJECT_DIR_HOOKS,
+    (_match, open2, close) => open2 === void 0 ? `"${hooksFolder}"/` : `"${hooksFolder}${close === void 0 ? "" : '"'}/`
+  );
+  if (rewritten.split(`${hooksFolder}/`).join("").includes(HOOKS_SEGMENT)) {
+    throw new Error(
+      `the merge base's .claude/settings.json registers a hook this audit cannot point at the base copy: ${command}`
+    );
+  }
+  return rewritten;
+};
+var rewriteHookCommands = (hooks, hooksFolder) => JSON.parse(
+  JSON.stringify(
+    hooks ?? {},
+    (key, value) => key === "command" && typeof value === "string" ? rewriteHookCommand(value, hooksFolder) : value
+  )
+);
+var concatenateLists = (first, second) => {
+  if (!isObject2(first) || !isObject2(second)) return second ?? first;
+  const merged = { ...first };
+  for (const [key, value] of Object.entries(second)) {
+    const existing = merged[key];
+    merged[key] = Array.isArray(existing) && Array.isArray(value) ? [...existing, ...value] : value;
+  }
+  return merged;
+};
+var mergeSettings = (base, overlay) => ({
+  ...base,
+  ...overlay,
+  hooks: concatenateLists(base.hooks, overlay.hooks),
+  permissions: concatenateLists(base.permissions, overlay.permissions)
+});
+var LOCAL_SETTINGS = ".claude/settings.local.json";
+var localProviderSettings = (effects, mainRoot) => {
+  const tracked2 = effects.run("git", [
+    "-C",
+    mainRoot,
+    "ls-files",
+    "--error-unmatch",
+    LOCAL_SETTINGS
+  ]);
+  if (tracked2.exitCode === 0) return {};
+  const local = parseSettings(
+    effects.readFile(path67.join(mainRoot, LOCAL_SETTINGS)),
+    `your ${LOCAL_SETTINGS}`
+  );
+  return {
+    ...local.apiKeyHelper === void 0 ? {} : { apiKeyHelper: local.apiKeyHelper },
+    ...local.env === void 0 ? {} : { env: local.env }
+  };
+};
+var baseProjectSettings = (effects, { machineryRoot, mainRoot }) => {
+  const committed = parseSettings(
+    effects.readFile(path67.join(machineryRoot, ".claude/settings.json")),
+    "the merge base's .claude/settings.json"
+  );
+  const local = localProviderSettings(effects, mainRoot);
+  const settings = {
+    ...committed,
+    ...local,
+    ...isObject2(committed.env) && isObject2(local.env) ? { env: { ...committed.env, ...local.env } } : {}
+  };
+  if (settings.hooks === void 0) return settings;
+  return {
+    ...settings,
+    hooks: rewriteHookCommands(
+      settings.hooks,
+      path67.join(machineryRoot, ".claude/hooks")
+    )
+  };
+};
+var baseInstructions = (effects, machineryRoot) => {
+  const rootInstructions = path67.join(machineryRoot, "CLAUDE.md");
+  const listed = effects.run("find", [
+    machineryRoot,
+    "-path",
+    path67.join(machineryRoot, ".gaia"),
+    "-prune",
+    "-o",
+    "-type",
+    "f",
+    "(",
+    "-name",
+    "CLAUDE.md",
+    "-o",
+    "-path",
+    "*/.claude/rules/*.md",
+    ")",
+    "-print"
+  ]);
+  const others = listed.exitCode === 0 ? listed.stdout.split("\n").filter((file2) => file2 !== "" && file2 !== rootInstructions).toSorted((first, second) => first.localeCompare(second)) : [];
+  return [rootInstructions, ...others].map((file2) => ({ file: file2, text: effects.readFile(file2) })).filter(
+    (entry) => entry.text !== void 0
+  ).map(
+    ({ file: file2, text }) => `# ${path67.relative(machineryRoot, file2)}
+
+${text.trim()}
+`
+  ).join("\n");
+};
+var removeChildSettings = (effects, auditFolder) => {
+  effects.run("rm", [
+    "-f",
+    path67.join(auditFolder, "write-settings.json"),
+    path67.join(auditFolder, "read-only-settings.json")
+  ]);
+};
+var writeChildIsolation = (effects, {
+  auditFolder,
+  machineryRoot,
+  mainRoot
+}) => {
+  const writeSettingsFile = path67.join(auditFolder, "write-settings.json");
+  const instructions = baseInstructions(effects, machineryRoot);
+  effects.writeFile(
+    writeSettingsFile,
+    `${JSON.stringify(
+      mergeSettings(
+        baseProjectSettings(effects, { machineryRoot, mainRoot }),
+        denyDriverFiles(auditFolder)
+      ),
+      void 0,
+      2
+    )}
+`,
+    OWNER_ONLY
+  );
+  if (instructions === "") return { writeSettingsFile };
+  const instructionsFile = path67.join(auditFolder, "instructions.md");
+  effects.writeFile(instructionsFile, instructions);
+  return { instructionsFile, writeSettingsFile };
+};
+var withoutPermissions = (settings) => {
+  const rest = { ...settings };
+  delete rest.permissions;
+  return rest;
+};
+var guardDenialsFile = (auditFolder) => path67.join(auditFolder, "calls", "guard-denials.jsonl");
+var writeReadOnlySettings = (effects, {
+  auditFolder,
+  machineryRoot,
+  mainRoot,
+  root
+}) => {
+  const library = path67.join(
+    machineryRoot,
+    ".gaia/scripts/audit-code-review-child.sh"
+  );
+  const guard2 = path67.join(
+    machineryRoot,
+    ".gaia/scripts/audit-code-review-guard.sh"
+  );
+  const attempt = path67.dirname(guardDenialsFile(auditFolder));
+  const settingsFile = path67.join(auditFolder, "read-only-settings.json");
+  effects.mkdir(attempt);
+  const printed = effects.run("bash", [
+    "-c",
+    '. "$1" && print_child_settings "$2" "$3" "$4"',
+    "print-child-settings",
+    library,
+    root,
+    attempt,
+    guard2
+  ]);
+  if (printed.exitCode !== 0 || printed.stdout.trim() === "") {
+    throw new Error(
+      `could not print the read-only child settings: ${printed.stderr.trim()}`
+    );
+  }
+  effects.writeFile(
+    settingsFile,
+    `${JSON.stringify(
+      mergeSettings(
+        mergeSettings(
+          withoutPermissions(
+            baseProjectSettings(effects, { machineryRoot, mainRoot })
+          ),
+          JSON.parse(printed.stdout)
+        ),
+        denyPrivateReads(auditFolder)
+      ),
+      void 0,
+      2
+    )}
+`,
+    OWNER_ONLY
+  );
+  return settingsFile;
+};
+
+// src/audit/pr-review.ts
 var ATTEMPTS = 2;
 var PR_REVIEWER_CHANGED_TREE = "the PR reviewer changed the tree";
-var script = (context, name) => path66.join(context.machineryRoot, ".gaia/scripts", name);
+var script = (context, name) => path68.join(context.machineryRoot, ".gaia/scripts", name);
 var narrowToDelta = (context, bundle) => {
   const plan = context.state.tier;
   if (plan === void 0 || plan.tier === "full" || plan.prReviewedHead === void 0 || holdsSecurity(context.state.findings)) {
@@ -39962,26 +40228,26 @@ var narrowToDelta = (context, bundle) => {
   const delta = scope === void 0 ? void 0 : context.effects.readFile(scope.contextFile);
   if (scope === void 0 || delta === void 0) return;
   const head = since.slice(0, 9);
-  const priorFindingsFile = path66.join(bundle, "prior-findings.json");
-  const diffFile = path66.join(bundle, "diff.patch");
+  const priorFindingsFile = path68.join(bundle, "prior-findings.json");
+  const diffFile = path68.join(bundle, "diff.patch");
   context.effects.writeFile(
     priorFindingsFile,
     context.effects.readFile(scope.priorFindingsFile) ?? "[]\n"
   );
   context.effects.writeFile(diffFile, delta);
   context.effects.writeFile(
-    path66.join(bundle, "changed-files.txt"),
+    path68.join(bundle, "changed-files.txt"),
     `${paths.join("\n")}
 `
   );
   context.effects.appendFile(
-    path66.join(bundle, "bundle.md"),
+    path68.join(bundle, "bundle.md"),
     `
 diff.patch and changed-files.txt start at ${head}, not at the merge base above.
 `
   );
   context.effects.appendFile(
-    path66.join(bundle, "spec.md"),
+    path68.join(bundle, "spec.md"),
     `
 
 This review covers only the changes since ${head}: an earlier run reviewed the pull request up to it. Each hunk in diff.patch is shown with its whole enclosing function or section.
@@ -39995,7 +40261,7 @@ This review covers only the changes since ${head}: an earlier run reviewed the p
 };
 var DESIGN_CHOICES_COPY = "design-choices.md";
 var buildBundle = (context, directory) => {
-  const bundle = path66.join(directory, "bundle");
+  const bundle = path68.join(directory, "bundle");
   const built = context.effects.run("bash", [
     script(context, "pr-review-bundle.sh"),
     "--root",
@@ -40016,9 +40282,9 @@ var buildBundle = (context, directory) => {
     );
   }
   const brief = context.effects.readFile(context.briefFile) ?? "";
-  context.effects.writeFile(path66.join(bundle, "spec.md"), brief);
+  context.effects.writeFile(path68.join(bundle, "spec.md"), brief);
   context.effects.writeFile(
-    path66.join(bundle, DESIGN_CHOICES_COPY),
+    path68.join(bundle, DESIGN_CHOICES_COPY),
     context.designChoicesFile === void 0 ? "" : context.effects.readFile(context.designChoicesFile) ?? ""
   );
   const recheck = narrowToDelta(context, bundle);
@@ -40034,18 +40300,19 @@ var guard = (context, args) => {
     exitCode: result.exitCode
   };
 };
-var driverFiles = (context, steps) => [
-  ...steps.flatMap(
-    (step) => ["prompt.txt", "out.json", "stderr.txt"].map(
-      (suffix) => path66.join(context.auditFolder, "calls", `${step}.${suffix}`)
+var driverFiles = (context, step, stepsBeside) => [
+  ...[step, ...stepsBeside].flatMap(
+    (name) => ["prompt.txt", "out.json", "stderr.txt"].map(
+      (suffix) => path68.join(context.auditFolder, "calls", `${name}.${suffix}`)
     )
   ),
-  path66.join(context.auditFolder, "events.jsonl")
+  ...stepsBeside.length === 0 ? [] : [guardDenialsFile(context.auditFolder)],
+  path68.join(context.auditFolder, "events.jsonl")
 ];
 var attemptReview = async (context, paths, attempt) => {
-  const before = path66.join(paths.directory, `guard-before-${attempt}.json`);
-  const after = path66.join(paths.directory, `guard-after-${attempt}.json`);
-  const output2 = path66.join(paths.directory, "pr-review.json");
+  const before = path68.join(paths.directory, `guard-before-${attempt}.json`);
+  const after = path68.join(paths.directory, `guard-after-${attempt}.json`);
+  const output2 = path68.join(paths.directory, "pr-review.json");
   const step = `${paths.step}-${attempt}`;
   const snapshot = guard(context, [
     "snapshot",
@@ -40057,7 +40324,7 @@ var attemptReview = async (context, paths, attempt) => {
     String(context.pr),
     "--out",
     before,
-    ...driverFiles(context, [step, ...paths.stepsBeside]).flatMap((file2) => [
+    ...driverFiles(context, step, paths.stepsBeside).flatMap((file2) => [
       "--exempt",
       file2
     ])
@@ -40079,7 +40346,7 @@ var attemptReview = async (context, paths, attempt) => {
         OUTPUT: output2,
         SCRATCH: paths.scratch
       }),
-      ...minorLimits(context, path66.join(paths.bundle, DESIGN_CHOICES_COPY)),
+      ...minorLimits(context, path68.join(paths.bundle, DESIGN_CHOICES_COPY)),
       ...paths.recheck === void 0 ? [] : [paths.recheck]
     ].join("\n"),
     shape: "agentWrite",
@@ -40190,6 +40457,7 @@ var recordReview = (context, { range, raw, step }) => {
 var runReview = async (context, call, range) => recordReview(context, await readReview(context, call, range));
 
 // src/audit/review-pair.ts
+var isPrReviewerTreeChange = (failure2) => failure2 instanceof AuditStop && failure2.message === PR_REVIEWER_CHANGED_TREE;
 var runReviewPair = async (context, call, range) => {
   const treeBefore = snapshotTree(context.effects, context.root);
   const prReviewing = readPrReview(context, {
@@ -40200,7 +40468,7 @@ var runReviewPair = async (context, call, range) => {
       {
         ...context,
         beside: {
-          isOwnTreeChange: (failure2) => failure2 instanceof AuditStop && failure2.message === PR_REVIEWER_CHANGED_TREE,
+          isOwnTreeChange: isPrReviewerTreeChange,
           settled: prReviewing,
           treeBefore
         }
@@ -40214,7 +40482,7 @@ var runReviewPair = async (context, call, range) => {
   const reviewFindings = review.status === "fulfilled" ? recordReview(context, review.value) : [];
   const isWidened = review.status === "fulfilled" && prReview.status === "fulfilled" && prReview.value.isNarrowed && holdsSecurity(context.state.findings);
   const prReviewFindings = prReview.status === "fulfilled" ? recordPrReview(context, prReview.value) : [];
-  if (review.status === "fulfilled") {
+  if (review.status === "fulfilled" && !(prReview.status === "rejected" && isPrReviewerTreeChange(prReview.reason))) {
     context.state.reviewedHead = context.preAuditHead;
   }
   fulfilledOrThrow(context, [prReview, review]);
@@ -40226,13 +40494,13 @@ var runReviewPair = async (context, call, range) => {
 };
 
 // src/audit/worthiness.ts
-import path67 from "node:path";
+import path69 from "node:path";
 var runWorthinessStep = ({ effects, machineryRoot }, verb, args) => effects.run("bash", [
-  path67.join(machineryRoot, ".gaia/scripts/worthiness-step.sh"),
+  path69.join(machineryRoot, ".gaia/scripts/worthiness-step.sh"),
   verb,
   ...args
 ]);
-var recordedFile = (runFolder) => path67.join(runFolder, "recorded-residuals.jsonl");
+var recordedFile = (runFolder) => path69.join(runFolder, "recorded-residuals.jsonl");
 var pruneReportSchema = external_exports.object({ unread: external_exports.array(external_exports.string()) });
 var unreadFiles = (stdout) => pruneReportSchema.safeParse(parseJson(stdout.trim())).data?.unread;
 var pruneRecordedTests = (context) => {
@@ -40303,9 +40571,9 @@ var routeOnce = (context) => {
 };
 var evaluate = async (context, elements) => {
   const toEvaluate = elements.filter(({ route }) => route === "evaluate");
-  const folder = path67.join(context.auditFolder, "worthiness");
-  const routeFile = path67.join(folder, "route.json");
-  const verdictFile = path67.join(folder, "verdicts.json");
+  const folder = path69.join(context.auditFolder, "worthiness");
+  const routeFile = path69.join(folder, "route.json");
+  const verdictFile = path69.join(folder, "verdicts.json");
   context.effects.mkdir(folder);
   context.effects.writeFile(routeFile, JSON.stringify(elements));
   const before = snapshotTree(context.effects, context.root, "no");
@@ -40429,7 +40697,7 @@ var flowSteps = {
 };
 
 // src/audit/parked-minors.ts
-import path68 from "node:path";
+import path70 from "node:path";
 
 // src/audit/accept-defects.ts
 var isSameContent = (one, other) => one.file === other.file && one.summary === other.summary && (one.file !== "" || one.id === other.id);
@@ -40474,7 +40742,7 @@ var recordAtHead = (context) => {
   const parsed = auditRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(
-        path68.join(
+        path70.join(
           recordDirectory(context.mainRoot),
           `record-${context.preAuditHead}.json`
         )
@@ -40709,7 +40977,7 @@ var runFlow = async (context, steps = flowSteps) => {
 
 // src/schemas/finding-class.ts
 import { existsSync as existsSync4, readFileSync as readFileSync9 } from "node:fs";
-import path69 from "node:path";
+import path71 from "node:path";
 var FINDING_CLASS_PREFIXES = [
   "react-doctor",
   "axe",
@@ -40842,7 +41110,7 @@ var reportMalformed = (message) => {
   return { malformed: true, vocabulary: EMPTY_FINDING_CLASS_VOCABULARY };
 };
 var readProjectFindingClassesChecked = (repoRoot) => {
-  const filePath = path69.join(repoRoot, ".gaia", "finding-classes.json");
+  const filePath = path71.join(repoRoot, ".gaia", "finding-classes.json");
   if (!existsSync4(filePath)) {
     return { malformed: false, vocabulary: EMPTY_FINDING_CLASS_VOCABULARY };
   }
@@ -41029,10 +41297,10 @@ var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
 };
 
 // src/audit/brief.ts
-import path72 from "node:path";
+import path74 from "node:path";
 
 // src/audit/brief-sources.ts
-import path70 from "node:path";
+import path72 from "node:path";
 
 // src/audit/closing-issues.ts
 var WRITE_PERMISSIONS = /* @__PURE__ */ new Set(["admin", "write"]);
@@ -41127,11 +41395,11 @@ var captureRow = (row) => {
   return { kind: row.kind, text: lines2.join("\n"), ts: row.ts, userTexts };
 };
 var readCaptureRows = (effects, mainRoot, runFolder) => {
-  const sessionIds = (effects.readFile(path70.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
+  const sessionIds = (effects.readFile(path72.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
   const sessions = new Set(sessionIds);
   const rows = [];
   for (const sessionId of sessions) {
-    const file2 = path70.join(
+    const file2 = path72.join(
       mainRoot,
       ".gaia/local/captures",
       `${sessionId}.jsonl`
@@ -41176,7 +41444,7 @@ var readPullRequest = (effects, root, pr) => {
 };
 
 // src/audit/redact-secrets.ts
-import path71 from "node:path";
+import path73 from "node:path";
 var SECRET_HOOK_TIMEOUT_SECONDS = 30;
 var REDACTED = "[redacted: held a secret]";
 var UNCHECKED_REDACTED = "[redacted: not checked for a secret]";
@@ -41208,7 +41476,7 @@ var redactSecrets = async (effects, {
   onQuoteRedacted,
   root
 }, requirements) => {
-  const hook = path71.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
+  const hook = path73.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
   const state = { hasTimedOut: false };
   const check2 = async (content) => {
     if (state.hasTimedOut) return "unchecked";
@@ -41336,13 +41604,13 @@ var buildBrief = async (input2, call) => {
     sessions,
     usedPrDescription: context.description !== ""
   };
-  const briefFile = path72.join(auditFolder, "brief.md");
+  const briefFile = path74.join(auditFolder, "brief.md");
   const hasSource = kept.length > 0 || sources.issues.length > 0 || sources.usedPrDescription;
   let requirements = [];
   if (hasSource) {
-    const inputFile = path72.join(auditFolder, "distiller-input.md");
+    const inputFile = path74.join(auditFolder, "distiller-input.md");
     const template = effects.readFile(
-      path72.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
+      path74.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
     );
     if (template === void 0) {
       throw new Error("cannot read .gaia/audit/prompts/distiller.md");
@@ -41392,7 +41660,7 @@ var buildBrief = async (input2, call) => {
   }
   effects.writeFile(briefFile, renderBrief(requirements, rulings));
   const writeSection = (name, heading) => {
-    const file2 = path72.join(auditFolder, name);
+    const file2 = path74.join(auditFolder, name);
     const section = bodySection(context.description, heading);
     effects.writeFile(file2, section === "" ? "" : `${section}
 `);
@@ -41517,7 +41785,7 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
 };
 
 // src/audit/judge-minors.ts
-import path73 from "node:path";
+import path75 from "node:path";
 var PROMPT3 = "judge-minors";
 var REVIEW_PROMPT = ".gaia/audit/prompts/review.md";
 var HEAD_READ_TIMEOUT_SECONDS = 30;
@@ -41541,7 +41809,7 @@ var minorRulingsSchema = external_exports.object({
 var MINOR_RULINGS_SCHEMA = external_exports.toJSONSchema(minorRulingsSchema);
 var machineryLines = (context) => new Set(
   (context.effects.readFile(
-    path73.join(context.machineryRoot, REVIEW_PROMPT)
+    path75.join(context.machineryRoot, REVIEW_PROMPT)
   ) ?? "").split("\n").filter((line) => line.includes(THREAT_MODEL_PAGE))
 );
 var reviewPromptAtHead = (context) => {
@@ -41575,7 +41843,7 @@ var minorRefutation = (context, { evidence, reasoning }) => {
 var judgeMinors = async (context, findings) => {
   if (findings.length === 0) return [];
   if (context.effects.readFile(
-    path73.join(context.machineryRoot, ".gaia/audit/prompts", `${PROMPT3}.md`)
+    path75.join(context.machineryRoot, ".gaia/audit/prompts", `${PROMPT3}.md`)
   ) === void 0) {
     throw explainedPark(
       `the merge base has no ${PROMPT3} prompt, so no judge ruled on the Minors the fix round left unfixed`,
@@ -41975,7 +42243,7 @@ var auditFlow = async (session) => {
 };
 
 // src/audit/autonomy.ts
-import path74 from "node:path";
+import path76 from "node:path";
 var autonomyFacts = (context) => {
   const probe = context.effects.run(
     "bash",
@@ -41983,7 +42251,7 @@ var autonomyFacts = (context) => {
       "-c",
       '[ "$CLAUDE_CODE_ENTRYPOINT" = cli ] || printf "nonterminal "; . "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; exit 0',
       "autonomy",
-      path74.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
+      path76.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
       context.root
     ],
     { cwd: context.root }
@@ -42024,255 +42292,6 @@ var emptyBriefLine = (summary) => {
   const isAnyDropped = (sources.contextOnlyDropped ?? 0) + (sources.quoteDropped?.length ?? 0) > 0;
   const outcome = isAnyDropped ? "kept from" : "found in";
   return emptySources === "" ? void 0 : `No requirement ${outcome} ${emptySources}; the audit judged against the code alone.${droppedRequirementsNote(sources)}`;
-};
-
-// src/audit/isolation.ts
-import path76 from "node:path";
-
-// src/audit/child-permissions.ts
-import path75 from "node:path";
-var DRIVER_OWNED_FILES = [
-  "approved.md",
-  "brief.md",
-  "calls/**",
-  "child-sessions.txt",
-  "design-choices.md",
-  "distiller-input.md",
-  "events.jsonl",
-  "fix-*/**",
-  "gate-*.log",
-  "instructions.md",
-  "machinery/**",
-  "oracles/**",
-  "park-comment.md",
-  "pr-body.md",
-  "pr-comment.md",
-  "read-only-attempt/**",
-  "read-only-settings.json",
-  "worthiness/route.json",
-  "write-settings.json"
-];
-var UNREADABLE_BY_CHILDREN = "calls/**";
-var permissionRule = (tool, auditFolder, file2) => `${tool}(/${path75.join(auditFolder, file2)})`;
-var denyPrivateReads = (auditFolder) => ({
-  permissions: {
-    deny: [permissionRule("Read", auditFolder, UNREADABLE_BY_CHILDREN)]
-  }
-});
-var denyDriverFiles = (auditFolder) => ({
-  permissions: {
-    deny: [
-      ...DRIVER_OWNED_FILES.map(
-        (file2) => permissionRule("Edit", auditFolder, file2)
-      ),
-      ...denyPrivateReads(auditFolder).permissions.deny
-    ]
-  }
-});
-
-// src/audit/isolation.ts
-var HOOK_COMMAND_PREFIX = '"$(git rev-parse --show-toplevel 2>/dev/null || printf %s "${CLAUDE_PROJECT_DIR:-.}")/.claude/hooks/';
-var OWNER_ONLY = 384;
-var isObject2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-var parseSettings = (text, what) => {
-  if (text === void 0) return {};
-  try {
-    const parsed = JSON.parse(text);
-    if (isObject2(parsed)) return parsed;
-  } catch {
-  }
-  throw new Error(`${what} is not a JSON object`);
-};
-var PROJECT_DIR_HOOKS = /(")?\$\{?CLAUDE_PROJECT_DIR\}?(")?\/\.claude\/hooks\//g;
-var HOOKS_SEGMENT = ".claude/hooks/";
-var rewriteHookCommand = (command, hooksFolder) => {
-  const rewritten = command.replace(HOOK_COMMAND_PREFIX, `"${hooksFolder}/`).replaceAll(
-    PROJECT_DIR_HOOKS,
-    (_match, open2, close) => open2 === void 0 ? `"${hooksFolder}"/` : `"${hooksFolder}${close === void 0 ? "" : '"'}/`
-  );
-  if (rewritten.split(`${hooksFolder}/`).join("").includes(HOOKS_SEGMENT)) {
-    throw new Error(
-      `the merge base's .claude/settings.json registers a hook this audit cannot point at the base copy: ${command}`
-    );
-  }
-  return rewritten;
-};
-var rewriteHookCommands = (hooks, hooksFolder) => JSON.parse(
-  JSON.stringify(
-    hooks ?? {},
-    (key, value) => key === "command" && typeof value === "string" ? rewriteHookCommand(value, hooksFolder) : value
-  )
-);
-var concatenateLists = (first, second) => {
-  if (!isObject2(first) || !isObject2(second)) return second ?? first;
-  const merged = { ...first };
-  for (const [key, value] of Object.entries(second)) {
-    const existing = merged[key];
-    merged[key] = Array.isArray(existing) && Array.isArray(value) ? [...existing, ...value] : value;
-  }
-  return merged;
-};
-var mergeSettings = (base, overlay) => ({
-  ...base,
-  ...overlay,
-  hooks: concatenateLists(base.hooks, overlay.hooks),
-  permissions: concatenateLists(base.permissions, overlay.permissions)
-});
-var LOCAL_SETTINGS = ".claude/settings.local.json";
-var localProviderSettings = (effects, mainRoot) => {
-  const tracked2 = effects.run("git", [
-    "-C",
-    mainRoot,
-    "ls-files",
-    "--error-unmatch",
-    LOCAL_SETTINGS
-  ]);
-  if (tracked2.exitCode === 0) return {};
-  const local = parseSettings(
-    effects.readFile(path76.join(mainRoot, LOCAL_SETTINGS)),
-    `your ${LOCAL_SETTINGS}`
-  );
-  return {
-    ...local.apiKeyHelper === void 0 ? {} : { apiKeyHelper: local.apiKeyHelper },
-    ...local.env === void 0 ? {} : { env: local.env }
-  };
-};
-var baseProjectSettings = (effects, { machineryRoot, mainRoot }) => {
-  const committed = parseSettings(
-    effects.readFile(path76.join(machineryRoot, ".claude/settings.json")),
-    "the merge base's .claude/settings.json"
-  );
-  const local = localProviderSettings(effects, mainRoot);
-  const settings = {
-    ...committed,
-    ...local,
-    ...isObject2(committed.env) && isObject2(local.env) ? { env: { ...committed.env, ...local.env } } : {}
-  };
-  if (settings.hooks === void 0) return settings;
-  return {
-    ...settings,
-    hooks: rewriteHookCommands(
-      settings.hooks,
-      path76.join(machineryRoot, ".claude/hooks")
-    )
-  };
-};
-var baseInstructions = (effects, machineryRoot) => {
-  const rootInstructions = path76.join(machineryRoot, "CLAUDE.md");
-  const listed = effects.run("find", [
-    machineryRoot,
-    "-path",
-    path76.join(machineryRoot, ".gaia"),
-    "-prune",
-    "-o",
-    "-type",
-    "f",
-    "(",
-    "-name",
-    "CLAUDE.md",
-    "-o",
-    "-path",
-    "*/.claude/rules/*.md",
-    ")",
-    "-print"
-  ]);
-  const others = listed.exitCode === 0 ? listed.stdout.split("\n").filter((file2) => file2 !== "" && file2 !== rootInstructions).toSorted((first, second) => first.localeCompare(second)) : [];
-  return [rootInstructions, ...others].map((file2) => ({ file: file2, text: effects.readFile(file2) })).filter(
-    (entry) => entry.text !== void 0
-  ).map(
-    ({ file: file2, text }) => `# ${path76.relative(machineryRoot, file2)}
-
-${text.trim()}
-`
-  ).join("\n");
-};
-var removeChildSettings = (effects, auditFolder) => {
-  effects.run("rm", [
-    "-f",
-    path76.join(auditFolder, "write-settings.json"),
-    path76.join(auditFolder, "read-only-settings.json")
-  ]);
-};
-var writeChildIsolation = (effects, {
-  auditFolder,
-  machineryRoot,
-  mainRoot
-}) => {
-  const writeSettingsFile = path76.join(auditFolder, "write-settings.json");
-  const instructions = baseInstructions(effects, machineryRoot);
-  effects.writeFile(
-    writeSettingsFile,
-    `${JSON.stringify(
-      mergeSettings(
-        baseProjectSettings(effects, { machineryRoot, mainRoot }),
-        denyDriverFiles(auditFolder)
-      ),
-      void 0,
-      2
-    )}
-`,
-    OWNER_ONLY
-  );
-  if (instructions === "") return { writeSettingsFile };
-  const instructionsFile = path76.join(auditFolder, "instructions.md");
-  effects.writeFile(instructionsFile, instructions);
-  return { instructionsFile, writeSettingsFile };
-};
-var withoutPermissions = (settings) => {
-  const rest = { ...settings };
-  delete rest.permissions;
-  return rest;
-};
-var writeReadOnlySettings = (effects, {
-  auditFolder,
-  machineryRoot,
-  mainRoot,
-  root
-}) => {
-  const library = path76.join(
-    machineryRoot,
-    ".gaia/scripts/audit-code-review-child.sh"
-  );
-  const guard2 = path76.join(
-    machineryRoot,
-    ".gaia/scripts/audit-code-review-guard.sh"
-  );
-  const attempt = path76.join(auditFolder, "read-only-attempt");
-  const settingsFile = path76.join(auditFolder, "read-only-settings.json");
-  effects.mkdir(attempt);
-  const printed = effects.run("bash", [
-    "-c",
-    '. "$1" && print_child_settings "$2" "$3" "$4"',
-    "print-child-settings",
-    library,
-    root,
-    attempt,
-    guard2
-  ]);
-  if (printed.exitCode !== 0 || printed.stdout.trim() === "") {
-    throw new Error(
-      `could not print the read-only child settings: ${printed.stderr.trim()}`
-    );
-  }
-  effects.writeFile(
-    settingsFile,
-    `${JSON.stringify(
-      mergeSettings(
-        mergeSettings(
-          withoutPermissions(
-            baseProjectSettings(effects, { machineryRoot, mainRoot })
-          ),
-          JSON.parse(printed.stdout)
-        ),
-        denyPrivateReads(auditFolder)
-      ),
-      void 0,
-      2
-    )}
-`,
-    OWNER_ONLY
-  );
-  return settingsFile;
 };
 
 // src/audit/price-calls.ts
@@ -43048,9 +43067,10 @@ var unfixedSections = (summary, { isWithSteps }) => {
   const unfixed = summary.findings.filter(
     (finding) => !finding.isSecurity && (unfixedOutcomes.has(finding.outcome) || stopping.has(finding.id)) && !hasQuestionRow(finding, stopping) && !isListedResidual(summary, finding)
   );
+  const isBlockingRow = ({ id, source }) => stopping.has(id) || source === SUITE_SOURCE;
   const row = (finding) => {
     const question = unsettledQuestion(finding);
-    const tag = finding.file === PR_BODY_FILE ? void 0 : stopping.has(finding.id) ? blockingTag(finding) : isAcceptedFinding(settlingOf(summary), finding) ? REASON_TAGS.kept : leftStandingTag(
+    const tag = finding.file === PR_BODY_FILE ? void 0 : isBlockingRow(finding) ? blockingTag(finding) : isAcceptedFinding(settlingOf(summary), finding) ? REASON_TAGS.kept : leftStandingTag(
       finding,
       (standing) => standing.isAuthored ?? summary.isAuthored?.(standing) ?? true
     );
@@ -43070,13 +43090,13 @@ var unfixedSections = (summary, { isWithSteps }) => {
   });
   return [
     ...rowSection("### Blocking the merge", [
-      ...unfixed.filter(({ id }) => stopping.has(id)).flatMap(row),
+      ...unfixed.filter(isBlockingRow).flatMap(row),
       ...securityRows
     ]),
     ...rowSection(
       "### Also unfixed",
       [
-        ...unfixed.filter(({ id }) => !stopping.has(id)),
+        ...unfixed.filter((finding) => !isBlockingRow(finding)),
         ...carriedUnfixed(summary)
       ].flatMap(row)
     )
@@ -56924,19 +56944,19 @@ var resolveCitedLine = (provider, candidate2) => {
   if (isBlank(rawCitedLine)) {
     return { resolution: "unresolvable", resolved_line_text: "" };
   }
-  const citedLine = rawCitedLine;
+  const citedLine2 = rawCitedLine;
   const currentText = provider.blobAtHead(candidate2.path);
   if (currentText === null) {
-    return { resolution: "gone", resolved_line_text: citedLine };
+    return { resolution: "gone", resolved_line_text: citedLine2 };
   }
   const currentLines = currentText.split("\n");
-  if (currentLines[candidate2.line - 1] === citedLine) {
-    return { resolution: "still", resolved_line_text: citedLine };
+  if (currentLines[candidate2.line - 1] === citedLine2) {
+    return { resolution: "still", resolved_line_text: citedLine2 };
   }
-  if (currentLines.includes(citedLine)) {
-    return { resolution: "moved", resolved_line_text: citedLine };
+  if (currentLines.includes(citedLine2)) {
+    return { resolution: "moved", resolved_line_text: citedLine2 };
   }
-  return { resolution: "gone", resolved_line_text: citedLine };
+  return { resolution: "gone", resolved_line_text: citedLine2 };
 };
 var unresolvedResolver = () => ({
   resolution: "unresolved",

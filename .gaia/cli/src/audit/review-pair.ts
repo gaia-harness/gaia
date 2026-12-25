@@ -16,6 +16,9 @@ import {holdsSecurity} from './run-security.js';
 import {fulfilledOrThrow} from './side-by-side.js';
 import type {Finding, FlowContext} from './state.js';
 
+const isPrReviewerTreeChange = (failure: unknown): boolean =>
+  failure instanceof AuditStop && failure.message === PR_REVIEWER_CHANGED_TREE;
+
 /** Both reviews' findings, in the order they are recorded. */
 export type ReviewPair = {prReview: Finding[]; review: Finding[]};
 
@@ -40,9 +43,7 @@ export const runReviewPair = async (
       {
         ...context,
         beside: {
-          isOwnTreeChange: (failure) =>
-            failure instanceof AuditStop &&
-            failure.message === PR_REVIEWER_CHANGED_TREE,
+          isOwnTreeChange: isPrReviewerTreeChange,
           settled: prReviewing,
           treeBefore,
         },
@@ -66,7 +67,12 @@ export const runReviewPair = async (
       recordPrReview(context, prReview.value)
     : [];
 
-  if (review.status === 'fulfilled') {
+  // A first review that may have read the PR reviewer's change keeps its findings,
+  // but the head does not count as reviewed.
+  if (
+    review.status === 'fulfilled' &&
+    !(prReview.status === 'rejected' && isPrReviewerTreeChange(prReview.reason))
+  ) {
     context.state.reviewedHead = context.preAuditHead;
   }
 

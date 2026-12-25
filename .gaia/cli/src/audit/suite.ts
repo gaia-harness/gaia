@@ -44,9 +44,20 @@ export const newSuiteState = (): SuiteState => ({isRepairSpent: false});
 
 const TEST_TIMEOUT = /\b(?:Hook|Test) timed out in \d/;
 
-const isTimeout = ({exitCode, stderr, stdout}: ProcessResult): boolean =>
-  exitCode === TIMED_OUT_EXIT ||
-  (exitCode !== 0 && TEST_TIMEOUT.test(stdout + stderr));
+/** What timed out, as the end of a sentence on the suite; undefined when nothing did. */
+const timeoutOf = ({
+  exitCode,
+  stderr,
+  stdout,
+}: ProcessResult): string | undefined => {
+  if (exitCode === TIMED_OUT_EXIT) {
+    return `reached its time limit of ${unitStep.timeoutSeconds} seconds`;
+  }
+
+  return exitCode !== 0 && TEST_TIMEOUT.test(stdout + stderr) ?
+      'had a test reach its time limit'
+    : undefined;
+};
 
 const TREE_CHANGE = 'changed the tree it ran in';
 
@@ -67,14 +78,21 @@ const addedPaths = (before: string, after: string): string[] => {
 };
 
 // A failing suite's park is not unfinished only, so no comment on it can say
-// nothing blocks the merge. A timeout is no failure until its rerun.
+// nothing blocks the merge. A timeout is no failure, and the change it left
+// stops the run before its rerun, so the reason names both.
 const treeChangePark = (
   paths: readonly string[],
-  isFailing: boolean
+  {isPassing, timeout}: {isPassing: boolean; timeout: string | undefined}
 ): AuditStop => {
-  if (!isFailing) return unfinishedPark(`the test suite ${TREE_CHANGE}`);
+  if (isPassing) return unfinishedPark(`the test suite ${TREE_CHANGE}`);
 
   const named = paths.length === 0 ? '' : `: ${paths.join(', ')}`;
+
+  if (timeout !== undefined) {
+    return unfinishedPark(
+      `the test suite ${timeout} and ${TREE_CHANGE}${named}`
+    );
+  }
 
   return new AuditStop(
     'parked',
@@ -95,7 +113,7 @@ export const runSuite = async (
   const logFile = path.join(auditFolder, `gate-suite-${name}.log`);
   const before = snapshotTree(effects, root);
   const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
-  let isTimedOut = false;
+  let timeout: string | undefined;
 
   context.stage?.('Tests');
 
@@ -107,7 +125,7 @@ export const runSuite = async (
         {
           ...unitStep,
           judge: (result) => {
-            isTimedOut = isTimeout(result);
+            timeout = timeoutOf(result);
 
             return {isFailing: result.exitCode !== 0, log: ''};
           },
@@ -120,10 +138,10 @@ export const runSuite = async (
   const after = snapshotTree(effects, root);
 
   if (after !== before) {
-    throw treeChangePark(addedPaths(before, after), !isPassing && !isTimedOut);
+    throw treeChangePark(addedPaths(before, after), {isPassing, timeout});
   }
 
-  return {head, isPassing, isTimedOut, logFile};
+  return {head, isPassing, isTimedOut: timeout !== undefined, logFile};
 };
 
 /** Whether the run still has to run the suite on the head it stands on. */

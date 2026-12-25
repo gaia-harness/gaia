@@ -117,7 +117,7 @@ describe('the record of an owed suite', () => {
     expect(owedCommit(context)).toBe('');
   });
 
-  // `isLater`: whether `head` holds the owed commit.
+  // `isLater`: whether `head` is a later commit than the owed one.
   test.each([
     {commit: 'head-1', head: 'head-1', isLater: false, isOwed: false},
     {commit: 'head-1', head: 'head-2', isLater: true, isOwed: false},
@@ -233,6 +233,32 @@ describe('runSuite', () => {
       verdict: 'parked',
     });
   });
+
+  test.each([
+    {
+      exitCode: 124,
+      message:
+        'the test suite reached its time limit of 1800 seconds and changed the tree it ran in: left.txt, a.md',
+      stdout: '',
+    },
+    {
+      exitCode: 1,
+      message:
+        'the test suite had a test reach its time limit and changed the tree it ran in: left.txt, a.md',
+      stdout: 'Error: Test timed out in 5000ms.',
+    },
+  ])(
+    'a suite that times out (exit $exitCode) and leaves files names the time limit and the files',
+    async ({exitCode, message, stdout}) => {
+      await expect(
+        suiteOf({exitCode, status: ['', '?? left.txt\n M a.md\n'], stdout})
+      ).rejects.toMatchObject({
+        isUnfinishedOnly: true,
+        message,
+        verdict: 'parked',
+      });
+    }
+  );
 });
 
 const defaultRun = async (suiteExit: number) => {
@@ -316,7 +342,7 @@ describe('a default audit after a run that left a suite owed', () => {
     expect(suiteRuns(effects)).toBe(1);
     expect(owedCommit(context)).toBe('gone');
     expect(owedSuiteLine(context, state)).toContain(
-      'passed on this head, which does not hold that fix'
+      'passed on this head, which does not hold that commit'
     );
   });
 

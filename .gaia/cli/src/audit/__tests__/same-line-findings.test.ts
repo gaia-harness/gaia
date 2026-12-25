@@ -2,6 +2,7 @@
 import {describe, expect, test} from 'vitest';
 import {acceptKey, numberStopping} from '../accept.js';
 import type {Acceptance} from '../accept.js';
+import {isSameLine} from '../re-raised-minors.js';
 import {addFindings} from '../review.js';
 import {runFlow} from '../run.js';
 import {commits, finding} from './fix-world.js';
@@ -81,6 +82,24 @@ describe('one defect both reviews raise and one change repairs', () => {
     expect(commits(run.world)).toHaveLength(1);
   });
 });
+
+test('a finding on line 0 cites the same place as one with no line', () => {
+  const {context} = withRealFix({}, []);
+  const fileLevel = {file: 'src/a.ts', severity: 'Minor', summary: 'a defect'};
+
+  addFindings(context, 'review', [fileLevel]);
+  addFindings(context, 'pr-review', [{...fileLevel, line: 0}]);
+
+  const {findings} = context.state;
+
+  expect(findings).toHaveLength(2);
+  expect(
+    findings.flatMap((earlier) =>
+      findings.map((raised) => isSameLine(context, earlier, raised))
+    )
+  ).toEqual([true, true, true, true]);
+});
+
 test('both reviews that echo one accept’s key hold one entry, never two under it', () => {
   const run = withRealFix({}, []);
   const {context} = run;

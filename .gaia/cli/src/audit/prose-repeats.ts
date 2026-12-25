@@ -1,4 +1,4 @@
-/** A prose finding a later check raises again after a fix of this run left it: the recorded entry is kept. */
+/** A prose finding a later check raises again after this run recorded it: one entry is kept. */
 import {DRIVER_PROSE_QUOTE} from '../residue/left-row.js';
 import {dropFindings, isSameLine} from './re-raised-minors.js';
 import {isCarried} from './re-report.js';

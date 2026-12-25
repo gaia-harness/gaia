@@ -279,9 +279,10 @@ export type AuditState = {
   prReviewedHead?: string;
   requirements: Requirement[];
   /**
-   * The head the run's first review read, set once it finished (in the prose
-   * tier, once the prose check that stands in for it passed): a later run
-   * may review only what changed since. A default run that escalates unsets it
+   * The head the run's first review read, set once it finished, unless the
+   * PR reviewer changed the tree beside it (in the prose tier, once the prose
+   * check that stands in for it passed): a later run may review only what
+   * changed since. A default run that escalates unsets it
    * until the specialist review finishes.
    */
   reviewedHead?: string;

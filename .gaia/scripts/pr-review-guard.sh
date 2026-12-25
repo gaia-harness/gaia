@@ -102,8 +102,8 @@ folder_listing() {
 # acts on, loses its write backstop.
 #
 # <exempt>, newline-separated absolute paths, are left out too: the files the
-# audit driver itself writes for this review's own model call, which land
-# between snapshot and compare. Only the named files go; a reviewer write to
+# audit driver and the calls beside this review write during its model call,
+# which land between snapshot and compare. Only the named files go; a reviewer write to
 # one of them passes.
 run_folder_listing() {
   local main_root="$1" run_folder="$2" exempt="${3:-}"

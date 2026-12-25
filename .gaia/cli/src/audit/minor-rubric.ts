@@ -202,8 +202,9 @@ export const authoredOpenMinors = (
 };
 
 /**
- * The open authored Minors among `findings` whose abandoned fix another finding
- * shared, so none was ever tried on its own.
+ * The open authored Minors among `findings` with an abandoned fix that another
+ * finding shared. One since tried on its own is still returned: the caller
+ * leaves it out.
  */
 export const sharedAbandonMinors = (
   context: MinorContext,

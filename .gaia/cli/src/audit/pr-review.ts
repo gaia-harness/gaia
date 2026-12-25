@@ -5,6 +5,7 @@
  * the fix step records it.
  */
 import path from 'node:path';
+import {guardDenialsFile} from './isolation.js';
 import {minorLimits} from './minor-limits.js';
 import {readPrompt, unfinishedPark} from './model.js';
 import {isCarried} from './re-report.js';
@@ -170,19 +171,22 @@ const guard = (
 };
 
 /**
- * The files the driver itself writes during the review's model call: the files
- * of the call `step` and of the calls that may run beside it, and the event
- * rows `callModel` appends. Nothing wider.
+ * The files the driver and the calls beside this one write during the review's
+ * model call: the files of the call `step` and of the calls that may run beside
+ * it, the log their guard hook writes a refused command to, and the event rows
+ * `callModel` appends. Nothing wider.
  */
 const driverFiles = (
   context: FlowContext,
-  steps: readonly string[]
+  step: string,
+  stepsBeside: readonly string[]
 ): string[] => [
-  ...steps.flatMap((step) =>
+  ...[step, ...stepsBeside].flatMap((name) =>
     ['prompt.txt', 'out.json', 'stderr.txt'].map((suffix) =>
-      path.join(context.auditFolder, 'calls', `${step}.${suffix}`)
+      path.join(context.auditFolder, 'calls', `${name}.${suffix}`)
     )
   ),
+  ...(stepsBeside.length === 0 ? [] : [guardDenialsFile(context.auditFolder)]),
   path.join(context.auditFolder, 'events.jsonl'),
 ];
 
@@ -213,7 +217,7 @@ const attemptReview = async (
     String(context.pr),
     '--out',
     before,
-    ...driverFiles(context, [step, ...paths.stepsBeside]).flatMap((file) => [
+    ...driverFiles(context, step, paths.stepsBeside).flatMap((file) => [
       '--exempt',
       file,
     ]),

@@ -11,8 +11,9 @@
  * prose-checked in turn out of the same prose checks, a pass left one check
  * getting a second so its fix is reread. In the specialist route a full test
  * suite still failing after those rounds gets one repair with one fix review
- * (`settleSuite`). The flow returns on clean and throws `AuditStop` to park;
- * nothing else in it can add a round.
+ * (`settleSuite`); when that repair lands after the final gate, the gate runs
+ * again, with one fix review of what it repairs (`reviewOnce`). The flow returns
+ * on clean and throws `AuditStop` to park; nothing else in it can add a round.
  */
 import {
   settleAcceptedByDesign,

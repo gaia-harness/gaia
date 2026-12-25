@@ -42,7 +42,7 @@ type Bound = {
   earlier?: FixOutcome;
   /**
    * The last round follows this bound, so a Minor left open may still be fixed
-   * there (`authoredOpenMinors` says which).
+   * there (`authoredOpenMinors` and `sharedAbandonMinors` say which).
    */
   isFollowedByLastRound?: boolean;
   label: string;

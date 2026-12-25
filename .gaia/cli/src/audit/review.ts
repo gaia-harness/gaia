@@ -237,6 +237,13 @@ const runTrackedFiles = (
   return {isUnlisted: false, tracked};
 };
 
+// A line below 1 names none. A review can give 0 for it, so it is turned into
+// none here; a finding carried from an older record can still hold 0.
+const citedLine = (line: unknown): number | undefined =>
+  typeof line === 'number' && Number.isInteger(line) && line > 0 ?
+    line
+  : undefined;
+
 /**
  * Adds a reviewer's raw findings to the audit's state as open findings and
  * returns the ones it added, after any carried finding a re-report brought
@@ -304,7 +311,7 @@ export const addFindings = (
         isFlaggedSecurity: entry.security === true,
         isSecurity: entry.security === true,
         ...(entry.sibling === true ? {isSibling: true} : {}),
-        line: Number.isInteger(entry.line) ? (entry.line as number) : undefined,
+        line: citedLine(entry.line),
         notes: [],
         outcome: 'open',
         ...(raisedAt === '' ? {} : {raisedAt}),

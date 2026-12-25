@@ -108,7 +108,7 @@ export const owedSuiteLine = (
   if (owedCommit(context) !== undefined) {
     ending =
       suitePassedHead === git(context, 'rev-parse', 'HEAD').stdout.trim() ?
-        'the suite passed on this head, which does not hold that fix, so it stays owed'
+        'the suite passed on this head, which does not hold that commit, so it stays owed'
       : 'the suite has still not passed';
   }
 
