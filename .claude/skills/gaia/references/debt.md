@@ -165,7 +165,7 @@ Then read its comments (`gh issue view <n> --json comments`), the newest winning
 
 On any mismatch do not fix the member: report what the issue says and what the code says, release its claim, record the hand-back, and leave the issue as it is for the user to decide. Go on with the rest; when none is left, end the run.
 
-The record keeps `/gaia-next` from picking the issue again while neither it nor its cited file changes, unless that file had an uncommitted edit where the screen read it. Write it after the release; when the command fails, report its line and go on.
+The record lets `/gaia-next` pass over the issue; the header of `.gaia/scripts/debt-backlog.sh` says when it holds. Write it after the release; when the command fails, report its line and go on.
 
 ```bash
 bash .gaia/scripts/debt-backlog.sh --record-handback <n> --backlog "<offer directory>/backlog.json"
