@@ -34976,14 +34976,15 @@ var acceptableStopping = (stopping, findings, {
   isConflictPark = false,
   ...recorded
 } = {}) => {
-  if (stopping.length === 0) return [];
-  if (isConflictPark) return stopping;
+  const offered = stopping.filter((finding) => finding.source !== SUITE_SOURCE);
+  if (offered.length === 0) return [];
+  if (isConflictPark) return offered;
   const accepts = settlingAccepts(recorded);
   const set2 = runSecuritySet(findings);
   const standing = findings.filter(
     (finding) => isStanding(finding, set2) && finding.source !== SUITE_SOURCE && !(finding.outcome === "scope-exceeded" && isAcceptedFinding(accepts, finding))
   );
-  return [.../* @__PURE__ */ new Set([...stopping, ...standing])];
+  return [.../* @__PURE__ */ new Set([...offered, ...standing])];
 };
 var parkOnStanding2 = (context) => {
   const protectedCriticals = context.state.findings.filter(isProtectedCritical);

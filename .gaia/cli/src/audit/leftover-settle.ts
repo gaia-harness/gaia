@@ -91,7 +91,8 @@ const isStanding = (finding: Finding, set: RunSecuritySet): boolean =>
  * (`settlingAccepts`) is not standing: it would be asked for again. A
  * requirement-conflict park offers only its conflicts: accepting them reruns
  * the whole flow (`acceptedPark`), which fixes or parks on the rest. A failing
- * test suite is never offered: no accept makes it pass.
+ * test suite is never offered: no accept makes it pass, and a park that stopped
+ * only on it offers nothing.
  */
 export const acceptableStopping = (
   stopping: readonly Finding[],
@@ -101,9 +102,11 @@ export const acceptableStopping = (
     ...recorded
   }: RecordedAccepts & {isConflictPark?: boolean} = {}
 ): readonly Finding[] => {
-  if (stopping.length === 0) return [];
+  const offered = stopping.filter((finding) => finding.source !== SUITE_SOURCE);
 
-  if (isConflictPark) return stopping;
+  if (offered.length === 0) return [];
+
+  if (isConflictPark) return offered;
 
   const accepts = settlingAccepts(recorded);
   const set = runSecuritySet(findings);
@@ -117,7 +120,7 @@ export const acceptableStopping = (
       )
   );
 
-  return [...new Set([...stopping, ...standing])];
+  return [...new Set([...offered, ...standing])];
 };
 
 /**

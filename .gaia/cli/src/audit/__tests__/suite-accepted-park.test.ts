@@ -32,6 +32,23 @@ test('a park offers the other standing findings, never the failing suite', () =>
   ]);
 });
 
+test('a park that stopped on the failing suite never offers it', () => {
+  const stopping = finding({id: 'review#1'});
+  const standing = finding({id: 'review#2'});
+  const suite = finding({
+    challenger: 'stands',
+    file: '',
+    id: 'test-suite#1',
+    outcome: 'scope-exceeded',
+    source: SUITE_SOURCE,
+  });
+
+  expect(acceptableStopping([suite], [suite, standing])).toEqual([]);
+  expect(
+    acceptableStopping([suite, stopping], [suite, stopping, standing])
+  ).toEqual([stopping, standing]);
+});
+
 /** An accepted park whose last commit still owes a suite. */
 const acceptedWithOwedSuite = (): FakeEffects => {
   const effects = published(parked);
