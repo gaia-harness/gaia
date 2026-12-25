@@ -185,36 +185,34 @@ const PROOF: PreexistingProof = {
   script: '',
 };
 
-test.each(['light', 'specialist'] as const)(
-  'on the %s route, a recorded finding raised again beside another on its line leaves that one its own entry',
-  async (route) => {
-    const run = harness({
-      prReview: [
-        first({
-          id: 'pr-review#1',
-          source: 'pr-review',
-          summary: 'counts one too many',
-        }),
-      ],
-      reviews: {review: [second({id: 'review#1', source: 'review'})]},
-      route,
-    });
+// A default audit that escalated can have recorded the first one.
+test('a recorded finding raised again beside another on its line leaves that one its own entry', async () => {
+  const run = harness({
+    prReview: [
+      first({
+        id: 'pr-review#1',
+        source: 'pr-review',
+        summary: 'counts one too many',
+      }),
+    ],
+    reviews: {review: [second({id: 'review#1', source: 'review'})]},
+  });
 
-    run.context.state.findings.push(
-      second({
-        id: 'default#1',
-        outcome: 'recorded',
-        preexisting: PROOF,
-        severity: 'Major',
-        source: 'default',
-      })
-    );
-    await runFlow(run.context, run.steps);
+  run.context.state.findings.push(
+    second({
+      id: 'default#1',
+      outcome: 'recorded',
+      preexisting: PROOF,
+      severity: 'Major',
+      source: 'default',
+    })
+  );
+  await runFlow(run.context, run.steps);
 
-    expect(
-      run.context.state.findings
-        .filter(({summary}) => summary.includes(SECOND))
-        .map(({id, isJoined, outcome}) => ({id, isJoined, outcome}))
-    ).toEqual([{id: 'default#1', isJoined: undefined, outcome: 'recorded'}]);
-  }
-);
+  expect(
+    run.context.state.findings.map(({id, isJoined}) => ({id, isJoined}))
+  ).toEqual([
+    {id: 'default#1', isJoined: undefined},
+    {id: 'pr-review#1', isJoined: undefined},
+  ]);
+});

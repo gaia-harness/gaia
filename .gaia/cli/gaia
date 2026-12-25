@@ -40513,13 +40513,14 @@ var finishFlow = async (flow) => {
 var lightReview = async (flow) => {
   const { context, steps } = flow;
   const { range, scope } = firstReviewRange(context, { isSpecialist: true });
-  const raised = await steps.runReview(
+  const findings = foldTriedMinors(
     context,
-    { label: "Review", scope, step: "review" },
-    range
+    await steps.runReview(
+      context,
+      { label: "Review", scope, step: "review" },
+      range
+    )
   );
-  const isUnrecorded = dropRecordedReRaised(context, raised);
-  const findings = foldTriedMinors(context, raised.filter(isUnrecorded));
   context.state.reviewedHead = context.preAuditHead;
   if (await lightRoute(flow, findings)) return void 0;
   const reviewed = await withReopened(
