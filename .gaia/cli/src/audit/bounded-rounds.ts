@@ -216,38 +216,38 @@ const lastRound = async (flow: Flow, wording: WordingState): Promise<void> => {
   const retried: Finding[] = [];
   let earlier: FixOutcome | undefined;
 
+  // Entries fixed apart can be one defect, so a later fix's claim counts on what
+  // an earlier one of this round committed.
+  const repairs: EarlierPathsOf[] = [];
+
   const fixNext = async (
     label: string,
-    findings: readonly Finding[],
-    earlierPathsOf?: EarlierPathsOf
-  ): Promise<FixOutcome> => {
+    findings: readonly Finding[]
+  ): Promise<void> => {
+    const flowOfFix = {
+      ...last,
+      earlierPathsOf: (target: Finding) => [
+        ...new Set(repairs.flatMap((pathsOf) => pathsOf(target))),
+      ],
+      isFixReviewed: true,
+    };
     const fix = await fixRound(
-      {...last, earlierPathsOf, isFixReviewed: true},
+      flowOfFix,
       label,
       openFindings(withoutReportedSiblings(context, findings))
     );
+    const repair = repairedBy(flowOfFix, fix);
+
+    if (repair !== undefined) repairs.push(repair);
 
     earlier = earlier === undefined ? fix : joinFixes(earlier, fix);
-
-    return fix;
   };
-
-  // Entries retried apart can be one defect, so a later retry's claim counts on
-  // what an earlier one committed.
-  const retryRepairs: EarlierPathsOf[] = [];
 
   const retryAlone = async (findings: readonly Finding[]): Promise<void> => {
     for (const finding of findings) {
       retried.push(finding);
       // eslint-disable-next-line no-await-in-loop -- each fix commits on the one before it
-      const fix = await fixNext(
-        `last-round-retry-${retried.length}`,
-        [finding],
-        (target) => retryRepairs.flatMap((pathsOf) => pathsOf(target))
-      );
-      const repair = repairedBy({...last, isFixReviewed: true}, fix);
-
-      if (repair !== undefined) retryRepairs.push(repair);
+      await fixNext(`last-round-retry-${retried.length}`, [finding]);
     }
   };
 

@@ -12,7 +12,7 @@ import {lastFindingNumber} from './finding-numbers.js';
 import {threatModelFile} from './machinery.js';
 import {minorLimits} from './minor-limits.js';
 import {readPrompt, unfinishedPark} from './model.js';
-import {absorbReReport, namedSeverity} from './re-report.js';
+import {absorbReReport, citedLine, namedSeverity} from './re-report.js';
 import {
   branchFiles,
   growIndex,
@@ -236,13 +236,6 @@ const runTrackedFiles = (
 
   return {isUnlisted: false, tracked};
 };
-
-// A line below 1 names none. A review can give 0 for it, so it is turned into
-// none here; a finding carried from an older record can still hold 0.
-const citedLine = (line: unknown): number | undefined =>
-  typeof line === 'number' && Number.isInteger(line) && line > 0 ?
-    line
-  : undefined;
 
 /**
  * Adds a reviewer's raw findings to the audit's state as open findings and

@@ -29,6 +29,13 @@ export const PROSE_SOURCE = 'prose-check';
 /** The source of the finding a failing full test suite raises: only a passing suite settles it. */
 export const SUITE_SOURCE = 'test-suite';
 
+/** How the reason of a park on a failing test suite starts; the comment says each blocks the merge. */
+export const suiteFailureReasons = {
+  changedTree: 'the test suite failed and changed the tree it ran in',
+  owed: 'the full test suite fails',
+  repaired: 'the full test suite still fails after its repair',
+} as const;
+
 /** Finding severities, most severe first. */
 export const severities = ['Critical', 'Major', 'Minor'] as const;
 

@@ -3,6 +3,7 @@ import {describe, expect, test} from 'vitest';
 import {acceptKey, numberStopping} from '../accept.js';
 import type {Acceptance} from '../accept.js';
 import {isSameLine} from '../re-raised-minors.js';
+import {carriedFields} from '../re-report.js';
 import {addFindings} from '../review.js';
 import {runFlow} from '../run.js';
 import {commits, finding} from './fix-world.js';
@@ -98,6 +99,18 @@ test('a finding on line 0 cites the same place as one with no line', () => {
       findings.map((raised) => isSameLine(context, earlier, raised))
     )
   ).toEqual([true, true, true, true]);
+});
+
+test('a record’s line 0 is read in as no line', () => {
+  const carried = carriedFields({
+    file: 'src/a.ts',
+    id: 'review#1',
+    line: 0,
+    severity: 'Minor',
+    summary: 'a defect',
+  } as unknown as Parameters<typeof carriedFields>[0]);
+
+  expect(carried.line).toBeUndefined();
 });
 
 test('both reviews that echo one accept’s key hold one entry, never two under it', () => {

@@ -1,5 +1,5 @@
 /** A prose finding a later check raises again after this run recorded it: one entry is kept. */
-import {DRIVER_PROSE_QUOTE} from '../residue/left-row.js';
+import {DRIVER_PROSE_QUOTE, onOneLine} from '../residue/left-row.js';
 import {dropFindings, isSameLine} from './re-raised-minors.js';
 import {isCarried} from './re-report.js';
 import {LEFT_STANDING} from './review-scope.js';
@@ -7,9 +7,10 @@ import type {Finding, FlowContext} from './state.js';
 import {PROSE_SOURCE} from './state.js';
 
 // The criterion and the suggested fix are worded anew by each check; the text
-// it quotes is the defect.
+// it quotes is the defect. A quoted comment can wrap over lines, which the
+// pattern does not cross.
 const quotedText = ({summary}: Finding): string | undefined =>
-  DRIVER_PROSE_QUOTE.exec(summary)?.[0];
+  DRIVER_PROSE_QUOTE.exec(onOneLine(summary))?.[0];
 
 /** Why a wording finding is recorded when no fix of it was committed. */
 export const NO_FIX_LANDED = 'no fix of it landed';

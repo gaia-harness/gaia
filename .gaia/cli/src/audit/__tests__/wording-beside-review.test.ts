@@ -350,6 +350,16 @@ describe('a later check that quotes a finding again', () => {
     expect(context.state.findings).toHaveLength(entries);
   });
 
+  test('one quoting text that wraps over two lines is still a repeat', () => {
+    const {context} = contextWithFound();
+    const wrapped = answer({line: 9, text: 'It reads the file\nonce.'});
+    const found = recordProse(context, wrapped);
+
+    recordLeft(context, found, 'its fix left it');
+
+    expect(recordProse(context, wrapped)).toEqual([]);
+  });
+
   test('one no fix landed on gives way to the one raised again, left to fix', () => {
     const {context, found} = contextWithFound();
 

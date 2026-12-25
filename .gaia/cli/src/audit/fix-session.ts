@@ -11,7 +11,7 @@ import type {Finding, FlowContext} from './state.js';
 import {git, isRecord, stringOrEmpty} from './step-helpers.js';
 
 /**
- * The files the round's earlier fix changed, which a finding's repair may be
+ * The files the round's earlier fixes changed, which a finding's repair may be
  * claimed on without committing one; none when the claim would not count.
  */
 export type EarlierPathsOf = (finding: Finding) => readonly string[];

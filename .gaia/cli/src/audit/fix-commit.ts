@@ -189,7 +189,7 @@ const applyEntry = async (
     ) {
       finding.outcome = 'fixed';
       finding.notes.push(
-        `fix ${session.round}: repaired by the fix before it in the same round`
+        `fix ${session.round}: repaired by an earlier fix of the same round`
       );
     } else {
       finding.notes.push(

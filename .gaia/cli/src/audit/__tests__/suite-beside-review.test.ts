@@ -20,6 +20,73 @@ const stoppedRun = async (): Promise<Map<string, string>> => {
   return (run.context.effects as FakeEffects).files;
 };
 
+// Two Minors whose shared last-round fix leaves both open: abandoned, or
+// standing when `isShared`.
+const retryMinorsAlone = async (
+  isShared: boolean
+): Promise<{
+  fixed: [string, string[]][];
+  offered: (readonly string[] | undefined)[];
+}> => {
+  const minors = [MINOR, {...MINOR, line: 40}];
+  const run = suiteHarness(
+    {
+      reviews: {
+        'fix-review-1': [MAJOR],
+        'fix-review-2': minors,
+        review: [MAJOR],
+      },
+    },
+    []
+  );
+  const {runFix} = run.steps;
+  const fixed: [string, string[]][] = [];
+  const offered: (readonly string[] | undefined)[] = [];
+  const effects = run.context.effects as FakeEffects;
+  const {files, run: runCommand} = effects;
+  const {machineryRoot} = run.context;
+
+  run.context.isUnacceptedAuthored = () => true;
+  // The scoped fix review, which re-checks what a later retry claims.
+  files.set(
+    `${machineryRoot}/.gaia/audit/prompts/review-delta.md`,
+    'Review the delta.'
+  );
+  effects.run = (command, args, options) =>
+    args.includes('--name-only') ?
+      ok('src/a.ts\0')
+    : runCommand(command, args, options);
+
+  run.steps.runFix = async (...args) => {
+    fixed.push([args[1], args[2].map(({id}) => id)]);
+
+    if (args[1].startsWith('last-round-retry')) {
+      offered.push(...args[2].map((entry) => args[3]?.earlierPathsOf?.(entry)));
+    }
+
+    const outcome = await runFix(...args);
+
+    if (args[1] !== 'last-round') return outcome;
+
+    for (const entry of args[2]) {
+      entry.outcome = 'open';
+      entry.notes.push('fix 1 failed: the gate failed');
+    }
+
+    if (isShared) return outcome;
+
+    return {
+      ...outcome,
+      abandoned: new FixAbandoned('the gate failed', 'the gate failed'),
+      isCommitted: false,
+    };
+  };
+
+  await stopOf(run);
+
+  return {fixed, offered};
+};
+
 describe('the suite beside a fix review', () => {
   test('both run at once, and what each found is read', async () => {
     const run = suiteHarness(
@@ -148,61 +215,7 @@ describe('the suite beside a fix review', () => {
   });
 
   test('Minors first tried together in the last round are each retried alone', async () => {
-    const minors = [MINOR, {...MINOR, line: 40}];
-    const run = suiteHarness(
-      {
-        reviews: {
-          'fix-review-1': [MAJOR],
-          'fix-review-2': minors,
-          review: [MAJOR],
-        },
-      },
-      []
-    );
-    const {runFix} = run.steps;
-    const fixed: [string, string[]][] = [];
-    const offered: (readonly string[] | undefined)[] = [];
-    const effects = run.context.effects as FakeEffects;
-    const {files, run: runCommand} = effects;
-    const {machineryRoot} = run.context;
-
-    run.context.isUnacceptedAuthored = () => true;
-    // The scoped fix review, which re-checks what a later retry claims.
-    files.set(
-      `${machineryRoot}/.gaia/audit/prompts/review-delta.md`,
-      'Review the delta.'
-    );
-    effects.run = (command, args, options) =>
-      args.includes('--name-only') ?
-        ok('src/a.ts\0')
-      : runCommand(command, args, options);
-
-    run.steps.runFix = async (...args) => {
-      fixed.push([args[1], args[2].map(({id}) => id)]);
-
-      if (args[1].startsWith('last-round-retry')) {
-        offered.push(
-          ...args[2].map((entry) => args[3]?.earlierPathsOf?.(entry))
-        );
-      }
-
-      const outcome = await runFix(...args);
-
-      if (args[1] !== 'last-round') return outcome;
-
-      for (const entry of args[2]) {
-        entry.outcome = 'open';
-        entry.notes.push('fix 1 failed: the gate failed');
-      }
-
-      return {
-        ...outcome,
-        abandoned: new FixAbandoned('the gate failed', 'the gate failed'),
-        isCommitted: false,
-      };
-    };
-
-    await stopOf(run);
+    const {fixed, offered} = await retryMinorsAlone(false);
 
     expect(fixed.slice(-2)).toEqual([
       ['last-round-retry-1', ['fix-review-2#1']],
@@ -210,6 +223,12 @@ describe('the suite beside a fix review', () => {
     ]);
     // The second retry may claim what the first one committed.
     expect(offered).toEqual([[], ['src/a.ts']]);
+  });
+
+  test('a retry may claim what a standing shared fix committed', async () => {
+    const {offered} = await retryMinorsAlone(true);
+
+    expect(offered).toEqual([['src/a.ts'], ['src/a.ts']]);
   });
 
   test('a suite that changes the tree does not cost the review beside it', async () => {

@@ -1,6 +1,7 @@
 /** A failing full test suite and a person's accept: an accept never waives the suite. */
 import {expect, test} from 'vitest';
 import {acceptedPark} from '../accept.js';
+import {renderComment} from '../comment.js';
 import type {AuditSummary} from '../comment.js';
 import {acceptableStopping} from '../leftover-settle.js';
 import {publishVerdict} from '../publish.js';
@@ -126,6 +127,14 @@ const publishedSuiteFailure = async (
 
   return effects;
 };
+
+test('the comment on a failing owed suite says it blocks the merge', () => {
+  const comment = renderComment(
+    summary({reason: 'the full test suite fails', verdict: 'parked'})
+  );
+
+  expect(comment).toContain('The failing test suite blocks the merge.');
+});
 
 test('the accepts outlive that park, so the next run ends on them once the suite passes', async () => {
   const effects = await publishedSuiteFailure();

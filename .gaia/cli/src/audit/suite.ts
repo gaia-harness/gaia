@@ -10,7 +10,12 @@ import {unitStep} from './gate.js';
 import {AuditStop, snapshotTree, unfinishedPark} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent, SUITE_SOURCE, timeStage} from './state.js';
+import {
+  logEvent,
+  SUITE_SOURCE,
+  suiteFailureReasons,
+  timeStage,
+} from './state.js';
 import {git, gitText} from './step-helpers.js';
 import {owedCommit, settleSuiteOwed} from './suite-owed.js';
 
@@ -96,10 +101,7 @@ const treeChangePark = (
     );
   }
 
-  return new AuditStop(
-    'parked',
-    `the test suite failed and ${TREE_CHANGE}${named}`
-  );
+  return new AuditStop('parked', `${suiteFailureReasons.changedTree}${named}`);
 };
 
 /**
@@ -269,7 +271,7 @@ export const parkOnFailingSuite = (context: FlowContext): void => {
     // as refuted rather than as what blocks the merge.
     failingSuite(context);
 
-    throw suitePark('the full test suite still fails after its repair');
+    throw suitePark(suiteFailureReasons.repaired);
   }
 };
 
@@ -296,7 +298,7 @@ export const requireOwedSuite = async (
     kind: 'suite-owed',
   });
 
-  if (!result.isPassing) throw suitePark('the full test suite fails');
+  if (!result.isPassing) throw suitePark(suiteFailureReasons.owed);
 
   context.state.suitePassedHead = result.head;
   settleSuiteOwed(context, result.head);

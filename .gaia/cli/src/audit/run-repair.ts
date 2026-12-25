@@ -249,8 +249,17 @@ export const fixRound = async (
 
   if (first.abandoned !== undefined && flow.isLastRound !== true) return first;
 
+  const repair = repairedBy(flow, first);
   const second = await fixAndHold(
-    {...flow, earlierPathsOf: repairedBy(flow, first)},
+    {
+      ...flow,
+      earlierPathsOf: (finding) => [
+        ...new Set([
+          ...(flow.earlierPathsOf?.(finding) ?? []),
+          ...(repair?.(finding) ?? []),
+        ]),
+      ],
+    },
     `${label}-minors`,
     minors
   );

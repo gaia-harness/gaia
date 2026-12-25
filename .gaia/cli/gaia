@@ -27712,6 +27712,11 @@ var recordVerdicts = ["clean", "interrupted", "parked"];
 var PR_BODY_FILE = "PR body";
 var PROSE_SOURCE = "prose-check";
 var SUITE_SOURCE = "test-suite";
+var suiteFailureReasons = {
+  changedTree: "the test suite failed and changed the tree it ran in",
+  owed: "the full test suite fails",
+  repaired: "the full test suite still fails after its repair"
+};
 var severities = ["Critical", "Major", "Minor"];
 var tiers = ["delta", "full", "prose"];
 var findingOutcomes = [
@@ -31652,7 +31657,7 @@ var applyEntry = async (session, finding, {
     } else if (claimed.some((file2) => session.earlierPathsOf(finding).includes(file2))) {
       finding.outcome = "fixed";
       finding.notes.push(
-        `fix ${session.round}: repaired by the fix before it in the same round`
+        `fix ${session.round}: repaired by an earlier fix of the same round`
       );
     } else {
       finding.notes.push(
@@ -31784,6 +31789,7 @@ var keptQuestion = ({ outcome, question, unsettled }, finding) => finding.outcom
   ...question === void 0 ? {} : { isQuestionCarried: true, question },
   ...unsettled === void 0 ? {} : { unsettled }
 } : {};
+var citedLine = (line) => typeof line === "number" && Number.isInteger(line) && line > 0 ? line : void 0;
 var carriedFields = (prior) => ({
   ...carriedDeferral(prior),
   file: prior.file,
@@ -31794,7 +31800,7 @@ var carriedFields = (prior) => ({
   isFlaggedSecurity: false,
   isSecurity: false,
   ...prior.sibling === true ? { isSibling: true } : {},
-  ...prior.line === void 0 ? {} : { line: prior.line },
+  ...citedLine(prior.line) === void 0 ? {} : { line: prior.line },
   // Every flow reads authorship at settleLeftovers, and the recorded line
   // only names the right text at the head that raised it.
   ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
@@ -34058,7 +34064,6 @@ var runTrackedFiles = (context, head) => {
   }
   return { isUnlisted: false, tracked: tracked2 };
 };
-var citedLine = (line) => typeof line === "number" && Number.isInteger(line) && line > 0 ? line : void 0;
 var addFindings = (context, source, raw) => {
   const { everyAccept = [], findings } = context.state;
   const head = git(context, "rev-parse", "HEAD");
@@ -39007,7 +39012,7 @@ var foldTriedMinors = (context, found) => {
 };
 
 // src/audit/prose-repeats.ts
-var quotedText = ({ summary }) => DRIVER_PROSE_QUOTE.exec(summary)?.[0];
+var quotedText = ({ summary }) => DRIVER_PROSE_QUOTE.exec(onOneLine(summary))?.[0];
 var NO_FIX_LANDED = "no fix of it landed";
 var isUntried = ({ notes }) => notes.some((note) => note.endsWith(NO_FIX_LANDED));
 var foldRepeats = (context, raised) => {
@@ -39385,10 +39390,7 @@ var treeChangePark = (paths, { isPassing, timeout }) => {
       `the test suite ${timeout} and ${TREE_CHANGE}${named}`
     );
   }
-  return new AuditStop(
-    "parked",
-    `the test suite failed and ${TREE_CHANGE}${named}`
-  );
+  return new AuditStop("parked", `${suiteFailureReasons.changedTree}${named}`);
 };
 var runSuite = async (context, name) => {
   const { auditFolder, effects, root } = context;
@@ -39483,7 +39485,7 @@ var runDueSuite = async (context, name, run84) => {
 var parkOnFailingSuite = (context) => {
   if (context.suite?.last?.isPassing === false) {
     failingSuite(context);
-    throw suitePark("the full test suite still fails after its repair");
+    throw suitePark(suiteFailureReasons.repaired);
   }
 };
 var requireOwedSuite = async (context) => {
@@ -39496,7 +39498,7 @@ var requireOwedSuite = async (context) => {
     isPassing: result.isPassing,
     kind: "suite-owed"
   });
-  if (!result.isPassing) throw suitePark("the full test suite fails");
+  if (!result.isPassing) throw suitePark(suiteFailureReasons.owed);
   context.state.suitePassedHead = result.head;
   settleSuiteOwed(context, result.head);
 };
@@ -39612,8 +39614,17 @@ var fixRound = async (flow, label, findings) => {
   }
   const first = await fixPastProven(flow, label, rest);
   if (first.abandoned !== void 0 && flow.isLastRound !== true) return first;
+  const repair = repairedBy(flow, first);
   const second = await fixAndHold(
-    { ...flow, earlierPathsOf: repairedBy(flow, first) },
+    {
+      ...flow,
+      earlierPathsOf: (finding) => [
+        .../* @__PURE__ */ new Set([
+          ...flow.earlierPathsOf?.(finding) ?? [],
+          ...repair?.(finding) ?? []
+        ])
+      ]
+    },
     `${label}-minors`,
     minors
   );
@@ -39877,26 +39888,28 @@ var lastRound = async (flow, wording) => {
   const last = { ...flow, isLastRound: true };
   const retried = [];
   let earlier;
-  const fixNext = async (label, findings, earlierPathsOf) => {
+  const repairs = [];
+  const fixNext = async (label, findings) => {
+    const flowOfFix = {
+      ...last,
+      earlierPathsOf: (target) => [
+        ...new Set(repairs.flatMap((pathsOf) => pathsOf(target)))
+      ],
+      isFixReviewed: true
+    };
     const fix = await fixRound(
-      { ...last, earlierPathsOf, isFixReviewed: true },
+      flowOfFix,
       label,
       openFindings(withoutReportedSiblings(context, findings))
     );
+    const repair = repairedBy(flowOfFix, fix);
+    if (repair !== void 0) repairs.push(repair);
     earlier = earlier === void 0 ? fix : joinFixes(earlier, fix);
-    return fix;
   };
-  const retryRepairs = [];
   const retryAlone = async (findings) => {
     for (const finding of findings) {
       retried.push(finding);
-      const fix = await fixNext(
-        `last-round-retry-${retried.length}`,
-        [finding],
-        (target) => retryRepairs.flatMap((pathsOf) => pathsOf(target))
-      );
-      const repair = repairedBy({ ...last, isFixReviewed: true }, fix);
-      if (repair !== void 0) retryRepairs.push(repair);
+      await fixNext(`last-round-retry-${retried.length}`, [finding]);
     }
   };
   await retryAlone(alone);
@@ -43625,6 +43638,7 @@ var sourceLabel = (source) => {
   if (source.endsWith("review")) return "Review";
   return source;
 };
+var suiteBlocks = ({ reason }) => Object.values(suiteFailureReasons).some((start) => reason.startsWith(start)) ? ["The failing test suite blocks the merge."] : [];
 var bulletSection = (heading, items) => items.length === 0 ? [] : [heading, "", ...items.map((item) => `- ${item}`), ""];
 var FINDING_LINE_PREFIX = "<!-- gaia-audit-finding:";
 var EMPTY_FIELD_VALUE = "none";
@@ -43659,7 +43673,7 @@ var renderComment = (summary, steps = []) => {
     SUMMARY_MARKER,
     verdictHeading(summary),
     "",
-    openingSentence(summary, left.counts),
+    [openingSentence(summary, left.counts), ...suiteBlocks(summary)].join(" "),
     "",
     ...lineBlock(exceptionLine(summary)),
     ...lineBlock(emptyBriefLine(summary)),
