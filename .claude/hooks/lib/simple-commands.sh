@@ -207,7 +207,7 @@ gaia_simple_commands_naming() {
             if (is_shell[depth] && !reads_input && word !~ /^(\/dev\/stdin|\/dev\/fd\/0|\/proc\/self\/fd\/0)$/) {
               # A lone variable or substitution may be an option, not a script:
               # with nothing after it, only a heredoc of this pipeline counts, so
-              # that a loop running "$file" does not make later notes commands.
+              # that a loop running "$file" does not make a later heredoc commands.
               if (word !~ /^([$][^\/]*|_)$/ ||
                   (position < counts[depth] ? words[depth, position + 1] !~ /^-[A-Za-z]*[cs][A-Za-z]*$/ : queued[bodies] == pipeline_start[depth]))
                 names_shell[depth] = shell_named_before[depth]
