@@ -97,7 +97,7 @@ if bash_command_leaves_root; then
   "hookSpecificOutput": {
     "hookEventName": "PreToolUse",
     "permissionDecision": "deny",
-    "permissionDecisionReason": "BLOCKED: the review child may not name a path outside the review root, use any option containing --con (such as --contents, --contains, --config), or put a $, backtick, <(, >(, or a { followed later by , or .. in any token. For a range that starts at a @{...} revision, such as HEAD@{1}..HEAD, give two revisions instead: git diff HEAD@{1} HEAD or git log HEAD ^HEAD@{1}. To read a file under the review root whose path holds a $, such as a route module, open it with the Read tool. To read a file outside the review root that the prompt names, open it with the Read tool, in a call of its own."
+    "permissionDecisionReason": "BLOCKED: the review child may not name a path outside the review root, use any option containing --con (such as --contents, --contains, --config), or put a $, backtick, <(, >(, or a { followed later by , or .. in any token. For a range that starts at a @{...} revision, such as HEAD@{1}..HEAD, give two revisions instead: git diff HEAD@{1} HEAD or git log HEAD ^HEAD@{1}. To read a file under the review root whose path holds a $, such as a route module, open it with the Read tool. To read a file outside the review root that the prompt names, open it with the Read tool."
   }
 }
 DENY_JSON

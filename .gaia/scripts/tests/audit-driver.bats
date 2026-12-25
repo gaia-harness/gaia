@@ -59,5 +59,5 @@ setup() {
   [ "$status" -eq 0 ]
   jq -e '.hookSpecificOutput.permissionDecision == "deny"' <<<"$output"
   reason="$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")"
-  [[ "$reason" == *'outside the review root that the prompt names, open it with the Read tool, in a call of its own.'* ]] || { echo "reason: $reason" >&2; return 1; }
+  [[ "$reason" == *'outside the review root that the prompt names, open it with the Read tool.'* ]] || { echo "reason: $reason" >&2; return 1; }
 }
