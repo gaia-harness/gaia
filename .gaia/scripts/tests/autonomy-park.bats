@@ -47,8 +47,13 @@ setup() {
   MARKER="$RUN_DIRECTORY/$(jq -r .marker_file "$REASONS")"
 }
 
+# limited <command...>: the command, killed after 60 s, so one that never ends
+# fails its test and not the run. bats' own BATS_TEST_TIMEOUT can leave its
+# countdown running, which holds the suite's output open until it ends.
+limited() { perl -e 'alarm 60; exec @ARGV' "$@"; }
+
 park() {
-  run bash -c 'cd "$1" && shift && bash .gaia/scripts/autonomy-park.sh "$@"' park "$WORK" "$@"
+  run limited bash -c 'cd "$1" && shift && exec bash .gaia/scripts/autonomy-park.sh "$@"' park "$WORK" "$@"
 }
 
 remote_head() {
@@ -349,9 +354,52 @@ no_side_effects() {
   true
 }
 
+# bats test_tags=protected
+@test "the park comment cuts a local path next to Markdown emphasis, a mention, a quote or a scheme" {
+  mkdir -p "$BATS_TEST_TMPDIR/real-home"
+  ln -s "$BATS_TEST_TMPDIR/real-home" "$BATS_TEST_TMPDIR/home-link"
+  ln -s "$BATS_TEST_TMPDIR/real-home" "$BATS_TEST_TMPDIR/other-link"
+  local folder shown form before after expected
+  # The home folder as HOME spells it, a spelling of it only the comparison by
+  # identity finds, and the main checkout. FOLDER stands for each in the forms.
+  for folder in "$BATS_TEST_TMPDIR/home-link" "$BATS_TEST_TMPDIR/other-link" "$WORK"; do
+    shown='~'
+    [ "$folder" != "$WORK" ] || shown=.
+    for form in '**FOLDER/x.sh**' '*FOLDER/x.sh*' '_FOLDER/x.sh_' '***FOLDER***' '**FOLDER**' '_FOLDER_' '__FOLDER__.' \
+      '@FOLDER/x.sh' '#FOLDER/x.sh' '“FOLDER/x.sh”' '“FOLDER”' '‘FOLDER’' 'vscode://fileFOLDER/x.sh:3' '[x](FOLDER/x.sh)' '…FOLDER…'; do
+      echo "case: $form in $folder"
+      rm -f "$GH_BODY"
+      before=${form%FOLDER*}
+      after=${form##*FOLDER}
+      expected="$before$shown$after"
+      # A path under the main checkout loses the folder and its slash.
+      case "$shown$after" in ./*) expected="$before${after#/}" ;; esac
+      HOME="$BATS_TEST_TMPDIR/home-link" park --reason question --pr 34 --detail "see $before$folder$after end"
+      [ "$status" -eq 0 ] || return 1
+      grep -qxF -- "see $expected end" "$GH_BODY" || { cat "$GH_BODY"; return 1; }
+    done
+  done
+}
+
+@test "the walk up a path's folders ends for text that is no path" {
+  local text shown
+  # The two functions alone: a park only hands the walk text that starts with a slash.
+  sed -n -e '/^PARK_PATH_/p' -e '/^cut_folder() {$/,/^}$/p' -e '/^cut_by_identity() {$/,/^}$/p' "$REPO_ROOT/.gaia/scripts/autonomy-park.sh" >"$BATS_TEST_TMPDIR/walk.sh"
+  printf '%s\n' 'main_physical=$1 home_folder=$2 posted_detail="see $3 end"' 'cut_by_identity "$3"' \
+    'cut_folder "" "" .' 'printf "%s\n" "$posted_detail"' >>"$BATS_TEST_TMPDIR/walk.sh"
+  for text in '~' 'no-slash' 'a/b' '' / // //file //file~ '***' "$WORK/x"; do
+    echo "case: '$text'"
+    shown=$text
+    [ "$text" != "$WORK/x" ] || shown=x
+    run limited bash "$BATS_TEST_TMPDIR/walk.sh" "$WORK" "$BATS_TEST_TMPDIR" "$text"
+    [ "$status" -eq 0 ] || return 1
+    [ "$output" = "see $shown end" ] || return 1
+  done
+}
+
 @test "the park comment leaves a relative path or URL that only contains the home folder or main checkout as it is" {
   local detail
-  detail="typecheck fails in src/usr/x.ts, https://example.test/usr/y and vendor$WORK/z.ts"
+  detail="typecheck fails in src/usr/x.ts, https://example.test/usr/y, vendor$WORK/z.ts, ./usr/a, ~/usr/b, a_b/usr/c, /usr_old/d, /usr-old/e, /usr.old and /usr2"
   HOME=/usr park --reason audit --pr 34 --detail "$detail"
   [ "$status" -eq 0 ] || return 1
   grep -qxF -- "$detail" "$GH_BODY"

@@ -93,6 +93,7 @@
     ".claude/hooks/lib/safe-read.sh": "owned",
     ".claude/hooks/lib/secret-literals.sh": "owned",
     ".claude/hooks/lib/sensitive-paths.sh": "owned",
+    ".claude/hooks/lib/simple-commands.sh": "owned",
     ".claude/hooks/lib/subagent-git-policy.sh": "owned",
     ".claude/hooks/lib/test-signals.sh": "owned",
     ".claude/hooks/lib/verb-arming-live-helpers.sh": "owned",

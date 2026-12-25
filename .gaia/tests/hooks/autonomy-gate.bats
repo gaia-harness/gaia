@@ -539,6 +539,7 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
   payload=$(jq -nc --arg cwd "$MAIN" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: {file_path: ($cwd + "/.claude/hooks/x.sh")}}')
   bare=$(cpu_ms 20 feed "$payload" /dev/null)
   hook=$(cpu_ms 20 feed "$payload" "$HOOK")
+  echo "bare $bare, hook $hook"
   [ "$((hook - bare))" -le 10 ]
 }
 

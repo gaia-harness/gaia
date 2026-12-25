@@ -48,7 +48,11 @@
 # The caller-supplied part of the comment, the --detail text or the
 # --body-file text, is scanned with machine-local-ref-lib.sh and refused on a
 # hit. The posted --detail has paths under the main checkout made relative and
-# the home folder written ~; the --body-file text is posted as given.
+# the home folder written ~. Not caught: a path with a letter, digit or one of
+# `./~%+-` right before it, one whose slashes are escaped or percent-encoded,
+# one that spells either folder through a symlink with a space or another of
+# PARK_PATH_DELIMITERS in it, and a path under neither folder. The --body-file
+# text is posted as given.
 #
 # Exit: 0 parked; 1 a step failed, with one stderr line naming it (push
 # refused, gh unauthenticated); 2 usage error, refused input, or a caller
@@ -104,20 +108,26 @@ release_hold() {
   return 0
 }
 
-# The characters that open or close a path in --detail text. The `]` comes first
-# so it stays literal inside a bracket expression.
+# The characters that end a path token in --detail text. The `]` comes first so
+# it stays literal inside a bracket expression.
 PARK_PATH_DELIMITERS='][[:space:]`"'\''=,:;()<>{}|'
-# What may stand right before a path: a delimiter, a one-letter compiler style
-# flag (-I/path) or a file URL's scheme.
-PARK_PATH_START="([$PARK_PATH_DELIMITERS]|(^|[$PARK_PATH_DELIMITERS])-[A-Za-z]|file://)\$"
-# What may stand right after a folder named with nothing under it.
-PARK_PATH_END="^([$PARK_PATH_DELIMITERS!?]|\\.(\$|[$PARK_PATH_DELIMITERS]))"
+# A character that makes the slash after it part of a longer path, a name or a
+# URL. Any other one can stand right before a path, Markdown's `*` and `_`
+# included, and so can a one-letter compiler style flag (-I/path) or the scheme
+# of a URL to a local file (file://, vscode://file).
+PARK_PATH_JOINED='[:alnum:]./~%+-'
+PARK_PATH_START="([^$PARK_PATH_JOINED]|(^|[^$PARK_PATH_JOINED])-[A-Za-z]|file://|://file)\$"
+# What may stand right after a folder named with nothing under it: the end or a
+# character no name holds, after any closing `*`, `_` or period.
+PARK_PATH_END='^[*_.]*($|[^[:alnum:]*_./~%+@-])'
 
 # cut_folder <folder> <under> <alone>: in posted_detail, write <under> for
 # "<folder>/" and <alone> for a <folder> that ends a path. An occurrence inside a
 # longer path or name, a relative path or a URL's path, is left as it is.
 cut_folder() {
   local folder="$1" under="$2" alone="$3" kept="" rest="$posted_detail" before
+  # An empty folder matches at every position and never uses up the text.
+  [ -n "$folder" ] || return 0
   while [[ "$rest" == *"$folder"* ]]; do
     before=${rest%%"$folder"*}
     kept=$kept$before
@@ -138,6 +148,31 @@ cut_folder() {
     fi
   done
   posted_detail=$kept$rest
+}
+
+# cut_by_identity <path>: cut_folder the nearest folder the path passes through
+# that is the main checkout or the home folder under any spelling. Reads
+# main_physical and home_folder. Ends for any text, one that is no path included.
+cut_by_identity() {
+  local folder="$1" parent
+  # A URL's own slashes: file:///path, vscode://file/path.
+  case "$folder" in //file/*) folder=${folder#//file} ;; esac
+  while [[ "$folder" == //* ]]; do folder=${folder#/}; done
+  # Closing punctuation stands after a folder named with nothing under it.
+  while [[ "$folder" == *[![:alnum:]] ]] && [ ! -e "$folder" ]; do folder=${folder%?}; done
+  folder=${folder%/}
+  while [ -n "$folder" ]; do
+    if [ "$folder" -ef "$main_physical" ]; then
+      cut_folder "$folder" '' .
+      return 0
+    elif [ -n "$home_folder" ] && [ "$folder" -ef "$home_folder" ]; then
+      cut_folder "$folder" \~/ \~
+      return 0
+    fi
+    parent=${folder%/*}
+    [ "$parent" != "$folder" ] || return 0
+    folder=$parent
+  done
 }
 
 reason="" pr="" detail="" detail_given=0 root_argument="" comment=1 body_file=""
@@ -270,22 +305,8 @@ if [ -n "$pr" ] && [ "$comment" = 1 ]; then
     # A symlink gives either folder spellings the text cuts above cannot list,
     # so each folder a remaining path passes through is compared by identity.
     while IFS= read -r local_path; do
-      local_path=${local_path#file://}
-      case "$local_path" in -[A-Za-z]/*) local_path=${local_path#-?} ;; esac
-      case "$local_path" in /*) ;; *) continue ;; esac
-      folder=${local_path%[.!?]}
-      folder=${folder%/}
-      while [ -n "$folder" ]; do
-        if [ "$folder" -ef "$main_physical" ]; then
-          cut_folder "$folder" '' .
-          break
-        elif [ -n "$home_folder" ] && [ "$folder" -ef "$home_folder" ]; then
-          cut_folder "$folder" \~/ \~
-          break
-        fi
-        folder=${folder%/*}
-      done
-    done < <(printf '%s\n' "$posted_detail" | grep -oE "(file://)?[^$PARK_PATH_DELIMITERS]+")
+      cut_by_identity "$local_path"
+    done < <(printf '%s\n' "$posted_detail" | grep -oE "/[^$PARK_PATH_DELIMITERS]*")
     printf '%s\n' "$posted_detail" > "$scratch/caller.txt"
     caller_option=--detail
   fi
