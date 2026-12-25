@@ -14,6 +14,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Fixed
+
+- **Clearer audit and cost text:** when the audit's review is refused a path, it is now told to open a file its prompt names with the Read tool; its requirement step no longer expects a pull request's issues grouped by who wrote them; and the cost help no longer promises a box where one line prints (#4484, #4271, #4486).
+
 ## [2.4.2] - 2026-12-25
 
 ### Added
@@ -36,7 +40,6 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
-- **Clearer audit and cost text:** when the audit's review is refused a path, it is now told to open a file its prompt names with the Read tool; its requirement step no longer expects a pull request's issues grouped by who wrote them; and the cost help no longer promises a box where one line prints (#4484, #4271, #4486).
 - **App tests no longer rest on a run that skipped them:** when a dependency-bump pull request was green without running the app suite, a later commit that changed no app code could rest on that run and skip the suite again; now only a run that tested its commit counts. A push to a pull request from a fork, or to one that changes `tests.yml` or its base resolver, now always compares the whole pull request, so a prose-only push there no longer skips the suite when the pull request holds app code. `tests.yml` now also asks for `actions: read` and `pull-requests: read`, because the check looks up the pull request's earlier workflow runs; without that access it tests the whole pull request (#4553).
 - **The statusline refreshes after an update run:** once a dependency update reaches your main checkout, the next check recomputes the values the run did not, instead of showing old ones for up to 6 hours. The outdated count and the GAIA update notice the run cleared, its resume notice included, stay cleared while the update is unmerged, for up to 6 hours.
 - **The cost box lines up its figures:** tokens, price, elapsed time and active time are each right-aligned in their own column.
