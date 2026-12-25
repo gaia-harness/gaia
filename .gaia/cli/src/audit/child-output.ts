@@ -1,4 +1,4 @@
-/** What a child `claude -p` printed, and what refused one that failed. */
+/** How a child `claude -p` prints, what it printed, and what refused one that failed. */
 
 const LIMIT_PATTERN =
   /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b/i;
@@ -17,6 +17,20 @@ type ChildOutput = {
   structured_output?: unknown;
   total_cost_usd?: number;
 };
+
+/**
+ * How a call prints. Most stream, so a hung one shows as silence; that needs
+ * `--verbose`. Never stream `/code-review`, which only a `review` call runs:
+ * under `stream-json` it answers with a rendered report that has no JSON and no
+ * severities, where `json` returns the findings list. It then prints only at
+ * its end, so its silence means nothing and only its deadline stops it.
+ */
+export const outputOf = (
+  kind: string
+): {argv: string[]; isStreamed: boolean} =>
+  kind === 'review' ?
+    {argv: ['--output-format', 'json'], isStreamed: false}
+  : {argv: ['--output-format', 'stream-json', '--verbose'], isStreamed: true};
 
 type StreamEvent = ChildOutput & {
   rate_limit_info?: {resetsAt?: unknown; status?: unknown};
