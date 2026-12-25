@@ -264,8 +264,8 @@ fi
 # Not seen: a park run by another script; one whose script path or options are
 # in a variable, set in the same command included
 # (`P=.gaia/scripts/autonomy-park.sh; bash "$P" --reason question`); one that a
-# launcher runs (`timeout`, `env`, `bash -c`); and what lib/simple-commands.sh
-# lists under NOT SEEN.
+# launcher runs (`timeout`, `env`); and what lib/simple-commands.sh lists under
+# NOT SEEN.
 #
 # WHICH TREES. The session's own tree (the payload cwd's) on every event, or
 # the tree holding this hook when the cwd is in another repository. A
@@ -518,8 +518,11 @@ runs_a_park() {
   type words_run_guarded_script >/dev/null 2>&1 && type gaia_simple_commands_naming >/dev/null 2>&1 || return 1
   commands=$(gaia_simple_commands_naming "$1" autonomy-park.sh) || return 0
   while IFS= read -r command; do
-    # shellcheck disable=SC2034 # words_run_guarded_script reads it
     IFS=$'\037' read -r -a words <<<"$command"
+    # A command word from a substitution or a variable (`$(command -v bash)`,
+    # `$SHELL`) is taken for a shell.
+    # shellcheck disable=SC2034 # words_run_guarded_script reads it
+    case "${words[0]-}" in _ | '$'*) words[0]=bash ;; esac
     words_run_guarded_script park_script && return 0
   done <<<"$commands"
   return 1
@@ -684,8 +687,8 @@ drop_stale_hold() {
   return 0
 }
 
-# unverified <reason>: refuse, saying what that means at this event: a call not
-# yet run is refused, one that ran is not undone, and the others have no call.
+# unverified <reason>: hold the tree and refuse, claiming only what is true at
+# this event.
 unverified() {
   local outcome
   hold "unverified: $1"
@@ -1307,7 +1310,7 @@ log_change() {
 # restore <tree> <path> <trusted blob> <trusted mode> <current blob>: save the
 # current content, put the trusted content back, log it.
 restore() {
-  local tree="$1" path="$2" blob="$3" mode="$4" file="$1/$2" saved saved_mode='' restored branch
+  local tree="$1" path="$2" blob="$3" mode="$4" file="$1/$2" saved saved_mode='' restored branch outcome
   case "$5" in
     -) saved=deleted ;;
     dir) saved='' ;;
@@ -1337,7 +1340,8 @@ restore() {
   if [ "$saved" = deleted ]; then
     VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path was deleted and has been restored."
   else
-    VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path has been put back as it was; the changed content is saved as blob $saved; a human can reapply it with: $(reapply "$tree" "$file" "$saved" "$saved_mode")"
+    if [ "$blob" = - ]; then outcome='was created and has been removed; its content'; else outcome='has been put back as it was; the changed content'; fi
+    VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path $outcome is saved as blob $saved; a human can reapply it with: $(reapply "$tree" "$file" "$saved" "$saved_mode")"
   fi
 }
 
@@ -1365,11 +1369,11 @@ index_set() {
 }
 
 # commit_report <tree> <path> <commits> <trusted state> <undone>: record each
-# commit not yet held. <undone> is false when the file and its index entry
-# already hold what the sweep trusts.
+# commit not yet held. <undone> is false when the sweep changes neither the
+# file nor its index entry.
 commit_report() {
   local commit state quoted untouched=''
-  [ "$5" = true ] || untouched=' The file and the index already hold the trusted content, so nothing there was undone.'
+  [ "$5" = true ] || untouched=' The file on disk already holds the trusted content, so nothing there was undone.'
   quoted=$(printf '%q' "$1")
   for commit in $3; do
     git -C "$1" rev-parse -q --verify "refs/gaia/autonomy-held/$commit" >/dev/null 2>&1 && continue
@@ -1622,7 +1626,7 @@ sweep() {
   done
 }
 
-# report: refuse with every restore and conflict the sweeps found, or return.
+# report: refuse with every violation and conflict the sweeps found, or return.
 report() {
   local reason=''
   if [ -n "$VIOLATIONS" ]; then

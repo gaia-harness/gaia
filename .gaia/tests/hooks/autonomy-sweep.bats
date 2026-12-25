@@ -1694,6 +1694,12 @@ bash_call_passes() {
   held
   [[ "$(reason)" == *".claude/rules/r.md: commit $(git -C "$TREE" rev-parse HEAD) changes it"*"nothing there was undone"* ]]
   [[ "$(reason)" == *restored* ]] && return 1
+  echo "case: only the disk was put back, so the index is not said to be"
+  shell 'printf z > .claude/rules/r.md && git commit -qa --no-verify -m next && git restore --source=HEAD~2 .claude/rules/r.md'
+  post 'git commit --no-verify'
+  blocked
+  [ "$(git -C "$TREE" show :.claude/rules/r.md)" = z ]
+  [[ "$(reason)" == *"commit $(git -C "$TREE" rev-parse HEAD) changes it"*"The file on disk already holds the trusted content, so nothing there was undone"* ]]
   echo "case: the commit's content still on disk is put back, and the refusal says so"
   shell 'printf y > .claude/rules/r.md && git commit -qa --no-verify -m again'
   post 'git commit --no-verify'
@@ -1701,7 +1707,12 @@ bash_call_passes() {
   [ "$(cat "$TREE/.claude/rules/r.md")" = rule ]
   [[ "$(reason)" == *"commit $(git -C "$TREE" rev-parse HEAD) changes it"*".claude/rules/r.md has been put back as it was"* ]]
   [[ "$(reason)" == *"nothing there was undone"* ]] && return 1
-  true
+  echo "case: a file the run created is said to be removed"
+  shell 'printf x > .claude/rules/new.md'
+  post 'printf x > .claude/rules/new.md'
+  blocked
+  [ ! -e "$TREE/.claude/rules/new.md" ]
+  [[ "$(reason)" == *".claude/rules/new.md was created and has been removed"* ]]
 }
 
 # bats test_tags=protected
@@ -1932,6 +1943,9 @@ bash_call_passes() {
     "git commit -m \"one$newline$park; $park${newline}two\"" \
     "echo \$'it\\'s$newline$park' > notes.md" \
     "ls # $park" \
+    "echo \$((1 << 2)) '$newline$park' > notes.md" \
+    "bash .gaia/scripts/x.sh; cat > notes.md 2>/dev/null <<'EOF'$newline$body${newline}EOF" \
+    "git add . && gh issue create --title x -F /dev/stdin <<'EOF'$newline$body${newline}EOF" \
     "cat <<'A' > a.md; cat <<'B' > b.md$newline$body${newline}A$newline$body${newline}B"; do
     echo "allowed case: $command"
     HOOK_AGENT=$agent pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
@@ -1951,6 +1965,25 @@ bash_call_passes() {
     "echo \"\$(ls; $park)\"" \
     "cat > notes.md <<'EOF' && $park$newline$body${newline}EOF" \
     "( $park )" \
+    "cat <<'EOF' | (bash)$newline$park${newline}EOF" \
+    "bash <(cat <<'EOF'$newline$park${newline}EOF$newline)" \
+    "source /dev/stdin <<'EOF'$newline$park${newline}EOF" \
+    ". /dev/stdin <<'EOF'$newline$park${newline}EOF" \
+    "\"\$SHELL\" <<'EOF'$newline$park${newline}EOF" \
+    "bash <<'A'; bash <<'B'${newline}ls${newline}A$newline${park/ --/ \\$newline --}${newline}B" \
+    "2>/dev/null $park" \
+    ">/tmp/log $park" \
+    "&>/dev/null $park" \
+    "bash 2>/dev/null ${park#bash }" \
+    "bash >&2 ${park#bash }" \
+    "${park/ --/ > \"/tmp/a b\" --}" \
+    "${park/ --/ <<<x --}" \
+    "x=\$((1 << 2))$newline${park/ --/ \\$newline --}" \
+    "if ((x << 2)); then $park; fi" \
+    "\$(command -v bash) ${park#bash }" \
+    "\`which bash\` ${park#bash }" \
+    "x=\`echo \\\`$park\\\`\`" \
+    "echo 'unclosed$newline${park/ --/ \\$newline --}" \
     "park() { $park; }; park" \
     "echo 'unclosed$newline$park"; do
     echo "refused case: $command"

@@ -48,11 +48,8 @@
 # The caller-supplied part of the comment, the --detail text or the
 # --body-file text, is scanned with machine-local-ref-lib.sh and refused on a
 # hit. The posted --detail has paths under the main checkout made relative and
-# the home folder written ~. Not caught: a path with a letter, digit or one of
-# `./~%+-` right before it, one whose slashes are escaped or percent-encoded,
-# one that spells either folder through a symlink with a space or another of
-# PARK_PATH_DELIMITERS in it, and a path under neither folder. The --body-file
-# text is posted as given.
+# the home folder written ~ (autonomy-park-paths-lib.sh, which names what it
+# does not catch); the --body-file text is posted as given.
 #
 # Exit: 0 parked; 1 a step failed, with one stderr line naming it (push
 # refused, gh unauthenticated); 2 usage error, refused input, or a caller
@@ -96,6 +93,8 @@ park_usage() {
 . "$PARK_SCRIPT_DIRECTORY/branch-name-lib.sh" || park_fail "cannot load branch-name-lib.sh" 2
 # shellcheck source=/dev/null
 . "$PARK_SCRIPT_DIRECTORY/usage-lib.sh" || park_fail "cannot load usage-lib.sh" 2
+# shellcheck source=/dev/null
+. "$PARK_SCRIPT_DIRECTORY/autonomy-park-paths-lib.sh" || park_fail "cannot load autonomy-park-paths-lib.sh" 2
 
 # release_hold: remove the tree's pending-park marker. While it stands, the
 # autonomy sweep refuses every call but a read and this script.
@@ -106,73 +105,6 @@ release_hold() {
   physical=$(cd -P -- "$tree_root" 2>/dev/null && pwd -P) || return 0
   rm -f "$main_root/.gaia/local/protected/autonomy-pending-park/${physical//\//+}" 2>/dev/null
   return 0
-}
-
-# The characters that end a path token in --detail text. The `]` comes first so
-# it stays literal inside a bracket expression.
-PARK_PATH_DELIMITERS='][[:space:]`"'\''=,:;()<>{}|'
-# A character that makes the slash after it part of a longer path, a name or a
-# URL. Any other one can stand right before a path, Markdown's `*` and `_`
-# included, and so can a one-letter compiler style flag (-I/path) or the scheme
-# of a URL to a local file (file://, vscode://file).
-PARK_PATH_JOINED='[:alnum:]./~%+-'
-PARK_PATH_START="([^$PARK_PATH_JOINED]|(^|[^$PARK_PATH_JOINED])-[A-Za-z]|file://|://file)\$"
-# What may stand right after a folder named with nothing under it: the end or a
-# character no name holds, after any closing `*`, `_` or period.
-PARK_PATH_END='^[*_.]*($|[^[:alnum:]*_./~%+@-])'
-
-# cut_folder <folder> <under> <alone>: in posted_detail, write <under> for
-# "<folder>/" and <alone> for a <folder> that ends a path. An occurrence inside a
-# longer path or name, a relative path or a URL's path, is left as it is.
-cut_folder() {
-  local folder="$1" under="$2" alone="$3" kept="" rest="$posted_detail" before
-  # An empty folder matches at every position and never uses up the text.
-  [ -n "$folder" ] || return 0
-  while [[ "$rest" == *"$folder"* ]]; do
-    before=${rest%%"$folder"*}
-    kept=$kept$before
-    rest=${rest:$((${#before} + ${#folder}))}
-    if [ -n "$kept" ] && ! [[ "$kept" =~ $PARK_PATH_START ]]; then
-      kept=$kept$folder
-    elif [[ "$rest" == /* ]]; then
-      rest=${rest#/}
-      kept=$kept$under
-      # A removed prefix with nothing after it would leave no path at all.
-      if [ -z "$under" ] && { [ -z "$rest" ] || [[ "$rest" =~ $PARK_PATH_END ]]; }; then
-        kept=$kept./
-      fi
-    elif [ -z "$rest" ] || [[ "$rest" =~ $PARK_PATH_END ]]; then
-      kept=$kept$alone
-    else
-      kept=$kept$folder
-    fi
-  done
-  posted_detail=$kept$rest
-}
-
-# cut_by_identity <path>: cut_folder the nearest folder the path passes through
-# that is the main checkout or the home folder under any spelling. Reads
-# main_physical and home_folder. Ends for any text, one that is no path included.
-cut_by_identity() {
-  local folder="$1" parent
-  # A URL's own slashes: file:///path, vscode://file/path.
-  case "$folder" in //file/*) folder=${folder#//file} ;; esac
-  while [[ "$folder" == //* ]]; do folder=${folder#/}; done
-  # Closing punctuation stands after a folder named with nothing under it.
-  while [[ "$folder" == *[![:alnum:]] ]] && [ ! -e "$folder" ]; do folder=${folder%?}; done
-  folder=${folder%/}
-  while [ -n "$folder" ]; do
-    if [ "$folder" -ef "$main_physical" ]; then
-      cut_folder "$folder" '' .
-      return 0
-    elif [ -n "$home_folder" ] && [ "$folder" -ef "$home_folder" ]; then
-      cut_folder "$folder" \~/ \~
-      return 0
-    fi
-    parent=${folder%/*}
-    [ "$parent" != "$folder" ] || return 0
-    folder=$parent
-  done
 }
 
 reason="" pr="" detail="" detail_given=0 root_argument="" comment=1 body_file=""
@@ -285,28 +217,8 @@ if [ -n "$pr" ] && [ "$comment" = 1 ]; then
     cp "$body_file" "$scratch/caller.txt" || park_fail "cannot read --body-file $body_file" 2
     caller_option=--body-file
   elif [ -n "$detail" ]; then
-    # A pull request comment is public, so this machine's folder layout and
-    # username are cut from it. STATE.md keeps the detail whole. A path under
-    # the main checkout becomes relative to it, any other under home starts ~.
-    posted_detail=$detail
-    main_physical="$(cd -P -- "$main_root" 2>/dev/null && pwd -P)" || main_physical=$main_root
-    for folder in "$main_physical" "$main_root"; do
-      cut_folder "$folder" '' .
-    done
-    home_folder=${HOME:-}
-    home_folder=${home_folder%/}
-    case "$home_folder" in /?*) ;; *) home_folder='' ;; esac
-    if [ -n "$home_folder" ]; then
-      home_physical="$(cd -P -- "$home_folder" 2>/dev/null && pwd -P)" || home_physical=$home_folder
-      for folder in "$home_physical" "$home_folder"; do
-        cut_folder "$folder" \~/ \~
-      done
-    fi
-    # A symlink gives either folder spellings the text cuts above cannot list,
-    # so each folder a remaining path passes through is compared by identity.
-    while IFS= read -r local_path; do
-      cut_by_identity "$local_path"
-    done < <(printf '%s\n' "$posted_detail" | grep -oE "/[^$PARK_PATH_DELIMITERS]*")
+    park_shorten_paths "$detail" "$main_root"
+    # shellcheck disable=SC2154 # park_shorten_paths sets it
     printf '%s\n' "$posted_detail" > "$scratch/caller.txt"
     caller_option=--detail
   fi

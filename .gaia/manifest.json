@@ -304,6 +304,7 @@
     ".gaia/scripts/audit-noop-detect.sh": "owned",
     ".gaia/scripts/audit-triage-lib.sh": "owned",
     ".gaia/scripts/autonomy-lib.sh": "owned",
+    ".gaia/scripts/autonomy-park-paths-lib.sh": "owned",
     ".gaia/scripts/autonomy-park.sh": "owned",
     ".gaia/scripts/branch-authorship-lib.sh": "owned",
     ".gaia/scripts/branch-name-lib.sh": "owned",

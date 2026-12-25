@@ -18,7 +18,7 @@ setup() {
   export GH_STUB_FAIL=""
   mkdir -p "$WORK/.gaia/scripts" "$BIN"
   local library
-  for library in autonomy-park.sh autonomy-lib.sh main-root-lib.sh branch-name-lib.sh usage-lib.sh machine-local-ref-lib.sh; do
+  for library in autonomy-park.sh autonomy-park-paths-lib.sh autonomy-lib.sh main-root-lib.sh branch-name-lib.sh usage-lib.sh machine-local-ref-lib.sh; do
     cp "$REPO_ROOT/.gaia/scripts/$library" "$WORK/.gaia/scripts/$library"
   done
   cp "$REPO_ROOT/.gaia/autonomy-park-reasons.json" "$WORK/.gaia/autonomy-park-reasons.json"
@@ -384,7 +384,7 @@ no_side_effects() {
 @test "the walk up a path's folders ends for text that is no path" {
   local text shown
   # The two functions alone: a park only hands the walk text that starts with a slash.
-  sed -n -e '/^PARK_PATH_/p' -e '/^cut_folder() {$/,/^}$/p' -e '/^cut_by_identity() {$/,/^}$/p' "$REPO_ROOT/.gaia/scripts/autonomy-park.sh" >"$BATS_TEST_TMPDIR/walk.sh"
+  printf '. "%s"\n' "$REPO_ROOT/.gaia/scripts/autonomy-park-paths-lib.sh" >"$BATS_TEST_TMPDIR/walk.sh"
   printf '%s\n' 'main_physical=$1 home_folder=$2 posted_detail="see $3 end"' 'cut_by_identity "$3"' \
     'cut_folder "" "" .' 'printf "%s\n" "$posted_detail"' >>"$BATS_TEST_TMPDIR/walk.sh"
   for text in '~' 'no-slash' 'a/b' '' / // //file //file~ '***' "$WORK/x"; do
@@ -399,7 +399,7 @@ no_side_effects() {
 
 @test "the park comment leaves a relative path or URL that only contains the home folder or main checkout as it is" {
   local detail
-  detail="typecheck fails in src/usr/x.ts, https://example.test/usr/y, vendor$WORK/z.ts, ./usr/a, ~/usr/b, a_b/usr/c, /usr_old/d, /usr-old/e, /usr.old and /usr2"
+  detail="typecheck fails in src/usr/x.ts, https://example.test/usr/y, vendor$WORK/z.ts, ./usr/a, ~/usr/b, a_b/usr/c, /usr_old/d, /usr-old/e, /usr.old, /usr2, src/__tests__/usr/f.ts, src/**/usr/g.ts, page#/usr/h and /usr@host"
   HOME=/usr park --reason audit --pr 34 --detail "$detail"
   [ "$status" -eq 0 ] || return 1
   grep -qxF -- "$detail" "$GH_BODY"

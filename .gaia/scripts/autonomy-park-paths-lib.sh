@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+#
+# autonomy-park-paths-lib.sh: takes this machine's folder layout and username
+# out of the --detail text autonomy-park.sh posts on a pull request. Sourced;
+# defines constants and functions and does no work at source time.
+#
+#   park_shorten_paths <detail> <main checkout root>
+#
+# Sets posted_detail to the text with paths under the main checkout made
+# relative and the home folder written ~. Not caught: a path joined to the text
+# before it by a character of PARK_PATH_JOINED, except after a flag such as -I
+# or the scheme of a URL to a local file; a folder named alone with one of
+# `~%+@-` right after it; one whose slashes are escaped or percent-encoded; one
+# that spells either folder through a symlink with a space or another of
+# PARK_PATH_DELIMITERS in it; and a path under neither folder.
+
+# The characters that end a path token in --detail text. The `]` comes first so
+# it stays literal inside a bracket expression.
+PARK_PATH_DELIMITERS='][[:space:]`"'\''=,:;()<>{}|'
+# A character that makes the slash after it part of a longer path, a name or a
+# URL. Any other one can stand right before a path, and so can Markdown's `*`,
+# `_` and `#` when no such character stands before them (src/__tests__/x), a
+# one-letter compiler style flag (-I/path) and the scheme of a URL to a local
+# file (file://, vscode://file).
+PARK_PATH_JOINED='[:alnum:]./~%+-'
+PARK_PATH_START="((^|[^*_#$PARK_PATH_JOINED])([*_#]*|-[A-Za-z])|file://|://file)\$"
+# What may stand right after a folder named with nothing under it: the end or a
+# character no name holds, after any closing `*`, `_` or period.
+PARK_PATH_END='^[*_.]*($|[^[:alnum:]*_./~%+@-])'
+
+# cut_folder <folder> <under> <alone>: in posted_detail, write <under> for
+# "<folder>/" and <alone> for a <folder> that ends a path. An occurrence inside a
+# longer path or name, a relative path or a URL's path, is left as it is.
+cut_folder() {
+  local folder="$1" under="$2" alone="$3" kept="" rest="$posted_detail" before
+  # An empty folder matches at every position and never uses up the text.
+  [ -n "$folder" ] || return 0
+  while [[ "$rest" == *"$folder"* ]]; do
+    before=${rest%%"$folder"*}
+    kept=$kept$before
+    rest=${rest:$((${#before} + ${#folder}))}
+    if [ -n "$kept" ] && ! [[ "$kept" =~ $PARK_PATH_START ]]; then
+      kept=$kept$folder
+    elif [[ "$rest" == /* ]]; then
+      rest=${rest#/}
+      kept=$kept$under
+      # A removed prefix with nothing after it would leave no path at all.
+      if [ -z "$under" ] && { [ -z "$rest" ] || [[ "$rest" =~ $PARK_PATH_END ]]; }; then
+        kept=$kept./
+      fi
+    elif [ -z "$rest" ] || [[ "$rest" =~ $PARK_PATH_END ]]; then
+      kept=$kept$alone
+    else
+      kept=$kept$folder
+    fi
+  done
+  posted_detail=$kept$rest
+}
+
+# cut_by_identity <path>: cut_folder the nearest folder the path passes through
+# that is the main checkout or the home folder under any spelling. Reads
+# main_physical and home_folder.
+cut_by_identity() {
+  local folder="$1" parent
+  # A URL's own slashes: file:///path, vscode://file/path.
+  case "$folder" in //file/*) folder=${folder#//file} ;; esac
+  while [[ "$folder" == //* ]]; do folder=${folder#/}; done
+  # Closing punctuation stands after a folder named with nothing under it.
+  while [[ "$folder" == *[![:alnum:]] ]] && [ ! -e "$folder" ]; do folder=${folder%?}; done
+  folder=${folder%/}
+  while [ -n "$folder" ]; do
+    if [ "$folder" -ef "$main_physical" ]; then
+      cut_folder "$folder" '' .
+      return 0
+    elif [ -n "$home_folder" ] && [ "$folder" -ef "$home_folder" ]; then
+      cut_folder "$folder" \~/ \~
+      return 0
+    fi
+    parent=${folder%/*}
+    [ "$parent" != "$folder" ] || return 0
+    folder=$parent
+  done
+}
+
+park_shorten_paths() {
+  local main_root_folder="$2" main_physical folder home_folder home_physical local_path
+  # A pull request comment is public, so this machine's folder layout and
+  # username are cut from it. STATE.md keeps the detail whole. A path under
+  # the main checkout becomes relative to it, any other under home starts ~.
+  posted_detail=$1
+  main_physical="$(cd -P -- "$main_root_folder" 2>/dev/null && pwd -P)" || main_physical=$main_root_folder
+  for folder in "$main_physical" "$main_root_folder"; do
+    cut_folder "$folder" '' .
+  done
+  home_folder=${HOME:-}
+  home_folder=${home_folder%/}
+  case "$home_folder" in /?*) ;; *) home_folder='' ;; esac
+  if [ -n "$home_folder" ]; then
+    home_physical="$(cd -P -- "$home_folder" 2>/dev/null && pwd -P)" || home_physical=$home_folder
+    for folder in "$home_physical" "$home_folder"; do
+      cut_folder "$folder" \~/ \~
+    done
+  fi
+  # A symlink gives either folder spellings the text cuts above cannot list,
+  # so each folder a remaining path passes through is compared by identity.
+  while IFS= read -r local_path; do
+    cut_by_identity "$local_path"
+  done < <(printf '%s\n' "$posted_detail" | grep -oE "/[^$PARK_PATH_DELIMITERS]*")
+}

@@ -7,25 +7,28 @@
 #
 #   gaia_simple_commands_naming <text> <script name>
 #
-# Prints each simple command that holds a word ending in the script's file name
-# followed by a word starting with `--`: one line per command, its words
-# separated by \037 with quotes removed, for a caller to read into an array and
-# decide what the command runs. A substitution inside a word shows as `_`, a
-# newline as a space, and a word over 400 characters loses its middle.
+# Prints each simple command that holds the script's name, or a path ending in
+# it, as a word followed by a word starting with `--`: one line per command, its
+# words separated by \037 with quotes and redirects removed, for a caller to
+# read into an array and decide what the command runs. A substitution inside a
+# word shows as `_`, a newline as a space, and a word over 400 characters loses
+# its middle.
 #
 # rc 0 when the text was read; any other rc when it was not: awk failed, or the
 # text ends inside a quote, a substitution or a heredoc and holds the name
-# followed by `--` somewhere. The caller decides which way that fails.
+# followed by `--`, a line continuation between them allowed. The caller decides
+# which way that fails.
 #
-# READ AS COMMANDS: `$( )`, `<( )`, `>( )`, `( )` and backticks, also inside
-# double quotes and inside a heredoc with an unquoted delimiter; and the body of
-# a heredoc whose opener line also names a shell (`bash <<X`, `cat <<X | sh`).
+# READ AS COMMANDS: `$( )` and backticks, also inside double quotes and inside a
+# heredoc with an unquoted delimiter; `<( )`, `>( )` and `( )` outside quotes;
+# and the body of a heredoc whose opener line also names a shell (`bash <<X`,
+# `cat <<X | sh`, `. /dev/stdin <<X`).
 # READ AS TEXT: quoted words, comments and every other heredoc body.
 #
 # NOT SEEN: a command that reaches a shell as text (`bash -c`, `eval`, a
-# here-string), a heredoc handed to a shell from another line of the command,
-# and one handed to another interpreter. A `)` of a `case` arm inside `$( )`
-# closes the substitution early.
+# here-string), and a heredoc handed to a shell from another line of the command
+# or from outside the `$( )` that holds it, or handed to another interpreter.
+# A `)` of a `case` arm inside `$( )` closes the substitution early.
 #
 # One awk pass, linear in the text: cutting it in the shell takes bash seconds
 # at 60 KB.
@@ -36,6 +39,8 @@ gaia_simple_commands_naming() {
     # only its substitutions make run.
     function open_frame(kind) {
       depth++
+      is_target[depth] = 0
+      is_arithmetic[depth] = 0
       kinds[depth] = kind
       quotes[depth] = ""
       partial[depth] = ""
@@ -45,8 +50,18 @@ gaia_simple_commands_naming() {
     }
     function close_frame() {
       end_command()
-      if (depth == backtick_depth) backtick_depth = 0
+      if (depth == ticks[1]) ticks[1] = 0
+      if (depth == ticks[2]) ticks[2] = 0
       depth--
+      if (kinds[depth + 1] == "group" && names_shell[depth + 1]) names_shell[depth] = 1
+    }
+    # open_group: ( ), <( ) or >( ), whose heredocs a shell named beside it on
+    # the line can read, and the other way round.
+    function open_group(    outer) {
+      outer = depth
+      open_frame("group")
+      names_shell[depth] = names_shell[outer]
+      is_arithmetic[depth] = is_arithmetic[outer]
     }
     function add(piece) {
       if (piece == "\n") piece = " "
@@ -59,11 +74,38 @@ gaia_simple_commands_naming() {
     function end_word(    base) {
       if (!in_word[depth]) return
       base = partial[depth]
-      words[depth, ++counts[depth]] = base
-      sub(/.*\//, "", base)
-      if (base ~ /^(bash|sh|zsh|dash|ksh)$/) names_shell[depth] = 1
       partial[depth] = ""
       in_word[depth] = 0
+      if (is_target[depth]) {
+        is_target[depth] = 0
+        return
+      }
+      if (base == "/dev/stdin" && words[depth, counts[depth]] ~ /^(source|[.])$/) names_shell[depth] = 1
+      words[depth, ++counts[depth]] = base
+      sub(/.*\//, "", base)
+      if (base ~ /^(bash|sh|zsh|dash|ksh|[$][{]?(SHELL|BASH)[}]?)$/) names_shell[depth] = 1
+    }
+    # end_before_redirect: end the word in hand, or drop it when it is the
+    # descriptor number of the redirect that follows.
+    function end_before_redirect() {
+      if (partial[depth] ~ /^[0-9]+$/) {
+        partial[depth] = ""
+        in_word[depth] = 0
+      }
+      end_word()
+    }
+    # read_redirect <index of its first "<" or ">">: return the index of the
+    # last character of the operator; the next word is its target.
+    function read_redirect(position) {
+      end_before_redirect()
+      if (characters[position + 1] == "(") {
+        add("_")
+        open_group()
+        return position + 1
+      }
+      while (index("<>&|", characters[position + 1])) position++
+      is_target[depth] = 1
+      return position
     }
     function is_script(word) {
       return word == script_name || substr(word, length(word) - length(script_name)) == "/" script_name
@@ -78,26 +120,30 @@ gaia_simple_commands_naming() {
         print line
       }
       counts[depth] = 0
+      is_target[depth] = 0
     }
-    function backtick() {
-      if (backtick_depth) {
-        while (depth > backtick_depth) close_frame()
+    # backtick <level>: open or close level 1, or level 2, the escaped backticks
+    # inside it.
+    function backtick(level) {
+      if (ticks[level]) {
+        while (depth > ticks[level]) close_frame()
         close_frame()
       } else {
         if (kinds[depth] != "text") add("_")
         open_frame("backtick")
-        backtick_depth = depth
+        ticks[level] = depth
       }
     }
     # read_opener <index of the first "<">: queue the heredoc and return the
-    # index of the last character of its delimiter.
+    # index of the last character of its delimiter. Each open body has a queue of
+    # its own, for the heredocs opened inside it.
     function read_opener(position,    delimiter, quoted, character) {
-      end_word()
+      end_before_redirect()
       position += 2
-      queued++
-      queued_strips[queued] = 0
+      queued[bodies]++
+      queued_strips[bodies, queued[bodies]] = 0
       if (characters[position] == "-") {
-        queued_strips[queued] = 1
+        queued_strips[bodies, queued[bodies]] = 1
         position++
       }
       while (characters[position] == " " || characters[position] == "\t") position++
@@ -115,20 +161,23 @@ gaia_simple_commands_naming() {
           delimiter = delimiter character
         }
       }
-      queued_delimiters[queued] = delimiter
-      queued_quoted[queued] = quoted
+      queued_delimiters[bodies, queued[bodies]] = delimiter
+      queued_quoted[bodies, queued[bodies]] = quoted
       return position - 1
     }
-    function start_body() {
-      if (started == queued) return
-      started++
+    function start_body(    from, entry) {
+      if (started[bodies] == queued[bodies]) return
+      from = bodies
+      entry = ++started[from]
       bodies++
-      delimiters[bodies] = queued_delimiters[started]
-      strips[bodies] = queued_strips[started]
+      queued[bodies] = 0
+      started[bodies] = 0
+      delimiters[bodies] = queued_delimiters[from, entry]
+      strips[bodies] = queued_strips[from, entry]
       bases[bodies] = depth
       skipped[bodies] = 0
-      if (feeds_shell) open_frame("body")
-      else if (queued_quoted[started]) skipped[bodies] = 1
+      if (feeds_shell[from]) open_frame("body")
+      else if (queued_quoted[from, entry]) skipped[bodies] = 1
       else open_frame("text")
     }
 
@@ -136,7 +185,10 @@ gaia_simple_commands_naming() {
       single_quote = sprintf("%c", 39)
       named_with_option = script_name
       gsub(/[.]/, "[.]", named_with_option)
-      named_with_option = named_with_option "[\"\047]*[ \t]+--"
+      named_with_option = named_with_option "[\"\047]*([ \t]+--|[ \t]*[\\\\]$)"
+      bodies = 0
+      queued[0] = 0
+      started[0] = 0
       open_frame("top")
     }
 
@@ -163,8 +215,10 @@ gaia_simple_commands_naming() {
         quote = quotes[depth]
 
         if (kinds[depth] == "text") {
-          if (character == "\\") i++
-          else if (character == "`") backtick()
+          if (character == "\\") {
+            i++
+            if (following == "`" && ticks[1]) backtick(2)
+          } else if (character == "`") backtick(1)
           else if (character == "$" && following == "(") {
             i++
             open_frame("parentheses")
@@ -180,13 +234,15 @@ gaia_simple_commands_naming() {
           } else add(character)
         } else if (character == "\\") {
           i++
-          if (following != "\n") add(following)
+          if (following == "`" && ticks[1]) backtick(2)
+          else if (following != "\n") add(following)
         } else if (character == "`") {
-          backtick()
+          backtick(1)
         } else if (character == "$" && following == "(") {
           i++
           add("_")
           open_frame("parentheses")
+          is_arithmetic[depth] = characters[i + 1] == "("
         } else if (quote == "\"") {
           if (character == "\"") quotes[depth] = ""
           else add(character)
@@ -199,39 +255,35 @@ gaia_simple_commands_naming() {
           in_word[depth] = 1
         } else if (character == "\n") {
           end_command()
-          feeds_shell = names_shell[depth]
+          feeds_shell[bodies] = names_shell[depth]
           names_shell[depth] = 0
           start_body()
         } else if (character == " " || character == "\t") {
           end_word()
         } else if (character == "#" && !in_word[depth]) {
           i = last - 1
-        } else if (character == "&" && in_word[depth] && partial[depth] ~ /[<>]$/) {
-          add(character)
+        } else if (character == "&" && following == ">") {
+          end_word()
+          i = read_redirect(i + 1)
         } else if (index(";|&", character)) {
           end_command()
         } else if (character == "(") {
-          if (partial[depth] ~ /^[<>]$/) add("_")
-          else end_command()
-          open_frame("parentheses")
+          end_command()
+          open_group()
+          if (following == "(") is_arithmetic[depth] = 1
         } else if (character == ")") {
-          if (kinds[depth] == "parentheses") close_frame()
+          if (kinds[depth] == "parentheses" || kinds[depth] == "group") close_frame()
           else end_command()
-        } else if (character == "<" && following == "<") {
-          if (characters[i + 2] == "<") {
-            end_word()
-            add("<<<")
-            i += 2
-          } else i = read_opener(i)
+        } else if (character == "<" && following == "<" && characters[i + 2] != "<" && !is_arithmetic[depth]) {
+          i = read_opener(i)
         } else if (character == "<" || character == ">") {
-          end_word()
-          add(character)
+          i = read_redirect(i)
         } else add(character)
       }
     }
 
     END {
-      unread = depth > 1 || quotes[1] != "" || bodies || started < queued
+      unread = depth > 1 || quotes[1] != "" || bodies || started[0] < queued[0]
       while (depth > 0) close_frame()
       exit unread && named ? 3 : 0
     }'
