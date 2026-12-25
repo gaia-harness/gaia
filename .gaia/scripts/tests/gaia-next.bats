@@ -600,8 +600,8 @@ worktree_for() {
   grep -qxF 'On `pause` and `handoff` take no job: park nothing, and change no label, branch or worktree.' "$command_file"
   [[ "$section" != *autonomy-park.sh* ]]
   # Step 3 ends the loop for handoff beside none, and names no remaining work on none only.
-  [[ "$end_step" == *'**`none` or `handoff`:**'*'`ScheduleWakeup` with `stop: true`'*'`CronDelete`'*'say on `none` that no work remains'* ]]
-  [ "$(grep -c 'that no work remains' <<<"$end_step")" -eq 1 ]
+  [[ "$end_step" == *'**`none` or `handoff`:**'*'`ScheduleWakeup` with `stop: true`'*'`CronDelete`'*'report `none` in step 2'\''s words'* ]]
+  [ "$(grep -c "in step 2.s words" <<<"$end_step")" -eq 1 ]
   # The doctrine's attended answer prints the loop restart inside a /loop, by pointer.
   [[ "$answers" == *'Inside a `/loop` running `/gaia-next`'* ]]
   [[ "$answers" == *'.claude/skills/gaia-next/SKILL.md` `## 2. Pick the job`'* ]]
