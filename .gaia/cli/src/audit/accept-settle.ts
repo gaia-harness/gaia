@@ -25,6 +25,22 @@ export const settlingAccepts = ({
   ...headAccepts.filter(({finding}) => finding.isConflict === true),
 ];
 
+/** Every accept a run read or ended on, any head's, one that settles nothing here included. */
+export const recordedAccepts = ({
+  accepted,
+  everyAccept = [],
+  headAccepts = [],
+  withheldAccepts = [],
+}: RecordedAccepts & {
+  accepted: readonly Acceptance[];
+  withheldAccepts?: readonly Acceptance[];
+}): Acceptance[] => [
+  ...accepted,
+  ...everyAccept,
+  ...headAccepts,
+  ...withheldAccepts,
+];
+
 // Gives each open Critical or Major in `findings` that one of `accepts` settles
 // the outcome and note given.
 const settleAccepted = (

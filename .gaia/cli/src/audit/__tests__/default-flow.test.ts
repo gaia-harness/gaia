@@ -397,6 +397,22 @@ describe('a Major left open on a protected path', () => {
     expect(context.state.findings[0]?.challenger).toBeUndefined();
   });
 
+  test('one marked security only by its words is challenged like any other', async () => {
+    const {context, log, steps} = protectedMajor({
+      review: [
+        {
+          file: '.claude/hooks/x.sh',
+          isFlaggedSecurity: false,
+          isSecurity: true,
+          severity: 'Major',
+        },
+      ],
+    });
+
+    await expect(runDefaultFlow(context, steps)).rejects.toThrow(AuditStop);
+    expect(log).toContain('challenge first-review#1');
+  });
+
   test('passes the conflict settlement to the challenger', async () => {
     const {context, steps} = protectedMajor({});
     let received: unknown;

@@ -1,5 +1,6 @@
 /** What a parked run's record left standing at the head an accepted park reruns. */
 import path from 'node:path';
+import {isSameContent} from './accept-defects.js';
 import {settlingAccepts} from './accept-settle.js';
 import type {RecordedAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
@@ -10,6 +11,8 @@ import {carriedFields, keptQuestion} from './re-report.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
 import type {AuditRecord, RecordFinding} from './record.js';
 import {LEFT_STANDING} from './review-scope.js';
+import {comparableFile, statedProblem} from './run-security.js';
+import {readStandingSecurity} from './security-record.js';
 import type {AuditState, Finding, FlowContext, Leftover} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 import {parseJson} from './step-helpers.js';
@@ -83,14 +86,21 @@ export const replacedPark = (
     return record?.park === undefined ? {} : {park: record.park};
   }
 
-  const {findings, leftovers, route} = record;
+  const {
+    findings,
+    leftovers,
+    route,
+    withheld_deferred: withheldDeferred,
+  } = record;
 
-  return {park: {findings, leftovers, route}};
+  return {
+    park: {findings, leftovers, route, withheld_deferred: withheldDeferred},
+  };
 };
 
 // A record finding as this run's, carried from `from`; `parkedMinors` says
 // which outcome it takes.
-export const asFinding = (
+const asFinding = (
   prior: RecordFinding & {id: string},
   isOutcomeKept: boolean,
   from = 'the parked run at this head'
@@ -113,6 +123,10 @@ export const asFinding = (
   };
 };
 
+/** An earlier run's recorded finding as this run's, under its recorded outcome. */
+export const asPriorFinding = (prior: RecordFinding): Finding =>
+  asFinding({...prior, id: prior.id ?? ''}, true, 'the earlier run');
+
 /**
  * Every finding id the parked run at this head recorded, a fixed finding's
  * included, and each id a sibling's or stale reference's summary in its
@@ -129,6 +143,80 @@ export const parkedLeftovers = (
   context: ParkedContext
 ): NonNullable<AuditRecord['leftovers']> =>
   parkedRecord(context)?.leftovers ?? [];
+
+/** How many unaccepted findings the parked run at this head withheld as security. */
+export const parkedWithheldDeferred = (context: ParkedContext): number =>
+  parkedRecord(context)?.withheld_deferred ?? 0;
+
+const problemKey = ({file, summary}: {file: string; summary: string}): string =>
+  JSON.stringify([comparableFile(file), statedProblem(summary)]);
+
+// How many of the security record's unaccepted findings are among `raised`, by
+// file and stated problem. One worded another way matches none and stays counted.
+const countRaisedAgain = (
+  context: FlowContext,
+  raised: readonly Finding[]
+): number => {
+  const accepts = settlingAccepts(context.state);
+  // Two findings can state one problem at different lines of a file, so each
+  // key holds how many of them are still to be raised.
+  const withheld = new Map<string, number>();
+
+  for (const entry of readStandingSecurity(context)) {
+    if (
+      entry.summary !== '' &&
+      !accepts.some(({finding}) => isSameContent(finding, entry))
+    ) {
+      const key = problemKey(entry);
+      withheld.set(key, (withheld.get(key) ?? 0) + 1);
+    }
+  }
+
+  return raised.filter((finding) => {
+    if (!finding.isSecurity || finding.outcome === 'refuted') return false;
+
+    const key = problemKey(finding);
+    const count = withheld.get(key) ?? 0;
+
+    if (count === 0) return false;
+
+    withheld.set(key, count - 1);
+
+    return true;
+  }).length;
+};
+
+/**
+ * Runs the stages a cut-short park owes with the park's count of withheld
+ * security findings in the state, then takes off each one those stages raised
+ * again, which this run counts as its own.
+ */
+export const carryWithheldDeferred = async (
+  context: FlowContext,
+  runStages: () => Promise<void>
+): Promise<void> => {
+  const {state} = context;
+  const carried = new Set(state.findings);
+
+  state.withheldDeferred = parkedWithheldDeferred(context);
+
+  try {
+    await runStages();
+  } finally {
+    const remaining =
+      state.withheldDeferred -
+      countRaisedAgain(
+        context,
+        state.findings.filter((finding) => !carried.has(finding))
+      );
+
+    if (remaining > 0) {
+      state.withheldDeferred = remaining;
+    } else {
+      delete state.withheldDeferred;
+    }
+  }
+};
 
 /** The leftovers a run publishes: its own, then the earlier run's it did not raise itself. */
 export const reportedLeftovers = ({
