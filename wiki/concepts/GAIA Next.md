@@ -51,7 +51,7 @@ A pull request whose job in this session ended with no progress, so that the com
 - A run whose own 5-hour or 7-day usage reading is at or past its line (the lines: [[Autonomy Switch]]) takes no job, and a `/loop` stops and resumes once after that window resets. `.claude/skills/gaia-next/SKILL.md` `## 2. Pick the job` owns the steps; `gaia_next_usage_pause` in `.gaia/scripts/gaia-next-usage-lib.sh` owns the rule. Edge cases:
   - The check runs only at `pick`, so a job under way runs to its end.
   - A session with no reading of its own (headless) never pauses.
-- The loop ends when no work remains that the run may take: an empty queue, or one where every item is parked or skipped. The command's step 3 owns how each kind of `/loop` continues or stops.
+- The loop ends when no work remains that the run may take: an empty queue, or one where every item is parked, skipped or left out as security-class. The command's step 3 owns how each kind of `/loop` continues or stops.
 - A human may set a [/goal](https://code.claude.com/docs/en/goal.md) for one job in an interactive session, for example until a pull request is merged. GAIA never runs `/gaia-next` under `/goal`: a goal ends on a model's reading of the transcript, not on the picker's stop outputs (`none`, `handoff`, `pause`).
 
 ## Permission mode for an unattended run
