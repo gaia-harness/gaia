@@ -731,6 +731,151 @@ describe('classify-determinism', () => {
     ]);
   });
 
+  describe('condition 4: every export form with every call form', () => {
+    const exportForms: [string, (body: string) => string][] = [
+      ['export const', (body) => `export const load = ${body};`],
+      ['export {name}', (body) => `const load = ${body};\nexport {load};`],
+      [
+        'export {name} of a function declaration',
+        (body) =>
+          `async function load() { return (${body})(); }\nexport {load};`,
+      ],
+      [
+        'export {name as other}',
+        (body) => `const load = ${body};\nexport {load as fetchAll};`,
+      ],
+      [
+        'export {name as default}',
+        (body) => `const load = ${body};\nexport {load as default};`,
+      ],
+      [
+        'export {use* name as other}',
+        (body) => `const useLoad = ${body};\nexport {useLoad as load};`,
+      ],
+      [
+        'export default name',
+        (body) => `const load = ${body};\nexport default load;`,
+      ],
+      [
+        'export default name of a function declaration',
+        (body) =>
+          `async function load() { return (${body})(); }\nexport default load;`,
+      ],
+      ['export default arrow', (body) => `export default ${body};`],
+    ];
+    const callForms: [string, string, string][] = [
+      ['fetch', "async () => fetch('/x')", 'fetch'],
+      ['window.fetch', "async () => window.fetch('/x')", 'fetch'],
+      ['globalThis.fetch', "async () => globalThis.fetch('/x')", 'fetch'],
+      ...['setTimeout', 'window.setTimeout', 'globalThis.setTimeout'].map(
+        (callee): [string, string, string] => [
+          callee,
+          `async () => new Promise((resolve) => ${callee}(resolve, 1))`,
+          'setTimeout-as-sleep',
+        ]
+      ),
+    ];
+
+    eachSourceCase(
+      exportForms.flatMap(([exportForm, declare]) =>
+        callForms.map(([callForm, body, io]) => ({
+          classification: 'emergent' as const,
+          file: 'apps/web/app/utils/load.ts',
+          name: `classifies ${exportForm} calling ${callForm} EMERGENT`,
+          reasons: [new RegExp(String.raw`\(${io}\)`)],
+          source: `${declare(body)}\n`,
+        }))
+      )
+    );
+
+    eachSourceCase(
+      [
+        [
+          'a parenthesized export default',
+          "export default (async () => fetch('/x'));",
+        ],
+        [
+          'a satisfies export default',
+          "export default (async () => fetch('/x')) satisfies Loader;",
+        ],
+        [
+          'a cast export const',
+          "export const load = (async () => fetch('/x')) as Loader;",
+        ],
+        [
+          'a cast window receiver',
+          "export const load = async () => (window as Window).fetch('/x');",
+        ],
+      ].map(([form, source]) => ({
+        classification: 'emergent' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `classifies ${form} EMERGENT`,
+        reasons: [/\(fetch\)/],
+        source: `${source}\n`,
+      }))
+    );
+
+    const timerHook = 'async (run: () => void) => { setTimeout(run, 10); }';
+
+    eachSourceCase(
+      [
+        [
+          'export {use* name}',
+          `const useDelay = ${timerHook};\nexport {useDelay};`,
+        ],
+        [
+          'export {use* name as default}',
+          `const useDelay = ${timerHook};\nexport {useDelay as default};`,
+        ],
+        [
+          'export default use* name',
+          `const useDelay = ${timerHook};\nexport default useDelay;`,
+        ],
+        [
+          'export {name as use* name}',
+          `const delay = ${timerHook};\nexport {delay as useDelay};`,
+        ],
+        [
+          'no export',
+          "const load = async () => fetch('/x');\nexport const size = 1;",
+        ],
+        ['a re-export', "export {load} from './load';"],
+        [
+          'a re-export beside a local of the same name',
+          "const load = async () => fetch('/x');\nexport {load} from './load';",
+        ],
+        [
+          'an export of another binding than a local async function',
+          "const size = 1;\nconst wrap = () => { const size = async () => fetch('/x'); };\nexport {size};",
+        ],
+      ].map(([form, source]) => ({
+        classification: 'strict' as const,
+        file: 'apps/web/app/utils/load.ts',
+        name: `keeps ${form} STRICT`,
+        source: `${source}\n`,
+      }))
+    );
+
+    eachSourceCase(
+      [
+        ['export default name', 'export default useGoHome;'],
+        ['export {name}', 'export {useGoHome};'],
+        ['export {name as default}', 'export {useGoHome as default};'],
+        ['a parenthesized export default', 'export default (useGoHome);'],
+        ['a cast export default', 'export default useGoHome as Hook;'],
+      ].map(([form, exportStatement]) => ({
+        classification: 'emergent' as const,
+        file: 'apps/web/app/utils/go-home.ts',
+        name: `judges a router hook under ${form} EMERGENT`,
+        reasons: [/useNavigate/],
+        source:
+          "import {useNavigate} from 'react-router';\n" +
+          'const useGoHome = () => useNavigate();\n' +
+          `${exportStatement}\n`,
+      }))
+    );
+  });
+
   describe('route tests', () => {
     const testSource =
       "import {expect, test} from 'vitest';\ntest('x', () => { expect(1).toBe(1); });\n";

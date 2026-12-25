@@ -21,6 +21,17 @@ const createSymbolResolver = ({ts, sourceFile, sourceName}) => {
   return (identifier) => checker.getSymbolAtLocation(identifier);
 };
 
+// Wrappers that leave a value the same value: they change an expression's type
+// or grouping, or await it. `rootIdentifierName` in `classify-determinism.mjs`
+// stops at them.
+export const createValueWrapperTest = (ts) => (expr) =>
+  ts.isAsExpression(expr) ||
+  ts.isTypeAssertionExpression(expr) ||
+  ts.isAwaitExpression(expr) ||
+  ts.isSatisfiesExpression(expr) ||
+  ts.isParenthesizedExpression(expr) ||
+  ts.isNonNullExpression(expr);
+
 // Returns a test for a callee made on a Ky client. A client is an expression
 // that yields one: the bare name `ky`, whatever it is bound to, because a wrong
 // strict label is the worse failure; the default import of 'ky' under any name;
@@ -48,16 +59,7 @@ export const createKyCalleeTest = ({ts, sourceFile, sourceName}) => {
     ts.SyntaxKind.BarBarToken,
   ]);
 
-  // Wrappers that leave a client the same client: they change an expression's
-  // type or grouping, or await it. Only the Ky lookup sees through them:
-  // `rootIdentifierName` in `classify-determinism.mjs` stops at them.
-  const isValueWrapper = (expr) =>
-    ts.isAsExpression(expr) ||
-    ts.isTypeAssertionExpression(expr) ||
-    ts.isAwaitExpression(expr) ||
-    ts.isSatisfiesExpression(expr) ||
-    ts.isParenthesizedExpression(expr) ||
-    ts.isNonNullExpression(expr);
+  const isValueWrapper = createValueWrapperTest(ts);
 
   // The expression a Ky call is made on: (api as X).get -> api.
   const calleeReceiver = (expr) => {
