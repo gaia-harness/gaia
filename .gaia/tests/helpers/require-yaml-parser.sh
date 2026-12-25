@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Sourced by the workflow suites that read YAML.
+# For a bats suite that reads YAML.
 
 # require_yaml_parser: fail in CI without PyYAML, skip elsewhere.
 require_yaml_parser() {

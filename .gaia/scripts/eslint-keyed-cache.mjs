@@ -29,14 +29,15 @@ const repositoryRoot = path.resolve(
   '../..'
 );
 
-// The key covers each file under the linted package (its output and transient
-// files aside), under `packages/`, whose sources a package can import, and at
-// the workspace root, plus the lockfiles and workspace file. A type or config file anywhere else,
-// such as in a sibling app, is not covered, and neither is one reached through
-// a symlinked directory, which is not followed. Stylesheets and assets count: a
-// lint rule reads the stylesheet, and an import of an asset must resolve. A file
-// of any other type counts by its path alone, so adding, deleting or renaming one
-// starts cold while editing it does not.
+// The key covers each file under the linted package (its output aside), under
+// `packages/`, whose sources a package can import, and at the workspace root,
+// plus the lockfiles and workspace file. A transient file is left out wherever
+// it sits. A type or config file anywhere else, such as in a sibling app, is not
+// covered, and neither is one reached through a symlinked directory, which is
+// not followed. Stylesheets and assets count: a lint rule reads the stylesheet,
+// and an import of an asset must resolve. A file of any other type counts by its
+// path alone, so adding, deleting or renaming one starts cold while editing it
+// does not.
 const sharedSourceDirectory = 'packages';
 const dependencyFiles = [
   'pnpm-lock.yaml',

@@ -76,12 +76,12 @@ run_wrapper() {
   done
 }
 
-@test "an unlisted file type is keyed by its path alone" {
+@test "an unlisted file type is keyed by its path alone, and a transient or output file not at all" {
   printf '.provider {}\n' > "$PACKAGE/app/theme.scss"
   run_wrapper
   first="$KEY"
 
-  echo "case: a transient file keeps the cache"
+  echo "case: transient files and an output folder keep the cache"
   mkdir -p "$PACKAGE/.playwright-cli"
   : > "$PACKAGE/app/.provider.ts.swp"
   : > "$PACKAGE/app/provider.ts~"
