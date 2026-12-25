@@ -148,8 +148,8 @@ track_scratch_directory() {
 #   - a head-keyed file (record-<sha>.json, accept-<sha>.json) whose sha is
 #     absent from <head>'s last 500 commits;
 #   - a pull-request-keyed file (stopping-<n>.json, security-<n>.json,
-#     security-<n>.<time>.json, security-preexisting-<n>-<time>-<random>.json)
-#     of another pull request;
+#     security-<n>.<time>.json, security-preexisting-<n>-<time>-<random>.json,
+#     security-seen-<n>) of another pull request;
 #   - an atomic-write temp file (<name>.tmp.<hex>), an in-flight write no
 #     reader opens; its rename lands as a real file the check sees.
 # Everything else stays, including any file that cannot be attributed. A
@@ -174,7 +174,7 @@ audit_listing() {
     name="${file#"$record_directory"/}"
     if [[ "$name" =~ ^[^/]+\.tmp\.[0-9a-f]+$ ]]; then
       printf '%s\n' "$file" >>"$scratch/dropped"
-    elif [[ "$name" =~ ^(stopping|security|security-preexisting)-([0-9]+)([-.][^/]*)?\.json$ ]]; then
+    elif [[ "$name" =~ ^(stopping|security|security-preexisting|security-seen)-([0-9]+)([-.][^/]*)?$ ]]; then
       [ "${BASH_REMATCH[2]}" = "$pr" ] || printf '%s\n' "$file" >>"$scratch/dropped"
     elif [ -n "$recent" ] && [[ "$name" =~ ^(record|accept)-([0-9a-f]{40})\.json$ ]]; then
       grep -qx -- "${BASH_REMATCH[2]}" <<<"$recent" || printf '%s\n' "$file" >>"$scratch/dropped"

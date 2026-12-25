@@ -119,6 +119,7 @@ arm_branch_history() {
   printf '{}\n' >"$RECORD_DIRECTORY/accept-$FOREIGN_SHA.json"
   printf '{}\n' >"$RECORD_DIRECTORY/stopping-8.json"
   printf '{}\n' >"$RECORD_DIRECTORY/security-8.json"
+  : >"$RECORD_DIRECTORY/security-seen-8"
   printf '{}\n' >"$RECORD_DIRECTORY/security-8.2026-12-25T00-00-00.000Z.json"
   printf '{}\n' >"$RECORD_DIRECTORY/security-preexisting-8-2026-12-25T00-00-00.000Z-0123abcd.json"
   printf '{}\n' >"$RECORD_DIRECTORY/record-$FOREIGN_SHA.json.tmp.0123456789abcdef"
