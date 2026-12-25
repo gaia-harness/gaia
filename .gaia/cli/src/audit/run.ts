@@ -27,6 +27,7 @@ import {
 import type {FixOutcome} from './fix.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
+import {judgeStanding} from './judge-standing.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import {unfinishedPark} from './model.js';
@@ -37,7 +38,6 @@ import {
   confirmedForRepair,
   fixAndHold,
   fixRound,
-  judgeStanding,
   openFindings,
   park,
   reviewFix,
@@ -283,6 +283,7 @@ export const proseCheck = async (
 export const ciPath = async (flow: Flow): Promise<void> => {
   const {context, steps} = flow;
 
+  await steps.recordPreexisting(context, context.state.findings);
   parkOnLeftovers(context);
 
   const first = await steps.waitForCi(context);
@@ -310,6 +311,7 @@ export const finishFlow = async (flow: Flow): Promise<void> => {
   await steps.runOracles(context);
   await steps.runWorthiness(context);
   await ciPath(flow);
+  await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
 };
 

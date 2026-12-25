@@ -9,7 +9,7 @@ import type {AuditRecord, RecordFinding} from '../record.js';
 import type {Finding, FlowContext} from '../state.js';
 import {RECORD} from './accept-heads-world.js';
 import {fakeEffects, ok} from './fake-effects.js';
-import {finding, flowContext} from './fix-world.js';
+import {finding, flowContext, proveNothing} from './fix-world.js';
 import {BASE} from './park-accept-world.js';
 import {HEAD} from './publish-world.js';
 import {SECURITY_RECORD} from './security-words-fixtures.js';
@@ -117,6 +117,7 @@ export const rerun = async (
   const steps = {
     authoredLines: () => isEveryLineAuthored,
     challengeFindings: async () => {},
+    recordPreexisting: proveNothing,
     repairFinalGate: async () => NO_FIX,
     runFix: async (_context, _label, targets) => {
       for (const target of targets) {

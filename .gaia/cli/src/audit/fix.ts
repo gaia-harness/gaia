@@ -252,7 +252,7 @@ export const runFix = async (
     if (!(error instanceof FixAbandoned)) throw error;
 
     abandoned = error;
-    settleAbandonedFix(session, {error, record, targets});
+    await settleAbandonedFix(session, {error, record, targets});
   }
 
   return {

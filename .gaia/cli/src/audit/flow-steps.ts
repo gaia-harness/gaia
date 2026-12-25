@@ -5,6 +5,7 @@ import {repairFinalGate, runFix} from './fix.js';
 import {runOracles} from './gate.js';
 import {judgeFinding} from './judge.js';
 import {runPrReview} from './pr-review.js';
+import {recordPreexisting} from './preexisting-settle.js';
 import {runProseCheck} from './prose-check.js';
 import {runReview} from './review.js';
 import {routeAudit} from './route.js';
@@ -15,6 +16,7 @@ export type FlowSteps = {
   challengeFindings: typeof challengeFindings;
   checkDirection: typeof checkDirection;
   judgeFinding: typeof judgeFinding;
+  recordPreexisting: typeof recordPreexisting;
   repairFinalGate: typeof repairFinalGate;
   routeAudit: typeof routeAudit;
   runFix: typeof runFix;
@@ -30,6 +32,7 @@ export const flowSteps: FlowSteps = {
   challengeFindings,
   checkDirection,
   judgeFinding,
+  recordPreexisting,
   repairFinalGate,
   routeAudit,
   runFix,

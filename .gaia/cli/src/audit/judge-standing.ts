@@ -1,0 +1,177 @@
+/**
+ * The judge's turn at the end of a bound: every confirmed Critical or Major
+ * still standing is refuted, redirected to one more fix, or parks the run.
+ */
+import {confirmedFindings, publicName, publicStem} from './challenge.js';
+import {firstSentence} from './comment-format.js';
+import {redirectFinding} from './direction-check.js';
+import {parkOnDiscardedTest} from './discarded-test.js';
+import {isProtectedCritical, parkProtectedCritical} from './leftover-settle.js';
+import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
+import type {RaisedIn} from './minor-rubric.js';
+import {explainedPark} from './model.js';
+import {confirmedForRepair, fixAndHold, park, reviewFix} from './run-repair.js';
+import type {Flow} from './run-repair.js';
+import type {Finding, FlowContext} from './state.js';
+
+// The findings that each stand for a failing security test: held out, or
+// discarded with an abandoned fix.
+const standingSecurityTests = ({state}: FlowContext): Finding[] =>
+  state.findings.filter(
+    (finding) =>
+      finding.discardedTestTargets !== undefined ||
+      (finding.outcome === 'open' &&
+        finding.source.startsWith('security-test-'))
+  );
+
+// What a park on `finding` alone offers for an accept. Its list takes in every
+// finding still standing (`acceptableStopping`), so it offers nothing when that
+// takes in a failing security test the judge's own park would not have offered
+// (`offeredByJudge` holds those it would): accepting the list would waive it.
+const offeredAlone = (
+  context: FlowContext,
+  finding: Finding,
+  offeredByJudge: ReadonlySet<Finding>
+): readonly Finding[] =>
+  (
+    standingSecurityTests(context).every(
+      (test) => test === finding || offeredByJudge.has(test)
+    )
+  ) ?
+    [finding]
+  : [];
+
+// A redirect buys one fix and one fix review; a confirmed Critical or Major
+// after it parks, with no second judging. It fixes none of its Minors: the full
+// loop defers the authored ones, since no fix review is left to check their fix,
+// and none is left after the last fix round either. In the specialist flow an
+// authored one stays open for the PR review's fix, or is recorded when that has
+// run.
+const followRedirect = async (
+  flow: Flow,
+  {approach, finding}: {approach: string; finding: Finding},
+  raisedIn: RaisedIn
+): Promise<void> => {
+  const label = `judge-redirect-${publicStem(flow.context, finding)}`;
+
+  redirectFinding(finding, approach);
+
+  // Those the judge's park would have offered: this fix's own are not.
+  const judged = new Set(standingSecurityTests(flow.context));
+  const fix = await fixAndHold(flow, label, [finding]);
+
+  if (!fix.isCommitted) {
+    const unproven = await flow.steps.recordPreexisting(flow.context, [
+      finding,
+    ]);
+
+    if (unproven.length === 0) return;
+
+    const offered = offeredAlone(flow.context, finding, judged);
+
+    if (isProtectedCritical(finding)) parkProtectedCritical(offered);
+
+    throw park(
+      `the judge's redirect for ${publicName(finding)} committed nothing`,
+      offered
+    );
+  }
+
+  if (isProtectedCritical(finding)) {
+    parkProtectedCritical(
+      await flow.steps.recordPreexisting(flow.context, [finding])
+    );
+  }
+
+  const found = await reviewFix(flow, `${label}-fix-review`, fix);
+
+  deferByDriver(
+    flow.context,
+    authoredOpenMinors(flow.context, found),
+    raisedIn
+  );
+
+  // A re-report that reopens `finding` puts it in `found` too.
+  const standing = await flow.steps.recordPreexisting(
+    flow.context,
+    confirmedFindings([...new Set([...found, finding])])
+  );
+  const [stands] = standing;
+
+  if (stands !== undefined) {
+    throw park(
+      `a confirmed ${stands.severity} stands after the judge's redirect: ${publicName(stands)}`,
+      standing
+    );
+  }
+};
+
+const parkOnRuling = async (
+  {context, steps}: Flow,
+  finding: Finding,
+  reasoning: string
+): Promise<void> => {
+  const unproven = await steps.recordPreexisting(context, [finding]);
+
+  if (unproven.length === 0) return;
+
+  // Published; a security finding's reasoning describes the open hole.
+  throw explainedPark(
+    finding.isSecurity ?
+      'the judge parked a security finding (reasoning recorded locally)'
+    : `the judge parked ${finding.id}: ${reasoning}`.slice(0, 300),
+    unproven
+  );
+};
+
+// Every confirmed Critical or Major left at the cap goes to the judge, who
+// can refute it with evidence, redirect the repair once, or park; never
+// accept it. `raisedIn` places a redirect's fix review in the loop.
+export const judgeStanding = async (
+  flow: Flow,
+  why: string,
+  raisedIn: RaisedIn
+): Promise<void> => {
+  const {context, heldOut, isParkHeld, steps} = flow;
+  const candidates = [...new Set([...context.state.findings, ...heldOut])];
+
+  heldOut.length = 0;
+  parkProtectedCritical(
+    await steps.recordPreexisting(
+      context,
+      candidates.filter(isProtectedCritical)
+    )
+  );
+
+  const standing = confirmedForRepair(context, candidates);
+
+  for (const finding of standing) {
+    // A redirect edits the tree the next ruling reads, and an earlier
+    // redirect may already have settled this finding.
+    if (finding.outcome === 'open') {
+      // eslint-disable-next-line no-await-in-loop -- each ruling reads the tree the previous redirect left
+      const ruling = await steps.judgeFinding(context, finding, why);
+
+      if (ruling.decision === 'park') {
+        // eslint-disable-next-line no-await-in-loop -- the first ruling that parks ends the run, so no later check is paid for
+        await parkOnRuling(flow, finding, ruling.reasoning);
+      } else if (ruling.decision === 'refute') {
+        finding.outcome = 'refuted';
+        const reason = firstSentence(ruling.reasoning);
+
+        finding.refutation = {by: 'Judge', reason};
+      } else {
+        // eslint-disable-next-line no-await-in-loop -- a redirect's fix and review must finish before the next ruling
+        await followRedirect(
+          flow,
+          {approach: ruling.approach, finding},
+          raisedIn
+        );
+      }
+    }
+  }
+
+  // The redirects above are the last retry of anything this bound fixed,
+  // unless the caller holds the park for a later fix round that retries it.
+  if (isParkHeld !== true) parkOnDiscardedTest(context);
+};

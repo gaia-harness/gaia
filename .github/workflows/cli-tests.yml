@@ -363,6 +363,29 @@ jobs:
       - if: matrix.node == 'pinned' && (steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch')
         name: Knip
         run: pnpm -C .gaia/cli knip
+      # src/audit/__tests__/check-sandbox.test.ts runs the real bubblewrap, and
+      # fails when it is missing or cannot start.
+      - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
+        name: Restore the bubblewrap archive
+        id: apt-cache
+        uses: ./.github/actions/gaia-apt-cache
+        with:
+          name: bubblewrap
+          request: bubblewrap
+      - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
+        name: Install bubblewrap and let it start
+        # Above 3 x (45 + 60) of apt, 30 of backoff and one warm install.
+        timeout-minutes: 7
+        env:
+          ARCHIVE_DIRECTORY: ${{ steps.apt-cache.outputs.directory }}
+        # Ubuntu's AppArmor denies an unprivileged process the user namespace
+        # bubblewrap is built on, unless this setting is off.
+        run: |
+          bash .github/actions/gaia-apt-cache/apt-cached-install.sh \
+            --archive-dir "$ARCHIVE_DIRECTORY" \
+            --update-seconds 45 --install-seconds 60 --attempts 3 \
+            -- apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
         name: Run Vitest tests
         run: bash .gaia/tests/tmpdir-leak-check.sh pnpm -C .gaia/cli test --run
