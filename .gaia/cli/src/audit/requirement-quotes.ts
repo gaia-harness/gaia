@@ -129,7 +129,7 @@ const ENDS_IN_SPLIT_MARKS = / \p{M}+$/u;
 const endsWithWord = (text: string): boolean =>
   words(text).at(-1)?.end === text.length;
 
-/** The span of `source` that `quote` aligns to without starting or ending inside a word. */
+/** The span of `source` that `quote` aligns to, where a word at either edge of `quote` is whole. */
 const wholeSpan = (source: FoldedText, quote: string): string | undefined => {
   const startsWithWord = words(quote)[0]?.start === 0;
   const quoteEndsWithWord = endsWithWord(quote);
@@ -256,8 +256,8 @@ export const trackedFileReader =
   };
 
 /**
- * Keeps each requirement whose quote appears, as whole words, in the text of
- * a source its `source` names, and reports every other one with its reason.
+ * Keeps each requirement whose quote passes the quote check, and reports every
+ * other one with its reason.
  */
 export const withQuotedSources = (
   requirements: readonly QuotedRequirement[],
