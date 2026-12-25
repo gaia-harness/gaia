@@ -20,8 +20,9 @@
  * from (`isRebuiltBy` in `fix-generated.ts`). A finding that names no file (a
  * final-gate repair among them) takes the pull request's changed files and
  * those the run's committed fixes changed in place of one, though the same two
- * exceptions stay out of its budget. A path in any budgeted finding's budget is
- * in the fix's budget, whichever entry lists it.
+ * exceptions stay out of its budget. A file made by splitting one the fix took
+ * past the harness line limit (`fix-split.ts`) spends no budget. A path in any
+ * budgeted finding's budget is in the fix's budget, whichever entry lists it.
  */
 import path from 'node:path';
 import {publicName} from './challenge.js';
@@ -36,12 +37,7 @@ import type {Attribution, Overrun} from './fix-attribution.js';
 import {findingClass, protectedPathStatus} from './fix-commit.js';
 import {generatedPaths} from './fix-generated.js';
 import type {FixSession} from './fix-session.js';
-import {
-  declaredPaths,
-  listTrackedChanges,
-  listUntrackedPaths,
-  readResult,
-} from './fix-session.js';
+import {declaredPaths, listTrackedChanges, readResult} from './fix-session.js';
 import {
   changedByBranch,
   changedByFixes,
@@ -51,6 +47,7 @@ import {readPrompt} from './model.js';
 import {findingFile, runSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PROSE_SOURCE} from './state.js';
+import {listUntrackedPaths} from './tree-check.js';
 
 /** The reason prefix, in any case, of a cannot_fix whose repair needs more than its scope budget (`.gaia/audit/prompts/fixer.md`). */
 const SCOPE_REASON = /^\s*scope\s*:/i;
@@ -223,7 +220,7 @@ const assess = (
     wide,
   }: {isAboutToCommit: boolean; wide: BudgetOverrun['tooWide']}
 ): BudgetOverrun | undefined => {
-  const {context} = session;
+  const {context, split} = session;
   // Without both listings, an out-of-budget edit would commit unchecked.
   const reason = 'git could not list what the fix changed';
   const tracked = listedOrAbandon(listTrackedChanges(context), reason);
@@ -236,7 +233,7 @@ const assess = (
       ...declaredPaths(session).filter((file) => differing.has(file)),
       ...(isAboutToCommit ? tracked : []),
     ]),
-  ];
+  ].filter((file) => split?.created.has(file) !== true);
   const generated =
     context.isMaintainerRepo ?
       listedOrAbandon(
@@ -304,8 +301,8 @@ export const assessFixBudget = (
 
 /**
  * Abandons the fix when `assessFixBudget` finds it past its budget, so
- * nothing is committed; `settleAbandonedFix` parks on it when a Critical or
- * Major is past its budget. A security finding's path stays out of the shown
+ * nothing is committed; `settleAbandonedFix` decides whether the run parks on
+ * it. A security finding's path stays out of the shown
  * reason.
  */
 export const checkFixBudget = (
@@ -324,7 +321,7 @@ export const checkFixBudget = (
 
 // Found by prefix, since a release-excluded prompt's name stays out of the
 // shipped bundle.
-const MAINTAINER_PREFIX = 'maintainer-fixer-';
+export const MAINTAINER_PREFIX = 'maintainer-fixer-';
 
 /**
  * The fixer's maintainer-only instructions, appended in the maintainer repo

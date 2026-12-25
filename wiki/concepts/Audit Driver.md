@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-12-07
-updated: 2026-12-23
+updated: 2026-12-24
 tags: [concept, audit, review]
 ---
 
@@ -16,23 +16,45 @@ tags: [concept, audit, review]
 - **`--specialist`**: adds challengers, fix reviews, a PR review and the advisory tools (react-doctor, knip, the dependency advisories). A small change wholly inside the web app may take a lighter route without the challengers, the fix review of its first fix and the PR review. An unattended run with the autonomy switch on starts this route by itself when the specialist-audit signal fires.
 - **`--loop`**: for evaluating the audit only. Never use it as a pull request's merge gate.
 
-A later run on the same pull request reviews only what changed since an earlier reviewed run when it safely can, and the whole branch otherwise.
+A later run on the same pull request reviews only what changed since an earlier reviewed run when it safely can, and the whole branch otherwise. A changed protected or enforcement path means the whole branch, with one exception: once a run has reviewed the whole branch, a change to protected instruction prose (rules, skills, commands and `CLAUDE.md` files) is reviewed like any other change.
+
+<!-- gaia:maintainer-only:start -->
+The exception also covers the committed CLI bundles, when the merge base's `.gaia/scripts/verify-cli-bundle-fresh.sh` passes on the audited head. A failed or timed-out check means the full audit; the run parks only when git cannot put the committed bundles back. The kinds are `narrowableKinds` in `.gaia/cli/src/audit/tier-paths.ts`; a new kind is scored on the [[Audit Reliability Floor]] first.
+<!-- gaia:maintainer-only:end -->
 
 ## What the run trusts
 
 The run uses the merge base's prompts, checklists, scripts, conventions and `.gaia/audit/path-classes.json`. A branch's own edits to them take effect only after it merges.
+
+## A call that fails
+
+A model call that fails in a way a second try can clear is tried once more. No call is tried more than twice. A failed or cut-off review is never read as one that found nothing.
+
+| Failure | What the run does | When it fails again |
+| --- | --- | --- |
+| A call that hangs (past its deadline, or silent for 12 minutes) or ends with no result | Stops it if it still runs and starts it again. A fixer's or test writer's half-done edits are undone first, and the fix verifier's own retry stays unspent. When a command that a stopped or dead fixer or test writer started may still be running, after either try, the run parks instead. A stopped call that had already printed a successful result keeps it | Abandons the fix, or treats the step as failed: a review parks |
+| Rate limit or overloaded API | Waits until the limit ends, or a minute when none is named, then tries again. A limit ending more than 15 minutes later is not waited for | Stops as interrupted (exit 4); run the audit again. The test value check is skipped with a note instead, and the run parks when the limit stops the pre-existing security check or leaves a requirement conflict unsettled |
+| A read-only call left new files in the tree | Moves them to `calls/<step>.stray/` in the run's audit folder and tries again, with no other read-only call running. When a step running beside the call failed, as a PR review does when the files appear during it, the run parks at once | Parks |
+| A PR review cut off before its report is whole, or whose call failed | Starts a second review from the first one's report | Parks, and keeps the findings either report holds, or only the second one's when that report was finished |
+| Required checks still unfinished at the end of the CI wait | Cancels and reruns the GitHub Actions runs behind them once (for a required check GitHub does not list on the head yet, every run still going there, an unrelated one included), then waits again. A run that finished by itself first is not started again | Parks. When GitHub did not start a cancelled run again, the reason names that run, as does the reason of an audit interrupted before starting it again |
+
+An unexpected error in the driver itself parks with its class in the reason (`driver error: TypeError, ...`).
 
 ## The verdict
 
 A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main checkout, one summary comment on the pull request, and the `GAIA-Audit` status.
 
 - A clean run can still leave security findings unfixed. The comment gives only their count. Their detail is in `security-<pr>.json` beside the record: tell the person, and keep it off the pull request.
+- A Critical or Major security finding that nothing fixed does not park the run when the merge base is proven to have the behavior already. It is one of the unfixed findings above: the end of the run prints how many there are (those that cite one file and line and state one problem count once) and the path of `security-<pr>.json`. An interrupted run, or one whose publish failed, prints the path of the proof files instead. When that run was a rerun on accepts, the count leaves out what the parked run recorded, so the line can be missing: open `security-<pr>.json`. A rerun on accepts that finds an earlier `security-<pr>.json` it cannot read leaves it as it is, writes any unfixed findings of its own to `security-<pr>.<time>.json`, and counts only its own: open each file that exists. Each proof is also kept, with the finding as it then stood, in its own `security-preexisting-<pr>-<time>-<random>.json`, which no later run replaces. Never file one as a public issue.
+  - **The proof**: one model call writes a check script and a small edit that removes the behavior. The run executes the script on the merge base, the audited head, an empty tree and the merge base with the edit. Only present, present, absent, absent is proof. Any other answer, an error or a timeout parks the run, and so does a finding no script can check.
+  - **What it never covers**, each of which parks the run: a security test that fails after a fix, the finding of an abandoned fix that discarded such a test, a requirement conflict, a finding whose fix was abandoned because it would change approved wording or a path no specialist audit was offered for, and a finding no reviewer flagged as security itself, such as one marked security only because it shares a file with a security finding.
+  - **What it needs**: the script runs only in the operating system's sandbox, with no network and no credentials: Seatbelt on macOS, bubblewrap (`bwrap`) on Linux and WSL2. It also needs git 2.41 or newer. Where git is older, or the sandbox, or `git` or `node` inside it, cannot start, nothing is checked and the run parks. That includes a Linux machine that does not allow unprivileged user namespaces, which Ubuntu 24.04 and later restrict by default.
 - The detail of a driver error, or of a failed command behind a park, is in `events.jsonl` in the run's audit folder (`audit_folder` in the record).
 
 ## Accepting a parked finding
 
 A person types `audit-accept <pr> <n>: <reason>` as the whole prompt. The numbers are in `stopping-<pr>.json` beside the record.
 
-- To clear the park, accept every finding it lists, then run again on the same head. After a new commit, a moved merge base, or only some accepts, each accept is just a ruling the next audit weighs. An accept of a security finding is not even that: the next audit's reviewers never see it, so they can raise the finding again.
+- To clear the park, accept every finding it lists, then run again on the same head. The rerun still runs a full test suite a fix owes, and parks when it does not pass: no accept waives it. After a new commit, a moved merge base, or only some accepts, each accept is just a ruling the next audit weighs. An accept of a security finding is not even that: the next audit's reviewers never see it, so they can raise the finding again.
 - A park on a requirement conflict lists only the conflicts: accepting them settles those, and the next run audits again and fixes or parks on the rest.
 - No accept counts when the pull request changes `.claude/settings.json`, `apps/web/.claude/settings.json`, `.claude/hooks/audit-loop-grant.sh`, `.claude/hooks/block-scheduled-audit-line.sh`, or a library either hook loads.

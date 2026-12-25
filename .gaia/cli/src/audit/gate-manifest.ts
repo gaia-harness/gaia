@@ -29,12 +29,12 @@ import {
   stageIndexCopy,
   trackedChanges,
 } from './fix-session.js';
-import type {GateStep} from './gate.js';
+import type {GateStep} from './gate-steps.js';
 import {runBoundedAsync} from './gate.js';
 import type {FlowContext} from './state.js';
 import {parseJson} from './step-helpers.js';
 
-const MANIFEST_CLI = '.gaia/cli/gaia-maintainer';
+export const MANIFEST_CLI = '.gaia/cli/gaia-maintainer';
 
 const CHECK_ARGS = [MANIFEST_CLI, 'release', 'manifest', '--check', '--json'];
 

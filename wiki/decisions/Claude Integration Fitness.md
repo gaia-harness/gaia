@@ -29,9 +29,22 @@ The grade is a pure function of the finding set. The CLI owns the bands and the 
 
 GAIA's own CI also holds harness code to a split threshold, through the `authoring.harness.*` rules. They run only where the maintainer marker those rules name is tracked, so an adopter is never failed on a GAIA-shipped file it cannot split. The threshold and the growth fraction live in `budgets.ts`; the rules' detections say which files count.
 
-The rules compare each file with its size at `--base` (CI passes the pull request's base, the verification runner the merge base) and judge only what the change added. A file that ends over the threshold after being added or grown warns (`authoring.harness.max-lines`); one that existed at the base and grew by more than the growth fraction fails (`authoring.harness.growth`). Without `--base` neither rule reports. A soft limit, because a fix that pushes a file past it is no reason to stall the change; the split is tracked instead. A renamed file is measured under its old path when it keeps most of the old file's content, except one renamed from a test or fixture file name or from a file that is not code, which reads as new.
+The rules compare each file with its size at `--base` (CI passes the pull request's base, the verification runner the merge base) and judge only what the change added; without `--base` none reports. Every line counts, comments and blank lines included. For a file that ends over the threshold:
 
-On every push to main, `.github/workflows/harness-split-issues.yml` runs `.gaia/scripts/harness-split-issues.sh`, which files one tech-debt split issue per file either rule names, through `file-tech-debt.sh`, or updates the open one's line count.
+- **New since the base:** it fails (`authoring.harness.new-file`). Its author chose its size, and splitting it costs nothing yet.
+- **Existing, grown by more than the growth fraction:** it fails (`authoring.harness.growth`).
+- **Existing, grown by less:** it warns (`authoring.harness.max-lines`), because a fix that pushes a file slightly over is no reason to stall the change.
+- **Existing, not grown:** nothing is reported, whatever its length.
+
+Test files follow the same rules under ids of their own, `authoring.harness.tests.*`.
+
+A renamed file is measured under its old path when it keeps most of the old file's content. Two renames read as new: one from a file that is not code, and one from a test or fixture file name to a file that is no test.
+
+On every push to main, `.github/workflows/harness-split-issues.yml` runs `.gaia/scripts/harness-split-issues.sh`, which files one tech-debt split issue for each existing file that grew over the threshold, through `file-tech-debt.sh`, or updates the open one's line count. A test file gets none: long test files are split when someone works on them.
+
+**In an audit**, the fix gate measures each TypeScript file from the pull request's base, as CI does, so a fix that CI would fail for that file's length fails inside the run. It measures every other file from the head the audit started on, and no other file is split. A known limit follows: a fix can take a shell, plain JavaScript or workflow file past the limit as CI measures it, pass the gate, and turn CI red.
+
+A TypeScript file that already failed at the head the audit started on is the author's and is excused. When a fix makes one fail, a security writer's own test included, the fixer splits it, outside its scope budget and the count of gate repairs, and the driver compares the tree before and after: every line taken out, imports, export lists and re-exports aside, must stand in a new file, though a declaration may gain or lose `export`, every module the original imported must still be imported by the original or a new file made from it, every new file must be TypeScript and stand in the folder of a file the split took lines from, and anything else added must be an import, an export list, a re-export or a comment. When the round also names a file that is not TypeScript, or one the fix did not change, nothing is split and the failure is repaired as any other. When a round to be split also fails another check, that failure is repaired first, from a copy of the log without the line-limit failure, and the split follows. When a file that was split is protected, every new file must be protected too, and no test or assertion may leave its test file. A split drops the fix, and the finding keeps the reason, when it fails any of these checks, leaves a file failing, needs a path the fixer may not change, is followed by a failure of any gate step but the release manifest's, or has one of its files changed by the release manifest's repair; so does a file that `.gaia/release-exclude` lists on its own line, which is not split, since the new file would ship.
 <!-- gaia:maintainer-only:end -->
 
 ## Heal protocol
@@ -69,11 +82,11 @@ After a heal that applied at least one fix, a single gate chooses between publis
 
 The statusline shows `/gaia-fitness` when one of three reasons holds, in this order:
 
-- **Grade.** The check finds something in a file the project owns, so the report carries a grade worth improving.
+- **Grade.** The check finds something in a file the project owns and the overall grade is B+ or below. Info findings alone never go below A-, so they do not arm it.
 - **Blended files.** An `/update-gaia` run blended the team's edits into harness files and no fitness run has answered them since the update landed.
 - **Harness commits.** The team has made at least the configured threshold of harness commits since the last fitness run.
 
-The over-budget `CLAUDE.md` finding belongs to `/gaia-cleanse` and never arms this nudge. A run alone does not clear the grade reason: only a fix, or a suppression with a reason in `.claude/gaia-fitness.json`, removes the finding that arms it. A run does answer the blend and commit reasons, since both count from the run's close record, and it refreshes the nudge at once.
+The over-budget `CLAUDE.md` finding belongs to `/gaia-cleanse` and never arms this nudge on its own. A run alone does not clear the grade reason: only a fix, or a suppression with a reason in `.claude/gaia-fitness.json`, removes the finding that arms it. A run does answer the blend and commit reasons, since both count from the run's close record, and it refreshes the nudge at once.
 
 Two limits are accepted. A run whose close record fails to write leaves the blend and commit reasons armed until the next recorded run. The commit reason counts commits reachable from the main checkout's own `HEAD`, so a teammate's harness commits count only once they are pulled into it. `.gaia/scripts/check-updates.sh` holds the arms' detail and [[Project Config]] the threshold.
 

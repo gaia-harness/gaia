@@ -1,5 +1,5 @@
 /** What the audit's bound leaves open: parked when Critical or Major, recorded for a person otherwise. */
-import {settlingAccepts} from './accept-settle.js';
+import {recordedAccepts, settlingAccepts} from './accept-settle.js';
 import type {RecordedAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
@@ -31,7 +31,7 @@ import type {
   Leftover,
   LoopContext,
 } from './state.js';
-import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
+import {isCriticalOrMajor, PR_BODY_FILE, SUITE_SOURCE} from './state.js';
 
 /** A confirmed Critical whose only fix edits a protected path. */
 export const isProtectedCritical = (finding: Finding): boolean =>
@@ -83,6 +83,45 @@ const isStanding = (finding: Finding, set: RunSecuritySet): boolean =>
   (isCriticalOrMajor(finding) &&
     (finding.outcome === 'protected' || finding.outcome === 'scope-exceeded'));
 
+// A scope-exceeded finding an accept already settles would be asked for again.
+const unacceptedStanding = (
+  findings: readonly Finding[],
+  recorded: RecordedAccepts
+): Finding[] => {
+  const accepts = settlingAccepts(recorded);
+  const set = runSecuritySet(findings);
+
+  return findings.filter(
+    (finding) =>
+      isStanding(finding, set) &&
+      finding.source !== SUITE_SOURCE &&
+      !(
+        finding.outcome === 'scope-exceeded' &&
+        isAcceptedFinding(accepts, finding)
+      )
+  );
+};
+
+/**
+ * Whether a park at the accepted head, which the caller checks, may leave the
+ * last park's accepts in force: the run started on them, stopped on no finding,
+ * such as on a failing test suite, and holds no other Critical or Major still
+ * standing, which only a full audit would meet again.
+ */
+export const isAcceptedParkKept = ({
+  accepted,
+  findings,
+  stoppingFindings,
+  ...recorded
+}: RecordedAccepts & {
+  accepted: readonly Acceptance[];
+  findings: readonly Finding[];
+  stoppingFindings: readonly Finding[];
+}): boolean =>
+  accepted.length > 0 &&
+  stoppingFindings.length === 0 &&
+  unacceptedStanding(findings, recorded).length === 0;
+
 /**
  * What a person may accept after a park that stopped on `stopping`: accepting
  * all of it stops the park, so it also holds every other Critical or Major
@@ -90,7 +129,9 @@ const isStanding = (finding: Finding, set: RunSecuritySet): boolean =>
  * none offers nothing. A scope-exceeded one an accept already settles
  * (`settlingAccepts`) is not standing: it would be asked for again. A
  * requirement-conflict park offers only its conflicts: accepting them reruns
- * the whole flow (`acceptedPark`), which fixes or parks on the rest.
+ * the whole flow (`acceptedPark`), which fixes or parks on the rest. A failing
+ * test suite is never offered: no accept makes it pass, and a park that stopped
+ * only on it offers nothing.
  */
 export const acceptableStopping = (
   stopping: readonly Finding[],
@@ -100,22 +141,13 @@ export const acceptableStopping = (
     ...recorded
   }: RecordedAccepts & {isConflictPark?: boolean} = {}
 ): readonly Finding[] => {
-  if (stopping.length === 0) return [];
+  const offered = stopping.filter((finding) => finding.source !== SUITE_SOURCE);
 
-  if (isConflictPark) return stopping;
+  if (offered.length === 0) return [];
 
-  const accepts = settlingAccepts(recorded);
-  const set = runSecuritySet(findings);
-  const standing = findings.filter(
-    (finding) =>
-      isStanding(finding, set) &&
-      !(
-        finding.outcome === 'scope-exceeded' &&
-        isAcceptedFinding(accepts, finding)
-      )
-  );
+  if (isConflictPark) return offered;
 
-  return [...new Set([...stopping, ...standing])];
+  return [...new Set([...offered, ...unacceptedStanding(findings, recorded)])];
 };
 
 /**
@@ -175,9 +207,11 @@ export const parkOnLeftovers = (context: FlowContext): void => {
     // The full loop parks on an authored Critical or Major left standing in any
     // outcome, not only open; Minors wait for `settleAuthored`, which may defer them.
     if (context.loop !== undefined) {
+      const {isUnacceptedAuthored} = context.loop;
+
       parkOnAuthoredLeftStanding(
-        context.state.findings.filter(isCriticalOrMajor),
-        context.loop.isUnacceptedAuthored
+        context,
+        (finding) => isCriticalOrMajor(finding) && isUnacceptedAuthored(finding)
       );
     }
   } catch (error) {
@@ -190,21 +224,22 @@ export const parkOnLeftovers = (context: FlowContext): void => {
 // The full loop's settle of the findings on the pull request's own lines: a
 // Minor raised after the last fix round, or whose fix reaches past the pull
 // request, is deferred; any other one still standing parks, since the loop
-// leaves none untracked. A finding a person accepted stays
-// settled. The loop parks on every authored Minor still standing when it marks
-// the last round, so once marked, one standing here was raised or reopened
-// after it, with no fix round left either way. No mark reads every finding as
-// raised in a round.
+// leaves none untracked. One the security handling holds (`isSecurityHeld`) is
+// neither deferred nor parked on here. A finding a person accepted stays
+// settled. Before it marks the last round, the loop parks on the standing
+// authored Minors its fix rounds own, so once marked, one standing here (raised
+// or reopened since, say, or carried from a parked run's prose check) has no
+// fix round left. No mark reads every finding as raised in a round.
 const settleAuthored = (context: FlowContext, loop: LoopContext): void => {
   const isAuthored = loop.isUnacceptedAuthored;
 
   deferByDriver(
     context,
-    authoredStandingMinors(context.state.findings, isAuthored),
+    authoredStandingMinors(context, isAuthored),
     loop.lastRoundFindings === undefined ? 'round' : 'after-last-round'
   );
 
-  parkOnAuthoredLeftStanding(context.state.findings, isAuthored);
+  parkOnAuthoredLeftStanding(context, isAuthored);
 };
 
 const leftoverOf = (finding: Finding, tag: ReasonTag): Leftover => {
@@ -239,7 +274,10 @@ export const settleLeftovers = (context: FlowContext): void => {
 
   // A refutation since the last add can end a file's cover; a mark left stale
   // here would drop the finding from the leftovers that publish shows as public.
-  markRunSecurity(findings, runSecuritySet(findings));
+  markRunSecurity(
+    findings,
+    runSecuritySet(findings, recordedAccepts(context.state))
+  );
 
   context.state.isEveryStageRun = true;
   parkOnLeftovers(context);

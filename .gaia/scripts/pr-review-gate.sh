@@ -105,6 +105,9 @@ read_run_folder_record() {
 # the record check cannot be loaded, which is not a deny.
 # shellcheck disable=SC2329  # the stubs are invoked by the sourced function
 driver_record_clears() (
+  # The record check reads the path classes through it.
+  # shellcheck source=../../.claude/hooks/lib/audit-scope.sh
+  . "$script_directory/../../.claude/hooks/lib/audit-scope.sh" || exit 3
   # shellcheck source=../../.claude/hooks/pr-merge-audit-check-binding.sh
   . "$script_directory/../../.claude/hooks/pr-merge-audit-check-binding.sh" || exit 3
   command -v gate_require_clean_record >/dev/null 2>&1 || exit 3
@@ -189,7 +192,7 @@ if [ "$action" = check ]; then
   # Only a clean record is the record check's to decide; any other refusal has
   # its own reason below.
   if [ "$clears_status" -eq 3 ] && [ "$audit_verdict" = clean ]; then
-    printf 'pr-review-gate: cannot load .claude/hooks/pr-merge-audit-check-binding.sh\n' >&2
+    printf 'pr-review-gate: cannot load .claude/hooks/pr-merge-audit-check-binding.sh or .claude/hooks/lib/audit-scope.sh\n' >&2
     exit 2
   fi
   if [ -f "$audit_record" ]; then

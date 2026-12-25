@@ -1,36 +1,9 @@
 import {describe, expect, test} from 'vitest';
 import {GATE_PATH_PATTERN} from '../gate-path-pattern.js';
 import {runFixGate, runGate, runOracles} from '../gate.js';
-import {argvOf} from './fake-effects.js';
-import {
-  AUDIT,
-  flowContext,
-  newWorld,
-  ranGateSteps,
-  scriptedCalls,
-  worldEffects,
-} from './fix-world.js';
-
-const gateIn = (
-  changed: string[],
-  options: {
-    auditChanged?: string[];
-    gate?: Record<string, number[]>;
-    isMaintainerRepo?: boolean;
-  } = {}
-) => {
-  const world = newWorld({
-    auditChanged: options.auditChanged ?? changed,
-    changed,
-    gate: options.gate ?? {},
-  });
-  const effects = worldEffects(world);
-  const context = flowContext(effects, scriptedCalls([]).call, {
-    isMaintainerRepo: options.isMaintainerRepo ?? false,
-  });
-
-  return {context, effects, world};
-};
+import {argvOf, ok} from './fake-effects.js';
+import {AUDIT, ranGateSteps} from './fix-world.js';
+import {gateIn} from './gate-world.js';
 
 const readEvents = (
   files: ReadonlyMap<string, string>,
@@ -59,17 +32,65 @@ describe('runGate fix tier', () => {
     expect(ranGateSteps(world)).toEqual(['value-sets']);
   });
 
-  test('a source change runs value sets, typecheck, lint and unit', async () => {
+  test('a source change runs lint before the steps that read what it writes', async () => {
     const {context, world} = gateIn(['src/a.ts']);
 
     await runGate(context, 'fix', 'fix-1-1');
 
     expect(ranGateSteps(world)).toEqual([
+      'lint',
       'value-sets',
       'typecheck',
-      'lint',
       'unit',
     ]);
+  });
+
+  test('route types are generated ahead of the lint that reads them, in the folder of a React Router config', async () => {
+    const {context, effects} = gateIn(['apps/web/app/routes/new.tsx']);
+    const {run, runs} = effects;
+
+    effects.run = (command, args, options) =>
+      args.includes(':(glob)**/react-router.config.*') ?
+        ok('apps/web/react-router.config.ts\0')
+      : run(command, args, options);
+
+    await runGate(context, 'fix', 'fix-1-1');
+
+    const ran = runs.map((call) => argvOf(call).join(' '));
+    const typegen = ran.findIndex((argv) =>
+      argv.includes('pnpm --filter ./apps/web exec react-router typegen')
+    );
+
+    expect(typegen).toBeGreaterThan(-1);
+    expect(typegen).toBeLessThan(
+      ran.findIndex((argv) => argv.includes('pnpm lint'))
+    );
+  });
+
+  test('route types are generated once per React Router folder, found by its config or by its Vite plugin', async () => {
+    const {context, effects} = gateIn(['apps/web/app/routes/new.tsx']);
+    const {run, runs} = effects;
+
+    effects.run = (command, args, options) => {
+      if (args.includes(':(glob)**/react-router.config.*')) {
+        return ok('apps/web/react-router.config.ts\0');
+      }
+
+      if (args.includes('grep') && args.includes('@react-router/dev/vite')) {
+        return ok('apps/admin/vite.config.ts\0apps/web/vite.config.ts\0');
+      }
+
+      return run(command, args, options);
+    };
+
+    await runGate(context, 'fix', 'fix-1-1');
+
+    expect(
+      runs
+        .map((call) => argvOf(call).join(' '))
+        .filter((argv) => argv.includes('react-router typegen'))
+        .map((argv) => /--filter (\S+)/.exec(argv)?.[1])
+    ).toEqual(['./apps/web', './apps/admin']);
   });
 
   test('a gate-affecting config change runs the full tier', async () => {
@@ -83,16 +104,16 @@ describe('runGate fix tier', () => {
     expect(ranGateSteps(world)).toContain('unit');
   });
 
-  test('the maintainer repo runs the harness round ahead of typecheck, lint and unit', async () => {
+  test('the maintainer repo runs the harness round beside typecheck, ahead of unit', async () => {
     const {context, world} = gateIn(['src/a.ts'], {isMaintainerRepo: true});
 
     await runGate(context, 'fix', 'fix-1-1');
 
     expect(ranGateSteps(world)).toEqual([
-      'value-sets',
-      'verify-harness',
-      'typecheck',
       'lint',
+      'value-sets',
+      'typecheck',
+      'verify-harness',
       'unit',
     ]);
   });
@@ -106,8 +127,8 @@ describe('runGate fix tier', () => {
 
     expect(ranGateSteps(world).slice(0, 3)).toEqual([
       'cli-bundle',
+      'lint',
       'value-sets',
-      'verify-harness',
     ]);
   });
 
@@ -163,9 +184,11 @@ describe('runGate fix tier', () => {
       .filter((run) => run.isAsync)
       .map((run) => [run.command, ...run.args].join(' '));
 
-    expect(order.slice(0, 3)).toEqual([
+    expect(order.slice(0, 5)).toEqual([
+      'pnpm lint',
       '.gaia/cli/gaia value-sets',
       'node manifest-check',
+      'pnpm typecheck',
       'bash .gaia/tests/verify-harness.sh round',
     ]);
   });
@@ -188,7 +211,7 @@ describe('runGate fix tier', () => {
       gate: Record<string, number[]>;
       ranBeforeBuild: string[] | undefined;
     }[] = [
-      {gate: {}, ranBeforeBuild: ['cli-bundle', 'value-sets']},
+      {gate: {}, ranBeforeBuild: ['cli-bundle', 'lint', 'value-sets']},
       {gate: {'cli-bundle': [1]}, ranBeforeBuild: undefined},
       {gate: {'value-sets': [1]}, ranBeforeBuild: undefined},
     ];
@@ -218,7 +241,7 @@ describe('runGate fix tier', () => {
     }
   });
 
-  test("the harness round measures line growth from the audit's starting head, not the PR base", async () => {
+  test("the harness round measures line growth from the PR base and is told the audit's starting head", async () => {
     const {context, effects} = gateIn(['src/a.ts'], {isMaintainerRepo: true});
 
     await runGate(context, 'fix', 'fix-1-1');
@@ -227,9 +250,11 @@ describe('runGate fix tier', () => {
       run.args.includes('.gaia/tests/verify-harness.sh')
     );
 
-    expect(harness?.options?.env?.GAIA_VERIFY_LINE_LIMIT_BASE).toBe(
-      context.preAuditHead
-    );
+    expect(harness?.options?.env).toMatchObject({
+      GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD: context.preAuditHead,
+      GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead,
+      GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE: context.base,
+    });
     expect(context.preAuditHead).not.toBe(context.base);
   });
 
@@ -248,11 +273,12 @@ describe('runGate fix tier', () => {
     const result = await runGate(context, 'fix', 'fix-1-1');
 
     expect(result).toEqual({
+      failedLog: expect.stringContaining('===== lint exit 1'),
       failedStep: 'lint',
       isPassing: false,
       logFile: `${AUDIT}/gate-fix-1-1.log`,
     });
-    expect(ranGateSteps(world)).toEqual(['value-sets', 'typecheck', 'lint']);
+    expect(ranGateSteps(world)).toEqual(['lint']);
     expect(effects.files.get(result.logFile)).toMatch(
       /===== lint: pnpm lint\n[\s\S]*===== lint exit 1\n$/
     );

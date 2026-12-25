@@ -97,11 +97,19 @@ assert_no_fitness() {
   grep -qF -- '(1 blended files)' <<<"$plain" && return 1
   true
 
-  echo "case: a cached grade arms the nudge"
+  echo "case: a cached grade of B+ or below arms the nudge"
   assert_renders '{"fitnessGrade":"B+"}' '💪 /gaia-fitness (grade B+)'
-  assert_renders '{"fitnessGrade":"A"}' '(grade A)'
   assert_renders '{"fitnessGrade":"F"}' '(grade F)'
   assert_renders '{"fitnessGrade":"D-"}' '(grade D-)'
+
+  echo "case: a grade of A- or above arms nothing on its own"
+  assert_no_fitness '{"fitnessGrade":"A+"}'
+  assert_no_fitness '{"fitnessGrade":"A"}'
+  assert_no_fitness '{"fitnessGrade":"A-"}'
+
+  echo "case: a grade of A leaves the blended-file and harness-commit reasons armed"
+  assert_renders '{"fitnessGrade":"A","fitnessBlendCount":2}' '(2 blended files)'
+  assert_renders '{"fitnessGrade":"A","fitnessCommitCount":15}' '(15 harness commits)'
 
   echo "case: an invalid or missing field arms nothing and writes nothing to stderr"
   assert_no_fitness '{"fitnessGrade":"Z"}'

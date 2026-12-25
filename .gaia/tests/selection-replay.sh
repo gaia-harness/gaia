@@ -27,7 +27,9 @@
 #   dependency-full    a dependency change and the suite carries the
 #                      installed-dependencies mark
 #   whole-tree-marked  the target test, or its suite, carries a whole-tree mark
-#   miss               the target would not run
+#   miss               the sharder's plan would not run the target; the workflow's
+#                      `base-selection` filter, which runs every leg whole, is
+#                      not replayed
 #
 # The leg filters are read from the one dorny/paths-filter step of <repo>'s
 # audit-ci-tests workflow with python3 and PyYAML, and matched with git's own

@@ -5,6 +5,12 @@
  * named criterion, never left untracked.
  */
 import {authoredLines} from './authored-lines.js';
+import {
+  firstReviews,
+  prReviewPath,
+  settleSuite,
+  specialistRounds,
+} from './bounded-rounds.js';
 import {confirmedFindings, publicName} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
@@ -25,13 +31,17 @@ import {
 } from './minor-rubric.js';
 import type {DeferralCriterion} from './minor-rubric.js';
 import {AuditStop} from './model.js';
-import {isKeptDeferred, parkedMinors} from './parked-minors.js';
+import {
+  carryWithheldDeferred,
+  isKeptDeferred,
+  parkedMinors,
+} from './parked-minors.js';
 import {fixAndHold, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
-import {finishFlow, prReviewPath, specialistRounds} from './run.js';
-import {firstReviewRange} from './scoped-review.js';
+import {finishFlow} from './run.js';
 import type {Finding, FlowContext, LoopContext} from './state.js';
 import {isFixerNote, logEvent, PROSE_SOURCE} from './state.js';
+import {newSuiteState} from './suite.js';
 
 /** The steps the loop orders; vitest swaps in fakes. */
 export type LoopSteps = FlowSteps & {
@@ -49,6 +59,10 @@ const JUDGE_DEFERRALS = {
 >;
 
 const REDIRECT_LABEL = 'judge-redirect-minors';
+
+const recordStanding = async ({context, steps}: Flow): Promise<void> => {
+  await steps.recordPreexisting(context, context.state.findings);
+};
 
 // One fix of every redirected Minor and one fix review of it. A redirected one
 // whose fix reached past the pull request is deferred; one otherwise left
@@ -68,19 +82,24 @@ const followMinorRedirects = async (
   if (!fix.isCommitted) {
     // First, so no other finding's accept can waive the discarded test.
     parkOnDiscardedTest(flow.context);
+    await recordStanding(flow);
     parkOnStanding(flow.context);
 
     return;
   }
 
   const found = await reviewFix(flow, `${REDIRECT_LABEL}-fix-review`, fix);
-  const [stands] = confirmedFindings(found);
+  const standing = await flow.steps.recordPreexisting(
+    flow.context,
+    confirmedFindings(found)
+  );
+  const [stands] = standing;
 
   if (stands !== undefined) {
     throw new AuditStop(
       'parked',
       `a confirmed ${stands.severity} stands after the judge's redirect of the unfixed Minors: ${publicName(stands)}`,
-      confirmedFindings(found)
+      standing
     );
   }
 
@@ -91,6 +110,8 @@ const followMinorRedirects = async (
     ),
     'last-fix-review'
   );
+  await settleSuite(flow);
+  await recordStanding(flow);
   parkOnStanding(flow.context);
 };
 
@@ -129,10 +150,7 @@ const settleUnfixedMinors = async (
   loop: LoopContext
 ): Promise<void> => {
   const {context, steps} = flow;
-  const unfixed = authoredStandingMinors(
-    context.state.findings,
-    isRoundAuthored(loop)
-  );
+  const unfixed = authoredStandingMinors(context, isRoundAuthored(loop));
 
   deferByDriver(context, unfixed, 'round');
 
@@ -186,10 +204,7 @@ const lastRoundAndFinish = async (
   loop: LoopContext
 ): Promise<void> => {
   await settleUnfixedMinors(flow, loop);
-  parkOnAuthoredStandingMinors(
-    flow.context.state.findings,
-    isRoundAuthored(loop)
-  );
+  parkOnAuthoredStandingMinors(flow.context, isRoundAuthored(loop));
   loop.lastRoundFindings = new Set(flow.context.state.findings);
   await finishFlow(flow);
 };
@@ -212,13 +227,20 @@ const withLoop = async (
   logEvent(context, {kind: 'route', reason, route: 'loop'});
 
   try {
-    await body({context: {...context, loop}, heldOut: [], steps}, loop);
+    await body(
+      {
+        context: {...context, loop, suite: newSuiteState()},
+        heldOut: [],
+        steps,
+      },
+      loop
+    );
   } finally {
     markAuthorship(context, loop);
   }
 };
 
-/** Runs the full loop after the brief: review, the bounded fix, the PR review, the gates, CI. */
+/** Runs the full loop after the brief: both reviews, the bounded fix, the last round, the gates, CI. */
 export const runLoopFlow = async (
   context: FlowContext,
   steps: LoopSteps = loopSteps
@@ -227,17 +249,7 @@ export const runLoopFlow = async (
     context,
     {reason: 'the full review-and-fix loop was asked for (--loop)', steps},
     async (flow, loop) => {
-      const {range, scope} = firstReviewRange(flow.context, {
-        isSpecialist: true,
-      });
-      const findings = await steps.runReview(
-        flow.context,
-        {label: 'Review', scope, step: 'review'},
-        range
-      );
-
-      context.state.reviewedHead = context.preAuditHead;
-      await specialistRounds(flow, findings);
+      await specialistRounds(flow, await firstReviews(flow));
       await lastRoundAndFinish(flow, loop);
     }
   );
@@ -265,7 +277,9 @@ export const runLoopStagesAfterAcceptedPark = async (
       );
 
       flow.context.state.findings.push(...carried);
-      await prReviewPath(flow, carried);
-      await lastRoundAndFinish(flow, loop);
+      await carryWithheldDeferred(context, async () => {
+        await prReviewPath(flow, carried);
+        await lastRoundAndFinish(flow, loop);
+      });
     }
   );

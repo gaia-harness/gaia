@@ -8,10 +8,16 @@ import {AuditStop} from '../model.js';
 import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {callResult, withPrompts} from './challenge-fixtures.js';
-import {fakeEffects} from './fake-effects.js';
-import {finding, flowContext} from './fix-world.js';
+import type {FakeEffects} from './fake-effects.js';
+import {fakeEffects, ok} from './fake-effects.js';
+import {finding, flowContext, proveNothing} from './fix-world.js';
+import {sideBySideSteps} from './side-by-side-steps.js';
 
 export type Harness = {context: FlowContext; log: string[]; steps: FlowSteps};
+
+/** The fixes a run made, as its log names them. */
+export const fixesOf = (log: readonly string[]): string[] =>
+  log.filter((line) => line.startsWith('fix '));
 
 export type ScriptedCi =
   {findings: Partial<Finding>[]; kind: 'new-failures'} | {kind: 'green'};
@@ -72,6 +78,7 @@ export const harness = (script: Script): Harness => {
   };
 
   const steps: FlowSteps = {
+    ...sideBySideSteps(() => steps),
     challengeFindings: async (_context, findings) => {
       log.push(`challenge ${findings.map((entry) => entry.id).join(',')}`);
     },
@@ -91,6 +98,7 @@ export const harness = (script: Script): Harness => {
         ...script.judge?.[judged.id],
       };
     },
+    recordPreexisting: proveNothing,
     repairFinalGate: async () => {
       log.push('final gate');
 
@@ -143,14 +151,28 @@ export const harness = (script: Script): Harness => {
   return {context, log, steps};
 };
 
-export const parksWith = async (
-  {context, steps}: Harness,
-  reason: RegExp | string
-): Promise<void> => {
-  const stopped = await runFlow(context, steps).then(
+/** Makes `effects` answer every read of HEAD with `head`'s commit. */
+export const answerHead = (effects: FakeEffects, head: () => string): void => {
+  const {run} = effects;
+
+  effects.run = (command, args, options) =>
+    args.join(' ').endsWith(' rev-parse HEAD') ?
+      ok(`${head()}\n`)
+    : run(command, args, options);
+};
+
+/** What the flow threw; undefined when it ran to its end. */
+export const stopOf = async ({context, steps}: Harness): Promise<unknown> =>
+  runFlow(context, steps).then(
     () => undefined,
     (error: unknown) => error
   );
+
+export const parksWith = async (
+  run: Harness,
+  reason: RegExp | string
+): Promise<void> => {
+  const stopped = await stopOf(run);
 
   expect(stopped).toBeInstanceOf(AuditStop);
   expect(stopped).toMatchObject({verdict: 'parked'});

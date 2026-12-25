@@ -393,7 +393,7 @@ CEILING_USAGE_MERGE_LAUNCHES=90
   cp "$HOOKS_DIRECTORY/pr-merge-cost.sh" "$REPO/.claude/hooks/"
   for copied_file in verb-arming.sh verb-arming-walk.sh verb-arming-view.sh verb-arming-live-helpers.sh \
     verb-arming-live-view.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh \
-    hook-payload.sh audit-scope.sh; do
+    safe-read.sh hook-payload.sh audit-scope.sh; do
     cp "$HOOKS_DIRECTORY/lib/$copied_file" "$REPO/.claude/hooks/lib/"
   done
   for copied_file in "$HOOKS_DIRECTORY"/../../.gaia/scripts/usage*.sh "$HOOKS_DIRECTORY"/../../.gaia/scripts/token-pricing-lib.sh \

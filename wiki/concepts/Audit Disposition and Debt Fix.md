@@ -42,7 +42,7 @@ It becomes an issue only when the repository is confirmed `PRIVATE`. Otherwise i
 
 A finding on lines the pull request itself wrote is never waived. This rubric disposes of it:
 
-- Critical, Major and security findings: fixed in the pull request, or parked for a human when the fix is too large. Never deferred.
+- Critical, Major and security findings: fixed in the pull request, parked for a human when the fix is too large, or, for a security finding the merge base is proven to have already, recorded locally ([[Audit Driver#The verdict]]). Never deferred, except a Minor no reviewer flagged as security: `gaia audit run --loop` can defer one that only repeats a security finding's words, and one it deferred before a security finding was raised in its file stays deferred. The comment then only counts it.
 - A Minor is fixed in the pull request when `gaia audit run` fixes it ([[Audit Driver#Routes]]), or when the fix rides an audit run already owed (a catch-up, a park, another finding's fix).
 - Otherwise a Minor is deferred when any of these holds:
   1. it is a rare edge case or needs an unusual environment;

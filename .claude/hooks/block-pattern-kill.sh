@@ -69,13 +69,24 @@ if ! type gaia_hook_payload_read >/dev/null 2>&1; then
 fi
 gaia_hook_payload_read_or_refuse "$payload" block-pattern-kill.sh
 
+set +e
+# shellcheck source=lib/safe-read.sh
+[ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/safe-read.sh" ] && . "$_jq_library_directory/safe-read.sh" 2>/dev/null
+set -e
+if ! type gaia_safe_strip_quote_bytes_or_refuse >/dev/null 2>&1 || ! type gaia_safe_splice_continuations >/dev/null 2>&1; then
+  printf 'BLOCKED: block-pattern-kill.sh cannot load lib/safe-read.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+  exit 2
+fi
+
 # Splice backslash-newline continuations, which bash removes before reading words.
-command_line=${GAIA_HOOK_COMMAND//\\$'\n'/}
+gaia_safe_splice_continuations "$GAIA_HOOK_COMMAND"
+command_line=$GAIA_SAFE_STRIPPED
 
 shopt -s nocasematch
 # Fast path, forking nothing: every denied form spells `kill` once quote and
 # backslash bytes are dropped, and this hook runs on every Bash call.
-[[ "${command_line//[\\\"\']/}" == *kill* ]] || exit 0
+gaia_safe_strip_quote_bytes_or_refuse "$command_line"
+[[ "$GAIA_SAFE_STRIPPED" == *kill* ]] || exit 0
 
 set +e
 # shellcheck source=lib/git-segments.sh
@@ -101,8 +112,8 @@ allowed_alternative="Kill only a process you started: kill <pid> with the PID yo
 
 # The bare word bash would run: quote and backslash bytes and any directory dropped.
 resolved_word() {
-  local word=${1//[\\\"\']/}
-  printf '%s' "${word##*/}"
+  gaia_safe_strip_quote_bytes_or_refuse "$1"
+  printf '%s' "${GAIA_SAFE_STRIPPED##*/}"
 }
 
 # Drop each heredoc body (the lines after a <<WORD, <<-WORD or quoted-delimiter
@@ -130,14 +141,27 @@ while IFS= read -r line; do
 done < <(printf '%s\n' "$command_line")
 command_line=$without_heredoc_bodies
 
+# Whether <text> holds `kill` or `pkill` where a command word can start: at the
+# text's start or after a character other than a letter, digit or underscore, so
+# `skill` does not count. `kill` covers `killall`. The C locale puts a non-ASCII
+# byte on the boundary side, which only reads more segments.
+holds_kill_word() {
+  local LC_ALL=C
+  [[ "$1" =~ (^|[^[:alnum:]_])p?kill ]]
+}
+
 # Each `| & ; ( )` or newline starts a new command, so every line below begins
 # at one. Cutting at `(` is also what exposes a command substitution: `kill
 # $(pgrep x)` yields the segment `kill $`, whose trailing `$` is the opener.
 while IFS= read -r segment; do
+  # Every denied form keeps its kill word in its own segment, `xargs`
+  # included, and the walk below forks for each segment it reads.
+  gaia_safe_strip_quote_bytes_or_refuse "$segment"
+  holds_kill_word "$GAIA_SAFE_STRIPPED" || continue
   stripped=$(gaia_segment_command_word "$segment")
   read -r first_word remaining_words < <(printf '%s\n' "$stripped") || true
   [ -n "${first_word:-}" ] || continue
-  word=$(resolved_word "$first_word")
+  word=$(resolved_word "$first_word") || exit 2
   case "$word" in
     pkill | killall)
       deny "Pattern kill denied: '$word' picks processes by name or command line, so it also stops other sessions' and worktrees' processes. $allowed_alternative"
@@ -166,9 +190,10 @@ while IFS= read -r segment; do
       done
       shopt -s nocasematch
       if [ "$xargs_index" -lt "$xargs_count" ]; then
-        case "$(resolved_word "${xargs_arguments[$xargs_index]}")" in
+        xargs_command=$(resolved_word "${xargs_arguments[$xargs_index]}") || exit 2
+        case "$xargs_command" in
           kill | pkill | killall)
-            deny "Pattern kill denied: 'xargs $(resolved_word "${xargs_arguments[$xargs_index]}")' kills whatever PIDs its input lists, and a process listing or lsof names other sessions' processes too. $allowed_alternative"
+            deny "Pattern kill denied: 'xargs $xargs_command' kills whatever PIDs its input lists, and a process listing or lsof names other sessions' processes too. $allowed_alternative"
             ;;
         esac
       fi
@@ -198,7 +223,8 @@ while IFS= read -r segment; do
         kill_index=$((kill_index + 1))
       fi
       while [ "$kill_index" -lt "$kill_count" ]; do
-        kill_operand=${kill_words[$kill_index]//[\\\"\']/}
+        gaia_safe_strip_quote_bytes_or_refuse "${kill_words[$kill_index]}"
+        kill_operand=$GAIA_SAFE_STRIPPED
         if [ "$kill_operand" = "-1" ] || [ "$kill_operand" = "0" ]; then
           deny "Pattern kill denied: 'kill $kill_operand' signals every process the user owns (-1) or the whole process group (0), so it also stops other sessions' and worktrees' processes. $allowed_alternative"
         fi

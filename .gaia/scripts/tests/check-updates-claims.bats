@@ -143,3 +143,71 @@ reset_case() {
   LC_ALL=C grep -q "$(printf '[\001-\011\013-\037]')" "$CACHE_FILE" && return 1
   true
 }
+
+# refresh_stale: force a recompute and prove it ran.
+refresh_stale() {
+  jq '.checkedAt = 0 | .probe = 1' "$CACHE_FILE" >"$CACHE_FILE.edited"
+  mv "$CACHE_FILE.edited" "$CACHE_FILE"
+  run_refresher
+  [ "$(jq -r '.probe // "recomputed"' "$CACHE_FILE")" = "recomputed" ]
+}
+
+cached_claim_numbers() {
+  jq -c '[.gaiaUpdateClaims[].number]' "$CACHE_FILE"
+}
+
+# seed_claimed_run [bust arguments]: claims 42 and 43 listed, then the run-end
+# GAIA bust.
+seed_claimed_run() {
+  rm -f "$CACHE_FILE"
+  jq -s 'add' <(claim_payload 42 "update/v2.0.4-2026-10-18-1200" octo-cat) \
+    <(claim_payload 43 "update/v2.0.4-2026-10-18-1300" octo-cat) >"$GH_STATE/pr-list.json"
+  run_refresher
+  [ "$(cached_claim_numbers)" = "[42,43]" ]
+  run bash "$SCRIPTS_DIRECTORY/update-check-bust.sh" --cache "$CACHE_FILE" --mode gaia --version 2.0.4 "$@"
+  [ "$status" -eq 0 ]
+}
+
+# A claimed run drops its claim from the cache while its pull request stays
+# open, so a refresh lists it again.
+@test "a GAIA hold leaves only the dropped claim off the cache, and only while it lasts" {
+  echo "case: inside the hold the dropped claim stays off and another still shows"
+  seed_claimed_run --drop-claim 42
+  refresh_stale
+  [ "$(cached_claim_numbers)" = "[43]" ]
+
+  echo "case: a later deps bust keeps the dropped claim off"
+  run bash "$SCRIPTS_DIRECTORY/update-check-bust.sh" --cache "$CACHE_FILE" --mode deps
+  [ "$status" -eq 0 ]
+  refresh_stale
+  [ "$(cached_claim_numbers)" = "[43]" ]
+
+  echo "case: an expired GAIA half returns the claim while the deps hold lasts"
+  jq '.updateHold.versionAt -= 21600' "$CACHE_FILE" >"$CACHE_FILE.edited"
+  mv "$CACHE_FILE.edited" "$CACHE_FILE"
+  refresh_stale
+  [ "$(cached_claim_numbers)" = "[42,43]" ]
+  [ "$(jq -r '.updateHold.claim' "$CACHE_FILE")" = "null" ]
+
+  echo "case: an expired hold returns the claim"
+  seed_claimed_run --drop-claim 42
+  jq '.updateHold.at -= 21600 | .updateHold.versionAt -= 21600' "$CACHE_FILE" >"$CACHE_FILE.edited"
+  mv "$CACHE_FILE.edited" "$CACHE_FILE"
+  refresh_stale
+  [ "$(cached_claim_numbers)" = "[42,43]" ]
+
+  echo "case: a bust with no --drop-claim filters nothing"
+  seed_claimed_run
+  refresh_stale
+  [ "$(cached_claim_numbers)" = "[42,43]" ]
+
+  echo "case: a recorded value that is not a number, or none at all, filters nothing"
+  local edit
+  for edit in '.updateHold.claim = "42"' 'del(.updateHold.claim)'; do
+    seed_claimed_run --drop-claim 42
+    jq "$edit" "$CACHE_FILE" >"$CACHE_FILE.edited"
+    mv "$CACHE_FILE.edited" "$CACHE_FILE"
+    refresh_stale
+    [ "$(cached_claim_numbers)" = "[42,43]" ]
+  done
+}

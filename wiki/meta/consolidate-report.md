@@ -1,12 +1,12 @@
 ---
 type: meta
-title: Consolidate Report, 2026-12-24
+title: Consolidate Report, 2026-12-25
 status: active
-created: 2026-12-24
-updated: 2026-12-24
+created: 2026-12-25
+updated: 2026-12-25
 tags: [meta, consolidate]
 ---
 
-# Consolidate Report, 2026-12-24
+# Consolidate Report, 2026-12-25
 
 Run summary: 0 findings across 0 domains.

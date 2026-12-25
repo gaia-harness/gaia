@@ -8,6 +8,7 @@ import type {SpawnSyncReturns} from 'node:child_process';
 import {cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {TYPESCRIPT_SPAWN_TIMEOUT} from './run-typescript-fixture.js';
 
 type Run = {
   /** Repo-relative paths the copy holds. */
@@ -47,6 +48,7 @@ export const runOnParserlessTypescript = ({
       cwd: cwd ?? tree,
       encoding: 'utf8',
       input,
+      timeout: TYPESCRIPT_SPAWN_TIMEOUT,
     });
   } finally {
     rmSync(tree, {force: true, recursive: true});

@@ -5,6 +5,7 @@
  * leads to the wider audit.
  */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
+import {CLI_BUNDLES, isBundleRebuilt} from './bundle-check.js';
 import {protectedPathStatus} from './fix-commit.js';
 import {ENFORCEMENT_LIST_PATH, tryReadEnforcementPaths} from './fix-routing.js';
 import {changedPaths, globMatcher} from './path-classes.js';
@@ -76,15 +77,22 @@ const headEnforcementPaths = (context: FlowContext): string[] | undefined => {
   return entries.every((entry) => entry !== undefined) ? entries : undefined;
 };
 
+/** One reason a set of changed paths needs the full audit. */
+type FullAuditNeed = {
+  /** The file, when it is protected and nothing more: not an enforcement path. */
+  protectedFile?: string;
+  reason: string;
+};
+
 /**
- * Why `files` need the full audit, none when they do not: each path the merge
- * base or HEAD lists as protected or enforcement, and any path whose
- * protection could not be read.
+ * What in `files` needs the full audit: each path the merge base or HEAD lists
+ * as protected or enforcement, and any path whose protection could not be
+ * read.
  */
-export const fullAuditReasons = (
+export const fullAuditNeeds = (
   context: FlowContext,
   files: readonly string[]
-): string[] => {
+): FullAuditNeed[] => {
   // With no path there is nothing a list could name.
   if (files.length === 0) return [];
 
@@ -93,23 +101,33 @@ export const fullAuditReasons = (
   const atHead = headEnforcementPaths(context);
 
   if (enforcement === undefined || atHead === undefined) {
-    return ['the enforcement paths could not be read'];
+    return [{reason: 'the enforcement paths could not be read'}];
   }
 
   const enforced = new Set([...enforcement, ...atHead]);
 
   return files.flatMap((file) => {
-    if (enforced.has(file)) return [`${file} is an enforcement path`];
+    if (enforced.has(file)) {
+      return [{reason: `${file} is an enforcement path`}];
+    }
 
     const status = protectedPathStatus(context, file, {alsoRoot: context.root});
 
-    if (status === 'protected') return [`${file} is protected`];
+    if (status === 'protected') {
+      return [{protectedFile: file, reason: `${file} is protected`}];
+    }
 
     return status === 'unknown' ?
-        [`whether ${file} is protected could not be read`]
+        [{reason: `whether ${file} is protected could not be read`}]
       : [];
   });
 };
+
+/** Why `files` need the full audit, none when they do not. */
+export const fullAuditReasons = (
+  context: FlowContext,
+  files: readonly string[]
+): string[] => fullAuditNeeds(context, files).map(({reason}) => reason);
 
 /**
  * The instruction files' lines that mention `wiki/`, at the merge base and at
@@ -218,4 +236,83 @@ export const unprovableModePaths = (
   }
 
   return unprovable;
+};
+
+// Rules, skills and commands, and the CLAUDE.md files outside `.claude` and
+// `.gaia`. An agent definition, a hook's Markdown, an audit prompt and the
+// threat model page decide a verdict, so none of them is here.
+const INSTRUCTION_PROSE =
+  /^(?:.+\/)?\.claude\/(?:commands|rules|skills)\/.+\.md$|^(?!(?:.+\/)?\.(?:claude|gaia)\/)(?:.+\/)?CLAUDE\.md$/;
+
+/** A kind of protected file whose change a rerun may review without the rest. */
+type NarrowableKind = {
+  /** Proves the change needs no review of its own; absent when it gets one. */
+  check?: {failure: string; isPassing: (context: FlowContext) => boolean};
+  isKind: (file: string) => boolean;
+};
+
+const narrowableKinds: readonly NarrowableKind[] = [
+  {
+    check: {
+      failure: 'its rebuild check did not pass',
+      isPassing: isBundleRebuilt,
+    },
+    isKind: (file) => CLI_BUNDLES.includes(file),
+  },
+  {isKind: (file) => INSTRUCTION_PROSE.test(file)},
+];
+
+/**
+ * Why a rerun needs the full audit for `needs`, undefined when it does not: a
+ * run must have reviewed the whole branch, and every need must be a protected
+ * file of a narrowable kind, still a plain file with its mode, that passes its
+ * kind's check. The checks run last, so a rebuild is paid for only when nothing
+ * else forces the full audit.
+ */
+export const whyRerunNeedsFullAudit = (
+  context: FlowContext,
+  {
+    ancestor,
+    hasFullReview,
+    needs,
+  }: {
+    ancestor: string;
+    hasFullReview: () => boolean;
+    needs: readonly FullAuditNeed[];
+  }
+): string | undefined => {
+  const [first] = needs;
+
+  if (first === undefined) return undefined;
+  if (!hasFullReview()) return first.reason;
+
+  const blocking = needs.find(
+    ({protectedFile}) =>
+      protectedFile === undefined ||
+      !narrowableKinds.some(({isKind}) => isKind(protectedFile))
+  );
+
+  if (blocking !== undefined) return blocking.reason;
+
+  const unprovable = unprovableModePaths(context, `${ancestor}..HEAD`);
+
+  if (unprovable === undefined) return 'the file modes could not be read';
+
+  const relinked = needs.find(({protectedFile = ''}) =>
+    unprovable.has(protectedFile)
+  );
+
+  if (relinked !== undefined) {
+    return `${relinked.reason}, and changes its file mode, or is a link or submodule`;
+  }
+
+  for (const {check, isKind} of narrowableKinds) {
+    const need = needs.find(({protectedFile = ''}) => isKind(protectedFile));
+
+    if (need !== undefined && check?.isPassing(context) === false) {
+      return `${need.reason}, and ${check.failure}`;
+    }
+  }
+
+  return undefined;
 };
