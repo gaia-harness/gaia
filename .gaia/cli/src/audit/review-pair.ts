@@ -4,6 +4,7 @@
  * would change the audit's state, and a security one a file the PR review's
  * guard watches, while the PR review still runs.
  */
+import {excludeUntracked} from './fix-exclude.js';
 import {AuditStop, snapshotTree} from './model.js';
 import {
   PR_REVIEWER_CHANGED_TREE,
@@ -34,6 +35,9 @@ export const runReviewPair = async (
   call: ReviewCall,
   range: string
 ): Promise<ReviewPair> => {
+  // The PR review's guard refuses untracked files, and no fix has hidden them yet.
+  excludeUntracked(context);
+
   const treeBefore = snapshotTree(context.effects, context.root);
   const prReviewing = readPrReview(context, {
     stepsBeside: reviewCallSteps(call.step),

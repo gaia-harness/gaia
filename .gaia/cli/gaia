@@ -40488,6 +40488,7 @@ var runReview = async (context, call, range) => recordReview(context, await read
 // src/audit/review-pair.ts
 var isPrReviewerTreeChange = (failure2) => failure2 instanceof AuditStop && failure2.message === PR_REVIEWER_CHANGED_TREE;
 var runReviewPair = async (context, call, range) => {
+  excludeUntracked(context);
   const treeBefore = snapshotTree(context.effects, context.root);
   const prReviewing = readPrReview(context, {
     stepsBeside: reviewCallSteps(call.step)
@@ -40968,6 +40969,7 @@ var lightReview = async (flow) => {
   );
   context.state.reviewedHead = context.preAuditHead;
   if (await lightRoute(flow, findings)) return void 0;
+  excludeUntracked(context);
   const reviewed = await withReopened(
     context,
     async () => steps.runPrReview(context)

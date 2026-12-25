@@ -183,6 +183,24 @@ test('the real guard passes a first review that ends beside it with a security f
   });
 });
 
+test('an untracked file present at the start does not stop the two reviews', async () => {
+  const {context} = setup((spec) => {
+    const output = outputPath(spec);
+
+    if (output === '') return {result: '[]'};
+
+    writeFileSync(output, '[]');
+
+    return {};
+  });
+
+  writeFileSync(path.join(context.root, 'notes.txt'), 'scratch\n');
+
+  await expect(
+    runReviewPair(context, {label: 'Review', step: 'review'}, 'HEAD...HEAD')
+  ).resolves.toMatchObject({prReview: [], review: []});
+});
+
 /** Runs the guard hook the audit's own read-only settings register, on `command`. */
 const runRegisteredGuard = (
   {auditFolder, root}: FlowContext,

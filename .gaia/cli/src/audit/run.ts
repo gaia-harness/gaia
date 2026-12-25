@@ -22,6 +22,7 @@ import {
 } from './accept-settle.js';
 import {firstReviews, reviewOnce, specialistRounds} from './bounded-rounds.js';
 import type {FirstFindings} from './bounded-rounds.js';
+import {excludeUntracked} from './fix-exclude.js';
 import {recordUnchangedSiblings} from './fix-siblings.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
@@ -177,6 +178,9 @@ const lightReview = async (flow: Flow): Promise<FirstFindings | undefined> => {
   context.state.reviewedHead = context.preAuditHead;
 
   if (await lightRoute(flow, findings)) return undefined;
+
+  // The PR review's guard refuses untracked files, and no fix has hidden them yet.
+  excludeUntracked(context);
 
   const reviewed = await withReopened(context, async () =>
     steps.runPrReview(context)
