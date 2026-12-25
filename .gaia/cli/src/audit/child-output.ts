@@ -9,7 +9,7 @@ type ChildOutput = {
   api_error_status?: unknown;
   api_error_type?: unknown;
   is_error?: boolean;
-  /** Set on output that holds no result: the child was stopped or died first. */
+  /** Set on output that holds no result: the child was stopped, died first or exited 0 without one. */
   isCutOff?: boolean;
   modelUsage?: unknown;
   result?: unknown;

@@ -21,7 +21,7 @@ type Editor = {
 
 type StepSpec = Omit<CallSpec, 'deadlineSeconds' | 'prepareRetry' | 'shape'>;
 
-// A continued session still remembers the edits it made before it was stopped.
+// A continued session still remembers the edits it made before it ended.
 const UNDONE_NOTE =
   'The call before this one ended before it finished, and every edit it made is undone: the files are as they were before it. Do all of the following from the start.';
 
@@ -91,7 +91,7 @@ const undoableCall = (
  * with no result is tried again on the tree it started from, unless
  * `isFinalTry`; after that, or when a second try leaves no session to go on
  * with, it abandons the fix. A call that resumes a session still has that one.
- * A stopped call whose command may still be running is not tried again, and it
+ * A call whose command may still be running is not tried again at all, and it
  * parks the run rather than the fix: any later call, gate or commit would share
  * the tree with that command.
  */
@@ -115,7 +115,7 @@ export const callEditor = async (
     });
 
     throw unfinishedPark(
-      `a command the stopped ${title} started may still be running; end it before you run the audit again`
+      `a command the ${title} started may still be running; end it before you run the audit again`
     );
   }
 

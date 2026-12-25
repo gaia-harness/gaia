@@ -37423,7 +37423,7 @@ var callEditor = async (context, spec, editor) => {
       step: spec.step
     });
     throw unfinishedPark(
-      `a command the stopped ${title} started may still be running; end it before you run the audit again`
+      `a command the ${title} started may still be running; end it before you run the audit again`
     );
   }
   if (result.isTimedOut === true) {

@@ -36,7 +36,7 @@ export type Beside = {
 export type CallResult = {
   /** Set when a call that was stopped, or ended with no result, left a process running, or when that could not be ruled out. */
   hasSurvivors?: boolean;
-  /** Set when the child printed no result: it was stopped, died partway or exited with no output. */
+  /** Set when the child printed no result: it was stopped, died partway or exited 0 without one. */
   isCutOff?: boolean;
   isOk: boolean;
   isRateLimited: boolean;

@@ -96,9 +96,9 @@ const groupsGone = async (
 };
 
 /**
- * Calls `stop` once `silence.seconds` passed with nothing new written, and
- * `look` at each poll before that. Counts its own polls, never the clock: a
- * machine that slept was not a silent child.
+ * Calls `look` at each poll, and `stop` once `silence.seconds` passed with
+ * nothing new written. Counts its own polls, never the clock: a machine that
+ * slept was not a silent child.
  */
 const watchSilence = (
   effects: Effects,
