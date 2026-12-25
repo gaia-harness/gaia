@@ -190,7 +190,7 @@ Run the tag only when the check exits 0. The squash commit's own push run starts
 
 ```bash
 [ "$(git rev-parse HEAD)" = "$(gh pr view <N> --json mergeCommit --jq .mergeCommit.oid)" ] \
-  || { echo "HEAD is not the release PR's squash commit, so nothing was tagged"; exit 1; }
+  || { echo "could not confirm that HEAD is the release PR's squash commit, so nothing was tagged"; exit 1; }
 .gaia/cli/gaia-maintainer release commit-and-tag --tag
 ```
 

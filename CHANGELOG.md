@@ -16,7 +16,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
-- **Release headlines sum up the whole release (maintainer repo only):** `/release-notes` now drafts one short sentence covering everything in a release, where it used to lead with one or two highlights (#4527).
+- **Release headlines sum up the whole release (maintainer repo only):** `/release-notes` now drafts one short sentence covering everything in a release, not one or two highlights (#4527).
 
 ### Fixed
 
