@@ -18,6 +18,7 @@ import {
   staleReferenceSummary,
 } from './same-defect.js';
 import type {Finding, FlowContext} from './state.js';
+import {SUITE_SOURCE} from './state.js';
 import {git} from './step-helpers.js';
 
 /**
@@ -84,7 +85,7 @@ export const changedByFixes = (context: FlowContext): string[] | undefined => {
 };
 
 /**
- * `findings` without the siblings a fix of this run reported: those only park.
+ * `findings` without the siblings a fix of this run reported.
  * One an earlier run carried is this run's to fix when the pull request
  * changes its file (`recordUnchangedSiblings`).
  */
@@ -247,8 +248,12 @@ export const recordReportedSiblings = (
         entry.staleReferences
       : [];
 
+    // A failing suite has no twin elsewhere: a sibling would copy its failure
+    // into a finding that outlives the suite's pass.
+    const siblings = origin.source === SUITE_SOURCE ? [] : entry.siblings;
+
     return [
-      ...entry.siblings
+      ...siblings
         .map((cited) => spelled(context, cited))
         .map((file) => ({
           ...sameDefect(origin, file, isFlagPassedOn),

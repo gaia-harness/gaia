@@ -1,16 +1,15 @@
 /**
- * The flow `gaia audit run` runs after preflight: the brief, then the default
- * flow, or with `--specialist` the specialist flow's bounded review, fix,
- * gates and CI wait.
+ * The flow `gaia audit run` runs after preflight: the brief, then the flow
+ * `selectFlow` picks, unless a person's accepts end the run before either.
  */
 import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
+import {isRecorderChanged} from './accept-recorder.js';
 import {settlingAccepts} from './accept-settle.js';
 import {
   acceptedPark,
   acceptRulings,
   didParkRunEveryStage,
   earlierAccepts,
-  isRecorderChanged,
   readAccepts,
 } from './accept.js';
 import type {Acceptance} from './accept.js';
@@ -37,6 +36,8 @@ import {runFlow} from './run.js';
 import type {FlowContext} from './state.js';
 import {appendEvent} from './state.js';
 import {git} from './step-helpers.js';
+import {owedCommit} from './suite-owed.js';
+import {requireOwedSuite} from './suite.js';
 import {planTier} from './tier.js';
 import type {TierPlan} from './tier.js';
 import type {AuditFlow} from './index.js';
@@ -77,7 +78,6 @@ export const selectFlow = ({
   return isSpecialist ? runFlow : runDefaultFlow;
 };
 
-/** Builds the brief and the flow context, then runs the default flow, the specialist flow or the full loop. */
 export const auditFlow: AuditFlow = async (session) => {
   const {call, effects, options, preflight, stage, state, temporaryRoot} =
     session;
@@ -96,6 +96,18 @@ export const auditFlow: AuditFlow = async (session) => {
     ...headAccepts,
   ];
 
+  // For every way this run can end clean, the accepted park's below included.
+  const suiteContext = {
+    auditFolder: preflight.auditFolder,
+    effects,
+    mainRoot: options.mainRoot,
+    pr: options.pr,
+    root: options.root,
+    stage,
+    state,
+  };
+
+  state.owedSuiteCommit = owedCommit(suiteContext);
   state.isAcceptUnavailable = isRecorderChanged(roots, preflight.preAuditHead);
 
   // After a park that ran every stage, preflight decides whether an accept ends
@@ -177,6 +189,7 @@ export const auditFlow: AuditFlow = async (session) => {
       // No stage runs to raise the parked run's other leftovers again, and
       // the comment is edited in place, so they come from its record.
       state.leftovers.push(...parkedLeftovers(parked));
+      await requireOwedSuite(suiteContext);
 
       return;
     }
@@ -275,6 +288,7 @@ export const auditFlow: AuditFlow = async (session) => {
 
   try {
     await flow(context);
+    await requireOwedSuite(suiteContext);
   } finally {
     releaseExcluded(context);
   }

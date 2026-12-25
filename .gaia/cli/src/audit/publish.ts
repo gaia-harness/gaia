@@ -1,5 +1,10 @@
 import path from 'node:path';
-import {numberStopping, writeStopping} from './accept.js';
+import {
+  acceptedPark,
+  keepAcceptedPark,
+  numberStopping,
+  writeStopping,
+} from './accept.js';
 import {replaceBuildCost} from './build-cost.js';
 import {totalCost} from './comment-format.js';
 import {withheldPriors, withheldStandingCount} from './comment-left.js';
@@ -8,6 +13,7 @@ import type {AuditSummary} from './comment.js';
 import {renderComment, scrubForGitHubChecked} from './comment.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
+import {isAcceptedParkKept} from './leftover-settle.js';
 import {movedHead} from './moved-head.js';
 import type {MovedHead} from './moved-head.js';
 import {parkSteps, rerunFlag} from './park-comment.js';
@@ -63,17 +69,34 @@ export const writeRecord = (
   return file;
 };
 
+// A rerun of an accepted park that stopped on no finding, as on a failing suite,
+// keeps that park while the stopping file still holds it for this head.
+const writeParkStopping = (
+  context: PublishContext,
+  published: AuditSummary,
+  replace: () => void
+): void => {
+  if (
+    isAcceptedParkKept(published) &&
+    acceptedPark(context, published.head) !== undefined
+  ) {
+    keepAcceptedPark(context);
+  } else {
+    replace();
+  }
+};
+
 /**
  * Publishes a verdict. Parked: the record, the comment, the build cost, the
  * status, then the park. Clean: the same steps then ready, with the clean
  * record written last over a parked one. When the PR's head is no longer the
  * audited head, the verdict is published as a park. Interrupted: the record
- * and the comment only.
+ * and the comment only. `securityRecord` is the local security file written.
  */
 export const publishVerdict = (
   context: PublishContext,
   summary: AuditSummary
-): AuditSummary => {
+): AuditSummary & {securityRecord?: string} => {
   const {auditFolder, base, driver, effects, mainRoot, pr} = context;
   const repositoryNames = repositoryView(context);
   const {name: repository} = repositoryNames;
@@ -196,17 +219,20 @@ export const publishVerdict = (
   // A clean run empties the stopping file only once publish has landed, so a
   // rerun after a failed one still clears the head on the accepts.
   if (published.verdict === 'parked') {
-    writeStopping({effects, mainRoot, pr}, stoppingTarget, stopping);
+    writeParkStopping(context, published, () => {
+      writeStopping({effects, mainRoot, pr}, stoppingTarget, stopping);
+    });
   }
 
   // A run on accepts adds to the park's record, which holds the accepted ones.
-  if (published.verdict !== 'interrupted') {
-    writeSecurityRecord(
-      {effects, isAdded: published.accepted.length > 0, mainRoot, pr},
-      published.head,
-      [...published.findings, ...withheldPriors(published)]
-    );
-  }
+  const securityRecord =
+    published.verdict === 'interrupted' ?
+      undefined
+    : writeSecurityRecord(
+        {effects, isAdded: published.accepted.length > 0, mainRoot, pr},
+        published.head,
+        [...published.findings, ...withheldPriors(published)]
+      );
 
   // The steps go in the summary only for an unattended park whose own
   // comment was withheld: a person's session asks them otherwise.
@@ -276,5 +302,5 @@ export const publishVerdict = (
     writeStopping({effects, mainRoot, pr}, stoppingTarget, stopping);
   }
 
-  return published;
+  return {...published, securityRecord};
 };

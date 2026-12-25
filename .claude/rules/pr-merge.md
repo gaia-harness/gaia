@@ -3,7 +3,6 @@
 **Before the first `gaia audit run`**, read `wiki/concepts/PR Merge Workflow.md` (`#### Before the first audit: verify your own work`) and do what it says. Write the resume point (the same page, `#### Run it`) right before you start the run.
 <!-- gaia:maintainer-only:start -->
 In this repo that includes `bash .gaia/tests/verify-harness.sh branch`, once per pull request, as the last step before the push for the first audit, with everything committed. Nothing refuses the audit when you skip it.
-Before that verify, follow `.claude/skills/gaia-truth/SKILL.md` (`## Check a branch`) once.
 <!-- gaia:maintainer-only:end -->
 
 **Before any `gh pr merge`**, read that page and run its `## Run the audit`. Never merge from memory.
