@@ -36125,22 +36125,27 @@ var attemptOf = (context, run84) => {
   const [, number4, status] = /^(\d+) (\w+)$/.exec(stdout) ?? [];
   return number4 === void 0 ? void 0 : { isCompleted: status === "completed", number: Number(number4) };
 };
-var restart = async (context, run84) => {
+var restart = async (context, run84, head) => {
   const stuck = attemptOf(context, run84);
   if (stuck === void 0) return { isLeftCancelled: false, run: run84 };
   const isCancelled = gh(context, "cancel", run84).isOk;
-  await pollUntil(
+  const isEnded = await pollUntil(
     context,
     CANCEL_POLLS,
     () => attemptOf(context, run84)?.isCompleted === true
   );
-  return !isStopped(context) && gh(context, "rerun", run84).isOk ? { isLeftCancelled: false, number: stuck.number, run: run84 } : { isLeftCancelled: isCancelled, run: run84 };
+  const replaced = isEnded ? readRows(context, head)?.filter((row) => runIdOf(row.url) === run84).map(({ id }) => id) : void 0;
+  return !isStopped(context) && gh(context, "rerun", run84).isOk ? { isLeftCancelled: false, number: stuck.number, replaced, run: run84 } : { isLeftCancelled: isCancelled, run: run84 };
 };
 var hasNewResults = (context, restarts, { head, required: required2, rows }) => {
+  if (restarts.some((restarted) => restarted.replaced === void 0)) {
+    return false;
+  }
   const runs = new Set(restarts.map(({ run: run84 }) => run84));
-  const replaced = new Set(
-    rows.filter((row) => runs.has(runIdOf(row.url) ?? "")).map(({ id }) => id)
-  );
+  const replaced = /* @__PURE__ */ new Set([
+    ...rows.filter((row) => runs.has(runIdOf(row.url) ?? "")).map(({ id }) => id),
+    ...restarts.flatMap((restarted) => restarted.replaced ?? [])
+  ]);
   const now = readRows(context, head);
   return now !== void 0 && required2.every((name) => {
     const own2 = now.filter((row) => row.name === name);
@@ -36171,7 +36176,7 @@ var rerunStuckChecks = async (context, { head, required: required2 }) => {
   if (stuck.length === 0) return { isFinished: true, leftCancelled: [] };
   const runs = stuckRuns(rows, stuck);
   const restarts = await Promise.all(
-    runs.map(async (run84) => restart(context, run84))
+    runs.map(async (run84) => restart(context, run84, head))
   );
   const isRerun = restarts.length > 0 && restarts.every(({ number: number4 }) => number4 !== void 0) && await waitForReruns(context, restarts, { head, required: required2, rows });
   const leftCancelled = restarts.filter(({ isLeftCancelled }) => isLeftCancelled).map(({ run: run84 }) => run84);
@@ -37346,7 +37351,7 @@ import path54 from "node:path";
 
 // src/audit/undo-work.ts
 import path53 from "node:path";
-var UNDONE_NOTE = "The call before this one was stopped before it finished, and every edit it made is undone: the files are as they were before it. Do all of the following from the start.";
+var UNDONE_NOTE = "The call before this one ended before it finished, and every edit it made is undone: the files are as they were before it. Do all of the following from the start.";
 var notUndone = (detail) => new FixAbandoned(
   `undo: the stopped call's edits could not be undone: ${detail.trim().slice(-300)}`,
   "the edits of a stopped call could not be undone"
@@ -37394,8 +37399,8 @@ var callEditor = async (context, spec, editor) => {
   });
   if (result.hasSurvivors === true) {
     throw new FixAbandoned(
-      `${title}: a command ${spec.step} started is still running`,
-      `a command the stopped ${title} started is still running`
+      `${title}: a command ${spec.step} started may still be running`,
+      `a command the stopped ${title} started may still be running`
     );
   }
   if (result.isTimedOut === true) {

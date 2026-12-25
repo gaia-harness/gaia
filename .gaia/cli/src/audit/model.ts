@@ -34,7 +34,7 @@ export type Beside = {
 };
 
 export type CallResult = {
-  /** Set when a process a stopped call started was still running when the wait for it gave up. */
+  /** Set when a stopped call left a process running, or when that could not be ruled out. */
   hasSurvivors?: boolean;
   /** Set when the child failed with no result: it was stopped, or it died partway. */
   isCutOff?: boolean;
@@ -64,7 +64,7 @@ export type CallSpec = {
   /** The step's display name; the progress status shows its stage part (`stageOf`). */
   label: string;
   model?: string;
-  /** Set when the caller tries a call that ran out of time again itself. */
+  /** Set when the caller itself tries again a call that ran out of time or died with no result. */
   ownsTimeoutRetry?: boolean;
   /**
    * Undoes what a failed first try left behind and returns the second try's

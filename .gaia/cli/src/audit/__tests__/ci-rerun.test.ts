@@ -138,6 +138,33 @@ describe('waitForCi on a check that never finishes', () => {
     await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
   });
 
+  test('takes no row the cancel itself created for the new attempt’s result', async () => {
+    const {context, effects} = stuckOn([running('shard 1', '99')], [5, 0], {
+      isRerunHung: true,
+    });
+    const {run} = effects;
+    let isCancelled = false;
+
+    effects.run = (command, args, options) => {
+      if (args[1] === 'cancel') isCancelled = true;
+
+      return isCancelled && args[2]?.endsWith(`${NEW_HEAD}/check-runs`) ?
+          ok(
+            JSON.stringify({
+              app: 'github-actions',
+              id: 5,
+              name: 'test',
+              state: 'failure',
+              status: 'completed',
+              url: 'https://github.com/o/r/actions/runs/99/job/5',
+            })
+          )
+        : run(command, args, options);
+    };
+
+    await expect(waitForCi(context)).rejects.toThrow('CI did not finish');
+  });
+
   test('parks when the rerun does not finish either, with no second rerun', async () => {
     const {context, ghRuns} = stuckOn([running('test', '99')], [5, 5, 0]);
 

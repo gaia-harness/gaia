@@ -21,7 +21,7 @@ type StepSpec = Omit<CallSpec, 'deadlineSeconds' | 'prepareRetry' | 'shape'>;
 
 // A continued session still remembers the edits it made before it was stopped.
 const UNDONE_NOTE =
-  'The call before this one was stopped before it finished, and every edit it made is undone: the files are as they were before it. Do all of the following from the start.';
+  'The call before this one ended before it finished, and every edit it made is undone: the files are as they were before it. Do all of the following from the start.';
 
 const notUndone = (detail: string): FixAbandoned =>
   new FixAbandoned(
@@ -89,7 +89,7 @@ const undoableCall = (
  * with no result is tried again on the tree it started from, unless
  * `isFinalTry`; after that, or when a second try leaves no session to go on
  * with, it abandons the fix. A call that resumes a session still has that one.
- * A stopped call whose command is still running is not tried again at all.
+ * A stopped call whose command may still be running is not tried again at all.
  */
 export const callEditor = async (
   context: FlowContext,
@@ -105,8 +105,8 @@ export const callEditor = async (
 
   if (result.hasSurvivors === true) {
     throw new FixAbandoned(
-      `${title}: a command ${spec.step} started is still running`,
-      `a command the stopped ${title} started is still running`
+      `${title}: a command ${spec.step} started may still be running`,
+      `a command the stopped ${title} started may still be running`
     );
   }
 

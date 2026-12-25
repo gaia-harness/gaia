@@ -91,11 +91,20 @@ type Restart = {
   isLeftCancelled: boolean;
   /** The attempt it replaced; undefined when no new one started. */
   number?: number;
+  /**
+   * The ids of the run's rows once the cancel had ended it; undefined when its
+   * end or the rows could not be read.
+   */
+  replaced?: readonly number[];
   run: string;
 };
 
 /** Cancels `run` and starts it again. */
-const restart = async (context: FlowContext, run: string): Promise<Restart> => {
+const restart = async (
+  context: FlowContext,
+  run: string,
+  head: string
+): Promise<Restart> => {
   const stuck = attemptOf(context, run);
 
   if (stuck === undefined) return {isLeftCancelled: false, run};
@@ -104,16 +113,24 @@ const restart = async (context: FlowContext, run: string): Promise<Restart> => {
   // its status is what counts.
   const isCancelled = gh(context, 'cancel', run).isOk;
 
-  await pollUntil(
+  const isEnded = await pollUntil(
     context,
     CANCEL_POLLS,
     () => attemptOf(context, run)?.isCompleted === true
   );
+  // A job that waits on others gets its row only as the cancel ends the run.
+  // Read before the rerun, so no row here belongs to the new attempt.
+  const replaced =
+    isEnded ?
+      readRows(context, head)
+        ?.filter((row) => runIdOf(row.url) === run)
+        .map(({id}) => id)
+    : undefined;
 
   // Tried even when no read showed the end: a run left cancelled is worse than
   // one that hangs. A stopped audit starts nothing more.
   return !isStopped(context) && gh(context, 'rerun', run).isOk ?
-      {isLeftCancelled: false, number: stuck.number, run}
+      {isLeftCancelled: false, number: stuck.number, replaced, run}
     : {isLeftCancelled: isCancelled, run};
 };
 
@@ -130,10 +147,16 @@ const hasNewResults = (
   restarts: readonly Restart[],
   {head, required, rows}: Waited
 ): boolean => {
+  // With a run's leftover rows unknown, no row can be told from a new one.
+  if (restarts.some((restarted) => restarted.replaced === undefined)) {
+    return false;
+  }
+
   const runs = new Set(restarts.map(({run}) => run));
-  const replaced = new Set(
-    rows.filter((row) => runs.has(runIdOf(row.url) ?? '')).map(({id}) => id)
-  );
+  const replaced = new Set([
+    ...rows.filter((row) => runs.has(runIdOf(row.url) ?? '')).map(({id}) => id),
+    ...restarts.flatMap((restarted) => restarted.replaced ?? []),
+  ]);
   const now = readRows(context, head);
 
   return (
@@ -215,7 +238,7 @@ export const rerunStuckChecks = async (
 
   const runs = stuckRuns(rows, stuck);
   const restarts = await Promise.all(
-    runs.map(async (run) => restart(context, run))
+    runs.map(async (run) => restart(context, run, head))
   );
   const isRerun =
     restarts.length > 0 &&
