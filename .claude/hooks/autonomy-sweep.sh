@@ -260,7 +260,8 @@ fi
 # session act on the report. It is told to park its own tree, never that
 # worktree: a park is saved under the parked tree's branch, and a sub-agent's is
 # usually one /gaia-next does not look at. Text that only holds the park
-# command (a quoted word, a comment, a heredoc no shell reads) is not a park.
+# command (a quoted word, a comment, a heredoc no shell reads) is not a park,
+# except what lib/simple-commands.sh lists under Accepted.
 # Not seen: a park run by another script; one whose script path or options are
 # in a variable, set in the same command included
 # (`P=.gaia/scripts/autonomy-park.sh; bash "$P" --reason question`); one that a

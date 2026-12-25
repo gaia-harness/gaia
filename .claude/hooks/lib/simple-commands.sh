@@ -25,19 +25,21 @@
 # own pipeline runs one (`bash <<X`, `cat <<X | sh`, `. /dev/stdin <<X`), or
 # writes a file, by a redirect or `tee`, that any command on the opener line, an
 # earlier one included, hands to a shell or `source`. In a `( )` group, or once a
-# compound command has started on the line, a shell run by any pipeline counts.
-# A shell named only as an argument does not count, nor one given `-n`, nor one
-# handed a script file with neither `-s` nor `-c` before it.
+# compound command has started on the line, a shell run by any pipeline from there
+# on counts. A shell named only as an argument does not count, except behind a
+# launcher, nor one given `-n` as a word of its own, nor one handed a script file
+# with neither `-s` nor `-c` before it.
 # READ AS TEXT: quoted words, comments and every other heredoc body.
 # Accepted: text that nothing runs is still read as commands when it is fed to
 # `bash -c`, or its file is a script's `<` input or was run earlier on the line.
 #
-# NOT SEEN: a command that reaches a shell indirectly: as text (`bash -c`, `eval`,
-# a here-string), by a written file executed directly, piped to a shell
+# NOT SEEN: a command that reaches a shell indirectly: as text (`bash -c`,
+# `eval`, a here-string), by a written file executed directly, piped to a shell
 # (`cat x.sh | sh`) or spelled another way, by a shell an earlier command set up
-# (`S=bash; $S <<X`, a coprocess, a named pipe), from another line or from outside
-# the `$( )` that holds the shell, behind a launcher end_word does not list, or in
-# another interpreter. A `)` of a `case` arm in `$( )` closes it early.
+# (`S=bash; $S <<X`), from another line or outside the `$( )` that holds the
+# shell, behind options such as `-oe pipefail` or a launcher end_word does not
+# list, or in another interpreter. A `)` of a `case` arm in `$( )` closes it
+# early.
 #
 # One awk pass, linear in the text: cutting it in the shell takes bash seconds
 # at 60 KB.
@@ -192,7 +194,7 @@ gaia_simple_commands_naming() {
       if (runs_from[depth]) {
         for (position = runs_from[depth] + 1; position <= counts[depth]; position++) {
           word = words[depth, position]
-          if (word ~ /^([-+][A-Za-z]*[oO][A-Za-z]*|--rcfile|--init-file)$/) position++
+          if (word ~ /^([-+][A-Za-z]*[oO]|--rcfile|--init-file)$/) position++
           # A shell given -n only parses, so it runs neither a file nor its input.
           else if (word == "-n" && is_shell[depth]) { names_shell[depth] = shell_named_before[depth]; return }
           else if (word ~ /^-[A-Za-z]*[cs][A-Za-z]*$/) reads_input = 1

@@ -563,6 +563,8 @@ assert_recorder_denied() {
     "Bash~bash -eu -o pipefail $GRANT_RECORDER~~"
     "Bash~bash -euo pipefail $GRANT_RECORDER~~"
     "Bash~bash -O extglob $GRANT_RECORDER~~"
+    "Bash~zsh -opipefail $GRANT_RECORDER~~"
+    "Bash~zsh -O $GRANT_RECORDER~~"
     "Bash~bash --norc $GRANT_RECORDER~~"
     "Bash~FOO=1 \"$GRANT_RECORDER\" < /dev/null~~"
     "Bash~echo hi${nl}bash $GRANT_RECORDER~~"

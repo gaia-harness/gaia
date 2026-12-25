@@ -2053,7 +2053,10 @@ bash_call_passes() {
     "bash -euo pipefail <<'EOF'$newline$park${newline}EOF" \
     "bash -O extglob <<'EOF'$newline$park${newline}EOF" \
     "bash --rcfile x.sh <<'EOF'$newline$park${newline}EOF" \
-    "bash -oe pipefail <<'EOF'$newline$park${newline}EOF" \
+    "bash -os pipefail x.sh <<'EOF'$newline$park${newline}EOF" \
+    "cat > x.sh <<'EOF' && zsh -opipefail x.sh$newline$park${newline}EOF" \
+    "zsh -opipefail ${park#bash }" \
+    "zsh -O ${park#bash }" \
     "bash -euo pipefail ${park#bash }" \
     "bash -oe pipefail ${park#bash }" \
     "bash -O extglob ${park#bash }" \

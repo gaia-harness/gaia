@@ -17,9 +17,10 @@
 # it; one whose slashes are escaped or percent-encoded; one that spells either
 # folder through a symlink with a space or another of PARK_PATH_DELIMITERS in
 # it; a name spelled with `-` or `+` that a letter or digit stands right before,
-# that spells a folder through any other symlink, or, with `-` outside a UTF-8
-# locale, a folder whose name is not plain ASCII; one of a folder right under
-# the root, unless a slash stands before it; and a path under neither folder.
+# that spells a folder through a symlink neither HOME nor <main checkout root>
+# is spelled with, or, with `-` outside a UTF-8 locale, a folder whose name is
+# not plain ASCII; one of a folder right under the root, unless a slash stands
+# before it; and a path under neither folder.
 
 # The characters that end a path token in --detail text. The `]` comes first so
 # it stays literal inside a bracket expression.
@@ -65,8 +66,8 @@ cut_folder() {
   posted_detail=$kept$rest
 }
 
-# cut_joined_name <folder> <shown>: in posted_detail, write <shown> for the name
-# that spells <folder> with `-` or `+` in place of its slashes.
+# cut_joined_name <folder> <shown>: in posted_detail, write <shown> for each
+# name that spells <folder> with `-` or `+`, as the header describes.
 cut_joined_name() {
   local folder="$1" shown="$2" name kept rest before start='(^|[^[:alnum:]])$' end
   case "$folder" in /?*) ;; *) return 0 ;; esac
