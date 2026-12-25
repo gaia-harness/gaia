@@ -176,7 +176,7 @@ test('of two defects on one line, the one left standing is still fixed when the 
   expect(fixed).toEqual(['counts one too many']);
 });
 
-/** What the park still holds once the check has answered `present` for `proven`. */
+/** Which findings were checked, and which the park still holds, when the check proves only `proven`. */
 const parkOf = async (found: Finding[], proven: readonly string[]) => {
   const {state} = join(found);
   const context = flowContext(worldEffects(newWorld()), async () => {
@@ -202,7 +202,7 @@ describe('a security finding on the line of another', () => {
     ['both proven', ['review#1', 'pr-review#1'], []],
     ['one proven', ['review#1'], ['pr-review#1']],
   ])(
-    'a Major both reviews flag is two entries, each checked: %s',
+    'a Critical or Major that each review flags security keeps its own entry, and each is checked: %s',
     async (_name, proven, parking) => {
       const found = [
         first({...security, severity: 'Major'}),

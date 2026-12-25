@@ -45,7 +45,7 @@ describe('runGate fix tier', () => {
     ]);
   });
 
-  test('route types are generated ahead of the lint that reads them, in each React Router app', async () => {
+  test('route types are generated ahead of the lint that reads them, in the folder of a React Router config', async () => {
     const {context, effects} = gateIn(['apps/web/app/routes/new.tsx']);
     const {run, runs} = effects;
 

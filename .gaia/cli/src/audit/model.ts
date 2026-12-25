@@ -17,8 +17,9 @@ import {superviseChild} from './supervise.js';
 
 /**
  * What runs beside a reading call. It may write to the tree for a moment, so
- * the call reads the tree against how it stood before that started, and once
- * more after it settles. It must never wait on the call.
+ * the tree after the call is compared with how it stood before this started,
+ * and a changed one is compared once more after this settles. It must never
+ * wait on the call.
  */
 export type Beside = {
   settled: Promise<unknown>;
