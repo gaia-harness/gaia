@@ -332,10 +332,21 @@ describe('what an earlier park left behind', () => {
     ]);
   });
 
-  test('a run cleared by accepts writes its own findings beside an unreadable record', () => {
-    const effects = fakeEffects({onRun: github()});
+  // Like the real one, the fake reads no text for a file that is listed and
+  // cannot be opened.
+  test.each([
+    ['holding broken JSON', ['{"findings":['], ok()],
+    ['that cannot be opened', [], ok('security-12.json\n')],
+    ['in a folder that cannot be listed', [], fail('')],
+  ])('a run on accepts writes beside a record %s', (_name, texts, ls) => {
+    const effects = fakeEffects({
+      onRun: github(({command}) => (command === 'ls' ? ls : undefined)),
+    });
 
-    effects.files.set(`${RECORDS}/security-12.json`, '{"findings":[');
+    for (const text of texts) {
+      effects.files.set(`${RECORDS}/security-12.json`, text);
+    }
+
     publishVerdict(
       contextFor(effects),
       summary({
@@ -361,9 +372,7 @@ describe('what an earlier park left behind', () => {
     );
 
     expect(beside?.[1]).toContain('standing');
-    expect(effects.files.get(`${RECORDS}/security-12.json`)).toBe(
-      '{"findings":['
-    );
+    expect(effects.files.get(`${RECORDS}/security-12.json`)).toBe(texts[0]);
   });
 
   test("a run cleared by accepts adds its security findings to the park's record", () => {

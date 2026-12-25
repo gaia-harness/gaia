@@ -6,8 +6,8 @@
 import {z} from 'zod';
 import path from 'node:path';
 import type {Effects} from './effects.js';
-import {recordDirectory} from './record.js';
-import {isFlagged} from './run-security.js';
+import {listRecords, recordDirectory} from './record.js';
+import {findingFile, isFlagged, statedProblem} from './run-security.js';
 import type {Finding} from './state.js';
 import {parseJson} from './step-helpers.js';
 
@@ -19,9 +19,9 @@ export const isSettledByWordsAlone = (finding: Finding): boolean =>
   finding.isSecurityByWords === true && finding.outcome === 'disputed';
 
 /**
- * A diverted security finding the run did not fix. A flagged one the
- * challenger refuted counts, so a person can check the refutation; a refuted
- * finding marked only by the run's security set does not, nor does one
+ * A diverted security finding the run did not fix. A flagged one that was
+ * refuted counts, so a person can check the refutation; a refuted finding
+ * marked only by the run's security set does not, nor does one
  * `isSettledByWordsAlone`.
  */
 export const isUnfixedSecurity = (finding: Finding): boolean =>
@@ -30,7 +30,7 @@ export const isUnfixedSecurity = (finding: Finding): boolean =>
   !isSettledByWordsAlone(finding) &&
   (finding.outcome !== 'refuted' || isFlagged(finding));
 
-/** An unfixed security finding the challenger did not refute. */
+/** An unfixed security finding that was not refuted. */
 export const isStandingSecurity = (finding: Finding): boolean =>
   isUnfixedSecurity(finding) && finding.outcome !== 'refuted';
 
@@ -71,15 +71,122 @@ const writtenRecordSchema = z.object({
   ),
 });
 
+type RecordedEntry = z.infer<typeof writtenRecordSchema>['findings'][number];
+
+// A rerun can reuse the id of a security finding, which `record-<head>.json`
+// leaves out, so an id alone does not tell two runs' findings apart. Any
+// difference here keeps both entries: one too many is acceptable, a lost one is
+// not.
 const entryKey = ({
+  failureScenario,
   file,
   id,
+  line,
+  outcome,
+  raisedAt,
+  severity,
   summary,
-}: {
-  file: string;
-  id: string;
-  summary: string;
-}): string => JSON.stringify([id, file, summary]);
+}: RecordedEntry): string =>
+  JSON.stringify([
+    id,
+    file,
+    line,
+    raisedAt,
+    severity,
+    outcome === 'refuted',
+    summary,
+    failureScenario,
+  ]);
+
+// Where a finding stands and what it states, undefined when it names no file,
+// line, commit or problem. A line means the same place only in one commit.
+const siteKey = ({
+  file,
+  line,
+  raisedAt,
+  summary,
+}: RecordedEntry): string | undefined => {
+  const problem = statedProblem(summary);
+
+  return (
+      file === '' ||
+        problem === '' ||
+        line === undefined ||
+        raisedAt === undefined
+    ) ?
+      undefined
+    : JSON.stringify([file, line, raisedAt, problem]);
+};
+
+// Two entries are one finding only when they cite one file and line and state one
+// problem: one line can hold two holes. A finding that cites no line counts
+// alone.
+const countProblems = (
+  entries: readonly {
+    file: string;
+    id: string;
+    line?: unknown;
+    summary: string;
+    trackedFile?: string;
+  }[]
+): number =>
+  new Set(
+    entries.map((entry) =>
+      JSON.stringify([
+        findingFile(entry),
+        entry.line ?? entry.id,
+        statedProblem(entry.summary),
+      ])
+    )
+  ).size;
+
+// How many findings in the written record `file` carry a proof; 0 when it cannot
+// be read.
+const countRecordedProofs = (
+  effects: Pick<Effects, 'readFile'>,
+  file: string
+): number => {
+  const record = writtenRecordSchema.safeParse(
+    parseJson(effects.readFile(file) ?? '')
+  );
+
+  return record.success ?
+      countProblems(
+        record.data.findings.filter((entry) => entry.proof !== undefined)
+      )
+    : 0;
+};
+
+/**
+ * How many security findings were recorded since the merge base already has
+ * them, and the local file with their detail and proof: a clean verdict would
+ * otherwise hide that a person still has them to rule on. A run on accepts
+ * starts without the findings its parked run recorded, so it counts the record
+ * too. `securityRecord` is undefined when the run was interrupted or its publish
+ * failed, even after the file was written: the line then names the proof files
+ * each finding was kept in and counts this run's findings alone. On accepts, when
+ * the earlier record cannot be read, `securityRecord` is the timestamped file
+ * beside it, which holds this run's findings alone, so the count does too.
+ */
+export const preexistingLine = (
+  {effects, mainRoot, pr}: {effects: Effects; mainRoot: string; pr: number},
+  {accepted, findings}: {accepted: readonly unknown[]; findings: Finding[]},
+  securityRecord: string | undefined
+): string | undefined => {
+  const found = countProblems(findings.filter(isRecordedPreexisting));
+  const count =
+    accepted.length > 0 && securityRecord !== undefined ?
+      Math.max(found, countRecordedProofs(effects, securityRecord))
+    : found;
+
+  if (count === 0) return undefined;
+
+  const location =
+    securityRecord ??
+    path.join(recordDirectory(mainRoot), `security-preexisting-${pr}-*.json`);
+
+  return `${count} security ${count === 1 ? 'finding' : 'findings'} the merge base already has, recorded and not fixed: ${location}`;
+};
 
 /**
  * The findings `security-<pr>.json` holds that were not refuted; none when it is
@@ -108,10 +215,11 @@ export const readStandingSecurity = ({
  * Writes `security-<pr>.json` for this head, replacing an earlier run's.
  * `isAdded` keeps the earlier entries ahead of these: a run cleared by accepts
  * holds only part of the accepted findings' detail. An earlier record that
- * cannot be parsed is then left as it is, and this run's own findings go to
- * `security-<pr>.<time>.json` beside it. A finding proven to be on the merge
- * base replaces its own earlier entry, which has no proof. Returns the file it
- * wrote, or undefined when it wrote none.
+ * cannot be read is then left as it is, and this run's own findings go to
+ * `security-<pr>.<time>.json` beside it. This run's entry replaces an earlier one
+ * with the same `entryKey`. An earlier entry whose file, line and stated problem
+ * match a finding this run fixed is dropped when both lines were counted in one
+ * commit. Returns the file it wrote, or undefined when it wrote none.
  */
 export const writeSecurityRecord = (
   {
@@ -125,13 +233,21 @@ export const writeSecurityRecord = (
 ): string | undefined => {
   const file = path.join(recordDirectory(mainRoot), securityRecordName(pr));
   const text = isAdded ? effects.readFile(file) : undefined;
+  // `readFile` answers undefined for a file it cannot open too, so only the
+  // folder's listing shows that there is no earlier record.
+  const isAbsent =
+    !isAdded ||
+    (text === undefined &&
+      listRecords({effects, mainRoot})?.includes(securityRecordName(pr)) ===
+        false);
   const earlier = writtenRecordSchema.safeParse(
-    text === undefined ? {findings: []} : parseJson(text)
+    isAbsent ? {findings: []} : parseJson(text ?? '')
   );
 
   const unfixed = findings.filter(isUnfixedSecurity).map((finding) => ({
     ...recordedDetail(finding),
     outcome: finding.outcome,
+    ...(finding.raisedAt === undefined ? {} : {raisedAt: finding.raisedAt}),
     ...(isRecordedPreexisting(finding) ? {proof: finding.preexisting} : {}),
   }));
 
@@ -153,16 +269,19 @@ export const writeSecurityRecord = (
       : undefined;
   }
 
-  const proven = new Set(
-    findings.filter(isRecordedPreexisting).map((finding) => entryKey(finding))
+  const current = new Set(unfixed.map((finding) => entryKey(finding)));
+  // A rerun can raise a recorded problem under a new id and fix it.
+  const fixed = new Set(
+    findings
+      .filter((finding) => finding.outcome === 'fixed')
+      .map((finding) => siteKey(finding))
   );
-  const carried = earlier.data.findings.filter(
-    (entry) => !proven.has(entryKey(entry))
-  );
-  const kept = new Set(carried.map(entryKey));
+  // A finding with no site matches none.
+  fixed.delete(undefined);
 
-  return write(file, [
-    ...carried,
-    ...unfixed.filter((finding) => !kept.has(entryKey(finding))),
-  ]);
+  const carried = earlier.data.findings.filter(
+    (entry) => !current.has(entryKey(entry)) && !fixed.has(siteKey(entry))
+  );
+
+  return write(file, [...carried, ...unfixed]);
 };

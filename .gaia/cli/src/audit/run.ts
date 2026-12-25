@@ -28,6 +28,7 @@ import {judgeStanding} from './judge-standing.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {authoredOpenMinors} from './minor-rubric.js';
 import {unfinishedPark} from './model.js';
+import {dropRecordedReRaised} from './preexisting-settle.js';
 import {proseBudget} from './prose-check.js';
 import {foldTriedMinors} from './re-raised-minors.js';
 import {
@@ -164,14 +165,14 @@ export const finishFlow = async (flow: Flow): Promise<void> => {
 const lightReview = async (flow: Flow): Promise<FirstFindings | undefined> => {
   const {context, steps} = flow;
   const {range, scope} = firstReviewRange(context, {isSpecialist: true});
-  const findings = foldTriedMinors(
+  const raised = await steps.runReview(
     context,
-    await steps.runReview(
-      context,
-      {label: 'Review', scope, step: 'review'},
-      range
-    )
+    {label: 'Review', scope, step: 'review'},
+    range
   );
+  // A default audit that escalated may already have recorded one of these.
+  const isUnrecorded = dropRecordedReRaised(context, raised);
+  const findings = foldTriedMinors(context, raised.filter(isUnrecorded));
 
   context.state.reviewedHead = context.preAuditHead;
 

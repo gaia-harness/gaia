@@ -1,6 +1,7 @@
 /** One entry for two findings that reviews, or a review and the wording check, of the same head raised on the same line. */
 import {dropFindings} from './re-raised-minors.js';
 import {isCarried} from './re-report.js';
+import {joinedSummary} from './same-defect.js';
 import type {Finding, FlowContext} from './state.js';
 import {
   isCriticalOrMajor,
@@ -57,7 +58,7 @@ const joinInto = (kept: Finding, other: Finding): void => {
 
   kept.isJoined = true;
   kept.failureScenario = `${JOINED_NOTICE}\nFirst: ${quoted(kept)}\nSecond: ${quoted(other)}`;
-  kept.summary = `${kept.summary}; also on this line: ${other.summary}`;
+  kept.summary = joinedSummary([kept.summary, other.summary]);
   kept.notes.push(...other.notes, `joined with ${other.id}`);
 
   const direction = kept.direction ?? other.direction;

@@ -9,7 +9,7 @@ import {
   severities,
   tiers,
 } from './state.js';
-import type {Leftover} from './state.js';
+import type {FlowContext, Leftover} from './state.js';
 
 // Typed against the rubric, which cannot be imported here (it imports this
 // module), so a criterion added or dropped there fails the type check.
@@ -172,8 +172,8 @@ export const auditRecordSchema = z.strictObject({
    * How many standing security findings no accept settles, left out of `findings`,
    * not counting those a park stopped on.
    * A rerun that a person's accepts start at this head never reads them from
-   * here, so its comment adds this count, less each one the rerun's own stages
-   * raised again.
+   * here, so its comment adds this count, less one for each file and stated
+   * problem the rerun's own stages raised again.
    */
   withheld_deferred: z.number().int().positive().optional(),
   written_at: z.iso.datetime(),
@@ -184,6 +184,18 @@ export type AuditRecord = z.infer<typeof auditRecordSchema>;
 /** The directory of records, which Claude's tools cannot write. */
 export const recordDirectory = (mainRoot: string): string =>
   path.join(mainRoot, '.gaia/local/protected/audit');
+
+/** The protected audit folder's file names; undefined when it cannot be listed. */
+export const listRecords = ({
+  effects,
+  mainRoot,
+}: Pick<FlowContext, 'effects' | 'mainRoot'>): string[] | undefined => {
+  const listed = effects.run('ls', ['-1', recordDirectory(mainRoot)]);
+
+  return listed.exitCode === 0 ?
+      listed.stdout.split('\n').filter((name) => name !== '')
+    : undefined;
+};
 
 /**
  * The record's `leftovers` field: the leftovers no finding raised. Every

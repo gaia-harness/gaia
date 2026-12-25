@@ -18,10 +18,12 @@ import {
   PAST_REACH_NOTE,
 } from './minor-rubric.js';
 import {AuditStop, snapshotTree} from './model.js';
+import {dropRecordedReRaised} from './preexisting-settle.js';
 import {recordLeft} from './prose-check.js';
 import {foldTriedMinors} from './re-raised-minors.js';
 import {isCarriedJudged} from './re-report.js';
 import {fixReviewRange} from './scoped-review.js';
+import {isRecordedPreexisting} from './security-record.js';
 import {fulfilledOrThrow} from './side-by-side.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PROSE_SOURCE} from './state.js';
@@ -146,13 +148,46 @@ const needsOwnFix = ({loop}: FlowContext, rest: readonly Finding[]): boolean =>
     )
   : confirmedFindings(rest).length > 0;
 
+// A fix abandoned over a budget parks unless the proof that the merge base has
+// the finding lets the run go on. In the default flow nothing later retries the
+// findings that abandon left open, so they are fixed again here. Each retry
+// follows at least one more finding being recorded, so it ends.
+const fixPastProven = async (
+  flow: FixFlow,
+  label: string,
+  findings: readonly Finding[]
+): Promise<FixOutcome> => {
+  const open = openFindings(findings);
+  const fix = await fixAndHold(flow, label, findings);
+
+  if (fix.abandoned === undefined || !open.some(isRecordedPreexisting)) {
+    return fix;
+  }
+
+  // Without `abandoned`: the run goes past this one.
+  const settled: FixOutcome = {
+    after: fix.after,
+    before: fix.before,
+    heldOut: fix.heldOut,
+    isCommitted: fix.isCommitted,
+  };
+  const left = openFindings(open);
+
+  if (left.length === 0) return settled;
+
+  const retry = await fixPastProven(flow, `${label}-retry`, left);
+
+  return {...retry, heldOut: [...fix.heldOut, ...retry.heldOut]};
+};
+
 /**
  * One round's fix. An authored Minor goes in its own fix after the round's
  * other one (`needsOwnFix`), so an overrun of a Minor's scope budget that does
  * not separate abandons only the Minors' fix. When the first fix is
  * abandoned the bound stops on that abandon as it would with no Minors in the
  * round: the last round, in the flows that have one, retries them, and there
- * their own fix runs whatever came of the first.
+ * their own fix runs whatever came of the first. An abandon the run goes past
+ * on a proof is not one (`fixPastProven`).
  */
 export const fixRound = async (
   flow: FixFlow,
@@ -163,10 +198,10 @@ export const fixRound = async (
   const rest = findings.filter((finding) => !minors.includes(finding));
 
   if (minors.length === 0 || !needsOwnFix(flow.context, rest)) {
-    return fixAndHold(flow, label, findings);
+    return fixPastProven(flow, label, findings);
   }
 
-  const first = await fixAndHold(flow, label, rest);
+  const first = await fixPastProven(flow, label, rest);
 
   if (first.abandoned !== undefined && flow.isLastRound !== true) return first;
 
@@ -228,7 +263,9 @@ export const withReopened = async (
   const settled = findings.filter(
     (finding) => finding.outcome !== 'open' && finding.outcome !== 'fixed'
   );
-  const added = foldTriedMinors(context, await review());
+  const raised = await review();
+  const isUnrecorded = dropRecordedReRaised(context, raised);
+  const added = foldTriedMinors(context, raised.filter(isUnrecorded));
   const unchallenged = [
     ...[...openMinors, ...openFindings(fixedMinors)].filter(isCriticalOrMajor),
     ...openFindings(settled),

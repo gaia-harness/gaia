@@ -1,7 +1,8 @@
 /**
  * The summaries of the findings recorded beside another one, each naming that
  * origin's id: the same defect in another file, which is the origin's own
- * summary behind a prefix, and a reference the origin's fix left stale.
+ * summary behind a prefix, and a reference the origin's fix left stale. Also the
+ * summary of an entry joined from two findings, which holds both of theirs.
  */
 import {escapeRegExp} from '../util/escape-regexp.js';
 
@@ -11,6 +12,16 @@ const SUFFIX = ':';
 const LEADING_PREFIX = new RegExp(
   String.raw`^${escapeRegExp(PREFIX)}(?<id>\S+)${escapeRegExp(SUFFIX)}\s*`
 );
+
+const JOINED_SEPARATOR = '; also on this line: ';
+
+/** The summary of the one entry two findings on one line are joined into. */
+export const joinedSummary = (summaries: readonly string[]): string =>
+  summaries.join(JOINED_SEPARATOR);
+
+/** The summaries a joined one holds; any other summary alone. */
+export const summariesIn = (summary: string): string[] =>
+  summary.split(JOINED_SEPARATOR);
 
 /** What the summary of a finding for `id`'s defect in another file starts with. */
 export const sameDefectPrefix = (id: string): string =>

@@ -51,6 +51,24 @@ const unclaimedNote = (
 ): string =>
   `fix ${round} changed a path no finding claims${context.loop === undefined ? '' : ': left open to retry'}`;
 
+// Parks on the targets past their scope budgets that the merge base is not
+// proven to have. The shown reason can name one the proof just took out.
+const parkPastBudget = async (
+  {context}: FixSession,
+  targets: readonly Finding[],
+  shownReason: string
+): Promise<void> => {
+  const exceeded = targets.filter(
+    (finding) => finding.outcome === 'scope-exceeded'
+  );
+  const parked = await recordPreexisting(context, exceeded);
+
+  parkOnScopeExceeded(
+    parked,
+    parked.length === exceeded.length ? shownReason : undefined
+  );
+};
+
 /**
  * Records `error` against the fix's `targets`. A fix that changed approved
  * wording, went past a Critical or Major finding's scope budget, or changed a
@@ -128,13 +146,7 @@ export const settleAbandonedFix = async (
       }
     }
 
-    parkOnScopeExceeded(
-      await recordPreexisting(
-        context,
-        targets.filter((finding) => finding.outcome === 'scope-exceeded')
-      ),
-      error.shownReason
-    );
+    await parkPastBudget(session, targets, error.shownReason);
   }
 
   if (error.guard?.kind === 'unoffered-machinery' && !isMinorsOnly) {

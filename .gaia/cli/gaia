@@ -27861,13 +27861,20 @@ var auditRecordSchema = external_exports.strictObject({
    * How many standing security findings no accept settles, left out of `findings`,
    * not counting those a park stopped on.
    * A rerun that a person's accepts start at this head never reads them from
-   * here, so its comment adds this count, less each one the rerun's own stages
-   * raised again.
+   * here, so its comment adds this count, less one for each file and stated
+   * problem the rerun's own stages raised again.
    */
   withheld_deferred: external_exports.number().int().positive().optional(),
   written_at: external_exports.iso.datetime()
 });
 var recordDirectory = (mainRoot) => path9.join(mainRoot, ".gaia/local/protected/audit");
+var listRecords = ({
+  effects,
+  mainRoot
+}) => {
+  const listed = effects.run("ls", ["-1", recordDirectory(mainRoot)]);
+  return listed.exitCode === 0 ? listed.stdout.split("\n").filter((name) => name !== "") : void 0;
+};
 var recordedLeftovers = (leftovers) => {
   const own2 = leftovers.filter((leftover) => leftover.severity === void 0).map(({ class: leftoverClass, line, path: file2, summary, test }) => ({
     class: leftoverClass,
@@ -29503,6 +29510,9 @@ var SUFFIX = ":";
 var LEADING_PREFIX = new RegExp(
   String.raw`^${escapeRegExp(PREFIX)}(?<id>\S+)${escapeRegExp(SUFFIX)}\s*`
 );
+var JOINED_SEPARATOR = "; also on this line: ";
+var joinedSummary = (summaries) => summaries.join(JOINED_SEPARATOR);
+var summariesIn = (summary) => summary.split(JOINED_SEPARATOR);
 var sameDefectPrefix = (id) => `${PREFIX}${id}${SUFFIX}`;
 var sameDefectOrigin = (summary) => LEADING_PREFIX.exec(summary)?.groups?.id;
 var withoutSameDefect = (summary) => {
@@ -29519,7 +29529,8 @@ var staleReferenceSummary = (id) => `${STALE_PREFIX}${id}${STALE_SUFFIX}`;
 var staleReferenceOrigin = (summary) => STALE_ORIGIN.exec(summary)?.groups?.id;
 
 // src/audit/run-security.ts
-var statedProblem = (summary) => problemText(withoutSameDefect(summary));
+var statedProblems = (summary) => summariesIn(withoutSameDefect(summary)).map((part2) => problemText(part2));
+var statedProblem = (summary) => joinedSummary(statedProblems(summary));
 var comparableFile = (file2) => {
   const named = citedPath(file2);
   return named === "" ? "" : path15.posix.normalize(named).replace(/^[ab]\//, "").replace(/\/$/, "");
@@ -29534,9 +29545,11 @@ var runSecuritySet = (findings, accepts = []) => {
     [
       ...security,
       ...accepts.map(({ finding }) => finding).filter(({ isSecurity }) => isSecurity)
-    ].map(({ summary }) => statedProblem(summary)).filter((problem) => problem !== "")
+    ].flatMap(({ summary }) => statedProblems(summary)).filter((problem) => problem !== "")
   );
-  const staleWords = findings.filter(({ summary }) => words2.has(statedProblem(summary))).map(({ id }) => statedProblem(staleReferenceSummary(id)));
+  const staleWords = findings.filter(
+    ({ summary }) => statedProblems(summary).some((problem) => words2.has(problem))
+  ).map(({ id }) => statedProblem(staleReferenceSummary(id)));
   return {
     files: new Set(security.map((finding) => findingFile(finding))),
     // A security finding with no file cannot say which findings share its
@@ -29547,7 +29560,7 @@ var runSecuritySet = (findings, accepts = []) => {
     words: /* @__PURE__ */ new Set([...words2, ...staleWords])
   };
 };
-var hasSecurityWords = (set2, summary) => set2.words.has(statedProblem(summary));
+var hasSecurityWords = (set2, summary) => statedProblems(summary).some((problem) => set2.words.has(problem));
 var isFileCovered = (set2, finding) => set2.isEveryFile || set2.files.has(findingFile(finding));
 var isHeldBy = (set2, finding) => isFlagged(finding) || isFileCovered(set2, finding);
 var isCoveredBy = (set2, finding) => isFileCovered(set2, finding) || hasSecurityWords(set2, finding.summary);
@@ -31893,10 +31906,57 @@ var writtenRecordSchema = external_exports.object({
   )
 });
 var entryKey = ({
+  failureScenario,
   file: file2,
   id,
+  line,
+  outcome,
+  raisedAt,
+  severity,
   summary
-}) => JSON.stringify([id, file2, summary]);
+}) => JSON.stringify([
+  id,
+  file2,
+  line,
+  raisedAt,
+  severity,
+  outcome === "refuted",
+  summary,
+  failureScenario
+]);
+var siteKey = ({
+  file: file2,
+  line,
+  raisedAt,
+  summary
+}) => {
+  const problem = statedProblem(summary);
+  return file2 === "" || problem === "" || line === void 0 || raisedAt === void 0 ? void 0 : JSON.stringify([file2, line, raisedAt, problem]);
+};
+var countProblems = (entries) => new Set(
+  entries.map(
+    (entry) => JSON.stringify([
+      findingFile(entry),
+      entry.line ?? entry.id,
+      statedProblem(entry.summary)
+    ])
+  )
+).size;
+var countRecordedProofs = (effects, file2) => {
+  const record2 = writtenRecordSchema.safeParse(
+    parseJson(effects.readFile(file2) ?? "")
+  );
+  return record2.success ? countProblems(
+    record2.data.findings.filter((entry) => entry.proof !== void 0)
+  ) : 0;
+};
+var preexistingLine = ({ effects, mainRoot, pr }, { accepted, findings }, securityRecord) => {
+  const found = countProblems(findings.filter(isRecordedPreexisting));
+  const count = accepted.length > 0 && securityRecord !== void 0 ? Math.max(found, countRecordedProofs(effects, securityRecord)) : found;
+  if (count === 0) return void 0;
+  const location2 = securityRecord ?? path27.join(recordDirectory(mainRoot), `security-preexisting-${pr}-*.json`);
+  return `${count} security ${count === 1 ? "finding" : "findings"} the merge base already has, recorded and not fixed: ${location2}`;
+};
 var readStandingSecurity = ({
   effects,
   mainRoot,
@@ -31916,12 +31976,14 @@ var writeSecurityRecord = ({
 }, head, findings) => {
   const file2 = path27.join(recordDirectory(mainRoot), securityRecordName(pr));
   const text = isAdded ? effects.readFile(file2) : void 0;
+  const isAbsent = !isAdded || text === void 0 && listRecords({ effects, mainRoot })?.includes(securityRecordName(pr)) === false;
   const earlier = writtenRecordSchema.safeParse(
-    text === void 0 ? { findings: [] } : parseJson(text)
+    isAbsent ? { findings: [] } : parseJson(text ?? "")
   );
   const unfixed = findings.filter(isUnfixedSecurity).map((finding) => ({
     ...recordedDetail(finding),
     outcome: finding.outcome,
+    ...finding.raisedAt === void 0 ? {} : { raisedAt: finding.raisedAt },
     ...isRecordedPreexisting(finding) ? { proof: finding.preexisting } : {}
   }));
   const write2 = (target, recorded) => {
@@ -31936,17 +31998,15 @@ var writeSecurityRecord = ({
     const stamp = effects.now().toISOString().replaceAll(":", "-");
     return unfixed.length > 0 ? write2(file2.replace(/\.json$/, `.${stamp}.json`), unfixed) : void 0;
   }
-  const proven = new Set(
-    findings.filter(isRecordedPreexisting).map((finding) => entryKey(finding))
+  const current = new Set(unfixed.map((finding) => entryKey(finding)));
+  const fixed = new Set(
+    findings.filter((finding) => finding.outcome === "fixed").map((finding) => siteKey(finding))
   );
+  fixed.delete(void 0);
   const carried = earlier.data.findings.filter(
-    (entry) => !proven.has(entryKey(entry))
+    (entry) => !current.has(entryKey(entry)) && !fixed.has(siteKey(entry))
   );
-  const kept = new Set(carried.map(entryKey));
-  return write2(file2, [
-    ...carried,
-    ...unfixed.filter((finding) => !kept.has(entryKey(finding)))
-  ]);
+  return write2(file2, [...carried, ...unfixed]);
 };
 
 // src/audit/security-seen.ts
@@ -33682,13 +33742,6 @@ var prReviewRecordSchema = external_exports.object({
   findings: external_exports.array(external_exports.object({ security: external_exports.unknown() })).default([]),
   pr: external_exports.number()
 });
-var listRecords = (context) => {
-  const listed = context.effects.run("ls", [
-    "-1",
-    recordDirectory(context.mainRoot)
-  ]);
-  return listed.exitCode === 0 ? listed.stdout.split("\n").filter((name) => name !== "") : void 0;
-};
 var whyPrReviewHistory = (context) => {
   const listed = context.effects.run("ls", ["-1", context.runFolder]);
   if (listed.exitCode !== 0) return "the PR review record could not be read";
@@ -34270,7 +34323,7 @@ var joinInto = (kept, other) => {
   kept.failureScenario = `${JOINED_NOTICE}
 First: ${quoted(kept)}
 Second: ${quoted(other)}`;
-  kept.summary = `${kept.summary}; also on this line: ${other.summary}`;
+  kept.summary = joinedSummary([kept.summary, other.summary]);
   kept.notes.push(...other.notes, `joined with ${other.id}`);
   const direction = kept.direction ?? other.direction;
   if (direction !== void 0) kept.direction = joinedDirection(direction);
@@ -35235,11 +35288,527 @@ var settleConflicts = async (context, conflicts, {
   return parking;
 };
 
+// src/audit/check-sandbox.ts
+import { realpathSync as realpathSync4 } from "node:fs";
+import { homedir as homedir2 } from "node:os";
+import path45 from "node:path";
+var CHECK_TIMEOUT_SECONDS2 = 60;
+var TOOLS = ["bash", "git", "node"];
+var SEATBELT = "/usr/bin/sandbox-exec";
+var MACOS_READABLE = [
+  "/bin",
+  "/sbin",
+  "/usr/bin",
+  "/usr/lib",
+  "/usr/libexec",
+  "/usr/sbin",
+  "/usr/share",
+  "/usr/local/bin",
+  "/usr/local/Cellar",
+  "/usr/local/lib",
+  "/usr/local/opt",
+  "/opt/homebrew/bin",
+  "/opt/homebrew/Cellar",
+  "/opt/homebrew/lib",
+  "/opt/homebrew/opt",
+  "/System",
+  "/Library/Developer",
+  "/Applications/Xcode.app/Contents",
+  "/private/var/db/dyld",
+  "/private/var/db/xcode_select_link",
+  "/private/var/select"
+];
+var LINUX_READABLE = [
+  "/bin",
+  "/etc/alternatives",
+  "/etc/ld.so.cache",
+  "/lib",
+  "/lib64",
+  "/sbin",
+  "/usr"
+];
+var SYSTEM_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+var subpaths = (folders) => folders.map((folder) => `(subpath ${JSON.stringify(folder)})`).join(" ");
+var literals = (files) => files.map((file2) => `(literal ${JSON.stringify(file2)})`).join(" ");
+var seatbeltProfile = ({
+  bin,
+  scratch,
+  script: script2,
+  toolFolders = [],
+  tools,
+  tree
+}) => {
+  const readable = subpaths([
+    ...MACOS_READABLE,
+    ...toolFolders,
+    bin,
+    scratch,
+    tree
+  ]);
+  return [
+    "(version 1)",
+    "(deny default)",
+    "(allow process-fork)",
+    `(allow process-exec ${readable} ${literals(tools)})`,
+    "(allow signal (target same-sandbox))",
+    "(allow sysctl-read)",
+    "(allow file-read-metadata)",
+    `(allow file-read* (literal "/") (subpath "/dev") ${readable} ${literals([script2, ...tools])})`,
+    `(allow file-write* ${subpaths([scratch])} (literal "/dev/null"))`
+  ].join("\n");
+};
+var bubblewrapArguments = ({
+  bin,
+  scratch,
+  script: script2,
+  toolFolders = [],
+  tools,
+  tree
+}) => [
+  "--unshare-all",
+  "--die-with-parent",
+  "--new-session",
+  ...LINUX_READABLE.flatMap((folder) => ["--ro-bind-try", folder, folder]),
+  "--proc",
+  "/proc",
+  "--dev",
+  "/dev",
+  ...[bin, script2, tree, ...toolFolders, ...tools].flatMap((file2) => [
+    "--ro-bind",
+    file2,
+    file2
+  ]),
+  "--bind",
+  scratch,
+  scratch,
+  "--chdir",
+  scratch
+];
+var commandPath = ({ effects }, name) => {
+  const found = effects.run("bash", [
+    "-c",
+    'type -P -- "$1"',
+    "command-path",
+    name
+  ]);
+  const file2 = found.stdout.trim();
+  if (found.exitCode !== 0 || !path45.isAbsolute(file2)) return void 0;
+  try {
+    return realpathSync4(file2);
+  } catch {
+    return void 0;
+  }
+};
+var sandboxCommand = (context, paths, platform = process.platform) => {
+  if (platform === "darwin") return [SEATBELT, "-p", seatbeltProfile(paths)];
+  if (platform !== "linux") return void 0;
+  const bubblewrap = commandPath(context, "bwrap");
+  return bubblewrap === void 0 ? void 0 : [bubblewrap, ...bubblewrapArguments(paths)];
+};
+var readCheckAnswer = (exitCode, stdout) => {
+  if (exitCode !== 0) return "unclear";
+  const printed = stdout.replace(/\n$/, "");
+  return printed === "present" || printed === "absent" ? printed : "unclear";
+};
+var isUnder = (file2, folders) => folders.some((folder) => file2.startsWith(`${folder}/`));
+var toolAccess = (program, { home, platform }) => {
+  const readable = platform === "darwin" ? MACOS_READABLE : LINUX_READABLE;
+  if (isUnder(program, readable)) return {};
+  const binary = path45.dirname(program);
+  const folder = path45.dirname(binary);
+  const isOwnFolder = path45.basename(binary) === "bin" && isUnder(folder, [home]) && path45.dirname(folder) !== home && folder !== path45.join(home, ".local/share");
+  return isOwnFolder ? { folder, tool: program } : { tool: program };
+};
+var realHome = () => {
+  try {
+    return realpathSync4(homedir2());
+  } catch {
+    return homedir2();
+  }
+};
+var SANDBOX_WRAPPER = [
+  `ulimit -t ${CHECK_TIMEOUT_SECONDS2} -f 10240 || exit 1`,
+  'cd "$1" || exit 1',
+  'exec "${@:4}" >"$2" 2>"$3" </dev/null'
+].join("\n");
+var runCheckInSandbox = async (context, { script: script2, tree }) => {
+  const { effects } = context;
+  const folder = realpathSync4(
+    makeTempDirectory(context, "one run of the check script")
+  );
+  const bin = path45.join(folder, "bin");
+  const scratch = path45.join(folder, "scratch");
+  const stdoutFile = path45.join(folder, "stdout");
+  effects.mkdir(bin);
+  effects.mkdir(scratch);
+  const tools = [];
+  const toolFolders = [];
+  const home = realHome();
+  for (const name of TOOLS) {
+    const program = name === "node" ? realpathSync4(process.execPath) : commandPath(context, name);
+    if (program !== void 0) {
+      succeeded("ln", effects.run("ln", ["-s", program, path45.join(bin, name)]));
+      const { folder: installFolder, tool } = toolAccess(program, {
+        home,
+        platform: process.platform
+      });
+      if (tool !== void 0) tools.push(tool);
+      if (installFolder !== void 0) toolFolders.push(installFolder);
+    }
+  }
+  const scriptFile = realpathSync4(script2);
+  const treeFolder = realpathSync4(tree);
+  const sandbox = sandboxCommand(context, {
+    bin,
+    scratch,
+    script: scriptFile,
+    toolFolders,
+    tools,
+    tree: treeFolder
+  });
+  if (sandbox === void 0) return "unclear";
+  const result = await runBoundedAsync(context, CHECK_TIMEOUT_SECONDS2, [
+    "bash",
+    "-c",
+    SANDBOX_WRAPPER,
+    "check-sandbox",
+    scratch,
+    stdoutFile,
+    path45.join(folder, "stderr"),
+    // The run's effects set `TMPDIR` on every process they start, so the clean
+    // environment is made here.
+    "env",
+    "-i",
+    `PATH=${bin}:${SYSTEM_PATH}`,
+    `HOME=${scratch}`,
+    `TMPDIR=${scratch}`,
+    "LANG=C.UTF-8",
+    // git stops on a system configuration file it may not read.
+    "GIT_CONFIG_NOSYSTEM=1",
+    // A Homebrew node loads its OpenSSL configuration from Homebrew's `etc` at
+    // startup, and stops on a file it may not read.
+    "OPENSSL_CONF=/dev/null",
+    ...sandbox,
+    path45.join(bin, "bash"),
+    scriptFile,
+    treeFolder
+  ]);
+  return readCheckAnswer(result.exitCode, effects.readFile(stdoutFile) ?? "");
+};
+var isSandboxWorking = async (context) => {
+  try {
+    const folder = makeTempDirectory(context, "the sandbox probe");
+    const script2 = path45.join(folder, "check.sh");
+    const tree = path45.join(folder, "tree");
+    context.effects.mkdir(tree);
+    context.effects.writeFile(
+      script2,
+      "git --version >/dev/null && node -e 0 && echo present\n"
+    );
+    return await runCheckInSandbox(context, { script: script2, tree }) === "present";
+  } catch {
+    return false;
+  }
+};
+var sandboxRunner = {
+  isWorking: isSandboxWorking,
+  run: runCheckInSandbox
+};
+
+// src/audit/preexisting-check.ts
+import { randomUUID } from "node:crypto";
+import { lstatSync as lstatSync2, realpathSync as realpathSync5 } from "node:fs";
+import path46 from "node:path";
+var PROMPT2 = "preexisting-check";
+var checkEditSchema = external_exports.object({
+  file: external_exports.string(),
+  find: external_exports.string(),
+  replace: external_exports.string()
+});
+var checkReplySchema = external_exports.object({
+  edits: external_exports.array(checkEditSchema),
+  method: external_exports.string(),
+  script: external_exports.string()
+});
+var PREEXISTING_CHECK_SCHEMA = external_exports.toJSONSchema(checkReplySchema);
+var EXPORT_TIMEOUT_SECONDS = 300;
+var PROVING_RESULTS = {
+  base: "present",
+  edited: "absent",
+  empty: "absent",
+  head: "present"
+};
+var trees = ["empty", "base", "edited", "head"];
+var isProvenPreexisting = (results) => trees.every((tree) => results[tree] === PROVING_RESULTS[tree]);
+var exportTree = (context, { index, revision, tree }) => {
+  const env = { ...process.env, GIT_INDEX_FILE: index };
+  const commands = {
+    "checkout-index": [
+      `--attr-source=${revision}`,
+      "checkout-index",
+      "--all",
+      `--prefix=${tree}/`
+    ],
+    "read-tree": ["read-tree", revision]
+  };
+  for (const name of ["read-tree", "checkout-index"]) {
+    succeeded(
+      `git ${name}`,
+      runBounded(context, EXPORT_TIMEOUT_SECONDS, {
+        argv: ["git", "-C", context.root, ...commands[name]],
+        env
+      })
+    );
+  }
+};
+var isRegularFileIn = (tree, file2) => {
+  if (path46.normalize(file2) !== file2 || file2.startsWith("..")) return false;
+  const target = path46.join(tree, file2);
+  try {
+    return lstatSync2(target).isFile() && realpathSync5(target) === path46.join(realpathSync5(tree), file2);
+  } catch {
+    return false;
+  }
+};
+var applyCheckEdits = ({ effects }, tree, edits) => {
+  const after = /* @__PURE__ */ new Map();
+  for (const { file: file2, find, replace } of edits) {
+    const text = after.get(file2) ?? (isRegularFileIn(tree, file2) ? effects.readFile(path46.join(tree, file2)) : void 0);
+    if (text === void 0 || find === "") return false;
+    const at = text.indexOf(find);
+    if (at === -1 || text.lastIndexOf(find) !== at) return false;
+    const edited = `${text.slice(0, at)}${replace}${text.slice(at + find.length)}`;
+    if (edited.trim() === "") return false;
+    after.set(file2, edited);
+  }
+  const changed2 = [...after].filter(
+    ([file2, text]) => text !== effects.readFile(path46.join(tree, file2))
+  );
+  for (const [file2, text] of changed2) {
+    effects.writeFile(path46.join(tree, file2), text);
+  }
+  return changed2.length > 0;
+};
+var writeCheck = async (context, finding) => {
+  const result = await context.call({
+    jsonSchema: PREEXISTING_CHECK_SCHEMA,
+    kind: PROMPT2,
+    // The part before the first colon is posted as the public progress status,
+    // so it does not say which check this is.
+    label: `Judge: pre-existing check: ${publicName(finding)}`,
+    model: "opus",
+    prompt: readPrompt(context, PROMPT2, {
+      BASE: context.base,
+      FINDING: JSON.stringify(
+        {
+          failure_scenario: finding.failureScenario,
+          file: finding.file,
+          line: finding.line,
+          summary: finding.summary
+        },
+        void 0,
+        2
+      ),
+      TIME_LIMIT_SECONDS: String(CHECK_TIMEOUT_SECONDS2)
+    }),
+    shape: "readOnly",
+    step: freshStep(context, `${PROMPT2}-${publicStem(context, finding)}`)
+  });
+  if (!result.isOk) return void 0;
+  const reply = readStructuredReply(
+    checkReplySchema,
+    result.structured,
+    result.result
+  );
+  const isUsable = reply !== void 0 && reply.script.trim() !== "" && reply.edits.length > 0;
+  return isUsable ? reply : void 0;
+};
+var runOnTrees = async (context, { check: check2, head }, runner) => {
+  const { base, effects } = context;
+  const folder = makeTempDirectory(context, "the pre-existing check");
+  const script2 = path46.join(folder, "check.sh");
+  const tree = path46.join(folder, "tree");
+  const revisions = { base, empty: void 0, head };
+  const results = {
+    base: "unclear",
+    edited: "unclear",
+    empty: "unclear",
+    head: "unclear"
+  };
+  effects.writeFile(script2, check2.script);
+  for (const name of trees) {
+    if (name !== "edited") {
+      const revision = revisions[name];
+      succeeded("rm", effects.run("rm", ["-rf", tree]));
+      effects.mkdir(tree);
+      if (revision !== void 0) {
+        const index = path46.join(folder, `${name}.index`);
+        exportTree(context, { index, revision, tree });
+      }
+    }
+    if (name === "edited" && !applyCheckEdits(context, tree, check2.edits)) {
+      break;
+    }
+    results[name] = await runner.run(context, { script: script2, tree });
+    if (results[name] !== PROVING_RESULTS[name]) break;
+  }
+  return results;
+};
+var keepProof = ({ effects, mainRoot, pr }, finding, proof) => {
+  const directory = recordDirectory(mainRoot);
+  const stamp = effects.now().toISOString().replaceAll(":", "-");
+  const file2 = path46.join(
+    directory,
+    `security-preexisting-${pr}-${stamp}-${randomUUID().slice(0, 8)}.json`
+  );
+  effects.mkdir(directory);
+  effects.writeFile(
+    file2,
+    `${JSON.stringify(
+      {
+        finding: recordedDetail(finding),
+        pr,
+        proof,
+        schema: 1
+      },
+      null,
+      2
+    )}
+`
+  );
+};
+var provePreexisting = async (context, finding, runner) => {
+  const { base, effects, machineryRoot } = context;
+  if (effects.readFile(
+    path46.join(machineryRoot, ".gaia/audit/prompts", `${PROMPT2}.md`)
+  ) === void 0) {
+    return void 0;
+  }
+  let blocker;
+  if (!await runner.isWorking(context)) {
+    blocker = "no working sandbox";
+  } else if (git(context, `--attr-source=${base}`, "version").exitCode !== 0) {
+    blocker = "git is too old; upgrade to git 2.41 or newer";
+  }
+  if (blocker !== void 0) {
+    logEvent(context, { finding: finding.id, kind: PROMPT2, results: blocker });
+    return void 0;
+  }
+  let check2;
+  try {
+    check2 = await writeCheck(context, finding);
+  } catch (error62) {
+    if (error62 instanceof AuditStop && error62.verdict === "interrupted") {
+      throw error62;
+    }
+    logEvent(context, {
+      detail: String(error62).slice(0, 1e3),
+      finding: finding.id,
+      kind: PROMPT2,
+      results: "call failed"
+    });
+    return void 0;
+  }
+  if (check2 === void 0) {
+    logEvent(context, {
+      finding: finding.id,
+      kind: PROMPT2,
+      results: "no script"
+    });
+    return void 0;
+  }
+  const head = gitText(context, "rev-parse", "HEAD");
+  let results;
+  try {
+    results = await runOnTrees(context, { check: check2, head }, runner);
+  } catch (error62) {
+    logEvent(context, {
+      detail: String(error62).slice(0, 1e3),
+      finding: finding.id,
+      kind: PROMPT2,
+      results: "could not run"
+    });
+    return void 0;
+  }
+  logEvent(context, { finding: finding.id, kind: PROMPT2, results });
+  if (!isProvenPreexisting(results)) return void 0;
+  const proof = { base, head, ...check2, results };
+  keepProof(context, finding, proof);
+  return proof;
+};
+
+// src/audit/preexisting-settle.ts
+var isFlaggedByReviewer = (findings, finding) => {
+  if (finding.source !== "sibling") return true;
+  const id = sameDefectOrigin(finding.summary);
+  const origin = findings.find((entry) => entry.id === id);
+  return origin !== void 0 && isFlagged(origin) && isFlaggedByReviewer(findings, origin);
+};
+var isSameLine2 = (context, recorded, raised) => {
+  const { line, raisedAt: from } = recorded;
+  const { raisedAt: to } = raised;
+  if (line === void 0 || raised.line === void 0) {
+    return line === raised.line;
+  }
+  if (from === to) return line === raised.line;
+  if (from === void 0 || to === void 0) return false;
+  const file2 = findingFile(recorded);
+  const hunks = hunksBetween(context, { file: file2, from, to });
+  return hunks !== void 0 && !isLineRemoved(line, hunks) && shiftedLine(line, hunks) === raised.line;
+};
+var dropRecordedReRaised = (context, found) => {
+  const recorded = context.state.findings.filter(
+    (entry) => isRecordedPreexisting(entry) && !found.includes(entry)
+  );
+  const dropped = new Set(
+    found.filter((raised) => {
+      if (!isFlagged(raised)) return false;
+      const prior = recorded.find(
+        (entry) => findingFile(entry) === findingFile(raised) && statedProblem(entry.summary) === statedProblem(raised.summary) && isSameLine2(context, entry, raised)
+      );
+      if (prior === void 0) return false;
+      prior.notes.push(`raised again as ${raised.id}`);
+      if (severities.indexOf(raised.severity) < severities.indexOf(prior.severity)) {
+        prior.severity = raised.severity;
+      }
+      return true;
+    })
+  );
+  const isKept = (finding) => !dropped.has(finding);
+  context.state.findings = context.state.findings.filter(isKept);
+  return isKept;
+};
+var isUnfixedPark = (context, finding) => {
+  if (!isFlagged(finding) || !isFlaggedByReviewer(context.state.findings, finding) || !isCriticalOrMajor(finding) || // The check proves one behavior, and a joined entry holds two.
+  finding.isJoined === true || finding.challenger === "requirement-conflict" || finding.discardedTestTargets !== void 0 || context.state.findings.some(
+    ({ discardedTestTargets }) => discardedTestTargets?.includes(finding.id)
+  ) || finding.source.startsWith("security-test-")) {
+    return false;
+  }
+  return finding.outcome === "open" || isProtectedCritical(finding) || finding.outcome === "scope-exceeded" && !isAcceptedFinding(settlingAccepts(context.state), finding);
+};
+var recordPreexisting = async (context, findings, runner = sandboxRunner) => {
+  const others = [];
+  for (const finding of findings) {
+    const proof = isUnfixedPark(context, finding) ? (
+      // eslint-disable-next-line no-await-in-loop -- one check at a time: the sandboxed scripts are timed, and running together would slow each other
+      await provePreexisting(context, finding, runner)
+    ) : void 0;
+    if (proof === void 0) {
+      others.push(finding);
+    } else {
+      finding.outcome = "recorded";
+      finding.preexisting = proof;
+    }
+  }
+  return others;
+};
+
 // src/audit/prose-check.ts
 import path64 from "node:path";
 
 // src/audit/ci.ts
-import path45 from "node:path";
+import path47 from "node:path";
 
 // src/audit/ci-checks.ts
 var PASSING_CONCLUSIONS = /* @__PURE__ */ new Set(["neutral", "skipped", "success"]);
@@ -35450,7 +36019,7 @@ var readRequiredNames = (context) => {
     "-c",
     'REPO=""; . "$1" && resolve_declared_required "$2" && printf "%s" "$DECLARED_REQUIRED"',
     "read-required",
-    path45.join(
+    path47.join(
       context.machineryRoot,
       ".gaia/scripts/pr-wait-merge-green-lib.sh"
     ),
@@ -35601,7 +36170,7 @@ var waitForCi = async (context) => {
     async () => context.effects.runAsync(
       "bash",
       [
-        path45.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
+        path47.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
         "--pr",
         String(context.pr),
         "--until-green",
@@ -35645,10 +36214,10 @@ var waitForCi = async (context) => {
 };
 
 // src/audit/fix-budget.ts
-import path49 from "node:path";
+import path51 from "node:path";
 
 // src/audit/names-file.ts
-import path46 from "node:path";
+import path48 from "node:path";
 var MODULE_EXTENSIONS = [
   ".ts",
   ".tsx",
@@ -35667,17 +36236,17 @@ var hasPath = (text, file2) => new RegExp(
   String.raw`(?<![\w./-])(?:\./)?${escapeRegExp(file2)}(?![\w/-]|\.\w)`
 ).test(text);
 var withoutModuleExtension = (file2) => {
-  const extension = path46.posix.extname(file2);
+  const extension = path48.posix.extname(file2);
   return MODULE_EXTENSIONS.includes(extension) ? file2.slice(0, -extension.length) : file2;
 };
 var resolvesTo = (specifier, importer, target) => {
   const stem = withoutModuleExtension(target);
   const spellings2 = [
     stem,
-    ...path46.posix.basename(stem) === "index" ? [path46.posix.dirname(stem)] : []
+    ...path48.posix.basename(stem) === "index" ? [path48.posix.dirname(stem)] : []
   ];
   if (specifier.startsWith(".")) {
-    const joined = path46.posix.join(path46.posix.dirname(importer), specifier);
+    const joined = path48.posix.join(path48.posix.dirname(importer), specifier);
     return spellings2.includes(
       withoutModuleExtension(joined.replace(/\/$/, ""))
     );
@@ -35693,7 +36262,7 @@ var resolvesTo = (specifier, importer, target) => {
     return root === "" ? !NESTED_PACKAGE.test(importer) : importer.startsWith(root);
   });
 };
-var isModulePath = (file2) => MODULE_EXTENSIONS.includes(path46.posix.extname(file2));
+var isModulePath = (file2) => MODULE_EXTENSIONS.includes(path48.posix.extname(file2));
 var specifiersIn = (text) => [...text.matchAll(QUOTED)].map((match) => match[1] ?? "");
 var importedModules = (text, importer, files) => {
   const specifiers = specifiersIn(text);
@@ -35701,11 +36270,11 @@ var importedModules = (text, importer, files) => {
     (file2) => isModulePath(file2) && specifiers.some((specifier) => resolvesTo(specifier, importer, file2))
   );
 };
-var isSharedName = (file2) => SHARED_STEMS.includes(path46.posix.basename(file2, path46.posix.extname(file2)));
+var isSharedName = (file2) => SHARED_STEMS.includes(path48.posix.basename(file2, path48.posix.extname(file2)));
 var VARIABLE_ROOT = /\$\{?\w+\}?\//g;
 var SHELL_EXTENSIONS = [".bash", ".sh"];
 var namesBase = (text, importer, target) => {
-  const base = path46.posix.basename(target);
+  const base = path48.posix.basename(target);
   const mention = new RegExp(
     String.raw`(?<![\w.-])((?:[\w.$\{\}-]+/)*)${escapeRegExp(base)}(?![\w$-])`,
     "g"
@@ -35718,13 +36287,13 @@ var namesBase = (text, importer, target) => {
       (folder) => !["", ".", ".."].includes(folder) && !folder.includes("$")
     );
     if (folders.length > 0) {
-      return `/${path46.posix.dirname(target)}`.endsWith(`/${folders.join("/")}`);
+      return `/${path48.posix.dirname(target)}`.endsWith(`/${folders.join("/")}`);
     }
-    if (SHELL_EXTENSIONS.includes(path46.posix.extname(target)) && (text[match.index - 1] === "/" || prefix.includes("$"))) {
+    if (SHELL_EXTENSIONS.includes(path48.posix.extname(target)) && (text[match.index - 1] === "/" || prefix.includes("$"))) {
       return true;
     }
     const steps = segments.filter((segment) => !segment.includes("$"));
-    return path46.posix.join(path46.posix.dirname(importer), ...steps, base) === target;
+    return path48.posix.join(path48.posix.dirname(importer), ...steps, base) === target;
   });
 };
 var PATH_LIST = /(?:\.tsv|ignore|-exclude|CODEOWNERS)$/;
@@ -35743,7 +36312,7 @@ var isImportedConstant = (text, { importer, name, value }, readText2) => {
     const declared = names.split(",").map((entry) => entry.trim().split(" as ")).find((entry) => entry.at(-1) === name)?.[0];
     if (declared === void 0) return false;
     const stem = withoutModuleExtension(
-      path46.posix.join(path46.posix.dirname(importer), specifier)
+      path48.posix.join(path48.posix.dirname(importer), specifier)
     );
     for (const extension of MODULE_EXTENSIONS) {
       const module = readText2(`${stem}${extension}`);
@@ -35762,11 +36331,11 @@ var withoutComments = (text, token) => text.replaceAll(
 var isAuditPrompt = (file2) => file2.startsWith(".gaia/audit/prompts/");
 var loadsPrompt = (text, { importer, readText: readText2 }, target) => {
   const isModule = isModulePath(importer);
-  if (!isModule && (PATH_LIST.test(importer) || !SOURCING_EXTENSIONS.includes(path46.posix.extname(importer)))) {
+  if (!isModule && (PATH_LIST.test(importer) || !SOURCING_EXTENSIONS.includes(path48.posix.extname(importer)))) {
     return false;
   }
   const code = withoutComments(text, isModule ? MODULE_TOKEN : SHELL_TOKEN);
-  const stem = path46.posix.basename(target, path46.posix.extname(target));
+  const stem = path48.posix.basename(target, path48.posix.extname(target));
   const quotedPath = new RegExp(String.raw`(["'\`])${escapeRegExp(target)}\1`);
   return quotedPath.test(code) || (isModule ? [...code.matchAll(PROMPT_LOADER)] : []).some(
     ([, quoted3, name]) => quoted3 === stem || name !== void 0 && (isConstant(code, name, stem) || isImportedConstant(code, { importer, name, value: stem }, readText2))
@@ -35785,28 +36354,28 @@ var sourcedPath = (loaded) => {
   } while (rest !== previous);
   return (FIRST_WORD.exec(rest)?.[0] ?? "").replaceAll(/["']/g, "");
 };
-var sourcesLibrary = (text, importer, target) => SOURCING_EXTENSIONS.includes(path46.posix.extname(importer)) && SHELL_EXTENSIONS.includes(path46.posix.extname(target)) && [...text.matchAll(SOURCE_LINE)].some(([, loaded = ""]) => {
+var sourcesLibrary = (text, importer, target) => SOURCING_EXTENSIONS.includes(path48.posix.extname(importer)) && SHELL_EXTENSIONS.includes(path48.posix.extname(target)) && [...text.matchAll(SOURCE_LINE)].some(([, loaded = ""]) => {
   const sourced = sourcedPath(loaded);
-  return sourced === path46.posix.basename(target) || namesBase(sourced, importer, target);
+  return sourced === path48.posix.basename(target) || namesBase(sourced, importer, target);
 });
 var loadsFile = (text, {
   importer,
   readText: readText2 = () => void 0
-}, target) => isAuditPrompt(target) ? loadsPrompt(text, { importer, readText: readText2 }, target) : isModulePath(importer) && IMPORTED_EXTENSIONS.includes(path46.posix.extname(target)) && specifiersIn(withoutComments(text, MODULE_TOKEN)).some(
+}, target) => isAuditPrompt(target) ? loadsPrompt(text, { importer, readText: readText2 }, target) : isModulePath(importer) && IMPORTED_EXTENSIONS.includes(path48.posix.extname(target)) && specifiersIn(withoutComments(text, MODULE_TOKEN)).some(
   (specifier) => resolvesTo(specifier, importer, target)
 ) || sourcesLibrary(text, importer, target);
 var namesFile = (text, importer, target) => {
   if (PATH_LIST.test(importer)) return false;
-  if (isModulePath(target) && path46.posix.extname(importer) === ".md") {
+  if (isModulePath(target) && path48.posix.extname(importer) === ".md") {
     return runsModule(text, target);
   }
   if (hasPath(text.replaceAll(VARIABLE_ROOT, ""), target) || importedModules(text, importer, [target]).length > 0 || loadsFile(text, { importer }, target)) {
     return true;
   }
-  const base = path46.posix.basename(target);
+  const base = path48.posix.basename(target);
   const isModule = isModulePath(target);
   if (isSharedName(target)) {
-    const parent = path46.posix.basename(path46.posix.dirname(target));
+    const parent = path48.posix.basename(path48.posix.dirname(target));
     return !isModule && hasWord(text, `${parent}/${base}`);
   }
   return !isModule && namesBase(text, importer, target);
@@ -35851,7 +36420,7 @@ var isCallerTest = (context, test, { anchors, text }) => (isTestFile(test) || te
 var isFollowThrough = (context, file2, facts) => isWikiFollowThrough(context, file2, facts) || isCallerTest(context, file2, facts);
 
 // src/audit/fix-renames.ts
-import path47 from "node:path";
+import path49 from "node:path";
 var EXPORT_DECLARATION = /\bexport\s+(?:(?:default|declare|abstract|async)\s+)*(?:const|let|var|function\*?|class|type|interface|enum)\s+([\w$]+)/g;
 var EXPORT_LIST = /\bexport\s+(?:type\s+)?\{([^}]*)\}/g;
 var SHELL_FUNCTION = /^[\t ]*(?:function[\t ]+)?([\w:-]+)[\t ]?\(\)/gm;
@@ -35864,7 +36433,7 @@ var isSharedName2 = (text, name) => COMPOUND_NAME.test(name) || [...text.matchAl
 var heldRenames = (context, files, renames) => {
   if (renames.length === 0) return [];
   const texts = files.map((file2) => ({
-    after: context.effects.readFile(path47.join(context.root, file2)) ?? "",
+    after: context.effects.readFile(path49.join(context.root, file2)) ?? "",
     before: readHead(context, file2) ?? ""
   }));
   return renames.filter(
@@ -35875,7 +36444,7 @@ var heldRenames = (context, files, renames) => {
 };
 
 // src/audit/worded-name.ts
-import path48 from "node:path";
+import path50 from "node:path";
 
 // src/scaffold/service-names.ts
 var toPascal = (kebab) => kebab.split("-").flatMap(
@@ -35970,9 +36539,9 @@ var fixTexts = ({
   direction.replaceAll(/[ \t\r]+/g, " ").replaceAll(/ ?\n ?/g, "\n")
 ];
 var splitWords = (text) => text.toLowerCase().split(/[\s._-]+/).filter((word) => word !== "");
-var nameWords = (file2) => splitWords(path48.posix.parse(file2).name);
+var nameWords = (file2) => splitWords(path50.posix.parse(file2).name);
 var casedWords = (file2) => splitWords(
-  path48.posix.parse(file2).name.replaceAll(
+  path50.posix.parse(file2).name.replaceAll(
     new RegExp("(?<=[\\p{Ll}\\p{N}])(?=\\p{Lu})|(?<=\\p{Lu})(?=\\p{Lu}\\p{Ll})", "gu"),
     " "
   )
@@ -36013,8 +36582,8 @@ var singularsOf = (folder) => NON_PLURALS.has(folder) ? [] : [
   ])
 ].filter((kind) => kind !== folder && kind !== "");
 var phrasesOf = (file2, name = nameWords(file2)) => {
-  const folder = path48.posix.basename(path48.posix.dirname(file2)).toLowerCase();
-  const extension = path48.posix.extname(file2);
+  const folder = path50.posix.basename(path50.posix.dirname(file2)).toLowerCase();
+  const extension = path50.posix.extname(file2);
   return name.length === 0 ? [] : singularsOf(folder).map((kind) => ({
     extension,
     kind: splitWords(kind),
@@ -36022,7 +36591,7 @@ var phrasesOf = (file2, name = nameWords(file2)) => {
   }));
 };
 var rivalsOf = (file2) => [nameWords(file2), casedWords(file2)].flatMap((name) => [
-  { extension: path48.posix.extname(file2), kind: [], name },
+  { extension: path50.posix.extname(file2), kind: [], name },
   ...phrasesOf(file2, name)
 ]);
 var QUOTE_OR_EMPHASIS = String.raw`[\x60'"“”‘’*_]*`;
@@ -36393,7 +36962,7 @@ var maintainerFixerPrompts = (context) => {
   if (!context.isMaintainerRepo) return "";
   const listed = context.effects.run("ls", [
     "-1",
-    path49.join(context.machineryRoot, ".gaia/audit/prompts")
+    path51.join(context.machineryRoot, ".gaia/audit/prompts")
   ]);
   if (listed.exitCode !== 0) {
     throw new FixAbandoned(
@@ -36570,7 +37139,7 @@ var droppedNote2 = (session) => {
 };
 
 // src/audit/fix-fixer.ts
-import path50 from "node:path";
+import path52 from "node:path";
 var fixerLabel = (round, attempt, isRestart = false) => {
   const pass = attempt === 1 ? [] : attempt === 2 ? ["second pass"] : [`pass ${attempt}`];
   const notes = isRestart ? [...pass, "restart"] : pass;
@@ -36597,7 +37166,7 @@ var callFixer = async (session, prompt, { isRestart = false } = {}) => {
 };
 var restartNote = (session) => {
   const securityPaths = session.securityPaths.join(", ") || "none";
-  const file2 = path50.join(
+  const file2 = path52.join(
     session.context.machineryRoot,
     ".gaia/audit/prompts/fixer-restart.md"
   );
@@ -36629,7 +37198,7 @@ var continueFixer = async (session, name, values) => {
 };
 
 // src/audit/fix-verify.ts
-import path51 from "node:path";
+import path53 from "node:path";
 var lostTestKinds = ["assertion-removed", "test-deleted"];
 var lostTestNotes = {
   "assertion-removed": "it removed a test assertion",
@@ -36649,7 +37218,7 @@ var verify = async (session, extraDeclared) => {
     `${JSON.stringify({ ...raw, attempt: session.attempts, round: session.round })}
 `
   );
-  const out = path51.join(session.folder, `verifier-${session.attempts}.json`);
+  const out = path53.join(session.folder, `verifier-${session.attempts}.json`);
   const args = [
     session.verifierScript,
     "check",
@@ -36673,7 +37242,7 @@ var verify = async (session, extraDeclared) => {
     out
   ];
   if (extraDeclared.length > 0) {
-    const extraFile = path51.join(
+    const extraFile = path53.join(
       session.folder,
       `extra-${session.attempts}.paths`
     );
@@ -36755,7 +37324,7 @@ var repairByFixer = async (session, { logFile, note = "", step }) => {
 
 // src/audit/fix-guards.ts
 import { createHash as createHash4 } from "node:crypto";
-import path52 from "node:path";
+import path54 from "node:path";
 
 // src/audit/approved-wording.ts
 var APPROVED_WORDING_HEADING = "## Approved wording";
@@ -36931,7 +37500,7 @@ var approvedWordingCheck = (context) => {
     if (holders.length === 0) recordUnchecked(context, line, "no file");
     const lost = holders.filter(
       (file2) => !holds2(
-        context.effects.readFile(path52.join(context.root, file2)) ?? "",
+        context.effects.readFile(path54.join(context.root, file2)) ?? "",
         line
       )
     );
@@ -37042,20 +37611,20 @@ var fixTreeChecks = [
 ];
 
 // src/audit/fix-security.ts
-import path57 from "node:path";
+import path59 from "node:path";
 
 // src/audit/fix-security-run.ts
-import path53 from "node:path";
+import path55 from "node:path";
 var SECURITY_TEST_TIMEOUT_SECONDS = 1800;
 var owningPackage = (context, file2) => {
-  let directory = path53.dirname(file2);
+  let directory = path55.dirname(file2);
   while (directory !== "." && directory !== "/") {
     if (context.effects.readFile(
-      path53.join(context.root, directory, "package.json")
+      path55.join(context.root, directory, "package.json")
     ) !== void 0) {
-      return { directory, relative: path53.relative(directory, file2) };
+      return { directory, relative: path55.relative(directory, file2) };
     }
-    directory = path53.dirname(directory);
+    directory = path55.dirname(directory);
   }
   return { directory: ".", relative: file2 };
 };
@@ -37076,10 +37645,10 @@ var runSecurityTest = async (session, file2) => {
 };
 
 // src/audit/fix-security-sibling.ts
-import path55 from "node:path";
+import path57 from "node:path";
 
 // src/audit/route.ts
-import path54 from "node:path";
+import path56 from "node:path";
 var ROUTER_SCRIPT = ".gaia/scripts/audit-light-route.sh";
 var CLASSIFIER_NOT_LIGHT = "full";
 var WEB_APP_PREFIX = "apps/web/";
@@ -37090,7 +37659,7 @@ var specialist = (reason) => ({
 var routeAudit = (context) => {
   const { base, effects, machineryRoot, root } = context;
   const routed = effects.run("bash", [
-    path54.join(machineryRoot, ROUTER_SCRIPT),
+    path56.join(machineryRoot, ROUTER_SCRIPT),
     "--root",
     root,
     "--first-dispatch",
@@ -37166,7 +37735,7 @@ var siblingLine = ({ context }, { behavior, kind, sibling }) => {
   if (kind !== "forgery") return "";
   if (sibling?.title) {
     const file2 = spelled(context, sibling.file);
-    const text = context.effects.readFile(path55.join(context.root, file2)) ?? "";
+    const text = context.effects.readFile(path57.join(context.root, file2)) ?? "";
     if (declaresTest(text, sibling.title) && isRequestTest(file2, text)) {
       return `
 Sibling: ${file2} \u203A ${sibling.title}`;
@@ -37182,7 +37751,7 @@ Sibling: ${file2} \u203A ${sibling.title}`;
 };
 
 // src/audit/fix-writer.ts
-import path56 from "node:path";
+import path58 from "node:path";
 var callWriter = async (context, { label, prompt, step }, resume = "") => callStep(context, {
   agent: "security-test-writer",
   kind: "security-writer",
@@ -37193,7 +37762,7 @@ var callWriter = async (context, { label, prompt, step }, resume = "") => callSt
   step
 });
 var restartNote2 = (context, report2) => {
-  const file2 = path56.join(
+  const file2 = path58.join(
     context.machineryRoot,
     ".gaia/audit/prompts/security-writer-restart.md"
   );
@@ -37341,7 +37910,7 @@ var runWrittenTest = async (session, test, snapshot) => {
 };
 var writeOne = async (session, behavior, index) => {
   const snapshot = workingTreeId(session, `writer-${index}`);
-  const report2 = path57.join(session.scratch, `security-${index}.json`);
+  const report2 = path59.join(session.scratch, `security-${index}.json`);
   const sibling = siblingLine(session, behavior);
   const step = `security-${session.round}-${index}`;
   const values = {
@@ -37435,7 +38004,7 @@ var repairWriterFile = async (session, file2, gate) => {
         LOG: gate.logFile,
         STEP: gate.failedStep
       }),
-      step: `security-${session.round}-gate-${session.attempts}-${path57.basename(file2)}`
+      step: `security-${session.round}-gate-${session.attempts}-${path59.basename(file2)}`
     }
   );
   const delta = await checkWriterDelta(session, before, written.sibling);
@@ -37446,7 +38015,7 @@ var repairWriterFile = async (session, file2, gate) => {
 };
 
 // src/audit/fix-split-lines.ts
-import path58 from "node:path";
+import path60 from "node:path";
 var TYPESCRIPT_FILE = /\.tsx?$/;
 var MODULE_EXTENSION = /\.[jt]sx?$/;
 var isTypeScript = (file2) => TYPESCRIPT_FILE.test(file2);
@@ -37574,7 +38143,7 @@ var splitProblem = (changes, overLimit) => {
     const own2 = modulesOf(after);
     const imported = new Set(
       own2.map(
-        (module) => moduleStem(path58.posix.join(path58.posix.dirname(file2), module))
+        (module) => moduleStem(path60.posix.join(path60.posix.dirname(file2), module))
       )
     );
     const lostHere = linesLeft(codeLines2(before), codeLines2(after));
@@ -37646,11 +38215,11 @@ var withoutDeferredSplit = (session, failedStep, log) => {
 };
 
 // src/audit/fix-split.ts
-import path59 from "node:path";
+import path61 from "node:path";
 var LINE_LIMIT_STEP_NAME = "line-limit";
 var BUILT_IN_SPLIT_NOTE = ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, except that a declaration may gain `export` and an import may drop or gain names, keep every module the original imported still imported by it or a new file made from it, add only imports, export lists, re-exports and comments, make only TypeScript files, and leave each new file at 400 lines or fewer; the file you split may stop at 400 lines or, when it existed at the merge base, at 25% over its size there, whichever is larger. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
 var splitNote = ({ effects, machineryRoot }) => {
-  const prompt = path59.join(
+  const prompt = path61.join(
     machineryRoot,
     ".gaia/audit/prompts",
     `${MAINTAINER_PREFIX}${LINE_LIMIT_STEP_NAME}.md`
@@ -37666,7 +38235,7 @@ var isEnforcementRefusal = (session, { message }) => {
   if (!message.startsWith("verifier: ")) return false;
   const report2 = readJson(
     session,
-    path59.join(session.folder, `verifier-${session.attempts}.json`)
+    path61.join(session.folder, `verifier-${session.attempts}.json`)
   );
   return isRecord(report2) && Array.isArray(report2.errors) && report2.errors.some(
     (error62) => isRecord(error62) && error62.kind === "enforcement-path"
@@ -37686,7 +38255,7 @@ var forbiddenReason = (context, limit, file2) => {
 };
 var isExcludedByOwnLine = (context, file2) => {
   const listed = (context.effects.readFile(
-    path59.join(context.root, ".gaia", "release-exclude")
+    path61.join(context.root, ".gaia", "release-exclude")
   ) ?? "").split("\n").map((line) => line.trim());
   return listed.includes(file2) && !listed.some((line) => line !== "" && file2.startsWith(`${line}/`));
 };
@@ -37733,10 +38302,10 @@ var splitPaths = ({ context }, before, after) => {
 };
 var strayFile = (changes) => {
   const sourceFolders = new Set(
-    changes.filter(({ before }) => before !== void 0).map(({ file: file2 }) => path59.posix.dirname(file2))
+    changes.filter(({ before }) => before !== void 0).map(({ file: file2 }) => path61.posix.dirname(file2))
   );
   return changes.find(
-    ({ before, file: file2 }) => before === void 0 && !sourceFolders.has(path59.posix.dirname(file2))
+    ({ before, file: file2 }) => before === void 0 && !sourceFolders.has(path61.posix.dirname(file2))
   )?.file;
 };
 var checkedSplit = (session, files, { after, before }) => {
@@ -37827,7 +38396,7 @@ var splitOverLimit = async (session, files, logFile) => {
     tried: /* @__PURE__ */ new Set([...earlier?.tried ?? [], ...files])
   };
   logEvent(session.context, {
-    created: made.map((file2) => path59.basename(file2)).join(", "),
+    created: made.map((file2) => path61.basename(file2)).join(", "),
     kind: "fix-split",
     round: session.round
   });
@@ -37920,7 +38489,7 @@ var gateWithRepairs = async (session, pass = "") => {
 };
 
 // src/audit/fix-open.ts
-import path60 from "node:path";
+import path62 from "node:path";
 
 // src/audit/fix-dispositions.ts
 var earlierNotes = ({ notes }) => {
@@ -37965,24 +38534,24 @@ var writeDispositions = (context, file2, {
 // src/audit/fix-open.ts
 var BASELINE_TIMEOUT_SECONDS = 600;
 var openSession = async (context, round, findings) => {
-  const folder = path60.join(context.auditFolder, `fix-${round}`);
+  const folder = path62.join(context.auditFolder, `fix-${round}`);
   context.effects.mkdir(folder);
   excludeUntracked(context);
   const scratch = makeTempDirectory(context, "the fixer's scratch folder");
-  const dispositionsFile = path60.join(folder, "dispositions.json");
+  const dispositionsFile = path62.join(folder, "dispositions.json");
   const tree = gitText(context, "rev-parse", "HEAD^{tree}");
   const dispositionsSha = writeDispositions(context, dispositionsFile, {
     findings,
     round,
     tree
   });
-  const baselineFile = path60.join(folder, "baseline.json");
+  const baselineFile = path62.join(folder, "baseline.json");
   const baseline = await timeStage(
     context,
     "Fix verifier",
     async () => runBoundedAsync(context, BASELINE_TIMEOUT_SECONDS, [
       "bash",
-      path60.join(context.machineryRoot, ".gaia/scripts/audit-fix-verify.sh"),
+      path62.join(context.machineryRoot, ".gaia/scripts/audit-fix-verify.sh"),
       "baseline",
       "--root",
       context.root,
@@ -38016,427 +38585,17 @@ var openSession = async (context, round, findings) => {
     isMinorsOnly: isMinorsOnly(context, findings),
     manifestBaseline: context.isMaintainerRepo ? await readManifestBaseline(context) : void 0,
     repairedSteps: /* @__PURE__ */ new Set(),
-    resultFile: path60.join(scratch, "fixer-result.json"),
+    resultFile: path62.join(scratch, "fixer-result.json"),
     round,
     scratch,
     securityPaths: [],
-    verifierScript: path60.join(
+    verifierScript: path62.join(
       folder,
       `verifier-bin-${round}`,
       "audit-fix-verify.sh"
     ),
     writers: /* @__PURE__ */ new Map()
   };
-};
-
-// src/audit/check-sandbox.ts
-import { realpathSync as realpathSync4 } from "node:fs";
-import path61 from "node:path";
-var CHECK_TIMEOUT_SECONDS2 = 60;
-var TOOLS = ["bash", "git", "node"];
-var SEATBELT = "/usr/bin/sandbox-exec";
-var MACOS_READABLE = [
-  "/bin",
-  "/sbin",
-  "/usr/bin",
-  "/usr/lib",
-  "/usr/libexec",
-  "/usr/sbin",
-  "/usr/share",
-  "/usr/local/bin",
-  "/usr/local/Cellar",
-  "/usr/local/lib",
-  "/usr/local/opt",
-  "/opt/homebrew/bin",
-  "/opt/homebrew/Cellar",
-  "/opt/homebrew/lib",
-  "/opt/homebrew/opt",
-  "/System",
-  "/Library/Developer",
-  "/Applications/Xcode.app/Contents",
-  "/private/var/db/dyld",
-  "/private/var/db/xcode_select_link",
-  "/private/var/select"
-];
-var LINUX_READABLE = [
-  "/bin",
-  "/etc/alternatives",
-  "/etc/ld.so.cache",
-  "/lib",
-  "/lib64",
-  "/sbin",
-  "/usr"
-];
-var SYSTEM_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
-var subpaths = (folders) => folders.map((folder) => `(subpath ${JSON.stringify(folder)})`).join(" ");
-var literals = (files) => files.map((file2) => `(literal ${JSON.stringify(file2)})`).join(" ");
-var seatbeltProfile = ({
-  bin,
-  scratch,
-  script: script2,
-  tools,
-  tree
-}) => {
-  const readable = subpaths([...MACOS_READABLE, bin, scratch, tree]);
-  return [
-    "(version 1)",
-    "(deny default)",
-    "(allow process-fork)",
-    `(allow process-exec ${readable} ${literals(tools)})`,
-    "(allow signal (target same-sandbox))",
-    "(allow sysctl-read)",
-    "(allow file-read-metadata)",
-    `(allow file-read* (literal "/") (subpath "/dev") ${readable} ${literals([script2, ...tools])})`,
-    `(allow file-write* ${subpaths([scratch])} (literal "/dev/null"))`
-  ].join("\n");
-};
-var bubblewrapArguments = ({
-  bin,
-  scratch,
-  script: script2,
-  tools,
-  tree
-}) => [
-  "--unshare-all",
-  "--die-with-parent",
-  "--new-session",
-  ...LINUX_READABLE.flatMap((folder) => ["--ro-bind-try", folder, folder]),
-  "--proc",
-  "/proc",
-  "--dev",
-  "/dev",
-  ...[bin, script2, tree, ...tools].flatMap((file2) => ["--ro-bind", file2, file2]),
-  "--bind",
-  scratch,
-  scratch,
-  "--chdir",
-  scratch
-];
-var commandPath = ({ effects }, name) => {
-  const found = effects.run("bash", [
-    "-c",
-    'type -P -- "$1"',
-    "command-path",
-    name
-  ]);
-  const file2 = found.stdout.trim();
-  if (found.exitCode !== 0 || !path61.isAbsolute(file2)) return void 0;
-  try {
-    return realpathSync4(file2);
-  } catch {
-    return void 0;
-  }
-};
-var sandboxCommand = (context, paths, platform = process.platform) => {
-  if (platform === "darwin") return [SEATBELT, "-p", seatbeltProfile(paths)];
-  if (platform !== "linux") return void 0;
-  const bubblewrap = commandPath(context, "bwrap");
-  return bubblewrap === void 0 ? void 0 : [bubblewrap, ...bubblewrapArguments(paths)];
-};
-var readCheckAnswer = (exitCode, stdout) => {
-  if (exitCode !== 0) return "unclear";
-  const printed = stdout.replace(/\n$/, "");
-  return printed === "present" || printed === "absent" ? printed : "unclear";
-};
-var isUnder = (file2, folders) => folders.some((folder) => file2.startsWith(`${folder}/`));
-var SANDBOX_WRAPPER = [
-  `ulimit -t ${CHECK_TIMEOUT_SECONDS2} -f 10240 || exit 1`,
-  'cd "$1" || exit 1',
-  'exec "${@:4}" >"$2" 2>"$3" </dev/null'
-].join("\n");
-var runCheckInSandbox = async (context, { script: script2, tree }) => {
-  const { effects } = context;
-  const folder = realpathSync4(
-    makeTempDirectory(context, "one run of the check script")
-  );
-  const bin = path61.join(folder, "bin");
-  const scratch = path61.join(folder, "scratch");
-  const stdoutFile = path61.join(folder, "stdout");
-  effects.mkdir(bin);
-  effects.mkdir(scratch);
-  const tools = [];
-  for (const name of TOOLS) {
-    const program = commandPath(context, name);
-    if (program !== void 0) {
-      succeeded("ln", effects.run("ln", ["-s", program, path61.join(bin, name)]));
-      if (!isUnder(program, [...MACOS_READABLE, ...LINUX_READABLE])) {
-        tools.push(program);
-      }
-    }
-  }
-  const scriptFile = realpathSync4(script2);
-  const treeFolder = realpathSync4(tree);
-  const sandbox = sandboxCommand(context, {
-    bin,
-    scratch,
-    script: scriptFile,
-    tools,
-    tree: treeFolder
-  });
-  if (sandbox === void 0) return "unclear";
-  const result = await runBoundedAsync(context, CHECK_TIMEOUT_SECONDS2, [
-    "bash",
-    "-c",
-    SANDBOX_WRAPPER,
-    "check-sandbox",
-    scratch,
-    stdoutFile,
-    path61.join(folder, "stderr"),
-    // The run's effects set `TMPDIR` on every process they start, so the clean
-    // environment is made here.
-    "env",
-    "-i",
-    `PATH=${bin}:${SYSTEM_PATH}`,
-    `HOME=${scratch}`,
-    `TMPDIR=${scratch}`,
-    "LANG=C.UTF-8",
-    // git stops on a system configuration file it may not read.
-    "GIT_CONFIG_NOSYSTEM=1",
-    ...sandbox,
-    path61.join(bin, "bash"),
-    scriptFile,
-    treeFolder
-  ]);
-  return readCheckAnswer(result.exitCode, effects.readFile(stdoutFile) ?? "");
-};
-var isSandboxWorking = async (context) => {
-  try {
-    const folder = makeTempDirectory(context, "the sandbox probe");
-    const script2 = path61.join(folder, "check.sh");
-    const tree = path61.join(folder, "tree");
-    context.effects.mkdir(tree);
-    context.effects.writeFile(script2, "echo present\n");
-    return await runCheckInSandbox(context, { script: script2, tree }) === "present";
-  } catch {
-    return false;
-  }
-};
-var sandboxRunner = {
-  isWorking: isSandboxWorking,
-  run: runCheckInSandbox
-};
-
-// src/audit/preexisting-check.ts
-import { randomUUID } from "node:crypto";
-import { lstatSync as lstatSync2, realpathSync as realpathSync5 } from "node:fs";
-import path62 from "node:path";
-var PROMPT2 = "preexisting-check";
-var checkEditSchema = external_exports.object({
-  file: external_exports.string(),
-  find: external_exports.string(),
-  replace: external_exports.string()
-});
-var checkReplySchema = external_exports.object({
-  edits: external_exports.array(checkEditSchema),
-  method: external_exports.string(),
-  script: external_exports.string()
-});
-var PREEXISTING_CHECK_SCHEMA = external_exports.toJSONSchema(checkReplySchema);
-var EXPORT_TIMEOUT_SECONDS = 300;
-var PROVING_RESULTS = {
-  base: "present",
-  edited: "absent",
-  empty: "absent",
-  head: "present"
-};
-var trees = ["empty", "base", "edited", "head"];
-var isProvenPreexisting = (results) => trees.every((tree) => results[tree] === PROVING_RESULTS[tree]);
-var exportTree = (context, { index, revision, tree }) => {
-  const env = { ...process.env, GIT_INDEX_FILE: index };
-  for (const args of [
-    ["read-tree", revision],
-    ["checkout-index", "--all", `--prefix=${tree}/`]
-  ]) {
-    succeeded(
-      `git ${args[0] ?? ""}`,
-      runBounded(context, EXPORT_TIMEOUT_SECONDS, {
-        argv: ["git", "-C", context.root, ...args],
-        env
-      })
-    );
-  }
-};
-var isRegularFileIn = (tree, file2) => {
-  if (path62.normalize(file2) !== file2 || file2.startsWith("..")) return false;
-  const target = path62.join(tree, file2);
-  try {
-    return lstatSync2(target).isFile() && realpathSync5(target) === path62.join(realpathSync5(tree), file2);
-  } catch {
-    return false;
-  }
-};
-var applyCheckEdits = ({ effects }, tree, edits) => {
-  const after = /* @__PURE__ */ new Map();
-  for (const { file: file2, find, replace } of edits) {
-    const text = after.get(file2) ?? (isRegularFileIn(tree, file2) ? effects.readFile(path62.join(tree, file2)) : void 0);
-    if (text === void 0 || find === "") return false;
-    const parts = text.split(find);
-    if (parts.length !== 2) return false;
-    const edited = parts.join(replace);
-    if (edited.trim() === "") return false;
-    after.set(file2, edited);
-  }
-  const changed2 = [...after].filter(
-    ([file2, text]) => text !== effects.readFile(path62.join(tree, file2))
-  );
-  for (const [file2, text] of changed2) {
-    effects.writeFile(path62.join(tree, file2), text);
-  }
-  return changed2.length > 0;
-};
-var writeCheck = async (context, finding) => {
-  const result = await context.call({
-    jsonSchema: PREEXISTING_CHECK_SCHEMA,
-    kind: PROMPT2,
-    label: `Pre-existing check: ${publicName(finding)}`,
-    model: "opus",
-    prompt: readPrompt(context, PROMPT2, {
-      BASE: context.base,
-      FINDING: JSON.stringify(
-        {
-          failure_scenario: finding.failureScenario,
-          file: finding.file,
-          line: finding.line,
-          summary: finding.summary
-        },
-        void 0,
-        2
-      ),
-      TIME_LIMIT_SECONDS: String(CHECK_TIMEOUT_SECONDS2)
-    }),
-    shape: "readOnly",
-    step: freshStep(context, `${PROMPT2}-${publicStem(context, finding)}`)
-  });
-  if (!result.isOk) return void 0;
-  const reply = readStructuredReply(
-    checkReplySchema,
-    result.structured,
-    result.result
-  );
-  const isUsable = reply !== void 0 && reply.script.trim() !== "" && reply.edits.length > 0;
-  return isUsable ? reply : void 0;
-};
-var runOnTrees = async (context, { check: check2, head }, runner) => {
-  const { base, effects } = context;
-  const folder = makeTempDirectory(context, "the pre-existing check");
-  const script2 = path62.join(folder, "check.sh");
-  const tree = path62.join(folder, "tree");
-  const revisions = { base, empty: void 0, head };
-  const results = {
-    base: "unclear",
-    edited: "unclear",
-    empty: "unclear",
-    head: "unclear"
-  };
-  effects.writeFile(script2, check2.script);
-  for (const name of trees) {
-    if (name !== "edited") {
-      const revision = revisions[name];
-      succeeded("rm", effects.run("rm", ["-rf", tree]));
-      effects.mkdir(tree);
-      if (revision !== void 0) {
-        const index = path62.join(folder, `${name}.index`);
-        exportTree(context, { index, revision, tree });
-      }
-    }
-    if (name === "edited" && !applyCheckEdits(context, tree, check2.edits)) {
-      break;
-    }
-    results[name] = await runner.run(context, { script: script2, tree });
-    if (results[name] !== PROVING_RESULTS[name]) break;
-  }
-  return results;
-};
-var keepProof = ({ effects, mainRoot, pr }, finding, proof) => {
-  const directory = recordDirectory(mainRoot);
-  const stamp = effects.now().toISOString().replaceAll(":", "-");
-  const file2 = path62.join(
-    directory,
-    `security-preexisting-${pr}-${stamp}-${randomUUID().slice(0, 8)}.json`
-  );
-  effects.mkdir(directory);
-  effects.writeFile(
-    file2,
-    `${JSON.stringify(
-      {
-        finding: recordedDetail(finding),
-        pr,
-        proof,
-        schema: 1
-      },
-      null,
-      2
-    )}
-`
-  );
-};
-var provePreexisting = async (context, finding, runner) => {
-  const { base, effects, machineryRoot } = context;
-  if (effects.readFile(
-    path62.join(machineryRoot, ".gaia/audit/prompts", `${PROMPT2}.md`)
-  ) === void 0) {
-    return void 0;
-  }
-  if (!await runner.isWorking(context)) {
-    logEvent(context, {
-      finding: finding.id,
-      kind: PROMPT2,
-      results: "no working sandbox"
-    });
-    return void 0;
-  }
-  const check2 = await writeCheck(context, finding);
-  if (check2 === void 0) {
-    logEvent(context, {
-      finding: finding.id,
-      kind: PROMPT2,
-      results: "no script"
-    });
-    return void 0;
-  }
-  const head = gitText(context, "rev-parse", "HEAD");
-  let results;
-  try {
-    results = await runOnTrees(context, { check: check2, head }, runner);
-  } catch (error62) {
-    logEvent(context, {
-      detail: String(error62).slice(0, 1e3),
-      finding: finding.id,
-      kind: PROMPT2,
-      results: "could not run"
-    });
-    return void 0;
-  }
-  logEvent(context, { finding: finding.id, kind: PROMPT2, results });
-  if (!isProvenPreexisting(results)) return void 0;
-  const proof = { base, head, ...check2, results };
-  keepProof(context, finding, proof);
-  return proof;
-};
-
-// src/audit/preexisting-settle.ts
-var isUnfixedPark = (context, finding) => {
-  if (!isFlagged(finding) || !isCriticalOrMajor(finding) || // The check proves one behavior, and a joined entry holds two.
-  finding.isJoined === true || finding.challenger === "requirement-conflict" || finding.discardedTestTargets !== void 0 || finding.source.startsWith("security-test-")) {
-    return false;
-  }
-  return finding.outcome === "open" || isProtectedCritical(finding) || finding.outcome === "scope-exceeded" && !isAcceptedFinding(settlingAccepts(context.state), finding);
-};
-var recordPreexisting = async (context, findings, runner = sandboxRunner) => {
-  const others = [];
-  for (const finding of findings) {
-    const proof = isUnfixedPark(context, finding) ? (
-      // eslint-disable-next-line no-await-in-loop -- one check at a time: the sandboxed scripts are timed, and running together would slow each other
-      await provePreexisting(context, finding, runner)
-    ) : void 0;
-    if (proof === void 0) {
-      others.push(finding);
-    } else {
-      finding.outcome = "recorded";
-      finding.preexisting = proof;
-    }
-  }
-  return others;
 };
 
 // src/audit/fix-settle-abandoned.ts
@@ -38453,6 +38612,16 @@ var askedFindings = (session, targets, { files, lines: lines2 }) => {
 };
 var unofferedReason = (publicDetail, targets) => `a fix would change a path no specialist audit was offered for${targets.some((finding) => finding.isSecurity) ? " (recorded locally)" : `: ${publicDetail}`}`.slice(0, 300);
 var unclaimedNote = ({ context }, { round }) => `fix ${round} changed a path no finding claims${context.loop === void 0 ? "" : ": left open to retry"}`;
+var parkPastBudget = async ({ context }, targets, shownReason) => {
+  const exceeded = targets.filter(
+    (finding) => finding.outcome === "scope-exceeded"
+  );
+  const parked = await recordPreexisting(context, exceeded);
+  parkOnScopeExceeded(
+    parked,
+    parked.length === exceeded.length ? shownReason : void 0
+  );
+};
 var settleAbandonedFix = async (session, {
   error: error62,
   record: record2,
@@ -38494,13 +38663,7 @@ var settleAbandonedFix = async (session, {
         finding.outcome = "scope-exceeded";
       }
     }
-    parkOnScopeExceeded(
-      await recordPreexisting(
-        context,
-        targets.filter((finding) => finding.outcome === "scope-exceeded")
-      ),
-      error62.shownReason
-    );
+    await parkPastBudget(session, targets, error62.shownReason);
   }
   if (error62.guard?.kind === "unoffered-machinery" && !isMinorsOnly2) {
     throw new AuditStop(
@@ -39304,13 +39467,30 @@ var fixAndHold = async (flow, label, findings) => {
 var needsOwnFix = ({ loop }, rest) => loop === void 0 ? openFindings(rest).some(
   (finding) => isCriticalOrMajor(finding) || finding.source === PROSE_SOURCE
 ) : confirmedFindings(rest).length > 0;
+var fixPastProven = async (flow, label, findings) => {
+  const open2 = openFindings(findings);
+  const fix = await fixAndHold(flow, label, findings);
+  if (fix.abandoned === void 0 || !open2.some(isRecordedPreexisting)) {
+    return fix;
+  }
+  const settled = {
+    after: fix.after,
+    before: fix.before,
+    heldOut: fix.heldOut,
+    isCommitted: fix.isCommitted
+  };
+  const left = openFindings(open2);
+  if (left.length === 0) return settled;
+  const retry = await fixPastProven(flow, `${label}-retry`, left);
+  return { ...retry, heldOut: [...fix.heldOut, ...retry.heldOut] };
+};
 var fixRound = async (flow, label, findings) => {
   const minors = authoredOpenMinors(flow.context, findings);
   const rest = findings.filter((finding) => !minors.includes(finding));
   if (minors.length === 0 || !needsOwnFix(flow.context, rest)) {
-    return fixAndHold(flow, label, findings);
+    return fixPastProven(flow, label, findings);
   }
-  const first = await fixAndHold(flow, label, rest);
+  const first = await fixPastProven(flow, label, rest);
   if (first.abandoned !== void 0 && flow.isLastRound !== true) return first;
   const second = await fixAndHold(flow, `${label}-minors`, minors);
   if (!first.isCommitted) return second;
@@ -39338,7 +39518,9 @@ var withReopened = async (context, review) => {
   const settled = findings.filter(
     (finding) => finding.outcome !== "open" && finding.outcome !== "fixed"
   );
-  const added = foldTriedMinors(context, await review());
+  const raised = await review();
+  const isUnrecorded = dropRecordedReRaised(context, raised);
+  const added = foldTriedMinors(context, raised.filter(isUnrecorded));
   const unchallenged = [
     ...[...openMinors, ...openFindings(fixedMinors)].filter(isCriticalOrMajor),
     ...openFindings(settled),
@@ -39393,6 +39575,7 @@ var followRedirect = async (flow, { approach, finding }, raisedIn) => {
   const judged = new Set(standingSecurityTests(flow.context));
   const fix = await fixAndHold(flow, label, [finding]);
   if (!fix.isCommitted) {
+    if (isRecordedPreexisting(finding)) return;
     const unproven = await flow.steps.recordPreexisting(flow.context, [
       finding
     ]);
@@ -40191,21 +40374,15 @@ var parkedWithheldDeferred = (context) => parkedRecord(context)?.withheld_deferr
 var problemKey = ({ file: file2, summary }) => JSON.stringify([comparableFile(file2), statedProblem(summary)]);
 var countRaisedAgain = (context, raised) => {
   const accepts = settlingAccepts(context.state);
-  const withheld = /* @__PURE__ */ new Map();
-  for (const entry of readStandingSecurity(context)) {
-    if (entry.summary !== "" && !accepts.some(({ finding }) => isSameContent(finding, entry))) {
-      const key = problemKey(entry);
-      withheld.set(key, (withheld.get(key) ?? 0) + 1);
-    }
-  }
-  return raised.filter((finding) => {
-    if (!finding.isSecurity || finding.outcome === "refuted") return false;
-    const key = problemKey(finding);
-    const count = withheld.get(key) ?? 0;
-    if (count === 0) return false;
-    withheld.set(key, count - 1);
-    return true;
-  }).length;
+  const withheld = readStandingSecurity(context).filter(
+    (entry) => entry.summary !== "" && !accepts.some(({ finding }) => isSameContent(finding, entry))
+  );
+  const raisedKeys = new Set(
+    raised.filter((finding) => finding.isSecurity && finding.outcome !== "refuted").map((finding) => problemKey(finding))
+  );
+  return [...new Set(withheld.map((entry) => problemKey(entry)))].filter(
+    (key) => raisedKeys.has(key)
+  ).length;
 };
 var carryWithheldDeferred = async (context, runStages) => {
   const { state } = context;
@@ -40336,14 +40513,13 @@ var finishFlow = async (flow) => {
 var lightReview = async (flow) => {
   const { context, steps } = flow;
   const { range, scope } = firstReviewRange(context, { isSpecialist: true });
-  const findings = foldTriedMinors(
+  const raised = await steps.runReview(
     context,
-    await steps.runReview(
-      context,
-      { label: "Review", scope, step: "review" },
-      range
-    )
+    { label: "Review", scope, step: "review" },
+    range
   );
+  const isUnrecorded = dropRecordedReRaised(context, raised);
+  const findings = foldTriedMinors(context, raised.filter(isUnrecorded));
   context.state.reviewedHead = context.preAuditHead;
   if (await lightRoute(flow, findings)) return void 0;
   const reviewed = await withReopened(
@@ -44119,11 +44295,6 @@ var offerLine = (state) => {
   if (state.route !== "default" || signal === void 0) return void 0;
   return signal.isFired ? `specialist audit offered: ${signal.reasons.join("; ")}` : "specialist audit not offered";
 };
-var preexistingLine = (findings, securityRecord) => {
-  const count = findings.filter(isRecordedPreexisting).length;
-  if (count === 0 || securityRecord === void 0) return void 0;
-  return `${count} security ${count === 1 ? "finding" : "findings"} the merge base already has, recorded and not fixed: ${securityRecord}`;
-};
 var DRIVER_ERROR_REASON = "driver error: details recorded locally";
 var stopFor = (error62) => {
   const message = error62 instanceof Error ? error62.message : String(error62);
@@ -44344,7 +44515,11 @@ var auditInRoot = async (effects, {
     process.stderr.write(`gaia audit: ${emptyBrief}
 `);
   }
-  const preexisting = preexistingLine(session.state.findings, securityRecord);
+  const preexisting = preexistingLine(
+    { effects, mainRoot: options.mainRoot, pr: options.pr },
+    session.state,
+    securityRecord
+  );
   if (preexisting !== void 0) process.stdout.write(`${preexisting}
 `);
   const owedSuite = owedSuiteLine(
@@ -50072,7 +50247,7 @@ var run10 = async (args) => {
 
 // src/fitness/inventory.ts
 import { readFileSync as readFileSync25, statSync as statSync13 } from "node:fs";
-import { homedir as homedir2 } from "node:os";
+import { homedir as homedir3 } from "node:os";
 import path109 from "node:path";
 
 // src/fitness/inventory-stores.ts
@@ -50291,7 +50466,7 @@ var run11 = (args) => {
     });
     return EXIT_CODES.COULD_NOT_RUN;
   }
-  const home = process.env.HOME ?? homedir2();
+  const home = process.env.HOME ?? homedir3();
   process.stdout.write(
     `${JSON.stringify(redactDeep(buildInventory(root, home)), null, 2)}
 `
