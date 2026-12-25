@@ -45,13 +45,14 @@
 #   review and the shell/frontend audit agents.
 #
 #   Parsing a `.git` FILE for its `gitdir:` line (a linked worktree's `.git`
-#   is a one-line file naming the real git dir, not a directory). Only
-#   two tracked hooks (the context-checkpoint pair) parse it, too few cases to
-#   design a detector against, and the literal string `gitdir:` already collides with
-#   unrelated prose in this repo (a bats helper is named
-#   `make_separate_gitdir`, matched by a naive substring scan) -- a check
-#   with too few real cases to prove it right and a demonstrated false positive is
-#   worse than the gap it would claim to close.
+#   is a one-line file naming the real git dir, not a directory). The tracked
+#   parsers of it (.claude/hooks/context-checkpoint-inject.sh,
+#   .gaia/scripts/rate-limit-main-root-probe-lib.sh and apps/web/dev-ports.ts)
+#   are too few cases to design a detector against, and the literal string
+#   `gitdir:` already collides with unrelated prose in this repo (a bats helper
+#   is named `make_separate_gitdir`, matched by a naive substring scan) -- a
+#   check with too few real cases to prove it right and a demonstrated false
+#   positive is worse than the gap it would claim to close.
 #
 # How far this reaches, stated so the coverage is not overread. The scan
 # itself is repo-wide over tracked source, but it only RUNS when the required

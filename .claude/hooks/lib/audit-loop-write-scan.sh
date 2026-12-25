@@ -384,7 +384,17 @@ words_run_guarded_script() {
         word="${words[$word_index]}"
         case "$word" in
           -n) syntax_check=1 ;;
-          -o | +o) word_index=$((word_index + 1)) ;;
+          --*) ;;
+          # A cluster with o or O takes the next word (`-euo pipefail`), but not
+          # in every shell: after `zsh -opipefail` that word is the script or
+          # another option.
+          -*[oO]* | +*[oO]*)
+            word_index=$((word_index + 1))
+            case "${words[$word_index]-}" in -* | +*) continue ;; esac
+            if "$matcher" "${words[$word_index]-}" "${words[$((word_index + 1))]-}" && [ "$syntax_check" -eq 0 ]; then
+              return 0
+            fi
+            ;;
           -* | +*) ;;
           *)
             if "$matcher" "$word" "${words[$((word_index + 1))]-}" && [ "$syntax_check" -eq 0 ]; then
