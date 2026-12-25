@@ -185,7 +185,7 @@ const applyEntry = async (
     if (claimed.some((file) => committedPaths.includes(file))) {
       finding.outcome = 'fixed';
     } else if (
-      claimed.some((file) => session.earlierPaths.get(finding)?.includes(file))
+      claimed.some((file) => session.earlierPathsOf(finding).includes(file))
     ) {
       finding.outcome = 'fixed';
       finding.notes.push(

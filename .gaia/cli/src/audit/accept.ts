@@ -5,8 +5,8 @@ import {z} from 'zod';
  * the protected record folder; any other park, and a clean publish once it
  * lands, empties that file, so an accept can only name a finding of the PR's
  * last park that no later publish has cleared. A rerun on an accepted park that
- * stops on no finding and leaves no other Critical or Major standing keeps that
- * park's findings under `kept` (`isAcceptedParkKept`). The UserPromptSubmit grant hook
+ * ends on the same head, stops on no finding and leaves no other Critical or
+ * Major standing keeps that park's findings under `kept` (`isAcceptedParkKept`). The UserPromptSubmit grant hook
  * (`.claude/hooks/audit-loop-grant.sh`) records a typed `audit-accept <pr> <n>: <reason>` to `accept-<head>.json`, copying
  * the finding from the stopping file, never from the prompt. Claude's tools
  * cannot write that folder, so only a person's typed line makes an accept.

@@ -10,6 +10,12 @@ import type {Writer} from './fix-writer.js';
 import type {Finding, FlowContext} from './state.js';
 import {git, isRecord, stringOrEmpty} from './step-helpers.js';
 
+/**
+ * The files the round's earlier fix changed, which a finding's repair may be
+ * claimed on without committing one; none when the claim would not count.
+ */
+export type EarlierPathsOf = (finding: Finding) => readonly string[];
+
 export type FixerEntry = {
   changedPaths: string[];
   disposition: string;
@@ -47,11 +53,10 @@ export type FixSession = {
     stray: string[];
   };
   /**
-   * For each finding whose claim of a repair by the round's earlier fix would
-   * count, the files that fix changed. The fixer's briefing and the reading of
-   * its answer both take it from here, so the driver offers only what it accepts.
+   * Asked for the fixer's briefing, and again when its answer is read: a
+   * security finding this fix raises in between ends the offer.
    */
-  earlierPaths: ReadonlyMap<Finding, readonly string[]>;
+  earlierPathsOf: EarlierPathsOf;
   /** The round's opening prompt, sent again while no session exists. */
   fixerPrompt: string;
   /** The fixer's session id, for its continuations. */

@@ -103,10 +103,10 @@ const unacceptedStanding = (
 };
 
 /**
- * Whether a park leaves the last park's accepts in force: the run started on
- * them, stopped on no finding, such as on a failing test suite, and holds no
- * other Critical or Major still standing, which the next run would only meet
- * again in a full audit.
+ * Whether a park at the accepted head, which the caller checks, may leave the
+ * last park's accepts in force: the run started on them, stopped on no finding,
+ * such as on a failing test suite, and holds no other Critical or Major still
+ * standing, which only a full audit would meet again.
  */
 export const isAcceptedParkKept = ({
   accepted,

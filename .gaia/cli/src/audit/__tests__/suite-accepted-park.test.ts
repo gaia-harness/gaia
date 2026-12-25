@@ -4,21 +4,24 @@ import {acceptedPark} from '../accept.js';
 import type {AuditSummary} from '../comment.js';
 import {acceptableStopping} from '../leftover-settle.js';
 import {publishVerdict} from '../publish.js';
+import {runFlow} from '../run.js';
 import {emptyAuditState, SUITE_SOURCE} from '../state.js';
+import type {AuditState, Finding} from '../state.js';
 import {owedFile} from '../suite-owed.js';
-import {argvOf, fail} from './fake-effects.js';
+import {argvOf, fail, ok} from './fake-effects.js';
 import type {FakeEffects} from './fake-effects.js';
 import {
   acceptContext,
+  acceptStopping,
   finding,
   OTHER_HEAD,
   parked,
   published,
   rerunAcceptedPark,
-  seedAccepts,
   stoppingFile,
 } from './park-accept-world.js';
-import {contextFor, HEAD, summary} from './publish-world.js';
+import {contextFor, HEAD, isGh, summary} from './publish-world.js';
+import {harness} from './run-harness.js';
 
 const OWED_FILE = owedFile({mainRoot: '/main', pr: 12});
 
@@ -56,10 +59,12 @@ test('a park that stopped on the failing suite never offers it', () => {
 });
 
 /** An accepted park whose last commit still owes a suite. */
-const acceptedWithOwedSuite = (): FakeEffects => {
-  const effects = published(parked);
+const acceptedWithOwedSuite = (
+  stoppingFindings: readonly Finding[] = parked.stoppingFindings
+): FakeEffects => {
+  const effects = published({...parked, stoppingFindings});
 
-  seedAccepts(effects, HEAD, [1, 2]);
+  acceptStopping(effects, HEAD, stoppingFile(effects).findings);
   effects.files.set(OWED_FILE, `${HEAD}\n`);
 
   return effects;
@@ -99,9 +104,9 @@ test('that run parks when the suite fails', async () => {
 
 /** Fails the suite of an accepted park's rerun, then publishes that park with `overrides`. */
 const publishedSuiteFailure = async (
-  overrides: Partial<AuditSummary> = {}
+  overrides: Partial<AuditSummary> = {},
+  effects = acceptedWithOwedSuite()
 ): Promise<FakeEffects> => {
-  const effects = acceptedWithOwedSuite();
   const passSuite = failSuite(effects);
   const state = emptyAuditState();
 
@@ -137,6 +142,19 @@ test('the accepts outlive that park, so the next run ends on them once the suite
   ).toHaveLength(1);
 });
 
+/** What the next run holds once its brief is written, where its first review would start. */
+const stateAtFirstReview = async (
+  effects: FakeEffects
+): Promise<AuditState> => {
+  const state = emptyAuditState();
+
+  await expect(rerunAcceptedPark(effects, state)).rejects.toThrow(
+    /cannot read the review(-brief)? prompt/
+  );
+
+  return state;
+};
+
 test.each<[string, Partial<AuditSummary>]>([
   [
     'also leaves a new Major open',
@@ -160,3 +178,45 @@ test.each<[string, Partial<AuditSummary>]>([
     expect(acceptedPark(acceptContext(effects), HEAD)).toBeUndefined();
   }
 );
+
+test('a finding accepted past its scope budget stays settled in the full audit after its park is replaced', async () => {
+  const accepted = finding({outcome: 'scope-exceeded'});
+  const added = finding({file: 'src/new.ts', summary: 'a queue drops a job'});
+  const effects = await publishedSuiteFailure(
+    {findings: [added]},
+    acceptedWithOwedSuite([accepted])
+  );
+  const {run} = effects;
+
+  // An empty pull request description, so no distiller call runs.
+  effects.run = (command, args, options) =>
+    isGh({args, command}, 'pr', 'view') ?
+      ok(JSON.stringify({body: '', closingIssuesReferences: []}))
+    : run(command, args, options);
+
+  const {everyAccept, headAccepts} = await stateAtFirstReview(effects);
+  const next = harness({
+    reviews: {
+      review: [
+        {...accepted, outcome: 'open'},
+        {...added, id: 'review#2'},
+      ],
+    },
+  });
+
+  Object.assign(next.context.state, {everyAccept, headAccepts});
+  const {runFix} = next.steps;
+  const fixed: string[] = [];
+
+  next.steps.runFix = async (context, label, findings, options) => {
+    fixed.push(...findings.map(({summary: text}) => text));
+
+    return runFix(context, label, findings, options);
+  };
+
+  // Resolves only when the run ends clean, so nobody is asked again.
+  await runFlow(next.context, next.steps);
+
+  expect(fixed).toEqual([added.summary]);
+  expect(next.context.state.findings[0]?.outcome).toBe('scope-exceeded');
+});

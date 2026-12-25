@@ -17,14 +17,13 @@ import {dropOverBudget, refuseRemadeDrops} from './fix-drop.js';
 import {callFixer, continueFixer, restartFixer} from './fix-fixer.js';
 import {gateWithRepairs, MAX_GATE_REPAIRS} from './fix-gate-repairs.js';
 import {openSession} from './fix-open.js';
-import type {EarlierPathsOf} from './fix-open.js';
 import {
   enforcementPromptList,
   readEnforcementPaths,
   routeUnfixable,
 } from './fix-routing.js';
 import {runSecurityWriters} from './fix-security.js';
-import type {FixSession} from './fix-session.js';
+import type {EarlierPathsOf, FixSession} from './fix-session.js';
 import {readResult, resetTree, trackedChanges} from './fix-session.js';
 import {settleAbandonedFix} from './fix-settle-abandoned.js';
 import {

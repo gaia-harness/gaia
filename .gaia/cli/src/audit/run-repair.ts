@@ -4,7 +4,7 @@ import {
   settlingAccepts,
 } from './accept-settle.js';
 import {confirmedFindings} from './challenge.js';
-import type {EarlierPathsOf} from './fix-open.js';
+import type {EarlierPathsOf} from './fix-session.js';
 import {
   recordUnchangedSiblings,
   withoutReportedSiblings,

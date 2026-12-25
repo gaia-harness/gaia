@@ -1,6 +1,6 @@
 /** The dispositions file a fix hands the fixer and the verifier. */
 import {findingClass} from './fix-commit.js';
-import type {FixSession} from './fix-session.js';
+import type {EarlierPathsOf} from './fix-session.js';
 import {sha256} from './fix-session.js';
 import {readsEarlierNotes} from './minor-rubric.js';
 import type {Finding, FlowContext} from './state.js';
@@ -18,7 +18,7 @@ const earlierNotes = ({notes}: Finding): {earlier_notes?: string[]} => {
 };
 
 const earlierFixPaths = (
-  paths: readonly string[] = []
+  paths: readonly string[]
 ): {earlier_fix_paths?: readonly string[]} =>
   paths.length === 0 ? {} : {earlier_fix_paths: paths};
 
@@ -27,12 +27,12 @@ export const writeDispositions = (
   context: FlowContext,
   file: string,
   {
-    earlierPaths,
+    earlierPathsOf = () => [],
     findings,
     round,
     tree,
   }: {
-    earlierPaths?: FixSession['earlierPaths'];
+    earlierPathsOf?: EarlierPathsOf;
     findings: readonly Finding[];
     round: number;
     tree: string;
@@ -44,7 +44,7 @@ export const writeDispositions = (
       entries: findings.map((finding) => ({
         direction: finding.direction ?? '',
         disposition: 'fix',
-        ...earlierFixPaths(earlierPaths?.get(finding)),
+        ...earlierFixPaths(earlierPathsOf(finding)),
         ...(readsEarlierNotes(context, finding) ? earlierNotes(finding) : {}),
         failure_mode: finding.failureScenario,
         finding_class: findingClass(finding),

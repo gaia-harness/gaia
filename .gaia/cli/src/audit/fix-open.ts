@@ -6,7 +6,7 @@ import path from 'node:path';
 import {hasBudget} from './fix-attribution.js';
 import {writeDispositions} from './fix-dispositions.js';
 import {excludeUntracked} from './fix-exclude.js';
-import type {FixSession} from './fix-session.js';
+import type {EarlierPathsOf, FixSession} from './fix-session.js';
 import {sha256} from './fix-session.js';
 import {readManifestBaseline} from './gate-manifest.js';
 import {runBoundedAsync} from './gate.js';
@@ -16,9 +16,6 @@ import {timeStage} from './state.js';
 import {gitText, makeTempDirectory} from './step-helpers.js';
 
 const BASELINE_TIMEOUT_SECONDS = 600;
-
-/** The files a fixer may claim a finding's repair on without committing one; none when the claim would not count. */
-export type EarlierPathsOf = (finding: Finding) => readonly string[];
 
 export const openSession = async (
   context: FlowContext,
@@ -39,13 +36,10 @@ export const openSession = async (
 
   const scratch = makeTempDirectory(context, "the fixer's scratch folder");
 
-  const earlierPaths = new Map(
-    findings.map((finding) => [finding, earlierPathsOf(finding)])
-  );
   const dispositionsFile = path.join(folder, 'dispositions.json');
   const tree = gitText(context, 'rev-parse', 'HEAD^{tree}');
   const dispositionsSha = writeDispositions(context, dispositionsFile, {
-    earlierPaths,
+    earlierPathsOf,
     findings,
     round,
     tree,
@@ -83,7 +77,7 @@ export const openSession = async (
     context,
     dispositionsFile,
     dispositionsSha,
-    earlierPaths,
+    earlierPathsOf,
     fixerPrompt: '',
     fixerSession: undefined,
     folder,
@@ -97,8 +91,8 @@ export const openSession = async (
     // A fixer that claims the earlier fix's repair declares a file that fix may
     // have deleted, and git stages none of a list that holds one.
     removedPaths: new Set(
-      [...earlierPaths.values()]
-        .flat()
+      findings
+        .flatMap((finding) => earlierPathsOf(finding))
         .filter(
           (file) =>
             context.effects.readFile(path.join(context.root, file)) ===

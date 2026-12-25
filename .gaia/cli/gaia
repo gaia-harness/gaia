@@ -31628,7 +31628,7 @@ var applyEntry = async (session, finding, {
     const claimed = entry.changedPaths.length > 0 ? entry.changedPaths : [finding.file];
     if (claimed.some((file2) => committedPaths.includes(file2))) {
       finding.outcome = "fixed";
-    } else if (claimed.some((file2) => session.earlierPaths.get(finding)?.includes(file2))) {
+    } else if (claimed.some((file2) => session.earlierPathsOf(finding).includes(file2))) {
       finding.outcome = "fixed";
       finding.notes.push(
         `fix ${session.round}: repaired by the fix before it in the same round`
@@ -38415,9 +38415,9 @@ var earlierNotes = ({ notes }) => {
   const earlier = notes.filter(isFixerNote);
   return earlier.length === 0 ? {} : { earlier_notes: earlier };
 };
-var earlierFixPaths = (paths = []) => paths.length === 0 ? {} : { earlier_fix_paths: paths };
+var earlierFixPaths = (paths) => paths.length === 0 ? {} : { earlier_fix_paths: paths };
 var writeDispositions = (context, file2, {
-  earlierPaths,
+  earlierPathsOf = () => [],
   findings,
   round,
   tree
@@ -38428,7 +38428,7 @@ var writeDispositions = (context, file2, {
       entries: findings.map((finding) => ({
         direction: finding.direction ?? "",
         disposition: "fix",
-        ...earlierFixPaths(earlierPaths?.get(finding)),
+        ...earlierFixPaths(earlierPathsOf(finding)),
         ...readsEarlierNotes(context, finding) ? earlierNotes(finding) : {},
         failure_mode: finding.failureScenario,
         finding_class: findingClass(finding),
@@ -38464,13 +38464,10 @@ var openSession = async (context, {
   context.effects.mkdir(folder);
   excludeUntracked(context);
   const scratch = makeTempDirectory(context, "the fixer's scratch folder");
-  const earlierPaths = new Map(
-    findings.map((finding) => [finding, earlierPathsOf(finding)])
-  );
   const dispositionsFile = path62.join(folder, "dispositions.json");
   const tree = gitText(context, "rev-parse", "HEAD^{tree}");
   const dispositionsSha = writeDispositions(context, dispositionsFile, {
-    earlierPaths,
+    earlierPathsOf,
     findings,
     round,
     tree
@@ -38507,7 +38504,7 @@ var openSession = async (context, {
     context,
     dispositionsFile,
     dispositionsSha,
-    earlierPaths,
+    earlierPathsOf,
     fixerPrompt: "",
     fixerSession: void 0,
     folder,
@@ -38518,7 +38515,7 @@ var openSession = async (context, {
     // A fixer that claims the earlier fix's repair declares a file that fix may
     // have deleted, and git stages none of a list that holds one.
     removedPaths: new Set(
-      [...earlierPaths.values()].flat().filter(
+      findings.flatMap((finding) => earlierPathsOf(finding)).filter(
         (file2) => context.effects.readFile(path62.join(context.root, file2)) === void 0
       )
     ),
