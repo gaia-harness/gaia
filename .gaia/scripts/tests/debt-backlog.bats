@@ -276,3 +276,109 @@ refused() {
 }
 
 # ========== guards can fail ==========
+
+# ========== handed back unfixed ==========
+
+# handback_repository: a main checkout on `main` tracking src/a.sh, and a `gh`
+# stub that answers each issue's updated time from $ISSUE_UPDATED_AT.
+handback_repository() {
+  REPOSITORY="$BATS_TEST_TMPDIR/repository"
+  git init -q -b main "$REPOSITORY"
+  mkdir -p "$REPOSITORY/src" "$BATS_TEST_TMPDIR/bin"
+  printf 'first\n' >"$REPOSITORY/src/a.sh"
+  commit_all
+  printf '#!/bin/sh\nprintf "%%s\\n" "$ISSUE_UPDATED_AT"\n' >"$BATS_TEST_TMPDIR/bin/gh"
+  chmod +x "$BATS_TEST_TMPDIR/bin/gh"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  export ISSUE_UPDATED_AT=2026-01-02T00:00:00Z
+  RECORD="$REPOSITORY/.gaia/local/debt/handed-back/1.json"
+}
+
+commit_all() {
+  git -C "$REPOSITORY" add src
+  git -C "$REPOSITORY" -c user.name=t -c user.email=t@example.com commit -q -m change
+}
+
+# two_issues <updated-at of issue 1>: issue 1 cites src/a.sh, issue 2 is next.
+two_issues() {
+  write_backlog "$(issue 1 c/a src/a.sh | jq -c --arg at "$1" '. + {updatedAt: $at}')" \
+    "$(issue 2 c/b src/b.sh | jq -c '. + {updatedAt: "2026-01-01T00:00:00Z"}')"
+}
+
+hand_back() {
+  bash "$SCRIPT" --record-handback "$1" --backlog "$BACKLOG" --root "$REPOSITORY"
+}
+
+skipping() {
+  run --separate-stderr bash "$SCRIPT" --backlog "$BACKLOG" --skip-handed-back --root "$REPOSITORY"
+  [ "$status" -eq 0 ]
+}
+
+@test "a handed-back issue is passed over, named once, and the next one is offered" {
+  handback_repository
+  two_issues 2026-01-01T00:00:00Z
+  hand_back 1
+  # The hand-back bumped the issue's updated time: the next list carries it.
+  two_issues "$ISSUE_UPDATED_AT"
+  skipping
+  [ "$(field '.candidates')" = '[2]' ]
+  [ "$(field '.excluded.handed_back')" = '[1]' ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  [[ "$stderr" == *'#1'*'handed'*'back unfixed'* ]]
+}
+
+@test "without --skip-handed-back the record is ignored" {
+  handback_repository
+  two_issues "$ISSUE_UPDATED_AT"
+  hand_back 1
+  run --separate-stderr bash "$SCRIPT" --backlog "$BACKLOG" --root "$REPOSITORY"
+  [ "$(field '.candidates')" = '[1,2]' ]
+  [ "$(field '.excluded | has("handed_back")')" = false ]
+}
+
+@test "a change to the issue voids the record" {
+  handback_repository
+  two_issues "$ISSUE_UPDATED_AT"
+  hand_back 1
+  two_issues 2026-01-03T00:00:00Z
+  skipping
+  [ "$(field '.candidates')" = '[1,2]' ]
+}
+
+@test "a change to the cited file on the default branch voids the record" {
+  handback_repository
+  two_issues "$ISSUE_UPDATED_AT"
+  hand_back 1
+  printf 'second\n' >"$REPOSITORY/src/a.sh"
+  commit_all
+  skipping
+  [ "$(field '.candidates')" = '[1,2]' ]
+}
+
+@test "a missing, malformed or unreadable record hides nothing" {
+  handback_repository
+  two_issues "$ISSUE_UPDATED_AT"
+  skipping
+  [ "$(field '.candidates')" = '[1,2]' ]
+  mkdir -p "${RECORD%/*}"
+  local content
+  for content in '' 'not json' '[]' '{}' '{"updated_at":"2026-01-02T00:00:00Z"}' \
+    '{"updated_at":"2026-01-02T00:00:00Z","path":"src/a.sh","file_state":null}'; do
+    printf '%s' "$content" >"$RECORD"
+    skipping
+    [ "$(field '.candidates')" = '[1,2]' ]
+  done
+  rm "$RECORD"
+  mkdir "$RECORD"
+  skipping
+  [ "$(field '.candidates')" = '[1,2]' ]
+}
+
+@test "a hand-back that cannot read the issue writes no record" {
+  handback_repository
+  two_issues "$ISSUE_UPDATED_AT"
+  printf '#!/bin/sh\nexit 1\n' >"$BATS_TEST_TMPDIR/bin/gh"
+  run --separate-stderr bash "$SCRIPT" --record-handback 1 --backlog "$BACKLOG" --root "$REPOSITORY"
+  [ "$status" -eq 2 ]
+  [ ! -e "$RECORD" ]
+}

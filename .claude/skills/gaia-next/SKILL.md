@@ -42,16 +42,16 @@ When the job carries `parked`, an attended run is taking up a park. First read t
   3. Fix what failing required checks and the comments show, then follow `wiki/concepts/PR Merge Workflow.md` to the merge.
   4. When the audit ends with `audit parked`, the pull request is parked already: run no park command yourself. With a person present, ask that page's parked question (`#### Run it`) and follow the answer. With nobody there, or when they want no rerun, report the reason and end the job as a park.
 - **`debt-resume`**: run `/gaia-debt <issue>`. It resumes the fix on `<branch>`.
-- **`backlog`**: in a new folder, write the ordered backlog with the command in `.claude/skills/gaia/references/debt.md` (`## Read and order the backlog (deterministic, no LLM evaluator)`). Run `gh repo view --json visibility`: a failed or unknown reading counts as not private. Then run the two commands below and show the `gaia-next:` lines, but on a repository that is not private only how many there are: a skipped issue was never screened.
+- **`backlog`**: in a new folder, write the ordered backlog with the command in `.claude/skills/gaia/references/debt.md` (`## Read and order the backlog (deterministic, no LLM evaluator)`). Run `gh repo view --json visibility`: a failed or unknown reading counts as not private. Then run the two commands below. Show the first one's `debt-backlog:` line, and the `gaia-next:` lines, but on a repository that is not private only how many there are: a skipped issue was never screened.
 
   ```bash
-  bash .gaia/scripts/debt-backlog.sh --backlog <backlog file> > <report file>
+  bash .gaia/scripts/debt-backlog.sh --backlog <backlog file> --skip-handed-back > <report file>
   bash .gaia/scripts/gaia-next.sh debt --backlog <backlog file> --report <report file>
   ```
 
-  Act on the `job` of the second: `debt` means run `/gaia-debt <issue>`, `none` means no work remains. On a repository that is not private, first read a `debt` issue's body and labels in the backlog file and judge it by `.claude/skills/gaia/references/debt.md` (`## Fix-time security screen`). When it is security-class, add its number to the withheld list, write the report file again with the `--withheld` command in `debt.md` (`### Offer-time reads`), run the `debt` command above again, and judge the new pick the same way, until one passes or the job is `none`.
+  Act on the `job` of the second: `debt` means run `/gaia-debt <issue>`, `none` means no work remains. On a repository that is not private, first read a `debt` issue's body and labels in the backlog file and judge it by `.claude/skills/gaia/references/debt.md` (`## Fix-time security screen`). When it is security-class, add its number to the withheld list, write the report file again with the `--withheld` command in `debt.md` (`### Offer-time reads`), keeping `--skip-handed-back`, run the `debt` command above again, and judge the new pick the same way, until one passes or the job is `none`.
 
-  When anything was withheld, print the left-out line of `debt.md` (`### Offer-time reads`) with the count, and on `none` say that no work remains that this run may take, not that none remains. Of a withheld issue say nothing else: no number, title, path or body.
+  When anything was withheld, print the left-out line of `debt.md` (`### Offer-time reads`) with the count. On `none` after anything was withheld or handed back, say that no work remains that this run may take, not that none remains. Of a withheld issue say nothing else: no number, title, path or body.
 
 - **`pause`**: a usage window is at or past its line (`window`, `used_percentage`, `line`, `resets_label`, and for the wake `resume_minute`, `resume_hour`, `resume_day`, `resume_month`). Do `### Pause`.
 - **`handoff`**: this session's context is at or past the red band. Do `### Hand off`.

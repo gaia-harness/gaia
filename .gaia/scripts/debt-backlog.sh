@@ -3,17 +3,31 @@
 # The /gaia-debt backlog pass: takes the ordered backlog, sets aside the issues
 # that must not be picked up, and groups the rest into related-fix clusters.
 # Called by .claude/skills/gaia/references/debt.md, which owns the ordering
-# query and reads this script's report instead of clustering by hand.
+# query and reads this script's report instead of clustering by hand, and by
+# .claude/skills/gaia-next/SKILL.md.
 #
 # Usage:
 #   <the ordering command> | bash .gaia/scripts/debt-backlog.sh
 #   bash .gaia/scripts/debt-backlog.sh --backlog <file>
 #   ... [--withheld "<numbers>"]   comma-separated issue numbers the caller holds
 #                                  back as security-class; may be empty
+#   ... [--skip-handed-back]       also set aside what /gaia-debt handed back
+#                                  unfixed and nothing has changed since
+#   bash .gaia/scripts/debt-backlog.sh --record-handback <number> --backlog <file>
+#   ... [--root <path>]            the checkout whose main checkout holds the
+#                                  records; default the working directory
+#
+# A hand-back record, <main checkout>/.gaia/local/debt/handed-back/<number>.json,
+# holds the issue number, the issue's updated time read when the record is
+# written (so write it after the claim is released), the cited path (the cluster
+# path below) and that path's object on the default branch (`absent` when it is
+# not there; both null when the issue cites none). It hides the issue only while
+# the updated time and the object are unchanged. A record that is missing,
+# unreadable or malformed hides nothing.
 #
 # The backlog is the array the ordering query emits, already in backlog order.
 # Fields read per issue: number, labels (name strings), key ({class, path, line}
-# or null), body. DATA, NOT COMMAND TEXT: a key and a body come from
+# or null), body, updatedAt (for --skip-handed-back). DATA, NOT COMMAND TEXT: a key and a body come from
 # an editable issue body, so everything is compared by jq as strings and never
 # placed in a shell string.
 #
@@ -22,6 +36,7 @@
 #   in_progress   label `in-progress`
 #   security      number listed in --withheld
 #   investigate   label `severity:investigate`
+#   handed_back   a standing hand-back record, with --skip-handed-back only
 # The severity label matches in any letter case.
 # Exclusion runs before clustering so an excluded issue cannot drag a sibling
 # that shares its path into a batch.
@@ -45,11 +60,13 @@
 #    "excluded":{"in_progress":[...],"security":[...],"investigate":[...]},
 #    "clusters":[{"members":[N...],"paths":[...],"signal":"path"|"class-dir"|"mixed"}]}
 # Number lists are in backlog order; clusters are ordered by first member.
+# With --skip-handed-back, `excluded` also holds "handed_back":[...], and a
+# non-empty one is named on one stderr line.
 # signal is `path` when every member shares one path, `class-dir` when no pair
 # shares a path, else `mixed`.
 #
 # Exit:
-#   0  the report is printed
+#   0  the report is printed, or the record is written
 #   2  usage or unreadable input: an unknown flag, --backlog without a value or
 #      naming a missing file, jq not installed (the message names jq), input
 #      that is empty, not JSON, not an array, or holding an issue without a
@@ -67,8 +84,48 @@ die() {
 
 command -v jq >/dev/null 2>&1 || die "jq is not installed; the backlog pass cannot run without it"
 
+# jq definitions both programs share.
+# shellcheck disable=SC2016
+path_definitions='
+  def body_path:
+    [ (.body // "") | match("([^\\s`:\u0027\"()]+):[0-9]+(?![0-9])"; "g") | .captures[0].string
+      | select(contains("/") or contains(".")) ][0];
+  def cluster_path:
+    if (.key | type) == "object" and (.key.path | type) == "string" and (.key.path | length) > 0
+    then .key.path else body_path end;
+  def tree_objects:
+    reduce ($tree | split("\n")[] | select(. != "") | split("\t")) as $line
+      ({}; .[$line[1]] = ($line[0] | split(" ")[2]));
+'
+
+records_directory=".gaia/local/debt/handed-back"
+temporary_directory=""
+trap '[ -z "$temporary_directory" ] || rm -rf "$temporary_directory"' EXIT
+
+# load_main_checkout: sets main_root and writes the default branch's tree, one
+# `<mode> <type> <object><tab><path>` line each, to $tree_file. Returns 1 when
+# that tree cannot be read.
+load_main_checkout() {
+  local script_directory="${BASH_SOURCE[0]%/*}" default_branch reference
+  [ "$script_directory" = "${BASH_SOURCE[0]}" ] && script_directory="."
+  # shellcheck source=/dev/null
+  . "$script_directory/main-root-lib.sh" || die "cannot load main-root-lib.sh"
+  # shellcheck source=/dev/null
+  . "$script_directory/usage-lib.sh" || die "cannot load usage-lib.sh"
+  main_root="$(gaia_resolve_main_root "${root_argument:-$PWD}" 2>/dev/null)" || die "cannot resolve the main checkout"
+  default_branch="$(gaia_usage_default_branch "$main_root")"
+  reference="refs/remotes/origin/$default_branch"
+  git -C "$main_root" show-ref --verify --quiet "$reference" || reference="refs/heads/$default_branch"
+  temporary_directory="$(mktemp -d "${TMPDIR:-/tmp}/debt-backlog.XXXXXX")" || die "cannot create a temporary folder"
+  tree_file="$temporary_directory/tree"
+  git -C "$main_root" -c core.quotePath=false ls-tree -r -t --full-tree "$reference" >"$tree_file" 2>/dev/null
+}
+
 backlog_file=""
 withheld=""
+root_argument=""
+record_number=""
+skip_handed_back=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --backlog)
@@ -79,6 +136,21 @@ while [ "$#" -gt 0 ]; do
     --withheld)
       [ "$#" -ge 2 ] || die "--withheld needs a value"
       withheld="$2"
+      shift 2
+      ;;
+    --skip-handed-back)
+      skip_handed_back=1
+      shift
+      ;;
+    --record-handback)
+      [ "$#" -ge 2 ] || die "--record-handback needs an issue number"
+      record_number="$2"
+      [[ "$record_number" =~ ^[1-9][0-9]*$ ]] || die "--record-handback needs an issue number"
+      shift 2
+      ;;
+    --root)
+      [ "$#" -ge 2 ] || die "--root needs a path"
+      root_argument="$2"
       shift 2
       ;;
     *) die "unknown argument: $1" ;;
@@ -101,21 +173,62 @@ printf '%s' "$backlog" | jq -e 'type == "array"' >/dev/null 2>&1 \
 printf '%s' "$backlog" | jq -e 'all(.[]; type == "object" and (.number | type) == "number")' >/dev/null 2>&1 \
   || die "every backlog issue needs a numeric number"
 
-printf '%s' "$backlog" | jq -c --arg withheld "$withheld" '
-  ($withheld | split(",") | map(select(. != "") | tonumber)) as $held
+tree_file=/dev/null
+records='{}'
+
+if [ -n "$record_number" ]; then
+  command -v gh >/dev/null 2>&1 || die "gh is required to record a hand-back"
+  load_main_checkout || die "cannot read the tree of the default branch"
+  updated_at="$(cd "$main_root" && gh issue view "$record_number" --json updatedAt --jq '.updatedAt')" ||
+    die "cannot read issue #$record_number"
+  [ -n "$updated_at" ] || die "issue #$record_number has no updated time"
+  record="$(printf '%s' "$backlog" | jq -ce --argjson number "$record_number" --arg updated_at "$updated_at" \
+    --rawfile tree "$tree_file" "$path_definitions"'
+    tree_objects as $objects
+    | map(select(.number == $number))[0] // empty
+    | cluster_path as $path
+    | {issue: $number, updated_at: $updated_at, path: $path,
+       file_state: (if $path == null then null else $objects[$path] // "absent" end)}')" ||
+    die "issue #$record_number is not in the backlog"
+  { mkdir -p "$main_root/$records_directory" &&
+    printf '%s\n' "$record" >"$temporary_directory/record" &&
+    mv -f "$temporary_directory/record" "$main_root/$records_directory/$record_number.json"; } ||
+    die "cannot write the hand-back record for #$record_number"
+  exit 0
+fi
+
+# Without the tree no record can be checked, so none hides anything.
+if [ "$skip_handed_back" = 1 ] && load_main_checkout; then
+  records="$(
+    printf '%s' "$backlog" | jq -r '.[].number' | while IFS= read -r number; do
+      record_file="$main_root/$records_directory/$number.json"
+      [ -f "$record_file" ] || continue
+      jq -c --arg number "$number" 'select(type == "object") | {($number): .}' "$record_file" 2>/dev/null
+    done | jq -cs 'add // {}'
+  )" || records='{}'
+else
+  tree_file=/dev/null
+fi
+
+report="$(printf '%s' "$backlog" | jq -c --arg withheld "$withheld" --argjson records "$records" \
+  --argjson skip "$skip_handed_back" --rawfile tree "$tree_file" "$path_definitions"'
+  tree_objects as $objects
+  | ($withheld | split(",") | map(select(. != "") | tonumber)) as $held
   | def label_names: (.labels // []) | map(if type == "object" then .name else . end);
+  def handed_back:
+    cluster_path as $path
+    | $records[.number | tostring] as $record
+    | $record != null
+      and (.updatedAt | type) == "string" and $record.updated_at == .updatedAt
+      and $record.path == $path
+      and $record.file_state == (if $path == null then null else $objects[$path] // "absent" end);
   def bucket:
     label_names as $names
     | if ($names | index("in-progress")) != null then "in_progress"
       elif (.number as $number | $held | index($number)) != null then "security"
       elif ($names | map(ascii_downcase) | index("severity:investigate")) != null then "investigate"
+      elif handed_back then "handed_back"
       else "candidate" end;
-  def body_path:
-    [ (.body // "") | match("([^\\s`:\u0027\"()]+):[0-9]+(?![0-9])"; "g") | .captures[0].string
-      | select(contains("/") or contains(".")) ][0];
-  def cluster_path:
-    if (.key | type) == "object" and (.key.path | type) == "string" and (.key.path | length) > 0
-    then .key.path else body_path end;
   def directory: if contains("/") then sub("/[^/]*$"; "") else "." end;
   def seeded_class:
     if (.key | type) == "object" and (.key.path | type) == "string" and (.key.path | length) > 0
@@ -147,11 +260,13 @@ printf '%s' "$backlog" | jq -c --arg withheld "$withheld" '
   | ([range(0; $count)] | group_by($labels[.]) | map(select(length >= 2))) as $groups
   | {
       candidates: ($candidates | map(.number)),
-      excluded: {
+      excluded: ({
         in_progress: ($all | map(select(.bucket == "in_progress") | .number)),
         security: ($all | map(select(.bucket == "security") | .number)),
         investigate: ($all | map(select(.bucket == "investigate") | .number))
-      },
+      } + (if $skip == 1
+           then {handed_back: ($all | map(select(.bucket == "handed_back") | .number))}
+           else {} end)),
       clusters: ($groups | map(sort) | sort_by(.[0]) | map(
         . as $positions
         | ($positions | map($nodes[.])) as $members
@@ -162,4 +277,11 @@ printf '%s' "$backlog" | jq -c --arg withheld "$withheld" '
                     elif ($paths | length) == ($members | length) then "class-dir"
                     else "mixed" end)}))
     }
-' || die "jq could not build the report"
+')" || die "jq could not build the report"
+printf '%s\n' "$report"
+
+if [ "$skip_handed_back" = 1 ]; then
+  named="$(printf '%s' "$report" | jq -r '.excluded.handed_back | map("#\(.)") | join(", ")')"
+  [ -z "$named" ] ||
+    printf 'debt-backlog: skipped %s: /gaia-debt handed each back unfixed; fix or close it\n' "$named" >&2
+fi

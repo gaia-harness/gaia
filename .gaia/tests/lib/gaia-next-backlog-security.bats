@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# Flow test: /gaia-next's backlog job moves past a security-class issue
-# /gaia-debt would refuse, so the next run does not pick it again. The picker
+# Flow test: /gaia-next's backlog job moves past an issue /gaia-debt would
+# refuse or has handed back unfixed, so the next run does not pick it again. The picker
 # cannot judge whether an issue is security-class, so the command does and hands
 # the numbers to the backlog pass.
 #
@@ -39,8 +39,31 @@ backlog_bullet() {
   bullet=$(backlog_bullet)
   [ -n "$bullet" ]
   [[ "$bullet" == *'until one passes or the job is `none`'*'left-out line of `debt.md` (`### Offer-time reads`) with the count'* ]]
-  [[ "$bullet" == *'on `none` say that no work remains that this run may take'* ]]
+  [[ "$bullet" == *'On `none` after anything was withheld or handed back, say that no work remains that this run may take'* ]]
   [[ "$bullet" == *'no number, title, path or body'* ]]
+}
+
+@test "/gaia-next: the backlog job skips handed-back issues, on the report it writes again too" {
+  local bullet
+  bullet=$(backlog_bullet)
+  [ -n "$bullet" ]
+  [[ "$bullet" == *'debt-backlog.sh --backlog <backlog file> --skip-handed-back'* ]]
+  [[ "$bullet" == *'`--withheld` command'*'keeping `--skip-handed-back`'* ]]
+}
+
+@test "/gaia-debt: the staleness screen records a hand-back after releasing the claim" {
+  local screen
+  screen=$(awk '/^## Fix-time staleness screen/{f=1;next} f&&/^## /{exit} f' "$REPO_ROOT/.claude/skills/gaia/references/debt.md")
+  [ -n "$screen" ]
+  [[ "$screen" == *'release its claim'*'debt-backlog.sh --record-handback <n> --backlog "<offer directory>/backlog.json"'* ]]
+}
+
+@test "/gaia-debt: the ordering command emits each issue's updated time, which the records are checked against" {
+  local query
+  query=$(awk "/--jq '/{f=1} f{print} f&&/^  '\$/{exit}" "$REPO_ROOT/.claude/skills/gaia/references/debt.md")
+  [ -n "$query" ]
+  grep -qF -- 'number,title,labels,createdAt,updatedAt,body' "$REPO_ROOT/.claude/skills/gaia/references/debt.md"
+  [[ "$query" == *'updatedAt'* ]]
 }
 
 # The script half: what the command's loop relies on.

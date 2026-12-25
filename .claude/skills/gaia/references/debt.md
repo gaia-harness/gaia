@@ -54,11 +54,11 @@ With no scratchpad, use `mktemp -d "${TMPDIR:-/tmp}/gaia-debt.XXXXXX"`. This is 
 
 ```bash
 gh issue list --label tech-debt --state open --limit 1000 \
-  --json number,title,labels,createdAt,body \
+  --json number,title,labels,createdAt,updatedAt,body \
   --jq '
     map(.labels |= map(.name |= if (ascii_downcase | startswith("severity:")) then ascii_downcase else . end))
     | map({
-      number, title, createdAt, body,
+      number, title, createdAt, updatedAt, body,
       labels: [.labels[].name],
       sev: ([.labels[].name]
             | if   index("severity:critical")    then 3
@@ -164,6 +164,12 @@ Then read its comments (`gh issue view <n> --json comments`), the newest winning
 - A comment that says the fix is already made, was reverted, or is unsafe as written is a mismatch.
 
 On any mismatch do not fix the member: report what the issue says and what the code says, release its claim, and leave the issue as it is for the user to decide. Go on with the rest; when none is left, end the run.
+
+After each such release, record the hand-back, so `/gaia-next` does not pick the issue again while neither it nor its cited file changes. When the command fails, report its line and go on.
+
+```bash
+bash .gaia/scripts/debt-backlog.sh --record-handback <n> --backlog "<offer directory>/backlog.json"
+```
 
 <!-- gaia:maintainer-only:start -->
 GAIA maintainers: before fixing a member whose cited paths are harness, Read `.claude/maintainers/harness-triage-threshold.md` and re-triage the member under it; propose closing one that meets no criterion rather than fixing it.
