@@ -103,16 +103,17 @@ const isHandedOn = (
   );
 
 const PR_REVIEW_STEP = /^pr-review(?:-\d+)?$/;
-// The second pull request review of a narrow rerun, which reads all of it.
+// The second pull request review of a narrow rerun, which reads the whole pull
+// request.
 const WHOLE_PR_REVIEW_STEP = /^pr-review-whole(?:-\d+)?$/;
 
 type RaisingReview = 'whole' | NarrowedReview;
 
 /**
- * Which narrowed review a run's `step` is. A default run's first review is its
- * own step, so `review` is the specialist flow's: the first one of a
- * specialist run, the second one of a default run that escalated. Undefined
- * for a fix review or prose check, which raises its findings whatever the
+ * Which review a run's `step` is: one the tier narrows, or `whole`. A default
+ * run's first review is its own step, so `review` is the specialist flow's:
+ * the first one of a specialist run, the second one of a default run that
+ * escalated. Undefined for a fix review or prose check, which raises its findings whatever the
  * rule, at lines of a later head. A step the driver renames is undefined too
  * and leaves its rows unscored, which the floor test reports.
  */
@@ -145,7 +146,10 @@ export type RuleScore = {
   /** Questions a tape could not answer; a non-empty list makes the score void. */
   missing: string[];
   runs: ReplayedRun[];
-  /** Counted rows no review the tier narrows raised, which the replay does not score. */
+  /**
+   * Counted rows no first, escalated or pull request review raised, which the
+   * replay does not score.
+   */
   unscored: string[];
   /** Counted rows a run that raised them had no tape for. */
   untaped: string[];

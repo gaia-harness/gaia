@@ -174,7 +174,7 @@ const fixAndCommit = async (
  * is past its budget. Neither parks on a security finding the merge base is
  * proven to have already (`recordPreexisting`). `beforeFixer` sees the findings a fixer will get, before
  * any is paid for; what it throws stops the fix with nothing started.
- * `earlierPathsOf` gives the files a repair by the round's earlier fix may be claimed on.
+ * `earlierPathsOf` gives the files a repair by the round's earlier fixes may be claimed on.
  */
 /* eslint-disable max-params -- an optional options bag beside the three-argument contract every flow step and test stub codes against */
 export const runFix = async (
