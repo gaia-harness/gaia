@@ -1,3 +1,4 @@
+import {prReviewPath} from './bounded-rounds.js';
 /** The stages a cut-short park still owes once a person accepted its findings. */
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
@@ -9,7 +10,7 @@ import {
   parkedStanding,
 } from './parked-minors.js';
 import type {Flow} from './run-repair.js';
-import {finishFlow, prReviewPath} from './run.js';
+import {finishFlow} from './run.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {carryLeftovers} from './worthiness-recorded.js';

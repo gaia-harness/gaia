@@ -10,6 +10,7 @@ import {
   shapeArguments,
   unfinishedPark,
 } from '../model.js';
+import {deferred} from './deferred.js';
 import type {FakeEffects} from './fake-effects.js';
 import {fakeEffects, ok} from './fake-effects.js';
 
@@ -168,6 +169,27 @@ test('usageBuckets maps the CLI usage to ledger buckets, deriving 5m writes when
   });
   expect(usageBuckets(null)).toEqual({});
 });
+
+// `isLasting`: the change outlives the call beside.
+const callBesideAChange = async (isLasting: boolean): Promise<unknown> => {
+  let isChanged = false;
+  const beside = deferred();
+  const effects = fakeEffects({
+    onRun: ({args}) =>
+      isChanged && args.includes('--porcelain') ? ok('?? tmp') : undefined,
+    onSpawn: (spec_, fake) => {
+      isChanged = true;
+      setTimeout(() => {
+        isChanged = isLasting;
+        beside.settle();
+      }, 5);
+
+      return childWriting({result: 'done'})(spec_, fake);
+    },
+  });
+
+  return callModel(contextFor(effects), spec({beside: beside.promise}));
+};
 
 describe('callModel', () => {
   test('every child runs claude detached with GAIA_AUDIT_CHILD=1 and its record joins the event log', async () => {
@@ -330,6 +352,18 @@ describe('callModel', () => {
     });
 
     await expect(callModel(contextFor(effects), spec())).rejects.toEqual(
+      unfinishedPark('a read-only step changed the tree')
+    );
+  });
+
+  test('a change to the tree that is gone once the call beside it settles passes', async () => {
+    await expect(callBesideAChange(false)).resolves.toMatchObject({
+      result: 'done',
+    });
+  });
+
+  test('a change to the tree still there once the call beside it settles parks', async () => {
+    await expect(callBesideAChange(true)).rejects.toEqual(
       unfinishedPark('a read-only step changed the tree')
     );
   });

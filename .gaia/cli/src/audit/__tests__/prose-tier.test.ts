@@ -10,6 +10,7 @@ import type {NarrowPlan} from '../tier.js';
 import {summary} from './comment-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
 import {flowContext, proveNothing} from './fix-world.js';
+import {pairOf} from './pair-steps.js';
 
 const ANCESTOR = 'c'.repeat(40);
 
@@ -73,6 +74,7 @@ const harness = ({proseCommits = false}: {proseCommits?: boolean} = {}): {
 
       return [];
     },
+    runReviewPair: async (...args) => pairOf(steps)(...args),
     runWorthiness: async () => {},
     waitForCi: async () => {
       log.push('ci');

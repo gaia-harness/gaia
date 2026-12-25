@@ -25,6 +25,7 @@ import {
   worldEffects,
 } from './fix-world.js';
 import {withFilesAtHead} from './head-files.js';
+import {pairOf} from './pair-steps.js';
 
 const HEAD = 'a'.repeat(40);
 const FILE = 'app/sessions/token-check.server.ts';
@@ -160,6 +161,7 @@ const auditSecurityFinding = async (
 
       return raised;
     },
+    runReviewPair: async (...args) => pairOf(steps)(...args),
     runWorthiness: async () => {},
     waitForCi: async () => ({kind: 'green'}),
   };

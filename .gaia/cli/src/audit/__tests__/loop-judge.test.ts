@@ -5,6 +5,7 @@ import type {Finding} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext, proveNothing} from './fix-world.js';
 import {withFilesAtHead} from './head-files.js';
+import {pairOf} from './pair-steps.js';
 
 const isAlwaysAuthored = (): boolean => true;
 
@@ -73,6 +74,7 @@ const refutedMinor = async (ruling: {
 
       return [minor];
     },
+    runReviewPair: async (...args) => pairOf(steps)(...args),
     runWorthiness: async () => {},
     waitForCi: async () => ({kind: 'green'}),
   };

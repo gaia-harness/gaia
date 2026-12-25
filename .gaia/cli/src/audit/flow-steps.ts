@@ -7,8 +7,9 @@ import {judgeFinding} from './judge.js';
 import {runPrReview} from './pr-review.js';
 import {recordPreexisting} from './preexisting-settle.js';
 import {runProseCheck} from './prose-check.js';
-import {runReview} from './review.js';
+import {runReviewPair} from './review-pair.js';
 import {routeAudit} from './route.js';
+import {runReview} from './run-review.js';
 import {runWorthiness} from './worthiness.js';
 
 /** The steps the specialist flow orders; vitest swaps in fakes. */
@@ -24,6 +25,7 @@ export type FlowSteps = {
   runProseCheck: typeof runProseCheck;
   runPrReview: typeof runPrReview;
   runReview: typeof runReview;
+  runReviewPair: typeof runReviewPair;
   runWorthiness: typeof runWorthiness;
   waitForCi: typeof waitForCi;
 };
@@ -40,6 +42,7 @@ export const flowSteps: FlowSteps = {
   runProseCheck,
   runPrReview,
   runReview,
+  runReviewPair,
   runWorthiness,
   waitForCi,
 };

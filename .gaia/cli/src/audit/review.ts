@@ -12,7 +12,7 @@ import {lastFindingNumber} from './finding-numbers.js';
 import {threatModelFile} from './machinery.js';
 import {minorLimits} from './minor-limits.js';
 import {readPrompt, unfinishedPark} from './model.js';
-import {absorbReReport, isCarried, namedSeverity} from './re-report.js';
+import {absorbReReport, namedSeverity} from './re-report.js';
 import {
   branchFiles,
   growIndex,
@@ -26,8 +26,7 @@ import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {scopePrompt} from './scope-prompt.js';
 import {markSecuritySeen} from './security-seen.js';
 import type {Finding, FlowContext, Severity} from './state.js';
-import {logEvent, severities} from './state.js';
-import {callStep, git, parseArray, stringOrEmpty} from './step-helpers.js';
+import {git, parseArray, stringOrEmpty} from './step-helpers.js';
 
 const CHECKLIST_DIRECTORY = '.gaia/audit/checklists';
 
@@ -126,7 +125,7 @@ const changedPathsOf = (
   return changed.stdout.split('\n').filter((line) => line !== '');
 };
 
-const reviewPrompt = (
+export const reviewPrompt = (
   context: FlowContext,
   {range, scope, step}: {range: string; scope?: ReviewScope; step: string}
 ): string => {
@@ -158,7 +157,7 @@ const reviewPrompt = (
  * The last JSON array in a review's text: the last fenced block that parses
  * as one, else the text from the last line opening with `[` to the last `]`.
  */
-const lastJsonArray = (text: string): undefined | unknown[] => {
+export const lastJsonArray = (text: string): undefined | unknown[] => {
   const fenced = [...text.matchAll(/```(?:json)?[ \t]*\n([\s\S]*?)```/g)]
     .map((match) => match[1] ?? '')
     .toReversed();
@@ -332,58 +331,4 @@ export const addFindings = (
   }
 
   return [...adopted.filter((finding) => finding.outcome === 'open'), ...added];
-};
-
-/**
- * Reviews `range` once, retrying an unreadable answer once before parking;
- * with a scope, only its hunks and the findings it re-checks.
- */
-export const runReview = async (
-  context: FlowContext,
-  {label, scope, step}: {label: string; scope?: ReviewScope; step: string},
-  range: string
-): Promise<Finding[]> => {
-  const prompt = reviewPrompt(context, {range, scope, step});
-  const attempts = [
-    {label, step},
-    {label: `${label} (retry)`, step: `${step}-retry`},
-  ];
-
-  for (const attempt of attempts) {
-    // eslint-disable-next-line no-await-in-loop -- the retry runs only after the first answer proves unreadable
-    const result = await callStep(context, {
-      kind: 'review',
-      label: attempt.label,
-      model: 'opus',
-      prompt,
-      shape: 'readOnly',
-      step: attempt.step,
-    });
-
-    const raw = result.isOk ? lastJsonArray(result.result) : undefined;
-
-    if (raw !== undefined) {
-      const findings = addFindings(context, step, raw);
-      const raised = findings.filter((finding) => !isCarried(context, finding));
-
-      logEvent(context, {
-        bySeverity: Object.fromEntries(
-          severities.map((tier) => [
-            tier,
-            raised.filter((finding) => finding.severity === tier).length,
-          ])
-        ),
-        findings: raised.length,
-        kind: 'review',
-        range,
-        step,
-      });
-
-      return findings;
-    }
-
-    logEvent(context, {kind: 'review-unreadable', step: attempt.step});
-  }
-
-  throw unfinishedPark(`${step}: the review returned no findings list twice`);
 };

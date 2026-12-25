@@ -134,7 +134,7 @@ const needsOwnFix = ({loop}: FlowContext, rest: readonly Finding[]): boolean =>
  * other one (`needsOwnFix`), so an overrun of a Minor's scope budget that does
  * not separate abandons only the Minors' fix. When the first fix is
  * abandoned the bound stops on that abandon as it would with no Minors in the
- * round: the PR review's fix, in the flows that run one, retries them.
+ * round: the last round, in the flows that have one, retries them.
  */
 export const fixRound = async (
   flow: FixFlow,

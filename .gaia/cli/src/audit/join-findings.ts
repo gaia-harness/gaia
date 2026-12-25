@@ -1,0 +1,92 @@
+/** One entry for two findings that reviews of the same head raised on the same line. */
+import {isCarried} from './re-report.js';
+import type {Finding, FlowContext} from './state.js';
+import {logEvent, severities} from './state.js';
+
+/** What the scenario of a joined entry opens with, for the fixer, the judge and the comment alike. */
+export const JOINED_NOTICE =
+  'Two reviews each reported this line, and they may mean two separate defects. This entry is fixed, refuted or settled only when that holds for both.';
+
+/**
+ * Whether `finding` may join another: open, on a line, raised on this head by
+ * this run, and with no ruling or accept of its own that the other lacks. A
+ * requirement conflict keeps its own entry, since its direction answers only it.
+ */
+const isJoinable = (context: FlowContext, finding: Finding): boolean =>
+  finding.outcome === 'open' &&
+  finding.line !== undefined &&
+  finding.raisedAt !== undefined &&
+  finding.isSibling !== true &&
+  finding.direction === undefined &&
+  finding.challenger !== 'requirement-conflict' &&
+  !isCarried(context, finding);
+
+const isSamePlace = (one: Finding, other: Finding): boolean =>
+  one.source !== other.source &&
+  one.raisedAt === other.raisedAt &&
+  one.line === other.line &&
+  (one.trackedFile ?? one.file) === (other.trackedFile ?? other.file);
+
+const quoted = (finding: Finding): string =>
+  `${finding.summary}: ${finding.failureScenario}`;
+
+// Joins `other` into `kept`. The entry takes the higher severity with the
+// challenger's verdict on it, and any security mark.
+const joinInto = (kept: Finding, other: Finding): void => {
+  if (severities.indexOf(other.severity) < severities.indexOf(kept.severity)) {
+    kept.severity = other.severity;
+    kept.challenger = other.challenger;
+    kept.challengerText = other.challengerText;
+    kept.isChallenged = other.isChallenged;
+  }
+
+  kept.failureScenario = `${JOINED_NOTICE}\nFirst: ${quoted(kept)}\nSecond: ${quoted(other)}`;
+  kept.summary = `${kept.summary}; also on this line: ${other.summary}`;
+  kept.notes.push(...other.notes, `joined with ${other.id}`);
+
+  if (other.isFlaggedSecurity === true) kept.isFlaggedSecurity = true;
+
+  if (other.isSecurity) {
+    kept.isSecurityByWords =
+      (!kept.isSecurity || kept.isSecurityByWords === true) &&
+      other.isSecurityByWords === true;
+    kept.isSecurity = true;
+  }
+};
+
+/**
+ * Joins the findings of `found` that two reviews of one head raised on the same
+ * file and line, and drops the second of each pair from the run. Called after
+ * the challengers, so each text has its own verdict and a refuted one never
+ * takes the other with it. Returns whether a finding is still held, for the
+ * caller's own lists.
+ */
+export const joinSameLine = (
+  context: FlowContext,
+  found: readonly Finding[]
+): ((finding: Finding) => boolean) => {
+  const dropped = new Set<Finding>();
+  const joinable = found.filter((finding) => isJoinable(context, finding));
+
+  for (const [index, kept] of joinable.entries()) {
+    const other = joinable
+      .slice(index + 1)
+      .find((later) => !dropped.has(later) && isSamePlace(kept, later));
+
+    if (!dropped.has(kept) && other !== undefined) {
+      logEvent(context, {
+        finding: kept.id,
+        joined: other.id,
+        kind: 'findings-joined',
+      });
+      joinInto(kept, other);
+      dropped.add(other);
+    }
+  }
+
+  const isKept = (finding: Finding): boolean => !dropped.has(finding);
+
+  context.state.findings = context.state.findings.filter(isKept);
+
+  return isKept;
+};

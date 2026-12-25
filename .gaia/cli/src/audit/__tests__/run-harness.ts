@@ -10,6 +10,7 @@ import type {Finding, FlowContext} from '../state.js';
 import {callResult, withPrompts} from './challenge-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext, proveNothing} from './fix-world.js';
+import {pairOf} from './pair-steps.js';
 
 export type Harness = {context: FlowContext; log: string[]; steps: FlowSteps};
 
@@ -127,6 +128,7 @@ export const harness = (script: Script): Harness => {
 
       return raise(context, step, script.reviews?.[step] ?? []);
     },
+    runReviewPair: async (...args) => pairOf(steps)(...args),
     runWorthiness: async () => {
       log.push('worthiness');
     },

@@ -14,6 +14,7 @@ import type {AuditRecord} from '../record.js';
 import type {Finding, FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext, proveNothing} from './fix-world.js';
+import {pairOf} from './pair-steps.js';
 
 type Harness = {context: FlowContext; log: string[]; steps: LoopSteps};
 
@@ -124,6 +125,7 @@ const harness = (script: Script): Harness => {
 
       return raised;
     },
+    runReviewPair: async (...args) => pairOf(steps)(...args),
     runWorthiness: async () => {},
     waitForCi: async () => ({kind: 'green'}),
   };
@@ -409,8 +411,9 @@ describe('a round with a Critical or Major and an authored Minor', () => {
     );
     await stopOf(run);
 
-    expect(run.log.slice(0, 4)).toEqual([
+    expect(run.log.slice(0, 5)).toEqual([
       'review review',
+      'pr review',
       'fix review review#1',
       'abandon review-minors',
       'review fix-review-1',
@@ -426,7 +429,7 @@ describe('a round with a Critical or Major and an authored Minor', () => {
 
     expect(run.log).not.toContain('fix review-minors review#2');
     expect(run.log).not.toContain('review fix-review-1');
-    expect(run.log).toContain('fix pr-review review#2');
+    expect(run.log).toContain('fix last-round review#2');
   });
 });
 

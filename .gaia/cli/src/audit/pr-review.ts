@@ -167,12 +167,18 @@ const guard = (
 };
 
 /**
- * The files the driver itself writes during the review's model call: the
- * call's own files and the event row `callModel` appends. Nothing wider.
+ * The files the driver itself writes during the review's model call: the files
+ * of the call `step` and of the calls that may run beside it, and the event
+ * rows `callModel` appends. Nothing wider.
  */
-const ownCallFiles = (context: FlowContext, step: string): string[] => [
-  ...['prompt.txt', 'out.json', 'stderr.txt'].map((suffix) =>
-    path.join(context.auditFolder, 'calls', `${step}.${suffix}`)
+const driverFiles = (
+  context: FlowContext,
+  steps: readonly string[]
+): string[] => [
+  ...steps.flatMap((step) =>
+    ['prompt.txt', 'out.json', 'stderr.txt'].map((suffix) =>
+      path.join(context.auditFolder, 'calls', `${step}.${suffix}`)
+    )
   ),
   path.join(context.auditFolder, 'events.jsonl'),
 ];
@@ -185,6 +191,7 @@ const attemptReview = async (
     directory: string;
     recheck: string | undefined;
     scratch: string;
+    stepsBeside: readonly string[];
   },
   attempt: number
 ): Promise<undefined | unknown[]> => {
@@ -202,7 +209,10 @@ const attemptReview = async (
     String(context.pr),
     '--out',
     before,
-    ...ownCallFiles(context, step).flatMap((file) => ['--exempt', file]),
+    ...driverFiles(context, [step, ...paths.stepsBeside]).flatMap((file) => [
+      '--exempt',
+      file,
+    ]),
   ]);
 
   if (snapshot.exitCode !== 0) {
@@ -253,8 +263,22 @@ const attemptReview = async (
   return parseArray(context.effects.readFile(output) ?? '');
 };
 
-/** Runs the PR review; parks on a failed bundle, a moved tree, or no array twice. */
-export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
+/** What the PR review answered, before any of it is recorded. */
+export type PrReviewAnswer = {
+  raw: readonly unknown[];
+  /** The head the bundle holds; empty when git could not read it. */
+  reviewedHead: string;
+};
+
+/**
+ * Runs the PR review and records nothing; parks on a failed bundle, a moved
+ * tree, or no array twice. `stepsBeside` are the call steps of the calls that
+ * may run at the same time.
+ */
+export const readPrReview = async (
+  context: FlowContext,
+  stepsBeside: readonly string[] = []
+): Promise<PrReviewAnswer> => {
   const directory = makeTempDirectory(context, 'the PR review');
   // A headless reviewer lists no scratchpad, so it is handed one inside the PR
   // review folder, which the run removes.
@@ -275,27 +299,36 @@ export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
     // eslint-disable-next-line no-await-in-loop -- a retry follows the failure
     const raw = await attemptReview(
       context,
-      {bundle, directory, recheck, scratch},
+      {bundle, directory, recheck, scratch, stepsBeside},
       attempt
     );
 
-    if (raw !== undefined) {
-      const findings = addFindings(context, 'pr-review', raw);
-
-      context.state.hasPrReviewRun = true;
-
-      // A head `git rev-parse` could not read claims no coverage.
-      if (reviewedHead !== '') context.state.prReviewedHead = reviewedHead;
-
-      logEvent(context, {
-        findings: findings.filter((finding) => !isCarried(context, finding))
-          .length,
-        kind: 'pr-review',
-      });
-
-      return findings;
-    }
+    if (raw !== undefined) return {raw, reviewedHead};
   }
 
   throw unfinishedPark('the PR reviewer wrote no findings array twice');
 };
+
+/** Adds the PR review's findings to the audit's state and marks the review done. */
+export const recordPrReview = (
+  context: FlowContext,
+  {raw, reviewedHead}: PrReviewAnswer
+): Finding[] => {
+  const findings = addFindings(context, 'pr-review', raw);
+
+  context.state.hasPrReviewRun = true;
+
+  // A head `git rev-parse` could not read claims no coverage.
+  if (reviewedHead !== '') context.state.prReviewedHead = reviewedHead;
+
+  logEvent(context, {
+    findings: findings.filter((finding) => !isCarried(context, finding)).length,
+    kind: 'pr-review',
+  });
+
+  return findings;
+};
+
+/** `readPrReview`, then `recordPrReview`. */
+export const runPrReview = async (context: FlowContext): Promise<Finding[]> =>
+  recordPrReview(context, await readPrReview(context));

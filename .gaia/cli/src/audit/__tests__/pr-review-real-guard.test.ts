@@ -15,8 +15,10 @@ import {realEffects} from '../effects.js';
 import type {ModelContext} from '../model.js';
 import {callModel} from '../model.js';
 import {runPrReview} from '../pr-review.js';
+import {runReviewPair} from '../review-pair.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
+import {deferred} from './deferred.js';
 
 // The real guard script and prompts: this suite closes the gap a fake guard
 // leaves, where the driver's own call files land in the run folder between
@@ -42,7 +44,10 @@ const git = (root: string, ...args: string[]): void => {
 
 /** A fixture repository, a fake `gh`, and the flow context around them. */
 const setup = (
-  onChild: (spec: DetachedSpec) => void
+  onChild: (spec: DetachedSpec) => {
+    exited?: Promise<undefined>;
+    result?: string;
+  }
 ): {context: FlowContext; runFolder: string} => {
   const root = path.join(scratch, 'repo');
   const runFolder = path.join(root, '.gaia/local/runs/feat-x');
@@ -80,11 +85,18 @@ const setup = (
       return {exitCode: 0, stderr: '', stdout: ''};
     },
     spawnDetached: (spec) => {
-      onChild(spec);
-      writeFileSync(spec.stdoutFile, '{"result":"","session_id":"s"}');
+      const {exited, result = ''} = onChild(spec);
+
+      writeFileSync(spec.stdoutFile, JSON.stringify({result, session_id: 's'}));
       writeFileSync(spec.stderrFile, '');
 
-      return {exited: Promise.resolve({code: 0, signal: null}), pid: 0};
+      return {
+        exited: (exited ?? Promise.resolve(undefined)).then(() => ({
+          code: 0,
+          signal: null,
+        })),
+        pid: 0,
+      };
     },
   };
   const model: ModelContext = {
@@ -126,15 +138,56 @@ const outputPath = (spec: DetachedSpec): string =>
 test('the real guard passes the driver its own call files and event row', async () => {
   const {context} = setup((spec) => {
     writeFileSync(outputPath(spec), '[]');
+
+    return {};
   });
 
   await expect(runPrReview(context)).resolves.toEqual([]);
+});
+
+test('the real guard passes a first review that ends beside it with a security finding', async () => {
+  const prReviewEnd = deferred();
+  const {context} = setup((spec) => {
+    const output = outputPath(spec);
+
+    if (output === '') {
+      // The PR review ends well after this review has settled.
+      setTimeout(() => {
+        prReviewEnd.settle();
+      }, 50);
+
+      return {
+        result: JSON.stringify([
+          {
+            file: 'a.md',
+            line: 1,
+            security: true,
+            severity: 'Major',
+            summary: 'a hole',
+          },
+        ]),
+      };
+    }
+
+    writeFileSync(output, '[]');
+
+    return {exited: prReviewEnd.promise};
+  });
+
+  await expect(
+    runReviewPair(context, {label: 'Review', step: 'review'}, 'HEAD...HEAD')
+  ).resolves.toMatchObject({
+    prReview: [],
+    review: [{isSecurity: true, summary: 'a hole'}],
+  });
 });
 
 test('the real guard still stops on a reviewer write to any other run-folder file', async () => {
   const {context, runFolder} = setup((spec) => {
     writeFileSync(outputPath(spec), '[]');
     writeFileSync(path.join(runFolder, 'audit/t1/brief.md'), 'rewritten');
+
+    return {};
   });
 
   await expect(runPrReview(context)).rejects.toThrow(
@@ -146,7 +199,7 @@ test('the real guard still stops on a reviewer write to any other run-folder fil
 });
 
 test('a guard that fails writing only to stderr keeps that text in the local record, not the reason', async () => {
-  const {context} = setup(() => {});
+  const {context} = setup(() => ({}));
   const {run} = context.effects;
 
   context.effects = {

@@ -25,6 +25,12 @@ export type CallResult = {
 
 export type CallSpec = {
   agent?: string;
+  /**
+   * Settles when what runs beside this call does. Something that may write to
+   * the tree for a moment can run beside a reading call, so a changed tree is
+   * compared once more after it settles. It must never wait on this call.
+   */
+  beside?: Promise<unknown>;
   /** Deadline in seconds; `deadlineSecondsFor` gives the per-kind default. */
   deadlineSeconds: number;
   jsonSchema?: object;
@@ -317,7 +323,16 @@ export const callModel = async (
   });
   context.onRecord?.(record);
 
-  if (isReading && snapshotTree(effects, root) !== before) {
+  const isTreeChanged = (): boolean =>
+    isReading && snapshotTree(effects, root) !== before;
+  let isChanged = isTreeChanged();
+
+  if (isChanged && spec.beside !== undefined) {
+    await Promise.allSettled([spec.beside]);
+    isChanged = isTreeChanged();
+  }
+
+  if (isChanged) {
     throw unfinishedPark('a read-only step changed the tree');
   }
 

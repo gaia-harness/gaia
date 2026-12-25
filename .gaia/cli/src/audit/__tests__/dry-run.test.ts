@@ -103,10 +103,10 @@ const fixedMajor = (
   effects: ReturnType<typeof worldEffects>
 ): ScriptedCall[] => [
   reviewSays([{...major, file: 'apps/web/app/a.tsx'}]),
+  prReviewerWrites(effects, []),
   challengerSays('STANDS: the null id is reachable from the form'),
   fixer(world, effects, {changes: ['apps/web/app/a.tsx']}),
   reviewSays([]),
-  prReviewerWrites(effects, []),
 ];
 
 describe('the audit flow, dry run', () => {
@@ -119,12 +119,12 @@ describe('the audit flow, dry run', () => {
     const effects = worldEffects(world);
     const {call, specs} = scriptedCalls([
       reviewSays([major, minor]),
+      prReviewerWrites(effects, []),
       challengerSays('STANDS: the null id is reachable from the form'),
       fixer(world, effects, {
         entries: [{disposition: 'fixed', finding_class: 'defect/review#1'}],
       }),
       reviewSays([]),
-      prReviewerWrites(effects, []),
       proseSays([]),
       idle,
     ]);
@@ -134,10 +134,10 @@ describe('the audit flow, dry run', () => {
 
     expect(specs.map((spec) => spec.step)).toEqual([
       'review',
+      'pr-review-1',
       'challenge-review-1',
       'fixer-1-1',
       'fix-review-1',
-      'pr-review-1',
       'prose-check-head-1',
       'worthiness',
     ]);
@@ -145,7 +145,7 @@ describe('the audit flow, dry run', () => {
       /^\/code-review high --max-findings all base\.\.\.HEAD/
     );
     expect(specs[0]?.prompt).toContain(SHELL_ITEM);
-    expect(specs[3]?.prompt).toMatch(
+    expect(specs[4]?.prompt).toMatch(
       /^\/code-review high --max-findings all head-1\.\.\.head-2/
     );
     expect(context.state.route).toBe('specialist');
@@ -221,10 +221,10 @@ describe('the audit flow, dry run', () => {
 
     expect(specs.map((spec) => spec.step)).toEqual([
       'review',
+      'pr-review-1',
       'challenge-review-1',
       'fixer-1-1',
       'fix-review-1',
-      'pr-review-1',
       'prose-check-head-1',
       'fixer-2-1',
       'prose-check-head-1-recheck-1',
@@ -258,7 +258,7 @@ describe('the audit flow, dry run', () => {
     );
   });
 
-  test('a Critical still standing after both fix reviews goes to the judge, whose park stops the flow before the PR review', async () => {
+  test('a Critical still standing after both fix reviews goes to the judge, whose park stops the flow before the last round', async () => {
     const world = newWorld();
     const effects = worldEffects(world);
     const critical = {...major, severity: 'Critical'};
@@ -268,6 +268,7 @@ describe('the audit flow, dry run', () => {
       });
     const {call, specs} = scriptedCalls([
       reviewSays([critical]),
+      prReviewerWrites(effects, []),
       challengerSays('STANDS'),
       fixes('defect/review#1'),
       reviewSays([critical]),
@@ -293,6 +294,7 @@ describe('the audit flow, dry run', () => {
     );
     expect(specs.map((spec) => spec.step)).toEqual([
       'review',
+      'pr-review-1',
       'challenge-review-1',
       'fixer-1-1',
       'fix-review-1',

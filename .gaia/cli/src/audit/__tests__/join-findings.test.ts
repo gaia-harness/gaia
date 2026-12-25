@@ -1,0 +1,137 @@
+import {describe, expect, test} from 'vitest';
+import {JOINED_NOTICE, joinSameLine} from '../join-findings.js';
+import {runFlow} from '../run.js';
+import type {Finding, FlowContext} from '../state.js';
+import {fakeEffects} from './fake-effects.js';
+import {finding, flowContext} from './fix-world.js';
+import {harness, MAJOR, MINOR} from './run-harness.js';
+
+const HEAD = 'a'.repeat(40);
+
+const first = (overrides: Partial<Finding> = {}): Finding =>
+  finding({
+    failureScenario: 'a null id crashes',
+    id: 'review#1',
+    line: 12,
+    raisedAt: HEAD,
+    source: 'review',
+    summary: 'reads a null id',
+    ...overrides,
+  });
+
+const second = (overrides: Partial<Finding> = {}): Finding =>
+  first({
+    failureScenario: 'the total is off by one',
+    id: 'pr-review#1',
+    source: 'pr-review',
+    summary: 'counts one too many',
+    ...overrides,
+  });
+
+const join = (found: Finding[]): FlowContext => {
+  const context = flowContext(fakeEffects(), async () => {
+    throw new Error('no call');
+  });
+
+  context.state.findings.push(...found);
+  joinSameLine(context, found);
+
+  return context;
+};
+
+describe('joinSameLine', () => {
+  test('two reviews of one line become one entry with both texts and the higher severity', () => {
+    const {state} = join([
+      first({severity: 'Minor'}),
+      second({challenger: 'stands', severity: 'Major'}),
+    ]);
+
+    expect(state.findings).toHaveLength(1);
+    expect(state.findings[0]).toMatchObject({
+      challenger: 'stands',
+      id: 'review#1',
+      severity: 'Major',
+    });
+    const {failureScenario, summary} = state.findings[0]!;
+
+    expect(failureScenario.startsWith(JOINED_NOTICE)).toBe(true);
+
+    for (const text of ['a null id crashes', 'the total is off by one']) {
+      expect(failureScenario).toContain(text);
+    }
+
+    for (const text of ['reads a null id', 'counts one too many']) {
+      expect(summary).toContain(text);
+      expect(failureScenario).toContain(text);
+    }
+  });
+
+  test.each<[string, Partial<Finding>]>([
+    ['on another line', {line: 13}],
+    ['with no line', {line: undefined}],
+    ['in another file', {file: 'src/b.ts'}],
+    ['already refuted', {outcome: 'refuted'}],
+    ['raised on another head', {raisedAt: 'b'.repeat(40)}],
+    ['holding a requirement conflict', {challenger: 'requirement-conflict'}],
+    ['from the same review', {source: 'review'}],
+  ])('a finding %s keeps its own entry', (_name, overrides) => {
+    expect(join([first(), second(overrides)]).state.findings).toHaveLength(2);
+  });
+
+  test('two findings that both name no line keep their entries', () => {
+    const line = undefined;
+
+    expect(join([first({line}), second({line})]).state.findings).toHaveLength(
+      2
+    );
+  });
+
+  test('a security mark on either one covers the entry', () => {
+    const {state} = join([
+      first(),
+      second({isFlaggedSecurity: true, isSecurity: true}),
+    ]);
+
+    expect(state.findings).toMatchObject([
+      {isFlaggedSecurity: true, isSecurity: true},
+    ]);
+    expect(state.findings[0]?.isSecurityByWords).not.toBe(true);
+  });
+});
+
+test('of two defects on one line, the one left standing is still fixed when the other is refuted', async () => {
+  const run = harness({
+    prReview: [{...MAJOR, raisedAt: HEAD, summary: 'counts one too many'}],
+    reviews: {review: [{...MAJOR, raisedAt: HEAD, summary: 'reads a null'}]},
+  });
+  const fixed: string[] = [];
+  const {runFix} = run.steps;
+
+  run.steps.challengeFindings = async (_context, findings) => {
+    for (const entry of findings) {
+      if (entry.id === 'review#1') entry.outcome = 'refuted';
+    }
+  };
+
+  run.steps.runFix = async (context, label, findings) => {
+    fixed.push(...findings.map(({summary}) => summary));
+
+    return runFix(context, label, findings);
+  };
+  await runFlow(run.context, run.steps);
+
+  expect(fixed).toEqual(['counts one too many']);
+});
+
+test('one defect both reviews raise is fixed as one entry', async () => {
+  const run = harness({
+    prReview: [{...MINOR, raisedAt: HEAD}],
+    reviews: {review: [{...MAJOR, raisedAt: HEAD}]},
+  });
+
+  await runFlow(run.context, run.steps);
+
+  expect(
+    run.context.state.findings.map(({id, outcome}) => [id, outcome])
+  ).toEqual([['review#1', 'fixed']]);
+});
