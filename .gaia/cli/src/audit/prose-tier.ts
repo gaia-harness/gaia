@@ -3,8 +3,8 @@
  * Markdown proven prose only, or the whole branch is a wiki wording change, so
  * no code review runs. The final gate, the prose check over the changes (its
  * fixes take a fix review, as any fix does), then the CI wait. On a whole
- * branch, a false sentence the pull request wrote and no fix settled parks the
- * run.
+ * branch, a sentence the pull request wrote that is false, or that contradicts
+ * another, parks the run when no fix settled it.
  */
 import {recordedAccepts, settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';

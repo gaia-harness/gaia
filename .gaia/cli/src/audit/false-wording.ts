@@ -1,7 +1,7 @@
 /**
- * The park on a false sentence the pull request wrote. On a whole-branch
- * wording run no other reviewer reads those sentences, so one left unfixed
- * stops the run instead of being recorded.
+ * The park on a sentence the pull request wrote that is false or contradicts
+ * another. On a whole-branch wording run no other reviewer reads those
+ * sentences, so one left unfixed stops the run instead of being recorded.
  */
 import {onOneLine} from '../residue/left-row.js';
 import {settlingAccepts} from './accept-settle.js';
@@ -108,6 +108,8 @@ export const parkOnFalseWording = (context: FlowContext): void => {
  * Runs `stage`. A park of its own on other findings also stops on the false
  * wording standing by then: once a person accepts a park, the rerun only
  * carries that wording, so it would end clean on what no person accepted.
+ * A requirement-conflict park stays as it is: the next run after its accept is
+ * the full audit, whose review reads the whole branch.
  */
 export const stoppingOnFalseWording = async (
   context: FlowContext,
@@ -116,7 +118,11 @@ export const stoppingOnFalseWording = async (
   try {
     await stage();
   } catch (error) {
-    if (!(error instanceof AuditStop) || error.stopping.length === 0) {
+    if (
+      !(error instanceof AuditStop) ||
+      error.stopping.length === 0 ||
+      context.state.isConflictPark === true
+    ) {
       throw error;
     }
 

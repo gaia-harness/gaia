@@ -41660,7 +41660,7 @@ var stoppingOnFalseWording = async (context, stage2) => {
   try {
     await stage2();
   } catch (error62) {
-    if (!(error62 instanceof AuditStop) || error62.stopping.length === 0) {
+    if (!(error62 instanceof AuditStop) || error62.stopping.length === 0 || context.state.isConflictPark === true) {
       throw error62;
     }
     const { isReasonShown, isUnfinishedOnly, message, stopping, verdict } = error62;

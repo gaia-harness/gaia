@@ -129,7 +129,7 @@ describe('the wording check of a whole branch', () => {
     ['a sentence with no line', {line: 0}],
     ['a quote that is not on its line', {text: 'Another claim'}],
     [
-      'a quote that starts on the line after its own',
+      'a quote that starts on the line after the one it names',
       {line: 1, text: 'An older line.'},
     ],
     [
@@ -181,8 +181,8 @@ describe('the wording check of a whole branch', () => {
     );
   });
 
-  // The rerun after an accepted park only carries this wording, so the park
-  // must name it.
+  // The rerun after an accepted park only carries false wording, so the
+  // park must name it.
   test.each<[string, Report, number]>([
     ['names a false sentence', {}, 2],
     ['does not name a long one', {criterion: 'brief'}, 1],
@@ -213,6 +213,25 @@ describe('the wording check of a whole branch', () => {
       });
     }
   );
+
+  test('a requirement-conflict park keeps only its conflicts', async () => {
+    const found = wording({});
+    const {context, steps} = harness([found]);
+    const conflict = finding({file: PAGE, id: 'fix-review#1'});
+
+    context.state.tier = plan();
+
+    steps.runProseCheck = async () => {
+      context.state.findings.push(found, conflict);
+      context.state.isConflictPark = true;
+
+      throw new AuditStop('parked', 'a conflict', [conflict]);
+    };
+
+    expect(await stopOf(runProseTier(context, steps))).toMatchObject({
+      stopping: [conflict],
+    });
+  });
 
   test('one a person accepted does not stop the run again', async () => {
     const found = wording({});
