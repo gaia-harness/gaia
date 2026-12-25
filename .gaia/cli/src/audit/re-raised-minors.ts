@@ -12,10 +12,12 @@ import type {Finding, FlowContext} from './state.js';
 import {isAbandonedFixNote, isCriticalOrMajor, isFixerNote} from './state.js';
 import {git} from './step-helpers.js';
 
-// Whether `raised` cites the line `entry` does, each counted in the commit that
-// raised it. In the full loop, only while the file is unchanged between them;
-// outside it, two that cite no line cite the same one.
-const isSameLine = (
+/**
+ * Whether `raised` cites the line `entry` does, each counted in the commit that
+ * raised it. In the full loop, only while the file is unchanged between them;
+ * outside it, two that cite no line cite the same one.
+ */
+export const isSameLine = (
   context: FlowContext,
   entry: Finding,
   raised: Finding
@@ -185,27 +187,33 @@ const foldReRaised = (
 };
 
 /**
- * Drops from the run each finding `foldReRaised` gives. Returns whether a
- * finding is still held, for the caller's own lists.
+ * Drops each of `dropped` from the run. Returns whether a finding is still held,
+ * for the caller's own lists.
  */
-export const dropReRaised = (
-  context: FlowContext,
-  found: readonly Finding[],
-  carried: readonly Finding[]
+export const dropFindings = (
+  {state}: Pick<FlowContext, 'state'>,
+  dropped: ReadonlySet<Finding>
 ): ((finding: Finding) => boolean) => {
-  const folded = foldReRaised(context, found, carried);
-  const isKept = (finding: Finding): boolean => !folded.has(finding);
+  const isKept = (finding: Finding): boolean => !dropped.has(finding);
 
-  context.state.findings = context.state.findings.filter(isKept);
+  state.findings = state.findings.filter(isKept);
 
   return isKept;
 };
 
+/** `dropFindings` of each finding `foldReRaised` gives. */
+export const dropReRaised = (
+  context: FlowContext,
+  found: readonly Finding[],
+  carried: readonly Finding[]
+): ((finding: Finding) => boolean) =>
+  dropFindings(context, foldReRaised(context, found, carried));
+
 /**
  * A review's `found` outside the full loop, less each Minor that raises again
  * one already tried (`isTriedMinor`), which is dropped from the run too: the
- * earlier entry keeps tracking it, and `authoredOpenMinors` says whether a fix
- * takes that one again.
+ * earlier entry keeps tracking it, and `authoredOpenMinors` and
+ * `sharedAbandonMinors` say whether a fix takes that one again.
  */
 export const foldTriedMinors = (
   context: FlowContext,

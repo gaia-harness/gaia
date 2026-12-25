@@ -102,8 +102,8 @@ folder_listing() {
 # acts on, loses its write backstop.
 #
 # <exempt>, newline-separated absolute paths, are left out too: the files the
-# audit driver itself writes for this review's own model call, which land
-# between snapshot and compare. Only the named files go; a reviewer write to
+# audit driver and the calls beside this review write during its model call,
+# which land between snapshot and compare. Only the named files go; a reviewer write to
 # one of them passes.
 run_folder_listing() {
   local main_root="$1" run_folder="$2" exempt="${3:-}"
@@ -149,7 +149,7 @@ track_scratch_directory() {
 #     absent from <head>'s last 500 commits;
 #   - a pull-request-keyed file (stopping-<n>.json, security-<n>.json,
 #     security-<n>.<time>.json, security-preexisting-<n>-<time>-<random>.json,
-#     security-seen-<n>) of another pull request;
+#     security-seen-<n>, suite-owed-<n>) of another pull request;
 #   - an atomic-write temp file (<name>.tmp.<hex>), an in-flight write no
 #     reader opens; its rename lands as a real file the check sees.
 # Everything else stays, including any file that cannot be attributed. A
@@ -174,7 +174,7 @@ audit_listing() {
     name="${file#"$record_directory"/}"
     if [[ "$name" =~ ^[^/]+\.tmp\.[0-9a-f]+$ ]]; then
       printf '%s\n' "$file" >>"$scratch/dropped"
-    elif [[ "$name" =~ ^(stopping|security|security-preexisting|security-seen)-([0-9]+)([-.][^/]*)?$ ]]; then
+    elif [[ "$name" =~ ^(stopping|security|security-preexisting|security-seen|suite-owed)-([0-9]+)([-.][^/]*)?$ ]]; then
       [ "${BASH_REMATCH[2]}" = "$pr" ] || printf '%s\n' "$file" >>"$scratch/dropped"
     elif [ -n "$recent" ] && [[ "$name" =~ ^(record|accept)-([0-9a-f]{40})\.json$ ]]; then
       grep -qx -- "${BASH_REMATCH[2]}" <<<"$recent" || printf '%s\n' "$file" >>"$scratch/dropped"

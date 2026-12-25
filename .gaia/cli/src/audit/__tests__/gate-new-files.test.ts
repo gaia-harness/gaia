@@ -88,12 +88,12 @@ describe(
       expect(git(context.root, 'diff', '--cached', '--name-only')).toBe('');
     });
 
-    test.each([['split/'], ['split/*.ts']])(
+    test.each([['split/'], ['split/*.md']])(
       'marks the untracked files the declared pathspec %s names',
       async (declared) => {
         const context = setup();
 
-        write(context.root, 'split/a.ts', 'export {};\n');
+        write(context.root, 'split/a.md', 'one\n');
 
         await runFixGate(context, 'fix-1-1', {
           manifestStep: noManifestStep,
@@ -102,7 +102,7 @@ describe(
 
         expect(
           readFileSync(path.join(context.root, 'seen.txt'), 'utf8')
-        ).toContain('split/a.ts');
+        ).toContain('split/a.md');
         expect(git(context.root, 'diff', '--cached', '--name-only')).toBe('');
       }
     );

@@ -16,8 +16,10 @@ import {settleDeferredAgain} from '../re-report.js';
 import {leftStandingTag} from '../reason-tags.js';
 import type {RecordFinding} from '../record.js';
 import {heldRunFindings, recheckFindings} from '../review-scope.js';
-import {addFindings, runReview} from '../review.js';
+import {addFindings} from '../review.js';
+import {runReview} from '../run-review.js';
 import {reopenDeferredSecurity} from '../run-security.js';
+import {findingOutcomes, SUITE_SOURCE} from '../state.js';
 import type {Finding, FlowContext} from '../state.js';
 import {summary as auditSummary} from './comment-fixtures.js';
 import type {FakeEffects} from './fake-effects.js';
@@ -111,6 +113,15 @@ test.each([
 
   expect(recheckFindings([ruled])[0]?.challenged).toBe(challenged);
 });
+
+test.each(findingOutcomes)(
+  'a failing test suite with the outcome %s is never handed to a later review',
+  (outcome) => {
+    expect(
+      recheckFindings([newFinding({outcome, source: SUITE_SOURCE})])
+    ).toEqual([]);
+  }
+);
 
 test('the review event counts only the findings no earlier run carried', async () => {
   const context = carrying('fixed');

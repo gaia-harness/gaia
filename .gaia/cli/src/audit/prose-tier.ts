@@ -7,6 +7,7 @@
 import {recordedAccepts, settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import {authoredLines} from './authored-lines.js';
+import {reviewOnce} from './bounded-rounds.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {settleCarriedLeftovers, settleLeftovers} from './leftover-settle.js';
@@ -14,7 +15,7 @@ import {standingPriorFindings} from './parked-minors.js';
 import type {RecordFinding} from './record.js';
 import type {Flow} from './run-repair.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
-import {ciPath, proseCheck, reviewOnce} from './run.js';
+import {ciPath, proseCheck} from './run.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {carryLeftovers} from './worthiness-recorded.js';

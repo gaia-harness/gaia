@@ -4,7 +4,7 @@
  * spent. Each scenario walks the whole flow from route to leftovers.
  */
 import {describe, expect, test} from 'vitest';
-import {finalTierSteps, fixTierSteps, valueSetsStep} from '../gate.js';
+import {finalTierSteps} from '../gate.js';
 import {explainedPark} from '../model.js';
 import {runFlow} from '../run.js';
 import type {FakeEffects} from './fake-effects.js';
@@ -97,34 +97,38 @@ const untrue = {
 };
 
 // A Major on the web app file the prose findings cite, fixed and reviewed
-// clean, so the driver has committed prose for the check to read.
+// clean, so the driver has committed prose for the check to read; the check beside that
+// review finds none of it wrong.
 const fixedMajor = (
   world: ReturnType<typeof newWorld>,
   effects: ReturnType<typeof worldEffects>
 ): ScriptedCall[] => [
   reviewSays([{...major, file: 'apps/web/app/a.tsx'}]),
+  prReviewerWrites(effects, []),
   challengerSays('STANDS: the null id is reachable from the form'),
   fixer(world, effects, {changes: ['apps/web/app/a.tsx']}),
   reviewSays([]),
-  prReviewerWrites(effects, []),
+  proseSays([]),
 ];
 
 describe('the audit flow, dry run', () => {
   test('specialist route: a Major is challenged, fixed and re-reviewed, a Minor recorded; the rest of the flow runs once', async () => {
     const world = newWorld({
       auditChanged: ['src/a.ts', 'scripts/b.sh'],
+      fixChanged: ['src/a.ts'],
       route: 'full\tthe branch touches a shell script',
       worthinessRoutes: [[testElement('evaluate')], [testElement('fix')]],
     });
     const effects = worldEffects(world);
     const {call, specs} = scriptedCalls([
       reviewSays([major, minor]),
+      prReviewerWrites(effects, []),
       challengerSays('STANDS: the null id is reachable from the form'),
       fixer(world, effects, {
         entries: [{disposition: 'fixed', finding_class: 'defect/review#1'}],
       }),
       reviewSays([]),
-      prReviewerWrites(effects, []),
+      proseSays([]),
       proseSays([]),
       idle,
     ]);
@@ -134,10 +138,11 @@ describe('the audit flow, dry run', () => {
 
     expect(specs.map((spec) => spec.step)).toEqual([
       'review',
+      'pr-review-1',
       'challenge-review-1',
       'fixer-1-1',
       'fix-review-1',
-      'pr-review-1',
+      'fix-review-1-wording',
       'prose-check-head-1',
       'worthiness',
     ]);
@@ -145,8 +150,10 @@ describe('the audit flow, dry run', () => {
       /^\/code-review high --max-findings all base\.\.\.HEAD/
     );
     expect(specs[0]?.prompt).toContain(SHELL_ITEM);
-    expect(specs[3]?.prompt).toMatch(
-      /^\/code-review high --max-findings all head-1\.\.\.head-2/
+    // This world cannot tell whether the fixed file is protected, so the fix
+    // review reads the whole branch.
+    expect(specs[4]?.prompt).toMatch(
+      /^\/code-review high --max-findings all base\.\.\.HEAD/
     );
     expect(context.state.route).toBe('specialist');
     expect(
@@ -158,11 +165,17 @@ describe('the audit flow, dry run', () => {
     expect(context.state.fixes.map((fix) => fix.outcome)).toEqual([
       'committed',
     ]);
-    expect(ranGateSteps(world)).toEqual(
-      [valueSetsStep, ...fixTierSteps, ...finalTierSteps].map(
-        (step) => step.name
-      )
-    );
+    // The suite runs once, beside the fix review and not before the commit.
+    expect(ranGateSteps(world)).toEqual([
+      'lint',
+      'value-sets',
+      'typecheck',
+      'unit',
+      ...finalTierSteps.map((step) => step.name),
+    ]);
+    expect(
+      world.runs.findIndex((argv) => argv.includes('test:ci'))
+    ).toBeGreaterThan(world.runs.findIndex((argv) => argv.includes('push')));
     expect(context.state.leftovers).toEqual([
       {
         class: 'worthiness/fix',
@@ -221,10 +234,11 @@ describe('the audit flow, dry run', () => {
 
     expect(specs.map((spec) => spec.step)).toEqual([
       'review',
+      'pr-review-1',
       'challenge-review-1',
       'fixer-1-1',
       'fix-review-1',
-      'pr-review-1',
+      'fix-review-1-wording',
       'prose-check-head-1',
       'fixer-2-1',
       'prose-check-head-1-recheck-1',
@@ -258,7 +272,7 @@ describe('the audit flow, dry run', () => {
     );
   });
 
-  test('a Critical still standing after both fix reviews goes to the judge, whose park stops the flow before the PR review', async () => {
+  test('a Critical still standing after both fix reviews goes to the judge, whose park stops the flow before the last round', async () => {
     const world = newWorld();
     const effects = worldEffects(world);
     const critical = {...major, severity: 'Critical'};
@@ -268,12 +282,15 @@ describe('the audit flow, dry run', () => {
       });
     const {call, specs} = scriptedCalls([
       reviewSays([critical]),
+      prReviewerWrites(effects, []),
       challengerSays('STANDS'),
       fixes('defect/review#1'),
       reviewSays([critical]),
+      proseSays([]),
       challengerSays('STANDS'),
       fixes('defect/fix-review-1#1'),
       reviewSays([critical]),
+      proseSays([]),
       challengerSays('STANDS'),
       () => ({
         structured: {
@@ -293,12 +310,15 @@ describe('the audit flow, dry run', () => {
     );
     expect(specs.map((spec) => spec.step)).toEqual([
       'review',
+      'pr-review-1',
       'challenge-review-1',
       'fixer-1-1',
       'fix-review-1',
+      'fix-review-1-wording',
       'challenge-fix-review-1-1',
       'fixer-2-1',
       'fix-review-2',
+      'fix-review-2-wording',
       'challenge-fix-review-2-1',
       'judge-fix-review-2-1',
     ]);

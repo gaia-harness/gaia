@@ -14,8 +14,16 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **A specialist audit finishes sooner:** `gaia audit run --specialist`, and `--loop` with it, now runs both of its first reviews at the same time, and can run your full test suite and the check of its own new comments and docs beside a review of a fix. What they find is fixed together where it can be, so fewer findings cost a fix round of their own. A run still never ends clean before the suite passes on every fix that could affect it (#4560, #4563, #4564).
+
 ### Fixed
 
+- **Clearer audit and cost text:** when the audit's review is refused a path, it is now told to open a file its prompt names with the Read tool; its requirement step no longer expects a pull request's issues grouped by who wrote them; and the cost help no longer promises a box where one line prints (#4484, #4271, #4486).
+- **While the autonomy switch is on, a sub-agent can no longer end the run:** when a protected edit, a question only a person can answer or a merge is refused, a sub-agent is now told to stop and report to the agent that started it, and a park it tries is refused. Before, it was given the park command, which ended the whole run even when the main session could have gone on (#4541).
+- **Park comments now shorten local paths:** in the question or detail that a parked run posts on its pull request, paths inside the project are made relative and your home folder is written `~`. The run's saved state keeps the full paths (#4541).
+- **A script Claude may not run directly is also refused behind grouped shell options:** `bash -euo pipefail <script>` was let through for GAIA's own hook-only scripts and is now refused like `bash <script>` (#4541).
 - **The test review no longer passes when its tools cannot run:** if TypeScript is not installed, is a 7.x release, or the tool reading your tests crashes, the merge now stops and names the cause and the next step, and the audit reports that the check could not run, instead of treating every changed test as nothing to review. A file that only fails to parse is still skipped.
 - **Unattended runs can no longer change the code that picks which tests get reviewed:** a change there now stops for a person.
 
