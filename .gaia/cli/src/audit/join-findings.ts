@@ -16,11 +16,11 @@ export const JOINED_NOTICE =
 
 /**
  * Whether `finding` may join another: open, on a line, raised on this head by
- * this run, and with no ruling or accept of its own that the other lacks. A
- * requirement conflict keeps its own entry, since its direction answers only it;
- * the wording check gives every finding a direction, which the entry keeps. A
- * Critical or Major its reviewer flagged security keeps its own too, since the
- * check of the merge base proves one finding.
+ * this run, no sibling of another finding, and with no ruling or accept of its
+ * own that the other lacks. A requirement conflict keeps its own entry, since its
+ * direction answers only it; the wording check gives every finding a direction,
+ * which the entry keeps. A Critical or Major its reviewer flagged security keeps
+ * its own too, since the check of the merge base proves one finding.
  */
 const isJoinable = (context: FlowContext, finding: Finding): boolean =>
   finding.outcome === 'open' &&
