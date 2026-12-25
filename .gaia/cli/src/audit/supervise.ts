@@ -78,9 +78,9 @@ const noteDescendantGroups = (
   return true;
 };
 
-// Session hooks leave these running past a child. They write no tracked file,
-// only ignored state such as `.gaia/local` and `.notebook`, and the run waits
-// for them at its end.
+// Session hooks leave these running past a child. They change no file
+// git tracks or lists as untracked (the state reaper also drops stash entries),
+// and the run waits for them at its end.
 const HOOK_SCRIPT = /\/(?:usage-flush|state-reaper|notebook\/reconcile)\.sh /;
 
 /**
