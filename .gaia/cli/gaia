@@ -27951,7 +27951,7 @@ var parseObject = (text) => {
 var streamEvents = (text) => text.split("\n").flatMap((line) => parseObject(line) ?? []);
 var parseChildOutput = (text = "") => {
   const whole = parseObject(text);
-  if (whole !== void 0 && (whole.type === void 0 || whole.type === "result")) {
+  if (whole !== void 0 && !Array.isArray(whole) && (whole.type === void 0 || whole.type === "result")) {
     return whole;
   }
   const events = streamEvents(text);

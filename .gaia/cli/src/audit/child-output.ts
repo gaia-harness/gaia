@@ -53,17 +53,20 @@ const streamEvents = (text: string): StreamEvent[] =>
 
 /**
  * A child's result: the one object `--output-format json` prints, or the
- * `result` event that ends a `stream-json` one. Output with neither is cut off:
- * a child that was stopped or died, of which only the session id is read, and
- * only once a model turn is in it: the id is printed before then, and resuming
- * it finds no conversation.
+ * `result` event that ends a `stream-json` output or a verbose `json` array.
+ * Output with neither is cut off: a child that was stopped or died, of which
+ * only the session id is read, and only once a model turn is in it: the id is
+ * printed before then, and resuming it finds no conversation.
  */
 export const parseChildOutput = (text = ''): ChildOutput => {
   const whole = parseObject(text);
 
-  // A stream of one event parses whole too; only its type tells it apart.
+  // A stream of one event parses whole too; only its type tells it apart. An
+  // array is what `json` prints when the user's settings turn `verbose` on: the
+  // stream's events, on one line.
   if (
     whole !== undefined &&
+    !Array.isArray(whole) &&
     (whole.type === undefined || whole.type === 'result')
   ) {
     return whole;
@@ -86,8 +89,8 @@ export const parseChildOutput = (text = ''): ChildOutput => {
 };
 
 /**
- * When the limit that refused a `stream-json` child ends, in milliseconds since
- * the epoch; undefined when its stream names no such time.
+ * When the limit that refused a child ends, in milliseconds since the epoch;
+ * undefined when its output names no such time, as plain `json` never does.
  */
 const limitResetOf = (text = ''): number | undefined => {
   const info = streamEvents(text).findLast(
