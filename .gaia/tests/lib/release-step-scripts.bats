@@ -1,11 +1,10 @@
 #!/usr/bin/env bats
 # Release steps, each run from its own script text: the release workflow's
 # CHANGELOG extraction, which composes the GitHub release body, and in
-# /gaia-release the tag blocks, the create-gaia blocks, the publish wait and
-# the release notes block. The create-gaia blocks must stop on work already in
-# that checkout or a failed update of it. A block that acts on a sibling checkout
-# names it itself, because no shell variable survives from one Bash call to the
-# next.
+# /gaia-release the create-gaia blocks, the publish wait and the release notes
+# block. The create-gaia blocks must stop on work already in that checkout or a
+# failed update of it. A block that acts on a sibling checkout names it itself,
+# because no shell variable survives from one Bash call to the next.
 #
 # Assertion style per .claude/rules/bats-assertions.md: no bare mid-test
 # [[ ... ]]; POSIX [ ] and grep.
@@ -15,10 +14,7 @@
 setup() {
   REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../../.." && pwd)"
   RELEASE_YML="$REPO_ROOT/.github/workflows/release.yml"
-  RELEASE_SKILL="$REPO_ROOT/.claude/skills/gaia-release/SKILL.md"
-  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-  export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@example.com
-  export GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@example.com
+  source "$REPO_ROOT/.gaia/tests/helpers/release-step.sh"
 }
 
 # The run script of the workflow step named `$1`.
@@ -124,31 +120,6 @@ run_create_gaia_block() {
   run_create_gaia_block "$BATS_TEST_TMPDIR/unpushed"
   [ "$status" -eq 1 ]
   grep -qF 'has unpushed commits' <<<"$output"
-}
-
-# Writes each bash block of the /gaia-release step numbered `$1` to its own file,
-# `block-<n>.sh`, in the current directory.
-step_blocks() {
-  awk -v heading="### $1." '
-    index($0, heading) == 1 { seen = 1; next }
-    seen && !inside && /^##/ { exit }
-    seen && /^```bash$/ { inside = 1; count++; next }
-    inside && /^```$/ { inside = 0; next }
-    inside { print > ("block-" count ".sh") }
-  ' "$RELEASE_SKILL"
-}
-
-# Fills the placeholders a block leaves to the session, in every extracted block:
-# `$1` is the sibling checkout, `$2` the version.
-fill_placeholders() {
-  local file
-  for file in block-*.sh; do
-    sed -e "s|/abs/path/to/create-gaia|$1|g" \
-      -e "s|/abs/path/to/website|$1|g" \
-      -e 's|<RELEASE_BRANCH>|release/9.9.9|g' \
-      -e "s|<NEW_VERSION>|$2|g" \
-      -e 's|<CG_N>|1|g' -e 's|<N>|1|g' "$file" > filled && cp filled "$file"
-  done
 }
 
 # Puts `gh`, `npm`, `curl` and `sleep` stubs first on PATH. Each of the first
@@ -272,80 +243,6 @@ make_release_checkouts() {
   rm -f "$notes"
   [ "$status" -ne 0 ]
   [ ! -e gh.log ]
-}
-
-# A gaia checkout on a release branch, with a main check that exits `$2` and a
-# release CLI that tags HEAD.
-make_tag_checkout() {
-  git init -q --bare -b main "$1/origin.git"
-  git clone -q "$1/origin.git" "$1/gaia" 2>/dev/null
-  git -C "$1/gaia" commit -q --allow-empty -m squash
-  git -C "$1/gaia" push -q -u origin main
-  git -C "$1/gaia" checkout -q -b release/9.9.9
-  mkdir -p "$1/gaia/.gaia/scripts" "$1/gaia/.gaia/cli"
-  printf 'echo checked >> "%s/checked"\nexit %s\n' "$1" "$2" > "$1/gaia/.gaia/scripts/verify-main-green.sh"
-  printf '#!/bin/sh\ngit tag v9.9.9\n' > "$1/gaia/.gaia/cli/gaia-maintainer"
-  chmod +x "$1/gaia/.gaia/cli/gaia-maintainer"
-}
-
-# Puts a `gh` first on PATH that answers `$1`.
-stub_squash_commit() {
-  mkdir -p "$BATS_TEST_TMPDIR/squash-stub"
-  printf '#!/bin/sh\necho %s\n' "$1" > "$BATS_TEST_TMPDIR/squash-stub/gh"
-  chmod +x "$BATS_TEST_TMPDIR/squash-stub/gh"
-  PATH="$BATS_TEST_TMPDIR/squash-stub:$PATH"
-}
-
-# Runs the block that checks main, from the gaia checkout under `$1`.
-run_check_block() {
-  local check_block
-  check_block="$(grep -l 'verify-main-green' block-*.sh)"
-  [ -f "$check_block" ] || return 1
-  cd "$1/gaia" || return 1
-  run bash "$BATS_TEST_TMPDIR/$check_block"
-  cd "$BATS_TEST_TMPDIR" || return 1
-}
-
-# bats test_tags=protected
-@test "/gaia-release creates no release tag while main is not green or cannot be updated, or HEAD is not the squash commit" {
-  cd "$BATS_TEST_TMPDIR" || return 1
-  step_blocks 11
-  [ -s block-1.sh ]
-  fill_placeholders "$BATS_TEST_TMPDIR/create-gaia" 9.9.9
-
-  make_tag_checkout "$BATS_TEST_TMPDIR/unfinished" 3
-  run_check_block "$BATS_TEST_TMPDIR/unfinished"
-  [ "$status" -eq 3 ]
-  [ -z "$(git -C "$BATS_TEST_TMPDIR/unfinished/gaia" tag)" ]
-
-  make_tag_checkout "$BATS_TEST_TMPDIR/offline" 0
-  git -C "$BATS_TEST_TMPDIR/offline/gaia" remote set-url origin "$BATS_TEST_TMPDIR/missing.git"
-  run_check_block "$BATS_TEST_TMPDIR/offline"
-  [ "$status" -ne 0 ]
-  [ ! -e "$BATS_TEST_TMPDIR/offline/checked" ]
-
-  # main is held by another worktree, so the checkout fails.
-  make_tag_checkout "$BATS_TEST_TMPDIR/held" 0
-  git -C "$BATS_TEST_TMPDIR/held/gaia" worktree add -q "$BATS_TEST_TMPDIR/held/other" main
-  run_check_block "$BATS_TEST_TMPDIR/held"
-  [ "$status" -ne 0 ]
-  [ ! -e "$BATS_TEST_TMPDIR/held/checked" ]
-
-  # The tag command is its own block, which the green path runs after the check.
-  make_tag_checkout "$BATS_TEST_TMPDIR/green" 0
-  run_check_block "$BATS_TEST_TMPDIR/green"
-  [ "$status" -eq 0 ]
-  [ -z "$(git -C "$BATS_TEST_TMPDIR/green/gaia" tag)" ]
-  cd "$BATS_TEST_TMPDIR/green/gaia" || return 1
-  # gh names the squash commit: first another one, as when main has moved on.
-  stub_squash_commit 0000000000000000000000000000000000000000
-  run bash "$BATS_TEST_TMPDIR/block-2.sh"
-  [ "$status" -ne 0 ]
-  [ -z "$(git tag)" ]
-  stub_squash_commit "$(git rev-parse HEAD)"
-  run bash "$BATS_TEST_TMPDIR/block-2.sh"
-  [ "$status" -eq 0 ]
-  [ "$(git tag)" = v9.9.9 ]
 }
 
 # Runs the step 12 blocks that confirm the publish, in order, each in its own

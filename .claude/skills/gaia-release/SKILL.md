@@ -182,19 +182,20 @@ The merge above is already queued, and this script issues no `gh pr merge` of it
 ```bash
 git checkout main || exit 1
 git pull --ff-only origin main || exit 1
-git log -1 --oneline    # verify this is the release PR's squash commit
+git checkout --detach "$(gh pr view <N> --json mergeCommit --jq .mergeCommit.oid)" || exit 1
 bash .gaia/scripts/verify-main-green.sh --sha "$(git rev-parse HEAD)"
 ```
 
-Run the tag only when the check exits 0. The squash commit's own push run starts at merge, so the check usually exits 3 here: wait with the `gh run watch <id> --exit-status` it names, then run the check again. Any other non-zero, STOP and relay the refusal as in Step 1; never tag a red main.
+Run the tag only when the check exits 0. The squash commit's own push run starts at merge, so the check usually exits 3 here: wait with the `gh run watch <id> --exit-status` it names, then run the block above again. Any other non-zero, STOP and relay the refusal as in Step 1; never tag a red main.
 
 ```bash
 [ "$(git rev-parse HEAD)" = "$(gh pr view <N> --json mergeCommit --jq .mergeCommit.oid)" ] \
   || { echo "could not confirm that HEAD is the release PR's squash commit, so nothing was tagged"; exit 1; }
-.gaia/cli/gaia-maintainer release commit-and-tag --tag
+.gaia/cli/gaia-maintainer release commit-and-tag --tag || exit 1
+git checkout main && git pull --ff-only origin main
 ```
 
-On that refusal, STOP and report it.
+On a non-zero exit, STOP and report the reason.
 
 `commit-and-tag --tag` prints `REFUSED:` for a tag below the major-version floor (see `wiki/concepts/Release Workflow.md`, Cutting a release), and also when it cannot read origin's tags or parse the `package.json` major; the message names which. Fix the network or the version string for the latter two instead of re-bumping.
 
