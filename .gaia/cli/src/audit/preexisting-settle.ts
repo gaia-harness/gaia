@@ -10,11 +10,12 @@ import type {CheckRunner} from './check-sandbox.js';
 import {isProtectedCritical} from './leftover-settle.js';
 import {hunksBetween, isLineRemoved, shiftedLine} from './line-shift.js';
 import {provePreexisting} from './preexisting-check.js';
-import {findingFile, isFlagged, statedProblem} from './run-security.js';
+import {isFlagged} from './run-security.js';
 import {sameDefectOrigin} from './same-defect.js';
-import {isRecordedPreexisting} from './security-record.js';
+import {isRecordedPreexisting, siteKey} from './security-record.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, severities} from './state.js';
+import {git} from './step-helpers.js';
 
 /**
  * A sibling the fixer reported carries its origin's flag even when the origin
@@ -38,39 +39,90 @@ const isFlaggedByReviewer = (
   );
 };
 
-// Whether the two cite one line, counted in the commit that raised each.
-const isSameLine = (
+// The line `recorded` cites as the commit `to` counts it; undefined when it is
+// gone there or git cannot say.
+const lineAt = (
+  context: FlowContext,
+  {line, raisedAt: from, trackedFile: file}: Finding,
+  to: string | undefined
+): number | undefined => {
+  if (from === to) return line;
+
+  if (
+    file === undefined ||
+    from === undefined ||
+    line === undefined ||
+    to === undefined
+  ) {
+    return undefined;
+  }
+
+  const hunks = hunksBetween(context, {file, from, to});
+
+  return hunks === undefined || isLineRemoved(line, hunks) ?
+      undefined
+    : shiftedLine(line, hunks);
+};
+
+// `siteKey`, only for a finding that cites its tracked file exactly. Any other
+// spelling can stand for two files, since a real top-level `a/` or `b/` is cut as
+// a diff's. An `isUnlisted` finding has no key: a listing failed, so its tracked
+// file may come from a list that lacks a file a fix commit added.
+const trackedSiteKey = ({file, isUnlisted, trackedFile, ...cited}: Finding) =>
+  siteKey({
+    ...cited,
+    file: isUnlisted !== true && file === trackedFile ? file : '',
+  });
+
+// Whether the file has the line a finding cites, at the commit it was raised in.
+// Two that cite one past the end, or a file the commit does not have, name no
+// place.
+const isLineThere = (
+  context: FlowContext,
+  {file, line, raisedAt}: Finding
+): boolean => {
+  if (line === undefined || raisedAt === undefined) return false;
+
+  const blob = git(context, 'cat-file', 'blob', `${raisedAt}:${file}`);
+
+  if (blob.exitCode !== 0) return false;
+
+  const lines = blob.stdout.split('\n');
+
+  // The text after the last line break is a line only when there is some.
+  return line <= (lines.at(-1) === '' ? lines.length - 1 : lines.length);
+};
+
+// Whether the two are proven to cite one place and state one problem. A line
+// that moved with its file's text is there on both sides when it is on the new.
+const isSameSite = (
   context: FlowContext,
   recorded: Finding,
   raised: Finding
 ): boolean => {
-  const {line, raisedAt: from} = recorded;
-  const {raisedAt: to} = raised;
-
-  if (line === undefined || raised.line === undefined) {
-    return line === raised.line;
-  }
-
-  if (from === to) return line === raised.line;
-  if (from === undefined || to === undefined) return false;
-
-  const file = findingFile(recorded);
-  const hunks = hunksBetween(context, {file, from, to});
+  const {raisedAt} = raised;
+  const site = trackedSiteKey(raised);
 
   return (
-    hunks !== undefined &&
-    !isLineRemoved(line, hunks) &&
-    shiftedLine(line, hunks) === raised.line
+    site !== undefined &&
+    site ===
+      trackedSiteKey({
+        ...recorded,
+        line: lineAt(context, recorded, raisedAt),
+        raisedAt,
+      }) &&
+    isLineThere(context, raised)
   );
 };
 
 /**
  * Drops from the run each of `found` that raises again a security finding
  * already recorded as on the merge base (reviews are never told of those), so
- * one problem is checked, fixed and counted once. It must cite the same file,
- * line and stated problem: a second instance stays its own finding and parks
- * unless it is proven too. The recorded one takes the higher severity of the
- * two. Returns whether a finding is still held, for the caller's own lists.
+ * one problem is checked, fixed and counted once. It must be proven to cite the
+ * same file and line, and state the same problem: any other, one that names no
+ * line or problem included, stays its own finding and parks unless it is proven
+ * too. The recorded one takes the higher severity of the two. Returns whether a
+ * finding is still held, for the caller's own lists.
  */
 export const dropRecordedReRaised = (
   context: FlowContext,
@@ -83,11 +135,8 @@ export const dropRecordedReRaised = (
     found.filter((raised) => {
       if (!isFlagged(raised)) return false;
 
-      const prior = recorded.find(
-        (entry) =>
-          findingFile(entry) === findingFile(raised) &&
-          statedProblem(entry.summary) === statedProblem(raised.summary) &&
-          isSameLine(context, entry, raised)
+      const prior = recorded.find((entry) =>
+        isSameSite(context, entry, raised)
       );
 
       if (prior === undefined) return false;

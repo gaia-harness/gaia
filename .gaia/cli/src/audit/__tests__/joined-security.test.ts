@@ -10,7 +10,7 @@ import {writeSecurityRecord} from '../security-record.js';
 import type {Finding} from '../state.js';
 import {rerun} from './accepted-park-world.js';
 import {summary as commentSummary} from './comment-fixtures.js';
-import {fakeEffects} from './fake-effects.js';
+import {fakeEffects, ok} from './fake-effects.js';
 import {finding, flowContext, newWorld, worldEffects} from './fix-world.js';
 import {harness} from './run-harness.js';
 
@@ -187,19 +187,31 @@ const PROOF: PreexistingProof = {
 
 // A default audit that escalated can have recorded the first one.
 test('a recorded finding raised again beside another on its line leaves that one its own entry', async () => {
-  const run = harness({
+  // Both are proven to cite one place only when each names its tracked file and
+  // the commit has the line.
+  const tracked = {trackedFile: first().file};
+  const {context, steps} = harness({
     prReview: [
       first({
+        ...tracked,
         id: 'pr-review#1',
         source: 'pr-review',
         summary: 'counts one too many',
       }),
     ],
-    reviews: {review: [second({id: 'review#1', source: 'review'})]},
+    reviews: {review: [second({...tracked, id: 'review#1', source: 'review'})]},
   });
 
-  run.context.state.findings.push(
+  const {effects, state} = context;
+  const unanswered = effects.run;
+
+  effects.run = (command, args, options) =>
+    args.includes('cat-file') ?
+      ok('a line\n'.repeat(20))
+    : unanswered(command, args, options);
+  state.findings.push(
     second({
+      ...tracked,
       id: 'default#1',
       outcome: 'recorded',
       preexisting: PROOF,
@@ -207,11 +219,9 @@ test('a recorded finding raised again beside another on its line leaves that one
       source: 'default',
     })
   );
-  await runFlow(run.context, run.steps);
+  await runFlow(context, steps);
 
-  expect(
-    run.context.state.findings.map(({id, isJoined}) => ({id, isJoined}))
-  ).toEqual([
+  expect(state.findings.map(({id, isJoined}) => ({id, isJoined}))).toEqual([
     {id: 'default#1', isJoined: undefined},
     {id: 'pr-review#1', isJoined: undefined},
   ]);

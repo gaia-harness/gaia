@@ -31327,6 +31327,8 @@ var hunksBetween = (context, { file: file2, from, to }) => {
     "-U0",
     "--no-color",
     "--no-ext-diff",
+    "--no-textconv",
+    "--text",
     from,
     to,
     "--",
@@ -31931,7 +31933,8 @@ var siteKey = ({
   summary
 }) => {
   const problem = statedProblem(summary);
-  return file2 === "" || problem === "" || line === void 0 || raisedAt === void 0 ? void 0 : JSON.stringify([file2, line, raisedAt, problem]);
+  return file2 === "" || problem === "" || // A review can give 0 when it has no line.
+  typeof line !== "number" || line < 1 || raisedAt === void 0 ? void 0 : JSON.stringify([file2, line, raisedAt, problem]);
 };
 var countProblems = (entries) => new Set(
   entries.map(
@@ -34307,7 +34310,8 @@ var foldTriedMinors = (context, found) => {
 
 // src/audit/join-findings.ts
 var JOINED_NOTICE = "This line was reported twice, and the two reports may mean two separate defects. This entry is fixed, refuted or settled only when that holds for both.";
-var isJoinable = (context, finding) => finding.outcome === "open" && finding.line !== void 0 && finding.raisedAt !== void 0 && finding.isSibling !== true && (finding.direction === void 0 || finding.source === PROSE_SOURCE) && finding.challenger !== "requirement-conflict" && !(finding.isFlaggedSecurity === true && isCriticalOrMajor(finding)) && !isCarried(context, finding);
+var isJoinable = (context, finding) => finding.outcome === "open" && // A review can give 0 when it has no line.
+(finding.line ?? 0) > 0 && finding.raisedAt !== void 0 && finding.isSibling !== true && (finding.direction === void 0 || finding.source === PROSE_SOURCE) && finding.challenger !== "requirement-conflict" && !(finding.isFlaggedSecurity === true && isCriticalOrMajor(finding)) && !isCarried(context, finding);
 var isSamePlace = (one, other) => one.source !== other.source && one.raisedAt === other.raisedAt && one.line === other.line && (one.trackedFile ?? one.file) === (other.trackedFile ?? other.file);
 var quoted = (finding) => `${finding.summary}: ${finding.failureScenario}`;
 var joinedDirection = (direction) => `${direction}
@@ -35744,17 +35748,33 @@ var isFlaggedByReviewer = (findings, finding) => {
   const origin = findings.find((entry) => entry.id === id);
   return origin !== void 0 && isFlagged(origin) && isFlaggedByReviewer(findings, origin);
 };
-var isSameLine2 = (context, recorded, raised) => {
-  const { line, raisedAt: from } = recorded;
-  const { raisedAt: to } = raised;
-  if (line === void 0 || raised.line === void 0) {
-    return line === raised.line;
+var lineAt = (context, { line, raisedAt: from, trackedFile: file2 }, to) => {
+  if (from === to) return line;
+  if (file2 === void 0 || from === void 0 || line === void 0 || to === void 0) {
+    return void 0;
   }
-  if (from === to) return line === raised.line;
-  if (from === void 0 || to === void 0) return false;
-  const file2 = findingFile(recorded);
   const hunks = hunksBetween(context, { file: file2, from, to });
-  return hunks !== void 0 && !isLineRemoved(line, hunks) && shiftedLine(line, hunks) === raised.line;
+  return hunks === void 0 || isLineRemoved(line, hunks) ? void 0 : shiftedLine(line, hunks);
+};
+var trackedSiteKey = ({ file: file2, isUnlisted, trackedFile, ...cited }) => siteKey({
+  ...cited,
+  file: isUnlisted !== true && file2 === trackedFile ? file2 : ""
+});
+var isLineThere = (context, { file: file2, line, raisedAt }) => {
+  if (line === void 0 || raisedAt === void 0) return false;
+  const blob = git(context, "cat-file", "blob", `${raisedAt}:${file2}`);
+  if (blob.exitCode !== 0) return false;
+  const lines2 = blob.stdout.split("\n");
+  return line <= (lines2.at(-1) === "" ? lines2.length - 1 : lines2.length);
+};
+var isSameSite = (context, recorded, raised) => {
+  const { raisedAt } = raised;
+  const site = trackedSiteKey(raised);
+  return site !== void 0 && site === trackedSiteKey({
+    ...recorded,
+    line: lineAt(context, recorded, raisedAt),
+    raisedAt
+  }) && isLineThere(context, raised);
 };
 var dropRecordedReRaised = (context, found) => {
   const recorded = context.state.findings.filter(
@@ -35764,7 +35784,7 @@ var dropRecordedReRaised = (context, found) => {
     found.filter((raised) => {
       if (!isFlagged(raised)) return false;
       const prior = recorded.find(
-        (entry) => findingFile(entry) === findingFile(raised) && statedProblem(entry.summary) === statedProblem(raised.summary) && isSameLine2(context, entry, raised)
+        (entry) => isSameSite(context, entry, raised)
       );
       if (prior === void 0) return false;
       prior.notes.push(`raised again as ${raised.id}`);

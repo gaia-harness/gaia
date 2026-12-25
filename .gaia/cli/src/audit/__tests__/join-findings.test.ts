@@ -104,13 +104,15 @@ describe('joinSameLine', () => {
     expect(join([first(), second(overrides)]).state.findings).toHaveLength(2);
   });
 
-  test('two findings that both name no line keep their entries', () => {
-    const line = undefined;
-
-    expect(join([first({line}), second({line})]).state.findings).toHaveLength(
-      2
-    );
-  });
+  // A review can give 0 when it has no line.
+  test.each([undefined, 0])(
+    'two findings that both name no line (%s) keep their entries',
+    (line) => {
+      expect(join([first({line}), second({line})]).state.findings).toHaveLength(
+        2
+      );
+    }
+  );
 
   test('a security mark on either one covers the entry', () => {
     const {state} = join([

@@ -98,20 +98,30 @@ const entryKey = ({
     failureScenario,
   ]);
 
-// Where a finding stands and what it states, undefined when it names no file,
-// line, commit or problem. A line means the same place only in one commit.
-const siteKey = ({
+/**
+ * Where a finding stands and what it states, undefined when it names no file,
+ * line, commit or problem: a caller must never take two undefined keys for one
+ * finding. A line means the same place only in one commit.
+ */
+export const siteKey = ({
   file,
   line,
   raisedAt,
   summary,
-}: RecordedEntry): string | undefined => {
+}: {
+  file: string;
+  line?: unknown;
+  raisedAt?: unknown;
+  summary: string;
+}): string | undefined => {
   const problem = statedProblem(summary);
 
   return (
       file === '' ||
         problem === '' ||
-        line === undefined ||
+        // A review can give 0 when it has no line.
+        typeof line !== 'number' ||
+        line < 1 ||
         raisedAt === undefined
     ) ?
       undefined

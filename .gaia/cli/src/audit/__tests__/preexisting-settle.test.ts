@@ -3,11 +3,8 @@ import {describe, expect, test, vi} from 'vitest';
 import type {CheckRunner} from '../check-sandbox.js';
 import {FixAbandoned} from '../fix-abandoned.js';
 import type {FlowSteps} from '../flow-steps.js';
-import {
-  dropRecordedReRaised,
-  recordPreexisting,
-} from '../preexisting-settle.js';
-import {fixRound, withReopened} from '../run-repair.js';
+import {recordPreexisting} from '../preexisting-settle.js';
+import {fixRound} from '../run-repair.js';
 import {sameDefectPrefix} from '../same-defect.js';
 import {preexistingLine, writeSecurityRecord} from '../security-record.js';
 import type {Finding} from '../state.js';
@@ -92,52 +89,6 @@ test.each<[string, boolean]>([
   expect(isWorking).toHaveBeenCalledTimes(Number(isOriginFlagged));
 });
 
-// Every row but the first is a second finding of its own, which parks unless it
-// is proven too.
-test.each<[string, Partial<Finding>, boolean]>([
-  ['the same file, line and problem', {}, true],
-  ['another file', {file: 'src/other.ts'}, false],
-  ['another line', {line: 90}, false],
-  ['another problem', {summary: 'leaks the key'}, false],
-])(
-  'a review raising a recorded finding again with %s',
-  (_name, overrides, isFolded) => {
-    const context = flowContext(worldEffects(newWorld()), async () => {
-      throw new Error('no call');
-    });
-    const recorded = finding({
-      ...SECURITY,
-      line: 4,
-      outcome: 'recorded',
-      preexisting: {
-        base: 'b'.repeat(40),
-        edits: [],
-        head: 'c'.repeat(40),
-        method: 'calls limit()',
-        results: {
-          base: 'present',
-          edited: 'absent',
-          empty: 'absent',
-          head: 'present',
-        },
-        script: '# harmless',
-      },
-    });
-    const raised = finding({
-      ...SECURITY,
-      id: 'pr-review#1',
-      isFlaggedSecurity: true,
-      line: 4,
-      ...overrides,
-    });
-
-    context.state.findings.push(recorded, raised);
-
-    expect(dropRecordedReRaised(context, [raised])(raised)).toBe(!isFolded);
-    expect(context.state.findings).toHaveLength(isFolded ? 1 : 2);
-  }
-);
-
 test.each<[string, Partial<Finding>, string]>([
   ['the same file, line and problem', {}, '1 security finding '],
   [
@@ -193,60 +144,6 @@ const PROVEN: NonNullable<Finding['preexisting']> = {
   },
   script: '# harmless',
 };
-
-test('a later review raising a recorded finding again adds nothing', async () => {
-  const context = flowContext(worldEffects(newWorld()), async () => {
-    throw new Error('no call');
-  });
-  const flagged = {...SECURITY, isFlaggedSecurity: true};
-  const recorded = finding({
-    ...flagged,
-    outcome: 'recorded',
-    preexisting: PROVEN,
-  });
-  const raised = finding({...flagged, id: 'fix-review-1#1'});
-
-  context.state.findings.push(recorded);
-
-  const {found} = await withReopened(context, async () => {
-    context.state.findings.push(raised);
-
-    return [raised];
-  });
-
-  expect(found).toEqual([]);
-  expect(context.state.findings).toEqual([recorded]);
-});
-
-test.each<[Finding['severity'], Finding['severity'], Finding['severity']]>([
-  ['Major', 'Critical', 'Critical'],
-  ['Critical', 'Major', 'Critical'],
-])(
-  'a recorded %s raised again as %s is recorded as %s',
-  (severity, raisedSeverity, expected) => {
-    const context = flowContext(worldEffects(newWorld()), async () => {
-      throw new Error('no call');
-    });
-    const flagged = {...SECURITY, isFlaggedSecurity: true};
-    const recorded = finding({
-      ...flagged,
-      outcome: 'recorded',
-      preexisting: PROVEN,
-      severity,
-    });
-    const raised = finding({
-      ...flagged,
-      id: 'pr-review#1',
-      severity: raisedSeverity,
-    });
-
-    context.state.findings.push(recorded, raised);
-    dropRecordedReRaised(context, [raised]);
-
-    expect(context.state.findings).toEqual([recorded]);
-    expect(recorded.severity).toBe(expected);
-  }
-);
 
 /** The lines the record lists after a rerun on accepts, and what the run prints. */
 const recordAfterRerun = (earlier: Finding, later: Finding) => {

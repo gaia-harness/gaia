@@ -24,7 +24,8 @@ export const JOINED_NOTICE =
  */
 const isJoinable = (context: FlowContext, finding: Finding): boolean =>
   finding.outcome === 'open' &&
-  finding.line !== undefined &&
+  // A review can give 0 when it has no line.
+  (finding.line ?? 0) > 0 &&
   finding.raisedAt !== undefined &&
   finding.isSibling !== true &&
   (finding.direction === undefined || finding.source === PROSE_SOURCE) &&
