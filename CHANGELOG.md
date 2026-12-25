@@ -17,7 +17,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 ### Fixed
 
 - **While the autonomy switch is on, a sub-agent can no longer end the run:** when a protected edit, a question only a person can answer or a merge is refused, a sub-agent is now told to stop and report to the agent that started it, and a park it tries is refused. Before, it was given the park command, which ended the whole run even when the main session could have gone on (#4541).
-- **A park comment no longer shows where a project sits on your machine:** in the question or detail that a parked run posts on its pull request, paths inside the project are now relative and your home folder is written `~`. The run's saved state keeps the full paths (#4541).
+- **Park comments now shorten local paths:** in the question or detail that a parked run posts on its pull request, paths inside the project are made relative and your home folder is written `~`. The run's saved state keeps the full paths (#4541).
 
 ## [2.4.2] - 2026-12-25
 

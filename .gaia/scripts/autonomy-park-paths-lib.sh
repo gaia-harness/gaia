@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 #
-# autonomy-park-paths-lib.sh: takes this machine's folder layout and username
-# out of the --detail text autonomy-park.sh posts on a pull request, where every
-# reader of the repository sees it; STATE.md keeps the detail whole. Sourced;
-# defines constants and functions and does no work at source time.
+# autonomy-park-paths-lib.sh: shortens local paths in the --detail text
+# autonomy-park.sh posts on a pull request; STATE.md keeps the detail whole.
+# Sourced; defines constants and functions and does no work at source time.
 #
 #   park_shorten_paths <detail> <main checkout root>
 #

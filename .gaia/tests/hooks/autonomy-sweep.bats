@@ -1958,7 +1958,10 @@ bash_call_passes() {
     "bash x.sh && (bash y.sh) || cat > notes.md <<'EOF'$newline$park${newline}EOF" \
     "arr=(bash sh); echo \$SHELL; cat > notes.md <<'EOF'$newline$park${newline}EOF" \
     "git add . && gh issue create --title x -F /dev/stdin <<'EOF'$newline$body${newline}EOF" \
-    "cat <<'A' > a.md; cat <<'B' > b.md$newline$body${newline}A$newline$body${newline}B"; do
+    "cat <<'A' > a.md; cat <<'B' > b.md$newline$body${newline}A$newline$body${newline}B" \
+    "cat > notes.md <<'EOF' && bash .gaia/scripts/lint.sh$newline$park${newline}EOF" \
+    "gh issue create --label bash --body-file - <<'EOF'$newline$park${newline}EOF" \
+    "cat > notes.md <<'EOF'; ls | grep -c sh$newline$park${newline}EOF"; do
     echo "allowed case: $command"
     HOOK_AGENT=$agent pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
     silent || return 1
@@ -2001,6 +2004,11 @@ bash_call_passes() {
     "ls; { bash; ls; } <<'EOF'$newline$park${newline}EOF" \
     "(bash; ls) <<'EOF'$newline$park${newline}EOF" \
     "cat > x.sh <<'EOF' && bash x.sh$newline$park${newline}EOF" \
+    "cat > ./x.sh <<'EOF'; bash -x < x.sh$newline$park${newline}EOF" \
+    "cat <<'EOF' | tee x.sh; source x.sh$newline$park${newline}EOF" \
+    "cat <<'EOF' |& bash$newline$park${newline}EOF" \
+    "cat <<'EOF' | timeout 5 bash$newline$park${newline}EOF" \
+    "cat <<'EOF' \$(ls; ls) | bash$newline$park${newline}EOF" \
     "bash <(ls; cat <<'EOF'$newline$park${newline}EOF$newline)" \
     "\`which bash\` ${park#bash }" \
     "x=\`echo \\\`$park\\\`\`" \
@@ -2064,6 +2072,21 @@ bash_call_passes() {
   [[ "$output" == *autonomy-park.sh* ]] && return 1
   pre Bash "$(jq -nc --arg c "$park" '{command: $c}')"
   silent
+}
+
+# bats test_tags=protected
+@test "without lib/simple-commands.sh a sub-agent's plain park command is still refused" {
+  local park="bash $TREE/.gaia/scripts/autonomy-park.sh --reason question --detail x"
+  git -C "$TREE" rm -q .claude/hooks/lib/simple-commands.sh
+  git -C "$TREE" commit -qm removed
+  git -C "$TREE" push -q origin main
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  HOOK_AGENT='{"agent_id": "a1b2c3"}' pre Bash "$(jq -nc --arg c "$park" '{command: $c}')"
+  denied
+  [[ "$(reason)" == *"this park is refused"* ]] || return 1
+  reports
 }
 
 # bats test_tags=protected

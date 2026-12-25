@@ -21,17 +21,21 @@
 #
 # READ AS COMMANDS: `$( )` and backticks, also inside double quotes and inside a
 # heredoc with an unquoted delimiter; `<( )`, `>( )` and `( )` outside quotes;
-# and the body of a heredoc whose opener line also names a shell (`bash <<X`,
-# `cat <<X | sh`, `. /dev/stdin <<X`). A shell in a pipeline that ended before
-# the heredoc does not count (`bash x.sh; cat <<X`), unless both stand in one
-# `( )` group, or a compound command or another heredoc stands before that end.
+# and the body of a heredoc that a shell reads. That is one whose own pipeline
+# runs a shell as a command (`bash <<X`, `cat <<X | sh`, `. /dev/stdin <<X`),
+# or writes a file that a later command on the opener line hands to a shell or
+# to `source` (`cat > x.sh <<X && bash x.sh`). A shell named as an argument, or
+# run by another pipeline on some other file, does not count, unless both stand
+# in one `( )` group or a compound command stands before that pipeline ends.
 # READ AS TEXT: quoted words, comments and every other heredoc body.
 #
 # NOT SEEN: a command that reaches a shell as text (`bash -c`, `eval`, a
 # here-string), and a heredoc handed to a shell from another line of the command
 # or from outside the `$( )` that holds it, to one an earlier command on the line
-# set up (`S=bash; $S <<X`, a coprocess, a named pipe), or to another interpreter.
-# A `)` of a `case` arm inside `$( )` closes the substitution early.
+# set up (`S=bash; $S <<X`, a coprocess, a named pipe), to one behind a launcher
+# that end_word does not list, or to another interpreter. So is a written file
+# that is executed directly (`./x.sh`) or that the later command spells another
+# way. A `)` of a `case` arm inside `$( )` closes the substitution early.
 #
 # One awk pass, linear in the text: cutting it in the shell takes bash seconds
 # at 60 KB.
@@ -51,6 +55,16 @@ gaia_simple_commands_naming() {
       counts[depth] = 0
       names_shell[depth] = 0
       is_compound[depth] = 0
+      reset_command()
+    }
+    # reset_command: what is known about the command in hand. runs_from and
+    # writes_from are the word index of a shell (or source) and of tee.
+    function reset_command() {
+      command_found[depth] = 0
+      is_launched[depth] = 0
+      runs_from[depth] = 0
+      writes_from[depth] = 0
+      inputs[depth] = ""
     }
     function close_frame() {
       end_command()
@@ -67,12 +81,40 @@ gaia_simple_commands_naming() {
       names_shell[depth] = names_shell[outer]
       is_arithmetic[depth] = is_arithmetic[outer]
     }
-    # end_pipeline: a shell named so far on the line does not read a heredoc
+    # settle_heredocs: give each heredoc of the pipeline that just ended the
+    # shell and the written files seen in it.
+    function settle_heredocs(    entry) {
+      for (entry = settled[bodies] + 1; entry <= queued[bodies]; entry++) {
+        queued_feeds[bodies, entry] = names_shell[depth]
+        queued_writes[bodies, entry] = written
+      }
+      settled[bodies] = queued[bodies]
+      written = ""
+    }
+    # end_pipeline: a shell run so far on the line does not read a heredoc
     # opened after this separator. It may in a group, or once a word such as
     # "if" stands on the line, since the end of a compound command is not
-    # tracked. While a heredoc waits for its body, every shell on the line counts.
+    # tracked. A separator inside a substitution opened after the heredoc does
+    # not end the pipeline of that heredoc.
     function end_pipeline() {
-      if (!is_compound[depth] && kinds[depth] != "group" && started[bodies] == queued[bodies]) names_shell[depth] = 0
+      if (is_compound[depth] || kinds[depth] == "group") return
+      if (settled[bodies] == queued[bodies] || queued_depth[bodies, settled[bodies] + 1] >= depth) settle_heredocs()
+      names_shell[depth] = 0
+    }
+    # end_line: a heredoc also feeds a shell when a command of its opener line
+    # runs a file its pipeline wrote.
+    function end_line(    entry, position, total, files) {
+      settle_heredocs()
+      for (entry = started[bodies] + 1; entry <= queued[bodies]; entry++) {
+        total = split(queued_writes[bodies, entry], files, "\037")
+        for (position = 1; position <= total; position++)
+          if (files[position] in ran) queued_feeds[bodies, entry] = 1
+      }
+      split("", ran)
+    }
+    function file_name(word) {
+      sub(/^([.]\/)+/, "", word)
+      return word
     }
     function add(piece) {
       if (piece == "\n") piece = " "
@@ -89,13 +131,27 @@ gaia_simple_commands_naming() {
       in_word[depth] = 0
       if (is_target[depth]) {
         is_target[depth] = 0
+        if (target_operator[depth] == "<") inputs[depth] = inputs[depth] "\037" file_name(base)
+        else written = written "\037" file_name(base)
         return
       }
       if (base == "/dev/stdin" && words[depth, counts[depth]] ~ /^(source|[.])$/) names_shell[depth] = 1
       words[depth, ++counts[depth]] = base
       if (base ~ /^([{]|if|while|until|for|case|select|function)$/) is_compound[depth] = 1
+      # Only the command word runs a program; behind a launcher, any word may.
+      if (command_found[depth] && !is_launched[depth]) return
+      if (base ~ /^([A-Za-z_][A-Za-z0-9_]*[+]?=.*|-.*|!|[{]|exec|coproc|if|while|until|then|do|else|elif|time)$/) return
       sub(/.*\//, "", base)
-      if (base ~ /^(bash|sh|zsh|dash|ksh|[$][{]?(SHELL|BASH)[}]?)$/) names_shell[depth] = 1
+      if (base ~ /^(command|builtin|env|flock|nice|nohup|setsid|stdbuf|sudo|timeout|xargs)$/) {
+        is_launched[depth] = 1
+        return
+      }
+      command_found[depth] = 1
+      if (base ~ /^(bash|sh|zsh|dash|ksh|[$][{]?(SHELL|BASH)[}]?)$/) {
+        names_shell[depth] = 1
+        runs_from[depth] = counts[depth]
+      } else if (base == "source" || base == ".") runs_from[depth] = counts[depth]
+      else if (base == "tee") writes_from[depth] = counts[depth]
     }
     # end_before_redirect: end the word in hand, or drop it when it is the
     # descriptor number of the redirect that follows.
@@ -116,6 +172,7 @@ gaia_simple_commands_naming() {
         open_group()
         return position + 1
       }
+      target_operator[depth] = characters[position]
       while (index("<>&|", characters[position + 1])) position++
       is_target[depth] = 1
       return position
@@ -123,8 +180,27 @@ gaia_simple_commands_naming() {
     function is_script(word) {
       return word == script_name || substr(word, length(word) - length(script_name)) == "/" script_name
     }
+    # note_files: the file this command hands a shell, and those tee writes.
+    function note_files(    position, total, files) {
+      if (runs_from[depth]) {
+        for (position = runs_from[depth] + 1; position <= counts[depth]; position++) {
+          if (words[depth, position] ~ /^[-+]o$/) position++
+          else if (words[depth, position] !~ /^[-+]/) {
+            ran[file_name(words[depth, position])] = 1
+            break
+          }
+        }
+        total = split(inputs[depth], files, "\037")
+        for (position = 1; position <= total; position++) ran[files[position]] = 1
+      }
+      if (writes_from[depth])
+        for (position = writes_from[depth] + 1; position <= counts[depth]; position++)
+          if (words[depth, position] !~ /^-/) written = written "\037" file_name(words[depth, position])
+    }
     function end_command(    position, found, line) {
       end_word()
+      note_files()
+      reset_command()
       for (position = 1; position < counts[depth] && !found; position++)
         found = is_script(words[depth, position]) && substr(words[depth, position + 1], 1, 2) == "--"
       if (found) {
@@ -176,6 +252,7 @@ gaia_simple_commands_naming() {
       }
       queued_delimiters[bodies, queued[bodies]] = delimiter
       queued_quoted[bodies, queued[bodies]] = quoted
+      queued_depth[bodies, queued[bodies]] = depth
       return position - 1
     }
     function start_body(    from, entry) {
@@ -185,11 +262,12 @@ gaia_simple_commands_naming() {
       bodies++
       queued[bodies] = 0
       started[bodies] = 0
+      settled[bodies] = 0
       delimiters[bodies] = queued_delimiters[from, entry]
       strips[bodies] = queued_strips[from, entry]
       bases[bodies] = depth
       skipped[bodies] = 0
-      if (feeds_shell[from]) open_frame("body")
+      if (queued_feeds[from, entry]) open_frame("body")
       else if (queued_quoted[from, entry]) skipped[bodies] = 1
       else open_frame("text")
     }
@@ -202,6 +280,8 @@ gaia_simple_commands_naming() {
       bodies = 0
       queued[0] = 0
       started[0] = 0
+      settled[0] = 0
+      written = ""
       open_frame("top")
     }
 
@@ -268,7 +348,7 @@ gaia_simple_commands_naming() {
           in_word[depth] = 1
         } else if (character == "\n") {
           end_command()
-          feeds_shell[bodies] = names_shell[depth]
+          end_line()
           names_shell[depth] = 0
           is_compound[depth] = 0
           start_body()
@@ -281,7 +361,8 @@ gaia_simple_commands_naming() {
           i = read_redirect(i + 1)
         } else if (index(";|&", character)) {
           end_command()
-          if (character != "|" || following == "|") end_pipeline()
+          # "|&" is a pipe too.
+          if ((character != "|" || following == "|") && !(character == "&" && characters[i - 1] == "|")) end_pipeline()
         } else if (character == "(") {
           end_command()
           open_group()
