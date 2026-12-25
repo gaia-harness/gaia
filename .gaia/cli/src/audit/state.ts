@@ -29,6 +29,13 @@ export const PROSE_SOURCE = 'prose-check';
 /** The source of the finding a failing full test suite raises: only a passing suite settles it. */
 export const SUITE_SOURCE = 'test-suite';
 
+/** How the reason of a park on a failing test suite starts; the comment says each blocks the merge. */
+export const suiteFailureReasons = {
+  changedTree: 'the test suite failed and changed the tree it ran in',
+  owed: 'the full test suite fails',
+  repaired: 'the full test suite still fails after its repair',
+} as const;
+
 /** Finding severities, most severe first. */
 export const severities = ['Critical', 'Major', 'Minor'] as const;
 
@@ -114,8 +121,6 @@ export type Finding = {
    * as findings are added, when the leftovers settle, and again before publishing.
    */
   isFlaggedSecurity?: boolean;
-  /** It holds two findings (`joinSameLine`), so proof of one says nothing of the other. */
-  isJoined?: boolean;
   /** Set when the judge directed a different repair of it. */
   isJudgeDirected?: boolean;
   /** Set when the judge redirected a requirement conflict's repair by the brief's quoted precedence. */
@@ -213,6 +218,8 @@ export const appendEvent = (
 export type AuditState = {
   /** A person's accepts that cleared this head's park, when they did. */
   accepted: Acceptance[];
+  /** The GitHub Actions runs the CI wait cancelled and has not started again. */
+  ciLeftCancelled?: string[];
   ciPreexisting: string[];
   /**
    * The leftovers no finding raised that an earlier run's record holds, kept
@@ -281,9 +288,10 @@ export type AuditState = {
   prReviewedHead?: string;
   requirements: Requirement[];
   /**
-   * The head the run's first review read, set once it finished (in the prose
-   * tier, once the prose check that stands in for it passed): a later run
-   * may review only what changed since. A default run that escalates unsets it
+   * The head the run's first review read, set once it finished, unless the
+   * PR reviewer changed the tree beside it (in the prose tier, once the prose
+   * check that stands in for it passed): a later run may review only what
+   * changed since. A default run that escalates unsets it
    * until the specialist review finishes.
    */
   reviewedHead?: string;
@@ -300,6 +308,8 @@ export type AuditState = {
   sources: BriefSources | undefined;
   /** Set by the default flow: whether the specialist audit is offered, and why. */
   specialistAuditSignal: SpecialistAuditSignal | undefined;
+  /** The last head this run's full test suite passed on. */
+  suitePassedHead?: string;
   /** Notes on tests the audit could not write or keep, one line each. */
   tests: string[];
   /** The worthiness pass's tally, or why it could not run. */
@@ -313,8 +323,9 @@ export type AuditState = {
   withheldAccepts?: Acceptance[];
   /**
    * Set on the rerun after an accepted park: how many unaccepted findings that
-   * park withheld as security, which this run holds only as a count, less each
-   * one this run raised again and so counts as its own.
+   * park withheld as security, which this run holds only as a count, less one
+   * for each file and stated problem this run raised again and so counts as its
+   * own.
    */
   withheldDeferred?: number;
 };

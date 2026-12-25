@@ -38,6 +38,8 @@ ENFORCEMENT_PATHS=(
   'apps/web/.claude/settings.json'            # the same registrations, for a session launched in the web app
   '.claude/hooks/autonomy-gate.sh'            # parks a human-only question and denies a protected edit while the switch is live
   '.claude/hooks/autonomy-sweep.sh'           # restores an unexplained protected change and holds the run until it parks
+  '.claude/hooks/lib/payload-agent.sh'        # which agent made the call: whether the sweep refuses a park, and what a refusal tells its caller
+  '.claude/hooks/lib/simple-commands.sh'      # the reading of a command by which the sweep refuses a sub-agent's park
   '.gaia/scripts/context-checkpoint-lib.sh'  # shared context threshold and bands
   '.gaia/scripts/branch-authorship-lib.sh'    # the authorship predicate the audit and filer share
   '.gaia/scripts/pr-body-sections-lib.sh'     # the PR-body headings the audit writers and the review bundle share

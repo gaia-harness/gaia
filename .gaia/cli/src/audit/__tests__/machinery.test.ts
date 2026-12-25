@@ -433,7 +433,7 @@ describe('a branch that weakens the audit machinery', () => {
           'print-child-settings',
           path.join(machineryRoot, CHILD_LIBRARY),
           input.root,
-          path.join(input.auditFolder, 'read-only-attempt'),
+          path.join(input.auditFolder, 'calls'),
           path.join(machineryRoot, '.gaia/scripts/audit-code-review-guard.sh'),
         ],
         {encoding: 'utf8'}
@@ -832,7 +832,7 @@ describe('a write-shaped child that edits what the driver alone writes', () => {
     'park-comment.md',
     'pr-body.md',
     'pr-comment.md',
-    'read-only-attempt/guard-denials.jsonl',
+    'calls/guard-denials.jsonl',
     'worthiness/route.json',
     // The merge base copies, including a hook only the settings register.
     ...trustedMachineryPaths.map(

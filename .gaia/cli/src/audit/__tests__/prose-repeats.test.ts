@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {foldRepeats} from '../prose-repeats.js';
+import {foldRepeats, NO_FIX_LANDED} from '../prose-repeats.js';
 import {proseSummary} from '../prose-summary.js';
 import type {Finding} from '../state.js';
 import {PROSE_SOURCE} from '../state.js';
@@ -24,39 +24,50 @@ const wording = (
   source: PROSE_SOURCE,
 });
 
-const keptAfter = (left: string, raised: string): string[] => {
+type Left = {criterion: string; note: string};
+
+const FIX_LEFT_IT = 'prose check: recorded, its fix left it';
+const UNTRIED = `prose check: recorded, ${NO_FIX_LANDED}`;
+
+const keptAfter = (left: Left, raised: string): string[] => {
   const context = flowContext(fakeEffects(), async () => {
     throw new Error('no model call');
   });
   const repeat = wording('2', raised, 'open');
+  const entry = wording('1', left.criterion, 'recorded');
 
-  context.state.findings = [wording('1', left, 'recorded'), repeat];
+  context.state.findings = [{...entry, notes: [left.note]}, repeat];
 
   const kept = foldRepeats(context, [repeat]);
 
   // The run and the caller hold the same answer.
   expect(context.state.findings.includes(repeat)).toBe(kept.includes(repeat));
 
-  return kept.map(({id}) => id);
+  return context.state.findings.map(({id}) => id);
 };
 
-// The rule: a sentence raised again keeps its first entry, unless the repeat
-// can park a run that the first entry would not.
-describe('a wording finding raised again after a fix left it', () => {
-  test.each([
-    ['truthful', 'truthful'],
-    ['truthful', 'accurate'],
-    ['truthful', 'brief'],
-    ['consistent', 'truthful'],
-  ])('left as %s, raised as %s: keeps the first entry', (left, raised) => {
-    expect(keptAfter(left, raised)).toEqual([]);
-  });
+const FIRST = `${PROSE_SOURCE}#1`;
+const REPEAT = `${PROSE_SOURCE}#2`;
 
+// The rule: a sentence raised again keeps one entry, the first when a fix had
+// its try at it and the repeat when none had, unless the one dropped can park a
+// run that the one kept would not.
+describe('a wording finding raised again after the run recorded it', () => {
   test.each([
-    ['brief', 'truthful'],
-    ['no-op', 'consistent'],
-    ['truthful', 'consistent'],
-  ])('left as %s, raised as %s: keeps both', (left, raised) => {
-    expect(keptAfter(left, raised)).toEqual([`${PROSE_SOURCE}#2`]);
-  });
+    ['truthful', 'truthful', [FIRST], [REPEAT]],
+    ['truthful', 'accurate', [FIRST], [REPEAT]],
+    ['truthful', 'brief', [FIRST], [FIRST, REPEAT]],
+    ['consistent', 'truthful', [FIRST], [FIRST, REPEAT]],
+    ['brief', 'truthful', [FIRST, REPEAT], [REPEAT]],
+    ['no-op', 'consistent', [FIRST, REPEAT], [REPEAT]],
+    ['truthful', 'consistent', [FIRST, REPEAT], [REPEAT]],
+  ])(
+    'recorded as %s, raised as %s: after a fix left it %j, with no fix landed %j',
+    (criterion, raised, afterFix, untried) => {
+      expect(keptAfter({criterion, note: FIX_LEFT_IT}, raised)).toEqual(
+        afterFix
+      );
+      expect(keptAfter({criterion, note: UNTRIED}, raised)).toEqual(untried);
+    }
+  );
 });

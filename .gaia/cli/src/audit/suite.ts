@@ -7,12 +7,18 @@ import type {ProcessResult} from '../util/run-process.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {runSteps} from './gate-steps.js';
 import {unitStep} from './gate.js';
-import {AuditStop, snapshotTree, unfinishedPark} from './model.js';
+import {AuditStop, unfinishedPark} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent, SUITE_SOURCE, timeStage} from './state.js';
+import {
+  logEvent,
+  SUITE_SOURCE,
+  suiteFailureReasons,
+  timeStage,
+} from './state.js';
 import {git, gitText} from './step-helpers.js';
 import {owedCommit, settleSuiteOwed} from './suite-owed.js';
+import {snapshotTree} from './tree-check.js';
 
 export type SuiteContext = Pick<
   FlowContext,
@@ -44,9 +50,60 @@ export const newSuiteState = (): SuiteState => ({isRepairSpent: false});
 
 const TEST_TIMEOUT = /\b(?:Hook|Test) timed out in \d/;
 
-const isTimeout = ({exitCode, stderr, stdout}: ProcessResult): boolean =>
-  exitCode === TIMED_OUT_EXIT ||
-  (exitCode !== 0 && TEST_TIMEOUT.test(stdout + stderr));
+/** What timed out, as the end of a sentence on the suite; undefined when nothing did. */
+const timeoutOf = ({
+  exitCode,
+  stderr,
+  stdout,
+}: ProcessResult): string | undefined => {
+  if (exitCode === TIMED_OUT_EXIT) {
+    return `reached its time limit of ${unitStep.timeoutSeconds} seconds`;
+  }
+
+  return exitCode !== 0 && TEST_TIMEOUT.test(stdout + stderr) ?
+      'had a test reach its time limit'
+    : undefined;
+};
+
+const TREE_CHANGE = 'changed the tree it ran in';
+
+/** Whether `failure` is the park for a suite that changed the tree. */
+export const isSuiteTreeChange = (failure: unknown): boolean =>
+  failure instanceof AuditStop && failure.message.includes(TREE_CHANGE);
+
+// The status lines, which are the last part of a tree snapshot.
+const statusLines = (snapshot: string): string[] =>
+  (snapshot.split('\0').at(-1) ?? '').split('\n').filter(Boolean);
+
+const addedPaths = (before: string, after: string): string[] => {
+  const earlier = new Set(statusLines(before));
+
+  return statusLines(after)
+    .filter((line) => !earlier.has(line))
+    .map((line) => line.slice(3));
+};
+
+// A failing suite's park is not unfinished only, so no comment on it can say
+// nothing blocks the merge. A timeout is no failure, and the change it left
+// stops the run before its rerun, so the reason names both.
+const treeChangePark = (
+  paths: readonly string[],
+  {isPassing, timeout}: {isPassing: boolean; timeout: string | undefined}
+): AuditStop => {
+  const named = paths.length === 0 ? '' : `: ${paths.join(', ')}`;
+
+  if (isPassing) {
+    return unfinishedPark(`the test suite ${TREE_CHANGE}${named}`);
+  }
+
+  if (timeout !== undefined) {
+    return unfinishedPark(
+      `the test suite ${timeout} and ${TREE_CHANGE}${named}`
+    );
+  }
+
+  return new AuditStop('parked', `${suiteFailureReasons.changedTree}${named}`);
+};
 
 /**
  * Runs the full suite on the tree as it stands and records nothing, since what
@@ -61,7 +118,7 @@ export const runSuite = async (
   const logFile = path.join(auditFolder, `gate-suite-${name}.log`);
   const before = snapshotTree(effects, root);
   const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
-  let isTimedOut = false;
+  let timeout: string | undefined;
 
   context.stage?.('Tests');
 
@@ -73,7 +130,7 @@ export const runSuite = async (
         {
           ...unitStep,
           judge: (result) => {
-            isTimedOut = isTimeout(result);
+            timeout = timeoutOf(result);
 
             return {isFailing: result.exitCode !== 0, log: ''};
           },
@@ -83,11 +140,13 @@ export const runSuite = async (
     })
   );
 
-  if (snapshotTree(effects, root) !== before) {
-    throw unfinishedPark('the test suite changed the tree it ran in');
+  const after = snapshotTree(effects, root);
+
+  if (after !== before) {
+    throw treeChangePark(addedPaths(before, after), {isPassing, timeout});
   }
 
-  return {head, isPassing, isTimedOut, logFile};
+  return {head, isPassing, isTimedOut: timeout !== undefined, logFile};
 };
 
 /** Whether the run still has to run the suite on the head it stands on. */
@@ -148,7 +207,7 @@ const recordFailure = (context: FlowContext, {logFile}: SuiteRun): Finding => {
  * finding, whatever the fixer said of it; a failure opens it.
  */
 export const recordSuite = (context: FlowContext, run: SuiteRun): void => {
-  const {suite} = context;
+  const {state, suite} = context;
 
   if (suite === undefined) return;
 
@@ -167,6 +226,7 @@ export const recordSuite = (context: FlowContext, run: SuiteRun): void => {
     return;
   }
 
+  state.suitePassedHead = run.head;
   settleSuiteOwed(context, run.head);
 
   if (suite.finding !== undefined) suite.finding.outcome = 'fixed';
@@ -208,19 +268,28 @@ export const runDueSuite = async (
 /** Parks when the suite is still failing: no person's accept can clear a failing test. */
 export const parkOnFailingSuite = (context: FlowContext): void => {
   if (context.suite?.last?.isPassing === false) {
-    throw suitePark('the full test suite still fails after its repair');
+    // A fixer's dispute may stand on the finding, which would list the failure
+    // as refuted rather than as what blocks the merge.
+    failingSuite(context);
+
+    throw suitePark(suiteFailureReasons.repaired);
   }
 };
 
 /**
  * The end of any audit: when a commit still owes a suite, runs it, and parks
- * unless it passes. A flow that ran its own suites leaves nothing owed, so this
- * is for a commit an earlier, stopped run left.
+ * unless it passes. It is for a commit an earlier, stopped run left. One dropped
+ * from the branch stays owed after a pass, so a head this run already passed on
+ * is not run again.
  */
 export const requireOwedSuite = async (
   context: SuiteContext
 ): Promise<void> => {
   if (owedCommit(context) === undefined) return;
+
+  const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
+
+  if (context.state.suitePassedHead === head) return;
 
   const result = await runSuiteAlone(context, 'owed', runSuite);
 
@@ -230,7 +299,8 @@ export const requireOwedSuite = async (
     kind: 'suite-owed',
   });
 
-  if (!result.isPassing) throw suitePark('the full test suite fails');
+  if (!result.isPassing) throw suitePark(suiteFailureReasons.owed);
 
+  context.state.suitePassedHead = result.head;
   settleSuiteOwed(context, result.head);
 };

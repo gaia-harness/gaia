@@ -56,7 +56,7 @@ import type {
   SecurityTestRecord,
   TestValueRecord,
 } from './state.js';
-import {appendEvent, SUITE_SOURCE} from './state.js';
+import {appendEvent, SUITE_SOURCE, suiteFailureReasons} from './state.js';
 import type {TierPlan} from './tier.js';
 
 export {SUMMARY_MARKER};
@@ -136,7 +136,7 @@ export type AuditSummary = {
 /** The step a finding came from, as a finding line's `source` field names it. */
 const sourceLabel = (source: string): string => {
   if (source.includes('fix-review')) return 'Fix review';
-  if (source === 'pr-review') return 'PR review';
+  if (source.startsWith('pr-review')) return 'PR review';
   if (source === 'ci') return 'CI';
   if (source === 'final-gate') return 'Final gate';
   if (source === SUITE_SOURCE) return 'Test suite';
@@ -145,6 +145,13 @@ const sourceLabel = (source: string): string => {
 
   return source;
 };
+
+// A suite failure can park with no finding listed, so nothing else says it
+// holds up the merge.
+const suiteBlocks = ({reason}: AuditSummary): string[] =>
+  Object.values(suiteFailureReasons).some((start) => reason.startsWith(start)) ?
+    ['The failing test suite blocks the merge.']
+  : [];
 
 const bulletSection = (heading: string, items: readonly string[]): string[] =>
   items.length === 0 ?
@@ -221,7 +228,7 @@ export const renderComment = (
     SUMMARY_MARKER,
     verdictHeading(summary),
     '',
-    openingSentence(summary, left.counts),
+    [openingSentence(summary, left.counts), ...suiteBlocks(summary)].join(' '),
     '',
     ...lineBlock(exceptionLine(summary)),
     ...lineBlock(emptyBriefLine(summary)),

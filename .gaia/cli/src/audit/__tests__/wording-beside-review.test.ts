@@ -2,7 +2,11 @@
 import {describe, expect, test} from 'vitest';
 import {FixAbandoned} from '../fix-abandoned.js';
 import type {ProseAnswer} from '../prose-check.js';
-import {recordLeft, recordProse} from '../prose-check.js';
+import {
+  recordLeft,
+  recordLeftAfterReview,
+  recordProse,
+} from '../prose-check.js';
 import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {deferred} from './deferred.js';
@@ -90,6 +94,43 @@ describe('the wording check beside a fix review', () => {
     expect(checksOf(run)).toEqual(['fix-review-1-wording head-1..c1']);
   });
 
+  test('with no suite due, both check the tree against how it stood before either started', async () => {
+    const run = wordingHarness({reviews: {review: [MAJOR]}});
+    const effects = run.context.effects as FakeEffects;
+    const {run: runCommand} = effects;
+    const {readProse, runReview} = run.steps;
+    const trees: (string | undefined)[] = [];
+    let status = '';
+
+    effects.run = (command, args, options) =>
+      args.includes('--porcelain') ?
+        ok(status)
+      : runCommand(command, args, options);
+
+    run.steps.readProse = async (...args) => {
+      trees.push(args[0].beside?.treeBefore);
+      status = '?? stray';
+
+      return readProse(...args);
+    };
+
+    run.steps.runReview = async (...args) => {
+      if (args[1].step === 'fix-review-1') {
+        trees.push(args[0].beside?.treeBefore);
+        status = '?? stray';
+      }
+
+      return runReview(...args);
+    };
+
+    await runFlow(run.context, run.steps);
+
+    expect(trees).toHaveLength(2);
+    expect(trees[0]).toBeDefined();
+    expect(trees[1]).toBe(trees[0]);
+    expect(trees[0]).not.toContain('stray');
+  });
+
   test('its finding is fixed with what the review found, and the next check reads only the new commit', async () => {
     const run = wordingHarness(
       {reviews: {'fix-review-1': [{...MAJOR, line: 40}], review: [MAJOR]}},
@@ -124,7 +165,7 @@ describe('the wording check beside a fix review', () => {
     expect(run.log).toContain('review last-round-fix-review c1...c2');
   });
 
-  test('on the line of a review finding, both are one entry, fixed once', async () => {
+  test('on the line of a review finding, both keep their own entry and share the fix', async () => {
     const run = wordingHarness(
       {
         reviews: {
@@ -139,16 +180,16 @@ describe('the wording check beside a fix review', () => {
 
     await runFlow(run.context, run.steps);
 
+    expect(run.fixed).toEqual([
+      ['review', ['review#1']],
+      ['fix-review-1', ['fix-review-1#1', 'prose-check#1']],
+    ]);
     expect(outcomes(run)).toEqual([
       ['review#1', 'fixed'],
       ['fix-review-1#1', 'fixed'],
+      ['prose-check#1', 'fixed'],
     ]);
-    const joined = run.context.state.findings[1];
-
-    expect(joined?.severity).toBe('Major');
-    expect(joined?.summary).toContain(untrue.text);
-    expect(joined?.direction).toContain(untrue.fix);
-    expect(joined?.direction).toContain('Repair the other');
+    expect(run.context.state.findings[1]?.direction).toBeUndefined();
   });
 
   test('a Minor that shares the last round with the check’s finding is fixed even when the fix of that finding is abandoned', async () => {
@@ -187,6 +228,43 @@ describe('the wording check beside a fix review', () => {
       ['last-round-minors', ['fix-review-2#1']],
     ]);
     expect(outcomes(run)).toContainEqual(['fix-review-2#1', 'fixed']);
+  });
+
+  test('Minors whose shared fix was abandoned are each fixed alone in the last round', async () => {
+    const run = wordingHarness({
+      reviews: {review: [MINOR, {...MINOR, line: 40}]},
+    });
+    const {runFix} = run.steps;
+
+    run.context.isUnacceptedAuthored = () => true;
+
+    run.steps.runFix = async (...args) => {
+      const outcome = await runFix(...args);
+
+      if (args[1] !== 'review') return outcome;
+
+      for (const finding of args[2]) {
+        finding.outcome = 'open';
+        finding.notes.push('fix 1 failed: the gate failed');
+      }
+
+      return {
+        ...outcome,
+        abandoned: new FixAbandoned('the gate failed', 'the gate failed'),
+        isCommitted: false,
+      };
+    };
+
+    await runFlow(run.context, run.steps);
+
+    expect(run.fixed.slice(1)).toEqual([
+      ['last-round-retry-1', ['review#1']],
+      ['last-round-retry-2', ['review#2']],
+    ]);
+    expect(outcomes(run)).toEqual([
+      ['review#1', 'fixed'],
+      ['review#2', 'fixed'],
+    ]);
   });
 
   test('a check that gives no answer stops the run, with the review’s finding kept', async () => {
@@ -308,6 +386,43 @@ describe('a later check that quotes a finding again', () => {
     expect(recordProse(context, answer(overrides))).toHaveLength(entries - 1);
     expect(context.state.findings).toHaveLength(entries);
   });
+
+  test('one quoting text that wraps over two lines is still a repeat', () => {
+    const {context} = contextWithFound();
+    const wrapped = answer({line: 9, text: 'It reads the file\nonce.'});
+    const found = recordProse(context, wrapped);
+
+    recordLeft(context, found, 'its fix left it');
+
+    expect(recordProse(context, wrapped)).toEqual([]);
+  });
+
+  test('one no fix landed on gives way to the one raised again, left to fix', () => {
+    const {context, found} = contextWithFound();
+
+    recordLeft(context, found, 'no fix of it landed');
+
+    const raised = recordProse(context, answer());
+
+    expect(raised.map(({outcome}) => outcome)).toEqual(['open']);
+    expect(context.state.findings).toEqual(raised);
+    expect(raised[0]?.id).not.toBe(found[0]?.id);
+  });
+
+  test.each<[string, string[], number]>([
+    ['its fix review reopened', ['re-reported after its fix'], 0],
+    ['no fix was committed for', [], 1],
+  ])(
+    'one %s, then raised again, gives %d new entries to fix',
+    (_name, notes, open) => {
+      const {context, found} = contextWithFound();
+
+      for (const finding of found) finding.notes.push(...notes);
+      recordLeftAfterReview(context, found);
+
+      expect(recordProse(context, answer())).toHaveLength(open);
+    }
+  );
 
   test('one its fix claimed to settle is a new entry', () => {
     const {context, found} = contextWithFound();

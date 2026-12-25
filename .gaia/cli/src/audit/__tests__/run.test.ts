@@ -4,6 +4,8 @@ import {AuditStop} from '../model.js';
 import {runFlow} from '../run.js';
 import type {Finding} from '../state.js';
 import {isCriticalOrMajor} from '../state.js';
+import type {FakeEffects} from './fake-effects.js';
+import {ok} from './fake-effects.js';
 import {finding} from './fix-world.js';
 import type {Harness, ScriptedCi} from './run-harness.js';
 import {atCap, harness, MAJOR, MINOR, parksWith, raise} from './run-harness.js';
@@ -86,6 +88,33 @@ describe('the light route', () => {
     expect(run.log.indexOf('pr review')).toBeLessThan(
       run.log.indexOf('fix review')
     );
+  });
+
+  test('hides an untracked file before the PR review it switches to', async () => {
+    const run = harness({reviews: {review: [MAJOR]}, route: 'light'});
+    const {context, steps} = run;
+    const effects = context.effects as FakeEffects;
+    const {files, run: runProcess} = effects;
+    const {runPrReview} = steps;
+    let excluded = '';
+
+    effects.run = (command, args, options) => {
+      if (args.includes('--others')) return ok('notes.txt\0');
+
+      return args.includes('info/exclude') ?
+          ok('/tree/.git/info/exclude\n')
+        : runProcess(command, args, options);
+    };
+
+    steps.runPrReview = async (reviewContext) => {
+      excluded = files.get('/tree/.git/info/exclude') ?? '';
+
+      return runPrReview(reviewContext);
+    };
+
+    await runFlow(context, steps);
+
+    expect(excluded).toContain('/notes.txt');
   });
 
   test('stays light when the only Major is one a person accepted', async () => {
@@ -533,7 +562,7 @@ describe('the specialist route', () => {
       expect(run.context.state.findings).toHaveLength(2);
     });
 
-    test('is retried as the one entry while its discarded security test is unproven', async () => {
+    test('by both reviews at once, is retried under both entries while its discarded security test is unproven', async () => {
       const run = abandoning(true, {prReview: [RAISED], review: RAISED});
       const fixed: string[][] = [];
       const {runFix} = run.steps;
@@ -545,7 +574,10 @@ describe('the specialist route', () => {
       };
       await runFlow(run.context, run.steps);
 
-      expect(fixed).toEqual([['review#1'], ['review#1']]);
+      expect(fixed).toEqual([
+        ['review#1', 'pr-review#1'],
+        ['review#1', 'pr-review#1'],
+      ]);
     });
   });
 

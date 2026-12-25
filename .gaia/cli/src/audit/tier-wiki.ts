@@ -83,11 +83,10 @@ const whyNotReread = ({findings, park}: AuditRecord): string | undefined => {
   }
 
   // The check reads the whole branch again, so it needs no wording finding
-  // carried to it; nothing on this route would read any other kind again. An
-  // entry joined from two findings can open as a wording one and hold another.
+  // carried to it; nothing on this route would read any other kind again.
   return (
-      [...findings, ...(park?.findings ?? [])].every(
-        ({joined, summary}) => joined !== true && isProseSummary(summary)
+      [...findings, ...(park?.findings ?? [])].every(({summary}) =>
+        isProseSummary(summary)
       )
     ) ?
       undefined

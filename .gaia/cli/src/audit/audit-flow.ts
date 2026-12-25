@@ -3,13 +3,13 @@
  * `selectFlow` picks, unless a person's accepts end the run before either.
  */
 import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
+import {isRecorderChanged} from './accept-recorder.js';
 import {settlingAccepts} from './accept-settle.js';
 import {
   acceptedPark,
   acceptRulings,
   didParkRunEveryStage,
   earlierAccepts,
-  isRecorderChanged,
   readAccepts,
 } from './accept.js';
 import type {Acceptance} from './accept.js';

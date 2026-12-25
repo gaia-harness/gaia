@@ -37,12 +37,7 @@ import type {Attribution, Overrun} from './fix-attribution.js';
 import {findingClass, protectedPathStatus} from './fix-commit.js';
 import {generatedPaths} from './fix-generated.js';
 import type {FixSession} from './fix-session.js';
-import {
-  declaredPaths,
-  listTrackedChanges,
-  listUntrackedPaths,
-  readResult,
-} from './fix-session.js';
+import {declaredPaths, listTrackedChanges, readResult} from './fix-session.js';
 import {
   changedByBranch,
   changedByFixes,
@@ -52,6 +47,7 @@ import {readPrompt} from './model.js';
 import {findingFile, runSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PROSE_SOURCE} from './state.js';
+import {listUntrackedPaths} from './tree-check.js';
 
 /** The reason prefix, in any case, of a cannot_fix whose repair needs more than its scope budget (`.gaia/audit/prompts/fixer.md`). */
 const SCOPE_REASON = /^\s*scope\s*:/i;
@@ -305,8 +301,8 @@ export const assessFixBudget = (
 
 /**
  * Abandons the fix when `assessFixBudget` finds it past its budget, so
- * nothing is committed; `settleAbandonedFix` parks on it when a Critical or
- * Major is past its budget. A security finding's path stays out of the shown
+ * nothing is committed; `settleAbandonedFix` decides whether the run parks on
+ * it. A security finding's path stays out of the shown
  * reason.
  */
 export const checkFixBudget = (

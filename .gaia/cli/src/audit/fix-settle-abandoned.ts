@@ -44,12 +44,31 @@ const unofferedReason = (
     : `: ${publicDetail}`
   }`.slice(0, 300);
 
-// Outside the full loop, `authoredOpenMinors` says when a Minor is retried.
+// Outside the full loop, `authoredOpenMinors` and `sharedAbandonMinors` say when a
+// Minor is retried.
 const unclaimedNote = (
   {context}: FixSession,
   {round}: Pick<FixRecord, 'round'>
 ): string =>
   `fix ${round} changed a path no finding claims${context.loop === undefined ? '' : ': left open to retry'}`;
+
+// Parks on the targets past their scope budgets that the merge base is not
+// proven to have. The shown reason can name one the proof just took out.
+const parkPastBudget = async (
+  {context}: FixSession,
+  targets: readonly Finding[],
+  shownReason: string
+): Promise<void> => {
+  const exceeded = targets.filter(
+    (finding) => finding.outcome === 'scope-exceeded'
+  );
+  const parked = await recordPreexisting(context, exceeded);
+
+  parkOnScopeExceeded(
+    parked,
+    parked.length === exceeded.length ? shownReason : undefined
+  );
+};
 
 /**
  * Records `error` against the fix's `targets`. A fix that changed approved
@@ -117,7 +136,7 @@ export const settleAbandonedFix = async (
       // authored Minor charged only with such paths stays open rather than
       // count as past its own budget. The full loop retries it in a later fix
       // round, or parks on it with none to follow; any other flow records it,
-      // unless `authoredOpenMinors` takes it again.
+      // unless `authoredOpenMinors` or `sharedAbandonMinors` takes it again.
       if (
         unclaimedIds.includes(finding.id) &&
         (isMinorsOnly || isFixableMinor(context, finding))
@@ -128,13 +147,7 @@ export const settleAbandonedFix = async (
       }
     }
 
-    parkOnScopeExceeded(
-      await recordPreexisting(
-        context,
-        targets.filter((finding) => finding.outcome === 'scope-exceeded')
-      ),
-      error.shownReason
-    );
+    await parkPastBudget(session, targets, error.shownReason);
   }
 
   if (error.guard?.kind === 'unoffered-machinery' && !isMinorsOnly) {

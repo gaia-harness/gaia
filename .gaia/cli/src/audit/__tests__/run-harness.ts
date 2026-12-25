@@ -15,6 +15,10 @@ import {sideBySideSteps} from './side-by-side-steps.js';
 
 export type Harness = {context: FlowContext; log: string[]; steps: FlowSteps};
 
+/** The fixes a run made, as its log names them. */
+export const fixesOf = (log: readonly string[]): string[] =>
+  log.filter((line) => line.startsWith('fix '));
+
 export type ScriptedCi =
   {findings: Partial<Finding>[]; kind: 'new-failures'} | {kind: 'green'};
 
