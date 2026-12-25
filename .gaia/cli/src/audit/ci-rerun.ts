@@ -14,12 +14,16 @@ const CANCEL_POLLS = (7 * 60) / POLL_SECONDS;
 // As long as the CI wait before it.
 const RERUN_POLLS = (45 * 60) / POLL_SECONDS;
 
+// A stopped audit's flow is not cancelled, and a pending wait keeps the process up.
+const isStopped = (context: FlowContext): boolean =>
+  context.effects.isStopped?.() === true;
+
 const pollUntil = async (
   context: FlowContext,
   polls: number,
   isDone: () => boolean
 ): Promise<boolean> => {
-  for (let poll = 1; poll <= polls; poll += 1) {
+  for (let poll = 1; poll <= polls && !isStopped(context); poll += 1) {
     if (isDone()) return true;
 
     // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
@@ -107,8 +111,8 @@ const restart = async (context: FlowContext, run: string): Promise<Restart> => {
   );
 
   // Tried even when no read showed the end: a run left cancelled is worse than
-  // one that hangs.
-  return gh(context, 'rerun', run).isOk ?
+  // one that hangs. A stopped audit starts nothing more.
+  return !isStopped(context) && gh(context, 'rerun', run).isOk ?
       {isLeftCancelled: false, number: stuck.number, run}
     : {isLeftCancelled: isCancelled, run};
 };
@@ -149,7 +153,7 @@ export const rerunStuckChecks = async (
 ): Promise<CiRerun> => {
   // With no required check, none can be the stuck one, and waiting again would
   // only spend the bound a second time.
-  if (required.length === 0) return notRerun;
+  if (required.length === 0 || isStopped(context)) return notRerun;
 
   const rows = readRows(context, head);
 

@@ -1,7 +1,7 @@
 /**
  * The one retry of a model call that failed for a reason a second try can
- * clear: a rate limit, a call that ran out of time or went silent, or files a
- * read-only call left in the tree. A caller with a retry of its own makes none
+ * clear: a rate limit, a call that ran out of time, went silent or died with no
+ * result, or files a read-only call left in the tree. A caller with a retry of its own makes none
  * once `isRetried` says this one is spent, so no call is tried more than twice.
  */
 import type {CallResult, CallSpec} from './model.js';
@@ -10,7 +10,7 @@ import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {sleep} from './step-helpers.js';
 
-type RetryClass = 'rate-limit' | 'stray-files' | 'timeout';
+type RetryClass = 'cut-off' | 'rate-limit' | 'stray-files' | 'timeout';
 
 type RetryContext = Pick<FlowContext, 'auditFolder' | 'effects'> & {
   /** Whether the audit stopped, so a wait ends early and the process can exit. */
@@ -51,11 +51,20 @@ const retryClassOf = (
   spec: StepSpec,
   result: CallResult
 ): RetryClass | undefined => {
+  // A second editor beside a command still running would share its tree.
+  if (result.hasSurvivors === true && spec.shape === 'agentWrite') {
+    return undefined;
+  }
+
   if (result.isTimedOut === true) {
     return spec.ownsTimeoutRetry === true ? undefined : 'timeout';
   }
 
-  return result.isRateLimited ? 'rate-limit' : undefined;
+  if (result.isRateLimited) return 'rate-limit';
+
+  return result.isCutOff === true && spec.ownsTimeoutRetry !== true ?
+      'cut-off'
+    : undefined;
 };
 
 const limitWait = (context: RetryContext, result: CallResult): number =>

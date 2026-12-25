@@ -191,6 +191,39 @@ describe('a call that hangs', () => {
     expect(effects.spawned).toHaveLength(2);
   });
 
+  test('that writes files is not tried again while a command it started still runs', async () => {
+    const running = run([{hangs: true}, answers('late')], {
+      prepareRetry: () => 'start over',
+      shape: 'agentWrite',
+    });
+
+    effects.isGroupAlive = () => true;
+
+    await pass(SILENCE_LIMIT_SECONDS, 15);
+    await pass(120, 1);
+
+    await expect(running).resolves.toMatchObject({hasSurvivors: true});
+    expect(effects.spawned).toHaveLength(1);
+  });
+
+  test('that dies with no result is undone and tried once, not a third time', async () => {
+    const dies: Child = {
+      exitCode: 1,
+      prints: [{session_id: 's', subtype: 'init', type: 'system'}],
+    };
+
+    await expect(
+      run([dies, dies, answers('late')], {
+        prepareRetry: () => 'start over',
+        shape: 'agentWrite',
+      })
+    ).resolves.toMatchObject({isCutOff: true, isOk: false, isRetried: true});
+    expect(effects.spawned).toHaveLength(2);
+    expect(effects.files.get(`${FOLDER}/calls/judge-1-rerun.prompt.txt`)).toBe(
+      'start over'
+    );
+  });
+
   test('that hangs again is a timed-out failure, not tried a third time', async () => {
     const running = run([{hangs: true}, {hangs: true}, answers('late')]);
 

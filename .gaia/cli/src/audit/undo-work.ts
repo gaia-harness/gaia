@@ -72,10 +72,11 @@ const undoableCall = (
 };
 
 /**
- * One call of an agent that edits the tree. One that runs out of time is tried
- * again on the tree it started from, unless `isFinalTry`; after that, or when a
- * second try leaves no session to go on with, it abandons the fix. A call that
- * resumes a session still has that one.
+ * One call of an agent that edits the tree. One that runs out of time or dies
+ * with no result is tried again on the tree it started from, unless
+ * `isFinalTry`; after that, or when a second try leaves no session to go on
+ * with, it abandons the fix. A call that resumes a session still has that one.
+ * A stopped call whose command is still running is not tried again at all.
  */
 export const callEditor = async (
   context: FlowContext,
@@ -89,10 +90,24 @@ export const callEditor = async (
     shape: 'agentWrite',
   });
 
+  if (result.hasSurvivors === true) {
+    throw new FixAbandoned(
+      `${title}: a command ${spec.step} started is still running`,
+      `a command the stopped ${title} started is still running`
+    );
+  }
+
   if (result.isTimedOut === true) {
     throw new FixAbandoned(
       `${title}: ${spec.step} ran out of time`,
       `the ${title} ran out of time`
+    );
+  }
+
+  if (result.isCutOff === true) {
+    throw new FixAbandoned(
+      `${title}: ${spec.step} ended with no result`,
+      `the ${title} ended with no result`
     );
   }
 

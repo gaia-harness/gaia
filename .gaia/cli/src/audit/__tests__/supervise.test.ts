@@ -4,7 +4,7 @@ import {
   killLiveChildren,
   superviseChild,
 } from '../supervise.js';
-import {fakeEffects, flushMacrotask, pendingChild} from './fake-effects.js';
+import {fakeEffects, flushMacrotask, ok, pendingChild} from './fake-effects.js';
 
 describe('superviseChild', () => {
   test('a child that exits before its deadline reports its own code and is never signalled', async () => {
@@ -61,6 +61,43 @@ describe('superviseChild', () => {
 
     expect(effects.signals).toEqual([{pid: 503, signal: 'SIGTERM'}]);
     await expect(running).resolves.toBe(DEADLINE_EXIT_CODE);
+  });
+
+  test('a stopped child waits for the groups its commands lead and reports one still running', async () => {
+    // 505 is the child, 600 a command's shell, 601 that shell's own child.
+    const effects = fakeEffects({
+      onRun: ({command}) =>
+        command === 'ps' ?
+          ok(' 505 1 505\n 601 600 600\n 600 505 600\n 700 1 700\n')
+        : undefined,
+    });
+    const child = pendingChild(505);
+    const looked: number[] = [];
+    const survivors = new Set<number>();
+
+    effects.isGroupAlive = (group) => {
+      looked.push(group);
+
+      return group === 600;
+    };
+    const running = superviseChild(
+      {children: new Set(), effects, survivors},
+      () => child,
+      1
+    );
+
+    effects.advance(1000);
+    child.finish(null);
+
+    for (let poll = 0; poll < 100; poll += 1) {
+      await flushMacrotask();
+      effects.advance(100);
+    }
+
+    await expect(running).resolves.toBe(DEADLINE_EXIT_CODE);
+    expect([...survivors]).toEqual([505]);
+    expect(looked).not.toContain(700);
+    expect(effects.signals.map(({pid}) => pid)).not.toContain(600);
   });
 
   test('a child with no exit code reports 1', async () => {

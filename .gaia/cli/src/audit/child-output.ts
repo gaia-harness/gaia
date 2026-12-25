@@ -9,6 +9,8 @@ type ChildOutput = {
   api_error_status?: unknown;
   api_error_type?: unknown;
   is_error?: boolean;
+  /** Set on output that holds no result: the child was stopped or died first. */
+  isCutOff?: boolean;
   modelUsage?: unknown;
   result?: unknown;
   session_id?: string;
@@ -37,14 +39,19 @@ const streamEvents = (text: string): StreamEvent[] =>
 
 /**
  * A child's result: the one object `--output-format json` prints, or the
- * `result` event that ends a `stream-json` one. A stream with no such event is
- * a child that was stopped: only its session id is read. Unreadable text reads
- * as an empty result.
+ * `result` event that ends a `stream-json` one. Output with neither is cut off:
+ * a child that was stopped or died, of which only the session id is read.
  */
 export const parseChildOutput = (text = ''): ChildOutput => {
   const whole = parseObject(text);
 
-  if (whole !== undefined) return whole;
+  // A stream of one event parses whole too; only its type tells it apart.
+  if (
+    whole !== undefined &&
+    (whole.type === undefined || whole.type === 'result')
+  ) {
+    return whole;
+  }
 
   const events = streamEvents(text);
   const result = events.findLast(({type}) => type === 'result');
@@ -53,7 +60,10 @@ export const parseChildOutput = (text = ''): ChildOutput => {
 
   const session = events.find(({session_id: id}) => typeof id === 'string');
 
-  return session === undefined ? {} : {session_id: session.session_id};
+  return {
+    isCutOff: true,
+    ...(session !== undefined && {session_id: session.session_id}),
+  };
 };
 
 /**

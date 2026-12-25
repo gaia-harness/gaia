@@ -41,6 +41,8 @@ export type Effects = {
   exclusively: <Result>(lockFile: string, section: () => Result) => Result;
   /** Whether any process of the group `pid` leads is left. */
   isGroupAlive: (pid: number) => boolean;
+  /** Set for one audit run: whether its flow ended or was interrupted, so a wait starts nothing more. */
+  isStopped?: () => boolean;
   /** Sends `signal` to the process group `pid` leads, and to nothing else. */
   killGroup: (pid: number, signal: GroupSignal) => void;
   mkdir: (directory: string) => void;

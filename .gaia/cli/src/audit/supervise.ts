@@ -2,7 +2,8 @@
  * Runs a model child in its own process group under a deadline, and a silence
  * limit when given one, and stops the live ones when the driver itself is
  * stopped. Only a child's own group is
- * ever signalled (`.claude/rules/no-pattern-kill.md`).
+ * ever signalled (`.claude/rules/no-pattern-kill.md`); the groups its commands
+ * lead are only waited for.
  */
 import type {DetachedChild, Effects, GroupSignal} from './effects.js';
 import {GROUP_POLL_MILLISECONDS, MAXIMUM_GROUP_POLLS} from './effects.js';
@@ -15,6 +16,8 @@ export type SuperviseContext = {
   effects: Effects;
   /** Also stops a child that has written nothing new for a while. */
   silence?: SilenceLimit;
+  /** Gets the pid of a stopped child that left a process running, or for which that could not be ruled out. */
+  survivors?: Set<number>;
 };
 
 type SilenceLimit = {
@@ -34,17 +37,60 @@ const KILL_GRACE_MILLISECONDS = 5000;
 
 const SILENCE_POLL_SECONDS = 15;
 
-const groupGone = async (effects: Effects, pid: number): Promise<void> => {
-  for (
-    let poll = 0;
-    poll < MAXIMUM_GROUP_POLLS && effects.isGroupAlive(pid);
-    poll += 1
-  ) {
+const PROCESS_LIST_TIMEOUT_SECONDS = 10;
+
+/**
+ * The process groups under `pid`, by parent links: claude starts each command
+ * as the leader of a group of its own. Read while `pid` lives, since its
+ * children lose the link when it exits. False when the list cannot be read.
+ */
+const noteDescendantGroups = (
+  effects: Effects,
+  pid: number,
+  groups: Set<number>
+): boolean => {
+  const listed = effects.run('ps', ['-A', '-o', 'pid=,ppid=,pgid='], {
+    timeoutSeconds: PROCESS_LIST_TIMEOUT_SECONDS,
+  });
+
+  if (listed.exitCode !== 0) return false;
+
+  const rows = listed.stdout
+    .split('\n')
+    .map((line) => line.trim().split(/\s+/).map(Number));
+  const found = new Set([pid]);
+
+  // A child can be listed before its parent, so look until nothing is added.
+  for (let size = 0; size !== found.size;) {
+    size = found.size;
+
+    for (const [child = 0, parent = 0, group = 0] of rows) {
+      if (found.has(parent)) {
+        found.add(child);
+        groups.add(group);
+      }
+    }
+  }
+
+  return true;
+};
+
+/** Waits for every one of `groups` to end; false when one is still there at the bound. */
+const groupsGone = async (
+  effects: Effects,
+  groups: ReadonlySet<number>
+): Promise<boolean> => {
+  const isAnyAlive = (): boolean =>
+    [...groups].some((group) => effects.isGroupAlive(group));
+
+  for (let poll = 0; poll < MAXIMUM_GROUP_POLLS && isAnyAlive(); poll += 1) {
     // eslint-disable-next-line no-await-in-loop -- each look waits out the interval after the one before it
     await new Promise<void>((resolve) => {
       effects.setTimer(GROUP_POLL_MILLISECONDS, resolve);
     });
   }
+
+  return !isAnyAlive();
 };
 
 /**
@@ -88,7 +134,7 @@ export const superviseChild = async (
   spawn: () => DetachedChild,
   deadlineSeconds: number
 ): Promise<number> => {
-  const {children, effects, silence} = context;
+  const {children, effects, silence, survivors} = context;
   const child = spawn();
   const stop: {cancelKill?: () => void; isStopped: boolean} = {
     isStopped: false,
@@ -96,13 +142,23 @@ export const superviseChild = async (
 
   children.add(child.pid);
 
+  const groups = new Set([child.pid]);
+  const listing = {isComplete: true};
+
+  const signal = (name: GroupSignal): void => {
+    // Before the signal, which can end the child and cut its parent links.
+    listing.isComplete =
+      noteDescendantGroups(effects, child.pid, groups) && listing.isComplete;
+    effects.killGroup(child.pid, name);
+  };
+
   const stopChild = (): void => {
     if (stop.isStopped) return;
 
     stop.isStopped = true;
-    effects.killGroup(child.pid, 'SIGTERM');
+    signal('SIGTERM');
     stop.cancelKill = effects.setTimer(KILL_GRACE_MILLISECONDS, () => {
-      effects.killGroup(child.pid, 'SIGKILL');
+      signal('SIGKILL');
     });
   };
 
@@ -122,7 +178,12 @@ export const superviseChild = async (
 
   // A command the child had running can outlive it and go on writing to the
   // tree, which the caller is about to put back.
-  if (stop.isStopped) await groupGone(effects, child.pid);
+  if (
+    stop.isStopped &&
+    (!(await groupsGone(effects, groups)) || !listing.isComplete)
+  ) {
+    survivors?.add(child.pid);
+  }
 
   stop.cancelKill?.();
   children.delete(child.pid);

@@ -144,6 +144,7 @@ export const auditInRoot = async (
     calls,
     effects: {
       ...effects,
+      isStopped: () => session.isStopped || session.isInterrupted,
       runAsync: async (command, args, runOptions) =>
         tracked(session, async () =>
           effects.runAsync(command, args, {

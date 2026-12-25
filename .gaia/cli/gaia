@@ -27950,12 +27950,17 @@ var parseObject = (text) => {
 var streamEvents = (text) => text.split("\n").flatMap((line) => parseObject(line) ?? []);
 var parseChildOutput = (text = "") => {
   const whole = parseObject(text);
-  if (whole !== void 0) return whole;
+  if (whole !== void 0 && (whole.type === void 0 || whole.type === "result")) {
+    return whole;
+  }
   const events = streamEvents(text);
   const result = events.findLast(({ type }) => type === "result");
   if (result !== void 0) return result;
   const session = events.find(({ session_id: id }) => typeof id === "string");
-  return session === void 0 ? {} : { session_id: session.session_id };
+  return {
+    isCutOff: true,
+    ...session !== void 0 && { session_id: session.session_id }
+  };
 };
 var limitResetOf = (text = "") => {
   const info = streamEvents(text).findLast(
@@ -28573,12 +28578,33 @@ var usageBuckets = (modelUsage) => {
 var DEADLINE_EXIT_CODE = 124;
 var KILL_GRACE_MILLISECONDS = 5e3;
 var SILENCE_POLL_SECONDS = 15;
-var groupGone = async (effects, pid) => {
-  for (let poll = 0; poll < MAXIMUM_GROUP_POLLS && effects.isGroupAlive(pid); poll += 1) {
+var PROCESS_LIST_TIMEOUT_SECONDS = 10;
+var noteDescendantGroups = (effects, pid, groups) => {
+  const listed = effects.run("ps", ["-A", "-o", "pid=,ppid=,pgid="], {
+    timeoutSeconds: PROCESS_LIST_TIMEOUT_SECONDS
+  });
+  if (listed.exitCode !== 0) return false;
+  const rows = listed.stdout.split("\n").map((line) => line.trim().split(/\s+/).map(Number));
+  const found = /* @__PURE__ */ new Set([pid]);
+  for (let size = 0; size !== found.size; ) {
+    size = found.size;
+    for (const [child = 0, parent = 0, group = 0] of rows) {
+      if (found.has(parent)) {
+        found.add(child);
+        groups.add(group);
+      }
+    }
+  }
+  return true;
+};
+var groupsGone = async (effects, groups) => {
+  const isAnyAlive = () => [...groups].some((group) => effects.isGroupAlive(group));
+  for (let poll = 0; poll < MAXIMUM_GROUP_POLLS && isAnyAlive(); poll += 1) {
     await new Promise((resolve) => {
       effects.setTimer(GROUP_POLL_MILLISECONDS, resolve);
     });
   }
+  return !isAnyAlive();
 };
 var watchSilence = (effects, silence, stop2) => {
   const watch = {
@@ -28598,18 +28624,24 @@ var watchSilence = (effects, silence, stop2) => {
   return () => watch.cancel?.();
 };
 var superviseChild = async (context, spawn4, deadlineSeconds) => {
-  const { children, effects, silence } = context;
+  const { children, effects, silence, survivors } = context;
   const child = spawn4();
   const stop2 = {
     isStopped: false
   };
   children.add(child.pid);
+  const groups = /* @__PURE__ */ new Set([child.pid]);
+  const listing = { isComplete: true };
+  const signal = (name) => {
+    listing.isComplete = noteDescendantGroups(effects, child.pid, groups) && listing.isComplete;
+    effects.killGroup(child.pid, name);
+  };
   const stopChild = () => {
     if (stop2.isStopped) return;
     stop2.isStopped = true;
-    effects.killGroup(child.pid, "SIGTERM");
+    signal("SIGTERM");
     stop2.cancelKill = effects.setTimer(KILL_GRACE_MILLISECONDS, () => {
-      effects.killGroup(child.pid, "SIGKILL");
+      signal("SIGKILL");
     });
   };
   const cancelDeadline = effects.setTimer(deadlineSeconds * 1e3, stopChild);
@@ -28620,7 +28652,9 @@ var superviseChild = async (context, spawn4, deadlineSeconds) => {
   const exit = await child.exited;
   cancelDeadline();
   cancelSilence?.();
-  if (stop2.isStopped) await groupGone(effects, child.pid);
+  if (stop2.isStopped && (!await groupsGone(effects, groups) || !listing.isComplete)) {
+    survivors?.add(child.pid);
+  }
   stop2.cancelKill?.();
   children.delete(child.pid);
   if (stop2.isStopped) return DEADLINE_EXIT_CODE;
@@ -28787,17 +28821,18 @@ var callModel = async (context, spec) => {
     ]
   ];
   const outputFile = `${base}.out.json`;
-  const silence = { isStopped: false };
+  const stopped = { isSilent: false, survivors: /* @__PURE__ */ new Set() };
   const exitCode = await superviseChild(
     {
       ...context,
       silence: {
         onStop: () => {
-          silence.isStopped = true;
+          stopped.isSilent = true;
         },
         seconds: SILENCE_LIMIT_SECONDS,
         written: () => effects.readFile(outputFile)?.length ?? 0
-      }
+      },
+      survivors: stopped.survivors
     },
     () => effects.spawnDetached({
       args: argv,
@@ -28827,7 +28862,7 @@ var callModel = async (context, spec) => {
     ...record2,
     callKind: record2.kind,
     kind: "model-call",
-    ...silence.isStopped && { isSilent: true }
+    ...stopped.isSilent && { isSilent: true }
   });
   context.onRecord?.(record2);
   const isTreeChanged = () => isReading && snapshotTree(effects, root) !== before;
@@ -28846,6 +28881,8 @@ var callModel = async (context, spec) => {
   const isError = exitCode !== 0 || output2.is_error === true;
   const isRateLimited = isError && refusalOf(output2) !== void 0;
   return {
+    hasSurvivors: stopped.survivors.size > 0,
+    isCutOff: exitCode !== 0 && output2.isCutOff === true,
     isOk: !isError,
     isRateLimited,
     isTimedOut: exitCode === DEADLINE_EXIT_CODE,
@@ -36051,8 +36088,9 @@ var tailPerJob = (lines2, {
 var POLL_SECONDS = 10;
 var CANCEL_POLLS = 7 * 60 / POLL_SECONDS;
 var RERUN_POLLS = 45 * 60 / POLL_SECONDS;
+var isStopped = (context) => context.effects.isStopped?.() === true;
 var pollUntil = async (context, polls, isDone) => {
-  for (let poll = 1; poll <= polls; poll += 1) {
+  for (let poll = 1; poll <= polls && !isStopped(context); poll += 1) {
     if (isDone()) return true;
     await sleep(context, POLL_SECONDS * 1e3);
   }
@@ -36096,7 +36134,7 @@ var restart = async (context, run84) => {
     CANCEL_POLLS,
     () => attemptOf(context, run84)?.isCompleted === true
   );
-  return gh(context, "rerun", run84).isOk ? { isLeftCancelled: false, number: stuck.number, run: run84 } : { isLeftCancelled: isCancelled, run: run84 };
+  return !isStopped(context) && gh(context, "rerun", run84).isOk ? { isLeftCancelled: false, number: stuck.number, run: run84 } : { isLeftCancelled: isCancelled, run: run84 };
 };
 var waitForReruns = async (context, restarts) => (
   // Until a new attempt is done, the head can still show the cancelled one's
@@ -36112,7 +36150,7 @@ var waitForReruns = async (context, restarts) => (
 );
 var notRerun = { isFinished: false, leftCancelled: [] };
 var rerunStuckChecks = async (context, { head, required: required2 }) => {
-  if (required2.length === 0) return notRerun;
+  if (required2.length === 0 || isStopped(context)) return notRerun;
   const rows = readRows(context, head);
   if (rows === void 0) return notRerun;
   const stuck = required2.filter((name) => stateOf(rows, name) === "pending");
@@ -37332,10 +37370,22 @@ var callEditor = async (context, spec, editor) => {
     prepareRetry: undoableCall(context, spec, editor),
     shape: "agentWrite"
   });
+  if (result.hasSurvivors === true) {
+    throw new FixAbandoned(
+      `${title}: a command ${spec.step} started is still running`,
+      `a command the stopped ${title} started is still running`
+    );
+  }
   if (result.isTimedOut === true) {
     throw new FixAbandoned(
       `${title}: ${spec.step} ran out of time`,
       `the ${title} ran out of time`
+    );
+  }
+  if (result.isCutOff === true) {
+    throw new FixAbandoned(
+      `${title}: ${spec.step} ended with no result`,
+      `the ${title} ended with no result`
     );
   }
   if (result.isRetried === true && spec.resume === void 0 && result.record.sessionId === "") {
@@ -40285,10 +40335,14 @@ var waitUnlessStopped = async (context, milliseconds) => {
   }
 };
 var retryClassOf = (spec, result) => {
+  if (result.hasSurvivors === true && spec.shape === "agentWrite") {
+    return void 0;
+  }
   if (result.isTimedOut === true) {
     return spec.ownsTimeoutRetry === true ? void 0 : "timeout";
   }
-  return result.isRateLimited ? "rate-limit" : void 0;
+  if (result.isRateLimited) return "rate-limit";
+  return result.isCutOff === true && spec.ownsTimeoutRetry !== true ? "cut-off" : void 0;
 };
 var limitWait = (context, result) => result.limitResetsAt === void 0 ? DEFAULT_LIMIT_WAIT_MILLISECONDS : Math.max(0, result.limitResetsAt - context.effects.now().getTime());
 var callWithRetry = async (context, spec, call) => {
@@ -42871,7 +42925,7 @@ var createProgress = (context) => {
   const pendingHeads = /* @__PURE__ */ new Set();
   const verdictHeads = /* @__PURE__ */ new Set();
   let current = "";
-  let isStopped = false;
+  let isStopped2 = false;
   let latest;
   let posting;
   const post = async (sha2, state, description) => runBoundedAsync(
@@ -42910,7 +42964,7 @@ var createProgress = (context) => {
       verdictHeads.add(sha2);
     },
     stage: (name) => {
-      if (isStopped || name === current) return;
+      if (isStopped2 || name === current) return;
       current = name;
       const minutes = Math.floor(
         (effects.now().getTime() - startedAt) / 6e4
@@ -42925,7 +42979,7 @@ var createProgress = (context) => {
       posting ??= drain();
     },
     stop: async () => {
-      isStopped = true;
+      isStopped2 = true;
       latest = void 0;
       await posting;
     }
@@ -45051,6 +45105,7 @@ var auditInRoot = async (effects, {
     calls,
     effects: {
       ...effects,
+      isStopped: () => session.isStopped || session.isInterrupted,
       runAsync: async (command, args, runOptions) => tracked(
         session,
         async () => effects.runAsync(command, args, {

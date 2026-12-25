@@ -27966,12 +27966,17 @@ var parseObject = (text) => {
 var streamEvents = (text) => text.split("\n").flatMap((line) => parseObject(line) ?? []);
 var parseChildOutput = (text = "") => {
   const whole = parseObject(text);
-  if (whole !== void 0) return whole;
+  if (whole !== void 0 && (whole.type === void 0 || whole.type === "result")) {
+    return whole;
+  }
   const events = streamEvents(text);
   const result = events.findLast(({ type }) => type === "result");
   if (result !== void 0) return result;
   const session = events.find(({ session_id: id }) => typeof id === "string");
-  return session === void 0 ? {} : { session_id: session.session_id };
+  return {
+    isCutOff: true,
+    ...session !== void 0 && { session_id: session.session_id }
+  };
 };
 var refusalOf = ({
   api_error: error62,
@@ -28004,12 +28009,33 @@ var requirementSchema = external_exports.object({
 var DEADLINE_EXIT_CODE = 124;
 var KILL_GRACE_MILLISECONDS = 5e3;
 var SILENCE_POLL_SECONDS = 15;
-var groupGone = async (effects, pid) => {
-  for (let poll = 0; poll < MAXIMUM_GROUP_POLLS && effects.isGroupAlive(pid); poll += 1) {
+var PROCESS_LIST_TIMEOUT_SECONDS = 10;
+var noteDescendantGroups = (effects, pid, groups) => {
+  const listed = effects.run("ps", ["-A", "-o", "pid=,ppid=,pgid="], {
+    timeoutSeconds: PROCESS_LIST_TIMEOUT_SECONDS
+  });
+  if (listed.exitCode !== 0) return false;
+  const rows = listed.stdout.split("\n").map((line) => line.trim().split(/\s+/).map(Number));
+  const found = /* @__PURE__ */ new Set([pid]);
+  for (let size = 0; size !== found.size; ) {
+    size = found.size;
+    for (const [child = 0, parent = 0, group = 0] of rows) {
+      if (found.has(parent)) {
+        found.add(child);
+        groups.add(group);
+      }
+    }
+  }
+  return true;
+};
+var groupsGone = async (effects, groups) => {
+  const isAnyAlive = () => [...groups].some((group) => effects.isGroupAlive(group));
+  for (let poll = 0; poll < MAXIMUM_GROUP_POLLS && isAnyAlive(); poll += 1) {
     await new Promise((resolve) => {
       effects.setTimer(GROUP_POLL_MILLISECONDS, resolve);
     });
   }
+  return !isAnyAlive();
 };
 var watchSilence = (effects, silence, stop) => {
   const watch = {
@@ -28029,18 +28055,24 @@ var watchSilence = (effects, silence, stop) => {
   return () => watch.cancel?.();
 };
 var superviseChild = async (context, spawn3, deadlineSeconds) => {
-  const { children, effects, silence } = context;
+  const { children, effects, silence, survivors } = context;
   const child = spawn3();
   const stop = {
     isStopped: false
   };
   children.add(child.pid);
+  const groups = /* @__PURE__ */ new Set([child.pid]);
+  const listing = { isComplete: true };
+  const signal = (name) => {
+    listing.isComplete = noteDescendantGroups(effects, child.pid, groups) && listing.isComplete;
+    effects.killGroup(child.pid, name);
+  };
   const stopChild = () => {
     if (stop.isStopped) return;
     stop.isStopped = true;
-    effects.killGroup(child.pid, "SIGTERM");
+    signal("SIGTERM");
     stop.cancelKill = effects.setTimer(KILL_GRACE_MILLISECONDS, () => {
-      effects.killGroup(child.pid, "SIGKILL");
+      signal("SIGKILL");
     });
   };
   const cancelDeadline = effects.setTimer(deadlineSeconds * 1e3, stopChild);
@@ -28051,7 +28083,9 @@ var superviseChild = async (context, spawn3, deadlineSeconds) => {
   const exit = await child.exited;
   cancelDeadline();
   cancelSilence?.();
-  if (stop.isStopped) await groupGone(effects, child.pid);
+  if (stop.isStopped && (!await groupsGone(effects, groups) || !listing.isComplete)) {
+    survivors?.add(child.pid);
+  }
   stop.cancelKill?.();
   children.delete(child.pid);
   if (stop.isStopped) return DEADLINE_EXIT_CODE;

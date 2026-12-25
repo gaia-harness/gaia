@@ -34,6 +34,10 @@ export type Beside = {
 };
 
 export type CallResult = {
+  /** Set when a process a stopped call started was still running when the wait for it gave up. */
+  hasSurvivors?: boolean;
+  /** Set when the child failed with no result: it was stopped, or it died partway. */
+  isCutOff?: boolean;
   isOk: boolean;
   isRateLimited: boolean;
   /** Set when this is the second try of a call whose first one failed (`callWithRetry`): its caller makes no other. */
@@ -325,17 +329,18 @@ export const callModel = async (
       ]),
   ];
   const outputFile = `${base}.out.json`;
-  const silence = {isStopped: false};
+  const stopped = {isSilent: false, survivors: new Set<number>()};
   const exitCode = await superviseChild(
     {
       ...context,
       silence: {
         onStop: () => {
-          silence.isStopped = true;
+          stopped.isSilent = true;
         },
         seconds: SILENCE_LIMIT_SECONDS,
         written: () => effects.readFile(outputFile)?.length ?? 0,
       },
+      survivors: stopped.survivors,
     },
     () =>
       effects.spawnDetached({
@@ -367,7 +372,7 @@ export const callModel = async (
     ...record,
     callKind: record.kind,
     kind: 'model-call',
-    ...(silence.isStopped && {isSilent: true}),
+    ...(stopped.isSilent && {isSilent: true}),
   });
   context.onRecord?.(record);
 
@@ -399,6 +404,8 @@ export const callModel = async (
   const isRateLimited = isError && refusalOf(output) !== undefined;
 
   return {
+    hasSurvivors: stopped.survivors.size > 0,
+    isCutOff: exitCode !== 0 && output.isCutOff === true,
     isOk: !isError,
     isRateLimited,
     isTimedOut: exitCode === DEADLINE_EXIT_CODE,

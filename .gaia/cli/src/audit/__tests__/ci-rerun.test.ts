@@ -149,6 +149,35 @@ describe('waitForCi on a check that never finishes', () => {
     expect(ghRuns()).toEqual(['cancel 99', 'rerun 99']);
   });
 
+  test('starts no rerun and reads no further once the audit stops', async () => {
+    const {context, effects, ghRuns} = stuckOn(
+      [running('test', '99')],
+      [5, 0],
+      {
+        isCancelSlow: true,
+      }
+    );
+    const {run} = effects;
+    let isStopped = false;
+    let reads = 0;
+
+    effects.isStopped = () => isStopped;
+
+    effects.run = (command, args, options) => {
+      if (command === 'gh' && args[0] === 'run' && args[1] === 'view') {
+        reads += 1;
+      }
+
+      if (command === 'gh' && args[1] === 'cancel') isStopped = true;
+
+      return run(command, args, options);
+    };
+
+    await expect(waitForCi(context)).rejects.toThrow('CI did not finish');
+    expect(ghRuns()).toEqual(['cancel 99']);
+    expect(reads).toBe(1);
+  });
+
   test('parks at once, with nothing rerun, when no check is required', async () => {
     const {context, ghRuns} = stuckOn([running('test', '99')], [5, 0], {
       required: [],
