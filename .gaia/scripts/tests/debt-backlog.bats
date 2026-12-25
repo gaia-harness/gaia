@@ -19,35 +19,13 @@ setup() {
   SCRIPT="${DEBT_BACKLOG_SCRIPT:-$(cd "$BATS_TEST_DIRNAME/.." && pwd)/debt-backlog.sh}"
   BACKLOG="$BATS_TEST_TMPDIR/backlog.json"
   export SCRIPT
-}
-
-# issue <number> <class|-> <path|-> [label,label...] [footprint] [body]: one
-# element in the ordering query's emitted shape. A "-" class or path writes a
-# null key.
-issue() {
-  jq -nc --argjson number "$1" --arg class "$2" --arg path "$3" \
-    --arg labels "${4:-}" --arg footprint "${5:-code}" --arg body "${6:-no path here}" \
-    '{number: $number,
-      labels: ($labels | if . == "" then [] else split(",") end),
-      key: (if $path == "-" then null else {class: $class, path: $path, line: 1} end),
-      body: $body, footprint: $footprint}'
-}
-
-# write_backlog <issue-json>...: the ordered array at $BACKLOG.
-write_backlog() {
-  local joined="" element
-  for element in "$@"; do joined="$joined$element,"; done
-  printf '[%s]' "${joined%,}" >"$BACKLOG"
+  # shellcheck source=/dev/null
+  . "$BATS_TEST_DIRNAME/helpers/debt-backlog.sh"
 }
 
 # backlog: runs the script with the backlog on stdin.
 backlog() {
   run --separate-stderr bash "$SCRIPT" <"$BACKLOG"
-}
-
-# field <jq-expression>: one value out of $output.
-field() {
-  printf '%s' "$output" | jq -c "$1"
 }
 
 # ========== clustering ==========
@@ -273,149 +251,4 @@ refused() {
   mkdir -p "$BATS_TEST_TMPDIR/empty-path"
   run --separate-stderr env PATH="$BATS_TEST_TMPDIR/empty-path" "$BASH" "$SCRIPT" <"$BACKLOG"
   refused
-}
-
-# Handed back unfixed.
-
-# handback_repository: a main checkout on `main` tracking src/a.sh, and a `gh`
-# stub that answers each issue's updated time from $ISSUE_UPDATED_AT.
-handback_repository() {
-  REPOSITORY="$BATS_TEST_TMPDIR/repository"
-  git init -q -b main "$REPOSITORY"
-  mkdir -p "$REPOSITORY/src" "$BATS_TEST_TMPDIR/bin"
-  printf 'first\n' >"$REPOSITORY/src/a.sh"
-  commit_all
-  printf '#!/bin/sh\nprintf "%%s\\n" "$ISSUE_UPDATED_AT"\n' >"$BATS_TEST_TMPDIR/bin/gh"
-  chmod +x "$BATS_TEST_TMPDIR/bin/gh"
-  PATH="$BATS_TEST_TMPDIR/bin:$PATH"
-  export ISSUE_UPDATED_AT=2026-01-02T00:00:00Z
-  RECORD="$REPOSITORY/.gaia/local/debt/handed-back/1.json"
-}
-
-commit_all() {
-  git -C "$REPOSITORY" add src
-  git -C "$REPOSITORY" -c user.name=t -c user.email=t@example.com commit -q -m change
-}
-
-# two_issues <updated-at of issue 1>: issue 1 cites src/a.sh, issue 2 is next.
-two_issues() {
-  write_backlog "$(issue 1 c/a src/a.sh | jq -c --arg at "$1" '. + {updatedAt: $at}')" \
-    "$(issue 2 c/b src/b.sh | jq -c '. + {updatedAt: "2026-01-01T00:00:00Z"}')"
-}
-
-hand_back() {
-  bash "$SCRIPT" --record-handback "$1" --backlog "$BACKLOG" --root "$REPOSITORY"
-}
-
-skipping() {
-  run --separate-stderr bash "$SCRIPT" --backlog "$BACKLOG" --skip-handed-back --root "$REPOSITORY"
-  [ "$status" -eq 0 ]
-}
-
-@test "a handed-back issue is passed over, named once, and the next one is offered" {
-  handback_repository
-  two_issues 2026-01-01T00:00:00Z
-  hand_back 1
-  # The hand-back bumped the issue's updated time: the next list carries it.
-  two_issues "$ISSUE_UPDATED_AT"
-  skipping
-  [ "$(field '.candidates')" = '[2]' ]
-  [ "$(field '.excluded.handed_back')" = '[1]' ]
-  [ "${#stderr_lines[@]}" -eq 1 ]
-  [[ "$stderr" == *'#1'*'handed'*'back unfixed'* ]]
-}
-
-@test "without --skip-handed-back the record is ignored" {
-  handback_repository
-  two_issues "$ISSUE_UPDATED_AT"
-  hand_back 1
-  run --separate-stderr bash "$SCRIPT" --backlog "$BACKLOG" --root "$REPOSITORY"
-  [ "$(field '.candidates')" = '[1,2]' ]
-  [ "$(field '.excluded | has("handed_back")')" = false ]
-}
-
-@test "a change to the issue voids the record" {
-  handback_repository
-  two_issues "$ISSUE_UPDATED_AT"
-  hand_back 1
-  two_issues 2026-01-03T00:00:00Z
-  skipping
-  [ "$(field '.candidates')" = '[1,2]' ]
-}
-
-@test "a change to the cited file on the default branch voids the record" {
-  handback_repository
-  two_issues "$ISSUE_UPDATED_AT"
-  hand_back 1
-  printf 'second\n' >"$REPOSITORY/src/a.sh"
-  commit_all
-  skipping
-  [ "$(field '.candidates')" = '[1,2]' ]
-}
-
-@test "a missing, malformed or unreadable record hides nothing" {
-  handback_repository
-  two_issues "$ISSUE_UPDATED_AT"
-  skipping
-  [ "$(field '.candidates')" = '[1,2]' ]
-  mkdir -p "${RECORD%/*}"
-  local content
-  for content in '' 'not json' '[]' '{}' '{"updated_at":"2026-01-02T00:00:00Z"}' \
-    '{"updated_at":"2026-01-02T00:00:00Z","path":"src/a.sh","file_state":null}'; do
-    printf '%s' "$content" >"$RECORD"
-    skipping
-    [ "$(field '.candidates')" = '[1,2]' ]
-  done
-  rm "$RECORD"
-  mkdir "$RECORD"
-  skipping
-  [ "$(field '.candidates')" = '[1,2]' ]
-}
-
-@test "a hand-back that cannot read the issue writes no record" {
-  handback_repository
-  two_issues "$ISSUE_UPDATED_AT"
-  printf '#!/bin/sh\nexit 1\n' >"$BATS_TEST_TMPDIR/bin/gh"
-  run --separate-stderr bash "$SCRIPT" --record-handback 1 --backlog "$BACKLOG" --root "$REPOSITORY"
-  [ "$status" -eq 2 ]
-  [ ! -e "$RECORD" ]
-}
-
-@test "a bad record drops only itself, never a good one beside it" {
-  handback_repository
-  two_issues "$ISSUE_UPDATED_AT"
-  hand_back 1
-  printf 'not json' >"${RECORD%/*}/2.json"
-  skipping
-  [ "$(field '.candidates')" = '[2]' ]
-  [ "$(field '.excluded.handed_back')" = '[1]' ]
-}
-
-@test "a checkout behind the default branch hides the issue only until it catches up" {
-  handback_repository
-  # origin/main is one change to the cited file ahead of the checkout.
-  git -C "$REPOSITORY" switch -q -c ahead
-  printf 'second\n' >"$REPOSITORY/src/a.sh"
-  commit_all
-  git -C "$REPOSITORY" update-ref refs/remotes/origin/main HEAD
-  git -C "$REPOSITORY" switch -q main
-  two_issues "$ISSUE_UPDATED_AT"
-  hand_back 1
-  skipping
-  [ "$(field '.candidates')" = '[2]' ]
-  git -C "$REPOSITORY" merge -q --ff-only refs/remotes/origin/main
-  skipping
-  [ "$(field '.candidates')" = '[1,2]' ]
-}
-
-@test "a citation by file name alone voids the record when a file of that name changes" {
-  handback_repository
-  write_backlog "$(issue 1 - - "" code 'see a.sh:1' | jq -c --arg at "$ISSUE_UPDATED_AT" '. + {updatedAt: $at}')"
-  hand_back 1
-  skipping
-  [ "$(field '.candidates')" = '[]' ]
-  printf 'second\n' >"$REPOSITORY/src/a.sh"
-  commit_all
-  skipping
-  [ "$(field '.candidates')" = '[1]' ]
 }

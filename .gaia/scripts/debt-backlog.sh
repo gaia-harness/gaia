@@ -20,12 +20,13 @@
 # A hand-back record, <main checkout>/.gaia/local/debt/handed-back/<number>.json,
 # holds the issue number, the issue's updated time read when the record is
 # written (so write it after the claim is released), the cited path (the cluster
-# path below) and that path's object on the default branch (file_state) and on
-# the main checkout's HEAD (checkout_state), which is what the screen read and
-# may be behind. In a tree that does not hold the path, the objects of the files
+# path below) and that path's object on the default branch (file_state) and at
+# HEAD of the tree the screen read (checkout_state, from --root), which may be
+# behind; `uncommitted` when that tree has changed the path without committing.
+# Only the cluster path is tracked, whatever else the issue cites. In a tree that does not hold the path, the objects of the files
 # whose path ends in it stand in, else `absent`; an issue that cites none has null for all three. The
 # record hides the issue only while the updated time and both objects are
-# unchanged. A record that is missing, unreadable or malformed hides nothing.
+# unchanged, on the default branch and at the main checkout's HEAD. A record that is missing, unreadable or malformed hides nothing.
 #
 # The backlog is the array the ordering query emits, already in backlog order.
 # Fields read per issue: number, labels (name strings), key ({class, path, line}
@@ -100,10 +101,11 @@ path_definitions='
   def tree_objects($listing):
     reduce ($listing | split("\n")[] | select(. != "") | split("\t")) as $line
       ({}; .[$line[1]] = ($line[0] | split(" ")[2]));
+  def names($path): ($path | ltrimstr("./")) as $plain | . == $plain or endswith("/" + $plain);
   def state_in($objects; $path):
     if $path == null then null
-    else $objects[$path]
-      // ([$objects | to_entries[] | select(.key | endswith("/" + $path)) | .value]
+    else $objects[$path | ltrimstr("./")]
+      // ([$objects | to_entries[] | select(.key | names($path)) | .value]
           | if length == 0 then "absent" else join(",") end)
     end;
 '
@@ -196,13 +198,23 @@ if [ -n "$record_number" ]; then
   updated_at="$(cd "$main_root" && gh issue view "$record_number" --json updatedAt --jq '.updatedAt')" ||
     die "cannot read issue #$record_number"
   [ -n "$updated_at" ] || die "issue #$record_number has no updated time"
+  # What the screen read is this tree, which may not be the main checkout.
+  screened_root="${root_argument:-$PWD}"
+  screened_file="$temporary_directory/screened"
+  changed_file="$temporary_directory/changed"
+  { git -C "$screened_root" -c core.quotePath=false ls-tree -r -t --full-tree HEAD >"$screened_file" &&
+    git -C "$screened_root" -c core.quotePath=false diff --name-only HEAD >"$changed_file"; } ||
+    die "cannot read the checkout at $screened_root"
   record="$(printf '%s' "$backlog" | jq -ce --argjson number "$record_number" --arg updated_at "$updated_at" \
-    --rawfile tree "$tree_file" --rawfile checkout "$checkout_file" "$path_definitions"'
+    --rawfile tree "$tree_file" --rawfile screened "$screened_file" \
+    --rawfile changed "$changed_file" "$path_definitions"'
     map(select(.number == $number))[0] // empty
     | cluster_path as $path
     | {issue: $number, updated_at: $updated_at, path: $path,
        file_state: state_in(tree_objects($tree); $path),
-       checkout_state: state_in(tree_objects($checkout); $path)}')" ||
+       checkout_state:
+         (if $path != null and any($changed | split("\n")[] | select(. != ""); names($path))
+          then "uncommitted" else state_in(tree_objects($screened); $path) end)}')" ||
     die "issue #$record_number is not in the backlog"
   { mkdir -p "$main_root/$records_directory" &&
     printf '%s\n' "$record" >"$temporary_directory/record" &&
