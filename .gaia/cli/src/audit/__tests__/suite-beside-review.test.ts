@@ -161,11 +161,31 @@ describe('the suite beside a fix review', () => {
     );
     const {runFix} = run.steps;
     const fixed: [string, string[]][] = [];
+    const offered: (readonly string[] | undefined)[] = [];
+    const effects = run.context.effects as FakeEffects;
+    const {files, run: runCommand} = effects;
+    const {machineryRoot} = run.context;
 
     run.context.isUnacceptedAuthored = () => true;
+    // The scoped fix review, which re-checks what a later retry claims.
+    files.set(
+      `${machineryRoot}/.gaia/audit/prompts/review-delta.md`,
+      'Review the delta.'
+    );
+    effects.run = (command, args, options) =>
+      args.includes('--name-only') ?
+        ok('src/a.ts\0')
+      : runCommand(command, args, options);
 
     run.steps.runFix = async (...args) => {
       fixed.push([args[1], args[2].map(({id}) => id)]);
+
+      if (args[1].startsWith('last-round-retry')) {
+        offered.push(
+          ...args[2].map((entry) => args[3]?.earlierPathsOf?.(entry))
+        );
+      }
+
       const outcome = await runFix(...args);
 
       if (args[1] !== 'last-round') return outcome;
@@ -188,6 +208,8 @@ describe('the suite beside a fix review', () => {
       ['last-round-retry-1', ['fix-review-2#1']],
       ['last-round-retry-2', ['fix-review-2#2']],
     ]);
+    // The second retry may claim what the first one committed.
+    expect(offered).toEqual([[], ['src/a.ts']]);
   });
 
   test('a suite that changes the tree does not cost the review beside it', async () => {
@@ -284,12 +306,18 @@ describe('the suite beside a fix review', () => {
     ]);
     const {runFix} = run.steps;
 
-    run.steps.runFix = async (...args) =>
-      args[1] === 'test-suite' ?
-        {after: 'c3', before: 'c3', heldOut: [], isCommitted: false}
-      : runFix(...args);
+    run.steps.runFix = async (...args) => {
+      if (args[1] !== 'test-suite') return runFix(...args);
+
+      // The fixer disputed it, and the brief check agreed.
+      for (const entry of args[2]) entry.outcome = 'disputed';
+
+      return {after: 'c3', before: 'c3', heldOut: [], isCommitted: false};
+    };
 
     expect(await stopOf(run)).toMatchObject({verdict: 'parked'});
+    // Left open, so the comment lists it as blocking the merge.
+    expect(suiteFinding(run)?.outcome).toBe('open');
   });
 });
 

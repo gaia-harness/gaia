@@ -198,7 +198,7 @@ const fixPastProven = async (
 // Two reviews can raise one defect as a Major and as a Minor, and the Major's
 // fix repairs both. The Minor's fixer then has nothing to commit, so its claim
 // counts on what `first` committed, but only where the fix review re-checks it.
-const repairedBy = (
+export const repairedBy = (
   {context, isFixReviewed}: FixFlow,
   first: FixOutcome
 ): EarlierPathsOf | undefined => {

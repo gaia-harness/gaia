@@ -5,6 +5,7 @@
 import {settleAcceptedConflicts} from './accept-settle.js';
 import {confirmedFindings} from './challenge.js';
 import {isRetryPending, parkOnDiscardedTest} from './discarded-test.js';
+import type {EarlierPathsOf} from './fix-session.js';
 import {withoutReportedSiblings} from './fix-siblings.js';
 import type {FixOutcome} from './fix.js';
 import {judgeStanding} from './judge-standing.js';
@@ -13,8 +14,7 @@ import {
   deferByDriver,
   sharedAbandonMinors,
 } from './minor-rubric.js';
-import {recordLeft} from './prose-check.js';
-import {NO_FIX_LANDED} from './prose-repeats.js';
+import {recordLeftAfterReview} from './prose-check.js';
 import {dropReRaised} from './re-raised-minors.js';
 import {
   challenge,
@@ -22,6 +22,7 @@ import {
   fixRound,
   joinFixes,
   openFindings,
+  repairedBy,
   reviewFix,
   withReopened,
 } from './run-repair.js';
@@ -217,22 +218,36 @@ const lastRound = async (flow: Flow, wording: WordingState): Promise<void> => {
 
   const fixNext = async (
     label: string,
-    findings: readonly Finding[]
-  ): Promise<void> => {
+    findings: readonly Finding[],
+    earlierPathsOf?: EarlierPathsOf
+  ): Promise<FixOutcome> => {
     const fix = await fixRound(
-      {...last, isFixReviewed: true},
+      {...last, earlierPathsOf, isFixReviewed: true},
       label,
       openFindings(withoutReportedSiblings(context, findings))
     );
 
     earlier = earlier === undefined ? fix : joinFixes(earlier, fix);
+
+    return fix;
   };
+
+  // Entries retried apart can be one defect, so a later retry's claim counts on
+  // what an earlier one committed.
+  const retryRepairs: EarlierPathsOf[] = [];
 
   const retryAlone = async (findings: readonly Finding[]): Promise<void> => {
     for (const finding of findings) {
       retried.push(finding);
       // eslint-disable-next-line no-await-in-loop -- each fix commits on the one before it
-      await fixNext(`last-round-retry-${retried.length}`, [finding]);
+      const fix = await fixNext(
+        `last-round-retry-${retried.length}`,
+        [finding],
+        (target) => retryRepairs.flatMap((pathsOf) => pathsOf(target))
+      );
+      const repair = repairedBy({...last, isFixReviewed: true}, fix);
+
+      if (repair !== undefined) retryRepairs.push(repair);
     }
   };
 
@@ -249,7 +264,7 @@ const lastRound = async (flow: Flow, wording: WordingState): Promise<void> => {
 
   // Every fix is made, so this is the round's one fix review and its judge.
   await boundedFix(last, [], {earlier, label: 'last-round'});
-  recordLeft(context, openWording(context, wording), NO_FIX_LANDED);
+  recordLeftAfterReview(context, openWording(context, wording));
 };
 
 // Before the challengers, since none reads the PR body.

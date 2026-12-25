@@ -219,7 +219,7 @@ describe('runSuite', () => {
     await expect(
       suiteOf({exitCode: 0, status: ['', '?? left.txt\n']})
     ).rejects.toMatchObject({
-      message: 'the test suite changed the tree it ran in',
+      message: 'the test suite changed the tree it ran in: left.txt',
       verdict: 'parked',
     });
   });

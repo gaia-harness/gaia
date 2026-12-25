@@ -31088,7 +31088,12 @@ var runSteps = async (context, {
     if (failed !== void 0) {
       logEvent(context, { failed: failed.name, kind: "gate", label, tier });
       if (failed.abandoned !== void 0) throw failed.abandoned.error;
-      return { failedStep: failed.name, isPassing: false, logFile };
+      return {
+        failedLog: failed.log,
+        failedStep: failed.name,
+        isPassing: false,
+        logFile
+      };
     }
     for (const run84 of runs) {
       (run84.isSkipped ? skipped2 : passed).push(run84.name);
@@ -38369,12 +38374,18 @@ var isRepairSpent = (repaired, failedStep, isManifestRepaired) => {
   const counted = repaired.size - (repaired.has(MANIFEST_STEP_NAME) ? 1 : 0);
   return repaired.has(failedStep) || counted >= MAX_GATE_REPAIRS;
 };
-var repairStep = async (session, { failedStep, log, logFile }) => {
+var repairStep = async (session, {
+  failedLog,
+  failedStep,
+  log,
+  logFile
+}) => {
   const shown = withoutDeferredSplit(session, failedStep, log);
+  const failedShown = withoutDeferredSplit(session, failedStep, failedLog);
   const shownFile = shown === log ? logFile : logFile.replace(/\.log$/, "-shown.log");
   if (shown !== log) session.context.effects.writeFile(shownFile, shown);
   const writerFiles = session.securityPaths.filter(
-    (file2) => failedStep !== MANIFEST_STEP_NAME && session.writers.has(file2) && shown.includes(file2)
+    (file2) => failedStep !== MANIFEST_STEP_NAME && session.writers.has(file2) && failedShown.includes(file2)
   );
   for (const file2 of writerFiles) {
     await repairWriterFile(session, file2, {
@@ -38397,7 +38408,7 @@ var gateWithRepairs = async (session, pass = "") => {
   let runs = 1;
   let isManifestRepaired = false;
   while (!gate.isPassing) {
-    const { failedStep = "unknown", logFile } = gate;
+    const { failedLog = "", failedStep = "unknown", logFile } = gate;
     const log = session.context.effects.readFile(logFile) ?? "";
     const overLimit = filesToSplit(session, failedStep, log);
     if (overLimit.length > 0) {
@@ -38414,7 +38425,7 @@ var gateWithRepairs = async (session, pass = "") => {
         throw new FixAbandoned(reason, reason);
       }
       repaired.add(failedStep);
-      await repairStep(session, { failedStep, log, logFile });
+      await repairStep(session, { failedLog, failedStep, log, logFile });
       checkSplitKept(session);
     }
     isManifestRepaired = failedStep === MANIFEST_STEP_NAME;
@@ -39154,6 +39165,13 @@ var recordLeft = (context, found, why) => {
     logEvent(context, { count: left.length, kind: "prose-recorded", why });
   }
 };
+var recordLeftAfterReview = (context, found) => {
+  const reopened = found.filter(
+    ({ notes }) => notes.includes("re-reported after its fix")
+  );
+  recordLeft(context, reopened, "its fix left it");
+  recordLeft(context, found, NO_FIX_LANDED);
+};
 var proseLoop = async (context, { budget, gate, range: firstRange, stem }, steps = proseCheckSteps) => {
   let range = firstRange;
   let span;
@@ -39358,8 +39376,10 @@ var addedPaths = (before, after) => {
   return statusLines(after).filter((line) => !earlier.has(line)).map((line) => line.slice(3));
 };
 var treeChangePark = (paths, { isPassing, timeout }) => {
-  if (isPassing) return unfinishedPark(`the test suite ${TREE_CHANGE}`);
   const named = paths.length === 0 ? "" : `: ${paths.join(", ")}`;
+  if (isPassing) {
+    return unfinishedPark(`the test suite ${TREE_CHANGE}${named}`);
+  }
   if (timeout !== void 0) {
     return unfinishedPark(
       `the test suite ${timeout} and ${TREE_CHANGE}${named}`
@@ -39462,6 +39482,7 @@ var runDueSuite = async (context, name, run84) => {
 };
 var parkOnFailingSuite = (context) => {
   if (context.suite?.last?.isPassing === false) {
+    failingSuite(context);
     throw suitePark("the full test suite still fails after its repair");
   }
 };
@@ -39856,18 +39877,26 @@ var lastRound = async (flow, wording) => {
   const last = { ...flow, isLastRound: true };
   const retried = [];
   let earlier;
-  const fixNext = async (label, findings) => {
+  const fixNext = async (label, findings, earlierPathsOf) => {
     const fix = await fixRound(
-      { ...last, isFixReviewed: true },
+      { ...last, earlierPathsOf, isFixReviewed: true },
       label,
       openFindings(withoutReportedSiblings(context, findings))
     );
     earlier = earlier === void 0 ? fix : joinFixes(earlier, fix);
+    return fix;
   };
+  const retryRepairs = [];
   const retryAlone = async (findings) => {
     for (const finding of findings) {
       retried.push(finding);
-      await fixNext(`last-round-retry-${retried.length}`, [finding]);
+      const fix = await fixNext(
+        `last-round-retry-${retried.length}`,
+        [finding],
+        (target) => retryRepairs.flatMap((pathsOf) => pathsOf(target))
+      );
+      const repair = repairedBy({ ...last, isFixReviewed: true }, fix);
+      if (repair !== void 0) retryRepairs.push(repair);
     }
   };
   await retryAlone(alone);
@@ -39880,7 +39909,7 @@ var lastRound = async (flow, wording) => {
     );
   }
   await boundedFix(last, [], { earlier, label: "last-round" });
-  recordLeft(context, openWording(context, wording), NO_FIX_LANDED);
+  recordLeftAfterReview(context, openWording(context, wording));
 };
 var recordPrBody = (found) => {
   for (const finding of found) {

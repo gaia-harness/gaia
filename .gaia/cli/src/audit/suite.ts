@@ -84,9 +84,11 @@ const treeChangePark = (
   paths: readonly string[],
   {isPassing, timeout}: {isPassing: boolean; timeout: string | undefined}
 ): AuditStop => {
-  if (isPassing) return unfinishedPark(`the test suite ${TREE_CHANGE}`);
-
   const named = paths.length === 0 ? '' : `: ${paths.join(', ')}`;
+
+  if (isPassing) {
+    return unfinishedPark(`the test suite ${TREE_CHANGE}${named}`);
+  }
 
   if (timeout !== undefined) {
     return unfinishedPark(
@@ -263,6 +265,10 @@ export const runDueSuite = async (
 /** Parks when the suite is still failing: no person's accept can clear a failing test. */
 export const parkOnFailingSuite = (context: FlowContext): void => {
   if (context.suite?.last?.isPassing === false) {
+    // A fixer's dispute may stand on the finding, which would list the failure
+    // as refuted rather than as what blocks the merge.
+    failingSuite(context);
+
     throw suitePark('the full test suite still fails after its repair');
   }
 };

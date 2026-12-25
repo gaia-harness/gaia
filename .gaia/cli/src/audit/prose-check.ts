@@ -12,7 +12,7 @@ import type {FixOutcome} from './fix.js';
 import {runGate} from './gate.js';
 import {AuditStop, readPrompt, unfinishedPark} from './model.js';
 import {listNeighbours} from './neighbours.js';
-import {foldRepeats} from './prose-repeats.js';
+import {foldRepeats, NO_FIX_LANDED} from './prose-repeats.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, PROSE_SOURCE} from './state.js';
@@ -258,6 +258,22 @@ export const recordLeft = (
   if (left.length > 0) {
     logEvent(context, {count: left.length, kind: 'prose-recorded', why});
   }
+};
+
+/**
+ * `recordLeft` for what a fix review left open: one its fix review reopened had
+ * a fix, so only the others are free to be fixed by a later check.
+ */
+export const recordLeftAfterReview = (
+  context: FlowContext,
+  found: readonly Finding[]
+): void => {
+  const reopened = found.filter(({notes}) =>
+    notes.includes('re-reported after its fix')
+  );
+
+  recordLeft(context, reopened, 'its fix left it');
+  recordLeft(context, found, NO_FIX_LANDED);
 };
 
 type ProseLoop = {

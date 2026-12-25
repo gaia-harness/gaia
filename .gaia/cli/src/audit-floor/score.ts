@@ -63,10 +63,10 @@ type Occurrence = LabelRow['occurrences'][number];
 /** Whether `review` shows a finding at `line` of `file` under the replayed plan. */
 const isShown = (
   {shown}: ReplayedRun,
-  review: NarrowedReview,
+  review: RaisingReview,
   {file, line}: {file: string; line: number}
 ): boolean => {
-  const scope = shown[review];
+  const scope = review === 'whole' ? 'everything' : shown[review];
 
   if (scope === undefined) return false;
 
@@ -91,17 +91,22 @@ const isShown = (
  */
 const isHandedOn = (
   {plan}: ReplayedRun,
-  review: NarrowedReview,
+  review: RaisingReview,
   {handedOn}: Occurrence
 ): boolean =>
   handedOn !== undefined &&
   review !== 'prReview' &&
+  review !== 'whole' &&
   plan.tier === 'delta' &&
   plan.priorFindings.some(
     ({file, id}) => id === handedOn && file !== PR_BODY_FILE
   );
 
 const PR_REVIEW_STEP = /^pr-review(?:-\d+)?$/;
+// The second pull request review of a narrow rerun, which reads all of it.
+const WHOLE_PR_REVIEW_STEP = /^pr-review-whole(?:-\d+)?$/;
+
+type RaisingReview = 'whole' | NarrowedReview;
 
 /**
  * Which narrowed review a run's `step` is. A default run's first review is its
@@ -114,9 +119,10 @@ const PR_REVIEW_STEP = /^pr-review(?:-\d+)?$/;
 const reviewOfStep = (
   step: string,
   isEscalated: boolean
-): NarrowedReview | undefined => {
+): RaisingReview | undefined => {
   if (step === 'first-review') return 'review';
   if (step === 'review') return isEscalated ? 'escalated' : 'review';
+  if (WHOLE_PR_REVIEW_STEP.test(step)) return 'whole';
 
   return PR_REVIEW_STEP.test(step) ? 'prReview' : undefined;
 };

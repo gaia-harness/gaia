@@ -273,6 +273,7 @@ describe('runGate fix tier', () => {
     const result = await runGate(context, 'fix', 'fix-1-1');
 
     expect(result).toEqual({
+      failedLog: expect.stringContaining('===== lint exit 1'),
       failedStep: 'lint',
       isPassing: false,
       logFile: `${AUDIT}/gate-fix-1-1.log`,

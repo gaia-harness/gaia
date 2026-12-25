@@ -1,4 +1,8 @@
 import {describe, expect, test} from 'vitest';
+import path from 'node:path';
+import {loadTapes} from '../../audit-floor/load.js';
+import {scoreRule} from '../../audit-floor/score.js';
+import type {LabelRow} from '../../audit-floor/score.js';
 import type {AuditStop, CallResult} from '../model.js';
 import {runReviewPair} from '../review-pair.js';
 import type {FlowContext, StepCall} from '../state.js';
@@ -9,6 +13,11 @@ import type {FakeEffects} from './fake-effects.js';
 import {flowContext, newWorld, SCRATCH, worldEffects} from './fix-world.js';
 
 const CALL = {label: 'Review', step: 'review'};
+
+const TAPES = path.resolve(
+  import.meta.dirname,
+  '../../../test-fixtures/audit-floor/tapes'
+);
 
 const reviewed = (summary: string): CallResult =>
   callResult({
@@ -163,7 +172,12 @@ describe('a narrow run whose first review answers beside the PR review', () => {
     isNarrowed?: boolean;
     prReviews: readonly (object[] | undefined)[];
     review: object[];
-  }): Promise<{context: FlowContext; error: unknown; reads: string[]}> => {
+  }): Promise<{
+    context: FlowContext;
+    error: unknown;
+    reads: string[];
+    steps: string[];
+  }> => {
     const effects = worldEffects(newWorld({fixChanged: ['src/a.ts']}));
     const reads: string[] = [];
     const steps = new Set<string>();
@@ -205,7 +219,7 @@ describe('a narrow run whose first review answers beside the PR review', () => {
     // A step that ran twice would overwrite its own call files.
     expect(steps.size).toBe(reads.length);
 
-    return {context, error, reads};
+    return {context, error, reads, steps: [...steps]};
   };
 
   test('a security finding of the first review has the whole pull request read again', async () => {
@@ -225,6 +239,33 @@ describe('a narrow run whose first review answers beside the PR review', () => {
       'outside the changes',
     ]);
     expect(new Set(context.state.findings.map(({id}) => id)).size).toBe(3);
+  });
+
+  test('the reliability floor scores the second read as a whole-branch review', async () => {
+    const {steps} = await runNarrow({
+      prReviews: [[], []],
+      review: [SECURITY],
+    });
+    const tapes = loadTapes(TAPES);
+    // A line no narrowed review shows, raised by the second read in each run.
+    const rows = tapes.map(({run}, index): LabelRow => ({
+      file: 'no/such/file',
+      id: `row-${index}`,
+      label: 'real',
+      occurrences: [
+        {line: 1, run, severity: 'Major', step: steps.at(-1) ?? ''},
+      ],
+      pr: 1,
+      status: 'agreed',
+    }));
+    const machinery = path.resolve(import.meta.dirname, '../../../../..');
+
+    expect(tapes.length).toBeGreaterThan(0);
+    expect(scoreRule('driver', {machinery, rows, tapes})).toMatchObject({
+      dropped: [],
+      unscored: [],
+      untaped: [],
+    });
   });
 
   test('that second read parks when it gives no answer, and keeps the first', async () => {

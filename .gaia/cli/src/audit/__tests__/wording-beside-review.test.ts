@@ -2,7 +2,11 @@
 import {describe, expect, test} from 'vitest';
 import {FixAbandoned} from '../fix-abandoned.js';
 import type {ProseAnswer} from '../prose-check.js';
-import {recordLeft, recordProse} from '../prose-check.js';
+import {
+  recordLeft,
+  recordLeftAfterReview,
+  recordProse,
+} from '../prose-check.js';
 import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {deferred} from './deferred.js';
@@ -357,6 +361,21 @@ describe('a later check that quotes a finding again', () => {
     expect(context.state.findings).toEqual(raised);
     expect(raised[0]?.id).not.toBe(found[0]?.id);
   });
+
+  test.each<[string, string[], number]>([
+    ['its fix review reopened', ['re-reported after its fix'], 0],
+    ['no fix was committed for', [], 1],
+  ])(
+    'one %s, then raised again, gives %d new entries to fix',
+    (_name, notes, open) => {
+      const {context, found} = contextWithFound();
+
+      for (const finding of found) finding.notes.push(...notes);
+      recordLeftAfterReview(context, found);
+
+      expect(recordProse(context, answer())).toHaveLength(open);
+    }
+  );
 
   test('one its fix claimed to settle is a new entry', () => {
     const {context, found} = contextWithFound();
