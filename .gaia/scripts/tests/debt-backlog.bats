@@ -3,8 +3,8 @@
 # Suite for .gaia/scripts/debt-backlog.sh, the /gaia-debt exclusion and
 # clustering pass. Each clustering rule is driven in both directions (the
 # relation that joins and the near-miss that must not), every exclusion bucket but
-# handed_back (debt-backlog-handback.bats) is driven, and every refusal arm is checked for exit 2 with empty stdout and
-# a single `debt-backlog:` stderr line.
+# handed_back (debt-backlog-handback.bats) is driven, and a driven refusal is
+# checked for exit 2 with empty stdout and a single `debt-backlog:` stderr line.
 #
 # The script is resolved from DEBT_BACKLOG_SCRIPT when set, so a scratch copy
 # with a rule removed can be run through the same assertions to prove they can
