@@ -15,6 +15,7 @@ import {sameDefectOrigin} from './same-defect.js';
 import {isRecordedPreexisting, siteKey} from './security-record.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, severities} from './state.js';
+import {git} from './step-helpers.js';
 
 /**
  * A sibling the fixer reported carries its origin's flag even when the origin
@@ -63,12 +64,33 @@ const lineAt = (
     : shiftedLine(line, hunks);
 };
 
-// `siteKey` by the tracked file alone: a cited path no listing matched can be
-// cut short, and git answers for a path it does not know as for an unchanged one.
-const trackedSiteKey = ({trackedFile = '', ...cited}: Finding) =>
-  siteKey({...cited, file: trackedFile});
+// `siteKey`, only for a finding that cites its tracked file exactly. Any other
+// spelling can stand for two files: a listing that failed names none, and a real
+// top-level `a/` or `b/` is cut as a diff's.
+const trackedSiteKey = ({file, trackedFile, ...cited}: Finding) =>
+  siteKey({...cited, file: file === trackedFile ? file : ''});
 
-// Whether the two are proven to cite one place and state one problem.
+// Whether the file has the line a finding cites, at the commit it was raised in.
+// Two that cite one past the end, or a file the commit does not have, name no
+// place.
+const isLineThere = (
+  context: FlowContext,
+  {file, line, raisedAt}: Finding
+): boolean => {
+  if (line === undefined || raisedAt === undefined) return false;
+
+  const blob = git(context, 'cat-file', 'blob', `${raisedAt}:${file}`);
+
+  if (blob.exitCode !== 0) return false;
+
+  const lines = blob.stdout.split('\n');
+
+  // The text after the last line break is a line only when there is some.
+  return line <= (lines.at(-1) === '' ? lines.length - 1 : lines.length);
+};
+
+// Whether the two are proven to cite one place and state one problem. A line
+// that moved with its file's text is there on both sides when it is on the new.
 const isSameSite = (
   context: FlowContext,
   recorded: Finding,
@@ -84,7 +106,8 @@ const isSameSite = (
         ...recorded,
         line: lineAt(context, recorded, raisedAt),
         raisedAt,
-      })
+      }) &&
+    isLineThere(context, raised)
   );
 };
 

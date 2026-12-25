@@ -3,11 +3,8 @@ import {describe, expect, test, vi} from 'vitest';
 import type {CheckRunner} from '../check-sandbox.js';
 import {FixAbandoned} from '../fix-abandoned.js';
 import type {FlowSteps} from '../flow-steps.js';
-import {
-  dropRecordedReRaised,
-  recordPreexisting,
-} from '../preexisting-settle.js';
-import {fixRound, withReopened} from '../run-repair.js';
+import {recordPreexisting} from '../preexisting-settle.js';
+import {fixRound} from '../run-repair.js';
 import {sameDefectPrefix} from '../same-defect.js';
 import {preexistingLine, writeSecurityRecord} from '../security-record.js';
 import type {Finding} from '../state.js';
@@ -147,62 +144,6 @@ const PROVEN: NonNullable<Finding['preexisting']> = {
   },
   script: '# harmless',
 };
-
-const TRACKED = {raisedAt: 'commit-1', trackedFile: 'src/a.ts'} as const;
-
-test('a later review raising a recorded finding again adds nothing', async () => {
-  const context = flowContext(worldEffects(newWorld()), async () => {
-    throw new Error('no call');
-  });
-  const flagged = {...SECURITY, ...TRACKED, isFlaggedSecurity: true};
-  const recorded = finding({
-    ...flagged,
-    outcome: 'recorded',
-    preexisting: PROVEN,
-  });
-  const raised = finding({...flagged, id: 'fix-review-1#1'});
-
-  context.state.findings.push(recorded);
-
-  const {found} = await withReopened(context, async () => {
-    context.state.findings.push(raised);
-
-    return [raised];
-  });
-
-  expect(found).toEqual([]);
-  expect(context.state.findings).toEqual([recorded]);
-});
-
-test.each<[Finding['severity'], Finding['severity'], Finding['severity']]>([
-  ['Major', 'Critical', 'Critical'],
-  ['Critical', 'Major', 'Critical'],
-])(
-  'a recorded %s raised again as %s is recorded as %s',
-  (severity, raisedSeverity, expected) => {
-    const context = flowContext(worldEffects(newWorld()), async () => {
-      throw new Error('no call');
-    });
-    const flagged = {...SECURITY, ...TRACKED, isFlaggedSecurity: true};
-    const recorded = finding({
-      ...flagged,
-      outcome: 'recorded',
-      preexisting: PROVEN,
-      severity,
-    });
-    const raised = finding({
-      ...flagged,
-      id: 'pr-review#1',
-      severity: raisedSeverity,
-    });
-
-    context.state.findings.push(recorded, raised);
-    dropRecordedReRaised(context, [raised]);
-
-    expect(context.state.findings).toEqual([recorded]);
-    expect(recorded.severity).toBe(expected);
-  }
-);
 
 /** The lines the record lists after a rerun on accepts, and what the run prints. */
 const recordAfterRerun = (earlier: Finding, later: Finding) => {

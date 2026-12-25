@@ -5,18 +5,27 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {realEffects} from '../effects.js';
 import {dropRecordedReRaised} from '../preexisting-settle.js';
+import {addFindings} from '../review.js';
+import {withReopened} from '../run-repair.js';
+import {sameDefectPrefix} from '../same-defect.js';
 import type {Finding} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
 import {git, write} from './gate-manifest-repo.js';
 
-const FILES = ['src/own.ts', 'a/own.ts', 'src/packed.ts', 'src/shown.ts'];
+const FILES = [
+  'own.ts',
+  'src/own.ts',
+  'a/own.ts',
+  'src/packed.ts',
+  'src/shown.ts',
+];
 
 let root = '';
 
 // Two commits, tagged `first` and `second`: the second puts one line on top of
-// each file. Git shows no hunks for `packed.ts`, and an empty conversion of
-// `shown.ts`.
+// each file and renames `old.ts` to `new.ts`. Git shows no hunks for
+// `packed.ts`, and an empty conversion of `shown.ts`.
 beforeAll(() => {
   root = mkdtempSync(path.join(tmpdir(), 're-raised-security-'));
   git(root, 'init', '-q', '-b', 'main');
@@ -33,6 +42,8 @@ beforeAll(() => {
     ['second', ['zero', ...lines].join('\n')],
   ] as const) {
     for (const file of FILES) write(root, file, text);
+    write(root, tag === 'first' ? 'src/old.ts' : 'src/new.ts', text);
+    if (tag === 'second') rmSync(path.join(root, 'src/old.ts'));
     git(root, 'add', '-A');
     git(root, 'commit', '-q', '-m', tag);
     git(root, 'tag', tag);
@@ -43,7 +54,41 @@ afterAll(() => {
   rmSync(root, {force: true, recursive: true});
 });
 
+const realContext = () =>
+  flowContext(
+    fakeEffects(),
+    async () => {
+      throw new Error('no call');
+    },
+    {base: 'first', effects: realEffects, mainRoot: root, root}
+  );
+
 const at = (file: string): Partial<Finding> => ({file, trackedFile: file});
+
+const FLAGGED = {
+  ...at('src/own.ts'),
+  isFlaggedSecurity: true,
+  isSecurity: true,
+};
+
+const recordedFinding = (overrides: Partial<Finding> = {}): Finding =>
+  finding({
+    ...FLAGGED,
+    line: 4,
+    outcome: 'recorded',
+    preexisting: {} as Finding['preexisting'],
+    raisedAt: 'first',
+    ...overrides,
+  });
+
+const raisedFinding = (overrides: Partial<Finding> = {}): Finding =>
+  finding({
+    ...FLAGGED,
+    id: 'pr-review#1',
+    line: 5,
+    raisedAt: 'second',
+    ...overrides,
+  });
 
 // Dropped only when both cite one file and one line proven to be the same
 // place, and state one problem. Whatever cannot be compared is kept: a finding
@@ -64,7 +109,29 @@ test.each<[string, Partial<Finding>, Partial<Finding>, boolean]>([
     {line: 0, raisedAt: 'first'},
     true,
   ],
+  ['a negative line', {line: -1}, {line: -1, raisedAt: 'first'}, true],
+  ['a line past the end, as the recorded one', {line: 90}, {line: 91}, true],
+  [
+    'a line past the end of the same commit, as the recorded one',
+    {line: 90},
+    {line: 90, raisedAt: 'first'},
+    true,
+  ],
+  ['the last line', {line: 6}, {line: 7}, false],
   ['no problem, as the recorded one', {summary: ''}, {summary: ''}, true],
+  [
+    'a blank problem, as the recorded one',
+    {summary: ' '},
+    {summary: ' '},
+    true,
+  ],
+  [
+    'only the finding it repeats, as the recorded one',
+    {summary: sameDefectPrefix('review#1')},
+    {summary: sameDefectPrefix('review#1')},
+    true,
+  ],
+  ['no file, as the recorded one', at(''), at(''), true],
   [
     'a line in no known commit, as the recorded one',
     {raisedAt: undefined},
@@ -75,6 +142,37 @@ test.each<[string, Partial<Finding>, Partial<Finding>, boolean]>([
     'the moved line, from a commit git cannot read',
     {raisedAt: 'gone'},
     {},
+    true,
+  ],
+  [
+    'the line, in the same commit git cannot read',
+    {raisedAt: 'gone'},
+    {line: 4, raisedAt: 'gone'},
+    true,
+  ],
+  [
+    'the place under another spelling of the path',
+    {},
+    {file: 'src/own.ts:5'},
+    true,
+  ],
+  [
+    'the place, recorded under that other spelling too',
+    {file: 'src/own.ts:5'},
+    {file: 'src/own.ts:5'},
+    true,
+  ],
+  ['the place in the renamed file', at('src/old.ts'), at('src/new.ts'), true],
+  [
+    'the place in a file its commit no longer has',
+    at('src/old.ts'),
+    at('src/old.ts'),
+    true,
+  ],
+  [
+    'the line of a deleted file, in the same commit',
+    {...at('src/old.ts'), raisedAt: 'second'},
+    {...at('src/old.ts'), line: 4},
     true,
   ],
   [
@@ -102,33 +200,9 @@ test.each<[string, Partial<Finding>, Partial<Finding>, boolean]>([
     true,
   ],
 ])('a new finding that cites %s', (_name, before, after, isKept) => {
-  const context = flowContext(
-    fakeEffects(),
-    async () => {
-      throw new Error('no call');
-    },
-    {effects: realEffects, root}
-  );
-  const flagged = {
-    ...at('src/own.ts'),
-    isFlaggedSecurity: true,
-    isSecurity: true,
-  };
-  const recorded = finding({
-    ...flagged,
-    line: 4,
-    outcome: 'recorded',
-    preexisting: {} as Finding['preexisting'],
-    raisedAt: 'first',
-    ...before,
-  });
-  const raised = finding({
-    ...flagged,
-    id: 'pr-review#1',
-    line: 5,
-    raisedAt: 'second',
-    ...after,
-  });
+  const context = realContext();
+  const recorded = recordedFinding(before);
+  const raised = raisedFinding(after);
 
   context.state.findings.push(recorded, raised);
 
@@ -137,3 +211,71 @@ test.each<[string, Partial<Finding>, Partial<Finding>, boolean]>([
     isKept ? [recorded, raised] : [recorded]
   );
 });
+
+// A diff's `a/` is cut from a cited path when the rest is a tracked file too.
+test.each<[string, string, boolean]>([
+  ['own.ts', 'own.ts', false],
+  ['a/own.ts', 'own.ts', true],
+  ['own.ts', 'a/own.ts', true],
+])(
+  'a review citing %s, with one recorded in %s',
+  (file, recordedFile, isKept) => {
+    const context = realContext();
+    const raise = (source: string, cited: string): Finding[] =>
+      addFindings(context, source, [
+        {
+          file: cited,
+          line: 4,
+          security: true,
+          severity: 'Major',
+          summary: 'a defect',
+        },
+      ]);
+
+    for (const recorded of raise('review', recordedFile)) {
+      recorded.outcome = 'recorded';
+      recorded.preexisting = {} as Finding['preexisting'];
+    }
+
+    const raised = raise('pr-review', file);
+
+    expect(raised.filter(dropRecordedReRaised(context, raised))).toHaveLength(
+      isKept ? 1 : 0
+    );
+  }
+);
+
+test('a later review raising a recorded finding again adds nothing', async () => {
+  const context = realContext();
+  const recorded = recordedFinding();
+  const raised = raisedFinding();
+
+  context.state.findings.push(recorded);
+
+  const {found} = await withReopened(context, async () => {
+    context.state.findings.push(raised);
+
+    return [raised];
+  });
+
+  expect(found).toEqual([]);
+  expect(context.state.findings).toEqual([recorded]);
+});
+
+test.each<[Finding['severity'], Finding['severity'], Finding['severity']]>([
+  ['Major', 'Critical', 'Critical'],
+  ['Critical', 'Major', 'Critical'],
+])(
+  'a recorded %s raised again as %s is recorded as %s',
+  (severity, raisedSeverity, expected) => {
+    const context = realContext();
+    const recorded = recordedFinding({severity});
+    const raised = raisedFinding({severity: raisedSeverity});
+
+    context.state.findings.push(recorded, raised);
+    dropRecordedReRaised(context, [raised]);
+
+    expect(context.state.findings).toEqual([recorded]);
+    expect(recorded.severity).toBe(expected);
+  }
+);
