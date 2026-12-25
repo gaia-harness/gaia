@@ -10,6 +10,7 @@ import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
 import type {Deferral} from './minor-rubric.js';
 import type {CallResult, CallSpec} from './model.js';
+import type {PreexistingProof} from './preexisting-check.js';
 import type {ProseBudget} from './prose-check.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {TierPlan} from './tier.js';
@@ -128,6 +129,8 @@ export type Finding = {
   /** What each step said about it, oldest first; the judge reads them. */
   notes: string[];
   outcome: FindingOutcome;
+  /** The proof that the merge base already has it, when the run recorded it for that instead of parking. */
+  preexisting?: PreexistingProof;
   /** What a requirement would have to say to settle it, when none does. */
   question?: string;
   /** HEAD when it was raised: the commit `line` counts in. */

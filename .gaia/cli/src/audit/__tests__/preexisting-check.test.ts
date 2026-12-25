@@ -293,5 +293,9 @@ describe('provePreexisting', () => {
       })
     ).resolves.toEqual([other]);
     expect([proven.outcome, other.outcome]).toEqual(['recorded', 'open']);
+    expect([proven, other].map((entry) => entry.preexisting?.base)).toEqual([
+      base,
+      undefined,
+    ]);
   });
 });

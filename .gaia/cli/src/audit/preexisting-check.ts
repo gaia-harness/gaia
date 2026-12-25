@@ -16,6 +16,7 @@ import type {CheckAnswer, CheckRunner} from './check-sandbox.js';
 import {CHECK_TIMEOUT_SECONDS} from './check-sandbox.js';
 import {readPrompt} from './model.js';
 import {recordDirectory} from './record.js';
+import {recordedDetail} from './security-record.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {
@@ -276,14 +277,7 @@ const keepProof = (
     file,
     `${JSON.stringify(
       {
-        finding: {
-          failureScenario: finding.failureScenario,
-          file: finding.file,
-          id: finding.id,
-          line: finding.line,
-          severity: finding.severity,
-          summary: finding.summary,
-        },
+        finding: recordedDetail(finding),
         pr,
         proof,
         schema: 1,

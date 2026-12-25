@@ -31738,6 +31738,22 @@ import path26 from "node:path";
 var isSettledByWordsAlone = (finding) => finding.isSecurityByWords === true && finding.outcome === "disputed";
 var isUnfixedSecurity = (finding) => finding.isSecurity && finding.outcome !== "fixed" && !isSettledByWordsAlone(finding) && (finding.outcome !== "refuted" || isFlagged(finding));
 var isStandingSecurity = (finding) => isUnfixedSecurity(finding) && finding.outcome !== "refuted";
+var isRecordedPreexisting = (finding) => finding.preexisting !== void 0 && finding.outcome === "recorded";
+var recordedDetail = ({
+  failureScenario,
+  file: file2,
+  id,
+  line,
+  severity,
+  summary
+}) => ({
+  failureScenario,
+  file: file2,
+  id,
+  ...line === void 0 ? {} : { line },
+  severity,
+  summary
+});
 var securityRecordName = (pr) => `security-${pr}.json`;
 var writtenRecordSchema = external_exports.object({
   findings: external_exports.array(
@@ -31772,13 +31788,9 @@ var writeSecurityRecord = ({
     text === void 0 ? { findings: [] } : parseJson(text)
   );
   const unfixed = findings.filter(isUnfixedSecurity).map((finding) => ({
-    failureScenario: finding.failureScenario,
-    file: finding.file,
-    id: finding.id,
-    ...finding.line === void 0 ? {} : { line: finding.line },
+    ...recordedDetail(finding),
     outcome: finding.outcome,
-    severity: finding.severity,
-    summary: finding.summary
+    ...isRecordedPreexisting(finding) ? { proof: finding.preexisting } : {}
   }));
   const write = (target, recorded) => {
     effects.writeFile(
@@ -31786,17 +31798,21 @@ var writeSecurityRecord = ({
       `${JSON.stringify({ findings: recorded, head, pr, schema: 1 }, null, 2)}
 `
     );
+    return target;
   };
   if (!earlier.success) {
     const stamp = effects.now().toISOString().replaceAll(":", "-");
-    if (unfixed.length > 0) {
-      write(file2.replace(/\.json$/, `.${stamp}.json`), unfixed);
-    }
-    return;
+    return unfixed.length > 0 ? write(file2.replace(/\.json$/, `.${stamp}.json`), unfixed) : void 0;
   }
-  const kept = new Set(earlier.data.findings.map(entryKey));
-  write(file2, [
-    ...earlier.data.findings,
+  const proven = new Set(
+    findings.filter(isRecordedPreexisting).map((finding) => entryKey(finding))
+  );
+  const carried = earlier.data.findings.filter(
+    (entry) => !proven.has(entryKey(entry))
+  );
+  const kept = new Set(carried.map(entryKey));
+  return write(file2, [
+    ...carried,
     ...unfixed.filter((finding) => !kept.has(entryKey(finding)))
   ]);
 };
@@ -38627,14 +38643,7 @@ var keepProof = ({ effects, mainRoot, pr }, finding, proof) => {
     file2,
     `${JSON.stringify(
       {
-        finding: {
-          failureScenario: finding.failureScenario,
-          file: finding.file,
-          id: finding.id,
-          line: finding.line,
-          severity: finding.severity,
-          summary: finding.summary
-        },
+        finding: recordedDetail(finding),
         pr,
         proof,
         schema: 1
@@ -38703,8 +38712,12 @@ var recordPreexisting = async (context, findings, runner = sandboxRunner) => {
       // eslint-disable-next-line no-await-in-loop -- one check at a time: the sandboxed scripts are timed, and running together would slow each other
       await provePreexisting(context, finding, runner)
     ) : void 0;
-    if (proof === void 0) others.push(finding);
-    else finding.outcome = "recorded";
+    if (proof === void 0) {
+      others.push(finding);
+    } else {
+      finding.outcome = "recorded";
+      finding.preexisting = proof;
+    }
   }
   return others;
 };
@@ -40934,21 +40947,29 @@ var JUDGE_DEFERRALS = {
   "defer-edge": 1
 };
 var REDIRECT_LABEL = "judge-redirect-minors";
+var recordStanding = async ({ context, steps }) => {
+  await steps.recordPreexisting(context, context.state.findings);
+};
 var followMinorRedirects = async (flow, redirected) => {
   const fix = await fixAndHold(flow, REDIRECT_LABEL, redirected);
   deferByDriver(flow.context, redirected, "round");
   if (!fix.isCommitted) {
     parkOnDiscardedTest(flow.context);
+    await recordStanding(flow);
     parkOnStanding2(flow.context);
     return;
   }
   const found = await reviewFix(flow, `${REDIRECT_LABEL}-fix-review`, fix);
-  const [stands] = confirmedFindings(found);
+  const standing = await flow.steps.recordPreexisting(
+    flow.context,
+    confirmedFindings(found)
+  );
+  const [stands] = standing;
   if (stands !== void 0) {
     throw new AuditStop(
       "parked",
       `a confirmed ${stands.severity} stands after the judge's redirect of the unfixed Minors: ${publicName(stands)}`,
-      confirmedFindings(found)
+      standing
     );
   }
   deferByDriver(
@@ -40958,6 +40979,7 @@ var followMinorRedirects = async (flow, redirected) => {
     ),
     "last-fix-review"
   );
+  await recordStanding(flow);
   parkOnStanding2(flow.context);
 };
 var isBriefRequired = (finding) => thisRunNotes(finding).some(
@@ -41078,6 +41100,7 @@ var runProseTier = async (context, steps = flowSteps) => {
   await proseCheck(flow, "prose", plan.ancestor);
   context.state.reviewedHead = context.preAuditHead;
   await ciPath(flow);
+  await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
   settleStandingPriors(context, plan.priorFindings);
 };
@@ -43600,13 +43623,11 @@ var publishVerdict = (context, summary) => {
   if (published.verdict === "parked") {
     writeStopping({ effects, mainRoot, pr }, stoppingTarget, stopping);
   }
-  if (published.verdict !== "interrupted") {
-    writeSecurityRecord(
-      { effects, isAdded: published.accepted.length > 0, mainRoot, pr },
-      published.head,
-      [...published.findings, ...withheldPriors(published)]
-    );
-  }
+  const securityRecord = published.verdict === "interrupted" ? void 0 : writeSecurityRecord(
+    { effects, isAdded: published.accepted.length > 0, mainRoot, pr },
+    published.head,
+    [...published.findings, ...withheldPriors(published)]
+  );
   const postSummary = (isWithSteps) => {
     const { isWithheld: isWithheld2, text } = scrubForGitHubChecked(
       { ...context, isUnattended: published.isUnattended },
@@ -43655,7 +43676,7 @@ var publishVerdict = (context, summary) => {
     record2("clean", published.reason);
     writeStopping({ effects, mainRoot, pr }, stoppingTarget, stopping);
   }
-  return published;
+  return { ...published, securityRecord };
 };
 
 // src/audit/session.ts
@@ -43713,6 +43734,11 @@ var offerLine = (state) => {
   const signal = state.specialistAuditSignal;
   if (state.route !== "default" || signal === void 0) return void 0;
   return signal.isFired ? `specialist audit offered: ${signal.reasons.join("; ")}` : "specialist audit not offered";
+};
+var preexistingLine = (findings, securityRecord) => {
+  const count = findings.filter(isRecordedPreexisting).length;
+  if (count === 0 || securityRecord === void 0) return void 0;
+  return `${count} security ${count === 1 ? "finding" : "findings"} the merge base already has, recorded and not fixed: ${securityRecord}`;
 };
 var DRIVER_ERROR_REASON = "driver error: details recorded locally";
 var stopFor = (error62) => {
@@ -43900,8 +43926,9 @@ var auditInRoot = async (effects, {
   };
   let { exitCode } = stop2;
   let verdict = stop2.verdict;
+  let securityRecord;
   try {
-    verdict = publishVerdict(
+    ({ securityRecord, verdict } = publishVerdict(
       {
         auditFolder: preflight.auditFolder,
         base: preflight.base,
@@ -43914,7 +43941,7 @@ var auditInRoot = async (effects, {
         settleStatus: progress.settle
       },
       summary
-    ).verdict;
+    ));
     if (verdict === "parked" && exitCode === EXIT.clean) exitCode = EXIT.parked;
   } catch (error62) {
     const message = error62 instanceof Error ? error62.message : String(error62);
@@ -43933,6 +43960,9 @@ var auditInRoot = async (effects, {
     process.stderr.write(`gaia audit: ${emptyBrief}
 `);
   }
+  const preexisting = preexistingLine(session.state.findings, securityRecord);
+  if (preexisting !== void 0) process.stdout.write(`${preexisting}
+`);
   const offer = offerLine(session.state);
   if (offer !== void 0) process.stdout.write(`${offer}
 `);

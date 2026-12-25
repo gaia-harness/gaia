@@ -3,7 +3,9 @@ import {describe, expect, test, vi} from 'vitest';
 import type {CheckRunner} from '../check-sandbox.js';
 import {runDefaultFlow} from '../default-flow.js';
 import type {FlowSteps} from '../flow-steps.js';
+import {runLoopFlow} from '../loop-flow.js';
 import {recordPreexisting} from '../preexisting-settle.js';
+import {runProseTier} from '../prose-tier.js';
 import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {harness as defaultHarness} from './default-flow-harness.js';
@@ -14,6 +16,8 @@ import {
   proveNothing,
   worldEffects,
 } from './fix-world.js';
+import type {Harness as LoopHarness} from './loop-harness.js';
+import {harness as loopHarness, MINOR} from './loop-harness.js';
 import type {Harness} from './run-harness.js';
 import {atCap, harness, parksWith, raise} from './run-harness.js';
 
@@ -259,5 +263,113 @@ describe('the default flow', () => {
     await runDefaultFlow(context, steps);
 
     expect(context.state.findings).toMatchObject([{outcome: 'recorded'}]);
+  });
+});
+
+const HOLE = {...SECURITY, severity: 'Major'} as const;
+
+/** A full loop whose redirect of a declined Minor raises a security Major. */
+const atRedirect = (
+  isCommitted: boolean,
+  raisedAt: 'fix' | 'fix review'
+): LoopHarness => {
+  const label = 'judge-redirect-minors';
+  const run = loopHarness({
+    fixLeaves: {'review#1': 'recorded'},
+    judgeMinors: {'review#1': 'redirect'},
+    reviews: {
+      review: [MINOR],
+      ...(raisedAt === 'fix review' ? {[`${label}-fix-review`]: [HOLE]} : {}),
+    },
+  });
+  const {runFix} = run.steps;
+
+  run.steps.runFix = async (context, fixLabel, findings, options) => {
+    const outcome = await runFix(context, fixLabel, findings, options);
+
+    if (fixLabel !== label) return outcome;
+
+    if (raisedAt === 'fix') raise(context, label, [HOLE]);
+
+    return {...outcome, isCommitted};
+  };
+
+  return run;
+};
+
+describe('the full loop', () => {
+  test.each<[string, () => LoopHarness, RegExp]>([
+    [
+      'left open when the redirect commits nothing',
+      () => atRedirect(false, 'fix'),
+      /was left open/,
+    ],
+    [
+      'left open when the redirect commits',
+      () => atRedirect(true, 'fix'),
+      /was left open/,
+    ],
+    [
+      "raised by the redirect's fix review",
+      () => atRedirect(true, 'fix review'),
+      /stands after the judge's redirect/,
+    ],
+  ])(
+    'a security finding %s parks before the final gate unless it is proven to be there before',
+    async (_name, build, reason) => {
+      const unproven = build();
+
+      await expect(
+        runLoopFlow(unproven.context, unproven.steps)
+      ).rejects.toThrow(reason);
+      expect(unproven.log).not.toContain('final gate');
+
+      const proven = build();
+
+      proven.steps.recordPreexisting = proveSecurity;
+      await runLoopFlow(proven.context, proven.steps);
+
+      expect(proven.log).toContain('final gate');
+      expect(
+        proven.context.state.findings
+          .filter((entry) => entry.isSecurity && entry.outcome !== 'fixed')
+          .map((entry) => entry.outcome)
+      ).toEqual(['recorded']);
+    }
+  );
+});
+
+/** A prose-tier run whose CI wait raises a security Major. */
+const proseRun = (): Harness => {
+  const run = raisedBy('waitForCi');
+
+  run.context.state.tier = {
+    ancestor: 'c'.repeat(40),
+    isSpecialistSeed: true,
+    paths: ['wiki/concepts/A.md'],
+    priorFindings: [],
+    reason: 'prose only',
+    tier: 'prose',
+  };
+
+  return run;
+};
+
+describe('the prose tier', () => {
+  test('a security finding raised during the CI wait parks unless it is proven to be there before', async () => {
+    const unproven = proseRun();
+
+    await expect(
+      runProseTier(unproven.context, unproven.steps)
+    ).rejects.toThrow('was left open');
+
+    const proven = proseRun();
+
+    proven.steps.recordPreexisting = proveSecurity;
+    await runProseTier(proven.context, proven.steps);
+
+    expect(proven.context.state.findings).toMatchObject([
+      {outcome: 'recorded'},
+    ]);
   });
 });

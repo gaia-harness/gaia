@@ -132,7 +132,7 @@ const RECORDS = '/main/.gaia/local/protected/audit';
 
 const raised = (
   id: string,
-  outcome: 'fixed' | 'open' | 'refuted'
+  outcome: 'fixed' | 'open' | 'recorded' | 'refuted'
 ): AuditSummary['findings'][number] => ({
   category: 'defect',
   failureScenario: 'f',
@@ -273,6 +273,64 @@ describe('what an earlier park left behind', () => {
       ).toEqual(added);
     }
   );
+
+  test("a run cleared by accepts replaces the park's entry of a finding it proved the merge base has", () => {
+    const effects = fakeEffects({onRun: github()});
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        findings: [raised('accepted', 'open'), raised('proven', 'open')],
+        reason: 'it stopped',
+        verdict: 'parked',
+      })
+    );
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        accepted: [
+          {
+            finding: {
+              file: 'src/accepted.ts',
+              id: 'accepted',
+              isSecurity: true,
+              number: 1,
+              severity: 'Major',
+              summary: 'accepted',
+            },
+            reason: 'by design',
+          },
+        ],
+        findings: [
+          {
+            ...raised('proven', 'recorded'),
+            preexisting: {
+              base: 'b'.repeat(40),
+              edits: [],
+              head: HEAD,
+              method: 'calls limit()',
+              results: {
+                base: 'present',
+                edited: 'absent',
+                empty: 'absent',
+                head: 'present',
+              },
+              script: '# harmless',
+            },
+          },
+        ],
+      })
+    );
+
+    const written = JSON.parse(
+      effects.files.get(`${RECORDS}/security-12.json`) ?? ''
+    ) as {findings: {id: string; proof?: {method: string}}[]};
+
+    expect(written.findings.map(({id, proof}) => [id, proof?.method])).toEqual([
+      ['accepted', undefined],
+      ['proven', 'calls limit()'],
+    ]);
+  });
 
   test('a run cleared by accepts writes its own findings beside an unreadable record', () => {
     const effects = fakeEffects({onRun: github()});

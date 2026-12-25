@@ -17,6 +17,7 @@ import {priceCalls} from './price-calls.js';
 import {createProgress, stageOf} from './progress.js';
 import {publishVerdict} from './publish.js';
 import {publicCalls} from './run-security.js';
+import {isRecordedPreexisting} from './security-record.js';
 import type {AuditFlow, AuditSession} from './session.js';
 import {runUntilSignal, tracked} from './session.js';
 import type {
@@ -52,6 +53,22 @@ export const offerLine = (state: AuditState): string | undefined => {
   return signal.isFired ?
       `specialist audit offered: ${signal.reasons.join('; ')}`
     : 'specialist audit not offered';
+};
+
+/**
+ * How many security findings the run recorded, since the merge base already has
+ * them, and the local file with their detail and proof: a clean verdict would
+ * otherwise hide that a person still has them to rule on.
+ */
+const preexistingLine = (
+  findings: readonly Finding[],
+  securityRecord: string | undefined
+): string | undefined => {
+  const count = findings.filter(isRecordedPreexisting).length;
+
+  if (count === 0 || securityRecord === undefined) return undefined;
+
+  return `${count} security ${count === 1 ? 'finding' : 'findings'} the merge base already has, recorded and not fixed: ${securityRecord}`;
 };
 
 type Stop = {
@@ -282,9 +299,10 @@ export const auditInRoot = async (
   };
   let {exitCode} = stop;
   let verdict: 'publish-failed' | RecordVerdict = stop.verdict;
+  let securityRecord: string | undefined;
 
   try {
-    verdict = publishVerdict(
+    ({securityRecord, verdict} = publishVerdict(
       {
         auditFolder: preflight.auditFolder,
         base: preflight.base,
@@ -297,7 +315,7 @@ export const auditInRoot = async (
         settleStatus: progress.settle,
       },
       summary
-    ).verdict;
+    ));
     if (verdict === 'parked' && exitCode === EXIT.clean) exitCode = EXIT.parked;
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
@@ -321,6 +339,10 @@ export const auditInRoot = async (
   if (emptyBrief !== undefined) {
     process.stderr.write(`gaia audit: ${emptyBrief}\n`);
   }
+
+  const preexisting = preexistingLine(session.state.findings, securityRecord);
+
+  if (preexisting !== undefined) process.stdout.write(`${preexisting}\n`);
 
   const offer = offerLine(session.state);
 
