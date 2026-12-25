@@ -191,6 +191,7 @@ const attemptReview = async (
     directory: string;
     recheck: string | undefined;
     scratch: string;
+    step: string;
     stepsBeside: readonly string[];
   },
   attempt: number
@@ -198,7 +199,7 @@ const attemptReview = async (
   const before = path.join(paths.directory, `guard-before-${attempt}.json`);
   const after = path.join(paths.directory, `guard-after-${attempt}.json`);
   const output = path.join(paths.directory, 'pr-review.json');
-  const step = `pr-review-${attempt}`;
+  const step = `${paths.step}-${attempt}`;
   const snapshot = guard(context, [
     'snapshot',
     '--root',
@@ -265,6 +266,8 @@ const attemptReview = async (
 
 /** What the PR review answered, before any of it is recorded. */
 export type PrReviewAnswer = {
+  /** It read only the changes since an earlier PR review. */
+  isNarrowed: boolean;
   raw: readonly unknown[];
   /** The head the bundle holds; empty when git could not read it. */
   reviewedHead: string;
@@ -273,11 +276,15 @@ export type PrReviewAnswer = {
 /**
  * Runs the PR review and records nothing; parks on a failed bundle, a moved
  * tree, or no array twice. `stepsBeside` are the call steps of the calls that
- * may run at the same time.
+ * may run at the same time. `step` names this read's own calls: a second read
+ * in one run needs another, or it overwrites the first one's call files.
  */
 export const readPrReview = async (
   context: FlowContext,
-  stepsBeside: readonly string[] = []
+  {
+    step = 'pr-review',
+    stepsBeside = [],
+  }: {step?: string; stepsBeside?: readonly string[]} = {}
 ): Promise<PrReviewAnswer> => {
   const directory = makeTempDirectory(context, 'the PR review');
   // A headless reviewer lists no scratchpad, so it is handed one inside the PR
@@ -299,11 +306,13 @@ export const readPrReview = async (
     // eslint-disable-next-line no-await-in-loop -- a retry follows the failure
     const raw = await attemptReview(
       context,
-      {bundle, directory, recheck, scratch, stepsBeside},
+      {bundle, directory, recheck, scratch, step, stepsBeside},
       attempt
     );
 
-    if (raw !== undefined) return {raw, reviewedHead};
+    if (raw !== undefined) {
+      return {isNarrowed: recheck !== undefined, raw, reviewedHead};
+    }
   }
 
   throw unfinishedPark('the PR reviewer wrote no findings array twice');

@@ -13,11 +13,11 @@ import {
   recordMinors,
 } from './fix-budget.js';
 import {applyDispositions, commitAndPush} from './fix-commit.js';
-import type {IsRepairedEarlier} from './fix-commit.js';
 import {dropOverBudget, refuseRemadeDrops} from './fix-drop.js';
 import {callFixer, continueFixer, restartFixer} from './fix-fixer.js';
 import {gateWithRepairs, MAX_GATE_REPAIRS} from './fix-gate-repairs.js';
 import {openSession} from './fix-open.js';
+import type {EarlierPathsOf} from './fix-open.js';
 import {
   enforcementPromptList,
   readEnforcementPaths,
@@ -62,13 +62,11 @@ const fixAndCommit = async (
   {
     enforcementPaths,
     findings,
-    isRepairedEarlier,
     label,
     record,
   }: {
     enforcementPaths: readonly string[];
     findings: readonly Finding[];
-    isRepairedEarlier?: IsRepairedEarlier;
     label: string;
     record: FixRecord;
   }
@@ -147,10 +145,7 @@ const fixAndCommit = async (
     record,
   });
 
-  await applyDispositions(session, committing, {
-    committedPaths,
-    isRepairedEarlier,
-  });
+  await applyDispositions(session, committing, committedPaths);
   recordReportedSiblings(session, findings, record);
   logEvent(session.context, {
     fixed: findings.filter((finding) => finding.outcome === 'fixed').length,
@@ -178,7 +173,7 @@ const fixAndCommit = async (
  * is past its budget. Neither parks on a security finding the merge base is
  * proven to have already (`recordPreexisting`). `beforeFixer` sees the findings a fixer will get, before
  * any is paid for; what it throws stops the fix with nothing started.
- * `isRepairedEarlier` lets a claimed repair this fix did not commit count.
+ * `earlierPathsOf` gives the files a repair by the round's earlier fix may be claimed on.
  */
 /* eslint-disable max-params -- an optional options bag beside the three-argument contract every flow step and test stub codes against */
 export const runFix = async (
@@ -187,10 +182,10 @@ export const runFix = async (
   findings: readonly Finding[],
   {
     beforeFixer,
-    isRepairedEarlier,
+    earlierPathsOf,
   }: {
     beforeFixer?: (targets: readonly Finding[]) => Promise<void>;
-    isRepairedEarlier?: IsRepairedEarlier;
+    earlierPathsOf?: EarlierPathsOf;
   } = {}
 ): Promise<FixOutcome> => {
   /* eslint-enable max-params */
@@ -235,14 +230,17 @@ export const runFix = async (
   context.state.fixes.push(record);
 
   const securityTestsBefore = context.state.securityTests.length;
-  const session = await openSession(context, record.round, targets);
+  const session = await openSession(context, {
+    earlierPathsOf,
+    findings: targets,
+    round: record.round,
+  });
   let abandoned: FixAbandoned | undefined;
 
   try {
     const committed = await fixAndCommit(session, {
       enforcementPaths,
       findings: targets,
-      isRepairedEarlier,
       label,
       record,
     });

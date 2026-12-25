@@ -4,12 +4,9 @@ import type {AuditStop} from '../model.js';
 import {deferred} from './deferred.js';
 import type {FakeEffects} from './fake-effects.js';
 import {ok} from './fake-effects.js';
-import {MAJOR, stopOf} from './run-harness.js';
+import {fixesOf, MAJOR, stopOf} from './run-harness.js';
 import {OWED_FILE, suiteFinding, suiteHarness} from './suite-harness.js';
 import type {SuiteAnswer} from './suite-harness.js';
-
-const fixesOf = (log: readonly string[]): string[] =>
-  log.filter((line) => line.startsWith('fix '));
 
 /** The files a run leaves when it stops while its suite runs. */
 const stoppedRun = async (): Promise<Map<string, string>> => {

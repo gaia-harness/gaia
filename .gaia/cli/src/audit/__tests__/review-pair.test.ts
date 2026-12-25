@@ -114,3 +114,131 @@ describe('runReviewPair', () => {
     } satisfies Partial<AuditStop>);
   });
 });
+
+describe('a narrow run whose first review answers beside the PR review', () => {
+  const SINCE = 'head-0';
+  const SECURITY = {
+    file: 'src/a.ts',
+    line: 3,
+    security: true,
+    severity: 'Major',
+    summary: 'the token is logged',
+  };
+
+  /** Runs the pair; `reads` tells for each PR review call whether it was narrowed. */
+  const runNarrow = async ({
+    isNarrowed = true,
+    prReviews,
+    review,
+  }: {
+    isNarrowed?: boolean;
+    prReviews: readonly (object[] | undefined)[];
+    review: object[];
+  }): Promise<{context: FlowContext; error: unknown; reads: string[]}> => {
+    const effects = worldEffects(newWorld({fixChanged: ['src/a.ts']}));
+    const reads: string[] = [];
+    const steps = new Set<string>();
+
+    const call: StepCall = async ({kind, prompt, step}) => {
+      if (kind !== 'pr-review') {
+        return callResult({result: JSON.stringify(review)});
+      }
+
+      const answer = prReviews[reads.length];
+
+      steps.add(step);
+      reads.push(prompt.includes('prior-findings.json') ? 'narrow' : 'whole');
+
+      const file = `${SCRATCH}/pr-review.json`;
+
+      if (answer === undefined) effects.files.delete(file);
+      else effects.files.set(file, JSON.stringify(answer));
+
+      return callResult({});
+    };
+    const context = flowContext(effects, call);
+
+    context.state.tier = {
+      ancestor: SINCE,
+      isSpecialistSeed: true,
+      paths: ['src/a.ts'],
+      priorFindings: [],
+      prReviewedHead: isNarrowed ? SINCE : undefined,
+      reason: 'changes since head-0',
+      tier: 'delta',
+    };
+
+    const error = await runReviewPair(context, CALL, 'base...HEAD').then(
+      () => undefined,
+      (error_: unknown) => error_
+    );
+
+    // A step that ran twice would overwrite its own call files.
+    expect(steps.size).toBe(reads.length);
+
+    return {context, error, reads};
+  };
+
+  test('a security finding of the first review has the whole pull request read again', async () => {
+    const {context, error, reads} = await runNarrow({
+      prReviews: [
+        [{file: 'src/a.ts', line: 9, summary: 'in the changes'}],
+        [{file: 'src/old.ts', line: 2, summary: 'outside the changes'}],
+      ],
+      review: [SECURITY],
+    });
+
+    expect(error).toBeUndefined();
+    expect(reads).toEqual(['narrow', 'whole']);
+    expect(summaries(context)).toEqual([
+      'the token is logged',
+      'in the changes',
+      'outside the changes',
+    ]);
+    expect(new Set(context.state.findings.map(({id}) => id)).size).toBe(3);
+  });
+
+  test('that second read parks when it gives no answer, and keeps the first', async () => {
+    const {context, error, reads} = await runNarrow({
+      prReviews: [
+        [{file: 'src/a.ts', line: 9, summary: 'in the changes'}],
+        undefined,
+        undefined,
+      ],
+      review: [SECURITY],
+    });
+
+    expect(error).toMatchObject({
+      message: 'the PR reviewer wrote no findings array twice',
+      verdict: 'parked',
+    });
+    expect(reads).toEqual(['narrow', 'whole', 'whole']);
+    expect(summaries(context)).toEqual([
+      'the token is logged',
+      'in the changes',
+    ]);
+  });
+
+  test.each([
+    [
+      'the first review raises no security finding',
+      {prReviews: [[]], review: [{...SECURITY, security: false, summary: 'x'}]},
+      ['narrow'],
+    ],
+    [
+      'only the PR review raises one',
+      {prReviews: [[SECURITY]], review: []},
+      ['narrow'],
+    ],
+    [
+      'the PR review already read the whole pull request',
+      {isNarrowed: false, prReviews: [[]], review: [SECURITY]},
+      ['whole'],
+    ],
+  ])('the PR review runs once when %s', async (_kind, run, expected) => {
+    const {error, reads} = await runNarrow(run);
+
+    expect(error).toBeUndefined();
+    expect(reads).toEqual(expected);
+  });
+});

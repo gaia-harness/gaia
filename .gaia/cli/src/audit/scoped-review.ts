@@ -90,6 +90,10 @@ const isParked = (
   {id}: Finding
 ): boolean => parkedIds.includes(id);
 
+// Whether the review of a fix's commits is scoped and handed findings.
+const isFixReviewScoped = (context: FlowContext): boolean =>
+  hasDeltaPrompt(context) && !holdsSecurity(context.state.findings);
+
 /**
  * Whether the review of a fix is sure to be handed `finding` once the fix
  * marks it fixed, whichever range that review reads (`fixReviewRange`).
@@ -100,8 +104,7 @@ export const isRecheckedOnceFixed = (
 ): boolean =>
   !finding.isSecurity &&
   !isParked(context, finding) &&
-  hasDeltaPrompt(context) &&
-  !holdsSecurity(context.state.findings);
+  isFixReviewScoped(context);
 
 // The findings a review of the fix's commits re-checks. A raise under a carried
 // finding's id would change that finding in place, and one later refuted would
@@ -164,9 +167,7 @@ export const fixReviewRange = (
     });
   }
 
-  if (!hasDeltaPrompt(context) || holdsSecurity(context.state.findings)) {
-    return {range};
-  }
+  if (!isFixReviewScoped(context)) return {range};
 
   const priorFindings = fixRecheckFindings(context);
   const scope = writeReviewScope(context, {

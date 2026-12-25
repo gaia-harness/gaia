@@ -51,7 +51,7 @@ describe('runGate fix tier', () => {
 
     effects.run = (command, args, options) =>
       args.includes(':(glob)**/react-router.config.*') ?
-        ok('apps/web/react-router.config.ts\n')
+        ok('apps/web/react-router.config.ts\0')
       : run(command, args, options);
 
     await runGate(context, 'fix', 'fix-1-1');
@@ -65,6 +65,32 @@ describe('runGate fix tier', () => {
     expect(typegen).toBeLessThan(
       ran.findIndex((argv) => argv.includes('pnpm lint'))
     );
+  });
+
+  test('route types are generated once per React Router folder, found by its config or by its Vite plugin', async () => {
+    const {context, effects} = gateIn(['apps/web/app/routes/new.tsx']);
+    const {run, runs} = effects;
+
+    effects.run = (command, args, options) => {
+      if (args.includes(':(glob)**/react-router.config.*')) {
+        return ok('apps/web/react-router.config.ts\0');
+      }
+
+      if (args.includes('grep') && args.includes('@react-router/dev/vite')) {
+        return ok('apps/admin/vite.config.ts\0apps/web/vite.config.ts\0');
+      }
+
+      return run(command, args, options);
+    };
+
+    await runGate(context, 'fix', 'fix-1-1');
+
+    expect(
+      runs
+        .map((call) => argvOf(call).join(' '))
+        .filter((argv) => argv.includes('react-router typegen'))
+        .map((argv) => /--filter (\S+)/.exec(argv)?.[1])
+    ).toEqual(['./apps/web', './apps/admin']);
   });
 
   test('a gate-affecting config change runs the full tier', async () => {

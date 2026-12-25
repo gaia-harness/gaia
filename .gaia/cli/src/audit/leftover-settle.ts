@@ -83,6 +83,45 @@ const isStanding = (finding: Finding, set: RunSecuritySet): boolean =>
   (isCriticalOrMajor(finding) &&
     (finding.outcome === 'protected' || finding.outcome === 'scope-exceeded'));
 
+// A scope-exceeded finding an accept already settles would be asked for again.
+const unacceptedStanding = (
+  findings: readonly Finding[],
+  recorded: RecordedAccepts
+): Finding[] => {
+  const accepts = settlingAccepts(recorded);
+  const set = runSecuritySet(findings);
+
+  return findings.filter(
+    (finding) =>
+      isStanding(finding, set) &&
+      finding.source !== SUITE_SOURCE &&
+      !(
+        finding.outcome === 'scope-exceeded' &&
+        isAcceptedFinding(accepts, finding)
+      )
+  );
+};
+
+/**
+ * Whether a park leaves the last park's accepts in force: the run started on
+ * them, stopped on no finding, such as on a failing test suite, and holds no
+ * other Critical or Major still standing, which the next run would only meet
+ * again in a full audit.
+ */
+export const isAcceptedParkKept = ({
+  accepted,
+  findings,
+  stoppingFindings,
+  ...recorded
+}: RecordedAccepts & {
+  accepted: readonly Acceptance[];
+  findings: readonly Finding[];
+  stoppingFindings: readonly Finding[];
+}): boolean =>
+  accepted.length > 0 &&
+  stoppingFindings.length === 0 &&
+  unacceptedStanding(findings, recorded).length === 0;
+
 /**
  * What a person may accept after a park that stopped on `stopping`: accepting
  * all of it stops the park, so it also holds every other Critical or Major
@@ -108,19 +147,7 @@ export const acceptableStopping = (
 
   if (isConflictPark) return offered;
 
-  const accepts = settlingAccepts(recorded);
-  const set = runSecuritySet(findings);
-  const standing = findings.filter(
-    (finding) =>
-      isStanding(finding, set) &&
-      finding.source !== SUITE_SOURCE &&
-      !(
-        finding.outcome === 'scope-exceeded' &&
-        isAcceptedFinding(accepts, finding)
-      )
-  );
-
-  return [...new Set([...offered, ...standing])];
+  return [...new Set([...offered, ...unacceptedStanding(findings, recorded)])];
 };
 
 /**

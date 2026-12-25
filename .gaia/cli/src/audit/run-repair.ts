@@ -4,7 +4,7 @@ import {
   settlingAccepts,
 } from './accept-settle.js';
 import {confirmedFindings} from './challenge.js';
-import type {IsRepairedEarlier} from './fix-commit.js';
+import type {EarlierPathsOf} from './fix-open.js';
 import {
   recordUnchangedSiblings,
   withoutReportedSiblings,
@@ -52,9 +52,9 @@ export type Flow = {
 
 /** The part of a flow one fix needs, which the default flow has too. */
 type FixFlow = Pick<Flow, 'context' | 'heldOut' | 'isLastRound'> & {
+  earlierPathsOf?: EarlierPathsOf;
   /** Set where a fix review follows the round, whenever the round commits. */
   isFixReviewed?: boolean;
-  isRepairedEarlier?: IsRepairedEarlier;
   steps: Pick<FlowSteps, 'checkDirection' | 'runFix'>;
 };
 
@@ -125,7 +125,7 @@ export const fixAndHold = async (
   );
   const fix = await flow.steps.runFix(flow.context, label, findings, {
     beforeFixer: async (targets) => parkOnBadDirection(flow, targets),
-    isRepairedEarlier: flow.isRepairedEarlier,
+    earlierPathsOf: flow.earlierPathsOf,
   });
 
   notePastReach(flow.context, noteCounts, fix);
@@ -191,14 +191,12 @@ const fixPastProven = async (
 const repairedBy = (
   {context, isFixReviewed}: FixFlow,
   first: FixOutcome
-): IsRepairedEarlier | undefined => {
+): EarlierPathsOf | undefined => {
   if (isFixReviewed !== true || !first.isCommitted) return undefined;
 
   const paths = changedPaths(context, `${first.before}..${first.after}`) ?? [];
 
-  return (finding, claimed) =>
-    claimed.some((file) => paths.includes(file)) &&
-    isRecheckedOnceFixed(context, finding);
+  return (finding) => (isRecheckedOnceFixed(context, finding) ? paths : []);
 };
 
 /**
@@ -228,7 +226,7 @@ export const fixRound = async (
   if (first.abandoned !== undefined && flow.isLastRound !== true) return first;
 
   const second = await fixAndHold(
-    {...flow, isRepairedEarlier: repairedBy(flow, first)},
+    {...flow, earlierPathsOf: repairedBy(flow, first)},
     `${label}-minors`,
     minors
   );

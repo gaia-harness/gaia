@@ -319,12 +319,15 @@ const toRecordFinding = ({
  */
 export type PriorFinding = RecordFinding;
 
+// A security finding is never handed on, nor is a failing test suite, which no
+// review can settle.
+const isHandedOn = (finding: Finding): boolean =>
+  !finding.isSecurity && finding.source !== SUITE_SOURCE;
+
 // Open findings, and fixed ones: a `fixed` outcome is only the fixer's claim,
-// which a review is there to test. A security finding is never handed on, nor
-// is a failing test suite, which no review can settle.
+// which a review is there to test.
 const isRecheckable = (finding: Finding): boolean =>
-  !finding.isSecurity &&
-  finding.source !== SUITE_SOURCE &&
+  isHandedOn(finding) &&
   (finding.outcome === 'open' || finding.outcome === 'fixed');
 
 // What a run leaves standing once it has settled its open findings. A narrow
@@ -343,12 +346,12 @@ export const recheckFindings = (
   findings: readonly Finding[]
 ): RecordFinding[] =>
   findings
+    .filter(isHandedOn)
     .filter(
       (finding) =>
         isRecheckable(finding) ||
-        (!finding.isSecurity &&
-          (LEFT_STANDING.includes(finding.outcome) ||
-            finding.outcome === 'deferred'))
+        LEFT_STANDING.includes(finding.outcome) ||
+        finding.outcome === 'deferred'
     )
     .map(toRecordFinding);
 
@@ -359,9 +362,7 @@ export const recheckFindings = (
  * reopens.
  */
 export const heldRunFindings = (findings: readonly Finding[]): PriorFinding[] =>
-  findings
-    .filter((finding) => !finding.isSecurity && finding.source !== SUITE_SOURCE)
-    .map(toRecordFinding);
+  findings.filter(isHandedOn).map(toRecordFinding);
 
 /** The findings a scoped review in this run re-checks, with their ids. */
 export const recheckRunFindings = (

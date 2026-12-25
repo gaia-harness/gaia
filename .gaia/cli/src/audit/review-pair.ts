@@ -8,6 +8,7 @@ import {snapshotTree} from './model.js';
 import {readPrReview, recordPrReview} from './pr-review.js';
 import {readReview, recordReview, reviewCallSteps} from './run-review.js';
 import type {ReviewCall} from './run-review.js';
+import {holdsSecurity} from './run-security.js';
 import {fulfilledOrThrow} from './side-by-side.js';
 import type {Finding, FlowContext} from './state.js';
 
@@ -17,6 +18,9 @@ export type ReviewPair = {prReview: Finding[]; review: Finding[]};
 /**
  * Runs both reviews and records what each found. When one fails the other still
  * runs to its end and its findings are kept, then the run stops on the failure.
+ * A run that holds a security finding reviews the whole pull request, but a PR
+ * review beside the first review is narrowed before that one answers: when it
+ * raises one, the PR review runs again over the whole pull request.
  */
 export const runReviewPair = async (
   context: FlowContext,
@@ -24,7 +28,9 @@ export const runReviewPair = async (
   range: string
 ): Promise<ReviewPair> => {
   const treeBefore = snapshotTree(context.effects, context.root);
-  const prReviewing = readPrReview(context, reviewCallSteps(call.step));
+  const prReviewing = readPrReview(context, {
+    stepsBeside: reviewCallSteps(call.step),
+  });
   const settled = await Promise.allSettled([
     readReview(
       {...context, beside: {settled: prReviewing, treeBefore}},
@@ -37,6 +43,11 @@ export const runReviewPair = async (
   // In this order, so the PR review's findings are matched against the first review's.
   const reviewFindings =
     review.status === 'fulfilled' ? recordReview(context, review.value) : [];
+  const isWidened =
+    review.status === 'fulfilled' &&
+    prReview.status === 'fulfilled' &&
+    prReview.value.isNarrowed &&
+    holdsSecurity(context.state.findings);
   const prReviewFindings =
     prReview.status === 'fulfilled' ?
       recordPrReview(context, prReview.value)
@@ -47,6 +58,12 @@ export const runReviewPair = async (
   }
 
   fulfilledOrThrow(context, settled);
+
+  if (isWidened) {
+    const whole = await readPrReview(context, {step: 'pr-review-whole'});
+
+    prReviewFindings.push(...recordPrReview(context, whole));
+  }
 
   return {prReview: prReviewFindings, review: reviewFindings};
 };

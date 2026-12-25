@@ -4,11 +4,14 @@ import {acceptKey, numberStopping} from '../accept.js';
 import type {Acceptance} from '../accept.js';
 import {FixAbandoned} from '../fix-abandoned.js';
 import {runFix} from '../fix.js';
+import type {FixOutcome} from '../fix.js';
 import {addFindings} from '../review.js';
 import {fixRound} from '../run-repair.js';
 import {runFlow} from '../run.js';
 import type {Finding} from '../state.js';
+import type {Entries} from './fix-once.js';
 import {
+  AUDIT,
   commits,
   finding,
   fixer,
@@ -18,12 +21,9 @@ import {
   worldEffects,
 } from './fix-world.js';
 import type {ScriptedCall} from './fix-world.js';
+import {byId} from './loop-harness.js';
 import type {Harness} from './run-harness.js';
-import {harness, MAJOR, MINOR, stopOf} from './run-harness.js';
-
-const RAISED_AT = 'a'.repeat(40);
-
-type Entries = NonNullable<NonNullable<Parameters<typeof fixer>[2]>['entries']>;
+import {fixesOf, harness, MAJOR, MINOR, stopOf} from './run-harness.js';
 
 const entry = (id: string, disposition: string): Entries[number] => ({
   changed_paths: disposition === 'fixed' ? ['src/a.ts'] : [],
@@ -38,7 +38,12 @@ type Round = {changes?: string[]; entries: Entries};
 const withRealFix = (
   script: Parameters<typeof harness>[0],
   rounds: Round[]
-): Harness & {fixerCalls: () => number; world: ReturnType<typeof newWorld>} => {
+): Harness & {
+  fixerCalls: () => number;
+  /** The files the last fixer was told it may claim an earlier repair on. */
+  offered: () => string[];
+  world: ReturnType<typeof newWorld>;
+} => {
   const run = harness(script);
   const world = newWorld({fixChanged: ['src/a.ts']});
   const effects = worldEffects(world);
@@ -56,13 +61,25 @@ const withRealFix = (
     return runFix(context, label, ...rest);
   };
 
-  return {...run, fixerCalls: () => specs.length, world};
+  return {
+    ...run,
+    fixerCalls: () => specs.length,
+    offered: () => {
+      const {round} = state.fixes.at(-1) ?? {round: 0};
+      const file = effects.files.get(`${AUDIT}/fix-${round}/dispositions.json`);
+      const {entries} = JSON.parse(file ?? '{"entries": []}') as {
+        entries: {earlier_fix_paths?: string[]}[];
+      };
+
+      return entries.flatMap((held) => held.earlier_fix_paths ?? []);
+    },
+    world,
+  };
 };
 
 const onOneLine = (overrides: Partial<Finding>): Partial<Finding> => ({
   file: 'src/a.ts',
   line: 3,
-  raisedAt: RAISED_AT,
   ...overrides,
 });
 
@@ -101,9 +118,10 @@ describe('an accepted defect one review repeats as a Minor, on the line of a new
 
       await expect(stopOf(run)).resolves.toMatchObject({verdict: 'parked'});
       expect(run.fixerCalls()).toBe(2);
-      expect(
-        run.context.state.findings.find((held) => held.id === id)
-      ).toMatchObject({outcome: 'open', summary: 'a new defect'});
+      expect(byId(run.context, id)).toMatchObject({
+        outcome: 'open',
+        summary: 'a new defect',
+      });
     }
   );
 });
@@ -138,11 +156,19 @@ describe('one defect both reviews raise and one change repairs', () => {
   });
 });
 
-const outcomeOf = ({context}: Harness, id: string): string | undefined =>
-  context.state.findings.find((held) => held.id === id)?.outcome;
+const takeBackFirstFix = ({steps}: Harness): void => {
+  const {runFix: realFix} = steps;
+  const abandoned: FixOutcome = {
+    abandoned: new FixAbandoned('the gate failed', 'the gate failed'),
+    after: 'head-1',
+    before: 'head-1',
+    heldOut: [],
+    isCommitted: false,
+  };
 
-const fixes = ({log}: Harness): string[] =>
-  log.filter((line) => line.startsWith('fix '));
+  steps.runFix = async (...args) =>
+    args[1] === 'round' ? abandoned : realFix(...args);
+};
 
 describe('one defect raised as a Major and as a Minor, which the first fix repairs', () => {
   const both = {
@@ -157,8 +183,8 @@ describe('one defect raised as a Major and as a Minor, which the first fix repai
 
     await runFlow(run.context, run.steps);
 
-    expect(outcomeOf(run, 'pr-review#1')).toBe('fixed');
-    expect(fixes(run)).toEqual(['fix review', 'fix review-minors']);
+    expect(byId(run.context, 'pr-review#1')?.outcome).toBe('fixed');
+    expect(fixesOf(run.log)).toEqual(['fix review', 'fix review-minors']);
     expect(commits(run.world)).toHaveLength(1);
   });
 
@@ -177,9 +203,33 @@ describe('one defect raised as a Major and as a Minor, which the first fix repai
 
     await runFlow(run.context, run.steps);
 
-    expect(outcomeOf(run, 'pr-review#1')).toBe('fixed');
-    expect(outcomeOf(run, 'pr-review#2')).toBe('fixed');
-    expect(fixes(run)).toEqual(['fix review', 'fix review-minors']);
+    expect(byId(run.context, 'pr-review#1')?.outcome).toBe('fixed');
+    expect(byId(run.context, 'pr-review#2')?.outcome).toBe('fixed');
+    expect(fixesOf(run.log)).toEqual(['fix review', 'fix review-minors']);
+    expect(commits(run.world)).toHaveLength(2);
+  });
+
+  test('a file the first fix deleted never throws away the Minors’ fix', async () => {
+    const deleted = onOneLine({...MINOR, file: 'src/old.ts'});
+    const other = onOneLine({...MINOR, file: 'src/b.ts', summary: 'another'});
+    const run = withRealFix({...both, prReview: [deleted, other]}, [
+      major,
+      {
+        changes: ['src/b.ts'],
+        entries: [
+          {...entry('pr-review#1', 'fixed'), changed_paths: ['src/old.ts']},
+          {...entry('pr-review#2', 'fixed'), changed_paths: ['src/b.ts']},
+        ],
+      },
+    ]);
+
+    run.world.gone.push('src/old.ts');
+    run.world.fixChanged.push('src/old.ts');
+
+    await runFlow(run.context, run.steps);
+
+    expect(byId(run.context, 'pr-review#1')?.outcome).toBe('fixed');
+    expect(byId(run.context, 'pr-review#2')?.outcome).toBe('fixed');
     expect(commits(run.world)).toHaveLength(2);
   });
 
@@ -198,8 +248,8 @@ describe('one defect raised as a Major and as a Minor, which the first fix repai
 
     await runFlow(run.context, run.steps);
 
-    expect(outcomeOf(run, 'pr-review#1')).not.toBe('fixed');
-    expect(fixes(run)).toContain('fix last-round');
+    expect(byId(run.context, 'pr-review#1')?.outcome).not.toBe('fixed');
+    expect(fixesOf(run.log)).toContain('fix last-round');
   });
 
   test('the fix review is handed the Minor and can reopen it', async () => {
@@ -229,62 +279,79 @@ describe('one defect raised as a Major and as a Minor, which the first fix repai
     await runFlow(run.context, run.steps);
 
     expect(handed).toContain('"pr-review#1"');
-    expect(fixes(run)).toEqual([
+    expect(fixesOf(run.log)).toEqual([
       'fix review',
       'fix review-minors',
       'fix fix-review-1',
     ]);
-    expect(
-      run.context.state.findings.find(({id}) => id === 'pr-review#1')?.notes
-    ).toContain('re-reported after its fix');
+    expect(byId(run.context, 'pr-review#1')?.notes).toContain(
+      're-reported after its fix'
+    );
   });
 
-  const roundOf = async (
-    {context, steps}: Harness,
-    {isFixReviewed}: {isFixReviewed: boolean}
-  ): Promise<void> => {
-    const findings = [
-      finding({...onOneLine(MAJOR), id: 'review#1'}),
-      finding({...onOneLine(MINOR), id: 'pr-review#1'}),
-    ];
-
-    context.state.findings.push(...findings);
-    await fixRound(
-      {context, heldOut: [], isFixReviewed, isLastRound: true, steps},
-      'round',
-      findings
-    );
+  type Case = {
+    isFixReviewed?: boolean;
+    minor?: Partial<Finding>;
+    prepare?: (run: Harness) => void;
+    rounds?: Round[];
   };
 
-  test('the claim does not count when no fix review follows', async () => {
-    const run = withRealFix({}, [major, claimed]);
+  // The last round, whose Minors' fix runs whatever came of the first.
+  test.each<[string, Case, boolean]>([
+    ['a fix review follows', {}, true],
+    ['no fix review follows', {isFixReviewed: false}, false],
+    [
+      'the first fix was taken back',
+      {prepare: takeBackFirstFix, rounds: [claimed]},
+      false,
+    ],
+    ['the Minor is marked security', {minor: {isSecurity: true}}, false],
+    [
+      'the run holds another security finding',
+      {
+        prepare: ({context}) => {
+          context.state.findings.push(
+            finding({file: 'src/c.ts', id: 'review#2', isSecurity: true})
+          );
+        },
+      },
+      false,
+    ],
+    [
+      'the Minor is carried from an accepted park',
+      {
+        prepare: ({context}) => {
+          context.state.parkedIds = ['pr-review#1'];
+        },
+      },
+      false,
+    ],
+  ])(
+    'the briefing names the first fix’s files exactly when the claim counts: %s',
+    async (
+      _name,
+      {isFixReviewed = true, minor, prepare, rounds = [major, claimed]},
+      isCounted
+    ) => {
+      const run = withRealFix({}, rounds);
+      const {context, steps} = run;
+      const findings = [
+        finding({...onOneLine(MAJOR), id: 'review#1'}),
+        finding({...onOneLine(MINOR), id: 'pr-review#1', ...minor}),
+      ];
 
-    await roundOf(run, {isFixReviewed: false});
+      context.state.findings.push(...findings);
+      prepare?.(run);
+      await fixRound(
+        {context, heldOut: [], isFixReviewed, isLastRound: true, steps},
+        'round',
+        findings
+      );
 
-    expect(run.fixerCalls()).toBe(2);
-    expect(outcomeOf(run, 'pr-review#1')).toBe('open');
-  });
-
-  test('the claim does not count when the first fix was abandoned', async () => {
-    const run = withRealFix({}, [claimed]);
-    const {runFix: realFix} = run.steps;
-
-    run.steps.runFix = async (...args) =>
-      args[1] === 'round-minors' ?
-        realFix(...args)
-      : {
-          abandoned: new FixAbandoned('the gate failed', 'the gate failed'),
-          after: 'head-1',
-          before: 'head-1',
-          heldOut: [],
-          isCommitted: false,
-        };
-
-    await roundOf(run, {isFixReviewed: true});
-
-    expect(run.fixerCalls()).toBe(1);
-    expect(outcomeOf(run, 'pr-review#1')).toBe('open');
-  });
+      expect(run.offered()).toEqual(isCounted ? ['src/a.ts'] : []);
+      expect(byId(context, 'pr-review#1')?.outcome === 'fixed').toBe(isCounted);
+    }
+  );
 });
 
 test('both reviews that echo one accept’s key hold one entry, never two under it', () => {

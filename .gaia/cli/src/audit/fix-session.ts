@@ -46,6 +46,12 @@ export type FixSession = {
     /** The undeclared untracked files a drop deleted. */
     stray: string[];
   };
+  /**
+   * For each finding whose claim of a repair by the round's earlier fix would
+   * count, the files that fix changed. The fixer's briefing and the reading of
+   * its answer both take it from here, so the driver offers only what it accepts.
+   */
+  earlierPaths: ReadonlyMap<Finding, readonly string[]>;
   /** The round's opening prompt, sent again while no session exists. */
   fixerPrompt: string;
   /** The fixer's session id, for its continuations. */
@@ -62,7 +68,7 @@ export type FixSession = {
   listedFiles?: ReadonlyMap<string, readonly string[]>;
   /** The release manifest drift the round opened with; undefined when the check gave no report or did not run. */
   manifestBaseline?: ReadonlySet<string>;
-  /** Files a restore removed because its tree never held them: no longer the fix's to stage. */
+  /** Files no longer the fix's to stage: a restore removed them because its tree never held them, or the round's earlier fix deleted them. */
   removedPaths?: Set<string>;
   /** The gate steps repaired so far, across this fix's gate and its rerun after a drop. */
   repairedSteps: Set<string>;
