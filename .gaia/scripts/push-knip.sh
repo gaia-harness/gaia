@@ -100,6 +100,7 @@ push_knip_snapshot() (
 
 fix_findings="fix the findings above, commit, and push again"
 fix_crash="fix that and push again"
+stale_hint="; a finding this branch did not cause means a stale install or base (run pnpm install, then merge the default branch)"
 if [ "$working_tree" -eq 1 ]; then
   # The merge-base worktree links into <root>, so its path must be absolute.
   root="$(cd "$root" && pwd -P)" || exit 2
@@ -111,6 +112,8 @@ if [ "$working_tree" -eq 1 ]; then
   set -- "$head_sha"
   fix_findings="fix the findings above"
   fix_crash="fix that"
+  # The reader is a fixer, which may not merge.
+  stale_hint=""
 fi
 
 # Each knip target: the label printed, and the directory knip runs in, relative
@@ -350,7 +353,7 @@ for index in "${!knip_directories[@]}"; do
   else
     printf '  not compared with the merge base (%s), so every finding counts\n' "$comparison_failure"
   fi
-  printf 'FAIL  knip %s: %s; a finding this branch did not cause means a stale install or base (run pnpm install, then merge the default branch)\n' "$label" "$fix_findings"
+  printf 'FAIL  knip %s: %s%s\n' "$label" "$fix_findings" "$stale_hint"
   failed=1
 done
 exit "$failed"

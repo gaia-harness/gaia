@@ -410,7 +410,7 @@ check_working_tree() {
   check_working_tree
   [ "$status" -eq 1 ]
   grep -qF -- "    index.ts	exports	addedByEdit" <<<"$output"
-  grep -qF -- "FAIL  knip apps/web: fix the findings above; a finding" <<<"$output"
+  grep -qx -- "FAIL  knip apps/web: fix the findings above" <<<"$output"
   [ "$(git -C "$WORK" rev-parse HEAD)" = "$head_before" ]
   [ "$(git -C "$WORK" status --porcelain)" = "$status_before" ]
   [ "$(git -C "$WORK" worktree list | wc -l | tr -d ' ')" -eq 1 ]

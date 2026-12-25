@@ -13,7 +13,7 @@ import {hunksBetween, shiftedLine} from './line-shift.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {isCriticalOrMajor, isPolishReason, logEvent} from './state.js';
 import {git, gitText, lines} from './step-helpers.js';
-import {strayCommitPark} from './stray-commit.js';
+import {refuseStrayCommit} from './stray-commit.js';
 import {markSuiteOwed} from './suite-owed.js';
 
 const auditCommitSubject = (label: string): string =>
@@ -244,17 +244,15 @@ export const applyDispositions = async (
 /**
  * Stages the declared and changed paths, commits through the hooks and
  * pushes (`pushFix`); returns the committed paths, none when nothing was
- * staged. `findings` are the fix's targets. Parks when a call committed by
- * itself (`strayCommitPark`).
+ * staged. `findings` are the fix's targets. Abandons the fix when a call
+ * committed by itself (`refuseStrayCommit`).
  */
 export const commitAndPush = async (
   session: FixSession,
   findings: readonly Finding[],
   {label, record}: {label: string; record: FixRecord}
 ): Promise<string[]> => {
-  const strayPark = strayCommitPark(session.context, record);
-
-  if (strayPark !== undefined) throw strayPark;
+  refuseStrayCommit(session.context, record);
 
   const paths = new Set([
     ...declaredPaths(session),

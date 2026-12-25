@@ -323,7 +323,7 @@ const waitOnce = async (context: FlowContext): Promise<CiWait> => {
   // wait can prove CI green, and a rerun or another audit would end the same.
   if (isUnfinishedWait && readDeclaredNames(context)?.length === 0) {
     throw unfinishedPark(
-      'the base branch requires no check, so CI cannot be shown to have passed: a repository admin runs /setup-gaia to register GAIA-Audit as a required check, then the audit runs again'
+      'the base branch requires no check, so CI cannot be shown to have passed: a repository admin runs /setup-gaia to register GAIA-Audit as a required check on the default branch, or adds it by hand on any other base branch, then the audit runs again'
     );
   }
 

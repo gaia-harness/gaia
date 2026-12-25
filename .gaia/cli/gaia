@@ -31618,13 +31618,30 @@ var shiftedLine = (line, hunks) => hunks.reduce((shifted, { added, removed, star
 var isLineRemoved = (line, hunks) => hunks.some(({ removed, start }) => line >= start && line < start + removed);
 
 // src/audit/stray-commit.ts
-var strayCommitPark = (context, { after }) => {
-  const head = gitText(context, "rev-parse", "HEAD");
+var headOf = (context) => gitText(context, "rev-parse", "HEAD");
+var refuseStrayCommit = (context, { after }) => {
+  if (headOf(context) !== after) {
+    throw new FixAbandoned(
+      "HEAD holds a commit the audit did not record",
+      "the branch has a commit the audit did not record"
+    );
+  }
+};
+var strayCommitStop = (context, { after }, error62) => {
+  const isStop = error62 instanceof AuditStop;
+  if (!isStop && !(error62 instanceof FixAbandoned)) return void 0;
+  const head = headOf(context);
   if (head === after) return void 0;
   logEvent(context, { expected: after, head, kind: "stray-commit" });
-  return unfinishedPark(
-    `the branch has a commit the audit did not record (${head.slice(0, 9)}), so no review read it: check it, then drop it or push it, and run the audit again`
-  );
+  const reason = `the branch has a commit the audit did not record (${head.slice(0, 9)}), so no review read it: keep it or revert it, then run the audit again`;
+  return isStop ? Object.assign(
+    new AuditStop(
+      error62.verdict,
+      `${error62.message}; ${reason}`,
+      error62.stopping
+    ),
+    { isReasonShown: error62.isReasonShown }
+  ) : new AuditStop("parked", reason);
 };
 
 // src/audit/suite-owed.ts
@@ -31925,8 +31942,7 @@ var applyDispositions = async (session, findings, committedPaths) => {
   }
 };
 var commitAndPush = async (session, findings, { label, record: record2 }) => {
-  const strayPark = strayCommitPark(session.context, record2);
-  if (strayPark !== void 0) throw strayPark;
+  refuseStrayCommit(session.context, record2);
   const paths = /* @__PURE__ */ new Set([
     ...declaredPaths(session),
     ...trackedChanges(session.context)
@@ -36510,7 +36526,7 @@ var waitOnce = async (context) => {
   const isUnfinishedWait = waited.exitCode === 5 || waited.exitCode === TIMED_OUT_EXIT2;
   if (isUnfinishedWait && readDeclaredNames(context)?.length === 0) {
     throw unfinishedPark(
-      "the base branch requires no check, so CI cannot be shown to have passed: a repository admin runs /setup-gaia to register GAIA-Audit as a required check, then the audit runs again"
+      "the base branch requires no check, so CI cannot be shown to have passed: a repository admin runs /setup-gaia to register GAIA-Audit as a required check on the default branch, or adds it by hand on any other base branch, then the audit runs again"
     );
   }
   if (isUnfinishedWait) {
@@ -39360,9 +39376,9 @@ var runFix = async (context, label, findings, {
       context.state.securityTests.splice(securityTestsBefore);
     }
     recordReportedSiblings(session, targets, record2);
+    const strayStop = strayCommitStop(context, record2, error62);
+    if (strayStop !== void 0) throw strayStop;
     if (!(error62 instanceof FixAbandoned)) throw error62;
-    const strayPark = strayCommitPark(context, record2);
-    if (strayPark !== void 0) throw strayPark;
     abandoned = error62;
     await settleAbandonedFix(session, { error: error62, record: record2, targets });
   }

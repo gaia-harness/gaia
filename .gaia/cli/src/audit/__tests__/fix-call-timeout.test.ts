@@ -199,10 +199,15 @@ describe(
       expect(git(root, 'status', '--porcelain')).toBe('');
     });
 
-    test.each<[string, (prompt: string) => ReturnType<ScriptedCall>]>([
+    test.each<[string, (prompt: string) => ReturnType<ScriptedCall>, string?]>([
       [
         'that committed first',
         () => ({isOk: false, isRetried: true, isTimedOut: true}),
+      ],
+      [
+        'that committed first and left a command running',
+        () => ({hasSurvivors: true, isOk: false, isTimedOut: true}),
+        'a command the fixer started may still be running',
       ],
       [
         'that finished after committing its own work',
@@ -214,7 +219,7 @@ describe(
       ],
     ])(
       '%s parks the run, which names the commit and keeps it',
-      async (_, answer) => {
+      async (_, answer, otherReason = '') => {
         let root = '';
         let stray = '';
         const failure: unknown = await fixRound(scratch, FILE, {
@@ -228,11 +233,13 @@ describe(
           ],
         }).catch((error: unknown) => error);
 
+        // Not unfinished only: the comment must not say that nothing blocks the merge.
         expect(failure).toMatchObject({
-          isUnfinishedOnly: true,
+          isUnfinishedOnly: false,
           message: expect.stringContaining(stray.slice(0, 9)) as string,
           verdict: 'parked',
         });
+        expect((failure as Error).message).toContain(otherReason);
         expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(stray);
       }
     );

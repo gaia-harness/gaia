@@ -1,26 +1,61 @@
-/** A commit on the audited branch that the run did not make, such as one by a fixer stopped halfway. */
-import type {AuditStop} from './model.js';
-import {unfinishedPark} from './model.js';
+/** A commit on the audited branch that the run did not record, such as one by a fixer stopped halfway. */
+import {FixAbandoned} from './fix-abandoned.js';
+import {AuditStop} from './model.js';
 import type {FixRecord, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {gitText} from './step-helpers.js';
 
-/**
- * The park for a HEAD that is not where `record` left it; undefined when it is.
- * The next fix would commit on top of such a commit and push both, and its
- * review reads only its own range. The commit stays: it may hold work to keep.
- */
-export const strayCommitPark = (
+type Recorded = Pick<FixRecord, 'after'>;
+
+const headOf = (context: FlowContext): string =>
+  gitText(context, 'rev-parse', 'HEAD');
+
+/** Abandons a fix when a call committed by itself; `strayCommitStop` then parks the run. */
+export const refuseStrayCommit = (
   context: FlowContext,
-  {after}: Pick<FixRecord, 'after'>
+  {after}: Recorded
+): void => {
+  if (headOf(context) !== after) {
+    throw new FixAbandoned(
+      'HEAD holds a commit the audit did not record',
+      'the branch has a commit the audit did not record'
+    );
+  }
+};
+
+/**
+ * The stop for a fix that `error` ended with HEAD not where `record` left it;
+ * undefined when it is there, or for a driver error. The next fix would commit
+ * on top of such a commit and push both, and its review reads only its own
+ * range. The commit stays: it may hold work to keep. The park's push carries it
+ * to the pull request, where the next audit reviews it. Not an `unfinishedPark`,
+ * whose comment can say that nothing blocks the merge.
+ */
+export const strayCommitStop = (
+  context: FlowContext,
+  {after}: Recorded,
+  error: unknown
 ): AuditStop | undefined => {
-  const head = gitText(context, 'rev-parse', 'HEAD');
+  const isStop = error instanceof AuditStop;
+
+  if (!isStop && !(error instanceof FixAbandoned)) return undefined;
+
+  const head = headOf(context);
 
   if (head === after) return undefined;
 
   logEvent(context, {expected: after, head, kind: 'stray-commit'});
 
-  return unfinishedPark(
-    `the branch has a commit the audit did not record (${head.slice(0, 9)}), so no review read it: check it, then drop it or push it, and run the audit again`
-  );
+  const reason = `the branch has a commit the audit did not record (${head.slice(0, 9)}), so no review read it: keep it or revert it, then run the audit again`;
+
+  return isStop ?
+      Object.assign(
+        new AuditStop(
+          error.verdict,
+          `${error.message}; ${reason}`,
+          error.stopping
+        ),
+        {isReasonShown: error.isReasonShown}
+      )
+    : new AuditStop('parked', reason);
 };

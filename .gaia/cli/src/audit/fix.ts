@@ -39,7 +39,7 @@ import {addFindings} from './review.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {logEvent, PR_BODY_FILE} from './state.js';
 import {gitText} from './step-helpers.js';
-import {strayCommitPark} from './stray-commit.js';
+import {strayCommitStop} from './stray-commit.js';
 
 export type FixOutcome = {
   /** Why the fix was abandoned and reset, when it was. */
@@ -262,11 +262,10 @@ export const runFix = async (
     // Before the rethrow and the settle, which may park: no stop loses them.
     recordReportedSiblings(session, targets, record);
 
+    const strayStop = strayCommitStop(context, record, error);
+
+    if (strayStop !== undefined) throw strayStop;
     if (!(error instanceof FixAbandoned)) throw error;
-
-    const strayPark = strayCommitPark(context, record);
-
-    if (strayPark !== undefined) throw strayPark;
 
     abandoned = error;
     await settleAbandonedFix(session, {error, record, targets});
