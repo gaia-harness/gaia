@@ -149,10 +149,10 @@ records_directory=".gaia/local/debt/handed-back"
 temporary_directory=""
 trap '[ -z "$temporary_directory" ] || rm -rf "$temporary_directory"' EXIT
 
-# load_main_checkout: sets main_root and writes the default branch's tree to
-# $tree_file and the main checkout's HEAD tree to $checkout_file, one
-# `<mode> <type> <object><tab><path>` line each. Returns non-zero when either
-# cannot be read.
+# load_main_checkout: sets main_root and reference (the default branch's ref),
+# and writes the default branch's tree to $tree_file and the main checkout's
+# HEAD tree to $checkout_file, one `<mode> <type> <object><tab><path>` line
+# each. Returns non-zero when either cannot be read.
 load_main_checkout() {
   local script_directory="${BASH_SOURCE[0]%/*}" default_branch
   [ "$script_directory" = "${BASH_SOURCE[0]}" ] && script_directory="."
