@@ -1,7 +1,6 @@
 /**
- * The flow `gaia audit run` runs after preflight: the brief, then the default
- * flow, or with `--specialist` the specialist flow's bounded review, fix,
- * gates and CI wait.
+ * The flow `gaia audit run` runs after preflight: the brief, then the flow
+ * `selectFlow` picks, unless a person's accepts end the run before either.
  */
 import {settlingAccepts} from './accept-settle.js';
 import {

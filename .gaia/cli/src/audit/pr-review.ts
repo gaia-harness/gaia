@@ -48,7 +48,7 @@ const narrowToDelta = (
   // Read now, not at planning: a fix of this run may have committed since.
   const paths = branchChangesSince(context, since);
 
-  // With no path, the diff below would cover the whole range, base and all.
+  // With no path the delta would be empty, so the whole pull request is read.
   if (paths === undefined || paths.length === 0) return;
 
   const scope = writeReviewScope(context, {

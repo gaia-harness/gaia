@@ -84,7 +84,7 @@ export const changedByFixes = (context: FlowContext): string[] | undefined => {
 };
 
 /**
- * `findings` without the siblings a fix of this run reported: those only park.
+ * `findings` without the siblings a fix of this run reported.
  * One an earlier run carried is this run's to fix when the pull request
  * changes its file (`recordUnchangedSiblings`).
  */
