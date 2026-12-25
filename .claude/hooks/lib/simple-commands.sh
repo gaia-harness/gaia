@@ -54,12 +54,8 @@ gaia_simple_commands_naming() {
       is_target[depth] = 0
       is_arithmetic[depth] = 0
       kinds[depth] = kind
-      quotes[depth] = ""
-      partial[depth] = ""
-      in_word[depth] = 0
-      counts[depth] = 0
-      names_shell[depth] = 0
-      is_compound[depth] = 0
+      quotes[depth] = partial[depth] = ""
+      in_word[depth] = counts[depth] = names_shell[depth] = is_compound[depth] = 0
       pipeline_start[depth] = queued[bodies]
       reset_command()
     }
@@ -255,11 +251,8 @@ gaia_simple_commands_naming() {
       end_before_redirect()
       position += 2
       queued[bodies]++
-      queued_strips[bodies, queued[bodies]] = 0
-      if (characters[position] == "-") {
-        queued_strips[bodies, queued[bodies]] = 1
-        position++
-      }
+      queued_strips[bodies, queued[bodies]] = characters[position] == "-"
+      if (characters[position] == "-") position++
       while (characters[position] == " " || characters[position] == "\t") position++
       for (; position <= last; position++) {
         character = characters[position]
@@ -285,9 +278,7 @@ gaia_simple_commands_naming() {
       from = bodies
       entry = ++started[from]
       bodies++
-      queued[bodies] = 0
-      started[bodies] = 0
-      settled[bodies] = 0
+      queued[bodies] = started[bodies] = settled[bodies] = 0
       delimiters[bodies] = queued_delimiters[from, entry]
       strips[bodies] = queued_strips[from, entry]
       bases[bodies] = depth
@@ -302,11 +293,7 @@ gaia_simple_commands_naming() {
       named_with_option = script_name
       gsub(/[.]/, "[.]", named_with_option)
       named_with_option = named_with_option "[\"\047]*([ \t]+--|[ \t]*[\\\\]$)"
-      bodies = 0
-      queued[0] = 0
-      started[0] = 0
-      settled[0] = 0
-      written = ""
+      bodies = queued[0] = started[0] = settled[0] = 0
       open_frame("top")
     }
 
