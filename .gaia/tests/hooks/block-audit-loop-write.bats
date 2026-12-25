@@ -565,6 +565,7 @@ assert_recorder_denied() {
     "Bash~bash -O extglob $GRANT_RECORDER~~"
     "Bash~zsh -opipefail $GRANT_RECORDER~~"
     "Bash~zsh -O $GRANT_RECORDER~~"
+    "Bash~zsh -opipefail -o errexit $GRANT_RECORDER~~"
     "Bash~bash --norc $GRANT_RECORDER~~"
     "Bash~FOO=1 \"$GRANT_RECORDER\" < /dev/null~~"
     "Bash~echo hi${nl}bash $GRANT_RECORDER~~"
@@ -590,6 +591,7 @@ assert_recorder_denied() {
     "Bash~git -C $MAIN log --oneline -- .claude/hooks/audit-loop-grant.sh~~"
     "Bash~shellcheck .claude/hooks/audit-loop-grant.sh~~"
     "Bash~bash -n .claude/hooks/audit-loop-grant.sh~~"
+    "Bash~zsh -opipefail -n .claude/hooks/audit-loop-grant.sh~~"
     "Bash~cat .claude/hooks/audit-loop-grant.sh~~"
     "Bash~grep -n audit-loop-grant.sh .claude/settings.json~~"
   )

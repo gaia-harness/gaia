@@ -261,12 +261,12 @@ fi
 # worktree: a park is saved under the parked tree's branch, and a sub-agent's is
 # usually one /gaia-next does not look at. Text that only holds the park
 # command (a quoted word, a comment, a heredoc no shell reads) is not a park,
-# except what lib/simple-commands.sh lists under Accepted.
+# except where lib/simple-commands.sh still reads it as commands.
 # Not seen: a park run by another script; one whose script path or options are
 # in a variable, set in the same command included
 # (`P=.gaia/scripts/autonomy-park.sh; bash "$P" --reason question`); one that a
-# launcher runs (`timeout`, `env`); and what lib/simple-commands.sh lists under
-# NOT SEEN.
+# launcher runs (`timeout`, `env`) or that follows `--rcfile <file>`; and what
+# lib/simple-commands.sh lists under NOT SEEN.
 #
 # WHICH TREES. The session's own tree (the payload cwd's) on every event, or
 # the tree holding this hook when the cwd is in another repository. A

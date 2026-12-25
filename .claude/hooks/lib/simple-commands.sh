@@ -41,8 +41,7 @@
 # list, or in another interpreter. A `)` of a `case` arm in `$( )` closes it
 # early.
 #
-# One awk pass, linear in the text: cutting it in the shell takes bash seconds
-# at 60 KB.
+# One awk pass: cutting the text in the shell takes bash seconds at 60 KB.
 
 gaia_simple_commands_naming() {
   printf '%s\n' "$1" | LC_ALL=C awk -v script_name="$2" '
