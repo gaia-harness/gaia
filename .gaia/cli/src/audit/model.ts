@@ -109,8 +109,9 @@ type CallShape = 'agentRead' | 'agentWrite' | 'readOnly';
 
 /**
  * Thrown to stop the audit: `parked` with a park reason, or `interrupted` by
- * a rate limit or a signal to the driver. A park that stopped on findings
- * names them, so a person can accept each as by design. `isUnfinishedOnly`
+ * a rate limit, a signal to the driver or a CI wait that stopped with an exit
+ * code the driver does not know. A park that stopped on findings names them,
+ * so a person can accept each as by design. `isUnfinishedOnly`
  * marks a park whose reason does not itself block the merge; on any other the
  * summary comment never says nothing does. `isReasonShown` marks one whose
  * reason the comment gives beside its findings.

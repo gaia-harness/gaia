@@ -127,10 +127,7 @@ const quoteNote = (requirements: readonly QuotedRequirement[]): string =>
     "Each `Quote:` line holds the words of the requirement's source it rests on; a requirement binds only as far as its quote supports it.\n\n"
   : '';
 
-/**
- * The `brief.md` every later step reads by absolute path. A person's ruling
- * binds the judging steps the way a requirement does.
- */
+/** A person's ruling binds the judging steps the way a requirement does. */
 const renderBrief = (
   requirements: readonly QuotedRequirement[],
   rulings: readonly string[]
