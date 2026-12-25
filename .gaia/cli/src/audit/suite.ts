@@ -11,7 +11,7 @@ import {AuditStop, snapshotTree, unfinishedPark} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, SUITE_SOURCE, timeStage} from './state.js';
-import {gitText} from './step-helpers.js';
+import {git, gitText} from './step-helpers.js';
 import {owedCommit, settleSuiteOwed} from './suite-owed.js';
 
 export type SuiteContext = Pick<
@@ -32,14 +32,12 @@ export type SuiteRun = {
  * shared by every copy of the flow context.
  */
 export type SuiteState = {
-  /** The head it last failed on; unset once it passes. */
-  failedHead?: string;
   /** The one finding every failure of this run reuses. */
   finding?: Finding;
   /** The repair the run gets after its last round was spent. */
   isRepairSpent: boolean;
-  /** The head it last passed on. */
-  passedHead?: string;
+  /** The last recorded run. */
+  last?: Pick<SuiteRun, 'head' | 'isPassing'>;
 };
 
 export const newSuiteState = (): SuiteState => ({isRepairSpent: false});
@@ -62,9 +60,7 @@ export const runSuite = async (
   const {auditFolder, effects, root} = context;
   const logFile = path.join(auditFolder, `gate-suite-${name}.log`);
   const before = snapshotTree(effects, root);
-  const head = effects
-    .run('git', ['-C', root, 'rev-parse', 'HEAD'])
-    .stdout.trim();
+  const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
   let isTimedOut = false;
 
   context.stage?.('Tests');
@@ -100,9 +96,7 @@ export const isSuiteDue = (context: FlowContext): boolean => {
 
   if (suite === undefined || owedCommit(context) === undefined) return false;
 
-  const head = gitText(context, 'rev-parse', 'HEAD');
-
-  return suite.passedHead !== head && suite.failedHead !== head;
+  return suite.last?.head !== gitText(context, 'rev-parse', 'HEAD');
 };
 
 /**
@@ -110,7 +104,8 @@ export const isSuiteDue = (context: FlowContext): boolean => {
  * last fixer said of it.
  */
 export const failingSuite = ({suite}: FlowContext): Finding[] => {
-  if (suite?.failedHead === undefined || suite.finding === undefined) return [];
+  if (suite?.last?.isPassing !== false || suite.finding === undefined)
+    return [];
 
   suite.finding.outcome = 'open';
 
@@ -164,16 +159,15 @@ export const recordSuite = (context: FlowContext, run: SuiteRun): void => {
     kind: 'suite',
   });
 
+  suite.last = {head: run.head, isPassing: run.isPassing};
+
   if (!run.isPassing) {
     suite.finding = recordFailure(context, run);
-    suite.failedHead = run.head;
 
     return;
   }
 
   settleSuiteOwed(context, run.head);
-  suite.passedHead = run.head;
-  suite.failedHead = undefined;
 
   if (suite.finding !== undefined) suite.finding.outcome = 'fixed';
 };
@@ -181,16 +175,24 @@ export const recordSuite = (context: FlowContext, run: SuiteRun): void => {
 const suitePark = (reason: string): AuditStop =>
   new AuditStop('parked', reason);
 
-/** Runs the suite with nothing beside it; a timeout gets one rerun, whose result counts. */
-const runSuiteAlone = async <Context extends SuiteContext>(
-  context: Context,
+/**
+ * The run of suite `name` that counts: `first`, or its one rerun when it timed
+ * out. Call it with nothing running beside.
+ */
+export const settleTimeout = async (
+  context: SuiteContext,
+  name: string,
+  {first, run}: {first: SuiteRun; run: typeof runSuite}
+): Promise<SuiteRun> =>
+  first.isTimedOut ? run(context, `${name}-again`) : first;
+
+/** Runs the suite with nothing beside it. */
+const runSuiteAlone = async (
+  context: SuiteContext,
   name: string,
   run: typeof runSuite
-): Promise<SuiteRun> => {
-  const first = await run(context, name);
-
-  return first.isTimedOut ? run(context, `${name}-again`) : first;
-};
+): Promise<SuiteRun> =>
+  settleTimeout(context, name, {first: await run(context, name), run});
 
 /** Runs and records the suite when it is due (`isSuiteDue`). */
 export const runDueSuite = async (
@@ -205,7 +207,7 @@ export const runDueSuite = async (
 
 /** Parks when the suite is still failing: no person's accept can clear a failing test. */
 export const parkOnFailingSuite = (context: FlowContext): void => {
-  if (context.suite?.failedHead !== undefined) {
+  if (context.suite?.last?.isPassing === false) {
     throw suitePark('the full test suite still fails after its repair');
   }
 };
@@ -216,12 +218,11 @@ export const parkOnFailingSuite = (context: FlowContext): void => {
  * is for a commit an earlier, stopped run left.
  */
 export const requireOwedSuite = async (
-  context: SuiteContext,
-  run: typeof runSuite = runSuite
+  context: SuiteContext
 ): Promise<void> => {
   if (owedCommit(context) === undefined) return;
 
-  const result = await runSuiteAlone(context, 'owed', run);
+  const result = await runSuiteAlone(context, 'owed', runSuite);
 
   logEvent(context, {
     head: result.head,

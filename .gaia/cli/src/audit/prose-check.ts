@@ -137,10 +137,8 @@ export type ProseAnswer = {
   step: string;
 };
 
-/** One check of a range: its step, and a call that runs beside it. */
+/** One check of a range. */
 export type ProseCall = {
-  /** Settles when the call beside this one does; see `CallSpec`. */
-  beside?: Promise<unknown>;
   /** What it reads, as `git diff` takes it. */
   range: string;
   step: string;
@@ -153,7 +151,7 @@ export type ProseCall = {
  */
 export const readProse = async (
   context: FlowContext,
-  {beside, range, step}: ProseCall
+  {range, step}: ProseCall
 ): Promise<ProseAnswer> => {
   // The machinery comes from the merge base, and a branch cut before the
   // check shipped has no prompt for it.
@@ -172,7 +170,6 @@ export const readProse = async (
 
   const neighboursFile = await writeNeighbours(context, range, step);
   const result = await callStep(context, {
-    ...(beside === undefined ? {} : {beside}),
     jsonSchema: PROSE_CHECK_OUTPUT_SCHEMA,
     kind: 'prose-check',
     label: 'Prose check',

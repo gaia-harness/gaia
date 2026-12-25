@@ -7,7 +7,7 @@
 import {readPrReview, recordPrReview} from './pr-review.js';
 import {readReview, recordReview, reviewCallSteps} from './run-review.js';
 import type {ReviewCall} from './run-review.js';
-import {throwFailure} from './side-by-side.js';
+import {fulfilledOrThrow} from './side-by-side.js';
 import type {Finding, FlowContext} from './state.js';
 
 /** Both reviews' findings, in the order they are recorded. */
@@ -23,10 +23,11 @@ export const runReviewPair = async (
   range: string
 ): Promise<ReviewPair> => {
   const prReviewing = readPrReview(context, reviewCallSteps(call.step));
-  const [review, prReview] = await Promise.allSettled([
-    readReview(context, {...call, beside: prReviewing}, range),
+  const settled = await Promise.allSettled([
+    readReview({...context, beside: prReviewing}, call, range),
     prReviewing,
   ]);
+  const [review, prReview] = settled;
   // In this order, so the PR review's findings are matched against the first review's.
   const reviewFindings =
     review.status === 'fulfilled' ? recordReview(context, review.value) : [];
@@ -39,7 +40,7 @@ export const runReviewPair = async (
     context.state.reviewedHead = context.preAuditHead;
   }
 
-  throwFailure(context, [review, prReview]);
+  fulfilledOrThrow(context, settled);
 
   return {prReview: prReviewFindings, review: reviewFindings};
 };

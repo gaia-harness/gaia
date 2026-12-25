@@ -2,35 +2,8 @@ import {describe, expect, test} from 'vitest';
 import {GATE_PATH_PATTERN} from '../gate-path-pattern.js';
 import {runFixGate, runGate, runOracles} from '../gate.js';
 import {argvOf} from './fake-effects.js';
-import {
-  AUDIT,
-  flowContext,
-  newWorld,
-  ranGateSteps,
-  scriptedCalls,
-  worldEffects,
-} from './fix-world.js';
-
-const gateIn = (
-  changed: string[],
-  options: {
-    auditChanged?: string[];
-    gate?: Record<string, number[]>;
-    isMaintainerRepo?: boolean;
-  } = {}
-) => {
-  const world = newWorld({
-    auditChanged: options.auditChanged ?? changed,
-    changed,
-    gate: options.gate ?? {},
-  });
-  const effects = worldEffects(world);
-  const context = flowContext(effects, scriptedCalls([]).call, {
-    isMaintainerRepo: options.isMaintainerRepo ?? false,
-  });
-
-  return {context, effects, world};
-};
+import {AUDIT, ranGateSteps} from './fix-world.js';
+import {gateIn} from './gate-world.js';
 
 const readEvents = (
   files: ReadonlyMap<string, string>,

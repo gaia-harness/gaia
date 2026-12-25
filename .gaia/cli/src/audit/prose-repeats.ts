@@ -1,6 +1,6 @@
 /** A prose finding a later check raises again after a fix of this run left it: the recorded entry is kept. */
 import {DRIVER_PROSE_QUOTE} from '../residue/left-row.js';
-import {isSameLine} from './re-raised-minors.js';
+import {dropFindings, isSameLine} from './re-raised-minors.js';
 import {isCarried} from './re-report.js';
 import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
@@ -45,9 +45,5 @@ export const foldRepeats = (
     }
   }
 
-  context.state.findings = context.state.findings.filter(
-    (finding) => !repeats.has(finding)
-  );
-
-  return raised.filter((finding) => !repeats.has(finding));
+  return raised.filter(dropFindings(context, repeats));
 };

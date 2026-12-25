@@ -181,7 +181,7 @@ const callBesideAChange = async (isLasting: boolean): Promise<unknown> => {
       isChanged = true;
       setTimeout(() => {
         isChanged = isLasting;
-        beside.settle();
+        beside.resolve(undefined);
       }, 5);
 
       return childWriting({result: 'done'})(spec_, fake);

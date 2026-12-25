@@ -3,13 +3,8 @@ import {describe, expect, test} from 'vitest';
 import type {AuditStop} from '../model.js';
 import {deferred} from './deferred.js';
 import type {FakeEffects} from './fake-effects.js';
-import {MAJOR} from './run-harness.js';
-import {
-  OWED_FILE,
-  stopOf,
-  suiteFinding,
-  suiteHarness,
-} from './suite-harness.js';
+import {MAJOR, stopOf} from './run-harness.js';
+import {OWED_FILE, suiteFinding, suiteHarness} from './suite-harness.js';
 import type {SuiteAnswer} from './suite-harness.js';
 
 const fixesOf = (log: readonly string[]): string[] =>
@@ -36,7 +31,7 @@ describe('the suite beside a fix review', () => {
 
     // Each answers only once the other has started, so one after the other hangs.
     run.steps.runSuite = async (...args) => {
-      suiteStart.settle();
+      suiteStart.resolve(undefined);
       await reviewStart.promise;
 
       return runSuite(...args);
@@ -44,7 +39,7 @@ describe('the suite beside a fix review', () => {
 
     run.steps.runReview = async (...args) => {
       if (args[1].step === 'fix-review-1') {
-        reviewStart.settle();
+        reviewStart.resolve(undefined);
         await suiteStart.promise;
       }
 

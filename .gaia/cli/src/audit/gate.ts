@@ -53,14 +53,14 @@ export const cliBundleStep: GateStep = {
 };
 
 // The web app's lint fixes what it can, so it writes files.
-const lintStep: GateStep = {
+export const lintStep: GateStep = {
   args: ['lint'],
   command: 'pnpm',
   name: 'lint',
   timeoutSeconds: 900,
 };
 
-const typecheckStep: GateStep = {
+export const typecheckStep: GateStep = {
   args: ['typecheck'],
   command: 'pnpm',
   name: 'typecheck',
@@ -74,13 +74,6 @@ export const unitStep: GateStep = {
   name: 'unit',
   timeoutSeconds: 1800,
 };
-
-/** What the fix tier runs for a change a gate can inspect, in the order it is planned. */
-export const fixTierSteps: readonly GateStep[] = [
-  lintStep,
-  typecheckStep,
-  unitStep,
-];
 
 export const maintainerFixTierSteps: readonly GateStep[] = [
   {

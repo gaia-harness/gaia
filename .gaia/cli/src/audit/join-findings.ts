@@ -1,4 +1,5 @@
 /** One entry for two findings that reviews, or a review and the wording check, of the same head raised on the same line. */
+import {dropFindings} from './re-raised-minors.js';
 import {isCarried} from './re-report.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, PROSE_SOURCE, severities} from './state.js';
@@ -94,9 +95,5 @@ export const joinSameLine = (
     }
   }
 
-  const isKept = (finding: Finding): boolean => !dropped.has(finding);
-
-  context.state.findings = context.state.findings.filter(isKept);
-
-  return isKept;
+  return dropFindings(context, dropped);
 };

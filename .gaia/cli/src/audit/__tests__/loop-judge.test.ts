@@ -5,9 +5,7 @@ import type {Finding} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext, proveNothing} from './fix-world.js';
 import {withFilesAtHead} from './head-files.js';
-import {pairOf} from './pair-steps.js';
-import {cleanWording} from './prose-steps.js';
-import {passingSuite} from './suite-steps.js';
+import {sideBySideSteps} from './side-by-side-steps.js';
 
 const isAlwaysAuthored = (): boolean => true;
 
@@ -27,6 +25,7 @@ const refutedMinor = async (ruling: {
   let isRaised = false;
   let commits = 0;
   const steps: LoopSteps = {
+    ...sideBySideSteps(() => steps),
     authoredLines: () => isAlwaysAuthored,
     challengeFindings: async () => {},
     checkDirection: async () => {},
@@ -40,7 +39,6 @@ const refutedMinor = async (ruling: {
         finding: entry,
         ...ruling,
       })),
-    readProse: cleanWording,
     recordPreexisting: proveNothing,
     repairFinalGate: async () => ({
       after: `c${commits}`,
@@ -77,8 +75,6 @@ const refutedMinor = async (ruling: {
 
       return [minor];
     },
-    runReviewPair: async (...args) => pairOf(steps)(...args),
-    runSuite: passingSuite,
     runWorthiness: async () => {},
     waitForCi: async () => ({kind: 'green'}),
   };

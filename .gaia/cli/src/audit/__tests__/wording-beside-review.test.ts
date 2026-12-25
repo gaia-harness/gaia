@@ -8,7 +8,7 @@ import {deferred} from './deferred.js';
 import type {FakeEffects} from './fake-effects.js';
 import {fakeEffects, ok} from './fake-effects.js';
 import {flowContext} from './fix-world.js';
-import {atCap, harness, MAJOR} from './run-harness.js';
+import {answerHead, atCap, harness, MAJOR} from './run-harness.js';
 import type {Harness} from './run-harness.js';
 
 const HEAD = 'a'.repeat(40);
@@ -29,15 +29,10 @@ const wordingHarness = (
   reported: Record<string, Reported> = {}
 ): Harness & {fixed: [string, string[]][]} => {
   const run = harness(script);
-  const effects = run.context.effects as FakeEffects;
-  const {run: runCommand} = effects;
   const {runFix} = run.steps;
   const fixed: [string, string[]][] = [];
 
-  effects.run = (command, args, options) =>
-    args.join(' ').endsWith(' rev-parse HEAD') ?
-      ok(`${HEAD}\n`)
-    : runCommand(command, args, options);
+  answerHead(run.context.effects as FakeEffects, () => HEAD);
 
   run.steps.readProse = async (_context, {range, step}) => {
     run.log.push(`${step} ${range}`);
@@ -74,7 +69,7 @@ describe('the wording check beside a fix review', () => {
 
     // Each answers only once the other has started, so one after the other hangs.
     run.steps.readProse = async (...args) => {
-      checkStart.settle();
+      checkStart.resolve(undefined);
       await reviewStart.promise;
 
       return readProse(...args);
@@ -82,7 +77,7 @@ describe('the wording check beside a fix review', () => {
 
     run.steps.runReview = async (...args) => {
       if (args[1].step === 'fix-review-1') {
-        reviewStart.settle();
+        reviewStart.resolve(undefined);
         await checkStart.promise;
       }
 

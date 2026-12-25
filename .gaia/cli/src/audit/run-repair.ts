@@ -22,10 +22,10 @@ import {recordLeft} from './prose-check.js';
 import {foldTriedMinors} from './re-raised-minors.js';
 import {isCarriedJudged} from './re-report.js';
 import {fixReviewRange} from './scoped-review.js';
-import {throwFailure} from './side-by-side.js';
+import {fulfilledOrThrow} from './side-by-side.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PROSE_SOURCE} from './state.js';
-import {isSuiteDue, recordSuite} from './suite.js';
+import {isSuiteDue, recordSuite, settleTimeout} from './suite.js';
 import {recordWordingCheck, startWordingCheck} from './wording-beside.js';
 
 export const park = (
@@ -253,27 +253,17 @@ export const reviewFix = async (
   const {range, scope} = fixReviewRange(context, step, fix);
   const testing =
     isSuiteDue(context) ? steps.runSuite(context, step) : undefined;
-  const checking = startWordingCheck(context, steps.readProse, {
-    beside: testing,
-    fix,
-    step,
-  });
-  const [suite, reviewed, checked] = await Promise.allSettled([
+  // For the two reading calls alone: the suite writes to the tree they check.
+  const reading = {...context, beside: testing};
+  const checking = startWordingCheck(reading, steps.readProse, {fix, step});
+  const settled = await Promise.allSettled([
     testing,
     withReopened(context, async () =>
-      steps.runReview(
-        context,
-        {
-          ...(testing === undefined ? {} : {beside: testing}),
-          label: 'Fix review',
-          scope,
-          step,
-        },
-        range
-      )
+      steps.runReview(reading, {label: 'Fix review', scope, step}, range)
     ),
     checking,
   ]);
+  const [suite, , checked] = settled;
   const suiteRun = suite.status === 'fulfilled' ? suite.value : undefined;
 
   if (suiteRun?.isTimedOut === false) recordSuite(context, suiteRun);
@@ -281,21 +271,19 @@ export const reviewFix = async (
   // After the review's own, so a joined entry keeps the review's id and source.
   const wording =
     checked.status === 'fulfilled' && checked.value !== undefined ?
-      recordWordingCheck(context, checked.value, fix)
+      recordWordingCheck(context, checked.value)
     : [];
 
   // The suite's first: when it changed the tree, the review's own complaint
   // about that is only the consequence.
-  throwFailure(context, [suite, reviewed, checked]);
+  const [, {found, unchallenged}] = fulfilledOrThrow(context, settled);
 
   if (suiteRun?.isTimedOut === true) {
-    recordSuite(context, await steps.runSuite(context, `${step}-again`));
+    recordSuite(
+      context,
+      await settleTimeout(context, step, {first: suiteRun, run: steps.runSuite})
+    );
   }
-
-  const {found, unchallenged} =
-    reviewed.status === 'fulfilled' ?
-      reviewed.value
-    : {found: [], unchallenged: []};
 
   await challenge(flow, unchallenged);
 

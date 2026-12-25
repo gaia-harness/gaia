@@ -10,9 +10,7 @@ import type {NarrowPlan} from '../tier.js';
 import {finding, summary} from './comment-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
 import {flowContext, proveNothing} from './fix-world.js';
-import {pairOf} from './pair-steps.js';
-import {cleanWording} from './prose-steps.js';
-import {passingSuite} from './suite-steps.js';
+import {sideBySideSteps} from './side-by-side-steps.js';
 
 const ANCESTOR = 'c'.repeat(40);
 
@@ -24,12 +22,12 @@ const uncommitted: FixOutcome = {
 };
 
 const steps: FlowSteps = {
+  ...sideBySideSteps(() => steps),
   challengeFindings: async () => {},
   checkDirection: async () => {},
   judgeFinding: async () => {
     throw new Error('nothing to judge');
   },
-  readProse: cleanWording,
   recordPreexisting: proveNothing,
   repairFinalGate: async () => uncommitted,
   routeAudit: () => ({reason: 'test', route: 'specialist'}),
@@ -38,8 +36,6 @@ const steps: FlowSteps = {
   runProseCheck: async () => undefined,
   runPrReview: async () => [],
   runReview: async () => [],
-  runReviewPair: async (...args) => pairOf(steps)(...args),
-  runSuite: passingSuite,
   runWorthiness: async () => {},
   waitForCi: async () => ({kind: 'green'}),
 };

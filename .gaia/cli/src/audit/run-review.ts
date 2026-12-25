@@ -14,10 +14,8 @@ export type ReviewAnswer = {
   step: string;
 };
 
-/** One review call: its label, step and scope, and a call that runs beside it. */
+/** One review call: its label, step and scope. */
 export type ReviewCall = {
-  /** Settles when the call beside this one does; see `CallSpec`. */
-  beside?: Promise<unknown>;
   label: string;
   scope?: ReviewScope;
   step: string;
@@ -35,7 +33,7 @@ export const reviewCallSteps = (step: string): [string, string] => [
  */
 export const readReview = async (
   context: FlowContext,
-  {beside, label, scope, step}: ReviewCall,
+  {label, scope, step}: ReviewCall,
   range: string
 ): Promise<ReviewAnswer> => {
   const prompt = reviewPrompt(context, {range, scope, step});
@@ -48,7 +46,6 @@ export const readReview = async (
   for (const attempt of attempts) {
     // eslint-disable-next-line no-await-in-loop -- the retry runs only after the first answer proves unreadable
     const result = await callStep(context, {
-      ...(beside === undefined ? {} : {beside}),
       kind: 'review',
       label: attempt.label,
       model: 'opus',

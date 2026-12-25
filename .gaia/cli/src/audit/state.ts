@@ -375,6 +375,8 @@ export type FlowContext = {
   auditFolder: string;
   /** The merge base every review range starts from. */
   base: string;
+  /** Set in the copy a reading call gets, for what runs beside it; see `CallSpec`. */
+  beside?: Promise<unknown>;
   /** Absolute path of `brief.md`, which every judging call reads. */
   briefFile: string;
   call: StepCall;

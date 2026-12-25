@@ -1,9 +1,8 @@
 /** A failing full test suite and a person's accept: an accept never waives the suite. */
 import {expect, test} from 'vitest';
-import path from 'node:path';
 import {acceptableStopping} from '../leftover-settle.js';
-import {recordDirectory} from '../record.js';
 import {SUITE_SOURCE} from '../state.js';
+import {owedFile} from '../suite-owed.js';
 import {argvOf, fail} from './fake-effects.js';
 import type {FakeEffects} from './fake-effects.js';
 import {
@@ -15,7 +14,7 @@ import {
 } from './park-accept-world.js';
 import {HEAD} from './publish-world.js';
 
-const OWED_FILE = path.join(recordDirectory('/main'), 'suite-owed-12');
+const OWED_FILE = owedFile({mainRoot: '/main', pr: 12});
 
 test('a park offers the other standing findings, never the failing suite', () => {
   const stopping = finding({id: 'review#1'});

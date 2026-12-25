@@ -28918,7 +28918,11 @@ var parseArray = (candidate2) => {
   }
 };
 var callStep = async (context, spec) => {
-  const result = await context.call(spec);
+  const { beside } = context;
+  const result = await context.call({
+    ...spec,
+    ...beside === void 0 ? {} : { beside }
+  });
   if (result.isRateLimited) {
     throw new AuditStop("interrupted", `${spec.step} hit a rate limit`);
   }
@@ -31448,7 +31452,10 @@ var changedPaths2 = (context, range) => {
 
 // src/audit/suite-owed.ts
 var SETTLED = "settled";
-var owedFile = ({ mainRoot, pr }) => path24.join(recordDirectory(mainRoot), `suite-owed-${pr}`);
+var owedFile = ({
+  mainRoot,
+  pr
+}) => path24.join(recordDirectory(mainRoot), `suite-owed-${pr}`);
 var write = (context, text) => {
   context.effects.mkdir(recordDirectory(context.mainRoot));
   context.effects.writeFile(owedFile(context), `${text}
@@ -34140,6 +34147,91 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
   }
 };
 
+// src/audit/re-raised-minors.ts
+var isSameLine = (context, entry, raised) => {
+  const { file: file2, line, raisedAt: from } = entry;
+  const { raisedAt: to } = raised;
+  if (context.loop === void 0 && line === void 0) {
+    return raised.line === void 0;
+  }
+  if (line === void 0 || from === void 0 || to === void 0) {
+    return false;
+  }
+  if (from === to || git(context, "diff", "--quiet", from, to, "--", `:(literal)${file2}`).exitCode === 0) {
+    return line === raised.line;
+  }
+  if (context.loop !== void 0) return false;
+  const hunks = hunksBetween(context, { file: file2, from, to });
+  return hunks !== void 0 && !isLineRemoved(line, hunks) && shiftedLine(line, hunks) === raised.line;
+};
+var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || finding.outcome === "protected" && isUnattendedAutonomy || thisRunNotes(finding).some(
+  (note) => isAbandonedFixNote(note) || isFixerNote(note)
+));
+var isRaiseTaken = (context, { prior, raised }) => {
+  if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
+    return false;
+  }
+  if (context.loop !== void 0) return !isFixableMinor(context, prior);
+  return prior.outcome !== "deferred" && !isTriedMinor(context, prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
+};
+var foldOne = (context, { prior, raised }) => {
+  const isDeferred = prior.outcome === "deferred";
+  if (isRaiseTaken(context, { prior, raised })) {
+    const fixerNotes = prior.notes.filter(isFixerNote);
+    if (context.loop === void 0 && fixerNotes.length > 0) {
+      raised.notes.unshift(...carriedNotes({ notes: fixerNotes }, prior.id));
+    }
+    raised.notes.push(
+      `raises again ${prior.id}, ${isDeferred ? "deferred" : "left standing"} in an earlier run`
+    );
+    return prior;
+  }
+  if (isDeferred && isLoopAuthoredMinor(context, prior)) {
+    settleDeferredAgain(prior);
+  }
+  prior.notes.push(`raised again as ${raised.id}`);
+  if (prior.line !== raised.line) {
+    prior.line = raised.line;
+    prior.raisedAt = raised.raisedAt;
+  }
+  if (prior.failureScenario === "") {
+    prior.failureScenario = raised.failureScenario;
+  }
+  if (prior.category === "defect" && raised.category !== "") {
+    prior.category = raised.category;
+  }
+  return raised;
+};
+var isSameDefect = (context, entry, raised) => !isSecurityHeld(context, raised, entry) && raised.isFlaggedSecurity !== true && entry.file === raised.file && entry.summary === raised.summary && isSameLine(context, entry, raised);
+var isFoldable = ({ loop }, { outcome }) => outcome === "open" || outcome === "deferred" || loop === void 0 && LEFT_STANDING.includes(outcome);
+var foldReRaised = (context, found, carried) => {
+  const folded = /* @__PURE__ */ new Set();
+  const minors = found.filter(
+    (raised) => !isCriticalOrMajor(raised) && !carried.includes(raised)
+  );
+  for (const raised of minors) {
+    const prior = carried.find(
+      (entry) => isFoldable(context, entry) && isSameDefect(context, entry, raised)
+    );
+    if (prior !== void 0) folded.add(foldOne(context, { prior, raised }));
+  }
+  return folded;
+};
+var dropFindings = ({ state }, dropped) => {
+  const isKept = (finding) => !dropped.has(finding);
+  state.findings = state.findings.filter(isKept);
+  return isKept;
+};
+var dropReRaised = (context, found, carried) => dropFindings(context, foldReRaised(context, found, carried));
+var foldTriedMinors = (context, found) => {
+  if (context.loop !== void 0) return found;
+  const { state } = context;
+  const tried = state.findings.filter(
+    (finding) => !found.includes(finding) && isTriedMinor(context, finding)
+  );
+  return found.filter(dropReRaised(context, found, tried));
+};
+
 // src/audit/join-findings.ts
 var JOINED_NOTICE = "This line was reported twice, and the two reports may mean two separate defects. This entry is fixed, refuted or settled only when that holds for both.";
 var isJoinable = (context, finding) => finding.outcome === "open" && finding.line !== void 0 && finding.raisedAt !== void 0 && finding.isSibling !== true && (finding.direction === void 0 || finding.source === PROSE_SOURCE) && finding.challenger !== "requirement-conflict" && !isCarried(context, finding);
@@ -34182,9 +34274,7 @@ var joinSameLine = (context, found) => {
       dropped.add(other);
     }
   }
-  const isKept = (finding) => !dropped.has(finding);
-  context.state.findings = context.state.findings.filter(isKept);
-  return isKept;
+  return dropFindings(context, dropped);
 };
 
 // src/audit/direction-check.ts
@@ -38674,91 +38764,6 @@ var repairFinalGate = async (context, maximumRepairs = MAX_GATE_REPAIRS) => {
   return { after, before, heldOut, isCommitted: after !== before };
 };
 
-// src/audit/re-raised-minors.ts
-var isSameLine = (context, entry, raised) => {
-  const { file: file2, line, raisedAt: from } = entry;
-  const { raisedAt: to } = raised;
-  if (context.loop === void 0 && line === void 0) {
-    return raised.line === void 0;
-  }
-  if (line === void 0 || from === void 0 || to === void 0) {
-    return false;
-  }
-  if (from === to || git(context, "diff", "--quiet", from, to, "--", `:(literal)${file2}`).exitCode === 0) {
-    return line === raised.line;
-  }
-  if (context.loop !== void 0) return false;
-  const hunks = hunksBetween(context, { file: file2, from, to });
-  return hunks !== void 0 && !isLineRemoved(line, hunks) && shiftedLine(line, hunks) === raised.line;
-};
-var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || finding.outcome === "protected" && isUnattendedAutonomy || thisRunNotes(finding).some(
-  (note) => isAbandonedFixNote(note) || isFixerNote(note)
-));
-var isRaiseTaken = (context, { prior, raised }) => {
-  if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
-    return false;
-  }
-  if (context.loop !== void 0) return !isFixableMinor(context, prior);
-  return prior.outcome !== "deferred" && !isTriedMinor(context, prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
-};
-var foldOne = (context, { prior, raised }) => {
-  const isDeferred = prior.outcome === "deferred";
-  if (isRaiseTaken(context, { prior, raised })) {
-    const fixerNotes = prior.notes.filter(isFixerNote);
-    if (context.loop === void 0 && fixerNotes.length > 0) {
-      raised.notes.unshift(...carriedNotes({ notes: fixerNotes }, prior.id));
-    }
-    raised.notes.push(
-      `raises again ${prior.id}, ${isDeferred ? "deferred" : "left standing"} in an earlier run`
-    );
-    return prior;
-  }
-  if (isDeferred && isLoopAuthoredMinor(context, prior)) {
-    settleDeferredAgain(prior);
-  }
-  prior.notes.push(`raised again as ${raised.id}`);
-  if (prior.line !== raised.line) {
-    prior.line = raised.line;
-    prior.raisedAt = raised.raisedAt;
-  }
-  if (prior.failureScenario === "") {
-    prior.failureScenario = raised.failureScenario;
-  }
-  if (prior.category === "defect" && raised.category !== "") {
-    prior.category = raised.category;
-  }
-  return raised;
-};
-var isSameDefect = (context, entry, raised) => !isSecurityHeld(context, raised, entry) && raised.isFlaggedSecurity !== true && entry.file === raised.file && entry.summary === raised.summary && isSameLine(context, entry, raised);
-var isFoldable = ({ loop }, { outcome }) => outcome === "open" || outcome === "deferred" || loop === void 0 && LEFT_STANDING.includes(outcome);
-var foldReRaised = (context, found, carried) => {
-  const folded = /* @__PURE__ */ new Set();
-  const minors = found.filter(
-    (raised) => !isCriticalOrMajor(raised) && !carried.includes(raised)
-  );
-  for (const raised of minors) {
-    const prior = carried.find(
-      (entry) => isFoldable(context, entry) && isSameDefect(context, entry, raised)
-    );
-    if (prior !== void 0) folded.add(foldOne(context, { prior, raised }));
-  }
-  return folded;
-};
-var dropReRaised = (context, found, carried) => {
-  const folded = foldReRaised(context, found, carried);
-  const isKept = (finding) => !folded.has(finding);
-  context.state.findings = context.state.findings.filter(isKept);
-  return isKept;
-};
-var foldTriedMinors = (context, found) => {
-  if (context.loop !== void 0) return found;
-  const { state } = context;
-  const tried = state.findings.filter(
-    (finding) => !found.includes(finding) && isTriedMinor(context, finding)
-  );
-  return found.filter(dropReRaised(context, found, tried));
-};
-
 // src/audit/prose-repeats.ts
 var quotedText = ({ summary }) => DRIVER_PROSE_QUOTE.exec(summary)?.[0];
 var foldRepeats = (context, raised) => {
@@ -38776,10 +38781,7 @@ var foldRepeats = (context, raised) => {
       repeats.add(finding);
     }
   }
-  context.state.findings = context.state.findings.filter(
-    (finding) => !repeats.has(finding)
-  );
-  return raised.filter((finding) => !repeats.has(finding));
+  return raised.filter(dropFindings(context, repeats));
 };
 
 // src/audit/prose-check.ts
@@ -38841,7 +38843,7 @@ var writeNeighbours = async (context, range, step) => {
   }
   return listed.file;
 };
-var readProse = async (context, { beside, range, step }) => {
+var readProse = async (context, { range, step }) => {
   const prompt = path64.join(
     context.machineryRoot,
     ".gaia/audit/prompts/prose-check.md"
@@ -38853,7 +38855,6 @@ var readProse = async (context, { beside, range, step }) => {
   }
   const neighboursFile = await writeNeighbours(context, range, step);
   const result = await callStep(context, {
-    ...beside === void 0 ? {} : { beside },
     jsonSchema: PROSE_CHECK_OUTPUT_SCHEMA,
     kind: "prose-check",
     label: "Prose check",
@@ -39073,11 +39074,15 @@ var fixReviewRange = (context, step, fix) => {
 
 // src/audit/side-by-side.ts
 var messageOf = (reason) => reason instanceof Error ? reason.message : String(reason);
-var throwFailure = (context, settled) => {
+var fulfilledOrThrow = (context, settled) => {
   const failures = settled.flatMap(
     (result) => result.status === "rejected" ? [result.reason] : []
   );
-  if (failures.length === 0) return;
+  if (failures.length === 0) {
+    return settled.map(
+      (result) => result.status === "fulfilled" ? result.value : void 0
+    );
+  }
   const thrown = failures.find(
     (failure2) => failure2 instanceof AuditStop && failure2.verdict === "interrupted"
   ) ?? failures[0];
@@ -39101,7 +39106,7 @@ var runSuite = async (context, name) => {
   const { auditFolder, effects, root } = context;
   const logFile = path65.join(auditFolder, `gate-suite-${name}.log`);
   const before = snapshotTree(effects, root);
-  const head = effects.run("git", ["-C", root, "rev-parse", "HEAD"]).stdout.trim();
+  const head = git(context, "rev-parse", "HEAD").stdout.trim();
   let isTimedOut = false;
   context.stage?.("Tests");
   const { isPassing } = await timeStage(
@@ -39130,11 +39135,11 @@ var runSuite = async (context, name) => {
 var isSuiteDue = (context) => {
   const { suite } = context;
   if (suite === void 0 || owedCommit(context) === void 0) return false;
-  const head = gitText(context, "rev-parse", "HEAD");
-  return suite.passedHead !== head && suite.failedHead !== head;
+  return suite.last?.head !== gitText(context, "rev-parse", "HEAD");
 };
 var failingSuite = ({ suite }) => {
-  if (suite?.failedHead === void 0 || suite.finding === void 0) return [];
+  if (suite?.last?.isPassing !== false || suite.finding === void 0)
+    return [];
   suite.finding.outcome = "open";
   return [suite.finding];
 };
@@ -39169,34 +39174,30 @@ var recordSuite = (context, run84) => {
     isTimedOut: run84.isTimedOut,
     kind: "suite"
   });
+  suite.last = { head: run84.head, isPassing: run84.isPassing };
   if (!run84.isPassing) {
     suite.finding = recordFailure(context, run84);
-    suite.failedHead = run84.head;
     return;
   }
   settleSuiteOwed(context, run84.head);
-  suite.passedHead = run84.head;
-  suite.failedHead = void 0;
   if (suite.finding !== void 0) suite.finding.outcome = "fixed";
 };
 var suitePark = (reason) => new AuditStop("parked", reason);
-var runSuiteAlone = async (context, name, run84) => {
-  const first = await run84(context, name);
-  return first.isTimedOut ? run84(context, `${name}-again`) : first;
-};
+var settleTimeout = async (context, name, { first, run: run84 }) => first.isTimedOut ? run84(context, `${name}-again`) : first;
+var runSuiteAlone = async (context, name, run84) => settleTimeout(context, name, { first: await run84(context, name), run: run84 });
 var runDueSuite = async (context, name, run84) => {
   if (isSuiteDue(context)) {
     recordSuite(context, await runSuiteAlone(context, name, run84));
   }
 };
 var parkOnFailingSuite = (context) => {
-  if (context.suite?.failedHead !== void 0) {
+  if (context.suite?.last?.isPassing === false) {
     throw suitePark("the full test suite still fails after its repair");
   }
 };
-var requireOwedSuite = async (context, run84 = runSuite) => {
+var requireOwedSuite = async (context) => {
   if (owedCommit(context) === void 0) return;
-  const result = await runSuiteAlone(context, "owed", run84);
+  const result = await runSuiteAlone(context, "owed", runSuite);
   logEvent(context, {
     head: result.head,
     isPassing: result.isPassing,
@@ -39212,24 +39213,19 @@ var newWordingState = (since) => ({
   checkedTo: since,
   raised: []
 });
-var startWordingCheck = (context, readProse2, { beside, fix, step }) => {
+var startWordingCheck = (context, readProse2, { fix, step }) => {
   const { wording } = context;
   if (wording === void 0 || wording.budget.checksLeft === 0) {
     return void 0;
   }
+  const range = `${wording.checkedTo}..${fix.after}`;
   wording.budget.checksLeft -= 1;
-  return readProse2(context, {
-    ...beside === void 0 ? {} : { beside },
-    range: `${wording.checkedTo}..${fix.after}`,
-    step: `${step}-wording`
-  });
+  wording.checkedTo = fix.after;
+  return readProse2(context, { range, step: `${step}-wording` });
 };
-var recordWordingCheck = (context, answer, { after }) => {
+var recordWordingCheck = (context, answer) => {
   const found = recordProse(context, answer);
-  if (context.wording !== void 0) {
-    context.wording.checkedTo = after;
-    context.wording.raised.push(...found);
-  }
+  context.wording?.raised.push(...found);
   return found;
 };
 var openWording = ({ state }, wording) => (wording?.raised ?? []).filter(
@@ -39335,36 +39331,27 @@ var reviewFix = async (flow, step, fix) => {
   const { context, steps } = flow;
   const { range, scope } = fixReviewRange(context, step, fix);
   const testing = isSuiteDue(context) ? steps.runSuite(context, step) : void 0;
-  const checking = startWordingCheck(context, steps.readProse, {
-    beside: testing,
-    fix,
-    step
-  });
-  const [suite, reviewed, checked] = await Promise.allSettled([
+  const reading = { ...context, beside: testing };
+  const checking = startWordingCheck(reading, steps.readProse, { fix, step });
+  const settled = await Promise.allSettled([
     testing,
     withReopened(
       context,
-      async () => steps.runReview(
-        context,
-        {
-          ...testing === void 0 ? {} : { beside: testing },
-          label: "Fix review",
-          scope,
-          step
-        },
-        range
-      )
+      async () => steps.runReview(reading, { label: "Fix review", scope, step }, range)
     ),
     checking
   ]);
+  const [suite, , checked] = settled;
   const suiteRun = suite.status === "fulfilled" ? suite.value : void 0;
   if (suiteRun?.isTimedOut === false) recordSuite(context, suiteRun);
-  const wording = checked.status === "fulfilled" && checked.value !== void 0 ? recordWordingCheck(context, checked.value, fix) : [];
-  throwFailure(context, [suite, reviewed, checked]);
+  const wording = checked.status === "fulfilled" && checked.value !== void 0 ? recordWordingCheck(context, checked.value) : [];
+  const [, { found, unchallenged }] = fulfilledOrThrow(context, settled);
   if (suiteRun?.isTimedOut === true) {
-    recordSuite(context, await steps.runSuite(context, `${step}-again`));
+    recordSuite(
+      context,
+      await settleTimeout(context, step, { first: suiteRun, run: steps.runSuite })
+    );
   }
-  const { found, unchallenged } = reviewed.status === "fulfilled" ? reviewed.value : { found: [], unchallenged: [] };
   await challenge(flow, unchallenged);
   return wording.length === 0 ? found : found.filter(joinSameLine(context, [...found, ...wording]));
 };
@@ -39460,13 +39447,15 @@ var judgeStanding = async (flow, why, raisedIn) => {
 
 // src/audit/bounded-rounds.ts
 var MAXIMUM_FIX_REVIEWS = 2;
-var fixReview = async (flow, { isFollowedByLastRound, label, maximumFixReviews }, { fix, review }) => {
+var maximumFixReviews = ({ isFollowedByLastRound }) => isFollowedByLastRound === true ? MAXIMUM_FIX_REVIEWS : 1;
+var fixReview = async (flow, bound, { fix, review }) => {
   const { context } = flow;
-  const step = maximumFixReviews === 1 ? `${label}-fix-review` : `fix-review-${review}`;
+  const { isFollowedByLastRound, label } = bound;
+  const step = isFollowedByLastRound === true ? `fix-review-${review}` : `${label}-fix-review`;
   const found = await reviewFix(flow, step, fix);
   const major = confirmedForRepair(context, found);
   const minors = authoredOpenMinors(context, found);
-  if (review === maximumFixReviews) {
+  if (review === maximumFixReviews(bound)) {
     if (isFollowedByLastRound !== true) {
       deferByDriver(context, minors, "last-fix-review");
     }
@@ -39477,24 +39466,21 @@ var fixReview = async (flow, { isFollowedByLastRound, label, maximumFixReviews }
     return void 0;
   }
   return fixRound(flow, step, [
-    .../* @__PURE__ */ new Set([
-      ...suite,
-      ...confirmedForRepair(context, context.state.findings),
-      ...authoredOpenMinors(context, context.state.findings),
-      ...minors,
-      ...openWording(context, context.wording)
-    ])
+    ...confirmedForRepair(context, context.state.findings),
+    ...authoredOpenMinors(context, context.state.findings),
+    ...openWording(context, context.wording)
   ]);
 };
 var boundedFix = async (flow, findings, bound) => {
-  const { isFollowedByLastRound, label, maximumFixReviews } = bound;
+  const { isFollowedByLastRound, label } = bound;
+  const maximum = maximumFixReviews(bound);
   let fix = await fixRound(
     flow,
     label,
     openFindings(withoutReportedSiblings(flow.context, findings))
   );
   let review = 1;
-  while (fix?.isCommitted === true && review <= maximumFixReviews) {
+  while (fix?.isCommitted === true && review <= maximum) {
     fix = await fixReview(flow, bound, { fix, review });
     review += 1;
   }
@@ -39503,7 +39489,7 @@ var boundedFix = async (flow, findings, bound) => {
       ...flow,
       isParkHeld: isFollowedByLastRound === true && isRetryPending(flow.context)
     },
-    `${label}: still standing after ${maximumFixReviews} fix review${maximumFixReviews === 1 ? "" : "s"}`,
+    `${label}: still standing after ${maximum} fix review${maximum === 1 ? "" : "s"}`,
     isFollowedByLastRound === true ? "round" : "last-fix-review"
   );
 };
@@ -39515,10 +39501,7 @@ var settleSuite = async (flow) => {
   if (suite === void 0 || failing2.length === 0) return;
   if (!suite.isRepairSpent) {
     suite.isRepairSpent = true;
-    await boundedFix(flow, failing2, {
-      label: "test-suite",
-      maximumFixReviews: 1
-    });
+    await boundedFix(flow, failing2, { label: "test-suite" });
     await runDueSuite(context, "repaired", steps.runSuite);
   }
   parkOnFailingSuite(context);
@@ -39544,13 +39527,18 @@ var lastRound = async (flow, wording) => {
     ...openWording(context, wording)
   ];
   if (left.length === 0) return;
-  await boundedFix(flow, left, { label: "last-round", maximumFixReviews: 1 });
+  await boundedFix(flow, left, { label: "last-round" });
   recordLeft(context, openWording(context, wording), "no fix of it landed");
+};
+var recordPrBody = (found) => {
+  for (const finding of found) {
+    if (finding.file === PR_BODY_FILE) finding.outcome = "recorded";
+  }
 };
 var recordUnfixedPrReview = (context, found) => {
   const fixable = authoredOpenMinors(context, found);
   for (const finding of openFindings(found)) {
-    if (finding.file === PR_BODY_FILE || !isCriticalOrMajor(finding) && !fixable.includes(finding)) {
+    if (!isCriticalOrMajor(finding) && !fixable.includes(finding)) {
       finding.outcome = "recorded";
     }
   }
@@ -39564,9 +39552,7 @@ var prReviewPath = async (flow, carried = []) => {
   const isKept = dropReRaised(context, reviewed.found, carried);
   const found = reviewed.found.filter(isKept);
   const unchallenged = reviewed.unchallenged.filter(isKept);
-  for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
-    finding.outcome = "recorded";
-  }
+  recordPrBody(found);
   await challenge(flow, openFindings(unchallenged));
   const minors = authoredOpenMinors(context, [
     .../* @__PURE__ */ new Set([
@@ -39575,17 +39561,10 @@ var prReviewPath = async (flow, carried = []) => {
       ...context.state.findings
     ])
   ]);
-  for (const finding of openFindings(found)) {
-    if (!isCriticalOrMajor(finding) && !minors.includes(finding)) {
-      finding.outcome = "recorded";
-    }
-  }
+  recordUnfixedPrReview(context, found);
   const major = confirmedFindings(found);
   if (major.length > 0 || minors.length > 0) {
-    await boundedFix(flow, [...major, ...minors], {
-      label: "pr-review",
-      maximumFixReviews: 1
-    });
+    await boundedFix(flow, [...major, ...minors], { label: "pr-review" });
   }
   await settleSuite(flow);
 };
@@ -39606,9 +39585,7 @@ var firstReviews = async (flow) => {
 };
 var specialistRounds = async (flow, { found, prReview, unchallenged }) => {
   const { context } = flow;
-  for (const finding of prReview) {
-    if (finding.file === PR_BODY_FILE) finding.outcome = "recorded";
-  }
+  recordPrBody(prReview);
   settleAcceptedConflicts(context.state.headAccepts ?? [], found);
   await challenge(flow, openFindings(unchallenged));
   const isKept = joinSameLine(context, found);
@@ -39617,11 +39594,7 @@ var specialistRounds = async (flow, { found, prReview, unchallenged }) => {
   await boundedFix(
     { ...flow, context: { ...context, wording } },
     found.filter(isKept),
-    {
-      isFollowedByLastRound: true,
-      label: "review",
-      maximumFixReviews: MAXIMUM_FIX_REVIEWS
-    }
+    { isFollowedByLastRound: true, label: "review" }
   );
   await lastRound(flow, wording);
   await settleSuite(flow);
@@ -39834,7 +39807,7 @@ var reviewCallSteps = (step) => [
   step,
   `${step}-retry`
 ];
-var readReview = async (context, { beside, label, scope, step }, range) => {
+var readReview = async (context, { label, scope, step }, range) => {
   const prompt = reviewPrompt(context, { range, scope, step });
   const [firstStep, retryStep] = reviewCallSteps(step);
   const attempts = [
@@ -39843,7 +39816,6 @@ var readReview = async (context, { beside, label, scope, step }, range) => {
   ];
   for (const attempt of attempts) {
     const result = await callStep(context, {
-      ...beside === void 0 ? {} : { beside },
       kind: "review",
       label: attempt.label,
       model: "opus",
@@ -39879,16 +39851,17 @@ var runReview = async (context, call, range) => recordReview(context, await read
 // src/audit/review-pair.ts
 var runReviewPair = async (context, call, range) => {
   const prReviewing = readPrReview(context, reviewCallSteps(call.step));
-  const [review, prReview] = await Promise.allSettled([
-    readReview(context, { ...call, beside: prReviewing }, range),
+  const settled = await Promise.allSettled([
+    readReview({ ...context, beside: prReviewing }, call, range),
     prReviewing
   ]);
+  const [review, prReview] = settled;
   const reviewFindings = review.status === "fulfilled" ? recordReview(context, review.value) : [];
   const prReviewFindings = prReview.status === "fulfilled" ? recordPrReview(context, prReview.value) : [];
   if (review.status === "fulfilled") {
     context.state.reviewedHead = context.preAuditHead;
   }
-  throwFailure(context, [review, prReview]);
+  fulfilledOrThrow(context, settled);
   return { prReview: prReviewFindings, review: reviewFindings };
 };
 

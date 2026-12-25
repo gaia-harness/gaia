@@ -187,21 +187,27 @@ const foldReRaised = (
 };
 
 /**
- * Drops from the run each finding `foldReRaised` gives. Returns whether a
- * finding is still held, for the caller's own lists.
+ * Drops each of `dropped` from the run. Returns whether a finding is still held,
+ * for the caller's own lists.
  */
+export const dropFindings = (
+  {state}: Pick<FlowContext, 'state'>,
+  dropped: ReadonlySet<Finding>
+): ((finding: Finding) => boolean) => {
+  const isKept = (finding: Finding): boolean => !dropped.has(finding);
+
+  state.findings = state.findings.filter(isKept);
+
+  return isKept;
+};
+
+/** `dropFindings` of each finding `foldReRaised` gives. */
 export const dropReRaised = (
   context: FlowContext,
   found: readonly Finding[],
   carried: readonly Finding[]
-): ((finding: Finding) => boolean) => {
-  const folded = foldReRaised(context, found, carried);
-  const isKept = (finding: Finding): boolean => !folded.has(finding);
-
-  context.state.findings = context.state.findings.filter(isKept);
-
-  return isKept;
-};
+): ((finding: Finding) => boolean) =>
+  dropFindings(context, foldReRaised(context, found, carried));
 
 /**
  * A review's `found` outside the full loop, less each Minor that raises again
