@@ -207,7 +207,7 @@ if [ -n "$record_number" ]; then
   screened_file="$temporary_directory/screened"
   changed_file="$temporary_directory/changed"
   { git -C "$screened_root" -c core.quotePath=false ls-tree -r -t --full-tree HEAD >"$screened_file" &&
-    git -C "$screened_root" -c core.quotePath=false diff --name-only HEAD >"$changed_file"; } ||
+    git -C "$screened_root" diff --name-only -z HEAD >"$changed_file"; } ||
     die "cannot read the checkout at $screened_root"
   record="$(printf '%s' "$backlog" | jq -ce --argjson number "$record_number" --arg updated_at "$updated_at" \
     --rawfile tree "$tree_file" --rawfile screened "$screened_file" \
@@ -217,7 +217,7 @@ if [ -n "$record_number" ]; then
     | {issue: $number, updated_at: $updated_at, path: $path,
        file_state: state_in(tree_objects($tree); $path),
        checkout_state:
-         (if $path != null and any($changed | split("\n")[] | select(. != ""); names($path))
+         (if $path != null and any($changed | split("\u0000")[] | select(. != ""); names($path))
           then "uncommitted" else state_in(tree_objects($screened); $path) end)}')" ||
     die "issue #$record_number is not in the backlog"
   { mkdir -p "$main_root/$records_directory" &&
