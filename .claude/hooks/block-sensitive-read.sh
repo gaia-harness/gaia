@@ -76,8 +76,8 @@
 # closed set.
 #
 # A command wrapped over lines with a backslash is judged joined, up to a comment.
-# The joined reading judges file operands only, so program or search text gets
-# the verdict of the line it sits on.
+# The joined reading judges environment dumps and file operands, never program or
+# search text, which gets the verdict of the line it sits on.
 # The search for that comment follows quotes only within the wrapped lines and no
 # nested expansion, so a `#` in the tail of a multi-line string or inside `${...}`
 # or `"$(...)"` can pass for a comment, and a read wrapped after it is allowed.

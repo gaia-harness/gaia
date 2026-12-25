@@ -71,8 +71,9 @@
 # reaches for the next token.
 #
 # ADDING A FLAG: check it against BOTH tools first. Value-taking in both, or
-# absent from one, is safe to discard-list. Value-less or optional-value in
-# either is not, and belongs in the rg-only set instead.
+# absent from one, is safe to discard-list. Value-less or optional-value for
+# grep but value-taking for rg belongs in the rg-only set instead. Value-less or
+# optional-value for rg belongs in neither: there it would consume the pattern.
 
 # Readers whose every argument is judged. `awk`, `sed` and `perl` take a PROGRAM
 # much as grep takes a pattern; it is still judged, since a sed script can name a
@@ -326,8 +327,8 @@ _gaia_ro_grep_operands() {
   # A quoted pattern or here-string holding a blank is split over several tokens,
   # and each continuation is text, never a path. Set while such a quote is open.
   local pattern_quoted=0
-  # Set once an rg-only flag has taken a value, so the pattern that follows is
-  # judged as text.
+  # Set once an rg-only flag has taken the next word as its value, so the pattern
+  # that follows is judged as text. A glued value (`-j4`) does not set it.
   local pattern_as_text=0
 
   _gaia_ro_redirect_pending=''

@@ -899,8 +899,9 @@ run_settings_row() {
 # as the pattern, and the walk emitted no operand at all, so the guard passed a
 # dotenv or secret read through in silence. `-rn` and `-R` denied throughout,
 # which is what kept the class invisible: `grep -r PATTERN PATH` is the most
-# idiomatic recursive spelling there is. rg's -r over-reads the pattern and
-# fails closed; an `=` form supplies its own value.
+# idiomatic recursive spelling there is. rg's -r takes the next word as its
+# value, and the pattern after it is still judged, as text, so those rows deny; an
+# `=` form supplies its own value.
 @test "grep flag arity: value-less, optional-value and equals forms (dotenv and secret)" {
   local row
   for row in \
@@ -1252,7 +1253,8 @@ expect_denied_without_library() {
   # walk throws away (including the file-of-patterns/globs flags: their value is
   # opened by grep itself, but this walk does not treat it as a candidate). The
   # SELECT tables name a glob choosing which files a recursive search opens.
-  # RG_SHORT_VALUE holds rg-only flags whose value is no file either.
+  # RG_SHORT_VALUE holds rg-only flags whose value is no file either: the walk
+  # drops it, or judges it as text once the pattern is known.
   found=$(printf '%s\n' "$declared" \
     | grep -vxE '_GAIA_RO_(PLAIN_READERS|GREP_READERS|SHORT_DISCARD|LONG_DISCARD|RG_SHORT_VALUE)') || true
   known=$(printf '%s\n' _GAIA_RO_LONG_SELECT _GAIA_RO_SHORT_SELECT | sort)
