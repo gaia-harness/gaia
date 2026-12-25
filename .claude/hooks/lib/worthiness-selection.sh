@@ -68,23 +68,39 @@ _worthiness_selection_file_does_not_parse() {
 
 # Print the line of a failed tool's stderr that names the cause: the tool's own
 # message, which starts with its script name, else a stack trace's error line.
-# Node can print unrelated warnings above either.
+# Node can print unrelated warnings above either. Prints nothing when neither is
+# there, because any other line may be one of those warnings.
 _worthiness_selection_error_line() {
-  local line
-  line=$(grep -m 1 -E '^(classify-determinism|extract-test-signals): ' "$1" 2>/dev/null) \
-    || line=$(grep -m 1 -E '^[A-Za-z]*Error([ :]|$)' "$1" 2>/dev/null) \
-    || line=$(grep -m 1 -v '^[[:space:]]*$' "$1" 2>/dev/null) \
-    || line='It printed no error message.'
-  printf '%s' "$line"
+  grep -m 1 -E '^(classify-determinism|extract-test-signals): ' "$1" 2>/dev/null \
+    || grep -m 1 -E '^[A-Za-z]*Error([ :]|$)' "$1" 2>/dev/null \
+    || true
 }
 
-# The refusal for a tool that cannot run: <tool name> <path> <status> <stderr file>.
+# The refusal for a tool that cannot run: <tool name> <path> <status>
+# <stderr file> <tool script> <tree root>. It ends with a summary under 200
+# characters, because the audit's run log keeps only that much of the end.
 _worthiness_selection_cannot_run_reason() {
   local next_step='fix the cause above and retry.'
-  # Status 3: `typescript` could not be loaded, or has no parser API.
-  [ "$3" -ne 3 ] || next_step="install the project's dependencies, with TypeScript on the 6.0 line, and retry."
-  printf 'Worthiness presence gate: the %s cannot run on %s (exit %s), so its tests cannot be checked for a worthiness verdict.\n\n%s\n\nNext step: %s' \
-    "$1" "$2" "$3" "$(_worthiness_selection_error_line "$4")" "$next_step"
+  local cause short_cause='' tool_folder summary
+  # Status 3: `typescript` could not be loaded, or has no parser API. Node
+  # resolves it from the script's physical folder, which in a linked worktree
+  # can be in another checkout.
+  if [ "$3" -eq 3 ]; then
+    tool_folder=$(cd "$6" && cd -P "${5%/*}" 2>/dev/null && pwd -P) || tool_folder="${5%/*}"
+    next_step="install the project's dependencies, with TypeScript on the 6.0 line, in the checkout that holds $tool_folder, and retry."
+  fi
+  cause=$(_worthiness_selection_error_line "$4")
+  if [ -n "$cause" ]; then
+    # Directories are dropped so a missing module's name survives the cut.
+    short_cause=$(printf '%s' "$cause" | sed -E "s#(^|[ '\"(])(file://)?/[^']*/#\1#g")
+  elif grep -q '[^[:space:]]' "$4" 2>/dev/null; then
+    cause=$(cat "$4")
+  else
+    cause='It printed no error message.'
+  fi
+  summary="Failed: $1, exit $3, ${2##*/}${short_cause:+: $short_cause}"
+  printf 'Worthiness presence gate: the %s cannot run on %s (exit %s), so its tests cannot be checked for a worthiness verdict.\n\n%s\n\nNext step: %s\n\n%s' \
+    "$1" "$2" "$3" "$cause" "$next_step" "${summary:0:199}"
 }
 
 # Sets _worthiness_selection_is_emergent to 1 only when the classifier
@@ -107,7 +123,7 @@ _worthiness_selection_classify() {
     _worthiness_selection_refusal=$(printf '%s' "$classifier_output" | jq -r '.error // empty' 2>/dev/null)
     [ -n "$_worthiness_selection_refusal" ] || _worthiness_selection_refusal='gaia-packages: the determinism classifier could not read the package descriptor. Next step: fix .gaia/packages.json or the package descriptor and retry.'
   elif [ "$classifier_status" -ne 0 ] && ! _worthiness_selection_file_does_not_parse "$classifier_status"; then
-    _worthiness_selection_refusal=$(_worthiness_selection_cannot_run_reason 'determinism classifier' "$relative_path" "$classifier_status" "$error_file")
+    _worthiness_selection_refusal=$(_worthiness_selection_cannot_run_reason 'determinism classifier' "$relative_path" "$classifier_status" "$error_file" "$WORTHINESS_SELECTION_CLASSIFIER" "$tree_root")
   fi
   [ "$error_file" = /dev/null ] || rm -f "$error_file"
   [ "$classifier_status" -eq 0 ] || return 0
@@ -192,7 +208,7 @@ worthiness_selection_walk() {
       WORTHINESS_SELECTION_ERROR=$(test_signals_refusal_reason "$extractor_status" "$relative_path" "$extractor_error_line")
       refusal_status="$extractor_status"
     elif [ "$extractor_status" -ne 0 ] && ! _worthiness_selection_file_does_not_parse "$extractor_status"; then
-      WORTHINESS_SELECTION_ERROR=$(_worthiness_selection_cannot_run_reason 'test-signal extractor' "$relative_path" "$extractor_status" "$extractor_error_file")
+      WORTHINESS_SELECTION_ERROR=$(_worthiness_selection_cannot_run_reason 'test-signal extractor' "$relative_path" "$extractor_status" "$extractor_error_file" "$(test_signals_signal_script)" "$tree_root")
       refusal_status=9
     fi
     [ "$extractor_error_file" = /dev/null ] || rm -f "$extractor_error_file"

@@ -822,6 +822,31 @@ test("renders a label", () => {
   done
 }
 
+@test "a cannot-run refusal keeps all stderr when no line names the cause, ends with the tool and a short cause, and names the folder to install in" {
+  commit_file "apps/web/app/components/X/tests/X.test.tsx" "$EMERGENT_TEST"
+  local reason folder
+
+  install_stub_extractor 134 '(node:123) Warning: unrelated
+FATAL ERROR: JavaScript heap out of memory
+'
+  run_merge_hook
+  expect_cannot_run no-cause-line 'test-signal extractor' 134 'FATAL ERROR: JavaScript heap out of memory' 'fix the cause above'
+
+  local long=/a/very/long/directory/name/that/repeats/again/and/again/and/again/and/again
+  install_stub_extractor 1 "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '$long/$long/row-pattern.mjs' imported from $long/$long/extract-test-signals.mjs
+"
+  run_merge_hook
+  reason=$(reason_of_output)
+  tail -c 200 <<<"$reason" | grep -qF -- "test-signal extractor, exit 1, X.test.tsx: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'row-pattern.mjs'" ||
+    { echo "row long-cause: $reason" >&2; return 1; }
+
+  install_stub_extractor 3 'extract-test-signals: cannot resolve "typescript" from node_modules
+'
+  folder=$(cd -P "$REPO/.gaia/scripts/test-signals" && pwd -P)
+  run_merge_hook
+  expect_cannot_run install-folder 'test-signal extractor' 3 'cannot resolve "typescript"' "in the checkout that holds $folder, and retry"
+}
+
 @test "a signal extractor that cannot run denies, naming the cause and the next step; a file it cannot parse is skipped" {
   commit_file "apps/web/app/components/X/tests/X.test.tsx" "$EMERGENT_TEST"
 
