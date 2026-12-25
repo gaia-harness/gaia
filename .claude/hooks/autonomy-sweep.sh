@@ -1607,7 +1607,7 @@ sweep_once() {
       else
         keep "${index% *}" && keep_restored "${index% *}" || return 1
         log_change "$tree" "Protected change restored" "$tree/$path unstaged ${index% *} restored ${trusted_index% *}"
-        VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path: a staged change to it, blob ${index% *}, has been unstaged; a human can stage it again with: git -C $(printf '%q' "$tree") update-index --cacheinfo ${index#* },${index% *},$(printf '%q' "$path")"
+        VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path: a staged change to it, blob ${index% *}, has been unstaged; a human can stage it again with: git -C $(printf '%q' "$tree") update-index --add --cacheinfo ${index#* },${index% *},$(printf '%q' "$path")"
       fi
     fi
     [ "$index_wrong" != true ] || index_set "$tree" "$path" "$trusted_index" || return 1

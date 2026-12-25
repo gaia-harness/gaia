@@ -1428,6 +1428,15 @@ bash_call_passes() {
   blocked
   [[ "$(reason)" == *"$only"* ]]
   rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
+  echo "case: a new file, staged and gone from disk; the printed command stages it again"
+  shell 'printf new > .claude/rules/new.md && git add .claude/rules/new.md && rm .claude/rules/new.md'
+  post 'git add .claude/rules/new.md'
+  blocked
+  [ -z "$(git -C "$TREE" ls-files .claude/rules/new.md)" ]
+  shell "$(reason | sed -n 's/.*stage it again with: //p')"
+  [ "$(git -C "$TREE" show :.claude/rules/new.md)" = new ]
+  git -C "$TREE" rm -q --cached .claude/rules/new.md
+  rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
   echo "case: staged, then the disk edited again"
   shell 'printf "staged under an edit\n" > .claude/rules/r.md && git add .claude/rules/r.md && printf "on disk\n" > .claude/rules/r.md'
   post 'git add .claude/rules/r.md'
