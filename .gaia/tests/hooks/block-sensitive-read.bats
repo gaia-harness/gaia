@@ -1243,12 +1243,12 @@ expect_denied_without_library() {
     return 1
   fi
 
-  # Subtract the tables that carry no flag whose value reaches the predicate,
+  # Subtract the tables that carry no flag whose value is judged as a path,
   # rather than selecting the ones that do by name. Selecting would rest the
   # comparison on a naming convention this test cannot enforce; subtracting puts
   # the burden the other way, so a new table is a mismatch until someone either
-  # gives it a grammar arm below or writes it into this list. Deliberately not
-  # judged tables: PLAIN_READERS and GREP_READERS hold command words rather than
+  # gives it a grammar arm below or writes it into this list. Tables never
+  # judged as paths: PLAIN_READERS and GREP_READERS hold command words rather than
   # flags, and SHORT_DISCARD and LONG_DISCARD hold the flags whose value the
   # walk throws away (including the file-of-patterns/globs flags: their value is
   # opened by grep itself, but this walk does not treat it as a candidate). The

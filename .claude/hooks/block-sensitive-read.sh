@@ -307,7 +307,7 @@ process_segment() {
 
   gaia_reader_cut_comment "$segment" || deny "$DENY_SECRET_READER"
   gaia_reader_operands "$GAIA_READER_STRIPPED" || deny "$DENY_SECRET_READER"
-  # The joined reading judges files alone: program or search text keeps the
+  # The joined reading never judges program or search text, which keeps the
   # verdict its own line gets.
   [ "$joined_reading" -eq 0 ] || GAIA_READER_TEXT_OPERANDS=()
   for operand in ${GAIA_READER_OPERANDS[@]+"${GAIA_READER_OPERANDS[@]}"}; do
