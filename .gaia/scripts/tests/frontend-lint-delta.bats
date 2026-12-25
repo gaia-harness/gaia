@@ -95,7 +95,7 @@ reset_fixture() {
 @test "each lint input change selects the full lint" {
   for input in apps/web/eslint.config.mjs apps/web/prettier.config.js apps/web/tsconfig.json \
     apps/web/tsconfig.node.json apps/web/package.json package.json pnpm-lock.yaml pnpm-workspace.yaml \
-    .gaia/scripts/eslint-keyed-cache.mjs; do
+    apps/web/node-test-globs.mjs .gaia/scripts/eslint-keyed-cache.mjs; do
     git -C "$FIXTURE" reset -q --hard "$BASE"
     mkdir -p "$FIXTURE/$(dirname "$input")"
     printf 'changed %s\n' "$input" >> "$FIXTURE/$input"

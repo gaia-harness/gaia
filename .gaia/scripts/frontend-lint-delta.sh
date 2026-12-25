@@ -14,10 +14,11 @@
 # --plan prints the decision instead of linting: `full`, `none`, or `delta`
 # followed by one changed path per line, relative to apps/web/.
 #
-# A change to a lint input (the ESLint or Prettier config, a tsconfig the
-# type-aware rules read, or a manifest or lockfile that can move a lint plugin)
-# can turn an untouched file red, so it lints everything instead. So does a
-# change to the lint cache wrapper, which only the full lint runs through.
+# A change to a lint input (the ESLint or Prettier config, the test globs the
+# ESLint config imports, a tsconfig the type-aware rules read, or a manifest or
+# lockfile that can move a lint plugin) can turn an untouched file red, so it
+# lints everything instead. So does a change to the lint cache wrapper, which
+# only the full lint runs through.
 # --no-renames lists a moved file's new path, and its importers must change
 # their import path, so an architecture-boundaries violation from a move is in
 # the delta too. --diff-filter=d drops deleted paths, which ESLint cannot open.
@@ -67,7 +68,7 @@ if ! git -C "$root" diff --name-only -z --no-renames --diff-filter=d "${base}...
   exit 2
 fi
 
-lint_input_pattern='^apps/web/(eslint|prettier)\.config\.|^apps/web/tsconfig[^/]*\.json$|^apps/web/package\.json$|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|^\.gaia/scripts/eslint-keyed-cache\.mjs$'
+lint_input_pattern='^apps/web/(eslint|prettier)\.config\.|^apps/web/node-test-globs\.mjs$|^apps/web/tsconfig[^/]*\.json$|^apps/web/package\.json$|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|^\.gaia/scripts/eslint-keyed-cache\.mjs$'
 # A here-string, not a pipe into `grep -q`: under pipefail an early-exiting
 # reader can SIGPIPE the writer and turn a match into a false miss.
 delta_lines="$(tr '\0' '\n' < "$delta_file")"
