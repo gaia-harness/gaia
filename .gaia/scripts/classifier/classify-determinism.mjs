@@ -467,9 +467,10 @@ const isDomStrict = (name) => DOM_STRICT_NAMES.has(name);
 //
 // An exported async function or arrow, other than a hook, whose body reaches a
 // real I/O primitive: fetch, a Ky client call, or a setTimeout call (any one in
-// the body counts as a sleep that models elapsed time). The setTimeout reconciling principle: STRICT when timing is the
-// unit under test and fake timers make it deterministic; EMERGENT when it models
-// real elapsed I/O, which a public async sleep export does.
+// the body counts as a sleep that models elapsed time). The setTimeout
+// reconciling principle: STRICT when timing is the unit under test and fake
+// timers make it deterministic; EMERGENT when it models real elapsed I/O, which
+// a public async sleep export does.
 //
 // Exported means: `export` on the declaration, an `export {}` list or
 // `export default` naming a module-level function, or `export default` of the
@@ -478,17 +479,18 @@ const isDomStrict = (name) => DOM_STRICT_NAMES.has(name);
 
 const isValueWrapper = createValueWrapperTest(ts);
 
-const unwrapValue = (expr) => {
-  let cur = expr;
-  while (cur && isValueWrapper(cur)) cur = cur.expression;
-  return cur;
+const unwrapValue = (expression) => {
+  let current = expression;
+  while (current && isValueWrapper(current)) current = current.expression;
+  return current;
 };
 
 // subset of .gaia/scripts/classifier/classify-determinism.mjs#DOM_HOST_GLOBALS
 const GLOBAL_OBJECTS = new Set(['window', 'globalThis']);
 
 // `fetch(...)`, `window.fetch(...)` and `globalThis.fetch(...)` -> "fetch".
-const globalCalleeName = (callee) => {
+const globalCalleeName = (wrappedCallee) => {
+  const callee = unwrapValue(wrappedCallee);
   if (ts.isIdentifier(callee)) return callee.text;
   if (!ts.isPropertyAccessExpression(callee)) return null;
   const receiver = unwrapValue(callee.expression);
@@ -497,7 +499,6 @@ const globalCalleeName = (callee) => {
     : null;
 };
 
-// The module-level functions and variable values, by name.
 const moduleLevelValues = () => {
   const values = new Map();
   for (const statement of sourceFile.statements) {
@@ -533,12 +534,13 @@ const exportedValues = () => {
     } else if (
       ts.isExportDeclaration(statement) &&
       !statement.moduleSpecifier &&
+      !statement.isTypeOnly &&
       statement.exportClause &&
       ts.isNamedExports(statement.exportClause)
     ) {
-      for (const el of statement.exportClause.elements) {
-        const localName = (el.propertyName ?? el.name).text;
-        if (!isHookExport(el.name.text, localName)) {
+      for (const element of statement.exportClause.elements) {
+        const localName = (element.propertyName ?? element.name).text;
+        if (!element.isTypeOnly && !isHookExport(element.name.text, localName)) {
           exported.push(values.get(localName));
         }
       }
@@ -581,9 +583,9 @@ const checkAsyncIoExport = () => {
     (node.modifiers ?? []).some((m) => m.kind === ts.SyntaxKind.AsyncKeyword);
 
   const checkValue = (value) => {
-    const fn = unwrapValue(value);
-    if (!ts.isFunctionLike(fn) || !isAsyncFn(fn)) return;
-    const io = bodyReachesIo(fn);
+    const functionNode = unwrapValue(value);
+    if (!ts.isFunctionLike(functionNode) || !isAsyncFn(functionNode)) return;
+    const io = bodyReachesIo(functionNode);
     if (io) flag(`public async export wraps real I/O (${io})`);
   };
 

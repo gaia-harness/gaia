@@ -19,7 +19,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **The test review no longer passes when its tools cannot run:** if TypeScript is not installed, is a 7.x release, or the tool reading your tests crashes, the merge now stops and names the cause and the next step, and the audit reports that the check could not run, instead of treating every changed test as nothing to review. A file that only fails to parse is still skipped.
 - **Unattended runs can no longer change the code that picks which tests get reviewed:** a change there now stops for a person.
 - **The audit no longer parks on a fix its own finding asked for in words:** when a finding asks to correct "the fixer prompt" without giving the path, that file now counts as part of the fix, as long as exactly one existing file fits the words. Before, the run stopped and waited for a person (#4509).
-- **The test review no longer treats some I/O code as deterministic:** an exported async function that calls `fetch` or `setTimeout` is now recognized however it is exported (an export list or `export default`) and when called through `window` or `globalThis`, as is a router or layout hook exported with `export {useThing as default}` (#4382).
+- **The test review no longer treats some I/O code as deterministic:** an exported async function that does I/O is now also recognized when exported through an export list or `export default`, and when `fetch` or `setTimeout` is called through `window` or `globalThis`, as is a router or layout hook exported with `export {useThing as default}` (#4382).
 
 ## [2.4.1] - 2026-12-23
 

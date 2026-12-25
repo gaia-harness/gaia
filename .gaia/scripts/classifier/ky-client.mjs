@@ -1,6 +1,7 @@
 // Ky client detection for `classify-determinism.mjs`: whether a call in the
-// source file is made on a Ky client. The caller passes in its own `typescript`,
-// which it resolves through `require`, so this module imports none.
+// source file is made on a Ky client. Also exports the value-wrapper test both
+// files share. The caller passes in its own `typescript`, which it resolves
+// through `require`, so this module imports none.
 
 // Resolves an identifier in this file to the declaration it names, so a local
 // that shares a module variable's name stays separate from it.

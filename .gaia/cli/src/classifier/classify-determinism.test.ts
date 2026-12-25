@@ -803,6 +803,10 @@ describe('classify-determinism', () => {
           "export const load = (async () => fetch('/x')) as Loader;",
         ],
         [
+          'a cast fetch callee',
+          "export const load = async () => (fetch as typeof fetch)('/x');",
+        ],
+        [
           'a cast window receiver',
           "export const load = async () => (window as Window).fetch('/x');",
         ],
@@ -840,6 +844,14 @@ describe('classify-determinism', () => {
           "const load = async () => fetch('/x');\nexport const size = 1;",
         ],
         ['a re-export', "export {load} from './load';"],
+        [
+          'a type-only export list',
+          "const load = async () => fetch('/x');\nexport type {load};",
+        ],
+        [
+          'a type-only export specifier',
+          "const load = async () => fetch('/x');\nexport {type load};",
+        ],
         [
           'a re-export beside a local of the same name',
           "const load = async () => fetch('/x');\nexport {load} from './load';",

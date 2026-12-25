@@ -44,7 +44,7 @@ No public (exported) async export wrapping real I/O: `fetch`, a Ky client call, 
 
 Any variable, parameter or import named `ky` counts as a Ky client, whatever its type, origin or scope. Under another name, a client counts only when the same file imports it from `ky`, creates it from a client, aliases one or returns one from a function it declares, not an object or class method. A client held in a property, such as `context.ky`, is not seen, nor is one imported from another module under another name.
 
-The **`setTimeout` reconciling principle**: `setTimeout` is STRICT when timing is the unit under test and fake timers make it deterministic; it is EMERGENT when it models real elapsed I/O. Any `setTimeout` call condition 4 matches, in an async export the check sees, counts as a sleep and is EMERGENT.
+The **`setTimeout` reconciling principle**: `setTimeout` is STRICT when timing is the unit under test and fake timers make it deterministic; it is EMERGENT when it models real elapsed I/O. Any `setTimeout` call condition 4 matches counts as a sleep and is EMERGENT.
 
 ## Versioned DOM-API allowlist
 
