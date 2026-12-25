@@ -68,12 +68,12 @@ export const writeRecord = (
  * status, then the park. Clean: the same steps then ready, with the clean
  * record written last over a parked one. When the PR's head is no longer the
  * audited head, the verdict is published as a park. Interrupted: the record
- * and the comment only.
+ * and the comment only. `securityRecord` is the local security file written.
  */
 export const publishVerdict = (
   context: PublishContext,
   summary: AuditSummary
-): AuditSummary => {
+): AuditSummary & {securityRecord?: string} => {
   const {auditFolder, base, driver, effects, mainRoot, pr} = context;
   const repositoryNames = repositoryView(context);
   const {name: repository} = repositoryNames;
@@ -200,13 +200,14 @@ export const publishVerdict = (
   }
 
   // A run on accepts adds to the park's record, which holds the accepted ones.
-  if (published.verdict !== 'interrupted') {
-    writeSecurityRecord(
-      {effects, isAdded: published.accepted.length > 0, mainRoot, pr},
-      published.head,
-      [...published.findings, ...withheldPriors(published)]
-    );
-  }
+  const securityRecord =
+    published.verdict === 'interrupted' ?
+      undefined
+    : writeSecurityRecord(
+        {effects, isAdded: published.accepted.length > 0, mainRoot, pr},
+        published.head,
+        [...published.findings, ...withheldPriors(published)]
+      );
 
   // The steps go in the summary only for an unattended park whose own
   // comment was withheld: a person's session asks them otherwise.
@@ -276,5 +277,5 @@ export const publishVerdict = (
     writeStopping({effects, mainRoot, pr}, stoppingTarget, stopping);
   }
 
-  return published;
+  return {...published, securityRecord};
 };

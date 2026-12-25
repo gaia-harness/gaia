@@ -57,8 +57,12 @@ export const recordPreexisting = async (
         await provePreexisting(context, finding, runner)
       : undefined;
 
-    if (proof === undefined) others.push(finding);
-    else finding.outcome = 'recorded';
+    if (proof === undefined) {
+      others.push(finding);
+    } else {
+      finding.outcome = 'recorded';
+      finding.preexisting = proof;
+    }
   }
 
   return others;

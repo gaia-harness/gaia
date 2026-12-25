@@ -34,6 +34,33 @@ export const isUnfixedSecurity = (finding: Finding): boolean =>
 export const isStandingSecurity = (finding: Finding): boolean =>
   isUnfixedSecurity(finding) && finding.outcome !== 'refuted';
 
+/**
+ * A security finding this run recorded instead of parking on, since the merge
+ * base is proven to have it already. One a later review reopened is not.
+ */
+export const isRecordedPreexisting = (finding: Finding): boolean =>
+  finding.preexisting !== undefined && finding.outcome === 'recorded';
+
+/** What every local security file says of a finding. */
+export const recordedDetail = ({
+  failureScenario,
+  file,
+  id,
+  line,
+  severity,
+  summary,
+}: Finding): Pick<
+  Finding,
+  'failureScenario' | 'file' | 'id' | 'line' | 'severity' | 'summary'
+> => ({
+  failureScenario,
+  file,
+  id,
+  ...(line === undefined ? {} : {line}),
+  severity,
+  summary,
+});
+
 /** The security record's file name for `pr`. */
 export const securityRecordName = (pr: number): string => `security-${pr}.json`;
 
@@ -82,7 +109,9 @@ export const readStandingSecurity = ({
  * `isAdded` keeps the earlier entries ahead of these: a run cleared by accepts
  * holds only part of the accepted findings' detail. An earlier record that
  * cannot be parsed is then left as it is, and this run's own findings go to
- * `security-<pr>.<time>.json` beside it.
+ * `security-<pr>.<time>.json` beside it. A finding proven to be on the merge
+ * base replaces its own earlier entry, which has no proof. Returns the file it
+ * wrote, or undefined when it wrote none.
  */
 export const writeSecurityRecord = (
   {
@@ -93,7 +122,7 @@ export const writeSecurityRecord = (
   }: {effects: Effects; isAdded?: boolean; mainRoot: string; pr: number},
   head: string,
   findings: readonly Finding[]
-): void => {
+): string | undefined => {
   const file = path.join(recordDirectory(mainRoot), securityRecordName(pr));
   const text = isAdded ? effects.readFile(file) : undefined;
   const earlier = writtenRecordSchema.safeParse(
@@ -101,37 +130,39 @@ export const writeSecurityRecord = (
   );
 
   const unfixed = findings.filter(isUnfixedSecurity).map((finding) => ({
-    failureScenario: finding.failureScenario,
-    file: finding.file,
-    id: finding.id,
-    ...(finding.line === undefined ? {} : {line: finding.line}),
+    ...recordedDetail(finding),
     outcome: finding.outcome,
-    severity: finding.severity,
-    summary: finding.summary,
+    ...(isRecordedPreexisting(finding) ? {proof: finding.preexisting} : {}),
   }));
 
-  const write = (target: string, recorded: readonly object[]): void => {
+  const write = (target: string, recorded: readonly object[]): string => {
     effects.writeFile(
       target,
       `${JSON.stringify({findings: recorded, head, pr, schema: 1}, null, 2)}\n`
     );
+
+    return target;
   };
 
   if (!earlier.success) {
     // The unreadable record stays for a person, and keeps later runs full.
     const stamp = effects.now().toISOString().replaceAll(':', '-');
 
-    if (unfixed.length > 0) {
-      write(file.replace(/\.json$/, `.${stamp}.json`), unfixed);
-    }
-
-    return;
+    return unfixed.length > 0 ?
+        write(file.replace(/\.json$/, `.${stamp}.json`), unfixed)
+      : undefined;
   }
 
-  const kept = new Set(earlier.data.findings.map(entryKey));
+  const proven = new Set(
+    findings.filter(isRecordedPreexisting).map((finding) => entryKey(finding))
+  );
+  const carried = earlier.data.findings.filter(
+    (entry) => !proven.has(entryKey(entry))
+  );
+  const kept = new Set(carried.map(entryKey));
 
-  write(file, [
-    ...earlier.data.findings,
+  return write(file, [
+    ...carried,
     ...unfixed.filter((finding) => !kept.has(entryKey(finding))),
   ]);
 };
