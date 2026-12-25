@@ -1,0 +1,173 @@
+/**
+ * The last question before the run parks on a security finding: whether the
+ * merge base already has the behavior. One that is proven to be there is
+ * recorded for a person, since parking this pull request makes nothing safer.
+ */
+import {settlingAccepts} from './accept-settle.js';
+import {isAcceptedFinding} from './accept.js';
+import {sandboxRunner} from './check-sandbox.js';
+import type {CheckRunner} from './check-sandbox.js';
+import {isProtectedCritical} from './leftover-settle.js';
+import {hunksBetween, isLineRemoved, shiftedLine} from './line-shift.js';
+import {provePreexisting} from './preexisting-check.js';
+import {findingFile, isFlagged, statedProblem} from './run-security.js';
+import {sameDefectOrigin} from './same-defect.js';
+import {isRecordedPreexisting} from './security-record.js';
+import type {Finding, FlowContext} from './state.js';
+import {isCriticalOrMajor, severities} from './state.js';
+
+/**
+ * A sibling the fixer reported carries its origin's flag even when the origin
+ * is held as security only for its file, so its mark counts only when the
+ * origin's own reviewer flagged it. An origin that cannot be found counts as
+ * not flagged.
+ */
+const isFlaggedByReviewer = (
+  findings: readonly Finding[],
+  finding: Finding
+): boolean => {
+  if (finding.source !== 'sibling') return true;
+
+  const id = sameDefectOrigin(finding.summary);
+  const origin = findings.find((entry) => entry.id === id);
+
+  return (
+    origin !== undefined &&
+    isFlagged(origin) &&
+    isFlaggedByReviewer(findings, origin)
+  );
+};
+
+// Whether the two cite one line, counted in the commit that raised each.
+const isSameLine = (
+  context: FlowContext,
+  recorded: Finding,
+  raised: Finding
+): boolean => {
+  const {line, raisedAt: from} = recorded;
+  const {raisedAt: to} = raised;
+
+  if (line === undefined || raised.line === undefined) {
+    return line === raised.line;
+  }
+
+  if (from === to) return line === raised.line;
+  if (from === undefined || to === undefined) return false;
+
+  const file = findingFile(recorded);
+  const hunks = hunksBetween(context, {file, from, to});
+
+  return (
+    hunks !== undefined &&
+    !isLineRemoved(line, hunks) &&
+    shiftedLine(line, hunks) === raised.line
+  );
+};
+
+/**
+ * Drops from the run each of `found` that raises again a security finding
+ * already recorded as on the merge base (reviews are never told of those), so
+ * one problem is checked, fixed and counted once. It must cite the same file,
+ * line and stated problem: a second instance stays its own finding and parks
+ * unless it is proven too. The recorded one takes the higher severity of the
+ * two. Returns whether a finding is still held, for the caller's own lists.
+ */
+export const dropRecordedReRaised = (
+  context: FlowContext,
+  found: readonly Finding[]
+): ((finding: Finding) => boolean) => {
+  const recorded = context.state.findings.filter(
+    (entry) => isRecordedPreexisting(entry) && !found.includes(entry)
+  );
+  const dropped = new Set(
+    found.filter((raised) => {
+      if (!isFlagged(raised)) return false;
+
+      const prior = recorded.find(
+        (entry) =>
+          findingFile(entry) === findingFile(raised) &&
+          statedProblem(entry.summary) === statedProblem(raised.summary) &&
+          isSameLine(context, entry, raised)
+      );
+
+      if (prior === undefined) return false;
+
+      prior.notes.push(`raised again as ${raised.id}`);
+
+      if (
+        severities.indexOf(raised.severity) < severities.indexOf(prior.severity)
+      ) {
+        prior.severity = raised.severity;
+      }
+
+      return true;
+    })
+  );
+  const isKept = (finding: Finding): boolean => !dropped.has(finding);
+
+  context.state.findings = context.state.findings.filter(isKept);
+
+  return isKept;
+};
+
+/**
+ * Whether the run would park on `finding` only because nothing fixed it. A
+ * failing security test parks for what this run's own fix did, and a
+ * requirement conflict for a decision a person owes. A finding marked security
+ * only for its file or its words is not one its reviewer called a security
+ * problem. One whose abandoned fix discarded a failing security test keeps the
+ * run from ending clean whatever is proven, and the park on that test alone
+ * offers nothing to accept, so the finding stays for a park to name.
+ */
+const isUnfixedPark = (context: FlowContext, finding: Finding): boolean => {
+  if (
+    !isFlagged(finding) ||
+    !isFlaggedByReviewer(context.state.findings, finding) ||
+    !isCriticalOrMajor(finding) ||
+    finding.challenger === 'requirement-conflict' ||
+    finding.discardedTestTargets !== undefined ||
+    context.state.findings.some(({discardedTestTargets}) =>
+      discardedTestTargets?.includes(finding.id)
+    ) ||
+    finding.source.startsWith('security-test-')
+  ) {
+    return false;
+  }
+
+  return (
+    finding.outcome === 'open' ||
+    isProtectedCritical(finding) ||
+    (finding.outcome === 'scope-exceeded' &&
+      !isAcceptedFinding(settlingAccepts(context.state), finding))
+  );
+};
+
+/**
+ * Records each of `findings` that is an unfixed security finding the merge base
+ * is proven to have already, and returns the others. Call it with what the run
+ * is about to park on, right before that park: each proof costs a model call.
+ */
+export const recordPreexisting = async (
+  context: FlowContext,
+  findings: readonly Finding[],
+  runner: CheckRunner = sandboxRunner
+): Promise<Finding[]> => {
+  const others: Finding[] = [];
+
+  for (const finding of findings) {
+    const proof =
+      isUnfixedPark(context, finding) ?
+        // eslint-disable-next-line no-await-in-loop -- one check at a time: the sandboxed scripts are timed, and running together would slow each other
+        await provePreexisting(context, finding, runner)
+      : undefined;
+
+    if (proof === undefined) {
+      others.push(finding);
+    } else {
+      finding.outcome = 'recorded';
+      finding.preexisting = proof;
+    }
+  }
+
+  return others;
+};

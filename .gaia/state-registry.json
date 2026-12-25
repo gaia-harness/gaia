@@ -408,7 +408,7 @@
       "kind": "dir",
       "scope": "main-only",
       "keyed_by": null,
-      "why": "One verdict record per audited head (`record-<sha>.json`), written by `gaia audit run`. Lives in the protected folder so Claude's tools cannot forge a clean verdict. Keyed by head, not branch, so no branch-spent reap applies.",
+      "why": "The verdict records, accepts, stopping files and local security records of `gaia audit run`, proofs included. Lives in the protected folder so Claude's tools cannot forge a clean verdict. Keyed by head or pull request, not branch, so no branch-spent reap applies.",
       "writer": "code",
       "retention": {
         "class": "keep"

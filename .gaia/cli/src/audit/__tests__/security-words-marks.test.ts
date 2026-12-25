@@ -152,21 +152,26 @@ describe('a Minor a park withheld', () => {
       expect(rerunContext.state.withheldDeferred).toBeUndefined();
     });
 
-    test('counts two findings stating one problem at two lines apart', async () => {
+    // The record can hold one finding twice, and a rerun can raise one twice, so
+    // one problem in one file takes off one, whatever the ids and lines.
+    test.each([
+      ['two findings are raised again', 'review#8', 40, 40],
+      ['one is held twice, its line moved', flagged().id, 40, 40],
+      ['one is held twice, under a new id', 'pr-review#1', 10, 40],
+      ['one is held twice, both changed', 'pr-review#1', 12, 40],
+      ['one of two is raised twice', 'review#8', 40, 10],
+    ])('takes off one when %s', async (_name, id, line, raisedLine) => {
       const {context: rerunContext} = await rerun([], {
         prReview: [
           flagged({id: 'pr-review#1', line: 10, outcome: 'recorded'}),
-          flagged({id: 'pr-review#2', line: 40, outcome: 'recorded'}),
+          flagged({id: 'pr-review#2', line: raisedLine, outcome: 'recorded'}),
         ],
         runStages,
-        securityRecord: [
-          flagged({line: 10}),
-          flagged({id: 'review#8', line: 40}),
-        ],
+        securityRecord: [flagged({line: 10}), flagged({id, line})],
         withheldDeferred: 2,
       });
 
-      expect(rerunContext.state.withheldDeferred).toBeUndefined();
+      expect(rerunContext.state.withheldDeferred).toBe(1);
     });
 
     test('is still counted when that PR review does not raise it again', async () => {

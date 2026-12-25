@@ -3,10 +3,7 @@ import {
   settleAcceptedOverBudget,
   settlingAccepts,
 } from './accept-settle.js';
-import {confirmedFindings, publicName, publicStem} from './challenge.js';
-import {firstSentence} from './comment-format.js';
-import {redirectFinding} from './direction-check.js';
-import {parkOnDiscardedTest} from './discarded-test.js';
+import {confirmedFindings} from './challenge.js';
 import {
   recordUnchangedSiblings,
   withoutReportedSiblings,
@@ -14,18 +11,17 @@ import {
 import type {FixOutcome} from './fix.js';
 import type {FlowSteps} from './flow-steps.js';
 import {settleConflicts} from './judge.js';
-import {isProtectedCritical, parkProtectedCritical} from './leftover-settle.js';
 import {
   authoredOpenMinors,
-  deferByDriver,
   isLoopAuthoredMinor,
   PAST_REACH_NOTE,
 } from './minor-rubric.js';
-import type {RaisedIn} from './minor-rubric.js';
-import {AuditStop, explainedPark} from './model.js';
+import {AuditStop} from './model.js';
+import {dropRecordedReRaised} from './preexisting-settle.js';
 import {foldTriedMinors} from './re-raised-minors.js';
 import {isCarriedJudged} from './re-report.js';
 import {fixReviewRange} from './scoped-review.js';
+import {isRecordedPreexisting} from './security-record.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PROSE_SOURCE} from './state.js';
 
@@ -50,33 +46,6 @@ export type Flow = {
 type FixFlow = Pick<Flow, 'context' | 'heldOut'> & {
   steps: Pick<FlowSteps, 'checkDirection' | 'runFix'>;
 };
-
-// The findings that each stand for a failing security test: held out, or
-// discarded with an abandoned fix.
-const standingSecurityTests = ({state}: FlowContext): Finding[] =>
-  state.findings.filter(
-    (finding) =>
-      finding.discardedTestTargets !== undefined ||
-      (finding.outcome === 'open' &&
-        finding.source.startsWith('security-test-'))
-  );
-
-// What a park on `finding` alone offers for an accept. Its list takes in every
-// finding still standing (`acceptableStopping`), so it offers nothing when that
-// takes in a failing security test the judge's own park would not have offered
-// (`offeredByJudge` holds those it would): accepting the list would waive it.
-const offeredAlone = (
-  context: FlowContext,
-  finding: Finding,
-  offeredByJudge: ReadonlySet<Finding>
-): readonly Finding[] =>
-  (
-    standingSecurityTests(context).every(
-      (test) => test === finding || offeredByJudge.has(test)
-    )
-  ) ?
-    [finding]
-  : [];
 
 // Every fix of a reviewed finding passes here, so each judge's direction is
 // checked once, before any fixer is paid to follow it, and only for a finding
@@ -162,12 +131,45 @@ const needsOwnFix = ({loop}: FlowContext, rest: readonly Finding[]): boolean =>
     )
   : confirmedFindings(rest).length > 0;
 
+// A fix abandoned over a budget parks unless the proof that the merge base has
+// the finding lets the run go on. In the default flow nothing later retries the
+// findings that abandon left open, so they are fixed again here. Each retry
+// follows at least one more finding being recorded, so it ends.
+const fixPastProven = async (
+  flow: FixFlow,
+  label: string,
+  findings: readonly Finding[]
+): Promise<FixOutcome> => {
+  const open = openFindings(findings);
+  const fix = await fixAndHold(flow, label, findings);
+
+  if (fix.abandoned === undefined || !open.some(isRecordedPreexisting)) {
+    return fix;
+  }
+
+  // Without `abandoned`: the run goes past this one.
+  const settled: FixOutcome = {
+    after: fix.after,
+    before: fix.before,
+    heldOut: fix.heldOut,
+    isCommitted: fix.isCommitted,
+  };
+  const left = openFindings(open);
+
+  if (left.length === 0) return settled;
+
+  const retry = await fixPastProven(flow, `${label}-retry`, left);
+
+  return {...retry, heldOut: [...fix.heldOut, ...retry.heldOut]};
+};
+
 /**
  * One round's fix. An authored Minor goes in its own fix after the round's
  * other one (`needsOwnFix`), so an overrun of a Minor's scope budget that does
  * not separate abandons only the Minors' fix. When the first fix is
  * abandoned the bound stops on that abandon as it would with no Minors in the
- * round: the PR review's fix, in the flows that run one, retries them.
+ * round: the PR review's fix, in the flows that run one, retries them. An
+ * abandon the run goes past on a proof is not one (`fixPastProven`).
  */
 export const fixRound = async (
   flow: FixFlow,
@@ -178,10 +180,10 @@ export const fixRound = async (
   const rest = findings.filter((finding) => !minors.includes(finding));
 
   if (minors.length === 0 || !needsOwnFix(flow.context, rest)) {
-    return fixAndHold(flow, label, findings);
+    return fixPastProven(flow, label, findings);
   }
 
-  const first = await fixAndHold(flow, label, rest);
+  const first = await fixPastProven(flow, label, rest);
 
   if (first.abandoned !== undefined) return first;
 
@@ -243,7 +245,9 @@ export const withReopened = async (
   const settled = findings.filter(
     (finding) => finding.outcome !== 'open' && finding.outcome !== 'fixed'
   );
-  const added = foldTriedMinors(context, await review());
+  const raised = await review();
+  const isUnrecorded = dropRecordedReRaised(context, raised);
+  const added = foldTriedMinors(context, raised.filter(isUnrecorded));
   const unchallenged = [
     ...[...openMinors, ...openFindings(fixedMinors)].filter(isCriticalOrMajor),
     ...openFindings(settled),
@@ -274,110 +278,4 @@ export const reviewFix = async (
   await challenge(flow, unchallenged);
 
   return found;
-};
-
-// A redirect buys one fix and one fix review; a confirmed Critical or Major
-// after it parks, with no second judging. It fixes none of its Minors: the full
-// loop defers the authored ones, since no fix review is left to check their fix,
-// and none is left after the last fix round either. In the specialist flow an
-// authored one stays open for the PR review's fix, or is recorded when that has
-// run.
-const followRedirect = async (
-  flow: Flow,
-  {approach, finding}: {approach: string; finding: Finding},
-  raisedIn: RaisedIn
-): Promise<void> => {
-  const label = `judge-redirect-${publicStem(flow.context, finding)}`;
-
-  redirectFinding(finding, approach);
-
-  // Those the judge's park would have offered: this fix's own are not.
-  const judged = new Set(standingSecurityTests(flow.context));
-  const fix = await fixAndHold(flow, label, [finding]);
-
-  if (!fix.isCommitted) {
-    const offered = offeredAlone(flow.context, finding, judged);
-
-    if (isProtectedCritical(finding)) parkProtectedCritical(offered);
-
-    throw park(
-      `the judge's redirect for ${publicName(finding)} committed nothing`,
-      offered
-    );
-  }
-
-  if (isProtectedCritical(finding)) parkProtectedCritical([finding]);
-
-  const found = await reviewFix(flow, `${label}-fix-review`, fix);
-
-  deferByDriver(
-    flow.context,
-    authoredOpenMinors(flow.context, found),
-    raisedIn
-  );
-
-  // A re-report that reopens `finding` puts it in `found` too.
-  const standing = confirmedFindings([...new Set([...found, finding])]);
-  const [stands] = standing;
-
-  if (stands !== undefined) {
-    throw park(
-      `a confirmed ${stands.severity} stands after the judge's redirect: ${publicName(stands)}`,
-      standing
-    );
-  }
-};
-
-// Every confirmed Critical or Major left at the cap goes to the judge, who
-// can refute it with evidence, redirect the repair once, or park; never
-// accept it. `raisedIn` places a redirect's fix review in the loop.
-export const judgeStanding = async (
-  flow: Flow,
-  why: string,
-  raisedIn: RaisedIn
-): Promise<void> => {
-  const {context, heldOut, isParkHeld, steps} = flow;
-  const candidates = [...new Set([...context.state.findings, ...heldOut])];
-
-  heldOut.length = 0;
-  parkProtectedCritical(candidates.filter(isProtectedCritical));
-
-  const standing = confirmedForRepair(context, candidates);
-
-  for (const finding of standing) {
-    // A redirect edits the tree the next ruling reads, and an earlier
-    // redirect may already have settled this finding.
-    if (finding.outcome === 'open') {
-      // eslint-disable-next-line no-await-in-loop -- each ruling reads the tree the previous redirect left
-      const ruling = await steps.judgeFinding(context, finding, why);
-
-      if (ruling.decision === 'park') {
-        // Published; a security finding's reasoning describes the open hole.
-        throw explainedPark(
-          finding.isSecurity ?
-            'the judge parked a security finding (reasoning recorded locally)'
-          : `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300),
-          [finding]
-        );
-      }
-
-      if (ruling.decision === 'refute') {
-        finding.outcome = 'refuted';
-        const reason = firstSentence(ruling.reasoning);
-
-        finding.refutation = {by: 'Judge', reason};
-      } else {
-        // eslint-disable-next-line no-await-in-loop -- a redirect's fix and review must finish before the next ruling
-        await followRedirect(
-          flow,
-          {approach: ruling.approach, finding},
-          raisedIn
-        );
-      }
-    }
-  }
-
-  // The redirects above are the last retry of anything this bound fixed,
-  // unless the caller holds the park for a later fix round that retries it.
-  if (isParkHeld !== true) parkOnDiscardedTest(context);
 };

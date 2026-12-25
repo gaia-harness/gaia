@@ -305,8 +305,8 @@ export const assessFixBudget = (
 
 /**
  * Abandons the fix when `assessFixBudget` finds it past its budget, so
- * nothing is committed; `settleAbandonedFix` parks on it when a Critical or
- * Major is past its budget. A security finding's path stays out of the shown
+ * nothing is committed; `settleAbandonedFix` decides whether the run parks on
+ * it. A security finding's path stays out of the shown
  * reason.
  */
 export const checkFixBudget = (
