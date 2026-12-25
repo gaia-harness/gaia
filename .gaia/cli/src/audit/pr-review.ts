@@ -212,16 +212,17 @@ const attemptReview = async (
   const previousReport = path.join(paths.directory, 'pr-review-first.json');
   const step = `pr-review-${attempt}`;
 
-  const removeOutput = (): void => {
+  let cutOff = previous;
+
+  // Kept beside the output, never as it: a second call that writes nothing
+  // must not be answered by the first one's report.
+  const setAside = (report: PrReviewReport): void => {
+    cutOff = report;
+    context.effects.writeFile(previousReport, report.text);
     context.effects.run('rm', ['-f', '--', output]);
   };
 
-  if (previous !== undefined) {
-    // Kept beside the output, never as it: a second call that writes nothing
-    // must not be answered by the first one's report.
-    context.effects.writeFile(previousReport, previous.text);
-    removeOutput();
-  }
+  if (previous !== undefined) setAside(previous);
 
   const snapshot = guard(context, [
     'snapshot',
@@ -267,9 +268,11 @@ const attemptReview = async (
     label: 'PR review',
     ownsTimeoutRetry: true,
     prepareRetry: () => {
-      removeOutput();
+      const report = readReport(context.effects.readFile(output) ?? '', {});
 
-      return prompt;
+      setAside(report);
+
+      return [prompt, ...restartLines(report, previousReport)].join('\n');
     },
     prompt,
     shape: 'agentWrite',
@@ -295,7 +298,12 @@ const attemptReview = async (
     throw unfinishedPark('the PR reviewer changed the tree');
   }
 
-  return readReport(context.effects.readFile(output) ?? '', result);
+  const report = readReport(context.effects.readFile(output) ?? '', result);
+
+  // A second call cut off before it copied the first one's findings loses none.
+  return isUsable(report) || report.findings.length > 0 ?
+      report
+    : {...report, findings: cutOff?.findings ?? []};
 };
 
 /** What the PR review answered, before any of it is recorded. */
@@ -348,7 +356,7 @@ export const readPrReview = async (
   if (isUsable(last)) return {raw: last.findings, reviewedHead};
 
   return {
-    raw: last.findings.length > 0 ? last.findings : first.findings,
+    raw: last.findings,
     reviewedHead,
     stop: unfinishedPark(stopReason(last)),
   };

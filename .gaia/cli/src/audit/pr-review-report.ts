@@ -29,7 +29,10 @@ const isUnfinishedEntry = (
 /** Reads what a reviewer call left in its report file. */
 export const readReport = (
   text: string,
-  {isRetried = false, isTimedOut = false}: CallResult
+  {
+    isRetried = false,
+    isTimedOut = false,
+  }: Pick<CallResult, 'isRetried' | 'isTimedOut'>
 ): PrReviewReport => {
   const entries = parseArray(text);
   const unfinished = entries?.find((entry) => isUnfinishedEntry(entry));

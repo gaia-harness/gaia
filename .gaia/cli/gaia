@@ -39945,7 +39945,10 @@ var callWithRetry = async (context, spec, call) => {
 
 // src/audit/pr-review-report.ts
 var isUnfinishedEntry = (entry) => isRecord(entry) && entry.unfinished === true;
-var readReport2 = (text, { isRetried = false, isTimedOut = false }) => {
+var readReport2 = (text, {
+  isRetried = false,
+  isTimedOut = false
+}) => {
   const entries = parseArray(text);
   const unfinished = entries?.find((entry) => isUnfinishedEntry(entry));
   const read = Array.isArray(unfinished?.read) ? unfinished.read : [];
@@ -40096,13 +40099,13 @@ var attemptReview = async (context, paths, previous) => {
   const output2 = path68.join(paths.directory, "pr-review.json");
   const previousReport = path68.join(paths.directory, "pr-review-first.json");
   const step = `pr-review-${attempt}`;
-  const removeOutput = () => {
+  let cutOff = previous;
+  const setAside = (report3) => {
+    cutOff = report3;
+    context.effects.writeFile(previousReport, report3.text);
     context.effects.run("rm", ["-f", "--", output2]);
   };
-  if (previous !== void 0) {
-    context.effects.writeFile(previousReport, previous.text);
-    removeOutput();
-  }
+  if (previous !== void 0) setAside(previous);
   const snapshot = guard(context, [
     "snapshot",
     "--root",
@@ -40144,8 +40147,9 @@ var attemptReview = async (context, paths, previous) => {
     label: "PR review",
     ownsTimeoutRetry: true,
     prepareRetry: () => {
-      removeOutput();
-      return prompt;
+      const report3 = readReport2(context.effects.readFile(output2) ?? "", {});
+      setAside(report3);
+      return [prompt, ...restartLines(report3, previousReport)].join("\n");
     },
     prompt,
     shape: "agentWrite",
@@ -40167,7 +40171,8 @@ var attemptReview = async (context, paths, previous) => {
     });
     throw unfinishedPark("the PR reviewer changed the tree");
   }
-  return readReport2(context.effects.readFile(output2) ?? "", result);
+  const report2 = readReport2(context.effects.readFile(output2) ?? "", result);
+  return isUsable(report2) || report2.findings.length > 0 ? report2 : { ...report2, findings: cutOff?.findings ?? [] };
 };
 var readPrReview = async (context, stepsBeside = []) => {
   const directory = makeTempDirectory(context, "the PR review");
@@ -40193,7 +40198,7 @@ var readPrReview = async (context, stepsBeside = []) => {
   const last = isUsable(first) || first.isRetried ? first : await attemptReview(context, paths, first);
   if (isUsable(last)) return { raw: last.findings, reviewedHead };
   return {
-    raw: last.findings.length > 0 ? last.findings : first.findings,
+    raw: last.findings,
     reviewedHead,
     stop: unfinishedPark(stopReason(last))
   };

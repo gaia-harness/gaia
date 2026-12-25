@@ -135,25 +135,51 @@ describe('a PR review stopped at its time limit', () => {
     }
   );
 
-  test("a second try after a rate limit starts without the first one's report", async () => {
-    const {context, effects} = setup([
-      {report: [found('early')], result: {isOk: false}},
-    ]);
-    const {call} = context;
+  test.each<[string, object[], string[]]>([
+    [
+      'finishes the report',
+      [found('early'), found('later')],
+      ['early', 'later'],
+    ],
+    ['only just starts its report', [unfinished()], ['early']],
+  ])(
+    'a second try after a rate limit goes on from the first one’s report, and %s',
+    async (_title, report, kept) => {
+      const {context, effects, prompts} = setup([
+        {
+          report: [unfinished('src/a.ts'), found('early')],
+          result: {isOk: false},
+        },
+        {report},
+      ]);
+      const {call, state} = context;
+      const output = `${SCRATCH}/pr-review.json`;
+      let isOutputLeft = true;
 
-    context.call = async (spec) => {
-      const result = await call(spec);
+      context.call = async (spec) => {
+        const {prepareRetry, ...rest} = spec;
 
-      spec.prepareRetry?.();
+        await call(spec);
 
-      return {...result, isRetried: true};
-    };
+        const prompt = prepareRetry?.() ?? '';
 
-    await expect(runPrReview(context)).rejects.toMatchObject({
-      message: 'the PR reviewer left no findings array after a retry',
-    });
-    expect(effects.files.has(`${SCRATCH}/pr-review.json`)).toBe(false);
-  });
+        isOutputLeft = effects.files.has(output);
+
+        return {...(await call({...rest, prompt})), isRetried: true};
+      };
+
+      await runPrReview(context).catch(() => {});
+
+      expect(isOutputLeft).toBe(false);
+      expect(prompts).toHaveLength(2);
+      expect(prompts[1]).toContain(`${SCRATCH}/pr-review-first.json`);
+      expect(prompts[1]).toContain('src/a.ts');
+      expect(summaries(context)).toEqual(kept);
+      expect(state.hasPrReviewRun).toBe(
+        kept.includes('later') ? true : undefined
+      );
+    }
+  );
 
   test('stops an audit whose first review beside it succeeded', async () => {
     const {context} = setup([
