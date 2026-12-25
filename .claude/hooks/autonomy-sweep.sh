@@ -605,7 +605,7 @@ fi
 autonomy_active "$tree_root" || exit 0
 
 PARK_COMMAND="$PARK_SCRIPT --reason question --detail '<one line: what needs a human, and the command and step to resume from>' --root $(printf '%q' "$tree_root")"
-PARK_INSTRUCTION="Park this run: $PARK_COMMAND (add --pr <n> when the branch has a pull request), then stop. If it reports that a park is already pending, end this task and say in your final message what needs a human. Until the run is parked, every call but Read, Grep, Glob and the park command is refused."
+PARK_INSTRUCTION="Park this run: $PARK_COMMAND (add --pr <n> when the branch has a pull request), then stop. If it reports that a park is already pending, end this task and say in your final message what needs a human. While the tree is held, every call but Read, Grep, Glob and the park command is refused."
 
 # next_step: print PARK_INSTRUCTION, or what a sub-agent does instead.
 next_step() {

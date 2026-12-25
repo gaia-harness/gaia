@@ -92,8 +92,8 @@ park_usage() {
 # shellcheck source=/dev/null
 . "$PARK_SCRIPT_DIRECTORY/usage-lib.sh" || park_fail "cannot load usage-lib.sh" 2
 
-# release_hold: remove the tree's pending-park marker, which holds every call
-# but a read and this script while the autonomy sweep waits for the run to park.
+# release_hold: remove the tree's pending-park marker. While it stands, the
+# autonomy sweep refuses every call but a read and this script.
 # The path is autonomy_pending_park_file's (autonomy-lib.sh), spelled here
 # because a merge can leave that library conflicted, itself a reason to park.
 release_hold() {
