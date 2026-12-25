@@ -249,7 +249,7 @@ cites() {
   cites 'see frontend/app/x.ts:3' apps/web/app/x.ts
 }
 
-@test "a citation of a spaced name in parentheses voids the record when the file changes" {
+@test "a citation of a file name with spaces and parentheses voids the record when the file changes" {
   cites 'see `wiki/concepts/Local Sync (Concept).md:12`' 'wiki/concepts/Local Sync (Concept).md'
 }
 
