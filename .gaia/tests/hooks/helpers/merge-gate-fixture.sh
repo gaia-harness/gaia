@@ -221,11 +221,12 @@ mgf_status_success() {
     > "$MGF_STUB_DIRECTORY/statuses.json"
 }
 
-# mgf_run_merge [command] [hook]: drive the gate from REPO with a Bash payload,
+# mgf_run_merge [command] [hook]: drive the gate from REPO with a Bash payload
+# (plus the fields of HOOK_AGENT, a JSON object, as a sub-agent's carries),
 # stdout and stderr captured separately (needs bats >= 1.5.0).
 mgf_run_merge() {
   local command="${1:-gh pr merge 12 --squash}" hook="${2:-$MGF_HOOK}" payload
-  payload="$(jq -n -c --arg command "$command" '{tool_name: "Bash", tool_input: {command: $command}}')"
+  payload="$(jq -n -c --arg command "$command" --argjson agent "${HOOK_AGENT:-null}" '{tool_name: "Bash", tool_input: {command: $command}} + $agent')"
   # shellcheck disable=SC2016 # the inner bash expands its own positionals
   run --separate-stderr bash -c 'cd "$1" && printf %s "$2" | bash "$3"' _ "$REPO" "$payload" "$hook"
 }

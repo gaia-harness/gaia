@@ -13,6 +13,7 @@ import {hunksBetween, shiftedLine} from './line-shift.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {isCriticalOrMajor, isPolishReason, logEvent} from './state.js';
 import {git, gitText, lines} from './step-helpers.js';
+import {markSuiteOwed} from './suite-owed.js';
 
 const auditCommitSubject = (label: string): string =>
   `fix(audit): address ${label} findings`;
@@ -183,6 +184,13 @@ const applyEntry = async (
 
     if (claimed.some((file) => committedPaths.includes(file))) {
       finding.outcome = 'fixed';
+    } else if (
+      claimed.some((file) => session.earlierPathsOf(finding).includes(file))
+    ) {
+      finding.outcome = 'fixed';
+      finding.notes.push(
+        `fix ${session.round}: repaired by an earlier fix of the same round`
+      );
     } else {
       finding.notes.push(
         `fix ${session.round}: the fixer claimed a repair the committed tree does not show`
@@ -269,6 +277,11 @@ export const commitAndPush = async (
     return [];
   }
 
+  // Before the commit: a run stopped as it lands must leave the record.
+  const owed =
+    session.context.suite === undefined ?
+      undefined
+    : markSuiteOwed(session.context);
   const commit = await runBoundedAsync(
     session.context,
     COMMIT_TIMEOUT_SECONDS,
@@ -292,6 +305,8 @@ export const commitAndPush = async (
   if (commit.exitCode !== 0) {
     const output = (commit.stdout + commit.stderr).trim().slice(-300);
 
+    owed?.restore();
+
     throw new FixAbandoned(`commit refused: ${output}`, 'commit refused');
   }
 
@@ -299,7 +314,14 @@ export const commitAndPush = async (
   record.isCommitted = true;
   record.outcome = 'committed';
 
-  await pushFix(session, findings, record);
+  owed?.name(record);
+
+  try {
+    await pushFix(session, findings, record);
+  } finally {
+    // The refused push took its commit back.
+    if (record.after === record.before) owed?.restore();
+  }
 
   return staged;
 };

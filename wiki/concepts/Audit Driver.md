@@ -26,6 +26,20 @@ The exception also covers the committed CLI bundles, when the merge base's `.gai
 
 The run uses the merge base's prompts, checklists, scripts, conventions and `.gaia/audit/path-classes.json`. A branch's own edits to them take effect only after it merges.
 
+## A call that fails
+
+A model call that fails in a way a second try can clear is tried once more. No call is tried more than twice. A failed or cut-off review is never read as one that found nothing.
+
+| Failure | What the run does | When it fails again |
+| --- | --- | --- |
+| A call that hangs (past its deadline, or silent for 12 minutes) or ends with no result | Stops it if it still runs and starts it again. A fixer's or test writer's half-done edits are undone first, and the fix verifier's own retry stays unspent. When a command that a stopped or dead fixer or test writer started may still be running, after either try, the run parks instead. A stopped call that had already printed a successful result keeps it | Abandons the fix, or treats the step as failed: a review parks |
+| Rate limit or overloaded API | Waits until the limit ends, or a minute when none is named, then tries again. A limit ending more than 15 minutes later is not waited for | Stops as interrupted (exit 4); run the audit again. The test value check is skipped with a note instead, and the run parks when the limit stops the pre-existing security check or leaves a requirement conflict unsettled |
+| A read-only call left new files in the tree | Moves them to `calls/<step>.stray/` in the run's audit folder and tries again, with no other read-only call running. When a step running beside the call failed, as a PR review does when the files appear during it, the run parks at once | Parks |
+| A PR review cut off before its report is whole, or whose call failed | Starts a second review from the first one's report | Parks, and keeps the findings either report holds, or only the second one's when that report was finished |
+| Required checks still unfinished at the end of the CI wait | Cancels and reruns the GitHub Actions runs behind them once (for a required check GitHub does not list on the head yet, every run still going there, an unrelated one included), then waits again. A run that finished by itself first is not started again | Parks. When GitHub did not start a cancelled run again, the reason names that run, as does the reason of an audit interrupted before starting it again |
+
+An unexpected error in the driver itself parks with its class in the reason (`driver error: TypeError, ...`).
+
 ## The verdict
 
 A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main checkout, one summary comment on the pull request, and the `GAIA-Audit` status.
@@ -41,6 +55,6 @@ A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main 
 
 A person types `audit-accept <pr> <n>: <reason>` as the whole prompt. The numbers are in `stopping-<pr>.json` beside the record.
 
-- To clear the park, accept every finding it lists, then run again on the same head. After a new commit, a moved merge base, or only some accepts, each accept is just a ruling the next audit weighs. An accept of a security finding is not even that: the next audit's reviewers never see it, so they can raise the finding again.
+- To clear the park, accept every finding it lists, then run again on the same head. The rerun still runs a full test suite a fix owes, and parks when it does not pass: no accept waives it. After a new commit, a moved merge base, or only some accepts, each accept is just a ruling the next audit weighs. An accept of a security finding is not even that: the next audit's reviewers never see it, so they can raise the finding again.
 - A park on a requirement conflict lists only the conflicts: accepting them settles those, and the next run audits again and fixes or parks on the rest.
 - No accept counts when the pull request changes `.claude/settings.json`, `apps/web/.claude/settings.json`, `.claude/hooks/audit-loop-grant.sh`, `.claude/hooks/block-scheduled-audit-line.sh`, or a library either hook loads.

@@ -5,9 +5,9 @@
  */
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
-import {snapshotTree} from '../audit/model.js';
 import {killLiveChildren} from '../audit/supervise.js';
 import type {ChildRegistry} from '../audit/supervise.js';
+import {snapshotTree} from '../audit/tree-check.js';
 import {
   answeredSoFar,
   dropCounts,

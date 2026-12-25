@@ -21,6 +21,10 @@ export type CheckRow = {
 // head it sits on but is no evidence the check was red.
 export type CheckState = 'fail' | 'pass' | 'pending' | 'stopped';
 
+/** The GitHub Actions run a check's `url` belongs to, if any. */
+export const runIdOf = (url: string): string | undefined =>
+  /\/actions\/runs\/(\d+)/.exec(url)?.[1];
+
 const PASSING_CONCLUSIONS = new Set(['neutral', 'skipped', 'success']);
 
 const STOPPED_CONCLUSIONS = new Set(['action_required', 'cancelled', 'stale']);

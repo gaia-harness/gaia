@@ -10,14 +10,15 @@ import {
 } from './isolation.js';
 import {acceptableStopping} from './leftover-settle.js';
 import type {ModelContext} from './model.js';
-import {AuditStop, callModel, deadlineSecondsFor} from './model.js';
+import {AuditStop} from './model.js';
 import {reportedLeftovers} from './parked-minors.js';
 import type {AuditOptions, Preflight} from './preflight.js';
 import {priceCalls} from './price-calls.js';
-import {createProgress, stageOf} from './progress.js';
+import {createProgress} from './progress.js';
 import {publishVerdict} from './publish.js';
 import {publicCalls} from './run-security.js';
 import {preexistingLine} from './security-record.js';
+import {callInSession, driverErrorReason} from './session-call.js';
 import type {AuditFlow, AuditSession} from './session.js';
 import {runUntilSignal, tracked} from './session.js';
 import type {
@@ -27,6 +28,7 @@ import type {
   RecordVerdict,
 } from './state.js';
 import {appendEvent, emptyAuditState} from './state.js';
+import {owedSuiteLine} from './suite-owed.js';
 import {refreshTestRows, seedTestRows} from './worthiness-recorded.js';
 
 export const EXIT = {
@@ -68,10 +70,6 @@ type Stop = {
   verdict: RecordVerdict;
 };
 
-// The record, comment and status publish the reason, and a driver error's
-// message carries raw command output.
-const DRIVER_ERROR_REASON = 'driver error: details recorded locally';
-
 const stopFor = (error: unknown): Stop => {
   const message = error instanceof Error ? error.message : String(error);
 
@@ -90,11 +88,23 @@ const stopFor = (error: unknown): Stop => {
     detail: message.slice(0, 1000),
     exitCode: EXIT.driverFailure,
     isUnfinishedOnly: true,
-    reason: DRIVER_ERROR_REASON,
+    reason: driverErrorReason(error),
     stopping: [],
     verdict: 'parked',
   };
 };
+
+// An interrupted CI wait ends before its own park can name these.
+const withLeftCancelled = (
+  stop: Stop,
+  {ciLeftCancelled = []}: Pick<AuditSession['state'], 'ciLeftCancelled'>
+): Stop =>
+  stop.verdict !== 'interrupted' || ciLeftCancelled.length === 0 ?
+    stop
+  : {
+      ...stop,
+      reason: `${stop.reason}; rerun GitHub Actions run(s) ${ciLeftCancelled.join(', ')}, which the audit cancelled and did not start again`,
+    };
 
 /** The run inside its temp root: `effects` start every process with the root as `TMPDIR` and `CLAUDE_CODE_TMPDIR`. */
 export const auditInRoot = async (
@@ -142,19 +152,11 @@ export const auditInRoot = async (
     root: options.root,
   });
   const session: AuditSession = {
-    call: async (spec) => {
-      progress.stage(stageOf(spec.label));
-
-      return tracked(session, async () =>
-        callModel(model, {
-          ...spec,
-          deadlineSeconds: deadlineSecondsFor(spec.kind),
-        })
-      );
-    },
+    call: async (spec) => callInSession(session, spec),
     calls,
     effects: {
       ...effects,
+      isStopped: () => session.isStopped || session.isInterrupted,
       runAsync: async (command, args, runOptions) =>
         tracked(session, async () =>
           effects.runAsync(command, args, {
@@ -214,7 +216,7 @@ export const auditInRoot = async (
     });
     await runUntilSignal(session, flow);
   } catch (error: unknown) {
-    stop = stopFor(error);
+    stop = withLeftCancelled(stopFor(error), session.state);
     appendEvent(effects, preflight.auditFolder, {kind: 'stop', ...stop});
 
     if (stop.detail !== undefined) {
@@ -331,6 +333,13 @@ export const auditInRoot = async (
   );
 
   if (preexisting !== undefined) process.stdout.write(`${preexisting}\n`);
+
+  const owedSuite = owedSuiteLine(
+    {effects, mainRoot: options.mainRoot, pr: options.pr, root: options.root},
+    session.state
+  );
+
+  if (owedSuite !== undefined) process.stdout.write(`${owedSuite}\n`);
 
   const offer = offerLine(session.state);
 
