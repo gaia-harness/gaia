@@ -38116,7 +38116,10 @@ var lineAt = (context, { line, raisedAt: from, trackedFile: file2 }, to) => {
   const hunks = hunksBetween(context, { file: file2, from, to });
   return hunks === void 0 || isLineRemoved(line, hunks) ? void 0 : shiftedLine(line, hunks);
 };
-var trackedSiteKey = ({ file: file2, trackedFile, ...cited }) => siteKey({ ...cited, file: file2 === trackedFile ? file2 : "" });
+var trackedSiteKey = ({ file: file2, isUnlisted, trackedFile, ...cited }) => siteKey({
+  ...cited,
+  file: isUnlisted !== true && file2 === trackedFile ? file2 : ""
+});
 var isLineThere = (context, { file: file2, line, raisedAt }) => {
   if (line === void 0 || raisedAt === void 0) return false;
   const blob = git(context, "cat-file", "blob", `${raisedAt}:${file2}`);

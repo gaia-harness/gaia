@@ -24,8 +24,8 @@ const FILES = [
 let root = '';
 
 // Two commits, tagged `first` and `second`: the second puts one line on top of
-// each file and renames `old.ts` to `new.ts`. Git shows no hunks for
-// `packed.ts`, and an empty conversion of `shown.ts`.
+// each file, rewrites line four of `edited.ts` and renames `old.ts` to `new.ts`.
+// Git shows no hunks for `packed.ts`, and an empty conversion of `shown.ts`.
 beforeAll(() => {
   root = mkdtempSync(path.join(tmpdir(), 're-raised-security-'));
   git(root, 'init', '-q', '-b', 'main');
@@ -42,6 +42,11 @@ beforeAll(() => {
     ['second', ['zero', ...lines].join('\n')],
   ] as const) {
     for (const file of FILES) write(root, file, text);
+    write(
+      root,
+      'src/edited.ts',
+      tag === 'first' ? text : text.replace('four', 'FOUR')
+    );
     write(root, tag === 'first' ? 'src/old.ts' : 'src/new.ts', text);
     if (tag === 'second') rmSync(path.join(root, 'src/old.ts'));
     git(root, 'add', '-A');
@@ -198,6 +203,44 @@ test.each<[string, Partial<Finding>, Partial<Finding>, boolean]>([
     at('src/shown.ts'),
     {...at('src/shown.ts'), line: 4},
     true,
+  ],
+  [
+    'the place of a line rewritten since',
+    at('src/edited.ts'),
+    at('src/edited.ts'),
+    true,
+  ],
+  ['the place, the recorded one unlisted', {isUnlisted: true}, {}, true],
+  ['the place, itself unlisted', {}, {isUnlisted: true}, true],
+  [
+    'a line, the recorded one in no known commit',
+    {raisedAt: undefined},
+    {line: 4},
+    true,
+  ],
+  [
+    'a line in no known commit, unlike the recorded one',
+    {},
+    {line: 4, raisedAt: undefined},
+    true,
+  ],
+  [
+    'the place, the recorded one matching no tracked file',
+    {trackedFile: undefined},
+    {},
+    true,
+  ],
+  [
+    'the place, itself matching no tracked file',
+    {},
+    {trackedFile: undefined},
+    true,
+  ],
+  [
+    'the place, both stating only a fix',
+    {summary: 'Fix: check the path'},
+    {summary: 'Fix: check the path'},
+    false,
   ],
 ])('a new finding that cites %s', (_name, before, after, isKept) => {
   const context = realContext();

@@ -65,10 +65,14 @@ const lineAt = (
 };
 
 // `siteKey`, only for a finding that cites its tracked file exactly. Any other
-// spelling can stand for two files: a listing that failed names none, and a real
-// top-level `a/` or `b/` is cut as a diff's.
-const trackedSiteKey = ({file, trackedFile, ...cited}: Finding) =>
-  siteKey({...cited, file: file === trackedFile ? file : ''});
+// spelling can stand for two files, since a real top-level `a/` or `b/` is cut as
+// a diff's. An `isUnlisted` finding has no key: a listing failed, so its tracked
+// file may come from a list that lacks a file a fix commit added.
+const trackedSiteKey = ({file, isUnlisted, trackedFile, ...cited}: Finding) =>
+  siteKey({
+    ...cited,
+    file: isUnlisted !== true && file === trackedFile ? file : '',
+  });
 
 // Whether the file has the line a finding cites, at the commit it was raised in.
 // Two that cite one past the end, or a file the commit does not have, name no
