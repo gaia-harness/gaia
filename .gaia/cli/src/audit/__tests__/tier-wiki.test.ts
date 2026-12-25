@@ -231,6 +231,10 @@ describe('a later run of a wiki wording change', () => {
   test.each<[string, Partial<AuditRecord>]>([
     ['another finding stands', {findings: [wording, defect]}],
     [
+      'a wording finding was joined with another',
+      {findings: [{...wording, joined: true}]},
+    ],
+    [
       'the park an interrupted run replaced left another finding',
       {
         park: {findings: [defect], route: 'default'},

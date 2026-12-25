@@ -6,8 +6,7 @@ import type {LoopSteps} from '../loop-flow.js';
 import type {Finding, FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext, proveNothing} from './fix-world.js';
-import {pairOf} from './pair-steps.js';
-import {passingSuite} from './suite-steps.js';
+import {sideBySideSteps} from './side-by-side-steps.js';
 
 export type Harness = {context: FlowContext; log: string[]; steps: LoopSteps};
 
@@ -59,6 +58,7 @@ export const harness = (script: Script): Harness => {
   };
 
   const steps: LoopSteps = {
+    ...sideBySideSteps(() => steps),
     authoredLines: () => isAuthoredFile,
     challengeFindings: async () => {},
     checkDirection: async () => {},
@@ -130,8 +130,6 @@ export const harness = (script: Script): Harness => {
 
       return raise(step, script.reviews?.[step] ?? []);
     },
-    runReviewPair: async (...args) => pairOf(steps)(...args),
-    runSuite: passingSuite,
     runWorthiness: async () => {},
     waitForCi: async () => ({kind: 'green'}),
   };

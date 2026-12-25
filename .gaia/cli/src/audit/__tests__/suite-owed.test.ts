@@ -1,11 +1,14 @@
 import {describe, expect, test, vi} from 'vitest';
 /** The record of an owed full test suite, the suite step itself, and the end of a run that finds one owed. */
-import path from 'node:path';
 import {auditFlow} from '../audit-flow.js';
 import {runFix} from '../fix.js';
-import {recordDirectory} from '../record.js';
 import {emptyAuditState} from '../state.js';
-import {owedCommit, owedSuiteLine, settleSuiteOwed} from '../suite-owed.js';
+import {
+  owedCommit,
+  owedFile,
+  owedSuiteLine,
+  settleSuiteOwed,
+} from '../suite-owed.js';
 import {newSuiteState, runSuite} from '../suite.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
@@ -25,8 +28,7 @@ vi.mock(import('../default-flow.js'), async (importOriginal) => ({
   runDefaultFlow: async () => {},
 }));
 
-const owedFile = (pr: number): string =>
-  path.join(recordDirectory('/main'), `suite-owed-${pr}`);
+const owedFileOf = (pr: number): string => owedFile({mainRoot: '/main', pr});
 
 const isSuite = (call: RunCall): boolean => argvOf(call).includes('test:ci');
 
@@ -48,7 +50,7 @@ const pushedFix = async (
   let atPush: string | undefined;
 
   effects.runAsync = async (command, args, options) => {
-    if (args.includes('push')) atPush = files.get(owedFile(7));
+    if (args.includes('push')) atPush = files.get(owedFileOf(7));
 
     return runAsync(command, args, options);
   };
@@ -105,7 +107,7 @@ describe('the record of an owed suite', () => {
       });
       const context = {effects, mainRoot: '/main', pr: 7, root: '/tree'};
 
-      effects.files.set(owedFile(7), `${commit}\n`);
+      effects.files.set(owedFileOf(7), `${commit}\n`);
       settleSuiteOwed(context, head);
 
       expect(owedCommit(context) !== undefined).toBe(isOwed);
@@ -210,7 +212,7 @@ const defaultRun = async (suiteExit: number) => {
   });
   const state = emptyAuditState();
 
-  effects.files.set(owedFile(12), `${HEAD}\n`);
+  effects.files.set(owedFileOf(12), `${HEAD}\n`);
   effects.files.set(
     '/machinery/.gaia/audit/prompts/review-brief.md',
     'Brief the review.'

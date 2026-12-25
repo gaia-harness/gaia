@@ -6,8 +6,10 @@ import type {FlowSteps} from '../flow-steps.js';
 import {
   cliBundleStep,
   finalTierSteps,
-  fixTierSteps,
+  lintStep,
   maintainerFixTierSteps,
+  typecheckStep,
+  unitStep,
   valueSetsStep,
 } from '../gate.js';
 import type {CallResult, CallSpec} from '../model.js';
@@ -102,7 +104,9 @@ const stepNames = new Map(
   [
     cliBundleStep,
     valueSetsStep,
-    ...fixTierSteps,
+    lintStep,
+    typecheckStep,
+    unitStep,
     ...maintainerFixTierSteps,
     ...finalTierSteps,
   ].map((step) => [[step.command, ...step.args].join(' '), step.name])

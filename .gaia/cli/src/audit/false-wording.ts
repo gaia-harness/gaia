@@ -9,16 +9,15 @@ import {isAcceptedFinding} from './accept.js';
 import {authoredLines} from './authored-lines.js';
 import {publicName} from './challenge.js';
 import {AuditStop} from './model.js';
-import {readProseSummary} from './prose-summary.js';
+import {
+  readProseSummary,
+  WORDING_WEIGHT,
+  wordingWeight,
+} from './prose-summary.js';
 import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
 import {PROSE_SOURCE} from './state.js';
 import {showAt} from './step-helpers.js';
-
-// The prompt's criteria (prose-check.md) that call a true sentence badly
-// written. Any other criterion, one this list has never seen included, counts
-// as calling it false.
-const STYLE_CRITERIA = new Set(['brief', 'leading-words', 'no-op']);
 
 /**
  * The lines the quoted text covers, from the one the finding names; undefined
@@ -61,16 +60,12 @@ export const parkOnFalseWording = (context: FlowContext): void => {
   const isFalseAndOwn = (finding: Finding): boolean => {
     const read = readProseSummary(finding.summary);
 
-    if (read === undefined) return true;
+    const weight = wordingWeight(finding.summary);
 
-    const {criterion, text} = read;
+    if (read === undefined || weight === WORDING_WEIGHT.always) return true;
+    if (weight === WORDING_WEIGHT.never) return false;
 
-    if (STYLE_CRITERIA.has(criterion)) return false;
-    // One side of a contradiction is always on a changed line: the prompt
-    // reports an older line only when the changes made it false.
-    if (criterion === 'consistent') return true;
-
-    const lines = quotedLines(context, finding, text);
+    const lines = quotedLines(context, finding, read.text);
 
     return (
       lines === undefined ||

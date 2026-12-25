@@ -24,3 +24,28 @@ export const readProseSummary = (
       undefined
     : {criterion: criterion.trim().toLowerCase(), text};
 };
+
+// The prompt's criteria (prose-check.md) that call a true sentence badly
+// written. Any other criterion, one this list has never seen included, counts
+// as calling it false.
+const STYLE_CRITERIA = new Set(['brief', 'leading-words', 'no-op']);
+
+/** How readily a prose finding left unfixed parks a run that reads the whole branch. */
+export const WORDING_WEIGHT = {always: 2, ifAuthored: 1, never: 0} as const;
+
+/**
+ * The weight of a prose finding by its criterion. One side of a contradiction
+ * is always on a changed line, since the prompt reports an older line only when
+ * the changes made it false. A summary that does not read as one weighs most.
+ */
+export const wordingWeight = (summary: string): number => {
+  const criterion = readProseSummary(summary)?.criterion;
+
+  if (criterion === undefined || criterion === 'consistent') {
+    return WORDING_WEIGHT.always;
+  }
+
+  return STYLE_CRITERIA.has(criterion) ?
+      WORDING_WEIGHT.never
+    : WORDING_WEIGHT.ifAuthored;
+};

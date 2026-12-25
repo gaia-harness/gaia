@@ -53,14 +53,33 @@ export const cliBundleStep: GateStep = {
 };
 
 // The web app's lint fixes what it can, so it writes files.
-const lintStep: GateStep = {
+export const lintStep: GateStep = {
   args: ['lint'],
   command: 'pnpm',
   name: 'lint',
   timeoutSeconds: 900,
 };
 
-const typecheckStep: GateStep = {
+// The web app's lint reads each route's generated types, which a new route has
+// none of until this runs. The filter matches no folder outside the workspace,
+// such as an example with nothing installed, and pnpm then exits 0.
+const routeTypeSteps = (context: FlowContext): GateStep[] =>
+  lines(
+    git(context, 'ls-files', '--', ':(glob)**/react-router.config.*').stdout
+  ).map((config) => ({
+    args: [
+      '--filter',
+      `./${path.posix.dirname(config)}`,
+      'exec',
+      'react-router',
+      'typegen',
+    ],
+    command: 'pnpm',
+    name: 'route-types',
+    timeoutSeconds: 300,
+  }));
+
+export const typecheckStep: GateStep = {
   args: ['typecheck'],
   command: 'pnpm',
   name: 'typecheck',
@@ -74,13 +93,6 @@ export const unitStep: GateStep = {
   name: 'unit',
   timeoutSeconds: 1800,
 };
-
-/** What the fix tier runs for a change a gate can inspect, in the order it is planned. */
-export const fixTierSteps: readonly GateStep[] = [
-  lintStep,
-  typecheckStep,
-  unitStep,
-];
 
 export const maintainerFixTierSteps: readonly GateStep[] = [
   {
@@ -209,7 +221,7 @@ const tierSteps = (
     // The steps that write files come before the ones that read them, and the
     // bundles before value sets, which runs one.
     ...(isRebuildingBundles ? [cliBundleStep] : []),
-    ...(isAffecting ? [lintStep] : []),
+    ...(isAffecting ? [...routeTypeSteps(context), lintStep] : []),
     valueSetsStep,
     // Built at its turn: building it stages the index copy it reads, and a
     // failure to stage must not pre-empt an earlier step's failure, which a

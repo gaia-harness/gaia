@@ -9,8 +9,7 @@ import type {NarrowPlan} from '../tier.js';
 import {finding} from './comment-fixtures.js';
 import {fakeEffects, ok} from './fake-effects.js';
 import {flowContext, proveNothing} from './fix-world.js';
-import {pairOf} from './pair-steps.js';
-import {passingSuite} from './suite-steps.js';
+import {sideBySideSteps} from './side-by-side-steps.js';
 
 const PAGE = 'wiki/modules/Styles.md';
 const RAISED_AT = 'c'.repeat(40);
@@ -75,6 +74,7 @@ const harness = (
     }
   );
   const steps: FlowSteps = {
+    ...sideBySideSteps(() => steps),
     challengeFindings: async () => {},
     checkDirection: async () => {},
     judgeFinding: async () => {
@@ -92,8 +92,6 @@ const harness = (
     },
     runPrReview: async () => [],
     runReview: async () => [],
-    runReviewPair: async (...args) => pairOf(steps)(...args),
-    runSuite: passingSuite,
     runWorthiness: async () => {},
     waitForCi: async () => {
       log.push('ci');

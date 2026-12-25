@@ -12,6 +12,7 @@ import type {FixOutcome} from './fix.js';
 import {runGate} from './gate.js';
 import {AuditStop, readPrompt, unfinishedPark} from './model.js';
 import {listNeighbours} from './neighbours.js';
+import {foldRepeats} from './prose-repeats.js';
 import {proseSummary} from './prose-summary.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
@@ -129,18 +130,30 @@ const writeNeighbours = async (
   return listed.file;
 };
 
-type Checked = {found: Finding[]; neighboursFile: string};
+/** What a check answered, before any of it is recorded. */
+export type ProseAnswer = {
+  neighboursFile: string;
+  range: string;
+  reported: z.infer<typeof proseOutputSchema>['findings'];
+  step: string;
+};
+
+/** One check of a range. */
+export type ProseCall = {
+  /** What it reads, as `git diff` takes it. */
+  range: string;
+  step: string;
+};
 
 /**
- * One check of `range`. A call with no answer it can parse parks, as does a
- * merge base with no prompt, since a clean verdict would then publish on prose
- * no check read.
+ * One check of `range`, which records no finding. A call with no answer it can
+ * parse parks, as does a merge base with no prompt, since a clean verdict would
+ * then publish on prose no check read.
  */
-const check = async (
+export const readProse = async (
   context: FlowContext,
-  range: string,
-  step: string
-): Promise<Checked> => {
+  {range, step}: ProseCall
+): Promise<ProseAnswer> => {
   // The machinery comes from the merge base, and a branch cut before the
   // check shipped has no prompt for it.
   const prompt = path.join(
@@ -179,27 +192,42 @@ const check = async (
     throw park(`the prose check ${why}`);
   }
 
-  const reported = parsed.data.findings.map(
-    ({criterion, file, fix, line, text}) => ({
-      entry: {
-        category: 'prose',
-        failure_scenario: '',
-        file,
-        line,
-        severity: 'Minor',
-        summary: proseSummary({criterion, fix, text}),
-      },
-      fix,
-    })
-  );
+  return {neighboursFile, range, reported: parsed.data.findings, step};
+};
+
+/**
+ * Adds a check's findings to the audit's state and logs their count, less each
+ * that repeats one a fix of this run already left.
+ */
+export const recordProse = (
+  context: FlowContext,
+  {range, reported: answered, step}: ProseAnswer
+): Finding[] => {
+  const reported = answered.map(({criterion, file, fix, line, text}) => ({
+    entry: {
+      category: 'prose',
+      failure_scenario: '',
+      file,
+      line,
+      severity: 'Minor',
+      summary: proseSummary({criterion, fix, text}),
+    },
+    fix,
+  }));
   const fixBySummary = new Map(
     reported.map(({entry, fix}) => [entry.summary, fix])
   );
-  const found = addFindings(
-    context,
-    PROSE_SOURCE,
-    reported.map(({entry}) => entry)
-  );
+  const found =
+    reported.length === 0 ?
+      []
+    : foldRepeats(
+        context,
+        addFindings(
+          context,
+          PROSE_SOURCE,
+          reported.map(({entry}) => entry)
+        )
+      );
 
   for (const finding of found) {
     finding.direction = proseDirection(
@@ -209,7 +237,7 @@ const check = async (
 
   logEvent(context, {findings: found.length, kind: 'prose-check', range, step});
 
-  return {found, neighboursFile};
+  return found;
 };
 
 /**
@@ -217,7 +245,7 @@ const check = async (
  * for a person instead of parking here. A whole-branch wording run then parks
  * on a false one (`parkOnFalseWording`).
  */
-const recordLeft = (
+export const recordLeft = (
   context: FlowContext,
   found: readonly Finding[],
   why: string
@@ -271,7 +299,8 @@ const proseLoop = async (
 
     budget.checksLeft -= 1;
     // eslint-disable-next-line no-await-in-loop -- each check reads the fix the previous round committed
-    const {found, neighboursFile} = await check(context, range, step);
+    const answer = await readProse(context, {range, step});
+    const found = recordProse(context, answer);
 
     if (found.length === 0) return span;
 
@@ -285,7 +314,7 @@ const proseLoop = async (
 
     // eslint-disable-next-line no-await-in-loop -- the fix repairs what this round's check found
     const fix = await steps.runFix(
-      {...context, neighboursFile},
+      {...context, neighboursFile: answer.neighboursFile},
       'prose',
       found
     );
@@ -319,8 +348,8 @@ const proseLoop = async (
 
 /**
  * The in-run prose loop over the commits since `since`, the driver's own or, on
- * the prose tier, the pull request's, gated by the final tier, since a prose fix can reword text an end-to-end test or
- * the build reads. Returns the fixes' span, which the specialist flow reviews.
+ * the prose tier, the pull request's, gated by the final tier, since a prose
+ * fix can reword text an end-to-end test or the build reads. Returns the fixes' span, which the specialist flow reviews.
  */
 export const runProseCheck = async (
   context: FlowContext,

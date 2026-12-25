@@ -97,7 +97,8 @@ const untrue = {
 };
 
 // A Major on the web app file the prose findings cite, fixed and reviewed
-// clean, so the driver has committed prose for the check to read.
+// clean, so the driver has committed prose for the check to read; the check beside that
+// review finds none of it wrong.
 const fixedMajor = (
   world: ReturnType<typeof newWorld>,
   effects: ReturnType<typeof worldEffects>
@@ -107,6 +108,7 @@ const fixedMajor = (
   challengerSays('STANDS: the null id is reachable from the form'),
   fixer(world, effects, {changes: ['apps/web/app/a.tsx']}),
   reviewSays([]),
+  proseSays([]),
 ];
 
 describe('the audit flow, dry run', () => {
@@ -127,6 +129,7 @@ describe('the audit flow, dry run', () => {
       }),
       reviewSays([]),
       proseSays([]),
+      proseSays([]),
       idle,
     ]);
     const context = flowContext(effects, call);
@@ -139,6 +142,7 @@ describe('the audit flow, dry run', () => {
       'challenge-review-1',
       'fixer-1-1',
       'fix-review-1',
+      'fix-review-1-wording',
       'prose-check-head-1',
       'worthiness',
     ]);
@@ -234,6 +238,7 @@ describe('the audit flow, dry run', () => {
       'challenge-review-1',
       'fixer-1-1',
       'fix-review-1',
+      'fix-review-1-wording',
       'prose-check-head-1',
       'fixer-2-1',
       'prose-check-head-1-recheck-1',
@@ -281,9 +286,11 @@ describe('the audit flow, dry run', () => {
       challengerSays('STANDS'),
       fixes('defect/review#1'),
       reviewSays([critical]),
+      proseSays([]),
       challengerSays('STANDS'),
       fixes('defect/fix-review-1#1'),
       reviewSays([critical]),
+      proseSays([]),
       challengerSays('STANDS'),
       () => ({
         structured: {
@@ -307,9 +314,11 @@ describe('the audit flow, dry run', () => {
       'challenge-review-1',
       'fixer-1-1',
       'fix-review-1',
+      'fix-review-1-wording',
       'challenge-fix-review-1-1',
       'fixer-2-1',
       'fix-review-2',
+      'fix-review-2-wording',
       'challenge-fix-review-2-1',
       'judge-fix-review-2-1',
     ]);

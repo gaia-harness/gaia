@@ -1,18 +1,16 @@
 /** A specialist-flow run whose fix commits each owe a full test suite, answered from a script. */
-import path from 'node:path';
 import {AuditStop} from '../model.js';
-import {recordDirectory} from '../record.js';
-import {runFlow} from '../run.js';
 import type {Finding} from '../state.js';
+import {SUITE_SOURCE} from '../state.js';
+import {owedFile} from '../suite-owed.js';
 import type {SuiteRun} from '../suite.js';
 import type {FakeEffects} from './fake-effects.js';
-import {ok} from './fake-effects.js';
-import {harness as runHarness} from './run-harness.js';
+import {answerHead, harness as runHarness} from './run-harness.js';
 import type {Harness} from './run-harness.js';
 
 export type SuiteAnswer = 'fail' | 'pass' | 'stopped' | 'timeout';
 
-export const OWED_FILE = path.join(recordDirectory('/main'), 'suite-owed-7');
+export const OWED_FILE = owedFile({mainRoot: '/main', pr: 7});
 
 /** `suites` answers each suite run in order; past its end the suite passes. */
 export const suiteHarness = (
@@ -24,13 +22,10 @@ export const suiteHarness = (
   const {context, log, steps} = run;
   const {runFix} = steps;
   const effects = context.effects as FakeEffects;
-  const {files, run: runCommand} = effects;
+  const {files} = effects;
   let head = 'c0';
 
-  effects.run = (command, args, options) =>
-    args.join(' ').endsWith(' rev-parse HEAD') ?
-      ok(`${head}\n`)
-    : runCommand(command, args, options);
+  answerHead(effects, () => head);
 
   steps.runFix = async (...args) => {
     const outcome = await runFix(...args);
@@ -61,11 +56,5 @@ export const suiteHarness = (
   return run;
 };
 
-export const stopOf = async (run: Harness): Promise<unknown> =>
-  runFlow(run.context, run.steps).then(
-    () => undefined,
-    (error: unknown) => error
-  );
-
 export const suiteFinding = (run: Harness): Finding | undefined =>
-  run.context.state.findings.find(({source}) => source === 'test-suite');
+  run.context.state.findings.find(({source}) => source === SUITE_SOURCE);

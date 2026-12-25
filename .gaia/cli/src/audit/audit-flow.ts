@@ -1,7 +1,6 @@
 /**
- * The flow `gaia audit run` runs after preflight: the brief, then the default
- * flow, or with `--specialist` the specialist flow's bounded review, fix,
- * gates and CI wait.
+ * The flow `gaia audit run` runs after preflight: the brief, then the flow
+ * `selectFlow` picks, unless a person's accepts end the run before either.
  */
 import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
 import {settlingAccepts} from './accept-settle.js';
@@ -79,7 +78,6 @@ export const selectFlow = ({
   return isSpecialist ? runFlow : runDefaultFlow;
 };
 
-/** Builds the brief and the flow context, then runs the default flow, the specialist flow or the full loop. */
 export const auditFlow: AuditFlow = async (session) => {
   const {call, effects, options, preflight, stage, state, temporaryRoot} =
     session;
