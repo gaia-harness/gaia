@@ -266,7 +266,7 @@ if [ -n "$record_number" ]; then
        + (reduce ($deleted | split("\n")[] | select(. != "")) as $gone ({}; .[$gone] = true))) as $known
     # A path no tree or deletion names is misread, not gone: it never matches.
     | ($path != null and cited_name($known; $path) == null) as $unresolved
-    # The changed names too: a staged file the screened HEAD lacks is in none of its objects.
+    # The changed names too: a newly staged file may be in no tree and no deletion.
     | (if $path == null then null
        else cited_name($known
               + (reduce ($changed | split("\u0000")[] | select(. != "")) as $file ({}; .[$file] = true));
