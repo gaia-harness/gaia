@@ -1846,16 +1846,14 @@ bash_call_passes() {
 }
 
 @test "cost: a sub-agent's long text that names the park script is judged within 2 s, and a park after it is refused" {
-  local agent='{"agent_id": "a1b2c3"}' text='' command payload elapsed
+  local agent='{"agent_id": "a1b2c3"}' text='' command payload
   for _ in $(seq 1 100); do text="$text- a; b | c (d) \`e\` & f, then more prose; g | h (i)"$'\n'; done
   # As one heredoc, and as one line with no newline in it.
   for command in "cat > notes.md <<'X'"$'\n'"$text see .gaia/scripts/autonomy-park.sh for it"$'\n'"X" \
     "echo '${text//$'\n'/ } see .gaia/scripts/autonomy-park.sh for it'"; do
     payload=$(jq -nc --argjson agent "$agent" --arg cwd "$TREE" --arg c "$command" \
       '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}} + $agent')
-    elapsed=$(wall_ms 1 feed "$payload" "$SWEEP")
-    echo "wall time $elapsed ms"
-    [ "$elapsed" -le 2000 ] || return 1
+    within_ms 2000 wall_ms feed "$payload" "$SWEEP" || return 1
     HOOK_AGENT=$agent pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
     silent || return 1
     HOOK_AGENT=$agent pre Bash "$(jq -nc --arg c "$command"$'\n''bash .gaia/scripts/autonomy-park.sh --reason question --detail x' '{command: $c}')"

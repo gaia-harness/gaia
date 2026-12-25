@@ -64,7 +64,7 @@ When a sub-agent reports such a refusal, do one of these:
 
 - **The report says a tree is held** (a change was undone, a protected path is conflicted, or the protected set could not be checked):
   - It is the tree you work in: park it, with the command your next refused call gives.
-  - It is another tree, and the job cannot finish without the change: park your own tree, and name the held tree and the change in the detail: `bash .gaia/scripts/autonomy-park.sh --reason question --detail '<text>'`, with `--pr <n>` when your branch has a pull request. Never park the held tree: a sub-agent's branch is usually one `/gaia-next` does not look at.
+  - It is another tree, and the job cannot finish without the change: park your own tree, and name the held tree and the change in the detail: `bash .gaia/scripts/autonomy-park.sh --reason question --detail '<text>'`, with `--pr <n>` when your branch has a pull request. The detail can be posted on a pull request, so name the held tree by its path from the main checkout (`.claude/worktrees/<name>`), never by the absolute path the report gives. Never park the held tree: a sub-agent's branch is usually one `/gaia-next` does not look at.
   - It is another tree, and the job can finish without the change: finish, and name the skipped change in your final summary to the user. Nothing forces you to act on that report. The hold stays on that tree only, until the switch is off, expires or is set again. If the worktree is gone, it needs no park.
 - **The call was only denied**: nothing changed. Finish the job without that step and name it in your final summary to the user, or park.
 

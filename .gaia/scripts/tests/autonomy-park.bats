@@ -326,6 +326,29 @@ no_side_effects() {
 }
 
 # bats test_tags=protected
+@test "the park comment carries no absolute path under the main checkout or the home folder from --detail, in either spelling" {
+  # HOME is a symlink outside the main checkout, so each folder has two spellings.
+  mkdir -p "$BATS_TEST_TMPDIR/real-home"
+  ln -s "$BATS_TEST_TMPDIR/real-home" "$BATS_TEST_TMPDIR/home-link"
+  local work_physical home_physical detail prefix name
+  work_physical=$(cd -P "$WORK" && pwd -P)
+  home_physical=$(cd -P "$BATS_TEST_TMPDIR/home-link" && pwd -P)
+  detail="$(printf '%s\n' \
+    "typecheck failed in $WORK/app/main-logical.ts and $work_physical/app/main-physical.ts" \
+    "log: \`$BATS_TEST_TMPDIR/home-link/logs/home-logical.log\`" \
+    "config=$home_physical/.config/home-physical.json, again $WORK/app/main-repeat.ts")"
+  HOME="$BATS_TEST_TMPDIR/home-link" park --reason audit --pr 34 --detail "$detail"
+  [ "$status" -eq 0 ] || return 1
+  for name in main-logical.ts main-physical.ts home-logical.log home-physical.json main-repeat.ts; do
+    grep -qF -- "$name" "$GH_BODY" || return 1
+  done
+  for prefix in "$WORK/" "$work_physical/" "$BATS_TEST_TMPDIR/home-link/" "$home_physical/"; do
+    grep -qF -- "$prefix" "$GH_BODY" && return 1
+  done
+  true
+}
+
+# bats test_tags=protected
 @test "a refused push exits 1, names the push, and writes no marker or comment" {
   printf '#!/bin/sh\necho "rejected by policy" >&2\nexit 1\n' > "$REMOTE/hooks/pre-receive"
   chmod +x "$REMOTE/hooks/pre-receive"

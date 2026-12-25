@@ -47,7 +47,8 @@
 # is removed then, so a park that fails partway never leaves a parked marker.
 # The caller-supplied part of the comment, the --detail text or the
 # --body-file text, is scanned with machine-local-ref-lib.sh and refused on a
-# hit.
+# hit. The posted --detail has paths under the main checkout made relative and
+# the home folder written ~; the --body-file text is posted as given.
 #
 # Exit: 0 parked; 1 a step failed, with one stderr line naming it (push
 # refused, gh unauthenticated); 2 usage error, refused input, or a caller
@@ -213,7 +214,44 @@ if [ -n "$pr" ] && [ "$comment" = 1 ]; then
     cp "$body_file" "$scratch/caller.txt" || park_fail "cannot read --body-file $body_file" 2
     caller_option=--body-file
   elif [ -n "$detail" ]; then
-    printf '%s\n' "$detail" > "$scratch/caller.txt"
+    # A pull request comment is public, so this machine's folder layout and
+    # username are cut from it. STATE.md keeps the detail whole. A path under
+    # the main checkout becomes relative to it, any other under home starts ~.
+    posted_detail=$detail
+    main_physical="$(cd -P -- "$main_root" 2>/dev/null && pwd -P)" || main_physical=$main_root
+    # Each prefix is held in a variable: bash 3.2 reads a slash written inside
+    # the expansion as the end of the pattern.
+    for prefix in "$main_physical/" "$main_root/"; do
+      posted_detail=${posted_detail//"$prefix"/}
+    done
+    # Held in a variable: bash 5 would expand a literal ~ back to the home path.
+    home_mark=\~/
+    home_folder=${HOME:-}
+    home_folder=${home_folder%/}
+    case "$home_folder" in /?*) ;; *) home_folder='' ;; esac
+    if [ -n "$home_folder" ]; then
+      home_physical="$(cd -P -- "$home_folder" 2>/dev/null && pwd -P)" || home_physical=$home_folder
+      for prefix in "$home_physical/" "$home_folder/"; do
+        posted_detail=${posted_detail//"$prefix"/$home_mark}
+      done
+    fi
+    # A symlink gives either folder spellings the text cuts above cannot list,
+    # so each folder a remaining path passes through is compared by identity.
+    while IFS= read -r local_path; do
+      folder=${local_path%/*}
+      while [ -n "$folder" ]; do
+        prefix="$folder/"
+        if [ "$folder" -ef "$main_physical" ]; then
+          posted_detail=${posted_detail//"$prefix"/}
+          break
+        elif [ -n "$home_folder" ] && [ "$folder" -ef "$home_folder" ]; then
+          posted_detail=${posted_detail//"$prefix"/$home_mark}
+          break
+        fi
+        folder=${folder%/*}
+      done
+    done < <(printf '%s\n' "$posted_detail" | grep -oE "/[^][[:space:]\`\"'=,:;()<>{}|]+")
+    printf '%s\n' "$posted_detail" > "$scratch/caller.txt"
     caller_option=--detail
   fi
   if [ -e "$scratch/caller.txt" ] &&
@@ -227,7 +265,7 @@ if [ -n "$pr" ] && [ "$comment" = 1 ]; then
     elif [ -z "$detail" ]; then
       printf '**%s** %s\n' "$headline" "$resume"
     else
-      printf '**%s**\n\n%s\n\n%s\n' "$headline" "$detail" "$resume"
+      printf '**%s**\n\n%s\n\n%s\n' "$headline" "$posted_detail" "$resume"
     fi
   } > "$comment_file"
 fi
