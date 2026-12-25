@@ -29,14 +29,14 @@ const repositoryRoot = path.resolve(
   '../..'
 );
 
-// The key covers each matching file under the linted package, under
-// `packages/`, whose sources a package can import, and at the workspace root,
-// plus the lockfiles and workspace file. A type or config file anywhere else,
+// The key covers each file under the linted package (its output and transient
+// files aside), under `packages/`, whose sources a package can import, and at
+// the workspace root, plus the lockfiles and workspace file. A type or config file anywhere else,
 // such as in a sibling app, is not covered, and neither is one reached through
 // a symlinked directory, which is not followed. Stylesheets and assets count: a
 // lint rule reads the stylesheet, and an import of an asset must resolve. A file
-// of any other type counts by its path alone, so deleting or renaming one that is
-// imported starts cold while editing it does not.
+// of any other type counts by its path alone, so adding, deleting or renaming one
+// starts cold while editing it does not.
 const sharedSourceDirectory = 'packages';
 const dependencyFiles = [
   'pnpm-lock.yaml',
@@ -48,11 +48,15 @@ const dependencyFiles = [
 const contentFileNames =
   /(?:\.(?:[cm]?[jt]sx?|json|ya?ml|css|svg|png|jpe?g|gif|webp|avif|ico|woff2?)|^\.(?:editorconfig|prettierrc))$/u;
 const ignoredDirectories = new Set(['.git', 'node_modules']);
+// Editor swap and backup files, logs and Finder metadata come and go by
+// themselves, and nothing imports them.
+const transientFileNames = /(?:\.log|\.sw[a-p]|~|^\.DS_Store)$/u;
 // Output that changes without any input changing. Matched from the linted
 // package's root only: a source folder can share one of these names.
 const outputDirectories = new Set([
   '.playwright/.cache',
   '.playwright/output',
+  '.playwright-cli',
   '.vitest',
   'build',
   'coverage',
@@ -89,7 +93,7 @@ const listInputFiles = (directory, {packageDirectory, recurse = true} = {}) =>
       return isSkipped ? [] : listInputFiles(entryPath, {packageDirectory});
     }
 
-    return [entryPath];
+    return transientFileNames.test(entry.name) ? [] : [entryPath];
   });
 
 const hashInputs = (packageDirectory) => {

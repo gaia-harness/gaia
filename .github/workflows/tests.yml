@@ -354,8 +354,10 @@ jobs:
           fi
       # What a later push to the pull request compares with;
       # .github/audit/resolve-check-base.sh reads the notice by its title.
-      # The condition is in the script, one line per leg: a single `if:`
-      # expression cannot name a leg that some copies of this file do not have.
+      # gaia:maintainer-only:start
+      # The condition is in the script, one line per leg, so the release scrub
+      # can remove the `26` line; it cannot cut part of an `if:` expression.
+      # gaia:maintainer-only:end
       - name: Record the tested commit
         env:
           TESTED_COMMIT: ${{ github.sha }}

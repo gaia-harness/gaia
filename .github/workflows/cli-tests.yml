@@ -313,14 +313,14 @@ jobs:
       # job. Its cache is under node_modules, which the install above recreates,
       # so without this step nothing survives to be reused.
       #
-      # `--cache-strategy content` in that script is what makes a restored cache
+      # `--cache-strategy content` in `.gaia/cli`'s lint script is what makes a restored cache
       # worth having: eslint's default `metadata` strategy keys an entry on the
       # file's mtime and size, and actions/checkout writes every file fresh, so
       # every restored entry would look stale.
       #
       # WHETHER A RESTORED ENTRY IS REUSED IS NOT DECIDED HERE. Type-aware
       # rules judge a file by the types it imports, and eslint keys an entry on
-      # the file alone. .gaia/scripts/eslint-keyed-cache.mjs, which the lint
+      # the file and its config alone. .gaia/scripts/eslint-keyed-cache.mjs, which the lint
       # script runs, names the cache file by a hash of its inputs and drops
       # every other one. So this step restores the newest cache and saves each
       # run's own: a key that hashed files here would be a second list of those
@@ -329,7 +329,8 @@ jobs:
       #
       # Scope: GitHub scopes a cache to the branch that wrote it plus that
       # branch's descendants, and the job in this workflow does not run on
-      # `push` to main (see its `if:` above), so main never writes one.
+      # `push` to main (see its `if:` above), so main writes one only on a manual
+      # run.
       - if: matrix.node == 'pinned' && (steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch')
         name: Restore the CLI eslint cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

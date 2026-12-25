@@ -1,17 +1,11 @@
 #!/usr/bin/env bats
 # The tests.yml an adopter project receives: the release scrub leaves one Node
-# leg, and that leg alone records the tested commit.
+# leg, and the tested commit is recorded from that leg alone.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
-}
-
-require_yaml_parser() {
-  if command -v python3 >/dev/null 2>&1 && python3 -c 'import yaml' >/dev/null 2>&1; then
-    return 0
-  fi
-  [ -z "${CI:-}" ] || { echo "python3 with PyYAML is missing in CI" >&2; return 1; }
-  skip "needs python3 with PyYAML"
+  # shellcheck source=../helpers/require-yaml-parser.sh
+  source "$REPO_ROOT/.gaia/tests/helpers/require-yaml-parser.sh"
 }
 
 # field <python expression over `jobs`>, read from the scrubbed file

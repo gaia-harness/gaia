@@ -16,7 +16,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
-- **Your app's tests run once per push, not twice:** `tests.yml` now runs Vitest only on the Node version `.node-version` pins, no longer also on Node 26, so each run uses fewer CI minutes. The required check keeps its name, so there is nothing to change on GitHub; `/update-gaia` brings the new workflow (#4604).
+- **Your app's tests run once per push, not twice:** the test workflow now runs Vitest only on the Node version `.node-version` pins, no longer also on Node 26, so each run uses fewer CI minutes. The required check keeps its name, so there is nothing to change on GitHub; `/update-gaia` brings the new workflow (#4604).
 - **A specialist audit finishes sooner:** `gaia audit run --specialist`, and `--loop` with it, now runs both of its first reviews at the same time, and can run your full test suite and the check of its own new comments and docs beside a review of a fix. What they find is fixed together where it can be, so fewer findings cost a fix round of their own. A run still never ends clean before the suite passes on every fix that could affect it (#4560, #4563, #4564).
 - **The audit retries a failure a second try can clear, instead of losing the run:** when `gaia audit run` meets a hung model call, a short rate limit, a PR review cut off at its time limit or a CI check that never finishes, it now tries that once more before it stops and asks for you. A hung call is noticed after 12 minutes of silence, where a fix call could block the run for 30. A PR review that was cut off starts again from what it had already found, and is never read as finding nothing (#4214, #4182, #4580).
 

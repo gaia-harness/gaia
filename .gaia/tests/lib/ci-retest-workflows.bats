@@ -6,16 +6,10 @@
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  # shellcheck source=../helpers/require-yaml-parser.sh
+  source "$REPO_ROOT/.gaia/tests/helpers/require-yaml-parser.sh"
   WORKFLOWS="$REPO_ROOT/.github/workflows"
   RESOLVER="$REPO_ROOT/.github/audit/resolve-check-base.sh"
-}
-
-require_yaml_parser() {
-  if command -v python3 >/dev/null 2>&1 && python3 -c 'import yaml' >/dev/null 2>&1; then
-    return 0
-  fi
-  [ -z "${CI:-}" ] || { echo "python3 with PyYAML is missing in CI" >&2; return 1; }
-  skip "needs python3 with PyYAML"
 }
 
 # One `<workflow>|<job that carries the required name>|<required name>|<job whose

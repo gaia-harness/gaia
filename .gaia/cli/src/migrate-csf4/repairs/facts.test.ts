@@ -1,9 +1,7 @@
 import ts from 'typescript';
 import {describe, expect, test} from 'vitest';
-import {readMigrationFixture} from './repairs-fixture.js';
+import {FILE, readMigrationFixture} from './repairs-fixture.js';
 import {capturePreCodemodFacts, restoreLeadingComment} from './index.js';
-
-const FILE = 'app/components/x/tests/index.stories.tsx';
 
 const COMMENTED = `// The form posts to its own route, so the story observes the submission
 // through the route's own action.

@@ -94,7 +94,8 @@ reset_fixture() {
 
 @test "each lint input change selects the full lint" {
   for input in apps/web/eslint.config.mjs apps/web/prettier.config.js apps/web/tsconfig.json \
-    apps/web/tsconfig.node.json apps/web/package.json package.json pnpm-lock.yaml pnpm-workspace.yaml; do
+    apps/web/tsconfig.node.json apps/web/package.json package.json pnpm-lock.yaml pnpm-workspace.yaml \
+    .gaia/scripts/eslint-keyed-cache.mjs; do
     git -C "$FIXTURE" reset -q --hard "$BASE"
     mkdir -p "$FIXTURE/$(dirname "$input")"
     printf 'changed %s\n' "$input" >> "$FIXTURE/$input"
@@ -137,10 +138,11 @@ reset_fixture() {
   [ "$status" -eq 2 ]
 }
 
-@test "a change to the script alone runs the job, so the Lint step exercises it" {
+@test "a change to the script or the cache wrapper alone runs the job, so the Lint step exercises it" {
   pattern="$(sed -n "s/^ *pattern='\(.*\)'$/\1/p" "$WORKFLOW")"
   [ -n "$pattern" ]
   grep -qE -- "$pattern" <<<".gaia/scripts/frontend-lint-delta.sh"
+  grep -qE -- "$pattern" <<<".gaia/scripts/eslint-keyed-cache.mjs"
 }
 
 @test "the workflow's Lint step calls the script with the resolved base" {

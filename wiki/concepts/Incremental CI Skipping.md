@@ -71,7 +71,8 @@ JavaScript and TypeScript files under `apps/web/` that `<base>...HEAD` adds or
 modifies, not the whole tree, because the commit-time [[Quality Gate]] already
 lints staged files and CI is the backstop. A change to a lint input (the ESLint
 or Prettier config, a tsconfig, a manifest or the lockfile) can turn an
-untouched file red, so it lints everything instead.
+untouched file red, so it lints everything instead, as does a change to the
+lint cache wrapper.
 
 When no such ancestor exists (the first run on a PR, or every prior run failed
 or was cancelled, leaving no green signal), on a manual run, when GitHub's API

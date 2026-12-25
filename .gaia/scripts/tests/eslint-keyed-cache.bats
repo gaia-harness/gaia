@@ -81,6 +81,16 @@ run_wrapper() {
   run_wrapper
   first="$KEY"
 
+  echo "case: a transient file keeps the cache"
+  mkdir -p "$PACKAGE/.playwright-cli"
+  : > "$PACKAGE/app/.provider.ts.swp"
+  : > "$PACKAGE/app/provider.ts~"
+  : > "$PACKAGE/dev.log"
+  : > "$PACKAGE/.DS_Store"
+  : > "$PACKAGE/.playwright-cli/page.yml"
+  run_wrapper
+  [ "$KEY" = "$first" ]
+
   echo "case: an edit keeps the cache"
   printf '.changed {}\n' >> "$PACKAGE/app/theme.scss"
   run_wrapper
