@@ -90,7 +90,7 @@ const whyNotReread = ({findings, park}: AuditRecord): string | undefined => {
       )
     ) ?
       undefined
-    : 'an earlier run left a finding standing that is not about wording';
+    : 'an earlier run recorded a finding that is not about wording';
 };
 
 const whyNotWikiBranch = (

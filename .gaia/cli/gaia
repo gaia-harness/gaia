@@ -34052,7 +34052,7 @@ var whyNotReread = ({ findings, park: park3 }) => {
   }
   return [...findings, ...park3?.findings ?? []].every(
     ({ summary }) => isProseSummary(summary)
-  ) ? void 0 : "an earlier run left a finding standing that is not about wording";
+  ) ? void 0 : "an earlier run recorded a finding that is not about wording";
 };
 var whyNotWikiBranch = (context, {
   executedWiki,

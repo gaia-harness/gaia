@@ -20,7 +20,7 @@ When the whole branch changes only wiki wording, a default run, the first one in
 
 - **What may change**: prose in a wiki page the merge base already has, with a new `updated:` date; any Markdown under `wiki/meta/`; and the values of keys `wiki/.state.json` already has. A changed code block or inline code span is not wording.
 - **What never takes it**: an instruction file (a `CLAUDE.md` under `wiki/`), or a page on the `executedWiki` list in `.gaia/audit/path-classes.json`, whose steps Claude executes. Add your own such pages there. A file without the list turns this route off.
-- **Earlier runs**: none may have left a finding standing that is not about wording, and the pull request may have no security finding in its history.
+- **Earlier runs**: none may have recorded a finding that is not about wording, a fixed one included, and the pull request may have no security finding in its history.
 - **When it parks**: a sentence the pull request wrote is false or contradicts another, and the fix did not settle it. A finding about style, or about an older sentence that contradicts nothing the pull request wrote, is only recorded.
 
 Any other later run on the same pull request reviews only what changed since an earlier reviewed run when it safely can, and the whole branch otherwise. A changed protected or enforcement path means the whole branch, with one exception: once a run has reviewed the whole branch, a change to protected instruction prose (rules, skills, commands and `CLAUDE.md` files) is reviewed like any other change.

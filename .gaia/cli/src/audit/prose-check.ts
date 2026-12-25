@@ -365,7 +365,8 @@ const proseLoop = async (
 /**
  * The in-run prose loop over the commits since `since`, the driver's own or, on
  * the prose tier, the pull request's, gated by the final tier, since a prose
- * fix can reword text an end-to-end test or the build reads. Returns the fixes' span, which the specialist flow reviews.
+ * fix can reword text an end-to-end test or the build reads. Returns the fixes'
+ * span; `proseCheck` sends it to a fix review.
  */
 export const runProseCheck = async (
   context: FlowContext,
