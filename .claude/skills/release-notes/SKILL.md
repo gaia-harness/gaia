@@ -54,7 +54,7 @@ export default {
 ```
 
 - `added` → "New" (capabilities that didn't exist before). `improved` → "Improved" (changed/enhanced behavior). `fixed` → "Fixed".
-- `headline`, **required for any bucketed release** (one or more `added`/`improved`/`fixed` items). One short sentence that sums up everything in the release, not one or two highlights ("Fewer audit stops, faster checks, and fixes across testing, security and everyday tools."). A release with a single story may name it. The buckets render with no title of their own, so a bucketed card with no `headline` ships titleless. The only way to omit `headline` is to let a `summary` carry the lead instead (see below). For a newly shipped capability, carry rule 3's `now` into the headline too, "GAIA apps now ship with a CSP", not "ship with". Rule 17 governs tone.
+- `headline`, **required for any bucketed release** (one or more `added`/`improved`/`fixed` items). One short sentence that sums up everything in the release, not one or two highlights ("Fewer audit stops, faster checks, and fixes across testing, security and everyday tools."). A release with a single story may name it. The buckets render with no title of their own, so a bucketed card with no `headline` ships titleless. The only way to omit `headline` is to let a `summary` carry the lead instead (see below). For a newly shipped capability, carry rule 3's `now` into the headline too, so a single-story release reads "GAIA apps now ship with a CSP", not "ship with". Rule 17 governs tone.
 - `summary` vs buckets, **mutually exclusive.** The renderer shows `summary` as a single paragraph _instead of_ the `added`/`improved`/`fixed` lists. The choice is driven by **how many distinct adopter-facing items survive the cut, not by the release's age or whether it's a backfill.** Use **buckets** whenever one or more itemizable adopter-facing changes remain; each lands as its own bullet under New/Improved/Fixed. Reserve `summary` for: (1) an **internal-only** release where every change was dropped as maintainer plumbing, a one-line "no adopter-facing changes" note; (2) a genuine **one-sentence** story; or (3) a broad **inaugural / overview** release where a narrative reads better than a long list (the `1.0.0` entry). Never set both.
 - Bullet strings are markdown-lite: inline code in backticks, links as `[text](url)` (rendered as a new-tab link). Docs links carry the detail (rule 15): `https://docs.gaiaharness.com/<section>/<page>/#<anchor>`, verified against `../docs/src/content/docs/` before writing. Link a GitHub issue or pull request only when no docs page covers the subject, with the link on descriptive words.
 
@@ -118,7 +118,7 @@ export default {
   fixed: [
     'Your utility classes on `Form/Chain` now override its defaults instead of conflicting with them.',
   ],
-  headline: 'Tighter security, cheaper CI and early readiness for React Router 8.',
+  headline: 'Tighter security, cheaper CI, early readiness for React Router 8, and smoother forms and prompts.',
   improved: [
     'Code Review Audit on CI is now opt-in and installs on demand. When it runs, it only audits changes since the last green run instead of the whole codebase, so CI is faster and cheaper.',
     'Your app is ready for React Router v8 early. If you customized `app/root.tsx`, a small migration is needed. See the full [changelog](https://github.com/gaia-harness/gaia/blob/main/CHANGELOG.md) for the steps.',

@@ -235,10 +235,12 @@ Commit on a branch, open + merge a PR, then tag. The PR-merge and main-push guar
 > A shell variable does not carry from one Bash call to the next, and `git -C ""` runs in the current directory, so every block after the discovery block writes the literal path, whether or not it commits or pushes.
 
 ```bash
-git -C "/abs/path/to/create-gaia" checkout -b "<RELEASE_BRANCH>"
+git -C "/abs/path/to/create-gaia" checkout -b "<RELEASE_BRANCH>" || exit 1
 # (edit package.json + bin/index.js as above)
 node --check "/abs/path/to/create-gaia/bin/index.js"   # smoke: no syntax error
 ```
+
+On a non-zero exit, STOP and report the reason.
 
 Commit, per the commit and push protocol:
 
@@ -271,7 +273,7 @@ Tag push, per the commit and push protocol:
 git -C "/abs/path/to/create-gaia" push origin "v<NEW_VERSION>"
 ```
 
-The tag push triggers `create-gaia`'s `publish.yml` (npm publish with `--provenance`). Confirm it before considering the release complete, with the two blocks below in order. Never request the version's tarball any other way before they pass, an install of it included: npm caches a 404 for about 5 minutes, so an early request breaks fresh installs for that long. Both blocks can outlast a foreground command's time limit, so run each in the background.
+The tag push triggers `create-gaia`'s `publish.yml` (npm publish with `--provenance`). Confirm it before considering the release complete, with the two blocks below in order. Never request the version's tarball any other way before they pass, an install of it included: npm caches a 404 for about 5 minutes, so an early request breaks fresh installs for that long. Both blocks can outlast a foreground command's time limit, so run each in the background with a `timeout` of 7200000, the maximum.
 
 Wait for the tag's own publish run to succeed:
 

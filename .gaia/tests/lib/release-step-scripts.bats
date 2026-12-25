@@ -239,6 +239,9 @@ make_release_checkouts() {
   [ -f "$tag_block" ]
 
   cd "$root/gaia" || return 1
+  # The opening block stops too, though the stale origin/main it holds matches main.
+  run bash "$BATS_TEST_TMPDIR/block-1.sh"
+  [ "$status" -ne 0 ]
   # CG is set, so a block that reads it fails for the update and nothing else.
   CG="$root/create-gaia" run bash "$BATS_TEST_TMPDIR/$tag_block"
   [ "$status" -ne 0 ]
