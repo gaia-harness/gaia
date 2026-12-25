@@ -6,9 +6,11 @@ import {runOracles} from './gate.js';
 import {judgeFinding} from './judge.js';
 import {runPrReview} from './pr-review.js';
 import {recordPreexisting} from './preexisting-settle.js';
-import {runProseCheck} from './prose-check.js';
-import {runReview} from './review.js';
+import {readProse, runProseCheck} from './prose-check.js';
+import {runReviewPair} from './review-pair.js';
 import {routeAudit} from './route.js';
+import {runReview} from './run-review.js';
+import {runSuite} from './suite.js';
 import {runWorthiness} from './worthiness.js';
 
 /** The steps the specialist flow orders; vitest swaps in fakes. */
@@ -16,6 +18,7 @@ export type FlowSteps = {
   challengeFindings: typeof challengeFindings;
   checkDirection: typeof checkDirection;
   judgeFinding: typeof judgeFinding;
+  readProse: typeof readProse;
   recordPreexisting: typeof recordPreexisting;
   repairFinalGate: typeof repairFinalGate;
   routeAudit: typeof routeAudit;
@@ -24,6 +27,8 @@ export type FlowSteps = {
   runProseCheck: typeof runProseCheck;
   runPrReview: typeof runPrReview;
   runReview: typeof runReview;
+  runReviewPair: typeof runReviewPair;
+  runSuite: typeof runSuite;
   runWorthiness: typeof runWorthiness;
   waitForCi: typeof waitForCi;
 };
@@ -32,6 +37,7 @@ export const flowSteps: FlowSteps = {
   challengeFindings,
   checkDirection,
   judgeFinding,
+  readProse,
   recordPreexisting,
   repairFinalGate,
   routeAudit,
@@ -40,6 +46,8 @@ export const flowSteps: FlowSteps = {
   runProseCheck,
   runPrReview,
   runReview,
+  runReviewPair,
+  runSuite,
   runWorthiness,
   waitForCi,
 };

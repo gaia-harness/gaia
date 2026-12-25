@@ -3,9 +3,9 @@
  * file: it pulls in the test runner and writes to the filesystem.
  */
 // eslint-disable-next-line import-x/no-extraneous-dependencies -- test-only helper, never bundled
-import {expect, vi} from 'vitest';
+import {afterAll, expect, vi} from 'vitest';
 import {spawnSync} from 'node:child_process';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {resolveRepoRootFromImportMeta} from '../util/repo-root-fixture.js';
@@ -49,19 +49,36 @@ const git = (root: string, args: readonly string[]): string => {
   return spawned.stdout.trim();
 };
 
+let emptyRepository: string | undefined;
+
+afterAll(() => {
+  if (emptyRepository !== undefined) {
+    rmSync(path.dirname(emptyRepository), {force: true, recursive: true});
+  }
+});
+
+/**
+ * Gives `root` a copy of a repository made once for each test file. Making its
+ * own would take four git processes, and one test can build a hundred projects.
+ */
 const initRepository = (root: string): void => {
-  git(root, ['init', '-q']);
-  git(root, ['config', 'user.email', 'fitness@example.com']);
-  git(root, ['config', 'user.name', 'Fitness Test']);
-  git(root, ['config', 'commit.gpgsign', 'false']);
+  if (emptyRepository === undefined) {
+    const made = mkdtempSync(path.join(tmpdir(), 'gaia-fitness-empty-'));
+
+    // No template: its sample hooks would be copied each time.
+    git(made, ['init', '-q', '--template=']);
+    git(made, ['config', 'user.email', 'fitness@example.com']);
+    git(made, ['config', 'user.name', 'Fitness Test']);
+    git(made, ['config', 'commit.gpgsign', 'false']);
+    emptyRepository = path.join(made, '.git');
+  }
+
+  cpSync(emptyRepository, path.join(root, '.git'), {recursive: true});
 };
 
-const commitAll = (root: string, message: string): string => {
+/** Tracks every file. The check reads tracked files from the index, so only a base needs a commit. */
+const stageAll = (root: string): void => {
   git(root, ['add', '-A']);
-  // A project whose files equal its base still gets its own commit.
-  git(root, ['commit', '-q', '--no-verify', '--allow-empty', '-m', message]);
-
-  return git(root, ['rev-parse', 'HEAD']);
 };
 
 const repoClassifierPath = (): string =>
@@ -84,7 +101,9 @@ export const createScratchProject = (
     }
 
     initRepository(root);
-    base = commitAll(root, 'base');
+    stageAll(root);
+    git(root, ['commit', '-q', '--no-verify', '-m', 'base']);
+    base = git(root, ['rev-parse', 'HEAD']);
   }
 
   for (const [relative, text] of Object.entries(project.files)) {
@@ -118,10 +137,10 @@ export const createScratchProject = (
   }
 
   if (base !== undefined) {
-    commitAll(root, 'fixture');
+    stageAll(root);
   } else if (project.git === true) {
     initRepository(root);
-    commitAll(root, 'fixture');
+    stageAll(root);
   }
 
   const classifier =

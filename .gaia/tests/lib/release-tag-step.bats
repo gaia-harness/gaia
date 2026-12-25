@@ -11,8 +11,8 @@ setup() {
   source "$REPO_ROOT/.gaia/tests/helpers/release-step.sh"
 }
 
-# A gaia checkout on a release branch, with a main check that exits `$2` and a
-# release CLI that tags HEAD.
+# A gaia checkout on a release branch, with a main check that exits `$2`, a
+# release CLI that tags HEAD, and a `gh` that names HEAD the squash commit.
 make_tag_checkout() {
   git init -q --bare -b main "$1/origin.git"
   git clone -q "$1/origin.git" "$1/gaia" 2>/dev/null

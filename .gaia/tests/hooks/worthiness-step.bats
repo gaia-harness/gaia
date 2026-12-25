@@ -24,6 +24,7 @@ EMERGENT_GLOBS='["app/components/**/*.test.tsx",".playwright/**/*.spec.ts","app/
 setup() {
   HOME_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   . "$HOME_ROOT/.gaia/tests/hooks/helpers/package-fixture.sh"
+  . "$HOME_ROOT/.gaia/tests/hooks/helpers/stub-tool.sh"
   . "$HOME_ROOT/.gaia/tests/hooks/helpers/require-node-typescript.sh"
   . "$HOME_ROOT/.gaia/tests/helpers/path.sh"
   require_node_typescript "$HOME_ROOT"
@@ -307,7 +308,8 @@ reset_verdict_state() {
   rm -f "$REPO/.gaia/scripts/classifier"
   run_route
   [ "$status" -eq 3 ] || { echo "row missing-classifier: status $status" >&2; return 1; }
-  grep -qF -- "classifier" <<<"$stderr" || { echo "row missing-classifier: stderr lacks the reason: $stderr" >&2; return 1; }
+  grep -qF -- "classifier/classify-determinism.mjs" <<<"$stderr" &&
+    grep -qF -- "Next step: merge the default branch in" <<<"$stderr" || { echo "row missing-classifier: stderr lacks the file or the next step: $stderr" >&2; return 1; }
   [ "$output" != "[]" ] || { echo "row missing-classifier: printed an empty list" >&2; return 1; }
   ln -sfn "$HOME_ROOT/.gaia/scripts/classifier" "$REPO/.gaia/scripts/classifier"
 
@@ -325,6 +327,52 @@ reset_verdict_state() {
   [ "$status" -eq 3 ] || { echo "row extractor-refusal: status $status" >&2; return 1; }
   grep -qF -- "old-format" <<<"$stderr" || { echo "row extractor-refusal: stderr lacks the reason: $stderr" >&2; return 1; }
   [ "$output" != "[]" ] || { echo "row extractor-refusal: printed an empty list" >&2; return 1; }
+}
+
+@test "route stops on a classifier or signal extractor that cannot run, never an empty list" {
+  commit_widget_edits
+  local tool stub status_code
+  for tool in 'classifier/classify-determinism' 'test-signals/extract-test-signals'; do
+    stub="$REPO/.gaia/scripts/$tool.mjs"
+    rm -f "$REPO/.gaia/scripts/${tool%/*}"
+    mkdir -p "$REPO/.gaia/scripts/${tool%/*}"
+    for status_code in 3 1; do
+      write_stub_tool "$stub" "$status_code" '' "Debugger attached.
+${tool##*/}: stub cause $status_code
+"
+      run_route
+      [ "$status" -eq 3 ] || { echo "row $tool exit $status_code: status $status" >&2; return 1; }
+      grep -qF -- "cannot run on $WIDGET (exit $status_code)" <<<"$stderr" &&
+        grep -qF -- "stub cause $status_code" <<<"$stderr" || { echo "row $tool exit $status_code: $stderr" >&2; return 1; }
+      [ "$output" != "[]" ] || { echo "row $tool exit $status_code: printed an empty list" >&2; return 1; }
+    done
+    rm -rf "$REPO/.gaia/scripts/${tool%/*}"
+    ln -sfn "$HOME_ROOT/.gaia/scripts/${tool%/*}" "$REPO/.gaia/scripts/${tool%/*}"
+  done
+}
+
+# The audit's run log keeps only the last 200 characters of stderr.
+@test "route stops on a missing classifier, node or signal extractor, naming it in the last 200 characters of stderr" {
+  commit_widget_edits
+  local bin
+  bin="$(path_allowlist bash sh cat dirname git jq mktemp mv rm sed sort head tr grep awk uname)"
+  PATH="$bin" run --separate-stderr "$bin/bash" "$STEP" route --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 3 ] || { echo "row no node: status $status $stderr" >&2; return 1; }
+  tail -c 200 <<<"$stderr" | grep -qF -- "node is not on PATH" || { echo "row no node: $stderr" >&2; return 1; }
+
+  rm -f "$REPO/.gaia/scripts/classifier"
+  run_route
+  [ "$status" -eq 3 ] || { echo "row missing-classifier: status $status" >&2; return 1; }
+  tail -c 200 <<<"$stderr" | grep -qF -- "determinism classifier is missing" || { echo "row missing-classifier: $stderr" >&2; return 1; }
+  ln -sfn "$HOME_ROOT/.gaia/scripts/classifier" "$REPO/.gaia/scripts/classifier"
+
+  rm -f "$REPO/.gaia/scripts/test-signals"
+  run_route
+  [ "$status" -eq 3 ] || { echo "row missing-extractor: status $status $output" >&2; return 1; }
+  tail -c 200 <<<"$stderr" | grep -qF -- "test-signal extractor is missing" &&
+    grep -qF -- "signal helper missing at .gaia/scripts/test-signals/extract-test-signals.mjs" <<<"$stderr" &&
+    grep -qF -- "Next step: merge the default branch in" <<<"$stderr" || { echo "row missing-extractor: $stderr" >&2; return 1; }
+  [ "$output" != "[]" ] || { echo "row missing-extractor: printed an empty list" >&2; return 1; }
 }
 
 @test "record then route in one case reads the line record wrote through the ledger seam" {

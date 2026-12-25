@@ -41,15 +41,23 @@ const isRepairSpent = (
 };
 
 /**
- * Sends an ordinary failure to the security writers whose tests the log names,
- * else to the fixer. While a split waits on this repair, both read a copy of the
- * log that leaves the line-limit failure out (`withoutDeferredSplit`).
+ * Sends an ordinary failure to the security writers whose tests the failed
+ * step's output names, else to the fixer: a step that failed beside it has its
+ * repair when the tier reruns. While a split waits on this repair, both read a
+ * copy of the log that leaves the line-limit failure out
+ * (`withoutDeferredSplit`).
  */
 const repairStep = async (
   session: FixSession,
-  {failedStep, log, logFile}: {failedStep: string; log: string; logFile: string}
+  {
+    failedLog,
+    failedStep,
+    log,
+    logFile,
+  }: {failedLog: string; failedStep: string; log: string; logFile: string}
 ): Promise<void> => {
   const shown = withoutDeferredSplit(session, failedStep, log);
+  const failedShown = withoutDeferredSplit(session, failedStep, failedLog);
   const shownFile =
     shown === log ? logFile : logFile.replace(/\.log$/, '-shown.log');
 
@@ -61,7 +69,7 @@ const repairStep = async (
     (file) =>
       failedStep !== MANIFEST_STEP_NAME &&
       session.writers.has(file) &&
-      shown.includes(file)
+      failedShown.includes(file)
   );
 
   for (const file of writerFiles) {
@@ -103,7 +111,7 @@ export const gateWithRepairs = async (
   let isManifestRepaired = false;
 
   while (!gate.isPassing) {
-    const {failedStep = 'unknown', logFile} = gate;
+    const {failedLog = '', failedStep = 'unknown', logFile} = gate;
     const log = session.context.effects.readFile(logFile) ?? '';
     // A security writer's test included: its writer may edit no other file, so
     // only the fixer can split it.
@@ -131,7 +139,7 @@ export const gateWithRepairs = async (
 
       repaired.add(failedStep);
       // eslint-disable-next-line no-await-in-loop -- a repair waits on the gate run before it
-      await repairStep(session, {failedStep, log, logFile});
+      await repairStep(session, {failedLog, failedStep, log, logFile});
       checkSplitKept(session);
     }
 

@@ -24,7 +24,7 @@ The conventional-commit scan over-proposes `minor` for CI/plumbing commits incor
 
 ## Pre-flight: Worktree check
 
-This command bumps `.gaia/VERSION`, commits and tags on `main`, and opens the release PR, all main-checkout operations that must never run from a feature worktree branch. If invoked from a linked worktree, reject hard: `gaia_refuse_if_worktree` (`.gaia/scripts/main-only-lib.sh`) asks the shared resolver which tree this is and refuses out loud, naming the main checkout, when the answer is a worktree.
+This command bumps `.gaia/VERSION`, opens the release PR and tags its squash commit, all main-checkout operations that must never run from a feature worktree branch. If invoked from a linked worktree, reject hard: `gaia_refuse_if_worktree` (`.gaia/scripts/main-only-lib.sh`) asks the shared resolver which tree this is and refuses out loud, naming the main checkout, when the answer is a worktree.
 
 Detection (run this first, before anything else):
 
@@ -195,7 +195,7 @@ Run the tag only when the check exits 0. The squash commit's own push run starts
 git checkout main && git pull --ff-only origin main
 ```
 
-On a non-zero exit, STOP and report the reason.
+On a non-zero exit, STOP and report the reason. When only the last line failed, the tag is already pushed: do not tag again.
 
 `commit-and-tag --tag` prints `REFUSED:` for a tag below the major-version floor (see `wiki/concepts/Release Workflow.md`, Cutting a release), and also when it cannot read origin's tags or parse the `package.json` major; the message names which. Fix the network or the version string for the latter two instead of re-bumping.
 
@@ -396,7 +396,8 @@ git -C "/abs/path/to/docs" push origin main
 ```bash
 git tag -d "v<NEW_VERSION>"           # delete locally
 git push origin :"v<NEW_VERSION>"     # only if already pushed
-.gaia/cli/gaia-maintainer release commit-and-tag --tag      # re-tag from the actual squash commit
 ```
+
+Then tag again by Step 11, from its first block, so its checks apply to the squash commit.
 
 Re-tagging after deleting a wrong tag passes the same major guard, since the deleted tag no longer counts.

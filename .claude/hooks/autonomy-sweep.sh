@@ -116,7 +116,7 @@ commit_check() {
     refused="$refused $path"
   done < <(git -C "$root" diff --cached --name-only -z --no-renames -- ${specs[@]+"${specs[@]}"})
   [ -n "$refused" ] || return 0
-  printf 'BLOCKED: unattended run (the autonomy switch is live): this commit changes protected files, which only a human does:%s\nLeave them out of the commit, or park the run.\n' "$refused" >&2
+  printf 'BLOCKED: unattended run (the autonomy switch is live): this commit changes protected files, which only a human does:%s\nLeave them out of the commit. If the job needs them, the main session parks the run; a sub-agent stops and reports to the agent that started it.\n' "$refused" >&2
   return 1
 }
 
@@ -186,7 +186,10 @@ fi
 # library will not load or the main checkout will not resolve.
 # .githooks/pre-commit runs it with --commit-check, which refuses Claude's
 # commit of a protected change while the switch is live, so one call cannot
-# commit and push it before any sweep sees it.
+# make such a commit through that hook and push it before any sweep sees it. A
+# commit git makes without it (by `git revert`, `git cherry-pick`, `git am` or a
+# clean `git merge`) is judged only by the next sweep, which can come after a
+# push made in the same call.
 #
 # EPOCH AND BASELINE. One (expires_at, may_merge) pair of a live switch file
 # is one epoch (epoch_locate); no other field is part of it. The first
@@ -245,6 +248,26 @@ fi
 # protected paths are still checked. A change seen while git holds the index
 # lock or moves HEAD is read again before anything is restored.
 #
+# WHO IS TOLD WHAT. Apart from the park command, what is refused, restored or
+# held is the same whoever made the call; only the text differs. The main thread
+# is given the park command. A sub-agent (lib/payload-agent.sh) is told to stop
+# and report to the agent that started it, since a park ends the whole run, and
+# its own park command is refused: before any sweep, with no restore, hold or
+# marker. The hold is on the tree the sub-agent worked in and outlives it. In
+# the main session's own tree, its next call but a read is still refused with
+# the park command, whatever it does with the report. In a separate worktree,
+# only that worktree is held, until this epoch ends, and nothing makes the main
+# session act on the report. It is told to park its own tree, never that
+# worktree: a park is saved under the parked tree's branch, and a sub-agent's is
+# usually one /gaia-next does not look at. Text that only holds the park
+# command (a quoted word, a comment, a heredoc no shell reads) is not a park,
+# except where lib/simple-commands.sh still reads it as commands.
+# Not seen: a park run by another script; one whose script path or options are
+# in a variable, set in the same command included
+# (`P=.gaia/scripts/autonomy-park.sh; bash "$P" --reason question`); one that a
+# launcher runs (`timeout`, `env`) or that follows `--rcfile <file>`; and what
+# lib/simple-commands.sh lists under NOT SEEN.
+#
 # WHICH TREES. The session's own tree (the payload cwd's) on every event, or
 # the tree holding this hook when the cwd is in another repository. A
 # worktree session's PreToolUse also sweeps the main checkout: Claude Code
@@ -274,11 +297,12 @@ fi
 # HONEST LIMITS. A protected file changed by a Bash call exists, changed, for
 # the rest of that call (accepted). A settings rewrite reaches the hook
 # registrations about a second after the write; ConfigChange blocks it, but the
-# next call may still run on the old hooks. Recognising the park command reads
-# the command text only to allow it, and only when it is the bare command
-# (plain_arguments: nothing chained, substituted or redirected bar 2>&1):
-# its effects are swept like any call's. A conflict above the fast exit is a
-# syntax error on every call.
+# next call may still run on the old hooks. The command text is read only for
+# the bare abort (FAIL CLOSED) and the park command: to allow the main thread's,
+# only when it is the bare command (plain_arguments: nothing chained,
+# substituted or redirected bar 2>&1), its effects swept like any call's, and to
+# refuse a sub-agent's (runs_a_park). A conflict above the fast exit is a syntax
+# error on every call.
 #
 # Bash 3.2 compatible.
 
@@ -357,8 +381,8 @@ if ! command -v jq >/dev/null 2>&1; then
   read_only_tool && exit 0
   refuse_plain "jq is not on PATH, so the protected set cannot be checked and the run cannot be parked. Do not park or retry: leave this step undone, say in your final message that jq must be installed or a human must remove the switch file, and stop."
 fi
-# The park command is recognised by its text only to let it through; what it
-# does is swept like any other call.
+# The main thread's park command is recognised by its text to let it through;
+# what it does is swept like any other call.
 _sweep_tree_physical=$(cd -P -- "$_sweep_directory/../.." 2>/dev/null && pwd -P) || _sweep_tree_physical=''
 _sweep_park_path="$_sweep_tree_physical/.gaia/scripts/autonomy-park.sh"
 PARK_SCRIPT="bash $(printf '%q' "$_sweep_park_path")"
@@ -462,16 +486,68 @@ park_command_is() {
   [ "$word" = "$_sweep_park_path" ] && plain_arguments "${rest:index}"
 }
 
-# park_call: rc 0 when the payload's command is the park command.
+# from_subagent: rc 0 when a sub-agent made this call. With the library gone the
+# caller reads as the main thread.
+from_subagent() {
+  # shellcheck source=lib/payload-agent.sh
+  [ -f "$_sweep_directory/lib/payload-agent.sh" ] && . "$_sweep_directory/lib/payload-agent.sh" 2>/dev/null
+  type gaia_payload_from_subagent >/dev/null 2>&1 && gaia_payload_from_subagent "$payload"
+}
+
+# park_script <script word> <next word>: the words_run_guarded_script matcher for
+# the park script. A park always starts with one of the script's own options.
+# shellcheck disable=SC2329 # called by name
+park_script() {
+  case "$1" in autonomy-park.sh | */autonomy-park.sh) ;; *) return 1 ;; esac
+  case "${2-}" in --reason | --pr | --detail | --root | --no-comment | --body-file) return 0 ;; esac
+  return 1
+}
+
+# runs_a_park <command>: rc 0 when a command the text runs is a script named
+# autonomy-park.sh with a park's option, or when the text names one and cannot
+# be read. Wider than park_command_is, which lets a call through a hold: this
+# one only refuses.
+runs_a_park() {
+  local commands command index
+  local -a words
+  park_command_is "$1" && return 0
+  case "$1" in *autonomy-park.sh*) ;; *) return 1 ;; esac
+  # shellcheck source=lib/audit-loop-write-scan.sh
+  [ -f "$_sweep_directory/lib/audit-loop-write-scan.sh" ] && . "$_sweep_directory/lib/audit-loop-write-scan.sh" 2>/dev/null
+  # shellcheck source=lib/simple-commands.sh
+  [ -f "$_sweep_directory/lib/simple-commands.sh" ] && . "$_sweep_directory/lib/simple-commands.sh" 2>/dev/null
+  type words_run_guarded_script >/dev/null 2>&1 && type gaia_simple_commands_naming >/dev/null 2>&1 || return 1
+  commands=$(gaia_simple_commands_naming "$1" autonomy-park.sh) || return 0
+  while IFS= read -r command; do
+    IFS=$'\037' read -r -a words <<<"$command"
+    # A word from a substitution or a variable (`$(command -v bash)`, `$SHELL`)
+    # is taken for a shell, except a path to the script (`$ROOT/...`).
+    for index in "${!words[@]}"; do
+      case "${words[index]}" in
+        */autonomy-park.sh) ;;
+        _ | '$'*) words[index]=bash ;;
+      esac
+    done
+    words_run_guarded_script park_script && return 0
+  done <<<"$commands"
+  return 1
+}
+
+# park_call: rc 0 when the payload's command is the main thread's park command.
 park_call() {
   local command
   command=$(jq -r '.tool_input.command // "" | strings' <<<"$payload" 2>/dev/null) || return 1
-  park_command_is "$command"
+  park_command_is "$command" && ! from_subagent
+}
+
+# park_or_report <park sentence>: print what a refusal tells its caller to do.
+park_or_report() {
+  if from_subagent; then printf '%s' "$GAIA_SUBAGENT_REPORT"; else printf '%s' "$1"; fi
 }
 
 # load <file> <function>: source a library; when it will not load under a
-# switch jq reads as live, let a read, the park command and the bare abort
-# through and refuse everything else.
+# switch jq reads as live, let a read, the main thread's park command and the
+# bare abort through and refuse everything else.
 load() {
   # shellcheck source=/dev/null
   [ -f "$1" ] && . "$1" 2>/dev/null
@@ -480,7 +556,7 @@ load() {
   read_only_tool && exit 0
   park_call && exit 0
   abort_call && exit 0
-  refuse_plain "the autonomy sweep cannot load ${1##*/}, so the protected set cannot be checked. Park this run with $PARK_SCRIPT --reason question --detail '<what needs a human>', then stop."
+  refuse_plain "the autonomy sweep cannot load ${1##*/}, so the protected set cannot be checked. $(park_or_report "Park this run with $PARK_SCRIPT --reason question --detail '<what needs a human>', then stop.")"
 }
 
 load "$_sweep_directory/lib/jq-availability.sh" gaia_require_jq
@@ -533,14 +609,31 @@ if [ -z "$main_root" ]; then
   read_only_tool && exit 0
   park_call && exit 0
   abort_call && exit 0
-  refuse_plain "the main checkout cannot be resolved while the switch file is present, so the protected set cannot be checked. Park this run with $PARK_SCRIPT --reason question --detail '<what needs a human>', then stop."
+  refuse_plain "the main checkout cannot be resolved while the switch file is present, so the protected set cannot be checked. $(park_or_report "Park this run with $PARK_SCRIPT --reason question --detail '<what needs a human>', then stop.")"
 fi
 autonomy_active "$tree_root" || exit 0
 
 PARK_COMMAND="$PARK_SCRIPT --reason question --detail '<one line: what needs a human, and the command and step to resume from>' --root $(printf '%q' "$tree_root")"
-PARK_INSTRUCTION="Park this run: $PARK_COMMAND (add --pr <n> when the branch has a pull request), then stop. If it reports that a park is already pending, end this task and say in your final message what needs a human. Until the run is parked, every call but Read, Grep, Glob and the park command is refused."
+PARK_INSTRUCTION="Park this run: $PARK_COMMAND (add --pr <n> when the branch has a pull request), then stop. If it reports that a park is already pending, end this task and say in your final message what needs a human. While the tree is held, every call but Read, Grep, Glob and the park command is refused."
 
 HOLD_FAILED=false
+
+# next_step: print PARK_INSTRUCTION, or what a sub-agent does instead. Called
+# after the hold is written or has failed.
+next_step() {
+  local state
+  if from_subagent; then
+    if [ "$HOLD_FAILED" = true ]; then
+      state="the hold on the tree $tree_root could not be written, so a later call there may run: the main session acts on this before any other call, and a human makes ${main_root}/.gaia/local writable"
+    else
+      state="the tree $tree_root is held: every call there but Read, Grep and Glob is refused"
+    fi
+    printf '%s Say in the report that %s. A main session that works in that tree parks it. A main session that works in another tree parks its own tree, naming that tree and the change in --detail, when the job cannot finish without the change; otherwise it finishes and names the skipped change in its final summary to the user.' \
+      "$GAIA_SUBAGENT_REPORT" "$state"
+  else
+    printf '%s' "$PARK_INSTRUCTION"
+  fi
+}
 
 # respond <reason>: the refusal in the form the event takes. With no marker to
 # hold the run, `continue: false` ends it instead.
@@ -599,10 +692,19 @@ drop_stale_hold() {
   return 0
 }
 
+# unverified <reason>: hold the tree and refuse, claiming only what is true at
+# this event.
 unverified() {
+  local outcome
   hold "unverified: $1"
   describe_held
-  respond "the sweep cannot verify the protected set ($1), so this call is refused.$HELD_TEXT$PARK_INSTRUCTION"
+  case "$GAIA_HOOK_EVENT" in
+    PreToolUse) outcome=', so this call is refused.' ;;
+    PostToolUse | PostToolUseFailure) outcome='. The call already ran, and a change it made to that set may stand unseen.' ;;
+    ConfigChange) outcome=', so this settings change is refused.' ;;
+    *) outcome='. A change to it may stand unseen.' ;;
+  esac
+  respond "the sweep cannot verify the protected set ($1)$outcome$HELD_TEXT$(next_step)"
 }
 
 # Ends every NUL-separated listing, so a git command that fails partway is
@@ -1213,7 +1315,7 @@ log_change() {
 # restore <tree> <path> <trusted blob> <trusted mode> <current blob>: save the
 # current content, put the trusted content back, log it.
 restore() {
-  local tree="$1" path="$2" blob="$3" mode="$4" file="$1/$2" saved saved_mode='' restored branch
+  local tree="$1" path="$2" blob="$3" mode="$4" file="$1/$2" saved saved_mode='' restored branch outcome
   case "$5" in
     -) saved=deleted ;;
     dir) saved='' ;;
@@ -1243,7 +1345,8 @@ restore() {
   if [ "$saved" = deleted ]; then
     VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path was deleted and has been restored."
   else
-    VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path: the changed content is saved as blob $saved; a human can reapply it with: $(reapply "$tree" "$file" "$saved" "$saved_mode")"
+    if [ "$blob" = - ]; then outcome='is not there in the trusted state, so it has been removed; its content'; else outcome='has been put back as it was; the changed content'; fi
+    VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path $outcome is saved as blob $saved; a human can reapply it with: $(reapply "$tree" "$file" "$saved" "$saved_mode")"
   fi
 }
 
@@ -1270,17 +1373,22 @@ index_set() {
   fi
 }
 
-# commit_report <tree> <path> <commits> <trusted state>: record each commit not
-# yet held.
+# commit_report <tree> <path> <commits> <trusted state> <undone>: record each
+# commit not yet held. <undone> is false when the sweep changes neither the
+# file nor its index entry.
 commit_report() {
-  local commit state quoted
+  local commit state quoted untouched=''
+  if [ "$5" != true ]; then
+    untouched=' The file on disk already holds the trusted content, so nothing there was undone.'
+    [ "${4% *}" != - ] || untouched=' The file is not on disk, which is its trusted state, so nothing there was undone.'
+  fi
   quoted=$(printf '%q' "$1")
   for commit in $3; do
     git -C "$1" rev-parse -q --verify "refs/gaia/autonomy-held/$commit" >/dev/null 2>&1 && continue
     git -C "$1" update-ref "refs/gaia/autonomy-held/$commit" "$commit" || return 1
     state=$(head_state "$1" "$commit" "$2") || return 1
     log_change "$1" "Protected commit held" "$1/$2 commit $commit holds ${state% *} trusted ${4% *}"
-    VIOLATIONS="$VIOLATIONS"$'\n'"- $1/$2: commit $commit changes it and nothing explains that commit. The branch still carries it, so the park does not push it; a human drops it, or accepts it with the switch off: git -C $quoted update-ref -d refs/gaia/autonomy-held/$commit, then git -C $quoted restore --source=HEAD --staged --worktree -- $(printf '%q' "$2") and the same for every other protected file the commit changes (with the switch live, the next sweep holds it again)"
+    VIOLATIONS="$VIOLATIONS"$'\n'"- $1/$2: commit $commit changes it and nothing explains that commit.$untouched The branch still carries it, so the park does not push it; a human drops it, or accepts it with the switch off: git -C $quoted update-ref -d refs/gaia/autonomy-held/$commit, then git -C $quoted restore --source=HEAD --staged --worktree -- $(printf '%q' "$2") and the same for every other protected file the commit changes (with the switch live, the next sweep holds it again)"
   done
 }
 
@@ -1304,7 +1412,7 @@ sweep_once() {
   local trusted trusted_index current head_entry index status entries
   local conflicted='' conflicted_paths=$'\n' operation=false stable=false made index_wrong
   local dirty=$'\n' changed=$'\n' operation_changed=$'\n' change git_directory
-  local base_entry overlap stages recorded_stages
+  local base_entry overlap stages recorded_stages undone
   # Bytes, not characters: in a UTF-8 locale bash matches a pattern against
   # these path lists many times slower.
   local LC_ALL=C
@@ -1478,7 +1586,9 @@ sweep_once() {
       settled "$tree" "$head" || return 3
       stable=true
     fi
-    commit_report "$tree" "$path" "$made" "$trusted" || return 1
+    undone=true
+    [ "$current" != "$trusted" ] || [ "$index_wrong" = true ] || undone=false
+    commit_report "$tree" "$path" "$made" "$trusted" "$undone" || return 1
     if [ "$current" != "$trusted" ]; then
       index=$(index_state "$tree" "$path") || return 1
       restore "$tree" "$path" "${trusted% *}" "${trusted#* }" "${current% *}" || return 1
@@ -1501,7 +1611,7 @@ sweep_once() {
       else
         keep "${index% *}" && keep_restored "${index% *}" || return 1
         log_change "$tree" "Protected change restored" "$tree/$path unstaged ${index% *} restored ${trusted_index% *}"
-        VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path: a staged change to it, blob ${index% *}, has been unstaged; a human can stage it again with: git -C $(printf '%q' "$tree") update-index --cacheinfo ${index#* },${index% *},$(printf '%q' "$path")"
+        VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path: a staged change to it, blob ${index% *}, has been unstaged; a human can stage it again with: git -C $(printf '%q' "$tree") update-index --add --cacheinfo ${index#* },${index% *},$(printf '%q' "$path")"
       fi
     fi
     [ "$index_wrong" != true ] || index_set "$tree" "$path" "$trusted_index" || return 1
@@ -1524,29 +1634,35 @@ sweep() {
   done
 }
 
-# report: refuse with every restore and conflict the sweeps found, or return.
+# report: refuse with every violation and conflict the sweeps found, or return.
 report() {
   local reason=''
   if [ -n "$VIOLATIONS" ]; then
-    hold "protected change restored"
-    reason="a change to the protected set (.gaia/autonomy-protected-paths.json) that no commit explains was found and restored, because those files govern the harness and a change to them needs a human:$VIOLATIONS"$'\n'
+    hold "protected change found"
+    reason="a change to the protected set (.gaia/autonomy-protected-paths.json) that nothing explains was found. Those files govern the harness, so a change to them needs a human. What was found, and what was undone:$VIOLATIONS"$'\n'
   fi
   if [ -n "$CONFLICTED" ]; then
     hold "protected path conflicted"
     reason="${reason}a merge, rebase, cherry-pick or revert is in progress with these protected paths conflicted, and only a human resolves them:$CONFLICTED"$'\n'
   fi
   [ -n "$reason" ] || return 0
-  respond "$reason$PARK_INSTRUCTION Do not retry the change by another tool, shell shape or path."
+  respond "$reason$(next_step) Do not retry the change by another tool, shell shape or path."
 }
 
 [ -n "$main_root" ] && [ -n "$tree_root" ] || unverified "the main checkout or this session's tree cannot be resolved"
+
+# refuse_held: the refusal while the tree's marker stands, whatever wrote it.
+refuse_held() {
+  describe_held
+  respond "the autonomy sweep holds this tree, for a change to a protected path, a conflict in one or a failed check of the protected set.$HELD_TEXT$(next_step)"
+}
 
 # stop_unverified <reason>: a stop already held once ends, but the tree is
 # still held; with no marker to hold it, `continue: false` ends the run.
 stop_unverified() {
   hold "unverified: $1"
   describe_held
-  [ "$HOLD_FAILED" != true ] || respond "the sweep cannot verify the protected set ($1).$HELD_TEXT$PARK_INSTRUCTION"
+  [ "$HOLD_FAILED" != true ] || respond "the sweep cannot verify the protected set ($1).$HELD_TEXT$(next_step)"
   exit 0
 }
 
@@ -1555,11 +1671,14 @@ drop_stale_hold
 
 case "$GAIA_HOOK_EVENT" in
   PreToolUse)
+    # The name check first: it spares every other call the jq process.
+    if [[ "$GAIA_HOOK_COMMAND" == *park* ]] && from_subagent && runs_a_park "$GAIA_HOOK_COMMAND"; then
+      respond "a park ends the whole run, which only the main session decides, so this park is refused. $GAIA_SUBAGENT_REPORT"
+    fi
     park_command_is "$GAIA_HOOK_COMMAND" && exit 0
     if [ -n "$pending_file" ] && [ -e "$pending_file" ]; then
       read_only_tool && exit 0
-      describe_held
-      respond "a protected change was restored earlier in this run, and the run has not parked yet.$HELD_TEXT$PARK_INSTRUCTION"
+      refuse_held
     fi
     prepare || unverified "$PREPARE_FAILURE"
     sweep "$tree_root" || unverified "the sweep of $tree_root failed"
@@ -1589,11 +1708,10 @@ case "$GAIA_HOOK_EVENT" in
       }
     fi
     # A stop already held once ends: the marker still holds the next call.
-    [ "$stop_active" != true ] || { [ -z "$VIOLATIONS$CONFLICTED" ] || hold "protected change restored"; exit 0; }
+    [ "$stop_active" != true ] || { [ -z "$VIOLATIONS$CONFLICTED" ] || hold "protected change found"; exit 0; }
     report
     if [ -n "$pending_file" ] && [ -e "$pending_file" ]; then
-      describe_held
-      respond "a protected change was restored in this run, and the run has not parked yet.$HELD_TEXT$PARK_INSTRUCTION"
+      refuse_held
     fi
     ;;
   SessionStart)
@@ -1601,8 +1719,7 @@ case "$GAIA_HOOK_EVENT" in
     sweep "$tree_root" || unverified "the sweep of $tree_root failed"
     report
     if [ -n "$pending_file" ] && [ -e "$pending_file" ]; then
-      describe_held
-      respond "a protected change was restored in an earlier session, and the run has not parked yet.$HELD_TEXT$PARK_INSTRUCTION"
+      refuse_held
     fi
     ;;
   ConfigChange)

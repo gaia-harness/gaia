@@ -27,6 +27,7 @@ import type {
   RecordVerdict,
 } from './state.js';
 import {appendEvent, emptyAuditState} from './state.js';
+import {owedSuiteLine} from './suite-owed.js';
 import {refreshTestRows, seedTestRows} from './worthiness-recorded.js';
 
 export const EXIT = {
@@ -331,6 +332,13 @@ export const auditInRoot = async (
   );
 
   if (preexisting !== undefined) process.stdout.write(`${preexisting}\n`);
+
+  const owedSuite = owedSuiteLine(
+    {effects, mainRoot: options.mainRoot, pr: options.pr, root: options.root},
+    session.state
+  );
+
+  if (owedSuite !== undefined) process.stdout.write(`${owedSuite}\n`);
 
   const offer = offerLine(session.state);
 

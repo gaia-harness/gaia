@@ -5,6 +5,7 @@
  * the fix step records it.
  */
 import path from 'node:path';
+import {guardDenialsFile} from './isolation.js';
 import {minorLimits} from './minor-limits.js';
 import {readPrompt, unfinishedPark} from './model.js';
 import {isCarried} from './re-report.js';
@@ -18,6 +19,9 @@ import {branchChangesSince} from './tier-paths.js';
 import {DELTA_PROMPT} from './tier.js';
 
 const ATTEMPTS = 2;
+
+/** The park reason when the reviewer's guard saw the tree change. */
+export const PR_REVIEWER_CHANGED_TREE = 'the PR reviewer changed the tree';
 
 const script = (context: FlowContext, name: string): string =>
   path.join(context.machineryRoot, '.gaia/scripts', name);
@@ -45,10 +49,10 @@ const narrowToDelta = (
   }
 
   const since = plan.prReviewedHead;
-  // Read now, not at planning: the run's own fixes have committed since.
+  // Read now, not at planning: a fix of this run may have committed since.
   const paths = branchChangesSince(context, since);
 
-  // With no path, the diff below would cover the whole range, base and all.
+  // With no path the delta would be empty, so the whole pull request is read.
   if (paths === undefined || paths.length === 0) return;
 
   const scope = writeReviewScope(context, {
@@ -167,13 +171,22 @@ const guard = (
 };
 
 /**
- * The files the driver itself writes during the review's model call: the
- * call's own files and the event row `callModel` appends. Nothing wider.
+ * The files the driver and the calls beside this one write during the review's
+ * model call: the files of the call `step` and of the calls that may run beside
+ * it, the log their guard hook writes a refused command to, and the event rows
+ * `callModel` appends. Nothing wider.
  */
-const ownCallFiles = (context: FlowContext, step: string): string[] => [
-  ...['prompt.txt', 'out.json', 'stderr.txt'].map((suffix) =>
-    path.join(context.auditFolder, 'calls', `${step}.${suffix}`)
+const driverFiles = (
+  context: FlowContext,
+  step: string,
+  stepsBeside: readonly string[]
+): string[] => [
+  ...[step, ...stepsBeside].flatMap((name) =>
+    ['prompt.txt', 'out.json', 'stderr.txt'].map((suffix) =>
+      path.join(context.auditFolder, 'calls', `${name}.${suffix}`)
+    )
   ),
+  ...(stepsBeside.length === 0 ? [] : [guardDenialsFile(context.auditFolder)]),
   path.join(context.auditFolder, 'events.jsonl'),
 ];
 
@@ -185,13 +198,15 @@ const attemptReview = async (
     directory: string;
     recheck: string | undefined;
     scratch: string;
+    step: string;
+    stepsBeside: readonly string[];
   },
   attempt: number
 ): Promise<undefined | unknown[]> => {
   const before = path.join(paths.directory, `guard-before-${attempt}.json`);
   const after = path.join(paths.directory, `guard-after-${attempt}.json`);
   const output = path.join(paths.directory, 'pr-review.json');
-  const step = `pr-review-${attempt}`;
+  const step = `${paths.step}-${attempt}`;
   const snapshot = guard(context, [
     'snapshot',
     '--root',
@@ -202,7 +217,10 @@ const attemptReview = async (
     String(context.pr),
     '--out',
     before,
-    ...ownCallFiles(context, step).flatMap((file) => ['--exempt', file]),
+    ...driverFiles(context, step, paths.stepsBeside).flatMap((file) => [
+      '--exempt',
+      file,
+    ]),
   ]);
 
   if (snapshot.exitCode !== 0) {
@@ -247,14 +265,34 @@ const attemptReview = async (
       kind: 'pr-review-tree-changed',
     });
 
-    throw unfinishedPark('the PR reviewer changed the tree');
+    throw unfinishedPark(PR_REVIEWER_CHANGED_TREE);
   }
 
   return parseArray(context.effects.readFile(output) ?? '');
 };
 
-/** Runs the PR review; parks on a failed bundle, a moved tree, or no array twice. */
-export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
+/** What the PR review answered, before any of it is recorded. */
+export type PrReviewAnswer = {
+  /** It read only the changes since an earlier PR review. */
+  isNarrowed: boolean;
+  raw: readonly unknown[];
+  /** The head the bundle holds; empty when git could not read it. */
+  reviewedHead: string;
+};
+
+/**
+ * Runs the PR review and records nothing; parks on a failed bundle, a moved
+ * tree, or no array twice. `stepsBeside` are the call steps of the calls that
+ * may run at the same time. `step` names this read's own calls: a second read
+ * in one run needs another, or it overwrites the first one's call files.
+ */
+export const readPrReview = async (
+  context: FlowContext,
+  {
+    step = 'pr-review',
+    stepsBeside = [],
+  }: {step?: string; stepsBeside?: readonly string[]} = {}
+): Promise<PrReviewAnswer> => {
   const directory = makeTempDirectory(context, 'the PR review');
   // A headless reviewer lists no scratchpad, so it is handed one inside the PR
   // review folder, which the run removes.
@@ -275,27 +313,38 @@ export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
     // eslint-disable-next-line no-await-in-loop -- a retry follows the failure
     const raw = await attemptReview(
       context,
-      {bundle, directory, recheck, scratch},
+      {bundle, directory, recheck, scratch, step, stepsBeside},
       attempt
     );
 
     if (raw !== undefined) {
-      const findings = addFindings(context, 'pr-review', raw);
-
-      context.state.hasPrReviewRun = true;
-
-      // A head `git rev-parse` could not read claims no coverage.
-      if (reviewedHead !== '') context.state.prReviewedHead = reviewedHead;
-
-      logEvent(context, {
-        findings: findings.filter((finding) => !isCarried(context, finding))
-          .length,
-        kind: 'pr-review',
-      });
-
-      return findings;
+      return {isNarrowed: recheck !== undefined, raw, reviewedHead};
     }
   }
 
   throw unfinishedPark('the PR reviewer wrote no findings array twice');
 };
+
+/** Adds the PR review's findings to the audit's state and marks the review done. */
+export const recordPrReview = (
+  context: FlowContext,
+  {raw, reviewedHead}: PrReviewAnswer
+): Finding[] => {
+  const findings = addFindings(context, 'pr-review', raw);
+
+  context.state.hasPrReviewRun = true;
+
+  // A head `git rev-parse` could not read claims no coverage.
+  if (reviewedHead !== '') context.state.prReviewedHead = reviewedHead;
+
+  logEvent(context, {
+    findings: findings.filter((finding) => !isCarried(context, finding)).length,
+    kind: 'pr-review',
+  });
+
+  return findings;
+};
+
+/** `readPrReview`, then `recordPrReview`. */
+export const runPrReview = async (context: FlowContext): Promise<Finding[]> =>
+  recordPrReview(context, await readPrReview(context));

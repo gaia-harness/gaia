@@ -126,9 +126,9 @@ describe('runFix', () => {
       'HEAD',
     ]);
     expect(ranGateSteps(world)).toEqual([
+      'lint',
       'value-sets',
       'typecheck',
-      'lint',
       'unit',
     ]);
     expect(
@@ -1513,7 +1513,7 @@ describe('the fix-tier gate', () => {
     const context = flowContext(effects, call, {isMaintainerRepo: true});
     const outcome = await runFix(context, 'round-1', [finding()]);
 
-    expect(specs[1]?.prompt).toContain('failed at its release-manifest step');
+    expect(specs[2]?.prompt).toContain('failed at its release-manifest step');
     expect(specs).toHaveLength(4);
     expect(outcome.isCommitted).toBe(true);
   });
