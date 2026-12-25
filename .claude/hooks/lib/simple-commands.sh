@@ -23,12 +23,13 @@
 # heredoc with an unquoted delimiter; `<( )`, `>( )` and `( )` outside quotes;
 # and the body of a heredoc that a shell reads. That is one whose own pipeline
 # runs a shell as a command (`bash <<X`, `cat <<X | sh`, `. /dev/stdin <<X`),
-# or writes a file that a later command on the opener line hands to a shell or
-# to `source` (`cat > x.sh <<X && bash x.sh`). A shell named as an argument, or
-# run by another pipeline on some other file, does not count, unless both stand
-# in one `( )` group or a compound command stands before that pipeline ends. Nor
-# does a shell handed a script file and neither `-s` nor `-c`: its input is that
-# script's to read. Nor does a shell given `-n`, which only parses.
+# or writes a file, by a redirect or `tee` only, that a later command on the
+# opener line hands to a shell or to `source` (`cat > x.sh <<X && bash x.sh`).
+# A shell named as an argument, or run by another pipeline on some other file,
+# does not count, unless both stand in one `( )` group or a compound command
+# stands before that pipeline ends. Nor does a shell handed a script file and
+# neither `-s` nor `-c`: its input is that script's to read. Nor does a shell
+# given `-n`, which only parses.
 # READ AS TEXT: quoted words, comments and every other heredoc body.
 #
 # NOT SEEN: a command that reaches a shell as text (`bash -c`, `eval`, a
@@ -76,7 +77,7 @@ gaia_simple_commands_naming() {
       depth--
       if (kinds[depth + 1] == "group" && names_shell[depth + 1]) names_shell[depth] = 1
     }
-    # open_group: ( ), <( ) or >( ), whose heredocs a shell named beside it on
+    # open_group: ( ), <( ) or >( ), whose heredocs a shell run beside it on
     # the line can read, and the other way round.
     function open_group(    outer) {
       outer = depth
@@ -95,10 +96,10 @@ gaia_simple_commands_naming() {
       written = ""
     }
     # end_pipeline: a shell run so far on the line does not read a heredoc
-    # opened after this separator. It may in a group, or once a word such as
-    # "if" stands on the line, since the end of a compound command is not
-    # tracked. A separator inside a substitution opened after the heredoc does
-    # not end the pipeline of that heredoc.
+    # opened after this separator. It may in a group, or once a command that
+    # starts with a word such as "if" stands on the line, since the end of a
+    # compound command is not tracked. A separator inside a substitution opened
+    # after the heredoc does not end the pipeline of that heredoc.
     function end_pipeline() {
       if (is_compound[depth] || kinds[depth] == "group") return
       if (settled[bodies] == queued[bodies] || queued_depth[bodies, settled[bodies] + 1] >= depth) settle_heredocs()
@@ -300,7 +301,6 @@ gaia_simple_commands_naming() {
     }
 
     $0 ~ named_with_option { named = 1 }
-
     bodies {
       candidate = $0
       if (strips[bodies]) sub(/^\t+/, "", candidate)
