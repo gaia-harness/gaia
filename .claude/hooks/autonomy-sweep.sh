@@ -1618,6 +1618,12 @@ report() {
 
 [ -n "$main_root" ] && [ -n "$tree_root" ] || unverified "the main checkout or this session's tree cannot be resolved"
 
+# refuse_held: the refusal while the tree's marker stands, whatever wrote it.
+refuse_held() {
+  describe_held
+  respond "the autonomy sweep holds this tree, for a protected change it restored, a protected path in conflict or a protected set it could not check, and the run has not parked yet.$HELD_TEXT$(next_step)"
+}
+
 # stop_unverified <reason>: a stop already held once ends, but the tree is
 # still held; with no marker to hold it, `continue: false` ends the run.
 stop_unverified() {
@@ -1639,8 +1645,7 @@ case "$GAIA_HOOK_EVENT" in
     park_command_is "$GAIA_HOOK_COMMAND" && exit 0
     if [ -n "$pending_file" ] && [ -e "$pending_file" ]; then
       read_only_tool && exit 0
-      describe_held
-      respond "a protected change was restored earlier in this run, and the run has not parked yet.$HELD_TEXT$(next_step)"
+      refuse_held
     fi
     prepare || unverified "$PREPARE_FAILURE"
     sweep "$tree_root" || unverified "the sweep of $tree_root failed"
@@ -1673,8 +1678,7 @@ case "$GAIA_HOOK_EVENT" in
     [ "$stop_active" != true ] || { [ -z "$VIOLATIONS$CONFLICTED" ] || hold "protected change restored"; exit 0; }
     report
     if [ -n "$pending_file" ] && [ -e "$pending_file" ]; then
-      describe_held
-      respond "a protected change was restored in this run, and the run has not parked yet.$HELD_TEXT$(next_step)"
+      refuse_held
     fi
     ;;
   SessionStart)
@@ -1682,8 +1686,7 @@ case "$GAIA_HOOK_EVENT" in
     sweep "$tree_root" || unverified "the sweep of $tree_root failed"
     report
     if [ -n "$pending_file" ] && [ -e "$pending_file" ]; then
-      describe_held
-      respond "a protected change was restored in an earlier session, and the run has not parked yet.$HELD_TEXT$(next_step)"
+      refuse_held
     fi
     ;;
   ConfigChange)
