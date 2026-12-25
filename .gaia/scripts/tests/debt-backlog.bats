@@ -275,8 +275,6 @@ refused() {
   refused
 }
 
-# ========== guards can fail ==========
-
 # Handed back unfixed.
 
 # handback_repository: a main checkout on `main` tracking src/a.sh, and a `gh`

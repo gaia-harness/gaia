@@ -22,8 +22,8 @@
 # written (so write it after the claim is released), the cited path (the cluster
 # path below) and that path's object on the default branch (file_state) and on
 # the main checkout's HEAD (checkout_state), which is what the screen read and
-# may be behind. A path no tree holds takes the objects of the files whose path
-# ends in it, else `absent`; an issue that cites none has null for all three. The
+# may be behind. In a tree that does not hold the path, the objects of the files
+# whose path ends in it stand in, else `absent`; an issue that cites none has null for all three. The
 # record hides the issue only while the updated time and both objects are
 # unchanged. A record that is missing, unreadable or malformed hides nothing.
 #
@@ -192,7 +192,7 @@ records='{}'
 
 if [ -n "$record_number" ]; then
   command -v gh >/dev/null 2>&1 || die "gh is required to record a hand-back"
-  load_main_checkout || die "cannot read the tree of the default branch"
+  load_main_checkout || die "cannot read the tree of the default branch or of HEAD"
   updated_at="$(cd "$main_root" && gh issue view "$record_number" --json updatedAt --jq '.updatedAt')" ||
     die "cannot read issue #$record_number"
   [ -n "$updated_at" ] || die "issue #$record_number has no updated time"
