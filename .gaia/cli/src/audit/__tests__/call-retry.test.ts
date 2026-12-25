@@ -163,7 +163,7 @@ describe('a call that hangs', () => {
     expect(effects.spawned).toHaveLength(1);
   });
 
-  test('that dies with no result is undone and tried once, not a third time', async () => {
+  test('that dies with no result is undone and tried once more, not a third time', async () => {
     const dies: Child = {
       exitCode: 1,
       prints: [{session_id: 's', subtype: 'init', type: 'system'}],

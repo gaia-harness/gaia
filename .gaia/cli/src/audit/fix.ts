@@ -39,6 +39,7 @@ import {addFindings} from './review.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {logEvent, PR_BODY_FILE} from './state.js';
 import {gitText} from './step-helpers.js';
+import {strayCommitPark} from './stray-commit.js';
 
 export type FixOutcome = {
   /** Why the fix was abandoned and reset, when it was. */
@@ -262,6 +263,10 @@ export const runFix = async (
     recordReportedSiblings(session, targets, record);
 
     if (!(error instanceof FixAbandoned)) throw error;
+
+    const strayPark = strayCommitPark(context, record);
+
+    if (strayPark !== undefined) throw strayPark;
 
     abandoned = error;
     await settleAbandonedFix(session, {error, record, targets});

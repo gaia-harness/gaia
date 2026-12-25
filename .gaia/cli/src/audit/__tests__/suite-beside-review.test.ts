@@ -251,7 +251,7 @@ describe('the suite beside a fix review', () => {
               }
 
               const answer = ok(status);
-              status = '?? left.txt\n';
+              status = '?? left.txt\0';
 
               return answer;
             },

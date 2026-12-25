@@ -1345,7 +1345,7 @@ restore() {
   if [ "$saved" = deleted ]; then
     VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path was deleted and has been restored."
   else
-    if [ "$blob" = - ]; then outcome='is not there in the trusted state, so it has been removed; its content'; else outcome='has been put back as it was; the changed content'; fi
+    if [ "$blob" = - ]; then outcome='is not there in the trusted state, so it has been removed; its content'; else outcome='has been put back to its trusted content; the changed content'; fi
     VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path $outcome is saved as blob $saved; a human can reapply it with: $(reapply "$tree" "$file" "$saved" "$saved_mode")"
   fi
 }

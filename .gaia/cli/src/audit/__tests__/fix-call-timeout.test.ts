@@ -34,6 +34,14 @@ const leaveHalfDone = (root: string): void => {
   write(root, 'app/stray.ts', 'half');
 };
 
+/** Commits an edit, as a fixer never should, and returns the commit. */
+const commitAll = (root: string): string => {
+  write(root, FILE, 'committed\n');
+  git(root, 'commit', '-q', '--no-verify', '-am', 'fixer commit');
+
+  return git(root, 'rev-parse', 'HEAD').trim();
+};
+
 const fixes =
   (root: string, text: string): ScriptedCall =>
   ({prompt}) => {
@@ -190,5 +198,43 @@ describe(
       });
       expect(git(root, 'status', '--porcelain')).toBe('');
     });
+
+    test.each<[string, (prompt: string) => ReturnType<ScriptedCall>]>([
+      [
+        'that committed first',
+        () => ({isOk: false, isRetried: true, isTimedOut: true}),
+      ],
+      [
+        'that finished after committing its own work',
+        (prompt) => {
+          writeResult(prompt, [FILE]);
+
+          return undefined;
+        },
+      ],
+    ])(
+      '%s parks the run, which names the commit and keeps it',
+      async (_, answer) => {
+        let root = '';
+        let stray = '';
+        const failure: unknown = await fixRound(scratch, FILE, {
+          steps: (repository) => [
+            ({prompt}) => {
+              root = repository;
+              stray = commitAll(repository);
+
+              return answer(prompt);
+            },
+          ],
+        }).catch((error: unknown) => error);
+
+        expect(failure).toMatchObject({
+          isUnfinishedOnly: true,
+          message: expect.stringContaining(stray.slice(0, 9)) as string,
+          verdict: 'parked',
+        });
+        expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(stray);
+      }
+    );
   }
 );

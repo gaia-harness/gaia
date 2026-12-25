@@ -31617,6 +31617,16 @@ var shiftedLine = (line, hunks) => hunks.reduce((shifted, { added, removed, star
 }, line);
 var isLineRemoved = (line, hunks) => hunks.some(({ removed, start }) => line >= start && line < start + removed);
 
+// src/audit/stray-commit.ts
+var strayCommitPark = (context, { after }) => {
+  const head = gitText(context, "rev-parse", "HEAD");
+  if (head === after) return void 0;
+  logEvent(context, { expected: after, head, kind: "stray-commit" });
+  return unfinishedPark(
+    `the branch has a commit the audit did not record (${head.slice(0, 9)}), so no review read it: check it, then drop it or push it, and run the audit again`
+  );
+};
+
 // src/audit/suite-owed.ts
 import path25 from "node:path";
 
@@ -31915,6 +31925,8 @@ var applyDispositions = async (session, findings, committedPaths) => {
   }
 };
 var commitAndPush = async (session, findings, { label, record: record2 }) => {
+  const strayPark = strayCommitPark(session.context, record2);
+  if (strayPark !== void 0) throw strayPark;
   const paths = /* @__PURE__ */ new Set([
     ...declaredPaths(session),
     ...trackedChanges(session.context)
@@ -39349,6 +39361,8 @@ var runFix = async (context, label, findings, {
     }
     recordReportedSiblings(session, targets, record2);
     if (!(error62 instanceof FixAbandoned)) throw error62;
+    const strayPark = strayCommitPark(context, record2);
+    if (strayPark !== void 0) throw strayPark;
     abandoned = error62;
     await settleAbandonedFix(session, { error: error62, record: record2, targets });
   }
@@ -39848,10 +39862,13 @@ var timeoutOf = ({
 };
 var TREE_CHANGE = "changed the tree it ran in";
 var isSuiteTreeChange = (failure2) => failure2 instanceof AuditStop && failure2.message.includes(TREE_CHANGE);
-var statusLines = (snapshot) => (snapshot.split("\0").at(-1) ?? "").split("\n").filter(Boolean);
+var STATUS_START = 3;
+var statusOf = (snapshot) => snapshot.split("\0").slice(STATUS_START);
 var addedPaths = (before, after) => {
-  const earlier = new Set(statusLines(before));
-  return statusLines(after).filter((line) => !earlier.has(line)).map((line) => line.slice(3));
+  const earlier = new Set(statusOf(before));
+  return porcelainZPaths(
+    statusOf(after).filter((record2) => !earlier.has(record2)).join("\0")
+  );
 };
 var treeChangePark = (paths, { isPassing, timeout }) => {
   const named = paths.length === 0 ? "" : `: ${paths.join(", ")}`;

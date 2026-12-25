@@ -42,7 +42,7 @@ export type CallResult = {
   isRateLimited: boolean;
   /** Set when this is the second try of a call whose first one failed (`callWithRetry`): its caller makes no other. */
   isRetried?: boolean;
-  /** Set when the call was stopped at its deadline, or for writing nothing. */
+  /** Set when the call was stopped at its deadline, or for writing nothing, before it printed a successful result. */
   isTimedOut?: boolean;
   /** When the limit that refused the call ends, in milliseconds since the epoch, if the call was told. */
   limitResetsAt?: number;
@@ -157,8 +157,9 @@ export const explainedPark = (
     isReasonShown: true,
   });
 
-// Fix steps edit, run tests and re-run the gate, so they get twice the
-// default; every other non-review call reads and reasons only.
+// The default is a chosen bound, not a measured one. Most calls under it read
+// and reason only, but some, such as the PR review, run commands too. Fix steps
+// edit, run tests and re-run the gate, so they get twice the default.
 const FIX_DEADLINE_SECONDS = 1800;
 const DEFAULT_DEADLINE_SECONDS = 900;
 const FIX_KINDS = new Set(['fixer', 'security-writer']);

@@ -29,6 +29,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **The test review no longer passes when its tools cannot run:** if TypeScript is not installed, is a 7.x release, or the tool reading your tests crashes, the merge now stops and names the cause and the next step, and the audit reports that the check could not run, instead of treating every changed test as nothing to review. A file that only fails to parse is still skipped.
 - **Unattended runs can no longer change the code that picks which tests get reviewed:** a change there now stops for a person.
 - **The audit repairs or explains three dead ends:** after each fix, `gaia audit run` now checks for unused exports the way the pre-push check does, and for new files the fix did not declare, so it can repair either one instead of ending at a refused push or a red CI. When the branch your pull request targets requires no check, the audit still parks, but now says so and points to `/setup-gaia` instead of reporting "CI did not finish". A park that cannot push now also says why the push was refused (#4539, #4273, #4559).
+- **A commit left behind by a failed fix can no longer merge unreviewed:** when a model call inside `gaia audit run` commits to your branch itself, the audit now stops, names that commit and leaves it for you to keep or drop, instead of pushing it with its next fix.
 
 ## [2.4.2] - 2026-12-25
 
