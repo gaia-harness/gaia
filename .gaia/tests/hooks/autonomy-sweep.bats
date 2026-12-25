@@ -1965,7 +1965,12 @@ bash_call_passes() {
     "bash .gaia/scripts/x.sh text - <<'EOF'$newline$body${newline}EOF" \
     "cat <<'EOF' | bash -euo pipefail \$ROOT/x.sh$newline$park${newline}EOF" \
     "rg 'function' .claude; bash x.sh; cat > notes.md <<'EOF'$newline$park${newline}EOF" \
-    "echo if for; bash x.sh; cat > notes.md <<'EOF'$newline$park${newline}EOF"; do
+    "echo if for; bash x.sh; cat > notes.md <<'EOF'$newline$park${newline}EOF" \
+    "cat > notes.md <<'EOF' && bash .gaia/scripts/bats5.sh x.bats < /dev/null$newline$park${newline}EOF" \
+    "cat > notes.md 2>/dev/null <<'EOF' && bash x.sh </dev/null$newline$park${newline}EOF" \
+    "cat > a.sh <<'EOF'; chmod +x a.sh; bash -n a.sh$newline$park${newline}EOF" \
+    "cat > a.sh <<'EOF' && sh -n < a.sh$newline$park${newline}EOF" \
+    "cat <<'EOF' | bash -n$newline$park${newline}EOF"; do
     echo "allowed case: $command"
     HOOK_AGENT=$agent pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
     silent || return 1
@@ -2008,6 +2013,7 @@ bash_call_passes() {
     "ls; { bash; ls; } <<'EOF'$newline$park${newline}EOF" \
     "(bash; ls) <<'EOF'$newline$park${newline}EOF" \
     "cat > x.sh <<'EOF' && bash x.sh$newline$park${newline}EOF" \
+    "cat > x.sh <<'EOF' && bash -n x.sh && bash x.sh$newline$park${newline}EOF" \
     "cat > ./x.sh <<'EOF'; bash -x < x.sh$newline$park${newline}EOF" \
     "cat <<'EOF' | tee x.sh; source x.sh$newline$park${newline}EOF" \
     "cat <<'EOF' |& bash$newline$park${newline}EOF" \

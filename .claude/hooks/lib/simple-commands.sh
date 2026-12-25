@@ -28,7 +28,7 @@
 # run by another pipeline on some other file, does not count, unless both stand
 # in one `( )` group or a compound command stands before that pipeline ends. Nor
 # does a shell handed a script file and neither `-s` nor `-c`: its input is that
-# script's to read.
+# script's to read. Nor does a shell given `-n`, which only parses.
 # READ AS TEXT: quoted words, comments and every other heredoc body.
 #
 # NOT SEEN: a command that reaches a shell as text (`bash -c`, `eval`, a
@@ -110,6 +110,8 @@ gaia_simple_commands_naming() {
       settle_heredocs()
       for (entry = started[bodies] + 1; entry <= queued[bodies]; entry++) {
         total = split(queued_writes[bodies, entry], files, "\037")
+        # Neither name is a written file; every list starts with an empty one.
+        delete ran[""]; delete ran["/dev/null"]
         for (position = 1; position <= total; position++)
           if (files[position] in ran) queued_feeds[bodies, entry] = 1
       }
@@ -191,6 +193,8 @@ gaia_simple_commands_naming() {
         for (position = runs_from[depth] + 1; position <= counts[depth]; position++) {
           word = words[depth, position]
           if (word ~ /^([-+][A-Za-z]*[oO]|--rcfile|--init-file)$/) position++
+          # A shell given -n only parses, so it runs neither a file nor its input.
+          else if (word == "-n" && is_shell[depth]) { names_shell[depth] = shell_named_before[depth]; return }
           else if (word ~ /^-[A-Za-z]*[cs][A-Za-z]*$/) reads_input = 1
           else if (word !~ /^[-+]/) {
             ran[file_name(word)] = 1
