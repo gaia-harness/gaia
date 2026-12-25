@@ -61,7 +61,7 @@ const setup = (
 const summaries = ({state}: FlowContext): string[] =>
   state.findings.map(({summary}) => summary);
 
-describe('a PR review stopped at its time limit', () => {
+describe('a PR review cut off before its report is whole', () => {
   test('is tried once more from its report, told what the first call had read', async () => {
     const {context, effects, prompts} = setup([
       {
