@@ -16,18 +16,21 @@
 #
 # rc 0 when the text was read; any other rc when it was not: awk failed, or the
 # text ends inside a quote, a substitution or a heredoc and holds the name
-# followed by `--`, a line continuation between them allowed. The caller decides
-# which way that fails.
+# followed by `--` or by a line continuation. The caller decides which way that
+# fails.
 #
 # READ AS COMMANDS: `$( )` and backticks, also inside double quotes and inside a
 # heredoc with an unquoted delimiter; `<( )`, `>( )` and `( )` outside quotes;
 # and the body of a heredoc whose opener line also names a shell (`bash <<X`,
-# `cat <<X | sh`, `. /dev/stdin <<X`).
+# `cat <<X | sh`, `. /dev/stdin <<X`). A shell in a pipeline that ended before
+# the heredoc does not count (`bash x.sh; cat <<X`), unless both stand in one
+# `( )` group, or a compound command or another heredoc stands before that end.
 # READ AS TEXT: quoted words, comments and every other heredoc body.
 #
 # NOT SEEN: a command that reaches a shell as text (`bash -c`, `eval`, a
 # here-string), and a heredoc handed to a shell from another line of the command
-# or from outside the `$( )` that holds it, or handed to another interpreter.
+# or from outside the `$( )` that holds it, to one an earlier command on the line
+# set up (`S=bash; $S <<X`, a coprocess, a named pipe), or to another interpreter.
 # A `)` of a `case` arm inside `$( )` closes the substitution early.
 #
 # One awk pass, linear in the text: cutting it in the shell takes bash seconds
@@ -47,6 +50,7 @@ gaia_simple_commands_naming() {
       in_word[depth] = 0
       counts[depth] = 0
       names_shell[depth] = 0
+      is_compound[depth] = 0
     }
     function close_frame() {
       end_command()
@@ -62,6 +66,13 @@ gaia_simple_commands_naming() {
       open_frame("group")
       names_shell[depth] = names_shell[outer]
       is_arithmetic[depth] = is_arithmetic[outer]
+    }
+    # end_pipeline: a shell named so far on the line does not read a heredoc
+    # opened after this separator. It may in a group, or once a word such as
+    # "if" stands on the line, since the end of a compound command is not
+    # tracked. While a heredoc waits for its body, every shell on the line counts.
+    function end_pipeline() {
+      if (!is_compound[depth] && kinds[depth] != "group" && started[bodies] == queued[bodies]) names_shell[depth] = 0
     }
     function add(piece) {
       if (piece == "\n") piece = " "
@@ -82,6 +93,7 @@ gaia_simple_commands_naming() {
       }
       if (base == "/dev/stdin" && words[depth, counts[depth]] ~ /^(source|[.])$/) names_shell[depth] = 1
       words[depth, ++counts[depth]] = base
+      if (base ~ /^([{]|if|while|until|for|case|select|function)$/) is_compound[depth] = 1
       sub(/.*\//, "", base)
       if (base ~ /^(bash|sh|zsh|dash|ksh|[$][{]?(SHELL|BASH)[}]?)$/) names_shell[depth] = 1
     }
@@ -95,7 +107,8 @@ gaia_simple_commands_naming() {
       end_word()
     }
     # read_redirect <index of its first "<" or ">">: return the index of the
-    # last character of the operator; the next word is its target.
+    # last character of the operator; the next word is its target. A "<(" or
+    # ">(" is a word of its own: open its group.
     function read_redirect(position) {
       end_before_redirect()
       if (characters[position + 1] == "(") {
@@ -257,6 +270,7 @@ gaia_simple_commands_naming() {
           end_command()
           feeds_shell[bodies] = names_shell[depth]
           names_shell[depth] = 0
+          is_compound[depth] = 0
           start_body()
         } else if (character == " " || character == "\t") {
           end_word()
@@ -267,6 +281,7 @@ gaia_simple_commands_naming() {
           i = read_redirect(i + 1)
         } else if (index(";|&", character)) {
           end_command()
+          if (character != "|" || following == "|") end_pipeline()
         } else if (character == "(") {
           end_command()
           open_group()

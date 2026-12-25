@@ -1945,6 +1945,9 @@ bash_call_passes() {
     "ls # $park" \
     "echo \$((1 << 2)) '$newline$park' > notes.md" \
     "bash .gaia/scripts/x.sh; cat > notes.md 2>/dev/null <<'EOF'$newline$body${newline}EOF" \
+    "bash x.sh; cat > notes.md <<'EOF'$newline$park${newline}EOF" \
+    "bash x.sh && (bash y.sh) || cat > notes.md <<'EOF'$newline$park${newline}EOF" \
+    "arr=(bash sh); echo \$SHELL; cat > notes.md <<'EOF'$newline$park${newline}EOF" \
     "git add . && gh issue create --title x -F /dev/stdin <<'EOF'$newline$body${newline}EOF" \
     "cat <<'A' > a.md; cat <<'B' > b.md$newline$body${newline}A$newline$body${newline}B"; do
     echo "allowed case: $command"
@@ -1981,6 +1984,15 @@ bash_call_passes() {
     "x=\$((1 << 2))$newline${park/ --/ \\$newline --}" \
     "if ((x << 2)); then $park; fi" \
     "\$(command -v bash) ${park#bash }" \
+    "X=1 \$SHELL ${park#bash }" \
+    "if ! \"\${SHELL}\" ${park#bash }; then ls; fi" \
+    "\$ROOT/${park#bash }" \
+    "\$(git rev-parse --show-toplevel)/${park#bash }" \
+    "while read -r l; do bash; done <<'EOF'$newline$park${newline}EOF" \
+    "ls; { bash; ls; } <<'EOF'$newline$park${newline}EOF" \
+    "(bash; ls) <<'EOF'$newline$park${newline}EOF" \
+    "cat > x.sh <<'EOF' && bash x.sh$newline$park${newline}EOF" \
+    "bash <(ls; cat <<'EOF'$newline$park${newline}EOF$newline)" \
     "\`which bash\` ${park#bash }" \
     "x=\`echo \\\`$park\\\`\`" \
     "echo 'unclosed$newline${park/ --/ \\$newline --}" \

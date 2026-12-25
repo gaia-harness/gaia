@@ -2,7 +2,8 @@
 # shellcheck shell=bash
 #
 # autonomy-park-paths-lib.sh: takes this machine's folder layout and username
-# out of the --detail text autonomy-park.sh posts on a pull request. Sourced;
+# out of the --detail text autonomy-park.sh posts on a pull request, where every
+# reader of the repository sees it; STATE.md keeps the detail whole. Sourced;
 # defines constants and functions and does no work at source time.
 #
 #   park_shorten_paths <detail> <main checkout root>
@@ -10,7 +11,8 @@
 # Sets posted_detail to the text with paths under the main checkout made
 # relative and the home folder written ~. Not caught: a path joined to the text
 # before it by a character of PARK_PATH_JOINED, except after a flag such as -I
-# or the scheme of a URL to a local file; a folder named alone with one of
+# or the scheme of a URL to a local file; one joined by `*`, `_` or `#` to text
+# that holds a slash; a folder named alone with one of
 # `~%+@-` right after it; one whose slashes are escaped or percent-encoded; one
 # that spells either folder through a symlink with a space or another of
 # PARK_PATH_DELIMITERS in it; and a path under neither folder.
@@ -19,12 +21,13 @@
 # it stays literal inside a bracket expression.
 PARK_PATH_DELIMITERS='][[:space:]`"'\''=,:;()<>{}|'
 # A character that makes the slash after it part of a longer path, a name or a
-# URL. Any other one can stand right before a path, and so can Markdown's `*`,
-# `_` and `#` when no such character stands before them (src/__tests__/x), a
-# one-letter compiler style flag (-I/path) and the scheme of a URL to a local
-# file (file://, vscode://file).
+# URL. Any other one can stand right before a path. So can Markdown's `*`, `_`
+# and `#`, unless the text they end holds a slash (src/__tests__/x; __tests__/x
+# is cut, since it looks like closing emphasis), a one-letter compiler style flag
+# (-I/path) after any of these, and the scheme of a URL to a local file (file://,
+# vscode://file).
 PARK_PATH_JOINED='[:alnum:]./~%+-'
-PARK_PATH_START="((^|[^*_#$PARK_PATH_JOINED])([*_#]*|-[A-Za-z])|file://|://file)\$"
+PARK_PATH_START="(((^|[^*_#$PARK_PATH_JOINED])[*_#]*|(^|[$PARK_PATH_DELIMITERS])[^$PARK_PATH_DELIMITERS/]*[*_#])(-[A-Za-z])?|file://|://file)\$"
 # What may stand right after a folder named with nothing under it: the end or a
 # character no name holds, after any closing `*`, `_` or period.
 PARK_PATH_END='^[*_.]*($|[^[:alnum:]*_./~%+@-])'
@@ -85,9 +88,6 @@ cut_by_identity() {
 
 park_shorten_paths() {
   local main_root_folder="$2" main_physical folder home_folder home_physical local_path
-  # A pull request comment is public, so this machine's folder layout and
-  # username are cut from it. STATE.md keeps the detail whole. A path under
-  # the main checkout becomes relative to it, any other under home starts ~.
   posted_detail=$1
   main_physical="$(cd -P -- "$main_root_folder" 2>/dev/null && pwd -P)" || main_physical=$main_root_folder
   for folder in "$main_physical" "$main_root_folder"; do

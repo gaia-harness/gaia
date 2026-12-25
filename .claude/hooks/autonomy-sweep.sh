@@ -507,7 +507,7 @@ park_script() {
 # be read. Wider than park_command_is, which lets a call through a hold: this
 # one only refuses.
 runs_a_park() {
-  local commands command
+  local commands command index
   local -a words
   park_command_is "$1" && return 0
   case "$1" in *autonomy-park.sh*) ;; *) return 1 ;; esac
@@ -519,10 +519,14 @@ runs_a_park() {
   commands=$(gaia_simple_commands_naming "$1" autonomy-park.sh) || return 0
   while IFS= read -r command; do
     IFS=$'\037' read -r -a words <<<"$command"
-    # A command word from a substitution or a variable (`$(command -v bash)`,
-    # `$SHELL`) is taken for a shell.
-    # shellcheck disable=SC2034 # words_run_guarded_script reads it
-    case "${words[0]-}" in _ | '$'*) words[0]=bash ;; esac
+    # A word from a substitution or a variable (`$(command -v bash)`, `$SHELL`)
+    # is taken for a shell, except a path to the script (`$ROOT/...`).
+    for index in "${!words[@]}"; do
+      case "${words[index]}" in
+        */autonomy-park.sh) ;;
+        _ | '$'*) words[index]=bash ;;
+      esac
+    done
     words_run_guarded_script park_script && return 0
   done <<<"$commands"
   return 1

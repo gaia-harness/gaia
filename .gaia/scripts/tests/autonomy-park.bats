@@ -366,7 +366,7 @@ no_side_effects() {
     shown='~'
     [ "$folder" != "$WORK" ] || shown=.
     for form in '**FOLDER/x.sh**' '*FOLDER/x.sh*' '_FOLDER/x.sh_' '***FOLDER***' '**FOLDER**' '_FOLDER_' '__FOLDER__.' \
-      '@FOLDER/x.sh' '#FOLDER/x.sh' '“FOLDER/x.sh”' '“FOLDER”' '‘FOLDER’' 'vscode://fileFOLDER/x.sh:3' '[x](FOLDER/x.sh)' '…FOLDER…'; do
+      '@FOLDER/x.sh' '#FOLDER/x.sh' '**-IFOLDER/x**' '_-LFOLDER/x_' '**bold**FOLDER/x.sh' 'log#FOLDER/x.sh' '“FOLDER/x.sh”' '“FOLDER”' '‘FOLDER’' 'vscode://fileFOLDER/x.sh:3' '[x](FOLDER/x.sh)' '…FOLDER…'; do
       echo "case: $form in $folder"
       rm -f "$GH_BODY"
       before=${form%FOLDER*}
@@ -383,7 +383,7 @@ no_side_effects() {
 
 @test "the walk up a path's folders ends for text that is no path" {
   local text shown
-  # The two functions alone: a park only hands the walk text that starts with a slash.
+  # Called directly: a park only hands the walk text that starts with a slash.
   printf '. "%s"\n' "$REPO_ROOT/.gaia/scripts/autonomy-park-paths-lib.sh" >"$BATS_TEST_TMPDIR/walk.sh"
   printf '%s\n' 'main_physical=$1 home_folder=$2 posted_detail="see $3 end"' 'cut_by_identity "$3"' \
     'cut_folder "" "" .' 'printf "%s\n" "$posted_detail"' >>"$BATS_TEST_TMPDIR/walk.sh"
@@ -399,7 +399,7 @@ no_side_effects() {
 
 @test "the park comment leaves a relative path or URL that only contains the home folder or main checkout as it is" {
   local detail
-  detail="typecheck fails in src/usr/x.ts, https://example.test/usr/y, vendor$WORK/z.ts, ./usr/a, ~/usr/b, a_b/usr/c, /usr_old/d, /usr-old/e, /usr.old, /usr2, src/__tests__/usr/f.ts, src/**/usr/g.ts, page#/usr/h and /usr@host"
+  detail="typecheck fails in src/usr/x.ts, https://example.test/usr/y, vendor$WORK/z.ts, ./usr/a, ~/usr/b, a_b/usr/c, /usr_old/d, /usr-old/e, /usr.old, /usr2, src/__tests__/usr/f.ts, src/**/usr/g.ts, src/page#/usr/h and /usr@host"
   HOME=/usr park --reason audit --pr 34 --detail "$detail"
   [ "$status" -eq 0 ] || return 1
   grep -qxF -- "$detail" "$GH_BODY"
