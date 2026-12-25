@@ -14,11 +14,11 @@ import type {
   Node,
   SourceFile,
   Statement,
-  SyntaxKind,
   VariableDeclaration,
   VariableStatement,
 } from 'typescript';
 import type {Ts} from '../../util/load-typescript.js';
+import {hasModifier} from '../../util/typescript-nodes.js';
 
 export type {Ts} from '../../util/load-typescript.js';
 
@@ -120,11 +120,6 @@ const topLevelDeclarations = (
         statement,
       }))
     );
-
-const hasModifier = (ts: Ts, node: Statement, kind: SyntaxKind): boolean =>
-  (ts.canHaveModifiers(node) ? ts.getModifiers(node) : undefined)?.some(
-    (modifier) => modifier.kind === kind
-  ) ?? false;
 
 /** The named `export const` declarations of `file`. */
 export const exportedDeclarations = (

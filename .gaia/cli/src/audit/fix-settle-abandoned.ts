@@ -3,7 +3,7 @@
  * park when only a person can go on.
  */
 import {discardHeldOut} from './discarded-test.js';
-import type {FixAbandoned} from './fix-abandoned.js';
+import type {FixAbandoned, FixGuardFailure} from './fix-abandoned.js';
 import {findingClass} from './fix-commit.js';
 import {askAboutApprovedWording} from './fix-guards.js';
 import {readResult} from './fix-session.js';
@@ -51,6 +51,39 @@ const unclaimedNote = (
 ): string =>
   `fix ${round} changed a path no finding claims${context.loop === undefined ? '' : ': left open to retry'}`;
 
+type Abandoned = {
+  error: FixAbandoned;
+  /** Whether the round runs again without the findings that overran. */
+  isRerunning: boolean;
+  record: FixRecord;
+  targets: readonly Finding[];
+};
+
+const markOverrun = (
+  session: FixSession,
+  guard: Extract<FixGuardFailure, {kind: 'fix-budget'}>,
+  {isRerunning, record, targets}: Omit<Abandoned, 'error'>
+): void => {
+  const {context, isMinorsOnly} = session;
+  const {findingIds: ids, unclaimedIds = []} = guard;
+
+  for (const finding of targets.filter((target) => ids.includes(target.id))) {
+    // A path no finding claims says nothing about whose fix overran, so an
+    // authored Minor charged only with such paths stays open rather than
+    // count as past its own budget. The full loop retries it in a later fix
+    // round, or parks on it with none to follow; any other flow records it,
+    // unless `authoredOpenMinors` takes it again.
+    if (
+      unclaimedIds.includes(finding.id) &&
+      (isRerunning || isMinorsOnly || isFixableMinor(context, finding))
+    ) {
+      finding.notes.push(unclaimedNote(session, record));
+    } else {
+      finding.outcome = 'scope-exceeded';
+    }
+  }
+};
+
 /**
  * Records `error` against the fix's `targets`. A fix that changed approved
  * wording, went past a Critical or Major finding's scope budget, or changed a
@@ -58,15 +91,12 @@ const unclaimedNote = (
  * decide any of them, so no flow goes on past it, except past the budget of a
  * security finding the merge base is proven to have already. Outside the full loop a fix
  * of authored Minors alone parks on none of these: its reset left the tree as
- * it was, and each Minor is recorded.
+ * it was, and each Minor is recorded. A round that is about to run again parks
+ * on nothing yet.
  */
 export const settleAbandonedFix = async (
   session: FixSession,
-  {
-    error,
-    record,
-    targets,
-  }: {error: FixAbandoned; record: FixRecord; targets: readonly Finding[]}
+  {error, isRerunning, record, targets}: Abandoned
 ): Promise<void> => {
   const {context, isMinorsOnly} = session;
 
@@ -84,7 +114,7 @@ export const settleAbandonedFix = async (
 
   discardHeldOut(session, targets);
   context.state.tests.push(
-    `Fix round ${record.round} was abandoned (${error.shownReason}); none of its fixes was committed.`
+    `Fix round ${record.round} was abandoned (${error.shownReason}); none of its fixes was committed${isRerunning ? ', and the round ran again without the fix past its scope budget' : ''}.`
   );
 
   for (const finding of targets.filter(
@@ -110,23 +140,11 @@ export const settleAbandonedFix = async (
   }
 
   if (error.guard?.kind === 'fix-budget') {
-    const {findingIds: ids, unclaimedIds = []} = error.guard;
+    markOverrun(session, error.guard, {isRerunning, record, targets});
 
-    for (const finding of targets.filter((target) => ids.includes(target.id))) {
-      // A path no finding claims says nothing about whose fix overran, so an
-      // authored Minor charged only with such paths stays open rather than
-      // count as past its own budget. The full loop retries it in a later fix
-      // round, or parks on it with none to follow; any other flow records it,
-      // unless `authoredOpenMinors` takes it again.
-      if (
-        unclaimedIds.includes(finding.id) &&
-        (isMinorsOnly || isFixableMinor(context, finding))
-      ) {
-        finding.notes.push(unclaimedNote(session, record));
-      } else {
-        finding.outcome = 'scope-exceeded';
-      }
-    }
+    // The rerun may still fix the others; the leftover park holds the ones
+    // that overran.
+    if (isRerunning) return;
 
     parkOnScopeExceeded(
       await recordPreexisting(

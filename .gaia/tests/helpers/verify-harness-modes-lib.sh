@@ -56,10 +56,9 @@ verify_probe_tools() {
 verify_run_line_limit() {
   # The audit driver names the head its audit started on, whose failures are the
   # author's: the fixer answers only for a file its fix pushed over. It also
-  # names the pull request's own base, so a round measures a TypeScript file's
-  # growth as CI does. Every other file is measured from that head. The driver
-  # puts the head in GAIA_VERIFY_LINE_LIMIT_BASE too: a runner that reads no
-  # pull request base then measures every file from it.
+  # names the pull request's own base, so a round measures each file's growth as
+  # CI does. The driver puts the head in GAIA_VERIFY_LINE_LIMIT_BASE too: a
+  # runner that reads no pull request base then measures every file from it.
   local line_limit_base="$merge_base" rerun_commit="$merge_base" rerun_name="merge base"
   if [ "$mode" = round ] && [ -n "${GAIA_VERIFY_LINE_LIMIT_BASE:-}" ]; then
     if verify_git rev-parse -q --verify "${GAIA_VERIFY_LINE_LIMIT_BASE}^{commit}" >/dev/null 2>&1; then
@@ -75,7 +74,6 @@ verify_run_line_limit() {
       if verify_git rev-parse -q --verify "${GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE:-}^{commit}" >/dev/null 2>&1; then
         line_limit_base="$GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE"
         rerun_commit="$GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD"
-        verify_line_limit_audited_head="$rerun_commit"
         rerun_name="audited head"
       else
         printf 'WARN  GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE names no commit here; line-limit measures no file from the pull request base\n'
@@ -96,6 +94,18 @@ verify_run_line_limit() {
     verify_line_limit_base="$line_limit_base"
     verify_run_check line-limit "$verified_root" "$rerun_commit" "" "" "$rerun_name"
   fi
+}
+
+# verify_print_new_failures: the round's new failures as one JSON object of
+# items by check, which the audit driver reads (.gaia/cli/src/audit/fix-length.ts). No
+# line without jq: the driver then takes no failure for one of length alone.
+verify_print_new_failures() {
+  local new_failures
+  [ "$jq_missing" -eq 0 ] || return 0
+  new_failures="$(jq -c -R -n '
+    [inputs | split("\t") | select(.[1] == "new")]
+    | reduce .[] as $row ({}; .[$row[0]] += [$row[2:] | join("\t")])' "$verify_failures_file")" || return 0
+  printf 'FAILURES  %s\n' "$new_failures"
 }
 
 # verify_run_pushed_commits: the distribution checks of each commit in

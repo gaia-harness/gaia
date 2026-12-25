@@ -2,6 +2,10 @@
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {newlineCount} from '../../fitness/rules/authoring-helpers.js';
+import {
+  isMarkedExempt,
+  withoutExemptions,
+} from '../../util/length-exemption.js';
 import type {ProcessResult} from '../../util/run-process.js';
 import {ok} from './fake-effects.js';
 import type {RoundAnswers} from './fix-round-repo.js';
@@ -24,19 +28,28 @@ export const constants = (from: number, to: number): string =>
     (_, index) => `const value${from + index} = ${from + index};\n`
   ).join('');
 
-export const lineCountOf = (root: string, file: string): number => {
+export const textOf = (root: string, file: string): string => {
   try {
-    return newlineCount(readFileSync(path.join(root, file), 'utf8'));
+    return readFileSync(path.join(root, file), 'utf8');
   } catch {
-    return 0;
+    return '';
   }
 };
+
+/** The length the harness limit counts, less any exemption comment. */
+export const lineCountOf = (root: string, file: string): number =>
+  newlineCount(withoutExemptions(textOf(root, file)));
 
 export const failing = (output: string): ProcessResult => ({
   exitCode: 1,
   stderr: '',
   stdout: output,
 });
+
+/** The runner's JSON line for new failures, by check. */
+export const failuresLine = (
+  failures: Record<string, readonly string[]>
+): string => `FAILURES  ${JSON.stringify(failures)}`;
 
 export const SECURITY_TEST = 'app/a.test.ts';
 
@@ -55,7 +68,10 @@ export const lineLimitRound = (root: string): ProcessResult => {
     SECURITY_PARTS,
     SCRIPT,
     SHELL_TEST,
-  ].filter((file) => lineCountOf(root, file) > 400);
+  ].filter(
+    (file) =>
+      lineCountOf(root, file) > 400 && !isMarkedExempt(textOf(root, file))
+  );
 
   return over.length === 0 ?
       ok('PASS  line-limit (0s)\n')
@@ -70,6 +86,7 @@ export const lineLimitRound = (root: string): ProcessResult => {
           '  audited-head re-run on abc1234: 0s, did not reproduce these',
           '  reproduce: ./.gaia/cli/gaia fitness check --base abc',
           'PASS  01-files-present (1s)',
+          failuresLine({'line-limit': over}),
           '',
         ].join('\n')
       );
@@ -83,13 +100,17 @@ export const lintThenLineLimitRound = (
 
   return (root) => {
     const round = lineLimitRound(root);
+    const stdout = round.stdout.replace(
+      'FAILURES  {',
+      `FAILURES  {"shell-lint":["${linted}"],`
+    );
 
     rounds += 1;
 
     return rounds === 1 ?
         {
           ...round,
-          stdout: `FAIL  shell-lint (1s)\n  ${linted}:3: a finding\n${round.stdout}VERDICT  fail: 2 check(s) failed\n`,
+          stdout: `FAIL  shell-lint (1s)\n  ${linted}:3: a finding\n${stdout}VERDICT  fail: 2 check(s) failed\n`,
         }
       : round;
   };
@@ -129,45 +150,39 @@ const SPLIT_IN_TWO = {
   [PARTS]: `${constants(0, 50)}export {value0};\n`,
 };
 
-/** A split the driver drops, and the reason the finding keeps. */
-type DroppedSplit = RoundAnswers & {
+/** A split the driver undoes, and what its event says of the reason. */
+type UndoneSplit = RoundAnswers & {
   name: string;
   reason: string;
   split: Record<string, string>;
   splitBlocked?: string;
 };
 
-export const DROPPED_SPLITS: DroppedSplit[] = [
+export const UNDONE_SPLITS: UndoneSplit[] = [
   {
     isAttended: true,
     name: 'moves protected code into an unprotected file',
     protectedPaths: [FILE],
-    reason: 'its split of a protected file made a file that is not protected',
+    reason: 'made these unprotected ones',
     split: SPLIT,
   },
   {
     isAttended: true,
     name: 'moves protected code into a protected file and an unprotected one',
     protectedPaths: [FILE, MORE_PARTS],
-    reason: 'its split of a protected file made a file that is not protected',
+    reason: 'made these unprotected ones',
     split: SPLIT_IN_TWO,
   },
   {
     isAttended: true,
     isProtectedSetUnread: true,
     name: 'cannot be checked against the protected set',
-    reason: 'its split of a protected file made a file that is not protected',
-    split: SPLIT,
-  },
-  {
-    name: 'would need its own release exclude line',
-    reason: 'its split needs a release exclude line the fixer may not add',
-    releaseExclude: `# maintainer only\n${FILE}\n`,
+    reason: 'made these unprotected ones',
     split: SPLIT,
   },
   {
     name: 'changes a moved line',
-    reason: 'its split was not a pure move into a new file',
+    reason: 'not a pure move',
     split: {
       ...SPLIT,
       [PARTS]: SPLIT[PARTS].replace('value7 = 7', 'value7 = 8'),
@@ -175,29 +190,29 @@ export const DROPPED_SPLITS: DroppedSplit[] = [
   },
   {
     name: 'trims lines instead',
-    reason: 'its split was not a pure move into a new file',
+    reason: 'not a pure move',
     split: {[FILE]: constants(0, 399)},
   },
   {
     name: 'leaves the new file over the limit',
-    reason: 'its split left a file over it',
+    reason: 'the split left a file over the limit',
     split: {[FILE]: constants(402, 404), [PARTS]: constants(0, 402)},
   },
   {
     name: 'makes a file the fixer may not change',
     protectedPaths: [PARTS],
-    reason: 'its split needs a path the fixer may not change',
+    reason: 'an unattended run may not change it',
     split: SPLIT,
   },
   {
     name: 'makes a file no specialist audit was offered for',
-    reason: 'its split needs a path the fixer may not change',
+    reason: 'no specialist audit was offered for it',
     split: SPLIT,
     unofferedPaths: [PARTS],
   },
   {
     name: 'makes a file the fix verifier refuses as an enforcement path',
-    reason: 'its split needs a path the fixer may not change',
+    reason: 'verifier: ',
     split: SPLIT,
     verifierErrors: (root) =>
       lineCountOf(root, PARTS) === 0 ?
@@ -205,23 +220,8 @@ export const DROPPED_SPLITS: DroppedSplit[] = [
       : [{detail: PARTS, kind: 'enforcement-path'}],
   },
   {
-    name: 'has an enforcement path refused after more errors than the abandon message keeps',
-    reason: 'its split needs a path the fixer may not change',
-    split: SPLIT,
-    verifierErrors: (root) =>
-      lineCountOf(root, PARTS) === 0 ?
-        []
-      : [
-          ...['b', 'c', 'd'].map((name) => ({
-            detail: `app/${name}.ts`,
-            kind: 'undeclared-path',
-          })),
-          {detail: PARTS, kind: 'enforcement-path'},
-        ],
-  },
-  {
     name: 'puts the new file in another folder',
-    reason: 'its split put a new file away from the file it came from',
+    reason: 'in a folder it took no lines from',
     split: {
       [FILE]: SPLIT[FILE].replace('./a-parts.js', '../lib/a-parts.js'),
       [STRAY_PARTS]: SPLIT[PARTS],
@@ -229,7 +229,7 @@ export const DROPPED_SPLITS: DroppedSplit[] = [
   },
   {
     name: 'takes an assertion out of a test file',
-    reason: 'its split took a test or an assertion out of a test file',
+    reason: 'assertion-removed',
     split: SPLIT,
     // Only the check that exempts no file sees the loss.
     verifierErrors: (_root, argv) =>
@@ -239,7 +239,7 @@ export const DROPPED_SPLITS: DroppedSplit[] = [
   },
   {
     name: 'cannot be checked for a lost test',
-    reason: 'the check for a lost test could not run on its split',
+    reason: 'cannot record the working tree',
     split: SPLIT,
     verifierErrors: (_root, argv) =>
       argv.includes('--writer-snapshot') ?
@@ -248,15 +248,13 @@ export const DROPPED_SPLITS: DroppedSplit[] = [
   },
   {
     name: 'finds no name it may give a new file',
-    reason:
-      'protected or forbidden paths leave its split no name for a new file',
+    reason: 'the fixer found no permitted name',
     split: {},
     splitBlocked: 'every name beside it is protected',
   },
   {
     name: 'finds no name for one file after splitting another',
-    reason:
-      'protected or forbidden paths leave its split no name for a new file',
+    reason: 'the fixer found no permitted name',
     split: SPLIT,
     splitBlocked: 'every name beside the other file is protected',
   },

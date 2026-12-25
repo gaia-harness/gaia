@@ -1,21 +1,31 @@
 /**
- * The repair for a fix that takes a file past the harness line limit: the
- * fixer moves code into a new file, and the driver proves that nothing but a
- * move happened, since the default audit reviews no fix.
+ * The repair for a fix that takes a file past a length limit: the fixer moves
+ * code into a new file, and the driver proves that nothing but a move happened,
+ * since the default audit reviews no fix. A split that fails is undone alone,
+ * and the file is exempted from the limit instead.
  */
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {
+  HARNESS_CODE_GROWTH_FRACTION,
+  HARNESS_CODE_LINE_BUDGET,
+} from '../fitness/budgets.js';
+import {loadTypescript} from '../util/load-typescript.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {MAINTAINER_PREFIX} from './fix-budget.js';
 import {protectedPathStatus} from './fix-commit.js';
 import {isCompanion, MANIFEST} from './fix-companions.js';
+import {exemptFromLimit} from './fix-exempt.js';
 import {repairByFixer} from './fix-gate-fixer.js';
 import {generatedPaths} from './fix-generated.js';
 import {unofferedPaths} from './fix-guards.js';
+import type {TooLong} from './fix-length.js';
 import {checkWriterDelta} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
 import {listTreeChanges, readJson, workingTreeId} from './fix-session.js';
-import type {SplitChange} from './fix-split-lines.js';
-import {splitProblem} from './fix-split-lines.js';
+import type {SplitChange} from './fix-split-statements.js';
+import {isTypeScript, splitProblem} from './fix-split-statements.js';
+import {restorePointOf, undoSplit, undoSplits} from './fix-split-undo.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {isRecord, showAt, stringOrEmpty} from './step-helpers.js';
@@ -25,50 +35,34 @@ const LINE_LIMIT_STEP_NAME = 'line-limit';
 
 // The machinery comes from the merge base, and a branch cut before the split
 // prompt shipped has none: its split request carries this shorter built-in one.
-const BUILT_IN_SPLIT_NOTE =
-  ' Split each file the log lists under `FAIL  line-limit`, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, except that a declaration may gain `export` and an import may drop or gain names, keep every module the original imported still imported by it or a new file made from it, add only imports, export lists, re-exports and comments, make only TypeScript files, and leave each new file at 400 lines or fewer; the file you split may stop at 400 lines or, when it existed at the merge base, at 25% over its size there, whichever is larger. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to `changed_paths`. When no name is permitted for a new file, change no file and add `"split_blocked": "<why>"` at the top level of your result.';
+const BUILT_IN_SPLIT_NOTE = ` Split each file named below, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, except that a declaration may gain \`export\` and an import may drop or gain names, keep every module the original imported still imported by it or a new file made from it, add only imports, export lists, re-exports and comments, make only TypeScript files, and leave each new file at ${HARNESS_CODE_LINE_BUDGET} lines or fewer, and within any lower limit named below. Keep every statement that stays in its order, and move no statement whose place in the run order matters. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to \`changed_paths\`. When no name is permitted for a new file, change no file and add \`"split_blocked": "<why>"\` at the top level of your result.`;
 
-const splitNote = ({effects, machineryRoot}: FlowContext): string => {
+const LIMIT_NOTES: Record<TooLong['limit'], string> = {
+  harness: `is over the harness line limit: it may stop at ${HARNESS_CODE_LINE_BUDGET} lines or, when it existed at the merge base, at ${HARNESS_CODE_GROWTH_FRACTION * 100}% over its size there, whichever is larger`,
+  lint: "is over ESLint's max-lines: it and each new file must stay within the maximum the log states, blank and comment lines not counted",
+};
+
+const limitNote = (files: readonly TooLong[]): string => {
+  const named = files.map(({file, limit}) => `${file} ${LIMIT_NOTES[limit]}`);
+
+  return ` The files to split: ${named.join('; ')}.`;
+};
+
+const splitNote = (
+  {effects, machineryRoot}: FlowContext,
+  files: readonly TooLong[]
+): string => {
   const prompt = path.join(
     machineryRoot,
     '.gaia/audit/prompts',
     `${MAINTAINER_PREFIX}${LINE_LIMIT_STEP_NAME}.md`
   );
 
-  return effects.readFile(prompt) === undefined ? BUILT_IN_SPLIT_NOTE : '';
+  return `${effects.readFile(prompt) === undefined ? BUILT_IN_SPLIT_NOTE : ''}${limitNote(files)}`;
 };
 
-// The shown reason names no file: it is published, and a path can be a
-// diverted security finding's.
-const failedSplit = (detail: string, shown: string): FixAbandoned =>
-  new FixAbandoned(
-    `line limit: ${detail}`,
-    `the fix takes a file over the line limit, and ${shown}`
-  );
-
-const FORBIDDEN_PATH_REASON = 'its split needs a path the fixer may not change';
-
-// The abandon message holds only the verifier's first errors, so the refusal
-// is read from the report `fix-verify.ts` had it write for the last attempt.
-const isEnforcementRefusal = (
-  session: FixSession,
-  {message}: FixAbandoned
-): boolean => {
-  if (!message.startsWith('verifier: ')) return false;
-
-  const report = readJson(
-    session,
-    path.join(session.folder, `verifier-${session.attempts}.json`)
-  );
-
-  return (
-    isRecord(report) &&
-    Array.isArray(report.errors) &&
-    report.errors.some(
-      (error) => isRecord(error) && error.kind === 'enforcement-path'
-    )
-  );
-};
+/** A split the driver refuses: only the split is undone. */
+class SplitRefused extends Error {}
 
 /** Why the fixer reports that no permitted name exists for the new file (`split_blocked` in its result), or empty. */
 const splitBlocked = (session: FixSession): string => {
@@ -143,10 +137,6 @@ const unprotectedHomes = (
     : homes.map(({file}) => file).join(', ');
 };
 
-// The verifier's errors that say a test or an assertion was lost. It also
-// fails on a timeout or when it cannot read the tree, which say nothing of one.
-const LOST_TEST_ERROR = /^(?:assertion-removed|test-deleted|test-disabled): /m;
-
 // The fixer's own check exempts a security writer's files and a test a finding
 // names, and a split may take a test or an assertion out of neither.
 const checkTestsKept = async (
@@ -156,12 +146,7 @@ const checkTestsKept = async (
   const {errors, isPassing} = await checkWriterDelta(session, before, '');
 
   if (!isPassing) {
-    throw failedSplit(
-      `the lost-test check refused it: ${errors}`,
-      LOST_TEST_ERROR.test(errors) ?
-        'its split took a test or an assertion out of a test file'
-      : 'the check for a lost test could not run on its split'
-    );
+    throw new SplitRefused(`the lost-test check refused it: ${errors}`);
   }
 };
 
@@ -175,20 +160,14 @@ const splitPaths = (
   const listed = listTreeChanges(context, before, after);
 
   if ('error' in listed) {
-    throw failedSplit(
-      `git could not list the split: ${listed.error}`,
-      'git could not list what the split changed'
-    );
+    throw new SplitRefused(`git could not list the split: ${listed.error}`);
   }
 
   const changed = listed.paths;
   const generated = generatedPaths(context, changed);
 
   if (generated === undefined) {
-    throw failedSplit(
-      'git could not list the rebuilt bundles',
-      'git could not list what the split changed'
-    );
+    throw new SplitRefused('git could not list the rebuilt bundles');
   }
 
   return changed.filter(
@@ -235,10 +214,7 @@ const checkedSplit = (
   const blocked = splitBlocked(session);
 
   if (blocked !== '') {
-    throw failedSplit(
-      `the fixer found no permitted name: ${blocked}`,
-      'protected or forbidden paths leave its split no name for a new file'
-    );
+    throw new SplitRefused(`the fixer found no permitted name: ${blocked}`);
   }
 
   const created = changes.filter((change) => change.before === undefined);
@@ -248,144 +224,130 @@ const checkedSplit = (
     const reason = forbiddenReason(context, limit, file);
 
     if (reason !== undefined) {
-      throw failedSplit(
-        `the split created ${file}: ${reason}`,
-        FORBIDDEN_PATH_REASON
-      );
+      throw new SplitRefused(`the split created ${file}: ${reason}`);
     }
   }
 
-  const problem = splitProblem(changes, files);
+  const problem = splitProblem(
+    changes,
+    files,
+    // The driver's own compiler, never one the audited tree names.
+    loadTypescript(path.dirname(fileURLToPath(import.meta.url)))
+  );
 
   if (problem !== undefined) {
-    throw failedSplit(problem, 'its split was not a pure move into a new file');
+    throw new SplitRefused(`not a pure move: ${problem}`);
   }
 
   const stray = strayFile(changes);
 
   if (stray !== undefined) {
-    throw failedSplit(
-      `the split created ${stray} in a folder it took no lines from`,
-      'its split put a new file away from the file it came from'
+    throw new SplitRefused(
+      `the split created ${stray} in a folder it took no lines from`
     );
   }
 
   const exposed = unprotectedHomes(context, changes);
 
   if (exposed !== undefined) {
-    throw failedSplit(
-      `the split changed a protected file and made these unprotected ones: ${exposed}`,
-      'its split of a protected file made a file that is not protected'
+    throw new SplitRefused(
+      `the split changed a protected file and made these unprotected ones: ${exposed}`
     );
   }
 
   return created.map(({file}) => file);
 };
 
+const isSplittable = (session: FixSession, file: string): boolean =>
+  isTypeScript(file) &&
+  session.splitTried?.has(file) !== true &&
+  !isExcludedByOwnLine(session.context, file);
+
 /**
- * Has the fixer split `files`, which the gate found over the line limit, once
- * each: a file already split, or made by a split, that is over the limit
- * abandons the fix, and so does a file release-excluded by its own line, a
- * split that is not a pure move, one that `checkedSplit` refuses for the files
- * it made, one that takes a test or an assertion out of a test file or cannot be
- * checked for that, or a fixer that reports no permitted name (`splitBlocked`).
- * The files a split creates stay out of the scope budget (`fix-budget.ts`).
+ * Has the fixer split `files`. A split that fails in any way (one that
+ * `checkedSplit` or `checkTestsKept` refuses, or that the fixer reports it
+ * cannot name a file for) is undone with every split before it, and the files
+ * are exempted.
  */
-export const splitOverLimit = async (
+const splitFiles = async (
   session: FixSession,
-  files: readonly string[],
+  files: readonly TooLong[],
   logFile: string
 ): Promise<void> => {
-  const earlier = session.split;
-  const again = files.find(
-    (file) =>
-      earlier !== undefined &&
-      (earlier.tried.has(file) || earlier.created.has(file))
-  );
+  const {context, round, split: earlier, splitTried = []} = session;
+  const own = restorePointOf(session);
+  const restorePoint = earlier?.restorePoint ?? own;
+  const all = [...(earlier?.files ?? []), ...files];
 
-  if (again !== undefined) {
-    throw failedSplit(
-      `${again} is over it after a split`,
-      'its split left a file over it'
-    );
-  }
-
-  const excluded = files.find((file) =>
-    isExcludedByOwnLine(session.context, file)
-  );
-
-  if (excluded !== undefined) {
-    throw failedSplit(
-      `${excluded} is release-excluded by its own line, which a new file beside it would not be`,
-      'its split needs a release exclude line the fixer may not add'
-    );
-  }
-
-  const before = workingTreeId(session, `split-${session.attempts}-before`);
+  session.splitTried = new Set([...splitTried, ...files.map(({file}) => file)]);
 
   try {
     await repairByFixer(session, {
       logFile,
-      note: splitNote(session.context),
+      note: splitNote(context, files),
       step: LINE_LIMIT_STEP_NAME,
     });
-  } catch (error) {
-    if (!(error instanceof FixAbandoned)) throw error;
 
-    throw failedSplit(
-      error.message,
-      isEnforcementRefusal(session, error) ?
-        FORBIDDEN_PATH_REASON
-      : `its split failed: ${error.shownReason}`
+    // Read after the repair, which counts its own calls.
+    const {attempts} = session;
+    const after = workingTreeId(session, `split-${attempts}-after`);
+    const made = checkedSplit(
+      session,
+      files.map(({file}) => file),
+      {after, before: own.tree}
     );
+
+    await checkTestsKept(session, own.tree);
+
+    session.split = {
+      created: new Set([...(earlier?.created ?? []), ...made]),
+      files: all,
+      restorePoint,
+      tree: after,
+    };
+    logEvent(context, {
+      created: made.map((file) => path.basename(file)).join(', '),
+      kind: 'fix-split',
+      round,
+    });
+  } catch (error) {
+    if (!(error instanceof FixAbandoned || error instanceof SplitRefused)) {
+      throw error;
+    }
+
+    undoSplit(session, {files: all, reason: error.message, restorePoint});
   }
-
-  const after = workingTreeId(session, `split-${session.attempts}-after`);
-  const made = checkedSplit(session, files, {after, before});
-
-  await checkTestsKept(session, before);
-
-  session.split = {
-    created: new Set([...(earlier?.created ?? []), ...made]),
-    tree: after,
-    tried: new Set([...(earlier?.tried ?? []), ...files]),
-  };
-
-  logEvent(session.context, {
-    created: made.map((file) => path.basename(file)).join(', '),
-    kind: 'fix-split',
-    round: session.round,
-  });
 };
 
 /**
- * Abandons the fix when a file any split changed or made differs from the tree
- * the last split left: a repair made since could rewrite it, the pure-move
- * check does not run again, and the scope budget skips the new files.
+ * Answers a gate that failed on length alone, so the fix is kept: TypeScript
+ * files are split, once each, and every other file is exempted until it is
+ * split later. A file still over a limit after its split, or made by one, undoes
+ * the splits. The files a split creates stay out of the scope budget
+ * (`fix-budget.ts`).
  */
-export const checkSplitKept = (session: FixSession): void => {
-  const {attempts, context, split} = session;
+export const answerLength = async (
+  session: FixSession,
+  tooLong: readonly TooLong[],
+  logFile: string
+): Promise<void> => {
+  const {split} = session;
+  const isLeftBySplit = ({file}: TooLong): boolean =>
+    split !== undefined &&
+    (split.created.has(file) || split.files.some((made) => made.file === file));
 
-  if (split === undefined) return;
+  if (tooLong.some(isLeftBySplit)) {
+    undoSplits(session, 'the split left a file over the limit');
 
-  const {created, tree, tried} = split;
-  const now = workingTreeId(session, `split-${attempts}-kept`);
-  const listed = listTreeChanges(context, tree, now);
-
-  if ('error' in listed) {
-    throw failedSplit(
-      `git could not list the changes since the split: ${listed.error}`,
-      'git could not list what changed after its split'
-    );
+    return;
   }
 
-  const kept = [...created, ...tried];
-  const changed = listed.paths.find((file) => kept.includes(file));
+  const splitting = tooLong.filter(({file}) => isSplittable(session, file));
 
-  if (changed !== undefined) {
-    throw failedSplit(
-      `${changed} changed after its split was checked`,
-      'its split was changed after the check that it only moved code'
-    );
-  }
+  exemptFromLimit(
+    session,
+    tooLong.filter((candidate) => !splitting.includes(candidate))
+  );
+
+  if (splitting.length > 0) await splitFiles(session, splitting, logFile);
 };

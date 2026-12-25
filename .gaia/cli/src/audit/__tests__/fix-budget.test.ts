@@ -5,6 +5,7 @@ import {AuditStop} from '../model.js';
 import {hasWord, namesFile} from '../names-file.js';
 import type {FlowContext} from '../state.js';
 import {PROSE_SOURCE} from '../state.js';
+import {stopsAtRerun} from './fix-drop-world.js';
 import type {World} from './fix-world.js';
 import {
   AUDIT,
@@ -137,9 +138,15 @@ describe.each<[string, Partial<FlowContext>]>([
           {changed_paths: ['src/a.ts'], disposition: 'fixed'},
         ],
       }),
+      stopsAtRerun,
     ]);
 
-    await runFix(flowContext(effects, call, overrides), 'round-1', targets);
+    // The second round, when there is one, throws and leaves them as they are.
+    await runFix(
+      flowContext(effects, call, overrides),
+      'round-1',
+      targets
+    ).catch(() => undefined);
 
     expect(targets.map((target) => target.outcome)).toEqual(expected);
   });
@@ -474,16 +481,18 @@ describe('the fix budget', () => {
           changes,
           entries: entries ?? [{changed_paths: changes, disposition: 'fixed'}],
         }),
+        stopsAtRerun,
       ]);
-      const stop = await runFix(
-        flowContext(effects, call),
-        'round-1',
-        targets
-      ).catch((error: unknown) => error);
+      const context = flowContext(effects, call);
+      const stop: unknown = await runFix(context, 'round-1', targets).catch(
+        (error: unknown) => error
+      );
+      // The comment prints both.
+      const published = [String(stop), ...context.state.tests].join('\n');
 
-      expect(stop).toBeInstanceOf(AuditStop);
-      expect((stop as AuditStop).message).toContain(shown);
-      expect((stop as AuditStop).message).not.toContain('src/c.ts');
+      expect(stop).toBeInstanceOf(Error);
+      expect(published).toContain(shown);
+      expect(published).not.toContain('src/c.ts');
     }
   );
 

@@ -1,5 +1,14 @@
 import {describe, expect, test} from 'vitest';
-import {splitProblem} from '../fix-split-lines.js';
+import {loadTypescript} from '../../util/load-typescript.js';
+import type {SplitChange} from '../fix-split-statements.js';
+import {splitProblem as problemFrom} from '../fix-split-statements.js';
+
+const TYPESCRIPT = loadTypescript(import.meta.dirname);
+
+const splitProblem = (
+  changes: readonly SplitChange[],
+  overLimit: readonly string[]
+): string | undefined => problemFrom(changes, overLimit, TYPESCRIPT);
 
 const BIG = '.gaia/cli/src/example/big.ts';
 const SMALL = '.gaia/cli/src/example/big-parts.ts';
@@ -118,7 +127,7 @@ describe('splitProblem', () => {
     expect(split(wrapped)).toBeUndefined();
     expect(
       split(wrapped.replace("export {other} from './big-parts.js';\n", ''))
-    ).toContain('a line was lost or changed: export {other}');
+    ).toContain('a line was lost or changed: const AFTER');
   });
 
   test('a declaration moved with its imports, exported and re-exported, is a pure move', () => {
@@ -214,4 +223,86 @@ describe('splitProblem', () => {
       ).toBe(`the split changed ${file}, which is not TypeScript`);
     }
   );
+
+  /** The problem with moving `moved` out of a file that holds it and `kept`, whose new text is `after`. */
+  const moving = (moved: string, kept: string, after = kept) =>
+    splitProblem(
+      [
+        {after, before: `${moved}${kept}`, file: BIG},
+        {after: moved, before: undefined, file: SMALL},
+      ],
+      [BIG]
+    );
+
+  test('statements that stay in another order are refused', () => {
+    expect(
+      moving('const a = 1;\n', 'start();\nstop();\n', 'stop();\nstart();\n')
+    ).toBe(`the statements left in ${BIG} changed order`);
+  });
+
+  test.each([
+    "register('a');\n",
+    'const a = load();\n',
+    'const a = other;\n',
+    'const a = settings.limit;\n',
+    'const a = [...others];\n',
+    'const a = {[key]: 1};\n',
+    'const a = new Client();\n',
+    'const {a} = {a: 1};\n',
+    'if (isDebug) trace();\n',
+    'export default load();\n',
+    'class A extends Base {}\nclass Base {}\n',
+    'class A {\n  static size = measure();\n}\n',
+    'class A {\n  static {\n    register(A);\n  }\n}\n',
+    'class A {\n  @logged run() {}\n}\n',
+    'class Set {}\nconst a = new Set();\n',
+  ])('a moved statement whose run order can matter is refused: %s', (moved) => {
+    expect(moving(moved, 'start();\n')).toContain(
+      'a moved statement may depend on when it runs'
+    );
+  });
+
+  test.each([
+    'const a = {b: [1, -2], c: `x${1}`, d() {}} as const;\n',
+    'const a = new Set([1, 2]);\n',
+    'const a = async () => load();\n',
+    'let a: number | undefined;\n',
+    'enum A {\n  b = 1,\n  c,\n}\n',
+    'class A extends Error {\n  static size = 1;\n  run = load();\n}\n',
+    'function a() {\n  register();\n}\n',
+    'declare const a: number;\n',
+  ])('a moved statement that runs nothing is accepted: %s', (moved) => {
+    expect(moving(moved, 'start();\n')).toBeUndefined();
+  });
+
+  test('an import put ahead of one that runs for its effect is refused', () => {
+    const effect = "import './register.js';\n";
+
+    expect(
+      splitProblem(
+        [
+          {
+            after: `import {a} from './big-parts.js';\n${effect}start(a);\n`,
+            before: `${effect}const a = 1;\nstart(a);\n`,
+            file: BIG,
+          },
+          {after: 'export const a = 1;\n', before: undefined, file: SMALL},
+        ],
+        [BIG]
+      )
+    ).toBe(`the imports ${BIG} runs for their effect changed order`);
+  });
+
+  test('nothing is accepted without a compiler', () => {
+    expect(
+      problemFrom(
+        [
+          {after: AFTER, before: BEFORE, file: BIG},
+          {after: MOVED, before: undefined, file: SMALL},
+        ],
+        [BIG],
+        undefined
+      )
+    ).toBe('the TypeScript compiler could not be loaded');
+  });
 });

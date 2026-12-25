@@ -4,9 +4,15 @@ import {droppedNote, refuseRemadeDrops} from '../fix-drop.js';
 import type {FixSession} from '../fix-session.js';
 import {runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
-import {AuditStop} from '../model.js';
 import {emptyAuditState} from '../state.js';
-import {namingE, second, third, treeWorld} from './fix-drop-world.js';
+import {
+  namingE,
+  RAN_AGAIN,
+  second,
+  stopsAtRerun,
+  third,
+  treeWorld,
+} from './fix-drop-world.js';
 import {
   commits,
   finding,
@@ -287,6 +293,7 @@ describe('a fix past one finding’s budget', () => {
           changes: ['src/d.ts', 'src/a.ts', 'src/c.ts'],
           entries,
         }),
+        stopsAtRerun,
       ]);
 
       return {
@@ -358,7 +365,7 @@ describe('a fix past one finding’s budget', () => {
     ])('abandons the round when $name', async ({entries, targets}) => {
       const {run, world} = roundOf(entries, targets);
 
-      await expect(run).rejects.toBeInstanceOf(AuditStop);
+      await expect(run).rejects.toThrow(RAN_AGAIN);
       expect(commits(world)).toHaveLength(0);
     });
   });
@@ -406,10 +413,11 @@ describe('a fix past one finding’s budget', () => {
         changes: ['src/a.ts', 'src/d.ts'],
         entries: [kept, {...dropped, changed_paths: ['src/d.ts']}],
       }),
+      stopsAtRerun,
     ]);
     await expect(
       runFix(flowContext(effects, call), 'round-1', targets)
-    ).rejects.toBeInstanceOf(AuditStop);
+    ).rejects.toThrow(RAN_AGAIN);
 
     expect(specs[1]?.prompt).toContain('fixes for review#2');
     expect(specs[1]?.prompt).toContain(
@@ -417,7 +425,7 @@ describe('a fix past one finding’s budget', () => {
     );
     expect(commits(world)).toHaveLength(0);
     // Refused as remade, before a budget check could charge the kept finding,
-    // and parked named for the dropped finding's overrun.
+    // so only the dropped one stays out of the second round.
     expect(targets[0]?.outcome).toBe('open');
     expect(targets[1]?.outcome).toBe('scope-exceeded');
   });

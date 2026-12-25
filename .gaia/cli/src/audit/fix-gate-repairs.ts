@@ -4,14 +4,17 @@
  */
 import {FixAbandoned} from './fix-abandoned.js';
 import {changelogScopeCheck} from './fix-companions.js';
+import {removeLintExemptions, removeStaleMarkers} from './fix-exempt.js';
 import {repairByFixer} from './fix-gate-fixer.js';
 import {fixTreeChecks} from './fix-guards.js';
+import {readLengthFailure} from './fix-length.js';
 import {repairWriterFile} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
 import {declaredPaths} from './fix-session.js';
-import {filesToSplit, withoutDeferredSplit} from './fix-split-files.js';
-import {checkSplitKept, splitOverLimit} from './fix-split.js';
+import {changedSinceSplit, undoSplits} from './fix-split-undo.js';
+import {answerLength} from './fix-split.js';
 import {MANIFEST_STEP_NAME, releaseManifestStep} from './gate-manifest.js';
+import type {GateResult} from './gate-steps.js';
 import {runFixGate} from './gate.js';
 
 // One repair per failing step, two per fix across steps: a third failure is
@@ -19,13 +22,10 @@ import {runFixGate} from './gate.js';
 // The release manifest step's repairs are not counted: every fix that adds or
 // deletes a shipped file fails it, since the fixer answers only after. Another
 // step's repair may add or delete one too, so each earns the manifest one more.
-// A line-limit split is not counted either: file length alone never drops a
-// fix while the split is untried, unless the file is release-excluded by its
-// own line, or `filesToSplit` leaves the step an ordinary one. A split earns no
-// repair after it: any later failure but the release manifest's drops the fix,
-// since a repair could rewrite a new file, which the scope budget skips and the
-// pure-move check never rereads. `checkSplitKept` holds the manifest's own
-// repair to that.
+// What answers file length is not counted either: length alone never drops a
+// fix. A split earns no repair after it, since a repair could rewrite a new
+// file, which the scope budget skips and the pure-move check never rereads: any
+// later failure but the release manifest's undoes the split and keeps the fix.
 export const MAX_GATE_REPAIRS = 2;
 
 const isRepairSpent = (
@@ -42,14 +42,18 @@ const isRepairSpent = (
 
 /**
  * Sends an ordinary failure to the security writers whose tests the log names,
- * else to the fixer. While a split waits on this repair, both read a copy of the
- * log that leaves the line-limit failure out (`withoutDeferredSplit`).
+ * else to the fixer. Both read `shown`, the log less what it says of length: the
+ * driver answers that itself once nothing else fails.
  */
 const repairStep = async (
   session: FixSession,
-  {failedStep, log, logFile}: {failedStep: string; log: string; logFile: string}
+  {
+    failedStep,
+    log,
+    logFile,
+    shown,
+  }: {failedStep: string; log: string; logFile: string; shown: string}
 ): Promise<void> => {
-  const shown = withoutDeferredSplit(session, failedStep, log);
   const shownFile =
     shown === log ? logFile : logFile.replace(/\.log$/, '-shown.log');
 
@@ -78,21 +82,84 @@ const repairStep = async (
 };
 
 /**
+ * Answers one failing gate run: the length alone, a split the failure followed,
+ * or an ordinary repair. Returns whether that was the release manifest's repair.
+ */
+const answerFailure = async (
+  session: FixSession,
+  gate: GateResult,
+  isManifestRepaired: boolean
+): Promise<boolean> => {
+  const {failedStep = 'unknown', logFile} = gate;
+  const repaired = session.repairedSteps;
+  const log = session.context.effects.readFile(logFile) ?? '';
+  const length = await readLengthFailure(session, failedStep, log);
+
+  removeLintExemptions(session, length.stale);
+
+  if (length.isAlone) {
+    // A security writer's test included: its writer may edit no other file, so
+    // only the fixer can split it.
+    await answerLength(session, length.tooLong, logFile);
+
+    return false;
+  }
+
+  const isManifest = failedStep === MANIFEST_STEP_NAME;
+
+  const isSpent = isRepairSpent(repaired, failedStep, isManifestRepaired);
+
+  if (session.split !== undefined && (!isManifest || isSpent)) {
+    undoSplits(session, `the gate failed at ${failedStep} after a split`);
+
+    return false;
+  }
+
+  if (isSpent) {
+    const reason = `gate failed at ${failedStep}`;
+
+    throw new FixAbandoned(reason, reason);
+  }
+
+  repaired.add(failedStep);
+
+  let changed: string | undefined;
+
+  try {
+    await repairStep(session, {failedStep, log, logFile, shown: length.rest});
+    changed = changedSinceSplit(session);
+  } catch (error) {
+    if (!(error instanceof FixAbandoned) || session.split === undefined) {
+      throw error;
+    }
+
+    changed = error.message;
+  }
+
+  if (changed === undefined) return isManifest;
+
+  undoSplits(session, changed);
+
+  return false;
+};
+
+/**
  * The fix tier after the fix, each failing step repaired once and two in all
  * across the fix's gate and its rerun after a drop, then the tree checks. A
- * file the fix took over the harness line limit is split by the fixer, outside
- * that count (`splitOverLimit`), and after a split any failing step but the
- * release manifest's abandons the fix. The release manifest step is repaired by
- * the fixer, also outside that count: once in each of those gates, once more
- * after each other step's repair or split, and never twice in a row within one.
- * `pass` keeps the rerun's logs apart from the first gate's.
+ * file the fix took over a length limit is answered outside that count and never
+ * drops the fix: a TypeScript file is split, and one that is not, or whose split
+ * fails, gets a comment that exempts it until it is split later
+ * (`answerLength`). After a split, any failing step but the release manifest's
+ * undoes the split. The release manifest step is repaired by the fixer, also
+ * outside that count: once in each of those gates, once more after each other
+ * step's repair or split, and never twice in a row within one. `pass` keeps the
+ * rerun's logs apart from the first gate's.
  */
 export const gateWithRepairs = async (
   session: FixSession,
   pass = ''
 ): Promise<void> => {
   const stem = `fix-${session.round}${pass}`;
-  const repaired = session.repairedSteps;
   const fixGate = async (run: number) =>
     runFixGate(session.context, `${stem}-${run}`, {
       manifestStep: () => releaseManifestStep(session),
@@ -102,40 +169,18 @@ export const gateWithRepairs = async (
   let runs = 1;
   let isManifestRepaired = false;
 
-  while (!gate.isPassing) {
-    const {failedStep = 'unknown', logFile} = gate;
-    const log = session.context.effects.readFile(logFile) ?? '';
-    // A security writer's test included: its writer may edit no other file, so
-    // only the fixer can split it.
-    const overLimit = filesToSplit(session, failedStep, log);
-
-    if (overLimit.length > 0) {
-      // eslint-disable-next-line no-await-in-loop -- the tier reruns on the split just made
-      await splitOverLimit(session, overLimit, logFile);
-    } else {
-      if (
-        failedStep !== MANIFEST_STEP_NAME &&
-        (session.split?.created.size ?? 0) > 0
-      ) {
-        throw new FixAbandoned(
-          `line limit: gate failed at ${failedStep} after a split`,
-          `the fix takes a file over the line limit, and its split failed the gate at ${failedStep}`
-        );
-      }
-
-      if (isRepairSpent(repaired, failedStep, isManifestRepaired)) {
-        const reason = `gate failed at ${failedStep}`;
-
-        throw new FixAbandoned(reason, reason);
-      }
-
-      repaired.add(failedStep);
+  // A marker that excuses nothing any more is taken off a passing tree, which
+  // then has to pass again.
+  while (!gate.isPassing || removeStaleMarkers(session)) {
+    if (!gate.isPassing) {
       // eslint-disable-next-line no-await-in-loop -- a repair waits on the gate run before it
-      await repairStep(session, {failedStep, log, logFile});
-      checkSplitKept(session);
+      isManifestRepaired = await answerFailure(
+        session,
+        gate,
+        isManifestRepaired
+      );
     }
 
-    isManifestRepaired = failedStep === MANIFEST_STEP_NAME;
     runs += 1;
     // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made
     gate = await fixGate(runs);

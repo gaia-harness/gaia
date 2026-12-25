@@ -1,6 +1,12 @@
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {
+  isLintExempt,
+  isMarkedExempt,
+  withoutExemptions,
+} from '../../util/length-exemption.js';
+import type {TextAtBase} from '../base-text.js';
+import {
   HARNESS_CODE_GROWTH_FRACTION,
   HARNESS_CODE_LINE_BUDGET,
 } from '../budgets.js';
@@ -51,72 +57,117 @@ const isRenameSourceFor =
   (oldPath: string): boolean =>
     isCode(oldPath) && (isTest(relative) || !TEST_FILE.test(oldPath));
 
-const lineCountOf = (context: RuleContext, relative: string): number =>
-  newlineCount(
-    readFileSync(path.join(context.rootDirectory, relative), 'utf8')
-  );
-
-type Growth = {baseLines: number | undefined; file: string; lines: number};
-
-/**
- * Each in-scope tracked file over the budget that is new since the base or
- * grew since it. Empty without a base: a file's size alone says nothing about
- * the change.
- */
-const findGrownOffenders = (context: RuleContext): Growth[] => {
-  const {allTrackedPaths, textAtBase} = context;
-
-  if (textAtBase === undefined) return [];
-
-  const inScope: readonly string[] = [...allTrackedPaths].filter(isInScope);
-  const grown: Growth[] = [];
-
-  for (const file of inScope.toSorted(compareBytes)) {
-    const lines = lineCountOf(context, file);
-
-    if (lines > HARNESS_CODE_LINE_BUDGET) {
-      const baseText = textAtBase(file, isRenameSourceFor(file));
-      const baseLines =
-        baseText === undefined ? undefined : newlineCount(baseText);
-
-      if (baseLines === undefined || lines > baseLines) {
-        grown.push({baseLines, file, lines});
-      }
-    }
-  }
-
-  return grown;
-};
-
-// Every rule reads the same set, and finding it reads every in-scope file and
-// the base's copy of each one over the budget, so it is found once per run.
-const grownByContext = new WeakMap<RuleContext, Growth[]>();
-
-const grownOffenders = (context: RuleContext): Growth[] => {
-  const cached = grownByContext.get(context);
-
-  if (cached !== undefined) return cached;
-
-  const grown = findGrownOffenders(context);
-
-  grownByContext.set(context, grown);
-
-  return grown;
-};
-
-const GROWTH_PERCENT = Math.round(HARNESS_CODE_GROWTH_FRACTION * 100);
-
-const BREACHES = ['max-lines', 'growth', 'new-file'] as const;
+const BREACHES = [
+  'exempt',
+  'growth',
+  'max-lines',
+  'new-file',
+  'stale-exemption',
+] as const;
 
 type Breach = (typeof BREACHES)[number];
 
-const breachOf = ({baseLines, lines}: Growth): Breach => {
+const lineCountOf = (text: string): number =>
+  newlineCount(withoutExemptions(text));
+
+/** Whether `text` holds the marker and is within the limit it exempts from. */
+export const isMarkerStale = (text: string): boolean =>
+  isMarkedExempt(text) && lineCountOf(text) <= HARNESS_CODE_LINE_BUDGET;
+
+type Growth = {
+  baseLines: number | undefined;
+  breach: Breach;
+  file: string;
+  lines: number;
+};
+
+type Sized = Omit<Growth, 'breach'>;
+
+const hasGrown = ({baseLines, lines}: Sized): boolean =>
+  baseLines === undefined || lines > baseLines;
+
+const breachOf = ({baseLines, lines}: Sized): Breach => {
   if (baseLines === undefined) return 'new-file';
 
   return lines > baseLines * (1 + HARNESS_CODE_GROWTH_FRACTION) ?
       'growth'
     : 'max-lines';
 };
+
+/** The breach of one in-scope file, or undefined when the rules pass it. */
+const judgeFile = (
+  context: RuleContext,
+  textAtBase: TextAtBase,
+  file: string
+): Growth | undefined => {
+  const text = readFileSync(path.join(context.rootDirectory, file), 'utf8');
+  const lines = lineCountOf(text);
+  const isOver = lines > HARNESS_CODE_LINE_BUDGET;
+  const isKeptOverLint = file.endsWith('.ts') && isLintExempt(text);
+
+  if (isMarkerStale(text)) {
+    return {baseLines: undefined, breach: 'stale-exemption', file, lines};
+  }
+
+  if (!isOver && !isKeptOverLint) return undefined;
+
+  const baseText = textAtBase(file, isRenameSourceFor(file));
+  const sized: Sized = {
+    baseLines: baseText === undefined ? undefined : lineCountOf(baseText),
+    file,
+    lines,
+  };
+
+  if (isOver) {
+    if (!hasGrown(sized)) return undefined;
+
+    return {
+      ...sized,
+      breach: isMarkedExempt(text) ? 'exempt' : breachOf(sized),
+    };
+  }
+
+  const isNewlyExempt = baseText === undefined || !isLintExempt(baseText);
+
+  return isNewlyExempt || hasGrown(sized) ?
+      {...sized, breach: 'exempt'}
+    : undefined;
+};
+
+/**
+ * Each in-scope tracked file a rule reports. Empty without a base: a file's
+ * size alone says nothing about the change.
+ */
+const findOffenders = (context: RuleContext): Growth[] => {
+  const {allTrackedPaths, textAtBase} = context;
+
+  if (textAtBase === undefined) return [];
+
+  const inScope: readonly string[] = [...allTrackedPaths].filter(isInScope);
+
+  return inScope
+    .toSorted(compareBytes)
+    .map((file) => judgeFile(context, textAtBase, file))
+    .filter((growth) => growth !== undefined);
+};
+
+// Every rule reads the same set, and finding it reads every in-scope file and
+// the base's copy of each candidate, so it is found once per run.
+const offendersByContext = new WeakMap<RuleContext, Growth[]>();
+
+const offendersOf = (context: RuleContext): Growth[] => {
+  const cached = offendersByContext.get(context);
+
+  if (cached !== undefined) return cached;
+
+  const offenders = findOffenders(context);
+
+  offendersByContext.set(context, offenders);
+
+  return offenders;
+};
+
+const GROWTH_PERCENT = Math.round(HARNESS_CODE_GROWTH_FRACTION * 100);
 
 /** Which files a set of rules judges, and how their findings name them. */
 type Subject = {
@@ -137,6 +188,16 @@ type BreachRule = {
 };
 
 const BREACH_RULES: Record<Breach, BreachRule> = {
+  exempt: {
+    detection: `whose exemption comment lets it stay over ${HARNESS_CODE_LINE_BUDGET} lines, or over ESLint's own max-lines, until it is split, and that is new, newly exempt or longer since the base`,
+    messageOf: ({lines}, noun) =>
+      lines > HARNESS_CODE_LINE_BUDGET ?
+        `The file is ${lines} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun}, and a comment exempts it until it is split.`
+      : `The file is over ESLint's max-lines limit, and a comment exempts it until it is split.`,
+    remediationOf: () =>
+      'Split it along its seams to within the limit, and remove the exemption comment in the same change.',
+    severity: 'warning',
+  },
   growth: {
     detection: `that ends over ${HARNESS_CODE_LINE_BUDGET} lines after growing by more than ${GROWTH_PERCENT}% of its size at the base`,
     messageOf: ({baseLines, lines}, noun) =>
@@ -159,6 +220,13 @@ const BREACH_RULES: Record<Breach, BreachRule> = {
     remediationOf: () => SPLIT,
     severity: 'error',
   },
+  'stale-exemption': {
+    detection: `whose comment exempts it from the ${HARNESS_CODE_LINE_BUDGET} line limit while it is within that limit`,
+    messageOf: ({lines}) =>
+      `The file is ${lines} lines, within the ${HARNESS_CODE_LINE_BUDGET} line limit, and still holds the comment that exempts it.`,
+    remediationOf: () => 'Remove the exemption comment.',
+    severity: 'warning',
+  },
 };
 
 /** Runs only where the maintainer marker is tracked. */
@@ -169,10 +237,9 @@ const checkBreach =
 
     const {messageOf, remediationOf} = BREACH_RULES[breach];
 
-    return grownOffenders(context)
+    return offendersOf(context)
       .filter(
-        (growth) =>
-          subject.isSubject(growth.file) && breachOf(growth) === breach
+        (growth) => subject.isSubject(growth.file) && growth.breach === breach
       )
       .map((growth) => ({
         file: growth.file,
@@ -195,8 +262,9 @@ const rulesFor = (prefix: string, subject: Subject): RuleDefinition[] =>
 /**
  * Test files have rule ids of their own because
  * `.gaia/scripts/harness-split-issues.sh` files a split issue for a file that
- * `authoring.harness.max-lines` or `authoring.harness.growth` names and none
- * for a test file.
+ * `authoring.harness.max-lines` or `authoring.harness.growth` names, and for a
+ * test file only when it is exempt: `exempt` has an id of its own in both sets
+ * so that script can select it.
  */
 export const LINE_LIMIT_RULES: readonly RuleDefinition[] = [
   ...rulesFor('authoring.harness', {

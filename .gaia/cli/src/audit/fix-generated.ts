@@ -57,7 +57,7 @@ export const isGeneratedPath = (
 const CLI_BUNDLE_INPUT_PATTERN =
   /^(?:\.gaia\/cli\/(?:src\/|package\.json$|tsconfig[^/]*\.json$)|pnpm-lock\.yaml$)/;
 
-const CLI_FOLDER = '.gaia/cli';
+export const CLI_FOLDER = '.gaia/cli';
 
 /** Whether a change to `file` makes the CLI bundles rebuild. */
 export const isCliBundleInput = (file: string): boolean =>

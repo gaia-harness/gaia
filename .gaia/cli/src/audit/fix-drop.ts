@@ -14,6 +14,7 @@ import type {BudgetOverrun} from './fix-budget.js';
 import {assessFixBudget, noteTooWide} from './fix-budget.js';
 import {findingClass} from './fix-commit.js';
 import {isRebuiltBy} from './fix-generated.js';
+import {saveDroppedFix} from './fix-patch.js';
 import type {FixSession} from './fix-session.js';
 import {
   declaredPaths,
@@ -270,7 +271,13 @@ export const dropOverBudget = (
 
   if (drop === undefined || kept.length === 0) throw overrun.error;
 
-  for (const file of [...drop.reverted, ...drop.generated, ...drop.stray]) {
+  const restored = [...drop.reverted, ...drop.generated, ...drop.stray];
+
+  if (restored.length > 0) {
+    saveDroppedFix(session, [...drop.dropped], {paths: restored});
+  }
+
+  for (const file of restored) {
     restoreFromTree(session, 'HEAD', file);
   }
 

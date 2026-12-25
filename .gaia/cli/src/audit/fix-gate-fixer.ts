@@ -1,5 +1,6 @@
 /** The fixer's repair of one failing gate step, checked by the fix verifier. */
 import {droppedNote} from './fix-drop.js';
+import {lengthNote} from './fix-exempt.js';
 import {continueFixer} from './fix-fixer.js';
 import type {FixSession} from './fix-session.js';
 import {declaredPaths, trackedChanges} from './fix-session.js';
@@ -16,7 +17,7 @@ export const repairByFixer = async (
   const gatePaths = trackedChanges(session.context).filter(
     (file) => !declared.includes(file)
   );
-  const dropped = droppedNote(session);
+  const dropped = `${droppedNote(session)}${lengthNote(session)}`;
 
   await continueFixer(session, 'fixer-gate', {
     DROPPED: `${dropped}${note}`,

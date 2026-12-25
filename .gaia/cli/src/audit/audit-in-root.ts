@@ -1,8 +1,10 @@
 import {authoredLines} from './authored-lines.js';
 import {autonomyFacts} from './autonomy.js';
+import {closingLines} from './closing-lines.js';
 import {emptyBriefLine} from './comment-sources.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
+import {exemptedFiles} from './exempted-files.js';
 import {
   removeChildSettings,
   writeChildIsolation,
@@ -17,7 +19,6 @@ import {priceCalls} from './price-calls.js';
 import {createProgress, stageOf} from './progress.js';
 import {publishVerdict} from './publish.js';
 import {publicCalls} from './run-security.js';
-import {isRecordedPreexisting} from './security-record.js';
 import type {AuditFlow, AuditSession} from './session.js';
 import {runUntilSignal, tracked} from './session.js';
 import type {
@@ -54,22 +55,6 @@ export const offerLine = (state: AuditState): string | undefined => {
   return signal.isFired ?
       `specialist audit offered: ${signal.reasons.join('; ')}`
     : 'specialist audit not offered';
-};
-
-/**
- * How many security findings the run recorded, since the merge base already has
- * them, and the local file with their detail and proof: a clean verdict would
- * otherwise hide that a person still has them to rule on.
- */
-const preexistingLine = (
-  findings: readonly Finding[],
-  securityRecord: string | undefined
-): string | undefined => {
-  const count = findings.filter(isRecordedPreexisting).length;
-
-  if (count === 0 || securityRecord === undefined) return undefined;
-
-  return `${count} security ${count === 1 ? 'finding' : 'findings'} the merge base already has, recorded and not fixed: ${securityRecord}`;
 };
 
 type Stop = {
@@ -267,6 +252,10 @@ export const auditInRoot = async (
   const summary: AuditSummary = {
     ...session.state,
     calls: publicCalls(calls, session.state.findings),
+    exemptedFiles: exemptedFiles(
+      {base: preflight.base, effects, root: options.root},
+      head
+    ),
     head,
     isAuthored: authoredLines({
       base: preflight.base,
@@ -341,9 +330,9 @@ export const auditInRoot = async (
     process.stderr.write(`gaia audit: ${emptyBrief}\n`);
   }
 
-  const preexisting = preexistingLine(session.state.findings, securityRecord);
-
-  if (preexisting !== undefined) process.stdout.write(`${preexisting}\n`);
+  for (const line of closingLines(session.state, summary, securityRecord)) {
+    process.stdout.write(`${line}\n`);
+  }
 
   const owedSuite = owedSuiteLine(
     {effects, mainRoot: options.mainRoot, pr: options.pr, root: options.root},

@@ -41,6 +41,7 @@ import {emptyBriefLine} from './comment-sources.js';
 import {testsLines} from './comment-tables.js';
 import {publicCarried} from './comment-withheld.js';
 import type {Effects} from './effects.js';
+import {exemptedSection} from './exempted-files.js';
 import {runBounded} from './gate.js';
 import {oracleLine} from './oracle-notice.js';
 import type {PricedCall} from './price-calls.js';
@@ -72,6 +73,8 @@ export type AuditSummary = {
   ciPreexisting: readonly string[];
   /** Every head's accepts a rerun read as rulings; see `AuditState`. */
   everyAccept?: readonly Acceptance[];
+  /** The files the branch newly exempts from a length limit; see `exemptedFiles`. */
+  exemptedFiles?: readonly string[];
   findings: readonly Finding[];
   /** This run's PR review finished; see `AuditState`. */
   hasPrReviewRun?: boolean;
@@ -238,6 +241,7 @@ export const renderComment = (
       '### Checks already red before the audit',
       summary.ciPreexisting.map(listText)
     ),
+    ...exemptedSection(summary),
     ...block(testsLines(summary)),
     ...block(keptSecurityLines(summary)),
     ...(diverted === 0 ?

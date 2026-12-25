@@ -17,6 +17,8 @@ import {dropOverBudget, refuseRemadeDrops} from './fix-drop.js';
 import {callFixer, continueFixer, restartFixer} from './fix-fixer.js';
 import {gateWithRepairs, MAX_GATE_REPAIRS} from './fix-gate-repairs.js';
 import {openSession} from './fix-open.js';
+import {saveDroppedFix} from './fix-patch.js';
+import {rerunTargets} from './fix-rerun.js';
 import {
   enforcementPromptList,
   readEnforcementPaths,
@@ -158,8 +160,100 @@ const fixAndCommit = async (
   return committing;
 };
 
+type Attempt = {
+  outcome: FixOutcome;
+  /** The findings to fix again without the one that overran its budget; empty when the round is over. */
+  rerun: readonly Finding[];
+};
+
+/** One round of the fixer on `targets`: committed, or its tree reset. */
+const attemptFix = async (
+  context: FlowContext,
+  {
+    enforcementPaths,
+    isRerunAllowed,
+    label,
+    targets,
+  }: {
+    enforcementPaths: readonly string[];
+    isRerunAllowed: boolean;
+    label: string;
+    targets: readonly Finding[];
+  }
+): Promise<Attempt> => {
+  const before = gitText(context, 'rev-parse', 'HEAD');
+  const record: FixRecord = {
+    after: before,
+    before,
+    isCommitted: false,
+    label,
+    outcome: 'started',
+    round: context.state.fixes.length + 1,
+  };
+
+  context.state.fixes.push(record);
+
+  const securityTestsBefore = context.state.securityTests.length;
+  const session = await openSession(context, record.round, targets);
+  let abandoned: FixAbandoned | undefined;
+  let rerun: readonly Finding[] = [];
+
+  try {
+    const committed = await fixAndCommit(session, {
+      enforcementPaths,
+      findings: targets,
+      label,
+      record,
+    });
+
+    if (record.isCommitted) clearReprovenTests(session, committed);
+  } catch (error) {
+    // Any stop mid-fix (an interrupt, a rate limit, a park) leaves the
+    // fixer's uncommitted edits; the next run would start on them. They are
+    // saved first, so a dropped fix can still be read and applied by hand.
+    saveDroppedFix(
+      session,
+      targets.filter(
+        (finding) => session.dropped?.findings.includes(finding) !== true
+      )
+    );
+    resetTree(context);
+
+    // The reset discarded this round's security tests with its fixes, so the
+    // record drops them before any stop, an interrupt's included, publishes it.
+    if (!record.isCommitted) {
+      context.state.securityTests.splice(securityTestsBefore);
+    }
+
+    // Before the rethrow and the settle, which may park: no stop loses them.
+    recordReportedSiblings(session, targets, record);
+
+    if (!(error instanceof FixAbandoned)) throw error;
+
+    abandoned = error;
+    rerun = isRerunAllowed ? rerunTargets(error, targets) : [];
+    await settleAbandonedFix(session, {
+      error,
+      isRerunning: rerun.length > 0,
+      record,
+      targets,
+    });
+  }
+
+  return {
+    outcome: {
+      ...(abandoned === undefined ? {} : {abandoned}),
+      after: record.after,
+      before,
+      heldOut: session.heldOut,
+      isCommitted: record.isCommitted,
+    },
+    rerun,
+  };
+};
+
 /**
- * Fixes the open findings in `findings` once and commits the repair. A Minor
+ * Fixes the open findings in `findings` and commits the repair. A Minor
  * outside the prose check that is not on the pull request's own lines, a
  * sibling in code the pull request did not change and a finding about the PR
  * body are recorded, never fixed, and one on a path
@@ -168,8 +262,10 @@ const fixAndCommit = async (
  * abandons the fix. A fix past one finding's budget drops that finding's fix
  * alone when it separates cleanly (`dropOverBudget`), which leaves it
  * `scope-exceeded`: a Critical or Major then parks at the leftover park. One
- * that does not separate abandons the fix, and parks when a Critical or Major
- * is past its budget. Neither parks on a security finding the merge base is
+ * that does not separate abandons the round, and the round runs again once
+ * without that finding (`rerunTargets`). When it has no other finding to run
+ * for, or the second round overruns too, it parks when a Critical or Major is
+ * past its budget. Neither parks on a security finding the merge base is
  * proven to have already (`recordPreexisting`). `beforeFixer` sees the findings a fixer will get, before
  * any is paid for; what it throws stops the fix with nothing started.
  */
@@ -212,57 +308,23 @@ export const runFix = async (
 
   await beforeFixer?.(targets);
 
-  const record: FixRecord = {
-    after: before,
-    before,
-    isCommitted: false,
+  const first = await attemptFix(context, {
+    enforcementPaths,
+    isRerunAllowed: true,
     label,
-    outcome: 'started',
-    round: context.state.fixes.length + 1,
-  };
+    targets,
+  });
 
-  context.state.fixes.push(record);
+  if (first.rerun.length === 0) return first.outcome;
 
-  const securityTestsBefore = context.state.securityTests.length;
-  const session = await openSession(context, record.round, targets);
-  let abandoned: FixAbandoned | undefined;
+  const second = await attemptFix(context, {
+    enforcementPaths,
+    isRerunAllowed: false,
+    label,
+    targets: first.rerun,
+  });
 
-  try {
-    const committed = await fixAndCommit(session, {
-      enforcementPaths,
-      findings: targets,
-      label,
-      record,
-    });
-
-    if (record.isCommitted) clearReprovenTests(session, committed);
-  } catch (error) {
-    // Any stop mid-fix (an interrupt, a rate limit, a park) leaves the
-    // fixer's uncommitted edits; the next run would start on them.
-    resetTree(context);
-
-    // The reset discarded this round's security tests with its fixes, so the
-    // record drops them before any stop, an interrupt's included, publishes it.
-    if (!record.isCommitted) {
-      context.state.securityTests.splice(securityTestsBefore);
-    }
-
-    // Before the rethrow and the settle, which may park: no stop loses them.
-    recordReportedSiblings(session, targets, record);
-
-    if (!(error instanceof FixAbandoned)) throw error;
-
-    abandoned = error;
-    await settleAbandonedFix(session, {error, record, targets});
-  }
-
-  return {
-    ...(abandoned === undefined ? {} : {abandoned}),
-    after: record.after,
-    before,
-    heldOut: session.heldOut,
-    isCommitted: record.isCommitted,
-  };
+  return second.outcome;
 };
 
 /**

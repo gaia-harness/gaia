@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-12-07
-updated: 2026-12-24
+updated: 2026-12-25
 tags: [concept, audit, review]
 ---
 
@@ -36,6 +36,17 @@ A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main 
   - **What it never covers**: a security test that fails after a fix, a requirement conflict, and a finding treated as security only because it shares a file with a security finding.
   - **What it needs**: the script runs only in the operating system's sandbox, with no network and no credentials: Seatbelt on macOS, bubblewrap (`bwrap`) on Linux and WSL2. Where the sandbox cannot start, nothing is checked and the run parks as before. That includes a Linux machine that does not allow unprivileged user namespaces, which Ubuntu 24.04 and later restrict by default.
 - The detail of a driver error, or of a failed command behind a park, is in `events.jsonl` in the run's audit folder (`audit_folder` in the record).
+
+## When a fix is dropped
+
+A run may take one of its own fixes back out of the tree, because the gate kept failing or the fix reached past its finding's scope budget, for example.
+
+- **The fix is kept as a patch.** Before it goes, it is saved as `dropped-fix-<round>-<n>.patch` in the run's audit folder. The end of the run prints the path of each one whose finding nothing fixed later, and the commit to apply it on with `git apply`. The pull request never shows the path.
+- **One fix past its budget does not cost the others.** When its files are its own, only that fix goes, and the rest are gated again and committed. When it shares a file with another fix, the whole round is reset and runs once more without that finding. The fixer reports files, not lines, so nothing says which lines of a shared file belong to which fix. A finding left out this way still parks the run at its end when it is Critical or Major.
+
+<!-- gaia:maintainer-only:start -->
+A fix is never dropped for file length: the file is split or exempted instead, as [[Claude Integration Fitness]] says under `### The harness line limit`.
+<!-- gaia:maintainer-only:end -->
 
 ## Accepting a parked finding
 

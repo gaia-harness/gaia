@@ -93,30 +93,35 @@ run_audit_round() {
 }
 
 # bats test_tags=protected
-@test "round mode measures a file that is not TypeScript from the audited head" {
+@test "round mode measures a script from the pull request's base, as CI does" {
   fixture --no-branch
   real_fitness_cli
   seq 1 260 >.gaia/scripts/grown.sh
-  vhf_commit "a short script on main"
+  seq 1 260 >.gaia/scripts/doubled.sh
+  vhf_commit "two short scripts on main"
   vhf_branch
   merge_base="$(vhf_git rev-parse HEAD)"
   seq 1 399 >.gaia/scripts/grown.sh
-  seq 1 399 >.gaia/scripts/grown.ts
-  vhf_commit "the pull request grows a script and adds a module"
+  seq 1 520 >.gaia/scripts/doubled.sh
+  vhf_commit "the pull request grows both"
   audited_head="$(vhf_git rev-parse HEAD)"
-
-  begin_case "growth that is past a quarter from the base alone passes"
   seq 1 404 >.gaia/scripts/grown.sh
   run_audit_round "$merge_base" "$audited_head"
-  [ "$status" -eq 0 ]
-  every_label_is PASS line-limit
-
-  begin_case "growth past a quarter from the audited head fails, beside a TypeScript file measured from the base"
-  seq 1 520 >.gaia/scripts/grown.sh
-  seq 1 404 >.gaia/scripts/grown.ts
-  run_audit_round "$merge_base" "$audited_head"
   [ "$status" -eq 1 ]
-  has '  .gaia/scripts/grown.ts:1 authoring.harness.new-file: '
-  has '  .gaia/scripts/grown.sh:1 authoring.harness.growth: The file grew from 399 to 520 lines'
-  has " --base $merge_base  # for a file that is not TypeScript: --base $audited_head"
+  [ "$(block_after 'FAIL  line-limit' | sed -n 1p)" = "  .gaia/scripts/grown.sh" ]
+  [ "$(block_after 'PRE-EXISTING  line-limit' | sed -n 1p)" = "  .gaia/scripts/doubled.sh" ]
+}
+
+# bats test_tags=protected
+@test "a failing round lists its new failures by check as JSON, right before the verdict" {
+  fixture
+  vhf_control line-limit ".gaia/scripts/authored.sh"
+  vhf_commit "a breach the author pushed"
+  vhf_control line-limit "$(printf '.gaia/scripts/authored.sh\n.gaia/scripts/fixed.sh')"
+  vhf_control shell-lint ".gaia/scripts/other.sh:3: a finding"
+  GAIA_VERIFY_LINE_LIMIT_BASE="$(vhf_git rev-parse HEAD)" run_runner round
+  [ "$status" -eq 1 ]
+  [ "$(grep -A1 '^FAILURES  ' <<<"$output" | sed -n '2s/  .*//p')" = VERDICT ]
+  [ "$(sed -n 's/^FAILURES  //p' <<<"$output" | jq -S -c .)" = \
+    '{"line-limit":[".gaia/scripts/fixed.sh"],"shell-lint":[".gaia/scripts/other.sh"]}' ]
 }

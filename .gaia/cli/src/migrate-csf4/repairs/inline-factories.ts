@@ -6,7 +6,6 @@
  * `.test()` attached to it would dereference nothing.
  */
 import type {
-  BindingName,
   CallExpression,
   Expression,
   Identifier,
@@ -15,6 +14,7 @@ import type {
   SourceFile,
   VariableDeclaration,
 } from 'typescript';
+import {boundNames} from '../../util/typescript-nodes.js';
 import {
   countIdentifiers,
   exportedDeclarations,
@@ -131,14 +131,6 @@ const referenceEdit = (
 
   return {end, start, text};
 };
-
-/** Every name a parameter binds, through any nesting of patterns. */
-const boundNames = (ts: Ts, name: BindingName): string[] =>
-  ts.isIdentifier(name) ?
-    [name.text]
-  : name.elements.flatMap((element) =>
-      ts.isBindingElement(element) ? boundNames(ts, element.name) : []
-    );
 
 /** `scope` without the names a function's own parameters shadow. */
 const unshadowed = (ts: Ts, node: Node, scope: Bindings): Bindings => {

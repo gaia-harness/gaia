@@ -60,6 +60,12 @@ export type RoundAnswers = {
   isProtectedSetUnread?: boolean;
   /** Whether the machinery copy predates the line-limit split prompt. */
   isSplitPromptMissing?: boolean;
+  /** What `pnpm` answers, by its arguments and stdin: the gate's lint step and the driver's own read of the CLI's lint. */
+  pnpm?: (
+    root: string,
+    args: readonly string[],
+    input: string | undefined
+  ) => ProcessResult;
   /** The paths the run's protected set holds; given, the run is unattended unless `isAttended`. */
   protectedPaths?: readonly string[];
   /** The text read as `.gaia/release-exclude`. */
@@ -88,6 +94,7 @@ const partlyRealEffects = (
     harness = () => ok(),
     isProtectedSetUnread = false,
     isSplitPromptMissing = false,
+    pnpm = () => ok(),
     protectedPaths = [],
     releaseExclude,
     unofferedPaths = [],
@@ -139,7 +146,9 @@ const partlyRealEffects = (
       return harness(root);
     }
 
-    return ['.gaia/cli/gaia', 'pnpm'].includes(command) ? ok() : (
+    if (command === 'pnpm') return pnpm(root, args, options?.input);
+
+    return command === '.gaia/cli/gaia' ? ok() : (
         realEffects.runAsync(command, args, options)
       );
   },
@@ -256,7 +265,26 @@ export const fixRound = async (
   const gateLog = (run: number): string =>
     readFileSync(path.join(auditFolder, `gate-fix-1-${run}.log`), 'utf8');
 
-  return {before, gateLog, outcome, root, specs, target};
+  /** What the run's events of `kind` say in `field`. */
+  const eventField = (kind: string, field: string): unknown[] =>
+    readFileSync(path.join(auditFolder, 'events.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((event) => event.kind === kind)
+      .map((event) => event[field]);
+
+  return {
+    auditFolder,
+    before,
+    eventField,
+    gateLog,
+    outcome,
+    root,
+    specs,
+    state: context.state,
+    target,
+  };
 };
 
 export const committedFiles = (root: string, before: string): string[] =>

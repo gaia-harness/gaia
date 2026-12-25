@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
+import type {TooLong} from './fix-length.js';
 import type {Writer} from './fix-writer.js';
 import type {Finding, FlowContext} from './state.js';
 import {git, isRecord, stringOrEmpty} from './step-helpers.js';
@@ -52,12 +53,16 @@ export type FixSession = {
   fixerSession: string | undefined;
   /** `<auditFolder>/fix-<round>`: the driver's own files for this fix. */
   folder: string;
+  /** Whether the driver exempted a file from a length limit (`fix-exempt.ts`). */
+  hasExemptedLength?: boolean;
   /** Whether the fixer's first result declared security behaviors: a drop then resets the round. */
   hasSecurityWork?: boolean;
   hasUsedVerifierRetry: boolean;
   heldOut: Finding[];
   /** Whether the fix opened on authored Minors alone (`isMinorsOnly`). */
   isMinorsOnly: boolean;
+  /** Whether a line-limit split was undone. */
+  isSplitUndone?: boolean;
   /** The files the fixer's neighbours listing holds a line in, each with the literals those lines name. */
   listedFiles?: ReadonlyMap<string, readonly string[]>;
   /** The release manifest drift the round opened with; undefined when the check gave no report or did not run. */
@@ -72,8 +77,15 @@ export type FixSession = {
   scratch: string;
   /** The security writer's test files still in the tree. */
   securityPaths: string[];
-  /** The line-limit splits so far: the files they made, the over-limit files each was tried on, and the tree the last one left. */
-  split?: {created: Set<string>; tree: string; tried: Set<string>};
+  /** The line-limit splits that stand: the files they made, the over-limit files they were made of, the tree the last one left, and what undoing them puts back. */
+  split?: {
+    created: Set<string>;
+    files: TooLong[];
+    restorePoint: SplitRestorePoint;
+    tree: string;
+  };
+  /** Every file a split was tried on, an undone one's included: none is split twice. */
+  splitTried?: Set<string>;
   verifierScript: string;
   /** Per written test file: its writer and the tree before it ran. */
   writers: Map<string, {sibling: string; snapshot: string; writer: Writer}>;
@@ -84,6 +96,14 @@ export type SecurityBehavior = {
   kind: string;
   /** The route or real-server test the fixer says already forges the same thing. */
   sibling?: {file: string; title: string};
+};
+
+/** The fix as it was before its first split that stands. */
+export type SplitRestorePoint = {
+  hasUsedVerifierRetry: boolean;
+  /** The text of the fixer's result file. */
+  result: string;
+  tree: string;
 };
 
 /** The tracked files that differ from HEAD; undefined when git cannot list them. */
@@ -118,6 +138,12 @@ export const listUntrackedPaths = (
 
 export const untrackedPaths = (context: FlowContext): string[] =>
   listUntrackedPaths(context) ?? [];
+
+/** Every file the fix changed or made. */
+export const changedPaths = (context: FlowContext): string[] => [
+  ...trackedChanges(context),
+  ...untrackedPaths(context),
+];
 
 /** The paths that differ between two trees, a rename as both its names, or git's error output. */
 export const listTreeChanges = (

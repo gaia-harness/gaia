@@ -17,6 +17,7 @@ const DRIVER_OWNED_FILES = [
   'child-sessions.txt',
   'design-choices.md',
   'distiller-input.md',
+  'dropped-fix-*.patch',
   'events.jsonl',
   'fix-*/**',
   'gate-*.log',

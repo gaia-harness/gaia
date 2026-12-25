@@ -1,0 +1,119 @@
+import {describe, expect, test} from 'vitest';
+import {runFix} from '../fix.js';
+import {AuditStop} from '../model.js';
+import type {Finding} from '../state.js';
+import {second, third, treeWorld} from './fix-drop-world.js';
+import type {World} from './fix-world.js';
+import {
+  commits,
+  finding,
+  fixer,
+  flowContext,
+  scriptedCalls,
+} from './fix-world.js';
+
+type Effects = ReturnType<typeof treeWorld>['effects'];
+
+const DROPPED = 'defect/review#2';
+
+/** A fixer call whose two fixes share src/a.ts, the second reaching past its budget to src/c.ts. */
+const overrunsOnSharedFile = (world: World, effects: Effects) =>
+  fixer(world, effects, {
+    changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+    entries: [
+      {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+      {
+        changed_paths: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+        disposition: 'fixed',
+        finding_class: DROPPED,
+      },
+    ],
+  });
+
+const keptFix = {changed_paths: ['src/a.ts'], disposition: 'fixed'};
+
+const roundOf = (
+  targets: Finding[],
+  secondRound: (
+    world: World,
+    effects: Effects
+  ) => Parameters<typeof scriptedCalls>[0]
+) => {
+  const {effects, world} = treeWorld({pullRequestChanged: ['src/a.ts']});
+  const {call, specs} = scriptedCalls([
+    overrunsOnSharedFile(world, effects),
+    ...secondRound(world, effects),
+  ]);
+  const context = flowContext(effects, call);
+  const opened: string[][] = [];
+
+  return {
+    context,
+    effects,
+    opened,
+    run: runFix(context, 'round-1', targets, {
+      beforeFixer: async (sent) => {
+        opened.push(sent.map(({id}) => id));
+      },
+    }),
+    specs,
+    world,
+  };
+};
+
+describe('one fix past its budget in a file another fix changes', () => {
+  test('is left out, and the round runs again and commits the others', async () => {
+    const targets = [finding(), second()];
+    const {context, effects, opened, run, world} = roundOf(
+      targets,
+      (repository, files) => [
+        fixer(repository, files, {changes: ['src/a.ts'], entries: [keptFix]}),
+      ]
+    );
+
+    await expect(run).resolves.toMatchObject({
+      before: 'head-1',
+      isCommitted: true,
+    });
+    await expect(run).resolves.not.toHaveProperty('abandoned');
+    expect(targets.map(({outcome}) => outcome)).toEqual([
+      'fixed',
+      'scope-exceeded',
+    ]);
+    expect(commits(world)).toHaveLength(1);
+    // The findings' direction is judged once, before any fixer.
+    expect(opened).toEqual([['review#1', 'review#2']]);
+    expect(effects.files.get('/audit/fix-2/dispositions.json')).not.toContain(
+      'review#2'
+    );
+    expect(context.state.tests.join('\n')).toContain(
+      'the round ran again without the fix past its scope budget'
+    );
+  });
+
+  test('parks when the second round overruns too, with no third', async () => {
+    const targets = [finding(), second(), third()];
+    const {run, specs, world} = roundOf(targets, (repository, files) => [
+      fixer(repository, files, {
+        changes: ['src/a.ts', 'src/e.ts', 'src/c.ts'],
+        entries: [
+          keptFix,
+          {
+            changed_paths: ['src/a.ts', 'src/e.ts', 'src/c.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#3',
+          },
+        ],
+      }),
+    ]);
+
+    await expect(run).rejects.toBeInstanceOf(AuditStop);
+    expect(targets.map(({outcome}) => outcome)).toEqual([
+      'open',
+      'scope-exceeded',
+      'scope-exceeded',
+    ]);
+    expect(specs).toHaveLength(2);
+    expect(commits(world)).toHaveLength(0);
+  });
+});
