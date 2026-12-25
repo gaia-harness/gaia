@@ -3,15 +3,16 @@
 # Tests for .claude/hooks/worthiness-presence-check.sh, the merge-time half of
 # the worthiness audit.
 #
-# The hook denies `gh pr merge` when an emergent test the PR changed has no
+# The hook denies `gh pr merge` when an in-scope test the PR changed has no
 # worthiness-ledger line (.gaia/local/worthiness-ledger/<tree-key>/worthiness.jsonl)
-# matching its current content. It scopes to the emergent test files this PR changed (the diff
-# against the merge base with the default branch), decides emergent membership via
-# the determinism classifier, recomputes each test's signal via the shared test-signals
-# helper, and checks PRESENCE + signal match only, never the verdict. Stale-signal
-# lines are rejected on recompute. It fails open on missing git/jq/node/lib/
-# classifier and skips unparseable files. When zero emergent tests changed, it is
-# a no-op.
+# matching its current content. It scopes to the test files this PR changed (the
+# diff against the merge base with the default branch), decides which are in scope
+# via the determinism classifier, recomputes each test's signal via the shared
+# test-signals helper, and checks PRESENCE + signal match only, never the verdict.
+# Stale-signal lines are rejected on recompute. A missing git, node, test-signals
+# library, classifier or extractor script allows the merge; a missing jq refuses a
+# `gh` command. It skips unparseable files. When no in-scope test changed, it is a
+# no-op.
 #
 # Setup models a PR: a base commit on `main`, then a `feature` branch carrying the
 # change under test. merge-base(HEAD, main) resolves to the base commit, so the
@@ -24,7 +25,7 @@
 # repo into the tmp repo at their repo-relative paths; the symlinked helpers
 # resolve `typescript` from the home repo's node_modules via createRequire.
 #
-# The hook always exits 0; allow vs deny is carried in stdout: a deny emits
+# A worthiness verdict exits 0 and is carried in stdout: a deny emits
 # `"permissionDecision": "deny"`, an allow emits nothing.
 
 # bats file_tags=installed-dependencies

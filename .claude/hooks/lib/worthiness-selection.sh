@@ -66,11 +66,13 @@ _worthiness_selection_file_does_not_parse() {
   [ "$1" -eq 5 ] || [ "$1" -eq 6 ]
 }
 
-# Print the line of a failed tool's stderr that names the cause. A crash prints
-# a stack trace, whose error line is the one worth showing.
+# Print the line of a failed tool's stderr that names the cause: the tool's own
+# message, which starts with its script name, else a stack trace's error line.
+# Node can print unrelated warnings above either.
 _worthiness_selection_error_line() {
   local line
-  line=$(grep -m 1 -E '^[A-Za-z]*Error([ :]|$)' "$1" 2>/dev/null) \
+  line=$(grep -m 1 -E '^(classify-determinism|extract-test-signals): ' "$1" 2>/dev/null) \
+    || line=$(grep -m 1 -E '^[A-Za-z]*Error([ :]|$)' "$1" 2>/dev/null) \
     || line=$(grep -m 1 -v '^[[:space:]]*$' "$1" 2>/dev/null) \
     || line='It printed no error message.'
   printf '%s' "$line"
