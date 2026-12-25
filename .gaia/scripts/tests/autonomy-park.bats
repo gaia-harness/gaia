@@ -327,7 +327,8 @@ no_side_effects() {
 
 # bats test_tags=protected
 @test "the park comment carries no absolute path under the main checkout or the home folder from --detail, in either spelling" {
-  # HOME is a symlink outside the main checkout, so each folder has two spellings.
+  # HOME is a symlink outside the main checkout, so it has two spellings. The main
+  # checkout has two only where the temporary directory is under a symlink, as on macOS.
   mkdir -p "$BATS_TEST_TMPDIR/real-home"
   ln -s "$BATS_TEST_TMPDIR/real-home" "$BATS_TEST_TMPDIR/home-link"
   local work_physical home_physical detail prefix name
