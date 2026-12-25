@@ -22,18 +22,20 @@ export type PrReviewReport = {
 };
 
 // `false` too: a reviewer may close its report by changing the entry instead of
-// taking it out, and a finding never carries the key.
+// taking it out. A finding that carries the key stays a finding.
 const isMarker = (
   entry: unknown
 ): entry is {read?: unknown; unfinished: unknown} =>
-  isRecord(entry) && entry.unfinished !== undefined;
+  isRecord(entry) &&
+  entry.unfinished !== undefined &&
+  entry.summary === undefined;
 
 const placeAndSummary = (finding: unknown): string =>
   isRecord(finding) ?
     JSON.stringify([finding.file, finding.line, finding.summary])
   : JSON.stringify(finding);
 
-/** `findings`, then those of `earlier` it does not hold word for word. */
+/** `findings`, then those of `earlier` whose file, line and summary match none of them. */
 export const withEarlier = (
   findings: readonly unknown[],
   earlier: readonly unknown[]
@@ -63,7 +65,12 @@ export const readReport = (
     isReadable: entries !== undefined,
     isRetried,
     isTimedOut,
-    isUnfinished: marker !== undefined && marker.unfinished !== false,
+    isUnfinished: (entries ?? []).some(
+      (entry) =>
+        isRecord(entry) &&
+        entry.unfinished !== undefined &&
+        entry.unfinished !== false
+    ),
     read: read.filter((file): file is string => typeof file === 'string'),
     text,
   };

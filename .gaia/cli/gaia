@@ -36356,7 +36356,7 @@ var waitForCi = async (context) => {
   const rerun = required2 === void 0 || head === "" ? void 0 : await rerunStuckChecks(context, { head, required: required2 });
   if (rerun !== void 0 && rerun.leftCancelled.length > 0) {
     throw unfinishedPark(
-      `CI did not finish, and the audit cancelled GitHub Actions run ${rerun.leftCancelled.join(", ")} but could not start it again: rerun it`
+      `CI did not finish: rerun GitHub Actions run(s) ${rerun.leftCancelled.join(", ")}, which the audit cancelled but could not start again`
     );
   }
   const second = rerun?.isFinished === true ? await waitOnce(context) : first;
@@ -40657,7 +40657,7 @@ var buildBundle = (context, directory) => {
 };
 
 // src/audit/pr-review-report.ts
-var isMarker = (entry) => isRecord(entry) && entry.unfinished !== void 0;
+var isMarker = (entry) => isRecord(entry) && entry.unfinished !== void 0 && entry.summary === void 0;
 var placeAndSummary = (finding) => isRecord(finding) ? JSON.stringify([finding.file, finding.line, finding.summary]) : JSON.stringify(finding);
 var withEarlier = (findings, earlier) => {
   const held = new Set(findings.map((finding) => placeAndSummary(finding)));
@@ -40678,7 +40678,9 @@ var readReport2 = (text, {
     isReadable: entries !== void 0,
     isRetried,
     isTimedOut,
-    isUnfinished: marker !== void 0 && marker.unfinished !== false,
+    isUnfinished: (entries ?? []).some(
+      (entry) => isRecord(entry) && entry.unfinished !== void 0 && entry.unfinished !== false
+    ),
     read: read.filter((file2) => typeof file2 === "string"),
     text
   };
@@ -40808,7 +40810,8 @@ var attemptReview = async (context, paths, previous) => {
     throw unfinishedPark(PR_REVIEWER_CHANGED_TREE);
   }
   const report2 = readReport2(context.effects.readFile(output2) ?? "", result);
-  return isUsable(report2) ? report2 : {
+  const isWhole = isUsable(report2) || !report2.isUnfinished && report2.findings.length > 0;
+  return isWhole ? report2 : {
     ...report2,
     findings: withEarlier(report2.findings, cutOff?.findings ?? [])
   };

@@ -136,7 +136,7 @@ describe('waitForCi on a check that never finishes', () => {
     await expect(waitForCi(context)).rejects.toMatchObject({
       isUnfinishedOnly: true,
       message:
-        'CI did not finish, and the audit cancelled GitHub Actions run 99 but could not start it again: rerun it',
+        'CI did not finish: rerun GitHub Actions run(s) 99, which the audit cancelled but could not start again',
     });
   });
 

@@ -117,6 +117,15 @@ describe('a PR review cut off before its report is whole', () => {
       ['both', 'new', 'early'],
     ],
     [
+      'a second call that dropped a finding, finished its report and ran on',
+      [
+        {report: [unfinished(), found('wrong')], result: KILLED},
+        {report: [found('later')], result: KILLED},
+      ],
+      'the PR review ran out of time',
+      ['later'],
+    ],
+    [
       'a second call that ends with its report still marked unfinished',
       [
         {report: [unfinished()], result: KILLED},
@@ -195,7 +204,12 @@ describe('a PR review cut off before its report is whole', () => {
 
   test('an entry that says the report is finished is no finding', async () => {
     const {context} = setup([
-      {report: [{read: ['src/a.ts'], unfinished: false}, found('early')]},
+      {
+        report: [
+          {read: ['src/a.ts'], unfinished: false},
+          {...found('early'), unfinished: false},
+        ],
+      },
     ]);
 
     await runPrReview(context);

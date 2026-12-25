@@ -413,7 +413,7 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
 
   if (rerun !== undefined && rerun.leftCancelled.length > 0) {
     throw unfinishedPark(
-      `CI did not finish, and the audit cancelled GitHub Actions run ${rerun.leftCancelled.join(', ')} but could not start it again: rerun it`
+      `CI did not finish: rerun GitHub Actions run(s) ${rerun.leftCancelled.join(', ')}, which the audit cancelled but could not start again`
     );
   }
 
