@@ -189,8 +189,12 @@ bash .gaia/scripts/verify-main-green.sh --sha "$(git rev-parse HEAD)"
 Run the tag only when the check exits 0. The squash commit's own push run starts at merge, so the check usually exits 3 here: wait with the `gh run watch <id> --exit-status` it names, then run the check again. Any other non-zero, STOP and relay the refusal as in Step 1; never tag a red main.
 
 ```bash
+[ "$(git rev-parse HEAD)" = "$(gh pr view <N> --json mergeCommit --jq .mergeCommit.oid)" ] \
+  || { echo "HEAD is not the release PR's squash commit, so nothing was tagged"; exit 1; }
 .gaia/cli/gaia-maintainer release commit-and-tag --tag
 ```
+
+On that refusal, STOP and report it.
 
 `commit-and-tag --tag` prints `REFUSED:` for a tag below the major-version floor (see `wiki/concepts/Release Workflow.md`, Cutting a release), and also when it cannot read origin's tags or parse the `package.json` major; the message names which. Fix the network or the version string for the latter two instead of re-bumping.
 
@@ -289,7 +293,7 @@ Then wait until the registry lists the version and its tarball downloads. The at
 
 ```bash
 attempt=1
-until tarball_url="$(npm view create-gaia@<NEW_VERSION> dist.tarball 2>/dev/null)" && [ -n "$tarball_url" ]; do
+until tarball_url="$(npm view create-gaia@<NEW_VERSION> dist.tarball)" && [ -n "$tarball_url" ]; do
   [ "$attempt" -lt 10 ] || { echo "the registry does not list create-gaia@<NEW_VERSION>"; exit 1; }
   attempt=$((attempt + 1))
   sleep 60

@@ -47,14 +47,14 @@ export default {
   added: ['...'],
   date: '2026-06-02',
   fixed: ['...'],
-  headline: 'A short title or one plain sentence.',
+  headline: 'One short sentence.',
   improved: ['...'],
   version: '1.4.0',
 };
 ```
 
 - `added` → "New" (capabilities that didn't exist before). `improved` → "Improved" (changed/enhanced behavior). `fixed` → "Fixed".
-- `headline`, **required for any bucketed release** (one or more `added`/`improved`/`fixed` items). A short title or one plain sentence, leading with the release's reason to exist. The buckets render with no title of their own, so a bucketed card with no `headline` ships titleless. A grab-bag with no single story still gets a `headline`: use a descriptive umbrella line naming the two or three biggest items ("Built-in a11y testing, dead-code detection, and stories as tests"), never nothing. The only way to omit `headline` is to let a `summary` carry the lead instead (see below). For a newly shipped capability, carry rule 3's `now` into the headline too, "GAIA apps now ship with a CSP", not "ship with". Rule 17 governs tone.
+- `headline`, **required for any bucketed release** (one or more `added`/`improved`/`fixed` items). One short sentence that sums up everything in the release, not one or two highlights ("Fewer audit stops, faster checks, and fixes across testing, security and everyday tools."). A release with a single story may name it. The buckets render with no title of their own, so a bucketed card with no `headline` ships titleless. The only way to omit `headline` is to let a `summary` carry the lead instead (see below). For a newly shipped capability, carry rule 3's `now` into the headline too, "GAIA apps now ship with a CSP", not "ship with". Rule 17 governs tone.
 - `summary` vs buckets, **mutually exclusive.** The renderer shows `summary` as a single paragraph _instead of_ the `added`/`improved`/`fixed` lists. The choice is driven by **how many distinct adopter-facing items survive the cut, not by the release's age or whether it's a backfill.** Use **buckets** whenever one or more itemizable adopter-facing changes remain; each lands as its own bullet under New/Improved/Fixed. Reserve `summary` for: (1) an **internal-only** release where every change was dropped as maintainer plumbing, a one-line "no adopter-facing changes" note; (2) a genuine **one-sentence** story; or (3) a broad **inaugural / overview** release where a narrative reads better than a long list (the `1.0.0` entry). Never set both.
 - Bullet strings are markdown-lite: inline code in backticks, links as `[text](url)` (rendered as a new-tab link). Docs links carry the detail (rule 15): `https://docs.gaiaharness.com/<section>/<page>/#<anchor>`, verified against `../docs/src/content/docs/` before writing. Link a GitHub issue or pull request only when no docs page covers the subject, with the link on descriptive words.
 
@@ -101,7 +101,7 @@ Omit a section if it's empty. Never drop something silently: if it didn't make t
 14. **A `/update-gaia`-automated cleanup is not a manual step.** When a `### Removed` / `### Changed` entry carries the adopter-action marker (an **Action required:** line and/or a literal `pnpm` command, see `CHANGELOG.md`) **and** the action reduces to a single mechanical command `/update-gaia` surfaces for the adopter (a `pnpm remove`/`pnpm install`-style cleanup), do **not** present it as a chore the reader must perform. Either **reframe at impact level**, naming the cleanup as a benefit and noting the tooling handles it ("GAIA dropped the vestigial `react-router-dom` shim; `/update-gaia` cleans it up for you"), or **drop it** as no adopter-behavior-change. Log the decision in Output (b): a drop goes under **Dropped** with the reason "agent-automated by `/update-gaia`"; a reframe is visible in the notes themselves. Never a silent cut. A genuine breaking change or hand-migration, anything the agent cannot do for the adopter (editing their code, resolving a conflict patch, a real API break), is **kept** and written per rule 11. When you cannot tell from the entry whether the action is an automated cleanup or a hand-migration, route it to **Needs a human ruling**; never guess.
 15. **Link to the docs; don't inline them.** When a bullet's subject has a page on docs.gaiaharness.com (a command, a migration note), link the subject text to that page or anchor. Verify the anchor exists in `../docs/src/content/docs/` (Starlight anchors are the heading lowercased, punctuation dropped, spaces as hyphens: "Stories in 2.3.0" → `#stories-in-230`). One link per bullet at most; never a bare "learn more". Put the link on words the reader understands, never on a raw identifier: "closing a `[high-severity advisory](…)`", not "`([GHSA-27r3-jxmh-p828](…))`". The same goes for issue and PR numbers.
 16. **A fix reads as the problem going away, the way the reader saw it.** "The `/gaia-fitness` statusline nudge no longer appears when it shouldn't." "`/update-gaia` no longer re-adds files you intentionally deleted."
-17. **Personality lives in the headline only, as dry understatement.** Bullets stay plain and precise. A headline may carry a little wit by naming the frustration the reader actually had: "`/update-gaia` stops fighting you over your own files", "Setup no longer asks you to restart Claude", "Claude stops handing you chores". No puns, pop-culture references, exclamation points, cute personification, mascot voice or "we squashed some bugs". The wit has to trace to a real item in the release, never stand in for one. Skip it on internal-only and security releases, and on a major release where the list of features is the story. A plain headline is always acceptable; a forced joke is worse than none. Because model-written humor drifts into repeated tells, never ship a witty headline unreviewed: draft two or three options, recommended first, and let the maintainer pick (in prose, not a picker).
+17. **Personality lives in the headline only, as dry understatement.** Bullets stay plain and precise. A headline may carry a little wit by naming the frustration the reader actually had, only when the line still sums up the whole release: "A calmer `/update-gaia` and correct wiki dates.", "Fewer chores for you, smoother setup and upgrades, and fixes for custom audit members." No puns, pop-culture references, exclamation points, cute personification, mascot voice or "we squashed some bugs". The wit has to trace to a real item in the release, never stand in for one. Skip it on internal-only and security releases, and on a major release where the list of features is the story. A plain headline is always acceptable; a forced joke is worse than none. Because model-written humor drifts into repeated tells, never ship a witty headline unreviewed: draft two or three options, recommended first, and let the maintainer pick (in prose, not a picker).
 
 ## Worked exemplars
 
@@ -118,7 +118,7 @@ export default {
   fixed: [
     'Your utility classes on `Form/Chain` now override its defaults instead of conflicting with them.',
   ],
-  headline: 'Faster, cheaper CI and a hardened dependency supply chain.',
+  headline: 'Tighter security, cheaper CI and early readiness for React Router 8.',
   improved: [
     'Code Review Audit on CI is now opt-in and installs on demand. When it runs, it only audits changes since the last green run instead of the whole codebase, so CI is faster and cheaper.',
     'Your app is ready for React Router v8 early. If you customized `app/root.tsx`, a small migration is needed. See the full [changelog](https://github.com/gaia-harness/gaia/blob/main/CHANGELOG.md) for the steps.',
@@ -155,7 +155,7 @@ export default {
     '`/update-gaia` only raises conflicts for files that actually changed in the release, instead of flooding you with spurious patches.',
     'Wiki entries take their dates from your system clock instead of the model, so timestamps are always correct.',
   ],
-  headline: '`/update-gaia` stops fighting you over your own files.',
+  headline: 'A calmer `/update-gaia` and correct wiki dates.',
   version: '1.4.0',
 };
 ```

@@ -3,8 +3,9 @@
 # CHANGELOG extraction, which composes the GitHub release body, and in
 # /gaia-release the tag blocks, the create-gaia blocks, the publish wait and
 # the release notes block. The create-gaia blocks must stop on work already in
-# that checkout or a failed update of it. Each block run here names its sibling
-# itself, because no shell variable survives from one Bash call to the next.
+# that checkout or a failed update of it. A block that acts on a sibling checkout
+# names it itself, because no shell variable survives from one Bash call to the
+# next.
 #
 # Assertion style per .claude/rules/bats-assertions.md: no bare mid-test
 # [[ ... ]]; POSIX [ ] and grep.
@@ -146,7 +147,7 @@ fill_placeholders() {
       -e "s|/abs/path/to/website|$1|g" \
       -e 's|<RELEASE_BRANCH>|release/9.9.9|g' \
       -e "s|<NEW_VERSION>|$2|g" \
-      -e 's|<CG_N>|1|g' "$file" > filled && cp filled "$file"
+      -e 's|<CG_N>|1|g' -e 's|<N>|1|g' "$file" > filled && cp filled "$file"
   done
 }
 
@@ -284,6 +285,14 @@ make_tag_checkout() {
   chmod +x "$1/gaia/.gaia/cli/gaia-maintainer"
 }
 
+# Puts a `gh` first on PATH that answers `$1`.
+stub_squash_commit() {
+  mkdir -p "$BATS_TEST_TMPDIR/squash-stub"
+  printf '#!/bin/sh\necho %s\n' "$1" > "$BATS_TEST_TMPDIR/squash-stub/gh"
+  chmod +x "$BATS_TEST_TMPDIR/squash-stub/gh"
+  PATH="$BATS_TEST_TMPDIR/squash-stub:$PATH"
+}
+
 # Runs the block that checks main, from the gaia checkout under `$1`.
 run_check_block() {
   local check_block
@@ -295,10 +304,11 @@ run_check_block() {
 }
 
 # bats test_tags=protected
-@test "/gaia-release creates no release tag while main is not green or cannot be updated" {
+@test "/gaia-release creates no release tag while main is not green or cannot be updated, or HEAD is not the squash commit" {
   cd "$BATS_TEST_TMPDIR" || return 1
   step_blocks 11
   [ -s block-1.sh ]
+  fill_placeholders "$BATS_TEST_TMPDIR/create-gaia" 9.9.9
 
   make_tag_checkout "$BATS_TEST_TMPDIR/unfinished" 3
   run_check_block "$BATS_TEST_TMPDIR/unfinished"
@@ -324,6 +334,12 @@ run_check_block() {
   [ "$status" -eq 0 ]
   [ -z "$(git -C "$BATS_TEST_TMPDIR/green/gaia" tag)" ]
   cd "$BATS_TEST_TMPDIR/green/gaia" || return 1
+  # gh names the squash commit: first another one, as when main has moved on.
+  stub_squash_commit 0000000000000000000000000000000000000000
+  run bash "$BATS_TEST_TMPDIR/block-2.sh"
+  [ "$status" -ne 0 ]
+  [ -z "$(git tag)" ]
+  stub_squash_commit "$(git rev-parse HEAD)"
   run bash "$BATS_TEST_TMPDIR/block-2.sh"
   [ "$status" -eq 0 ]
   [ "$(git tag)" = v9.9.9 ]
@@ -339,7 +355,7 @@ run_publish_blocks() {
   done
 }
 
-@test "/gaia-release completes step 12 only when the publish succeeded and the npm tarball answers, and never asks for the tarball before that" {
+@test "/gaia-release completes step 12 only when the publish succeeded and the npm tarball answers, and never asks for the tarball before the publish succeeds and the registry lists it" {
   cd "$BATS_TEST_TMPDIR" || return 1
   stub_remote_tools
   step_blocks 12
