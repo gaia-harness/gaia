@@ -31136,7 +31136,13 @@ var lintStep = {
 var routeTypeSteps = (context) => lines(
   git(context, "ls-files", "--", ":(glob)**/react-router.config.*").stdout
 ).map((config2) => ({
-  args: ["-C", path22.posix.dirname(config2), "exec", "react-router", "typegen"],
+  args: [
+    "--filter",
+    `./${path22.posix.dirname(config2)}`,
+    "exec",
+    "react-router",
+    "typegen"
+  ],
   command: "pnpm",
   name: "route-types",
   timeoutSeconds: 300

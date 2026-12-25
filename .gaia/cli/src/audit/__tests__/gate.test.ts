@@ -58,7 +58,7 @@ describe('runGate fix tier', () => {
 
     const ran = runs.map((call) => argvOf(call).join(' '));
     const typegen = ran.findIndex((argv) =>
-      argv.includes('pnpm -C apps/web exec react-router typegen')
+      argv.includes('pnpm --filter ./apps/web exec react-router typegen')
     );
 
     expect(typegen).toBeGreaterThan(-1);

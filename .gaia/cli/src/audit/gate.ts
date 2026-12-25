@@ -61,12 +61,19 @@ export const lintStep: GateStep = {
 };
 
 // The web app's lint reads each route's generated types, which a new route has
-// none of until this runs.
+// none of until this runs. The filter matches no folder outside the workspace,
+// such as an example with nothing installed, and pnpm then exits 0.
 const routeTypeSteps = (context: FlowContext): GateStep[] =>
   lines(
     git(context, 'ls-files', '--', ':(glob)**/react-router.config.*').stdout
   ).map((config) => ({
-    args: ['-C', path.posix.dirname(config), 'exec', 'react-router', 'typegen'],
+    args: [
+      '--filter',
+      `./${path.posix.dirname(config)}`,
+      'exec',
+      'react-router',
+      'typegen',
+    ],
     command: 'pnpm',
     name: 'route-types',
     timeoutSeconds: 300,
