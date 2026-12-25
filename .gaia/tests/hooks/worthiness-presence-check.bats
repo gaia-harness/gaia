@@ -3,15 +3,15 @@
 # Tests for .claude/hooks/worthiness-presence-check.sh, the merge-time half of
 # the worthiness audit.
 #
-# The hook denies `gh pr merge` when an emergent test the PR changed has no
+# The hook denies `gh pr merge` when an in-scope test the PR changed has no
 # worthiness-ledger line (.gaia/local/worthiness-ledger/<tree-key>/worthiness.jsonl)
-# matching its current content. It scopes to the emergent test files this PR changed (the diff
-# against the merge base with the default branch), decides emergent membership via
-# the determinism classifier, recomputes each test's signal via the shared test-signals
-# helper, and checks PRESENCE + signal match only, never the verdict. Stale-signal
-# lines are rejected on recompute. It fails open on missing git/jq/node/lib/
-# classifier and skips unparseable files. When zero emergent tests changed, it is
-# a no-op.
+# matching its current content. It scopes to the test files this PR changed (the
+# diff against the merge base with the default branch), decides which are in scope
+# via the determinism classifier, recomputes each test's signal via the shared
+# test-signals helper, and checks PRESENCE + signal match only, never the verdict.
+# Stale-signal lines are rejected on recompute. When the hook allows, denies or
+# skips despite a failure is stated in its header, under "Fail-open vs
+# fail-closed".
 #
 # Setup models a PR: a base commit on `main`, then a `feature` branch carrying the
 # change under test. merge-base(HEAD, main) resolves to the base commit, so the
@@ -24,7 +24,7 @@
 # repo into the tmp repo at their repo-relative paths; the symlinked helpers
 # resolve `typescript` from the home repo's node_modules via createRequire.
 #
-# The hook always exits 0; allow vs deny is carried in stdout: a deny emits
+# A worthiness verdict exits 0 and is carried in stdout: a deny emits
 # `"permissionDecision": "deny"`, an allow emits nothing.
 
 # bats file_tags=installed-dependencies
@@ -54,6 +54,7 @@ install_tree_links() {
 setup() {
   . "$BATS_TEST_DIRNAME/helpers/run-hook.sh"
   . "$BATS_TEST_DIRNAME/helpers/package-fixture.sh"
+  . "$BATS_TEST_DIRNAME/helpers/stub-tool.sh"
   HOME_ROOT=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)
   # The Node helpers this suite drives resolve `typescript` from node_modules.
   # The gate fails rather than skips on a CI runner, where the dependency is a
@@ -688,9 +689,9 @@ advance_base_to_head() {
 
 # A copy of the hook whose determinism classifier is a stub, so the hook's
 # mapping of a classifier exit code is driven directly. Every other library and
-# script is the real one, linked in. Args: <exit-code> <stdout>.
+# script is the real one, linked in. Args: <exit-code> <stdout> [<stderr>].
 install_stub_classifier_home() {
-  local exit_code="$1" stdout="$2" entry
+  local exit_code="$1" stdout="$2" stderr="${3:-}" entry
   FAKE_HOME="$BATS_TEST_TMPDIR/fake-home"
   mkdir -p "$FAKE_HOME/.claude/hooks/lib" "$FAKE_HOME/.gaia/scripts/classifier"
   cp "$HOME_ROOT/.claude/hooks/worthiness-presence-check.sh" "$FAKE_HOME/.claude/hooks/"
@@ -703,9 +704,34 @@ install_stub_classifier_home() {
     [ "$(basename "$entry")" = classifier ] && continue
     ln -sfn "$entry" "$FAKE_HOME/.gaia/scripts/$(basename "$entry")"
   done
-  printf 'process.stdout.write(%s);\nprocess.exitCode = %s;\n' "$(jq -Rn --arg s "$stdout" '$s')" "$exit_code" \
-    >"$FAKE_HOME/.gaia/scripts/classifier/classify-determinism.mjs"
+  write_stub_tool "$FAKE_HOME/.gaia/scripts/classifier/classify-determinism.mjs" "$exit_code" "$stdout" "$stderr"
   HOOK_ABSOLUTE_PATH="$FAKE_HOME/.claude/hooks/worthiness-presence-check.sh"
+}
+
+# Swap the tmp repo's linked extractor for a stub. Args: <exit-code> <stderr>.
+install_stub_extractor() {
+  rm -rf "$REPO/.gaia/scripts/test-signals"
+  mkdir -p "$REPO/.gaia/scripts/test-signals"
+  write_stub_tool "$REPO/.gaia/scripts/test-signals/extract-test-signals.mjs" "$1" '' "$2"
+}
+
+CRASH_TRACE='/somewhere/tool.mjs:133
+  sourceFile = ts.createSourceFile(
+                  ^
+
+TypeError: ts.createSourceFile is not a function
+    at file:///somewhere/tool.mjs:133:19
+
+Node.js v24.15.0
+'
+
+# Args: <case> <tool name> <status> <cause line> <next step text>.
+expect_cannot_run() {
+  local reason
+  expect_deny "$1" || return 1
+  reason=$(reason_of_output)
+  grep -qF -- "the $2 cannot run on apps/web/app/components/X/tests/X.test.tsx (exit $3)" <<<"$reason" &&
+    grep -qF -- "$4" <<<"$reason" && grep -qF -- "$5" <<<"$reason" || { echo "row $1: $reason" >&2; return 1; }
 }
 
 # move_root_x_test_into_apps_web: commit an emergent test under the root app/,
@@ -745,7 +771,7 @@ test("renders a label", () => {
 }
 
 # bats test_tags=whole-tree
-@test "a package or classifier failure denies, never allows: an unparseable registry, a registered package with no descriptor, a classifier exiting 7; a classifier exiting 3 fails open; an emergent classifier verdict demands the line" {
+@test "a package or classifier failure denies, never allows: an unparseable registry, a registered package with no descriptor, a classifier exiting 7; an emergent classifier verdict demands the line" {
   local test_path="apps/web/app/components/X/tests/X.test.tsx"
   write_package_registry "$REPO" '{'
   commit_file "$test_path" "$EMERGENT_TEST"
@@ -768,14 +794,99 @@ test("renders a label", () => {
   expect_deny classifier-exit-7
   [ "$(reason_of_output)" = "gaia-packages: stub descriptor failure. Next step: fix it." ] || { echo "row classifier-exit-7: $output" >&2; return 1; }
 
-  install_stub_classifier_home 3 ''
-  run_merge_hook
-  expect_allow classifier-exit-3
-
   install_stub_classifier_home 0 '{"file":"x","classification":"emergent","reasons":[]}'
   run_merge_hook
   expect_deny classifier-emergent
   reason_of_output | grep -qF -- 'Worthiness presence gate' || { echo "row classifier-emergent: $output" >&2; return 1; }
+}
+
+# bats test_tags=whole-tree
+@test "a classifier that cannot run denies, naming the cause and the next step; a file it cannot parse is skipped" {
+  commit_file "apps/web/app/components/X/tests/X.test.tsx" "$EMERGENT_TEST"
+
+  install_stub_classifier_home 3 '' 'classify-determinism: cannot resolve "typescript" from node_modules
+'
+  run_merge_hook
+  expect_cannot_run classifier-exit-3 'determinism classifier' 3 'cannot resolve "typescript"' "install the project's dependencies"
+
+  install_stub_classifier_home 1 '' "$CRASH_TRACE"
+  run_merge_hook
+  expect_cannot_run classifier-exit-1 'determinism classifier' 1 'TypeError: ts.createSourceFile is not a function' 'fix the cause above'
+  if reason_of_output | grep -qF -- 'at file:///'; then echo "row classifier-exit-1: the whole trace: $output" >&2; return 1; fi
+
+  local status_code
+  for status_code in 5 6; do
+    install_stub_classifier_home "$status_code" ''
+    run_merge_hook
+    expect_allow "classifier-exit-$status_code"
+  done
+}
+
+@test "a cannot-run refusal keeps all stderr when no line names the cause, ends with the tool and a short cause, and names the folder to install in" {
+  commit_file "apps/web/app/components/X/tests/X.test.tsx" "$EMERGENT_TEST"
+  local reason folder
+
+  install_stub_extractor 134 '(node:123) Warning: unrelated
+FATAL ERROR: JavaScript heap out of memory
+'
+  run_merge_hook
+  expect_cannot_run no-cause-line 'test-signal extractor' 134 'FATAL ERROR: JavaScript heap out of memory' 'fix the cause above'
+
+  local long=/a/very/long/directory/name/that/repeats/again/and/again/and/again/and/again
+  install_stub_extractor 1 "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '$long/$long/row-pattern.mjs' imported from $long/$long/extract-test-signals.mjs
+"
+  run_merge_hook
+  reason=$(reason_of_output)
+  tail -c 200 <<<"$reason" | grep -qF -- "test-signal extractor, exit 1, X.test.tsx: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'row-pattern.mjs'" ||
+    { echo "row long-cause: $reason" >&2; return 1; }
+
+  install_stub_extractor 3 'extract-test-signals: cannot resolve "typescript" from node_modules
+'
+  folder=$(cd -P "$REPO/.gaia/scripts/test-signals" && pwd -P)
+  run_merge_hook
+  expect_cannot_run install-folder 'test-signal extractor' 3 'cannot resolve "typescript"' "in the checkout that holds $folder, and retry"
+}
+
+@test "a signal extractor that cannot run denies, naming the cause and the next step; a file it cannot parse is skipped" {
+  commit_file "apps/web/app/components/X/tests/X.test.tsx" "$EMERGENT_TEST"
+
+  install_stub_extractor 3 'extract-test-signals: cannot resolve "typescript" from node_modules
+'
+  run_merge_hook
+  expect_cannot_run extractor-exit-3 'test-signal extractor' 3 'cannot resolve "typescript"' "install the project's dependencies"
+
+  install_stub_extractor 1 "$CRASH_TRACE"
+  run_merge_hook
+  expect_cannot_run extractor-exit-1 'test-signal extractor' 1 'TypeError: ts.createSourceFile is not a function' 'fix the cause above'
+
+  local status_code
+  for status_code in 5 6; do
+    install_stub_extractor "$status_code" ''
+    run_merge_hook
+    expect_allow "extractor-exit-$status_code"
+  done
+}
+
+# bats test_tags=whole-tree
+@test "a missing classifier or signal extractor script still allows the merge" {
+  local test_path="apps/web/app/components/X/tests/X.test.tsx"
+  commit_file "$test_path" "$EMERGENT_TEST"
+
+  install_stub_classifier_home 0 '{"file":"x","classification":"emergent","reasons":[]}'
+  run_merge_hook
+  expect_deny classifier-present
+  rm "$FAKE_HOME/.gaia/scripts/classifier/classify-determinism.mjs"
+  run_merge_hook
+  expect_allow classifier-missing
+
+  reset_row
+  commit_file "$test_path" "$EMERGENT_TEST"
+  run_merge_hook
+  expect_deny extractor-present
+  # The link only: its target is the real extractor directory.
+  rm "$REPO/.gaia/scripts/test-signals"
+  run_merge_hook
+  expect_allow extractor-missing
 }
 
 # --- story files: play stories are emergent and gated like component tests ---
