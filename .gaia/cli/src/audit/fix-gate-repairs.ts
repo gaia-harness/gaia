@@ -22,13 +22,11 @@ import {runFixGate} from './gate.js';
 // The release manifest step's repairs are not counted: every fix that adds or
 // deletes a shipped file fails it, since the fixer answers only after. Another
 // step's repair may add or delete one too, so each earns the manifest one more.
-// What answers file length is not counted either: length alone drops a fix only
-// when the branch's check cannot read the exemption comment (`exemptFromLimit`),
-// or when the author had already pushed the file over ESLint's limit, which is
-// repaired, and counted, as any lint failure (`readLint`).
-// A split earns no repair after it, since a repair could rewrite a new
-// file, which the scope budget skips and the pure-move check never rereads: any
-// later failure but the release manifest's undoes the split and keeps the fix.
+// What answers a harness file's length is not counted either, and keeps the fix;
+// `exemptFromLimit` and `readLint` hold the exceptions. After a split only the
+// release manifest gets a repair, since any other could rewrite a new file,
+// which the scope budget skips and the pure-move check never rereads: a failure
+// that needs one undoes the split and keeps the fix.
 export const MAX_GATE_REPAIRS = 2;
 
 const isRepairSpent = (
@@ -149,14 +147,15 @@ const answerFailure = async (
 /**
  * The fix tier after the fix, each failing step repaired once and two in all
  * across the fix's gate and its rerun after a drop, then the tree checks. A
- * file the fix took over a length limit is answered outside that count: a
- * TypeScript file is split, and one that is not, or whose split
- * fails, gets a comment that exempts it until it is split later
- * (`answerLength`). After a split, any failing step but the release manifest's
- * undoes the split. The release manifest step is repaired by the fixer, also
- * outside that count: once in each of those gates, once more after each other
- * step's repair or split, and never twice in a row within one. `pass` keeps the
- * rerun's logs apart from the first gate's.
+ * harness file the fix took over a length limit is answered outside that count,
+ * once nothing else fails: a TypeScript file that may be split is, and any file
+ * still over gets a comment that exempts it until it is split later
+ * (`answerLength`). The release
+ * manifest step is repaired by the fixer, also outside that count: once in each
+ * of those gates, once more after each other step's repair or split, and never
+ * twice in a row within one. After a split, a failure that needs any other
+ * repair undoes the split. `pass` keeps the rerun's logs apart from the first
+ * gate's.
  */
 export const gateWithRepairs = async (
   session: FixSession,
