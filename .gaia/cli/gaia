@@ -31399,10 +31399,33 @@ var writtenRecordSchema = external_exports.object({
   )
 });
 var entryKey = ({
+  failureScenario,
   file: file2,
   id,
+  line,
+  outcome,
+  raisedAt,
+  severity,
   summary
-}) => JSON.stringify([id, file2, summary]);
+}) => JSON.stringify([
+  id,
+  file2,
+  line,
+  raisedAt,
+  severity,
+  outcome === "refuted",
+  summary,
+  failureScenario
+]);
+var siteKey = ({
+  file: file2,
+  line,
+  raisedAt,
+  summary
+}) => {
+  const problem = statedProblem(summary);
+  return file2 === "" || problem === "" || line === void 0 || raisedAt === void 0 ? void 0 : JSON.stringify([file2, line, raisedAt, problem]);
+};
 var countProblems = (entries) => new Set(
   entries.map(
     (entry) => JSON.stringify([
@@ -31452,6 +31475,7 @@ var writeSecurityRecord = ({
   const unfixed = findings.filter(isUnfixedSecurity).map((finding) => ({
     ...recordedDetail(finding),
     outcome: finding.outcome,
+    ...finding.raisedAt === void 0 ? {} : { raisedAt: finding.raisedAt },
     ...isRecordedPreexisting(finding) ? { proof: finding.preexisting } : {}
   }));
   const write = (target, recorded) => {
@@ -31466,24 +31490,15 @@ var writeSecurityRecord = ({
     const stamp = effects.now().toISOString().replaceAll(":", "-");
     return unfixed.length > 0 ? write(file2.replace(/\.json$/, `.${stamp}.json`), unfixed) : void 0;
   }
-  const proven = new Set(
-    findings.filter(isRecordedPreexisting).map((finding) => entryKey(finding))
+  const current = new Set(unfixed.map((finding) => entryKey(finding)));
+  const fixed = new Set(
+    findings.filter((finding) => finding.outcome === "fixed").map((finding) => siteKey(finding))
   );
-  const fixed = findings.filter((finding) => finding.outcome === "fixed");
-  const isFixedSince = (entry) => {
-    const problem = statedProblem(entry.summary);
-    return problem !== "" && fixed.some(
-      (finding) => findingFile(finding) === findingFile(entry) && statedProblem(finding.summary) === problem
-    );
-  };
+  fixed.delete(void 0);
   const carried = earlier.data.findings.filter(
-    (entry) => !proven.has(entryKey(entry)) && !isFixedSince(entry)
+    (entry) => !current.has(entryKey(entry)) && !fixed.has(siteKey(entry))
   );
-  const kept = new Set(carried.map(entryKey));
-  return write(file2, [
-    ...carried,
-    ...unfixed.filter((finding) => !kept.has(entryKey(finding)))
-  ]);
+  return write(file2, [...carried, ...unfixed]);
 };
 
 // src/audit/security-seen.ts
@@ -39369,16 +39384,14 @@ var countRaisedAgain = (context, raised) => {
   for (const entry of readStandingSecurity(context)) {
     if (entry.summary !== "" && !accepts.some(({ finding }) => isSameContent(finding, entry))) {
       const key = problemKey(entry);
-      withheld.set(key, (withheld.get(key) ?? 0) + 1);
+      withheld.set(key, (withheld.get(key) ?? /* @__PURE__ */ new Set()).add(entry.id));
     }
   }
   return raised.filter((finding) => {
     if (!finding.isSecurity || finding.outcome === "refuted") return false;
-    const key = problemKey(finding);
-    const count = withheld.get(key) ?? 0;
-    if (count === 0) return false;
-    withheld.set(key, count - 1);
-    return true;
+    const ids = withheld.get(problemKey(finding)) ?? /* @__PURE__ */ new Set();
+    const [id = ""] = ids;
+    return ids.delete(id);
   }).length;
 };
 var carryWithheldDeferred = async (context, runStages) => {

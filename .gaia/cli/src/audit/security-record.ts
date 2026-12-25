@@ -71,15 +71,52 @@ const writtenRecordSchema = z.object({
   ),
 });
 
+type RecordedEntry = z.infer<typeof writtenRecordSchema>['findings'][number];
+
+// A rerun can reuse the id of a security finding, which `record-<head>.json`
+// leaves out, so an id alone does not tell two runs' findings apart. Any
+// difference here keeps both entries: one too many is acceptable, a lost one is
+// not.
 const entryKey = ({
+  failureScenario,
   file,
   id,
+  line,
+  outcome,
+  raisedAt,
+  severity,
   summary,
-}: {
-  file: string;
-  id: string;
-  summary: string;
-}): string => JSON.stringify([id, file, summary]);
+}: RecordedEntry): string =>
+  JSON.stringify([
+    id,
+    file,
+    line,
+    raisedAt,
+    severity,
+    outcome === 'refuted',
+    summary,
+    failureScenario,
+  ]);
+
+// Where a finding stands and what it states, undefined when it names no file,
+// line, commit or problem. A line means the same place only in one commit.
+const siteKey = ({
+  file,
+  line,
+  raisedAt,
+  summary,
+}: RecordedEntry): string | undefined => {
+  const problem = statedProblem(summary);
+
+  return (
+      file === '' ||
+        problem === '' ||
+        line === undefined ||
+        raisedAt === undefined
+    ) ?
+      undefined
+    : JSON.stringify([file, line, raisedAt, problem]);
+};
 
 // Two entries are one finding only when they cite one file and line and state one
 // problem: one line can hold two holes. A finding that cites no line counts
@@ -179,10 +216,10 @@ export const readStandingSecurity = ({
  * `isAdded` keeps the earlier entries ahead of these: a run cleared by accepts
  * holds only part of the accepted findings' detail. An earlier record that
  * cannot be parsed is then left as it is, and this run's own findings go to
- * `security-<pr>.<time>.json` beside it. A finding proven to be on the merge
- * base replaces its own earlier entry, which has no proof. An earlier entry whose
- * file and stated problem match a finding this run fixed is dropped. Returns the
- * file it wrote, or undefined when it wrote none.
+ * `security-<pr>.<time>.json` beside it. This run's entry replaces an earlier one
+ * with the same `entryKey`. An earlier entry whose file, line and stated problem
+ * match a finding this run fixed is dropped when both lines were counted in one
+ * commit. Returns the file it wrote, or undefined when it wrote none.
  */
 export const writeSecurityRecord = (
   {
@@ -203,6 +240,7 @@ export const writeSecurityRecord = (
   const unfixed = findings.filter(isUnfixedSecurity).map((finding) => ({
     ...recordedDetail(finding),
     outcome: finding.outcome,
+    ...(finding.raisedAt === undefined ? {} : {raisedAt: finding.raisedAt}),
     ...(isRecordedPreexisting(finding) ? {proof: finding.preexisting} : {}),
   }));
 
@@ -224,32 +262,19 @@ export const writeSecurityRecord = (
       : undefined;
   }
 
-  const proven = new Set(
-    findings.filter(isRecordedPreexisting).map((finding) => entryKey(finding))
-  );
-  const fixed = findings.filter((finding) => finding.outcome === 'fixed');
-
+  const current = new Set(unfixed.map((finding) => entryKey(finding)));
   // A rerun can raise a recorded problem under a new id and fix it.
-  const isFixedSince = (entry: {file: string; summary: string}): boolean => {
-    const problem = statedProblem(entry.summary);
-
-    return (
-      problem !== '' &&
-      fixed.some(
-        (finding) =>
-          findingFile(finding) === findingFile(entry) &&
-          statedProblem(finding.summary) === problem
-      )
-    );
-  };
+  const fixed = new Set(
+    findings
+      .filter((finding) => finding.outcome === 'fixed')
+      .map((finding) => siteKey(finding))
+  );
+  // A finding with no site matches none.
+  fixed.delete(undefined);
 
   const carried = earlier.data.findings.filter(
-    (entry) => !proven.has(entryKey(entry)) && !isFixedSince(entry)
+    (entry) => !current.has(entryKey(entry)) && !fixed.has(siteKey(entry))
   );
-  const kept = new Set(carried.map(entryKey));
 
-  return write(file, [
-    ...carried,
-    ...unfixed.filter((finding) => !kept.has(entryKey(finding))),
-  ]);
+  return write(file, [...carried, ...unfixed]);
 };

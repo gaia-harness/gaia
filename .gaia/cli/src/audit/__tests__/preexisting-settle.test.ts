@@ -248,28 +248,92 @@ test.each<[Finding['severity'], Finding['severity'], Finding['severity']]>([
   }
 );
 
-test('a rerun on accepts that fixes a recorded finding no longer reports it', () => {
+/** The lines the record lists after a rerun on accepts, and what the run prints. */
+const recordAfterRerun = (earlier: Finding, later: Finding) => {
   const effects = worldEffects(newWorld());
   const context = {effects, mainRoot: '/main', pr: 12};
-  const flagged = {...SECURITY, isFlaggedSecurity: true};
-  const parked = writeSecurityRecord(context, 'head-1', [
-    finding({...flagged, outcome: 'recorded', preexisting: PROVEN}),
+
+  writeSecurityRecord(context, 'head-1', [earlier]);
+
+  const file = writeSecurityRecord({...context, isAdded: true}, 'head-2', [
+    later,
   ]);
-  const findings = [finding({...flagged, id: 'pr-review#1', outcome: 'fixed'})];
-  const rerun = writeSecurityRecord(
-    {...context, isAdded: true},
-    'head-2',
-    findings
+  const record = JSON.parse(effects.readFile(file ?? '') ?? '') as {
+    findings: Finding[];
+  };
+
+  return {
+    entries: record.findings.map(({line}) => line),
+    printed: preexistingLine(
+      context,
+      {accepted: [{}], findings: [later]},
+      file
+    ),
+  };
+};
+
+const OPEN = {...SECURITY, line: 4, raisedAt: 'commit-1'} as const;
+const RECORDED = {
+  ...OPEN,
+  outcome: 'recorded',
+  preexisting: PROVEN,
+} as const;
+
+// Only an exact match is the same finding: an entry too many is acceptable, a
+// lost one is not.
+test.each<[string, Partial<Finding>, boolean]>([
+  ['the same file, line and problem', {}, false],
+  ['the same problem on another line', {line: 90}, true],
+  ['the same line of another commit', {raisedAt: 'commit-2'}, true],
+  ['the same problem in another file', {file: 'src/other.ts'}, true],
+  ['another problem on the line', {summary: 'leaks the key'}, true],
+])('a rerun on accepts that fixes %s', (_name, overrides, isKept) => {
+  const {entries, printed} = recordAfterRerun(
+    finding(RECORDED),
+    finding({...OPEN, id: 'x#1', outcome: 'fixed', ...overrides})
   );
 
-  expect(rerun).toBe(parked);
-  expect(JSON.parse(effects.readFile(rerun ?? '') ?? '')).toMatchObject({
-    findings: [],
-  });
-  expect(
-    preexistingLine(context, {accepted: [{}], findings}, rerun)
-  ).toBeUndefined();
+  expect(entries).toEqual(isKept ? [4] : []);
+  expect(printed?.startsWith('1 security finding ') ?? false).toBe(isKept);
 });
+
+test.each<[string, Partial<Finding>]>([
+  ['file', {file: ''}],
+  ['line', {line: undefined}],
+  ['commit', {raisedAt: undefined}],
+])(
+  'fixing a finding with no %s keeps a recorded one with none',
+  (_name, gap) => {
+    expect(
+      recordAfterRerun(
+        finding({...RECORDED, ...gap}),
+        finding({...OPEN, id: 'x#1', outcome: 'fixed', ...gap})
+      ).entries
+    ).toHaveLength(1);
+  }
+);
+
+// `record-<head>.json` leaves security findings out, so a rerun can reuse an id.
+test.each<[string, Partial<Finding>, Partial<Finding>, number]>([
+  ['proven, on the same line', {}, RECORDED, 1],
+  ['proven, on another line', {}, {...RECORDED, line: 90}, 2],
+  ['open, in another commit', {}, {raisedAt: 'commit-2'}, 2],
+  ['open, at a higher severity', {}, CRITICAL, 2],
+  ['open, once refuted', {outcome: 'refuted'}, {}, 2],
+  ['open, for another scenario', {}, {failureScenario: 'it leaks'}, 2],
+  ['open, once proven', RECORDED, {}, 1],
+])(
+  'a rerun on accepts finding the same id %s',
+  (_name, before, after, count) => {
+    const {entries, printed} = recordAfterRerun(
+      finding({...OPEN, ...before}),
+      finding({...OPEN, ...after})
+    );
+
+    expect(entries).toHaveLength(count);
+    expect(printed !== undefined).toBe('preexisting' in after);
+  }
+);
 
 // A re-report can reopen a recorded finding, which keeps its earlier proof.
 test('an abandoned fix of a reopened finding that keeps its proof is not retried', async () => {
