@@ -31469,8 +31469,15 @@ var writeSecurityRecord = ({
   const proven = new Set(
     findings.filter(isRecordedPreexisting).map((finding) => entryKey(finding))
   );
+  const fixed = findings.filter((finding) => finding.outcome === "fixed");
+  const isFixedSince = (entry) => {
+    const problem = statedProblem(entry.summary);
+    return problem !== "" && fixed.some(
+      (finding) => findingFile(finding) === findingFile(entry) && statedProblem(finding.summary) === problem
+    );
+  };
   const carried = earlier.data.findings.filter(
-    (entry) => !proven.has(entryKey(entry))
+    (entry) => !proven.has(entryKey(entry)) && !isFixedSince(entry)
   );
   const kept = new Set(carried.map(entryKey));
   return write(file2, [

@@ -127,7 +127,9 @@ const countRecordedProofs = (
  * starts without the findings its parked run recorded, so it counts the record
  * too. `securityRecord` is undefined when the run was interrupted or its publish
  * failed, even after the file was written: the line then names the proof files
- * each finding was kept in and counts this run's findings alone.
+ * each finding was kept in and counts this run's findings alone. On accepts, when
+ * the earlier record cannot be read, `securityRecord` is the timestamped file
+ * beside it, which holds this run's findings alone, so the count does too.
  */
 export const preexistingLine = (
   {effects, mainRoot, pr}: {effects: Effects; mainRoot: string; pr: number},
@@ -178,8 +180,9 @@ export const readStandingSecurity = ({
  * holds only part of the accepted findings' detail. An earlier record that
  * cannot be parsed is then left as it is, and this run's own findings go to
  * `security-<pr>.<time>.json` beside it. A finding proven to be on the merge
- * base replaces its own earlier entry, which has no proof. Returns the file it
- * wrote, or undefined when it wrote none.
+ * base replaces its own earlier entry, which has no proof. An earlier entry whose
+ * file and stated problem match a finding this run fixed is dropped. Returns the
+ * file it wrote, or undefined when it wrote none.
  */
 export const writeSecurityRecord = (
   {
@@ -224,8 +227,24 @@ export const writeSecurityRecord = (
   const proven = new Set(
     findings.filter(isRecordedPreexisting).map((finding) => entryKey(finding))
   );
+  const fixed = findings.filter((finding) => finding.outcome === 'fixed');
+
+  // A rerun can raise a recorded problem under a new id and fix it.
+  const isFixedSince = (entry: {file: string; summary: string}): boolean => {
+    const problem = statedProblem(entry.summary);
+
+    return (
+      problem !== '' &&
+      fixed.some(
+        (finding) =>
+          findingFile(finding) === findingFile(entry) &&
+          statedProblem(finding.summary) === problem
+      )
+    );
+  };
+
   const carried = earlier.data.findings.filter(
-    (entry) => !proven.has(entryKey(entry))
+    (entry) => !proven.has(entryKey(entry)) && !isFixedSince(entry)
   );
   const kept = new Set(carried.map(entryKey));
 

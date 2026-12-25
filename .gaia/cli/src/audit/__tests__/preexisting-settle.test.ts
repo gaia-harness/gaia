@@ -9,7 +9,7 @@ import {
 } from '../preexisting-settle.js';
 import {fixRound, withReopened} from '../run-repair.js';
 import {sameDefectPrefix} from '../same-defect.js';
-import {preexistingLine} from '../security-record.js';
+import {preexistingLine, writeSecurityRecord} from '../security-record.js';
 import type {Finding} from '../state.js';
 import {finding, flowContext, newWorld, worldEffects} from './fix-world.js';
 
@@ -247,6 +247,29 @@ test.each<[Finding['severity'], Finding['severity'], Finding['severity']]>([
     expect(recorded.severity).toBe(expected);
   }
 );
+
+test('a rerun on accepts that fixes a recorded finding no longer reports it', () => {
+  const effects = worldEffects(newWorld());
+  const context = {effects, mainRoot: '/main', pr: 12};
+  const flagged = {...SECURITY, isFlaggedSecurity: true};
+  const parked = writeSecurityRecord(context, 'head-1', [
+    finding({...flagged, outcome: 'recorded', preexisting: PROVEN}),
+  ]);
+  const findings = [finding({...flagged, id: 'pr-review#1', outcome: 'fixed'})];
+  const rerun = writeSecurityRecord(
+    {...context, isAdded: true},
+    'head-2',
+    findings
+  );
+
+  expect(rerun).toBe(parked);
+  expect(JSON.parse(effects.readFile(rerun ?? '') ?? '')).toMatchObject({
+    findings: [],
+  });
+  expect(
+    preexistingLine(context, {accepted: [{}], findings}, rerun)
+  ).toBeUndefined();
+});
 
 // A re-report can reopen a recorded finding, which keeps its earlier proof.
 test('an abandoned fix of a reopened finding that keeps its proof is not retried', async () => {
