@@ -26,7 +26,9 @@
 # or writes a file that a later command on the opener line hands to a shell or
 # to `source` (`cat > x.sh <<X && bash x.sh`). A shell named as an argument, or
 # run by another pipeline on some other file, does not count, unless both stand
-# in one `( )` group or a compound command stands before that pipeline ends.
+# in one `( )` group or a compound command stands before that pipeline ends. Nor
+# does a shell handed a script file and neither `-s` nor `-c`: its input is that
+# script's to read.
 # READ AS TEXT: quoted words, comments and every other heredoc body.
 #
 # NOT SEEN: a command that reaches a shell as text (`bash -c`, `eval`, a
@@ -64,6 +66,7 @@ gaia_simple_commands_naming() {
       is_launched[depth] = 0
       runs_from[depth] = 0
       writes_from[depth] = 0
+      is_shell[depth] = 0
       inputs[depth] = ""
     }
     function close_frame() {
@@ -137,9 +140,9 @@ gaia_simple_commands_naming() {
       }
       if (base == "/dev/stdin" && words[depth, counts[depth]] ~ /^(source|[.])$/) names_shell[depth] = 1
       words[depth, ++counts[depth]] = base
-      if (base ~ /^([{]|if|while|until|for|case|select|function)$/) is_compound[depth] = 1
       # Only the command word runs a program; behind a launcher, any word may.
       if (command_found[depth] && !is_launched[depth]) return
+      if (base ~ /^([{]|if|while|until|for|case|select|function)$/) is_compound[depth] = 1
       if (base ~ /^([A-Za-z_][A-Za-z0-9_]*[+]?=.*|-.*|!|[{]|exec|coproc|if|while|until|then|do|else|elif|time)$/) return
       sub(/.*\//, "", base)
       if (base ~ /^(command|builtin|env|flock|nice|nohup|setsid|stdbuf|sudo|timeout|xargs)$/) {
@@ -148,7 +151,9 @@ gaia_simple_commands_naming() {
       }
       command_found[depth] = 1
       if (base ~ /^(bash|sh|zsh|dash|ksh|[$][{]?(SHELL|BASH)[}]?)$/) {
+        shell_named_before[depth] = names_shell[depth]
         names_shell[depth] = 1
+        is_shell[depth] = 1
         runs_from[depth] = counts[depth]
       } else if (base == "source" || base == ".") runs_from[depth] = counts[depth]
       else if (base == "tee") writes_from[depth] = counts[depth]
@@ -181,12 +186,17 @@ gaia_simple_commands_naming() {
       return word == script_name || substr(word, length(word) - length(script_name)) == "/" script_name
     }
     # note_files: the file this command hands a shell, and those tee writes.
-    function note_files(    position, total, files) {
+    function note_files(    position, total, files, word, reads_input) {
       if (runs_from[depth]) {
         for (position = runs_from[depth] + 1; position <= counts[depth]; position++) {
-          if (words[depth, position] ~ /^[-+]o$/) position++
-          else if (words[depth, position] !~ /^[-+]/) {
-            ran[file_name(words[depth, position])] = 1
+          word = words[depth, position]
+          if (word ~ /^([-+][A-Za-z]*[oO]|--rcfile|--init-file)$/) position++
+          else if (word ~ /^-[A-Za-z]*[cs][A-Za-z]*$/) reads_input = 1
+          else if (word !~ /^[-+]/) {
+            ran[file_name(word)] = 1
+            # A lone variable or substitution may be an option, not a script.
+            if (is_shell[depth] && !reads_input && word !~ /^([$][^\/]*|_|\/dev\/stdin|\/dev\/fd\/0|\/proc\/self\/fd\/0)$/)
+              names_shell[depth] = shell_named_before[depth]
             break
           }
         }

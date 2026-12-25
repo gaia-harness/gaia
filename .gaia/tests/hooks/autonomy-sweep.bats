@@ -1961,7 +1961,11 @@ bash_call_passes() {
     "cat <<'A' > a.md; cat <<'B' > b.md$newline$body${newline}A$newline$body${newline}B" \
     "cat > notes.md <<'EOF' && bash .gaia/scripts/lint.sh$newline$park${newline}EOF" \
     "gh issue create --label bash --body-file - <<'EOF'$newline$park${newline}EOF" \
-    "cat > notes.md <<'EOF'; ls | grep -c sh$newline$park${newline}EOF"; do
+    "cat > notes.md <<'EOF'; ls | grep -c sh$newline$park${newline}EOF" \
+    "bash .gaia/scripts/x.sh text - <<'EOF'$newline$body${newline}EOF" \
+    "cat <<'EOF' | bash -euo pipefail \$ROOT/x.sh$newline$park${newline}EOF" \
+    "rg 'function' .claude; bash x.sh; cat > notes.md <<'EOF'$newline$park${newline}EOF" \
+    "echo if for; bash x.sh; cat > notes.md <<'EOF'$newline$park${newline}EOF"; do
     echo "allowed case: $command"
     HOOK_AGENT=$agent pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
     silent || return 1
@@ -2014,6 +2018,14 @@ bash_call_passes() {
     "x=\`echo \\\`$park\\\`\`" \
     "echo 'unclosed$newline${park/ --/ \\$newline --}" \
     "park() { $park; }; park" \
+    "bash -s x.sh <<'EOF'$newline$park${newline}EOF" \
+    "bash - <<'EOF'$newline$park${newline}EOF" \
+    "bash -euo pipefail <<'EOF'$newline$park${newline}EOF" \
+    "bash -O extglob <<'EOF'$newline$park${newline}EOF" \
+    "bash --rcfile x.sh <<'EOF'$newline$park${newline}EOF" \
+    "bash \"\$FLAGS\" <<'EOF'$newline$park${newline}EOF" \
+    "bash /dev/stdin <<'EOF'$newline$park${newline}EOF" \
+    "cat <<'EOF' | bash; bash x.sh$newline$park${newline}EOF" \
     "echo 'unclosed$newline$park"; do
     echo "refused case: $command"
     HOOK_AGENT=$agent pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
