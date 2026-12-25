@@ -42,7 +42,7 @@ When the job carries `parked`, an attended run is taking up a park. First read t
   3. Fix what failing required checks and the comments show, then follow `wiki/concepts/PR Merge Workflow.md` to the merge.
   4. When the audit ends with `audit parked`, the pull request is parked already: run no park command yourself. With a person present, ask that page's parked question (`#### Run it`) and follow the answer. With nobody there, or when they want no rerun, report the reason and end the job as a park.
 - **`debt-resume`**: run `/gaia-debt <issue>`. It resumes the fix on `<branch>`.
-- **`backlog`**: in a new folder, write the ordered backlog with the command in `.claude/skills/gaia/references/debt.md` (`## Read and order the backlog (deterministic, no LLM evaluator)`). Run `gh repo view --json visibility`: a failed or unknown reading counts as not private. Then run the two commands below. Show the first one's `debt-backlog:` line, and the `gaia-next:` lines, but on a repository that is not private only how many there are: a skipped issue was never screened.
+- **`backlog`**: in a new folder, write the ordered backlog with the command in `.claude/skills/gaia/references/debt.md` (`## Read and order the backlog (deterministic, no LLM evaluator)`). Run `gh repo view --json visibility`: a failed or unknown reading counts as not private. Then run the two commands below. Show the first one's `debt-backlog:` line. Show the `gaia-next:` lines too, but on a repository that is not private only how many `gaia-next:` lines there are: a skipped issue was never screened.
 
   ```bash
   bash .gaia/scripts/debt-backlog.sh --backlog <backlog file> --skip-handed-back > <report file>

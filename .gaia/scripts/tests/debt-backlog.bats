@@ -277,7 +277,7 @@ refused() {
 
 # ========== guards can fail ==========
 
-# ========== handed back unfixed ==========
+# Handed back unfixed.
 
 # handback_repository: a main checkout on `main` tracking src/a.sh, and a `gh`
 # stub that answers each issue's updated time from $ISSUE_UPDATED_AT.
@@ -381,4 +381,43 @@ skipping() {
   run --separate-stderr bash "$SCRIPT" --record-handback 1 --backlog "$BACKLOG" --root "$REPOSITORY"
   [ "$status" -eq 2 ]
   [ ! -e "$RECORD" ]
+}
+
+@test "a bad record drops only itself, never a good one beside it" {
+  handback_repository
+  two_issues "$ISSUE_UPDATED_AT"
+  hand_back 1
+  printf 'not json' >"${RECORD%/*}/2.json"
+  skipping
+  [ "$(field '.candidates')" = '[2]' ]
+  [ "$(field '.excluded.handed_back')" = '[1]' ]
+}
+
+@test "a checkout behind the default branch hides the issue only until it catches up" {
+  handback_repository
+  # origin/main is one change to the cited file ahead of the checkout.
+  git -C "$REPOSITORY" switch -q -c ahead
+  printf 'second\n' >"$REPOSITORY/src/a.sh"
+  commit_all
+  git -C "$REPOSITORY" update-ref refs/remotes/origin/main HEAD
+  git -C "$REPOSITORY" switch -q main
+  two_issues "$ISSUE_UPDATED_AT"
+  hand_back 1
+  skipping
+  [ "$(field '.candidates')" = '[2]' ]
+  git -C "$REPOSITORY" merge -q --ff-only refs/remotes/origin/main
+  skipping
+  [ "$(field '.candidates')" = '[1,2]' ]
+}
+
+@test "a citation by file name alone voids the record when a file of that name changes" {
+  handback_repository
+  write_backlog "$(issue 1 - - "" code 'see a.sh:1' | jq -c --arg at "$ISSUE_UPDATED_AT" '. + {updatedAt: $at}')"
+  hand_back 1
+  skipping
+  [ "$(field '.candidates')" = '[]' ]
+  printf 'second\n' >"$REPOSITORY/src/a.sh"
+  commit_all
+  skipping
+  [ "$(field '.candidates')" = '[1]' ]
 }

@@ -163,9 +163,9 @@ Then read its comments (`gh issue view <n> --json comments`), the newest winning
 - A correction replaces that part of the body. Before you implement, say which comment replaced what. A corrected footprint counts as the member's footprint.
 - A comment that says the fix is already made, was reverted, or is unsafe as written is a mismatch.
 
-On any mismatch do not fix the member: report what the issue says and what the code says, release its claim, and leave the issue as it is for the user to decide. Go on with the rest; when none is left, end the run.
+On any mismatch do not fix the member: report what the issue says and what the code says, release its claim, record the hand-back, and leave the issue as it is for the user to decide. Go on with the rest; when none is left, end the run.
 
-After each such release, record the hand-back, so `/gaia-next` does not pick the issue again while neither it nor its cited file changes. When the command fails, report its line and go on.
+The record keeps `/gaia-next` from picking the issue again while neither it nor its cited file changes. Write it after the release; when the command fails, report its line and go on.
 
 ```bash
 bash .gaia/scripts/debt-backlog.sh --record-handback <n> --backlog "<offer directory>/backlog.json"

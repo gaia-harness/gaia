@@ -31,7 +31,7 @@ backlog_bullet() {
   [[ "$bullet" == *"issue's body and labels"*'## Fix-time security screen'* ]]
   [[ "$bullet" == *'`--withheld` command in `debt.md` (`### Offer-time reads`)'* ]]
   [[ "$bullet" == *'run the `debt` command above again, and judge the new pick the same way'* ]]
-  [[ "$bullet" == *'only how many there are: a skipped issue was never screened'* ]]
+  [[ "$bullet" == *'only how many `gaia-next:` lines there are: a skipped issue was never screened'* ]]
 }
 
 @test "/gaia-next: the pick-again loop ends on none and reports only the count held back" {
@@ -55,7 +55,7 @@ backlog_bullet() {
   local screen
   screen=$(awk '/^## Fix-time staleness screen/{f=1;next} f&&/^## /{exit} f' "$REPO_ROOT/.claude/skills/gaia/references/debt.md")
   [ -n "$screen" ]
-  [[ "$screen" == *'release its claim'*'debt-backlog.sh --record-handback <n> --backlog "<offer directory>/backlog.json"'* ]]
+  [[ "$screen" == *'release its claim, record the hand-back'*'end the run'*'debt-backlog.sh --record-handback <n> --backlog "<offer directory>/backlog.json"'* ]]
 }
 
 @test "/gaia-debt: the ordering command emits each issue's updated time, which the records are checked against" {

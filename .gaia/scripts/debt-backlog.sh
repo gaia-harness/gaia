@@ -20,10 +20,12 @@
 # A hand-back record, <main checkout>/.gaia/local/debt/handed-back/<number>.json,
 # holds the issue number, the issue's updated time read when the record is
 # written (so write it after the claim is released), the cited path (the cluster
-# path below) and that path's object on the default branch (`absent` when it is
-# not there; both null when the issue cites none). It hides the issue only while
-# the updated time and the object are unchanged. A record that is missing,
-# unreadable or malformed hides nothing.
+# path below) and that path's object on the default branch (file_state) and on
+# the main checkout's HEAD (checkout_state), which is what the screen read and
+# may be behind. A path no tree holds takes the objects of the files whose path
+# ends in it, else `absent`; an issue that cites none has null for all three. The
+# record hides the issue only while the updated time and both objects are
+# unchanged. A record that is missing, unreadable or malformed hides nothing.
 #
 # The backlog is the array the ordering query emits, already in backlog order.
 # Fields read per issue: number, labels (name strings), key ({class, path, line}
@@ -71,7 +73,9 @@
 #      naming a missing file, jq not installed (the message names jq), input
 #      that is empty, not JSON, not an array, or holding an issue without a
 #      numeric number, a --withheld value that is not comma-separated numbers. stdout empty, one `debt-backlog: <reason>` line on
-#      stderr. The caller treats any non-zero exit as a stop before claiming.
+#      stderr. With --record-handback also: the issue, the tree or the record
+#      cannot be read or written; nothing is recorded. A caller of the report
+#      treats any non-zero exit as a stop before claiming.
 #
 # bash 3.2 safe; jq 1.6-compatible builtins only.
 
@@ -93,18 +97,25 @@ path_definitions='
   def cluster_path:
     if (.key | type) == "object" and (.key.path | type) == "string" and (.key.path | length) > 0
     then .key.path else body_path end;
-  def tree_objects:
-    reduce ($tree | split("\n")[] | select(. != "") | split("\t")) as $line
+  def tree_objects($listing):
+    reduce ($listing | split("\n")[] | select(. != "") | split("\t")) as $line
       ({}; .[$line[1]] = ($line[0] | split(" ")[2]));
+  def state_in($objects; $path):
+    if $path == null then null
+    else $objects[$path]
+      // ([$objects | to_entries[] | select(.key | endswith("/" + $path)) | .value]
+          | if length == 0 then "absent" else join(",") end)
+    end;
 '
 
 records_directory=".gaia/local/debt/handed-back"
 temporary_directory=""
 trap '[ -z "$temporary_directory" ] || rm -rf "$temporary_directory"' EXIT
 
-# load_main_checkout: sets main_root and writes the default branch's tree, one
-# `<mode> <type> <object><tab><path>` line each, to $tree_file. Returns 1 when
-# that tree cannot be read.
+# load_main_checkout: sets main_root and writes the default branch's tree to
+# $tree_file and the main checkout's HEAD tree to $checkout_file, one
+# `<mode> <type> <object><tab><path>` line each. Returns non-zero when either
+# cannot be read.
 load_main_checkout() {
   local script_directory="${BASH_SOURCE[0]%/*}" default_branch reference
   [ "$script_directory" = "${BASH_SOURCE[0]}" ] && script_directory="."
@@ -118,7 +129,9 @@ load_main_checkout() {
   git -C "$main_root" show-ref --verify --quiet "$reference" || reference="refs/heads/$default_branch"
   temporary_directory="$(mktemp -d "${TMPDIR:-/tmp}/debt-backlog.XXXXXX")" || die "cannot create a temporary folder"
   tree_file="$temporary_directory/tree"
-  git -C "$main_root" -c core.quotePath=false ls-tree -r -t --full-tree "$reference" >"$tree_file" 2>/dev/null
+  checkout_file="$temporary_directory/checkout"
+  git -C "$main_root" -c core.quotePath=false ls-tree -r -t --full-tree "$reference" >"$tree_file" 2>/dev/null &&
+    git -C "$main_root" -c core.quotePath=false ls-tree -r -t --full-tree HEAD >"$checkout_file" 2>/dev/null
 }
 
 backlog_file=""
@@ -174,6 +187,7 @@ printf '%s' "$backlog" | jq -e 'all(.[]; type == "object" and (.number | type) =
   || die "every backlog issue needs a numeric number"
 
 tree_file=/dev/null
+checkout_file=/dev/null
 records='{}'
 
 if [ -n "$record_number" ]; then
@@ -183,12 +197,12 @@ if [ -n "$record_number" ]; then
     die "cannot read issue #$record_number"
   [ -n "$updated_at" ] || die "issue #$record_number has no updated time"
   record="$(printf '%s' "$backlog" | jq -ce --argjson number "$record_number" --arg updated_at "$updated_at" \
-    --rawfile tree "$tree_file" "$path_definitions"'
-    tree_objects as $objects
-    | map(select(.number == $number))[0] // empty
+    --rawfile tree "$tree_file" --rawfile checkout "$checkout_file" "$path_definitions"'
+    map(select(.number == $number))[0] // empty
     | cluster_path as $path
     | {issue: $number, updated_at: $updated_at, path: $path,
-       file_state: (if $path == null then null else $objects[$path] // "absent" end)}')" ||
+       file_state: state_in(tree_objects($tree); $path),
+       checkout_state: state_in(tree_objects($checkout); $path)}')" ||
     die "issue #$record_number is not in the backlog"
   { mkdir -p "$main_root/$records_directory" &&
     printf '%s\n' "$record" >"$temporary_directory/record" &&
@@ -203,16 +217,20 @@ if [ "$skip_handed_back" = 1 ] && load_main_checkout; then
     printf '%s' "$backlog" | jq -r '.[].number' | while IFS= read -r number; do
       record_file="$main_root/$records_directory/$number.json"
       [ -f "$record_file" ] || continue
-      jq -c --arg number "$number" 'select(type == "object") | {($number): .}' "$record_file" 2>/dev/null
+      # One bad record must not fail the pipeline and drop the good ones.
+      jq -c --arg number "$number" 'select(type == "object") | {($number): .}' "$record_file" 2>/dev/null || :
     done | jq -cs 'add // {}'
   )" || records='{}'
 else
   tree_file=/dev/null
+  checkout_file=/dev/null
 fi
 
 report="$(printf '%s' "$backlog" | jq -c --arg withheld "$withheld" --argjson records "$records" \
-  --argjson skip "$skip_handed_back" --rawfile tree "$tree_file" "$path_definitions"'
-  tree_objects as $objects
+  --argjson skip "$skip_handed_back" --rawfile tree "$tree_file" --rawfile checkout "$checkout_file" \
+  "$path_definitions"'
+  tree_objects($tree) as $objects
+  | tree_objects($checkout) as $checkout_objects
   | ($withheld | split(",") | map(select(. != "") | tonumber)) as $held
   | def label_names: (.labels // []) | map(if type == "object" then .name else . end);
   def handed_back:
@@ -221,7 +239,8 @@ report="$(printf '%s' "$backlog" | jq -c --arg withheld "$withheld" --argjson re
     | $record != null
       and (.updatedAt | type) == "string" and $record.updated_at == .updatedAt
       and $record.path == $path
-      and $record.file_state == (if $path == null then null else $objects[$path] // "absent" end);
+      and $record.file_state == state_in($objects; $path)
+      and $record.checkout_state == state_in($checkout_objects; $path);
   def bucket:
     label_names as $names
     | if ($names | index("in-progress")) != null then "in_progress"
@@ -283,5 +302,5 @@ printf '%s\n' "$report"
 if [ "$skip_handed_back" = 1 ]; then
   named="$(printf '%s' "$report" | jq -r '.excluded.handed_back | map("#\(.)") | join(", ")')"
   [ -z "$named" ] ||
-    printf 'debt-backlog: skipped %s: /gaia-debt handed each back unfixed; fix or close it\n' "$named" >&2
+    printf 'debt-backlog: skipped %s: /gaia-debt handed each back unfixed; update or close the issue\n' "$named" >&2
 fi
