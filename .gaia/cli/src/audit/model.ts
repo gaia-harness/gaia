@@ -34,9 +34,9 @@ export type Beside = {
 };
 
 export type CallResult = {
-  /** Set when a stopped call left a process running, or when that could not be ruled out. */
+  /** Set when a call that was stopped, or ended with no result, left a process running, or when that could not be ruled out. */
   hasSurvivors?: boolean;
-  /** Set when the child failed with no result: it was stopped, or it died partway. */
+  /** Set when the child printed no result: it was stopped, died partway or exited with no output. */
   isCutOff?: boolean;
   isOk: boolean;
   isRateLimited: boolean;
@@ -333,6 +333,7 @@ export const callModel = async (
   const exitCode = await superviseChild(
     {
       ...context,
+      hasResult: () => !parseChildOutput(effects.readFile(outputFile)).isCutOff,
       silence: {
         onStop: () => {
           stopped.isSilent = true;
@@ -355,7 +356,6 @@ export const callModel = async (
   );
   const printed = effects.readFile(outputFile);
   const output = parseChildOutput(printed);
-  const result = typeof output.result === 'string' ? output.result : '';
   const record: ModelCallRecord = {
     cliCostUsd: output.total_cost_usd ?? 0,
     exitCode,
@@ -400,18 +400,18 @@ export const callModel = async (
     });
   }
 
-  const isError = exitCode !== 0 || output.is_error === true;
+  const isError = exitCode !== 0 || !!(output.is_error ?? output.isCutOff);
   const isRateLimited = isError && refusalOf(output) !== undefined;
 
   return {
     hasSurvivors: stopped.survivors.size > 0,
-    isCutOff: exitCode !== 0 && output.isCutOff === true,
+    isCutOff: output.isCutOff === true,
     isOk: !isError,
     isRateLimited,
     isTimedOut: exitCode === DEADLINE_EXIT_CODE,
     limitResetsAt: isRateLimited ? limitResetOf(printed) : undefined,
     record,
-    result,
+    result: typeof output.result === 'string' ? output.result : '',
     structured: output.structured_output,
   };
 };

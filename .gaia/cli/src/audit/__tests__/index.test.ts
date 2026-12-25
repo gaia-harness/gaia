@@ -911,6 +911,20 @@ describe('runAudit', () => {
     expect(output.stdout).toBe(`audit interrupted head ${HEAD}\n`);
   });
 
+  test('an interrupted run names the CI run it left cancelled', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.state.ciLeftCancelled = ['99'];
+
+      throw new AuditStop('interrupted', 'the driver received SIGTERM');
+    });
+
+    expect(recordOf(effects).reason).toBe(
+      'the driver received SIGTERM; rerun GitHub Actions run(s) 99, which the audit cancelled and did not start again'
+    );
+  });
+
   test("an interrupted run records the earlier run's leftovers after its own", async () => {
     const effects = passingEffects();
     const own = {class: 'audit-x', line: 0, path: '-', summary: 'this run'};
@@ -1250,6 +1264,11 @@ describe('runAudit', () => {
 
     effects.spawnDetached = (spec) => {
       recordSpawn(spec);
+
+      // The one that exits by itself printed its result.
+      if (effects.spawned.length === 2) {
+        effects.files.set(spec.stdoutFile, JSON.stringify({result: 'done'}));
+      }
 
       return children[effects.spawned.length - 1] ?? pendingChild(0);
     };

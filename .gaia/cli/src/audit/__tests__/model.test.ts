@@ -338,6 +338,12 @@ describe('callModel', () => {
     });
   });
 
+  test('a child that exits 0 with no output is cut off, not an answer', async () => {
+    const result = await callModel(contextFor(fakeEffects()), spec());
+
+    expect(result).toMatchObject({isCutOff: true, isOk: false});
+  });
+
   test('a failed child with any other error is not rate-limited', async () => {
     const effects = fakeEffects({
       onSpawn: childWriting({is_error: true, result: 'tool failed'}, 1),

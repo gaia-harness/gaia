@@ -112,6 +112,13 @@ const restart = async (
   // A run can end by itself just before this, and then refuses to be cancelled;
   // its status is what counts.
   const isCancelled = gh(context, 'cancel', run).isOk;
+  const {state} = context;
+
+  // Noted until the rerun starts: an interrupted audit names it from here,
+  // since this wait does not reach its own park then.
+  if (isCancelled) {
+    state.ciLeftCancelled = [...(state.ciLeftCancelled ?? []), run];
+  }
 
   const isEnded = await pollUntil(
     context,
@@ -129,9 +136,13 @@ const restart = async (
 
   // Tried even when no read showed the end: a run left cancelled is worse than
   // one that hangs. A stopped audit starts nothing more.
-  return !isStopped(context) && gh(context, 'rerun', run).isOk ?
-      {isLeftCancelled: false, number: stuck.number, replaced, run}
-    : {isLeftCancelled: isCancelled, run};
+  if (isStopped(context) || !gh(context, 'rerun', run).isOk) {
+    return {isLeftCancelled: isCancelled, run};
+  }
+
+  state.ciLeftCancelled = state.ciLeftCancelled?.filter((left) => left !== run);
+
+  return {isLeftCancelled: false, number: stuck.number, replaced, run};
 };
 
 type Waited = {

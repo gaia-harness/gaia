@@ -240,6 +240,8 @@ describe('waitForCi on a check that never finishes', () => {
     await expect(waitForCi(context)).rejects.toThrow('CI did not finish');
     expect(ghRuns()).toEqual(['cancel 99']);
     expect(reads).toBe(1);
+    // What the interrupted audit's published reason names.
+    expect(context.state.ciLeftCancelled).toEqual(['99']);
   });
 
   test('parks at once, with nothing rerun, when no check is required', async () => {

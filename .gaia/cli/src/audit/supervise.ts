@@ -14,9 +14,11 @@ export type ChildRegistry = Set<number>;
 export type SuperviseContext = {
   children: ChildRegistry;
   effects: Effects;
+  /** Whether the child printed its result; by default, whether it exited 0. */
+  hasResult?: () => boolean;
   /** Also stops a child that has written nothing new for a while. */
   silence?: SilenceLimit;
-  /** Gets the pid of a stopped child that left a process running, or for which that could not be ruled out. */
+  /** Gets the pid of a child, stopped or ended with no result, that left a process running, or for which that could not be ruled out. */
   survivors?: Set<number>;
 };
 
@@ -94,13 +96,14 @@ const groupsGone = async (
 };
 
 /**
- * Calls `stop` once `silence.seconds` passed with nothing new written. Counts
- * its own polls, never the clock: a machine that slept was not a silent child.
+ * Calls `stop` once `silence.seconds` passed with nothing new written, and
+ * `look` at each poll before that. Counts its own polls, never the clock: a
+ * machine that slept was not a silent child.
  */
 const watchSilence = (
   effects: Effects,
   silence: SilenceLimit,
-  stop: () => void
+  {look, stop}: {look: () => void; stop: () => void}
 ): (() => void) => {
   const watch: {cancel?: () => void; silentPolls: number; written: number} = {
     silentPolls: 0,
@@ -111,6 +114,7 @@ const watchSilence = (
     watch.cancel = effects.setTimer(SILENCE_POLL_SECONDS * 1000, () => {
       const written = silence.written();
 
+      look();
       watch.silentPolls = written === watch.written ? watch.silentPolls + 1 : 0;
       watch.written = written;
 
@@ -145,10 +149,15 @@ export const superviseChild = async (
   const groups = new Set([child.pid]);
   const listing = {isComplete: true};
 
-  const signal = (name: GroupSignal): void => {
-    // Before the signal, which can end the child and cut its parent links.
+  // While the child lives: its exit cuts the parent links to what it started.
+  const look = (): void => {
     listing.isComplete =
       noteDescendantGroups(effects, child.pid, groups) && listing.isComplete;
+  };
+
+  const signal = (name: GroupSignal): void => {
+    // Before the signal, which can end the child.
+    look();
     effects.killGroup(child.pid, name);
   };
 
@@ -165,10 +174,13 @@ export const superviseChild = async (
   const cancelDeadline = effects.setTimer(deadlineSeconds * 1000, stopChild);
   const cancelSilence =
     silence &&
-    watchSilence(effects, silence, () => {
-      if (!stop.isStopped) silence.onStop();
+    watchSilence(effects, silence, {
+      look,
+      stop: () => {
+        if (!stop.isStopped) silence.onStop();
 
-      stopChild();
+        stopChild();
+      },
     });
 
   const exit = await child.exited;
@@ -178,8 +190,11 @@ export const superviseChild = async (
 
   // A command the child had running can outlive it and go on writing to the
   // tree, which the caller is about to put back.
+  const isCutShort =
+    stop.isStopped || !(context.hasResult?.() ?? exit.code === 0);
+
   if (
-    stop.isStopped &&
+    isCutShort &&
     (!(await groupsGone(effects, groups)) || !listing.isComplete)
   ) {
     survivors?.add(child.pid);

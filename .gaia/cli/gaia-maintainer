@@ -28037,7 +28037,7 @@ var groupsGone = async (effects, groups) => {
   }
   return !isAnyAlive();
 };
-var watchSilence = (effects, silence, stop) => {
+var watchSilence = (effects, silence, { look, stop }) => {
   const watch = {
     silentPolls: 0,
     written: 0
@@ -28045,6 +28045,7 @@ var watchSilence = (effects, silence, stop) => {
   const watchOn = () => {
     watch.cancel = effects.setTimer(SILENCE_POLL_SECONDS * 1e3, () => {
       const written = silence.written();
+      look();
       watch.silentPolls = written === watch.written ? watch.silentPolls + 1 : 0;
       watch.written = written;
       if (watch.silentPolls * SILENCE_POLL_SECONDS >= silence.seconds) stop();
@@ -28063,8 +28064,11 @@ var superviseChild = async (context, spawn3, deadlineSeconds) => {
   children.add(child.pid);
   const groups = /* @__PURE__ */ new Set([child.pid]);
   const listing = { isComplete: true };
-  const signal = (name) => {
+  const look = () => {
     listing.isComplete = noteDescendantGroups(effects, child.pid, groups) && listing.isComplete;
+  };
+  const signal = (name) => {
+    look();
     effects.killGroup(child.pid, name);
   };
   const stopChild = () => {
@@ -28076,14 +28080,18 @@ var superviseChild = async (context, spawn3, deadlineSeconds) => {
     });
   };
   const cancelDeadline = effects.setTimer(deadlineSeconds * 1e3, stopChild);
-  const cancelSilence = silence && watchSilence(effects, silence, () => {
-    if (!stop.isStopped) silence.onStop();
-    stopChild();
+  const cancelSilence = silence && watchSilence(effects, silence, {
+    look,
+    stop: () => {
+      if (!stop.isStopped) silence.onStop();
+      stopChild();
+    }
   });
   const exit = await child.exited;
   cancelDeadline();
   cancelSilence?.();
-  if (stop.isStopped && (!await groupsGone(effects, groups) || !listing.isComplete)) {
+  const isCutShort = stop.isStopped || !(context.hasResult?.() ?? exit.code === 0);
+  if (isCutShort && (!await groupsGone(effects, groups) || !listing.isComplete)) {
     survivors?.add(child.pid);
   }
   stop.cancelKill?.();
@@ -28100,7 +28108,8 @@ var snapshotTree = (effects, root, untracked = "all") => [
   ["branch", "--show-current"],
   ["rev-parse", "HEAD"],
   ["rev-parse", "HEAD^{tree}"],
-  ["status", "--porcelain", `--untracked-files=${untracked}`]
+  // NUL-separated, for the reason `listUntrackedPaths` gives.
+  ["status", "--porcelain", "-z", `--untracked-files=${untracked}`]
 ].map((args) => effects.run("git", ["-C", root, ...args]).stdout).join("\0");
 
 // src/audit/repo-relative.ts

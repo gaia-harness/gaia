@@ -29,8 +29,8 @@ type RetryContext = Pick<FlowContext, 'auditFolder' | 'effects'> & {
 
 /**
  * A group for the reading calls that may run at once on one tree. A file one of
- * them leaves can be found by another, so the try that decides whether a call
- * writes files runs with no other call of the group.
+ * them leaves can be found by another, so a second try, which decides whether
+ * the run parks, runs with no other call of the group.
  */
 export const createReadingGroup = (): ReadingGroup => {
   const running = new Set<Promise<unknown>>();
@@ -139,7 +139,7 @@ export const callWithRetry = async (
   ): Promise<CallResult> =>
     group === undefined ? call(tried) : group(isAlone, async () => call(tried));
 
-  if (spec.isFinalTry === true) return attempt(spec, false);
+  if (spec.isFinalTry === true) return attempt(spec, true);
 
   // Undefined when the call left files in the tree, now out of it.
   const first = await attempt(spec, false).catch((error: unknown) => {
@@ -181,7 +181,7 @@ export const callWithRetry = async (
       prompt: spec.prepareRetry?.() ?? spec.prompt,
       step: rerunStep(spec.step),
     },
-    retryClass === 'stray-files'
+    true
   );
 
   return {...second, isRetried: true};

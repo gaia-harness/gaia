@@ -1,7 +1,9 @@
 import {beforeEach, describe, expect, test} from 'vitest';
-import {callWithRetry} from '../call-retry.js';
+import {callWithRetry, createReadingGroup} from '../call-retry.js';
 import type {CallResult, CallSpec} from '../model.js';
 import {callModel, SILENCE_LIMIT_SECONDS, unfinishedPark} from '../model.js';
+import {answers, FOLDER, limited, SPEC, START} from './call-retry-world.js';
+import type {Child} from './call-retry-world.js';
 import type {FakeEffects} from './fake-effects.js';
 import {
   fakeEffects,
@@ -10,51 +12,6 @@ import {
   ok,
   pendingChild,
 } from './fake-effects.js';
-
-/** What one child does: prints its stream and exits, or prints it and never ends. */
-type Child = {
-  exitCode?: number;
-  hangs?: boolean;
-  /** An untracked file it leaves in the tree. */
-  leaves?: string;
-  prints?: object[];
-};
-
-const FOLDER = '/audit';
-const SPEC = {
-  kind: 'judge',
-  label: 'Judge',
-  prompt: 'rule on it',
-  shape: 'readOnly',
-  step: 'judge-1',
-} as const satisfies Omit<CallSpec, 'deadlineSeconds'>;
-const START = new Date('2026-12-25T00:00:00Z');
-
-const answers = (result: string): Child => ({
-  prints: [
-    {session_id: 's', subtype: 'init', type: 'system'},
-    {result, session_id: 's', type: 'result'},
-  ],
-});
-
-/** A refusal by a rate limit that ends `seconds` from now; with none, one that names no end. */
-const limited = (seconds?: number): Child => ({
-  exitCode: 1,
-  prints: [
-    ...(seconds === undefined ?
-      []
-    : [
-        {
-          rate_limit_info: {
-            resetsAt: START.getTime() / 1000 + seconds,
-            status: 'rejected',
-          },
-          type: 'rate_limit_event',
-        },
-      ]),
-    {api_error_status: 429, is_error: true, result: '', type: 'result'},
-  ],
-});
 
 let effects: FakeEffects;
 let untracked: string[];
@@ -345,6 +302,53 @@ describe('a rate-limited call', () => {
   });
 });
 
+test.each([
+  ['the second try of a failed call', {}, ['judge-1']],
+  ['a caller’s own second try', {isFinalTry: true}, []],
+])(
+  '%s waits for the other reading calls',
+  async (_title, overrides, startedBeside) => {
+    const group = createReadingGroup();
+    const other: {finish?: () => void} = {};
+    const running = group(
+      false,
+      async () =>
+        new Promise<void>((resolve) => {
+          other.finish = resolve;
+        })
+    );
+    const started: string[] = [];
+    const call = callWithRetry(
+      {
+        auditFolder: FOLDER,
+        effects: scripted([]),
+        group,
+        isStopped: () => false,
+      },
+      {...SPEC, ...overrides},
+      async (spec) => {
+        started.push(spec.step);
+
+        return {
+          isOk: false,
+          isRateLimited: false,
+          isTimedOut: started.length === 1 && spec.isFinalTry !== true,
+        } as CallResult;
+      }
+    );
+
+    await flushMacrotask();
+    const beforeOtherSettled = [...started];
+
+    other.finish?.();
+    await running;
+    await call;
+
+    expect(beforeOtherSettled).toEqual(startedBeside);
+    expect(started).toHaveLength(startedBeside.length + 1);
+  }
+);
+
 describe('a read-only call that leaves a new file in the tree', () => {
   test('has it moved out of the tree and is tried once more', async () => {
     await expect(
@@ -357,6 +361,15 @@ describe('a read-only call that leaves a new file in the tree', () => {
       })
     );
     expect(untracked).toEqual([]);
+  });
+
+  test('is tried again, and only its own files moved, beside a file already untracked', async () => {
+    untracked = ['kept.txt'];
+
+    await expect(
+      run([{...answers('ruled'), leaves: 'notes.md'}, answers('ruled again')])
+    ).resolves.toMatchObject({isRetried: true, result: 'ruled again'});
+    expect(untracked).toEqual(['kept.txt']);
   });
 
   test('parks the audit when it leaves one again', async () => {

@@ -19,7 +19,8 @@ export const snapshotTree = (
     ['branch', '--show-current'],
     ['rev-parse', 'HEAD'],
     ['rev-parse', 'HEAD^{tree}'],
-    ['status', '--porcelain', `--untracked-files=${untracked}`],
+    // NUL-separated, for the reason `listUntrackedPaths` gives.
+    ['status', '--porcelain', '-z', `--untracked-files=${untracked}`],
   ]
     .map((args) => effects.run('git', ['-C', root, ...args]).stdout)
     .join('\0');
@@ -40,29 +41,34 @@ export const listUntrackedPaths = ({
   return listed.exitCode === 0 ? splitZStream(listed.stdout) : undefined;
 };
 
+const UNTRACKED_PREFIX = '?? ';
+
+// The branch, HEAD, tree and status entries of one snapshot.
+const entriesOf = (snapshot: string): string[] =>
+  snapshot.split(/[\n\0]/).filter((entry) => entry !== '');
+
+const trackedOf = (entries: readonly string[]): string =>
+  entries.filter((entry) => !entry.startsWith(UNTRACKED_PREFIX)).join('\0');
+
 /**
  * Moves the untracked files a reading call left into its call folder, since a
- * person may have made one meanwhile. False when anything else changed too, or a
- * file stays: the tree is then not the one the call started on.
+ * person may have made one meanwhile. One that was there before the call stays.
+ * False when anything else changed too, or a file stays: the tree is then not
+ * the one the call started on.
  */
 export const setAsideStrayFiles = (
   {auditFolder, effects, root}: ModelContext,
   {before, step}: {before: string; step: string}
 ): boolean => {
-  const now = snapshotTree(effects, root);
-  const statusAt = now.lastIndexOf('\0') + 1;
-  const trackedStatus = now
-    .slice(statusAt)
-    .split('\n')
-    .filter((line) => !line.startsWith('?? '))
-    .join('\n');
+  const now = entriesOf(snapshotTree(effects, root));
+  const earlier = entriesOf(before);
 
-  if (now.slice(0, statusAt) + trackedStatus !== before) return false;
+  if (trackedOf(now) !== trackedOf(earlier)) return false;
 
-  const files = listUntrackedPaths({effects, root});
-
-  if (files === undefined) return false;
-
+  const known = new Set(earlier);
+  const files = now
+    .filter((entry) => entry.startsWith(UNTRACKED_PREFIX) && !known.has(entry))
+    .map((entry) => entry.slice(UNTRACKED_PREFIX.length));
   const folder = path.join(auditFolder, 'calls', `${step}.stray`);
 
   for (const file of files) {

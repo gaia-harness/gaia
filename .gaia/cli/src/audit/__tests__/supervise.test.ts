@@ -100,6 +100,41 @@ describe('superviseChild', () => {
     expect(effects.signals.map(({pid}) => pid)).not.toContain(600);
   });
 
+  test('a child that dies by itself reports a command it left running', async () => {
+    // 506 is the child and 600 a command's shell, listed while the child lives.
+    const effects = fakeEffects({
+      onRun: ({command}) =>
+        command === 'ps' ? ok(' 506 1 506\n 600 506 600\n') : undefined,
+    });
+    const child = pendingChild(506);
+    const survivors = new Set<number>();
+
+    effects.isGroupAlive = (group) => group === 600;
+
+    const running = superviseChild(
+      {
+        children: new Set(),
+        effects,
+        silence: {onStop: () => {}, seconds: 720, written: () => 0},
+        survivors,
+      },
+      () => child,
+      900
+    );
+
+    effects.advance(15_000);
+    child.finish(1);
+
+    for (let poll = 0; poll < 100; poll += 1) {
+      await flushMacrotask();
+      effects.advance(100);
+    }
+
+    await expect(running).resolves.toBe(1);
+    expect([...survivors]).toEqual([506]);
+    expect(effects.signals).toEqual([]);
+  });
+
   test('a child with no exit code reports 1', async () => {
     const effects = fakeEffects();
     const child = pendingChild(504);

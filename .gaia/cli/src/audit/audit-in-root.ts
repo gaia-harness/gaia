@@ -94,6 +94,18 @@ const stopFor = (error: unknown): Stop => {
   };
 };
 
+// An interrupted CI wait ends before its own park can name these.
+const withLeftCancelled = (
+  stop: Stop,
+  {ciLeftCancelled = []}: Pick<AuditSession['state'], 'ciLeftCancelled'>
+): Stop =>
+  stop.verdict !== 'interrupted' || ciLeftCancelled.length === 0 ?
+    stop
+  : {
+      ...stop,
+      reason: `${stop.reason}; rerun GitHub Actions run(s) ${ciLeftCancelled.join(', ')}, which the audit cancelled and did not start again`,
+    };
+
 /** The run inside its temp root: `effects` start every process with the root as `TMPDIR` and `CLAUDE_CODE_TMPDIR`. */
 export const auditInRoot = async (
   effects: Effects,
@@ -204,7 +216,7 @@ export const auditInRoot = async (
     });
     await runUntilSignal(session, flow);
   } catch (error: unknown) {
-    stop = stopFor(error);
+    stop = withLeftCancelled(stopFor(error), session.state);
     appendEvent(effects, preflight.auditFolder, {kind: 'stop', ...stop});
 
     if (stop.detail !== undefined) {

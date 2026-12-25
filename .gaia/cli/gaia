@@ -28606,7 +28606,7 @@ var groupsGone = async (effects, groups) => {
   }
   return !isAnyAlive();
 };
-var watchSilence = (effects, silence, stop2) => {
+var watchSilence = (effects, silence, { look, stop: stop2 }) => {
   const watch = {
     silentPolls: 0,
     written: 0
@@ -28614,6 +28614,7 @@ var watchSilence = (effects, silence, stop2) => {
   const watchOn = () => {
     watch.cancel = effects.setTimer(SILENCE_POLL_SECONDS * 1e3, () => {
       const written = silence.written();
+      look();
       watch.silentPolls = written === watch.written ? watch.silentPolls + 1 : 0;
       watch.written = written;
       if (watch.silentPolls * SILENCE_POLL_SECONDS >= silence.seconds) stop2();
@@ -28632,8 +28633,11 @@ var superviseChild = async (context, spawn4, deadlineSeconds) => {
   children.add(child.pid);
   const groups = /* @__PURE__ */ new Set([child.pid]);
   const listing = { isComplete: true };
-  const signal = (name) => {
+  const look = () => {
     listing.isComplete = noteDescendantGroups(effects, child.pid, groups) && listing.isComplete;
+  };
+  const signal = (name) => {
+    look();
     effects.killGroup(child.pid, name);
   };
   const stopChild = () => {
@@ -28645,14 +28649,18 @@ var superviseChild = async (context, spawn4, deadlineSeconds) => {
     });
   };
   const cancelDeadline = effects.setTimer(deadlineSeconds * 1e3, stopChild);
-  const cancelSilence = silence && watchSilence(effects, silence, () => {
-    if (!stop2.isStopped) silence.onStop();
-    stopChild();
+  const cancelSilence = silence && watchSilence(effects, silence, {
+    look,
+    stop: () => {
+      if (!stop2.isStopped) silence.onStop();
+      stopChild();
+    }
   });
   const exit = await child.exited;
   cancelDeadline();
   cancelSilence?.();
-  if (stop2.isStopped && (!await groupsGone(effects, groups) || !listing.isComplete)) {
+  const isCutShort = stop2.isStopped || !(context.hasResult?.() ?? exit.code === 0);
+  if (isCutShort && (!await groupsGone(effects, groups) || !listing.isComplete)) {
     survivors?.add(child.pid);
   }
   stop2.cancelKill?.();
@@ -28670,7 +28678,8 @@ var snapshotTree = (effects, root, untracked = "all") => [
   ["branch", "--show-current"],
   ["rev-parse", "HEAD"],
   ["rev-parse", "HEAD^{tree}"],
-  ["status", "--porcelain", `--untracked-files=${untracked}`]
+  // NUL-separated, for the reason `listUntrackedPaths` gives.
+  ["status", "--porcelain", "-z", `--untracked-files=${untracked}`]
 ].map((args) => effects.run("git", ["-C", root, ...args]).stdout).join("\0");
 var listUntrackedPaths = ({
   effects,
@@ -28683,13 +28692,15 @@ var listUntrackedPaths = ({
   ]);
   return listed.exitCode === 0 ? splitZStream(listed.stdout) : void 0;
 };
+var UNTRACKED_PREFIX = "?? ";
+var entriesOf = (snapshot) => snapshot.split(/[\n\0]/).filter((entry) => entry !== "");
+var trackedOf = (entries) => entries.filter((entry) => !entry.startsWith(UNTRACKED_PREFIX)).join("\0");
 var setAsideStrayFiles = ({ auditFolder, effects, root }, { before, step }) => {
-  const now = snapshotTree(effects, root);
-  const statusAt = now.lastIndexOf("\0") + 1;
-  const trackedStatus = now.slice(statusAt).split("\n").filter((line) => !line.startsWith("?? ")).join("\n");
-  if (now.slice(0, statusAt) + trackedStatus !== before) return false;
-  const files = listUntrackedPaths({ effects, root });
-  if (files === void 0) return false;
+  const now = entriesOf(snapshotTree(effects, root));
+  const earlier = entriesOf(before);
+  if (trackedOf(now) !== trackedOf(earlier)) return false;
+  const known = new Set(earlier);
+  const files = now.filter((entry) => entry.startsWith(UNTRACKED_PREFIX) && !known.has(entry)).map((entry) => entry.slice(UNTRACKED_PREFIX.length));
   const folder = path11.join(auditFolder, "calls", `${step}.stray`);
   for (const file2 of files) {
     const target = path11.join(folder, file2);
@@ -28825,6 +28836,7 @@ var callModel = async (context, spec) => {
   const exitCode = await superviseChild(
     {
       ...context,
+      hasResult: () => !parseChildOutput(effects.readFile(outputFile)).isCutOff,
       silence: {
         onStop: () => {
           stopped.isSilent = true;
@@ -28846,7 +28858,6 @@ var callModel = async (context, spec) => {
   );
   const printed = effects.readFile(outputFile);
   const output2 = parseChildOutput(printed);
-  const result = typeof output2.result === "string" ? output2.result : "";
   const record2 = {
     cliCostUsd: output2.total_cost_usd ?? 0,
     exitCode,
@@ -28878,17 +28889,17 @@ var callModel = async (context, spec) => {
       isStrayFilesOnly: isRetryUseful && setAsideStrayFiles(context, { before, step: spec.step })
     });
   }
-  const isError = exitCode !== 0 || output2.is_error === true;
+  const isError = exitCode !== 0 || !!(output2.is_error ?? output2.isCutOff);
   const isRateLimited = isError && refusalOf(output2) !== void 0;
   return {
     hasSurvivors: stopped.survivors.size > 0,
-    isCutOff: exitCode !== 0 && output2.isCutOff === true,
+    isCutOff: output2.isCutOff === true,
     isOk: !isError,
     isRateLimited,
     isTimedOut: exitCode === DEADLINE_EXIT_CODE,
     limitResetsAt: isRateLimited ? limitResetOf(printed) : void 0,
     record: record2,
-    result,
+    result: typeof output2.result === "string" ? output2.result : "",
     structured: output2.structured_output
   };
 };
@@ -36129,13 +36140,21 @@ var restart = async (context, run84, head) => {
   const stuck = attemptOf(context, run84);
   if (stuck === void 0) return { isLeftCancelled: false, run: run84 };
   const isCancelled = gh(context, "cancel", run84).isOk;
+  const { state } = context;
+  if (isCancelled) {
+    state.ciLeftCancelled = [...state.ciLeftCancelled ?? [], run84];
+  }
   const isEnded = await pollUntil(
     context,
     CANCEL_POLLS,
     () => attemptOf(context, run84)?.isCompleted === true
   );
   const replaced = isEnded ? readRows(context, head)?.filter((row) => runIdOf(row.url) === run84).map(({ id }) => id) : void 0;
-  return !isStopped(context) && gh(context, "rerun", run84).isOk ? { isLeftCancelled: false, number: stuck.number, replaced, run: run84 } : { isLeftCancelled: isCancelled, run: run84 };
+  if (isStopped(context) || !gh(context, "rerun", run84).isOk) {
+    return { isLeftCancelled: isCancelled, run: run84 };
+  }
+  state.ciLeftCancelled = state.ciLeftCancelled?.filter((left) => left !== run84);
+  return { isLeftCancelled: false, number: stuck.number, replaced, run: run84 };
 };
 var hasNewResults = (context, restarts, { head, required: required2, rows }) => {
   if (restarts.some((restarted) => restarted.replaced === void 0)) {
@@ -40400,7 +40419,7 @@ var limitWait = (context, result) => result.limitResetsAt === void 0 ? DEFAULT_L
 var callWithRetry = async (context, spec, call) => {
   const { group } = context;
   const attempt = async (tried, isAlone) => group === void 0 ? call(tried) : group(isAlone, async () => call(tried));
-  if (spec.isFinalTry === true) return attempt(spec, false);
+  if (spec.isFinalTry === true) return attempt(spec, true);
   const first = await attempt(spec, false).catch((error62) => {
     if (error62 instanceof AuditStop && error62.isStrayFilesOnly) return void 0;
     throw error62;
@@ -40428,7 +40447,7 @@ var callWithRetry = async (context, spec, call) => {
       prompt: spec.prepareRetry?.() ?? spec.prompt,
       step: rerunStep(spec.step)
     },
-    retryClass === "stray-files"
+    true
   );
   return { ...second, isRetried: true };
 };
@@ -45161,6 +45180,10 @@ var stopFor = (error62) => {
     verdict: "parked"
   };
 };
+var withLeftCancelled = (stop2, { ciLeftCancelled = [] }) => stop2.verdict !== "interrupted" || ciLeftCancelled.length === 0 ? stop2 : {
+  ...stop2,
+  reason: `${stop2.reason}; rerun GitHub Actions run(s) ${ciLeftCancelled.join(", ")}, which the audit cancelled and did not start again`
+};
 var auditInRoot = async (effects, {
   flow,
   options,
@@ -45256,7 +45279,7 @@ var auditInRoot = async (effects, {
     });
     await runUntilSignal(session, flow);
   } catch (error62) {
-    stop2 = stopFor(error62);
+    stop2 = withLeftCancelled(stopFor(error62), session.state);
     appendEvent(effects, preflight.auditFolder, { kind: "stop", ...stop2 });
     if (stop2.detail !== void 0) {
       process.stderr.write(`gaia audit: driver error: ${stop2.detail}
@@ -48620,7 +48643,7 @@ var createClaudemdRules = (budgets) => [
 var CLAUDEMD_RULES = createClaudemdRules(DEFAULT_BUDGETS);
 
 // src/fitness/rules/fitness-config.ts
-var entriesOf = (file2) => {
+var entriesOf2 = (file2) => {
   const interpreted = interpretConfigFile(file2);
   return interpreted.ok ? interpreted.entries : [];
 };
@@ -48650,7 +48673,7 @@ var parseCheck = (context) => {
 var noReasonCheck = (context) => {
   const { fitnessConfig } = context;
   if (fitnessConfig === void 0) return [];
-  return entriesOf(fitnessConfig).filter((entry) => entryReason(entry) === void 0).map((entry) => ({
+  return entriesOf2(fitnessConfig).filter((entry) => entryReason(entry) === void 0).map((entry) => ({
     file: FITNESS_CONFIG_PATH,
     line: entryLine(fitnessConfig, entry),
     message: `Suppression for ${describeEntry(entry)} has no reason, so it is not applied.`,
@@ -48664,7 +48687,7 @@ var staleCheck = (context) => {
     ...allTrackedPaths,
     ...files.map((file2) => file2.path)
   ]);
-  return entriesOf(fitnessConfig).flatMap((entry) => {
+  return entriesOf2(fitnessConfig).flatMap((entry) => {
     const ruleId = entryRuleId(entry);
     const entryFile = entryPath(entry);
     const problems = [];
