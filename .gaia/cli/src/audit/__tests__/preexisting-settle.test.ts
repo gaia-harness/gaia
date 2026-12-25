@@ -65,6 +65,33 @@ describe('recordPreexisting', () => {
   });
 });
 
+test('a finding whose abandoned fix discarded a security test is not checked', async () => {
+  const isWorking = vi.fn<CheckRunner['isWorking']>(async () => false);
+  const context = flowContext(worldEffects(newWorld()), async () => {
+    throw new Error('no sandbox, so no call');
+  });
+  const target = finding({...SECURITY, outcome: 'scope-exceeded'});
+
+  context.state.findings.push(
+    target,
+    finding({
+      ...SECURITY,
+      discardedTestTargets: [target.id],
+      id: 'security-test-1#1',
+      outcome: 'recorded',
+      source: 'security-test-1',
+    })
+  );
+
+  await expect(
+    recordPreexisting(context, [target], {
+      isWorking,
+      run: async () => 'unclear',
+    })
+  ).resolves.toEqual([target]);
+  expect(isWorking).not.toHaveBeenCalled();
+});
+
 /** Stands in for a check that proves every security finding it is handed. */
 const proveSecurity: FlowSteps['recordPreexisting'] = async (
   _context,

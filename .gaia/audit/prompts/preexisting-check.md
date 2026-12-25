@@ -3,7 +3,7 @@ You write one small script that reports whether a described behavior is present 
 The finding:
 {{FINDING}}
 
-Read the code it names in the working tree, and the same code before the pull request with `git show {{BASE}}:<path>`. The two can differ, and the script must give the right answer on either one. The behavior is exactly what the finding describes, with the input it describes: not a related behavior, and not a wider one. When the finding names several cases, it is present only when the script sees the case the summary leads with.
+Read the code it names in the working tree, and the same code before the pull request with `git show {{BASE}}:<path>`. The two can differ, and the script must give the right answer on either one. The behavior is exactly what the finding describes, with the input it describes: not a related behavior, and not a wider one. When the finding names several cases or places, it is present only when the script sees every one of them; when no script can check them all, treat it as below, `## When it cannot be done`.
 
 ## The script
 

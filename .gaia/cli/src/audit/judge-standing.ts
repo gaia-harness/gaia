@@ -1,6 +1,7 @@
 /**
  * The judge's turn at the end of a bound: every confirmed Critical or Major
- * still standing is refuted, redirected to one more fix, or parks the run.
+ * still standing is refuted, redirected to one more fix, recorded as already on the
+ * merge base (`recordPreexisting`), or parks the run.
  */
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
@@ -42,7 +43,7 @@ const offeredAlone = (
   : [];
 
 // A redirect buys one fix and one fix review; a confirmed Critical or Major
-// after it parks, with no second judging. It fixes none of its Minors: the full
+// after it parks, with no second judging, unless `recordPreexisting` records it. It fixes none of its Minors: the full
 // loop defers the authored ones, since no fix review is left to check their fix,
 // and none is left after the last fix round either. In the specialist flow an
 // authored one stays open for the PR review's fix, or is recorded when that has

@@ -119,6 +119,8 @@ arm_branch_history() {
   printf '{}\n' >"$RECORD_DIRECTORY/accept-$FOREIGN_SHA.json"
   printf '{}\n' >"$RECORD_DIRECTORY/stopping-8.json"
   printf '{}\n' >"$RECORD_DIRECTORY/security-8.json"
+  printf '{}\n' >"$RECORD_DIRECTORY/security-8.2026-12-25T00-00-00.000Z.json"
+  printf '{}\n' >"$RECORD_DIRECTORY/security-preexisting-8-2026-12-25T00-00-00.000Z-0123abcd.json"
   printf '{}\n' >"$RECORD_DIRECTORY/record-$FOREIGN_SHA.json.tmp.0123456789abcdef"
   run compare_after
   [ "$status" -eq 0 ]
@@ -160,6 +162,12 @@ arm_branch_history() {
   run compare_after
   [ "$status" -eq 1 ]
   [ "$output" = 'PR review changed audit state: .gaia/local/protected/audit/security-7.json' ]
+  rm "$RECORD_DIRECTORY/security-7.json"
+  echo "case: a proof for this pull request"
+  printf '{}\n' >"$RECORD_DIRECTORY/security-preexisting-7-2026-12-25T00-00-00.000Z-0123abcd.json"
+  run compare_after
+  [ "$status" -eq 1 ]
+  [ "$output" = 'PR review changed audit state: .gaia/local/protected/audit/security-preexisting-7-2026-12-25T00-00-00.000Z-0123abcd.json' ]
 }
 
 @test "compare ignores the main session's STATE.md and log.md in the run folder and stops on any other run-folder write" {

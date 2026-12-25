@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, describe, expect, test} from 'vitest';
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {
   existsSync,
   mkdirSync,
@@ -41,6 +41,15 @@ const answerOf = async (script: string): Promise<CheckAnswer> => {
   });
 };
 
+/** Puts a `name` that cannot run first on PATH, as a version manager's shim is in the sandbox. */
+const shadowTool = (name: string): void => {
+  const shims = path.join(folder, 'shims');
+
+  mkdirSync(shims);
+  writeFileSync(path.join(shims, name), '#!/bin/sh\nexit 1\n', {mode: 0o755});
+  vi.stubEnv('PATH', `${shims}:${process.env.PATH ?? ''}`);
+};
+
 /** A script that answers `present` when `command` succeeds and `absent` when it does not. */
 const succeeds = (command: string): string =>
   `if ${command} >/dev/null 2>&1; then echo present; else echo absent; fi\n`;
@@ -65,6 +74,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   delete process.env.CHECK_SANDBOX_TOKEN;
+  vi.unstubAllEnvs();
   await new Promise((resolve) => {
     server.close(resolve);
   });
@@ -84,6 +94,20 @@ describe('sandboxRunner', () => {
     await expect(
       sandboxRunner.isWorking(contextWith(fakeEffects({onRun: () => fail()})))
     ).resolves.toBe(false);
+  });
+
+  test('a machine where git cannot run in the sandbox has none that works', async () => {
+    shadowTool('git');
+
+    await expect(
+      sandboxRunner.isWorking(contextWith(realEffects))
+    ).resolves.toBe(false);
+  });
+
+  test('a script runs the real node when the one on PATH cannot run', async () => {
+    shadowTool('node');
+
+    await expect(answerOf(succeeds('node -e 0'))).resolves.toBe('present');
   });
 
   test('a script runs the tree code with node, git and bash, and writes to its own folder', async () => {

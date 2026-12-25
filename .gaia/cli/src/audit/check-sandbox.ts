@@ -34,7 +34,7 @@ export type RunCheckScript = (
 /** How long the script may run on one tree. */
 export const CHECK_TIMEOUT_SECONDS = 60;
 
-/** What one sandboxed run may touch, as real paths: neither sandbox follows a symlink in its rules. */
+/** What one sandboxed run may touch, as real paths: a Seatbelt rule matches only a resolved path. */
 export type SandboxPaths = {
   /** The run's own folder of tool links, first on `PATH`. */
   bin: string;
@@ -200,7 +200,8 @@ const isUnder = (file: string, folders: readonly string[]): boolean =>
 
 // The output goes to files the wrapper opens outside the sandbox: a process
 // that leaves the script's group would hold a pipe open past the deadline. The
-// limits bound what such a process can still spend, and what it can write.
+// limits cap each such process's CPU time and the size of each file it writes,
+// never the total.
 const SANDBOX_WRAPPER = [
   `ulimit -t ${CHECK_TIMEOUT_SECONDS} -f 10240 || exit 1`,
   'cd "$1" || exit 1',
@@ -226,7 +227,12 @@ const runCheckInSandbox: RunCheckScript = async (
   const tools: string[] = [];
 
   for (const name of TOOLS) {
-    const program = commandPath(context, name);
+    // `node` on PATH can be a version manager's shim, which needs files in the
+    // home folder.
+    const program =
+      name === 'node' ?
+        realpathSync(process.execPath)
+      : commandPath(context, name);
 
     // The script then fails on the missing tool, which is no clear answer.
     if (program !== undefined) {
@@ -278,7 +284,7 @@ const runCheckInSandbox: RunCheckScript = async (
 };
 
 /**
- * Whether the sandbox starts here, asked with a script that needs nothing else.
+ * Whether the sandbox and the tools the script is promised start here.
  * An installed bubblewrap is not enough: a kernel setting can still refuse it.
  */
 const isSandboxWorking: CheckRunner['isWorking'] = async (context) => {
@@ -288,7 +294,10 @@ const isSandboxWorking: CheckRunner['isWorking'] = async (context) => {
     const tree = path.join(folder, 'tree');
 
     context.effects.mkdir(tree);
-    context.effects.writeFile(script, 'echo present\n');
+    context.effects.writeFile(
+      script,
+      'git --version >/dev/null && node -e 0 && echo present\n'
+    );
 
     return (await runCheckInSandbox(context, {script, tree})) === 'present';
   } catch {

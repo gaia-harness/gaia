@@ -17,7 +17,10 @@ import {isCriticalOrMajor} from './state.js';
  * Whether the run would park on `finding` only because nothing fixed it. A
  * failing security test parks for what this run's own fix did, and a
  * requirement conflict for a decision a person owes. A finding marked security
- * only for its file is not one its reviewer called a security problem.
+ * only for its file or its words is not one its reviewer called a security
+ * problem. One whose abandoned fix discarded a failing security test keeps the
+ * run from ending clean whatever is proven, and only a park on the finding
+ * itself offers both for an accept.
  */
 const isUnfixedPark = (context: FlowContext, finding: Finding): boolean => {
   if (
@@ -25,6 +28,9 @@ const isUnfixedPark = (context: FlowContext, finding: Finding): boolean => {
     !isCriticalOrMajor(finding) ||
     finding.challenger === 'requirement-conflict' ||
     finding.discardedTestTargets !== undefined ||
+    context.state.findings.some(({discardedTestTargets}) =>
+      discardedTestTargets?.includes(finding.id)
+    ) ||
     finding.source.startsWith('security-test-')
   ) {
     return false;

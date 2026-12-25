@@ -37729,7 +37729,7 @@ var runCheckInSandbox = async (context, { script: script2, tree }) => {
   effects.mkdir(scratch);
   const tools = [];
   for (const name of TOOLS) {
-    const program = commandPath(context, name);
+    const program = name === "node" ? realpathSync4(process.execPath) : commandPath(context, name);
     if (program !== void 0) {
       succeeded("ln", effects.run("ln", ["-s", program, path60.join(bin, name)]));
       if (!isUnder(program, [...MACOS_READABLE, ...LINUX_READABLE])) {
@@ -37778,7 +37778,10 @@ var isSandboxWorking = async (context) => {
     const script2 = path60.join(folder, "check.sh");
     const tree = path60.join(folder, "tree");
     context.effects.mkdir(tree);
-    context.effects.writeFile(script2, "echo present\n");
+    context.effects.writeFile(
+      script2,
+      "git --version >/dev/null && node -e 0 && echo present\n"
+    );
     return await runCheckInSandbox(context, { script: script2, tree }) === "present";
   } catch {
     return false;
@@ -37989,7 +37992,9 @@ var provePreexisting = async (context, finding, runner) => {
 
 // src/audit/preexisting-settle.ts
 var isUnfixedPark = (context, finding) => {
-  if (!isFlagged(finding) || !isCriticalOrMajor(finding) || finding.challenger === "requirement-conflict" || finding.discardedTestTargets !== void 0 || finding.source.startsWith("security-test-")) {
+  if (!isFlagged(finding) || !isCriticalOrMajor(finding) || finding.challenger === "requirement-conflict" || finding.discardedTestTargets !== void 0 || context.state.findings.some(
+    ({ discardedTestTargets }) => discardedTestTargets?.includes(finding.id)
+  ) || finding.source.startsWith("security-test-")) {
     return false;
   }
   return finding.outcome === "open" || isProtectedCritical(finding) || finding.outcome === "scope-exceeded" && !isAcceptedFinding(settlingAccepts(context.state), finding);
