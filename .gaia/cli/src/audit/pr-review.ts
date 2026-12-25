@@ -177,7 +177,8 @@ const attemptReview = async (
   const report = readReport(context.effects.readFile(output) ?? '', result);
 
   // A second call cut off before it copied the first one's findings loses none.
-  // One that took its marker out had weighed them all, whatever cut it off then.
+  // One with findings and no marker had weighed them all, whatever cut it off
+  // then; an empty one may never have started its report.
   const isWhole =
     isUsable(report) || (!report.isUnfinished && report.findings.length > 0);
 

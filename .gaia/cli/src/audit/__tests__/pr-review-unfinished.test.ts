@@ -202,7 +202,7 @@ describe('a PR review cut off before its report is whole', () => {
     }
   );
 
-  test('an entry that says the report is finished is no finding', async () => {
+  test('an entry that says the report is finished is no finding, but a finding with the same key is', async () => {
     const {context} = setup([
       {
         report: [
