@@ -9,6 +9,7 @@ import {FixAbandoned} from './fix-abandoned.js';
 import type {Writer} from './fix-writer.js';
 import type {Finding, FlowContext} from './state.js';
 import {git, isRecord, stringOrEmpty} from './step-helpers.js';
+import {listUntrackedPaths} from './tree-check.js';
 
 /**
  * The files the round's earlier fixes changed, which a finding's repair may be
@@ -73,7 +74,7 @@ export type FixSession = {
   listedFiles?: ReadonlyMap<string, readonly string[]>;
   /** The release manifest drift the round opened with; undefined when the check gave no report or did not run. */
   manifestBaseline?: ReadonlySet<string>;
-  /** Files no longer the fix's to stage: a restore removed them because its tree never held them, or the round's earlier fix deleted them. */
+  /** Files no longer the fix's to stage: a restore removed them because its tree never held them, or an earlier fix of the round deleted them. */
   removedPaths?: Set<string>;
   /** The gate steps repaired so far, across this fix's gate and its rerun after a drop. */
   repairedSteps: Set<string>;
@@ -112,20 +113,6 @@ export const listTrackedChanges = (
 
 export const trackedChanges = (context: FlowContext): string[] =>
   listTrackedChanges(context) ?? [];
-
-/** The untracked files; undefined when git cannot list them. */
-export const listUntrackedPaths = (
-  context: FlowContext
-): string[] | undefined => {
-  // NUL-separated: git quotes a non-ASCII path in its line output, and a quoted
-  // path matches nothing it is compared with.
-  const listed = git(
-    context,
-    ...gitZArgs('ls-files', ['--others', '--exclude-standard'])
-  );
-
-  return listed.exitCode === 0 ? splitZStream(listed.stdout) : undefined;
-};
 
 export const untrackedPaths = (context: FlowContext): string[] =>
   listUntrackedPaths(context) ?? [];
@@ -200,25 +187,39 @@ export const stageIndexCopy = (
 };
 
 /**
- * The tree id of the working content now, written through a copy of the
- * index so no ref and no real index changes.
+ * The tree id of the working content now, written through a copy of the index
+ * (`indexFile`) so no ref and no real index changes, or git's error output.
  */
-export const workingTreeId = (session: FixSession, name: string): string => {
-  const indexFile = path.join(session.folder, `index-${name}`);
-  const staged = stageIndexCopy(session.context, indexFile);
-  const written = session.context.effects.run(
+export const writeWorkingTree = (
+  context: FlowContext,
+  indexFile: string
+): {error: string} | {tree: string} => {
+  const staged = stageIndexCopy(context, indexFile);
+  const written = context.effects.run(
     'git',
-    ['-C', session.context.root, 'write-tree'],
+    ['-C', context.root, 'write-tree'],
     {env: {...process.env, GIT_INDEX_FILE: indexFile}}
   );
 
-  if (!staged.isStaged || written.exitCode !== 0) {
+  return staged.isStaged && written.exitCode === 0 ?
+      {tree: written.stdout.trim()}
+    : {error: `${staged.stderr}${written.stderr}`};
+};
+
+/** `writeWorkingTree` for a step that cannot go on without it. */
+export const workingTreeId = (session: FixSession, name: string): string => {
+  const written = writeWorkingTree(
+    session.context,
+    path.join(session.folder, `index-${name}`)
+  );
+
+  if ('error' in written) {
     throw new Error(
-      `could not snapshot the working tree: ${staged.stderr}${written.stderr}`.trim()
+      `could not snapshot the working tree: ${written.error}`.trim()
     );
   }
 
-  return written.stdout.trim();
+  return written.tree;
 };
 
 /**

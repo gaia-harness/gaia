@@ -62,10 +62,12 @@ type Occurrence = LabelRow['occurrences'][number];
 
 /** Whether `review` shows a finding at `line` of `file` under the replayed plan. */
 const isShown = (
-  {shown}: ReplayedRun,
+  {plan, shown}: ReplayedRun,
   review: RaisingReview,
   {file, line}: {file: string; line: number}
 ): boolean => {
+  if (plan.tier === 'prose') return false;
+
   const scope = review === 'whole' ? 'everything' : shown[review];
 
   if (scope === undefined) return false;
@@ -102,10 +104,11 @@ const isHandedOn = (
     ({file, id}) => id === handedOn && file !== PR_BODY_FILE
   );
 
-const PR_REVIEW_STEP = /^pr-review(?:-\d+)?$/;
+// A call made again runs under its step's name with `-rerun` added.
+const PR_REVIEW_STEP = /^pr-review(?:-\d+)?(?:-rerun)?$/;
 // The second pull request review of a narrow rerun, which reads the whole pull
 // request.
-const WHOLE_PR_REVIEW_STEP = /^pr-review-whole(?:-\d+)?$/;
+const WHOLE_PR_REVIEW_STEP = /^pr-review-whole(?:-\d+)?(?:-rerun)?$/;
 
 type RaisingReview = 'whole' | NarrowedReview;
 

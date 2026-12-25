@@ -8,12 +8,12 @@ import {
   deadlineSecondsFor,
   isVersionAtLeast,
   shapeArguments,
-  snapshotTree,
   unfinishedPark,
 } from '../model.js';
+import {snapshotTree} from '../tree-check.js';
 import {deferred} from './deferred.js';
 import type {FakeEffects} from './fake-effects.js';
-import {fakeEffects, ok} from './fake-effects.js';
+import {fakeEffects, modelContext, ok, pendingChild} from './fake-effects.js';
 
 const FOLDER = '/main/.gaia/local/runs/feat/x/audit/t';
 
@@ -27,15 +27,8 @@ const spec = (overrides: Partial<CallSpec> = {}): CallSpec => ({
   ...overrides,
 });
 
-const contextFor = (effects: FakeEffects): ModelContext => ({
-  auditFolder: FOLDER,
-  children: new Set(),
-  effects,
-  machineryRoot: '/machinery',
-  readOnlySettingsFile: '/settings.json',
-  root: '/tree',
-  writeSettingsFile: '/write-settings.json',
-});
+const contextFor = (effects: FakeEffects): ModelContext =>
+  modelContext(effects, FOLDER);
 
 const FILES = {
   auditFolder: '/main/.gaia/local/runs/feat/x/audit/t',
@@ -343,6 +336,36 @@ describe('callModel', () => {
       isOk: false,
       isRateLimited,
     });
+  });
+
+  test('a child stopped after it printed a successful result keeps its answer', async () => {
+    const child = pendingChild(900);
+    const effects = fakeEffects({
+      onSpawn: (spec_, fake) => {
+        fake.files.set(
+          spec_.stdoutFile,
+          JSON.stringify({is_error: false, result: 'done', type: 'result'})
+        );
+
+        return child;
+      },
+    });
+    const calling = callModel(contextFor(effects), spec());
+
+    effects.advance(900_000);
+    child.finish(null);
+
+    await expect(calling).resolves.toMatchObject({
+      isOk: true,
+      isTimedOut: false,
+      result: 'done',
+    });
+  });
+
+  test('a child that exits 0 with no output is cut off, not an answer', async () => {
+    const result = await callModel(contextFor(fakeEffects()), spec());
+
+    expect(result).toMatchObject({isCutOff: true, isOk: false});
   });
 
   test('a failed child with any other error is not rate-limited', async () => {

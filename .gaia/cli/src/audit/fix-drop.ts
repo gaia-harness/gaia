@@ -18,13 +18,13 @@ import type {FixSession} from './fix-session.js';
 import {
   declaredPaths,
   listTrackedChanges,
-  listUntrackedPaths,
   readResult,
   restoreFromTree,
 } from './fix-session.js';
 import {isHeldAsSecurity} from './run-security.js';
 import type {Finding} from './state.js';
 import {logEvent} from './state.js';
+import {listUntrackedPaths} from './tree-check.js';
 
 /** What a separable drop takes out of the tree. */
 type Drop = {

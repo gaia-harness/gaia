@@ -10,8 +10,10 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {prReviewPath} from '../bounded-rounds.js';
 import type {DetachedSpec, Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
+import {flowSteps} from '../flow-steps.js';
 import {writeReadOnlySettings} from '../isolation.js';
 import type {ModelContext} from '../model.js';
 import {callModel} from '../model.js';
@@ -199,6 +201,19 @@ test('an untracked file present at the start does not stop the two reviews', asy
   await expect(
     runReviewPair(context, {label: 'Review', step: 'review'}, 'HEAD...HEAD')
   ).resolves.toMatchObject({prReview: [], review: []});
+});
+
+test('an untracked file does not stop the PR review a rerun after an accepted park starts with', async () => {
+  const {context} = setup((spec) => {
+    writeFileSync(outputPath(spec), '[]');
+
+    return {};
+  });
+
+  writeFileSync(path.join(context.root, 'notes.txt'), 'scratch\n');
+  await prReviewPath({context, heldOut: [], steps: flowSteps});
+
+  expect(context.state.hasPrReviewRun).toBe(true);
 });
 
 /** Runs the guard hook the audit's own read-only settings register, on `command`. */

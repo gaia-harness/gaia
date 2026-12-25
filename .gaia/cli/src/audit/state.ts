@@ -218,6 +218,8 @@ export const appendEvent = (
 export type AuditState = {
   /** A person's accepts that cleared this head's park, when they did. */
   accepted: Acceptance[];
+  /** The GitHub Actions runs the CI wait cancelled and has not started again. */
+  ciLeftCancelled?: string[];
   ciPreexisting: string[];
   /**
    * The leftovers no finding raised that an earlier run's record holds, kept

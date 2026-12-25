@@ -94,6 +94,43 @@ describe('the wording check beside a fix review', () => {
     expect(checksOf(run)).toEqual(['fix-review-1-wording head-1..c1']);
   });
 
+  test('with no suite due, both check the tree against how it stood before either started', async () => {
+    const run = wordingHarness({reviews: {review: [MAJOR]}});
+    const effects = run.context.effects as FakeEffects;
+    const {run: runCommand} = effects;
+    const {readProse, runReview} = run.steps;
+    const trees: (string | undefined)[] = [];
+    let status = '';
+
+    effects.run = (command, args, options) =>
+      args.includes('--porcelain') ?
+        ok(status)
+      : runCommand(command, args, options);
+
+    run.steps.readProse = async (...args) => {
+      trees.push(args[0].beside?.treeBefore);
+      status = '?? stray';
+
+      return readProse(...args);
+    };
+
+    run.steps.runReview = async (...args) => {
+      if (args[1].step === 'fix-review-1') {
+        trees.push(args[0].beside?.treeBefore);
+        status = '?? stray';
+      }
+
+      return runReview(...args);
+    };
+
+    await runFlow(run.context, run.steps);
+
+    expect(trees).toHaveLength(2);
+    expect(trees[0]).toBeDefined();
+    expect(trees[1]).toBe(trees[0]);
+    expect(trees[0]).not.toContain('stray');
+  });
+
   test('its finding is fixed with what the review found, and the next check reads only the new commit', async () => {
     const run = wordingHarness(
       {reviews: {'fix-review-1': [{...MAJOR, line: 40}], review: [MAJOR]}},

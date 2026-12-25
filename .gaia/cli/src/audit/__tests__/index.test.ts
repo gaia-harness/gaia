@@ -356,6 +356,9 @@ describe('offerLine', () => {
   });
 });
 
+const driverReason = (errorClass: string): string =>
+  `driver error: ${errorClass}, details recorded locally`;
+
 describe('runAudit', () => {
   test('a refused preflight exits 2 before any model call or GitHub write', async () => {
     const effects = passingEffects((call) =>
@@ -908,6 +911,20 @@ describe('runAudit', () => {
     expect(output.stdout).toBe(`audit interrupted head ${HEAD}\n`);
   });
 
+  test('an interrupted run names the CI run it left cancelled', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.state.ciLeftCancelled = ['99'];
+
+      throw new AuditStop('interrupted', 'the driver received SIGTERM');
+    });
+
+    expect(recordOf(effects).reason).toBe(
+      'the driver received SIGTERM; rerun GitHub Actions run(s) 99, which the audit cancelled and did not start again'
+    );
+  });
+
   test("an interrupted run records the earlier run's leftovers after its own", async () => {
     const effects = passingEffects();
     const own = {class: 'audit-x', line: 0, path: '-', summary: 'this run'};
@@ -929,7 +946,7 @@ describe('runAudit', () => {
 
     await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(1);
     expect(recordOf(effects)).toMatchObject({
-      reason: 'driver error: details recorded locally',
+      reason: 'driver error: TypeError, details recorded locally',
       verdict: 'parked',
     });
     expect(parkCall(effects)).toBeDefined();
@@ -951,20 +968,19 @@ describe('runAudit', () => {
   // Raw output reaches the audit as a thrown error or as a failed step that
   // parks. Either way the published surfaces get none of it.
   const rawOutput = 'boom PLANTED-MARKER /private/a.ts';
-  const driverReason = 'driver error: details recorded locally';
 
   test.each<[string, number, string, boolean, AuditFlow]>([
     [
       'a driver error',
       1,
-      driverReason,
+      driverReason('TypeError'),
       true,
       throwing(new TypeError(rawOutput)),
     ],
     [
       "a driver error carrying a failed command's stderr",
       1,
-      driverReason,
+      driverReason('Error'),
       true,
       async () => {
         succeeded('gh pr view', fail(rawOutput));
@@ -1248,6 +1264,11 @@ describe('runAudit', () => {
 
     effects.spawnDetached = (spec) => {
       recordSpawn(spec);
+
+      // The one that exits by itself printed its result.
+      if (effects.spawned.length === 2) {
+        effects.files.set(spec.stdoutFile, JSON.stringify({result: 'done'}));
+      }
 
       return children[effects.spawned.length - 1] ?? pendingChild(0);
     };
@@ -2155,7 +2176,7 @@ describe('a park that stopped on findings', () => {
       'passed',
       1,
       'parked',
-      'driver error: details recorded locally',
+      'driver error: Error, details recorded locally',
       'cannot read the review-brief prompt',
     ],
     [
@@ -2164,7 +2185,7 @@ describe('a park that stopped on findings', () => {
       'unstarted',
       1,
       'parked',
-      'driver error: details recorded locally',
+      'driver error: Error, details recorded locally',
       'cannot read the review-brief prompt',
     ],
   ])(
