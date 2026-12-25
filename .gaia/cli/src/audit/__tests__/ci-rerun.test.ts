@@ -24,10 +24,13 @@ const stuckOn = (
   runs: object[],
   waits: number[],
   {
+    isCancelSlow = false,
     isRerunHung = false,
     isRerunRefused = false,
     required,
   }: {
+    /** The cancelled run still reads as going when the wait for its end is over. */
+    isCancelSlow?: boolean;
     /** The new attempt never ends. */
     isRerunHung?: boolean;
     isRerunRefused?: boolean;
@@ -65,7 +68,9 @@ const stuckOn = (
       rerun.add(id);
     }
 
-    if (!rerun.has(id)) return ok('1 completed\n');
+    if (!rerun.has(id)) {
+      return ok(isCancelSlow ? '1 in_progress\n' : '1 completed\n');
+    }
 
     return ok(isRerunHung ? '2 in_progress\n' : '2 completed\n');
   };
@@ -112,6 +117,27 @@ describe('waitForCi on a check that never finishes', () => {
 
     await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
     expect(ghRuns()).toEqual(['cancel 77', 'rerun 77']);
+  });
+
+  test('a cancelled run slow to end is still started again', async () => {
+    const {context, ghRuns} = stuckOn([running('test', '99')], [5, 0], {
+      isCancelSlow: true,
+    });
+
+    await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
+    expect(ghRuns()).toEqual(['cancel 99', 'rerun 99']);
+  });
+
+  test('names a run it cancelled and could not start again', async () => {
+    const {context} = stuckOn([running('test', '99')], [5, 0], {
+      isRerunRefused: true,
+    });
+
+    await expect(waitForCi(context)).rejects.toMatchObject({
+      isUnfinishedOnly: true,
+      message:
+        'CI did not finish, and the audit cancelled GitHub Actions run 99 but could not start it again: rerun it',
+    });
   });
 
   test('parks without reading the checks again while the new attempt has not finished', async () => {

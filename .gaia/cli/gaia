@@ -36049,7 +36049,7 @@ var tailPerJob = (lines2, {
 
 // src/audit/ci-rerun.ts
 var POLL_SECONDS = 10;
-var CANCEL_POLLS = 5 * 60 / POLL_SECONDS;
+var CANCEL_POLLS = 7 * 60 / POLL_SECONDS;
 var RERUN_POLLS = 45 * 60 / POLL_SECONDS;
 var pollUntil = async (context, polls, isDone) => {
   for (let poll = 1; poll <= polls; poll += 1) {
@@ -36089,39 +36089,42 @@ var attemptOf = (context, run84) => {
 };
 var restart = async (context, run84) => {
   const stuck = attemptOf(context, run84);
-  if (stuck === void 0) return void 0;
-  gh(context, "cancel", run84);
-  const hasEnded2 = await pollUntil(
+  if (stuck === void 0) return { isLeftCancelled: false, run: run84 };
+  const isCancelled = gh(context, "cancel", run84).isOk;
+  await pollUntil(
     context,
     CANCEL_POLLS,
     () => attemptOf(context, run84)?.isCompleted === true
   );
-  return hasEnded2 && gh(context, "rerun", run84).isOk ? stuck.number : void 0;
+  return gh(context, "rerun", run84).isOk ? { isLeftCancelled: false, number: stuck.number, run: run84 } : { isLeftCancelled: isCancelled, run: run84 };
 };
-var rerunAll = async (context, runs) => {
-  const cancelled = await Promise.all(
-    runs.map(async (run84) => ({ number: await restart(context, run84), run: run84 }))
-  );
-  if (cancelled.some(({ number: number4 }) => number4 === void 0)) return false;
-  return pollUntil(
+var waitForReruns = async (context, restarts) => (
+  // Until a new attempt is done, the head can still show the cancelled one's
+  // checks: a failure, or a skipped job that reads as a pass.
+  pollUntil(
     context,
     RERUN_POLLS,
-    () => cancelled.every(({ number: number4 = 0, run: run84 }) => {
+    () => restarts.every(({ number: number4 = 0, run: run84 }) => {
       const now = attemptOf(context, run84);
       return now !== void 0 && now.number > number4 && now.isCompleted;
     })
-  );
-};
+  )
+);
+var notRerun = { isFinished: false, leftCancelled: [] };
 var rerunStuckChecks = async (context, { head, required: required2 }) => {
-  if (required2.length === 0) return false;
+  if (required2.length === 0) return notRerun;
   const rows = readRows(context, head);
-  if (rows === void 0) return false;
+  if (rows === void 0) return notRerun;
   const stuck = required2.filter((name) => stateOf(rows, name) === "pending");
-  if (stuck.length === 0) return true;
+  if (stuck.length === 0) return { isFinished: true, leftCancelled: [] };
   const runs = stuckRuns(rows, stuck);
-  const isRerun = runs.length > 0 && await rerunAll(context, runs);
-  logEvent(context, { isRerun, kind: "ci-rerun", runs, stuck });
-  return isRerun;
+  const restarts = await Promise.all(
+    runs.map(async (run84) => restart(context, run84))
+  );
+  const isRerun = restarts.length > 0 && restarts.every(({ number: number4 }) => number4 !== void 0) && await waitForReruns(context, restarts);
+  const leftCancelled = restarts.filter(({ isLeftCancelled }) => isLeftCancelled).map(({ run: run84 }) => run84);
+  logEvent(context, { isRerun, kind: "ci-rerun", leftCancelled, runs, stuck });
+  return { isFinished: isRerun, leftCancelled };
 };
 
 // src/audit/ci.ts
@@ -36350,8 +36353,13 @@ var waitForCi = async (context) => {
   if (first.kind !== "unfinished") return first;
   const required2 = readRequiredNames(context);
   const head = currentHead(context);
-  const isWorthWaiting = required2 !== void 0 && head !== "" && await rerunStuckChecks(context, { head, required: required2 });
-  const second = isWorthWaiting ? await waitOnce(context) : first;
+  const rerun = required2 === void 0 || head === "" ? void 0 : await rerunStuckChecks(context, { head, required: required2 });
+  if (rerun !== void 0 && rerun.leftCancelled.length > 0) {
+    throw unfinishedPark(
+      `CI did not finish, and the audit cancelled GitHub Actions run ${rerun.leftCancelled.join(", ")} but could not start it again: rerun it`
+    );
+  }
+  const second = rerun?.isFinished === true ? await waitOnce(context) : first;
   if (second.kind === "unfinished") throw unfinishedPark("CI did not finish");
   return second;
 };
@@ -40649,20 +40657,28 @@ var buildBundle = (context, directory) => {
 };
 
 // src/audit/pr-review-report.ts
-var isUnfinishedEntry = (entry) => isRecord(entry) && entry.unfinished === true;
+var isMarker = (entry) => isRecord(entry) && entry.unfinished !== void 0;
+var placeAndSummary = (finding) => isRecord(finding) ? JSON.stringify([finding.file, finding.line, finding.summary]) : JSON.stringify(finding);
+var withEarlier = (findings, earlier) => {
+  const held = new Set(findings.map((finding) => placeAndSummary(finding)));
+  return [
+    ...findings,
+    ...earlier.filter((finding) => !held.has(placeAndSummary(finding)))
+  ];
+};
 var readReport2 = (text, {
   isRetried = false,
   isTimedOut = false
 }) => {
   const entries = parseArray(text);
-  const unfinished = entries?.find((entry) => isUnfinishedEntry(entry));
-  const read = Array.isArray(unfinished?.read) ? unfinished.read : [];
+  const marker = entries?.find((entry) => isMarker(entry));
+  const read = Array.isArray(marker?.read) ? marker.read : [];
   return {
-    findings: (entries ?? []).filter((entry) => !isUnfinishedEntry(entry)),
+    findings: (entries ?? []).filter((entry) => !isMarker(entry)),
     isReadable: entries !== void 0,
     isRetried,
     isTimedOut,
-    isUnfinished: unfinished !== void 0,
+    isUnfinished: marker !== void 0 && marker.unfinished !== false,
     read: read.filter((file2) => typeof file2 === "string"),
     text
   };
@@ -40792,7 +40808,10 @@ var attemptReview = async (context, paths, previous) => {
     throw unfinishedPark(PR_REVIEWER_CHANGED_TREE);
   }
   const report2 = readReport2(context.effects.readFile(output2) ?? "", result);
-  return isUsable(report2) || report2.findings.length > 0 ? report2 : { ...report2, findings: cutOff?.findings ?? [] };
+  return isUsable(report2) ? report2 : {
+    ...report2,
+    findings: withEarlier(report2.findings, cutOff?.findings ?? [])
+  };
 };
 var readPrReview = async (context, {
   step = "pr-review",
@@ -41030,7 +41049,8 @@ var evaluate = async (context, elements) => {
     agent: "worthiness-evaluator",
     kind: "worthiness",
     label: "Test value check",
-    // The verdict file is all it writes, and half of one would read as whole.
+    // The verdict file is all it writes, and one the first try left would be
+    // recorded as the second's.
     prepareRetry: () => {
       context.effects.run("rm", ["-f", "--", verdictFile]);
       return prompt;

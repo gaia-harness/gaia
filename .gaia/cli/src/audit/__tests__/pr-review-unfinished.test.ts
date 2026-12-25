@@ -105,6 +105,18 @@ describe('a PR review cut off before its report is whole', () => {
       ['early'],
     ],
     [
+      'a second call cut off before it took the first one’s findings over',
+      [
+        {
+          report: [unfinished(), found('early'), found('both')],
+          result: KILLED,
+        },
+        {report: [unfinished(), found('both'), found('new')], result: KILLED},
+      ],
+      'the PR review ran out of time',
+      ['both', 'new', 'early'],
+    ],
+    [
       'a second call that ends with its report still marked unfinished',
       [
         {report: [unfinished()], result: KILLED},
@@ -180,6 +192,17 @@ describe('a PR review cut off before its report is whole', () => {
       );
     }
   );
+
+  test('an entry that says the report is finished is no finding', async () => {
+    const {context} = setup([
+      {report: [{read: ['src/a.ts'], unfinished: false}, found('early')]},
+    ]);
+
+    await runPrReview(context);
+
+    expect(summaries(context)).toEqual(['early']);
+    expect(context.state.hasPrReviewRun).toBe(true);
+  });
 
   test('stops an audit whose first review beside it succeeded', async () => {
     const {context} = setup([

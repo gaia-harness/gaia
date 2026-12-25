@@ -23,8 +23,9 @@ type StepSpec = Omit<CallSpec, 'deadlineSeconds'>;
 // the minute.
 const DEFAULT_LIMIT_WAIT_MILLISECONDS = 60_000;
 
-// As long as most calls may run. A limit that ends later is a usage limit, hours
-// or days away: the audit stops as interrupted at once and is run again then.
+// As long as most calls may run. A limit that ends later is a usage limit, which
+// can be hours or days away: the audit stops as interrupted at once and is run
+// again then.
 const MAXIMUM_LIMIT_WAIT_MILLISECONDS = 15 * 60_000;
 
 const WAIT_STEP_MILLISECONDS = 5000;
@@ -65,8 +66,8 @@ const limitWait = (context: RetryContext, result: CallResult): number =>
 /**
  * Runs `spec` through `call`, and once more when it failed in a way a second
  * try can clear. The second try's outcome stands, whatever it is: a result the
- * caller reads as it reads any failed call, or the park of a call that left
- * files in the tree twice.
+ * caller reads like any other call's, or the park of a call that left files in
+ * the tree twice.
  */
 export const callWithRetry = async (
   context: RetryContext,

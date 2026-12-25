@@ -190,7 +190,8 @@ const evaluate = async (
     agent: 'worthiness-evaluator',
     kind: 'worthiness',
     label: 'Test value check',
-    // The verdict file is all it writes, and half of one would read as whole.
+    // The verdict file is all it writes, and one the first try left would be
+    // recorded as the second's.
     prepareRetry: () => {
       context.effects.run('rm', ['-f', '--', verdictFile]);
 

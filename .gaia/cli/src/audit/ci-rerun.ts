@@ -7,9 +7,9 @@ import {GH_TIMEOUT_SECONDS, sleep} from './step-helpers.js';
 
 const POLL_SECONDS = 10;
 
-// GitHub ends a cancelled run within seconds, or after the cleanup steps of its
-// jobs.
-const CANCEL_POLLS = (5 * 60) / POLL_SECONDS;
+// GitHub ends a cancelled run within seconds, after the cleanup steps of its
+// jobs, or by force after five minutes.
+const CANCEL_POLLS = (7 * 60) / POLL_SECONDS;
 
 // As long as the CI wait before it.
 const RERUN_POLLS = (45 * 60) / POLL_SECONDS;
@@ -82,77 +82,97 @@ const attemptOf = (context: FlowContext, run: string): Attempt | undefined => {
     );
 };
 
-/** Cancels `run` and starts it again; the number of the attempt cancelled, undefined when GitHub did not. */
-const restart = async (
-  context: FlowContext,
-  run: string
-): Promise<number | undefined> => {
+type Restart = {
+  /** It was cancelled and could not be started again. */
+  isLeftCancelled: boolean;
+  /** The attempt it replaced; undefined when no new one started. */
+  number?: number;
+  run: string;
+};
+
+/** Cancels `run` and starts it again. */
+const restart = async (context: FlowContext, run: string): Promise<Restart> => {
   const stuck = attemptOf(context, run);
 
-  if (stuck === undefined) return undefined;
+  if (stuck === undefined) return {isLeftCancelled: false, run};
 
   // A run can end by itself just before this, and then refuses to be cancelled;
   // its status is what counts.
-  gh(context, 'cancel', run);
+  const isCancelled = gh(context, 'cancel', run).isOk;
 
-  const hasEnded = await pollUntil(
+  await pollUntil(
     context,
     CANCEL_POLLS,
     () => attemptOf(context, run)?.isCompleted === true
   );
 
-  return hasEnded && gh(context, 'rerun', run).isOk ? stuck.number : undefined;
+  // Tried even when no read showed the end: a run left cancelled is worse than
+  // one that hangs.
+  return gh(context, 'rerun', run).isOk ?
+      {isLeftCancelled: false, number: stuck.number, run}
+    : {isLeftCancelled: isCancelled, run};
 };
 
-/** Starts every one of `runs` again and waits for their new attempts; false, without that wait, when any could not be started. */
-const rerunAll = async (
+/** Waits for the new attempt of every one of `restarts`; false when one does not end. */
+const waitForReruns = async (
   context: FlowContext,
-  runs: readonly string[]
-): Promise<boolean> => {
-  const cancelled = await Promise.all(
-    runs.map(async (run) => ({number: await restart(context, run), run}))
-  );
-
-  if (cancelled.some(({number}) => number === undefined)) return false;
-
+  restarts: readonly Restart[]
+): Promise<boolean> =>
   // Until a new attempt is done, the head can still show the cancelled one's
   // checks: a failure, or a skipped job that reads as a pass.
-  return pollUntil(context, RERUN_POLLS, () =>
-    cancelled.every(({number = 0, run}) => {
+  pollUntil(context, RERUN_POLLS, () =>
+    restarts.every(({number = 0, run}) => {
       const now = attemptOf(context, run);
 
       return now !== undefined && now.number > number && now.isCompleted;
     })
   );
+
+export type CiRerun = {
+  /** The checks finished, so CI can be read again. */
+  isFinished: boolean;
+  /** The runs it cancelled and could not start again. */
+  leftCancelled: readonly string[];
 };
+
+const notRerun: CiRerun = {isFinished: false, leftCancelled: []};
 
 /**
  * Cancels and reruns the GitHub Actions runs behind the `required` checks still
- * unfinished on `head`. True when they finished and CI can be read again; a
+ * unfinished on `head`, and waits for the new attempts once every run has one. A
  * check no run here stands behind (a status another service posts, a job held
  * for approval) cannot be rerun.
  */
 export const rerunStuckChecks = async (
   context: FlowContext,
   {head, required}: {head: string; required: readonly string[]}
-): Promise<boolean> => {
+): Promise<CiRerun> => {
   // With no required check, none can be the stuck one, and waiting again would
   // only spend the bound a second time.
-  if (required.length === 0) return false;
+  if (required.length === 0) return notRerun;
 
   const rows = readRows(context, head);
 
-  if (rows === undefined) return false;
+  if (rows === undefined) return notRerun;
 
   const stuck = required.filter((name) => stateOf(rows, name) === 'pending');
 
   // The last one finished as the wait gave up.
-  if (stuck.length === 0) return true;
+  if (stuck.length === 0) return {isFinished: true, leftCancelled: []};
 
   const runs = stuckRuns(rows, stuck);
-  const isRerun = runs.length > 0 && (await rerunAll(context, runs));
+  const restarts = await Promise.all(
+    runs.map(async (run) => restart(context, run))
+  );
+  const isRerun =
+    restarts.length > 0 &&
+    restarts.every(({number}) => number !== undefined) &&
+    (await waitForReruns(context, restarts));
+  const leftCancelled = restarts
+    .filter(({isLeftCancelled}) => isLeftCancelled)
+    .map(({run}) => run);
 
-  logEvent(context, {isRerun, kind: 'ci-rerun', runs, stuck});
+  logEvent(context, {isRerun, kind: 'ci-rerun', leftCancelled, runs, stuck});
 
-  return isRerun;
+  return {isFinished: isRerun, leftCancelled};
 };

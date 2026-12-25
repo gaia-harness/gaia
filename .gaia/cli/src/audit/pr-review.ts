@@ -17,6 +17,7 @@ import {
   readReport,
   restartLines,
   stopReason,
+  withEarlier,
 } from './pr-review-report.js';
 import {isCarried} from './re-report.js';
 import {addFindings} from './review.js';
@@ -176,9 +177,12 @@ const attemptReview = async (
   const report = readReport(context.effects.readFile(output) ?? '', result);
 
   // A second call cut off before it copied the first one's findings loses none.
-  return isUsable(report) || report.findings.length > 0 ?
-      report
-    : {...report, findings: cutOff?.findings ?? []};
+  return isUsable(report) ? report : (
+      {
+        ...report,
+        findings: withEarlier(report.findings, cutOff?.findings ?? []),
+      }
+    );
 };
 
 /** What the PR review answered, before any of it is recorded. */

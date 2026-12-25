@@ -21,10 +21,30 @@ export type PrReviewReport = {
   text: string;
 };
 
-const isUnfinishedEntry = (
+// `false` too: a reviewer may close its report by changing the entry instead of
+// taking it out, and a finding never carries the key.
+const isMarker = (
   entry: unknown
-): entry is {read?: unknown; unfinished: true} =>
-  isRecord(entry) && entry.unfinished === true;
+): entry is {read?: unknown; unfinished: unknown} =>
+  isRecord(entry) && entry.unfinished !== undefined;
+
+const placeAndSummary = (finding: unknown): string =>
+  isRecord(finding) ?
+    JSON.stringify([finding.file, finding.line, finding.summary])
+  : JSON.stringify(finding);
+
+/** `findings`, then those of `earlier` it does not hold word for word. */
+export const withEarlier = (
+  findings: readonly unknown[],
+  earlier: readonly unknown[]
+): readonly unknown[] => {
+  const held = new Set(findings.map((finding) => placeAndSummary(finding)));
+
+  return [
+    ...findings,
+    ...earlier.filter((finding) => !held.has(placeAndSummary(finding))),
+  ];
+};
 
 /** Reads what a reviewer call left in its report file. */
 export const readReport = (
@@ -35,15 +55,15 @@ export const readReport = (
   }: Pick<CallResult, 'isRetried' | 'isTimedOut'>
 ): PrReviewReport => {
   const entries = parseArray(text);
-  const unfinished = entries?.find((entry) => isUnfinishedEntry(entry));
-  const read = Array.isArray(unfinished?.read) ? unfinished.read : [];
+  const marker = entries?.find((entry) => isMarker(entry));
+  const read = Array.isArray(marker?.read) ? marker.read : [];
 
   return {
-    findings: (entries ?? []).filter((entry) => !isUnfinishedEntry(entry)),
+    findings: (entries ?? []).filter((entry) => !isMarker(entry)),
     isReadable: entries !== undefined,
     isRetried,
     isTimedOut,
-    isUnfinished: unfinished !== undefined,
+    isUnfinished: marker !== undefined && marker.unfinished !== false,
     read: read.filter((file): file is string => typeof file === 'string'),
     text,
   };

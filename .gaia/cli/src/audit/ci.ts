@@ -406,11 +406,18 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
 
   const required = readRequiredNames(context);
   const head = currentHead(context);
-  const isWorthWaiting =
-    required !== undefined &&
-    head !== '' &&
-    (await rerunStuckChecks(context, {head, required}));
-  const second = isWorthWaiting ? await waitOnce(context) : first;
+  const rerun =
+    required === undefined || head === '' ?
+      undefined
+    : await rerunStuckChecks(context, {head, required});
+
+  if (rerun !== undefined && rerun.leftCancelled.length > 0) {
+    throw unfinishedPark(
+      `CI did not finish, and the audit cancelled GitHub Actions run ${rerun.leftCancelled.join(', ')} but could not start it again: rerun it`
+    );
+  }
+
+  const second = rerun?.isFinished === true ? await waitOnce(context) : first;
 
   if (second.kind === 'unfinished') throw unfinishedPark('CI did not finish');
 
