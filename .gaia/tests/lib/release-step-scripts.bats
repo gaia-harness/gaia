@@ -284,3 +284,20 @@ run_publish_blocks() {
   [ "$status" -ne 0 ]
   grep -qE '^curl .*create-gaia\.tgz' calls.log
 }
+
+# bats test_tags=protected
+@test "/gaia-release stops when the create-gaia release branch already exists" {
+  cd "$BATS_TEST_TMPDIR" || return 1
+  local root="$BATS_TEST_TMPDIR/rerun"
+  make_release_checkouts "$root"
+  git -C "$root/create-gaia" branch release/9.9.9
+  step_blocks 12
+  fill_placeholders "$root/create-gaia" 9.9.9
+  local branch_block
+  branch_block="$(grep -l 'checkout -b' block-*.sh)"
+  [ -f "$branch_block" ]
+
+  cd "$root/gaia" || return 1
+  run bash "$BATS_TEST_TMPDIR/$branch_block"
+  [ "$status" -ne 0 ]
+}

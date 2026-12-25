@@ -179,6 +179,8 @@ The merge above is already queued, and this script issues no `gh pr merge` of it
 
 ### 11. Tag the squash commit
 
+When this step stops and the tag is not pushed, run `git checkout main` before you report.
+
 ```bash
 git checkout main || exit 1
 git pull --ff-only origin main || exit 1

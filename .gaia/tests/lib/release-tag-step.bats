@@ -120,3 +120,17 @@ move_main_on() {
   [ "$(git branch --show-current)" = main ]
   [ "$(git rev-parse HEAD)" = "$(git -C "$root/origin.git" rev-parse main)" ]
 }
+
+# bats test_tags=protected
+@test "/gaia-release stops after a failed tag command, although main can still be updated" {
+  cd "$BATS_TEST_TMPDIR" || return 1
+  step_blocks 11
+  fill_placeholders "$BATS_TEST_TMPDIR/create-gaia" 9.9.9
+  make_tag_checkout "$BATS_TEST_TMPDIR/refused" 0
+  printf '#!/bin/sh\nexit 1\n' > "$BATS_TEST_TMPDIR/refused/gaia/.gaia/cli/gaia-maintainer"
+  run_check_block "$BATS_TEST_TMPDIR/refused"
+  [ "$status" -eq 0 ]
+  cd "$BATS_TEST_TMPDIR/refused/gaia" || return 1
+  run bash "$BATS_TEST_TMPDIR/block-2.sh"
+  [ "$status" -ne 0 ]
+}
