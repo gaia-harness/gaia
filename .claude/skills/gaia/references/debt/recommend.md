@@ -18,7 +18,7 @@ The withheld list comes from the offer-time security read, in three arms. PUBLIC
 - Non-PRIVATE with the classification complete on every candidate: pass the security-class issue numbers, comma-separated. The list may be empty, and the budget option still shows.
 - Non-PRIVATE with the classification failed or absent: make no offer-mode call and show no budget option.
 
-Two failures cost the option and nothing else:
+Two failures:
 
 - A failed probe (no `probe.json`, because the probe exited non-zero): run offer mode without `--probe-report`, because the fix-time staleness screen re-checks the selected part.
 - A failed run, meaning a non-zero exit, output that is not JSON, or output lacking a `members` array: report one line saying the budget option could not be computed, and present the offer without it. The run does not stop.
