@@ -10,9 +10,9 @@ import type {CheckRunner} from './check-sandbox.js';
 import {isProtectedCritical} from './leftover-settle.js';
 import {hunksBetween, isLineRemoved, shiftedLine} from './line-shift.js';
 import {provePreexisting} from './preexisting-check.js';
-import {findingFile, isFlagged, statedProblem} from './run-security.js';
+import {isFlagged} from './run-security.js';
 import {sameDefectOrigin} from './same-defect.js';
-import {isRecordedPreexisting} from './security-record.js';
+import {isRecordedPreexisting, siteKey} from './security-record.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, severities} from './state.js';
 
@@ -38,39 +38,64 @@ const isFlaggedByReviewer = (
   );
 };
 
-// Whether the two cite one line, counted in the commit that raised each.
-const isSameLine = (
+// The line `recorded` cites as the commit `to` counts it; undefined when it is
+// gone there or git cannot say.
+const lineAt = (
+  context: FlowContext,
+  {line, raisedAt: from, trackedFile: file}: Finding,
+  to: string | undefined
+): number | undefined => {
+  if (from === to) return line;
+
+  if (
+    file === undefined ||
+    from === undefined ||
+    line === undefined ||
+    to === undefined
+  ) {
+    return undefined;
+  }
+
+  const hunks = hunksBetween(context, {file, from, to});
+
+  return hunks === undefined || isLineRemoved(line, hunks) ?
+      undefined
+    : shiftedLine(line, hunks);
+};
+
+// `siteKey` by the tracked file alone: a cited path no listing matched can be
+// cut short, and git answers for a path it does not know as for an unchanged one.
+const trackedSiteKey = ({trackedFile = '', ...cited}: Finding) =>
+  siteKey({...cited, file: trackedFile});
+
+// Whether the two are proven to cite one place and state one problem.
+const isSameSite = (
   context: FlowContext,
   recorded: Finding,
   raised: Finding
 ): boolean => {
-  const {line, raisedAt: from} = recorded;
-  const {raisedAt: to} = raised;
-
-  if (line === undefined || raised.line === undefined) {
-    return line === raised.line;
-  }
-
-  if (from === to) return line === raised.line;
-  if (from === undefined || to === undefined) return false;
-
-  const file = findingFile(recorded);
-  const hunks = hunksBetween(context, {file, from, to});
+  const {raisedAt} = raised;
+  const site = trackedSiteKey(raised);
 
   return (
-    hunks !== undefined &&
-    !isLineRemoved(line, hunks) &&
-    shiftedLine(line, hunks) === raised.line
+    site !== undefined &&
+    site ===
+      trackedSiteKey({
+        ...recorded,
+        line: lineAt(context, recorded, raisedAt),
+        raisedAt,
+      })
   );
 };
 
 /**
  * Drops from the run each of `found` that raises again a security finding
  * already recorded as on the merge base (reviews are never told of those), so
- * one problem is checked, fixed and counted once. It must cite the same file,
- * line and stated problem: a second instance stays its own finding and parks
- * unless it is proven too. The recorded one takes the higher severity of the
- * two. Returns whether a finding is still held, for the caller's own lists.
+ * one problem is checked, fixed and counted once. It must be proven to cite the
+ * same file and line, and state the same problem: any other, one that names no
+ * line or problem included, stays its own finding and parks unless it is proven
+ * too. The recorded one takes the higher severity of the two. Returns whether a
+ * finding is still held, for the caller's own lists.
  */
 export const dropRecordedReRaised = (
   context: FlowContext,
@@ -83,11 +108,8 @@ export const dropRecordedReRaised = (
     found.filter((raised) => {
       if (!isFlagged(raised)) return false;
 
-      const prior = recorded.find(
-        (entry) =>
-          findingFile(entry) === findingFile(raised) &&
-          statedProblem(entry.summary) === statedProblem(raised.summary) &&
-          isSameLine(context, entry, raised)
+      const prior = recorded.find((entry) =>
+        isSameSite(context, entry, raised)
       );
 
       if (prior === undefined) return false;
