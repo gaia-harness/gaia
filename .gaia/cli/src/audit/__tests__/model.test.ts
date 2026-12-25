@@ -172,7 +172,7 @@ test('usageBuckets maps the CLI usage to ledger buckets, deriving 5m writes when
 });
 
 // `isLasting`: the change outlives the call beside; `isEarly`: it is there
-// before the reading call starts.
+// before the reading call starts, and gone before that call ends.
 const callBesideAChange = async ({
   isEarly = false,
   isLasting = false,
@@ -186,7 +186,7 @@ const callBesideAChange = async ({
     onRun: ({args}) =>
       isChanged && args.includes('--porcelain') ? ok('?? tmp') : undefined,
     onSpawn: (spec_, fake) => {
-      isChanged = true;
+      isChanged = !isEarly;
       setTimeout(() => {
         isChanged = isLasting;
         beside.resolve(undefined);
