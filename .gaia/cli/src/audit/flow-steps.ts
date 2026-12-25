@@ -1,7 +1,8 @@
 import {challengeFindings} from './challenge.js';
 import {waitForCi} from './ci.js';
 import {checkDirection} from './direction-check.js';
-import {repairFinalGate, runFix} from './fix.js';
+import {repairFinalGate} from './fix-final-gate.js';
+import {runFix} from './fix.js';
 import {runOracles} from './gate.js';
 import {judgeFinding} from './judge.js';
 import {runPrReview} from './pr-review.js';

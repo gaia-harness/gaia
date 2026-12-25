@@ -47,14 +47,18 @@
 # is removed then, so a park that fails partway never leaves a parked marker.
 # The caller-supplied part of the comment, the --detail text or the
 # --body-file text, is scanned with machine-local-ref-lib.sh and refused on a
-# hit.
+# hit. The posted --detail has paths under the main checkout made relative and
+# the home folder written ~ (autonomy-park-paths-lib.sh, which names what it
+# does not catch); the --body-file text is posted as given.
 #
 # Exit: 0 parked; 1 a step failed, with one stderr line naming it (push
 # refused, gh unauthenticated); 2 usage error, refused input, or a caller
 # carrying GAIA_AUDIT_CHILD=1, refused before anything else. A failed park is
 # reported, never retried.
 #
-# The script reads no autonomy setting: its callers decide when to park.
+# The script reads no autonomy setting: its callers decide when to park. It
+# cannot tell a sub-agent's call from the main session's, since both share one
+# environment; while the switch is live, autonomy-sweep.sh refuses a sub-agent's.
 
 set -u
 
@@ -89,9 +93,11 @@ park_usage() {
 . "$PARK_SCRIPT_DIRECTORY/branch-name-lib.sh" || park_fail "cannot load branch-name-lib.sh" 2
 # shellcheck source=/dev/null
 . "$PARK_SCRIPT_DIRECTORY/usage-lib.sh" || park_fail "cannot load usage-lib.sh" 2
+# shellcheck source=/dev/null
+. "$PARK_SCRIPT_DIRECTORY/autonomy-park-paths-lib.sh" || park_fail "cannot load autonomy-park-paths-lib.sh" 2
 
-# release_hold: remove the tree's pending-park marker, which holds every call
-# but a read and this script while the autonomy sweep waits for the run to park.
+# release_hold: remove the tree's pending-park marker. While it stands, the
+# autonomy sweep refuses every call but a read and this script.
 # The path is autonomy_pending_park_file's (autonomy-lib.sh), spelled here
 # because a merge can leave that library conflicted, itself a reason to park.
 release_hold() {
@@ -211,7 +217,9 @@ if [ -n "$pr" ] && [ "$comment" = 1 ]; then
     cp "$body_file" "$scratch/caller.txt" || park_fail "cannot read --body-file $body_file" 2
     caller_option=--body-file
   elif [ -n "$detail" ]; then
-    printf '%s\n' "$detail" > "$scratch/caller.txt"
+    park_shorten_paths "$detail" "$main_root"
+    # shellcheck disable=SC2154 # park_shorten_paths sets it
+    printf '%s\n' "$posted_detail" > "$scratch/caller.txt"
     caller_option=--detail
   fi
   if [ -e "$scratch/caller.txt" ] &&
@@ -225,7 +233,7 @@ if [ -n "$pr" ] && [ "$comment" = 1 ]; then
     elif [ -z "$detail" ]; then
       printf '**%s** %s\n' "$headline" "$resume"
     else
-      printf '**%s**\n\n%s\n\n%s\n' "$headline" "$detail" "$resume"
+      printf '**%s**\n\n%s\n\n%s\n' "$headline" "$posted_detail" "$resume"
     fi
   } > "$comment_file"
 fi

@@ -25,6 +25,9 @@
 # `unresolved <file> <token>`. `.gaia/scripts/$slug.sh` stands for the guards
 # the file names on its `run_guard <slug>` lines, never for every script.
 #
+# A variable is followed only within the file that assigns it: a path one file
+# assigns and another runs is not reported, so protect it by hand.
+#
 # Scoped out: .gaia/cli/src (the bundle is what runs), and `x.sh`, the
 # placeholder a lint message prints.
 

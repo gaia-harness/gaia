@@ -1,7 +1,6 @@
 /**
  * One fix: the fixer under the verifier, the security writer, the fix-tier
  * gate with its repairs, then the commit and the dispositions read back.
- * Also the final gate's repair loop.
  */
 import {settleAcceptedOverBudget, settlingAccepts} from './accept-settle.js';
 import {settlePreAuditCi} from './ci.js';
@@ -15,7 +14,7 @@ import {
 import {applyDispositions, commitAndPush} from './fix-commit.js';
 import {dropOverBudget, refuseRemadeDrops} from './fix-drop.js';
 import {callFixer, continueFixer, restartFixer} from './fix-fixer.js';
-import {gateWithRepairs, MAX_GATE_REPAIRS} from './fix-gate-repairs.js';
+import {gateWithRepairs} from './fix-gate-repairs.js';
 import {openSession} from './fix-open.js';
 import {saveDroppedFix} from './fix-patch.js';
 import {rerunTargets} from './fix-rerun.js';
@@ -25,7 +24,7 @@ import {
   routeUnfixable,
 } from './fix-routing.js';
 import {runSecurityWriters} from './fix-security.js';
-import type {FixSession} from './fix-session.js';
+import type {EarlierPathsOf, FixSession} from './fix-session.js';
 import {readResult, resetTree, trackedChanges} from './fix-session.js';
 import {settleAbandonedFix} from './fix-settle-abandoned.js';
 import {
@@ -33,11 +32,9 @@ import {
   recordUnchangedSiblings,
 } from './fix-siblings.js';
 import {verifyWithRetry} from './fix-verify.js';
-import {runGate} from './gate.js';
 import {isFixableMinor} from './minor-rubric.js';
-import {AuditStop, readPrompt} from './model.js';
+import {readPrompt} from './model.js';
 import {fixerNeighbours, listedFiles} from './neighbours.js';
-import {addFindings} from './review.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {logEvent, PR_BODY_FILE} from './state.js';
 import {gitText} from './step-helpers.js';
@@ -47,6 +44,8 @@ export type FixOutcome = {
   abandoned?: FixAbandoned;
   after: string;
   before: string;
+  /** Targets whose fix went back to HEAD while the rest committed. */
+  dropped?: readonly Finding[];
   /** Majors raised for security tests still red after one code fix. */
   heldOut: Finding[];
   isCommitted: boolean;
@@ -170,11 +169,13 @@ type Attempt = {
 const attemptFix = async (
   context: FlowContext,
   {
+    earlierPathsOf,
     enforcementPaths,
     isRerunAllowed,
     label,
     targets,
   }: {
+    earlierPathsOf?: EarlierPathsOf;
     enforcementPaths: readonly string[];
     isRerunAllowed: boolean;
     label: string;
@@ -194,7 +195,11 @@ const attemptFix = async (
   context.state.fixes.push(record);
 
   const securityTestsBefore = context.state.securityTests.length;
-  const session = await openSession(context, record.round, targets);
+  const session = await openSession(context, {
+    earlierPathsOf,
+    findings: targets,
+    round: record.round,
+  });
   let abandoned: FixAbandoned | undefined;
   let rerun: readonly Finding[] = [];
 
@@ -245,6 +250,9 @@ const attemptFix = async (
       ...(abandoned === undefined ? {} : {abandoned}),
       after: record.after,
       before,
+      ...(session.dropped === undefined ?
+        {}
+      : {dropped: session.dropped.findings}),
       heldOut: session.heldOut,
       isCommitted: record.isCommitted,
     },
@@ -268,6 +276,7 @@ const attemptFix = async (
  * past its budget. Neither parks on a security finding the merge base is
  * proven to have already (`recordPreexisting`). `beforeFixer` sees the findings a fixer will get, before
  * any is paid for; what it throws stops the fix with nothing started.
+ * `earlierPathsOf` gives the files a repair by the round's earlier fixes may be claimed on.
  */
 /* eslint-disable max-params -- an optional options bag beside the three-argument contract every flow step and test stub codes against */
 export const runFix = async (
@@ -276,7 +285,11 @@ export const runFix = async (
   findings: readonly Finding[],
   {
     beforeFixer,
-  }: {beforeFixer?: (targets: readonly Finding[]) => Promise<void>} = {}
+    earlierPathsOf,
+  }: {
+    beforeFixer?: (targets: readonly Finding[]) => Promise<void>;
+    earlierPathsOf?: EarlierPathsOf;
+  } = {}
 ): Promise<FixOutcome> => {
   /* eslint-enable max-params */
   const before = gitText(context, 'rev-parse', 'HEAD');
@@ -309,6 +322,7 @@ export const runFix = async (
   await beforeFixer?.(targets);
 
   const first = await attemptFix(context, {
+    earlierPathsOf,
     enforcementPaths,
     isRerunAllowed: true,
     label,
@@ -318,6 +332,7 @@ export const runFix = async (
   if (first.rerun.length === 0) return first.outcome;
 
   const second = await attemptFix(context, {
+    earlierPathsOf,
     enforcementPaths,
     isRerunAllowed: false,
     label,
@@ -325,62 +340,4 @@ export const runFix = async (
   });
 
   return second.outcome;
-};
-
-/**
- * Runs the final tier; a failing step gets one repair (`maximumRepairs` in
- * all), each committed through a fix with its own fix tier. Still failing
- * parks; a refused step (exit 75) parks with no repair.
- */
-export const repairFinalGate = async (
-  context: FlowContext,
-  maximumRepairs = MAX_GATE_REPAIRS
-): Promise<FixOutcome> => {
-  const before = gitText(context, 'rev-parse', 'HEAD');
-  const repaired = new Set<string>();
-  const heldOut: Finding[] = [];
-  const repairs: Finding[] = [];
-  let gate = await runGate(context, 'final', 'final-1');
-
-  while (!gate.isPassing) {
-    const failedStep = gate.failedStep ?? 'unknown';
-
-    if (repaired.has(failedStep) || repaired.size >= maximumRepairs) {
-      throw new AuditStop('parked', `final gate: ${failedStep}`);
-    }
-
-    repaired.add(failedStep);
-    const [repair] = addFindings(context, 'final-gate', [
-      {
-        failure_scenario: `the final gate fails at its ${failedStep} step; the log is ${gate.logFile}, read its end`,
-        file: '',
-        severity: 'Major',
-        summary: `the final gate fails at its ${failedStep} step`,
-      },
-    ]);
-
-    if (repair !== undefined) {
-      repairs.push(repair);
-      repair.challenger = 'stands';
-      repair.challengerText = 'a failing gate step is not challenged';
-    }
-
-    // eslint-disable-next-line no-await-in-loop -- the final tier reruns on the repair this fix commits
-    const outcome = await runFix(context, 'final-gate', repair ? [repair] : []);
-
-    heldOut.push(...outcome.heldOut);
-    // eslint-disable-next-line no-await-in-loop -- the final tier reruns on the repair just committed
-    gate = await runGate(context, 'final', `final-${repaired.size + 1}`);
-  }
-
-  // A step that now passes was repaired, whatever the fixer's own entry said.
-  for (const finding of repairs.filter(
-    (candidate) => candidate.outcome === 'open'
-  )) {
-    finding.outcome = 'fixed';
-  }
-
-  const after = gitText(context, 'rev-parse', 'HEAD');
-
-  return {after, before, heldOut, isCommitted: after !== before};
 };

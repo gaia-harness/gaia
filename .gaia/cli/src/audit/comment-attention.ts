@@ -27,7 +27,7 @@ import {uncheckedPriors} from './record-tier-fields.js';
 import type {RecordFinding} from './record.js';
 import {isSettledByWordsAlone} from './security-record.js';
 import type {Finding} from './state.js';
-import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
+import {isCriticalOrMajor, PR_BODY_FILE, SUITE_SOURCE} from './state.js';
 
 // The outcomes a clean run settles into residuals
 // (`leftover-settle.ts`); on any other verdict they are listed as unfixed.
@@ -116,14 +116,15 @@ const blockingTag = ({outcome}: Finding): string | undefined => {
 };
 
 /**
- * A stopped run's unfixed findings: the ones it stopped on under `Blocking the
- * merge`, then the rest and any a narrow run carried under `Also unfixed`, less any already listed as a
- * residual and any with a row under the open requirement questions. An
- * unattended park with several numbers each blocking row, since an
- * `audit-accept` line takes the number. With those lines in this comment
- * (`isWithSteps`), each security finding one names gets a row of its number,
- * severity and any not-double-checked note, never its detail; otherwise the
- * park comment says it.
+ * A stopped run's unfixed findings: the ones it stopped on, and a failing test
+ * suite, under `Blocking the merge`, then the rest and any a narrow run carried
+ * under `Also unfixed`, less any already listed as a residual and any with a
+ * row under the open requirement questions. An unattended park with several
+ * numbers each blocking row but the suite's, since an `audit-accept` line takes
+ * the number and none can clear a failing suite. With those lines in this
+ * comment (`isWithSteps`), each security finding one names gets a row of its
+ * number, severity and any not-double-checked note, never its detail; otherwise
+ * the park comment says it.
  */
 export const unfixedSections = (
   summary: AuditSummary,
@@ -139,12 +140,17 @@ export const unfixedSections = (
       !isListedResidual(summary, finding)
   );
 
+  // The run stops on a failing suite with no finding named, since no person's
+  // accept can clear it.
+  const isBlockingRow = ({id, source}: Finding): boolean =>
+    stopping.has(id) || source === SUITE_SOURCE;
+
   const row = (finding: Finding): string[] => {
     const question = unsettledQuestion(finding);
     // An edit to the description settles a finding on it, so no reason fits.
     const tag =
       finding.file === PR_BODY_FILE ? undefined
-      : stopping.has(finding.id) ? blockingTag(finding)
+      : isBlockingRow(finding) ? blockingTag(finding)
       : isAcceptedFinding(settlingOf(summary), finding) ? REASON_TAGS.kept
       : leftStandingTag(
           finding,
@@ -175,13 +181,13 @@ export const unfixedSections = (
 
   return [
     ...rowSection('### Blocking the merge', [
-      ...unfixed.filter(({id}) => stopping.has(id)).flatMap(row),
+      ...unfixed.filter(isBlockingRow).flatMap(row),
       ...securityRows,
     ]),
     ...rowSection(
       '### Also unfixed',
       [
-        ...unfixed.filter(({id}) => !stopping.has(id)),
+        ...unfixed.filter((finding) => !isBlockingRow(finding)),
         ...carriedUnfixed(summary),
       ].flatMap(row)
     ),

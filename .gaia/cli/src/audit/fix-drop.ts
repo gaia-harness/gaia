@@ -6,7 +6,8 @@
  * and the other fixes go on to the gate and commit. A fix that does not separate
  * abandons the whole round, which runs again once without the finding that
  * overran. With no rerun left or nothing else to fix, a Critical or Major past
- * its budget parks the run.
+ * its budget parks the run. Neither parks on a finding
+ * `recordPreexisting` records.
  */
 import {publicName} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
@@ -20,13 +21,13 @@ import type {FixSession} from './fix-session.js';
 import {
   declaredPaths,
   listTrackedChanges,
-  listUntrackedPaths,
   readResult,
   restoreFromTree,
 } from './fix-session.js';
 import {isHeldAsSecurity} from './run-security.js';
 import type {Finding} from './state.js';
 import {logEvent} from './state.js';
+import {listUntrackedPaths} from './tree-check.js';
 
 /** What a separable drop takes out of the tree. */
 type Drop = {

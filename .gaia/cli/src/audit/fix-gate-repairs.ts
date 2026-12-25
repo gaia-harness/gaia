@@ -7,6 +7,7 @@ import {changelogScopeCheck} from './fix-companions.js';
 import {removeLintExemptions, removeStaleMarkers} from './fix-exempt.js';
 import {repairByFixer} from './fix-gate-fixer.js';
 import {fixTreeChecks} from './fix-guards.js';
+import type {LengthFailure} from './fix-length.js';
 import {readLengthFailure} from './fix-length.js';
 import {repairWriterFile} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
@@ -42,19 +43,28 @@ const isRepairSpent = (
 };
 
 /**
- * Sends an ordinary failure to the security writers whose tests the log names,
- * else to the fixer. Both read `shown`, the log less what it says of length: the
- * driver answers that itself once nothing else fails.
+ * Sends an ordinary failure to the security writers whose tests the failed
+ * step's output names, else to the fixer: a step that failed beside it has its
+ * repair when the tier reruns. Both read the log less what it says of length
+ * (`withoutLength`): the driver answers that itself once nothing else fails.
  */
 const repairStep = async (
   session: FixSession,
   {
+    failedLog,
     failedStep,
     log,
     logFile,
-    shown,
-  }: {failedStep: string; log: string; logFile: string; shown: string}
+    withoutLength,
+  }: Pick<LengthFailure, 'withoutLength'> & {
+    failedLog: string;
+    failedStep: string;
+    log: string;
+    logFile: string;
+  }
 ): Promise<void> => {
+  const shown = withoutLength(log);
+  const failedShown = withoutLength(failedLog);
   const shownFile =
     shown === log ? logFile : logFile.replace(/\.log$/, '-shown.log');
 
@@ -66,7 +76,7 @@ const repairStep = async (
     (file) =>
       failedStep !== MANIFEST_STEP_NAME &&
       session.writers.has(file) &&
-      shown.includes(file)
+      failedShown.includes(file)
   );
 
   for (const file of writerFiles) {
@@ -91,7 +101,7 @@ const answerFailure = async (
   gate: GateResult,
   isManifestRepaired: boolean
 ): Promise<boolean> => {
-  const {failedStep = 'unknown', logFile} = gate;
+  const {failedLog = '', failedStep = 'unknown', logFile} = gate;
   const repaired = session.repairedSteps;
   const log = session.context.effects.readFile(logFile) ?? '';
   const length = await readLengthFailure(session, failedStep, log);
@@ -127,7 +137,13 @@ const answerFailure = async (
   let changed: string | undefined;
 
   try {
-    await repairStep(session, {failedStep, log, logFile, shown: length.rest});
+    await repairStep(session, {
+      failedLog,
+      failedStep,
+      log,
+      logFile,
+      withoutLength: length.withoutLength,
+    });
     changed = changedSinceSplit(session);
   } catch (error) {
     if (!(error instanceof FixAbandoned) || session.split === undefined) {

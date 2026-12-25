@@ -4,12 +4,23 @@
  * would change the audit's state, and a security one a file the PR review's
  * guard watches, while the PR review still runs.
  */
-import {snapshotTree} from './model.js';
-import {readPrReview, recordPrReview} from './pr-review.js';
+import {excludeUntracked} from './fix-exclude.js';
+import {AuditStop} from './model.js';
+import {
+  PR_REVIEWER_CHANGED_TREE,
+  readPrReview,
+  recordKeptFindings,
+  recordPrReview,
+} from './pr-review.js';
 import {readReview, recordReview, reviewCallSteps} from './run-review.js';
 import type {ReviewCall} from './run-review.js';
+import {holdsSecurity} from './run-security.js';
 import {fulfilledOrThrow} from './side-by-side.js';
 import type {Finding, FlowContext} from './state.js';
+import {snapshotTree} from './tree-check.js';
+
+const isPrReviewerTreeChange = (failure: unknown): boolean =>
+  failure instanceof AuditStop && failure.message === PR_REVIEWER_CHANGED_TREE;
 
 /** Both reviews' findings, in the order they are recorded. */
 export type ReviewPair = {prReview: Finding[]; review: Finding[]};
@@ -17,36 +28,80 @@ export type ReviewPair = {prReview: Finding[]; review: Finding[]};
 /**
  * Runs both reviews and records what each found. When one fails the other still
  * runs to its end and its findings are kept, then the run stops on the failure.
+ * A run that holds a security finding reviews the whole pull request, but a PR
+ * review beside the first review is narrowed before that one answers: when it
+ * raises one, the PR review runs again over the whole pull request.
  */
 export const runReviewPair = async (
   context: FlowContext,
   call: ReviewCall,
   range: string
 ): Promise<ReviewPair> => {
+  // The PR review's guard refuses untracked files, and no fix may have hidden them yet.
+  excludeUntracked(context);
+
   const treeBefore = snapshotTree(context.effects, context.root);
-  const prReviewing = readPrReview(context, reviewCallSteps(call.step));
-  const settled = await Promise.allSettled([
+  const prReviewing = readPrReview(context, {
+    stepsBeside: reviewCallSteps(call.step),
+  });
+  const [review, prReview] = await Promise.allSettled([
     readReview(
-      {...context, beside: {settled: prReviewing, treeBefore}},
+      {
+        ...context,
+        beside: {
+          isOwnTreeChange: isPrReviewerTreeChange,
+          settled: prReviewing,
+          treeBefore,
+        },
+      },
       call,
       range
     ),
     prReviewing,
   ]);
-  const [review, prReview] = settled;
   // In this order, so the PR review's findings are matched against the first review's.
   const reviewFindings =
     review.status === 'fulfilled' ? recordReview(context, review.value) : [];
+  const isWidened =
+    review.status === 'fulfilled' &&
+    prReview.status === 'fulfilled' &&
+    prReview.value.isNarrowed &&
+    holdsSecurity(context.state.findings);
   const prReviewFindings =
     prReview.status === 'fulfilled' ?
       recordPrReview(context, prReview.value)
-    : [];
+    : recordKeptFindings(context, prReview.reason);
 
-  if (review.status === 'fulfilled') {
+  // A first review that may have read the PR reviewer's change keeps its findings,
+  // but the head does not count as reviewed.
+  if (
+    review.status === 'fulfilled' &&
+    !(prReview.status === 'rejected' && isPrReviewerTreeChange(prReview.reason))
+  ) {
     context.state.reviewedHead = context.preAuditHead;
   }
 
-  fulfilledOrThrow(context, settled);
+  // The PR review's first: its change to the tree is what the run stops on.
+  fulfilledOrThrow(context, [
+    prReview.status === 'fulfilled' && prReview.value.stop !== undefined ?
+      {reason: prReview.value.stop, status: 'rejected'}
+    : prReview,
+    review,
+  ]);
+
+  if (isWidened) {
+    const whole = await readPrReview(context, {step: 'pr-review-whole'}).catch(
+      (error: unknown) => {
+        recordKeptFindings(context, error);
+
+        throw error;
+      }
+    );
+
+    prReviewFindings.push(...recordPrReview(context, whole));
+
+    if (whole.stop !== undefined) throw whole.stop;
+  }
 
   return {prReview: prReviewFindings, review: reviewFindings};
 };

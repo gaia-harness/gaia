@@ -44,7 +44,8 @@ const unofferedReason = (
     : `: ${publicDetail}`
   }`.slice(0, 300);
 
-// Outside the full loop, `authoredOpenMinors` says when a Minor is retried.
+// Outside the full loop, `authoredOpenMinors` and `sharedAbandonMinors` say when a
+// Minor is retried.
 const unclaimedNote = (
   {context}: FixSession,
   {round}: Pick<FixRecord, 'round'>
@@ -73,7 +74,8 @@ const markOverrun = (
     // its own budget, when the round runs again or it is an authored Minor. A
     // rerun takes it at once. With none, the full loop retries the Minor in a
     // later fix round, or parks on it with none to follow; any other flow
-    // records it, unless `authoredOpenMinors` takes it again.
+    // records it, unless `authoredOpenMinors` or `sharedAbandonMinors` takes it
+    // again.
     if (
       unclaimedIds.includes(finding.id) &&
       (isRerunning || isMinorsOnly || isFixableMinor(context, finding))
@@ -83,6 +85,24 @@ const markOverrun = (
       finding.outcome = 'scope-exceeded';
     }
   }
+};
+
+// Parks on the targets past their scope budgets that the merge base is not
+// proven to have. The shown reason can name one the proof just took out.
+const parkPastBudget = async (
+  {context}: FixSession,
+  targets: readonly Finding[],
+  shownReason: string
+): Promise<void> => {
+  const exceeded = targets.filter(
+    (finding) => finding.outcome === 'scope-exceeded'
+  );
+  const parked = await recordPreexisting(context, exceeded);
+
+  parkOnScopeExceeded(
+    parked,
+    parked.length === exceeded.length ? shownReason : undefined
+  );
 };
 
 /**
@@ -147,13 +167,7 @@ export const settleAbandonedFix = async (
     // that overran.
     if (isRerunning) return;
 
-    parkOnScopeExceeded(
-      await recordPreexisting(
-        context,
-        targets.filter((finding) => finding.outcome === 'scope-exceeded')
-      ),
-      error.shownReason
-    );
+    await parkPastBudget(session, targets, error.shownReason);
   }
 
   if (error.guard?.kind === 'unoffered-machinery' && !isMinorsOnly) {

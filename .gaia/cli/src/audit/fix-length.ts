@@ -16,11 +16,11 @@ import {isRecord, parseJson, showAt, stringOrEmpty} from './step-helpers.js';
 export type LengthFailure = {
   /** Whether nothing but length failed the step. */
   isAlone: boolean;
-  /** The step's log less what it says of length, for the repair of whatever else failed. */
-  rest: string;
   /** Files whose ESLint exemption no longer excuses anything. */
   stale: readonly string[];
   tooLong: readonly TooLong[];
+  /** A log of the step less what it says of length, for the repair of whatever else failed. */
+  withoutLength: (log: string) => string;
 };
 
 /** A file the fix left over a length limit. */
@@ -39,12 +39,12 @@ const UNUSED_MAX_LINES_DISABLE = /^Unused eslint-disable.*'max-lines'/;
 
 const LINT_TIMEOUT_SECONDS = 900;
 
-const nothingOfLength = (log: string): LengthFailure => ({
+const NOTHING_OF_LENGTH: LengthFailure = {
   isAlone: false,
-  rest: log,
   stale: [],
   tooLong: [],
-});
+  withoutLength: (log) => log,
+};
 
 // The log without the runner's lines on the line limit, and without the two
 // that count or list every failure.
@@ -69,6 +69,12 @@ const withoutLineLimit = (log: string): string => {
     .join('\n');
 };
 
+const withoutMaxLines = (log: string): string =>
+  log
+    .split('\n')
+    .filter((line) => !line.trimEnd().endsWith(` ${MAX_LINES_RULE}`))
+    .join('\n');
+
 const readHarness = (
   session: FixSession,
   failedStep: string,
@@ -79,7 +85,7 @@ const readHarness = (
     .findLast((line) => line.startsWith(FAILURES_PREFIX));
   const failures = parseJson(listed?.slice(FAILURES_PREFIX.length) ?? '');
 
-  if (!isRecord(failures)) return nothingOfLength(log);
+  if (!isRecord(failures)) return NOTHING_OF_LENGTH;
 
   const {[LINE_LIMIT_CHECK]: long, ...others} = failures;
   const files = Array.isArray(long) ? long.map(stringOrEmpty) : [];
@@ -88,7 +94,7 @@ const readHarness = (
   // The length of a file the fix did not change is not the fix's to answer, so
   // the whole step is repaired as any other.
   if (files.length === 0 || files.some((file) => !changed.has(file))) {
-    return nothingOfLength(log);
+    return NOTHING_OF_LENGTH;
   }
 
   return {
@@ -96,9 +102,9 @@ const readHarness = (
     isAlone:
       Object.keys(others).length === 0 &&
       maintainerFixTierSteps.some(({name}) => name === failedStep),
-    rest: withoutLineLimit(log),
     stale: [],
     tooLong: files.map((file) => ({file, limit: 'harness'})),
+    withoutLength: withoutLineLimit,
   };
 };
 
@@ -194,7 +200,7 @@ const readLint = async (
   const {context} = session;
 
   if (!context.isMaintainerRepo || !log.includes(MAX_LINES_RULE)) {
-    return nothingOfLength(log);
+    return NOTHING_OF_LENGTH;
   }
 
   const found = lintMessages(
@@ -202,7 +208,7 @@ const readLint = async (
     await runCliLint(context, ['run', 'lint'])
   );
 
-  if (found === undefined) return nothingOfLength(log);
+  if (found === undefined) return NOTHING_OF_LENGTH;
 
   const changed = new Set(changedPaths(context));
   const long = found.filter(({isMaxLines}) => isMaxLines);
@@ -214,19 +220,16 @@ const readLint = async (
   );
 
   if (long.length + stale.length === 0 || isAuthors.includes(true)) {
-    return nothingOfLength(log);
+    return NOTHING_OF_LENGTH;
   }
 
   return {
     isAlone:
       found.every(({isMaxLines, isStale}) => isMaxLines || isStale) &&
       (await areOtherMembersClean(context)),
-    rest: log
-      .split('\n')
-      .filter((line) => !line.trimEnd().endsWith(` ${MAX_LINES_RULE}`))
-      .join('\n'),
     stale: stale.map(({file}) => file),
     tooLong: long.map(({file}) => ({file, limit: 'lint'})),
+    withoutLength: withoutMaxLines,
   };
 };
 

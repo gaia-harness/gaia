@@ -6,6 +6,7 @@ import {hasWord, namesFile} from '../names-file.js';
 import type {FlowContext} from '../state.js';
 import {PROSE_SOURCE} from '../state.js';
 import {stopsAtRerun} from './fix-drop-world.js';
+import type {Entries} from './fix-once.js';
 import type {World} from './fix-world.js';
 import {
   AUDIT,
@@ -34,8 +35,6 @@ const HEAD_FILES = {
   'src/c.ts': 'export const unrelated = 2;\n',
   'src/d.ts': '// reads oldName from the config\n',
 };
-
-type Entries = NonNullable<NonNullable<Parameters<typeof fixer>[2]>['entries']>;
 
 /** One fix of `target` whose fixer changes `changes`, against HEAD_FILES. */
 const fixWith = async (
@@ -1136,25 +1135,6 @@ describe('the sibling record', () => {
       ]);
     }
   );
-
-  test('a sibling reported for a joined finding is marked joined too', async () => {
-    const {context, run} = await fixWith(['src/a.ts'], {
-      entries: [
-        {
-          changed_paths: ['src/a.ts'],
-          disposition: 'fixed',
-          siblings: ['src/c.ts'],
-        },
-      ],
-      target: finding({isJoined: true}),
-    });
-
-    await run;
-
-    expect(context.state.findings).toEqual([
-      expect.objectContaining({file: 'src/c.ts', isJoined: true}),
-    ]);
-  });
 
   test('a fix that edits a sibling it lists commits nothing', async () => {
     const world = newWorld({

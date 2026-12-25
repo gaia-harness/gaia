@@ -4,28 +4,38 @@ import {
   settlingAccepts,
 } from './accept-settle.js';
 import {confirmedFindings} from './challenge.js';
+import type {EarlierPathsOf} from './fix-session.js';
 import {
   recordUnchangedSiblings,
   withoutReportedSiblings,
 } from './fix-siblings.js';
 import type {FixOutcome} from './fix.js';
 import type {FlowSteps} from './flow-steps.js';
-import {joinSameLine} from './join-findings.js';
 import {settleConflicts} from './judge.js';
 import {
   authoredOpenMinors,
   isLoopAuthoredMinor,
   PAST_REACH_NOTE,
 } from './minor-rubric.js';
-import {AuditStop, snapshotTree} from './model.js';
+import {AuditStop} from './model.js';
+import {changedPaths} from './path-classes.js';
+import {dropRecordedReRaised} from './preexisting-settle.js';
 import {recordLeft} from './prose-check.js';
+import {NO_FIX_LANDED} from './prose-repeats.js';
 import {foldTriedMinors} from './re-raised-minors.js';
 import {isCarriedJudged} from './re-report.js';
-import {fixReviewRange} from './scoped-review.js';
+import {fixReviewRange, isRecheckedOnceFixed} from './scoped-review.js';
+import {isRecordedPreexisting} from './security-record.js';
 import {fulfilledOrThrow} from './side-by-side.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PROSE_SOURCE} from './state.js';
-import {isSuiteDue, recordSuite, settleTimeout} from './suite.js';
+import {
+  isSuiteDue,
+  isSuiteTreeChange,
+  recordSuite,
+  settleTimeout,
+} from './suite.js';
+import {snapshotTree} from './tree-check.js';
 import {recordWordingCheck, startWordingCheck} from './wording-beside.js';
 
 export const park = (
@@ -49,6 +59,9 @@ export type Flow = {
 
 /** The part of a flow one fix needs, which the default flow has too. */
 type FixFlow = Pick<Flow, 'context' | 'heldOut' | 'isLastRound'> & {
+  earlierPathsOf?: EarlierPathsOf;
+  /** Set where a fix review follows the round, whenever the round commits. */
+  isFixReviewed?: boolean;
   steps: Pick<FlowSteps, 'checkDirection' | 'runFix'>;
 };
 
@@ -119,19 +132,24 @@ export const fixAndHold = async (
   );
   const fix = await flow.steps.runFix(flow.context, label, findings, {
     beforeFixer: async (targets) => parkOnBadDirection(flow, targets),
+    earlierPathsOf: flow.earlierPathsOf,
   });
 
   notePastReach(flow.context, noteCounts, fix);
   flow.heldOut.push(...fix.heldOut);
 
   // As in the prose loop: a prose finding gets one fix. An abandoned round
-  // tried none, so there it stays open.
+  // tried none, so there it stays open. One whose fix was dropped had none land,
+  // so a later check that raises it again still gets it fixed.
   if (fix.isCommitted) {
+    const prose = findings.filter(({source}) => source === PROSE_SOURCE);
+
     recordLeft(
       flow.context,
-      findings.filter(({source}) => source === PROSE_SOURCE),
-      'its fix left it'
+      prose.filter((finding) => fix.dropped?.includes(finding) === true),
+      NO_FIX_LANDED
     );
+    recordLeft(flow.context, prose, 'its fix left it');
   }
 
   return fix;
@@ -146,13 +164,75 @@ const needsOwnFix = ({loop}: FlowContext, rest: readonly Finding[]): boolean =>
     )
   : confirmedFindings(rest).length > 0;
 
+// A fix abandoned over a budget parks unless the proof that the merge base has
+// the finding lets the run go on. In the default flow nothing later retries the
+// findings that abandon left open, so they are fixed again here. Each retry
+// follows at least one more finding being recorded, so it ends.
+const fixPastProven = async (
+  flow: FixFlow,
+  label: string,
+  findings: readonly Finding[]
+): Promise<FixOutcome> => {
+  const open = openFindings(findings);
+  const fix = await fixAndHold(flow, label, findings);
+
+  if (fix.abandoned === undefined || !open.some(isRecordedPreexisting)) {
+    return fix;
+  }
+
+  // Without `abandoned`: the run goes past this one.
+  const settled: FixOutcome = {
+    after: fix.after,
+    before: fix.before,
+    heldOut: fix.heldOut,
+    isCommitted: fix.isCommitted,
+  };
+  const left = openFindings(open);
+
+  if (left.length === 0) return settled;
+
+  const retry = await fixPastProven(flow, `${label}-retry`, left);
+
+  return {...retry, heldOut: [...fix.heldOut, ...retry.heldOut]};
+};
+
+// Two reviews can raise one defect as a Major and as a Minor, and the Major's
+// fix repairs both. The Minor's fixer then has nothing to commit, so its claim
+// counts on what `first` committed, but only where the fix review re-checks it.
+export const repairedBy = (
+  {context, isFixReviewed}: FixFlow,
+  first: FixOutcome
+): EarlierPathsOf | undefined => {
+  if (isFixReviewed !== true || !first.isCommitted) return undefined;
+
+  const paths = changedPaths(context, `${first.before}..${first.after}`) ?? [];
+
+  return (finding) => (isRecheckedOnceFixed(context, finding) ? paths : []);
+};
+
+/** Two fixes made in turn, as the one span a single fix review reads. */
+export const joinFixes = (
+  first: FixOutcome,
+  second: FixOutcome
+): FixOutcome => {
+  if (!first.isCommitted) return second;
+
+  const heldOut = [...first.heldOut, ...second.heldOut];
+
+  return second.isCommitted ?
+      {...second, before: first.before, heldOut}
+    : {...first, heldOut};
+};
+
 /**
  * One round's fix. An authored Minor goes in its own fix after the round's
  * other one (`needsOwnFix`), so an overrun of a Minor's scope budget that does
  * not separate abandons only the Minors' fix. When the first fix is
  * abandoned the bound stops on that abandon as it would with no Minors in the
  * round: the last round, in the flows that have one, retries them, and there
- * their own fix runs whatever came of the first.
+ * their own fix runs whatever came of the first. An abandon the run goes past
+ * on a proof is not one (`fixPastProven`). A Minor the first fix already
+ * repaired is settled by it (`repairedBy`).
  */
 export const fixRound = async (
   flow: FixFlow,
@@ -163,24 +243,29 @@ export const fixRound = async (
   const rest = findings.filter((finding) => !minors.includes(finding));
 
   if (minors.length === 0 || !needsOwnFix(flow.context, rest)) {
-    return fixAndHold(flow, label, findings);
+    return fixPastProven(flow, label, findings);
   }
 
-  const first = await fixAndHold(flow, label, rest);
+  const first = await fixPastProven(flow, label, rest);
 
   if (first.abandoned !== undefined && flow.isLastRound !== true) return first;
 
-  const second = await fixAndHold(flow, `${label}-minors`, minors);
+  const repair = repairedBy(flow, first);
+  const second = await fixAndHold(
+    {
+      ...flow,
+      earlierPathsOf: (finding) => [
+        ...new Set([
+          ...(flow.earlierPathsOf?.(finding) ?? []),
+          ...(repair?.(finding) ?? []),
+        ]),
+      ],
+    },
+    `${label}-minors`,
+    minors
+  );
 
-  if (!first.isCommitted) return second;
-
-  return second.isCommitted ?
-      {
-        ...second,
-        before: first.before,
-        heldOut: [...first.heldOut, ...second.heldOut],
-      }
-    : {...first, heldOut: [...first.heldOut, ...second.heldOut]};
+  return joinFixes(first, second);
 };
 
 // The findings no earlier run already judged worth fixing.
@@ -228,7 +313,9 @@ export const withReopened = async (
   const settled = findings.filter(
     (finding) => finding.outcome !== 'open' && finding.outcome !== 'fixed'
   );
-  const added = foldTriedMinors(context, await review());
+  const raised = await review();
+  const isUnrecorded = dropRecordedReRaised(context, raised);
+  const added = foldTriedMinors(context, raised.filter(isUnrecorded));
   const unchallenged = [
     ...[...openMinors, ...openFindings(fixedMinors)].filter(isCriticalOrMajor),
     ...openFindings(settled),
@@ -245,8 +332,7 @@ export const withReopened = async (
  * Reviews what `fix` committed and challenges what the review raised. A full
  * test suite the fix owes runs beside the review, as does a check of the
  * audit's new wording where the flow has one. What those two find is open in
- * the run, not among the findings returned, except wording joined into a
- * review's finding on the same line (`joinSameLine`).
+ * the run, not among the findings returned.
  */
 export const reviewFix = async (
   flow: Flow,
@@ -255,15 +341,19 @@ export const reviewFix = async (
 ): Promise<Finding[]> => {
   const {context, steps} = flow;
   const {range, scope} = fixReviewRange(context, step, fix);
-  // The two reading calls check the tree the suite writes to.
-  const isTesting = isSuiteDue(context);
-  const treeBefore =
-    isTesting ? snapshotTree(context.effects, context.root) : '';
-  const testing = isTesting ? steps.runSuite(context, step) : undefined;
-  const reading =
-    testing === undefined ? context : (
-      {...context, beside: {settled: testing, treeBefore}}
-    );
+  // One for both reading calls: either can start while a file of the suite, or
+  // one the other call left, is there.
+  const treeBefore = snapshotTree(context.effects, context.root);
+  const testing =
+    isSuiteDue(context) ? steps.runSuite(context, step) : undefined;
+  const reading = {
+    ...context,
+    beside: {
+      isOwnTreeChange: isSuiteTreeChange,
+      settled: Promise.resolve(testing),
+      treeBefore,
+    },
+  };
   const checking = startWordingCheck(reading, steps.readProse, {fix, step});
   const settled = await Promise.allSettled([
     testing,
@@ -277,11 +367,9 @@ export const reviewFix = async (
 
   if (suiteRun?.isTimedOut === false) recordSuite(context, suiteRun);
 
-  // After the review's own, so a joined entry keeps the review's id and source.
-  const wording =
-    checked.status === 'fulfilled' && checked.value !== undefined ?
-      recordWordingCheck(context, checked.value)
-    : [];
+  if (checked.status === 'fulfilled' && checked.value !== undefined) {
+    recordWordingCheck(context, checked.value);
+  }
 
   // The suite's first: when it changed the tree, the review's own complaint
   // about that is only the consequence.
@@ -296,7 +384,5 @@ export const reviewFix = async (
 
   await challenge(flow, unchallenged);
 
-  return wording.length === 0 ?
-      found
-    : found.filter(joinSameLine(context, [...found, ...wording]));
+  return found;
 };

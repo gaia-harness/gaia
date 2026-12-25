@@ -32,6 +32,12 @@ setup() {
   true
 }
 
+# bats test_tags=protected,whole-tree
+@test "the determinism classifier, which the walk cannot reach through its variable, is in the protected set" {
+  run bash -c '. "$1/.gaia/scripts/autonomy-lib.sh" && autonomy_protected_match .gaia/scripts/classifier/classify-determinism.mjs "$(autonomy_protected_globs "$1")"' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+}
+
 @test "the walk reports a protected script's unprotected callee, sourced or run" {
   local tree="$BATS_TEST_TMPDIR/tree"
   mkdir -p "$tree/.claude/hooks/lib" "$tree/.gaia/scripts" "$tree/apps/web"

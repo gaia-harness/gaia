@@ -9,6 +9,8 @@ type ChildOutput = {
   api_error_status?: unknown;
   api_error_type?: unknown;
   is_error?: boolean;
+  /** Set on output that holds no result: the child was stopped, died first or exited 0 without one. */
+  isCutOff?: boolean;
   modelUsage?: unknown;
   result?: unknown;
   session_id?: string;
@@ -16,15 +18,71 @@ type ChildOutput = {
   total_cost_usd?: number;
 };
 
-/** A child's `--output-format json` result; unreadable text reads as an empty one. */
-export const parseChildOutput = (text: string | undefined): ChildOutput => {
-  try {
-    const parsed: unknown = JSON.parse(text ?? '');
+type StreamEvent = ChildOutput & {
+  rate_limit_info?: {resetsAt?: unknown; status?: unknown};
+  type?: unknown;
+};
 
-    return parsed !== null && typeof parsed === 'object' ? parsed : {};
+const parseObject = (text: string): StreamEvent | undefined => {
+  try {
+    const parsed: unknown = JSON.parse(text);
+
+    return parsed !== null && typeof parsed === 'object' ? parsed : undefined;
   } catch {
-    return {};
+    return undefined;
   }
+};
+
+// A stopped child can leave its last line half written; it reads as no event.
+const streamEvents = (text: string): StreamEvent[] =>
+  text.split('\n').flatMap((line) => parseObject(line) ?? []);
+
+/**
+ * A child's result: the one object `--output-format json` prints, or the
+ * `result` event that ends a `stream-json` one. Output with neither is cut off:
+ * a child that was stopped or died, of which only the session id is read, and
+ * only once a model turn is in it: the id is printed before then, and resuming
+ * it finds no conversation.
+ */
+export const parseChildOutput = (text = ''): ChildOutput => {
+  const whole = parseObject(text);
+
+  // A stream of one event parses whole too; only its type tells it apart.
+  if (
+    whole !== undefined &&
+    (whole.type === undefined || whole.type === 'result')
+  ) {
+    return whole;
+  }
+
+  const events = streamEvents(text);
+  const result = events.findLast(({type}) => type === 'result');
+
+  if (result !== undefined) return result;
+
+  const session =
+    events.some(({type}) => type === 'assistant') ?
+      events.find(({session_id: id}) => typeof id === 'string')
+    : undefined;
+
+  return {
+    isCutOff: true,
+    ...(session !== undefined && {session_id: session.session_id}),
+  };
+};
+
+/**
+ * When the limit that refused a `stream-json` child ends, in milliseconds since
+ * the epoch; undefined when its stream names no such time.
+ */
+const limitResetOf = (text = ''): number | undefined => {
+  const info = streamEvents(text).findLast(
+    ({type}) => type === 'rate_limit_event'
+  )?.rate_limit_info;
+
+  return info?.status === 'rejected' && typeof info.resetsAt === 'number' ?
+      info.resetsAt * 1000
+    : undefined;
 };
 
 /**
@@ -58,4 +116,39 @@ export const refusalOf = ({
     ) ?
       'limit'
     : undefined;
+};
+
+/**
+ * How a child ended, from what it printed, its exit code and whether that code
+ * means it was stopped at a limit.
+ */
+export const judgeExit = (
+  output: ChildOutput,
+  {
+    exitCode,
+    isStopped,
+    printed,
+  }: {exitCode: number; isStopped: boolean; printed: string | undefined}
+): {
+  isCutOff: boolean;
+  isOk: boolean;
+  isRateLimited: boolean;
+  isTimedOut: boolean;
+  limitResetsAt: number | undefined;
+} => {
+  const isCutOff = output.isCutOff === true;
+  // A child that printed a successful result and then would not exit was not
+  // hung on its work: the answer and what it edited stand.
+  const isLingering = isStopped && !isCutOff && output.is_error !== true;
+  const isError =
+    !isLingering && (exitCode !== 0 || !!(output.is_error ?? output.isCutOff));
+  const isRateLimited = isError && refusalOf(output) !== undefined;
+
+  return {
+    isCutOff,
+    isOk: !isError,
+    isRateLimited,
+    isTimedOut: isStopped && !isLingering,
+    limitResetsAt: isRateLimited ? limitResetOf(printed) : undefined,
+  };
 };

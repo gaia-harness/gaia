@@ -90,6 +90,8 @@ Before a later audit, review the same way, but only what you committed since the
 <main-checkout>/.gaia/cli/gaia audit run --pr <N> --root <worktree> > <log> 2>&1
 ```
 
+Whatever the verdict, when the log has a line counting the security findings `the merge base already has`, pass it on to the person, in your final report when nobody is present, and keep their detail off the pull request.
+
 Then read the log's last line, `audit <verdict> head <sha>`:
 
 - **`audit clean`** (exit 0): make the specialist offer below, then go to [[#4. Merge]]. Any new commit needs another audit, so leftover findings go to an issue or `/gaia-residue`, never onto this pull request, except through **Fix these first**. Before the merge, name each leftover with no usable file or line to the user and ask what to do with it. With such a leftover and nobody present, do not merge: run `bash .gaia/scripts/autonomy-park.sh --reason question --pr <N> --detail "<what waits on an answer>"` in the worktree and do what it prints. That text is posted on the pull request: name a security finding by severity only.

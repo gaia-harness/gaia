@@ -12,23 +12,18 @@ import {
 } from './isolation.js';
 import {acceptableStopping} from './leftover-settle.js';
 import type {ModelContext} from './model.js';
-import {AuditStop, callModel, deadlineSecondsFor} from './model.js';
+import {AuditStop} from './model.js';
 import {reportedLeftovers} from './parked-minors.js';
 import type {AuditOptions, Preflight} from './preflight.js';
 import {priceCalls} from './price-calls.js';
-import {createProgress, stageOf} from './progress.js';
+import {createProgress} from './progress.js';
 import {publishVerdict} from './publish.js';
 import {publicCalls} from './run-security.js';
+import {callInSession, driverErrorReason} from './session-call.js';
 import type {AuditFlow, AuditSession} from './session.js';
 import {runUntilSignal, tracked} from './session.js';
-import type {
-  AuditState,
-  Finding,
-  ModelCallRecord,
-  RecordVerdict,
-} from './state.js';
+import type {Finding, ModelCallRecord, RecordVerdict} from './state.js';
 import {appendEvent, emptyAuditState} from './state.js';
-import {owedSuiteLine} from './suite-owed.js';
 import {refreshTestRows, seedTestRows} from './worthiness-recorded.js';
 
 export const EXIT = {
@@ -46,17 +41,6 @@ export const EXIT = {
 export const elapsedSeconds = (startedAt: number, nowMs: number): number =>
   Math.max(0, Math.round((nowMs - startedAt) / 1000));
 
-/** The offer line a default audit prints before its verdict line. */
-export const offerLine = (state: AuditState): string | undefined => {
-  const signal = state.specialistAuditSignal;
-
-  if (state.route !== 'default' || signal === undefined) return undefined;
-
-  return signal.isFired ?
-      `specialist audit offered: ${signal.reasons.join('; ')}`
-    : 'specialist audit not offered';
-};
-
 type Stop = {
   /** A driver error's raw message: for the local event and stderr only. */
   detail?: string;
@@ -69,10 +53,6 @@ type Stop = {
   stopping: readonly Finding[];
   verdict: RecordVerdict;
 };
-
-// The record, comment and status publish the reason, and a driver error's
-// message carries raw command output.
-const DRIVER_ERROR_REASON = 'driver error: details recorded locally';
 
 const stopFor = (error: unknown): Stop => {
   const message = error instanceof Error ? error.message : String(error);
@@ -92,11 +72,23 @@ const stopFor = (error: unknown): Stop => {
     detail: message.slice(0, 1000),
     exitCode: EXIT.driverFailure,
     isUnfinishedOnly: true,
-    reason: DRIVER_ERROR_REASON,
+    reason: driverErrorReason(error),
     stopping: [],
     verdict: 'parked',
   };
 };
+
+// An interrupted CI wait ends before its own park can name these.
+const withLeftCancelled = (
+  stop: Stop,
+  {ciLeftCancelled = []}: Pick<AuditSession['state'], 'ciLeftCancelled'>
+): Stop =>
+  stop.verdict !== 'interrupted' || ciLeftCancelled.length === 0 ?
+    stop
+  : {
+      ...stop,
+      reason: `${stop.reason}; rerun GitHub Actions run(s) ${ciLeftCancelled.join(', ')}, which the audit cancelled and did not start again`,
+    };
 
 /** The run inside its temp root: `effects` start every process with the root as `TMPDIR` and `CLAUDE_CODE_TMPDIR`. */
 export const auditInRoot = async (
@@ -144,19 +136,11 @@ export const auditInRoot = async (
     root: options.root,
   });
   const session: AuditSession = {
-    call: async (spec) => {
-      progress.stage(stageOf(spec.label));
-
-      return tracked(session, async () =>
-        callModel(model, {
-          ...spec,
-          deadlineSeconds: deadlineSecondsFor(spec.kind),
-        })
-      );
-    },
+    call: async (spec) => callInSession(session, spec),
     calls,
     effects: {
       ...effects,
+      isStopped: () => session.isStopped || session.isInterrupted,
       runAsync: async (command, args, runOptions) =>
         tracked(session, async () =>
           effects.runAsync(command, args, {
@@ -216,7 +200,7 @@ export const auditInRoot = async (
     });
     await runUntilSignal(session, flow);
   } catch (error: unknown) {
-    stop = stopFor(error);
+    stop = withLeftCancelled(stopFor(error), session.state);
     appendEvent(effects, preflight.auditFolder, {kind: 'stop', ...stop});
 
     if (stop.detail !== undefined) {
@@ -330,20 +314,13 @@ export const auditInRoot = async (
     process.stderr.write(`gaia audit: ${emptyBrief}\n`);
   }
 
-  for (const line of closingLines(session.state, summary, securityRecord)) {
-    process.stdout.write(`${line}\n`);
-  }
-
-  const owedSuite = owedSuiteLine(
+  const closing = closingLines(
     {effects, mainRoot: options.mainRoot, pr: options.pr, root: options.root},
-    session.state
+    session.state,
+    {securityRecord, summary}
   );
 
-  if (owedSuite !== undefined) process.stdout.write(`${owedSuite}\n`);
-
-  const offer = offerLine(session.state);
-
-  if (offer !== undefined) process.stdout.write(`${offer}\n`);
+  for (const line of closing) process.stdout.write(`${line}\n`);
 
   process.stdout.write(`audit ${verdict} head ${head}\n`);
 

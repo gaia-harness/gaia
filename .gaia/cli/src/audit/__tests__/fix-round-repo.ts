@@ -60,6 +60,8 @@ export type RoundAnswers = {
   isProtectedSetUnread?: boolean;
   /** Whether the machinery copy predates the line-limit split prompt. */
   isSplitPromptMissing?: boolean;
+  /** Findings the round fixes besides the target. */
+  others?: readonly Finding[];
   /** What `pnpm` answers, by its arguments and stdin: the gate's lint step and the driver's own read of the CLI's lint. */
   pnpm?: (
     root: string,
@@ -165,9 +167,12 @@ export const writeResult = (
   prompt: string,
   changed: string[],
   {
+    ids = ['review#1'],
     securityBehaviors = [],
     splitBlocked,
   }: {
+    /** The findings whose entries each claim every changed path. */
+    ids?: readonly string[];
     securityBehaviors?: readonly {behavior: string; kind: string}[];
     splitBlocked?: string;
   } = {}
@@ -176,13 +181,11 @@ export const writeResult = (
     resultFileOf(prompt),
     JSON.stringify({
       changed_paths: changed,
-      results: [
-        {
-          changed_paths: changed,
-          disposition: 'fixed',
-          finding_class: 'defect/review#1',
-        },
-      ],
+      results: ids.map((id) => ({
+        changed_paths: changed,
+        disposition: 'fixed',
+        finding_class: `defect/${id}`,
+      })),
       reverted_paths: [],
       schema: 1,
       security_behaviors: securityBehaviors,
@@ -259,7 +262,10 @@ export const fixRound = async (
     temporaryRoot,
   });
   const target = finding({file, line: 1, ...answers.target});
-  const outcome = await runFix(context, 'round-1', [target]);
+  const outcome = await runFix(context, 'round-1', [
+    target,
+    ...(answers.others ?? []),
+  ]);
 
   // The log of the fix tier's `run`th pass.
   const gateLog = (run: number): string =>

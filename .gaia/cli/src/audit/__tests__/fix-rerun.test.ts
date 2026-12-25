@@ -20,6 +20,9 @@ type FixerEntry = NonNullable<
 
 const DROPPED = 'defect/review#2';
 
+// A file an earlier fix of the same round changed.
+const EARLIER_PATH = 'src/e.ts';
+
 /** A fixer call whose two fixes share src/a.ts, the second reaching past its budget to src/c.ts. */
 const overrunsOnSharedFile = (
   world: World,
@@ -65,6 +68,7 @@ const roundOf = (
       beforeFixer: async (sent) => {
         opened.push(sent.map(({id}) => id));
       },
+      earlierPathsOf: () => [EARLIER_PATH],
     }),
     specs,
     world,
@@ -93,9 +97,11 @@ describe('one fix past its budget in a file another fix changes', () => {
     expect(commits(world)).toHaveLength(1);
     // The findings' direction is judged once, before any fixer.
     expect(opened).toEqual([['review#1', 'review#2']]);
-    expect(effects.files.get('/audit/fix-2/dispositions.json')).not.toContain(
-      'review#2'
-    );
+    const briefing = effects.files.get('/audit/fix-2/dispositions.json');
+
+    expect(briefing).not.toContain('review#2');
+    // The rerun may still claim a repair an earlier fix of the round made.
+    expect(briefing).toContain(EARLIER_PATH);
     expect(context.state.tests.join('\n')).toContain(
       'the round ran again without the fix past its scope budget'
     );

@@ -11,8 +11,8 @@ import path from 'node:path';
 import {registerTemporaryDirectories} from '../../fitness/check-support.js';
 import {parseAuditArguments} from '../arguments.js';
 import {auditFlow} from '../audit-flow.js';
-import {offerLine} from '../audit-in-root.js';
 import {waitForCi} from '../ci.js';
+import {offerLine} from '../closing-lines.js';
 import {realEffects, withTemporaryRoot} from '../effects.js';
 import {runBoundedAsync} from '../gate.js';
 import type {AuditFlow} from '../index.js';
@@ -355,6 +355,9 @@ describe('offerLine', () => {
     expect(offerLine(state({route: 'default'}))).toBeUndefined();
   });
 });
+
+const driverReason = (errorClass: string): string =>
+  `driver error: ${errorClass}, details recorded locally`;
 
 describe('runAudit', () => {
   test('a refused preflight exits 2 before any model call or GitHub write', async () => {
@@ -778,6 +781,56 @@ describe('runAudit', () => {
     expect(comment).not.toContain(PROOF.method);
   });
 
+  test('an interrupted run still counts the findings it recorded and names their proof files', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.state.findings.push(
+        findingWith({
+          isSecurity: true,
+          outcome: 'recorded',
+          preexisting: PROOF,
+        })
+      );
+
+      throw new AuditStop('interrupted', 'rate limited');
+    });
+
+    expect(output.stdout).toContain(
+      `1 security finding the merge base already has, recorded and not fixed: ${path.join(path.dirname(RECORD), 'security-preexisting-12-*.json')}\n`
+    );
+  });
+
+  test('a run on accepts counts the findings its parked run recorded', async () => {
+    const effects = passingEffects();
+    const file = path.join(path.dirname(RECORD), 'security-12.json');
+
+    effects.files.set(
+      file,
+      JSON.stringify({
+        findings: [
+          {file: 'src/a.ts', id: 'review#1', proof: PROOF, summary: 'wrong'},
+        ],
+      })
+    );
+
+    await expect(
+      runAudit(effects, OPTIONS, async (session) => {
+        session.state.accepted = [
+          {
+            at: '2026-12-08T00:00:00Z',
+            finding: {...findingWith({id: 'review#2'}), number: 1},
+            reason: 'by design',
+          },
+        ];
+      })
+    ).resolves.toBe(0);
+
+    expect(output.stdout).toContain(
+      `1 security finding the merge base already has, recorded and not fixed: ${file}\n`
+    );
+  });
+
   test('the driver check fetches the default branch before the threat model merge base is read', async () => {
     const effects = passingEffects();
 
@@ -858,6 +911,20 @@ describe('runAudit', () => {
     expect(output.stdout).toBe(`audit interrupted head ${HEAD}\n`);
   });
 
+  test('an interrupted run names the CI run it left cancelled', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.state.ciLeftCancelled = ['99'];
+
+      throw new AuditStop('interrupted', 'the driver received SIGTERM');
+    });
+
+    expect(recordOf(effects).reason).toBe(
+      'the driver received SIGTERM; rerun GitHub Actions run(s) 99, which the audit cancelled and did not start again'
+    );
+  });
+
   test("an interrupted run records the earlier run's leftovers after its own", async () => {
     const effects = passingEffects();
     const own = {class: 'audit-x', line: 0, path: '-', summary: 'this run'};
@@ -879,7 +946,7 @@ describe('runAudit', () => {
 
     await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(1);
     expect(recordOf(effects)).toMatchObject({
-      reason: 'driver error: details recorded locally',
+      reason: 'driver error: TypeError, details recorded locally',
       verdict: 'parked',
     });
     expect(parkCall(effects)).toBeDefined();
@@ -901,20 +968,19 @@ describe('runAudit', () => {
   // Raw output reaches the audit as a thrown error or as a failed step that
   // parks. Either way the published surfaces get none of it.
   const rawOutput = 'boom PLANTED-MARKER /private/a.ts';
-  const driverReason = 'driver error: details recorded locally';
 
   test.each<[string, number, string, boolean, AuditFlow]>([
     [
       'a driver error',
       1,
-      driverReason,
+      driverReason('TypeError'),
       true,
       throwing(new TypeError(rawOutput)),
     ],
     [
       "a driver error carrying a failed command's stderr",
       1,
-      driverReason,
+      driverReason('Error'),
       true,
       async () => {
         succeeded('gh pr view', fail(rawOutput));
@@ -1198,6 +1264,11 @@ describe('runAudit', () => {
 
     effects.spawnDetached = (spec) => {
       recordSpawn(spec);
+
+      // The one that exits by itself printed its result.
+      if (effects.spawned.length === 2) {
+        effects.files.set(spec.stdoutFile, JSON.stringify({result: 'done'}));
+      }
 
       return children[effects.spawned.length - 1] ?? pendingChild(0);
     };
@@ -2105,7 +2176,7 @@ describe('a park that stopped on findings', () => {
       'passed',
       1,
       'parked',
-      'driver error: details recorded locally',
+      'driver error: Error, details recorded locally',
       'cannot read the review-brief prompt',
     ],
     [
@@ -2114,7 +2185,7 @@ describe('a park that stopped on findings', () => {
       'unstarted',
       1,
       'parked',
-      'driver error: details recorded locally',
+      'driver error: Error, details recorded locally',
       'cannot read the review-brief prompt',
     ],
   ])(

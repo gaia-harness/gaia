@@ -1,15 +1,54 @@
 /** The fix tier's steps that run at the same time. */
 import {expect, test} from 'vitest';
+import {runFix} from '../fix.js';
 import {runGate} from '../gate.js';
 import {newSuiteState} from '../suite.js';
 import {deferred} from './deferred.js';
 import {argvOf} from './fake-effects.js';
-import {AUDIT, ranGateSteps} from './fix-world.js';
+import {
+  AUDIT,
+  finding,
+  fixer,
+  flowContext,
+  newWorld,
+  ranGateSteps,
+  scriptedCalls,
+  worldEffects,
+  writer,
+} from './fix-world.js';
 import type {World} from './fix-world.js';
 import {gateIn} from './gate-world.js';
 
 const maintainerGate = (gate: World['gate'] = {}) =>
   gateIn(['src/a.ts'], {gate, isMaintainerRepo: true});
+
+test("a writer's test named only by the step beside the failed one stays with the fixer", async () => {
+  const testFile = 'apps/web/app/routes/x.test.ts';
+  const world = newWorld({
+    gate: {typecheck: [1], 'verify-harness': [1]},
+    gateOutput: {
+      typecheck: 'src/a.ts: type error',
+      'verify-harness': `${testFile}: shell lint`,
+    },
+  });
+  const effects = worldEffects(world);
+  const {call, specs} = scriptedCalls([
+    fixer(world, effects, {
+      behaviors: [{behavior: 'only owners read', kind: 'access'}],
+    }),
+    writer(world, effects, {file: testFile, status: 'written'}),
+    fixer(world, effects),
+  ]);
+  const outcome = await runFix(
+    flowContext(effects, call, {isMaintainerRepo: true}),
+    'round-1',
+    [finding()]
+  );
+
+  expect(specs).toHaveLength(3);
+  expect(specs[2]?.agent).not.toBe('security-test-writer');
+  expect(outcome.isCommitted).toBe(true);
+});
 
 test('typecheck and the harness round run at once', async () => {
   const {context, effects} = maintainerGate();

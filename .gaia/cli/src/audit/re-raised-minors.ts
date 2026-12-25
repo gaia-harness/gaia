@@ -212,8 +212,8 @@ export const dropReRaised = (
 /**
  * A review's `found` outside the full loop, less each Minor that raises again
  * one already tried (`isTriedMinor`), which is dropped from the run too: the
- * earlier entry keeps tracking it, and `authoredOpenMinors` says whether a fix
- * takes that one again.
+ * earlier entry keeps tracking it, and `authoredOpenMinors` and
+ * `sharedAbandonMinors` say whether a fix takes that one again.
  */
 export const foldTriedMinors = (
   context: FlowContext,

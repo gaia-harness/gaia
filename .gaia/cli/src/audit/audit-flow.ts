@@ -2,13 +2,13 @@
  * The flow `gaia audit run` runs after preflight: the brief, then the flow
  * `selectFlow` picks, unless a person's accepts end the run before either.
  */
+import {isRecorderChanged} from './accept-recorder.js';
 import {settlingAccepts} from './accept-settle.js';
 import {
   acceptedPark,
   acceptRulings,
   didParkRunEveryStage,
   earlierAccepts,
-  isRecorderChanged,
   readAccepts,
 } from './accept.js';
 import type {Acceptance} from './accept.js';

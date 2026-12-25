@@ -5,6 +5,7 @@
  * steps each audit tier runs.
  */
 import path from 'node:path';
+import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
 import {withNewFilesMarked} from './gate-new-files.js';
@@ -63,21 +64,31 @@ export const lintStep: GateStep = {
 // The web app's lint reads each route's generated types, which a new route has
 // none of until this runs. The filter matches no folder outside the workspace,
 // such as an example with nothing installed, and pnpm then exits 0.
-const routeTypeSteps = (context: FlowContext): GateStep[] =>
-  lines(
-    git(context, 'ls-files', '--', ':(glob)**/react-router.config.*').stdout
-  ).map((config) => ({
-    args: [
-      '--filter',
-      `./${path.posix.dirname(config)}`,
-      'exec',
-      'react-router',
-      'typegen',
-    ],
+const routeTypeSteps = (context: FlowContext): GateStep[] => {
+  const listed = (verb: string, args: readonly string[]): string[] =>
+    splitZStream(git(context, ...gitZArgs(verb, args)).stdout);
+  const configs = [
+    ...listed('ls-files', ['--', ':(glob)**/react-router.config.*']),
+    // That config is optional, so an app without one is known by its Vite plugin.
+    ...listed('grep', [
+      '--no-color',
+      '-l',
+      '-F',
+      '-e',
+      '@react-router/dev/vite',
+      '--',
+      ':(glob)**/vite.config.*',
+    ]),
+  ];
+  const folders = new Set(configs.map((config) => path.posix.dirname(config)));
+
+  return [...folders].map((folder) => ({
+    args: ['--filter', `./${folder}`, 'exec', 'react-router', 'typegen'],
     command: 'pnpm',
     name: 'route-types',
     timeoutSeconds: 300,
   }));
+};
 
 export const typecheckStep: GateStep = {
   args: ['typecheck'],

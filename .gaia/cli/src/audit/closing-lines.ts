@@ -1,33 +1,35 @@
-/** What the run prints for the person at the terminal before the offer and verdict lines. */
+/** What the run prints for the person at the terminal before the verdict line. */
 import type {AuditSummary} from './comment.js';
+import type {Effects} from './effects.js';
 import {exemptedLine} from './exempted-files.js';
 import {droppedFixLines} from './fix-patch.js';
-import {isRecordedPreexisting} from './security-record.js';
-import type {AuditState, Finding} from './state.js';
+import {preexistingLine} from './security-record.js';
+import type {AuditState} from './state.js';
+import {owedSuiteLine} from './suite-owed.js';
 
-/**
- * How many security findings the run recorded, since the merge base already has
- * them, and the local file with their detail and proof: a clean verdict would
- * otherwise hide that a person still has them to rule on.
- */
-const preexistingLine = (
-  findings: readonly Finding[],
-  securityRecord: string | undefined
-): string | undefined => {
-  const count = findings.filter(isRecordedPreexisting).length;
+/** The offer line a default audit prints before its verdict line. */
+export const offerLine = (state: AuditState): string | undefined => {
+  const signal = state.specialistAuditSignal;
 
-  if (count === 0 || securityRecord === undefined) return undefined;
+  if (state.route !== 'default' || signal === undefined) return undefined;
 
-  return `${count} security ${count === 1 ? 'finding' : 'findings'} the merge base already has, recorded and not fixed: ${securityRecord}`;
+  return signal.isFired ?
+      `specialist audit offered: ${signal.reasons.join('; ')}`
+    : 'specialist audit not offered';
 };
 
 export const closingLines = (
+  run: {effects: Effects; mainRoot: string; pr: number; root: string},
   state: AuditState,
-  summary: AuditSummary,
-  securityRecord: string | undefined
+  {
+    securityRecord,
+    summary,
+  }: {securityRecord: string | undefined; summary: AuditSummary}
 ): string[] =>
   [
-    preexistingLine(state.findings, securityRecord),
+    preexistingLine(run, state, securityRecord),
     ...droppedFixLines(state),
     exemptedLine(summary),
+    owedSuiteLine(run, state),
+    offerLine(state),
   ].filter((line) => line !== undefined);
