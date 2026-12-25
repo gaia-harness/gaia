@@ -56,9 +56,24 @@ While the switch is live, `.claude/hooks/autonomy-gate.sh` denies every `AskUser
 
 The reasons for a park are in `.gaia/autonomy-park-reasons.json`. A park on the default branch pushes nothing; the next interactive `/gaia-next` offers it first ([[GAIA Next#The queue]]).
 
+### Sub-agents
+
+A sub-agent never parks: a park ends the whole run, and only the main session decides that. Where the main session would get the park command, a sub-agent is told to stop and report what needs a human, and a park it tries is refused. Everything else that is denied, undone or held is the same for both.
+
+When a sub-agent reports such a refusal, do one of these:
+
+- **The report says a tree is held** (a change was undone, a protected path is conflicted, or the protected set could not be checked):
+  - It is the tree you work in: park it, with the command your next refused call gives.
+  - It is another tree, and the job cannot finish without the change: park your own tree, and name the held tree and the change in the detail: `bash .gaia/scripts/autonomy-park.sh --reason question --detail '<text>'`, with `--pr <n>` when your branch has a pull request. The detail can be posted on a pull request, so name the held tree by its path from the main checkout (`.claude/worktrees/<name>`), never by the absolute path the report gives. Never park the held tree: a sub-agent's branch is usually one `/gaia-next` does not look at.
+  - It is another tree, and the job can finish without the change: finish, and name the skipped change in your final summary to the user. Nothing forces you to act on that report. The hold stays on that tree only, until the switch is off, expires or is set again. If the worktree is gone, it needs no park.
+- **The report says the hold could not be written**: a later call in that tree may run instead of being refused with the park command. Before any other call, act as for a held tree; to park the tree you work in, run the command above. Say in the detail or the final summary that a human must make `.gaia/local` in the main checkout writable.
+- **The call was only denied**: nothing changed. Finish the job without that step and name it in your final summary to the user, or park.
+
+A `claude -p` child is a main session of its own, so it can park, except a model child of `gaia audit run`.
+
 ### Self-governing files
 
-An unattended run must not change the files that govern GAIA itself: those in `.gaia/autonomy-protected-paths.json`. The gate denies the edit. A change made in any other way is undone by `.claude/hooks/autonomy-sweep.sh`, which saves the content first and names the command that brings it back. Either way the run parks. The sweep's header has the details.
+An unattended run must not change the files that govern GAIA itself: those in `.gaia/autonomy-protected-paths.json`. The gate denies the edit. A change made in any other way is undone by `.claude/hooks/autonomy-sweep.sh`, which saves the content first and names the command that brings it back. Either way the main session parks the run; for a sub-agent, see [[#Sub-agents]]. The sweep's header has the details.
 <!-- gaia:maintainer-only:start -->
 GAIA's own repo keeps the entries only it has under the key `maintainerRoot`, which the release strips. `.gaia/tests/hooks/autonomy-protected-closure.bats` fails when a protected file calls one that is not in the set.
 <!-- gaia:maintainer-only:end -->
@@ -71,7 +86,7 @@ This holds for a person's edits too: one made in the main checkout during an una
 
 ## The merge
 
-With `may_merge` not `true`, every `gh pr merge` is denied and the run parks as `merge-ready`. With `true`, the merge rules are the same as in an attended run ([[PR Merge Workflow#4. Merge]]).
+With `may_merge` not `true`, every `gh pr merge` is denied and the main session parks the run as `merge-ready` ([[#Sub-agents]] for a sub-agent's). With `true`, the merge rules are the same as in an attended run ([[PR Merge Workflow#4. Merge]]).
 
 ## The guard and its accepted residuals
 
