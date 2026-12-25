@@ -61,12 +61,11 @@ describe('the suite beside a fix review', () => {
     ]);
   });
 
-  test('a failure alone still gets a fix round, and no judge rules on it', async () => {
+  test('a failure alone still gets a fix round', async () => {
     const run = suiteHarness({reviews: {review: [MAJOR]}}, ['fail', 'pass']);
 
     expect(await stopOf(run)).toBeUndefined();
     expect(fixesOf(run.log)).toEqual(['fix review', 'fix fix-review-1']);
-    expect(run.log.filter((line) => line.startsWith('judge'))).toEqual([]);
     expect(suiteFinding(run)?.outcome).toBe('fixed');
   });
 
@@ -111,6 +110,8 @@ describe('the suite beside a fix review', () => {
       const stop = await stopOf(run);
 
       expect(fixesOf(run.log)).toHaveLength(fixes);
+      // Only a passing suite settles the failure, never a judge.
+      expect(run.log.filter((line) => line.startsWith('judge'))).toEqual([]);
 
       expect((stop as AuditStop | undefined)?.message).toBe(ending);
       expect((stop as AuditStop | undefined)?.stopping ?? []).toEqual([]);
