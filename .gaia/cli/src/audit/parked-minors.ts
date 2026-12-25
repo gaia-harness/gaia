@@ -151,45 +151,35 @@ export const parkedWithheldDeferred = (context: ParkedContext): number =>
 const problemKey = ({file, summary}: {file: string; summary: string}): string =>
   JSON.stringify([comparableFile(file), statedProblem(summary)]);
 
-// How many of the security record's unaccepted findings are among `raised`, by
-// file and stated problem. One worded another way matches none and stays counted.
+// How many problems the security record's unaccepted findings state are among
+// `raised`, by file and stated problem. One worded another way matches none and
+// stays counted. Each counts once: the record can hold one finding twice, a
+// review can raise one twice, and a public count too high beats one too low.
 const countRaisedAgain = (
   context: FlowContext,
   raised: readonly Finding[]
 ): number => {
   const accepts = settlingAccepts(context.state);
-  // Two findings can state one problem at different lines of a file, so each
-  // key holds how many of them are still to be raised.
-  const withheld = new Map<string, number>();
-
-  for (const entry of readStandingSecurity(context)) {
-    if (
+  const withheld = readStandingSecurity(context).filter(
+    (entry) =>
       entry.summary !== '' &&
       !accepts.some(({finding}) => isSameContent(finding, entry))
-    ) {
-      const key = problemKey(entry);
-      withheld.set(key, (withheld.get(key) ?? 0) + 1);
-    }
-  }
+  );
+  const raisedKeys = new Set(
+    raised
+      .filter((finding) => finding.isSecurity && finding.outcome !== 'refuted')
+      .map((finding) => problemKey(finding))
+  );
 
-  return raised.filter((finding) => {
-    if (!finding.isSecurity || finding.outcome === 'refuted') return false;
-
-    const key = problemKey(finding);
-    const count = withheld.get(key) ?? 0;
-
-    if (count === 0) return false;
-
-    withheld.set(key, count - 1);
-
-    return true;
-  }).length;
+  return [...new Set(withheld.map((entry) => problemKey(entry)))].filter(
+    (key) => raisedKeys.has(key)
+  ).length;
 };
 
 /**
  * Runs the stages a cut-short park owes with the park's count of withheld
- * security findings in the state, then takes off each one those stages raised
- * again, which this run counts as its own.
+ * security findings in the state, then takes off one for each file and stated
+ * problem those stages raised again, which this run counts as its own.
  */
 export const carryWithheldDeferred = async (
   context: FlowContext,

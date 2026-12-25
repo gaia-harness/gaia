@@ -9,7 +9,7 @@
 import {z} from 'zod';
 import path from 'node:path';
 import {readPathClasses} from './path-classes.js';
-import {auditRecordSchema, recordDirectory} from './record.js';
+import {auditRecordSchema, listRecords, recordDirectory} from './record.js';
 import type {AuditRecord, RecordFinding} from './record.js';
 import {securityRecordName} from './security-record.js';
 import {securitySeenName} from './security-seen.js';
@@ -71,18 +71,6 @@ const prReviewRecordSchema = z.object({
 });
 
 type RecordsContext = Pick<FlowContext, 'effects' | 'mainRoot' | 'pr'>;
-
-/** The protected audit folder's file names; undefined when it cannot be listed. */
-const listRecords = (context: RecordsContext): string[] | undefined => {
-  const listed = context.effects.run('ls', [
-    '-1',
-    recordDirectory(context.mainRoot),
-  ]);
-
-  return listed.exitCode === 0 ?
-      listed.stdout.split('\n').filter((name) => name !== '')
-    : undefined;
-};
 
 /** Why the PR review's record forbids a narrow run, if it does. */
 const whyPrReviewHistory = (context: FlowContext): string | undefined => {

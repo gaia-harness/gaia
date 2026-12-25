@@ -17,6 +17,7 @@ import {priceCalls} from './price-calls.js';
 import {createProgress, stageOf} from './progress.js';
 import {publishVerdict} from './publish.js';
 import {publicCalls} from './run-security.js';
+import {preexistingLine} from './security-record.js';
 import type {AuditFlow, AuditSession} from './session.js';
 import {runUntilSignal, tracked} from './session.js';
 import type {
@@ -282,9 +283,10 @@ export const auditInRoot = async (
   };
   let {exitCode} = stop;
   let verdict: 'publish-failed' | RecordVerdict = stop.verdict;
+  let securityRecord: string | undefined;
 
   try {
-    verdict = publishVerdict(
+    ({securityRecord, verdict} = publishVerdict(
       {
         auditFolder: preflight.auditFolder,
         base: preflight.base,
@@ -297,7 +299,7 @@ export const auditInRoot = async (
         settleStatus: progress.settle,
       },
       summary
-    ).verdict;
+    ));
     if (verdict === 'parked' && exitCode === EXIT.clean) exitCode = EXIT.parked;
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
@@ -321,6 +323,14 @@ export const auditInRoot = async (
   if (emptyBrief !== undefined) {
     process.stderr.write(`gaia audit: ${emptyBrief}\n`);
   }
+
+  const preexisting = preexistingLine(
+    {effects, mainRoot: options.mainRoot, pr: options.pr},
+    session.state,
+    securityRecord
+  );
+
+  if (preexisting !== undefined) process.stdout.write(`${preexisting}\n`);
 
   const offer = offerLine(session.state);
 

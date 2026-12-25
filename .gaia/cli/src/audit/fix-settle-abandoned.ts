@@ -11,6 +11,7 @@ import type {FixSession} from './fix-session.js';
 import {parkOnScopeExceeded} from './leftover-settle.js';
 import {isFixableMinor} from './minor-rubric.js';
 import {AuditStop} from './model.js';
+import {recordPreexisting} from './preexisting-settle.js';
 import type {Finding, FixRecord} from './state.js';
 import {logEvent} from './state.js';
 
@@ -50,22 +51,41 @@ const unclaimedNote = (
 ): string =>
   `fix ${round} changed a path no finding claims${context.loop === undefined ? '' : ': left open to retry'}`;
 
+// Parks on the targets past their scope budgets that the merge base is not
+// proven to have. The shown reason can name one the proof just took out.
+const parkPastBudget = async (
+  {context}: FixSession,
+  targets: readonly Finding[],
+  shownReason: string
+): Promise<void> => {
+  const exceeded = targets.filter(
+    (finding) => finding.outcome === 'scope-exceeded'
+  );
+  const parked = await recordPreexisting(context, exceeded);
+
+  parkOnScopeExceeded(
+    parked,
+    parked.length === exceeded.length ? shownReason : undefined
+  );
+};
+
 /**
  * Records `error` against the fix's `targets`. A fix that changed approved
  * wording, went past a Critical or Major finding's scope budget, or changed a
  * path no specialist audit was offered for, parks here: only a person may
- * decide any of them, so no flow goes on past it. Outside the full loop a fix
+ * decide any of them, so no flow goes on past it, except past the budget of a
+ * security finding the merge base is proven to have already. Outside the full loop a fix
  * of authored Minors alone parks on none of these: its reset left the tree as
  * it was, and each Minor is recorded.
  */
-export const settleAbandonedFix = (
+export const settleAbandonedFix = async (
   session: FixSession,
   {
     error,
     record,
     targets,
   }: {error: FixAbandoned; record: FixRecord; targets: readonly Finding[]}
-): void => {
+): Promise<void> => {
   const {context, isMinorsOnly} = session;
 
   // The raw output can name a diverted security finding's files, so it stays
@@ -126,7 +146,7 @@ export const settleAbandonedFix = (
       }
     }
 
-    parkOnScopeExceeded(targets, error.shownReason);
+    await parkPastBudget(session, targets, error.shownReason);
   }
 
   if (error.guard?.kind === 'unoffered-machinery' && !isMinorsOnly) {

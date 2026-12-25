@@ -1,8 +1,8 @@
 /** What a judge's redirect that commits nothing parks with, and when that park offers an accept. */
 import {describe, expect, test} from 'vitest';
 import {runFix} from '../fix.js';
+import {judgeStanding} from '../judge-standing.js';
 import type {JudgeRuling} from '../judge.js';
-import {judgeStanding} from '../run-repair.js';
 import {runFlow} from '../run.js';
 import {
   commits,
