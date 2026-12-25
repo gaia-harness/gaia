@@ -4,8 +4,13 @@ import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {sandboxRunner} from '../check-sandbox.js';
+import {FixAbandoned} from '../fix-abandoned.js';
+import {fixRound as runRound} from '../run-repair.js';
+import type {Finding} from '../state.js';
+import {treeWorld} from './fix-drop-world.js';
 import {fixRound, writeResult} from './fix-round-repo.js';
 import type {ScriptedCall} from './fix-world.js';
+import {finding, flowContext} from './fix-world.js';
 import {
   git,
   REAL_CLI_TIMEOUT_MILLISECONDS,
@@ -101,3 +106,53 @@ describe(
     });
   }
 );
+
+test('a round that goes past a proven abandon still fixes its other findings', async () => {
+  const context = flowContext(
+    treeWorld().effects,
+    async () => {
+      throw new Error('no model call expected');
+    },
+    {isUnacceptedAuthored: () => true}
+  );
+  const proven = finding({isSecurity: true});
+  const major = finding({id: 'review#2'});
+  const minor = finding({id: 'review#3', severity: 'Minor'});
+  const calls: string[][] = [];
+
+  const runFix = async (
+    _context: unknown,
+    label: string,
+    findings: readonly Finding[]
+  ) => {
+    const isFirst = calls.length === 0;
+
+    calls.push([label, ...findings.map(({id}) => id)]);
+
+    // What the settle of an over-budget fix leaves once the proof holds.
+    if (isFirst) {
+      proven.outcome = 'recorded';
+      proven.preexisting = {} as NonNullable<Finding['preexisting']>;
+    }
+
+    return {
+      ...(isFirst ? {abandoned: new FixAbandoned('over', 'over')} : {}),
+      after: 'c',
+      before: 'c',
+      heldOut: [],
+      isCommitted: false,
+    };
+  };
+
+  await runRound(
+    {context, heldOut: [], steps: {checkDirection: async () => {}, runFix}},
+    'review',
+    [proven, major, minor]
+  );
+
+  expect(calls).toEqual([
+    ['review', 'review#1', 'review#2'],
+    ['review-retry', 'review#2'],
+    ['review-minors', 'review#3'],
+  ]);
+});

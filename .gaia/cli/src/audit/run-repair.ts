@@ -129,12 +129,48 @@ const needsOwnFix = ({loop}: FlowContext, rest: readonly Finding[]): boolean =>
     )
   : confirmedFindings(rest).length > 0;
 
+// A fix abandoned over a budget parks unless the proof that the merge base has
+// the finding lets the run go on, and nothing later retries the findings that
+// abandon left open, so they are fixed again here. Each retry follows at least
+// one more finding being recorded, so it ends.
+const fixPastProven = async (
+  flow: FixFlow,
+  label: string,
+  findings: readonly Finding[]
+): Promise<FixOutcome> => {
+  const open = openFindings(findings);
+  const fix = await fixAndHold(flow, label, findings);
+
+  if (
+    fix.abandoned === undefined ||
+    !open.some((finding) => finding.preexisting !== undefined)
+  ) {
+    return fix;
+  }
+
+  // Without `abandoned`: the run goes past this one.
+  const settled: FixOutcome = {
+    after: fix.after,
+    before: fix.before,
+    heldOut: fix.heldOut,
+    isCommitted: fix.isCommitted,
+  };
+  const left = openFindings(open);
+
+  if (left.length === 0) return settled;
+
+  const retry = await fixPastProven(flow, `${label}-retry`, left);
+
+  return {...retry, heldOut: [...fix.heldOut, ...retry.heldOut]};
+};
+
 /**
  * One round's fix. An authored Minor goes in its own fix after the round's
  * other one (`needsOwnFix`), so an overrun of a Minor's scope budget that does
  * not separate abandons only the Minors' fix. When the first fix is
  * abandoned the bound stops on that abandon as it would with no Minors in the
- * round: the PR review's fix, in the flows that run one, retries them.
+ * round: the PR review's fix, in the flows that run one, retries them. An
+ * abandon the run goes past on a proof is not one (`fixPastProven`).
  */
 export const fixRound = async (
   flow: FixFlow,
@@ -145,10 +181,10 @@ export const fixRound = async (
   const rest = findings.filter((finding) => !minors.includes(finding));
 
   if (minors.length === 0 || !needsOwnFix(flow.context, rest)) {
-    return fixAndHold(flow, label, findings);
+    return fixPastProven(flow, label, findings);
   }
 
-  const first = await fixAndHold(flow, label, rest);
+  const first = await fixPastProven(flow, label, rest);
 
   if (first.abandoned !== undefined) return first;
 

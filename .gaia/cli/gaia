@@ -39637,13 +39637,30 @@ var fixAndHold = async (flow, label, findings) => {
 var needsOwnFix = ({ loop }, rest) => loop === void 0 ? openFindings(rest).some(
   (finding) => isCriticalOrMajor(finding) || finding.source === PROSE_SOURCE
 ) : confirmedFindings(rest).length > 0;
+var fixPastProven = async (flow, label, findings) => {
+  const open2 = openFindings(findings);
+  const fix = await fixAndHold(flow, label, findings);
+  if (fix.abandoned === void 0 || !open2.some((finding) => finding.preexisting !== void 0)) {
+    return fix;
+  }
+  const settled = {
+    after: fix.after,
+    before: fix.before,
+    heldOut: fix.heldOut,
+    isCommitted: fix.isCommitted
+  };
+  const left = openFindings(open2);
+  if (left.length === 0) return settled;
+  const retry = await fixPastProven(flow, `${label}-retry`, left);
+  return { ...retry, heldOut: [...fix.heldOut, ...retry.heldOut] };
+};
 var fixRound = async (flow, label, findings) => {
   const minors = authoredOpenMinors(flow.context, findings);
   const rest = findings.filter((finding) => !minors.includes(finding));
   if (minors.length === 0 || !needsOwnFix(flow.context, rest)) {
-    return fixAndHold(flow, label, findings);
+    return fixPastProven(flow, label, findings);
   }
-  const first = await fixAndHold(flow, label, rest);
+  const first = await fixPastProven(flow, label, rest);
   if (first.abandoned !== void 0) return first;
   const second = await fixAndHold(flow, `${label}-minors`, minors);
   if (!first.isCommitted) return second;
