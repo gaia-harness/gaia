@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
 # Release steps, each run from its own script text: the release workflow's
-# CHANGELOG extraction, which composes the GitHub release body, and the sibling
-# checkout blocks of /gaia-release. Those must stop on work already in the
-# create-gaia checkout or a failed update of it, and each must name its sibling
-# itself, because no shell variable survives from one Bash call to the next.
+# CHANGELOG extraction, which composes the GitHub release body, and in
+# /gaia-release the create-gaia blocks and the release notes block. The first
+# must stop on work already in that checkout or a failed update of it. Each
+# block run here names its sibling itself, because no shell variable survives
+# from one Bash call to the next.
 #
 # Assertion style per .claude/rules/bats-assertions.md: no bare mid-test
 # [[ ... ]]; POSIX [ ] and grep.
@@ -168,7 +169,8 @@ make_release_checkouts() {
 
 @test "every step 12 block, run in its own shell, acts on create-gaia and leaves gaia alone" {
   cd "$BATS_TEST_TMPDIR" || return 1
-  local root="$BATS_TEST_TMPDIR/release"
+  # A space in the path: each block has to quote it.
+  local root="$BATS_TEST_TMPDIR/release checkouts"
   make_release_checkouts "$root"
   stub_remote_tools
   step_blocks 12

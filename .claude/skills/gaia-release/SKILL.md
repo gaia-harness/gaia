@@ -221,28 +221,28 @@ Commit on a branch, open + merge a PR, then tag. The PR-merge and main-push guar
 > [!important] Sibling-repo commit and push protocol
 > The main-branch commit and push guard (`.claude/hooks/block-main-destructive-git.sh`, with `.claude/hooks/lib/repo-scope.sh`) reads the raw command string and never expands it. It stands down for a sibling only when every git command in the Bash call resolves to the sibling; otherwise it reads the call as this repository and judges each `git commit` and `git push` in it against the branch of the checkout it names, which for this checkout, and for website and docs, is `main`. So a Bash call that commits or pushes in a sibling:
 >
-> 1. **Names the sibling by its literal absolute path on every git command**, the path the discovery step printed (e.g. `git -C /abs/path/to/create-gaia commit …`), never `$CG`, `$WEB` or `$DOCS`. An unexpanded variable resolves nowhere and is read as this checkout.
+> 1. **Names the sibling by its literal absolute path on every git command**, the path the discovery step printed (e.g. `git -C "/abs/path/to/create-gaia" commit …`), never `$CG`, `$WEB` or `$DOCS`. An unexpanded variable resolves nowhere and is read as this checkout.
 > 2. **Holds no other git command**: none with a variable path, and none on this repository (a bare `git …`, or `git rev-parse --show-toplevel`). Either one turns the whole call home.
 > 3. **Gives each git command one `-C`.** Several literal-path git commands may chain in one call; a second `-C` on one command is read as ambiguous, which turns the whole call home, and the command is then judged against the branch of its last `-C` checkout.
 >
 > A shell variable does not carry from one Bash call to the next, and `git -C ""` runs in the current directory, so every block after the discovery block writes the literal path, whether or not it commits or pushes.
 
 ```bash
-git -C /abs/path/to/create-gaia checkout -b "<RELEASE_BRANCH>"
+git -C "/abs/path/to/create-gaia" checkout -b "<RELEASE_BRANCH>"
 # (edit package.json + bin/index.js as above)
-node --check /abs/path/to/create-gaia/bin/index.js   # smoke: no syntax error
+node --check "/abs/path/to/create-gaia/bin/index.js"   # smoke: no syntax error
 ```
 
 Commit, per the commit and push protocol:
 
 ```bash
-git -C /abs/path/to/create-gaia add package.json bin/index.js && git -C /abs/path/to/create-gaia commit -m "chore: release v<NEW_VERSION>"
+git -C "/abs/path/to/create-gaia" add package.json bin/index.js && git -C "/abs/path/to/create-gaia" commit -m "chore: release v<NEW_VERSION>"
 ```
 
 Branch push, per the commit and push protocol:
 
 ```bash
-git -C /abs/path/to/create-gaia push -u origin "<RELEASE_BRANCH>"
+git -C "/abs/path/to/create-gaia" push -u origin "<RELEASE_BRANCH>"
 ```
 
 ```bash
@@ -252,8 +252,8 @@ gh pr merge -R gaia-harness/create-gaia <CG_N> --merge --delete-branch
 bash .gaia/scripts/pr-wait-merge.sh --pr <CG_N> --repo gaia-harness/create-gaia \
   --attempts 10 --interval 15 \
   || { echo "create-gaia PR did not confirm as MERGED (read the wait's own message above, which names the verdict or the refusal), investigate before tagging"; exit 1; }
-git -C /abs/path/to/create-gaia fetch origin --quiet && git -C /abs/path/to/create-gaia checkout main --quiet && git -C /abs/path/to/create-gaia pull --ff-only origin main --quiet || exit 1
-git -C /abs/path/to/create-gaia tag "v<NEW_VERSION>"
+git -C "/abs/path/to/create-gaia" fetch origin --quiet && git -C "/abs/path/to/create-gaia" checkout main --quiet && git -C "/abs/path/to/create-gaia" pull --ff-only origin main --quiet || exit 1
+git -C "/abs/path/to/create-gaia" tag "v<NEW_VERSION>"
 ```
 
 On a non-zero exit, STOP and report the reason; push no tag.
@@ -261,7 +261,7 @@ On a non-zero exit, STOP and report the reason; push no tag.
 Tag push, per the commit and push protocol:
 
 ```bash
-git -C /abs/path/to/create-gaia push origin "v<NEW_VERSION>"
+git -C "/abs/path/to/create-gaia" push origin "v<NEW_VERSION>"
 ```
 
 The tag push triggers `create-gaia`'s `publish.yml` (npm publish with `--provenance`). Confirm it before considering the release complete:
@@ -302,23 +302,23 @@ Stage the generated `<NEW_VERSION>.ts` alongside the version edit so they land i
 Commit and push directly to `main` in the website repo (no branch protection on `website`). Both follow Step 12's sibling-repo commit and push protocol.
 
 ```bash
-git -C /abs/path/to/website add index.html src/pages/changelog/releases/<NEW_VERSION>.ts && git -C /abs/path/to/website commit -m "chore: lockstep GAIA v<NEW_VERSION>"
+git -C "/abs/path/to/website" add index.html src/pages/changelog/releases/<NEW_VERSION>.ts && git -C "/abs/path/to/website" commit -m "chore: lockstep GAIA v<NEW_VERSION>"
 ```
 
 Push, per the commit and push protocol:
 
 ```bash
-git -C /abs/path/to/website push origin main
+git -C "/abs/path/to/website" push origin main
 ```
 
 **GitHub release body (adopter notes).** Step 11's tag fired `release.yml`, which created the GitHub release with a fallback body taken from the CHANGELOG. The CHANGELOG is contributor-facing (terse, internal, issue-numbered); overwrite the body with the same adopter notes just generated. `render-release-md.mjs` derives markdown from the committed `<NEW_VERSION>.ts`, so the GitHub release and the website changelog never drift:
 
 ```bash
-node /abs/path/to/website/scripts/render-release-md.mjs <NEW_VERSION> > "/tmp/gh-notes-v<NEW_VERSION>.md" &&
+node "/abs/path/to/website/scripts/render-release-md.mjs" <NEW_VERSION> > "/tmp/gh-notes-v<NEW_VERSION>.md" &&
 gh release edit "v<NEW_VERSION>" -R gaia-harness/gaia --notes-file "/tmp/gh-notes-v<NEW_VERSION>.md"
 ```
 
-`gh release edit` is neither a push nor a `gh pr merge`, so the repo-scope and audit hooks do not apply to it. The script path is literal only because the variable does not carry between calls.
+On a non-zero exit, STOP and report the reason.
 
 ### 14. Lockstep docs
 
@@ -341,13 +341,13 @@ On a non-zero exit, STOP and report the reason.
 Commit and push directly to `main` in the docs repo (mirror Step 13's website push; if docs enforces branch protection, route through a PR as in Step 10). Both follow Step 12's sibling-repo commit and push protocol.
 
 ```bash
-git -C /abs/path/to/docs add src/version.ts && git -C /abs/path/to/docs commit -m "chore: lockstep GAIA v<NEW_VERSION>"
+git -C "/abs/path/to/docs" add src/version.ts && git -C "/abs/path/to/docs" commit -m "chore: lockstep GAIA v<NEW_VERSION>"
 ```
 
 Push, per the commit and push protocol:
 
 ```bash
-git -C /abs/path/to/docs push origin main
+git -C "/abs/path/to/docs" push origin main
 ```
 
 ## Recovery: I tagged on the wrong commit
