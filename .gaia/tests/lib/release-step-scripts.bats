@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
 # Release steps, each run from its own script text: the release workflow's
 # CHANGELOG extraction, which composes the GitHub release body, and in
-# /gaia-release the create-gaia blocks and the release notes block. The first
-# must stop on work already in that checkout or a failed update of it. Each
-# block run here names its sibling itself, because no shell variable survives
-# from one Bash call to the next.
+# /gaia-release the create-gaia blocks and the release notes block. The
+# create-gaia blocks must stop on work already in that checkout or a failed
+# update of it. Each block run here names its sibling itself, because no shell
+# variable survives from one Bash call to the next.
 #
 # Assertion style per .claude/rules/bats-assertions.md: no bare mid-test
 # [[ ... ]]; POSIX [ ] and grep.
