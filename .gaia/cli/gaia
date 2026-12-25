@@ -39621,10 +39621,12 @@ var withReopened = async (context, review) => {
 var reviewFix = async (flow, step, fix) => {
   const { context, steps } = flow;
   const { range, scope } = fixReviewRange(context, step, fix);
-  const isTesting = isSuiteDue(context);
-  const treeBefore = isTesting ? snapshotTree(context.effects, context.root) : "";
-  const testing = isTesting ? steps.runSuite(context, step) : void 0;
-  const reading = testing === void 0 ? context : { ...context, beside: { settled: testing, treeBefore } };
+  const treeBefore = snapshotTree(context.effects, context.root);
+  const testing = isSuiteDue(context) ? steps.runSuite(context, step) : void 0;
+  const reading = {
+    ...context,
+    beside: { settled: Promise.resolve(testing), treeBefore }
+  };
   const checking = startWordingCheck(reading, steps.readProse, { fix, step });
   const settled = await Promise.allSettled([
     testing,

@@ -256,15 +256,15 @@ export const reviewFix = async (
 ): Promise<Finding[]> => {
   const {context, steps} = flow;
   const {range, scope} = fixReviewRange(context, step, fix);
-  // The two reading calls check the tree the suite writes to.
-  const isTesting = isSuiteDue(context);
-  const treeBefore =
-    isTesting ? snapshotTree(context.effects, context.root) : '';
-  const testing = isTesting ? steps.runSuite(context, step) : undefined;
-  const reading =
-    testing === undefined ? context : (
-      {...context, beside: {settled: testing, treeBefore}}
-    );
+  // One for both reading calls: either can start while a file of the suite, or
+  // one the other call left, is there.
+  const treeBefore = snapshotTree(context.effects, context.root);
+  const testing =
+    isSuiteDue(context) ? steps.runSuite(context, step) : undefined;
+  const reading = {
+    ...context,
+    beside: {settled: Promise.resolve(testing), treeBefore},
+  };
   const checking = startWordingCheck(reading, steps.readProse, {fix, step});
   const settled = await Promise.allSettled([
     testing,
