@@ -71,6 +71,7 @@ export const runProseTier = async (
   await proseCheck(flow, 'prose', plan.ancestor);
   context.state.reviewedHead = context.preAuditHead;
   await ciPath(flow);
+  await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
   settleStandingPriors(context, plan.priorFindings);
 };

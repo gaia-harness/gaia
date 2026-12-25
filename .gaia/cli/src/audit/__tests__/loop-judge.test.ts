@@ -3,7 +3,7 @@ import {runLoopFlow} from '../loop-flow.js';
 import type {LoopSteps} from '../loop-flow.js';
 import type {Finding} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
-import {finding, flowContext} from './fix-world.js';
+import {finding, flowContext, proveNothing} from './fix-world.js';
 import {withFilesAtHead} from './head-files.js';
 
 const isAlwaysAuthored = (): boolean => true;
@@ -37,6 +37,7 @@ const refutedMinor = async (ruling: {
         finding: entry,
         ...ruling,
       })),
+    recordPreexisting: proveNothing,
     repairFinalGate: async () => ({
       after: `c${commits}`,
       before: `c${commits}`,
