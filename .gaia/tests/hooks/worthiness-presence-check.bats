@@ -9,10 +9,9 @@
 # diff against the merge base with the default branch), decides which are in scope
 # via the determinism classifier, recomputes each test's signal via the shared
 # test-signals helper, and checks PRESENCE + signal match only, never the verdict.
-# Stale-signal lines are rejected on recompute. A missing git, node, test-signals
-# library, classifier or extractor script allows the merge; a missing jq refuses a
-# `gh` command. It skips unparseable files. When no in-scope test changed, it is a
-# no-op.
+# Stale-signal lines are rejected on recompute. When the hook allows, denies or
+# skips despite a failure is stated in its header, under "Fail-open vs
+# fail-closed".
 #
 # Setup models a PR: a base commit on `main`, then a `feature` branch carrying the
 # change under test. merge-base(HEAD, main) resolves to the base commit, so the
