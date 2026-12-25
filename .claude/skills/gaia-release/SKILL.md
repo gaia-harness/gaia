@@ -180,14 +180,17 @@ The merge above is already queued, and this script issues no `gh pr merge` of it
 ### 11. Tag the squash commit
 
 ```bash
-git checkout main
-git pull --ff-only origin main
+git checkout main || exit 1
+git pull --ff-only origin main || exit 1
 git log -1 --oneline    # verify this is the release PR's squash commit
 bash .gaia/scripts/verify-main-green.sh --sha "$(git rev-parse HEAD)"
-.gaia/cli/gaia-maintainer release commit-and-tag --tag
 ```
 
 Run the tag only when the check exits 0. The squash commit's own push run starts at merge, so the check usually exits 3 here: wait with the `gh run watch <id> --exit-status` it names, then run the check again. Any other non-zero, STOP and relay the refusal as in Step 1; never tag a red main.
+
+```bash
+.gaia/cli/gaia-maintainer release commit-and-tag --tag
+```
 
 `commit-and-tag --tag` prints `REFUSED:` for a tag below the major-version floor (see `wiki/concepts/Release Workflow.md`, Cutting a release), and also when it cannot read origin's tags or parse the `package.json` major; the message names which. Fix the network or the version string for the latter two instead of re-bumping.
 
@@ -264,12 +267,43 @@ Tag push, per the commit and push protocol:
 git -C "/abs/path/to/create-gaia" push origin "v<NEW_VERSION>"
 ```
 
-The tag push triggers `create-gaia`'s `publish.yml` (npm publish with `--provenance`). Confirm it before considering the release complete:
+The tag push triggers `create-gaia`'s `publish.yml` (npm publish with `--provenance`). Confirm it before considering the release complete, with the two blocks below in order. Never request the version's tarball any other way before they pass, an install of it included: npm caches a 404 for about 5 minutes, so an early request breaks fresh installs for that long. Both blocks can outlast a foreground command's time limit, so run each in the background.
+
+Wait for the tag's own publish run to succeed:
 
 ```bash
-gh run list -R gaia-harness/create-gaia --workflow=publish.yml --limit 1
-npm view create-gaia@<NEW_VERSION> version    # registry CDN may lag a minute
+attempt=1
+run_id=""
+while [ -z "$run_id" ]; do
+  run_id="$(gh run list -R gaia-harness/create-gaia --workflow=publish.yml --branch "v<NEW_VERSION>" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+  [ -n "$run_id" ] && break
+  [ "$attempt" -lt 12 ] || { echo "no publish.yml run for v<NEW_VERSION> appeared"; exit 1; }
+  attempt=$((attempt + 1))
+  sleep 10
+done
+gh run watch "$run_id" -R gaia-harness/create-gaia --exit-status \
+  || { echo "publish.yml run $run_id did not succeed"; exit 1; }
 ```
+
+Then wait until the registry lists the version and its tarball downloads. The attempts span longer than the cached 404:
+
+```bash
+attempt=1
+until tarball_url="$(npm view create-gaia@<NEW_VERSION> dist.tarball 2>/dev/null)" && [ -n "$tarball_url" ]; do
+  [ "$attempt" -lt 10 ] || { echo "the registry does not list create-gaia@<NEW_VERSION>"; exit 1; }
+  attempt=$((attempt + 1))
+  sleep 60
+done
+attempt=1
+until curl -sfL --max-time 60 -o /dev/null "$tarball_url"; do
+  [ "$attempt" -lt 10 ] || { echo "the tarball does not download: $tarball_url"; exit 1; }
+  attempt=$((attempt + 1))
+  sleep 60
+done
+echo "create-gaia@<NEW_VERSION> installs from $tarball_url"
+```
+
+On a non-zero exit, STOP and report the reason.
 
 ### 13. Lockstep website
 

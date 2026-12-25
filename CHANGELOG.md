@@ -14,6 +14,14 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Fixed
+
+- **A very long changelog no longer breaks a release (maintainer repo only):** when a version's section is too long for a GitHub release page, the release publishes a short note linking to the changelog. Before, publishing would have failed after the tag was already public (#4492).
+- **A release no longer ships unfinished `create-gaia` work (maintainer repo only):** `/gaia-release` now stops when that checkout has uncommitted changes or unpushed commits on `main`, before it can publish them to npm (#4483).
+- **`/gaia-release` keeps its sibling checkout commands on the sibling (maintainer repo only):** a release branch meant for `create-gaia` could be created in the GAIA checkout, a `create-gaia` tag could be pushed after updating its `main` had failed, and the GitHub release notes could be overwritten with nothing. Each now stops or names the right checkout (#4525, #4526).
+- **A release no longer tags a red or unfinished `main` (maintainer repo only):** `/gaia-release` ran its `main` check and its tag command together, so the tag was still pushed when the check did not pass or `main` could not be updated. The tag now runs on its own, after the check passes (#4584).
+- **A release no longer breaks fresh `create-gaia` installs for a few minutes (maintainer repo only):** `/gaia-release` now waits for the publish to succeed and the package to download before it calls the release complete, and asks npm for the package no earlier, because npm caches a missing file for about 5 minutes (#4527).
+
 ## [2.4.2] - 2026-12-25
 
 ### Added
@@ -36,9 +44,6 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
-- **A very long changelog no longer breaks a release (maintainer repo only):** when a version's section is too long for a GitHub release page, the release publishes a short note linking to the changelog. Before, publishing would have failed after the tag was already public (#4492).
-- **A release no longer ships unfinished `create-gaia` work (maintainer repo only):** `/gaia-release` now stops when that checkout has uncommitted changes or unpushed commits on `main`, before it can publish them to npm (#4483).
-- **`/gaia-release` keeps its sibling checkout commands on the sibling (maintainer repo only):** a release branch meant for `create-gaia` could be created in the GAIA checkout, a `create-gaia` tag could be pushed after updating its `main` had failed, and the GitHub release notes could be overwritten with nothing. Each now stops or names the right checkout (#4525, #4526).
 - **App tests no longer rest on a run that skipped them:** when a dependency-bump pull request was green without running the app suite, a later commit that changed no app code could rest on that run and skip the suite again; now only a run that tested its commit counts. A push to a pull request from a fork, or to one that changes `tests.yml` or its base resolver, now always compares the whole pull request, so a prose-only push there no longer skips the suite when the pull request holds app code. `tests.yml` now also asks for `actions: read` and `pull-requests: read`, because the check looks up the pull request's earlier workflow runs; without that access it tests the whole pull request (#4553).
 - **The statusline refreshes after an update run:** once a dependency update reaches your main checkout, the next check recomputes the values the run did not, instead of showing old ones for up to 6 hours. The outdated count and the GAIA update notice the run cleared, its resume notice included, stay cleared while the update is unmerged, for up to 6 hours.
 - **The cost box lines up its figures:** tokens, price, elapsed time and active time are each right-aligned in their own column.

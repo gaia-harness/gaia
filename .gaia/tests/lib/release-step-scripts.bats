@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
 # Release steps, each run from its own script text: the release workflow's
 # CHANGELOG extraction, which composes the GitHub release body, and in
-# /gaia-release the create-gaia blocks and the release notes block. The
-# create-gaia blocks must stop on work already in that checkout or a failed
-# update of it. Each block run here names its sibling itself, because no shell
-# variable survives from one Bash call to the next.
+# /gaia-release the tag blocks, the create-gaia blocks, the publish wait and
+# the release notes block. The create-gaia blocks must stop on work already in
+# that checkout or a failed update of it. Each block run here names its sibling
+# itself, because no shell variable survives from one Bash call to the next.
 #
 # Assertion style per .claude/rules/bats-assertions.md: no bare mid-test
 # [[ ... ]]; POSIX [ ] and grep.
@@ -150,13 +150,38 @@ fill_placeholders() {
   done
 }
 
-# Puts `gh` and `npm` stubs first on PATH; `gh` logs its arguments.
+# Puts `gh`, `npm`, `curl` and `sleep` stubs first on PATH. Each of the first
+# three logs its arguments to calls.log, and `gh` to gh.log too. A publish run
+# exists and succeeds, the registry names a tarball and the tarball answers,
+# unless a marker file in the stubs directory says otherwise:
+#   publish-failed    `gh run watch` exits 1
+#   tarball-unlisted  `npm view ... dist.tarball` prints nothing
+#   tarball-missing   `curl` exits 22, as it does on a 404
 stub_remote_tools() {
-  mkdir -p "$BATS_TEST_TMPDIR/stubs"
-  printf '#!/bin/sh\necho "$*" >> "%s/gh.log"\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/stubs/gh"
-  printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/stubs/npm"
-  chmod +x "$BATS_TEST_TMPDIR/stubs/gh" "$BATS_TEST_TMPDIR/stubs/npm"
-  PATH="$BATS_TEST_TMPDIR/stubs:$PATH"
+  local stubs="$BATS_TEST_TMPDIR/stubs" log="$BATS_TEST_TMPDIR/calls.log"
+  mkdir -p "$stubs"
+  cat > "$stubs/gh" <<STUB
+#!/bin/sh
+echo "\$*" >> "$BATS_TEST_TMPDIR/gh.log"
+echo "gh \$*" >> "$log"
+case "\$1 \$2" in
+  'run list') echo 4242 ;;
+  'run watch') [ ! -e "$stubs/publish-failed" ] ;;
+esac
+STUB
+  cat > "$stubs/npm" <<STUB
+#!/bin/sh
+echo "npm \$*" >> "$log"
+[ -e "$stubs/tarball-unlisted" ] || echo https://registry.invalid/create-gaia.tgz
+STUB
+  cat > "$stubs/curl" <<STUB
+#!/bin/sh
+echo "curl \$*" >> "$log"
+[ ! -e "$stubs/tarball-missing" ] || exit 22
+STUB
+  printf '#!/bin/sh\n' > "$stubs/sleep"
+  chmod +x "$stubs/gh" "$stubs/npm" "$stubs/curl" "$stubs/sleep"
+  PATH="$stubs:$PATH"
 }
 
 # A gaia checkout with one commit and a passing merge wait, beside create-gaia.
@@ -243,4 +268,103 @@ make_release_checkouts() {
   rm -f "$notes"
   [ "$status" -ne 0 ]
   [ ! -e gh.log ]
+}
+
+# A gaia checkout on a release branch, with a main check that exits `$2` and a
+# release CLI that tags HEAD.
+make_tag_checkout() {
+  git init -q --bare -b main "$1/origin.git"
+  git clone -q "$1/origin.git" "$1/gaia" 2>/dev/null
+  git -C "$1/gaia" commit -q --allow-empty -m squash
+  git -C "$1/gaia" push -q -u origin main
+  git -C "$1/gaia" checkout -q -b release/9.9.9
+  mkdir -p "$1/gaia/.gaia/scripts" "$1/gaia/.gaia/cli"
+  printf 'echo checked >> "%s/checked"\nexit %s\n' "$1" "$2" > "$1/gaia/.gaia/scripts/verify-main-green.sh"
+  printf '#!/bin/sh\ngit tag v9.9.9\n' > "$1/gaia/.gaia/cli/gaia-maintainer"
+  chmod +x "$1/gaia/.gaia/cli/gaia-maintainer"
+}
+
+# Runs the block that checks main, from the gaia checkout under `$1`.
+run_check_block() {
+  local check_block
+  check_block="$(grep -l 'verify-main-green' block-*.sh)"
+  [ -f "$check_block" ] || return 1
+  cd "$1/gaia" || return 1
+  run bash "$BATS_TEST_TMPDIR/$check_block"
+  cd "$BATS_TEST_TMPDIR" || return 1
+}
+
+# bats test_tags=protected
+@test "/gaia-release creates no release tag while main is not green or cannot be updated" {
+  cd "$BATS_TEST_TMPDIR" || return 1
+  step_blocks 11
+  [ -s block-1.sh ]
+
+  make_tag_checkout "$BATS_TEST_TMPDIR/unfinished" 3
+  run_check_block "$BATS_TEST_TMPDIR/unfinished"
+  [ "$status" -eq 3 ]
+  [ -z "$(git -C "$BATS_TEST_TMPDIR/unfinished/gaia" tag)" ]
+
+  make_tag_checkout "$BATS_TEST_TMPDIR/offline" 0
+  git -C "$BATS_TEST_TMPDIR/offline/gaia" remote set-url origin "$BATS_TEST_TMPDIR/missing.git"
+  run_check_block "$BATS_TEST_TMPDIR/offline"
+  [ "$status" -ne 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/offline/checked" ]
+
+  # main is held by another worktree, so the checkout fails.
+  make_tag_checkout "$BATS_TEST_TMPDIR/held" 0
+  git -C "$BATS_TEST_TMPDIR/held/gaia" worktree add -q "$BATS_TEST_TMPDIR/held/other" main
+  run_check_block "$BATS_TEST_TMPDIR/held"
+  [ "$status" -ne 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/held/checked" ]
+
+  # The tag command is its own block, which the green path runs after the check.
+  make_tag_checkout "$BATS_TEST_TMPDIR/green" 0
+  run_check_block "$BATS_TEST_TMPDIR/green"
+  [ "$status" -eq 0 ]
+  [ -z "$(git -C "$BATS_TEST_TMPDIR/green/gaia" tag)" ]
+  cd "$BATS_TEST_TMPDIR/green/gaia" || return 1
+  run bash "$BATS_TEST_TMPDIR/block-2.sh"
+  [ "$status" -eq 0 ]
+  [ "$(git tag)" = v9.9.9 ]
+}
+
+# Runs the step 12 blocks that confirm the publish, in order, each in its own
+# shell, stopping at the first that fails.
+run_publish_blocks() {
+  local file
+  for file in $(grep -lE 'gh run (list|watch)|dist\.tarball' block-*.sh | sort -V); do
+    run bash "$file"
+    [ "$status" -eq 0 ] || return 0
+  done
+}
+
+@test "/gaia-release completes step 12 only when the publish succeeded and the npm tarball answers, and never asks for the tarball before that" {
+  cd "$BATS_TEST_TMPDIR" || return 1
+  stub_remote_tools
+  step_blocks 12
+  fill_placeholders "$BATS_TEST_TMPDIR/create-gaia" 9.9.9
+
+  run_publish_blocks
+  [ "$status" -eq 0 ]
+  grep -qF -- '--branch v9.9.9' calls.log
+  grep -qF 'curl ' calls.log
+
+  rm calls.log
+  touch stubs/publish-failed
+  run_publish_blocks
+  [ "$status" -ne 0 ]
+  grep -qE '^(npm|curl) ' calls.log && return 1
+
+  rm stubs/publish-failed calls.log
+  touch stubs/tarball-unlisted
+  run_publish_blocks
+  [ "$status" -ne 0 ]
+  grep -qE '^curl ' calls.log && return 1
+
+  rm stubs/tarball-unlisted calls.log
+  touch stubs/tarball-missing
+  run_publish_blocks
+  [ "$status" -ne 0 ]
+  grep -qE '^curl .*create-gaia\.tgz' calls.log
 }
