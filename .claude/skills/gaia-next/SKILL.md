@@ -49,6 +49,15 @@ When the job carries `parked`, an attended run is taking up a park. First read t
   bash .gaia/scripts/gaia-next.sh debt --backlog <backlog file> --report <report file>
   ```
 
+  On `debt`, run `gh repo view --json visibility`. Unless it reads `PRIVATE` (a failed or unknown reading counts as not private), read that issue's body in the backlog file and judge it by `.claude/skills/gaia/references/debt.md` (`## Fix-time security screen`) before `/gaia-debt` runs. When it is security-class, or you cannot tell, add its number to the withheld list, comma-separated, then write the report again, run `gaia-next.sh debt` with it, and judge the new pick the same way:
+
+  ```bash
+  bash .gaia/scripts/debt-backlog.sh --backlog <backlog file> --withheld "<withheld numbers>" > <report file>
+  bash .gaia/scripts/gaia-next.sh debt --backlog <backlog file> --report <report file>
+  ```
+
+  Each pass withholds one more issue, so this ends at an issue to fix or at `none`. When anything was withheld, print the left-out line of `debt.md` (`### Offer-time reads`) with the count, and of a withheld issue say nothing else: no number, title, path or body.
+
 - **`pause`**: a usage window is at or past its line (`window`, `used_percentage`, `line`, `resets_label`, and for the wake `resume_minute`, `resume_hour`, `resume_day`, `resume_month`). Do `### Pause`.
 - **`handoff`**: this session's context is at or past the red band. Do `### Hand off`.
 
