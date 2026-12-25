@@ -7,7 +7,7 @@ import {FixAbandoned} from './fix-abandoned.js';
 import type {FixSession} from './fix-session.js';
 import type {CallResult} from './model.js';
 import {readPrompt} from './model.js';
-import {callStep} from './step-helpers.js';
+import {callEditor} from './undo-work.js';
 
 /**
  * The cost-table name of fixer call `attempt` in fix round `round`: "Fix",
@@ -29,7 +29,10 @@ export const fixerLabel = (
   return `Fix${roundText}${noteText}`;
 };
 
-/** The fixer's first call, a continuation of its session, or a restart. */
+/**
+ * The fixer's first call, a continuation of its session, or a restart. Its
+ * second try (`callEditor`) leaves the verifier's own retry unspent.
+ */
 export const callFixer = async (
   session: FixSession,
   prompt: string,
@@ -37,18 +40,27 @@ export const callFixer = async (
 ): Promise<CallResult> => {
   session.attempts += 1;
 
-  const result = await callStep(session.context, {
-    kind: 'fixer',
-    label: fixerLabel(session.round, session.attempts, isRestart),
-    model: 'sonnet',
-    prompt,
-    resume: session.fixerSession,
-    shape: 'agentWrite',
-    step: `fixer-${session.round}-${session.attempts}`,
-    tools: 'Read,Edit,Write,Bash,Grep,Glob',
-  });
+  const resume = session.fixerSession;
+  const result = await callEditor(
+    session.context,
+    {
+      isFinalTry: isRestart,
+      kind: 'fixer',
+      label: fixerLabel(session.round, session.attempts, isRestart),
+      model: 'sonnet',
+      prompt,
+      resume,
+      step: `fixer-${session.round}-${session.attempts}`,
+      tools: 'Read,Edit,Write,Bash,Grep,Glob',
+    },
+    {
+      folder: session.folder,
+      reportFile: session.resultFile,
+      title: 'fixer',
+    }
+  );
 
-  if (session.fixerSession === undefined && result.record.sessionId !== '') {
+  if (resume === undefined && result.record.sessionId !== '') {
     session.fixerSession = result.record.sessionId;
   }
 

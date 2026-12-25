@@ -7,7 +7,8 @@ import {settleLeftovers} from '../leftover-settle.js';
 import type {CallResult, CallSpec} from '../model.js';
 import {AuditStop} from '../model.js';
 import type {RecordFinding} from '../record.js';
-import {addFindings, runReview} from '../review.js';
+import {addFindings} from '../review.js';
+import {runReview} from '../run-review.js';
 import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
@@ -593,6 +594,23 @@ test('two unreadable answers park the audit', async () => {
     verdict: 'parked',
   });
 });
+
+test.each([
+  [{isTimedOut: true}, 'review-1: the review ran out of time'],
+  [{}, 'review-1: the review returned no findings list after a retry'],
+])(
+  'a review whose own retry failed too (%o) parks with no other',
+  async (result, message) => {
+    const {context, specs} = setup({
+      results: [callResult({isOk: false, isRetried: true, ...result})],
+    });
+
+    await expect(
+      runReview(context, {label: 'Review', step: 'review-1'}, 'base-sha...HEAD')
+    ).rejects.toMatchObject({message, verdict: 'parked'});
+    expect(specs).toHaveLength(1);
+  }
+);
 
 test('a rate-limited call interrupts the audit without a retry', async () => {
   const {context, specs} = setup({

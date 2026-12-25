@@ -3,7 +3,7 @@
  * and refused when the fixer's result does not declare them.
  */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
-import type {GateStep} from './gate.js';
+import type {GateStep} from './gate-steps.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {git, succeeded} from './step-helpers.js';

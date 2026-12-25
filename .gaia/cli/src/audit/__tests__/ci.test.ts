@@ -344,22 +344,34 @@ describe('waitForCi', () => {
     });
   });
 
-  test('parks naming /setup-gaia when the base branch requires no check', async () => {
-    const {context} = setup({declared: [], wait: {exitCode: 5}});
+  test.each([
+    ['ends at its bound', 5],
+    ['passes its deadline', 124],
+  ])(
+    'parks naming /setup-gaia, and reruns nothing, when the base branch requires no check and the wait %s',
+    async (_, exitCode) => {
+      const {context, effects} = setup({declared: [], wait: {exitCode}});
 
-    await expect(waitForCi(context)).rejects.toMatchObject({
-      isUnfinishedOnly: true,
-      message: expect.stringMatching(
-        /^the base branch requires no check.*\/setup-gaia to register GAIA-Audit/
-      ) as string,
-      verdict: 'parked',
-    });
-  });
+      await expect(waitForCi(context)).rejects.toMatchObject({
+        isUnfinishedOnly: true,
+        message: expect.stringMatching(
+          /^the base branch requires no check.*\/setup-gaia to register GAIA-Audit/
+        ) as string,
+        verdict: 'parked',
+      });
+      expect(effects.runs.some(({args}) => args.includes('cancel'))).toBe(
+        false
+      );
+      expect(
+        effects.runs.filter(({args}) => args.includes('--until-green'))
+      ).toHaveLength(1);
+    }
+  );
 
   test.each([
     ['only GAIA-Audit is declared', ['GAIA-Audit'], 5],
     ['a declared check is pending', ['test'], 5],
-    ["the wait's deadline passed", [], 124],
+    ["the wait's deadline passed", ['test'], 124],
   ])('parks on an unfinished CI when %s', async (_, declared, exitCode) => {
     const {context} = setup({declared, wait: {exitCode}});
 

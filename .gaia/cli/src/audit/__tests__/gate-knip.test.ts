@@ -36,10 +36,12 @@ describe('the unused-export check in the fix tier', () => {
     expect(effects.files.get(`${AUDIT}/gate-fix-1-1.log`)).toContain(
       'leftOver'
     );
-    expect(ranGateSteps(world).slice(0, 6)).toEqual([
+    expect(ranGateSteps(world).slice(0, 8)).toEqual([
+      'lint',
       'value-sets',
       'typecheck',
       'knip',
+      'lint',
       'value-sets',
       'typecheck',
       'knip',
@@ -85,7 +87,7 @@ describe('the unused-export check in the fix tier', () => {
 
     expect(gate.isPassing).toBe(true);
     expect(gate.skipped).toBe('knip');
-    expect(gate.passed).toBe('value-sets,typecheck,lint,unit');
+    expect(gate.passed).toBe('lint,value-sets,typecheck,unit');
   });
 
   test('a finding that already stands on the merge base passes', async () => {
@@ -96,7 +98,7 @@ describe('the unused-export check in the fix tier', () => {
     );
 
     expect(gate.isPassing).toBe(true);
-    expect(gate.passed).toBe('value-sets,typecheck,knip,lint,unit');
+    expect(gate.passed).toBe('lint,value-sets,typecheck,knip,unit');
   });
 
   test('runs in the audited tree', async () => {

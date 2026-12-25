@@ -5,12 +5,18 @@
  * steps each audit tier runs.
  */
 import path from 'node:path';
-import type {ProcessResult} from '../util/run-process.js';
+import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
 import {undeclaredFilesStep, withNewFilesMarked} from './gate-new-files.js';
 import {selectGatePaths} from './gate-path-pattern.js';
-import {unfinishedPark} from './model.js';
+import {runSteps} from './gate-steps.js';
+import type {
+  GateResult,
+  GateStep,
+  GateTier,
+  PlannedGateStep,
+} from './gate-steps.js';
 import {oracleOutcome} from './oracle-notice.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -19,35 +25,6 @@ import {git, lines} from './step-helpers.js';
 export {runBounded} from './bounded-run.js';
 
 export {runBoundedAsync} from './bounded-run.js';
-
-export type GateResult = {
-  failedStep?: string;
-  isPassing: boolean;
-  logFile: string;
-};
-
-export type GateStep = {
-  args: readonly string[];
-  command: string;
-  /** Added to the driver's environment for this step. */
-  env?: Readonly<Record<string, string>>;
-  /** Keeps all of the step's stdout in the gate log, not only its end. */
-  isLoggedWhole?: boolean;
-  /** Whether a step that did not fail says it tested nothing, so it is logged as skipped. */
-  isSkipped?: (result: ProcessResult) => boolean;
-  /** Whether the result fails the step, and what to add to the log; else a non-zero exit fails it. Exit 75 parks before either. */
-  judge?: (result: ProcessResult) => {isFailing: boolean; log: string};
-  name: string;
-  timeoutSeconds: number;
-};
-
-/**
- * A step, or a function that builds it when `runSteps` reaches it, for a step
- * whose building has effects the steps before it must precede.
- */
-export type PlannedGateStep = (() => GateStep) | GateStep;
-
-type GateTier = 'final' | 'fix';
 
 /**
  * The page's maintainer frontend filter: a path under these folders is not
@@ -76,34 +53,76 @@ export const cliBundleStep: GateStep = {
   timeoutSeconds: 300,
 };
 
+// The web app's lint fixes what it can, so it writes files.
+export const lintStep: GateStep = {
+  args: ['lint'],
+  command: 'pnpm',
+  name: 'lint',
+  timeoutSeconds: 900,
+};
+
+// The web app's lint reads each route's generated types, which a new route has
+// none of until this runs. The filter matches no folder outside the workspace,
+// such as an example with nothing installed, and pnpm then exits 0.
+const routeTypeSteps = (context: FlowContext): GateStep[] => {
+  const listed = (verb: string, args: readonly string[]): string[] =>
+    splitZStream(git(context, ...gitZArgs(verb, args)).stdout);
+  const configs = [
+    ...listed('ls-files', ['--', ':(glob)**/react-router.config.*']),
+    // That config is optional, so an app without one is known by its Vite plugin.
+    ...listed('grep', [
+      '--no-color',
+      '-l',
+      '-F',
+      '-e',
+      '@react-router/dev/vite',
+      '--',
+      ':(glob)**/vite.config.*',
+    ]),
+  ];
+  const folders = new Set(configs.map((config) => path.posix.dirname(config)));
+
+  return [...folders].map((folder) => ({
+    args: ['--filter', `./${folder}`, 'exec', 'react-router', 'typegen'],
+    command: 'pnpm',
+    name: 'route-types',
+    timeoutSeconds: 300,
+  }));
+};
+
+export const typecheckStep: GateStep = {
+  args: ['typecheck'],
+  command: 'pnpm',
+  name: 'typecheck',
+  timeoutSeconds: 900,
+};
+
 // Exit 2 is a copy on the audited branch that predates `--working-tree`, and
 // 127 a branch without the script: neither is a finding, and CI still runs
 // knip.
 const KNIP_NOT_RUN_EXITS: readonly number[] = [2, 127];
 
-export const fixTierSteps: readonly GateStep[] = [
-  {
-    args: ['typecheck'],
-    command: 'pnpm',
-    name: 'typecheck',
-    timeoutSeconds: 900,
-  },
-  // The comparison the pre-push hook refuses a push on, made while a repair
-  // can still answer it.
-  {
-    args: ['.gaia/scripts/push-knip.sh', '--working-tree', '.'],
-    command: 'bash',
-    isSkipped: ({stdout}) => !/^(?:PASS|PRE-EXISTING) {2}knip /m.test(stdout),
-    judge: ({exitCode}) => ({
-      isFailing: exitCode !== 0 && !KNIP_NOT_RUN_EXITS.includes(exitCode),
-      log: '',
-    }),
-    name: 'knip',
-    timeoutSeconds: 600,
-  },
-  {args: ['lint'], command: 'pnpm', name: 'lint', timeoutSeconds: 900},
-  {args: ['test:ci'], command: 'pnpm', name: 'unit', timeoutSeconds: 1800},
-];
+// The comparison the pre-push hook refuses a push on, made while a repair can
+// still answer it.
+export const knipStep: GateStep = {
+  args: ['.gaia/scripts/push-knip.sh', '--working-tree', '.'],
+  command: 'bash',
+  isSkipped: ({stdout}) => !/^(?:PASS|PRE-EXISTING) {2}knip /m.test(stdout),
+  judge: ({exitCode}) => ({
+    isFailing: exitCode !== 0 && !KNIP_NOT_RUN_EXITS.includes(exitCode),
+    log: '',
+  }),
+  name: 'knip',
+  timeoutSeconds: 600,
+};
+
+/** The full test suite. */
+export const unitStep: GateStep = {
+  args: ['test:ci'],
+  command: 'pnpm',
+  name: 'unit',
+  timeoutSeconds: 1800,
+};
 
 export const maintainerFixTierSteps: readonly GateStep[] = [
   {
@@ -136,7 +155,6 @@ export const finalTierSteps: readonly GateStep[] = [
 ];
 
 const ORACLES_TIMEOUT_SECONDS = 1200;
-const LOG_TAIL_CHARACTERS = 20_000;
 
 /**
  * The paths the tier judges: for the fix tier, the uncommitted delta
@@ -217,116 +235,32 @@ const tierSteps = (
     },
   }));
   const hasDelta = paths === undefined || paths.length > 0;
-  // Built at its turn, after the bundle rebuild: building it stages the index
-  // copy it reads, and a failure to stage must not pre-empt an earlier step's
-  // failure, which a repair can fix.
-  const maintainerSteps: PlannedGateStep[] =
-    context.isMaintainerRepo && hasDelta ?
-      [...(manifestStep ? [manifestStep] : []), ...harnessSteps]
-    : [];
-  // Ahead of value sets, which runs a bundle too. A failed build fails the
-  // gate like any step, so a repair sees it.
+  const isMaintainerDelta = context.isMaintainerRepo && hasDelta;
+  // A failed build fails the gate like any step, so a repair sees it.
   const isRebuildingBundles =
     context.isMaintainerRepo &&
     (paths === undefined || paths.some(isCliBundleInput));
-  const leadSteps = [
-    ...(isRebuildingBundles ? [cliBundleStep] : []),
-    valueSetsStep,
-  ];
-
   // The harness round covers shell and hook files no frontend pattern
   // selects, so it runs on any non-empty maintainer delta.
-  if (!isAffecting) return [...leadSteps, ...maintainerSteps];
+  const readingSteps = [
+    ...(isAffecting ? [typecheckStep, knipStep] : []),
+    ...(isMaintainerDelta ? harnessSteps : []),
+  ];
 
-  // The harness round runs ahead of the `fixTierSteps`: it is cheaper;
-  // its header in .gaia/tests/verify-harness.sh lists what it runs.
-  return [...leadSteps, ...maintainerSteps, ...fixTierSteps];
-};
-
-// `pnpm pw` exits 75 when another run holds the Storybook lock, or when a
-// Storybook server started without it is serving the build: no test ran, so
-// there is nothing for a repair to fix.
-const parkOnRefusal = (step: GateStep, {exitCode}: ProcessResult): void => {
-  if (exitCode === 75) {
-    throw unfinishedPark(
-      `final gate: ${step.name} was refused while another run or Storybook server was using this checkout's Storybook build`
-    );
-  }
-};
-
-/** Runs `steps` in order, logging each, and stops at the first that fails. */
-export const runSteps = async (
-  context: FlowContext,
-  {
-    label,
-    logFile,
-    steps,
-    tier,
-  }: {
-    label: string;
-    logFile: string;
-    steps: readonly PlannedGateStep[];
-    tier: GateTier;
-  }
-): Promise<GateResult> => {
-  const passed: string[] = [];
-  const skipped: string[] = [];
-
-  for (const planned of steps) {
-    const step = typeof planned === 'function' ? planned() : planned;
-
-    context.effects.appendFile(
-      logFile,
-      `===== ${step.name}: ${[step.command, ...step.args].join(' ')}\n`
-    );
-
-    // eslint-disable-next-line no-await-in-loop -- the tier stops at its first failing step
-    const result = await runBoundedAsync(context, step.timeoutSeconds, {
-      argv: [step.command, ...step.args],
-      env: step.env && {...process.env, ...step.env},
-    });
-
-    // The output is logged before the judge, which may abandon the fix by
-    // throwing; the judge's note goes last, since a repair reads the log's end.
-    context.effects.appendFile(
-      logFile,
-      `${result.stdout.slice(step.isLoggedWhole ? 0 : -LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n`
-    );
-
-    let verdict: ReturnType<NonNullable<GateStep['judge']>>;
-
-    try {
-      parkOnRefusal(step, result);
-      verdict = step.judge?.(result) ?? {
-        isFailing: result.exitCode !== 0,
-        log: '',
-      };
-    } catch (error) {
-      logEvent(context, {failed: step.name, kind: 'gate', label, tier});
-
-      throw error;
-    }
-
-    if (verdict.log !== '') context.effects.appendFile(logFile, verdict.log);
-
-    if (verdict.isFailing) {
-      logEvent(context, {failed: step.name, kind: 'gate', label, tier});
-
-      return {failedStep: step.name, isPassing: false, logFile};
-    }
-
-    (step.isSkipped?.(result) ? skipped : passed).push(step.name);
-  }
-
-  logEvent(context, {
-    kind: 'gate',
-    label,
-    passed: passed.join(','),
-    ...(skipped.length > 0 && {skipped: skipped.join(',')}),
-    tier,
-  });
-
-  return {isPassing: true, logFile};
+  return [
+    // The steps that write files come before the ones that read them, and the
+    // bundles before value sets, which runs one.
+    ...(isRebuildingBundles ? [cliBundleStep] : []),
+    ...(isAffecting ? [...routeTypeSteps(context), lintStep] : []),
+    valueSetsStep,
+    // Built at its turn: building it stages the index copy it reads, and a
+    // failure to stage must not pre-empt an earlier step's failure, which a
+    // repair can fix.
+    ...(isMaintainerDelta && manifestStep ? [manifestStep] : []),
+    ...(readingSteps.length > 0 ? [{sideBySide: readingSteps}] : []),
+    // A flow that carries a suite state runs the suite beside the fix review.
+    ...(isAffecting && context.suite === undefined ? [unitStep] : []),
+  ];
 };
 
 const runTier = async (

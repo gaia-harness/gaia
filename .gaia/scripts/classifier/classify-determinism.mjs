@@ -20,16 +20,15 @@
 // Output (stdout): one JSON object,
 //   {"file":"...","classification":"strict"|"emergent"|"route","reasons":[...]}
 // Exit 0 on success. Exit non-zero with a one-line stderr message on a missing
-// argument, a missing `typescript`, an unreadable file, or a parse failure, so
-// the bash callers can apply their own fail-open policy.
+// argument, an unusable `typescript`, an unreadable file, or a parse failure.
+// A bash caller may skip a file only on 5 or 6, which say that file does not
+// parse; any other failure says the classifier did not run.
 //
-// Exit codes: 2 usage, 3 `typescript` unresolvable, 4 to 6 read and parse
-// failures, 7 the package registry or a descriptor is unusable or cannot be
+// Exit codes: 2 usage, 3 `typescript` unresolvable or without a parser API,
+// 4 unreadable file, 5 the parser threw, 6 syntax error, 7 the package registry or a descriptor is unusable or cannot be
 // read (no bash or jq). Exit 7 prints
-// `{"error": <message>}` on stdout and is the one failure a caller must NOT
-// treat as fail-open: the strict-candidate globs come from the package
-// descriptor, so without them no file can be classified and a
-// gate that fell back to "emergent" would stop gating anything.
+// `{"error": <message>}` on stdout: the strict-candidate globs come from the
+// package descriptor, so without them no file can be classified.
 //
 // The registry is read from the process working directory, which every caller
 // sets to the acting tree's root before invoking this script. It is read
@@ -111,6 +110,12 @@ try {
   );
   process.exit(3);
 }
+if (typeof ts.createSourceFile !== 'function') {
+  process.stderr.write(
+    `classify-determinism: "typescript" ${ts.version} has no parser API; the 6.0 line is needed\n`,
+  );
+  process.exit(3);
+}
 
 let source;
 try {
@@ -145,8 +150,8 @@ try {
 }
 
 // createSourceFile is lenient and records syntactic diagnostics rather than
-// throwing. A genuinely broken file must fail the helper so the caller can fall
-// back to its own fail-open policy.
+// throwing. A genuinely broken file must exit 6, so the worthiness selection
+// skips that file.
 const diagnostics = sourceFile.parseDiagnostics ?? [];
 if (diagnostics.length > 0) {
   const first = diagnostics[0];

@@ -14,19 +14,41 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **A specialist audit finishes sooner:** `gaia audit run --specialist`, and `--loop` with it, now runs both of its first reviews at the same time, and can run your full test suite and the check of its own new comments and docs beside a review of a fix. What they find is fixed together where it can be, so fewer findings cost a fix round of their own. A run still never ends clean before the suite passes on every fix that could affect it (#4560, #4563, #4564).
+- **The audit retries a failure a second try can clear, instead of losing the run:** when `gaia audit run` meets a hung model call, a short rate limit, a PR review cut off at its time limit or a CI check that never finishes, it now tries that once more before it stops and asks for you. A hung call is noticed after 12 minutes of silence, where a fix call could block the run for 30. A PR review that was cut off starts again from what it had already found, and is never read as finding nothing (#4214, #4182, #4580).
+
+### Fixed
+
+- **Clearer audit and cost text:** when the audit's review is refused a path, it is now told to open a file its prompt names with the Read tool; its requirement step no longer expects a pull request's issues grouped by who wrote them; and the cost help no longer promises a box where one line prints (#4484, #4271, #4486).
+- **While the autonomy switch is on, a sub-agent can no longer end the run:** when a protected edit, a question only a person can answer or a merge is refused, a sub-agent is now told to stop and report to the agent that started it, and a park it tries is refused. Before, it was given the park command, which ended the whole run even when the main session could have gone on (#4541).
+- **Park comments now shorten local paths:** in the question or detail that a parked run posts on its pull request, paths inside the project are made relative and your home folder is written `~`. The run's saved state keeps the full paths (#4541).
+- **A script Claude may not run directly is also refused behind grouped shell options:** `bash -euo pipefail <script>` was let through for GAIA's own hook-only scripts and is now refused like `bash <script>` (#4541).
+- **An untracked file no longer stops every audit after you accept a park:** when `gaia audit run` had stopped early and you accepted what it stopped on, a file git does not track, such as `notes.txt`, parked each new run without naming the file. The audit now hides such a file from its review and goes on (#4592).
+- **The test review no longer passes when its tools cannot run:** if TypeScript is not installed, is a 7.x release, or the tool reading your tests crashes, the merge now stops and names the cause and the next step, and the audit reports that the check could not run, instead of treating every changed test as nothing to review. A file that only fails to parse is still skipped.
+- **Unattended runs can no longer change the code that picks which tests get reviewed:** a change there now stops for a person.
+- **The audit repairs or explains three dead ends:** after each fix, `gaia audit run` now checks for unused exports the way the pre-push check does, and for new files the fix did not declare, so it can repair either one instead of ending at a refused push or a red CI. When the branch your pull request targets requires no check, the audit still parks, but now says so and points to `/setup-gaia` instead of reporting "CI did not finish". A park that cannot push now also says why the push was refused (#4539, #4273, #4559).
+
+## [2.4.2] - 2026-12-25
+
 ### Added
 
 - **`/gaia-truth` can check one branch before its first audit (maintainer repo only):** `gaia-maintainer truth check` finds statements a branch made false, and the removed paths and flags GAIA's text still names. It reports and blocks nothing (#4520).
 
 ### Changed
 
+- **The audit no longer parks on a security problem your main branch already has:** when a pull request did not cause a Critical or Major security finding, `gaia audit run` now proves that by running a small sandboxed check on the code before and after it, records the finding locally for you, and goes on. A finding it cannot prove still parks. The check needs git 2.41 or newer, and on Linux and WSL2 also bubblewrap (`bwrap`) and a system that allows unprivileged user namespaces; when one is missing, these findings park as before (#4155).
 - **The statusline nudges `/gaia-fitness` for grade B+ or below:** a grade of A- or better, which means info findings at most, no longer shows the nudge. Blended files and harness commits still do.
 - **A CI check a release adds can now block merges in a project that is already set up:** `/setup-gaia` compares the CI checks GAIA lists with the ones your default branch requires, and asks a repository admin to add any that is missing, such as `Value sets`. From the update after this one, `/update-gaia` tells you when one is missing and no longer adds any itself, because requiring a check before the update merges blocks your other pull requests. **Action required:** once this update is merged, have a repository admin run `/setup-gaia`.
 - **A re-audit stays small when you edit rules, skills or `CLAUDE.md`:** once an audit has reviewed the whole pull request, a later `gaia audit run` reviews only the changes even when they touch protected instruction prose (rules, skills, commands and `CLAUDE.md` files), so a small wording fix no longer pays for a second full audit. Scripts, hooks, agent definitions, audit prompts, settings and enforcement paths still get the full audit (#4518).
 - **Labels on an enhancement issue:** an `enhancement` issue carries no `difficulty:` or `footprint:` label; only a tech-debt issue is graded that way (#4505).
 - **A bug fix in code that chooses between outcomes now gets a test of every combination:** the testing doctrine has Claude write down the outcome each combination must give before changing the code, so a fix that is right for the reported case and wrong for its neighbors fails its own test. The self-review before an audit also reads the audit checklists and the machinery threat model from the merge base, as the audit does, so a branch that edits them cannot make it drop a finding the audit then raises (#4376, #4313).
+- **The read guard judges more commands, and is much faster:** Claude's guard on `.env`, key and credential files now recognizes more ways to read them: a path in another letter case or partly quoted, and a command continued over lines with a backslash. It also recognizes an `env` dump with a redirect. A command of a few kilobytes with many separators could take over 10 seconds to judge on a stock Mac, and now takes about a second (#4549).
+- **`/gaia-forensics` redacts more key formats:** a report now also hides `sk-` keys that have a segment after the prefix, such as `sk-proj-`.
 - **The two Node versions of the app suite run side by side in CI:** `Vitest and Playwright` now runs Node 24 and Node 26 in separate jobs and passes only when both do, so the check finishes sooner. The required check keeps its name, and there is nothing to change on GitHub. GitHub now lists it only once both jobs end, so `gh pr checks --required --watch` can finish before it: in your own scripts, wait with `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 90` instead. GAIA's instructions do, and `gaia audit run` does not start while such a check is still to come (#4554).
 - **A push retests only what changed since the pull request's last green run (maintainer repo only):** `Audit CI Tests` and `Vitest (.gaia/cli)` no longer retest the whole pull request on every push, and a push never runs more than a first run of the same commit would. The slowest test file is split in four, so it no longer sets the pace of the whole check (#4553, #4554).
+- **The audit comment shortens a very long finding:** when a finding's impact runs past about 3,000 characters, such as a failed job's log, the comment shows its start and its end and says how much it left out (#4558).
 
 ### Fixed
 
@@ -40,10 +62,11 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **An audit fix to a TypeScript file no longer fails GAIA's file line limit in CI (maintainer repo only):** `gaia audit run` now measures the growth of a harness TypeScript file from the pull request's base, as CI does, and when a fix takes one over the limit it splits the file in the same run, dropping the fix only when the file cannot be split safely (one the release exclude list names on its own line never is) or the split does not pass the audit's checks. Other files are measured as before, so a fix to one can still fail the limit in CI. The limit itself now fails a new harness file over 400 lines, which only warned before, and covers test files: a new one over the limit fails, and an existing one is judged only on what the change adds (#4510).
 - **A build no longer deletes the Storybook a test run is serving:** while `pnpm pw` or `pnpm pw-ui` was running, a second run or a plain `pnpm build-storybook` in the same checkout deleted the build under it, so its Storybook specs could fail at random. Only one of them now runs at a time, the others stop before building and say why, and a run killed outright no longer leaves its Storybook server running (#4341, #4507).
 - **`/update-deps` says when the override audit did not run:** its final report now carries the audit's "Not run" note and reason, so a report no longer reads as if your overrides were checked (#4505).
-- **Doctrine-only pull requests run their bats suites:** in GAIA's own repository, a pull request that changes only doctrine files now runs the bats suites that name those files before merge (#4505).
+- **Doctrine-only pull requests run their bats suites (maintainer repo only):** a pull request that changes only doctrine files now runs the bats suites that name those files before merge (#4505).
 - **A truth sweep is no longer stopped for up to a week by a limit your account does not have (maintainer repo only):** after an account switch, it drops the old account's weekly usage window once a new five-hour window is read without one (#4520).
+- **The audit's summary comment withholds a security finding repeated in the same words:** a finding that states a security finding's problem in the same words on another file, or on a later run after you accepted it, is now only counted in the comment; the local security record holds the detail of each one left unfixed. An earlier run's finding withheld this way is counted as left, too.
+- **A finding you accepted and an audit then fixed no longer comes back under `Kept by decision` when the next audit is a narrower one:** a later audit, or a full one, can still list it.
 - **The `gh` guards and the pull request cost record read more commands correctly:** the draft, title and machine-local-reference guards no longer skip a `gh` command that follows accented or other multibyte text, and a new pull request is linked to its branch by its own URL, not by one another `gh` command printed. The merge gate now denies a pull request that breaks or removes `.gaia/audit/path-classes.json`, naming the problem, and a commit or push denied over an unreadable `git -C "$VAR"` says to spell the directory out. The build cost in a pull request says "Not yet recorded" when a zero total may be incomplete (#4285, #4299, #4159).
-- **The audit repairs or explains three dead ends:** after each fix, `gaia audit run` now checks for unused exports the way the pre-push check does, and for new files the fix did not declare, so it can repair either one instead of ending at a refused push or a red CI. When the branch your pull request targets requires no check, the audit still parks, but now says so and points to `/setup-gaia` instead of reporting "CI did not finish". A park that cannot push now also says why the push was refused (#4539, #4273, #4559).
 
 ## [2.4.1] - 2026-12-23
 
@@ -1139,7 +1162,8 @@ GAIA v1.0.0 is the inaugural public release of the GAIA React workflow, a Claude
 - **Quality gate.** Mandatory pre-commit pipeline: simplify, localization check, typecheck, lint, unit tests, E2E tests, dev smoke test, build. Zero warnings tolerated.
 - **Release tooling.** Tag-triggered `release.yml` builds a scrubbed tarball; `create-gaia` bootstrapper consumes it via `npx create-gaia@latest my-app`.
 
-[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.1...HEAD
+[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.2...HEAD
+[2.4.2]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.2
 [2.4.1]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.1
 [2.4.0]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.0
 [2.3.1]: https://github.com/gaia-harness/gaia/releases/tag/v2.3.1

@@ -23,7 +23,7 @@ import {
   routeUnfixable,
 } from './fix-routing.js';
 import {runSecurityWriters} from './fix-security.js';
-import type {FixSession} from './fix-session.js';
+import type {EarlierPathsOf, FixSession} from './fix-session.js';
 import {readResult, resetTree, trackedChanges} from './fix-session.js';
 import {settleAbandonedFix} from './fix-settle-abandoned.js';
 import {
@@ -45,6 +45,8 @@ export type FixOutcome = {
   abandoned?: FixAbandoned;
   after: string;
   before: string;
+  /** Targets whose fix went back to HEAD while the rest committed. */
+  dropped?: readonly Finding[];
   /** Majors raised for security tests still red after one code fix. */
   heldOut: Finding[];
   isCommitted: boolean;
@@ -169,8 +171,10 @@ const fixAndCommit = async (
  * alone when it separates cleanly (`dropOverBudget`), which leaves it
  * `scope-exceeded`: a Critical or Major then parks at the leftover park. One
  * that does not separate abandons the fix, and parks when a Critical or Major
- * is past its budget. `beforeFixer` sees the findings a fixer will get, before
+ * is past its budget. Neither parks on a security finding the merge base is
+ * proven to have already (`recordPreexisting`). `beforeFixer` sees the findings a fixer will get, before
  * any is paid for; what it throws stops the fix with nothing started.
+ * `earlierPathsOf` gives the files a repair by the round's earlier fixes may be claimed on.
  */
 /* eslint-disable max-params -- an optional options bag beside the three-argument contract every flow step and test stub codes against */
 export const runFix = async (
@@ -179,7 +183,11 @@ export const runFix = async (
   findings: readonly Finding[],
   {
     beforeFixer,
-  }: {beforeFixer?: (targets: readonly Finding[]) => Promise<void>} = {}
+    earlierPathsOf,
+  }: {
+    beforeFixer?: (targets: readonly Finding[]) => Promise<void>;
+    earlierPathsOf?: EarlierPathsOf;
+  } = {}
 ): Promise<FixOutcome> => {
   /* eslint-enable max-params */
   const before = gitText(context, 'rev-parse', 'HEAD');
@@ -223,7 +231,11 @@ export const runFix = async (
   context.state.fixes.push(record);
 
   const securityTestsBefore = context.state.securityTests.length;
-  const session = await openSession(context, record.round, targets);
+  const session = await openSession(context, {
+    earlierPathsOf,
+    findings: targets,
+    round: record.round,
+  });
   let abandoned: FixAbandoned | undefined;
 
   try {
@@ -252,13 +264,16 @@ export const runFix = async (
     if (!(error instanceof FixAbandoned)) throw error;
 
     abandoned = error;
-    settleAbandonedFix(session, {error, record, targets});
+    await settleAbandonedFix(session, {error, record, targets});
   }
 
   return {
     ...(abandoned === undefined ? {} : {abandoned}),
     after: record.after,
     before,
+    ...(session.dropped === undefined ?
+      {}
+    : {dropped: session.dropped.findings}),
     heldOut: session.heldOut,
     isCommitted: record.isCommitted,
   };

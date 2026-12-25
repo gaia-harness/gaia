@@ -405,3 +405,7 @@ export const lookRowFailureMode = (flat: string): string | undefined => {
     ...fields,
   ].join(' ');
 };
+
+/** `summary` on one line without its trailing `Fix:` sentence: the problem a row shows. */
+export const problemText = (summary: string): string =>
+  splitFix(summary).problem;

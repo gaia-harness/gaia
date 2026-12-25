@@ -28,13 +28,12 @@ const lineLimitBlock = (lines: readonly string[]): [number, number] => {
   return [failed + 1, end === -1 ? lines.length : end];
 };
 
-// The files the harness round's `log` names as failing its line-limit check;
-// empty when that check passed or another step failed.
-const overLimitFiles = (failedStep: string, log: string): readonly string[] => {
-  if (!maintainerFixTierSteps.some((step) => step.name === failedStep)) {
-    return [];
-  }
+const isHarnessRound = (failedStep: string): boolean =>
+  maintainerFixTierSteps.some((step) => step.name === failedStep);
 
+// The files the harness round's output in `log` names as failing its
+// line-limit check; empty when that check passed or the round did not run.
+const overLimitFiles = (log: string): readonly string[] => {
   const lines = log.split('\n');
 
   return lines
@@ -47,10 +46,9 @@ const overLimitFiles = (failedStep: string, log: string): readonly string[] => {
 // change, since its length is not the fixer's to answer for.
 const splittableFiles = (
   {context}: FixSession,
-  failedStep: string,
   log: string
 ): readonly string[] => {
-  const files = overLimitFiles(failedStep, log);
+  const files = overLimitFiles(log);
 
   if (files.length === 0) return [];
 
@@ -66,8 +64,9 @@ const splittableFiles = (
 /**
  * The over-limit files `log` names, for the fixer to split; empty when they are
  * no split's to answer, and the step is then repaired as any other. Empty too
- * while another check fails: after a split, any later failure but the release
- * manifest's drops the fix, so that one is repaired first
+ * while another check, or a step that ran beside the round, fails: after a split,
+ * any later failure but the release manifest's drops the fix, so that one is
+ * repaired first
  * (`withoutDeferredSplit`).
  */
 export const filesToSplit = (
@@ -75,12 +74,14 @@ export const filesToSplit = (
   failedStep: string,
   log: string
 ): readonly string[] =>
-  OTHER_FAILED_CHECK.test(log) ? [] : splittableFiles(session, failedStep, log);
+  !isHarnessRound(failedStep) || OTHER_FAILED_CHECK.test(log) ?
+    []
+  : splittableFiles(session, log);
 
 /**
  * `log` without its line-limit failure and the count of failed checks, when
- * another check failed too and a split follows that one's repair: shown the
- * length, that repair would answer it with no check that code only moved.
+ * another check or step failed too and a split follows that one's repair: shown
+ * the length, that repair would answer it with no check that code only moved.
  * Otherwise `log` as it stands.
  */
 export const withoutDeferredSplit = (
@@ -89,8 +90,8 @@ export const withoutDeferredSplit = (
   log: string
 ): string => {
   if (
-    !OTHER_FAILED_CHECK.test(log) ||
-    splittableFiles(session, failedStep, log).length === 0
+    (isHarnessRound(failedStep) && !OTHER_FAILED_CHECK.test(log)) ||
+    splittableFiles(session, log).length === 0
   ) {
     return log;
   }

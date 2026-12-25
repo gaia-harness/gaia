@@ -18,7 +18,7 @@ setup() {
   export GH_STUB_FAIL=""
   mkdir -p "$WORK/.gaia/scripts" "$BIN"
   local library
-  for library in autonomy-park.sh autonomy-lib.sh main-root-lib.sh branch-name-lib.sh usage-lib.sh machine-local-ref-lib.sh; do
+  for library in autonomy-park.sh autonomy-park-paths-lib.sh autonomy-lib.sh main-root-lib.sh branch-name-lib.sh usage-lib.sh machine-local-ref-lib.sh; do
     cp "$REPO_ROOT/.gaia/scripts/$library" "$WORK/.gaia/scripts/$library"
   done
   cp "$REPO_ROOT/.gaia/autonomy-park-reasons.json" "$WORK/.gaia/autonomy-park-reasons.json"
@@ -47,8 +47,13 @@ setup() {
   MARKER="$RUN_DIRECTORY/$(jq -r .marker_file "$REASONS")"
 }
 
+# limited <command...>: the command, killed after 60 s, so one that never ends
+# fails its test and not the run. bats' own BATS_TEST_TIMEOUT can leave its
+# countdown running, which holds the suite's output open until it ends.
+limited() { perl -e 'alarm 60; exec @ARGV' "$@"; }
+
 park() {
-  run bash -c 'cd "$1" && shift && bash .gaia/scripts/autonomy-park.sh "$@"' park "$WORK" "$@"
+  run limited bash -c 'cd "$1" && shift && exec bash .gaia/scripts/autonomy-park.sh "$@"' park "$WORK" "$@"
 }
 
 remote_head() {
@@ -323,6 +328,116 @@ no_side_effects() {
   [ "$status" -eq 2 ]
   [[ "$output" == *"machine-local reference"* ]]
   no_side_effects
+}
+
+# bats test_tags=protected
+@test "the park comment carries no absolute path under the main checkout or the home folder from --detail, in either spelling" {
+  # HOME is a symlink outside the main checkout, so it has two spellings. The main
+  # checkout has two only where the temporary directory is under a symlink, as on macOS.
+  mkdir -p "$BATS_TEST_TMPDIR/real-home"
+  ln -s "$BATS_TEST_TMPDIR/real-home" "$BATS_TEST_TMPDIR/home-link"
+  local work_physical home_physical detail prefix name
+  work_physical=$(cd -P "$WORK" && pwd -P)
+  home_physical=$(cd -P "$BATS_TEST_TMPDIR/home-link" && pwd -P)
+  detail="$(printf '%s\n' \
+    "typecheck failed in $WORK/app/main-logical.ts and $work_physical/app/main-physical.ts" \
+    "log: \`$BATS_TEST_TMPDIR/home-link/logs/home-logical.log\`" \
+    "config=$home_physical/.config/home-physical.json, again $WORK/app/main-repeat.ts")"
+  HOME="$BATS_TEST_TMPDIR/home-link" park --reason audit --pr 34 --detail "$detail"
+  [ "$status" -eq 0 ] || return 1
+  for name in main-logical.ts main-physical.ts home-logical.log home-physical.json main-repeat.ts; do
+    grep -qF -- "$name" "$GH_BODY" || return 1
+  done
+  for prefix in "$WORK/" "$work_physical/" "$BATS_TEST_TMPDIR/home-link/" "$home_physical/"; do
+    grep -qF -- "$prefix" "$GH_BODY" && return 1
+  done
+  true
+}
+
+# bats test_tags=protected
+@test "the park comment cuts a local path next to Markdown emphasis, a mention, a quote or a scheme" {
+  mkdir -p "$BATS_TEST_TMPDIR/real-home"
+  ln -s "$BATS_TEST_TMPDIR/real-home" "$BATS_TEST_TMPDIR/home-link"
+  ln -s "$BATS_TEST_TMPDIR/real-home" "$BATS_TEST_TMPDIR/other-link"
+  local folder shown form before after expected
+  # The home folder as HOME spells it, a spelling of it only the comparison by
+  # identity finds, and the main checkout. FOLDER stands for each in the forms.
+  for folder in "$BATS_TEST_TMPDIR/home-link" "$BATS_TEST_TMPDIR/other-link" "$WORK"; do
+    shown='~'
+    [ "$folder" != "$WORK" ] || shown=.
+    for form in '**FOLDER/x.sh**' '*FOLDER/x.sh*' '_FOLDER/x.sh_' '***FOLDER***' '**FOLDER**' '_FOLDER_' '__FOLDER__.' \
+      '@FOLDER/x.sh' '#FOLDER/x.sh' '**-IFOLDER/x**' '_-LFOLDER/x_' '**bold**FOLDER/x.sh' 'log#FOLDER/x.sh' '“FOLDER/x.sh”' '“FOLDER”' "‘FOLDER’" 'vscode://fileFOLDER/x.sh:3' '[x](FOLDER/x.sh)' '…FOLDER…'; do
+      echo "case: $form in $folder"
+      rm -f "$GH_BODY"
+      before=${form%FOLDER*}
+      after=${form##*FOLDER}
+      expected="$before$shown$after"
+      # A path under the main checkout loses the folder and its slash.
+      case "$shown$after" in ./*) expected="$before${after#/}" ;; esac
+      HOME="$BATS_TEST_TMPDIR/home-link" park --reason question --pr 34 --detail "see $before$folder$after end"
+      [ "$status" -eq 0 ] || return 1
+      grep -qxF -- "see $expected end" "$GH_BODY" || { cat "$GH_BODY"; return 1; }
+    done
+  done
+}
+
+@test "the walk up a path's folders ends for text that is no path" {
+  local text shown
+  # Called directly: a park only hands the walk text that starts with a slash.
+  printf '. "%s"\n' "$REPO_ROOT/.gaia/scripts/autonomy-park-paths-lib.sh" >"$BATS_TEST_TMPDIR/walk.sh"
+  printf '%s\n' 'main_physical=$1 home_folder=$2 posted_detail="see $3 end"' 'cut_by_identity "$3"' \
+    'cut_folder "" "" .' 'printf "%s\n" "$posted_detail"' >>"$BATS_TEST_TMPDIR/walk.sh"
+  for text in '~' 'no-slash' 'a/b' '' / // //file //file~ '***' "$WORK/x"; do
+    echo "case: '$text'"
+    shown=$text
+    [ "$text" != "$WORK/x" ] || shown=x
+    run limited bash "$BATS_TEST_TMPDIR/walk.sh" "$WORK" "$BATS_TEST_TMPDIR" "$text"
+    [ "$status" -eq 0 ] || return 1
+    [ "$output" = "see $shown end" ] || return 1
+  done
+}
+
+@test "the park comment leaves a relative path or URL that only contains the home folder or main checkout as it is" {
+  local detail
+  detail="typecheck fails in src/usr/x.ts, https://example.test/usr/y, vendor$WORK/z.ts, ./usr/a, ~/usr/b, a_b/usr/c, /usr_old/d, /usr-old/e, /usr.old, /usr2, src/__tests__/usr/f.ts, src/**/usr/g.ts, src/page#/usr/h and /usr@host"
+  HOME=/usr park --reason audit --pr 34 --detail "$detail"
+  [ "$status" -eq 0 ] || return 1
+  grep -qxF -- "$detail" "$GH_BODY"
+}
+
+@test "the park comment cuts the home folder and main checkout when the detail names them bare" {
+  mkdir -p "$BATS_TEST_TMPDIR/real-home"
+  ln -s "$BATS_TEST_TMPDIR/real-home" "$BATS_TEST_TMPDIR/home-link"
+  ln -s "$BATS_TEST_TMPDIR/real-home" "$BATS_TEST_TMPDIR/other-link"
+  local detail
+  detail="git config is missing in $BATS_TEST_TMPDIR/home-link, or $BATS_TEST_TMPDIR/other-link. Root ($WORK) with -I$BATS_TEST_TMPDIR/home-link/include and file://$BATS_TEST_TMPDIR/home-link/a"
+  HOME="$BATS_TEST_TMPDIR/home-link" park --reason audit --pr 34 --detail "$detail"
+  [ "$status" -eq 0 ] || return 1
+  grep -qxF -- 'git config is missing in ~, or ~. Root (.) with -I~/include and file://~/a' "$GH_BODY" || return 1
+
+  # Each spelling of either folder, named with nothing under it: opening the
+  # detail, before a slash, before a period and closing the detail.
+  ln -s "$WORK" "$BATS_TEST_TMPDIR/checkout-link"
+  local folder spelling work_physical home_physical
+  work_physical=$(cd -P "$WORK" && pwd -P)
+  home_physical=$(cd -P "$BATS_TEST_TMPDIR/home-link" && pwd -P)
+  local folders=(
+    "$WORK" "$work_physical" "$BATS_TEST_TMPDIR/checkout-link"
+    "$BATS_TEST_TMPDIR/home-link" "$home_physical" "$BATS_TEST_TMPDIR/other-link"
+  )
+  for folder in "${folders[@]}"; do
+    rm -f "$GH_BODY"
+    detail="$(printf '%s\nbroke in %s/ and %s.\nlast seen in %s' "$folder" "$folder" "$folder" "$folder")"
+    HOME="$BATS_TEST_TMPDIR/home-link" park --reason audit --pr 34 --detail "$detail"
+    [ "$status" -eq 0 ] || return 1
+    grep -qF -- "$folder" "$RUN_DIRECTORY/STATE.md" || return 1
+    grep -qF -- 'broke in ' "$GH_BODY" || return 1
+    grep -qF -- 'last seen in ' "$GH_BODY" || return 1
+    for spelling in "${folders[@]}"; do
+      grep -qF -- "$spelling" "$GH_BODY" && return 1
+    done
+  done
+  true
 }
 
 # bats test_tags=protected

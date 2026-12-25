@@ -154,6 +154,13 @@ export const keptQuestion = (
     }
   : {};
 
+// A line below 1 names none. A review can give 0 for it and an older record can
+// hold 0, so both are turned into none as they are read in.
+export const citedLine = (line: unknown): number | undefined =>
+  typeof line === 'number' && Number.isInteger(line) && line > 0 ?
+    line
+  : undefined;
+
 /** What every flow that carries a record's finding into this run keeps of it. */
 export const carriedFields = (
   prior: RecordFinding & {id: string}
@@ -167,7 +174,7 @@ export const carriedFields = (
   isFlaggedSecurity: false,
   isSecurity: false,
   ...(prior.sibling === true ? {isSibling: true} : {}),
-  ...(prior.line === undefined ? {} : {line: prior.line}),
+  ...(citedLine(prior.line) === undefined ? {} : {line: prior.line}),
   // Every flow reads authorship at settleLeftovers, and the recorded line
   // only names the right text at the head that raised it.
   ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
