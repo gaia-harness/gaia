@@ -77,27 +77,45 @@ const canBeCut = (
   return raw - runStart >= MINIMUM_CUT_PIECE_CODE_POINTS;
 };
 
+// A quote's characters, with a stack of marks a space splits as one piece: the
+// space keeps the marks on its two sides from being put in order together.
+const quotePieces = (quote: string): readonly string[] =>
+  quote.match(/(?<!\p{M})\p{M}+ \p{M}+|[\s\S]/gu) ?? [];
+
 /**
- * Where `quote` aligned from `start` ends in `source`, or undefined when it
- * does not align: equal characters advance both, a quote space facing a
+ * Where a quote's `pieces` aligned from `start` end in `source`, or undefined
+ * when they do not align: equal pieces advance both, a quote space facing a
  * source character other than a space where a cut can fall is a phantom and
- * advances the quote alone, and every source space needs a quote space.
+ * advances the quote alone (a stack of marks it splits is matched whole, in
+ * canonical order), and every source space needs a quote space.
  * Removing spaces from the source instead would let word segmentation draw a
  * word across the join.
  */
 const alignedEnd = (
   source: Folding,
-  quote: string,
+  pieces: readonly string[],
   start: number
 ): number | undefined => {
   let lastPhantom = 0;
   let at = start;
 
-  for (const character of quote) {
-    if (source.text.startsWith(character, at)) {
-      at += character.length;
-    } else if (character === ' ' && canBeCut(source, at, lastPhantom)) {
-      lastPhantom = source.rawOffsets[at] ?? 0;
+  for (const piece of pieces) {
+    if (source.text.startsWith(piece, at)) {
+      at += piece.length;
+    } else if (piece.includes(' ')) {
+      const [before = '', after = ''] = piece.split(' ');
+      const stack = `${before}${after}`.normalize('NFD');
+      const cut = at + before.length;
+
+      if (
+        !source.text.startsWith(stack, at) ||
+        !canBeCut(source, cut, lastPhantom)
+      ) {
+        return undefined;
+      }
+
+      lastPhantom = source.rawOffsets[cut] ?? 0;
+      at += stack.length;
     } else {
       return undefined;
     }
@@ -106,11 +124,17 @@ const alignedEnd = (
   return at;
 };
 
+const ENDS_IN_SPLIT_MARKS = / \p{M}+$/u;
+
+const endsWithWord = (text: string): boolean =>
+  words(text).at(-1)?.end === text.length;
+
 /** The span of `source` that `quote` aligns to without starting or ending inside a word. */
 const wholeSpan = (source: FoldedText, quote: string): string | undefined => {
-  const quoteWords = words(quote);
-  const startsWithWord = quoteWords[0]?.start === 0;
-  const endsWithWord = quoteWords.at(-1)?.end === quote.length;
+  const startsWithWord = words(quote)[0]?.start === 0;
+  const quoteEndsWithWord = endsWithWord(quote);
+  const endsInSplitMarks = ENDS_IN_SPLIT_MARKS.test(quote);
+  const pieces = quotePieces(quote);
   const first = quote.codePointAt(0);
 
   if (first === undefined) return undefined;
@@ -122,13 +146,19 @@ const wholeSpan = (source: FoldedText, quote: string): string | undefined => {
     start !== -1;
     start = source.text.indexOf(firstCharacter, start + 1)
   ) {
-    const end = alignedEnd(source, quote, start);
-    const isWhole =
-      end !== undefined &&
-      (!startsWithWord || source.starts.has(start)) &&
-      (!endsWithWord || source.ends.has(end));
+    const end = alignedEnd(source, pieces, start);
 
-    if (isWhole) return source.text.slice(start, end);
+    if (end !== undefined) {
+      const span = source.text.slice(start, end);
+      // A phantom before the quote's last marks takes them out of their word.
+      const mustEndWord =
+        quoteEndsWithWord || (endsInSplitMarks && endsWithWord(span));
+      const isWhole =
+        (!startsWithWord || source.starts.has(start)) &&
+        (!mustEndWord || source.ends.has(end));
+
+      if (isWhole) return span;
+    }
   }
 
   return undefined;
@@ -275,7 +305,9 @@ export const withQuotedSources = (
     // The source's words, not the quote's: a phantom space splits no word.
     const isLongEnough =
       words(span).length >= MINIMUM_QUOTE_WORDS ||
-      texts.some((text) => alignedEnd(text, folded, 0) === text.text.length);
+      texts.some(
+        (text) => alignedEnd(text, quotePieces(folded), 0) === text.text.length
+      );
 
     return isLongEnough ? undefined : 'quote too short';
   };

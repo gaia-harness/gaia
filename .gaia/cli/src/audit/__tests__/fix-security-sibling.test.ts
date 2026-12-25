@@ -24,6 +24,9 @@ const FOR_TEST = 'apps/web/test/for.server.test.ts';
 const DATA_TEST = 'apps/web/test/data.server.test.ts';
 const SIGNED_IN_SPEC = 'apps/web/.playwright/e2e/signed-in.spec.ts';
 const FORM_POST_SPEC = 'apps/web/.playwright/e2e/form-post.spec.ts';
+const NAMED_RESPONSE_SPEC = 'apps/web/.playwright/e2e/named-response.spec.ts';
+const RENAMED_PAGE_SPEC = 'apps/web/.playwright/e2e/renamed-page.spec.ts';
+const CLICKED_PAGE_SPEC = 'apps/web/.playwright/e2e/clicked-page.spec.ts';
 
 // Assembled at run time: a fixture's skip marker spelled out reads to the fix
 // verifier as a test of this file being disabled.
@@ -142,10 +145,26 @@ const dispatchFor = async (
     `test('${TITLE}', async ({signedInRequest}) => {\n  await signedInRequest.post('/x');\n});\n`
   );
 
-  effects.files.set(
-    `/tree/${FORM_POST_SPEC}`,
-    `test('${TITLE}', async ({request}) => {\n  const page = await request.get('/x');\n  const html = await page.text();\n  await request.post('/x', {form: {html}});\n});\n`
-  );
+  for (const [file, response] of [
+    [FORM_POST_SPEC, 'page'],
+    [NAMED_RESPONSE_SPEC, 'signUpPage'],
+  ]) {
+    effects.files.set(
+      `/tree/${file}`,
+      `test('${TITLE}', async ({request}) => {\n  const ${response} = await request.get('/x');\n  const html = await ${response}.text();\n  await request.post('/x', {form: {html}});\n});\n`
+    );
+  }
+
+  // A fixture may hold a browser page under any name.
+  for (const [file, step] of [
+    [RENAMED_PAGE_SPEC, "goto('/x')"],
+    [CLICKED_PAGE_SPEC, "click('#save')"],
+  ]) {
+    effects.files.set(
+      `/tree/${file}`,
+      `test('${TITLE}', async ({request, admin}) => {\n  await request.post('/x');\n  await admin.${step};\n});\n`
+    );
+  }
 
   for (const {file, text} of HOLDERS) {
     effects.files.set(`/tree/${file}`, text);
@@ -188,6 +207,11 @@ test.each([
   ['a file using todo and skip as data', DATA_TEST, DATA_TEST],
   ['a spec that sends signed-in requests', SIGNED_IN_SPEC, SIGNED_IN_SPEC],
   ['a spec that names a response page', FORM_POST_SPEC, FORM_POST_SPEC],
+  [
+    'a spec that names a response signUpPage',
+    NAMED_RESPONSE_SPEC,
+    NAMED_RESPONSE_SPEC,
+  ],
 ])(
   'a forgery behavior carries the sibling test the fixer named: %s',
   async (_name, file, carried) => {
@@ -208,6 +232,16 @@ test.each([
   ['no sibling test', 'none named', undefined],
   ['a component test', 'rejected', {file: COMPONENT_TEST, title: TITLE}],
   ['a spec that opens a page', 'rejected', {file: PAGE_SPEC, title: TITLE}],
+  [
+    'a spec that opens a page under another name',
+    'rejected',
+    {file: RENAMED_PAGE_SPEC, title: TITLE},
+  ],
+  [
+    'a spec that clicks in a page under another name',
+    'rejected',
+    {file: CLICKED_PAGE_SPEC, title: TITLE},
+  ],
   [
     'a spec that sends no request',
     'rejected',

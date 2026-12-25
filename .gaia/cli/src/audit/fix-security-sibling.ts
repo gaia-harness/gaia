@@ -15,12 +15,15 @@ const PLAYWRIGHT_SPEC = /^\.playwright\/.*\.spec\.ts$/u;
 // `request`, or a context named after it such as `signedInRequest`.
 const SENDS_REQUEST = /\b(?:\w+R|r)equest\.\w+\(/u;
 // Wide on purpose: a spec wrongly read as opening a page only leaves the
-// story's test unedited.
-const OPENS_PAGE = /page\s*[(),.:}]/iu;
-// A response held in a variable named `page`, as a spec that gets a form page
-// over HTTP may write it. A browser page has none of these methods.
+// story's test unedited. A fixture may hold a page under any name, so common
+// methods and matchers of a page or its parts count too; a spec that uses only
+// others is missed.
+const OPENS_PAGE =
+  /page\s*[(),.:}]|\.\s*(?:click|evaluate|fill|getBy\w+|go(?:Back|Forward|to)|locator|press|reload|screenshot|setContent|title|toHave(?:Title|URL)|waitFor(?:LoadState|URL))\s*\(/iu;
+// A response held in a variable whose name ends in `page`, as a spec that gets
+// a form page over HTTP may write it. A browser page has none of these methods.
 const RESPONSE_READ =
-  /\bpage\.(?:body|headers|headersArray|json|ok|status|statusText|text)\(\)/gu;
+  /\b\w*page\.(?:body|headers|headersArray|json|ok|status|statusText|text)\(\)/giu;
 
 // The table of an `.each` or `.for` may span lines, but never into the next
 // declaration.

@@ -112,6 +112,8 @@
 #     a writer whose dispatch carries a `Sibling:` line: in a story file, each
 #     new absence assertion (ABSENCE_PATTERN) makes up for one expect line lost
 #     in the same hunk, a line that declares a test only for another that does.
+#     A hunk with a line that changes only in a literal makes up for nothing, and
+#     a loss counts only when the masked text and the text as written both show one.
 #
 # Known limits: a literal change that weakens an assertion passes
 # (toHaveLength(3) to toHaveLength(0)); an assertion spelled some other way
