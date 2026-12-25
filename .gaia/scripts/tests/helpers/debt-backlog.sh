@@ -2,8 +2,8 @@
 # Fixtures for the debt-backlog.sh suites. $BACKLOG is set by their setup.
 
 # issue <number> <class|-> <path|-> [label,label...] [footprint] [body]: one
-# element in the ordering query's emitted shape. A "-" class or path writes a
-# null key.
+# element in the ordering query's emitted shape. A "-" path writes a null
+# key, whatever the class.
 issue() {
   jq -nc --argjson number "$1" --arg class "$2" --arg path "$3" \
     --arg labels "${4:-}" --arg footprint "${5:-code}" --arg body "${6:-no path here}" \
@@ -21,6 +21,7 @@ write_backlog() {
 }
 
 # field <jq-expression>: one value out of $output.
+# shellcheck disable=SC2154 # bats `run` sets $output.
 field() {
   printf '%s' "$output" | jq -c "$1"
 }

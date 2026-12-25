@@ -15,14 +15,17 @@
 #                                  unfixed and nothing has changed since
 #   bash .gaia/scripts/debt-backlog.sh --record-handback <number> --backlog <file>
 #   ... [--root <path>]            the checkout whose main checkout holds the
-#                                  records; default the working directory
+#                                  records and, with --record-handback, the
+#                                  tree the screen read; default the working
+#                                  directory
 #
 # A hand-back record, <main checkout>/.gaia/local/debt/handed-back/<number>.json,
 # holds the issue number, the issue's updated time read when the record is
 # written (so write it after the claim is released), the cited path (the cluster
 # path below) and that path's object on the default branch (file_state) and at
 # HEAD of the tree the screen read (checkout_state, from --root), which may be
-# behind; `uncommitted` when that tree has changed the path without committing.
+# behind; `uncommitted` when a
+# tracked file at the path, or whose path ends in it, differs from HEAD there.
 # Only the cluster path is tracked, whatever else the issue cites. In a tree that does not hold the path, the objects of the files
 # whose path ends in it stand in, else `absent`; an issue that cites none has null for all three. The
 # record hides the issue only while the updated time and both objects are
@@ -75,7 +78,8 @@
 #      that is empty, not JSON, not an array, or holding an issue without a
 #      numeric number, a --withheld value that is not comma-separated numbers. stdout empty, one `debt-backlog: <reason>` line on
 #      stderr. With --record-handback also: the issue, the tree or the record
-#      cannot be read or written; nothing is recorded. A caller of the report
+#      cannot be read or written; nothing is recorded, and
+#      git's or gh's own error may come first. A caller of the report
 #      treats any non-zero exit as a stop before claiming.
 #
 # bash 3.2 safe; jq 1.6-compatible builtins only.

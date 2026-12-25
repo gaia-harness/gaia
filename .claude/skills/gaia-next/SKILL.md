@@ -92,5 +92,5 @@ A `ScheduleWakeup` below applies inside a self-paced `/loop` only. After a job, 
   A failed park is reported, and the writer still runs. A failed `ExitWorktree` is reported, and the writer still runs. A failed writer's stderr line is reported, and the park stands. None of them blocks the ending.
 - **A park:** `.gaia/scripts/autonomy-park.sh` prints what to do next; do it, and start no other job this run. In a self-paced `/loop`, then call `ScheduleWakeup` with `delaySeconds` 60, scheduling no work on the parked item.
 - **A failed pick or worktree, or a step 1 ending:** `gaia-next.sh pick` exited non-zero, or `gaia-next.sh worktree` exited non-zero in a pr job, or step 1 ended the run (a debt branch, a named branch with an open pull request, or a dirty checkout). In a self-paced `/loop`, call `ScheduleWakeup` with `stop: true`. A fixed-interval `/loop` makes no `CronDelete`, and its cron job keeps its interval.
-- **`none` or `handoff`:** end the loop: `ScheduleWakeup` with `stop: true` in a self-paced one, `CronDelete` of its job in a fixed-interval one. Outside a loop, say on `none` that no work remains.
+- **`none` or `handoff`:** end the loop: `ScheduleWakeup` with `stop: true` in a self-paced one, `CronDelete` of its job in a fixed-interval one. Outside a loop, report `none` in step 2's words.
 - **`pause`:** as `### Pause` says.
