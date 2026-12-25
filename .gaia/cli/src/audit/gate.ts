@@ -231,7 +231,7 @@ const tierSteps = (
 const parkOnRefusal = (step: GateStep, {exitCode}: ProcessResult): void => {
   if (exitCode === 75) {
     throw unfinishedPark(
-      `final gate: ${step.name} was refused while another run or Storybook server was using this checkout's Storybook build`
+      `final gate: ${step.name} was refused: another run was using this checkout's Storybook build, or a Storybook server was still listening`
     );
   }
 };
