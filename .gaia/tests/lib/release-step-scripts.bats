@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
-# Two release steps, each run from its own script text: the release workflow's
-# CHANGELOG extraction, which composes the GitHub release body, and the
-# create-gaia block of /gaia-release, which must stop on work already in that
-# checkout before the release publishes it to npm.
+# Release steps, each run from its own script text: the release workflow's
+# CHANGELOG extraction, which composes the GitHub release body, and the sibling
+# checkout blocks of /gaia-release. Those must stop on work already in the
+# create-gaia checkout or a failed update of it, and each must name its sibling
+# itself, because no shell variable survives from one Bash call to the next.
 #
 # Assertion style per .claude/rules/bats-assertions.md: no bare mid-test
 # [[ ... ]]; POSIX [ ] and grep.
@@ -121,4 +122,123 @@ run_create_gaia_block() {
   run_create_gaia_block "$BATS_TEST_TMPDIR/unpushed"
   [ "$status" -eq 1 ]
   grep -qF 'has unpushed commits' <<<"$output"
+}
+
+# Writes each bash block of the /gaia-release step numbered `$1` to its own file,
+# `block-<n>.sh`, in the current directory.
+step_blocks() {
+  awk -v heading="### $1." '
+    index($0, heading) == 1 { seen = 1; next }
+    seen && !inside && /^##/ { exit }
+    seen && /^```bash$/ { inside = 1; count++; next }
+    inside && /^```$/ { inside = 0; next }
+    inside { print > ("block-" count ".sh") }
+  ' "$RELEASE_SKILL"
+}
+
+# Fills the placeholders a block leaves to the session, in every extracted block:
+# `$1` is the sibling checkout, `$2` the version.
+fill_placeholders() {
+  local file
+  for file in block-*.sh; do
+    sed -e "s|/abs/path/to/create-gaia|$1|g" \
+      -e "s|/abs/path/to/website|$1|g" \
+      -e 's|<RELEASE_BRANCH>|release/9.9.9|g' \
+      -e "s|<NEW_VERSION>|$2|g" \
+      -e 's|<CG_N>|1|g' "$file" > filled && cp filled "$file"
+  done
+}
+
+# Puts `gh` and `npm` stubs first on PATH; `gh` logs its arguments.
+stub_remote_tools() {
+  mkdir -p "$BATS_TEST_TMPDIR/stubs"
+  printf '#!/bin/sh\necho "$*" >> "%s/gh.log"\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/stubs/gh"
+  printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/stubs/npm"
+  chmod +x "$BATS_TEST_TMPDIR/stubs/gh" "$BATS_TEST_TMPDIR/stubs/npm"
+  PATH="$BATS_TEST_TMPDIR/stubs:$PATH"
+}
+
+# A gaia checkout with one commit and a passing merge wait, beside create-gaia.
+make_release_checkouts() {
+  make_checkouts "$1"
+  git -C "$1/gaia" commit -q --allow-empty -m initial
+  mkdir -p "$1/gaia/.gaia/scripts"
+  echo 'exit 0' > "$1/gaia/.gaia/scripts/pr-wait-merge.sh"
+}
+
+@test "every step 12 block, run in its own shell, acts on create-gaia and leaves gaia alone" {
+  cd "$BATS_TEST_TMPDIR" || return 1
+  local root="$BATS_TEST_TMPDIR/release"
+  make_release_checkouts "$root"
+  stub_remote_tools
+  step_blocks 12
+  [ -s block-2.sh ]
+  fill_placeholders "$root/create-gaia" 9.9.9
+  grep -qF 'checkout -b' block-*.sh
+  local gaia_head
+  gaia_head="$(git -C "$root/gaia" rev-parse HEAD)"
+
+  local number=1
+  cd "$root/gaia" || return 1
+  while [ -f "$BATS_TEST_TMPDIR/block-$number.sh" ]; do
+    run bash "$BATS_TEST_TMPDIR/block-$number.sh"
+    [ "$status" -eq 0 ] || { echo "block $number: $output"; return 1; }
+    # The session edits the version files after creating the branch.
+    if grep -qF 'checkout -b' "$BATS_TEST_TMPDIR/block-$number.sh"; then
+      echo '{"version":"9.9.9"}' > "$root/create-gaia/package.json"
+    fi
+    number=$((number + 1))
+  done
+
+  [ "$(git -C "$root/gaia" branch --format='%(refname:short)')" = main ]
+  [ "$(git -C "$root/gaia" rev-parse HEAD)" = "$gaia_head" ]
+  [ -z "$(git -C "$root/gaia" tag)" ]
+  git -C "$root/origin.git" rev-parse -q --verify refs/heads/release/9.9.9
+  git -C "$root/origin.git" rev-parse -q --verify refs/tags/v9.9.9
+}
+
+# bats test_tags=protected
+@test "/gaia-release creates no create-gaia tag when updating its main fails" {
+  cd "$BATS_TEST_TMPDIR" || return 1
+  local root="$BATS_TEST_TMPDIR/offline"
+  make_release_checkouts "$root"
+  git -C "$root/create-gaia" remote set-url origin "$root/missing.git"
+  stub_remote_tools
+  step_blocks 12
+  fill_placeholders "$root/create-gaia" 9.9.9
+  local tag_block
+  tag_block="$(grep -l 'tag "v9.9.9"$' block-*.sh)"
+  [ -f "$tag_block" ]
+
+  cd "$root/gaia" || return 1
+  # CG is set, so a block that reads it fails for the update and nothing else.
+  CG="$root/create-gaia" run bash "$BATS_TEST_TMPDIR/$tag_block"
+  [ "$status" -ne 0 ]
+  [ -z "$(git -C "$root/create-gaia" tag)" ]
+}
+
+@test "the release notes block renders from the website checkout in its own shell, and edits no release when rendering fails" {
+  cd "$BATS_TEST_TMPDIR" || return 1
+  local version="0.0.0-bats-$$"
+  local website="$BATS_TEST_TMPDIR/website"
+  local notes="/tmp/gh-notes-v$version.md"
+  mkdir -p "$website/scripts"
+  echo 'process.stdout.write("adopter notes\n")' > "$website/scripts/render-release-md.mjs"
+  stub_remote_tools
+  step_blocks 13
+  fill_placeholders "$website" "$version"
+  local notes_block
+  notes_block="$(grep -l 'render-release-md' block-*.sh)"
+  [ -f "$notes_block" ]
+
+  run bash "$notes_block"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$notes")" = 'adopter notes' ]
+  grep -qF "release edit v$version" gh.log
+
+  rm "$website/scripts/render-release-md.mjs" gh.log
+  run bash "$notes_block"
+  rm -f "$notes"
+  [ "$status" -ne 0 ]
+  [ ! -e gh.log ]
 }

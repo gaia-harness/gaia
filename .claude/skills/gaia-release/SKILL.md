@@ -203,7 +203,7 @@ It lives in a sibling checkout (`../create-gaia` relative to the GAIA repo root)
 CG="$(git rev-parse --show-toplevel)/../create-gaia"
 [ -d "$CG/.git" ] || { echo "create-gaia checkout not found at $CG, lockstep cannot complete here"; exit 1; }
 CG="$(git -C "$CG" rev-parse --show-toplevel)"   # canonical absolute path
-echo "create-gaia resolved to: $CG"              # ← note this literal path; inline it (NOT $CG) into the commit and push commands below
+echo "create-gaia resolved to: $CG"              # ← note this literal path; inline it (NOT $CG) into every later command below
 [ -z "$(git -C "$CG" status --porcelain --untracked-files=no)" ] || { echo "the create-gaia checkout at $CG has uncommitted changes, lockstep cannot complete here"; exit 1; }
 git -C "$CG" fetch origin --quiet && git -C "$CG" checkout main --quiet && git -C "$CG" pull --ff-only origin main --quiet || exit 1
 [ "$(git -C "$CG" rev-list --count origin/main..main)" = "0" ] || { echo "main in the create-gaia checkout at $CG has unpushed commits, lockstep cannot complete here"; exit 1; }
@@ -225,12 +225,12 @@ Commit on a branch, open + merge a PR, then tag. The PR-merge and main-push guar
 > 2. **Holds no other git command**: none with a variable path, and none on this repository (a bare `git …`, or `git rev-parse --show-toplevel`). Either one turns the whole call home.
 > 3. **Gives each git command one `-C`.** Several literal-path git commands may chain in one call; a second `-C` on one command is read as ambiguous, which turns the whole call home, and the command is then judged against the branch of its last `-C` checkout.
 >
-> A Bash call that neither commits nor pushes (add, fetch, checkout, pull, tag) may keep the variable and combine freely. A `git -C "$CG" checkout -b …` is allowed on its own; chained with a `git -C "$CG" commit` in one call, the commit is refused.
+> A shell variable does not carry from one Bash call to the next, and `git -C ""` runs in the current directory, so every block after the discovery block writes the literal path, whether or not it commits or pushes.
 
 ```bash
-git -C "$CG" checkout -b "<RELEASE_BRANCH>"
+git -C /abs/path/to/create-gaia checkout -b "<RELEASE_BRANCH>"
 # (edit package.json + bin/index.js as above)
-node --check "$CG/bin/index.js"   # smoke: no syntax error
+node --check /abs/path/to/create-gaia/bin/index.js   # smoke: no syntax error
 ```
 
 Commit, per the commit and push protocol:
@@ -252,9 +252,11 @@ gh pr merge -R gaia-harness/create-gaia <CG_N> --merge --delete-branch
 bash .gaia/scripts/pr-wait-merge.sh --pr <CG_N> --repo gaia-harness/create-gaia \
   --attempts 10 --interval 15 \
   || { echo "create-gaia PR did not confirm as MERGED (read the wait's own message above, which names the verdict or the refusal), investigate before tagging"; exit 1; }
-git -C "$CG" fetch origin --quiet && git -C "$CG" checkout main --quiet && git -C "$CG" pull --ff-only origin main --quiet
-git -C "$CG" tag "v<NEW_VERSION>"
+git -C /abs/path/to/create-gaia fetch origin --quiet && git -C /abs/path/to/create-gaia checkout main --quiet && git -C /abs/path/to/create-gaia pull --ff-only origin main --quiet || exit 1
+git -C /abs/path/to/create-gaia tag "v<NEW_VERSION>"
 ```
+
+On a non-zero exit, STOP and report the reason; push no tag.
 
 Tag push, per the commit and push protocol:
 
@@ -277,7 +279,7 @@ The marketing site (`../website` relative to this repo) carries the released ver
 WEB="$(git rev-parse --show-toplevel)/../website"
 [ -d "$WEB" ] || { echo "website checkout not found at $WEB, lockstep cannot complete here"; exit 1; }
 WEB="$(git -C "$WEB" rev-parse --show-toplevel)"   # canonical absolute path
-echo "website resolved to: $WEB"                   # ← note this literal path; inline it (NOT $WEB) into the commit and push below
+echo "website resolved to: $WEB"                   # ← note this literal path; inline it (NOT $WEB) into every later command below
 [ -z "$(git -C "$WEB" status --porcelain --untracked-files=no)" ] || { echo "the website checkout at $WEB has uncommitted changes, lockstep cannot complete here"; exit 1; }
 git -C "$WEB" fetch origin --quiet && git -C "$WEB" checkout main --quiet && git -C "$WEB" pull --ff-only origin main --quiet || exit 1
 [ "$(git -C "$WEB" rev-list --count origin/main..main)" = "0" ] || { echo "main in the website checkout at $WEB has unpushed commits, lockstep cannot complete here"; exit 1; }
@@ -312,11 +314,11 @@ git -C /abs/path/to/website push origin main
 **GitHub release body (adopter notes).** Step 11's tag fired `release.yml`, which created the GitHub release with a fallback body taken from the CHANGELOG. The CHANGELOG is contributor-facing (terse, internal, issue-numbered); overwrite the body with the same adopter notes just generated. `render-release-md.mjs` derives markdown from the committed `<NEW_VERSION>.ts`, so the GitHub release and the website changelog never drift:
 
 ```bash
-node "$WEB/scripts/render-release-md.mjs" <NEW_VERSION> > "/tmp/gh-notes-v<NEW_VERSION>.md"
+node /abs/path/to/website/scripts/render-release-md.mjs <NEW_VERSION> > "/tmp/gh-notes-v<NEW_VERSION>.md" &&
 gh release edit "v<NEW_VERSION>" -R gaia-harness/gaia --notes-file "/tmp/gh-notes-v<NEW_VERSION>.md"
 ```
 
-`gh release edit` is neither a push nor a `gh pr merge`, so the repo-scope and audit hooks do not apply; no literal-path treatment is needed here.
+`gh release edit` is neither a push nor a `gh pr merge`, so the repo-scope and audit hooks do not apply to it. The script path is literal only because the variable does not carry between calls.
 
 ### 14. Lockstep docs
 
