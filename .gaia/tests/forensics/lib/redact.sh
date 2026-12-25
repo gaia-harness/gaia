@@ -91,8 +91,8 @@ redact_body() {
   # Pattern 2: Anthropic API key; sk-ant- followed by 20+ alphanum/dash/underscore
   redacted_body="$(printf '%s' "$redacted_body" | sed -E 's/sk-ant-[A-Za-z0-9_-]{20,}/<redacted>/g')"
 
-  # Pattern 3: OpenAI API key; sk- followed by 20+ alphanum
-  redacted_body="$(printf '%s' "$redacted_body" | sed -E 's/sk-[A-Za-z0-9]{20,}/<redacted>/g')"
+  # Pattern 3: OpenAI API key; sk- followed by 20+ alphanum/dash/underscore
+  redacted_body="$(printf '%s' "$redacted_body" | sed -E 's/sk-[A-Za-z0-9_-]{20,}/<redacted>/g')"
 
   # Pattern 4: GitLab personal access token; glpat- followed by 20+ alphanum/dash/underscore
   redacted_body="$(printf '%s' "$redacted_body" | sed -E 's/glpat-[A-Za-z0-9_-]{20,}/<redacted>/g')"
@@ -173,7 +173,7 @@ redact_body() {
   fi
 
   # Recheck pattern 3: OpenAI API key (but not sk-ant- which is already above)
-  if grep -qE 'sk-[A-Za-z0-9]{20,}' <<<"$recheck"; then
+  if grep -qE 'sk-[A-Za-z0-9_-]{20,}' <<<"$recheck"; then
     printf 'REDACTION BUG: OpenAI API key survived sanity recheck\n' >&2
     return 1
   fi

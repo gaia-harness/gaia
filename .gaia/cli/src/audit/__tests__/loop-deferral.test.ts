@@ -13,7 +13,7 @@ import {recordDirectory} from '../record.js';
 import type {AuditRecord} from '../record.js';
 import type {Finding, FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
-import {finding, flowContext} from './fix-world.js';
+import {finding, flowContext, proveNothing} from './fix-world.js';
 
 type Harness = {context: FlowContext; log: string[]; steps: LoopSteps};
 
@@ -80,6 +80,7 @@ const harness = (script: Script): Harness => {
             ];
       });
     },
+    recordPreexisting: proveNothing,
     repairFinalGate: async () => {
       log.push('final gate');
 

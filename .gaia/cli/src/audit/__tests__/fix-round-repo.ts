@@ -9,7 +9,7 @@ import type {Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
 import {MANIFEST} from '../fix-companions.js';
 import {runFix} from '../fix.js';
-import type {AuditState} from '../state.js';
+import type {AuditState, Finding} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {fakeEffects, ok} from './fake-effects.js';
 import type {ScriptedCall} from './fix-world.js';
@@ -60,10 +60,14 @@ export type RoundAnswers = {
   isProtectedSetUnread?: boolean;
   /** Whether the machinery copy predates the line-limit split prompt. */
   isSplitPromptMissing?: boolean;
+  /** Findings the round fixes besides the target. */
+  others?: readonly Finding[];
   /** The paths the run's protected set holds; given, the run is unattended unless `isAttended`. */
   protectedPaths?: readonly string[];
   /** The text read as `.gaia/release-exclude`. */
   releaseExclude?: string;
+  /** What differs from a plain Major in the finding the round fixes. */
+  target?: Partial<Finding>;
   /** Signal paths; given, the run is a default audit whose specialist signal did not fire. */
   unofferedPaths?: readonly string[];
   /** The errors the fix verifier reports, read at each of its checks from the tree and the check's arguments. */
@@ -154,9 +158,12 @@ export const writeResult = (
   prompt: string,
   changed: string[],
   {
+    ids = ['review#1'],
     securityBehaviors = [],
     splitBlocked,
   }: {
+    /** The findings whose entries each claim every changed path. */
+    ids?: readonly string[];
     securityBehaviors?: readonly {behavior: string; kind: string}[];
     splitBlocked?: string;
   } = {}
@@ -165,13 +172,11 @@ export const writeResult = (
     resultFileOf(prompt),
     JSON.stringify({
       changed_paths: changed,
-      results: [
-        {
-          changed_paths: changed,
-          disposition: 'fixed',
-          finding_class: 'defect/review#1',
-        },
-      ],
+      results: ids.map((id) => ({
+        changed_paths: changed,
+        disposition: 'fixed',
+        finding_class: `defect/${id}`,
+      })),
       reverted_paths: [],
       schema: 1,
       security_behaviors: securityBehaviors,
@@ -247,8 +252,11 @@ export const fixRound = async (
     },
     temporaryRoot,
   });
-  const target = finding({file, line: 1});
-  const outcome = await runFix(context, 'round-1', [target]);
+  const target = finding({file, line: 1, ...answers.target});
+  const outcome = await runFix(context, 'round-1', [
+    target,
+    ...(answers.others ?? []),
+  ]);
 
   // The log of the fix tier's `run`th pass.
   const gateLog = (run: number): string =>

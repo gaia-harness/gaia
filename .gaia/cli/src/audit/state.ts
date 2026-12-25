@@ -10,6 +10,7 @@ import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
 import type {Deferral} from './minor-rubric.js';
 import type {CallResult, CallSpec} from './model.js';
+import type {PreexistingProof} from './preexisting-check.js';
 import type {ProseBudget} from './prose-check.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {TierPlan} from './tier.js';
@@ -103,9 +104,9 @@ export type Finding = {
   /** Set with a judge's `direction`, until `checkDirection` has read it. */
   isDirectionUnchecked?: boolean;
   /**
-   * The reviewer's own security flag. `isSecurity` is this flag or this run's
-   * shared-file rule (`run-security.ts`), recomputed as findings are added, when the
-   * leftovers settle, and again before publishing.
+   * The reviewer's own security flag. `isSecurity` is this flag or the cover of
+   * this run's security set, by file or by words (`run-security.ts`), recomputed
+   * as findings are added, when the leftovers settle, and again before publishing.
    */
   isFlaggedSecurity?: boolean;
   /** Set when the judge directed a different repair of it. */
@@ -118,6 +119,8 @@ export type Finding = {
   isQuestionCarried?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
+  /** Only another finding's words mark it security, not its own flag or its file; set with the mark. */
+  isSecurityByWords?: boolean;
   /** A review, a re-report or an earlier run's record says it repeats another finding's defect in unchanged code. */
   isSibling?: boolean;
   /** Set when a tracked-file listing fails, on every finding present then and every one `addFindings` adds in that call, so its file may not match the one another spelling names. */
@@ -126,6 +129,8 @@ export type Finding = {
   /** What each step said about it, oldest first; the judge reads them. */
   notes: string[];
   outcome: FindingOutcome;
+  /** The proof that the merge base already has it, when the run recorded it for that instead of parking. */
+  preexisting?: PreexistingProof;
   /** What a requirement would have to say to settle it, when none does. */
   question?: string;
   /** HEAD when it was raised: the commit `line` counts in. */
@@ -221,7 +226,7 @@ export type AuditState = {
    * again. Absent when none can count.
    */
   headAccepts?: Acceptance[];
-  /** The branch changes what records an accept, so no accept counts for it. */
+  /** The branch changes what records an accept, so no accept counts for it (`withheldAccepts`). */
   isAcceptUnavailable?: boolean;
   /**
    * A requirement conflict parked the run from a challenge step, or on the
@@ -292,6 +297,18 @@ export type AuditState = {
   testValue: TestValueRecord | undefined;
   /** The planned tier, set before the first review; absent runs in full. */
   tier?: TierPlan;
+  /**
+   * Every accept recorded on this pull request when none can count: they
+   * settle nothing, but a security one's words still stay out of the comment.
+   */
+  withheldAccepts?: Acceptance[];
+  /**
+   * Set on the rerun after an accepted park: how many unaccepted findings that
+   * park withheld as security, which this run holds only as a count, less one
+   * for each file and stated problem this run raised again and so counts as its
+   * own.
+   */
+  withheldDeferred?: number;
 };
 
 /** One fix as the run recorded it, for the judge and the comment. */
