@@ -6,7 +6,7 @@
 import {z} from 'zod';
 import path from 'node:path';
 import type {Effects} from './effects.js';
-import {recordDirectory} from './record.js';
+import {listRecords, recordDirectory} from './record.js';
 import {findingFile, isFlagged, statedProblem} from './run-security.js';
 import type {Finding} from './state.js';
 import {parseJson} from './step-helpers.js';
@@ -200,7 +200,7 @@ export const readStandingSecurity = ({
   effects: Pick<Effects, 'readFile'>;
   mainRoot: string;
   pr: number;
-}): {file: string; id: string; line?: unknown; summary: string}[] => {
+}): {file: string; id: string; summary: string}[] => {
   const file = path.join(recordDirectory(mainRoot), securityRecordName(pr));
   const record = writtenRecordSchema.safeParse(
     parseJson(effects.readFile(file) ?? '')
@@ -215,7 +215,7 @@ export const readStandingSecurity = ({
  * Writes `security-<pr>.json` for this head, replacing an earlier run's.
  * `isAdded` keeps the earlier entries ahead of these: a run cleared by accepts
  * holds only part of the accepted findings' detail. An earlier record that
- * cannot be parsed is then left as it is, and this run's own findings go to
+ * cannot be read is then left as it is, and this run's own findings go to
  * `security-<pr>.<time>.json` beside it. This run's entry replaces an earlier one
  * with the same `entryKey`. An earlier entry whose file, line and stated problem
  * match a finding this run fixed is dropped when both lines were counted in one
@@ -233,8 +233,15 @@ export const writeSecurityRecord = (
 ): string | undefined => {
   const file = path.join(recordDirectory(mainRoot), securityRecordName(pr));
   const text = isAdded ? effects.readFile(file) : undefined;
+  // `readFile` answers undefined for a file it cannot open too, so only the
+  // folder's listing shows that there is no earlier record.
+  const isAbsent =
+    !isAdded ||
+    (text === undefined &&
+      listRecords({effects, mainRoot})?.includes(securityRecordName(pr)) ===
+        false);
   const earlier = writtenRecordSchema.safeParse(
-    text === undefined ? {findings: []} : parseJson(text)
+    isAbsent ? {findings: []} : parseJson(text ?? '')
   );
 
   const unfixed = findings.filter(isUnfixedSecurity).map((finding) => ({

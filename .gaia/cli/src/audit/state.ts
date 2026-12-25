@@ -304,8 +304,9 @@ export type AuditState = {
   withheldAccepts?: Acceptance[];
   /**
    * Set on the rerun after an accepted park: how many unaccepted findings that
-   * park withheld as security, which this run holds only as a count, less each
-   * one this run raised again and so counts as its own.
+   * park withheld as security, which this run holds only as a count, less one
+   * for each file and stated problem this run raised again and so counts as its
+   * own.
    */
   withheldDeferred?: number;
 };

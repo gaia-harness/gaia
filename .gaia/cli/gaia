@@ -27858,13 +27858,20 @@ var auditRecordSchema = external_exports.strictObject({
    * How many standing security findings no accept settles, left out of `findings`,
    * not counting those a park stopped on.
    * A rerun that a person's accepts start at this head never reads them from
-   * here, so its comment adds this count, less each one the rerun's own stages
-   * raised again.
+   * here, so its comment adds this count, less one for each file and stated
+   * problem the rerun's own stages raised again.
    */
   withheld_deferred: external_exports.number().int().positive().optional(),
   written_at: external_exports.iso.datetime()
 });
 var recordDirectory = (mainRoot) => path9.join(mainRoot, ".gaia/local/protected/audit");
+var listRecords = ({
+  effects,
+  mainRoot
+}) => {
+  const listed = effects.run("ls", ["-1", recordDirectory(mainRoot)]);
+  return listed.exitCode === 0 ? listed.stdout.split("\n").filter((name) => name !== "") : void 0;
+};
 var recordedLeftovers = (leftovers) => {
   const own2 = leftovers.filter((leftover) => leftover.severity === void 0).map(({ class: leftoverClass, line, path: file2, summary, test }) => ({
     class: leftoverClass,
@@ -31469,8 +31476,9 @@ var writeSecurityRecord = ({
 }, head, findings) => {
   const file2 = path23.join(recordDirectory(mainRoot), securityRecordName(pr));
   const text = isAdded ? effects.readFile(file2) : void 0;
+  const isAbsent = !isAdded || text === void 0 && listRecords({ effects, mainRoot })?.includes(securityRecordName(pr)) === false;
   const earlier = writtenRecordSchema.safeParse(
-    text === void 0 ? { findings: [] } : parseJson(text)
+    isAbsent ? { findings: [] } : parseJson(text ?? "")
   );
   const unfixed = findings.filter(isUnfixedSecurity).map((finding) => ({
     ...recordedDetail(finding),
@@ -33727,13 +33735,6 @@ var prReviewRecordSchema = external_exports.object({
   findings: external_exports.array(external_exports.object({ security: external_exports.unknown() })).default([]),
   pr: external_exports.number()
 });
-var listRecords = (context) => {
-  const listed = context.effects.run("ls", [
-    "-1",
-    recordDirectory(context.mainRoot)
-  ]);
-  return listed.exitCode === 0 ? listed.stdout.split("\n").filter((name) => name !== "") : void 0;
-};
 var whyPrReviewHistory = (context) => {
   const listed = context.effects.run("ls", ["-1", context.runFolder]);
   if (listed.exitCode !== 0) return "the PR review record could not be read";
@@ -39380,22 +39381,15 @@ var parkedWithheldDeferred = (context) => parkedRecord(context)?.withheld_deferr
 var problemKey = ({ file: file2, summary }) => JSON.stringify([comparableFile(file2), statedProblem(summary)]);
 var countRaisedAgain = (context, raised) => {
   const accepts = settlingAccepts(context.state);
-  const withheld = /* @__PURE__ */ new Map();
-  for (const entry of readStandingSecurity(context)) {
-    if (entry.summary !== "" && !accepts.some(({ finding }) => isSameContent(finding, entry))) {
-      const key = problemKey(entry);
-      withheld.set(
-        key,
-        (withheld.get(key) ?? /* @__PURE__ */ new Set()).add(entry.line ?? entry.id)
-      );
-    }
-  }
-  return raised.filter((finding) => {
-    if (!finding.isSecurity || finding.outcome === "refuted") return false;
-    const places = withheld.get(problemKey(finding)) ?? /* @__PURE__ */ new Set();
-    const [place] = places;
-    return places.delete(place);
-  }).length;
+  const withheld = readStandingSecurity(context).filter(
+    (entry) => entry.summary !== "" && !accepts.some(({ finding }) => isSameContent(finding, entry))
+  );
+  const raisedKeys = new Set(
+    raised.filter((finding) => finding.isSecurity && finding.outcome !== "refuted").map((finding) => problemKey(finding))
+  );
+  return [...new Set(withheld.map((entry) => problemKey(entry)))].filter(
+    (key) => raisedKeys.has(key)
+  ).length;
 };
 var carryWithheldDeferred = async (context, runStages) => {
   const { state } = context;
