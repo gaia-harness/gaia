@@ -8,13 +8,18 @@
 #   park_shorten_paths <detail> <main checkout root>
 #
 # Sets posted_detail to the text with paths under the main checkout made
-# relative and the home folder written ~. Not caught: a path joined to the text
-# before it by a character of PARK_PATH_JOINED, except after a flag such as -I
-# or the scheme of a URL to a local file; one joined by `*`, `_` or `#` to text
-# that holds a slash; a folder named alone with one of
-# `~%+@-` right after it; one whose slashes are escaped or percent-encoded; one
-# that spells either folder through a symlink with a space or another of
-# PARK_PATH_DELIMITERS in it; and a path under neither folder.
+# relative and the home folder written ~, also where a name spells either folder
+# with `-` for every character but a letter or digit, as Claude Code names its
+# project folders, or with `+` for each slash. Not caught: a path joined to the
+# text before it by a character of PARK_PATH_JOINED, except after a flag such as
+# -I or the scheme of a URL to a local file; one joined by `*`, `_` or `#` to
+# text that holds a slash; a folder named alone with one of `~%+@-` right after
+# it; one whose slashes are escaped or percent-encoded; one that spells either
+# folder through a symlink with a space or another of PARK_PATH_DELIMITERS in
+# it; a name spelled with `-` or `+` that a letter or digit stands right before,
+# that spells a folder through any other symlink, or, with `-` outside a UTF-8
+# locale, a folder whose name is not plain ASCII; one of a folder right under
+# the root, unless a slash stands before it; and a path under neither folder.
 
 # The characters that end a path token in --detail text. The `]` comes first so
 # it stays literal inside a bracket expression.
@@ -58,6 +63,34 @@ cut_folder() {
     fi
   done
   posted_detail=$kept$rest
+}
+
+# cut_joined_name <folder> <shown>: in posted_detail, write <shown> for the name
+# that spells <folder> with `-` or `+` in place of its slashes.
+cut_joined_name() {
+  local folder="$1" shown="$2" name kept rest before start='(^|[^[:alnum:]])$' end
+  case "$folder" in /?*) ;; *) return 0 ;; esac
+  # `-app` alone also reads as an option, or as the end of a name.
+  case "$folder" in /*/*) ;; *) start='/$' ;; esac
+  # The letters are listed because a range follows the locale.
+  for name in "${folder//[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]/-}" "${folder//\//+}"; do
+    case "$name" in
+      -*) end='^($|[^[:alnum:]])' ;;
+      *) end="^[+/]|$PARK_PATH_END" ;;
+    esac
+    kept="" rest=$posted_detail
+    while [[ "$rest" == *"$name"* ]]; do
+      before=${rest%%"$name"*}
+      kept=$kept$before
+      rest=${rest:$((${#before} + ${#name}))}
+      if [[ "$kept" =~ $start ]] && [[ "$rest" =~ $end ]]; then
+        kept=$kept$shown
+      else
+        kept=$kept$name
+      fi
+    done
+    posted_detail=$kept$rest
+  done
 }
 
 # cut_by_identity <path>: cut_folder the nearest folder the path passes through
@@ -106,4 +139,12 @@ park_shorten_paths() {
   while IFS= read -r local_path; do
     cut_by_identity "$local_path"
   done < <(printf '%s\n' "$posted_detail" | grep -oE "/[^$PARK_PATH_DELIMITERS]*")
+  # The main checkout first: it may stand under the home folder.
+  for folder in "$main_physical" "$main_root_folder"; do
+    cut_joined_name "$folder" .
+  done
+  [ -n "$home_folder" ] || return 0
+  for folder in "$home_physical" "$home_folder"; do
+    cut_joined_name "$folder" \~
+  done
 }

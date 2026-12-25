@@ -1344,7 +1344,7 @@ restore() {
   if [ "$saved" = deleted ]; then
     VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path was deleted and has been restored."
   else
-    if [ "$blob" = - ]; then outcome='was created and has been removed; its content'; else outcome='has been put back as it was; the changed content'; fi
+    if [ "$blob" = - ]; then outcome='is not there in the trusted state, so it has been removed; its content'; else outcome='has been put back as it was; the changed content'; fi
     VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path $outcome is saved as blob $saved; a human can reapply it with: $(reapply "$tree" "$file" "$saved" "$saved_mode")"
   fi
 }
@@ -1377,7 +1377,10 @@ index_set() {
 # file nor its index entry.
 commit_report() {
   local commit state quoted untouched=''
-  [ "$5" = true ] || untouched=' The file on disk already holds the trusted content, so nothing there was undone.'
+  if [ "$5" != true ]; then
+    untouched=' The file on disk already holds the trusted content, so nothing there was undone.'
+    [ "${4% *}" != - ] || untouched=' The file is not on disk, which is its trusted state, so nothing there was undone.'
+  fi
   quoted=$(printf '%q' "$1")
   for commit in $3; do
     git -C "$1" rev-parse -q --verify "refs/gaia/autonomy-held/$commit" >/dev/null 2>&1 && continue

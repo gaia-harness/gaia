@@ -384,7 +384,9 @@ words_run_guarded_script() {
         word="${words[$word_index]}"
         case "$word" in
           -n) syntax_check=1 ;;
-          -o | +o) word_index=$((word_index + 1)) ;;
+          --*) ;;
+          # A cluster with o or O takes the next word: `-euo pipefail`.
+          -*[oO]* | +*[oO]*) word_index=$((word_index + 1)) ;;
           -* | +*) ;;
           *)
             if "$matcher" "$word" "${words[$((word_index + 1))]-}" && [ "$syntax_check" -eq 0 ]; then

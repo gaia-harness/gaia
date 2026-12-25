@@ -1721,7 +1721,31 @@ bash_call_passes() {
   post 'printf x > .claude/rules/new.md'
   blocked
   [ ! -e "$TREE/.claude/rules/new.md" ]
-  [[ "$(reason)" == *".claude/rules/new.md was created and has been removed"* ]]
+  [[ "$(reason)" == *".claude/rules/new.md is not there in the trusted state, so it has been removed"* ]]
+  echo "case: a committed file whose trusted state is absent, already gone from disk and index"
+  shell 'printf x > .claude/rules/gone.md && git add -A && git commit -qm add --no-verify && git rm -q .claude/rules/gone.md'
+  post 'git commit --no-verify'
+  blocked
+  [[ "$(reason)" == *".claude/rules/gone.md: commit $(git -C "$TREE" rev-parse HEAD) changes it"*"The file is not on disk, which is its trusted state, so nothing there was undone"* ]]
+  [[ "$(reason)" == *"holds the trusted content"* ]] && return 1
+  true
+}
+
+# bats test_tags=protected
+@test "a file the human deleted before switch-on and a merge brought back is removed, and never said to be created" {
+  recorded_edit_then_main a main
+  rm "$TREE/CLAUDE.md"
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  local command='git fetch -q origin && git reset -q --hard origin/main'
+  shell "$command"
+  post "$command"
+  blocked
+  [ ! -e "$TREE/CLAUDE.md" ]
+  [[ "$(reason)" == *"CLAUDE.md is not there in the trusted state, so it has been removed"*"has been deleted again"* ]]
+  [[ "$(reason)" == *created* ]] && return 1
+  true
 }
 
 # bats test_tags=protected
@@ -2029,6 +2053,12 @@ bash_call_passes() {
     "bash -euo pipefail <<'EOF'$newline$park${newline}EOF" \
     "bash -O extglob <<'EOF'$newline$park${newline}EOF" \
     "bash --rcfile x.sh <<'EOF'$newline$park${newline}EOF" \
+    "bash -oe pipefail <<'EOF'$newline$park${newline}EOF" \
+    "bash -euo pipefail ${park#bash }" \
+    "bash -oe pipefail ${park#bash }" \
+    "bash -O extglob ${park#bash }" \
+    "bash +O extglob ${park#bash }" \
+    "bash --norc ${park#bash }" \
     "bash \"\$FLAGS\" <<'EOF'$newline$park${newline}EOF" \
     "bash /dev/stdin <<'EOF'$newline$park${newline}EOF" \
     "cat <<'EOF' | bash; bash x.sh$newline$park${newline}EOF" \
