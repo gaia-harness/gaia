@@ -214,6 +214,59 @@ skipping() {
   [ "$(field '.candidates')" = '[2]' ]
 }
 
+# cites <body> <tracked file>: hands back a keyless issue whose body is <body>,
+# then expects it hidden until <tracked file> changes.
+cites() {
+  handback_repository
+  mkdir -p "$REPOSITORY/${2%/*}"
+  printf 'cited\n' >"$REPOSITORY/$2"
+  git -C "$REPOSITORY" add -- "$2"
+  commit_all
+  write_backlog "$(issue 1 - - "" code "$1" | jq -c --arg at "$ISSUE_UPDATED_AT" '. + {updatedAt: $at}')"
+  hand_back 1
+  skipping
+  [ "$(field '.candidates')" = '[]' ]
+  printf 'second\n' >"$REPOSITORY/$2"
+  git -C "$REPOSITORY" add -- "$2"
+  commit_all
+  skipping
+  [ "$(field '.candidates')" = '[1]' ]
+}
+
+@test "a citation of a path holding spaces voids the record when the file changes" {
+  cites 'see `wiki/concepts/GAIA Next.md:20`' 'wiki/concepts/GAIA Next.md'
+}
+
+@test "a citation wrapped in a Markdown link voids the record when the file changes" {
+  cites 'see [src/a.sh:12](x)' src/a.sh
+}
+
+@test "a bold citation voids the record when the file changes" {
+  cites 'see **src/a.sh:12**' src/a.sh
+}
+
+@test "a citation under the legacy package root voids the record when the file changes" {
+  cites 'see frontend/app/x.ts:3' apps/web/app/x.ts
+}
+
+@test "a cited path that names no file, past or present, hides nothing" {
+  handback_repository
+  write_backlog "$(issue 1 - - "" code 'see src/never.sh:1' | jq -c --arg at "$ISSUE_UPDATED_AT" '. + {updatedAt: $at}')"
+  hand_back 1
+  skipping
+  [ "$(field '.candidates')" = '[1]' ]
+}
+
+@test "a cited file that was deleted stays hidden" {
+  handback_repository
+  git -C "$REPOSITORY" rm -q src/a.sh
+  git -C "$REPOSITORY" -c user.name=t -c user.email=t@example.com commit -q -m remove
+  two_issues "$ISSUE_UPDATED_AT"
+  hand_back 1
+  skipping
+  [ "$(field '.candidates')" = '[2]' ]
+}
+
 @test "a citation written with a leading ./ voids the record when the file changes" {
   handback_repository
   write_backlog "$(issue 1 - - "" code 'see ./src/a.sh:1' | jq -c --arg at "$ISSUE_UPDATED_AT" '. + {updatedAt: $at}')"

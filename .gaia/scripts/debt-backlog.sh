@@ -27,10 +27,15 @@
 # behind; `uncommitted` when a
 # tracked file at the path differs from HEAD there, or, in a tree that does not
 # hold the path, one whose path ends in it.
-# Only the cluster path is tracked, whatever else the issue cites. In a tree that does not hold the path, the objects of the files
-# whose path ends in it stand in, else `absent`; an issue that cites none has null for all three. The
+# Only the cluster path is tracked, whatever else the issue cites. It is read
+# as each tree spells it: a path holding spaces, without leading Markdown marks,
+# or with the legacy package root mapped to apps/web. In a tree that does not
+# hold the path, the objects of the files whose path ends in it stand in, else
+# `absent`; an issue that cites none has null for all three. A path that no tree
+# and no deletion in history names is `unresolved`, which never matches. The
 # record hides the issue only while the updated time and both objects are
-# unchanged, on the default branch and at the main checkout's HEAD. A record that is missing, unreadable or malformed hides nothing.
+# unchanged, on the default branch and at the main checkout's HEAD. A record that
+# is missing, unreadable or malformed hides nothing.
 #
 # The backlog is the array the ordering query emits, already in backlog order.
 # Fields read per issue: number, labels (name strings), key ({class, path, line}
@@ -77,8 +82,9 @@
 #   2  usage or unreadable input: an unknown flag, --backlog without a value or
 #      naming a missing file, jq not installed (the message names jq), input
 #      that is empty, not JSON, not an array, or holding an issue without a
-#      numeric number, a --withheld value that is not comma-separated numbers. stdout empty, one `debt-backlog: <reason>` line on
-#      stderr. With --record-handback also: the issue, the tree or the record
+#      numeric number, a --withheld value that is not comma-separated numbers
+#      or names an issue the backlog does not hold. stdout empty, one
+#      `debt-backlog: <reason>` line on stderr. With --record-handback also: the issue, the tree or the record
 #      cannot be read or written; nothing is recorded, and
 #      git's or gh's own error may come first. A caller of the report
 #      treats any non-zero exit as a stop before claiming.
@@ -107,11 +113,35 @@ path_definitions='
     reduce ($listing | split("\n")[] | select(. != "") | split("\t")) as $line
       ({}; .[$line[1]] = ($line[0] | split(" ")[2]));
   def names($path): ($path | ltrimstr("./")) as $plain | . == $plain or endswith("/" + $plain);
+  # A body token stops at whitespace, so `dir/A B.md:1` yields `B.md`: the
+  # longest tracked name with a space that the body cites and that ends so.
+  def spaced_name($objects; $token):
+    (.body // "") as $body
+    | [ $objects | keys_unsorted[] | select(contains(" ")) | split("/") as $parts
+        | range(0; $parts | length) as $start | $parts[$start:] | join("/")
+        | . as $name
+        | select(contains(" ") and endswith($token)
+            and ($name == $token or ($name[:-($token | length)] | test("\\s$")))
+            and ($body | contains($name + ":"))) ]
+    | max_by(length);
+  # The cited path as $objects spells it, or null. The legacy package root maps
+  # as in debt-path-probe.sh, held without a slash for the same reason.
+  def cited_name($objects; $path):
+    ($path | ltrimstr("./")) as $plain
+    | (if (.key | type) == "object" and .key.path == $path then null
+       else spaced_name($objects; $plain) end)
+      // first(
+           ($plain, ($plain | sub("^[\\[*_<{~|]+"; "")))
+           | ., (select(startswith("frontend" + "/")) | "apps/web/" + ltrimstr("frontend" + "/"))
+           | . as $name
+           | select(any($objects | keys_unsorted[]; names($name))))
+      // null;
   def state_in($objects; $path):
     if $path == null then null
-    else $objects[$path | ltrimstr("./")]
-      // ([$objects | to_entries[] | select(.key | names($path)) | .value]
-          | if length == 0 then "absent" else join(",") end)
+    else (cited_name($objects; $path) // $path | ltrimstr("./")) as $name
+      | $objects[$name]
+        // ([$objects | to_entries[] | select(.key | names($name)) | .value]
+            | if length == 0 then "absent" else join(",") end)
     end;
 '
 
@@ -124,7 +154,7 @@ trap '[ -z "$temporary_directory" ] || rm -rf "$temporary_directory"' EXIT
 # `<mode> <type> <object><tab><path>` line each. Returns non-zero when either
 # cannot be read.
 load_main_checkout() {
-  local script_directory="${BASH_SOURCE[0]%/*}" default_branch reference
+  local script_directory="${BASH_SOURCE[0]%/*}" default_branch
   [ "$script_directory" = "${BASH_SOURCE[0]}" ] && script_directory="."
   # shellcheck source=/dev/null
   . "$script_directory/main-root-lib.sh" || die "cannot load main-root-lib.sh"
@@ -193,6 +223,14 @@ printf '%s' "$backlog" | jq -e 'type == "array"' >/dev/null 2>&1 \
 printf '%s' "$backlog" | jq -e 'all(.[]; type == "object" and (.number | type) == "number")' >/dev/null 2>&1 \
   || die "every backlog issue needs a numeric number"
 
+# A mistyped number would leave the issue it meant to hold back a candidate.
+unknown="$(printf '%s' "$backlog" | jq -r --arg withheld "$withheld" '
+  map(.number) as $numbers
+  | [ $withheld | split(",")[] | select(. != "") | tonumber
+      | . as $number | select($numbers | index($number) | not) ][0] // empty')" ||
+  die "--withheld must be comma-separated issue numbers"
+[ -z "$unknown" ] || die "withheld issue $unknown is not in the backlog"
+
 tree_file=/dev/null
 checkout_file=/dev/null
 records='{}'
@@ -207,22 +245,33 @@ if [ -n "$record_number" ]; then
   screened_root="${root_argument:-$PWD}"
   screened_file="$temporary_directory/screened"
   changed_file="$temporary_directory/changed"
+  deleted_file="$temporary_directory/deleted"
   { git -C "$screened_root" -c core.quotePath=false ls-tree -r -t --full-tree HEAD >"$screened_file" &&
-    git -C "$screened_root" diff --name-only --no-renames --no-relative -z HEAD >"$changed_file"; } ||
+    git -C "$screened_root" diff --name-only --no-renames --no-relative -z HEAD >"$changed_file" &&
+    git -C "$screened_root" -c core.quotePath=false log --diff-filter=D --no-renames --no-relative \
+      --name-only --format= HEAD "$reference" >"$deleted_file"; } ||
     die "cannot read the checkout at $screened_root"
   record="$(printf '%s' "$backlog" | jq -ce --argjson number "$record_number" --arg updated_at "$updated_at" \
-    --rawfile tree "$tree_file" --rawfile screened "$screened_file" \
-    --rawfile changed "$changed_file" "$path_definitions"'
+    --rawfile tree "$tree_file" --rawfile checkout "$checkout_file" --rawfile screened "$screened_file" \
+    --rawfile changed "$changed_file" --rawfile deleted "$deleted_file" "$path_definitions"'
     map(select(.number == $number))[0] // empty
     | cluster_path as $path
     | tree_objects($screened) as $objects
+    | tree_objects($tree) as $default_objects
+    # A path no tree or deletion names is misread, not gone: it never matches.
+    | ($path != null
+       and cited_name($default_objects + tree_objects($checkout) + $objects
+             + (reduce ($deleted | split("\n")[] | select(. != "")) as $gone ({}; .[$gone] = true));
+             $path) == null) as $unresolved
+    | (if $path == null then null else cited_name($objects; $path) // $path | ltrimstr("./") end) as $name
     | {issue: $number, updated_at: $updated_at, path: $path,
-       file_state: state_in(tree_objects($tree); $path),
+       file_state:
+         (if $unresolved then "unresolved" else state_in($default_objects; $path) end),
        checkout_state:
-         (if $path != null and any($changed | split("\u0000")[] | select(. != "");
+         (if $unresolved then "unresolved"
+          elif $path != null and any($changed | split("\u0000")[] | select(. != "");
               . as $file
-              | ($path | ltrimstr("./")) as $plain
-              | if $objects | has($plain) then $file == $plain else $file | names($path) end)
+              | if $objects | has($name) then $file == $name else $file | names($name) end)
           then "uncommitted" else state_in($objects; $path) end)}')" ||
     die "issue #$record_number is not in the backlog"
   { mkdir -p "$main_root/$records_directory" &&

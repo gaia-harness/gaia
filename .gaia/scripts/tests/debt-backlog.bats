@@ -178,6 +178,19 @@ backlog() {
   [ -z "$output" ]
 }
 
+# bats test_tags=protected
+@test "a withheld number the backlog does not hold is refused" {
+  write_backlog "$(issue 4482 c/a src/a.sh)" "$(issue 4500 c/b src/b.sh)"
+  local withheld
+  # The mistyped number alone, after a held one and before it. Empty stdout
+  # means the issue it meant to hold back is never offered.
+  for withheld in "4428" "4500,4428" "4428,4500"; do
+    run --separate-stderr bash "$SCRIPT" --backlog "$BACKLOG" --withheld "$withheld"
+    refused
+    [[ "$stderr" == *'4428'*'not in the backlog'* ]]
+  done
+}
+
 @test "an issue with two exclusion labels appears once, in the first bucket" {
   write_backlog "$(issue 1 c/a src/a.sh severity:investigate,in-progress)" \
     "$(issue 2 c/b src/b.sh severity:investigate)"
