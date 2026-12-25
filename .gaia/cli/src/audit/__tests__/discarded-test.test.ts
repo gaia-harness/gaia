@@ -8,6 +8,7 @@ import {
   fixer,
   flowContext,
   newWorld,
+  proveNothing,
   scriptedCalls,
   worldEffects,
   writer,
@@ -233,6 +234,7 @@ describe('a discarded security test', () => {
       challengeFindings: async () => {},
       checkDirection: async () => {},
       isProtectedPath: () => false,
+      recordPreexisting: proveNothing,
       repairFinalGate: async () => {
         ran.push('final gate');
 

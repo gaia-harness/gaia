@@ -4,7 +4,7 @@ import {hunksBetween, isLineRemoved, shiftedLine} from './line-shift.js';
 import {
   isFixableMinor,
   isLoopAuthoredMinor,
-  isSecurityByOwnTest,
+  isSecurityHeld,
 } from './minor-rubric.js';
 import {settleDeferredAgain} from './re-report.js';
 import {LEFT_STANDING} from './review-scope.js';
@@ -133,17 +133,14 @@ const foldOne = (
   return raised;
 };
 
-// Whether `raised` raises `entry` again: the same file, line and summary. Never a
-// security one, except outside the full loop, where a raise still counts when
-// only the test `entry`'s own fix discarded makes it security.
+// Whether `raised` raises `entry` again: the same file, line and summary. Never
+// one the security handling holds.
 const isSameDefect = (
   context: FlowContext,
   entry: Finding,
   raised: Finding
 ): boolean =>
-  (!raised.isSecurity ||
-    (context.loop === undefined &&
-      isSecurityByOwnTest(context, raised, entry))) &&
+  !isSecurityHeld(context, raised, entry) &&
   raised.isFlaggedSecurity !== true &&
   entry.file === raised.file &&
   entry.summary === raised.summary &&

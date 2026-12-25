@@ -25,7 +25,11 @@ import {
 } from './minor-rubric.js';
 import type {DeferralCriterion} from './minor-rubric.js';
 import {AuditStop} from './model.js';
-import {isKeptDeferred, parkedMinors} from './parked-minors.js';
+import {
+  carryWithheldDeferred,
+  isKeptDeferred,
+  parkedMinors,
+} from './parked-minors.js';
 import {fixAndHold, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
 import {finishFlow, prReviewPath, specialistRounds} from './run.js';
@@ -50,6 +54,10 @@ const JUDGE_DEFERRALS = {
 
 const REDIRECT_LABEL = 'judge-redirect-minors';
 
+const recordStanding = async ({context, steps}: Flow): Promise<void> => {
+  await steps.recordPreexisting(context, context.state.findings);
+};
+
 // One fix of every redirected Minor and one fix review of it. A redirected one
 // whose fix reached past the pull request is deferred; one otherwise left
 // unfixed (an overrun on a path no finding claims leaves it open) parks the
@@ -68,19 +76,24 @@ const followMinorRedirects = async (
   if (!fix.isCommitted) {
     // First, so no other finding's accept can waive the discarded test.
     parkOnDiscardedTest(flow.context);
+    await recordStanding(flow);
     parkOnStanding(flow.context);
 
     return;
   }
 
   const found = await reviewFix(flow, `${REDIRECT_LABEL}-fix-review`, fix);
-  const [stands] = confirmedFindings(found);
+  const standing = await flow.steps.recordPreexisting(
+    flow.context,
+    confirmedFindings(found)
+  );
+  const [stands] = standing;
 
   if (stands !== undefined) {
     throw new AuditStop(
       'parked',
       `a confirmed ${stands.severity} stands after the judge's redirect of the unfixed Minors: ${publicName(stands)}`,
-      confirmedFindings(found)
+      standing
     );
   }
 
@@ -91,6 +104,7 @@ const followMinorRedirects = async (
     ),
     'last-fix-review'
   );
+  await recordStanding(flow);
   parkOnStanding(flow.context);
 };
 
@@ -129,10 +143,7 @@ const settleUnfixedMinors = async (
   loop: LoopContext
 ): Promise<void> => {
   const {context, steps} = flow;
-  const unfixed = authoredStandingMinors(
-    context.state.findings,
-    isRoundAuthored(loop)
-  );
+  const unfixed = authoredStandingMinors(context, isRoundAuthored(loop));
 
   deferByDriver(context, unfixed, 'round');
 
@@ -186,10 +197,7 @@ const lastRoundAndFinish = async (
   loop: LoopContext
 ): Promise<void> => {
   await settleUnfixedMinors(flow, loop);
-  parkOnAuthoredStandingMinors(
-    flow.context.state.findings,
-    isRoundAuthored(loop)
-  );
+  parkOnAuthoredStandingMinors(flow.context, isRoundAuthored(loop));
   loop.lastRoundFindings = new Set(flow.context.state.findings);
   await finishFlow(flow);
 };
@@ -265,7 +273,9 @@ export const runLoopStagesAfterAcceptedPark = async (
       );
 
       flow.context.state.findings.push(...carried);
-      await prReviewPath(flow, carried);
-      await lastRoundAndFinish(flow, loop);
+      await carryWithheldDeferred(context, async () => {
+        await prReviewPath(flow, carried);
+        await lastRoundAndFinish(flow, loop);
+      });
     }
   );

@@ -1,5 +1,5 @@
 /** What the audit's bound leaves open: parked when Critical or Major, recorded for a person otherwise. */
-import {settlingAccepts} from './accept-settle.js';
+import {recordedAccepts, settlingAccepts} from './accept-settle.js';
 import type {RecordedAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
@@ -175,9 +175,11 @@ export const parkOnLeftovers = (context: FlowContext): void => {
     // The full loop parks on an authored Critical or Major left standing in any
     // outcome, not only open; Minors wait for `settleAuthored`, which may defer them.
     if (context.loop !== undefined) {
+      const {isUnacceptedAuthored} = context.loop;
+
       parkOnAuthoredLeftStanding(
-        context.state.findings.filter(isCriticalOrMajor),
-        context.loop.isUnacceptedAuthored
+        context,
+        (finding) => isCriticalOrMajor(finding) && isUnacceptedAuthored(finding)
       );
     }
   } catch (error) {
@@ -190,21 +192,22 @@ export const parkOnLeftovers = (context: FlowContext): void => {
 // The full loop's settle of the findings on the pull request's own lines: a
 // Minor raised after the last fix round, or whose fix reaches past the pull
 // request, is deferred; any other one still standing parks, since the loop
-// leaves none untracked. A finding a person accepted stays
-// settled. The loop parks on every authored Minor still standing when it marks
-// the last round, so once marked, one standing here was raised or reopened
-// after it, with no fix round left either way. No mark reads every finding as
-// raised in a round.
+// leaves none untracked. One the security handling holds (`isSecurityHeld`) is
+// neither deferred nor parked on here. A finding a person accepted stays
+// settled. Before it marks the last round, the loop parks on the standing
+// authored Minors its fix rounds own, so once marked, one standing here (raised
+// or reopened since, say, or carried from a parked run's prose check) has no
+// fix round left. No mark reads every finding as raised in a round.
 const settleAuthored = (context: FlowContext, loop: LoopContext): void => {
   const isAuthored = loop.isUnacceptedAuthored;
 
   deferByDriver(
     context,
-    authoredStandingMinors(context.state.findings, isAuthored),
+    authoredStandingMinors(context, isAuthored),
     loop.lastRoundFindings === undefined ? 'round' : 'after-last-round'
   );
 
-  parkOnAuthoredLeftStanding(context.state.findings, isAuthored);
+  parkOnAuthoredLeftStanding(context, isAuthored);
 };
 
 const leftoverOf = (finding: Finding, tag: ReasonTag): Leftover => {
@@ -239,7 +242,10 @@ export const settleLeftovers = (context: FlowContext): void => {
 
   // A refutation since the last add can end a file's cover; a mark left stale
   // here would drop the finding from the leftovers that publish shows as public.
-  markRunSecurity(findings, runSecuritySet(findings));
+  markRunSecurity(
+    findings,
+    runSecuritySet(findings, recordedAccepts(context.state))
+  );
 
   context.state.isEveryStageRun = true;
   parkOnLeftovers(context);
