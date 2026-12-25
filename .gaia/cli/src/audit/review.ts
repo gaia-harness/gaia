@@ -6,6 +6,7 @@ import picomatch from 'picomatch';
  */
 import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
+import {recordedAccepts} from './accept-settle.js';
 import {isAcceptKey} from './accept.js';
 import {lastFindingNumber} from './finding-numbers.js';
 import {threatModelFile} from './machinery.js';
@@ -320,7 +321,10 @@ export const addFindings = (
   // Every finding, new and earlier: two findings of one answer that share a
   // file agree, and a later stage picks public or private wording from the
   // mark before the publish backstop runs.
-  markRunSecurity(findings, runSecuritySet(findings));
+  markRunSecurity(
+    findings,
+    runSecuritySet(findings, recordedAccepts(context.state))
+  );
 
   // Written before anything publishes, whatever the verdict.
   if ([...reFlagged, ...added].some((finding) => finding.isSecurity)) {

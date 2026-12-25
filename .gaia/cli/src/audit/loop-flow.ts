@@ -25,7 +25,11 @@ import {
 } from './minor-rubric.js';
 import type {DeferralCriterion} from './minor-rubric.js';
 import {AuditStop} from './model.js';
-import {isKeptDeferred, parkedMinors} from './parked-minors.js';
+import {
+  carryWithheldDeferred,
+  isKeptDeferred,
+  parkedMinors,
+} from './parked-minors.js';
 import {fixAndHold, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
 import {finishFlow, prReviewPath, specialistRounds} from './run.js';
@@ -129,10 +133,7 @@ const settleUnfixedMinors = async (
   loop: LoopContext
 ): Promise<void> => {
   const {context, steps} = flow;
-  const unfixed = authoredStandingMinors(
-    context.state.findings,
-    isRoundAuthored(loop)
-  );
+  const unfixed = authoredStandingMinors(context, isRoundAuthored(loop));
 
   deferByDriver(context, unfixed, 'round');
 
@@ -186,10 +187,7 @@ const lastRoundAndFinish = async (
   loop: LoopContext
 ): Promise<void> => {
   await settleUnfixedMinors(flow, loop);
-  parkOnAuthoredStandingMinors(
-    flow.context.state.findings,
-    isRoundAuthored(loop)
-  );
+  parkOnAuthoredStandingMinors(flow.context, isRoundAuthored(loop));
   loop.lastRoundFindings = new Set(flow.context.state.findings);
   await finishFlow(flow);
 };
@@ -265,7 +263,9 @@ export const runLoopStagesAfterAcceptedPark = async (
       );
 
       flow.context.state.findings.push(...carried);
-      await prReviewPath(flow, carried);
-      await lastRoundAndFinish(flow, loop);
+      await carryWithheldDeferred(context, async () => {
+        await prReviewPath(flow, carried);
+        await lastRoundAndFinish(flow, loop);
+      });
     }
   );

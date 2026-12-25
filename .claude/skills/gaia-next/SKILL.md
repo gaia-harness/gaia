@@ -78,7 +78,7 @@ When 2 fails, or STATE.md cannot be written, report it and go on: the prompt is 
 A `ScheduleWakeup` below applies inside a self-paced `/loop` only. After a job, a fixed-interval `/loop` calls no `ScheduleWakeup` and its cron job keeps its interval, and a one-off `/gaia-next` calls no `ScheduleWakeup` and no `CronCreate`.
 
 - **The job finished or stopped partway**, and none of the endings below fits: end this run. In a self-paced `/loop`, call `ScheduleWakeup` with `delaySeconds` 60.
-- **A pr job that ended with its required checks still running**: park nothing and record nothing; the next pick offers it again. In a self-paced `/loop`, call `ScheduleWakeup` with `delaySeconds` 300. A check that never started (queued without a runner, or `Expected` with no run) is not running: take the next ending.
+- **A pr job that ended with its required checks still running**: park nothing and record nothing; the next pick offers it again. In a self-paced `/loop`, call `ScheduleWakeup` with `delaySeconds` 300. A check that never started (queued without a runner, or `Expected` with no run while no other GitHub Actions job runs on the head) is not running: take the next ending.
 - **A pr job that ended with no progress**: a required check failing on infrastructure the run cannot fix, a required check that never started, or a wait on a human review; no commit pushed, and the PR neither merged nor closed; and no required check still running. In this order:
   1. In an unattended run, park the PR first: `bash .gaia/scripts/autonomy-park.sh --reason question --pr <pr> --detail "<what it waits on>"`.
   2. In every run, leave its worktree with `ExitWorktree({action: "keep"})`.

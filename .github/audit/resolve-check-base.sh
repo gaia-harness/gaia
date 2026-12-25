@@ -23,7 +23,36 @@
 #   (e.g. "Vitest and Playwright"). Reads HEAD's ancestry and (when GH_TOKEN +
 #   gh + GITHUB_REPOSITORY are available) the GitHub Checks API.
 #
-# Output (stdout, single line; suitable for `base...HEAD` diffs)
+#   .github/audit/resolve-check-base.sh --pull-request <number>
+#     --head-commit <sha> --print commit|tested "<check-context-name>"
+#
+#   The stricter form. A success counts only when its run also recorded the
+#   commit it tested, as a notice annotation titled RECORD_TITLE whose message
+#   is that commit's full sha. The job that carries the check's name writes the
+#   record, and only when its suites ran or the change it compared, since an
+#   earlier recorded run or the whole pull request, held nothing they test: a
+#   run that skipped them for another reason (a dependency bump, a release fast
+#   path) is green and records nothing, so no later commit rests on it. A record
+#   counts only when the workflow run that wrote it came from this repository:
+#   another repository's workflow could name any commit, such as one holding the
+#   very code under test. One made on <sha>, the head commit this run tests,
+#   never counts, so a re-run tests again what its first attempt tested.
+#   GraphQL reads the pull request's newest commits a small page at a time,
+#   stopping at the first usable record, so the checkout needs no history for
+#   `tested`, and one call per record reads its run.
+#     commit  prints the newest such commit that HEAD descends from, with the
+#             fallbacks below
+#     tested  prints the commit that run tested, which on a pull_request event
+#             is the merge with the base branch as it was then, so a two-dot
+#             diff from it holds whatever changed since, the base branch's own
+#             changes included. Prints an empty line when there is none: the
+#             caller then compares the whole pull request.
+#   An empty <number> (a run no pull request started) takes the fallback, and so
+#   does a <sha> that is not one. A log line on stderr gives the answer and its
+#   reason.
+#
+# Output (stdout, single line; suitable for `base...HEAD` diffs, except
+# `--print tested`, described above)
 #   <40-hex-sha>: resolved incremental base (a green ancestor of HEAD)
 #   origin/<base-ref>: fallback: diff the full PR/branch scope, scoped to the
 #     branch the PR merges into (GITHUB_BASE_REF, read under Actions only,
@@ -56,7 +85,40 @@ set -euo pipefail
 # Defensive cap on the ancestry walk (PRs rarely exceed this many commits; the
 # merge-base bound usually keeps the list far shorter).
 MAXIMUM_WALK_COMMIT_COUNT=50
+# The --pull-request form's bounds. One query's rate-limit cost grows with its
+# commit count times its suite count, and every job that makes one draws on the
+# repository's hourly limit, so commits are read a page at a time.
+# A pull request whose last green run is further back than the commit bound is
+# compared whole. The suite bound is wide because every title or body edit of the
+# pull request can start one more workflow run, and so one more suite, on its
+# head commit.
+LOOKUP_COMMIT_COUNT=20
+LOOKUP_PAGE_COMMIT_COUNT=5
+LOOKUP_CHECK_SUITE_COUNT=50
+RECORD_TITLE='Tested commit'
 
+pull_request_given=0
+pull_request=""
+head_commit=""
+print_kind=commit
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --pull-request)
+      pull_request_given=1
+      pull_request="${2:-}"
+      shift 2 || shift $#
+      ;;
+    --head-commit)
+      head_commit="${2:-}"
+      shift 2 || shift $#
+      ;;
+    --print)
+      print_kind="${2:-}"
+      shift 2 || shift $#
+      ;;
+    *) break ;;
+  esac
+done
 check_name="${1:-}"
 
 # -----------------------------------------------------------------------------
@@ -67,7 +129,7 @@ repo_root=$(git rev-parse --show-toplevel 2>/dev/null || true)
 if [ -z "$repo_root" ]; then
   # Defensive: not in a git repo. Full scope; the caller's git will error
   # loudly on the broken environment.
-  printf 'origin/main\n'
+  if [ "$print_kind" = tested ]; then printf '\n'; else printf 'origin/main\n'; fi
   exit 0
 fi
 
@@ -103,6 +165,117 @@ resolve_main_reference() {
   printf 'origin/main'
 }
 main_reference="$(resolve_main_reference)"
+
+# -----------------------------------------------------------------------------
+# The --pull-request form.
+# -----------------------------------------------------------------------------
+
+# recorded_runs <cursor>: reads one page of the pull request's commits, the newest
+# for an empty cursor, else those before it. Prints `older <cursor>` when more
+# commits precede the page, then `<commit> <tested commit> <workflow run id>` for
+# each success of the check on the page's commits that recorded what it tested,
+# newest first; the id is `none` for a check no workflow run made. Non-zero when
+# GitHub did not give a complete answer. The check's name filters the runs, never
+# the suites: GitHub answers a suite filter by name with no suite at all for a
+# check that GitHub Actions ran.
+recorded_runs() {
+  local query filter
+  local page=(-F commits="$LOOKUP_PAGE_COMMIT_COUNT")
+  [ -z "$1" ] || page+=(-f before="$1")
+  # shellcheck disable=SC2016 # GraphQL variables, not shell ones
+  query='query($owner: String!, $name: String!, $number: Int!, $check: String!, $commits: Int!, $before: String, $suites: Int!) {
+    repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+      commits(last: $commits, before: $before) { pageInfo { hasPreviousPage startCursor } nodes { commit { oid
+        checkSuites(last: $suites) { nodes { workflowRun { databaseId }
+          checkRuns(first: 1, filterBy: {checkName: $check, checkType: LATEST}) { nodes {
+            name conclusion annotations(first: 10) { nodes { title message } } } } } } } } } } } }'
+  # shellcheck disable=SC2016 # jq variables
+  filter='.data.repository.pullRequest.commits
+    | (.pageInfo | select(.hasPreviousPage) | "older \(.startCursor)"),
+      (.nodes | reverse | .[].commit
+        | .oid as $commit
+        | [.checkSuites.nodes[]
+            | (.workflowRun.databaseId // "none") as $run
+            | .checkRuns.nodes[]
+            | select(.name == env.CHECK_NAME and .conclusion == "SUCCESS")
+            | .annotations.nodes[] | select(.title == env.RECORD_TITLE) | .message
+            | select(test("^[0-9a-f]{40}$"))
+            | "\($commit) \(.) \($run)"]
+        | reverse | .[])'
+  CHECK_NAME="$check_name" RECORD_TITLE="$RECORD_TITLE" gh api graphql \
+    -f query="$query" -f owner="${GITHUB_REPOSITORY%%/*}" -f name="${GITHUB_REPOSITORY#*/}" \
+    -F number="$pull_request" -f check="$check_name" "${page[@]}" -F suites="$LOOKUP_CHECK_SUITE_COUNT" \
+    --jq "$filter"
+}
+
+# came_from_this_repository <workflow run id>: 0 when GitHub names this
+# repository as the one whose commit the run was started for, 1 when it names
+# another or none, 2 when it did not answer.
+came_from_this_repository() {
+  local head_repository
+  [ "$1" != none ] || return 1
+  head_repository="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$1" --jq '.head_repository.full_name // ""')" || return 2
+  [ "$head_repository" = "$GITHUB_REPOSITORY" ]
+}
+
+# print_fallback <reason>: the whole pull request, as each --print kind says it.
+print_fallback() {
+  printf 'resolve-check-base: %s: comparing the whole pull request (%s)\n' "$check_name" "$1" >&2
+  if [ "$print_kind" = tested ]; then
+    printf '\n'
+  else
+    printf '%s\n' "$main_reference"
+  fi
+  exit 0
+}
+
+if [ "$pull_request_given" -eq 1 ]; then
+  case "$pull_request" in
+    '') print_fallback "no pull request started this run" ;;
+    *[!0-9]*) print_fallback "the pull request number is not a number" ;;
+  esac
+  if ! [[ "$head_commit" =~ ^[0-9a-f]{40}$ ]]; then
+    print_fallback "no head commit given, so a run could rest on its own earlier attempt"
+  fi
+  if [ -z "$check_name" ] || [ -z "${GH_TOKEN:-}" ] || [ -z "${GITHUB_REPOSITORY:-}" ] \
+    || ! command -v gh >/dev/null 2>&1; then
+    print_fallback "no check name, repository, token or gh to look up earlier runs with"
+  fi
+  cursor=""
+  looked=0
+  while [ "$looked" -lt "$LOOKUP_COMMIT_COUNT" ]; do
+    runs="$(recorded_runs "$cursor")" || print_fallback "GitHub did not answer the lookup of earlier runs"
+    cursor=""
+    while read -r commit tested run; do
+      if [ "$commit" = older ]; then
+        cursor="$tested"
+        continue
+      fi
+      [ -n "$run" ] || continue
+      [ "$commit" != "$head_commit" ] || continue
+      if [ "$print_kind" = tested ]; then
+        base="$tested"
+      elif git -C "$repo_root" merge-base --is-ancestor "$commit" HEAD 2>/dev/null; then
+        base="$commit"
+      else
+        continue
+      fi
+      origin_status=0
+      came_from_this_repository "$run" || origin_status=$?
+      [ "$origin_status" -ne 2 ] || print_fallback "GitHub did not say which repository an earlier run came from"
+      [ "$origin_status" -eq 0 ] || continue
+      printf 'resolve-check-base: %s: comparing with %s (the check passed on %s, testing %s)\n' \
+        "$check_name" "$base" "$commit" "$tested" >&2
+      printf '%s\n' "$base"
+      exit 0
+    done <<<"$runs"
+    [ -n "$cursor" ] || break
+    looked=$((looked + LOOKUP_PAGE_COMMIT_COUNT))
+  done
+  [ -z "$cursor" ] \
+    || print_fallback "the lookup was cut off after the pull request's newest $looked commits"
+  print_fallback "no earlier commit passed this check in a run of this repository that recorded what it tested"
+fi
 
 # -----------------------------------------------------------------------------
 # A check name is required, and the Checks API is the only signal; without

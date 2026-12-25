@@ -1,7 +1,9 @@
 /** The summary comment's test inputs, shared by the suites that render it. */
 import type {AuditSummary} from '../comment.js';
+import type {RecordFinding} from '../record.js';
 import type {SpecialistAuditSignal} from '../signal.js';
 import type {Finding, ModelCallRecord} from '../state.js';
+import type {NarrowPlan} from '../tier.js';
 
 export const finding = (overrides: Partial<Finding> = {}): Finding => ({
   category: 'correctness',
@@ -87,4 +89,15 @@ export const summary = (
   verdict: 'clean',
   wallSeconds: 250,
   ...overrides,
+});
+
+/** A prose run's plan, whose seed record was written on 2026-01-02. */
+export const prosePlan = (priorFindings: RecordFinding[]): NarrowPlan => ({
+  ancestor: 'c'.repeat(40),
+  isSpecialistSeed: false,
+  paths: ['wiki/A.md'],
+  priorFindings,
+  reason: 'prose only',
+  recordedAt: '2026-01-02T00:00:00.000Z',
+  tier: 'prose',
 });

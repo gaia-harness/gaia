@@ -12,13 +12,22 @@ import type {Finding} from './state.js';
 import {parseJson} from './step-helpers.js';
 
 /**
+ * A disputed finding only another's words mark security. It is settled as an
+ * unmarked one would be.
+ */
+export const isSettledByWordsAlone = (finding: Finding): boolean =>
+  finding.isSecurityByWords === true && finding.outcome === 'disputed';
+
+/**
  * A diverted security finding the run did not fix. A flagged one the
  * challenger refuted counts, so a person can check the refutation; a refuted
- * finding that was only marked by its file does not.
+ * finding marked only by the run's security set does not, nor does one
+ * `isSettledByWordsAlone`.
  */
 export const isUnfixedSecurity = (finding: Finding): boolean =>
   finding.isSecurity &&
   finding.outcome !== 'fixed' &&
+  !isSettledByWordsAlone(finding) &&
   (finding.outcome !== 'refuted' || isFlagged(finding));
 
 /** An unfixed security finding the challenger did not refute. */
@@ -44,6 +53,29 @@ const entryKey = ({
   id: string;
   summary: string;
 }): string => JSON.stringify([id, file, summary]);
+
+/**
+ * The findings `security-<pr>.json` holds that were not refuted; none when it is
+ * absent or cannot be read.
+ */
+export const readStandingSecurity = ({
+  effects,
+  mainRoot,
+  pr,
+}: {
+  effects: Pick<Effects, 'readFile'>;
+  mainRoot: string;
+  pr: number;
+}): {file: string; id: string; summary: string}[] => {
+  const file = path.join(recordDirectory(mainRoot), securityRecordName(pr));
+  const record = writtenRecordSchema.safeParse(
+    parseJson(effects.readFile(file) ?? '')
+  );
+
+  return record.success ?
+      record.data.findings.filter((entry) => entry.outcome !== 'refuted')
+    : [];
+};
 
 /**
  * Writes `security-<pr>.json` for this head, replacing an earlier run's.

@@ -10,6 +10,7 @@ import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
 import {withNewFilesMarked} from './gate-new-files.js';
 import {selectGatePaths} from './gate-path-pattern.js';
+import {unfinishedPark} from './model.js';
 import {oracleOutcome} from './oracle-notice.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -30,9 +31,11 @@ export type GateStep = {
   command: string;
   /** Added to the driver's environment for this step. */
   env?: Readonly<Record<string, string>>;
+  /** Keeps all of the step's stdout in the gate log, not only its end. */
+  isLoggedWhole?: boolean;
   /** Whether a step that did not fail says it tested nothing, so it is logged as skipped. */
   isSkipped?: (result: ProcessResult) => boolean;
-  /** Whether the result fails the step, and what to add to the log; else a non-zero exit fails it. */
+  /** Whether the result fails the step, and what to add to the log; else a non-zero exit fails it. Exit 75 parks before either. */
   judge?: (result: ProcessResult) => {isFailing: boolean; log: string};
   name: string;
   timeoutSeconds: number;
@@ -88,10 +91,13 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
   {
     args: ['.gaia/tests/verify-harness.sh', 'round'],
     command: 'bash',
+    // The driver reads the over-limit files from the log, and the checks after
+    // line-limit can print more than the log's tail holds.
+    isLoggedWhole: true,
     name: 'verify-harness',
     // Shell-lint over the round's delta (whole tree when the delta touches a
-    // shell-lint input), line-limit, the distribution checks, and a merge-base
-    // re-run of each that fails.
+    // shell-lint input), line-limit, the distribution checks, and, for each
+    // that fails, a re-run on the merge base (line-limit: the audited head).
     timeoutSeconds: 1800,
   },
 ];
@@ -178,11 +184,19 @@ const tierSteps = (
 
   if (tier === 'final') return isAffecting ? finalTierSteps : [];
 
-  // The round measures line growth from the head the audit started on, so it
-  // charges the fixer only for its own growth, never the author's.
+  // The round measures a TypeScript file's growth from the pull request's base,
+  // as CI does, and excuses one that already failed at the head the audit
+  // started on. It measures every other file from that head, so a fix that takes
+  // one past the limit from the base alone passes here and fails in CI.
+  // The runner is the audited tree's own and may be older than this driver. An
+  // older one reads only BASE, for every file, so BASE holds the head too.
   const harnessSteps = maintainerFixTierSteps.map((step) => ({
     ...step,
-    env: {GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead},
+    env: {
+      GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD: context.preAuditHead,
+      GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead,
+      GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE: context.base,
+    },
   }));
   const hasDelta = paths === undefined || paths.length > 0;
   // Built at its turn, after the bundle rebuild: building it stages the index
@@ -209,6 +223,17 @@ const tierSteps = (
   // The harness round runs ahead of typecheck, lint and unit: it is cheaper;
   // its header in .gaia/tests/verify-harness.sh lists what it runs.
   return [...leadSteps, ...maintainerSteps, ...fixTierSteps];
+};
+
+// `pnpm pw` exits 75 when another run holds the Storybook lock, or when a
+// Storybook server started without it is serving the build: no test ran, so
+// there is nothing for a repair to fix.
+const parkOnRefusal = (step: GateStep, {exitCode}: ProcessResult): void => {
+  if (exitCode === 75) {
+    throw unfinishedPark(
+      `final gate: ${step.name} was refused while another run or Storybook server was using this checkout's Storybook build`
+    );
+  }
 };
 
 /** Runs `steps` in order, logging each, and stops at the first that fails. */
@@ -247,12 +272,13 @@ export const runSteps = async (
     // throwing; the judge's note goes last, since a repair reads the log's end.
     context.effects.appendFile(
       logFile,
-      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n`
+      `${result.stdout.slice(step.isLoggedWhole ? 0 : -LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n`
     );
 
     let verdict: ReturnType<NonNullable<GateStep['judge']>>;
 
     try {
+      parkOnRefusal(step, result);
       verdict = step.judge?.(result) ?? {
         isFailing: result.exitCode !== 0,
         log: '',

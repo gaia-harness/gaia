@@ -33,9 +33,10 @@ export const RULE_LINE_BUDGET = 200;
 export const HARNESS_CODE_LINE_BUDGET = 400;
 
 /**
- * The share of its size at the base one change may add to a harness file that
- * ends over the line budget. A file over the budget is a split the tech-debt
- * queue tracks, not a failure; growing one by more than this in a single
- * change is new code that belongs in a new file.
+ * The share of its size at the base one change may add to an existing harness
+ * file that ends over the line budget. An existing file over the budget is a
+ * split to make when someone works on it, not a failure; growing one by more
+ * than this in a single change is new code that belongs in a new file. A new
+ * file has no share: over the budget, it fails.
  */
 export const HARNESS_CODE_GROWTH_FRACTION = 0.25;

@@ -102,6 +102,12 @@ assert_review_check_refused() {
 
   run_review_check
   [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "clean record: expected a pass, got $status: $output"; return 1; }
+
+  # The merge hook's check of the head's path classes applies here too.
+  commit_after_review .gaia/audit/path-classes.json '{"schema": 1, "specalist": []}' "chore: classes" >/dev/null
+  mgf_audit_record 12 clean >/dev/null
+  run_review_check
+  [ "$status" -eq 1 ] || { echo "unreadable path classes: expected a refusal, got $status: $output"; return 1; }
 }
 
 # bats test_tags=protected

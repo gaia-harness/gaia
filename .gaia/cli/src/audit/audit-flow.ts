@@ -29,6 +29,7 @@ import {
   parkedMinors,
   parkedRecordedMajors,
   parkedRoute,
+  parkedWithheldDeferred,
 } from './parked-minors.js';
 import {runProseTier} from './prose-tier.js';
 import {runRoute} from './run-route.js';
@@ -127,16 +128,21 @@ export const auditFlow: AuditFlow = async (session) => {
     if (didParkRunEveryStage(acceptContext)) {
       state.routeReason =
         'a person accepted every finding the last park stopped on';
-      // The parked run's Minors, and the Critical and Major ones it recorded,
-      // are still in the code, so the clean record and comment keep them, less
-      // a deferred one a person's accept settles at this head. No flow context exists without a brief; the record read
-      // takes only these fields.
+
+      // No flow context exists without a brief; the record read takes only these
+      // fields.
       const parked = {
         effects,
         mainRoot: options.mainRoot,
         pr: options.pr,
         preAuditHead: preflight.preAuditHead,
       };
+
+      state.withheldDeferred = parkedWithheldDeferred(parked);
+
+      // The parked run's Minors, and the Critical and Major ones it recorded,
+      // are still in the code, so the clean record and comment keep them, less
+      // a deferred one a person's accept settles at this head.
       // Every head's accepts, as a rerun that reads them as rulings carries
       // them, so the comment keeps an earlier head's kept findings too.
       state.headAccepts = state.accepted;
@@ -178,8 +184,13 @@ export const auditFlow: AuditFlow = async (session) => {
 
   // This head's own accepts are rulings too: they did not end the run above,
   // and a person's ruling still binds the judging, except a security accept,
-  // which `acceptRulings` drops.
-  if (!state.isAcceptUnavailable) {
+  // which `acceptRulings` drops. When no accept can count, they are read only to
+  // keep a security one's words out of the comment.
+  if (state.isAcceptUnavailable) {
+    state.withheldAccepts = withEarlierAccepts(
+      readAccepts(acceptContext, preflight.preAuditHead)
+    );
+  } else {
     state.headAccepts = readAccepts(acceptContext, preflight.preAuditHead);
     state.everyAccept = withEarlierAccepts(state.headAccepts);
   }

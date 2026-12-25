@@ -83,6 +83,8 @@
     ".claude/hooks/lib/pr-review-waiver.sh": "owned",
     ".claude/hooks/lib/rate-limits-guard.sh": "owned",
     ".claude/hooks/lib/reader-operands.sh": "owned",
+    ".claude/hooks/lib/reader-programs.sh": "owned",
+    ".claude/hooks/lib/reader-quotes.sh": "owned",
     ".claude/hooks/lib/repo-scope-home.sh": "owned",
     ".claude/hooks/lib/repo-scope-scan.sh": "owned",
     ".claude/hooks/lib/repo-scope-segment.sh": "owned",
@@ -382,6 +384,7 @@
     ".gaia/scripts/rate-limits-programs-lib.sh": "owned",
     ".gaia/scripts/rate-limits.sh": "owned",
     ".gaia/scripts/react-doctor-version-lib.sh": "owned",
+    ".gaia/scripts/required-ci-checks.sh": "owned",
     ".gaia/scripts/resolve-audit-members.sh": "owned",
     ".gaia/scripts/select-migration-notes.sh": "owned",
     ".gaia/scripts/server-process-discovery.sh": "owned",
@@ -523,7 +526,10 @@
     "apps/web/.playwright/react-perf/harness-entry.ts": "owned",
     "apps/web/.playwright/react-perf/types.ts": "owned",
     "apps/web/.playwright/story-index.ts": "owned",
+    "apps/web/.playwright/storybook-lock.ts": "owned",
+    "apps/web/.playwright/storybook-run.ts": "owned",
     "apps/web/.playwright/storybook-server.ts": "owned",
+    "apps/web/.playwright/storybook-steps.ts": "owned",
     "apps/web/.playwright/storybook.ts": "owned",
     "apps/web/.playwright/theme.ts": "owned",
     "apps/web/.playwright/utils.ts": "owned",
@@ -854,7 +860,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-23T17:48:24.618Z",
+  "generated": "2026-12-25T00:20:55.821Z",
   "regions": [],
   "version": "2.4.1"
 }

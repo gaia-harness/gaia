@@ -20,6 +20,7 @@ import {
   writeReadOnlySettings,
 } from '../isolation.js';
 import {
+  CLI_BUNDLE_CHECK,
   machineryArchivePathspecs,
   materializeMachinery,
   optionalMachineryPaths,
@@ -51,15 +52,13 @@ const hookSettings = (script: string): string =>
     },
   })}\n`;
 
-const protectedRootGlobs = (): string[] =>
-  (
-    JSON.parse(
-      readFileSync(
-        path.join(REPOSITORY_ROOT, '.gaia/autonomy-protected-paths.json'),
-        'utf8'
-      )
-    ) as {root: string[]}
-  ).root;
+const protectedGlobs = (): Record<'maintainerRoot' | 'root', string[]> =>
+  JSON.parse(
+    readFileSync(
+      path.join(REPOSITORY_ROOT, '.gaia/autonomy-protected-paths.json'),
+      'utf8'
+    )
+  ) as Record<'maintainerRoot' | 'root', string[]>;
 
 // A folder is protected when a file inside it is.
 const probePath = (trusted: string): string =>
@@ -110,9 +109,15 @@ describe('the trusted machinery set', () => {
   test.each(offeredMachinery)(
     '%s is in the autonomy protected set',
     (trusted) => {
-      expect(isProtected(probePath(trusted), protectedRootGlobs())).toBe(true);
+      expect(isProtected(probePath(trusted), protectedGlobs().root)).toBe(true);
     }
   );
+
+  test('the CLI bundle check is in the maintainer half of the protected set', () => {
+    expect(isProtected(CLI_BUNDLE_CHECK, protectedGlobs().maintainerRoot)).toBe(
+      true
+    );
+  });
 
   // An adopter's copy has no maintainer keys, so `audited` and the globs the
   // classifier reads from the protected set and ENFORCEMENT_PATHS must claim
@@ -152,7 +157,7 @@ describe('the trusted machinery set', () => {
   });
 
   test('the matcher refuses a path outside the protected set', () => {
-    expect(isProtected('apps/web/app/root.tsx', protectedRootGlobs())).toBe(
+    expect(isProtected('apps/web/app/root.tsx', protectedGlobs().root)).toBe(
       false
     );
   });

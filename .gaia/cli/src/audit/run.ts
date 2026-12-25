@@ -343,6 +343,11 @@ export const runFlow = async (
   context.state.routeReason = routed.reason;
   logEvent(context, {kind: 'route', ...routed});
 
+  // A default audit that escalated has set this to what its own review read. The
+  // record now names the specialist route, so kept through a stop it would let a
+  // later run narrow from a specialist review that never finished.
+  context.state.reviewedHead = undefined;
+
   const {range, scope} = firstReviewRange(context, {isSpecialist: true});
   const findings = foldTriedMinors(
     context,

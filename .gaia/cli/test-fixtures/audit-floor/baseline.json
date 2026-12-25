@@ -1,4 +1,9 @@
 {
-  "driver": [],
-  "post-fix-anchor": ["L031", "L032", "L033", "L034", "L035", "L036", "L047", "L055"]
+  "driver": [
+    {
+      "id": "L056",
+      "reason": "A disputed row on a file its pull request never changed, which a whole-branch review happened to raise."
+    }
+  ],
+  "post-fix-anchor": ["L031", "L032", "L033", "L034", "L035", "L047", "L055", "L056"]
 }
