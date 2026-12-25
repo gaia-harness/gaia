@@ -71,7 +71,12 @@ test.each<[string, Partial<Finding>, Partial<Finding>, boolean]>([
     {line: 4, raisedAt: undefined},
     true,
   ],
-  ['a line in a commit git cannot read', {raisedAt: 'gone'}, {}, true],
+  [
+    'the moved line, from a commit git cannot read',
+    {raisedAt: 'gone'},
+    {},
+    true,
+  ],
   [
     'an old line number in a file no listing matched',
     {file: 'a/own.ts', trackedFile: undefined},

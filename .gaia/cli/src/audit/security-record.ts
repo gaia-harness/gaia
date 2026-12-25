@@ -100,8 +100,8 @@ const entryKey = ({
 
 /**
  * Where a finding stands and what it states, undefined when it names no file,
- * line, commit or problem, so two findings that lack one never match. A line
- * means the same place only in one commit.
+ * line, commit or problem: a caller must never take two undefined keys for one
+ * finding. A line means the same place only in one commit.
  */
 export const siteKey = ({
   file,
