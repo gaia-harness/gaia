@@ -5,6 +5,7 @@
  * ever signalled (`.claude/rules/no-pattern-kill.md`); the groups its commands
  * lead are only waited for.
  */
+import {randomUUID} from 'node:crypto';
 import type {DetachedChild, Effects, GroupSignal} from './effects.js';
 import {GROUP_POLL_MILLISECONDS, MAXIMUM_GROUP_POLLS} from './effects.js';
 
@@ -77,6 +78,47 @@ const noteDescendantGroups = (
   return true;
 };
 
+// Session hooks leave these running past a child. They write only under
+// `.gaia/local`, and the run waits for them at its end.
+const HOOK_SCRIPT = /\/(?:usage-flush|state-reaper|notebook\/reconcile)\.sh /;
+
+/**
+ * The process groups holding `marker`, which a process keeps when its parent
+ * exits and `ps` no longer links it to the child. `e` appends each command's
+ * environment, on macOS and Linux alike. macOS hides it for its own binaries,
+ * such as `/bin/sh`, so only what else they started is found. False when the
+ * list cannot be read.
+ */
+const noteMarkedGroups = (
+  effects: Effects,
+  marker: string,
+  groups: Set<number>
+): boolean => {
+  const listed = effects.run('ps', ['axeww', '-o', 'pgid=,command='], {
+    timeoutSeconds: PROCESS_LIST_TIMEOUT_SECONDS,
+  });
+
+  if (listed.exitCode !== 0) return false;
+
+  const marked = listed.stdout
+    .split('\n')
+    .map((line) => `${line.trim()} `)
+    .filter((line) => line.includes(` ${marker} `));
+  const hooks = new Set(
+    marked
+      .filter((line) => HOOK_SCRIPT.test(line))
+      .map((line) => Number.parseInt(line, 10))
+  );
+
+  for (const line of marked) {
+    const group = Number.parseInt(line, 10);
+
+    if (!hooks.has(group)) groups.add(group);
+  }
+
+  return true;
+};
+
 /** Waits for every one of `groups` to end; false when one is still there at the bound. */
 const groupsGone = async (
   effects: Effects,
@@ -131,15 +173,18 @@ const watchSilence = (
 /**
  * Runs one child to its exit, its deadline or the end of the silence allowed
  * it. At either limit the child's group gets SIGTERM, then SIGKILL after the
- * grace, and the call reports exit 124.
+ * grace, and the call reports exit 124. `spawn` puts `callEnv` in the child's
+ * environment, so what the child started is found after the parent links are
+ * cut.
  */
 export const superviseChild = async (
   context: SuperviseContext,
-  spawn: () => DetachedChild,
+  spawn: (callEnvironment: {GAIA_AUDIT_CALL: string}) => DetachedChild,
   deadlineSeconds: number
 ): Promise<number> => {
   const {children, effects, silence, survivors} = context;
-  const child = spawn();
+  const callId = randomUUID();
+  const child = spawn({GAIA_AUDIT_CALL: callId});
   const stop: {cancelKill?: () => void; isStopped: boolean} = {
     isStopped: false,
   };
@@ -193,11 +238,14 @@ export const superviseChild = async (
   const isCutShort =
     stop.isStopped || !(context.hasResult?.() ?? exit.code === 0);
 
-  if (
-    isCutShort &&
-    (!(await groupsGone(effects, groups)) || !listing.isComplete)
-  ) {
-    survivors?.add(child.pid);
+  if (isCutShort) {
+    listing.isComplete =
+      noteMarkedGroups(effects, `GAIA_AUDIT_CALL=${callId}`, groups) &&
+      listing.isComplete;
+
+    if (!(await groupsGone(effects, groups)) || !listing.isComplete) {
+      survivors?.add(child.pid);
+    }
   }
 
   stop.cancelKill?.();

@@ -87,6 +87,8 @@ const attemptOf = (context: FlowContext, run: string): Attempt | undefined => {
 };
 
 type Restart = {
+  /** It finished by itself, so no new attempt replaced its results. */
+  hasEnded?: boolean;
   /** It was cancelled and could not be started again. */
   isLeftCancelled: boolean;
   /** The attempt it replaced; undefined when no new one started. */
@@ -99,7 +101,7 @@ type Restart = {
   run: string;
 };
 
-/** Cancels `run` and starts it again. */
+/** Cancels `run` and starts it again, unless it finished by itself first. */
 const restart = async (
   context: FlowContext,
   run: string,
@@ -109,9 +111,19 @@ const restart = async (
 
   if (stuck === undefined) return {isLeftCancelled: false, run};
 
+  const ended: Restart = {hasEnded: true, isLeftCancelled: false, run};
+
+  // Its results are in: starting it again would throw them away.
+  if (stuck.isCompleted) return ended;
+
   // A run can end by itself just before this, and then refuses to be cancelled;
   // its status is what counts.
   const isCancelled = gh(context, 'cancel', run).isOk;
+
+  if (!isCancelled && attemptOf(context, run)?.isCompleted === true) {
+    return ended;
+  }
+
   const {state} = context;
 
   // Noted until the rerun starts: an interrupted audit names it from here,
@@ -251,10 +263,11 @@ export const rerunStuckChecks = async (
   const restarts = await Promise.all(
     runs.map(async (run) => restart(context, run, head))
   );
+  const started = restarts.filter(({hasEnded}) => hasEnded !== true);
   const isRerun =
     restarts.length > 0 &&
-    restarts.every(({number}) => number !== undefined) &&
-    (await waitForReruns(context, restarts, {head, required, rows}));
+    started.every(({number}) => number !== undefined) &&
+    (await waitForReruns(context, started, {head, required, rows}));
   const leftCancelled = restarts
     .filter(({isLeftCancelled}) => isLeftCancelled)
     .map(({run}) => run);

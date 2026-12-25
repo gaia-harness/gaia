@@ -13,7 +13,7 @@ import {
 import {snapshotTree} from '../tree-check.js';
 import {deferred} from './deferred.js';
 import type {FakeEffects} from './fake-effects.js';
-import {fakeEffects, modelContext, ok} from './fake-effects.js';
+import {fakeEffects, modelContext, ok, pendingChild} from './fake-effects.js';
 
 const FOLDER = '/main/.gaia/local/runs/feat/x/audit/t';
 
@@ -335,6 +335,30 @@ describe('callModel', () => {
     expect(await callModel(contextFor(effects), spec())).toMatchObject({
       isOk: false,
       isRateLimited,
+    });
+  });
+
+  test('a child stopped after it printed a successful result keeps its answer', async () => {
+    const child = pendingChild(900);
+    const effects = fakeEffects({
+      onSpawn: (spec_, fake) => {
+        fake.files.set(
+          spec_.stdoutFile,
+          JSON.stringify({is_error: false, result: 'done', type: 'result'})
+        );
+
+        return child;
+      },
+    });
+    const calling = callModel(contextFor(effects), spec());
+
+    effects.advance(900_000);
+    child.finish(null);
+
+    await expect(calling).resolves.toMatchObject({
+      isOk: true,
+      isTimedOut: false,
+      result: 'done',
     });
   });
 

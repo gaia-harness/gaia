@@ -75,7 +75,7 @@ export const parseChildOutput = (text = ''): ChildOutput => {
  * When the limit that refused a `stream-json` child ends, in milliseconds since
  * the epoch; undefined when its stream names no such time.
  */
-export const limitResetOf = (text = ''): number | undefined => {
+const limitResetOf = (text = ''): number | undefined => {
   const info = streamEvents(text).findLast(
     ({type}) => type === 'rate_limit_event'
   )?.rate_limit_info;
@@ -116,4 +116,39 @@ export const refusalOf = ({
     ) ?
       'limit'
     : undefined;
+};
+
+/**
+ * How a child ended, from what it printed, its exit code and whether that code
+ * means it was stopped at a limit.
+ */
+export const judgeExit = (
+  output: ChildOutput,
+  {
+    exitCode,
+    isStopped,
+    printed,
+  }: {exitCode: number; isStopped: boolean; printed: string | undefined}
+): {
+  isCutOff: boolean;
+  isOk: boolean;
+  isRateLimited: boolean;
+  isTimedOut: boolean;
+  limitResetsAt: number | undefined;
+} => {
+  const isCutOff = output.isCutOff === true;
+  // A child that printed a successful result and then would not exit was not
+  // hung on its work: the answer and what it edited stand.
+  const isLingering = isStopped && !isCutOff && output.is_error !== true;
+  const isError =
+    !isLingering && (exitCode !== 0 || !!(output.is_error ?? output.isCutOff));
+  const isRateLimited = isError && refusalOf(output) !== undefined;
+
+  return {
+    isCutOff,
+    isOk: !isError,
+    isRateLimited,
+    isTimedOut: isStopped && !isLingering,
+    limitResetsAt: isRateLimited ? limitResetOf(printed) : undefined,
+  };
 };

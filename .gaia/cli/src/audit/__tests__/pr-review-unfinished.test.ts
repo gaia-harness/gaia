@@ -5,6 +5,7 @@ import {runPrReview} from '../pr-review.js';
 import {runReviewPair} from '../review-pair.js';
 import type {FlowContext} from '../state.js';
 import {callResult} from './challenge-fixtures.js';
+import {fail} from './fake-effects.js';
 import type {FakeEffects} from './fake-effects.js';
 import {flowContext, newWorld, SCRATCH, worldEffects} from './fix-world.js';
 
@@ -218,6 +219,52 @@ describe('a PR review cut off before its report is whole', () => {
     expect(summaries(context)).toEqual(['early']);
     expect(context.state.hasPrReviewRun).toBe(true);
   });
+
+  test('a report left by a call that failed is not a finished review', async () => {
+    const {context, prompts} = setup([
+      {report: [], result: {isOk: false}},
+      {report: [found('later')]},
+    ]);
+
+    await runPrReview(context);
+
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain('ended before it finished');
+    expect(summaries(context)).toEqual(['later']);
+  });
+
+  test.each<[string, (context: FlowContext) => Promise<unknown>]>([
+    ['alone', runPrReview],
+    [
+      'beside the first review',
+      async (context) =>
+        runReviewPair(
+          context,
+          {label: 'Review', step: 'review'},
+          'base...HEAD'
+        ),
+    ],
+  ])(
+    'keeps the first report when the second call %s changes the tree',
+    async (_title, start) => {
+      const {context, effects, prompts} = setup([
+        {report: [unfinished(), found('early')], result: KILLED},
+        {},
+      ]);
+      const {run} = effects;
+
+      effects.run = (command, args, options) =>
+        args.includes('compare') && prompts.length === 2 ?
+          fail()
+        : run(command, args, options);
+
+      await expect(start(context)).rejects.toThrow(
+        'the PR reviewer changed the tree'
+      );
+      expect(summaries(context)).toEqual(['early']);
+      expect(context.state.hasPrReviewRun).toBeUndefined();
+    }
+  );
 
   test('keeps the first report when the second call is refused by a rate limit', async () => {
     const {context} = setup([

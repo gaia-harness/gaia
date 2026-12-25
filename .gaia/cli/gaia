@@ -27985,6 +27985,23 @@ var refusalOf = ({
   }
   return status === 429 || type === "rate_limit_error" || error62 === "usage_limit_reached" || LIMIT_PATTERN.test(text) ? "limit" : void 0;
 };
+var judgeExit = (output2, {
+  exitCode,
+  isStopped: isStopped2,
+  printed
+}) => {
+  const isCutOff = output2.isCutOff === true;
+  const isLingering = isStopped2 && !isCutOff && output2.is_error !== true;
+  const isError = !isLingering && (exitCode !== 0 || !!(output2.is_error ?? output2.isCutOff));
+  const isRateLimited = isError && refusalOf(output2) !== void 0;
+  return {
+    isCutOff,
+    isOk: !isError,
+    isRateLimited,
+    isTimedOut: isStopped2 && !isLingering,
+    limitResetsAt: isRateLimited ? limitResetOf(printed) : void 0
+  };
+};
 
 // src/audit/machinery.ts
 import path10 from "node:path";
@@ -28575,6 +28592,7 @@ var usageBuckets = (modelUsage) => {
 };
 
 // src/audit/supervise.ts
+import { randomUUID } from "node:crypto";
 var DEADLINE_EXIT_CODE = 124;
 var KILL_GRACE_MILLISECONDS = 5e3;
 var SILENCE_POLL_SECONDS = 15;
@@ -28594,6 +28612,22 @@ var noteDescendantGroups = (effects, pid, groups) => {
         groups.add(group);
       }
     }
+  }
+  return true;
+};
+var HOOK_SCRIPT = /\/(?:usage-flush|state-reaper|notebook\/reconcile)\.sh /;
+var noteMarkedGroups = (effects, marker, groups) => {
+  const listed = effects.run("ps", ["axeww", "-o", "pgid=,command="], {
+    timeoutSeconds: PROCESS_LIST_TIMEOUT_SECONDS
+  });
+  if (listed.exitCode !== 0) return false;
+  const marked = listed.stdout.split("\n").map((line) => `${line.trim()} `).filter((line) => line.includes(` ${marker} `));
+  const hooks = new Set(
+    marked.filter((line) => HOOK_SCRIPT.test(line)).map((line) => Number.parseInt(line, 10))
+  );
+  for (const line of marked) {
+    const group = Number.parseInt(line, 10);
+    if (!hooks.has(group)) groups.add(group);
   }
   return true;
 };
@@ -28626,7 +28660,8 @@ var watchSilence = (effects, silence, { look, stop: stop2 }) => {
 };
 var superviseChild = async (context, spawn4, deadlineSeconds) => {
   const { children, effects, silence, survivors } = context;
-  const child = spawn4();
+  const callId = randomUUID();
+  const child = spawn4({ GAIA_AUDIT_CALL: callId });
   const stop2 = {
     isStopped: false
   };
@@ -28660,8 +28695,11 @@ var superviseChild = async (context, spawn4, deadlineSeconds) => {
   cancelDeadline();
   cancelSilence?.();
   const isCutShort = stop2.isStopped || !(context.hasResult?.() ?? exit.code === 0);
-  if (isCutShort && (!await groupsGone(effects, groups) || !listing.isComplete)) {
-    survivors?.add(child.pid);
+  if (isCutShort) {
+    listing.isComplete = noteMarkedGroups(effects, `GAIA_AUDIT_CALL=${callId}`, groups) && listing.isComplete;
+    if (!await groupsGone(effects, groups) || !listing.isComplete) {
+      survivors?.add(child.pid);
+    }
   }
   stop2.cancelKill?.();
   children.delete(child.pid);
@@ -28846,11 +28884,11 @@ var callModel = async (context, spec) => {
       },
       survivors: stopped.survivors
     },
-    () => effects.spawnDetached({
+    (callEnvironment) => effects.spawnDetached({
       args: argv,
       command: "claude",
       cwd: root,
-      env: { ...process.env, GAIA_AUDIT_CHILD: "1" },
+      env: { ...process.env, ...callEnvironment, GAIA_AUDIT_CHILD: "1" },
       stderrFile: `${base}.stderr.txt`,
       stdoutFile: outputFile
     }),
@@ -28889,15 +28927,13 @@ var callModel = async (context, spec) => {
       isStrayFilesOnly: isRetryUseful && setAsideStrayFiles(context, { before, step: spec.step })
     });
   }
-  const isError = exitCode !== 0 || !!(output2.is_error ?? output2.isCutOff);
-  const isRateLimited = isError && refusalOf(output2) !== void 0;
   return {
+    ...judgeExit(output2, {
+      exitCode,
+      isStopped: exitCode === DEADLINE_EXIT_CODE,
+      printed
+    }),
     hasSurvivors: stopped.survivors.size > 0,
-    isCutOff: output2.isCutOff === true,
-    isOk: !isError,
-    isRateLimited,
-    isTimedOut: exitCode === DEADLINE_EXIT_CODE,
-    limitResetsAt: isRateLimited ? limitResetOf(printed) : void 0,
     record: record2,
     result: typeof output2.result === "string" ? output2.result : "",
     structured: output2.structured_output
@@ -35604,7 +35640,7 @@ var sandboxRunner = {
 };
 
 // src/audit/preexisting-check.ts
-import { randomUUID } from "node:crypto";
+import { randomUUID as randomUUID2 } from "node:crypto";
 import { lstatSync as lstatSync2, realpathSync as realpathSync5 } from "node:fs";
 import path47 from "node:path";
 var PROMPT2 = "preexisting-check";
@@ -35747,7 +35783,7 @@ var keepProof = ({ effects, mainRoot, pr }, finding, proof) => {
   const stamp = effects.now().toISOString().replaceAll(":", "-");
   const file2 = path47.join(
     directory,
-    `security-preexisting-${pr}-${stamp}-${randomUUID().slice(0, 8)}.json`
+    `security-preexisting-${pr}-${stamp}-${randomUUID2().slice(0, 8)}.json`
   );
   effects.mkdir(directory);
   effects.writeFile(
@@ -36139,7 +36175,12 @@ var attemptOf = (context, run84) => {
 var restart = async (context, run84, head) => {
   const stuck = attemptOf(context, run84);
   if (stuck === void 0) return { isLeftCancelled: false, run: run84 };
+  const ended = { hasEnded: true, isLeftCancelled: false, run: run84 };
+  if (stuck.isCompleted) return ended;
   const isCancelled = gh(context, "cancel", run84).isOk;
+  if (!isCancelled && attemptOf(context, run84)?.isCompleted === true) {
+    return ended;
+  }
   const { state } = context;
   if (isCancelled) {
     state.ciLeftCancelled = [...state.ciLeftCancelled ?? [], run84];
@@ -36197,7 +36238,8 @@ var rerunStuckChecks = async (context, { head, required: required2 }) => {
   const restarts = await Promise.all(
     runs.map(async (run84) => restart(context, run84, head))
   );
-  const isRerun = restarts.length > 0 && restarts.every(({ number: number4 }) => number4 !== void 0) && await waitForReruns(context, restarts, { head, required: required2, rows });
+  const started = restarts.filter(({ hasEnded: hasEnded2 }) => hasEnded2 !== true);
+  const isRerun = restarts.length > 0 && started.every(({ number: number4 }) => number4 !== void 0) && await waitForReruns(context, started, { head, required: required2, rows });
   const leftCancelled = restarts.filter(({ isLeftCancelled }) => isLeftCancelled).map(({ run: run84 }) => run84);
   logEvent(context, { isRerun, kind: "ci-rerun", leftCancelled, runs, stuck });
   return { isFinished: isRerun, leftCancelled };
@@ -40804,6 +40846,7 @@ var withEarlier = (findings, earlier) => {
   ];
 };
 var readReport2 = (text, {
+  isOk = true,
   isRetried = false,
   isTimedOut = false
 }) => {
@@ -40812,6 +40855,7 @@ var readReport2 = (text, {
   const read = Array.isArray(marker?.read) ? marker.read : [];
   return {
     findings: (entries ?? []).filter((entry) => !isMarker(entry)),
+    isFailed: !isOk,
     isReadable: entries !== void 0,
     isRetried,
     isTimedOut,
@@ -40823,10 +40867,11 @@ var readReport2 = (text, {
   };
 };
 var isUsable = ({
+  isFailed,
   isReadable,
   isTimedOut,
   isUnfinished: isUnfinished2
-}) => isReadable && !isTimedOut && !isUnfinished2;
+}) => isReadable && !isFailed && !isTimedOut && !isUnfinished2;
 var stopReason = ({
   isReadable,
   isTimedOut
@@ -40994,8 +41039,16 @@ var readPrReview = async (context, {
     try {
       last = await attemptReview(context, paths, first);
     } catch (error62) {
-      if (!(error62 instanceof AuditStop) || error62.message === PR_REVIEWER_CHANGED_TREE) {
-        throw error62;
+      if (!(error62 instanceof AuditStop)) throw error62;
+      if (error62.message === PR_REVIEWER_CHANGED_TREE) {
+        const kept = {
+          isNarrowed,
+          raw: first.findings,
+          reviewedHead,
+          step,
+          stop: error62
+        };
+        throw Object.assign(error62, { kept });
       }
       last = { ...first, stop: error62 };
     }
@@ -41017,8 +41070,15 @@ var recordPrReview = (context, { raw, reviewedHead, step, stop: stop2 }) => {
   });
   return findings;
 };
+var recordKeptFindings = (context, failure2) => {
+  const kept = failure2 instanceof AuditStop ? failure2.kept : void 0;
+  return kept === void 0 ? [] : recordPrReview(context, kept);
+};
 var runPrReview = async (context) => {
-  const answer = await readPrReview(context);
+  const answer = await readPrReview(context).catch((error62) => {
+    recordKeptFindings(context, error62);
+    throw error62;
+  });
   const findings = recordPrReview(context, answer);
   if (answer.stop !== void 0) throw answer.stop;
   return findings;
@@ -41102,7 +41162,7 @@ var runReviewPair = async (context, call, range) => {
   ]);
   const reviewFindings = review.status === "fulfilled" ? recordReview(context, review.value) : [];
   const isWidened = review.status === "fulfilled" && prReview.status === "fulfilled" && prReview.value.isNarrowed && holdsSecurity(context.state.findings);
-  const prReviewFindings = prReview.status === "fulfilled" ? recordPrReview(context, prReview.value) : [];
+  const prReviewFindings = prReview.status === "fulfilled" ? recordPrReview(context, prReview.value) : recordKeptFindings(context, prReview.reason);
   if (review.status === "fulfilled" && !(prReview.status === "rejected" && isPrReviewerTreeChange(prReview.reason))) {
     context.state.reviewedHead = context.preAuditHead;
   }
@@ -41111,7 +41171,12 @@ var runReviewPair = async (context, call, range) => {
     review
   ]);
   if (isWidened) {
-    const whole = await readPrReview(context, { step: "pr-review-whole" });
+    const whole = await readPrReview(context, { step: "pr-review-whole" }).catch(
+      (error62) => {
+        recordKeptFindings(context, error62);
+        throw error62;
+      }
+    );
     prReviewFindings.push(...recordPrReview(context, whole));
     if (whole.stop !== void 0) throw whole.stop;
   }
@@ -56630,7 +56695,7 @@ var resolveStorageRoots = ({ repoRoot }) => {
 };
 
 // src/storage/project-id.ts
-import { randomUUID as randomUUID2 } from "node:crypto";
+import { randomUUID as randomUUID3 } from "node:crypto";
 import {
   existsSync as existsSync32,
   mkdirSync as mkdirSync12,
@@ -56653,7 +56718,7 @@ var readOrCreateProjectId = (roots) => {
     mkdirSync12(parent, { mode: 493, recursive: true });
   }
   rmSync6(roots.legacyProjectIdPath, { force: true });
-  const id = randomUUID2();
+  const id = randomUUID3();
   writeFileSync7(filePath, `${id}
 `, { mode: 420 });
   return id;

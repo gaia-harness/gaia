@@ -219,6 +219,9 @@ export type PrReviewAnswer = {
   stop?: AuditStop;
 };
 
+/** A rejection that still holds what the first of two reviewer calls reported. */
+type KeptStop = AuditStop & {kept?: PrReviewAnswer};
+
 /**
  * Runs the PR review and records nothing; parks on a failed bundle or a moved
  * tree. A review with no finished report is made once more, from the report the
@@ -265,13 +268,20 @@ export const readPrReview = async (
     try {
       last = await attemptReview(context, paths, first);
     } catch (error: unknown) {
+      if (!(error instanceof AuditStop)) throw error;
+
       // A reviewer that changed the tree is thrown on: the call beside this one
       // reads that rejection to keep its own answer.
-      if (
-        !(error instanceof AuditStop) ||
-        error.message === PR_REVIEWER_CHANGED_TREE
-      ) {
-        throw error;
+      if (error.message === PR_REVIEWER_CHANGED_TREE) {
+        const kept: PrReviewAnswer = {
+          isNarrowed,
+          raw: first.findings,
+          reviewedHead,
+          step,
+          stop: error,
+        };
+
+        throw Object.assign(error, {kept});
       }
 
       last = {...first, stop: error};
@@ -309,9 +319,24 @@ export const recordPrReview = (
   return findings;
 };
 
+/** Records what a `readPrReview` rejection still holds; nothing for any other failure. */
+export const recordKeptFindings = (
+  context: FlowContext,
+  failure: unknown
+): Finding[] => {
+  const kept =
+    failure instanceof AuditStop ? (failure as KeptStop).kept : undefined;
+
+  return kept === undefined ? [] : recordPrReview(context, kept);
+};
+
 /** `readPrReview`, then `recordPrReview`; throws the stop of a review that never finished. */
 export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
-  const answer = await readPrReview(context);
+  const answer = await readPrReview(context).catch((error: unknown) => {
+    recordKeptFindings(context, error);
+
+    throw error;
+  });
   const findings = recordPrReview(context, answer);
 
   if (answer.stop !== undefined) throw answer.stop;

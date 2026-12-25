@@ -28006,6 +28006,7 @@ var requirementSchema = external_exports.object({
 });
 
 // src/audit/supervise.ts
+import { randomUUID } from "node:crypto";
 var DEADLINE_EXIT_CODE = 124;
 var KILL_GRACE_MILLISECONDS = 5e3;
 var SILENCE_POLL_SECONDS = 15;
@@ -28025,6 +28026,22 @@ var noteDescendantGroups = (effects, pid, groups) => {
         groups.add(group);
       }
     }
+  }
+  return true;
+};
+var HOOK_SCRIPT = /\/(?:usage-flush|state-reaper|notebook\/reconcile)\.sh /;
+var noteMarkedGroups = (effects, marker, groups) => {
+  const listed = effects.run("ps", ["axeww", "-o", "pgid=,command="], {
+    timeoutSeconds: PROCESS_LIST_TIMEOUT_SECONDS
+  });
+  if (listed.exitCode !== 0) return false;
+  const marked2 = listed.stdout.split("\n").map((line) => `${line.trim()} `).filter((line) => line.includes(` ${marker} `));
+  const hooks = new Set(
+    marked2.filter((line) => HOOK_SCRIPT.test(line)).map((line) => Number.parseInt(line, 10))
+  );
+  for (const line of marked2) {
+    const group = Number.parseInt(line, 10);
+    if (!hooks.has(group)) groups.add(group);
   }
   return true;
 };
@@ -28057,7 +28074,8 @@ var watchSilence = (effects, silence, { look, stop }) => {
 };
 var superviseChild = async (context, spawn3, deadlineSeconds) => {
   const { children, effects, silence, survivors } = context;
-  const child = spawn3();
+  const callId = randomUUID();
+  const child = spawn3({ GAIA_AUDIT_CALL: callId });
   const stop = {
     isStopped: false
   };
@@ -28091,8 +28109,11 @@ var superviseChild = async (context, spawn3, deadlineSeconds) => {
   cancelDeadline();
   cancelSilence?.();
   const isCutShort = stop.isStopped || !(context.hasResult?.() ?? exit.code === 0);
-  if (isCutShort && (!await groupsGone(effects, groups) || !listing.isComplete)) {
-    survivors?.add(child.pid);
+  if (isCutShort) {
+    listing.isComplete = noteMarkedGroups(effects, `GAIA_AUDIT_CALL=${callId}`, groups) && listing.isComplete;
+    if (!await groupsGone(effects, groups) || !listing.isComplete) {
+      survivors?.add(child.pid);
+    }
   }
   stop.cancelKill?.();
   children.delete(child.pid);

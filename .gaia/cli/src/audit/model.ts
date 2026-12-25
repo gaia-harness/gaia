@@ -6,7 +6,7 @@
  * driver's environment.
  */
 import path from 'node:path';
-import {limitResetOf, parseChildOutput, refusalOf} from './child-output.js';
+import {judgeExit, parseChildOutput} from './child-output.js';
 import type {Effects} from './effects.js';
 import {agentDefinitionArgument} from './machinery.js';
 import {usageBuckets} from './model-usage.js';
@@ -343,12 +343,12 @@ export const callModel = async (
       },
       survivors: stopped.survivors,
     },
-    () =>
+    (callEnvironment) =>
       effects.spawnDetached({
         args: argv,
         command: 'claude',
         cwd: root,
-        env: {...process.env, GAIA_AUDIT_CHILD: '1'},
+        env: {...process.env, ...callEnvironment, GAIA_AUDIT_CHILD: '1'},
         stderrFile: `${base}.stderr.txt`,
         stdoutFile: outputFile,
       }),
@@ -400,16 +400,13 @@ export const callModel = async (
     });
   }
 
-  const isError = exitCode !== 0 || !!(output.is_error ?? output.isCutOff);
-  const isRateLimited = isError && refusalOf(output) !== undefined;
-
   return {
+    ...judgeExit(output, {
+      exitCode,
+      isStopped: exitCode === DEADLINE_EXIT_CODE,
+      printed,
+    }),
     hasSurvivors: stopped.survivors.size > 0,
-    isCutOff: output.isCutOff === true,
-    isOk: !isError,
-    isRateLimited,
-    isTimedOut: exitCode === DEADLINE_EXIT_CODE,
-    limitResetsAt: isRateLimited ? limitResetOf(printed) : undefined,
     record,
     result: typeof output.result === 'string' ? output.result : '',
     structured: output.structured_output,

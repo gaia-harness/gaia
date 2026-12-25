@@ -8,6 +8,8 @@ import {isRecord, parseArray} from './step-helpers.js';
 
 export type PrReviewReport = {
   findings: readonly unknown[];
+  /** Whether the call that left it failed: it died or ended in an error. */
+  isFailed: boolean;
   /** Whether the file held an array at all. */
   isReadable: boolean;
   /** See `CallResult`. */
@@ -52,9 +54,10 @@ export const withEarlier = (
 export const readReport = (
   text: string,
   {
+    isOk = true,
     isRetried = false,
     isTimedOut = false,
-  }: Pick<CallResult, 'isRetried' | 'isTimedOut'>
+  }: Partial<Pick<CallResult, 'isOk' | 'isRetried' | 'isTimedOut'>>
 ): PrReviewReport => {
   const entries = parseArray(text);
   const marker = entries?.find((entry) => isMarker(entry));
@@ -62,6 +65,7 @@ export const readReport = (
 
   return {
     findings: (entries ?? []).filter((entry) => !isMarker(entry)),
+    isFailed: !isOk,
     isReadable: entries !== undefined,
     isRetried,
     isTimedOut,
@@ -78,10 +82,12 @@ export const readReport = (
 
 /** Whether the review finished: only then does an empty report mean it found nothing. */
 export const isUsable = ({
+  isFailed,
   isReadable,
   isTimedOut,
   isUnfinished,
-}: PrReviewReport): boolean => isReadable && !isTimedOut && !isUnfinished;
+}: PrReviewReport): boolean =>
+  isReadable && !isFailed && !isTimedOut && !isUnfinished;
 
 /** Why the audit stops on a review whose last report is not usable. */
 export const stopReason = ({

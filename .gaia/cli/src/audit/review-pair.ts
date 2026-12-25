@@ -9,6 +9,7 @@ import {AuditStop} from './model.js';
 import {
   PR_REVIEWER_CHANGED_TREE,
   readPrReview,
+  recordKeptFindings,
   recordPrReview,
 } from './pr-review.js';
 import {readReview, recordReview, reviewCallSteps} from './run-review.js';
@@ -69,7 +70,7 @@ export const runReviewPair = async (
   const prReviewFindings =
     prReview.status === 'fulfilled' ?
       recordPrReview(context, prReview.value)
-    : [];
+    : recordKeptFindings(context, prReview.reason);
 
   // A first review that may have read the PR reviewer's change keeps its findings,
   // but the head does not count as reviewed.
@@ -89,7 +90,13 @@ export const runReviewPair = async (
   ]);
 
   if (isWidened) {
-    const whole = await readPrReview(context, {step: 'pr-review-whole'});
+    const whole = await readPrReview(context, {step: 'pr-review-whole'}).catch(
+      (error: unknown) => {
+        recordKeptFindings(context, error);
+
+        throw error;
+      }
+    );
 
     prReviewFindings.push(...recordPrReview(context, whole));
 

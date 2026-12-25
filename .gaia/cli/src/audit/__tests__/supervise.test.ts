@@ -135,6 +135,52 @@ describe('superviseChild', () => {
     expect(effects.signals).toEqual([]);
   });
 
+  test('a stopped child reports a re-parented process that carries its marker, but not a session hook', async () => {
+    // 900 is a watcher whose shell already exited; 950 is a hook's flush.
+    let marker = '';
+    const effects = fakeEffects({
+      onRun: ({args}) =>
+        args.includes('axeww') ?
+          ok(
+            ` 900 node vitest --watch ${marker} HOME=/h\n` +
+              ` 950 bash /m/.gaia/scripts/usage-flush.sh ${marker}\n` +
+              ` 960 node other ${marker}0\n`
+          )
+        : undefined,
+    });
+    const child = pendingChild(507);
+    const survivors = new Set<number>();
+    const looked = new Set<number>();
+
+    effects.isGroupAlive = (group) => {
+      looked.add(group);
+
+      return group === 900;
+    };
+    const running = superviseChild(
+      {children: new Set(), effects, survivors},
+      (callEnvironment) => {
+        marker = `GAIA_AUDIT_CALL=${callEnvironment.GAIA_AUDIT_CALL}`;
+
+        return child;
+      },
+      1
+    );
+
+    effects.advance(1000);
+    child.finish(null);
+
+    for (let poll = 0; poll < 100; poll += 1) {
+      await flushMacrotask();
+      effects.advance(100);
+    }
+
+    await expect(running).resolves.toBe(DEADLINE_EXIT_CODE);
+    expect([...survivors]).toEqual([507]);
+    expect(looked).not.toContain(950);
+    expect(looked).not.toContain(960);
+  });
+
   test('a child with no exit code reports 1', async () => {
     const effects = fakeEffects();
     const child = pendingChild(504);

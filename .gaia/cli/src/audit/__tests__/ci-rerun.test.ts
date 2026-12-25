@@ -47,6 +47,7 @@ const stuckOn = (
   });
   const {run} = effects;
   const rerun = new Set<string>();
+  const cancelled = new Set<string>();
 
   instantSleeps(effects);
   effects.runAsync = async () => ({
@@ -68,8 +69,12 @@ const stuckOn = (
       rerun.add(id);
     }
 
+    if (args[1] === 'cancel') cancelled.add(id);
+
     if (!rerun.has(id)) {
-      return ok(isCancelSlow ? '1 in_progress\n' : '1 completed\n');
+      return ok(
+        isCancelSlow || !cancelled.has(id) ? '1 in_progress\n' : '1 completed\n'
+      );
     }
 
     return ok(isRerunHung ? '2 in_progress\n' : '2 completed\n');
@@ -190,6 +195,29 @@ describe('waitForCi on a check that never finishes', () => {
 
     await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
     expect(ghRuns()).toEqual(['cancel 99', 'rerun 99']);
+  });
+
+  test('a run that finished as the cancel was refused is not started again', async () => {
+    const {context, effects, ghRuns} = stuckOn([running('test', '99')], [5, 0]);
+    const {run} = effects;
+    let isEnded = false;
+
+    effects.run = (command, args, options) => {
+      const answer = run(command, args, options);
+
+      if (command !== 'gh' || args[0] !== 'run') return answer;
+
+      if (args[1] === 'cancel') {
+        isEnded = true;
+
+        return fail('cannot cancel a completed run');
+      }
+
+      return args[1] === 'view' && isEnded ? ok('1 completed\n') : answer;
+    };
+
+    await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
+    expect(ghRuns()).toEqual(['cancel 99']);
   });
 
   test('names a run it cancelled and could not start again', async () => {
