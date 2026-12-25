@@ -68,7 +68,7 @@ if ! git -C "$root" diff --name-only -z --no-renames --diff-filter=d "${base}...
   exit 2
 fi
 
-lint_input_pattern='^apps/web/(eslint|prettier)\.config\.|^apps/web/node-test-globs\.mjs$|^apps/web/tsconfig[^/]*\.json$|^apps/web/package\.json$|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|^\.gaia/scripts/eslint-keyed-cache\.mjs$'
+lint_input_pattern='^apps/web/(eslint|prettier)\.config\.|^apps/web/node-test-globs\.mjs$|^apps/web/tsconfig[^/]*\.json$|^apps/web/package\.json$|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|^\.gaia/scripts/eslint-keyed-cache.mjs$'
 # A here-string, not a pipe into `grep -q`: under pipefail an early-exiting
 # reader can SIGPIPE the writer and turn a match into a false miss.
 delta_lines="$(tr '\0' '\n' < "$delta_file")"

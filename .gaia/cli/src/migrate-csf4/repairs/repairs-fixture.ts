@@ -22,7 +22,7 @@ export const readCheckoutFile = (relativePath: string): string =>
   readFileSync(path.join(repoRoot, relativePath), 'utf8');
 
 /** The story file path the repair runs report. */
-export const FILE = 'app/components/x/tests/index.stories.tsx';
+export const FILE = 'apps/web/app/components/x/tests/index.stories.tsx';
 
 /** The repair of `codemodOutput`, with the facts read from `original`. */
 export const repair = (codemodOutput: string, original: string) =>
