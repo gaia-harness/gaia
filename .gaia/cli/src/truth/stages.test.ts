@@ -11,6 +11,7 @@ import {
 } from './stages-fixture.js';
 import {
   commitToMain,
+  extract,
   git,
   GUIDE,
   judge,
@@ -231,6 +232,29 @@ test('a changed tree stops the run before anything is confirmed', async () => {
     'judge',
     'wording',
   ]);
+});
+
+test('a command that changes the tree it judges fails its test', async () => {
+  const {truth} = world({
+    answers: {
+      extract: (rows: readonly Chunk[], tree: string) => {
+        writeFileSync(path.join(tree, 'stray.txt'), 'x');
+
+        return extract(rows, tree);
+      },
+    },
+  });
+
+  await truth('start');
+  await expect(truth('run')).rejects.toThrow('the command changed its tree');
+
+  const base = git('rev-parse', 'HEAD');
+
+  write('wiki/concepts/Guide.md', [...GUIDE, '', 'It exits 1 on a bad name.']);
+  commitToMain();
+  await expect(truth(`check --base ${base}`)).rejects.toThrow(
+    'the command changed its tree'
+  );
 });
 
 test('a rewording of text a fix replaces is left to the fix', async () => {
