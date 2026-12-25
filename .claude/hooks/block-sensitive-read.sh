@@ -180,7 +180,7 @@ if ! type gaia_reader_operands >/dev/null 2>&1 \
   # intended cost: a missing or unparseable library means this hook is not
   # guarding anything, and a loud stop is preferable to a silent one on a broken
   # install.
-  printf 'block-sensitive-read.sh: cannot load lib/reader-operands.sh, lib/reader-programs.sh or lib/sensitive-paths.sh\n' >&2
+  printf 'block-sensitive-read.sh: cannot load lib/reader-operands.sh, lib/reader-quotes.sh, lib/reader-programs.sh or lib/sensitive-paths.sh\n' >&2
   # Spelled in jq's own output shape, spaces included, because that is the
   # form every other deny in this tree emits and the form the suites' shared
   # assertion matches on. A compact spelling is equally valid JSON and would
@@ -190,7 +190,7 @@ if ! type gaia_reader_operands >/dev/null 2>&1 \
   "hookSpecificOutput": {
     "hookEventName": "PreToolUse",
     "permissionDecision": "deny",
-    "permissionDecisionReason": "BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh, lib/reader-programs.sh or lib/sensitive-paths.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore these files in .claude/hooks/lib/ to clear it."
+    "permissionDecisionReason": "BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh, lib/reader-quotes.sh, lib/reader-programs.sh or lib/sensitive-paths.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore these files in .claude/hooks/lib/ to clear it."
   }
 }
 DENY_JSON

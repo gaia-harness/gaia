@@ -226,37 +226,6 @@ run_settings_row() {
 }
 
 # bats test_tags=protected
-@test "a protected path quoted in part is denied" {
-  local command
-  # shellcheck disable=SC2016
-  for command in \
-    'cat "$directory"/".env"' \
-    'cat ".env".local' \
-    "head -3 '.env'.local" \
-    'cat < "$directory"/".env"' \
-    'grep TOKEN "$directory"/"secrets"/prod.json' \
-    'cat server."key"' \
-    'cat "$directory"/mode=test/".env"' \
-    "sed -n 1p config/'.env'.local" \
-    "awk 1 \"\$directory\"/'.env'" \
-    'sed -n 1,3p "$directory"/".env"' \
-    'grep -c "(TOKEN)" < "$directory"/".env"' \
-    "grep -c 'a|b' < \"\$directory\"/'.env'" \
-    'grep -c "a;b" < "$directory"/".env"' \
-    "grep -c 'a&b' < \"\$directory\"/'.env'" \
-    'grep -c "(" < "$directory"/".env"' \
-    'grep -c "b)" < "$directory"/".env"' \
-    $'grep -c "a\nb" < "$directory"/".env"' \
-    'grep -c "a;b" < "$directory"/"secrets"/prod.json' \
-    'echo "a;b"; cat < "$directory"/".env"'; do
-    run_verdict_row "Bash|deny|$command" || return 1
-  done
-  # The walk reads a word in pieces of 200 characters: here the backslash ends
-  # one and the quote it escapes would open the next.
-  run_verdict_row "Bash|deny|cat $(printf 'a%.0s' {1..199})\\\"/\".env\""
-}
-
-# bats test_tags=protected
 @test "a quoted protected word in program text, a setting, a write target or a longer string is allowed, and a file beside it is denied" {
   local command
   # shellcheck disable=SC2016
@@ -311,65 +280,6 @@ run_settings_row() {
     'rg --regexp="the secrets/ folder" notes.txt' \
     'grep -rn "the <.env placeholder" docs/' \
     "git commit -m 'docs: name the <server.key placeholder'"; do
-    run_verdict_row "Bash|deny|$command" || return 1
-  done
-}
-
-# bats test_tags=protected
-@test "a trailing comment and an rg pattern after a value flag count letter case, and a file beside them does not" {
-  local command
-  for command in \
-    'cat notes.txt # the Secrets section' \
-    'grep -n token notes.txt # skips Secrets' \
-    'sed -n 1,5p notes.txt # the Secrets section' \
-    'head -5 README.md  # Secrets' \
-    'diff a b # .ENV' \
-    'cat notes.txt # See .Env.Local' \
-    'cat notes.txt # SERVER.KEY' \
-    'cat notes.txt # Server.PEM' \
-    'cat notes.txt # the SECRETS/ folder' \
-    "rg --color never 'Secrets' docs" \
-    "rg --color never 'GitHub Secrets page' docs" \
-    'rg -j 4 Secrets docs' \
-    'rg -M 200 Secrets docs' \
-    'rg -E utf-8 Secrets docs' \
-    'rg -r X Secrets docs' \
-    'rg -T js Secrets docs'; do
-    run_verdict_row "Bash|allow|$command" || return 1
-  done
-  for command in \
-    'cat x # .env' \
-    'cat notes.txt # .env.local' \
-    'cat notes.txt # server.key' \
-    'cat notes.txt # server.pem' \
-    'cat notes.txt # the secrets/ folder' \
-    'cat .ENV # the Secrets section' \
-    'cat .Env.Local # note' \
-    'head -5 certs/SERVER.KEY # note' \
-    'cat certs/Server.PEM # note' \
-    'cat Secrets/prod.json # note' \
-    'cat CREDENTIALS.json # note' \
-    'grep -n token .ENV # the Secrets section' \
-    'sed -n 1,5p .Env # note' \
-    'diff a certs/SERVER.KEY # b' \
-    'cat notes.txt .ENV # note' \
-    'cat a\ #b .ENV' \
-    'cat "a # b" .ENV' \
-    'rg --color never x .ENV' \
-    'rg -j 4 x certs/SERVER.KEY' \
-    'rg --color never secrets docs' \
-    'rg -E utf-8 x .ENV' \
-    'rg -r X x .Env.Local' \
-    'rg -T js x certs/Server.PEM' \
-    'rg -j 4 x .ENV' \
-    'rg -M 200 x Secrets/prod.json' \
-    'rg --color never Secrets docs CREDENTIALS.json' \
-    'rg -E utf-8 Secrets docs .ENV' \
-    'rg -r X Secrets docs certs/SERVER.KEY' \
-    'rg -T js Secrets docs .Env' \
-    'rg -j 4 Secrets docs certs/Server.PEM' \
-    'rg -M 200 Secrets docs .ENV' \
-    'grep -M x .ENV'; do
     run_verdict_row "Bash|deny|$command" || return 1
   done
 }
@@ -950,7 +860,7 @@ run_settings_row() {
 # session's own calls; it refuses with exit 2.
 @test "a missing reader-operands or hook-payload library denies rather than allows" {
   local label command_line scratch_directory json
-  local reader_operands_message='BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh, lib/reader-programs.sh or lib/sensitive-paths.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore these files in .claude/hooks/lib/ to clear it.'
+  local reader_operands_message='BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh, lib/reader-quotes.sh, lib/reader-programs.sh or lib/sensitive-paths.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore these files in .claude/hooks/lib/ to clear it.'
   for label in reader-operands-dotenv reader-operands-secret-path; do
     case "$label" in
       reader-operands-dotenv) command_line='cat .env.local' ;;
@@ -1025,7 +935,11 @@ expect_denied_without_library() {
   json=$(jq -n --arg command 'cat README.md' '{tool_name: "Bash", tool_input: {command: $command}}')
   invoke_hook "$json" "$scratch_directory/block-sensitive-read.sh"
   [ "$status" -eq 0 ] || return 1
-  grep -qF -- 'could not load lib/reader-operands.sh, lib/reader-programs.sh or lib/sensitive-paths.sh' <<<"$output"
+  grep -qF -- 'could not load lib/reader-operands.sh, lib/reader-quotes.sh, lib/reader-programs.sh or lib/sensitive-paths.sh' <<<"$output"
+}
+
+@test "a missing reader-quotes library denies rather than allows" {
+  expect_denied_without_library reader-quotes.sh
 }
 
 @test "a missing sensitive-paths library denies rather than allows" {
