@@ -479,7 +479,12 @@ describe('a fix review', () => {
 
       context.state.findings.push(
         finding({isSecurity: true}),
-        finding({file: 'src/b.ts', id: 'review#2', outcome: 'refuted'}),
+        finding({
+          file: 'src/b.ts',
+          id: 'review#2',
+          outcome: 'refuted',
+          summary: 'another file',
+        }),
         // Unmarked, but in the security finding's file.
         finding({file: './src/a.ts', id: 'review#3'})
       );

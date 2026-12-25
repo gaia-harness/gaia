@@ -12,7 +12,7 @@ import type {Finding} from './state.js';
 // under several spellings.
 const seenAs = (file: string): string => comparableFile(file) || '-';
 
-const narrowPlan = (summary: AuditSummary) =>
+export const narrowPlan = (summary: AuditSummary) =>
   summary.tier === undefined || summary.tier.tier === 'full' ?
     undefined
   : summary.tier;

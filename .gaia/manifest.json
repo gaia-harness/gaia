@@ -83,6 +83,8 @@
     ".claude/hooks/lib/pr-review-waiver.sh": "owned",
     ".claude/hooks/lib/rate-limits-guard.sh": "owned",
     ".claude/hooks/lib/reader-operands.sh": "owned",
+    ".claude/hooks/lib/reader-programs.sh": "owned",
+    ".claude/hooks/lib/reader-quotes.sh": "owned",
     ".claude/hooks/lib/repo-scope-home.sh": "owned",
     ".claude/hooks/lib/repo-scope-scan.sh": "owned",
     ".claude/hooks/lib/repo-scope-segment.sh": "owned",
@@ -859,7 +861,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-24T15:09:06.548Z",
+  "generated": "2026-12-25T00:49:28.161Z",
   "regions": [],
   "version": "2.4.1"
 }
