@@ -41614,21 +41614,23 @@ var runLoopStagesAfterAcceptedPark = async (context, steps = loopSteps) => withL
 var quotedLines = (context, finding, quote) => {
   const { file: file2, line = 0, raisedAt = "HEAD", trackedFile = file2 } = finding;
   const lines2 = showAt(context, raisedAt, trackedFile)?.split("\n") ?? [];
-  const first = lines2[line - 1];
+  const first = onOneLine(lines2[line - 1] ?? "");
   const wanted = onOneLine(quote);
-  if (first === void 0 || wanted === "") return void 0;
-  const longest = onOneLine(first).length + 1 + wanted.length;
+  if (first === "" || wanted === "") return void 0;
+  const longest = first.length + 1 + wanted.length;
   let covered = "";
   for (let last = line; last <= lines2.length; last += 1) {
     covered = onOneLine(`${covered} ${lines2[last - 1] ?? ""}`);
-    if (covered.includes(wanted)) {
+    const start = covered.indexOf(wanted);
+    if (start >= first.length) return void 0;
+    if (start !== -1) {
       return Array.from({ length: last - line + 1 }, (_, index) => line + index);
     }
     if (covered.length > longest) return void 0;
   }
   return void 0;
 };
-var parkOnFalseWording = (context) => {
+var standingFalseWording = (context) => {
   const accepts = settlingAccepts(context.state);
   const isAuthored = authoredLines(context);
   const isFalseAndOwn = (finding) => {
@@ -41639,17 +41641,37 @@ var parkOnFalseWording = (context) => {
     const lines2 = quotedLines(context, finding, read.text);
     return lines2 === void 0 || lines2.some((line) => isAuthored({ ...finding, line }));
   };
-  const standing = context.state.findings.filter(
+  return context.state.findings.filter(
     (finding) => finding.source === PROSE_SOURCE && (finding.outcome === "open" || LEFT_STANDING.includes(finding.outcome)) && !isAcceptedFinding(accepts, finding) && isFalseAndOwn(finding)
   );
+};
+var parkOnFalseWording = (context) => {
+  const standing = standingFalseWording(context);
   const [first] = standing;
   if (first === void 0) return;
   context.state.isEveryStageRun = true;
   throw new AuditStop(
     "parked",
-    `a false sentence the pull request wrote was left unfixed: ${publicName(first)}`,
+    `a sentence that is false, or contradicts another, was left unfixed: ${publicName(first)}`,
     standing
   );
+};
+var stoppingOnFalseWording = async (context, stage2) => {
+  try {
+    await stage2();
+  } catch (error62) {
+    if (!(error62 instanceof AuditStop) || error62.stopping.length === 0) {
+      throw error62;
+    }
+    const { isReasonShown, isUnfinishedOnly, message, stopping, verdict } = error62;
+    const added = standingFalseWording(context).filter(
+      (finding) => !stopping.includes(finding)
+    );
+    throw Object.assign(
+      new AuditStop(verdict, message, [...stopping, ...added]),
+      { isReasonShown, isUnfinishedOnly }
+    );
+  }
 };
 
 // src/audit/prose-tier.ts
@@ -41677,11 +41699,17 @@ var runProseTier = async (context, steps = flowSteps) => {
   logEvent(context, { kind: "route", route: "default" });
   carryLeftovers(context.state, plan.leftovers ?? []);
   await reviewOnce(flow, "final-gate", await steps.repairFinalGate(context));
-  await proseCheck(flow, "prose", plan.ancestor);
-  if (plan.isWholeBranch === true) parkOnFalseWording(context);
+  const wordingStage = async (stage2) => {
+    if (plan.isWholeBranch !== true) {
+      await stage2();
+      return;
+    }
+    await stoppingOnFalseWording(context, stage2);
+    parkOnFalseWording(context);
+  };
+  await wordingStage(async () => proseCheck(flow, "prose", plan.ancestor));
   context.state.reviewedHead = context.preAuditHead;
-  await ciPath(flow);
-  if (plan.isWholeBranch === true) parkOnFalseWording(context);
+  await wordingStage(async () => ciPath(flow));
   await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
   settleStandingPriors(context, plan.priorFindings);

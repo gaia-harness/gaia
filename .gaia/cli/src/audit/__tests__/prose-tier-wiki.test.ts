@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import type {FlowSteps} from '../flow-steps.js';
-import {AuditStop} from '../model.js';
+import {AuditStop, explainedPark} from '../model.js';
 import {proseSummary} from '../prose-summary.js';
 import {runProseTier} from '../prose-tier.js';
 import type {Finding, FlowContext} from '../state.js';
@@ -14,8 +14,13 @@ import {sideBySideSteps} from './side-by-side-steps.js';
 const PAGE = 'wiki/modules/Styles.md';
 const RAISED_AT = 'c'.repeat(40);
 
-// Line 3 is the pull request's own; line 1 stood before it.
-const PAGE_LINES = ['An older claim.', '', 'A new claim', 'on two lines.'];
+// Lines 3 and 4 are the pull request's own; the others stood before it.
+const PAGE_LINES = [
+  'An older claim.',
+  'An older line.',
+  'A new claim',
+  'on two lines.',
+];
 const PAGE_DIFF = '@@ -3,0 +3,2 @@\n+A new claim\n+on two lines.\n';
 
 const plan = (overrides: Partial<NarrowPlan> = {}): NarrowPlan => ({
@@ -124,8 +129,12 @@ describe('the wording check of a whole branch', () => {
     ['a sentence with no line', {line: 0}],
     ['a quote that is not on its line', {text: 'Another claim'}],
     [
+      'a quote that starts on the line after its own',
+      {line: 1, text: 'An older line.'},
+    ],
+    [
       'a quote running onto a line of its own',
-      {line: 2, text: 'A new claim on two lines.'},
+      {line: 2, text: 'An older line. A new claim'},
     ],
     [
       'a contradiction in an older line',
@@ -171,6 +180,39 @@ describe('the wording check of a whole branch', () => {
       AuditStop
     );
   });
+
+  // The rerun after an accepted park only carries this wording, so the park
+  // must name it.
+  test.each<[string, Report, number]>([
+    ['names a false sentence', {}, 2],
+    ['does not name a long one', {criterion: 'brief'}, 1],
+  ])(
+    'a park on another finding %s left standing',
+    async (_name, report, count) => {
+      const found = wording(report);
+      const {context, steps} = harness([found]);
+      const defect = finding({
+        file: PAGE,
+        id: 'fix-review#1',
+        severity: 'Major',
+      });
+
+      context.state.tier = plan();
+
+      steps.runProseCheck = async () => {
+        context.state.findings.push(found, defect);
+
+        throw explainedPark('the judge upheld it', [defect]);
+      };
+
+      expect(await stopOf(runProseTier(context, steps))).toMatchObject({
+        isReasonShown: true,
+        message: 'the judge upheld it',
+        stopping: [defect, found].slice(0, count),
+        verdict: 'parked',
+      });
+    }
+  );
 
   test('one a person accepted does not stop the run again', async () => {
     const found = wording({});

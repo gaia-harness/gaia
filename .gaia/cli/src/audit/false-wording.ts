@@ -30,19 +30,23 @@ const quotedLines = (
 ): number[] | undefined => {
   const {file, line = 0, raisedAt = 'HEAD', trackedFile = file} = finding;
   const lines = showAt(context, raisedAt, trackedFile)?.split('\n') ?? [];
-  const first = lines[line - 1];
+  const first = onOneLine(lines[line - 1] ?? '');
   const wanted = onOneLine(quote);
 
-  if (first === undefined || wanted === '') return undefined;
+  if (first === '' || wanted === '') return undefined;
 
   // The quote may start anywhere on its first line and run on past its end.
-  const longest = onOneLine(first).length + 1 + wanted.length;
+  const longest = first.length + 1 + wanted.length;
   let covered = '';
 
   for (let last = line; last <= lines.length; last += 1) {
     covered = onOneLine(`${covered} ${lines[last - 1] ?? ''}`);
 
-    if (covered.includes(wanted)) {
+    const start = covered.indexOf(wanted);
+
+    if (start >= first.length) return undefined;
+
+    if (start !== -1) {
       return Array.from({length: last - line + 1}, (_, index) => line + index);
     }
 
@@ -52,8 +56,8 @@ const quotedLines = (
   return undefined;
 };
 
-/** Parks on each unfixed wording finding that a sentence the pull request wrote is false, less one a person accepted. */
-export const parkOnFalseWording = (context: FlowContext): void => {
+/** Each unfixed wording finding that a sentence the pull request wrote is false, or that one it wrote contradicts another, less one a person accepted. */
+const standingFalseWording = (context: FlowContext): Finding[] => {
   const accepts = settlingAccepts(context.state);
   const isAuthored = authoredLines(context);
 
@@ -73,13 +77,18 @@ export const parkOnFalseWording = (context: FlowContext): void => {
     );
   };
 
-  const standing = context.state.findings.filter(
+  return context.state.findings.filter(
     (finding) =>
       finding.source === PROSE_SOURCE &&
       (finding.outcome === 'open' || LEFT_STANDING.includes(finding.outcome)) &&
       !isAcceptedFinding(accepts, finding) &&
       isFalseAndOwn(finding)
   );
+};
+
+/** Parks on what `standingFalseWording` finds. */
+export const parkOnFalseWording = (context: FlowContext): void => {
+  const standing = standingFalseWording(context);
   const [first] = standing;
 
   if (first === undefined) return;
@@ -90,7 +99,35 @@ export const parkOnFalseWording = (context: FlowContext): void => {
 
   throw new AuditStop(
     'parked',
-    `a false sentence the pull request wrote was left unfixed: ${publicName(first)}`,
+    `a sentence that is false, or contradicts another, was left unfixed: ${publicName(first)}`,
     standing
   );
+};
+
+/**
+ * Runs `stage`. A park of its own on other findings also stops on the false
+ * wording standing by then: once a person accepts a park, the rerun only
+ * carries that wording, so it would end clean on what no person accepted.
+ */
+export const stoppingOnFalseWording = async (
+  context: FlowContext,
+  stage: () => Promise<void>
+): Promise<void> => {
+  try {
+    await stage();
+  } catch (error) {
+    if (!(error instanceof AuditStop) || error.stopping.length === 0) {
+      throw error;
+    }
+
+    const {isReasonShown, isUnfinishedOnly, message, stopping, verdict} = error;
+    const added = standingFalseWording(context).filter(
+      (finding) => !stopping.includes(finding)
+    );
+
+    throw Object.assign(
+      new AuditStop(verdict, message, [...stopping, ...added]),
+      {isReasonShown, isUnfinishedOnly}
+    );
+  }
 };

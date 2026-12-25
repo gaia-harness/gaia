@@ -1,16 +1,16 @@
 /**
  * The prose tier: every change since a clean record is non-instruction
  * Markdown proven prose only, or the whole branch is a wiki wording change, so
- * no code review runs. The final gate, the
- * prose check over the changes (its fixes take a fix review, as any fix
- * does), then the CI wait. On a whole branch, a false sentence the pull request
- * wrote and no fix settled parks the run.
+ * no code review runs. The final gate, the prose check over the changes (its
+ * fixes take a fix review, as any fix does), then the CI wait. On a whole
+ * branch, a false sentence the pull request wrote and no fix settled parks the
+ * run.
  */
 import {recordedAccepts, settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import {authoredLines} from './authored-lines.js';
 import {reviewOnce} from './bounded-rounds.js';
-import {parkOnFalseWording} from './false-wording.js';
+import {parkOnFalseWording, stoppingOnFalseWording} from './false-wording.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {settleCarriedLeftovers, settleLeftovers} from './leftover-settle.js';
@@ -72,16 +72,24 @@ export const runProseTier = async (
   carryLeftovers(context.state, plan.leftovers ?? []);
 
   await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
-  await proseCheck(flow, 'prose', plan.ancestor);
+
+  const wordingStage = async (stage: () => Promise<void>): Promise<void> => {
+    if (plan.isWholeBranch !== true) {
+      await stage();
+
+      return;
+    }
+
+    await stoppingOnFalseWording(context, stage);
+    parkOnFalseWording(context);
+  };
 
   // Before the reviewed head is set, so the next run reads the branch again.
-  if (plan.isWholeBranch === true) parkOnFalseWording(context);
+  await wordingStage(async () => proseCheck(flow, 'prose', plan.ancestor));
 
   context.state.reviewedHead = context.preAuditHead;
-  await ciPath(flow);
-
   // The CI wait's own fix can write prose, which its check reads.
-  if (plan.isWholeBranch === true) parkOnFalseWording(context);
+  await wordingStage(async () => ciPath(flow));
 
   await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);

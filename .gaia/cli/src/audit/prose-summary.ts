@@ -1,4 +1,8 @@
-/** A prose finding's summary, written and read back in one place. */
+/**
+ * Writes a prose finding's summary and reads it back. The residue row code
+ * matches the quoted text with a pattern of its own, so a change to the layout
+ * has to reach both.
+ */
 import {PROSE_CHECK_PREFIX} from '../residue/left-row.js';
 
 type ProseReport = {criterion: string; fix: string; text: string};

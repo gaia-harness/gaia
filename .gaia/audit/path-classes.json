@@ -56,6 +56,7 @@
     "wiki/concepts/Audit Driver.md",
     "wiki/concepts/Autonomy Switch.md",
     "wiki/concepts/Claude Hooks.md",
+    "wiki/concepts/Data Loading.md",
     "wiki/concepts/Design System.md",
     "wiki/concepts/GAIA Next.md",
     "wiki/concepts/GAIA Scripts.md",
@@ -67,7 +68,9 @@
     "wiki/concepts/PR Merge Workflow.md",
     "wiki/concepts/Package Descriptor.md",
     "wiki/concepts/Shell Testing and CI.md",
+    "wiki/concepts/Usage Ledger.md",
     "wiki/concepts/Workflow Doctrine.md",
+    "wiki/concepts/Worktrees.md",
     "wiki/decisions/Code Audit Team.md",
     "wiki/decisions/Duplicate Value Set Check.md",
     "wiki/decisions/Naming Conventions.md",
@@ -77,6 +80,7 @@
     "wiki/decisions/Worthiness Presence Gate.md",
     "wiki/dependencies/react-doctor.md",
     "wiki/dependencies/remix-utils.md",
+    "wiki/modules/MSW Handlers.md",
     "wiki/modules/Routing.md"
   ],
   "maintainerExecutedWiki": [
