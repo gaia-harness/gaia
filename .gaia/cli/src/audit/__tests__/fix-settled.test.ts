@@ -266,6 +266,24 @@ describe('what a stopped fix still records', () => {
   });
 });
 
+test("a failing suite's entry records no sibling", async () => {
+  const {context, run} = fixOnce(newWorld({headFiles: HEAD_FILES}), {
+    changes: ['src/a.ts'],
+    entries: [
+      {
+        changed_paths: ['src/a.ts'],
+        disposition: 'fixed',
+        finding_class: 'defect/test-suite#1',
+        siblings: ['src/d.ts'],
+      },
+    ],
+    target: finding({file: '', id: 'test-suite#1', source: 'test-suite'}),
+  });
+
+  await expect(run).resolves.toMatchObject({isCommitted: true});
+  expect(context.state.findings).toEqual([]);
+});
+
 describe('a finding that names no file', () => {
   test('a rename in a file the pull request changes widens its budget', async () => {
     const {run} = fixOnce(newWorld({headFiles: HEAD_FILES}), {

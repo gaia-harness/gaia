@@ -5,7 +5,7 @@
  * leftover park; an authored Minor is recorded, or deferred in the full loop),
  * and the other fixes go on to the gate and commit. A fix that does not separate
  * abandons the whole round, which parks when a Critical or Major is past its
- * budget.
+ * budget. Neither parks on a finding `recordPreexisting` records.
  */
 import {publicName} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';

@@ -1,5 +1,10 @@
 import path from 'node:path';
-import {numberStopping, writeStopping} from './accept.js';
+import {
+  acceptedPark,
+  keepAcceptedPark,
+  numberStopping,
+  writeStopping,
+} from './accept.js';
 import {replaceBuildCost} from './build-cost.js';
 import {totalCost} from './comment-format.js';
 import {withheldPriors, withheldStandingCount} from './comment-left.js';
@@ -8,6 +13,7 @@ import type {AuditSummary} from './comment.js';
 import {renderComment, scrubForGitHubChecked} from './comment.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
+import {isAcceptedParkKept} from './leftover-settle.js';
 import {movedHead} from './moved-head.js';
 import type {MovedHead} from './moved-head.js';
 import {parkSteps, rerunFlag} from './park-comment.js';
@@ -61,6 +67,23 @@ export const writeRecord = (
   effects.writeFile(file, `${JSON.stringify(valid, null, 2)}\n`);
 
   return file;
+};
+
+// A rerun of an accepted park that stopped on no finding, as on a failing suite,
+// keeps that park while the stopping file still holds it for this head.
+const writeParkStopping = (
+  context: PublishContext,
+  published: AuditSummary,
+  replace: () => void
+): void => {
+  if (
+    isAcceptedParkKept(published) &&
+    acceptedPark(context, published.head) !== undefined
+  ) {
+    keepAcceptedPark(context);
+  } else {
+    replace();
+  }
 };
 
 /**
@@ -196,7 +219,9 @@ export const publishVerdict = (
   // A clean run empties the stopping file only once publish has landed, so a
   // rerun after a failed one still clears the head on the accepts.
   if (published.verdict === 'parked') {
-    writeStopping({effects, mainRoot, pr}, stoppingTarget, stopping);
+    writeParkStopping(context, published, () => {
+      writeStopping({effects, mainRoot, pr}, stoppingTarget, stopping);
+    });
   }
 
   // A run on accepts adds to the park's record, which holds the accepted ones.

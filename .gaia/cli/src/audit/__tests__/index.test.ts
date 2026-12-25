@@ -781,6 +781,56 @@ describe('runAudit', () => {
     expect(comment).not.toContain(PROOF.method);
   });
 
+  test('an interrupted run still counts the findings it recorded and names their proof files', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.state.findings.push(
+        findingWith({
+          isSecurity: true,
+          outcome: 'recorded',
+          preexisting: PROOF,
+        })
+      );
+
+      throw new AuditStop('interrupted', 'rate limited');
+    });
+
+    expect(output.stdout).toContain(
+      `1 security finding the merge base already has, recorded and not fixed: ${path.join(path.dirname(RECORD), 'security-preexisting-12-*.json')}\n`
+    );
+  });
+
+  test('a run on accepts counts the findings its parked run recorded', async () => {
+    const effects = passingEffects();
+    const file = path.join(path.dirname(RECORD), 'security-12.json');
+
+    effects.files.set(
+      file,
+      JSON.stringify({
+        findings: [
+          {file: 'src/a.ts', id: 'review#1', proof: PROOF, summary: 'wrong'},
+        ],
+      })
+    );
+
+    await expect(
+      runAudit(effects, OPTIONS, async (session) => {
+        session.state.accepted = [
+          {
+            at: '2026-12-08T00:00:00Z',
+            finding: {...findingWith({id: 'review#2'}), number: 1},
+            reason: 'by design',
+          },
+        ];
+      })
+    ).resolves.toBe(0);
+
+    expect(output.stdout).toContain(
+      `1 security finding the merge base already has, recorded and not fixed: ${file}\n`
+    );
+  });
+
   test('the driver check fetches the default branch before the threat model merge base is read', async () => {
     const effects = passingEffects();
 

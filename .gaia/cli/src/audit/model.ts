@@ -23,6 +23,11 @@ import {setAsideStrayFiles, snapshotTree} from './tree-check.js';
  * wait on the call.
  */
 export type Beside = {
+  /**
+   * Whether its failure says it changed the tree itself, so the call keeps its
+   * own answer instead of parking for that change.
+   */
+  isOwnTreeChange?: (failure: unknown) => boolean;
   settled: Promise<unknown>;
   /** `snapshotTree` from before it started. */
   treeBefore: string;
@@ -376,7 +381,11 @@ export const callModel = async (
     const [beside] = await Promise.allSettled([spec.beside.settled]);
 
     isRetryUseful = beside.status === 'fulfilled';
-    isChanged = isTreeChanged();
+    isChanged =
+      !(
+        beside.status === 'rejected' &&
+        spec.beside.isOwnTreeChange?.(beside.reason) === true
+      ) && isTreeChanged();
   }
 
   if (isChanged) {

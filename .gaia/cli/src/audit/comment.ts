@@ -56,7 +56,7 @@ import type {
   SecurityTestRecord,
   TestValueRecord,
 } from './state.js';
-import {appendEvent, SUITE_SOURCE} from './state.js';
+import {appendEvent, SUITE_SOURCE, suiteFailureReasons} from './state.js';
 import type {TierPlan} from './tier.js';
 
 export {SUMMARY_MARKER};
@@ -146,6 +146,13 @@ const sourceLabel = (source: string): string => {
   return source;
 };
 
+// A suite failure can park with no finding listed, so nothing else says it
+// holds up the merge.
+const suiteBlocks = ({reason}: AuditSummary): string[] =>
+  Object.values(suiteFailureReasons).some((start) => reason.startsWith(start)) ?
+    ['The failing test suite blocks the merge.']
+  : [];
+
 const bulletSection = (heading: string, items: readonly string[]): string[] =>
   items.length === 0 ?
     []
@@ -221,7 +228,7 @@ export const renderComment = (
     SUMMARY_MARKER,
     verdictHeading(summary),
     '',
-    openingSentence(summary, left.counts),
+    [openingSentence(summary, left.counts), ...suiteBlocks(summary)].join(' '),
     '',
     ...lineBlock(exceptionLine(summary)),
     ...lineBlock(emptyBriefLine(summary)),

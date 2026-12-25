@@ -1,25 +1,14 @@
-/** Which findings get the pre-existing check before a park, and what each flow does with one it proves. */
+/** Which findings get the pre-existing check before a park. */
 import {describe, expect, test, vi} from 'vitest';
 import type {CheckRunner} from '../check-sandbox.js';
-import {runDefaultFlow} from '../default-flow.js';
+import {FixAbandoned} from '../fix-abandoned.js';
 import type {FlowSteps} from '../flow-steps.js';
-import {runLoopFlow} from '../loop-flow.js';
 import {recordPreexisting} from '../preexisting-settle.js';
-import {runProseTier} from '../prose-tier.js';
-import {runFlow} from '../run.js';
-import type {Finding, FlowContext} from '../state.js';
-import {harness as defaultHarness} from './default-flow-harness.js';
-import {
-  finding,
-  flowContext,
-  newWorld,
-  proveNothing,
-  worldEffects,
-} from './fix-world.js';
-import type {Harness as LoopHarness} from './loop-harness.js';
-import {harness as loopHarness, MINOR} from './loop-harness.js';
-import type {Harness} from './run-harness.js';
-import {atCap, harness, parksWith, raise} from './run-harness.js';
+import {fixRound} from '../run-repair.js';
+import {sameDefectPrefix} from '../same-defect.js';
+import {preexistingLine, writeSecurityRecord} from '../security-record.js';
+import type {Finding} from '../state.js';
+import {finding, flowContext, newWorld, worldEffects} from './fix-world.js';
 
 const SECURITY = {isSecurity: true} as const;
 const CRITICAL = {severity: 'Critical'} as const;
@@ -65,311 +54,237 @@ describe('recordPreexisting', () => {
   });
 });
 
-/** Stands in for a check that proves every security finding it is handed. */
-const proveSecurity: FlowSteps['recordPreexisting'] = async (
-  _context,
-  findings
-) => {
-  const proven = findings.filter(
-    (entry) =>
-      entry.isSecurity &&
-      (entry.outcome === 'open' || entry.outcome === 'protected')
-  );
-
-  for (const entry of proven) entry.outcome = 'recorded';
-
-  return findings.filter((entry) => !proven.includes(entry));
-};
-
-/** A specialist run whose last review leaves a security Major for the judge. */
-const atJudge = (decision: 'park' | 'redirect'): Harness =>
-  harness({
-    judge: {'fix-review-2#1': {decision}},
-    reviews: {...atCap, 'fix-review-2': [{...SECURITY, severity: 'Major'}]},
+// A sibling takes its origin's flag even when the origin is held only for its
+// file, so the origin's own flag decides.
+test.each<[string, boolean]>([
+  ['flagged by its reviewer', true],
+  ['marked security only for its file', false],
+])('a sibling of a finding %s', async (_name, isOriginFlagged) => {
+  const isWorking = vi.fn<CheckRunner['isWorking']>(async () => false);
+  const context = flowContext(worldEffects(newWorld()), async () => {
+    throw new Error('no sandbox, so no call');
+  });
+  const sibling = finding({
+    ...SECURITY,
+    id: 'sibling#1',
+    isFlaggedSecurity: true,
+    source: 'sibling',
+    summary: `${sameDefectPrefix('review#1')} returns the wrong constant`,
   });
 
-/** `run`, whose fix labelled `label` leaves its findings as `left` says. */
-const leaves = (
-  run: Harness,
-  label: string,
-  {isCommitted = false, ...left}: Partial<Finding> & {isCommitted?: boolean}
-): Harness => {
-  const {runFix} = run.steps;
+  context.state.findings.push(
+    finding({
+      ...SECURITY,
+      isFlaggedSecurity: isOriginFlagged,
+      outcome: 'fixed',
+    }),
+    sibling
+  );
 
-  run.steps.runFix = async (context, fixLabel, findings, options) => {
-    const outcome = await runFix(context, fixLabel, findings, options);
+  await recordPreexisting(context, [sibling], {
+    isWorking,
+    run: async () => 'unclear',
+  });
 
-    if (!fixLabel.startsWith(label)) return outcome;
+  expect(isWorking).toHaveBeenCalledTimes(Number(isOriginFlagged));
+});
 
-    for (const entry of findings) Object.assign(entry, left);
-
-    return {...outcome, isCommitted};
-  };
-
-  return run;
-};
-
-const PROTECTED = {outcome: 'protected', severity: 'Critical'} as const;
-
-/** A run whose `step` raises an open security Major and nothing else does. */
-const raisedBy = (step: 'runWorthiness' | 'waitForCi'): Harness => {
-  const run = harness({});
-  const original = run.steps[step];
-
-  run.steps[step] = async (context: FlowContext): Promise<never> => {
-    raise(context, step, [{...SECURITY, severity: 'Major'}]);
-
-    return original(context) as Promise<never>;
-  };
-
-  return run;
-};
-
-/** The redirect commits, and its fix review raises the hole again. */
-const reRaise = (): Harness =>
-  harness({
-    judge: {'fix-review-2#1': {decision: 'redirect'}},
-    reviews: {
-      ...atCap,
-      'fix-review-2': [{...SECURITY, severity: 'Major'}],
-      'judge-redirect-security-3-fix-review': [
-        {...SECURITY, severity: 'Major'},
-      ],
+test.each<[string, Partial<Finding>, string]>([
+  ['the same file, line and problem', {}, '1 security finding '],
+  [
+    'the same line with another problem',
+    {summary: 'leaks the key'},
+    '2 security findings ',
+  ],
+  ['another line', {line: 90}, '2 security findings '],
+  ['another file', {file: 'src/other.ts'}, '2 security findings '],
+])('two recorded findings citing %s', (_name, overrides, counted) => {
+  const recorded: Partial<Finding> = {
+    ...SECURITY,
+    line: 4,
+    outcome: 'recorded',
+    preexisting: {
+      base: 'b'.repeat(40),
+      edits: [],
+      head: 'c'.repeat(40),
+      method: 'calls limit()',
+      results: {
+        base: 'present',
+        edited: 'absent',
+        empty: 'absent',
+        head: 'present',
+      },
+      script: '# harmless',
     },
-  });
+  };
+  const findings = [
+    finding(recorded),
+    finding({...recorded, id: 'pr-review#1', ...overrides}),
+  ];
 
-describe('the specialist flow', () => {
-  test.each<[string, () => Harness, RegExp]>([
-    [
-      'the judge parks on',
-      () => atJudge('park'),
-      /the judge parked a security finding/,
-    ],
-    [
-      'a redirect cannot fix',
-      () => leaves(atJudge('redirect'), 'judge-redirect', {outcome: 'open'}),
-      /committed nothing/,
-    ],
-    [
-      'only a protected path fixes',
-      () => leaves(atJudge('redirect'), 'judge-redirect', PROTECTED),
-      /only fix edits a protected path/,
-    ],
-    [
-      'only a protected path fixes, after a redirect that committed',
-      () =>
-        leaves(atJudge('redirect'), 'judge-redirect', {
-          ...PROTECTED,
-          isCommitted: true,
-        }),
-      /only fix edits a protected path/,
-    ],
-    [
-      'only a protected path fixes, before the judge',
-      () =>
-        leaves(
-          harness({reviews: {review: [{...SECURITY, ...CRITICAL}]}}),
-          'review',
-          PROTECTED
-        ),
-      /only fix edits a protected path/,
-    ],
-    [
-      'raised after the last fix',
-      () => raisedBy('runWorthiness'),
-      /was left open/,
-    ],
-    ['raised during the CI wait', () => raisedBy('waitForCi'), /was left open/],
-    ['stands after its redirect', reRaise, /stands after the judge's redirect/],
-  ])(
-    'a security finding %s parks unless it is proven to be there before',
-    async (_name, build, reason) => {
-      const unproven = build();
+  expect(
+    preexistingLine(
+      {effects: worldEffects(newWorld()), mainRoot: '/main', pr: 12},
+      {accepted: [], findings},
+      '/main/security-12.json'
+    )
+  ).toContain(counted);
+});
 
-      unproven.steps.recordPreexisting = proveNothing;
-      await parksWith(unproven, reason);
+const PROVEN: NonNullable<Finding['preexisting']> = {
+  base: 'b'.repeat(40),
+  edits: [],
+  head: 'c'.repeat(40),
+  method: 'calls limit()',
+  results: {
+    base: 'present',
+    edited: 'absent',
+    empty: 'absent',
+    head: 'present',
+  },
+  script: '# harmless',
+};
 
-      const proven = build();
+/** The lines the record lists after a rerun on accepts, and what the run prints. */
+const recordAfterRerun = (earlier: Finding, later: Finding) => {
+  const effects = worldEffects(newWorld());
+  const context = {effects, mainRoot: '/main', pr: 12};
 
-      proven.steps.recordPreexisting = proveSecurity;
-      await runFlow(proven.context, proven.steps);
-      expect(proven.log.at(-1)).toBe('ci');
-      expect(
-        proven.context.state.findings
-          .filter((entry) => entry.isSecurity && entry.outcome !== 'fixed')
-          .map((entry) => entry.outcome)
-      ).toEqual(['recorded']);
-    }
+  writeSecurityRecord(context, 'head-1', [earlier]);
+
+  const file = writeSecurityRecord({...context, isAdded: true}, 'head-2', [
+    later,
+  ]);
+  const record = JSON.parse(effects.readFile(file ?? '') ?? '') as {
+    findings: Finding[];
+  };
+
+  return {
+    entries: record.findings.map(({line}) => line),
+    printed: preexistingLine(
+      context,
+      {accepted: [{}], findings: [later]},
+      file
+    ),
+  };
+};
+
+const OPEN = {...SECURITY, line: 4, raisedAt: 'commit-1'} as const;
+const RECORDED = {
+  ...OPEN,
+  outcome: 'recorded',
+  preexisting: PROVEN,
+} as const;
+
+// Only an exact match is the same finding: an entry too many is acceptable, a
+// lost one is not.
+test.each<[string, Partial<Finding>, boolean]>([
+  ['the same file, line and problem', {}, false],
+  ['the same problem on another line', {line: 90}, true],
+  ['the same line of another commit', {raisedAt: 'commit-2'}, true],
+  ['the same problem in another file', {file: 'src/other.ts'}, true],
+  ['another problem on the line', {summary: 'leaks the key'}, true],
+])('a rerun on accepts that fixes %s', (_name, overrides, isKept) => {
+  const {entries, printed} = recordAfterRerun(
+    finding(RECORDED),
+    finding({...OPEN, id: 'x#1', outcome: 'fixed', ...overrides})
   );
 
-  test('a proven security finding does not clear another finding the judge parks on', async () => {
-    const run = harness({
-      judge: {
-        'fix-review-2#1': {decision: 'park'},
-        'fix-review-2#2': {decision: 'park', reasoning: 'a person decides'},
-      },
-      reviews: {
-        ...atCap,
-        'fix-review-2': [{...SECURITY, severity: 'Major'}, {severity: 'Major'}],
-      },
+  expect(entries).toEqual(isKept ? [4] : []);
+  expect(printed?.startsWith('1 security finding ') ?? false).toBe(isKept);
+});
+
+test.each<[string, Partial<Finding>]>([
+  ['file', {file: ''}],
+  ['line', {line: undefined}],
+  ['commit', {raisedAt: undefined}],
+])(
+  'fixing a finding with no %s keeps a recorded one with none',
+  (_name, gap) => {
+    expect(
+      recordAfterRerun(
+        finding({...RECORDED, ...gap}),
+        finding({...OPEN, id: 'x#1', outcome: 'fixed', ...gap})
+      ).entries
+    ).toHaveLength(1);
+  }
+);
+
+// `record-<head>.json` leaves security findings out, so a rerun can reuse an id.
+test.each<[string, Partial<Finding>, Partial<Finding>, number]>([
+  ['proven, on the same line', {}, RECORDED, 1],
+  ['proven, on another line', {}, {...RECORDED, line: 90}, 2],
+  ['open, in another commit', {}, {raisedAt: 'commit-2'}, 2],
+  ['open, at a higher severity', {}, CRITICAL, 2],
+  ['open, once refuted', {outcome: 'refuted'}, {}, 2],
+  ['open, for another scenario', {}, {failureScenario: 'it leaks'}, 2],
+  ['open, once proven', RECORDED, {}, 1],
+])(
+  'a rerun on accepts finding the same id %s',
+  (_name, before, after, count) => {
+    const {entries, printed} = recordAfterRerun(
+      finding({...OPEN, ...before}),
+      finding({...OPEN, ...after})
+    );
+
+    expect(entries).toHaveLength(count);
+    expect(printed !== undefined).toBe('preexisting' in after);
+  }
+);
+
+// A re-report can reopen a recorded finding, which keeps its earlier proof.
+test('an abandoned fix of a reopened finding that keeps its proof is not retried', async () => {
+  const context = flowContext(worldEffects(newWorld()), async () => {
+    throw new Error('no call');
+  });
+  const reopened = finding({...SECURITY, preexisting: PROVEN});
+  const runFix = vi
+    .fn<FlowSteps['runFix']>()
+    .mockRejectedValue(new Error('retried'))
+    .mockResolvedValueOnce({
+      abandoned: new FixAbandoned('fix gate: red', 'red'),
+      after: 'head-1',
+      before: 'head-1',
+      heldOut: [],
+      isCommitted: false,
     });
 
-    run.steps.recordPreexisting = proveSecurity;
-
-    await expect(runFlow(run.context, run.steps)).rejects.toThrow(
-      'the judge parked fix-review-2#2: a person decides'
-    );
-  });
-});
-
-const leftOpen = () =>
-  defaultHarness({
-    leavesOpen: true,
-    review: [{...SECURITY, severity: 'Major'}],
-  });
-
-describe('the default flow', () => {
-  test('a security finding the fix left open parks before the CI wait', async () => {
-    const {context, log, steps} = leftOpen();
-
-    await expect(runDefaultFlow(context, steps)).rejects.toThrow(
-      'a confirmed Major was left open'
-    );
-    expect(log).not.toContain('ci');
-  });
-
-  test('one that is proven to be there before is recorded, and the run ends clean', async () => {
-    const {context, log, steps} = leftOpen();
-
-    steps.recordPreexisting = proveSecurity;
-    await runDefaultFlow(context, steps);
-
-    expect(log).toContain('ci');
-    expect(context.state.findings).toMatchObject([{outcome: 'recorded'}]);
-    // The leftovers are published, so a security finding is never one.
-    expect(context.state.leftovers).toEqual([]);
-  });
-
-  test('one raised during the CI wait is recorded too when it is proven', async () => {
-    const {context, steps} = defaultHarness({});
-
-    steps.recordPreexisting = proveSecurity;
-
-    steps.waitForCi = async () => {
-      raise(context, 'ci', [{...SECURITY, severity: 'Major'}]);
-
-      return {kind: 'green'};
-    };
-    await runDefaultFlow(context, steps);
-
-    expect(context.state.findings).toMatchObject([{outcome: 'recorded'}]);
-  });
-});
-
-const HOLE = {...SECURITY, severity: 'Major'} as const;
-
-/** A full loop whose redirect of a declined Minor raises a security Major. */
-const atRedirect = (
-  isCommitted: boolean,
-  raisedAt: 'fix' | 'fix review'
-): LoopHarness => {
-  const label = 'judge-redirect-minors';
-  const run = loopHarness({
-    fixLeaves: {'review#1': 'recorded'},
-    judgeMinors: {'review#1': 'redirect'},
-    reviews: {
-      review: [MINOR],
-      ...(raisedAt === 'fix review' ? {[`${label}-fix-review`]: [HOLE]} : {}),
+  await fixRound(
+    {
+      context,
+      heldOut: [],
+      steps: {checkDirection: async () => undefined, runFix},
     },
-  });
-  const {runFix} = run.steps;
-
-  run.steps.runFix = async (context, fixLabel, findings, options) => {
-    const outcome = await runFix(context, fixLabel, findings, options);
-
-    if (fixLabel !== label) return outcome;
-
-    if (raisedAt === 'fix') raise(context, label, [HOLE]);
-
-    return {...outcome, isCommitted};
-  };
-
-  return run;
-};
-
-describe('the full loop', () => {
-  test.each<[string, () => LoopHarness, RegExp]>([
-    [
-      'left open when the redirect commits nothing',
-      () => atRedirect(false, 'fix'),
-      /was left open/,
-    ],
-    [
-      'left open when the redirect commits',
-      () => atRedirect(true, 'fix'),
-      /was left open/,
-    ],
-    [
-      "raised by the redirect's fix review",
-      () => atRedirect(true, 'fix review'),
-      /stands after the judge's redirect/,
-    ],
-  ])(
-    'a security finding %s parks before the final gate unless it is proven to be there before',
-    async (_name, build, reason) => {
-      const unproven = build();
-
-      await expect(
-        runLoopFlow(unproven.context, unproven.steps)
-      ).rejects.toThrow(reason);
-      expect(unproven.log).not.toContain('final gate');
-
-      const proven = build();
-
-      proven.steps.recordPreexisting = proveSecurity;
-      await runLoopFlow(proven.context, proven.steps);
-
-      expect(proven.log).toContain('final gate');
-      expect(
-        proven.context.state.findings
-          .filter((entry) => entry.isSecurity && entry.outcome !== 'fixed')
-          .map((entry) => entry.outcome)
-      ).toEqual(['recorded']);
-    }
+    'review',
+    [reopened]
   );
+
+  expect(runFix).toHaveBeenCalledTimes(1);
 });
 
-/** A prose-tier run whose CI wait raises a security Major. */
-const proseRun = (): Harness => {
-  const run = raisedBy('waitForCi');
-
-  run.context.state.tier = {
-    ancestor: 'c'.repeat(40),
-    isSpecialistSeed: true,
-    paths: ['wiki/concepts/A.md'],
-    priorFindings: [],
-    reason: 'prose only',
-    tier: 'prose',
-  };
-
-  return run;
-};
-
-describe('the prose tier', () => {
-  test('a security finding raised during the CI wait parks unless it is proven to be there before', async () => {
-    const unproven = proseRun();
-
-    await expect(
-      runProseTier(unproven.context, unproven.steps)
-    ).rejects.toThrow('was left open');
-
-    const proven = proseRun();
-
-    proven.steps.recordPreexisting = proveSecurity;
-    await runProseTier(proven.context, proven.steps);
-
-    expect(proven.context.state.findings).toMatchObject([
-      {outcome: 'recorded'},
-    ]);
+test('a finding whose abandoned fix discarded a security test is not checked', async () => {
+  const isWorking = vi.fn<CheckRunner['isWorking']>(async () => false);
+  const context = flowContext(worldEffects(newWorld()), async () => {
+    throw new Error('no sandbox, so no call');
   });
+  const target = finding({...SECURITY, outcome: 'scope-exceeded'});
+
+  context.state.findings.push(
+    target,
+    finding({
+      ...SECURITY,
+      discardedTestTargets: [target.id],
+      id: 'security-test-1#1',
+      outcome: 'recorded',
+      source: 'security-test-1',
+    })
+  );
+
+  await expect(
+    recordPreexisting(context, [target], {
+      isWorking,
+      run: async () => 'unclear',
+    })
+  ).resolves.toEqual([target]);
+  expect(isWorking).not.toHaveBeenCalled();
 });

@@ -58,15 +58,11 @@ export const startWordingCheck = (
 export const recordWordingCheck = (
   context: FlowContext,
   answer: ProseAnswer
-): Finding[] => {
-  const found = recordProse(context, answer);
-
-  context.wording?.raised.push(...found);
-
-  return found;
+): void => {
+  context.wording?.raised.push(...recordProse(context, answer));
 };
 
-/** The findings of these checks that are still to be fixed; one joined with a review's is that entry now. */
+/** The findings of these checks that are still to be fixed. */
 export const openWording = (
   {state}: Pick<FlowContext, 'state'>,
   wording: undefined | WordingState

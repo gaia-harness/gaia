@@ -1,6 +1,7 @@
 /**
  * The judge's turn at the end of a bound: every confirmed Critical or Major
- * still standing is refuted, redirected to one more fix, or parks the run.
+ * still standing is refuted, redirected to one more fix, recorded as already on the
+ * merge base (`recordPreexisting`), or parks the run.
  */
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
@@ -12,6 +13,7 @@ import type {RaisedIn} from './minor-rubric.js';
 import {explainedPark} from './model.js';
 import {confirmedForRepair, fixAndHold, park, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
+import {isRecordedPreexisting} from './security-record.js';
 import type {Finding, FlowContext} from './state.js';
 import {SUITE_SOURCE} from './state.js';
 
@@ -43,10 +45,11 @@ const offeredAlone = (
   : [];
 
 // A redirect buys one fix and one fix review; a confirmed Critical or Major
-// after it parks, with no second judging. It fixes none of its Minors: the full
-// loop defers the authored ones when no fix review is left to check their fix.
-// With the last round still to come an authored one stays open for it; in the
-// specialist flow it is recorded once that round has run.
+// after it parks, with no second judging, unless `recordPreexisting` records
+// it. It fixes none of its Minors: the full loop defers the authored ones when
+// no fix review is left to check their fix. With the last round still to come an
+// authored one stays open for it; in the specialist flow it is recorded once
+// that round has run.
 const followRedirect = async (
   flow: Flow,
   {approach, finding}: {approach: string; finding: Finding},
@@ -61,6 +64,10 @@ const followRedirect = async (
   const fix = await fixAndHold(flow, label, [finding]);
 
   if (!fix.isCommitted) {
+    // An abandoned fix that ran past its scope budget is checked as it is
+    // settled, so the proof may already be on the finding.
+    if (isRecordedPreexisting(finding)) return;
+
     const unproven = await flow.steps.recordPreexisting(flow.context, [
       finding,
     ]);

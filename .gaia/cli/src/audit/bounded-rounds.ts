@@ -5,18 +5,24 @@
 import {settleAcceptedConflicts} from './accept-settle.js';
 import {confirmedFindings} from './challenge.js';
 import {isRetryPending, parkOnDiscardedTest} from './discarded-test.js';
+import type {EarlierPathsOf} from './fix-session.js';
 import {withoutReportedSiblings} from './fix-siblings.js';
 import type {FixOutcome} from './fix.js';
-import {joinSameLine} from './join-findings.js';
 import {judgeStanding} from './judge-standing.js';
-import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
-import {recordLeft} from './prose-check.js';
+import {
+  authoredOpenMinors,
+  deferByDriver,
+  sharedAbandonMinors,
+} from './minor-rubric.js';
+import {recordLeftAfterReview} from './prose-check.js';
 import {dropReRaised} from './re-raised-minors.js';
 import {
   challenge,
   confirmedForRepair,
   fixRound,
+  joinFixes,
   openFindings,
+  repairedBy,
   reviewFix,
   withReopened,
 } from './run-repair.js';
@@ -24,6 +30,7 @@ import type {Flow} from './run-repair.js';
 import {firstReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
+import {gitText} from './step-helpers.js';
 import {failingSuite, parkOnFailingSuite, runDueSuite} from './suite.js';
 import {newWordingState, openWording} from './wording-beside.js';
 import type {WordingState} from './wording-beside.js';
@@ -32,9 +39,11 @@ import type {WordingState} from './wording-beside.js';
 const MAXIMUM_FIX_REVIEWS = 2;
 
 type Bound = {
+  /** A fix already made in this bound, which its first fix review reads too. */
+  earlier?: FixOutcome;
   /**
    * The last round follows this bound, so a Minor left open may still be fixed
-   * there (`authoredOpenMinors` says which).
+   * there (`authoredOpenMinors` and `sharedAbandonMinors` say which).
    */
   isFollowedByLastRound?: boolean;
   label: string;
@@ -79,7 +88,7 @@ const fixReview = async (
     return undefined;
   }
 
-  return fixRound(flow, step, [
+  return fixRound({...flow, isFixReviewed: true}, step, [
     ...confirmedForRepair(context, context.state.findings),
     ...authoredOpenMinors(context, context.state.findings),
     ...openWording(context, context.wording),
@@ -93,13 +102,17 @@ const boundedFix = async (
   findings: readonly Finding[],
   bound: Bound
 ): Promise<void> => {
-  const {isFollowedByLastRound, label} = bound;
+  const {earlier, isFollowedByLastRound, label} = bound;
   const maximum = maximumFixReviews(bound);
-  let fix: FixOutcome | undefined = await fixRound(
-    flow,
-    label,
-    openFindings(withoutReportedSiblings(flow.context, findings))
-  );
+  const targets = openFindings(withoutReportedSiblings(flow.context, findings));
+  let fix: FixOutcome | undefined = earlier;
+
+  if (earlier === undefined || targets.length > 0) {
+    const made = await fixRound({...flow, isFixReviewed: true}, label, targets);
+
+    fix = earlier === undefined ? made : joinFixes(earlier, made);
+  }
+
   let review = 1;
 
   while (fix?.isCommitted === true && review <= maximum) {
@@ -161,13 +174,29 @@ export const reviewOnce = async (
     `${label}: still standing after its fix review`,
     'after-last-round'
   );
+
+  const gatedHead = gitText(flow.context, 'rev-parse', 'HEAD');
+
   await settleSuite(flow);
+
+  // A repair of the suite lands after the final tier passed, so that tier runs
+  // again on it. It ends: the run has one such repair.
+  if (gitText(flow.context, 'rev-parse', 'HEAD') !== gatedHead) {
+    await reviewOnce(
+      flow,
+      `${label}-suite`,
+      await flow.steps.repairFinalGate(flow.context)
+    );
+  }
 };
 
 /**
  * One fix and one fix review of the Minors `authoredOpenMinors` returns, of the
- * open wording findings, and of a failing test suite. With none left it does
- * not run. The final wording check reads what it writes.
+ * open wording findings, and of a failing test suite. A Minor whose abandoned
+ * fix others shared gets a fix of its own: before the shared fix when
+ * `authoredOpenMinors` leaves it out, after it when the shared fix took it and
+ * left it open, so one bad repair cannot cost the rest theirs. With none left
+ * it does not run. The final wording check reads what it writes.
  */
 const lastRound = async (flow: Flow, wording: WordingState): Promise<void> => {
   const {context} = flow;
@@ -177,10 +206,65 @@ const lastRound = async (flow: Flow, wording: WordingState): Promise<void> => {
     ...openWording(context, wording),
   ];
 
-  if (left.length === 0) return;
+  const alone = sharedAbandonMinors(context, context.state.findings).filter(
+    (finding) => !left.includes(finding)
+  );
 
-  await boundedFix({...flow, isLastRound: true}, left, {label: 'last-round'});
-  recordLeft(context, openWording(context, wording), 'no fix of it landed');
+  if (left.length === 0 && alone.length === 0) return;
+
+  const last: Flow = {...flow, isLastRound: true};
+  const retried: Finding[] = [];
+  let earlier: FixOutcome | undefined;
+
+  // Entries fixed apart can be one defect, so a later fix's claim counts on what
+  // an earlier one of this round committed.
+  const repairs: EarlierPathsOf[] = [];
+
+  const fixNext = async (
+    label: string,
+    findings: readonly Finding[]
+  ): Promise<void> => {
+    const flowOfFix = {
+      ...last,
+      earlierPathsOf: (target: Finding) => [
+        ...new Set(repairs.flatMap((pathsOf) => pathsOf(target))),
+      ],
+      isFixReviewed: true,
+    };
+    const fix = await fixRound(
+      flowOfFix,
+      label,
+      openFindings(withoutReportedSiblings(context, findings))
+    );
+    const repair = repairedBy(flowOfFix, fix);
+
+    if (repair !== undefined) repairs.push(repair);
+
+    earlier = earlier === undefined ? fix : joinFixes(earlier, fix);
+  };
+
+  const retryAlone = async (findings: readonly Finding[]): Promise<void> => {
+    for (const finding of findings) {
+      retried.push(finding);
+      // eslint-disable-next-line no-await-in-loop -- each fix commits on the one before it
+      await fixNext(`last-round-retry-${retried.length}`, [finding]);
+    }
+  };
+
+  await retryAlone(alone);
+
+  if (left.length > 0) {
+    await fixNext('last-round', left);
+    await retryAlone(
+      sharedAbandonMinors(context, context.state.findings).filter(
+        (finding) => !retried.includes(finding)
+      )
+    );
+  }
+
+  // Every fix is made, so this is the round's one fix review and its judge.
+  await boundedFix(last, [], {earlier, label: 'last-round'});
+  recordLeftAfterReview(context, openWording(context, wording));
 };
 
 // Before the challengers, since none reads the PR body.
@@ -292,17 +376,14 @@ export const specialistRounds = async (
   settleAcceptedConflicts(context.state.headAccepts ?? [], found);
   await challenge(flow, openFindings(unchallenged));
 
-  const isKept = joinSameLine(context, found);
-
-  recordUnfixedPrReview(context, prReview.filter(isKept));
+  recordUnfixedPrReview(context, prReview);
 
   const wording = newWordingState(context.preAuditHead);
 
-  await boundedFix(
-    {...flow, context: {...context, wording}},
-    found.filter(isKept),
-    {isFollowedByLastRound: true, label: 'review'}
-  );
+  await boundedFix({...flow, context: {...context, wording}}, found, {
+    isFollowedByLastRound: true,
+    label: 'review',
+  });
   await lastRound(flow, wording);
   await settleSuite(flow);
 };

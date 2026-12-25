@@ -93,6 +93,7 @@
     ".claude/hooks/lib/safe-read.sh": "owned",
     ".claude/hooks/lib/secret-literals.sh": "owned",
     ".claude/hooks/lib/sensitive-paths.sh": "owned",
+    ".claude/hooks/lib/simple-commands.sh": "owned",
     ".claude/hooks/lib/subagent-git-policy.sh": "owned",
     ".claude/hooks/lib/test-signals.sh": "owned",
     ".claude/hooks/lib/verb-arming-live-helpers.sh": "owned",
@@ -303,6 +304,7 @@
     ".gaia/scripts/audit-noop-detect.sh": "owned",
     ".gaia/scripts/audit-triage-lib.sh": "owned",
     ".gaia/scripts/autonomy-lib.sh": "owned",
+    ".gaia/scripts/autonomy-park-paths-lib.sh": "owned",
     ".gaia/scripts/autonomy-park.sh": "owned",
     ".gaia/scripts/branch-authorship-lib.sh": "owned",
     ".gaia/scripts/branch-name-lib.sh": "owned",
@@ -861,7 +863,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-25T00:49:28.161Z",
+  "generated": "2026-12-25T07:55:29.862Z",
   "regions": [],
-  "version": "2.4.1"
+  "version": "2.4.2"
 }

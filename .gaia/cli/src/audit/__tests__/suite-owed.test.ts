@@ -9,7 +9,7 @@ import {
   owedSuiteLine,
   settleSuiteOwed,
 } from '../suite-owed.js';
-import {newSuiteState, runSuite} from '../suite.js';
+import {newSuiteState, requireOwedSuite, runSuite} from '../suite.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {
@@ -93,17 +93,44 @@ describe('the record of an owed suite', () => {
     expect(owedCommit(context)).toBeUndefined();
   });
 
+  test('a run stopped as the commit lands leaves the suite owed', async () => {
+    const world = newWorld({fixChanged: ['src/a.ts']});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([fixer(world, effects)]);
+    const context = flowContext(effects, call, {
+      isUnacceptedAuthored: () => true,
+      suite: newSuiteState(),
+    });
+    const {runAsync} = effects;
+
+    effects.runAsync = async (command, args, options) => {
+      const result = await runAsync(command, args, options);
+
+      if (args.includes('commit')) throw new Error('stopped');
+
+      return result;
+    };
+
+    await expect(
+      runFix(context, 'round-1', [finding({severity: 'Minor'})])
+    ).rejects.toThrow('stopped');
+    expect(owedCommit(context)).toBe('');
+  });
+
+  // `isLater`: whether `head` is a later commit than the owed one.
   test.each([
-    {commit: 'head-1', head: 'head-1', isAncestor: false, isOwed: false},
-    {commit: 'head-1', head: 'head-2', isAncestor: false, isOwed: false},
-    {commit: 'head-2', head: 'head-1', isAncestor: true, isOwed: true},
-    {commit: '', head: 'head-1', isAncestor: true, isOwed: false},
+    {commit: 'head-1', head: 'head-1', isLater: false, isOwed: false},
+    {commit: 'head-1', head: 'head-2', isLater: true, isOwed: false},
+    {commit: 'head-2', head: 'head-1', isLater: false, isOwed: true},
+    {commit: 'head-2', head: 'diverged', isLater: false, isOwed: true},
+    {commit: 'head-1', head: '', isLater: true, isOwed: true},
+    {commit: '', head: 'head-1', isLater: false, isOwed: false},
   ])(
-    'owed on "$commit", a pass on $head leaves it owed: $isOwed',
-    ({commit, head, isAncestor, isOwed}) => {
+    'owed on "$commit", a pass on "$head" leaves it owed: $isOwed',
+    ({commit, head, isLater, isOwed}) => {
       const effects = fakeEffects({
         onRun: ({args}) =>
-          args.includes('--is-ancestor') && !isAncestor ? fail() : undefined,
+          args.includes('--is-ancestor') && !isLater ? fail() : undefined,
       });
       const context = {effects, mainRoot: '/main', pr: 7, root: '/tree'};
 
@@ -192,10 +219,46 @@ describe('runSuite', () => {
     await expect(
       suiteOf({exitCode: 0, status: ['', '?? left.txt\n']})
     ).rejects.toMatchObject({
-      message: 'the test suite changed the tree it ran in',
+      message: 'the test suite changed the tree it ran in: left.txt',
       verdict: 'parked',
     });
   });
+
+  test('a failing suite that leaves a file says both, as more than unfinished', async () => {
+    await expect(
+      suiteOf({exitCode: 1, status: ['', '?? left.txt\n']})
+    ).rejects.toMatchObject({
+      isUnfinishedOnly: false,
+      message: 'the test suite failed and changed the tree it ran in: left.txt',
+      verdict: 'parked',
+    });
+  });
+
+  test.each([
+    {
+      exitCode: 124,
+      message:
+        'the test suite reached its time limit of 1800 seconds and changed the tree it ran in: left.txt, a.md',
+      stdout: '',
+    },
+    {
+      exitCode: 1,
+      message:
+        'the test suite had a test reach its time limit and changed the tree it ran in: left.txt, a.md',
+      stdout: 'Error: Test timed out in 5000ms.',
+    },
+  ])(
+    'a suite that times out (exit $exitCode) and leaves files names the time limit and the files',
+    async ({exitCode, message, stdout}) => {
+      await expect(
+        suiteOf({exitCode, status: ['', '?? left.txt\n M a.md\n'], stdout})
+      ).rejects.toMatchObject({
+        isUnfinishedOnly: true,
+        message,
+        verdict: 'parked',
+      });
+    }
+  );
 });
 
 const defaultRun = async (suiteExit: number) => {
@@ -252,6 +315,35 @@ describe('a default audit after a run that left a suite owed', () => {
     expect(stop).toBeUndefined();
     expect(suiteRuns(effects)).toBe(1);
     expect(line).toContain('this run ran the suite and it passed');
+  });
+
+  test('a pass on a head without the owed commit is said so, and runs once', async () => {
+    const effects = fakeEffects({
+      onRun: (call) => {
+        if (call.args.includes('--is-ancestor')) return fail();
+
+        return call.args.at(-1) === 'HEAD' ? ok(`${HEAD}\n`) : undefined;
+      },
+    });
+    const state = {...emptyAuditState(), owedSuiteCommit: 'gone'};
+    const context = {
+      auditFolder: FOLDER,
+      effects,
+      mainRoot: '/main',
+      pr: 12,
+      root: '/x',
+      state,
+    };
+
+    effects.files.set(owedFileOf(12), 'gone\n');
+    await requireOwedSuite(context);
+    await requireOwedSuite(context);
+
+    expect(suiteRuns(effects)).toBe(1);
+    expect(owedCommit(context)).toBe('gone');
+    expect(owedSuiteLine(context, state)).toContain(
+      'passed on this head, which does not hold that commit'
+    );
   });
 
   test('parks when the suite fails, and leaves it owed', async () => {

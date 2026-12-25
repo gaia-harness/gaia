@@ -1,11 +1,13 @@
 /**
  * Runs the model-written check script in the operating system's sandbox:
  * Seatbelt (`sandbox-exec`) on macOS, bubblewrap (`bwrap`) on Linux and WSL2.
- * Everything is denied but reading the system's tools and the one exported
- * tree, and writing to a scratch folder. There is no unsandboxed fallback: with
+ * Everything is denied but reading the system's tools, the install folder of a
+ * tool under the home folder and the one exported tree, and writing to a
+ * scratch folder. There is no unsandboxed fallback: with
  * no working sandbox the script gives no clear answer, and the finding parks.
  */
 import {realpathSync} from 'node:fs';
+import {homedir} from 'node:os';
 import path from 'node:path';
 import {runBoundedAsync} from './bounded-run.js';
 import type {FlowContext} from './state.js';
@@ -34,14 +36,16 @@ export type RunCheckScript = (
 /** How long the script may run on one tree. */
 export const CHECK_TIMEOUT_SECONDS = 60;
 
-/** What one sandboxed run may touch, as real paths: neither sandbox follows a symlink in its rules. */
+/** What one sandboxed run may touch, as real paths: a Seatbelt rule matches only a resolved path. */
 export type SandboxPaths = {
   /** The run's own folder of tool links, first on `PATH`. */
   bin: string;
   /** The only folder the script may write to. */
   scratch: string;
   script: string;
-  /** Tool programs outside the system folders: each file alone, never its folder. */
+  /** Install folders of tools under the home folder (`toolAccess`). */
+  toolFolders?: readonly string[];
+  /** Tool programs outside the system folders, each readable as a file. */
   tools: readonly string[];
   tree: string;
 };
@@ -101,10 +105,17 @@ const seatbeltProfile = ({
   bin,
   scratch,
   script,
+  toolFolders = [],
   tools,
   tree,
 }: SandboxPaths): string => {
-  const readable = subpaths([...MACOS_READABLE, bin, scratch, tree]);
+  const readable = subpaths([
+    ...MACOS_READABLE,
+    ...toolFolders,
+    bin,
+    scratch,
+    tree,
+  ]);
 
   return [
     '(version 1)',
@@ -124,6 +135,7 @@ const bubblewrapArguments = ({
   bin,
   scratch,
   script,
+  toolFolders = [],
   tools,
   tree,
 }: SandboxPaths): string[] => [
@@ -135,7 +147,11 @@ const bubblewrapArguments = ({
   '/proc',
   '--dev',
   '/dev',
-  ...[bin, script, tree, ...tools].flatMap((file) => ['--ro-bind', file, file]),
+  ...[bin, script, tree, ...toolFolders, ...tools].flatMap((file) => [
+    '--ro-bind',
+    file,
+    file,
+  ]),
   '--bind',
   scratch,
   scratch,
@@ -198,9 +214,45 @@ export const readCheckAnswer = (
 const isUnder = (file: string, folders: readonly string[]): boolean =>
   folders.some((folder) => file.startsWith(`${folder}/`));
 
+/**
+ * What the sandbox must open for `program`, a real path, beyond the folders
+ * `platform` always reads: the file itself, and under `home` also its install
+ * folder, the parent of its `bin`. A `bin` directly in the home folder or in a
+ * folder directly in it (`~/.local/bin`), and `~/.local/share`, are shared with
+ * other data, so those give the file alone.
+ */
+export const toolAccess = (
+  program: string,
+  {home, platform}: {home: string; platform: NodeJS.Platform}
+): {folder?: string; tool?: string} => {
+  const readable = platform === 'darwin' ? MACOS_READABLE : LINUX_READABLE;
+
+  if (isUnder(program, readable)) return {};
+
+  const binary = path.dirname(program);
+  const folder = path.dirname(binary);
+  const isOwnFolder =
+    path.basename(binary) === 'bin' &&
+    isUnder(folder, [home]) &&
+    path.dirname(folder) !== home &&
+    folder !== path.join(home, '.local/share');
+
+  return isOwnFolder ? {folder, tool: program} : {tool: program};
+};
+
+// A home folder that does not resolve holds no tool.
+const realHome = (): string => {
+  try {
+    return realpathSync(homedir());
+  } catch {
+    return homedir();
+  }
+};
+
 // The output goes to files the wrapper opens outside the sandbox: a process
 // that leaves the script's group would hold a pipe open past the deadline. The
-// limits bound what such a process can still spend, and what it can write.
+// limits cap each such process's CPU time and the size of each file it writes,
+// never the total.
 const SANDBOX_WRAPPER = [
   `ulimit -t ${CHECK_TIMEOUT_SECONDS} -f 10240 || exit 1`,
   'cd "$1" || exit 1',
@@ -224,17 +276,28 @@ const runCheckInSandbox: RunCheckScript = async (
   effects.mkdir(scratch);
 
   const tools: string[] = [];
+  const toolFolders: string[] = [];
+  const home = realHome();
 
   for (const name of TOOLS) {
-    const program = commandPath(context, name);
+    // `node` on PATH can be a version manager's shim, which needs files in the
+    // home folder.
+    const program =
+      name === 'node' ?
+        realpathSync(process.execPath)
+      : commandPath(context, name);
 
     // The script then fails on the missing tool, which is no clear answer.
     if (program !== undefined) {
       succeeded('ln', effects.run('ln', ['-s', program, path.join(bin, name)]));
 
-      if (!isUnder(program, [...MACOS_READABLE, ...LINUX_READABLE])) {
-        tools.push(program);
-      }
+      const {folder: installFolder, tool} = toolAccess(program, {
+        home,
+        platform: process.platform,
+      });
+
+      if (tool !== undefined) tools.push(tool);
+      if (installFolder !== undefined) toolFolders.push(installFolder);
     }
   }
 
@@ -244,6 +307,7 @@ const runCheckInSandbox: RunCheckScript = async (
     bin,
     scratch,
     script: scriptFile,
+    toolFolders,
     tools,
     tree: treeFolder,
   });
@@ -268,6 +332,9 @@ const runCheckInSandbox: RunCheckScript = async (
     'LANG=C.UTF-8',
     // git stops on a system configuration file it may not read.
     'GIT_CONFIG_NOSYSTEM=1',
+    // A Homebrew node loads its OpenSSL configuration from Homebrew's `etc` at
+    // startup, and stops on a file it may not read.
+    'OPENSSL_CONF=/dev/null',
     ...sandbox,
     path.join(bin, 'bash'),
     scriptFile,
@@ -278,7 +345,7 @@ const runCheckInSandbox: RunCheckScript = async (
 };
 
 /**
- * Whether the sandbox starts here, asked with a script that needs nothing else.
+ * Whether the sandbox and the tools the script is promised start here.
  * An installed bubblewrap is not enough: a kernel setting can still refuse it.
  */
 const isSandboxWorking: CheckRunner['isWorking'] = async (context) => {
@@ -288,7 +355,10 @@ const isSandboxWorking: CheckRunner['isWorking'] = async (context) => {
     const tree = path.join(folder, 'tree');
 
     context.effects.mkdir(tree);
-    context.effects.writeFile(script, 'echo present\n');
+    context.effects.writeFile(
+      script,
+      'git --version >/dev/null && node -e 0 && echo present\n'
+    );
 
     return (await runCheckInSandbox(context, {script, tree})) === 'present';
   } catch {

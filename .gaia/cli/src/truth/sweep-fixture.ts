@@ -48,7 +48,8 @@ export const commitToMain = (): string => {
   return git('rev-parse', 'HEAD');
 };
 
-export const setUpRepo = (): void => {
+/** Makes the repository and its files, for the caller to add to and commit. */
+export const makeRepo = (): void => {
   repo.root = realpathSync(newMainCheckout('truth-stages-'));
   repo.remote = `${repo.root}-remote.git`;
   execGaiaGit(['init', '-q', '--bare', repo.remote], repo.root);
@@ -64,7 +65,10 @@ export const setUpRepo = (): void => {
       readFileSync(path.join(briefs, brief), 'utf8'),
     ]);
   }
+};
 
+export const setUpRepo = (): void => {
+  makeRepo();
   commitToMain();
 };
 
@@ -201,20 +205,85 @@ const BRIEF_TITLES: readonly (readonly [string, string])[] = [
 // A week just begun, so no test comes near its limit.
 const USAGE = 'seven_day\t1\t4102444800\tlive\tFri 00:00\n';
 
+const isTreeRead = (command: string, args: readonly string[]): boolean =>
+  command === 'git' &&
+  path.basename(args[1] ?? '') === 'tree' &&
+  ['branch', 'rev-parse', 'status'].includes(args[2] ?? '');
+
+/**
+ * Answers the git reads that tell whether a judged tree changed (branch, HEAD,
+ * HEAD's tree, status) from the first of each. A run makes them before and after
+ * every model call, eight processes a call, which slows a loaded machine past a
+ * test's time limit. Each is made once more just before `git worktree remove`
+ * takes its tree, or else by `verify`, so a command that changes the tree it
+ * judges still fails its test.
+ */
+const heldTreeReads = () => {
+  const held = new Map<string, ReturnType<Effects['run']>>();
+  const changed: string[] = [];
+
+  // With no folder, every held read is made again.
+  const readAgain = (folder?: string): void => {
+    for (const [key, {stdout}] of held) {
+      const args = JSON.parse(key) as string[];
+
+      if (folder === undefined || args[1] === folder) {
+        if (realEffects.run('git', args).stdout !== stdout) {
+          changed.push(`git ${args.join(' ')}`);
+        }
+
+        held.delete(key);
+      }
+    }
+  };
+
+  return {
+    run: (...[command, args, options]: Parameters<Effects['run']>) => {
+      if (!isTreeRead(command, args)) {
+        if (args[2] === 'worktree' && args[3] === 'remove') {
+          readAgain(args.at(-1));
+        }
+
+        return realEffects.run(command, args, options);
+      }
+
+      const key = JSON.stringify(args);
+      const result = held.get(key) ?? realEffects.run(command, args, options);
+
+      held.set(key, result);
+
+      return result;
+    },
+    verify: (): void => {
+      readAgain();
+
+      if (changed.length > 0) {
+        throw new Error(
+          `the command changed its tree: ${changed.splice(0).join(', ')}`
+        );
+      }
+    },
+  };
+};
+
 /**
  * `answers` replaces the default model answers, by brief; an `Error` fails the
- * call. `onRun` answers a command in place of the real one.
+ * call. `onRun` answers a command in place of the real one. Set
+ * `isTreeChanged` when an answer changes the judged tree, so git reads it each time.
  */
 export const world = ({
   answers = {},
   costUsd = 0.1,
+  isTreeChanged = false,
   onRun,
 }: {
   answers?: Partial<typeof ANSWERS>;
   costUsd?: number;
+  isTreeChanged?: boolean;
   onRun?: (command: string) => ReturnType<Effects['run']> | undefined;
 } = {}) => {
   const calls: Call[] = [];
+  const treeReads = heldTreeReads();
   const effects: Effects = {
     ...realEffects,
     run: (command, args, options) =>
@@ -225,7 +294,8 @@ export const world = ({
           stderr: '',
           stdout: args.includes('windows') ? USAGE : '',
         }
-      : realEffects.run(command, args, options)),
+      : isTreeChanged ? realEffects.run(command, args, options)
+      : treeReads.run(command, args, options)),
     spawnDetached: (spec: DetachedSpec) => {
       const folder = path.dirname(spec.stdoutFile);
       const rows = JSON.parse(
@@ -259,8 +329,17 @@ export const world = ({
       return {exited: Promise.resolve({code: 0, signal: null}), pid: 1};
     },
   };
-  const truth = async (line: string, cwd = repo.root): Promise<number> =>
-    createTruthCommand(effects, () => cwd)(line.split(' '));
+
+  const truth = async (line: string, cwd = repo.root): Promise<number> => {
+    const exitCode = await createTruthCommand(
+      effects,
+      () => cwd
+    )(line.split(' '));
+
+    treeReads.verify();
+
+    return exitCode;
+  };
 
   return {calls, truth};
 };

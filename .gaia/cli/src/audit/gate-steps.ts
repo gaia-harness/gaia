@@ -6,6 +6,8 @@ import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 
 export type GateResult = {
+  /** The failed step's own output, without that of a step run beside it. */
+  failedLog?: string;
   failedStep?: string;
   isPassing: boolean;
   logFile: string;
@@ -168,7 +170,12 @@ export const runSteps = async (
 
       if (failed.abandoned !== undefined) throw failed.abandoned.error;
 
-      return {failedStep: failed.name, isPassing: false, logFile};
+      return {
+        failedLog: failed.log,
+        failedStep: failed.name,
+        isPassing: false,
+        logFile,
+      };
     }
 
     for (const run of runs) {

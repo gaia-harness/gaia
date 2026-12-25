@@ -12,7 +12,7 @@ import {lastFindingNumber} from './finding-numbers.js';
 import {threatModelFile} from './machinery.js';
 import {minorLimits} from './minor-limits.js';
 import {readPrompt, unfinishedPark} from './model.js';
-import {absorbReReport, namedSeverity} from './re-report.js';
+import {absorbReReport, citedLine, namedSeverity} from './re-report.js';
 import {
   branchFiles,
   growIndex,
@@ -304,7 +304,7 @@ export const addFindings = (
         isFlaggedSecurity: entry.security === true,
         isSecurity: entry.security === true,
         ...(entry.sibling === true ? {isSibling: true} : {}),
-        line: Number.isInteger(entry.line) ? (entry.line as number) : undefined,
+        line: citedLine(entry.line),
         notes: [],
         outcome: 'open',
         ...(raisedAt === '' ? {} : {raisedAt}),

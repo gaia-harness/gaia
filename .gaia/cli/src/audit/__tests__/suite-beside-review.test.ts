@@ -1,15 +1,15 @@
 /** The full test suite a fix owes, beside the fix review and through to the run's end. */
 import {describe, expect, test} from 'vitest';
+import {FixAbandoned} from '../fix-abandoned.js';
 import type {AuditStop} from '../model.js';
+import {runSuite} from '../suite.js';
 import {deferred} from './deferred.js';
 import type {FakeEffects} from './fake-effects.js';
 import {ok} from './fake-effects.js';
-import {MAJOR, stopOf} from './run-harness.js';
+import {finding} from './fix-world.js';
+import {fixesOf, MAJOR, MINOR, stopOf} from './run-harness.js';
 import {OWED_FILE, suiteFinding, suiteHarness} from './suite-harness.js';
 import type {SuiteAnswer} from './suite-harness.js';
-
-const fixesOf = (log: readonly string[]): string[] =>
-  log.filter((line) => line.startsWith('fix '));
 
 /** The files a run leaves when it stops while its suite runs. */
 const stoppedRun = async (): Promise<Map<string, string>> => {
@@ -20,6 +20,73 @@ const stoppedRun = async (): Promise<Map<string, string>> => {
   return (run.context.effects as FakeEffects).files;
 };
 
+// Two Minors whose shared last-round fix leaves both open: abandoned, or
+// standing when `isShared`.
+const retryMinorsAlone = async (
+  isShared: boolean
+): Promise<{
+  fixed: [string, string[]][];
+  offered: (readonly string[] | undefined)[];
+}> => {
+  const minors = [MINOR, {...MINOR, line: 40}];
+  const run = suiteHarness(
+    {
+      reviews: {
+        'fix-review-1': [MAJOR],
+        'fix-review-2': minors,
+        review: [MAJOR],
+      },
+    },
+    []
+  );
+  const {runFix} = run.steps;
+  const fixed: [string, string[]][] = [];
+  const offered: (readonly string[] | undefined)[] = [];
+  const effects = run.context.effects as FakeEffects;
+  const {files, run: runCommand} = effects;
+  const {machineryRoot} = run.context;
+
+  run.context.isUnacceptedAuthored = () => true;
+  // The scoped fix review, which re-checks what a later retry claims.
+  files.set(
+    `${machineryRoot}/.gaia/audit/prompts/review-delta.md`,
+    'Review the delta.'
+  );
+  effects.run = (command, args, options) =>
+    args.includes('--name-only') ?
+      ok('src/a.ts\0')
+    : runCommand(command, args, options);
+
+  run.steps.runFix = async (...args) => {
+    fixed.push([args[1], args[2].map(({id}) => id)]);
+
+    if (args[1].startsWith('last-round-retry')) {
+      offered.push(...args[2].map((entry) => args[3]?.earlierPathsOf?.(entry)));
+    }
+
+    const outcome = await runFix(...args);
+
+    if (args[1] !== 'last-round') return outcome;
+
+    for (const entry of args[2]) {
+      entry.outcome = 'open';
+      entry.notes.push('fix 1 failed: the gate failed');
+    }
+
+    if (isShared) return outcome;
+
+    return {
+      ...outcome,
+      abandoned: new FixAbandoned('the gate failed', 'the gate failed'),
+      isCommitted: false,
+    };
+  };
+
+  await stopOf(run);
+
+  return {fixed, offered};
+};
+
 describe('the suite beside a fix review', () => {
   test('both run at once, and what each found is read', async () => {
     const run = suiteHarness(
@@ -28,14 +95,14 @@ describe('the suite beside a fix review', () => {
     );
     const suiteStart = deferred();
     const reviewStart = deferred();
-    const {runReview, runSuite} = run.steps;
+    const {runReview, runSuite: answerSuite} = run.steps;
 
     // Each answers only once the other has started, so one after the other hangs.
     run.steps.runSuite = async (...args) => {
       suiteStart.resolve(undefined);
       await reviewStart.promise;
 
-      return runSuite(...args);
+      return answerSuite(...args);
     };
 
     run.steps.runReview = async (...args) => {
@@ -118,7 +185,7 @@ describe('the suite beside a fix review', () => {
     const run = suiteHarness({reviews: {review: [MAJOR]}}, []);
     const effects = run.context.effects as FakeEffects;
     const {run: runCommand} = effects;
-    const {runReview, runSuite} = run.steps;
+    const {runReview, runSuite: answerSuite} = run.steps;
     let status = '';
     let treeBefore: string | undefined;
 
@@ -130,7 +197,7 @@ describe('the suite beside a fix review', () => {
     run.steps.runSuite = async (...args) => {
       status = '?? tmp';
 
-      return runSuite(...args);
+      return answerSuite(...args);
     };
 
     run.steps.runReview = async (...args) => {
@@ -147,6 +214,71 @@ describe('the suite beside a fix review', () => {
     expect(treeBefore).not.toContain('tmp');
   });
 
+  test('Minors first tried together in the last round are each retried alone', async () => {
+    const {fixed, offered} = await retryMinorsAlone(false);
+
+    expect(fixed.slice(-2)).toEqual([
+      ['last-round-retry-1', ['fix-review-2#1']],
+      ['last-round-retry-2', ['fix-review-2#2']],
+    ]);
+    // The second retry may claim what the first one committed.
+    expect(offered).toEqual([[], ['src/a.ts']]);
+  });
+
+  test('a retry may claim what a standing shared fix committed', async () => {
+    const {offered} = await retryMinorsAlone(true);
+
+    expect(offered).toEqual([['src/a.ts'], ['src/a.ts']]);
+  });
+
+  test('a suite that changes the tree does not cost the review beside it', async () => {
+    const run = suiteHarness({reviews: {review: [MAJOR]}}, []);
+    let isKept: boolean | undefined;
+    const {runReview} = run.steps;
+
+    // The park `runSuite` throws, as the review's own tree check receives it.
+    run.steps.runSuite = async (context) => {
+      let status = '';
+
+      return runSuite(
+        {
+          ...context,
+          effects: {
+            ...context.effects,
+            run: (command, args, options) => {
+              if (!args.includes('--porcelain')) {
+                return context.effects.run(command, args, options);
+              }
+
+              const answer = ok(status);
+              status = '?? left.txt\n';
+
+              return answer;
+            },
+          },
+        },
+        'x'
+      );
+    };
+
+    run.steps.runReview = async (...args) => {
+      const {beside} = args[0];
+
+      if (args[1].step === 'fix-review-1' && beside !== undefined) {
+        isKept = await Promise.resolve(beside.settled).then(
+          () => false,
+          (error: unknown) => beside.isOwnTreeChange?.(error)
+        );
+      }
+
+      return runReview(...args);
+    };
+
+    await stopOf(run);
+
+    expect(isKept).toBe(true);
+  });
+
   test('a suite that timed out runs again only after the review beside it', async () => {
     const run = suiteHarness({reviews: {review: [MAJOR]}}, ['timeout', 'pass']);
 
@@ -161,6 +293,30 @@ describe('the suite beside a fix review', () => {
     ]);
   });
 
+  test('a repair of the suite after the final gate has that gate run again', async () => {
+    const run = suiteHarness({}, ['fail', 'pass']);
+    const {repairFinalGate} = run.steps;
+    let gates = 0;
+
+    // The first final gate commits a repair, whose fix review the suite runs beside.
+    run.steps.repairFinalGate = async (context) => {
+      gates += 1;
+
+      if (gates > 1) return repairFinalGate(context);
+
+      run.log.push('final gate');
+
+      return run.steps.runFix(context, 'final-gate-repair', [
+        finding({id: 'final-gate#1', source: 'final-gate'}),
+      ]);
+    };
+
+    expect(await stopOf(run)).toBeUndefined();
+    expect(
+      run.log.filter((line) => /^(?:final gate|fix test-suite)$/u.test(line))
+    ).toEqual(['final gate', 'fix test-suite', 'final gate']);
+  });
+
   test('a failing suite whose repair commits nothing parks the run', async () => {
     const run = suiteHarness({reviews: {review: [MAJOR]}}, [
       'fail',
@@ -169,12 +325,18 @@ describe('the suite beside a fix review', () => {
     ]);
     const {runFix} = run.steps;
 
-    run.steps.runFix = async (...args) =>
-      args[1] === 'test-suite' ?
-        {after: 'c3', before: 'c3', heldOut: [], isCommitted: false}
-      : runFix(...args);
+    run.steps.runFix = async (...args) => {
+      if (args[1] !== 'test-suite') return runFix(...args);
+
+      // The fixer disputed it, and the brief check agreed.
+      for (const entry of args[2]) entry.outcome = 'disputed';
+
+      return {after: 'c3', before: 'c3', heldOut: [], isCommitted: false};
+    };
 
     expect(await stopOf(run)).toMatchObject({verdict: 'parked'});
+    // Left open, so the comment lists it as blocking the merge.
+    expect(suiteFinding(run)?.outcome).toBe('open');
   });
 });
 

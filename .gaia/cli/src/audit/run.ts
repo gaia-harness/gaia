@@ -11,8 +11,9 @@
  * prose-checked in turn out of the same prose checks, a pass left one check
  * getting a second so its fix is reread. In the specialist route a full test
  * suite still failing after those rounds gets one repair with one fix review
- * (`settleSuite`). The flow returns on clean and throws `AuditStop` to park;
- * nothing else in it can add a round.
+ * (`settleSuite`); when that repair lands after the final gate, the gate runs
+ * again, with one fix review of what it repairs (`reviewOnce`). The flow returns
+ * on clean and throws `AuditStop` to park.
  */
 import {
   settleAcceptedByDesign,
@@ -21,6 +22,7 @@ import {
 } from './accept-settle.js';
 import {firstReviews, reviewOnce, specialistRounds} from './bounded-rounds.js';
 import type {FirstFindings} from './bounded-rounds.js';
+import {excludeUntracked} from './fix-exclude.js';
 import {recordUnchangedSiblings} from './fix-siblings.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
@@ -176,6 +178,9 @@ const lightReview = async (flow: Flow): Promise<FirstFindings | undefined> => {
   context.state.reviewedHead = context.preAuditHead;
 
   if (await lightRoute(flow, findings)) return undefined;
+
+  // The PR review's guard refuses untracked files, and no fix has hidden them yet.
+  excludeUntracked(context);
 
   const reviewed = await withReopened(context, async () =>
     steps.runPrReview(context)
