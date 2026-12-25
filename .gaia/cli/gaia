@@ -27765,6 +27765,8 @@ var recordFindingSchema = external_exports.strictObject({
   failure_scenario: external_exports.string().optional(),
   file: external_exports.string(),
   id: external_exports.string().optional(),
+  /** Two findings of one line were joined into it (`Finding.isJoined`). */
+  joined: external_exports.boolean().optional(),
   line: external_exports.number().int().optional(),
   /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a reopened authored Minor's next fix reads, as does, outside a `--loop` run, that of a raise that replaces a carried one, and in a `--loop` run any carried finding's next fix and the judge. */
   notes: external_exports.array(external_exports.string()).optional(),
@@ -30313,6 +30315,7 @@ var toRecordFinding = ({
   id,
   isCarriedChallenged,
   isChallenged,
+  isJoined,
   isSibling,
   line,
   notes,
@@ -30333,6 +30336,7 @@ var toRecordFinding = ({
     ...failureScenario === "" ? {} : { failure_scenario: failureScenario },
     file: file2,
     id,
+    ...isJoined === true ? { joined: true } : {},
     ...line === void 0 ? {} : { line },
     ...fixerNotes.length === 0 ? {} : { notes: fixerNotes },
     outcome,
@@ -31711,6 +31715,7 @@ var carriedFields = (prior) => ({
   // A record holds no security finding, so a mark this run's set adds is never
   // the finding's own flag.
   isFlaggedSecurity: false,
+  ...prior.joined === true ? { isJoined: true } : {},
   isSecurity: false,
   ...prior.sibling === true ? { isSibling: true } : {},
   ...prior.line === void 0 ? {} : { line: prior.line },
@@ -34133,6 +34138,7 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
     );
     const [sibling] = isKnown ? [] : addFindings(context, "sibling", [raw]);
     if (sibling !== void 0) {
+      if (origin.isJoined === true) sibling.isJoined = true;
       if (!isStale3 && (changed2 === void 0 || changed2.has(file2))) {
         sibling.notes.push(
           "the fixer reported it in code the pull request changes, or git could not list those: left open"
@@ -34246,6 +34252,7 @@ var joinInto = (kept, other) => {
     kept.challengerText = other.challengerText;
     kept.isChallenged = other.isChallenged;
   }
+  kept.isJoined = true;
   kept.failureScenario = `${JOINED_NOTICE}
 First: ${quoted(kept)}
 Second: ${quoted(other)}`;
@@ -38395,7 +38402,8 @@ var provePreexisting = async (context, finding, runner) => {
 
 // src/audit/preexisting-settle.ts
 var isUnfixedPark = (context, finding) => {
-  if (!isFlagged(finding) || !isCriticalOrMajor(finding) || finding.challenger === "requirement-conflict" || finding.discardedTestTargets !== void 0 || finding.source.startsWith("security-test-")) {
+  if (!isFlagged(finding) || !isCriticalOrMajor(finding) || // The check proves one behavior, and a joined entry holds two.
+  finding.isJoined === true || finding.challenger === "requirement-conflict" || finding.discardedTestTargets !== void 0 || finding.source.startsWith("security-test-")) {
     return false;
   }
   return finding.outcome === "open" || isProtectedCritical(finding) || finding.outcome === "scope-exceeded" && !isAcceptedFinding(settlingAccepts(context.state), finding);

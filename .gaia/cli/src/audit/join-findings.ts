@@ -47,6 +47,7 @@ const joinInto = (kept: Finding, other: Finding): void => {
     kept.isChallenged = other.isChallenged;
   }
 
+  kept.isJoined = true;
   kept.failureScenario = `${JOINED_NOTICE}\nFirst: ${quoted(kept)}\nSecond: ${quoted(other)}`;
   kept.summary = `${kept.summary}; also on this line: ${other.summary}`;
   kept.notes.push(...other.notes, `joined with ${other.id}`);

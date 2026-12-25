@@ -1,11 +1,13 @@
-import {describe, expect, test} from 'vitest';
+import {describe, expect, test, vi} from 'vitest';
+import type {CheckRunner} from '../check-sandbox.js';
 import {renderComment} from '../comment.js';
 import {JOINED_NOTICE, joinSameLine} from '../join-findings.js';
+import {recordPreexisting} from '../preexisting-settle.js';
 import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {summary as commentSummary} from './comment-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
-import {finding, flowContext} from './fix-world.js';
+import {finding, flowContext, newWorld, worldEffects} from './fix-world.js';
 import {harness, MAJOR, MINOR} from './run-harness.js';
 
 const HEAD = 'a'.repeat(40);
@@ -149,6 +151,28 @@ test('of two defects on one line, the one left standing is still fixed when the 
   await runFlow(run.context, run.steps);
 
   expect(fixed).toEqual(['counts one too many']);
+});
+
+test('an entry joined from two security findings stays in the park: the check of the merge base never gets it', async () => {
+  const security = {isFlaggedSecurity: true, isSecurity: true} as const;
+  const {state} = join([
+    first({...security, severity: 'Major'}),
+    second({...security, severity: 'Critical'}),
+  ]);
+  const context = flowContext(worldEffects(newWorld()), async () => {
+    throw new Error('no call');
+  });
+  const isWorking = vi.fn<CheckRunner['isWorking']>(async () => false);
+  const [entry] = state.findings;
+
+  const parking = await recordPreexisting(context, state.findings, {
+    isWorking,
+    run: async () => 'present',
+  });
+
+  expect(isWorking).not.toHaveBeenCalled();
+  expect(parking).toEqual([entry]);
+  expect(entry).toMatchObject({isJoined: true, outcome: 'open'});
 });
 
 test('one defect both reviews raise is fixed as one entry', async () => {
