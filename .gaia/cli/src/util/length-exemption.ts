@@ -9,7 +9,7 @@
 export const EXEMPTION_NAME = 'gaia-line-limit';
 
 /** What a marker comment says, the same in every comment style. */
-export const LENGTH_MARKER = `${EXEMPTION_NAME}: exempt until this file is split`;
+const LENGTH_MARKER = `${EXEMPTION_NAME}: exempt until this file is split`;
 
 /** The whole comment that exempts a TypeScript file from ESLint's `max-lines`: the reason tells it apart from one a person wrote. */
 export const LINT_EXEMPTION = `/* eslint-disable max-lines -- ${EXEMPTION_NAME}: this file is due a split */`;
