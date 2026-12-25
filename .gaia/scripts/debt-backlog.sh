@@ -103,9 +103,12 @@ command -v jq >/dev/null 2>&1 || die "jq is not installed; the backlog pass cann
 # jq definitions both programs share.
 # shellcheck disable=SC2016
 path_definitions='
-  def body_path:
-    [ (.body // "") | match("([^\\s`:\u0027\"()]+):[0-9]+(?![0-9])"; "g") | .captures[0].string
-      | select(contains("/") or contains(".")) ][0];
+  # The characters a body token stops at, as the inside of a regex class.
+  def stops: "\\s`:\u0027\"()";
+  def body_token:
+    [ (.body // "") | match("([^" + stops + "]+):[0-9]+(?![0-9])"; "g") | .captures[0]
+      | select(.string | contains("/") or contains(".")) ][0];
+  def body_path: body_token | .string;
   def cluster_path:
     if (.key | type) == "object" and (.key.path | type) == "string" and (.key.path | length) > 0
     then .key.path else body_path end;
@@ -114,15 +117,16 @@ path_definitions='
       ({}; .[$line[1]] = ($line[0] | split(" ")[2]));
   def names($path): ($path | ltrimstr("./")) as $plain | . == $plain or endswith("/" + $plain);
   # A body token stops at whitespace, so `dir/A B.md:1` yields `B.md`: the
-  # longest tracked name with a space that the body cites and that ends so.
+  # longest tracked name with a space that ends where the body cites that token.
   def spaced_name($objects; $token):
-    (.body // "") as $body
+    body_token as $found
+    | (.body // "")[: (($found.offset // 0) + ($found.length // 0))] as $cited
     | [ $objects | keys_unsorted[] | select(contains(" ")) | split("/") as $parts
         | range(0; $parts | length) as $start | $parts[$start:] | join("/")
         | . as $name
         | select(contains(" ") and endswith($token)
-            and ($name == $token or ($name[:-($token | length)] | test("\\s$")))
-            and ($body | contains($name + ":"))) ]
+            and ($name[:-($token | length)] | test("[" + stops + "]$"))
+            and ($cited | endswith($name))) ]
     | max_by(length);
   # The cited path as $objects spells it, or null. The legacy package root maps
   # as in debt-path-probe.sh, held without a slash for the same reason.
@@ -130,11 +134,11 @@ path_definitions='
     ($path | ltrimstr("./")) as $plain
     | (if (.key | type) == "object" and .key.path == $path then null
        else spaced_name($objects; $plain) end)
-      // first(
-           ($plain, ($plain | sub("^[\\[*_<{~|]+"; "")))
-           | ., (select(startswith("frontend" + "/")) | "apps/web/" + ltrimstr("frontend" + "/"))
-           | . as $name
-           | select(any($objects | keys_unsorted[]; names($name))))
+      // ([ ($plain, ($plain | sub("^[\\[*_<{~|]+"; "")))
+            | ., (select(startswith("frontend" + "/")) | "apps/web/" + ltrimstr("frontend" + "/")) ] as $spellings
+          # An exact path under any spelling beats a path that only ends in one.
+          | first($spellings[] | select(. as $name | $objects | has($name)))
+            // first($spellings[] | . as $name | select(any($objects | keys_unsorted[]; names($name)))))
       // null;
   def state_in($objects; $path):
     if $path == null then null
@@ -258,12 +262,16 @@ if [ -n "$record_number" ]; then
     | cluster_path as $path
     | tree_objects($screened) as $objects
     | tree_objects($tree) as $default_objects
+    | ($default_objects + tree_objects($checkout) + $objects
+       + (reduce ($deleted | split("\n")[] | select(. != "")) as $gone ({}; .[$gone] = true))) as $known
     # A path no tree or deletion names is misread, not gone: it never matches.
-    | ($path != null
-       and cited_name($default_objects + tree_objects($checkout) + $objects
-             + (reduce ($deleted | split("\n")[] | select(. != "")) as $gone ({}; .[$gone] = true));
-             $path) == null) as $unresolved
-    | (if $path == null then null else cited_name($objects; $path) // $path | ltrimstr("./") end) as $name
+    | ($path != null and cited_name($known; $path) == null) as $unresolved
+    # The changed names too: a staged file the screened HEAD lacks is in none of its objects.
+    | (if $path == null then null
+       else cited_name($known
+              + (reduce ($changed | split("\u0000")[] | select(. != "")) as $file ({}; .[$file] = true));
+              $path) // $path | ltrimstr("./")
+       end) as $name
     | {issue: $number, updated_at: $updated_at, path: $path,
        file_state:
          (if $unresolved then "unresolved" else state_in($default_objects; $path) end),

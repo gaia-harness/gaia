@@ -386,6 +386,15 @@ comment_fixtures() {
   [ "$output" = "gaia-next: --backlog is not a readable JSON array: $BATS_TEST_TMPDIR/missing.json" ]
 }
 
+@test "an empty report, left by a refused backlog pass, fails rather than reading as no work" {
+  backlog 7 "body"
+  : > "$BATS_TEST_TMPDIR/report.json"
+  debt
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"--report has no candidates array"* ]]
+}
+
 @test "an unreadable park-reasons file fails the pick with exit 1 rather than reading as not parked" {
   GH_PRS='1\tfeat/1-plan-work\n'
   GAIA_NEXT_PARK_REASONS_FILE="$BATS_TEST_TMPDIR/missing.json" pick

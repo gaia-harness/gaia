@@ -249,6 +249,63 @@ cites() {
   cites 'see frontend/app/x.ts:3' apps/web/app/x.ts
 }
 
+@test "a citation of a spaced name in parentheses voids the record when the file changes" {
+  cites 'see `wiki/concepts/Local Sync (Concept).md:12`' 'wiki/concepts/Local Sync (Concept).md'
+}
+
+# track <file>...: commits each file into the fixture repository.
+track() {
+  local file
+  for file in "$@"; do
+    mkdir -p "$REPOSITORY/${file%/*}"
+    printf 'cited\n' >"$REPOSITORY/$file"
+    git -C "$REPOSITORY" add -- "$file"
+  done
+  git -C "$REPOSITORY" -c user.name=t -c user.email=t@example.com commit -q -m track
+}
+
+# hand_back_body <body>: hands back a keyless issue 1 whose body is <body>.
+hand_back_body() {
+  write_backlog "$(issue 1 - - "" code "$1" | jq -c --arg at "$ISSUE_UPDATED_AT" '. + {updatedAt: $at}')"
+  hand_back 1
+}
+
+@test "the record follows the page cited first, not a longer name cited later" {
+  handback_repository
+  track 'wiki/Git Flow.md' 'wiki/PR Merge Flow.md'
+  hand_back_body 'see wiki/Git Flow.md:20 and wiki/PR Merge Flow.md:5'
+  printf 'second\n' >"$REPOSITORY/wiki/Git Flow.md"
+  git -C "$REPOSITORY" add wiki
+  git -C "$REPOSITORY" -c user.name=t -c user.email=t@example.com commit -q -m change
+  skipping
+  [ "$(field '.candidates')" = '[1]' ]
+}
+
+@test "a legacy-root citation follows the real file, not one that only ends in it" {
+  handback_repository
+  track 'fixtures/frontend/x.json' 'apps/web/x.json'
+  hand_back_body 'see frontend/x.json:3'
+  printf 'second\n' >"$REPOSITORY/apps/web/x.json"
+  git -C "$REPOSITORY" add apps
+  git -C "$REPOSITORY" -c user.name=t -c user.email=t@example.com commit -q -m change
+  skipping
+  [ "$(field '.candidates')" = '[1]' ]
+}
+
+@test "a bold citation of a staged file the checkout does not hold hides nothing" {
+  handback_repository
+  git -C "$REPOSITORY" switch -q -c ahead
+  track src/new.sh
+  git -C "$REPOSITORY" update-ref refs/remotes/origin/main HEAD
+  git -C "$REPOSITORY" switch -q main
+  mkdir -p "$REPOSITORY/src"
+  printf 'staged\n' >"$REPOSITORY/src/new.sh"
+  git -C "$REPOSITORY" add src/new.sh
+  hand_back_body 'see **src/new.sh:12**'
+  skipping
+  [ "$(field '.candidates')" = '[1]' ]
+}
+
 @test "a cited path that names no file, past or present, hides nothing" {
   handback_repository
   write_backlog "$(issue 1 - - "" code 'see src/never.sh:1' | jq -c --arg at "$ISSUE_UPDATED_AT" '. + {updatedAt: $at}')"
