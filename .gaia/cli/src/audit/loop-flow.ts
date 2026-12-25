@@ -5,6 +5,12 @@
  * named criterion, never left untracked.
  */
 import {authoredLines} from './authored-lines.js';
+import {
+  firstReviews,
+  prReviewPath,
+  settleSuite,
+  specialistRounds,
+} from './bounded-rounds.js';
 import {confirmedFindings, publicName} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
@@ -32,10 +38,10 @@ import {
 } from './parked-minors.js';
 import {fixAndHold, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
-import {finishFlow, prReviewPath, specialistRounds} from './run.js';
-import {firstReviewRange} from './scoped-review.js';
+import {finishFlow} from './run.js';
 import type {Finding, FlowContext, LoopContext} from './state.js';
 import {isFixerNote, logEvent, PROSE_SOURCE} from './state.js';
+import {newSuiteState} from './suite.js';
 
 /** The steps the loop orders; vitest swaps in fakes. */
 export type LoopSteps = FlowSteps & {
@@ -104,6 +110,7 @@ const followMinorRedirects = async (
     ),
     'last-fix-review'
   );
+  await settleSuite(flow);
   await recordStanding(flow);
   parkOnStanding(flow.context);
 };
@@ -220,13 +227,20 @@ const withLoop = async (
   logEvent(context, {kind: 'route', reason, route: 'loop'});
 
   try {
-    await body({context: {...context, loop}, heldOut: [], steps}, loop);
+    await body(
+      {
+        context: {...context, loop, suite: newSuiteState()},
+        heldOut: [],
+        steps,
+      },
+      loop
+    );
   } finally {
     markAuthorship(context, loop);
   }
 };
 
-/** Runs the full loop after the brief: review, the bounded fix, the PR review, the gates, CI. */
+/** Runs the full loop after the brief: both reviews, the bounded fix, the last round, the gates, CI. */
 export const runLoopFlow = async (
   context: FlowContext,
   steps: LoopSteps = loopSteps
@@ -235,17 +249,7 @@ export const runLoopFlow = async (
     context,
     {reason: 'the full review-and-fix loop was asked for (--loop)', steps},
     async (flow, loop) => {
-      const {range, scope} = firstReviewRange(flow.context, {
-        isSpecialist: true,
-      });
-      const findings = await steps.runReview(
-        flow.context,
-        {label: 'Review', scope, step: 'review'},
-        range
-      );
-
-      context.state.reviewedHead = context.preAuditHead;
-      await specialistRounds(flow, findings);
+      await specialistRounds(flow, await firstReviews(flow));
       await lastRoundAndFinish(flow, loop);
     }
   );

@@ -166,12 +166,11 @@ export const seedAccepts = (
   );
 };
 
-/** What the run that a person's accepts at `HEAD` end holds, over the park in `effects`. */
+/** What an audit at `HEAD` over the park and accepts in `effects` holds. One the accepts do not end throws, with `state` filled so far. */
 export const rerunAcceptedPark = async (
-  effects: FakeEffects
+  effects: FakeEffects,
+  state: AuditState = emptyAuditState()
 ): Promise<AuditState> => {
-  const state = emptyAuditState();
-
   await auditFlow({
     call: () => {
       throw new Error('no model call may run');

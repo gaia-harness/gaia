@@ -44,7 +44,8 @@ const unofferedReason = (
     : `: ${publicDetail}`
   }`.slice(0, 300);
 
-// Outside the full loop, `authoredOpenMinors` says when a Minor is retried.
+// Outside the full loop, `authoredOpenMinors` and `sharedAbandonMinors` say when a
+// Minor is retried.
 const unclaimedNote = (
   {context}: FixSession,
   {round}: Pick<FixRecord, 'round'>
@@ -135,7 +136,7 @@ export const settleAbandonedFix = async (
       // authored Minor charged only with such paths stays open rather than
       // count as past its own budget. The full loop retries it in a later fix
       // round, or parks on it with none to follow; any other flow records it,
-      // unless `authoredOpenMinors` takes it again.
+      // unless `authoredOpenMinors` or `sharedAbandonMinors` takes it again.
       if (
         unclaimedIds.includes(finding.id) &&
         (isMinorsOnly || isFixableMinor(context, finding))

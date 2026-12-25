@@ -10,6 +10,12 @@ import type {Writer} from './fix-writer.js';
 import type {Finding, FlowContext} from './state.js';
 import {git, isRecord, stringOrEmpty} from './step-helpers.js';
 
+/**
+ * The files the round's earlier fixes changed, which a finding's repair may be
+ * claimed on without committing one; none when the claim would not count.
+ */
+export type EarlierPathsOf = (finding: Finding) => readonly string[];
+
 export type FixerEntry = {
   changedPaths: string[];
   disposition: string;
@@ -46,6 +52,11 @@ export type FixSession = {
     /** The undeclared untracked files a drop deleted. */
     stray: string[];
   };
+  /**
+   * Asked for the fixer's briefing, and again when its answer is read: a
+   * security finding this fix raises in between ends the offer.
+   */
+  earlierPathsOf: EarlierPathsOf;
   /** The round's opening prompt, sent again while no session exists. */
   fixerPrompt: string;
   /** The fixer's session id, for its continuations. */
@@ -62,7 +73,7 @@ export type FixSession = {
   listedFiles?: ReadonlyMap<string, readonly string[]>;
   /** The release manifest drift the round opened with; undefined when the check gave no report or did not run. */
   manifestBaseline?: ReadonlySet<string>;
-  /** Files a restore removed because its tree never held them: no longer the fix's to stage. */
+  /** Files no longer the fix's to stage: a restore removed them because its tree never held them, or the round's earlier fix deleted them. */
   removedPaths?: Set<string>;
   /** The gate steps repaired so far, across this fix's gate and its rerun after a drop. */
   repairedSteps: Set<string>;

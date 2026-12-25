@@ -14,6 +14,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **A specialist audit finishes sooner:** `gaia audit run --specialist`, and `--loop` with it, now runs both of its first reviews at the same time, and can run your full test suite and the check of its own new comments and docs beside a review of a fix. What they find is fixed together where it can be, so fewer findings cost a fix round of their own. A run still never ends clean before the suite passes on every fix that could affect it (#4560, #4563, #4564).
+
 ### Fixed
 
 - **Clearer audit and cost text:** when the audit's review is refused a path, it is now told to open a file its prompt names with the Read tool; its requirement step no longer expects a pull request's issues grouped by who wrote them; and the cost help no longer promises a box where one line prints (#4484, #4271, #4486).

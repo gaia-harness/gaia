@@ -9,11 +9,13 @@ import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
 import type {Deferral} from './minor-rubric.js';
-import type {CallResult, CallSpec} from './model.js';
+import type {Beside, CallResult, CallSpec} from './model.js';
 import type {PreexistingProof} from './preexisting-check.js';
 import type {ProseBudget} from './prose-check.js';
 import type {SpecialistAuditSignal} from './signal.js';
+import type {SuiteState} from './suite.js';
 import type {TierPlan} from './tier.js';
+import type {WordingState} from './wording-beside.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
 export const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
@@ -23,6 +25,16 @@ export const PR_BODY_FILE = 'PR body';
 
 /** The source every prose finding carries. */
 export const PROSE_SOURCE = 'prose-check';
+
+/** The source of the finding a failing full test suite raises: only a passing suite settles it. */
+export const SUITE_SOURCE = 'test-suite';
+
+/** How the reason of a park on a failing test suite starts; the comment says each blocks the merge. */
+export const suiteFailureReasons = {
+  changedTree: 'the test suite failed and changed the tree it ran in',
+  owed: 'the full test suite fails',
+  repaired: 'the full test suite still fails after its repair',
+} as const;
 
 /** Finding severities, most severe first. */
 export const severities = ['Critical', 'Major', 'Minor'] as const;
@@ -261,6 +273,8 @@ export type AuditState = {
   leftovers: Leftover[];
   /** What the advisory oracles found, once they ran: surfaced high or critical advisories, and the oracles with no result. */
   oracles?: {advisories: number; unfinished: readonly string[]};
+  /** The commit whose full test suite an earlier run left owed, when this run started. */
+  owedSuiteCommit?: string;
   /**
    * The finding ids an accepted park's record holds or its sibling and stale
    * reference summaries name, and every head's accepts hold, on its rerun
@@ -272,9 +286,10 @@ export type AuditState = {
   prReviewedHead?: string;
   requirements: Requirement[];
   /**
-   * The head the run's first review read, set once it finished (in the prose
-   * tier, once the prose check that stands in for it passed): a later run
-   * may review only what changed since. A default run that escalates unsets it
+   * The head the run's first review read, set once it finished, unless the
+   * PR reviewer changed the tree beside it (in the prose tier, once the prose
+   * check that stands in for it passed): a later run may review only what
+   * changed since. A default run that escalates unsets it
    * until the specialist review finishes.
    */
   reviewedHead?: string;
@@ -291,6 +306,8 @@ export type AuditState = {
   sources: BriefSources | undefined;
   /** Set by the default flow: whether the specialist audit is offered, and why. */
   specialistAuditSignal: SpecialistAuditSignal | undefined;
+  /** The last head this run's full test suite passed on. */
+  suitePassedHead?: string;
   /** Notes on tests the audit could not write or keep, one line each. */
   tests: string[];
   /** The worthiness pass's tally, or why it could not run. */
@@ -369,6 +386,8 @@ export type FlowContext = {
   auditFolder: string;
   /** The merge base every review range starts from. */
   base: string;
+  /** Set in the copy a reading call gets, for what runs beside it. */
+  beside?: Beside;
   /** Absolute path of `brief.md`, which every judging call reads. */
   briefFile: string;
   call: StepCall;
@@ -409,8 +428,15 @@ export type FlowContext = {
   /** Announces a stage that makes no model call; model calls announce their own. */
   stage?: (name: string) => void;
   state: AuditState;
+  /**
+   * Set in a flow that runs the full test suite beside its fix reviews, so its
+   * fixes' gate leaves the suite out; absent runs it before each commit.
+   */
+  suite?: SuiteState;
   /** The run's own temp root, removed when the run ends unless `--keep-temp` or a hook script still runs in it; every temp directory it makes lives inside. */
   temporaryRoot: string;
+  /** Set for the fix rounds whose fix reviews have a wording check beside them. */
+  wording?: WordingState;
 };
 
 /**
