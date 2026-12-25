@@ -4,8 +4,9 @@
  * the finding is left `scope-exceeded` (a Critical or Major parks the run at its
  * leftover park; an authored Minor is recorded, or deferred in the full loop),
  * and the other fixes go on to the gate and commit. A fix that does not separate
- * abandons the whole round, which parks when a Critical or Major is past its
- * budget.
+ * abandons the whole round, which runs again once without the finding that
+ * overran. With no rerun left or nothing else to fix, a Critical or Major past
+ * its budget parks the run.
  */
 import {publicName} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
