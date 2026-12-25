@@ -9,7 +9,7 @@ import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
 import type {Deferral} from './minor-rubric.js';
-import type {CallResult, CallSpec} from './model.js';
+import type {Beside, CallResult, CallSpec} from './model.js';
 import type {PreexistingProof} from './preexisting-check.js';
 import type {ProseBudget} from './prose-check.js';
 import type {SpecialistAuditSignal} from './signal.js';
@@ -377,8 +377,8 @@ export type FlowContext = {
   auditFolder: string;
   /** The merge base every review range starts from. */
   base: string;
-  /** Set in the copy a reading call gets, for what runs beside it; see `CallSpec`. */
-  beside?: Promise<unknown>;
+  /** Set in the copy a reading call gets, for what runs beside it. */
+  beside?: Beside;
   /** Absolute path of `brief.md`, which every judging call reads. */
   briefFile: string;
   call: StepCall;

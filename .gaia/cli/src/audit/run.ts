@@ -9,8 +9,10 @@
  * specialist route. Both then run the final gate, one worthiness pass and the
  * CI wait, and a prose fix's commit takes one fix review, whose own commits are
  * prose-checked in turn out of the same prose checks, a pass left one check
- * getting a second so its fix is reread. The flow returns on clean and throws
- * `AuditStop` to park; nothing else in it can add a round.
+ * getting a second so its fix is reread. In the specialist route a full test
+ * suite still failing after those rounds gets one repair with one fix review
+ * (`settleSuite`). The flow returns on clean and throws `AuditStop` to park;
+ * nothing else in it can add a round.
  */
 import {
   settleAcceptedByDesign,

@@ -2,7 +2,12 @@
 import {dropFindings} from './re-raised-minors.js';
 import {isCarried} from './re-report.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent, PROSE_SOURCE, severities} from './state.js';
+import {
+  isCriticalOrMajor,
+  logEvent,
+  PROSE_SOURCE,
+  severities,
+} from './state.js';
 
 /** What the scenario of a joined entry opens with, for the fixer, the judge and the comment alike. */
 export const JOINED_NOTICE =
@@ -12,7 +17,9 @@ export const JOINED_NOTICE =
  * Whether `finding` may join another: open, on a line, raised on this head by
  * this run, and with no ruling or accept of its own that the other lacks. A
  * requirement conflict keeps its own entry, since its direction answers only it;
- * the wording check gives every finding a direction, which the entry keeps.
+ * the wording check gives every finding a direction, which the entry keeps. A
+ * Critical or Major its reviewer flagged security keeps its own too, since the
+ * check of the merge base proves one finding.
  */
 const isJoinable = (context: FlowContext, finding: Finding): boolean =>
   finding.outcome === 'open' &&
@@ -21,6 +28,7 @@ const isJoinable = (context: FlowContext, finding: Finding): boolean =>
   finding.isSibling !== true &&
   (finding.direction === undefined || finding.source === PROSE_SOURCE) &&
   finding.challenger !== 'requirement-conflict' &&
+  !(finding.isFlaggedSecurity === true && isCriticalOrMajor(finding)) &&
   !isCarried(context, finding);
 
 const isSamePlace = (one: Finding, other: Finding): boolean =>

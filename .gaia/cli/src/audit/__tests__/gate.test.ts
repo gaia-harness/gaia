@@ -1,7 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {GATE_PATH_PATTERN} from '../gate-path-pattern.js';
 import {runFixGate, runGate, runOracles} from '../gate.js';
-import {argvOf} from './fake-effects.js';
+import {argvOf, ok} from './fake-effects.js';
 import {AUDIT, ranGateSteps} from './fix-world.js';
 import {gateIn} from './gate-world.js';
 
@@ -43,6 +43,28 @@ describe('runGate fix tier', () => {
       'typecheck',
       'unit',
     ]);
+  });
+
+  test('route types are generated ahead of the lint that reads them, in each React Router app', async () => {
+    const {context, effects} = gateIn(['apps/web/app/routes/new.tsx']);
+    const {run, runs} = effects;
+
+    effects.run = (command, args, options) =>
+      args.includes(':(glob)**/react-router.config.*') ?
+        ok('apps/web/react-router.config.ts\n')
+      : run(command, args, options);
+
+    await runGate(context, 'fix', 'fix-1-1');
+
+    const ran = runs.map((call) => argvOf(call).join(' '));
+    const typegen = ran.findIndex((argv) =>
+      argv.includes('pnpm -C apps/web exec react-router typegen')
+    );
+
+    expect(typegen).toBeGreaterThan(-1);
+    expect(typegen).toBeLessThan(
+      ran.findIndex((argv) => argv.includes('pnpm lint'))
+    );
   });
 
   test('a gate-affecting config change runs the full tier', async () => {

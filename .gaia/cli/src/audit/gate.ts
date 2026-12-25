@@ -60,6 +60,18 @@ export const lintStep: GateStep = {
   timeoutSeconds: 900,
 };
 
+// The web app's lint reads each route's generated types, which a new route has
+// none of until this runs.
+const routeTypeSteps = (context: FlowContext): GateStep[] =>
+  lines(
+    git(context, 'ls-files', '--', ':(glob)**/react-router.config.*').stdout
+  ).map((config) => ({
+    args: ['-C', path.posix.dirname(config), 'exec', 'react-router', 'typegen'],
+    command: 'pnpm',
+    name: 'route-types',
+    timeoutSeconds: 300,
+  }));
+
 export const typecheckStep: GateStep = {
   args: ['typecheck'],
   command: 'pnpm',
@@ -202,7 +214,7 @@ const tierSteps = (
     // The steps that write files come before the ones that read them, and the
     // bundles before value sets, which runs one.
     ...(isRebuildingBundles ? [cliBundleStep] : []),
-    ...(isAffecting ? [lintStep] : []),
+    ...(isAffecting ? [...routeTypeSteps(context), lintStep] : []),
     valueSetsStep,
     // Built at its turn: building it stages the index copy it reads, and a
     // failure to stage must not pre-empt an earlier step's failure, which a

@@ -17,7 +17,7 @@ import {
   isLoopAuthoredMinor,
   PAST_REACH_NOTE,
 } from './minor-rubric.js';
-import {AuditStop} from './model.js';
+import {AuditStop, snapshotTree} from './model.js';
 import {recordLeft} from './prose-check.js';
 import {foldTriedMinors} from './re-raised-minors.js';
 import {isCarriedJudged} from './re-report.js';
@@ -40,13 +40,15 @@ export const openFindings = (findings: readonly Finding[]): Finding[] =>
 export type Flow = {
   context: FlowContext;
   heldOut: Finding[];
+  /** Set for the last round: no later one takes a Minor its first fix leaves. */
+  isLastRound?: boolean;
   /** Set for a bound whose discarded security test a later fix round retries. */
   isParkHeld?: boolean;
   steps: FlowSteps;
 };
 
 /** The part of a flow one fix needs, which the default flow has too. */
-type FixFlow = Pick<Flow, 'context' | 'heldOut'> & {
+type FixFlow = Pick<Flow, 'context' | 'heldOut' | 'isLastRound'> & {
   steps: Pick<FlowSteps, 'checkDirection' | 'runFix'>;
 };
 
@@ -149,7 +151,8 @@ const needsOwnFix = ({loop}: FlowContext, rest: readonly Finding[]): boolean =>
  * other one (`needsOwnFix`), so an overrun of a Minor's scope budget that does
  * not separate abandons only the Minors' fix. When the first fix is
  * abandoned the bound stops on that abandon as it would with no Minors in the
- * round: the last round, in the flows that have one, retries them.
+ * round: the last round, in the flows that have one, retries them, and there
+ * their own fix runs whatever came of the first.
  */
 export const fixRound = async (
   flow: FixFlow,
@@ -165,7 +168,7 @@ export const fixRound = async (
 
   const first = await fixAndHold(flow, label, rest);
 
-  if (first.abandoned !== undefined) return first;
+  if (first.abandoned !== undefined && flow.isLastRound !== true) return first;
 
   const second = await fixAndHold(flow, `${label}-minors`, minors);
 
@@ -242,7 +245,8 @@ export const withReopened = async (
  * Reviews what `fix` committed and challenges what the review raised. A full
  * test suite the fix owes runs beside the review, as does a check of the
  * audit's new wording where the flow has one. What those two find is open in
- * the run, never among the findings returned.
+ * the run, not among the findings returned, except wording joined into a
+ * review's finding on the same line (`joinSameLine`).
  */
 export const reviewFix = async (
   flow: Flow,
@@ -251,10 +255,15 @@ export const reviewFix = async (
 ): Promise<Finding[]> => {
   const {context, steps} = flow;
   const {range, scope} = fixReviewRange(context, step, fix);
-  const testing =
-    isSuiteDue(context) ? steps.runSuite(context, step) : undefined;
-  // For the two reading calls alone: the suite writes to the tree they check.
-  const reading = {...context, beside: testing};
+  // The two reading calls check the tree the suite writes to.
+  const isTesting = isSuiteDue(context);
+  const treeBefore =
+    isTesting ? snapshotTree(context.effects, context.root) : '';
+  const testing = isTesting ? steps.runSuite(context, step) : undefined;
+  const reading =
+    testing === undefined ? context : (
+      {...context, beside: {settled: testing, treeBefore}}
+    );
   const checking = startWordingCheck(reading, steps.readProse, {fix, step});
   const settled = await Promise.allSettled([
     testing,

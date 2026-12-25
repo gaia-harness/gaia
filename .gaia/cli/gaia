@@ -28630,7 +28630,7 @@ var callModel = async (context, spec) => {
   const { auditFolder, effects, machineryRoot, root } = context;
   const base = path11.join(auditFolder, "calls", spec.step);
   const isReading = spec.shape !== "agentWrite";
-  const before = isReading ? snapshotTree(effects, root) : "";
+  const before = isReading ? spec.beside?.treeBefore ?? snapshotTree(effects, root) : "";
   const started = effects.now().getTime();
   effects.mkdir(path11.dirname(base));
   effects.writeFile(`${base}.prompt.txt`, spec.prompt);
@@ -28683,7 +28683,7 @@ var callModel = async (context, spec) => {
   const isTreeChanged = () => isReading && snapshotTree(effects, root) !== before;
   let isChanged = isTreeChanged();
   if (isChanged && spec.beside !== void 0) {
-    await Promise.allSettled([spec.beside]);
+    await Promise.allSettled([spec.beside.settled]);
     isChanged = isTreeChanged();
   }
   if (isChanged) {
@@ -31133,6 +31133,14 @@ var lintStep = {
   name: "lint",
   timeoutSeconds: 900
 };
+var routeTypeSteps = (context) => lines(
+  git(context, "ls-files", "--", ":(glob)**/react-router.config.*").stdout
+).map((config2) => ({
+  args: ["-C", path22.posix.dirname(config2), "exec", "react-router", "typegen"],
+  command: "pnpm",
+  name: "route-types",
+  timeoutSeconds: 300
+}));
 var typecheckStep = {
   args: ["typecheck"],
   command: "pnpm",
@@ -31224,7 +31232,7 @@ var tierSteps = (context, {
     // The steps that write files come before the ones that read them, and the
     // bundles before value sets, which runs one.
     ...isRebuildingBundles ? [cliBundleStep] : [],
-    ...isAffecting ? [lintStep] : [],
+    ...isAffecting ? [...routeTypeSteps(context), lintStep] : [],
     valueSetsStep,
     // Built at its turn: building it stages the index copy it reads, and a
     // failure to stage must not pre-empt an earlier step's failure, which a
@@ -34240,7 +34248,7 @@ var foldTriedMinors = (context, found) => {
 
 // src/audit/join-findings.ts
 var JOINED_NOTICE = "This line was reported twice, and the two reports may mean two separate defects. This entry is fixed, refuted or settled only when that holds for both.";
-var isJoinable = (context, finding) => finding.outcome === "open" && finding.line !== void 0 && finding.raisedAt !== void 0 && finding.isSibling !== true && (finding.direction === void 0 || finding.source === PROSE_SOURCE) && finding.challenger !== "requirement-conflict" && !isCarried(context, finding);
+var isJoinable = (context, finding) => finding.outcome === "open" && finding.line !== void 0 && finding.raisedAt !== void 0 && finding.isSibling !== true && (finding.direction === void 0 || finding.source === PROSE_SOURCE) && finding.challenger !== "requirement-conflict" && !(finding.isFlaggedSecurity === true && isCriticalOrMajor(finding)) && !isCarried(context, finding);
 var isSamePlace = (one, other) => one.source !== other.source && one.raisedAt === other.raisedAt && one.line === other.line && (one.trackedFile ?? one.file) === (other.trackedFile ?? other.file);
 var quoted = (finding) => `${finding.summary}: ${finding.failureScenario}`;
 var joinedDirection = (direction) => `${direction}
@@ -39297,7 +39305,7 @@ var fixRound = async (flow, label, findings) => {
     return fixAndHold(flow, label, findings);
   }
   const first = await fixAndHold(flow, label, rest);
-  if (first.abandoned !== void 0) return first;
+  if (first.abandoned !== void 0 && flow.isLastRound !== true) return first;
   const second = await fixAndHold(flow, `${label}-minors`, minors);
   if (!first.isCommitted) return second;
   return second.isCommitted ? {
@@ -39338,8 +39346,10 @@ var withReopened = async (context, review) => {
 var reviewFix = async (flow, step, fix) => {
   const { context, steps } = flow;
   const { range, scope } = fixReviewRange(context, step, fix);
-  const testing = isSuiteDue(context) ? steps.runSuite(context, step) : void 0;
-  const reading = { ...context, beside: testing };
+  const isTesting = isSuiteDue(context);
+  const treeBefore = isTesting ? snapshotTree(context.effects, context.root) : "";
+  const testing = isTesting ? steps.runSuite(context, step) : void 0;
+  const reading = testing === void 0 ? context : { ...context, beside: { settled: testing, treeBefore } };
   const checking = startWordingCheck(reading, steps.readProse, { fix, step });
   const settled = await Promise.allSettled([
     testing,
@@ -39535,7 +39545,7 @@ var lastRound = async (flow, wording) => {
     ...openWording(context, wording)
   ];
   if (left.length === 0) return;
-  await boundedFix(flow, left, { label: "last-round" });
+  await boundedFix({ ...flow, isLastRound: true }, left, { label: "last-round" });
   recordLeft(context, openWording(context, wording), "no fix of it landed");
 };
 var recordPrBody = (found) => {
@@ -39858,9 +39868,14 @@ var runReview = async (context, call, range) => recordReview(context, await read
 
 // src/audit/review-pair.ts
 var runReviewPair = async (context, call, range) => {
+  const treeBefore = snapshotTree(context.effects, context.root);
   const prReviewing = readPrReview(context, reviewCallSteps(call.step));
   const settled = await Promise.allSettled([
-    readReview({ ...context, beside: prReviewing }, call, range),
+    readReview(
+      { ...context, beside: { settled: prReviewing, treeBefore } },
+      call,
+      range
+    ),
     prReviewing
   ]);
   const [review, prReview] = settled;

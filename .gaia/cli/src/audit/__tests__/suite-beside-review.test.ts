@@ -80,8 +80,8 @@ describe('the suite beside a fix review', () => {
     );
   });
 
-  // The fixes are the round's, two after its fix reviews, the last round's and
-  // the one repair after it.
+  // The fixes are the round's, the one after its first fix review, the last
+  // round's and the one repair after it.
   test.each<{
     ending: string | undefined;
     fixes: number;

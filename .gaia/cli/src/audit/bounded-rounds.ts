@@ -179,7 +179,7 @@ const lastRound = async (flow: Flow, wording: WordingState): Promise<void> => {
 
   if (left.length === 0) return;
 
-  await boundedFix(flow, left, {label: 'last-round'});
+  await boundedFix({...flow, isLastRound: true}, left, {label: 'last-round'});
   recordLeft(context, openWording(context, wording), 'no fix of it landed');
 };
 

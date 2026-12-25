@@ -355,9 +355,9 @@ export const recheckFindings = (
     .map(toRecordFinding);
 
 /**
- * Every non-security finding a review raised that the run holds, settled ones included, with its id:
- * a fix review that re-reads the whole branch would otherwise raise each again
- * as new. `absorbReReport` (re-report.ts) decides what a re-report by id
+ * Every non-security finding the run holds but a failing test suite's, settled
+ * ones included, with its id: a fix review that re-reads the whole branch would
+ * otherwise raise each again as new. `absorbReReport` (re-report.ts) decides what a re-report by id
  * reopens.
  */
 export const heldRunFindings = (findings: readonly Finding[]): PriorFinding[] =>

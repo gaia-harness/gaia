@@ -1,5 +1,6 @@
 /** The check of the audit's own wording beside each fix review, and where what it finds is fixed. */
 import {describe, expect, test} from 'vitest';
+import {FixAbandoned} from '../fix-abandoned.js';
 import type {ProseAnswer} from '../prose-check.js';
 import {recordLeft, recordProse} from '../prose-check.js';
 import {runFlow} from '../run.js';
@@ -8,7 +9,7 @@ import {deferred} from './deferred.js';
 import type {FakeEffects} from './fake-effects.js';
 import {fakeEffects, ok} from './fake-effects.js';
 import {flowContext} from './fix-world.js';
-import {answerHead, atCap, harness, MAJOR} from './run-harness.js';
+import {answerHead, atCap, harness, MAJOR, MINOR} from './run-harness.js';
 import type {Harness} from './run-harness.js';
 
 const HEAD = 'a'.repeat(40);
@@ -148,6 +149,44 @@ describe('the wording check beside a fix review', () => {
     expect(joined?.summary).toContain(untrue.text);
     expect(joined?.direction).toContain(untrue.fix);
     expect(joined?.direction).toContain('Repair the other');
+  });
+
+  test('a Minor that shares the last round with it is fixed even when its own fix is abandoned', async () => {
+    const run = wordingHarness(
+      {
+        reviews: {
+          'fix-review-1': [MAJOR],
+          'fix-review-2': [{...MINOR, line: 40}],
+          review: [MAJOR],
+        },
+      },
+      {'fix-review-2': [untrue]}
+    );
+    const {runFix} = run.steps;
+
+    run.context.isUnacceptedAuthored = () => true;
+
+    run.steps.runFix = async (...args) => {
+      const outcome = await runFix(...args);
+
+      if (args[1] !== 'last-round') return outcome;
+
+      for (const finding of args[2]) finding.outcome = 'open';
+
+      return {
+        ...outcome,
+        abandoned: new FixAbandoned('the gate failed', 'the gate failed'),
+        isCommitted: false,
+      };
+    };
+
+    await runFlow(run.context, run.steps);
+
+    expect(run.fixed.slice(-2)).toEqual([
+      ['last-round', ['prose-check#1']],
+      ['last-round-minors', ['fix-review-2#1']],
+    ]);
+    expect(outcomes(run)).toContainEqual(['fix-review-2#1', 'fixed']);
   });
 
   test('a check that gives no answer stops the run, with the review’s finding kept', async () => {

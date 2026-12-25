@@ -4,6 +4,7 @@
  * would change the audit's state, and a security one a file the PR review's
  * guard watches, while the PR review still runs.
  */
+import {snapshotTree} from './model.js';
 import {readPrReview, recordPrReview} from './pr-review.js';
 import {readReview, recordReview, reviewCallSteps} from './run-review.js';
 import type {ReviewCall} from './run-review.js';
@@ -22,9 +23,14 @@ export const runReviewPair = async (
   call: ReviewCall,
   range: string
 ): Promise<ReviewPair> => {
+  const treeBefore = snapshotTree(context.effects, context.root);
   const prReviewing = readPrReview(context, reviewCallSteps(call.step));
   const settled = await Promise.allSettled([
-    readReview({...context, beside: prReviewing}, call, range),
+    readReview(
+      {...context, beside: {settled: prReviewing, treeBefore}},
+      call,
+      range
+    ),
     prReviewing,
   ]);
   const [review, prReview] = settled;
