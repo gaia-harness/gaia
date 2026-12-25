@@ -25,6 +25,7 @@ import {AuditStop} from './model.js';
 import {runProseCheck} from './prose-check.js';
 import {runReview} from './review.js';
 import {fixRound} from './run-repair.js';
+import {isHeldAsSecurity} from './run-security.js';
 import {runFlow} from './run.js';
 import {firstReviewRange} from './scoped-review.js';
 import {specialistAuditSignal} from './signal.js';
@@ -116,7 +117,7 @@ const challengeProtectedMajors = async (
 ): Promise<void> => {
   const protectedMajors = confirmedFindings(context.state.findings).filter(
     (finding) =>
-      !finding.isSecurity &&
+      !isHeldAsSecurity(context.state.findings, finding) &&
       finding.severity === 'Major' &&
       steps.isProtectedPath(context, finding.file)
   );
@@ -149,7 +150,7 @@ const parkOnRedirect = (context: FlowContext): void => {
 
   throw new AuditStop(
     'parked',
-    `the judge redirected the ${first.severity} finding ${publicName(first)}, which the audit fixes only once: ${(first.direction ?? '').slice(0, VERDICT_TEXT_LIMIT)}`,
+    `the judge redirected the ${first.severity} finding ${publicName(first)}, which the audit fixes only once: ${first.isSecurity ? 'the repair is recorded locally' : (first.direction ?? '').slice(0, VERDICT_TEXT_LIMIT)}`,
     redirected
   );
 };

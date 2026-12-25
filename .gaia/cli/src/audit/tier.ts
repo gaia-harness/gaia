@@ -38,6 +38,8 @@ export type NarrowPlan = {
   /** The head the seed's chain last ran a PR review on, when one did. */
   prReviewedHead?: string;
   reason: string;
+  /** When the seed's record was written; absent, no accept counts as given before it. */
+  recordedAt?: string;
   tier: 'delta' | 'prose';
 };
 
@@ -350,6 +352,7 @@ export const planTier = (
     ...(seed.leftovers === undefined ? {} : {leftovers: seed.leftovers}),
     paths,
     priorFindings: seed.findings,
+    recordedAt: seed.written_at,
     ...(seed.pr_reviewed_head === undefined ?
       {}
     : {prReviewedHead: seed.pr_reviewed_head}),
