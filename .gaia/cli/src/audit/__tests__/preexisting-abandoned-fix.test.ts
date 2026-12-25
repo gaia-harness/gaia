@@ -35,12 +35,12 @@ afterEach(() => {
 
 /** A fix of `FILE` that also edits a file the finding does not name and adds one. */
 const overreaches =
-  (root: string): ScriptedCall =>
+  (root: string, ids: readonly string[]): ScriptedCall =>
   ({prompt}) => {
     const changed = [FILE, OTHER, ADDED];
 
     for (const file of changed) write(root, file, 'export const a = 1;\n');
-    writeResult(prompt, changed);
+    writeResult(prompt, changed, {ids});
 
     return undefined;
   };
@@ -53,11 +53,30 @@ const writesCheck: ScriptedCall = () => ({
   },
 });
 
-const securityRound = async () =>
+const securityRound = async (others: readonly Finding[] = []) =>
   fixRound(scratch, FILE, {
-    steps: (root) => [overreaches(root), writesCheck],
+    others,
+    steps: (root) => [
+      overreaches(root, ['review#1', ...others.map(({id}) => id)]),
+      writesCheck,
+    ],
     target: {isSecurity: true},
   });
+
+/** The check script's answers on a merge base that has the behavior. */
+const provesOnBase = (): void => {
+  vi.spyOn(sandboxRunner, 'run').mockImplementation(
+    async (_context, {tree}) => {
+      const file = path.join(tree, FILE);
+
+      return (
+          existsSync(file) && readFileSync(file, 'utf8').includes('export {}')
+        ) ?
+          'present'
+        : 'absent';
+    }
+  );
+};
 
 /** The repository's commits, and the paths that differ from its last one. */
 const treeState = (): {changes: string; commits: string} => {
@@ -75,24 +94,24 @@ describe(
   {timeout: REAL_CLI_TIMEOUT_MILLISECONDS},
   () => {
     test('a behavior the merge base has is recorded, and the run goes on with none of the fix', async () => {
-      vi.spyOn(sandboxRunner, 'run').mockImplementation(
-        async (_context, {tree}) => {
-          const file = path.join(tree, FILE);
-
-          return (
-              existsSync(file) &&
-                readFileSync(file, 'utf8').includes('export {}')
-            ) ?
-              'present'
-            : 'absent';
-        }
-      );
+      provesOnBase();
 
       const {before, outcome, target} = await securityRound();
 
       expect(target.outcome).toBe('recorded');
       expect(outcome).toMatchObject({after: before, isCommitted: false});
       expect(treeState()).toEqual({changes: '', commits: '1'});
+    });
+
+    test('the park names a finding that still parks, not the one recorded', async () => {
+      provesOnBase();
+
+      const other = finding({file: OTHER, id: 'review#2'});
+
+      await expect(securityRound([other])).rejects.toMatchObject({
+        message: 'a fix needs more than its scope budget: review#2',
+        stopping: [other],
+      });
     });
 
     test('a behavior not proven to be there parks as before', async () => {

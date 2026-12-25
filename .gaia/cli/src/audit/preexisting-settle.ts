@@ -14,7 +14,7 @@ import {findingFile, isFlagged, statedProblem} from './run-security.js';
 import {sameDefectOrigin} from './same-defect.js';
 import {isRecordedPreexisting} from './security-record.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor} from './state.js';
+import {isCriticalOrMajor, severities} from './state.js';
 
 /**
  * A sibling the fixer reported carries its origin's flag even when the origin
@@ -69,8 +69,8 @@ const isSameLine = (
  * already recorded as on the merge base (reviews are never told of those), so
  * one problem is checked, fixed and counted once. It must cite the same file,
  * line and stated problem: a second instance stays its own finding and parks
- * unless it is proven too. Returns whether a finding is still held, for the
- * caller's own lists.
+ * unless it is proven too. The recorded one takes the higher severity of the
+ * two. Returns whether a finding is still held, for the caller's own lists.
  */
 export const dropRecordedReRaised = (
   context: FlowContext,
@@ -90,9 +90,17 @@ export const dropRecordedReRaised = (
           isSameLine(context, entry, raised)
       );
 
-      prior?.notes.push(`raised again as ${raised.id}`);
+      if (prior === undefined) return false;
 
-      return prior !== undefined;
+      prior.notes.push(`raised again as ${raised.id}`);
+
+      if (
+        severities.indexOf(raised.severity) < severities.indexOf(prior.severity)
+      ) {
+        prior.severity = raised.severity;
+      }
+
+      return true;
     })
   );
   const isKept = (finding: Finding): boolean => !dropped.has(finding);

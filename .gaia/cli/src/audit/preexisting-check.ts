@@ -153,11 +153,12 @@ export const applyCheckEdits = (
 
     if (text === undefined || find === '') return false;
 
-    const parts = text.split(find);
+    const at = text.indexOf(find);
 
-    if (parts.length !== 2) return false;
+    // Compared from both ends, so two overlapping matches count as two.
+    if (at === -1 || text.lastIndexOf(find) !== at) return false;
 
-    const edited = parts.join(replace);
+    const edited = `${text.slice(0, at)}${replace}${text.slice(at + find.length)}`;
 
     if (edited.trim() === '') return false;
 

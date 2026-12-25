@@ -171,6 +171,10 @@ describe('applyCheckEdits', () => {
     ['no edit', []],
     ['text the file does not hold', [edit({find: '=> 4'})]],
     ['text the file holds twice', [edit({find: 'i'})]],
+    [
+      'text the file holds at two overlapping places',
+      [edit({file: 'overlap.cjs', find: '}\n}\n'})],
+    ],
     ['empty text to find', [edit({find: ''})]],
     ['a file the tree does not hold', [edit({file: 'other.cjs'})]],
     ['a file outside the tree', [edit({file: '../outside.cjs'})]],
@@ -182,7 +186,7 @@ describe('applyCheckEdits', () => {
       [edit(), edit({find: '=> 5', replace: '=> 3'})],
     ],
   ])('refuses %s and writes nothing', (_name, edits) => {
-    commit({'limit.cjs': WRONG});
+    commit({'limit.cjs': WRONG, 'overlap.cjs': '}\n}\n}\n'});
     writeFileSync(path.join(folder, 'outside.cjs'), WRONG);
 
     const tree = path.join(folder, 'repo');

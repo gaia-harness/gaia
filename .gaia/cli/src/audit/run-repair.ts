@@ -132,9 +132,9 @@ const needsOwnFix = ({loop}: FlowContext, rest: readonly Finding[]): boolean =>
   : confirmedFindings(rest).length > 0;
 
 // A fix abandoned over a budget parks unless the proof that the merge base has
-// the finding lets the run go on, and nothing later retries the findings that
-// abandon left open, so they are fixed again here. Each retry follows at least
-// one more finding being recorded, so it ends.
+// the finding lets the run go on. In the default flow nothing later retries the
+// findings that abandon left open, so they are fixed again here. Each retry
+// follows at least one more finding being recorded, so it ends.
 const fixPastProven = async (
   flow: FixFlow,
   label: string,

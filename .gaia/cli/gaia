@@ -37913,9 +37913,9 @@ var applyCheckEdits = ({ effects }, tree, edits) => {
   for (const { file: file2, find, replace } of edits) {
     const text = after.get(file2) ?? (isRegularFileIn(tree, file2) ? effects.readFile(path61.join(tree, file2)) : void 0);
     if (text === void 0 || find === "") return false;
-    const parts = text.split(find);
-    if (parts.length !== 2) return false;
-    const edited = parts.join(replace);
+    const at = text.indexOf(find);
+    if (at === -1 || text.lastIndexOf(find) !== at) return false;
+    const edited = `${text.slice(0, at)}${replace}${text.slice(at + find.length)}`;
     if (edited.trim() === "") return false;
     after.set(file2, edited);
   }
@@ -38104,8 +38104,12 @@ var dropRecordedReRaised = (context, found) => {
       const prior = recorded.find(
         (entry) => findingFile(entry) === findingFile(raised) && statedProblem(entry.summary) === statedProblem(raised.summary) && isSameLine(context, entry, raised)
       );
-      prior?.notes.push(`raised again as ${raised.id}`);
-      return prior !== void 0;
+      if (prior === void 0) return false;
+      prior.notes.push(`raised again as ${raised.id}`);
+      if (severities.indexOf(raised.severity) < severities.indexOf(prior.severity)) {
+        prior.severity = raised.severity;
+      }
+      return true;
     })
   );
   const isKept = (finding) => !dropped.has(finding);
@@ -38151,6 +38155,16 @@ var askedFindings = (session, targets, { files, lines: lines2 }) => {
 };
 var unofferedReason = (publicDetail, targets) => `a fix would change a path no specialist audit was offered for${targets.some((finding) => finding.isSecurity) ? " (recorded locally)" : `: ${publicDetail}`}`.slice(0, 300);
 var unclaimedNote = ({ context }, { round }) => `fix ${round} changed a path no finding claims${context.loop === void 0 ? "" : ": left open to retry"}`;
+var parkPastBudget = async ({ context }, targets, shownReason) => {
+  const exceeded = targets.filter(
+    (finding) => finding.outcome === "scope-exceeded"
+  );
+  const parked = await recordPreexisting(context, exceeded);
+  parkOnScopeExceeded(
+    parked,
+    parked.length === exceeded.length ? shownReason : void 0
+  );
+};
 var settleAbandonedFix = async (session, {
   error: error62,
   record: record2,
@@ -38192,13 +38206,7 @@ var settleAbandonedFix = async (session, {
         finding.outcome = "scope-exceeded";
       }
     }
-    parkOnScopeExceeded(
-      await recordPreexisting(
-        context,
-        targets.filter((finding) => finding.outcome === "scope-exceeded")
-      ),
-      error62.shownReason
-    );
+    await parkPastBudget(session, targets, error62.shownReason);
   }
   if (error62.guard?.kind === "unoffered-machinery" && !isMinorsOnly2) {
     throw new AuditStop(

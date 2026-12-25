@@ -218,6 +218,36 @@ test('a later review raising a recorded finding again adds nothing', async () =>
   expect(context.state.findings).toEqual([recorded]);
 });
 
+test.each<[Finding['severity'], Finding['severity'], Finding['severity']]>([
+  ['Major', 'Critical', 'Critical'],
+  ['Critical', 'Major', 'Critical'],
+])(
+  'a recorded %s raised again as %s is recorded as %s',
+  (severity, raisedSeverity, expected) => {
+    const context = flowContext(worldEffects(newWorld()), async () => {
+      throw new Error('no call');
+    });
+    const flagged = {...SECURITY, isFlaggedSecurity: true};
+    const recorded = finding({
+      ...flagged,
+      outcome: 'recorded',
+      preexisting: PROVEN,
+      severity,
+    });
+    const raised = finding({
+      ...flagged,
+      id: 'pr-review#1',
+      severity: raisedSeverity,
+    });
+
+    context.state.findings.push(recorded, raised);
+    dropRecordedReRaised(context, [raised]);
+
+    expect(context.state.findings).toEqual([recorded]);
+    expect(recorded.severity).toBe(expected);
+  }
+);
+
 // A re-report can reopen a recorded finding, which keeps its earlier proof.
 test('an abandoned fix of a reopened finding that keeps its proof is not retried', async () => {
   const context = flowContext(worldEffects(newWorld()), async () => {

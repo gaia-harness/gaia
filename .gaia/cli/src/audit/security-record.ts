@@ -125,8 +125,9 @@ const countRecordedProofs = (
  * them, and the local file with their detail and proof: a clean verdict would
  * otherwise hide that a person still has them to rule on. A run on accepts
  * starts without the findings its parked run recorded, so it counts the record
- * too. With no record written (interrupted, or publishing failed), the line
- * names the proof files each finding was kept in.
+ * too. `securityRecord` is undefined when the run was interrupted or its publish
+ * failed, even after the file was written: the line then names the proof files
+ * each finding was kept in and counts this run's findings alone.
  */
 export const preexistingLine = (
   {effects, mainRoot, pr}: {effects: Effects; mainRoot: string; pr: number},
