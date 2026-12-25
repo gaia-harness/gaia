@@ -238,7 +238,12 @@ describe('a narrow run whose first review answers beside the PR review', () => {
       'in the changes',
       'outside the changes',
     ]);
-    expect(new Set(context.state.findings.map(({id}) => id)).size).toBe(3);
+    // The reliability floor takes a finding's step from its source.
+    expect(context.state.findings.map(({source}) => source)).toEqual([
+      'review',
+      'pr-review',
+      'pr-review-whole',
+    ]);
   });
 
   test('the reliability floor scores the second read as a whole-branch review', async () => {

@@ -74,7 +74,7 @@ export type FixSession = {
   listedFiles?: ReadonlyMap<string, readonly string[]>;
   /** The release manifest drift the round opened with; undefined when the check gave no report or did not run. */
   manifestBaseline?: ReadonlySet<string>;
-  /** Files no longer the fix's to stage: a restore removed them because its tree never held them, or the round's earlier fix deleted them. */
+  /** Files no longer the fix's to stage: a restore removed them because its tree never held them, or an earlier fix of the round deleted them. */
   removedPaths?: Set<string>;
   /** The gate steps repaired so far, across this fix's gate and its rerun after a drop. */
   repairedSteps: Set<string>;

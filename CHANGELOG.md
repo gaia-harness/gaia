@@ -25,6 +25,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **While the autonomy switch is on, a sub-agent can no longer end the run:** when a protected edit, a question only a person can answer or a merge is refused, a sub-agent is now told to stop and report to the agent that started it, and a park it tries is refused. Before, it was given the park command, which ended the whole run even when the main session could have gone on (#4541).
 - **Park comments now shorten local paths:** in the question or detail that a parked run posts on its pull request, paths inside the project are made relative and your home folder is written `~`. The run's saved state keeps the full paths (#4541).
 - **A script Claude may not run directly is also refused behind grouped shell options:** `bash -euo pipefail <script>` was let through for GAIA's own hook-only scripts and is now refused like `bash <script>` (#4541).
+- **An untracked file no longer stops every audit after you accept a park:** when `gaia audit run` had stopped early and you accepted what it stopped on, a file git does not track, such as `notes.txt`, parked each new run without naming the file. The audit now hides such a file from its review and goes on (#4592).
 
 ## [2.4.2] - 2026-12-25
 

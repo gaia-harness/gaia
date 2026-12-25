@@ -36,7 +36,7 @@ export const runReviewPair = async (
   call: ReviewCall,
   range: string
 ): Promise<ReviewPair> => {
-  // The PR review's guard refuses untracked files, and no fix has hidden them yet.
+  // The PR review's guard refuses untracked files, and no fix may have hidden them yet.
   excludeUntracked(context);
 
   const treeBefore = snapshotTree(context.effects, context.root);

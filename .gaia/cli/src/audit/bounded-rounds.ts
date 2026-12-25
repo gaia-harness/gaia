@@ -5,6 +5,7 @@
 import {settleAcceptedConflicts} from './accept-settle.js';
 import {confirmedFindings} from './challenge.js';
 import {isRetryPending, parkOnDiscardedTest} from './discarded-test.js';
+import {excludeUntracked} from './fix-exclude.js';
 import type {EarlierPathsOf} from './fix-session.js';
 import {withoutReportedSiblings} from './fix-siblings.js';
 import type {FixOutcome} from './fix.js';
@@ -302,6 +303,10 @@ export const prReviewPath = async (
   carried: readonly Finding[] = []
 ): Promise<void> => {
   const {context, steps} = flow;
+
+  // The PR review's guard refuses untracked files, and no fix may have hidden them yet.
+  excludeUntracked(context);
+
   const reviewed = await withReopened(context, async () =>
     steps.runPrReview(context)
   );

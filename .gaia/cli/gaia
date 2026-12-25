@@ -30633,11 +30633,12 @@ var isRetryPending = (context) => {
   );
 };
 
-// src/audit/fix-siblings.ts
-import path43 from "node:path";
+// src/audit/fix-exclude.ts
+import path21 from "node:path";
 
-// src/audit/fix-commit.ts
-import path26 from "node:path";
+// src/audit/fix-session.ts
+import { createHash as createHash2 } from "node:crypto";
+import path20 from "node:path";
 
 // src/audit/fix-abandoned.ts
 var FixAbandoned = class extends Error {
@@ -30652,67 +30653,7 @@ var FixAbandoned = class extends Error {
   lostFrom = [];
 };
 
-// src/audit/fix-push.ts
-import { homedir } from "node:os";
-
-// src/audit/bounded-run.ts
-var BOUNDED_RUN_SCRIPT = [
-  "set -m",
-  "exec 3>&2 2>/dev/null",
-  '"${@:2}" 2>&3 3>&- &',
-  "child=$!",
-  "(",
-  "  fired=0",
-  '  sleep "$1"',
-  `  case $(ps -o state= -p "$child") in Z*) ;; *) kill -0 "$child" && { trap 'exit 9' TERM; fired=9; } ;; esac`,
-  '  kill -TERM -- "-$child"',
-  // `wait` returns on a trapped signal at once; a foreground sleep forked as
-  // the signal lands would hold the trap until it ends.
-  '  sleep 5 & wait "$!"',
-  '  kill -KILL -- "-$child"',
-  '  exit "$fired"',
-  ") >/dev/null 2>&1 3>&- &",
-  "watcher=$!",
-  'wait "$child"',
-  "status=$?",
-  'kill -- "-$watcher"',
-  'wait "$watcher"',
-  "watched=$?",
-  'if kill -TERM -- "-$child"; then',
-  '  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 -- "-$child" || break; sleep 0.5; done',
-  '  kill -KILL -- "-$child"',
-  "fi",
-  "exec 2>&3 3>&-",
-  // A caller that reports only stderr would otherwise print no cause at all.
-  String.raw`[ "$watched" -ne 9 ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
-  'exit "$status"'
-].join("\n");
-var asBounded = (command) => Array.isArray(command) ? { argv: command } : command;
-var runBounded = (context, timeoutSeconds, command) => {
-  const { argv, env, input: input2 } = asBounded(command);
-  return context.effects.run(
-    "bash",
-    ["-c", BOUNDED_RUN_SCRIPT, "bounded-run", String(timeoutSeconds), ...argv],
-    { cwd: context.root, env, input: input2 }
-  );
-};
-var runBoundedAsync = async (context, timeoutSeconds, command) => {
-  const { argv, env, input: input2 } = asBounded(command);
-  const [program = "", ...args] = argv;
-  return context.effects.runAsync(program, args, {
-    cwd: context.root,
-    env,
-    input: input2,
-    timeoutSeconds
-  });
-};
-
-// src/audit/fix-exclude.ts
-import path21 from "node:path";
-
 // src/audit/fix-session.ts
-import { createHash as createHash2 } from "node:crypto";
-import path20 from "node:path";
 var listTrackedChanges = (context) => {
   const diff = git(
     context,
@@ -30940,6 +30881,67 @@ var releaseExcluded = (context) => {
   if (context.effects.readFile(exclude) === void 0) return;
   editExclude(context, exclude, (text) => {
     context.effects.writeFile(exclude, withoutBlocks(context, text));
+  });
+};
+
+// src/audit/fix-siblings.ts
+import path43 from "node:path";
+
+// src/audit/fix-commit.ts
+import path26 from "node:path";
+
+// src/audit/fix-push.ts
+import { homedir } from "node:os";
+
+// src/audit/bounded-run.ts
+var BOUNDED_RUN_SCRIPT = [
+  "set -m",
+  "exec 3>&2 2>/dev/null",
+  '"${@:2}" 2>&3 3>&- &',
+  "child=$!",
+  "(",
+  "  fired=0",
+  '  sleep "$1"',
+  `  case $(ps -o state= -p "$child") in Z*) ;; *) kill -0 "$child" && { trap 'exit 9' TERM; fired=9; } ;; esac`,
+  '  kill -TERM -- "-$child"',
+  // `wait` returns on a trapped signal at once; a foreground sleep forked as
+  // the signal lands would hold the trap until it ends.
+  '  sleep 5 & wait "$!"',
+  '  kill -KILL -- "-$child"',
+  '  exit "$fired"',
+  ") >/dev/null 2>&1 3>&- &",
+  "watcher=$!",
+  'wait "$child"',
+  "status=$?",
+  'kill -- "-$watcher"',
+  'wait "$watcher"',
+  "watched=$?",
+  'if kill -TERM -- "-$child"; then',
+  '  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 -- "-$child" || break; sleep 0.5; done',
+  '  kill -KILL -- "-$child"',
+  "fi",
+  "exec 2>&3 3>&-",
+  // A caller that reports only stderr would otherwise print no cause at all.
+  String.raw`[ "$watched" -ne 9 ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
+  'exit "$status"'
+].join("\n");
+var asBounded = (command) => Array.isArray(command) ? { argv: command } : command;
+var runBounded = (context, timeoutSeconds, command) => {
+  const { argv, env, input: input2 } = asBounded(command);
+  return context.effects.run(
+    "bash",
+    ["-c", BOUNDED_RUN_SCRIPT, "bounded-run", String(timeoutSeconds), ...argv],
+    { cwd: context.root, env, input: input2 }
+  );
+};
+var runBoundedAsync = async (context, timeoutSeconds, command) => {
+  const { argv, env, input: input2 } = asBounded(command);
+  const [program = "", ...args] = argv;
+  return context.effects.runAsync(program, args, {
+    cwd: context.root,
+    env,
+    input: input2,
+    timeoutSeconds
   });
 };
 
@@ -38817,7 +38819,7 @@ var openSession = async (context, {
     heldOut: [],
     isMinorsOnly: isMinorsOnly(context, findings),
     manifestBaseline: context.isMaintainerRepo ? await readManifestBaseline(context) : void 0,
-    // A fixer that claims the earlier fix's repair declares a file that fix may
+    // A fixer that claims an earlier fix's repair declares a file that fix may
     // have deleted, and git stages none of a list that holds one.
     removedPaths: new Set(
       findings.flatMap((finding) => earlierPathsOf(finding)).filter(
@@ -40207,6 +40209,7 @@ var recordUnfixedPrReview = (context, found) => {
 };
 var prReviewPath = async (flow, carried = []) => {
   const { context, steps } = flow;
+  excludeUntracked(context);
   const reviewed = await withReopened(
     context,
     async () => steps.runPrReview(context)
@@ -40818,16 +40821,11 @@ var readPrReview = async (context, {
   const isNarrowed = recheck !== void 0;
   const first = await attemptReview(context, paths);
   const last = isUsable(first) || first.isRetried ? first : await attemptReview(context, paths, first);
-  if (isUsable(last)) return { isNarrowed, raw: last.findings, reviewedHead };
-  return {
-    isNarrowed,
-    raw: last.findings,
-    reviewedHead,
-    stop: unfinishedPark(stopReason(last))
-  };
+  const answer = { isNarrowed, raw: last.findings, reviewedHead, step };
+  return isUsable(last) ? answer : { ...answer, stop: unfinishedPark(stopReason(last)) };
 };
-var recordPrReview = (context, { raw, reviewedHead, stop: stop2 }) => {
-  const findings = addFindings(context, "pr-review", raw);
+var recordPrReview = (context, { raw, reviewedHead, step, stop: stop2 }) => {
+  const findings = addFindings(context, step, raw);
   if (stop2 === void 0) {
     context.state.hasPrReviewRun = true;
     if (reviewedHead !== "") context.state.prReviewedHead = reviewedHead;
@@ -44054,7 +44052,7 @@ var FINDINGS_START = "<!-- gaia-audit-findings:start -->";
 var FINDINGS_END = "<!-- gaia-audit-findings:end -->";
 var sourceLabel = (source) => {
   if (source.includes("fix-review")) return "Fix review";
-  if (source === "pr-review") return "PR review";
+  if (source.startsWith("pr-review")) return "PR review";
   if (source === "ci") return "CI";
   if (source === "final-gate") return "Final gate";
   if (source === SUITE_SOURCE) return "Test suite";

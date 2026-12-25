@@ -188,6 +188,8 @@ export type PrReviewAnswer = {
   raw: readonly unknown[];
   /** The head the bundle holds; empty when git could not read it. */
   reviewedHead: string;
+  /** This read's step, which is the source of what it found. */
+  step: string;
   /** Set when the review never finished: `raw` is only what it had reported, and the audit stops on this. */
   stop?: AuditStop;
 };
@@ -237,22 +239,19 @@ export const readPrReview = async (
       first
     : await attemptReview(context, paths, first);
 
-  if (isUsable(last)) return {isNarrowed, raw: last.findings, reviewedHead};
+  const answer = {isNarrowed, raw: last.findings, reviewedHead, step};
 
-  return {
-    isNarrowed,
-    raw: last.findings,
-    reviewedHead,
-    stop: unfinishedPark(stopReason(last)),
-  };
+  return isUsable(last) ? answer : (
+      {...answer, stop: unfinishedPark(stopReason(last))}
+    );
 };
 
 /** Adds the PR review's findings to the audit's state and, unless it stopped unfinished, marks the review done. */
 export const recordPrReview = (
   context: FlowContext,
-  {raw, reviewedHead, stop}: PrReviewAnswer
+  {raw, reviewedHead, step, stop}: PrReviewAnswer
 ): Finding[] => {
-  const findings = addFindings(context, 'pr-review', raw);
+  const findings = addFindings(context, step, raw);
 
   if (stop === undefined) {
     context.state.hasPrReviewRun = true;

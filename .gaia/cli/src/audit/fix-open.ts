@@ -88,7 +88,7 @@ export const openSession = async (
       context.isMaintainerRepo ?
         await readManifestBaseline(context)
       : undefined,
-    // A fixer that claims the earlier fix's repair declares a file that fix may
+    // A fixer that claims an earlier fix's repair declares a file that fix may
     // have deleted, and git stages none of a list that holds one.
     removedPaths: new Set(
       findings
