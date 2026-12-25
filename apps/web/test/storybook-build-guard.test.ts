@@ -1,5 +1,13 @@
 import type {Page} from '@playwright/test';
-import {afterEach, describe, expect, onTestFinished, test, vi} from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import fs from 'node:fs';
@@ -7,10 +15,11 @@ import http from 'node:http';
 import type {AddressInfo} from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {loadStory} from '../.playwright/storybook';
 import {needsStorybookBuild} from '../.playwright/storybook-selection';
 import {findFreePort} from '../.playwright/worker-server';
-import {PORT_FILE_NAME} from '../dev-ports';
+import {PORT_FILE_NAME, requireDevPorts} from '../dev-ports';
 import {
   findRunInProgressMessage,
   STORYBOOK_SERVER_MARKER,
@@ -62,6 +71,7 @@ const hideStorybookBuild = () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe('Storybook build guard', () => {
@@ -168,8 +178,8 @@ const STEP_SCRIPT = String.raw`
 const fs = require('node:fs');
 const log = (line) => fs.appendFileSync('log', line + '\n');
 if (process.argv.includes('--list')) {
-  const suites = [{file: process.argv.at(-1)}];
-  console.log(JSON.stringify({config: {rootDir: process.cwd()}, errors: [], suites}));
+  const files = [require('node:path').resolve(process.argv.at(-1))];
+  console.log(JSON.stringify({files, projectOptions: []}));
   process.exit(0);
 }
 process.on('SIGINT', () => log('interrupted'));
@@ -278,10 +288,39 @@ const createCheckout = async () => {
     fs.rmSync(directory, {force: true, maxRetries: 3, recursive: true});
   });
 
+  const holdFirstLockStage = () => {
+    const cache = path.join(directory, 'node_modules/.cache');
+    fs.mkdirSync(cache, {recursive: true});
+    const reader = new DatabaseSync(path.join(cache, 'gaia-storybook.lock'), {
+      timeout: 0,
+    });
+    const interval = setInterval(() => {
+      try {
+        if (reader.isTransaction) reader.exec('COMMIT');
+        reader.exec('BEGIN; SELECT * FROM sqlite_schema;');
+      } catch {
+        // A run holds the whole lock.
+        if (reader.isTransaction) reader.exec('ROLLBACK');
+      }
+    }, 40);
+    onTestFinished(() => {
+      clearInterval(interval);
+      reader.close();
+    });
+  };
+
   const hasBuild = () =>
     fs.existsSync(path.join(directory, 'storybook-static'));
 
-  return {finish, hasBuild, readLog, start, storybookPort, waitForLog};
+  return {
+    finish,
+    hasBuild,
+    holdFirstLockStage,
+    readLog,
+    start,
+    storybookPort,
+    waitForLog,
+  };
 };
 
 describe('one Storybook build or run per checkout', () => {
@@ -308,6 +347,36 @@ describe('one Storybook build or run per checkout', () => {
     await expect(first.ended).resolves.toMatchObject({exitCode: 0});
     expect(readLog()).toStrictEqual(['storybook', 'playwright', '']);
     await expect(start('build').ended).resolves.toMatchObject({exitCode: 0});
+  }, 30_000);
+
+  // SQLite takes the lock in stages, and a run that is refused holds the first
+  // one for a moment, which blocks the run that would have won. A reader holds
+  // that stage most of the time here, so the runs need not start in step.
+  test('of runs started together one goes on and the others are refused', async () => {
+    const {finish, holdFirstLockStage, readLog, start} = await createCheckout();
+    holdFirstLockStage();
+    const runs = Array.from({length: 4}, () => start('build'));
+    const endings: {errorOutput: string; exitCode: null | number}[] = [];
+
+    for (const {ended} of runs) {
+      void ended.then((ending) => endings.push(ending));
+    }
+
+    await vi.waitFor(() => {
+      expect(endings).toHaveLength(3);
+      expect(readLog()).toStrictEqual(['storybook', '']);
+    }, WAIT);
+    finish('storybook');
+    await Promise.all(runs.map(async ({ended}) => ended));
+
+    expect(endings.map(({exitCode}) => exitCode)).toStrictEqual([
+      75, 75, 75, 0,
+    ]);
+    const winner = runs.find(({run}) => run.exitCode === 0)!;
+
+    for (const {errorOutput} of endings.slice(0, 3)) {
+      expect(errorOutput).toContain(`(PID ${winner.run.pid})`);
+    }
   }, 30_000);
 
   test('a killed run blocks nothing', async () => {
@@ -369,7 +438,60 @@ describe('one Storybook build or run per checkout', () => {
   );
 });
 
+const createSpec = (body: string) =>
+  `import {test} from '@playwright/test';\ntest('page', async ({page}) => {\n${body}\n});\n`;
+
+// A Playwright config of an adopter's own: a project for each server, and two
+// whose address cannot be told. Its `app.spec.ts` names neither Storybook nor a
+// port.
+const createProjects = () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-projects-'));
+  const {devPort, storybookPort} = requireDevPorts(packageDirectory);
+  const files = {
+    'app.spec.ts': createSpec("await page.goto('/');"),
+    'computed-import.spec.ts': createSpec(
+      "const name = 'plain'; await import(`./${name}`);"
+    ),
+    'computed-require.spec.ts': createSpec("require('./' + 'plain');"),
+    'package.json': '{"type": "module"}',
+    'plain-import.spec.ts': createSpec("await import('./plain');"),
+    'plain.ts': 'export const plain = true;',
+    'playwright.config.ts': `export default {
+  projects: [
+    {name: 'app', use: {baseURL: 'http://localhost:${devPort}'}},
+    {name: 'stories', use: {baseURL: 'http://127.0.0.1:${storybookPort}'}},
+    {name: 'unset'},
+    {name: 'computed', use: {baseURL: async ({}, use) => use('http://localhost:${devPort}')}},
+  ],
+};`,
+    'stories.ts': "export const folder = 'storybook-static';",
+    'storybook-require.spec.ts': createSpec("require('./stories');"),
+  };
+  fs.mkdirSync(path.join(directory, 'node_modules/@playwright'), {
+    recursive: true,
+  });
+  fs.symlinkSync(
+    path.join(packageDirectory, 'node_modules/@playwright/test'),
+    path.join(directory, 'node_modules/@playwright/test')
+  );
+
+  for (const [name, text] of Object.entries(files)) {
+    fs.writeFileSync(path.join(directory, name), text);
+  }
+  onTestFinished(() => {
+    fs.rmSync(directory, {force: true, recursive: true});
+  });
+
+  return path.join(directory, 'playwright.config.ts');
+};
+
 describe('building Storybook only for a run that uses it', () => {
+  // In CI the Playwright config never asks who is listening on this tree's
+  // ports, so a server on one of them cannot fail the listing.
+  beforeEach(() => {
+    vi.stubEnv('CI', 'true');
+  });
+
   // Playwright reads the real specs, so its own rules pick the tests.
   test.each([
     [['.playwright/e2e/home-a11y.spec.ts'], false],
@@ -386,6 +508,31 @@ describe('building Storybook only for a run that uses it', () => {
       expect(needsStorybookBuild(packageDirectory, playwrightArguments)).toBe(
         expected
       );
+    },
+    30_000
+  );
+
+  test.each([
+    ['app', 'app.spec', false],
+    ['stories', 'app.spec', true],
+    ['computed', 'app.spec', true],
+    ['unset', 'app.spec', true],
+    ['app', 'plain-import.spec', false],
+    ['app', 'computed-import.spec', true],
+    ['app', 'computed-require.spec', true],
+    ['app', 'storybook-require.spec', true],
+  ])(
+    'project %s, %s: builds %s',
+    (project, spec, expected) => {
+      expect(
+        needsStorybookBuild(packageDirectory, [
+          spec,
+          '--config',
+          createProjects(),
+          '--project',
+          project,
+        ])
+      ).toBe(expected);
     },
     30_000
   );

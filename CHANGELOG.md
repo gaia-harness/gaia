@@ -16,7 +16,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
-- **A Playwright run killed outright can leave its Storybook server running:** GAIA no longer stops that server for you. The next `pnpm pw`, `pnpm pw-ui` or `pnpm build-storybook` in the same checkout then refuses and names the port, so stop that server and run again (#4567).
+- **A killed Playwright run can leave its Storybook server or build running:** GAIA no longer stops them when a run is killed outright, its terminal is closed, or its whole process group gets a SIGTERM. While that server runs, the next `pnpm pw`, `pnpm pw-ui` or `pnpm build-storybook` in the same checkout refuses and names the port, so stop the server and run again. A run killed during its Storybook build can leave that build going, and the next run is not refused, so stop the leftover `storybook build` process first (#4567).
 - **`pnpm pw` no longer builds Storybook for tests that do not use it:** a run limited to other specs, by file or `--grep`, starts without the build, which took 5 to 9 seconds with GAIA's 21 story files and 10 to 24 seconds with 200. When it is unclear what a run selects, it still builds. A run that skips the build deletes `apps/web/storybook-static`, so run `pnpm build-storybook` before you use that folder yourself (#4555).
 
 ## [2.4.2] - 2026-12-25

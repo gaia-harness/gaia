@@ -28,6 +28,9 @@ const holderFile = `${lockFile}.pid`;
 // The audit's final gate reads this as "refused, no test ran", not a failure.
 const REFUSED_EXIT_CODE = 75;
 const SQLITE_BUSY = 5;
+// Without a wait, two runs that start together can each block the other's
+// attempt, and both are refused.
+const LOCK_WAIT_MILLISECONDS = 300;
 
 /**
  * Takes the checkout's lock, or returns undefined when another run holds it.
@@ -36,7 +39,7 @@ const SQLITE_BUSY = 5;
  */
 const acquireLock = (): DatabaseSync | undefined => {
   fs.mkdirSync(path.dirname(lockFile), {recursive: true});
-  const lock = new DatabaseSync(lockFile, {timeout: 0});
+  const lock = new DatabaseSync(lockFile, {timeout: LOCK_WAIT_MILLISECONDS});
 
   try {
     lock.exec('BEGIN EXCLUSIVE');
@@ -57,8 +60,7 @@ const describeHeldLock = (): string => {
   try {
     holder = ` (PID ${fs.readFileSync(holderFile, 'utf8')})`;
   } catch {
-    // The checkout's first holder has not written its PID yet. The file is never
-    // removed, so a later one can briefly read as the previous holder.
+    // The refusal goes out without a PID.
   }
 
   return `GAIA: a \`pnpm pw\`, \`pnpm pw-ui\` or \`pnpm build-storybook\` run is in progress in this tree${holder}, and a new build would delete the files it builds or serves. Wait for that run to end, then run this again.`;
@@ -114,7 +116,8 @@ let isInterrupted = false;
 // The run outlives a signaled step, so the lock holds while that step cleans up.
 // Playwright stops its servers only on a SIGINT, and a second one makes it quit
 // without that. Ctrl-C reaches it by itself, so only the other signals, which it
-// would not clean up after, are turned into one.
+// would not clean up after, are turned into one. When a closed terminal or a
+// group kill sends one to the step as well, it can end before it cleans up.
 process.on('SIGINT', () => {
   isInterrupted = true;
 });
