@@ -451,23 +451,53 @@ no_side_effects() {
   [ ! -e "$GH_LOG" ]
 }
 
-@test "a push refused by a repository rule names the server's error line, not the URL that ends it" {
+@test "a push refused by a repository rule names the rule, not the heading above it or the URL that ends it" {
   cat > "$REMOTE/hooks/pre-receive" <<'HOOK'
 #!/bin/sh
 cat >&2 <<'MESSAGE'
 error: GH013: Repository rule violations found for refs/heads/feat/12-park-me.
 
-- Push cannot contain secrets
+- GITHUB PUSH PROTECTION
+  —————————————————————————————————————————
+    Resolve the following violations before pushing again
 
-(?) To push, remove secret from commit(s) or follow this URL to allow the secret.
-https://github.com/o/r/security/secret-scanning/unblock-secret/abc
+    - Push cannot contain secrets
+
+
+     (?) Learn how to resolve a blocked push
+     https://docs.github.com/code-security/secret-scanning/working-with-secret-scanning-and-push-protection/working-with-push-protection-from-the-command-line#resolving-a-blocked-push
+
+
+      —— OpenAI API Key ————————————————————————————————————
+       locations:
+         - commit: eb9da399b4214ec904ccf700237f4baf3cc238d8
+           path: test.py:3
+
+       (?) To push, remove secret from commit(s) or follow this URL to allow the secret.
+       https://github.com/o/r/security/secret-scanning/unblock-secret/abc
+
 MESSAGE
 exit 1
 HOOK
   chmod +x "$REMOTE/hooks/pre-receive"
   park --reason merge-ready --pr 34
   [ "$status" -eq 1 ]
-  [ "$output" = "autonomy-park: push refused: error: GH013: Repository rule violations found for refs/heads/feat/12-park-me." ]
+  [ "$output" = "autonomy-park: push refused: error: GH013: Repository rule violations found for refs/heads/feat/12-park-me. Push cannot contain secrets" ]
+}
+
+@test "a push refused by branch protection names the rule after the headline" {
+  cat > "$REMOTE/hooks/pre-receive" <<'HOOK'
+#!/bin/sh
+cat >&2 <<'MESSAGE'
+error: GH006: Protected branch update failed for refs/heads/feat/12-park-me.
+error: Changes must be made through a pull request.
+MESSAGE
+exit 1
+HOOK
+  chmod +x "$REMOTE/hooks/pre-receive"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: error: GH006: Protected branch update failed for refs/heads/feat/12-park-me. Changes must be made through a pull request." ]
 }
 
 @test "a push refused for an oversized file names the file, not the trace id or help link above it" {

@@ -37521,7 +37521,7 @@ var ResetRefused = class extends AuditStop {
 };
 var notReset = (context, file2) => {
   const isNamed = file2 !== void 0 && !context.state.findings.some((finding) => finding.isSecurity);
-  const problem = file2 === void 0 ? "git could not list the untracked files" : `${isNamed ? file2 : "an untracked file (recorded locally)"} could not be moved out of the checkout`;
+  const problem = file2 === void 0 ? "git could not unstage or list the new files" : `${isNamed ? file2 : "an untracked file (recorded locally)"} could not be moved out of the checkout`;
   return new ResetRefused(
     "parked",
     `${problem}, so the audit stopped before it reset the tree: save what you need from the checkout, discard the rest, then run the audit again`
@@ -37543,7 +37543,6 @@ var resetTree = (context, folder) => {
   }
   if (unmoved !== void 0) throw notReset(context, unmoved);
   git(context, "reset", "-q", "--hard", "HEAD");
-  git(context, "clean", "-fdq");
   return files.length === 0 ? void 0 : path54.relative(context.auditFolder, folder);
 };
 var resetAfterFix = (context, error62, folder) => {
@@ -37584,10 +37583,9 @@ var undoableCall = (context, { prompt, resume, step }, { folder, reportFile }) =
       context,
       path55.join(auditFolder, "calls", `${step}.left-files`)
     );
-    if (moved !== void 0) {
-      state.tests.push(
-        `A call was stopped and tried again; the untracked files it left are in ${moved} in the run's audit folder.`
-      );
+    const note = "A call was stopped and tried again; copies of the untracked files in the tree at that point are in the run's audit folder, where `events.jsonl` lists them.";
+    if (moved !== void 0 && !state.tests.includes(note)) {
+      state.tests.push(note);
     }
     const restored = git(
       context,

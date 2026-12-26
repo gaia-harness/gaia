@@ -85,7 +85,7 @@ describe(
         };
       let checks = 0;
 
-      const {outcome, root, specs} = await fixRound(scratch, FILE, {
+      const {notes, outcome, root, specs} = await fixRound(scratch, FILE, {
         steps: (repository) => [
           stoppedThenFixes(repository, 'first\n'),
           stoppedThenFixes(repository, 'second\n'),
@@ -117,6 +117,9 @@ describe(
           existsSync(path.join(scratch, 'audit/calls', entry, 'app/stray.ts'))
         )
       ).toHaveLength(2);
+      // Published, so the folder, which can hold a security test's name, stays out.
+      expect(notes).toEqual([expect.stringContaining('tried again')]);
+      expect(notes[0]).not.toContain('left-files');
       expect(read(root, 'app/b.ts')).toBe('export {};\n');
     });
 
@@ -185,7 +188,7 @@ describe(
       const {outcome, specs} = await fixRound(scratch, FILE, {
         steps: (repository) => [
           (spec: Omit<CallSpec, 'deadlineSeconds'>) => {
-            // `git clean -fd` skips a nested repository.
+            // A reset leaves a nested repository where it is.
             write(repository, 'app/nested/file.ts', 'half');
             git(path.join(repository, 'app/nested'), 'init', '-q');
             git(

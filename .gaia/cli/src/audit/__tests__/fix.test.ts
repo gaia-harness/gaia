@@ -1084,7 +1084,7 @@ describe('the security writer', () => {
     );
   });
 
-  test('an abandoned fix round leaves no held-out finding standing for a test the reset deleted', async () => {
+  test('an abandoned fix round leaves no held-out finding standing for a test the reset took out of the tree', async () => {
     const world = newWorld({gate: {unit: [1, 1]}, securityRuns: [1, 1]});
     const effects = worldEffects(world);
 

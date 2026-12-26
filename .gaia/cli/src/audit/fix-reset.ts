@@ -21,7 +21,7 @@ const notReset = (context: FlowContext, file?: string): ResetRefused => {
     !context.state.findings.some((finding) => finding.isSecurity);
   const problem =
     file === undefined ?
-      'git could not list the untracked files'
+      'git could not unstage or list the new files'
     : `${isNamed ? file : 'an untracked file (recorded locally)'} could not be moved out of the checkout`;
 
   return new ResetRefused(
@@ -33,8 +33,8 @@ const notReset = (context: FlowContext, file?: string): ResetRefused => {
 /**
  * Resets the tree with its untracked files moved into `folder`, which no other
  * reset may use. Returns the folder's path in the run's audit folder when it
- * moved any. Parks with nothing deleted when git cannot list them or one cannot
- * be moved.
+ * moved any. Parks with nothing deleted when git cannot unstage or list them or
+ * one cannot be moved.
  */
 export const resetTree = (
   context: FlowContext,
@@ -46,7 +46,7 @@ export const resetTree = (
 
   if (unstaged.exitCode !== 0 || listed === undefined) throw notReset(context);
 
-  // git lists a nested repository as a directory, and its clean skips one.
+  // git lists a nested repository as a directory; one stays where it is.
   const files = listed.filter((file) => !file.endsWith('/'));
   const unmoved = moveFilesAside(context, {files, folder});
 
@@ -61,8 +61,8 @@ export const resetTree = (
 
   if (unmoved !== undefined) throw notReset(context, unmoved);
 
+  // No `git clean` after it: that would delete a file saved since the list.
   git(context, 'reset', '-q', '--hard', 'HEAD');
-  git(context, 'clean', '-fdq');
 
   return files.length === 0 ?
       undefined

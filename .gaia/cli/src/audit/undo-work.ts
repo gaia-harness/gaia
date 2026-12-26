@@ -59,10 +59,12 @@ const undoableCall = (
       path.join(auditFolder, 'calls', `${step}.left-files`)
     );
 
-    if (moved !== undefined) {
-      state.tests.push(
-        `A call was stopped and tried again; the untracked files it left are in ${moved} in the run's audit folder.`
-      );
+    // Published, and the folder's name can hold a security test's file name.
+    const note =
+      "A call was stopped and tried again; copies of the untracked files in the tree at that point are in the run's audit folder, where `events.jsonl` lists them.";
+
+    if (moved !== undefined && !state.tests.includes(note)) {
+      state.tests.push(note);
     }
 
     // Its default mode also removes each tracked file the noted tree lacks.
@@ -77,8 +79,8 @@ const undoableCall = (
 
     if (restored.exitCode !== 0) throw notUndone(restored.stderr);
 
-    // The reset and clean report nothing, and `git clean` skips a nested
-    // repository, so only the tree itself says the call is undone.
+    // The reset reports nothing and leaves a nested repository, so only the
+    // tree itself says the call is undone.
     const undone = writeWorkingTree(
       context,
       path.join(folder, `index-undone-${step}`)

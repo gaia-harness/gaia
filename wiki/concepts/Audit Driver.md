@@ -45,6 +45,8 @@ A model call that fails in a way a second try can clear is tried once more. No c
 | A PR review cut off before its report is whole, or whose call failed | Starts a second review from the first one's report | Parks, and keeps the findings either report holds, or only the second one's when that report was finished |
 | Required checks still unfinished at the end of the CI wait | Cancels and reruns the GitHub Actions runs behind them once (for a required check GitHub does not list on the head yet, every run still going there, an unrelated one included), then waits again. A run that finished by itself first is not started again | Parks. When GitHub did not start a cancelled run again, the reason names that run, as does the reason of an audit interrupted before starting it again |
 
+The untracked files an undone call or an abandoned fix left stay in the run's audit folder until the cleanup after the merge deletes it: copy out what you need before then.
+
 No call may commit. When one of a fix's calls did, the run stops before it commits anything of that fix and leaves that commit on the branch. The reason names it, except after a driver error or an interrupt (Ctrl-C or SIGTERM). A park pushes it with the branch, unless the autonomy sweep holds it; an interrupted run pushes nothing. The next audit reviews it once it is on the pull request.
 
 An unexpected error in the driver itself parks with its class in the reason (`driver error: TypeError, ...`).

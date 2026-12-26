@@ -262,7 +262,15 @@ export const fixRound = async (
   const gateLog = (run: number): string =>
     readFileSync(path.join(auditFolder, `gate-fix-1-${run}.log`), 'utf8');
 
-  return {before, gateLog, outcome, root, specs, target};
+  return {
+    before,
+    gateLog,
+    notes: context.state.tests,
+    outcome,
+    root,
+    specs,
+    target,
+  };
 };
 
 export const committedFiles = (root: string, before: string): string[] =>
