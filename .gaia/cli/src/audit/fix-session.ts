@@ -50,7 +50,7 @@ export type FixSession = {
   dropped?: {
     findings: Finding[];
     paths: string[];
-    /** The undeclared untracked files a drop deleted. */
+    /** The undeclared untracked files a drop moved aside. */
     stray: string[];
   };
   /**
@@ -349,11 +349,23 @@ export const declaredPaths = (session: FixSession): string[] => {
   );
 };
 
-/** The untracked files nobody declared, which a person may have made. */
+/**
+ * The untracked files nobody declared, which a person may have made. One that a
+ * declared folder or glob covers is left out: the commit would stage it, but the
+ * budget check charges only exact paths, so the verifier must still refuse it.
+ */
 export const undeclaredUntracked = (session: FixSession): string[] => {
+  const untracked = untrackedPaths(session.context);
   const declared = declaredPaths(session);
 
-  return untrackedPaths(session.context).filter(
-    (file) => !declared.includes(file)
-  );
+  if (declared.length === 0) return untracked;
+
+  const covered = listUntrackedPaths(session.context, declared);
+
+  // Unlisted, none is known to be uncovered, so the verifier judges them all.
+  if (covered === undefined) return [];
+
+  const staged = new Set(covered);
+
+  return untracked.filter((file) => !staged.has(file));
 };

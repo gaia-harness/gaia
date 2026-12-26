@@ -46,8 +46,7 @@
 #
 # --extra-declared names a newline-separated paths file of paths the fixer's
 # result need not declare (a gate autofix, the security writer's tests, an
-# untracked file nobody declared before a repair), so a re-verification does not
-# fail on them.
+# untracked file nobody declared), so a re-verification does not fail on them.
 #
 # Input and output shapes (this header is their single owner):
 #

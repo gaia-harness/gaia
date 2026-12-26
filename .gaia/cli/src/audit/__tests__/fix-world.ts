@@ -510,6 +510,25 @@ const answerRemove = (
   return ok();
 };
 
+// Takes a file out of the checkout and keeps its content where it went.
+const answerMove = (
+  world: World,
+  effects: FakeEffects,
+  [source = '', target = '']: readonly string[]
+): ProcessResult => {
+  const text = effects.files.get(source);
+  const moved = answerRemove(world, effects, [source]);
+
+  if (text !== undefined) effects.files.set(target, text);
+
+  return moved;
+};
+
+const TAKES_OUT = new Map([
+  ['mv', answerMove],
+  ['rm', answerRemove],
+]);
+
 export const worldEffects = (world: World): FakeEffects => {
   const effects: FakeEffects = fakeEffects({
     onRun: (call: RunCall) => {
@@ -518,7 +537,9 @@ export const worldEffects = (world: World): FakeEffects => {
       if (isAsync) return answerBounded(world, effects, argvOf(call));
       if (command === 'git') return answerGit(world, args.slice(2));
 
-      if (command === 'rm') return answerRemove(world, effects, args);
+      const takeOut = TAKES_OUT.get(command);
+
+      if (takeOut !== undefined) return takeOut(world, effects, args);
 
       const fixed = fixedOutput(command, args);
 

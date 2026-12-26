@@ -37,7 +37,12 @@ import type {Attribution, Overrun} from './fix-attribution.js';
 import {findingClass, protectedPathStatus} from './fix-commit.js';
 import {generatedPaths} from './fix-generated.js';
 import type {FixSession} from './fix-session.js';
-import {declaredPaths, listTrackedChanges, readResult} from './fix-session.js';
+import {
+  declaredPaths,
+  didSecurityWork,
+  listTrackedChanges,
+  readResult,
+} from './fix-session.js';
 import {
   changedByBranch,
   changedByFixes,
@@ -171,6 +176,7 @@ const overrunError = (
   // the run holds on that file, though this fix does not target it.
   const security = runSecuritySet(session.context.state.findings);
   const isPathHidden =
+    didSecurityWork(session) ||
     targets.some((finding) => finding.isSecurity) ||
     security.isEveryFile ||
     security.files.has(findingFile({file: first.file}));

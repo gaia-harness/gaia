@@ -21,7 +21,7 @@ type Reset = {
   isFolderNamed: boolean;
 };
 
-/** A reset that stopped before the checkout was clean. */
+/** A stop that leaves the checkout as it is, since it may still hold a file to save. */
 class ResetRefused extends AuditStop {}
 
 const folderText = (context: FlowContext, folder: string): string =>
@@ -48,21 +48,19 @@ const notReset = (
   );
 };
 
-// Whether it moved any. Parks when git cannot list them or one cannot be moved.
-const moveUntracked = (
+/**
+ * Moves `listed`, untracked files, into `to` and logs where they went. Returns
+ * whether it moved any. Parks when one cannot be moved.
+ */
+export const moveOutOfCheckout = (
   context: FlowContext,
   reset: Reset,
-  {isAnyMoved, to}: {isAnyMoved: boolean; to: string}
+  {
+    isAnyMoved = false,
+    listed,
+    to = reset.folder,
+  }: {isAnyMoved?: boolean; listed: readonly string[]; to?: string}
 ): boolean => {
-  const listed = listUntrackedPaths(context);
-
-  if (listed === undefined) {
-    throw notReset(context, reset, {
-      isAnyMoved,
-      problem: 'git could not list the untracked files',
-    });
-  }
-
   // git lists a nested repository as a directory; one stays where it is.
   const files = listed.filter((file) => !file.endsWith('/'));
 
@@ -90,6 +88,24 @@ const moveUntracked = (
   }
 
   return true;
+};
+
+// Whether it moved any. Parks when git cannot list them or one cannot be moved.
+const moveUntracked = (
+  context: FlowContext,
+  reset: Reset,
+  {isAnyMoved, to}: {isAnyMoved: boolean; to: string}
+): boolean => {
+  const listed = listUntrackedPaths(context);
+
+  if (listed === undefined) {
+    throw notReset(context, reset, {
+      isAnyMoved,
+      problem: 'git could not list the untracked files',
+    });
+  }
+
+  return moveOutOfCheckout(context, reset, {isAnyMoved, listed, to});
 };
 
 /**
@@ -155,7 +171,7 @@ export const resetAfterFix = (
   error: unknown,
   {folder, isSecurityWork}: {folder: string; isSecurityWork: boolean}
 ): unknown => {
-  // A call's undo already stopped here: the checkout may hold a file to save.
+  // A call's undo or a drop already stopped here: the checkout may hold a file to save.
   if (error instanceof ResetRefused) return error;
 
   let isMoved: boolean;

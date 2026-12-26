@@ -212,6 +212,38 @@ describe(
       );
     });
 
+    test('that only a declared folder covers is still refused after the retry', async () => {
+      const refusals: boolean[] = [];
+
+      const declaresFolder =
+        (root: string): ScriptedCall =>
+        (spec) => {
+          write(root, FIXED, 'export const help = 1;\n');
+          write(root, HELPER, 'export const help = 1;\n');
+          writeResult(spec.prompt, [FIXED, 'app/']);
+
+          return undefined;
+        };
+      const {outcome} = await fixRound(scratch, FIXED, {
+        steps: (repositoryRoot) => [
+          declaresFolder(repositoryRoot),
+          declaresFolder(repositoryRoot),
+        ],
+        verifierErrors: (_root, argv) => {
+          if (argv.includes('baseline')) return [];
+
+          const isRefused = !isExtraDeclared(argv, HELPER);
+
+          refusals.push(isRefused);
+
+          return isRefused ? [{detail: HELPER, kind: 'undeclared-path'}] : [];
+        },
+      });
+
+      expect(refusals).toEqual([true, true]);
+      expect(outcome.isCommitted).toBe(false);
+    });
+
     test('stops the run by name and deletes nothing when the file cannot be moved', async () => {
       let root = '';
       const stopped = fixRound(scratch, FIXED, {

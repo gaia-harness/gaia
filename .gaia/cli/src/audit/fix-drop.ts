@@ -14,14 +14,16 @@ import type {BudgetOverrun} from './fix-budget.js';
 import {assessFixBudget, noteTooWide} from './fix-budget.js';
 import {findingClass} from './fix-commit.js';
 import {isRebuiltBy} from './fix-generated.js';
+import {moveOutOfCheckout} from './fix-reset.js';
 import type {FixSession} from './fix-session.js';
 import {
   declaredPaths,
+  didSecurityWork,
   listTrackedChanges,
   readResult,
   restoreFromTree,
 } from './fix-session.js';
-import {isHeldAsSecurity} from './run-security.js';
+import {holdsSecurity, isHeldAsSecurity} from './run-security.js';
 import type {Finding} from './state.js';
 import {logEvent} from './state.js';
 import {listUntrackedPaths} from './tree-check.js';
@@ -270,7 +272,26 @@ export const dropOverBudget = (
 
   if (drop === undefined || kept.length === 0) throw overrun.error;
 
-  for (const file of [...drop.reverted, ...drop.generated, ...drop.stray]) {
+  // First, since it can stop the run. A person may have saved one, so none is
+  // deleted. Each of a fix's two drops has its own folder.
+  moveOutOfCheckout(
+    session.context,
+    {
+      folder: `${session.folder}/dropped-files/${options.isAboutToCommit === true ? 'before-commit' : 'before-gate'}`,
+      isFileNamed:
+        !didSecurityWork(session) &&
+        !holdsSecurity(session.context.state.findings),
+      isFolderNamed: true,
+    },
+    {listed: drop.stray}
+  );
+  // A later repair may still declare one, which `git add` would not find.
+  session.removedPaths = new Set([
+    ...(session.removedPaths ?? []),
+    ...drop.stray,
+  ]);
+
+  for (const file of [...drop.reverted, ...drop.generated]) {
     restoreFromTree(session, 'HEAD', file);
   }
 
@@ -291,9 +312,9 @@ export const dropOverBudget = (
     chained: [...drop.chained].map((finding) => finding.id).join(', '),
     dropped: [...drop.dropped].map((finding) => finding.id).join(', '),
     kind: 'fix-dropped',
-    removed: drop.stray.length,
     reverted: drop.reverted.length + drop.generated.length,
     round: session.round,
+    setAside: drop.stray.length,
   });
 
   return kept;

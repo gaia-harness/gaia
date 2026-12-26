@@ -28720,14 +28720,15 @@ var snapshotTree = (effects, root, untracked = "all") => [
   // NUL-separated, for the reason `listUntrackedPaths` gives.
   ["status", "--porcelain", "-z", `--untracked-files=${untracked}`]
 ].map((args) => effects.run("git", ["-C", root, ...args]).stdout).join("\0");
-var listUntrackedPaths = ({
-  effects,
-  root
-}) => {
+var listUntrackedPaths = ({ effects, root }, pathspecs = []) => {
   const listed = effects.run("git", [
     "-C",
     root,
-    ...gitZArgs("ls-files", ["--others", "--exclude-standard"])
+    ...gitZArgs("ls-files", [
+      "--others",
+      "--exclude-standard",
+      ...pathspecs.length > 0 ? ["--", ...pathspecs] : []
+    ])
   ]);
   return listed.exitCode === 0 ? splitZStream(listed.stdout) : void 0;
 };
@@ -30898,10 +30899,13 @@ var declaredPaths = (session) => {
   );
 };
 var undeclaredUntracked = (session) => {
+  const untracked = untrackedPaths(session.context);
   const declared = declaredPaths(session);
-  return untrackedPaths(session.context).filter(
-    (file2) => !declared.includes(file2)
-  );
+  if (declared.length === 0) return untracked;
+  const covered = listUntrackedPaths(session.context, declared);
+  if (covered === void 0) return [];
+  const staged = new Set(covered);
+  return untracked.filter((file2) => !staged.has(file2));
 };
 
 // src/audit/fix-exclude.ts
@@ -37257,7 +37261,7 @@ var overrunError = (session, {
   );
   const named = first.isUnclaimed ? void 0 : first.findings[0];
   const security = runSecuritySet(session.context.state.findings);
-  const isPathHidden = targets.some((finding) => finding.isSecurity) || security.isEveryFile || security.files.has(findingFile({ file: first.file }));
+  const isPathHidden = didSecurityWork(session) || targets.some((finding) => finding.isSecurity) || security.isEveryFile || security.files.has(findingFile({ file: first.file }));
   const where = isPathHidden ? " (recorded locally)" : ` changed ${first.file}`;
   return new FixAbandoned(
     `fix budget: ${found.map(({ file: file2 }) => file2).join(", ")}`,
@@ -37357,6 +37361,114 @@ var maintainerFixerPrompts = (context) => {
     (name) => `
 ${readPrompt(context, name.slice(0, -".md".length), { ROOT: context.root })}`
   ).join("");
+};
+
+// src/audit/fix-reset.ts
+import path54 from "node:path";
+var ResetRefused = class extends AuditStop {
+};
+var folderText = (context, folder) => `in ${path54.relative(context.auditFolder, folder)} in the run's audit folder`;
+var notReset = (context, { folder, isFolderNamed }, { isAnyMoved, problem }) => {
+  const where = isFolderNamed ? folderText(context, folder) : "in the run's audit folder, where `events.jsonl` lists them";
+  const moved = isAnyMoved ? `; the untracked files already moved are ${where}` : "";
+  return Object.assign(
+    new ResetRefused(
+      "parked",
+      `${problem}, so the audit stopped: save what you need from the checkout, discard the rest, then run the audit again${moved}`
+    ),
+    { isReasonShown: true }
+  );
+};
+var moveOutOfCheckout = (context, reset, {
+  isAnyMoved = false,
+  listed,
+  to = reset.folder
+}) => {
+  const files = listed.filter((file2) => !file2.endsWith("/"));
+  if (files.length === 0) return false;
+  const unmoved = moveFilesAside(context, { files, folder: to });
+  const moved = unmoved === void 0 ? files : files.slice(0, files.indexOf(unmoved));
+  logEvent(context, {
+    files: moved,
+    folder: to,
+    kind: "left-files",
+    ...unmoved !== void 0 && {
+      stillInCheckout: files.slice(moved.length),
+      unmoved
+    }
+  });
+  if (unmoved !== void 0) {
+    throw notReset(context, reset, {
+      isAnyMoved: isAnyMoved || moved.length > 0,
+      problem: `${reset.isFileNamed ? unmoved : "an untracked file (recorded locally)"} could not be moved out of the checkout`
+    });
+  }
+  return true;
+};
+var moveUntracked = (context, reset, { isAnyMoved, to }) => {
+  const listed = listUntrackedPaths(context);
+  if (listed === void 0) {
+    throw notReset(context, reset, {
+      isAnyMoved,
+      problem: "git could not list the untracked files"
+    });
+  }
+  return moveOutOfCheckout(context, reset, { isAnyMoved, listed, to });
+};
+var resetTree = (context, reset) => {
+  if (git(context, "reset", "-q").exitCode !== 0) {
+    throw notReset(context, reset, {
+      isAnyMoved: false,
+      problem: "git could not unstage the new files"
+    });
+  }
+  const isMoved = moveUntracked(context, reset, {
+    isAnyMoved: false,
+    to: reset.folder
+  });
+  if (git(context, "reset", "-q", "--hard", "HEAD").exitCode !== 0) {
+    throw notReset(context, reset, {
+      isAnyMoved: isMoved,
+      problem: "git could not reset the checkout"
+    });
+  }
+  const isMovedLater = moveUntracked(context, reset, {
+    isAnyMoved: isMoved,
+    to: path54.join(reset.folder, "after-reset")
+  });
+  return isMoved || isMovedLater;
+};
+var shownEnding = (error62) => {
+  if (error62 instanceof FixAbandoned) {
+    return `a fix was abandoned (${error62.shownReason})`;
+  }
+  return error62 instanceof AuditStop && (error62.isReasonShown || error62.stopping.length === 0) ? error62.message : void 0;
+};
+var resetAfterFix = (context, error62, { folder, isSecurityWork }) => {
+  if (error62 instanceof ResetRefused) return error62;
+  let isMoved;
+  try {
+    isMoved = resetTree(context, {
+      folder,
+      isFileNamed: !isSecurityWork && !holdsSecurity(context.state.findings),
+      isFolderNamed: true
+    });
+  } catch (error_) {
+    logEvent(context, {
+      kind: "reset-refused",
+      why: error62 instanceof Error ? error62.message : String(error62)
+    });
+    const ending = shownEnding(error62);
+    if (error_ instanceof ResetRefused && ending !== void 0) {
+      error_.message = `${ending}; ${error_.message}`;
+    }
+    return error_;
+  }
+  if (!isMoved) return error62;
+  const note = `; the untracked files it left are ${folderText(context, folder)}`;
+  if (error62 instanceof FixAbandoned) error62.shownReason += note;
+  else if (error62 instanceof AuditStop) error62.message += note;
+  return error62;
 };
 
 // src/audit/fix-drop.ts
@@ -37470,7 +37582,20 @@ var dropOverBudget = (session, targets, options = {}) => {
   const drop = planDrop(session, targets, overrun);
   const kept = targets.filter((finding) => drop?.dropped.has(finding) !== true);
   if (drop === void 0 || kept.length === 0) throw overrun.error;
-  for (const file2 of [...drop.reverted, ...drop.generated, ...drop.stray]) {
+  moveOutOfCheckout(
+    session.context,
+    {
+      folder: `${session.folder}/dropped-files/${options.isAboutToCommit === true ? "before-commit" : "before-gate"}`,
+      isFileNamed: !didSecurityWork(session) && !holdsSecurity(session.context.state.findings),
+      isFolderNamed: true
+    },
+    { listed: drop.stray }
+  );
+  session.removedPaths = /* @__PURE__ */ new Set([
+    ...session.removedPaths ?? [],
+    ...drop.stray
+  ]);
+  for (const file2 of [...drop.reverted, ...drop.generated]) {
     restoreFromTree(session, "HEAD", file2);
   }
   if (assessFixBudget(session, kept, options) !== void 0) {
@@ -37486,9 +37611,9 @@ var dropOverBudget = (session, targets, options = {}) => {
     chained: [...drop.chained].map((finding) => finding.id).join(", "),
     dropped: [...drop.dropped].map((finding) => finding.id).join(", "),
     kind: "fix-dropped",
-    removed: drop.stray.length,
     reverted: drop.reverted.length + drop.generated.length,
-    round: session.round
+    round: session.round,
+    setAside: drop.stray.length
   });
   return kept;
 };
@@ -37524,109 +37649,6 @@ import path56 from "node:path";
 
 // src/audit/undo-work.ts
 import path55 from "node:path";
-
-// src/audit/fix-reset.ts
-import path54 from "node:path";
-var ResetRefused = class extends AuditStop {
-};
-var folderText = (context, folder) => `in ${path54.relative(context.auditFolder, folder)} in the run's audit folder`;
-var notReset = (context, { folder, isFolderNamed }, { isAnyMoved, problem }) => {
-  const where = isFolderNamed ? folderText(context, folder) : "in the run's audit folder, where `events.jsonl` lists them";
-  const moved = isAnyMoved ? `; the untracked files already moved are ${where}` : "";
-  return Object.assign(
-    new ResetRefused(
-      "parked",
-      `${problem}, so the audit stopped: save what you need from the checkout, discard the rest, then run the audit again${moved}`
-    ),
-    { isReasonShown: true }
-  );
-};
-var moveUntracked = (context, reset, { isAnyMoved, to }) => {
-  const listed = listUntrackedPaths(context);
-  if (listed === void 0) {
-    throw notReset(context, reset, {
-      isAnyMoved,
-      problem: "git could not list the untracked files"
-    });
-  }
-  const files = listed.filter((file2) => !file2.endsWith("/"));
-  if (files.length === 0) return false;
-  const unmoved = moveFilesAside(context, { files, folder: to });
-  const moved = unmoved === void 0 ? files : files.slice(0, files.indexOf(unmoved));
-  logEvent(context, {
-    files: moved,
-    folder: to,
-    kind: "left-files",
-    ...unmoved !== void 0 && {
-      stillInCheckout: files.slice(moved.length),
-      unmoved
-    }
-  });
-  if (unmoved !== void 0) {
-    throw notReset(context, reset, {
-      isAnyMoved: isAnyMoved || moved.length > 0,
-      problem: `${reset.isFileNamed ? unmoved : "an untracked file (recorded locally)"} could not be moved out of the checkout`
-    });
-  }
-  return true;
-};
-var resetTree = (context, reset) => {
-  if (git(context, "reset", "-q").exitCode !== 0) {
-    throw notReset(context, reset, {
-      isAnyMoved: false,
-      problem: "git could not unstage the new files"
-    });
-  }
-  const isMoved = moveUntracked(context, reset, {
-    isAnyMoved: false,
-    to: reset.folder
-  });
-  if (git(context, "reset", "-q", "--hard", "HEAD").exitCode !== 0) {
-    throw notReset(context, reset, {
-      isAnyMoved: isMoved,
-      problem: "git could not reset the checkout"
-    });
-  }
-  const isMovedLater = moveUntracked(context, reset, {
-    isAnyMoved: isMoved,
-    to: path54.join(reset.folder, "after-reset")
-  });
-  return isMoved || isMovedLater;
-};
-var shownEnding = (error62) => {
-  if (error62 instanceof FixAbandoned) {
-    return `a fix was abandoned (${error62.shownReason})`;
-  }
-  return error62 instanceof AuditStop && (error62.isReasonShown || error62.stopping.length === 0) ? error62.message : void 0;
-};
-var resetAfterFix = (context, error62, { folder, isSecurityWork }) => {
-  if (error62 instanceof ResetRefused) return error62;
-  let isMoved;
-  try {
-    isMoved = resetTree(context, {
-      folder,
-      isFileNamed: !isSecurityWork && !holdsSecurity(context.state.findings),
-      isFolderNamed: true
-    });
-  } catch (error_) {
-    logEvent(context, {
-      kind: "reset-refused",
-      why: error62 instanceof Error ? error62.message : String(error62)
-    });
-    const ending = shownEnding(error62);
-    if (error_ instanceof ResetRefused && ending !== void 0) {
-      error_.message = `${ending}; ${error_.message}`;
-    }
-    return error_;
-  }
-  if (!isMoved) return error62;
-  const note = `; the untracked files it left are ${folderText(context, folder)}`;
-  if (error62 instanceof FixAbandoned) error62.shownReason += note;
-  else if (error62 instanceof AuditStop) error62.message += note;
-  return error62;
-};
-
-// src/audit/undo-work.ts
 var UNDONE_NOTE = "The call before this one ended before it finished, and every edit it made is undone: the files are as they were before it. Do all of the following from the start.";
 var notUndone = (detail) => new FixAbandoned(
   `undo: the unfinished call's edits could not be undone: ${detail.trim().slice(-300)}`,

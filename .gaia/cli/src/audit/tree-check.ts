@@ -25,17 +25,21 @@ export const snapshotTree = (
     .map((args) => effects.run('git', ['-C', root, ...args]).stdout)
     .join('\0');
 
-/** The untracked files; undefined when git cannot list them. */
-export const listUntrackedPaths = ({
-  effects,
-  root,
-}: Pick<ModelContext, 'effects' | 'root'>): string[] | undefined => {
+/** The untracked files, only those `pathspecs` match when it names any; undefined when git cannot list them. */
+export const listUntrackedPaths = (
+  {effects, root}: Pick<ModelContext, 'effects' | 'root'>,
+  pathspecs: readonly string[] = []
+): string[] | undefined => {
   // NUL-separated: git quotes a non-ASCII path in its line output, and a quoted
   // path matches nothing it is compared with.
   const listed = effects.run('git', [
     '-C',
     root,
-    ...gitZArgs('ls-files', ['--others', '--exclude-standard']),
+    ...gitZArgs('ls-files', [
+      '--others',
+      '--exclude-standard',
+      ...(pathspecs.length > 0 ? ['--', ...pathspecs] : []),
+    ]),
   ]);
 
   return listed.exitCode === 0 ? splitZStream(listed.stdout) : undefined;

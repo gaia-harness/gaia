@@ -418,11 +418,18 @@ describe('the fix budget', () => {
   });
 
   test.each<{
+    behaviors?: {behavior: string; kind: string}[];
     entries?: Entries;
     held: string;
     shown: string;
     targets: ReturnType<typeof finding>[];
   }>([
+    {
+      behaviors: [{behavior: 'only owners read', kind: 'access'}],
+      held: 'none, but the fix declares a security behavior',
+      shown: '(recorded locally)',
+      targets: [finding()],
+    },
     {
       held: 'the only finding, on a path past the budget',
       shown: '(recorded locally)',
@@ -464,12 +471,13 @@ describe('the fix budget', () => {
     },
   ])(
     'no changed path is named when the security finding is $held',
-    async ({entries, shown, targets}) => {
+    async ({behaviors, entries, shown, targets}) => {
       const changes = ['src/a.ts', 'src/c.ts'];
       const world = newWorld({headFiles: HEAD_FILES});
       const effects = worldEffects(world);
       const {call} = scriptedCalls([
         fixer(world, effects, {
+          behaviors,
           changes,
           entries: entries ?? [{changed_paths: changes, disposition: 'fixed'}],
         }),
