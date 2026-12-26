@@ -29624,6 +29624,44 @@ var usageBuckets = (modelUsage) => {
     )
   );
 };
+var reportedSpends = /* @__PURE__ */ new WeakMap();
+var subtractBuckets = (from, part2) => part2 === void 0 ? from : {
+  cache_read: from.cache_read - part2.cache_read,
+  cache_write_1h: from.cache_write_1h - part2.cache_write_1h,
+  cache_write_5m: from.cache_write_5m - part2.cache_write_5m,
+  fresh_input: from.fresh_input - part2.fresh_input,
+  output: from.output - part2.output
+};
+var ownSpend = (run84, reported, { resumed, sessionId }) => {
+  const hasTokens = Object.values(reported.usageByModel).some(
+    (buckets) => Object.values(buckets).some((count) => count > 0)
+  );
+  if (!hasTokens && reported.cliCostUsd <= 0) return reported;
+  const spends = reportedSpends.get(run84) ?? /* @__PURE__ */ new Map();
+  const earlier = resumed === void 0 ? void 0 : spends.get(resumed);
+  const usageByModel = Object.fromEntries(
+    Object.entries(reported.usageByModel).map(([model, buckets]) => [
+      model,
+      subtractBuckets(buckets, earlier?.usageByModel[model])
+    ])
+  );
+  const isRestarted = hasTokens && (Object.keys(earlier?.usageByModel ?? {}).some(
+    (model) => !(model in usageByModel)
+  ) || Object.values(usageByModel).some(
+    (buckets) => Object.values(buckets).some((count) => count < 0)
+  ));
+  const sessionCostUsd = reported.cliCostUsd <= 0 && !isRestarted ? earlier?.cliCostUsd ?? 0 : reported.cliCostUsd;
+  reportedSpends.set(
+    run84,
+    spends.set(resumed ?? sessionId, {
+      cliCostUsd: sessionCostUsd,
+      usageByModel: hasTokens ? reported.usageByModel : earlier?.usageByModel ?? {}
+    })
+  );
+  const cliCostUsd = earlier === void 0 ? reported.cliCostUsd : Math.max(0, reported.cliCostUsd - earlier.cliCostUsd);
+  if (!hasTokens) return { cliCostUsd, usageByModel: {} };
+  return earlier === void 0 || isRestarted ? reported : { cliCostUsd, usageByModel };
+};
 
 // src/audit/supervise.ts
 import { randomUUID } from "node:crypto";
@@ -30002,7 +30040,16 @@ var callModel = async (context, spec) => {
       args: argv,
       command: "claude",
       cwd: root,
-      env: { ...process.env, ...callEnvironment, GAIA_AUDIT_CHILD: "1" },
+      env: {
+        ...process.env,
+        ...callEnvironment,
+        // Calls almost never pause for 5 minutes between requests, and a
+        // 1-hour cache write, the default on a subscription, costs more. A
+        // lifetime in the user's settings would beat
+        // CLAUDE_CODE_PROMPT_CACHE_TTL set here.
+        FORCE_PROMPT_CACHING_5M: "1",
+        GAIA_AUDIT_CHILD: "1"
+      },
       stderrFile: `${base}.stderr.txt`,
       stdoutFile: outputFile
     }),
@@ -30010,15 +30057,22 @@ var callModel = async (context, spec) => {
   );
   const printed = effects.readFile(outputFile);
   const output2 = parseChildOutput(printed);
+  const sessionId = output2.session_id ?? "";
   const record2 = {
-    cliCostUsd: output2.total_cost_usd ?? 0,
+    ...ownSpend(
+      context,
+      {
+        cliCostUsd: output2.total_cost_usd ?? 0,
+        usageByModel: usageBuckets(output2.modelUsage)
+      },
+      { resumed: spec.resume, sessionId }
+    ),
     exitCode,
     kind: spec.kind,
     label: spec.label,
     model: spec.model ?? (spec.agent ? `agent:${spec.agent}` : "default"),
-    sessionId: output2.session_id ?? "",
+    sessionId,
     step: spec.step,
-    usageByModel: usageBuckets(output2.modelUsage),
     wallSeconds: Math.round((effects.now().getTime() - started) / 1e3)
   };
   appendEvent(effects, auditFolder, {
@@ -43379,7 +43433,11 @@ var emptyBriefLine = (summary) => {
 import path81 from "node:path";
 var PRICING_TIMEOUT_SECONDS = 60;
 var pricedRowsSchema = external_exports.array(
-  external_exports.object({ dollars: external_exports.number(), unpriced: external_exports.array(external_exports.string()) })
+  external_exports.object({
+    dollars: external_exports.number(),
+    split_unknown: external_exports.array(external_exports.string()),
+    unpriced: external_exports.array(external_exports.string())
+  })
 );
 var tokenTotal = (buckets) => Object.values(buckets).reduce((sum, count) => sum + count, 0);
 var largestModel = (call, weights) => weights.reduce(
@@ -43408,7 +43466,7 @@ var priceCalls = (context, calls, date5) => {
     argv: [
       "bash",
       "-c",
-      '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | {dollars, unpriced}]"',
+      '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | {dollars, split_unknown: (.split_unknown // []), unpriced}]"',
       "price-calls",
       path81.join(machineryRoot, ".gaia/scripts/token-pricing-lib.sh"),
       mainRoot
@@ -43425,7 +43483,9 @@ var priceCalls = (context, calls, date5) => {
     const pricedRows = answer.data.slice(next, next + models.length);
     next += models.length;
     const costUsd = pricedRows.reduce((sum, row) => sum + row.dollars, 0);
-    if (models.length === 0 || models.some((model) => !model.startsWith("claude-")) || pricedRows.some((row) => row.unpriced.length > 0)) {
+    if (models.length === 0 || models.some((model) => !model.startsWith("claude-")) || pricedRows.some(
+      (row) => row.unpriced.length > 0 || row.split_unknown.length > 0
+    )) {
       return cliPriced(call, costUsd);
     }
     return {

@@ -146,7 +146,8 @@ const readsOuterThis = (ts: Ts, node: Node): boolean => {
   if (node.kind === ts.SyntaxKind.ThisKeyword) return true;
 
   // Any function but an arrow has a `this` of its own; a computed name is
-  // evaluated outside it.
+  // evaluated outside it. A class's fields and static blocks have their own
+  // `this` too, but count here, which only refuses more.
   if (ts.isFunctionLike(node) && !ts.isArrowFunction(node)) {
     return (
       node.name !== undefined &&
@@ -164,8 +165,8 @@ const readsOuterThis = (ts: Ts, node: Node): boolean => {
 /**
  * Whether copying `node` to `reads` could change what it means: inside a
  * function, or after a call or write the literal runs, a reassigned variable may
- * hold another value; inside a function, `this` may be the function's own. `this` read more than once is refused
- * even outside a function.
+ * hold another value; inside a function, `this` may be the function's own.
+ * `this` read more than once is refused even outside a function.
  */
 const isRebound = (
   ts: Ts,
@@ -275,10 +276,10 @@ const isConditional = (ts: Ts, node: Node, child: Node): boolean => {
 /**
  * Whether inlining would evaluate an argument with a visible effect or identity
  * other than exactly once, or one with an effect out of the order the call
- * evaluates it in, which is the order of `bindings`. Also true when moving an argument could change
- * what it means (`isRebound`). A function literal read once is inlined even
- * inside a function, where each run gives it a new identity, a difference
- * accepted so that common callback factories convert.
+ * evaluates it in, which is the order of `bindings`. Also true when moving an
+ * argument could change what it means (`isRebound`). A function literal read
+ * once is inlined even inside a function, where each run gives it a new
+ * identity, a difference accepted so that common callback factories convert.
  */
 const isReevaluated = (
   ts: Ts,
@@ -380,7 +381,9 @@ export const substitute = (
     });
 
     // After the children: a call runs once its arguments are evaluated. A
-    // class runs its static fields and blocks as it is built.
+    // class is checked whole: its children are visited as if inside a function,
+    // though its static fields and blocks, computed names and `extends` clause
+    // run as it is built.
     const runs = ts.isClassLike(node) ? runsWhenEvaluated : runsCode;
     if (!isInFunction && runs(ts, node)) hasRunCode = true;
   };

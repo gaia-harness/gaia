@@ -21,7 +21,10 @@
     "claude-sonnet-4-5": [ { "input": 3,  "output": 15 } ],
     "claude-sonnet-4-5-20250929": [ { "input": 3, "output": 15 } ],
     "claude-sonnet-4-20250514": [ { "input": 3, "output": 15 } ],
-    "claude-haiku-5-5":  [ { "input": 0.1, "output": 0.5 } ],
+    "claude-haiku-5-5":  [
+      { "input": 0.1, "output": 0.5, "prompt_tokens_through": 100000 },
+      { "input": 0.5, "output": 2.5 }
+    ],
     "claude-haiku-4-5":  [ { "input": 1,  "output": 5 } ],
     "claude-haiku-4-5-20251001": [ { "input": 1, "output": 5 } ],
     "claude-fable-5-2":  [ { "input": 8,  "output": 40, "cache_read_multiplier": 0.025 } ],

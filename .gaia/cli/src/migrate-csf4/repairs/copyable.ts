@@ -42,8 +42,9 @@ export const isDefined = (ts: Ts, node: Expression): boolean => {
 
   if (ts.isNonNullExpression(value)) return isDefined(ts, value.expression);
 
-  // These give one of their operands, which may be `undefined`; every other
-  // operator computes a value.
+  // `&&`, `||`, `??`, a comma and `=` give one of their operands, which may be
+  // `undefined`. Compound assignments such as `+=` are refused with them; every
+  // other operator computes a value.
   if (ts.isBinaryExpression(value)) {
     return (
       !isAssignmentOperator(ts, value.operatorToken) &&
