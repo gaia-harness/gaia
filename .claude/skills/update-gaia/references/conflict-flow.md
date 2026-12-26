@@ -87,9 +87,10 @@ A failure here, or in `merge-judgments`, stops the run.
 
 Ask the user about every item in every entry's `items`, up to four per `AskUserQuestion` call. Never skip one or answer for the user. The user's file stays as it is until the answer.
 
-- **Options** in the item's order, the first with ` (Recommended)`. Give the item's `reason` when the recommendation is not obvious, and put the combined lines in a `combine` option's `preview`.
+- **Options** in the item's order, the first with ` (Recommended)`. Give the item's `reason` when the recommendation is not obvious or a write was refused, and put the combined lines in a `combine` option's `preview`.
 - **Wording**: `<path>: you changed <adopterChange>. GAIA <LATEST> changed <gaiaChange> because <changelogReason, or "no CHANGELOG entry names this file">. Combine them?` When the recommended option is not `combine`, end with that option as the question: "Use 5.4.2, the higher version?", "Remove it?", "Keep yours?". Name a field item's `key` after the path, and add an item's `suggestion`.
 - **An `absent-baseline` item**: `<path>: this file is yours, and GAIA <LATEST> now ships its own file at the same path, which <gaiaChange>. Keep yours?` Always give its `reason`.
+- **A `write-denied` item**: `<path>: copying in GAIA <LATEST>'s change was refused, so your file is unchanged. The change: <gaiaChange>. Take GAIA's?` When `adopterChange` is not "nothing", add that taking it keeps the user's own edits. The option descriptions say what each one does: `Take GAIA's` asks for the approval again and then writes the file; `Keep mine` leaves the file as it is, and this change is not offered again; `Decide later` leaves the file as it is, and the next update tries again. With nobody to answer, it is `Decide later`, never `Keep mine`.
 - **`earlierDecision`** adds a first sentence. For `keep`: "In 2.0.4 you kept yours over GAIA's; GAIA <LATEST> revised it again: <gaiaChange>." For `blend`: "In 2.0.4 you combined yours with GAIA's; GAIA <LATEST> revised it again: <gaiaChange>."
 - **A dismissed question is `Decide later`.** A typed answer that names no option: discuss it, then ask again.
 
@@ -97,12 +98,13 @@ Ask the user about every item in every entry's `items`, up to four per `AskUserQ
 
 In the acting tree, one plain command per answer:
 
-- **An option with a `candidate`**: `cp <run dir>/candidates/<path>.<option id> <acting tree>/<path>`.
+- **An option with a `candidate`**: `cp <run dir>/<candidate> <acting tree>/<path>`.
+- **Take GAIA's without a `candidate`**, only on a `write-denied` item whose `adopterChange` is "nothing": `cp <LATEST_DIR>/<path> <acting tree>/<path>`.
 - **An option with a `value`**: write it to the item's `key` with the Edit tool, keeping the file's formatting.
 - **Remove**: copy the file to the same path under `<acting tree>/<backupDir>/` first, then `rm` it.
 - **Keep mine and Decide later**: change nothing.
 
-GAIA guards `.claude/settings.json`, so writing an answer there may ask the user to approve. That prompt is expected.
+GAIA guards `.claude/settings.json`, so writing an answer there may ask the user to approve. That prompt is expected. When the write is refused, do not try it again, write the file by another route or ask the question again: the file stays as it is, the item's decision is `deferred` whatever the answer was, and the summary says that the file was not updated.
 
 Then bring the decision log in line with the tree:
 
@@ -116,7 +118,7 @@ and record every item asked, one call each:
 bash <main checkout path>/.gaia/scripts/update-decisions.sh record --file <acting tree>/.gaia/update-decisions.json --path <path> --key <key> --decision <decision> --tag <LATEST_TAG> --baseline-tag <baselineTag>
 ```
 
-`<decision>` is the chosen option's `decision`, `deferred` for a dismissed question. Leave out `--key` when the item has none. `<baselineTag>` is the file entry's. `RECORD_REFUSED` stops the run.
+`<decision>` is the chosen option's `decision`, or `deferred` for a dismissed question or a refused write. Leave out `--key` when the item has none. `<baselineTag>` is the file entry's. `RECORD_REFUSED` stops the run.
 
 ## Follow-ups
 
