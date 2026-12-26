@@ -17,6 +17,7 @@ import {
   factoryCallOf,
   findMetaBinding,
   findPreviewImport,
+  hasModifier,
   parseSource,
   topLevelFunctions,
   unwrapExpression,
@@ -30,7 +31,7 @@ import {
   readsFactoryScope,
 } from './parameter-bindings.js';
 import type {Bindings} from './parameter-bindings.js';
-import {substitute} from './substitute.js';
+import {substitute, writtenNames} from './substitute.js';
 import {
   applyEdits,
   dropTypeAnnotation,
@@ -114,10 +115,12 @@ const inlineEdits = (
     declaration,
     functions,
     metaName,
+    reassigned,
   }: {
     declaration: VariableDeclaration;
     functions: Map<string, StoryFactory>;
     metaName: string;
+    reassigned: ReadonlySet<string>;
   }
 ): undefined | {edits: TextEdit[]; factory: StoryFactory} => {
   const {initializer} = declaration;
@@ -162,7 +165,11 @@ const inlineEdits = (
   ) {
     return undefined;
   }
-  const objectText = substitute(ts, source, {bindings, literal});
+  const objectText = substitute(ts, source, {
+    bindings,
+    literal,
+    reassigned,
+  });
 
   if (objectText === undefined) return undefined;
 
@@ -192,6 +199,7 @@ export const inlineFactoryExports = (
   const refusedExports: string[] = [];
   const edits: TextEdit[] = [];
   const used = new Set<string>();
+  const reassigned = writtenNames(ts, file);
   const targets = exportedDeclarations(ts, file).filter(
     ({declaration, name}) =>
       exportNames.includes(name) &&
@@ -199,7 +207,12 @@ export const inlineFactoryExports = (
   );
 
   for (const {declaration, name} of targets) {
-    const inlined = inlineEdits(ts, source, {declaration, functions, metaName});
+    const inlined = inlineEdits(ts, source, {
+      declaration,
+      functions,
+      metaName,
+      reassigned,
+    });
 
     if (inlined) {
       edits.push(...inlined.edits);
@@ -221,6 +234,8 @@ export const inlineFactoryExports = (
       (factory) =>
         used.has(factory.name) &&
         countIdentifiers(ts, after, factory.name) === 1 &&
+        // Another file may import an exported factory.
+        !hasModifier(ts, factory.statement, ts.SyntaxKind.ExportKeyword) &&
         // Removing the statement would take the values declared beside it.
         !(
           ts.isVariableStatement(factory.statement) &&

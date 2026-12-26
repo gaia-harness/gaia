@@ -121,7 +121,11 @@ const topLevelDeclarations = (
       }))
     );
 
-const hasModifier = (ts: Ts, node: Statement, kind: SyntaxKind): boolean =>
+export const hasModifier = (
+  ts: Ts,
+  node: Statement,
+  kind: SyntaxKind
+): boolean =>
   (ts.canHaveModifiers(node) ? ts.getModifiers(node) : undefined)?.some(
     (modifier) => modifier.kind === kind
   ) ?? false;

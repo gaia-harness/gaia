@@ -34,8 +34,8 @@ const isCopyableJsx = (
 
 /**
  * Whether the text of `node` shows it cannot evaluate to `undefined`, so a
- * parameter given it never falls back to its default. A name, member read or
- * call shows nothing.
+ * parameter given it never falls back to its default. Anything unlisted, such
+ * as a name, member read or call, counts as possibly `undefined`.
  */
 export const isDefined = (ts: Ts, node: Expression): boolean => {
   const value = unwrapExpression(ts, node);
@@ -63,8 +63,9 @@ export const isDefined = (ts: Ts, node: Expression): boolean => {
  * Whether `node` can be copied to each use: it calls, builds and writes nothing.
  * A JSX element counts when what it holds does, because it renders the same
  * however often it is created. A function literal, alone or held by `node`,
- * counts only when `allowsFunctions` is set. Getters and values reassigned
- * between reads are not caught. Anything unlisted counts as not copyable.
+ * counts only when `allowsFunctions` is set. Getters are not caught, and a name
+ * counts even when the file reassigns it: substitution refuses such a name where
+ * its value may have changed by the time it is read. Anything unlisted counts as not copyable.
  */
 export const isCopyable = (
   ts: Ts,
