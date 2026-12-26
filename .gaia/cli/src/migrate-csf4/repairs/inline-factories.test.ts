@@ -206,6 +206,23 @@ export const Info = badgeStory(${argument});
   });
 });
 
+describe('repairStoryFile inlining a factory whose parameter is named meta', () => {
+  test('leaves import.meta as it is', () => {
+    const original = `const meta = {component: Badge};
+
+export default meta;
+
+const envStory = (meta) => ({args: {mode: import.meta.env.MODE, label: meta}});
+
+export const Env = envStory('x');
+`;
+
+    expect(repair(original, original).source).toContain(
+      "{mode: import.meta.env.MODE, label: 'x'}"
+    );
+  });
+});
+
 /** A factory whose second parameter defaults to its first, called with `call`. */
 const repairDefaulted = (call: string): string => {
   const original = `import type {Meta, StoryObj} from '@storybook/react-vite';

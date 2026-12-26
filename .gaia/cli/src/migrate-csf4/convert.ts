@@ -31,6 +31,8 @@ export type ConversionOutcome =
       changed: string[];
       kind: 'done';
       notes: string[];
+      /** By story file: the factory-built exports it could not inline. */
+      refusedExports: ReadonlyMap<string, readonly string[]>;
       repairFailures: string[];
       /** Package-relative files outside the write set that were restored. */
       unexpected: string[];
@@ -46,7 +48,13 @@ const repairStories = (
   context: ConversionContext,
   workDir: string,
   facts: ReadonlyMap<string, PreCodemodFacts>
-): {failures: string[]; notes: string[]; repaired: StoryRepair[]} => {
+): {
+  failures: string[];
+  notes: string[];
+  refusedExports: Map<string, readonly string[]>;
+  repaired: StoryRepair[];
+} => {
+  const refusedExports = new Map<string, readonly string[]>();
   const repaired: StoryRepair[] = [];
   const failures: string[] = [];
   const notes: string[] = [];
@@ -66,6 +74,10 @@ const repairStories = (
       );
 
       repaired.push({output: result.source, relative});
+
+      if (result.refusedExports) {
+        refusedExports.set(relative, result.refusedExports);
+      }
       result.notes.forEach((note) => notes.push(`${relative}: ${note}`));
     } catch (error: unknown) {
       failures.push(relative);
@@ -75,7 +87,7 @@ const repairStories = (
     }
   });
 
-  return {failures, notes, repaired};
+  return {failures, notes, refusedExports, repaired};
 };
 
 /**
@@ -171,6 +183,7 @@ export const convert = (context: ConversionContext): ConversionOutcome => {
       changed,
       kind: 'done',
       notes: [...notes, ...stories.notes],
+      refusedExports: stories.refusedExports,
       repairFailures: stories.failures,
       unexpected,
     };

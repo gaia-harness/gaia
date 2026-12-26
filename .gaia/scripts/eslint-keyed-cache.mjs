@@ -7,8 +7,8 @@
  * imported types changed. The cache file is therefore named by a hash of those
  * inputs, and a run with a different hash starts cold. A run whose inputs
  * change before ESLint exits, by an edit or by its own `--fix`, keeps no cache.
- * So does a run killed before that check: a marker file names it to the next
- * run, and ESLint is killed with it.
+ * Nor is the cache of a run killed before that check kept: a marker file names
+ * it to the next run, which drops it, and ESLint is killed with the run.
  *
  * Usage: node eslint-keyed-cache.mjs <cache-directory>
  *   [--seed-from <directory>] [eslint arguments...]
@@ -88,6 +88,24 @@ const readEntries = (directory) => {
   }
 };
 
+// What a sandbox or a closed directory answers for a file it will not show.
+const refusedStatCodes = new Set(['EACCES', 'EPERM']);
+
+/**
+ * Whether `file` is there to count. A file that counts by its path alone needs
+ * no stat, so one that refuses it, such as an app's `.env` in a sandbox, counts.
+ */
+const isInputFile = (file) => {
+  try {
+    return statSync(file, {throwIfNoEntry: false})?.isFile() === true;
+  } catch (error) {
+    const isPathOnly = !contentFileNames.test(path.basename(file));
+
+    if (isPathOnly && refusedStatCodes.has(error.code)) return true;
+    throw error;
+  }
+};
+
 const listInputFiles = (directory, {packageDirectory, recurse = true} = {}) =>
   readEntries(directory).flatMap((entry) => {
     const entryPath = path.join(directory, entry.name);
@@ -123,7 +141,7 @@ const hashInputs = (packageDirectory) => {
   for (const file of files) {
     // Skips a dependency file that does not exist, a file removed mid-walk and a
     // symlink that names no file.
-    if (!statSync(file, {throwIfNoEntry: false})?.isFile()) continue;
+    if (!isInputFile(file)) continue;
     hash.update(`${path.relative(repositoryRoot, file)}\0`);
     if (!contentFileNames.test(path.basename(file))) continue;
     hash.update(createHash('sha256').update(readFileSync(file)).digest());
@@ -152,7 +170,12 @@ const discardKilledRuns = (cacheDirectory) => {
   for (const {name} of readEntries(cacheDirectory)) {
     const [, key, processId] = runMarkerName.exec(name) ?? [];
 
-    if (key && !isRunning(Number(processId))) {
+    // Read before this run writes its marker, so one carrying this process id
+    // is an earlier run's, as when containers hand out the same ids.
+    const isKilled =
+      Number(processId) === process.pid || !isRunning(Number(processId));
+
+    if (key && isKilled) {
       rmSync(path.join(cacheDirectory, key), {force: true});
       rmSync(path.join(cacheDirectory, name), {force: true});
     }
@@ -180,7 +203,10 @@ const seedCache = (seedDirectory, {file, key}) => {
   }
 };
 
-/** This run's key and cache file, after dropping every other key's cache. */
+/**
+ * This run's key, cache file and marker, after dropping the caches of other
+ * keys and of killed runs and copying in the seed.
+ */
 const prepareCache = (cacheDirectory, seedDirectory) => {
   // This deletes there, so a mistyped argument must not name a source path.
   if (!cacheDirectory.split(path.sep).includes('node_modules')) {

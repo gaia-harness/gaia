@@ -103,6 +103,8 @@ jobs:
               - 'package.json'
               # The same guard reads the `apps/web` format script off this file.
               - 'apps/web/package.json'
+              # The CLI lint's Prettier rule reads its formatter settings here.
+              - '.editorconfig'
               # The composite action the Node setup step below `uses:`. It lives
               # outside .github/workflows/, so it matches nothing else here, and
               # without this line a pull request changing only the action -- its

@@ -55418,7 +55418,7 @@ var isNamePosition = (ts, node2) => {
   if ((ts.isJsxOpeningElement(parent) || ts.isJsxSelfClosingElement(parent) || ts.isJsxClosingElement(parent)) && parent.tagName === node2) {
     return /^[a-z]/.test(text);
   }
-  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isGetAccessorDeclaration(parent) || ts.isSetAccessorDeclaration(parent) || ts.isPropertyDeclaration(parent) || ts.isPropertySignature(parent) || ts.isMethodSignature(parent) || ts.isJsxAttribute(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent) || ts.isNamedTupleMember(parent)) && parent.name === node2 || ts.isBindingElement(parent) && parent.propertyName === node2 || ts.isQualifiedName(parent) && parent.right === node2 || (ts.isLabeledStatement(parent) || ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) && parent.label === node2;
+  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isGetAccessorDeclaration(parent) || ts.isSetAccessorDeclaration(parent) || ts.isPropertyDeclaration(parent) || ts.isPropertySignature(parent) || ts.isMethodSignature(parent) || ts.isJsxAttribute(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent) || ts.isNamedTupleMember(parent) || ts.isMetaProperty(parent)) && parent.name === node2 || ts.isBindingElement(parent) && parent.propertyName === node2 || ts.isQualifiedName(parent) && parent.right === node2 || (ts.isLabeledStatement(parent) || ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) && parent.label === node2;
 };
 var boundNames = (ts, name) => ts.isIdentifier(name) ? [name.text] : name.elements.flatMap(
   (element2) => ts.isBindingElement(element2) ? boundNames(ts, element2.name) : []
@@ -55636,6 +55636,7 @@ var inlineFactoryExports = (ts, source, { exportNames, filePath }) => {
   const functions = topLevelFunctions(ts, file2);
   const metaName = metaNameOf(ts, file2);
   const notes = [];
+  const refusedExports = [];
   const edits = [];
   const used = /* @__PURE__ */ new Set();
   const targets = exportedDeclarations(ts, file2).filter(
@@ -55650,8 +55651,9 @@ var inlineFactoryExports = (ts, source, { exportNames, filePath }) => {
         `inlined the factory-built story ${name} into a direct meta.story()`
       );
     } else {
+      refusedExports.push(name);
       notes.push(
-        `could not inline the factory-built story ${name}: its factory is not a plain object factory, or inlining it would change what a parameter or argument means`
+        `could not inline the factory-built story ${name}: its factory is not a plain object factory, or inlining it would change what a parameter or argument means or put an argument where it is not valid code`
       );
     }
   }
@@ -55662,7 +55664,11 @@ var inlineFactoryExports = (ts, source, { exportNames, filePath }) => {
   ).map(
     (factory) => removeStatementEdit(ts, inlinedSource, factory.statement)
   );
-  return { notes, source: applyEdits(inlinedSource, removals) };
+  return {
+    notes,
+    ...refusedExports.length > 0 && { refusedExports },
+    source: applyEdits(inlinedSource, removals)
+  };
 };
 
 // src/migrate-csf4/repairs/story-rewrites.ts
@@ -55703,6 +55709,7 @@ var restoreMetaArgsType = (ts, source, { argsType, filePath }) => {
 
 // src/migrate-csf4/repairs/repair-story.ts
 var repairStoryFile = (ts, codemodOutput, original, facts, filePath) => {
+  let refusedExports;
   const notes = [];
   let source = codemodOutput;
   if (facts.factoryExports.length > 0 && classifyStoryFile(ts, source, filePath) === "csf3") {
@@ -55722,6 +55729,7 @@ var repairStoryFile = (ts, codemodOutput, original, facts, filePath) => {
       filePath
     });
     source = inlined.source;
+    ({ refusedExports } = inlined);
     notes.push(...inlined.notes);
     if (inlined.source !== codemodOutput)
       source = removeUnusedCsf3Types(ts, source, filePath);
@@ -55751,7 +55759,7 @@ var repairStoryFile = (ts, codemodOutput, original, facts, filePath) => {
       notes.push("restored the opening comment the codemod dropped");
     }
   }
-  return { notes, source };
+  return { notes, refusedExports, source };
 };
 
 // src/migrate-csf4/repairs/preview-addons.ts
@@ -56304,6 +56312,7 @@ ${result.stderr}`;
 // src/migrate-csf4/convert.ts
 var readOriginal = (packageDir, relative) => readFileSync41(path136.join(packageDir, relative), "utf8");
 var repairStories = (context, workDir, facts) => {
+  const refusedExports = /* @__PURE__ */ new Map();
   const repaired = [];
   const failures = [];
   const notes = [];
@@ -56320,6 +56329,9 @@ var repairStories = (context, workDir, facts) => {
         absolute
       );
       repaired.push({ output: result.source, relative });
+      if (result.refusedExports) {
+        refusedExports.set(relative, result.refusedExports);
+      }
       result.notes.forEach((note) => notes.push(`${relative}: ${note}`));
     } catch (error62) {
       failures.push(relative);
@@ -56328,7 +56340,7 @@ var repairStories = (context, workDir, facts) => {
       );
     }
   });
-  return { failures, notes, repaired };
+  return { failures, notes, refusedExports, repaired };
 };
 var convert = (context) => {
   const { packageDir, plan, repairs, runCommand, storybookVersion, ts } = context;
@@ -56398,6 +56410,7 @@ var convert = (context) => {
       changed: changed2,
       kind: "done",
       notes: [...notes, ...stories.notes],
+      refusedExports: stories.refusedExports,
       repairFailures: stories.failures,
       unexpected
     };
@@ -56821,6 +56834,7 @@ var runMigrateCsf4 = (options, deps) => {
   const report2 = emptyReport(packagePath);
   const notes = [];
   let repairFailures = [];
+  let refusedExports = /* @__PURE__ */ new Map();
   if (inventory.fallbackReason !== void 0) {
     notes.push(
       `Story files were found with the default glob because ${inventory.fallbackReason}.`
@@ -56847,6 +56861,7 @@ var runMigrateCsf4 = (options, deps) => {
     report2.restore = buildRestoreCommand(report2.converted);
     report2.unexpectedChanges = asRepoPaths(packagePath, outcome.unexpected);
     repairFailures = [...outcome.repairFailures];
+    ({ refusedExports } = outcome);
     plan.stories.forEach((relative) => {
       const absolute = path138.join(packageDir, relative);
       if (repairFailures.includes(relative)) return;
@@ -56862,6 +56877,9 @@ var runMigrateCsf4 = (options, deps) => {
         );
       }
     });
+    repairFailures = [
+      .../* @__PURE__ */ new Set([...repairFailures, ...refusedExports.keys()])
+    ];
     notes.push(...outcome.notes);
   }
   const context = { packageDir, repoRoot };
@@ -56876,7 +56894,11 @@ var runMigrateCsf4 = (options, deps) => {
     storyFiles: inventory.storyFiles
   });
   if (repairFailures.length > 0) {
-    notes.push(`Conversion failed for: ${repairFailures.join(", ")}`);
+    const failed = repairFailures.map((relative) => {
+      const names = refusedExports.get(relative);
+      return names ? `${relative} (${names.join(", ")})` : relative;
+    });
+    notes.push(`Conversion failed for: ${failed.join(", ")}`);
   }
   if (options.json && notes.length > 0) deps.writeErr(`${notes.join("\n")}
 `);

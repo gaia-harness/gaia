@@ -1,6 +1,7 @@
 /**
  * What inlining a story factory must not change: the meaning of the names its
- * parameters and the call's arguments carry.
+ * parameters and the call's arguments carry. It also decides whether an
+ * argument's text can stand where a parameter does.
  */
 import type {
   BindingName,
@@ -19,7 +20,8 @@ export type Bindings = ReadonlyMap<string, Binding>;
 /**
  * Whether `node` names a property, method, accessor, type member, JSX
  * attribute, intrinsic JSX tag, named tuple member, label, parameter,
- * variable or the right side of a qualified type name rather than a value. Other names, such as those of functions,
+ * variable, the `meta` of `import.meta` or the right side of a qualified type
+ * name rather than a value. Other names, such as those of functions,
  * classes, enums and type declarations, are missed here; `isCaptured` refuses
  * the inline when one of those carries a parameter's name.
  */
@@ -49,7 +51,8 @@ export const isNamePosition = (ts: Ts, node: Identifier): boolean => {
       ts.isParameter(parent) ||
       ts.isVariableDeclaration(parent) ||
       ts.isBindingElement(parent) ||
-      ts.isNamedTupleMember(parent)) &&
+      ts.isNamedTupleMember(parent) ||
+      ts.isMetaProperty(parent)) &&
       parent.name === node) ||
     (ts.isBindingElement(parent) && parent.propertyName === node) ||
     (ts.isQualifiedName(parent) && parent.right === node) ||

@@ -145,6 +145,17 @@ run_wrapper() {
   true
 }
 
+@test "a marker carrying this run's own process id is a killed run's, and its cache is dropped" {
+  run_wrapper
+  printf 'unchecked\n' > "$CACHE/$KEY"
+  # `exec` keeps the process id, so the marker names the wrapper itself.
+  # shellcheck disable=SC2016
+  run bash -c ': > "$1/$2.$$.running" && exec node "$3" ./node_modules/.cache/eslint src' \
+    bash "$CACHE" "$KEY" "$WRAPPER"
+  [ "$status" -eq 0 ]
+  ! grep -qF -- "unchecked" "$CACHE/$KEY" || return 1
+}
+
 # bats test_tags=whole-tree
 @test "lint-staged keeps its caches apart from the cache pnpm lint trusts" {
   directories() {
@@ -223,6 +234,24 @@ run_wrapper() {
   [ "$status" -eq 0 ]
   grep -qF -- "linting without a cache" <<<"$output"
   [ "$(cat "$ESLINT_ARGUMENTS")" = src ]
+}
+
+@test "a path-only file that cannot be stat'ed still counts, and lint keeps its cache" {
+  # Claude Code's sandbox refuses to stat an app's .env. A link into a closed
+  # directory fails the same way.
+  mkdir -p "$BATS_TEST_TMPDIR/closed"
+  : > "$BATS_TEST_TMPDIR/closed/env"
+  ln -s "$BATS_TEST_TMPDIR/closed/env" "$PACKAGE/.env"
+  chmod 000 "$BATS_TEST_TMPDIR/closed"
+  run_wrapper
+  chmod 755 "$BATS_TEST_TMPDIR/closed"
+  [ "$status" -eq 0 ]
+  ! grep -qF -- "linting without a cache" <<<"$output" || return 1
+  grep -qF -- "--cache-location" "$ESLINT_ARGUMENTS"
+  with_env="$KEY"
+  rm "$PACKAGE/.env"
+  run_wrapper
+  [ "$KEY" != "$with_env" ]
 }
 
 @test "a missing cache directory argument is a usage error" {

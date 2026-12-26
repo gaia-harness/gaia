@@ -20,7 +20,12 @@ export const repairStoryFile = (
   original: string,
   facts: PreCodemodFacts,
   filePath: string
-): {notes: readonly string[]; source: string} => {
+): {
+  notes: readonly string[];
+  refusedExports?: readonly string[];
+  source: string;
+} => {
+  let refusedExports: readonly string[] | undefined;
   const notes: string[] = [];
   let source = codemodOutput;
 
@@ -47,6 +52,7 @@ export const repairStoryFile = (
     });
 
     source = inlined.source;
+    ({refusedExports} = inlined);
     notes.push(...inlined.notes);
     if (inlined.source !== codemodOutput)
       source = removeUnusedCsf3Types(ts, source, filePath);
@@ -83,6 +89,6 @@ export const repairStoryFile = (
     }
   }
 
-  return {notes, source};
+  return {notes, refusedExports, source};
 };
 /* eslint-enable max-params */
