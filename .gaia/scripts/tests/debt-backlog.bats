@@ -7,8 +7,8 @@
 # checked for exit 2 with empty stdout and a single `debt-backlog:` stderr line.
 #
 # The script is resolved from DEBT_BACKLOG_SCRIPT when set, so a scratch copy
-# with a rule removed can be run through the same assertions to prove they can
-# fail.
+# with a rule removed, debt-backlog-lib.sh beside it, can be run through the same
+# assertions to prove they can fail.
 #
 # Run under bash 5 (.claude/rules/bats-assertions.md):
 #   source .gaia/scripts/bats5.sh && bats5 .gaia/scripts/tests/debt-backlog.bats

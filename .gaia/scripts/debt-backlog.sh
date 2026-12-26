@@ -26,16 +26,19 @@
 # HEAD of the tree the screen read (checkout_state, from --root), which may be
 # behind; `uncommitted` when a
 # tracked file at the path, or under it when it is a directory, differs from HEAD
-# there, or, in a tree that does not hold the path, one whose path ends in it.
+# there, or, in a tree that does not hold the path, one whose path ends in it or
+# runs through it.
 # Only the cluster path is tracked, whatever else the issue cites. It is matched
 # to each tree's spelling: a name with spaces is restored from the body, leading
-# Markdown marks are dropped, and the legacy package root maps to apps/web. In a
-# tree that does not hold the path, the objects of the files whose path ends in
-# it stand in, else `absent`; an issue that cites none has null for all three. A
-# body path that no tree and no deletion in history names is `unresolved`, which
-# never matches. The record hides the issue only while the updated time and both
-# objects are unchanged, on the default branch and at the main checkout's HEAD. A record that
-# is missing, unreadable or malformed hides nothing.
+# Markdown marks and a trailing slash are dropped, and the legacy package root
+# maps to apps/web. In a tree that does not hold the path, the objects of the
+# files and directories whose path ends in it stand in, else `absent`; an issue
+# that cites none has null for all three. A body path that no tree and no
+# deletion in history names, or such a key path that is absolute or starts `~`,
+# is `unresolved`, which never matches. The record hides the issue only while the
+# updated time and both objects are unchanged, on the default branch and at the
+# main checkout's HEAD. A record that is missing, unreadable or malformed hides
+# nothing.
 #
 # The backlog is the array the ordering query emits, already in backlog order.
 # Fields read per issue: number, labels (name strings), key ({class, path, line}
@@ -100,80 +103,16 @@ die() {
 
 command -v jq >/dev/null 2>&1 || die "jq is not installed; the backlog pass cannot run without it"
 
-# jq definitions both programs share.
-# shellcheck disable=SC2016
-path_definitions='
-  # The characters a body token stops at, as the inside of a regex class.
-  def stops: "\\s`:\u0027\"()";
-  def body_token:
-    [ (.body // "") | match("([^" + stops + "]+):[0-9]+(?![0-9])"; "g") | .captures[0]
-      | select(.string | contains("/") or contains(".")) ][0];
-  def body_path: body_token | .string;
-  def cluster_path:
-    if (.key | type) == "object" and (.key.path | type) == "string" and (.key.path | length) > 0
-    then .key.path else body_path end;
-  def tree_objects($listing):
-    reduce ($listing | split("\n")[] | select(. != "") | split("\t")) as $line
-      ({}; .[$line[1]] = ($line[0] | split(" ")[2]));
-  def names($path): ($path | ltrimstr("./")) as $plain | . == $plain or endswith("/" + $plain);
-  # A body token stops at whitespace, so `dir/A B.md:1` yields `B.md`: the
-  # longest tracked name with a space that ends where the body cites that token.
-  def spaced_name($objects; $token):
-    body_token as $found
-    | (.body // "")[: (($found.offset // 0) + ($found.length // 0))] as $cited
-    | [ $objects | keys_unsorted[] | select(contains(" ")) | split("/") as $parts
-        | range(0; $parts | length) as $start | $parts[$start:] | join("/")
-        | . as $name
-        | select(contains(" ") and endswith($token)
-            and ($name[:-($token | length)] | test("[" + stops + "]$"))
-            and ($cited | endswith($name))) ]
-    | max_by(length);
-  # The cited path as $objects spells it, or null. The legacy package root maps
-  # as in debt-path-probe.sh, held without a slash for the same reason.
-  def cited_name($objects; $path):
-    ($path | ltrimstr("./")) as $plain
-    | (if (.key | type) == "object" and .key.path == $path then null
-       else spaced_name($objects; $plain) end)
-      // ([ ($plain, ($plain | sub("^[\\[*_<{~|]+"; "")))
-            | ., (select(startswith("frontend" + "/")) | "apps/web/" + ltrimstr("frontend" + "/")) ] as $spellings
-          # An exact path under any spelling beats a path that only ends in one.
-          | first($spellings[] | select(. as $name | $objects | has($name)))
-            // first($spellings[] | . as $name | select(any($objects | keys_unsorted[]; names($name)))))
-      // null;
-  def state_in($objects; $path):
-    if $path == null then null
-    else (cited_name($objects; $path) // $path | ltrimstr("./")) as $name
-      | $objects[$name]
-        // ([$objects | to_entries[] | select(.key | names($name)) | .value]
-            | if length == 0 then "absent" else join(",") end)
-    end;
-'
+script_directory="${BASH_SOURCE[0]%/*}"
+[ "$script_directory" = "${BASH_SOURCE[0]}" ] && script_directory="."
+# The library sets these.
+path_definitions="" main_root="" reference=""
+# shellcheck source=/dev/null
+. "$script_directory/debt-backlog-lib.sh" || die "cannot load debt-backlog-lib.sh"
 
 records_directory=".gaia/local/debt/handed-back"
 temporary_directory=""
 trap '[ -z "$temporary_directory" ] || rm -rf "$temporary_directory"' EXIT
-
-# load_main_checkout: sets main_root and reference (the default branch's ref),
-# and writes the default branch's tree to $tree_file and the main checkout's
-# HEAD tree to $checkout_file, one `<mode> <type> <object><tab><path>` line
-# each. Returns non-zero when either cannot be read.
-load_main_checkout() {
-  local script_directory="${BASH_SOURCE[0]%/*}" default_branch
-  [ "$script_directory" = "${BASH_SOURCE[0]}" ] && script_directory="."
-  # shellcheck source=/dev/null
-  . "$script_directory/main-root-lib.sh" || die "cannot load main-root-lib.sh"
-  # shellcheck source=/dev/null
-  . "$script_directory/usage-lib.sh" || die "cannot load usage-lib.sh"
-  main_root="$(gaia_resolve_main_root "${root_argument:-$PWD}" 2>/dev/null)" || die "cannot resolve the main checkout"
-  default_branch="$(gaia_usage_default_branch "$main_root")"
-  reference="refs/remotes/origin/$default_branch"
-  git -C "$main_root" show-ref --verify --quiet "$reference" || reference="refs/heads/$default_branch"
-  temporary_directory="$(mktemp -d "${TMPDIR:-/tmp}/debt-backlog.XXXXXX")" || die "cannot create a temporary folder"
-  tree_file="$temporary_directory/tree"
-  checkout_file="$temporary_directory/checkout"
-  git -C "$main_root" -c core.quotePath=false ls-tree -r -t --full-tree "$reference" >"$tree_file" 2>/dev/null &&
-    git -C "$main_root" -c core.quotePath=false ls-tree -r -t --full-tree HEAD >"$checkout_file" 2>/dev/null
-}
 
 backlog_file=""
 withheld=""
@@ -266,9 +205,10 @@ if [ -n "$record_number" ]; then
     | ($default_objects + tree_objects($checkout) + $objects
        + (reduce ($deleted | split("\n")[] | select(. != "")) as $gone ({}; .[$gone] = true))) as $known
     # A body path no tree or deletion names is misread, not gone: it never matches.
-    # A key path is a structured field, so it is never misread: with no match it is `absent`.
+    # A key path is a structured field, so with no match it is `absent`, unless it is
+    # absolute or starts `~`: then it is not repository-relative, so no tree names it.
     | ($path != null
-       and ((.key | type) != "object" or .key.path != $path)
+       and ((.key | type) != "object" or .key.path != $path or ($path | test("^[/~]")))
        and cited_name($known; $path) == null) as $unresolved
     # The changed names too: a newly staged file is in no tree and no deletion, yet
     # may be the exact match for a respelled citation (legacy root, spaces). They
@@ -277,7 +217,7 @@ if [ -n "$record_number" ]; then
     | (if $path == null then null
        else (reduce ($changed | split("\u0000")[] | select(. != "")) as $file ({}; .[$file] = true)) as $edited
        | cited_name($objects + $edited; $path) // cited_name($known + $edited; $path) // $path
-       | ltrimstr("./")
+       | ltrimstr("./") | rtrimstr("/")
        end) as $name
     | {issue: $number, updated_at: $updated_at, path: $path,
        file_state:
@@ -287,7 +227,7 @@ if [ -n "$record_number" ]; then
           elif $path != null and any($changed | split("\u0000")[] | select(. != "");
               . as $file
               | if $objects | has($name) then $file == $name or ($file | startswith($name + "/"))
-                else $file | names($name) end)
+                else $file | names($name) or startswith($name + "/") or contains("/" + $name + "/") end)
           then "uncommitted" else state_in($objects; $path) end)}'
   }
   record="$(build_record)" || die "issue #$record_number is not in the backlog"
