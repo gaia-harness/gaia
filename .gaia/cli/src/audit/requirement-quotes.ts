@@ -124,7 +124,12 @@ const alignedEnd = (
   return at;
 };
 
-const ENDS_IN_SPLIT_MARKS = / \p{M}+$/u;
+// A joiner or other format character is split off by a cut as a mark is.
+const ENDS_IN_SPLIT_MARKS = / [\p{M}\p{Cf}]+$/u;
+
+// No word starts on these, so a quote opening with one passes no word-start
+// check of its first word.
+const STARTS_WITH_MARK = /^[\p{M}\p{Cf}]/u;
 
 const endsWithWord = (text: string): boolean =>
   words(text).at(-1)?.end === text.length;
@@ -153,9 +158,13 @@ const wholeSpan = (source: FoldedText, quote: string): string | undefined => {
       // A phantom before the quote's last marks takes them out of their word.
       const mustEndWord =
         quoteEndsWithWord || (endsInSplitMarks && endsWithWord(span));
-      const isWhole =
-        (!startsWithWord || source.starts.has(start)) &&
-        (!mustEndWord || source.ends.has(end));
+      // A leading mark must open a source run, or it belongs to the word before.
+      const isStartWhole =
+        source.starts.has(start) ||
+        (STARTS_WITH_MARK.test(quote) ?
+          start === 0 || source.text[start - 1] === ' '
+        : !startsWithWord);
+      const isWhole = isStartWhole && (!mustEndWord || source.ends.has(end));
 
       if (isWhole) return span;
     }

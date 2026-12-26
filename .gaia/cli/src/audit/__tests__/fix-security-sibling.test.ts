@@ -27,6 +27,9 @@ const FORM_POST_SPEC = 'apps/web/.playwright/e2e/form-post.spec.ts';
 const NAMED_RESPONSE_SPEC = 'apps/web/.playwright/e2e/named-response.spec.ts';
 const RENAMED_PAGE_SPEC = 'apps/web/.playwright/e2e/renamed-page.spec.ts';
 const CLICKED_PAGE_SPEC = 'apps/web/.playwright/e2e/clicked-page.spec.ts';
+const PAGE_OBJECT_SPEC = 'apps/web/.playwright/e2e/page-object.spec.ts';
+const MATCHED_RESPONSE_SPEC =
+  'apps/web/.playwright/e2e/matched-response.spec.ts';
 
 // Assembled at run time: a fixture's skip marker spelled out reads to the fix
 // verifier as a test of this file being disabled.
@@ -166,6 +169,15 @@ const dispatchFor = async (
     );
   }
 
+  effects.files.set(
+    `/tree/${PAGE_OBJECT_SPEC}`,
+    `test('${TITLE}', async ({request, settings}) => {\n  await request.post('/x');\n  await settings.open();\n  await expect(settings.heading).toBeVisible();\n});\n`
+  );
+  effects.files.set(
+    `/tree/${MATCHED_RESPONSE_SPEC}`,
+    `test('${TITLE}', async ({request}) => {\n  const signUpPage = await request.get('/x');\n  await expect(signUpPage).toBeOK();\n  await expect(signUpPage).not.toBeOK();\n  await request.post('/x');\n});\n`
+  );
+
   for (const {file, text} of HOLDERS) {
     effects.files.set(`/tree/${file}`, text);
   }
@@ -212,6 +224,11 @@ test.each([
     NAMED_RESPONSE_SPEC,
     NAMED_RESPONSE_SPEC,
   ],
+  [
+    'a spec that passes a response signUpPage to a matcher',
+    MATCHED_RESPONSE_SPEC,
+    MATCHED_RESPONSE_SPEC,
+  ],
 ])(
   'a forgery behavior carries the sibling test the fixer named: %s',
   async (_name, file, carried) => {
@@ -241,6 +258,11 @@ test.each([
     'a spec that clicks in a page under another name',
     'rejected',
     {file: CLICKED_PAGE_SPEC, title: TITLE},
+  ],
+  [
+    'a spec that asserts on a page object',
+    'rejected',
+    {file: PAGE_OBJECT_SPEC, title: TITLE},
   ],
   [
     'a spec that sends no request',

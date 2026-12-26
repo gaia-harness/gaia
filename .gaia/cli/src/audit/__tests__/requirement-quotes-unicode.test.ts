@@ -6,6 +6,8 @@ const ACUTE = '\u0301';
 const DOT_BELOW = '\u0323';
 const CEDILLA = '\u0327';
 const ARABIC_NUMBER_SIGN = '\u0600';
+const NON_JOINER = '\u200C';
+const JOINER = '\u200D';
 
 // Long enough, with no whitespace, that the distiller input can cut after it.
 const RUN = 'x'.repeat(MINIMUM_CUT_PIECE_CODE_POINTS);
@@ -69,10 +71,32 @@ test.each([
     `ship the ${RUN}e${ACUTE}less names`,
     `ship the ${RUN}e ${ACUTE}`,
   ],
+  [
+    'an end on a mark and a joiner inside a source word',
+    `ship the ${RUN}e${ACUTE}${JOINER}less names`,
+    `ship the ${RUN}e ${ACUTE}${JOINER}`,
+  ],
+  [
+    'an end on a joiner alone inside a source word',
+    `ship the ${RUN}e${NON_JOINER}less names`,
+    `ship the ${RUN}e ${NON_JOINER}`,
+  ],
 ])(
   'a quote with a space before a mark is dropped: %s',
   (_name, prompt, quote) => {
     expect(keptFrom(prompt, quote)).toEqual([]);
+  }
+);
+
+test.each([
+  ['a mark', DOT_BELOW],
+  ['a joiner', NON_JOINER],
+])(
+  'a quote that starts inside a source word, on %s, is dropped',
+  (_name, split) => {
+    const end = `${split}less names as typed`;
+
+    expect(keptFrom(`${RUN}e${end}`, end)).toEqual([]);
   }
 );
 

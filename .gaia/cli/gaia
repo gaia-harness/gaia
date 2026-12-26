@@ -35017,7 +35017,8 @@ var alignedEnd = (source, pieces, start) => {
   }
   return at;
 };
-var ENDS_IN_SPLIT_MARKS = new RegExp(" \\p{M}+$", "u");
+var ENDS_IN_SPLIT_MARKS = / [\p{M}\p{Cf}]+$/u;
+var STARTS_WITH_MARK = /^[\p{M}\p{Cf}]/u;
 var endsWithWord = (text) => words(text).at(-1)?.end === text.length;
 var wholeSpan = (source, quote) => {
   const startsWithWord = words(quote)[0]?.start === 0;
@@ -35032,7 +35033,8 @@ var wholeSpan = (source, quote) => {
     if (end !== void 0) {
       const span = source.text.slice(start, end);
       const mustEndWord = quoteEndsWithWord || endsInSplitMarks && endsWithWord(span);
-      const isWhole = (!startsWithWord || source.starts.has(start)) && (!mustEndWord || source.ends.has(end));
+      const isStartWhole = source.starts.has(start) || (STARTS_WITH_MARK.test(quote) ? start === 0 || source.text[start - 1] === " " : !startsWithWord);
+      const isWhole = isStartWhole && (!mustEndWord || source.ends.has(end));
       if (isWhole) return span;
     }
   }
@@ -38365,8 +38367,8 @@ var routeAudit = (context) => {
 var ROUTE_TEST = /^(?:app\/route-tests\/.*\.test\.ts|test\/.*\.server\.test\.ts)$/u;
 var PLAYWRIGHT_SPEC = /^\.playwright\/.*\.spec\.ts$/u;
 var SENDS_REQUEST = /\b(?:\w+R|r)equest\.\w+\(/u;
-var OPENS_PAGE = /page\s*[(),.:}]|\.\s*(?:click|evaluate|fill|getBy\w+|go(?:Back|Forward|to)|locator|press|reload|screenshot|setContent|title|toHave(?:Title|URL)|waitFor(?:LoadState|URL))\s*\(/iu;
-var RESPONSE_READ = /\b\w*page\.(?:body|headers|headersArray|json|ok|status|statusText|text)\(\)/giu;
+var OPENS_PAGE = /page\s*[(),.:}]|\.\s*(?:blur|check|click|dblclick|dragTo|evaluate|fill|focus|frameLocator|getBy\w+|go(?:Back|Forward|to)|hover|locator|press(?:Sequentially)?|reload|screenshot|scrollIntoViewIfNeeded|selectOption|selectText|set(?:Checked|Content|InputFiles|ViewportSize)|tap|title|to(?:Be(?:Attached|Checked|Disabled|Editable|Empty|Enabled|Focused|Hidden|InViewport|Visible)|Contain(?:Class|Text)|Have(?:Accessible\w+|Attribute|Class|Count|CSS|Id|JSProperty|Role|Screenshot|Text|Title|URL|Values?))|type|uncheck|waitFor(?:Function|LoadState|Selector|URL)?)\s*\(/iu;
+var RESPONSE_READ = /\b\w*page\.(?:body|headers|headersArray|json|ok|status|statusText|text)\(\)|\bexpect(?:\.soft)?\(\s*\w*page\s*\)(?:\s*\.\s*not)?\s*\.\s*toBeOK\(\)/giu;
 var TABLE = String.raw`\.(?:each|for)\b(?:(?!^[ \t]*(?:test|it|describe)\b)[\s\S])*?[)\x60]`;
 var SKIPS = [
   // A modifier.
