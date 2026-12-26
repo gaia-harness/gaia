@@ -251,8 +251,9 @@ const tierSteps = (
   ];
 
   return [
-    // The steps that write files come before the ones that read them, and the
-    // bundles before value sets, which runs one.
+    // The steps that write files come before the ones that read them, except the
+    // typecheck, which rewrites the route types beside knip (`isRetriedAlone`),
+    // and the bundles before value sets, which runs one.
     ...(isRebuildingBundles ? [cliBundleStep] : []),
     ...(isAffecting ? [...routeTypeSteps(context), lintStep] : []),
     valueSetsStep,

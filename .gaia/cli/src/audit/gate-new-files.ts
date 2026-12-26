@@ -147,7 +147,7 @@ const canName = (
 };
 
 // The files this clone's `info/exclude` hides that a declared script imports.
-// The audit writes every file untracked at its start there, so the listing of
+// Each fix writes every file untracked when it opens there, so the listing of
 // undeclared files never shows one, yet the checks read it and the commit leaves
 // it out. An import written any other way (a stylesheet's, a shell `source`, a
 // path built at run time) is not seen.
