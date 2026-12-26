@@ -64,6 +64,24 @@ describe('codify-tally run over findings that name a project class', () => {
     ]);
   });
 
+  test('a disputed finding is the example only when no other names a file', () => {
+    const recorded = {file: 'src/recorded.ts', outcome: 'recorded'} as const;
+    const disputed = {file: 'src/disputed.ts', outcome: 'disputed'} as const;
+
+    const exampleOf = (oldest: FindingFields): unknown => {
+      const window = windowOf({11: [oldest], 12: [disputed], 13: [disputed]});
+
+      return runTally(window, window, ['team/flaky-import']).printed.candidates;
+    };
+
+    expect(exampleOf(recorded)).toMatchObject([
+      {example: {outcome: 'recorded', path: 'src/recorded.ts', pr_number: 11}},
+    ]);
+    expect(exampleOf(disputed)).toMatchObject([
+      {example: {outcome: 'disputed', pr_number: 13}},
+    ]);
+  });
+
   test('an example names no commit when the run line holds no commit id', () => {
     const window = windowOf({11: [{}], 12: [{}], 13: [{}]});
     const {printed} = runTally(

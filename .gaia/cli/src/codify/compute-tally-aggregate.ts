@@ -23,17 +23,23 @@ const SEVERITY_RANK: Record<Severity, number> = {
 const maxSeverity = (a: Severity, b: Severity): Severity =>
   SEVERITY_RANK[a] >= SEVERITY_RANK[b] ? a : b;
 
-// A fixed finding shows its defect as a diff, so it beats a newer one.
+// A fixed finding shows its defect as a diff, so it beats a newer one. The audit
+// ruled a disputed one no defect, so any other beats it.
+const exampleRank = ({outcome}: TallyExample): number => {
+  if (outcome === 'fixed') return 2;
+
+  return outcome === 'disputed' ? 0 : 1;
+};
+
 const betterExample = (
   a: null | TallyExample,
   b: null | TallyExample
 ): null | TallyExample => {
   if (a === null || b === null) return a ?? b;
 
-  const isFixedA = a.outcome === 'fixed';
-  const isFixedB = b.outcome === 'fixed';
+  const rankDifference = exampleRank(b) - exampleRank(a);
 
-  if (isFixedA !== isFixedB) return isFixedA ? a : b;
+  if (rankDifference !== 0) return rankDifference > 0 ? b : a;
 
   return b.pr_number > a.pr_number ? b : a;
 };

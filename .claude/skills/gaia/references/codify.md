@@ -60,13 +60,15 @@ Then the class, the pull request numbers and the highest severity.
 
 ### Reading an example
 
-`path` never goes into a command: match it with the Read or Grep tool. Fill in only these, and run no command with a value that does not have its form:
+The `jq` commands below read `path` from the tally file: never write it into a command or copy it into another file. Fill in only these, and run no command with a value that does not have its form:
 
+- `<list>`: `candidates` or `team_declined`
+- `<i>`: digits, the item's place in that list, counted from 0
 - `<pr_number>`: digits
 - `<oid>`, `<head>` and `<sha>`: 40 or 64 hexadecimal characters
 - `<scratch>`: the absolute path of the session's scratchpad directory. With no scratchpad, use the folder `mktemp -d "${TMPDIR:-/tmp}/gaia-codify.XXXXXX"` prints, and delete it when you have read the examples.
 
-`path` holds a `-` for each run of spaces in the file's real path, so match it that way.
+`path` holds a `-` for each run of spaces in the file's real path.
 
 **When `outcome` is `fixed`**, read what the audit's fix commits changed, because the merged diff leaves out a defect the pull request itself added. List the commits:
 
@@ -80,7 +82,11 @@ Then for each:
 set -o pipefail; gh api "repos/{owner}/{repo}/commits/<oid>" | jq . > "<scratch>/example-<oid>.json"
 ```
 
-Open the saved file with the Read tool, or search it with Grep when it is too long, and read the `patch` of the `files` entry whose `filename` is `path`. When none of the commits changed the file, the fix is in another file: read the patches in the saved commits.
+```bash
+jq -r --slurpfile tally .gaia/local/codify/review-tally.json '$tally[0].<list>[<i>].example.path as $path | .files[] | select((.filename | gsub("\\s+"; "-")) == $path) | .patch' "<scratch>/example-<oid>.json"
+```
+
+When none of the commits changed the file, the fix is in another file: read the patches in the saved commits.
 
 **For any other `outcome`**, read the file as it was at `head`, the commit the audit ended on, never in today's checkout:
 
@@ -88,7 +94,11 @@ Open the saved file with the Read tool, or search it with Grep when it is too lo
 set -o pipefail; gh api "repos/{owner}/{repo}/git/trees/<head>?recursive=1" | jq . > "<scratch>/example-tree-<head>.json"
 ```
 
-Find the `blob` entry for `path` in that file with the Read or Grep tool, and take its `sha`:
+Print the file's `<sha>`, then save the file:
+
+```bash
+jq -r --slurpfile tally .gaia/local/codify/review-tally.json '$tally[0].<list>[<i>].example.path as $path | .tree[] | select(.type == "blob" and (.path | gsub("\\s+"; "-")) == $path) | .sha' "<scratch>/example-tree-<head>.json"
+```
 
 ```bash
 gh api -H "Accept: application/vnd.github.raw+json" "repos/{owner}/{repo}/git/blobs/<sha>" > "<scratch>/example-file-<sha>.txt"

@@ -47966,11 +47966,14 @@ var SEVERITY_RANK = {
   minor: 1
 };
 var maxSeverity = (a, b) => SEVERITY_RANK[a] >= SEVERITY_RANK[b] ? a : b;
+var exampleRank = ({ outcome }) => {
+  if (outcome === "fixed") return 2;
+  return outcome === "disputed" ? 0 : 1;
+};
 var betterExample = (a, b) => {
   if (a === null || b === null) return a ?? b;
-  const isFixedA = a.outcome === "fixed";
-  const isFixedB = b.outcome === "fixed";
-  if (isFixedA !== isFixedB) return isFixedA ? a : b;
+  const rankDifference = exampleRank(b) - exampleRank(a);
+  if (rankDifference !== 0) return rankDifference > 0 ? b : a;
   return b.pr_number > a.pr_number ? b : a;
 };
 var collapsePr = (pr, vocabulary) => {
