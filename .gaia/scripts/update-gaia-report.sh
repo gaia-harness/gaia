@@ -42,6 +42,9 @@ NL='
 '
 TAB="$(printf '\t')"
 RUN_DIR_SUFFIX='/.gaia/local/cache/shared/update-gaia/run'
+# The settings guard asks before a command that names this file. apply-auto's own
+# cp is invisible to it, so the file must never reach apply-auto.
+GUARDED_SETTINGS='.claude/settings.json'
 
 die() {
   local code="$1"
@@ -235,13 +238,19 @@ cmd_chunk() {
   require_set TREE BASELINE_DIR LATEST_DIR RUN_DIR SIZE
   case "$SIZE" in '' | *[!0-9]*) die 2 '--size must be a positive integer' ;; esac
   [ "$SIZE" -ge 1 ] || die 2 '--size must be a positive integer'
-  local list total=0 k=0 in_chunk=0 path
+  local list ordered total=0 k=0 in_chunk=0 path
   list="$(both_changed)" || exit 1
   mkdir -p "$RUN_DIR" || die 1 "cannot create $RUN_DIR"
   rm -f "$RUN_DIR"/chunk-*.txt
   : >"$RUN_DIR/both-changed.txt" || die 1 "cannot write $RUN_DIR/both-changed.txt"
   if [ -n "$list" ]; then
     printf '%s\n' "$list" >"$RUN_DIR/both-changed.txt"
+    # The first chunk's agent writes the tree itself, so the guard sees its copy.
+    ordered="$(printf '%s\n' "$list" | awk -v first="$GUARDED_SETTINGS" '
+      $0 == first { print; next }
+      { rest = rest $0 "\n" }
+      END { printf "%s", rest }
+    ')"
     while IFS= read -r path; do
       [ -n "$path" ] || continue
       if [ "$in_chunk" -eq 0 ]; then k=$((k + 1)); fi
@@ -250,7 +259,7 @@ cmd_chunk() {
       total=$((total + 1))
       if [ "$in_chunk" -ge "$SIZE" ]; then in_chunk=0; fi
     done <<EOF
-$list
+$ordered
 EOF
   fi
   printf 'CHUNKS %s %s\n' "$k" "$total"
@@ -317,7 +326,7 @@ candidate_violations() {
 # ---------- validate ----------
 
 # Structural checks in jq; one violation string per output line.
-# shellcheck disable=SC2016  # jq program text: $final, $e and friends are jq variables.
+# shellcheck disable=SC2016  # jq program text: $final, $guarded, $e and friends are jq variables.
 STRUCTURE_PROGRAM='
   def statuses: ["skip","overwrite","merge","add","removed","auto-merged","deleted","field-aware","open","pending-judgment"];
   (if .schemaVersion != 1 then "schemaVersion must be 1" else empty end),
@@ -332,6 +341,7 @@ STRUCTURE_PROGRAM='
           (if $e.status == "open" and (($e.items // []) | length) == 0 then $p + ": open entry has no items" else empty end),
           (if $final and $e.status == "pending-judgment" then $p + ": pending-judgment is not allowed in a final report" else empty end),
           (if $e.autoCandidate != null and $e.status != "auto-merged" then $p + ": autoCandidate on a status other than auto-merged" else empty end),
+          (if $e.autoCandidate != null and $p == $guarded then $p + ": autoCandidate on a file whose write needs approval" else empty end),
           (if $e.autoCandidate != null and ($e.autoCandidate | type) != "string" then $p + ": autoCandidate is not a string" else empty end),
           (($e.items // [])[] | . as $i | ($i.id // $p) as $id | ($i.options // []) as $o
            | (if ($o | length) == 0 then $p + ": item " + $id + " has no options"
@@ -377,7 +387,7 @@ cmd_validate() {
   expected_file="$SCRATCH_DIR/expected"
   printf '%s\n' "$expected" | LC_ALL=C sort -u >"$expected_file"
 
-  if ! structure="$(jq -r --argjson final "$([ "$FINAL" -eq 1 ] && echo true || echo false)" "$STRUCTURE_PROGRAM" "$REPORT" 2>/dev/null)"; then
+  if ! structure="$(jq -r --argjson final "$([ "$FINAL" -eq 1 ] && echo true || echo false)" --arg guarded "$GUARDED_SETTINGS" "$STRUCTURE_PROGRAM" "$REPORT" 2>/dev/null)"; then
     printf 'REPORT_INVALID report shape is not readable\n'
     exit 1
   fi

@@ -207,6 +207,11 @@ assert_option_row() {
   run_validate
   assert_invalid 'oc-text-conflict.md: autoCandidate on a status other than auto-merged'
 
+  report_case 'validate rejects an autoCandidate for the guarded settings file'
+  edit_report '(.files[] | select(.path == "autoc.md")).path = ".claude/settings.json"'
+  run_validate
+  assert_invalid '.claude/settings.json: autoCandidate on a file whose write needs approval'
+
   report_case 'validate rejects pending-judgment under --final and accepts it without'
   run_validate
   [ "$status" -eq 0 ]
@@ -385,6 +390,35 @@ assert_option_row() {
   [ "$(cat "$RUN/chunk-3.txt")" = "pending.md" ]
   [ "$(wc -l <"$RUN/both-changed.txt" | tr -d ' ')" -eq 5 ]
   [ -e "$RUN/chunk-4.txt" ] && return 1
+
+  report_case 'chunk puts the guarded settings file in the first chunk, so apply-auto never writes it'
+  local side path
+  for side in baseline latest tree; do
+    mkdir -p "$WORK/$side/.claude"
+    for path in .claude/a.md .claude/b.md .claude/settings.json; do
+      printf '%s %s\n' "$side" "$path" >"$WORK/$side/$path"
+    done
+  done
+  for side in baseline latest; do
+    jq '.files += {".claude/a.md": "shared", ".claude/b.md": "shared", ".claude/settings.json": "shared"}' \
+      "$WORK/$side/.gaia/manifest.json" >"$WORK/$side.json"
+    mv "$WORK/$side.json" "$WORK/$side/.gaia/manifest.json"
+  done
+  run helper chunk --tree "$TREE" --baseline-dir "$BASELINE" --latest-dir "$LATEST" --decisions "$DECISIONS" \
+    --extra "v2.0.0=$WORK/deferred-baseline" --run-dir "$RUN" --size 2
+  [ "$status" -eq 0 ]
+  [ "$output" = "CHUNKS 4 8" ]
+  [ "$(cat "$RUN/chunk-1.txt")" = "$(printf '%s\n' .claude/settings.json .claude/a.md)" ]
+  [ "$(cat "$RUN/chunk-2.txt")" = "$(printf '%s\n' .claude/b.md auto.md)" ]
+  [ "$(cat "$RUN"/chunk-*.txt | LC_ALL=C sort)" = "$(cat "$RUN/both-changed.txt")" ]
+  # Every path of a later chunk comes back as a clean merge for apply-auto.
+  printf 'merged\n' >"$RUN/candidates/merged.auto"
+  jq -n --rawfile paths <(cat "$RUN"/chunk-[2-4].txt) \
+    '{files: ($paths | split("\n") | map(select(. != "") | {path: ., status: "auto-merged", autoCandidate: "candidates/merged.auto"}))}' >"$REPORT"
+  run helper apply-auto --report "$REPORT" --run-dir "$RUN" --tree "$TREE"
+  [ "$status" -eq 0 ]
+  [ "$output" = "APPLIED_AUTO 6" ]
+  [ "$(cat "$TREE/.claude/settings.json")" = "tree .claude/settings.json" ]
 
   report_case 'chunk with nothing both-changed prints CHUNKS 0 0 and writes no chunk file'
   printf 'stale.md\n' >"$RUN/chunk-1.txt"
