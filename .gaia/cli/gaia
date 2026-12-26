@@ -28741,7 +28741,8 @@ var moveFilesAside = ({ effects, root }, { files, folder }) => files.find((file2
   } catch {
     return true;
   }
-  return effects.run("mv", [path11.join(root, file2), target]).exitCode !== 0;
+  const source = path11.join(root, file2);
+  return effects.run("mv", [source, target]).exitCode !== 0 && effects.run("ls", ["-d", source]).exitCode === 0;
 });
 var setAsideStrayFiles = ({ auditFolder, effects, root }, { before, step }) => {
   const now = entriesOf(snapshotTree(effects, root));
@@ -31528,9 +31529,9 @@ var tierSteps = (context, {
     ...isMaintainerDelta ? harnessSteps : []
   ];
   return [
-    // The steps that write files come before the ones that read them, except the
-    // typecheck, which rewrites the route types beside knip (`isRetriedAlone`),
-    // and the bundles before value sets, which runs one.
+    // The steps that write files come before the ones that read them, and the
+    // bundles before value sets, which runs one. The exception is the typecheck,
+    // which rewrites the route types beside knip (`isRetriedAlone`).
     ...isRebuildingBundles ? [cliBundleStep] : [],
     ...isAffecting ? [...routeTypeSteps(context), lintStep] : [],
     valueSetsStep,
@@ -37516,18 +37517,20 @@ import path55 from "node:path";
 
 // src/audit/fix-reset.ts
 import path54 from "node:path";
+var ResetRefused = class extends AuditStop {
+};
 var notReset = (context, file2) => {
   const isNamed = file2 !== void 0 && !context.state.findings.some((finding) => finding.isSecurity);
   const problem = file2 === void 0 ? "git could not list the untracked files" : `${isNamed ? file2 : "an untracked file (recorded locally)"} could not be moved out of the checkout`;
-  return new AuditStop(
+  return new ResetRefused(
     "parked",
-    `${problem}, so the edits of an unfinished fix are still there: save what you need, discard the rest, then run the audit again`
+    `${problem}, so the audit stopped before it reset the tree: save what you need from the checkout, discard the rest, then run the audit again`
   );
 };
 var resetTree = (context, folder) => {
-  git(context, "reset", "-q");
+  const unstaged = git(context, "reset", "-q");
   const listed = listUntrackedPaths(context);
-  if (listed === void 0) throw notReset(context);
+  if (unstaged.exitCode !== 0 || listed === void 0) throw notReset(context);
   const files = listed.filter((file2) => !file2.endsWith("/"));
   const unmoved = moveFilesAside(context, { files, folder });
   if (files.length > 0) {
@@ -37544,6 +37547,7 @@ var resetTree = (context, folder) => {
   return files.length === 0 ? void 0 : path54.relative(context.auditFolder, folder);
 };
 var resetAfterFix = (context, error62, folder) => {
+  if (error62 instanceof ResetRefused) return error62;
   let moved;
   try {
     moved = resetTree(context, folder);
@@ -37568,7 +37572,7 @@ var notUndone = (detail) => new FixAbandoned(
   "the edits of an unfinished call could not be undone"
 );
 var undoableCall = (context, { prompt, resume, step }, { folder, reportFile }) => {
-  const { effects } = context;
+  const { auditFolder, effects, state } = context;
   const noted = writeWorkingTree(
     context,
     path55.join(folder, `index-undo-${step}`)
@@ -37576,7 +37580,15 @@ var undoableCall = (context, { prompt, resume, step }, { folder, reportFile }) =
   const report2 = effects.readFile(reportFile);
   return () => {
     if ("error" in noted) throw notUndone(noted.error);
-    resetTree(context, path55.join(folder, `left-files-${step}`));
+    const moved = resetTree(
+      context,
+      path55.join(auditFolder, "calls", `${step}.left-files`)
+    );
+    if (moved !== void 0) {
+      state.tests.push(
+        `A call was stopped and tried again; the untracked files it left are in ${moved} in the run's audit folder.`
+      );
+    }
     const restored = git(
       context,
       "restore",

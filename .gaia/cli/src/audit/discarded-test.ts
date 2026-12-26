@@ -10,9 +10,10 @@ import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 
 /**
- * For an abandoned fix: the reset deleted its held-out tests, so the findings
- * they raised are recorded and never go to the judge. The hole each test
- * proved is still in the branch, so the mark keeps the audit from ending clean.
+ * For an abandoned fix: the reset took its held-out tests out of the tree, so
+ * the findings they raised are recorded and never go to the judge. The hole
+ * each test proved is still in the branch, so the mark keeps the audit from
+ * ending clean.
  */
 export const discardHeldOut = (
   session: FixSession,

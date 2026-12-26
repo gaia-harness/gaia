@@ -113,11 +113,35 @@ describe(
       expect(git(root, 'show', `HEAD:${FILE}`)).toBe('second\n');
       // Both calls left a file of one name; neither copy replaced the other.
       expect(
-        readdirSync(path.join(scratch, 'audit/fix-1')).filter((entry) =>
-          existsSync(path.join(scratch, 'audit/fix-1', entry, 'app/stray.ts'))
+        readdirSync(path.join(scratch, 'audit/calls')).filter((entry) =>
+          existsSync(path.join(scratch, 'audit/calls', entry, 'app/stray.ts'))
         )
       ).toHaveLength(2);
       expect(read(root, 'app/b.ts')).toBe('export {};\n');
+    });
+
+    test('parks with every edit kept when a file it left cannot be moved', async () => {
+      let root = '';
+      const running = fixRound(scratch, FILE, {
+        steps: (repository) => {
+          root = repository;
+
+          return [
+            (spec: Omit<CallSpec, 'deadlineSeconds'>) => {
+              leaveHalfDone(repository);
+              // A file where the folder goes, so nothing can be moved there.
+              write(scratch, `audit/calls/${spec.step}.left-files`, '');
+              spec.prepareRetry?.();
+
+              return {isRetried: true};
+            },
+          ];
+        },
+      });
+
+      await expect(running).rejects.toMatchObject({verdict: 'parked'});
+      expect(read(root, FILE)).toBe('half');
+      expect(read(root, 'app/stray.ts')).toBe('half');
     });
 
     test('parks the run when a command it started may still be running', async () => {

@@ -43,7 +43,7 @@ const undoableCall = (
   {prompt, resume, step}: Pick<StepSpec, 'prompt' | 'resume' | 'step'>,
   {folder, reportFile}: Pick<Editor, 'folder' | 'reportFile'>
 ): (() => string) => {
-  const {effects} = context;
+  const {auditFolder, effects, state} = context;
   // A failure matters only once there is something to undo.
   const noted = writeWorkingTree(
     context,
@@ -54,7 +54,16 @@ const undoableCall = (
   return () => {
     if ('error' in noted) throw notUndone(noted.error);
 
-    resetTree(context, path.join(folder, `left-files-${step}`));
+    const moved = resetTree(
+      context,
+      path.join(auditFolder, 'calls', `${step}.left-files`)
+    );
+
+    if (moved !== undefined) {
+      state.tests.push(
+        `A call was stopped and tried again; the untracked files it left are in ${moved} in the run's audit folder.`
+      );
+    }
 
     // Its default mode also removes each tracked file the noted tree lacks.
     const restored = git(

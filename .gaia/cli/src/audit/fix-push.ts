@@ -120,7 +120,8 @@ export const pushFix = async (
     session.isMinorsOnly &&
     (await undoUnpushedCommit(session.context, record))
   ) {
-    // So the reset that follows deletes what the fixer created undeclared.
+    // So the reset that follows moves what the fixer created undeclared out of
+    // the tree.
     includeUntracked();
 
     throw new FixAbandoned(

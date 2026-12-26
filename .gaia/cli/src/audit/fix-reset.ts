@@ -11,8 +11,11 @@ import {logEvent} from './state.js';
 import {git} from './step-helpers.js';
 import {listUntrackedPaths, moveFilesAside} from './tree-check.js';
 
+/** A reset refused before it deleted anything. */
+class ResetRefused extends AuditStop {}
+
 // Published, so a file's name stays out of it while a security finding exists.
-const notReset = (context: FlowContext, file?: string): AuditStop => {
+const notReset = (context: FlowContext, file?: string): ResetRefused => {
   const isNamed =
     file !== undefined &&
     !context.state.findings.some((finding) => finding.isSecurity);
@@ -21,27 +24,27 @@ const notReset = (context: FlowContext, file?: string): AuditStop => {
       'git could not list the untracked files'
     : `${isNamed ? file : 'an untracked file (recorded locally)'} could not be moved out of the checkout`;
 
-  return new AuditStop(
+  return new ResetRefused(
     'parked',
-    `${problem}, so the edits of an unfinished fix are still there: save what you need, discard the rest, then run the audit again`
+    `${problem}, so the audit stopped before it reset the tree: save what you need from the checkout, discard the rest, then run the audit again`
   );
 };
 
 /**
  * Resets the tree with its untracked files moved into `folder`, which no other
  * reset may use. Returns the folder's path in the run's audit folder when it
- * moved any. Parks with nothing deleted when one cannot be moved.
+ * moved any. Parks with nothing deleted when git cannot list them or one cannot
+ * be moved.
  */
 export const resetTree = (
   context: FlowContext,
   folder: string
 ): string | undefined => {
   // A new file somebody staged is tracked, and the hard reset would delete it.
-  git(context, 'reset', '-q');
-
+  const unstaged = git(context, 'reset', '-q');
   const listed = listUntrackedPaths(context);
 
-  if (listed === undefined) throw notReset(context);
+  if (unstaged.exitCode !== 0 || listed === undefined) throw notReset(context);
 
   // git lists a nested repository as a directory, and its clean skips one.
   const files = listed.filter((file) => !file.endsWith('/'));
@@ -69,13 +72,16 @@ export const resetTree = (
 /**
  * Resets the tree after a fix that `error` ended, and returns what ends it now:
  * `error`, its reason naming the folder of any files moved, or the park of a
- * reset that could not move one.
+ * refused reset.
  */
 export const resetAfterFix = (
   context: FlowContext,
   error: unknown,
   folder: string
 ): unknown => {
+  // The checkout still holds what a call's undo refused to reset.
+  if (error instanceof ResetRefused) return error;
+
   let moved: string | undefined;
 
   try {

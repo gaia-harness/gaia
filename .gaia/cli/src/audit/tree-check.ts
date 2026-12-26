@@ -67,7 +67,13 @@ export const moveFilesAside = (
       return true;
     }
 
-    return effects.run('mv', [path.join(root, file), target]).exitCode !== 0;
+    const source = path.join(root, file);
+
+    // One that is gone by now, such as an editor's swap file, needs no move.
+    return (
+      effects.run('mv', [source, target]).exitCode !== 0 &&
+      effects.run('ls', ['-d', source]).exitCode === 0
+    );
   });
 
 /**
