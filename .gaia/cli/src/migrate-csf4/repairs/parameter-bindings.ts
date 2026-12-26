@@ -4,13 +4,16 @@
  * argument's text can stand where a parameter does.
  */
 import type {
+  BinaryOperatorToken,
   CallExpression,
   Expression,
   Identifier,
   Node,
   ObjectLiteralExpression,
+  SyntaxKind,
 } from 'typescript';
 import {boundNames} from '../../util/typescript-nodes.js';
+import {unwrapExpression} from './ast.js';
 import type {StoryFactory, Ts} from './ast.js';
 
 export type Binding = {node: Expression | undefined; text: string};
@@ -122,10 +125,17 @@ const innerBindings = (ts: Ts, node: Node): InnerBindings => {
  * A binding this misses counts as an outside read, which only refuses more.
  */
 const isBoundWithin = (ts: Ts, node: Identifier, root: Node): boolean => {
-  for (let scope: Node = node.parent; ; scope = scope.parent) {
+  for (
+    let child: Node = node, scope: Node = node.parent;
+    ;
+    child = scope, scope = scope.parent
+  ) {
+    // A computed name and a decorator do not see a method's parameters.
+    const isOutside = ts.isComputedPropertyName(child) || ts.isDecorator(child);
     const names =
       ts.isFunctionLike(scope) ?
-        scope.parameters.flatMap(({name}) => boundNames(ts, name))
+        isOutside ? []
+        : scope.parameters.flatMap(({name}) => boundNames(ts, name))
       : ts.isBlock(scope) ?
         scope.statements.flatMap((statement) =>
           ts.isVariableStatement(statement) ?
@@ -142,7 +152,7 @@ const isBoundWithin = (ts: Ts, node: Identifier, root: Node): boolean => {
 };
 
 /** Every identifier `node` reads from outside itself. */
-const outsideReads = (ts: Ts, node: Node): string[] => {
+export const outsideReads = (ts: Ts, node: Node): string[] => {
   const names: string[] = [];
 
   const visit = (child: Node): void => {
@@ -184,6 +194,16 @@ export const isCaptured = (
   );
 };
 
+export const isAssignmentOperator = (
+  ts: Ts,
+  {kind}: BinaryOperatorToken
+): boolean =>
+  kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment;
+
+export const isUpdateOperator = (ts: Ts, operator: SyntaxKind): boolean =>
+  operator === ts.SyntaxKind.PlusPlusToken ||
+  operator === ts.SyntaxKind.MinusMinusToken;
+
 /**
  * Whether `node` is written to, alone or inside a destructuring target. A
  * shorthand target's default that is `node` itself (`{key = id}`) counts too:
@@ -194,9 +214,7 @@ export const isWritten = (ts: Ts, node: Node): boolean => {
 
   if (ts.isBinaryExpression(parent)) {
     return (
-      parent.left === node &&
-      parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-      parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+      parent.left === node && isAssignmentOperator(ts, parent.operatorToken)
     );
   }
 
@@ -204,10 +222,7 @@ export const isWritten = (ts: Ts, node: Node): boolean => {
     ts.isPrefixUnaryExpression(parent) ||
     ts.isPostfixUnaryExpression(parent)
   ) {
-    return (
-      parent.operator === ts.SyntaxKind.PlusPlusToken ||
-      parent.operator === ts.SyntaxKind.MinusMinusToken
-    );
+    return isUpdateOperator(ts, parent.operator);
   }
 
   if (ts.isForInStatement(parent) || ts.isForOfStatement(parent)) {
@@ -230,8 +245,64 @@ export const isWritten = (ts: Ts, node: Node): boolean => {
 };
 
 /**
+ * Whether the argument is missing or written as `undefined` or as `void` of a
+ * number or string, such as `void 0`, so the default applies. An expression
+ * giving `undefined` another way, such as a call, is missed; the inliner
+ * refuses those for a defaulted parameter.
+ */
+export const isOmitted = (
+  ts: Ts,
+  argument: Expression | undefined
+): boolean => {
+  if (!argument) return true;
+  let value = unwrapExpression(ts, argument);
+
+  while (ts.isNonNullExpression(value)) {
+    value = unwrapExpression(ts, value.expression);
+  }
+
+  return ts.isIdentifier(value) ?
+      value.text === 'undefined'
+    : ts.isVoidExpression(value) && ts.isLiteralExpression(value.expression);
+};
+
+/** Whether `node` reads the `arguments` object of the function around it. */
+const readsArguments = (ts: Ts, node: Node): boolean => {
+  if (ts.isIdentifier(node)) {
+    return node.text === 'arguments' && !isNamePosition(ts, node);
+  }
+
+  // Any function but an arrow has an `arguments` object of its own.
+  if (ts.isFunctionLike(node) && !ts.isArrowFunction(node)) return false;
+
+  return (
+    ts.forEachChild(node, (child) => readsArguments(ts, child) || undefined) ??
+    false
+  );
+};
+
+/**
+ * Whether `node` reads something only the factory function defines, so it
+ * means nothing once moved out: a type parameter or its `arguments` object.
+ */
+export const readsFactoryScope = (
+  ts: Ts,
+  node: Node,
+  factory: StoryFactory
+): boolean => {
+  const typeNames = new Set(
+    factory.node.typeParameters?.map(({name}) => name.text)
+  );
+
+  return (
+    outsideReads(ts, node).some((name) => typeNames.has(name)) ||
+    (!ts.isArrowFunction(factory.node) && readsArguments(ts, node))
+  );
+};
+
+/**
  * An argument a `typeof` or a member tag can name: `a` or `a.b`. A keyword
- * literal looks like a name, and `typeof true` does not parse.
+ * literal looks like a name, but `typeof true` is a type error.
  */
 const ENTITY_NAME =
   /^(?!(?:true|false|null|this)(?![\w$]))[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u;
@@ -285,7 +356,7 @@ export const fitsPosition = (ts: Ts, node: Node, text: string): boolean => {
   return (tag === node ? COMPONENT_NAME : ENTITY_NAME).test(text);
 };
 
-/** Whether the default of a parameter the call leaves off reads a parameter. */
+/** Whether a default the call falls back to reads a parameter. */
 export const hasDependentDefault = (
   ts: Ts,
   {
@@ -294,10 +365,9 @@ export const hasDependentDefault = (
     factory,
   }: {bindings: Bindings; call: CallExpression; factory: StoryFactory}
 ): boolean =>
-  factory.node.parameters
-    .slice(call.arguments.length)
-    .some(
-      ({initializer}) =>
-        initializer !== undefined &&
-        outsideReads(ts, initializer).some((name) => bindings.has(name))
-    );
+  factory.node.parameters.some(
+    ({initializer}, index) =>
+      initializer !== undefined &&
+      isOmitted(ts, call.arguments[index]) &&
+      outsideReads(ts, initializer).some((name) => bindings.has(name))
+  );

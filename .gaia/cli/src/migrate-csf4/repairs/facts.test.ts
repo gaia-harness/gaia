@@ -97,13 +97,55 @@ describe('repairStoryFile on an export no inline can reach', () => {
       'export const {Info, Warning} = badgeStories();',
       ['Info', 'Warning'],
     ],
+    [
+      'a call behind a non-null assertion',
+      "export const Info = badgeStory('info')!;",
+      ['Info'],
+    ],
+    [
+      'a property of a call result',
+      'export const Info = badgeStories().info;',
+      ['Info'],
+    ],
+    [
+      'an element of a call result',
+      "export const Info = badgeStories()['info'];",
+      ['Info'],
+    ],
+    [
+      'a nested read behind non-null assertions',
+      'export const Info = (badgeStories()!.byTone.info)!;',
+      ['Info'],
+    ],
+    ['a read with no call', 'export const Info = factories.info;', undefined],
     ['an extended story', 'export const Info = Plain.extend({});', undefined],
+    [
+      'a non-null asserted story',
+      'export const Info = meta.story({args: {}})!;',
+      undefined,
+    ],
+    [
+      'a non-null asserted extension',
+      'export const Info = Plain.extend({})!;',
+      undefined,
+    ],
+    [
+      'a non-null asserted test',
+      "export const Info = Plain.test('renders')!;",
+      undefined,
+    ],
+    [
+      'a property of a story',
+      'export const Info = meta.story({args: {}}).input;',
+      undefined,
+    ],
+    ['the meta exported in a list', 'export {meta as default};', undefined],
     [
       'an export the meta excludes',
       'export const mockData = buildMock();',
       undefined,
     ],
-  ])('refuses what Storybook would drop: %s', (_label, built, refused) => {
+  ])('decides whether to refuse %s', (_label, built, refused) => {
     const codemodOutput = `import preview from '#.storybook/preview';
 import {badgeStories, badgeStory, buildMock, factories} from './factories';
 import Badge from '..';
