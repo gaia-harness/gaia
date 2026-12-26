@@ -11,7 +11,7 @@ import {fakeEffects, ok} from './fake-effects.js';
 import {flowContext, proveNothing} from './fix-world.js';
 import {sideBySideSteps} from './side-by-side-steps.js';
 
-const PAGE = 'wiki/modules/Styles.md';
+const PAGE = 'wiki/dependencies/Zod.md';
 const RAISED_AT = 'c'.repeat(40);
 
 // Lines 3 and 4 are the pull request's own; the others stood before it.

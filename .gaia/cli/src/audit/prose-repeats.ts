@@ -16,8 +16,14 @@ const quotedText = ({summary}: Finding): string | undefined =>
 /** Why a wording finding is recorded when no fix of it was committed. */
 export const NO_FIX_LANDED = 'no fix of it landed';
 
+/** The same, when the fix ran and changed nothing. */
+export const FIX_COMMITTED_NOTHING = 'its fix committed nothing';
+
 const isUntried = ({notes}: Finding): boolean =>
-  notes.some((note) => note.endsWith(NO_FIX_LANDED));
+  notes.some(
+    (note) =>
+      note.endsWith(NO_FIX_LANDED) || note.endsWith(FIX_COMMITTED_NOTHING)
+  );
 
 // Whether dropping one of the two keeps the criterion that parks more readily:
 // the raised one stays when no fix landed on the entry, else the entry does.

@@ -26,7 +26,11 @@ import {STATE_FILE} from './tier-wiki.js';
 const ADDED_TEXT =
   /^\+(?!\+\+ "?(?:b\/|\/dev\/null)|updated: *(['"]?)\d{4}-\d\d-\d\d\1)(?=.*\S)/m;
 
-/** Whether the branch adds or changes a line anywhere. A diff that cannot be read counts as one that does. */
+/**
+ * Whether the branch adds or changes a line of text anywhere. Blank lines,
+ * `updated:` dates and the wiki state file do not count; a diff that cannot be
+ * read counts as one that does.
+ */
 const isLineAdded = (context: FlowContext): boolean => {
   const result = git(
     context,

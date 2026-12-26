@@ -1,5 +1,9 @@
 import {describe, expect, test} from 'vitest';
-import {foldRepeats, NO_FIX_LANDED} from '../prose-repeats.js';
+import {
+  FIX_COMMITTED_NOTHING,
+  foldRepeats,
+  NO_FIX_LANDED,
+} from '../prose-repeats.js';
 import {proseSummary} from '../prose-summary.js';
 import type {Finding} from '../state.js';
 import {PROSE_SOURCE} from '../state.js';
@@ -13,7 +17,7 @@ const wording = (
   outcome: Finding['outcome']
 ): Finding => ({
   ...finding({
-    file: 'wiki/modules/Styles.md',
+    file: 'wiki/dependencies/Zod.md',
     id: `${PROSE_SOURCE}#${id}`,
     line: 3,
     severity: 'Minor',
@@ -27,7 +31,9 @@ const wording = (
 type Left = {criterion: string; note: string};
 
 const FIX_LEFT_IT = 'prose check: recorded, its fix left it';
-const UNTRIED = `prose check: recorded, ${NO_FIX_LANDED}`;
+const UNTRIED = [NO_FIX_LANDED, FIX_COMMITTED_NOTHING].map(
+  (why) => `prose check: recorded, ${why}`
+);
 
 const keptAfter = (left: Left, raised: string): string[] => {
   const context = flowContext(fakeEffects(), async () => {
@@ -67,7 +73,10 @@ describe('a wording finding raised again after the run recorded it', () => {
       expect(keptAfter({criterion, note: FIX_LEFT_IT}, raised)).toEqual(
         afterFix
       );
-      expect(keptAfter({criterion, note: UNTRIED}, raised)).toEqual(untried);
+
+      for (const note of UNTRIED) {
+        expect(keptAfter({criterion, note}, raised)).toEqual(untried);
+      }
     }
   );
 });

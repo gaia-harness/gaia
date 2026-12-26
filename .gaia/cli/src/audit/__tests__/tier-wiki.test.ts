@@ -268,30 +268,47 @@ describe('a later run after an earlier reviewed record', () => {
     summary: 'it breaks',
   } as const;
 
-  test.each<[string, Record<string, Sides>, Partial<AuditRecord>]>([
+  const codeSpan: Sides = [page('Run `ls` first.'), page('Run `rm` first.')];
+  const code: Sides = ['a', 'b'];
+
+  // The rule: once a code review has read the branch, a later run reads only
+  // what changed since, and a page Claude executes is reviewed even then. A
+  // wording check is no code review, so after one alone the branch is audited
+  // in full.
+  test.each<[string, Pick<World, 'files' | 'since'>, TierPlan['tier']]>([
+    ['an executed page', {files: {[EXECUTED]: WORDING}}, 'delta'],
     [
-      'a finding that is not about wording stands',
-      {[PAGE]: WORDING},
-      {...codeReviewed, findings: [defect]},
+      'an executed page, on a branch that changed code before',
+      {files: {[EXECUTED]: WORDING, 'src/a.ts': code}, since: [EXECUTED]},
+      'delta',
     ],
     [
-      'an inline code span changes',
-      {[PAGE]: [page('Run `ls` first.'), page('Run `rm` first.')]},
-      codeReviewed,
+      'a page, on a branch that changed an executed page before',
+      {files: {[EXECUTED]: WORDING, [PAGE]: WORDING}, since: [PAGE]},
+      'prose',
     ],
-    ['an executed page changes', {[EXECUTED]: WORDING}, codeReviewed],
-  ])('audits a wiki-only branch in full when %s', (_name, files, record) => {
-    expect(plan({files, record}).tier).toBe('full');
+    ['an inline code span', {files: {[PAGE]: codeSpan}}, 'delta'],
+    [
+      'a page, on a branch that changed code before',
+      {files: {[PAGE]: WORDING, 'src/a.ts': code}, since: [PAGE]},
+      'prose',
+    ],
+    ['code', {files: {[PAGE]: WORDING, 'src/a.ts': code}}, 'delta'],
+  ])('narrows to a change of %s', (_name, world, tier) => {
+    const narrowed = plan({...world, record: codeReviewed});
+
+    expect(narrowed).toMatchObject({ancestor: EARLIER, tier});
+    expect(narrowed).not.toHaveProperty('isWholeBranch');
+    expect(plan({...world, record: wordingChecked}).tier).toBe('full');
   });
 
-  test('audits a branch with code in full after only a wording check', () => {
-    const files: Record<string, Sides> = {
-      [PAGE]: WORDING,
-      'src/a.ts': ['a', 'b'],
-    };
-
-    expect(plan({files, record: wordingChecked}).tier).toBe('full');
-    expect(plan({files, record: codeReviewed}).tier).toBe('delta');
+  test('narrows and carries a finding that is not about wording', () => {
+    expect(
+      plan({
+        files: {[PAGE]: WORDING},
+        record: {...codeReviewed, findings: [defect]},
+      })
+    ).toMatchObject({ancestor: EARLIER, priorFindings: [defect]});
   });
 
   test('narrows a wiki-only branch when the merge base has the route off', () => {

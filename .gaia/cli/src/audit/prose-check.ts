@@ -13,7 +13,11 @@ import type {FixOutcome} from './fix.js';
 import {runGate} from './gate.js';
 import {readPrompt} from './model.js';
 import {listNeighbours} from './neighbours.js';
-import {foldRepeats, NO_FIX_LANDED} from './prose-repeats.js';
+import {
+  FIX_COMMITTED_NOTHING,
+  foldRepeats,
+  NO_FIX_LANDED,
+} from './prose-repeats.js';
 import {proseSummary} from './prose-summary.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
@@ -337,7 +341,7 @@ const proseLoop = async (
     );
 
     if (!fix.isCommitted) {
-      recordLeft(context, found, 'its fix committed nothing');
+      recordLeft(context, found, FIX_COMMITTED_NOTHING);
 
       return span;
     }

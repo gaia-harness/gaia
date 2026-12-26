@@ -34497,7 +34497,12 @@ var whyNotProseTier = (context, {
   const modes = whyModesUnprovable(context, { ancestor, paths });
   if (modes !== void 0) return modes;
   const isInstruction = instructionProseFor(context, classes);
+  const isExecuted = globMatcher(
+    classes.ok ? classes.classes.executedWiki ?? [] : []
+  );
   for (const file2 of paths) {
+    if (isExecuted(file2))
+      return `${file2} is a page whose steps Claude executes`;
     if (isInstruction(file2)) return `${file2} is instruction prose`;
     const why = whyNotProse({
       after: showAt(context, "HEAD", file2),
@@ -34624,13 +34629,7 @@ var planWikiWording = (context, {
     paths,
     records
   });
-  if (why !== void 0) {
-    return {
-      isWikiOnly: paths.every((file2) => file2.startsWith(WIKI)),
-      ok: false,
-      why
-    };
-  }
+  if (why !== void 0) return refused(why);
   return {
     ok: true,
     plan: {
@@ -34818,7 +34817,6 @@ var planTier = (context, options) => {
     const wiki = planWikiWording(context, inputs);
     if (wiki.ok) return wiki.plan;
     logEvent(context, { kind: "wiki-wording-refused", why: wiki.why });
-    if (wiki.isWikiOnly === true) return full(wiki.why);
   }
   return planFromRecord(context, { ...inputs, ...options });
 };
@@ -40725,7 +40723,10 @@ var foldTriedMinors = (context, found) => {
 // src/audit/prose-repeats.ts
 var quotedText = ({ summary }) => PROSE_CHECK_QUOTE.exec(onOneLine(summary))?.[0];
 var NO_FIX_LANDED = "no fix of it landed";
-var isUntried = ({ notes }) => notes.some((note) => note.endsWith(NO_FIX_LANDED));
+var FIX_COMMITTED_NOTHING = "its fix committed nothing";
+var isUntried = ({ notes }) => notes.some(
+  (note) => note.endsWith(NO_FIX_LANDED) || note.endsWith(FIX_COMMITTED_NOTHING)
+);
 var isParkKept = (entry, raised) => {
   const entryWeight = wordingWeight(entry.summary);
   const raisedWeight = wordingWeight(raised.summary);
@@ -40917,7 +40918,7 @@ var proseLoop = async (context, { budget, gate, range: firstRange, stem }, steps
       found
     );
     if (!fix.isCommitted) {
-      recordLeft(context, found, "its fix committed nothing");
+      recordLeft(context, found, FIX_COMMITTED_NOTHING);
       return span;
     }
     await gate(fix, `final-${step}`);

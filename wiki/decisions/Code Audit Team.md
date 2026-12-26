@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-07-09
 created: 2026-07-09
-updated: 2026-12-25
+updated: 2026-12-27
 tags: [decision, claude, audit]
 ---
 
@@ -23,7 +23,7 @@ Each top-level key is one class, a list of globs:
 - `lightHardFull`: paths that send a light-eligible diff to the full audit.
 - `specialist` and `maintainerSpecialist`: paths whose change offers the specialist audit.
 - `instruction`: the files Claude reads as instructions. The class labels nothing itself; it names the files the derived wiki set below is read from, and the audit driver reads it to keep instruction files off the prose tier, and the wiki pages in that set off the prose tier a rerun takes from an earlier record. Besides the files Claude loads on its own, it names Markdown Claude is handed to execute, so a wiki page such a file names is audited too. The class does not audit the instruction files themselves, so an instruction glob under an `outOfScope` glob that no `audited` glob claims, such as GAIA's templates and migration notes under `.gaia/**`, leaves an edit to those files out of audit scope, while the pages they name are audited. A class glob may not hold `?` or `[`: git and picomatch read them as wildcards, the shell glob compiler as literals, so the readers would disagree on which files match.
-- `executedWiki` and `maintainerExecutedWiki`: wiki pages whose steps Claude executes. They label nothing; a change to one keeps a wiki-only pull request on the usual audit ([[Audit Driver#Routes]]). A page that instruction files name only for its facts or reasons stays off the list, and one you are unsure about goes on it.
+- `executedWiki` and `maintainerExecutedWiki`: wiki pages whose steps Claude executes. They label nothing; a change to one keeps a wiki-only pull request, and a rerun, off the prose tier ([[Audit Driver#Routes]]). A page that instruction files name only for its facts or reasons stays off the list, and one you are unsure about goes on it.
 
 The `maintainer*` keys exist only in GAIA's own repository: the release scrub strips them. The file ships `shared`, so an adopter's tuned globs survive `/update-gaia`. Its globs are the one enumeration; every reader below reads this file and never keeps a copy.
 

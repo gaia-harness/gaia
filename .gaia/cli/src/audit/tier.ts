@@ -2,12 +2,12 @@
  * The run's tier, planned before its first review. A rerun whose branch has a
  * reviewed record from this pull request on an ancestor head reviews only the
  * changes since the head that record's review read (`delta`); when every one
- * of them is non-instruction Markdown proven prose only after a clean record,
- * it runs the prose check alone (`prose`). A default run whose whole branch is
- * a wiki wording change (`tier-wiki.ts`) takes the prose check too, with or
- * without such a record, and a default run on any other branch of wiki files
- * alone is `full` while the merge base has that route. Anything the plan cannot
- * establish is `full`: a wrong narrow tier skips the review of a change.
+ * of them is Markdown proven prose only, in no instruction file and no page
+ * whose steps Claude executes, after a clean record, it runs the prose check
+ * alone (`prose`). A default run whose whole branch is a wiki wording change
+ * (`tier-wiki.ts`) takes the prose check too, with or without such a record.
+ * Anything the plan cannot establish is `full`: a wrong narrow tier skips the
+ * review of a change.
  */
 import {z} from 'zod';
 import path from 'node:path';
@@ -412,10 +412,6 @@ export const planTier = (
     if (wiki.ok) return wiki.plan;
 
     logEvent(context, {kind: 'wiki-wording-refused', why: wiki.why});
-
-    // A plan from a record could still take the prose check the route refused,
-    // or a delta that leaves part of the branch unread.
-    if (wiki.isWikiOnly === true) return full(wiki.why);
   }
 
   return planFromRecord(context, {...inputs, ...options});

@@ -1,5 +1,6 @@
 /** Whether the changes since a clean record's head are proven prose only. */
 import path from 'node:path';
+import {globMatcher} from './path-classes.js';
 import type {readPathClasses} from './path-classes.js';
 import {whyNotProse} from './prose-only.js';
 import type {FlowContext} from './state.js';
@@ -91,8 +92,13 @@ export const whyNotProseTier = (
   if (modes !== undefined) return modes;
 
   const isInstruction = instructionProseFor(context, classes);
+  const isExecuted = globMatcher(
+    classes.ok ? (classes.classes.executedWiki ?? []) : []
+  );
 
   for (const file of paths) {
+    if (isExecuted(file))
+      return `${file} is a page whose steps Claude executes`;
     if (isInstruction(file)) return `${file} is instruction prose`;
 
     const why = whyNotProse({

@@ -37,9 +37,11 @@ export type World = {
   record?: Partial<AuditRecord>;
   route?: RunRoute;
   securitySeen?: boolean;
+  /** The paths changed since the earlier record's head; every one of `files` when absent. */
+  since?: string[];
 };
 
-export const PAGE = 'wiki/modules/Styles.md';
+export const PAGE = 'wiki/dependencies/Zod.md';
 
 export const EXECUTED = 'wiki/decisions/Quality Gate.md';
 
@@ -87,10 +89,11 @@ const gitAnswer = (
   }
 
   if (args.includes('--name-only')) {
+    const changed =
+      args.at(-1) === `${EARLIER}..HEAD` ? world.since : undefined;
+
     return ok(
-      Object.keys(world.files)
-        .map((file) => `${file}\0`)
-        .join('')
+      (changed ?? Object.keys(world.files)).map((file) => `${file}\0`).join('')
     );
   }
 

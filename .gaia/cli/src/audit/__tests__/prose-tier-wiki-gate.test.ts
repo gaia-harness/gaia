@@ -18,7 +18,7 @@ import {
 } from './fix-world.js';
 import {sideBySideSteps} from './side-by-side-steps.js';
 
-const PAGE = 'wiki/modules/Styles.md';
+const PAGE = 'wiki/dependencies/Zod.md';
 const CODE = 'src/a.ts';
 
 const findsNothing: ScriptedCall = () => ({structured: {findings: []}});
