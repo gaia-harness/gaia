@@ -148,7 +148,7 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
     echo "case: $file"
     jq -e '
       def sweep($event): [.hooks[$event][]? | . as $group | .hooks[]
-        | select(.command | test("/autonomy-sweep[.]sh\"$"))
+        | select(.command | test("/autonomy-sweep[.]sh\""))
         | {matcher: ($group.matcher // ""), timeout, onFailure}];
       sweep("PreToolUse") == [{matcher: "*", timeout: 10, onFailure: "block"}]
       and ([sweep("PostToolUse"), sweep("PostToolUseFailure")] | all(. == [{matcher: "Bash", timeout: 10, onFailure: null}]))

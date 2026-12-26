@@ -227,6 +227,10 @@ jobs:
               # check having run the guard zero times.
               - '.claude/skills/update-deps/references/security.md'
               - '.claude/skills/update-deps/references/transitive-refresh.md'
+              # src/audit/__tests__/machinery.test.ts rewrites every hook command
+              # in this file as the audit does. A command the rewrite refuses
+              # stops every audit once it is on the default branch.
+              - '.claude/settings.json'
             # What chooses the commit to compare with. A diff against a base one
             # of these chose cannot be trusted, so a pull request changing one is
             # compared whole.

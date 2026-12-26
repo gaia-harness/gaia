@@ -509,12 +509,12 @@ describe('a branch that weakens the audit machinery', () => {
     }
   });
 
-  // The child settings built for a registration, or the refusal message.
+  // The child settings built from the merge base's settings file, or the refusal message.
   const isolate = (
-    command: string
+    settingsText: string
   ): {machineryRoot: string; refusal?: string; settings: string} => {
     const input = weakenedBranch((root) => {
-      writeIn(root, '.claude/settings.json', registration(command));
+      writeIn(root, '.claude/settings.json', settingsText);
     });
     const machinery = materializeMachinery(realEffects, input);
     const machineryRoot = machinery.ok ? machinery.machineryRoot : '';
@@ -546,7 +546,7 @@ describe('a branch that weakens the audit machinery', () => {
       '$CLAUDE_PROJECT_DIR/.claude/hooks/x.sh',
       '${CLAUDE_PROJECT_DIR}/.claude/hooks/x.sh',
     ])('%s is rewritten to the merge base copy', (command) => {
-      const {machineryRoot, refusal, settings} = isolate(command);
+      const {machineryRoot, refusal, settings} = isolate(registration(command));
       const withoutBase = settings.replaceAll(machineryRoot, '<base>');
 
       expect(machineryRoot).not.toBe('');
@@ -559,10 +559,28 @@ describe('a branch that weakens the audit machinery', () => {
       );
     });
 
+    test('every registration in this repository is rewritten to the merge base copy', () => {
+      const {hooks} = JSON.parse(
+        readFileSync(
+          path.join(REPOSITORY_ROOT, '.claude/settings.json'),
+          'utf8'
+        )
+      ) as {hooks: unknown};
+      const {machineryRoot, refusal, settings} = isolate(
+        JSON.stringify({hooks})
+      );
+
+      expect(refusal).toBeUndefined();
+      expect(settings).toContain(`${machineryRoot}/.claude/hooks/`);
+      expect(
+        settings.replaceAll(`${machineryRoot}/.claude/hooks/`, '')
+      ).not.toContain('.claude/hooks/');
+    });
+
     test.each(['.claude/hooks/x.sh', 'bash .claude/hooks/x.sh'])(
       '%s is refused, never written into the child settings',
       (command) => {
-        const {refusal, settings} = isolate(command);
+        const {refusal, settings} = isolate(registration(command));
 
         expect(refusal).toMatch(/cannot point at the base copy/);
         expect(settings).toBe('');
