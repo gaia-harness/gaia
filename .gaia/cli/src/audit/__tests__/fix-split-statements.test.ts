@@ -287,6 +287,15 @@ describe('splitProblem', () => {
     ).toBeUndefined();
   });
 
+  test('a constant may name a function that moves with it, wherever it stands', () => {
+    expect(
+      moving(
+        'const handlers = {a: handleA};\nfunction handleA() {}\n',
+        'start();\n'
+      )
+    ).toBeUndefined();
+  });
+
   test('a constant that reads one left behind is refused', () => {
     expect(
       moving('const limits = {max: max};\n', 'const max = 5;\nstart();\n')

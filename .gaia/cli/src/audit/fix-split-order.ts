@@ -1,7 +1,7 @@
 /**
  * Whether a top-level statement may move to a module that is evaluated before
  * the one it stood in: only when evaluating it has no effect and reads no
- * binding but a `const` of the same kind that moved with it.
+ * binding but a `const` or a function declaration that moved with it.
  */
 import type {
   ClassDeclaration,
@@ -56,7 +56,7 @@ const hasDecorator = (ts: Ts, node: Node): boolean =>
   ts.isDecorator(node) ||
   ts.forEachChild(node, (child) => hasDecorator(ts, child)) === true;
 
-/** `statement` judged with the names its own module declares or imports, and the constants `settled` ahead of it where it now stands. */
+/** `statement` judged with the names its own module declares or imports, and the bindings `settled` before it runs where it now stands. */
 const isFreeOfRunOrder = (
   ts: Ts,
   statement: Statement,
@@ -195,7 +195,8 @@ const constantNames = (ts: Ts, statement: Statement): string[] =>
 
 /**
  * The texts among `moved` that are free of run order where they stand in the
- * new files: one may read a constant of that kind declared above it there.
+ * new files: one may read a constant of that kind declared above it there, or a
+ * function declared anywhere in the same file, since a declaration is hoisted.
  */
 export const freeWhereMoved = (
   ts: Ts,
@@ -205,7 +206,17 @@ export const freeWhereMoved = (
   const free = new Set<string>();
 
   for (const code of newFiles) {
-    const settled = new Set<string>();
+    const settled = new Set(
+      code.flatMap(({statement, text}) =>
+        (
+          moved.has(text) &&
+          ts.isFunctionDeclaration(statement) &&
+          !hasModifier(ts, statement, ts.SyntaxKind.DeclareKeyword)
+        ) ?
+          (statement.name?.text ?? [])
+        : []
+      )
+    );
 
     for (const {statement, text} of code) {
       if (

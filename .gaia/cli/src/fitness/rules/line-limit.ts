@@ -128,13 +128,20 @@ const judgeFile = (
     lines,
   };
 
+  const isNewlyLintExempt = isKeptOverLint && !isLintExempt(baseText ?? '');
+
   if (isOver && !isMarked && hasGrown(sized)) {
-    return {...sized, breach: breachOf(sized)};
+    const breach = breachOf(sized);
+
+    // A test file gets its split issue only from `exempt`.
+    return {
+      ...sized,
+      breach: breach === 'max-lines' && isNewlyLintExempt ? 'exempt' : breach,
+    };
   }
 
   const isNewlyExempt =
-    (isMarked && !isMarkedExempt(baseText ?? '')) ||
-    (isKeptOverLint && !isLintExempt(baseText ?? ''));
+    (isMarked && !isMarkedExempt(baseText ?? '')) || isNewlyLintExempt;
 
   return isNewlyExempt || ((isMarked || isKeptOverLint) && hasGrown(sized)) ?
       {...sized, breach: 'exempt'}
