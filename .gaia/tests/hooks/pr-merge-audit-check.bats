@@ -190,6 +190,8 @@ github-head|deny|has no audit record for its head 0123456789ab'
 
 # The head read hangs; the gate's per-call bound kills it and the merge
 # denies, well inside the hook's registered timeout, rather than outlasting it.
+# The bound lives in pr-merge-audit-check-github.sh, and the change-scoped suite
+# selector picks this suite for an edit there only because that name is here.
 # bats test_tags=protected
 @test "a hung gh read is cut off by the per-call bound and denies" {
   local started elapsed
