@@ -251,7 +251,8 @@ export type AuditState = {
   isConflictPark?: boolean;
   /**
    * The flow reached its end, so a park from here cut no stage short and a
-   * person's accepts may clear the head with nothing run again.
+   * person's accepts may clear the head with nothing run again. Unset when HEAD
+   * moved during the run (`withMovedHead`).
    */
   isEveryStageRun: boolean;
   /** Whether the pre-audit head's CI was waited out before the first push. */
@@ -286,7 +287,7 @@ export type AuditState = {
    * is told one, so none can raise a carried finding in place.
    */
   parkedIds?: readonly string[];
-  /** The head this run's PR review read, set once it finished. */
+  /** The head this run's PR review read, set once it finished; unset when HEAD moved during the run (`withMovedHead`). */
   prReviewedHead?: string;
   requirements: Requirement[];
   /**
@@ -294,7 +295,8 @@ export type AuditState = {
    * PR reviewer changed the tree beside it (in the prose tier, once the prose
    * check that stands in for it passed): a later run may review only what
    * changed since. A default run that escalates unsets it
-   * until the specialist review finishes.
+   * until the specialist review finishes, and a HEAD that moved during the run
+   * unsets it at the end (`withMovedHead`).
    */
   reviewedHead?: string;
   route: RecordRoute;
