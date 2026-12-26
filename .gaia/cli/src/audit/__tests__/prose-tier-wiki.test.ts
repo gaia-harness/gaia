@@ -136,6 +136,7 @@ describe('the wording check of a whole branch', () => {
     ['an unfixed inaccurate one', {criterion: 'accurate'}],
     ['one still open', {outcome: 'open'}],
     ['one the fixer called polish', {outcome: 'polish'}],
+    ['one a requirement was read to dispute', {outcome: 'disputed'}],
     ['a criterion it does not know', {criterion: 'wrong'}],
     ['a sentence with no line', {line: 0}],
     ['a quote that is not on its line', {text: 'Another claim'}],

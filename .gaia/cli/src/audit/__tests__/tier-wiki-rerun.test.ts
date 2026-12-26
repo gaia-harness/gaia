@@ -40,6 +40,7 @@ describe('a later run of a wiki wording change', () => {
         record: {
           findings: [{...defect, outcome: 'fixed'}],
           reason: 'clean',
+          reviewed: true,
           tier: 'full',
           verdict: 'clean',
         },
@@ -51,7 +52,21 @@ describe('a later run of a wiki wording change', () => {
     const parked: Partial<AuditRecord> = {
       findings: [{...defect, outcome: 'fixed'}],
     };
-    const clean = {reason: 'clean', tier: 'full', verdict: 'clean'} as const;
+    const clean = {
+      reason: 'clean',
+      reviewed: true,
+      tier: 'full',
+      verdict: 'clean',
+    } as const;
+    // The clean record a rerun on a person's accepts writes: it reviewed no
+    // code and, at the parked head, replaced the record that held the claim.
+    const accepted = {...clean, reviewed: false} as const;
+
+    expect(plan({files, record: accepted}).tier).toBe('full');
+    expect(plan({files, later: accepted, record: parked}).tier).toBe('full');
+    expect(plan({files, later: clean, record: accepted})).toMatchObject({
+      tier: 'prose',
+    });
 
     expect(plan({files, later: clean, record: parked})).toMatchObject({
       isWholeBranch: true,

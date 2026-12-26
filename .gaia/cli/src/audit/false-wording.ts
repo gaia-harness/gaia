@@ -113,7 +113,11 @@ const standingFalseWording = (context: FlowContext): Finding[] => {
   return context.state.findings.filter(
     (finding) =>
       finding.source === PROSE_SOURCE &&
-      (finding.outcome === 'open' || LEFT_STANDING.includes(finding.outcome)) &&
+      // A dispute rests on the requirements, which can repeat the false claim,
+      // so a person rules on it.
+      (finding.outcome === 'open' ||
+        finding.outcome === 'disputed' ||
+        LEFT_STANDING.includes(finding.outcome)) &&
       !isAcceptedFinding(accepts, finding) &&
       isFalseAndOwn(finding)
   );

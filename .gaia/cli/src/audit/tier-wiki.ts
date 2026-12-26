@@ -77,11 +77,17 @@ const whyNotWikiWording = (
     : whyNotProse({after, before, file, isUpdatedDateAllowed: true});
 };
 
+// A wording check marks its record `reviewed`, yet reads no code.
+const isCodeReviewed = ({reviewed, tier}: AuditRecord): boolean =>
+  tier !== 'prose' && reviewed === true;
+
 /** Why an earlier run's record needs a code review, if it does. */
 const whyNotReread = (
-  {findings, park, written_at: writtenAt}: AuditRecord,
+  record: AuditRecord,
   records: readonly AuditRecord[]
 ): string | undefined => {
+  const {findings, park, tier, written_at: writtenAt} = record;
+
   if (findings === undefined) {
     return 'an earlier record does not say what it left standing';
   }
@@ -91,11 +97,17 @@ const whyNotReread = (
   // `fixed` outcome is the fixer's claim, which counts once that run or a later
   // one reviewed code and ended clean.
   const isFixProven = records.some(
-    (record) =>
-      record.verdict === 'clean' &&
-      record.tier !== 'prose' &&
-      record.written_at.localeCompare(writtenAt) >= 0
+    (later) =>
+      later.verdict === 'clean' &&
+      isCodeReviewed(later) &&
+      later.written_at.localeCompare(writtenAt) >= 0
   );
+
+  // A rerun on a person's accepts reviews nothing, and its record replaces the
+  // parked one at that head, a claimed fix included.
+  if (tier !== 'prose' && !isCodeReviewed(record) && !isFixProven) {
+    return 'an earlier run reviewed no code, so it may have replaced a claimed fix';
+  }
 
   return (
       [...findings, ...(park?.findings ?? [])].every(

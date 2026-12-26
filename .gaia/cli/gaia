@@ -34561,13 +34561,18 @@ var whyNotWikiWording = (context, file2) => {
   if (file2 === STATE_FILE) return whyNotNewValues(before, after);
   return before === void 0 || after === void 0 ? `${file2} is added or deleted, or cannot be read` : whyNotProse({ after, before, file: file2, isUpdatedDateAllowed: true });
 };
-var whyNotReread = ({ findings, park: park3, written_at: writtenAt }, records) => {
+var isCodeReviewed = ({ reviewed, tier }) => tier !== "prose" && reviewed === true;
+var whyNotReread = (record2, records) => {
+  const { findings, park: park3, tier, written_at: writtenAt } = record2;
   if (findings === void 0) {
     return "an earlier record does not say what it left standing";
   }
   const isFixProven = records.some(
-    (record2) => record2.verdict === "clean" && record2.tier !== "prose" && record2.written_at.localeCompare(writtenAt) >= 0
+    (later) => later.verdict === "clean" && isCodeReviewed(later) && later.written_at.localeCompare(writtenAt) >= 0
   );
+  if (tier !== "prose" && !isCodeReviewed(record2) && !isFixProven) {
+    return "an earlier run reviewed no code, so it may have replaced a claimed fix";
+  }
   return [...findings, ...park3?.findings ?? []].every(
     ({ outcome, summary }) => outcome === "fixed" && isFixProven || isProseSummary(summary)
   ) ? void 0 : "an earlier run left a finding unsettled that is not about wording";
@@ -44205,7 +44210,9 @@ var standingFalseWording = (context) => {
     weight === WORDING_WEIGHT.always && isLineAdded(context);
   };
   return context.state.findings.filter(
-    (finding) => finding.source === PROSE_SOURCE && (finding.outcome === "open" || LEFT_STANDING.includes(finding.outcome)) && !isAcceptedFinding(accepts, finding) && isFalseAndOwn(finding)
+    (finding) => finding.source === PROSE_SOURCE && // A dispute rests on the requirements, which can repeat the false claim,
+    // so a person rules on it.
+    (finding.outcome === "open" || finding.outcome === "disputed" || LEFT_STANDING.includes(finding.outcome)) && !isAcceptedFinding(accepts, finding) && isFalseAndOwn(finding)
   );
 };
 var parkOnFalseWording = (context) => {
