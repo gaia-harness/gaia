@@ -113,7 +113,8 @@ opening() {
   [ -n "$bullet" ]
   [[ "$bullet" == *'`gaia-next.sh pick` exited non-zero'* ]]
   [[ "$bullet" == *'`gaia-next.sh worktree` exited non-zero in a pr job'* ]]
-  [[ "$bullet" == *'a debt branch, a named branch with an open pull request, or a dirty checkout'* ]]
-  [[ "$bullet" == *'In a self-paced `/loop`, call `ScheduleWakeup` with `stop: true`'* ]]
+  [[ "$bullet" == *'a debt branch, a named branch with an open pull request, a dirty checkout, or a missing hook script'* ]]
+  [[ "$bullet" == *'When a missing hook script ended it, call nothing, as step 1 says.'* ]]
+  [[ "$bullet" == *'Otherwise, in a self-paced `/loop`, call `ScheduleWakeup` with `stop: true`'* ]]
   [[ "$bullet" == *'A fixed-interval `/loop` makes no `CronDelete`, and its cron job keeps its interval'* ]]
 }
