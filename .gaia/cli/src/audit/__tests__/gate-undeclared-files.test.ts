@@ -20,7 +20,11 @@ import {
   scriptedCalls,
   worldEffects,
 } from './fix-world.js';
-import {REAL_CLI_TIMEOUT_MILLISECONDS, write} from './gate-manifest-repo.js';
+import {
+  git,
+  REAL_CLI_TIMEOUT_MILLISECONDS,
+  write,
+} from './gate-manifest-repo.js';
 
 let scratch = '';
 
@@ -116,6 +120,57 @@ describe(
       ).toBe('export const help = 1;\n');
     });
 
+    test('that a person saved during the checks ends the fix, kept in the audit folder, and no refusal names it', async () => {
+      const isRefusedFor: boolean[] = [];
+
+      const fixes =
+        (root: string): ScriptedCall =>
+        (spec) => {
+          write(root, FIXED, 'export const help = 1;\n');
+          writeResult(spec.prompt, [FIXED]);
+
+          return undefined;
+        };
+      const {before, outcome, root, specs} = await fixRound(scratch, FIXED, {
+        steps: (repositoryRoot) => [
+          fixes(repositoryRoot),
+          fixes(repositoryRoot),
+        ],
+        verifierErrors: (repositoryRoot, argv) => {
+          if (argv.includes('baseline')) return [];
+
+          const extra = argv[argv.indexOf('--extra-declared') + 1] ?? '';
+          const isKnown =
+            argv.includes('--extra-declared') &&
+            readFileSync(extra, 'utf8').split('\n').includes('notes.txt');
+          const isRefused =
+            existsSync(path.join(repositoryRoot, 'notes.txt')) && !isKnown;
+
+          isRefusedFor.push(isRefused);
+          // Saved once the fixer's first result has passed.
+          write(repositoryRoot, 'notes.txt', 'mine');
+
+          return isRefused ?
+              [{detail: 'notes.txt', kind: 'undeclared-path'}]
+            : [];
+        },
+      });
+
+      expect(isRefusedFor).toEqual([false, false]);
+      expect(specs).toHaveLength(2);
+      expect(outcome.abandoned?.message).toBe(
+        'gate failed at undeclared-files'
+      );
+      expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(before);
+      expect(existsSync(path.join(root, 'notes.txt'))).toBe(false);
+      expect(
+        readFileSync(
+          path.join(scratch, 'audit/fix-1/left-files/notes.txt'),
+          'utf8'
+        )
+      ).toBe('mine');
+    });
+
     test('stops the run by name and deletes nothing when the file cannot be moved', async () => {
       let root = '';
       const stopped = fixRound(scratch, FIXED, {
@@ -135,8 +190,10 @@ describe(
       });
 
       await expect(stopped).rejects.toMatchObject({
-        message: expect.stringContaining(
-          `${HELPER} could not be moved`
+        message: expect.stringMatching(
+          new RegExp(
+            String.raw`^a fix was abandoned \(gate failed at undeclared-files\); ${HELPER} could not be moved`
+          )
         ) as string,
         verdict: 'parked',
       });

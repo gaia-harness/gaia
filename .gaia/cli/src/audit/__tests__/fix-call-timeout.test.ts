@@ -292,5 +292,33 @@ describe(
         expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(stray);
       }
     );
+
+    test('that moved the branch back parks the run, which names the commit it left', async () => {
+      let left = '';
+      let root = '';
+      const failure: unknown = await fixRound(scratch, FILE, {
+        steps: (repository) => {
+          root = repository;
+          left = commitAll(repository);
+
+          return [
+            () => {
+              git(repository, 'reset', '-q', '--hard', 'HEAD~1');
+
+              return {isOk: false, isRetried: true, isTimedOut: true};
+            },
+          ];
+        },
+      }).catch((error: unknown) => error);
+
+      expect(failure).toMatchObject({
+        message: expect.stringContaining(
+          `moved the branch back from ${left.slice(0, 9)}`
+        ) as string,
+        verdict: 'parked',
+      });
+      expect((failure as Error).message).not.toMatch(/no review|drop it/);
+      expect(git(root, 'rev-parse', 'HEAD').trim()).not.toBe(left);
+    });
   }
 );

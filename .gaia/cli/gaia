@@ -30879,6 +30879,7 @@ var readResult = (session) => {
     })).filter((entry) => entry.behavior !== "")
   };
 };
+var didSecurityWork = (session) => session.securityPaths.length > 0 || (session.hasSecurityWork ?? (readResult(session)?.securityBehaviors ?? []).length > 0);
 var declaredPaths = (session) => {
   const result = readResult(session);
   return [
@@ -31088,7 +31089,7 @@ var pushFix = async (session, findings, record2) => {
       "push refused"
     );
   }
-  const isSecurityRun = holdsSecurity(session.context.state.findings) || (session.hasSecurityWork ?? (readResult(session)?.securityBehaviors ?? []).length > 0);
+  const isSecurityRun = holdsSecurity(session.context.state.findings) || didSecurityWork(session);
   const refusal = withLocalPathsHidden(
     (isSecurityRun ? [] : [push.stdout, push.stderr]).join("\n").split("\n").filter(
       (line) => !/^(?:error: failed to push|To \S+$|hint: |remote:)/.test(line)
@@ -31210,7 +31211,7 @@ var undeclaredFilesStep = ({ root }, declared) => ({
       log: [
         "Untracked files the result file does not declare, which the commit would leave out:",
         ...undeclared.map((file2) => `  ${file2}`),
-        "For each: when the fix needs it and the entry's scope budget allows it, list it in `changed_paths`, at the top level and in that entry. Otherwise, when the fix or one of its checks made it, delete it with `rm`, and move what the fix needs from it into a file within the budget. Leave any other file alone: a person may have made it.",
+        "For each one that the fix or one of its checks made: when the fix needs it and the entry's scope budget allows it, list it in `changed_paths`, at the top level and in that entry; otherwise delete it with `rm`, and move what the fix needs from it into a file within the budget. Neither list nor delete any other file: a person may have made it.",
         ""
       ].join("\n")
     };
@@ -31636,11 +31637,13 @@ var isLineRemoved = (line, hunks) => hunks.some(({ removed, start }) => line >= 
 
 // src/audit/stray-commit.ts
 var headOf = (context) => gitText(context, "rev-parse", "HEAD");
+var holds = (context, newer, older) => git(context, "merge-base", "--is-ancestor", older, newer).exitCode === 0;
 var refuseStrayCommit = (context, { after }) => {
-  if (headOf(context) !== after) {
+  const head = headOf(context);
+  if (head !== after) {
     throw new FixAbandoned(
-      "HEAD holds a commit the audit did not record",
-      "one of its calls made a commit"
+      `HEAD is at ${head}, not at ${after}`,
+      holds(context, after, head) ? "one of its calls moved the branch back" : "one of its calls made a commit"
     );
   }
 };
@@ -31655,7 +31658,7 @@ var strayCommitStop = (context, { after }, error62) => {
     kind: "stray-commit",
     why: error62.message
   });
-  const reason = `the branch has a commit the audit did not record (${head.slice(0, 9)}), so no review read it: keep, revert or drop it, push the branch, then run the audit again`;
+  const reason = holds(context, after, head) ? `a call of the fix moved the branch back from ${after.slice(0, 9)} to ${head.slice(0, 9)}, a commit it already held: restore it with \`git reset --keep ${after.slice(0, 9)}\`, then run the audit again` : `the branch has a commit the audit did not record (${head.slice(0, 9)}), so no review read it: keep, revert or drop it, push the branch, then run the audit again`;
   return isStop ? Object.assign(
     new AuditStop(
       error62.verdict,
@@ -36983,7 +36986,7 @@ var usesOf = (text, phrase) => [
 ].map(({ 0: { length }, index }) => ({ end: index + length, start: index }));
 var runsIntoPath = (text, { end }) => /^_*(?:\/|\.[a-z0-9])/i.test(text.slice(end));
 var wordsOf2 = ({ kind, name }) => ` ${[...name, ...kind].join(" ")} `;
-var holds = (phrase, run84) => wordsOf2(phrase).includes(wordsOf2(run84));
+var holds2 = (phrase, run84) => wordsOf2(phrase).includes(wordsOf2(run84));
 var isNamedInWords = (finding, file2, listFiles2) => {
   const phrases2 = phrasesOf(file2);
   const named = fixTexts(finding).map((text) => ({
@@ -36991,7 +36994,7 @@ var isNamedInWords = (finding, file2, listFiles2) => {
     uses: phrases2.flatMap((phrase) => usesOf(text, phrase)).filter((use) => !runsIntoPath(text, use))
   })).filter(({ uses }) => uses.length > 0);
   if (named.length === 0) return false;
-  const rivals = listFiles2().filter((other) => other !== file2).flatMap((other) => rivalsOf(other)).filter((other) => phrases2.some((phrase) => holds(other, phrase)));
+  const rivals = listFiles2().filter((other) => other !== file2).flatMap((other) => rivalsOf(other)).filter((other) => phrases2.some((phrase) => holds2(other, phrase)));
   return named.some(({ text, uses }) => {
     const taken = rivals.flatMap((rival) => usesOf(text, rival));
     return uses.some(
@@ -37519,50 +37522,94 @@ import path55 from "node:path";
 import path54 from "node:path";
 var ResetRefused = class extends AuditStop {
 };
-var notReset = (context, file2) => {
-  const isNamed = file2 !== void 0 && !context.state.findings.some((finding) => finding.isSecurity);
-  const problem = file2 === void 0 ? "git could not unstage or list the new files" : `${isNamed ? file2 : "an untracked file (recorded locally)"} could not be moved out of the checkout`;
-  return new ResetRefused(
-    "parked",
-    `${problem}, so the audit stopped: save what you need from the checkout, discard the rest, then run the audit again`
+var folderText = (context, folder) => `in ${path54.relative(context.auditFolder, folder)} in the run's audit folder`;
+var notReset = (context, { folder, isFolderNamed }, { isAnyMoved, problem }) => {
+  const where = isFolderNamed ? folderText(context, folder) : "in the run's audit folder, where `events.jsonl` lists them";
+  const moved = isAnyMoved ? `; the untracked files already moved are ${where}` : "";
+  return Object.assign(
+    new ResetRefused(
+      "parked",
+      `${problem}, so the audit stopped: save what you need from the checkout, discard the rest, then run the audit again${moved}`
+    ),
+    { isReasonShown: true }
   );
 };
-var moveUntracked = (context, folder) => {
+var moveUntracked = (context, reset, { isAnyMoved, to }) => {
   const listed = listUntrackedPaths(context);
-  if (listed === void 0) throw notReset(context);
+  if (listed === void 0) {
+    throw notReset(context, reset, {
+      isAnyMoved,
+      problem: "git could not list the untracked files"
+    });
+  }
   const files = listed.filter((file2) => !file2.endsWith("/"));
   if (files.length === 0) return false;
-  const unmoved = moveFilesAside(context, { files, folder });
+  const unmoved = moveFilesAside(context, { files, folder: to });
   logEvent(context, {
     files,
-    folder,
+    folder: to,
     kind: "left-files",
     ...unmoved !== void 0 && { unmoved }
   });
-  if (unmoved !== void 0) throw notReset(context, unmoved);
+  if (unmoved !== void 0) {
+    throw notReset(context, reset, {
+      isAnyMoved: isAnyMoved || files[0] !== unmoved,
+      problem: `${reset.isFileNamed ? unmoved : "an untracked file (recorded locally)"} could not be moved out of the checkout`
+    });
+  }
   return true;
 };
-var resetTree = (context, folder) => {
-  if (git(context, "reset", "-q").exitCode !== 0) throw notReset(context);
-  const isMoved = moveUntracked(context, folder);
-  git(context, "reset", "-q", "--hard", "HEAD");
-  const isMovedLater = moveUntracked(context, path54.join(folder, "after-reset"));
-  return isMoved || isMovedLater ? path54.relative(context.auditFolder, folder) : void 0;
+var resetTree = (context, reset) => {
+  if (git(context, "reset", "-q").exitCode !== 0) {
+    throw notReset(context, reset, {
+      isAnyMoved: false,
+      problem: "git could not unstage the new files"
+    });
+  }
+  const isMoved = moveUntracked(context, reset, {
+    isAnyMoved: false,
+    to: reset.folder
+  });
+  if (git(context, "reset", "-q", "--hard", "HEAD").exitCode !== 0) {
+    throw notReset(context, reset, {
+      isAnyMoved: isMoved,
+      problem: "git could not reset the checkout"
+    });
+  }
+  const isMovedLater = moveUntracked(context, reset, {
+    isAnyMoved: isMoved,
+    to: path54.join(reset.folder, "after-reset")
+  });
+  return isMoved || isMovedLater;
 };
-var resetAfterFix = (context, error62, folder) => {
+var shownEnding = (error62) => {
+  if (error62 instanceof FixAbandoned) {
+    return `a fix was abandoned (${error62.shownReason})`;
+  }
+  return error62 instanceof AuditStop && (error62.isReasonShown || error62.stopping.length === 0) ? error62.message : void 0;
+};
+var resetAfterFix = (context, error62, { folder, isSecurityWork }) => {
   if (error62 instanceof ResetRefused) return error62;
-  let moved;
+  let isMoved;
   try {
-    moved = resetTree(context, folder);
+    isMoved = resetTree(context, {
+      folder,
+      isFileNamed: !isSecurityWork && !holdsSecurity(context.state.findings),
+      isFolderNamed: true
+    });
   } catch (error_) {
     logEvent(context, {
       kind: "reset-refused",
       why: error62 instanceof Error ? error62.message : String(error62)
     });
+    const ending = shownEnding(error62);
+    if (error_ instanceof ResetRefused && ending !== void 0) {
+      error_.message = `${ending}; ${error_.message}`;
+    }
     return error_;
   }
-  if (moved === void 0) return error62;
-  const note = `; the untracked files it left are in ${moved} in the run's audit folder`;
+  if (!isMoved) return error62;
+  const note = `; the untracked files it left are ${folderText(context, folder)}`;
   if (error62 instanceof FixAbandoned) error62.shownReason += note;
   else if (error62 instanceof AuditStop) error62.message += note;
   return error62;
@@ -37583,12 +37630,13 @@ var undoableCall = (context, { prompt, resume, step }, { folder, reportFile }) =
   const report2 = effects.readFile(reportFile);
   return () => {
     if ("error" in noted) throw notUndone(noted.error);
-    const moved = resetTree(
-      context,
-      path55.join(auditFolder, "calls", `${step}.left-files`)
-    );
+    const isMoved = resetTree(context, {
+      folder: path55.join(auditFolder, "calls", `${step}.left-files`),
+      isFileNamed: false,
+      isFolderNamed: false
+    });
     const note = "A call did not finish; the untracked files in the tree at that point were saved in the run's audit folder, where `events.jsonl` lists them.";
-    if (moved !== void 0 && !state.tests.includes(note)) {
+    if (isMoved && !state.tests.includes(note)) {
       state.tests.push(note);
     }
     const restored = git(
@@ -37829,9 +37877,10 @@ var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
 // src/audit/fix-gate-fixer.ts
 var repairByFixer = async (session, { logFile, note = "", step }) => {
   const declared = declaredPaths(session);
-  const gatePaths = trackedChanges(session.context).filter(
-    (file2) => !declared.includes(file2)
-  );
+  const undeclared = [
+    ...trackedChanges(session.context),
+    ...untrackedPaths(session.context)
+  ].filter((file2) => !declared.includes(file2));
   const dropped = droppedNote2(session);
   await continueFixer(session, "fixer-gate", {
     DROPPED: `${dropped}${note}`,
@@ -37840,7 +37889,7 @@ var repairByFixer = async (session, { logFile, note = "", step }) => {
   });
   await verifyWithRetry(
     session,
-    [...session.securityPaths, ...gatePaths],
+    [...session.securityPaths, ...undeclared],
     dropped
   );
 };
@@ -37989,7 +38038,7 @@ var wholeLinePattern = (line) => {
     String.raw`^[[:space:]]*((>|//|#+|\*)[[:space:]]*)*(([-*+]|[0-9]+[.)])[[:space:]]+)?${literal2}[[:space:]]*$`
   ];
 };
-var filesHolding = (context, line, { holds: holds2, patterns }) => {
+var filesHolding = (context, line, { holds: holds3, patterns }) => {
   const found = git(
     context,
     ...gitZArgs("grep", ["--no-color", "-l", "-I", ...patterns, "HEAD"])
@@ -38001,7 +38050,7 @@ var filesHolding = (context, line, { holds: holds2, patterns }) => {
       "the approved wording check could not run"
     );
   }
-  return splitZStream(found.stdout).map((entry) => entry.replace(/^HEAD:/, "")).filter((file2) => holds2(showAt(context, "HEAD", file2) ?? "", line));
+  return splitZStream(found.stdout).map((entry) => entry.replace(/^HEAD:/, "")).filter((file2) => holds3(showAt(context, "HEAD", file2) ?? "", line));
 };
 var recordUnchecked = (context, line, where) => {
   const summary = `approved wording found in ${where}, so no fix is checked against it: "${line}"`;
@@ -38019,10 +38068,10 @@ var approvedWordingCheck = (context) => {
   const text = context.approvedFile === void 0 || context.approvedFile === "" ? void 0 : context.effects.readFile(context.approvedFile);
   if (text === void 0) return void 0;
   const lostFrom = /* @__PURE__ */ new Set();
-  const isLost = (line, holds2, holders) => {
+  const isLost = (line, holds3, holders) => {
     if (holders.length === 0) recordUnchecked(context, line, "no file");
     const lost = holders.filter(
-      (file2) => !holds2(
+      (file2) => !holds3(
         context.effects.readFile(path58.join(context.root, file2)) ?? "",
         line
       )
@@ -39458,11 +39507,10 @@ var runFix = async (context, label, findings, {
     });
     if (record2.isCommitted) clearReprovenTests(session, committed);
   } catch (error62) {
-    const ending = resetAfterFix(
-      context,
-      error62,
-      `${session.folder}/left-files`
-    );
+    const ending = resetAfterFix(context, error62, {
+      folder: `${session.folder}/left-files`,
+      isSecurityWork: didSecurityWork(session)
+    });
     if (!record2.isCommitted) {
       context.state.securityTests.splice(securityTestsBefore);
     }
@@ -64346,8 +64394,8 @@ var findHighestUnderCeiling = (versions, ceiling) => {
   }
   return best?.raw;
 };
-var applyHoldCap = (params, holds2, getVersions) => {
-  const ceiling = holds2.get(params.name);
+var applyHoldCap = (params, holds3, getVersions) => {
+  const ceiling = holds3.get(params.name);
   if (ceiling === void 0) return { kind: "pass" };
   if (matchesCeilingPrefix(params.latest, ceiling)) return { kind: "pass" };
   const capped = findHighestUnderCeiling(getVersions(params.name), ceiling);
@@ -64411,13 +64459,13 @@ var createVersionFetcher = (cwd, pnpmRunner) => {
   };
 };
 var adjustOutdatedEntry = (entry, context) => {
-  const { cooldown, getVersions, holds: holds2, pkg } = context;
+  const { cooldown, getVersions, holds: holds3, pkg } = context;
   const eslintDecision = applyEslintCap(entry, getVersions);
   if (eslintDecision.kind === "drop") return { kind: "dropped" };
   const eslintLatest = eslintDecision.kind === "rewrite" ? eslintDecision.latest : entry.latest;
   const holdDecision = applyHoldCap(
     { current: entry.current, latest: eslintLatest, name: entry.name },
-    holds2,
+    holds3,
     getVersions
   );
   if (holdDecision.kind === "drop") {
@@ -64470,7 +64518,7 @@ var adjustOutdatedEntry = (entry, context) => {
 
 // src/update-deps/run-compute-waves.ts
 var expandGroupSibling = (siblingName, group, context) => {
-  const { cooldown, getVersions, holds: holds2, pkg, pnpmRunner } = context;
+  const { cooldown, getVersions, holds: holds3, pkg, pnpmRunner } = context;
   const spec = lookupSpec(pkg, siblingName);
   const current = readInstalledVersion(cooldown.cwd, siblingName) ?? (spec === void 0 ? "" : stripRange(spec));
   const latest = fetchLatestVersion(siblingName, cooldown.cwd, pnpmRunner);
@@ -64487,7 +64535,7 @@ var expandGroupSibling = (siblingName, group, context) => {
   }
   const holdDecision = applyHoldCap(
     { current, latest, name: siblingName },
-    holds2,
+    holds3,
     getVersions
   );
   if (holdDecision.kind === "drop") {
@@ -64630,8 +64678,8 @@ var mergeManifests = (rootPackage, pkg) => ({
 });
 var buildWorkspaceWaves = (args) => {
   const { entries, expandContext, workspace } = args;
-  const { cooldown, getVersions, holds: holds2, pkg } = expandContext;
-  const adjustContext = { cooldown, getVersions, holds: holds2, pkg };
+  const { cooldown, getVersions, holds: holds3, pkg } = expandContext;
+  const adjustContext = { cooldown, getVersions, holds: holds3, pkg };
   const adjusted = [];
   const skipped2 = [];
   for (const entry of entries) {
@@ -64685,13 +64733,13 @@ var computeUpdates = (options) => {
     pnpmRunner,
     repoRoot
   });
-  const holds2 = readUpdateDepsHolds(rootPackage);
+  const holds3 = readUpdateDepsHolds(rootPackage);
   const appWaves = buildWorkspaceWaves({
     entries: raw,
     expandContext: {
       cooldown,
       getVersions: createVersionFetcher(packageDir, pnpmRunner),
-      holds: holds2,
+      holds: holds3,
       pkg,
       pnpmRunner
     },
@@ -64708,7 +64756,7 @@ var computeUpdates = (options) => {
       expandContext: {
         cooldown: { ...cooldown, cwd: memberDirectory },
         getVersions: createVersionFetcher(memberDirectory, pnpmRunner),
-        holds: holds2,
+        holds: holds3,
         pkg: readPackageJson(memberDirectory),
         pnpmRunner
       },

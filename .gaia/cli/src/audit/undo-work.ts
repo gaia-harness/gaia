@@ -54,16 +54,17 @@ const undoableCall = (
   return () => {
     if ('error' in noted) throw notUndone(noted.error);
 
-    const moved = resetTree(
-      context,
-      path.join(auditFolder, 'calls', `${step}.left-files`)
-    );
-
-    // Published, and the folder's name can hold a security test's file name.
+    // What is published names neither a file nor the folder, whose name can
+    // hold a security test's file name.
+    const isMoved = resetTree(context, {
+      folder: path.join(auditFolder, 'calls', `${step}.left-files`),
+      isFileNamed: false,
+      isFolderNamed: false,
+    });
     const note =
       "A call did not finish; the untracked files in the tree at that point were saved in the run's audit folder, where `events.jsonl` lists them.";
 
-    if (moved !== undefined && !state.tests.includes(note)) {
+    if (isMoved && !state.tests.includes(note)) {
       state.tests.push(note);
     }
 

@@ -321,6 +321,12 @@ export const readResult = (session: FixSession): FixerResult | undefined => {
   };
 };
 
+/** Whether this fix did security work, so its files' names stay out of what is published. */
+export const didSecurityWork = (session: FixSession): boolean =>
+  session.securityPaths.length > 0 ||
+  (session.hasSecurityWork ??
+    (readResult(session)?.securityBehaviors ?? []).length > 0);
+
 /** Every path the fixer declared, plus the security writer's tests. */
 export const declaredPaths = (session: FixSession): string[] => {
   const result = readResult(session);

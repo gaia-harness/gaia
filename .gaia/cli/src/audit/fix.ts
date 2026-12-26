@@ -25,7 +25,7 @@ import {
 } from './fix-routing.js';
 import {runSecurityWriters} from './fix-security.js';
 import type {EarlierPathsOf, FixSession} from './fix-session.js';
-import {readResult, trackedChanges} from './fix-session.js';
+import {didSecurityWork, readResult, trackedChanges} from './fix-session.js';
 import {settleAbandonedFix} from './fix-settle-abandoned.js';
 import {
   recordReportedSiblings,
@@ -252,11 +252,10 @@ export const runFix = async (
   } catch (error) {
     // Any stop mid-fix (an interrupt, a rate limit, a park) leaves the
     // fixer's uncommitted edits; the next run would start on them.
-    const ending = resetAfterFix(
-      context,
-      error,
-      `${session.folder}/left-files`
-    );
+    const ending = resetAfterFix(context, error, {
+      folder: `${session.folder}/left-files`,
+      isSecurityWork: didSecurityWork(session),
+    });
 
     // The reset discarded this round's security tests with its fixes, so the
     // record drops them before any stop, an interrupt's included, publishes it.

@@ -6,7 +6,7 @@ import {TIMED_OUT_EXIT} from './effects.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {excludeUntracked} from './fix-exclude.js';
 import type {FixSession} from './fix-session.js';
-import {readResult} from './fix-session.js';
+import {didSecurityWork} from './fix-session.js';
 import {unfinishedPark} from './model.js';
 import {holdsSecurity} from './run-security.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
@@ -138,9 +138,7 @@ export const pushFix = async (
   // While the run holds a security finding or this fix wrote security tests,
   // the output stays local too: it can name the file and symbol of an unpushed fix.
   const isSecurityRun =
-    holdsSecurity(session.context.state.findings) ||
-    (session.hasSecurityWork ??
-      (readResult(session)?.securityBehaviors ?? []).length > 0);
+    holdsSecurity(session.context.state.findings) || didSecurityWork(session);
   const refusal = withLocalPathsHidden(
     (isSecurityRun ? [] : [push.stdout, push.stderr])
       .join('\n')
