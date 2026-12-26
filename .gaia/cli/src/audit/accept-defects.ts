@@ -1,9 +1,11 @@
 /**
- * The accepted defects a run leaves, one for each file and summary, as the
- * driver settles a finding: by those, by an echoed key, or by the text a prose
- * finding quotes, and never by its line (`matchingAccept`). Each names every
- * line it was accepted at, at its highest severity. A finding of this run ends
- * it only when no single head accepted it at more than one line.
+ * The accepted defects a run leaves, one for each file and summary. A finding
+ * is tied to one as the driver settles it: by those, by an echoed key, or by
+ * the text a prose finding quotes, and never by its line (`matchingAccept`). A
+ * contradiction's quoted text ties it too, though the driver never settles by
+ * it. Each names every line it was accepted at, at its highest severity. A
+ * finding of this run ends it only when no single head accepted it at more than
+ * one line.
  *
  * Both limits come from accepts recording nothing but a line to tell two
  * defects under one summary apart. Accepted at several lines on one head, a
