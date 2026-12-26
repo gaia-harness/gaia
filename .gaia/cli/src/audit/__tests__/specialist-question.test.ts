@@ -111,7 +111,8 @@ describe('the question before an audit run', () => {
   const LOCK = 'pnpm-lock.yaml';
 
   // The rule: a yes holds whatever changed since. A no holds while the changed
-  // paths were read and every fired path and unread input is one it covered.
+  // paths were read and every fired path and unread input is one it covered,
+  // and, while the enforcement list is unread, every changed path too.
   // With no answer, a fired path or an unread input asks, and nothing else does.
   test.each`
     recorded     | changed         | enforcement     | question
