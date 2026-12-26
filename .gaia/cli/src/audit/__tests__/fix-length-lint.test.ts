@@ -236,6 +236,28 @@ describe(
       expect(eventField('fix-length-exempted', 'file')).toEqual([FILE]);
     });
 
+    test("is repaired as any failing step when the author's copy cannot be checked", async () => {
+      const answer = cliLint();
+      const {before, outcome, root, specs} = await fixRound(
+        temporaryDirectory(),
+        FILE,
+        {
+          pnpm: (repositoryRoot, args, input) =>
+            input === undefined ?
+              answer(repositoryRoot, args, input)
+            : failing(''),
+          steps: (repositoryRoot) => [
+            edits(repositoryRoot, LONG),
+            edits(repositoryRoot, {}),
+          ],
+        }
+      );
+
+      expect(specs[1]?.prompt).toContain('failed at its lint step');
+      expect(outcome.isCommitted).toBe(false);
+      expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(before);
+    });
+
     test('is repaired as any failing step when the author had pushed the file over it', async () => {
       const {before, outcome, root, specs} = await fixRound(
         temporaryDirectory(),

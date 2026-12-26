@@ -1,7 +1,7 @@
 /**
  * Whether a top-level statement may move to a module that is evaluated before
- * the one it stood in: only when evaluating it neither reads another binding
- * nor has an effect.
+ * the one it stood in: only when evaluating it has no effect and reads no
+ * binding but a `const` of the same kind that moved with it.
  */
 import type {
   ClassDeclaration,
@@ -56,11 +56,11 @@ const hasDecorator = (ts: Ts, node: Node): boolean =>
   ts.isDecorator(node) ||
   ts.forEachChild(node, (child) => hasDecorator(ts, child)) === true;
 
-/** `statement` judged with the names its own module declares or imports. */
-export const isFreeOfRunOrder = (
+/** `statement` judged with the names its own module declares or imports, and the constants `settled` ahead of it where it now stands. */
+const isFreeOfRunOrder = (
   ts: Ts,
   statement: Statement,
-  names: ReadonlySet<string>
+  {names, settled}: Record<'names' | 'settled', ReadonlySet<string>>
 ): boolean => {
   const isPlainName = (name: PropertyName | undefined): boolean =>
     name === undefined || !ts.isComputedPropertyName(name);
@@ -79,7 +79,10 @@ export const isFreeOfRunOrder = (
       return true;
     }
 
-    if (ts.isIdentifier(value)) return value.text === 'undefined';
+    if (ts.isIdentifier(value)) {
+      return value.text === 'undefined' || settled.has(value.text);
+    }
+
     if (ts.isArrayLiteralExpression(value)) return value.elements.every(isSafe);
 
     if (ts.isObjectLiteralExpression(value)) {
@@ -177,4 +180,44 @@ export const isFreeOfRunOrder = (
       ({initializer, name}) => ts.isIdentifier(name) && isSafe(initializer)
     )
   );
+};
+
+const constantNames = (ts: Ts, statement: Statement): string[] =>
+  (
+    ts.isVariableStatement(statement) &&
+    (statement.declarationList.flags & ts.NodeFlags.Const) !== 0 &&
+    !hasModifier(ts, statement, ts.SyntaxKind.DeclareKeyword)
+  ) ?
+    statement.declarationList.declarations.flatMap(({name}) =>
+      boundNames(ts, name)
+    )
+  : [];
+
+/**
+ * The texts among `moved` that are free of run order where they stand in the
+ * new files: one may read a constant of that kind declared above it there.
+ */
+export const freeWhereMoved = (
+  ts: Ts,
+  {moved, names}: Record<'moved' | 'names', ReadonlySet<string>>,
+  newFiles: readonly (readonly {statement: Statement; text: string}[])[]
+): Set<string> => {
+  const free = new Set<string>();
+
+  for (const code of newFiles) {
+    const settled = new Set<string>();
+
+    for (const {statement, text} of code) {
+      if (
+        moved.has(text) &&
+        isFreeOfRunOrder(ts, statement, {names, settled})
+      ) {
+        free.add(text);
+
+        for (const name of constantNames(ts, statement)) settled.add(name);
+      }
+    }
+  }
+
+  return free;
 };

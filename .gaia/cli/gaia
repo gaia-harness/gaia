@@ -17337,10 +17337,10 @@ function compileFn(schema, options) {
   const doc = new Doc(["input"]);
   const outputAccessor = generateCheck(doc, ctx, schema, "input", !options?.assertOnly);
   doc.write(outputAccessor === null ? `return true;` : `return ${outputAccessor};`);
-  const constantNames = ["INVALID", ...ctx.constants.keys()];
+  const constantNames2 = ["INVALID", ...ctx.constants.keys()];
   const constantValues = [INVALID, ...ctx.constants.values()];
   const code = doc.content.join("\n");
-  const fullCode = options?.debug ? constantNames.length > 0 ? `// Constants: ${constantNames.join(", ")}
+  const fullCode = options?.debug ? constantNames2.length > 0 ? `// Constants: ${constantNames2.join(", ")}
 ${code}` : code : "";
   const F = Function;
   const factoryCode = `return (input) => {
@@ -17348,7 +17348,7 @@ ${code}
 }`;
   let fn;
   try {
-    const factory = new F(...constantNames, factoryCode);
+    const factory = new F(...constantNames2, factoryCode);
     fn = factory(...constantValues);
   } catch (err) {
     throw new ZodCompileUnsupportedError(`this schema (generated code failed to evaluate: ${err.message})`);
@@ -38657,9 +38657,7 @@ var wasOverLint = async (context, file2) => {
     ],
     text
   );
-  return (lintMessages(context, report2) ?? []).some(
-    ({ isMaxLines }) => isMaxLines
-  );
+  return lintMessages(context, report2)?.some(({ isMaxLines }) => isMaxLines) ?? true;
 };
 var readLint = async (session, log) => {
   const { context } = session;
@@ -39216,13 +39214,15 @@ var topLevelNames = (ts, source) => new Set(
   })
 );
 var hasDecorator = (ts, node2) => ts.isDecorator(node2) || ts.forEachChild(node2, (child) => hasDecorator(ts, child)) === true;
-var isFreeOfRunOrder = (ts, statement, names) => {
+var isFreeOfRunOrder = (ts, statement, { names, settled }) => {
   const isPlainName = (name) => name === void 0 || !ts.isComputedPropertyName(name);
   const isSafe = (value) => {
     if (value === void 0 || ts.isLiteralExpression(value) || ts.isArrowFunction(value) || ts.isFunctionExpression(value) || ts.isOmittedExpression(value) || value.kind === ts.SyntaxKind.TrueKeyword || value.kind === ts.SyntaxKind.FalseKeyword || value.kind === ts.SyntaxKind.NullKeyword) {
       return true;
     }
-    if (ts.isIdentifier(value)) return value.text === "undefined";
+    if (ts.isIdentifier(value)) {
+      return value.text === "undefined" || settled.has(value.text);
+    }
     if (ts.isArrayLiteralExpression(value)) return value.elements.every(isSafe);
     if (ts.isObjectLiteralExpression(value)) {
       return value.properties.every(
@@ -39271,6 +39271,22 @@ var isFreeOfRunOrder = (ts, statement, names) => {
   return (flags & ts.NodeFlags.Using) === 0 && declarations.every(
     ({ initializer: initializer3, name }) => ts.isIdentifier(name) && isSafe(initializer3)
   );
+};
+var constantNames = (ts, statement) => ts.isVariableStatement(statement) && (statement.declarationList.flags & ts.NodeFlags.Const) !== 0 && !hasModifier(ts, statement, ts.SyntaxKind.DeclareKeyword) ? statement.declarationList.declarations.flatMap(
+  ({ name }) => boundNames(ts, name)
+) : [];
+var freeWhereMoved = (ts, { moved, names }, newFiles) => {
+  const free = /* @__PURE__ */ new Set();
+  for (const code of newFiles) {
+    const settled = /* @__PURE__ */ new Set();
+    for (const { statement, text } of code) {
+      if (moved.has(text) && isFreeOfRunOrder(ts, statement, { names, settled })) {
+        free.add(text);
+        for (const name of constantNames(ts, statement)) settled.add(name);
+      }
+    }
+  }
+  return free;
 };
 
 // src/audit/fix-split-statements.ts
@@ -39389,7 +39405,7 @@ var isEffectOrderKept = ({ after, before }) => {
   const now = evaluated(after);
   return lead.every(({ module }, index) => now[index]?.module === module);
 };
-var orderProblem = (ts, shrunk) => {
+var orderProblem = (ts, shrunk, created) => {
   for (const change of shrunk) {
     const { after, before, file: file2 } = change;
     if (!isSubsequence(textsOf2(after), textsOf2(before))) {
@@ -39399,8 +39415,13 @@ var orderProblem = (ts, shrunk) => {
       return `the imports ${file2} runs for their effect changed order`;
     }
     const lost = new Set(linesLeft(textsOf2(before), textsOf2(after)));
+    const free = freeWhereMoved(
+      ts,
+      { moved: lost, names: before.names },
+      created.map(({ parts }) => parts.code)
+    );
     const fixed = before.code.find(
-      ({ statement, text }) => lost.has(text) && !isFreeOfRunOrder(ts, statement, before.names)
+      ({ text }) => lost.has(text) && !free.has(text)
     );
     if (fixed !== void 0) {
       return `a moved statement may depend on when it runs: ${shown(fixed.text)}`;
@@ -39431,6 +39452,13 @@ var contentProblem = (shrunk, created) => {
   }
   return void 0;
 };
+var SWITCH_COMMENT = /\/\/\s*(?:eslint-disable|gaia-line-limit:).*|\/\*\s*(?:eslint(?:-disable(?:-next-line|-line)?)?(?=[\s*])|gaia-line-limit:)[\s\S]*?\*\//g;
+var switchesIn = (text = "") => (text.match(SWITCH_COMMENT) ?? []).map((comment) => comment.trimEnd());
+var switchProblem = (changes) => {
+  const held = new Set(changes.flatMap(({ before }) => switchesIn(before)));
+  const added = changes.flatMap(({ after }) => switchesIn(after)).find((comment) => !held.has(comment));
+  return added === void 0 ? void 0 : `a comment that switches a check off was added: ${shown(added)}`;
+};
 var splitProblem = (changes, overLimit, ts) => {
   if (ts === void 0) return "the TypeScript compiler could not be loaded";
   const stranger = changes.find(
@@ -39452,12 +39480,12 @@ var splitProblem = (changes, overLimit, ts) => {
     file: file2
   }));
   const created = changes.filter(({ before }) => before === void 0).map(({ after, file: file2 }) => ({ file: file2, parts: readModule(ts, file2, after) }));
-  return contentProblem(shrunk, created) ?? orderProblem(ts, shrunk);
+  return contentProblem(shrunk, created) ?? switchProblem(changes) ?? orderProblem(ts, shrunk, created);
 };
 
 // src/audit/fix-split.ts
 var LINE_LIMIT_STEP_NAME = "line-limit";
-var BUILT_IN_SPLIT_NOTE = ` Split each file named below, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, except that a declaration may gain \`export\` and an import may drop or gain names, keep every module the original imported still imported by it or a new file made from it, add only imports, export lists, re-exports and comments, make only TypeScript files, and leave each new file at ${HARNESS_CODE_LINE_BUDGET} lines or fewer, and within any lower limit named below. Keep every statement that stays in its order, and move no statement whose place in the run order matters. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to \`changed_paths\`. When no name is permitted for a new file, change no file and add \`"split_blocked": "<why>"\` at the top level of your result.`;
+var BUILT_IN_SPLIT_NOTE = ` Split each file named below, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, except that a declaration may gain \`export\` and an import may drop or gain names, keep every module the original imported still imported by it or a new file made from it, add only imports, export lists, re-exports and comments, none of which switches a lint rule or a length limit off, make only TypeScript files, and leave each new file at ${HARNESS_CODE_LINE_BUDGET} lines or fewer, and within any lower limit named below. Keep every statement that stays in its order, and move no statement whose place in the run order matters. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to \`changed_paths\`. When no name is permitted for a new file, change no file and add \`"split_blocked": "<why>"\` at the top level of your result.`;
 var LIMIT_NOTES = {
   harness: `is over the harness line limit: it may stop at ${HARNESS_CODE_LINE_BUDGET} lines or, when it existed at the merge base, at ${HARNESS_CODE_GROWTH_FRACTION * 100}% over its size there, whichever is larger`,
   lint: "is over ESLint's max-lines: it and each new file must stay within the maximum the log states, blank and comment lines not counted"

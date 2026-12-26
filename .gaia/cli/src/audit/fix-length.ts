@@ -167,7 +167,9 @@ const lintMessages = (
     )
   : undefined;
 
-// Whether the author had pushed `file` over ESLint's limit before the audit.
+// Whether the author had pushed `file` over ESLint's limit before the audit. A
+// copy that cannot be checked counts as over, so its length is never read as
+// the audit's own.
 const wasOverLint = async (
   context: FlowContext,
   file: string
@@ -188,8 +190,8 @@ const wasOverLint = async (
     text
   );
 
-  return (lintMessages(context, report) ?? []).some(
-    ({isMaxLines}) => isMaxLines
+  return (
+    lintMessages(context, report)?.some(({isMaxLines}) => isMaxLines) ?? true
   );
 };
 

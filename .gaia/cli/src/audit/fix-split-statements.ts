@@ -8,7 +8,7 @@ import type {Node, SourceFile, Statement} from 'typescript';
 import path from 'node:path';
 import {linesLeft} from '../util/lines-left.js';
 import type {Ts} from '../util/load-typescript.js';
-import {isFreeOfRunOrder, topLevelNames} from './fix-split-order.js';
+import {freeWhereMoved, topLevelNames} from './fix-split-order.js';
 
 /** One path a split changed; a text is undefined where the file is absent. */
 export type SplitChange = {
@@ -220,7 +220,8 @@ const isEffectOrderKept = ({after, before}: Shrunk): boolean => {
 
 const orderProblem = (
   ts: Ts,
-  shrunk: readonly Shrunk[]
+  shrunk: readonly Shrunk[],
+  created: readonly Created[]
 ): string | undefined => {
   for (const change of shrunk) {
     const {after, before, file} = change;
@@ -234,9 +235,13 @@ const orderProblem = (
     }
 
     const lost = new Set(linesLeft(textsOf(before), textsOf(after)));
+    const free = freeWhereMoved(
+      ts,
+      {moved: lost, names: before.names},
+      created.map(({parts}) => parts.code)
+    );
     const fixed = before.code.find(
-      ({statement, text}) =>
-        lost.has(text) && !isFreeOfRunOrder(ts, statement, before.names)
+      ({text}) => lost.has(text) && !free.has(text)
     );
 
     if (fixed !== undefined) {
@@ -287,6 +292,27 @@ const contentProblem = (
   return undefined;
 };
 
+// A comment that switches a lint rule off or exempts a file from a length
+// limit would pass a split that did not shrink anything. Matched in the whole
+// text, so that one inside a statement or an import list is seen too.
+const SWITCH_COMMENT =
+  /\/\/\s*(?:eslint-disable|gaia-line-limit:).*|\/\*\s*(?:eslint(?:-disable(?:-next-line|-line)?)?(?=[\s*])|gaia-line-limit:)[\s\S]*?\*\//g;
+
+const switchesIn = (text = ''): string[] =>
+  (text.match(SWITCH_COMMENT) ?? []).map((comment) => comment.trimEnd());
+
+// One the split files already held may be copied to a new file.
+const switchProblem = (changes: readonly SplitChange[]): string | undefined => {
+  const held = new Set(changes.flatMap(({before}) => switchesIn(before)));
+  const added = changes
+    .flatMap(({after}) => switchesIn(after))
+    .find((comment) => !held.has(comment));
+
+  return added === undefined ? undefined : (
+      `a comment that switches a check off was added: ${shown(added)}`
+    );
+};
+
 /**
  * Why `changes` are not a pure move out of `overLimit` into new files, or
  * undefined when they are: every changed file is TypeScript; every statement and
@@ -294,8 +320,8 @@ const contentProblem = (
  * stands in a new file; what stayed kept its order; no moved statement can
  * depend on when it runs; every module the file imported or re-exported from is
  * still named by it or a new file made from it; and anything else added is an
- * import, an export list, a re-export or a comment. A declaration may gain or
- * lose `export`. A dropped export or imported name is not checked here: the
+ * import, an export list, a re-export or a comment, none that switches a lint
+ * rule or a length limit off. A declaration may gain or lose `export`. A dropped export or imported name is not checked here: the
  * typecheck catches it. Without a compiler nothing is proven, so the split is
  * refused.
  */
@@ -336,5 +362,9 @@ export const splitProblem = (
     .filter(({before}) => before === undefined)
     .map(({after, file}) => ({file, parts: readModule(ts, file, after)}));
 
-  return contentProblem(shrunk, created) ?? orderProblem(ts, shrunk);
+  return (
+    contentProblem(shrunk, created) ??
+    switchProblem(changes) ??
+    orderProblem(ts, shrunk, created)
+  );
 };

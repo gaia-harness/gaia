@@ -275,6 +275,32 @@ describe('splitProblem', () => {
     expect(moving(moved, 'start();\n')).toBeUndefined();
   });
 
+  test('a constant may move together with the constant it reads', () => {
+    expect(
+      moving('const max = 5;\nconst limits = {max: max};\n', 'start();\n')
+    ).toBeUndefined();
+  });
+
+  test('a constant that reads one left behind is refused', () => {
+    expect(
+      moving('const limits = {max: max};\n', 'const max = 5;\nstart();\n')
+    ).toContain('a moved statement may depend on when it runs');
+  });
+
+  test.each([
+    '/* eslint-disable max-lines -- cohesive module */\n',
+    '// eslint-disable-next-line max-lines\n',
+    '/* eslint max-lines: off */\n',
+    '// gaia-line-limit: exempt until this file is split\n',
+  ])(
+    'a split that adds a comment switching a check off is refused: %s',
+    (added) => {
+      expect(problemOf(`${added}${AFTER}`, MOVED)).toContain(
+        'a comment that switches a check off was added'
+      );
+    }
+  );
+
   test('an import put ahead of one that runs for its effect is refused', () => {
     const effect = "import './register.js';\n";
 
