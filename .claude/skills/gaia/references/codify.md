@@ -51,7 +51,7 @@ First search `.claude/rules`, `.claude/skills`, `.claude/hooks`, `apps/web/.clau
 Explain in plain words first. A class name or a word from this file means nothing to the user.
 
 - **What keeps going wrong**, in one sentence.
-- **One example**: the file and what was wrong there. No path or other text from an issue or a pull request ever goes on a command line you write. When the item has an `example`, read it as `### Reading an example` says. Without an `example`, parse the `gaia-debt-key` comment (`<!-- gaia-debt-key: v1 class=<class> path=<path> line=<n> -->`) out of issue and pull request bodies yourself and match `class=` exactly, because GitHub's search splits on `/`. Search `gh issue list --label tech-debt --state all --limit 1000 --json number,title,body`, read once for all items, then the bodies of the item's five newest pull requests. The unclassified signal's class is `holistic/unclassified`. With no match, write "no recorded example"; never guess from a title.
+- **One example**: the file and what was wrong there. No path or other text from an issue or a pull request ever goes on a command line you write. The ids and classes the commands on this page ask for are the exception: check each id for its form, and take `finding_class` only from the tally, which has already held it to a safe id shape. When the item has an `example`, read it as `### Reading an example` says. Without an `example`, parse the `gaia-debt-key` comment (`<!-- gaia-debt-key: v1 class=<class> path=<path> line=<n> -->`) out of issue and pull request bodies yourself and match `class=` exactly, because GitHub's search splits on `/`. Search `gh issue list --label tech-debt --state all --limit 1000 --json number,title,body`, read once for all items, then the bodies of the item's five newest pull requests. The unclassified signal's class is `holistic/unclassified`. With no match, write "no recorded example"; never guess from a title.
 - **How often**, as a share: "on 106 of the last 394 audited pull requests, about 1 in 4".
 - **What the recommendation does**: which file is added or changed and when it loads, or that you write an outline and nothing is switched on. For a decline: the whole team stops seeing it once merged, until it gets noticeably worse or one window passes. For a defer: nothing changes, and it comes back in the next review.
 - **Why**, in one sentence they can check against the example and the share.
@@ -60,14 +60,13 @@ Then the class, the pull request numbers and the highest severity.
 
 ### Reading an example
 
-The commands below take the path from the tally file, so never write it into one. Fill in only these, and run no command with a value that does not have its form:
+`path` never goes into a command: match it with the Read tool, outside the shell. Fill in only these, and run no command with a value that does not have its form:
 
-- `<list>`: `candidates` or `team_declined`
-- `<i>`: the item's place in that list, counted from 0
 - `<pr_number>`: digits
 - `<oid>`, `<head>` and `<sha>`: 40 or 64 hexadecimal characters
+- `<scratch>`: the absolute path of the session's scratchpad directory. With no scratchpad, use the folder `mktemp -d "${TMPDIR:-/tmp}/gaia-codify.XXXXXX"` prints, and delete it when you have read the examples.
 
-`path` holds a `-` for each run of spaces in the file's real path, and the commands match it that way.
+`path` holds a `-` for each run of spaces in the file's real path, so match it that way.
 
 **When `outcome` is `fixed`**, read what the audit's fix commits changed, because the merged diff leaves out a defect the pull request itself added. List the commits:
 
@@ -78,27 +77,21 @@ gh pr view <pr_number> --json commits --jq '.commits[] | select(.messageHeadline
 Then for each:
 
 ```bash
-gh api "repos/{owner}/{repo}/commits/<oid>" > .gaia/local/codify/example-<oid>.json
+set -o pipefail; gh api "repos/{owner}/{repo}/commits/<oid>" | jq . > "<scratch>/example-<oid>.json"
 ```
 
-```bash
-jq -r --slurpfile tally .gaia/local/codify/review-tally.json '$tally[0].<list>[<i>].example.path as $path | .files[] | select((.filename | gsub("\\s+"; "-")) == $path) | .patch' .gaia/local/codify/example-<oid>.json
-```
-
-When none of them changed the file, the fix is in another file: read the patches in the saved commits.
+Open the saved file with the Read tool, or search it with Grep when it is too long, and read the `patch` of the `files` entry whose `filename` is `path`. When none of the commits changed the file, the fix is in another file: read the patches in the saved commits.
 
 **For any other `outcome`**, read the file as it was at `head`, the commit the audit ended on, never in today's checkout:
 
 ```bash
-gh api "repos/{owner}/{repo}/git/trees/<head>?recursive=1" > .gaia/local/codify/example-tree-<head>.json
+set -o pipefail; gh api "repos/{owner}/{repo}/git/trees/<head>?recursive=1" | jq . > "<scratch>/example-tree-<head>.json"
 ```
 
-```bash
-jq -r --slurpfile tally .gaia/local/codify/review-tally.json '$tally[0].<list>[<i>].example.path as $path | .tree[] | select(.type == "blob" and (.path | gsub("\\s+"; "-")) == $path) | .sha' .gaia/local/codify/example-tree-<head>.json
-```
+Find the `blob` entry for `path` in that file with the Read or Grep tool, and take its `sha`:
 
 ```bash
-gh api -H "Accept: application/vnd.github.raw+json" "repos/{owner}/{repo}/git/blobs/<sha>" > .gaia/local/codify/example-file-<sha>.txt
+gh api -H "Accept: application/vnd.github.raw+json" "repos/{owner}/{repo}/git/blobs/<sha>" > "<scratch>/example-file-<sha>.txt"
 ```
 
 Read `example-file-<sha>.txt` at `line`, or whole when `line` is `null`. A fix from the same audit may have moved the code since `line` was recorded: when that line does not show the problem the class names, look for it in the whole file, and when it is not there, say that the example no longer shows it.

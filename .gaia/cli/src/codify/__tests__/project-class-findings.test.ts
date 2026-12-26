@@ -78,6 +78,16 @@ describe('codify-tally run over findings that name a project class', () => {
     expect(printed.candidates).toMatchObject([{example: {head: null}}]);
   });
 
+  test('an example of a finding with no single line has a null line', () => {
+    const wholeFile = [{file: 'src/whole.ts', line: 0}];
+    const window = windowOf({11: wholeFile, 12: wholeFile, 13: wholeFile});
+    const {printed} = runTally(window, window, ['team/flaky-import']);
+
+    expect(printed.candidates).toMatchObject([
+      {example: {line: null, path: 'src/whole.ts'}},
+    ]);
+  });
+
   test('a class whose findings name no file has no example', () => {
     const fileless = [{file: 'PR body'}];
     const window = windowOf({11: fileless, 12: fileless, 13: [{file: ''}]});
