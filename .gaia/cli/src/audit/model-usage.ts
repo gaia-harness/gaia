@@ -63,8 +63,9 @@ const subtractBuckets = (
  * whole session so far, so what the session reported before is taken off.
  * `resumed` is the session the call continued, if any. A call that reported
  * no tokens and no cost, such as a killed one, is not known here: its spend
- * stays in the share of the session's next call. A cost reported with no
- * tokens is shared out the same way, and the earlier tokens are kept.
+ * stays in the share of the session's next call. When a call reported a cost
+ * and no tokens, its share of the cost is recorded at once, and only its tokens
+ * wait for that next call.
  */
 export const ownSpend = (
   run: object,
@@ -101,9 +102,9 @@ export const ownSpend = (
       subtractBuckets(buckets, earlier.usageByModel[model]),
     ])
   );
-  // A session that reports less than before started its totals again. The CLI
-  // figures read here carry no other sign of it, so totals that start again at
-  // or above the earlier ones are under-counted.
+  // A session that reports fewer tokens than before started its totals again.
+  // Only tokens are compared, so totals that start again with no count below
+  // the earlier ones are under-counted.
   const isRestarted =
     Object.keys(earlier.usageByModel).some(
       (model) => !(model in usageByModel)

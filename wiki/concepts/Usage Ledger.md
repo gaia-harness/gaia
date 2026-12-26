@@ -160,7 +160,7 @@ Some usage is priced too low with no marker: a long-prompt call recorded without
 | `Some usage was still being saved, so these figures may be low. ...` | The merge hook's capped flush did not finish before the figure was read; the sentence names the command that reads the final numbers |
 | `merge not confirmed; boundary not recorded (record it: ...)` | No confirmed merge, or the merge row's write timed out; the marker carries the rerun command |
 | `lower bound: branch spend may predate coverage start` | The branch's earliest spend is within a day of coverage start |
-| `lower bound: unpriced model(s) <names>` | The rate table had no window for a model |
+| `lower bound: unpriced model(s) <names>` | The rate table had no window that covers a model's usage (its date or its prompt size), or a `prompt_tokens_through` that is not a number |
 | `rate override ignored (unparseable): <path>` | The local price override exists but is not a JSON object with a `models` object; the distributed table prices alone |
 | `lower bound: some spend predates active-time tracking` | The per-PR block's active figure is a minimum: some of its spend carries no activity facts. The line, box and record readouts print the matching `Note:` instead. |
 | `readout timed out after <n>s; rerun: ...` | The merge-time render hit its cap |

@@ -8,8 +8,8 @@
 #
 # Rates per million tokens: claude-haiku-5-5 0.10 / 0.50 through 100,000 prompt
 # tokens and 0.50 / 2.50 above, claude-opus-5-5 4 / 20. Every expected dollar
-# figure is worked out by hand from those and the calls beside it. The override
-# tests bring their own rates.
+# figure is worked out by hand from those and the calls beside it. A test that
+# writes a local override replaces these rates for the model it names.
 #
 # Run under bash 5 (.claude/rules/bats-assertions.md):
 #   .gaia/scripts/bats5.sh .gaia/scripts/tests/usage-prompt-limit.bats
@@ -133,4 +133,21 @@ assert_dollars() {
   call claude-opus-5-5 2000 0
   flush_case
   assert_dollars 0.021
+}
+
+@test "a call over two limits of one model is read in a single pass, at the price of the override" {
+  printf '%s' '{"models":{"claude-haiku-5-5":[{"input":1,"output":1,"prompt_tokens_through":200000},{"input":10,"output":10}]}}' \
+    >"$TELEMETRY_DIRECTORY/token-rates.override.json"
+  export GAIA_USAGE_MEMO_TRACE_FILE="$TEMPORARY_DIRECTORY/memo-trace"
+  start_case two-limits
+  call claude-haiku-5-5 1000 0
+  call claude-haiku-5-5 250000 0
+  flush_case
+  run jq -c 'select(.kind == "segment") | .by_model["claude-haiku-5-5"].over_prompt_tokens | keys' "$TELEMETRY_DIRECTORY/usage.jsonl"
+  [ "$output" = '["100000","200000"]' ] || { echo "$output" >&2; return 1; }
+  assert_dollars 2.501 || return 1
+  # The readout took the memo path, and its coverage check found nothing to
+  # correct in the scan.
+  grep -q '^path=' "$GAIA_USAGE_MEMO_TRACE_FILE" || { cat "$GAIA_USAGE_MEMO_TRACE_FILE" >&2; return 1; }
+  ! grep '^rerun=' "$GAIA_USAGE_MEMO_TRACE_FILE" >&2 || return 1
 }
