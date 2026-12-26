@@ -1,7 +1,7 @@
 /** The full test suite a fix owes, beside the fix review and through to the run's end. */
 import {describe, expect, test} from 'vitest';
+import type {AuditStop} from '../audit-stop.js';
 import {FixAbandoned} from '../fix-abandoned.js';
-import type {AuditStop} from '../model.js';
 import {runSuite} from '../suite.js';
 import {deferred} from './deferred.js';
 import type {FakeEffects} from './fake-effects.js';
@@ -251,7 +251,7 @@ describe('the suite beside a fix review', () => {
               }
 
               const answer = ok(status);
-              status = '?? left.txt\n';
+              status = '?? left.txt\0';
 
               return answer;
             },

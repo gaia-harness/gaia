@@ -9,6 +9,7 @@ import {pushFix} from './fix-push.js';
 import type {FixerEntry, FixSession} from './fix-session.js';
 import {declaredPaths, readResult, trackedChanges} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
+import {refuseMovedHead} from './head-check.js';
 import {hunksBetween, shiftedLine} from './line-shift.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {isCriticalOrMajor, isPolishReason, logEvent} from './state.js';
@@ -243,13 +244,16 @@ export const applyDispositions = async (
 /**
  * Stages the declared and changed paths, commits through the hooks and
  * pushes (`pushFix`); returns the committed paths, none when nothing was
- * staged. `findings` are the fix's targets.
+ * staged. `findings` are the fix's targets. Abandons the fix when HEAD
+ * is not where the run left it (`refuseMovedHead`).
  */
 export const commitAndPush = async (
   session: FixSession,
   findings: readonly Finding[],
   {label, record}: {label: string; record: FixRecord}
 ): Promise<string[]> => {
+  refuseMovedHead(session.context);
+
   const paths = new Set([
     ...declaredPaths(session),
     ...trackedChanges(session.context),

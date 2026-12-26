@@ -1,10 +1,10 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {hasBudget} from '../fix-attribution.js';
 import {droppedNote, refuseRemadeDrops} from '../fix-drop.js';
 import type {FixSession} from '../fix-session.js';
 import {runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
-import {AuditStop} from '../model.js';
 import {emptyAuditState} from '../state.js';
 import {namingE, second, third, treeWorld} from './fix-drop-world.js';
 import {

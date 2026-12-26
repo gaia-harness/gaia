@@ -2,15 +2,16 @@
  * What an abandoned fix leaves on the record once its tree is reset, and the
  * park when only a person can go on.
  */
+import {AuditStop} from './audit-stop.js';
 import {discardHeldOut} from './discarded-test.js';
 import type {FixAbandoned} from './fix-abandoned.js';
+import {isPathWithheld} from './fix-budget.js';
 import {findingClass} from './fix-commit.js';
 import {askAboutApprovedWording} from './fix-guards.js';
 import {readResult} from './fix-session.js';
 import type {FixSession} from './fix-session.js';
 import {parkOnScopeExceeded} from './leftover-settle.js';
 import {isFixableMinor} from './minor-rubric.js';
-import {AuditStop} from './model.js';
 import {recordPreexisting} from './preexisting-settle.js';
 import type {Finding, FixRecord} from './state.js';
 import {logEvent} from './state.js';
@@ -33,13 +34,13 @@ const askedFindings = (
   );
 };
 
-// A security finding's paths stay out of the published park reason.
 const unofferedReason = (
-  publicDetail: string,
-  targets: readonly Finding[]
+  session: FixSession,
+  targets: readonly Finding[],
+  publicDetail: string
 ): string =>
   `a fix would change a path no specialist audit was offered for${
-    targets.some((finding) => finding.isSecurity) ?
+    isPathWithheld(session, targets, publicDetail) ?
       ' (recorded locally)'
     : `: ${publicDetail}`
   }`.slice(0, 300);
@@ -153,7 +154,7 @@ export const settleAbandonedFix = async (
   if (error.guard?.kind === 'unoffered-machinery' && !isMinorsOnly) {
     throw new AuditStop(
       'parked',
-      unofferedReason(error.guard.publicDetail, targets)
+      unofferedReason(session, targets, error.guard.publicDetail)
     );
   }
 };

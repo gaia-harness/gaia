@@ -1,7 +1,7 @@
 import {expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
 import {NO_FIX_LANDED} from '../prose-repeats.js';
 import {fixAndHold} from '../run-repair.js';
 import {harness} from './default-flow-harness.js';

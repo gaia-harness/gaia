@@ -154,13 +154,20 @@ describe('the record of an owed suite', () => {
 
 const suiteOf = async (answer: {
   exitCode: number;
+  /** Whether the suite moves HEAD. */
+  isCommitting?: boolean;
   status?: string[];
   stdout?: string;
 }) => {
   const statuses = [...(answer.status ?? [])];
+  let head = 'head-1';
   const effects = fakeEffects({
     onRun: (call) => {
+      if (call.args.at(-1) === 'HEAD') return ok(`${head}\n`);
+
       if (isSuite(call)) {
+        if (answer.isCommitting === true) head = 'head-2';
+
         return {
           exitCode: answer.exitCode,
           stderr: '',
@@ -217,16 +224,36 @@ describe('runSuite', () => {
 
   test('a suite that leaves a file in the tree parks the run', async () => {
     await expect(
-      suiteOf({exitCode: 0, status: ['', '?? left.txt\n']})
+      suiteOf({exitCode: 0, status: ['', '?? left.txt\0']})
     ).rejects.toMatchObject({
       message: 'the test suite changed the tree it ran in: left.txt',
       verdict: 'parked',
     });
   });
 
+  test('a suite that renames a staged file names both paths, and no file that was changed before it', async () => {
+    await expect(
+      suiteOf({
+        exitCode: 0,
+        status: [' M a.md\0', 'R  new.md\0Config/old.md\0 M a.md\0'],
+      })
+    ).rejects.toMatchObject({
+      message:
+        'the test suite changed the tree it ran in: new.md, Config/old.md',
+    });
+  });
+
+  test('a suite that moves HEAD parks the run and names no file', async () => {
+    await expect(
+      suiteOf({exitCode: 0, isCommitting: true})
+    ).rejects.toMatchObject({
+      message: 'the test suite changed the tree it ran in',
+    });
+  });
+
   test('a failing suite that leaves a file says both, as more than unfinished', async () => {
     await expect(
-      suiteOf({exitCode: 1, status: ['', '?? left.txt\n']})
+      suiteOf({exitCode: 1, status: ['', '?? left.txt\0']})
     ).rejects.toMatchObject({
       isUnfinishedOnly: false,
       message: 'the test suite failed and changed the tree it ran in: left.txt',
@@ -251,7 +278,7 @@ describe('runSuite', () => {
     'a suite that times out (exit $exitCode) and leaves files names the time limit and the files',
     async ({exitCode, message, stdout}) => {
       await expect(
-        suiteOf({exitCode, status: ['', '?? left.txt\n M a.md\n'], stdout})
+        suiteOf({exitCode, status: ['', '?? left.txt\0 M a.md\0'], stdout})
       ).rejects.toMatchObject({
         isUnfinishedOnly: true,
         message,

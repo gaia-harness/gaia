@@ -100,7 +100,7 @@ export type AuditSummary = {
   leftovers: readonly Leftover[];
   /** Where the rows' titles link; absent, they are plain text. */
   links?: RowLinks;
-  /** That the pull request's head is not the audited one, or could not be read; see `movedHead`. */
+  /** That HEAD is not where the run left it (`movedHeadReason`), or that the pull request's head is not the audited one or could not be read (`movedHead`). */
   movedHeadNote?: string;
   /** The advisory oracles' outcome; see `AuditState`. */
   oracles?: {advisories: number; unfinished: readonly string[]};
@@ -125,6 +125,8 @@ export type AuditSummary = {
   testValue: TestValueRecord | undefined;
   /** The planned tier; absent runs in full. */
   tier?: TierPlan;
+  /** The audited branch, set when HEAD is not where the run left it: the park then pushes nothing. */
+  unpushedBranch?: string;
   verdict: RecordVerdict;
   wallSeconds: number;
   /** The accepts that only withhold text; see `AuditState`. */

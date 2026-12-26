@@ -270,9 +270,11 @@ export const dropOverBudget = (
 
   if (drop === undefined || kept.length === 0) throw overrun.error;
 
-  for (const file of [...drop.reverted, ...drop.generated, ...drop.stray]) {
-    restoreFromTree(session, 'HEAD', file);
-  }
+  restoreFromTree(session, 'HEAD', [
+    ...drop.stray,
+    ...drop.reverted,
+    ...drop.generated,
+  ]);
 
   // A kept fix that leaned on a dropped budget, or a manifest answer left for
   // a file the drop removed, is the dropped fix not separating: the round
@@ -291,9 +293,9 @@ export const dropOverBudget = (
     chained: [...drop.chained].map((finding) => finding.id).join(', '),
     dropped: [...drop.dropped].map((finding) => finding.id).join(', '),
     kind: 'fix-dropped',
-    removed: drop.stray.length,
     reverted: drop.reverted.length + drop.generated.length,
     round: session.round,
+    setAside: drop.stray.length,
   });
 
   return kept;

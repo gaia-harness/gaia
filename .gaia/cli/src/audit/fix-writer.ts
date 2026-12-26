@@ -28,8 +28,10 @@ export const callWriter = async (
   context: FlowContext,
   {isFinalTry, label, prompt, report, step}: WriterCallSpec,
   resume = ''
-): Promise<CallResult> =>
-  callEditor(
+): Promise<CallResult> => {
+  context.state.hasSecurityWork = true;
+
+  return callEditor(
     context,
     {
       agent: 'security-test-writer',
@@ -42,10 +44,12 @@ export const callWriter = async (
     },
     {
       folder: path.dirname(report),
+      isSecurityWork: true,
       reportFile: report,
       title: 'security test writer',
     }
   );
+};
 
 // The machinery comes from the merge base, and a branch cut before the restart
 // note shipped has none: its restart sends this shorter built-in note.

@@ -4,8 +4,8 @@
  * result, or files a read-only call left in the tree. A caller with a retry of its own makes none
  * once `isRetried` says this one is spent, so no call is tried more than twice.
  */
+import {AuditStop} from './audit-stop.js';
 import type {CallResult, CallSpec} from './model.js';
-import {AuditStop} from './model.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {sleep} from './step-helpers.js';
@@ -69,7 +69,8 @@ export const createReadingGroup = (): ReadingGroup => {
 type StepSpec = Omit<CallSpec, 'deadlineSeconds'>;
 
 // A limit that names no end is taken for a per-minute one, which clears within
-// the minute.
+// the minute. A `review` call normally names none (`outputOf`), so its usage
+// limit costs one wasted try.
 const DEFAULT_LIMIT_WAIT_MILLISECONDS = 60_000;
 
 // As long as most calls may run. A limit that ends later is a usage limit, which

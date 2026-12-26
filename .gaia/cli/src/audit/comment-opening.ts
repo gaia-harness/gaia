@@ -158,22 +158,32 @@ const isNothingSeriousLeft = (
  * What a park's reason adds to the rows of blocking findings, in four cases:
  * the judge parked one, the merge base has no judge prompt, the judge directed
  * a different repair, or the head moved. A directed repair describes the
- * finding, so with a security one only the note on the pull
- * request's head is said.
+ * finding, so with a security one only the note on a moved head is said. A HEAD
+ * the run did not leave is always said.
  */
 export const reasonBesideRows = (summary: AuditSummary): string[] => {
-  const {isHeadMoved, isReasonShown, movedHeadNote, stoppingFindings} = summary;
+  const {
+    isHeadMoved,
+    isReasonShown,
+    movedHeadNote,
+    stoppingFindings,
+    unpushedBranch,
+  } = summary;
   const directed = stoppingFindings.filter(
     ({isJudgeDirected}) => isJudgeDirected === true
   );
+  const note = movedHeadNote === undefined ? [] : [asSentence(movedHeadNote)];
 
   if (isReasonShown !== true && directed.some(({isSecurity}) => isSecurity)) {
-    return movedHeadNote === undefined ? [] : [asSentence(movedHeadNote)];
+    return note;
   }
 
-  return isReasonShown === true || isHeadMoved === true || directed.length > 0 ?
+  return (
+    isReasonShown === true || isHeadMoved === true || directed.length > 0 ?
       [reasonSentence(summary)]
-    : [];
+    : unpushedBranch === undefined ? []
+    : note
+  );
 };
 
 // A moved head leaves no finding to accept, so there is nothing to ask.

@@ -2,7 +2,9 @@ import {execFileSync} from 'node:child_process';
 import {
   appendFileSync,
   copyFileSync,
+  existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
 } from 'node:fs';
@@ -43,6 +45,17 @@ export const git = (root: string, ...args: string[]): string =>
 export const write = (root: string, file: string, text: string): void => {
   mkdirSync(path.dirname(path.join(root, file)), {recursive: true});
   writeFileSync(path.join(root, file), text);
+};
+
+/** The content of each copy of `file` a run with its audit folder under `scratch` moved aside. */
+export const setAsideCopies = (scratch: string, file: string): string[] => {
+  const folder = path.join(scratch, 'audit/set-aside');
+
+  return readdirSync(folder)
+    .map((name) => path.join(folder, name, file))
+    .filter((copy) => existsSync(copy))
+    .map((copy) => readFileSync(copy, 'utf8'))
+    .toSorted((a, b) => a.localeCompare(b));
 };
 
 /** A committed maintainer git tree under `scratch` whose manifest answers every file. */

@@ -1,11 +1,11 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {
   driverDeferral,
   isLoopAuthoredMinor,
   parkOnAuthoredLeftStanding,
 } from '../minor-rubric.js';
 import type {RaisedIn} from '../minor-rubric.js';
-import {AuditStop} from '../model.js';
 import type {Finding, LoopContext} from '../state.js';
 import {emptyAuditState, PROSE_SOURCE} from '../state.js';
 import {finding} from './comment-fixtures.js';

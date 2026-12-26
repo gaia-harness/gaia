@@ -60,13 +60,16 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/audit-scope.sh'          # the path classifier the merge gate and label resolution load
   '.claude/hooks/lib/audit-scope-release.sh'  # the path classifier's release-change skip, loaded from the tree
   '.claude/hooks/lib/audit-scope-wiki.sh'     # the path classifier's derived wiki set, loaded from the tree
+  '.claude/hooks/lib/audit-scope-owners.sh'   # the path classifier's owner-read globs, loaded from the tree
   '.claude/hooks/lib/audit-machinery.sh'      # the machinery path list the light route and base resolution load
   '.claude/hooks/lib/audit-branch-patch.sh'   # the branch's own patch the light route reads
+  '.claude/hooks/lib/audit-branch-patch-records.sh' # that patch's per-path identity records
   '.claude/hooks/lib/audit-base-provenance.sh' # the base and provenance resolution the merge gate and label resolution load
   '.claude/hooks/lib/pr-review-verdict.sh'    # whether the PR review record is complete, for the recorder and the merge gate's bypasses
   '.claude/hooks/pr-merge-audit-check.sh'     # the merge gate, run from the acting tree
   '.claude/hooks/pr-merge-audit-check-binding.sh'    # the merge gate's audit record check
   '.claude/hooks/pr-merge-audit-check-bypass.sh'     # the merge gate's bypasses and their stamp
+  '.claude/hooks/pr-merge-audit-check-github.sh'     # the merge gate's bounded gh calls
   '.claude/hooks/pr-merge-audit-check-review.sh'     # the PR review a bypassed merge owes
   '.claude/hooks/pr-merge-audit-check-unattended.sh' # the merge gate's unattended arm
   '.claude/hooks/lib/cross-repo-refusal.sh'   # the fork refusal the audit and the merge gate apply

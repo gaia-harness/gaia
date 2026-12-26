@@ -5,13 +5,14 @@
  */
 import {z} from 'zod';
 import {settleAcceptedConflicts} from './accept-settle.js';
+import {AuditStop} from './audit-stop.js';
 import {citedFileLines} from './challenge-verdict.js';
 import {freshStep, publicName, publicStem} from './challenge.js';
 import {citesResolvableFileLine, VERDICT_TEXT_LIMIT} from './citation.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
 import {threatModelFile} from './machinery.js';
-import {AuditStop, readPrompt} from './model.js';
+import {readPrompt} from './model.js';
 import {oneLine} from './requirement-quotes.js';
 import {isHeldAsSecurity} from './run-security.js';
 import type {Finding, FlowContext, Requirement} from './state.js';

@@ -1,5 +1,6 @@
 import {expect, test} from 'vitest';
 import {runStagesAfterAcceptedPark} from '../accepted-park-stages.js';
+import {AuditStop} from '../audit-stop.js';
 import {authoredLines} from '../authored-lines.js';
 import {applyChallengerReply} from '../challenge.js';
 import {
@@ -11,7 +12,6 @@ import {unsettledQuestion} from '../finding-notes.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {authoredOpenMinors, unacceptedAuthored} from '../minor-rubric.js';
-import {AuditStop} from '../model.js';
 import {settleDeferredAgain} from '../re-report.js';
 import {leftStandingTag} from '../reason-tags.js';
 import type {RecordFinding} from '../record.js';

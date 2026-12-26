@@ -9,8 +9,8 @@
  */
 import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
+import {AuditStop} from './audit-stop.js';
 import {publicName} from './challenge.js';
-import {AuditStop} from './model.js';
 import {LEFT_STANDING} from './review-scope.js';
 import {isHeldAsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
