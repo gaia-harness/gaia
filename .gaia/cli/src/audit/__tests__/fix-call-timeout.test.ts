@@ -293,7 +293,7 @@ describe(
       }
     );
 
-    test('that moved the branch back parks the run, which names the commit it left', async () => {
+    test('that moved HEAD back parks the run, which names the commit it left', async () => {
       let left = '';
       let root = '';
       const failure: unknown = await fixRound(scratch, FILE, {
@@ -313,7 +313,7 @@ describe(
 
       expect(failure).toMatchObject({
         message: expect.stringContaining(
-          `moved the branch back from ${left.slice(0, 9)}`
+          `moved HEAD back from ${left.slice(0, 9)}`
         ) as string,
         verdict: 'parked',
       });

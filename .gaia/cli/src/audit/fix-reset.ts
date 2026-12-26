@@ -21,7 +21,7 @@ type Reset = {
   isFolderNamed: boolean;
 };
 
-/** A reset stopped because the checkout may still hold a file it would lose. */
+/** A reset that stopped before the checkout was clean. */
 class ResetRefused extends AuditStop {}
 
 const folderText = (context: FlowContext, folder: string): string =>
@@ -69,17 +69,22 @@ const moveUntracked = (
   if (files.length === 0) return false;
 
   const unmoved = moveFilesAside(context, {files, folder: to});
+  const moved =
+    unmoved === undefined ? files : files.slice(0, files.indexOf(unmoved));
 
   logEvent(context, {
-    files,
+    files: moved,
     folder: to,
     kind: 'left-files',
-    ...(unmoved !== undefined && {unmoved}),
+    ...(unmoved !== undefined && {
+      stillInCheckout: files.slice(moved.length),
+      unmoved,
+    }),
   });
 
   if (unmoved !== undefined) {
     throw notReset(context, reset, {
-      isAnyMoved: isAnyMoved || files[0] !== unmoved,
+      isAnyMoved: isAnyMoved || moved.length > 0,
       problem: `${reset.isFileNamed ? unmoved : 'an untracked file (recorded locally)'} could not be moved out of the checkout`,
     });
   }
@@ -89,8 +94,8 @@ const moveUntracked = (
 
 /**
  * Resets the tree with its untracked files moved aside. Returns whether it
- * moved any. Parks with no untracked file deleted when git cannot unstage,
- * list or reset them or one cannot be moved.
+ * moved any. Parks with no untracked file deleted when a git command fails
+ * or a file cannot be moved.
  */
 export const resetTree = (context: FlowContext, reset: Reset): boolean => {
   // A new file somebody staged is tracked, and the hard reset would delete it.
@@ -142,7 +147,8 @@ const shownEnding = (error: unknown): string | undefined => {
 /**
  * Resets the tree after a fix that `error` ended, and returns what ends it now:
  * `error`, its reason naming the folder of any files moved, or the park of a
- * stopped reset, its reason opening with why the fix ended.
+ * stopped reset, its reason opening with why the fix ended when that may be
+ * published.
  */
 export const resetAfterFix = (
   context: FlowContext,

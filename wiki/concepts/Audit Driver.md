@@ -47,7 +47,7 @@ A model call that fails in a way a second try can clear is tried once more. No c
 
 The untracked files an undone call or an abandoned fix left stay in the run's audit folder until the cleanup after the merge deletes it: copy out what you need before then.
 
-No call may commit. When one of a fix's calls did, the run stops before it commits anything of that fix and leaves that commit on the branch. The reason names it, except after a driver error or an interrupt (Ctrl-C or SIGTERM). A park pushes it with the branch, unless the autonomy sweep holds it; an interrupted run pushes nothing. The next audit reviews it once it is on the pull request. When a call moved the branch back instead, the run stops the same way and names the commit the branch left, with the command that restores it.
+No call may commit. When one of a fix's calls did, the run stops before it commits anything of that fix and leaves that commit on the branch. The reason names it, except after a driver error or an interrupt (Ctrl-C or SIGTERM). A park pushes it with the branch, unless the autonomy sweep holds it; an interrupted run pushes nothing. The next audit reviews it once it is on the pull request. When a call moved HEAD back instead, the run stops the same way and names the commit HEAD left.
 
 An unexpected error in the driver itself parks with its class in the reason (`driver error: TypeError, ...`).
 

@@ -245,7 +245,7 @@ export const applyDispositions = async (
  * Stages the declared and changed paths, commits through the hooks and
  * pushes (`pushFix`); returns the committed paths, none when nothing was
  * staged. `findings` are the fix's targets. Abandons the fix when a call
- * committed by itself (`refuseStrayCommit`).
+ * moved HEAD by itself (`refuseStrayCommit`).
  */
 export const commitAndPush = async (
   session: FixSession,

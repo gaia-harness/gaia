@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, expect, test} from 'vitest';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -12,10 +13,11 @@ import type {Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
 import {FixAbandoned} from '../fix-abandoned.js';
 import {resetAfterFix, resetTree} from '../fix-reset.js';
+import {didSecurityWork} from '../fix-session.js';
 import type {FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
 import {flowContext, scriptedCalls} from './fix-world.js';
-import {git, makeRepository} from './gate-manifest-repo.js';
+import {git, makeRepository, setup} from './gate-manifest-repo.js';
 
 let folder = '';
 let root = '';
@@ -103,6 +105,20 @@ test('a stopped reset says where the files it had already moved are', () => {
   );
 });
 
+test('the event log of a stopped reset lists as moved only what was moved', () => {
+  writeFileSync(path.join(root, 'tea.txt'), 'stuck');
+  writeFileSync(path.join(root, 'zebra.txt'), 'behind it');
+
+  expect(() => reset(failsToMove('tea.txt'))).toThrow('tea.txt');
+  expect(
+    readFileSync(path.join(scratch, 'audit/events.jsonl'), 'utf8')
+  ).toContain(
+    '"files":["stray.txt"],"folder":' +
+      `${JSON.stringify(folder)},"kind":"left-files",` +
+      '"stillInCheckout":["tea.txt","zebra.txt"]'
+  );
+});
+
 test('a hard reset that fails stops the run', () => {
   expect(() =>
     reset((command, args, options) =>
@@ -130,3 +146,21 @@ test.each([
     );
   }
 );
+
+test('a security behavior a later repair declares counts as security work', () => {
+  const {session} = setup(scratch, {rootName: 'other'});
+
+  // What the fixer's first result, which declared none, left set.
+  session.hasSecurityWork = false;
+  mkdirSync(path.dirname(session.resultFile), {recursive: true});
+  writeFileSync(
+    session.resultFile,
+    JSON.stringify({
+      security_behaviors: [
+        {behavior: 'only the owner reads it', kind: 'access'},
+      ],
+    })
+  );
+
+  expect(didSecurityWork(session)).toBe(true);
+});

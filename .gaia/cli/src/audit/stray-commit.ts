@@ -1,4 +1,4 @@
-/** A move of the audited branch that the run did not record, such as a commit by a fixer stopped halfway. */
+/** A move of HEAD that the run did not record, such as a commit by a fixer stopped halfway. */
 import {FixAbandoned} from './fix-abandoned.js';
 import {AuditStop} from './model.js';
 import type {FixRecord, FlowContext} from './state.js';
@@ -14,7 +14,7 @@ const headOf = (context: FlowContext): string =>
 const holds = (context: FlowContext, newer: string, older: string): boolean =>
   git(context, 'merge-base', '--is-ancestor', older, newer).exitCode === 0;
 
-/** Abandons a fix when a call moved the branch by itself; `strayCommitStop` then parks the run. */
+/** Abandons a fix when a call moved HEAD by itself; `strayCommitStop` then parks the run. */
 export const refuseStrayCommit = (
   context: FlowContext,
   {after}: Recorded
@@ -25,7 +25,7 @@ export const refuseStrayCommit = (
     throw new FixAbandoned(
       `HEAD is at ${head}, not at ${after}`,
       holds(context, after, head) ?
-        'one of its calls moved the branch back'
+        'one of its calls moved HEAD back'
       : 'one of its calls made a commit'
     );
   }
@@ -37,7 +37,7 @@ export const refuseStrayCommit = (
  * on top of such a commit and push both, and its review reads only its own
  * range. The commit stays: it may hold work to keep. Once it is on the pull
  * request, the next audit reviews it. A park pushes it, unless the autonomy
- * sweep holds it; an interrupted run does not. A branch moved back stays there
+ * sweep holds it; an interrupted run does not. A HEAD moved back stays there
  * too, and the reason names the commit it left. Not an `unfinishedPark`, whose
  * comment can say that nothing blocks the merge.
  */
@@ -63,7 +63,7 @@ export const strayCommitStop = (
 
   const reason =
     holds(context, after, head) ?
-      `a call of the fix moved the branch back from ${after.slice(0, 9)} to ${head.slice(0, 9)}, a commit it already held: restore it with \`git reset --keep ${after.slice(0, 9)}\`, then run the audit again`
+      `a call of the fix moved HEAD back from ${after.slice(0, 9)} to ${head.slice(0, 9)}: check out the pull request's branch, put it back at ${after.slice(0, 9)} if it moved, then run the audit again`
     : `the branch has a commit the audit did not record (${head.slice(0, 9)}), so no review read it: keep, revert or drop it, push the branch, then run the audit again`;
 
   return isStop ?

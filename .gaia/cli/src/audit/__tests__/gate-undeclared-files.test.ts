@@ -39,6 +39,13 @@ afterEach(() => {
 const FIXED = 'app/a.ts';
 const HELPER = 'app/a-helper.ts';
 
+// Whether the verifier was told not to judge `file`.
+const isExtraDeclared = (argv: readonly string[], file: string): boolean =>
+  argv.includes('--extra-declared') &&
+  readFileSync(argv[argv.indexOf('--extra-declared') + 1] ?? '', 'utf8')
+    .split('\n')
+    .includes(file);
+
 // A fix of `FIXED` that imports a new helper its result does not name.
 const leavesHelperOut =
   (root: string): ScriptedCall =>
@@ -139,12 +146,9 @@ describe(
         verifierErrors: (repositoryRoot, argv) => {
           if (argv.includes('baseline')) return [];
 
-          const extra = argv[argv.indexOf('--extra-declared') + 1] ?? '';
-          const isKnown =
-            argv.includes('--extra-declared') &&
-            readFileSync(extra, 'utf8').split('\n').includes('notes.txt');
           const isRefused =
-            existsSync(path.join(repositoryRoot, 'notes.txt')) && !isKnown;
+            existsSync(path.join(repositoryRoot, 'notes.txt')) &&
+            !isExtraDeclared(argv, 'notes.txt');
 
           isRefusedFor.push(isRefused);
           // Saved once the fixer's first result has passed.
@@ -169,6 +173,43 @@ describe(
           'utf8'
         )
       ).toBe('mine');
+    });
+
+    test('that a person saved during the first call is judged by the gate, not refused twice by the verifier', async () => {
+      const refusals: boolean[] = [];
+
+      const fixes =
+        (root: string): ScriptedCall =>
+        (spec) => {
+          write(root, FIXED, 'export const help = 1;\n');
+          write(root, 'notes.txt', 'mine');
+          writeResult(spec.prompt, [FIXED]);
+
+          return undefined;
+        };
+      const {outcome} = await fixRound(scratch, FIXED, {
+        steps: (repositoryRoot) => [
+          fixes(repositoryRoot),
+          fixes(repositoryRoot),
+          fixes(repositoryRoot),
+        ],
+        verifierErrors: (_root, argv) => {
+          if (argv.includes('baseline')) return [];
+
+          const isRefused = !isExtraDeclared(argv, 'notes.txt');
+
+          refusals.push(isRefused);
+
+          return isRefused ?
+              [{detail: 'notes.txt', kind: 'undeclared-path'}]
+            : [];
+        },
+      });
+
+      expect(refusals).toEqual([true, false, false]);
+      expect(outcome.abandoned?.message).toBe(
+        'gate failed at undeclared-files'
+      );
     });
 
     test('stops the run by name and deletes nothing when the file cannot be moved', async () => {

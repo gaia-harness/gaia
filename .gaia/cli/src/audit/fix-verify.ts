@@ -6,7 +6,7 @@ import path from 'node:path';
 import {FixAbandoned} from './fix-abandoned.js';
 import {continueFixer} from './fix-fixer.js';
 import type {FixSession} from './fix-session.js';
-import {readJson} from './fix-session.js';
+import {readJson, undeclaredUntracked} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
 import {logEvent, timeStage} from './state.js';
 import {isRecord, stringOrEmpty} from './step-helpers.js';
@@ -146,7 +146,12 @@ export const verifyWithRetry = async (
       DROPPED: dropped,
       ERRORS: verdict.errors.join('\n'),
     });
-    verdict = await verify(session, extraDeclared);
+    // The fixer has had its chance to declare its own files. One still
+    // undeclared may be a person's, so the gate judges it, not the verifier.
+    verdict = await verify(session, [
+      ...extraDeclared,
+      ...undeclaredUntracked(session),
+    ]);
 
     if (verdict.isPassing) return;
   }

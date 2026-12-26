@@ -324,8 +324,9 @@ export const readResult = (session: FixSession): FixerResult | undefined => {
 /** Whether this fix did security work, so its files' names stay out of what is published. */
 export const didSecurityWork = (session: FixSession): boolean =>
   session.securityPaths.length > 0 ||
-  (session.hasSecurityWork ??
-    (readResult(session)?.securityBehaviors ?? []).length > 0);
+  session.hasSecurityWork === true ||
+  // A later repair can declare what the first result, which sets the flag, did not.
+  (readResult(session)?.securityBehaviors ?? []).length > 0;
 
 /** Every path the fixer declared, plus the security writer's tests. */
 export const declaredPaths = (session: FixSession): string[] => {
@@ -345,5 +346,14 @@ export const declaredPaths = (session: FixSession): string[] => {
       session.context.effects.readFile(
         path.join(session.context.root, file)
       ) !== undefined
+  );
+};
+
+/** The untracked files nobody declared, which a person may have made. */
+export const undeclaredUntracked = (session: FixSession): string[] => {
+  const declared = declaredPaths(session);
+
+  return untrackedPaths(session.context).filter(
+    (file) => !declared.includes(file)
   );
 };

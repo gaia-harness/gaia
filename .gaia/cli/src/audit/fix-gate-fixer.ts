@@ -2,7 +2,11 @@
 import {droppedNote} from './fix-drop.js';
 import {continueFixer} from './fix-fixer.js';
 import type {FixSession} from './fix-session.js';
-import {declaredPaths, trackedChanges, untrackedPaths} from './fix-session.js';
+import {
+  declaredPaths,
+  trackedChanges,
+  undeclaredUntracked,
+} from './fix-session.js';
 import {verifyWithRetry} from './fix-verify.js';
 
 /** Sends the fixer the failing `step`, its log and any `note`, then verifies its result; a refusal past the verifier's one retry abandons the fix. */
@@ -16,9 +20,11 @@ export const repairByFixer = async (
   // person may have made one, and a refusal would press the fixer to delete or
   // declare it. The gate that follows still fails on one nobody declared.
   const undeclared = [
-    ...trackedChanges(session.context),
-    ...untrackedPaths(session.context),
-  ].filter((file) => !declared.includes(file));
+    ...trackedChanges(session.context).filter(
+      (file) => !declared.includes(file)
+    ),
+    ...undeclaredUntracked(session),
+  ];
   const dropped = droppedNote(session);
 
   await continueFixer(session, 'fixer-gate', {

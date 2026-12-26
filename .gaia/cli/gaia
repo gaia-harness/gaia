@@ -30879,7 +30879,8 @@ var readResult = (session) => {
     })).filter((entry) => entry.behavior !== "")
   };
 };
-var didSecurityWork = (session) => session.securityPaths.length > 0 || (session.hasSecurityWork ?? (readResult(session)?.securityBehaviors ?? []).length > 0);
+var didSecurityWork = (session) => session.securityPaths.length > 0 || session.hasSecurityWork === true || // A later repair can declare what the first result, which sets the flag, did not.
+(readResult(session)?.securityBehaviors ?? []).length > 0;
 var declaredPaths = (session) => {
   const result = readResult(session);
   return [
@@ -30894,6 +30895,12 @@ var declaredPaths = (session) => {
     session.context.effects.readFile(
       path20.join(session.context.root, file2)
     ) !== void 0
+  );
+};
+var undeclaredUntracked = (session) => {
+  const declared = declaredPaths(session);
+  return untrackedPaths(session.context).filter(
+    (file2) => !declared.includes(file2)
   );
 };
 
@@ -31643,7 +31650,7 @@ var refuseStrayCommit = (context, { after }) => {
   if (head !== after) {
     throw new FixAbandoned(
       `HEAD is at ${head}, not at ${after}`,
-      holds(context, after, head) ? "one of its calls moved the branch back" : "one of its calls made a commit"
+      holds(context, after, head) ? "one of its calls moved HEAD back" : "one of its calls made a commit"
     );
   }
 };
@@ -31658,7 +31665,7 @@ var strayCommitStop = (context, { after }, error62) => {
     kind: "stray-commit",
     why: error62.message
   });
-  const reason = holds(context, after, head) ? `a call of the fix moved the branch back from ${after.slice(0, 9)} to ${head.slice(0, 9)}, a commit it already held: restore it with \`git reset --keep ${after.slice(0, 9)}\`, then run the audit again` : `the branch has a commit the audit did not record (${head.slice(0, 9)}), so no review read it: keep, revert or drop it, push the branch, then run the audit again`;
+  const reason = holds(context, after, head) ? `a call of the fix moved HEAD back from ${after.slice(0, 9)} to ${head.slice(0, 9)}: check out the pull request's branch, put it back at ${after.slice(0, 9)} if it moved, then run the audit again` : `the branch has a commit the audit did not record (${head.slice(0, 9)}), so no review read it: keep, revert or drop it, push the branch, then run the audit again`;
   return isStop ? Object.assign(
     new AuditStop(
       error62.verdict,
@@ -37545,15 +37552,19 @@ var moveUntracked = (context, reset, { isAnyMoved, to }) => {
   const files = listed.filter((file2) => !file2.endsWith("/"));
   if (files.length === 0) return false;
   const unmoved = moveFilesAside(context, { files, folder: to });
+  const moved = unmoved === void 0 ? files : files.slice(0, files.indexOf(unmoved));
   logEvent(context, {
-    files,
+    files: moved,
     folder: to,
     kind: "left-files",
-    ...unmoved !== void 0 && { unmoved }
+    ...unmoved !== void 0 && {
+      stillInCheckout: files.slice(moved.length),
+      unmoved
+    }
   });
   if (unmoved !== void 0) {
     throw notReset(context, reset, {
-      isAnyMoved: isAnyMoved || files[0] !== unmoved,
+      isAnyMoved: isAnyMoved || moved.length > 0,
       problem: `${reset.isFileNamed ? unmoved : "an untracked file (recorded locally)"} could not be moved out of the checkout`
     });
   }
@@ -37865,7 +37876,10 @@ var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
       DROPPED: dropped,
       ERRORS: verdict.errors.join("\n")
     });
-    verdict = await verify(session, extraDeclared);
+    verdict = await verify(session, [
+      ...extraDeclared,
+      ...undeclaredUntracked(session)
+    ]);
     if (verdict.isPassing) return;
   }
   throw new FixAbandoned(
@@ -37878,9 +37892,11 @@ var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
 var repairByFixer = async (session, { logFile, note = "", step }) => {
   const declared = declaredPaths(session);
   const undeclared = [
-    ...trackedChanges(session.context),
-    ...untrackedPaths(session.context)
-  ].filter((file2) => !declared.includes(file2));
+    ...trackedChanges(session.context).filter(
+      (file2) => !declared.includes(file2)
+    ),
+    ...undeclaredUntracked(session)
+  ];
   const dropped = droppedNote2(session);
   await continueFixer(session, "fixer-gate", {
     DROPPED: `${dropped}${note}`,

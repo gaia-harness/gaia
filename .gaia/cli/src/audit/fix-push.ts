@@ -135,7 +135,7 @@ export const pushFix = async (
   // the refused ref come last and say nothing about why, so they are dropped
   // before the tail is taken. The server's `remote:` lines stay out of the
   // park reason, which is published; the event above keeps the output's tail locally.
-  // While the run holds a security finding or this fix wrote security tests,
+  // While the run holds a security finding or this fix did security work,
   // the output stays local too: it can name the file and symbol of an unpushed fix.
   const isSecurityRun =
     holdsSecurity(session.context.state.findings) || didSecurityWork(session);
