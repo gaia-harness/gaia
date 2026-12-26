@@ -153,7 +153,7 @@ const isBoundWithin = (ts: Ts, node: Identifier, root: Node): boolean => {
 };
 
 /** Every identifier `node` reads from outside itself. */
-const outsideReads = (ts: Ts, node: Node): string[] => {
+export const outsideReads = (ts: Ts, node: Node): string[] => {
   const names: string[] = [];
 
   const visit = (child: Node): void => {

@@ -39,6 +39,32 @@ describe('repairStoryFile inlining an argument that reads a reassigned variable'
   });
 });
 
+describe('repairStoryFile inlining a function that binds what it reads', () => {
+  const inRender = '(onPick) => ({render: () => use(onPick)})';
+  const reassigned = `${inRender};\nlet row = 1;\nrow = 2;\nlet n = 0;\nn = 1`;
+
+  test.each([
+    '() => { let n = 0; n += 1; return n; }',
+    '(row) => row.id',
+    'function () { return this.id; }',
+  ])('inlines %s', (argument) => {
+    expect(repairCall(reassigned, `badgeStory(${argument})`)).toContain(
+      `use((${argument}))`
+    );
+  });
+
+  test.each([
+    '() => row',
+    '() => this.id',
+    'function () { return row; }',
+    '() => ({[this.key]() {}})',
+  ])('leaves the story alone for %s', (argument) => {
+    expect(repairCall(reassigned, `badgeStory(${argument})`)).toContain(
+      `badgeStory(${argument})`
+    );
+  });
+});
+
 describe('repairStoryFile inlining a `this` argument', () => {
   test.each([
     ['inside a function', '(context) => ({play() { use(context); }})'],

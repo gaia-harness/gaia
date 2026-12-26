@@ -42,7 +42,24 @@ export const isDefined = (ts: Ts, node: Expression): boolean => {
 
   if (ts.isNonNullExpression(value)) return isDefined(ts, value.expression);
 
+  // These give one of their operands, which may be `undefined`; every other
+  // operator computes a value.
+  if (ts.isBinaryExpression(value)) {
+    return (
+      !isAssignmentOperator(ts, value.operatorToken) &&
+      ![
+        ts.SyntaxKind.AmpersandAmpersandToken,
+        ts.SyntaxKind.BarBarToken,
+        ts.SyntaxKind.CommaToken,
+        ts.SyntaxKind.QuestionQuestionToken,
+      ].includes(value.operatorToken.kind)
+    );
+  }
+
   return (
+    ts.isNewExpression(value) ||
+    ts.isTypeOfExpression(value) ||
+    ts.isClassExpression(value) ||
     ts.isLiteralExpression(value) ||
     ts.isTemplateExpression(value) ||
     ts.isPrefixUnaryExpression(value) ||

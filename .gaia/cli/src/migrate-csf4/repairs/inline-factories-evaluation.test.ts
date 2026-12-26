@@ -93,6 +93,68 @@ describe('repairStoryFile inlining an argument that must be evaluated once', () 
   );
 });
 
+describe('repairStoryFile inlining a literal that runs nothing', () => {
+  const afterCall = '(row) => ({args: {onClick: fn(), row}})';
+
+  test.each(['{id: 1}', '[1]', '{onPick: () => pick()}'])(
+    'inlines %s read after a call the factory makes',
+    (argument) => {
+      expect(repairCall(afterCall, `badgeStory(${argument})`)).toContain(
+        `row: ${argument}}`
+      );
+    }
+  );
+
+  test.each(['{id: nextId()}', '[count++]', '{[key()]: 1}'])(
+    'leaves the story alone for %s read after such a call',
+    (argument) => {
+      expect(repairCall(afterCall, `badgeStory(${argument})`)).toContain(
+        `badgeStory(${argument})`
+      );
+    }
+  );
+});
+
+describe('repairStoryFile inlining past a class that runs code as it is built', () => {
+  test.each([
+    'class { static id = nextId(); }',
+    'class { static { nextId(); } }',
+    'class extends mixin() {}',
+    'class { [nextId()] = 1 }',
+  ])('leaves the story alone for %s before a call argument', (built) => {
+    expect(
+      repairCall(
+        `(value) => ({args: {Row: ${built}, value}})`,
+        'badgeStory(nextId())'
+      )
+    ).toContain('badgeStory(nextId())');
+  });
+
+  test('inlines past a class that only calls inside a method', () => {
+    expect(
+      repairCall(
+        '(value) => ({args: {Row: class { id() { return nextId(); } }, value}})',
+        'badgeStory(nextId())'
+      )
+    ).toContain('value: nextId()');
+  });
+});
+
+describe('repairStoryFile inlining a digit after a NUL escape', () => {
+  test.each([
+    [String.raw`\0`, "'1'", "\\0${'1'}"],
+    [String.raw`\0`, "'a'", String.raw`\0a`],
+    [String.raw`\\0`, "'1'", String.raw`\\01`],
+  ])('writes text ending in %s before %s', (before, argument, inlined) => {
+    expect(
+      repairCall(
+        `(code: string) => ({args: {key: \`${before}\${code}\`}})`,
+        `badgeStory(${argument})`
+      )
+    ).toContain(`key: \`${inlined}\``);
+  });
+});
+
 describe('repairStoryFile inlining a number that a member is read from', () => {
   test.each([
     ['count.toString()', '(3).toString()'],
@@ -198,6 +260,27 @@ describe('repairStoryFile inlining arguments that must run in the order passed',
 
 describe('repairStoryFile inlining an argument for a defaulted parameter', () => {
   const factory = "(label, title = 'd') => ({args: {label, title}})";
+
+  test.each([
+    'new Date(0)',
+    'typeof x',
+    'class {}',
+    "'a' + suffix",
+    'count > 1',
+  ])('passes %s, which is never undefined', (argument) => {
+    expect(repairCall(factory, `badgeStory('x', ${argument})`)).not.toContain(
+      'badgeStory'
+    );
+  });
+
+  test.each(['a && b', 'a || b', 'a ?? b', '(a, b)', '(seen = next)'])(
+    'leaves the story alone when %s gives an operand',
+    (argument) => {
+      const call = `badgeStory('x', ${argument})`;
+
+      expect(repairCall(factory, call)).toContain(call);
+    }
+  );
 
   test('gives the default for a non-null asserted undefined', () => {
     expect(repairCall(factory, "badgeStory('x', undefined!)")).toContain(

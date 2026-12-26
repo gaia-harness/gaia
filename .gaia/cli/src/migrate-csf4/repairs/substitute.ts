@@ -14,6 +14,7 @@ import {
   isNamePosition,
   isUpdateOperator,
   isWritten,
+  outsideReads,
 } from './parameter-bindings.js';
 import type {Binding, Bindings} from './parameter-bindings.js';
 import {applyEdits} from './text-edits.js';
@@ -60,15 +61,23 @@ const referenceEdit = (
     const previous =
       index === 0 ? template.head : template.templateSpans[index - 1]?.literal;
 
+    // A digit joined to a closing `\0` makes an octal escape, which a template
+    // does not parse.
+    const isOctal =
+      /^\d/u.test(argument.text) &&
+      /(?<!\\)(?:\\\\)*\\0\$\{$/u.test(previous?.getText() ?? '');
+
     // `${` closes the text before the span and `}` opens the text after it,
     // so the replaced range runs from the one to the other.
-    return previous ?
-        {
-          end: parent.literal.getStart() + 1 - offset,
-          start: previous.end - 2 - offset,
-          text: escapeTemplateText(argument.text),
-        }
-      : undefined;
+    if (!isOctal) {
+      return previous ?
+          {
+            end: parent.literal.getStart() + 1 - offset,
+            start: previous.end - 2 - offset,
+            text: escapeTemplateText(argument.text),
+          }
+        : undefined;
+    }
   }
   // `3.toString()` does not parse.
   const isNumberRead =
@@ -132,6 +141,26 @@ export const writtenNames = (ts: Ts, file: Node): Set<string> => {
   return names;
 };
 
+/** Whether `node` reads the `this` of the code around it. */
+const readsOuterThis = (ts: Ts, node: Node): boolean => {
+  if (node.kind === ts.SyntaxKind.ThisKeyword) return true;
+
+  // Any function but an arrow has a `this` of its own; a computed name is
+  // evaluated outside it.
+  if (ts.isFunctionLike(node) && !ts.isArrowFunction(node)) {
+    return (
+      node.name !== undefined &&
+      ts.isComputedPropertyName(node.name) &&
+      readsOuterThis(ts, node.name)
+    );
+  }
+
+  return (
+    ts.forEachChild(node, (child) => readsOuterThis(ts, child) || undefined) ??
+    false
+  );
+};
+
 /**
  * Whether copying `node` to `reads` could change what it means: inside a
  * function, or after a call or write the literal runs, a reassigned variable may
@@ -144,18 +173,9 @@ const isRebound = (
   {reads, reassigned}: {reads: Reference[]; reassigned: ReadonlySet<string>}
 ): boolean => {
   const isInFunction = reads.some((read) => read.isInFunction);
-  const holdsThis = holds(
-    ts,
-    node,
-    (child) => child.kind === ts.SyntaxKind.ThisKeyword
-  );
-  const holdsReassigned = holds(
-    ts,
-    node,
-    (child) =>
-      ts.isIdentifier(child) &&
-      reassigned.has(child.text) &&
-      !isNamePosition(ts, child)
+  const holdsThis = readsOuterThis(ts, node);
+  const holdsReassigned = outsideReads(ts, node).some((name) =>
+    reassigned.has(name)
   );
 
   return (
@@ -206,6 +226,30 @@ const runsCode = (ts: Ts, node: Node): boolean =>
   ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
     isUpdateOperator(ts, node.operator));
 
+/**
+ * Whether evaluating `node` runs a call or a write. A function does not run
+ * then, only its computed name, while a class's static members and `extends`
+ * clause do.
+ */
+const runsWhenEvaluated = (ts: Ts, node: Node): boolean => {
+  if (ts.isFunctionLike(node)) {
+    return (
+      node.name !== undefined &&
+      ts.isComputedPropertyName(node.name) &&
+      runsWhenEvaluated(ts, node.name)
+    );
+  }
+
+  return (
+    runsCode(ts, node) ||
+    (ts.forEachChild(
+      node,
+      (child) => runsWhenEvaluated(ts, child) || undefined
+    ) ??
+      false)
+  );
+};
+
 /** Whether `node` evaluates `child` only some of the time. */
 const isConditional = (ts: Ts, node: Node, child: Node): boolean => {
   if (ts.isConditionalExpression(node)) return child !== node.condition;
@@ -229,8 +273,8 @@ const isConditional = (ts: Ts, node: Node, child: Node): boolean => {
 
 /**
  * Whether inlining would evaluate an argument with a visible effect or identity
- * other than exactly once, or out of the order the call evaluates it in, which
- * is the order of `bindings`. Also true when moving an argument could change
+ * other than exactly once, or one with an effect out of the order the call
+ * evaluates it in, which is the order of `bindings`. Also true when moving an argument could change
  * what it means (`isRebound`). A function literal read once is inlined even
  * inside a function, where each run gives it a new identity, a difference
  * accepted so that common callback factories convert.
@@ -253,12 +297,14 @@ const isReevaluated = (
     if (isCopyable(ts, node)) return false;
 
     if (isCopyable(ts, node, {allowsFunctions: true})) return reads.length > 1;
+    const isReadOnce =
+      reads.length === 1 && reads.every(({isDeferred}) => !isDeferred);
+
+    // A new object that runs nothing has no effect that order could change.
+    if (!runsWhenEvaluated(ts, node)) return !isReadOnce;
     effectful.push(name);
 
-    return (
-      reads.length !== 1 ||
-      reads.some(({isAfterEffect, isDeferred}) => isAfterEffect || isDeferred)
-    );
+    return !isReadOnce || reads.some(({isAfterEffect}) => isAfterEffect);
   });
   const readOrder = references
     .map(({name}) => name)
@@ -331,8 +377,10 @@ export const substitute = (
       });
     });
 
-    // After the children: a call runs once its arguments are evaluated.
-    if (!isInFunction && runsCode(ts, node)) hasRunCode = true;
+    // After the children: a call runs once its arguments are evaluated. A
+    // class runs its static members as it is built.
+    const runs = ts.isClassLike(node) ? runsWhenEvaluated : runsCode;
+    if (!isInFunction && runs(ts, node)) hasRunCode = true;
   };
 
   visit(literal, bindings, {isDeferred: false, isInFunction: false});

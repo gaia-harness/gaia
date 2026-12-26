@@ -55880,7 +55880,15 @@ var isCopyableJsx = (ts, node2, checkChild) => {
 var isDefined = (ts, node2) => {
   const value = unwrapExpression(ts, node2);
   if (ts.isNonNullExpression(value)) return isDefined(ts, value.expression);
-  return ts.isLiteralExpression(value) || ts.isTemplateExpression(value) || ts.isPrefixUnaryExpression(value) || ts.isArrowFunction(value) || ts.isFunctionExpression(value) || ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value) || ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value) || ts.isJsxFragment(value) || value.kind === ts.SyntaxKind.TrueKeyword || value.kind === ts.SyntaxKind.FalseKeyword || value.kind === ts.SyntaxKind.NullKeyword;
+  if (ts.isBinaryExpression(value)) {
+    return !isAssignmentOperator(ts, value.operatorToken) && ![
+      ts.SyntaxKind.AmpersandAmpersandToken,
+      ts.SyntaxKind.BarBarToken,
+      ts.SyntaxKind.CommaToken,
+      ts.SyntaxKind.QuestionQuestionToken
+    ].includes(value.operatorToken.kind);
+  }
+  return ts.isNewExpression(value) || ts.isTypeOfExpression(value) || ts.isClassExpression(value) || ts.isLiteralExpression(value) || ts.isTemplateExpression(value) || ts.isPrefixUnaryExpression(value) || ts.isArrowFunction(value) || ts.isFunctionExpression(value) || ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value) || ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value) || ts.isJsxFragment(value) || value.kind === ts.SyntaxKind.TrueKeyword || value.kind === ts.SyntaxKind.FalseKeyword || value.kind === ts.SyntaxKind.NullKeyword;
 };
 var isCopyable = (ts, node2, { allowsFunctions = false } = {}) => {
   const checkChild = (child) => isCopyable(ts, child, { allowsFunctions });
@@ -55930,11 +55938,14 @@ var referenceEdit = (ts, node2, { binding, offset }) => {
     const template = parent.parent;
     const index = template.templateSpans.indexOf(parent);
     const previous = index === 0 ? template.head : template.templateSpans[index - 1]?.literal;
-    return previous ? {
-      end: parent.literal.getStart() + 1 - offset,
-      start: previous.end - 2 - offset,
-      text: escapeTemplateText(argument.text)
-    } : void 0;
+    const isOctal = /^\d/u.test(argument.text) && /(?<!\\)(?:\\\\)*\\0\$\{$/u.test(previous?.getText() ?? "");
+    if (!isOctal) {
+      return previous ? {
+        end: parent.literal.getStart() + 1 - offset,
+        start: previous.end - 2 - offset,
+        text: escapeTemplateText(argument.text)
+      } : void 0;
+    }
   }
   const isNumberRead = argument !== void 0 && ts.isNumericLiteral(argument) && ts.isPropertyAccessExpression(parent) && parent.expression === node2;
   const text = SIMPLE_ARGUMENT.test(binding.text) && !isNumberRead ? binding.text : `(${binding.text})`;
@@ -55956,17 +55967,18 @@ var writtenNames = (ts, file2) => {
   });
   return names;
 };
+var readsOuterThis = (ts, node2) => {
+  if (node2.kind === ts.SyntaxKind.ThisKeyword) return true;
+  if (ts.isFunctionLike(node2) && !ts.isArrowFunction(node2)) {
+    return node2.name !== void 0 && ts.isComputedPropertyName(node2.name) && readsOuterThis(ts, node2.name);
+  }
+  return ts.forEachChild(node2, (child) => readsOuterThis(ts, child) || void 0) ?? false;
+};
 var isRebound = (ts, node2, { reads, reassigned }) => {
   const isInFunction = reads.some((read) => read.isInFunction);
-  const holdsThis = holds2(
-    ts,
-    node2,
-    (child) => child.kind === ts.SyntaxKind.ThisKeyword
-  );
-  const holdsReassigned = holds2(
-    ts,
-    node2,
-    (child) => ts.isIdentifier(child) && reassigned.has(child.text) && !isNamePosition(ts, child)
+  const holdsThis = readsOuterThis(ts, node2);
+  const holdsReassigned = outsideReads(ts, node2).some(
+    (name) => reassigned.has(name)
   );
   return holdsThis && (isInFunction || reads.length > 1) || holdsReassigned && (isInFunction || reads.some((read) => read.isAfterEffect));
 };
@@ -55983,6 +55995,15 @@ var isMemberRead = (ts, argument) => {
   return ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value);
 };
 var runsCode = (ts, node2) => ts.isCallExpression(node2) || ts.isNewExpression(node2) || ts.isTaggedTemplateExpression(node2) || ts.isAwaitExpression(node2) || ts.isDeleteExpression(node2) || ts.isBinaryExpression(node2) && isAssignmentOperator(ts, node2.operatorToken) || (ts.isPrefixUnaryExpression(node2) || ts.isPostfixUnaryExpression(node2)) && isUpdateOperator(ts, node2.operator);
+var runsWhenEvaluated = (ts, node2) => {
+  if (ts.isFunctionLike(node2)) {
+    return node2.name !== void 0 && ts.isComputedPropertyName(node2.name) && runsWhenEvaluated(ts, node2.name);
+  }
+  return runsCode(ts, node2) || (ts.forEachChild(
+    node2,
+    (child) => runsWhenEvaluated(ts, child) || void 0
+  ) ?? false);
+};
 var isConditional = (ts, node2, child) => {
   if (ts.isConditionalExpression(node2)) return child !== node2.condition;
   if (ts.isBinaryExpression(node2)) {
@@ -56010,8 +56031,10 @@ var isReevaluated = (ts, bindings, {
     if (isRebound(ts, node2, { reads, reassigned })) return true;
     if (isCopyable(ts, node2)) return false;
     if (isCopyable(ts, node2, { allowsFunctions: true })) return reads.length > 1;
+    const isReadOnce = reads.length === 1 && reads.every(({ isDeferred }) => !isDeferred);
+    if (!runsWhenEvaluated(ts, node2)) return !isReadOnce;
     effectful.push(name);
-    return reads.length !== 1 || reads.some(({ isAfterEffect, isDeferred }) => isAfterEffect || isDeferred);
+    return !isReadOnce || reads.some(({ isAfterEffect }) => isAfterEffect);
   });
   const readOrder = references.map(({ name }) => name).filter((name) => effectful.includes(name));
   return isRepeated || readOrder.some((name, index) => name !== effectful[index]);
@@ -56049,7 +56072,8 @@ var substitute = (ts, source, {
         isInFunction: isInFunction || isBody
       });
     });
-    if (!isInFunction && runsCode(ts, node2)) hasRunCode = true;
+    const runs = ts.isClassLike(node2) ? runsWhenEvaluated : runsCode;
+    if (!isInFunction && runs(ts, node2)) hasRunCode = true;
   };
   visit2(literal2, bindings, { isDeferred: false, isInFunction: false });
   return unfit.length > 0 || isReevaluated(ts, bindings, { reassigned, references }) ? void 0 : applyEdits(source.slice(offset, literal2.end), edits);
