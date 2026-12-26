@@ -86,7 +86,7 @@ mkdir -p "$(dirname "$WORK_DIR/<path>")"
 git merge-file -p "<A>" "<B>" "<L>" > "$WORK_DIR/<path>.merged"
 ```
 
-Exit 0 is a clean merge, 1 to 127 the number of conflicts. A binary file becomes an open item of kind `binary`, any other failure `merge-error`, a refused write of the merged file included.
+Exit 0 is a clean merge, 1 to 127 the number of conflicts. A binary file becomes an open item of kind `binary`, any other failure `merge-error`, a refused write of `$WORK_DIR/<path>.merged` included.
 
 **Then judge every such file, a clean merge too.** Two changes can solve the same problem on different lines, and a clean merge would leave both, duplicate or contradictory. Compare the user's change (B to A) with GAIA's (B to L):
 

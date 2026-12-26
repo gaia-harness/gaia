@@ -118,7 +118,7 @@ Contents: The report; File entries; Open items; Options; Summary rows.
 | `removal`, nothing references the file | `remove` | `remove, keep, defer` |
 | `removal`, a tracked file references it | `keep` | `keep, remove, defer` |
 
-**Candidates** are whole files in the run directory, at `<run dir>/candidates/<path>.<id>`. `gaia` is a copy of L. `combine` is your resolved combination, for `same-concern-gaia` GAIA's version of that concern with the user's other edits. A candidate never holds a conflict marker. When you cannot write one without, combining is not meaningful. When writing the `gaia` candidate of a `merge-error` item is refused, leave that option out and recommend `keep`.
+**Candidates** are whole files in the run directory, at `<run dir>/candidates/<path>.<id>`. `gaia` is a copy of L. `combine` is your resolved combination, for `same-concern-gaia` GAIA's version of that concern with the user's other edits. A candidate never holds a conflict marker. When you cannot write one without, combining is not meaningful. When writing a candidate is refused, leave its option out, recommend `keep` when it was the recommended one, and have `reason` say that the write was refused and that keeping the file means this change is not offered again.
 
 **The `gaia` option of a `write-denied` item** writes what the refused copy would have written:
 
