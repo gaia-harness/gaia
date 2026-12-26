@@ -66,6 +66,7 @@
     ".gaia/scripts/rate-limit-main-root-probe-lib.sh",
     ".gaia/statusline/**",
     ".gaia/scripts/test-signals/**",
+    ".gaia/scripts/classifier/**",
     ".gaia/scripts/audit-ledger/append-worthiness.mjs",
     ".gaia/scripts/pr-review-record*.sh",
     ".gaia/scripts/state-reaper*.sh",

@@ -37,7 +37,7 @@
 // Exit codes (each failure writes one stderr line and nothing to stdout):
 //   0  success, including zero tests or stories found (emits nothing)
 //   2  missing path argument
-//   3  cannot resolve "typescript"
+//   3  cannot resolve "typescript", or the one resolved has no parser API
 //   4  cannot read the file
 //   5  parser threw
 //   6  syntax error in the file
@@ -115,6 +115,12 @@ try {
   );
   process.exit(3);
 }
+if (typeof ts.createSourceFile !== 'function') {
+  process.stderr.write(
+    `extract-test-signals: "typescript" ${ts.version} has no parser API; the 6.0 line is needed\n`,
+  );
+  process.exit(3);
+}
 
 let source;
 try {
@@ -152,8 +158,8 @@ try {
 
 // createSourceFile is lenient and records syntactic diagnostics rather than
 // throwing. A genuinely broken file must fail the helper so the caller can
-// fall back: the capture and check hooks skip the file (fail-open; only a
-// story-mode refusal denies), and append-worthiness.mjs refuses by name.
+// fall back: the worthiness selection skips a file that does not parse, and
+// append-worthiness.mjs refuses by name.
 const diagnostics = sourceFile.parseDiagnostics ?? [];
 if (diagnostics.length > 0) {
   const first = diagnostics[0];

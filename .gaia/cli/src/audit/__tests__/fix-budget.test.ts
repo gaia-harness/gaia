@@ -5,6 +5,7 @@ import {AuditStop} from '../model.js';
 import {hasWord, namesFile} from '../names-file.js';
 import type {FlowContext} from '../state.js';
 import {PROSE_SOURCE} from '../state.js';
+import type {Entries} from './fix-once.js';
 import type {World} from './fix-world.js';
 import {
   AUDIT,
@@ -33,8 +34,6 @@ const HEAD_FILES = {
   'src/c.ts': 'export const unrelated = 2;\n',
   'src/d.ts': '// reads oldName from the config\n',
 };
-
-type Entries = NonNullable<NonNullable<Parameters<typeof fixer>[2]>['entries']>;
 
 /** One fix of `target` whose fixer changes `changes`, against HEAD_FILES. */
 const fixWith = async (

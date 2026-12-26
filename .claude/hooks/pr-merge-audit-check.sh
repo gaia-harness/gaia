@@ -204,7 +204,7 @@ fi
 # main checkout's records without it.
 _library_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" 2>/dev/null && pwd)"
 _repository_root_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)"
-_gate_libraries="audit-scope.sh audit-scope-wiki.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh safe-read.sh cross-repo-refusal.sh audit-bypass-stamp.sh"
+_gate_libraries="audit-scope.sh audit-scope-wiki.sh audit-scope-owners.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh safe-read.sh cross-repo-refusal.sh audit-bypass-stamp.sh"
 _gate_missing_library=''
 if [ -z "$_library_directory" ]; then
   _gate_missing_library='.claude/hooks/lib'
@@ -229,50 +229,6 @@ done
 # shellcheck source=/dev/null
 . "$_repository_root_directory/.gaia/scripts/main-root-lib.sh"
 
-# Every gh call from here on, the sourced libraries' included, runs through
-# this function; none reaches the shared runner's direct entry points. The
-# harness lets a hook that times out pass its merge, so a hung call would fail
-# this gate open. Both bounds are wall-clock ($SECONDS, from process start),
-# not the shared runner's `sleep 0.1` tick count, which oversleeps under load.
-# A call is cut just past _audit_github_deadline_seconds (at most 15 s), and no
-# call starts after gate_gh_budget_seconds, so gh calls end by about 216 s,
-# leaving the rest of the 240 s registered timeout for local work. A cut or
-# unstarted call answers 124, which every caller reads as no answer.
-gate_gh_budget_seconds=200
-# shellcheck disable=SC2329  # invoked by name: every later `gh` call in this hook and its sourced files resolves here
-gh() {
-  local output_file error_file run_status
-  if [ "$SECONDS" -ge "$gate_gh_budget_seconds" ]; then
-    printf 'PR merge gate: gh not run: this hook has used its %ss time budget\n' "$gate_gh_budget_seconds" >&2
-    return 124
-  fi
-  type -P gh >/dev/null 2>&1 || return 127
-  output_file="$(mktemp "${TMPDIR:-/tmp}/pr-merge-gate-gh.XXXXXX")" || return 1
-  error_file="$(mktemp "${TMPDIR:-/tmp}/pr-merge-gate-gh.XXXXXX")" || { rm -f "$output_file"; return 1; }
-  # Job control in the subshell only gives gh its own process group (bash 3.2 too).
-  (
-    set -m
-    local deadline started gh_pid
-    deadline=$(_audit_github_deadline_seconds)
-    started=$SECONDS
-    GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0 command gh "$@" >"$output_file" 2>"$error_file" </dev/null &
-    gh_pid=$!
-    while kill -0 "$gh_pid" 2>/dev/null; do
-      if [ $((SECONDS - started)) -gt "$deadline" ]; then
-        kill -TERM -- "-$gh_pid" 2>/dev/null; sleep 0.2; kill -KILL -- "-$gh_pid" 2>/dev/null
-        wait "$gh_pid" 2>/dev/null; exit 124
-      fi
-      sleep 0.1
-    done
-    wait "$gh_pid"
-  ) 2>/dev/null
-  run_status=$?
-  cat "$output_file" 2>/dev/null
-  cat "$error_file" >&2 2>/dev/null
-  rm -f "$output_file" "$error_file"
-  return "$run_status"
-}
-
 # gate_emit_deny <reason>: print the deny decision for <reason> and exit.
 gate_scope_note=""
 gate_emit_deny() {
@@ -286,15 +242,18 @@ gate_emit_deny() {
   exit 0
 }
 
-# The gate's remaining checks live in three more siblings beside this file:
+# The rest of the gate lives in more siblings beside this file, loaded in this
+# order:
+#   pr-merge-audit-check-github.sh   the bounded gh every later GitHub read runs through
 #   pr-merge-audit-check-binding.sh  which pull request the merge names, and its audit record
 #   pr-merge-audit-check-bypass.sh   the pull-request record, both bypasses, the bypass stamp
 #   pr-merge-audit-check-review.sh   the PR review a bypassed pull request owes
-# A gate missing one would decide a merge without the check it holds, so each
+# A gate missing one would decide a merge without what it holds, so each
 # must exist and define its last function once sourced (bash 3.2 can stop part
 # way through a file it cannot parse and carry on), or the gate denies.
 _gate_sibling_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)" || _gate_sibling_directory=''
 _gate_sibling_spans='
+  github:gate_gh_failure_hint
   binding:gate_deny_unclean_bypass_record
   bypass:gate_post_bypass_stamp
   review:gate_require_pr_review

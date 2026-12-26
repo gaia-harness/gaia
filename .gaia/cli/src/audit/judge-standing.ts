@@ -15,6 +15,7 @@ import {confirmedForRepair, fixAndHold, park, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
 import {isRecordedPreexisting} from './security-record.js';
 import type {Finding, FlowContext} from './state.js';
+import {SUITE_SOURCE} from './state.js';
 
 // The findings that each stand for a failing security test: held out, or
 // discarded with an abandoned fix.
@@ -44,11 +45,11 @@ const offeredAlone = (
   : [];
 
 // A redirect buys one fix and one fix review; a confirmed Critical or Major
-// after it parks, with no second judging, unless `recordPreexisting` records it. It fixes none of its Minors: the full
-// loop defers the authored ones, since no fix review is left to check their fix,
-// and none is left after the last fix round either. In the specialist flow an
-// authored one stays open for the PR review's fix, or is recorded when that has
-// run.
+// after it parks, with no second judging, unless `recordPreexisting` records
+// it. It fixes none of its Minors: the full loop defers the authored ones when
+// no fix review is left to check their fix. With the last round still to come an
+// authored one stays open for it; in the specialist flow it is recorded once
+// that round has run.
 const followRedirect = async (
   flow: Flow,
   {approach, finding}: {approach: string; finding: Finding},
@@ -149,7 +150,10 @@ export const judgeStanding = async (
     )
   );
 
-  const standing = confirmedForRepair(context, candidates);
+  // No ruling settles a failing test suite: only a passing one does.
+  const standing = confirmedForRepair(context, candidates).filter(
+    (finding) => finding.source !== SUITE_SOURCE
+  );
 
   for (const finding of standing) {
     // A redirect edits the tree the next ruling reads, and an earlier
