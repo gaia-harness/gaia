@@ -73,6 +73,7 @@ fence_table() {
   cat <<'TABLE'
 fork-check|--json isCrossRepository|reaches github.com for a live PR's fork flag
 catchup-merge|git merge --no-edit "origin/$default_branch"|merges the default branch from origin into this checkout
+specialist-question|gaia audit specialist-question --pr <N>|reads a live PR's base branch from github.com
 audit-run|gaia audit run --pr <N>|runs the audit driver against a live PR
 merge-and-poll|gh pr merge <N> --squash|merges a live PR
 merge-poll|pr-wait-merge.sh --pr <N>|waits on a live PR's merge state and required checks
