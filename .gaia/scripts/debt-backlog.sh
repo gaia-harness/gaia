@@ -34,8 +34,9 @@
 # maps to apps/web. In a tree that does not hold the path, the objects of the
 # files and directories whose path ends in it stand in, else `absent`; an issue
 # that cites none has null for all three. An absolute key path inside a checkout
-# of this repository is read relative to it. A body path that no tree and no
-# deletion in history names is `unresolved`, which never matches. So is such a key
+# of this repository is read relative to it. A body path that no tree names is
+# `unresolved`, which never matches, when no deletion in history names it either
+# or it starts `~`. So is such a key
 # path that is absolute outside every checkout, starts `~`, or is not a plain path:
 # a line suffix, a glob or angle bracket, a backslash or backtick, or an empty,
 # `.` or `..` segment. The record hides
@@ -241,8 +242,9 @@ if [ -n "$record_number" ]; then
   # The history walk is slow on a long history, and deleted names change the
   # record only when no tree names the cited path. They are repository-relative,
   # so none can name one that starts `/` or `~/`. Any other path that starts `~`
-  # skips the walk too: `cited_name` drops a leading `~` as a Markdown mark, so a
-  # struck-through citation of a deleted file stays `unresolved` and hides nothing.
+  # skips the walk too, though a deleted name could match it (`cited_name` drops a
+  # leading `~` as a Markdown mark): a struck-through citation of a deleted file
+  # stays `unresolved` and hides nothing.
   if printf '%s' "$record" | jq -e '.file_state == "unresolved" and (.path | test("^[/~]") | not)' >/dev/null; then
     git -C "$screened_root" -c core.quotePath=false log --diff-filter=D --no-renames --no-relative \
       --name-only --format= HEAD "$reference" >"$deleted_file" ||
