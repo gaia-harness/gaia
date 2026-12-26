@@ -101,7 +101,9 @@ export type RunTape = z.infer<typeof runTapeSchema>;
 /**
  * The `route_reason` the recording gives an escalated run that stopped before
  * its specialist review finished: unreviewed. The reason does not tell whether
- * the run raised a security finding; the security-seen marker does.
+ * the run raised a security finding. In a tape with the real security history,
+ * the security-seen marker shows that some earlier run on the pull request did,
+ * not which one.
  */
 export const UNFINISHED_ESCALATION =
   'replayed: the specialist review never finished';
