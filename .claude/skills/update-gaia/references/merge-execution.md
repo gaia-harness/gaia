@@ -232,6 +232,6 @@ Fix what each `REPORT_INVALID` line names, write the report again and repeat unt
 
 Your prompt names a `chunk-<k>.txt` and a `judgment-<k>.json`. Do only the three-way merge and its judgment, only for the paths in your chunk, with `WORK_DIR="$RUN_DIR/work-<k>"`, emptied first, and B chosen as in Step 6.
 
-- **Never write A**, and make no backup. For an `auto-merged` path, copy the merged file to `$RUN_DIR/candidates/<path>.auto` and set `autoCandidate` to `candidates/<path>.auto`.
+- **Never write A**, and make no backup. For an `auto-merged` path, copy the merged file to `$RUN_DIR/candidates/<path>.auto` and set `autoCandidate` to `candidates/<path>.auto`. When that copy is refused, do not record `auto-merged`: record the path as `open`, kind `write-denied`, with `$WORK_DIR/<path>.merged` as the merged file.
 - Build open items and their candidates as above.
 - Write your entries with `jq -s '.' "$WORK_DIR/entries.jsonl" > "<judgment path>"`, and check that there is one per line of the chunk file. Reply with that path, the count per status and the number of open items.
