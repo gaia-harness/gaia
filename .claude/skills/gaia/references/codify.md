@@ -18,7 +18,7 @@ Tell the user each file or error a line on stderr names, with its reason. In the
 - `candidates`: the recurring findings to decide on, each with `finding_class`, `distinct_pr_count`, `pr_numbers`, `area_tags`, `severity_max`, `is_oracle` and `example` (`pr_number`, `path`, `line`, `outcome`, or `null`).
 - `team_declined`: the same shape, for classes the team has declined.
 - `unclassified`: findings from before `gaia audit run` whose class the vocabulary does not hold, counted together, or `null`.
-- `category_counts`: how many pull requests had findings no class was named for, by the audit's category. A category that is not an id (it holds a space, a parenthesis or a `+`, say) is counted as `defect`. Never a pattern: offer none of them.
+- `category_counts`: how many pull requests had findings no class was named for, by the audit's category. A category that is not an id (it holds a parenthesis or a `+`, say) is counted as `defect`. Never a pattern: offer none of them.
 - `audited_pr_count` and `window_days`: what the counts are a share of.
 
 Then take the first that holds:
