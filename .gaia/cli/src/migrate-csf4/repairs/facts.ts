@@ -197,6 +197,24 @@ const storyNameFilter = (
   return (name) => (included?.(name) ?? true) && !excluded?.(name);
 };
 
+/** The call an initializer is or reads a member from, at any depth and through any `!`. */
+const callBehind = (
+  ts: Ts,
+  initializer: Expression
+): CallExpression | undefined => {
+  let current = unwrapExpression(ts, initializer);
+
+  while (
+    ts.isNonNullExpression(current) ||
+    ts.isPropertyAccessExpression(current) ||
+    ts.isElementAccessExpression(current)
+  ) {
+    current = unwrapExpression(ts, current.expression);
+  }
+
+  return ts.isCallExpression(current) ? current : undefined;
+};
+
 /**
  * Finds the stories in a CSF4 file that Storybook's indexer will not list,
  * because a call other than `<meta>.story(...)`, `.extend(...)` or
@@ -217,9 +235,9 @@ export const unindexedStoryExports = (
   const isStory = storyNameFilter(ts, meta.call);
   const added = exportedInitializers(ts, file)
     .filter(({initializer, name}) => {
-      const call = initializer && unwrapExpression(ts, initializer);
+      const call = initializer && callBehind(ts, initializer);
 
-      if (!call || !ts.isCallExpression(call)) return false;
+      if (!call) return false;
 
       // The default export is the meta, never a story.
       if (name === 'default' || !isStory(name)) return false;

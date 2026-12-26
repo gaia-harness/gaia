@@ -55281,6 +55281,13 @@ var storyNameFilter = (ts, meta3) => {
   const excluded = matcher("excludeStories");
   return (name) => (included?.(name) ?? true) && !excluded?.(name);
 };
+var callBehind = (ts, initializer3) => {
+  let current = unwrapExpression(ts, initializer3);
+  while (ts.isNonNullExpression(current) || ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current)) {
+    current = unwrapExpression(ts, current.expression);
+  }
+  return ts.isCallExpression(current) ? current : void 0;
+};
 var unindexedStoryExports = (ts, source, { filePath, known }) => {
   const file2 = parseSource(ts, source, filePath);
   const previewImport = findPreviewImport(ts, file2);
@@ -55288,8 +55295,8 @@ var unindexedStoryExports = (ts, source, { filePath, known }) => {
   if (!meta3) return { notes: [], refusedExports: known };
   const isStory = storyNameFilter(ts, meta3.call);
   const added = exportedInitializers(ts, file2).filter(({ initializer: initializer3, name }) => {
-    const call = initializer3 && unwrapExpression(ts, initializer3);
-    if (!call || !ts.isCallExpression(call)) return false;
+    const call = initializer3 && callBehind(ts, initializer3);
+    if (!call) return false;
     if (name === "default" || !isStory(name)) return false;
     const callee = call.expression;
     if (!ts.isPropertyAccessExpression(callee)) return true;
