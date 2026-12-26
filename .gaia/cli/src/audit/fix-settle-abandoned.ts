@@ -1,3 +1,4 @@
+import {AuditStop} from './audit-stop.js';
 /**
  * What an abandoned fix leaves on the record once its tree is reset, and the
  * park when only a person can go on.
@@ -11,7 +12,6 @@ import {readResult} from './fix-session.js';
 import type {FixSession} from './fix-session.js';
 import {parkOnScopeExceeded} from './leftover-settle.js';
 import {isFixableMinor} from './minor-rubric.js';
-import {AuditStop} from './model.js';
 import {recordPreexisting} from './preexisting-settle.js';
 import type {Finding, FixRecord} from './state.js';
 import {logEvent} from './state.js';

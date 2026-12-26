@@ -3,7 +3,8 @@
  * or on a narrow run only the changes since the last PR review.
  */
 import path from 'node:path';
-import {readPrompt, unfinishedPark} from './model.js';
+import {unfinishedPark} from './audit-stop.js';
+import {readPrompt} from './model.js';
 import {recheckRunFindings, writeReviewScope} from './review-scope.js';
 import {holdsSecurity} from './run-security.js';
 import type {FlowContext} from './state.js';

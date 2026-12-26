@@ -7,6 +7,7 @@ import {
   readAccepts,
   writeStopping,
 } from '../accept.js';
+import {AuditStop} from '../audit-stop.js';
 import {checkDirection} from '../direction-check.js';
 import {runFix} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
@@ -14,7 +15,6 @@ import {judgeStanding} from '../judge-standing.js';
 import {settleConflicts} from '../judge.js';
 import type {JudgeRuling} from '../judge.js';
 import {acceptableStopping} from '../leftover-settle.js';
-import {AuditStop} from '../model.js';
 import {fixAndHold} from '../run-repair.js';
 import type {Finding, FlowContext} from '../state.js';
 import {directed} from './direction-fixtures.js';

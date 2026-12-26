@@ -103,6 +103,7 @@ export const setup = (options: {
   const context: FlowContext = {
     auditFolder: '/audit',
     base: 'base',
+    branch: 'feat/x',
     briefFile: '/brief.md',
     call: async () => {
       throw new Error('no model call expected');

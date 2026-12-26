@@ -266,6 +266,7 @@ const plan = (
   const context: FlowContext = {
     auditFolder: '/f',
     base: BASE,
+    branch: 'feat/x',
     briefFile: '/f/brief.md',
     call: async () => {
       throw new Error('no model call');

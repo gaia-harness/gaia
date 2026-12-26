@@ -390,6 +390,8 @@ export type FlowContext = {
   base: string;
   /** Set in the copy a reading call gets, for what runs beside it. */
   beside?: Beside;
+  /** The audited branch. */
+  branch: string;
   /** Absolute path of `brief.md`, which every judging call reads. */
   briefFile: string;
   call: StepCall;

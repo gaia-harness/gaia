@@ -410,12 +410,15 @@ const fixedOutputs = new Map([
 
 // `ls` of the prompts folder lists prompts; any other, the checklists. A
 // `mktemp` answers only inside the run's temp root or a folder it made there,
-// so a scratch folder made anywhere else parks the fix.
+// so a scratch folder made anywhere else parks the fix; one for files moved
+// aside answers its template.
 const fixedOutput = (
   command: string,
   args: readonly string[]
 ): string | undefined => {
   if (command === 'mktemp') {
+    if (args[1]?.startsWith(`${AUDIT}/`) === true) return `${args[1]}\n`;
+
     return (
         [TEMPORARY_ROOT, SCRATCH].some(
           (parent) => args[1]?.startsWith(`${parent}/`) === true
@@ -622,6 +625,7 @@ export const flowContext = (
 ): FlowContext => ({
   auditFolder: AUDIT,
   base: 'base',
+  branch: BRANCH,
   briefFile: `${AUDIT}/brief.md`,
   call,
   effects,

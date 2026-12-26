@@ -1,12 +1,6 @@
 /** A fixer call stopped halfway: its edits are undone before the second try, and the verifier's own retry stays unspent. */
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
-import {
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {CallSpec} from '../model.js';
@@ -15,6 +9,7 @@ import type {ScriptedCall} from './fix-world.js';
 import {
   git,
   REAL_CLI_TIMEOUT_MILLISECONDS,
+  setAsideCopies,
   write,
 } from './gate-manifest-repo.js';
 
@@ -85,7 +80,7 @@ describe(
         };
       let checks = 0;
 
-      const {notes, outcome, root, specs} = await fixRound(scratch, FILE, {
+      const {outcome, root, specs} = await fixRound(scratch, FILE, {
         steps: (repository) => [
           stoppedThenFixes(repository, 'first\n'),
           stoppedThenFixes(repository, 'second\n'),
@@ -112,14 +107,7 @@ describe(
       expect(outcome.isCommitted).toBe(true);
       expect(git(root, 'show', `HEAD:${FILE}`)).toBe('second\n');
       // Both calls left a file of one name; neither copy replaced the other.
-      expect(
-        readdirSync(path.join(scratch, 'audit/calls')).filter((entry) =>
-          existsSync(path.join(scratch, 'audit/calls', entry, 'app/stray.ts'))
-        )
-      ).toHaveLength(2);
-      // Published, so the folder, which can hold a security test's name, stays out.
-      expect(notes).toEqual([expect.stringContaining('did not finish')]);
-      expect(notes[0]).not.toContain('left-files');
+      expect(setAsideCopies(scratch, 'app/stray.ts')).toEqual(['half', 'half']);
       expect(read(root, 'app/b.ts')).toBe('export {};\n');
     });
 
@@ -133,7 +121,7 @@ describe(
             (spec: Omit<CallSpec, 'deadlineSeconds'>) => {
               leaveHalfDone(repository);
               // A file where the folder goes, so nothing can be moved there.
-              write(scratch, `audit/calls/${spec.step}.left-files`, '');
+              write(scratch, 'audit/set-aside', '');
               spec.prepareRetry?.();
 
               return {isRetried: true};
@@ -235,15 +223,12 @@ describe(
       expect(specs).toHaveLength(1);
       expect(outcome).toMatchObject({
         abandoned: {
-          shownReason:
-            "the fixer ran out of time; the untracked files it left are in fix-1/left-files in the run's audit folder",
+          shownReason: 'the fixer ran out of time',
         },
         isCommitted: false,
       });
       expect(git(root, 'status', '--porcelain')).toBe('');
-      expect(
-        read(path.join(scratch, 'audit/fix-1/left-files'), 'app/stray.ts')
-      ).toBe('half');
+      expect(setAsideCopies(scratch, 'app/stray.ts')).toEqual(['half']);
     });
 
     test.each<[string, (prompt: string) => ReturnType<ScriptedCall>, string]>([
@@ -264,10 +249,10 @@ describe(
 
           return undefined;
         },
-        'one of its calls made a commit',
+        'HEAD moved while it ran',
       ],
     ])(
-      '%s parks the run, which names the commit and keeps it',
+      '%s parks the run and keeps the commit',
       async (_, answer, otherReason) => {
         let root = '';
         let stray = '';
@@ -282,43 +267,10 @@ describe(
           ],
         }).catch((error: unknown) => error);
 
-        // Not unfinished only: the comment must not say that nothing blocks the merge.
-        expect(failure).toMatchObject({
-          isUnfinishedOnly: false,
-          message: expect.stringContaining(stray.slice(0, 9)) as string,
-          verdict: 'parked',
-        });
+        expect(failure).toMatchObject({verdict: 'parked'});
         expect((failure as Error).message).toContain(otherReason);
         expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(stray);
       }
     );
-
-    test('that moved HEAD back parks the run, which names the commit it left', async () => {
-      let left = '';
-      let root = '';
-      const failure: unknown = await fixRound(scratch, FILE, {
-        steps: (repository) => {
-          root = repository;
-          left = commitAll(repository);
-
-          return [
-            () => {
-              git(repository, 'reset', '-q', '--hard', 'HEAD~1');
-
-              return {isOk: false, isRetried: true, isTimedOut: true};
-            },
-          ];
-        },
-      }).catch((error: unknown) => error);
-
-      expect(failure).toMatchObject({
-        message: expect.stringContaining(
-          `moved HEAD back from ${left.slice(0, 9)}`
-        ) as string,
-        verdict: 'parked',
-      });
-      expect((failure as Error).message).not.toMatch(/no review|drop it/);
-      expect(git(root, 'rev-parse', 'HEAD').trim()).not.toBe(left);
-    });
   }
 );

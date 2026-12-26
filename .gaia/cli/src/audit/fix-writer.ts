@@ -42,6 +42,7 @@ export const callWriter = async (
     },
     {
       folder: path.dirname(report),
+      isSecurityWork: true,
       reportFile: report,
       title: 'security test writer',
     }

@@ -8,6 +8,7 @@
 #
 #   autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>]
 #                    [--no-comment | --body-file <path>] [--root <path>]
+#                    [--unpushed-branch <branch>]
 #
 # Reason codes, and what each requires, are defined once in
 # .gaia/autonomy-park-reasons.json; a code it does not list is refused. It
@@ -42,6 +43,10 @@
 # session id to name that folder is refused. A second park in either folder
 # while the first's marker stands is refused, since it would overwrite the
 # first job's saved question.
+#
+# --unpushed-branch parks that branch, whatever the tree has checked out, and
+# pushes nothing: the audit driver passes it when HEAD moved during its run, so
+# what nobody reviewed stays local.
 #
 # Every input is checked before step 1, and a marker left by an earlier park
 # is removed then, so a park that fails partway never leaves a parked marker.
@@ -83,7 +88,7 @@ park_fail() {
 }
 
 park_usage() {
-  printf 'usage: autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>] [--no-comment | --body-file <path>] [--root <path>]\n' >&2
+  printf 'usage: autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>] [--no-comment | --body-file <path>] [--root <path>] [--unpushed-branch <branch>]\n' >&2
   exit 2
 }
 
@@ -107,13 +112,14 @@ release_hold() {
   return 0
 }
 
-reason="" pr="" detail="" detail_given=0 root_argument="" comment=1 body_file=""
+reason="" pr="" detail="" detail_given=0 root_argument="" comment=1 body_file="" unpushed_branch=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --reason) [ "$#" -ge 2 ] || park_usage; reason="$2"; shift 2 ;;
     --pr) [ "$#" -ge 2 ] || park_usage; pr="$2"; shift 2 ;;
     --detail) [ "$#" -ge 2 ] || park_usage; detail="$2"; detail_given=1; shift 2 ;;
     --root) [ "$#" -ge 2 ] || park_usage; root_argument="$2"; shift 2 ;;
+    --unpushed-branch) [ "$#" -ge 2 ] && [ -n "$2" ] || park_usage; unpushed_branch="$2"; shift 2 ;;
     --no-comment) comment=0; shift ;;
     --body-file) [ "$#" -ge 2 ] || park_usage; body_file="$2"; shift 2 ;;
     *) park_usage ;;
@@ -160,6 +166,7 @@ fi
 tree_root="$(gaia_resolve_tree_root "$root_argument")" || park_fail "not inside a git working tree: $root_argument" 2
 main_root="$(gaia_resolve_main_root "$tree_root" 2>/dev/null)" || park_fail "cannot resolve the main checkout" 2
 branch="$(git -C "$tree_root" branch --show-current 2>/dev/null)" || branch=""
+[ -z "$unpushed_branch" ] || branch="$unpushed_branch"
 # local_only: no work branch to push and no pull request, so the park saves
 # only the state and the marker, and a standing marker refuses a second park.
 local_only=0
@@ -181,13 +188,15 @@ else
 fi
 [[ "$branch_key" =~ ^[A-Za-z0-9._/-]{1,128}$ ]] || park_fail "branch '$branch' cannot name a run folder" 2
 case "$branch_key" in *..* | *//* | /* | */) park_fail "branch '$branch' cannot name a run folder" 2 ;; esac
-head_sha="$(git -C "$tree_root" rev-parse HEAD 2>/dev/null)" || park_fail "cannot read HEAD" 2
+# gaia-next.sh releases a park once the branch's own commit is not the marker's.
+head_sha="$(git -C "$tree_root" rev-parse --verify --quiet "${unpushed_branch:+refs/heads/}${unpushed_branch:-HEAD}")" ||
+  park_fail "cannot read ${unpushed_branch:-HEAD}" 2
 
 # A commit the autonomy sweep holds changes a protected file with nothing to
 # explain it: a branch carrying one is not pushed. One that has since reached
 # the default branch was accepted there.
 held_commit=""
-if [ "$local_only" = 0 ]; then
+if [ "$local_only" = 0 ] && [ -z "$unpushed_branch" ]; then
   default_reference="refs/remotes/origin/$(gaia_usage_default_branch "$tree_root")"
   held_commits="$(git -C "$tree_root" for-each-ref --format='%(objectname)' refs/gaia/autonomy-held)" ||
     park_fail "cannot read the held commits"
@@ -261,12 +270,15 @@ fi
   [ -n "$branch" ] || printf -- '- Tree: %s (detached HEAD)\n' "$tree_root"
   [ -z "$detail" ] || printf -- '- Detail: %s\n' "$(printf '%s' "$detail" | tr '\n' ' ')"
   [ -z "$held_commit" ] || printf -- '- Push: skipped, the branch holds commit %s with an unexplained protected change\n' "$held_commit"
+  [ -z "$unpushed_branch" ] || printf -- '- Push: skipped, HEAD moved during the audit\n'
   printf -- '- Resume: %s\n' "$resume"
 } > "$scratch/STATE.md" || park_fail "cannot write the run state"
 mv -f "$scratch/STATE.md" "$state_file" || park_fail "cannot save $state_file"
 
 if [ -n "$held_commit" ]; then
   printf 'autonomy-park: not pushed: commit %s holds an unexplained protected change\n' "$held_commit" >&2
+elif [ -n "$unpushed_branch" ]; then
+  printf 'autonomy-park: not pushed: HEAD moved during the audit\n' >&2
 elif [ "$local_only" = 0 ] && ! push_output="$(git -C "$tree_root" push -u origin "$branch" 2>&1)"; then
   # Git's own lines end a refused push and may not say why. The reason
   # is above them: a FAIL line of GAIA's pre-push checks, which print a summary

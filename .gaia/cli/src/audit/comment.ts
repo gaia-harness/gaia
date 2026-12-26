@@ -125,6 +125,8 @@ export type AuditSummary = {
   testValue: TestValueRecord | undefined;
   /** The planned tier; absent runs in full. */
   tier?: TierPlan;
+  /** The audited branch, set when HEAD is not where the run left it: the park then pushes nothing. */
+  unpushedBranch?: string;
   verdict: RecordVerdict;
   wallSeconds: number;
   /** The accepts that only withhold text; see `AuditState`. */

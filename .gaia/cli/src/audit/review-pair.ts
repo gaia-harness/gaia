@@ -1,3 +1,4 @@
+import {AuditStop} from './audit-stop.js';
 /**
  * The first review and the PR review at the same time, on the same head.
  * Neither records a finding until both have settled: the first review's own
@@ -5,7 +6,6 @@
  * guard watches, while the PR review still runs.
  */
 import {excludeUntracked} from './fix-exclude.js';
-import {AuditStop} from './model.js';
 import {
   PR_REVIEWER_CHANGED_TREE,
   readPrReview,

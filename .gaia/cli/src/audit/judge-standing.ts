@@ -1,3 +1,4 @@
+import {explainedPark} from './audit-stop.js';
 /**
  * The judge's turn at the end of a bound: every confirmed Critical or Major
  * still standing is refuted, redirected to one more fix, recorded as already on the
@@ -10,7 +11,6 @@ import {parkOnDiscardedTest} from './discarded-test.js';
 import {isProtectedCritical, parkProtectedCritical} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import type {RaisedIn} from './minor-rubric.js';
-import {explainedPark} from './model.js';
 import {confirmedForRepair, fixAndHold, park, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
 import {isRecordedPreexisting} from './security-record.js';

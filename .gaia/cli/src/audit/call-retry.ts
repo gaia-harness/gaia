@@ -1,3 +1,4 @@
+import {AuditStop} from './audit-stop.js';
 /**
  * The one retry of a model call that failed for a reason a second try can
  * clear: a rate limit, a call that ran out of time, went silent or died with no
@@ -5,7 +6,6 @@
  * once `isRetried` says this one is spent, so no call is tried more than twice.
  */
 import type {CallResult, CallSpec} from './model.js';
-import {AuditStop} from './model.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {sleep} from './step-helpers.js';

@@ -3,6 +3,7 @@ import {recordedAccepts, settlingAccepts} from './accept-settle.js';
 import type {RecordedAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
+import {AuditStop} from './audit-stop.js';
 import {authoredLines} from './authored-lines.js';
 import {NOT_CHALLENGED_TEXT, publicName} from './challenge.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
@@ -14,7 +15,6 @@ import {
   driverDeferral,
   parkOnAuthoredLeftStanding,
 } from './minor-rubric.js';
-import {AuditStop} from './model.js';
 import {leftStandingTag, REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
 import {LEFT_STANDING} from './review-scope.js';

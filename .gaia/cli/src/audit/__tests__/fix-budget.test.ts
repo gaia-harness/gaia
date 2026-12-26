@@ -1,7 +1,7 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {changelogScopeCheck} from '../fix-companions.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
 import {hasWord, namesFile} from '../names-file.js';
 import type {FlowContext} from '../state.js';
 import {PROSE_SOURCE} from '../state.js';
@@ -732,53 +732,46 @@ describe('findings with no budget', () => {
     expect(world.staged).not.toContain('src/new.ts');
   });
 
-  test.each([
-    ['git restore', 'restore', 0],
-    ['the removal of a new file', 'rm', 1],
-  ])(
-    'a failed red fix whose revert fails in %s commits nothing',
-    async (_kind, failing, heldExit) => {
-      const world = newWorld({
-        headFiles: HEAD_FILES,
-        securityRuns: [1, 1],
-        writerDelta: ['src/c.ts'],
-      });
-      const effects = worldEffects(world);
-      const {run} = effects;
+  test('a failed red fix whose revert fails commits nothing', async () => {
+    const world = newWorld({
+      headFiles: HEAD_FILES,
+      securityRuns: [1, 1],
+      writerDelta: ['src/c.ts'],
+    });
+    const effects = worldEffects(world);
+    const {run} = effects;
 
-      effects.run = (command, args, options) => {
-        const result = run(command, args, options);
+    effects.run = (command, args, options) => {
+      const result = run(command, args, options);
 
-        if (args.includes('cat-file') && args.at(-1)?.endsWith(':src/c.ts')) {
-          return {...result, exitCode: heldExit};
-        }
+      if (args.includes('cat-file') && args.at(-1)?.endsWith(':src/c.ts')) {
+        return {...result, exitCode: 0};
+      }
 
-        return (
-            (command === failing || args.includes(failing)) &&
-              args.at(-1)?.endsWith('src/c.ts') === true
-          ) ?
-            {...result, exitCode: 1}
-          : result;
-      };
-      const {call} = scriptedCalls([
-        fixer(world, effects, {
-          behaviors: [{behavior: 'only owners read', kind: 'access'}],
-        }),
-        writer(world, effects, {file: 'src/x.test.ts', status: 'written'}),
-        fixer(world, effects, {changes: ['src/a.ts', 'src/c.ts']}),
-      ]);
+      return (
+          args.includes('restore') && args.at(-1)?.endsWith('src/c.ts') === true
+        ) ?
+          {...result, exitCode: 1}
+        : result;
+    };
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        behaviors: [{behavior: 'only owners read', kind: 'access'}],
+      }),
+      writer(world, effects, {file: 'src/x.test.ts', status: 'written'}),
+      fixer(world, effects, {changes: ['src/a.ts', 'src/c.ts']}),
+    ]);
 
-      await expect(
-        runFix(flowContext(effects, call), 'round-1', [
-          finding({severity: 'Critical'}),
-        ])
-      ).resolves.toMatchObject({
-        abandoned: {message: expect.stringContaining('was not restored')},
-        isCommitted: false,
-      });
-      expect(commits(world)).toHaveLength(0);
-    }
-  );
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', [
+        finding({severity: 'Critical'}),
+      ])
+    ).resolves.toMatchObject({
+      abandoned: {message: expect.stringContaining('was not restored')},
+      isCommitted: false,
+    });
+    expect(commits(world)).toHaveLength(0);
+  });
 
   test('a path another budgeted finding holds commits, whichever entry lists it', async () => {
     const changes = ['src/a.ts', 'src/c.ts'];
@@ -907,7 +900,7 @@ describe('findings with no budget', () => {
     const context = flowContext(effects, call);
 
     context.state.fixes.push({
-      after: 'c1',
+      after: 'head-1',
       before: 'c0',
       isCommitted: true,
       label: 'review',

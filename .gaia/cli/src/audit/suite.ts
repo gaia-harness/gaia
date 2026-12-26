@@ -5,10 +5,10 @@
 import path from 'node:path';
 import {porcelainZPaths} from '../util/git-status.js';
 import type {ProcessResult} from '../util/run-process.js';
+import {AuditStop, unfinishedPark} from './audit-stop.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {runSteps} from './gate-steps.js';
 import {unitStep} from './gate.js';
-import {AuditStop, unfinishedPark} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {

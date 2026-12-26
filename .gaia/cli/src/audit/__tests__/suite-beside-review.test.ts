@@ -1,7 +1,7 @@
 /** The full test suite a fix owes, beside the fix review and through to the run's end. */
 import {describe, expect, test} from 'vitest';
+import type {AuditStop} from '../audit-stop.js';
 import {FixAbandoned} from '../fix-abandoned.js';
-import type {AuditStop} from '../model.js';
 import {runSuite} from '../suite.js';
 import {deferred} from './deferred.js';
 import type {FakeEffects} from './fake-effects.js';

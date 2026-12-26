@@ -13,16 +13,19 @@ import {
 } from './fix-round-repo.js';
 import type {ScriptedCall} from './fix-world.js';
 import {
+  AUDIT,
   finding,
   fixer,
   flowContext,
   newWorld,
   scriptedCalls,
   worldEffects,
+  writer,
 } from './fix-world.js';
 import {
   git,
   REAL_CLI_TIMEOUT_MILLISECONDS,
+  setAsideCopies,
   write,
 } from './gate-manifest-repo.js';
 
@@ -118,16 +121,12 @@ describe(
       );
       expect(outcome.isCommitted).toBe(false);
       expect(existsSync(path.join(root, HELPER))).toBe(false);
-      expect(outcome.abandoned?.shownReason).toContain('fix-1/left-files');
-      expect(
-        readFileSync(
-          path.join(scratch, 'audit/fix-1/left-files', HELPER),
-          'utf8'
-        )
-      ).toBe('export const help = 1;\n');
+      expect(setAsideCopies(scratch, HELPER)).toEqual([
+        'export const help = 1;\n',
+      ]);
     });
 
-    test('that a person saved during the checks ends the fix, kept in the audit folder, and no refusal names it', async () => {
+    test('that a person saved during the checks ends the fix, kept in the audit folder, after one refusal', async () => {
       const isRefusedFor: boolean[] = [];
 
       const fixes =
@@ -140,6 +139,7 @@ describe(
         };
       const {before, outcome, root, specs} = await fixRound(scratch, FIXED, {
         steps: (repositoryRoot) => [
+          fixes(repositoryRoot),
           fixes(repositoryRoot),
           fixes(repositoryRoot),
         ],
@@ -160,19 +160,15 @@ describe(
         },
       });
 
-      expect(isRefusedFor).toEqual([false, false]);
-      expect(specs).toHaveLength(2);
+      // The gate's repair goes back to the verifier, whose one retry is unspent.
+      expect(isRefusedFor).toEqual([false, true, false]);
+      expect(specs).toHaveLength(3);
       expect(outcome.abandoned?.message).toBe(
         'gate failed at undeclared-files'
       );
       expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(before);
       expect(existsSync(path.join(root, 'notes.txt'))).toBe(false);
-      expect(
-        readFileSync(
-          path.join(scratch, 'audit/fix-1/left-files/notes.txt'),
-          'utf8'
-        )
-      ).toBe('mine');
+      expect(setAsideCopies(scratch, 'notes.txt')).toEqual(['mine']);
     });
 
     test('that a person saved during the first call is judged by the gate, not refused twice by the verifier', async () => {
@@ -244,7 +240,7 @@ describe(
       expect(outcome.isCommitted).toBe(false);
     });
 
-    test('stops the run by name and deletes nothing when the file cannot be moved', async () => {
+    test('stops the run and deletes nothing when no folder can be made for the file', async () => {
       let root = '';
       const stopped = fixRound(scratch, FIXED, {
         steps: (repositoryRoot) => {
@@ -254,7 +250,7 @@ describe(
             leavesHelperOut(repositoryRoot),
             (spec) => {
               // A file where the folder goes, so nothing can be moved there.
-              write(scratch, 'audit/fix-1/left-files', '');
+              write(scratch, 'audit/set-aside', '');
 
               return leavesHelperOut(repositoryRoot)(spec);
             },
@@ -264,9 +260,7 @@ describe(
 
       await expect(stopped).rejects.toMatchObject({
         message: expect.stringMatching(
-          new RegExp(
-            String.raw`^a fix was abandoned \(gate failed at undeclared-files\); ${HELPER} could not be moved`
-          )
+          /^a fix was abandoned \(gate failed at undeclared-files\); no folder could be made/
         ) as string,
         verdict: 'parked',
       });
@@ -320,4 +314,34 @@ test('the undeclared-files repair does not count toward the most a fix gets', as
   expect(specs[2]?.prompt).toContain('failed at its undeclared-files step');
   expect(specs).toHaveLength(4);
   expect(outcome.isCommitted).toBe(true);
+});
+
+test('the verifier leaves such a file to the gate in the repair of a red security test too, once its retry is spent', async () => {
+  const world = newWorld({
+    securityRuns: [1, 0],
+    untracked: ['notes.txt'],
+    verdicts: [['undeclared-path']],
+  });
+  const effects = worldEffects(world);
+  const {files, run} = effects;
+
+  // No declared path covers it.
+  effects.run = (command, args, options) =>
+    args.includes('--others') && args.includes('--') ?
+      ok()
+    : run(command, args, options);
+
+  const behaviors = [{behavior: 'only owners read', kind: 'access'}];
+  const {call, specs} = scriptedCalls([
+    fixer(world, effects, {behaviors}),
+    fixer(world, effects, {behaviors}),
+    writer(world, effects, {file: 'src/x.test.ts', status: 'written'}),
+    fixer(world, effects, {behaviors}),
+    fixer(world, effects, {behaviors}),
+  ]);
+
+  await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+  expect(specs[3]?.step).toBe('fixer-1-3');
+  expect(files.get(`${AUDIT}/fix-1/extra-3.paths`)).toContain('notes.txt');
 });

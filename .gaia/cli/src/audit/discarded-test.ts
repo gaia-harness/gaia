@@ -1,3 +1,4 @@
+import {AuditStop} from './audit-stop.js';
 /**
  * Held-out security tests an abandoned fix reset away: marking the findings
  * they proved, clearing the mark when a later fix re-proves them, and parking
@@ -5,7 +6,6 @@
  */
 import type {FixSession} from './fix-session.js';
 import {authoredOpenMinors} from './minor-rubric.js';
-import {AuditStop} from './model.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 

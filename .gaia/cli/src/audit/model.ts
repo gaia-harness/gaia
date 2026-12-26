@@ -6,11 +6,12 @@
  * driver's environment.
  */
 import path from 'node:path';
+import {unfinishedPark} from './audit-stop.js';
 import {judgeExit, outputOf, parseChildOutput} from './child-output.js';
 import type {Effects} from './effects.js';
 import {agentDefinitionArgument} from './machinery.js';
 import {usageBuckets} from './model-usage.js';
-import type {Finding, ModelCallRecord} from './state.js';
+import type {ModelCallRecord} from './state.js';
 import {appendEvent} from './state.js';
 import type {ChildRegistry} from './supervise.js';
 import {DEADLINE_EXIT_CODE, superviseChild} from './supervise.js';
@@ -103,6 +104,8 @@ export type ModelContext = {
   instructionsFile?: string;
   /** The merge-base copy of the trusted machinery, where agent definitions load from. */
   machineryRoot: string;
+  /** Whether a published reason may name a file; absent, none may. */
+  mayNameFiles?: () => boolean;
   /** Told of each call's record before the tree check can park the audit. */
   onRecord?: (record: ModelCallRecord) => void;
   /** The read-only rows from `print_child_settings` over the base's settings. */
@@ -116,46 +119,7 @@ export type ModelContext = {
 /** The child shapes: what a call may touch decides its flags. */
 type CallShape = 'agentRead' | 'agentWrite' | 'readOnly';
 
-/**
- * Thrown to stop the audit: `parked` with a park reason, or `interrupted` by
- * a rate limit, a signal to the driver or a CI wait that stopped with an exit
- * code the driver does not know. A park that stopped on findings names them,
- * so a person can accept each as by design. `isUnfinishedOnly`
- * marks a park whose reason does not itself block the merge; on any other the
- * summary comment never says nothing does. `isReasonShown` marks one whose
- * reason the comment gives beside its findings.
- */
-export class AuditStop extends Error {
-  readonly isReasonShown: boolean = false;
-
-  /** Whether the call it stopped only left untracked files, now out of the tree, so that call can be tried again (`callWithRetry`). */
-  readonly isStrayFilesOnly: boolean = false;
-
-  readonly isUnfinishedOnly: boolean = false;
-
-  constructor(
-    readonly verdict: 'interrupted' | 'parked',
-    message: string,
-    readonly stopping: readonly Finding[] = []
-  ) {
-    super(message);
-  }
-}
-
-/** A park on no finding, for a reason that kept the audit from finishing and does not itself block the merge. */
-export const unfinishedPark = (reason: string): AuditStop =>
-  Object.assign(new AuditStop('parked', reason), {isUnfinishedOnly: true});
-
 const TREE_CHANGED = 'a read-only step changed the tree';
-
-/** A park on findings whose reason says what their rows cannot. It is published, so it never describes a security finding. */
-export const explainedPark = (
-  reason: string,
-  stopping: readonly Finding[]
-): AuditStop =>
-  Object.assign(new AuditStop('parked', reason, stopping), {
-    isReasonShown: true,
-  });
 
 // The default is a chosen bound, not a measured one. Most calls under it read
 // and reason only, but some, such as the PR review, run commands too. Fix steps

@@ -7,9 +7,10 @@ import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import type {Writer} from './fix-writer.js';
+import {holdsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {git, isRecord, stringOrEmpty} from './step-helpers.js';
-import {listUntrackedPaths} from './tree-check.js';
+import {listUntrackedPaths, moveFilesAside} from './tree-check.js';
 
 /**
  * The files the round's earlier fixes changed, which a finding's repair may be
@@ -74,7 +75,7 @@ export type FixSession = {
   listedFiles?: ReadonlyMap<string, readonly string[]>;
   /** The release manifest drift the round opened with; undefined when the check gave no report or did not run. */
   manifestBaseline?: ReadonlySet<string>;
-  /** Files no longer the fix's to stage: a restore removed them because its tree never held them, a drop moved them aside, or an earlier fix of the round deleted them. */
+  /** Files no longer the fix's to stage: a restore moved them aside because its tree never held them, or an earlier fix of the round deleted them. */
   removedPaths?: Set<string>;
   /** The gate steps repaired so far, across this fix's gate and its rerun after a drop. */
   repairedSteps: Set<string>;
@@ -217,46 +218,6 @@ export const workingTreeId = (session: FixSession, name: string): string => {
   return written.tree;
 };
 
-/**
- * Puts `file` back as it was in `tree`, or removes it when `tree` lacks it. A
- * failure abandons the fix: the edit left behind would commit with it.
- */
-export const restoreFromTree = (
-  session: FixSession,
-  tree: string,
-  file: string
-): void => {
-  const isHeld =
-    git(session.context, 'cat-file', '-e', `${tree}:${file}`).exitCode === 0;
-  const restored =
-    isHeld ?
-      git(
-        session.context,
-        'restore',
-        `--source=${tree}`,
-        '--worktree',
-        '--',
-        file
-      )
-    : session.context.effects.run('rm', [
-        '-f',
-        '--',
-        path.join(session.context.root, file),
-      ]);
-
-  if (restored.exitCode !== 0) {
-    throw new FixAbandoned(
-      `revert: ${file} was not restored: ${restored.stderr.trim().slice(-300)}`,
-      'an edit to revert could not be restored'
-    );
-  }
-
-  if (!isHeld) {
-    session.removedPaths ??= new Set();
-    session.removedPaths.add(file);
-  }
-};
-
 export const sha256 = (text: string): string =>
   createHash('sha256').update(text).digest('hex');
 
@@ -327,6 +288,51 @@ export const didSecurityWork = (session: FixSession): boolean =>
   session.hasSecurityWork === true ||
   // A later repair can declare what the first result, which sets the flag, did not.
   (readResult(session)?.securityBehaviors ?? []).length > 0;
+
+/** Whether the run holds a security finding or this fix did security work: nothing published names a file then. */
+export const isSecurityRun = (session: FixSession): boolean =>
+  holdsSecurity(session.context.state.findings) || didSecurityWork(session);
+
+/**
+ * Puts `files` back as they were in `tree`, those it lacks moved aside first,
+ * since that can stop the run. A failed restore abandons the fix: the edit left
+ * behind would commit with it.
+ */
+export const restoreFromTree = (
+  session: FixSession,
+  tree: string,
+  files: readonly string[]
+): void => {
+  const {context, removedPaths, round} = session;
+  const lacking = files.filter(
+    (file) => git(context, 'cat-file', '-e', `${tree}:${file}`).exitCode !== 0
+  );
+
+  moveFilesAside(context, {
+    files: lacking,
+    isFileNamed: !isSecurityRun(session),
+    step: `fix-${round}`,
+  });
+  session.removedPaths = new Set([...(removedPaths ?? []), ...lacking]);
+
+  for (const file of files.filter((other) => !lacking.includes(other))) {
+    const restored = git(
+      context,
+      'restore',
+      `--source=${tree}`,
+      '--worktree',
+      '--',
+      file
+    );
+
+    if (restored.exitCode !== 0) {
+      throw new FixAbandoned(
+        `revert: ${file} was not restored: ${restored.stderr.trim().slice(-300)}`,
+        'an edit to revert could not be restored'
+      );
+    }
+  }
+};
 
 /** Every path the fixer declared, plus the security writer's tests. */
 export const declaredPaths = (session: FixSession): string[] => {

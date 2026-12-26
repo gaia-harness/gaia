@@ -4,6 +4,7 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {APPROVED_WORDING_HEADING, bodySection} from '../approved-wording.js';
+import {AuditStop} from '../audit-stop.js';
 import {publicStem} from '../challenge.js';
 import type {Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
@@ -15,7 +16,6 @@ import {
 } from '../fix-guards.js';
 import {changedByBranch} from '../fix-siblings.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
 import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {argvOf} from './fake-effects.js';
@@ -55,6 +55,7 @@ const context = (approved: string): FlowContext => {
     approvedFile,
     auditFolder: scratch,
     base: 'HEAD',
+    branch: 'feat/x',
     briefFile: path.join(scratch, 'brief.md'),
     call: async () => {
       throw new Error('no model call');
@@ -407,7 +408,11 @@ const runLaterFix = async (
     ...scripted,
     readFile: (file) => scripted.files.get(file) ?? realEffects.readFile(file),
     run: (command, args, options) => {
-      const result = (isRealGit(command, args) ? realEffects : scripted).run(
+      // The run's audit folder is real, so a folder made there is too.
+      const isReal =
+        isRealGit(command, args) ||
+        args.some((argument) => argument.startsWith(`${scratch}/`));
+      const result = (isReal ? realEffects : scripted).run(
         command,
         args,
         options
@@ -447,7 +452,16 @@ const runLaterFix = async (
 
   try {
     const outcome = await runFix(
-      {...flow, call, effects, machineryRoot: MACHINERY},
+      {
+        ...flow,
+        branch: realEffects
+          .run('git', ['-C', root, 'branch', '--show-current'])
+          .stdout.trim(),
+        call,
+        effects,
+        machineryRoot: MACHINERY,
+        preAuditHead: before,
+      },
       label,
       findings
     );

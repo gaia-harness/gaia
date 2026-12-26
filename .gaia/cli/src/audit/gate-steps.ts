@@ -1,7 +1,7 @@
 /** Running the audit gate's steps: in order, or side by side. */
 import type {ProcessResult} from '../util/run-process.js';
+import {unfinishedPark} from './audit-stop.js';
 import {runBoundedAsync} from './bounded-run.js';
-import {unfinishedPark} from './model.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 

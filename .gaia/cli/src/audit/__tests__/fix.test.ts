@@ -1,12 +1,12 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
+import {AuditStop} from '../audit-stop.js';
 import {settleDispute} from '../challenge.js';
 import {FINDINGS_END, FINDINGS_START, renderComment} from '../comment.js';
 import {excludeUntracked, releaseExcluded} from '../fix-exclude.js';
 import {fixerLabel} from '../fix-fixer.js';
 import {repairFinalGate, runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
-import {AuditStop} from '../model.js';
 import type {FlowContext} from '../state.js';
 import {PROSE_SOURCE} from '../state.js';
 import {fail, ok} from './fake-effects.js';
@@ -1080,7 +1080,7 @@ describe('the security writer', () => {
     expect(comment).not.toContain('for the fixes');
     expect(comment).not.toContain(testFile);
     expect(comment).toContain(
-      "- Fix round 1 was abandoned (gate failed at unit; the untracked files it left are in fix-1/left-files in the run's audit folder); none of its fixes was committed."
+      '- Fix round 1 was abandoned (gate failed at unit); none of its fixes was committed.'
     );
   });
 

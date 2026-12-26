@@ -1,14 +1,13 @@
 /** The push of a fix's commit, and what a refused one leaves behind. */
 import {homedir} from 'node:os';
 import type {ProcessResult} from '../util/run-process.js';
+import {unfinishedPark} from './audit-stop.js';
 import {runBoundedAsync} from './bounded-run.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {excludeUntracked} from './fix-exclude.js';
 import type {FixSession} from './fix-session.js';
-import {didSecurityWork} from './fix-session.js';
-import {unfinishedPark} from './model.js';
-import {holdsSecurity} from './run-security.js';
+import {isSecurityRun} from './fix-session.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, git, lines} from './step-helpers.js';
@@ -137,10 +136,8 @@ export const pushFix = async (
   // park reason, which is published; the event above keeps the output's tail locally.
   // While the run holds a security finding or this fix did security work,
   // the output stays local too: it can name the file and symbol of an unpushed fix.
-  const isSecurityRun =
-    holdsSecurity(session.context.state.findings) || didSecurityWork(session);
   const refusal = withLocalPathsHidden(
-    (isSecurityRun ? [] : [push.stdout, push.stderr])
+    (isSecurityRun(session) ? [] : [push.stdout, push.stderr])
       .join('\n')
       .split('\n')
       .filter(

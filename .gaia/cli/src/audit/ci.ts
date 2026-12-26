@@ -4,6 +4,7 @@
  * fix; one that was already red then is listed and never blamed on it.
  */
 import path from 'node:path';
+import {AuditStop, unfinishedPark} from './audit-stop.js';
 import type {CheckRow} from './ci-checks.js';
 import {
   isUnfinished,
@@ -19,7 +20,6 @@ import type {CiReadContext} from './ci-required.js';
 import {readDeclaredNames, readRequiredNames} from './ci-required.js';
 import {rerunStuckChecks} from './ci-rerun.js';
 import {TIMED_OUT_EXIT} from './effects.js';
-import {AuditStop, unfinishedPark} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';

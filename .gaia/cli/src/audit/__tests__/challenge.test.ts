@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {
   applyChallengerReply,
   challengeFindings,
@@ -7,7 +8,6 @@ import {
 import {renderComment} from '../comment.js';
 import {acceptableStopping} from '../leftover-settle.js';
 import type {CallResult} from '../model.js';
-import {AuditStop} from '../model.js';
 import type {Spec} from './challenge-fixtures.js';
 import {
   callResult,

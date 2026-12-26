@@ -132,6 +132,29 @@ no_side_effects() {
   grep -qx -- '- Reason: audit (an audit that did not clear this PR)' "$RUN_DIRECTORY/STATE.md"
 }
 
+@test "--unpushed-branch parks that branch at its own commit, detached or on another branch, and pushes nothing" {
+  local place
+  for place in '--detach' '-b other'; do
+    # shellcheck disable=SC2086 # two words for the second one
+    git -C "$WORK" checkout -q $place
+    git -C "$WORK" commit -q --allow-empty -m unreviewed
+    rm -f "$MARKER"
+    park --reason audit --pr 34 --detail "HEAD moved" --unpushed-branch feat/12-park-me
+    [ "$status" -eq 0 ]
+    [ "$(git -C "$REMOTE" for-each-ref --format='%(refname)')" = refs/heads/main ]
+    jq -e --arg head "$(git -C "$WORK" rev-parse refs/heads/feat/12-park-me)" \
+      '.branch == "feat/12-park-me" and .head == $head' "$MARKER"
+    grep -qx 'HEAD moved' "$GH_BODY"
+    grep -qx -- '- Push: skipped, HEAD moved during the audit' "$RUN_DIRECTORY/STATE.md"
+  done
+}
+
+@test "--unpushed-branch refuses a branch the clone does not have" {
+  park --reason audit --pr 34 --detail "HEAD moved" --unpushed-branch feat/none
+  [ "$status" -eq 2 ]
+  no_side_effects
+}
+
 @test "question with no PR: pushes and parks without a comment; the detail lands in the state" {
   park --reason question --detail "Which name should the flag take?"
   [ "$status" -eq 0 ]

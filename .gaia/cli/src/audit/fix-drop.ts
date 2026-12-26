@@ -14,16 +14,14 @@ import type {BudgetOverrun} from './fix-budget.js';
 import {assessFixBudget, noteTooWide} from './fix-budget.js';
 import {findingClass} from './fix-commit.js';
 import {isRebuiltBy} from './fix-generated.js';
-import {moveOutOfCheckout} from './fix-reset.js';
 import type {FixSession} from './fix-session.js';
 import {
   declaredPaths,
-  didSecurityWork,
   listTrackedChanges,
   readResult,
   restoreFromTree,
 } from './fix-session.js';
-import {holdsSecurity, isHeldAsSecurity} from './run-security.js';
+import {isHeldAsSecurity} from './run-security.js';
 import type {Finding} from './state.js';
 import {logEvent} from './state.js';
 import {listUntrackedPaths} from './tree-check.js';
@@ -272,36 +270,11 @@ export const dropOverBudget = (
 
   if (drop === undefined || kept.length === 0) throw overrun.error;
 
-  // First, since it can stop the run. A person may have saved one, so none is
-  // deleted. Each of a fix's two drops has its own folder.
-  const isAnyMoved = moveOutOfCheckout(
-    session.context,
-    {
-      folder: `${session.folder}/dropped-files/${options.isAboutToCommit === true ? 'before-commit' : 'before-gate'}`,
-      isFileNamed:
-        !didSecurityWork(session) &&
-        !holdsSecurity(session.context.state.findings),
-      isFolderNamed: true,
-    },
-    {listed: drop.stray}
-  );
-
-  // Now, since a round abandoned below finds nothing left to report.
-  if (isAnyMoved) {
-    session.context.state.tests.push(
-      `Fix round ${session.round} dropped part of its fix; the untracked files it did not declare were saved in the run's audit folder, where \`events.jsonl\` lists them.`
-    );
-  }
-
-  // A later repair may still declare one, which `git add` would not find.
-  session.removedPaths = new Set([
-    ...(session.removedPaths ?? []),
+  restoreFromTree(session, 'HEAD', [
     ...drop.stray,
+    ...drop.reverted,
+    ...drop.generated,
   ]);
-
-  for (const file of [...drop.reverted, ...drop.generated]) {
-    restoreFromTree(session, 'HEAD', file);
-  }
 
   // A kept fix that leaned on a dropped budget, or a manifest answer left for
   // a file the drop removed, is the dropped fix not separating: the round

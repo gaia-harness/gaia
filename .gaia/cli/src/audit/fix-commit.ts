@@ -9,11 +9,11 @@ import {pushFix} from './fix-push.js';
 import type {FixerEntry, FixSession} from './fix-session.js';
 import {declaredPaths, readResult, trackedChanges} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
+import {refuseMovedHead} from './head-check.js';
 import {hunksBetween, shiftedLine} from './line-shift.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {isCriticalOrMajor, isPolishReason, logEvent} from './state.js';
 import {git, gitText, lines} from './step-helpers.js';
-import {refuseStrayCommit} from './stray-commit.js';
 import {markSuiteOwed} from './suite-owed.js';
 
 const auditCommitSubject = (label: string): string =>
@@ -244,15 +244,15 @@ export const applyDispositions = async (
 /**
  * Stages the declared and changed paths, commits through the hooks and
  * pushes (`pushFix`); returns the committed paths, none when nothing was
- * staged. `findings` are the fix's targets. Abandons the fix when a call
- * moved HEAD by itself (`refuseStrayCommit`).
+ * staged. `findings` are the fix's targets. Abandons the fix when HEAD
+ * is not where the run left it (`refuseMovedHead`).
  */
 export const commitAndPush = async (
   session: FixSession,
   findings: readonly Finding[],
   {label, record}: {label: string; record: FixRecord}
 ): Promise<string[]> => {
-  refuseStrayCommit(session.context, record);
+  refuseMovedHead(session.context);
 
   const paths = new Set([
     ...declaredPaths(session),

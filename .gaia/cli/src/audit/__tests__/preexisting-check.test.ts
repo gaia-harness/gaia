@@ -13,10 +13,10 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {execGaiaGit} from '../../util/git-env.js';
+import {AuditStop, unfinishedPark} from '../audit-stop.js';
 import type {RunCheckScript} from '../check-sandbox.js';
 import {checkAnswers} from '../check-sandbox.js';
 import {realEffects} from '../effects.js';
-import {AuditStop, unfinishedPark} from '../model.js';
 import type {CallResult} from '../model.js';
 import type {
   CheckEdit,

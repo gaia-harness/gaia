@@ -12,12 +12,12 @@ import {registerTemporaryDirectories} from '../../fitness/check-support.js';
 import {parseAuditArguments} from '../arguments.js';
 import {auditFlow} from '../audit-flow.js';
 import {offerLine} from '../audit-in-root.js';
+import {AuditStop, unfinishedPark} from '../audit-stop.js';
 import {waitForCi} from '../ci.js';
 import {realEffects, withTemporaryRoot} from '../effects.js';
 import {runBoundedAsync} from '../gate.js';
 import type {AuditFlow} from '../index.js';
 import {runAudit} from '../index.js';
-import {AuditStop, unfinishedPark} from '../model.js';
 import type {PreexistingProof} from '../preexisting-check.js';
 import type {AuditOptions} from '../preflight.js';
 import {stageOf} from '../progress.js';
@@ -745,6 +745,19 @@ describe('runAudit', () => {
     });
     expect(output.stdout).toBe(`audit clean head ${HEAD}\n`);
     expect(parkCall(effects)).toBeUndefined();
+  });
+
+  test('a run that moved files aside says where, in the comment and in its closing lines', async () => {
+    const effects = passingEffects(({command}) =>
+      command === 'find' ? ok('/audit/set-aside/a/notes.txt\n') : undefined
+    );
+
+    await runAudit(effects, OPTIONS, async () => {});
+
+    expect(output.stdout).toContain('moved to `set-aside`');
+    expect(
+      [...effects.files].find(([file]) => file.endsWith('pr-comment.md'))?.[1]
+    ).toContain('moved to `set-aside`');
   });
 
   test('a clean run says where a security finding the merge base already has is recorded, and the comment does not', async () => {

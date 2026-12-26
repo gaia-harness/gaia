@@ -4,8 +4,8 @@
  * spent. Each scenario walks the whole flow from route to leftovers.
  */
 import {describe, expect, test} from 'vitest';
+import {explainedPark} from '../audit-stop.js';
 import {finalTierSteps} from '../gate.js';
-import {explainedPark} from '../model.js';
 import {runFlow} from '../run.js';
 import type {FakeEffects} from './fake-effects.js';
 import type {ScriptedCall} from './fix-world.js';

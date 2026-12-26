@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
 import {second, treeWorld} from './fix-drop-world.js';
 import {
   commits,
@@ -42,7 +42,7 @@ const dropsWithHelper = (failing?: string) => {
     },
   ]);
   const context = flowContext(effects, call);
-  const {auditFolder, root, state} = context;
+  const {auditFolder, root} = context;
 
   helper = `${root}/src/d-helper.ts`;
 
@@ -51,8 +51,7 @@ const dropsWithHelper = (failing?: string) => {
     files,
     fixing: runFix(context, 'round-1', [finding(), second()]),
     helper,
-    movedTo: `${auditFolder}/fix-1/dropped-files/before-gate/src/d-helper.ts`,
-    notes: state.tests,
+    movedTo: `${auditFolder}/set-aside/XXXXXX/src/d-helper.ts`,
     restored,
     world,
   };
@@ -60,7 +59,7 @@ const dropsWithHelper = (failing?: string) => {
 
 describe("a drop's strays and the kept findings beside it", () => {
   test('moves an untracked file declared nowhere into the audit folder, and the kept fix commits', async () => {
-    const {auditFolder, files, fixing, helper, movedTo, notes, world} =
+    const {auditFolder, files, fixing, helper, movedTo, world} =
       dropsWithHelper();
 
     await expect(fixing).resolves.toMatchObject({isCommitted: true});
@@ -69,7 +68,6 @@ describe("a drop's strays and the kept findings beside it", () => {
     expect(files.get(`${auditFolder}/events.jsonl`)).toContain(
       '"files":["src/d-helper.ts"],"folder":'
     );
-    expect(notes.join(' ')).toContain('where `events.jsonl` lists them');
     expect(commits(world)).toHaveLength(1);
   });
 

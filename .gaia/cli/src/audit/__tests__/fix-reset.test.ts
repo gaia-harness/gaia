@@ -1,8 +1,8 @@
 import {afterEach, beforeEach, expect, test} from 'vitest';
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -19,13 +19,11 @@ import {fakeEffects} from './fake-effects.js';
 import {flowContext, scriptedCalls} from './fix-world.js';
 import {git, makeRepository, setup} from './gate-manifest-repo.js';
 
-let folder = '';
 let root = '';
 let scratch = '';
 
 beforeEach(() => {
   scratch = mkdtempSync(path.join(tmpdir(), 'fix-reset-'));
-  folder = path.join(scratch, 'audit/left-files');
   root = makeRepository(scratch);
   writeFileSync(path.join(root, 'stray.txt'), 'stray');
 });
@@ -45,8 +43,15 @@ const contextWith = (
     ...overrides,
   });
 
-const reset = (run: Effects['run']): boolean =>
-  resetTree(contextWith(run), {folder, isFileNamed: true, isFolderNamed: true});
+const reset = (run: Effects['run']): void => {
+  resetTree(contextWith(run), {isFileNamed: true, step: 'fix-1'});
+};
+
+const movedFiles = (): string[] =>
+  readdirSync(path.join(scratch, 'audit/set-aside'), {
+    encoding: 'utf8',
+    recursive: true,
+  }).map((file) => path.basename(file));
 
 // Fails the move of `name` alone.
 const failsToMove =
@@ -56,77 +61,60 @@ const failsToMove =
       {exitCode: 1, stderr: '', stdout: ''}
     : realEffects.run(command, args, options);
 
-test('a file saved again while the tree is being reset is kept beside its first copy', () => {
-  const stray = path.join(root, 'stray.txt');
+test('a file saved, or shown by an undone `.gitignore` edit, during the reset is moved too', () => {
+  writeFileSync(path.join(root, '.gitignore'), 'hidden.txt\n');
+  writeFileSync(path.join(root, 'hidden.txt'), 'hidden');
 
   reset((command, args, options) => {
     // An editor's save lands after the untracked files were listed.
-    if (args.includes('--hard')) writeFileSync(stray, 'saved late');
+    if (args.includes('--hard')) {
+      writeFileSync(path.join(root, 'late.txt'), 'late');
+    }
 
     return realEffects.run(command, args, options);
   });
 
-  expect(existsSync(stray)).toBe(false);
-  expect(readFileSync(path.join(folder, 'stray.txt'), 'utf8')).toBe('stray');
-  expect(readFileSync(path.join(folder, 'after-reset/stray.txt'), 'utf8')).toBe(
-    'saved late'
-  );
-});
-
-test('a file a `.gitignore` edit hid does not stay in the tree the edit is gone from', () => {
-  writeFileSync(path.join(root, '.gitignore'), 'hidden.txt\n');
-  writeFileSync(path.join(root, 'hidden.txt'), 'hidden');
-
-  expect(reset(realEffects.run)).toBe(true);
   expect(git(root, 'status', '--porcelain')).toBe('');
-  expect(
-    readFileSync(path.join(folder, 'after-reset/hidden.txt'), 'utf8')
-  ).toBe('hidden');
+  expect(movedFiles()).toEqual(
+    expect.arrayContaining(['stray.txt', 'hidden.txt', 'late.txt'])
+  );
 });
 
 test('a staged new file git cannot unstage stops the reset and is kept', () => {
   git(root, 'add', 'stray.txt');
 
-  expect(() =>
+  expect(() => {
     reset((command, args, options) =>
       args.includes('reset') && !args.includes('--hard') ?
         {exitCode: 128, stderr: 'index.lock exists', stdout: ''}
       : realEffects.run(command, args, options)
-    )
-  ).toThrow('could not unstage');
+    );
+  }).toThrow('could not unstage');
   expect(readFileSync(path.join(root, 'stray.txt'), 'utf8')).toBe('stray');
 });
 
-test('a stopped reset says where the files it had already moved are', () => {
-  writeFileSync(path.join(root, 'zebra.txt'), 'stuck');
+test('unreadable ignore rules stop the reset with nothing moved or reset', () => {
+  writeFileSync(path.join(root, 'app/a.ts'), 'edited');
 
-  expect(() => reset(failsToMove('zebra.txt'))).toThrow(
-    /zebra\.txt could not be moved.*already moved are in left-files in the run's audit folder/
-  );
-});
-
-test('the event log of a stopped reset lists as moved only what was moved', () => {
-  writeFileSync(path.join(root, 'tea.txt'), 'stuck');
-  writeFileSync(path.join(root, 'zebra.txt'), 'behind it');
-
-  expect(() => reset(failsToMove('tea.txt'))).toThrow('tea.txt');
-  expect(
-    readFileSync(path.join(scratch, 'audit/events.jsonl'), 'utf8')
-  ).toContain(
-    '"files":["stray.txt"],"folder":' +
-      `${JSON.stringify(folder)},"kind":"left-files",` +
-      '"stillInCheckout":["tea.txt","zebra.txt"]'
-  );
+  expect(() => {
+    reset((command, args, options) =>
+      args.includes('check-ignore') ?
+        {exitCode: 128, stderr: '', stdout: ''}
+      : realEffects.run(command, args, options)
+    );
+  }).toThrow('could not read the ignore rules');
+  expect(readFileSync(path.join(root, 'stray.txt'), 'utf8')).toBe('stray');
+  expect(readFileSync(path.join(root, 'app/a.ts'), 'utf8')).toBe('edited');
 });
 
 test('a hard reset that fails stops the run', () => {
-  expect(() =>
+  expect(() => {
     reset((command, args, options) =>
       args.includes('--hard') ?
         {exitCode: 128, stderr: 'index.lock exists', stdout: ''}
       : realEffects.run(command, args, options)
-    )
-  ).toThrow('git could not reset the checkout');
+    );
+  }).toThrow('git could not reset the checkout');
 });
 
 test.each([
@@ -135,10 +123,14 @@ test.each([
 ])(
   'a stopped reset says why the fix ended, and names the file only without security work (%s)',
   (isSecurityWork, problem) => {
+    const {session} = setup(scratch, {rootName: 'other'});
+
+    session.context = contextWith(failsToMove('stray.txt'));
+    session.securityPaths = isSecurityWork ? ['app/a.test.ts'] : [];
+
     const ending = resetAfterFix(
-      contextWith(failsToMove('stray.txt')),
-      new FixAbandoned('raw output', 'the fixer ran out of time'),
-      {folder, isSecurityWork}
+      session,
+      new FixAbandoned('raw output', 'the fixer ran out of time')
     );
 
     expect((ending as Error).message).toContain(

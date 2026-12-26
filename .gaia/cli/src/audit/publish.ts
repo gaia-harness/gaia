@@ -138,7 +138,9 @@ export const publishVerdict = (
         // A moved head blocks nothing by itself, so a park keeps its own mark.
         isUnfinishedOnly:
           summary.verdict === 'clean' || summary.isUnfinishedOnly,
-        movedHeadNote: result.moved.park,
+        movedHeadNote: [summary.movedHeadNote, result.moved.park]
+          .filter(Boolean)
+          .join('; '),
         reason: result.reason,
         verdict: 'parked',
       };

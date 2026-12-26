@@ -4,6 +4,7 @@
  * Also the final gate's repair loop.
  */
 import {settleAcceptedOverBudget, settlingAccepts} from './accept-settle.js';
+import {AuditStop} from './audit-stop.js';
 import {settlePreAuditCi} from './ci.js';
 import {clearReprovenTests} from './discarded-test.js';
 import {FixAbandoned} from './fix-abandoned.js';
@@ -25,7 +26,7 @@ import {
 } from './fix-routing.js';
 import {runSecurityWriters} from './fix-security.js';
 import type {EarlierPathsOf, FixSession} from './fix-session.js';
-import {didSecurityWork, readResult, trackedChanges} from './fix-session.js';
+import {readResult, trackedChanges} from './fix-session.js';
 import {settleAbandonedFix} from './fix-settle-abandoned.js';
 import {
   recordReportedSiblings,
@@ -33,14 +34,14 @@ import {
 } from './fix-siblings.js';
 import {verifyWithRetry} from './fix-verify.js';
 import {runGate} from './gate.js';
+import {parkOnMovedHead} from './head-check.js';
 import {isFixableMinor} from './minor-rubric.js';
-import {AuditStop, readPrompt} from './model.js';
+import {readPrompt} from './model.js';
 import {fixerNeighbours, listedFiles} from './neighbours.js';
 import {addFindings} from './review.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {logEvent, PR_BODY_FILE} from './state.js';
 import {gitText} from './step-helpers.js';
-import {strayCommitStop} from './stray-commit.js';
 
 export type FixOutcome = {
   /** Why the fix was abandoned and reset, when it was. */
@@ -221,6 +222,8 @@ export const runFix = async (
 
   await beforeFixer?.(targets);
 
+  parkOnMovedHead(context, 'no further fix could start');
+
   const record: FixRecord = {
     after: before,
     before,
@@ -252,10 +255,7 @@ export const runFix = async (
   } catch (error) {
     // Any stop mid-fix (an interrupt, a rate limit, a park) leaves the
     // fixer's uncommitted edits; the next run would start on them.
-    const ending = resetAfterFix(context, error, {
-      folder: `${session.folder}/left-files`,
-      isSecurityWork: didSecurityWork(session),
-    });
+    const ending = resetAfterFix(session, error);
 
     // The reset discarded this round's security tests with its fixes, so the
     // record drops them before any stop, an interrupt's included, publishes it.
@@ -266,10 +266,9 @@ export const runFix = async (
     // Before the rethrow and the settle, which may park: no stop loses them.
     recordReportedSiblings(session, targets, record);
 
-    const strayStop = strayCommitStop(context, record, ending);
-
-    if (strayStop !== undefined) throw strayStop;
     if (!(ending instanceof FixAbandoned)) throw ending;
+
+    parkOnMovedHead(context, `a fix was abandoned (${ending.shownReason})`);
 
     abandoned = ending;
     await settleAbandonedFix(session, {error: ending, record, targets});

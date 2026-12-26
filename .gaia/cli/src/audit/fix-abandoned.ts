@@ -26,7 +26,7 @@ export class FixAbandoned extends Error {
 
   constructor(
     message: string,
-    public shownReason: string,
+    readonly shownReason: string,
     readonly guard?: FixGuardFailure
   ) {
     super(message);

@@ -1,3 +1,4 @@
+import {AuditStop} from './audit-stop.js';
 /**
  * The full review-and-fix loop, selected by `--loop` and off by default: the
  * specialist route's stages with no light route, where a Minor on the pull
@@ -30,7 +31,6 @@ import {
   unacceptedAuthored,
 } from './minor-rubric.js';
 import type {DeferralCriterion} from './minor-rubric.js';
-import {AuditStop} from './model.js';
 import {
   carryWithheldDeferred,
   isKeptDeferred,

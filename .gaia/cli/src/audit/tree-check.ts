@@ -1,6 +1,7 @@
 /** Whether a call that may only read left the tree as it was, and the files it left when not. */
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
+import {checkoutKeptPark} from './audit-stop.js';
 import type {Effects} from './effects.js';
 import type {ModelContext} from './model.js';
 import {appendEvent} from './state.js';
@@ -54,42 +55,163 @@ const entriesOf = (snapshot: string): string[] =>
 const trackedOf = (entries: readonly string[]): string =>
   entries.filter((entry) => !entry.startsWith(UNTRACKED_PREFIX)).join('\0');
 
-/**
- * Moves `files` from `root` into `folder`, each under its own path there.
- * Returns the first one that could not be moved, with those after it left.
- */
-export const moveFilesAside = (
-  {effects, root}: Pick<ModelContext, 'effects' | 'root'>,
-  {files, folder}: {files: readonly string[]; folder: string}
-): string | undefined =>
-  files.find((file) => {
-    const target = path.join(folder, file);
+const SET_ASIDE = 'set-aside';
 
-    try {
-      effects.mkdir(path.dirname(target));
-    } catch {
-      return true;
+type Checkout = Pick<ModelContext, 'auditFolder' | 'effects' | 'root'>;
+
+// A new folder in the run's audit folder, no other call's: `name` ends in `XXXXXX`.
+const makeFolder = ({auditFolder, effects}: Checkout, name: string): string => {
+  const template = path.join(auditFolder, name);
+
+  effects.run('mkdir', ['-p', path.dirname(template)]);
+
+  const made = effects.run('mktemp', ['-d', template]);
+
+  if (made.exitCode !== 0) {
+    throw checkoutKeptPark(
+      'no folder could be made for the untracked files in the checkout'
+    );
+  }
+
+  return made.stdout.trim();
+};
+
+// The files HEAD's own ignore rules cover, however a `.gitignore` was edited
+// since, or undefined when git cannot say. Its `.gitignore` files are read from
+// a scratch folder, so the checkout and its index stay as they are.
+const ignoredAtHead = (
+  context: Checkout,
+  files: readonly string[]
+): string[] | undefined => {
+  const {effects, root} = context;
+  const listed = effects.run('git', [
+    '-C',
+    root,
+    ...gitZArgs('ls-tree', ['-r', '--full-tree', '--name-only', 'HEAD']),
+  ]);
+
+  if (listed.exitCode !== 0) return undefined;
+
+  const folder = makeFolder(context, 'head-rules.XXXXXX');
+  const inScratch = ['-C', root, `--work-tree=${folder}`];
+  const rules = splitZStream(listed.stdout).filter(
+    (file) => path.basename(file) === '.gitignore'
+  );
+
+  try {
+    if (
+      rules.length > 0 &&
+      effects.run('git', [
+        ...inScratch,
+        '--literal-pathspecs',
+        'restore',
+        '--source=HEAD',
+        '--worktree',
+        '--',
+        ...rules,
+      ]).exitCode !== 0
+    ) {
+      return undefined;
     }
 
-    const source = path.join(root, file);
-
-    // One that is gone by now, such as an editor's swap file, needs no move.
-    return (
-      effects.run('mv', [source, target]).exitCode !== 0 &&
-      effects.run('ls', ['-d', source]).exitCode === 0
+    const checked = effects.run(
+      'git',
+      [...inScratch, ...gitZArgs('check-ignore', ['--stdin'])],
+      {input: files.map((file) => `${file}\0`).join('')}
     );
-  });
+
+    // Exit 1: it ignores none.
+    return checked.exitCode <= 1 ? splitZStream(checked.stdout) : undefined;
+  } finally {
+    effects.run('rm', ['-rf', '--', folder]);
+  }
+};
 
 /**
- * Moves the untracked files a reading call left into its call folder, since a
- * person may have made one meanwhile. One that was there before the call stays.
- * False when anything else changed too, or a file stays: the tree is then not
- * the one the call started on.
+ * The one way an untracked file leaves the checkout: it moves to a folder of
+ * its own under `set-aside` in the run's audit folder and is never deleted,
+ * since a person may have made it. A file HEAD ignores and a nested repository,
+ * which git lists as a folder, stay where they are. One that cannot be moved
+ * parks the run, named only with `isFileNamed`: the reason is published.
+ */
+export const moveFilesAside = (
+  context: Checkout,
+  {
+    files: listed,
+    isFileNamed,
+    step,
+  }: {files: readonly string[]; isFileNamed: boolean; step: string}
+): void => {
+  const {auditFolder, effects, root} = context;
+  const candidates = listed.filter((file) => !file.endsWith('/'));
+
+  if (candidates.length === 0) return;
+
+  const ignored = ignoredAtHead(context, candidates);
+
+  if (ignored === undefined) {
+    throw checkoutKeptPark('git could not read the ignore rules of HEAD');
+  }
+
+  const kept = new Set(ignored);
+  const files = candidates.filter((file) => !kept.has(file));
+
+  if (files.length === 0) return;
+
+  const folder = makeFolder(context, path.join(SET_ASIDE, 'XXXXXX'));
+  const moved: string[] = [];
+  const left: string[] = [];
+
+  for (const file of files) {
+    const source = path.join(root, file);
+    const target = path.join(folder, file);
+    const isMoved =
+      effects.run('mkdir', ['-p', path.dirname(target)]).exitCode === 0 &&
+      effects.run('mv', [source, target]).exitCode === 0;
+
+    if (isMoved) moved.push(file);
+    // One that is gone by now, such as an editor's swap file, needs no move.
+    else if (effects.run('ls', ['-d', source]).exitCode === 0) left.push(file);
+  }
+
+  appendEvent(effects, auditFolder, {
+    files: moved,
+    folder,
+    kind: 'stray-files',
+    left,
+    step,
+  });
+
+  if (left.length > 0) {
+    throw checkoutKeptPark(
+      `${isFileNamed ? left[0] : 'an untracked file (recorded locally)'} could not be moved out of the checkout`
+    );
+  }
+};
+
+/** What to tell a person when the run moved files aside; undefined when it moved none. */
+export const setAsideNote = ({
+  auditFolder,
+  effects,
+}: Pick<ModelContext, 'auditFolder' | 'effects'>): string | undefined => {
+  const folder = path.join(auditFolder, SET_ASIDE);
+  const held = effects.run('find', [folder, '!', '-type', 'd']);
+
+  return held.stdout.trim() === '' ?
+      undefined
+    : `Untracked files that were in the checkout during the audit were moved to \`${SET_ASIDE}\` in the run's audit folder, where \`events.jsonl\` lists them. Copy out what you need: the cleanup after the merge deletes that folder.`;
+};
+
+/**
+ * Moves the untracked files a reading call left out of the tree. One that was
+ * there before the call stays. False when anything else changed too: the tree is
+ * then not the one the call started on.
  */
 export const setAsideStrayFiles = (
-  {auditFolder, effects, root}: ModelContext,
+  context: ModelContext,
   {before, step}: {before: string; step: string}
 ): boolean => {
+  const {effects, root} = context;
   const now = entriesOf(snapshotTree(effects, root));
   const earlier = entriesOf(before);
 
@@ -99,10 +221,12 @@ export const setAsideStrayFiles = (
   const files = now
     .filter((entry) => entry.startsWith(UNTRACKED_PREFIX) && !known.has(entry))
     .map((entry) => entry.slice(UNTRACKED_PREFIX.length));
-  const folder = path.join(auditFolder, 'calls', `${step}.stray`);
 
-  moveFilesAside({effects, root}, {files, folder});
-  appendEvent(effects, auditFolder, {files, folder, kind: 'stray-files', step});
+  moveFilesAside(context, {
+    files,
+    isFileNamed: context.mayNameFiles?.() === true,
+    step,
+  });
 
   return snapshotTree(effects, root) === before;
 };

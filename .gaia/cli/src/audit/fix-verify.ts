@@ -126,6 +126,17 @@ const verify = async (
   return {errors, isPassing: check.exitCode === 0};
 };
 
+// While its one retry is unspent, the verifier refuses an undeclared new file,
+// so the fixer can declare its own. One still undeclared after that may be a
+// person's, so from then on the gate judges it, not the verifier.
+const declaredFor = (
+  session: FixSession,
+  extraDeclared: readonly string[]
+): readonly string[] =>
+  session.hasUsedVerifierRetry ?
+    [...extraDeclared, ...undeclaredUntracked(session)]
+  : extraDeclared;
+
 /**
  * Verifies, giving the fixer its one verifier continuation per fix on a
  * refusal, with `dropped` naming any fixes a drop reverted; a refusal past it
@@ -136,7 +147,7 @@ export const verifyWithRetry = async (
   extraDeclared: readonly string[],
   dropped = ''
 ): Promise<void> => {
-  let verdict = await verify(session, extraDeclared);
+  let verdict = await verify(session, declaredFor(session, extraDeclared));
 
   if (verdict.isPassing) return;
 
@@ -146,12 +157,7 @@ export const verifyWithRetry = async (
       DROPPED: dropped,
       ERRORS: verdict.errors.join('\n'),
     });
-    // The fixer has had its chance to declare its own files. One still
-    // undeclared may be a person's, so the gate judges it, not the verifier.
-    verdict = await verify(session, [
-      ...extraDeclared,
-      ...undeclaredUntracked(session),
-    ]);
+    verdict = await verify(session, declaredFor(session, extraDeclared));
 
     if (verdict.isPassing) return;
   }
