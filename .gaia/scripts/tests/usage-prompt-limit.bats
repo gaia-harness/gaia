@@ -2,12 +2,14 @@
 #
 # A model whose price rises with the prompt: usage-flush.sh stores the share of
 # the calls whose own prompt was longer, and usage.sh prices it at the higher
-# rate. Drives both scripts over the shipped rate table.
+# rate. Drives both scripts over the shipped rate table, and through them
+# usage-parse-lib.sh (the split), token-pricing-lib.sh (the price) and
+# token-rates.json (the rates).
 #
 # Rates per million tokens: claude-haiku-5-5 0.10 / 0.50 through 100,000 prompt
 # tokens and 0.50 / 2.50 above, claude-opus-5-5 4 / 20. Every expected dollar
 # figure is worked out by hand from those and the calls beside it. The override
-# test brings its own rates.
+# tests bring their own rates.
 #
 # Run under bash 5 (.claude/rules/bats-assertions.md):
 #   .gaia/scripts/bats5.sh .gaia/scripts/tests/usage-prompt-limit.bats
@@ -111,6 +113,16 @@ assert_dollars() {
   run jq -c 'select(.kind == "segment") | .by_model' "$TELEMETRY_DIRECTORY/usage.jsonl"
   [ "$output" = '{"claude-haiku-5-5":{"fresh_input":250000,"cache_write_5m":0,"cache_write_1h":0,"cache_read":0,"output":3,"over_prompt_tokens":{"100000":{"fresh_input":200000,"cache_write_5m":0,"cache_write_1h":0,"cache_read":0,"output":2}}},"claude-opus-5-5":{"fresh_input":200000,"cache_write_5m":0,"cache_write_1h":0,"cache_read":0,"output":3}}' ] ||
     { echo "$output" >&2; return 1; }
+}
+
+@test "a quoted limit in the local override leaves that model unpriced and still prices the others" {
+  printf '%s' '{"models":{"claude-haiku-5-5":[{"input":0.1,"output":0.5,"prompt_tokens_through":"100000"},{"input":0.5,"output":2.5}]}}' \
+    >"$TELEMETRY_DIRECTORY/token-rates.override.json"
+  start_case quoted-limit
+  call claude-haiku-5-5 1000 0
+  call claude-opus-5-5 200000 1000
+  flush_case
+  assert_dollars 0.82
 }
 
 @test "a limit in the local override splits and prices that model too" {

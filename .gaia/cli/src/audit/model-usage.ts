@@ -62,8 +62,9 @@ const subtractBuckets = (
  * A call's own share of `reported`. A call that resumes a session reports the
  * whole session so far, so what the session reported before is taken off.
  * `resumed` is the session the call continued, if any. A call that reported
- * no tokens, such as a killed one, is not known here: its spend stays in the
- * share of the session's next call.
+ * no tokens and no cost, such as a killed one, is not known here: its spend
+ * stays in the share of the session's next call. A cost reported with no
+ * tokens is shared out the same way, and the earlier tokens are kept.
  */
 export const ownSpend = (
   run: object,
@@ -74,14 +75,25 @@ export const ownSpend = (
     Object.values(buckets).some((count) => count > 0)
   );
 
-  if (!hasTokens) return reported;
+  if (!hasTokens && reported.cliCostUsd <= 0) return reported;
 
   const spends = reportedSpends.get(run) ?? new Map<string, Spend>();
   const earlier = resumed === undefined ? undefined : spends.get(resumed);
+  const totals =
+    hasTokens ? reported : (
+      {
+        cliCostUsd: reported.cliCostUsd,
+        usageByModel: earlier?.usageByModel ?? {},
+      }
+    );
 
-  reportedSpends.set(run, spends.set(resumed ?? sessionId, reported));
+  reportedSpends.set(run, spends.set(resumed ?? sessionId, totals));
 
   if (earlier === undefined) return reported;
+
+  const cliCostUsd = Math.max(0, reported.cliCostUsd - earlier.cliCostUsd);
+
+  if (!hasTokens) return {cliCostUsd, usageByModel: reported.usageByModel};
 
   const usageByModel = Object.fromEntries(
     Object.entries(reported.usageByModel).map(([model, buckets]) => [
@@ -89,7 +101,9 @@ export const ownSpend = (
       subtractBuckets(buckets, earlier.usageByModel[model]),
     ])
   );
-  // A session that reports less than before started its totals again.
+  // A session that reports less than before started its totals again. The CLI
+  // figures read here carry no other sign of it, so totals that start again at
+  // or above the earlier ones are under-counted.
   const isRestarted =
     Object.keys(earlier.usageByModel).some(
       (model) => !(model in usageByModel)
@@ -98,10 +112,5 @@ export const ownSpend = (
       Object.values(buckets).some((count) => count < 0)
     );
 
-  return isRestarted ? reported : (
-      {
-        cliCostUsd: Math.max(0, reported.cliCostUsd - earlier.cliCostUsd),
-        usageByModel,
-      }
-    );
+  return isRestarted ? reported : {cliCostUsd, usageByModel};
 };

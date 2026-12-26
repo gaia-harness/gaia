@@ -121,6 +121,21 @@ test.each([
   }
 );
 
+test('a resumed call that reports a cost and no tokens records only its share of the cost', async () => {
+  const records = await recordsOf([
+    {output: printed('s-1', 0.5, {[HAIKU]: totals(100, 10)})},
+    {output: printed('s-1', 0.6, {}), resume: 's-1'},
+    {
+      output: printed('s-1', 1, {[HAIKU]: totals(300, 30)}),
+      resume: 's-1',
+    },
+  ]);
+
+  expect(records[1]?.cliCostUsd).toBeCloseTo(0.1);
+  expect(records[2]?.cliCostUsd).toBeCloseTo(0.4);
+  expect(records[2]?.usageByModel).toEqual({[HAIKU]: buckets(200, 20)});
+});
+
 test('a session whose totals start again is counted from there', async () => {
   const records = await recordsOf([
     {output: printed('s-1', 0.5, {[HAIKU]: totals(100, 10)})},

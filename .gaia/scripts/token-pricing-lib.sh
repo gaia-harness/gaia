@@ -38,10 +38,12 @@ GAIA_PRICING_JQ_DEFS="$(cat <<'JQDEFS'
     # The dollars of $buckets, or null when no window covers a part of them.
     # $over is over_prompt_tokens from the record: per limit, the share of the
     # buckets from calls with a longer prompt. A record without that share is
-    # priced whole at the first window.
+    # priced whole at the first window. A limit that is not a number, such as a
+    # quoted one in an override, leaves the model unpriced.
     def tiered_dollars($buckets; $over; $windows):
       $windows[0] as $window
-      | if $window == null then null
+      | if $window == null
+           or ($window.prompt_tokens_through | type | . != "null" and . != "number") then null
         else
           $window.prompt_tokens_through as $limit
           | (if $limit == null then null else $over[$limit | prompt_limit_key] end) as $longer
