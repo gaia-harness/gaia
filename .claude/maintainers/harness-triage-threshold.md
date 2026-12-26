@@ -42,4 +42,4 @@ Otherwise **workable**: the close names Claude's signal and recovery. No signal:
 - Outranks `guards-must-fail.md`, `bats-assertions.md` when grading: a violation needs a criterion too.
 - /gaia-debt re-triages a harness issue before fixing and proposes closing workable ones. /gaia-residue never promotes a waived one. /gaia-codify drafts no check for a waived class. /gaia-cleanse and file-tech-debt apply this before filing.
 - Waived findings, only ones this file grades: one line each under a separate `## Waived below triage threshold (not filed)` heading in the PR body (no gaia-debt-key; /gaia-residue ignores it). Never waive silently.
-- Unchanged: GAIA-Audit posting. A Critical or Major left open still parks.
+- Unchanged: GAIA-Audit posting. A Critical or Major left open still parks, except a security finding the merge base is proven to have already.

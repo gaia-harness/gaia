@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {runAudit} from '../index.js';
-import {AuditStop} from '../model.js';
 import type {RunCall} from './fake-effects.js';
 import {argvOf, fail, ok} from './fake-effects.js';
 import {
@@ -211,6 +211,19 @@ describe('runAudit', () => {
     expect(parkCall(effects)).toBeUndefined();
   });
 
+  test('a run that moved files aside says where, in the comment and in its closing lines', async () => {
+    const effects = passingEffects(({command}) =>
+      command === 'find' ? ok('/audit/set-aside/a/notes.txt\n') : undefined
+    );
+
+    await runAudit(effects, OPTIONS, async () => {});
+
+    expect(output.stdout).toContain('moved to `set-aside`');
+    expect(
+      [...effects.files].find(([file]) => file.endsWith('pr-comment.md'))?.[1]
+    ).toContain('moved to `set-aside`');
+  });
+
   test('the driver check fetches the default branch before the threat model merge base is read', async () => {
     const effects = passingEffects();
 
@@ -291,6 +304,20 @@ describe('runAudit', () => {
     expect(output.stdout).toBe(`audit interrupted head ${HEAD}\n`);
   });
 
+  test('an interrupted run names the CI run it left cancelled', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.state.ciLeftCancelled = ['99'];
+
+      throw new AuditStop('interrupted', 'the driver received SIGTERM');
+    });
+
+    expect(recordOf(effects).reason).toBe(
+      'the driver received SIGTERM; rerun GitHub Actions run(s) 99, which the audit cancelled and did not start again'
+    );
+  });
+
   test("an interrupted run records the earlier run's leftovers after its own", async () => {
     const effects = passingEffects();
     const own = {class: 'audit-x', line: 0, path: '-', summary: 'this run'};
@@ -312,7 +339,7 @@ describe('runAudit', () => {
 
     await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(1);
     expect(recordOf(effects)).toMatchObject({
-      reason: 'driver error: details recorded locally',
+      reason: 'driver error: TypeError, details recorded locally',
       verdict: 'parked',
     });
     expect(parkCall(effects)).toBeDefined();

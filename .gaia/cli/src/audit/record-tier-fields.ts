@@ -39,12 +39,15 @@ export const carriedFindings = (
 /**
  * This run's tier and ancestor, whether its first review finished and the
  * head it read, the non-security findings for the next run to re-check, and
- * the head the chain's last PR review read. A run that raised a security
- * finding is never reviewed for a later run's purposes: the next run audits
- * in full.
+ * the head the chain's last PR review read, and `withheldDeferred`, the count
+ * of the findings it withholds as security (`withheldStandingCount`). A run
+ * that raised a security finding is never reviewed for a later run's purposes:
+ * the next run audits in full. Nor is one during which HEAD moved
+ * (`withMovedHead`): no later run starts from it.
  */
 export const tierFields = (
-  published: AuditSummary
+  published: AuditSummary,
+  withheldDeferred = 0
 ): Pick<
   AuditRecord,
   | 'ancestor'
@@ -54,6 +57,7 @@ export const tierFields = (
   | 'reviewed'
   | 'reviewed_head'
   | 'tier'
+  | 'withheld_deferred'
 > => {
   const plan = published.tier ?? {reason: '', tier: 'full'};
   const narrow = plan.tier === 'full' ? undefined : plan;
@@ -76,5 +80,6 @@ export const tierFields = (
     reviewed: reviewedHead !== undefined,
     ...(reviewedHead === undefined ? {} : {reviewed_head: reviewedHead}),
     tier: plan.tier,
+    ...(withheldDeferred === 0 ? {} : {withheld_deferred: withheldDeferred}),
   };
 };

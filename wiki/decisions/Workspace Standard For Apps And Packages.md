@@ -2,7 +2,7 @@
 type: decision
 status: active
 created: 2026-11-02
-updated: 2026-12-10
+updated: 2026-12-26
 promoted_at: 2026-11-02T05:10:53Z
 promoted_hash: sha256:4e7933c5aaa15926a59e6c9ffe11397678c47181ec4b36e737463fdf14ea4c46
 pr_number: 3234
@@ -30,7 +30,7 @@ GAIA names one pnpm workspace layout and supports that layout rather than any la
 **The crossing reuses the ordinary merge.** A three-way merge with no rename awareness reads every moved path as an upstream deletion and would offer to delete the adopter's app, and the first crossing runs the old installed skill, which knows nothing of the move. So the 2.4.0 migration note is blocking: the installed skill stops at its selector and the note owns the hop from any 2.x baseline. The note drives `gaia update crossing` from the verified target bundle: `preflight` checks the tree and changes nothing, `move` relocates the app with `git mv` and edits the registry and the workspace packages list entry by entry, and `rekey` rewrites a copy of the baseline bundle, each deferred entry's baseline and the decision log from the old root to `apps/web/`. The ordinary three-way walk then runs against the rekeyed baseline, so every key matches and the existing merge table keeps its three promises with no new merge logic: a deleted file stays deleted, a changed file merges, an unmanifested file is untouched. The adopter's packages list keeps every entry they added: the old app entry becomes `apps/*`, or is dropped when `apps/*` is already listed, and each of `apps/*` and `packages/*` still missing is appended. The move and the merge land as one commit under the merged hooks, because a rename-only commit would run the old pre-commit hook against a tree that does not build. The resume path is one preflight arm, the old root absent with the app already at `apps/web` on a manifest still keyed on the old root, which also serves an adopter who moved the app by hand. [[Update Workflow]] owns the adopter-facing description.
 
 <!-- gaia:maintainer-only:start -->
-**The old root stays retired.** `.gaia/scripts/check-retired-paths.sh` treats the old app root as a retired path root, including in rule bodies, rule `paths:` frontmatter and every tracked Markdown file, so a citation of it in a tracked doc fails the check; `.gaia/retired-paths-allowlist.tsv` holds the frozen history files and migration notes that keep it on purpose.
+**The old root stays retired.** `.gaia/scripts/check-retired-paths.sh` treats the old app root as a retired path root, including in rule bodies, rule `paths:` frontmatter and tracked Markdown outside `tests` and `fixtures` directories and `CHANGELOG.md`, so a citation of it there fails the check; `.gaia/retired-paths-allowlist.tsv` names the lines that keep it on purpose, such as those in the migration notes.
 <!-- gaia:maintainer-only:end -->
 
 **Proof.** The CLI suites cover the crossing verbs, the fitness rules and the package-target resolution; bats suites cover web-stack reach (rule locations, scaffold and rename refusals, settings stubs), the retired root and per-gate witnesses at `apps/web`; the distribution suite proves a fresh project from a staged bundle, the crossing's move and edits on a monorepo fixture and a stock tree, per-member pre-commit and audit reach, and the workspace gate catching a type and a test break in two consumers.

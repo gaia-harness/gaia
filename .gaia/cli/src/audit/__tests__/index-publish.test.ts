@@ -1,8 +1,8 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop, unfinishedPark} from '../audit-stop.js';
 import {waitForCi} from '../ci.js';
 import type {AuditFlow} from '../index.js';
 import {runAudit} from '../index.js';
-import {AuditStop, unfinishedPark} from '../model.js';
 import type {FlowContext} from '../state.js';
 import {timeStage} from '../state.js';
 import {succeeded} from '../step-helpers.js';
@@ -24,24 +24,26 @@ import {
 
 captureOutput();
 
+const driverReason = (errorClass: string): string =>
+  `driver error: ${errorClass}, details recorded locally`;
+
 describe('runAudit', () => {
   // Raw output reaches the audit as a thrown error or as a failed step that
   // parks. Either way the published surfaces get none of it.
   const rawOutput = 'boom PLANTED-MARKER /private/a.ts';
-  const driverReason = 'driver error: details recorded locally';
 
   test.each<[string, number, string, boolean, AuditFlow]>([
     [
       'a driver error',
       1,
-      driverReason,
+      driverReason('TypeError'),
       true,
       throwing(new TypeError(rawOutput)),
     ],
     [
       "a driver error carrying a failed command's stderr",
       1,
-      driverReason,
+      driverReason('Error'),
       true,
       async () => {
         succeeded('gh pr view', fail(rawOutput));

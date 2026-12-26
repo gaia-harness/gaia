@@ -1,8 +1,8 @@
 import {describe, expect, test} from 'vitest';
 import path from 'node:path';
 import {auditFlow} from '../audit-flow.js';
+import {AuditStop} from '../audit-stop.js';
 import {runAudit} from '../index.js';
-import {AuditStop} from '../model.js';
 import type {Finding} from '../state.js';
 import {ok} from './fake-effects.js';
 import {
@@ -106,7 +106,7 @@ describe('a park that stopped on findings', () => {
     }
   );
 
-  // After a park that ran every stage. `test` is the required check: with no
+  // After a park with `isEveryStageRun` set. `test` is the required check: with no
   // run on the head, preflight lets the start through only because it saw no
   // accept to end it. A run that audits again stops at the brief, whose prompt
   // this world does not hold.
@@ -128,7 +128,7 @@ describe('a park that stopped on findings', () => {
       'passed',
       1,
       'parked',
-      'driver error: details recorded locally',
+      'driver error: Error, details recorded locally',
       'cannot read the review-brief prompt',
     ],
     [
@@ -137,7 +137,7 @@ describe('a park that stopped on findings', () => {
       'unstarted',
       1,
       'parked',
-      'driver error: details recorded locally',
+      'driver error: Error, details recorded locally',
       'cannot read the review-brief prompt',
     ],
   ])(

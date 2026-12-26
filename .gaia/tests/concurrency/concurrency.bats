@@ -669,7 +669,9 @@ JS
     .gaia/scripts/state-registry-lib.sh \
     .claude/hooks/provision-worktree.sh \
     .claude/hooks/lib/gaia-packages.sh \
-    .claude/hooks/lib/safe-read.sh
+    .claude/hooks/lib/safe-read.sh \
+    .gaia/scripts/worktree-ports-lib.sh \
+    .gaia/scripts/exclusive-lock-lib.sh
   gaia_copy_registry "$MAIN"
 
   # A stand-in react-router CLI: provisioning borrows the resolved main
@@ -677,7 +679,8 @@ JS
   # so a fixture-local stub at the same borrowed path is a faithful proxy for
   # the real typegen call.
   # Typegen runs per registered package (the built-in default is `web`)
-  # that carries a react-router config, from that package's directory.
+  # that carries a react-router config or wires GAIA's port plugin, from that
+  # package's directory.
   mkdir -p "$MAIN/apps/web/node_modules/.bin"
   echo 'export default {};' > "$MAIN/apps/web/react-router.config.ts"
   cat > "$MAIN/apps/web/node_modules/.bin/react-router" <<'SH'

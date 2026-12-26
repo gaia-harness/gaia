@@ -5,8 +5,8 @@
 import {escapeRegExp} from '../util/escape-regexp.js';
 import {filesNamed} from './citation.js';
 import {FixAbandoned} from './fix-abandoned.js';
-import {findingClass} from './fix-commit.js';
 import {isCompanion, MANIFEST} from './fix-companions.js';
+import {findingClass} from './fix-entry.js';
 import {isFollowThrough} from './fix-follow-through.js';
 import {isGeneratedPath, isRebuiltBy} from './fix-generated.js';
 import {listHead, readHead} from './fix-head.js';

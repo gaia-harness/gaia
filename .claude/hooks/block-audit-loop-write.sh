@@ -254,10 +254,9 @@ if ! type runs_guarded_script >/dev/null 2>&1; then
   printf 'BLOCKED: block-audit-loop-write.sh cannot load lib/audit-loop-write-scan.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-# The scan sources safe-read.sh itself. Without it runs_guarded_script matches
-# with SCRIPT_KIND unset, and set -u ends the hook with a non-blocking error,
-# which fails open.
-if ! type gaia_safe_read_lines >/dev/null 2>&1; then
+# The scan sources safe-read.sh itself. Without it no reading can split a
+# command, so refuse here, naming the missing library.
+if ! type gaia_safe_read_segments >/dev/null 2>&1 || ! type gaia_safe_strip_quotes >/dev/null 2>&1 || ! type gaia_safe_read_lines >/dev/null 2>&1; then
   printf 'BLOCKED: block-audit-loop-write.sh cannot load lib/safe-read.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
@@ -360,7 +359,14 @@ case "$tool_name" in
     command_line="$GAIA_HOOK_COMMAND"
     [[ -n "$command_line" ]] || exit 0
 
-    runs_guarded_script "$command_line" && deny "$SCRIPT_KIND"
+    if runs_guarded_script "$command_line"; then
+      # With no kind named, the 0 came from a read that failed, not from a match.
+      if [ -z "${SCRIPT_KIND-}" ]; then
+        printf 'BLOCKED: block-audit-loop-write.sh cannot split this command into its parts, so it cannot check it. Retry the call; if it is refused again, stop and report it.\n' >&2
+        exit 2
+      fi
+      deny "$SCRIPT_KIND"
+    fi
     runs_guarded_script "$command_line" context_writer_execute_matcher && deny context-writer
     if names_context_writer "$command_line" && runs_guarded_script "$command_line" context_writer_source_matcher; then
       deny context-writer

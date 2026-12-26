@@ -9,7 +9,8 @@ import {PR_BODY_FILE} from '../state.js';
 import type {NarrowPlan} from '../tier.js';
 import {summary} from './comment-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
-import {flowContext} from './fix-world.js';
+import {flowContext, proveNothing} from './fix-world.js';
+import {sideBySideSteps} from './side-by-side-steps.js';
 
 const ANCESTOR = 'c'.repeat(40);
 
@@ -41,11 +42,13 @@ const harness = ({proseCommits = false}: {proseCommits?: boolean} = {}): {
   });
   let proseChecks = 0;
   const steps: FlowSteps = {
+    ...sideBySideSteps(() => steps),
     challengeFindings: async () => {},
     checkDirection: async () => {},
     judgeFinding: async () => {
       throw new Error('nothing to judge');
     },
+    recordPreexisting: proveNothing,
     repairFinalGate: async () => {
       log.push('final gate');
 

@@ -19,3 +19,4 @@ You are given the entries to install: `name`, `current`, `latest`, `is_pinned`. 
 - each package updated or skipped
 - each entry marked as a security chain-head bump: landed, skipped or reverted
 - the quality gate's result
+- the override audit's `Not run` note, when it gave one

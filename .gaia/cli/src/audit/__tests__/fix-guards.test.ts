@@ -4,6 +4,7 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {APPROVED_WORDING_HEADING, bodySection} from '../approved-wording.js';
+import {AuditStop} from '../audit-stop.js';
 import {publicStem} from '../challenge.js';
 import type {Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
@@ -15,7 +16,6 @@ import {
 } from '../fix-guards.js';
 import {changedByBranch} from '../fix-siblings.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
 import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {argvOf} from './fake-effects.js';
@@ -55,6 +55,7 @@ const context = (approved: string): FlowContext => {
     approvedFile,
     auditFolder: scratch,
     base: 'HEAD',
+    branch: 'feat/x',
     briefFile: path.join(scratch, 'brief.md'),
     call: async () => {
       throw new Error('no model call');
@@ -407,7 +408,11 @@ const runLaterFix = async (
     ...scripted,
     readFile: (file) => scripted.files.get(file) ?? realEffects.readFile(file),
     run: (command, args, options) => {
-      const result = (isRealGit(command, args) ? realEffects : scripted).run(
+      // The run's audit folder is real, so a folder made there is too.
+      const isReal =
+        isRealGit(command, args) ||
+        args.some((argument) => argument.startsWith(`${scratch}/`));
+      const result = (isReal ? realEffects : scripted).run(
         command,
         args,
         options
@@ -429,7 +434,13 @@ const runLaterFix = async (
     (spec) => {
       edit();
 
-      return fixer(world, scripted)(spec);
+      // A fixer declares the files it adds, or the gate refuses them.
+      const added = realEffects
+        .run('git', ['-C', root, 'ls-files', '--others', '--exclude-standard'])
+        .stdout.split('\n')
+        .filter(Boolean);
+
+      return fixer(world, scripted, {declared: ['src/a.ts', ...added]})(spec);
     },
   ]);
   const head = (): string =>
@@ -441,7 +452,16 @@ const runLaterFix = async (
 
   try {
     const outcome = await runFix(
-      {...flow, call, effects, machineryRoot: MACHINERY},
+      {
+        ...flow,
+        branch: realEffects
+          .run('git', ['-C', root, 'branch', '--show-current'])
+          .stdout.trim(),
+        call,
+        effects,
+        machineryRoot: MACHINERY,
+        preAuditHead: before,
+      },
       label,
       findings
     );
@@ -639,7 +659,12 @@ describe('the tree checks', () => {
       commit(OTHER_MACHINERY_SCRIPT, 'echo one\n');
       const flow = driverChanged({isUncommitted: false});
 
-      await expect(runLaterFix(flow, label, edit)).resolves.toEqual({
+      await expect(
+        // The finding names the new prompt, so the scope budget admits it.
+        runLaterFix(flow, label, edit, {}, [
+          finding({direction: `add ${NEW_PROMPT}`}),
+        ])
+      ).resolves.toEqual({
         commits: [],
         parked: expect.stringContaining(
           'no specialist audit was offered for: .gaia/'
@@ -767,11 +792,18 @@ describe('the tree checks', () => {
       'a security finding precedes one that is not',
       [{isSecurity: true}, {id: 'review#2', isSecurity: false}],
     ],
+    [
+      'the run holds a security finding on it that the fix does not target',
+      [{isSecurity: false}],
+      [{file: OTHER_MACHINERY_SCRIPT, id: 'review#9', isSecurity: true}],
+    ],
   ])(
     'the park reason for a refused unoffered path does not name the path when %s',
-    async (_kind, overrides) => {
+    async (_kind, overrides, held = []) => {
       commit(OTHER_MACHINERY_SCRIPT, 'echo one\n');
       const flow = driverChanged({isUncommitted: false});
+
+      flow.state.findings.push(...held.map((override) => finding(override)));
       let events = '';
 
       const result = await runLaterFix(

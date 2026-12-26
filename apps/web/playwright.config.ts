@@ -3,7 +3,7 @@ import {config} from 'dotenv';
 import {fileURLToPath} from 'node:url';
 import {LANGUAGES} from './app/languages';
 import {requireDevPorts, resolveSiteUrl} from './dev-ports';
-import {decideServerReuse} from './dev-ports-reuse';
+import {decideServerReuse, STORYBOOK_READY_PATH} from './dev-ports-reuse';
 
 // Captured before dotenv loads the .env (symlinked from main in a worktree),
 // whose SITE_URL carries main's port and would otherwise reach the spawned server.
@@ -112,6 +112,23 @@ export default defineConfig({
   },
 
   webServer: [
+    // Serves the built Storybook for the Storybook specs. The server starts
+    // without a build so the other specs run; every Storybook spec fails, never
+    // skips, naming the build command. It shares the Storybook port with
+    // `pnpm storybook`: if that is running, this server exits with a message
+    // naming the conflict and the run aborts, so stop `pnpm storybook` first.
+    // Listed first, so it is up before the slow dev-server start: a direct
+    // `pnpm build-storybook` sees a run that holds no lock only by its server.
+    {
+      command: `pnpm exec tsx .playwright/storybook-server.ts ${ports.storybookPort}`,
+      reuseExistingServer: decideServerReuse({
+        isContinuousIntegration: !!process.env.CI,
+        port: ports.storybookPort,
+        treeRoot: ports.treeRoot,
+      }),
+      timeout: WEB_SERVER_START_TIMEOUT_MILLISECONDS,
+      url: `http://127.0.0.1:${ports.storybookPort}${STORYBOOK_READY_PATH}`,
+    },
     {
       command: 'pnpm dev',
       reuseExistingServer: decideServerReuse({
@@ -121,21 +138,6 @@ export default defineConfig({
       }),
       timeout: WEB_SERVER_START_TIMEOUT_MILLISECONDS,
       url: devUrl,
-    },
-    // Serves the built Storybook for the Storybook specs. The server starts
-    // without a build so the other specs run; every Storybook spec fails, never
-    // skips, naming the build command. It shares the Storybook port with
-    // `pnpm storybook`: if that is running, this server exits with a message
-    // naming the conflict and the run aborts, so stop `pnpm storybook` first.
-    {
-      command: `pnpm exec tsx .playwright/storybook-server.ts ${ports.storybookPort}`,
-      reuseExistingServer: decideServerReuse({
-        isContinuousIntegration: !!process.env.CI,
-        port: ports.storybookPort,
-        treeRoot: ports.treeRoot,
-      }),
-      timeout: WEB_SERVER_START_TIMEOUT_MILLISECONDS,
-      url: `http://127.0.0.1:${ports.storybookPort}/__ready`,
     },
   ],
 

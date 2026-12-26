@@ -2,11 +2,15 @@ import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import type {ProcessResult} from '../../util/run-process.js';
+import type {FlowSteps} from '../flow-steps.js';
 import {
   cliBundleStep,
   finalTierSteps,
-  fixTierSteps,
+  knipStep,
+  lintStep,
   maintainerFixTierSteps,
+  typecheckStep,
+  unitStep,
   valueSetsStep,
 } from '../gate.js';
 import type {CallResult, CallSpec} from '../model.js';
@@ -101,7 +105,10 @@ const stepNames = new Map(
   [
     cliBundleStep,
     valueSetsStep,
-    ...fixTierSteps,
+    lintStep,
+    typecheckStep,
+    knipStep,
+    unitStep,
     ...maintainerFixTierSteps,
     ...finalTierSteps,
   ].map((step) => [[step.command, ...step.args].join(' '), step.name])
@@ -208,6 +215,12 @@ const answerRead = (
 ): ProcessResult | undefined => {
   if (joined.startsWith('show HEAD:')) return answerShow(world, joined);
 
+  if (joined.startsWith('ls-files --cached --others ')) {
+    const name = (args.at(-1) ?? '').replace(':(literal)', '');
+
+    return ok(world.untracked.includes(name) ? name : '');
+  }
+
   // The tracked files a basename or trailing path stands for.
   if (joined.includes(' ls-files -z --with-tree=HEAD -- ')) {
     const name = (args.at(-1) ?? '').replace(':(glob)**/', '');
@@ -308,7 +321,9 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
     return ok(world.staged.join('\n'));
   }
 
-  if (joined.startsWith('add -A -- ')) return answerAdd(world, args);
+  if (joined.startsWith('--literal-pathspecs add -A -- ')) {
+    return answerAdd(world, args.slice(1));
+  }
 
   if (joined === 'write-tree') return ok('tree-snapshot\n');
 
@@ -403,12 +418,15 @@ const fixedOutputs = new Map([
 
 // `ls` of the prompts folder lists prompts; any other, the checklists. A
 // `mktemp` answers only inside the run's temp root or a folder it made there,
-// so a scratch folder made anywhere else parks the fix.
+// so a scratch folder made anywhere else parks the fix; one for files moved
+// aside answers its template.
 const fixedOutput = (
   command: string,
   args: readonly string[]
 ): string | undefined => {
   if (command === 'mktemp') {
+    if (args[1]?.startsWith(`${AUDIT}/`) === true) return `${args[1]}\n`;
+
     return (
         [TEMPORARY_ROOT, SCRATCH].some(
           (parent) => args[1]?.startsWith(`${parent}/`) === true
@@ -503,6 +521,25 @@ const answerRemove = (
   return ok();
 };
 
+// Takes a file out of the checkout and keeps its content where it went.
+const answerMove = (
+  world: World,
+  effects: FakeEffects,
+  [source = '', target = '']: readonly string[]
+): ProcessResult => {
+  const text = effects.files.get(source);
+  const moved = answerRemove(world, effects, [source]);
+
+  if (text !== undefined) effects.files.set(target, text);
+
+  return moved;
+};
+
+const TAKES_OUT = new Map([
+  ['mv', answerMove],
+  ['rm', answerRemove],
+]);
+
 export const worldEffects = (world: World): FakeEffects => {
   const effects: FakeEffects = fakeEffects({
     onRun: (call: RunCall) => {
@@ -511,7 +548,9 @@ export const worldEffects = (world: World): FakeEffects => {
       if (isAsync) return answerBounded(world, effects, argvOf(call));
       if (command === 'git') return answerGit(world, args.slice(2));
 
-      if (command === 'rm') return answerRemove(world, effects, args);
+      const takeOut = TAKES_OUT.get(command);
+
+      if (takeOut !== undefined) return takeOut(world, effects, args);
 
       const fixed = fixedOutput(command, args);
 
@@ -594,6 +633,7 @@ export const flowContext = (
 ): FlowContext => ({
   auditFolder: AUDIT,
   base: 'base',
+  branch: BRANCH,
   briefFile: `${AUDIT}/brief.md`,
   call,
   effects,
@@ -625,6 +665,12 @@ export const finding = (overrides: Partial<Finding> = {}): Finding => ({
   summary: 'a defect',
   ...overrides,
 });
+
+/** The pre-existing check of a flow whose test is not about it: it proves nothing. */
+export const proveNothing: FlowSteps['recordPreexisting'] = async (
+  _context,
+  findings
+) => [...findings];
 
 type Entry = {
   changed_paths?: string[];

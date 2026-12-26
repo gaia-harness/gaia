@@ -16,9 +16,9 @@
 #   bash .gaia/tests/bats-shards.sh files <shard-id>     # that shard's .bats paths
 #   bash .gaia/tests/bats-shards.sh group <shard-id>     # its exchange group's ids
 #   bash .gaia/tests/bats-shards.sh run <shard-id>       # bats those paths, one invocation
-#   bash .gaia/tests/bats-shards.sh run-for-change <shard-id> <git-diff-arg>...
-#   bash .gaia/tests/bats-shards.sh files-for-change <shard-id> <git-diff-arg>...
-#   bash .gaia/tests/bats-shards.sh plan <shard-id> --full | <git-diff-arg>...
+#   bash .gaia/tests/bats-shards.sh run-for-change <shard-id> [--within <range>] <git-diff-arg>...
+#   bash .gaia/tests/bats-shards.sh files-for-change <shard-id> [--within <range>] <git-diff-arg>...
+#   bash .gaia/tests/bats-shards.sh plan <shard-id> --full | [--within <range>] <git-diff-arg>...
 #   bash .gaia/tests/bats-shards.sh -h | --help
 #
 # The change-scoped commands are what a leg runs for a change that is not a
@@ -38,6 +38,13 @@
 # never greens a leg on nothing. Each whole-shard fallback prints one stderr
 # line, `bats-shards: <cause>; running all of <shard-id>`, with the cause
 # `harness-change` or `change-unreadable`.
+#
+# `--within <range>`, right after the shard id, caps the share at what that
+# range alone would run: a suite both changes select runs, a suite only one
+# selects does not. CI passes the whole pull request, because the change since
+# its last green run can hold the base branch's own changes too. When only one of
+# the two changes is a whole-shard answer, the other decides alone, so a leg runs
+# whole only when both are.
 #
 # `plan` answers once, before the leg installs anything, what the leg will run
 # and what that needs: it prints `mode` (`full`, `scoped` or `none`), `reason`,
@@ -183,12 +190,13 @@ PINNED_AUTONOMY_GATE=(autonomy-gate.bats autonomy-sweep.bats)
 # `wiki/decisions/Sharded CI Test Matrix.md` carries the measurements.
 SCRIPTS_COST_OUTLIERS=(lint-errexit-status-read.bats audit-quick-corpus.bats research-reaper.bats audit-fix-verify.bats web-stack-reach.bats)
 
-# The hooks group's cost outliers, under the same membership rule: one runs the
-# merge-gate hook against a fixture repository per case, one runs real git
-# pushes, so a small file can hold more minutes than a large one. Weighed by
+# The hooks group's cost outliers, under the same membership rule: the three
+# pr-merge-audit-check suites listed run the merge-gate hook against a fixture
+# repository per case, and the other runs real git pushes, so a small file can
+# hold more minutes than a large one. Weighed by
 # bytes alone they can draw onto one leg; anchored, no two of them share one.
 # `wiki/decisions/Sharded CI Test Matrix.md` carries the measurements.
-HOOKS_COST_OUTLIERS=(pr-merge-audit-check.bats githooks-pre-push-e2e.bats)
+HOOKS_COST_OUTLIERS=(pr-merge-audit-check.bats githooks-pre-push-e2e.bats pr-merge-audit-check-scope.bats pr-merge-audit-check-binding.bats)
 
 # The weighted groups, each listed once and in matrix order. Adding a shard
 # to a group is a one-word edit here: SHARD_IDS is built from these rather than
@@ -243,9 +251,9 @@ usage() {
   printf '       bash .gaia/tests/bats-shards.sh files <shard-id>\n'
   printf '       bash .gaia/tests/bats-shards.sh group <shard-id>\n'
   printf '       bash .gaia/tests/bats-shards.sh run <shard-id>\n'
-  printf '       bash .gaia/tests/bats-shards.sh run-for-change <shard-id> <git-diff-arg>...\n'
-  printf '       bash .gaia/tests/bats-shards.sh files-for-change <shard-id> <git-diff-arg>...\n'
-  printf '       bash .gaia/tests/bats-shards.sh plan <shard-id> --full | <git-diff-arg>...\n'
+  printf '       bash .gaia/tests/bats-shards.sh run-for-change <shard-id> [--within <range>] <git-diff-arg>...\n'
+  printf '       bash .gaia/tests/bats-shards.sh files-for-change <shard-id> [--within <range>] <git-diff-arg>...\n'
+  printf '       bash .gaia/tests/bats-shards.sh plan <shard-id> --full | [--within <range>] <git-diff-arg>...\n'
   printf '       bash .gaia/tests/bats-shards.sh -h | --help\n'
 }
 
@@ -650,7 +658,7 @@ EOF
   run_bats_gated ${argv[@]+"${argv[@]}"}
 }
 
-# plan_for_change <shard-id> <git-diff-arg>...: one `full<TAB><path>` or
+# plan_for_one_change <shard-id> <git-diff-arg>...: one `full<TAB><path>` or
 # `whole-tree<TAB><path>` line per suite of the shard the change owes, paths
 # absolute. Returns 3 when the classifier or the selector could not read the
 # change, 4 when the change touches harness machinery or a shared shell library
@@ -658,7 +666,7 @@ EOF
 # refused the shard. A dependency line from the classifier owes the shard's
 # installed-dependencies suites in full: an install input can break any of
 # them without naming it.
-plan_for_change() {
+plan_for_one_change() {
   local id="$1" shard_files classified selected status suite_path dependency_change
   shift
   status=0
@@ -700,6 +708,58 @@ EOF
     fi
   done <<EOF
 $shard_files
+EOF
+}
+
+# plan_for_change <shard-id> [--within <range>] <git-diff-arg>...: the plan of
+# the change, capped at the range's own plan, in the form and with the statuses
+# of plan_for_one_change. A whole-shard answer caps nothing, so when only one of
+# the two is whole the other is the result.
+plan_for_change() {
+  local id="$1" range plan cap status cap_status kind suite_path
+  shift
+  if [ "${1:-}" != --within ]; then
+    plan_for_one_change "$id" "$@"
+    return
+  fi
+  range="$2"
+  shift 2
+  status=0
+  plan="$(plan_for_one_change "$id" "$@")" || status=$?
+  # The same change twice, when no earlier green run narrows it.
+  if [ "$*" = "${range/../ }" ]; then
+    [ -z "$plan" ] || printf '%s\n' "$plan"
+    return "$status"
+  fi
+  cap_status=0
+  cap="$(plan_for_one_change "$id" "$range")" || cap_status=$?
+  case "$cap_status" in
+    0) ;;
+    3 | 4)
+      [ -z "$plan" ] || printf '%s\n' "$plan"
+      return "$status"
+      ;;
+    *) return "$cap_status" ;;
+  esac
+  case "$status" in
+    0) ;;
+    3 | 4)
+      [ -z "$cap" ] || printf '%s\n' "$cap"
+      return 0
+      ;;
+    *) return "$status" ;;
+  esac
+  # Both plans hold every whole-tree suite of the shard, so a suite missing from
+  # the cap is one only this change selects.
+  while IFS="$TAB" read -r kind suite_path; do
+    [ -n "$suite_path" ] || continue
+    if grep -qxF -- "full$TAB$suite_path" <<<"$cap"; then
+      printf '%s%s%s\n' "$kind" "$TAB" "$suite_path"
+    elif grep -qxF -- "whole-tree$TAB$suite_path" <<<"$cap"; then
+      printf 'whole-tree%s%s\n' "$TAB" "$suite_path"
+    fi
+  done <<EOF
+$plan
 EOF
 }
 
@@ -841,6 +901,9 @@ run_bats_gated() {
 
 main() {
   local subcommand="${1:-}"
+  if [ "${3:-}" = --within ] && { [ $# -lt 5 ] || [ -z "$4" ]; }; then
+    die_usage '--within needs a range and at least one git diff argument after it'
+  fi
   case "$subcommand" in
     -h | --help)
       usage

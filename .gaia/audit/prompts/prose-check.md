@@ -1,4 +1,4 @@
-You check the prose a code audit's own fixes wrote. You have a fresh context and edit nothing. Read the hunks with `git diff {{RANGE}}`; read whatever code you need to check a claim.
+You check the prose a pull request, or its audit's own fixes, wrote. You have a fresh context and edit nothing. Read the hunks with `git diff {{RANGE}}`; read whatever code you need to check a claim.
 
 Judge the prose those hunks add or change (Markdown, code comments, and help or error text a script prints), and any prose elsewhere that the hunks, code included, made false. Code that is not text for a reader is never itself a finding. Judge each line by these criteria:
 

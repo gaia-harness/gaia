@@ -1,10 +1,10 @@
 import {describe, expect, test, vi} from 'vitest';
 import {readdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {AuditStop} from '../audit-stop.js';
 import {realEffects, withTemporaryRoot} from '../effects.js';
 import type {AuditFlow} from '../index.js';
 import {runAudit} from '../index.js';
-import {AuditStop} from '../model.js';
 import {argvOf, fail, fakeEffects} from './fake-effects.js';
 import {
   captureOutput,

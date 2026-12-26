@@ -2,21 +2,23 @@
 type: dependency
 status: active
 package: pnpm
-role: override-application-gotcha
+role: override-application
 created: 2026-06-22
-updated: 2026-06-22
+updated: 2026-12-24
 tags: [dependency, pnpm, overrides, security, lockfile]
 ---
 
 # pnpm-overrides
 
-The `overrides:` map in `pnpm-workspace.yaml` pins transitive dependency versions, most often to enforce a **security floor**: hold a transitive at or above a patched version to clear a known advisory. A change to that map only takes effect once it reaches `pnpm-lock.yaml` as a top-level `overrides:` block. The gotcha is which command writes it.
+The `overrides:` map in `pnpm-workspace.yaml` pins transitive dependency versions, most often to enforce a **security floor**: hold a transitive at or above a patched version to clear a known advisory. A change to that map only takes effect once it reaches `pnpm-lock.yaml` as a top-level `overrides:` block.
 
-## The gotcha
+## Applying a change
 
-`pnpm install` does **not** re-resolve when only the `overrides:` map changed. It short-circuits with `Already up to date` and leaves the lockfile byte-for-byte unchanged. `pnpm install --force` behaves the same: it re-links `node_modules` but still does not re-resolve an overrides-only edit. The result is silent: the config declares a floor, the lockfile carries no `overrides:` block, and the vulnerable transitive resolves anyway.
+`pnpm install` and `pnpm dedupe` both apply a change that touches only the `overrides:` map: adding, changing or removing a key re-resolves what the key covers and rewrites the lockfile's `overrides:` block.
 
-`pnpm dedupe` is the reliable primitive. It performs a full install that re-resolves the graph, writes the `overrides:` block into the lockfile, applies the pin, and drops any now-redundant duplicate that the override made unreachable. Regenerating the lockfile from scratch (delete `pnpm-lock.yaml`, then `pnpm install`) also re-resolves, but `pnpm dedupe` is the targeted, non-destructive choice.
+A frozen install applies nothing. `pnpm install` freezes the lockfile under `CI=true`, so a map the lockfile does not record fails there with `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH`. Commit the lockfile the change produced.
+
+GAIA's procedures run `pnpm dedupe`, which also collapses duplicates elsewhere in the tree.
 
 ## Verify a floor is applied
 
@@ -39,10 +41,10 @@ If the config declares a key the lockfile block omits, or `pnpm why` shows a ver
 
 ## Tradeoff
 
-`pnpm dedupe` re-optimizes the entire tree, so applying one override can produce a wider lockfile diff than the single key warrants (it also removes transitives that deduplicate away). That broader diff is expected and correct, the alternative is an unapplied floor.
+`pnpm dedupe` re-optimizes the entire tree, so applying one override can produce a wider lockfile diff than the single key warrants (it also removes transitives that deduplicate away). That broader diff is expected and correct.
 
-## Where this bites
+## Override audit
 
-The `update-deps` skill's override audit (Phase 0 and Phase 6) toggles each override key out, re-resolves, and tests whether removal regresses a peer dependency or adds an advisory finding. The audit re-resolves with `pnpm dedupe`, because with `pnpm install` the tree never moves: the audit reads a stale graph, its keep/remove decisions are unreliable, and a restored key can be left unapplied, silently disabling its floor. Before it finishes, the audit asserts the lockfile `overrides:` block matches config.
+The `update-deps` skill's override audit (Phase 0 and Phase 6) toggles each override key out, re-resolves, and tests whether removal regresses a peer dependency or adds an advisory finding. The audit re-resolves with `pnpm dedupe`, from its baseline capture on, so that a duplicate a first dedupe moves does not read as something a removed key caused. Before it finishes, the audit asserts the lockfile `overrides:` block matches config.
 
 See [[pnpm]], [[pnpm-audit]].

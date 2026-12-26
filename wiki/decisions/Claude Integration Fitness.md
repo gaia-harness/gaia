@@ -2,7 +2,7 @@
 type: decision
 status: active
 created: 2026-05-12
-updated: 2026-12-23
+updated: 2026-12-25
 tags: [decision, claude, fitness]
 ---
 
@@ -29,9 +29,29 @@ The grade is a pure function of the finding set. The CLI owns the bands and the 
 
 GAIA's own CI also holds harness code to a split threshold, through the `authoring.harness.*` rules. They run only where the maintainer marker those rules name is tracked, so an adopter is never failed on a GAIA-shipped file it cannot split. The threshold and the growth fraction live in `budgets.ts`; the rules' detections say which files count.
 
-The rules compare each file with its size at `--base` (CI passes the pull request's base, the verification runner the merge base) and judge only what the change added. A file that ends over the threshold after being added or grown warns (`authoring.harness.max-lines`); one that existed at the base and grew by more than the growth fraction fails (`authoring.harness.growth`). Without `--base` neither rule reports. A soft limit, because a fix that pushes a file past it is no reason to stall the change; the split is tracked instead. A renamed file is measured under its old path when it keeps most of the old file's content, except one renamed from a test or fixture file name or from a file that is not code, which reads as new.
+The rules compare each file with its size at `--base` (CI passes the pull request's base, the verification runner the merge base) and judge only what the change added; without `--base` none reports. Every line counts, comments and blank lines included, except the exemption comments below. For a file that ends over the threshold:
 
-On every push to main, `.github/workflows/harness-split-issues.yml` runs `.gaia/scripts/harness-split-issues.sh`, which files one tech-debt split issue per file either rule names, through `file-tech-debt.sh`, or updates the open one's line count.
+- **New since the base:** it fails (`authoring.harness.new-file`). Its author chose its size, and splitting it costs nothing yet.
+- **Existing, grown by more than the growth fraction:** it fails (`authoring.harness.growth`).
+- **Existing, grown by less:** it warns (`authoring.harness.max-lines`), because a fix that pushes a file slightly over is no reason to stall the change.
+- **Existing, not grown:** nothing is reported, whatever its length, unless the change added an exemption comment.
+
+Test files follow the same rules under ids of their own, `authoring.harness.tests.*`.
+
+A renamed file is measured under its old path when it keeps most of the old file's content. Two renames read as new: one from a file that is not code, and one from a test or fixture file name to a file that is no test.
+
+On every push to main, `.github/workflows/harness-split-issues.yml` runs `.gaia/scripts/harness-split-issues.sh`, which files one tech-debt split issue for each existing file that grew over the threshold, through `file-tech-debt.sh`, or updates the open one's line count. It does the same for each file the push added, grew or newly exempted under an exemption comment, a test included. Any other test file gets no issue: long test files are split when someone works on them.
+
+**The exemption comment** lets a file stay over the threshold until it is split: `gaia-line-limit: exempt until this file is split`, as a comment on the first line or below a shebang. The file then warns (`authoring.harness.exempt`) in the pull request that added the comment or grew it, instead of failing. A file back within the threshold that still holds the comment warns too (`authoring.harness.stale-exemption`). The audit writes these comments; do not add one by hand to get past the limit. A second comment, an `eslint-disable max-lines` whose reason names `gaia-line-limit`, does the same for a file over ESLint's own lower limit.
+
+**In an audit**, a fix to a harness file is dropped for its length in two cases. Either the branch's own check is too old to read the exemption comment: merge the base branch, then audit again. Or the length is not proven to be the fix's own, so it gets an ordinary repair, and the fix is dropped when that repair does not bring the file back within: the author had already pushed the file over ESLint's own limit, or their copy cannot be checked; ESLint's report cannot be read; the harness runner prints no `FAILURES` line (no `jq`); or its line-limit list holds a file the fix did not change. The fix gate measures every harness file from the pull request's base, as CI does, and a file already failing at the head the audit started on is the author's and is excused. When length is all that fails:
+
+- **A TypeScript file is split**, once, a security writer's own test included. The split is outside the fix's scope budget and the count of gate repairs. Anything else that failed in the same round is repaired first.
+- **Any other file is exempted** with the comment, and so is one that `.gaia/release-exclude` lists on its own line, since a new file beside it would ship.
+- **The driver proves the split only moved code.** It compares the top-level statements before and after with the TypeScript parser: each one taken out stands unchanged in a new file, though a declaration may gain or lose `export`; the ones that stayed keep their order; none that moved can depend on when it runs; and every module the original imported is still imported. Anything added is an import, an export list, a re-export or a comment, and no added comment switches a lint rule or a length limit off. Each new file is TypeScript, stands beside a file the split changed, and is protected when any file the split changed is. No test or assertion leaves its test file.
+- **A split that fails is undone alone.** That covers a failed check above, a fixer call that does not finish on its second try, a file still too long, a path the fixer may not change, a later gate failure (another file's length and a release manifest failure that its repair fixes aside), a split file changed after its check, and a failed check of the passing tree, such as approved wording moved into a new file. The fix stays, and its files are exempted instead.
+
+The end of the run names each file the branch gives an exemption comment it did not hold at the merge base, one that already held the other comment included. The audit's comment on the pull request gives only their count. The workflow above files each split issue after the merge.
 <!-- gaia:maintainer-only:end -->
 
 ## Heal protocol
@@ -69,11 +89,11 @@ After a heal that applied at least one fix, a single gate chooses between publis
 
 The statusline shows `/gaia-fitness` when one of three reasons holds, in this order:
 
-- **Grade.** The check finds something in a file the project owns, so the report carries a grade worth improving.
+- **Grade.** The check finds something in a file the project owns and the overall grade is B+ or below. Info findings alone never go below A-, so they do not arm it.
 - **Blended files.** An `/update-gaia` run blended the team's edits into harness files and no fitness run has answered them since the update landed.
 - **Harness commits.** The team has made at least the configured threshold of harness commits since the last fitness run.
 
-The over-budget `CLAUDE.md` finding belongs to `/gaia-cleanse` and never arms this nudge. A run alone does not clear the grade reason: only a fix, or a suppression with a reason in `.claude/gaia-fitness.json`, removes the finding that arms it. A run does answer the blend and commit reasons, since both count from the run's close record, and it refreshes the nudge at once.
+The over-budget `CLAUDE.md` finding belongs to `/gaia-cleanse` and never arms this nudge on its own. A run alone does not clear the grade reason: only a fix, or a suppression with a reason in `.claude/gaia-fitness.json`, removes the finding that arms it. A run does answer the blend and commit reasons, since both count from the run's close record, and it refreshes the nudge at once.
 
 Two limits are accepted. A run whose close record fails to write leaves the blend and commit reasons armed until the next recorded run. The commit reason counts commits reachable from the main checkout's own `HEAD`, so a teammate's harness commits count only once they are pulled into it. `.gaia/scripts/check-updates.sh` holds the arms' detail and [[Project Config]] the threshold.
 

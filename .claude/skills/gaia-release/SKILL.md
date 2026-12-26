@@ -24,7 +24,7 @@ The conventional-commit scan over-proposes `minor` for CI/plumbing commits incor
 
 ## Pre-flight: Worktree check
 
-This command bumps `.gaia/VERSION`, commits and tags on `main`, and opens the release PR, all main-checkout operations that must never run from a feature worktree branch. If invoked from a linked worktree, reject hard: `gaia_refuse_if_worktree` (`.gaia/scripts/main-only-lib.sh`) asks the shared resolver which tree this is and refuses out loud, naming the main checkout, when the answer is a worktree.
+This command bumps `.gaia/VERSION`, opens the release PR and tags its squash commit, all main-checkout operations that must never run from a feature worktree branch. If invoked from a linked worktree, reject hard: `gaia_refuse_if_worktree` (`.gaia/scripts/main-only-lib.sh`) asks the shared resolver which tree this is and refuses out loud, naming the main checkout, when the answer is a worktree.
 
 Detection (run this first, before anything else):
 
@@ -179,15 +179,25 @@ The merge above is already queued, and this script issues no `gh pr merge` of it
 
 ### 11. Tag the squash commit
 
+When this step stops and the tag is not pushed, run `git checkout main` before you report.
+
 ```bash
-git checkout main
-git pull --ff-only origin main
-git log -1 --oneline    # verify this is the release PR's squash commit
+git checkout main || exit 1
+git pull --ff-only origin main || exit 1
+git checkout --detach "$(gh pr view <N> --json mergeCommit --jq .mergeCommit.oid)" || exit 1
 bash .gaia/scripts/verify-main-green.sh --sha "$(git rev-parse HEAD)"
-.gaia/cli/gaia-maintainer release commit-and-tag --tag
 ```
 
-Run the tag only when the check exits 0. The squash commit's own push run starts at merge, so the check usually exits 3 here: wait with the `gh run watch <id> --exit-status` it names, then run the check again. Any other non-zero, STOP and relay the refusal as in Step 1; never tag a red main.
+Run the tag only when the check exits 0. The squash commit's own push run starts at merge, so the check usually exits 3 here: wait with the `gh run watch <id> --exit-status` it names, then run the block above again. Any other non-zero, STOP and relay the refusal as in Step 1; never tag a red main.
+
+```bash
+[ "$(git rev-parse HEAD)" = "$(gh pr view <N> --json mergeCommit --jq .mergeCommit.oid)" ] \
+  || { echo "could not confirm that HEAD is the release PR's squash commit, so nothing was tagged"; exit 1; }
+.gaia/cli/gaia-maintainer release commit-and-tag --tag || exit 1
+git checkout main && git pull --ff-only origin main
+```
+
+On a non-zero exit, STOP and report the reason. When only the last line failed, the tag is already pushed: do not tag again.
 
 `commit-and-tag --tag` prints `REFUSED:` for a tag below the major-version floor (see `wiki/concepts/Release Workflow.md`, Cutting a release), and also when it cannot read origin's tags or parse the `package.json` major; the message names which. Fix the network or the version string for the latter two instead of re-bumping.
 
@@ -203,9 +213,13 @@ It lives in a sibling checkout (`../create-gaia` relative to the GAIA repo root)
 CG="$(git rev-parse --show-toplevel)/../create-gaia"
 [ -d "$CG/.git" ] || { echo "create-gaia checkout not found at $CG, lockstep cannot complete here"; exit 1; }
 CG="$(git -C "$CG" rev-parse --show-toplevel)"   # canonical absolute path
-echo "create-gaia resolved to: $CG"              # ← note this literal path; inline it (NOT $CG) into the commit and push commands below
-git -C "$CG" fetch origin --quiet && git -C "$CG" checkout main --quiet && git -C "$CG" pull --ff-only origin main --quiet
+echo "create-gaia resolved to: $CG"              # ← note this literal path; inline it (NOT $CG) into every later command below
+[ -z "$(git -C "$CG" status --porcelain --untracked-files=no)" ] || { echo "the create-gaia checkout at $CG has uncommitted changes, lockstep cannot complete here"; exit 1; }
+git -C "$CG" fetch origin --quiet && git -C "$CG" checkout main --quiet && git -C "$CG" pull --ff-only origin main --quiet || exit 1
+[ "$(git -C "$CG" rev-list --count origin/main..main)" = "0" ] || { echo "main in the create-gaia checkout at $CG has unpushed commits, lockstep cannot complete here"; exit 1; }
 ```
+
+On a non-zero exit, STOP and report the reason.
 
 Set both version sites to `<NEW_VERSION>` (no `v` in `package.json`, `v`-prefixed in `FALLBACK_VERSION`):
 
@@ -217,28 +231,30 @@ Commit on a branch, open + merge a PR, then tag. The PR-merge and main-push guar
 > [!important] Sibling-repo commit and push protocol
 > The main-branch commit and push guard (`.claude/hooks/block-main-destructive-git.sh`, with `.claude/hooks/lib/repo-scope.sh`) reads the raw command string and never expands it. It stands down for a sibling only when every git command in the Bash call resolves to the sibling; otherwise it reads the call as this repository and judges each `git commit` and `git push` in it against the branch of the checkout it names, which for this checkout, and for website and docs, is `main`. So a Bash call that commits or pushes in a sibling:
 >
-> 1. **Names the sibling by its literal absolute path on every git command**, the path the discovery step printed (e.g. `git -C /abs/path/to/create-gaia commit …`), never `$CG`, `$WEB` or `$DOCS`. An unexpanded variable resolves nowhere and is read as this checkout.
+> 1. **Names the sibling by its literal absolute path on every git command**, the path the discovery step printed (e.g. `git -C "/abs/path/to/create-gaia" commit …`), never `$CG`, `$WEB` or `$DOCS`. An unexpanded variable resolves nowhere and is read as this checkout.
 > 2. **Holds no other git command**: none with a variable path, and none on this repository (a bare `git …`, or `git rev-parse --show-toplevel`). Either one turns the whole call home.
 > 3. **Gives each git command one `-C`.** Several literal-path git commands may chain in one call; a second `-C` on one command is read as ambiguous, which turns the whole call home, and the command is then judged against the branch of its last `-C` checkout.
 >
-> A Bash call that neither commits nor pushes (add, fetch, checkout, pull, tag) may keep the variable and combine freely. A `git -C "$CG" checkout -b …` is allowed on its own; chained with a `git -C "$CG" commit` in one call, the commit is refused.
+> A shell variable does not carry from one Bash call to the next, and `git -C ""` runs in the current directory, so every block after the discovery block writes the literal path, whether or not it commits or pushes.
 
 ```bash
-git -C "$CG" checkout -b "<RELEASE_BRANCH>"
+git -C "/abs/path/to/create-gaia" checkout -b "<RELEASE_BRANCH>" || exit 1
 # (edit package.json + bin/index.js as above)
-node --check "$CG/bin/index.js"   # smoke: no syntax error
+node --check "/abs/path/to/create-gaia/bin/index.js"   # smoke: no syntax error
 ```
+
+On a non-zero exit, STOP and report the reason.
 
 Commit, per the commit and push protocol:
 
 ```bash
-git -C /abs/path/to/create-gaia add package.json bin/index.js && git -C /abs/path/to/create-gaia commit -m "chore: release v<NEW_VERSION>"
+git -C "/abs/path/to/create-gaia" add package.json bin/index.js && git -C "/abs/path/to/create-gaia" commit -m "chore: release v<NEW_VERSION>"
 ```
 
 Branch push, per the commit and push protocol:
 
 ```bash
-git -C /abs/path/to/create-gaia push -u origin "<RELEASE_BRANCH>"
+git -C "/abs/path/to/create-gaia" push -u origin "<RELEASE_BRANCH>"
 ```
 
 ```bash
@@ -248,22 +264,55 @@ gh pr merge -R gaia-harness/create-gaia <CG_N> --merge --delete-branch
 bash .gaia/scripts/pr-wait-merge.sh --pr <CG_N> --repo gaia-harness/create-gaia \
   --attempts 10 --interval 15 \
   || { echo "create-gaia PR did not confirm as MERGED (read the wait's own message above, which names the verdict or the refusal), investigate before tagging"; exit 1; }
-git -C "$CG" fetch origin --quiet && git -C "$CG" checkout main --quiet && git -C "$CG" pull --ff-only origin main --quiet
-git -C "$CG" tag "v<NEW_VERSION>"
+git -C "/abs/path/to/create-gaia" fetch origin --quiet && git -C "/abs/path/to/create-gaia" checkout main --quiet && git -C "/abs/path/to/create-gaia" pull --ff-only origin main --quiet || exit 1
+git -C "/abs/path/to/create-gaia" tag "v<NEW_VERSION>"
 ```
+
+On a non-zero exit, STOP and report the reason; push no tag.
 
 Tag push, per the commit and push protocol:
 
 ```bash
-git -C /abs/path/to/create-gaia push origin "v<NEW_VERSION>"
+git -C "/abs/path/to/create-gaia" push origin "v<NEW_VERSION>"
 ```
 
-The tag push triggers `create-gaia`'s `publish.yml` (npm publish with `--provenance`). Confirm it before considering the release complete:
+The tag push triggers `create-gaia`'s `publish.yml` (npm publish with `--provenance`). Confirm it before considering the release complete, with the two blocks below in order. Never request the version's tarball any other way before they pass, an install of it included: npm caches a 404 for about 5 minutes, so an early request breaks fresh installs for that long. Both blocks can outlast a foreground command's time limit, so run each in the background with a `timeout` of 7200000, the maximum.
+
+Wait for the tag's own publish run to succeed:
 
 ```bash
-gh run list -R gaia-harness/create-gaia --workflow=publish.yml --limit 1
-npm view create-gaia@<NEW_VERSION> version    # registry CDN may lag a minute
+attempt=1
+run_id=""
+while [ -z "$run_id" ]; do
+  run_id="$(gh run list -R gaia-harness/create-gaia --workflow=publish.yml --branch "v<NEW_VERSION>" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+  [ -n "$run_id" ] && break
+  [ "$attempt" -lt 12 ] || { echo "no publish.yml run for v<NEW_VERSION> appeared"; exit 1; }
+  attempt=$((attempt + 1))
+  sleep 10
+done
+gh run watch "$run_id" -R gaia-harness/create-gaia --exit-status \
+  || { echo "publish.yml run $run_id did not succeed"; exit 1; }
 ```
+
+Then wait until the registry lists the version and its tarball downloads. The attempts span longer than the cached 404:
+
+```bash
+attempt=1
+until tarball_url="$(npm view create-gaia@<NEW_VERSION> dist.tarball)" && [ -n "$tarball_url" ]; do
+  [ "$attempt" -lt 10 ] || { echo "the registry does not list create-gaia@<NEW_VERSION>"; exit 1; }
+  attempt=$((attempt + 1))
+  sleep 60
+done
+attempt=1
+until curl -sfL --max-time 60 -o /dev/null "$tarball_url"; do
+  [ "$attempt" -lt 10 ] || { echo "the tarball does not download: $tarball_url"; exit 1; }
+  attempt=$((attempt + 1))
+  sleep 60
+done
+echo "create-gaia@<NEW_VERSION> installs from $tarball_url"
+```
+
+On a non-zero exit, STOP and report the reason.
 
 ### 13. Lockstep website
 
@@ -273,7 +322,7 @@ The marketing site (`../website` relative to this repo) carries the released ver
 WEB="$(git rev-parse --show-toplevel)/../website"
 [ -d "$WEB" ] || { echo "website checkout not found at $WEB, lockstep cannot complete here"; exit 1; }
 WEB="$(git -C "$WEB" rev-parse --show-toplevel)"   # canonical absolute path
-echo "website resolved to: $WEB"                   # ← note this literal path; inline it (NOT $WEB) into the commit and push below
+echo "website resolved to: $WEB"                   # ← note this literal path; inline it (NOT $WEB) into every later command below
 [ -z "$(git -C "$WEB" status --porcelain --untracked-files=no)" ] || { echo "the website checkout at $WEB has uncommitted changes, lockstep cannot complete here"; exit 1; }
 git -C "$WEB" fetch origin --quiet && git -C "$WEB" checkout main --quiet && git -C "$WEB" pull --ff-only origin main --quiet || exit 1
 [ "$(git -C "$WEB" rev-list --count origin/main..main)" = "0" ] || { echo "main in the website checkout at $WEB has unpushed commits, lockstep cannot complete here"; exit 1; }
@@ -296,23 +345,23 @@ Stage the generated `<NEW_VERSION>.ts` alongside the version edit so they land i
 Commit and push directly to `main` in the website repo (no branch protection on `website`). Both follow Step 12's sibling-repo commit and push protocol.
 
 ```bash
-git -C /abs/path/to/website add index.html src/pages/changelog/releases/<NEW_VERSION>.ts && git -C /abs/path/to/website commit -m "chore: lockstep GAIA v<NEW_VERSION>"
+git -C "/abs/path/to/website" add index.html src/pages/changelog/releases/<NEW_VERSION>.ts && git -C "/abs/path/to/website" commit -m "chore: lockstep GAIA v<NEW_VERSION>"
 ```
 
 Push, per the commit and push protocol:
 
 ```bash
-git -C /abs/path/to/website push origin main
+git -C "/abs/path/to/website" push origin main
 ```
 
-**GitHub release body (adopter notes).** Step 11's tag fired `release.yml`, which created the GitHub release with the raw `## [<NEW_VERSION>]` CHANGELOG block as a fallback body. That block is contributor-facing (terse, internal, issue-numbered); overwrite it with the same adopter notes just generated. `render-release-md.mjs` derives markdown from the committed `<NEW_VERSION>.ts`, so the GitHub release and the website changelog never drift:
+**GitHub release body (adopter notes).** Step 11's tag fired `release.yml`, which created the GitHub release with a fallback body taken from the CHANGELOG. The CHANGELOG is contributor-facing (terse, internal, issue-numbered); overwrite the body with the same adopter notes just generated. `render-release-md.mjs` derives markdown from the committed `<NEW_VERSION>.ts`, so the GitHub release and the website changelog never drift:
 
 ```bash
-node "$WEB/scripts/render-release-md.mjs" <NEW_VERSION> > "/tmp/gh-notes-v<NEW_VERSION>.md"
+node "/abs/path/to/website/scripts/render-release-md.mjs" <NEW_VERSION> > "/tmp/gh-notes-v<NEW_VERSION>.md" &&
 gh release edit "v<NEW_VERSION>" -R gaia-harness/gaia --notes-file "/tmp/gh-notes-v<NEW_VERSION>.md"
 ```
 
-`gh release edit` is neither a push nor a `gh pr merge`, so the repo-scope and audit hooks do not apply; no literal-path treatment is needed here.
+On a non-zero exit, STOP and report the reason.
 
 ### 14. Lockstep docs
 
@@ -335,13 +384,13 @@ On a non-zero exit, STOP and report the reason.
 Commit and push directly to `main` in the docs repo (mirror Step 13's website push; if docs enforces branch protection, route through a PR as in Step 10). Both follow Step 12's sibling-repo commit and push protocol.
 
 ```bash
-git -C /abs/path/to/docs add src/version.ts && git -C /abs/path/to/docs commit -m "chore: lockstep GAIA v<NEW_VERSION>"
+git -C "/abs/path/to/docs" add src/version.ts && git -C "/abs/path/to/docs" commit -m "chore: lockstep GAIA v<NEW_VERSION>"
 ```
 
 Push, per the commit and push protocol:
 
 ```bash
-git -C /abs/path/to/docs push origin main
+git -C "/abs/path/to/docs" push origin main
 ```
 
 ## Recovery: I tagged on the wrong commit
@@ -349,7 +398,8 @@ git -C /abs/path/to/docs push origin main
 ```bash
 git tag -d "v<NEW_VERSION>"           # delete locally
 git push origin :"v<NEW_VERSION>"     # only if already pushed
-.gaia/cli/gaia-maintainer release commit-and-tag --tag      # re-tag from the actual squash commit
 ```
+
+Then tag again by Step 11, from its first block, so its checks apply to the squash commit.
 
 Re-tagging after deleting a wrong tag passes the same major guard, since the deleted tag no longer counts.

@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
 import {
   commits,
   finding,
@@ -15,7 +15,7 @@ import {
 } from './fix-world.js';
 
 const resets = (effectsRuns: {args: readonly string[]}[]): number =>
-  effectsRuns.filter((call) => call.args.includes('reset')).length;
+  effectsRuns.filter((call) => call.args.includes('--hard')).length;
 
 describe('runFix', () => {
   test('an idle fixer gets one continuation in its own session', async () => {

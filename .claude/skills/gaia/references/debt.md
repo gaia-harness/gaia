@@ -54,10 +54,11 @@ With no scratchpad, use `mktemp -d "${TMPDIR:-/tmp}/gaia-debt.XXXXXX"`. This is 
 
 ```bash
 gh issue list --label tech-debt --state open --limit 1000 \
-  --json number,title,labels,createdAt,body \
+  --json number,title,labels,createdAt,updatedAt,body \
   --jq '
-    map({
-      number, title, createdAt, body,
+    map(.labels |= map(.name |= if (ascii_downcase | startswith("severity:")) then ascii_downcase else . end))
+    | map({
+      number, title, createdAt, updatedAt, body,
       labels: [.labels[].name],
       sev: ([.labels[].name]
             | if   index("severity:critical")    then 3
@@ -82,9 +83,9 @@ gh issue list --label tech-debt --state open --limit 1000 \
 bash .gaia/scripts/debt-backlog.sh --backlog "<offer directory>/backlog.json" > "<offer directory>/report.json"
 ```
 
-`backlog.json` is **the ordered backlog**. `report.json` holds `candidates` (what may be offered), `excluded` (`in_progress`, `investigate`) and `clusters` (related candidates). A named set of two or more skips the report. On a non-zero exit, report stderr and end the run.
+`backlog.json` is **the ordered backlog**. `report.json` holds `candidates` (what may be offered), `excluded` (`in_progress`, `security`, `investigate`) and `clusters` (related candidates). A named set of two or more skips the report. On a non-zero exit, report stderr and end the run.
 
-When `candidates` is empty and `excluded.investigate` is not, name those issues and their open questions. `/gaia-debt` never answers one. Once somebody has, re-grade the issue in one call, with the answer in the body and the `gaia-investigate` block removed: `gh issue edit <n> --remove-label severity:investigate --add-label severity:<tier> --body-file <path>`.
+When `candidates` is empty and `excluded.investigate` is not, name those issues and their open questions, after the security read in `### Offer-time reads`. `/gaia-debt` never answers one. Once somebody has, re-grade the issue in one call, with the answer in the body and the `gaia-investigate` block removed: `gh issue edit <n> --remove-label severity:investigate --add-label severity:<tier> --body-file <path>`.
 
 <!-- gaia:maintainer-only:start -->
 GAIA maintainers: the rewritten body keeps its `gaia-debt-source` line, unchanged, on line 2.
@@ -102,10 +103,16 @@ A path or any other text from an issue body never goes into a command line you w
 
 ### Offer-time reads
 
-Before offering a batch:
+Before any offer or fix. A named set of two or more skips this section: `debt/named.md` (`## Fix a named set (two or more numbers)`) has its own security and design pre-filters.
 
-- **Security.** On a repository not confirmed `PRIVATE`, classify every candidate by `## Fix-time security screen`. A security-class issue is offered only alone, never in a batch.
-- **Design.** On every repository, a `footprint: "unknown"` issue is offered only alone. Its cluster siblings can still batch with each other, but no part of its cluster joins a budget batch.
+- **Security.** On a repository not confirmed `PRIVATE`, classify every candidate and every `excluded.investigate` issue of `report.json` by `## Fix-time security screen`, then write the report again, naming the security-class numbers (comma-separated):
+
+  ```bash
+  bash .gaia/scripts/debt-backlog.sh --backlog "<offer directory>/backlog.json" --withheld "<numbers>" > "<offer directory>/report.json"
+  ```
+
+  An issue in `excluded.security` is in no option or list the run prints. Classify any other issue before a list prints it; one you cannot classify is left out too. Say only how many `excluded.security` holds: `<count> security-class issue(s) left out: /gaia-debt does not fix them on a repository that is not private.` When a number typed into **Other** is security-class, print the direct-number line from `debt/named.md` (`## Fix a specific issue (direct-number path)`) for it and ask again.
+- **Design.** On every repository, a `footprint: "unknown"` issue is offered only alone. Its cluster siblings can still batch with each other when they still share a path or class, but no part of its cluster joins a budget batch.
 
 A number typed into **Other** must be an open `tech-debt` issue in the backlog. If it is not, say so and ask again.
 
@@ -156,10 +163,16 @@ Then read its comments (`gh issue view <n> --json comments`), the newest winning
 - A correction replaces that part of the body. Before you implement, say which comment replaced what. A corrected footprint counts as the member's footprint.
 - A comment that says the fix is already made, was reverted, or is unsafe as written is a mismatch.
 
-On any mismatch do not fix the member: report what the issue says and what the code says, release its claim, and leave the issue as it is for the user to decide. Go on with the rest; when none is left, end the run.
+On any mismatch do not fix the member: report what the issue says and what the code says, release its claim, record the hand-back, and leave the issue as it is for the user to decide. Go on with the rest; when none is left, end the run.
+
+The record lets `/gaia-next` pass over the issue; the header of `.gaia/scripts/debt-backlog.sh` says when it holds. Write it after the release; when the command fails, report its line and go on.
+
+```bash
+bash .gaia/scripts/debt-backlog.sh --record-handback <n> --backlog "<offer directory>/backlog.json"
+```
 
 <!-- gaia:maintainer-only:start -->
-GAIA maintainers: before fixing a member whose cited paths are harness, Read `.claude/maintainers/harness-triage-threshold.md` and re-triage the member under it; propose closing one that meets no criterion rather than fixing it.
+GAIA maintainers: before fixing a member whose cited paths are harness, Read `.claude/maintainers/harness-triage-threshold.md` and re-triage the member under it; propose closing one that meets no criterion rather than fixing it, and hand it back by the steps for a mismatch above.
 <!-- gaia:maintainer-only:end -->
 
 ## Fix-time design screen

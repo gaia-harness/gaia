@@ -3,6 +3,7 @@ import {runFix} from '../fix.js';
 import type {FlowContext} from '../state.js';
 import {PROSE_SOURCE} from '../state.js';
 import {fixWith, HEAD_FILES} from './fix-budget-harness.js';
+import {stopsAtRerun} from './fix-drop-world.js';
 import {
   commits,
   finding,
@@ -56,9 +57,15 @@ describe.each<[string, Partial<FlowContext>]>([
           {changed_paths: ['src/a.ts'], disposition: 'fixed'},
         ],
       }),
+      stopsAtRerun,
     ]);
 
-    await runFix(flowContext(effects, call, overrides), 'round-1', targets);
+    // The second round, when there is one, throws and leaves them as they are.
+    await runFix(
+      flowContext(effects, call, overrides),
+      'round-1',
+      targets
+    ).catch(() => undefined);
 
     expect(targets.map((target) => target.outcome)).toEqual(expected);
   });

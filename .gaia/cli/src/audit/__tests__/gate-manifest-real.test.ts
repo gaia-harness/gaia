@@ -71,6 +71,29 @@ describe(
       );
     });
 
+    test('judges only the new files the fix declares by their own paths, as its commit does', async () => {
+      const {context, session} = setup();
+
+      session.manifestBaseline = await readManifestBaseline(context);
+      write(context.root, 'app/[ab].ts', 'export {};\n');
+      write(context.root, 'app/a.ts', 'export const a = 1;\n');
+      write(context.root, 'app/wip.ts', 'mine\n');
+      declare(session, ['app/', 'app/a.ts', 'app/[ab].ts']);
+
+      const {isPassing, log} = await gatePass(session, 'gate-1');
+
+      expect(isPassing).toBe(false);
+      expect(log).toContain('app/[ab].ts');
+      expect(log).not.toContain('app/wip.ts');
+
+      declare(session, ['app/', 'app/a.ts']);
+      rmSync(path.join(context.root, 'app/[ab].ts'));
+
+      await expect(gatePass(session, 'gate-2')).resolves.toMatchObject({
+        isPassing: true,
+      });
+    });
+
     test('a fix that deletes a shipped file drops its entry and commits clean', async () => {
       const {context, session} = setup();
 

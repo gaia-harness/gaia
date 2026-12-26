@@ -107,6 +107,7 @@ describe('accepts', () => {
         isCleared ?
           [
             {
+              at: '2026-12-08T00:00:00Z',
               finding: stopping[0],
               head: HEAD,
               impact: finding({}).failureScenario,

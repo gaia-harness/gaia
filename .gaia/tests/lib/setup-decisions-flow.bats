@@ -669,6 +669,29 @@ standalone_not_applicable_block() {
   [ ! -s "$GH_LOG" ] || { echo "case other host: gh called"; return 1; }
 }
 
+@test "Phase 5 compares the required checks only for an applied record, and asks only an admin" {
+  local repo block value
+  block="$(block_under "${REFERENCES}/standalone-features.md" '## New required CI checks')"
+  repo="$(make_repo new-required-checks)"
+  cat >"${repo}/.gaia/scripts/required-ci-checks.sh" <<'STUB'
+[ "$*" = 'missing --owner o --repo r' ] || { echo "unexpected call: $*" >&2; exit 2; }
+[ -z "${CHECKS_FAIL:-}" ] || exit 1
+printf '%b' "${MISSING:-}"
+STUB
+  local -a missing_two=(HOST=github.com OWNER=o REPO=r 'MISSING=Vitest and Playwright\nValue sets\n')
+  for value in '' declined not-applicable; do
+    [ -z "$value" ] || in_repo "$repo" .gaia/cli/gaia setup record required-ci-checks "$value" >/dev/null
+    [ -z "$(run_block "$repo" "$block" "${missing_two[@]}" MAY_RECORD_PROJECT=admin)" ] || { echo "case record '${value}': compared"; return 1; }
+  done
+  in_repo "$repo" .gaia/cli/gaia setup record required-ci-checks applied >/dev/null
+  [ "$(run_block "$repo" "$block" "${missing_two[@]}" MAY_RECORD_PROJECT=admin)" = ASK_REQUIRED_CHECKS ] || { echo "case admin"; return 1; }
+  [ "$(run_block "$repo" "$block" "${missing_two[@]}" MAY_RECORD_PROJECT=none)" = 'CHECKS_OWED Vitest and Playwright,Value sets' ] || { echo "case non-admin"; return 1; }
+  [ -z "$(run_block "$repo" "$block" HOST=github.com OWNER=o REPO=r MAY_RECORD_PROJECT=admin)" ] || { echo "case nothing missing"; return 1; }
+  [ -z "$(run_block "$repo" "$block" "${missing_two[@]}" HOST=git.example.com MAY_RECORD_PROJECT=not-applicable-only)" ] || { echo "case other host"; return 1; }
+  [ "$(run_block "$repo" "$block" "${missing_two[@]}" CHECKS_FAIL=1 MAY_RECORD_PROJECT=admin)" = CHECKS_UNREADABLE ] || { echo "case unreadable"; return 1; }
+  [ "$(decision "$repo" required-ci-checks)" = applied ] || { echo "the comparison changed the record"; return 1; }
+}
+
 @test "Phase 5 hands over exactly the shipped standalone features" {
   local repo output_text expected
   repo="$(make_repo standalone-real)"

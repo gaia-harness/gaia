@@ -7,13 +7,14 @@
  */
 import {z} from 'zod';
 import path from 'node:path';
+import {explainedPark} from './audit-stop.js';
 import {citedFileLines} from './challenge-verdict.js';
 import {freshStep} from './challenge.js';
 import {citesResolvableFileLine} from './citation.js';
 import {firstSentence} from './comment-format.js';
 import {RULING_REASONING_LIMIT} from './judge.js';
 import {THREAT_MODEL_PAGE, threatModelFile} from './machinery.js';
-import {explainedPark, readPrompt} from './model.js';
+import {readPrompt} from './model.js';
 import {comparableFile} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';

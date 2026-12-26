@@ -46,17 +46,22 @@
 # scales with the in-scope test count; this axis is not made sub-linear.
 #
 # Fail-open vs fail-closed (threat model: wiki/concepts/Machinery Threat Model.md):
-#   - git / node / the test-signals lib / the classifier unavailable -> exit 0
+#   - git / node / the test-signals lib / the classifier or extractor script
+#     unavailable -> exit 0
 #     (allow). Sibling-hook posture; the gate enforces only where its tooling
 #     answers. A missing jq refuses loudly (exit 2) through lib/jq-availability.sh
 #     for a command that carries `gh`, and an unloadable jq-availability.sh or
 #     hook-payload.sh, or a non-empty payload hook-payload.sh cannot read, also
 #     exits 2.
-#   - a changed in-scope test file the signal helper cannot parse (mid-edit
-#     syntax error) -> that file is skipped, never denied. Fail-open.
-#   - the load and extractor failures deny through deny_with_reason below; the
-#     verb-arming deny and the missing-ledger-line deny build their own jq
-#     block. The SCOPE paragraph above covers what is in scope.
+#   - a changed in-scope test file the classifier or the signal helper cannot
+#     parse (mid-edit syntax error) -> that file is skipped, never denied.
+#     Fail-open.
+#   - a classifier or signal helper that is present and cannot run (no
+#     `typescript`, a crash, an unreadable file) -> deny, naming the cause.
+#     Skipping could empty the scan and allow a merge nothing checked.
+#   - the load, classifier and extractor failures deny through
+#     deny_with_reason below; the verb-arming deny and the missing-ledger-line
+#     deny build their own jq block. The SCOPE paragraph above covers what is in scope.
 #
 # The signal covers the test's comment-free content, so a comment reword
 # leaves it unchanged and a matching line still counts. Stale-signal lines (a

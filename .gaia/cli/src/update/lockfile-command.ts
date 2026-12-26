@@ -5,9 +5,9 @@
  * Prints which pnpm command the lockfile needs after an update changed the
  * tree against `--ref` (default HEAD): `dedupe` when a resolution setting
  * moved, `install` when only dependency or packageManager entries moved,
- * otherwise `none`. Resolution settings win because `pnpm install` keeps
- * already-resolved versions and only `pnpm dedupe` re-resolves under a new
- * override, allowBuilds or peer setting.
+ * otherwise `none`. Resolution settings win: one can change how the whole tree
+ * resolves, and `pnpm dedupe` re-optimizes the whole tree, where `pnpm install`
+ * keeps the locked versions that still fit.
  *
  * It is READ-ONLY. The ref's copy of each file comes from `git show` run
  * through `execFileSync` with an argv array, so a ref or path is never

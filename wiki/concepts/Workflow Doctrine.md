@@ -39,7 +39,7 @@ These places name a model outside the table. When the table changes, change them
 - Playbooks that dispatch: `.claude/skills/gaia/references/cleanse.md`, `.claude/skills/gaia/references/fitness.md`, `.claude/skills/gaia/references/worthiness-step.md`, `.claude/skills/gaia/references/wiki.md`, `.claude/skills/gaia/references/wiki/*.md`, `.claude/skills/update-deps/SKILL.md` and `.claude/skills/update-gaia/references/conflict-flow.md`.
 - Wiki pages that repeat a pin: `wiki/concepts/Wiki Sync.md`, `wiki/concepts/Wiki Consolidate.md`.
 <!-- gaia:maintainer-only:start -->
-- The audit driver's children: the `model:` of each stage under `.gaia/cli/src/audit/` (`review.ts`, `judge.ts`, `judge-minors.ts`, `direction-check.ts`, `prose-check.ts`, `brief.ts`, `fix-fixer.ts`).
+- The audit driver's children: the `model:` of each stage under `.gaia/cli/src/audit/`.
 
 `.gaia/tests/hooks/workflow-doctrine-sources.bats` fails when a file that pins a model has no entry here.
 <!-- gaia:maintainer-only:end -->

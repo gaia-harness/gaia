@@ -38,24 +38,27 @@ ut_queued_attachment() {
     --arg at "$2"
 }
 
-# ut_assistant <file> <iso> <message_id> [--tool <name> <tool_use_id>] [--tokens <input> <output>] [--model <model>]
+# ut_assistant <file> <iso> <message_id> [--tool <name> <tool_use_id>] [--tokens <input> <output>] [--cache <write_5m> <write_1h> <read>] [--model <model>]
 ut_assistant() {
-  local file="$1" at="$2" message_id="$3" tool_name="" tool_use_id="" input_tokens=1 output_tokens=1 model="claude-opus-5-5"
+  local file="$1" at="$2" message_id="$3" tool_name="" tool_use_id="" input_tokens=1 output_tokens=1 write_5m=0 write_1h=0 cache_read=0 model="claude-opus-5-5"
   shift 3
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --tool) tool_name="$2"; tool_use_id="$3"; shift 3 ;;
       --tokens) input_tokens="$2"; output_tokens="$3"; shift 3 ;;
+      --cache) write_5m="$2"; write_1h="$3"; cache_read="$4"; shift 4 ;;
       --model) model="$2"; shift 2 ;;
       *) echo "ut_assistant: unknown option $1" >&2; return 1 ;;
     esac
   done
   _ut_append "$file" '{type: "assistant", uuid: ("u-" + $message_id), timestamp: $at,
       message: {id: $message_id, model: $model, role: "assistant",
-        usage: {input_tokens: $input_tokens, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: $output_tokens},
+        usage: {input_tokens: $input_tokens, cache_creation_input_tokens: ($write_5m + $write_1h), cache_read_input_tokens: $cache_read, output_tokens: $output_tokens,
+          cache_creation: {ephemeral_5m_input_tokens: $write_5m, ephemeral_1h_input_tokens: $write_1h}},
         content: (if $tool_name == "" then [{type: "text", text: "ok"}] else [{type: "tool_use", id: $tool_use_id, name: $tool_name, input: {}}] end)}} + $common' \
     --arg at "$at" --arg message_id "$message_id" --arg model "$model" --arg tool_name "$tool_name" --arg tool_use_id "$tool_use_id" \
-    --argjson input_tokens "$input_tokens" --argjson output_tokens "$output_tokens"
+    --argjson input_tokens "$input_tokens" --argjson output_tokens "$output_tokens" \
+    --argjson write_5m "$write_5m" --argjson write_1h "$write_1h" --argjson cache_read "$cache_read"
 }
 
 ut_tool_result() {

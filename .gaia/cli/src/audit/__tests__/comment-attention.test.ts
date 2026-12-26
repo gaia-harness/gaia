@@ -3,6 +3,7 @@ import {findVerdict, verdictDetail} from '../challenge-verdict.js';
 import {defuseMarkup} from '../comment-format.js';
 import {NO_RESIDUALS} from '../comment-opening.js';
 import {renderComment} from '../comment.js';
+import {SUITE_SOURCE} from '../state.js';
 import {finding, summary} from './comment-fixtures.js';
 
 const conflict = finding({
@@ -56,6 +57,31 @@ describe('a park that stopped on a requirement conflict', () => {
       '### Open requirement questions\n\n- 🔴 **Major** · Leaks a token.<br>Unsettled: the challenger found a requirement conflict and stated no question.\n'
     );
   });
+});
+
+test('a park on a failing test suite lists it as blocking the merge, never as out of scope', () => {
+  const text = renderComment(
+    summary({
+      findings: [
+        finding({
+          file: '',
+          line: undefined,
+          outcome: 'open',
+          source: SUITE_SOURCE,
+          summary: 'the full test suite fails',
+        }),
+      ],
+      isAuthored: () => false,
+      reason: 'the full test suite still fails after its repair',
+      verdict: 'parked',
+    })
+  );
+
+  expect(text).toMatch(
+    /### Blocking the merge\n\n- .*the full test suite fails/
+  );
+  expect(text).not.toContain('### Also unfixed');
+  expect(text).not.toContain('Out of scope');
 });
 
 describe('the refuted list', () => {

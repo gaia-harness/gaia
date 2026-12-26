@@ -1,7 +1,7 @@
 /**
  * What a check on the fixed tree refused: approved wording the fix changed,
- * audit machinery it touched with no specialist audit offered for it, or a
- * path past a finding's scope budget.
+ * audit machinery it touched with no specialist audit offered for it, or a path
+ * past a finding's scope budget.
  */
 export type FixGuardFailure =
   | {
@@ -14,7 +14,9 @@ export type FixGuardFailure =
   | {kind: 'unoffered-machinery'; publicDetail: string};
 
 /**
- * Thrown inside a fix to abandon it: the tree is reset, findings stay open.
+ * Thrown inside a fix to abandon it: the tree is reset and the findings stay
+ * open, except that a refusal `guard` names can park the run or change a
+ * finding's outcome (`settleAbandonedFix`).
  * The PR comment prints `shownReason`, never the message: git, hook and
  * verifier output can name a diverted security finding's files.
  */

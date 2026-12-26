@@ -386,6 +386,15 @@ comment_fixtures() {
   [ "$output" = "gaia-next: --backlog is not a readable JSON array: $BATS_TEST_TMPDIR/missing.json" ]
 }
 
+@test "an empty report, left by a refused backlog pass, fails rather than reading as no work" {
+  backlog 7 "body"
+  : > "$BATS_TEST_TMPDIR/report.json"
+  debt
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"--report has no candidates array"* ]]
+}
+
 @test "an unreadable park-reasons file fails the pick with exit 1 rather than reading as not parked" {
   GH_PRS='1\tfeat/1-plan-work\n'
   GAIA_NEXT_PARK_REASONS_FILE="$BATS_TEST_TMPDIR/missing.json" pick
@@ -599,9 +608,9 @@ worktree_for() {
   # Takes no job: no park, no label change, no branch or worktree change.
   grep -qxF 'On `pause` and `handoff` take no job: park nothing, and change no label, branch or worktree.' "$command_file"
   [[ "$section" != *autonomy-park.sh* ]]
-  # Step 3 ends the loop for handoff beside none, and names no remaining work on none only.
-  [[ "$end_step" == *'**`none` or `handoff`:**'*'`ScheduleWakeup` with `stop: true`'*'`CronDelete`'*'say on `none` that no work remains'* ]]
-  [ "$(grep -c 'that no work remains' <<<"$end_step")" -eq 1 ]
+  # Step 3 ends the loop for handoff beside none, and points to step 2's wording for none only.
+  [[ "$end_step" == *'**`none` or `handoff`:**'*'`ScheduleWakeup` with `stop: true`'*'`CronDelete`'*'report `none` in step 2'\''s words'* ]]
+  [ "$(grep -c "in step 2.s words" <<<"$end_step")" -eq 1 ]
   # The doctrine's attended answer prints the loop restart inside a /loop, by pointer.
   [[ "$answers" == *'Inside a `/loop` running `/gaia-next`'* ]]
   [[ "$answers" == *'.claude/skills/gaia-next/SKILL.md` `## 2. Pick the job`'* ]]

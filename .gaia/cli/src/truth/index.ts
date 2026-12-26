@@ -15,6 +15,7 @@ import {createSubcommandRouter} from '../util/router.js';
 import type {SubcommandHandler} from '../util/router.js';
 import {findingStop, settlingStop} from './budget.js';
 import {calibrate} from './calibrate.js';
+import {check, DEFAULT_CHECK_CAP_USD} from './check.js';
 import {recordFixes} from './fix-store.js';
 import {writeLedger} from './ledger-store.js';
 import {buildReport} from './report.js';
@@ -42,6 +43,12 @@ const HELP_TEXT = `Usage: gaia-maintainer truth <step> [args]
                                         Areas: ${AREAS.join(', ')}.
   fixed --ids <id,id>                   Record fixes made by hand.
   charge --usd <n> --for <text>         Count money spent outside the tool, such as an audit.
+  check [--base <ref>] [--plan] [--cap <usd>]
+                                        Before a pull request's first audit: judge its new text and
+                                        the recorded claims it put in doubt, and list the removed
+                                        paths and flags still named. Compares HEAD with where it left
+                                        origin/main, or --base. --plan makes no model call.
+                                        The cap is $${DEFAULT_CHECK_CAP_USD} unless --cap says otherwise.
   calibrate --sample <file> [--cap <usd>]
                                         Check the sweep against text with known answers, under
                                         its own limit. Later calls resume without --sample.
@@ -51,7 +58,7 @@ const HELP_TEXT = `Usage: gaia-maintainer truth <step> [args]
   finish                                Write the ledger, close the run, remove its worktrees.
   abandon                               Close the run and remove its worktrees, with no ledger write.
 
-run and calibrate exit ${EXIT_CODES.COULD_NOT_RUN} when they stopped before the end; the reason is on stdout.
+run, check and calibrate exit ${EXIT_CODES.COULD_NOT_RUN} when they stopped before the end; the reason is on stdout.
 `;
 
 const DEFAULT_CAP_USD = 1000;
@@ -289,6 +296,8 @@ const STEPS = {
   abandon: alone(abandon),
   calibrate: alone(calibrate),
   charge,
+  // It locks its own run folder, so checks and a sweep can run side by side.
+  check,
   finish: alone(finish),
   fix,
   fixed,

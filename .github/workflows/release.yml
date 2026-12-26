@@ -94,6 +94,7 @@ jobs:
         id: changelog
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           # Extract from "## [$VERSION]" up to (but not including) the next "## [" heading.
           awk -v ver="$VERSION" '
@@ -104,6 +105,17 @@ jobs:
           if [ ! -s release-notes.md ]; then
             echo "::error::Could not find '## [$VERSION]' section in CHANGELOG.md"
             exit 1
+          fi
+          # GitHub refuses a release body over 125,000 characters, and by the
+          # time `gh release create` sends it the tag is already public. A byte
+          # count is never lower than a character count.
+          if [ "$(wc -c < release-notes.md)" -gt 120000 ]; then
+            HEADING="$(head -n 1 release-notes.md)"
+            printf '%s\n\n%s\n\n%s\n' \
+              "$HEADING" \
+              "The full changelog for this version is too long for a release page." \
+              "[Read it in CHANGELOG.md](https://github.com/gaia-harness/gaia/blob/$TAG/CHANGELOG.md)" \
+              > release-notes.md
           fi
           echo "notes-path=release-notes.md" >> "$GITHUB_OUTPUT"
 

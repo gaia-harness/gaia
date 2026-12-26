@@ -103,9 +103,10 @@ describe('runFix', () => {
       'HEAD',
     ]);
     expect(ranGateSteps(world)).toEqual([
+      'lint',
       'value-sets',
       'typecheck',
-      'lint',
+      'knip',
       'unit',
     ]);
     expect(

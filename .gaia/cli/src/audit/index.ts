@@ -20,21 +20,26 @@ import {fileURLToPath} from 'node:url';
 import {structuredError} from '../stderr.js';
 import {resolveMainWorktreeRoot} from '../util/main-root.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
-import {parseAuditArguments} from './arguments.js';
+import {
+  parseAuditArguments,
+  parseSpecialistQuestionArguments,
+} from './arguments.js';
 import {auditFlow} from './audit-flow.js';
-import {auditInRoot, EXIT} from './audit-in-root.js';
+import {auditInRoot} from './audit-in-root.js';
 import type {Effects} from './effects.js';
 import {realEffects, withTemporaryRoot} from './effects.js';
 import {runGatePaths} from './gate-paths.js';
 import type {AuditOptions} from './preflight.js';
 import {runPreflight} from './preflight.js';
+import {EXIT} from './run-stop.js';
 import type {AuditFlow} from './session.js';
+import {runSpecialistQuestion} from './specialist-question.js';
 import {mktempDirectory, waitForHookScripts} from './step-helpers.js';
 
 export type {AuditFlow} from './session.js';
 
 const USAGE =
-  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist | --loop] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n';
+  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist | --loop] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n       gaia audit specialist-question --pr <n> [--root <abs worktree>] [--answer yes|no]\n';
 
 /** Runs preflight, then the audit in its own temp root; PR-facing output happens only under this call. */
 export const runAudit = async (
@@ -119,35 +124,61 @@ const realPathOrEmpty = (file: string): string => {
   }
 };
 
+const refuseArguments = (message: string): number => {
+  structuredError({code: 'invalid_arguments', message});
+  process.stderr.write(USAGE);
+
+  return EXIT.refused;
+};
+
+// Resolve `--root` to its checkout's top level: `--root "$PWD"` typed from a
+// subdirectory names that directory, and later steps join repo-relative paths
+// to the root or strip it as a prefix.
+const resolveRoots = (
+  given: string
+): undefined | {mainRoot: string; root: string} => {
+  try {
+    const root = resolveRepoRoot(given);
+
+    return {mainRoot: resolveMainWorktreeRoot(root), root};
+  } catch (error: unknown) {
+    process.stderr.write(
+      `gaia audit: refused: no main checkout resolves from ${given}: ${error instanceof Error ? error.message : String(error)}\n`
+    );
+
+    return undefined;
+  }
+};
+
+const askSpecialistQuestion = (args: readonly string[]): number => {
+  const parsed = parseSpecialistQuestionArguments(args, process.cwd());
+
+  if (!parsed.ok) return refuseArguments(parsed.message);
+
+  const roots = resolveRoots(parsed.value.root);
+
+  return roots === undefined ?
+      EXIT.refused
+    : runSpecialistQuestion(realEffects, {...parsed.value, ...roots});
+};
+
 /** The `audit` subcommand. */
 export const run = async (args: string[]): Promise<number> => {
   if (args[0] === 'gate-paths') return runGatePaths(args.slice(1));
 
+  if (args[0] === 'specialist-question') {
+    return askSpecialistQuestion(args.slice(1));
+  }
+
   const parsed = parseAuditArguments(args, process.cwd());
 
-  if (!parsed.ok) {
-    structuredError({code: 'invalid_arguments', message: parsed.message});
-    process.stderr.write(USAGE);
+  if (!parsed.ok) return refuseArguments(parsed.message);
 
-    return EXIT.refused;
-  }
+  const roots = resolveRoots(parsed.value.root);
 
-  let mainRoot: string;
-  let root: string;
+  if (roots === undefined) return EXIT.refused;
 
-  try {
-    // Resolve `--root` to its checkout's top level: `--root "$PWD"` typed
-    // from a subdirectory names that directory, and later steps join
-    // repo-relative paths to the root or strip it as a prefix.
-    root = resolveRepoRoot(parsed.value.root);
-    mainRoot = resolveMainWorktreeRoot(root);
-  } catch (error: unknown) {
-    process.stderr.write(
-      `gaia audit: refused: no main checkout resolves from ${parsed.value.root}: ${error instanceof Error ? error.message : String(error)}\n`
-    );
-
-    return EXIT.refused;
-  }
+  const {mainRoot, root} = roots;
 
   return runAudit(
     realEffects,

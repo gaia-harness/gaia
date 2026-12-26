@@ -9,11 +9,13 @@ export type RunRecord = {
   capUsd: number;
   /** The commit every claim is judged at. */
   commit: string;
-  /** The commit falses are confirmed at, set when confirming starts. */
+  /** The commit falses are confirmed at. A sweep sets it when confirming starts, a check at once. */
   confirmCommit?: string;
   /** Where finding stops. */
   findingUsd: number;
   id: string;
+  /** Nothing is read for wording. */
+  isClaimsOnly?: boolean;
   /** Calibration extracts from some files only to count what it finds. */
   isJudgingExtracted: boolean;
   /**
@@ -21,7 +23,8 @@ export type RunRecord = {
    * from before the tool did this lack it, and are not asked the repeat.
    */
   isLookingTwice?: boolean;
-  mode: 'calibration' | 'changes' | 'full';
+  /** `check`: one branch, for its claims alone. */
+  mode: 'calibration' | 'changes' | 'check' | 'full';
   seed: number;
   /** Where re-judging and confirming stop. */
   settlingUsd: number;

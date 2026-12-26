@@ -1,7 +1,7 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {MANIFEST} from '../fix-companions.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
 import type {Finding} from '../state.js';
 import type {World} from './fix-world.js';
 import {
@@ -393,7 +393,7 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
       ],
       [
         'an earlier fix in a prose-check quote holding quotes',
-        'prose on a driver hunk (stale): "It says "x". Fix: correct the fixer prompt." Fix: delete it.',
+        'prose check (stale): "It says "x". Fix: correct the fixer prompt." Fix: delete it.',
         FIXER,
         {},
       ],

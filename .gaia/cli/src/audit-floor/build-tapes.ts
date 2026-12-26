@@ -6,7 +6,9 @@
  *     --repository <git checkout> --machinery <revision> --out <folder> \
  *     [--findings <findings table>]
  *
- * `--runs` is a run table. Without `--findings` the tapes hold no security
+ * `--runs` is a run table, whose fields `run-table.ts` describes. The tape set
+ * in `--out` is replaced once every run is recorded. Needs git 2.41 or newer.
+ * Without `--findings` the tapes hold no security
  * history, which is how the committed tapes are built from the committed
  * table. With the local findings table (a JSON array of `{run, security}`
  * rows), the runs that raised a security finding are recorded as the driver
@@ -16,7 +18,8 @@
  */
 import {readFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
-import {recordTapes, securityRunsOf} from './record-tapes.js';
+import {recordTapes} from './record-tapes.js';
+import {securityRunsOf} from './run-table.js';
 
 const {values} = parseArgs({
   options: {

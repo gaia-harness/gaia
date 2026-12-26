@@ -4,9 +4,8 @@
 #
 # PR runs of `GAIA: Audit CI Tests` (.github/workflows/audit-ci-tests.yml) run
 # only the bats suites a change can affect; every push to main runs them all
-# (bar a release-bookkeeping commit on a green main),
-# and is the only run that sees what the scoped legs skip. So a release commit
-# is green only when both signals agree:
+# (bar a release-bookkeeping commit on a green main), and covers what the scoped
+# legs skip. So a release commit is green only when both signals agree:
 #
 #   - no open issue carries the `ci-red-main` label, which
 #     .gaia/tests/report-main-status.sh keeps open, one per reporting workflow

@@ -5,7 +5,7 @@
 #
 # `/update-gaia` three-way merges the team's edits with GAIA's revisions. A
 # clean both-sides merge (status auto-merged in the merge report) or an open
-# item the team answered with Combine (a no-key `blend` decision) leaves two
+# item whose answer wrote a merged file (a no-key `blend` decision) leaves two
 # sets of instructions nobody has graded together. The merge report is deleted
 # when the run ends, so this writer saves those files, stamped with the
 # update's version, in <main-root>/.gaia/local/fitness/blend-record.json. The

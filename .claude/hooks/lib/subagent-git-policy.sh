@@ -2,13 +2,13 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034,SC2154 # the lists are read by the sourcing hook; git_subcommand and git_args come from lib/main-git-guard-parse.sh
 #
-# subagent-git-policy.sh: which git a sub-agent may not run, and which agents
-# may: the subcommands the sub-agent rule in block-main-destructive-git.sh
-# denies as the execution doctrine's "git that changes state"
-# (.claude/doctrine/execution.md, `## Roles and git`). The doctrine also names
-# stage and branch, which this list does not deny. Sourced, never executed;
-# defines lists and functions, does no work at source time. Bash 3.2
-# compatible.
+# subagent-git-policy.sh: which git a sub-agent may not run, and the denied
+# subcommands it may still run in its own isolated worktree. The sub-agent
+# rule in block-main-destructive-git.sh denies the first set as the execution
+# doctrine's "git that changes state" (.claude/doctrine/execution.md, `## Roles and git`). The
+# doctrine also names stage and branch, which this list does not deny. Sourced,
+# never executed; defines lists and functions, does no work at source time.
+# Bash 3.2 compatible.
 
 [ -n "${GAIA_SUBAGENT_GIT_POLICY_SH:-}" ] && return 0
 GAIA_SUBAGENT_GIT_POLICY_SH=1

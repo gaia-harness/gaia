@@ -45,6 +45,10 @@
 #                     fitnessBasisVersion / fitnessBasisCloseAt (the
 #                     /gaia-fitness nudge signals, all measured against the
 #                     main checkout; the statusline reads only these fields)
+#   - dependencyBasis (cksum of the main checkout's pnpm-lock.yaml at the last
+#                     refresh, recorded even when the count failed and
+#                     outdatedCount kept its previous value)
+#   - updateHold     (written by update-check-bust.sh; kept while it holds)
 #   - checkedAt      (Unix epoch seconds)
 #
 # TTL is 6 hours (21600s). Re-runs within the TTL exit immediately so the
@@ -54,10 +58,21 @@
 # cache whose wikiStateSha differs from the state file's is past its TTL too,
 # and so is one whose fitnessBasisVersion differs from the main checkout's
 # .gaia/VERSION (a cache with no such key, once). The blend record is
-# deliberately not a basis: /update-gaia writes it before its own cache bust,
-# so a record checksum here would undo that bust and recompute against a
-# .gaia/VERSION that has not landed yet. A record change cannot raise the count
-# before its update lands, and the landing changes .gaia/VERSION.
+# deliberately not a basis: a record change cannot raise the count
+# before its update lands, and the landing changes .gaia/VERSION. A cache whose
+# dependencyBasis differs from the main checkout's lockfile is past its TTL too,
+# so the values an update run did not recompute refresh once the main checkout
+# holds the update. A missing lockfile or a cache with no such key forces
+# nothing.
+#
+# A bust's updateHold keeps the count it cleared (and, after a GAIA update,
+# gaiaHasUpdate false unless a newer release appears, with the claim the bust
+# dropped still absent from gaiaUpdateClaims) through any refresh that runs
+# while the update is not on the main checkout.
+# Limits: the hold ends TTL seconds after the bust, so an update still unmerged
+# then is counted again from the main checkout; and any other merge that changes
+# the lockfile or .gaia/VERSION ends it too. `--mode recheck` releases the count
+# alone.
 #
 # Partial failures are tolerated; exit 0 even if some fields could not be
 # refreshed. Do NOT add `set -e`.
@@ -188,7 +203,7 @@ if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1; then
   # No prev_ seed for gaiaCurrent or gaiaHasUpdate, unlike their siblings here:
   # gaiaCurrent is read from the local .gaia/VERSION file (authoritative; a stale
   # cached value would be worse than none), and gaiaHasUpdate is derived from
-  # gaia_current + gaia_latest, both of which already carry their own fallbacks.
+  # gaia_current, gaia_latest and the held version.
   previous_gaia_latest=$(jq -r '.gaiaLatest // ""' "$CACHE_FILE" 2>/dev/null)
   previous_origin_version=$(jq -r '.gaiaOriginVersion // ""' "$CACHE_FILE" 2>/dev/null)
   previous_codify_count=$(jq -r '.codifyCandidateCount // 0' "$CACHE_FILE" 2>/dev/null)
@@ -276,6 +291,31 @@ if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1; then
     || [ "$(jq -r '.fitnessBasisVersion // ""' "$CACHE_FILE" 2>/dev/null)" != "$fitness_basis_version" ]; then
     previous_checked_at=0
   fi
+fi
+
+# The main checkout's lockfile: it changes when a dependency update reaches it,
+# by whatever route, and not while the update sits in a worktree or an open
+# pull request. Empty when unreadable, which forces nothing.
+dependency_basis=""
+if [ -r "$STATE_ROOT/pnpm-lock.yaml" ]; then
+  dependency_basis=$(cksum < "$STATE_ROOT/pnpm-lock.yaml" 2>/dev/null)
+fi
+previous_dependency_basis=""
+if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1; then
+  previous_dependency_basis=$(jq -r '.dependencyBasis // ""' "$CACHE_FILE" 2>/dev/null)
+fi
+if [ -n "$dependency_basis" ] && [ -n "$previous_dependency_basis" ] \
+  && [ "$dependency_basis" != "$previous_dependency_basis" ]; then
+  previous_checked_at=0
+fi
+
+# A bust's hold expires on its own clock: a later writer can stamp checkedAt
+# after the hold began, so checkedAt alone would extend it.
+if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1 \
+  && jq -e --argjson now "$now" --argjson ttl "$TTL" \
+    '.updateHold | type == "object" and ([.at, .versionAt] | any(type == "number" and . > 0 and ($now - .) >= $ttl))' \
+    "$CACHE_FILE" >/dev/null 2>&1; then
+  previous_checked_at=0
 fi
 
 # TTL gate.
@@ -367,6 +407,44 @@ fi
 case "$outdated_count" in
   ''|*[!0-9]*) outdated_count=0 ;;
 esac
+
+# ---------- updateHold ----------
+# An empty base, recorded by the bust or read now, is unknown, not changed.
+update_hold="null"
+held_version=""
+held_claim=""
+if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1; then
+  update_hold="$(jq -c --argjson now "$now" --argjson ttl "$TTL" \
+    --arg dependencyBasis "$dependency_basis" --arg versionBasis "$fitness_basis_version" '
+    .updateHold
+    | if type == "object" and (.at | type) == "number"
+        and .at <= $now and ($now - .at) < $ttl
+        and (.dependencyBasis == "" or $dependencyBasis == "" or .dependencyBasis == $dependencyBasis)
+        and (.versionBasis == "" or $versionBasis == "" or .versionBasis == $versionBasis)
+      then
+        # An expired version half is cleared, or the gate above would force a
+        # refresh on every check for as long as the count half lasts.
+        if (.versionAt | type) == "number" and ($now - .versionAt) >= $ttl
+        then .version = "" | .versionAt = 0 | .claim = null else . end
+      else null end
+  ' "$CACHE_FILE" 2>/dev/null)"
+  [ -n "$update_hold" ] || update_hold="null"
+fi
+if [ "$update_hold" != "null" ]; then
+  if [ "$(printf '%s' "$update_hold" | jq -r '.countReleased == true' 2>/dev/null)" != "true" ]; then
+    outdated_count="$previous_outdated_count"
+    case "$outdated_count" in
+      ''|*[!0-9]*) outdated_count=0 ;;
+    esac
+  fi
+  # versionAt times the GAIA version apart from the count: a later deps bust
+  # renews `at` and must not renew this.
+  held_version="$(printf '%s' "$update_hold" | jq -r --argjson now "$now" --argjson ttl "$TTL" \
+    'if (.versionAt | type) == "number" and ($now - .versionAt) < $ttl then .version // "" else "" end' 2>/dev/null)"
+  if [ -n "$held_version" ]; then
+    held_claim="$(printf '%s' "$update_hold" | jq -r '.claim | if type == "number" then . else "" end' 2>/dev/null)"
+  fi
+fi
 
 # ---------- securityCount / securitySource / securityUnavailableReason ----------
 # Open security advisories, from the CLI verb that owns source selection and
@@ -726,7 +804,8 @@ case "$cleanse_memory_baseline" in
 esac
 
 # ---------- fitness nudge ----------
-# Three reasons share one cached verdict: an adopter finding's grade, blended
+# Three reasons share one cached verdict: an adopter finding's grade (a reason
+# only at B+ or below, a limit the statusline applies), blended
 # harness files an update left behind, and the team's harness commits since the
 # last fitness run. Every git and file read is against STATE_ROOT, the main
 # checkout. Each signal that cannot be read this run keeps its previous cached
@@ -825,6 +904,12 @@ if [ -n "$gaia_current" ] && [ -n "$gaia_latest" ] && [ "$gaia_current" != "$gai
     gaia_has_update=true
   fi
 fi
+# The main checkout still reads the old version during a hold, so only a
+# release newer than the held one counts.
+if [ -n "$held_version" ] \
+  && [ "$(printf '%s\n%s\n' "$gaia_latest" "$held_version" | sort -V | tail -1)" = "$held_version" ]; then
+  gaia_has_update=false
+fi
 
 # ---------- gaiaOriginVersion, gaiaUpdateClaims, ghLogin ----------
 # update-claim.sh owns the claim definition and every gh call it needs; every
@@ -842,6 +927,13 @@ if command -v jq >/dev/null 2>&1; then
 fi
 [ -n "$origin_version" ] || origin_version="$previous_origin_version"
 [ -n "$update_claims_json" ] || update_claims_json="[]"
+# The run's own claim stays open after it finishes; listing it would offer to
+# resume a finished update. Every other claim still shows.
+if [ -n "$held_claim" ]; then
+  update_claims_json="$(printf '%s' "$update_claims_json" \
+    | jq -c --argjson claim "$held_claim" 'map(select(.number != $claim))' 2>/dev/null)"
+  [ -n "$update_claims_json" ] || update_claims_json="[]"
+fi
 
 # ---------- codify reason race check ----------
 # A completed review clears codifyNudgeReason in the cache directly (the
@@ -892,6 +984,18 @@ if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1 \
   checked_at_to_write=0
 fi
 
+# A refresh inside a hold dates the cache from the bust, not from now, so its
+# age runs out when the hold does. A hold with its count released and no held
+# version keeps nothing, so that refresh is dated now.
+if [ "$update_hold" != "null" ] && [ "$checked_at_to_write" != "0" ]; then
+  held_since="$(printf '%s' "$update_hold" | jq -r --arg held "$held_version" \
+    'if $held != "" then .versionAt elif .countReleased == true then empty else .at end | floor' 2>/dev/null)"
+  case "$held_since" in
+    ''|*[!0-9]*) ;;
+    *) checked_at_to_write="$held_since" ;;
+  esac
+fi
+
 # ---------- Write cache atomically ----------
 temporary_file="$(mktemp "$CACHE_DIRECTORY/.update-check.XXXXXX" 2>/dev/null)"
 if [ -z "$temporary_file" ]; then
@@ -929,7 +1033,11 @@ if command -v jq >/dev/null 2>&1; then
     --argjson fitnessBlendLandedAt "$fitness_blend_landed" \
     --arg fitnessBasisVersion "$fitness_basis_version" \
     --argjson fitnessBasisCloseAt "$fitness_basis_close_at" \
-    '{checkedAt: $checkedAt, outdatedCount: $outdatedCount, gaiaCurrent: $gaiaCurrent, gaiaLatest: $gaiaLatest, gaiaHasUpdate: $gaiaHasUpdate, gaiaOriginVersion: $gaiaOriginVersion, gaiaUpdateClaims: $gaiaUpdateClaims, ghLogin: $ghLogin, codifyCandidateCount: $codifyCandidateCount, codifyUnclassifiedCount: $codifyUnclassifiedCount, codifyNudgeReason: $codifyNudgeReason, residueCandidateCount: $residueCandidateCount, wikiDriftCount: $wikiDriftCount, wikiStateSha: $wikiStateSha, cleanseNudge: $cleanseNudge, cleanseNudgeReason: $cleanseNudgeReason, cleanseLastAppliedAt: $cleanseLastAppliedAt, cleanseMemoryCount: $cleanseMemoryCount, cleanseMemoryBaseline: $cleanseMemoryBaseline, securityCount: $securityCount, securitySource: $securitySource, securityUnavailableReason: $securityUnavailableReason, fitnessGrade: $fitnessGrade, fitnessBlendCount: $fitnessBlendCount, fitnessCommitCount: $fitnessCommitCount, fitnessCommitThreshold: $fitnessCommitThreshold, fitnessBlendLandedAt: $fitnessBlendLandedAt, fitnessBasisVersion: $fitnessBasisVersion, fitnessBasisCloseAt: $fitnessBasisCloseAt}' \
+    --arg dependencyBasis "${dependency_basis:-$previous_dependency_basis}" \
+    --argjson updateHold "$update_hold" \
+    '{checkedAt: $checkedAt, outdatedCount: $outdatedCount, gaiaCurrent: $gaiaCurrent, gaiaLatest: $gaiaLatest, gaiaHasUpdate: $gaiaHasUpdate, gaiaOriginVersion: $gaiaOriginVersion, gaiaUpdateClaims: $gaiaUpdateClaims, ghLogin: $ghLogin, codifyCandidateCount: $codifyCandidateCount, codifyUnclassifiedCount: $codifyUnclassifiedCount, codifyNudgeReason: $codifyNudgeReason, residueCandidateCount: $residueCandidateCount, wikiDriftCount: $wikiDriftCount, wikiStateSha: $wikiStateSha, cleanseNudge: $cleanseNudge, cleanseNudgeReason: $cleanseNudgeReason, cleanseLastAppliedAt: $cleanseLastAppliedAt, cleanseMemoryCount: $cleanseMemoryCount, cleanseMemoryBaseline: $cleanseMemoryBaseline, securityCount: $securityCount, securitySource: $securitySource, securityUnavailableReason: $securityUnavailableReason, fitnessGrade: $fitnessGrade, fitnessBlendCount: $fitnessBlendCount, fitnessCommitCount: $fitnessCommitCount, fitnessCommitThreshold: $fitnessCommitThreshold, fitnessBlendLandedAt: $fitnessBlendLandedAt, fitnessBasisVersion: $fitnessBasisVersion, fitnessBasisCloseAt: $fitnessBasisCloseAt}
+      | if $dependencyBasis != "" then .dependencyBasis = $dependencyBasis else . end
+      | if $updateHold != null then .updateHold = $updateHold else . end' \
     > "$temporary_file" 2>/dev/null
 else
   # jq not available; emit valid JSON via printf.

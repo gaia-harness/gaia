@@ -289,6 +289,9 @@ describe('accepts', () => {
       ).rejects.toThrow('cannot read the review');
 
       expect(state.accepted).toEqual(emptyAuditState().accepted);
+      expect(state.everyAccept).toBeUndefined();
+      // Read all the same, to keep a security one's words out of the comment.
+      expect(state.withheldAccepts).toHaveLength(3);
 
       const brief = effects.files.get(`${FOLDER}/brief.md`);
 

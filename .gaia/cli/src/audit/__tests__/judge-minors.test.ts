@@ -2,9 +2,9 @@ import {describe, expect, test} from 'vitest';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {AuditStop} from '../audit-stop.js';
 import {judgeMinors} from '../judge-minors.js';
 import type {CallResult} from '../model.js';
-import {AuditStop} from '../model.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {fakeEffects, ok} from './fake-effects.js';
@@ -73,6 +73,7 @@ const ruleOn = async (
   const context: FlowContext = {
     auditFolder: '/run/audit/t',
     base: 'base123',
+    branch: 'feat/x',
     briefFile: '/run/audit/t/brief.md',
     call: async ({prompt}) => {
       prompts.push(prompt);

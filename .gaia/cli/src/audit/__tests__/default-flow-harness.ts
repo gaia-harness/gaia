@@ -9,7 +9,7 @@ import type {DefaultFlowSteps} from '../default-flow.js';
 import type {Finding, FlowContext} from '../state.js';
 import {withPrompts} from './challenge-fixtures.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
-import {finding, flowContext} from './fix-world.js';
+import {finding, flowContext, proveNothing} from './fix-world.js';
 
 export type Script = {
   /** The challenger's reply to each finding it is given. */
@@ -80,6 +80,7 @@ export const harness = (
     checkDirection: async () => {},
     isProtectedPath: (_context, file) =>
       (script.protectedPaths ?? []).includes(file),
+    recordPreexisting: proveNothing,
     repairFinalGate: async (_context, maximumRepairs) => {
       log.push(`final-gate repairs<=${maximumRepairs}`);
 

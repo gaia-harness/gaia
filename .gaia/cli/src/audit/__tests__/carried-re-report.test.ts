@@ -1,5 +1,6 @@
 import {expect, test} from 'vitest';
 import {runStagesAfterAcceptedPark} from '../accepted-park-stages.js';
+import {AuditStop} from '../audit-stop.js';
 import {authoredLines} from '../authored-lines.js';
 import {applyChallengerReply} from '../challenge.js';
 import {
@@ -11,13 +12,14 @@ import {unsettledQuestion} from '../finding-notes.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {authoredOpenMinors, unacceptedAuthored} from '../minor-rubric.js';
-import {AuditStop} from '../model.js';
 import {settleDeferredAgain} from '../re-report.js';
 import {leftStandingTag} from '../reason-tags.js';
 import type {RecordFinding} from '../record.js';
 import {heldRunFindings, recheckFindings} from '../review-scope.js';
-import {addFindings, runReview} from '../review.js';
+import {addFindings} from '../review.js';
+import {runReview} from '../run-review.js';
 import {reopenDeferredSecurity} from '../run-security.js';
+import {findingOutcomes, SUITE_SOURCE} from '../state.js';
 import type {Finding, FlowContext} from '../state.js';
 import {summary as auditSummary} from './comment-fixtures.js';
 import type {FakeEffects} from './fake-effects.js';
@@ -111,6 +113,15 @@ test.each([
 
   expect(recheckFindings([ruled])[0]?.challenged).toBe(challenged);
 });
+
+test.each(findingOutcomes)(
+  'a failing test suite with the outcome %s is never handed to a later review',
+  (outcome) => {
+    expect(
+      recheckFindings([newFinding({outcome, source: SUITE_SOURCE})])
+    ).toEqual([]);
+  }
+);
 
 test('the review event counts only the findings no earlier run carried', async () => {
   const context = carrying('fixed');

@@ -20,39 +20,8 @@
 # forces a manual approval prompt on every recursive search or copy in the tree.
 
 setup() {
-  . "$BATS_TEST_DIRNAME/helpers/run-hook.sh"
-  HOOKS_SOURCE_DIRECTORY=$(cd "$BATS_TEST_DIRNAME/../../../.claude/hooks" && pwd)
-  HOOK_ABSOLUTE_PATH="$HOOKS_SOURCE_DIRECTORY/block-sensitive-read.sh"
+  . "$BATS_TEST_DIRNAME/helpers/read-guard.sh"
   SETTINGS_ABSOLUTE_PATH="${HOOKS_SOURCE_DIRECTORY%/hooks}/settings.json"
-}
-
-# Several payloads below carry Bash commands with single quotes of their own
-# (grep '.env' .gitignore), so delivery goes through `invoke_hook`
-# (helpers/run-hook.sh) rather than any local variant.
-run_hook_read() {
-  local path="$1"
-  local json
-  json=$(jq -n --arg file_path "$path" '{tool_name: "Read", tool_input: {file_path: $file_path}}')
-  invoke_hook "$json" "$HOOK_ABSOLUTE_PATH"
-}
-
-run_hook_bash() {
-  local command_line="$1"
-  local json
-  json=$(jq -n --arg command "$command_line" '{tool_name: "Bash", tool_input: {command: $command}}')
-  invoke_hook "$json" "$HOOK_ABSOLUTE_PATH"
-}
-
-run_hook_grep() {
-  local path="$1" glob="$2"
-  local json
-  json=$(jq -n --arg search_path "$path" --arg glob "$glob" '{
-    tool_name: "Grep",
-    tool_input: ({pattern: "x"}
-      + (if $search_path == "" then {} else {path: $search_path} end)
-      + (if $glob == "" then {} else {glob: $glob} end))
-  }')
-  invoke_hook "$json" "$HOOK_ABSOLUTE_PATH"
 }
 
 # Run the hook with lib/reader-operands.sh absent, to exercise the grammar-load
@@ -77,39 +46,6 @@ run_hook_without_library() {
   cp "$HOOK_ABSOLUTE_PATH" "$directory/"
   json=$(jq -n --arg command "$command_line" '{tool_name: "Bash", tool_input: {command: $command}}')
   invoke_hook "$json" "$directory/$(basename "$HOOK_ABSOLUTE_PATH")"
-}
-
-
-# The Bash|Monitor matcher delivers Monitor payloads too, and a Monitor
-# command reads files exactly as a Bash command does.
-run_hook_monitor() {
-  local command_line="$1"
-  local json
-  json=$(jq -n --arg command "$command_line" '{tool_name: "Monitor", tool_input: {command: $command}}')
-  invoke_hook "$json" "$HOOK_ABSOLUTE_PATH"
-}
-
-# run_verdict_row <tool>|<allow|deny>|<input>: drive one case-table row and
-# check its verdict, reporting the row on failure. <tool> is Read, Bash,
-# Monitor, GrepPath or GrepGlob. The input is everything after the second `|`,
-# so a command may carry pipes of its own.
-run_verdict_row() {
-  local row="$1" tool verdict input
-  tool=${row%%|*}; row=${row#*|}; verdict=${row%%|*}; input=${row#*|}
-  case "$tool" in
-    Read) run_hook_read "$input" ;;
-    Bash) run_hook_bash "$input" ;;
-    Monitor) run_hook_monitor "$input" ;;
-    GrepPath) run_hook_grep "$input" "" ;;
-    GrepGlob) run_hook_grep "" "$input" ;;
-    *) echo "unknown row tool: $tool"; return 1 ;;
-  esac
-  [ "$status" -eq 0 ] || { echo "case $tool $input: status=$status output=$output"; return 1; }
-  if grep -qF -- '"permissionDecision": "deny"' <<<"$output"; then
-    [ "$verdict" = deny ] || { echo "case $tool $input: denied, expected allow"; return 1; }
-  else
-    [ "$verdict" = allow ] || { echo "case $tool $input: allowed, expected deny"; return 1; }
-  fi
 }
 
 # run_settings_row <label> <jq expression>: the expression holds over settings.json.
@@ -197,6 +133,55 @@ run_settings_row() {
   assert_denied_by_json
 }
 
+# bats test_tags=protected
+@test "a read wrapped over lines with a backslash is denied, and an ordinary wrapped command is allowed" {
+  local row wrap=$'\\\n'
+  for row in \
+    "Bash|deny|grep -n TOKEN $wrap  .env" \
+    "Bash|deny|cat notes.txt $wrap  notes.md $wrap  .env.local" \
+    "Bash|deny|cat .e${wrap}nv" \
+    "Bash|deny|cat .env$wrap" \
+    "Bash|deny|head -1 $wrap  certs/server.key | wc -l" \
+    "Bash|deny|cat <$wrap .env" \
+    "Bash|deny|cat notes.txt $wrap  >| out.txt certs/server.key" \
+    "Bash|deny|cat > notes.md <<'EOF'"$'\nplain text\nEOF\n'"cat $wrap  .env" \
+    "Bash|deny|git commit $wrap  -F - <<'EOF'"$'\nplain text\nEOF\n'"cat $wrap  .env" \
+    "Bash|allow|cat > notes.md <<'EOF'"$'\n'"cat $wrap  .env \\"$'\nEOF' \
+    "Bash|allow|grep -n TOKEN $wrap  .env.example" \
+    "Bash|allow|grep -n $wrap  '.env' .gitignore" \
+    "Bash|allow|grep -rn dotenv $wrap  scripts/ # skips .env" \
+    "Bash|allow|cat notes.txt $wrap  # not $wrap" \
+    "Bash|deny|cat notes.txt $wrap  .env # the local one" \
+    "Bash|deny|grep '# note' $wrap  .env" \
+    "Bash|allow|sed -e 's/a/b/' $wrap  -e '/secrets/d' notes.txt" \
+    "Bash|deny|sed -e 's/a/b/' $wrap  certs/server.key" \
+    "Bash|allow|cat README.md && $wrap  ls .env" \
+    "Bash|allow|cat $wrap  > notes.md <<'EOF'"$'\n'"cat $wrap  .env"$'\nEOF' \
+    "Bash|allow|git commit $wrap  -F - <<'EOF'"$'\n'"cat $wrap  .env"$'\nEOF' \
+    "Bash|deny|bash $wrap  -s <<'EOF'"$'\n'"cat $wrap  .env"$'\nEOF'; do
+    run_verdict_row "$row" || return 1
+  done
+}
+
+# Here bash ends the line at the newline, so the next line is its own command.
+# bats test_tags=protected
+@test "the line after a comment or an escaped backslash is judged as its own command" {
+  local ending wrap=$'\\\n'
+  for ending in '# a note \' "echo \"it's\" ; # a note \\" '  # a note \' 'cat notes.txt # a note \' "cat \$'it\\'s' # a note \\" "cat notes.txt $wrap  # a note \\" 'cat notes.txt \\'; do
+    run_verdict_row "Bash|deny|$ending"$'\ncat .env' || return 1
+    run_verdict_row "Bash|deny|$ending"$'\n'"cat $wrap  .env" || return 1
+    run_verdict_row "Bash|allow|$ending"$'\nls .env' || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "a # inside a word or a quoted string does not end a wrapped read" {
+  local start wrap=$'\\\n'
+  for start in 'grep a#b' "grep '# note'" 'grep "a # b"' 'grep \# notes.txt' 'cat `# the notes`' 'echo $(ls)#b ; cat' "grep a$wrap#b" 'grep "a \" # b"' "echo \$\$'a\\' ; cat 'a # b'" "awk '{ # x'"; do
+    run_verdict_row "Bash|deny|$start $wrap  notes.txt .env" || return 1
+  done
+}
+
 # A bash 3.2 hook that dies is a non-blocking error, so a long run of
 # assignments ahead of a read must still end in a deny. Claude Code runs hooks
 # under the first bash on PATH; a stock macOS /bin/bash is 3.2, so the second
@@ -237,6 +222,193 @@ run_settings_row() {
     "Bash|allow|! true" \
     "Bash|allow|{ echo hi; }"; do
     run_verdict_row "$row" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "a quoted protected word in program text, a setting, a write target or a longer string is allowed, and a file beside it is denied" {
+  local command
+  # shellcheck disable=SC2016
+  for command in \
+    "sed 's/\"secrets\"/x/' notes.txt" \
+    "sed 's|/\"secrets\"/|'\"\$directory\"'|' notes.txt" \
+    "sed -e 's/a/b/' -e 's/\"secrets\"/x/' notes.txt" \
+    "awk '/a/ || /\"secrets\"/ { print }' notes.txt" \
+    "awk '\$1 < /\"secrets\"/ { print }' notes.txt" \
+    'awk -v file="packages/api/.env" "{ print file }" notes.txt' \
+    'nl -s/"secrets"/ notes.txt' \
+    'awk 1 file=/"secrets"/ notes.txt' \
+    'cat .env.example > "$directory"/".env"' \
+    "grep 'a /\"secrets\"/ b' notes.txt" \
+    'grep -rn "GitHub Secrets page" docs/' \
+    'grep -rn "if entry.Key == nil" src/' \
+    'grep -e "GitHub Secrets page" docs/' \
+    'rg --regexp="GitHub Secrets page" docs/' \
+    'grep -rne"GitHub Secrets page" docs/' \
+    'grep -rn "use -g Secrets here" docs' \
+    'grep -rn "pass --include Secrets now" docs' \
+    'grep -rn "a > Secrets now" docs' \
+    'grep -rn "<Secrets />" app' \
+    "grep -rn '<Secrets />' app" \
+    'git commit -m "feat: render <Secrets /> panel"' \
+    'grep -rn "the <.ENV> placeholder" docs/' \
+    "git commit -m 'docs: name the <SERVER.KEY> placeholder'" \
+    'grep "set .ENV here" notes.txt' \
+    'rg "set .ENV here" notes.txt' \
+    'grep -e "open SERVER.KEY now" notes.txt' \
+    "grep --regexp 'the Secrets/ folder' notes.txt" \
+    'rg --regexp="set .ENV here" notes.txt' \
+    'grep -rne"open SERVER.KEY now" notes.txt'; do
+    run_verdict_row "Bash|allow|$command" || return 1
+  done
+  # A file after a quoted pattern, or after a quoted `<` and a blank, is a path,
+  # judged in any letter case. A continuation word, or a word glued to a quoted
+  # `<`, is judged only when spelled exactly as a protected path.
+  for command in \
+    'grep "a b" .ENV' \
+    'rg "a b" .ENV' \
+    "grep 'a b c' certs/SERVER.KEY" \
+    'grep -e "a b" certs/SERVER.KEY' \
+    'grep --regexp "a b" Secrets/prod.json' \
+    'rg --regexp="a b" .ENV' \
+    'grep -rne"a b" certs/SERVER.KEY' \
+    'grep -n -- "a b" .ENV' \
+    "bash -c 'cat < .ENV -n'" \
+    'bash -c "grep x < Secrets/prod.json"' \
+    'grep "see .env now" notes.txt' \
+    'grep -e "open server.key now" notes.txt' \
+    'rg --regexp="the secrets/ folder" notes.txt' \
+    'grep -rn "the <.env placeholder" docs/' \
+    "git commit -m 'docs: name the <server.key placeholder'"; do
+    run_verdict_row "Bash|deny|$command" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "a long run of backslashes before a protected name is judged in seconds under /bin/bash" {
+  local backslash_count TIMEFORMAT='%U %S'
+  for backslash_count in 8000 20000; do
+    jq -n --arg command "cat $(printf '%*s' "$backslash_count" '' | tr ' ' '\\') .env" \
+      '{tool_name: "Bash", tool_input: {command: $command}}' >"$BATS_TEST_TMPDIR/payload"
+    status=0
+    { time /bin/bash "$HOOK_ABSOLUTE_PATH" <"$BATS_TEST_TMPDIR/payload" >"$BATS_TEST_TMPDIR/output" 2>&1; } \
+      2>"$BATS_TEST_TMPDIR/times" || status=$?
+    output=$(cat "$BATS_TEST_TMPDIR/output")
+    echo "$backslash_count backslashes, user and system seconds: $(cat "$BATS_TEST_TMPDIR/times")"
+    assert_denied_by_json || return 1
+    # CPU time, because a busy machine stretches the wall time.
+    awk '{ exit !($1 + $2 < 2) }' "$BATS_TEST_TMPDIR/times" || return 1
+  done
+}
+
+# Every Bash call waits for this hook, and one that times out lets the call
+# through. Run by /bin/bash, the 3.2 on macOS, where cutting or replacing text
+# copies the whole of it each time.
+# bats test_tags=protected
+@test "a command holding hundreds of quoted words is judged in seconds" {
+  local glued spaced row verdict command_line payload TIMEFORMAT='%U %S'
+  : >"$BATS_TEST_TMPDIR/times"
+  glued=$(printf '"a%s"' {1..600})
+  spaced=$(printf ' "a%s"' {1..600})
+  for row in \
+    "allow|curl -d '$glued' https://example.test/env < body.json" \
+    "deny|awk '{$glued}' .env" \
+    "deny|awk '{$spaced }' .env" \
+    "deny|grep TOKEN$spaced .env"; do
+    verdict=${row%%|*} command_line=${row#*|}
+    payload=$(jq -n --arg command "$command_line" '{tool_name: "Bash", tool_input: {command: $command}}')
+    status=0
+    { time /bin/bash "$HOOK_ABSOLUTE_PATH" <<<"$payload" >"$BATS_TEST_TMPDIR/output" 2>&1; } \
+      2>>"$BATS_TEST_TMPDIR/times" || status=$?
+    output=$(cat "$BATS_TEST_TMPDIR/output")
+    [ "$status" -eq 0 ] || return 1
+    if [ "$verdict" = deny ]; then assert_denied_by_json || return 1; else assert_allowed_by_json || return 1; fi
+  done
+  # CPU time, because a busy machine stretches the wall time.
+  awk '{ total += $1 + $2 } END { print "user and system seconds: " total; exit !(NR == 4 && total < 10) }' "$BATS_TEST_TMPDIR/times"
+}
+
+# The limit is above what judging these commands takes, and below what they take
+# when each segment starts processes, or when awk rescans the long wrapped word
+# for each character. CPU time, because a busy machine stretches the wall time.
+# bats test_tags=protected
+@test "a long command of many segments is judged in seconds under /bin/bash" {
+  [ -x /bin/bash ] && /bin/bash -c '[ "${BASH_VERSINFO[0]}" -eq 3 ]' || skip "no bash 3.2 at /bin/bash"
+  local segment long wrapped_word cpu_seconds TIMEFORMAT='%U %S'
+  wrapped_word=$(printf '%*s' 300000 '' | tr ' ' a)
+  for segment in 'echo env; ls .env|wc (x) ' 'x "env" < f; ' 'cat environment.md; ' $'cat environment.md \\\n x; ' "echo $wrapped_word "$'\\\n b;'; do
+    long=''
+    while [ "${#long}" -lt 5000 ]; do long="$long$segment"; done
+    jq -n --arg command "$long cat .env" '{tool_name: "Bash", tool_input: {command: $command}}' >"$BATS_TEST_TMPDIR/payload"
+    status=0
+    { time env LC_ALL=en_US.UTF-8 /bin/bash "$HOOK_ABSOLUTE_PATH" <"$BATS_TEST_TMPDIR/payload" >"$BATS_TEST_TMPDIR/output" 2>&1; } \
+      2>"$BATS_TEST_TMPDIR/times" || status=$?
+    output=$(cat "$BATS_TEST_TMPDIR/output")
+    cpu_seconds=$(cat "$BATS_TEST_TMPDIR/times")
+    echo "case: ${segment:0:40} user and system seconds: $cpu_seconds"
+    assert_denied_by_json || return 1
+    awk '{ exit !($1 + $2 < 3) }' <<<"$cpu_seconds" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "an environment dump with a redirect is still a dump" {
+  local command
+  for command in 'env 2>/dev/null | grep node' 'env > dump.txt' 'env >dump.txt' 'env 2>&1 | sort' 'env &> dump.txt' 'env </dev/null' 'env < /dev/null' 'env 0</dev/null' 'env 0< /dev/null' 'env <&3' 'env 0<&3' 'env >| dump.txt' 'env >&| dump.txt' 'env 2>&1 # note'; do
+    run_verdict_row "Bash|deny|$command" || return 1
+  done
+  run_verdict_row 'Bash|allow|env NODE_ENV=test node build.js > out.txt' || return 1
+  run_verdict_row 'Bash|allow|env NODE_ENV=test node build.js 2>&1' || return 1
+  for command in 'env < input.txt node build.js' 'env 0<input.txt node build.js' 'env 0< input.txt node build.js' 'env <&3 node build.js' 'env 0<&3 node build.js' 'env 0<&- node build.js' 'env 2>&1 node build.js'; do
+    run_verdict_row "Bash|allow|$command" || return 1
+  done
+  # `<&` copies an open descriptor, so the word after it is never a file.
+  run_verdict_row 'Bash|allow|cat <&"$credential_fd"' || return 1
+  run_verdict_row 'Bash|allow|grep 0<&3 .env' || return 1
+  run_verdict_row 'Bash|deny|cat <&3 .env' || return 1
+  # Digits that end a longer word belong to it, not to the redirect after it.
+  run_verdict_row 'Bash|deny|grep -m1<&3 foo .env' || return 1
+  run_verdict_row 'Bash|allow|cat .env1<&3' || return 1
+  run_verdict_row 'Bash|deny|A=b<&3 cat .env' || return 1
+  run_verdict_row 'Bash|deny|A=b<&3 env' || return 1
+  # A `#` inside a quoted value starts no comment.
+  run_verdict_row 'Bash|allow|env TITLE="Fix #123" node build.js' || return 1
+  run_verdict_row 'Bash|allow|env TITLE="Fix #123" 2>&1 node build.js' || return 1
+  run_verdict_row 'Bash|deny|env TITLE="Fix #123" 2>&1 | sort' || return 1
+  # The digits after a redirect are its target, not the next one's descriptor.
+  run_verdict_row 'Bash|deny|env 2>&1<&3' || return 1
+  run_verdict_row 'Bash|allow|grep 2>&1<&- .env notes.md'
+}
+
+# The hook judges only the segments holding one of these words, so a path either
+# predicate matches with none of them would be read unseen.
+@test "every protected path spelling holds a word the segment skip looks for" {
+  local path
+  . "$HOOKS_SOURCE_DIRECTORY/lib/reader-operands.sh"
+  . "$HOOKS_SOURCE_DIRECTORY/lib/sensitive-paths.sh"
+  for path in .env .env.local 'a/.env*' a.key a.pem Credentials.json CREDENTIAL.md a/secrets/b secrets; do
+    is_dotenv_path "$path" || is_secret_path "$path" || { echo "not protected: $path"; return 1; }
+    gaia_names_sensitive_word "cat $path" || { echo "skipped: $path"; return 1; }
+  done
+  gaia_names_sensitive_word 'pnpm test 2>&1' && return 1
+  return 0
+}
+
+# The other half of the segment skip: it walks only a segment that may dump, or
+# holds a reader or a `<`, so a reader its pattern misses is never judged.
+# bats test_tags=protected
+@test "every reader and dump word is still judged, plain and quoted" {
+  local reader readers=()
+  . "$HOOKS_SOURCE_DIRECTORY/lib/reader-operands.sh"
+  read -r -a readers <<<"$_GAIA_RO_PLAIN_READERS $_GAIA_RO_GREP_READERS"
+  [ "${#readers[@]}" -gt 20 ] || return 1
+  for reader in "${readers[@]}"; do
+    run_verdict_row "Bash|deny|$reader x .env" || return 1
+    run_verdict_row "Bash|deny|\"$reader\" x .env" || return 1
+  done
+  for reader in env printenv; do
+    run_verdict_row "Bash|deny|$reader" || return 1
+    run_verdict_row "Bash|deny|\"$reader\"" || return 1
   done
 }
 
@@ -384,6 +556,8 @@ run_settings_row() {
     'out=$(git status); cat <<< "$out"' \
     'list=$(ls); while read -r f; do echo "$f"; done <<< "$list"' \
     'out=$(git status); rg -q clean <<< $out' \
+    'cat <<< "<p>the Secrets page</p>"' \
+    'grep -c page <<< "<p>the Secrets page</p>"' \
     'cat <<< .env'; do
     run_verdict_row "Bash|allow|$command" || return 1
   done
@@ -635,8 +809,9 @@ run_settings_row() {
 # as the pattern, and the walk emitted no operand at all, so the guard passed a
 # dotenv or secret read through in silence. `-rn` and `-R` denied throughout,
 # which is what kept the class invisible: `grep -r PATTERN PATH` is the most
-# idiomatic recursive spelling there is. rg's -r over-reads the pattern and
-# fails closed; an `=` form supplies its own value.
+# idiomatic recursive spelling there is. rg's -r takes the next word as its
+# value, and the pattern after it is still judged, as text, so those rows deny; an
+# `=` form supplies its own value.
 @test "grep flag arity: value-less, optional-value and equals forms (dotenv and secret)" {
   local row
   for row in \
@@ -685,7 +860,7 @@ run_settings_row() {
 # session's own calls; it refuses with exit 2.
 @test "a missing reader-operands or hook-payload library denies rather than allows" {
   local label command_line scratch_directory json
-  local reader_operands_message='BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh or lib/sensitive-paths.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore both files in .claude/hooks/lib/ to clear it.'
+  local reader_operands_message='BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh, lib/reader-quotes.sh, lib/reader-programs.sh or lib/sensitive-paths.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore these files in .claude/hooks/lib/ to clear it.'
   for label in reader-operands-dotenv reader-operands-secret-path; do
     case "$label" in
       reader-operands-dotenv) command_line='cat .env.local' ;;
@@ -708,19 +883,71 @@ run_settings_row() {
   grep -qF -- 'cannot load lib/hook-payload.sh' <<<"$output" || { echo "case hook-payload-dotenv: no load reason"; return 1; }
 }
 
-# A scratch copy of the hooks directory with lib/sensitive-paths.sh removed, for
-# the same reason as above: the real library is never hidden from live calls.
-@test "a missing sensitive-paths library denies rather than allows" {
-  local scratch_directory json
-  scratch_directory="$BATS_TEST_TMPDIR/no-sensitive-paths-lib"
+@test "a missing or cut-short safe-read library denies rather than allows" {
+  local state json scratch_directory="$BATS_TEST_TMPDIR/no-safe-read-lib"
   mkdir -p "$scratch_directory"
   cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$scratch_directory/lib"
-  rm -f "$scratch_directory/lib/sensitive-paths.sh"
+  cp "$HOOK_ABSOLUTE_PATH" "$scratch_directory/"
+  json=$(jq -n '{tool_name: "Bash", tool_input: {command: "cat .env"}}')
+  for state in cut-short missing; do
+    if [ "$state" = cut-short ]; then
+      # A conflict marker above this function leaves the earlier ones defined.
+      awk '/^gaia_safe_strip_quote_bytes_or_refuse\(\)/ { print "<<<<<<< HEAD" } { print }' \
+        "$HOOKS_SOURCE_DIRECTORY/lib/safe-read.sh" >"$scratch_directory/lib/safe-read.sh"
+    else
+      rm "$scratch_directory/lib/safe-read.sh"
+    fi
+    invoke_hook "$json" "$scratch_directory/block-sensitive-read.sh"
+    [ "$status" -eq 2 ] || { echo "case $state: status=$status, expected 2"; return 1; }
+    grep -qF -- 'cannot load lib/safe-read.sh' <<<"$output" || { echo "case $state: no load reason"; return 1; }
+  done
+}
+
+@test "a read whose words cannot be split is denied rather than allowed" {
+  local row json scratch_directory="$BATS_TEST_TMPDIR/failed-split"
+  mkdir -p "$scratch_directory/lib"
+  cp "$HOOK_ABSOLUTE_PATH" "$scratch_directory/"
+  for row in 'words|cat .env' "commas|rg --glob '*.key' TOKEN" \
+    "commas|rg --glob='*.key' TOKEN" "commas|rg -g'*.key' TOKEN"; do
+    cp -R "$HOOKS_SOURCE_DIRECTORY/lib/." "$scratch_directory/lib"
+    # The quote strip uses the field split too, so only the comma split fails.
+    case "$row" in
+      words*) printf '\ngaia_safe_read_words() { return 1; }\n' ;;
+      *) printf '\neval "real_$(declare -f gaia_safe_read_fields)"\ngaia_safe_read_fields() { [ "$2" != , ] && real_gaia_safe_read_fields "$@"; }\n' ;;
+    esac >>"$scratch_directory/lib/safe-read.sh"
+    json=$(jq -n --arg command "${row#*|}" '{tool_name: "Bash", tool_input: {command: $command}}')
+    invoke_hook "$json" "$scratch_directory/block-sensitive-read.sh"
+    echo "case: $row"
+    assert_denied_by_json || return 1
+  done
+}
+
+# expect_denied_without_library <file>: a scratch copy of the hooks directory with
+# one library removed, for the same reason as above: the real library is never
+# hidden from live calls.
+expect_denied_without_library() {
+  local scratch_directory json
+  scratch_directory="$BATS_TEST_TMPDIR/without-$1"
+  mkdir -p "$scratch_directory"
+  cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$scratch_directory/lib"
+  rm -f "$scratch_directory/lib/$1"
   cp "$HOOK_ABSOLUTE_PATH" "$scratch_directory/"
   json=$(jq -n --arg command 'cat README.md' '{tool_name: "Bash", tool_input: {command: $command}}')
   invoke_hook "$json" "$scratch_directory/block-sensitive-read.sh"
-  [ "$status" -eq 0 ]
-  grep -qF -- 'could not load lib/reader-operands.sh or lib/sensitive-paths.sh' <<<"$output"
+  [ "$status" -eq 0 ] || return 1
+  grep -qF -- 'could not load lib/reader-operands.sh, lib/reader-quotes.sh, lib/reader-programs.sh or lib/sensitive-paths.sh' <<<"$output"
+}
+
+@test "a missing reader-quotes library denies rather than allows" {
+  expect_denied_without_library reader-quotes.sh
+}
+
+@test "a missing sensitive-paths library denies rather than allows" {
+  expect_denied_without_library sensitive-paths.sh
+}
+
+@test "a missing reader-programs library denies rather than allows" {
+  expect_denied_without_library reader-programs.sh
 }
 
 # --- The sandbox tier the removed Read() rules used to carry ---
@@ -775,9 +1002,28 @@ run_settings_row() {
   assert_denied_by_json
 }
 
+# The default macOS filesystem ignores letter case, so another spelling of a
+# protected name opens the same file.
+# bats test_tags=protected
+@test "a protected path in another letter case is denied, and the example dotenv file stays readable" {
+  local path row
+  for path in .ENV .Env.Local config/.eNv.production certs/SERVER.KEY x.Pem Secrets/prod.json a/SECRETS/b; do
+    for row in "Read|deny|$path" "Bash|deny|cat $path" "GrepPath|deny|$path"; do
+      run_verdict_row "$row" || return 1
+    done
+  done
+  run_verdict_row 'GrepGlob|deny|*.KEY' || return 1
+  run_verdict_row 'Bash|deny|cat .ENV*' || return 1
+  for path in .ENV.EXAMPLE config/.Env.Example Credentials.TS MySecrets/a Environment.md KEY.md; do
+    for row in "Read|allow|$path" "Bash|allow|cat $path"; do
+      run_verdict_row "$row" || return 1
+    done
+  done
+}
+
 # The replaced secrets/ glob matched only a file DIRECTLY inside secrets/;
-# covering the whole subtree is a deliberate widening, as is the
-# case-insensitive credential match. Every credential-store spelling stays
+# covering the whole subtree is a deliberate widening, as is matching in any
+# letter case. Every credential-store spelling stays
 # denied through the Read tool and a Bash reader once TypeScript names are
 # carved out of the match, a TypeScript file under a secrets/ directory stays
 # denied, and the near-misses a substring match would get wrong stay readable.
@@ -911,18 +1157,20 @@ run_settings_row() {
     return 1
   fi
 
-  # Subtract the tables that carry no flag whose value reaches the predicate,
+  # Subtract the tables that carry no flag whose value is judged as a path,
   # rather than selecting the ones that do by name. Selecting would rest the
   # comparison on a naming convention this test cannot enforce; subtracting puts
   # the burden the other way, so a new table is a mismatch until someone either
-  # gives it a grammar arm below or writes it into this list. Deliberately not
-  # judged tables: PLAIN_READERS and GREP_READERS hold command words rather than
+  # gives it a grammar arm below or writes it into this list. Tables never
+  # judged as paths: PLAIN_READERS and GREP_READERS hold command words rather than
   # flags, and SHORT_DISCARD and LONG_DISCARD hold the flags whose value the
   # walk throws away (including the file-of-patterns/globs flags: their value is
   # opened by grep itself, but this walk does not treat it as a candidate). The
   # SELECT tables name a glob choosing which files a recursive search opens.
+  # RG_SHORT_VALUE holds rg-only flags whose value is no file either: the walk
+  # drops it, or judges it as text once the pattern is known.
   found=$(printf '%s\n' "$declared" \
-    | grep -vxE '_GAIA_RO_(PLAIN_READERS|GREP_READERS|SHORT_DISCARD|LONG_DISCARD)') || true
+    | grep -vxE '_GAIA_RO_(PLAIN_READERS|GREP_READERS|SHORT_DISCARD|LONG_DISCARD|RG_SHORT_VALUE)') || true
   known=$(printf '%s\n' _GAIA_RO_LONG_SELECT _GAIA_RO_SHORT_SELECT | sort)
   if [ "$found" != "$known" ]; then
     echo "the judged-flag tables in lib/reader-operands.sh are not the ones this test builds commands for" >&2

@@ -32,10 +32,10 @@ import {
   FINDINGS_START,
   SUMMARY_MARKER,
 } from '../audit/comment.js';
-import {severities} from '../audit/state.js';
-import type {findingOutcomes} from '../audit/state.js';
+import {findingOutcomes, PR_BODY_FILE, severities} from '../audit/state.js';
 import {auditFindingClass} from '../schemas/finding-class.js';
 import {APPS_DIRECTORY, PACKAGES_DIRECTORY} from '../update/crossing-shared.js';
+import type {FindingLocation} from './compute-tally-types.js';
 
 const REFUTED_OUTCOME: (typeof findingOutcomes)[number] = 'refuted';
 
@@ -52,13 +52,18 @@ const END_SENTINEL = '<!-- gaia-codify:findings:end -->';
 export type ParsedFindingsBlock = {
   auditor: string;
   findings: ParsedFinding[];
+  /** The class and file of each refuted driver finding, which counts nowhere. */
+  refuted?: RefutedPlace[];
 };
 
 type ParsedFinding = {
   area_tags: string[];
   finding_class: string;
+  location?: FindingLocation;
   severity: 'critical' | 'major' | 'minor';
 };
+
+type RefutedPlace = {finding_class: string; path: string};
 
 /**
  * The one accepted severity set. It is the one source and no test may
@@ -201,9 +206,13 @@ export const AUDIT_DRIVER_AUDITOR = 'gaia-audit';
 // `key=value` fields after `line=`. The prefix holds no regular-expression
 // metacharacter, so it needs no escaping.
 const AUDIT_FINDING_LINE_PATTERN = new RegExp(
-  String.raw`^${FINDING_LINE_PREFIX} v1 severity=(?<severity>\S+) outcome=(?<outcome>\S+) category=(?<category>\S+) source=\S+ path=(?<path>\S+) line=\d+(?: [a-z_]+=\S+)* -->$`,
+  String.raw`^${FINDING_LINE_PREFIX} v1 severity=(?<severity>\S+) outcome=(?<outcome>\S+) category=(?<category>\S+) source=\S+ path=(?<path>\S+) line=(?<line>\d+)(?: [a-z_]+=\S+)* -->$`,
   'u'
 );
+
+// The driver's run line, which names the commit the audit ended on.
+const AUDIT_RUN_LINE_PATTERN =
+  /^<!-- gaia-audit-run: v1 audit=\S+ verdict=\S+ head=(?<head>[0-9a-f]{40}|[0-9a-f]{64}) /mu;
 
 /**
  * The area tag of a driver finding: the finding path's top folder. A root
@@ -227,10 +236,34 @@ export const auditAreaTag = (filePath: string): string => {
   return isContainer && segments.length > 2 ? `${first}/${second}` : first;
 };
 
-// The class is not validated here: like a legacy block's, an unrecognized one
-// counts as unclassified in `computeTally`, which holds the project vocabulary.
+// The two `path=` values that name no file: a finding with no path, and one
+// about the pull request's body, its space written as a finding line writes it.
+const FILELESS_PATHS = new Set([
+  EMPTY_FIELD_VALUE,
+  PR_BODY_FILE.replaceAll(' ', '-'),
+]);
+
+// `undefined` for a finding that names no file or whose outcome is unknown.
+const findingLocation = (
+  groups: Record<string, string | undefined>,
+  head: null | string
+): FindingLocation | undefined => {
+  const {line, path} = groups;
+  const outcome = findingOutcomes.find((known) => known === groups.outcome);
+
+  if (path === undefined || outcome === undefined || FILELESS_PATHS.has(path)) {
+    return undefined;
+  }
+
+  // The driver writes 0 for a finding with no single line.
+  return {head, line: Number(line) || null, outcome, path};
+};
+
+// `computeTally`, which holds the project vocabulary, reads a root-cause class
+// back out of the category.
 const parseAuditFindingLine = (
   line: string,
+  head: null | string,
   onReject: OnReject
 ): null | ParsedFinding => {
   const groups = AUDIT_FINDING_LINE_PATTERN.exec(line)?.groups;
@@ -261,15 +294,28 @@ const parseAuditFindingLine = (
     area_tags:
       groups.path === EMPTY_FIELD_VALUE ? [] : [auditAreaTag(groups.path)],
     finding_class: auditFindingClass(groups.category),
+    location: findingLocation(groups, head),
     severity: severity.toLowerCase() as ParsedFinding['severity'],
   };
+};
+
+const refutedPlace = (line: string): null | RefutedPlace => {
+  const groups = AUDIT_FINDING_LINE_PATTERN.exec(line)?.groups;
+
+  return (
+      groups?.outcome === REFUTED_OUTCOME &&
+        groups.category !== undefined &&
+        groups.path !== undefined
+    ) ?
+      {finding_class: auditFindingClass(groups.category), path: groups.path}
+    : null;
 };
 
 /**
  * The driver's findings from its summary comment, or `null` when `body` is
  * not one (no leading summary marker, or no complete findings span).
  * `onReject` fires once per malformed finding line it drops; a refuted
- * finding's line is dropped silently.
+ * finding's line is dropped from `findings` silently and named in `refuted`.
  */
 const parseAuditFindings = (
   body: string,
@@ -286,20 +332,25 @@ const parseAuditFindings = (
   if (endIndex === -1) return null;
 
   const findings: ParsedFinding[] = [];
+  const refuted: RefutedPlace[] = [];
+  const span = body.slice(startIndex + FINDINGS_START.length, endIndex);
+  const head = AUDIT_RUN_LINE_PATTERN.exec(span)?.groups?.head ?? null;
 
-  for (const rawLine of body
-    .slice(startIndex + FINDINGS_START.length, endIndex)
-    .split('\n')) {
+  for (const rawLine of span.split('\n')) {
     const line = rawLine.trim();
 
     if (line.startsWith(FINDING_LINE_PREFIX)) {
-      const finding = parseAuditFindingLine(line, onReject);
+      const finding = parseAuditFindingLine(line, head, onReject);
 
       if (finding !== null) findings.push(finding);
+
+      const place = refutedPlace(line);
+
+      if (place !== null) refuted.push(place);
     }
   }
 
-  return {auditor: AUDIT_DRIVER_AUDITOR, findings};
+  return {auditor: AUDIT_DRIVER_AUDITOR, findings, refuted};
 };
 
 const isParsedBlock = (
@@ -307,8 +358,8 @@ const isParsedBlock = (
 ): block is ParsedFindingsBlock => block !== null;
 
 /**
- * The findings blocks a PR's comments carry, in comment order. A PR with a
- * driver summary comment yields only those, even when its findings span is
+ * The findings blocks a PR's comments carry, in the order of `commentBodies`. A PR
+ * with a driver summary comment yields only those, even when its findings span is
  * missing or cut short; the legacy reader, and the PR-body dispositions that
  * went with it (`isLegacy`), apply only to a PR with no summary comment.
  */

@@ -8,6 +8,7 @@
 #
 #   autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>]
 #                    [--no-comment | --body-file <path>] [--root <path>]
+#                    [--unpushed-branch <branch>]
 #
 # Reason codes, and what each requires, are defined once in
 # .gaia/autonomy-park-reasons.json; a code it does not list is refused. It
@@ -43,18 +44,26 @@
 # while the first's marker stands is refused, since it would overwrite the
 # first job's saved question.
 #
+# --unpushed-branch parks that branch, whatever the tree has checked out, and
+# pushes nothing: the audit driver passes it when HEAD moved during its run, so
+# what nobody reviewed stays local.
+#
 # Every input is checked before step 1, and a marker left by an earlier park
 # is removed then, so a park that fails partway never leaves a parked marker.
 # The caller-supplied part of the comment, the --detail text or the
 # --body-file text, is scanned with machine-local-ref-lib.sh and refused on a
-# hit.
+# hit. The posted --detail has paths under the main checkout made relative and
+# the home folder written ~ (autonomy-park-paths-lib.sh, which names what it
+# does not catch); the --body-file text is posted as given.
 #
 # Exit: 0 parked; 1 a step failed, with one stderr line naming it (push
 # refused, gh unauthenticated); 2 usage error, refused input, or a caller
 # carrying GAIA_AUDIT_CHILD=1, refused before anything else. A failed park is
 # reported, never retried.
 #
-# The script reads no autonomy setting: its callers decide when to park.
+# The script reads no autonomy setting: its callers decide when to park. It
+# cannot tell a sub-agent's call from the main session's, since both share one
+# environment; while the switch is live, autonomy-sweep.sh refuses a sub-agent's.
 
 set -u
 
@@ -79,7 +88,7 @@ park_fail() {
 }
 
 park_usage() {
-  printf 'usage: autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>] [--no-comment | --body-file <path>] [--root <path>]\n' >&2
+  printf 'usage: autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>] [--no-comment | --body-file <path>] [--root <path>] [--unpushed-branch <branch>]\n' >&2
   exit 2
 }
 
@@ -89,9 +98,11 @@ park_usage() {
 . "$PARK_SCRIPT_DIRECTORY/branch-name-lib.sh" || park_fail "cannot load branch-name-lib.sh" 2
 # shellcheck source=/dev/null
 . "$PARK_SCRIPT_DIRECTORY/usage-lib.sh" || park_fail "cannot load usage-lib.sh" 2
+# shellcheck source=/dev/null
+. "$PARK_SCRIPT_DIRECTORY/autonomy-park-paths-lib.sh" || park_fail "cannot load autonomy-park-paths-lib.sh" 2
 
-# release_hold: remove the tree's pending-park marker, which holds every call
-# but a read and this script while the autonomy sweep waits for the run to park.
+# release_hold: remove the tree's pending-park marker. While it stands, the
+# autonomy sweep refuses every call but a read and this script.
 # The path is autonomy_pending_park_file's (autonomy-lib.sh), spelled here
 # because a merge can leave that library conflicted, itself a reason to park.
 release_hold() {
@@ -101,13 +112,14 @@ release_hold() {
   return 0
 }
 
-reason="" pr="" detail="" detail_given=0 root_argument="" comment=1 body_file=""
+reason="" pr="" detail="" detail_given=0 root_argument="" comment=1 body_file="" unpushed_branch=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --reason) [ "$#" -ge 2 ] || park_usage; reason="$2"; shift 2 ;;
     --pr) [ "$#" -ge 2 ] || park_usage; pr="$2"; shift 2 ;;
     --detail) [ "$#" -ge 2 ] || park_usage; detail="$2"; detail_given=1; shift 2 ;;
     --root) [ "$#" -ge 2 ] || park_usage; root_argument="$2"; shift 2 ;;
+    --unpushed-branch) [ "$#" -ge 2 ] && [ -n "$2" ] || park_usage; unpushed_branch="$2"; shift 2 ;;
     --no-comment) comment=0; shift ;;
     --body-file) [ "$#" -ge 2 ] || park_usage; body_file="$2"; shift 2 ;;
     *) park_usage ;;
@@ -153,7 +165,7 @@ fi
 [ -d "$root_argument" ] || park_fail "--root is not a directory: $root_argument" 2
 tree_root="$(gaia_resolve_tree_root "$root_argument")" || park_fail "not inside a git working tree: $root_argument" 2
 main_root="$(gaia_resolve_main_root "$tree_root" 2>/dev/null)" || park_fail "cannot resolve the main checkout" 2
-branch="$(git -C "$tree_root" branch --show-current 2>/dev/null)" || branch=""
+branch="${unpushed_branch:-$(git -C "$tree_root" branch --show-current 2>/dev/null)}" || branch=""
 # local_only: no work branch to push and no pull request, so the park saves
 # only the state and the marker, and a standing marker refuses a second park.
 local_only=0
@@ -175,7 +187,9 @@ else
 fi
 [[ "$branch_key" =~ ^[A-Za-z0-9._/-]{1,128}$ ]] || park_fail "branch '$branch' cannot name a run folder" 2
 case "$branch_key" in *..* | *//* | /* | */) park_fail "branch '$branch' cannot name a run folder" 2 ;; esac
-head_sha="$(git -C "$tree_root" rev-parse HEAD 2>/dev/null)" || park_fail "cannot read HEAD" 2
+# gaia-next.sh releases a park once the branch's own commit is not the marker's.
+head_sha="$(git -C "$tree_root" rev-parse --verify --quiet "${unpushed_branch:+refs/heads/}${unpushed_branch:-HEAD}")" ||
+  park_fail "cannot read ${unpushed_branch:-HEAD}" 2
 
 # A commit the autonomy sweep holds changes a protected file with nothing to
 # explain it: a branch carrying one is not pushed. One that has since reached
@@ -211,7 +225,9 @@ if [ -n "$pr" ] && [ "$comment" = 1 ]; then
     cp "$body_file" "$scratch/caller.txt" || park_fail "cannot read --body-file $body_file" 2
     caller_option=--body-file
   elif [ -n "$detail" ]; then
-    printf '%s\n' "$detail" > "$scratch/caller.txt"
+    park_shorten_paths "$detail" "$main_root"
+    # shellcheck disable=SC2154 # park_shorten_paths sets it
+    printf '%s\n' "$posted_detail" > "$scratch/caller.txt"
     caller_option=--detail
   fi
   if [ -e "$scratch/caller.txt" ] &&
@@ -225,7 +241,7 @@ if [ -n "$pr" ] && [ "$comment" = 1 ]; then
     elif [ -z "$detail" ]; then
       printf '**%s** %s\n' "$headline" "$resume"
     else
-      printf '**%s**\n\n%s\n\n%s\n' "$headline" "$detail" "$resume"
+      printf '**%s**\n\n%s\n\n%s\n' "$headline" "$posted_detail" "$resume"
     fi
   } > "$comment_file"
 fi
@@ -253,14 +269,42 @@ fi
   [ -n "$branch" ] || printf -- '- Tree: %s (detached HEAD)\n' "$tree_root"
   [ -z "$detail" ] || printf -- '- Detail: %s\n' "$(printf '%s' "$detail" | tr '\n' ' ')"
   [ -z "$held_commit" ] || printf -- '- Push: skipped, the branch holds commit %s with an unexplained protected change\n' "$held_commit"
+  [ -z "$unpushed_branch" ] || printf -- '- Push: skipped, HEAD moved during the audit\n'
   printf -- '- Resume: %s\n' "$resume"
 } > "$scratch/STATE.md" || park_fail "cannot write the run state"
 mv -f "$scratch/STATE.md" "$state_file" || park_fail "cannot save $state_file"
 
 if [ -n "$held_commit" ]; then
   printf 'autonomy-park: not pushed: commit %s holds an unexplained protected change\n' "$held_commit" >&2
+elif [ -n "$unpushed_branch" ]; then
+  printf 'autonomy-park: not pushed: HEAD moved during the audit\n' >&2
 elif [ "$local_only" = 0 ] && ! push_output="$(git -C "$tree_root" push -u origin "$branch" 2>&1)"; then
-  park_fail "push refused: $(printf '%s' "$push_output" | tail -n 1)"
+  # Git's own lines end a refused push and may not say why. The reason
+  # is above them: a FAIL line of GAIA's pre-push checks, which print a summary
+  # after it; else the server's first `remote: error:` line, since GitHub ends a
+  # rule violation with a URL or a commit, but not the trace id and help link
+  # that open its oversized-file message, and with the first broken rule under a
+  # branch-rule headline (GH006, GH013); else git's `! [remote rejected]` line,
+  # unless it only says a hook declined; else the server's last `remote:` line;
+  # else git's `! [...]` line, since a pre-push hook that passed has printed
+  # lines of its own; else the first `error:` or `fatal:` line, since an HTTPS
+  # push that fails partway ends on `Everything up-to-date`; else the last line
+  # of the hook that refused, or of an ssh that could not connect.
+  park_fail "push refused: $(printf '%s\n' "$push_output" | awk '
+    { sub(/[[:space:]]+$/, "") }
+    /^remote:/ {
+      sub(/^remote: */, "")
+      if ($0 != "") remote = $0
+      if (server == "") { if (/^error: / && !/^error: (Trace:|See http)/) server = $0 }
+      else if (rule == "" && server ~ /^error: GH0(06|13):/ && /^(- |error: )/ && !/^- GITHUB PUSH PROTECTION$/) { rule = $0; sub(/^(- |error: )/, " ", rule) }
+      next
+    }
+    /^$/ || /^To [^ ]+$/ || /^hint: / || /^error: failed to push some refs/ || /^fatal: Could not read from remote repository/ || /^Please make sure you have the correct access rights$/ || /^and the repository exists\.$/ || /^Everything up-to-date$/ { if ($0 != "") closing = $0; next }
+    /^ ! \[/ { rejected = $0; sub(/^ /, "", rejected); if (rejected ~ /^! \[remote / && rejected !~ /hook declined\)$/) declined = rejected; next }
+    /^FAIL / { failed = $0 }
+    /^(error|fatal): / { if (cause == "") cause = $0 }
+    { reason = $0 }
+    END { print (failed != "" ? failed : server != "" ? server rule : declined != "" ? declined : remote != "" ? remote : rejected != "" ? rejected : cause != "" ? cause : reason != "" ? reason : closing) }')"
 fi
 
 if [ -n "$pr" ] && [ "$comment" = 1 ]; then

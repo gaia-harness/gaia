@@ -14,7 +14,7 @@ There is no tier below Minor: what is worth reporting is Minor, and what is not 
 
 ## Holistic class assignment
 
-The holistic classes name language-neutral root causes, and each is assigned from the finding alone. Record `holistic/unclassified`, never a nearby class, when a finding matches none of them unambiguously, or matches two that no tie-break below separates. Free-text or invented classes are never assigned: the tally counts them as `holistic/unclassified`, so the class is lost. A project class goes in `.gaia/finding-classes.json` before anyone assigns it.
+The holistic classes name language-neutral root causes, and each is assigned from the finding alone. Record `holistic/unclassified`, never a nearby class, when a finding matches none of them unambiguously, or matches two that no tie-break below separates; an audit review, which puts the class in a finding's `category`, leaves `category` out instead. Free-text or invented classes are never assigned: the tally counts one in an audit finding's `category` as a plain category, and one anywhere else as `holistic/unclassified`, so the class is lost either way. A project class goes in `.gaia/finding-classes.json` before anyone assigns it.
 
 <!-- gaia:maintainer-only:start -->
 The machine-checked vocabulary is `HOLISTIC_FINDING_CLASSES` in `.gaia/cli/src/schemas/finding-class.ts`; a parity test holds the list below to it, as sets.

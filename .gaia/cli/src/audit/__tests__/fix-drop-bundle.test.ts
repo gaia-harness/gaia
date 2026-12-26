@@ -127,10 +127,7 @@ describe('a dropped fix and the CLI bundles', () => {
         'src/d.ts': 'export const four = 4;\n',
       },
     ]);
-    expect(ranGateSteps(world).slice(0, 2)).toEqual([
-      'cli-bundle',
-      'value-sets',
-    ]);
+    expect(ranGateSteps(world)[0]).toBe('cli-bundle');
   });
 
   test('leaves the CLI bundles to the rebuild and keeps the other fix', async () => {

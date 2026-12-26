@@ -1,6 +1,7 @@
 import {expect} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
+import type {Entries} from './fix-once.js';
 import type {World} from './fix-world.js';
 import {
   finding,
@@ -26,10 +27,6 @@ export const HEAD_FILES = {
   'src/c.ts': 'export const unrelated = 2;\n',
   'src/d.ts': '// reads oldName from the config\n',
 };
-
-export type Entries = NonNullable<
-  NonNullable<Parameters<typeof fixer>[2]>['entries']
->;
 
 /** One fix of `target` whose fixer changes `changes`, against HEAD_FILES. */
 export const fixWith = async (

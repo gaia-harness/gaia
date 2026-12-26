@@ -414,6 +414,26 @@ run_staged() {
   true
 }
 
+# The command-word reading forks sed for each segment it walks, so counting sed
+# runs shows which segments were walked, whatever the machine's load.
+@test "a segment with no git word is not walked" {
+  local shim_directory="$BATS_TEST_TMPDIR/sed-shim" real_sed plain_count
+  real_sed=$(command -v sed)
+  mkdir -p "$shim_directory"
+  printf '#!/bin/sh\necho sed >>"%s/calls.log"\nexec "%s" "$@"\n' "$BATS_TEST_TMPDIR" "$real_sed" >"$shim_directory/sed"
+  chmod +x "$shim_directory/sed"
+
+  PATH="$shim_directory:$PATH" run_hook 'git commit -m x'
+  check_verdict 'commit alone' allow || return 1
+  plain_count=$(wc -l <"$BATS_TEST_TMPDIR/calls.log")
+  [ "$plain_count" -gt 0 ] || return 1
+
+  : >"$BATS_TEST_TMPDIR/calls.log"
+  PATH="$shim_directory:$PATH" run_hook 'ls .github; cat .gitignore; echo digit legitimate; git commit -m x'
+  check_verdict 'commit after prose' allow || return 1
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/calls.log")" -eq "$plain_count" ]
+}
+
 # --- the one-jq payload reader ---
 
 @test "a non-arming Bash payload spawns exactly one jq process" {

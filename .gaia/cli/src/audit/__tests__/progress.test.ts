@@ -1,7 +1,7 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import type {AuditFlow} from '../index.js';
 import {runAudit} from '../index.js';
-import {AuditStop} from '../model.js';
 import {stageOf} from '../progress.js';
 import type {FakeEffects} from './fake-effects.js';
 import {argvOf, fail} from './fake-effects.js';

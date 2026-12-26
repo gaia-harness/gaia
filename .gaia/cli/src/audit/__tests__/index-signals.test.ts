@@ -1,8 +1,8 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {runBoundedAsync} from '../gate.js';
 import type {AuditFlow} from '../index.js';
 import {runAudit} from '../index.js';
-import {AuditStop} from '../model.js';
 import {argvOf, pendingChild} from './fake-effects.js';
 import {
   callSpec,
@@ -97,6 +97,11 @@ describe('runAudit', () => {
 
     effects.spawnDetached = (spec) => {
       recordSpawn(spec);
+
+      // The one that exits by itself printed its result.
+      if (effects.spawned.length === 2) {
+        effects.files.set(spec.stdoutFile, JSON.stringify({result: 'done'}));
+      }
 
       return children[effects.spawned.length - 1] ?? pendingChild(0);
     };

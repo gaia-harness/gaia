@@ -20,8 +20,9 @@
  * from (`isRebuiltBy` in `fix-generated.ts`). A finding that names no file (a
  * final-gate repair among them) takes the pull request's changed files and
  * those the run's committed fixes changed in place of one, though the same two
- * exceptions stay out of its budget. A path in any budgeted finding's budget is
- * in the fix's budget, whichever entry lists it.
+ * exceptions stay out of its budget. A file made by splitting one the fix took
+ * past a length limit (`fix-split.ts`) spends no budget. A path in any
+ * budgeted finding's budget is in the fix's budget, whichever entry lists it.
  */
 import path from 'node:path';
 import {publicName} from './challenge.js';
@@ -33,13 +34,14 @@ import {
   overruns,
 } from './fix-attribution.js';
 import type {Attribution, Overrun} from './fix-attribution.js';
-import {findingClass, protectedPathStatus} from './fix-commit.js';
+import {protectedPathStatus} from './fix-commit.js';
+import {findingClass} from './fix-entry.js';
 import {generatedPaths} from './fix-generated.js';
 import type {FixSession} from './fix-session.js';
 import {
   declaredPaths,
+  didSecurityWork,
   listTrackedChanges,
-  listUntrackedPaths,
   readResult,
 } from './fix-session.js';
 import {
@@ -51,6 +53,7 @@ import {readPrompt} from './model.js';
 import {findingFile, runSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PROSE_SOURCE} from './state.js';
+import {listUntrackedPaths} from './tree-check.js';
 
 /** The reason prefix, in any case, of a cannot_fix whose repair needs more than its scope budget (`.gaia/audit/prompts/fixer.md`). */
 const SCOPE_REASON = /^\s*scope\s*:/i;
@@ -145,14 +148,52 @@ export const noteTooWide = (wide: BudgetOverrun['tooWide']): void => {
   }
 };
 
+// The findings `found` proves to have overrun: each claims a path past the
+// budget, or is the round's only target.
+const claimants = (found: readonly Overrun[]): Set<Finding> =>
+  new Set(
+    found
+      .filter((overrun) => !overrun.isUnclaimed)
+      .flatMap((overrun) => overrun.findings)
+  );
+
+// Every finding known to have overrun is in the guard, those with an edit past
+// their budget beside the too-wide ones, so that no rerun takes one again.
 const tooWideError = (
-  wide: readonly {finding: Finding; reason: string}[]
+  wide: readonly {finding: Finding; reason: string}[],
+  found: readonly Overrun[] = []
 ): FixAbandoned =>
   new FixAbandoned(
     `fix budget: ${wide.map(({finding}) => finding.id).join(', ')} cannot_fix`,
     `a fix needs more than its scope budget: ${wide[0] === undefined ? '' : publicName(wide[0].finding)}`,
-    {findingIds: wide.map(({finding}) => finding.id), kind: 'fix-budget'}
+    {
+      findingIds: [
+        ...new Set([...wide.map(({finding}) => finding), ...claimants(found)]),
+      ].map((finding) => finding.id),
+      kind: 'fix-budget',
+    }
   );
+
+/**
+ * Whether what is published leaves out that this fix changed `file`. Any
+ * security target withholds it: the fixer may list a file it touched for that
+ * repair under another finding's entry. So does a security finding the run
+ * holds on that file, though this fix does not target it.
+ */
+export const isPathWithheld = (
+  session: FixSession,
+  targets: readonly Finding[],
+  file: string
+): boolean => {
+  const security = runSecuritySet(session.context.state.findings);
+
+  return (
+    didSecurityWork(session) ||
+    targets.some((finding) => finding.isSecurity) ||
+    security.isEveryFile ||
+    security.files.has(findingFile({file}))
+  );
+};
 
 const overrunError = (
   session: FixSession,
@@ -163,20 +204,9 @@ const overrunError = (
   }: {first: Overrun; found: readonly Overrun[]; targets: readonly Finding[]}
 ): FixAbandoned => {
   const findings = [...new Set(found.flatMap((overrun) => overrun.findings))];
-  const claimed = new Set(
-    found
-      .filter((overrun) => !overrun.isUnclaimed)
-      .flatMap((overrun) => overrun.findings)
-  );
+  const claimed = claimants(found);
   const named = first.isUnclaimed ? undefined : first.findings[0];
-  // Any security target hides the path: the fixer may list a file it touched
-  // for that repair under another finding's entry. So does a security finding
-  // the run holds on that file, though this fix does not target it.
-  const security = runSecuritySet(session.context.state.findings);
-  const isPathHidden =
-    targets.some((finding) => finding.isSecurity) ||
-    security.isEveryFile ||
-    security.files.has(findingFile({file: first.file}));
+  const isPathHidden = isPathWithheld(session, targets, first.file);
   const where = isPathHidden ? ' (recorded locally)' : ` changed ${first.file}`;
 
   return new FixAbandoned(
@@ -223,7 +253,7 @@ const assess = (
     wide,
   }: {isAboutToCommit: boolean; wide: BudgetOverrun['tooWide']}
 ): BudgetOverrun | undefined => {
-  const {context} = session;
+  const {context, split} = session;
   // Without both listings, an out-of-budget edit would commit unchecked.
   const reason = 'git could not list what the fix changed';
   const tracked = listedOrAbandon(listTrackedChanges(context), reason);
@@ -236,7 +266,7 @@ const assess = (
       ...declaredPaths(session).filter((file) => differing.has(file)),
       ...(isAboutToCommit ? tracked : []),
     ]),
-  ];
+  ].filter((file) => split?.created.has(file) !== true);
   const generated =
     context.isMaintainerRepo ?
       listedOrAbandon(
@@ -265,7 +295,7 @@ const assess = (
     error:
       // A fixer's own cannot_fix is named first, as before any overrun.
       wide.length > 0 || first === undefined ?
-        tooWideError(wide)
+        tooWideError(wide, found)
       : overrunError(session, {first, found, targets}),
     overruns: found,
     paths,
@@ -304,8 +334,8 @@ export const assessFixBudget = (
 
 /**
  * Abandons the fix when `assessFixBudget` finds it past its budget, so
- * nothing is committed; `settleAbandonedFix` parks on it when a Critical or
- * Major is past its budget. A security finding's path stays out of the shown
+ * nothing is committed; `settleAbandonedFix` decides whether the run parks on
+ * it. A security finding's path stays out of the shown
  * reason.
  */
 export const checkFixBudget = (
@@ -324,7 +354,7 @@ export const checkFixBudget = (
 
 // Found by prefix, since a release-excluded prompt's name stays out of the
 // shipped bundle.
-const MAINTAINER_PREFIX = 'maintainer-fixer-';
+export const MAINTAINER_PREFIX = 'maintainer-fixer-';
 
 /**
  * The fixer's maintainer-only instructions, appended in the maintainer repo

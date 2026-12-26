@@ -185,7 +185,7 @@ link_env_files_in() {
     [ -e "$env_file" ] || continue
     base="$(basename "$env_file")"
     [ "$base" = ".env.example" ] && continue
-    [[ "$base" =~ $re ]] || continue   # same set as is_dotenv_path in .claude/hooks/lib/sensitive-paths.sh
+    [[ "$base" =~ $re ]] || continue   # as is_dotenv_path in .claude/hooks/lib/sensitive-paths.sh, but case-sensitive
     link_one "$prefix$base" "$package_path"
   done
 }

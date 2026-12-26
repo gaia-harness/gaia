@@ -13,10 +13,10 @@
 # `"onFailure": "block"`, a guard fails OPEN and the tool call proceeds.
 #
 # WHY THIS CHECK IS LOAD-BEARING RATHER THAN GARNISH. The failure mode IS a
-# missing script, and a missing script exits 127. No prefix, fallback or
-# wrapper changes that, and a wrapper is registered by the same mechanism it
-# would be protecting. So a static read of the file is what covers every
-# registration in it, and this is it. What it holds down is the half of the class
+# missing script, and a missing script exits 127. A fallback in the command can
+# turn that into a refusal, as the `"onFailure": "block"` registrations do, but
+# it cannot find the script or cover a registration without one. So a static
+# read of the file is what covers every registration in it, and this is it. What it holds down is the half of the class
 # that lives in the file; a root that fails to resolve at RUNTIME is a
 # residual this check cannot reach and does not claim to.
 #

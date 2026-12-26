@@ -34,6 +34,10 @@
 # match misses (a differently cased spelling on a case-insensitive filesystem)
 # are judged by their effect on disk in autonomy-sweep.sh.
 #
+# WHO IS TOLD WHAT. The same calls are denied whoever makes them. A denial that
+# would give the park command tells a sub-agent to stop and report to the agent
+# that started it instead (lib/payload-agent.sh).
+#
 # Fail mode: once a switch file exists, a missing jq refuses every call with
 # exit 2 (an AskUserQuestion included: without jq the switch cannot be read,
 # and reading it as off would turn the gate off) and tells Claude to stop, not
@@ -168,7 +172,21 @@ deny() {
   exit 0
 }
 
+# from_subagent: rc 0 when a sub-agent made this call. With the library gone or
+# broken the caller reads as the main thread.
+from_subagent() {
+  # Under bash 3.2 a syntax error in a sourced file ends an errexit shell.
+  set +e
+  # shellcheck source=lib/payload-agent.sh
+  [ -f "$_gate_directory/lib/payload-agent.sh" ] && . "$_gate_directory/lib/payload-agent.sh" 2>/dev/null
+  set -e
+  type gaia_payload_from_subagent >/dev/null 2>&1 && gaia_payload_from_subagent "$payload"
+}
+
+# park_question <why>: deny; the main thread is given the park command, a
+# sub-agent is told to report to the agent that started it.
 park_question() {
+  if from_subagent; then deny "$1 $GAIA_SUBAGENT_REPORT"; fi
   deny "$1 Park this run: $PARK_QUESTION (add --pr <n> when the branch has a pull request), then stop. If it reports that a park is already pending, leave this step undone, say in your final message what needs a human, and end this task. Do not ask it again or work around it."
 }
 

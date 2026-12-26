@@ -41,7 +41,7 @@ No workflow GAIA renders into your project runs `pnpm audit` on a schedule or op
 High/critical advisories surface in the oracle table a specialist or `--loop` audit writes to `oracles/results.md` in its audit folder, and an unattended one's summary comment counts them; never as Critical/Major/Minor findings. They are **advisory, not blocking**, like knip's and react-doctor's; they never block the audit's verdict or [[PR Merge Workflow]]. Per surfaced advisory, the fix path is one of:
 
 1. **Bump**: a `patched_versions` range exists; update the dependency to a patched version.
-2. **Override**: no patched range and the advisory is transitive; pin a safe version via an `overrides` entry in `pnpm-workspace.yaml`. Apply it with `pnpm dedupe`, not `pnpm install`, which does not re-resolve an overrides-only change; see [[pnpm-overrides]].
+2. **Override**: no patched range and the advisory is transitive; pin a safe version via an `overrides` entry in `pnpm-workspace.yaml`. Apply it with `pnpm dedupe`; see [[pnpm-overrides]].
 3. **Accept**: unfixable for now. An advisory GAIA itself accepts for every project ships as an `auditConfig.ignoreGhsas` entry in `pnpm-workspace.yaml`, commented with why it is safe and what ends it. `pnpm audit` drops it itself, and `gaia update-deps advisories` drops a Dependabot alert on it, so neither the statusline security count nor `/update-deps` raises it. For your own acceptances: when alerts are readable, acceptance is a dismissal of the Dependabot alert, made by `/update-deps` after you confirm it; otherwise it is an entry for the advisory `id` in `.gaia/local/dep-audit-baseline.json`, which suppresses it (count-only) on later reviews.
 
 See [[Audit Driver]], [[PR Merge Workflow]], [[Quality Gate]], [[pnpm-overrides]].

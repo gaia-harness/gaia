@@ -1,12 +1,17 @@
 /**
- * The prose tier: every change since a clean record is non-instruction
- * Markdown proven prose only, so no code review runs. The final gate, the
- * prose check over the changes (its fixes take a fix review, as any fix
- * does), then the CI wait.
+ * The prose tier: every change since a clean record is Markdown proven prose
+ * only, neither instruction prose (`instructionProseFor`) nor a page whose
+ * steps Claude executes, or the whole branch is a wiki wording change, so no
+ * code review runs. The final gate, the prose check over the changes (its fixes
+ * take a fix review, as any fix does), then the CI wait. On a whole branch, a
+ * sentence the pull request wrote that is false, or that contradicts another,
+ * parks the run when no fix settled it.
  */
-import {settlingAccepts} from './accept-settle.js';
+import {recordedAccepts, settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import {authoredLines} from './authored-lines.js';
+import {reviewOnce} from './bounded-rounds.js';
+import {checkingWording} from './false-wording.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {settleCarriedLeftovers, settleLeftovers} from './leftover-settle.js';
@@ -14,7 +19,7 @@ import {standingPriorFindings} from './parked-minors.js';
 import type {RecordFinding} from './record.js';
 import type {Flow} from './run-repair.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
-import {ciPath, proseCheck, reviewOnce} from './run.js';
+import {ciPath, proseCheck} from './run.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {carryLeftovers} from './worthiness-recorded.js';
@@ -26,8 +31,8 @@ import {carryLeftovers} from './worthiness-recorded.js';
 // that is also why it skips `settleLeftovers`, which settles and parks on
 // `state.findings`: parking on a carried Critical or Major would change the
 // verdict a prose run reaches. What `settleLeftovers` does that still applies is done here: a
-// carried finding in a file this run's security finding covers gets no public
-// row, and one a person's accept settles gets no row, since the comment lists
+// carried finding the security set covers, by its file or its words, gets no
+// public row, and one a person's accept settles gets no row, since the comment lists
 // that accept as kept on its own.
 const settleStandingPriors = (
   context: FlowContext,
@@ -36,7 +41,7 @@ const settleStandingPriors = (
   const accepts = settlingAccepts(context.state);
   const standing = markRunSecurity(
     standingPriorFindings(priors, context.state.findings),
-    runSecuritySet(context.state.findings)
+    runSecuritySet(context.state.findings, recordedAccepts(context.state))
   ).filter(
     (finding) => !finding.isSecurity && !isAcceptedFinding(accepts, finding)
   );
@@ -68,9 +73,17 @@ export const runProseTier = async (
   carryLeftovers(context.state, plan.leftovers ?? []);
 
   await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
-  await proseCheck(flow, 'prose', plan.ancestor);
+
+  // Before the reviewed head is set, so the next run reads the branch again.
+  await checkingWording(context, async () =>
+    proseCheck(flow, 'prose', plan.ancestor)
+  );
+
   context.state.reviewedHead = context.preAuditHead;
-  await ciPath(flow);
+  // The CI wait's own fix can write prose, which its check reads.
+  await checkingWording(context, async () => ciPath(flow));
+
+  await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
   settleStandingPriors(context, plan.priorFindings);
 };

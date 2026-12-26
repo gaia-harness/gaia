@@ -1,9 +1,10 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
 import {hasWord, namesFile} from '../names-file.js';
 import {fixWith, HEAD_FILES, park} from './fix-budget-harness.js';
-import type {Entries} from './fix-budget-harness.js';
+import {stopsAtRerun} from './fix-drop-world.js';
+import type {Entries} from './fix-once.js';
 import {
   commits,
   finding,
@@ -117,11 +118,18 @@ describe('the fix budget', () => {
   });
 
   test.each<{
+    behaviors?: {behavior: string; kind: string}[];
     entries?: Entries;
     held: string;
     shown: string;
     targets: ReturnType<typeof finding>[];
   }>([
+    {
+      behaviors: [{behavior: 'only owners read', kind: 'access'}],
+      held: 'none, but the fix declares a security behavior',
+      shown: '(recorded locally)',
+      targets: [finding()],
+    },
     {
       held: 'the only finding, on a path past the budget',
       shown: '(recorded locally)',
@@ -163,25 +171,28 @@ describe('the fix budget', () => {
     },
   ])(
     'no changed path is named when the security finding is $held',
-    async ({entries, shown, targets}) => {
+    async ({behaviors, entries, shown, targets}) => {
       const changes = ['src/a.ts', 'src/c.ts'];
       const world = newWorld({headFiles: HEAD_FILES});
       const effects = worldEffects(world);
       const {call} = scriptedCalls([
         fixer(world, effects, {
+          behaviors,
           changes,
           entries: entries ?? [{changed_paths: changes, disposition: 'fixed'}],
         }),
+        stopsAtRerun,
       ]);
-      const stop = await runFix(
-        flowContext(effects, call),
-        'round-1',
-        targets
-      ).catch((error: unknown) => error);
+      const context = flowContext(effects, call);
+      const stop: unknown = await runFix(context, 'round-1', targets).catch(
+        (error: unknown) => error
+      );
+      // The comment prints both.
+      const published = [String(stop), ...context.state.tests].join('\n');
 
-      expect(stop).toBeInstanceOf(AuditStop);
-      expect((stop as AuditStop).message).toContain(shown);
-      expect((stop as AuditStop).message).not.toContain('src/c.ts');
+      expect(stop).toBeInstanceOf(Error);
+      expect(published).toContain(shown);
+      expect(published).not.toContain('src/c.ts');
     }
   );
 

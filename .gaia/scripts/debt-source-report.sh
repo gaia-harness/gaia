@@ -20,7 +20,7 @@
 #     after --since. A pull's head is read through gaia_branch_classify and
 #     gaia_branch_members. single-minor is a drain of one member and
 #     multi-minor a drain of two or more, every member an issue whose severity
-#     labels are exactly severity:minor; every other pull is other, a member
+#     labels are exactly severity:minor (any letter case); every other pull is other, a member
 #     missing from the fetched issues included. A group's filings sum, over its
 #     distinct head digests, the issues holding that digest's line, so two
 #     pulls on one head count as two pulls sharing one digest's filings once.
@@ -219,7 +219,7 @@ if [ "$subcommand" = "baseline" ]; then
     | def minor($number):
         [$issues[] | select(.number == $number)] as $found
         | ($found | length) > 0
-          and ([$found[0].labels[] | select(startswith("severity:"))] == ["severity:minor"]);
+          and ([$found[0].labels[] | ascii_downcase | select(startswith("severity:"))] == ["severity:minor"]);
       [$pulls[0][] | $by_ref[.ref] as $head
         | {line: $head.line, members: ($head.members | length),
            kind: (if $head.mode == "drain" and ($head.members | length) > 0

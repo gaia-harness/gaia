@@ -7,9 +7,10 @@ import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {FixAbandoned} from './fix-abandoned.js';
 import {readHead} from './fix-head.js';
-import {listTrackedChanges, listUntrackedPaths} from './fix-session.js';
+import {listTrackedChanges} from './fix-session.js';
 import type {FlowContext} from './state.js';
 import {git, isRecord, showAt} from './step-helpers.js';
+import {listUntrackedPaths} from './tree-check.js';
 
 const CHANGELOG = 'CHANGELOG.md';
 

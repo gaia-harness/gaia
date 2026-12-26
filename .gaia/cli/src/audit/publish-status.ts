@@ -16,7 +16,8 @@ import {checkedParkDetail} from './park.js';
 import {auditStatusCommand, STATUS_DESCRIPTION_LIMIT} from './progress.js';
 import {removeParkComment} from './publish-comments.js';
 import type {PublishContext} from './publish.js';
-import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
+import {appendEvent} from './state.js';
+import {GH_TIMEOUT_SECONDS, git, succeeded} from './step-helpers.js';
 
 // The park script pushes the branch, which runs the pre-push hook.
 const PARK_TIMEOUT_SECONDS = 600;
@@ -54,7 +55,7 @@ export const postStatusAndHandOff = (
   summary: AuditSummary & {verdict: 'clean' | 'parked'}
 ): void => {
   const {moved, postSummary, repository, statusHead, stopping} = target;
-  const {effects, machineryRoot, pr, root} = context;
+  const {auditFolder, effects, machineryRoot, pr, root} = context;
   const gaiaVersion = (
     effects.readFile(path.join(root, '.gaia/VERSION')) ?? ''
   ).trim();
@@ -72,18 +73,32 @@ export const postStatusAndHandOff = (
       checkedParkDetail(context, fields?.parkReason ?? reason)
     : '';
   const parkScript = path.join(machineryRoot, '.gaia/scripts/autonomy-park.sh');
+  // Not called when it would push the branch, since the merge base's script can
+  // predate the option, or would fail, since the branch was renamed or deleted.
+  const isParkable =
+    summary.unpushedBranch === undefined ||
+    (effects.readFile(parkScript)?.includes('--unpushed-branch') === true &&
+      git(
+        context,
+        'rev-parse',
+        '--verify',
+        '--quiet',
+        `refs/heads/${summary.unpushedBranch}`
+      ).exitCode === 0);
   const comment =
-    summary.verdict === 'parked' ?
-      parkCommentArguments(context, parkScript, {
-        head: summary.head,
-        isAcceptUnavailable: summary.isAcceptUnavailable,
-        isUnattended: summary.isUnattended,
-        reason,
-        reasonBeside: reasonBesideRows(summary),
-        rerunFlag: rerunFlag(summary),
-        stopping,
-      })
-    : undefined;
+    isParkable ?
+      summary.verdict === 'parked' ?
+        parkCommentArguments(context, parkScript, {
+          head: summary.head,
+          isAcceptUnavailable: summary.isAcceptUnavailable,
+          isUnattended: summary.isUnattended,
+          reason,
+          reasonBeside: reasonBesideRows(summary),
+          rerunFlag: rerunFlag(summary),
+          stopping,
+        })
+      : undefined
+    : {flags: [], isParkCommentRendered: false};
 
   // Without the rendered park comment the person would have no way on, so the
   // summary comment is posted again with the steps. An earlier run's park
@@ -124,8 +139,17 @@ export const postStatusAndHandOff = (
     return;
   }
 
+  if (!isParkable) {
+    appendEvent(effects, auditFolder, {
+      kind: 'park-skipped',
+      why: 'HEAD moved, and the park script of the merge base would push the branch, or the branch is gone',
+    });
+
+    return;
+  }
+
   // The driver itself never carries GAIA_AUDIT_CHILD, so the park script
-  // accepts this call; it pushes and marks the branch parked.
+  // accepts this call; it pushes, except past a moved HEAD, and marks the branch parked.
   succeeded(
     'the park',
     runBounded(context, PARK_TIMEOUT_SECONDS, [
@@ -138,6 +162,9 @@ export const postStatusAndHandOff = (
       '--detail',
       detail,
       ...(comment?.flags ?? []),
+      ...(summary.unpushedBranch === undefined ?
+        []
+      : ['--unpushed-branch', summary.unpushedBranch]),
       '--root',
       root,
     ])

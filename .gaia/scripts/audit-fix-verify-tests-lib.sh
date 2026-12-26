@@ -76,46 +76,43 @@ add_line_errors() {
 # The matchers that assert absence, by name: `.not.toBeNull()` asserts presence.
 ABSENCE_PATTERN='\.not\.to(BeInTheDocument|BeVisible|HaveTextContent)[[:space:]]*\(|\)\.toBeNull[[:space:]]*\('
 
-# join_assertions: puts each masked expect statement that wraps on one line, so
-# two assertions never match by the `expect(` they both open with. A line ending
-# in a semicolon always ends the statement: an unbalanced parenthesis, in a regex
-# say, cannot swallow the assertions after it.
+# Parts a line's masked text from its text as written.
+MASK_SEPARATOR=$'\001'
+
+# join_assertions: puts each expect statement that wraps on one line, so two
+# assertions never match by the `expect(` they both open with. Each line in and
+# out is masked text, $MASK_SEPARATOR and the text as written; only the masked
+# text is judged. A line ending in a semicolon always ends the statement: an
+# unbalanced parenthesis, in a regex say, cannot swallow the assertions after it.
 join_assertions() {
-  LC_ALL=C awk '
+  LC_ALL=C awk -F "$MASK_SEPARATOR" -v OFS="$MASK_SEPARATOR" '
     function depth_change(line) { return gsub(/\(/, "", line) - gsub(/\)/, "", line) }
-    function flush() { if (statement != "") print statement; statement = "" }
-    /^(\/\/|\/?\*)/ { if (statement == "" || depth <= 0) { flush(); print }; next }
-    statement != "" && (depth > 0 || /^\./) {
-      statement = statement (statement ~ /,$/ ? " " : "") $0
-      gsub(/, *\)/, ")", statement)
-      depth += depth_change($0)
-      if (/;$/) flush()
+    function joined(text, gap, part) { text = text gap part; gsub(/, *\)/, ")", text); return text }
+    function flush() { if (statement != "") print statement, written; statement = "" }
+    $1 ~ /^(\/\/|\/?\*)/ { if (statement == "" || depth <= 0) { flush(); print }; next }
+    statement != "" && (depth > 0 || $1 ~ /^\./) {
+      gap = statement ~ /,$/ ? " " : ""
+      statement = joined(statement, gap, $1)
+      written = joined(written, gap, $2)
+      depth += depth_change($1)
+      if ($1 ~ /;$/) flush()
       next
     }
     { flush() }
-    /expect(\.[A-Za-z]+)*[[:space:]]*\(/ && !/;$/ { statement = $0; depth = depth_change($0); next }
+    $1 ~ /expect(\.[A-Za-z]+)*[[:space:]]*\(/ && $1 !~ /;$/ { statement = $1; written = $2; depth = depth_change($1); next }
     { print }
     END { flush() }
   '
 }
 
-# find_story_losses <from> <to> <path>: writes to $TEMPORARY_DIRECTORY/test-lost
-# the assertions a story lost between two trees, whole assertions compared. Each
-# new absence assertion makes up for one lost in the same hunk; a line that
-# declares a test is made up for only by one that declares a test too. Returns
-# non-zero when the two versions cannot be compared.
-find_story_losses() {
-  local side tree
-  for side in before after; do
-    tree="$1"
-    [ "$side" = before ] || tree="$2"
-    _git cat-file blob "$tree:$3" >"$TEMPORARY_DIRECTORY/story" || return 1
-    mask_literals <"$TEMPORARY_DIRECTORY/story" >"$TEMPORARY_DIRECTORY/story-masked" || return 1
-    join_assertions <"$TEMPORARY_DIRECTORY/story-masked" >"$TEMPORARY_DIRECTORY/story-$side" || return 1
-  done
-  diff -U0 "$TEMPORARY_DIRECTORY/story-before" "$TEMPORARY_DIRECTORY/story-after" >"$TEMPORARY_DIRECTORY/story-diff"
-  [ "$?" -le 1 ] || return 1
-  ABSENCE="$ABSENCE_PATTERN" ASSERTION="$ASSERTION_PATTERN" DECLARATION="$DECLARATION_PATTERN" LC_ALL=C awk '
+# list_story_losses <diff-file>: prints the assertions a diff of two joined
+# stories lost, whole assertions compared. Each new absence assertion makes up
+# for one lost in the same hunk; a line that declares a test is made up for only
+# by one that declares a test too. A hunk that holds one masked text both removed
+# and added makes up for nothing: that line changed only in a literal, so the
+# lines on its two sides are not next to each other.
+list_story_losses() {
+  ABSENCE="$ABSENCE_PATTERN" ASSERTION="$ASSERTION_PATTERN" DECLARATION="$DECLARATION_PATTERN" LC_ALL=C awk -F "$MASK_SEPARATOR" '
     function kind(i) { return hunk[i] (text[i] ~ ENVIRON["DECLARATION"] ? " declaration" : " assertion") }
     # expect.objectContaining( and its like are arguments, not assertions.
     function holds_one_expect(line) { return gsub(/expect(\.(soft|poll|element))?[[:space:]]*\(/, "", line) == 1 }
@@ -124,13 +121,15 @@ find_story_losses() {
     {
       count++
       hunk[count] = hunks
-      sign[count] = substr($0, 1, 1)
-      text[count] = substr($0, 2)
+      sign[count] = substr($1, 1, 1)
+      text[count] = substr($1, 2)
       net[text[count]] += sign[count] == "+" ? 1 : -1
+      if (sign[count] == "-") removed[hunks, text[count]] = 1
+      else if ((hunks, text[count]) in removed) spans_unchanged[hunks] = 1
     }
     END {
       for (i = 1; i <= count; i++)
-        if (sign[i] == "+" && net[text[i]] > 0 && text[i] ~ ENVIRON["ABSENCE"] && holds_one_expect(text[i]) && text[i] !~ /^(\/\/|\/?\*)/) {
+        if (sign[i] == "+" && !(hunk[i] in spans_unchanged) && net[text[i]] > 0 && text[i] ~ ENVIRON["ABSENCE"] && holds_one_expect(text[i]) && text[i] !~ /^(\/\/|\/?\*)/) {
           net[text[i]]--
           credit[kind(i)]++
         }
@@ -145,7 +144,35 @@ find_story_losses() {
           print text[i]
         }
     }
-  ' "$TEMPORARY_DIRECTORY/story-diff" >"$TEMPORARY_DIRECTORY/test-lost"
+  ' "$1"
+}
+
+# find_story_losses <from> <to> <path>: writes to $TEMPORARY_DIRECTORY/test-lost
+# the assertions a story lost between two trees. The masked text is compared
+# first. Masked, assertions that differ only in a literal are one line repeated,
+# and diff may pair the wrong two, so a loss counts only when the text as
+# written shows one too. Returns non-zero when the two versions cannot be
+# compared.
+find_story_losses() {
+  local side tree
+  for side in before after; do
+    tree="$1"
+    [ "$side" = before ] || tree="$2"
+    _git cat-file blob "$tree:$3" >"$TEMPORARY_DIRECTORY/story" || return 1
+    LC_ALL=C sed -E 's/^[[:space:]]*//;s/[[:space:]]*$//' <"$TEMPORARY_DIRECTORY/story" >"$TEMPORARY_DIRECTORY/story-written" || return 1
+    mask_literals <"$TEMPORARY_DIRECTORY/story-written" >"$TEMPORARY_DIRECTORY/story-masked" || return 1
+    LC_ALL=C paste -d "$MASK_SEPARATOR" "$TEMPORARY_DIRECTORY/story-masked" "$TEMPORARY_DIRECTORY/story-written" >"$TEMPORARY_DIRECTORY/story-lines" || return 1
+    join_assertions <"$TEMPORARY_DIRECTORY/story-lines" >"$TEMPORARY_DIRECTORY/story-$side" || return 1
+    LC_ALL=C cut -d "$MASK_SEPARATOR" -f 1 <"$TEMPORARY_DIRECTORY/story-$side" >"$TEMPORARY_DIRECTORY/story-$side-masked" || return 1
+  done
+  diff -a -U0 "$TEMPORARY_DIRECTORY/story-before-masked" "$TEMPORARY_DIRECTORY/story-after-masked" >"$TEMPORARY_DIRECTORY/story-diff"
+  [ "$?" -le 1 ] || return 1
+  list_story_losses "$TEMPORARY_DIRECTORY/story-diff" >"$TEMPORARY_DIRECTORY/test-lost" || return 1
+  [ -s "$TEMPORARY_DIRECTORY/test-lost" ] || return 0
+  diff -a -U0 "$TEMPORARY_DIRECTORY/story-before" "$TEMPORARY_DIRECTORY/story-after" >"$TEMPORARY_DIRECTORY/story-diff"
+  [ "$?" -le 1 ] || return 1
+  list_story_losses "$TEMPORARY_DIRECTORY/story-diff" >"$TEMPORARY_DIRECTORY/story-lost" || return 1
+  [ -s "$TEMPORARY_DIRECTORY/story-lost" ] || : >"$TEMPORARY_DIRECTORY/test-lost"
 }
 
 # refuse_lost_tests <from> <to> <named-text-file> <exempt-paths-file>: compares

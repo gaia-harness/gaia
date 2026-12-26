@@ -5,7 +5,7 @@
 # shellcheck disable=SC2154,SC2034,SC2016
 #
 # Private to .gaia/tests/verify-harness.sh: sourced by that runner and by
-# nothing else. Defines functions and constants only. The merge-base worktree
+# nothing else. Defines functions and constants only. The base worktree
 # helpers live beside it in verify-harness-base-lib.sh, and the run record's
 # step timing in verify-run-record.sh.
 #
@@ -16,12 +16,12 @@
 #   symlink_list_file        every node_modules symlink, removed before its
 #                            worktree so a forced removal never walks into the
 #                            verified checkout's dependencies
-#   base_worktree_map_file   "<merge-base> <path>" for each base worktree
+#   base_worktree_map_file   "<base-commit> <path>" for each base worktree
 #   new_failure_count        checks with at least one failure not shown pre-existing on the base
 #   jq_missing, rsync_missing  the runner's tool probes, read by the distribution step
 #
 # Pre-existing classification never downgrades on doubt: an item counts as
-# reproduced only when the merge-base re-run positively shows it. A check
+# reproduced only when the re-run on the base commit positively shows it. A check
 # absent at the base and a base re-run that cannot start both leave a failure
 # new.
 #
@@ -33,7 +33,8 @@ verify_empty_tree_object=4b825dc642cb6eb9a060e54bf8d69288fbee4904
 # line-limit rules, which run in under a second. Unlike CI, it reads the
 # tree's own suppression file, not the base branch's, so a pull request that
 # suppresses its own breach passes here and still fails CI. The rules compare
-# against verify_line_limit_base, the run's merge base, appended as --base;
+# against verify_line_limit_base, the run's merge base or the base the audit
+# driver names, appended as --base;
 # with none they report nothing.
 verify_line_limit_command='./.gaia/cli/gaia fitness check --json --scope all --fail-on error --only authoring.harness --config .claude/gaia-fitness.json'
 verify_line_limit_base=""
@@ -121,11 +122,34 @@ verify_reproduce_for() {
   esac
 }
 
+# verify_line_limit_errors <tree> <output-file>: write the errors measured from
+# verify_line_limit_base; non-zero when there is one, or when the lint gave no
+# findings to read.
+verify_line_limit_errors() {
+  local tree="$1" output_file="$2" lint_status
+  # shellcheck disable=SC2086
+  (cd "$tree" && $verify_line_limit_command ${verify_line_limit_base:+--base "$verify_line_limit_base"}) >"$output_file.json" 2>"$output_file" </dev/null
+  lint_status=$?
+  [ "$lint_status" -eq 0 ] && return 0
+  # A warning never fails the check, and listed here one would pass for a
+  # failure, at the base too, where it would excuse an error on its file.
+  # jq succeeds on empty input, which a lint that could not run leaves.
+  if [ ! -s "$output_file.json" ] || ! jq -r '
+    [.findings[] | select(.severity == "error")]
+    | if length == 0 then error("no error finding") else .[] end
+    | "\(.file):\(.line) \(.rule_id): \(.message)"' "$output_file.json" >"$output_file.errors" 2>/dev/null; then
+    cat "$output_file.json" >>"$output_file"
+    return "$lint_status"
+  fi
+  cat "$output_file.errors" >>"$output_file"
+  return "$lint_status"
+}
+
 # verify_execute_check <kind> <tree> <output-file>: run the tree's own copy of
 # the check with the tree as the working directory. 01, 03 and their lib.sh
 # resolve the repository root from the working directory, not their own path.
 verify_execute_check() {
-  local kind="$1" tree="$2" output_file="$3" staging_directory line_limit_status
+  local kind="$1" tree="$2" output_file="$3" staging_directory
   case "$kind" in
     shell-lint)
       # A merge base whose gate predates --paths-from would exit 2 on it, and
@@ -142,15 +166,7 @@ verify_execute_check() {
         (cd "$tree" && bash "$verify_shell_lint_script") >"$output_file" 2>&1 </dev/null
       fi
       ;;
-    line-limit)
-      # shellcheck disable=SC2086
-      (cd "$tree" && $verify_line_limit_command ${verify_line_limit_base:+--base "$verify_line_limit_base"}) >"$output_file.json" 2>"$output_file" </dev/null
-      line_limit_status=$?
-      [ "$line_limit_status" -eq 0 ] && return 0
-      jq -r '.findings[]? | "\(.file):\(.line) \(.rule_id): \(.message)"' "$output_file.json" \
-        >>"$output_file" 2>/dev/null || cat "$output_file.json" >>"$output_file"
-      return "$line_limit_status"
-      ;;
+    line-limit) verify_line_limit_errors "$tree" "$output_file" ;;
     leak)
       staging_directory="$(mktemp -d "$run_temporary_directory/staging.XXXXXX")" || return 1
       (cd "$tree" && bash .gaia/tests/distribution/lib/build-staging.sh "$staging_directory") >"$output_file" 2>&1 </dev/null
@@ -233,14 +249,16 @@ verify_record_failures() {
 }
 
 # verify_report_outcome <label> <elapsed> <head-items> <base-items> <base-status|"">
-#   <base-elapsed> <short-base> <raw-output> <reproduce>
+#   <base-elapsed> <short-base> <raw-output> <reproduce> <base-name>
 # Prints the PRE-EXISTING and FAIL lines, counts a new failure, and sets
 # verify_last_reproduced to 1 when the base reproduced any item. A base status
 # of "" means no base re-run happened, so nothing can be pre-existing.
 verify_report_outcome() {
   local label="$1" elapsed="$2" head_items="$3" base_items="$4" base_status="$5" base_elapsed="$6"
-  local short_base="$7" raw_output="$8" reproduce="$9"
-  local reproduced_items new_items
+  local short_base="$7" raw_output="$8" reproduce="$9" base_name="${10}"
+  local reproduced_items new_items note=""
+  # The audited head is the author's own commit, and says nothing of main.
+  [ "$base_name" = "merge base" ] && note="; main is red"
   reproduced_items="$run_temporary_directory/reproduced.$$"
   new_items="$run_temporary_directory/new.$$"
   : >"$reproduced_items"
@@ -263,13 +281,13 @@ verify_report_outcome() {
   verify_last_reproduced=0
   if [ -s "$reproduced_items" ]; then
     verify_last_reproduced=1
-    printf 'PRE-EXISTING  %s: also fails on merge base %s; main is red (%ss)\n' "$label" "$short_base" "$elapsed"
+    printf 'PRE-EXISTING  %s: also fails on %s %s%s (%ss)\n' "$label" "$base_name" "$short_base" "$note" "$elapsed"
     if [ -s "$head_items" ]; then
       verify_indent "$reproduced_items"
     else
       verify_print_raw_detail "$raw_output"
     fi
-    printf '  merge-base re-run: %ss\n' "$base_elapsed"
+    printf '  %s re-run: %ss\n' "${base_name// /-}" "$base_elapsed"
   fi
   if [ -s "$new_items" ]; then
     printf 'FAIL  %s (%ss)\n' "$label" "$elapsed"
@@ -279,9 +297,9 @@ verify_report_outcome() {
       verify_print_raw_detail "$raw_output"
     fi
     if [ -n "$base_status" ]; then
-      printf '  merge-base re-run on %s: %ss, did not reproduce these\n' "$short_base" "$base_elapsed"
+      printf '  %s re-run on %s: %ss, did not reproduce these\n' "${base_name// /-}" "$short_base" "$base_elapsed"
     else
-      printf '  (no merge-base re-run: %s)\n' "${verify_no_base_reason:-no merge base}"
+      printf '  (no %s re-run: %s)\n' "${base_name// /-}" "${verify_no_base_reason:-no merge base}"
     fi
     printf '  reproduce: %s\n' "$reproduce"
     new_failure_count=$((new_failure_count + 1))
@@ -289,11 +307,13 @@ verify_report_outcome() {
   rm -f "$reproduced_items" "$new_items"
 }
 
-# verify_run_check <kind> <tree> <merge-base|""> <label-suffix> <reproduce-prefix>
-# Runs one check, re-runs it on the merge base when it fails, reports, and
-# records the step. Sets verify_last_check_status to the HEAD run's exit status.
+# verify_run_check <kind> <tree> <base|""> <label-suffix> <reproduce-prefix> [<base-name>]
+# Runs one check, re-runs it on the base commit (the merge base, unless
+# <base-name> says otherwise) when it fails, reports, and records the step. Sets
+# verify_last_check_status to the HEAD run's exit status.
 verify_run_check() {
   local kind="$1" tree="$2" merge_base="$3" label_suffix="$4" reproduce_prefix="$5"
+  local base_name="${6:-merge base}"
   local label output_file head_items base_items base_tree base_output start_seconds elapsed
   local base_status="" base_elapsed=0 short_base="" base_started base_worktree_seconds="" base_run_seconds=""
   label="$(verify_label_for "$kind")$label_suffix"
@@ -328,12 +348,12 @@ verify_run_check() {
     else
       # The failed attempt took time too, and the run record holds it.
       base_worktree_seconds="$(verify_seconds_since "$base_started")"
-      verify_no_base_reason="the merge-base worktree could not be created"
+      verify_no_base_reason="the ${base_name// /-} worktree could not be created"
     fi
   fi
   local failures_before="$new_failure_count" step_result=pre-existing reproduced=false
   verify_report_outcome "$label" "$elapsed" "$head_items" "$base_items" "$base_status" "$base_elapsed" \
-    "$short_base" "$output_file" "$reproduce_prefix$(verify_reproduce_for "$kind")"
+    "$short_base" "$output_file" "$reproduce_prefix$(verify_reproduce_for "$kind")" "$base_name"
   [ "$new_failure_count" -gt "$failures_before" ] && step_result=fail
   [ "$verify_last_reproduced" -eq 1 ] && reproduced=true
   # No base run, so neither answer is known.

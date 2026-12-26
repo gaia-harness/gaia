@@ -1,8 +1,8 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {renderComment} from '../comment.js';
 import {runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
-import {AuditStop} from '../model.js';
 import {behaviors, testFile} from './fix-security-fixtures.js';
 import {
   AUDIT,
@@ -213,7 +213,7 @@ describe('the security writer', () => {
     );
   });
 
-  test('an abandoned fix round leaves no held-out finding standing for a test the reset deleted', async () => {
+  test('an abandoned fix round leaves no held-out finding standing for a test the reset took out of the tree', async () => {
     const world = newWorld({gate: {unit: [1, 1]}, securityRuns: [1, 1]});
     const effects = worldEffects(world);
 

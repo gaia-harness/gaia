@@ -9,7 +9,8 @@ import type {FlowContext} from '../state.js';
 import type {NarrowPlan} from '../tier.js';
 import {finding, summary} from './comment-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
-import {flowContext} from './fix-world.js';
+import {flowContext, proveNothing} from './fix-world.js';
+import {sideBySideSteps} from './side-by-side-steps.js';
 
 const ANCESTOR = 'c'.repeat(40);
 
@@ -21,11 +22,13 @@ const uncommitted: FixOutcome = {
 };
 
 const steps: FlowSteps = {
+  ...sideBySideSteps(() => steps),
   challengeFindings: async () => {},
   checkDirection: async () => {},
   judgeFinding: async () => {
     throw new Error('nothing to judge');
   },
+  recordPreexisting: proveNothing,
   repairFinalGate: async () => uncommitted,
   routeAudit: () => ({reason: 'test', route: 'specialist'}),
   runFix: async () => uncommitted,

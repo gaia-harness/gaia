@@ -21,20 +21,16 @@ import {
 import type {ProcessResult} from '../util/run-process.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {isAddedOrDeleted, MANIFEST} from './fix-companions.js';
+import {commitPaths} from './fix-declared.js';
 import {readHead} from './fix-head.js';
 import type {FixSession} from './fix-session.js';
-import {
-  declaredPaths,
-  listTrackedChanges,
-  stageIndexCopy,
-  trackedChanges,
-} from './fix-session.js';
-import type {GateStep} from './gate.js';
+import {listTrackedChanges, stageIndexCopy} from './fix-session.js';
+import type {GateStep} from './gate-steps.js';
 import {runBoundedAsync} from './gate.js';
 import type {FlowContext} from './state.js';
 import {parseJson} from './step-helpers.js';
 
-const MANIFEST_CLI = '.gaia/cli/gaia-maintainer';
+export const MANIFEST_CLI = '.gaia/cli/gaia-maintainer';
 
 const CHECK_ARGS = [MANIFEST_CLI, 'release', 'manifest', '--check', '--json'];
 
@@ -270,9 +266,7 @@ const needingAnswers = (
 export const releaseManifestStep = (session: FixSession): GateStep => {
   const {context, folder, manifestBaseline} = session;
   const indexFile = path.join(folder, 'index-gate');
-  const stagePaths = [
-    ...new Set([...declaredPaths(session), ...trackedChanges(context)]),
-  ];
+  const stagePaths = commitPaths(session);
   const {isStaged, stderr} = stageIndexCopy(context, indexFile, stagePaths);
 
   if (!isStaged) {

@@ -1,4 +1,4 @@
-import type {World} from './fix-world.js';
+import type {ScriptedCall, World} from './fix-world.js';
 import {finding, newWorld, worldEffects} from './fix-world.js';
 
 // A `linguist-generated` CLI bundle the pre-commit hook rebuilds.
@@ -58,3 +58,11 @@ export const namingE = 'a defect reaching src/e.ts';
 
 export const third = (): ReturnType<typeof finding> =>
   finding({file: 'src/e.ts', id: 'review#3'});
+
+/** What `stopsAtRerun` throws. */
+export const RAN_AGAIN = 'the round ran again without the overrunning finding';
+
+/** A second round's fixer call that stops there, for a test of the first round alone. */
+export const stopsAtRerun: ScriptedCall = () => {
+  throw new Error(RAN_AGAIN);
+};

@@ -70,6 +70,18 @@ assert_allowed() {
   grep -qF -- '.claude/rules/working-doc-ids.md' <<<"$output"
 }
 
+# The scanner reports byte offsets: compared with a character count, they end the
+# walk before a command that follows enough multibyte text.
+# bats test_tags=protected
+@test "a create after multibyte text is still blocked in a UTF-8 locale" {
+  local multibyte_text
+  . "$REPO_ROOT/.gaia/tests/helpers/utf8-locale.sh"
+  use_utf8_locale
+  printf -v multibyte_text 'é%.0s' {1..300}
+  run_hook "echo $multibyte_text && gh pr create --draft --title 'feat: build SPEC-123'"
+  assert_blocked
+}
+
 # Rows are `fragment|command`: the fragment is the match the denial names (empty
 # when the row asserts only the block); the command is everything after the first
 # `|`, so it may be multi-line and carry pipes. The rows span the verbs and flag

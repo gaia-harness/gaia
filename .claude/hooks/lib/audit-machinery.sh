@@ -32,6 +32,7 @@ AUDIT_MACHINERY_PATHS="$(cat <<'EOF'
 .claude/hooks/pr-merge-audit-check.sh
 .claude/hooks/pr-merge-audit-check-binding.sh
 .claude/hooks/pr-merge-audit-check-bypass.sh
+.claude/hooks/pr-merge-audit-check-github.sh
 .claude/hooks/pr-merge-audit-check-review.sh
 .claude/hooks/pr-merge-audit-check-unattended.sh
 # The PR review gate reads the driver's record to decide whether a reviewed

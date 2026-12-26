@@ -1,16 +1,19 @@
+import {prReviewPath} from './bounded-rounds.js';
 /** The stages a cut-short park still owes once a person accepted its findings. */
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {
+  carryWithheldDeferred,
   parkedDescriptionFindings,
   parkedIds,
   parkedLeftovers,
   parkedStanding,
 } from './parked-minors.js';
 import type {Flow} from './run-repair.js';
-import {finishFlow, prReviewPath} from './run.js';
+import {finishFlow} from './run.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
+import {newSuiteState} from './suite.js';
 import {carryLeftovers} from './worthiness-recorded.js';
 
 /**
@@ -22,7 +25,11 @@ export const runStagesAfterAcceptedPark = async (
   context: FlowContext,
   steps: FlowSteps = flowSteps
 ): Promise<void> => {
-  const flow: Flow = {context, heldOut: [], steps};
+  const flow: Flow = {
+    context: {...context, suite: newSuiteState()},
+    heldOut: [],
+    steps,
+  };
 
   context.state.route = 'specialist';
   context.state.routeReason =
@@ -42,8 +49,10 @@ export const runStagesAfterAcceptedPark = async (
   carryLeftovers(state, parkedLeftovers(context));
 
   try {
-    await prReviewPath(flow, carried);
-    await finishFlow(flow);
+    await carryWithheldDeferred(context, async () => {
+      await prReviewPath(flow, carried);
+      await finishFlow(flow);
+    });
   } finally {
     // The PR review read the description as it stands now, so what it raised
     // replaces what the parked run did.

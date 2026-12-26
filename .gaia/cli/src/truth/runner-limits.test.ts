@@ -61,6 +61,30 @@ test('no call starts that could pass the limit, and the rest is left for a resum
   expect([...attempts.values()].every((count) => count === 1)).toBe(true);
 });
 
+test('a call waits for the money that calls in flight give back', async () => {
+  const {attempts, context} = world(() => ({cost: 0.1}));
+  const result = await runBatches(
+    {...context, limitUsd: 4},
+    ids(6).map((id) => batch(id))
+  );
+
+  expect(result.stop).toBeUndefined();
+  expect(attempts.size).toBe(6);
+});
+
+test('a run at its limit stops once no call is left to give money back', async () => {
+  // Reservations that rise in uneven cents, which floats do not add back to 0.
+  const {attempts, context} = world(() => ({
+    cost: (30 + attempts.size * 11) / 100,
+  }));
+  const result = await runBatches(
+    {...context, isPastProjection: true, limitUsd: 10},
+    ids(40).map((id) => batch(id))
+  );
+
+  expect(result.stop?.reason).toBe('budget');
+});
+
 test('calls that start together do not reserve the same money', async () => {
   const {attempts, context} = world(() => ({cost: 2}));
   const result = await runBatches(

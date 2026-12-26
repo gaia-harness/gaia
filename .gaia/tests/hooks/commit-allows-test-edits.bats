@@ -20,6 +20,8 @@ NEW_TEST_FILE='apps/web/app/utils/tests/added.test.ts'
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.gaia/scripts/hook-registration-lib.sh"
   SETTINGS_FILES="$REPO_ROOT/.claude/settings.json $REPO_ROOT/apps/web/.claude/settings.json"
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
   unset GIT_DIR GIT_WORK_TREE
@@ -95,14 +97,14 @@ derived_count() {
   printf '%s' "$total"
 }
 
-# resolve_hook COMMAND: the absolute hook path under the real repo root, or
-# nothing (status 1) when the command does not have the rooted registration
-# form or does not name an executable file there.
+# resolve_hook COMMAND: the absolute path of the hook the command names under
+# the real repo root, or nothing (status 1) when it names no executable file
+# there.
 resolve_hook() {
   local relative_path absolute_path
-  relative_path="$(printf '%s' "$1" | sed -n 's|^.*[")]\(/\.claude/hooks/[^"]*\.sh\)"$|\1|p')"
+  relative_path="$(grep -oE "$GAIA_HOOK_NAME_RE" <<<"$1" | sed -n 1p)"
   [ -n "$relative_path" ] || return 1
-  absolute_path="$REPO_ROOT$relative_path"
+  absolute_path="$REPO_ROOT/$relative_path"
   [ -f "$absolute_path" ] && [ -x "$absolute_path" ] || return 1
   case "$absolute_path" in "$REPO_ROOT"/*) ;; *) return 1 ;; esac
   printf '%s' "$absolute_path"

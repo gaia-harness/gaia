@@ -219,6 +219,14 @@ baseline_fixture() {
   [[ "$output" == *"other prs 1 filings 0 mean 0.00" ]]
 }
 
+@test "baseline reads a minor severity label in any letter case" {
+  write_array "$TMP/p.json" "$(pull 1 debt/140-x "$IN" "$IN")"
+  write_array "$TMP/i.json" "$(issue 140 "$OUT" tech-debt,Severity:Minor x)"
+  report baseline --since "$SINCE" --issues-file "$TMP/i.json" --prs-file "$TMP/p.json"
+  [ "$status" -eq 0 ]
+  [[ "$output" == "single-minor prs 1 "* ]]
+}
+
 coverage_fixture_unsound() {
   write_array "$TMP/p.json" \
     "$(pull 1 debt/7-a "$IN" "$IN")" \

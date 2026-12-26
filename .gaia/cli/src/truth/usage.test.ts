@@ -216,6 +216,29 @@ test.each([
   }
 );
 
+test('a full week ends once a reading of a new five-hour window leaves it out', () => {
+  const full = followWindows(
+    {},
+    {
+      now: NOW,
+      reading: parseWindows(`${FIVE_HOUR}\n${SEVEN_DAY.replace('37', '99')}`),
+      spentUsd: 0,
+    }
+  );
+  const isWeekHeld = (now: number, fiveHour: string): boolean =>
+    'seven_day' in
+    followWindows(full, {now, reading: parseWindows(fiveHour), spentUsd: 0});
+
+  expect(isWeekHeld(NOW + 60, FIVE_HOUR.replace('40', '55'))).toBe(true);
+  expect(isWeekHeld(FIVE_HOUR_RESET + 3600, FIVE_HOUR)).toBe(true);
+  expect(
+    isWeekHeld(
+      FIVE_HOUR_RESET + 3600,
+      `five_hour\t3\t${FIVE_HOUR_RESET + 5 * 3600}\tlive\t`
+    )
+  ).toBe(false);
+});
+
 test('a lower reading replaces a full window no call was refused on', () => {
   const full = followWindows(
     {},

@@ -14,12 +14,12 @@ import {
   bodySection,
   DESIGN_CHOICES_HEADING,
 } from './approved-wording.js';
+import {AuditStop} from './audit-stop.js';
 import {readCaptureRows, readPullRequest} from './brief-sources.js';
 import {withoutContextOnlySources} from './context-only-requirements.js';
 import {fitDistillerInput, renderDistillerInput} from './distiller-input.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
-import {AuditStop} from './model.js';
 import {REDACTED, redactSecrets, UNCHECKED_REDACTED} from './redact-secrets.js';
 import type {QuotedRequirement, QuoteDrop} from './requirement-quotes.js';
 import {
@@ -127,10 +127,7 @@ const quoteNote = (requirements: readonly QuotedRequirement[]): string =>
     "Each `Quote:` line holds the words of the requirement's source it rests on; a requirement binds only as far as its quote supports it.\n\n"
   : '';
 
-/**
- * The `brief.md` every later step reads by absolute path. A person's ruling
- * binds the judging steps the way a requirement does.
- */
+/** A person's ruling binds the judging steps the way a requirement does. */
 const renderBrief = (
   requirements: readonly QuotedRequirement[],
   rulings: readonly string[]
@@ -145,10 +142,11 @@ const renderBrief = (
     : `${listed}\n# Rulings by a person\n\n${rulings.join('\n')}\n`;
 };
 
-type DistillAttempt =
+type DistillAttempt = {isRetried?: boolean} & (
   | {kind: 'invalid'}
   | {kind: 'ok'; requirements: QuotedRequirement[]}
-  | {kind: 'unread'};
+  | {kind: 'unread'}
+);
 
 /** What a reply must echo; an absent part is one the prompt never asks for. */
 type ReadProof = {marker?: string; readChecks?: readonly string[]};
@@ -172,11 +170,17 @@ const distill = async (
   prompt: string,
   proof: ReadProof
 ): Promise<QuotedRequirement[]> => {
-  const attempt = async (
-    step: string,
-    label: string
-  ): Promise<DistillAttempt> => {
+  const attempt = async ({
+    isFinalTry,
+    label,
+    step,
+  }: {
+    isFinalTry: boolean;
+    label: string;
+    step: string;
+  }): Promise<DistillAttempt> => {
     const result = await call({
+      isFinalTry,
       jsonSchema: DISTILLER_OUTPUT_SCHEMA,
       kind: 'distiller',
       label,
@@ -190,17 +194,28 @@ const distill = async (
       throw new AuditStop('interrupted', 'the distiller hit a rate limit');
     }
 
-    const parsed = distilledSchema.safeParse(result.structured);
+    const {isOk, isRetried, structured} = result;
+    const parsed = distilledSchema.safeParse(structured);
 
-    if (!result.isOk || !parsed.success) return {kind: 'invalid'};
+    if (!isOk || !parsed.success) return {isRetried, kind: 'invalid'};
 
     return provesRead(proof, parsed.data) ?
         {kind: 'ok', requirements: parsed.data.requirements}
-      : {kind: 'unread'};
+      : {isRetried, kind: 'unread'};
   };
-  const first = await attempt('distiller-1', 'Brief');
+  const first = await attempt({
+    isFinalTry: false,
+    label: 'Brief',
+    step: 'distiller-1',
+  });
   const final =
-    first.kind === 'ok' ? first : await attempt('distiller-2', 'Brief (retry)');
+    first.kind === 'ok' || first.isRetried === true ?
+      first
+    : await attempt({
+        isFinalTry: true,
+        label: 'Brief (retry)',
+        step: 'distiller-2',
+      });
 
   if (final.kind === 'ok') return final.requirements;
 

@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import {parseAuditArguments} from '../arguments.js';
-import {offerLine} from '../audit-in-root.js';
+import {offerLine} from '../closing-lines.js';
 import type {AuditState} from '../state.js';
 import {emptyAuditState} from '../state.js';
 
