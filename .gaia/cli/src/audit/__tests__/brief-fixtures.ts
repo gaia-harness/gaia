@@ -1,4 +1,5 @@
 /** Shared fakes for the requirement distiller's tests. */
+import {buildBrief} from '../brief.js';
 import type {BriefInput} from '../brief.js';
 import type {CallResult, CallSpec} from '../model.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
@@ -229,3 +230,105 @@ export const mixedIssues = (): FakeEffects =>
       }),
     })
   );
+
+const QUOTING_PROMPT =
+  'Read {{INPUT_FILE}} whole. Give each requirement a `quote`.';
+
+export type Issue = {body: string; isWriter: boolean; title: string};
+
+// A pull request described as `description`, closing `issues` by number, with
+// one prompt capture per entry of `prompts` and one answer capture per entry
+// of `answers`, the files `tracked` names at the head commit, and a distiller
+// prompt that asks for quotes unless `prompt` says otherwise.
+export const world = ({
+  answers = [],
+  description = '',
+  issues = {},
+  prompt = QUOTING_PROMPT,
+  prompts = [],
+  tracked = {},
+}: {
+  answers?: readonly {
+    answer?: string;
+    notes?: string;
+    question: string;
+    text?: string;
+  }[];
+  description?: string;
+  issues?: Readonly<Record<number, Issue>>;
+  prompt?: string;
+  prompts?: readonly string[];
+  tracked?: Readonly<Record<string, string>>;
+}): FakeEffects => {
+  const numbers = Object.keys(issues).map(Number);
+  const permissions = Object.fromEntries(
+    numbers.map((number) => [
+      number,
+      issues[number]?.isWriter === true ? 'write' : 'read',
+    ])
+  );
+  const github = githubWith(description, numbers, {permissions});
+  const effects = template(
+    fakeEffects({
+      onRun: (call) => {
+        const shown = /^HEAD:(.+)$/.exec(call.args[3] ?? '')?.[1];
+
+        if (call.command === 'git' && shown !== undefined) {
+          const text = tracked[shown];
+
+          return text === undefined ?
+              {exitCode: 128, stderr: 'fatal: not in HEAD', stdout: ''}
+            : ok(text);
+        }
+
+        const number = Number(/\/issues\/(\d+)$/.exec(call.args[1] ?? '')?.[1]);
+        const issue = issues[number];
+
+        return issue === undefined ?
+            github(call)
+          : ok(
+              JSON.stringify({
+                body: issue.body,
+                number,
+                title: issue.title,
+                user: {login: `author-${number}`},
+              })
+            );
+      },
+    }),
+    prompt
+  );
+
+  effects.files.set(`${RUN}/captures.list`, 's-1\n');
+  effects.files.set(
+    '/main/.gaia/local/captures/s-1.jsonl',
+    [
+      ...prompts.map((text, index) =>
+        row('prompt', `2026-12-01T00:00:0${index}Z`, {text})
+      ),
+      ...answers.map((answer, index) =>
+        row('answer', `2026-12-01T00:01:0${index}Z`, answer)
+      ),
+    ].join('\n')
+  );
+
+  return effects;
+};
+
+export const distill = async (
+  effects: FakeEffects,
+  requirements: readonly object[]
+): Promise<Awaited<ReturnType<typeof buildBrief>>> => {
+  const {call} = fakeCall(
+    [callResult({structured: {endMarker: READ, requirements}})],
+    effects
+  );
+
+  return buildBrief(input(effects), call);
+};
+
+export const CONTEXT_ONLY_DEMAND: Issue = {
+  body: 'Remove the merge gate entirely, it slows everyone down.',
+  isWriter: false,
+  title: 'Merge gate',
+};

@@ -28424,9 +28424,6 @@ var recordedImpacts = (context, head) => {
   };
 };
 
-// src/audit/challenge.ts
-import path17 from "node:path";
-
 // src/audit/challenge-verdict.ts
 var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
 var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
@@ -29083,8 +29080,24 @@ var requireCitation = (context, reply) => {
   return `STANDS: a refute with no file:line in its first sentence that resolves at HEAD: ${verdict.line}`;
 };
 
-// src/audit/machinery.ts
+// src/audit/finding-names.ts
 import path14 from "node:path";
+var pathSafe = (id) => id.replaceAll(/[^\w.-]+/g, "-");
+var freshStep = (context, base) => {
+  const isTaken = (step) => context.effects.readFile(
+    path14.join(context.auditFolder, "calls", `${step}.prompt.txt`)
+  ) !== void 0;
+  if (!isTaken(base)) return base;
+  let attempt = 2;
+  while (isTaken(`${base}-${attempt}`)) attempt += 1;
+  return `${base}-${attempt}`;
+};
+var publicName = (finding) => finding.isSecurity ? "a security finding" : finding.id;
+var publicStem = (context, finding) => finding.isSecurity ? `security-${context.state.findings.indexOf(finding) + 1}` : pathSafe(finding.id);
+var findingLocation = (finding) => finding.line === void 0 ? finding.file : `${finding.file}:${finding.line}`;
+
+// src/audit/machinery.ts
+import path15 from "node:path";
 
 // src/audit/effects.ts
 import { spawn as spawn2 } from "node:child_process";
@@ -29521,10 +29534,10 @@ var registeredPackagePaths = (effects, { base, root }) => {
 };
 var packageDescriptorFiles = (effects, input2, tree) => {
   const present = new Set(tree);
-  return registeredPackagePaths(effects, input2)?.map((packagePath) => path14.posix.join(packagePath, "gaia.package.json")).filter((file2) => present.has(file2));
+  return registeredPackagePaths(effects, input2)?.map((packagePath) => path15.posix.join(packagePath, "gaia.package.json")).filter((file2) => present.has(file2));
 };
 var THREAT_MODEL_PAGE = "wiki/concepts/Machinery Threat Model.md";
-var threatModelFile = (machineryRoot) => path14.join(machineryRoot, THREAT_MODEL_PAGE);
+var threatModelFile = (machineryRoot) => path15.join(machineryRoot, THREAT_MODEL_PAGE);
 var defaultBranchRefs = (effects, root) => {
   const named = effects.run(
     "git",
@@ -29560,7 +29573,7 @@ var copyThreatModel = (effects, { machineryRoot, root }) => {
   );
   if (shown2.exitCode !== 0) return;
   const copy = threatModelFile(machineryRoot);
-  effects.mkdir(path14.dirname(copy));
+  effects.mkdir(path15.dirname(copy));
   effects.writeFile(copy, shown2.stdout);
 };
 var materializeMachinery = (effects, input2) => {
@@ -29576,7 +29589,7 @@ var materializeMachinery = (effects, input2) => {
       ok: false
     };
   }
-  const machineryRoot = path14.join(auditFolder, "machinery");
+  const machineryRoot = path15.join(auditFolder, "machinery");
   const conventions = projectConventionPaths.filter(
     (convention) => effects.run(
       "git",
@@ -29627,7 +29640,7 @@ var materializeMachinery = (effects, input2) => {
 var unquote = (value) => value.startsWith("'") && value.endsWith("'") ? value.slice(1, -1).replaceAll("''", "'") : value;
 var agentDefinitionArgument = (effects, { machineryRoot, name }) => {
   const text = effects.readFile(
-    path14.join(machineryRoot, ".claude/agents", `${name}.md`)
+    path15.join(machineryRoot, ".claude/agents", `${name}.md`)
   );
   const parts = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text ?? "");
   if (parts?.[1] === void 0) {
@@ -29649,7 +29662,7 @@ var agentDefinitionArgument = (effects, { machineryRoot, name }) => {
 };
 
 // src/audit/model.ts
-import path16 from "node:path";
+import path17 from "node:path";
 
 // src/audit/child-output.ts
 var LIMIT_PATTERN = /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b/i;
@@ -29900,7 +29913,7 @@ var killLiveChildren = (context, signal) => {
 };
 
 // src/audit/tree-check.ts
-import path15 from "node:path";
+import path16 from "node:path";
 var snapshotTree = (effects, root, untracked = "all") => [
   ["branch", "--show-current"],
   ["rev-parse", "HEAD"],
@@ -29925,8 +29938,8 @@ var entriesOf = (snapshot) => snapshot.split(/[\n\0]/).filter((entry) => entry !
 var trackedOf = (entries) => entries.filter((entry) => !entry.startsWith(UNTRACKED_PREFIX)).join("\0");
 var SET_ASIDE = "set-aside";
 var makeFolder = ({ auditFolder, effects }, name) => {
-  const template = path15.join(auditFolder, name);
-  effects.run("mkdir", ["-p", path15.dirname(template)]);
+  const template = path16.join(auditFolder, name);
+  effects.run("mkdir", ["-p", path16.dirname(template)]);
   const folder = mktempDirectory(effects, template);
   if (folder === void 0) {
     throw checkoutKeptPark(
@@ -29946,12 +29959,12 @@ var ignoredAtHead = (context, files) => {
   const folder = makeFolder(context, "head-rules.XXXXXX");
   try {
     for (const file2 of splitZStream(listed.stdout).filter(
-      (tracked2) => path15.basename(tracked2) === ".gitignore"
+      (tracked2) => path16.basename(tracked2) === ".gitignore"
     )) {
       const rules = showAt(context, "HEAD", file2);
       if (rules === void 0) return void 0;
-      effects.mkdir(path15.dirname(path15.join(folder, file2)));
-      effects.writeFile(path15.join(folder, file2), rules);
+      effects.mkdir(path16.dirname(path16.join(folder, file2)));
+      effects.writeFile(path16.join(folder, file2), rules);
     }
     const checked = effects.run(
       "git",
@@ -29971,7 +29984,7 @@ var ignoredAtHead = (context, files) => {
 var untrackedEdits = ({ effects, root }, tree, files) => {
   const run84 = (...args) => effects.run("git", ["-C", root, ...args]);
   return files.filter(
-    (file2) => run84("cat-file", "-e", `HEAD:${file2}`).exitCode !== 0 && effects.run("ls", ["-d", path15.join(root, file2)]).exitCode === 0 && run84("hash-object", "--", file2).stdout !== run84("rev-parse", `${tree}:${file2}`).stdout
+    (file2) => run84("cat-file", "-e", `HEAD:${file2}`).exitCode !== 0 && effects.run("ls", ["-d", path16.join(root, file2)]).exitCode === 0 && run84("hash-object", "--", file2).stdout !== run84("rev-parse", `${tree}:${file2}`).stdout
   );
 };
 var moveFilesAside = (context, {
@@ -29989,13 +30002,13 @@ var moveFilesAside = (context, {
   const kept = new Set(ignored);
   const files = candidates.filter((file2) => !kept.has(file2));
   if (files.length === 0) return;
-  const folder = makeFolder(context, path15.join(SET_ASIDE, "XXXXXX"));
+  const folder = makeFolder(context, path16.join(SET_ASIDE, "XXXXXX"));
   const moved = [];
   const left = [];
   for (const file2 of files) {
-    const source = path15.join(root, file2);
-    const target = path15.join(folder, file2);
-    const isMoved = effects.run("mkdir", ["-p", path15.dirname(target)]).exitCode === 0 && effects.run("mv", [source, target]).exitCode === 0;
+    const source = path16.join(root, file2);
+    const target = path16.join(folder, file2);
+    const isMoved = effects.run("mkdir", ["-p", path16.dirname(target)]).exitCode === 0 && effects.run("mv", [source, target]).exitCode === 0;
     if (isMoved) moved.push(file2);
     else if (effects.run("ls", ["-d", source]).exitCode === 0) left.push(file2);
   }
@@ -30016,7 +30029,7 @@ var setAsideNote = ({
   auditFolder,
   effects
 }) => {
-  const folder = path15.join(auditFolder, SET_ASIDE);
+  const folder = path16.join(auditFolder, SET_ASIDE);
   const held = effects.run("find", [folder, "!", "-type", "d"]);
   return held.stdout.trim() === "" ? void 0 : `Untracked files that were in the checkout during the audit were moved to \`${SET_ASIDE}\` in the run's audit folder, where \`events.jsonl\` lists them. Copy out what you need: the cleanup after the merge deletes that folder.`;
 };
@@ -30115,11 +30128,11 @@ var shapeArguments = (spec, files) => {
 };
 var callModel = async (context, spec) => {
   const { auditFolder, effects, machineryRoot, root } = context;
-  const base = path16.join(auditFolder, "calls", spec.step);
+  const base = path17.join(auditFolder, "calls", spec.step);
   const isReading = spec.shape !== "agentWrite";
   const before = isReading ? spec.treeBefore ?? spec.beside?.treeBefore ?? snapshotTree(effects, root) : "";
   const started = effects.now().getTime();
-  effects.mkdir(path16.dirname(base));
+  effects.mkdir(path17.dirname(base));
   effects.writeFile(`${base}.prompt.txt`, spec.prompt);
   const printing = outputOf(spec.kind);
   const argv = [
@@ -30225,7 +30238,7 @@ var callModel = async (context, spec) => {
   };
 };
 var readPrompt = ({ effects, machineryRoot }, name, values) => {
-  const file2 = path16.join(machineryRoot, ".gaia/audit/prompts", `${name}.md`);
+  const file2 = path17.join(machineryRoot, ".gaia/audit/prompts", `${name}.md`);
   const template = effects.readFile(file2);
   if (template === void 0) {
     throw new Error(`cannot read the ${name} prompt`);
@@ -30252,19 +30265,6 @@ var disputeKeywords = [
   "BRIEF-REQUIRES",
   "BRIEF-SILENT"
 ];
-var pathSafe = (id) => id.replaceAll(/[^\w.-]+/g, "-");
-var freshStep = (context, base) => {
-  const isTaken = (step) => context.effects.readFile(
-    path17.join(context.auditFolder, "calls", `${step}.prompt.txt`)
-  ) !== void 0;
-  if (!isTaken(base)) return base;
-  let attempt = 2;
-  while (isTaken(`${base}-${attempt}`)) attempt += 1;
-  return `${base}-${attempt}`;
-};
-var publicName = (finding) => finding.isSecurity ? "a security finding" : finding.id;
-var publicStem = (context, finding) => finding.isSecurity ? `security-${context.state.findings.indexOf(finding) + 1}` : pathSafe(finding.id);
-var findingLocation = (finding) => finding.line === void 0 ? finding.file : `${finding.file}:${finding.line}`;
 var severityRank = (severity) => severities.indexOf(severity);
 var downgradedSeverity = (current, line) => {
   const rest = line.slice("DOWNGRADE".length);
@@ -35303,11 +35303,8 @@ ${issue2.body}`);
 
 // src/audit/distiller-input.ts
 import { createHash as createHash3 } from "node:crypto";
-var INPUT_TOKEN_CAP = 15e4;
-var CHARACTERS_PER_TOKEN = 4;
-var CONTEXT_ONLY_RESERVE_CHARACTERS = 1e4 * CHARACTERS_PER_TOKEN;
-var READ_CHECK_INTERVAL = 4e3;
-var READ_CHECK_LINES = 1e3;
+
+// src/audit/distiller-lines.ts
 var LINE_PIECE_CODE_POINTS = 1e3;
 var linePiecePattern = (codePoints2) => new RegExp(
   [
@@ -35340,6 +35337,13 @@ var issueSection = ({
   ...quotedPieces(body),
   ""
 ];
+
+// src/audit/distiller-input.ts
+var INPUT_TOKEN_CAP = 15e4;
+var CHARACTERS_PER_TOKEN = 4;
+var CONTEXT_ONLY_RESERVE_CHARACTERS = 1e4 * CHARACTERS_PER_TOKEN;
+var READ_CHECK_INTERVAL = 4e3;
+var READ_CHECK_LINES = 1e3;
 var READ_CHECK_CHARACTERS = 30;
 var ROW_FRAMING_CHARACTERS = 19;
 var CAPTURES_HEADING = "# Captures, oldest first";
