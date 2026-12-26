@@ -94,6 +94,39 @@ describe(
       expect(committedFiles(root, before)).toEqual([FIXED]);
     });
 
+    test('fails the gate on an import of a file that was untracked when the audit started', async () => {
+      const {before, gateLog, outcome, root} = await fixRound(scratch, FIXED, {
+        steps: (repositoryRoot) => {
+          // Written before the fix opens, so the audit excludes it.
+          write(repositoryRoot, HELPER, 'export const help = 1;\n');
+
+          return [
+            (spec) => {
+              write(
+                repositoryRoot,
+                FIXED,
+                "export {help} from './a-helper.js';\n"
+              );
+              writeResult(spec.prompt, [FIXED]);
+
+              return undefined;
+            },
+            (spec) => {
+              write(repositoryRoot, FIXED, 'export const help = 1;\n');
+              writeResult(spec.prompt, [FIXED]);
+
+              return undefined;
+            },
+          ];
+        },
+      });
+
+      expect(gateLog(1)).toContain(`would leave out:\n  ${HELPER}\n`);
+      expect(outcome.isCommitted).toBe(true);
+      expect(committedFiles(root, before)).toEqual([FIXED]);
+      expect(existsSync(path.join(root, HELPER))).toBe(true);
+    });
+
     test('abandons the fix when the repair leaves it undeclared, so no commit imports a missing file', async () => {
       const {outcome, root} = await fixRound(scratch, FIXED, {
         steps: (repositoryRoot) => [
