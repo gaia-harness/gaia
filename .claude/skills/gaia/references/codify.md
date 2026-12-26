@@ -60,7 +60,7 @@ Then the class, the pull request numbers and the highest severity.
 
 ### Reading an example
 
-`path` never goes into a command: match it with the Read tool, outside the shell. Fill in only these, and run no command with a value that does not have its form:
+`path` never goes into a command: match it with the Read or Grep tool. Fill in only these, and run no command with a value that does not have its form:
 
 - `<pr_number>`: digits
 - `<oid>`, `<head>` and `<sha>`: 40 or 64 hexadecimal characters
