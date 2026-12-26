@@ -228,8 +228,9 @@ const runsCode = (ts: Ts, node: Node): boolean =>
 
 /**
  * Whether evaluating `node` runs a call or a write. A function does not run
- * then, only its computed name, while a class's static members and `extends`
- * clause do.
+ * then, only its computed name, while a class's static fields, static blocks,
+ * computed names and `extends` clause do. A class's instance field initializer
+ * counts too, though it runs only on `new`, which only refuses more.
  */
 const runsWhenEvaluated = (ts: Ts, node: Node): boolean => {
   if (ts.isFunctionLike(node)) {
@@ -319,8 +320,9 @@ const isReevaluated = (
  * `literal`'s text with each parameter reference replaced by its argument, or
  * undefined when a parameter is written to, an argument's text cannot stand
  * where its parameter does, the literal calls a parameter given a member read,
- * or an argument could mean something else where it is read or would be
- * evaluated a different number of times or in a different order.
+ * or an argument could mean something else where it is read, would be
+ * evaluated a different number of times, or runs code and would be evaluated in
+ * a different order.
  */
 export const substitute = (
   ts: Ts,
@@ -378,7 +380,7 @@ export const substitute = (
     });
 
     // After the children: a call runs once its arguments are evaluated. A
-    // class runs its static members as it is built.
+    // class runs its static fields and blocks as it is built.
     const runs = ts.isClassLike(node) ? runsWhenEvaluated : runsCode;
     if (!isInFunction && runs(ts, node)) hasRunCode = true;
   };
