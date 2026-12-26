@@ -300,7 +300,7 @@ export const didSecurityWork = (session: FixSession): boolean =>
   // A later repair can declare what the first result, which sets the flag, did not.
   (readResult(session)?.securityBehaviors ?? []).length > 0;
 
-/** Whether the run holds a security finding or any fix of it did security work:a published park reason then names no unmoved file and quotes no refused push. */
+/** Whether the run holds a security finding or any fix of it did security work: a published park reason then names no unmoved file and quotes no refused push. */
 export const isSecurityRun = (session: FixSession): boolean =>
   withholdsNames(session.context.state) || didSecurityWork(session);
 
