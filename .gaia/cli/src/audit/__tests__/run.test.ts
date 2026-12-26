@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {confirmedFindings} from '../challenge.js';
-import {AuditStop} from '../model.js';
 import {runFlow} from '../run.js';
 import type {Finding} from '../state.js';
 import {isCriticalOrMajor} from '../state.js';

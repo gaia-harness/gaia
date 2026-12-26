@@ -4,8 +4,8 @@
  * would change the audit's state, and a security one a file the PR review's
  * guard watches, while the PR review still runs.
  */
+import {AuditStop} from './audit-stop.js';
 import {excludeUntracked} from './fix-exclude.js';
-import {AuditStop} from './model.js';
 import {
   PR_REVIEWER_CHANGED_TREE,
   readPrReview,

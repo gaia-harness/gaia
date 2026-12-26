@@ -26,17 +26,28 @@ The exception also covers the committed CLI bundles, when the merge base's `.gai
 
 The run uses the merge base's prompts, checklists, scripts, conventions and `.gaia/audit/path-classes.json`. A branch's own edits to them take effect only after it merges.
 
+## The checks after a fix
+
+Each fix passes the Quality Gate's fix tier ([[Quality Gate#The audit's tiers]]) before it is committed, with two more steps. A failure of either goes back to the fixer like any other step's, except that the fix is abandoned when git cannot list the untracked files.
+
+- **Undeclared files**, first: an untracked file that the fixer's result does not declare fails it, because the checks would read a file the commit leaves out. It does not see a file the clone excludes locally, as every file untracked when the fix starts is: a fix that imports one passes, and the commit leaves that file out.
+- **Unused exports**, beside the typecheck: the audited branch's own `.gaia/scripts/push-knip.sh --working-tree`, not the merge base's copy, makes the pre-push check's comparison on the uncommitted fix. A failure runs once more after the steps beside it end, and that result counts, because the typecheck rewrites generated files knip reads. The event log lists it as skipped when it checked nothing, such as in a project without knip.
+
 ## A call that fails
 
 A model call that fails in a way a second try can clear is tried once more. No call is tried more than twice. A failed or cut-off review is never read as one that found nothing.
 
 | Failure | What the run does | When it fails again |
 | --- | --- | --- |
-| A call that hangs (past its deadline, or silent for 12 minutes; a `/code-review` call prints only at its end, so only its deadline stops it) or ends with no result | Stops it if it still runs and starts it again. A fixer's or test writer's half-done edits are undone first, and the fix verifier's own retry stays unspent. When a command that a stopped or dead fixer or test writer started may still be running, after either try, the run parks instead. A stopped call that had already printed a successful result keeps it | Abandons the fix, or treats the step as failed: a review parks |
+| A call that hangs (past its deadline, or silent for 12 minutes; a `/code-review` call prints only at its end, so only its deadline stops it) or ends with no result | Stops it if it still runs and starts it again. A fixer's or test writer's half-done edits are undone first, with its untracked files moved to `set-aside` in the run's audit folder, and the fix verifier's own retry stays unspent. When a command that a stopped or dead fixer or test writer started may still be running, after either try, the run parks instead. A stopped call that had already printed a successful result keeps it | Abandons the fix, or treats the step as failed: a review parks |
 | Rate limit or overloaded API | Waits until the limit ends, or a minute when none is named, then tries again. A limit ending more than 15 minutes later is not waited for. A `/code-review` call normally names none | Stops as interrupted (exit 4); run the audit again. The test value check is skipped with a note instead, and the run parks when the limit stops the pre-existing security check or leaves a requirement conflict unsettled |
-| A read-only call left new files in the tree | Moves them to `calls/<step>.stray/` in the run's audit folder and tries again, with no other read-only call running. When a step running beside the call failed, as a PR review does when the files appear during it, the run parks at once | Parks |
+| A read-only call left new files in the tree | Moves them to `set-aside` in the run's audit folder and tries again, with no other read-only call running. When a step running beside the call failed, as a PR review does when the files appear during it, the run parks at once | Parks |
 | A PR review cut off before its report is whole, or whose call failed | Starts a second review from the first one's report | Parks, and keeps the findings either report holds, or only the second one's when that report was finished |
 | Required checks still unfinished at the end of the CI wait | Cancels and reruns the GitHub Actions runs behind them once (for a required check GitHub does not list on the head yet, every run still going there, an unrelated one included), then waits again. A run that finished by itself first is not started again | Parks. When GitHub did not start a cancelled run again, the reason names that run, as does the reason of an audit interrupted before starting it again |
+
+The driver never deletes an untracked file it did not make. When it undoes a call, resets or drops a fix, reverts an edit or clears what a read-only call left, it moves the file to `set-aside` in the run's audit folder. The summary comment and the end of the run say so, and `events.jsonl` lists each file. The cleanup after the merge deletes that folder: copy out what you need before then. A file that HEAD's ignore rules cover, such as `.env`, stays in place, whatever a fix did to `.gitignore`. When a file cannot be moved, it stays in the checkout and the run parks.
+
+No call may commit, and nobody else should while the audit runs. Once HEAD is not at the commit the run left it at, or another branch is checked out, no later fix starts and the run parks at its end, even when it would have been clean. The reason names both commits. No review has read what differs, so look at it before the next audit. The run does not move HEAD back, and its park pushes nothing. When the merge base's `autonomy-park.sh` has no `--unpushed-branch` option, or the audited branch was renamed or deleted, the run leaves no park marker, and an unattended one puts the steps in its summary comment instead of a park comment. A run a rate limit interrupts stays interrupted, and its reason says that HEAD moved. One you interrupt (Ctrl-C or SIGTERM) is not checked.
 
 An unexpected error in the driver itself parks with its class in the reason (`driver error: TypeError, ...`).
 

@@ -1,5 +1,5 @@
 /** Calls that run at the same time: what each one's failure means for the rest. */
-import {AuditStop} from './model.js';
+import {AuditStop} from './audit-stop.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 

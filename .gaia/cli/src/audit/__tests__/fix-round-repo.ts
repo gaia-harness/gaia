@@ -230,11 +230,13 @@ export const fixRound = async (
   mkdirSync(auditFolder, {recursive: true});
   mkdirSync(temporaryRoot, {recursive: true});
 
-  const before = git(root, 'rev-parse', 'HEAD').trim();
+  // First, since it can commit what the run starts on.
   const {call, specs} = scriptedCalls(steps(root));
+  const before = git(root, 'rev-parse', 'HEAD').trim();
   const context = flowContext(fakeEffects(), call, {
     auditFolder,
     base: before,
+    branch: 'main',
     briefFile: path.join(auditFolder, 'brief.md'),
     effects: partlyRealEffects(root, answers),
     isMaintainerRepo: true,
@@ -262,7 +264,15 @@ export const fixRound = async (
   const gateLog = (run: number): string =>
     readFileSync(path.join(auditFolder, `gate-fix-1-${run}.log`), 'utf8');
 
-  return {before, gateLog, outcome, root, specs, target};
+  return {
+    before,
+    gateLog,
+    notes: context.state.tests,
+    outcome,
+    root,
+    specs,
+    target,
+  };
 };
 
 export const committedFiles = (root: string, before: string): string[] =>

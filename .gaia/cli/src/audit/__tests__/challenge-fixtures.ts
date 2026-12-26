@@ -70,6 +70,7 @@ export const flowContext = (
 ): FlowContext => ({
   auditFolder: '/run/audit/t',
   base: 'base123',
+  branch: 'feat/x',
   briefFile: '/run/audit/t/brief.md',
   call,
   effects,

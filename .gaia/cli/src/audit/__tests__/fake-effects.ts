@@ -59,7 +59,8 @@ export const fail = (stderr = 'failed', exitCode = 1): ProcessResult => ({
 
 /**
  * `onRun` answers each `run`, and each `runAsync` `onRunAsync` leaves
- * unanswered; an unanswered one exits 0 with no output. `onSpawn` decides
+ * unanswered; an unanswered one exits 0 with no output, except that `mktemp`
+ * prints its template. `onSpawn` decides
  * each detached child.
  */
 export const fakeEffects = (
@@ -116,7 +117,10 @@ export const fakeEffects = (
 
       effects.runs.push(call);
 
-      return options.onRun?.(call) ?? ok();
+      return (
+        options.onRun?.(call) ??
+        ok(command === 'mktemp' ? `${args.at(-1) ?? ''}\n` : '')
+      );
     },
     runAsync: async (command, args, runOptions) => {
       const call: RunCall = {args, command, isAsync: true, options: runOptions};

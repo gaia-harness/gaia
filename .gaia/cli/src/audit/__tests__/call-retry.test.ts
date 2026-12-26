@@ -1,7 +1,8 @@
 import {beforeEach, describe, expect, test} from 'vitest';
+import {unfinishedPark} from '../audit-stop.js';
 import {callWithRetry, createReadingGroup} from '../call-retry.js';
 import type {CallResult, CallSpec} from '../model.js';
-import {callModel, SILENCE_LIMIT_SECONDS, unfinishedPark} from '../model.js';
+import {callModel, SILENCE_LIMIT_SECONDS} from '../model.js';
 import {answers, FOLDER, limited, SPEC, START} from './call-retry-world.js';
 import type {Child} from './call-retry-world.js';
 import type {FakeEffects} from './fake-effects.js';
@@ -163,7 +164,7 @@ describe('a call that hangs', () => {
     expect(effects.spawned).toHaveLength(1);
   });
 
-  test('that dies with no result is undone and tried once, not a third time', async () => {
+  test('that dies with no result is undone and tried once more, not a third time', async () => {
     const dies: Child = {
       exitCode: 1,
       prints: [{session_id: 's', subtype: 'init', type: 'system'}],
@@ -373,7 +374,7 @@ describe('a read-only call that leaves a new file in the tree', () => {
     ).resolves.toMatchObject({isRetried: true, result: 'ruled again'});
     expect(effects.runs).toContainEqual(
       expect.objectContaining({
-        args: ['/tree/notes.md', `${FOLDER}/calls/judge-1.stray/notes.md`],
+        args: ['/tree/notes.md', `${FOLDER}/set-aside/XXXXXX/notes.md`],
         command: 'mv',
       })
     );

@@ -1,12 +1,12 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
+import {AuditStop} from '../audit-stop.js';
 import {settleDispute} from '../challenge.js';
 import {FINDINGS_END, FINDINGS_START, renderComment} from '../comment.js';
 import {excludeUntracked, releaseExcluded} from '../fix-exclude.js';
 import {fixerLabel} from '../fix-fixer.js';
 import {repairFinalGate, runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
-import {AuditStop} from '../model.js';
 import type {FlowContext} from '../state.js';
 import {PROSE_SOURCE} from '../state.js';
 import {fail, ok} from './fake-effects.js';
@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 
 const resets = (effectsRuns: {args: readonly string[]}[]): number =>
-  effectsRuns.filter((call) => call.args.includes('reset')).length;
+  effectsRuns.filter((call) => call.args.includes('--hard')).length;
 
 describe('runFix', () => {
   test("a code fix hands the fixer the branch's neighbours list", async () => {
@@ -129,6 +129,7 @@ describe('runFix', () => {
       'lint',
       'value-sets',
       'typecheck',
+      'knip',
       'unit',
     ]);
     expect(
@@ -1083,7 +1084,7 @@ describe('the security writer', () => {
     );
   });
 
-  test('an abandoned fix round leaves no held-out finding standing for a test the reset deleted', async () => {
+  test('an abandoned fix round leaves no held-out finding standing for a test the reset took out of the tree', async () => {
     const world = newWorld({gate: {unit: [1, 1]}, securityRuns: [1, 1]});
     const effects = worldEffects(world);
 

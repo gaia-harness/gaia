@@ -1,10 +1,10 @@
 import {describe, expect, test} from 'vitest';
 import {settleAcceptedOverBudget} from '../accept-settle.js';
 import {acceptKey, acceptRulings, numberStopping} from '../accept.js';
+import {AuditStop} from '../audit-stop.js';
 import {renderComment} from '../comment.js';
 import {runFix} from '../fix.js';
 import {acceptableStopping, settleLeftovers} from '../leftover-settle.js';
-import {AuditStop} from '../model.js';
 import {namesFile} from '../names-file.js';
 import {addFindings} from '../review.js';
 import {summary as auditSummary} from './comment-fixtures.js';

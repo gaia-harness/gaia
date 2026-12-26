@@ -1,6 +1,6 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import type {CallResult, CallSpec} from '../model.js';
-import {AuditStop} from '../model.js';
 import {runPrReview} from '../pr-review.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
@@ -86,6 +86,7 @@ const setup = (options: {
   const context: FlowContext = {
     auditFolder: '/audit',
     base: 'base',
+    branch: 'feat/x',
     briefFile: '/brief.md',
     call: async (spec) => {
       calls.push(spec);

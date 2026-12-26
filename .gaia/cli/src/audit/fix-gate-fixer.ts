@@ -13,7 +13,7 @@ export const repairByFixer = async (
   const declared = declaredPaths(session);
   // The gate's own edits (an autofix, a rebuilt bundle) are in the tree
   // undeclared, so the verifier is told of them.
-  const gatePaths = trackedChanges(session.context).filter(
+  const undeclared = trackedChanges(session.context).filter(
     (file) => !declared.includes(file)
   );
   const dropped = droppedNote(session);
@@ -25,7 +25,7 @@ export const repairByFixer = async (
   });
   await verifyWithRetry(
     session,
-    [...session.securityPaths, ...gatePaths],
+    [...session.securityPaths, ...undeclared],
     dropped
   );
 };

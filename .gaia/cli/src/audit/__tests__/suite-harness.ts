@@ -1,5 +1,5 @@
 /** A specialist-flow run whose fix commits each owe a full test suite, answered from a script. */
-import {AuditStop} from '../model.js';
+import {AuditStop} from '../audit-stop.js';
 import type {Finding} from '../state.js';
 import {SUITE_SOURCE} from '../state.js';
 import {owedFile} from '../suite-owed.js';

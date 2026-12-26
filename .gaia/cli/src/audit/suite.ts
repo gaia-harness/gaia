@@ -3,11 +3,12 @@
  * beside the fix review. A failure is a finding of the next fix round.
  */
 import path from 'node:path';
+import {porcelainZPaths} from '../util/git-status.js';
 import type {ProcessResult} from '../util/run-process.js';
+import {AuditStop, unfinishedPark} from './audit-stop.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {runSteps} from './gate-steps.js';
 import {unitStep} from './gate.js';
-import {AuditStop, unfinishedPark} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {
@@ -71,16 +72,20 @@ const TREE_CHANGE = 'changed the tree it ran in';
 export const isSuiteTreeChange = (failure: unknown): boolean =>
   failure instanceof AuditStop && failure.message.includes(TREE_CHANGE);
 
-// The status lines, which are the last part of a tree snapshot.
-const statusLines = (snapshot: string): string[] =>
-  (snapshot.split('\0').at(-1) ?? '').split('\n').filter(Boolean);
+// The branch, HEAD and tree come before the status in a tree snapshot.
+const STATUS_START = 3;
+
+const statusOf = (snapshot: string): string[] =>
+  snapshot.split('\0').slice(STATUS_START);
 
 const addedPaths = (before: string, after: string): string[] => {
-  const earlier = new Set(statusLines(before));
+  const earlier = new Set(statusOf(before));
 
-  return statusLines(after)
-    .filter((line) => !earlier.has(line))
-    .map((line) => line.slice(3));
+  return porcelainZPaths(
+    statusOf(after)
+      .filter((record) => !earlier.has(record))
+      .join('\0')
+  );
 };
 
 // A failing suite's park is not unfinished only, so no comment on it can say

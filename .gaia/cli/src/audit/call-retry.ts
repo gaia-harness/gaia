@@ -4,8 +4,8 @@
  * result, or files a read-only call left in the tree. A caller with a retry of its own makes none
  * once `isRetried` says this one is spent, so no call is tried more than twice.
  */
+import {AuditStop} from './audit-stop.js';
 import type {CallResult, CallSpec} from './model.js';
-import {AuditStop} from './model.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {sleep} from './step-helpers.js';
