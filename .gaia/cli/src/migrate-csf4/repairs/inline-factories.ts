@@ -210,7 +210,7 @@ export const inlineFactoryExports = (
     } else {
       refusedExports.push(name);
       notes.push(
-        `could not inline the factory-built story ${name}: its factory is not a plain object factory, or inlining it would change what a parameter or argument means or how often or in what order an argument is evaluated, or put an argument where it is not valid code`
+        `could not inline the factory-built story ${name}: its factory is not a plain object factory or reads its own \`arguments\` or type parameter, or an argument that may be undefined is passed for a parameter with a default, or inlining it would change what a parameter or argument means or how often or in what order an argument is evaluated, or put an argument where it is not valid code`
       );
     }
   }
