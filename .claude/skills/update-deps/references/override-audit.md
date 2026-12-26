@@ -20,7 +20,7 @@ An `overrides:` key in `pnpm-workspace.yaml` settles a peer-dependency conflict 
 
 2. **Test one key at a time:**
    1. Remove that key only.
-   2. Run `pnpm dedupe`. A plain `pnpm install` does not apply a change to `overrides:`. If it fails, restore the key as **retained (install error)** and go to the next one.
+   2. Run `pnpm dedupe`. If it fails, restore the key as **retained (install error)** and go to the next one.
    3. Run `pnpm ls 2>&1` and look for peer-dependency errors.
    4. Capture the advisory findings again, list the new ones (advisory id, installed version, path), and list the findings whose paths pnpm truncated:
 

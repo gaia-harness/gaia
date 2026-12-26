@@ -340,6 +340,7 @@
     ".gaia/scripts/debt-stale-claims.sh": "owned",
     ".gaia/scripts/debt-stuck-fixes.sh": "owned",
     ".gaia/scripts/dev-smoke.sh": "owned",
+    ".gaia/scripts/eslint-keyed-cache.mjs": "owned",
     ".gaia/scripts/exclusive-lock-lib.sh": "owned",
     ".gaia/scripts/file-tech-debt.sh": "owned",
     ".gaia/scripts/fitness-blend-record.sh": "owned",

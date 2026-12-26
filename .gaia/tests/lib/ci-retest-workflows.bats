@@ -6,16 +6,10 @@
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  # shellcheck source=../helpers/require-yaml-parser.sh
+  source "$REPO_ROOT/.gaia/tests/helpers/require-yaml-parser.sh"
   WORKFLOWS="$REPO_ROOT/.github/workflows"
   RESOLVER="$REPO_ROOT/.github/audit/resolve-check-base.sh"
-}
-
-require_yaml_parser() {
-  if command -v python3 >/dev/null 2>&1 && python3 -c 'import yaml' >/dev/null 2>&1; then
-    return 0
-  fi
-  [ -z "${CI:-}" ] || { echo "python3 with PyYAML is missing in CI" >&2; return 1; }
-  skip "needs python3 with PyYAML"
 }
 
 # One `<workflow>|<job that carries the required name>|<required name>|<job whose
@@ -91,7 +85,7 @@ print(eval(sys.argv[2]))' "$WORKFLOWS/$1" "$2"
   [ -n "$title" ]
   while IFS='|' read -r workflow job name legs; do
     record="$(field "$workflow" "jobs['$job']['steps'][-1]['run']")"
-    [ "$(TESTED_COMMIT=abc bash -c "$record")" = "::notice title=$title::abc" ]
+    [ "$(TESTED_COMMIT=abc TESTED_PINNED=true TESTED_26=true bash -c "$record")" = "::notice title=$title::abc" ]
     # shellcheck disable=SC2016 # a workflow expression
     [ "$(field "$workflow" "jobs['$job']['steps'][-1]['env']['TESTED_COMMIT']")" = '${{ github.sha }}' ]
     pattern="--pull-request \"\\\$PULL_REQUEST\" --head-commit \"\\\$HEAD_COMMIT\" --print (tested|commit) '$(sed 's/[().]/\\&/g' <<<"$name")'"
@@ -105,8 +99,25 @@ print(eval(sys.argv[2]))' "$WORKFLOWS/$1" "$2"
   done < <(retesting_checks)
 
   [ "$(field audit-ci-tests.yml "jobs['audit-ci-tests']['steps'][-1]['if']")" = "needs.shards.result == 'success'" ]
+  [ "$(field cli-tests.yml "jobs['vitest']['steps'][-1]['if']")" = "needs.cli-tests.outputs.tested_pinned == 'true' && needs.cli-tests.outputs.tested_26 == 'true'" ]
+  # The app suite's record step decides in its script, from both legs' outputs.
+  local pinned second expected
+  record="$(field tests.yml "jobs['vitest-and-playwright']['steps'][-1]['run']")"
+  for legs in pinned:PINNED 26:26; do
+    # shellcheck disable=SC2016 # a workflow expression
+    [ "$(field tests.yml "jobs['vitest-and-playwright']['steps'][-1]['env']['TESTED_${legs#*:}']")" = "\${{ needs.tests.outputs.tested_${legs%:*} }}" ]
+  done
+  while IFS='|' read -r pinned second expected; do
+    run env TESTED_COMMIT=abc TESTED_PINNED="$pinned" TESTED_26="$second" bash -c "$record"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$expected" ] || { echo "$pinned|$second recorded: $output"; return 1; }
+  done <<EOF
+true|true|::notice title=$title::abc
+true||
+|true|
+||
+EOF
   while IFS='|' read -r workflow job legs gate; do
-    [ "$(field "$workflow" "jobs['$job']['steps'][-1]['if']")" = "needs.$legs.outputs.tested_pinned == 'true' && needs.$legs.outputs.tested_26 == 'true'" ]
     # Both legs exist, and each reports in its last step, so an earlier failure
     # leaves nothing to record.
     [ "$(field "$workflow" "jobs['$legs']['strategy']['matrix']['node']")" = "['pinned', '26']" ]
