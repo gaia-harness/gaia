@@ -2,6 +2,11 @@ import {afterEach, describe, expect, test} from 'vitest';
 import {writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
+  capturePreCodemodFacts,
+  classifyStoryFile,
+  repairStoryFile,
+} from './repairs/index.js';
+import {
   CSF3_PREVIEW,
   CSF3_STORY,
   CSF4_PREVIEW,
@@ -24,6 +29,19 @@ import {
 } from './run-helpers.js';
 import {runMigrateCsf4} from './run.js';
 import type {MigrateReport} from './types.js';
+
+const REFUSED_FACTORY_STORY = `import type {Meta, StoryObj} from '@storybook/react-vite';
+export default {title: 'x'} satisfies Meta;
+const badgeStory = (title: string) => ({
+  args: {title},
+  play: () => {
+    const title = 'x';
+    void title;
+  },
+});
+export const Plain: StoryObj = {args: {}};
+export const Info = badgeStory('info');
+`;
 
 const dirtyStates: [string, (root: string) => void][] = [
   [
@@ -229,6 +247,35 @@ describe('conversion', () => {
 
     expect(exit).toBe(1);
     expect(harness.err.join('')).toContain('app/a/a.stories.tsx: still CSF3');
+  });
+
+  test('a factory story it refuses to inline exits 1 and is named, and the rest of the file is still converted', () => {
+    const root = repo({
+      ...standardFiles,
+      'apps/web/app/a/a.stories.tsx': REFUSED_FACTORY_STORY,
+      'apps/web/app/b/b.stories.tsx': CSF4_STORY,
+    });
+    const harness = makeHarness(
+      root,
+      {},
+      {
+        repairs: {
+          ...fakeRepairs,
+          capturePreCodemodFacts,
+          classifyStoryFile,
+          repairStoryFile,
+        },
+      }
+    );
+    const exit = runMigrateCsf4({json: true, updateMerge: false}, harness.deps);
+
+    expect(exit).toBe(1);
+    expect(harness.err.join('')).toContain(
+      'Conversion failed for: app/a/a.stories.tsx (Info)'
+    );
+    expect(read(root, 'apps/web/app/a/a.stories.tsx')).toContain(
+      'export const Plain = meta.story('
+    );
   });
 
   test('a leftover story names the format it was classified as, not always CSF3', () => {

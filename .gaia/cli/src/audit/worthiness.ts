@@ -8,10 +8,12 @@
 import {z} from 'zod';
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
-import {readPrompt, snapshotTree, unfinishedPark} from './model.js';
+import {unfinishedPark} from './audit-stop.js';
+import {readPrompt} from './model.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {git, parseJson} from './step-helpers.js';
+import {snapshotTree} from './tree-check.js';
 
 export type PruneContext = Pick<
   FlowContext,
@@ -179,16 +181,24 @@ const evaluate = async (
   // The evaluator writes only its verdict file, outside the tree, and runs
   // after the final gate: an edit or commit it left would publish unchecked.
   const before = snapshotTree(context.effects, context.root, 'no');
+  const prompt = readPrompt(context, 'worthiness', {
+    TESTS: toEvaluate
+      .map(({file, fullName}) => `Test: ${file} › ${fullName}`)
+      .join('\n'),
+    VERDICT_FILE: verdictFile,
+  });
   const result = await context.call({
     agent: 'worthiness-evaluator',
     kind: 'worthiness',
     label: 'Test value check',
-    prompt: readPrompt(context, 'worthiness', {
-      TESTS: toEvaluate
-        .map(({file, fullName}) => `Test: ${file} › ${fullName}`)
-        .join('\n'),
-      VERDICT_FILE: verdictFile,
-    }),
+    // The verdict file is all it writes, and one the first try left would be
+    // recorded as the second's.
+    prepareRetry: () => {
+      context.effects.run('rm', ['-f', '--', verdictFile]);
+
+      return prompt;
+    },
+    prompt,
     shape: 'agentWrite',
     step: 'worthiness',
   });

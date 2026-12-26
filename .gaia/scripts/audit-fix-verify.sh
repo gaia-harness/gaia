@@ -44,9 +44,9 @@
 # the fixer cannot widen enforcement_paths_allowed or the baseline's dirty set
 # (both would be bad-input).
 #
-# --extra-declared names a newline-separated paths file of edits the fixer did
-# not make (a gate autofix, the security writer's tests), so a re-verification
-# does not fail on them.
+# --extra-declared names a newline-separated paths file of paths the fixer's
+# result need not declare (a gate autofix, the security writer's tests, an
+# untracked file nobody declared), so a re-verification does not fail on them.
 #
 # Input and output shapes (this header is their single owner):
 #
@@ -55,10 +55,12 @@
 #      "enforcement_paths_allowed":["<path>"],
 #      "entries":[{"member","finding_class","path","line","severity","title",
 #        "failure_mode","suggested_fix","direction","disposition","reason",
-#        "earlier_notes"}]}
+#        "earlier_notes","earlier_fix_paths"}]}
 #     earlier_notes (optional, a string array) holds an earlier fixer's
 #     reasons on a retried finding. It is the fixer's own text, so it never
 #     licenses removing or disabling a test.
+#     earlier_fix_paths (optional, a string array) names files the same round's
+#     earlier fixes changed, for the fixer alone; this script does not read it.
 #     enforcement_paths_allowed may name a path only when an entry whose
 #     disposition is fix names it.
 #
@@ -112,6 +114,9 @@
 #     a writer whose dispatch carries a `Sibling:` line: in a story file, each
 #     new absence assertion (ABSENCE_PATTERN) makes up for one expect line lost
 #     in the same hunk, a line that declares a test only for another that does.
+#     A loss counts only when the masked text and the text as written both show
+#     one; in the text as written, a hunk with a line that changes only in a
+#     literal makes up for nothing.
 #
 # Known limits: a literal change that weakens an assertion passes
 # (toHaveLength(3) to toHaveLength(0)); an assertion spelled some other way
@@ -121,7 +126,9 @@
 # tag, an early return), as does a marker in a new file or one that only moved
 # within its file; and a path in an --extra-declared file is not judged, so a
 # fixer repair edit to a test the security writer or the gate's autofix also
-# changed goes unchecked. An assertion wrapped over several lines is compared
+# changed goes unchecked, except a line-limit split, which the driver checks
+# with --writer-snapshot. An assertion wrapped over
+# several lines is compared
 # line by line, so a wrapped one added to a file can hide a wrapped one deleted
 # from it. Under --writer-sibling-snapshot a story's wrapped assertion is compared
 # whole, up to its first line ending in a semicolon, so a valid replacement

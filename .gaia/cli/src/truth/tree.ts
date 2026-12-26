@@ -20,6 +20,7 @@ const SEARCH_TIMEOUT_SECONDS = 30;
 const NO_MATCH_EXIT = 1;
 
 export const openTree = (effects: Effects, root: string): Tree => {
+  let listed: string[] | undefined;
   const held = new Map<string, readonly string[] | undefined>();
   const searched = new Map<string, string[] | undefined>();
 
@@ -75,6 +76,8 @@ export const openTree = (effects: Effects, root: string): Tree => {
 
   return {
     files: () => {
+      if (listed !== undefined) return listed;
+
       const {exitCode, stderr, stdout} = list([]);
 
       // An empty list would read as a tree with nothing to judge.
@@ -82,7 +85,9 @@ export const openTree = (effects: Effects, root: string): Tree => {
         throw new Error(`cannot list ${root}: ${stderr.trim()}`);
       }
 
-      return splitZStream(stdout);
+      listed = splitZStream(stdout);
+
+      return listed;
     },
     lines,
     root,

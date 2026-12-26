@@ -1,9 +1,7 @@
 import ts from 'typescript';
 import {describe, expect, test} from 'vitest';
-import {readMigrationFixture} from './repairs-fixture.js';
+import {FILE, readMigrationFixture, repair} from './repairs-fixture.js';
 import {capturePreCodemodFacts, restoreLeadingComment} from './index.js';
-
-const FILE = 'app/components/x/tests/index.stories.tsx';
 
 const COMMENTED = `// The form posts to its own route, so the story observes the submission
 // through the route's own action.
@@ -78,6 +76,60 @@ export default meta;
       'Success',
       'Warning',
     ]);
+  });
+});
+
+describe('repairStoryFile on an export no inline can reach', () => {
+  test.each([
+    [
+      'an imported factory',
+      "export const Info = badgeStory('info');",
+      ['Info'],
+    ],
+    ['a member call', "export const Info = factories.badge('info');", ['Info']],
+    [
+      'an export list',
+      "const Built = badgeStory('info');\n\nexport {Built as Info};",
+      ['Info'],
+    ],
+    [
+      'a destructured call',
+      'export const {Info, Warning} = badgeStories();',
+      ['Info', 'Warning'],
+    ],
+    ['an extended story', 'export const Info = Plain.extend({});', undefined],
+    [
+      'an export the meta excludes',
+      'export const mockData = buildMock();',
+      undefined,
+    ],
+  ])('refuses only what Storybook drops: %s', (_label, built, refused) => {
+    const codemodOutput = `import preview from '#.storybook/preview';
+import {badgeStories, badgeStory, buildMock, factories} from './factories';
+import Badge from '..';
+
+const meta = preview.meta({component: Badge, excludeStories: /Data$/});
+
+export const Plain = meta.story({args: {}});
+
+${built}
+`;
+    const original = `import Badge from '..';
+
+export default {component: Badge};
+`;
+
+    const {notes, refusedExports} = repair(codemodOutput, original);
+
+    expect(refusedExports).toEqual(refused);
+
+    for (const name of refused ?? []) {
+      expect(notes).toContainEqual(
+        expect.stringContaining(
+          `could not inline the factory-built story ${name}:`
+        )
+      );
+    }
   });
 });
 

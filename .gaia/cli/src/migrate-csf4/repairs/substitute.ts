@@ -3,8 +3,7 @@ import type {Ts} from './ast.js';
 import {isCopyable} from './copyable.js';
 import {
   boundNames,
-  INTRINSIC_TAG,
-  isJsxTagName,
+  fitsPosition,
   isNamePosition,
   isWritten,
 } from './parameter-bindings.js';
@@ -14,7 +13,6 @@ import type {TextEdit} from './text-edits.js';
 
 /** An argument that needs no parentheses, except a number a member is read from. */
 const SIMPLE_ARGUMENT = /^(?:[\w$.]+|'[^'\\]*'|"[^"\\]*"|`[^`\\$]*`)$/u;
-const DOTTED_NAME = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u;
 
 const escapeTemplateText = (text: string): string =>
   text.replaceAll('\\', '\\\\').replaceAll('`', '\\`').replaceAll('${', '\\${');
@@ -40,7 +38,10 @@ const referenceEdit = (
     !ts.isTaggedTemplateExpression(parent.parent.parent) &&
     argument &&
     (ts.isStringLiteral(argument) ||
-      ts.isNoSubstitutionTemplateLiteral(argument))
+      ts.isNoSubstitutionTemplateLiteral(argument)) &&
+    // Joined to the text around it, either end could form a new `${`.
+    !argument.text.startsWith('{') &&
+    !argument.text.endsWith('$')
   ) {
     const template = parent.parent;
     const index = template.templateSpans.indexOf(parent);
@@ -107,27 +108,11 @@ const isConditional = (ts: Ts, node: Node, child: Node): boolean => {
   return ts.isOptionalChain(node) && child !== node.getChildAt(0);
 };
 
-/** Whether the argument would break the reference's JSX tag or turn it into a DOM element. */
-const breaksTag = (ts: Ts, node: Identifier, {text}: Binding): boolean => {
-  let tag: Node = node;
-
-  while (
-    ts.isPropertyAccessExpression(tag.parent) &&
-    tag.parent.expression === tag
-  ) {
-    tag = tag.parent;
-  }
-
-  if (!isJsxTagName(ts, tag)) return false;
-
-  // A bare tag starting in lowercase turns into a DOM element.
-  return !DOTTED_NAME.test(text) || (tag === node && INTRINSIC_TAG.test(text));
-};
-
 /**
  * Whether inlining would evaluate an argument with a visible effect or identity
- * other than exactly once. Evaluating a function literal has no effect, so only
- * a second read, which would make a second function, counts.
+ * other than exactly once. A function literal read once is inlined even inside
+ * a function, where each run gives it a new identity, a difference accepted so
+ * that common callback factories convert.
  */
 const isReevaluated = (
   ts: Ts,
@@ -138,7 +123,7 @@ const isReevaluated = (
     if (!node || isCopyable(ts, node)) return false;
     const reads = references.filter((reference) => reference.name === name);
 
-    return ts.isArrowFunction(node) || ts.isFunctionExpression(node) ?
+    return isCopyable(ts, node, {allowsFunctions: true}) ?
         reads.length > 1
       : reads.length !== 1 || reads.some(({isDeferred}) => isDeferred);
   });
@@ -146,8 +131,8 @@ const isReevaluated = (
 /**
  * `literal`'s text with each parameter reference replaced by its argument, or
  * undefined when the argument text cannot stand for the parameter: it is
- * written to, sits in a tag the argument cannot spell, or would be evaluated a
- * different number of times.
+ * written to, stands where its text cannot, or would be evaluated a different
+ * number of times.
  */
 export const substitute = (
   ts: Ts,
@@ -166,7 +151,9 @@ export const substitute = (
     if (binding && ts.isIdentifier(node) && !isNamePosition(ts, node)) {
       references.push({isDeferred, name: node.text});
 
-      if (isWritten(ts, node) || breaksTag(ts, node, binding)) unfit.push(node);
+      if (isWritten(ts, node) || !fitsPosition(ts, node, binding.text)) {
+        unfit.push(node);
+      }
       const edit = referenceEdit(ts, node, {binding, offset});
 
       if (edit) edits.push(edit);

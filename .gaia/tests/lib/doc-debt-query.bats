@@ -124,6 +124,18 @@ fail_case() {
   [ "$(jq '.[0].number' <<<"$output")" = "101" ] || fail_case "the top-severity issue sorts first"
 }
 
+@test "ordering query ranks a severity label in any letter case" {
+  bin="$(jq_bin)"
+  [ -n "$bin" ] || skip "neither jq nor gojq on PATH"
+  FIXTURE="$BATS_TEST_TMPDIR/cased.json"
+  jq -n '[["Severity:Critical"], ["SEVERITY:MAJOR"], ["severity:minor"], ["Severity:Investigate"]]
+    | to_entries | map({number: (.key + 1), title: "t", createdAt: "2026-01-01T00:00:00Z", body: "b",
+        labels: (.value | map({name: .}))})' >"$FIXTURE"
+  output="$(render_backlog)"
+  [ "$(jq -c '[.[] | [.number, .sev]]' <<<"$output")" = '[[1,3],[2,2],[3,1],[4,0]]' ] || fail_case "cased severity labels rank like lowercase ones"
+  [ "$(jq -r '.[0].labels[0]' <<<"$output")" = "severity:critical" ] || fail_case "labels are emitted lowercased"
+}
+
 @test "ordering query projects labels, key line, footprint and body" {
   bin="$(jq_bin)"
   [ -n "$bin" ] || skip "neither jq nor gojq on PATH"

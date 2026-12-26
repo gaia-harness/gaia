@@ -1,6 +1,7 @@
 /**
  * What inlining a story factory must not change: the meaning of the names its
- * parameters and the call's arguments carry.
+ * parameters and the call's arguments carry. It also decides whether an
+ * argument's text can stand where a parameter does.
  */
 import type {
   BinaryOperatorToken,
@@ -10,6 +11,7 @@ import type {
   Identifier,
   Node,
   ObjectLiteralExpression,
+  SyntaxKind,
 } from 'typescript';
 import {unwrapExpression} from './ast.js';
 import type {StoryFactory, Ts} from './ast.js';
@@ -18,27 +20,29 @@ export type Binding = {node: Expression | undefined; text: string};
 
 export type Bindings = ReadonlyMap<string, Binding>;
 
-/** JSX compiles an undotted tag starting in lowercase to a DOM element. */
-export const INTRINSIC_TAG = /^[a-z][^.]*$/u;
+/**
+ * Whether `node` names a property, method, accessor, type member, JSX
+ * attribute, intrinsic JSX tag, named tuple member, label, parameter,
+ * variable, the `meta` of `import.meta` or the right side of a qualified type
+ * name rather than a value. Other names, such as those of functions,
+ * classes, enums and type declarations, are missed here; `isCaptured` refuses
+ * the inline when one of those carries a parameter's name.
+ */
+export const isNamePosition = (ts: Ts, node: Identifier): boolean => {
+  const {parent, text} = node;
 
-export const isJsxTagName = (ts: Ts, node: Node): boolean => {
-  const {parent} = node;
+  // Both halves of `xlink:href` are part of the written name.
+  if (ts.isJsxNamespacedName(parent)) return true;
 
-  return (
+  // A lowercase tag is an HTML element; a capitalized one reads a value.
+  if (
     (ts.isJsxOpeningElement(parent) ||
       ts.isJsxSelfClosingElement(parent) ||
       ts.isJsxClosingElement(parent)) &&
     parent.tagName === node
-  );
-};
-
-/**
- * Whether `node` names a property, method, accessor, label, type, DOM element,
- * JSX attribute, parameter or variable rather than a value. Function, class and
- * enum names are missed.
- */
-export const isNamePosition = (ts: Ts, node: Identifier): boolean => {
-  const {parent, text} = node;
+  ) {
+    return /^[a-z]/.test(text);
+  }
 
   return (
     ((ts.isPropertyAccessExpression(parent) ||
@@ -52,15 +56,16 @@ export const isNamePosition = (ts: Ts, node: Identifier): boolean => {
       ts.isJsxAttribute(parent) ||
       ts.isParameter(parent) ||
       ts.isVariableDeclaration(parent) ||
-      ts.isBindingElement(parent)) &&
+      ts.isBindingElement(parent) ||
+      ts.isNamedTupleMember(parent) ||
+      ts.isMetaProperty(parent)) &&
       parent.name === node) ||
     (ts.isBindingElement(parent) && parent.propertyName === node) ||
+    (ts.isQualifiedName(parent) && parent.right === node) ||
     ((ts.isLabeledStatement(parent) ||
       ts.isBreakStatement(parent) ||
       ts.isContinueStatement(parent)) &&
-      parent.label === node) ||
-    (ts.isTypeReferenceNode(parent) && parent.typeName === node) ||
-    (isJsxTagName(ts, node) && INTRINSIC_TAG.test(text))
+      parent.label === node)
   );
 };
 
@@ -77,16 +82,26 @@ type InnerBindings = {
   parameters: ReadonlySet<string>;
 };
 
+/** Whether `node` is a parameter of a type, which binds nothing at run time. */
+const isTypeSignatureParameter = (ts: Ts, {parent}: Node): boolean =>
+  ts.isFunctionTypeNode(parent) ||
+  ts.isConstructorTypeNode(parent) ||
+  ts.isCallSignatureDeclaration(parent) ||
+  ts.isConstructSignatureDeclaration(parent) ||
+  ts.isMethodSignature(parent) ||
+  ts.isIndexSignatureDeclaration(parent);
+
 /**
- * The names bound inside `node`: by a parameter list, or by a variable, a
- * catch binding, or a named function, class or enum.
+ * The names bound inside `node`: by a parameter list outside a type, or by a
+ * variable, a catch binding, a named function, class or enum, an enum member,
+ * or a type alias, interface or type parameter.
  */
 const innerBindings = (ts: Ts, node: Node): InnerBindings => {
   const declarations = new Set<string>();
   const parameters = new Set<string>();
 
   const visit = (child: Node): void => {
-    if (ts.isParameter(child)) {
+    if (ts.isParameter(child) && !isTypeSignatureParameter(ts, child)) {
       for (const name of boundNames(ts, child.name)) parameters.add(name);
     } else if (ts.isVariableDeclaration(child)) {
       for (const name of boundNames(ts, child.name)) declarations.add(name);
@@ -95,9 +110,14 @@ const innerBindings = (ts: Ts, node: Node): InnerBindings => {
         ts.isFunctionExpression(child) ||
         ts.isClassDeclaration(child) ||
         ts.isClassExpression(child) ||
-        ts.isEnumDeclaration(child)) &&
+        ts.isEnumDeclaration(child) ||
+        ts.isTypeAliasDeclaration(child) ||
+        ts.isInterfaceDeclaration(child) ||
+        ts.isTypeParameterDeclaration(child)) &&
       child.name
     ) {
+      declarations.add(child.name.text);
+    } else if (ts.isEnumMember(child) && ts.isIdentifier(child.name)) {
       declarations.add(child.name.text);
     }
     ts.forEachChild(child, visit);
@@ -181,6 +201,10 @@ export const isAssignmentOperator = (
 ): boolean =>
   kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment;
 
+export const isUpdateOperator = (ts: Ts, operator: SyntaxKind): boolean =>
+  operator === ts.SyntaxKind.PlusPlusToken ||
+  operator === ts.SyntaxKind.MinusMinusToken;
+
 /**
  * Whether `node` is written to, alone or inside a destructuring target. A
  * shorthand target's default that is `node` itself (`{key = id}`) counts too:
@@ -199,10 +223,7 @@ export const isWritten = (ts: Ts, node: Node): boolean => {
     ts.isPrefixUnaryExpression(parent) ||
     ts.isPostfixUnaryExpression(parent)
   ) {
-    return (
-      parent.operator === ts.SyntaxKind.PlusPlusToken ||
-      parent.operator === ts.SyntaxKind.MinusMinusToken
-    );
+    return isUpdateOperator(ts, parent.operator);
   }
 
   if (ts.isForInStatement(parent) || ts.isForOfStatement(parent)) {
@@ -238,6 +259,62 @@ export const isOmitted = (
   return ts.isIdentifier(value) ?
       value.text === 'undefined'
     : ts.isVoidExpression(value) && ts.isLiteralExpression(value.expression);
+};
+
+/**
+ * An argument a `typeof` or a member tag can name: `a` or `a.b`. A keyword
+ * literal looks like a name, but `typeof true` is a type error.
+ */
+const ENTITY_NAME =
+  /^(?!(?:true|false|null|this)(?![\w$]))[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u;
+
+/** An argument a JSX tag can be: `Name` or `a.b`, never an HTML element. */
+const COMPONENT_NAME =
+  /^(?:[A-Z][\w$]*|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)$/u;
+
+/** Whether `node` is the name a `typeof` type reads, or the start of it. */
+const isTypeQueryName = (ts: Ts, node: Node): boolean => {
+  const {parent} = node;
+
+  if (ts.isQualifiedName(parent)) return isTypeQueryName(ts, parent);
+
+  return ts.isTypeQueryNode(parent) && parent.exprName === node;
+};
+
+const isInsideType = (ts: Ts, node: Node): boolean => {
+  for (let child = node; !ts.isSourceFile(child); child = child.parent) {
+    // A class's `extends` clause is a type node that reads a value.
+    if (ts.isTypeNode(child) && !ts.isExpressionWithTypeArguments(child)) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+/** Whether `text` can stand where `node` is, as a JSX tag or inside a type. */
+export const fitsPosition = (ts: Ts, node: Node, text: string): boolean => {
+  if (isInsideType(ts, node)) {
+    return isTypeQueryName(ts, node) && ENTITY_NAME.test(text);
+  }
+  let tag = node;
+
+  while (
+    ts.isPropertyAccessExpression(tag.parent) &&
+    tag.parent.expression === tag
+  ) {
+    tag = tag.parent;
+  }
+  const {parent} = tag;
+  const isTag =
+    (ts.isJsxOpeningElement(parent) ||
+      ts.isJsxSelfClosingElement(parent) ||
+      ts.isJsxClosingElement(parent)) &&
+    parent.tagName === tag;
+
+  if (!isTag) return true;
+
+  return (tag === node ? COMPONENT_NAME : ENTITY_NAME).test(text);
 };
 
 /** Whether a default the call falls back to reads a parameter. */

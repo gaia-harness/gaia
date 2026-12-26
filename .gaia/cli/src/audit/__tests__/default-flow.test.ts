@@ -1,9 +1,9 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {refutedSection} from '../comment-attention.js';
 import {renderComment} from '../comment.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {settleConflicts} from '../judge.js';
-import {AuditStop} from '../model.js';
 import {addFindings} from '../review.js';
 import {summary} from './comment-fixtures.js';
 import {harness, protectedMajor} from './default-flow-harness.js';
@@ -395,6 +395,22 @@ describe('a Major left open on a protected path', () => {
     expect(log).toContain('challenge first-review#2');
     expect(log).not.toContain('challenge first-review#1,first-review#2');
     expect(context.state.findings[0]?.challenger).toBeUndefined();
+  });
+
+  test('one marked security only by its words is challenged like any other', async () => {
+    const {context, log, steps} = protectedMajor({
+      review: [
+        {
+          file: '.claude/hooks/x.sh',
+          isFlaggedSecurity: false,
+          isSecurity: true,
+          severity: 'Major',
+        },
+      ],
+    });
+
+    await expect(runDefaultFlow(context, steps)).rejects.toThrow(AuditStop);
+    expect(log).toContain('challenge first-review#1');
   });
 
   test('passes the conflict settlement to the challenger', async () => {

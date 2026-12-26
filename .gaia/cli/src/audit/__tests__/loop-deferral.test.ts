@@ -2,18 +2,19 @@ import {describe, expect, test} from 'vitest';
 import path from 'node:path';
 import {numberStopping} from '../accept.js';
 import {runStagesAfterAcceptedPark} from '../accepted-park-stages.js';
+import {AuditStop} from '../audit-stop.js';
 import {FixAbandoned} from '../fix-abandoned.js';
 import {routeUnfixable} from '../fix-routing.js';
 import type {FixOutcome} from '../fix.js';
 import type {MinorRuling} from '../judge-minors.js';
 import {runLoopFlow, runLoopStagesAfterAcceptedPark} from '../loop-flow.js';
 import type {LoopSteps} from '../loop-flow.js';
-import {AuditStop} from '../model.js';
 import {recordDirectory} from '../record.js';
 import type {AuditRecord} from '../record.js';
 import type {Finding, FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
-import {finding, flowContext} from './fix-world.js';
+import {finding, flowContext, proveNothing} from './fix-world.js';
+import {sideBySideSteps} from './side-by-side-steps.js';
 
 type Harness = {context: FlowContext; log: string[]; steps: LoopSteps};
 
@@ -51,6 +52,7 @@ const harness = (script: Script): Harness => {
   };
 
   const steps: LoopSteps = {
+    ...sideBySideSteps(() => steps),
     authoredLines: () => isEveryFindingAuthored,
     challengeFindings: async () => {},
     checkDirection: async () => {},
@@ -80,6 +82,7 @@ const harness = (script: Script): Harness => {
             ];
       });
     },
+    recordPreexisting: proveNothing,
     repairFinalGate: async () => {
       log.push('final gate');
 
@@ -223,7 +226,7 @@ describe('a fix review with another fix left', () => {
     expect(byId(run.context, 'review#2')?.outcome).toBe('fixed');
   });
 
-  test('retries an authored Minor an earlier fix left open when that review raises nothing', async () => {
+  test('leaves an authored Minor an earlier fix left open to the last round when that review raises nothing', async () => {
     const run = harness({
       fixLeaves: {'review#2': 'open'},
       reviews: {review: [MAJOR, MINOR]},
@@ -231,7 +234,7 @@ describe('a fix review with another fix left', () => {
 
     await runLoopFlow(run.context, run.steps);
 
-    expect(run.log).toContain('fix fix-review-1 review#2');
+    expect(run.log).toContain('fix last-round review#2');
     expect(byId(run.context, 'review#2')?.outcome).toBe('fixed');
   });
 });
@@ -408,8 +411,9 @@ describe('a round with a Critical or Major and an authored Minor', () => {
     );
     await stopOf(run);
 
-    expect(run.log.slice(0, 4)).toEqual([
+    expect(run.log.slice(0, 5)).toEqual([
       'review review',
+      'pr review',
       'fix review review#1',
       'abandon review-minors',
       'review fix-review-1',
@@ -425,7 +429,7 @@ describe('a round with a Critical or Major and an authored Minor', () => {
 
     expect(run.log).not.toContain('fix review-minors review#2');
     expect(run.log).not.toContain('review fix-review-1');
-    expect(run.log).toContain('fix pr-review review#2');
+    expect(run.log).toContain('fix last-round review#2');
   });
 });
 

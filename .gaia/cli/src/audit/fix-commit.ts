@@ -9,10 +9,12 @@ import {pushFix} from './fix-push.js';
 import type {FixerEntry, FixSession} from './fix-session.js';
 import {declaredPaths, readResult, trackedChanges} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
+import {refuseMovedHead} from './head-check.js';
 import {hunksBetween, shiftedLine} from './line-shift.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {isCriticalOrMajor, isPolishReason, logEvent} from './state.js';
 import {git, gitText, lines} from './step-helpers.js';
+import {markSuiteOwed} from './suite-owed.js';
 
 const auditCommitSubject = (label: string): string =>
   `fix(audit): address ${label} findings`;
@@ -183,6 +185,13 @@ const applyEntry = async (
 
     if (claimed.some((file) => committedPaths.includes(file))) {
       finding.outcome = 'fixed';
+    } else if (
+      claimed.some((file) => session.earlierPathsOf(finding).includes(file))
+    ) {
+      finding.outcome = 'fixed';
+      finding.notes.push(
+        `fix ${session.round}: repaired by an earlier fix of the same round`
+      );
     } else {
       finding.notes.push(
         `fix ${session.round}: the fixer claimed a repair the committed tree does not show`
@@ -235,13 +244,16 @@ export const applyDispositions = async (
 /**
  * Stages the declared and changed paths, commits through the hooks and
  * pushes (`pushFix`); returns the committed paths, none when nothing was
- * staged. `findings` are the fix's targets.
+ * staged. `findings` are the fix's targets. Abandons the fix when HEAD
+ * is not where the run left it (`refuseMovedHead`).
  */
 export const commitAndPush = async (
   session: FixSession,
   findings: readonly Finding[],
   {label, record}: {label: string; record: FixRecord}
 ): Promise<string[]> => {
+  refuseMovedHead(session.context);
+
   const paths = new Set([
     ...declaredPaths(session),
     ...trackedChanges(session.context),
@@ -269,6 +281,11 @@ export const commitAndPush = async (
     return [];
   }
 
+  // Before the commit: a run stopped as it lands must leave the record.
+  const owed =
+    session.context.suite === undefined ?
+      undefined
+    : markSuiteOwed(session.context);
   const commit = await runBoundedAsync(
     session.context,
     COMMIT_TIMEOUT_SECONDS,
@@ -292,6 +309,8 @@ export const commitAndPush = async (
   if (commit.exitCode !== 0) {
     const output = (commit.stdout + commit.stderr).trim().slice(-300);
 
+    owed?.restore();
+
     throw new FixAbandoned(`commit refused: ${output}`, 'commit refused');
   }
 
@@ -299,7 +318,14 @@ export const commitAndPush = async (
   record.isCommitted = true;
   record.outcome = 'committed';
 
-  await pushFix(session, findings, record);
+  owed?.name(record);
+
+  try {
+    await pushFix(session, findings, record);
+  } finally {
+    // The refused push took its commit back.
+    if (record.after === record.before) owed?.restore();
+  }
 
   return staged;
 };

@@ -124,7 +124,8 @@ const inlineEdits = (
       (argument) =>
         ts.isSpreadElement(argument) ||
         // `void fn()` gives the default and still runs `fn`.
-        (ts.isVoidExpression(argument) && !isOmitted(ts, argument))
+        (ts.isVoidExpression(unwrapExpression(ts, argument)) &&
+          !isOmitted(ts, argument))
     ) &&
     // Inlining drops an argument past the last parameter, side effects included.
     call.arguments
@@ -162,11 +163,12 @@ export const inlineFactoryExports = (
   ts: Ts,
   source: string,
   {exportNames, filePath}: {exportNames: readonly string[]; filePath: string}
-): {notes: string[]; source: string} => {
+): {notes: string[]; refusedExports?: string[]; source: string} => {
   const file = parseSource(ts, source, filePath);
   const functions = topLevelFunctions(ts, file);
   const metaName = metaNameOf(ts, file);
   const notes: string[] = [];
+  const refusedExports: string[] = [];
   const edits: TextEdit[] = [];
   const used = new Set<string>();
   const targets = exportedDeclarations(ts, file).filter(
@@ -185,8 +187,9 @@ export const inlineFactoryExports = (
         `inlined the factory-built story ${name} into a direct meta.story()`
       );
     } else {
+      refusedExports.push(name);
       notes.push(
-        `could not inline the factory-built story ${name}: its factory is not a plain object factory, or inlining it would change what a parameter or argument means or how often an argument is evaluated`
+        `could not inline the factory-built story ${name}: its factory is not a plain object factory, or inlining it would change what a parameter or argument means or how often an argument is evaluated, or put an argument where it is not valid code`
       );
     }
   }
@@ -202,5 +205,9 @@ export const inlineFactoryExports = (
       removeStatementEdit(ts, inlinedSource, factory.statement)
     );
 
-  return {notes, source: applyEdits(inlinedSource, removals)};
+  return {
+    notes,
+    ...(refusedExports.length > 0 && {refusedExports}),
+    source: applyEdits(inlinedSource, removals),
+  };
 };

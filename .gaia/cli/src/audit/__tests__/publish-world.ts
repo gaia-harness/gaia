@@ -1,7 +1,8 @@
+import type {ProcessResult} from '../../util/run-process.js';
 import type {AuditSummary} from '../comment.js';
 import type {PublishContext} from '../publish.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {argvOf} from './fake-effects.js';
+import {argvOf, ok} from './fake-effects.js';
 
 /** The audited head every publish fixture uses. */
 export const HEAD = 'a'.repeat(40);
@@ -54,6 +55,19 @@ export const isGh = (call: RunCall, ...head: string[]): boolean => {
 
   return command === 'gh' && head.every((part, index) => args[index] === part);
 };
+
+/** GitHub's answers for a pull request whose head is `prHead`. */
+export const githubAt =
+  (prHead: string) =>
+  (call: RunCall): ProcessResult | undefined => {
+    if (isGh(call, 'repo', 'view')) return ok('o/r\n');
+
+    if (isGh(call, 'pr', 'view') && call.args.includes('headRefOid')) {
+      return ok(`${prHead}\n`);
+    }
+
+    return undefined;
+  };
 
 /** The `--detail` the park script was handed, if it ran. */
 export const parkDetail = (effects: FakeEffects): string | undefined => {

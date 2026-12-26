@@ -12,6 +12,7 @@ import {judgedTree, readRun, readStart} from './run-record.js';
 import {readSpend} from './run-store.js';
 import {areaOf, isProse} from './scope.js';
 import {
+  behaviorBugs,
   closedRepeats,
   foundWordings,
   openClaims,
@@ -245,13 +246,7 @@ export const buildReport = (context: SweepContext): string => {
   const confirmed = claims.filter(
     (row): row is Confirmed => row.confirmation !== undefined
   );
-  // From the answers, not `confirmed`: the confirm step may answer `drop` for a
-  // claim and still flag a bug.
-  const bugs = claims.flatMap(({claim}) => {
-    const confirmation = judgments.confirmations.get(claim.id);
-
-    return confirmation?.behavior_bug ? [{claim, confirmation}] : [];
-  });
+  const bugs = behaviorBugs(claims, judgments);
   const samples = new Set(sampled);
   const missed = confirmed.filter(({claim}) => samples.has(claim.id));
   const openSamples = new Set(

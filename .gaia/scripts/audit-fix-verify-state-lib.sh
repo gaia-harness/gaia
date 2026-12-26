@@ -38,6 +38,8 @@ ENFORCEMENT_PATHS=(
   'apps/web/.claude/settings.json'            # the same registrations, for a session launched in the web app
   '.claude/hooks/autonomy-gate.sh'            # parks a human-only question and denies a protected edit while the switch is live
   '.claude/hooks/autonomy-sweep.sh'           # restores an unexplained protected change and holds the run until it parks
+  '.claude/hooks/lib/payload-agent.sh'        # which agent made the call: whether the sweep refuses a park, and what a refusal tells its caller
+  '.claude/hooks/lib/simple-commands.sh'      # the reading of a command by which the sweep refuses a sub-agent's park
   '.gaia/scripts/context-checkpoint-lib.sh'  # shared context threshold and bands
   '.gaia/scripts/branch-authorship-lib.sh'    # the authorship predicate the audit and filer share
   '.gaia/scripts/pr-body-sections-lib.sh'     # the PR-body headings the audit writers and the review bundle share
@@ -58,13 +60,16 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/audit-scope.sh'          # the path classifier the merge gate and label resolution load
   '.claude/hooks/lib/audit-scope-release.sh'  # the path classifier's release-change skip, loaded from the tree
   '.claude/hooks/lib/audit-scope-wiki.sh'     # the path classifier's derived wiki set, loaded from the tree
+  '.claude/hooks/lib/audit-scope-owners.sh'   # the path classifier's owner-read globs, loaded from the tree
   '.claude/hooks/lib/audit-machinery.sh'      # the machinery path list the light route and base resolution load
   '.claude/hooks/lib/audit-branch-patch.sh'   # the branch's own patch the light route reads
+  '.claude/hooks/lib/audit-branch-patch-records.sh' # that patch's per-path identity records
   '.claude/hooks/lib/audit-base-provenance.sh' # the base and provenance resolution the merge gate and label resolution load
   '.claude/hooks/lib/pr-review-verdict.sh'    # whether the PR review record is complete, for the recorder and the merge gate's bypasses
   '.claude/hooks/pr-merge-audit-check.sh'     # the merge gate, run from the acting tree
   '.claude/hooks/pr-merge-audit-check-binding.sh'    # the merge gate's audit record check
   '.claude/hooks/pr-merge-audit-check-bypass.sh'     # the merge gate's bypasses and their stamp
+  '.claude/hooks/pr-merge-audit-check-github.sh'     # the merge gate's bounded gh calls
   '.claude/hooks/pr-merge-audit-check-review.sh'     # the PR review a bypassed merge owes
   '.claude/hooks/pr-merge-audit-check-unattended.sh' # the merge gate's unattended arm
   '.claude/hooks/lib/cross-repo-refusal.sh'   # the fork refusal the audit and the merge gate apply
@@ -83,7 +88,7 @@ ENFORCEMENT_PATHS=(
   '.gaia/scripts/resolve-audit-members.sh'    # the label set both merge-gate bypasses test
   '.claude/hooks/lib/gaia-packages.sh'        # the package list the autonomy gate's protected globs expand over
   '.claude/hooks/lib/bash-write-target.sh'    # finds the files a Bash command writes, for the settings and manifest write guards
-  '.claude/hooks/lib/safe-read.sh'           # the read primitive the write checks read through
+  '.claude/hooks/lib/safe-read.sh'           # the splits the write checks and the merge gate's repository check read through
   '.claude/hooks/lib/write-programs.sh'      # the program names the write checks read as writes
   '.gaia/scripts/audit-key-lib.sh'            # the key branch state and artifacts are named under
 )

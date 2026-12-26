@@ -7,15 +7,13 @@ import {z} from 'zod';
  * trusted machinery copied from the base; then, read from that copy, a
  * same-repo PR, a recent enough claude, a valid path-classes file or none (default
  * audit only) and no required check red, cancelled or unfinished on the head;
- * one with no run there refuses only when an accepted park would end the run.
+ * one with no run there refuses while a GitHub Actions job still runs there,
+ * and otherwise only when an accepted park would end the run.
  */
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
-import {
-  acceptedPark,
-  didParkRunEveryStage,
-  isRecorderChanged,
-} from './accept.js';
+import {isRecorderChanged} from './accept-recorder.js';
+import {acceptedPark, didParkRunEveryStage} from './accept.js';
 import {requiredChecksProblem} from './ci.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';

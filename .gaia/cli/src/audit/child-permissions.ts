@@ -26,7 +26,6 @@ const DRIVER_OWNED_FILES = [
   'park-comment.md',
   'pr-body.md',
   'pr-comment.md',
-  'read-only-attempt/**',
   'read-only-settings.json',
   'worthiness/route.json',
   'write-settings.json',

@@ -3,16 +3,17 @@
  * they proved, clearing the mark when a later fix re-proves them, and parking
  * on any that stay unproven.
  */
+import {AuditStop} from './audit-stop.js';
 import type {FixSession} from './fix-session.js';
 import {authoredOpenMinors} from './minor-rubric.js';
-import {AuditStop} from './model.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 
 /**
- * For an abandoned fix: the reset deleted its held-out tests, so the findings
- * they raised are recorded and never go to the judge. The hole each test
- * proved is still in the branch, so the mark keeps the audit from ending clean.
+ * For an abandoned fix: the reset took its held-out tests out of the tree, so
+ * the findings they raised are recorded and never go to the judge. The hole
+ * each test proved is still in the branch, so the mark keeps the audit from
+ * ending clean.
  */
 export const discardHeldOut = (
   session: FixSession,
@@ -54,7 +55,7 @@ export const clearReprovenTests = (
  * Parks on a discarded hole no later fix re-proved. Call it at each point
  * after which no step retries the findings: earlier would park before a retry
  * can re-prove the hole, later spends a gate or CI wait first. The full loop
- * parks before its PR review all the same.
+ * parks before its last round all the same.
  */
 export const parkOnDiscardedTest = (context: FlowContext): void => {
   const unproven = context.state.findings.find(
@@ -73,9 +74,9 @@ export const parkOnDiscardedTest = (context: FlowContext): void => {
 };
 
 /**
- * True when every discarded security test stands on authored Minors the PR
- * review's fix round will take again, so none of them can be parked on yet.
- * Never in the full loop, which parks on one before its PR review.
+ * True when every discarded security test stands on authored Minors the
+ * last round will take again, so none of them can be parked on yet. Never in
+ * the full loop, which parks on one before its last round.
  */
 export const isRetryPending = (context: FlowContext): boolean => {
   if (context.loop !== undefined) return false;
