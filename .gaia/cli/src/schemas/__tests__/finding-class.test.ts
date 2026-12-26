@@ -1,7 +1,14 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {resolveRepoRootFromImportMeta} from '../../util/repo-root-fixture.js';
 import {
   auditFindingClass,
   EMPTY_FINDING_CLASS_VOCABULARY,
@@ -397,6 +404,28 @@ describe('schemas/finding-class', () => {
       ).toEqual(errorCodes);
     });
   });
+});
+
+// A reviewer can only name a class its prompt offers, and a prompt cannot
+// import the list.
+describe('the review prompts', () => {
+  const repoRoot = resolveRepoRootFromImportMeta(import.meta.url);
+
+  test.each(['review.md', 'pr-review.md'])(
+    '%s offers every rule and workflow class and no other',
+    (name) => {
+      const prompt = readFileSync(
+        path.join(repoRoot, '.gaia/audit/prompts', name),
+        'utf8'
+      );
+      const offered = [...prompt.matchAll(/`((?:rule|workflow)\/[\w-]+)`/g)];
+
+      expect(offered.map((match) => match[1])).toEqual([
+        ...RULE_FINDING_CLASSES,
+        ...WORKFLOW_FINDING_CLASSES,
+      ]);
+    }
+  );
 });
 
 describe('resolveAuditClass', () => {

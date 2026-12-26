@@ -28,7 +28,7 @@ Inside a `--specialist` or `--loop` run, the review of a fix reads the whole bra
 
 The run uses the merge base's prompts, checklists, scripts, conventions and `.gaia/audit/path-classes.json`, so a branch's own edits to them take effect only after it merges. These come from the audited branch instead:
 
-- the `CLAUDE.md` and rule files the PR review checks the changed files against
+- the `CLAUDE.md` files the code review and the PR review check the changed files against, and the rule files the PR review checks them against too
 - the severity meanings the PR review reads, in `.claude/hooks/lib/audit-member-protocol.md`
 - the testing pages in `.claude/doctrine/`
 - the scripts and commands that the checks after a fix and the final gate run, such as `push-knip.sh`

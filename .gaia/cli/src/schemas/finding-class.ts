@@ -11,7 +11,7 @@
  *   `cve/<advisory-id>`.
  * - The audit bucket is open too: `audit/<category>` carries the audit
  *   driver's finding category (`gaia audit run`'s summary comment). A reviewer
- *   puts a holistic or project class there when one names the finding's root cause, and
+ *   puts a closed class there when one names the finding's root cause, and
  *   `resolveAuditClass` reads any closed class back; any other category (`defect` by
  *   default) says nothing about the cause, so the tally only counts it. It is
  *   not an oracle: `isOracleFindingClass` stays false for it.
