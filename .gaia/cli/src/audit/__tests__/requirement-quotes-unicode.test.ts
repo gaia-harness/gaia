@@ -122,6 +122,13 @@ test.each([
   }
 );
 
+// Folding splits ≠ into = and a combining stroke.
+test('a quote that ends between a symbol and its own mark is dropped', () => {
+  expect(
+    keptFrom('retry while the status ≠ 200', 'retry while the status =')
+  ).toEqual([]);
+});
+
 // The number sign forms one grapheme cluster with the voiced kana after it,
 // which composes, though the word ends between them.
 const NUMBER_SIGN_PROMPT = `Go now ship total${ARABIC_NUMBER_SIGN}がく today.`;

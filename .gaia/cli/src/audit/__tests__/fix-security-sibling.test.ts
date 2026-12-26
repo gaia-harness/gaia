@@ -32,6 +32,9 @@ const MATCHED_RESPONSE_SPEC =
   'apps/web/.playwright/e2e/matched-response.spec.ts';
 const READ_PAGE_OBJECT_SPEC =
   'apps/web/.playwright/e2e/read-page-object.spec.ts';
+const PARSED_SPEC = 'apps/web/.playwright/e2e/parsed.spec.ts';
+const DISABLED_SPEC = 'apps/web/.playwright/e2e/disabled.spec.ts';
+const ATTRIBUTE_SPEC = 'apps/web/.playwright/e2e/attribute.spec.ts';
 
 // Assembled at run time: a fixture's skip marker spelled out reads to the fix
 // verifier as a test of this file being disabled.
@@ -164,6 +167,8 @@ const dispatchFor = async (
   for (const [file, step] of [
     [RENAMED_PAGE_SPEC, "goto('/x')"],
     [CLICKED_PAGE_SPEC, "click('#save')"],
+    [DISABLED_SPEC, 'save.isDisabled()'],
+    [ATTRIBUTE_SPEC, "save.getAttribute('href')"],
   ]) {
     effects.files.set(
       `/tree/${file}`,
@@ -182,6 +187,11 @@ const dispatchFor = async (
   effects.files.set(
     `/tree/${MATCHED_RESPONSE_SPEC}`,
     `test('${TITLE}', async ({request}) => {\n  const signUpPage = await request.get('/x');\n  await expect(signUpPage).toBeOK();\n  await expect(signUpPage).not.toBeOK();\n  await request.post('/x');\n});\n`
+  );
+
+  effects.files.set(
+    `/tree/${PARSED_SPEC}`,
+    `test('${TITLE}', async ({request}) => {\n  const signUpPage = await request.get('/x');\n  await expect(signUpPage, 'the form loads').toBeOK();\n  parseHtml(await signUpPage.text()).querySelector('input')?.getAttribute('value');\n  await request.post('/x');\n});\n`
   );
 
   for (const {file, text} of HOLDERS) {
@@ -235,6 +245,7 @@ test.each([
     MATCHED_RESPONSE_SPEC,
     MATCHED_RESPONSE_SPEC,
   ],
+  ['a spec that reads a parsed response', PARSED_SPEC, PARSED_SPEC],
 ])(
   'a forgery behavior carries the sibling test the fixer named: %s',
   async (_name, file, carried) => {
@@ -274,6 +285,16 @@ test.each([
     'a spec that reads a page object',
     'rejected',
     {file: READ_PAGE_OBJECT_SPEC, title: TITLE},
+  ],
+  [
+    'a spec that asks a page object if it is disabled',
+    'rejected',
+    {file: DISABLED_SPEC, title: TITLE},
+  ],
+  [
+    'a spec that awaits an attribute of a page object',
+    'rejected',
+    {file: ATTRIBUTE_SPEC, title: TITLE},
   ],
   [
     'a spec that sends no request',

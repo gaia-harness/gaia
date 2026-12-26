@@ -132,6 +132,9 @@ const ENDS_IN_SPLIT_MARKS = / [\p{M}\p{Cf}]+$/u;
 // quote opening with one and cannot show that it starts inside a source word.
 const STARTS_WITH_MARK = /^[\p{M}\p{Cf}]/u;
 
+// Two UTF-16 units are enough to read one astral mark.
+const STARTS_WITH_COMBINING_MARK = /^\p{M}/u;
+
 const endsWithWord = (text: string): boolean =>
   words(text).at(-1)?.end === text.length;
 
@@ -170,6 +173,8 @@ const wholeSpan = (source: FoldedText, quote: string): string | undefined => {
         isStartWhole &&
         !source.interiors.has(start) &&
         !source.interiors.has(end) &&
+        // A mark left behind changes its character: folded `≠` is `=` and a stroke.
+        !STARTS_WITH_COMBINING_MARK.test(source.text.slice(end, end + 2)) &&
         (!mustEndWord || source.ends.has(end));
 
       if (isWhole) return span;
