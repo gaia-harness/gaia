@@ -42,7 +42,12 @@ export type Repairs = {
     original: string,
     facts: PreCodemodFacts,
     filePath: string
-  ) => {notes: readonly string[]; source: string};
+  ) => {
+    notes: readonly string[];
+    /** Factory-built exports left as factory calls, which Storybook drops. */
+    refusedExports?: readonly string[];
+    source: string;
+  };
   restoreLeadingComment: (before: string, after: string) => string;
   rewirePreview: (
     ts: Ts,

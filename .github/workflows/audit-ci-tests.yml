@@ -291,6 +291,9 @@ jobs:
               - '.gaia/tests/bats-shards.sh'
               - '.gaia/tests/tmpdir-leak-check.sh'
               - '.gaia/tests/concurrency/meter-gate.sh'
+              # The release scrub rewrites shipped files, the adopter test
+              # workflow among them, and suites run it to check the result.
+              - '.gaia/release-scrub.yml'
               # The audit helpers under .github/audit/ and their suites.
               - '.github/audit/**'
               # Every hook. Each hook suite under .gaia/tests/hooks/ names the
