@@ -16,6 +16,7 @@ import type {PathClassesResult} from './path-classes.js';
 import {
   auditRecordSchema,
   isUnreadableRecordOf,
+  isUntiered,
   isWholeWordingRecord,
   listRecords,
   newestFirst,
@@ -304,7 +305,7 @@ const readPlanInputs = (context: FlowContext): PlanInputsResult => {
 
   // A driver that wrote no tier wrote no security-seen marker either, so a
   // security finding its run raised and fixed left no trace.
-  if (records.some((record) => record.tier === undefined)) {
+  if (records.some((record) => isUntiered(record))) {
     return unready(
       'an earlier run on this pull request predates the security-seen marker'
     );

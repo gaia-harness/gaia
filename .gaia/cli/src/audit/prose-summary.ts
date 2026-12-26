@@ -3,7 +3,11 @@
  * matches the quoted text with a pattern of its own, so a change to the layout
  * has to reach both.
  */
-import {onOneLine, PROSE_CHECK_PREFIX} from '../residue/left-row.js';
+import {
+  onOneLine,
+  PROSE_CHECK_OPENING,
+  PROSE_CHECK_PREFIX,
+} from '../residue/left-row.js';
 
 /** The criteria prose-check.md judges by, the only names its answer may use. */
 export const PROSE_CRITERIA = [
@@ -20,12 +24,14 @@ type ProseReport = {criterion: string; fix: string; text: string};
 export const proseSummary = ({criterion, fix, text}: ProseReport): string =>
   `${PROSE_CHECK_PREFIX} (${criterion}): "${text}" Fix: ${fix}`;
 
+const PROSE_OPENING = new RegExp(`^${PROSE_CHECK_OPENING}`);
+
 /** Whether `summary` is a prose finding's. */
 export const isProseSummary = (summary: string): boolean =>
-  summary.startsWith(`${PROSE_CHECK_PREFIX} (`);
+  PROSE_OPENING.test(summary);
 
 const PROSE_SUMMARY = new RegExp(
-  String.raw`^${PROSE_CHECK_PREFIX} \(([^)]*)\): "([\s\S]*?)" Fix: `
+  String.raw`^${PROSE_CHECK_OPENING}([^)]*)\): "([\s\S]*?)" Fix: `
 );
 
 /** The criterion, in lower case, and the quoted text of a prose finding's summary; undefined when it does not read as one. */

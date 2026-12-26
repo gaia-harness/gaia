@@ -131,6 +131,18 @@ describe('a later run of a wiki wording change', () => {
     ).toMatchObject({isWholeBranch: true, leftovers});
   });
 
+  test('counts an older driver’s wording finding as a wording one', () => {
+    const older = {
+      ...wording,
+      summary: 'prose on a driver hunk (truthful): "x" Fix: y',
+    };
+
+    expect(plan({files, record: {findings: [older]}})).toMatchObject({
+      isWholeBranch: true,
+      tier: 'prose',
+    });
+  });
+
   test.each<[string, Partial<AuditRecord>]>([
     ['another finding stands', {findings: [wording, defect]}],
     [

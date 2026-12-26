@@ -59,6 +59,13 @@ const interrupted: Run = {verdict: 'interrupted'};
 // What a rerun that a person's accepts end publishes.
 const accepted: Run = {verdict: 'clean'};
 
+// A `prose` tier alone does not show the wiki wording route is open: a clean
+// reviewed record also seeds an ordinary narrow plan of that tier.
+const routed = (
+  tier: TierPlan['tier']
+): {isWholeBranch?: true; tier: TierPlan['tier']} =>
+  tier === 'prose' ? {isWholeBranch: true, tier} : {tier};
+
 describe('a run that writes its record over an earlier one at the same head', () => {
   // The rule: what the earlier run left that is not about wording, fixed or
   // standing, still counts until a later run ends clean and reviews code. A
@@ -107,7 +114,9 @@ describe('a run that writes its record over an earlier one at the same head', ()
   ])('%s', (_name, runs, tier) => {
     const record = recordOf(publishEach(runs));
 
-    expect(plan({files: {[PAGE]: WORDING}, record}).tier).toBe(tier);
+    expect(plan({files: {[PAGE]: WORDING}, record})).toMatchObject(
+      routed(tier)
+    );
   });
 
   // The rule: replacing a clean code review's record keeps that the review
@@ -141,8 +150,8 @@ describe('a run that writes its record over an earlier one at the same head', ()
       };
 
       expect(
-        plan({files: {[PAGE]: WORDING}, later: reviewed, record: earlier}).tier
-      ).toBe('prose');
+        plan({files: {[PAGE]: WORDING}, later: reviewed, record: earlier})
+      ).toMatchObject(routed('prose'));
     }
   );
 
@@ -160,12 +169,13 @@ describe('a run that writes its record over an earlier one at the same head', ()
     for (const run of runs) publishVerdict(contextFor(effects), summary(run));
 
     expect(
-      plan({files: {[PAGE]: WORDING}, record: recordOf(effects)}).tier
-    ).toBe(tier);
+      plan({files: {[PAGE]: WORDING}, record: recordOf(effects)})
+    ).toMatchObject(routed(tier));
   });
 
   // The rule: a record from an older driver that names no findings or no tier
-  // does not say what its run left, so it counts as an unreadable one does.
+  // does not say what its run left, so it counts as an unreadable one does. One
+  // that names no tier also has no security history, which no review clears.
   test.each<[string, 'findings' | 'tier', Run[], TierPlan['tier']]>([
     ['findings, with an interruption', 'findings', [interrupted], 'full'],
     ['tier, with an interruption', 'tier', [interrupted], 'full'],
@@ -179,7 +189,13 @@ describe('a run that writes its record over an earlier one at the same head', ()
       'tier, with a clean code review',
       'tier',
       [{...accepted, ...FULL_REVIEW}],
-      'prose',
+      'full',
+    ],
+    [
+      'tier, with an interruption and then a clean code review',
+      'tier',
+      [interrupted, {...accepted, ...FULL_REVIEW}],
+      'full',
     ],
   ])('replaces a record that names no %s', (_name, omitted, runs, tier) => {
     const effects = publishEach([{verdict: 'parked'}]);
@@ -190,8 +206,8 @@ describe('a run that writes its record over an earlier one at the same head', ()
     for (const run of runs) publishVerdict(contextFor(effects), summary(run));
 
     expect(
-      plan({files: {[PAGE]: WORDING}, record: recordOf(effects)}).tier
-    ).toBe(tier);
+      plan({files: {[PAGE]: WORDING}, record: recordOf(effects)})
+    ).toMatchObject(routed(tier));
   });
 
   test('keeps each finding once however many runs are interrupted', () => {

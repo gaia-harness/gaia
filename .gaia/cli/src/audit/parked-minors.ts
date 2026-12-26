@@ -14,10 +14,11 @@ import {
   isCodeReviewed,
   isLeftUnknown,
   isUnreadableRecordOf,
+  isUntiered,
   isWholeWordingRecord,
   recordDirectory,
 } from './record.js';
-import type {AuditRecord, RecordFinding} from './record.js';
+import type {AuditRecord, RecordFinding, ReplacedFields} from './record.js';
 import {LEFT_STANDING} from './review-scope.js';
 import {comparableFile, statedProblem} from './run-security.js';
 import {readStandingSecurity} from './security-record.js';
@@ -99,11 +100,6 @@ export const isParkWordingUnread = (context: ParkedContext): boolean => {
     : record.park.is_wording_unread === true;
 };
 
-type ReplacedFields = Pick<
-  AuditRecord,
-  'replaced_findings' | 'replaced_review_at' | 'replaced_unreadable'
->;
-
 // A file at this head that does not parse and could be this pull request's.
 const isUnreadableAtHead = (context: ParkedContext): boolean => {
   const text = textAtHead(context);
@@ -147,6 +143,9 @@ export const replacedFindings = (context: ParkedContext): ReplacedFields => {
     ...(!isCleanReview && isLeftUnknown(record) ?
       {replaced_unreadable: true}
     : {}),
+    // A clean code review does not clear this one: it says nothing of what
+    // that older run raised and fixed.
+    ...(isUntiered(record) ? {replaced_untiered: true} : {}),
   };
 };
 

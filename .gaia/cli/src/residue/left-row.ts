@@ -23,6 +23,9 @@ const ROW_FOLD_OPEN = '<details><summary>Impact and suggested fix</summary>';
 /** Opens a prose-check finding's summary, so a person's own prose pass finds it; the criterion and the quoted text follow. */
 export const PROSE_CHECK_PREFIX = 'prose check';
 
+/** A pattern for how a prose finding's summary opens, up to its criterion. An older driver's prefix is read too, since its records still hold it. */
+export const PROSE_CHECK_OPENING = String.raw`(?:${PROSE_CHECK_PREFIX}|prose on a driver hunk) \(`;
+
 /** The dot before each severity word; the word always follows, so no meaning rests on color. */
 const SEVERITY_DOTS = {
   Critical: '🚨',
@@ -87,7 +90,7 @@ const rowText = (text: string): string =>
 
 // The text a prose-check summary quotes, which may hold quotes of its own.
 export const PROSE_CHECK_QUOTE = new RegExp(
-  String.raw`(?<=^${PROSE_CHECK_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
+  String.raw`(?<=^${PROSE_CHECK_OPENING}[^)]*\): ").*?(?="(?: Fix: |$))`
 );
 
 // A double quote opens a quoted span only when no letter or digit precedes it

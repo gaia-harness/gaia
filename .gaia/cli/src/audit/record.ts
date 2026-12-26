@@ -172,6 +172,12 @@ export const auditRecordSchema = z.strictObject({
    */
   replaced_unreadable: z.literal(true).optional(),
   /**
+   * A record this one replaced at the same head named no tier, so its driver
+   * wrote no security-seen marker. No later run narrows its plan, whatever a
+   * code review has read since.
+   */
+  replaced_untiered: z.literal(true).optional(),
+  /**
    * The run's first review finished, and so did the specialist review of a
    * default run that escalated, with no security finding raised and HEAD not
    * moved during the run: the pull request up to `reviewed_head` was reviewed
@@ -225,6 +231,21 @@ export const isLeftUnknown = ({
   tier,
 }: AuditRecord): boolean =>
   isReplacedUnreadable === true || findings === undefined || tier === undefined;
+
+/** What a record keeps of the one it replaces at the same head. */
+export type ReplacedFields = Pick<
+  AuditRecord,
+  | 'replaced_findings'
+  | 'replaced_review_at'
+  | 'replaced_unreadable'
+  | 'replaced_untiered'
+>;
+
+/** Whether `record`, or one it replaced at the same head, names no tier. */
+export const isUntiered = ({
+  replaced_untiered: isReplacedUntiered,
+  tier,
+}: AuditRecord): boolean => isReplacedUntiered === true || tier === undefined;
 
 const pullRequestSchema = z.object({pr: z.number()});
 
