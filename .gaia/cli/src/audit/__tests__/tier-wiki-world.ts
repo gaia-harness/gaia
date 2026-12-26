@@ -23,6 +23,9 @@ const HEAD = 'f'.repeat(40);
 
 export const EARLIER = 'a'.repeat(40);
 
+// The head of `World.later`, between the earlier record's and HEAD.
+const LATER = 'c'.repeat(40);
+
 /** A file's text at the merge base and at HEAD; undefined where it is absent. */
 export type Sides = [string | undefined, string | undefined];
 
@@ -31,6 +34,8 @@ export type World = {
   classes?: string;
   enforcement?: string;
   files: Record<string, Sides>;
+  /** A second record, written after `record` on a newer head. */
+  later?: Partial<AuditRecord>;
   /** The paths git reports with a changed file mode. */
   modeChanged?: string[];
   protectedPath?: string;
@@ -104,31 +109,6 @@ const gitAnswer = (
     : fail('', 1);
 };
 
-const answer =
-  (world: World) =>
-  ({args, command}: RunCall): ProcessResult | undefined => {
-    if (command === 'ls') {
-      return args.at(-1) === RECORDS ?
-          ok(
-            [
-              ...(world.record === undefined ? [] : [`record-${EARLIER}.json`]),
-              ...(world.securitySeen === true ? ['security-seen-12'] : []),
-            ].join('\n')
-          )
-        : ok();
-    }
-
-    if (command === 'git') return gitAnswer(world, args.slice(2));
-
-    if (args.includes('enforcement-paths')) return ok(world.enforcement ?? '');
-
-    if (args.includes('confirm-protected-path')) {
-      return args.at(-1) === world.protectedPath ? ok() : fail('', 1);
-    }
-
-    return undefined;
-  };
-
 const earlierRecord = (overrides: Partial<AuditRecord>): AuditRecord => ({
   audit_folder: '/f',
   base: BASE,
@@ -145,6 +125,44 @@ const earlierRecord = (overrides: Partial<AuditRecord>): AuditRecord => ({
   written_at: '2026-12-11T00:00:00.000Z',
   ...overrides,
 });
+
+const recordsOf = ({later, record}: World): AuditRecord[] => [
+  ...(record === undefined ? [] : [earlierRecord(record)]),
+  ...(later === undefined ?
+    []
+  : [
+      earlierRecord({
+        head: LATER,
+        written_at: '2026-12-12T00:00:00.000Z',
+        ...later,
+      }),
+    ]),
+];
+
+const answer =
+  (world: World) =>
+  ({args, command}: RunCall): ProcessResult | undefined => {
+    if (command === 'ls') {
+      return args.at(-1) === RECORDS ?
+          ok(
+            [
+              ...recordsOf(world).map(({head}) => `record-${head}.json`),
+              ...(world.securitySeen === true ? ['security-seen-12'] : []),
+            ].join('\n')
+          )
+        : ok();
+    }
+
+    if (command === 'git') return gitAnswer(world, args.slice(2));
+
+    if (args.includes('enforcement-paths')) return ok(world.enforcement ?? '');
+
+    if (args.includes('confirm-protected-path')) {
+      return args.at(-1) === world.protectedPath ? ok() : fail('', 1);
+    }
+
+    return undefined;
+  };
 
 export const repositoryClasses = (): string =>
   readFileSync(
@@ -164,10 +182,10 @@ export const plan = (world: World): TierPlan => {
     'Review only.'
   );
 
-  if (world.record !== undefined) {
+  for (const record of recordsOf(world)) {
     effects.files.set(
-      `${RECORDS}/record-${EARLIER}.json`,
-      JSON.stringify(earlierRecord(world.record))
+      `${RECORDS}/record-${record.head}.json`,
+      JSON.stringify(record)
     );
   }
 

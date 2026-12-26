@@ -1,10 +1,11 @@
 /**
  * The prose tier: every change since a clean record is Markdown proven prose
- * only, in no instruction file and no page whose steps Claude executes, or the
- * whole branch is a wiki wording change, so no code review runs. The final gate, the prose check over the changes (its
- * fixes take a fix review, as any fix does), then the CI wait. On a whole
- * branch, a sentence the pull request wrote that is false, or that contradicts
- * another, parks the run when no fix settled it.
+ * only, neither instruction prose (`instructionProseFor`) nor a page whose
+ * steps Claude executes, or the whole branch is a wiki wording change, so no
+ * code review runs. The final gate, the prose check over the changes (its fixes
+ * take a fix review, as any fix does), then the CI wait. On a whole branch, a
+ * sentence the pull request wrote that is false, or that contradicts another,
+ * parks the run when no fix settled it.
  */
 import {recordedAccepts, settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';

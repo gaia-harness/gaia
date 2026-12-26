@@ -78,21 +78,33 @@ const whyNotWikiWording = (
 };
 
 /** Why an earlier run's record needs a code review, if it does. */
-const whyNotReread = ({findings, park}: AuditRecord): string | undefined => {
+const whyNotReread = (
+  {findings, park, written_at: writtenAt}: AuditRecord,
+  records: readonly AuditRecord[]
+): string | undefined => {
   if (findings === undefined) {
     return 'an earlier record does not say what it left standing';
   }
 
   // The check reads the whole branch again, so it needs no wording finding
-  // carried to it; nothing on this route would read any other kind left
-  // standing again. A fixed one is not left standing.
+  // carried to it; nothing on this route would read any other kind again. A
+  // `fixed` outcome is the fixer's claim, which counts once that run or a later
+  // one reviewed code and ended clean.
+  const isFixProven = records.some(
+    (record) =>
+      record.verdict === 'clean' &&
+      record.tier !== 'prose' &&
+      record.written_at.localeCompare(writtenAt) >= 0
+  );
+
   return (
       [...findings, ...(park?.findings ?? [])].every(
-        ({outcome, summary}) => outcome === 'fixed' || isProseSummary(summary)
+        ({outcome, summary}) =>
+          (outcome === 'fixed' && isFixProven) || isProseSummary(summary)
       )
     ) ?
       undefined
-    : 'an earlier run left a finding standing that is not about wording';
+    : 'an earlier run left a finding unsettled that is not about wording';
 };
 
 const whyNotWikiBranch = (
@@ -110,7 +122,7 @@ const whyNotWikiBranch = (
   }
 ): string | undefined => {
   for (const record of records) {
-    const why = whyNotReread(record);
+    const why = whyNotReread(record, records);
 
     if (why !== undefined) return why;
   }

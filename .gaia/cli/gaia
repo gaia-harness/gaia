@@ -34561,13 +34561,16 @@ var whyNotWikiWording = (context, file2) => {
   if (file2 === STATE_FILE) return whyNotNewValues(before, after);
   return before === void 0 || after === void 0 ? `${file2} is added or deleted, or cannot be read` : whyNotProse({ after, before, file: file2, isUpdatedDateAllowed: true });
 };
-var whyNotReread = ({ findings, park: park3 }) => {
+var whyNotReread = ({ findings, park: park3, written_at: writtenAt }, records) => {
   if (findings === void 0) {
     return "an earlier record does not say what it left standing";
   }
+  const isFixProven = records.some(
+    (record2) => record2.verdict === "clean" && record2.tier !== "prose" && record2.written_at.localeCompare(writtenAt) >= 0
+  );
   return [...findings, ...park3?.findings ?? []].every(
-    ({ outcome, summary }) => outcome === "fixed" || isProseSummary(summary)
-  ) ? void 0 : "an earlier run left a finding standing that is not about wording";
+    ({ outcome, summary }) => outcome === "fixed" && isFixProven || isProseSummary(summary)
+  ) ? void 0 : "an earlier run left a finding unsettled that is not about wording";
 };
 var whyNotWikiBranch = (context, {
   executedWiki,
@@ -34576,7 +34579,7 @@ var whyNotWikiBranch = (context, {
   records
 }) => {
   for (const record2 of records) {
-    const why = whyNotReread(record2);
+    const why = whyNotReread(record2, records);
     if (why !== void 0) return why;
   }
   const outside = paths.find((file2) => !file2.startsWith(WIKI));
