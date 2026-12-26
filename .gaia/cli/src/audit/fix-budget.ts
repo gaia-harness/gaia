@@ -156,6 +156,27 @@ const tooWideError = (
     {findingIds: wide.map(({finding}) => finding.id), kind: 'fix-budget'}
   );
 
+/**
+ * Whether what is published leaves out that this fix changed `file`. Any
+ * security target withholds it: the fixer may list a file it touched for that
+ * repair under another finding's entry. So does a security finding the run
+ * holds on that file, though this fix does not target it.
+ */
+export const isPathWithheld = (
+  session: FixSession,
+  targets: readonly Finding[],
+  file: string
+): boolean => {
+  const security = runSecuritySet(session.context.state.findings);
+
+  return (
+    didSecurityWork(session) ||
+    targets.some((finding) => finding.isSecurity) ||
+    security.isEveryFile ||
+    security.files.has(findingFile({file}))
+  );
+};
+
 const overrunError = (
   session: FixSession,
   {
@@ -171,15 +192,7 @@ const overrunError = (
       .flatMap((overrun) => overrun.findings)
   );
   const named = first.isUnclaimed ? undefined : first.findings[0];
-  // Any security target hides the path: the fixer may list a file it touched
-  // for that repair under another finding's entry. So does a security finding
-  // the run holds on that file, though this fix does not target it.
-  const security = runSecuritySet(session.context.state.findings);
-  const isPathHidden =
-    didSecurityWork(session) ||
-    targets.some((finding) => finding.isSecurity) ||
-    security.isEveryFile ||
-    security.files.has(findingFile({file: first.file}));
+  const isPathHidden = isPathWithheld(session, targets, first.file);
   const where = isPathHidden ? ' (recorded locally)' : ` changed ${first.file}`;
 
   return new FixAbandoned(

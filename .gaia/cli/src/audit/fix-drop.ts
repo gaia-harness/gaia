@@ -274,7 +274,7 @@ export const dropOverBudget = (
 
   // First, since it can stop the run. A person may have saved one, so none is
   // deleted. Each of a fix's two drops has its own folder.
-  moveOutOfCheckout(
+  const isAnyMoved = moveOutOfCheckout(
     session.context,
     {
       folder: `${session.folder}/dropped-files/${options.isAboutToCommit === true ? 'before-commit' : 'before-gate'}`,
@@ -285,6 +285,14 @@ export const dropOverBudget = (
     },
     {listed: drop.stray}
   );
+
+  // Now, since a round abandoned below finds nothing left to report.
+  if (isAnyMoved) {
+    session.context.state.tests.push(
+      `Fix round ${session.round} dropped part of its fix; the untracked files it did not declare were saved in the run's audit folder, where \`events.jsonl\` lists them.`
+    );
+  }
+
   // A later repair may still declare one, which `git add` would not find.
   session.removedPaths = new Set([
     ...(session.removedPaths ?? []),

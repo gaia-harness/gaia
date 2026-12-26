@@ -37250,6 +37250,10 @@ var tooWideError = (wide) => new FixAbandoned(
   `a fix needs more than its scope budget: ${wide[0] === void 0 ? "" : publicName(wide[0].finding)}`,
   { findingIds: wide.map(({ finding }) => finding.id), kind: "fix-budget" }
 );
+var isPathWithheld = (session, targets, file2) => {
+  const security = runSecuritySet(session.context.state.findings);
+  return didSecurityWork(session) || targets.some((finding) => finding.isSecurity) || security.isEveryFile || security.files.has(findingFile({ file: file2 }));
+};
 var overrunError = (session, {
   first,
   found,
@@ -37260,8 +37264,7 @@ var overrunError = (session, {
     found.filter((overrun) => !overrun.isUnclaimed).flatMap((overrun) => overrun.findings)
   );
   const named = first.isUnclaimed ? void 0 : first.findings[0];
-  const security = runSecuritySet(session.context.state.findings);
-  const isPathHidden = didSecurityWork(session) || targets.some((finding) => finding.isSecurity) || security.isEveryFile || security.files.has(findingFile({ file: first.file }));
+  const isPathHidden = isPathWithheld(session, targets, first.file);
   const where = isPathHidden ? " (recorded locally)" : ` changed ${first.file}`;
   return new FixAbandoned(
     `fix budget: ${found.map(({ file: file2 }) => file2).join(", ")}`,
@@ -37582,7 +37585,7 @@ var dropOverBudget = (session, targets, options = {}) => {
   const drop = planDrop(session, targets, overrun);
   const kept = targets.filter((finding) => drop?.dropped.has(finding) !== true);
   if (drop === void 0 || kept.length === 0) throw overrun.error;
-  moveOutOfCheckout(
+  const isAnyMoved = moveOutOfCheckout(
     session.context,
     {
       folder: `${session.folder}/dropped-files/${options.isAboutToCommit === true ? "before-commit" : "before-gate"}`,
@@ -37591,6 +37594,11 @@ var dropOverBudget = (session, targets, options = {}) => {
     },
     { listed: drop.stray }
   );
+  if (isAnyMoved) {
+    session.context.state.tests.push(
+      `Fix round ${session.round} dropped part of its fix; the untracked files it did not declare were saved in the run's audit folder, where \`events.jsonl\` lists them.`
+    );
+  }
   session.removedPaths = /* @__PURE__ */ new Set([
     ...session.removedPaths ?? [],
     ...drop.stray
@@ -39256,7 +39264,7 @@ var askedFindings = (session, targets, { files, lines: lines2 }) => {
     ].some((file2) => files.includes(file2))
   );
 };
-var unofferedReason = (publicDetail, targets) => `a fix would change a path no specialist audit was offered for${targets.some((finding) => finding.isSecurity) ? " (recorded locally)" : `: ${publicDetail}`}`.slice(0, 300);
+var unofferedReason = (session, targets, publicDetail) => `a fix would change a path no specialist audit was offered for${isPathWithheld(session, targets, publicDetail) ? " (recorded locally)" : `: ${publicDetail}`}`.slice(0, 300);
 var unclaimedNote = ({ context }, { round }) => `fix ${round} changed a path no finding claims${context.loop === void 0 ? "" : ": left open to retry"}`;
 var parkPastBudget = async ({ context }, targets, shownReason) => {
   const exceeded = targets.filter(
@@ -39314,7 +39322,7 @@ var settleAbandonedFix = async (session, {
   if (error62.guard?.kind === "unoffered-machinery" && !isMinorsOnly2) {
     throw new AuditStop(
       "parked",
-      unofferedReason(error62.guard.publicDetail, targets)
+      unofferedReason(session, targets, error62.guard.publicDetail)
     );
   }
 };

@@ -42,7 +42,7 @@ const dropsWithHelper = (failing?: string) => {
     },
   ]);
   const context = flowContext(effects, call);
-  const {auditFolder, root} = context;
+  const {auditFolder, root, state} = context;
 
   helper = `${root}/src/d-helper.ts`;
 
@@ -52,6 +52,7 @@ const dropsWithHelper = (failing?: string) => {
     fixing: runFix(context, 'round-1', [finding(), second()]),
     helper,
     movedTo: `${auditFolder}/fix-1/dropped-files/before-gate/src/d-helper.ts`,
+    notes: state.tests,
     restored,
     world,
   };
@@ -59,7 +60,7 @@ const dropsWithHelper = (failing?: string) => {
 
 describe("a drop's strays and the kept findings beside it", () => {
   test('moves an untracked file declared nowhere into the audit folder, and the kept fix commits', async () => {
-    const {auditFolder, files, fixing, helper, movedTo, world} =
+    const {auditFolder, files, fixing, helper, movedTo, notes, world} =
       dropsWithHelper();
 
     await expect(fixing).resolves.toMatchObject({isCommitted: true});
@@ -68,6 +69,7 @@ describe("a drop's strays and the kept findings beside it", () => {
     expect(files.get(`${auditFolder}/events.jsonl`)).toContain(
       '"files":["src/d-helper.ts"],"folder":'
     );
+    expect(notes.join(' ')).toContain('where `events.jsonl` lists them');
     expect(commits(world)).toHaveLength(1);
   });
 

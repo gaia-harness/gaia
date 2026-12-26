@@ -16,9 +16,10 @@ export const repairByFixer = async (
 ): Promise<void> => {
   const declared = declaredPaths(session);
   // The gate's own edits (an autofix, a rebuilt bundle) are in the tree
-  // undeclared, so the verifier is told of them. So are the untracked files: a
-  // person may have made one, and a refusal would press the fixer to delete or
-  // declare it. The gate that follows still fails on one nobody declared.
+  // undeclared, so the verifier is told of them. So are the untracked files no
+  // declaration covers: a person may have made one, and a refusal would press
+  // the fixer to delete or declare it. The gate that follows still fails on one
+  // nobody declared.
   const undeclared = [
     ...trackedChanges(session.context).filter(
       (file) => !declared.includes(file)
