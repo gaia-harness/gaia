@@ -1,11 +1,5 @@
 import {afterEach, describe, expect, test, vi} from 'vitest';
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -21,6 +15,7 @@ import {
   parsePrFindings,
 } from '../parse-findings-block.js';
 import {run} from '../tally.js';
+import {runTally, summaryBody} from './tally-fixtures.js';
 
 // A real summary comment the audit driver posted on a merged pull request.
 const DRIVER_COMMENT = readFileSync(
@@ -237,9 +232,6 @@ describe('codify-tally run over driver summary comments', () => {
 
 const EDITED_PR_NUMBERS = [4120, 4121, 4122] as const;
 
-const summaryBody = (findings: ReturnType<typeof fixtureFinding>[]): string =>
-  `${SUMMARY_MARKER}\n${renderFindingsBlock(summary({findings}))}`;
-
 // Run 1 parked on three Major findings; run 2, on the fixed head, was clean
 // and replaced the body.
 const PARKED_BODY = summaryBody(
@@ -274,49 +266,6 @@ const EDITED_WINDOW: runProcess.ProcessResult = {
       number: prNumber,
     }))
   ),
-};
-
-const runTally = (
-  window: runProcess.ProcessResult,
-  history = window,
-  projectClasses: readonly string[] = []
-) => {
-  const root = mkdtempSync(path.join(tmpdir(), 'gaia-tally-history-'));
-
-  mkdirSync(path.join(root, '.gaia'));
-  writeFileSync(
-    path.join(root, '.gaia/finding-classes.json'),
-    JSON.stringify({classes: projectClasses, oracle_prefixes: []})
-  );
-  const out: string[] = [];
-
-  vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
-    out.push(String(chunk));
-
-    return true;
-  });
-  const gh = vi
-    .spyOn(runProcess, 'runGh')
-    .mockImplementation((args) => (args[0] === 'api' ? history : window));
-
-  try {
-    run([], {
-      cwd: root,
-      declines: {check: () => ({reason: 'no_decline', status: 'resurface'})},
-    });
-  } finally {
-    rmSync(root, {force: true, recursive: true});
-  }
-
-  return {
-    gh,
-    printed: JSON.parse(out.join('')) as {
-      audited_pr_count: number;
-      candidates: {example: unknown; finding_class: string}[];
-      category_counts: {category: string; distinct_pr_count: number}[];
-      gh_ok: boolean;
-    },
-  };
 };
 
 describe('codify-tally run over an edited summary comment', () => {
@@ -395,81 +344,5 @@ describe('codify-tally run over an older leftovers heading', () => {
       category: 'defect',
       distinct_pr_count: 3,
     });
-  });
-});
-
-describe('codify-tally run over findings that name a project class', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  type FindingFields = Parameters<typeof fixtureFinding>[0];
-
-  const windowOf = (
-    findingsByPr: Readonly<Record<number, readonly FindingFields[]>>
-  ): runProcess.ProcessResult => ({
-    exitCode: 0,
-    stderr: '',
-    stdout: JSON.stringify(
-      Object.entries(findingsByPr).map(([prNumber, findings]) => ({
-        body: '',
-        comments: [
-          {
-            authorAssociation: 'MEMBER',
-            body: summaryBody(
-              findings.map((fields) =>
-                fixtureFinding({category: 'team/flaky-import', ...fields})
-              )
-            ),
-          },
-        ],
-        number: Number(prNumber),
-      }))
-    ),
-  });
-
-  test('the class is one candidate, its example the newest fixed finding that names a file', () => {
-    const window = windowOf({
-      11: [{file: 'src/older.ts', line: 3, outcome: 'fixed'}],
-      12: [
-        {file: 'src/open.ts', line: 5, outcome: 'open'},
-        {file: 'src/fixed.ts', line: 7, outcome: 'fixed'},
-      ],
-      13: [
-        {file: 'src/newest.ts', line: 9, outcome: 'recorded'},
-        {file: 'PR body', outcome: 'fixed'},
-      ],
-    });
-    const {printed} = runTally(window, window, ['team/flaky-import']);
-
-    expect(printed.candidates).toMatchObject([
-      {
-        example: {
-          line: 7,
-          outcome: 'fixed',
-          path: 'src/fixed.ts',
-          pr_number: 12,
-        },
-        finding_class: 'team/flaky-import',
-      },
-    ]);
-  });
-
-  test('a class whose findings name no file has no example', () => {
-    const fileless = [{file: 'PR body'}];
-    const window = windowOf({11: fileless, 12: fileless, 13: [{file: ''}]});
-    const {printed} = runTally(window, window, ['team/flaky-import']);
-
-    expect(printed.candidates).toMatchObject([{example: null}]);
-  });
-
-  test('a class the project does not list is only counted', () => {
-    const window = windowOf({11: [{}], 12: [{}], 13: [{}]});
-    const {printed} = runTally(window);
-
-    expect(printed.candidates).toEqual([]);
-    expect(printed.category_counts).toEqual([
-      {category: 'team/flaky-import', distinct_pr_count: 3},
-    ]);
   });
 });

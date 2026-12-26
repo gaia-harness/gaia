@@ -1,0 +1,80 @@
+import {afterEach, describe, expect, test, vi} from 'vitest';
+import {finding as fixtureFinding} from '../../audit/__tests__/comment-fixtures.js';
+import type * as runProcess from '../../util/run-process.js';
+import {runTally, summaryBody} from './tally-fixtures.js';
+
+describe('codify-tally run over findings that name a project class', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  type FindingFields = Parameters<typeof fixtureFinding>[0];
+
+  const windowOf = (
+    findingsByPr: Readonly<Record<number, readonly FindingFields[]>>
+  ): runProcess.ProcessResult => ({
+    exitCode: 0,
+    stderr: '',
+    stdout: JSON.stringify(
+      Object.entries(findingsByPr).map(([prNumber, findings]) => ({
+        body: '',
+        comments: [
+          {
+            authorAssociation: 'MEMBER',
+            body: summaryBody(
+              findings.map((fields) =>
+                fixtureFinding({category: 'team/flaky-import', ...fields})
+              )
+            ),
+          },
+        ],
+        number: Number(prNumber),
+      }))
+    ),
+  });
+
+  test('the class is one candidate, its example the newest fixed finding that names a file', () => {
+    const window = windowOf({
+      11: [{file: 'src/older.ts', line: 3, outcome: 'fixed'}],
+      12: [
+        {file: 'src/open.ts', line: 5, outcome: 'open'},
+        {file: 'src/fixed.ts', line: 7, outcome: 'fixed'},
+      ],
+      13: [
+        {file: 'src/newest.ts', line: 9, outcome: 'recorded'},
+        {file: 'PR body', outcome: 'fixed'},
+      ],
+    });
+    const {printed} = runTally(window, window, ['team/flaky-import']);
+
+    expect(printed.candidates).toMatchObject([
+      {
+        example: {
+          line: 7,
+          outcome: 'fixed',
+          path: 'src/fixed.ts',
+          pr_number: 12,
+        },
+        finding_class: 'team/flaky-import',
+      },
+    ]);
+  });
+
+  test('a class whose findings name no file has no example', () => {
+    const fileless = [{file: 'PR body'}];
+    const window = windowOf({11: fileless, 12: fileless, 13: [{file: ''}]});
+    const {printed} = runTally(window, window, ['team/flaky-import']);
+
+    expect(printed.candidates).toMatchObject([{example: null}]);
+  });
+
+  test('a class the project does not list is only counted', () => {
+    const window = windowOf({11: [{}], 12: [{}], 13: [{}]});
+    const {printed} = runTally(window);
+
+    expect(printed.candidates).toEqual([]);
+    expect(printed.category_counts).toEqual([
+      {category: 'team/flaky-import', distinct_pr_count: 3},
+    ]);
+  });
+});
