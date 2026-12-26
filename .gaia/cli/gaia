@@ -38236,7 +38236,7 @@ var wholeLinePattern = (line) => {
     String.raw`^[[:space:]]*((>|//|#+|\*)[[:space:]]*)*(([-*+]|[0-9]+[.)])[[:space:]]+)?${literal2}[[:space:]]*$`
   ];
 };
-var filesHolding = (context, line, { holds: holds2, patterns }) => {
+var filesHolding = (context, line, { holds: holds3, patterns }) => {
   const found = git(
     context,
     ...gitZArgs("grep", ["--no-color", "-l", "-I", ...patterns, "HEAD"])
@@ -38248,7 +38248,7 @@ var filesHolding = (context, line, { holds: holds2, patterns }) => {
       "the approved wording check could not run"
     );
   }
-  return splitZStream(found.stdout).map((entry) => entry.replace(/^HEAD:/, "")).filter((file2) => holds2(showAt(context, "HEAD", file2) ?? "", line));
+  return splitZStream(found.stdout).map((entry) => entry.replace(/^HEAD:/, "")).filter((file2) => holds3(showAt(context, "HEAD", file2) ?? "", line));
 };
 var recordUnchecked = (context, line, where) => {
   const summary = `approved wording found in ${where}, so no fix is checked against it: "${line}"`;
@@ -38266,10 +38266,10 @@ var approvedWordingCheck = (context) => {
   const text = context.approvedFile === void 0 || context.approvedFile === "" ? void 0 : context.effects.readFile(context.approvedFile);
   if (text === void 0) return void 0;
   const lostFrom = /* @__PURE__ */ new Set();
-  const isLost = (line, holds2, holders) => {
+  const isLost = (line, holds3, holders) => {
     if (holders.length === 0) recordUnchecked(context, line, "no file");
     const lost = holders.filter(
-      (file2) => !holds2(
+      (file2) => !holds3(
         context.effects.readFile(path57.join(context.root, file2)) ?? "",
         line
       )
@@ -55156,8 +55156,9 @@ var innerBindings = (ts, node2) => {
   return { declarations, parameters };
 };
 var isBoundWithin = (ts, node2, root) => {
-  for (let scope = node2.parent; ; scope = scope.parent) {
-    const names = ts.isFunctionLike(scope) ? scope.parameters.flatMap(({ name }) => boundNames(ts, name)) : ts.isBlock(scope) ? scope.statements.flatMap(
+  for (let child = node2, scope = node2.parent; ; child = scope, scope = scope.parent) {
+    const isOutside = ts.isComputedPropertyName(child) || ts.isDecorator(child);
+    const names = ts.isFunctionLike(scope) ? isOutside ? [] : scope.parameters.flatMap(({ name }) => boundNames(ts, name)) : ts.isBlock(scope) ? scope.statements.flatMap(
       (statement) => ts.isVariableStatement(statement) ? statement.declarationList.declarations.flatMap(
         ({ name }) => boundNames(ts, name)
       ) : []
@@ -55185,19 +55186,42 @@ var isCaptured = (ts, literal2, bindings) => {
     )
   );
 };
+var isAssignmentOperator = (ts, { kind }) => kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment;
+var isUpdateOperator = (ts, operator) => operator === ts.SyntaxKind.PlusPlusToken || operator === ts.SyntaxKind.MinusMinusToken;
 var isWritten = (ts, node2) => {
   const { parent } = node2;
   if (ts.isBinaryExpression(parent)) {
-    return parent.left === node2 && parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
+    return parent.left === node2 && isAssignmentOperator(ts, parent.operatorToken);
   }
   if (ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent)) {
-    return parent.operator === ts.SyntaxKind.PlusPlusToken || parent.operator === ts.SyntaxKind.MinusMinusToken;
+    return isUpdateOperator(ts, parent.operator);
   }
   if (ts.isForInStatement(parent) || ts.isForOfStatement(parent)) {
     return parent.initializer === node2;
   }
   const isPatternPart = ts.isArrayLiteralExpression(parent) || ts.isObjectLiteralExpression(parent) || ts.isSpreadElement(parent) || ts.isSpreadAssignment(parent) || ts.isShorthandPropertyAssignment(parent) || ts.isPropertyAssignment(parent) && parent.initializer === node2 || ts.isParenthesizedExpression(parent) || ts.isNonNullExpression(parent) || ts.isAsExpression(parent) || ts.isSatisfiesExpression(parent);
   return isPatternPart && isWritten(ts, parent);
+};
+var isOmitted = (ts, argument) => {
+  if (!argument) return true;
+  let value = unwrapExpression(ts, argument);
+  while (ts.isNonNullExpression(value)) {
+    value = unwrapExpression(ts, value.expression);
+  }
+  return ts.isIdentifier(value) ? value.text === "undefined" : ts.isVoidExpression(value) && ts.isLiteralExpression(value.expression);
+};
+var readsArguments = (ts, node2) => {
+  if (ts.isIdentifier(node2)) {
+    return node2.text === "arguments" && !isNamePosition(ts, node2);
+  }
+  if (ts.isFunctionLike(node2) && !ts.isArrowFunction(node2)) return false;
+  return ts.forEachChild(node2, (child) => readsArguments(ts, child) || void 0) ?? false;
+};
+var readsFactoryScope = (ts, node2, factory) => {
+  const typeNames = new Set(
+    factory.node.typeParameters?.map(({ name }) => name.text)
+  );
+  return outsideReads(ts, node2).some((name) => typeNames.has(name)) || !ts.isArrowFunction(factory.node) && readsArguments(ts, node2);
 };
 var ENTITY_NAME = /^(?!(?:true|false|null|this)(?![\w$]))[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u;
 var COMPONENT_NAME = /^(?:[A-Z][\w$]*|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)$/u;
@@ -55231,8 +55255,8 @@ var hasDependentDefault = (ts, {
   bindings,
   call,
   factory
-}) => factory.node.parameters.slice(call.arguments.length).some(
-  ({ initializer: initializer3 }) => initializer3 !== void 0 && outsideReads(ts, initializer3).some((name) => bindings.has(name))
+}) => factory.node.parameters.some(
+  ({ initializer: initializer3 }, index) => initializer3 !== void 0 && isOmitted(ts, call.arguments[index]) && outsideReads(ts, initializer3).some((name) => bindings.has(name))
 );
 
 // src/migrate-csf4/repairs/facts.ts
@@ -55318,6 +55342,13 @@ var storyNameFilter = (ts, meta3) => {
   const excluded = matcher("excludeStories");
   return (name) => (included?.(name) ?? true) && !excluded?.(name);
 };
+var callBehind = (ts, initializer3) => {
+  let current = unwrapExpression(ts, initializer3);
+  while (ts.isNonNullExpression(current) || ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current)) {
+    current = unwrapExpression(ts, current.expression);
+  }
+  return ts.isCallExpression(current) ? current : void 0;
+};
 var unindexedStoryExports = (ts, source, { filePath, known }) => {
   const file2 = parseSource(ts, source, filePath);
   const previewImport = findPreviewImport(ts, file2);
@@ -55325,8 +55356,9 @@ var unindexedStoryExports = (ts, source, { filePath, known }) => {
   if (!meta3) return { notes: [], refusedExports: known };
   const isStory = storyNameFilter(ts, meta3.call);
   const added = exportedInitializers(ts, file2).filter(({ initializer: initializer3, name }) => {
-    const call = initializer3 && unwrapExpression(ts, initializer3);
-    if (!call || !ts.isCallExpression(call) || !isStory(name)) return false;
+    const call = initializer3 && callBehind(ts, initializer3);
+    if (!call) return false;
+    if (name === "default" || !isStory(name)) return false;
     const callee = call.expression;
     if (!ts.isPropertyAccessExpression(callee)) return true;
     const method = callee.name.text;
@@ -55892,8 +55924,227 @@ var foldStoryAssignments = (ts, source, filePath) => {
   return { notes, source: current };
 };
 
-// src/migrate-csf4/repairs/inline-factories.ts
+// src/migrate-csf4/repairs/copyable.ts
+var isCopyableJsx = (ts, node2, checkChild) => {
+  if (ts.isJsxText(node2)) return true;
+  if (ts.isJsxExpression(node2)) {
+    return node2.expression === void 0 || checkChild(node2.expression);
+  }
+  if (ts.isJsxFragment(node2)) return node2.children.every(checkChild);
+  const { attributes } = ts.isJsxElement(node2) ? node2.openingElement : node2;
+  const hasCopyableAttributes = attributes.properties.every((property) => {
+    const value = ts.isJsxSpreadAttribute(property) ? property.expression : property.initializer;
+    return value === void 0 || checkChild(value);
+  });
+  return hasCopyableAttributes && (!ts.isJsxElement(node2) || node2.children.every(checkChild));
+};
+var isDefined = (ts, node2) => {
+  const value = unwrapExpression(ts, node2);
+  if (ts.isNonNullExpression(value)) return isDefined(ts, value.expression);
+  if (ts.isBinaryExpression(value)) {
+    return !isAssignmentOperator(ts, value.operatorToken) && ![
+      ts.SyntaxKind.AmpersandAmpersandToken,
+      ts.SyntaxKind.BarBarToken,
+      ts.SyntaxKind.CommaToken,
+      ts.SyntaxKind.QuestionQuestionToken
+    ].includes(value.operatorToken.kind);
+  }
+  return ts.isNewExpression(value) || ts.isTypeOfExpression(value) || ts.isClassExpression(value) || ts.isLiteralExpression(value) || ts.isTemplateExpression(value) || ts.isPrefixUnaryExpression(value) || ts.isArrowFunction(value) || ts.isFunctionExpression(value) || ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value) || ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value) || ts.isJsxFragment(value) || value.kind === ts.SyntaxKind.TrueKeyword || value.kind === ts.SyntaxKind.FalseKeyword || value.kind === ts.SyntaxKind.NullKeyword;
+};
+var runsCode = (ts, node2) => ts.isCallExpression(node2) || ts.isNewExpression(node2) || ts.isTaggedTemplateExpression(node2) || ts.isAwaitExpression(node2) || ts.isDeleteExpression(node2) || ts.isDecorator(node2) || ts.isBinaryExpression(node2) && isAssignmentOperator(ts, node2.operatorToken) || (ts.isPrefixUnaryExpression(node2) || ts.isPostfixUnaryExpression(node2)) && isUpdateOperator(ts, node2.operator);
+var runsWhenEvaluated = (ts, node2) => {
+  if (ts.isFunctionLike(node2)) {
+    const isDecorated = [node2, ...node2.parameters].some(
+      (part2) => ts.canHaveDecorators(part2) && ts.getDecorators(part2) !== void 0
+    );
+    return isDecorated || node2.name !== void 0 && ts.isComputedPropertyName(node2.name) && runsWhenEvaluated(ts, node2.name);
+  }
+  return runsCode(ts, node2) || (ts.forEachChild(
+    node2,
+    (child) => runsWhenEvaluated(ts, child) || void 0
+  ) ?? false);
+};
+var isCopyable = (ts, node2, { allowsFunctions = false } = {}) => {
+  const checkChild = (child) => isCopyable(ts, child, { allowsFunctions });
+  if (ts.isIdentifier(node2) || ts.isStringLiteral(node2) || ts.isNumericLiteral(node2) || ts.isBigIntLiteral(node2) || ts.isNoSubstitutionTemplateLiteral(node2) || node2.kind === ts.SyntaxKind.TrueKeyword || node2.kind === ts.SyntaxKind.FalseKeyword || node2.kind === ts.SyntaxKind.NullKeyword || node2.kind === ts.SyntaxKind.ThisKeyword) {
+    return true;
+  }
+  if (ts.isArrowFunction(node2) || ts.isFunctionExpression(node2)) {
+    return allowsFunctions;
+  }
+  if (ts.isJsxText(node2) || ts.isJsxExpression(node2) || ts.isJsxSelfClosingElement(node2) || ts.isJsxElement(node2) || ts.isJsxFragment(node2)) {
+    return isCopyableJsx(ts, node2, checkChild);
+  }
+  if (ts.isTemplateExpression(node2)) {
+    return node2.templateSpans.every(({ expression }) => checkChild(expression));
+  }
+  if (ts.isElementAccessExpression(node2)) {
+    return checkChild(node2.expression) && checkChild(node2.argumentExpression);
+  }
+  if (ts.isPrefixUnaryExpression(node2)) {
+    return !isUpdateOperator(ts, node2.operator) && checkChild(node2.operand);
+  }
+  if (ts.isBinaryExpression(node2)) {
+    return !isAssignmentOperator(ts, node2.operatorToken) && checkChild(node2.left) && checkChild(node2.right);
+  }
+  if (ts.isConditionalExpression(node2)) {
+    return [node2.condition, node2.whenTrue, node2.whenFalse].every(checkChild);
+  }
+  return (ts.isPropertyAccessExpression(node2) || ts.isParenthesizedExpression(node2) || ts.isAsExpression(node2) || ts.isSatisfiesExpression(node2) || ts.isNonNullExpression(node2) || ts.isTypeOfExpression(node2) || ts.isVoidExpression(node2)) && checkChild(node2.expression);
+};
+
+// src/migrate-csf4/repairs/substitute.ts
 var SIMPLE_ARGUMENT = /^(?:[\w$.]+|'[^'\\]*'|"[^"\\]*"|`[^`\\$]*`)$/u;
+var escapeTemplateText = (text) => text.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
+var referenceEdit = (ts, node2, { binding, offset }) => {
+  const { parent } = node2;
+  const start = node2.getStart() - offset;
+  const end = node2.end - offset;
+  const argument = binding.node;
+  if (ts.isShorthandPropertyAssignment(parent)) {
+    return { end, start, text: `${node2.text}: ${binding.text}` };
+  }
+  if (ts.isTemplateSpan(parent) && // A tag function receives the text and the values apart.
+  !ts.isTaggedTemplateExpression(parent.parent.parent) && argument && (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)) && // A template reads a carriage return in its own text as a line feed.
+  !argument.text.includes("\r") && // Joined to the text around it, either end could form a new `${`, and an
+  // empty string would let the text on its two sides form one.
+  argument.text !== "" && !argument.text.startsWith("{") && !argument.text.endsWith("$")) {
+    const template = parent.parent;
+    const index = template.templateSpans.indexOf(parent);
+    const previous = index === 0 ? template.head : template.templateSpans[index - 1]?.literal;
+    const isOctal = /^\d/u.test(argument.text) && /(?<!\\)(?:\\\\)*\\0\$\{$/u.test(previous?.getText() ?? "");
+    if (!isOctal) {
+      return previous ? {
+        end: parent.literal.getStart() + 1 - offset,
+        start: previous.end - 2 - offset,
+        text: escapeTemplateText(argument.text)
+      } : void 0;
+    }
+  }
+  const isNumberRead = argument !== void 0 && ts.isNumericLiteral(argument) && ts.isPropertyAccessExpression(parent) && parent.expression === node2;
+  const text = SIMPLE_ARGUMENT.test(binding.text) && !isNumberRead ? binding.text : `(${binding.text})`;
+  return { end, start, text };
+};
+var unshadowed = (ts, node2, scope) => {
+  if (!ts.isFunctionLike(node2)) return scope;
+  const shadowed = new Set(
+    node2.parameters.flatMap((parameter) => boundNames(ts, parameter.name))
+  );
+  return [...scope.keys()].some((name) => shadowed.has(name)) ? new Map([...scope].filter(([name]) => !shadowed.has(name))) : scope;
+};
+var holds2 = (ts, node2, matches) => matches(node2) || (ts.forEachChild(node2, (child) => holds2(ts, child, matches) || void 0) ?? false);
+var writtenNames = (ts, file2) => {
+  const names = /* @__PURE__ */ new Set();
+  holds2(ts, file2, (node2) => {
+    if (ts.isIdentifier(node2) && isWritten(ts, node2)) names.add(node2.text);
+    return false;
+  });
+  return names;
+};
+var readsOuterThis = (ts, node2) => {
+  if (node2.kind === ts.SyntaxKind.ThisKeyword) return true;
+  if (ts.isFunctionLike(node2) && !ts.isArrowFunction(node2)) {
+    return node2.name !== void 0 && ts.isComputedPropertyName(node2.name) && readsOuterThis(ts, node2.name);
+  }
+  return ts.forEachChild(node2, (child) => readsOuterThis(ts, child) || void 0) ?? false;
+};
+var isRebound = (ts, node2, { reads, reassigned }) => {
+  const isInFunction = reads.some((read) => read.isInFunction);
+  const holdsThis = readsOuterThis(ts, node2);
+  const holdsReassigned = outsideReads(ts, node2).some(
+    (name) => reassigned.has(name)
+  );
+  return holdsThis && (isInFunction || reads.length > 1) || holdsReassigned && (isInFunction || reads.some((read) => read.isAfterEffect));
+};
+var isCalled = (ts, node2) => {
+  const { parent } = node2;
+  if (ts.isCallExpression(parent)) return parent.expression === node2;
+  if (ts.isTaggedTemplateExpression(parent)) return parent.tag === node2;
+  return (ts.isParenthesizedExpression(parent) || ts.isAsExpression(parent) || ts.isSatisfiesExpression(parent) || ts.isNonNullExpression(parent)) && isCalled(ts, parent);
+};
+var isMemberRead = (ts, argument) => {
+  if (!argument) return false;
+  const value = unwrapExpression(ts, argument);
+  if (ts.isNonNullExpression(value)) return isMemberRead(ts, value.expression);
+  return ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value);
+};
+var isConditional = (ts, node2, child) => {
+  if (ts.isConditionalExpression(node2)) return child !== node2.condition;
+  if (ts.isBinaryExpression(node2)) {
+    const { kind } = node2.operatorToken;
+    const isShortCircuit = [
+      ts.SyntaxKind.AmpersandAmpersandEqualsToken,
+      ts.SyntaxKind.AmpersandAmpersandToken,
+      ts.SyntaxKind.BarBarEqualsToken,
+      ts.SyntaxKind.BarBarToken,
+      ts.SyntaxKind.QuestionQuestionEqualsToken,
+      ts.SyntaxKind.QuestionQuestionToken
+    ].includes(kind);
+    return isShortCircuit && child === node2.right;
+  }
+  return ts.isOptionalChain(node2) && child !== node2.getChildAt(0);
+};
+var isReevaluated = (ts, bindings, {
+  reassigned,
+  references
+}) => {
+  const effectful = [];
+  const isRepeated = [...bindings].some(([name, { node: node2 }]) => {
+    if (!node2) return false;
+    const reads = references.filter((reference) => reference.name === name);
+    if (isRebound(ts, node2, { reads, reassigned })) return true;
+    if (isCopyable(ts, node2)) return false;
+    if (isCopyable(ts, node2, { allowsFunctions: true })) return reads.length > 1;
+    const isReadOnce = reads.length === 1 && reads.every(({ isDeferred }) => !isDeferred);
+    if (!runsWhenEvaluated(ts, node2)) return !isReadOnce;
+    effectful.push(name);
+    return !isReadOnce || reads.some(({ isAfterEffect }) => isAfterEffect);
+  });
+  const readOrder = references.map(({ name }) => name).filter((name) => effectful.includes(name));
+  return isRepeated || readOrder.some((name, index) => name !== effectful[index]);
+};
+var substitute = (ts, source, {
+  bindings,
+  literal: literal2,
+  reassigned
+}) => {
+  const edits = [];
+  const references = [];
+  const offset = literal2.getStart();
+  const unfit = [];
+  let hasRunCode = false;
+  const visit2 = (node2, scope, { isDeferred, isInFunction }) => {
+    const inner = unshadowed(ts, node2, scope);
+    const binding = ts.isIdentifier(node2) ? inner.get(node2.text) : void 0;
+    if (binding && ts.isIdentifier(node2) && !isNamePosition(ts, node2)) {
+      references.push({
+        isAfterEffect: hasRunCode,
+        isDeferred,
+        isInFunction,
+        name: node2.text
+      });
+      if (isWritten(ts, node2) || !fitsPosition(ts, node2, binding.text) || isCalled(ts, node2) && isMemberRead(ts, binding.node)) {
+        unfit.push(node2);
+      }
+      const edit = referenceEdit(ts, node2, { binding, offset });
+      if (edit) edits.push(edit);
+    }
+    const isBody = ts.isFunctionLike(node2) || ts.isClassLike(node2);
+    ts.forEachChild(node2, (child) => {
+      const isOutside = ts.isComputedPropertyName(child) || ts.isDecorator(child);
+      visit2(child, isOutside ? scope : inner, {
+        isDeferred: isDeferred || isBody || isConditional(ts, node2, child),
+        isInFunction: isInFunction || isBody
+      });
+    });
+    const runs = isBody ? runsWhenEvaluated : runsCode;
+    if (!isInFunction && runs(ts, node2)) hasRunCode = true;
+  };
+  visit2(literal2, bindings, { isDeferred: false, isInFunction: false });
+  return unfit.length > 0 || isReevaluated(ts, bindings, { reassigned, references }) ? void 0 : applyEdits(source.slice(offset, literal2.end), edits);
+};
+
+// src/migrate-csf4/repairs/inline-factories.ts
 var returnedObject = (ts, factory) => {
   const { body } = factory.node;
   if (!body) return void 0;
@@ -55908,71 +56159,30 @@ var returnedObject = (ts, factory) => {
   const object2 = isStoryCall && storyArgument ? unwrapExpression(ts, storyArgument) : value;
   return ts.isObjectLiteralExpression(object2) ? object2 : void 0;
 };
-var escapeTemplateText = (text) => text.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
-var referenceEdit = (ts, node2, { binding, offset }) => {
-  const { parent } = node2;
-  const start = node2.getStart() - offset;
-  const end = node2.end - offset;
-  const argument = binding.node;
-  if (ts.isShorthandPropertyAssignment(parent)) {
-    return { end, start, text: `${node2.text}: ${binding.text}` };
-  }
-  if (ts.isTemplateSpan(parent) && argument && (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument))) {
-    const template = parent.parent;
-    const index = template.templateSpans.indexOf(parent);
-    const previous = index === 0 ? template.head : template.templateSpans[index - 1]?.literal;
-    return previous ? {
-      end: parent.literal.getStart() + 1 - offset,
-      start: previous.end - 2 - offset,
-      text: escapeTemplateText(argument.text)
-    } : void 0;
-  }
-  const text = SIMPLE_ARGUMENT.test(binding.text) ? binding.text : `(${binding.text})`;
-  return { end, start, text };
-};
-var unshadowed = (ts, node2, scope) => {
-  if (!ts.isFunctionLike(node2)) return scope;
-  const shadowed = new Set(
-    node2.parameters.flatMap((parameter) => boundNames(ts, parameter.name))
-  );
-  return [...scope.keys()].some((name) => shadowed.has(name)) ? new Map([...scope].filter(([name]) => !shadowed.has(name))) : scope;
-};
-var substitute = (ts, source, { bindings, literal: literal2 }) => {
-  const edits = [];
-  const refused2 = [];
-  const offset = literal2.getStart();
-  const visit2 = (node2, scope) => {
-    const inner = unshadowed(ts, node2, scope);
-    const binding = ts.isIdentifier(node2) ? inner.get(node2.text) : void 0;
-    if (binding && ts.isIdentifier(node2) && !isNamePosition(ts, node2)) {
-      if (isWritten(ts, node2) || !fitsPosition(ts, node2, binding.text)) {
-        refused2.push(node2);
-      }
-      const edit = referenceEdit(ts, node2, { binding, offset });
-      if (edit) edits.push(edit);
-    }
-    ts.forEachChild(node2, (child) => {
-      visit2(child, inner);
-    });
-  };
-  visit2(literal2, bindings);
-  return refused2.length > 0 ? void 0 : applyEdits(source.slice(offset, literal2.end), edits);
-};
 var metaNameOf = (ts, file2) => {
   const previewImport = findPreviewImport(ts, file2);
   return (previewImport && findMetaBinding(ts, file2, previewImport.name)?.name) ?? "meta";
 };
-var bindArguments = (source, { call, factory }) => new Map(
-  factory.node.parameters.map((parameter, index) => {
-    const argument = call.arguments[index] ?? parameter.initializer;
+var bindArguments = (ts, source, { call, factory }) => {
+  const bound = factory.node.parameters.map((parameter, index) => {
+    const passed = call.arguments[index];
+    const isDefaulted = isOmitted(ts, passed);
+    const argument = isDefaulted ? parameter.initializer : passed;
     const text = argument ? source.slice(argument.getStart(), argument.end) : "undefined";
-    return [parameter.name.getText(), { node: argument, text }];
-  })
-);
+    return {
+      entry: [parameter.name.getText(), { node: argument, text }],
+      isDefaulted
+    };
+  });
+  return new Map(
+    bound.toSorted((a, b) => Number(a.isDefaulted) - Number(b.isDefaulted)).map(({ entry }) => entry)
+  );
+};
 var inlineEdits = (ts, source, {
   declaration,
   functions,
-  metaName
+  metaName,
+  reassigned
 }) => {
   const { initializer: initializer3 } = declaration;
   const built = factoryCallOf(ts, initializer3, functions);
@@ -55981,13 +56191,26 @@ var inlineEdits = (ts, source, {
   const literal2 = returnedObject(ts, factory);
   const plainCall = factory.node.parameters.every(
     (parameter) => ts.isIdentifier(parameter.name) && !parameter.dotDotDotToken
-  ) && !call.arguments.some((argument) => ts.isSpreadElement(argument));
+  ) && !call.arguments.some(
+    (argument) => ts.isSpreadElement(argument) || // `void fn()` gives the default and still runs `fn`.
+    ts.isVoidExpression(unwrapExpression(ts, argument)) && !isOmitted(ts, argument)
+  ) && // Inlining drops an argument past the last parameter, side effects included.
+  call.arguments.slice(factory.node.parameters.length).every((argument) => isCopyable(ts, argument)) && // An argument that may be `undefined` would lose the parameter's default.
+  factory.node.parameters.every(({ initializer: fallback }, index) => {
+    const passed = call.arguments[index];
+    return !fallback || !passed || isOmitted(ts, passed) || isDefined(ts, passed);
+  });
   if (!literal2 || !plainCall) return void 0;
-  const bindings = bindArguments(source, built);
-  if (hasDependentDefault(ts, { ...built, bindings }) || isCaptured(ts, literal2, bindings)) {
+  const bindings = bindArguments(ts, source, built);
+  const moved = [literal2, ...[...bindings.values()].map(({ node: node2 }) => node2)];
+  if (hasDependentDefault(ts, { ...built, bindings }) || isCaptured(ts, literal2, bindings) || moved.some((node2) => node2 && readsFactoryScope(ts, node2, factory))) {
     return void 0;
   }
-  const objectText = substitute(ts, source, { bindings, literal: literal2 });
+  const objectText = substitute(ts, source, {
+    bindings,
+    literal: literal2,
+    reassigned
+  });
   if (objectText === void 0) return void 0;
   return {
     edits: [
@@ -56009,11 +56232,17 @@ var inlineFactoryExports = (ts, source, { exportNames, filePath }) => {
   const refusedExports = [];
   const edits = [];
   const used = /* @__PURE__ */ new Set();
+  const reassigned = writtenNames(ts, file2);
   const targets = exportedDeclarations(ts, file2).filter(
     ({ declaration, name }) => exportNames.includes(name) && factoryCallOf(ts, declaration.initializer, functions)
   );
   for (const { declaration, name } of targets) {
-    const inlined = inlineEdits(ts, source, { declaration, functions, metaName });
+    const inlined = inlineEdits(ts, source, {
+      declaration,
+      functions,
+      metaName,
+      reassigned
+    });
     if (inlined) {
       edits.push(...inlined.edits);
       used.add(inlined.factory.name);
@@ -56023,14 +56252,16 @@ var inlineFactoryExports = (ts, source, { exportNames, filePath }) => {
     } else {
       refusedExports.push(name);
       notes.push(
-        `could not inline the factory-built story ${name}: its factory is not a plain object factory, or inlining it would change what a parameter or argument means or put an argument where it is not valid code`
+        `could not inline the factory-built story ${name}: its factory is not a plain object factory or reads its own \`arguments\` or type parameter, or an argument that may be undefined is passed for a parameter with a default, or inlining it would change what a parameter or argument means or how often or in what order an argument is evaluated, or put an argument where it is not valid code`
       );
     }
   }
   const inlinedSource = applyEdits(source, edits);
   const after = parseSource(ts, inlinedSource, filePath);
   const removals = [...topLevelFunctions(ts, after).values()].filter(
-    (factory) => used.has(factory.name) && countIdentifiers(ts, after, factory.name) === 1
+    (factory) => used.has(factory.name) && countIdentifiers(ts, after, factory.name) === 1 && // Another file may import an exported factory.
+    !hasModifier(ts, factory.statement, ts.SyntaxKind.ExportKeyword) && // Removing the statement would take the values declared beside it.
+    !(ts.isVariableStatement(factory.statement) && factory.statement.declarationList.declarations.length > 1)
   ).map(
     (factory) => removeStatementEdit(ts, inlinedSource, factory.statement)
   );
@@ -65026,8 +65257,8 @@ var findHighestUnderCeiling = (versions, ceiling) => {
   }
   return best?.raw;
 };
-var applyHoldCap = (params, holds2, getVersions) => {
-  const ceiling = holds2.get(params.name);
+var applyHoldCap = (params, holds3, getVersions) => {
+  const ceiling = holds3.get(params.name);
   if (ceiling === void 0) return { kind: "pass" };
   if (matchesCeilingPrefix(params.latest, ceiling)) return { kind: "pass" };
   const capped = findHighestUnderCeiling(getVersions(params.name), ceiling);
@@ -65091,13 +65322,13 @@ var createVersionFetcher = (cwd, pnpmRunner) => {
   };
 };
 var adjustOutdatedEntry = (entry, context) => {
-  const { cooldown, getVersions, holds: holds2, pkg } = context;
+  const { cooldown, getVersions, holds: holds3, pkg } = context;
   const eslintDecision = applyEslintCap(entry, getVersions);
   if (eslintDecision.kind === "drop") return { kind: "dropped" };
   const eslintLatest = eslintDecision.kind === "rewrite" ? eslintDecision.latest : entry.latest;
   const holdDecision = applyHoldCap(
     { current: entry.current, latest: eslintLatest, name: entry.name },
-    holds2,
+    holds3,
     getVersions
   );
   if (holdDecision.kind === "drop") {
@@ -65150,7 +65381,7 @@ var adjustOutdatedEntry = (entry, context) => {
 
 // src/update-deps/run-compute-waves.ts
 var expandGroupSibling = (siblingName, group, context) => {
-  const { cooldown, getVersions, holds: holds2, pkg, pnpmRunner } = context;
+  const { cooldown, getVersions, holds: holds3, pkg, pnpmRunner } = context;
   const spec = lookupSpec(pkg, siblingName);
   const current = readInstalledVersion(cooldown.cwd, siblingName) ?? (spec === void 0 ? "" : stripRange(spec));
   const latest = fetchLatestVersion(siblingName, cooldown.cwd, pnpmRunner);
@@ -65167,7 +65398,7 @@ var expandGroupSibling = (siblingName, group, context) => {
   }
   const holdDecision = applyHoldCap(
     { current, latest, name: siblingName },
-    holds2,
+    holds3,
     getVersions
   );
   if (holdDecision.kind === "drop") {
@@ -65310,8 +65541,8 @@ var mergeManifests = (rootPackage, pkg) => ({
 });
 var buildWorkspaceWaves = (args) => {
   const { entries, expandContext, workspace } = args;
-  const { cooldown, getVersions, holds: holds2, pkg } = expandContext;
-  const adjustContext = { cooldown, getVersions, holds: holds2, pkg };
+  const { cooldown, getVersions, holds: holds3, pkg } = expandContext;
+  const adjustContext = { cooldown, getVersions, holds: holds3, pkg };
   const adjusted = [];
   const skipped2 = [];
   for (const entry of entries) {
@@ -65365,13 +65596,13 @@ var computeUpdates = (options) => {
     pnpmRunner,
     repoRoot
   });
-  const holds2 = readUpdateDepsHolds(rootPackage);
+  const holds3 = readUpdateDepsHolds(rootPackage);
   const appWaves = buildWorkspaceWaves({
     entries: raw,
     expandContext: {
       cooldown,
       getVersions: createVersionFetcher(packageDir, pnpmRunner),
-      holds: holds2,
+      holds: holds3,
       pkg,
       pnpmRunner
     },
@@ -65388,7 +65619,7 @@ var computeUpdates = (options) => {
       expandContext: {
         cooldown: { ...cooldown, cwd: memberDirectory },
         getVersions: createVersionFetcher(memberDirectory, pnpmRunner),
-        holds: holds2,
+        holds: holds3,
         pkg: readPackageJson(memberDirectory),
         pnpmRunner
       },

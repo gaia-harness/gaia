@@ -13,7 +13,7 @@ import {inlineFactoryExports} from './inline-factories.js';
 import {restoreLeadingComment} from './leading-comment.js';
 import {restoreMetaArgsType, stabilizePreviewImport} from './story-rewrites.js';
 
-/** Repairs a story's codemod output; `notes` names each repair applied. */
+/** Repairs a story's codemod output; `notes` names each repair applied and each one refused. */
 /* eslint-disable max-params -- the frozen repair contract the migration command codes against */
 export const repairStoryFile = (
   ts: Ts,

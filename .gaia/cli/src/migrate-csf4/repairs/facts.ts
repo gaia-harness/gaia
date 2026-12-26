@@ -110,7 +110,11 @@ export const capturePreCodemodFacts = (
   };
 };
 
-/** Each export of `file`, under its exported name, with its local initializer. */
+/**
+ * Each export of `file` by a variable statement or an export list, under its
+ * exported name, with its local initializer. Functions, classes, `export
+ * default` statements and re-exports from another module are not covered.
+ */
 const exportedInitializers = (
   ts: Ts,
   file: SourceFile
@@ -193,12 +197,30 @@ const storyNameFilter = (
   return (name) => (included?.(name) ?? true) && !excluded?.(name);
 };
 
+/** The call an initializer is or reads a member from, at any depth and through any `!`. */
+const callBehind = (
+  ts: Ts,
+  initializer: Expression
+): CallExpression | undefined => {
+  let current = unwrapExpression(ts, initializer);
+
+  while (
+    ts.isNonNullExpression(current) ||
+    ts.isPropertyAccessExpression(current) ||
+    ts.isElementAccessExpression(current)
+  ) {
+    current = unwrapExpression(ts, current.expression);
+  }
+
+  return ts.isCallExpression(current) ? current : undefined;
+};
+
 /**
- * The story exports of a CSF4 file still built by a call Storybook's indexer
- * does not read as a story: any call but `<meta>.story(...)`, `.extend(...)`
- * or `.test(...)`. This covers a factory another file defines, which no inline
- * can reach. Returns `known` with each such export added, and a note for each
- * one added.
+ * Finds the stories in a CSF4 file that Storybook's indexer will not list,
+ * because a call other than `<meta>.story(...)`, `.extend(...)` or
+ * `.test(...)` builds them. Such a call can be to a factory another file
+ * defines, which no inline can reach. Returns `known` plus each newly found
+ * export name, with a note for each one added.
  */
 export const unindexedStoryExports = (
   ts: Ts,
@@ -213,9 +235,12 @@ export const unindexedStoryExports = (
   const isStory = storyNameFilter(ts, meta.call);
   const added = exportedInitializers(ts, file)
     .filter(({initializer, name}) => {
-      const call = initializer && unwrapExpression(ts, initializer);
+      const call = initializer && callBehind(ts, initializer);
 
-      if (!call || !ts.isCallExpression(call) || !isStory(name)) return false;
+      if (!call) return false;
+
+      // The default export is the meta, never a story.
+      if (name === 'default' || !isStory(name)) return false;
       const callee = call.expression;
 
       if (!ts.isPropertyAccessExpression(callee)) return true;

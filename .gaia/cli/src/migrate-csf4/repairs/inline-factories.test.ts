@@ -1,24 +1,12 @@
 import {describe, expect, test} from 'vitest';
-import {repair} from './repairs-fixture.js';
+import {repair, repairCall, repairDefaulted} from './repairs-fixture.js';
 
 /** A one-story file whose factory sets `format` to `nested`, repaired. */
-const repairNested = (nested: string, argument = "'info'"): string => {
-  const original = `import type {Meta, StoryObj} from '@storybook/react-vite';
-import Badge from '..';
-
-const meta = {component: Badge} satisfies Meta<typeof Badge>;
-
-export default meta;
-
-type Story = StoryObj<typeof meta>;
-
-const badgeStory = (id: string): Story => ({args: {format: ${nested}}});
-
-export const Info: Story = badgeStory(${argument});
-`;
-
-  return repair(original, original).source;
-};
+const repairNested = (nested: string, argument = "'info'"): string =>
+  repairCall(
+    `(id: string): Story => ({args: {format: ${nested}}})`,
+    `badgeStory(${argument})`
+  );
 
 describe('repairStoryFile inlining a factory whose nested functions reuse its parameter name', () => {
   test.each([
@@ -127,6 +115,12 @@ describe('repairStoryFile inlining a factory whose nested functions may bind a n
     ).toContain(`{format: (items) => items.map((row) => (${argument}))}`);
   });
 
+  test('does not count an HTML tag of a nested parameter name as a read', () => {
+    expect(repairNested('[(row) => row, id]', '<row></row>')).toContain(
+      '{format: [(row) => row, (<row></row>)]}'
+    );
+  });
+
   test('leaves the story alone when an argument also reads the name outside', () => {
     expect(
       repairNested('(items) => items.map((row) => id)', '[row, (row) => row]')
@@ -148,6 +142,8 @@ describe('repairStoryFile inlining a factory whose parameter is a JSX tag or rea
     ['a typeof given a keyword literal', '(row: typeof id) => row', 'true'],
     ['a qualified typeof given a string', '(row: typeof id.x) => row', "'a'"],
     ['a type name', '() => { let row: id; }', 'color'],
+    ['a tag given a call', '() => <Id />', 'styled()'],
+    ['a member tag given a string', '() => <Id.Star />', "'x'"],
   ])('leaves the story alone for %s', (_label, nested, argument) => {
     const parameter = nested.includes('<Id') ? 'Id' : 'id';
     const original = `const meta = {component: Badge};
@@ -212,6 +208,49 @@ export const Info = badgeStory(${argument});
   });
 });
 
+describe('repairStoryFile inlining past a method that runs code as it is defined', () => {
+  test.each([
+    '[nextId()]() {}',
+    'get [nextId()]() { return 1; }',
+    'Row: class { @tag(nextId()) id() {} }',
+    'Row: class { id(@tag(nextId()) row) {} }',
+    'Row: class { @tag id() {} }',
+  ])('leaves the story alone for %s before a call argument', (member) => {
+    expect(
+      repairCall(
+        `(value) => ({args: {${member}, value}})`,
+        'badgeStory(nextId())'
+      )
+    ).toContain('badgeStory(nextId())');
+  });
+});
+
+describe('repairStoryFile inlining a name read outside the method whose parameter shares it', () => {
+  test.each([
+    ['a computed name', '{[row](row) {}}', "{['x'](row) {}}"],
+    [
+      'a decorator',
+      'class { @tag(row) id(row) {} }',
+      "class { @tag('x') id(row) {} }",
+    ],
+  ])('substitutes the parameter in %s', (_label, read, inlined) => {
+    expect(
+      repairCall(`(row) => ({args: {value: ${read}}})`, "badgeStory('x')")
+    ).toContain(`{value: ${inlined}}`);
+  });
+
+  test('leaves the story alone when an argument reads a reassigned variable there', () => {
+    const argument = '() => ({[row](row) {}})';
+
+    expect(
+      repairCall(
+        "(onPick) => ({render: () => use(onPick())});\nlet row = 'a';\nrow = 'b'",
+        `badgeStory(${argument})`
+      )
+    ).toContain(`badgeStory(${argument})`);
+  });
+});
+
 describe('repairStoryFile inlining a factory whose parameter is named meta', () => {
   test('leaves import.meta as it is', () => {
     const original = `const meta = {component: Badge};
@@ -228,25 +267,6 @@ export const Env = envStory('x');
     );
   });
 });
-
-/** A factory whose second parameter defaults to its first, called with `call`. */
-const repairDefaulted = (call: string): string => {
-  const original = `import type {Meta, StoryObj} from '@storybook/react-vite';
-import Badge from '..';
-
-const meta = {component: Badge} satisfies Meta<typeof Badge>;
-
-export default meta;
-
-type Story = StoryObj<typeof meta>;
-
-const badgeStory = (label: string, title = label): Story => ({args: {title}});
-
-export const Info: Story = ${call};
-`;
-
-  return repair(original, original).source;
-};
 
 describe('repairStoryFile inlining a factory that does more than read its parameters', () => {
   test.each([

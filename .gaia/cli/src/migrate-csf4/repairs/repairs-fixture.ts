@@ -1,7 +1,7 @@
 import ts from 'typescript';
 /**
  * Test support for the repair suites: the repository root, the committed
- * migration fixtures, a file from the checkout, and the story repair run.
+ * migration fixtures, a file from the checkout, and the story repair runs.
  */
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -32,4 +32,30 @@ export const repair = (codemodOutput: string, original: string) =>
     original,
     capturePreCodemodFacts(ts, original, FILE),
     FILE
+  );
+
+/** A one-story file built by `factory`, called as `call`, repaired. */
+export const repairCall = (factory: string, call: string): string => {
+  const original = `import type {Meta, StoryObj} from '@storybook/react-vite';
+import Badge from '..';
+
+const meta = {component: Badge} satisfies Meta<typeof Badge>;
+
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+const badgeStory = ${factory};
+
+export const Info: Story = ${call};
+`;
+
+  return repair(original, original).source;
+};
+
+/** A factory whose second parameter defaults to its first, called with `call`. */
+export const repairDefaulted = (call: string): string =>
+  repairCall(
+    '(label: string, title = label): Story => ({args: {title}})',
+    call
   );

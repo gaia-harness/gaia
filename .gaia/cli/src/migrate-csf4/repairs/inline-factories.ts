@@ -7,8 +7,6 @@
  */
 import type {
   CallExpression,
-  Identifier,
-  Node,
   ObjectLiteralExpression,
   SourceFile,
   VariableDeclaration,
@@ -19,29 +17,27 @@ import {
   factoryCallOf,
   findMetaBinding,
   findPreviewImport,
+  hasModifier,
   parseSource,
   topLevelFunctions,
   unwrapExpression,
 } from './ast.js';
 import type {StoryFactory, Ts} from './ast.js';
+import {isCopyable, isDefined} from './copyable.js';
 import {
-  boundNames,
-  fitsPosition,
   hasDependentDefault,
   isCaptured,
-  isNamePosition,
-  isWritten,
+  isOmitted,
+  readsFactoryScope,
 } from './parameter-bindings.js';
-import type {Binding, Bindings} from './parameter-bindings.js';
+import type {Bindings} from './parameter-bindings.js';
+import {substitute, writtenNames} from './substitute.js';
 import {
   applyEdits,
   dropTypeAnnotation,
   removeStatementEdit,
 } from './text-edits.js';
 import type {TextEdit} from './text-edits.js';
-
-/** An argument that needs no parentheses wherever it is substituted. */
-const SIMPLE_ARGUMENT = /^(?:[\w$.]+|'[^'\\]*'|"[^"\\]*"|`[^`\\$]*`)$/u;
 
 /** The object literal a factory returns, unwrapping a `meta.story(...)` wrapper. */
 const returnedObject = (
@@ -73,101 +69,6 @@ const returnedObject = (
   return ts.isObjectLiteralExpression(object) ? object : undefined;
 };
 
-const escapeTemplateText = (text: string): string =>
-  text.replaceAll('\\', '\\\\').replaceAll('`', '\\`').replaceAll('${', '\\${');
-
-/** The edit replacing one parameter reference, relative to `offset`. */
-const referenceEdit = (
-  ts: Ts,
-  node: Identifier,
-  {binding, offset}: {binding: Binding; offset: number}
-): TextEdit | undefined => {
-  const {parent} = node;
-  const start = node.getStart() - offset;
-  const end = node.end - offset;
-  const argument = binding.node;
-
-  if (ts.isShorthandPropertyAssignment(parent)) {
-    return {end, start, text: `${node.text}: ${binding.text}`};
-  }
-
-  if (
-    ts.isTemplateSpan(parent) &&
-    argument &&
-    (ts.isStringLiteral(argument) ||
-      ts.isNoSubstitutionTemplateLiteral(argument))
-  ) {
-    const template = parent.parent;
-    const index = template.templateSpans.indexOf(parent);
-    const previous =
-      index === 0 ? template.head : template.templateSpans[index - 1]?.literal;
-
-    // `${` closes the text before the span and `}` opens the text after it,
-    // so the replaced range runs from the one to the other.
-    return previous ?
-        {
-          end: parent.literal.getStart() + 1 - offset,
-          start: previous.end - 2 - offset,
-          text: escapeTemplateText(argument.text),
-        }
-      : undefined;
-  }
-  const text =
-    SIMPLE_ARGUMENT.test(binding.text) ? binding.text : `(${binding.text})`;
-
-  return {end, start, text};
-};
-
-/** `scope` without the names a function's own parameters shadow. */
-const unshadowed = (ts: Ts, node: Node, scope: Bindings): Bindings => {
-  if (!ts.isFunctionLike(node)) return scope;
-  const shadowed = new Set(
-    node.parameters.flatMap((parameter) => boundNames(ts, parameter.name))
-  );
-
-  return [...scope.keys()].some((name) => shadowed.has(name)) ?
-      new Map([...scope].filter(([name]) => !shadowed.has(name)))
-    : scope;
-};
-
-/**
- * `literal`'s text with each parameter reference replaced by its argument, or
- * undefined when a parameter is written to, or stands where its argument's
- * text cannot.
- */
-const substitute = (
-  ts: Ts,
-  source: string,
-  {bindings, literal}: {bindings: Bindings; literal: ObjectLiteralExpression}
-): string | undefined => {
-  const edits: TextEdit[] = [];
-  const refused: Node[] = [];
-  const offset = literal.getStart();
-
-  const visit = (node: Node, scope: Bindings): void => {
-    const inner = unshadowed(ts, node, scope);
-    const binding = ts.isIdentifier(node) ? inner.get(node.text) : undefined;
-
-    if (binding && ts.isIdentifier(node) && !isNamePosition(ts, node)) {
-      if (isWritten(ts, node) || !fitsPosition(ts, node, binding.text)) {
-        refused.push(node);
-      }
-      const edit = referenceEdit(ts, node, {binding, offset});
-
-      if (edit) edits.push(edit);
-    }
-    ts.forEachChild(node, (child) => {
-      visit(child, inner);
-    });
-  };
-
-  visit(literal, bindings);
-
-  return refused.length > 0 ?
-      undefined
-    : applyEdits(source.slice(offset, literal.end), edits);
-};
-
 const metaNameOf = (ts: Ts, file: SourceFile): string => {
   const previewImport = findPreviewImport(ts, file);
 
@@ -177,22 +78,34 @@ const metaNameOf = (ts: Ts, file: SourceFile): string => {
   );
 };
 
-/** Each parameter of the factory bound to its call argument or default. */
+/**
+ * Each parameter of the factory bound to its call argument or default, in the
+ * order a call evaluates them: every passed argument, then each default.
+ */
 const bindArguments = (
+  ts: Ts,
   source: string,
   {call, factory}: {call: CallExpression; factory: StoryFactory}
-): Bindings =>
-  new Map(
-    factory.node.parameters.map((parameter, index) => {
-      const argument = call.arguments[index] ?? parameter.initializer;
-      const text =
-        argument ?
-          source.slice(argument.getStart(), argument.end)
-        : 'undefined';
+): Bindings => {
+  const bound = factory.node.parameters.map((parameter, index) => {
+    const passed = call.arguments[index];
+    const isDefaulted = isOmitted(ts, passed);
+    const argument = isDefaulted ? parameter.initializer : passed;
+    const text =
+      argument ? source.slice(argument.getStart(), argument.end) : 'undefined';
 
-      return [parameter.name.getText(), {node: argument, text}] as const;
-    })
+    return {
+      entry: [parameter.name.getText(), {node: argument, text}] as const,
+      isDefaulted,
+    };
+  });
+
+  return new Map(
+    bound
+      .toSorted((a, b) => Number(a.isDefaulted) - Number(b.isDefaulted))
+      .map(({entry}) => entry)
   );
+};
 
 /** The edits inlining one factory-built export, or undefined when it cannot be. */
 const inlineEdits = (
@@ -202,10 +115,12 @@ const inlineEdits = (
     declaration,
     functions,
     metaName,
+    reassigned,
   }: {
     declaration: VariableDeclaration;
     functions: Map<string, StoryFactory>;
     metaName: string;
+    reassigned: ReadonlySet<string>;
   }
 ): undefined | {edits: TextEdit[]; factory: StoryFactory} => {
   const {initializer} = declaration;
@@ -218,18 +133,43 @@ const inlineEdits = (
     factory.node.parameters.every(
       (parameter) =>
         ts.isIdentifier(parameter.name) && !parameter.dotDotDotToken
-    ) && !call.arguments.some((argument) => ts.isSpreadElement(argument));
+    ) &&
+    !call.arguments.some(
+      (argument) =>
+        ts.isSpreadElement(argument) ||
+        // `void fn()` gives the default and still runs `fn`.
+        (ts.isVoidExpression(unwrapExpression(ts, argument)) &&
+          !isOmitted(ts, argument))
+    ) &&
+    // Inlining drops an argument past the last parameter, side effects included.
+    call.arguments
+      .slice(factory.node.parameters.length)
+      .every((argument) => isCopyable(ts, argument)) &&
+    // An argument that may be `undefined` would lose the parameter's default.
+    factory.node.parameters.every(({initializer: fallback}, index) => {
+      const passed = call.arguments[index];
+
+      return (
+        !fallback || !passed || isOmitted(ts, passed) || isDefined(ts, passed)
+      );
+    });
 
   if (!literal || !plainCall) return undefined;
-  const bindings = bindArguments(source, built);
+  const bindings = bindArguments(ts, source, built);
+  const moved = [literal, ...[...bindings.values()].map(({node}) => node)];
 
   if (
     hasDependentDefault(ts, {...built, bindings}) ||
-    isCaptured(ts, literal, bindings)
+    isCaptured(ts, literal, bindings) ||
+    moved.some((node) => node && readsFactoryScope(ts, node, factory))
   ) {
     return undefined;
   }
-  const objectText = substitute(ts, source, {bindings, literal});
+  const objectText = substitute(ts, source, {
+    bindings,
+    literal,
+    reassigned,
+  });
 
   if (objectText === undefined) return undefined;
 
@@ -259,6 +199,7 @@ export const inlineFactoryExports = (
   const refusedExports: string[] = [];
   const edits: TextEdit[] = [];
   const used = new Set<string>();
+  const reassigned = writtenNames(ts, file);
   const targets = exportedDeclarations(ts, file).filter(
     ({declaration, name}) =>
       exportNames.includes(name) &&
@@ -266,7 +207,12 @@ export const inlineFactoryExports = (
   );
 
   for (const {declaration, name} of targets) {
-    const inlined = inlineEdits(ts, source, {declaration, functions, metaName});
+    const inlined = inlineEdits(ts, source, {
+      declaration,
+      functions,
+      metaName,
+      reassigned,
+    });
 
     if (inlined) {
       edits.push(...inlined.edits);
@@ -277,7 +223,7 @@ export const inlineFactoryExports = (
     } else {
       refusedExports.push(name);
       notes.push(
-        `could not inline the factory-built story ${name}: its factory is not a plain object factory, or inlining it would change what a parameter or argument means or put an argument where it is not valid code`
+        `could not inline the factory-built story ${name}: its factory is not a plain object factory or reads its own \`arguments\` or type parameter, or an argument that may be undefined is passed for a parameter with a default, or inlining it would change what a parameter or argument means or how often or in what order an argument is evaluated, or put an argument where it is not valid code`
       );
     }
   }
@@ -287,7 +233,14 @@ export const inlineFactoryExports = (
     .filter(
       (factory) =>
         used.has(factory.name) &&
-        countIdentifiers(ts, after, factory.name) === 1
+        countIdentifiers(ts, after, factory.name) === 1 &&
+        // Another file may import an exported factory.
+        !hasModifier(ts, factory.statement, ts.SyntaxKind.ExportKeyword) &&
+        // Removing the statement would take the values declared beside it.
+        !(
+          ts.isVariableStatement(factory.statement) &&
+          factory.statement.declarationList.declarations.length > 1
+        )
     )
     .map((factory) =>
       removeStatementEdit(ts, inlinedSource, factory.statement)

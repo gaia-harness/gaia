@@ -44,7 +44,7 @@ export type Repairs = {
     filePath: string
   ) => {
     notes: readonly string[];
-    /** Factory-built exports left as factory calls, which Storybook drops. */
+    /** Factory-built exports left as written, which Storybook drops. */
     refusedExports?: readonly string[];
     source: string;
   };
