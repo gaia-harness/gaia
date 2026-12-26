@@ -94,8 +94,8 @@ export type Finding = {
    */
   discardedTestTargets?: string[];
   /**
-   * The accepted finding's summary, when its echoed key or the text a prose
-   * finding quotes settled this one though the two summaries differ.
+   * When set, the summary of the accepted finding that settled this one, which
+   * differs from its own.
    */
   echoedAccept?: string;
   failureScenario: string;

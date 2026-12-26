@@ -102,19 +102,18 @@ export const replacedFindings = (
 ): Pick<AuditRecord, 'replaced_findings'> => {
   const record = recordAtHead(context);
 
-  if (
-    record === undefined ||
-    (record.verdict === 'clean' && isCodeReviewed(record))
-  ) {
-    return {};
-  }
+  if (record === undefined) return {};
 
-  // `park` holds what the interrupted run itself replaced, so a record that
-  // names that already is not read twice.
-  const kept = [
-    ...(record.findings ?? []),
-    ...(record.replaced_findings ?? record.park?.findings ?? []),
-  ].filter(({summary}) => !isProseSummary(summary));
+  const {findings = [], park, replaced_findings: replaced, verdict} = record;
+  // A clean code review settles its own fixes and all it replaced, but not
+  // what it left standing.
+  const unsettled =
+    verdict === 'clean' && isCodeReviewed(record) ?
+      findings.filter(({outcome}) => outcome !== 'fixed')
+      // `park` holds what the interrupted run itself replaced, so a record
+      // that names that already is not read twice.
+    : [...findings, ...(replaced ?? park?.findings ?? [])];
+  const kept = unsettled.filter(({summary}) => !isProseSummary(summary));
 
   return kept.length === 0 ? {} : {replaced_findings: kept};
 };

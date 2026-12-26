@@ -5,6 +5,7 @@ import {parkedIds, parkedMinors, parkedStanding} from '../parked-minors.js';
 import {proseSummary} from '../prose-summary.js';
 import {publishVerdict} from '../publish.js';
 import type {AuditRecord} from '../record.js';
+import type {Finding} from '../state.js';
 import type {TierPlan} from '../tier.js';
 import {fakeEffects} from './fake-effects.js';
 import type {FakeEffects} from './fake-effects.js';
@@ -48,14 +49,19 @@ const wordingLeft: Run = {
   ],
   verdict: 'parked',
 };
+const reviewedLeaving = (outcome: Finding['outcome']): Run => ({
+  findings: [finding({outcome, severity: 'Minor'})],
+  reviewedHead: HEAD,
+  verdict: 'clean',
+});
 const interrupted: Run = {verdict: 'interrupted'};
 // What a rerun that a person's accepts end publishes.
 const accepted: Run = {verdict: 'clean'};
 
 describe('a run that writes its record over an earlier one at the same head', () => {
   // The rule: what the earlier run left that is not about wording, fixed or
-  // standing, still counts, unless that run or a later one ended clean and
-  // reviewed code.
+  // standing, still counts until a later run ends clean and reviews code. A
+  // clean code review also settles its own fixes and what it replaced.
   test.each<[string, Run[], TierPlan['tier']]>([
     ['accepts over a claimed fix', [claimed, accepted], 'full'],
     ['accepts over a standing finding', [standing, accepted], 'full'],
@@ -80,6 +86,21 @@ describe('a run that writes its record over an earlier one at the same head', ()
     [
       'an interruption over a clean code review',
       [claimed, {...accepted, ...FULL_REVIEW}, interrupted],
+      'prose',
+    ],
+    [
+      'an interruption over a clean code review that fixed a finding',
+      [reviewedLeaving('fixed'), interrupted],
+      'prose',
+    ],
+    [
+      'an interruption over a clean code review that left a finding standing',
+      [reviewedLeaving('recorded'), interrupted],
+      'full',
+    ],
+    [
+      'a clean code review over what an earlier one left standing',
+      [reviewedLeaving('recorded'), {...accepted, ...FULL_REVIEW}],
       'prose',
     ],
   ])('%s', (_name, runs, tier) => {

@@ -185,6 +185,19 @@ export const auditFlow: AuditFlow = async (session) => {
 
       return;
     }
+
+    // Before the brief, which can stop the run: this run's record replaces the
+    // park's, so it must say the check is still owed.
+    if (
+      isParkWordingUnread({
+        ...acceptContext,
+        preAuditHead: preflight.preAuditHead,
+      })
+    ) {
+      state.tier = wholeBranchPlan(preflight.base, {
+        reason: 'the accepted park came before the wording check',
+      });
+    }
   }
 
   // This head's own accepts are rulings too: they did not end the run above,
@@ -253,15 +266,11 @@ export const auditFlow: AuditFlow = async (session) => {
   };
 
   // The rerun after an accepted park runs the stages it cut short in full, a
-  // wording check of the whole branch included.
+  // wording check of the whole branch, planned above, included.
   if (accepted === undefined) {
     state.tier = planTier(context, {
       driver: options.recordedDriver ?? options.driver,
       route: runRoute(options),
-    });
-  } else if (isParkWordingUnread(context)) {
-    state.tier = wholeBranchPlan(context.base, {
-      reason: 'the accepted park came before the wording check',
     });
   }
 

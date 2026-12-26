@@ -155,8 +155,8 @@ export const auditRecordSchema = z.strictObject({
   reason: z.string(),
   /**
    * The findings not about wording that the records this one replaced at the
-   * same head left, fixed or standing, unless a clean code review replaced
-   * them. Only the choice of the wiki wording route reads them.
+   * same head left, fixed or standing, less those a clean code review among
+   * them settled. Only the choice of the wiki wording route reads them.
    */
   replaced_findings: z.array(recordFindingSchema).optional(),
   /**

@@ -24198,8 +24198,8 @@ var auditRecordSchema = external_exports.strictObject({
   reason: external_exports.string(),
   /**
    * The findings not about wording that the records this one replaced at the
-   * same head left, fixed or standing, unless a clean code review replaced
-   * them. Only the choice of the wiki wording route reads them.
+   * same head left, fixed or standing, less those a clean code review among
+   * them settled. Only the choice of the wiki wording route reads them.
    */
   replaced_findings: external_exports.array(recordFindingSchema).optional(),
   /**
@@ -42907,13 +42907,10 @@ var isParkWordingUnread = (context) => {
 };
 var replacedFindings = (context) => {
   const record2 = recordAtHead(context);
-  if (record2 === void 0 || record2.verdict === "clean" && isCodeReviewed(record2)) {
-    return {};
-  }
-  const kept = [
-    ...record2.findings ?? [],
-    ...record2.replaced_findings ?? record2.park?.findings ?? []
-  ].filter(({ summary }) => !isProseSummary(summary));
+  if (record2 === void 0) return {};
+  const { findings = [], park: park3, replaced_findings: replaced, verdict } = record2;
+  const unsettled = verdict === "clean" && isCodeReviewed(record2) ? findings.filter(({ outcome }) => outcome !== "fixed") : [...findings, ...replaced ?? park3?.findings ?? []];
+  const kept = unsettled.filter(({ summary }) => !isProseSummary(summary));
   return kept.length === 0 ? {} : { replaced_findings: kept };
 };
 var replacedPark = (context) => {
@@ -44446,6 +44443,14 @@ var auditFlow = async (session) => {
       await requireOwedSuite(suiteContext);
       return;
     }
+    if (isParkWordingUnread({
+      ...acceptContext,
+      preAuditHead: preflight.preAuditHead
+    })) {
+      state.tier = wholeBranchPlan(preflight.base, {
+        reason: "the accepted park came before the wording check"
+      });
+    }
   }
   if (state.isAcceptUnavailable) {
     state.withheldAccepts = withEarlierAccepts(
@@ -44502,10 +44507,6 @@ var auditFlow = async (session) => {
     state.tier = planTier(context, {
       driver: options.recordedDriver ?? options.driver,
       route: runRoute(options)
-    });
-  } else if (isParkWordingUnread(context)) {
-    state.tier = wholeBranchPlan(context.base, {
-      reason: "the accepted park came before the wording check"
     });
   }
   appendEvent(effects, preflight.auditFolder, {

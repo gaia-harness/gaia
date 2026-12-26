@@ -51,15 +51,15 @@ const falseSentence = finding({
   summary: proseSummary({criterion: 'truthful', fix: 'y', text: 'x'}),
 });
 
-/** Publishes `runs` at one head, accepts the last park, then reruns with a check that finds `found`. */
+/** Publishes `runs` at one head, accepts the last park, then reruns with a check that finds `found`, on a pull request described by `body`. */
 const rerunOver = async (
   runs: readonly Partial<AuditSummary>[],
-  found: readonly Finding[] = []
+  {body = '', found = []}: {body?: string; found?: readonly Finding[]} = {}
 ): Promise<{checked: string[]; error: unknown; state: AuditState}> => {
   const effects: FakeEffects = fakeEffects({
     onRun: (call) =>
       isGh(call, 'pr', 'view') && !call.args.includes('headRefOid') ?
-        ok(JSON.stringify({body: '', closingIssuesReferences: []}))
+        ok(JSON.stringify({body, closingIssuesReferences: []}))
       : github(call),
   });
   const checked: string[] = [];
@@ -145,13 +145,29 @@ describe('the rerun after an accepted park', () => {
   );
 
   test('parks on a false sentence, and again until its check has run', async () => {
-    const {error, state} = await rerunOver([FINAL_GATE_PARK], [falseSentence]);
+    const {error, state} = await rerunOver([FINAL_GATE_PARK], {
+      found: [falseSentence],
+    });
 
     expect(error).toMatchObject({
       stopping: [falseSentence],
       verdict: 'parked',
     });
     // Its own record then says the check is still owed.
+    expect(state.tier).toMatchObject({isWholeBranch: true, tier: 'prose'});
+    expect(state.reviewedHead).toBeUndefined();
+  });
+
+  test('still owes its check when it stops before the check', async () => {
+    // A description is distilled, and no distiller prompt can be read here.
+    const {checked, error, state} = await rerunOver([FINAL_GATE_PARK], {
+      body: 'Describes the change.',
+    });
+
+    expect(error).toMatchObject({
+      message: expect.stringContaining('distiller.md'),
+    });
+    expect(checked).toEqual([]);
     expect(state.tier).toMatchObject({isWholeBranch: true, tier: 'prose'});
     expect(state.reviewedHead).toBeUndefined();
   });

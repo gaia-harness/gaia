@@ -156,8 +156,8 @@ describe('a later run of a wiki wording change', () => {
     expect(plan({files, record}).tier).toBe('full');
   });
 
-  // A clean code review reads every line again, so its own record names what
-  // still stands.
+  // A clean code review re-checks what earlier runs left, so its own record
+  // names what still stands.
   test.each<[string, Partial<AuditRecord>]>([
     ['left standing', {findings: [defect]}],
     ['kept from a replaced record', {replaced_findings: [defect]}],
