@@ -135,7 +135,7 @@ export const undeclaredFilesStep = (
       : {
           isFailing: true,
           log: [
-            'Untracked files the result file does not declare, which the commit would leave out:',
+            'Untracked files the result file does not declare by their own paths, which the commit would leave out:',
             ...undeclared.map((file) => `  ${file}`),
             "For each one that the fix or one of its checks made: when the fix needs it and the entry's scope budget allows it, list it in `changed_paths`, at the top level and in that entry; otherwise delete it with `rm`, and move what the fix needs from it into a file within the budget. Neither list nor delete any other file: a person may have made it.",
             '',

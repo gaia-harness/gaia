@@ -30,7 +30,7 @@ The run uses the merge base's prompts, checklists, scripts, conventions and `.ga
 
 Each fix passes the Quality Gate's fix tier ([[Quality Gate#The audit's tiers]]) before it is committed, with two more steps. A failure of either goes back to the fixer like any other step's, except that the fix is abandoned when git cannot list the untracked files.
 
-- **Undeclared files**, first: an untracked file that the fixer's result does not declare fails it, because the checks would read a file the commit leaves out. It does not see a file the clone excludes locally, as every file untracked when the fix starts is: a fix that imports one passes, and the commit leaves that file out.
+- **Undeclared files**, first: an untracked file that the fixer's result does not declare by its own path fails it, even one inside a folder it declares, because the checks would read a file the commit leaves out. It does not see a file the clone excludes locally, as every file untracked when the fix starts is: a fix that imports one passes, and the commit leaves that file out.
 - **Unused exports**, beside the typecheck: the audited branch's own `.gaia/scripts/push-knip.sh --working-tree`, not the merge base's copy, makes the pre-push check's comparison on the uncommitted fix. A failure runs once more after the steps beside it end, and that result counts, because the typecheck rewrites generated files knip reads. The event log lists it as skipped when it checked nothing, such as in a project without knip.
 
 ## A call that fails
