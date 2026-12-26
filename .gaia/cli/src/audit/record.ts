@@ -215,8 +215,9 @@ export const isWholeWordingRecord = ({
 }: AuditRecord): boolean => tier === 'prose' && ancestor === base;
 
 /**
- * Whether `record` does not say what its run left: an older driver's names no
- * findings or no tier, and one may have replaced a record that did not.
+ * Whether what `record` left is unknown: it names no findings or no tier, as an
+ * older driver's may, or it replaced a record whose own leavings are unknown
+ * (`replaced_unreadable`).
  */
 export const isLeftUnknown = ({
   findings,

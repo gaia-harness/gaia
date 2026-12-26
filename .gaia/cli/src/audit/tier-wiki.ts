@@ -115,7 +115,7 @@ const whyNotReread = (
   const isReviewedLater = reviewAges.some((age) => age > 0);
 
   if (isReplacedUnreadable === true && !isProven) {
-    return 'an earlier run replaced a record that could not be read';
+    return 'an earlier run replaced a record that could not be read or does not say what it left';
   }
 
   const unsettled = [
