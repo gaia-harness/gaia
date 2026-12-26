@@ -97,8 +97,8 @@ export const ownSpend = (
       Object.values(usageByModel).some((buckets) =>
         Object.values(buckets).some((count) => count < 0)
       ));
-  // A call can report tokens and no cost: the session's earlier cost is still
-  // recorded, unless its totals started again.
+  // A call can report tokens and no cost: the session's earlier cost is kept to
+  // take off its next call's, unless its totals started again.
   const sessionCostUsd =
     reported.cliCostUsd <= 0 && !isRestarted ?
       (earlier?.cliCostUsd ?? 0)
