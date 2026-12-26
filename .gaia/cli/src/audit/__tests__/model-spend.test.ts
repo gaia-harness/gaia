@@ -115,23 +115,29 @@ test('the spend of a call killed before it reported any arrives once, with the n
   expect(records[2]?.usageByModel).toEqual({[HAIKU]: buckets(200, 20)});
 });
 
-test('a resumed call that reports less than its session did keeps its own figures', async () => {
+test('a session whose totals start again is counted from there', async () => {
   const records = await recordsOf([
     {output: printed('s-1', 0.5, {[HAIKU]: totals(100, 10)})},
     {
       output: printed('s-1', 0.25, {[HAIKU]: totals(40, 4)}),
       resume: 's-1',
     },
+    {
+      output: printed('s-1', 0.75, {[HAIKU]: totals(120, 12)}),
+      resume: 's-1',
+    },
   ]);
 
-  expect(records[1]).toMatchObject({
-    cliCostUsd: 0.25,
-    usageByModel: {[HAIKU]: buckets(40, 4)},
-  });
+  expect(records.map(({cliCostUsd}) => cliCostUsd)).toEqual([0.5, 0.25, 0.5]);
+  expect(records.map(({usageByModel}) => usageByModel)).toEqual([
+    {[HAIKU]: buckets(100, 10)},
+    {[HAIKU]: buckets(40, 4)},
+    {[HAIKU]: buckets(80, 8)},
+  ]);
 });
 
-test('a child asks for the 5-minute prompt cache, whatever lifetime the environment names', async () => {
-  vi.stubEnv('CLAUDE_CODE_PROMPT_CACHE_TTL', '1h');
+test('a child is held to the 5-minute prompt cache, whatever the environment says', async () => {
+  vi.stubEnv('FORCE_PROMPT_CACHING_5M', '0');
   onTestFinished(() => {
     vi.unstubAllEnvs();
   });
@@ -140,5 +146,5 @@ test('a child asks for the 5-minute prompt cache, whatever lifetime the environm
 
   await callModel(modelContext(effects), spec());
 
-  expect(effects.spawned[0]?.env.CLAUDE_CODE_PROMPT_CACHE_TTL).toBe('5m');
+  expect(effects.spawned[0]?.env.FORCE_PROMPT_CACHING_5M).toBe('1');
 });

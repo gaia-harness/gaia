@@ -61,42 +61,43 @@ const subtractBuckets = (
 /**
  * A call's own share of `reported`. A call that resumes a session reports the
  * whole session so far, so what the session reported before is taken off.
- * `resumed` is the session the call continued, if any. An earlier call that
- * reported nothing, such as a killed one, is not known here: its spend stays
- * in the share of the next call.
+ * `resumed` is the session the call continued, if any. A call that reported
+ * nothing, such as a killed one, is not known here: its spend stays in the
+ * share of the session's next call.
  */
 export const ownSpend = (
   run: object,
   reported: Spend,
   {resumed, sessionId}: {resumed?: string; sessionId: string}
 ): Spend => {
+  if (Object.keys(reported.usageByModel).length === 0) return reported;
+
   const spends = reportedSpends.get(run) ?? new Map<string, Spend>();
-  const session = resumed ?? sessionId;
-  const earlier = spends.get(session);
+  const earlier = resumed === undefined ? undefined : spends.get(resumed);
+
+  reportedSpends.set(run, spends.set(resumed ?? sessionId, reported));
+
+  if (earlier === undefined) return reported;
+
   const usageByModel = Object.fromEntries(
     Object.entries(reported.usageByModel).map(([model, buckets]) => [
       model,
-      subtractBuckets(buckets, earlier?.usageByModel[model]),
+      subtractBuckets(buckets, earlier.usageByModel[model]),
     ])
   );
-  // Less than the session reported before is no total of it: a killed call
-  // reports nothing, for one. Such figures are the call's own.
-  const isSessionTotal =
-    Object.keys(earlier?.usageByModel ?? {}).every(
-      (model) => model in usageByModel
-    ) &&
-    Object.values(usageByModel).every((buckets) =>
-      Object.values(buckets).every((count) => count >= 0)
+  // A session that reports less than before started its totals again.
+  const isRestarted =
+    Object.keys(earlier.usageByModel).some(
+      (model) => !(model in usageByModel)
+    ) ||
+    Object.values(usageByModel).some((buckets) =>
+      Object.values(buckets).some((count) => count < 0)
     );
 
-  if (!isSessionTotal) return reported;
-
-  if (session !== '') spends.set(session, reported);
-
-  reportedSpends.set(run, spends);
-
-  return {
-    cliCostUsd: Math.max(0, reported.cliCostUsd - (earlier?.cliCostUsd ?? 0)),
-    usageByModel,
-  };
+  return isRestarted ? reported : (
+      {
+        cliCostUsd: Math.max(0, reported.cliCostUsd - earlier.cliCostUsd),
+        usageByModel,
+      }
+    );
 };

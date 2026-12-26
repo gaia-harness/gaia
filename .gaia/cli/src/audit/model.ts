@@ -317,8 +317,10 @@ export const callModel = async (
           ...process.env,
           ...callEnvironment,
           // Calls almost never pause for 5 minutes between requests, and a
-          // 1-hour cache write, the default on a subscription, costs more.
-          CLAUDE_CODE_PROMPT_CACHE_TTL: '5m',
+          // 1-hour cache write, the default on a subscription, costs more. A
+          // lifetime in the user's settings would beat
+          // CLAUDE_CODE_PROMPT_CACHE_TTL set here.
+          FORCE_PROMPT_CACHING_5M: '1',
           GAIA_AUDIT_CHILD: '1',
         },
         stderrFile: `${base}.stderr.txt`,

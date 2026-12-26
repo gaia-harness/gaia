@@ -29,7 +29,7 @@ The run uses the merge base's prompts, checklists, scripts, conventions and `.ga
 <!-- gaia:maintainer-only:start -->
 ## Why code reviews have no context cap
 
-A review may fill as much context as it needs, because every cap costs more than it saves. Capping means compaction: read the whole context, write a summary, then write the smaller context to the cache again. A cache read costs 0.05 times the input price, so the reads this avoids are cheap, and it comes late: a review that passes 367K tokens has a median of 3 requests left, of 17.
+A review may fill as much context as it needs, because every cap simulated costs more than it saves. Capping means compaction: read the whole context, write a summary, then write the smaller context to the cache again. A cache read costs 0.05 times the input price, so the reads this avoids are cheap, and it comes late: a review that passes 367K tokens has a median of 3 requests left, of 17.
 
 Measured over 409 review calls of 274 audit runs, by each review's largest single request ("C+M" is Critical and Major findings):
 

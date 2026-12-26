@@ -4,10 +4,9 @@
 #
 # The other pricing suites use authored fixture tables or price only a few
 # models, so none of them notices when the shipped table is missing a row for a
-# model GAIA actually runs. An absent
-# key leaves `rate_windows` empty, `priced_row` counts that model as 0, and the
-# row still returns well-formed, so its dollars alone read like a run that cost
-# nothing.
+# model GAIA actually runs. An absent key leaves `rate_windows` empty,
+# `priced_row` counts that model as 0, and the row still returns well-formed, so
+# its dollars alone read like a run that cost nothing.
 #
 # This suite asserts coverage of the shipped table itself. A model added to the
 # fleet gets a row here at the same time it gets a row in the table.
