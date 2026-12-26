@@ -32,9 +32,9 @@
 # Markdown marks are dropped, and the legacy package root maps to apps/web. In a
 # tree that does not hold the path, the objects of the files whose path ends in
 # it stand in, else `absent`; an issue that cites none has null for all three. A
-# path that no tree and no deletion in history names is `unresolved`, which never
-# matches. The record hides the issue only while the updated time and both objects are
-# unchanged, on the default branch and at the main checkout's HEAD. A record that
+# body path that no tree and no deletion in history names is `unresolved`, which
+# never matches. The record hides the issue only while the updated time and both
+# objects are unchanged, on the default branch and at the main checkout's HEAD. A record that
 # is missing, unreadable or malformed hides nothing.
 #
 # The backlog is the array the ordering query emits, already in backlog order.
@@ -264,14 +264,19 @@ if [ -n "$record_number" ]; then
     | tree_objects($tree) as $default_objects
     | ($default_objects + tree_objects($checkout) + $objects
        + (reduce ($deleted | split("\n")[] | select(. != "")) as $gone ({}; .[$gone] = true))) as $known
-    # A path no tree or deletion names is misread, not gone: it never matches.
-    | ($path != null and cited_name($known; $path) == null) as $unresolved
+    # A body path no tree or deletion names is misread, not gone: it never matches.
+    # A key path is a structured field, so it is taken as written.
+    | ($path != null
+       and ((.key | type) != "object" or .key.path != $path)
+       and cited_name($known; $path) == null) as $unresolved
     # The changed names too: a newly staged file is in no tree and no deletion, yet
-    # may be the exact match for a respelled citation (legacy root, spaces).
+    # may be the exact match for a respelled citation (legacy root, spaces). They
+    # and the screened tree go first: an old spelling that history deleted would
+    # otherwise win over the file that now holds it.
     | (if $path == null then null
-       else cited_name($known
-              + (reduce ($changed | split("\u0000")[] | select(. != "")) as $file ({}; .[$file] = true));
-              $path) // $path | ltrimstr("./")
+       else (reduce ($changed | split("\u0000")[] | select(. != "")) as $file ({}; .[$file] = true)) as $edited
+       | cited_name($objects + $edited; $path) // cited_name($known + $edited; $path) // $path
+       | ltrimstr("./")
        end) as $name
     | {issue: $number, updated_at: $updated_at, path: $path,
        file_state:

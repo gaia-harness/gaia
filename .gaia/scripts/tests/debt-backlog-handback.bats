@@ -314,6 +314,26 @@ hand_back_body() {
   [ "$(field '.candidates')" = '[1]' ]
 }
 
+@test "an issue whose key path was never tracked stays hidden" {
+  handback_repository
+  write_backlog "$(issue 1 c/a src/never.sh | jq -c --arg at "$ISSUE_UPDATED_AT" '. + {updatedAt: $at}')"
+  hand_back 1
+  skipping
+  [ "$(field '.candidates')" = '[]' ]
+}
+
+@test "an uncommitted edit hides nothing when history deleted the cited legacy spelling" {
+  handback_repository
+  track frontend/app/x.ts
+  mkdir -p "$REPOSITORY/apps/web/app"
+  git -C "$REPOSITORY" mv frontend/app/x.ts apps/web/app/x.ts
+  git -C "$REPOSITORY" -c user.name=t -c user.email=t@example.com commit -q -m move
+  printf 'edited\n' >"$REPOSITORY/apps/web/app/x.ts"
+  hand_back_body 'see frontend/app/x.ts:3'
+  skipping
+  [ "$(field '.candidates')" = '[1]' ]
+}
+
 @test "an issue whose cited file was deleted before the hand-back stays hidden" {
   handback_repository
   git -C "$REPOSITORY" rm -q src/a.sh
