@@ -89,14 +89,14 @@ assert_option_row() {
   independent="$(jq -s '[.[0].files, .[1].files] | map(keys) | add | unique | length' "$BASELINE/.gaia/manifest.json" "$LATEST/.gaia/manifest.json")"
   # Plus the deferred path that is in neither manifest.
   [ "$output" -eq $((independent + 1)) ]
-  [ "$output" -eq 26 ]
+  [ "$output" -eq 27 ]
 
   report_case 'expected-paths is sorted, counts a deferred upstream removal once and omits a kept path outside the manifests'
   run helper expected-paths --baseline-dir "$BASELINE" --latest-dir "$LATEST" --decisions "$DECISIONS"
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" >"$BATS_TEST_TMPDIR/paths.txt"
   LC_ALL=C sort -c "$BATS_TEST_TMPDIR/paths.txt"
-  [ "$(wc -l <"$BATS_TEST_TMPDIR/paths.txt" | tr -d ' ')" -eq 26 ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/paths.txt" | tr -d ' ')" -eq 27 ]
   grep -qxF 'gone.md' "$BATS_TEST_TMPDIR/paths.txt"
   grep -qxF 'add.md' "$BATS_TEST_TMPDIR/paths.txt"
   grep -qxF 'removed.md' "$BATS_TEST_TMPDIR/paths.txt"
@@ -107,7 +107,7 @@ assert_option_row() {
   report_case 'an absent decision log means no deferred paths'
   run helper expect-count --baseline-dir "$BASELINE" --latest-dir "$LATEST" --decisions "$WORK/no-such-decisions.json"
   [ "$status" -eq 0 ]
-  [ "$output" -eq 25 ]
+  [ "$output" -eq 26 ]
 }
 
 @test "a manifest that does not parse exits 1" {
@@ -122,7 +122,7 @@ assert_option_row() {
   report_case 'validate accepts the fixture report'
   run_validate
   [ "$status" -eq 0 ]
-  [ "$output" = "REPORT_OK 26" ]
+  [ "$output" = "REPORT_OK 27" ]
 
   report_case 'validate rejects schemaVersion 2'
   edit_report '.schemaVersion = 2'
@@ -178,6 +178,24 @@ assert_option_row() {
   rm "$RUN/candidates/oc-text-conflict.md.combine"
   run_validate
   assert_invalid 'oc-text-conflict.md: candidate candidates/oc-text-conflict.md.combine does not exist'
+
+  report_case 'validate accepts a write-denied item whose candidate could not be written, and only that kind'
+  edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0].options[0] |= del(.candidate)'
+  run_validate
+  [ "$status" -eq 0 ]
+  edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0].kind = "merge-error"'
+  run_validate
+  assert_invalid 'oc-write-denied.md: item oc-write-denied.md option gaia needs a candidate'
+
+  report_case 'validate rejects a write-denied item that recommends keeping the file'
+  edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0] |= (.recommended = "keep" | .options |= [.[1], .[0], .[2]])'
+  run_validate
+  assert_invalid 'oc-write-denied.md: item oc-write-denied.md options are not gaia, keep, defer'
+
+  report_case 'validate rejects a write-denied item that leaves out the gaia option'
+  edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0] |= (.recommended = "keep" | .options |= .[1:])'
+  run_validate
+  assert_invalid 'oc-write-denied.md: item oc-write-denied.md options are not gaia, keep, defer'
 
   report_case 'validate rejects an autoCandidate on an open entry'
   edit_report '(.files[] | select(.path == "oc-text-conflict.md")).autoCandidate = "candidates/autoc.md.auto"'
@@ -264,6 +282,9 @@ assert_option_row() {
 
   start_case 'merge-error on a shared file falls back to keep'
   assert_option_row oc-merge-error.md merge-error keep,gaia,defer
+
+  start_case 'write-denied recommends taking the refused file'
+  assert_option_row oc-write-denied.md write-denied gaia,keep,defer
 
   start_case 'absent-baseline'
   assert_option_row oc-absent-baseline.md absent-baseline keep,gaia,defer
@@ -384,7 +405,7 @@ assert_option_row() {
   [ "$output" = "MERGED 1" ]
   [ "$(jq -r '.files[] | select(.path == "pending.md") | .status' "$REPORT")" = "merge" ]
   [ "$(jq -c '.files | map(select(.path != "pending.md"))' "$REPORT")" = "$before" ]
-  [ "$(jq '.files | length' "$REPORT")" -eq 26 ]
+  [ "$(jq '.files | length' "$REPORT")" -eq 27 ]
 
   report_case 'merge-judgments takes several judgment files'
   printf '[{"path":"pending.md","class":"shared","baselineTag":"v2.0.4","status":"merge"}]\n' >"$WORK/judgment-2.json"

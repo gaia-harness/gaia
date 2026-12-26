@@ -73,7 +73,9 @@ The note is `service-layer-changed` when L exists and B is missing or differs fr
 | any | A equals L | Nothing | `skip`, note `already-latest` |
 | any | A, B and L all differ | The three-way merge | `auto-merged`, `open` or `pending-judgment` |
 
-Every `package.json` and `pnpm-workspace.yaml` takes only the rows with a missing file; with A, B and L all present it is field-aware, below. GAIA guards `.claude/settings.json`, so a write to it may wait for the user's approval.
+Every `package.json` and `pnpm-workspace.yaml` takes only the rows with a missing file; with A, B and L all present it is field-aware, below.
+
+**A refused backup or copy.** GAIA guards `.claude/settings.json`, so a write to it may wait for the user's approval. Give its backup and its copy each a command of their own, so that a refusal stops nothing else. When either is refused, do not try it again and do not write the file by another route: leave A as it is, record the path as `open`, kind `write-denied`, and go on.
 
 ### The three-way merge
 
