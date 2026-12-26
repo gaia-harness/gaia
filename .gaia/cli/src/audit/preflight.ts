@@ -146,6 +146,36 @@ const fetchBranch = (
     branch,
   ]);
 
+/** The branch's run folder in the main checkout; undefined when it has no key. */
+export const runFolderOf = (
+  effects: Effects,
+  mainRoot: string,
+  branch: string
+): string | undefined => {
+  const key = normalizedBranch(effects, mainRoot, branch);
+
+  return key === '' ? undefined : path.join(mainRoot, '.gaia/local/runs', key);
+};
+
+/** HEAD's merge base with the pull request's base branch, fetched first; undefined when there is none. */
+export const pullRequestMergeBase = (
+  effects: Effects,
+  root: string,
+  baseBranch: string
+): string | undefined => {
+  fetchBranch(effects, root, baseBranch);
+
+  const mergeBase = effects.run('git', [
+    '-C',
+    root,
+    'merge-base',
+    `origin/${baseBranch}`,
+    'HEAD',
+  ]);
+
+  return mergeBase.exitCode === 0 ? mergeBase.stdout.trim() : undefined;
+};
+
 const BUNDLE_PATH = '.gaia/cli/gaia';
 
 // The path check alone trusts whatever file sits in the main checkout: a
@@ -247,32 +277,23 @@ const checkPreflight = (
 
   const baseBranch = parsed.data.baseRefName;
 
-  fetchBranch(effects, root, baseBranch);
+  const base = pullRequestMergeBase(effects, root, baseBranch);
 
-  const mergeBase = effects.run('git', [
-    '-C',
-    root,
-    'merge-base',
-    `origin/${baseBranch}`,
-    'HEAD',
-  ]);
-
-  if (mergeBase.exitCode !== 0) {
+  if (base === undefined) {
     return refuse(`no merge base with origin/${baseBranch}`);
   }
 
-  const branchKey = normalizedBranch(effects, mainRoot, branch);
+  const runFolder = runFolderOf(effects, mainRoot, branch);
 
-  if (branchKey === '') return refuse(`cannot normalize branch ${branch}`);
+  if (runFolder === undefined) {
+    return refuse(`cannot normalize branch ${branch}`);
+  }
 
-  const runFolder = path.join(mainRoot, '.gaia/local/runs', branchKey);
   const auditFolder = path.join(
     runFolder,
     'audit',
     effects.now().toISOString().replaceAll(':', '-')
   );
-
-  const base = mergeBase.stdout.trim();
 
   effects.mkdir(auditFolder);
 
@@ -328,7 +349,6 @@ const checkPreflight = (
   };
 };
 
-/** Checks every precondition, then resolves the base and the audit folder. */
 export const runPreflight = (
   effects: Effects,
   options: AuditOptions

@@ -94,7 +94,9 @@ reset_fixture() {
 
 @test "each lint input change selects the full lint" {
   for input in apps/web/eslint.config.mjs apps/web/prettier.config.js apps/web/tsconfig.json \
-    apps/web/tsconfig.node.json apps/web/package.json package.json pnpm-lock.yaml pnpm-workspace.yaml; do
+    apps/web/tsconfig.node.json apps/web/package.json package.json pnpm-lock.yaml pnpm-workspace.yaml \
+    apps/web/node-test-globs.mjs .gaia/scripts/eslint-keyed-cache.mjs \
+    apps/web/app/styles/tailwind.css apps/web/app/styles/theme.css apps/web/app/styles/café.css .editorconfig apps/web/.prettierignore apps/web/.gitignore; do
     git -C "$FIXTURE" reset -q --hard "$BASE"
     mkdir -p "$FIXTURE/$(dirname "$input")"
     printf 'changed %s\n' "$input" >> "$FIXTURE/$input"
@@ -103,6 +105,17 @@ reset_fixture() {
     [ "$status" -eq 0 ] || { echo "status $status for $input" >&2; return 1; }
     [ "$output" = full ] || { echo "expected full for $input, got: $output" >&2; return 1; }
   done
+}
+
+@test "deleting a lint input selects the full lint" {
+  printf 'root = true\n' > "$FIXTURE/.editorconfig"
+  commit_change
+  base="$(git -C "$FIXTURE" rev-parse HEAD)"
+  rm "$FIXTURE/.editorconfig"
+  commit_change
+  run "$SCRIPT" --root "$FIXTURE" --base "$base" --plan
+  [ "$status" -eq 0 ]
+  [ "$output" = full ]
 }
 
 # The diff lists paths sorted, so package.json matches early and the wiki
@@ -137,10 +150,12 @@ reset_fixture() {
   [ "$status" -eq 2 ]
 }
 
-@test "a change to the script alone runs the job, so the Lint step exercises it" {
+@test "a change to the script or the cache wrapper alone runs the job, so the Lint step exercises it" {
   pattern="$(sed -n "s/^ *pattern='\(.*\)'$/\1/p" "$WORKFLOW")"
   [ -n "$pattern" ]
   grep -qE -- "$pattern" <<<".gaia/scripts/frontend-lint-delta.sh"
+  grep -qE -- "$pattern" <<<".gaia/scripts/eslint-keyed-cache.mjs"
+  grep -qE -- "$pattern" <<<".editorconfig"
 }
 
 @test "the workflow's Lint step calls the script with the resolved base" {

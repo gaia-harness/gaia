@@ -103,6 +103,8 @@ jobs:
               - 'package.json'
               # The same guard reads the `apps/web` format script off this file.
               - 'apps/web/package.json'
+              # The CLI lint's Prettier rule reads its formatter settings here.
+              - '.editorconfig'
               # The composite action the Node setup step below `uses:`. It lives
               # outside .github/workflows/, so it matches nothing else here, and
               # without this line a pull request changing only the action -- its
@@ -161,6 +163,8 @@ jobs:
               - 'apps/web/.claude/skills/playwright-cli/**'
               - '.gaia/vendor/**'
               - '.gaia/scripts/verify-vendored-skills.sh'
+              # The CLI lint scripts run through this cache wrapper.
+              - '.gaia/scripts/eslint-keyed-cache.mjs'
               # src/test-signals/extract-test-signals.test.ts spawns the helper
               # in this directory to pin its title-handling carve-outs: a
               # `.each`, `.for`, or dynamic-title describe/test must emit no
@@ -307,53 +311,35 @@ jobs:
           # Empty keeps the version .node-version pins.
           node-version: ${{ matrix.node != 'pinned' && matrix.node || '' }}
           cache-dependency-path: 'pnpm-lock.yaml'
-      # The Lint step below runs eslint cold on every run, at about 80 seconds,
-      # which is most of this job. `.gaia/cli`'s lint script already writes a
-      # cache, but it writes it under node_modules, which `pnpm install` above
-      # recreates from the store each run, so nothing survives to be reused.
+      # The Lint step below takes about 80 seconds cold, which is most of this
+      # job. Its cache is under node_modules, which the install above recreates,
+      # so without this step nothing survives to be reused.
       #
-      # `--cache-strategy content` in that script is what makes this cache worth
-      # restoring, and it is a correctness requirement rather than a tuning knob:
-      # eslint's default `metadata` strategy keys an entry on the file's mtime
-      # and size, and actions/checkout writes every file fresh, so every restored
-      # entry looks stale. A cache added without it restores, reports a hit, and
-      # then misses on all of its own entries -- buying nothing while looking
-      # like it worked.
+      # `--cache-strategy content` in `.gaia/cli`'s lint script is what makes a restored cache
+      # worth having: eslint's default `metadata` strategy keys an entry on the
+      # file's mtime and size, and actions/checkout writes every file fresh, so
+      # every restored entry would look stale.
       #
-      # THE KEY IS EXACT-MATCH ON EVERY TYPE INPUT, AND THERE ARE NO
-      # restore-keys. That is the correctness constraint, not conservatism.
-      # `eslint --print-config` resolves `parserOptions.projectService: true`
-      # here, so type-aware rules run at error severity
-      # (`no-floating-promises`, `no-unnecessary-condition`, `await-thenable`,
-      # `no-misused-promises`, `no-unsafe-assignment`). Those rules decide a
-      # file's verdict from OTHER files' types, while eslint's cache keys each
-      # entry on that file's own content alone. So a partial-match restore can
-      # serve a byte-unchanged consumer its stale clean entry after its provider
-      # changed, and `Vitest (.gaia/cli)` is a declared-required context whose
-      # gating run is the last push -- precisely the warm one. Reproduced: a
-      # provider switched from `(): void` to `(): Promise<void>` leaves the
-      # consumer's floating promise reported by a cold run and MISSED by a warm
-      # one. This job is also the only place `pnpm -C .gaia/cli lint` runs
-      # anywhere in the repository, so nothing else would catch it.
+      # WHETHER A RESTORED ENTRY IS REUSED IS NOT DECIDED HERE. Type-aware
+      # rules judge a file by the types it imports, and eslint keys an entry on
+      # the file and its config alone. .gaia/scripts/eslint-keyed-cache.mjs, which the lint
+      # script runs, names the cache file by a hash of its inputs and drops
+      # every other one. So this step restores the newest cache and saves each
+      # run's own: a key that hashed files here would be a second list of those
+      # inputs, and an exact hit the wrapper then dropped would never be
+      # replaced, leaving every later run cold.
       #
-      # Hashing all of `src` alongside the configs, lockfile, and tsconfig makes
-      # a hit mean every input to every rule is byte-identical, which is the
-      # only condition under which a reused verdict is sound. A pull request
-      # that touches CLI source misses and lints cold, which is correct. The
-      # win is the rest: this job's `code:` filter also arms on
-      # `.github/workflows/**`, `.github/actions/**` and the root manifests,
-      # and a pull request touching only those gets a sound full hit.
-      #
-      # Scope, stated because it bounds the payoff further: GitHub scopes a
-      # cache to the branch that wrote it plus that branch's descendants, and
-      # the job in this workflow does not run on `push` to main (see its `if:`
-      # above), so main never writes one.
+      # Scope: GitHub scopes a cache to the branch that wrote it plus that
+      # branch's descendants, and the job in this workflow does not run on
+      # `push` to main (see its `if:` above), so main writes one only on a manual
+      # run.
       - if: matrix.node == 'pinned' && (steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch')
         name: Restore the CLI eslint cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gaia/cli/node_modules/.cache/eslint
-          key: eslint-cli-${{ runner.os }}-${{ hashFiles('.gaia/cli/src/**', '.gaia/cli/eslint.config.mjs', '.gaia/cli/prettier.config.mjs', '.gaia/cli/tsconfig.json', 'pnpm-lock.yaml') }}
+          key: eslint-cli-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: eslint-cli-${{ runner.os }}-
       - if: matrix.node == 'pinned' && (steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch')
         name: Typecheck
         run: pnpm -C .gaia/cli typecheck
