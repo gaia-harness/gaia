@@ -29601,7 +29601,10 @@ var subtractBuckets = (from, part2) => part2 === void 0 ? from : {
   output: from.output - part2.output
 };
 var ownSpend = (run84, reported, { resumed, sessionId }) => {
-  if (Object.keys(reported.usageByModel).length === 0) return reported;
+  const hasTokens = Object.values(reported.usageByModel).some(
+    (buckets) => Object.values(buckets).some((count) => count > 0)
+  );
+  if (!hasTokens) return reported;
   const spends = reportedSpends.get(run84) ?? /* @__PURE__ */ new Map();
   const earlier = resumed === void 0 ? void 0 : spends.get(resumed);
   reportedSpends.set(run84, spends.set(resumed ?? sessionId, reported));

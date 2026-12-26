@@ -101,19 +101,25 @@ test('a resumed call records only what it added to its session, whatever ran in 
   ]);
 });
 
-test('the spend of a call killed before it reported any arrives once, with the next call of its session', async () => {
-  const records = await recordsOf([
-    {output: printed('s-1', 0.5, {[HAIKU]: totals(100, 10)})},
-    {resume: 's-1'},
-    {
-      output: printed('s-1', 1.5, {[HAIKU]: totals(300, 30)}),
-      resume: 's-1',
-    },
-  ]);
+test.each([
+  ['prints nothing', undefined],
+  ['prints zeroed totals', printed('s-1', 0, {[HAIKU]: totals(0, 0)})],
+])(
+  'the spend of a call that %s arrives once, with the next call of its session',
+  async (_name, output) => {
+    const records = await recordsOf([
+      {output: printed('s-1', 0.5, {[HAIKU]: totals(100, 10)})},
+      {output, resume: 's-1'},
+      {
+        output: printed('s-1', 1.5, {[HAIKU]: totals(300, 30)}),
+        resume: 's-1',
+      },
+    ]);
 
-  expect(records.map(({cliCostUsd}) => cliCostUsd)).toEqual([0.5, 0, 1]);
-  expect(records[2]?.usageByModel).toEqual({[HAIKU]: buckets(200, 20)});
-});
+    expect(records.map(({cliCostUsd}) => cliCostUsd)).toEqual([0.5, 0, 1]);
+    expect(records[2]?.usageByModel).toEqual({[HAIKU]: buckets(200, 20)});
+  }
+);
 
 test('a session whose totals start again is counted from there', async () => {
   const records = await recordsOf([

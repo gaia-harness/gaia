@@ -62,7 +62,7 @@ const subtractBuckets = (
  * A call's own share of `reported`. A call that resumes a session reports the
  * whole session so far, so what the session reported before is taken off.
  * `resumed` is the session the call continued, if any. A call that reported
- * nothing, such as a killed one, is not known here: its spend stays in the
+ * no tokens, such as a killed one, is not known here: its spend stays in the
  * share of the session's next call.
  */
 export const ownSpend = (
@@ -70,7 +70,11 @@ export const ownSpend = (
   reported: Spend,
   {resumed, sessionId}: {resumed?: string; sessionId: string}
 ): Spend => {
-  if (Object.keys(reported.usageByModel).length === 0) return reported;
+  const hasTokens = Object.values(reported.usageByModel).some((buckets) =>
+    Object.values(buckets).some((count) => count > 0)
+  );
+
+  if (!hasTokens) return reported;
 
   const spends = reportedSpends.get(run) ?? new Map<string, Spend>();
   const earlier = resumed === undefined ? undefined : spends.get(resumed);
