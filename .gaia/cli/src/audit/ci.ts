@@ -20,6 +20,7 @@ import type {CiReadContext} from './ci-required.js';
 import {readDeclaredNames, readRequiredNames} from './ci-required.js';
 import {rerunStuckChecks} from './ci-rerun.js';
 import {TIMED_OUT_EXIT} from './effects.js';
+import {leftHead} from './head-check.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -175,17 +176,17 @@ const settledRows = async (
   }
 };
 
-const currentHead = (context: FlowContext): string =>
-  context.effects
-    .run('git', ['-C', context.root, 'rev-parse', 'HEAD'])
-    .stdout.trim();
+// Never HEAD itself: somebody may have moved it during the wait, and the checks
+// there can be another pull request's.
+const auditedCommit = ({preAuditHead, state}: FlowContext): string =>
+  leftHead(state.fixes, preAuditHead);
 
 const classifyFailures = async (context: FlowContext): Promise<CiWait> => {
   const required = readRequiredNames(context);
-  const head = currentHead(context);
+  const head = auditedCommit(context);
   const rows = readRows(context, context.preAuditHead);
 
-  if (required === undefined || head === '' || rows === undefined) {
+  if (required === undefined || rows === undefined) {
     throw unreadable();
   }
 
@@ -357,11 +358,11 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
   if (first.kind !== 'unfinished') return first;
 
   const required = readRequiredNames(context);
-  const head = currentHead(context);
+  const head = auditedCommit(context);
   const rerun =
-    required === undefined || head === '' ?
-      undefined
-    : await rerunStuckChecks(context, {head, required});
+    required === undefined ? undefined : (
+      await rerunStuckChecks(context, {head, required})
+    );
 
   if (rerun !== undefined && rerun.leftCancelled.length > 0) {
     throw unfinishedPark(

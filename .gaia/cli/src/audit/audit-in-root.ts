@@ -171,8 +171,10 @@ export const auditInRoot = async (
   try {
     refreshTestRows({
       auditFolder: preflight.auditFolder,
+      branch: preflight.branch,
       effects,
       machineryRoot: preflight.machineryRoot,
+      preAuditHead: preflight.preAuditHead,
       root: options.root,
       runFolder: preflight.runFolder,
       state: session.state,

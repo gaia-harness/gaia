@@ -5,9 +5,10 @@
 import path from 'node:path';
 import {settleDispute} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
+import {stageablePaths} from './fix-declared.js';
 import {pushFix} from './fix-push.js';
 import type {FixerEntry, FixSession} from './fix-session.js';
-import {declaredPaths, readResult, trackedChanges} from './fix-session.js';
+import {readResult, trackedChanges} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
 import {refuseMovedHead} from './head-check.js';
 import {hunksBetween, shiftedLine} from './line-shift.js';
@@ -242,7 +243,7 @@ export const applyDispositions = async (
 };
 
 /**
- * Stages the declared and changed paths, commits through the hooks and
+ * Stages the tracked changes and the new files declared by name, commits through the hooks and
  * pushes (`pushFix`); returns the committed paths, none when nothing was
  * staged. `findings` are the fix's targets. Abandons the fix when HEAD
  * is not where the run left it (`refuseMovedHead`).
@@ -255,12 +256,19 @@ export const commitAndPush = async (
   refuseMovedHead(session.context);
 
   const paths = new Set([
-    ...declaredPaths(session),
+    ...stageablePaths(session),
     ...trackedChanges(session.context),
   ]);
 
   if (paths.size > 0) {
-    const added = git(session.context, 'add', '-A', '--', ...paths);
+    const added = git(
+      session.context,
+      '--literal-pathspecs',
+      'add',
+      '-A',
+      '--',
+      ...paths
+    );
 
     // A path that matches nothing makes git stage none of the list.
     if (added.exitCode !== 0) {

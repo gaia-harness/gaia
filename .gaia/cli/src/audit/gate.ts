@@ -276,7 +276,7 @@ const runTier = async (
   }: {
     label: string;
     manifestStep?: () => GateStep;
-    /** The fix's declared pathspecs; `runGate` passes none, so its tier has no undeclared-files step. */
+    /** The declared paths the fix's commit stages; `runGate` passes none, so its tier has no undeclared-files step. */
     newFiles?: readonly string[];
     tier: GateTier;
   }
@@ -314,7 +314,7 @@ export const runGate = async (
 
 /**
  * The fix tier, with `manifestStep` building its release manifest step in the
- * maintainer repository, and `newFiles`, the fix's declared pathspecs, with the
+ * maintainer repository, and `newFiles`, the declared paths its commit stages, with the
  * untracked files they name marked intent-to-add while it runs; throws when the
  * marks cannot come off. It opens by failing on an untracked file they leave out.
  */

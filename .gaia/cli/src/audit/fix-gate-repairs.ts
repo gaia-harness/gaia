@@ -4,6 +4,7 @@
  */
 import {FixAbandoned} from './fix-abandoned.js';
 import {changelogScopeCheck} from './fix-companions.js';
+import {stageablePaths} from './fix-declared.js';
 import {removeLintExemptions, removeStaleMarkers} from './fix-exempt.js';
 import {repairByFixer} from './fix-gate-fixer.js';
 import {fixTreeChecks} from './fix-guards.js';
@@ -11,7 +12,6 @@ import type {LengthFailure} from './fix-length.js';
 import {readLengthFailure} from './fix-length.js';
 import {repairWriterFile} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
-import {declaredPaths} from './fix-session.js';
 import {changedSinceSplit, undoSplits} from './fix-split-undo.js';
 import {answerLength} from './fix-split.js';
 import {MANIFEST_STEP_NAME, releaseManifestStep} from './gate-manifest.js';
@@ -80,11 +80,11 @@ const repairStep = async (
 
   if (shown !== log) session.context.effects.writeFile(shownFile, shown);
 
-  // The manifest's report names a writer's new test, whose answer only the
-  // fixer can give.
+  // The manifest's report names a writer's new test, and an undeclared file can
+  // be named after one. Only the fixer can answer either.
   const writerFiles = session.securityPaths.filter(
     (file) =>
-      failedStep !== MANIFEST_STEP_NAME &&
+      !UNCOUNTED_STEPS.includes(failedStep) &&
       session.writers.has(file) &&
       failedShown.includes(file)
   );
@@ -192,7 +192,7 @@ export const gateWithRepairs = async (
   const fixGate = async (run: number) =>
     runFixGate(session.context, `${stem}-${run}`, {
       manifestStep: () => releaseManifestStep(session),
-      newFiles: declaredPaths(session),
+      newFiles: stageablePaths(session),
     });
   let gate = await fixGate(1);
   let runs = 1;

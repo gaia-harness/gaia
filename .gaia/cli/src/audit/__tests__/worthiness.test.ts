@@ -49,6 +49,8 @@ const setup = (options: {
   const effects = fakeEffects({
     onRun: (call: RunCall) => {
       if (call.command === 'git') {
+        if (call.args.includes('--show-current')) return ok('feat/x\n');
+
         return call.args.includes('HEAD') ? ok(`${head}\n`) : ok();
       }
 

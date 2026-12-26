@@ -1,6 +1,12 @@
 import {describe, expect, test, vi} from 'vitest';
 import {requiredChecksProblem, settlePreAuditCi, waitForCi} from '../ci.js';
-import {instantSleeps, NEW_HEAD, OLD_HEAD, setup} from './ci-fixture.js';
+import {
+  instantSleeps,
+  MOVED_HEAD,
+  NEW_HEAD,
+  OLD_HEAD,
+  setup,
+} from './ci-fixture.js';
 import type {FakeEffects} from './fake-effects.js';
 import {fail} from './fake-effects.js';
 
@@ -169,6 +175,33 @@ describe('waitForCi', () => {
       expect(finding?.failure_scenario.split('\n')).toEqual(
         kept.flatMap((job) => logOf(job, 1))
       );
+    }
+  );
+
+  test.each([
+    ['a failed check', 4],
+    ['a check to run again', 5],
+  ])(
+    'looks for %s on the commit the run left, not where HEAD moved to',
+    async (_, exitCode) => {
+      const {context, effects} = setup({
+        headNow: MOVED_HEAD,
+        heads: {
+          [MOVED_HEAD]: {runs: [checkRun('failure')]},
+          [OLD_HEAD]: {runs: [checkRun('success', '1')]},
+        },
+        wait: {exitCode},
+      });
+
+      instantSleeps(effects);
+      await waitForCi(context).catch(() => {});
+
+      const read = effects.runs
+        .map(({args}) => /commits\/([0-9a-f]+)\//.exec(args[2] ?? '')?.[1])
+        .filter((sha) => sha !== undefined);
+
+      expect(read).toContain(NEW_HEAD);
+      expect(read).not.toContain(MOVED_HEAD);
     }
   );
 

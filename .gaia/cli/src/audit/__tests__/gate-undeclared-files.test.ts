@@ -11,6 +11,12 @@ import {
   fixRound,
   writeResult,
 } from './fix-round-repo.js';
+import {
+  FILE,
+  SECURITY_TEST,
+  writesAccessBehavior,
+  writesTest,
+} from './fix-split-round.js';
 import type {ScriptedCall} from './fix-world.js';
 import {
   AUDIT,
@@ -238,6 +244,81 @@ describe(
 
       expect(refusals).toEqual([true, true]);
       expect(outcome.isCommitted).toBe(false);
+    });
+
+    test('that only a declared folder covers fails the gate until a repair declares it by name', async () => {
+      const declares =
+        (root: string, declared: string[]): ScriptedCall =>
+        (spec) => {
+          write(root, FIXED, "export {help} from './a-helper.js';\n");
+          write(root, HELPER, 'export const help = 1;\n');
+          writeResult(spec.prompt, declared);
+
+          return undefined;
+        };
+      const {before, gateLog, outcome, root} = await fixRound(scratch, FIXED, {
+        steps: (repositoryRoot) => [
+          declares(repositoryRoot, [FIXED, 'app/']),
+          declares(repositoryRoot, [FIXED, HELPER]),
+          answersManifest(repositoryRoot, HELPER, [FIXED, HELPER]),
+        ],
+        target: {summary: `a defect reaching ${HELPER}`},
+      });
+
+      expect(gateLog(1)).toContain(`would leave out:\n  ${HELPER}\n`);
+      expect(outcome.isCommitted).toBe(true);
+      expect(committedFiles(root, before)).toContain(HELPER);
+    });
+
+    test('that a person saved in a declared folder after that check is neither committed nor moved', async () => {
+      const {before, outcome, root} = await fixRound(scratch, FIXED, {
+        harness: (repositoryRoot) => {
+          write(repositoryRoot, 'app/wip.ts', 'mine');
+
+          return ok();
+        },
+        steps: (repositoryRoot) => [
+          (spec) => {
+            write(repositoryRoot, FIXED, 'export const help = 1;\n');
+            writeResult(spec.prompt, [FIXED, 'app/', 'app/*.ts']);
+
+            return undefined;
+          },
+        ],
+      });
+
+      expect(outcome.isCommitted).toBe(true);
+      expect(committedFiles(root, before)).toEqual([FIXED]);
+      expect(existsSync(path.join(root, 'app/wip.ts'))).toBe(true);
+    });
+
+    test('that is named after a security test goes to the fixer, not to the writer of that test', async () => {
+      const output = `${SECURITY_TEST}-snapshots/a.txt`;
+      const {outcome, specs} = await fixRound(scratch, FILE, {
+        steps: (repositoryRoot) => [
+          writesAccessBehavior(repositoryRoot),
+          (spec) => {
+            write(repositoryRoot, output, 'output');
+
+            return writesTest(
+              repositoryRoot,
+              SECURITY_TEST,
+              'export {};\n'
+            )(spec);
+          },
+          (spec) => {
+            rmSync(path.join(repositoryRoot, output));
+            writeResult(spec.prompt, [FILE, SECURITY_TEST]);
+
+            return undefined;
+          },
+          answersManifest(repositoryRoot, SECURITY_TEST, [FILE, SECURITY_TEST]),
+        ],
+      });
+
+      expect(specs[2]?.step).toMatch(/^fixer-/);
+      expect(specs[2]?.prompt).toContain('failed at its undeclared-files step');
+      expect(outcome.isCommitted).toBe(true);
     });
 
     test('stops the run and deletes nothing when no folder can be made for the file', async () => {
