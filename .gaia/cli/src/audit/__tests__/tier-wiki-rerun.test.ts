@@ -1,18 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {proseSummary} from '../prose-summary.js';
-import {publishVerdict} from '../publish.js';
 import type {AuditRecord} from '../record.js';
-import type {Finding} from '../state.js';
 import type {TierPlan} from '../tier.js';
-import {
-  acceptStopping,
-  finding as parkedFinding,
-  published,
-  RECORDS,
-  rerunAcceptedPark,
-  stoppingFile,
-} from './park-accept-world.js';
-import {contextFor, HEAD, summary} from './publish-world.js';
 import {
   BASE,
   EARLIER,
@@ -69,15 +58,10 @@ describe('a later run of a wiki wording change', () => {
       tier: 'full',
       verdict: 'clean',
     } as const;
-    // The clean record a rerun on a person's accepts writes: it reviewed no
-    // code and, at the parked head, replaced the record that held the claim.
+    // The clean record a rerun on a person's accepts writes reviewed no code.
     const accepted = {...clean, reviewed: false} as const;
 
-    expect(plan({files, record: accepted}).tier).toBe('full');
     expect(plan({files, later: accepted, record: parked}).tier).toBe('full');
-    expect(plan({files, later: clean, record: accepted})).toMatchObject({
-      tier: 'prose',
-    });
 
     expect(plan({files, later: clean, record: parked})).toMatchObject({
       isWholeBranch: true,
@@ -172,72 +156,52 @@ describe('a later run of a wiki wording change', () => {
     expect(plan({files, record}).tier).toBe('full');
   });
 
-  test('reads the whole branch again after a run interrupted before its plan', () => {
+  // A clean code review reads every line again, so its own record names what
+  // still stands.
+  test.each<[string, Partial<AuditRecord>]>([
+    ['left standing', {findings: [defect]}],
+    ['kept from a replaced record', {replaced_findings: [defect]}],
+  ])(
+    'a finding %s counts until a later code review ends clean',
+    (_name, record) => {
+      const clean = {
+        reason: 'clean',
+        reviewed: true,
+        verdict: 'clean',
+      } as const;
+
+      expect(plan({files, record}).tier).toBe('full');
+      expect(plan({files, later: {...clean, tier: 'prose'}, record}).tier).toBe(
+        'full'
+      );
+      expect(
+        plan({files, later: {...clean, tier: 'full'}, record})
+      ).toMatchObject({isWholeBranch: true, tier: 'prose'});
+    }
+  );
+
+  test('a finding a clean code review itself left standing counts', () => {
     expect(
       plan({
         files,
-        record: {reviewed: false, tier: 'full', verdict: 'interrupted'},
+        record: {
+          findings: [defect],
+          reason: 'clean',
+          reviewed: true,
+          tier: 'full',
+          verdict: 'clean',
+        },
       })
-    ).toMatchObject({isWholeBranch: true, tier: 'prose'});
+    ).not.toHaveProperty('isWholeBranch');
   });
 
-  test.each<[string, Finding[], TierPlan['tier']]>([
-    ['nothing else', [], 'prose'],
-    [
-      'a claimed fix to another finding',
-      [parkedFinding({id: 'gate#1', outcome: 'fixed', severity: 'Minor'})],
-      'full',
-    ],
-  ])(
-    'after accepts end a wording park holding %s',
-    async (_name, claims, tier) => {
-      const standing = parkedFinding({
-        file: PAGE,
-        id: 'prose-check#1',
-        outcome: 'recorded',
-        severity: 'Minor',
-        source: 'prose-check',
-        summary: wording.summary,
-      });
-      const effects = published({
-        findings: [standing, ...claims],
-        isEveryStageRun: true,
-        route: 'default',
-        stoppingFindings: [standing],
-        tier: {
-          ancestor: BASE,
-          isSpecialistSeed: false,
-          isWholeBranch: true,
-          paths: [PAGE],
-          priorFindings: [],
-          reason: 'the whole branch is wiki wording',
-          tier: 'prose',
-        },
-        verdict: 'parked',
-      });
-
-      acceptStopping(effects, HEAD, stoppingFile(effects).findings);
-
-      const state = await rerunAcceptedPark(effects);
-
-      publishVerdict(
-        contextFor(effects),
-        summary({
-          accepted: state.accepted,
-          findings: state.findings,
-          route: 'default',
-          tier: state.tier,
-        })
-      );
-
-      const record = JSON.parse(
-        effects.files.get(`${RECORDS}/record-${HEAD}.json`) ?? '{}'
-      ) as AuditRecord;
-
-      expect(record.verdict).toBe('clean');
-      expect(plan({files, record}).tier).toBe(tier);
+  test('reads the whole branch again after a run with no code review that left nothing', () => {
+    for (const verdict of ['interrupted', 'clean', 'parked'] as const) {
+      expect(
+        plan({files, record: {reviewed: false, tier: 'full', verdict}})
+      ).toMatchObject({isWholeBranch: true, tier: 'prose'});
     }
-  );
+  });
 });
 
 describe('a later run after an earlier reviewed record', () => {

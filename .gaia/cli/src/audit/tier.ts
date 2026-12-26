@@ -15,6 +15,7 @@ import {readPathClasses} from './path-classes.js';
 import type {PathClassesResult} from './path-classes.js';
 import {
   auditRecordSchema,
+  isWholeWordingRecord,
   listRecords,
   newestFirst,
   recordDirectory,
@@ -31,7 +32,7 @@ import {
   whyRerunNeedsFullAudit,
 } from './tier-paths.js';
 import {whyNotProseTier} from './tier-prose.js';
-import {isWholeWordingRecord, planWikiWording} from './tier-wiki.js';
+import {planWikiWording} from './tier-wiki.js';
 
 export {isTestFile} from './tier-prose.js';
 
@@ -45,7 +46,7 @@ export type NarrowPlan = {
   isWholeBranch?: true;
   /** The leftovers no finding raised, from the seed or, for the whole branch, the newest finished run; absent when the seed recorded none. */
   leftovers?: NonNullable<AuditRecord['leftovers']>;
-  /** The paths changed since `ancestor` that the branch's own diff holds. */
+  /** The paths changed since `ancestor` that the branch's own diff holds; empty on the rerun after an accepted park. */
   paths: string[];
   priorFindings: RecordFinding[];
   /** The head the seed's chain last ran a PR review on, when one did. */

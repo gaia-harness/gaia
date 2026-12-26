@@ -6,17 +6,14 @@
 import {onOneLine} from '../residue/left-row.js';
 import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
-import type {Acceptance} from './accept.js';
 import {AuditStop} from './audit-stop.js';
 import {authoredLines} from './authored-lines.js';
 import {publicName} from './challenge.js';
-import {quotedText} from './prose-repeats.js';
 import {
   readProseSummary,
   WORDING_WEIGHT,
   wordingWeight,
 } from './prose-summary.js';
-import {isSameLine} from './re-raised-minors.js';
 import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
 import {PROSE_SOURCE} from './state.js';
@@ -89,69 +86,7 @@ const quotedLines = (
   return undefined;
 };
 
-/**
- * Whether `finding` is a dispute that a person's accept can have decided: the
- * brief the dispute reads lists each one that is not for security. A later
- * check may quote more or less of the accepted sentence, so either text may
- * hold the other. As in `isSameProseDefect`, an accept covers no weightier
- * criterion, and one that may name a contradiction only on its own head.
- */
-const isRuledDispute = (
-  accepts: readonly Acceptance[],
-  finding: Finding
-): boolean => {
-  const read = readProseSummary(finding.summary);
-
-  if (finding.outcome !== 'disputed' || read === undefined) return false;
-
-  const raised = onOneLine(read.text);
-  const weight = wordingWeight(finding.summary);
-
-  return accepts.some(({finding: accepted, head}) => {
-    const before = readProseSummary(accepted.summary);
-
-    if (before === undefined || accepted.isSecurity) return false;
-
-    const text = onOneLine(before.text);
-
-    return (
-      accepted.file === finding.file &&
-      text !== '' &&
-      raised !== '' &&
-      (raised.includes(text) || text.includes(raised)) &&
-      weight <= wordingWeight(accepted.summary) &&
-      (weight < WORDING_WEIGHT.always ||
-        (head !== undefined && head === finding.raisedAt))
-    );
-  });
-};
-
-/**
- * Whether a later finding of the run had the sentence `finding` disputed fixed.
- * One of a lighter criterion says nothing about what the dispute was over.
- */
-const isFixedLater = (context: FlowContext, finding: Finding): boolean => {
-  const {findings} = context.state;
-  const text = quotedText(finding);
-
-  return (
-    finding.outcome === 'disputed' &&
-    text !== undefined &&
-    findings
-      .slice(findings.indexOf(finding) + 1)
-      .some(
-        (later) =>
-          later.source === PROSE_SOURCE &&
-          later.outcome === 'fixed' &&
-          later.file === finding.file &&
-          quotedText(later) === text &&
-          wordingWeight(later.summary) >= wordingWeight(finding.summary) &&
-          isSameLine(context, finding, later)
-      )
-  );
-};
-
-/** Each unfixed wording finding that a sentence the pull request wrote is false, or that one it wrote contradicts another, less one a person accepted or a later fix repaired. */
+/** Each unfixed wording finding that a sentence the pull request wrote is false, or that one it wrote contradicts another, less one a person accepted. */
 const standingFalseWording = (context: FlowContext): Finding[] => {
   const accepts = settlingAccepts(context.state);
   const isAuthored = authoredLines(context);
@@ -178,27 +113,25 @@ const standingFalseWording = (context: FlowContext): Finding[] => {
   return context.state.findings.filter(
     (finding) =>
       finding.source === PROSE_SOURCE &&
-      // A dispute rests on the requirements, which can repeat the false claim,
-      // so a person rules on it.
+      // A dispute is ruled from the requirements, which can repeat the false
+      // claim, so a person decides.
       (finding.outcome === 'open' ||
         finding.outcome === 'disputed' ||
         LEFT_STANDING.includes(finding.outcome)) &&
       !isAcceptedFinding(accepts, finding) &&
-      !isRuledDispute(accepts, finding) &&
-      !isFixedLater(context, finding) &&
       isFalseAndOwn(finding)
   );
 };
 
 /** Parks on what `standingFalseWording` finds. */
-export const parkOnFalseWording = (context: FlowContext): void => {
+const parkOnFalseWording = (context: FlowContext): void => {
   const standing = standingFalseWording(context);
   const [first] = standing;
 
   if (first === undefined) return;
 
-  // Nothing but the CI wait is left, and a rerun that an accept ends checks
-  // every required check itself.
+  // Nothing that reads a wiki page is left, and a rerun that an accept ends
+  // checks every required check itself.
   context.state.isEveryStageRun = true;
 
   throw new AuditStop(
@@ -210,12 +143,13 @@ export const parkOnFalseWording = (context: FlowContext): void => {
 
 /**
  * Runs `stage`. A park of its own on other findings also stops on the false
- * wording standing by then: once a person accepts a park, the rerun only
- * carries that wording, so it would end clean on what no person accepted.
+ * wording standing by then: once a person accepts a park that came after the
+ * wording check, the rerun only carries that wording, so it would end clean on
+ * what no person accepted.
  * A requirement-conflict park stays as it is: the next run after its accept is
  * the full audit, whose review reads the whole branch.
  */
-export const stoppingOnFalseWording = async (
+const stoppingOnFalseWording = async (
   context: FlowContext,
   stage: () => Promise<void>
 ): Promise<void> => {
@@ -240,4 +174,21 @@ export const stoppingOnFalseWording = async (
       {isReasonShown, isUnfinishedOnly}
     );
   }
+};
+
+/** Runs `stage`, and in a wording check of the whole branch parks on the false wording standing after it. */
+export const checkingWording = async (
+  context: FlowContext,
+  stage: () => Promise<void>
+): Promise<void> => {
+  const plan = context.state.tier;
+
+  if (plan?.tier !== 'prose' || plan.isWholeBranch !== true) {
+    await stage();
+
+    return;
+  }
+
+  await stoppingOnFalseWording(context, stage);
+  parkOnFalseWording(context);
 };

@@ -24,7 +24,7 @@ const untrue = {
   fix: 'Reads the id once.',
   line: 3,
   text: 'Reads the id twice.',
-};
+} as const;
 
 type Reported = ProseAnswer['reported'];
 

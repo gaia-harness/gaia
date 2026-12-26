@@ -11,7 +11,7 @@ import {recordedAccepts, settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import {authoredLines} from './authored-lines.js';
 import {reviewOnce} from './bounded-rounds.js';
-import {parkOnFalseWording, stoppingOnFalseWording} from './false-wording.js';
+import {checkingWording} from './false-wording.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {settleCarriedLeftovers, settleLeftovers} from './leftover-settle.js';
@@ -74,23 +74,14 @@ export const runProseTier = async (
 
   await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
 
-  const wordingStage = async (stage: () => Promise<void>): Promise<void> => {
-    if (plan.isWholeBranch !== true) {
-      await stage();
-
-      return;
-    }
-
-    await stoppingOnFalseWording(context, stage);
-    parkOnFalseWording(context);
-  };
-
   // Before the reviewed head is set, so the next run reads the branch again.
-  await wordingStage(async () => proseCheck(flow, 'prose', plan.ancestor));
+  await checkingWording(context, async () =>
+    proseCheck(flow, 'prose', plan.ancestor)
+  );
 
   context.state.reviewedHead = context.preAuditHead;
   // The CI wait's own fix can write prose, which its check reads.
-  await wordingStage(async () => ciPath(flow));
+  await checkingWording(context, async () => ciPath(flow));
 
   await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);

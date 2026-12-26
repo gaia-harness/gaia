@@ -7,10 +7,10 @@ import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
 import {PROSE_SOURCE} from './state.js';
 
-// The criterion and the suggested fix are worded anew by each check; the text
-// it quotes is the defect. A quoted comment can wrap over lines, which the
+// Each check words the suggested fix anew and can pick another criterion; the
+// text it quotes is the defect. A quoted comment can wrap over lines, which the
 // pattern does not cross.
-export const quotedText = ({summary}: Finding): string | undefined =>
+const quotedText = ({summary}: Finding): string | undefined =>
   PROSE_CHECK_QUOTE.exec(onOneLine(summary))?.[0];
 
 /** Why a wording finding is recorded when no fix of it was committed. */

@@ -23,6 +23,7 @@ import {
 import {unfinishedPark} from './audit-stop.js';
 import {firstReviews, reviewOnce, specialistRounds} from './bounded-rounds.js';
 import type {FirstFindings} from './bounded-rounds.js';
+import {checkingWording} from './false-wording.js';
 import {excludeUntracked} from './fix-exclude.js';
 import {recordUnchangedSiblings} from './fix-siblings.js';
 import {flowSteps} from './flow-steps.js';
@@ -151,12 +152,18 @@ export const ciPath = async (flow: Flow): Promise<void> => {
 /** The final gate, the prose check, the oracles, worthiness and CI. */
 export const finishFlow = async (flow: Flow): Promise<void> => {
   const {context, steps} = flow;
+  const plan = context.state.tier;
+  // Only the rerun after an accepted park that came before the wording check
+  // gets here with a prose plan.
+  const isWordingOwed = plan?.tier === 'prose';
+  const since = isWordingOwed ? plan.ancestor : context.preAuditHead;
 
   await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
-  await proseCheck(flow, 'prose', context.preAuditHead);
+  await checkingWording(context, async () => proseCheck(flow, 'prose', since));
+  if (isWordingOwed) context.state.reviewedHead = context.preAuditHead;
   await steps.runOracles(context);
   await steps.runWorthiness(context);
-  await ciPath(flow);
+  await checkingWording(context, async () => ciPath(flow));
   await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
 };

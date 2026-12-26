@@ -72,6 +72,18 @@ describe('runProseCheck', () => {
     expect(calls).toEqual([]);
   });
 
+  test('an answer that names no criterion of the prompt parks', async () => {
+    const {context} = contextAt('head-2', {
+      findings: [
+        {criterion: '3. brief', file: 'a.ts', fix: 'cut', line: 1, text: 'x'},
+      ],
+    });
+
+    await expect(runProseCheck(context, 'head-1', noSteps)).rejects.toThrow(
+      'the prose check did not answer'
+    );
+  });
+
   test('a committed prose fix the final gate fails on parks', async () => {
     const {context} = contextAt('head-2', {
       findings: [

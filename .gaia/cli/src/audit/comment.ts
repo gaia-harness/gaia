@@ -87,7 +87,7 @@ export type AuditSummary = {
   isAuthored?: (finding: Finding) => boolean;
   /** A requirement conflict parked the run; see `AuditState`. */
   isConflictPark?: boolean;
-  /** The run cut no stage short but at most the CI wait; see `AuditState`. */
+  /** The run cut short no stage an accept still owes; see `AuditState`. */
   isEveryStageRun: boolean;
   /** The pull request's head is not the audited one, so no finding can be accepted. */
   isHeadMoved?: boolean;

@@ -18,7 +18,7 @@ import {
   foldRepeats,
   NO_FIX_LANDED,
 } from './prose-repeats.js';
-import {proseSummary} from './prose-summary.js';
+import {PROSE_CRITERIA, proseSummary} from './prose-summary.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, PROSE_SOURCE} from './state.js';
@@ -27,7 +27,7 @@ import {callStep, gitText} from './step-helpers.js';
 const proseOutputSchema = z.object({
   findings: z.array(
     z.object({
-      criterion: z.string(),
+      criterion: z.literal(PROSE_CRITERIA),
       file: z.string(),
       fix: z.string(),
       line: z.number().int(),

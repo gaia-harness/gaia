@@ -7,8 +7,14 @@ import {isAcceptedFinding} from './accept.js';
 import {carriedNotes} from './finding-notes.js';
 import {originIdOf} from './fix-siblings.js';
 import {isFixableMinor} from './minor-rubric.js';
+import {isProseSummary} from './prose-summary.js';
 import {carriedFields, keptQuestion} from './re-report.js';
-import {auditRecordSchema, recordDirectory} from './record.js';
+import {
+  auditRecordSchema,
+  isCodeReviewed,
+  isWholeWordingRecord,
+  recordDirectory,
+} from './record.js';
 import type {AuditRecord, RecordFinding} from './record.js';
 import {LEFT_STANDING} from './review-scope.js';
 import {comparableFile, statedProblem} from './run-security.js';
@@ -76,6 +82,43 @@ const parkedRecord = (
   return record?.park ?? record;
 };
 
+const isWordingUnread = (record: AuditRecord): boolean =>
+  isWholeWordingRecord(record) && record.reviewed !== true;
+
+/** Whether the park at this head came before its wording check of the whole branch had run. */
+export const isParkWordingUnread = (context: ParkedContext): boolean => {
+  const record = recordAtHead(context);
+
+  if (record === undefined) return false;
+
+  return record.park === undefined ?
+      isWordingUnread(record)
+    : record.park.is_wording_unread === true;
+};
+
+/** The `replaced_findings` field of a record, from the record it replaces. */
+export const replacedFindings = (
+  context: ParkedContext
+): Pick<AuditRecord, 'replaced_findings'> => {
+  const record = recordAtHead(context);
+
+  if (
+    record === undefined ||
+    (record.verdict === 'clean' && isCodeReviewed(record))
+  ) {
+    return {};
+  }
+
+  // `park` holds what the interrupted run itself replaced, so a record that
+  // names that already is not read twice.
+  const kept = [
+    ...(record.findings ?? []),
+    ...(record.replaced_findings ?? record.park?.findings ?? []),
+  ].filter(({summary}) => !isProseSummary(summary));
+
+  return kept.length === 0 ? {} : {replaced_findings: kept};
+};
+
 /** The `park` field of an interrupted run's record, from the record it replaces. */
 export const replacedPark = (
   context: ParkedContext
@@ -94,7 +137,13 @@ export const replacedPark = (
   } = record;
 
   return {
-    park: {findings, leftovers, route, withheld_deferred: withheldDeferred},
+    park: {
+      findings,
+      ...(isWordingUnread(record) ? {is_wording_unread: true} : {}),
+      leftovers,
+      route,
+      withheld_deferred: withheldDeferred,
+    },
   };
 };
 

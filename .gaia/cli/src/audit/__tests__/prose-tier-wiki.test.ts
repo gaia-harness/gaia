@@ -10,7 +10,6 @@ import {harness} from './prose-tier-wiki-harness.js';
 
 const PAGE = 'wiki/dependencies/Zod.md';
 const RAISED_AT = 'c'.repeat(40);
-const PAGE_HEAD = 'd'.repeat(40);
 
 const plan = (overrides: Partial<NarrowPlan> = {}): NarrowPlan => ({
   ancestor: 'b'.repeat(40),
@@ -66,15 +65,6 @@ describe('the wording check of a whole branch', () => {
     ['one the fixer called polish', {outcome: 'polish'}],
     ['one a requirement was read to dispute', {outcome: 'disputed'}],
     ['a criterion it does not know', {criterion: 'wrong'}],
-    ['a style criterion followed by a truth one', {criterion: 'brief, false'}],
-    [
-      'a contradiction in an older line, its criterion holding quotes',
-      {
-        criterion: 'consistent with "Routes"',
-        line: 1,
-        text: 'An older claim.',
-      },
-    ],
     ['a sentence with no line', {line: 0}],
     ['a quote that is not on its line', {text: 'Another claim'}],
     [
@@ -88,14 +78,6 @@ describe('the wording check of a whole branch', () => {
     [
       'a contradiction in an older line',
       {criterion: 'consistent', line: 1, text: 'An older claim.'},
-    ],
-    [
-      'a contradiction in an older line, its criterion numbered',
-      {criterion: '6) consistent', line: 1, text: 'An older claim.'},
-    ],
-    [
-      'a contradiction in an older line, its criterion reworded',
-      {criterion: 'consistency', line: 1, text: 'An older claim.'},
     ],
   ])('parks on %s', async (_name, report) => {
     const found = wording(report);
@@ -119,12 +101,6 @@ describe('the wording check of a whole branch', () => {
     ['a long sentence', {criterion: 'brief'}],
     ['a needless sentence', {criterion: 'no-op'}],
     ['a loose term', {criterion: 'leading-words'}],
-    ['a long sentence, its criterion numbered', {criterion: '3) brief'}],
-    ['a long sentence, its criterion quoted', {criterion: '"brief"'}],
-    [
-      'an older line its criterion calls inaccurate',
-      {criterion: 'inaccurate', line: 1, text: 'An older claim.'},
-    ],
   ])('ends clean on %s', async (_name, report) => {
     const {context, steps} = harness([wording(report)]);
 
@@ -244,25 +220,50 @@ describe('the wording check of a whole branch', () => {
     expect(await stopOf(runProseTier(context, steps))).toBeUndefined();
   });
 
-  // Each check words the criterion and the fix anew, so an accept settles the
-  // quoted sentence. One given on style says nothing about whether it is true.
-  test.each<[string, string, boolean]>([
-    ['a false sentence', 'accurate', false],
-    ['a long sentence', 'brief', true],
+  // Each check words the fix anew, so an accept covers the same quote under the
+  // same criterion. The other side of a contradiction is not named, so the same
+  // quote can be a new defect.
+  test.each<[string, Report, Report, boolean]>([
+    ['the same sentence', {}, {}, false],
+    ['the same sentence, disputed', {}, {outcome: 'disputed'}, false],
+    ['the same sentence quoted longer', {}, {text: 'A new claim on'}, true],
+    [
+      'the same sentence quoted longer, disputed',
+      {},
+      {outcome: 'disputed', text: 'A new claim on two lines.'},
+      true,
+    ],
+    ['another truth criterion', {criterion: 'accurate'}, {}, true],
+    ['a style criterion', {criterion: 'brief'}, {}, true],
+    [
+      'a contradiction, by a truth finding',
+      {criterion: 'consistent'},
+      {},
+      true,
+    ],
+    [
+      'the same contradiction',
+      {criterion: 'consistent'},
+      {criterion: 'consistent'},
+      true,
+    ],
+    ['a finding that quotes nothing', {text: ''}, {text: ''}, true],
   ])(
-    'an accept of %s, raised again in other words',
-    async (_name, accepted, isParked) => {
-      const found = wording({});
-      const {context, steps} = harness([found]);
+    'an accept of %s, its fix worded anew',
+    async (_name, accepted, raised, isParked) => {
+      const {context, steps} = harness([wording(raised)]);
       const summary = proseSummary({
-        criterion: accepted,
+        criterion: accepted.criterion ?? 'truthful',
         fix: 'another wording of the fix',
-        text: 'A new claim',
+        text: accepted.text ?? 'A new claim',
       });
 
       context.state.tier = plan();
       context.state.everyAccept = [
-        {finding: {...found, number: 1, summary}, reason: 'true enough'},
+        {
+          finding: {...wording(accepted), number: 1, summary},
+          reason: 'true enough',
+        },
       ];
 
       expect((await stopOf(runProseTier(context, steps))) !== undefined).toBe(
@@ -271,69 +272,17 @@ describe('the wording check of a whole branch', () => {
     }
   );
 
-  // The dispute reads the person's ruling in the brief, so the accept settles it
-  // though the later check quoted more of the sentence.
-  test.each<[string, Finding['outcome'], boolean]>([
-    ['disputed', 'disputed', false],
-    ['left by its fix', 'recorded', true],
-  ])(
-    'an accepted sentence quoted longer and %s',
-    async (_name, outcome, isParked) => {
-      const found = wording({outcome, text: 'A new claim on two lines.'});
-      const {context, steps} = harness([found]);
-
-      context.state.tier = plan();
-      context.state.everyAccept = [
-        {finding: {...wording({}), number: 1}, reason: 'true enough'},
-      ];
-
-      expect((await stopOf(runProseTier(context, steps))) !== undefined).toBe(
-        isParked
-      );
-    }
-  );
-
-  test.each<[string, Finding['outcome'], boolean]>([
-    ['a later finding had fixed', 'fixed', false],
-    ['a later finding left too', 'recorded', true],
-  ])('a disputed sentence that %s', async (_name, outcome, isParked) => {
-    const later = {...wording({outcome}), id: `${PROSE_SOURCE}#2`};
-    const {context, steps} = harness([wording({outcome: 'disputed'}), later]);
+  test('an accept of a contradiction settles it under the same summary', async () => {
+    const found = wording({criterion: 'consistent'});
+    const {context, steps} = harness([found]);
 
     context.state.tier = plan();
+    context.state.everyAccept = [
+      {finding: {...found, number: 1}, reason: 'both hold'},
+    ];
 
-    expect((await stopOf(runProseTier(context, steps))) !== undefined).toBe(
-      isParked
-    );
+    expect(await stopOf(runProseTier(context, steps))).toBeUndefined();
   });
-
-  // The other side of a contradiction is not named, so the same quoted text can
-  // be a new defect.
-  test.each<[string, string, string, boolean]>([
-    ['of its truth on this head', 'truthful', RAISED_AT, true],
-    ['of a contradiction on this head', 'consistent', RAISED_AT, false],
-    ['of a contradiction on an earlier head', 'consistent', PAGE_HEAD, true],
-  ])(
-    'a contradiction raised after an accept %s',
-    async (_name, criterion, head, isParked) => {
-      const found = wording({criterion: 'consistent'});
-      const {context, steps} = harness([found]);
-      const summary = proseSummary({
-        criterion,
-        fix: 'another wording of the fix',
-        text: 'A new claim',
-      });
-
-      context.state.tier = plan();
-      context.state.everyAccept = [
-        {finding: {...found, number: 1, summary}, head, reason: 'true enough'},
-      ];
-
-      expect((await stopOf(runProseTier(context, steps))) !== undefined).toBe(
-        isParked
-      );
-    }
-  );
 
   test('a rerun from an earlier record keeps recording it', async () => {
     const {context, steps} = harness([wording({})]);

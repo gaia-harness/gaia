@@ -5,12 +5,11 @@
  * `wiki/meta/`, or the wiki state file with new values alone. Whatever cannot
  * be read refuses, which leaves the wider audit.
  */
-import path from 'node:path';
 import {changedPaths, globMatcher} from './path-classes.js';
 import type {PathClassesResult} from './path-classes.js';
 import {whyNotProse} from './prose-only.js';
 import {isProseSummary} from './prose-summary.js';
-import {auditRecordSchema, newestFirst, recordDirectory} from './record.js';
+import {isCodeReviewed, newestFirst} from './record.js';
 import type {AuditRecord} from './record.js';
 import type {FlowContext} from './state.js';
 import {isRecord, parseJson, showAt} from './step-helpers.js';
@@ -78,52 +77,42 @@ const whyNotWikiWording = (
     : whyNotProse({after, before, file, isUpdatedDateAllowed: true});
 };
 
-// A wording check marks its record `reviewed`, yet reads no code.
-const isCodeReviewed = ({reviewed, tier}: AuditRecord): boolean =>
-  tier !== 'prose' && reviewed === true;
-
 /** Why an earlier run's record needs a code review, if it does. */
 const whyNotReread = (
-  record: AuditRecord,
+  {
+    findings,
+    park,
+    replaced_findings: replaced = park?.findings ?? [],
+    written_at: writtenAt,
+  }: AuditRecord,
   records: readonly AuditRecord[]
 ): string | undefined => {
-  const {findings, park, tier, verdict, written_at: writtenAt} = record;
-
   if (findings === undefined) {
     return 'an earlier record does not say what it left standing';
   }
 
+  const reviewAges = records
+    .filter((record) => record.verdict === 'clean' && isCodeReviewed(record))
+    .map((record) => record.written_at.localeCompare(writtenAt));
+  // A `fixed` outcome is the fixer's claim, which counts once that run or a
+  // later one reviewed code and ended clean. That proves what this record
+  // replaced too.
+  const isProven = reviewAges.some((age) => age >= 0);
+  // A finding left standing needs a later review, whose own record names it
+  // when it still stands.
+  const isReviewedLater = reviewAges.some((age) => age > 0);
+  const unsettled = [
+    ...findings.filter(({outcome}) =>
+      outcome === 'fixed' ? !isProven : !isReviewedLater
+    ),
+    ...(isProven ? [] : replaced),
+  ];
+
   // The check reads the whole branch again, so it needs no wording finding
-  // carried to it; nothing on this route would read any other kind again. A
-  // `fixed` outcome is the fixer's claim, which counts once that run or a later
-  // one reviewed code and ended clean.
-  const isFixProven = records.some(
-    (later) =>
-      later.verdict === 'clean' &&
-      isCodeReviewed(later) &&
-      later.written_at.localeCompare(writtenAt) >= 0
-  );
-
-  // A rerun on a person's accepts reviews nothing, and its record replaces the
-  // parked one at that head, a claimed fix included. An interrupted run's record
-  // keeps what it replaced in `park`.
-  if (
-    tier !== 'prose' &&
-    verdict !== 'interrupted' &&
-    !isCodeReviewed(record) &&
-    !isFixProven
-  ) {
-    return 'an earlier run records no finished code review, so it may have replaced a claimed fix';
-  }
-
-  return (
-      [...findings, ...(park?.findings ?? [])].every(
-        ({outcome, summary}) =>
-          (outcome === 'fixed' && isFixProven) || isProseSummary(summary)
-      )
-    ) ?
-      undefined
-    : 'an earlier run left a finding unsettled that is not about wording';
+  // carried to it; nothing on this route would read any other kind again.
+  return unsettled.every(({summary}) => isProseSummary(summary)) ? undefined : (
+      'an earlier run left a finding unsettled that is not about wording'
+    );
 };
 
 const whyNotWikiBranch = (
@@ -190,57 +179,24 @@ const leftoversToKeep = (
   );
 };
 
-/**
- * Whether `record` is a wording check of the whole branch, which reviewed no
- * code: the only run planned from the merge base itself as a `prose` one.
- */
-export const isWholeWordingRecord = ({
-  ancestor,
-  base,
-  tier,
-}: AuditRecord): boolean => tier === 'prose' && ancestor === base;
-
-/**
- * The tier a rerun that a person's accepts end records when the park at `head`
- * is a wording check of the whole branch: recorded as a code run's, it would
- * turn the route off. None when that park claims a fix to another finding,
- * which the rerun's record drops.
- */
-export const acceptedWordingPlan = (
-  {effects, mainRoot, pr}: Pick<FlowContext, 'effects' | 'mainRoot' | 'pr'>,
-  head: string
-): NarrowPlan | undefined => {
-  const parsed = auditRecordSchema.safeParse(
-    parseJson(
-      effects.readFile(
-        path.join(recordDirectory(mainRoot), `record-${head}.json`)
-      ) ?? ''
-    )
-  );
-
-  if (!parsed.success || parsed.data.pr !== pr) return undefined;
-
-  const {ancestor, findings = []} = parsed.data;
-  const isFixClaimed = findings.some(
-    ({outcome, summary}) => outcome === 'fixed' && !isProseSummary(summary)
-  );
-
-  return (
-      ancestor === undefined ||
-        !isWholeWordingRecord(parsed.data) ||
-        isFixClaimed
-    ) ?
-      undefined
-    : {
-        ancestor,
-        isSpecialistSeed: false,
-        isWholeBranch: true,
-        paths: [],
-        priorFindings: [],
-        reason: 'a person accepted every finding the wording check stopped on',
-        tier: 'prose',
-      };
-};
+/** The plan that checks the wording of the whole branch from its merge base. */
+export const wholeBranchPlan = (
+  base: string,
+  {
+    reason,
+    ...rest
+  }: Partial<Pick<NarrowPlan, 'paths'>> &
+    Pick<NarrowPlan, 'leftovers' | 'reason'>
+): NarrowPlan => ({
+  ancestor: base,
+  isSpecialistSeed: false,
+  isWholeBranch: true,
+  paths: [],
+  priorFindings: [],
+  reason,
+  tier: 'prose',
+  ...rest,
+});
 
 type WikiPlanResult = {ok: false; why: string} | {ok: true; plan: NarrowPlan};
 
@@ -288,15 +244,10 @@ export const planWikiWording = (
 
   return {
     ok: true,
-    plan: {
-      ancestor: context.base,
-      isSpecialistSeed: false,
-      isWholeBranch: true,
+    plan: wholeBranchPlan(context.base, {
       leftovers: leftoversToKeep(records),
       paths,
-      priorFindings: [],
       reason: 'the whole branch is wiki wording',
-      tier: 'prose',
-    },
+    }),
   };
 };

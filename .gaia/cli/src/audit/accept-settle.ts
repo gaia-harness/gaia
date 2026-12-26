@@ -58,8 +58,8 @@ const settleAccepted = (
       finding.outcome = outcome;
       finding.notes.push(note);
 
-      // Only the echoed key matched: a key echoed on the wrong defect would
-      // settle a Major nobody accepted, so the comment shows both summaries.
+      // Only the echoed key, or a prose finding's quoted text, matched: a key
+      // echoed on the wrong defect would settle a Major nobody accepted, so the comment shows both summaries.
       if (accept.finding.summary !== finding.summary) {
         finding.echoedAccept = accept.finding.summary;
       }

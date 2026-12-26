@@ -1,0 +1,130 @@
+/** What a record keeps of the one it replaces at the same head, and that only the wiki wording route reads it. */
+import {describe, expect, test} from 'vitest';
+import type {AuditSummary} from '../comment.js';
+import {parkedIds, parkedMinors, parkedStanding} from '../parked-minors.js';
+import {proseSummary} from '../prose-summary.js';
+import {publishVerdict} from '../publish.js';
+import type {AuditRecord} from '../record.js';
+import type {TierPlan} from '../tier.js';
+import {fakeEffects} from './fake-effects.js';
+import type {FakeEffects} from './fake-effects.js';
+import {flowContext} from './fix-world.js';
+import {finding, github, RECORDS} from './park-accept-world.js';
+import {contextFor, FOLDER, HEAD, summary} from './publish-world.js';
+import {PAGE, plan, WORDING} from './tier-wiki-world.js';
+
+const RECORD = `${RECORDS}/record-${HEAD}.json`;
+
+type Run = Partial<AuditSummary>;
+
+const publishEach = (runs: readonly Run[]): FakeEffects => {
+  const effects = fakeEffects({onRun: github});
+
+  for (const run of runs) publishVerdict(contextFor(effects), summary(run));
+
+  return effects;
+};
+
+const recordOf = (effects: FakeEffects): AuditRecord =>
+  JSON.parse(effects.files.get(RECORD) ?? '{}') as AuditRecord;
+
+const FULL_REVIEW = {reviewedHead: HEAD} as const;
+
+const claimed: Run = {
+  findings: [finding({outcome: 'fixed'})],
+  verdict: 'parked',
+};
+const standing: Run = {
+  findings: [finding({outcome: 'open'})],
+  verdict: 'parked',
+};
+const wordingLeft: Run = {
+  findings: [
+    finding({
+      outcome: 'recorded',
+      severity: 'Minor',
+      summary: proseSummary({criterion: 'truthful', fix: 'y', text: 'x'}),
+    }),
+  ],
+  verdict: 'parked',
+};
+const interrupted: Run = {verdict: 'interrupted'};
+// What a rerun that a person's accepts end publishes.
+const accepted: Run = {verdict: 'clean'};
+
+describe('a run that writes its record over an earlier one at the same head', () => {
+  // The rule: what the earlier run left that is not about wording, fixed or
+  // standing, still counts, unless that run or a later one ended clean and
+  // reviewed code.
+  test.each<[string, Run[], TierPlan['tier']]>([
+    ['accepts over a claimed fix', [claimed, accepted], 'full'],
+    ['accepts over a standing finding', [standing, accepted], 'full'],
+    ['accepts over wording alone', [wordingLeft, accepted], 'prose'],
+    ['an interruption over a claimed fix', [claimed, interrupted], 'full'],
+    ['an interruption over wording alone', [wordingLeft, interrupted], 'prose'],
+    [
+      'an interruption over accepts over a claimed fix',
+      [claimed, accepted, interrupted],
+      'full',
+    ],
+    [
+      'accepts over two interruptions over a claimed fix',
+      [claimed, interrupted, interrupted, accepted],
+      'full',
+    ],
+    [
+      'a clean code review over a claimed fix',
+      [claimed, {...accepted, ...FULL_REVIEW}],
+      'prose',
+    ],
+    [
+      'an interruption over a clean code review',
+      [claimed, {...accepted, ...FULL_REVIEW}, interrupted],
+      'prose',
+    ],
+  ])('%s', (_name, runs, tier) => {
+    const record = recordOf(publishEach(runs));
+
+    expect(plan({files: {[PAGE]: WORDING}, record}).tier).toBe(tier);
+  });
+
+  test('keeps each finding once however many runs are interrupted', () => {
+    const runs = [claimed, interrupted, interrupted, interrupted];
+
+    expect(recordOf(publishEach(runs)).replaced_findings).toHaveLength(1);
+  });
+
+  // A stale stopping file, and the comment a park replaces, come from the
+  // earlier run itself, so both sides publish over one that left nothing or
+  // left the findings.
+  test.each<[string, Run]>([
+    ['a clean run', accepted],
+    ['a parked run', {verdict: 'parked'}],
+  ])('publishes nothing else of them in %s', (_name, later) => {
+    const over = publishEach([standing, later]);
+    const without = publishEach([{...standing, findings: []}, later]);
+    const {replaced_findings: replaced, ...record} = recordOf(over);
+
+    expect(replaced).toHaveLength(1);
+    expect(record).toEqual(recordOf(without));
+    expect(over.files.get(`${FOLDER}/pr-comment.md`)).toBe(
+      without.files.get(`${FOLDER}/pr-comment.md`)
+    );
+  });
+
+  test('hands none of them to a rerun after an accepted park', () => {
+    const effects = publishEach([standing, {verdict: 'parked'}]);
+    const context = flowContext(
+      effects,
+      async () => {
+        throw new Error('no model call');
+      },
+      {pr: 12, preAuditHead: HEAD}
+    );
+
+    expect(recordOf(effects).replaced_findings).toHaveLength(1);
+    expect(parkedIds(context)).toEqual([]);
+    expect(parkedMinors(context)).toEqual([]);
+    expect(parkedStanding(context)).toEqual([]);
+  });
+});

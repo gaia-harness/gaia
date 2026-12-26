@@ -141,6 +141,8 @@ export const auditRecordSchema = z.strictObject({
   park: z
     .strictObject({
       findings: z.array(recordFindingSchema).optional(),
+      /** That park came before the wording check of the whole branch had run. */
+      is_wording_unread: z.literal(true).optional(),
       leftovers: recordLeftoversSchema.optional(),
       route: z.literal(recordRoutes),
       withheld_deferred: z.number().int().positive().optional(),
@@ -151,6 +153,12 @@ export const auditRecordSchema = z.strictObject({
   pr_reviewed: z.boolean().optional(),
   pr_reviewed_head: sha.optional(),
   reason: z.string(),
+  /**
+   * The findings not about wording that the records this one replaced at the
+   * same head left, fixed or standing, unless a clean code review replaced
+   * them. Only the choice of the wiki wording route reads them.
+   */
+  replaced_findings: z.array(recordFindingSchema).optional(),
   /**
    * The run's first review finished, and so did the specialist review of a
    * default run that escalated, with no security finding raised and HEAD not
@@ -179,6 +187,20 @@ export const auditRecordSchema = z.strictObject({
 });
 
 export type AuditRecord = z.infer<typeof auditRecordSchema>;
+
+/** Whether `record`'s run reviewed code: a wording check marks its record `reviewed`, yet reads none. */
+export const isCodeReviewed = ({reviewed, tier}: AuditRecord): boolean =>
+  tier !== 'prose' && reviewed === true;
+
+/**
+ * Whether `record` is a wording check of the whole branch, which reviewed no
+ * code: the only run planned from the merge base itself as a `prose` one.
+ */
+export const isWholeWordingRecord = ({
+  ancestor,
+  base,
+  tier,
+}: AuditRecord): boolean => tier === 'prose' && ancestor === base;
 
 /** `records`, the newest first. */
 export const newestFirst = (records: readonly AuditRecord[]): AuditRecord[] =>
