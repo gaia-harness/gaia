@@ -248,7 +248,7 @@ describe(
       expect(outcome.isCommitted).toBe(false);
     });
 
-    test('that only a declared folder covers fails the gate until a repair declares it by name', async () => {
+    test('that only a declared folder covers fails the gate until a repair declares it by its own path', async () => {
       const {before, gateLog, outcome, root} = await fixRound(scratch, FIXED, {
         steps: (repositoryRoot) => [
           declares(repositoryRoot, [FIXED, 'app/']),

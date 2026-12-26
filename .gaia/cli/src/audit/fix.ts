@@ -240,7 +240,8 @@ const attemptFix = async (
 
     if (!(ending instanceof FixAbandoned)) throw ending;
 
-    // Before a rerun is chosen: it would build on what no review read.
+    // Before a rerun is chosen: it would build on what no review
+    // is sure to have read.
     parkOnMovedHead(context, `a fix was abandoned (${ending.shownReason})`);
 
     abandoned = ending;
