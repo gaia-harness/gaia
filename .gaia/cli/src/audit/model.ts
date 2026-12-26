@@ -6,7 +6,7 @@
  * driver's environment.
  */
 import path from 'node:path';
-import {judgeExit, parseChildOutput} from './child-output.js';
+import {judgeExit, outputOf, parseChildOutput} from './child-output.js';
 import type {Effects} from './effects.js';
 import {agentDefinitionArgument} from './machinery.js';
 import {usageBuckets} from './model-usage.js';
@@ -173,9 +173,9 @@ const FIX_KINDS = new Set(['fixer', 'security-writer']);
 const REVIEW_TIMEOUT_SECONDS = 1080;
 
 /**
- * How long a call may write nothing before it counts as hung. One command can
- * hold a call for ten minutes, Claude Code's own limit, and a version that
- * prints no progress meanwhile is silent for all of them.
+ * How long a call that streams may write nothing before it counts as hung. One
+ * command can hold a call for ten minutes, Claude Code's own limit, and a
+ * version that prints no progress meanwhile is silent for all of them.
  */
 export const SILENCE_LIMIT_SECONDS = 720;
 
@@ -310,13 +310,11 @@ export const callModel = async (
   effects.mkdir(path.dirname(base));
   effects.writeFile(`${base}.prompt.txt`, spec.prompt);
 
+  const printing = outputOf(spec.kind);
   const argv = [
     '-p',
     spec.prompt,
-    '--output-format',
-    // Written as the call goes, so a hung one shows; it needs `--verbose`.
-    'stream-json',
-    '--verbose',
+    ...printing.argv,
     '--strict-mcp-config',
     ...shapeArguments(spec, context),
     ...(spec.agent === undefined ?
@@ -335,13 +333,15 @@ export const callModel = async (
     {
       ...context,
       hasResult: () => !parseChildOutput(effects.readFile(outputFile)).isCutOff,
-      silence: {
-        onStop: () => {
-          stopped.isSilent = true;
+      ...(printing.isStreamed && {
+        silence: {
+          onStop: () => {
+            stopped.isSilent = true;
+          },
+          seconds: SILENCE_LIMIT_SECONDS,
+          written: () => effects.readFile(outputFile)?.length ?? 0,
         },
-        seconds: SILENCE_LIMIT_SECONDS,
-        written: () => effects.readFile(outputFile)?.length ?? 0,
-      },
+      }),
       survivors: stopped.survivors,
     },
     (callEnvironment) =>

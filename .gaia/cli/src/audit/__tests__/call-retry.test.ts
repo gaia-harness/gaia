@@ -218,6 +218,23 @@ describe('a call that hangs', () => {
     expect(events()).not.toContain('isSilent');
   });
 
+  test('a review, which prints only at its end, runs silent to its deadline and is tried once more', async () => {
+    const running = run([{hangs: true}, answers('[]')], {kind: 'review'});
+
+    await pass(885, 15);
+    expect(effects.signals).toEqual([]);
+
+    await pass(15, 15);
+
+    await expect(running).resolves.toMatchObject({
+      isOk: true,
+      isRetried: true,
+      result: '[]',
+    });
+    expect(calledSteps()).toEqual(['judge-1', 'judge-1-rerun']);
+    expect(events()).not.toContain('isSilent');
+  });
+
   test('is left to a caller that tries it again itself', async () => {
     const running = run([{hangs: true}], {ownsTimeoutRetry: true});
 
