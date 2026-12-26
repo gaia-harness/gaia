@@ -192,6 +192,21 @@ assert_option_row() {
   run_validate
   assert_invalid 'oc-write-denied.md: item oc-write-denied.md option gaia needs a candidate'
 
+  report_case 'validate rejects a write-denied item that offers the release file over a user edit'
+  edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0] |= (.adopterChange = "added two hooks" | .options[0].decision = "blend")'
+  run_validate
+  assert_invalid 'oc-write-denied.md: item oc-write-denied.md option gaia must be the merged file with decision blend'
+
+  report_case 'validate accepts a user-edited write-denied item that offers the merged file as blend, and only as blend'
+  mkdir -p "$RUN/work-1"
+  printf 'merged\n' >"$RUN/work-1/oc-write-denied.md.merged"
+  edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0] |= (.adopterChange = "added two hooks" | .options[0] |= (.candidate = "work-1/oc-write-denied.md.merged" | .decision = "blend"))'
+  run_validate
+  [ "$status" -eq 0 ]
+  edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0].options[0].decision = "gaia"'
+  run_validate
+  assert_invalid 'oc-write-denied.md: item oc-write-denied.md option gaia must be the merged file with decision blend'
+
   report_case 'validate rejects a write-denied item that recommends keeping the file'
   edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0] |= (.recommended = "keep" | .options |= [.[1], .[0], .[2]])'
   run_validate

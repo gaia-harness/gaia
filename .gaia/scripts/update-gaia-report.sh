@@ -349,6 +349,7 @@ STRUCTURE_PROGRAM='
               else
                 (if $i.recommended != $o[0].id then $p + ": item " + $id + " recommended " + ($i.recommended | tostring) + " is not options[0] " + ($o[0].id | tostring) else empty end),
                 (if $i.kind == "write-denied" and ($o | map(.id)) != ["gaia","keep","defer"] then $p + ": item " + $id + " options are not gaia, keep, defer" else empty end),
+                (if $i.kind == "write-denied" and $i.adopterChange != "nothing" then ($o[] | select(.id == "gaia" and (.candidate | type) == "string" and (.decision != "blend" or (.candidate | test("^work-[0-9]+/") | not) or (.candidate | sub("^work-[0-9]+/"; "")) != $p + ".merged")) | $p + ": item " + $id + " option gaia must be the merged file with decision blend") else empty end),
                 (if $o[-1].id != "defer" then $p + ": item " + $id + " last option is not defer" else empty end),
                 ($o[] | select(.candidate != null and (.candidate | type) != "string") | $p + ": item " + $id + " option " + (.id | tostring) + " candidate is not a string"),
                 (if $i.key == null then ($o[] | select((.id == "combine" or .id == "gaia" or .id == "higher") and (.candidate == null) and (($i.kind == "write-denied" and $i.adopterChange == "nothing") | not)) | $p + ": item " + $id + " option " + .id + " needs a candidate") else empty end)
