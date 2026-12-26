@@ -25,8 +25,8 @@
 # path below) and that path's object on the default branch (file_state) and at
 # HEAD of the tree the screen read (checkout_state, from --root), which may be
 # behind; `uncommitted` when a
-# tracked file at the path differs from HEAD there, or, in a tree that does not
-# hold the path, one whose path ends in it.
+# tracked file at the path, or under it when it is a directory, differs from HEAD
+# there, or, in a tree that does not hold the path, one whose path ends in it.
 # Only the cluster path is tracked, whatever else the issue cites. It is matched
 # to each tree's spelling: a name with spaces is restored from the body, leading
 # Markdown marks are dropped, and the legacy package root maps to apps/web. In a
@@ -254,7 +254,7 @@ if [ -n "$record_number" ]; then
     git -C "$screened_root" diff --name-only --no-renames --no-relative -z HEAD >"$changed_file" &&
     : >"$deleted_file"; } ||
     die "cannot read the checkout at $screened_root"
-  # build_record: the record on stdout, from the trees and $deleted_file.
+  # build_record: the record on stdout, from the trees, $changed_file and $deleted_file.
   build_record() {
     printf '%s' "$backlog" | jq -ce --argjson number "$record_number" --arg updated_at "$updated_at" \
       --rawfile tree "$tree_file" --rawfile checkout "$checkout_file" --rawfile screened "$screened_file" \
@@ -266,7 +266,7 @@ if [ -n "$record_number" ]; then
     | ($default_objects + tree_objects($checkout) + $objects
        + (reduce ($deleted | split("\n")[] | select(. != "")) as $gone ({}; .[$gone] = true))) as $known
     # A body path no tree or deletion names is misread, not gone: it never matches.
-    # A key path is a structured field, so it is taken as written.
+    # A key path is a structured field, so it is never misread: with no match it is `absent`.
     | ($path != null
        and ((.key | type) != "object" or .key.path != $path)
        and cited_name($known; $path) == null) as $unresolved
