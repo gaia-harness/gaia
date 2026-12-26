@@ -120,7 +120,7 @@ export default defineConfig({
     // Listed first, so it is up before the slow dev-server start: a direct
     // `pnpm build-storybook` sees a run that holds no lock only by its server.
     {
-      command: `pnpm exec tsx .playwright/storybook-server.ts ${ports.storybookPort} ${process.pid}`,
+      command: `pnpm exec tsx .playwright/storybook-server.ts ${ports.storybookPort}`,
       reuseExistingServer: decideServerReuse({
         isContinuousIntegration: !!process.env.CI,
         port: ports.storybookPort,

@@ -41,12 +41,12 @@ export type PlannedGateStep =
 const LOG_TAIL_CHARACTERS = 20_000;
 
 // `pnpm pw` exits 75 when another run holds the Storybook lock, or when a
-// Storybook server started without it is serving the build: no test ran, so
+// Storybook server with no lock behind it is still listening: no test ran, so
 // there is nothing for a repair to fix.
 const parkOnRefusal = (step: GateStep, {exitCode}: ProcessResult): void => {
   if (exitCode === 75) {
     throw unfinishedPark(
-      `final gate: ${step.name} was refused while another run or Storybook server was using this checkout's Storybook build`
+      `final gate: ${step.name} was refused: another run was using this checkout's Storybook build, or a Storybook server was still listening`
     );
   }
 };
