@@ -451,6 +451,25 @@ no_side_effects() {
   [ ! -e "$GH_LOG" ]
 }
 
+@test "a push refused by a repository rule names the server's error line, not the URL that ends it" {
+  cat > "$REMOTE/hooks/pre-receive" <<'HOOK'
+#!/bin/sh
+cat >&2 <<'MESSAGE'
+error: GH013: Repository rule violations found for refs/heads/feat/12-park-me.
+
+- Push cannot contain secrets
+
+(?) To push, remove secret from commit(s) or follow this URL to allow the secret.
+https://github.com/o/r/security/secret-scanning/unblock-secret/abc
+MESSAGE
+exit 1
+HOOK
+  chmod +x "$REMOTE/hooks/pre-receive"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: error: GH013: Repository rule violations found for refs/heads/feat/12-park-me." ]
+}
+
 @test "a push refused by the pre-push hook names the failed check, not the summary or git's own lines after it" {
   mkdir -p "$WORK/.git/hooks"
   printf '#!/bin/sh\necho "FAIL  knip apps/web: fix the findings above"\necho "TOTAL 3s"\nexit 1\n' > "$WORK/.git/hooks/pre-push"
