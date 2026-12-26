@@ -196,7 +196,8 @@ const replyTo = (effects: Effects, options: Options): Reply => {
 
   const paths = (firedPaths ?? []).filter((fired) => !covered.has(fired));
 
-  // An unreadable diff can hide a new path, so no earlier no covers it.
+  // An unreadable diff can hide a new path, so a no never covers it, this one
+  // included.
   if (
     paths.length > 0 ||
     firedPaths === undefined ||
