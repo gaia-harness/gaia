@@ -1,7 +1,6 @@
 import {describe, expect, test} from 'vitest';
-import {AuditStop} from '../audit-stop.js';
 import {runFix} from '../fix.js';
-import {second, treeWorld} from './fix-drop-world.js';
+import {RAN_AGAIN, second, stopsAtRerun, treeWorld} from './fix-drop-world.js';
 import {
   commits,
   finding,
@@ -173,11 +172,12 @@ describe("a drop's strays and the kept findings beside it", () => {
           },
         ],
       }),
+      stopsAtRerun,
     ]);
 
     await expect(
       runFix(flowContext(effects, call), 'round-1', targets)
-    ).rejects.toBeInstanceOf(AuditStop);
+    ).rejects.toThrow(RAN_AGAIN);
     expect(commits(world)).toHaveLength(0);
   });
 
@@ -213,13 +213,14 @@ describe("a drop's strays and the kept findings beside it", () => {
 
         return repair(spec);
       },
+      stopsAtRerun,
     ]);
     const context = flowContext(effects, call);
 
     root = context.root;
 
-    await expect(runFix(context, 'round-1', targets)).rejects.toBeInstanceOf(
-      AuditStop
+    await expect(runFix(context, 'round-1', targets)).rejects.toThrow(
+      RAN_AGAIN
     );
     expect(world.gone).toContain('src/d-helper.ts');
     expect(commits(world)).toHaveLength(0);
@@ -294,11 +295,12 @@ describe("a drop's strays and the kept findings beside it", () => {
           },
         ],
       }),
+      stopsAtRerun,
     ]);
 
     await expect(
       runFix(flowContext(effects, call), 'round-1', targets)
-    ).rejects.toBeInstanceOf(AuditStop);
+    ).rejects.toThrow(RAN_AGAIN);
     expect(commits(world)).toHaveLength(0);
   });
 });

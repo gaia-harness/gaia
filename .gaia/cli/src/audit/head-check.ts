@@ -24,10 +24,13 @@ export const movedHeadReason = (
   if (now === left && isSameBranch) return undefined;
 
   // Published, so it names no other branch: that one may be unpushed.
-  return `HEAD moved during the audit from ${left.slice(0, 9)} to ${now.slice(0, 9) || 'a commit git could not read'}${isSameBranch ? '' : ', off the audited branch'}, and the audit did not move it: no review has read what differs, so a person should look before the next audit`;
+  return `HEAD moved during the audit from ${left.slice(0, 9)} to ${now.slice(0, 9) || 'a commit git could not read'}${isSameBranch ? '' : ', off the audited branch'}, and the audit did not move it: no review is sure to have read what differs, so a person should look before the next audit`;
 };
 
-const isMoved = (context: FlowContext): boolean =>
+/** Whether HEAD is no longer where the run left it. */
+export const isHeadMoved = (
+  context: HeadContext & Pick<FlowContext, 'preAuditHead' | 'state'>
+): boolean =>
   movedHeadReason(
     context,
     leftHead(context.state.fixes, context.preAuditHead)
@@ -35,7 +38,7 @@ const isMoved = (context: FlowContext): boolean =>
 
 /** Abandons a fix before it commits on a HEAD the run did not leave. */
 export const refuseMovedHead = (context: FlowContext): void => {
-  if (isMoved(context)) {
+  if (isHeadMoved(context)) {
     throw new FixAbandoned(
       'HEAD is not where the run left it',
       'HEAD moved while it ran'
@@ -45,8 +48,9 @@ export const refuseMovedHead = (context: FlowContext): void => {
 
 /**
  * Parks when no fix may build on HEAD, since a fix's commit and push would carry
- * what no review read. The end of the run says where HEAD is (`run-stop.ts`).
+ * what no review is sure to have read. The end of the run says where HEAD is
+ * (`run-stop.ts`).
  */
 export const parkOnMovedHead = (context: FlowContext, reason: string): void => {
-  if (isMoved(context)) throw new AuditStop('parked', reason);
+  if (isHeadMoved(context)) throw new AuditStop('parked', reason);
 };

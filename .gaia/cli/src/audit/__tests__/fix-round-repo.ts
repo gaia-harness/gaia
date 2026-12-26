@@ -52,6 +52,8 @@ const answerVerifier = (
 
 /** What the scripted parts of a round answer; each defaults to passing. */
 export type RoundAnswers = {
+  /** The text of the run's maintainer-approved wording file. */
+  approved?: string;
   /** The harness round's exit and output, read at each gate run. */
   harness?: (root: string) => ProcessResult;
   /** Whether a run given `protectedPaths` stays attended. */
@@ -62,6 +64,12 @@ export type RoundAnswers = {
   isSplitPromptMissing?: boolean;
   /** Findings the round fixes besides the target. */
   others?: readonly Finding[];
+  /** What `pnpm` answers, by its arguments and stdin: the gate's lint step and the driver's own read of the CLI's lint. */
+  pnpm?: (
+    root: string,
+    args: readonly string[],
+    input: string | undefined
+  ) => ProcessResult;
   /** The paths the run's protected set holds; given, the run is unattended unless `isAttended`. */
   protectedPaths?: readonly string[];
   /** The text read as `.gaia/release-exclude`. */
@@ -90,6 +98,7 @@ const partlyRealEffects = (
     harness = () => ok(),
     isProtectedSetUnread = false,
     isSplitPromptMissing = false,
+    pnpm = () => ok(),
     protectedPaths = [],
     releaseExclude,
     unofferedPaths = [],
@@ -141,7 +150,9 @@ const partlyRealEffects = (
       return harness(root);
     }
 
-    return ['.gaia/cli/gaia', 'pnpm'].includes(command) ? ok() : (
+    if (command === 'pnpm') return pnpm(root, args, options?.input);
+
+    return command === '.gaia/cli/gaia' ? ok() : (
         realEffects.runAsync(command, args, options)
       );
   },
@@ -151,17 +162,20 @@ const resultFileOf = (prompt: string): string =>
   /Write your result as JSON with the Write tool to (\S+?):/.exec(
     prompt
   )?.[1] ??
-  /then rewrite (\S+\.json)/.exec(prompt)?.[1] ??
+  /then rewrite (\S+\.json)/i.exec(prompt)?.[1] ??
   '';
 
 export const writeResult = (
   prompt: string,
   changed: string[],
   {
+    entries = [],
     ids = ['review#1'],
     securityBehaviors = [],
     splitBlocked,
   }: {
+    /** More entries, written as they are. */
+    entries?: readonly Record<string, unknown>[];
     /** The findings whose entries each claim every changed path. */
     ids?: readonly string[];
     securityBehaviors?: readonly {behavior: string; kind: string}[];
@@ -172,11 +186,14 @@ export const writeResult = (
     resultFileOf(prompt),
     JSON.stringify({
       changed_paths: changed,
-      results: ids.map((id) => ({
-        changed_paths: changed,
-        disposition: 'fixed',
-        finding_class: `defect/${id}`,
-      })),
+      results: [
+        ...ids.map((id) => ({
+          changed_paths: changed,
+          disposition: 'fixed',
+          finding_class: `defect/${id}`,
+        })),
+        ...entries,
+      ],
       reverted_paths: [],
       schema: 1,
       security_behaviors: securityBehaviors,
@@ -230,10 +247,15 @@ export const fixRound = async (
   mkdirSync(auditFolder, {recursive: true});
   mkdirSync(temporaryRoot, {recursive: true});
 
+  const approvedFile = path.join(auditFolder, 'approved.md');
+
+  writeFileSync(approvedFile, answers.approved ?? '');
+
   // First, since it can commit what the run starts on.
   const {call, specs} = scriptedCalls(steps(root));
   const before = git(root, 'rev-parse', 'HEAD').trim();
   const context = flowContext(fakeEffects(), call, {
+    approvedFile,
     auditFolder,
     base: before,
     branch: 'main',
@@ -264,13 +286,25 @@ export const fixRound = async (
   const gateLog = (run: number): string =>
     readFileSync(path.join(auditFolder, `gate-fix-1-${run}.log`), 'utf8');
 
+  /** What the run's events of `kind` say in `field`. */
+  const eventField = (kind: string, field: string): unknown[] =>
+    readFileSync(path.join(auditFolder, 'events.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((event) => event.kind === kind)
+      .map((event) => event[field]);
+
   return {
+    auditFolder,
     before,
+    eventField,
     gateLog,
     notes: context.state.tests,
     outcome,
     root,
     specs,
+    state: context.state,
     target,
   };
 };

@@ -321,7 +321,9 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
     return ok(world.staged.join('\n'));
   }
 
-  if (joined.startsWith('add -A -- ')) return answerAdd(world, args);
+  if (joined.startsWith('--literal-pathspecs add -A -- ')) {
+    return answerAdd(world, args.slice(1));
+  }
 
   if (joined === 'write-tree') return ok('tree-snapshot\n');
 

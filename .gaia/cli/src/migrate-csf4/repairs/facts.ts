@@ -10,6 +10,7 @@ import type {
   SourceFile,
   TypeNode,
 } from 'typescript';
+import {boundNames} from '../../util/typescript-nodes.js';
 import {
   exportedDeclarations,
   factoryCallOf,
@@ -23,7 +24,6 @@ import {
 } from './ast.js';
 import type {Ts} from './ast.js';
 import {extractLeadingComment} from './leading-comment.js';
-import {boundNames} from './parameter-bindings.js';
 
 /** Facts about a CSF3 original that its codemod output no longer carries. */
 export type PreCodemodFacts = {

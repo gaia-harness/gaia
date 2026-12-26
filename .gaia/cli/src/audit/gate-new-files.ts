@@ -1,6 +1,6 @@
 /**
  * The files a fix added: marked intent-to-add while the fix tier's checks run,
- * and refused when the fixer's result does not declare them.
+ * and refused when the fixer's result does not declare them by their own paths.
  */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
@@ -20,13 +20,11 @@ const logFailure = (
 
 // Marks the untracked files `newFiles` names intent-to-add, so a check that
 // lists what git tracks (the release staging behind the distribution checks)
-// sees them as the commit will hold them. `newFiles` are the fix's declared
-// pathspecs, which its commit stages with `git add -A --`, so the listing
-// takes them with the same pathspec rules rather than matching them as
-// strings: a declared directory, `./` path or glob marks what the commit
-// stages. An untracked file outside them stays unmarked, since the commit
-// leaves it out. When git cannot list or mark them, the checks run without
-// the marks.
+// sees them as the commit will hold them. `newFiles` are the declared paths the
+// fix's commit stages (`stageablePaths`), so git reads them as literally as the
+// commit does, a `./` path included. An untracked file outside them stays
+// unmarked, since the commit leaves it out. When git cannot list or mark them,
+// the checks run without the marks.
 const markNewFiles = (
   context: GitContext,
   newFiles: readonly string[]
@@ -35,6 +33,7 @@ const markNewFiles = (
 
   const listed = git(
     context,
+    '--literal-pathspecs',
     ...gitZArgs('ls-files', [
       '--others',
       '--exclude-standard',
@@ -101,11 +100,10 @@ const takeMarksOff = (
 export const UNDECLARED_FILES_STEP_NAME = 'undeclared-files';
 
 /**
- * Fails on an untracked file the fix did not declare: the checks after it read
- * the file, and the commit leaves it out. `declared` has its marks on by then,
+ * Fails on an untracked file the fix did not declare by its own path: the checks
+ * after it read the file, and the commit leaves it out. `declared` has its marks on by then,
  * so git lists only the other files; it is still taken out by name, for a run
- * whose marks failed, and never in the arguments: the gate log holds those, and
- * a security writer's test named in the log takes the repair from the fixer.
+ * whose marks failed.
  * Known limit: git does not list a file the clone excludes locally, so a fix
  * that imports one passes, and the commit leaves that file out.
  */
@@ -137,7 +135,7 @@ export const undeclaredFilesStep = (
       : {
           isFailing: true,
           log: [
-            'Untracked files the result file does not declare, which the commit would leave out:',
+            'Untracked files the result file does not declare by their own paths, which the commit would leave out:',
             ...undeclared.map((file) => `  ${file}`),
             "For each one that the fix or one of its checks made: when the fix needs it and the entry's scope budget allows it, list it in `changed_paths`, at the top level and in that entry; otherwise delete it with `rm`, and move what the fix needs from it into a file within the budget. Neither list nor delete any other file: a person may have made it.",
             '',

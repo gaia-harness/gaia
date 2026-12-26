@@ -5,7 +5,6 @@
  */
 import type {
   BinaryOperatorToken,
-  BindingName,
   CallExpression,
   Expression,
   Identifier,
@@ -13,6 +12,7 @@ import type {
   ObjectLiteralExpression,
   SyntaxKind,
 } from 'typescript';
+import {boundNames} from '../../util/typescript-nodes.js';
 import {unwrapExpression} from './ast.js';
 import type {StoryFactory, Ts} from './ast.js';
 
@@ -68,14 +68,6 @@ export const isNamePosition = (ts: Ts, node: Identifier): boolean => {
       parent.label === node)
   );
 };
-
-/** Every name a parameter or variable binds, through any nesting of patterns. */
-export const boundNames = (ts: Ts, name: BindingName): string[] =>
-  ts.isIdentifier(name) ?
-    [name.text]
-  : name.elements.flatMap((element) =>
-      ts.isBindingElement(element) ? boundNames(ts, element.name) : []
-    );
 
 type InnerBindings = {
   declarations: ReadonlySet<string>;

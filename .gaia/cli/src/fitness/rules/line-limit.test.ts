@@ -108,6 +108,11 @@ describe('line-limit rules', () => {
 
     expect(newFile(400)).toEqual([]);
     expect(newFile(401)).toEqual([`error ${NEW} ${SCRIPT_PATH}`]);
+    expect(
+      findingsOf(maintainerChange({}, {[SCRIPT_PATH]: filler(401)}))[0]?.message
+    ).toBe(
+      'The new file is 401 lines, over the 400 line limit for a harness code file.'
+    );
   });
 
   test('an existing test file over the limit is judged only on its growth, under rules of its own', () => {

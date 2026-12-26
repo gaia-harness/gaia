@@ -30,6 +30,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const MOVED_HEAD = 'f'.repeat(40);
+
 describe('a recorded test keeps its row on the next run', () => {
   test.each<[string, (state: World) => void, AuditFlow]>([
     ['a worthiness pass that calls it settled', () => {}, worthinessPass],
@@ -122,6 +124,33 @@ test('a recorded test keeps its row when only an uncommitted edit deleted it', a
 
   expect(placed(rows)).toEqual([FIRST_ROW]);
 });
+
+test.each<[string, (state: World) => AuditFlow]>([
+  [
+    'before its test review',
+    (state) => async (session) => {
+      state.headNow = MOVED_HEAD;
+      await worthinessPass(session);
+    },
+  ],
+  [
+    'after it',
+    (state) => async (session) => {
+      await worthinessPass(session);
+      state.headNow = MOVED_HEAD;
+    },
+  ],
+])(
+  'a recorded test keeps its row when HEAD moved %s to a commit without it',
+  async (_, flow) => {
+    const state = await recordedOnce();
+
+    state.code = [];
+
+    expect(placed(await audit(state, flow(state)))).toEqual([FIRST_ROW]);
+    expect(state.effects.files.get(RECORDED)).toContain('does a thing');
+  }
+);
 
 test('a run whose recorded file cannot be written still publishes, its rows listed', async () => {
   const state = await recordedOnce();

@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 #
 # harness-split-issues.sh: keep one open tech-debt split issue for each existing
-# harness code file over the line limit that a change grew. A test file gets no
-# issue: it warns or fails only in its own pull request. Neither does a file new
-# since --base, which is printed instead: a base that spans several merges can
-# call a file new that a later one grew.
+# harness code file over the line limit that a change grew, and for each file,
+# new or a test included, that a change left over a limit under an exemption
+# comment. Any other test file gets no issue: it warns or fails only in its own
+# pull request. Neither does any other file new since --base, which is printed
+# instead: a base that spans several merges can call a file new that a later one
+# grew.
 #
 # It runs the authoring.harness rules in
 # .gaia/cli/src/fitness/rules/line-limit.ts against --base, then passes every
-# file they name, less those under authoring.harness.new-file and
-# authoring.harness.tests, to file-tech-debt.sh,
+# file named under one of `issue_rules` below to file-tech-debt.sh,
 # whose dedup key (member line-limit, class holistic/unclassified, the file's
 # path, line 1) makes the issue one per file.
 # It files with --key-only, so a keyless issue citing the file (one covering
@@ -79,6 +80,9 @@ if [ -z "$repo" ]; then
   repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
 fi
 
+# The rules whose files get an issue.
+issue_rules='["authoring.harness.exempt", "authoring.harness.growth", "authoring.harness.max-lines", "authoring.harness.tests.exempt"]'
+
 work_directory="$(mktemp -d)"
 trap 'rm -rf "$work_directory"' EXIT
 
@@ -110,7 +114,8 @@ highest_open_milestone() {
 # set_line_count <issue> <path>: replaces or appends the issue body's line-count line.
 set_line_count() {
   local issue="$1" path="$2" line_count commit body_file
-  # Newline characters, as the fitness rule counts lines.
+  # Newline characters, as the fitness rule counts lines, but with any
+  # exemption comment included.
   line_count="$(tr -cd '\n' <"$path" | wc -c | tr -d ' ')" || return 1
   commit="$(git rev-parse --short HEAD)" || return 1
   body_file="$work_directory/body-$issue.md"
@@ -178,17 +183,23 @@ status=0
 milestone=""
 while IFS= read -r path; do
   [ -n "$path" ] || continue
+  # The rule's message for a file over ESLint's limit alone opens this way.
+  is_lint_only="$(jq --argjson rules "$issue_rules" --arg path "$path" '[.findings[]
+    | select(.file == $path and (.rule_id | IN($rules[])))
+    | .message // "" | startswith("The file is over ESLint")] | any' "$report")"
   finding="$work_directory/finding.json"
-  jq -n --arg path "$path" '{
+  jq -n --arg path "$path" --argjson is_lint_only "$is_lint_only" '
+  (if $is_lint_only then "ESLint\u0027s max-lines limit" else "the harness line limit" end) as $limit
+  | {
     member: "line-limit",
     finding_class: "holistic/unclassified",
     path: $path,
     line: 1,
     severity: "minor",
     security: false,
-    title: "Split \($path) under the harness line limit",
-    failure_mode: "\($path) is over the line limit for harness code, so each change to it is harder to review and audit.",
-    suggested_fix: "Split it along its seams into files at or under the limit.",
+    title: "Split \($path) under \($limit)",
+    failure_mode: "\($path) is over \($limit), so each change to it is harder to review and audit.",
+    suggested_fix: "Split it along its seams into files within that limit. When a comment naming gaia-line-limit exempts it, remove that comment in the same change.",
     grade: "medium",
     footprint: "narrow",
     audience: "maintainer"
@@ -225,6 +236,6 @@ while IFS= read -r path; do
     status=1
   fi
   printf '%s %s\n' "$outcome" "$path"
-done < <(jq -r '.findings[] | select(.rule_id | startswith("authoring.harness.") and . != "authoring.harness.new-file" and (startswith("authoring.harness.tests.") | not)) | .file' "$report" | sort -u)
+done < <(jq -r --argjson rules "$issue_rules" '.findings[] | select(.rule_id | IN($rules[])) | .file' "$report" | sort -u)
 
 exit "$status"

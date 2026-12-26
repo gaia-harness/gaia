@@ -35,14 +35,9 @@ verify_empty_tree_object=4b825dc642cb6eb9a060e54bf8d69288fbee4904
 # suppresses its own breach passes here and still fails CI. The rules compare
 # against verify_line_limit_base, the run's merge base or the base the audit
 # driver names, appended as --base;
-# with none they report nothing. In an audit's round
-# verify_line_limit_audited_head is set too: only TypeScript files are then
-# measured from that base, and every other file from the audited head, so a fix
-# that takes one of those past the limit only as measured from the base passes
-# here and fails CI.
+# with none they report nothing.
 verify_line_limit_command='./.gaia/cli/gaia fitness check --json --scope all --fail-on error --only authoring.harness --config .claude/gaia-fitness.json'
 verify_line_limit_base=""
-verify_line_limit_audited_head=""
 # Raw failure output past this many lines is cut, with a pointer to the
 # reproduce command; a full shell-lint report can run to hundreds of lines.
 verify_detail_line_limit=200
@@ -120,37 +115,32 @@ verify_label_for() {
 verify_reproduce_for() {
   case "$1" in
     shell-lint) printf 'bash %s' "$verify_shell_lint_script" ;;
-    line-limit)
-      printf '%s%s' "$verify_line_limit_command" "${verify_line_limit_base:+ --base $verify_line_limit_base}"
-      printf '%s' "${verify_line_limit_audited_head:+  # for a file that is not TypeScript: --base $verify_line_limit_audited_head}"
-      ;;
+    line-limit) printf '%s%s' "$verify_line_limit_command" "${verify_line_limit_base:+ --base $verify_line_limit_base}" ;;
     leak) printf 'bash .gaia/tests/distribution/lib/build-staging.sh "$(mktemp -d)"' ;;
     files-present) printf 'bash .gaia/tests/distribution/01-files-present.sh' ;;
     marker-strip) printf 'bash .gaia/tests/distribution/02-marker-strip.sh' ;;
   esac
 }
 
-# verify_line_limit_errors <tree> <output-file> <base> <all|typescript|other>:
-# append the errors measured from the base on files of that kind; non-zero when
-# there is one, or when the lint gave no findings to read.
+# verify_line_limit_errors <tree> <output-file>: write the errors measured from
+# verify_line_limit_base; non-zero when there is one, or when the lint gave no
+# findings to read.
 verify_line_limit_errors() {
-  local tree="$1" output_file="$2" base="$3" file_kind="$4" lint_status
+  local tree="$1" output_file="$2" lint_status
   # shellcheck disable=SC2086
-  (cd "$tree" && $verify_line_limit_command ${base:+--base "$base"}) >"$output_file.json" 2>>"$output_file" </dev/null
+  (cd "$tree" && $verify_line_limit_command ${verify_line_limit_base:+--base "$verify_line_limit_base"}) >"$output_file.json" 2>"$output_file" </dev/null
   lint_status=$?
   [ "$lint_status" -eq 0 ] && return 0
   # A warning never fails the check, and listed here one would pass for a
   # failure, at the base too, where it would excuse an error on its file.
   # jq succeeds on empty input, which a lint that could not run leaves.
-  if [ ! -s "$output_file.json" ] || ! jq -r --arg file_kind "$file_kind" '
+  if [ ! -s "$output_file.json" ] || ! jq -r '
     [.findings[] | select(.severity == "error")]
     | if length == 0 then error("no error finding") else .[] end
-    | select($file_kind == "all" or (.file | test("\\.tsx?$")) == ($file_kind == "typescript"))
     | "\(.file):\(.line) \(.rule_id): \(.message)"' "$output_file.json" >"$output_file.errors" 2>/dev/null; then
     cat "$output_file.json" >>"$output_file"
     return "$lint_status"
   fi
-  [ -s "$output_file.errors" ] || return 0
   cat "$output_file.errors" >>"$output_file"
   return "$lint_status"
 }
@@ -159,7 +149,7 @@ verify_line_limit_errors() {
 # the check with the tree as the working directory. 01, 03 and their lib.sh
 # resolve the repository root from the working directory, not their own path.
 verify_execute_check() {
-  local kind="$1" tree="$2" output_file="$3" staging_directory line_limit_status other_files_pid
+  local kind="$1" tree="$2" output_file="$3" staging_directory
   case "$kind" in
     shell-lint)
       # A merge base whose gate predates --paths-from would exit 2 on it, and
@@ -176,21 +166,7 @@ verify_execute_check() {
         (cd "$tree" && bash "$verify_shell_lint_script") >"$output_file" 2>&1 </dev/null
       fi
       ;;
-    line-limit)
-      : >"$output_file"
-      if [ -z "$verify_line_limit_audited_head" ]; then
-        verify_line_limit_errors "$tree" "$output_file" "$verify_line_limit_base" all
-        return
-      fi
-      : >"$output_file.other"
-      verify_line_limit_errors "$tree" "$output_file.other" "$verify_line_limit_audited_head" other &
-      other_files_pid=$!
-      verify_line_limit_errors "$tree" "$output_file" "$verify_line_limit_base" typescript
-      line_limit_status=$?
-      wait "$other_files_pid" || line_limit_status=$?
-      cat "$output_file.other" >>"$output_file"
-      return "$line_limit_status"
-      ;;
+    line-limit) verify_line_limit_errors "$tree" "$output_file" ;;
     leak)
       staging_directory="$(mktemp -d "$run_temporary_directory/staging.XXXXXX")" || return 1
       (cd "$tree" && bash .gaia/tests/distribution/lib/build-staging.sh "$staging_directory") >"$output_file" 2>&1 </dev/null

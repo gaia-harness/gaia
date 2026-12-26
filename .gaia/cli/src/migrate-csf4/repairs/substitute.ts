@@ -4,11 +4,11 @@ import type {
   Node,
   ObjectLiteralExpression,
 } from 'typescript';
+import {boundNames} from '../../util/typescript-nodes.js';
 import {unwrapExpression} from './ast.js';
 import type {Ts} from './ast.js';
 import {isCopyable, runsCode, runsWhenEvaluated} from './copyable.js';
 import {
-  boundNames,
   fitsPosition,
   isNamePosition,
   isWritten,

@@ -6,6 +6,7 @@ import {runBoundedAsync} from './bounded-run.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {excludeUntracked} from './fix-exclude.js';
+import {saveDroppedFix} from './fix-patch.js';
 import type {FixSession} from './fix-session.js';
 import {isSecurityRun} from './fix-session.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
@@ -61,9 +62,11 @@ const isRemoteAt = async (
  * commit on top of it. Returns whether the branch is back there.
  */
 const undoUnpushedCommit = async (
-  context: FlowContext,
+  session: FixSession,
+  findings: readonly Finding[],
   record: FixRecord
 ): Promise<boolean> => {
+  const {context} = session;
   const commitAt = (revision: string): string =>
     git(context, 'rev-parse', revision).stdout.trim();
 
@@ -75,6 +78,9 @@ const undoUnpushedCommit = async (
     return false;
   }
 
+  saveDroppedFix(session, findings, {
+    range: {after: record.after, before: record.before},
+  });
   git(context, 'reset', '-q', '--hard', record.before);
 
   if (commitAt('HEAD') !== record.before) return false;
@@ -117,7 +123,7 @@ export const pushFix = async (
   if (
     isRefused(push) &&
     session.isMinorsOnly &&
-    (await undoUnpushedCommit(session.context, record))
+    (await undoUnpushedCommit(session, findings, record))
   ) {
     // So the reset that follows moves what the fixer created undeclared out of
     // the tree.

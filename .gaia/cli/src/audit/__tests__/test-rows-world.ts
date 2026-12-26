@@ -45,6 +45,8 @@ export type World = {
   /** What the working tree holds; undefined when its signals cannot be read. */
   code: CodeTest[] | undefined;
   effects: FakeEffects;
+  /** Where HEAD is, when not where the run left it. */
+  headNow?: string;
   isPruneFailing: boolean;
   /** The prune step predates its report line, and drops what it cannot read. */
   isPruneOld: boolean;
@@ -72,13 +74,17 @@ const isSameTest = (one: CodeTest, other: CodeTest): boolean =>
   one.fullName === other.fullName &&
   one.signal === other.signal;
 
+const BRANCH = 'feat/x';
+
 const gitAnswer = (
   {args}: RunCall,
-  isTreeDirty: boolean
+  {headNow = HEAD, isTreeDirty}: World
 ): ReturnType<typeof github> => {
   if (args.includes('diff')) return isTreeDirty ? fail('', 1) : ok();
 
-  return args.at(-1) === 'HEAD' ? ok(`${HEAD}\n`) : undefined;
+  if (args.includes('--show-current')) return ok(`${BRANCH}\n`);
+
+  return args.at(-1) === 'HEAD' ? ok(`${headNow}\n`) : undefined;
 };
 
 const fakePrune = (
@@ -139,9 +145,7 @@ export const world = (): World => {
         }
 
         if (!script.endsWith('worthiness-step.sh')) {
-          return call.command === 'git' ?
-              gitAnswer(call, state.isTreeDirty)
-            : github(call);
+          return call.command === 'git' ? gitAnswer(call, state) : github(call);
         }
 
         const option = (name: string): string =>
@@ -213,6 +217,7 @@ export const audit = async (
     preflight: {
       auditFolder: FOLDER,
       base: BASE,
+      branch: BRANCH,
       machineryRoot: '/machinery',
       preAuditHead: HEAD,
       runFolder: RUN_FOLDER,

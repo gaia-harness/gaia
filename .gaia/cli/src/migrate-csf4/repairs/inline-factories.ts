@@ -11,13 +11,13 @@ import type {
   SourceFile,
   VariableDeclaration,
 } from 'typescript';
+import {hasModifier} from '../../util/typescript-nodes.js';
 import {
   countIdentifiers,
   exportedDeclarations,
   factoryCallOf,
   findMetaBinding,
   findPreviewImport,
-  hasModifier,
   parseSource,
   topLevelFunctions,
   unwrapExpression,

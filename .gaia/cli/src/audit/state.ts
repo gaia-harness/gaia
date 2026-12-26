@@ -8,6 +8,7 @@ import type {LeftoverEntry} from '../residue/leftovers.js';
 import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
+import type {DroppedFix} from './fix-patch.js';
 import type {Deferral} from './minor-rubric.js';
 import type {Beside, CallResult, CallSpec} from './model.js';
 import type {PreexistingProof} from './preexisting-check.js';
@@ -221,6 +222,8 @@ export type AuditState = {
   /** The GitHub Actions runs the CI wait cancelled and has not started again. */
   ciLeftCancelled?: string[];
   ciPreexisting: string[];
+  /** The fixes the run dropped, each saved as a local patch. */
+  droppedFixes?: readonly DroppedFix[];
   /**
    * The leftovers no finding raised that an earlier run's record holds, kept
    * apart from this run's own and joined to them when the run publishes
