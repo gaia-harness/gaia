@@ -9,11 +9,13 @@ import {
   isUnfinished,
   readRows,
   readSettledRows,
+  runIdOf,
   stateOf,
   stopCancelledLegs,
   wasRed,
 } from './ci-checks.js';
 import {gatheredBy, tailPerJob} from './ci-log-tail.js';
+import {rerunStuckChecks} from './ci-rerun.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {runBounded} from './gate.js';
 import {AuditStop, unfinishedPark} from './model.js';
@@ -24,6 +26,9 @@ import {GH_TIMEOUT_SECONDS, sleep} from './step-helpers.js';
 
 export type CiResult =
   {findings: Finding[]; kind: 'new-failures'} | {kind: 'green'};
+
+/** One wait's answer: `unfinished` when its bound ran out first. */
+type CiWait = CiResult | {kind: 'unfinished'};
 
 // 45 minutes bounds a full CI run with room for a queue, and a wait past it
 // holds the whole audit open. The script sleeps between reads only, so
@@ -113,7 +118,7 @@ const failureLogTail = (
     runs: Map<string, {jobTimes: string; log: string}>;
   }
 ): string => {
-  const runId = /\/actions\/runs\/(\d+)/.exec(row?.url ?? '')?.[1];
+  const runId = runIdOf(row?.url ?? '');
 
   if (runId === undefined) {
     return `no job log is available for this check (${row?.url ?? 'no link'})`;
@@ -200,12 +205,13 @@ const unreadable = (): AuditStop =>
  * was already red before the audit, the other required checks may still be
  * running, so this keeps reading until none is pending or the bound runs out:
  * calling CI clean at that moment would pass checks nobody saw finish.
+ * Undefined when the bound ran out.
  */
 const settledRows = async (
   context: FlowContext,
   head: string,
   baseline: {before: readonly CheckRow[]; required: readonly string[]}
-): Promise<CheckRow[]> => {
+): Promise<CheckRow[] | undefined> => {
   const {before, required} = baseline;
 
   for (let attempt = 1; ; attempt += 1) {
@@ -222,20 +228,21 @@ const settledRows = async (
 
     if (isAnyBlamed || !isAnyPending) return now;
 
-    if (attempt >= WAIT_ATTEMPTS) {
-      throw unfinishedPark('CI did not finish');
-    }
+    if (attempt >= WAIT_ATTEMPTS) return undefined;
 
     // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
     await sleep(context, WAIT_INTERVAL_SECONDS * 1000);
   }
 };
 
-const classifyFailures = async (context: FlowContext): Promise<CiResult> => {
-  const required = readRequiredNames(context);
-  const head = context.effects
+const currentHead = (context: FlowContext): string =>
+  context.effects
     .run('git', ['-C', context.root, 'rev-parse', 'HEAD'])
     .stdout.trim();
+
+const classifyFailures = async (context: FlowContext): Promise<CiWait> => {
+  const required = readRequiredNames(context);
+  const head = currentHead(context);
   const rows = readRows(context, context.preAuditHead);
 
   if (required === undefined || head === '' || rows === undefined) {
@@ -247,6 +254,9 @@ const classifyFailures = async (context: FlowContext): Promise<CiResult> => {
   if (before === undefined) throw unreadable();
 
   const now = await settledRows(context, head, {before, required});
+
+  if (now === undefined) return {kind: 'unfinished'};
+
   const failing = required.filter((name) => stateOf(now, name) === 'fail');
   const blamed = failing.filter((name) => !wasRed(before, name));
   const preexisting = failing.filter((name) => wasRed(before, name));
@@ -326,8 +336,7 @@ export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
   );
 };
 
-/** Waits for CI after the last push; parks on a timeout, a conflict, a closed pull request or a refusal. */
-export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
+const waitOnce = async (context: FlowContext): Promise<CiWait> => {
   context.stage?.(CI_WAIT_STAGE);
   const waited = await timeStage(context, CI_WAIT_STAGE, async () =>
     context.effects.runAsync(
@@ -367,10 +376,9 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
   }
   if (waited.exitCode === 4) return classifyFailures(context);
 
-  // The deadline's own exit is the same outcome as the script's bound: a hung
-  // wait must park, or nobody is told the pull request needs them.
+  // The deadline's own exit is the same outcome as the script's bound.
   if (waited.exitCode === 5 || waited.exitCode === TIMED_OUT_EXIT) {
-    throw unfinishedPark('CI did not finish');
+    return {kind: 'unfinished'};
   }
 
   if (waited.exitCode === 6) {
@@ -384,4 +392,34 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
     'interrupted',
     `the CI wait stopped (exit ${waited.exitCode})`
   );
+};
+
+/**
+ * Waits for CI after the last push. Checks still unfinished at the bound are
+ * rerun once and waited for again. Parks when they do not finish then either,
+ * and on a conflict, a closed pull request or a refusal.
+ */
+export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
+  const first = await waitOnce(context);
+
+  if (first.kind !== 'unfinished') return first;
+
+  const required = readRequiredNames(context);
+  const head = currentHead(context);
+  const rerun =
+    required === undefined || head === '' ?
+      undefined
+    : await rerunStuckChecks(context, {head, required});
+
+  if (rerun !== undefined && rerun.leftCancelled.length > 0) {
+    throw unfinishedPark(
+      `CI did not finish: rerun GitHub Actions run(s) ${rerun.leftCancelled.join(', ')}, which the audit cancelled but could not start again`
+    );
+  }
+
+  const second = rerun?.isFinished === true ? await waitOnce(context) : first;
+
+  if (second.kind === 'unfinished') throw unfinishedPark('CI did not finish');
+
+  return second;
 };

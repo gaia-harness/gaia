@@ -583,6 +583,35 @@ merge_log_lines() {
   [ ! -e "$BATS_TEST_TMPDIR/elsewhere.jsonl" ]
 }
 
+# bats test_tags=protected
+@test "unattended: a sub-agent's merge is refused as the main thread's is, and told to report instead of parking" {
+  local agent
+  in_scope_pr
+  mgf_audit_record 12 clean >/dev/null
+  write_switch false
+  for agent in '{"agent_id": "a1b2c3", "agent_type": "general-purpose"}' '{"agent_id": 5}'; do
+    echo "case: $agent"
+    HOOK_AGENT=$agent mgf_run_merge 'gh pr merge 12 --squash'
+    assert_denied || return 1
+    reason | grep -qF -- 'with may_merge false: only a human merges this PR' || return 1
+    if [ "$agent" = '{"agent_id": 5}' ]; then
+      reason | grep -qF -- 'autonomy-park.sh --reason merge-ready --pr <n> --root' || return 1
+    else
+      reason | grep -qF -- 'report to the agent that started you' || return 1
+      reason | grep -qF -- 'autonomy-park.sh' && return 1
+    fi
+  done
+  echo "case: a decision log that cannot be appended"
+  write_switch true
+  ln -s "$BATS_TEST_TMPDIR/elsewhere.jsonl" "$REPO/.gaia/local/protected/autonomy-log.jsonl"
+  HOOK_AGENT='{"agent_id": "a1b2c3"}' mgf_run_merge 'gh pr merge 12 --squash'
+  assert_denied || return 1
+  reason | grep -qF -- 'cannot append it to the decision log' || return 1
+  reason | grep -qF -- 'report to the agent that started you' || return 1
+  reason | grep -qF -- 'autonomy-park.sh' && return 1
+  true
+}
+
 # The question gate's merge arm parks only a recommended label whose first
 # word is Merge; an "Apply ..." option whose path ends in a merge is taken. The
 # merge gate is the enforcement point: with may_merge false the merge parks.

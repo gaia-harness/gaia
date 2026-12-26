@@ -3,8 +3,9 @@
 # Tests for the sub-agent rule of .claude/hooks/block-main-destructive-git.sh:
 # a sub-agent's git that changes state is denied, whatever
 # classify-git-command.sh would approve. The hook header states the outcome for
-# each payload shape; lib/subagent-git-policy.sh holds the subcommands and the
-# exempt agents, and the denied, stash-read and exempt lists here are read from it.
+# each payload shape; lib/subagent-git-policy.sh holds the subcommands, the
+# denied ones a sub-agent may still run in its own isolated worktree included,
+# and the denied and stash-read lists here are read from it.
 #
 # Both hooks judge "this repository" from their own on-disk location, so each
 # test copies them and their libraries into a fresh fixture repository on a
