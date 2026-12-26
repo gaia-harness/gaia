@@ -111,6 +111,27 @@ describe(
   }
 );
 
+test('abandons the fix, spending no repair, when git cannot list the untracked files', async () => {
+  const world = newWorld();
+  const effects = worldEffects(world);
+  const {runAsync} = effects;
+
+  effects.runAsync = async (command, args, options) =>
+    args.includes('--others') ?
+      {exitCode: 124, stderr: '', stdout: ''}
+    : runAsync(command, args, options);
+  const {call, specs} = scriptedCalls([fixer(world, effects)]);
+  const outcome = await runFix(flowContext(effects, call), 'round-1', [
+    finding(),
+  ]);
+
+  expect(outcome.abandoned?.message).toBe(
+    'gate: git could not list the untracked files'
+  );
+  expect(specs).toHaveLength(1);
+  expect(outcome.isCommitted).toBe(false);
+});
+
 test('the undeclared-files repair does not count toward the most a fix gets', async () => {
   const world = newWorld({gate: {lint: [1], typecheck: [1]}});
   const effects = worldEffects(world);

@@ -3,6 +3,7 @@
  * and refused when the fixer's result does not declare them.
  */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
+import {FixAbandoned} from './fix-abandoned.js';
 import type {GateStep} from './gate-steps.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -116,8 +117,15 @@ export const undeclaredFilesStep = (
     ...gitZArgs('ls-files', ['--others', '--exclude-standard']),
   ],
   command: 'git',
-  // Judged by the listing alone: git failing to list is nothing a repair can fix.
-  judge: ({stdout}) => {
+  // A failed or timed-out listing prints nothing, which would read as no
+  // undeclared file; no repair can fix it, so it abandons the fix.
+  judge: ({exitCode, stdout}) => {
+    if (exitCode !== 0) {
+      const reason = 'git could not list the untracked files';
+
+      throw new FixAbandoned(`gate: ${reason}`, reason);
+    }
+
     const undeclared = splitZStream(stdout).filter(
       (file) => !declared.includes(file)
     );
