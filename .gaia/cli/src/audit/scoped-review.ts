@@ -96,7 +96,8 @@ const isParked = (
   {id}: Finding
 ): boolean => parkedIds.includes(id);
 
-// Whether the review of a fix's commits is scoped and handed findings.
+// Whether the review of a fix's commits is scoped, and so handed every finding
+// still to re-check.
 const isFixReviewScoped = (context: FlowContext): boolean =>
   hasDeltaPrompt(context) && !holdsSecurity(context.state.findings);
 
@@ -132,8 +133,9 @@ const fixRecheckFindings = (context: FlowContext): PriorFinding[] => {
 };
 
 /**
- * Every finding the run holds that is clear of its security set, settled ones
- * included, for a review that reads their code again.
+ * The findings the run holds that are clear of its security set, settled ones
+ * included, for a review that reads their code again: none of a failing test
+ * suite's (`heldRunFindings`), and none carried from an accepted park.
  */
 const heldFindings = (
   context: FlowContext,

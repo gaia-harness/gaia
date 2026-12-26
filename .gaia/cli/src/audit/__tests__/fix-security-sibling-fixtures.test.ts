@@ -50,10 +50,24 @@ test.each([
   ],
   [
     'objects passed to calls and hooks without fixtures',
-    `test.use({locale: 'en'});\ntest.beforeAll(async () => {});\n${forgerySpec(
+    `test.use({locale: 'en'});\ntest.beforeAll('starts', async () => {});\n${forgerySpec(
       'request',
       "send(JSON.stringify({owner: 'forged'}), () => ({owner: 'x'}));"
     )}`,
+  ],
+  [
+    'a seeded record',
+    forgerySpec(
+      'request, givenThing, workerServer',
+      "await givenThing({name: 'x'});"
+    ),
+  ],
+  [
+    'callbacks that take apart what is not a fixture',
+    `cases.forEach(({role}) => {\n${forgerySpec(
+      'request',
+      "response.headersArray().find(({name}) => name === 'set-cookie');\n  await seed<Owner>({kind: 1});"
+    )}});\n`,
   ],
 ])('a spec is a request test with %s', (_name, text) => {
   expect(lineFor(text)).toBe(LICENSE);
@@ -100,8 +114,19 @@ test.each([
   ['names a test callback', `test('x', openSettings);\n${FORGERY_TEST}`],
   ['names a hook callback', `test.beforeEach(openSettings);\n${FORGERY_TEST}`],
   [
+    'names a test callback after its details',
+    `test('x', {tag: '@smoke'}, openSettings);\n${FORGERY_TEST}`,
+  ],
+  [
+    'builds a test callback with a call',
+    `test('x', openAs('admin'));\n${FORGERY_TEST}`,
+  ],
+  [
     'starts a browser itself',
-    forgerySpec('request', 'const browser = await chromium.launch();'),
+    forgerySpec(
+      'request, browserName',
+      'const browser = await playwright[browserName].launch();'
+    ),
   ],
 ])('a spec is not a request test when it %s', (_name, text) => {
   expect(lineFor(text)).toBe('');

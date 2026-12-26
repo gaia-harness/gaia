@@ -14,20 +14,25 @@ const ROUTE_TEST =
 const PLAYWRIGHT_SPEC = /^\.playwright\/.*\.spec\.ts$/u;
 // `request`, or a context named after it such as `signedInRequest`.
 const SENDS_REQUEST = /\b(?:\w+R|r)equest\.\w+\(/u;
-// The fixtures that cannot hold a browser page. A page object may have any name
-// and any method, so every other fixture counts as one: a spec wrongly read as
-// holding a page only leaves the story's test unedited.
-const PAGE_FREE_FIXTURE = /^(?:baseURL|browserName|\w+Request|request)$/u;
+// The fixtures that cannot hold a browser page, with the seeding ones that
+// `.playwright/fixtures.ts` describes. A page object may have any name and any
+// method, so every other fixture counts as one: a spec wrongly read as holding a
+// page only leaves the story's test unedited.
+const PAGE_FREE_FIXTURE =
+  /^(?:baseURL|browserName|given[A-Z]\w*|\w+Request|request|workerServer)$/u;
 // The names a function takes out of its first parameter, up to the first brace
 // after them. Playwright allows a test or hook to take its fixtures in no other
-// way. Helpers written this way are read too. For text with single spaces.
+// way. Any function counts, since a file may give `test` another name, except a
+// callback that is the first argument of a method other than a hook, as in
+// `cases.map(({role}) => ...)`. For text with single spaces.
 const DESTRUCTURED_PARAMETER =
-  /(?:\basync ?|\bfunction ?\*? ?[\w$]* ?|(?<!=> ?)(?<![\w$)\]] ?))\( ?\{([^{}]*)(\}?)/gu;
-// A test or hook given a function by name, whose fixtures are not in sight.
-const NAMED_CALLBACK =
-  /\b(?:test|it)(?:\.\w+)*\(\s*(?:(['"\u0060])(?:\\.|(?!\1)[\s\S])*?\1|[\w$.]+)\s*,\s*[\w$.]+\s*\)|\.(?:before|after)(?:All|Each)\(\s*[\w$.]+\s*\)/u;
+  /(?<!\.(?!(?:after|before)(?:All|Each)\b)\w+\( ?)(?:\basync ?|\bfunction ?\*? ?[\w$]* ?|(?<![\w$)>\]] ?))\( ?\{([^{}]*)(\}?)/gu;
+// A test or hook whose function is not written in place, so its fixtures are
+// not in sight.
+const CALLBACK_ELSEWHERE =
+  /(?:(?<![.\w$])(?:test|it)(?:\.\w+)*\( ?(?:(['"\u0060])(?:\\.|(?!\1).)*\1|[\w$.]+) ?, ?|\.(?:after|before)(?:All|Each)\( ?(?:(['"\u0060])(?:\\.|(?!\2).)*\2 ?, ?)?)(?:\{[^{}]*\} ?, ?)?(?![ '"({\u0060]|(?:async|function)\b)/u;
 // A browser the spec starts itself needs no fixture.
-const STARTS_BROWSER = /\b(?:chromium|firefox|webkit)\s*\.\s*\w+\(/u;
+const STARTS_BROWSER = /\.(?:launch\w*|newPage)\(/u;
 
 // The table of an `.each` or `.for` may span lines, but never into the next
 // declaration.
@@ -66,16 +71,23 @@ const declaresTest = (text: string, title: string): boolean => {
   );
 };
 
-/** Whether a function in the spec takes a fixture that may hold a browser page. */
-const takesPage = (text: string): boolean =>
-  [...text.replaceAll(/\s+/gu, ' ').matchAll(DESTRUCTURED_PARAMETER)].some(
-    ([, names = '', end]) =>
-      end === '' ||
-      names
-        .split(',')
-        .map((name) => name.split(':', 1)[0]?.trim() ?? '')
-        .some((name) => name !== '' && !PAGE_FREE_FIXTURE.test(name))
+/** Whether a browser page may be open in the spec. */
+const mayHoldPage = (spec: string): boolean => {
+  const text = spec.replaceAll(/\s+/gu, ' ');
+
+  return (
+    CALLBACK_ELSEWHERE.test(text) ||
+    STARTS_BROWSER.test(text) ||
+    [...text.matchAll(DESTRUCTURED_PARAMETER)].some(
+      ([, names = '', end]) =>
+        end === '' ||
+        names
+          .split(',')
+          .map((name) => name.split(':', 1)[0]?.trim() ?? '')
+          .some((name) => name !== '' && !PAGE_FREE_FIXTURE.test(name))
+    )
   );
+};
 
 const isRequestTest = (file: string, text: string): boolean => {
   if (!file.startsWith(WEB_APP_PREFIX)) return false;
@@ -86,9 +98,7 @@ const isRequestTest = (file: string, text: string): boolean => {
     ROUTE_TEST.test(inPackage) ||
     (PLAYWRIGHT_SPEC.test(inPackage) &&
       SENDS_REQUEST.test(text) &&
-      !takesPage(text) &&
-      !NAMED_CALLBACK.test(text) &&
-      !STARTS_BROWSER.test(text))
+      !mayHoldPage(text))
   );
 };
 
