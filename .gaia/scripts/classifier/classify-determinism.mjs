@@ -485,9 +485,10 @@ const isDomStrict = (name) => DOM_STRICT_NAMES.has(name);
 // timers make it deterministic; EMERGENT when it models real elapsed I/O, which
 // a public async sleep export does.
 //
-// A `use*` binding that an export list publishes under a non-hook name is
-// checked too, since its importers see no hook. Its setTimeout counts only
-// inside `new Promise`, so a hook that only schedules timers stays STRICT.
+// A `use*` binding that an export list publishes under a non-hook name other
+// than `default` is checked too, since its importers see no hook. Its
+// setTimeout counts only inside `new Promise`, so a hook that only schedules
+// timers stays STRICT.
 //
 // Only the `async` keyword is checked: a function that returns a fetch or sleep
 // promise without it is not seen.
@@ -549,7 +550,7 @@ const moduleLevelValues = () => {
 // What an `export {}` list or an `export default` publishes, apart from hooks
 // and from declarations that carry `export` themselves. `export {f} from './x'`
 // names another file's binding. `renamedHook` marks a `use*` binding published
-// under a non-hook name.
+// under a non-hook name other than `default`.
 const exportedValues = () => {
   const values = moduleLevelValues();
   const exported = [];
