@@ -103,18 +103,25 @@ export const signalPathMatcher = (
  * The path half of the offer, which needs no run: the changed paths that fire
  * it, undefined when the diff was unreadable, and a sentence for each input
  * that could not be read. The question before a run and the offer after one
- * both use it.
+ * both use it. `unlistedPaths` holds every changed path when the enforcement
+ * list could not be read, since any of them may be on it.
  */
 export const specialistPathSignal = (
   context: SignalPathContext
-): {firedPaths: string[] | undefined; unread: string[]} => {
+): {
+  firedPaths: string[] | undefined;
+  unlistedPaths: string[];
+  unread: string[];
+} => {
   const enforcementPaths = tryReadEnforcementPaths(context);
-  const firedPaths = changedPaths(context, `${context.base}...HEAD`)?.filter(
+  const changed = changedPaths(context, `${context.base}...HEAD`);
+  const firedPaths = changed?.filter(
     signalPathMatcher(context, enforcementPaths)
   );
 
   return {
     firedPaths,
+    unlistedPaths: enforcementPaths === undefined ? (changed ?? []) : [],
     // An unread list fires: a changed path on it would otherwise go unoffered.
     unread: [
       ...(firedPaths === undefined ?

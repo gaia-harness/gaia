@@ -10,10 +10,13 @@ import {z} from 'zod';
  * that still holds; or `none`, nothing fired and nothing is recorded. `paths`
  * lists the fired paths no recorded no covers, and `unread` the inputs that
  * could not be read, which ask again after a no that did not cover them, and
- * always when the changed paths are among them. A yes holds whatever changed,
- * so with one the paths are not read and both lists are empty.
+ * always when the changed paths are among them. While the enforcement list
+ * stays unread, a no also asks again once a path it did not cover changes. A
+ * yes holds whatever changed, so with one the paths are not read and both lists
+ * are empty.
  *
- * Exit: 0, or 2 when it cannot say.
+ * Exit: 0, or 2 when it cannot say. On 2 with a recorded no for this pull
+ * request, the JSON line is `{"declined": [<paths it covers>]}`.
  */
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -180,10 +183,10 @@ const replyTo = (effects: Effects, options: Options): Reply => {
   // Also before the read, so a failed one never leaves an earlier yes in force.
   record(declined, declinedUnread);
 
-  const {firedPaths, unread} = readPathSignal(effects, options);
+  const {firedPaths, unlistedPaths, unread} = readPathSignal(effects, options);
   const isNo = answer === 'no';
   const covered = new Set(
-    isNo ? [...declined, ...(firedPaths ?? [])] : declined
+    isNo ? [...declined, ...(firedPaths ?? []), ...unlistedPaths] : declined
   );
   const coveredUnread = new Set(
     isNo ? [...declinedUnread, ...unread] : declinedUnread
@@ -197,6 +200,7 @@ const replyTo = (effects: Effects, options: Options): Reply => {
   if (
     paths.length > 0 ||
     firedPaths === undefined ||
+    unlistedPaths.some((changed) => !covered.has(changed)) ||
     unread.some((input) => !coveredUnread.has(input))
   ) {
     return {paths, question: 'ask', unread};
@@ -207,6 +211,25 @@ const replyTo = (effects: Effects, options: Options): Reply => {
     question: (answer ?? recorded?.answer) === 'no' ? 'no' : 'none',
     unread,
   };
+};
+
+// The paths a recorded no covers, so a failed check can still report them.
+const declinedPathsOf = (
+  effects: Effects,
+  options: Options
+): string[] | undefined => {
+  try {
+    const recorded = recordedAnswer(
+      effects,
+      answerFileOf(effects, options),
+      options.pr
+    );
+
+    return recorded?.answer === 'no' ? recorded.paths : undefined;
+  } catch {
+    // No run folder, so no record to report.
+    return undefined;
+  }
 };
 
 /** Prints the reply, and records `answer` first when one is given. */
@@ -222,6 +245,10 @@ export const runSpecialistQuestion = (
 
     return SPECIALIST_QUESTION_EXIT.ok;
   } catch (error: unknown) {
+    const declined = declinedPathsOf(effects, options);
+
+    if (declined !== undefined) write(`${JSON.stringify({declined})}\n`);
+
     structuredError({
       code: 'specialist_question_failed',
       message: error instanceof Error ? error.message : String(error),

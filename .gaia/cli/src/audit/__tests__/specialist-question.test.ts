@@ -1,4 +1,5 @@
 import {describe, expect, test, vi} from 'vitest';
+import {parseSpecialistQuestionArguments} from '../arguments.js';
 import {PATH_CLASSES_FILE} from '../path-classes.js';
 import {
   runSpecialistQuestion,
@@ -83,6 +84,27 @@ const ask = (
 
 const questionOf = (world: World): unknown =>
   (ask(world).output as {question: unknown}).question;
+
+const parse = (...argv: string[]): unknown =>
+  parseSpecialistQuestionArguments([...argv, '--root', '/tree'], '/tree');
+
+describe('the specialist-question arguments', () => {
+  test('parses the answer and requires a pull request', () => {
+    const read = {ok: true, value: {pr: 7, root: '/tree'}};
+
+    expect(parse('--pr', '7')).toEqual(read);
+    expect(parse('--pr', '7', '--answer', 'yes')).toEqual({
+      ok: true,
+      value: {...read.value, answer: 'yes'},
+    });
+    expect(parse('--pr', '7', '--answer', 'no')).toEqual({
+      ok: true,
+      value: {...read.value, answer: 'no'},
+    });
+    expect(parse('--pr', '7', '--answer', 'maybe')).toMatchObject({ok: false});
+    expect(parse('--answer', 'no')).toMatchObject({ok: false});
+  });
+});
 
 describe('the question before an audit run', () => {
   const AUTH = 'src/auth/login.ts';
@@ -186,6 +208,23 @@ describe('the question before an audit run', () => {
 
     expect(ask(world, {answer: 'no'}).output).toMatchObject({question: 'no'});
     expect(questionOf(world)).toBe('no');
+
+    // A path the no did not cover may be on the unread list.
+    world.changed = [AUTH, 'src/a.ts'];
+
+    expect(questionOf(world)).toBe('ask');
+  });
+
+  test('a failed check reports the paths a recorded no covers', () => {
+    const world = makeWorld([AUTH]);
+
+    ask(world, {answer: 'no'});
+    world.isGitHubDown = true;
+
+    expect(ask(world)).toEqual({
+      exitCode: SPECIALIST_QUESTION_EXIT.refused,
+      output: {declined: [AUTH]},
+    });
   });
 
   test('a no never covers changed paths it could not read', () => {
