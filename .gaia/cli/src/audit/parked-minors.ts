@@ -12,6 +12,7 @@ import {carriedFields, keptQuestion} from './re-report.js';
 import {
   auditRecordSchema,
   isCodeReviewed,
+  isLeftUnknown,
   isUnreadableRecordOf,
   isWholeWordingRecord,
   recordDirectory,
@@ -125,7 +126,6 @@ export const replacedFindings = (context: ParkedContext): ReplacedFields => {
     park,
     replaced_findings: replaced,
     replaced_review_at: replacedReviewAt,
-    replaced_unreadable: isReplacedUnreadable,
     verdict,
     written_at: writtenAt,
   } = record;
@@ -144,7 +144,7 @@ export const replacedFindings = (context: ParkedContext): ReplacedFields => {
   return {
     ...(kept.length === 0 ? {} : {replaced_findings: kept}),
     ...(reviewedAt === undefined ? {} : {replaced_review_at: reviewedAt}),
-    ...(!isCleanReview && isReplacedUnreadable === true ?
+    ...(!isCleanReview && isLeftUnknown(record) ?
       {replaced_unreadable: true}
     : {}),
   };

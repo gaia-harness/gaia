@@ -24209,9 +24209,9 @@ var auditRecordSchema = external_exports.strictObject({
    */
   replaced_review_at: external_exports.iso.datetime().optional(),
   /**
-   * A record this one replaced at the same head could not be read, so what it
-   * left is unknown until a code review ends clean. Only the choice of the
-   * wiki wording route reads it.
+   * A record this one replaced at the same head could not be read, or named no
+   * findings or tier, so what it left is unknown until a code review ends
+   * clean. Only the choice of the wiki wording route reads it.
    */
   replaced_unreadable: external_exports.literal(true).optional(),
   /**
@@ -24246,6 +24246,11 @@ var isWholeWordingRecord = ({
   base,
   tier
 }) => tier === "prose" && ancestor === base;
+var isLeftUnknown = ({
+  findings,
+  replaced_unreadable: isReplacedUnreadable,
+  tier
+}) => isReplacedUnreadable === true || findings === void 0 || tier === void 0;
 var pullRequestSchema = external_exports.object({ pr: external_exports.number() });
 var isUnreadableRecordOf = (json2, pr) => {
   const named = pullRequestSchema.safeParse(json2);
@@ -42943,7 +42948,6 @@ var replacedFindings = (context) => {
     park: park3,
     replaced_findings: replaced,
     replaced_review_at: replacedReviewAt,
-    replaced_unreadable: isReplacedUnreadable,
     verdict,
     written_at: writtenAt
   } = record2;
@@ -42954,7 +42958,7 @@ var replacedFindings = (context) => {
   return {
     ...kept.length === 0 ? {} : { replaced_findings: kept },
     ...reviewedAt === void 0 ? {} : { replaced_review_at: reviewedAt },
-    ...!isCleanReview && isReplacedUnreadable === true ? { replaced_unreadable: true } : {}
+    ...!isCleanReview && isLeftUnknown(record2) ? { replaced_unreadable: true } : {}
   };
 };
 var replacedPark = (context) => {

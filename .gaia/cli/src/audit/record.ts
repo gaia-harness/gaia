@@ -166,9 +166,9 @@ export const auditRecordSchema = z.strictObject({
    */
   replaced_review_at: z.iso.datetime().optional(),
   /**
-   * A record this one replaced at the same head could not be read, so what it
-   * left is unknown until a code review ends clean. Only the choice of the
-   * wiki wording route reads it.
+   * A record this one replaced at the same head could not be read, or named no
+   * findings or tier, so what it left is unknown until a code review ends
+   * clean. Only the choice of the wiki wording route reads it.
    */
   replaced_unreadable: z.literal(true).optional(),
   /**
@@ -213,6 +213,17 @@ export const isWholeWordingRecord = ({
   base,
   tier,
 }: AuditRecord): boolean => tier === 'prose' && ancestor === base;
+
+/**
+ * Whether `record` does not say what its run left: an older driver's names no
+ * findings or no tier, and one may have replaced a record that did not.
+ */
+export const isLeftUnknown = ({
+  findings,
+  replaced_unreadable: isReplacedUnreadable,
+  tier,
+}: AuditRecord): boolean =>
+  isReplacedUnreadable === true || findings === undefined || tier === undefined;
 
 const pullRequestSchema = z.object({pr: z.number()});
 

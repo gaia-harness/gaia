@@ -164,6 +164,36 @@ describe('a run that writes its record over an earlier one at the same head', ()
     ).toBe(tier);
   });
 
+  // The rule: a record from an older driver that names no findings or no tier
+  // does not say what its run left, so it counts as an unreadable one does.
+  test.each<[string, 'findings' | 'tier', Run[], TierPlan['tier']]>([
+    ['findings, with an interruption', 'findings', [interrupted], 'full'],
+    ['tier, with an interruption', 'tier', [interrupted], 'full'],
+    [
+      'findings, with a clean code review',
+      'findings',
+      [{...accepted, ...FULL_REVIEW}],
+      'prose',
+    ],
+    [
+      'tier, with a clean code review',
+      'tier',
+      [{...accepted, ...FULL_REVIEW}],
+      'prose',
+    ],
+  ])('replaces a record that names no %s', (_name, omitted, runs, tier) => {
+    const effects = publishEach([{verdict: 'parked'}]);
+    const older = {...recordOf(effects), [omitted]: undefined};
+
+    effects.files.set(RECORD, JSON.stringify(older));
+
+    for (const run of runs) publishVerdict(contextFor(effects), summary(run));
+
+    expect(
+      plan({files: {[PAGE]: WORDING}, record: recordOf(effects)}).tier
+    ).toBe(tier);
+  });
+
   test('keeps each finding once however many runs are interrupted', () => {
     const runs = [claimed, interrupted, interrupted, interrupted];
 
