@@ -9,8 +9,9 @@
 # Every case drives the real hook as the harness does: a PreToolUse payload on
 # stdin, run from the sandbox repository (helpers/merge-gate-fixture.sh). The
 # hook exits 0 either way; a deny prints a permissionDecision deny on stdout,
-# an allow prints nothing. The bypass stamp's POSTs live in
-# bypass-audit-stamp.bats and the fork refusal in cross-repo-refusal.bats.
+# an allow prints nothing. pr-merge-audit-check-scope.bats covers which changes
+# need no record, pr-merge-audit-check-binding.bats which merge a bypass clears,
+# and pr-merge-audit-check-path-classes.bats how the path classes are read. The bypass stamp's POSTs live in bypass-audit-stamp.bats and the fork refusal in cross-repo-refusal.bats.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/tests/hooks/pr-merge-audit-check.bats < /dev/null
 # Assertion style: .claude/rules/bats-assertions.md.
@@ -18,36 +19,9 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
-  . "$BATS_TEST_DIRNAME/helpers/run-hook.sh"
-  . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/audit-path-classes.sh"
-  . "$BATS_TEST_DIRNAME/helpers/merge-gate-fixture.sh"
-  . "$BATS_TEST_DIRNAME/helpers/package-fixture.sh"
-  export MGF_PLANT_REVIEW=1
-  mgf_init
-  write_builtin_descriptor "$REPO"
+  . "$BATS_TEST_DIRNAME/helpers/merge-gate-cases.sh"
+  merge_gate_cases_setup
   SETTINGS_ABSOLUTE_PATH="$MGF_REPO_ROOT/.claude/settings.json"
-}
-
-# reason: the deny's reason text, empty on an allow.
-reason() {
-  [ -n "$output" ] || return 0
-  jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output"
-}
-
-assert_allowed() {
-  [ "$status" -eq 0 ] || return 1
-  [ -z "$output" ] || { printf 'expected an allow, got: %s\n' "$output" >&2; return 1; }
-}
-
-assert_denied() {
-  [ "$status" -eq 0 ] || return 1
-  [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$output")" = deny ] || { printf 'expected a deny, got: %s\n' "$output" >&2; return 1; }
-}
-
-# An in-scope pull request 12 whose head is REPO's HEAD.
-in_scope_pr() {
-  mgf_commit "apps/web/app/x.ts" "export const x = 1"
-  mgf_record 12 false "feat: x" "apps/web/app/x.ts"
 }
 
 @test "ignores commands that are not gh pr merge" {
@@ -216,6 +190,8 @@ github-head|deny|has no audit record for its head 0123456789ab'
 
 # The head read hangs; the gate's per-call bound kills it and the merge
 # denies, well inside the hook's registered timeout, rather than outlasting it.
+# The bound lives in pr-merge-audit-check-github.sh, and the change-scoped suite
+# selector picks this suite for an edit there only because that name is here.
 # bats test_tags=protected
 @test "a hung gh read is cut off by the per-call bound and denies" {
   local started elapsed
@@ -322,80 +298,6 @@ CASES
   true
 }
 
-# A checkout whose own pull request qualifies for a bypass that does not bind
-# (the merge names another number, or the recorded head is not local HEAD)
-# lets the record check decide for the named pull request's GitHub head: a
-# clean record for that head clears the merge, and anything else denies,
-# including a clean record for some other head or pull request. No bypass
-# stamp is posted either way, since no bypass fired.
-# Columns: bypass, how it is unbound, which record exists, expected outcome,
-# and text a deny's reason must carry, where one is pinned.
-UNBOUND_BYPASS_CASES='out-of-scope|other-pr|named-github-head|allow
-out-of-scope|other-pr|none|deny|needs no audit
-out-of-scope|other-pr|current-branch-local-head|deny
-out-of-scope|stale-head|named-github-head|allow
-out-of-scope|stale-head|none|deny|not local HEAD
-out-of-scope|stale-head|current-branch-local-head|deny
-chore-deps|other-pr|named-github-head|allow
-chore-deps|other-pr|none|deny
-chore-deps|other-pr|current-branch-local-head|deny
-chore-deps|stale-head|named-github-head|allow
-chore-deps|stale-head|none|deny
-chore-deps|stale-head|current-branch-local-head|deny'
-
-# bats test_tags=protected
-@test "an unbound or stale-head bypass falls to the record check for the named pull request's GitHub head (case table)" {
-  local bypass unbound record expected needle command_line named_github_head cases=0
-  local other_github_head='0123456789abcdef0123456789abcdef01234567'
-  while IFS='|' read -r bypass unbound record expected needle; do
-    echo "case: $bypass $unbound $record -> $expected"
-    cases=$((cases + 1))
-    case "$bypass" in
-      out-of-scope)
-        rm -rf "$REPO" "$BATS_TEST_TMPDIR/gh-stub" "$CATCHUP_ORIGIN"
-        mgf_init
-        write_builtin_descriptor "$REPO"
-        mgf_commit "wiki/page.md" "doc"
-        mgf_record 12 false "docs: page" "wiki/page.md"
-        ;;
-      chore-deps)
-        chore_deps_row "chore(deps): bump the github-actions group" package.json package.json pnpm-lock.yaml
-        ;;
-    esac
-    # Control: bound, the bypass qualifies and allows with no record.
-    if [ "$bypass" = chore-deps ]; then mgf_run_merge 'gh pr merge --squash'; else mgf_run_merge 'gh pr merge 12 --squash'; fi
-    assert_allowed || { echo "control: the bypass did not qualify" >&2; return 1; }
-    : > "$MGF_GH_LOG"
-    case "$unbound" in
-      other-pr)
-        jq -c --arg head "$other_github_head" '.number = 31 | .headRefOid = $head' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/numbered-record.json"
-        named_github_head="$other_github_head"
-        command_line='gh pr merge 31 --squash'
-        [ "$record" != named-github-head ] || mgf_audit_record 31 clean "$named_github_head" >/dev/null
-        ;;
-      stale-head)
-        named_github_head="$(git -C "$REPO" rev-parse HEAD)"
-        [ "$record" != named-github-head ] || mgf_audit_record 12 clean "$named_github_head" >/dev/null
-        mgf_commit "wiki/other.md" "unpushed"
-        command_line='gh pr merge 12 --squash'
-        ;;
-    esac
-    # A clean record for the checkout's own pull request at local HEAD, which
-    # is not the named pull request's GitHub head.
-    [ "$record" != current-branch-local-head ] || mgf_audit_record 12 clean >/dev/null
-    [ "$(git -C "$REPO" rev-parse HEAD)" != "$named_github_head" ] || { echo "local HEAD is the named GitHub head; the case is not unbound" >&2; return 1; }
-    mgf_run_merge "$command_line"
-    if [ "$expected" = allow ]; then
-      assert_allowed || return 1
-    else
-      assert_denied || return 1
-      [ -z "$needle" ] || reason | grep -qF -- "$needle" || { printf 'reason lacks %s: %s\n' "$needle" "$(reason)" >&2; return 1; }
-    fi
-    [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted for an unbound bypass" >&2; return 1; }
-  done <<<"$UNBOUND_BYPASS_CASES"
-  [ "$cases" -eq "$(grep -c . <<<"$UNBOUND_BYPASS_CASES")" ]
-}
-
 @test "a merge the gate cannot read exactly denies even with a clean record (case table)" {
   local command_line
   in_scope_pr
@@ -411,573 +313,6 @@ gh pr merge 12 --squash --subject "a quoted subject"
 gh pr merge 12 --squash; echo done
 gh pr merge 12 --squash $(echo 31)
 CASES
-}
-
-@test "out-of-scope diffs allow with no record (case table)" {
-  local row
-  for row in docs-metadata root-markdown docs-folder; do
-    echo "case: $row"
-    rm -rf "$REPO" "$BATS_TEST_TMPDIR/gh-stub" "$CATCHUP_ORIGIN"
-    mgf_init
-    write_builtin_descriptor "$REPO"
-    case "$row" in
-      docs-metadata) mgf_commit "wiki/concepts/PR Merge Workflow.md" "updated" ".gaia/templates/README.md" "updated" ;;
-      root-markdown) mgf_commit "README.md" "# changed" ;;
-      docs-folder) mgf_commit "docs/guide.md" "guide" ;;
-    esac
-    mgf_record 12 false "docs: x"
-    mgf_run_merge
-    assert_allowed || return 1
-  done
-}
-
-# Claude's instruction files are harness: the protected set the classifier
-# reads labels them `audited`, so a change to them alone never takes the
-# out-of-scope bypass the docs-only rows above take.
-# bats test_tags=protected
-@test "instruction-only diffs need an audit record (case table)" {
-  local row
-  for row in rule skill claude-md; do
-    echo "case: $row"
-    rm -rf "$REPO" "$BATS_TEST_TMPDIR/gh-stub" "$CATCHUP_ORIGIN"
-    mgf_init
-    write_builtin_descriptor "$REPO"
-    case "$row" in
-      rule) mgf_commit ".claude/rules/fixture-rule.md" "# rule" ;;
-      skill) mgf_commit ".claude/skills/fixture-skill/SKILL.md" "# skill" ;;
-      claude-md) mgf_commit "CLAUDE.md" "# changed" ;;
-    esac
-    mgf_record 12 false "docs: x"
-    mgf_run_merge
-    assert_denied || return 1
-    reason | grep -qF -- "pull request 12 has no audit record for its head" || { printf 'reason is not the record deny: %s\n' "$(reason)" >&2; return 1; }
-    [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted for an instruction-only change" >&2; return 1; }
-  done
-}
-
-# A branch that rewrites its own path classes so its app change reads as out of
-# scope must not clear itself: the gate classifies by the merge base's copy.
-# The branch's copy is proven to unlabel the app path, so the deny comes from
-# the base's classes alone. The base carries neither owner the classifier reads
-# `audited` globs from, so only the classes can label the change.
-# bats test_tags=protected
-@test "a branch that widens its own outOfScope classes still needs an audit record" {
-  local widened
-  git -C "$REPO" checkout -q main
-  git -C "$REPO" rm -q .gaia/autonomy-protected-paths.json .gaia/scripts/audit-fix-verify-state-lib.sh
-  git -C "$REPO" commit -q -m "no owners"
-  git -C "$REPO" push -q origin main
-  git -C "$REPO" checkout -q -B feature main
-  widened="$(jq -c '.outOfScope += ["apps/**"] | .audited -= [".gaia/audit/path-classes.json"] | .maintainerAudited = ((.maintainerAudited // []) - [".gaia/audit/**", ".gaia/*.json"])' "$REPO/.gaia/audit/path-classes.json")"
-  mgf_commit ".gaia/audit/path-classes.json" "$widened" "apps/web/app/x.ts" "export const x = 1"
-  mgf_record 12 false "chore: x" ".gaia/audit/path-classes.json" "apps/web/app/x.ts"
-  [ -z "$(bash "$REPO/.gaia/scripts/resolve-audit-members.sh" --root "$REPO")" ] || { echo "the widened branch copy still labels the change; the case proves nothing" >&2; return 1; }
-  mgf_run_merge
-  assert_denied || return 1
-  reason | grep -qF -- "pull request 12 has no audit record for its head" || { printf 'reason is not the record deny: %s\n' "$(reason)" >&2; return 1; }
-  [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted for a self-widened change" >&2; return 1; }
-}
-
-# A misspelled class key turns both bypasses off; the deny that follows names
-# the key, not only the missing record.
-@test "a misspelled path-class key is named in the merge deny" {
-  local misspelled
-  misspelled="$(jq -c '. + {specalist: ["wiki/**"]}' "$REPO/.gaia/audit/path-classes.json")"
-  mgf_commit ".gaia/audit/path-classes.json" "$misspelled" "wiki/x.md" "x"
-  mgf_record 12 false "docs: x" ".gaia/audit/path-classes.json" "wiki/x.md"
-  mgf_run_merge
-  assert_denied || return 1
-  reason | grep -qF -- "pull request 12 has no audit record for its head" || { printf 'reason is not the record deny: %s\n' "$(reason)" >&2; return 1; }
-  reason | grep -qF -- "hold a key that is not a class (specalist)" || { printf 'the deny does not name the key: %s\n' "$(reason)" >&2; return 1; }
-}
-
-# class_sample <glob>: one path the glob matches, derived from the glob itself
-# so no class is retyped here: `**/` drops, `**` and `*` become a name.
-class_sample() {
-  printf '%s\n' "$1" | sed -e 's#\*\*/##g' -e 's#\*\*#agreement-sample.txt#g' -e 's#\*#agreement-sample#g'
-}
-
-# The resolver and the gate's out-of-scope bypass read the same classes, and
-# must agree on every path: the bypass fires on a one-path diff exactly when
-# the resolver prints no label for it. Every outOfScope glob in the committed
-# path-classes.json contributes a sample that must be unlabeled and bypass, and
-# every app glob one that must be labeled and deny, so the table cannot pass by
-# both sides answering the same way everywhere.
-@test "the label resolver and the out-of-scope bypass agree on every outOfScope and app glob of the path classes" {
-  local classes="$MGF_REPO_ROOT/.gaia/audit/path-classes.json" row class glob sample labels rows=0 unlabeled=0 labeled=0
-  [ -f "$classes" ]
-  while IFS="$(printf '\t')" read -r class glob; do
-    sample="$(class_sample "$glob")"
-    echo "case: $class $glob -> $sample"
-    rows=$((rows + 1))
-    rm -rf "$REPO" "$BATS_TEST_TMPDIR/gh-stub" "$CATCHUP_ORIGIN"
-    mgf_init
-    write_builtin_descriptor "$REPO"
-    mgf_commit "$sample" "agreement"
-    mgf_record 12 false "chore: agreement" "$sample"
-    labels="$(bash "$REPO/.gaia/scripts/resolve-audit-members.sh" --root "$REPO")" || { echo "resolver failed on $sample" >&2; return 1; }
-    mgf_run_merge
-    if [ -z "$labels" ]; then
-      unlabeled=$((unlabeled + 1))
-      [ "$class" = outOfScope ] || { echo "app sample $sample is unlabeled" >&2; return 1; }
-      assert_allowed || { echo "resolver prints no label for $sample, but the bypass did not fire" >&2; return 1; }
-    else
-      labeled=$((labeled + 1))
-      [ "$class" = app ] || { echo "outOfScope sample $sample is labeled $labels" >&2; return 1; }
-      assert_denied || { echo "resolver labels $sample $labels, but the bypass fired" >&2; return 1; }
-    fi
-  done < <(jq -r '(.outOfScope[] | ["outOfScope", .]), (.app[] | ["app", .]) | @tsv' "$classes")
-  [ "$rows" -eq "$(jq '(.outOfScope | length) + (.app | length)' "$classes")" ]
-  [ "$unlabeled" -gt 0 ] && [ "$labeled" -gt 0 ]
-}
-
-# outOfScope takes all of .claude/ and .gaia/, so a hook, settings, path-class
-# or protected-path change sits inside it; only the audited class that claims
-# the file keeps the bypass shut. A `stripped` row runs on a base whose path
-# classes carry no maintainer key, so no maintainer glob can claim the file.
-# The path-classes row rewrites the file in compact form, so the branch's copy
-# still classifies and the deny cannot come from a resolver that failed.
-# bats test_tags=protected
-@test "a member-owned change under an allowlisted folder needs an audit record (case table)" {
-  local row path copy content classes cases=0
-  for row in '.claude/settings.json full' '.claude/hooks/probe-hook.sh full' \
-    '.gaia/audit/path-classes.json full' '.gaia/audit/path-classes.json stripped' \
-    '.gaia/autonomy-protected-paths.json full' '.gaia/autonomy-protected-paths.json stripped'; do
-    echo "case: $row"
-    path="${row% *}"
-    copy="${row#* }"
-    cases=$((cases + 1))
-    rm -rf "$REPO" "$BATS_TEST_TMPDIR/gh-stub" "$CATCHUP_ORIGIN"
-    mgf_init
-    write_builtin_descriptor "$REPO"
-    classes="$REPO/.gaia/audit/path-classes.json"
-    if [ "$copy" = stripped ]; then
-      git -C "$REPO" checkout -q main
-      jq 'with_entries(select(.key | startswith("maintainer") | not))' "$classes" > "$BATS_TEST_TMPDIR/stripped.json"
-      cp "$BATS_TEST_TMPDIR/stripped.json" "$classes"
-      git -C "$REPO" commit -q -m "strip maintainer keys" .gaia/audit/path-classes.json
-      git -C "$REPO" push -q origin main
-      git -C "$REPO" checkout -q -B feature main
-      jq -e '[keys[] | select(startswith("maintainer"))] == []' "$classes" >/dev/null || { echo "fixture: maintainer keys survive" >&2; return 1; }
-    fi
-    content="{}"
-    [ "$path" != .gaia/audit/path-classes.json ] || content="$(jq -c . "$classes")"
-    mgf_commit "$path" "$content"
-    mgf_record 12 false "chore: x" "$path"
-    mgf_run_merge
-    assert_denied || return 1
-    reason | grep -qF -- "pull request 12 has no audit record for its head" || { printf 'reason is not the record deny: %s\n' "$(reason)" >&2; return 1; }
-    [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted for an audited change" >&2; return 1; }
-    mgf_audit_record 12 clean >/dev/null
-    mgf_run_merge
-    assert_allowed || return 1
-    [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted on the audited allow" >&2; return 1; }
-  done
-  [ "$cases" -eq 6 ]
-}
-
-# The base's protected set is the only owner that labels this change: its path
-# classes carry no maintainer key. Its blob is deleted, so the base lists the
-# file but cannot read it. Reading that as "the base has no copy" would unlabel
-# the change and fire the bypass.
-# bats test_tags=protected
-@test "a base owner copy git cannot read fires no bypass: the record check denies" {
-  local classes="$REPO/.gaia/audit/path-classes.json" protected="$REPO/.gaia/autonomy-protected-paths.json" blob unlisted
-  git -C "$REPO" checkout -q main
-  jq 'with_entries(select(.key | startswith("maintainer") | not))' "$classes" > "$BATS_TEST_TMPDIR/stripped.json"
-  cp "$BATS_TEST_TMPDIR/stripped.json" "$classes"
-  git -C "$REPO" commit -q -m "strip maintainer keys" .gaia/audit/path-classes.json
-  git -C "$REPO" push -q origin main
-  git -C "$REPO" checkout -q -B feature main
-  unlisted="$(jq -c '.root -= [".gaia/autonomy-*.json"]' "$protected")"
-  mgf_commit ".gaia/autonomy-protected-paths.json" "$unlisted"
-  mgf_record 12 false "chore: x" ".gaia/autonomy-protected-paths.json"
-  [ -z "$(bash "$REPO/.gaia/scripts/resolve-audit-members.sh" --root "$REPO")" ] || { echo "the branch copy still labels the change; the case proves nothing" >&2; return 1; }
-  blob="$(git -C "$REPO" rev-parse main:.gaia/autonomy-protected-paths.json)"
-  rm "$REPO/.git/objects/${blob:0:2}/${blob:2}" || { echo "fixture: the base copy is not a loose object" >&2; return 1; }
-  ! git -C "$REPO" cat-file -e "$blob" 2>/dev/null || { echo "fixture: the base copy is still readable" >&2; return 1; }
-  mgf_run_merge
-  assert_denied || return 1
-  reason | grep -qF -- "pull request 12 has no audit record for its head" || { printf 'reason is not the record deny: %s\n' "$(reason)" >&2; return 1; }
-  [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted for an unreadable base owner" >&2; return 1; }
-}
-
-# The diff is docs-only, so the out-of-scope bypass would allow it with a
-# working resolver: here only the record check can decide.
-# bats test_tags=protected
-@test "a member resolver that cannot answer fires no bypass: the record check denies, and a clean record allows" {
-  printf '#!/usr/bin/env bash\nexit 2\n' > "$REPO/.gaia/scripts/resolve-audit-members.sh"
-  mgf_commit "docs/guide.md" "guide"
-  mgf_record 12 false "docs: guide" "docs/guide.md"
-  mgf_run_merge
-  assert_denied || return 1
-  reason | grep -qF -- "has no audit record for its head" || return 1
-  mgf_audit_record 12 clean >/dev/null
-  mgf_run_merge
-  assert_allowed || return 1
-  [ "$(mgf_post_count)" -eq 0 ]
-}
-
-# The resolver is replaced by one that answers an empty label set, exit 0, so
-# only the gate's own classification of a changed path can keep the bypass shut.
-# Each case first proves that resolver lets a docs-only diff bypass (allow, a
-# stamp POST), so the later deny comes from the owned path alone.
-# bats test_tags=protected
-@test "an empty member set never fires the out-of-scope bypass on a roster-owned path (case table)" {
-  local row posts_before label cases=0
-  for row in .claude/hooks/probe-hook.sh .claude/settings.json; do
-    echo "case: $row"
-    cases=$((cases + 1))
-    rm -rf "$REPO" "$BATS_TEST_TMPDIR/gh-stub" "$CATCHUP_ORIGIN"
-    mgf_init
-    write_builtin_descriptor "$REPO"
-    printf '#!/usr/bin/env bash\nexit 0\n' > "$REPO/.gaia/scripts/resolve-audit-members.sh"
-    chmod +x "$REPO/.gaia/scripts/resolve-audit-members.sh"
-
-    mgf_commit "docs/guide.md" "guide"
-    mgf_record 12 false "docs: guide" "docs/guide.md"
-    mgf_run_merge
-    assert_allowed || return 1
-    posts_before="$(mgf_post_count)"
-    [ "$posts_before" -ge 1 ] || { echo "control allow posted no bypass stamp" >&2; return 1; }
-
-    mgf_commit "$row" "{}"
-    label="$(bash -c '. "$1/.claude/hooks/lib/audit-scope.sh" && audit_scope_init "$1" && audit_label_for_path "$2"' _ "$REPO" "$row")"
-    [ "$label" = audited ] || { echo "fixture: $row is not labeled audited" >&2; return 1; }
-    mgf_record 12 false "docs: guide" "docs/guide.md" "$row"
-    mgf_run_merge
-    assert_denied || return 1
-    reason | grep -qF -- "has no audit record for its head" || { printf 'reason is not the record deny: %s\n' "$(reason)" >&2; return 1; }
-    [ "$(mgf_post_count)" -eq "$posts_before" ] || { echo "a bypass stamp was posted for an audited change" >&2; return 1; }
-  done
-  [ "$cases" -eq 2 ]
-}
-
-# Each case first proves the out-of-scope bypass fires (allow, one stamp POST)
-# with the resolver intact, so the later deny can only come from the resolver
-# being gone or unrunnable, and the POST count staying put proves no bypass
-# fired on the unknown label set.
-# bats test_tags=protected
-@test "a missing or non-executable member resolver fires no bypass on an out-of-scope diff (case table)" {
-  local row resolver posts_before cases=0
-  resolver="$REPO/.gaia/scripts/resolve-audit-members.sh"
-  mgf_commit "docs/guide.md" "guide"
-  mgf_record 12 false "docs: guide" "docs/guide.md"
-  for row in missing not-executable; do
-    echo "case: $row"
-    cases=$((cases + 1))
-    cp "$MGF_REPO_ROOT/.gaia/scripts/resolve-audit-members.sh" "$resolver"
-    chmod +x "$resolver"
-    mgf_run_merge
-    assert_allowed || return 1
-    posts_before="$(mgf_post_count)"
-    [ "$posts_before" -ge 1 ] || { echo "control allow posted no bypass stamp" >&2; return 1; }
-    case "$row" in
-      missing) rm -f "$resolver" ;;
-      not-executable) chmod -x "$resolver" ;;
-    esac
-    mgf_run_merge
-    assert_denied || return 1
-    reason | grep -qF -- "has no audit record for its head" || { printf 'reason is not the record deny: %s\n' "$(reason)" >&2; return 1; }
-    [ "$(mgf_post_count)" -eq "$posts_before" ] || { echo "a bypass stamp was posted on the deny" >&2; return 1; }
-  done
-  [ "$cases" -eq 2 ]
-}
-
-# bats test_tags=protected
-@test "out-of-scope: the bypass denies a merge naming a pull request other than the record's" {
-  mgf_commit "wiki/page.md" "doc"
-  mgf_record 12 false "docs: page" "wiki/page.md"
-  mgf_run_merge 'gh pr merge 12 --squash'
-  assert_allowed || return 1
-  mgf_run_merge 'gh pr merge 31 --squash'
-  assert_denied || return 1
-  [ "$(mgf_post_count)" -eq 1 ]
-}
-
-# Each bypass row is crossed with these --auto spellings that do not name
-# local HEAD: no flag, the `=true` form, a flag naming another head, and local
-# HEAD carried only as a --subject value, which binds nothing. Each must deny
-# with no stamp POST; a bound --auto then allows, so the denies come from the
-# binding and not from a bypass that never fired.
-# bats test_tags=protected
-@test "both bypasses deny an --auto merge that does not name local HEAD, posting no stamp (case table)" {
-  local head row command_name command_line posts_before other='0123456789abcdef0123456789abcdef01234567' cases=0
-  for row in out-of-scope chore-deps; do
-    if [ "$row" = out-of-scope ]; then
-      mgf_commit "wiki/page.md" "doc"
-      mgf_record 12 false "docs: page" "wiki/page.md"
-    else
-      chore_deps_row "chore(deps): bump the github-actions group" package.json package.json pnpm-lock.yaml
-    fi
-    head="$(git -C "$REPO" rev-parse HEAD)"
-    for command_name in auto-unbound auto-equals-unbound auto-other-head auto-head-as-subject; do
-      echo "case: $row $command_name"
-      cases=$((cases + 1))
-      case "$command_name" in
-        auto-unbound) command_line='gh pr merge 12 --auto --squash' ;;
-        auto-equals-unbound) command_line='gh pr merge 12 --auto=true --squash' ;;
-        auto-other-head) command_line="gh pr merge 12 --auto --squash --match-head-commit ${other}" ;;
-        auto-head-as-subject) command_line="gh pr merge 12 --auto --squash --subject --match-head-commit=${head}" ;;
-      esac
-      posts_before="$(mgf_post_count)"
-      mgf_run_merge "$command_line"
-      assert_denied || return 1
-      reason | grep -qF -- "--match-head-commit ${head}" || { printf 'deny does not name local HEAD as the binding head: %s\n' "$(reason)" >&2; return 1; }
-      reason | grep -qF -- 'gh pr merge 12 ' || { printf 'deny does not suggest a command naming the pull request: %s\n' "$(reason)" >&2; return 1; }
-      reason | grep -qF -- 'the head this bypass cleared' || { printf 'deny does not word the head as the bypass head: %s\n' "$(reason)" >&2; return 1; }
-      reason | grep -qF -- 'audited head' && { printf 'a bypass deny calls the head audited: %s\n' "$(reason)" >&2; return 1; }
-      [ "$(mgf_post_count)" -eq "$posts_before" ] || { echo "a bypass stamp was posted on the deny" >&2; return 1; }
-    done
-    echo "case: $row auto-bound"
-    mgf_run_merge "gh pr merge 12 --auto --squash --match-head-commit ${head}"
-    assert_allowed || return 1
-  done
-  [ "$cases" -eq 8 ]
-}
-
-@test "an unbound bypass names the spelling that binds, not an audit" {
-  mgf_commit "wiki/page.md" "doc"
-  mgf_record 12 false "docs: page" "wiki/page.md"
-  mgf_run_merge 'gh pr merge feature --squash'
-  assert_denied || return 1
-  reason | grep -qF -- 'needs no audit (every path it changes is outside audit scope)' || return 1
-  reason | grep -qF -- 'gaia audit run' && return 1
-  true
-}
-
-# The unbound deny replaces only the record check's no-record and
-# unreadable-target denies. A record deny with its own remedy, here the
-# --auto binding of a pull request that holds a clean record, reaches the
-# user as it is, or a retry of the same command meets the same deny.
-@test "an unbound bypass passes the record check's --auto deny through, naming the head that binds" {
-  local other_github_head='0123456789abcdef0123456789abcdef01234567'
-  mgf_commit "wiki/page.md" "doc"
-  mgf_record 12 false "docs: page" "wiki/page.md"
-  jq -c --arg head "$other_github_head" '.number = 31 | .headRefOid = $head' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/numbered-record.json"
-  mgf_audit_record 31 clean "$other_github_head" >/dev/null
-  mgf_run_merge 'gh pr merge 31 --auto --squash'
-  assert_denied || return 1
-  reason | grep -qF -- "--match-head-commit ${other_github_head}" || { printf 'deny does not name the binding head: %s\n' "$(reason)" >&2; return 1; }
-  reason | grep -qF -- 'needs no audit' && { printf 'the unbound deny replaced the --auto deny: %s\n' "$(reason)" >&2; return 1; }
-  mgf_run_merge "gh pr merge 31 --auto --squash --match-head-commit ${other_github_head}"
-  assert_allowed
-}
-
-# A record check that dies before printing a decision (here SIGKILLed at its
-# base-ancestry read) must not reach the
-# harness as an allow: an empty answer from a dead check is not a clean record.
-# The git wrapper kills only its own parent, the record check's subshell, and
-# only on the ancestry read against a remote-tracking ref, so every other git
-# call runs the real git.
-# bats test_tags=protected
-@test "an unbound bypass denies when the record check dies without printing a decision" {
-  local other_github_head='0123456789abcdef0123456789abcdef01234567' real_git wrapper_directory kill_log
-  mgf_commit "wiki/page.md" "doc"
-  mgf_record 12 false "docs: page" "wiki/page.md"
-  jq -c --arg head "$other_github_head" '.number = 31 | .headRefOid = $head' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/numbered-record.json"
-  mgf_audit_record 31 clean "$other_github_head" >/dev/null
-
-  # Control: unharmed, the record check clears the merge.
-  mgf_run_merge 'gh pr merge 31 --squash'
-  assert_allowed || { echo "control: the clean record did not clear the merge" >&2; return 1; }
-
-  real_git="$(command -v git)"
-  wrapper_directory="$BATS_TEST_TMPDIR/git-killer"
-  kill_log="$wrapper_directory/killed"
-  mkdir -p "$wrapper_directory"
-  cat > "$wrapper_directory/git" <<EOF
-#!/usr/bin/env bash
-case " \$* " in
-  *" merge-base --is-ancestor "*" refs/remotes/origin/"*)
-    printf '%s\n' "\$PPID" >> "$kill_log"
-    kill -KILL "\$PPID"
-    exit 1
-    ;;
-esac
-exec "$real_git" "\$@"
-EOF
-  chmod +x "$wrapper_directory/git"
-  : > "$MGF_GH_LOG"
-  PATH="$wrapper_directory:$PATH" mgf_run_merge 'gh pr merge 31 --squash'
-
-  [ -s "$kill_log" ] || { echo "the record check never reached its ancestry read; the fault was not injected" >&2; return 1; }
-  assert_denied || return 1
-  reason | grep -qF -- 'failed (exit 137) before it reached a decision' || { printf 'deny does not name the dead record check: %s\n' "$(reason)" >&2; return 1; }
-  [ "$(mgf_post_count)" -eq 0 ] || { echo "a status was posted for a merge the record check never decided" >&2; return 1; }
-}
-
-# bats test_tags=protected
-@test "both bypasses deny, naming pull-or-push, when the record's head is not local HEAD" {
-  local moved_head='0123456789abcdef0123456789abcdef01234567'
-
-  echo "case: out of scope"
-  mgf_commit "wiki/page.md" "doc"
-  mgf_record 12 false "docs: page" "wiki/page.md"
-  mgf_run_merge 'gh pr merge 12 --squash'
-  assert_allowed || return 1
-  jq -c --arg head "$moved_head" '.headRefOid = $head' "$MGF_STUB_DIRECTORY/record.json" > "$BATS_TEST_TMPDIR/moved.json"
-  mv "$BATS_TEST_TMPDIR/moved.json" "$MGF_STUB_DIRECTORY/record.json"
-  mgf_run_merge 'gh pr merge 12 --squash'
-  assert_denied || return 1
-  reason | grep -qF -- 'not local HEAD' || return 1
-  reason | grep -qF -- 'git pull' || return 1
-
-  echo "case: chore(deps)"
-  chore_deps_row "chore(deps): bump the github-actions group" package.json package.json pnpm-lock.yaml
-  mgf_run_merge
-  assert_allowed || return 1
-  jq -c --arg head "$moved_head" '.headRefOid = $head' "$MGF_STUB_DIRECTORY/record.json" > "$BATS_TEST_TMPDIR/moved.json"
-  mv "$BATS_TEST_TMPDIR/moved.json" "$MGF_STUB_DIRECTORY/record.json"
-  mgf_run_merge
-  assert_denied || return 1
-  reason | grep -qF -- 'not local HEAD' || return 1
-  reason | grep -qF -- 'git pull'
-}
-
-# A bypass that would fire but for an unpushed commit, over a parked record for
-# the pull request's GitHub head: the park is the deny, not pull-or-push.
-@test "a stale-head bypass whose named head parked reports the park" {
-  local github_head
-  mgf_commit "wiki/page.md" "doc"
-  mgf_record 12 false "docs: page" "wiki/page.md"
-  github_head="$(git -C "$REPO" rev-parse HEAD)"
-  mgf_audit_record 12 parked "$github_head" >/dev/null
-  mgf_commit "wiki/other.md" "unpushed"
-  mgf_run_merge 'gh pr merge 12 --squash'
-  assert_denied || return 1
-  reason | grep -qF -- 'ended parked, not clean' || return 1
-  reason | grep -qF -- 'git pull' && return 1
-  [ "$(mgf_post_count)" -eq 0 ]
-}
-
-# A bypass never posts success over the driver's own failed verdict for the
-# same head; each row proves the bypass fires first, then plants the record.
-# bats test_tags=protected
-@test "a bypass denies, posting no stamp, when an audit of its head parked or was interrupted (case table)" {
-  local row verdict
-  while IFS='|' read -r row verdict; do
-    echo "case: $row $verdict"
-    case "$row" in
-      out-of-scope)
-        rm -rf "$REPO" "$BATS_TEST_TMPDIR/gh-stub" "$CATCHUP_ORIGIN"
-        mgf_init
-        write_builtin_descriptor "$REPO"
-        mgf_commit "wiki/page.md" "doc"
-        mgf_record 12 false "docs: page" "wiki/page.md"
-        ;;
-      chore-deps)
-        chore_deps_row "chore(deps): bump the github-actions group" package.json package.json pnpm-lock.yaml
-        ;;
-    esac
-    mgf_run_merge
-    assert_allowed || { echo "control: the bypass did not qualify" >&2; return 1; }
-    : > "$MGF_GH_LOG"
-    mgf_audit_record 12 "$verdict" >/dev/null
-    mgf_run_merge
-    assert_denied || return 1
-    reason | grep -qF -- "ended ${verdict}" || return 1
-    [ "$(mgf_post_count)" -eq 0 ] || { echo "a stamp was posted over the failed verdict" >&2; return 1; }
-  done <<'CASES'
-out-of-scope|parked
-chore-deps|interrupted
-CASES
-}
-
-# chore_deps_row <title> <commit path> <record paths...>: one chore(deps) case.
-chore_deps_row() {
-  local title="$1" commit_path="$2"
-  shift 2
-  rm -rf "$REPO" "$BATS_TEST_TMPDIR/gh-stub" "$CATCHUP_ORIGIN"
-  export MGF_PLANT_REVIEW=1
-  mgf_init
-  write_builtin_descriptor "$REPO"
-  cp "$MGF_REPO_ROOT/.gaia/scripts/chore-deps-skip.sh" "$REPO/.gaia/scripts/"
-  cp "$MGF_LIBRARY_DIRECTORY/gaia-packages.sh" "$REPO/.claude/hooks/lib/"
-  cp "$MGF_LIBRARY_DIRECTORY/safe-read.sh" "$REPO/.claude/hooks/lib/"
-  mgf_commit "$commit_path" "{}"
-  mgf_record 12 false "$title" "$@"
-}
-
-@test "chore(deps) bypass allows only a manifest-only record bound to the named pull request (case table)" {
-  echo "case: manifest-only dep bump allows"
-  chore_deps_row "chore(deps): bump the github-actions group" package.json package.json pnpm-lock.yaml
-  mgf_run_merge
-  assert_allowed || return 1
-
-  echo "case: a merge naming another number denies"
-  mgf_run_merge 'gh pr merge 31 --squash'
-  assert_denied || return 1
-
-  echo "case: a dep-bump title whose PR changes app/ needs a record"
-  chore_deps_row "chore(deps): bump the github-actions group" apps/web/app/x.ts package.json apps/web/app/x.ts
-  mgf_run_merge
-  assert_denied || return 1
-
-  echo "case: a record with no files needs a record"
-  chore_deps_row "chore(deps): bump the github-actions group" apps/web/app/x.ts
-  mgf_run_merge
-  assert_denied || return 1
-
-  echo "case: an ordinary title needs a record"
-  chore_deps_row "feat: add a thing" package.json package.json
-  mgf_run_merge
-  assert_denied
-}
-
-@test "an empty range permits on a remote-verified base at the recorded head, and denies once HEAD leaves it" {
-  # feature carries nothing main lacks: the range is empty.
-  git -C "$REPO" reset --quiet --hard main
-  mgf_record 12 false "chore: nothing"
-  mgf_run_merge
-  assert_allowed || return 1
-  grep -qF -- 'the base-to-HEAD range is empty' <<<"$stderr" || return 1
-
-  echo "case: a record head other than local HEAD keeps the range from deciding"
-  jq -c '.headRefOid = "0123456789abcdef0123456789abcdef01234567"' "$MGF_STUB_DIRECTORY/record.json" > "$BATS_TEST_TMPDIR/moved.json"
-  mv "$BATS_TEST_TMPDIR/moved.json" "$MGF_STUB_DIRECTORY/record.json"
-  mgf_run_merge
-  assert_denied
-}
-
-# On an empty range this gate scopes to local HEAD, so on a checkout synced to
-# its base every merge would see an empty change set. Each row breaks one
-# conjunct of gate_empty_is_decisive and must deny with no stamp: the merge
-# names another pull request (the command binding), and the record's base
-# branch is not fetched so the base falls to the default branch (the pr-record
-# anchor). With no remote-tracking ref at all the base is local, which the
-# anchor and the trust level both refuse; a pr-record anchor is only ever
-# reached through a verified remote ref, so no row isolates the trust level.
-@test "an empty range permits only when every conjunct holds (case table)" {
-  local row command_line cases=0
-  git -C "$REPO" reset --quiet --hard main
-  mgf_record 12 false "chore: nothing"
-  cp "$MGF_STUB_DIRECTORY/record.json" "$BATS_TEST_TMPDIR/original-record.json"
-  echo "case: control"
-  mgf_run_merge 'gh pr merge 12 --squash'
-  assert_allowed || return 1
-  for row in other-pr unfetched-base local-base; do
-    echo "case: $row"
-    cases=$((cases + 1))
-    cp "$BATS_TEST_TMPDIR/original-record.json" "$MGF_STUB_DIRECTORY/record.json"
-    command_line='gh pr merge 12 --squash'
-    case "$row" in
-      other-pr) command_line='gh pr merge 31 --squash' ;;
-      unfetched-base)
-        jq -c '.baseRefName = "release"' "$BATS_TEST_TMPDIR/original-record.json" > "$MGF_STUB_DIRECTORY/record.json"
-        ;;
-      local-base)
-        git -C "$REPO" symbolic-ref --delete refs/remotes/origin/HEAD
-        git -C "$REPO" update-ref -d refs/remotes/origin/main
-        ;;
-    esac
-    : > "$MGF_GH_LOG"
-    mgf_run_merge "$command_line"
-    assert_denied || return 1
-    grep -qF -- 'the base-to-HEAD range is empty' <<<"$stderr" && { printf 'the empty range decided row %s\n' "$row" >&2; return 1; }
-    [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted on row $row" >&2; return 1; }
-  done
-  [ "$cases" -eq 3 ]
 }
 
 # Every allow is a silent exit 0: an explicit allow would short-circuit the
@@ -1142,7 +477,7 @@ stage_hooks_copy() {
   stage_hooks_copy "$BATS_TEST_TMPDIR/staged-control"
   mgf_run_merge 'gh pr merge 12 --squash' "$BATS_TEST_TMPDIR/staged-control/.claude/hooks/pr-merge-audit-check.sh"
   assert_allowed || return 1
-  for library in audit-scope.sh audit-scope-wiki.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh cross-repo-refusal.sh audit-bypass-stamp.sh verb-arming.sh main-root-lib.sh; do
+  for library in audit-scope.sh audit-scope-wiki.sh audit-scope-owners.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh safe-read.sh cross-repo-refusal.sh audit-bypass-stamp.sh verb-arming.sh main-root-lib.sh; do
     echo "case: $library"
     stage="$BATS_TEST_TMPDIR/staged-$library"
     stage_hooks_copy "$stage"
@@ -1248,6 +583,35 @@ merge_log_lines() {
   assert_denied || return 1
   reason | grep -qF -- 'cannot append it to the decision log' || return 1
   [ ! -e "$BATS_TEST_TMPDIR/elsewhere.jsonl" ]
+}
+
+# bats test_tags=protected
+@test "unattended: a sub-agent's merge is refused as the main thread's is, and told to report instead of parking" {
+  local agent
+  in_scope_pr
+  mgf_audit_record 12 clean >/dev/null
+  write_switch false
+  for agent in '{"agent_id": "a1b2c3", "agent_type": "general-purpose"}' '{"agent_id": 5}'; do
+    echo "case: $agent"
+    HOOK_AGENT=$agent mgf_run_merge 'gh pr merge 12 --squash'
+    assert_denied || return 1
+    reason | grep -qF -- 'with may_merge false: only a human merges this PR' || return 1
+    if [ "$agent" = '{"agent_id": 5}' ]; then
+      reason | grep -qF -- 'autonomy-park.sh --reason merge-ready --pr <n> --root' || return 1
+    else
+      reason | grep -qF -- 'report to the agent that started you' || return 1
+      reason | grep -qF -- 'autonomy-park.sh' && return 1
+    fi
+  done
+  echo "case: a decision log that cannot be appended"
+  write_switch true
+  ln -s "$BATS_TEST_TMPDIR/elsewhere.jsonl" "$REPO/.gaia/local/protected/autonomy-log.jsonl"
+  HOOK_AGENT='{"agent_id": "a1b2c3"}' mgf_run_merge 'gh pr merge 12 --squash'
+  assert_denied || return 1
+  reason | grep -qF -- 'cannot append it to the decision log' || return 1
+  reason | grep -qF -- 'report to the agent that started you' || return 1
+  reason | grep -qF -- 'autonomy-park.sh' && return 1
+  true
 }
 
 # The question gate's merge arm parks only a recommended label whose first

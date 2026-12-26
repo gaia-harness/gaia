@@ -8,9 +8,9 @@
 #   gaia-next-give-up.sh --pr <n> --branch <b> [--root <path>]
 #
 # The /gaia-next command's step 3 runs it as the run's last action on the PR
-# after a no-progress pr ending, from the main checkout on the default branch,
-# after the pr job's worktree is left. In an unattended run that comes after
-# the park, so the recorded last-updated time already includes the park's own
+# after a no-progress pr ending, from inside the pr job's worktree: once that is
+# left, a hook the branch added can refuse the call. In an unattended run it
+# comes after the park, so the recorded last-updated time already includes the park's own
 # PR comment. It reads the PR's head and last-updated time itself, so the record
 # is what the picker will compare against. --root names the checkout (default
 # the working directory); the record lands in the main checkout's run folder

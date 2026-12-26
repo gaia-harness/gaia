@@ -89,10 +89,10 @@ if ! type machine_local_ref_text >/dev/null 2>&1; then
   exit 2
 fi
 
-if ! type gaia_scan_first_command >/dev/null 2>&1; then
+if ! type gaia_walk_next >/dev/null 2>&1; then
   # shellcheck source=/dev/null
   "${BASH:-bash}" -n "$_hook_library_directory/repo-scope.sh" 2>/dev/null && . "$_hook_library_directory/repo-scope.sh" 2>/dev/null
-  if ! type gaia_scan_first_command >/dev/null 2>&1; then
+  if ! type gaia_walk_next >/dev/null 2>&1; then
     printf 'BLOCKED: block-machine-local-ref-gh-text.sh cannot load lib/repo-scope.sh or its sibling lib/repo-scope-scan.sh, so this gh text cannot be checked. Fail-loud, not fail-open -- restore both libraries.\n' >&2
     exit 2
   fi
@@ -170,17 +170,8 @@ read_gh_command() {
   done
 }
 
-newline=$'\n'
-offset=0
-scan_guard=0
-# The scan returns 1 for a command holding no words (a bare comment line), so
-# the walk continues on its status and stops only when the offset stops
-# advancing. 64 commands bounds a pathological input.
-while [ "$scan_guard" -lt 64 ] && [ "$offset" -lt "${#scan_text}" ]; do
-  scan_guard=$((scan_guard + 1))
-  GAIA_FIRST_COMMAND_WORDS=()
-  gaia_scan_first_command "$scan_text" "$offset" || true
-  next_offset="$GAIA_FIRST_COMMAND_END"
+gaia_walk_start "$scan_text"
+while gaia_walk_next; do
   if [ "${#GAIA_FIRST_COMMAND_WORDS[@]}" -ge 3 ] &&
     [ "${GAIA_FIRST_COMMAND_WORDS[0]}" = gh ] &&
     gaia_gh_subcommand_index; then
@@ -188,15 +179,6 @@ while [ "$scan_guard" -lt 64 ] && [ "$offset" -lt "${#scan_text}" ]; do
       'pr create' | 'pr edit' | 'issue create' | 'issue edit') read_gh_command ;;
     esac
   fi
-  # A comment closed the command: skip to the end of its line.
-  if [ "$next_offset" -gt 0 ] && [ "${scan_text:$((next_offset - 1)):1}" = '#' ]; then
-    rest="${scan_text:$next_offset}"
-    after_newline="${rest#*"$newline"}"
-    [ "$after_newline" != "$rest" ] || break
-    next_offset=$((next_offset + ${#rest} - ${#after_newline}))
-  fi
-  [ "$next_offset" -gt "$offset" ] || break
-  offset="$next_offset"
 done
 
 if [ -n "$scan_failed" ]; then

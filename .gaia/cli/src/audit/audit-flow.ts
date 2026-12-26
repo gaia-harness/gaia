@@ -1,16 +1,14 @@
 /**
- * The flow `gaia audit run` runs after preflight: the brief, then the default
- * flow, or with `--specialist` the specialist flow's bounded review, fix,
- * gates and CI wait.
+ * The flow `gaia audit run` runs after preflight: the brief, then the flow
+ * `selectFlow` picks, unless a person's accepts end the run before either.
  */
-import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
+import {isRecorderChanged} from './accept-recorder.js';
 import {settlingAccepts} from './accept-settle.js';
 import {
   acceptedPark,
   acceptRulings,
   didParkRunEveryStage,
   earlierAccepts,
-  isRecorderChanged,
   readAccepts,
 } from './accept.js';
 import type {Acceptance} from './accept.js';
@@ -29,25 +27,19 @@ import {
   parkedMinors,
   parkedRecordedMajors,
   parkedRoute,
+  parkedWithheldDeferred,
 } from './parked-minors.js';
 import {runProseTier} from './prose-tier.js';
 import {runRoute} from './run-route.js';
 import {runFlow} from './run.js';
 import type {FlowContext} from './state.js';
 import {appendEvent} from './state.js';
-import {git} from './step-helpers.js';
+import {isMaintainerRepository} from './step-helpers.js';
+import {owedCommit} from './suite-owed.js';
+import {requireOwedSuite} from './suite.js';
 import {planTier} from './tier.js';
 import type {TierPlan} from './tier.js';
 import type {AuditFlow} from './index.js';
-
-// Read at the merge base, like the rest of the machinery: a branch that
-// deleted the marker would otherwise audit itself without the maintainer
-// checklists and gate steps.
-const isMaintainerRepository = (
-  context: Pick<FlowContext, 'base' | 'effects' | 'root'>
-): boolean =>
-  git(context, 'cat-file', '-e', `${context.base}:${MAINTAINER_MARKER_PATH}`)
-    .exitCode === 0;
 
 /**
  * The flow a run takes: the stages an accepted park cut short, else the prose
@@ -76,7 +68,6 @@ export const selectFlow = ({
   return isSpecialist ? runFlow : runDefaultFlow;
 };
 
-/** Builds the brief and the flow context, then runs the default flow, the specialist flow or the full loop. */
 export const auditFlow: AuditFlow = async (session) => {
   const {call, effects, options, preflight, stage, state, temporaryRoot} =
     session;
@@ -95,6 +86,18 @@ export const auditFlow: AuditFlow = async (session) => {
     ...headAccepts,
   ];
 
+  // For every way this run can end clean, the accepted park's below included.
+  const suiteContext = {
+    auditFolder: preflight.auditFolder,
+    effects,
+    mainRoot: options.mainRoot,
+    pr: options.pr,
+    root: options.root,
+    stage,
+    state,
+  };
+
+  state.owedSuiteCommit = owedCommit(suiteContext);
   state.isAcceptUnavailable = isRecorderChanged(roots, preflight.preAuditHead);
 
   // After a park that ran every stage, preflight decides whether an accept ends
@@ -127,16 +130,21 @@ export const auditFlow: AuditFlow = async (session) => {
     if (didParkRunEveryStage(acceptContext)) {
       state.routeReason =
         'a person accepted every finding the last park stopped on';
-      // The parked run's Minors, and the Critical and Major ones it recorded,
-      // are still in the code, so the clean record and comment keep them, less
-      // a deferred one a person's accept settles at this head. No flow context exists without a brief; the record read
-      // takes only these fields.
+
+      // No flow context exists without a brief; the record read takes only these
+      // fields.
       const parked = {
         effects,
         mainRoot: options.mainRoot,
         pr: options.pr,
         preAuditHead: preflight.preAuditHead,
       };
+
+      state.withheldDeferred = parkedWithheldDeferred(parked);
+
+      // The parked run's Minors, and the Critical and Major ones it recorded,
+      // are still in the code, so the clean record and comment keep them, less
+      // a deferred one a person's accept settles at this head.
       // Every head's accepts, as a rerun that reads them as rulings carries
       // them, so the comment keeps an earlier head's kept findings too.
       state.headAccepts = state.accepted;
@@ -171,6 +179,7 @@ export const auditFlow: AuditFlow = async (session) => {
       // No stage runs to raise the parked run's other leftovers again, and
       // the comment is edited in place, so they come from its record.
       state.leftovers.push(...parkedLeftovers(parked));
+      await requireOwedSuite(suiteContext);
 
       return;
     }
@@ -178,8 +187,13 @@ export const auditFlow: AuditFlow = async (session) => {
 
   // This head's own accepts are rulings too: they did not end the run above,
   // and a person's ruling still binds the judging, except a security accept,
-  // which `acceptRulings` drops.
-  if (!state.isAcceptUnavailable) {
+  // which `acceptRulings` drops. When no accept can count, they are read only to
+  // keep a security one's words out of the comment.
+  if (state.isAcceptUnavailable) {
+    state.withheldAccepts = withEarlierAccepts(
+      readAccepts(acceptContext, preflight.preAuditHead)
+    );
+  } else {
     state.headAccepts = readAccepts(acceptContext, preflight.preAuditHead);
     state.everyAccept = withEarlierAccepts(state.headAccepts);
   }
@@ -216,6 +230,7 @@ export const auditFlow: AuditFlow = async (session) => {
     ...roots,
     approvedFile: brief.approvedFile,
     auditFolder: preflight.auditFolder,
+    branch: preflight.branch,
     briefFile: brief.briefFile,
     call,
     designChoicesFile: brief.designChoicesFile,
@@ -264,6 +279,7 @@ export const auditFlow: AuditFlow = async (session) => {
 
   try {
     await flow(context);
+    await requireOwedSuite(suiteContext);
   } finally {
     releaseExcluded(context);
   }

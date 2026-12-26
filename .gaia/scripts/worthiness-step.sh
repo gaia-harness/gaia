@@ -34,9 +34,10 @@
 #
 # route prints a JSON array, one element per test the selection library emits:
 # {file, fullName, signal, firstLine, authored, route, artifact}. Exit 3 on an
-# extractor refusal, a package error or a missing classifier, with the reason on
-# stderr: a silent empty list would read as nothing to do. A base that does not
-# resolve prints [] and exits 0, as the merge hook allows.
+# extractor refusal, a package error, a missing node, classifier or extractor, or
+# a tool that cannot run, with the reason on stderr: a silent empty list would
+# read as nothing to do. A base that does not resolve prints [] and exits 0, as
+# the merge hook allows.
 #
 # WORTHINESS_LEDGER_PATH is a test seam shared with the ledger writer; route and
 # record read the same file through it.
@@ -154,7 +155,12 @@ cmd_route() {
   gaia_packages_load "$root" || packages_status=$?
   [ "$packages_status" -eq 0 ] || die_input "$GAIA_PACKAGES_ERROR"
   local classifier="$script_root/.gaia/scripts/classifier/classify-determinism.mjs"
-  [ -f "$classifier" ] || die_input "the determinism classifier is missing at $classifier, so the tests in scope are unknown"
+  [ -f "$classifier" ] || die_input 'the determinism classifier is missing at .gaia/scripts/classifier/classify-determinism.mjs, so the tests in scope are unknown. Next step: merge the default branch in, or restore it'
+  # The walk reads a missing extractor as a file with no tests, and reports a
+  # missing node only as a classifier that exits 127. The audit logs only the end
+  # of stderr, so each cause has its own short message.
+  command -v node >/dev/null 2>&1 || die_input 'node is not on PATH, so the tests in scope are unknown. Next step: put node on PATH and retry'
+  test_signals_available || die_input "the test-signal extractor is missing, so the tests in scope are unknown. Next step: merge the default branch in, or restore $(test_signals_signal_script)"
 
   prov="$(audit_resolve_base_provenance "$root" default-branch)" || prov=''
   IFS=$'\t' read -r _ _ base <<<"$prov" || true

@@ -4,7 +4,9 @@ import {z} from 'zod';
  * on findings the driver writes them, numbered, to `stopping-<pr>.json` in
  * the protected record folder; any other park, and a clean publish once it
  * lands, empties that file, so an accept can only name a finding of the PR's
- * last park that no later publish has cleared. The UserPromptSubmit grant hook
+ * last park that no later publish has cleared. A rerun on an accepted park that
+ * ends on the same head, stops on no finding and leaves no other Critical or
+ * Major standing keeps that park's findings under `kept` (`isAcceptedParkKept`). The UserPromptSubmit grant hook
  * (`.claude/hooks/audit-loop-grant.sh`) records a typed `audit-accept <pr> <n>: <reason>` to `accept-<head>.json`, copying
  * the finding from the stopping file, never from the prompt. Claude's tools
  * cannot write that folder, so only a person's typed line makes an accept.
@@ -15,6 +17,7 @@ import {recordedImpacts} from './accept-history.js';
 import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
 import {recordDirectory} from './record.js';
+import {isHeldAsSecurity} from './run-security.js';
 import type {Finding} from './state.js';
 import {severities} from './state.js';
 import {parseJson} from './step-helpers.js';
@@ -31,6 +34,8 @@ const stoppingFindingSchema = z.object({
   /** Set when the park stopped on it as past its scope budget. */
   isScopeExceeded: z.boolean().optional(),
   isSecurity: z.boolean(),
+  /** Set when only a security finding's words marked it, never its own flag or its file. */
+  isSecurityByWords: z.boolean().optional(),
   line: z.number().int().optional(),
   number: z.number().int().positive(),
   severity: z.literal(severities),
@@ -47,8 +52,13 @@ const stoppingFileSchema = z.object({
   head: z.string(),
   /** A requirement conflict parked the run, so `findings` holds only the conflicts. */
   isConflictPark: z.boolean().optional(),
-  /** False when the park cut a stage short. */
+  /** False when the park cut a stage short or HEAD moved during the run. */
   isEveryStageRun: z.boolean(),
+  /**
+   * The findings of an accepted park that a later run at this head left in
+   * force. Apart from `findings`, so nobody is asked to accept them again.
+   */
+  kept: z.array(stoppingFindingSchema).optional(),
   pr: z.number().int().positive(),
   schema: z.literal(1),
 });
@@ -68,6 +78,8 @@ const acceptFileSchema = z.object({
 
 /** One recorded accept: the finding and the person's reason. */
 export type Acceptance = {
+  /** When the person gave it. */
+  at?: string;
   finding: StoppingFinding;
   /** The head it was recorded on. */
   head?: string;
@@ -82,73 +94,19 @@ export type AcceptContext = {
   pr: number;
 };
 
-// What makes an accept trustworthy: the hook that writes it, the guard that
-// keeps Claude from scheduling the line, every library either loads and the
-// settings that register them. All run from the audited branch's own tree.
-// subset of .gaia/scripts/audit-fix-verify-state-lib.sh#ENFORCEMENT_PATHS
-const PROTECTED_RECORDER_PATHS = [
-  '.claude/hooks/audit-loop-grant.sh',
-  '.claude/hooks/block-scheduled-audit-line.sh',
-  '.claude/hooks/lib/audit-park-accept.sh',
-  '.claude/hooks/lib/jq-availability.sh',
-  '.claude/settings.json',
-  '.gaia/scripts/audit-key-lib.sh',
-  '.gaia/scripts/audit-loop-state-lib.sh',
-  '.gaia/scripts/audit-triage-lib.sh',
-  '.gaia/scripts/branch-authorship-lib.sh',
-  '.gaia/scripts/branch-name-lib.sh',
-  '.gaia/scripts/context-checkpoint-lib.sh',
-  '.gaia/scripts/exclusive-lock-lib.sh',
-  '.gaia/scripts/main-root-lib.sh',
-];
-// The web app's settings register the hook too, for a session launched there.
-const RECORDER_PATHS = [
-  ...PROTECTED_RECORDER_PATHS,
-  'apps/web/.claude/settings.json',
-];
-
-// A stuck git (a held lock, a hung fsmonitor) must not hang the audit.
-const RECORDER_DIFF_TIMEOUT_SECONDS = 120;
-
-/**
- * Whether `head` changes what records an accept since the merge base. A
- * branch's own recorder is code under review, so none of the pull request's
- * accepts counts then; a diff that cannot be read counts as changed. An edit
- * that is never committed is not seen.
- */
-export const isRecorderChanged = (
-  {
-    base,
-    effects,
-    root,
-  }: {base: string; effects: Pick<Effects, 'run'>; root: string},
-  head: string
-): boolean =>
-  effects.run(
-    'git',
-    [
-      '-C',
-      root,
-      'diff',
-      '--quiet',
-      '--no-renames',
-      base,
-      head,
-      '--',
-      ...RECORDER_PATHS,
-    ],
-    {timeoutSeconds: RECORDER_DIFF_TIMEOUT_SECONDS}
-  ).exitCode !== 0;
-
 const stoppingFile = (mainRoot: string, pr: number): string =>
   path.join(recordDirectory(mainRoot), `stopping-${pr}.json`);
 
 const acceptFile = (mainRoot: string, head: string): string =>
   path.join(recordDirectory(mainRoot), `accept-${head}.json`);
 
-/** The findings a park stopped on, most severe first, numbered from 1. */
+/**
+ * The findings a park stopped on, most severe first, numbered from 1.
+ * `runFindings`, every finding of the run, says which files are security.
+ */
 export const numberStopping = (
-  findings: readonly Finding[]
+  findings: readonly Finding[],
+  runFindings: readonly Finding[] = findings
 ): StoppingFinding[] =>
   severities
     .flatMap((severity) =>
@@ -168,6 +126,9 @@ export const numberStopping = (
       : {}),
       ...(finding.outcome === 'scope-exceeded' ? {isScopeExceeded: true} : {}),
       isSecurity: finding.isSecurity,
+      ...(finding.isSecurity && !isHeldAsSecurity(runFindings, finding) ?
+        {isSecurityByWords: true}
+      : {}),
       ...(finding.line === undefined ? {} : {line: finding.line}),
       number: index + 1,
       severity: finding.severity,
@@ -214,6 +175,27 @@ const readStopping = (
     : undefined;
 };
 
+// The findings the accepts in force must cover.
+const settledFindings = ({
+  findings,
+  kept,
+}: z.infer<typeof stoppingFileSchema>): StoppingFinding[] => kept ?? findings;
+
+/**
+ * Empties the stopping file as any park on no finding does, but leaves the
+ * accepted park it holds in force.
+ */
+export const keepAcceptedPark = (context: AcceptContext): void => {
+  const stopping = readStopping(context);
+
+  if (stopping === undefined) return;
+
+  context.effects.writeFile(
+    stoppingFile(context.mainRoot, context.pr),
+    `${JSON.stringify({...stopping, findings: [], kept: settledFindings(stopping)}, null, 2)}\n`
+  );
+};
+
 /** The accepts a person recorded on `head`. */
 export const readAccepts = (
   context: AcceptContext,
@@ -235,10 +217,11 @@ export const readAccepts = (
 
   const impactOf = recordedImpacts(context, head);
 
-  return parsed.data.accepted.map(({finding, reason}) => {
+  return parsed.data.accepted.map(({at, finding, reason}) => {
     const impact = finding.impact ?? impactOf(finding);
 
     return {
+      at,
       finding,
       head,
       ...(impact === undefined ? {} : {impact}),
@@ -322,14 +305,14 @@ export const isAcceptedFinding = (
   finding: Finding
 ): boolean => matchingAccept(accepts, finding) !== undefined;
 
-/** Whether the PR's last park cut no stage short. */
+/** Whether the park the PR's stopping file holds cut no stage short, with HEAD never moved during its run. */
 export const didParkRunEveryStage = (context: AcceptContext): boolean =>
   readStopping(context)?.isEveryStageRun === true;
 
 /**
- * The accepts that settle `head`'s park: defined only when the PR's last run
- * parked on findings at this head, reviewed from this merge base, and a person
- * accepted every one of them. A moved base changes the diff, which nobody
+ * The accepts that settle `head`'s park: defined only when the PR's stopping
+ * file holds the findings of a park at this head, reviewed from this merge
+ * base, and a person accepted every one of them. A moved base changes the diff, which nobody
  * reviewed. A requirement-conflict park offered only its conflicts, so
  * accepting them settles nothing here: the whole flow runs again, the accepts
  * settle the conflicts it meets, and every other finding is still fixed or
@@ -344,14 +327,14 @@ export const acceptedPark = (
   if (
     stopping?.head !== head ||
     stopping.base !== context.base ||
-    stopping.findings.length === 0 ||
+    settledFindings(stopping).length === 0 ||
     stopping.isConflictPark === true
   ) {
     return undefined;
   }
 
   const accepts = readAccepts(context, head);
-  const cleared = stopping.findings.map((finding) =>
+  const cleared = settledFindings(stopping).map((finding) =>
     accepts.findLast((accept) => isSameFinding(accept.finding, finding))
   );
 

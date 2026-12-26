@@ -26,6 +26,7 @@ import {
   contextFor,
   DRIVER,
   FOLDER,
+  githubAt,
   HEAD,
   isGh,
   parkDetail,
@@ -433,11 +434,17 @@ const runHeadFallback = (options: {
   headTotal?: number;
   headUsage: ReturnType<typeof ok>;
   headView?: ReturnType<typeof ok>;
+  linkedTotal?: number;
+  linkedUsage?: ReturnType<typeof ok>;
 }) => {
   const effects = fakeEffects({
     onRun: (call) => {
       if (isUsage(call)) {
-        if (!argvOf(call).includes('--branch')) return ok();
+        if (!argvOf(call).includes('--branch')) {
+          return argvOf(call).includes('--json') ?
+              ok(JSON.stringify({sum: {total: options.linkedTotal ?? 0}}))
+            : (options.linkedUsage ?? ok());
+        }
 
         if (!argvOf(call).includes('--json')) return options.headUsage;
 
@@ -467,7 +474,7 @@ const runHeadFallback = (options: {
   };
 };
 
-describe('replaceBuildCost when no edge or merge row resolves a branch', () => {
+describe('replaceBuildCost when the linked readout gives no figure', () => {
   test('reads the head branch', () => {
     const {body, readouts} = runHeadFallback({
       headBranch: 'feat/head\n',
@@ -491,15 +498,56 @@ describe('replaceBuildCost when no edge or merge row resolves a branch', () => {
     expect(body).not.toContain('0.0M tokens');
   });
 
-  test('a head figure whose spend check fails is kept and the failure logged', () => {
+  test('a linked figure with no spend behind it gives way to the head branch, and both readouts are logged', () => {
     const {body, events} = runHeadFallback({
       headBranch: 'feat/head\n',
-      headUsage: ok('1.0M tokens, $2.00, 1m.\n'),
-      headView: {exitCode: 124, stderr: 'timed out', stdout: ''},
+      headUsage: {
+        exitCode: 0,
+        stderr: '  ! head marker\n',
+        stdout: '1.0M tokens, $2.00, 1m.\n',
+      },
+      linkedUsage: {
+        exitCode: 0,
+        stderr: '  ! linked marker\n',
+        stdout: '0.0M tokens, $0.00, 0s.\n',
+      },
     });
 
     expect(body).toContain('1.0M tokens, $2.00, 1m.');
-    expect(events).toContain('build-cost-head-view-failed');
+    expect(body).not.toContain('0.0M tokens');
+    expect(events).toContain('"kind":"build-cost-zero-dropped"');
+    expect(events).toContain('linked marker');
+    expect(events).toContain('head marker');
+  });
+
+  test('a not-yet-recorded linked readout yields to a head figure, and stays when the head adds nothing', () => {
+    const linkedUsage = ok('Not yet recorded: it may be incomplete.\n');
+    const withFigure = runHeadFallback({
+      headBranch: 'feat/head\n',
+      headUsage: ok('1.0M tokens, $2.00, 1m.\n'),
+      linkedUsage,
+    });
+    const withNothing = runHeadFallback({
+      headBranch: 'feat/head\n',
+      headUsage: ok(),
+      linkedUsage,
+    });
+
+    expect(withFigure.body).toContain('1.0M tokens, $2.00, 1m.');
+    expect(withFigure.body).not.toContain('Not yet recorded');
+    expect(withNothing.body).toContain('Not yet recorded:');
+    expect(withNothing.body).not.toContain('holds no record');
+  });
+
+  test('a head figure whose spend check fails is kept and the failure logged', () => {
+    const {body, events} = runHeadFallback({
+      headBranch: 'feat/head\n',
+      headUsage: ok('0.0M tokens, $0.02, 1m.\n'),
+      headView: {exitCode: 124, stderr: 'timed out', stdout: ''},
+    });
+
+    expect(body).toContain('0.0M tokens, $0.02, 1m.');
+    expect(events).toContain('build-cost-view-failed');
   });
 
   test('never reads the head branch of a fork', () => {
@@ -685,16 +733,6 @@ test('statusDescription stays under the GitHub limit', () => {
     })
   ).toHaveLength(139);
 });
-
-const githubAt = (prHead: string) => (call: RunCall) => {
-  if (isGh(call, 'repo', 'view')) return ok('o/r\n');
-
-  if (isGh(call, 'pr', 'view') && call.args.includes('headRefOid')) {
-    return ok(`${prHead}\n`);
-  }
-
-  return undefined;
-};
 
 describe('publishVerdict', () => {
   test('clean: record, comment, status success and ready; no park', () => {

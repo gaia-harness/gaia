@@ -227,7 +227,7 @@ export const globMatcher = (
 
 /** The paths `from..to` changed, or undefined when git cannot list them. */
 export const changedPaths = (
-  context: FlowContext,
+  context: Pick<FlowContext, 'effects' | 'root'>,
   range: string
 ): string[] | undefined => {
   const diff = git(

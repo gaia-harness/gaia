@@ -1,13 +1,14 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
-import {AuditStop} from '../model.js';
 import {
   finding,
   fixer,
   flowContext,
   newWorld,
+  proveNothing,
   scriptedCalls,
   worldEffects,
   writer,
@@ -233,6 +234,7 @@ describe('a discarded security test', () => {
       challengeFindings: async () => {},
       checkDirection: async () => {},
       isProtectedPath: () => false,
+      recordPreexisting: proveNothing,
       repairFinalGate: async () => {
         ran.push('final gate');
 

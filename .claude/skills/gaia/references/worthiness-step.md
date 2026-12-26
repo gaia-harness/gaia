@@ -47,7 +47,7 @@ Remove any old verdict file with `rm -f`, then dispatch `Agent(subagent_type: "w
 
 - `Verdict file: <path>`, and that the file is JSON
 - one `Test: <file> › <fullName>` line per test
-- only when the pull request title's type is `fix`: one `Fix defect: <one sentence>` line per distinct defect the issue or request states, and that each listed test that is new on the branch, beyond the one that reproduces each defect, is a `delete` with artifact `surplus-fix-test: <the test that reproduces its defect>`, under the evaluator's hard delete constraints
+- only when the pull request title's type is `fix`: one `Fix defect: <one sentence>` line per distinct defect the issue or request states, and that each listed test that is new on the branch, beyond the one that reproduces each defect and the other cases of that defect's case table, is a `delete` with artifact `surplus-fix-test: <the test that reproduces its defect>`, under the evaluator's hard delete constraints
 
 After the completion notification, check the file:
 

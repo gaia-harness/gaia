@@ -4,11 +4,23 @@
  * fix; one that was already red then is listed and never blamed on it.
  */
 import path from 'node:path';
+import {AuditStop, unfinishedPark} from './audit-stop.js';
 import type {CheckRow} from './ci-checks.js';
-import {readRows, stateOf, wasRed} from './ci-checks.js';
+import {
+  isUnfinished,
+  readRows,
+  readSettledRows,
+  runIdOf,
+  stateOf,
+  stopCancelledLegs,
+  wasRed,
+} from './ci-checks.js';
+import {gatheredBy, tailPerJob} from './ci-log-tail.js';
+import type {CiReadContext} from './ci-required.js';
+import {readDeclaredNames, readRequiredNames} from './ci-required.js';
+import {rerunStuckChecks} from './ci-rerun.js';
 import {TIMED_OUT_EXIT} from './effects.js';
-import {runBounded} from './gate.js';
-import {AuditStop, unfinishedPark} from './model.js';
+import {isHeadMoved, leftHead} from './head-check.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -16,6 +28,9 @@ import {GH_TIMEOUT_SECONDS, sleep} from './step-helpers.js';
 
 export type CiResult =
   {findings: Finding[]; kind: 'new-failures'} | {kind: 'green'};
+
+/** One wait's answer: `unfinished` when its bound ran out first. */
+type CiWait = CiResult | {kind: 'unfinished'};
 
 // 45 minutes bounds a full CI run with room for a queue, and a wait past it
 // holds the whole audit open. The script sleeps between reads only, so
@@ -28,95 +43,49 @@ const WAIT_ATTEMPTS = (WAIT_BOUND_MINUTES * 60) / WAIT_INTERVAL_SECONDS + 1;
 // whole wait gets a deadline: its sleeps plus room for the reads themselves.
 const WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
 
-const LOG_TAIL_LINES = 60;
-
 // Both waits take this stage name, so progress and the stage-time events show them as one stage.
 const CI_WAIT_STAGE = 'Waiting for CI';
 
-// The audit's own status is not a CI check: the driver's publish step posts
-// it after the flow ends.
-const AUDIT_STATUS = 'GAIA-Audit';
-
-/** What the CI reads need, which the preflight has before any flow starts. */
-type CiReadContext = Pick<
-  FlowContext,
-  'effects' | 'machineryRoot' | 'pr' | 'root'
->;
-
-/**
- * The required contexts the base branch declares, read by the wait script's
- * own library so the set has one reader.
- */
-const readRequiredNames = (context: CiReadContext): string[] | undefined => {
-  const base = context.effects.run(
-    'gh',
-    [
-      'pr',
-      'view',
-      String(context.pr),
-      '--json',
-      'baseRefName',
-      '--jq',
-      '.baseRefName',
-    ],
-    {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
-  );
-  const baseBranch = base.stdout.trim();
-
-  if (base.exitCode !== 0 || baseBranch === '') return undefined;
-
-  // The script's gh runs as a grandchild, so only a group stop bounds it.
-  const declared = runBounded(context, GH_TIMEOUT_SECONDS, [
-    'bash',
-    '-c',
-    'REPO=""; . "$1" && resolve_declared_required "$2" && printf "%s" "$DECLARED_REQUIRED"',
-    'read-required',
-    path.join(
-      context.machineryRoot,
-      '.gaia/scripts/pr-wait-merge-green-lib.sh'
-    ),
-    baseBranch,
-  ]);
-
-  if (declared.exitCode !== 0) return undefined;
-
-  try {
-    const parsed: unknown = JSON.parse(declared.stdout);
-
-    return Array.isArray(parsed) ?
-        parsed.filter(
-          (name): name is string =>
-            typeof name === 'string' && name !== AUDIT_STATUS
-        )
-      : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-// Checks from one workflow run share its log: `logs` holds each run's log,
-// fetched once.
+// Checks from one workflow run share its log: `runs` holds each run's log and
+// job times, fetched once.
 const failureLogTail = (
   context: FlowContext,
   row: CheckRow | undefined,
-  logs: Map<string, string>
+  {
+    required,
+    runs,
+  }: {
+    required: readonly string[];
+    runs: Map<string, {jobTimes: string; log: string}>;
+  }
 ): string => {
-  const runId = /\/actions\/runs\/(\d+)/.exec(row?.url ?? '')?.[1];
+  const runId = runIdOf(row?.url ?? '');
 
   if (runId === undefined) {
     return `no job log is available for this check (${row?.url ?? 'no link'})`;
   }
 
-  const log =
-    logs.get(runId) ??
-    context.effects.run('gh', ['run', 'view', runId, '--log-failed'], {
+  const view = (...query: string[]): string =>
+    context.effects.run('gh', ['run', 'view', runId, ...query], {
       cwd: context.root,
       timeoutSeconds: GH_TIMEOUT_SECONDS,
     }).stdout;
+  const run = runs.get(runId) ?? {
+    jobTimes: view(
+      '--json',
+      'jobs',
+      '--jq',
+      '.jobs[] | [.name, .startedAt, .completedAt] | @tsv'
+    ),
+    log: view('--log-failed'),
+  };
 
-  logs.set(runId, log);
+  runs.set(runId, run);
 
-  const tail = log.trimEnd().split('\n').slice(-LOG_TAIL_LINES).join('\n');
+  const tail = tailPerJob(run.log.trimEnd().split('\n'), {
+    isGathered: gatheredBy(run.jobTimes, row?.name, required),
+    ownJob: row?.name,
+  }).join('\n');
 
   return tail === '' ? `the failed job's log is empty (${row?.url})` : tail;
 };
@@ -127,7 +96,7 @@ const failureLogTail = (
  * starting head as pre-existing and never fixes it, so a run started on one
  * is spent for nothing. Checks that cannot be read refuse too. With
  * `isEveryRowRequired`, for a start that waits for no CI of its own, a
- * required check with no run on the head refuses as well.
+ * required check that never started on the head refuses as well.
  */
 export const requiredChecksProblem = (
   context: CiReadContext,
@@ -135,7 +104,10 @@ export const requiredChecksProblem = (
   {isEveryRowRequired = false}: {isEveryRowRequired?: boolean} = {}
 ): string | undefined => {
   const required = readRequiredNames(context);
-  const rows = readRows(context, head);
+  const rows =
+    required === undefined ? undefined : (
+      readSettledRows(context, head, required)
+    );
 
   if (required === undefined || rows === undefined) {
     return `cannot read PR ${context.pr}'s required checks with gh`;
@@ -147,20 +119,23 @@ export const requiredChecksProblem = (
     return `required check ${red} is red or cancelled on the head; fix or rerun it, then run the audit again`;
   }
 
-  // Otherwise a check with no run on the head is not waited for, as in
-  // `settlePreAuditCi`: a path-filtered or renamed one never starts.
-  const pending = required.find(
-    (name) =>
-      stateOf(rows, name) === 'pending' &&
-      (isEveryRowRequired || rows.some((row) => row.name === name))
-  );
+  const unfinished = required.find((name) => isUnfinished(rows, name));
 
-  if (pending === undefined) return undefined;
+  if (unfinished !== undefined) {
+    return rows.some((row) => row.name === unfinished) ?
+        `required check ${unfinished} has not passed on the head yet; wait for every required check to pass, then run the audit again`
+      : `required check ${unfinished} has no run on the head yet and may be waiting for the GitHub Actions jobs still queued or running there, such as ${rows.find((row) => row.isRunningAction)?.name}; wait for them to finish, or cancel one that is stuck, then run the audit again`;
+  }
 
   // Waiting never ends a check that has not started.
-  return rows.some((row) => row.name === pending) ?
-      `required check ${pending} has not passed on the head yet; wait for every required check to pass, then run the audit again`
-    : `required check ${pending} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`;
+  const unstarted =
+    isEveryRowRequired ?
+      required.find((name) => stateOf(rows, name) === 'pending')
+    : undefined;
+
+  return unstarted === undefined ? undefined : (
+      `required check ${unstarted} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`
+    );
 };
 
 const unreadable = (): AuditStop =>
@@ -171,12 +146,13 @@ const unreadable = (): AuditStop =>
  * was already red before the audit, the other required checks may still be
  * running, so this keeps reading until none is pending or the bound runs out:
  * calling CI clean at that moment would pass checks nobody saw finish.
+ * Undefined when the bound ran out.
  */
 const settledRows = async (
   context: FlowContext,
   head: string,
   baseline: {before: readonly CheckRow[]; required: readonly string[]}
-): Promise<CheckRow[]> => {
+): Promise<CheckRow[] | undefined> => {
   const {before, required} = baseline;
 
   for (let attempt = 1; ; attempt += 1) {
@@ -193,27 +169,54 @@ const settledRows = async (
 
     if (isAnyBlamed || !isAnyPending) return now;
 
-    if (attempt >= WAIT_ATTEMPTS) {
-      throw unfinishedPark('CI did not finish');
-    }
+    if (attempt >= WAIT_ATTEMPTS) return undefined;
 
     // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
     await sleep(context, WAIT_INTERVAL_SECONDS * 1000);
   }
 };
 
-const classifyFailures = async (context: FlowContext): Promise<CiResult> => {
-  const required = readRequiredNames(context);
-  const head = context.effects
-    .run('git', ['-C', context.root, 'rev-parse', 'HEAD'])
-    .stdout.trim();
-  const before = readRows(context, context.preAuditHead);
+// Never HEAD itself: somebody may have moved it during the wait, and the checks
+// there can be another pull request's.
+const auditedCommit = ({preAuditHead, state}: FlowContext): string =>
+  leftHead(state.fixes, preAuditHead);
 
-  if (required === undefined || head === '' || before === undefined) {
+// Once HEAD has moved, a person's push may have cancelled the checks on the
+// commit the run left, which is no verdict on its fix. Until then a cancelled
+// check counts as failed.
+const withoutCancelled = (
+  context: FlowContext,
+  rows: CheckRow[],
+  required: readonly string[]
+): CheckRow[] => {
+  if (!isHeadMoved(context)) return rows;
+
+  const read = stopCancelledLegs(context, rows, required);
+
+  if (read === undefined) throw unreadable();
+
+  return read.filter(({state}) => state !== 'stopped');
+};
+
+const classifyFailures = async (context: FlowContext): Promise<CiWait> => {
+  const required = readRequiredNames(context);
+  const head = auditedCommit(context);
+  const rows = readRows(context, context.preAuditHead);
+
+  if (required === undefined || rows === undefined) {
     throw unreadable();
   }
 
-  const now = await settledRows(context, head, {before, required});
+  const before = stopCancelledLegs(context, rows, required);
+
+  if (before === undefined) throw unreadable();
+
+  const settled = await settledRows(context, head, {before, required});
+
+  if (settled === undefined) return {kind: 'unfinished'};
+
+  const now = withoutCancelled(context, settled, required);
+
   const failing = required.filter((name) => stateOf(now, name) === 'fail');
   const blamed = failing.filter((name) => !wasRed(before, name));
   const preexisting = failing.filter((name) => wasRed(before, name));
@@ -226,9 +229,24 @@ const classifyFailures = async (context: FlowContext): Promise<CiResult> => {
 
   logEvent(context, {blamed, kind: 'ci', preexisting});
 
-  if (blamed.length === 0) return {kind: 'green'};
+  if (blamed.length === 0) {
+    // Nobody saw these pass, so the run must not end clean even if HEAD moves back.
+    if (
+      required.some(
+        (name) =>
+          stateOf(settled, name) === 'fail' && stateOf(now, name) !== 'fail'
+      )
+    ) {
+      throw new AuditStop(
+        'parked',
+        'required CI checks were cancelled or gave no verdict on the commit the audit left'
+      );
+    }
 
-  const logs = new Map<string, string>();
+    return {kind: 'green'};
+  }
+
+  const runs = new Map<string, {jobTimes: string; log: string}>();
   const raw = blamed.map((name) => ({
     category: 'ci',
     failure_scenario: failureLogTail(
@@ -237,7 +255,10 @@ const classifyFailures = async (context: FlowContext): Promise<CiResult> => {
         (row) =>
           row.name === name && (row.state === 'fail' || row.state === 'stopped')
       ),
-      logs
+      {
+        required,
+        runs,
+      }
     ),
     file: name,
     severity: 'Critical',
@@ -252,15 +273,12 @@ const waitOutPreAuditChecks = async (
   required: readonly string[]
 ): Promise<void> => {
   for (let attempt = 1; attempt <= WAIT_ATTEMPTS; attempt += 1) {
-    const rows = readRows(context, context.preAuditHead);
+    const rows = readSettledRows(context, context.preAuditHead, required);
 
     if (rows === undefined) return;
 
     const running = required.filter(
-      (name) =>
-        stateOf(rows, name) === 'pending' &&
-        !wasRed(rows, name) &&
-        rows.some((row) => row.name === name)
+      (name) => isUnfinished(rows, name) && !wasRed(rows, name)
     );
 
     if (running.length === 0) return;
@@ -276,7 +294,7 @@ const waitOutPreAuditChecks = async (
  * Waits, once, for the required checks still running at the head the audit
  * started from, before the audit's first push. That push cancels them, and a
  * cancelled run is no verdict, so a failure already there would be blamed on
- * the audit. A check with no run yet is not waited for: it may never start.
+ * the audit.
  * At the bound the push goes ahead, and a cancelled check is blamed as before.
  */
 export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
@@ -293,8 +311,7 @@ export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
   );
 };
 
-/** Waits for CI after the last push; parks on a timeout, a conflict, a closed pull request or a refusal. */
-export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
+const waitOnce = async (context: FlowContext): Promise<CiWait> => {
   context.stage?.(CI_WAIT_STAGE);
   const waited = await timeStage(context, CI_WAIT_STAGE, async () =>
     context.effects.runAsync(
@@ -334,10 +351,20 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
   }
   if (waited.exitCode === 4) return classifyFailures(context);
 
-  // The deadline's own exit is the same outcome as the script's bound: a hung
-  // wait must park, or nobody is told the pull request needs them.
-  if (waited.exitCode === 5 || waited.exitCode === TIMED_OUT_EXIT) {
-    throw unfinishedPark('CI did not finish');
+  const isUnfinishedWait =
+    waited.exitCode === 5 || waited.exitCode === TIMED_OUT_EXIT;
+
+  // The script also exits 5 when the base branch requires nothing, where no
+  // wait can prove CI green, and a rerun or another audit would end the same.
+  if (isUnfinishedWait && readDeclaredNames(context)?.length === 0) {
+    throw unfinishedPark(
+      'the base branch requires no check, so CI cannot be shown to have passed: a repository admin runs /setup-gaia to register GAIA-Audit as a required check on the default branch, or adds it by hand on any other base branch, then the audit runs again'
+    );
+  }
+
+  // The deadline's own exit is the same outcome as the script's bound.
+  if (isUnfinishedWait) {
+    return {kind: 'unfinished'};
   }
 
   if (waited.exitCode === 6) {
@@ -351,4 +378,35 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
     'interrupted',
     `the CI wait stopped (exit ${waited.exitCode})`
   );
+};
+
+/**
+ * Waits for CI after the last push. Checks still unfinished at the bound are
+ * rerun once and waited for again. Parks when they do not finish then either,
+ * and on a conflict, a closed pull request, a refusal or a base branch that
+ * requires no check, where nothing is rerun.
+ */
+export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
+  const first = await waitOnce(context);
+
+  if (first.kind !== 'unfinished') return first;
+
+  const required = readRequiredNames(context);
+  const head = auditedCommit(context);
+  const rerun =
+    required === undefined ? undefined : (
+      await rerunStuckChecks(context, {head, required})
+    );
+
+  if (rerun !== undefined && rerun.leftCancelled.length > 0) {
+    throw unfinishedPark(
+      `CI did not finish: rerun GitHub Actions run(s) ${rerun.leftCancelled.join(', ')}, which the audit cancelled but could not start again`
+    );
+  }
+
+  const second = rerun?.isFinished === true ? await waitOnce(context) : first;
+
+  if (second.kind === 'unfinished') throw unfinishedPark('CI did not finish');
+
+  return second;
 };

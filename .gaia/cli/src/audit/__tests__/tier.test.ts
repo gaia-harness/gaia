@@ -16,15 +16,17 @@ import type {PathClassesResult} from '../path-classes.js';
 import type {AuditRecord} from '../record.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
-import {fullAuditReasons, instructionProseFor} from '../tier-paths.js';
+import {fullAuditNeeds, instructionProseFor} from '../tier-paths.js';
 import {planTier} from '../tier.js';
 import type {TierPlan} from '../tier.js';
-import type {RunCall} from './fake-effects.js';
-import {fail, fakeEffects, ok} from './fake-effects.js';
+import type {FakeEffects, RunCall} from './fake-effects.js';
+import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
 const temporaryDirectory = registerTemporaryDirectories('gaia-tier-');
 const MACHINERY = '/machinery';
+const BUNDLE_CHECK = `${MACHINERY}/.gaia/scripts/verify-cli-bundle-fresh.sh`;
+const BUNDLES = ['.gaia/cli/gaia', '.gaia/cli/gaia-maintainer'];
 const RECORDS = '/main/.gaia/local/protected/audit';
 const DRIVER = '/main/.gaia/cli/gaia';
 const BASE = 'b'.repeat(40);
@@ -34,6 +36,15 @@ const HEAD = 'f'.repeat(40);
 const OTHER = 'e'.repeat(40);
 
 type World = {
+  /** The bundle rebuild check's exit code; the merge base has none without it. */
+  bundleCheckExit?: number;
+  /** The CLI bundles HEAD still holds; both when unset. */
+  bundlesAtHead?: string[];
+  /**
+   * The bundle files `git status` lists once they cannot be checked out; null
+   * when it cannot answer either.
+   */
+  bundlesLeftChanged?: null | string[];
   /** Paths the branch changed since the seed's reviewed head. */
   changed?: string[];
   enforcement?: string[];
@@ -47,6 +58,8 @@ type World = {
   listed?: string[];
   /** Lines the instruction files hold that mention `wiki/`. */
   mentions?: string;
+  /** `git diff --raw` output, NUL-separated; null when git cannot answer. */
+  modes?: null | string;
   notAncestor?: boolean;
   /** A second listed record file; without `text` it cannot be read. */
   otherRecord?: {text?: string};
@@ -107,6 +120,10 @@ const bashAnswer = (
     return ok((world.enforcement ?? []).join('\n'));
   }
 
+  if (args.includes(BUNDLE_CHECK)) {
+    return fail('', world.bundleCheckExit);
+  }
+
   if (!args.includes('confirm-protected-path')) return undefined;
 
   if (world.protectionUnknown === true) return fail('', 2);
@@ -137,19 +154,31 @@ const gitAnswer = (
   // Drops a leading `-c <setting>`, so the verb comes first.
   const rest = args[0] === '-c' ? args.slice(2) : args;
   const answers: Record<string, () => ProcessResult> = {
+    checkout: () => (world.bundlesLeftChanged === undefined ? ok() : fail()),
     grep: () =>
       world.mentions === undefined ? fail('', 1) : ok(world.mentions),
     'ls-files': () => ok((world.listed ?? []).join('\0')),
+    'ls-tree': () => ok(`${(world.bundlesAtHead ?? BUNDLES).join('\n')}\n`),
     'merge-base': () => (world.notAncestor === true ? fail('', 1) : ok()),
     'rev-list': () => ok(world.hasMerge === true ? 'm\n' : ''),
     'rev-parse': () => ok(`${HEAD}\n`),
     show: () => shown(world, rest[1]),
+    status: () =>
+      world.bundlesLeftChanged === null ?
+        fail()
+      : ok(
+          (world.bundlesLeftChanged ?? [])
+            .map((file) => ` M ${file}`)
+            .join('\0')
+        ),
   };
   const verb = answers[rest[0] ?? ''];
 
   if (verb !== undefined) return verb();
 
-  if (rest.includes('--raw')) return ok('');
+  if (rest.includes('--raw')) {
+    return world.modes === null ? fail() : ok(world.modes);
+  }
 
   if (rest.includes('--name-only')) {
     return ok((world.changed ?? ['wiki/concepts/A.md']).join('\0'));
@@ -181,11 +210,18 @@ const answer =
 const plan = (
   world: World = {},
   {
+    effects = fakeEffects({onRun: answer(world)}),
     isLoop = false,
     isSpecialist = false,
-  }: {isLoop?: boolean; isSpecialist?: boolean} = {}
+  }: {
+    effects?: FakeEffects;
+    isLoop?: boolean;
+    isSpecialist?: boolean;
+  } = {}
 ): TierPlan => {
-  const effects = fakeEffects({onRun: answer(world)});
+  if (world.bundleCheckExit !== undefined) {
+    effects.files.set(BUNDLE_CHECK, '#!/usr/bin/env bash');
+  }
 
   if (world.hasPathClasses !== false) {
     effects.files.set(
@@ -230,6 +266,7 @@ const plan = (
   const context: FlowContext = {
     auditFolder: '/f',
     base: BASE,
+    branch: 'feat/x',
     briefFile: '/f/brief.md',
     call: async () => {
       throw new Error('no model call');
@@ -448,7 +485,9 @@ test.each<ListedCase>([
       root,
     } as FlowContext;
 
-    expect(fullAuditReasons(context, [file])).toEqual(reasons);
+    expect(fullAuditNeeds(context, [file]).map(({reason}) => reason)).toEqual(
+      reasons
+    );
     expect(protectedPathStatus(context, file)).toBe(baseStatus);
     expect(existsSync(marker)).toBe(false);
   }
@@ -509,7 +548,7 @@ test.each(['+=', 'reassigned'])(
 test('no changed path reads no enforcement list', () => {
   const effects = fakeEffects();
 
-  expect(fullAuditReasons({effects} as unknown as FlowContext, [])).toEqual([]);
+  expect(fullAuditNeeds({effects} as unknown as FlowContext, [])).toEqual([]);
   expect(effects.runs).toEqual([]);
 });
 
@@ -695,6 +734,7 @@ describe('a narrow tier is planned', () => {
       ancestor: READ,
       priorFindings: [{summary: 'left standing'}],
       reason: `changes since ${READ.slice(0, 9)}`,
+      recordedAt: '2026-12-11T00:00:00.000Z',
       tier: 'delta',
     });
   });
@@ -1043,5 +1083,226 @@ describe('the full audit is planned', () => {
       reason: `a record could not be read: record-${OTHER}.json`,
       tier: 'full',
     });
+  });
+});
+
+const SKILL_PAGE = '.claude/skills/gaia/references/debt.md';
+
+/** A world whose every changed file is protected. */
+const changedProtected = (changed: string[], world: World = {}): World => ({
+  changed,
+  protectedPaths: changed,
+  ...world,
+});
+
+/** A `--raw` record of `file` between two modes. */
+const modeRecord = (file: string, before: string, after: string): string =>
+  `:${before} ${after} 1111111 2222222 M\0${file}\0`;
+
+describe('a rerun over a branch reviewed in full, with a protected file changed', () => {
+  test.each<[string, World]>([
+    [
+      'both CLI bundles, rebuilt from their source',
+      changedProtected(BUNDLES, {bundleCheckExit: 0}),
+    ],
+    ...[
+      SKILL_PAGE,
+      '.claude/rules/naming.md',
+      '.claude/commands/audit.md',
+      'apps/web/.claude/rules/react.md',
+      // No instruction class names it, so only its protection keeps the prose
+      // check from standing in for a review.
+      'packages/api/.claude/rules/routes.md',
+      'CLAUDE.md',
+      'apps/web/CLAUDE.md',
+    ].map((file): [string, World] => [
+      `the instruction prose ${file}`,
+      changedProtected([file], {files: {[file]: PROSE_PAGE}}),
+    ]),
+    [
+      'a bundle, prose and its unprotected source together',
+      {
+        bundleCheckExit: 0,
+        changed: ['.gaia/cli/src/a.ts', '.gaia/cli/gaia', SKILL_PAGE],
+        modes: [
+          modeRecord('.gaia/cli/src/a.ts', '100644', '100755'),
+          modeRecord('.gaia/cli/gaia', '100755', '100755'),
+          modeRecord(SKILL_PAGE, '000000', '100644'),
+        ].join(''),
+        protectedPaths: ['.gaia/cli/gaia', SKILL_PAGE],
+      },
+    ],
+    [
+      'prose, when an earlier record than the one to start from is the full review',
+      changedProtected([SKILL_PAGE], {
+        records: [
+          {tier: 'delta', written_at: '2026-12-12T00:00:00.000Z'},
+          {head: OTHER},
+        ],
+      }),
+    ],
+  ])('reviews only the changes: %s', (_kind, world) => {
+    expect(plan(world)).toMatchObject({
+      ancestor: READ,
+      paths: world.changed,
+      tier: 'delta',
+    });
+  });
+
+  test.each<[string, World, string]>([
+    [
+      'the merge base has no rebuild check',
+      changedProtected(BUNDLES),
+      '.gaia/cli/gaia is protected, and its rebuild check did not pass',
+    ],
+    [
+      'the rebuild check timed out',
+      changedProtected([SKILL_PAGE, ...BUNDLES], {bundleCheckExit: 124}),
+      '.gaia/cli/gaia is protected, and its rebuild check did not pass',
+    ],
+    ...[
+      '.claude/agents/pr-reviewer.md',
+      '.claude/hooks/lib/audit-member-protocol.md',
+      '.claude/hooks/CLAUDE.md',
+      '.claude/skills/gaia/scripts/run.sh',
+      '.gaia/audit/prompts/review.md',
+      '.gaia/scripts/autonomy-lib.sh',
+      'wiki/concepts/Machinery Threat Model.md',
+    ].map((file): [string, World, string] => [
+      `${file} changed beside prose`,
+      changedProtected([SKILL_PAGE, file]),
+      `${file} is protected`,
+    ]),
+    [
+      'prose that is an enforcement path',
+      changedProtected([SKILL_PAGE], {enforcement: [SKILL_PAGE]}),
+      `${SKILL_PAGE} is an enforcement path`,
+    ],
+    [
+      'prose whose file mode changed',
+      changedProtected([SKILL_PAGE], {
+        modes: modeRecord(SKILL_PAGE, '100644', '100755'),
+      }),
+      `${SKILL_PAGE} is protected, and changes its file mode, or is a link or submodule`,
+    ],
+    [
+      'prose that became a link',
+      changedProtected([SKILL_PAGE], {
+        modes: modeRecord(SKILL_PAGE, '000000', '120000'),
+      }),
+      `${SKILL_PAGE} is protected, and changes its file mode, or is a link or submodule`,
+    ],
+    [
+      'the file modes cannot be read',
+      changedProtected([SKILL_PAGE], {modes: null}),
+      'the file modes could not be read',
+    ],
+    [
+      'no record on the branch is of a full review',
+      changedProtected([SKILL_PAGE], {records: [{tier: 'delta'}]}),
+      `${SKILL_PAGE} is protected`,
+    ],
+    [
+      'the full review never finished',
+      changedProtected([SKILL_PAGE], {
+        records: [
+          {tier: 'delta', written_at: '2026-12-12T00:00:00.000Z'},
+          {head: OTHER, reviewed: false},
+        ],
+      }),
+      `${SKILL_PAGE} is protected`,
+    ],
+  ])('reviews everything: %s', (_kind, world, reason) => {
+    expect(plan(world)).toEqual({reason, tier: 'full'});
+  });
+
+  const runsOf = (world: World): string[] => {
+    const effects = fakeEffects({onRun: answer(world)});
+
+    plan(world, {effects});
+
+    return effects.runs
+      .map((call) => argvOf(call).join(' '))
+      .filter((line) => /verify-cli-bundle|checkout|clean/.test(line));
+  };
+
+  test.each([
+    ['one bundle', BUNDLES.slice(0, 1), 1],
+    ['both bundles', [], 0],
+  ])(
+    'a branch that deleted %s is reviewed in full, and only a bundle it still holds is put back',
+    (_kind, bundlesAtHead, checkouts) => {
+      const world = changedProtected(BUNDLES, {
+        bundleCheckExit: 1,
+        bundlesAtHead,
+      });
+
+      expect(plan(world).tier).toBe('full');
+      expect(runsOf(world).filter((line) => line.includes('checkout'))).toEqual(
+        Array.from(
+          {length: checkouts},
+          () => `git -C /tree checkout HEAD -- ${bundlesAtHead.join(' ')}`
+        )
+      );
+    }
+  );
+
+  test('the rebuild check runs under a 60-second deadline', () => {
+    const world = changedProtected(BUNDLES, {bundleCheckExit: 0});
+    const effects = fakeEffects({onRun: answer(world)});
+
+    plan(world, {effects});
+
+    expect(
+      effects.runs
+        .find((call) => call.args.includes(BUNDLE_CHECK))
+        ?.args.slice(2)
+    ).toEqual(['bounded-run', '60', 'bash', BUNDLE_CHECK]);
+  });
+
+  test('a stale bundle is put back for the review to read', () => {
+    const intermediates = BUNDLES.map((file) => `${file}.tmp`).join(' ');
+
+    expect(runsOf(changedProtected(BUNDLES, {bundleCheckExit: 1}))).toEqual([
+      `bash ${BUNDLE_CHECK}`,
+      `git -C /tree checkout HEAD -- ${BUNDLES.join(' ')}`,
+      `git -C /tree clean -fq -- ${intermediates}`,
+    ]);
+  });
+
+  test.each([
+    ['names what git lists', BUNDLES.slice(0, 1), BUNDLES.slice(0, 1)],
+    [
+      'names every output when git cannot list them',
+      null,
+      [...BUNDLES, ...BUNDLES.map((file) => `${file}.tmp`)],
+    ],
+  ])(
+    'a stale bundle git cannot put back stops the audit: %s',
+    (_kind, bundlesLeftChanged, named) => {
+      expect(() =>
+        plan(
+          changedProtected(BUNDLES, {bundleCheckExit: 1, bundlesLeftChanged})
+        )
+      ).toThrow(`may have left ${named.join(', ')} changed`);
+    }
+  );
+
+  test('a failed check that changed no bundle is reviewed in full, though git cannot check them out', () => {
+    expect(
+      plan(
+        changedProtected(BUNDLES, {bundleCheckExit: 1, bundlesLeftChanged: []})
+      ).tier
+    ).toBe('full');
+  });
+
+  test('no rebuild runs when another file already needs the full audit', () => {
+    expect(
+      runsOf(
+        changedProtected([...BUNDLES, '.gaia/scripts/autonomy-lib.sh'], {
+          bundleCheckExit: 0,
+        })
+      )
+    ).toEqual([]);
   });
 });

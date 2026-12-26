@@ -131,9 +131,9 @@ transforms:
       - "maintainerRoot"
 
   # Maintainer-audience entries in the label registry. `audience:adopter` and
-  # `audience:maintainer` classify a defect against GAIA's own distribution
-  # boundary, and the forensics-audience entries name a workflow an adopter
-  # never runs; unwrapped, both reach adopters as vocabulary nothing on their
+  # `audience:maintainer` classify a defect or proposal against GAIA's own
+  # distribution boundary, and the forensics-audience entries name a workflow an
+  # adopter never runs; unwrapped, both reach adopters as vocabulary nothing on their
   # clone creates or reads. The array is the registry itself, so only the
   # maintainer elements leave; a delete of the whole `labels` key is not the
   # shape, an adopter clone still needs its adopter-audience entries. A
@@ -336,6 +336,11 @@ transforms:
           # maintainer bundle, which only the maintainer repository holds.
           # Anchored to the one bundled declaration.
           - "^var MANIFEST_CLI = \"\\.gaia/cli/gaia-maintainer\";$"
+          # The audit driver runs the CLI bundle's rebuild check from the merge
+          # base's copy; an adopter's clone does not have the script, and the
+          # driver then reviews the whole branch for a changed bundle. Anchored
+          # to the one bundled declaration.
+          - "^var CLI_BUNDLE_CHECK = \"\\.gaia/scripts/verify-cli-bundle-fresh\\.sh\";$"
           # The cross-file candidate script gates its GAIA-shipped edit arm on
           # the maintainer marker file existing; on an adopter clone the file
           # is absent, which keeps the arm off. Anchored to the one declaration.
@@ -357,7 +362,7 @@ transforms:
           - "**"
 
       # ---- Maintainer-only `audience:` label vocabulary ----
-      # The `audience:adopter` / `audience:maintainer` axis classifies a defect
+      # The `audience:adopter` / `audience:maintainer` axis classifies an issue
       # against GAIA's own distribution boundary, and its tie-breaker ("a
       # release-excluded path is audience:maintainer") is uncomputable on an
       # adopter clone, which has no release-exclude list. Unwrapped, it reaches

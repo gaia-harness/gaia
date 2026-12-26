@@ -14,6 +14,7 @@ import {
   LINE_LIMIT_FIXTURES,
   maintainerChange,
   SCRIPT_PATH,
+  TEST_PATH,
 } from './line-limit.fixtures.js';
 import {LINE_LIMIT_RULES} from './line-limit.js';
 
@@ -45,17 +46,16 @@ const summaryOf = (project: FixtureProject): string[] =>
     (finding) => `${finding.severity} ${finding.rule_id} ${finding.file}`
   );
 
-/** The summary of a change taking SCRIPT_PATH from `before` lines to `after`. */
-const growing = (before: number, after: number): string[] =>
+/** The summary of a change taking `file` from `before` lines to `after`. */
+const growing = (before: number, after: number, file = SCRIPT_PATH): string[] =>
   summaryOf(
-    maintainerChange(
-      {[SCRIPT_PATH]: filler(before)},
-      {[SCRIPT_PATH]: filler(after)}
-    )
+    maintainerChange({[file]: filler(before)}, {[file]: filler(after)})
   );
 
 const MAX = 'authoring.harness.max-lines';
 const GROWTH = 'authoring.harness.growth';
+const NEW = 'authoring.harness.new-file';
+const TESTS = 'authoring.harness.tests';
 
 /** The findings of a change that also deletes `removed`. */
 const findingsOfMove = (
@@ -102,10 +102,51 @@ describe('line-limit rules', () => {
     expect(finding?.message).toContain('420 lines (390 at the base)');
   });
 
-  test('a new file over the limit only warns', () => {
+  test('a new file fails from the first line over the limit', () => {
+    const newFile = (lines: number): string[] =>
+      summaryOf(maintainerChange({}, {[SCRIPT_PATH]: filler(lines)}));
+
+    expect(newFile(400)).toEqual([]);
+    expect(newFile(401)).toEqual([`error ${NEW} ${SCRIPT_PATH}`]);
     expect(
-      summaryOf(maintainerChange({}, {[SCRIPT_PATH]: filler(900)}))
-    ).toEqual([`warning ${MAX} ${SCRIPT_PATH}`]);
+      findingsOf(maintainerChange({}, {[SCRIPT_PATH]: filler(401)}))[0]?.message
+    ).toBe(
+      'The new file is 401 lines, over the 400 line limit for a harness code file.'
+    );
+  });
+
+  test('an existing test file over the limit is judged only on its growth, under rules of its own', () => {
+    expect(growing(600, 600, TEST_PATH)).toEqual([]);
+    expect(growing(600, 620, TEST_PATH)).toEqual([
+      `warning ${TESTS}.max-lines ${TEST_PATH}`,
+    ]);
+    expect(growing(600, 900, TEST_PATH)).toEqual([
+      `error ${TESTS}.growth ${TEST_PATH}`,
+    ]);
+  });
+
+  test('a test file renamed to another test file is measured against its size', () => {
+    const findings = findingsOfMove(
+      '.gaia/cli/src/example/index.test.ts',
+      maintainerChange(
+        {'.gaia/cli/src/example/index.test.ts': filler(900)},
+        {'.gaia/cli/src/example/__tests__/example.test.ts': filler(900)}
+      )
+    );
+
+    expect(findings).toEqual([]);
+  });
+
+  test('a renamed file already over the limit passes', () => {
+    const findings = findingsOfMove(
+      SCRIPT_PATH,
+      maintainerChange(
+        {[SCRIPT_PATH]: filler(900)},
+        {'.gaia/scripts/example-core.sh': filler(900)}
+      )
+    );
+
+    expect(findings).toEqual([]);
   });
 
   test('growth past a quarter of the base size fails, once, naming both sizes', () => {
@@ -154,7 +195,7 @@ describe('line-limit rules', () => {
     {
       baseLines: 1069,
       from: '.gaia/cli/src/example/__tests__/index.test.ts',
-      name: 'moved in from outside the scope',
+      name: 'renamed from a test into other harness code',
       shared: 900,
       to: '.gaia/cli/src/example/index-harness.ts',
     },
@@ -166,7 +207,7 @@ describe('line-limit rules', () => {
       shared: 350,
       to: '.gaia/scripts/example-sync.sh',
     },
-  ])('a file $name only warns as new', ({baseLines, from, shared, to}) => {
+  ])('a file $name fails as new', ({baseLines, from, shared, to}) => {
     const findings = findingsOfMove(
       from,
       maintainerChange(
@@ -176,9 +217,8 @@ describe('line-limit rules', () => {
     );
 
     expect(findings).toMatchObject([
-      {file: to, rule_id: MAX, severity: 'warning'},
+      {file: to, rule_id: NEW, severity: 'error'},
     ]);
-    expect(findings[0]?.message).toContain('900 lines (new)');
   });
 
   test('growth past a quarter that carries a file across the limit fails', () => {
@@ -269,7 +309,7 @@ describe('line-limit rules', () => {
     '.github/actions/example/action.yml',
   ])('%s is in scope', (file) => {
     expect(summaryOf(maintainerChange({}, {[file]: filler(401)}))).toEqual([
-      `warning ${MAX} ${file}`,
+      `error ${NEW} ${file}`,
     ]);
   });
 
@@ -282,7 +322,16 @@ describe('line-limit rules', () => {
     '.gaia/cli/src/example/big-fixture.ts',
     '.gaia/cli/src/example/fixtures.ts',
     '.gaia/cli/src/example/test-support.ts',
+    '.github/audit/tests/big.bats',
+  ])('%s is in scope as a test file', (file) => {
+    expect(summaryOf(maintainerChange({}, {[file]: filler(401)}))).toEqual([
+      `error ${TESTS}.new-file ${file}`,
+    ]);
+  });
+
+  test.each([
     '.gaia/cli/test-fixtures/example/big.ts',
+    '.gaia/tests/fixtures/big.sh',
     '.gaia/cli/gaia',
     '.gaia/state-registry.json',
     '.gaia/release-scrub.yml',

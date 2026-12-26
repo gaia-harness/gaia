@@ -20,6 +20,7 @@ import {
   writeReadOnlySettings,
 } from '../isolation.js';
 import {
+  CLI_BUNDLE_CHECK,
   machineryArchivePathspecs,
   materializeMachinery,
   optionalMachineryPaths,
@@ -51,15 +52,13 @@ const hookSettings = (script: string): string =>
     },
   })}\n`;
 
-const protectedRootGlobs = (): string[] =>
-  (
-    JSON.parse(
-      readFileSync(
-        path.join(REPOSITORY_ROOT, '.gaia/autonomy-protected-paths.json'),
-        'utf8'
-      )
-    ) as {root: string[]}
-  ).root;
+const protectedGlobs = (): Record<'maintainerRoot' | 'root', string[]> =>
+  JSON.parse(
+    readFileSync(
+      path.join(REPOSITORY_ROOT, '.gaia/autonomy-protected-paths.json'),
+      'utf8'
+    )
+  ) as Record<'maintainerRoot' | 'root', string[]>;
 
 // A folder is protected when a file inside it is.
 const probePath = (trusted: string): string =>
@@ -110,9 +109,15 @@ describe('the trusted machinery set', () => {
   test.each(offeredMachinery)(
     '%s is in the autonomy protected set',
     (trusted) => {
-      expect(isProtected(probePath(trusted), protectedRootGlobs())).toBe(true);
+      expect(isProtected(probePath(trusted), protectedGlobs().root)).toBe(true);
     }
   );
+
+  test('the CLI bundle check is in the maintainer half of the protected set', () => {
+    expect(isProtected(CLI_BUNDLE_CHECK, protectedGlobs().maintainerRoot)).toBe(
+      true
+    );
+  });
 
   // An adopter's copy has no maintainer keys, so `audited` and the globs the
   // classifier reads from the protected set and ENFORCEMENT_PATHS must claim
@@ -152,7 +157,7 @@ describe('the trusted machinery set', () => {
   });
 
   test('the matcher refuses a path outside the protected set', () => {
-    expect(isProtected('apps/web/app/root.tsx', protectedRootGlobs())).toBe(
+    expect(isProtected('apps/web/app/root.tsx', protectedGlobs().root)).toBe(
       false
     );
   });
@@ -422,7 +427,7 @@ describe('a branch that weakens the audit machinery', () => {
           'print-child-settings',
           path.join(machineryRoot, CHILD_LIBRARY),
           input.root,
-          path.join(input.auditFolder, 'read-only-attempt'),
+          path.join(input.auditFolder, 'calls'),
           path.join(machineryRoot, '.gaia/scripts/audit-code-review-guard.sh'),
         ],
         {encoding: 'utf8'}
@@ -504,12 +509,12 @@ describe('a branch that weakens the audit machinery', () => {
     }
   });
 
-  // The child settings built for a registration, or the refusal message.
+  // The child settings built from the merge base's settings file, or the refusal message.
   const isolate = (
-    command: string
+    settingsText: string
   ): {machineryRoot: string; refusal?: string; settings: string} => {
     const input = weakenedBranch((root) => {
-      writeIn(root, '.claude/settings.json', registration(command));
+      writeIn(root, '.claude/settings.json', settingsText);
     });
     const machinery = materializeMachinery(realEffects, input);
     const machineryRoot = machinery.ok ? machinery.machineryRoot : '';
@@ -541,7 +546,7 @@ describe('a branch that weakens the audit machinery', () => {
       '$CLAUDE_PROJECT_DIR/.claude/hooks/x.sh',
       '${CLAUDE_PROJECT_DIR}/.claude/hooks/x.sh',
     ])('%s is rewritten to the merge base copy', (command) => {
-      const {machineryRoot, refusal, settings} = isolate(command);
+      const {machineryRoot, refusal, settings} = isolate(registration(command));
       const withoutBase = settings.replaceAll(machineryRoot, '<base>');
 
       expect(machineryRoot).not.toBe('');
@@ -554,10 +559,28 @@ describe('a branch that weakens the audit machinery', () => {
       );
     });
 
+    test('every registration in this repository is rewritten to the merge base copy', () => {
+      const {hooks} = JSON.parse(
+        readFileSync(
+          path.join(REPOSITORY_ROOT, '.claude/settings.json'),
+          'utf8'
+        )
+      ) as {hooks: unknown};
+      const {machineryRoot, refusal, settings} = isolate(
+        JSON.stringify({hooks})
+      );
+
+      expect(refusal).toBeUndefined();
+      expect(settings).toContain(`${machineryRoot}/.claude/hooks/`);
+      expect(
+        settings.replaceAll(`${machineryRoot}/.claude/hooks/`, '')
+      ).not.toContain('.claude/hooks/');
+    });
+
     test.each(['.claude/hooks/x.sh', 'bash .claude/hooks/x.sh'])(
       '%s is refused, never written into the child settings',
       (command) => {
-        const {refusal, settings} = isolate(command);
+        const {refusal, settings} = isolate(registration(command));
 
         expect(refusal).toMatch(/cannot point at the base copy/);
         expect(settings).toBe('');
@@ -800,6 +823,7 @@ describe('a write-shaped child that edits what the driver alone writes', () => {
     'brief.md',
     'design-choices.md',
     'distiller-input.md',
+    'dropped-fix-1-1.patch',
     'instructions.md',
     'write-settings.json',
     'read-only-settings.json',
@@ -821,7 +845,7 @@ describe('a write-shaped child that edits what the driver alone writes', () => {
     'park-comment.md',
     'pr-body.md',
     'pr-comment.md',
-    'read-only-attempt/guard-denials.jsonl',
+    'calls/guard-denials.jsonl',
     'worthiness/route.json',
     // The merge base copies, including a hook only the settings register.
     ...trustedMachineryPaths.map(

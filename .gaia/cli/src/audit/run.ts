@@ -1,46 +1,41 @@
 /**
- * The specialist audit's order and its bound. Specialist route: review,
- * challengers, a fix, at most two fix reviews, then an independent judge for
- * any confirmed Critical or Major still standing; the PR review's confirmed
- * Critical and Major, and the Minors on the pull request's own lines, take one
- * fix round and one fix review. Light route: review,
+ * The specialist audit's order and its bound. Specialist route: the first
+ * review and the PR review side by side, challengers, a fix of what both found,
+ * at most two fix reviews, then an independent judge for any confirmed Critical
+ * or Major still standing; the Minors on the pull request's own lines that are
+ * still open take one last fix round and one fix review. Light route: review,
  * one fix, no challengers, unless the review raises a Critical or Major
  * other than an accepted one or a recorded sibling, which switches to the
  * specialist route. Both then run the final gate, one worthiness pass and the
  * CI wait, and a prose fix's commit takes one fix review, whose own commits are
  * prose-checked in turn out of the same prose checks, a pass left one check
- * getting a second so its fix is reread. The flow returns on clean and throws
- * `AuditStop` to park; nothing else in it can add a round.
+ * getting a second so its fix is reread. In the specialist route a full test
+ * suite still failing after those rounds gets one repair with one fix review
+ * (`settleSuite`); when that repair lands after the final gate, the gate runs
+ * again, with one fix review of what it repairs (`reviewOnce`). The flow returns
+ * on clean and throws `AuditStop` to park.
  */
 import {
   settleAcceptedByDesign,
-  settleAcceptedConflicts,
   settleAcceptedOverBudget,
   settlingAccepts,
 } from './accept-settle.js';
-import {confirmedFindings} from './challenge.js';
-import {isRetryPending, parkOnDiscardedTest} from './discarded-test.js';
-import {
-  recordUnchangedSiblings,
-  withoutReportedSiblings,
-} from './fix-siblings.js';
-import type {FixOutcome} from './fix.js';
+import {unfinishedPark} from './audit-stop.js';
+import {firstReviews, reviewOnce, specialistRounds} from './bounded-rounds.js';
+import type {FirstFindings} from './bounded-rounds.js';
+import {excludeUntracked} from './fix-exclude.js';
+import {recordUnchangedSiblings} from './fix-siblings.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
+import {judgeStanding} from './judge-standing.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
-import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
-import {unfinishedPark} from './model.js';
+import {authoredOpenMinors} from './minor-rubric.js';
 import {proseBudget} from './prose-check.js';
-import {dropReRaised, foldTriedMinors} from './re-raised-minors.js';
+import {foldTriedMinors} from './re-raised-minors.js';
 import {
-  challenge,
-  confirmedForRepair,
   fixAndHold,
-  fixRound,
-  judgeStanding,
   openFindings,
   park,
-  reviewFix,
   unjudged,
   withReopened,
 } from './run-repair.js';
@@ -48,160 +43,11 @@ import type {Flow} from './run-repair.js';
 import {firstReviewRange} from './scoped-review.js';
 import {isSettledOutsideRun} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor, logEvent, PR_BODY_FILE} from './state.js';
-
-/** Fix reviews after the round-1 review's fix. */
-const MAXIMUM_FIX_REVIEWS = 2;
+import {isCriticalOrMajor, logEvent} from './state.js';
+import {newSuiteState} from './suite.js';
 
 /** Prose loops whose commits get a fix review, per prose check. */
 const MAXIMUM_PROSE_PASSES = 2;
-
-type Bound = {
-  /** The PR review's fix round follows this bound, so it may retry a Minor. */
-  isFollowedByPrReview?: boolean;
-  label: string;
-  maximumFixReviews: number;
-};
-
-// One fix review of `fix`: the next fix when the bound goes on, undefined
-// when it stops. The authored Minors it raises ride the next fix too; those the
-// last allowed fix review raises are left, and the full loop defers them.
-const fixReview = async (
-  flow: Flow,
-  {label, maximumFixReviews}: Bound,
-  {fix, review}: {fix: FixOutcome; review: number}
-): Promise<FixOutcome | undefined> => {
-  const {context} = flow;
-  const step =
-    maximumFixReviews === 1 ? `${label}-fix-review` : `fix-review-${review}`;
-  const found = await reviewFix(flow, step, fix);
-  const major = confirmedForRepair(context, found);
-  const minors = authoredOpenMinors(context, found);
-
-  if (review === maximumFixReviews) {
-    deferByDriver(context, minors, 'last-fix-review');
-
-    return undefined;
-  }
-
-  // An authored Minor an earlier fix left open (no fixer entry, dropped as
-  // chained, or a claimed fix the tree does not show) is retried with the new
-  // ones, even when this review raised nothing.
-  const leftOpen = authoredOpenMinors(context, context.state.findings);
-
-  if (major.length === 0 && minors.length === 0 && leftOpen.length === 0) {
-    return undefined;
-  }
-
-  return fixRound(flow, step, [
-    ...new Set([
-      ...confirmedForRepair(context, context.state.findings),
-      ...leftOpen,
-      ...minors,
-    ]),
-  ]);
-};
-
-// One review's findings through a fix and at most `maximumFixReviews` fix
-// reviews. Only a Minor on the pull request's own lines is fixed (`runFix`).
-const boundedFix = async (
-  flow: Flow,
-  findings: readonly Finding[],
-  bound: Bound
-): Promise<void> => {
-  const {isFollowedByPrReview, label, maximumFixReviews} = bound;
-  let fix: FixOutcome | undefined = await fixRound(
-    flow,
-    label,
-    openFindings(withoutReportedSiblings(flow.context, findings))
-  );
-  let review = 1;
-
-  while (fix?.isCommitted === true && review <= maximumFixReviews) {
-    // eslint-disable-next-line no-await-in-loop -- each fix review reads the commit the previous fix made
-    fix = await fixReview(flow, bound, {fix, review});
-    review += 1;
-  }
-
-  await judgeStanding(
-    {
-      ...flow,
-      isParkHeld: isFollowedByPrReview === true && isRetryPending(flow.context),
-    },
-    `${label}: still standing after ${maximumFixReviews} fix review${maximumFixReviews === 1 ? '' : 's'}`,
-    'last-fix-review'
-  );
-};
-
-/** One fix review of `fix`, after the last fix round, then the judge for what still stands. */
-export const reviewOnce = async (
-  flow: Flow,
-  label: string,
-  fix: FixOutcome
-): Promise<void> => {
-  if (!fix.isCommitted) {
-    parkOnDiscardedTest(flow.context);
-
-    return;
-  }
-
-  await reviewFix(flow, `${label}-fix-review`, fix);
-  await judgeStanding(
-    flow,
-    `${label}: still standing after its fix review`,
-    'after-last-round'
-  );
-};
-
-/**
- * PR-review Critical and Major take the fix path with one fix review; its
- * polish, PR-body findings and Minors off the pull request's own lines are
- * recorded, never fixed. Its authored Minors are fixed too, with any an earlier
- * fix left open (`authoredOpenMinors`) and the `carried` ones a parked run at
- * this head left unfixed.
- */
-export const prReviewPath = async (
-  flow: Flow,
-  carried: readonly Finding[] = []
-): Promise<void> => {
-  const {context, steps} = flow;
-  const reviewed = await withReopened(context, async () =>
-    steps.runPrReview(context)
-  );
-
-  const isKept = dropReRaised(context, reviewed.found, carried);
-  const found = reviewed.found.filter(isKept);
-  const unchallenged = reviewed.unchallenged.filter(isKept);
-
-  for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
-    finding.outcome = 'recorded';
-  }
-
-  await challenge(flow, openFindings(unchallenged));
-
-  const minors = authoredOpenMinors(context, [
-    ...new Set([
-      ...found,
-      ...carried.filter(isKept),
-      ...context.state.findings,
-    ]),
-  ]);
-
-  for (const finding of openFindings(found)) {
-    if (!isCriticalOrMajor(finding) && !minors.includes(finding)) {
-      finding.outcome = 'recorded';
-    }
-  }
-
-  const major = confirmedFindings(found);
-
-  if (major.length > 0 || minors.length > 0) {
-    await boundedFix(flow, [...major, ...minors], {
-      label: 'pr-review',
-      maximumFixReviews: 1,
-    });
-  }
-};
 
 // A light review that raises a Critical or Major, other than an accepted one
 // (a requirement conflict's accept counts only on its own head) or a recorded
@@ -283,6 +129,7 @@ export const proseCheck = async (
 export const ciPath = async (flow: Flow): Promise<void> => {
   const {context, steps} = flow;
 
+  await steps.recordPreexisting(context, context.state.findings);
   parkOnLeftovers(context);
 
   const first = await steps.waitForCi(context);
@@ -310,25 +157,42 @@ export const finishFlow = async (flow: Flow): Promise<void> => {
   await steps.runOracles(context);
   await steps.runWorthiness(context);
   await ciPath(flow);
+  await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
 };
 
-/** The specialist route after its first review: the challengers, the bounded fix and the PR review. */
-export const specialistRounds = async (
-  flow: Flow,
-  findings: readonly Finding[]
-): Promise<void> => {
-  const {context} = flow;
+// The light route's one review. Undefined once the route is done; the findings
+// the specialist rounds go on with when it switched, the PR review's among them.
+const lightReview = async (flow: Flow): Promise<FirstFindings | undefined> => {
+  const {context, steps} = flow;
+  const {range, scope} = firstReviewRange(context, {isSpecialist: true});
+  const findings = foldTriedMinors(
+    context,
+    await steps.runReview(
+      context,
+      {label: 'Review', scope, step: 'review'},
+      range
+    )
+  );
 
-  // A carried finding skips the challengers, not the fix.
-  settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
-  await challenge(flow, unjudged(context, findings));
-  await boundedFix(flow, findings, {
-    isFollowedByPrReview: true,
-    label: 'review',
-    maximumFixReviews: MAXIMUM_FIX_REVIEWS,
-  });
-  await prReviewPath(flow);
+  context.state.reviewedHead = context.preAuditHead;
+
+  if (await lightRoute(flow, findings)) return undefined;
+
+  // The PR review's guard refuses untracked files, and no fix has hidden them yet.
+  excludeUntracked(context);
+
+  const reviewed = await withReopened(context, async () =>
+    steps.runPrReview(context)
+  );
+
+  return {
+    found: [...new Set([...findings, ...reviewed.found])],
+    prReview: reviewed.found,
+    unchallenged: [
+      ...new Set([...unjudged(context, findings), ...reviewed.unchallenged]),
+    ],
+  };
 };
 
 /** Runs the audit after the brief: route, the bounded review and fix, the gates, CI. */
@@ -343,28 +207,34 @@ export const runFlow = async (
   context.state.routeReason = routed.reason;
   logEvent(context, {kind: 'route', ...routed});
 
-  const {range, scope} = firstReviewRange(context, {isSpecialist: true});
-  const findings = foldTriedMinors(
-    context,
-    await steps.runReview(
-      context,
-      {label: 'Review', scope, step: 'review'},
-      range
-    )
-  );
+  // A default audit that escalated has set this to what its own review read. The
+  // record now names the specialist route, so kept through a stop it would let a
+  // later run narrow from a specialist review that never finished.
+  context.state.reviewedHead = undefined;
 
-  context.state.reviewedHead = context.preAuditHead;
+  const first =
+    routed.route === 'light' ?
+      await lightReview(flow)
+    : await firstReviews(flow);
 
-  const isLightDone =
-    routed.route === 'light' && (await lightRoute(flow, findings));
+  if (first === undefined) {
+    await finishFlow(flow);
 
-  if (!isLightDone) {
-    // A default audit that escalated can leave an authored Minor open, which
-    // this review may have raised again: one fix takes both entries.
-    const untried = authoredOpenMinors(context, context.state.findings);
-
-    await specialistRounds(flow, [...new Set([...findings, ...untried])]);
+    return;
   }
 
-  await finishFlow(flow);
+  // The light route, done by now, runs its suite before the commit instead.
+  const specialist: Flow = {
+    ...flow,
+    context: {...context, suite: newSuiteState()},
+  };
+  // A default audit that escalated can leave an authored Minor open, which
+  // these reviews may have raised again: one fix takes both entries.
+  const untried = authoredOpenMinors(context, context.state.findings);
+
+  await specialistRounds(specialist, {
+    ...first,
+    found: [...new Set([...first.found, ...untried])],
+  });
+  await finishFlow(specialist);
 };

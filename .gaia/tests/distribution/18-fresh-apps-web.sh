@@ -12,10 +12,11 @@
 #   2. `pnpm install --frozen-lockfile` exits 0 although packages/* matches no
 #      member.
 #   3. The setup env seed writes apps/web/.env.
-#   4. typecheck, lint, test:ci, build, Playwright and a dev-server smoke each
-#      exit 0 from the root. The build writes apps/web/build. The test run
-#      reports at least as many test files as the fresh project's tree holds,
-#      derived here, because test:ci passes when it finds none.
+#   4. typecheck, lint, test:ci, build, build-storybook, Playwright and a
+#      dev-server smoke each exit 0 from the root. The build writes
+#      apps/web/build. The test run reports at least as many test files as the
+#      fresh project's tree holds, derived here, because test:ci passes when it
+#      finds none.
 #
 # Layer 0: needs host pnpm and network access for the install and Chromium.
 set -euo pipefail
@@ -82,6 +83,9 @@ RAN_TEST_FILES="$(node -e '
 run_pnpm_steps fresh- "fresh project" build
 [ -d "$FRONTEND/build" ] \
   || { fail "the build wrote no apps/web/build"; exit 1; }
+
+# Its own step: the specs below do not use Storybook, so `pnpm pw` skips it.
+run_pnpm_steps fresh- "fresh project" build-storybook
 
 log "pnpm pw"
 run_logged "pnpm pw" "$WORK/pw.log" \

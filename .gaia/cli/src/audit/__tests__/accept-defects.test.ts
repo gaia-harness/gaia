@@ -250,11 +250,15 @@ describe('an accept whose text the comment withholds', () => {
   });
 
   test.each([
-    ['one line', [4], 'a security finding'],
-    ['several lines on one head', [4, 40], '2 security findings'],
+    ['one line', [4], 'Diverted security findings: 1, 1 not fixed'],
+    [
+      'several lines on one head',
+      [4, 40],
+      'Kept by decision: 2 security findings',
+    ],
   ])(
     'raised again under words accepted as security, it is still counted, accepted at %s',
-    (_name, lines, noun) => {
+    (_name, lines, counted) => {
       const accepts = lines.map((line) =>
         accepted(EARLIER, line, {isScopeExceeded: true})
       );
@@ -294,7 +298,7 @@ describe('an accept whose text the comment withholds', () => {
 
       expect(comment).not.toContain(words);
       expect(comment).not.toContain(MAJOR.finding.summary);
-      expect(comment).toContain(`Kept by decision: ${noun}`);
+      expect(comment).toContain(counted);
       expect(comment).not.toContain(NO_RESIDUALS);
     }
   );

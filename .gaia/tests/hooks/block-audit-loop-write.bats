@@ -561,6 +561,12 @@ assert_recorder_denied() {
     "Bash~while bash $GRANT_RECORDER; do :; done~~"
     "Bash~until bash $GRANT_RECORDER; do :; done~~"
     "Bash~bash -eu -o pipefail $GRANT_RECORDER~~"
+    "Bash~bash -euo pipefail $GRANT_RECORDER~~"
+    "Bash~bash -O extglob $GRANT_RECORDER~~"
+    "Bash~zsh -opipefail $GRANT_RECORDER~~"
+    "Bash~zsh -O $GRANT_RECORDER~~"
+    "Bash~zsh -opipefail -o errexit $GRANT_RECORDER~~"
+    "Bash~bash --norc $GRANT_RECORDER~~"
     "Bash~FOO=1 \"$GRANT_RECORDER\" < /dev/null~~"
     "Bash~echo hi${nl}bash $GRANT_RECORDER~~"
     "Bash~bash \"$FIX/My Repo/.claude/hooks/audit-loop-grant.sh\" < p.json~~"
@@ -585,6 +591,7 @@ assert_recorder_denied() {
     "Bash~git -C $MAIN log --oneline -- .claude/hooks/audit-loop-grant.sh~~"
     "Bash~shellcheck .claude/hooks/audit-loop-grant.sh~~"
     "Bash~bash -n .claude/hooks/audit-loop-grant.sh~~"
+    "Bash~zsh -opipefail -n .claude/hooks/audit-loop-grant.sh~~"
     "Bash~cat .claude/hooks/audit-loop-grant.sh~~"
     "Bash~grep -n audit-loop-grant.sh .claude/settings.json~~"
   )
@@ -1079,6 +1086,24 @@ assert_recorder_run_denied_and_staging_allowed() {
   invoke_hook "$(command_payload Bash "bash .gaia/scripts/audit-loop-grant.sh" "$MAIN")" "$scratch_directory/block-audit-loop-write.sh"
   [ "$status" -eq 2 ]
   grep -qF -- 'cannot load lib/safe-read.sh' <<<"$output"
+}
+
+@test "a cut-short lib/safe-read.sh refuses a recorder run rather than allowing the call" {
+  local scratch_directory="$BATS_TEST_TMPDIR/cut-short-safe-read-lib" shell
+  mkdir -p "$scratch_directory"
+  cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$scratch_directory/lib"
+  # A conflict marker above the last function leaves the earlier ones defined.
+  awk '/^gaia_safe_read_lines\(\)/ { print "<<<<<<< HEAD" } { print }' \
+    "$HOOKS_SOURCE_DIRECTORY/lib/safe-read.sh" >"$scratch_directory/lib/safe-read.sh"
+  grep -q '^<<<<<<<' "$scratch_directory/lib/safe-read.sh" || return 1
+  cp "$HOOKS_SOURCE_DIRECTORY/block-audit-loop-write.sh" "$scratch_directory/"
+  command_payload Bash 'bash "my dir/audit-loop-grant.sh"' "$MAIN" >"$BATS_TEST_TMPDIR/payload"
+  for shell in /bin/bash "$(command -v bash)"; do
+    echo "case: $shell"
+    run "$shell" "$scratch_directory/block-audit-loop-write.sh" <"$BATS_TEST_TMPDIR/payload"
+    [ "$status" -eq 2 ] || return 1
+    [[ "$output" == *'cannot load lib/safe-read.sh'* ]] || return 1
+  done
 }
 
 @test "an ordinary Bash call runs no jq at all" {

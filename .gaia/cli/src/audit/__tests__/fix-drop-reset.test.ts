@@ -1,7 +1,13 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
-import {namingE, second, treeWorld} from './fix-drop-world.js';
+import {
+  namingE,
+  RAN_AGAIN,
+  second,
+  stopsAtRerun,
+  treeWorld,
+} from './fix-drop-world.js';
 import {
   commits,
   finding,
@@ -50,6 +56,7 @@ const overrunBeside = (
         },
       ],
     }),
+    stopsAtRerun,
   ]);
 
   return {
@@ -61,17 +68,54 @@ const overrunBeside = (
 
 describe('a fix no finding’s drop can isolate resets the whole round', () => {
   test.each([
-    ['a security target', {isSecurity: true}],
+    ['a security target', {isSecurity: true}, RAN_AGAIN],
     [
       'declared security behaviors',
       {behaviors: [{behavior: 'only owners read', kind: 'access'}]},
+      RAN_AGAIN,
     ],
-    ['every target dropped', {otherPaths: ['src/a.ts', 'src/c.ts']}],
-  ])('with %s', async (_kind, overrides) => {
+    [
+      'every target dropped, and nothing left to run again for',
+      {otherPaths: ['src/a.ts', 'src/c.ts']},
+      'a fix went past its scope budget',
+    ],
+  ])('with %s', async (_kind, overrides, ending) => {
     const {run, world} = overrunBeside(overrides);
 
-    await expect(run).rejects.toBeInstanceOf(AuditStop);
+    await expect(run).rejects.toThrow(ending);
     expect(commits(world)).toHaveLength(0);
+  });
+
+  test('but one marked security only by its words is dropped or kept like any other', async () => {
+    const {effects, world} = treeWorld();
+    const worded = finding({isFlaggedSecurity: false, isSecurity: true});
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+        entries: [
+          {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/d.ts', 'src/c.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+          },
+        ],
+      }),
+    ]);
+    const context = flowContext(effects, call);
+    const targets = [worded, second()];
+
+    context.state.findings = [
+      finding({file: 'src/flagged.ts', id: 'review#9', isSecurity: true}),
+      ...targets,
+    ];
+    await runFix(context, 'round-1', targets);
+
+    expect(commits(world)).toHaveLength(1);
+    expect(targets.map(({outcome}) => outcome)).toEqual([
+      'fixed',
+      'scope-exceeded',
+    ]);
   });
 
   test('with a shared path a dropped entry also lists', async () => {
@@ -80,7 +124,7 @@ describe('a fix no finding’s drop can isolate resets the whole round', () => {
       sharedPaths: ['CHANGELOG.md'],
     });
 
-    await expect(run).rejects.toBeInstanceOf(AuditStop);
+    await expect(run).rejects.toThrow(RAN_AGAIN);
     expect(commits(world)).toHaveLength(0);
   });
 
@@ -103,11 +147,12 @@ describe('a fix no finding’s drop can isolate resets the whole round', () => {
           },
         ],
       }),
+      stopsAtRerun,
     ]);
 
     await expect(
       runFix(flowContext(effects, call), 'round-1', targets)
-    ).rejects.toBeInstanceOf(AuditStop);
+    ).rejects.toThrow(RAN_AGAIN);
     expect(commits(world)).toHaveLength(0);
   });
 
@@ -128,11 +173,12 @@ describe('a fix no finding’s drop can isolate resets the whole round', () => {
           },
         ],
       }),
+      stopsAtRerun,
     ]);
 
     await expect(
       runFix(flowContext(effects, call), 'round-1', targets)
-    ).rejects.toBeInstanceOf(AuditStop);
+    ).rejects.toThrow(RAN_AGAIN);
     expect(commits(world)).toHaveLength(0);
   });
 
@@ -156,11 +202,12 @@ describe('a fix no finding’s drop can isolate resets the whole round', () => {
 
         return overrun(spec);
       },
+      stopsAtRerun,
     ]);
 
     await expect(
       runFix(flowContext(effects, call), 'round-1', targets)
-    ).rejects.toBeInstanceOf(AuditStop);
+    ).rejects.toThrow(RAN_AGAIN);
     expect(commits(world)).toHaveLength(0);
   });
 
@@ -182,11 +229,12 @@ describe('a fix no finding’s drop can isolate resets the whole round', () => {
           },
         ],
       }),
+      stopsAtRerun,
     ]);
 
     await expect(
       runFix(flowContext(effects, call), 'round-1', targets)
-    ).rejects.toBeInstanceOf(AuditStop);
+    ).rejects.toThrow(RAN_AGAIN);
     expect(commits(world)).toHaveLength(0);
   });
 
@@ -208,11 +256,12 @@ describe('a fix no finding’s drop can isolate resets the whole round', () => {
           },
         ],
       }),
+      stopsAtRerun,
     ]);
 
     await expect(
       runFix(flowContext(effects, call), 'round-1', targets)
-    ).rejects.toBeInstanceOf(AuditStop);
+    ).rejects.toThrow(RAN_AGAIN);
     expect(commits(world)).toHaveLength(0);
     expect(targets.map((target) => target.outcome)).toEqual([
       'open',
@@ -242,6 +291,7 @@ describe('a fix no finding’s drop can isolate resets the whole round', () => {
           },
         ],
       }),
+      stopsAtRerun,
     ]);
 
     await expect(
@@ -250,7 +300,7 @@ describe('a fix no finding’s drop can isolate resets the whole round', () => {
         'round-1',
         targets
       )
-    ).rejects.toBeInstanceOf(AuditStop);
+    ).rejects.toThrow(RAN_AGAIN);
     expect(commits(world)).toHaveLength(0);
     expect(targets.map((target) => target.outcome)).toEqual([
       'open',
@@ -276,11 +326,12 @@ describe('a fix no finding’s drop can isolate resets the whole round', () => {
         changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
         entries: [kept, {...charged, changed_paths: ['src/d.ts', 'src/c.ts']}],
       }),
+      stopsAtRerun,
     ]);
 
     await expect(
       runFix(flowContext(effects, call), 'round-1', targets)
-    ).rejects.toBeInstanceOf(AuditStop);
+    ).rejects.toThrow(RAN_AGAIN);
     expect(commits(world)).toHaveLength(0);
   });
 

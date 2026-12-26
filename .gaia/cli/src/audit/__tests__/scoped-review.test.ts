@@ -73,6 +73,7 @@ const contextFor = (
   return {
     auditFolder: FOLDER,
     base: BASE,
+    branch: 'feat/x',
     briefFile: `${FOLDER}/brief.md`,
     call: async () => {
       throw new Error('no model call');
@@ -479,7 +480,12 @@ describe('a fix review', () => {
 
       context.state.findings.push(
         finding({isSecurity: true}),
-        finding({file: 'src/b.ts', id: 'review#2', outcome: 'refuted'}),
+        finding({
+          file: 'src/b.ts',
+          id: 'review#2',
+          outcome: 'refuted',
+          summary: 'another file',
+        }),
         // Unmarked, but in the security finding's file.
         finding({file: './src/a.ts', id: 'review#3'})
       );

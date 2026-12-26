@@ -6,18 +6,47 @@
  * driver's environment.
  */
 import path from 'node:path';
-import {parseChildOutput, refusalOf} from './child-output.js';
+import {unfinishedPark} from './audit-stop.js';
+import {judgeExit, outputOf, parseChildOutput} from './child-output.js';
 import type {Effects} from './effects.js';
 import {agentDefinitionArgument} from './machinery.js';
-import {usageBuckets} from './model-usage.js';
-import type {Finding, ModelCallRecord} from './state.js';
+import {ownSpend, usageBuckets} from './model-usage.js';
+import type {ModelCallRecord} from './state.js';
 import {appendEvent} from './state.js';
 import type {ChildRegistry} from './supervise.js';
-import {superviseChild} from './supervise.js';
+import {DEADLINE_EXIT_CODE, superviseChild} from './supervise.js';
+import {setAsideStrayFiles, snapshotTree} from './tree-check.js';
+
+/**
+ * What runs beside a reading call. It may write to the tree for a moment, so
+ * the tree after the call is compared with how it stood before this started,
+ * and a changed one is compared once more after this settles. It must never
+ * wait on the call.
+ */
+export type Beside = {
+  /**
+   * Whether its failure says it changed the tree itself, so the call keeps its
+   * own answer instead of parking for that change.
+   */
+  isOwnTreeChange?: (failure: unknown) => boolean;
+  settled: Promise<unknown>;
+  /** `snapshotTree` from before it started. */
+  treeBefore: string;
+};
 
 export type CallResult = {
+  /** Set when a call that was stopped, or ended with no result, left a process running, or when that could not be ruled out. */
+  hasSurvivors?: boolean;
+  /** Set when the child printed no result: it was stopped, died partway or exited 0 without one. */
+  isCutOff?: boolean;
   isOk: boolean;
   isRateLimited: boolean;
+  /** Set when this is the second try of a call whose first one failed (`callWithRetry`): its caller makes no other. */
+  isRetried?: boolean;
+  /** Set when the call was stopped at its deadline, or for writing nothing, before it printed a successful result. */
+  isTimedOut?: boolean;
+  /** When the limit that refused the call ends, in milliseconds since the epoch, if the call was told. */
+  limitResetsAt?: number;
   record: ModelCallRecord;
   result: string;
   structured: unknown;
@@ -25,14 +54,24 @@ export type CallResult = {
 
 export type CallSpec = {
   agent?: string;
+  beside?: Beside;
   /** Deadline in seconds; `deadlineSecondsFor` gives the per-kind default. */
   deadlineSeconds: number;
+  /** Set on a caller's own second try, which is never tried again. */
+  isFinalTry?: boolean;
   jsonSchema?: object;
   /** The log label: review, distiller, fixer, ... */
   kind: string;
   /** The step's display name; the progress status shows its stage part (`stageOf`). */
   label: string;
   model?: string;
+  /** Set when the caller itself tries again a call that ran out of time or died with no result. */
+  ownsTimeoutRetry?: boolean;
+  /**
+   * Undoes what a failed first try left behind and returns the second try's
+   * prompt. Every call that writes to the tree needs one.
+   */
+  prepareRetry?: () => string;
   prompt: string;
   /** A session id to continue, for a fixer or writer continuation. */
   resume?: string;
@@ -40,6 +79,12 @@ export type CallSpec = {
   /** The file stem under `calls/`, unique per call in one audit. */
   step: string;
   tools?: string;
+  /**
+   * `snapshotTree` of the tree a reading call must leave, taken once for
+   * both tries of a call, or for all the calls that run together. By default
+   * the call takes its own.
+   */
+  treeBefore?: string;
 };
 
 /** The settings and instructions files every child shape draws on. */
@@ -59,6 +104,8 @@ export type ModelContext = {
   instructionsFile?: string;
   /** The merge-base copy of the trusted machinery, where agent definitions load from. */
   machineryRoot: string;
+  /** Whether a published reason may name a file; absent, none may. */
+  mayNameFiles?: () => boolean;
   /** Told of each call's record before the tree check can park the audit. */
   onRecord?: (record: ModelCallRecord) => void;
   /** The read-only rows from `print_child_settings` over the base's settings. */
@@ -72,43 +119,11 @@ export type ModelContext = {
 /** The child shapes: what a call may touch decides its flags. */
 type CallShape = 'agentRead' | 'agentWrite' | 'readOnly';
 
-/**
- * Thrown to stop the audit: `parked` with a park reason, or `interrupted` by
- * a rate limit or a signal to the driver. A park that stopped on findings
- * names them, so a person can accept each as by design. `isUnfinishedOnly`
- * marks a park whose reason does not itself block the merge; on any other the
- * summary comment never says nothing does. `isReasonShown` marks one whose
- * reason the comment gives beside its findings.
- */
-export class AuditStop extends Error {
-  readonly isReasonShown: boolean = false;
+const TREE_CHANGED = 'a read-only step changed the tree';
 
-  readonly isUnfinishedOnly: boolean = false;
-
-  constructor(
-    readonly verdict: 'interrupted' | 'parked',
-    message: string,
-    readonly stopping: readonly Finding[] = []
-  ) {
-    super(message);
-  }
-}
-
-/** A park on no finding, for a reason that kept the audit from finishing and does not itself block the merge. */
-export const unfinishedPark = (reason: string): AuditStop =>
-  Object.assign(new AuditStop('parked', reason), {isUnfinishedOnly: true});
-
-/** A park on findings whose reason says what their rows cannot. It is published, so it never describes a security finding. */
-export const explainedPark = (
-  reason: string,
-  stopping: readonly Finding[]
-): AuditStop =>
-  Object.assign(new AuditStop('parked', reason, stopping), {
-    isReasonShown: true,
-  });
-
-// Fix steps edit, run tests and re-run the gate, so they get twice the
-// default; every other non-review call reads and reasons only.
+// The default is a chosen bound, not a measured one. Most calls under it read
+// and reason only, but some, such as the PR review, run commands too. Fix steps
+// edit, run tests and re-run the gate, so they get twice the default.
 const FIX_DEADLINE_SECONDS = 1800;
 const DEFAULT_DEADLINE_SECONDS = 900;
 const FIX_KINDS = new Set(['fixer', 'security-writer']);
@@ -120,6 +135,13 @@ const FIX_KINDS = new Set(['fixer', 'security-writer']);
  * the branch.
  */
 const REVIEW_TIMEOUT_SECONDS = 1080;
+
+/**
+ * How long a call that streams may write nothing before it counts as hung. One
+ * command can hold a call for ten minutes, Claude Code's own limit, and a
+ * version that prints no progress meanwhile is silent for all of them.
+ */
+export const SILENCE_LIMIT_SECONDS = 720;
 
 /**
  * The oldest `claude` the audit runs on: `--max-findings` and the
@@ -233,25 +255,6 @@ export const shapeArguments = (spec: CallSpec, files: ChildFiles): string[] => {
   return argv;
 };
 
-/**
- * Branch, HEAD, tree and porcelain: a read-only call must leave all four.
- * `untracked: 'no'` leaves out untracked files, for a call allowed to run
- * tests that write their own output.
- */
-export const snapshotTree = (
-  effects: Effects,
-  root: string,
-  untracked: 'all' | 'no' = 'all'
-): string =>
-  [
-    ['branch', '--show-current'],
-    ['rev-parse', 'HEAD'],
-    ['rev-parse', 'HEAD^{tree}'],
-    ['status', '--porcelain', `--untracked-files=${untracked}`],
-  ]
-    .map((args) => effects.run('git', ['-C', root, ...args]).stdout)
-    .join('\0');
-
 /** One supervised model call, its files under `calls/<step>.*`. */
 export const callModel = async (
   context: ModelContext,
@@ -260,17 +263,22 @@ export const callModel = async (
   const {auditFolder, effects, machineryRoot, root} = context;
   const base = path.join(auditFolder, 'calls', spec.step);
   const isReading = spec.shape !== 'agentWrite';
-  const before = isReading ? snapshotTree(effects, root) : '';
+  const before =
+    isReading ?
+      (spec.treeBefore ??
+      spec.beside?.treeBefore ??
+      snapshotTree(effects, root))
+    : '';
   const started = effects.now().getTime();
 
   effects.mkdir(path.dirname(base));
   effects.writeFile(`${base}.prompt.txt`, spec.prompt);
 
+  const printing = outputOf(spec.kind);
   const argv = [
     '-p',
     spec.prompt,
-    '--output-format',
-    'json',
+    ...printing.argv,
     '--strict-mcp-config',
     ...shapeArguments(spec, context),
     ...(spec.agent === undefined ?
@@ -283,30 +291,61 @@ export const callModel = async (
         }),
       ]),
   ];
+  const outputFile = `${base}.out.json`;
+  const stopped = {isSilent: false, survivors: new Set<number>()};
   const exitCode = await superviseChild(
-    context,
-    () =>
+    {
+      ...context,
+      hasResult: () => !parseChildOutput(effects.readFile(outputFile)).isCutOff,
+      ...(printing.isStreamed && {
+        silence: {
+          onStop: () => {
+            stopped.isSilent = true;
+          },
+          seconds: SILENCE_LIMIT_SECONDS,
+          written: () => effects.readFile(outputFile)?.length ?? 0,
+        },
+      }),
+      survivors: stopped.survivors,
+    },
+    (callEnvironment) =>
       effects.spawnDetached({
         args: argv,
         command: 'claude',
         cwd: root,
-        env: {...process.env, GAIA_AUDIT_CHILD: '1'},
+        env: {
+          ...process.env,
+          ...callEnvironment,
+          // Calls almost never pause for 5 minutes between requests, and a
+          // 1-hour cache write, the default on a subscription, costs more. A
+          // lifetime in the user's settings would beat
+          // CLAUDE_CODE_PROMPT_CACHE_TTL set here.
+          FORCE_PROMPT_CACHING_5M: '1',
+          GAIA_AUDIT_CHILD: '1',
+        },
         stderrFile: `${base}.stderr.txt`,
-        stdoutFile: `${base}.out.json`,
+        stdoutFile: outputFile,
       }),
     spec.deadlineSeconds
   );
-  const output = parseChildOutput(effects.readFile(`${base}.out.json`));
-  const result = typeof output.result === 'string' ? output.result : '';
+  const printed = effects.readFile(outputFile);
+  const output = parseChildOutput(printed);
+  const sessionId = output.session_id ?? '';
   const record: ModelCallRecord = {
-    cliCostUsd: output.total_cost_usd ?? 0,
+    ...ownSpend(
+      context,
+      {
+        cliCostUsd: output.total_cost_usd ?? 0,
+        usageByModel: usageBuckets(output.modelUsage),
+      },
+      {resumed: spec.resume, sessionId}
+    ),
     exitCode,
     kind: spec.kind,
     label: spec.label,
     model: spec.model ?? (spec.agent ? `agent:${spec.agent}` : 'default'),
-    sessionId: output.session_id ?? '',
+    sessionId,
     step: spec.step,
-    usageByModel: usageBuckets(output.modelUsage),
     wallSeconds: Math.round((effects.now().getTime() - started) / 1000),
   };
 
@@ -314,20 +353,43 @@ export const callModel = async (
     ...record,
     callKind: record.kind,
     kind: 'model-call',
+    ...(stopped.isSilent && {isSilent: true}),
   });
   context.onRecord?.(record);
 
-  if (isReading && snapshotTree(effects, root) !== before) {
-    throw unfinishedPark('a read-only step changed the tree');
+  const isTreeChanged = (): boolean =>
+    isReading && snapshotTree(effects, root) !== before;
+  let isChanged = isTreeChanged();
+  // A failed call beside this one stops the audit whatever happens here.
+  let isRetryUseful = true;
+
+  if (isChanged && spec.beside !== undefined) {
+    const [beside] = await Promise.allSettled([spec.beside.settled]);
+
+    isRetryUseful = beside.status === 'fulfilled';
+    isChanged =
+      !(
+        beside.status === 'rejected' &&
+        spec.beside.isOwnTreeChange?.(beside.reason) === true
+      ) && isTreeChanged();
   }
 
-  const isError = exitCode !== 0 || output.is_error === true;
+  if (isChanged) {
+    throw Object.assign(unfinishedPark(TREE_CHANGED), {
+      isStrayFilesOnly:
+        isRetryUseful && setAsideStrayFiles(context, {before, step: spec.step}),
+    });
+  }
 
   return {
-    isOk: !isError,
-    isRateLimited: isError && refusalOf(output) !== undefined,
+    ...judgeExit(output, {
+      exitCode,
+      isStopped: exitCode === DEADLINE_EXIT_CODE,
+      printed,
+    }),
+    hasSurvivors: stopped.survivors.size > 0,
     record,
-    result,
+    result: typeof output.result === 'string' ? output.result : '',
     structured: output.structured_output,
   };
 };

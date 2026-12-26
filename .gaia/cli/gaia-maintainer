@@ -983,10 +983,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path42) {
-  if (!path42)
+function getElementAtPath(obj, path44) {
+  if (!path44)
     return obj;
-  return path42.reduce((acc, key) => acc?.[key], obj);
+  return path44.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -1326,11 +1326,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path42, issues) {
+function prefixIssues(path44, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path42);
+    iss.path.unshift(path44);
     return iss;
   });
 }
@@ -1792,16 +1792,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path42 = []) => {
+  const processError = (error63, path44 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path42, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path44, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path42, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path44, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path42, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path44, ...issue2.path]);
       } else {
-        const fullpath = [...path42, ...issue2.path];
+        const fullpath = [...path44, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -1840,17 +1840,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path42 = []) => {
+  const processError = (error63, path44 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path42, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path44, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path42, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path44, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path42, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path44, ...issue2.path]);
       } else {
-        const fullpath = [...path42, ...issue2.path];
+        const fullpath = [...path44, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -1889,8 +1889,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path42 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path42) {
+  const path44 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path44) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -5241,7 +5241,7 @@ function isRecursive(inst, stack, resolve) {
     return PROVEN;
   stack.add(inst);
   let result = NONE;
-  const check2 = (child) => {
+  const check3 = (child) => {
     if (result !== PROVEN && child?._zod) {
       const answer = isRecursive(child, stack, resolve);
       if (answer > result)
@@ -5270,32 +5270,32 @@ function isRecursive(inst, stack, resolve) {
     case "object": {
       const raw = rawShape(def);
       merge2(raw ? shape(raw, true) : ASSUMED);
-      check2(def.catchall);
+      check3(def.catchall);
       break;
     }
     case "array":
-      check2(def.element);
+      check3(def.element);
       break;
     case "tuple":
       for (const el of def.items)
-        check2(el);
-      check2(def.rest);
+        check3(el);
+      check3(def.rest);
       break;
     case "record":
     case "map":
-      check2(def.keyType);
-      check2(def.valueType);
+      check3(def.keyType);
+      check3(def.valueType);
       break;
     case "set":
-      check2(def.valueType);
+      check3(def.valueType);
       break;
     case "union":
       for (const el of def.options)
-        check2(el);
+        check3(el);
       break;
     case "intersection":
-      check2(def.left);
-      check2(def.right);
+      check3(def.left);
+      check3(def.right);
       break;
     case "optional":
     case "nullable":
@@ -5306,15 +5306,15 @@ function isRecursive(inst, stack, resolve) {
     case "nonoptional":
     case "promise":
     case "success":
-      check2(def.innerType);
+      check3(def.innerType);
       break;
     case "pipe":
-      check2(def.in);
-      check2(def.out);
+      check3(def.in);
+      check3(def.out);
       break;
     case "function":
-      check2(def.input);
-      check2(def.output);
+      check3(def.input);
+      check3(def.output);
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
@@ -5355,10 +5355,10 @@ function isRecursive(inst, stack, resolve) {
         if (!value || typeof value !== "object")
           continue;
         if (value._zod)
-          check2(value);
+          check3(value);
         else if (Array.isArray(value))
           for (const el of value)
-            check2(el);
+            check3(el);
       }
     }
   }
@@ -13304,8 +13304,8 @@ function generateChecks(doc, ctx, schema, accessor) {
   if (!schemaChecks || schemaChecks.length === 0)
     return accessor;
   let currentAccessor = accessor;
-  for (const check2 of schemaChecks) {
-    const def = check2._zod.def;
+  for (const check3 of schemaChecks) {
+    const def = check3._zod.def;
     if (def.when && !WHEN_DEFAULTED_CHECKS.has(def.check)) {
       throw new ZodCompileUnsupportedError(`check with a custom "when" condition`);
     }
@@ -13353,7 +13353,7 @@ function generateChecks(doc, ctx, schema, accessor) {
         currentAccessor = generateStringFormatCheck(doc, ctx, def, currentAccessor);
         break;
       case "custom":
-        currentAccessor = generateCustomRefineCheck(doc, ctx, check2, currentAccessor);
+        currentAccessor = generateCustomRefineCheck(doc, ctx, check3, currentAccessor);
         break;
       case "bigint_format":
         generateBigIntFormatCheck(doc, def, currentAccessor);
@@ -13369,7 +13369,7 @@ function generateChecks(doc, ctx, schema, accessor) {
         break;
       case "overwrite": {
         const newAccessor = newVar(ctx);
-        generateOverwriteCheck(doc, ctx, check2, currentAccessor, newAccessor);
+        generateOverwriteCheck(doc, ctx, check3, currentAccessor, newAccessor);
         currentAccessor = newAccessor;
         break;
       }
@@ -13492,8 +13492,8 @@ function generatePropertyCheck(doc, ctx, def, accessor) {
   const propAccessor = `${accessor}[${JSON.stringify(def.property)}]`;
   generateCheck(doc, ctx, def.schema, propAccessor);
 }
-function generateOverwriteCheck(doc, ctx, check2, currentAccessor, newAccessor) {
-  const tx = check2._zod.def.tx;
+function generateOverwriteCheck(doc, ctx, check3, currentAccessor, newAccessor) {
+  const tx = check3._zod.def.tx;
   if (!tx) {
     throw new ZodCompileUnsupportedError("overwrite check without a transform function");
   }
@@ -13509,8 +13509,8 @@ function throwAsync() {
 function pushIssue(issue2) {
   this.issues.push(issue2);
 }
-function generateCustomRefineCheck(doc, ctx, check2, accessor) {
-  const def = check2._zod.def;
+function generateCustomRefineCheck(doc, ctx, check3, accessor) {
+  const def = check3._zod.def;
   if (def.fn) {
     if (isAsyncFunction(def.fn)) {
       throw new ZodCompileAsyncError("z.compile: async .refine() predicates are not supported");
@@ -13523,11 +13523,11 @@ function generateCustomRefineCheck(doc, ctx, check2, accessor) {
     doc.write(`if (!${resVar}) return INVALID;`);
     return accessor;
   }
-  if (check2._zod.check) {
-    if (isAsyncFunction(check2._zod.check)) {
+  if (check3._zod.check) {
+    if (isAsyncFunction(check3._zod.check)) {
       throw new ZodCompileAsyncError("z.compile: async .superRefine() / check functions are not supported");
     }
-    const checkFn = check2._zod.check;
+    const checkFn = check3._zod.check;
     const helperFn = (value) => {
       const fakePayload = { value, issues: [], addIssue: pushIssue };
       const result = checkFn(fakePayload);
@@ -14149,8 +14149,8 @@ function generateNullableCheck(doc, ctx, schema, accessor, buildsValue = true) {
   return outputVar;
 }
 function generateSizeGate(doc, schema, size) {
-  for (const [max, check2] of sizeCaps(schema._zod.def.checks)) {
-    doc.write(`if (${size} > ${numericOperand(max, check2._zod.def.check)}) return INVALID;`);
+  for (const [max, check3] of sizeCaps(schema._zod.def.checks)) {
+    doc.write(`if (${size} > ${numericOperand(max, check3._zod.def.check)}) return INVALID;`);
   }
 }
 function generateArrayCheck(doc, ctx, schema, accessor, buildsValue = true) {
@@ -17450,8 +17450,8 @@ var ZodType = /* @__PURE__ */ $constructor("ZodType", (inst, def) => {
     reg.add(this, meta3);
     return this;
   },
-  refine(check2, params) {
-    return this.check(refine(check2, params));
+  refine(check3, params) {
+    return this.check(refine(check3, params));
   },
   superRefine(refinement, params) {
     return this.check(superRefine(refinement, params));
@@ -19028,13 +19028,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path42 = ref.slice(1).split("/").filter(Boolean);
-  if (path42.length === 0) {
+  const path44 = ref.slice(1).split("/").filter(Boolean);
+  if (path44.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path42[0] === defsKey) {
-    const key = path42[1] === void 0 ? void 0 : decodeJSONPointerSegment(path42[1]);
+  if (path44[0] === defsKey) {
+    const key = path44[1] === void 0 ? void 0 : decodeJSONPointerSegment(path44[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -20152,12 +20152,12 @@ var spliceGeneratedSpan = (pageText, span) => {
   ].join("\n");
 };
 var parseArgs = (argv) => {
-  let check2 = false;
+  let check3 = false;
   let repoRoot;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === "--check") {
-      check2 = true;
+      check3 = true;
     } else if (token === "--repo-root") {
       const value = takeNonFlagValue(argv, index + 1, "--repo-root");
       if (!value.ok) {
@@ -20179,7 +20179,7 @@ var parseArgs = (argv) => {
       return { code: EXIT_CODES.INVALID_ARGUMENTS };
     }
   }
-  return { check: check2, repoRoot };
+  return { check: check3, repoRoot };
 };
 var PAGE_RELATIVE_PATH = "wiki/concepts/GitHub Labels.md";
 var run = (argv) => {
@@ -21854,7 +21854,7 @@ var BARE_FLAGS = {
 var validateFlagCombination = (state) => {
   const {
     allowUndecided,
-    check: check2,
+    check: check3,
     json: json2,
     outPath,
     ships,
@@ -21863,19 +21863,19 @@ var validateFlagCombination = (state) => {
     withholds
   } = state;
   const hasAnswers = allowUndecided || ships.length > 0 || withholds.length > 0 || withdraws.length > 0;
-  if (check2 && (outPath !== void 0 || stdout || hasAnswers)) {
+  if (check3 && (outPath !== void 0 || stdout || hasAnswers)) {
     return {
       message: "--check is incompatible with --out / --stdout / --ship / --withhold / --withdraw / --allow-undecided",
       ok: false
     };
   }
-  if (!check2 && json2) {
+  if (!check3 && json2) {
     return { message: "--json requires --check", ok: false };
   }
   return {
     flags: {
       allowUndecided,
-      check: check2,
+      check: check3,
       json: json2,
       outPath,
       ships,
@@ -22334,7 +22334,7 @@ var run8 = (argv, options = {}) => {
   const cwd = options.cwd ?? process.cwd();
   const {
     allowUndecided,
-    check: check2,
+    check: check3,
     json: json2,
     outPath,
     ships,
@@ -22342,7 +22342,7 @@ var run8 = (argv, options = {}) => {
     withdraws,
     withholds
   } = parsed.flags;
-  if (check2) return runCheck(cwd, options.generatedAt, json2);
+  if (check3) return runCheck(cwd, options.generatedAt, json2);
   const snapshot = trySnapshotOrReport(cwd, options.generatedAt);
   if (snapshot === null) return UNEXPECTED_EXIT5;
   const errors = validateAnswers(
@@ -26581,8 +26581,8 @@ var globToRegex = (glob) => {
 var matchesAnyGlob = (relativePath, globs) => globs.some((glob) => globToRegex(glob).test(relativePath));
 
 // src/release/scrub-leak-scan.ts
-var trackLineAllowlist = (check2) => {
-  const entries = (check2["line-allowlist"] ?? []).map(
+var trackLineAllowlist = (check3) => {
+  const entries = (check3["line-allowlist"] ?? []).map(
     (raw) => [raw, new RegExp(raw)]
   );
   const unmatched = new Set(entries.map(([raw]) => raw));
@@ -26598,17 +26598,17 @@ var trackLineAllowlist = (check2) => {
       return allowed;
     },
     unused: () => [...unmatched].map((entry) => ({
-      check: check2.id,
+      check: check3.id,
       entry,
       kind: "line-allowlist"
     }))
   };
 };
-var isInCheckScope = (relativePath, check2, scopeSkip) => matchesAnyGlob(relativePath, check2.scope) && !matchesAnyGlob(relativePath, check2["path-allowlist"] ?? []) && !matchesAnyGlob(relativePath, scopeSkip);
-var scanForLeaks = ({ allowlist, check: check2, files, scopeSkip, stagingRoot }, findLeaksInLine) => {
+var isInCheckScope = (relativePath, check3, scopeSkip) => matchesAnyGlob(relativePath, check3.scope) && !matchesAnyGlob(relativePath, check3["path-allowlist"] ?? []) && !matchesAnyGlob(relativePath, scopeSkip);
+var scanForLeaks = ({ allowlist, check: check3, files, scopeSkip, stagingRoot }, findLeaksInLine) => {
   const leaks = [];
   for (const relativePath of files) {
-    if (isInCheckScope(relativePath, check2, scopeSkip)) {
+    if (isInCheckScope(relativePath, check3, scopeSkip)) {
       const source = readFileSync14(path15.join(stagingRoot, relativePath), "utf8");
       for (const [index, line] of source.split("\n").entries()) {
         if (!allowlist.isAllowed(line)) {
@@ -26620,13 +26620,13 @@ var scanForLeaks = ({ allowlist, check: check2, files, scopeSkip, stagingRoot },
   return leaks;
 };
 var runLeakCheck = (args) => {
-  const { check: check2 } = args;
-  const pattern = new RegExp(check2.pattern);
+  const { check: check3 } = args;
+  const pattern = new RegExp(check3.pattern);
   return scanForLeaks(args, (line, lineNumber, relativePath) => {
     const match = pattern.exec(line);
     return match === null ? [] : [
       {
-        check: check2.id,
+        check: check3.id,
         file: relativePath,
         line: lineNumber,
         match: match[0]
@@ -26638,7 +26638,7 @@ var runLeakCheck = (args) => {
 // src/release/scrub-derived-checks.ts
 var RELEASE_EXCLUDE_PATH = ".gaia/release-exclude";
 var WORKFLOWS_DIR = ".github/workflows";
-var isDerivedCheck = (check2) => "derive" in check2;
+var isDerivedCheck = (check3) => "derive" in check3;
 var slugFromPath = (filePath) => path16.basename(filePath, ".md");
 var isDirectory2 = (absolutePath) => {
   try {
@@ -26675,7 +26675,7 @@ var buildExcludedSlugSet = (cwd) => {
 };
 var runDerivedWikilinkCheck = ({
   allowlist,
-  check: check2,
+  check: check3,
   cwd,
   files,
   scopeSkip,
@@ -26683,9 +26683,9 @@ var runDerivedWikilinkCheck = ({
 }) => {
   const excludedSlugs = buildExcludedSlugSet(cwd);
   return scanForLeaks(
-    { allowlist, check: check2, files, scopeSkip, stagingRoot },
+    { allowlist, check: check3, files, scopeSkip, stagingRoot },
     (line, lineNumber, relativePath) => extractWikilinks(line).filter((target) => excludedSlugs.has(target.toLowerCase())).map((target) => ({
-      check: check2.id,
+      check: check3.id,
       file: relativePath,
       line: lineNumber,
       match: `[[${target}]]`
@@ -26706,7 +26706,7 @@ var buildNeverPresentWorkflowSet = (cwd) => {
 };
 var runDerivedWorkflowCheck = ({
   allowlist,
-  check: check2,
+  check: check3,
   cwd,
   files,
   scopeSkip,
@@ -26715,9 +26715,9 @@ var runDerivedWorkflowCheck = ({
   const neverPresent = buildNeverPresentWorkflowSet(cwd);
   if (neverPresent.size === 0) return [];
   return scanForLeaks(
-    { allowlist, check: check2, files, scopeSkip, stagingRoot },
+    { allowlist, check: check3, files, scopeSkip, stagingRoot },
     (line, lineNumber, relativePath) => [...neverPresent].filter((excludedPath) => line.includes(excludedPath)).map((excludedPath) => ({
-      check: check2.id,
+      check: check3.id,
       file: relativePath,
       line: lineNumber,
       match: excludedPath
@@ -26733,7 +26733,7 @@ var isExecutableIn = (cwd) => (relativePath) => {
 };
 var runDerivedRefsCheck = ({
   allowlist,
-  check: check2,
+  check: check3,
   cwd,
   files,
   scopeSkip,
@@ -26744,15 +26744,15 @@ var runDerivedRefsCheck = ({
       readFileSync15(path16.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
     ),
     isExecutable: isExecutableIn(cwd),
-    optOut: check2["ref-opt-out"] ?? [],
+    optOut: check3["ref-opt-out"] ?? [],
     shippedBasenames: new Set(files.map((file2) => path16.basename(file2))),
     tracked: listGitFiles(cwd)
   });
   const matcher = compileExcludedRefMatcher(tokens);
   const leaks = scanForLeaks(
-    { allowlist, check: check2, files, scopeSkip, stagingRoot },
+    { allowlist, check: check3, files, scopeSkip, stagingRoot },
     (line, lineNumber, relativePath) => matcher(line, { markdown: relativePath.endsWith(".md") }).map((match) => ({
-      check: check2.id,
+      check: check3.id,
       file: relativePath,
       line: lineNumber,
       match
@@ -26761,7 +26761,7 @@ var runDerivedRefsCheck = ({
   return {
     leaks,
     warnings: tokens.unusedOptOut.map((entry) => ({
-      check: check2.id,
+      check: check3.id,
       entry,
       kind: "ref-opt-out"
     }))
@@ -27032,25 +27032,25 @@ var findTitleLeaksInFile = (file2, matchers, isAllowed) => {
 };
 var runDerivedTitleCheck = ({
   allowlist,
-  check: check2,
+  check: check3,
   cwd,
   files,
   scopeSkip,
   stagingRoot
 }) => {
-  const optOut = new Set(check2["title-opt-out"]);
+  const optOut = new Set(check3["title-opt-out"]);
   const matchers = [...buildExcludedTitleSet(cwd)].filter((title) => !optOut.has(title)).map((title) => ({ regex: titleToRegex(title), title }));
   if (matchers.length === 0) return [];
   const leaks = [];
   for (const relativePath of files) {
-    if (isInCheckScope(relativePath, check2, scopeSkip)) {
+    if (isInCheckScope(relativePath, check3, scopeSkip)) {
       const content = readFileSync18(
         path19.join(stagingRoot, relativePath),
         "utf8"
       );
       leaks.push(
         ...findTitleLeaksInFile(
-          { content, id: check2.id, path: relativePath },
+          { content, id: check3.id, path: relativePath },
           matchers,
           allowlist.isAllowed
         )
@@ -27097,9 +27097,9 @@ var runLeakChecksForTransform = (transform2, ctx) => {
   const leaks = [];
   const warnings = [];
   const scopeSkip = transform2["scope-skip"] ?? [];
-  for (const check2 of transform2.checks) {
-    const allowlist = trackLineAllowlist(check2);
-    if (isDerivedCheck(check2)) {
+  for (const check3 of transform2.checks) {
+    const allowlist = trackLineAllowlist(check3);
+    if (isDerivedCheck(check3)) {
       const args = {
         allowlist,
         cwd: ctx.cwd,
@@ -27107,21 +27107,21 @@ var runLeakChecksForTransform = (transform2, ctx) => {
         scopeSkip,
         stagingRoot: ctx.stagingDir
       };
-      if (check2.derive === "excluded-titles") {
-        leaks.push(...runDerivedTitleCheck({ check: check2, ...args }));
-      } else if (check2.derive === "excluded-refs") {
-        const result = runDerivedRefsCheck({ check: check2, ...args });
+      if (check3.derive === "excluded-titles") {
+        leaks.push(...runDerivedTitleCheck({ check: check3, ...args }));
+      } else if (check3.derive === "excluded-refs") {
+        const result = runDerivedRefsCheck({ check: check3, ...args });
         leaks.push(...result.leaks);
         warnings.push(...result.warnings);
       } else {
-        const runDerived = check2.derive === "excluded-workflows" ? runDerivedWorkflowCheck : runDerivedWikilinkCheck;
-        leaks.push(...runDerived({ check: check2, ...args }));
+        const runDerived = check3.derive === "excluded-workflows" ? runDerivedWorkflowCheck : runDerivedWikilinkCheck;
+        leaks.push(...runDerived({ check: check3, ...args }));
       }
     } else {
       leaks.push(
         ...runLeakCheck({
           allowlist,
-          check: check2,
+          check: check3,
           files: ctx.stagedFiles,
           scopeSkip,
           stagingRoot: ctx.stagingDir
@@ -27459,7 +27459,7 @@ var run13 = async (argv) => {
 };
 
 // src/truth/index.ts
-import path41 from "node:path";
+import path43 from "node:path";
 
 // src/audit/effects.ts
 import { spawn as spawn2 } from "node:child_process";
@@ -27707,6 +27707,7 @@ var realEffects = {
     appendFileSync(filePath, text);
   },
   exclusively: withExclusiveFileLock,
+  isGroupAlive,
   killGroup: killGroupReal,
   mkdir: (directory) => {
     mkdirSync(directory, { recursive: true });
@@ -27837,45 +27838,57 @@ var projectRunFinding = (stages, spend) => projectFinding({
   ),
   stages: stageProgress(stages, spend)
 });
+var projectionStop = ({
+  isPastProjection,
+  limitUsd,
+  stages
+}, spend) => {
+  if (isPastProjection) return void 0;
+  const projectedUsd = projectRunFinding(stages(), spend);
+  return projectedUsd > limitUsd ? {
+    detail: `finding would cost $${projectedUsd}, past the $${limitUsd} limit`,
+    reason: "projection"
+  } : void 0;
+};
 
 // src/truth/calibrate.ts
-import path38 from "node:path";
+import path39 from "node:path";
 
 // src/truth/batches.ts
 var rowKey = ({
   end,
   id,
-  path: path42,
+  path: path44,
   start: start2
-}) => id ?? `${path42}:${start2}-${end}`;
+}) => id ?? `${path44}:${start2}-${end}`;
 var BATCH_WORDS = 4e3;
 var OVERSIZE = 1.6;
 var countWords = (text) => text.split(/\s+/).filter((word) => word !== "").length;
 var messageLines = (claims, tree) => {
-  const chunks = claims.filter(({ surface }) => surface === "message").map(({ line, path: path42, stratum }) => [
-    `${path42}:${line}`,
+  const chunks = claims.filter(({ surface }) => surface === "message").map(({ line, path: path44, stratum }) => [
+    `${path44}:${line}`,
     {
       end: line,
-      path: path42,
+      path: path44,
       start: line,
       stratum,
-      words: countWords(tree.lines(path42)?.[line - 1] ?? "")
+      words: countWords(tree.lines(path44)?.[line - 1] ?? "")
     }
   ]);
   return [...new Map(chunks).values()];
 };
 var readableRange = ({
-  path: path42,
+  path: path44,
   text
 }) => {
   const lines2 = text.split("\n");
   const last = lines2.at(-1) === "" ? lines2.length - 1 : lines2.length;
-  if (path42 !== "CHANGELOG.md") return [1, last];
+  if (path44 !== "CHANGELOG.md") return [1, last];
   const from = lines2.findIndex((line) => line.startsWith("## [Unreleased]"));
   const length = lines2.slice(from + 1).findIndex((line) => line.startsWith("## ["));
   return from === -1 ? [1, 0] : [from + 1, length === -1 ? last : from + 1 + length];
 };
-var splitRange = ({ path: path42, stratum, text }, { end, start: first }, mostWords) => {
+var splitRange = ({ path: path44, stratum, text }, { end, start: first }, mostWords) => {
   const lines2 = text.split("\n");
   const chunks = [];
   let start2 = first;
@@ -27883,13 +27896,13 @@ var splitRange = ({ path: path42, stratum, text }, { end, start: first }, mostWo
   for (let line = first; line <= end; line += 1) {
     const added = countWords(lines2[line - 1] ?? "");
     if (words > 0 && words + added > mostWords) {
-      chunks.push({ end: line - 1, path: path42, start: start2, stratum, words });
+      chunks.push({ end: line - 1, path: path44, start: start2, stratum, words });
       start2 = line;
       words = 0;
     }
     words += added;
   }
-  return words === 0 ? chunks : [...chunks, { end, path: path42, start: start2, stratum, words }];
+  return words === 0 ? chunks : [...chunks, { end, path: path44, start: start2, stratum, words }];
 };
 var chunkFiles = (files, mostWords) => files.flatMap((file2) => {
   const [first, last] = readableRange(file2);
@@ -27937,81 +27950,188 @@ var doubtfulClaims = (claims, verdicts) => claims.flatMap((claim2) => {
 });
 
 // src/truth/run-store.ts
+import path24 from "node:path";
+
+// src/fitness/rules/line-limit.ts
+import { readFileSync as readFileSync22 } from "node:fs";
 import path23 from "node:path";
 
-// src/audit/child-output.ts
-var LIMIT_PATTERN = /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b/i;
-var OVERLOAD_ERROR = "overloaded_error";
-var parseChildOutput = (text) => {
-  try {
-    const parsed = JSON.parse(text ?? "");
-    return parsed !== null && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-};
-var refusalOf = ({
-  api_error: error62,
-  api_error_status: status,
-  api_error_type: type,
-  result
-}) => {
-  const hasFields = [error62, status, type].some(
-    (field) => (field ?? null) !== null
-  );
-  const printed = typeof result === "string" ? result : "";
-  const text = hasFields ? "" : printed;
-  const overloadText = status === 529 ? printed : text;
-  if (type === OVERLOAD_ERROR || overloadText.includes(OVERLOAD_ERROR)) {
-    return "overload";
-  }
-  return status === 429 || type === "rate_limit_error" || error62 === "usage_limit_reached" || LIMIT_PATTERN.test(text) ? "limit" : void 0;
-};
+// src/util/length-exemption.ts
+var EXEMPTION_NAME = "gaia-line-limit";
+var LENGTH_MARKER = `${EXEMPTION_NAME}: exempt until this file is split`;
+var LINT_EXEMPTION = `/* eslint-disable max-lines -- ${EXEMPTION_NAME}: this file is due a split */`;
+var HEAD_LINES = 3;
+var headOf = (text) => text.split("\n", HEAD_LINES).map((line) => line.trimEnd());
+var isMarkedExempt = (text) => headOf(text).some(
+  (line) => line === `// ${LENGTH_MARKER}` || line === `# ${LENGTH_MARKER}`
+);
+var isLintExempt = (text) => headOf(text).includes(LINT_EXEMPTION);
+var withoutHeadLines = (text, isDropped) => text.split("\n").filter((line, index) => index >= HEAD_LINES || !isDropped(line)).join("\n");
+var withoutExemptions = (text) => withoutHeadLines(text, (line) => isMarkedExempt(line) || isLintExempt(line));
 
-// src/audit/state.ts
-var auditRoutes = ["default", "light", "loop", "specialist"];
-var recordRoutes = [...auditRoutes, "none"];
-var requirementSchema = external_exports.object({
-  id: external_exports.string(),
-  source: external_exports.string(),
-  text: external_exports.string()
-});
+// src/fitness/budgets.ts
+var HARNESS_CODE_LINE_BUDGET = 400;
+var HARNESS_CODE_GROWTH_FRACTION = 0.25;
 
-// src/audit/supervise.ts
-var DEADLINE_EXIT_CODE = 124;
-var KILL_GRACE_MILLISECONDS = 5e3;
-var superviseChild = async (context, spawn3, deadlineSeconds) => {
-  const { children, effects } = context;
-  const child = spawn3();
-  const deadline = {
-    hasPassed: false
+// src/fitness/markdown.ts
+var lineOf = (text, index) => {
+  let line = 1;
+  const end = Math.min(index, text.length);
+  for (let position = 0; position < end; position += 1) {
+    if (text[position] === "\n") line += 1;
+  }
+  return line;
+};
+var compareBytes = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
+
+// src/fitness/rules/authoring-helpers.ts
+var newlineCount = (text) => text.split("\n").length - 1;
+var MONTHS = "(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)";
+var TIME_SENSITIVE = new RegExp(
+  String.raw`\b(?:before|after|until|by|as of)\s+(?:${MONTHS}\.?\s+)?(?:\d{1,2},?\s+)?(?:19|20)\d{2}(?![\w-])`,
+  "i"
+);
+
+// src/fitness/rules/line-limit.ts
+var MAINTAINER_MARKER_PATH = ".claude/rules/maintainers/harness-triage-threshold.md";
+var HARNESS_ROOTS = [".claude/", ".gaia/", ".github/", "apps/web/.claude/"];
+var CODE_FILE = /\.(?:bash|bats|cjs|js|mjs|sh|ts)$/;
+var WORKFLOW_FILE = /^\.github\/(?:actions|workflows)\/.+\.ya?ml$/;
+var FIXTURE_DIRECTORY = /(?:^|\/)(?:__snapshots__|fixtures|test-fixtures)\//;
+var TEST_DIRECTORY = /(?:^|\/)(?:__tests__|test|tests)\//;
+var TEST_FILE = /(?:\.bats|\.test\.ts|[.-]fixtures?\.ts|(?:^|\/)(?:fixtures|test-support)\.ts)$/;
+var isCode2 = (relative) => CODE_FILE.test(relative) || WORKFLOW_FILE.test(relative);
+var isInScope = (relative) => HARNESS_ROOTS.some((root) => relative.startsWith(root)) && isCode2(relative) && !FIXTURE_DIRECTORY.test(relative);
+var isTest = (relative) => TEST_DIRECTORY.test(relative) || TEST_FILE.test(relative);
+var isRenameSourceFor = (relative) => (oldPath) => isCode2(oldPath) && (isTest(relative) || !TEST_FILE.test(oldPath));
+var BREACHES = [
+  "exempt",
+  "growth",
+  "max-lines",
+  "new-file",
+  "stale-exemption"
+];
+var lineCountOf = (text) => newlineCount(withoutExemptions(text));
+var isMarkerStale = (text) => isMarkedExempt(text) && lineCountOf(text) <= HARNESS_CODE_LINE_BUDGET;
+var hasGrown = ({ baseLines, lines: lines2 }) => baseLines === void 0 || lines2 > baseLines;
+var breachOf = ({ baseLines, lines: lines2 }) => {
+  if (baseLines === void 0) return "new-file";
+  return lines2 > baseLines * (1 + HARNESS_CODE_GROWTH_FRACTION) ? "growth" : "max-lines";
+};
+var judgeFile = (context, textAtBase, file2) => {
+  const text = readFileSync22(path23.join(context.rootDirectory, file2), "utf8");
+  const lines2 = lineCountOf(text);
+  const isOver = lines2 > HARNESS_CODE_LINE_BUDGET;
+  const isKeptOverLint = file2.endsWith(".ts") && isLintExempt(text);
+  const isMarked = isMarkedExempt(text);
+  if (isMarkerStale(text)) {
+    return {
+      baseLines: void 0,
+      breach: "stale-exemption",
+      file: file2,
+      isMarked,
+      lines: lines2
+    };
+  }
+  if (!isOver && !isKeptOverLint) return void 0;
+  const baseText = textAtBase(file2, isRenameSourceFor(file2));
+  const sized = {
+    baseLines: baseText === void 0 ? void 0 : lineCountOf(baseText),
+    file: file2,
+    isMarked,
+    lines: lines2
   };
-  children.add(child.pid);
-  const cancelDeadline = effects.setTimer(deadlineSeconds * 1e3, () => {
-    deadline.hasPassed = true;
-    effects.killGroup(child.pid, "SIGTERM");
-    deadline.cancelKill = effects.setTimer(KILL_GRACE_MILLISECONDS, () => {
-      effects.killGroup(child.pid, "SIGKILL");
-    });
-  });
-  const exit = await child.exited;
-  cancelDeadline();
-  deadline.cancelKill?.();
-  children.delete(child.pid);
-  if (deadline.hasPassed) return DEADLINE_EXIT_CODE;
-  return exit.code ?? 1;
+  const isNewlyLintExempt = isKeptOverLint && !isLintExempt(baseText ?? "");
+  if (isOver && !isMarked && hasGrown(sized)) {
+    const breach = breachOf(sized);
+    return {
+      ...sized,
+      breach: breach === "max-lines" && isKeptOverLint ? "exempt" : breach
+    };
+  }
+  const isNewlyExempt = isMarked && !isMarkedExempt(baseText ?? "") || isNewlyLintExempt;
+  return isNewlyExempt || (isMarked || isKeptOverLint) && hasGrown(sized) ? { ...sized, breach: "exempt" } : void 0;
 };
-var killLiveChildren = (context, signal) => {
-  for (const pid of context.children) context.effects.killGroup(pid, signal);
+var findOffenders = (context) => {
+  const { allTrackedPaths, textAtBase } = context;
+  if (textAtBase === void 0) return [];
+  const inScope = [...allTrackedPaths].filter(isInScope);
+  return inScope.toSorted(compareBytes).map((file2) => judgeFile(context, textAtBase, file2)).filter((growth) => growth !== void 0);
 };
-
-// src/audit/model.ts
-var snapshotTree = (effects, root, untracked = "all") => [
-  ["branch", "--show-current"],
-  ["rev-parse", "HEAD"],
-  ["rev-parse", "HEAD^{tree}"],
-  ["status", "--porcelain", `--untracked-files=${untracked}`]
-].map((args) => effects.run("git", ["-C", root, ...args]).stdout).join("\0");
+var offendersByContext = /* @__PURE__ */ new WeakMap();
+var offendersOf = (context) => {
+  const cached2 = offendersByContext.get(context);
+  if (cached2 !== void 0) return cached2;
+  const offenders = findOffenders(context);
+  offendersByContext.set(context, offenders);
+  return offenders;
+};
+var GROWTH_PERCENT = Math.round(HARNESS_CODE_GROWTH_FRACTION * 100);
+var SPLIT = `Split it along its seams to ${HARNESS_CODE_LINE_BUDGET} lines or fewer.`;
+var BREACH_RULES = {
+  exempt: {
+    detection: `whose exemption comment lets it stay over ${HARNESS_CODE_LINE_BUDGET} lines, or over ESLint's own max-lines, until it is split, and that is new, newly exempt or longer since the base`,
+    messageOf: ({ isMarked, lines: lines2 }, noun) => isMarked ? `The file is ${lines2} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun}, and a comment exempts it until it is split.` : lines2 > HARNESS_CODE_LINE_BUDGET ? `The file is ${lines2} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun} and over ESLint's max-lines limit, and a comment exempts it from ESLint's until it is split.` : `The file is over ESLint's max-lines limit, and a comment exempts it until it is split.`,
+    remediationOf: () => "Split it along its seams to within the limit, and remove the exemption comment in the same change.",
+    severity: "warning"
+  },
+  growth: {
+    detection: `that ends over ${HARNESS_CODE_LINE_BUDGET} lines after growing by more than ${GROWTH_PERCENT}% of its size at the base`,
+    messageOf: ({ baseLines, lines: lines2 }, noun) => `The file grew from ${baseLines} to ${lines2} lines, more than the ${GROWTH_PERCENT}% one change may add to a ${noun} that ends over ${HARNESS_CODE_LINE_BUDGET} lines.`,
+    remediationOf: () => "Put the new code in a new file, or split this one first.",
+    severity: "error"
+  },
+  "max-lines": {
+    detection: `over ${HARNESS_CODE_LINE_BUDGET} lines that grew since the base by at most ${GROWTH_PERCENT}%`,
+    messageOf: ({ baseLines, lines: lines2 }, noun) => `The file is ${lines2} lines (${baseLines} at the base), over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun}.`,
+    remediationOf: ({ trackingNote }) => `${SPLIT}${trackingNote}`,
+    severity: "warning"
+  },
+  "new-file": {
+    detection: `over ${HARNESS_CODE_LINE_BUDGET} lines that is new since the base`,
+    messageOf: ({ lines: lines2 }, noun) => `The new file is ${lines2} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun}.`,
+    remediationOf: () => SPLIT,
+    severity: "error"
+  },
+  "stale-exemption": {
+    detection: `whose comment exempts it from the ${HARNESS_CODE_LINE_BUDGET} line limit while it is within that limit`,
+    messageOf: ({ lines: lines2 }) => `The file is ${lines2} lines, within the ${HARNESS_CODE_LINE_BUDGET} line limit, and still holds the comment that exempts it.`,
+    remediationOf: () => "Remove the exemption comment.",
+    severity: "warning"
+  }
+};
+var checkBreach = (breach, subject) => (context) => {
+  if (!context.allTrackedPaths.has(MAINTAINER_MARKER_PATH)) return [];
+  const { messageOf: messageOf2, remediationOf } = BREACH_RULES[breach];
+  return offendersOf(context).filter(
+    (growth) => subject.isSubject(growth.file) && growth.breach === breach
+  ).map((growth) => ({
+    file: growth.file,
+    line: 1,
+    message: messageOf2(growth, subject.noun),
+    remediation: remediationOf(subject)
+  }));
+};
+var rulesFor = (prefix, subject) => BREACHES.map((breach) => ({
+  appliesTo: ["all"],
+  category: "authoring",
+  check: checkBreach(breach, subject),
+  detection: `GAIA's own repository only, given --base: a ${subject.noun} ${BREACH_RULES[breach].detection}.`,
+  ruleId: `${prefix}.${breach}`,
+  severity: BREACH_RULES[breach].severity
+}));
+var LINE_LIMIT_RULES = [
+  ...rulesFor("authoring.harness", {
+    isSubject: (relative) => !isTest(relative),
+    noun: "harness code file",
+    trackingNote: " Once the change is on main, its split issue is filed or updated."
+  }),
+  ...rulesFor("authoring.harness.tests", {
+    isSubject: isTest,
+    noun: "harness test file",
+    trackingNote: ""
+  })
+];
 
 // src/audit/repo-relative.ts
 var nameRestPattern = (extension) => new RegExp(
@@ -28052,16 +28172,16 @@ var succeeded = (label, result, cause) => {
 var lines = (text) => text.split("\n").filter((line) => line !== "");
 
 // src/truth/run-store.ts
-var eventsFile = (runFolder) => path23.join(runFolder, "events.jsonl");
+var eventsFile = (runFolder) => path24.join(runFolder, "events.jsonl");
 var readJson = (effects, file2) => {
   const text = effects.readFile(file2);
   return text === void 0 ? void 0 : parseJson(text);
 };
 var writeJson = (effects, file2, value) => {
-  effects.mkdir(path23.dirname(file2));
+  effects.mkdir(path24.dirname(file2));
   effects.writeFile(file2, JSON.stringify(value));
 };
-var answerFile = (runFolder, batch) => path23.join(runFolder, "out", `${batch}.json`);
+var answerFile = (runFolder, batch) => path24.join(runFolder, "out", `${batch}.json`);
 var readStored = (effects, runFolder, batch) => readJson(effects, answerFile(runFolder, batch));
 var readAnswer = (effects, runFolder, batch) => readStored(effects, runFolder, batch)?.rows;
 var writeAnswer = (effects, runFolder, { batch, missing = [], rows, unanswered }) => {
@@ -28171,9 +28291,9 @@ var chargeUnfinishedCalls = (effects, runFolder) => {
   }
 };
 var newCallFolder = ({ effects, runFolder }, id) => {
-  const folderOf = (number5) => path23.join(runFolder, "calls", id, `${number5}`);
+  const folderOf = (number5) => path24.join(runFolder, "calls", id, `${number5}`);
   let number4 = 1;
-  while (effects.readFile(path23.join(folderOf(number4), "in.json")) !== void 0) {
+  while (effects.readFile(path24.join(folderOf(number4), "in.json")) !== void 0) {
     number4 += 1;
   }
   return folderOf(number4);
@@ -28220,7 +28340,7 @@ var answeredSoFar = ({ effects, runFolder }, { id, input: input2 }) => {
 };
 
 // src/truth/calibration-cases.ts
-import path31 from "node:path";
+import path32 from "node:path";
 
 // src/truth/fixtures/planted.ts
 var UPLOAD = ".gaia/scripts/upload.sh";
@@ -28533,11 +28653,11 @@ var groupBy = (rows, keyOf) => {
 };
 
 // src/truth/ledger-store.ts
-import path29 from "node:path";
+import path30 from "node:path";
 
 // src/truth/fix-store.ts
-import path24 from "node:path";
-var fixesFile = (runFolder) => path24.join(runFolder, "fixes.json");
+import path25 from "node:path";
+var fixesFile = (runFolder) => path25.join(runFolder, "fixes.json");
 var readFixes = (effects, runFolder) => readJson(effects, fixesFile(runFolder)) ?? {};
 var recordFixes = (effects, runFolder, added) => {
   effects.mkdir(runFolder);
@@ -28550,16 +28670,6 @@ var recordFixes = (effects, runFolder, added) => {
       )
     });
   });
-};
-
-// src/fitness/markdown.ts
-var lineOf = (text, index) => {
-  let line = 1;
-  const end = Math.min(index, text.length);
-  for (let position = 0; position < end; position += 1) {
-    if (text[position] === "\n") line += 1;
-  }
-  return line;
 };
 
 // src/truth/evidence.ts
@@ -28638,13 +28748,13 @@ var padded = (lines2) => {
   return [...edge, ...lines2, ...edge];
 };
 var resolveCitation = (tree, citation) => {
-  const { end, path: path42, start: start2 } = citation;
-  const lines2 = tree.lines(path42);
+  const { end, path: path44, start: start2 } = citation;
+  const lines2 = tree.lines(path44);
   if (lines2 === void 0) {
-    return failure2(`cites ${path42}, which is no path in the tree`);
+    return failure2(`cites ${path44}, which is no path in the tree`);
   }
   if (start2 > end || end > lines2.length || end - start2 >= MOST_CITED_LINES) {
-    return failure2(`cites ${path42}:${start2}-${end}, which is no usable range`);
+    return failure2(`cites ${path44}:${start2}-${end}, which is no usable range`);
   }
   return {
     entry: {
@@ -28698,8 +28808,8 @@ var resolveEvidence = (tree, { citations, searches }) => {
     isOk: true
   };
 };
-var isSpanUnchanged = (tree, { end, path: path42, start: start2, windowHash }) => {
-  const lines2 = tree.lines(path42);
+var isSpanUnchanged = (tree, { end, path: path44, start: start2, windowHash }) => {
+  const lines2 = tree.lines(path44);
   if (lines2 === void 0) return false;
   const all = padded(lines2);
   const length = end - start2 + 1 + 2 * CONTEXT_LINES;
@@ -28765,12 +28875,12 @@ var STRATA = [
   ]
 ];
 var CODE_STRATA = /* @__PURE__ */ new Set(["hooks", "scripts"]);
-var stratumOf = (path42) => LEFT_OUT.test(path42) ? void 0 : STRATA.find(([pattern]) => pattern.test(path42))?.[1];
+var stratumOf = (path44) => LEFT_OUT.test(path44) ? void 0 : STRATA.find(([pattern]) => pattern.test(path44))?.[1];
 var areaOf = (stratum) => AREA_OF[stratum];
 var isProse = (stratum) => !CODE_STRATA.has(stratum);
 
 // src/truth/ledger.ts
-var lineHashAt = (tree, path42, line) => hashLines([tree.lines(path42)?.[line - 1] ?? ""]);
+var lineHashAt = (tree, path44, line) => hashLines([tree.lines(path44)?.[line - 1] ?? ""]);
 var toLedgerRow = (tree, { claim: { id: _id, ...claim2 }, evidence, ...judged }) => ({
   ...claim2,
   ...evidence,
@@ -28799,8 +28909,8 @@ var renamesSince = (effects, { from, root, to }) => {
   }
   return renames;
 };
-var lineNumbersByHash = (tree, path42) => {
-  const hashes = (tree.lines(path42) ?? []).map((line, index) => ({
+var lineNumbersByHash = (tree, path44) => {
+  const hashes = (tree.lines(path44) ?? []).map((line, index) => ({
     hash: hashLines([line]),
     number: index + 1
   }));
@@ -28829,12 +28939,12 @@ var relocateRows = ({
   tree
 }) => {
   const renames = renamesSince(effects, { from, root: tree.root, to: sha });
-  const nowAt = (path42) => renames.get(path42) ?? path42;
+  const nowAt = (path44) => renames.get(path44) ?? path44;
   const lineNumbers = /* @__PURE__ */ new Map();
   return rows.map((old) => {
-    const path42 = nowAt(old.path);
-    const numbers = lineNumbers.get(path42) ?? lineNumbersByHash(tree, path42);
-    lineNumbers.set(path42, numbers);
+    const path44 = nowAt(old.path);
+    const numbers = lineNumbers.get(path44) ?? lineNumbersByHash(tree, path44);
+    lineNumbers.set(path44, numbers);
     const line = nearestTo(old.line, numbers.get(old.lineHash));
     return {
       isFound: line !== void 0,
@@ -28845,7 +28955,7 @@ var relocateRows = ({
           path: nowAt(cited.path)
         })),
         line: line ?? old.line,
-        path: path42
+        path: path44
       }
     };
   });
@@ -28900,7 +29010,7 @@ var changedRanges = (effects, { from, root, to }) => {
   ]);
   if (exitCode !== 0) throw new Error(`cannot diff ${from}: ${stderr.trim()}`);
   const ranges = [];
-  let path42 = "";
+  let path44 = "";
   let isInHunk = false;
   for (const line of stdout.split("\n")) {
     const hunk = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(line);
@@ -28909,30 +29019,30 @@ var changedRanges = (effects, { from, root, to }) => {
       const start2 = Number(hunk[1]);
       const length = Number(hunk[2] ?? 1);
       isInHunk = true;
-      if (length > 0) ranges.push({ end: start2 + length - 1, path: path42, start: start2 });
+      if (length > 0) ranges.push({ end: start2 + length - 1, path: path44, start: start2 });
     } else if (!isInHunk && line.startsWith("+++ b/")) {
-      path42 = line.slice("+++ b/".length).replace(/\t$/, "");
+      path44 = line.slice("+++ b/".length).replace(/\t$/, "");
     }
   }
   return ranges;
 };
 
 // src/truth/run-record.ts
-import path25 from "node:path";
-var judgedTree = (runFolder) => path25.join(runFolder, "tree");
-var confirmTree = (runFolder, { commit, confirmCommit = commit }) => confirmCommit === commit ? judgedTree(runFolder) : path25.join(runFolder, "confirm-tree");
+import path26 from "node:path";
+var judgedTree = (runFolder) => path26.join(runFolder, "tree");
+var confirmTree = (runFolder, { commit, confirmCommit = commit }) => confirmCommit === commit ? judgedTree(runFolder) : path26.join(runFolder, "confirm-tree");
 var readRecord = (effects, runFolder, name) => {
-  const row = readJson(effects, path25.join(runFolder, name));
+  const row = readJson(effects, path26.join(runFolder, name));
   if (row === void 0) throw new Error(`cannot read ${runFolder}/${name}`);
   return row;
 };
 var readRun = (effects, runFolder) => readRecord(effects, runFolder, "run.json");
 var writeRun = (effects, runFolder, record2) => {
-  writeJson(effects, path25.join(runFolder, "run.json"), record2);
+  writeJson(effects, path26.join(runFolder, "run.json"), record2);
 };
 var readStart = (effects, runFolder) => readRecord(effects, runFolder, "start.json");
 var writeStart = (effects, runFolder, plan) => {
-  writeJson(effects, path25.join(runFolder, "start.json"), plan);
+  writeJson(effects, path26.join(runFolder, "start.json"), plan);
 };
 
 // src/truth/types.ts
@@ -29066,10 +29176,10 @@ var isQuoteIn = (lines2, quote) => {
   const text = squeeze(quote);
   return text.length >= SHORTEST_QUOTE && squeeze(lines2.join(" ")).includes(text);
 };
-var goneProblem = (tree, { path: path42, quote = "" }) => {
+var goneProblem = (tree, { path: path44, quote = "" }) => {
   const text = squeeze(quote);
   if (text === "") return "calls a statement gone with no quote to check";
-  return squeeze((tree.lines(path42) ?? []).join(" ")).includes(text) ? "calls a statement gone whose quote is still in the file" : void 0;
+  return squeeze((tree.lines(path44) ?? []).join(" ")).includes(text) ? "calls a statement gone whose quote is still in the file" : void 0;
 };
 var evidenceProblem = (asked, evidence, mostShortShare) => {
   const linesByText = /* @__PURE__ */ new Map();
@@ -29183,7 +29293,7 @@ var gateExtraction = (asked, answer, tree) => {
   const result = parseRows(extractedChunkSchema, answer);
   if (!result.isOk) return result;
   if (result.rows.length !== asked.length || result.rows.some(
-    ({ end, path: path42, start: start2 }, index) => path42 !== asked[index].path || start2 !== asked[index].start || end < asked[index].end
+    ({ end, path: path44, start: start2 }, index) => path44 !== asked[index].path || start2 !== asked[index].start || end < asked[index].end
   )) {
     return failure2("the ranges are not the ones asked for, in order");
   }
@@ -29223,7 +29333,7 @@ var gateExtraction = (asked, answer, tree) => {
 };
 
 // src/truth/stage-plan.ts
-import path26 from "node:path";
+import path27 from "node:path";
 var STAGES = [
   "extract",
   "judge-prose",
@@ -29239,7 +29349,7 @@ var STAGES = [
   // Calibration only: the findings a person marks, explained to them.
   "wording-context"
 ];
-var planFile = (runFolder, stage) => path26.join(runFolder, "plan", `${stage}.json`);
+var planFile = (runFolder, stage) => path27.join(runFolder, "plan", `${stage}.json`);
 var readRows = (effects, runFolder, stage) => readJson(effects, planFile(runFolder, stage)) ?? [];
 var isPlanned = (effects, runFolder, stage) => readJson(effects, planFile(runFolder, stage)) !== void 0;
 var readPlan = (effects, runFolder, stage) => readRows(effects, runFolder, stage).map((rows, index) => {
@@ -29279,12 +29389,12 @@ var answersById = (effects, runFolder, stages) => new Map(
 
 // src/truth/settle.ts
 var NO_EVIDENCE = { citations: [], searches: [] };
-var surfaceOf = (tree, { line, path: path42, surface }) => {
-  if (path42.endsWith(".md")) return "doc";
-  return surface === "comment" || isCommentLine(tree.lines(path42)?.[line - 1]) ? "comment" : "message";
+var surfaceOf = (tree, { line, path: path44, surface }) => {
+  if (path44.endsWith(".md")) return "doc";
+  return surface === "comment" || isCommentLine(tree.lines(path44)?.[line - 1]) ? "comment" : "message";
 };
-var quotedLine = (tree, path42, { line, quote }) => {
-  const lines2 = tree.lines(path42) ?? [];
+var quotedLine = (tree, path44, { line, quote }) => {
+  const lines2 = tree.lines(path44) ?? [];
   const near = Array.from(
     { length: 2 * QUOTE_REACH + 1 },
     (_item, index) => line - QUOTE_REACH + index
@@ -29419,30 +29529,35 @@ var foundWordings = (effects, runFolder) => readPlan(effects, runFolder, "wordin
     })
   )
 );
+var behaviorBugs = (claims, { confirmations }) => claims.flatMap(({ claim: claim2 }) => {
+  const confirmation = confirmations.get(claim2.id);
+  return confirmation?.behavior_bug ? [{ claim: claim2, confirmation }] : [];
+});
 var settledWordings = (effects, runFolder) => {
   const checks = answersById(effects, runFolder, [
     "wording-check"
   ]);
   return foundWordings(effects, runFolder).flatMap((row) => {
-    const check2 = checks.get(row.id);
-    return check2 === void 0 ? [] : [
+    const check3 = checks.get(row.id);
+    return check3 === void 0 ? [] : [
       {
         ...row,
-        check: check2,
-        new: check2.verdict === "amend" ? check2.new ?? row.new : row.new
+        check: check3,
+        new: check3.verdict === "amend" ? check3.new ?? row.new : row.new
       }
     ];
   });
 };
 var keptWordings = (effects, runFolder) => settledWordings(effects, runFolder).filter(
-  ({ check: check2 }) => check2.verdict !== "reject"
+  ({ check: check3 }) => check3.verdict !== "reject"
 );
 
 // src/truth/tree.ts
-import path27 from "node:path";
+import path28 from "node:path";
 var SEARCH_TIMEOUT_SECONDS = 30;
 var NO_MATCH_EXIT = 1;
 var openTree = (effects, root) => {
+  let listed;
   const held = /* @__PURE__ */ new Map();
   const searched = /* @__PURE__ */ new Map();
   const list2 = (paths) => effects.run("git", ["-C", root, ...gitZArgs("ls-files", ["--", ...paths])]);
@@ -29450,7 +29565,7 @@ var openTree = (effects, root) => {
     if (!held.has(file2)) {
       const text = (
         // A citation is a model's text: only a path inside the tree is read.
-        path27.isAbsolute(file2) || path27.normalize(file2).startsWith("..") ? void 0 : effects.readFile(path27.join(root, file2))
+        path28.isAbsolute(file2) || path28.normalize(file2).startsWith("..") ? void 0 : effects.readFile(path28.join(root, file2))
       );
       const split = text?.split("\n");
       held.set(file2, split?.at(-1) === "" ? split.slice(0, -1) : split);
@@ -29484,11 +29599,13 @@ var openTree = (effects, root) => {
   };
   return {
     files: () => {
+      if (listed !== void 0) return listed;
       const { exitCode, stderr, stdout } = list2([]);
       if (exitCode !== 0) {
         throw new Error(`cannot list ${root}: ${stderr.trim()}`);
       }
-      return splitZStream(stdout);
+      listed = splitZStream(stdout);
+      return listed;
     },
     lines: lines2,
     root,
@@ -29563,16 +29680,16 @@ var quotePlace = (text, { line, quote = "" }) => {
   })).toSorted((a, b) => Math.abs(a.line - line) - Math.abs(b.line - line))[0];
 };
 var SENTENCE_END = /(?<!\b(?:e\.g|i\.e|vs|cf))[.!?]["'`)\]*_]*(?=\s|$)/g;
-var isWrapped = (path42, before, line) => {
-  const marker = path42.endsWith(".md") ? /^\s*/ : /^\s*(?:\/\/|#|\*)\s*/;
+var isWrapped = (path44, before, line) => {
+  const marker = path44.endsWith(".md") ? /^\s*/ : /^\s*(?:\/\/|#|\*)\s*/;
   const body = line.replace(marker, "");
   return marker.test(before) && marker.test(line) && /^[(`a-z]/.test(body) && !/^[\w-]+:/.test(body);
 };
-var sentenceStarts = (path42, lines2) => {
+var sentenceStarts = (path44, lines2) => {
   const starts = [];
   let offset = 0;
   for (const [index, line] of lines2.entries()) {
-    if (index === 0 || !isWrapped(path42, lines2[index - 1], line)) {
+    if (index === 0 || !isWrapped(path44, lines2[index - 1], line)) {
       starts.push(offset);
     }
     const cells = line.startsWith("|") ? [...line.matchAll(/\|/g)] : [];
@@ -29596,12 +29713,12 @@ var unsure = ({ fix: _fix, ...row }) => ({
   ...row,
   verdict: "unsure"
 });
-var rowKey2 = ({ claim: claim2, line, path: path42, quote }) => JSON.stringify([path42, line, quote, claim2]);
+var rowKey2 = ({ claim: claim2, line, path: path44, quote }) => JSON.stringify([path44, line, quote, claim2]);
 var placesIn = (rows) => rows.flatMap(({ place }) => place ?? []);
-var nextRowsOf = (tree, path42, { old, settled }) => {
-  const lines2 = tree.lines(path42) ?? [];
+var nextRowsOf = (tree, path44, { old, settled }) => {
+  const lines2 = tree.lines(path44) ?? [];
   const text = lines2.join("\n");
-  const starts = sentenceStarts(path42, lines2);
+  const starts = sentenceStarts(path44, lines2);
   const sentenceOf = (place) => place && widened(starts, place);
   const placed = settled.map((held) => ({
     ...held,
@@ -29634,7 +29751,7 @@ var nextRowsOf = (tree, path42, { old, settled }) => {
   const changed = moved.map(({ place, row }) => ({
     ...unsure(row),
     line: place.line,
-    lineHash: lineHashAt(tree, path42, place.line)
+    lineHash: lineHashAt(tree, path44, place.line)
   }));
   const oldPlaces = placesIn([...standing, ...moved]);
   return [
@@ -29649,15 +29766,15 @@ var nextRows = (tree, { old, settled }) => {
   const oldByPath = groupBy(old, ({ row }) => row.path);
   const settledByPath = groupBy(settled, ({ row }) => row.path);
   return [.../* @__PURE__ */ new Set([...oldByPath.keys(), ...settledByPath.keys()])].flatMap(
-    (path42) => nextRowsOf(tree, path42, {
-      old: oldByPath.get(path42) ?? [],
-      settled: settledByPath.get(path42) ?? []
+    (path44) => nextRowsOf(tree, path44, {
+      old: oldByPath.get(path44) ?? [],
+      settled: settledByPath.get(path44) ?? []
     })
   );
 };
 
 // src/truth/worktrees.ts
-import path28 from "node:path";
+import path29 from "node:path";
 var git2 = (effects, root, args) => succeeded(
   `git ${args.join(" ")}`,
   git({ effects, root }, ...args)
@@ -29673,7 +29790,7 @@ var currentMain = (effects, mainRoot) => {
   );
   return git2(effects, mainRoot, ["rev-parse", "origin/main"]);
 };
-var hasTree = (effects, folder) => effects.readFile(path28.join(folder, ".git")) !== void 0;
+var hasTree = (effects, folder) => effects.readFile(path29.join(folder, ".git")) !== void 0;
 var addWorktree = (effects, { commit, folder, mainRoot }) => {
   if (hasTree(effects, folder)) return;
   git2(effects, mainRoot, [
@@ -29693,8 +29810,8 @@ var removeWorktree = (effects, { folder, mainRoot }) => {
 };
 
 // src/truth/ledger-store.ts
-var ledgerFolder = (mainRoot) => path29.join(mainRoot, ".notebook/research/truth-ledger");
-var fileIn = (mainRoot, name) => path29.join(ledgerFolder(mainRoot), name);
+var ledgerFolder = (mainRoot) => path30.join(mainRoot, ".notebook/research/truth-ledger");
+var fileIn = (mainRoot, name) => path30.join(ledgerFolder(mainRoot), name);
 var readLines = (effects, file2) => lines(effects.readFile(file2) ?? "").map((line) => JSON.parse(line));
 var writeLines = (effects, file2, rows) => {
   effects.writeFile(
@@ -29736,14 +29853,14 @@ var oldRows = (effects, mainRoot, { sha, tree }) => {
     tree
   });
 };
-var wordingRows = (settled, fixes, { commit }) => settled.map(({ check: check2, id, kind, new: next, old, path: file2 }) => ({
+var wordingRows = (settled, fixes, { commit }) => settled.map(({ check: check3, id, kind, new: next, old, path: file2 }) => ({
   isApplied: fixes[id]?.isDone === true,
   kind,
   new: next,
   old,
   path: file2,
   sha: commit,
-  verdict: check2.verdict
+  verdict: check3.verdict
 }));
 var writeLedger = (effects, mainRoot, runFolder) => {
   const record2 = readRun(effects, runFolder);
@@ -29783,7 +29900,7 @@ ${old}`)
         ).map(({ path: file2 }) => file2),
         // An approved rewording nobody applied is proposed again.
         ...settled.filter(
-          ({ check: check2, id }) => check2.verdict !== "reject" && fixes[id]?.isDone !== true
+          ({ check: check3, id }) => check3.verdict !== "reject" && fixes[id]?.isDone !== true
         ).map(({ path: file2 }) => file2)
       ])
     ],
@@ -29806,13 +29923,13 @@ ${old}`)
 };
 
 // src/truth/start.ts
-import path30 from "node:path";
+import path31 from "node:path";
 var SAMPLED_SKIPS = 100;
 var recheckId = (index) => `T000-${String(index + 1).padStart(3, "0")}`;
-var openRunFile = (mainRoot) => path30.join(ledgerFolder(mainRoot), "open.json");
+var openRunFile = (mainRoot) => path31.join(ledgerFolder(mainRoot), "open.json");
 var openRun = (effects, mainRoot) => {
   const open2 = readJson(effects, openRunFile(mainRoot));
-  return open2?.id ? path30.join(ledgerFolder(mainRoot), "runs", open2.id) : void 0;
+  return open2?.id ? path31.join(ledgerFolder(mainRoot), "runs", open2.id) : void 0;
 };
 var setOpenRun = (effects, mainRoot, id) => {
   writeJson(effects, openRunFile(mainRoot), { id });
@@ -29866,6 +29983,33 @@ var stillStated = (effects, {
     return row.path !== "CHANGELOG.md" || !isFound || isUnreleased(row);
   });
 };
+var claimAgain = (row, index) => ({
+  claim: row.claim,
+  id: recheckId(index),
+  kind: row.kind,
+  line: row.line,
+  path: row.path,
+  quote: row.quote,
+  stratum: row.stratum,
+  surface: row.surface
+});
+var splitRows = ({
+  extract,
+  rows,
+  ...at
+}) => {
+  const { kept, recheck } = selectRecheck({
+    ...at,
+    rows: stillStated(at.effects, { ...at, rows })
+  });
+  const isReadAgain = holds(extract);
+  return {
+    kept: kept.filter((row) => !isReadAgain(row)),
+    recheck: recheck.filter(
+      ({ row, why }) => why !== "line" && !isReadAgain(row)
+    )
+  };
+};
 var changesPlan = (effects, {
   commit,
   head,
@@ -29878,32 +30022,19 @@ var changesPlan = (effects, {
   const renames = renamesSince(effects, span);
   const renamed = (files) => new Set(files.map((file2) => renames.get(file2) ?? file2));
   const extract = chunksOf(tree, { files: renamed(head.notExtracted), ranges });
-  const { kept, recheck } = selectRecheck({
+  const { kept: standing, recheck: again } = splitRows({
     effects,
+    extract,
     from: head.commit,
-    rows: stillStated(effects, { from: head.commit, rows, sha: commit, tree }),
+    rows,
     sampleSize: SAMPLED_SKIPS,
     seed,
     sha: commit,
     tree
   });
-  const isReadAgain = holds(extract);
-  const standing = kept.filter((row) => !isReadAgain(row));
-  const again = recheck.filter(
-    ({ row, why }) => why !== "line" && !isReadAgain(row)
-  );
   const notReworded = renamed(head.notReadForWording);
   const judgedAgain = again.map(({ row, why }, index) => ({
-    claim: {
-      claim: row.claim,
-      id: recheckId(index),
-      kind: row.kind,
-      line: row.line,
-      path: row.path,
-      quote: row.quote,
-      stratum: row.stratum,
-      surface: row.surface
-    },
+    claim: claimAgain(row, index),
     why
   }));
   return {
@@ -29923,7 +30054,7 @@ var changesPlan = (effects, {
     ]
   };
 };
-var runsFolder = (mainRoot) => path30.join(ledgerFolder(mainRoot), "runs");
+var runsFolder = (mainRoot) => path31.join(ledgerFolder(mainRoot), "runs");
 var removeUnrecorded = (effects, mainRoot, folder) => {
   git2(effects, mainRoot, ["worktree", "remove", "--force", judgedTree(folder)]);
   effects.run("rm", ["-rf", folder]);
@@ -29934,11 +30065,11 @@ var clearUnrecorded = (effects, mainRoot) => {
   const folders = listed.split("\n").flatMap((line) => {
     const id = line.startsWith("worktree ") ? runTree.exec(line)?.[1] : void 0;
     if (id === void 0) return [];
-    const folder = path30.join(runsFolder(mainRoot), id);
-    return line.endsWith(`/${path30.basename(judgedTree(folder))}`) ? [folder] : [];
+    const folder = path31.join(runsFolder(mainRoot), id);
+    return line.endsWith(`/${path31.basename(judgedTree(folder))}`) ? [folder] : [];
   });
   for (const folder of folders) {
-    if (effects.readFile(path30.join(folder, "run.json")) === void 0) {
+    if (effects.readFile(path31.join(folder, "run.json")) === void 0) {
       removeUnrecorded(effects, mainRoot, folder);
     }
   }
@@ -29952,7 +30083,7 @@ var startRun = (effects, mainRoot, { capUsd, isFull, seed }) => {
   const commit = currentMain(effects, mainRoot);
   const head = isFull ? void 0 : readLedgerHead(effects, mainRoot);
   const id = effects.now().toISOString().slice(0, 23).replaceAll(":", "");
-  const runFolder = path30.join(ledgerFolder(mainRoot), "runs", id);
+  const runFolder = path31.join(ledgerFolder(mainRoot), "runs", id);
   const record2 = {
     capUsd,
     commit,
@@ -30017,9 +30148,9 @@ var sampleSchema = external_exports.object({
     })
   ).length(OLD_CASES.length)
 });
-var checksFolder = (mainRoot) => path31.join(ledgerFolder(mainRoot), "checks");
-var caseFolder = (mainRoot, name) => path31.join(checksFolder(mainRoot), String(CASES.indexOf(name) + 1));
-var sampleFile = (mainRoot) => path31.join(checksFolder(mainRoot), "sample.json");
+var checksFolder = (mainRoot) => path32.join(ledgerFolder(mainRoot), "checks");
+var caseFolder = (mainRoot, name) => path32.join(checksFolder(mainRoot), String(CASES.indexOf(name) + 1));
+var sampleFile = (mainRoot) => path32.join(checksFolder(mainRoot), "sample.json");
 var isFile = (effects, file2) => effects.readFile(file2) !== void 0;
 var readSample = ({ effects, mainRoot }) => {
   const held = readJson(effects, sampleFile(mainRoot));
@@ -30115,7 +30246,7 @@ var plantedPlan = (tree) => ({
   wording: wholeFiles(tree, new Set(Object.keys(PLANTED_RULES)))
 });
 var plantedFiles = (effects, repoRoot) => {
-  const rule = effects.readFile(path31.join(repoRoot, COMMENT_RULE));
+  const rule = effects.readFile(path32.join(repoRoot, COMMENT_RULE));
   if (rule === void 0) throw new Error(`cannot read ${COMMENT_RULE}`);
   return {
     ...PLANTED_SCRIPTS,
@@ -30133,8 +30264,8 @@ var plantedFiles = (effects, repoRoot) => {
 var makePlantedRepository = ({ effects, repoRoot }, root) => {
   const run16 = (...args) => git2(effects, root, args);
   for (const [file2, text] of Object.entries(plantedFiles(effects, repoRoot))) {
-    const target = path31.join(root, file2);
-    effects.mkdir(path31.dirname(target));
+    const target = path32.join(root, file2);
+    effects.mkdir(path32.dirname(target));
     effects.writeFile(target, text);
   }
   run16("init", "--quiet");
@@ -30157,7 +30288,7 @@ var makePlantedRepository = ({ effects, repoRoot }, root) => {
   );
   return run16("rev-parse", "HEAD");
 };
-var plantedRepository = (mainRoot) => path31.join(caseFolder(mainRoot, "planted"), "repo");
+var plantedRepository = (mainRoot) => path32.join(caseFolder(mainRoot, "planted"), "repo");
 var caseContext = (context, name) => ({
   ...context,
   mainRoot: name === "planted" ? plantedRepository(context.mainRoot) : context.mainRoot,
@@ -30178,7 +30309,7 @@ var prepareCase = (context, name, capUsd) => {
   const { effects } = context;
   const own2 = caseContext(context, name);
   const { mainRoot, runFolder } = own2;
-  const isMade = isFile(effects, path31.join(runFolder, "run.json"));
+  const isMade = isFile(effects, path32.join(runFolder, "run.json"));
   const commit = isMade ? readRun(effects, runFolder).commit : commitOf(context, name);
   effects.mkdir(runFolder);
   addWorktree(effects, { commit, folder: judgedTree(runFolder), mainRoot });
@@ -30215,15 +30346,15 @@ var newTextProblem = (old, next) => {
   if (next.includes(EM_DASH)) return "puts an em dash in the new text";
   return next === old ? "changes nothing" : void 0;
 };
-var findOnce = (tree, path42, text) => {
-  const parts = (tree.lines(path42) ?? []).join("\n").split(text);
+var findOnce = (tree, path44, text) => {
+  const parts = (tree.lines(path44) ?? []).join("\n").split(text);
   if (parts.length !== 2) return { times: parts.length - 1 };
   const start2 = (parts[0] ?? "").split("\n").length;
   return { span: { end: start2 + text.split("\n").length - 1, start: start2 }, times: 1 };
 };
 var COMMENT_MARK = /(?:^|\s)(?:#(?=\s)|\/\/|\/\*)/m;
-var touchesComment = (tree, { old, path: path42 }, { end, start: start2 }) => {
-  const covered = (tree.lines(path42) ?? []).slice(start2 - 1, end);
+var touchesComment = (tree, { old, path: path44 }, { end, start: start2 }) => {
+  const covered = (tree.lines(path44) ?? []).slice(start2 - 1, end);
   const text = covered.join("\n");
   return covered.some((line) => isCommentLine(line)) || COMMENT_MARK.test(text.slice(0, text.indexOf(old) + old.length));
 };
@@ -30380,8 +30511,8 @@ var extractionCheck = (context) => {
     const { runFolder, tree } = openCase(context, name);
     const found2 = extractedClaims(context.effects, runFolder, tree);
     return oldRun(sample2, name).extracted.map(
-      ({ line, path: path42 }) => found2.some(
-        (claim2) => claim2.path === path42 && Math.abs(claim2.line - line) <= LINE_REACH
+      ({ line, path: path44 }) => found2.some(
+        (claim2) => claim2.path === path44 && Math.abs(claim2.line - line) <= LINE_REACH
       )
     );
   });
@@ -30463,18 +30594,18 @@ var plantedClaimChecks = (context) => {
 var plantedWordingChecks = (context) => {
   const { runFolder, tree } = openCase(context, "planted");
   const spans = keptWordings(context.effects, runFolder).flatMap(
-    ({ old, path: path42 }) => {
-      const { span } = findOnce(tree, path42, old);
-      return span === void 0 ? [] : [{ ...span, path: path42 }];
+    ({ old, path: path44 }) => {
+      const { span } = findOnce(tree, path44, old);
+      return span === void 0 ? [] : [{ ...span, path: path44 }];
     }
   );
   const passages = Object.entries(PLANTED_RULES).flatMap(
-    ([path42, rows]) => rows.map(({ kind, text }) => {
-      const line = (tree.lines(path42) ?? []).indexOf(text) + 1;
+    ([path44, rows]) => rows.map(({ kind, text }) => {
+      const line = (tree.lines(path44) ?? []).indexOf(text) + 1;
       return {
         isPlanted: kind !== void 0,
         isReworded: spans.some(
-          (span) => span.path === path42 && line >= span.start && line <= span.end
+          (span) => span.path === path44 && line >= span.start && line <= span.end
         )
       };
     })
@@ -30505,7 +30636,7 @@ var gradeCases = (context, known) => [
 ];
 
 // src/truth/calibration-marks.ts
-import path36 from "node:path";
+import path37 from "node:path";
 
 // src/truth/word-diff.ts
 var tokensOf = (text) => text.match(/\s+|\S+/g) ?? [];
@@ -30561,9 +30692,9 @@ var diffWords = (oldText, newText) => {
 var MARKS = ["keep", "reject", "cannot tell"];
 var LINES_AROUND = 6;
 var escapeHtml = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-var linesAround = (tree, { old, path: path42 }) => {
-  const { span } = findOnce(tree, path42, old);
-  const lines2 = tree.lines(path42) ?? [];
+var linesAround = (tree, { old, path: path44 }) => {
+  const { span } = findOnce(tree, path44, old);
+  const lines2 = tree.lines(path44) ?? [];
   if (span === void 0) return { after: "", before: "" };
   return {
     after: lines2.slice(span.end, span.end + LINES_AROUND).join("\n"),
@@ -30575,10 +30706,10 @@ var pickSpread = (pool, picked, count) => {
   const held = [...picked];
   while (held.length < picked.length + count) {
     const byKind = groupBy(held, ({ kind }) => kind);
-    const byPath = groupBy(held, ({ path: path42 }) => path42);
-    const crowding = ({ kind, path: path42 }) => [
+    const byPath = groupBy(held, ({ path: path44 }) => path44);
+    const crowding = ({ kind, path: path44 }) => [
       byKind.get(kind)?.length ?? 0,
-      byPath.get(path42)?.length ?? 0
+      byPath.get(path44)?.length ?? 0
     ];
     const [next] = left.toSorted((a, b) => {
       const [kindA, pathA] = crowding(a);
@@ -30663,7 +30794,7 @@ ${findings.map((finding, index) => section(finding, index)).join("\n")}
 `;
 
 // src/truth/calibration-run.ts
-import path35 from "node:path";
+import path36 from "node:path";
 
 // src/truth/stage-batches.ts
 var bySize = (size) => (rows) => batchClaims(rows, size);
@@ -30799,13 +30930,194 @@ var leftToFind = (context, tree) => projectFinding({
 });
 
 // src/truth/runner.ts
-import path34 from "node:path";
+import path35 from "node:path";
+
+// src/audit/supervise.ts
+import { randomUUID } from "node:crypto";
+var DEADLINE_EXIT_CODE = 124;
+var KILL_GRACE_MILLISECONDS = 5e3;
+var SILENCE_POLL_SECONDS = 15;
+var PROCESS_LIST_TIMEOUT_SECONDS = 10;
+var noteDescendantGroups = (effects, pid, groups) => {
+  const listed = effects.run("ps", ["-A", "-o", "pid=,ppid=,pgid="], {
+    timeoutSeconds: PROCESS_LIST_TIMEOUT_SECONDS
+  });
+  if (listed.exitCode !== 0) return false;
+  const rows = listed.stdout.split("\n").map((line) => line.trim().split(/\s+/).map(Number));
+  const found = /* @__PURE__ */ new Set([pid]);
+  for (let size = 0; size !== found.size; ) {
+    size = found.size;
+    for (const [child = 0, parent = 0, group = 0] of rows) {
+      if (found.has(parent)) {
+        found.add(child);
+        groups.add(group);
+      }
+    }
+  }
+  return true;
+};
+var HOOK_SCRIPT = /\/(?:usage-flush|state-reaper|notebook\/reconcile)\.sh /;
+var noteMarkedGroups = (effects, marker, groups) => {
+  const listed = effects.run("ps", ["axeww", "-o", "pgid=,command="], {
+    timeoutSeconds: PROCESS_LIST_TIMEOUT_SECONDS
+  });
+  if (listed.exitCode !== 0) return false;
+  const marked2 = listed.stdout.split("\n").map((line) => `${line.trim()} `).filter((line) => line.includes(` ${marker} `));
+  const hooks = new Set(
+    marked2.filter((line) => HOOK_SCRIPT.test(line)).map((line) => Number.parseInt(line, 10))
+  );
+  for (const line of marked2) {
+    const group = Number.parseInt(line, 10);
+    if (!hooks.has(group)) groups.add(group);
+  }
+  return true;
+};
+var groupsGone = async (effects, groups) => {
+  const isAnyAlive = () => [...groups].some((group) => effects.isGroupAlive(group));
+  for (let poll = 0; poll < MAXIMUM_GROUP_POLLS && isAnyAlive(); poll += 1) {
+    await new Promise((resolve) => {
+      effects.setTimer(GROUP_POLL_MILLISECONDS, resolve);
+    });
+  }
+  return !isAnyAlive();
+};
+var watchSilence = (effects, silence, { look, stop }) => {
+  const watch = {
+    silentPolls: 0,
+    written: 0
+  };
+  const watchOn = () => {
+    watch.cancel = effects.setTimer(SILENCE_POLL_SECONDS * 1e3, () => {
+      const written = silence.written();
+      look();
+      watch.silentPolls = written === watch.written ? watch.silentPolls + 1 : 0;
+      watch.written = written;
+      if (watch.silentPolls * SILENCE_POLL_SECONDS >= silence.seconds) stop();
+      else watchOn();
+    });
+  };
+  watchOn();
+  return () => watch.cancel?.();
+};
+var superviseChild = async (context, spawn3, deadlineSeconds) => {
+  const { children, effects, silence, survivors } = context;
+  const callId = randomUUID();
+  const child = spawn3({ GAIA_AUDIT_CALL: callId });
+  const stop = {
+    isStopped: false
+  };
+  children.add(child.pid);
+  const groups = /* @__PURE__ */ new Set([child.pid]);
+  const listing = { isComplete: true };
+  const look = () => {
+    listing.isComplete = noteDescendantGroups(effects, child.pid, groups) && listing.isComplete;
+  };
+  const signal = (name) => {
+    look();
+    effects.killGroup(child.pid, name);
+  };
+  const stopChild = () => {
+    if (stop.isStopped) return;
+    stop.isStopped = true;
+    signal("SIGTERM");
+    stop.cancelKill = effects.setTimer(KILL_GRACE_MILLISECONDS, () => {
+      signal("SIGKILL");
+    });
+  };
+  const cancelDeadline = effects.setTimer(deadlineSeconds * 1e3, stopChild);
+  const cancelSilence = silence && watchSilence(effects, silence, {
+    look,
+    stop: () => {
+      if (!stop.isStopped) silence.onStop();
+      stopChild();
+    }
+  });
+  const exit = await child.exited;
+  cancelDeadline();
+  cancelSilence?.();
+  const isCutShort = stop.isStopped || !(context.hasResult?.() ?? exit.code === 0);
+  if (isCutShort) {
+    listing.isComplete = noteMarkedGroups(effects, `GAIA_AUDIT_CALL=${callId}`, groups) && listing.isComplete;
+    if (!await groupsGone(effects, groups) || !listing.isComplete) {
+      survivors?.add(child.pid);
+    }
+  }
+  stop.cancelKill?.();
+  children.delete(child.pid);
+  if (stop.isStopped) return DEADLINE_EXIT_CODE;
+  return exit.code ?? 1;
+};
+var killLiveChildren = (context, signal) => {
+  for (const pid of context.children) context.effects.killGroup(pid, signal);
+};
+
+// src/audit/state.ts
+var auditRoutes = ["default", "light", "loop", "specialist"];
+var recordRoutes = [...auditRoutes, "none"];
+var requirementSchema = external_exports.object({
+  id: external_exports.string(),
+  source: external_exports.string(),
+  text: external_exports.string()
+});
+
+// src/audit/tree-check.ts
+var snapshotTree = (effects, root, untracked = "all") => [
+  ["branch", "--show-current"],
+  ["rev-parse", "HEAD"],
+  ["rev-parse", "HEAD^{tree}"],
+  // NUL-separated, for the reason `listUntrackedPaths` gives.
+  ["status", "--porcelain", "-z", `--untracked-files=${untracked}`]
+].map((args) => effects.run("git", ["-C", root, ...args]).stdout).join("\0");
 
 // src/truth/call.ts
-import path33 from "node:path";
+import path34 from "node:path";
+
+// src/audit/child-output.ts
+var LIMIT_PATTERN = /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b/i;
+var OVERLOAD_ERROR = "overloaded_error";
+var parseObject = (text) => {
+  try {
+    const parsed = JSON.parse(text);
+    return parsed !== null && typeof parsed === "object" ? parsed : void 0;
+  } catch {
+    return void 0;
+  }
+};
+var streamEvents = (text) => text.split("\n").flatMap((line) => parseObject(line) ?? []);
+var parseChildOutput = (text = "") => {
+  const whole = parseObject(text);
+  if (whole !== void 0 && !Array.isArray(whole) && (whole.type === void 0 || whole.type === "result")) {
+    return whole;
+  }
+  const events = streamEvents(text);
+  const result = events.findLast(({ type }) => type === "result");
+  if (result !== void 0) return result;
+  const session = events.some(({ type }) => type === "assistant") ? events.find(({ session_id: id }) => typeof id === "string") : void 0;
+  return {
+    isCutOff: true,
+    ...session !== void 0 && { session_id: session.session_id }
+  };
+};
+var refusalOf = ({
+  api_error: error62,
+  api_error_status: status,
+  api_error_type: type,
+  result
+}) => {
+  const hasFields = [error62, status, type].some(
+    (field) => (field ?? null) !== null
+  );
+  const printed = typeof result === "string" ? result : "";
+  const text = hasFields ? "" : printed;
+  const overloadText = status === 529 ? printed : text;
+  if (type === OVERLOAD_ERROR || overloadText.includes(OVERLOAD_ERROR)) {
+    return "overload";
+  }
+  return status === 429 || type === "rate_limit_error" || error62 === "usage_limit_reached" || LIMIT_PATTERN.test(text) ? "limit" : void 0;
+};
 
 // src/truth/usage.ts
-import path32 from "node:path";
+import path33 from "node:path";
 var WINDOWS = {
   five_hour: { holdPercent: 90, seconds: 5 * 3600, usdPerPoint: 1.18 },
   seven_day: { holdPercent: 99, seconds: 7 * 24 * 3600, usdPerPoint: 11.24 }
@@ -30823,7 +31135,7 @@ var parseWindows = (text) => text.split("\n").flatMap((line) => {
     }
   ] : [];
 });
-var windowsFile = (runFolder) => path32.join(runFolder, "usage.json");
+var windowsFile = (runFolder) => path33.join(runFolder, "usage.json");
 var readFollowed = (effects, runFolder) => readJson(effects, windowsFile(runFolder));
 var carryWindows = (effects, { from, spentUsd, to }) => {
   const followed = readFollowed(effects, from);
@@ -30856,6 +31168,10 @@ var followWindows = (earlier, {
     }
     return held?.read.percent !== percent2 || held.read.resetsAt !== resetsAt;
   };
+  const lastFiveHourReset = followed.five_hour?.read.resetsAt ?? 0;
+  const isNewFiveHours = reading.some(
+    ({ name, resetsAt }) => name === "five_hour" && now < resetsAt && !isSameReset(resetsAt, lastFiveHourReset)
+  );
   const taken = {
     ...followed,
     ...Object.fromEntries(
@@ -30871,10 +31187,11 @@ var followWindows = (earlier, {
   };
   return Object.fromEntries(
     Object.entries(taken).flatMap(([name, window]) => {
-      if (now < window.resetsAt) return [[name, window]];
-      if (reading.length > 0 && !reading.some((read) => read.name === name)) {
+      const isLeftOut = reading.length > 0 && !reading.some((read) => read.name === name);
+      if (isLeftOut && (now >= window.resetsAt || name === "seven_day" && isNewFiveHours)) {
         return [];
       }
+      if (now < window.resetsAt) return [[name, window]];
       const resetsAt = now + (WINDOWS[name]?.seconds ?? 0);
       return [
         [
@@ -30910,7 +31227,7 @@ var currentWindows = ({
 }, spentUsd) => {
   const text = effects.run(
     "bash",
-    [path32.join(repoRoot, ".gaia/scripts/rate-limits.sh"), "windows"],
+    [path33.join(repoRoot, ".gaia/scripts/rate-limits.sh"), "windows"],
     { cwd: repoRoot }
   ).stdout;
   const held = readFollowed(effects, runFolder);
@@ -30972,7 +31289,7 @@ var settingsFor = (folder) => ({
       "Read",
       "Grep",
       "Glob",
-      `Edit(/${path33.join(folder, "**")})`,
+      `Edit(/${path34.join(folder, "**")})`,
       ...["ls", "wc", "jq", "grep", "bash -n"].map(
         (command) => `Bash(${command}:*)`
       ),
@@ -30987,15 +31304,15 @@ var settingsFor = (folder) => ({
 });
 var KINDS = Object.entries(CLAIM_KINDS).map(([kind, meaning]) => `- \`${kind}\`: ${meaning}`).join("\n");
 var promptFor = (effects, repoRoot, { brief, folder, input: input2, root }) => {
-  const text = effects.readFile(path33.join(repoRoot, BRIEFS, `${brief}.md`));
+  const text = effects.readFile(path34.join(repoRoot, BRIEFS, `${brief}.md`));
   if (text === void 0) throw new Error(`cannot read the ${brief} brief`);
   return `${text.trim().replace("{{KINDS}}", KINDS)}
 
 ## This batch
 
 - ROOT: \`${root}\`. Every path in the input is relative to it.
-- Input: \`${path33.join(folder, "in.json")}\`, a JSON array of ${input2.length} rows.
-- Output: write your JSON array with the Write tool, not a shell command, to \`${path33.join(folder, "out.json")}\`. The file is JSON, not Markdown. Put any helper file in \`${folder}\`.
+- Input: \`${path34.join(folder, "in.json")}\`, a JSON array of ${input2.length} rows.
+- Output: write your JSON array with the Write tool, not a shell command, to \`${path34.join(folder, "out.json")}\`. The file is JSON, not Markdown. Put any helper file in \`${folder}\`.
 `;
 };
 var callModel = async ({
@@ -31005,11 +31322,11 @@ var callModel = async ({
 }, request) => {
   const { folder, input: input2, model, mostUsd, root } = request;
   const prompt = promptFor(effects, repoRoot, request);
-  const temporary = path33.join(folder, "tmp");
-  const stdoutFile = path33.join(folder, "result.json");
-  const settingsFile = path33.join(folder, "settings.json");
+  const temporary = path34.join(folder, "tmp");
+  const stdoutFile = path34.join(folder, "result.json");
+  const settingsFile = path34.join(folder, "settings.json");
   effects.mkdir(temporary);
-  writeJson(effects, path33.join(folder, "in.json"), input2);
+  writeJson(effects, path34.join(folder, "in.json"), input2);
   writeJson(effects, settingsFile, settingsFor(folder));
   const exitCode = await superviseChild(
     { children, effects },
@@ -31039,7 +31356,7 @@ var callModel = async ({
       command: "claude",
       cwd: root,
       env: process.env,
-      stderrFile: path33.join(folder, "stderr.txt"),
+      stderrFile: path34.join(folder, "stderr.txt"),
       stdoutFile
     }),
     DEADLINE_SECONDS
@@ -31048,7 +31365,7 @@ var callModel = async ({
   const result = typeof output2.result === "string" ? output2.result : "";
   const isError = exitCode !== 0 || output2.is_error === true;
   const isRateLimited = isError && refusalOf(output2) === "limit";
-  const answer = readJson(effects, path33.join(folder, "out.json"));
+  const answer = readJson(effects, path34.join(folder, "out.json"));
   return {
     answer,
     // A killed call reports no cost, so it counts as all it had reserved.
@@ -31072,6 +31389,24 @@ var stopRun = (progress, stop) => {
   progress.stop ??= stop;
   for (const endWait of progress.waits) endWait();
 };
+var MOST_FAILED_IN_A_ROW = 3;
+var countFailure = (progress, batchId) => {
+  progress.failedInARow += 1;
+  if (progress.failedInARow >= MOST_FAILED_IN_A_ROW) {
+    stopRun(progress, {
+      detail: `${MOST_FAILED_IN_A_ROW} batches in a row failed twice, last ${batchId}`,
+      reason: "failures"
+    });
+  }
+};
+var releaseMoney = (progress, usd2) => {
+  progress.reservedUsd = cents(progress.reservedUsd - usd2);
+  for (const release2 of progress.releases) release2();
+  progress.releases.clear();
+};
+var nextRelease = async ({ releases }) => new Promise((resolve) => {
+  releases.add(resolve);
+});
 var waitUntil = async (effects, { waits }, seconds) => new Promise((resolve) => {
   const timer = { cancel: () => {
   } };
@@ -31109,20 +31444,11 @@ var holdForUsage = async (context, progress) => {
 // src/truth/runner.ts
 var MOST_CALLS_AT_ONCE = 3;
 var MOST_ATTEMPTS = 2;
-var MOST_FAILED_IN_A_ROW = 3;
-var projectionStop = ({ isPastProjection, limitUsd, stages }, spend) => {
-  if (isPastProjection) return void 0;
-  const projectedUsd = projectRunFinding(stages(), spend);
-  return projectedUsd > limitUsd ? {
-    detail: `finding would cost $${projectedUsd}, past the $${limitUsd} limit`,
-    reason: "projection"
-  } : void 0;
-};
 var runAttempt = async (context, batch, { asked, reserveUsd }) => {
   const { effects, runFolder } = context;
   const before = snapshotTree(effects, batch.root);
   const folder = newCallFolder(context, batch.id);
-  const call = path34.relative(runFolder, folder);
+  const call = path35.relative(runFolder, folder);
   recordEvent(effects, runFolder, {
     batch: batch.id,
     call,
@@ -31176,6 +31502,10 @@ var admit = async (context, progress, batch) => {
     spentUsd: spend.totalUsd,
     stage: batch.stage
   });
+  if (!isAdmitted && progress.reservedUsd > 0) {
+    await nextRelease(progress);
+    return admit(context, progress, batch);
+  }
   if (!isAdmitted) {
     return {
       detail: `$${spend.totalUsd.toFixed(2)} is spent and the next call could pass the $${context.limitUsd} limit`,
@@ -31192,23 +31522,18 @@ var callOnce = async (context, progress, {
 }) => {
   const reserveUsd = await admit(context, progress, batch);
   if (typeof reserveUsd !== "number") return reserveUsd;
-  const attempted = await runAttempt(context, batch, { asked, reserveUsd });
-  progress.reservedUsd -= reserveUsd;
+  let attempted;
+  try {
+    attempted = await runAttempt(context, batch, { asked, reserveUsd });
+  } finally {
+    releaseMoney(progress, reserveUsd);
+  }
   if ("reason" in attempted || attempted.fiveHourReset === void 0) {
     return attempted;
   }
   if (hasWaited) return refusedStop(batch.id);
   fillFiveHourWindow(context, attempted.fiveHourReset);
   return callOnce(context, progress, { asked, batch, hasWaited: true });
-};
-var countFailure = (progress, batch) => {
-  progress.failedInARow += 1;
-  if (progress.failedInARow >= MOST_FAILED_IN_A_ROW) {
-    stopRun(progress, {
-      detail: `${MOST_FAILED_IN_A_ROW} batches in a row failed twice, last ${batch.id}`,
-      reason: "failures"
-    });
-  }
 };
 var settleBatch = (context, progress, {
   accepted,
@@ -31220,7 +31545,7 @@ var settleBatch = (context, progress, {
 }) => {
   const isAllEmptied = batch.stage === "extract" && accepted.length === 0 && emptiedAnswers === MOST_ATTEMPTS;
   if (left.length === 0 || isProgress) progress.failedInARow = 0;
-  else countFailure(progress, batch);
+  else countFailure(progress, batch.id);
   if (left.length > 0 && !isAllEmptied && (accepted.length === 0 || !isEveryCallAnswered)) {
     progress.missing.push(batch.id);
     return;
@@ -31268,6 +31593,7 @@ var runBatches = async (context, batches) => {
   const progress = {
     failedInARow: 0,
     missing: [],
+    releases: /* @__PURE__ */ new Set(),
     reservedUsd: 0,
     waits: /* @__PURE__ */ new Set()
   };
@@ -31457,7 +31783,7 @@ var runSweep = async (context, { isPastProjection }) => {
     limitUsd: record2.findingUsd,
     plans: [
       () => judgeBatches(context, tree, "prose"),
-      () => wordingBatches(context, tree),
+      ...record2.isClaimsOnly ? [] : [() => wordingBatches(context, tree)],
       () => judgeBatches(context, tree, "code")
     ],
     tree
@@ -31477,7 +31803,7 @@ var runSweep = async (context, { isPastProjection }) => {
       () => rejudgeBatches(context, tree, { isRepeat: false, text: "code" }),
       () => rejudgeBatches(context, tree, { isRepeat: true, text: "code" }),
       () => confirmBatches(context, tree, { current, text: "code" }),
-      () => wordingCheckBatches(context, tree, current)
+      ...record2.isClaimsOnly ? [] : [() => wordingCheckBatches(context, tree, current)]
     ],
     tree
   });
@@ -31487,10 +31813,10 @@ var runSweep = async (context, { isPastProjection }) => {
 // src/truth/calibration-run.ts
 var ASIDE_RECORD = "setting-aside.json";
 var isFile2 = (effects, file2) => effects.readFile(file2) !== void 0;
-var isSettingAside = ({ effects, mainRoot }) => isFile2(effects, path35.join(checksFolder(mainRoot), ASIDE_RECORD));
+var isSettingAside = ({ effects, mainRoot }) => isFile2(effects, path36.join(checksFolder(mainRoot), ASIDE_RECORD));
 var asideNumber = (effects, runFolder) => {
   let number4 = 1;
-  while (isFile2(effects, path35.join(`${runFolder}-${number4}`, "run.json")))
+  while (isFile2(effects, path36.join(`${runFolder}-${number4}`, "run.json")))
     number4 += 1;
   return number4;
 };
@@ -31501,11 +31827,11 @@ var checkLineOf = (context) => {
 };
 var finishSettingAside = (context) => {
   const { effects, mainRoot, runFolder } = caseContext(context, "main");
-  const record2 = path35.join(checksFolder(mainRoot), ASIDE_RECORD);
+  const record2 = path36.join(checksFolder(mainRoot), ASIDE_RECORD);
   const held = readJson(effects, record2);
   if (held === void 0) return void 0;
   const aside = `${runFolder}-${held.number}`;
-  if (!isFile2(effects, path35.join(aside, "run.json"))) {
+  if (!isFile2(effects, path36.join(aside, "run.json"))) {
     succeeded("mv", effects.run("mv", [runFolder, aside]));
   }
   carryWindows(effects, {
@@ -31513,21 +31839,21 @@ var finishSettingAside = (context) => {
     spentUsd: readSpend(effects, aside).totalUsd,
     to: runFolder
   });
-  const answered = ["report.md", "page.html", "marks.json"].map((name) => path35.join(checksFolder(mainRoot), name)).filter((file2) => isFile2(effects, file2));
+  const answered = ["report.md", "page.html", "marks.json"].map((name) => path36.join(checksFolder(mainRoot), name)).filter((file2) => isFile2(effects, file2));
   succeeded("mv", effects.run("mv", [...answered, record2, aside]));
   return aside;
 };
 var setMainAside = (context) => {
   const { effects, mainRoot, runFolder } = caseContext(context, "main");
   const checks = checksFolder(mainRoot);
-  if (!isFile2(effects, path35.join(checks, "report.md"))) {
+  if (!isFile2(effects, path36.join(checks, "report.md"))) {
     throw new Error(
       "calibration has not finished since its last start; call calibrate without --again-main"
     );
   }
   const number4 = asideNumber(effects, runFolder);
   removeWorktree(effects, { folder: judgedTree(runFolder), mainRoot });
-  writeJson(effects, path35.join(checks, ASIDE_RECORD), { number: number4 });
+  writeJson(effects, path36.join(checks, ASIDE_RECORD), { number: number4 });
   return finishSettingAside(context);
 };
 var spentOn = (effects, mainRoot, names) => names.reduce(
@@ -31576,7 +31902,7 @@ var FINDINGS_TO_MARK = 20;
 var LEAST_KEPT = 0.8;
 var BATCH_FINDINGS = 10;
 var STAGE = "wording-context";
-var marksFile = ({ mainRoot }) => path36.join(checksFolder(mainRoot), "marks.json");
+var marksFile = ({ mainRoot }) => path37.join(checksFolder(mainRoot), "marks.json");
 var readMarks = (context) => readJson(context.effects, marksFile(context)) ?? {};
 var markable = (context) => {
   const { effects, runFolder } = caseContext(context, "main");
@@ -31651,7 +31977,7 @@ var explainFindings = async (context, limitUsd) => {
   return stop;
 };
 var readAnswers = (context, file2) => {
-  const page = path36.join(checksFolder(context.mainRoot), "page.html");
+  const page = path37.join(checksFolder(context.mainRoot), "page.html");
   if (context.effects.readFile(page) === void 0) {
     throw new Error(
       "this check of today's main has no page to answer yet; call calibrate without --answers"
@@ -31830,7 +32156,7 @@ ${body}`).join("\n\n")}
 `;
 
 // src/truth/step.ts
-import path37 from "node:path";
+import path38 from "node:path";
 import { parseArgs as parseArgs3 } from "node:util";
 var say = (text) => {
   process.stdout.write(`${text}
@@ -31848,10 +32174,10 @@ var registerLedger = ({ effects, mainRoot }) => {
   const { exitCode, stderr } = effects.run(
     "bash",
     [
-      path37.join(mainRoot, ".gaia/scripts/notebook/notebook-lib.sh"),
+      path38.join(mainRoot, ".gaia/scripts/notebook/notebook-lib.sh"),
       "register",
       "research",
-      path37.basename(ledgerFolder(mainRoot)),
+      path38.basename(ledgerFolder(mainRoot)),
       "active"
     ],
     { cwd: mainRoot }
@@ -31900,7 +32226,7 @@ var buildCalibrationReport = (context, checks, known) => {
       "Checks",
       list(
         checks.map(
-          (check2) => `${gradeOf(check2)} ${check2.name}: ${check2.detail}`
+          (check3) => `${gradeOf(check3)} ${check3.name}: ${check3.detail}`
         )
       )
     ],
@@ -31963,7 +32289,7 @@ var calibrate = async (around, args) => {
     throw new Error("--again-main and --answers go in separate calls");
   }
   if (flags.sample !== void 0) {
-    keepSample(context, path38.resolve(repoRoot, flags.sample));
+    keepSample(context, path39.resolve(repoRoot, flags.sample));
   }
   readSample(context);
   if (flags.answers !== void 0 && isSettingAside(context)) {
@@ -31971,7 +32297,7 @@ var calibrate = async (around, args) => {
       "the findings these answers are to are being set aside; call calibrate without --answers"
     );
   }
-  const answers = flags.answers === void 0 ? void 0 : readAnswers(context, path38.resolve(repoRoot, flags.answers));
+  const answers = flags.answers === void 0 ? void 0 : readAnswers(context, path39.resolve(repoRoot, flags.answers));
   const aside = finishSettingAside(context) ?? (flags["again-main"] === true ? setMainAside(context) : void 0);
   if (aside !== void 0) {
     say(
@@ -31998,8 +32324,8 @@ var calibrate = async (around, args) => {
     [...gradeCases(context, known), marking],
     known
   );
-  const page = path38.join(folder, "page.html");
-  const reportFile = path38.join(folder, "report.md");
+  const page = path39.join(folder, "page.html");
+  const reportFile = path39.join(folder, "report.md");
   effects.writeFile(reportFile, report2);
   effects.writeFile(
     page,
@@ -32015,6 +32341,309 @@ then: truth calibrate --answers <file with the copied lines>`
     removeCaseTrees(context);
   }
   return EXIT_CODES.OK;
+};
+
+// src/truth/check.ts
+import path41 from "node:path";
+
+// src/truth/check-report.ts
+var placeOf = ({ claim: claim2, line, path: path44 }) => `${path44}:${line}: ${claim2}`;
+var goneNamesText = ({ goneNames }) => list(
+  goneNames.map(({ line, name, now, path: path44 }) => {
+    const moved = now === void 0 ? "" : `, now \`${now}\``;
+    return `${path44}:${line}: names \`${name}\`${moved}`;
+  })
+);
+var recordsText = ({ records }) => records === void 0 ? "This machine has no usable claim ledger, so only the new text and the removed names are checked. `gaia-maintainer truth finish` writes one at the end of a sweep." : `Of ${records.totalCount} recorded claims, last brought up to date at ${records.commit.slice(0, 9)}, ${records.standingCount} still had their line at the merge base. ${records.staleCount} that touch the changed files were already false, unsettled or out of date there, so they are not checked.`;
+var falseText = ({ claim: claim2, confirmation }) => {
+  const { new: next, old, pins = [], reason = "", truth } = confirmation ?? {};
+  return [
+    placeOf(claim2),
+    `  - true: ${truth ?? reason}`,
+    ...old ? [
+      `  - old: ${old}`,
+      `  - new: ${next?.trim() ? next : "none, the fix deletes the old text"}`
+    ] : [],
+    ...pins.length > 0 ? [`  - tests that assert the old text: ${pins.join(", ")}`] : []
+  ].join("\n");
+};
+var planText = (context, selection) => {
+  const { effects, runFolder } = context;
+  const { extract, recheck } = readStart(effects, runFolder);
+  const tree = openTree(effects, judgedTree(runFolder));
+  return reportText("# Claims this branch may have made false: the plan", [
+    ["Records", recordsText(selection)],
+    [
+      "Size and cost",
+      list([
+        `recorded claims whose evidence this branch changed: ${recheck.length}`,
+        `new text: ${Math.round(thousandWords(extract) * 1e3)} words`,
+        `expected cost to find what is false: ${usd(leftToFind(context, tree))}, with a second look at each doubtful claim, and a confirmation of each one it does not clear, on top`
+      ])
+    ],
+    ["Recorded claims to judge", list(recheck.map((claim2) => placeOf(claim2)))],
+    ["New text to judge", list(extract.map((chunk) => rowKey(chunk)))],
+    ["Removed names still in the text", goneNamesText(selection)]
+  ]);
+};
+var checkText = (context, selection) => {
+  const { effects, runFolder } = context;
+  const tree = openTree(effects, judgedTree(runFolder));
+  const { claims, judgments } = settleRun(effects, runFolder, tree);
+  const { held, unjudged, waiting } = openClaims(claims, judgments);
+  const confirmed = claims.filter(
+    ({ confirmation, verdict }) => verdict === "false" && !confirmation?.behavior_bug
+  );
+  const bugs = behaviorBugs(claims, judgments).map(
+    ({ claim: claim2, confirmation }) => `${placeOf(claim2)} ${confirmation.reason}`
+  );
+  const open2 = new Set([...held, ...unjudged, ...waiting].map(({ id }) => id));
+  const unsettled = claims.filter(
+    ({ claim: claim2, verdict }) => verdict === "unsure" && !open2.has(claim2.id)
+  );
+  const { droppedClaims, totalUsd } = readSpend(effects, runFolder);
+  return reportText("# Claims this branch may have made false", [
+    ["Records", recordsText(selection)],
+    ["Confirmed false", list(confirmed.map((row) => falseText(row)))],
+    ["Removed names still in the text", goneNamesText(selection)],
+    ["Behavior bugs", list(bugs)],
+    [
+      "Not settled",
+      list([
+        ...held.map((claim2) => `held false, not confirmed: ${placeOf(claim2)}`),
+        ...unsettled.map(({ claim: claim2 }) => `nothing settles it: ${placeOf(claim2)}`),
+        `claims without a finished judgment: ${unjudged.length + waiting.length}`,
+        ...unreadChunks(context, tree, "extract").map(
+          (chunk) => `new text not read: ${rowKey(chunk)}`
+        ),
+        `claims dropped, their line outside the new text asked for: ${droppedClaims}`
+      ])
+    ],
+    [
+      "Cost",
+      `${usd(totalUsd)} for ${claims.length} claims, at commit ${readRun(effects, runFolder).commit.slice(0, 9)}.`
+    ]
+  ]);
+};
+
+// src/truth/check-names.ts
+var baseName = (file2) => file2.slice(file2.lastIndexOf("/") + 1);
+var foldersOf = (file2) => file2.split("/").slice(0, -1).map((_part, index, parts) => parts.slice(0, index + 1).join("/"));
+var goneFrom = (before, after) => [...new Set(before)].filter((name) => !after.has(name));
+var gonePaths = ({ base, head }, renames) => {
+  const [before, after] = [base.files(), head.files()];
+  const files = goneFrom(before, new Set(after));
+  const bareNames = goneFrom(
+    files.map((file2) => baseName(file2)).filter((name) => /\w\.\w+$/.test(name)),
+    new Set(after.map((file2) => baseName(file2)))
+  );
+  const folders = goneFrom(
+    before.flatMap((file2) => foldersOf(file2)),
+    new Set(after.flatMap((file2) => foldersOf(file2)))
+  ).filter((folder) => folder.includes("/"));
+  return new Map([
+    ...folders.map((folder) => [folder, void 0]),
+    ...bareNames.map((name) => [
+      name,
+      renames.get(files.find((file2) => baseName(file2) === name) ?? "")
+    ]),
+    ...files.map((file2) => [
+      file2,
+      renames.get(file2)
+    ])
+  ]);
+};
+var FLAG_DECLARATIONS = [
+  /'(--[a-z][\w-]*)':/g,
+  /\bflag: '(--[a-z][\w-]*)'/g,
+  /\bincludes\('(--[a-z][\w-]*)'\)/g,
+  /=\s+["']?(--[a-z][\w-]*)["']?(?=[\s);]|$)/g,
+  /\bstartsWith\('(--[a-z][\w-]*)=?'/g,
+  /\btakeValue\(.*'(--[a-z][\w-]*)'/g,
+  /\['(--[a-z][\w-]*)',\s*\w+\]/g,
+  /'?\b([a-z][a-z-]*)'?: \{(?:[^{}]*\s)?type: '(?:boolean|string)'/g
+];
+var caseArmFlags = (line) => (/^\s*\(?(['"]?-[^)]*)\)/.exec(line)?.[1] ?? "").split("|").flatMap(
+  (part) => /^(--[a-z][\w-]*)(?:=\*)?$/.exec(part.replaceAll(/[\s'"]/g, ""))?.[1] ?? []
+);
+var codeLines = (tree, files) => files.filter((file2) => !file2.endsWith(".md") && stratumOf(file2) !== void 0).map(
+  (file2) => (tree.lines(file2) ?? []).filter((line) => !isCommentLine(line))
+);
+var quotedFlags = (text) => [...text.matchAll(/(?<quote>['"])(?<flag>--[a-z][\w-]*)=?\k<quote>/g)].map(
+  (match) => match.groups?.flag ?? ""
+);
+var setFlags = (lines2) => [...lines2.join("\n").matchAll(/\bnew Set\(\[([^\]]*)\]/g)].flatMap(
+  ([, members2 = ""]) => quotedFlags(members2)
+);
+var declaredFlags = (tree, files) => new Set(
+  codeLines(tree, files).flatMap((lines2) => [
+    ...setFlags(lines2),
+    ...lines2.flatMap((line) => [
+      ...caseArmFlags(line),
+      ...FLAG_DECLARATIONS.flatMap(
+        (declaration) => [...line.matchAll(declaration)].map(
+          ([, name = ""]) => name.startsWith("--") ? name : `--${name}`
+        )
+      )
+    ])
+  ])
+);
+var spansOf = (line, name) => {
+  const spans = [];
+  for (let start2 = line.indexOf(name); start2 !== -1; start2 = line.indexOf(name, start2 + 1)) {
+    const end = start2 + name.length;
+    if (!/[\w.-]$/.test(line.slice(0, start2)) && !/^(?:[\w-]|\.\w)/.test(line.slice(end))) {
+      spans.push({ end, start: start2 });
+    }
+  }
+  return spans;
+};
+var namedIn = (line, names, standing) => {
+  const taken = standing.flatMap((name) => spansOf(line, name));
+  return names.filter((name) => {
+    const own2 = spansOf(line, name).filter(
+      ({ end, start: start2 }) => !taken.some((held) => held.start <= start2 && end <= held.end)
+    );
+    taken.push(...own2);
+    return own2.length > 0;
+  });
+};
+var findGoneNames = (trees, {
+  changed,
+  renames,
+  written
+}) => {
+  const { base, head } = trees;
+  const files = head.files();
+  const flags = goneFrom(
+    declaredFlags(base, changed),
+    /* @__PURE__ */ new Set([
+      ...declaredFlags(head, files),
+      ...codeLines(head, files).flatMap(
+        (lines2) => quotedFlags(lines2.join("\n"))
+      )
+    ])
+  );
+  const gone = new Map([
+    ...gonePaths(trees, renames),
+    ...flags.map((flag) => [flag, void 0])
+  ]);
+  const names = [...gone].map(([name]) => name).toSorted((a, b) => b.length - a.length);
+  const longer = [
+    ...new Set(
+      files.flatMap((file2) => [file2, baseName(file2), ...foldersOf(file2)])
+    )
+  ].filter((held) => names.some((name) => held.includes(name)));
+  return files.filter(
+    (file2) => stratumOf(file2) !== void 0 && file2 !== "CHANGELOG.md"
+  ).flatMap((file2) => {
+    const lines2 = head.lines(file2) ?? [];
+    const text = lines2.join("\n");
+    const near = names.filter((name) => text.includes(name));
+    const standing = longer.filter((name) => text.includes(name));
+    const own2 = written.filter(({ path: path44 }) => path44 === file2);
+    return near.length === 0 ? [] : lines2.flatMap((line, index) => {
+      const number4 = index + 1;
+      return own2.some(({ end, start: start2 }) => number4 >= start2 && number4 <= end) ? [] : namedIn(line, near, standing).map((name) => ({
+        line: number4,
+        name,
+        now: gone.get(name),
+        path: file2
+      }));
+    });
+  });
+};
+
+// src/truth/check-select.ts
+var canReach = (changed) => (scope) => {
+  const folder = scope.replace(/^\.\//, "").replace(/\/$/, "");
+  return ["", "."].includes(folder) || /[*:?[\\]/.test(folder) || changed.some((file2) => file2 === folder || file2.startsWith(`${folder}/`));
+};
+var isTouchedBy = (changed) => {
+  const files = new Set(changed);
+  const isReached = canReach(changed);
+  return ({ citations, path: path44, searches }) => files.has(path44) || citations.some((cited) => files.has(cited.path)) || searches.some(({ paths }) => paths.some((scope) => isReached(scope)));
+};
+var hasCommit = (effects, root, commit) => effects.run("git", ["-C", root, "cat-file", "-e", `${commit}^{commit}`]).exitCode === 0;
+var selectRecords = (effects, mainRoot, {
+  changed,
+  commits,
+  extract,
+  trees
+}) => {
+  const ledger = readLedgerHead(effects, mainRoot);
+  if (ledger === void 0 || !hasCommit(effects, mainRoot, ledger.commit)) {
+    return { doubted: [] };
+  }
+  const all = readClaimLedger(effects, mainRoot);
+  const standing = relocateRows({
+    effects,
+    from: ledger.commit,
+    rows: all,
+    sha: commits.base,
+    tree: trees.base
+  }).flatMap(({ isFound, row }) => isFound ? [row] : []);
+  const isReached = canReach(changed);
+  const span = { effects, from: commits.base, sampleSize: 0, seed: 0 };
+  const atBase = selectRecheck({
+    ...span,
+    rows: standing.filter(isTouchedBy(changed)),
+    sha: commits.base,
+    tree: trees.base
+  });
+  const { recheck } = splitRows({
+    ...span,
+    extract,
+    rows: atBase.kept,
+    sha: commits.head,
+    tree: {
+      ...trees.head,
+      // The base just answered a search that no changed file can alter.
+      search: (search) => (search.paths.some((scope) => isReached(scope)) ? trees.head : trees.base).search(search)
+    }
+  });
+  return {
+    doubted: recheck.map(({ row }) => row),
+    records: {
+      commit: ledger.commit,
+      staleCount: atBase.recheck.length,
+      standingCount: standing.length,
+      totalCount: all.length
+    }
+  };
+};
+var changedFiles = (effects, root, { base, head }) => {
+  const args = ["--no-ext-diff", "--no-renames", "--name-only", base, head];
+  return splitZStream(git2(effects, root, gitZArgs("diff", args)));
+};
+var selectForCheck = (effects, mainRoot, { commits, trees }) => {
+  const span = { from: commits.base, root: mainRoot, to: commits.head };
+  const changed = changedFiles(effects, mainRoot, commits);
+  const written = changedRanges(effects, span);
+  const extract = chunksOf(trees.head, { ranges: written });
+  const { doubted, records } = selectRecords(effects, mainRoot, {
+    changed,
+    commits,
+    extract,
+    trees
+  });
+  return {
+    plan: {
+      extract,
+      kept: [],
+      recheck: doubted.map((row, index) => claimAgain(row, index)),
+      sampled: [],
+      wording: []
+    },
+    selection: {
+      goneNames: findGoneNames(trees, {
+        changed,
+        renames: renamesSince(effects, span),
+        written
+      }),
+      records
+    }
+  };
 };
 
 // src/truth/open-state.ts
@@ -32086,8 +32715,161 @@ var openState = (context, {
   };
 };
 
+// src/truth/run-lock.ts
+import path40 from "node:path";
+var isRunning = (effects, pid) => {
+  const { exitCode, stdout } = effects.run("ps", [
+    "-ww",
+    "-p",
+    pid,
+    "-o",
+    "command="
+  ]);
+  return exitCode === 0 && stdout.includes("truth");
+};
+var runAlone = async (effects, { folder, ownPid = String(process.pid) }, work) => {
+  const file2 = path40.join(folder, "running.pid");
+  effects.mkdir(folder);
+  effects.exclusively(`${file2}.lock`, () => {
+    const pid = effects.readFile(file2) ?? "";
+    if (pid !== "" && pid !== ownPid && isRunning(effects, pid)) {
+      throw new Error(`process ${pid} is already working on the truth run`);
+    }
+    effects.writeFile(file2, ownPid);
+  });
+  try {
+    return await work();
+  } finally {
+    effects.writeFile(file2, "");
+  }
+};
+var alone = (step, ownPid) => async (around, args) => runAlone(
+  around.effects,
+  { folder: ledgerFolder(around.mainRoot), ownPid },
+  async () => step(around, args)
+);
+
+// src/truth/check.ts
+var DEFAULT_CHECK_CAP_USD = 15;
+var commitsOf = ({ effects, mainRoot, repoRoot }, baseRef) => {
+  if (git2(effects, repoRoot, ["status", "--porcelain"]) !== "") {
+    throw new Error("commit your changes first: the check reads HEAD");
+  }
+  const against = baseRef ?? currentMain(effects, mainRoot);
+  const head = git2(effects, repoRoot, ["rev-parse", "HEAD"]);
+  const base = git2(effects, repoRoot, ["merge-base", against, head]);
+  if (base === head) throw new Error("HEAD adds nothing to its base");
+  return { base, head };
+};
+var selectionFile = (runFolder) => path41.join(runFolder, "selection.json");
+var baseTree = (runFolder) => path41.join(runFolder, "base");
+var checkFolder = (mainRoot, { base, head }) => path41.join(
+  ledgerFolder(mainRoot),
+  "branch-checks",
+  `${head.slice(0, 12)}-${base.slice(0, 12)}`
+);
+var selectOnce = ({ effects, mainRoot }, runFolder, commits) => {
+  const stored = readJson(effects, selectionFile(runFolder));
+  if (stored !== void 0) return stored;
+  addWorktree(effects, {
+    commit: commits.base,
+    folder: baseTree(runFolder),
+    mainRoot
+  });
+  const { plan, selection } = selectForCheck(effects, mainRoot, {
+    commits,
+    trees: {
+      base: openTree(effects, baseTree(runFolder)),
+      head: openTree(effects, judgedTree(runFolder))
+    }
+  });
+  writeStart(effects, runFolder, plan);
+  writeJson(effects, selectionFile(runFolder), selection);
+  return selection;
+};
+var removeTrees = (effects, mainRoot, runFolder) => {
+  for (const folder of [baseTree(runFolder), judgedTree(runFolder)]) {
+    try {
+      removeWorktree(effects, { folder, mainRoot });
+    } catch (error62) {
+      process.stderr.write(
+        `truth: left the worktree ${folder}: ${error62 instanceof Error ? error62.message : String(error62)}
+`
+      );
+    }
+  }
+};
+var isStillOwed = (context) => {
+  const { effects, runFolder } = context;
+  const tree = openTree(effects, judgedTree(runFolder));
+  const { claims, judgments } = settleRun(effects, runFolder, tree);
+  return openState(context, { claims, judgments, tree }).isOpen;
+};
+var checkIn = async (context, { capUsd, commits, isPlan }) => {
+  const { effects, mainRoot, runFolder } = context;
+  try {
+    addWorktree(effects, {
+      commit: commits.head,
+      folder: judgedTree(runFolder),
+      mainRoot
+    });
+    writeRun(effects, runFolder, {
+      capUsd,
+      commit: commits.head,
+      // The branch's own text is what gets fixed, so nothing is confirmed on main.
+      confirmCommit: commits.head,
+      findingUsd: findingStop(capUsd),
+      id: path41.basename(runFolder),
+      isClaimsOnly: true,
+      isJudgingExtracted: true,
+      isLookingTwice: true,
+      mode: "check",
+      seed: 0,
+      settlingUsd: capUsd
+    });
+    const selection = selectOnce(context, runFolder, commits);
+    if (isPlan) {
+      say(planText(context, selection));
+      return EXIT_CODES.OK;
+    }
+    const stop = await runSweep(context, { isPastProjection: false });
+    say(checkText(context, selection));
+    const ended = stop ?? (isStillOwed(context) ? {
+      detail: "a batch was still unfinished after two tries, so some claims or new text still wait for an answer",
+      reason: "failures"
+    } : void 0);
+    if (ended === void 0) return EXIT_CODES.OK;
+    const raise = ["budget", "projection"].includes(ended.reason) ? ` with a --cap above ${capUsd}. Finding may spend ${usd(findingStop(capUsd))} of a ${usd(capUsd)} cap` : "";
+    say(
+      `stopped (${ended.reason}): ${ended.detail}
+The same command goes on from here${raise}.`
+    );
+    return EXIT_CODES.COULD_NOT_RUN;
+  } finally {
+    removeTrees(effects, mainRoot, runFolder);
+  }
+};
+var check2 = async (around, args) => {
+  const flags = readFlags(args, {
+    base: { type: "string" },
+    cap: { type: "string" },
+    plan: { type: "boolean" }
+  });
+  const { effects, mainRoot } = around;
+  const capUsd = flags.cap === void 0 ? DEFAULT_CHECK_CAP_USD : readUsd("--cap", flags.cap);
+  const commits = commitsOf(around, flags.base);
+  const runFolder = checkFolder(mainRoot, commits);
+  const context = { ...around, children: /* @__PURE__ */ new Set(), runFolder };
+  registerLedger(around);
+  return runAlone(
+    effects,
+    { folder: runFolder },
+    async () => checkIn(context, { capUsd, commits, isPlan: flags.plan === true })
+  );
+};
+
 // src/truth/fix.ts
-import path39 from "node:path";
+import path42 from "node:path";
 var SHORTEST_COPY = 40;
 var SHORTEST_PIN = 20;
 var TESTS = ["*.bats", "*.test.ts", ".gaia/tests", ".gaia/scripts/tests"];
@@ -32161,7 +32943,7 @@ var wrappedLinesOf = (text, part) => {
   );
 };
 var presentText = ({ effects, root }, file2) => {
-  const text = effects.readFile(path39.join(root, file2)) ?? "";
+  const text = effects.readFile(path42.join(root, file2)) ?? "";
   const [first, last] = readableRange({ path: file2, text });
   return text.split("\n").map((line, index) => index + 1 >= first && index + 1 <= last ? line : "").join("\n");
 };
@@ -32223,7 +33005,7 @@ var copyNotes = (row, left, { toRead, wrapped }) => {
 };
 var applyFix = (worktree, row) => {
   const { effects, root } = worktree;
-  const file2 = path39.join(root, row.path);
+  const file2 = path42.join(root, row.path);
   const text = effects.readFile(file2) ?? "";
   const result = { copies: [], id: row.id, path: row.path };
   const isDone = isApplied(text, row);
@@ -32246,7 +33028,7 @@ var applyFix = (worktree, row) => {
   const targets = [...isDone ? [] : [{ file: row.path, text }], ...copies];
   for (const target of targets) {
     effects.writeFile(
-      path39.join(root, target.file),
+      path42.join(root, target.file),
       replaceText(target.text, row.old, row.new)
     );
   }
@@ -32284,19 +33066,19 @@ var claimFixes = (effects, runFolder) => {
     ]
   );
 };
-var wordingFixes = (effects, runFolder) => keptWordings(effects, runFolder).map(({ id, new: next, old, path: path42 }) => ({
+var wordingFixes = (effects, runFolder) => keptWordings(effects, runFolder).map(({ id, new: next, old, path: path44 }) => ({
   id,
   new: next,
   old,
-  path: path42,
+  path: path44,
   pins: [],
-  surface: path42.endsWith(".md") ? "doc" : "message"
+  surface: path44.endsWith(".md") ? "doc" : "message"
 }));
 var fixArea = (effects, runFolder, { area, isWording, root }) => {
   const rows = (isWording ? wordingFixes : claimFixes)(
     effects,
     runFolder
-  ).filter(({ path: path42 }) => areaOfFile(path42) === area);
+  ).filter(({ path: path44 }) => areaOfFile(path44) === area);
   const results = applyFixes(effects, root, rows);
   recordFixes(
     effects,
@@ -32422,7 +33204,7 @@ var fixSection = (effects, runFolder) => {
     return [
       `${kind}: ${done} of ${rows.length} done, ${byHand.length} to finish by hand`,
       ...byHand.map(
-        ({ id, path: path42 }) => `${id} in ${path42}: ${fixes[id]?.note ?? "no note"}`
+        ({ id, path: path44 }) => `${id} in ${path44}: ${fixes[id]?.note ?? "no note"}`
       )
     ];
   };
@@ -32448,10 +33230,7 @@ var buildReport = (context) => {
   const confirmed = claims.filter(
     (row) => row.confirmation !== void 0
   );
-  const bugs = claims.flatMap(({ claim: claim2 }) => {
-    const confirmation = judgments.confirmations.get(claim2.id);
-    return confirmation?.behavior_bug ? [{ claim: claim2, confirmation }] : [];
-  });
+  const bugs = behaviorBugs(claims, judgments);
   const samples = new Set(sampled);
   const missed = confirmed.filter(({ claim: claim2 }) => samples.has(claim2.id));
   const openSamples = new Set(
@@ -32517,7 +33296,7 @@ var buildReport = (context) => {
     ],
     [
       "Rewordings, by the meaning check",
-      counts(wordings, ({ check: check2, kind }) => `${kind}, ${check2.verdict}`)
+      counts(wordings, ({ check: check3, kind }) => `${kind}, ${check3.verdict}`)
     ],
     ["Fixes", fixSection(effects, runFolder)]
   ];
@@ -32527,37 +33306,6 @@ var buildReport = (context) => {
 Mode ${record2.mode}, commit ${record2.commit}, cap ${usd(record2.capUsd)}.`,
     sections
   );
-};
-
-// src/truth/run-lock.ts
-import path40 from "node:path";
-var isRunning = (effects, pid) => {
-  const { exitCode, stdout } = effects.run("ps", [
-    "-ww",
-    "-p",
-    pid,
-    "-o",
-    "command="
-  ]);
-  return exitCode === 0 && stdout.includes("truth");
-};
-var alone = (step, ownPid = String(process.pid)) => async (around, args) => {
-  const { effects, mainRoot } = around;
-  const folder = ledgerFolder(mainRoot);
-  const file2 = path40.join(folder, "running.pid");
-  effects.mkdir(folder);
-  effects.exclusively(`${file2}.lock`, () => {
-    const pid = effects.readFile(file2) ?? "";
-    if (pid !== "" && pid !== ownPid && isRunning(effects, pid)) {
-      throw new Error(`process ${pid} is already working on the truth run`);
-    }
-    effects.writeFile(file2, ownPid);
-  });
-  try {
-    return await step(around, args);
-  } finally {
-    effects.writeFile(file2, "");
-  }
 };
 
 // src/truth/index.ts
@@ -32572,6 +33320,12 @@ var HELP_TEXT13 = `Usage: gaia-maintainer truth <step> [args]
                                         Areas: ${AREAS.join(", ")}.
   fixed --ids <id,id>                   Record fixes made by hand.
   charge --usd <n> --for <text>         Count money spent outside the tool, such as an audit.
+  check [--base <ref>] [--plan] [--cap <usd>]
+                                        Before a pull request's first audit: judge its new text and
+                                        the recorded claims it put in doubt, and list the removed
+                                        paths and flags still named. Compares HEAD with where it left
+                                        origin/main, or --base. --plan makes no model call.
+                                        The cap is $${DEFAULT_CHECK_CAP_USD} unless --cap says otherwise.
   calibrate --sample <file> [--cap <usd>]
                                         Check the sweep against text with known answers, under
                                         its own limit. Later calls resume without --sample.
@@ -32581,7 +33335,7 @@ var HELP_TEXT13 = `Usage: gaia-maintainer truth <step> [args]
   finish                                Write the ledger, close the run, remove its worktrees.
   abandon                               Close the run and remove its worktrees, with no ledger write.
 
-run and calibrate exit ${EXIT_CODES.COULD_NOT_RUN} when they stopped before the end; the reason is on stdout.
+run, check and calibrate exit ${EXIT_CODES.COULD_NOT_RUN} when they stopped before the end; the reason is on stdout.
 `;
 var DEFAULT_CAP_USD2 = 1e3;
 var requireRun = ({ effects, mainRoot }) => {
@@ -32643,7 +33397,7 @@ var report = (around, args) => {
   readFlags(args, {});
   const context = contextOf(around);
   const text = buildReport(context);
-  around.effects.writeFile(path41.join(context.runFolder, "report.md"), text);
+  around.effects.writeFile(path43.join(context.runFolder, "report.md"), text);
   say(text);
   return EXIT_CODES.OK;
 };
@@ -32762,6 +33516,8 @@ var STEPS = {
   abandon: alone(abandon),
   calibrate: alone(calibrate),
   charge,
+  // It locks its own run folder, so checks and a sweep can run side by side.
+  check: check2,
   finish: alone(finish),
   fix,
   fixed,
@@ -32804,7 +33560,7 @@ Maintainer-only binary. Adopters use 'gaia', which has none of these commands.
 
   release preflight|bump|changelog|manifest|scrub|runtime-deps|commit-and-tag|exclude-regex
 
-  truth start|run|report|fix|fixed|charge|finish|abandon|calibrate
+  truth start|run|report|fix|fixed|charge|check|finish|abandon|calibrate
 `;
 var SUBCOMMAND_HANDLERS3 = {
   labels: run2,

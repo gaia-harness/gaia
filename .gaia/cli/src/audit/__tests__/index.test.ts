@@ -11,21 +11,29 @@ import path from 'node:path';
 import {registerTemporaryDirectories} from '../../fitness/check-support.js';
 import {parseAuditArguments} from '../arguments.js';
 import {auditFlow} from '../audit-flow.js';
-import {offerLine} from '../audit-in-root.js';
+import {AuditStop, unfinishedPark} from '../audit-stop.js';
 import {waitForCi} from '../ci.js';
+import {offerLine} from '../closing-lines.js';
 import {realEffects, withTemporaryRoot} from '../effects.js';
+import {FixAbandoned} from '../fix-abandoned.js';
+import {resetAfterFix} from '../fix-reset.js';
+import type {FixSession} from '../fix-session.js';
+import {declaredPaths, restoreFromTree} from '../fix-session.js';
+import {callWriter} from '../fix-writer.js';
 import {runBoundedAsync} from '../gate.js';
 import type {AuditFlow} from '../index.js';
 import {runAudit} from '../index.js';
-import {AuditStop, unfinishedPark} from '../model.js';
+import type {PreexistingProof} from '../preexisting-check.js';
 import type {AuditOptions} from '../preflight.js';
 import {stageOf} from '../progress.js';
 import type {AuditState, Finding, FlowContext} from '../state.js';
 import {emptyAuditState, timeStage} from '../state.js';
 import {succeeded, waitForHookScripts} from '../step-helpers.js';
+import {callEditor} from '../undo-work.js';
 import {finding as findingWith} from './comment-fixtures.js';
 import type {FakeEffects, RunAsyncHandler, RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
+import {flowContext} from './fix-world.js';
 
 const HEAD = 'a'.repeat(40);
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
@@ -172,6 +180,102 @@ const callSpec = (step: string) => ({
 
 const output = {stderr: '', stdout: ''};
 
+const UNTRACKED = 'owner-access.tmp.ts';
+const FIX_FOLDER = '/audit/fix-1';
+
+type LaterStop = (
+  later: FixSession,
+  appear: () => void,
+  audit: Parameters<AuditFlow>[0]
+) => unknown;
+
+type SecurityWork = (session: FixSession) => unknown;
+
+const editorDone = async (): ReturnType<FlowContext['call']> =>
+  ({isOk: true, record: {sessionId: 'w'}}) as Awaited<
+    ReturnType<FlowContext['call']>
+  >;
+
+const securityWork: [string, SecurityWork][] = [
+  [
+    'declared security behaviors',
+    (session) => {
+      session.context.effects.writeFile(
+        session.resultFile,
+        JSON.stringify({
+          security_behaviors: [{behavior: 'rule', kind: 'access'}],
+        })
+      );
+      declaredPaths(session);
+    },
+  ],
+  [
+    'ran a security test writer',
+    async (session) => {
+      await callWriter(
+        {...session.context, call: editorDone},
+        {
+          label: 'Write',
+          prompt: 'p',
+          report: `${FIX_FOLDER}/writer.json`,
+          step: 'writer-1-1',
+        }
+      );
+    },
+  ],
+];
+
+const laterStops: [string, LaterStop][] = [
+  [
+    'the reset after a later fix',
+    (later, appear) => {
+      appear();
+
+      throw resetAfterFix(later, new FixAbandoned('raw', 'it ended'));
+    },
+  ],
+  [
+    'the put-back of a later fix',
+    (later, appear) => {
+      appear();
+      restoreFromTree(later, 'tree-1', [UNTRACKED]);
+    },
+  ],
+  [
+    'the undo of a later unfinished call',
+    async (later, appear) =>
+      callEditor(
+        {
+          ...later.context,
+          call: async (spec) => {
+            appear();
+            spec.prepareRetry?.();
+
+            return editorDone();
+          },
+        },
+        {
+          kind: 'fixer',
+          label: 'Fix',
+          model: 'sonnet',
+          prompt: '',
+          step: 'fixer-2-1',
+          tools: '',
+        },
+        {
+          folder: later.folder,
+          isSecurityWork: false,
+          reportFile: later.resultFile,
+          title: 'fixer',
+        }
+      ),
+  ],
+  [
+    'a later read-only call',
+    async (_later, _appear, audit) => audit.call(callSpec('judge-2')),
+  ],
+];
+
 beforeEach(() => {
   output.stderr = '';
   output.stdout = '';
@@ -299,6 +403,20 @@ const state = (overrides: Partial<AuditState>): AuditState => ({
   ...overrides,
 });
 
+const PROOF: PreexistingProof = {
+  base: 'b'.repeat(40),
+  edits: [{file: 'src/a.ts', find: '=> 3', replace: '=> 5'}],
+  head: HEAD,
+  method: 'calls limit()',
+  results: {
+    base: 'present',
+    edited: 'absent',
+    empty: 'absent',
+    head: 'present',
+  },
+  script: '# harmless',
+};
+
 const NO_COUNTS = {
   findingCounts: {critical: 0, major: 0, security: 0},
   firedPaths: [],
@@ -340,6 +458,9 @@ describe('offerLine', () => {
     expect(offerLine(state({route: 'default'}))).toBeUndefined();
   });
 });
+
+const driverReason = (errorClass: string): string =>
+  `driver error: ${errorClass}, details recorded locally`;
 
 describe('runAudit', () => {
   test('a refused preflight exits 2 before any model call or GitHub write', async () => {
@@ -729,6 +850,103 @@ describe('runAudit', () => {
     expect(parkCall(effects)).toBeUndefined();
   });
 
+  test('a run that moved files aside says where, in the comment and in its closing lines', async () => {
+    const effects = passingEffects(({command}) =>
+      command === 'find' ? ok('/audit/set-aside/a/notes.txt\n') : undefined
+    );
+
+    await runAudit(effects, OPTIONS, async () => {});
+
+    expect(output.stdout).toContain('moved to `set-aside`');
+    expect(
+      [...effects.files].find(([file]) => file.endsWith('pr-comment.md'))?.[1]
+    ).toContain('moved to `set-aside`');
+  });
+
+  test('a clean run says where a security finding the merge base already has is recorded, and the comment does not', async () => {
+    const effects = passingEffects();
+    const file = path.join(path.dirname(RECORD), 'security-12.json');
+
+    await expect(
+      runAudit(effects, OPTIONS, async (session) => {
+        session.state.findings.push(
+          findingWith({
+            isSecurity: true,
+            outcome: 'recorded',
+            preexisting: PROOF,
+            summary: 'returns the wrong constant',
+          })
+        );
+      })
+    ).resolves.toBe(0);
+
+    expect(output.stdout).toBe(
+      `1 security finding the merge base already has, recorded and not fixed: ${file}\naudit clean head ${HEAD}\n`
+    );
+    expect(JSON.parse(effects.files.get(file) ?? '{}')).toMatchObject({
+      findings: [{outcome: 'recorded', proof: PROOF}],
+    });
+
+    const comment =
+      [...effects.files].find(([name]) =>
+        name.endsWith('pr-comment.md')
+      )?.[1] ?? '';
+
+    expect(comment).toContain('Diverted security findings: 1, 1 not fixed');
+    expect(comment).not.toContain('wrong constant');
+    expect(comment).not.toContain(PROOF.method);
+  });
+
+  test('an interrupted run still counts the findings it recorded and names their proof files', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.state.findings.push(
+        findingWith({
+          isSecurity: true,
+          outcome: 'recorded',
+          preexisting: PROOF,
+        })
+      );
+
+      throw new AuditStop('interrupted', 'rate limited');
+    });
+
+    expect(output.stdout).toContain(
+      `1 security finding the merge base already has, recorded and not fixed: ${path.join(path.dirname(RECORD), 'security-preexisting-12-*.json')}\n`
+    );
+  });
+
+  test('a run on accepts counts the findings its parked run recorded', async () => {
+    const effects = passingEffects();
+    const file = path.join(path.dirname(RECORD), 'security-12.json');
+
+    effects.files.set(
+      file,
+      JSON.stringify({
+        findings: [
+          {file: 'src/a.ts', id: 'review#1', proof: PROOF, summary: 'wrong'},
+        ],
+      })
+    );
+
+    await expect(
+      runAudit(effects, OPTIONS, async (session) => {
+        session.state.accepted = [
+          {
+            at: '2026-12-08T00:00:00Z',
+            finding: {...findingWith({id: 'review#2'}), number: 1},
+            reason: 'by design',
+          },
+        ];
+      })
+    ).resolves.toBe(0);
+
+    expect(output.stdout).toContain(
+      `1 security finding the merge base already has, recorded and not fixed: ${file}\n`
+    );
+  });
+
   test('the driver check fetches the default branch before the threat model merge base is read', async () => {
     const effects = passingEffects();
 
@@ -809,6 +1027,20 @@ describe('runAudit', () => {
     expect(output.stdout).toBe(`audit interrupted head ${HEAD}\n`);
   });
 
+  test('an interrupted run names the CI run it left cancelled', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.state.ciLeftCancelled = ['99'];
+
+      throw new AuditStop('interrupted', 'the driver received SIGTERM');
+    });
+
+    expect(recordOf(effects).reason).toBe(
+      'the driver received SIGTERM; rerun GitHub Actions run(s) 99, which the audit cancelled and did not start again'
+    );
+  });
+
   test("an interrupted run records the earlier run's leftovers after its own", async () => {
     const effects = passingEffects();
     const own = {class: 'audit-x', line: 0, path: '-', summary: 'this run'};
@@ -830,7 +1062,7 @@ describe('runAudit', () => {
 
     await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(1);
     expect(recordOf(effects)).toMatchObject({
-      reason: 'driver error: details recorded locally',
+      reason: 'driver error: TypeError, details recorded locally',
       verdict: 'parked',
     });
     expect(parkCall(effects)).toBeDefined();
@@ -852,20 +1084,19 @@ describe('runAudit', () => {
   // Raw output reaches the audit as a thrown error or as a failed step that
   // parks. Either way the published surfaces get none of it.
   const rawOutput = 'boom PLANTED-MARKER /private/a.ts';
-  const driverReason = 'driver error: details recorded locally';
 
   test.each<[string, number, string, boolean, AuditFlow]>([
     [
       'a driver error',
       1,
-      driverReason,
+      driverReason('TypeError'),
       true,
       throwing(new TypeError(rawOutput)),
     ],
     [
       "a driver error carrying a failed command's stderr",
       1,
-      driverReason,
+      driverReason('Error'),
       true,
       async () => {
         succeeded('gh pr view', fail(rawOutput));
@@ -1150,6 +1381,11 @@ describe('runAudit', () => {
     effects.spawnDetached = (spec) => {
       recordSpawn(spec);
 
+      // The one that exits by itself printed its result.
+      if (effects.spawned.length === 2) {
+        effects.files.set(spec.stdoutFile, JSON.stringify({result: 'done'}));
+      }
+
       return children[effects.spawned.length - 1] ?? pendingChild(0);
     };
 
@@ -1185,6 +1421,93 @@ describe('runAudit', () => {
       [...effects.files.values()].some((text) => text.includes(' calls=2 '))
     ).toBe(true);
   });
+
+  test.each(
+    securityWork.flatMap(([work, doSecurityWork]) =>
+      laterStops.map(
+        ([stop, stopLater]) => [work, stop, doSecurityWork, stopLater] as const
+      )
+    )
+  )(
+    'once a fix %s, the park published by %s names no untracked file',
+    async (_work, _stop, doSecurityWork, stopLater) => {
+      let isInTree = false;
+
+      const appear = (): void => {
+        isInTree = true;
+      };
+      const effects = passingEffects((call) => {
+        if (call.command === 'mv') return fail('busy', 1);
+
+        if (call.command !== 'git') return undefined;
+
+        if (call.args.includes('cat-file')) {
+          return call.args.at(-1)?.endsWith(`:${UNTRACKED}`) === true ?
+              fail('', 1)
+            : undefined;
+        }
+
+        if (!isInTree) return undefined;
+
+        if (call.args.includes('--others')) return ok(`${UNTRACKED}\0`);
+
+        return call.args.includes('--porcelain') ?
+            ok(`?? ${UNTRACKED}\0`)
+          : undefined;
+      });
+      const recordSpawn = effects.spawnDetached;
+
+      // Only the read-only call spawns: it leaves the file behind.
+      effects.spawnDetached = (spec) => {
+        appear();
+        effects.files.set(
+          spec.stdoutFile,
+          JSON.stringify({result: 'done', type: 'result'})
+        );
+
+        return recordSpawn(spec);
+      };
+
+      const flow: AuditFlow = async (session) => {
+        const context = flowContext(effects, session.call, {
+          auditFolder: session.preflight.auditFolder,
+          root: OPTIONS.root,
+          state: session.state,
+        });
+        const sessionOfFix = (round: number): FixSession =>
+          ({
+            context,
+            folder: FIX_FOLDER,
+            resultFile: `${FIX_FOLDER}/fixer-result-${String(round)}.json`,
+            round,
+            securityPaths: [],
+          }) as unknown as FixSession;
+
+        await doSecurityWork(sessionOfFix(1));
+        await stopLater(sessionOfFix(2), appear, session);
+      };
+
+      await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(3);
+
+      // The file is there and the local record names it.
+      expect(eventsOf(effects)).toContain(`"left":["${UNTRACKED}"]`);
+      expect(recordOf(effects).reason).toContain(
+        'an untracked file (recorded locally) could not be moved'
+      );
+
+      const published = [
+        ...[...effects.files]
+          .filter(([file]) => !file.endsWith('events.jsonl'))
+          .map(([, text]) => text),
+        ...effects.runs
+          .filter((run) => run.command === 'gh' || run.command === 'bash')
+          .map((run) => argvOf(run).join(' ')),
+        output.stdout,
+      ];
+
+      expect(published.join('\n')).not.toContain(UNTRACKED);
+    }
+  );
 
   test('a failed publish exits 1 and says so', async () => {
     const effects = passingEffects((call) =>
@@ -2056,7 +2379,7 @@ describe('a park that stopped on findings', () => {
       'passed',
       1,
       'parked',
-      'driver error: details recorded locally',
+      'driver error: Error, details recorded locally',
       'cannot read the review-brief prompt',
     ],
     [
@@ -2065,7 +2388,7 @@ describe('a park that stopped on findings', () => {
       'unstarted',
       1,
       'parked',
-      'driver error: details recorded locally',
+      'driver error: Error, details recorded locally',
       'cannot read the review-brief prompt',
     ],
   ])(

@@ -1,26 +1,34 @@
 #!/usr/bin/env bash
 # Reader-operand extraction for the read-side secret guard.
 #
-# Sourced by .claude/hooks/block-sensitive-read.sh. Does no work at source time.
+# Sourced by .claude/hooks/block-sensitive-read.sh. At source time it only loads
+# lib/reader-quotes.sh.
 #
 # The guard asks one question of a Bash command segment, "which tokens in it
 # name or select a file that a reader will open?", and applies the path
 # predicates in lib/sensitive-paths.sh to the answer. This library owns the
 # question; the predicates own its answers. Splitting it this way keeps the
-# grep arm below, the only part that needs real argument grammar, separate from
-# the predicates.
+# argument grammar separate from the predicates.
 #
 #   gaia_reader_operands <segment-text>
 #
-# Prints, one per line, every token in one already-split command segment that a
-# recognized reader would open. Prints nothing when the segment's command word
-# is not a reader and the segment carries no read redirect. Callers split the
-# full command into segments themselves, because the bare-env dump judgement
-# belongs to block-sensitive-read.sh, not this library.
+# Fills GAIA_READER_OPERANDS with every token in one already-split command
+# segment that a recognized reader would open. Leaves it empty when the
+# segment's command word is not a reader and the segment carries no read
+# redirect. Program or search text of such a reader (a sed script, an awk
+# program) goes into GAIA_READER_TEXT_OPERANDS instead, for the caller to judge
+# as written: there `/Secrets/` is a pattern and never a directory.
+# It forks only for a segment holding `<<`, because a long command has hundreds
+# of segments. Returns 1 when a split fails, for the caller to deny. Callers
+# source lib/safe-read.sh too, and split the full command into segments
+# themselves, because a segment can also be an `env` dump. They source
+# lib/reader-programs.sh after this file, for the readers that take a program or a
+# pattern and for `env` (gaia_reader_env_is_dump), and call its
+# gaia_reader_start_command before the first segment of a command and its
+# gaia_reader_leave_segment after each one.
 #
 # WHY grep NEEDS ITS OWN ARM. In `grep PATTERN FILE` the first operand is a
-# pattern, not a path. The blanket "every token is a candidate" treatment the
-# other readers get would therefore deny `grep '.env' .gitignore`: a search of a
+# pattern, not a path. Judging every token as a path would therefore deny `grep '.env' .gitignore`: a search of a
 # committed file for a string that merely LOOKS like a dotenv name. That command
 # is the reason grep sat outside the recognized-reader set until now, and the
 # arm below is what lets it come in. It skips the pattern operand, and skips the
@@ -53,37 +61,54 @@
 # over-deny a union is often assumed to degrade into, so a value-less collision
 # fails the guard open in exactly the case it exists to catch.
 #
-# Three collisions were found that way and are deliberately NOT discard-listed:
-# -r (GNU --recursive, value-less; ripgrep --replace, value-taking), -T (GNU
-# --initial-tab, value-less; ripgrep --type-not, value-taking), and the bare
-# --color / --colour spelling (optional-value for GNU, value-taking for
-# ripgrep). Leaving them out costs an over-read on ripgrep's spelling, where the
-# replacement text is taken as the pattern and the real pattern is emitted as an
-# operand. That is the fail-CLOSED direction: an extra candidate can only ever
-# add a deny, and it denies only if the pattern text itself looks like a secret
-# path. --colors (plural, ripgrep-only) keeps its entry because no GNU spelling
-# collides with it, and the --color=auto form is unaffected either way because
-# the `=` split supplies its own value and never reaches for the next token.
+# Collisions found that way are deliberately NOT discard-listed, such as -r (GNU
+# --recursive, value-less; ripgrep --replace, value-taking) and the bare --color
+# (optional-value for GNU, value-taking for ripgrep). They take a value only when
+# the command word is rg (_GAIA_RO_RG_SHORT_VALUE and --color), and the pattern
+# after one is then judged as text, since its letter case says nothing about a
+# file. --colour is left as it is for both. --colors (plural, ripgrep-only) keeps
+# its entry because no GNU spelling collides with it, and the --color=auto form is
+# unaffected either way because the `=` split supplies its own value and never
+# reaches for the next token.
 #
 # ADDING A FLAG: check it against BOTH tools first. Value-taking in both, or
-# absent from one, is safe to discard-list. Value-less or optional-value in
-# either is not, and belongs in the exception list above instead.
+# absent from one, is safe to discard-list. Value-less or optional-value for
+# grep but value-taking for rg belongs in the rg-only set instead. Value-less or
+# optional-value for rg belongs in neither: there it would consume the pattern.
 
-# Readers whose every argument is a candidate path. This is the historical set
-# from the dotenv read guard, unchanged: `awk` and `perl` take a PROGRAM as their
-# first operand much as grep takes a pattern, but they have always been scanned
-# whole, and narrowing them here would loosen a guard while claiming to refactor
-# it. The grep family is handled separately below.
+# Readers whose every argument is judged. `awk`, `sed` and `perl` take a PROGRAM
+# much as grep takes a pattern; it is still judged, since a sed script can name a
+# file to read, but as text (_gaia_ro_plain_operands). The grep family is handled
+# separately below.
 _GAIA_RO_PLAIN_READERS='cat head tail sed xxd od hexdump strings nl less more diff cut tac paste awk perl source .'
 
 # The grep family: pattern-first grammar, handled by _gaia_ro_grep_operands.
 _GAIA_RO_GREP_READERS='grep egrep fgrep rgrep rg'
+
+# gaia_reader_may_open <segment>: whether the operand walk could emit anything for
+# the segment, which needs a reader as its command word or a `<`. It forks
+# nothing, so a caller can skip a segment before paying for the walk. A word
+# counts wherever it stands alone, so a yes is no proof. In the C locale a
+# non-ASCII byte ends a word, which only makes more segments count.
+_gaia_ro_reader_alternation="${_GAIA_RO_PLAIN_READERS//./\\.} $_GAIA_RO_GREP_READERS"
+_gaia_ro_reader_pattern="(^|[^[:alnum:]_./-])(${_gaia_ro_reader_alternation// /|})([^[:alnum:]_./-]|\$)"
+gaia_reader_may_open() {
+  local LC_ALL=C
+  case "$1" in *'<'*) return 0 ;; esac
+  [[ "$1" =~ $_gaia_ro_reader_pattern ]]
+}
 
 # Short flags that take a value which is NOT a file to open (a pattern, a count,
 # a type name, a replacement, or a file of patterns/globs grep reads itself but
 # whose own content this walk does not treat as a candidate). The value is
 # discarded.
 _GAIA_RO_SHORT_DISCARD='emABCDdtf'
+
+# Short flags that take a value for rg and none for some grep, so they count for
+# rg alone, as the bare `--color` does.
+_GAIA_RO_RG_SHORT_VALUE='ErTjM'
+# Set by the dispatch for the grep-family walk.
+_gaia_ro_is_rg=0
 
 # Short and long flags whose value is a glob selecting the files a search reads.
 # Each non-negated element of the value is emitted. Not a closed set of every
@@ -101,20 +126,12 @@ _GAIA_RO_LONG_SELECT='--include --glob --iglob'
 # pattern.
 _GAIA_RO_LONG_DISCARD='--regexp --file --exclude-from --ignore-file --max-count --after-context --before-context --context --binary-files --devices --directories --label --exclude --exclude-dir --group-separator --colors --type --type-not --type-add --replace --pre --sort --sortr --context-separator --path-separator --field-match-separator --encoding --engine --dfa-size-limit --regex-size-limit --max-columns --max-depth --max-filesize --threads'
 
-# Strip one matching pair of surrounding quotes from a token. PUBLIC, under the
-# gaia_reader_ prefix: the path predicates in lib/sensitive-paths.sh call it for
-# the tokens the hook reads straight off the payload, so a token reaches the
-# predicate in the same shape whichever arm produced it. It is one definition
-# so a correction here (escaped quotes, a backtick pair, nesting) reaches every
-# caller.
-gaia_reader_strip_quotes() {
-  local token="$1"
-  case "$token" in
-    \"*\") token=${token#\"}; token=${token%\"} ;;
-    \'*\') token=${token#\'}; token=${token%\'} ;;
-  esac
-  printf '%s' "$token"
-}
+# Quote reading, gaia_reader_cut_comment and the quote strips. A missing file
+# leaves gaia_reader_strip_quotes undefined, which the hook's probe denies on.
+_gaia_ro_library_directory="${BASH_SOURCE[0]%/*}"
+[ "$_gaia_ro_library_directory" != "${BASH_SOURCE[0]}" ] || _gaia_ro_library_directory=.
+# shellcheck source=.claude/hooks/lib/reader-quotes.sh
+[ -f "$_gaia_ro_library_directory/reader-quotes.sh" ] && . "$_gaia_ro_library_directory/reader-quotes.sh" 2>/dev/null
 
 _gaia_ro_in_list() {
   local needle="$1" list="$2" item
@@ -124,13 +141,35 @@ _gaia_ro_in_list() {
   return 1
 }
 
-# Emit one operand. An empty token is dropped rather than printed as a blank
-# line, so a caller can read the output with a plain line loop and never have to
-# re-check for emptiness that this function already ruled out.
+# Add one operand to GAIA_READER_OPERANDS, or to GAIA_READER_TEXT_OPERANDS when
+# _gaia_ro_is_text is set. An empty token is dropped, so a caller never has to
+# re-check for emptiness.
+GAIA_READER_OPERANDS=()
+GAIA_READER_TEXT_OPERANDS=()
+_gaia_ro_is_text=0
 _gaia_ro_emit() {
-  local operand
-  operand=$(gaia_reader_strip_quotes "$1")
-  if [ -n "$operand" ]; then printf '%s\n' "$operand"; fi
+  gaia_reader_set_stripped "$1"
+  [ -n "$GAIA_READER_STRIPPED" ] || return 0
+  if [ "$_gaia_ro_is_text" -eq 1 ]; then
+    GAIA_READER_TEXT_OPERANDS+=("$GAIA_READER_STRIPPED")
+  else
+    GAIA_READER_OPERANDS+=("$GAIA_READER_STRIPPED")
+  fi
+}
+
+_gaia_ro_assignment_pattern='^[A-Za-z_][A-Za-z0-9_]*='
+
+# Emit one operand, and again without its quoting when it is a path quoted in
+# part (`"$directory"/".env"`). Text, a piece of a longer quoted string, a flag
+# and a `name="value"` setting are no such path, so they are emitted as written
+# alone. The caller passes each token to _gaia_ro_track_quotes first.
+_gaia_ro_emit_path() {
+  _gaia_ro_emit "$1"
+  [ "$_gaia_ro_in_quoted_string$_gaia_ro_is_text" = 00 ] || return 0
+  case "$1" in
+    -*) ;;
+    *[\"\']*) [[ "$1" =~ $_gaia_ro_assignment_pattern ]] || _gaia_ro_emit "$_gaia_ro_unquoted" ;;
+  esac
 }
 
 # A redirect token, alone or glued to its target. A write (`>`, `>>`, `>|`,
@@ -142,13 +181,18 @@ _gaia_ro_write_redirect_pattern='^([0-9]+|&)?>(>|\|)?(.*)$'
 _gaia_ro_read_write_redirect_pattern='^[0-9]*<>(.*)$'
 _gaia_ro_stdin_text_pattern='^[0-9]*<<(<|-)?(.*)$'
 _gaia_ro_redirect_pending=''
+# Set when the token taken is stdin text that leaves its quote open, so the
+# tokens up to the closing quote are text too.
+_gaia_ro_stdin_text_runs_on=0
 
 # Take one token of a reader's operand walk if it is a redirect or the target
 # of one; return 1 to leave it to the walk. A write or read-write target is
-# judged by path; stdin text is not judged. Reset _gaia_ro_redirect_pending
-# before each walk.
+# judged by path; stdin text is not judged. Pass the token to
+# _gaia_ro_track_quotes first, and reset _gaia_ro_redirect_pending before each
+# walk.
 _gaia_ro_take_redirect() {
   local token="$1" kind target
+  _gaia_ro_stdin_text_runs_on=0
   if [ -n "$_gaia_ro_redirect_pending" ]; then
     kind=$_gaia_ro_redirect_pending target=$token
     _gaia_ro_redirect_pending=''
@@ -174,6 +218,8 @@ _gaia_ro_take_redirect() {
         _gaia_ro_take_redirect "$target" || _gaia_ro_emit "${target#<}"
         ;;
     esac
+    # Set after the call above, which resets it.
+    if [ -n "$_gaia_ro_open_quote" ]; then _gaia_ro_stdin_text_runs_on=1; fi
   fi
   return 0
 }
@@ -181,15 +227,11 @@ _gaia_ro_take_redirect() {
 # Emit each element of a select flag's comma-separated glob list, skipping the
 # negated ones.
 _gaia_ro_emit_select() {
-  local glob_list glob_element
-  local parts=()
-  glob_list=$(gaia_reader_strip_quotes "$1")
+  local glob_element
+  gaia_reader_set_stripped "$1"
+  gaia_safe_read_fields "$GAIA_READER_STRIPPED" ',' || return 1
   # An empty array expands as unbound under bash 3.2 with set -u.
-  [ -n "$glob_list" ] || return 0
-  # read -a rather than an unquoted IFS split, which would also pathname-expand
-  # a glob element against the working directory.
-  IFS=',' read -r -a parts < <(printf '%s\n' "$glob_list")
-  for glob_element in ${parts[@]+"${parts[@]}"}; do
+  for glob_element in ${GAIA_SAFE_FIELDS[@]+"${GAIA_SAFE_FIELDS[@]}"}; do
     case "$glob_element" in
       '!'* | '^'*) ;;
       *) _gaia_ro_emit "$glob_element" ;;
@@ -201,6 +243,9 @@ _gaia_ro_emit_select() {
 # AFTER the command word.
 _gaia_ro_grep_operands() {
   local tokens=("$@")
+  # bash 3.2 copies a caller's own arguments at every call it makes, so with a
+  # call for each word the time grows with the square of their number.
+  set --
   local token_count=${#tokens[@]}
   local i=0
   # pending is the disposition of a value the previous flag expects in the NEXT
@@ -213,18 +258,42 @@ _gaia_ro_grep_operands() {
   local pattern_taken=1
   local end_of_flags=1
   local token name flag_value rest flag_character j
+  # A quoted pattern or here-string holding a blank is split over several tokens,
+  # and each continuation is text, never a path. Set while such a quote is open.
+  local pattern_quoted=0
+  # Set once an rg-only flag has taken the next word as its value, so the pattern
+  # that follows is judged as text. A glued value (`-j4`) does not set it.
+  local pattern_as_text=0
 
   _gaia_ro_redirect_pending=''
+  _gaia_ro_open_quote=''
   while [ "$i" -lt "$token_count" ]; do
     token="${tokens[$i]}"
     i=$((i + 1))
+    # Whatever a continuation reads as (a redirect, a flag's glob, a file) is
+    # judged as written.
+    _gaia_ro_is_text=$pattern_quoted
+    _gaia_ro_track_quotes "$token"
+    [ -n "$_gaia_ro_open_quote" ] || pattern_quoted=0
 
     # The shell takes a redirect before grep sees any argument, so it never
     # fills a flag's value or the pattern's place.
-    if _gaia_ro_take_redirect "$token"; then continue; fi
+    if _gaia_ro_take_redirect "$token"; then
+      [ "$_gaia_ro_stdin_text_runs_on" -eq 0 ] || pattern_quoted=1
+      continue
+    fi
 
     if [ -n "$pending" ]; then
-      if [ "$pending" = 'select' ]; then _gaia_ro_emit_select "$token"; fi
+      if [ "$pending" = 'select' ]; then _gaia_ro_emit_select "$token" || return 1; fi
+      # An rg-only flag's value outside the pattern's place is judged as text.
+      if [ "$pending" = 'rg_value' ]; then
+        if [ "$pattern_flagged" -eq 0 ] || [ "$pattern_taken" -eq 0 ]; then
+          _gaia_ro_is_text=1
+          _gaia_ro_emit "$token"
+        fi
+        pattern_as_text=1
+      fi
+      if [ "$pending" != 'select' ] && [ -n "$_gaia_ro_open_quote" ]; then pattern_quoted=1; fi
       pending=''
       continue
     fi
@@ -240,13 +309,16 @@ _gaia_ro_grep_operands() {
       if [ "$name" != "$token" ]; then flag_value="${token#*=}"; fi
       if _gaia_ro_in_list "$name" "$_GAIA_RO_LONG_SELECT"; then
         if [ -n "$flag_value" ]; then
-          _gaia_ro_emit_select "$flag_value"
+          _gaia_ro_emit_select "$flag_value" || return 1
         else
           pending='select'
         fi
       elif _gaia_ro_in_list "$name" "$_GAIA_RO_LONG_DISCARD"; then
         if [ "$name" = '--regexp' ] || [ "$name" = '--file' ]; then pattern_flagged=0; fi
         if [ -z "$flag_value" ]; then pending='discard'; fi
+        [ -z "$_gaia_ro_open_quote" ] || pattern_quoted=1
+      elif [ "$_gaia_ro_is_rg" -eq 1 ] && [ "$token" = '--color' ]; then
+        pending='rg_value'
       fi
       continue
     fi
@@ -258,7 +330,7 @@ _gaia_ro_grep_operands() {
         rest="${token:$((j + 1))}"
         if [ "$_GAIA_RO_SHORT_SELECT" != "${_GAIA_RO_SHORT_SELECT/$flag_character/}" ]; then
           if [ -n "$rest" ]; then
-            _gaia_ro_emit_select "$rest"
+            _gaia_ro_emit_select "$rest" || return 1
           else
             pending='select'
           fi
@@ -267,6 +339,11 @@ _gaia_ro_grep_operands() {
         if [ "$_GAIA_RO_SHORT_DISCARD" != "${_GAIA_RO_SHORT_DISCARD/$flag_character/}" ]; then
           if [ "$flag_character" = 'e' ] || [ "$flag_character" = 'f' ]; then pattern_flagged=0; fi
           if [ -z "$rest" ]; then pending='discard'; fi
+          [ -z "$_gaia_ro_open_quote" ] || pattern_quoted=1
+          break
+        fi
+        if [ "$_gaia_ro_is_rg" -eq 1 ] && [ "$_GAIA_RO_RG_SHORT_VALUE" != "${_GAIA_RO_RG_SHORT_VALUE/$flag_character/}" ]; then
+          if [ -z "$rest" ]; then pending='rg_value'; fi
           break
         fi
         j=$((j + 1))
@@ -278,41 +355,30 @@ _gaia_ro_grep_operands() {
     # supplied it.
     if [ "$pattern_flagged" -ne 0 ] && [ "$pattern_taken" -ne 0 ]; then
       pattern_taken=0
+      [ -z "$_gaia_ro_open_quote" ] || pattern_quoted=1
+      if [ "$pattern_as_text" -eq 1 ]; then
+        _gaia_ro_is_text=1
+        _gaia_ro_emit "$token"
+      fi
       continue
     fi
-    _gaia_ro_emit "$token"
+    _gaia_ro_emit_path "$token"
   done
-}
-
-# Redirection FROM a path: `< <path>`, `<> <path>` or `$(< <path>)`. Applies
-# regardless of command word, since the target may be a bare assignment
-# (`x=$(<f)`) with no recognizable command word at all.
-_gaia_ro_redirect_operand() {
-  local segment="$1" rest candidate
-  case "$segment" in
-    *'<'*) : ;;
-    *) return 0 ;;
-  esac
-  # A here-string or heredoc word is stdin text, not a file to open.
-  case "$segment" in
-    *'<<'*) segment=$(printf '%s' "$segment" | sed -E 's/<<[<-]?[[:space:]]*[^[:space:]<>]*//g') ;;
-  esac
-  case "$segment" in
-    *'<'*) : ;;
-    *) return 0 ;;
-  esac
-  rest=$(printf '%s' "$segment" | sed -E 's/^.*<>?[[:space:]]*//')
-  candidate=$(printf '%s' "$rest" | sed -E 's/[[:space:])].*$//')
-  if [ -n "$candidate" ]; then _gaia_ro_emit "$candidate"; fi
+  _gaia_ro_is_text=0
   return 0
 }
 
 # Strip leading NAME=value assignments and shell reserved words (a loop or
 # conditional keyword, a group's `{`, a `!`, `time` with or without its `-p`)
 # so the real command word is exposed: `do cat FILE` runs cat as surely as
-# `cat FILE` does.
-gaia_reader_strip_command_prefix() {
-  printf '%s' "$1" | sed -E 's/^[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|if|elif|while|until|do|then|else|time([[:space:]]+-p)?|\{|!)[[:space:]]+)*//'
+# `cat FILE` does. Fills GAIA_READER_TOKENS with the blank-separated words left.
+_gaia_ro_prefix_pattern='^[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|if|elif|while|until|do|then|else|time([[:space:]]+-p)?|\{|!)[[:space:]]+)*'
+GAIA_READER_TOKENS=()
+gaia_reader_read_tokens() {
+  local segment_command="$1"
+  if [[ "$1" =~ $_gaia_ro_prefix_pattern ]]; then segment_command=${1:${#BASH_REMATCH[0]}}; fi
+  gaia_safe_read_words "$segment_command" || return 1
+  GAIA_READER_TOKENS=(${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"})
 }
 
 # Prints the full command text with the body of each data-only heredoc masked,
@@ -366,35 +432,28 @@ gaia_reader_drop_data_heredoc_bodies() {
 # Dispatch on a token list whose first element is the command word.
 _gaia_ro_dispatch() {
   local tokens=("$@")
-  local command_word token
+  local command_word
+  # As in _gaia_ro_grep_operands.
+  set --
 
   [ "${#tokens[@]}" -gt 0 ] || return 0
-  command_word=$(gaia_reader_strip_quotes "${tokens[0]}")
+  gaia_reader_set_stripped "${tokens[0]}"
+  command_word=$GAIA_READER_STRIPPED
 
   if _gaia_ro_in_list "$command_word" "$_GAIA_RO_GREP_READERS"; then
-    _gaia_ro_grep_operands "${tokens[@]:1}"
+    _gaia_ro_is_rg=0
+    [ "$command_word" != rg ] || _gaia_ro_is_rg=1
+    _gaia_ro_grep_operands "${tokens[@]:1}" || return 1
   elif _gaia_ro_in_list "$command_word" "$_GAIA_RO_PLAIN_READERS"; then
-    _gaia_ro_redirect_pending=''
-    for token in "${tokens[@]:1}"; do
-      _gaia_ro_take_redirect "$token" || _gaia_ro_emit "$token"
-    done
+    _gaia_ro_plain_operands "$command_word" "${tokens[@]:1}"
   fi
   return 0
 }
 
 gaia_reader_operands() {
-  local segment="$1"
-  local segment_command
-  local tokens
-
-  segment_command=$(gaia_reader_strip_command_prefix "$segment")
-  # Not a here-string, which bash 3.2 fails to read when it cannot write its
-  # temp file, yielding no operands.
-  read -r -a tokens < <(printf '%s\n' "$segment_command")
-
-  if [ "${#tokens[@]}" -gt 0 ]; then
-    _gaia_ro_dispatch ${tokens[@]+"${tokens[@]}"}
-  fi
-
-  _gaia_ro_redirect_operand "$segment"
+  GAIA_READER_OPERANDS=()
+  GAIA_READER_TEXT_OPERANDS=()
+  gaia_reader_read_tokens "$1" || return 1
+  _gaia_ro_dispatch ${GAIA_READER_TOKENS[@]+"${GAIA_READER_TOKENS[@]}"} || return 1
+  _gaia_ro_redirect_operand "$1"
 }

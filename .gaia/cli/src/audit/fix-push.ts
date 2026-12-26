@@ -1,14 +1,14 @@
 /** The push of a fix's commit, and what a refused one leaves behind. */
 import {homedir} from 'node:os';
 import type {ProcessResult} from '../util/run-process.js';
+import {unfinishedPark} from './audit-stop.js';
 import {runBoundedAsync} from './bounded-run.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {excludeUntracked} from './fix-exclude.js';
+import {saveDroppedFix} from './fix-patch.js';
 import type {FixSession} from './fix-session.js';
-import {readResult} from './fix-session.js';
-import {unfinishedPark} from './model.js';
-import {holdsSecurity} from './run-security.js';
+import {isSecurityRun} from './fix-session.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, git, lines} from './step-helpers.js';
@@ -62,9 +62,11 @@ const isRemoteAt = async (
  * commit on top of it. Returns whether the branch is back there.
  */
 const undoUnpushedCommit = async (
-  context: FlowContext,
+  session: FixSession,
+  findings: readonly Finding[],
   record: FixRecord
 ): Promise<boolean> => {
+  const {context} = session;
   const commitAt = (revision: string): string =>
     git(context, 'rev-parse', revision).stdout.trim();
 
@@ -76,6 +78,9 @@ const undoUnpushedCommit = async (
     return false;
   }
 
+  saveDroppedFix(session, findings, {
+    range: {after: record.after, before: record.before},
+  });
   git(context, 'reset', '-q', '--hard', record.before);
 
   if (commitAt('HEAD') !== record.before) return false;
@@ -118,9 +123,10 @@ export const pushFix = async (
   if (
     isRefused(push) &&
     session.isMinorsOnly &&
-    (await undoUnpushedCommit(session.context, record))
+    (await undoUnpushedCommit(session, findings, record))
   ) {
-    // So the reset that follows deletes what the fixer created undeclared.
+    // So the reset that follows moves what the fixer created undeclared out of
+    // the tree.
     includeUntracked();
 
     throw new FixAbandoned(
@@ -134,14 +140,10 @@ export const pushFix = async (
   // the refused ref come last and say nothing about why, so they are dropped
   // before the tail is taken. The server's `remote:` lines stay out of the
   // park reason, which is published; the event above keeps the output's tail locally.
-  // While the run holds a security finding or this fix wrote security tests,
+  // While the run holds a security finding or any fix of it did security work,
   // the output stays local too: it can name the file and symbol of an unpushed fix.
-  const isSecurityRun =
-    holdsSecurity(session.context.state.findings) ||
-    (session.hasSecurityWork ??
-      (readResult(session)?.securityBehaviors ?? []).length > 0);
   const refusal = withLocalPathsHidden(
-    (isSecurityRun ? [] : [push.stdout, push.stderr])
+    (isSecurityRun(session) ? [] : [push.stdout, push.stderr])
       .join('\n')
       .split('\n')
       .filter(
