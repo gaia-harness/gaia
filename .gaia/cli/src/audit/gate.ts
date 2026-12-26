@@ -107,6 +107,9 @@ const KNIP_NOT_RUN_EXITS: readonly number[] = [2, 127];
 export const knipStep: GateStep = {
   args: ['.gaia/scripts/push-knip.sh', '--working-tree', '.'],
   command: 'bash',
+  // The typecheck beside it removes and rewrites the generated route types,
+  // and knip reports every import of one as unresolved while they are gone.
+  isRetriedAlone: true,
   isSkipped: ({stdout}) => !/^(?:PASS|PRE-EXISTING) {2}knip /m.test(stdout),
   judge: ({exitCode}) => ({
     isFailing: exitCode !== 0 && !KNIP_NOT_RUN_EXITS.includes(exitCode),

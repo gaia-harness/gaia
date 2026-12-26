@@ -31,7 +31,7 @@ The run uses the merge base's prompts, checklists, scripts, conventions and `.ga
 Each fix passes the Quality Gate's fix tier ([[Quality Gate#The audit's tiers]]) before it is committed, with two more steps. A failure of either goes back to the fixer like any other step's.
 
 - **Undeclared files**, first: an untracked file that the fixer's result does not declare fails it, because the checks would read a file the commit leaves out.
-- **Unused exports**, beside the typecheck: `.gaia/scripts/push-knip.sh --working-tree` makes the pre-push check's comparison on the uncommitted fix. The event log lists it as skipped when it checked nothing, such as in a project without knip.
+- **Unused exports**, beside the typecheck: `.gaia/scripts/push-knip.sh --working-tree` makes the pre-push check's comparison on the uncommitted fix. A failure runs once more after the steps beside it end, and that result counts, because the typecheck rewrites generated files knip reads. The event log lists it as skipped when it checked nothing, such as in a project without knip.
 
 ## A call that fails
 

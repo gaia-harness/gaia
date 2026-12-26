@@ -19,7 +19,7 @@ import {readEvents} from './gate-events.js';
 describe('the unused-export check in the fix tier', () => {
   test('a fix that leaves an unused export is repaired once and then commits', async () => {
     const world = newWorld({
-      gate: {knip: [1]},
+      gate: {knip: [1, 1]},
       gateOutput: {knip: '    index.ts\texports\tleftOver'},
     });
     const effects = worldEffects(world);
@@ -36,10 +36,11 @@ describe('the unused-export check in the fix tier', () => {
     expect(effects.files.get(`${AUDIT}/gate-fix-1-1.log`)).toContain(
       'leftOver'
     );
-    expect(ranGateSteps(world).slice(0, 8)).toEqual([
+    expect(ranGateSteps(world).slice(0, 9)).toEqual([
       'lint',
       'value-sets',
       'typecheck',
+      'knip',
       'knip',
       'lint',
       'value-sets',
@@ -48,6 +49,27 @@ describe('the unused-export check in the fix tier', () => {
     ]);
     expect(outcome.isCommitted).toBe(true);
     expect(commits(world)).toHaveLength(1);
+  });
+
+  test('a failure beside the typecheck that passes alone does not fail the gate', async () => {
+    const world = newWorld({changed: ['src/a.ts'], gate: {knip: [1]}});
+    const effects = worldEffects(world);
+
+    const result = await runGate(
+      flowContext(effects, scriptedCalls([]).call),
+      'fix',
+      'fix-1-1'
+    );
+
+    expect(result.isPassing).toBe(true);
+    expect(ranGateSteps(world)).toEqual([
+      'lint',
+      'value-sets',
+      'typecheck',
+      'knip',
+      'knip',
+      'unit',
+    ]);
   });
 
   const gateWith = async (knip: ProcessResult) => {

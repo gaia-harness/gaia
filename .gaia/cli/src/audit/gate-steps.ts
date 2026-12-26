@@ -20,6 +20,8 @@ export type GateStep = {
   env?: Readonly<Record<string, string>>;
   /** Keeps all of the step's stdout in the gate log, not only its end. */
   isLoggedWhole?: boolean;
+  /** Whether a failure is run once more after the steps beside it end, and the second result judged: for a step that reads files one of them rewrites. */
+  isRetriedAlone?: boolean;
   /** Whether a step that did not fail says it tested nothing, so it is logged as skipped. */
   isSkipped?: (result: ProcessResult) => boolean;
   /** Whether the result fails the step, and what to add to the log; else a non-zero exit fails it. Exit 75 parks before either. */
@@ -33,7 +35,7 @@ export type GateTier = 'final' | 'fix';
 /**
  * A step, a function that builds it when `runSteps` reaches it, for a step
  * whose building has effects the steps before it must precede, or steps that
- * run at the same time, since each only reads the tree.
+ * run at the same time, none of which changes a tracked file.
  */
 export type PlannedGateStep =
   (() => GateStep) | GateStep | {sideBySide: readonly GateStep[]};
@@ -126,6 +128,14 @@ const runTogether = async (
   const runs = await Promise.all(
     ready.map(async (step) => runStep(context, step))
   );
+
+  for (const [index, step] of ready.entries()) {
+    if (step.isRetriedAlone && runs[index]?.isFailing) {
+      // eslint-disable-next-line no-await-in-loop -- each rerun has the tree to itself
+      runs[index] = await runStep(context, step);
+    }
+  }
+
   const failing = runs.filter((run) => run.isFailing);
 
   for (const run of [
