@@ -53,7 +53,7 @@ export const commitPaths = (session: FixSession): string[] => [
 /**
  * The untracked files nobody declared, which a person may have made. One that a
  * declared folder or glob covers is left out: the fixer laid claim to it, so the
- * verifier still refuses it until it is declared by name.
+ * verifier still refuses it until it is declared by its own path.
  */
 export const undeclaredUntracked = (session: FixSession): string[] => {
   const untracked = untrackedPaths(session.context);

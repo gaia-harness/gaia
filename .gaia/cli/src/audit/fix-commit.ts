@@ -243,7 +243,7 @@ export const applyDispositions = async (
 };
 
 /**
- * Stages the tracked changes and the new files declared by name, commits through the hooks and
+ * Stages the tracked changes and the new files declared by their own paths, commits through the hooks and
  * pushes (`pushFix`); returns the committed paths, none when nothing was
  * staged. `findings` are the fix's targets. Abandons the fix when HEAD
  * is not where the run left it (`refuseMovedHead`).

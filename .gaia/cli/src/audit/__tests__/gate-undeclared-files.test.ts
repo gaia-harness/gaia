@@ -66,7 +66,7 @@ const leavesHelperOut =
     return undefined;
   };
 
-// The same fix with the helper made too, declaring what `declared` lists.
+// The same fix, declaring what `declared` lists.
 const declares =
   (root: string, declared: string[]): ScriptedCall =>
   (spec) => {

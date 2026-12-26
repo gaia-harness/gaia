@@ -239,7 +239,7 @@ const classifyFailures = async (context: FlowContext): Promise<CiWait> => {
     ) {
       throw new AuditStop(
         'parked',
-        'CI checks were cancelled on the commit the audit left'
+        'required CI checks were cancelled or gave no verdict on the commit the audit left'
       );
     }
 
