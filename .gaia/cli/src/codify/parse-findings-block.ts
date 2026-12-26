@@ -358,8 +358,8 @@ const isParsedBlock = (
 ): block is ParsedFindingsBlock => block !== null;
 
 /**
- * The findings blocks a PR's comments carry, in comment order. A PR with a
- * driver summary comment yields only those, even when its findings span is
+ * The findings blocks a PR's comments carry, in the order of `commentBodies`. A PR
+ * with a driver summary comment yields only those, even when its findings span is
  * missing or cut short; the legacy reader, and the PR-body dispositions that
  * went with it (`isLegacy`), apply only to a PR with no summary comment.
  */
