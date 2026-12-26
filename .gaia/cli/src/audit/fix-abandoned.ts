@@ -11,7 +11,6 @@ export type FixGuardFailure =
       unclaimedIds?: readonly string[];
     }
   | {kind: 'approved-wording'; lines: readonly string[]}
-  /** The tree did not pass the fix gate, its repairs included. */
   | {kind: 'gate-failed'}
   | {kind: 'unoffered-machinery'; publicDetail: string};
 
