@@ -38,9 +38,9 @@ const STYLE_CRITERIA = new Set(['brief', 'leading-words', 'no-op']);
 export const WORDING_WEIGHT = {always: 2, ifAuthored: 1, never: 0} as const;
 
 /**
- * The weight of a prose finding by its criterion. One side of a contradiction
- * is always on a changed line, since the prompt reports an older line only when
- * the changes made it false. A summary that does not read as one weighs most.
+ * The weight of a prose finding by its criterion. A contradiction weighs most,
+ * since its other side can be on a changed line when the line it names is not.
+ * A summary that does not read as one weighs most too.
  */
 export const wordingWeight = (summary: string): number => {
   const criterion = readProseSummary(summary)?.criterion;

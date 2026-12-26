@@ -17,7 +17,28 @@ import {
 import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
 import {PROSE_SOURCE} from './state.js';
-import {showAt} from './step-helpers.js';
+import {git, showAt} from './step-helpers.js';
+
+// A `--unified=0` line that adds text: not the new side's file header, and not a
+// page's `updated:` date, which states nothing another sentence can contradict.
+const ADDED_TEXT =
+  /^\+(?!\+\+ "?(?:b\/|\/dev\/null)|updated: *\d{4}-\d\d-\d\d)/m;
+
+/** Whether the branch adds or changes a line anywhere. A diff that cannot be read counts as one that does. */
+const isLineAdded = (context: FlowContext): boolean => {
+  const result = git(
+    context,
+    'diff',
+    '--no-color',
+    '--no-ext-diff',
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
+    '--unified=0',
+    `${context.base}...HEAD`
+  );
+
+  return result.exitCode !== 0 || ADDED_TEXT.test(result.stdout);
+};
 
 /**
  * The lines the quoted text covers, from the one the finding names; undefined
@@ -66,14 +87,17 @@ const standingFalseWording = (context: FlowContext): Finding[] => {
 
     const weight = wordingWeight(finding.summary);
 
-    if (read === undefined || weight === WORDING_WEIGHT.always) return true;
+    if (read === undefined) return true;
     if (weight === WORDING_WEIGHT.never) return false;
 
     const lines = quotedLines(context, finding, read.text);
 
     return (
       lines === undefined ||
-      lines.some((line) => isAuthored({...finding, line}))
+      lines.some((line) => isAuthored({...finding, line})) ||
+      // The other side of a contradiction is not named, so any added line can
+      // be it.
+      (weight === WORDING_WEIGHT.always && isLineAdded(context))
     );
   };
 

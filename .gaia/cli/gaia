@@ -34560,8 +34560,8 @@ var whyNotReread = ({ findings, park: park3 }) => {
     return "an earlier record does not say what it left standing";
   }
   return [...findings, ...park3?.findings ?? []].every(
-    ({ summary }) => isProseSummary(summary)
-  ) ? void 0 : "an earlier run recorded a finding that is not about wording";
+    ({ outcome, summary }) => outcome === "fixed" || isProseSummary(summary)
+  ) ? void 0 : "an earlier run left a finding standing that is not about wording";
 };
 var whyNotWikiBranch = (context, {
   executedWiki,
@@ -44150,6 +44150,20 @@ var runLoopStagesAfterAcceptedPark = async (context, steps = loopSteps) => withL
 );
 
 // src/audit/false-wording.ts
+var ADDED_TEXT = /^\+(?!\+\+ "?(?:b\/|\/dev\/null)|updated: *\d{4}-\d\d-\d\d)/m;
+var isLineAdded = (context) => {
+  const result = git(
+    context,
+    "diff",
+    "--no-color",
+    "--no-ext-diff",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--unified=0",
+    `${context.base}...HEAD`
+  );
+  return result.exitCode !== 0 || ADDED_TEXT.test(result.stdout);
+};
 var quotedLines = (context, finding, quote) => {
   const { file: file2, line = 0, raisedAt = "HEAD", trackedFile = file2 } = finding;
   const lines2 = showAt(context, raisedAt, trackedFile)?.split("\n") ?? [];
@@ -44175,10 +44189,12 @@ var standingFalseWording = (context) => {
   const isFalseAndOwn = (finding) => {
     const read = readProseSummary(finding.summary);
     const weight = wordingWeight(finding.summary);
-    if (read === void 0 || weight === WORDING_WEIGHT.always) return true;
+    if (read === void 0) return true;
     if (weight === WORDING_WEIGHT.never) return false;
     const lines2 = quotedLines(context, finding, read.text);
-    return lines2 === void 0 || lines2.some((line) => isAuthored({ ...finding, line }));
+    return lines2 === void 0 || lines2.some((line) => isAuthored({ ...finding, line })) || // The other side of a contradiction is not named, so any added line can
+    // be it.
+    weight === WORDING_WEIGHT.always && isLineAdded(context);
   };
   return context.state.findings.filter(
     (finding) => finding.source === PROSE_SOURCE && (finding.outcome === "open" || LEFT_STANDING.includes(finding.outcome)) && !isAcceptedFinding(accepts, finding) && isFalseAndOwn(finding)

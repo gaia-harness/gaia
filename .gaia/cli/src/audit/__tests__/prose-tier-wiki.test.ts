@@ -63,7 +63,7 @@ const uncommitted = {after: 'h', before: 'h', heldOut: [], isCommitted: false};
 
 const harness = (
   found: readonly Finding[],
-  {whileCi = false}: {whileCi?: boolean} = {}
+  {diff = PAGE_DIFF, whileCi = false}: {diff?: string; whileCi?: boolean} = {}
 ): {context: FlowContext; log: string[]; steps: FlowSteps} => {
   const log: string[] = [];
   const context = flowContext(
@@ -71,7 +71,7 @@ const harness = (
       onRun: ({args}) => {
         if (args.includes('show')) return ok(PAGE_LINES.join('\n'));
 
-        return args.includes('--unified=0') ? ok(PAGE_DIFF) : undefined;
+        return args.includes('--unified=0') ? ok(diff) : undefined;
       },
     }),
     async () => {
@@ -118,7 +118,8 @@ const stopOf = async (run: Promise<void>): Promise<unknown> =>
 
 // The rule: a wording finding stops the run when it was left unfixed, says a
 // sentence is false, and that sentence is on a line the pull request wrote or
-// cannot be placed. A contradiction always has one side on such a line.
+// cannot be placed. A contradiction can have its other side on such a line,
+// unless the pull request added none.
 describe('the wording check of a whole branch', () => {
   test.each<[string, Report]>([
     ['an unfixed untrue sentence of its own', {}],
@@ -170,6 +171,28 @@ describe('the wording check of a whole branch', () => {
     expect(await stopOf(runProseTier(context, steps))).toBeUndefined();
     expect(context.state.reviewedHead).toBe(context.preAuditHead);
   });
+
+  test.each<[string, string]>([
+    ['only deletes text', '@@ -5,2 +4,0 @@\n-A dropped paragraph.\n-\n'],
+    [
+      'adds only a new updated date',
+      '+++ b/page.md\n@@ -2 +2 @@\n-updated: 2026-01-01\n+updated: 2026-02-02\n@@ -9 +8,0 @@\n-Dropped.\n',
+    ],
+  ])(
+    'ends clean on a contradiction in an older line when the branch %s',
+    async (_name, diff) => {
+      const found = wording({
+        criterion: 'consistent',
+        line: 1,
+        text: 'An older claim.',
+      });
+      const {context, steps} = harness([found], {diff});
+
+      context.state.tier = plan();
+
+      expect(await stopOf(runProseTier(context, steps))).toBeUndefined();
+    }
+  );
 
   test('a false sentence left by a fix during the CI wait parks too', async () => {
     const {context, steps} = harness([wording({})], {whileCi: true});

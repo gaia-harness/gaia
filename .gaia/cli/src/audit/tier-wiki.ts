@@ -83,14 +83,15 @@ const whyNotReread = ({findings, park}: AuditRecord): string | undefined => {
   }
 
   // The check reads the whole branch again, so it needs no wording finding
-  // carried to it; nothing on this route would read any other kind again.
+  // carried to it; nothing on this route would read any other kind left
+  // standing again. A fixed one is not left standing.
   return (
-      [...findings, ...(park?.findings ?? [])].every(({summary}) =>
-        isProseSummary(summary)
+      [...findings, ...(park?.findings ?? [])].every(
+        ({outcome, summary}) => outcome === 'fixed' || isProseSummary(summary)
       )
     ) ?
       undefined
-    : 'an earlier run recorded a finding that is not about wording';
+    : 'an earlier run left a finding standing that is not about wording';
 };
 
 const whyNotWikiBranch = (

@@ -181,6 +181,12 @@ describe('a later run of a wiki wording change', () => {
     });
   });
 
+  test('reads the whole branch again when another finding was fixed', () => {
+    expect(
+      plan({files, record: {findings: [{...defect, outcome: 'fixed'}]}})
+    ).toMatchObject({isWholeBranch: true, tier: 'prose'});
+  });
+
   test('reads the whole branch again after a clean run', () => {
     expect(
       plan({
