@@ -54859,6 +54859,7 @@ var restoreLeadingComment = (before, after) => {
 // src/migrate-csf4/repairs/parameter-bindings.ts
 var isNamePosition = (ts, node2) => {
   const { parent, text } = node2;
+  if (ts.isJsxNamespacedName(parent)) return true;
   if ((ts.isJsxOpeningElement(parent) || ts.isJsxSelfClosingElement(parent) || ts.isJsxClosingElement(parent)) && parent.tagName === node2) {
     return /^[a-z]/.test(text);
   }
@@ -54930,7 +54931,7 @@ var isWritten = (ts, node2) => {
   const isPatternPart = ts.isArrayLiteralExpression(parent) || ts.isObjectLiteralExpression(parent) || ts.isSpreadElement(parent) || ts.isSpreadAssignment(parent) || ts.isShorthandPropertyAssignment(parent) || ts.isPropertyAssignment(parent) && parent.initializer === node2 || ts.isParenthesizedExpression(parent) || ts.isNonNullExpression(parent) || ts.isAsExpression(parent) || ts.isSatisfiesExpression(parent);
   return isPatternPart && isWritten(ts, parent);
 };
-var ENTITY_NAME = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u;
+var ENTITY_NAME = /^(?!(?:true|false|null|this)(?![\w$]))[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u;
 var COMPONENT_NAME = /^(?:[A-Z][\w$]*|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)$/u;
 var isTypeQueryName = (ts, node2) => {
   const { parent } = node2;

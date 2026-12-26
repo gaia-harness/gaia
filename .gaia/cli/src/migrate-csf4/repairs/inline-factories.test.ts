@@ -66,6 +66,11 @@ describe('repairStoryFile inlining a factory whose nested functions reuse its pa
       "() => <p><id />{'info'}</p>",
     ],
     [
+      'the body, past a namespaced JSX attribute that shares the name',
+      '() => <use id:href={id} xlink:id={id} />',
+      "() => <use id:href={'info'} xlink:id={'info'} />",
+    ],
+    [
       'the body, past a named tuple member of the same name',
       '(pair: [id: string, name: string]) => id',
       "(pair: [id: string, name: string]) => 'info'",
@@ -140,6 +145,7 @@ describe('repairStoryFile inlining a factory whose parameter is a JSX tag or rea
     ['a tag given a string', '() => <Id>x</Id>', "'h1'"],
     ['a tag given a lowercase name', '() => <Id />', 'icon'],
     ['a typeof given a string', '(row: typeof id) => row', "'info'"],
+    ['a typeof given a keyword literal', '(row: typeof id) => row', 'true'],
     ['a qualified typeof given a string', '(row: typeof id.x) => row', "'a'"],
     ['a type name', '() => { let row: id; }', 'color'],
   ])('leaves the story alone for %s', (_label, nested, argument) => {

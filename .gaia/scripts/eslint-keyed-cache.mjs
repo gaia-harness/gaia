@@ -6,9 +6,11 @@
  * imports, so ESLint alone keeps a clean verdict for an unchanged file whose
  * imported types changed. The cache file is therefore named by a hash of those
  * inputs, and a run with a different hash starts cold. A run whose inputs
- * change before ESLint exits, by an edit or by its own `--fix`, keeps no cache.
+ * change before ESLint exits, by an edit or by its own `--fix`, keeps no cache,
+ * even when the change is undone by then.
  * Nor is the cache of a run killed before that check kept: a marker file names
- * it to the next run, which drops it, and ESLint is killed with the run.
+ * it to the next run, which drops it, and ESLint is killed with the run. A run
+ * that finds a marker for its own key still standing uses no cache.
  *
  * Usage: node eslint-keyed-cache.mjs <cache-directory>
  *   [--seed-from <directory>] [eslint arguments...]
@@ -127,7 +129,11 @@ const listInputFiles = (directory, {packageDirectory, recurse = true} = {}) =>
     return transientFileNames.test(entry.name) ? [] : [entryPath];
   });
 
-const hashInputs = (packageDirectory) => {
+/**
+ * The hash of the inputs. A file whose content counts and that was written
+ * after `changedAfter` changes it, whatever the file now holds.
+ */
+const hashInputs = (packageDirectory, {changedAfter = Infinity} = {}) => {
   // A set: the root listing already holds some of the dependency files.
   const inputs = new Set([
     ...listInputFiles(packageDirectory, {packageDirectory}),
@@ -145,6 +151,9 @@ const hashInputs = (packageDirectory) => {
     hash.update(`${path.relative(repositoryRoot, file)}\0`);
     if (!contentFileNames.test(path.basename(file))) continue;
     hash.update(createHash('sha256').update(readFileSync(file)).digest());
+    // The change time too: a restore can put the old modification time back.
+    const {ctimeMs, mtimeMs} = statSync(file);
+    if (Math.max(ctimeMs, mtimeMs) > changedAfter) hash.update('changed\0');
   }
 
   return hash.digest('hex');
@@ -187,12 +196,21 @@ const discardKilledRuns = (cacheDirectory) => {
  * its verdicts are unchecked.
  */
 const seedCache = (seedDirectory, {file, key}) => {
-  const isUnchecked = readEntries(seedDirectory).some(
-    ({name}) => runMarkerName.exec(name)?.[1] === key
-  );
   const seed = path.join(seedDirectory, key);
 
-  if (isUnchecked || !statSync(seed, {throwIfNoEntry: false})?.isFile()) return;
+  try {
+    const isUnchecked = readEntries(seedDirectory).some(
+      ({name}) => runMarkerName.exec(name)?.[1] === key
+    );
+
+    if (isUnchecked || !statSync(seed, {throwIfNoEntry: false})?.isFile()) {
+      return;
+    }
+  } catch {
+    // No seed, such as where an unkeyed lint left a file at the directory's
+    // path. This run's own cache is untouched and still sound.
+    return;
+  }
 
   try {
     copyFileSync(seed, file);
@@ -205,7 +223,9 @@ const seedCache = (seedDirectory, {file, key}) => {
 
 /**
  * This run's key, cache file and marker, after dropping the caches of other
- * keys and of killed runs and copying in the seed.
+ * keys and of killed runs and copying in the seed. Nothing when a marker for
+ * this key still stands: its process id is live, but may since have passed from
+ * a killed run to an unrelated process.
  */
 const prepareCache = (cacheDirectory, seedDirectory) => {
   // This deletes there, so a mistyped argument must not name a source path.
@@ -226,6 +246,18 @@ const prepareCache = (cacheDirectory, seedDirectory) => {
   }
 
   discardKilledRuns(cacheDirectory);
+
+  const isHeld = readEntries(cacheDirectory).some(
+    ({name}) => runMarkerName.exec(name)?.[1] === key
+  );
+
+  if (isHeld) {
+    console.error(
+      'eslint-keyed-cache: linting without a cache: another run has not checked it'
+    );
+
+    return undefined;
+  }
   const marker = path.join(cacheDirectory, `${key}.${process.pid}.running`);
   mkdirSync(cacheDirectory, {recursive: true});
   writeFileSync(marker, '');
@@ -244,7 +276,9 @@ const discardIfInputsChanged = ({file, key, marker}) => {
   let isUnchanged = false;
 
   try {
-    isUnchanged = hashInputs(process.cwd()) === key;
+    // The marker's time, not the clock's: file times can lag `Date.now()`.
+    const changedAfter = statSync(marker).mtimeMs;
+    isUnchanged = hashInputs(process.cwd(), {changedAfter}) === key;
   } catch (error) {
     console.error(`eslint-keyed-cache: dropping the cache: ${error.message}`);
   }

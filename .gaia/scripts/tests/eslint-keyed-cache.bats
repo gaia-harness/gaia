@@ -31,6 +31,13 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 [ -z "${ESLINT_EDITS:-}" ] || printf '// edited mid-run\n' >> "$ESLINT_EDITS"
+if [ -n "${ESLINT_REVERTS:-}" ]; then
+  # The pause puts the writes in a later tick of the file system's clock.
+  sleep 0.1
+  original="$(cat "$ESLINT_REVERTS")"
+  printf '// seen mid-run\n' >> "$ESLINT_REVERTS"
+  printf '%s\n' "$original" > "$ESLINT_REVERTS"
+fi
 [ -z "${ESLINT_HANGS:-}" ] || { printf '%s\n' "$$" > "$ESLINT_HANGS"; exec sleep 30; }
 exit "${ESLINT_STATUS:-0}"
 STUB
@@ -119,6 +126,27 @@ run_wrapper() {
   [ -z "$KEY" ]
 }
 
+@test "a run whose input changes and changes back while eslint runs keeps no cache" {
+  export ESLINT_REVERTS="$PACKAGE/app/provider.ts"
+  run_wrapper
+  [ "$status" -eq 0 ]
+  [ "$(cat "$PACKAGE/app/provider.ts")" = 'export const provided = 1;' ]
+  grep -qF -- "--cache-location " "$ESLINT_ARGUMENTS"
+  [ -z "$KEY" ]
+}
+
+@test "a marker for this key under another live process id lints without the cache" {
+  run_wrapper
+  printf 'unchecked\n' > "$CACHE/$KEY"
+  # The bats process stands for the unrelated process that took the id.
+  : > "$CACHE/$KEY.$$.running"
+  cd "$PACKAGE"
+  run node "$WRAPPER" ./node_modules/.cache/eslint src
+  [ "$status" -eq 0 ]
+  grep -qF -- "linting without a cache" <<<"$output"
+  [ "$(cat "$ESLINT_ARGUMENTS")" = src ]
+}
+
 @test "killing the wrapper ends eslint, and the next run drops the cache it left unchecked" {
   run_wrapper
   first="$KEY"
@@ -203,6 +231,18 @@ run_wrapper() {
   run_seeded
   [ "$status" -eq 0 ]
   grep -qxF verdicts "$CACHE/$first"
+}
+
+@test "a file at the seed directory's path means no seed, and the run keeps its own cache" {
+  : > "$CACHE"
+  cd "$PACKAGE"
+  run node "$WRAPPER" ./node_modules/.cache/eslint-staged \
+    --seed-from ./node_modules/.cache/eslint src
+  [ "$status" -eq 0 ]
+  ! grep -qF -- "linting without a cache" <<<"$output" || return 1
+  grep -qF -- "--cache-location " "$ESLINT_ARGUMENTS"
+  staged="$(ls "$PACKAGE/node_modules/.cache/eslint-staged")"
+  [[ "$staged" =~ ^[0-9a-f]{64}$ ]]
 }
 
 @test "a cache file at the directory path is replaced, and eslint's exit status passes through" {

@@ -28,6 +28,9 @@ export type Bindings = ReadonlyMap<string, Binding>;
 export const isNamePosition = (ts: Ts, node: Identifier): boolean => {
   const {parent, text} = node;
 
+  // Both halves of `xlink:href` are part of the written name.
+  if (ts.isJsxNamespacedName(parent)) return true;
+
   // A lowercase tag is an HTML element; a capitalized one reads a value.
   if (
     (ts.isJsxOpeningElement(parent) ||
@@ -234,8 +237,12 @@ export const isWritten = (ts: Ts, node: Node): boolean => {
   return isPatternPart && isWritten(ts, parent);
 };
 
-/** An argument a `typeof` or a member tag can name: `a` or `a.b`. */
-const ENTITY_NAME = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u;
+/**
+ * An argument a `typeof` or a member tag can name: `a` or `a.b`. A keyword
+ * literal looks like a name, and `typeof true` does not parse.
+ */
+const ENTITY_NAME =
+  /^(?!(?:true|false|null|this)(?![\w$]))[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u;
 
 /** An argument a JSX tag can be: `Name` or `a.b`, never an HTML element. */
 const COMPONENT_NAME =
