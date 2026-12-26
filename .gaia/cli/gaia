@@ -35069,6 +35069,7 @@ var wholeSpan = (source, quote) => {
       const mustEndWord = quoteEndsWithWord || endsInSplitMarks && endsWithWord(span);
       const isStartWhole = source.starts.has(start) || (STARTS_WITH_MARK.test(quote) ? start === 0 || source.text[start - 1] === " " : !startsWithWord);
       const isWhole = isStartWhole && !source.interiors.has(start) && !source.interiors.has(end) && // A mark left behind changes its character: folded `≠` is `=` and a stroke.
+      // Two UTF-16 units are enough to read one astral mark.
       !STARTS_WITH_COMBINING_MARK.test(source.text.slice(end, end + 2)) && (!mustEndWord || source.ends.has(end));
       if (isWhole) return span;
     }
@@ -38402,9 +38403,10 @@ var routeAudit = (context) => {
 var ROUTE_TEST = /^(?:app\/route-tests\/.*\.test\.ts|test\/.*\.server\.test\.ts)$/u;
 var PLAYWRIGHT_SPEC = /^\.playwright\/.*\.spec\.ts$/u;
 var SENDS_REQUEST = /\b(?:\w+R|r)equest\.\w+\(/u;
-var OPENS_PAGE = /page\s*[(),.:}]|\.\s*(?:blur|check|click|dblclick|dispatchEvent|dragTo|evaluate|fill|focus|frameLocator|getBy\w+|go(?:Back|Forward|to)|hover|all(?:InnerTexts|TextContents)|inner(?:HTML|Text)|inputValue|is(?:Checked|Disabled|Editable|Enabled|Hidden|Visible)|locator|press(?:Sequentially)?|reload|screenshot|scrollIntoViewIfNeeded|selectOption|selectText|set(?:Checked|Content|InputFiles|ViewportSize)|tap|textContent|title|to(?:Be(?:Attached|Checked|Disabled|Editable|Empty|Enabled|Focused|Hidden|InViewport|Visible)|Contain(?:Class|Text)|Have(?:Accessible\w+|Attribute|Class|Count|CSS|Id|JSProperty|Role|Screenshot|Text|Title|URL|Values?)|MatchAriaSnapshot)|type|uncheck|waitFor(?:Event|Function|LoadState|Request|Response|Selector|URL)?)\s*\(/iu;
-var AWAITED_ATTRIBUTE = /\bawait\s+[\w$]+(?:\s*\??\.\s*[\w$]+(?:\((?:[^()]|\([^()]*\))*\))?|\[[^\]]*\])*\s*\??\.\s*getAttribute\s*\(/u;
-var RESPONSE_READ = /\b\w*page\.(?:body|headers|headersArray|json|ok|status|statusText|text)\(\)|\bexpect(?:\.soft)?\(\s*\w*page\s*(?:,[^()]*)?\)(?:\s*\.\s*not)?\s*\.\s*toBeOK\(\)/giu;
+var PAGE_FREE_FIXTURE = /^(?:baseURL|browserName|\w+Request|request)$/u;
+var DESTRUCTURED_PARAMETER = /(?:\basync ?|\bfunction ?\*? ?[\w$]* ?|(?<!=> ?)(?<![\w$)\]] ?))\( ?\{([^{}]*)(\}?)/gu;
+var NAMED_CALLBACK = /\b(?:test|it)(?:\.\w+)*\(\s*(?:(['"\u0060])(?:\\.|(?!\1)[\s\S])*?\1|[\w$.]+)\s*,\s*[\w$.]+\s*\)|\.(?:before|after)(?:All|Each)\(\s*[\w$.]+\s*\)/u;
+var STARTS_BROWSER = /\b(?:chromium|firefox|webkit)\s*\.\s*\w+\(/u;
 var TABLE = String.raw`\.(?:each|for)\b(?:(?!^[ \t]*(?:test|it|describe)\b)[\s\S])*?[)\x60]`;
 var SKIPS = [
   // A modifier.
@@ -38428,10 +38430,13 @@ var declaresTest = (text, title) => {
     "mu"
   ).test(code);
 };
+var takesPage = (text) => [...text.replaceAll(/\s+/gu, " ").matchAll(DESTRUCTURED_PARAMETER)].some(
+  ([, names = "", end]) => end === "" || names.split(",").map((name) => name.split(":", 1)[0]?.trim() ?? "").some((name) => name !== "" && !PAGE_FREE_FIXTURE.test(name))
+);
 var isRequestTest = (file2, text) => {
   if (!file2.startsWith(WEB_APP_PREFIX)) return false;
   const inPackage = file2.slice(WEB_APP_PREFIX.length);
-  return ROUTE_TEST.test(inPackage) || PLAYWRIGHT_SPEC.test(inPackage) && SENDS_REQUEST.test(text) && !OPENS_PAGE.test(text.replaceAll(RESPONSE_READ, "")) && !AWAITED_ATTRIBUTE.test(text);
+  return ROUTE_TEST.test(inPackage) || PLAYWRIGHT_SPEC.test(inPackage) && SENDS_REQUEST.test(text) && !takesPage(text) && !NAMED_CALLBACK.test(text) && !STARTS_BROWSER.test(text);
 };
 var siblingLine = ({ context }, { behavior, kind, sibling }) => {
   if (kind !== "forgery") return "";

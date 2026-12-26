@@ -14,21 +14,20 @@ const ROUTE_TEST =
 const PLAYWRIGHT_SPEC = /^\.playwright\/.*\.spec\.ts$/u;
 // `request`, or a context named after it such as `signedInRequest`.
 const SENDS_REQUEST = /\b(?:\w+R|r)equest\.\w+\(/u;
-// Wide on purpose: a spec wrongly read as opening a page only leaves the
-// story's test unedited. A fixture may hold a page under any name, so common
-// methods and matchers of a page or its parts count too; a spec that uses only
-// others is missed.
-const OPENS_PAGE =
-  /page\s*[(),.:}]|\.\s*(?:blur|check|click|dblclick|dispatchEvent|dragTo|evaluate|fill|focus|frameLocator|getBy\w+|go(?:Back|Forward|to)|hover|all(?:InnerTexts|TextContents)|inner(?:HTML|Text)|inputValue|is(?:Checked|Disabled|Editable|Enabled|Hidden|Visible)|locator|press(?:Sequentially)?|reload|screenshot|scrollIntoViewIfNeeded|selectOption|selectText|set(?:Checked|Content|InputFiles|ViewportSize)|tap|textContent|title|to(?:Be(?:Attached|Checked|Disabled|Editable|Empty|Enabled|Focused|Hidden|InViewport|Visible)|Contain(?:Class|Text)|Have(?:Accessible\w+|Attribute|Class|Count|CSS|Id|JSProperty|Role|Screenshot|Text|Title|URL|Values?)|MatchAriaSnapshot)|type|uncheck|waitFor(?:Event|Function|LoadState|Request|Response|Selector|URL)?)\s*\(/iu;
-// A node the spec parsed out of a response has `getAttribute` too, but only a
-// browser page or one of its parts returns a promise from it.
-const AWAITED_ATTRIBUTE =
-  /\bawait\s+[\w$]+(?:\s*\??\.\s*[\w$]+(?:\((?:[^()]|\([^()]*\))*\))?|\[[^\]]*\])*\s*\??\.\s*getAttribute\s*\(/u;
-// A response held in a variable whose name ends in `page`, as a spec that gets
-// a form page over HTTP may write it. A browser page has none of these methods,
-// and `toBeOK` accepts only a response.
-const RESPONSE_READ =
-  /\b\w*page\.(?:body|headers|headersArray|json|ok|status|statusText|text)\(\)|\bexpect(?:\.soft)?\(\s*\w*page\s*(?:,[^()]*)?\)(?:\s*\.\s*not)?\s*\.\s*toBeOK\(\)/giu;
+// The fixtures that cannot hold a browser page. A page object may have any name
+// and any method, so every other fixture counts as one: a spec wrongly read as
+// holding a page only leaves the story's test unedited.
+const PAGE_FREE_FIXTURE = /^(?:baseURL|browserName|\w+Request|request)$/u;
+// The names a function takes out of its first parameter, up to the first brace
+// after them. Playwright allows a test or hook to take its fixtures in no other
+// way. Helpers written this way are read too. For text with single spaces.
+const DESTRUCTURED_PARAMETER =
+  /(?:\basync ?|\bfunction ?\*? ?[\w$]* ?|(?<!=> ?)(?<![\w$)\]] ?))\( ?\{([^{}]*)(\}?)/gu;
+// A test or hook given a function by name, whose fixtures are not in sight.
+const NAMED_CALLBACK =
+  /\b(?:test|it)(?:\.\w+)*\(\s*(?:(['"\u0060])(?:\\.|(?!\1)[\s\S])*?\1|[\w$.]+)\s*,\s*[\w$.]+\s*\)|\.(?:before|after)(?:All|Each)\(\s*[\w$.]+\s*\)/u;
+// A browser the spec starts itself needs no fixture.
+const STARTS_BROWSER = /\b(?:chromium|firefox|webkit)\s*\.\s*\w+\(/u;
 
 // The table of an `.each` or `.for` may span lines, but never into the next
 // declaration.
@@ -67,6 +66,17 @@ const declaresTest = (text: string, title: string): boolean => {
   );
 };
 
+/** Whether a function in the spec takes a fixture that may hold a browser page. */
+const takesPage = (text: string): boolean =>
+  [...text.replaceAll(/\s+/gu, ' ').matchAll(DESTRUCTURED_PARAMETER)].some(
+    ([, names = '', end]) =>
+      end === '' ||
+      names
+        .split(',')
+        .map((name) => name.split(':', 1)[0]?.trim() ?? '')
+        .some((name) => name !== '' && !PAGE_FREE_FIXTURE.test(name))
+  );
+
 const isRequestTest = (file: string, text: string): boolean => {
   if (!file.startsWith(WEB_APP_PREFIX)) return false;
 
@@ -76,8 +86,9 @@ const isRequestTest = (file: string, text: string): boolean => {
     ROUTE_TEST.test(inPackage) ||
     (PLAYWRIGHT_SPEC.test(inPackage) &&
       SENDS_REQUEST.test(text) &&
-      !OPENS_PAGE.test(text.replaceAll(RESPONSE_READ, '')) &&
-      !AWAITED_ATTRIBUTE.test(text))
+      !takesPage(text) &&
+      !NAMED_CALLBACK.test(text) &&
+      !STARTS_BROWSER.test(text))
   );
 };
 

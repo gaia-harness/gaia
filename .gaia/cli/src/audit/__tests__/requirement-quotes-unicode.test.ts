@@ -77,12 +77,12 @@ test.each([
     `ship the ${RUN}e ${ACUTE}${JOINER}`,
   ],
   [
-    'an end on a joiner alone inside a source word',
+    'an end on a non-joiner alone inside a source word',
     `ship the ${RUN}e${NON_JOINER}less names`,
     `ship the ${RUN}e ${NON_JOINER}`,
   ],
 ])(
-  'a quote with a space before a mark is dropped: %s',
+  'a quote with a space before a mark or format character is dropped: %s',
   (_name, prompt, quote) => {
     expect(keptFrom(prompt, quote)).toEqual([]);
   }
@@ -90,7 +90,7 @@ test.each([
 
 test.each([
   ['a mark', DOT_BELOW],
-  ['a joiner', NON_JOINER],
+  ['a non-joiner', NON_JOINER],
 ])(
   'a quote that starts inside a source word, on %s, is dropped',
   (_name, split) => {
