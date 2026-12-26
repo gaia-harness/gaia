@@ -2,7 +2,6 @@
  * The flow `gaia audit run` runs after preflight: the brief, then the flow
  * `selectFlow` picks, unless a person's accepts end the run before either.
  */
-import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
 import {isRecorderChanged} from './accept-recorder.js';
 import {settlingAccepts} from './accept-settle.js';
 import {
@@ -35,21 +34,12 @@ import {runRoute} from './run-route.js';
 import {runFlow} from './run.js';
 import type {FlowContext} from './state.js';
 import {appendEvent} from './state.js';
-import {git} from './step-helpers.js';
+import {isMaintainerRepository} from './step-helpers.js';
 import {owedCommit} from './suite-owed.js';
 import {requireOwedSuite} from './suite.js';
 import {planTier} from './tier.js';
 import type {TierPlan} from './tier.js';
 import type {AuditFlow} from './index.js';
-
-// Read at the merge base, like the rest of the machinery: a branch that
-// deleted the marker would otherwise audit itself without the maintainer
-// checklists and gate steps.
-const isMaintainerRepository = (
-  context: Pick<FlowContext, 'base' | 'effects' | 'root'>
-): boolean =>
-  git(context, 'cat-file', '-e', `${context.base}:${MAINTAINER_MARKER_PATH}`)
-    .exitCode === 0;
 
 /**
  * The flow a run takes: the stages an accepted park cut short, else the prose

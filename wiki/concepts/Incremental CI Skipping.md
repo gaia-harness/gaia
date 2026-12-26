@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-06-02
-updated: 2026-12-24
+updated: 2026-12-26
 tags: [concept, ci]
 ---
 
@@ -26,9 +26,13 @@ GAIA's expensive required checks are **job-level**: the required context equals
 the job `name:`. A job that runs but gates its expensive steps off still
 completes and posts a green check under that name, so a required-check rule
 stays satisfied with no external check stamping. The suite itself runs in a
-matrix, one leg per end of the supported Node range, and the job that carries
-the required name only reads their result: anything but success from both legs
-fails it.
+job matrix, and the job that carries the required name only reads its result:
+anything but success from every leg fails it. The leg named `pinned` runs on the
+Node `.node-version` pins.
+<!-- gaia:maintainer-only:start -->
+In GAIA's own repository a second leg covers the other end of the supported Node
+range; the release scrub removes it from the shipped workflow.
+<!-- gaia:maintainer-only:end -->
 
 Incremental skipping applies to the expensive check, `Vitest and Playwright`
 (`.github/workflows/tests.yml`). The audit is not a CI job: it runs locally
@@ -57,7 +61,7 @@ The gated workflow does two things before its expensive steps:
    reports its required check green.
 
 The record is a notice annotation titled `Tested commit` that the required job
-writes when both legs tested the commit, or found nothing to test in the change
+writes when every leg tested the commit, or found nothing to test in the change
 since their base. A run that skips the suite for another reason,
 such as a dependency bump, is green and records nothing, so no later commit
 rests on it.
@@ -66,8 +70,10 @@ When the suite does run, its lint step reuses the same base: it lints only the
 JavaScript and TypeScript files under `apps/web/` that `<base>...HEAD` adds or
 modifies, not the whole tree, because the commit-time [[Quality Gate]] already
 lints staged files and CI is the backstop. A change to a lint input (the ESLint
-or Prettier config, a tsconfig, a manifest or the lockfile) can turn an
-untouched file red, so it lints everything instead.
+or Prettier config and what it imports from the app, the CSS under `app/styles/`,
+`.editorconfig`, the app's `.prettierignore` or `.gitignore`, a tsconfig, a manifest or the lockfile) can turn an untouched
+file red, so it lints everything instead, as does a change to the lint cache
+wrapper.
 
 When no such ancestor exists (the first run on a PR, or every prior run failed
 or was cancelled, leaving no green signal), on a manual run, when GitHub's API

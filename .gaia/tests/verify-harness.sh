@@ -20,9 +20,9 @@
 # base; round mode measures from GAIA_VERIFY_LINE_LIMIT_BASE instead when it
 # names a commit, as the audit driver sets it to the head its audit started on.
 # When GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD and
-# GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE each name one too, a TypeScript file
-# is measured from that base and a file that also fails at the audited head is
-# excused; every other file is measured from the audited head),
+# GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE each name one too, every file is
+# measured from that base and one that also fails at the audited head is
+# excused),
 # the release-scrub leak check (a bare build-staging into an empty directory),
 # 01-files-present, 02-marker-strip. Push mode runs the last three only, per
 # pushed commit, then .gaia/scripts/push-knip.sh over the pushed commits, which
@@ -46,6 +46,9 @@
 # base) and does not fail the run. The ref is never fetched; a missing one is a
 # WARN naming `git fetch origin main`, and then every failure without a re-run
 # counts as new.
+#
+# A failing round prints one more line before its verdict, for the audit driver:
+# FAILURES and a JSON object of the new failures' items by check.
 #
 # A missing tool skips only the steps that need it, with a WARN naming the
 # install command; a skipped step never prints PASS.
@@ -372,6 +375,7 @@ fi
 
 printf 'TOTAL %ss\n' "$SECONDS"
 if [ "$new_failure_count" -gt 0 ]; then
+  [ "$mode" != round ] || verify_print_new_failures
   printf 'VERDICT  fail: %s check(s) failed and were not shown pre-existing on their base commit\n' "$new_failure_count"
   exit 1
 fi

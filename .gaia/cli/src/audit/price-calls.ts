@@ -18,9 +18,15 @@ export type PricedCall = {
   model: string;
 };
 
-// What `priced_row` answers for one model's row.
+// What `priced_row` answers for one model's row. The library comes from the
+// audit's machinery copy, which can be older than this CLI and lack
+// `split_unknown`, so the jq program below fills it in.
 const pricedRowsSchema = z.array(
-  z.object({dollars: z.number(), unpriced: z.array(z.string())})
+  z.object({
+    dollars: z.number(),
+    split_unknown: z.array(z.string()),
+    unpriced: z.array(z.string()),
+  })
 );
 
 const tokenTotal = (buckets: TokenBuckets): number =>
@@ -55,8 +61,10 @@ const cliPriced = (call: ModelCallRecord, pricedPart: number): PricedCall => {
 /**
  * Ledger-priced dollars per call (`token-pricing-lib.sh`), in call order,
  * each with its costliest model. Each model of a call is priced on its own
- * row so the costliest is known. When pricing fails, or a call used a model
- * with no price or reported no usage, the CLI's own figure stands and the
+ * row so the costliest is known. When pricing fails, or a call reported no
+ * usage, used a model with no price, or used one whose price rises with the
+ * prompt and passed that size in total (the CLI reports only totals, so which
+ * of its requests were long is unknown), the CLI's own figure stands and the
  * model with the most tokens is named (`call.model` when no usage was
  * reported). With no CLI figure either, as when the call was killed, the
  * priced part stands as a minimum.
@@ -80,7 +88,7 @@ export const priceCalls = (
     argv: [
       'bash',
       '-c',
-      '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | {dollars, unpriced}]"',
+      '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | {dollars, split_unknown: (.split_unknown // []), unpriced}]"',
       'price-calls',
       path.join(machineryRoot, '.gaia/scripts/token-pricing-lib.sh'),
       mainRoot,
@@ -108,7 +116,9 @@ export const priceCalls = (
     if (
       models.length === 0 ||
       models.some((model) => !model.startsWith('claude-')) ||
-      pricedRows.some((row) => row.unpriced.length > 0)
+      pricedRows.some(
+        (row) => row.unpriced.length > 0 || row.split_unknown.length > 0
+      )
     ) {
       return cliPriced(call, costUsd);
     }

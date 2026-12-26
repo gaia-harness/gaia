@@ -4,10 +4,11 @@
  */
 import {AuditStop} from './audit-stop.js';
 import {discardHeldOut} from './discarded-test.js';
-import type {FixAbandoned} from './fix-abandoned.js';
+import type {FixAbandoned, FixGuardFailure} from './fix-abandoned.js';
 import {isPathWithheld} from './fix-budget.js';
-import {findingClass} from './fix-commit.js';
+import {findingClass} from './fix-entry.js';
 import {askAboutApprovedWording} from './fix-guards.js';
+import {isParkedByGuard} from './fix-rerun.js';
 import {readResult} from './fix-session.js';
 import type {FixSession} from './fix-session.js';
 import {parkOnScopeExceeded} from './leftover-settle.js';
@@ -53,6 +54,41 @@ const unclaimedNote = (
 ): string =>
   `fix ${round} changed a path no finding claims${context.loop === undefined ? '' : ': left open to retry'}`;
 
+type Abandoned = {
+  error: FixAbandoned;
+  /** Whether the round runs again without the findings that overran. */
+  isRerunning: boolean;
+  record: FixRecord;
+  targets: readonly Finding[];
+};
+
+const markOverrun = (
+  session: FixSession,
+  guard: Extract<FixGuardFailure, {kind: 'fix-budget'}>,
+  {isRerunning, record, targets}: Omit<Abandoned, 'error'>
+): void => {
+  const {context, isMinorsOnly} = session;
+  const {findingIds: ids, unclaimedIds = []} = guard;
+
+  for (const finding of targets.filter((target) => ids.includes(target.id))) {
+    // A path no finding claims says nothing about whose fix overran, so a
+    // finding charged only with such paths stays open rather than count as past
+    // its own budget, when the round runs again or it is an authored Minor. A
+    // rerun takes it at once. With none, the full loop retries the Minor in a
+    // later fix round, or parks on it with none to follow; any other flow
+    // records it, unless `authoredOpenMinors` or `sharedAbandonMinors` takes it
+    // again.
+    if (
+      unclaimedIds.includes(finding.id) &&
+      (isRerunning || isMinorsOnly || isFixableMinor(context, finding))
+    ) {
+      finding.notes.push(unclaimedNote(session, record));
+    } else {
+      finding.outcome = 'scope-exceeded';
+    }
+  }
+};
+
 // Parks on the targets past their scope budgets that the merge base is not
 // proven to have. The shown reason can name one the proof just took out.
 const parkPastBudget = async (
@@ -78,17 +114,14 @@ const parkPastBudget = async (
  * decide any of them, so no flow goes on past it, except past the budget of a
  * security finding the merge base is proven to have already. Outside the full loop a fix
  * of authored Minors alone parks on none of these: its reset left the tree as
- * it was, and each Minor is recorded.
+ * it was, and each Minor is recorded. A round that is about to run again parks
+ * on nothing yet.
  */
 export const settleAbandonedFix = async (
   session: FixSession,
-  {
-    error,
-    record,
-    targets,
-  }: {error: FixAbandoned; record: FixRecord; targets: readonly Finding[]}
+  {error, isRerunning, record, targets}: Abandoned
 ): Promise<void> => {
-  const {context, isMinorsOnly} = session;
+  const {context} = session;
 
   // The raw output can name a diverted security finding's files, so it stays
   // in the local event below.
@@ -104,7 +137,7 @@ export const settleAbandonedFix = async (
 
   discardHeldOut(session, targets);
   context.state.tests.push(
-    `Fix round ${record.round} was abandoned (${error.shownReason}); none of its fixes was committed.`
+    `Fix round ${record.round} was abandoned (${error.shownReason}); none of its fixes was committed${isRerunning ? ', and the round ran again without the fix past its scope budget' : ''}.`
   );
 
   for (const finding of targets.filter(
@@ -121,7 +154,9 @@ export const settleAbandonedFix = async (
     why: error.message,
   });
 
-  if (error.guard?.kind === 'approved-wording' && !isMinorsOnly) {
+  const isParked = isParkedByGuard(session, error);
+
+  if (isParked && error.guard?.kind === 'approved-wording') {
     throw new AuditStop(
       'parked',
       'a fix would change maintainer-approved wording',
@@ -130,28 +165,16 @@ export const settleAbandonedFix = async (
   }
 
   if (error.guard?.kind === 'fix-budget') {
-    const {findingIds: ids, unclaimedIds = []} = error.guard;
+    markOverrun(session, error.guard, {isRerunning, record, targets});
 
-    for (const finding of targets.filter((target) => ids.includes(target.id))) {
-      // A path no finding claims says nothing about whose fix overran, so an
-      // authored Minor charged only with such paths stays open rather than
-      // count as past its own budget. The full loop retries it in a later fix
-      // round, or parks on it with none to follow; any other flow records it,
-      // unless `authoredOpenMinors` or `sharedAbandonMinors` takes it again.
-      if (
-        unclaimedIds.includes(finding.id) &&
-        (isMinorsOnly || isFixableMinor(context, finding))
-      ) {
-        finding.notes.push(unclaimedNote(session, record));
-      } else {
-        finding.outcome = 'scope-exceeded';
-      }
-    }
+    // The rerun may still fix the others; the leftover park holds the ones
+    // that overran.
+    if (isRerunning) return;
 
     await parkPastBudget(session, targets, error.shownReason);
   }
 
-  if (error.guard?.kind === 'unoffered-machinery' && !isMinorsOnly) {
+  if (isParked && error.guard?.kind === 'unoffered-machinery') {
     throw new AuditStop(
       'parked',
       unofferedReason(session, targets, error.guard.publicDetail)

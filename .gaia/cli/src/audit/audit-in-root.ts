@@ -1,8 +1,10 @@
 import {authoredLines} from './authored-lines.js';
 import {autonomyFacts} from './autonomy.js';
+import {closingLines} from './closing-lines.js';
 import {emptyBriefLine} from './comment-sources.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
+import {exemptedFiles} from './exempted-files.js';
 import {
   removeChildSettings,
   writeChildIsolation,
@@ -24,13 +26,11 @@ import {
   withLeftCancelled,
   withMovedHead,
 } from './run-stop.js';
-import {preexistingLine} from './security-record.js';
 import {callInSession} from './session-call.js';
 import type {AuditFlow, AuditSession} from './session.js';
 import {runUntilSignal, tracked} from './session.js';
-import type {AuditState, ModelCallRecord, RecordVerdict} from './state.js';
+import type {ModelCallRecord, RecordVerdict} from './state.js';
 import {appendEvent, emptyAuditState} from './state.js';
-import {owedSuiteLine} from './suite-owed.js';
 import {setAsideNote} from './tree-check.js';
 import {refreshTestRows, seedTestRows} from './worthiness-recorded.js';
 
@@ -40,17 +40,6 @@ import {refreshTestRows, seedTestRows} from './worthiness-recorded.js';
  */
 export const elapsedSeconds = (startedAt: number, nowMs: number): number =>
   Math.max(0, Math.round((nowMs - startedAt) / 1000));
-
-/** The offer line a default audit prints before its verdict line. */
-export const offerLine = (state: AuditState): string | undefined => {
-  const signal = state.specialistAuditSignal;
-
-  if (state.route !== 'default' || signal === undefined) return undefined;
-
-  return signal.isFired ?
-      `specialist audit offered: ${signal.reasons.join('; ')}`
-    : 'specialist audit not offered';
-};
 
 /** The run inside its temp root: `effects` start every process with the root as `TMPDIR` and `CLAUDE_CODE_TMPDIR`. */
 export const auditInRoot = async (
@@ -182,8 +171,10 @@ export const auditInRoot = async (
   try {
     refreshTestRows({
       auditFolder: preflight.auditFolder,
+      branch: preflight.branch,
       effects,
       machineryRoot: preflight.machineryRoot,
+      preAuditHead: preflight.preAuditHead,
       root: options.root,
       runFolder: preflight.runFolder,
       state: session.state,
@@ -205,6 +196,10 @@ export const auditInRoot = async (
   const summary: AuditSummary = {
     ...session.state,
     calls: publicCalls(calls, session.state.findings),
+    exemptedFiles: exemptedFiles(
+      {base: preflight.base, effects, root: options.root},
+      head
+    ),
     head,
     isAuthored: authoredLines({
       base: preflight.base,
@@ -281,25 +276,13 @@ export const auditInRoot = async (
     process.stderr.write(`gaia audit: ${emptyBrief}\n`);
   }
 
-  const preexisting = preexistingLine(
-    {effects, mainRoot: options.mainRoot, pr: options.pr},
-    session.state,
-    securityRecord
-  );
-
-  const owedSuite = owedSuiteLine(
+  const closing = closingLines(
     {effects, mainRoot: options.mainRoot, pr: options.pr, root: options.root},
-    session.state
+    session.state,
+    {movedAside, securityRecord, summary}
   );
 
-  for (const line of [
-    preexisting,
-    owedSuite,
-    movedAside,
-    offerLine(session.state),
-  ]) {
-    if (line !== undefined) process.stdout.write(`${line}\n`);
-  }
+  for (const line of closing) process.stdout.write(`${line}\n`);
 
   process.stdout.write(`audit ${verdict} head ${head}\n`);
 

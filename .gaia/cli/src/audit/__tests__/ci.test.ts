@@ -1,6 +1,12 @@
 import {describe, expect, test, vi} from 'vitest';
 import {requiredChecksProblem, settlePreAuditCi, waitForCi} from '../ci.js';
-import {instantSleeps, NEW_HEAD, OLD_HEAD, setup} from './ci-fixture.js';
+import {
+  instantSleeps,
+  MOVED_HEAD,
+  NEW_HEAD,
+  OLD_HEAD,
+  setup,
+} from './ci-fixture.js';
 import type {FakeEffects} from './fake-effects.js';
 import {fail} from './fake-effects.js';
 
@@ -171,6 +177,97 @@ describe('waitForCi', () => {
       );
     }
   );
+
+  test.each([
+    ['a failed check', 4],
+    ['a check to run again', 5],
+  ])(
+    'looks for %s on the commit the run left, not where HEAD moved to',
+    async (_, exitCode) => {
+      const {context, effects} = setup({
+        headNow: MOVED_HEAD,
+        heads: {
+          [MOVED_HEAD]: {runs: [checkRun('failure')]},
+          [OLD_HEAD]: {runs: [checkRun('success', '1')]},
+        },
+        wait: {exitCode},
+      });
+
+      instantSleeps(effects);
+      await waitForCi(context).catch(() => {});
+
+      const read = effects.runs
+        .map(({args}) => /commits\/([0-9a-f]+)\//.exec(args[2] ?? '')?.[1])
+        .filter((sha) => sha !== undefined);
+
+      expect(read).toContain(NEW_HEAD);
+      expect(read).not.toContain(MOVED_HEAD);
+    }
+  );
+
+  describe('a check only cancelled on the commit the run left', () => {
+    const passedBefore = {
+      runs: [
+        checkRun('success', '1'),
+        {...checkRun('success', '1'), name: 'build'},
+      ],
+    };
+
+    test.each([
+      ['cancelled', checkRun('cancelled')],
+      [
+        'failed for its cancelled legs alone',
+        {...checkRun('failure'), app: 'github-actions', id: 10},
+      ],
+    ])(
+      'is not blamed once HEAD moved, and parks the run (%s)',
+      async (_, run) => {
+        const {context} = setup({
+          annotations: {10: 'Cancelled legs'},
+          headNow: MOVED_HEAD,
+          heads: {[NEW_HEAD]: {runs: [run]}, [OLD_HEAD]: passedBefore},
+          wait: {exitCode: 4},
+        });
+
+        await expect(waitForCi(context)).rejects.toMatchObject({
+          stopping: [],
+          verdict: 'parked',
+        });
+      }
+    );
+
+    test('leaves a check that really failed there blamed once HEAD moved', async () => {
+      const {context} = setup({
+        headNow: MOVED_HEAD,
+        heads: {
+          [NEW_HEAD]: {runs: [checkRun('cancelled'), build('failure')]},
+          [OLD_HEAD]: passedBefore,
+        },
+        required: ['test', 'build'],
+        wait: {exitCode: 4},
+      });
+
+      await expect(waitForCi(context)).resolves.toMatchObject({
+        findings: [{file: 'build'}],
+        kind: 'new-failures',
+      });
+    });
+
+    test('is blamed while HEAD has not moved', async () => {
+      const {context} = setup({
+        heads: {
+          [NEW_HEAD]: {runs: [checkRun('cancelled')]},
+          [OLD_HEAD]: passedBefore,
+        },
+        wait: {exitCode: 4},
+      });
+
+      await expect(waitForCi(context)).resolves.toMatchObject({
+        findings: [{file: 'test'}],
+        kind: 'new-failures',
+      });
+    });
+  });
 
   test('lists a check already red before the audit and returns green', async () => {
     const {context} = setup({

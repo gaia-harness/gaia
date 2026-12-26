@@ -499,7 +499,7 @@ from_subagent() {
 # shellcheck disable=SC2329 # called by name
 park_script() {
   case "$1" in autonomy-park.sh | */autonomy-park.sh) ;; *) return 1 ;; esac
-  case "${2-}" in --reason | --pr | --detail | --root | --no-comment | --body-file) return 0 ;; esac
+  case "${2-}" in --reason | --pr | --detail | --root | --no-comment | --body-file | --unpushed-branch) return 0 ;; esac
   return 1
 }
 

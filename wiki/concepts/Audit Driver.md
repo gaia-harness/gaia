@@ -13,7 +13,7 @@ tags: [concept, audit, review]
 ## Routes
 
 - **Default**: one review, one fix of its Critical and Major findings and of the Minors on the pull request's own lines, the final gate, one pass over changed tests, and the CI wait. Other Minors are only recorded.
-- **`--specialist`**: adds challengers, fix reviews, a PR review and the advisory tools (react-doctor, knip, the dependency advisories). A small change wholly inside the web app may take a lighter route without the challengers, the fix review of its first fix and the PR review. An unattended run with the autonomy switch on starts this route by itself when the specialist-audit signal fires.
+- **`--specialist`**: adds challengers, fix reviews, a PR review and the advisory tools (react-doctor, knip, the dependency advisories). A small change wholly inside the web app may take a lighter route without the challengers, the fix review of its first fix and the PR review. An unattended run with the autonomy switch on starts this route by itself when the specialist-audit signal fires. With a person present, the session asks before the run when the changed paths alone fire it ([[PR Merge Workflow#Run it]]).
 - **`--loop`**: for evaluating the audit only. Never use it as a pull request's merge gate.
 
 A later run on the same pull request reviews only what changed since an earlier reviewed run when it safely can, and the whole branch otherwise. A changed protected or enforcement path means the whole branch, with one exception: once a run has reviewed the whole branch, a change to protected instruction prose (rules, skills, commands and `CLAUDE.md` files) is reviewed like any other change.
@@ -28,11 +28,40 @@ Inside a `--specialist` or `--loop` run, the review of a fix reads the whole bra
 
 The run uses the merge base's prompts, checklists, scripts, conventions and `.gaia/audit/path-classes.json`. A branch's own edits to them take effect only after it merges.
 
+<!-- gaia:maintainer-only:start -->
+## Why code reviews have no context cap
+
+A review may fill as much context as it needs, because every cap simulated costs more than it saves. Capping means compaction: read the whole context, write a summary, then write the smaller context to the cache again. A cache read costs 0.05 times the input price, so the reads this avoids are cheap, and it comes late: a review that passes 367K tokens has a median of 3 requests left, of 17.
+
+Measured over 409 review calls of 274 audit runs, by each review's largest single request ("C+M" is Critical and Major findings):
+
+| Largest request | Reviews | Median minutes | Median cost | Median diff lines | Mean C+M | With any C+M |
+| --- | --- | --- | --- | --- | --- | --- |
+| under 150K | 124 | 4.0 | $1.23 | 162 | 1.72 | 51% |
+| 150 to 250K | 146 | 8.7 | $3.26 | 1,040 | 1.89 | 66% |
+| 250 to 292K | 29 | 5.1 | $2.57 | 3,018 | 1.25 | 53% |
+| 292 to 367K | 37 | 5.3 | $2.87 | 1,877 | 0.86 | 45% |
+| 367 to 500K | 57 | 6.1 | $3.67 | 3,015 | 0.70 | 36% |
+| over 500K | 16 | 6.0 | $4.79 | 2,289 | 0.88 | 56% |
+
+Simulated over the same reviews, with 60K tokens left after a compaction, a cap adds this much cost in total:
+
+| Cap | Added cost |
+| --- | --- |
+| 500K | $3 |
+| 367K | $23 ($50 with 120K left) |
+| 250K | $44 |
+| 167K | $117 |
+
+- **Time**: requests slow down as context grows (median 2.0 seconds under 100K, about 10 over 300K), so with 3 requests left a cap saves seconds. The compaction call's own time is not measured.
+- **Not known**: what a compaction would lose, because none of these reviews had one; whether the findings counted are real; and whether size itself costs findings. At 2,000 to 5,000 diff lines, reviews over 367K report fewer Critical and Major findings (0.61 against 1.96), but what fills the context, such as big or generated files, may also be what has fewer defects.
+<!-- gaia:maintainer-only:end -->
+
 ## The checks after a fix
 
 Each fix passes the Quality Gate's fix tier ([[Quality Gate#The audit's tiers]]) before it is committed, with two more steps. A failure of either goes back to the fixer like any other step's, except that the fix is abandoned when git cannot list the untracked files.
 
-- **Undeclared files**, first: an untracked file that the fixer's result does not declare fails it, because the checks would read a file the commit leaves out. It does not see a file the clone excludes locally, as every file untracked when the fix starts is: a fix that imports one passes, and the commit leaves that file out.
+- **Undeclared files**, first: an untracked file that the fixer's result does not declare by its own path fails it, even one inside a folder it declares, because the checks would read a file the commit leaves out. It does not see a file the clone excludes locally, as every file untracked when the fix starts is: a fix that imports one passes, and the commit leaves that file out.
 - **Unused exports**, beside the typecheck: the audited branch's own `.gaia/scripts/push-knip.sh --working-tree`, not the merge base's copy, makes the pre-push check's comparison on the uncommitted fix. A failure runs once more after the steps beside it end, and that result counts, because the typecheck rewrites generated files knip reads. The event log lists it as skipped when it checked nothing, such as in a project without knip.
 
 ## A call that fails
@@ -49,7 +78,7 @@ A model call that fails in a way a second try can clear is tried once more. No c
 
 The driver never deletes an untracked file it did not make. When it undoes a call, resets or drops a fix, reverts an edit or clears what a read-only call left, it moves the file to `set-aside` in the run's audit folder. The summary comment and the end of the run say so, and `events.jsonl` lists each file. The cleanup after the merge deletes that folder: copy out what you need before then. A file that HEAD's ignore rules cover, such as `.env`, stays in place, whatever a fix did to `.gitignore`. When a file cannot be moved, it stays in the checkout and the run parks.
 
-No call may commit, and nobody else should while the audit runs. Once HEAD is not at the commit the run left it at, or another branch is checked out, no later fix starts and the run parks at its end, even when it would have been clean. The reason names both commits. No review has read what differs, so look at it before the next audit. The run does not move HEAD back, and its park pushes nothing. When the merge base's `autonomy-park.sh` has no `--unpushed-branch` option, or the audited branch was renamed or deleted, the run leaves no park marker, and an unattended one puts the steps in its summary comment instead of a park comment. A run a rate limit interrupts stays interrupted, and its reason says that HEAD moved. One you interrupt (Ctrl-C or SIGTERM) is not checked.
+No call may commit, and nobody else should while the audit runs. Once HEAD is not at the commit the run left it at, or another branch is checked out, no later fix starts and the run parks at its end, even when it would have been clean. The reason names both commits. No review is sure to have read what differs, so look at it before the next audit. The run does not move HEAD back, and its park pushes nothing. A required check that was only cancelled on the commit the run left is not blamed on a fix. When the merge base's `autonomy-park.sh` has no `--unpushed-branch` option, or the audited branch was renamed or deleted, the run leaves no park marker, and an unattended one puts the steps in its summary comment instead of a park comment. A run a rate limit interrupts stays interrupted, and its reason says that HEAD moved. One you interrupt (Ctrl-C or SIGTERM) is not checked.
 
 An unexpected error in the driver itself parks with its class in the reason (`driver error: TypeError, ...`).
 
@@ -63,6 +92,17 @@ A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main 
   - **What it never covers**, each of which parks the run: a security test that fails after a fix, the finding of an abandoned fix that discarded such a test, a requirement conflict, a finding whose fix was abandoned because it would change approved wording or a path no specialist audit was offered for, and a finding no reviewer flagged as security itself, such as one marked security only because it shares a file with a security finding.
   - **What it needs**: the script runs only in the operating system's sandbox, with no network and no credentials: Seatbelt on macOS, bubblewrap (`bwrap`) on Linux and WSL2. It also needs git 2.41 or newer. Where git is older, or the sandbox, or `git` or `node` inside it, cannot start, nothing is checked and the run parks. That includes a Linux machine that does not allow unprivileged user namespaces, which Ubuntu 24.04 and later restrict by default.
 - The detail of a driver error, or of a failed command behind a park, is in `events.jsonl` in the run's audit folder (`audit_folder` in the record).
+
+## When a fix is dropped
+
+A run may take one of its own fixes back out of the tree, because the gate kept failing or the fix reached past its finding's scope budget, for example.
+
+- **The fix is kept as a patch.** Before it goes, it is saved as `dropped-fix-<round>-<n>.patch` in the run's audit folder. The end of the run prints the path of each one whose finding nothing fixed later or that is recorded for no finding, and the commit to apply it on with `git apply`. The pull request never shows the path.
+- **One fix past its budget does not cost the others.** When it separates cleanly, only that fix goes, with any fix that lists a file it changed, and the rest go on to the gate and the commit. When it does not, no fix would be left, or the round then fails in any way that does not park the run, the whole round is reset, and runs once more without that finding if another is left to fix. A finding left out this way still parks the run at its end when it is Critical or Major.
+
+<!-- gaia:maintainer-only:start -->
+For a fix that makes a file too long, see [[Claude Integration Fitness]], `### The harness line limit`.
+<!-- gaia:maintainer-only:end -->
 
 ## Accepting a parked finding
 

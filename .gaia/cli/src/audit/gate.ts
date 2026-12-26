@@ -131,8 +131,9 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
   {
     args: ['.gaia/tests/verify-harness.sh', 'round'],
     command: 'bash',
-    // The driver reads the over-limit files from the log, and the checks after
-    // line-limit can print more than the log's tail holds.
+    // The driver takes the line-limit failure out of the log it shows a repair
+    // (`fix-length.ts`), and the checks after that one can print more than the
+    // log's tail holds.
     isLoggedWhole: true,
     name: 'verify-harness',
     // Shell-lint over the round's delta (whole tree when the delta touches a
@@ -223,10 +224,8 @@ const tierSteps = (
 
   if (tier === 'final') return isAffecting ? finalTierSteps : [];
 
-  // The round measures a TypeScript file's growth from the pull request's base,
-  // as CI does, and excuses one that already failed at the head the audit
-  // started on. It measures every other file from that head, so a fix that takes
-  // one past the limit from the base alone passes here and fails in CI.
+  // The round measures each file's growth from the pull request's base, as CI
+  // does, and excuses one that already failed at the head the audit started on.
   // The runner is the audited tree's own and may be older than this driver. An
   // older one reads only BASE, for every file, so BASE holds the head too.
   const harnessSteps = maintainerFixTierSteps.map((step) => ({
@@ -277,7 +276,7 @@ const runTier = async (
   }: {
     label: string;
     manifestStep?: () => GateStep;
-    /** The fix's declared pathspecs; `runGate` passes none, so its tier has no undeclared-files step. */
+    /** The declared paths the fix's commit stages; `runGate` passes none, so its tier has no undeclared-files step. */
     newFiles?: readonly string[];
     tier: GateTier;
   }
@@ -315,7 +314,7 @@ export const runGate = async (
 
 /**
  * The fix tier, with `manifestStep` building its release manifest step in the
- * maintainer repository, and `newFiles`, the fix's declared pathspecs, with the
+ * maintainer repository, and `newFiles`, the declared paths its commit stages, with the
  * untracked files they name marked intent-to-add while it runs; throws when the
  * marks cannot come off. It opens by failing on an untracked file they leave out.
  */

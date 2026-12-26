@@ -1932,6 +1932,7 @@ bash_call_passes() {
     "bash \"\$ROOT\"/.gaia/scripts/autonomy-park.sh $arguments" "bash \"\$(git rev-parse --show-toplevel)\"/.gaia/scripts/autonomy-park.sh $arguments" \
     "if true; then exec $own $arguments; fi" "ls; GAIA=1 $own $arguments" \
     "NOTE='$long' bash .gaia/scripts/autonomy-park.sh $arguments" "bash '/$long/.gaia/scripts/autonomy-park.sh' $arguments" \
+    "bash .gaia/scripts/autonomy-park.sh --unpushed-branch feat/x $arguments" \
     "bash .gaia/scripts/autonomy-park.sh \\"$'\n'"  $arguments"; do
     echo "refused case: $command"
     HOOK_AGENT=$subagent pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"

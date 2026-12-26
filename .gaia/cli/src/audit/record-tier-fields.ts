@@ -42,7 +42,8 @@ export const carriedFindings = (
  * the head the chain's last PR review read, and `withheldDeferred`, the count
  * of the findings it withholds as security (`withheldStandingCount`). A run
  * that raised a security finding is never reviewed for a later run's purposes:
- * the next run audits in full.
+ * the next run audits in full. Nor is one during which HEAD moved
+ * (`withMovedHead`): no later run starts from it.
  */
 export const tierFields = (
   published: AuditSummary,

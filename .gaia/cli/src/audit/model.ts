@@ -10,7 +10,7 @@ import {unfinishedPark} from './audit-stop.js';
 import {judgeExit, outputOf, parseChildOutput} from './child-output.js';
 import type {Effects} from './effects.js';
 import {agentDefinitionArgument} from './machinery.js';
-import {usageBuckets} from './model-usage.js';
+import {ownSpend, usageBuckets} from './model-usage.js';
 import type {ModelCallRecord} from './state.js';
 import {appendEvent} from './state.js';
 import type {ChildRegistry} from './supervise.js';
@@ -313,7 +313,16 @@ export const callModel = async (
         args: argv,
         command: 'claude',
         cwd: root,
-        env: {...process.env, ...callEnvironment, GAIA_AUDIT_CHILD: '1'},
+        env: {
+          ...process.env,
+          ...callEnvironment,
+          // Calls almost never pause for 5 minutes between requests, and a
+          // 1-hour cache write, the default on a subscription, costs more. A
+          // lifetime in the user's settings would beat
+          // CLAUDE_CODE_PROMPT_CACHE_TTL set here.
+          FORCE_PROMPT_CACHING_5M: '1',
+          GAIA_AUDIT_CHILD: '1',
+        },
         stderrFile: `${base}.stderr.txt`,
         stdoutFile: outputFile,
       }),
@@ -321,15 +330,22 @@ export const callModel = async (
   );
   const printed = effects.readFile(outputFile);
   const output = parseChildOutput(printed);
+  const sessionId = output.session_id ?? '';
   const record: ModelCallRecord = {
-    cliCostUsd: output.total_cost_usd ?? 0,
+    ...ownSpend(
+      context,
+      {
+        cliCostUsd: output.total_cost_usd ?? 0,
+        usageByModel: usageBuckets(output.modelUsage),
+      },
+      {resumed: spec.resume, sessionId}
+    ),
     exitCode,
     kind: spec.kind,
     label: spec.label,
     model: spec.model ?? (spec.agent ? `agent:${spec.agent}` : 'default'),
-    sessionId: output.session_id ?? '',
+    sessionId,
     step: spec.step,
-    usageByModel: usageBuckets(output.modelUsage),
     wallSeconds: Math.round((effects.now().getTime() - started) / 1000),
   };
 

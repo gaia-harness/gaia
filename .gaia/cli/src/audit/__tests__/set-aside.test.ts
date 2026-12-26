@@ -1,5 +1,5 @@
 /** Every way the driver takes an untracked file out of the checkout, on a real repository. */
-import {afterEach, beforeEach, describe, expect, test} from 'vitest';
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {
   chmodSync,
   existsSync,
@@ -23,6 +23,9 @@ import {
 } from '../tree-check.js';
 import {callEditor} from '../undo-work.js';
 import {git, setAsideCopies, setup, write} from './gate-manifest-repo.js';
+
+// Each test starts many git processes, slow under a full parallel run.
+vi.setConfig({testTimeout: 30_000});
 
 let root = '';
 let scratch = '';
@@ -284,6 +287,7 @@ const REMOVALS = {
   'isolation.ts': 1,
   'pr-review.ts': 1,
   'preexisting-check.ts': 2,
+  'specialist-question.ts': 1,
   'tree-check.ts': 2,
   'undo-work.ts': 1,
   'worthiness.ts': 1,

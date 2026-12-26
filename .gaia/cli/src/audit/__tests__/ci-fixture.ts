@@ -7,6 +7,10 @@ export const NEW_HEAD = 'b'.repeat(40);
 
 export const OLD_HEAD = 'a'.repeat(40);
 
+export const MOVED_HEAD = 'c'.repeat(40);
+
+const BRANCH = 'feat/x';
+
 type Heads = Record<string, {runs?: object[]; statuses?: object[]}>;
 
 // Later reads of a head's check runs, one per read after the first.
@@ -44,6 +48,8 @@ export const setup = (options: {
   annotations?: Record<number, string>;
   /** Every context the base branch declares; else `required` and GAIA-Audit. */
   declared?: string[];
+  /** Where HEAD is, when not where the run's last fix left it. */
+  headNow?: string;
   heads?: Heads;
   /** What `gh run view --json jobs` prints. */
   jobs?: string;
@@ -59,7 +65,14 @@ export const setup = (options: {
   );
   const effects = fakeEffects({
     onRun: (call: RunCall) => {
-      if (call.command === 'git') return ok(`${NEW_HEAD}\n`);
+      if (call.command === 'git') {
+        return ok(
+          call.args.includes('--show-current') ?
+            `${BRANCH}\n`
+          : `${options.headNow ?? NEW_HEAD}\n`
+        );
+      }
+
       if (call.command === 'gh' && call.args[0] === 'pr') return ok('main\n');
 
       if (call.command === 'gh' && call.args[0] === 'run') {
@@ -103,7 +116,7 @@ export const setup = (options: {
   const context: FlowContext = {
     auditFolder: '/audit',
     base: 'base',
-    branch: 'feat/x',
+    branch: BRANCH,
     briefFile: '/brief.md',
     call: async () => {
       throw new Error('no model call expected');
@@ -118,7 +131,19 @@ export const setup = (options: {
     preAuditHead: OLD_HEAD,
     root: '/tree',
     runFolder: '/run',
-    state: emptyAuditState(),
+    state: {
+      ...emptyAuditState(),
+      fixes: [
+        {
+          after: NEW_HEAD,
+          before: OLD_HEAD,
+          isCommitted: true,
+          label: 'round-1',
+          outcome: 'committed',
+          round: 1,
+        },
+      ],
+    },
     temporaryRoot: '/tmp-root',
   };
 

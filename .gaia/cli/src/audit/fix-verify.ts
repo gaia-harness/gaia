@@ -4,9 +4,10 @@
  */
 import path from 'node:path';
 import {FixAbandoned} from './fix-abandoned.js';
+import {undeclaredUntracked} from './fix-declared.js';
 import {continueFixer} from './fix-fixer.js';
 import type {FixSession} from './fix-session.js';
-import {readJson, undeclaredUntracked} from './fix-session.js';
+import {readJson} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
 import {logEvent, timeStage} from './state.js';
 import {isRecord, stringOrEmpty} from './step-helpers.js';
