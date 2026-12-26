@@ -24,7 +24,7 @@ export const exemptedFiles = (
 
   const listed = git(
     context,
-    ...gitZArgs('grep', ['-l', '-F', '-e', EXEMPTION_NAME, head])
+    ...gitZArgs('grep', ['--no-color', '-l', '-F', '-e', EXEMPTION_NAME, head])
   );
 
   const isExemptAt = (revision: string, file: string): boolean => {

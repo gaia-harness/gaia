@@ -39,6 +39,8 @@ const repositoryWith = (isMaintainer: boolean) => {
 test('lists each file the branch newly exempts, by either comment, and none that only names it', () => {
   const {base, head, root} = repositoryWith(true);
 
+  git(root, 'config', 'color.grep', 'always');
+
   expect(exemptedFiles({base, effects: realEffects, root}, head)).toEqual([
     'app/café.sh',
     'app/lint.ts',

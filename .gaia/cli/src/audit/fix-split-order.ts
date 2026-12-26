@@ -89,8 +89,8 @@ const isFreeOfRunOrder = (
       return value.properties.every(
         (property) =>
           isPlainName(property.name) &&
-          (ts.isPropertyAssignment(property) ?
-            isSafe(property.initializer)
+          (ts.isPropertyAssignment(property) ? isSafe(property.initializer)
+          : ts.isShorthandPropertyAssignment(property) ? isSafe(property.name)
           : ts.isMethodDeclaration(property) || ts.isAccessor(property))
       );
     }

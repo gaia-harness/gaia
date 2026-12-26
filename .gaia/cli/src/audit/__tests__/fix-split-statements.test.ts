@@ -281,6 +281,12 @@ describe('splitProblem', () => {
     ).toBeUndefined();
   });
 
+  test('a shorthand property may read a constant that moves with it', () => {
+    expect(
+      moving('const max = 5;\nconst limits = {max};\n', 'start();\n')
+    ).toBeUndefined();
+  });
+
   test('a constant that reads one left behind is refused', () => {
     expect(
       moving('const limits = {max: max};\n', 'const max = 5;\nstart();\n')
