@@ -1,8 +1,16 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {resolveRepoRootFromImportMeta} from '../../util/repo-root-fixture.js';
 import {
+  auditFindingClass,
   EMPTY_FINDING_CLASS_VOCABULARY,
   FindingClassSchema,
   HOLISTIC_FINDING_CLASSES,
@@ -10,6 +18,7 @@ import {
   isValidFindingClass,
   OUT_OF_SCOPE_FALLBACK_FINDING_CLASS,
   readProjectFindingClasses,
+  resolveAuditClass,
   RULE_FINDING_CLASSES,
   WORKFLOW_FINDING_CLASSES,
 } from '../finding-class.js';
@@ -394,5 +403,50 @@ describe('schemas/finding-class', () => {
         errors.map((line) => (JSON.parse(line) as {code: string}).code)
       ).toEqual(errorCodes);
     });
+  });
+});
+
+// A reviewer can only name a class its prompt offers, and a prompt cannot
+// import the list.
+describe('the review prompts', () => {
+  const repoRoot = resolveRepoRootFromImportMeta(import.meta.url);
+
+  test.each(['review.md', 'pr-review.md'])(
+    '%s offers every rule and workflow class and no other',
+    (name) => {
+      const prompt = readFileSync(
+        path.join(repoRoot, '.gaia/audit/prompts', name),
+        'utf8'
+      );
+      const offered = [...prompt.matchAll(/`((?:rule|workflow)\/[\w-]+)`/g)];
+
+      expect(offered.map((match) => match[1])).toEqual([
+        ...RULE_FINDING_CLASSES,
+        ...WORKFLOW_FINDING_CLASSES,
+      ]);
+    }
+  );
+});
+
+describe('resolveAuditClass', () => {
+  const vocabulary = {
+    classes: ['team/flaky-import'],
+    oracle_prefixes: ['semgrep'],
+  };
+
+  test.each([
+    ['holistic/stale-figure', 'holistic/stale-figure'],
+    ['Holistic/Stale-Figure', 'holistic/stale-figure'],
+    ['team/flaky-import', 'team/flaky-import'],
+    ['defect', 'audit/defect'],
+    ['holistic/unclassified', 'audit/holistic/unclassified'],
+    ['holistic/made-up', 'audit/holistic/made-up'],
+    ['knip/exports', 'audit/knip/exports'],
+    ['semgrep/sql', 'audit/semgrep/sql'],
+    ['`odd` label', 'audit/defect'],
+  ])('a finding with category %s counts under %s', (category, expected) => {
+    expect(resolveAuditClass(auditFindingClass(category), vocabulary)).toBe(
+      expected
+    );
   });
 });

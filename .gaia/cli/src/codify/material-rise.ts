@@ -7,8 +7,8 @@
  * `TALLY_SCHEMA_VERSION` is bumped whenever the tally's counting semantics
  * change: the window, the recurrence threshold, the audited-PR predicate,
  * which comment revisions are read, the per-auditor merge, which findings
- * blocks count as parseable or trusted, or which findings a PR body disposes
- * of.
+ * blocks count as parseable or trusted, which findings a PR body disposes of,
+ * or which class a finding counts under.
  */
 export const RISE_RATIO_NUM = 5;
 
@@ -18,7 +18,7 @@ export const RISE_MIN_PR_DELTA = 3;
 
 export const MIN_TRUSTED_AUDITED_PRS = 20;
 
-export const TALLY_SCHEMA_VERSION = 7;
+export const TALLY_SCHEMA_VERSION = 8;
 
 export type MaterialRiseArgs = {
   baseAuditedPrCount: number;

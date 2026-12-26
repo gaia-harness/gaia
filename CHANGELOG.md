@@ -28,6 +28,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
+- **`/gaia-codify` names real recurring patterns again:** the audit's reviews now label a finding with its root cause when one fits, and only those causes are offered as patterns; broad labels such as "defect" are only counted. Patterns build up from the first audits you run after this update, and a pattern your team declined earlier can be offered once more (#4339).
 - **Claude Haiku 5.5 calls with a prompt over 100,000 tokens are priced at their real rate:** cost readouts priced them at a fifth of what they cost. Usage recorded from this release on takes the higher rate for those calls; usage already recorded keeps its old, lower figure, because the size of each call was not saved (#4537).
 - **The audit no longer reports more than it cost:** when `gaia audit run` continued a model session, such as a second pass of a fix, it counted the whole session's cost again. Each call now counts only what it added, so a run with such calls shows a lower, correct cost (#4537).
 - **The `rm -rf` guard no longer blames an `rm` for the next command's files:** an apostrophe or quote in a commit message, a comment or after a backslash made the guard read past the end of a later `rm`, so `rm -f notes.txt; git diff -- .` was refused as a wipe of the working directory. It now ends each `rm` where the shell does, and also refuses some removals of the working directory that such a quote used to hide (#4552).

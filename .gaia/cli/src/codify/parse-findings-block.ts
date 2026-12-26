@@ -32,10 +32,10 @@ import {
   FINDINGS_START,
   SUMMARY_MARKER,
 } from '../audit/comment.js';
-import {severities} from '../audit/state.js';
-import type {findingOutcomes} from '../audit/state.js';
+import {findingOutcomes, PR_BODY_FILE, severities} from '../audit/state.js';
 import {auditFindingClass} from '../schemas/finding-class.js';
 import {APPS_DIRECTORY, PACKAGES_DIRECTORY} from '../update/crossing-shared.js';
+import type {FindingLocation} from './compute-tally-types.js';
 
 const REFUTED_OUTCOME: (typeof findingOutcomes)[number] = 'refuted';
 
@@ -57,6 +57,7 @@ export type ParsedFindingsBlock = {
 type ParsedFinding = {
   area_tags: string[];
   finding_class: string;
+  location?: FindingLocation;
   severity: 'critical' | 'major' | 'minor';
 };
 
@@ -201,9 +202,13 @@ export const AUDIT_DRIVER_AUDITOR = 'gaia-audit';
 // `key=value` fields after `line=`. The prefix holds no regular-expression
 // metacharacter, so it needs no escaping.
 const AUDIT_FINDING_LINE_PATTERN = new RegExp(
-  String.raw`^${FINDING_LINE_PREFIX} v1 severity=(?<severity>\S+) outcome=(?<outcome>\S+) category=(?<category>\S+) source=\S+ path=(?<path>\S+) line=\d+(?: [a-z_]+=\S+)* -->$`,
+  String.raw`^${FINDING_LINE_PREFIX} v1 severity=(?<severity>\S+) outcome=(?<outcome>\S+) category=(?<category>\S+) source=\S+ path=(?<path>\S+) line=(?<line>\d+)(?: [a-z_]+=\S+)* -->$`,
   'u'
 );
+
+// The driver's run line, which names the commit the audit ended on.
+const AUDIT_RUN_LINE_PATTERN =
+  /^<!-- gaia-audit-run: v1 audit=\S+ verdict=\S+ head=(?<head>[0-9a-f]{40}|[0-9a-f]{64}) /mu;
 
 /**
  * The area tag of a driver finding: the finding path's top folder. A root
@@ -227,10 +232,34 @@ export const auditAreaTag = (filePath: string): string => {
   return isContainer && segments.length > 2 ? `${first}/${second}` : first;
 };
 
-// The class is not validated here: like a legacy block's, an unrecognized one
-// counts as unclassified in `computeTally`, which holds the project vocabulary.
+// The two `path=` values that name no file: a finding with no path, and one
+// about the pull request's body, its space written as a finding line writes it.
+const FILELESS_PATHS = new Set([
+  EMPTY_FIELD_VALUE,
+  PR_BODY_FILE.replaceAll(' ', '-'),
+]);
+
+// `undefined` for a finding that names no file or whose outcome is unknown.
+const findingLocation = (
+  groups: Record<string, string | undefined>,
+  head: null | string
+): FindingLocation | undefined => {
+  const {line, path} = groups;
+  const outcome = findingOutcomes.find((known) => known === groups.outcome);
+
+  if (path === undefined || outcome === undefined || FILELESS_PATHS.has(path)) {
+    return undefined;
+  }
+
+  // The driver writes 0 for a finding with no single line.
+  return {head, line: Number(line) || null, outcome, path};
+};
+
+// `computeTally`, which holds the project vocabulary, reads a root-cause class
+// back out of the category.
 const parseAuditFindingLine = (
   line: string,
+  head: null | string,
   onReject: OnReject
 ): null | ParsedFinding => {
   const groups = AUDIT_FINDING_LINE_PATTERN.exec(line)?.groups;
@@ -261,6 +290,7 @@ const parseAuditFindingLine = (
     area_tags:
       groups.path === EMPTY_FIELD_VALUE ? [] : [auditAreaTag(groups.path)],
     finding_class: auditFindingClass(groups.category),
+    location: findingLocation(groups, head),
     severity: severity.toLowerCase() as ParsedFinding['severity'],
   };
 };
@@ -286,14 +316,14 @@ const parseAuditFindings = (
   if (endIndex === -1) return null;
 
   const findings: ParsedFinding[] = [];
+  const span = body.slice(startIndex + FINDINGS_START.length, endIndex);
+  const head = AUDIT_RUN_LINE_PATTERN.exec(span)?.groups?.head ?? null;
 
-  for (const rawLine of body
-    .slice(startIndex + FINDINGS_START.length, endIndex)
-    .split('\n')) {
+  for (const rawLine of span.split('\n')) {
     const line = rawLine.trim();
 
     if (line.startsWith(FINDING_LINE_PREFIX)) {
-      const finding = parseAuditFindingLine(line, onReject);
+      const finding = parseAuditFindingLine(line, head, onReject);
 
       if (finding !== null) findings.push(finding);
     }

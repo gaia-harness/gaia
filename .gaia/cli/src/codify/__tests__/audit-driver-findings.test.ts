@@ -15,6 +15,7 @@ import {
   parsePrFindings,
 } from '../parse-findings-block.js';
 import {run} from '../tally.js';
+import {runTally, summaryBody} from './tally-fixtures.js';
 
 // A real summary comment the audit driver posted on a merged pull request.
 const DRIVER_COMMENT = readFileSync(
@@ -157,7 +158,12 @@ describe('codify-tally run over driver summary comments', () => {
     vi.restoreAllMocks();
   });
 
-  test('a driver category recurring on three merged pull requests is a candidate', () => {
+  test('findings that share only a category are counted and never a candidate, and a shared root cause is one candidate naming it', () => {
+    // The fixture's one `prose` finding becomes one whose review named its cause.
+    const comment = DRIVER_COMMENT.replace(
+      'category=prose',
+      'category=holistic/stale-figure'
+    );
     const root = mkdtempSync(path.join(tmpdir(), 'gaia-tally-driver-'));
     const out: string[] = [];
 
@@ -174,7 +180,7 @@ describe('codify-tally run over driver summary comments', () => {
           body: '',
           // Two summary comments with the same findings: each class still
           // counts the PR once.
-          comments: [DRIVER_COMMENT, DRIVER_COMMENT].map((body) => ({
+          comments: [comment, comment].map((body) => ({
             authorAssociation: 'MEMBER',
             body,
           })),
@@ -201,29 +207,30 @@ describe('codify-tally run over driver summary comments', () => {
         is_oracle: boolean;
         severity_max: string;
       }[];
+      category_counts: {category: string; distinct_pr_count: number}[];
+      class_inventory: {finding_class: string}[];
     };
 
     expect(printed.audited_pr_count).toBe(3);
-    expect(
-      new Set(printed.candidates.map((candidate) => candidate.finding_class))
-    ).toEqual(new Set(['audit/defect', 'audit/prose']));
-    expect(
-      printed.candidates.find(
-        (candidate) => candidate.finding_class === 'audit/defect'
-      )
-    ).toMatchObject({
-      area_tags: ['.gaia/cli'],
-      distinct_pr_count: 3,
-      is_oracle: false,
-      severity_max: 'major',
-    });
+    expect(printed.candidates).toMatchObject([
+      {
+        area_tags: ['.gaia/cli'],
+        distinct_pr_count: 3,
+        finding_class: 'holistic/stale-figure',
+        is_oracle: false,
+        severity_max: 'minor',
+      },
+    ]);
+    expect(printed.category_counts).toEqual([
+      {category: 'defect', distinct_pr_count: 3},
+    ]);
+    expect(printed.class_inventory.map((entry) => entry.finding_class)).toEqual(
+      ['holistic/stale-figure']
+    );
   });
 });
 
 const EDITED_PR_NUMBERS = [4120, 4121, 4122] as const;
-
-const summaryBody = (findings: ReturnType<typeof fixtureFinding>[]): string =>
-  `${SUMMARY_MARKER}\n${renderFindingsBlock(summary({findings}))}`;
 
 // Run 1 parked on three Major findings; run 2, on the fixed head, was clean
 // and replaced the body.
@@ -261,38 +268,6 @@ const EDITED_WINDOW: runProcess.ProcessResult = {
   ),
 };
 
-const runTally = (window: runProcess.ProcessResult, history = window) => {
-  const root = mkdtempSync(path.join(tmpdir(), 'gaia-tally-history-'));
-  const out: string[] = [];
-
-  vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
-    out.push(String(chunk));
-
-    return true;
-  });
-  const gh = vi
-    .spyOn(runProcess, 'runGh')
-    .mockImplementation((args) => (args[0] === 'api' ? history : window));
-
-  try {
-    run([], {
-      cwd: root,
-      declines: {check: () => ({reason: 'no_decline', status: 'resurface'})},
-    });
-  } finally {
-    rmSync(root, {force: true, recursive: true});
-  }
-
-  return {
-    gh,
-    printed: JSON.parse(out.join('')) as {
-      audited_pr_count: number;
-      candidates: {distinct_pr_count: number; finding_class: string}[];
-      gh_ok: boolean;
-    },
-  };
-};
-
 describe('codify-tally run over an edited summary comment', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -325,8 +300,8 @@ describe('codify-tally run over an edited summary comment', () => {
     ).toEqual([]);
     expect(printed.gh_ok).toBe(true);
     expect(printed.audited_pr_count).toBe(3);
-    expect(printed.candidates).toMatchObject([
-      {distinct_pr_count: 3, finding_class: 'audit/defect'},
+    expect(printed.category_counts).toEqual([
+      {category: 'defect', distinct_pr_count: 3},
     ]);
   });
 
@@ -365,13 +340,9 @@ describe('codify-tally run over an older leftovers heading', () => {
     });
 
     expect(printed.audited_pr_count).toBe(3);
-    expect(printed.candidates).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          distinct_pr_count: 3,
-          finding_class: 'audit/defect',
-        }),
-      ])
-    );
+    expect(printed.category_counts).toContainEqual({
+      category: 'defect',
+      distinct_pr_count: 3,
+    });
   });
 });

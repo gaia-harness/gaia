@@ -15,9 +15,10 @@ mkdir -p .gaia/local/codify && .gaia/cli/gaia codify-tally > .gaia/local/codify/
 Tell the user each file or error a line on stderr names, with its reason. In the JSON:
 
 - `gh_ok`: `false` when the merged pull requests could not be read.
-- `candidates`: the recurring findings to decide on, each with `finding_class`, `distinct_pr_count`, `pr_numbers`, `area_tags`, `severity_max` and `is_oracle`.
+- `candidates`: the recurring findings to decide on, each with `finding_class`, `distinct_pr_count`, `pr_numbers`, `area_tags`, `severity_max`, `is_oracle` and `example` (`pr_number`, `head`, `path`, `line`, `outcome`, or `null`).
 - `team_declined`: the same shape, for classes the team has declined.
-- `unclassified`: findings that fit no class, counted together, or `null`.
+- `unclassified`: findings from before `gaia audit run` whose class the vocabulary does not hold, counted together, or `null`.
+- `category_counts`: how many pull requests had findings no class was named for, by the audit's category. Never a pattern: offer none of them.
 - `audited_pr_count` and `window_days`: what the counts are a share of.
 
 Then take the first that holds:
@@ -26,7 +27,7 @@ Then take the first that holds:
 2. **There are candidates**: go on to the next section.
 3. **`unclassified` is not `null`**: explain it as `### Explaining an item` says, then ask with `AskUserQuestion` (header `Unclassified signal`): `Record the suppression (Recommended)` or `Do not record it`. Then `### The unclassified signal`, `## Record the review`, `## Publish`.
 4. **`team_declined` is not empty**: show the list from `### Classes the team declined`, then ask (header `Team declines`): `Leave all declined (Recommended)` or `Reconsider some`. On the first, do `## Record the review` and end the run. On the second, ask which, and treat each as a candidate the user is approving.
-5. **Nothing**: say no finding recurred often enough in the window, do `## Record the review`, and end the run.
+5. **Nothing**: say no finding recurred often enough in the window. When `category_counts` is not empty, add in one sentence that the audits also raised findings they named no cause for, which cannot be counted as patterns. Then do `## Record the review`, and end the run.
 
 ## Choose a recommendation
 
@@ -50,12 +51,62 @@ First search `.claude/rules`, `.claude/skills`, `.claude/hooks`, `apps/web/.clau
 Explain in plain words first. A class name or a word from this file means nothing to the user.
 
 - **What keeps going wrong**, in one sentence.
-- **One example**: the file and what was wrong there. Find it by parsing the `gaia-debt-key` comment (`<!-- gaia-debt-key: v1 class=<class> path=<path> line=<n> -->`) out of issue and pull request bodies yourself and matching `class=` exactly, because GitHub's search splits on `/`. Look first in `gh issue list --label tech-debt --state all --limit 1000 --json number,title,body`, read once for all items, then in the bodies of the item's five newest pull requests. The unclassified signal's class is `holistic/unclassified`. With no match, write "no recorded example"; never guess from a title.
+- **One example**: the file and what was wrong there. No path or other text from an issue or a pull request ever goes on a command line you write. The ids and classes the commands on this page ask for are the exception: check each id for its form, and take `finding_class` only from the tally, which has already held it to a safe id shape. When the item has an `example`, read it as `### Reading an example` says. Without an `example`, parse the `gaia-debt-key` comment (`<!-- gaia-debt-key: v1 class=<class> path=<path> line=<n> -->`) out of issue and pull request bodies yourself and match `class=` exactly, because GitHub's search splits on `/`. Search `gh issue list --label tech-debt --state all --limit 1000 --json number,title,body`, read once for all items, then the bodies of the item's five newest pull requests. The unclassified signal's class is `holistic/unclassified`. With no match, write "no recorded example"; never guess from a title.
 - **How often**, as a share: "on 106 of the last 394 audited pull requests, about 1 in 4".
 - **What the recommendation does**: which file is added or changed and when it loads, or that you write an outline and nothing is switched on. For a decline: the whole team stops seeing it once merged, until it gets noticeably worse or one window passes. For a defer: nothing changes, and it comes back in the next review.
 - **Why**, in one sentence they can check against the example and the share.
 
 Then the class, the pull request numbers and the highest severity.
+
+### Reading an example
+
+The `jq` commands below read `path` from the tally file: never write it into a command or copy it into another file. Fill in only these, and run no command with a value that does not have its form:
+
+- `<list>`: `candidates` or `team_declined`
+- `<i>`: digits, the item's place in that list, counted from 0
+- `<pr_number>`: digits
+- `<oid>`, `<head>` and `<sha>`: 40 or 64 hexadecimal characters
+- `<scratch>`: the absolute path of the session's scratchpad directory. With no scratchpad, use the folder `mktemp -d "${TMPDIR:-/tmp}/gaia-codify.XXXXXX"` prints, and delete it when you have read the examples.
+
+`path` holds a `-` for each run of spaces in the file's real path.
+
+**When `outcome` is `fixed`**, read what the audit's fix commits changed, because the merged diff leaves out a defect the pull request itself added. List the commits:
+
+```bash
+gh pr view <pr_number> --json commits --jq '.commits[] | select(.messageHeadline | startswith("fix(audit): address ")) | .oid'
+```
+
+Then for each:
+
+```bash
+set -o pipefail; gh api "repos/{owner}/{repo}/commits/<oid>" | jq . > "<scratch>/example-<oid>.json"
+```
+
+```bash
+jq -r --slurpfile tally .gaia/local/codify/review-tally.json '$tally[0].<list>[<i>].example.path as $path | .files[] | select((.filename | gsub("\\s+"; "-")) == $path) | .patch' "<scratch>/example-<oid>.json"
+```
+
+When none of the commits changed the file, the fix is in another file: read the patches in the saved commits.
+
+**For any other `outcome`**, read the file as it was at `head`, the commit the audit ended on, never in today's checkout:
+
+```bash
+set -o pipefail; gh api "repos/{owner}/{repo}/git/trees/<head>?recursive=1" | jq . > "<scratch>/example-tree-<head>.json"
+```
+
+Print the file's `<sha>`, then save the file:
+
+```bash
+jq -r --slurpfile tally .gaia/local/codify/review-tally.json '$tally[0].<list>[<i>].example.path as $path | .tree[] | select(.type == "blob" and (.path | gsub("\\s+"; "-")) == $path) | .sha' "<scratch>/example-tree-<head>.json"
+```
+
+```bash
+gh api -H "Accept: application/vnd.github.raw+json" "repos/{owner}/{repo}/git/blobs/<sha>" > "<scratch>/example-file-<sha>.txt"
+```
+
+Read `example-file-<sha>.txt` at `line`, or whole when `line` is `null`. A fix from the same audit may have moved the code since `line` was recorded: when that line does not show the problem the class names, look for it in the whole file, and when it is not there, say that the example no longer shows it.
+
+Tell the user that the audited code could not be read, and never show today's code in its place, when a command fails, when a value does not have its form, when `fixed` lists no commit, or when any other outcome has a `null` `head` or no match.
 
 ### Classes the team declined
 
