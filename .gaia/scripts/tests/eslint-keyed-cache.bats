@@ -30,6 +30,7 @@ while [ "$#" -gt 0 ]; do
   [ "$1" = --cache-location ] && { mkdir -p "$(dirname "$2")"; : >> "$2"; }
   shift
 done
+[ -z "${ESLINT_EDITS:-}" ] || printf '// edited mid-run\n' >> "$ESLINT_EDITS"
 exit "${ESLINT_STATUS:-0}"
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/eslint"
@@ -65,7 +66,7 @@ run_wrapper() {
   for input in app/provider.ts app/added.ts app/coverage/types.ts app/styles/theme.css \
     app/logo.svg tsconfig.json eslint.config.mjs .react-router/types/routes.d.ts \
     ../../packages/shared/dist/index.d.ts ../../tsconfig.base.json ../../pnpm-lock.yaml \
-    ../../node_modules/.pnpm/lock.yaml ../../.editorconfig; do
+    ../../node_modules/.pnpm/lock.yaml ../../.editorconfig .prettierignore; do
     mkdir -p "$PACKAGE/$(dirname "$input")"
     printf '// changed\n' >> "$PACKAGE/$input"
     run_wrapper
@@ -104,6 +105,14 @@ run_wrapper() {
   rm "$PACKAGE/app/renamed.scss"
   run_wrapper
   [ "$KEY" != "$previous" ] || { echo "same key after a delete" >&2; return 1; }
+}
+
+@test "a run whose inputs change while eslint reads them keeps no cache" {
+  export ESLINT_EDITS="$PACKAGE/app/provider.ts"
+  run_wrapper
+  [ "$status" -eq 0 ]
+  grep -qF -- "--cache-location " "$ESLINT_ARGUMENTS"
+  [ -z "$KEY" ]
 }
 
 @test "a cache file at the directory path is replaced, and eslint's exit status passes through" {

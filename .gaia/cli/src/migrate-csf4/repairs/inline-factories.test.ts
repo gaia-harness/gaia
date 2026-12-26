@@ -40,6 +40,21 @@ describe('repairStoryFile inlining a factory whose nested functions reuse its pa
       '({id: key}) => key + id',
       "({id: key}) => key + 'info'",
     ],
+    [
+      'the body, past accessors of the same name',
+      '() => ({get id() { return id; }, set id(row) {}})',
+      "() => ({get id() { return 'info'; }, set id(row) {}})",
+    ],
+    [
+      'a class property value, past its name',
+      '() => class { id = id; }',
+      "() => class { id = 'info'; }",
+    ],
+    [
+      'the body, past type members of the same name',
+      '(row: {id: string; id(): void}) => row.id + id',
+      "(row: {id: string; id(): void}) => row.id + 'info'",
+    ],
   ])('substitutes a reference in %s', (_label, nested, inlined) => {
     expect(repairNested(nested)).toContain(`{format: ${inlined}}`);
   });

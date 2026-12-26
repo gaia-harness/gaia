@@ -55066,7 +55066,7 @@ var foldStoryAssignments = (ts, source, filePath) => {
 // src/migrate-csf4/repairs/parameter-bindings.ts
 var isNamePosition = (ts, node2) => {
   const { parent } = node2;
-  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isJsxAttribute(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent)) && parent.name === node2 || ts.isBindingElement(parent) && parent.propertyName === node2;
+  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isGetAccessorDeclaration(parent) || ts.isSetAccessorDeclaration(parent) || ts.isPropertyDeclaration(parent) || ts.isPropertySignature(parent) || ts.isMethodSignature(parent) || ts.isJsxAttribute(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent)) && parent.name === node2 || ts.isBindingElement(parent) && parent.propertyName === node2;
 };
 var boundNames = (ts, name) => ts.isIdentifier(name) ? [name.text] : name.elements.flatMap(
   (element2) => ts.isBindingElement(element2) ? boundNames(ts, element2.name) : []

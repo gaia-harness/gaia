@@ -96,7 +96,7 @@ reset_fixture() {
   for input in apps/web/eslint.config.mjs apps/web/prettier.config.js apps/web/tsconfig.json \
     apps/web/tsconfig.node.json apps/web/package.json package.json pnpm-lock.yaml pnpm-workspace.yaml \
     apps/web/node-test-globs.mjs .gaia/scripts/eslint-keyed-cache.mjs \
-    apps/web/app/styles/tailwind.css apps/web/app/styles/theme.css apps/web/app/styles/café.css .editorconfig; do
+    apps/web/app/styles/tailwind.css apps/web/app/styles/theme.css apps/web/app/styles/café.css .editorconfig apps/web/.prettierignore; do
     git -C "$FIXTURE" reset -q --hard "$BASE"
     mkdir -p "$FIXTURE/$(dirname "$input")"
     printf 'changed %s\n' "$input" >> "$FIXTURE/$input"

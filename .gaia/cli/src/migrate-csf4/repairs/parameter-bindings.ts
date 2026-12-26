@@ -17,8 +17,9 @@ export type Binding = {node: Expression | undefined; text: string};
 export type Bindings = ReadonlyMap<string, Binding>;
 
 /**
- * Whether `node` names a property, method, JSX attribute, parameter or variable
- * rather than a value. Function, class, enum and accessor names are missed.
+ * Whether `node` names a property, method, accessor, type member, JSX
+ * attribute, parameter or variable rather than a value. Function, class and enum
+ * names are missed.
  */
 export const isNamePosition = (ts: Ts, node: Identifier): boolean => {
   const {parent} = node;
@@ -27,6 +28,11 @@ export const isNamePosition = (ts: Ts, node: Identifier): boolean => {
     ((ts.isPropertyAccessExpression(parent) ||
       ts.isPropertyAssignment(parent) ||
       ts.isMethodDeclaration(parent) ||
+      ts.isGetAccessorDeclaration(parent) ||
+      ts.isSetAccessorDeclaration(parent) ||
+      ts.isPropertyDeclaration(parent) ||
+      ts.isPropertySignature(parent) ||
+      ts.isMethodSignature(parent) ||
       ts.isJsxAttribute(parent) ||
       ts.isParameter(parent) ||
       ts.isVariableDeclaration(parent) ||

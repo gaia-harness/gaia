@@ -5,7 +5,8 @@
  * and its config, but a type-aware rule judges a file by the types it
  * imports, so ESLint alone keeps a clean verdict for an unchanged file whose
  * imported types changed. The cache file is therefore named by a hash of those
- * inputs, and a run with a different hash starts cold.
+ * inputs, and a run with a different hash starts cold. A run whose inputs
+ * changed while ESLint was reading them keeps no cache.
  *
  * Usage: node eslint-keyed-cache.mjs <cache-directory> [eslint arguments...]
  *
@@ -47,7 +48,7 @@ const dependencyFiles = [
 ];
 // The dot files are formatter settings, which lint also reads.
 const contentFileNames =
-  /(?:\.(?:[cm]?[jt]sx?|json|ya?ml|css|svg|png|jpe?g|gif|webp|avif|ico|woff2?)|^\.(?:editorconfig|prettierrc))$/u;
+  /(?:\.(?:[cm]?[jt]sx?|json|ya?ml|css|svg|png|jpe?g|gif|webp|avif|ico|woff2?)|^\.(?:editorconfig|prettierignore|prettierrc))$/u;
 const ignoredDirectories = new Set(['.git', 'node_modules']);
 // Editor swap and backup files, logs and Finder metadata come and go by
 // themselves, and no source is expected to import them.
@@ -122,7 +123,7 @@ const hashInputs = (packageDirectory) => {
 
 const cacheKeyName = /^[0-9a-f]{64}$/u;
 
-/** The `--cache` arguments for this run, after dropping every other key's cache. */
+/** This run's key and cache file, after dropping every other key's cache. */
 const prepareCache = (cacheDirectory) => {
   // This deletes there, so a mistyped argument must not name a source path.
   if (!cacheDirectory.split(path.sep).includes('node_modules')) {
@@ -141,7 +142,20 @@ const prepareCache = (cacheDirectory) => {
     }
   }
 
-  return ['--cache', '--cache-location', path.join(cacheDirectory, key)];
+  return {file: path.join(cacheDirectory, key), key};
+};
+
+/**
+ * Drops the run's cache unless the inputs still hash to its key: its verdicts
+ * may come from other sources, and an edit undone later would bring the key back.
+ */
+const discardIfInputsChanged = ({file, key}) => {
+  try {
+    if (hashInputs(process.cwd()) === key) return;
+  } catch (error) {
+    console.error(`eslint-keyed-cache: dropping the cache: ${error.message}`);
+  }
+  rmSync(file, {force: true});
 };
 
 const [cacheDirectory, ...eslintArguments] = process.argv.slice(2);
@@ -151,18 +165,22 @@ if (!cacheDirectory) {
   process.exit(2);
 }
 
-let cacheArguments = [];
+let cache;
 
 try {
-  cacheArguments = prepareCache(path.resolve(cacheDirectory));
+  cache = prepareCache(path.resolve(cacheDirectory));
 } catch (error) {
   // Without a trustworthy key, a cold run is the only sound one.
   console.error(`eslint-keyed-cache: linting without a cache: ${error.message}`);
 }
 
+const cacheArguments =
+  cache ? ['--cache', '--cache-location', cache.file] : [];
 const result = spawnSync('eslint', [...cacheArguments, ...eslintArguments], {
   stdio: 'inherit',
 });
+
+if (cache) discardIfInputsChanged(cache);
 
 if (result.error) {
   console.error(`eslint-keyed-cache: ${result.error.message}`);
