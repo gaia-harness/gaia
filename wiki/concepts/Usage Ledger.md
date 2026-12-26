@@ -150,7 +150,7 @@ Every close row `record` writes, the recording session's and each bound session'
 - **Coverage start.** The initiative and reconcile readouts, and a per-PR readout whose branch is unresolved, print the earliest recorded timestamp; `usage.sh pr --json` carries it as `coverage`. Spend before it was never captured.
 - **Dollars** are repriced at read time from the raw buckets through the shared pricing lib (see [[Token Cost Readout]]), so a later rate-table change moves the figure. A prompt-size limit added later does not split the rows already written.
 
-Some usage is priced too low with no marker: a long-prompt call recorded without its `over_prompt_tokens` share prices at the short-prompt rate, and a segment with no timestamp, or usage under a model id that does not start with `claude-`, adds none. Each of these markers appears when it applies:
+Some usage is priced too low with no marker: a long-prompt call recorded without its `over_prompt_tokens` share prices at the short-prompt rate, and a segment with no timestamp, or usage under a model id that does not start with `claude-`, adds no cost. Each of these markers appears when it applies:
 
 | Marker | Meaning |
 | --- | --- |
