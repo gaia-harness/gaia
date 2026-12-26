@@ -271,8 +271,9 @@ const attemptFix = async (
  * body are recorded, never fixed, and one on a path
  * the fixer may not edit is settled without a fixer call (`routeUnfixable`). Before it commits, the tree must pass
  * `fixTreeChecks`, `changelogScopeCheck` and the scope budget; a failure
- * abandons the fix. A fix past one finding's budget drops that finding's fix
- * alone when it separates cleanly (`dropOverBudget`), which leaves it
+ * abandons the fix, except that a failed tree check first undoes a line-limit
+ * split that stands and checks again. A fix past one finding's budget drops
+ * that finding's fix alone when it separates cleanly (`dropOverBudget`), which leaves it
  * `scope-exceeded`: a Critical or Major then parks at the leftover park. One
  * that does not separate abandons the round, and the round runs again once
  * without that finding (`rerunTargets`). So does a round that fails in any

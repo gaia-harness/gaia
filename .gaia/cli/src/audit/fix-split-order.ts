@@ -132,7 +132,7 @@ const isSafeEntries = (
   );
 };
 
-/** What is known where a statement stands: the names its module declares or imports, the bindings that run before it, and those of them that hold a primitive. */
+/** What is known where a statement stands: the names its module declares or imports, the bindings already set when it runs (hoisted functions included), and those of them that hold a primitive. */
 type Known = Record<'names' | 'primitives' | 'settled', ReadonlySet<string>>;
 
 /** Whether `statement` may run where it now stands. */
@@ -313,8 +313,9 @@ const primitiveNames = (
 
 /**
  * The texts among `moved` that are free of run order where they stand in the
- * new files: one may read a constant of that kind declared above it there, or a
+ * new files: one may store a constant of that kind declared above it there, or a
  * function declared anywhere in the same file, since a declaration is hoisted.
+ * It may read what such a constant holds only when that is a primitive.
  */
 export const freeWhereMoved = (
   ts: Ts,
