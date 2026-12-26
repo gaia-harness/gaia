@@ -130,8 +130,8 @@ const isReevaluated = (
 
 /**
  * `literal`'s text with each parameter reference replaced by its argument, or
- * undefined when the argument text cannot stand for the parameter: it is
- * written to, stands where its text cannot, or would be evaluated a different
+ * undefined when a parameter is written to, an argument's text cannot stand
+ * where its parameter does, or an argument would be evaluated a different
  * number of times.
  */
 export const substitute = (

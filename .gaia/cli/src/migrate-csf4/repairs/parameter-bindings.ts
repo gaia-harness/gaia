@@ -246,8 +246,9 @@ export const isWritten = (ts: Ts, node: Node): boolean => {
 };
 
 /**
- * Whether the argument is missing or written as `undefined` or `void 0`, so the
- * default applies. Any other expression giving `undefined` is missed.
+ * Whether the argument is missing or written as `undefined` or as `void` of a
+ * number or string, such as `void 0`, so the default applies. An expression
+ * giving `undefined` another way, such as a call, can be missed.
  */
 export const isOmitted = (
   ts: Ts,

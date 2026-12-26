@@ -98,6 +98,7 @@ describe('repairStoryFile on an export no inline can reach', () => {
       ['Info', 'Warning'],
     ],
     ['an extended story', 'export const Info = Plain.extend({});', undefined],
+    ['the meta exported in a list', 'export {meta as default};', undefined],
     [
       'an export the meta excludes',
       'export const mockData = buildMock();',

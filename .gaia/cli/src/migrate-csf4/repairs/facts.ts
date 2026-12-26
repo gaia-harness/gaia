@@ -219,7 +219,10 @@ export const unindexedStoryExports = (
     .filter(({initializer, name}) => {
       const call = initializer && unwrapExpression(ts, initializer);
 
-      if (!call || !ts.isCallExpression(call) || !isStory(name)) return false;
+      if (!call || !ts.isCallExpression(call)) return false;
+
+      // The default export is the meta, never a story.
+      if (name === 'default' || !isStory(name)) return false;
       const callee = call.expression;
 
       if (!ts.isPropertyAccessExpression(callee)) return true;
