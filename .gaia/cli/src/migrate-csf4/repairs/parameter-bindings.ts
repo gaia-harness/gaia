@@ -18,11 +18,22 @@ export type Bindings = ReadonlyMap<string, Binding>;
 
 /**
  * Whether `node` names a property, method, accessor, type member, JSX
- * attribute, parameter or variable rather than a value. Other names, such as
- * those of functions, classes, enums and enum members, are missed.
+ * attribute, intrinsic JSX tag, parameter or variable rather than a value.
+ * Other names, such as those of functions, classes, enums and enum members,
+ * are missed.
  */
 export const isNamePosition = (ts: Ts, node: Identifier): boolean => {
-  const {parent} = node;
+  const {parent, text} = node;
+
+  // A lowercase tag is an HTML element; a capitalized one reads a value.
+  if (
+    (ts.isJsxOpeningElement(parent) ||
+      ts.isJsxSelfClosingElement(parent) ||
+      ts.isJsxClosingElement(parent)) &&
+    parent.tagName === node
+  ) {
+    return /^[a-z]/.test(text);
+  }
 
   return (
     ((ts.isPropertyAccessExpression(parent) ||

@@ -55,6 +55,16 @@ describe('repairStoryFile inlining a factory whose nested functions reuse its pa
       '(row: {id: string; id(): void}) => row.id + id',
       "(row: {id: string; id(): void}) => row.id + 'info'",
     ],
+    [
+      'the body, past a JSX tag pair of the same name',
+      '() => <id>{id}</id>',
+      "() => <id>{'info'}</id>",
+    ],
+    [
+      'the body, past a self-closing JSX tag of the same name',
+      '() => <p><id />{id}</p>',
+      "() => <p><id />{'info'}</p>",
+    ],
   ])('substitutes a reference in %s', (_label, nested, inlined) => {
     expect(repairNested(nested)).toContain(`{format: ${inlined}}`);
   });
@@ -91,6 +101,7 @@ describe('repairStoryFile inlining a factory whose nested functions may bind a n
   test.each([
     ['its own parameter', '(row) => row'],
     ['its own local', '() => { const row = 1; return row; }'],
+    ['an HTML tag of that name', '<row></row>'],
   ])('inlines an argument that reads %s', (_label, argument) => {
     expect(
       repairNested('(items) => items.map((row) => id)', argument)
