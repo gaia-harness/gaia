@@ -181,7 +181,16 @@ const gitAnswer = (
   }
 
   if (rest.includes('--name-only')) {
-    return ok((world.changed ?? ['wiki/concepts/A.md']).join('\0'));
+    const changed = world.changed ?? ['wiki/concepts/A.md'];
+
+    // The whole branch holds the code its seed reviewed, so it is never
+    // wiki-only here.
+    return ok(
+      (args.at(-1) === `${BASE}...HEAD` ?
+        [...changed, 'src/reviewed.ts']
+      : changed
+      ).join('\0')
+    );
   }
 
   return undefined;

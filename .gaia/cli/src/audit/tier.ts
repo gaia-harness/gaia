@@ -5,8 +5,9 @@
  * of them is non-instruction Markdown proven prose only after a clean record,
  * it runs the prose check alone (`prose`). A default run whose whole branch is
  * a wiki wording change (`tier-wiki.ts`) takes the prose check too, with or
- * without such a record. Anything the plan cannot establish is `full`: a wrong
- * narrow tier skips the review of a change.
+ * without such a record, and a default run on any other branch of wiki files
+ * alone is `full` while the merge base has that route. Anything the plan cannot
+ * establish is `full`: a wrong narrow tier skips the review of a change.
  */
 import {z} from 'zod';
 import path from 'node:path';
@@ -30,7 +31,7 @@ import {
   whyRerunNeedsFullAudit,
 } from './tier-paths.js';
 import {whyNotProseTier} from './tier-prose.js';
-import {planWikiWording} from './tier-wiki.js';
+import {isWholeWordingRecord, planWikiWording} from './tier-wiki.js';
 
 export {isTestFile} from './tier-prose.js';
 
@@ -192,7 +193,8 @@ export const newestRecord = (
 /**
  * The newest record the main checkout's driver wrote for this pull request on
  * a strict ancestor of HEAD whose first review finished, never an interrupted
- * one, and which carries its standing findings.
+ * one, and which carries its standing findings. A wording check of the whole
+ * branch never seeds: it reviewed no code.
  */
 const findSeed = (
   context: FlowContext,
@@ -206,6 +208,7 @@ const findSeed = (
         record.driver === driver &&
         record.verdict !== 'interrupted' &&
         record.head !== head &&
+        !isWholeWordingRecord(record) &&
         record.reviewed === true &&
         record.reviewed_head !== undefined &&
         record.findings !== undefined
@@ -409,6 +412,9 @@ export const planTier = (
     if (wiki.ok) return wiki.plan;
 
     logEvent(context, {kind: 'wiki-wording-refused', why: wiki.why});
+
+    // A plan from a record would run the check or a delta the route refused.
+    if (wiki.isWikiOnly === true) return full(wiki.why);
   }
 
   return planFromRecord(context, {...inputs, ...options});

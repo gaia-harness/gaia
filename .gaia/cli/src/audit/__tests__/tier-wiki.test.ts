@@ -243,6 +243,63 @@ describe('a later run of a wiki wording change', () => {
   });
 });
 
+describe('a later run after an earlier reviewed record', () => {
+  const reviewed: Partial<AuditRecord> = {
+    reason: 'clean',
+    reviewed: true,
+    reviewed_head: EARLIER,
+    verdict: 'clean',
+  };
+  const codeReviewed: Partial<AuditRecord> = {...reviewed, tier: 'full'};
+  // The wording check's own record, planned from the merge base.
+  const wordingChecked: Partial<AuditRecord> = {...reviewed, ancestor: BASE};
+  const defect = {
+    file: PAGE,
+    id: 'review#1',
+    line: 6,
+    outcome: 'recorded',
+    severity: 'Minor',
+    summary: 'it breaks',
+  } as const;
+
+  test.each<[string, Record<string, Sides>, Partial<AuditRecord>]>([
+    [
+      'a finding that is not about wording stands',
+      {[PAGE]: WORDING},
+      {...codeReviewed, findings: [defect]},
+    ],
+    [
+      'an inline code span changes',
+      {[PAGE]: [page('Run `ls` first.'), page('Run `rm` first.')]},
+      codeReviewed,
+    ],
+    ['an executed page changes', {[EXECUTED]: WORDING}, codeReviewed],
+  ])('audits a wiki-only branch in full when %s', (_name, files, record) => {
+    expect(plan({files, record}).tier).toBe('full');
+  });
+
+  test('audits a branch with code in full after only a wording check', () => {
+    const files: Record<string, Sides> = {
+      [PAGE]: WORDING,
+      'src/a.ts': ['a', 'b'],
+    };
+
+    expect(plan({files, record: wordingChecked}).tier).toBe('full');
+    expect(plan({files, record: codeReviewed}).tier).toBe('delta');
+  });
+
+  test('narrows a wiki-only branch when the merge base has the route off', () => {
+    const classes = JSON.stringify({
+      ...(JSON.parse(repositoryClasses()) as object),
+      executedWiki: undefined,
+    });
+
+    expect(
+      plan({classes, files: {[PAGE]: WORDING}, record: codeReviewed}).tier
+    ).not.toBe('full');
+  });
+});
+
 describe('the executed pages this repository lists', () => {
   const {executedWiki = [], maintainerExecutedWiki = []} = JSON.parse(
     repositoryClasses()

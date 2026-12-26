@@ -157,7 +157,18 @@ const leftoversToKeep = (
   );
 };
 
-type WikiPlanResult = {ok: false; why: string} | {ok: true; plan: NarrowPlan};
+/**
+ * Whether `record` is a wording check of the whole branch, which reviewed no
+ * code: the only run planned from the merge base itself as a `prose` one.
+ */
+export const isWholeWordingRecord = ({
+  ancestor,
+  base,
+  tier,
+}: AuditRecord): boolean => tier === 'prose' && ancestor === base;
+
+type WikiPlanResult =
+  {isWikiOnly?: boolean; ok: false; why: string} | {ok: true; plan: NarrowPlan};
 
 const refused = (why: string): WikiPlanResult => ({ok: false, why});
 
@@ -199,7 +210,13 @@ export const planWikiWording = (
     records,
   });
 
-  if (why !== undefined) return refused(why);
+  if (why !== undefined) {
+    return {
+      isWikiOnly: paths.every((file) => file.startsWith(WIKI)),
+      ok: false,
+      why,
+    };
+  }
 
   return {
     ok: true,

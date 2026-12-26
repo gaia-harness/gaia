@@ -34596,6 +34596,11 @@ var leftoversToKeep = (records) => {
     (row) => !row.class.startsWith("audit-prose-")
   );
 };
+var isWholeWordingRecord = ({
+  ancestor,
+  base,
+  tier
+}) => tier === "prose" && ancestor === base;
 var refused = (why) => ({ ok: false, why });
 var planWikiWording = (context, {
   classes,
@@ -34618,7 +34623,13 @@ var planWikiWording = (context, {
     paths,
     records
   });
-  if (why !== void 0) return refused(why);
+  if (why !== void 0) {
+    return {
+      isWikiOnly: paths.every((file2) => file2.startsWith(WIKI)),
+      ok: false,
+      why
+    };
+  }
   return {
     ok: true,
     plan: {
@@ -34709,7 +34720,7 @@ var findSeed = (context, { driver, records }) => {
   const head = git(context, "rev-parse", "HEAD").stdout.trim();
   return newestFirst(
     records.filter(
-      (record2) => record2.driver === driver && record2.verdict !== "interrupted" && record2.head !== head && record2.reviewed === true && record2.reviewed_head !== void 0 && record2.findings !== void 0
+      (record2) => record2.driver === driver && record2.verdict !== "interrupted" && record2.head !== head && !isWholeWordingRecord(record2) && record2.reviewed === true && record2.reviewed_head !== void 0 && record2.findings !== void 0
     )
   ).find(
     (record2) => isAncestor(context, record2.head) && isAncestor(context, record2.reviewed_head ?? record2.head)
@@ -34806,6 +34817,7 @@ var planTier = (context, options) => {
     const wiki = planWikiWording(context, inputs);
     if (wiki.ok) return wiki.plan;
     logEvent(context, { kind: "wiki-wording-refused", why: wiki.why });
+    if (wiki.isWikiOnly === true) return full(wiki.why);
   }
   return planFromRecord(context, { ...inputs, ...options });
 };
