@@ -15,11 +15,12 @@ const PLAYWRIGHT_SPEC = /^\.playwright\/.*\.spec\.ts$/u;
 // `request`, or a context named after it such as `signedInRequest`.
 const SENDS_REQUEST = /\b(?:\w+R|r)equest\.\w+\(/u;
 // The fixtures that cannot hold a browser page, with the seeding ones that
-// `.playwright/fixtures.ts` describes. A page object may have any name and any
+// `.playwright/fixtures.ts` describes, and `playwright`, whose browsers
+// `STARTS_BROWSER` catches. A page object may have any name and any
 // method, so every other fixture counts as one: a spec wrongly read as holding a
 // page only leaves the story's test unedited.
 const PAGE_FREE_FIXTURE =
-  /^(?:baseURL|browserName|given[A-Z]\w*|\w+Request|request|workerServer)$/u;
+  /^(?:baseURL|browserName|given[A-Z]\w*|playwright|\w+Request|request|workerServer)$/u;
 // The names a function takes out of its first parameter, up to the first brace
 // after them. Playwright allows a test or hook to take its fixtures in no other
 // way. Any function counts, since a file may give `test` another name, except a
@@ -30,7 +31,7 @@ const DESTRUCTURED_PARAMETER =
 // A test or hook whose function is not written in place, so its fixtures are
 // not in sight.
 const CALLBACK_ELSEWHERE =
-  /(?:(?<![.\w$])(?:test|it)(?:\.\w+)*\( ?(?:(['"\u0060])(?:\\.|(?!\1).)*\1|[\w$.]+) ?, ?|\.(?:after|before)(?:All|Each)\( ?(?:(['"\u0060])(?:\\.|(?!\2).)*\2 ?, ?)?)(?:\{[^{}]*\} ?, ?)?(?![ '"({\u0060]|(?:async|function)\b)/u;
+  /(?:(?<![.\w$])(?:test|it)(?:\.\w+)*\( ?(?:(['"\u0060])(?:\\.|(?!\1)[^\\])*\1|[\w$.]+) ?, ?|\.(?:after|before)(?:All|Each)\( ?(?:(['"\u0060])(?:\\.|(?!\2)[^\\])*\2 ?, ?)?)(?:\{[^{}]*\} ?, ?)?(?![ '"({\u0060]|(?:async|function)\b)/u;
 // A browser the spec starts itself needs no fixture.
 const STARTS_BROWSER = /\.(?:launch\w*|newPage)\(/u;
 

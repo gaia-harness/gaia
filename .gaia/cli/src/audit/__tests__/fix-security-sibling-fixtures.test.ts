@@ -56,6 +56,13 @@ test.each([
     )}`,
   ],
   [
+    'a second request context, and a title with an escaped quote',
+    `test('refuses the owner\\'s, or another\\'s, form', async () => {});\n${forgerySpec(
+      'request, playwright',
+      'const other = await playwright.request.newContext();'
+    )}`,
+  ],
+  [
     'a seeded record',
     forgerySpec(
       'request, givenThing, workerServer',

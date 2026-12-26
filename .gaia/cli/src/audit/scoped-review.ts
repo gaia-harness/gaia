@@ -291,8 +291,8 @@ const narrowFixRange = (
 /**
  * A fix review's range: the whole branch when the fix touched a path that is
  * audited in full, a CLI bundle proven to be a rebuild of its source aside,
- * handed every finding the run holds that is clear of its security set, or none
- * when the merge base has no delta review prompt; else the fix's commits
+ * handed what `heldFindings` gives, or nothing when the merge base has no delta
+ * review prompt; else the fix's commits
  * (`narrowFixRange`), with the files to read in full, whatever else the review
  * is handed. On an accepted park's rerun, the findings carried from the park
  * are handed on only by `fixRecheckFindings`.

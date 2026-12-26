@@ -38403,9 +38403,9 @@ var routeAudit = (context) => {
 var ROUTE_TEST = /^(?:app\/route-tests\/.*\.test\.ts|test\/.*\.server\.test\.ts)$/u;
 var PLAYWRIGHT_SPEC = /^\.playwright\/.*\.spec\.ts$/u;
 var SENDS_REQUEST = /\b(?:\w+R|r)equest\.\w+\(/u;
-var PAGE_FREE_FIXTURE = /^(?:baseURL|browserName|given[A-Z]\w*|\w+Request|request|workerServer)$/u;
+var PAGE_FREE_FIXTURE = /^(?:baseURL|browserName|given[A-Z]\w*|playwright|\w+Request|request|workerServer)$/u;
 var DESTRUCTURED_PARAMETER = /(?<!\.(?!(?:after|before)(?:All|Each)\b)\w+\( ?)(?:\basync ?|\bfunction ?\*? ?[\w$]* ?|(?<![\w$)>\]] ?))\( ?\{([^{}]*)(\}?)/gu;
-var CALLBACK_ELSEWHERE = /(?:(?<![.\w$])(?:test|it)(?:\.\w+)*\( ?(?:(['"\u0060])(?:\\.|(?!\1).)*\1|[\w$.]+) ?, ?|\.(?:after|before)(?:All|Each)\( ?(?:(['"\u0060])(?:\\.|(?!\2).)*\2 ?, ?)?)(?:\{[^{}]*\} ?, ?)?(?![ '"({\u0060]|(?:async|function)\b)/u;
+var CALLBACK_ELSEWHERE = /(?:(?<![.\w$])(?:test|it)(?:\.\w+)*\( ?(?:(['"\u0060])(?:\\.|(?!\1)[^\\])*\1|[\w$.]+) ?, ?|\.(?:after|before)(?:All|Each)\( ?(?:(['"\u0060])(?:\\.|(?!\2)[^\\])*\2 ?, ?)?)(?:\{[^{}]*\} ?, ?)?(?![ '"({\u0060]|(?:async|function)\b)/u;
 var STARTS_BROWSER = /\.(?:launch\w*|newPage)\(/u;
 var TABLE = String.raw`\.(?:each|for)\b(?:(?!^[ \t]*(?:test|it|describe)\b)[\s\S])*?[)\x60]`;
 var SKIPS = [
