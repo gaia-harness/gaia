@@ -17,6 +17,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 ### Changed
 
 - **A specialist audit finishes sooner:** `gaia audit run --specialist`, and `--loop` with it, now runs both of its first reviews at the same time, and can run your full test suite and the check of its own new comments and docs beside a review of a fix. What they find is fixed together where it can be, so fewer findings cost a fix round of their own. A run still never ends clean before the suite passes on every fix that could affect it (#4560, #4563, #4564).
+- **Release headlines sum up the whole release (maintainer repo only):** `/release-notes` now drafts one short sentence covering everything in a release, not one or two highlights (#4527).
 - **The audit retries a failure a second try can clear, instead of losing the run:** when `gaia audit run` meets a hung model call, a short rate limit, a PR review cut off at its time limit or a CI check that never finishes, it now tries that once more before it stops and asks for you. A hung call is noticed after 12 minutes of silence, where a fix call could block the run for 30; a code review is stopped only at its 18-minute limit. A PR review that was cut off starts again from what it had already found, and is never read as finding nothing (#4214, #4182, #4580).
 
 ### Fixed
@@ -31,6 +32,11 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **`/gaia-debt` no longer offers an issue it will not fix:** on a repository that is not private, a security-class issue is left out of the offer and only counted, and naming its number stops before anything is claimed. `/gaia-next` moves past such an issue to the next one, instead of picking it again on every run (#4482, #4534).
 - **`/gaia-next` moves past an issue `/gaia-debt` could not fix:** when an issue no longer matches the code, `/gaia-next` names it and takes the next one until the issue or the file it cites changes, instead of picking it again on every run. `/gaia-debt <n>` still takes it (#4587).
 - **Severity labels in any letter case are read:** a hand-made `Severity:Major` label now ranks with the major issues instead of the minor ones (#4386).
+- **A very long changelog no longer breaks a release (maintainer repo only):** when a version's section is too long for a GitHub release page, the release publishes a short note linking to the changelog. Before, publishing would have failed after the tag was already public (#4492).
+- **A release no longer ships unfinished `create-gaia` work (maintainer repo only):** `/gaia-release` now stops when that checkout has uncommitted changes or unpushed commits on `main`, before it can publish them to npm (#4483).
+- **`/gaia-release` keeps its sibling checkout commands on the sibling (maintainer repo only):** a release branch meant for `create-gaia` could be created in the GAIA checkout, a `create-gaia` tag could be pushed after updating its `main` had failed, and the GitHub release notes could be overwritten with nothing. Each now stops or names the right checkout (#4525, #4526).
+- **A release no longer tags a red or unfinished `main` (maintainer repo only):** `/gaia-release` ran its `main` check and its tag command together, so the tag was still pushed when the check did not pass or `main` could not be updated. The tag now runs on its own, after the check passes, and only on the release's squash commit (#4584).
+- **A release no longer breaks fresh `create-gaia` installs for a few minutes (maintainer repo only):** `/gaia-release` now asks npm for the package only after the publish succeeds, because npm caches a missing file for about 5 minutes, and calls the release complete only once the package downloads (#4527).
 
 ## [2.4.2] - 2026-12-25
 
