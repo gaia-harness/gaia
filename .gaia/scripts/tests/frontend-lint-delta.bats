@@ -107,6 +107,17 @@ reset_fixture() {
   done
 }
 
+@test "deleting a lint input selects the full lint" {
+  printf 'root = true\n' > "$FIXTURE/.editorconfig"
+  commit_change
+  base="$(git -C "$FIXTURE" rev-parse HEAD)"
+  rm "$FIXTURE/.editorconfig"
+  commit_change
+  run "$SCRIPT" --root "$FIXTURE" --base "$base" --plan
+  [ "$status" -eq 0 ]
+  [ "$output" = full ]
+}
+
 # The diff lists paths sorted, so package.json matches early and the wiki
 # paths after it run well past a pipe buffer: a reader that exits on the match
 # while the writer is still writing is the SIGPIPE shape, and a missed full

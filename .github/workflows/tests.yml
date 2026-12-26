@@ -150,7 +150,7 @@ jobs:
       # every member (the Lint step lints `apps/web` only), so a path outside
       # the list reports the required check green without running. The
       # root-level entries are the shared manifests and config: the one
-      # workspace lockfile and manifest, `.node-version`, `.gaia/packages.json`
+      # workspace lockfile and manifest, `.node-version`, `.editorconfig`, `.gaia/packages.json`
       # (the package registry the harness reads), this workflow, the apt archive
       # cache action, the Lint step's script and the lint cache wrapper.
       # `pnpm-workspace.yaml` and `.npmrc` are here because pnpm 11 reads
