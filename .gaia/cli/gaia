@@ -55156,8 +55156,9 @@ var innerBindings = (ts, node2) => {
   return { declarations, parameters };
 };
 var isBoundWithin = (ts, node2, root) => {
-  for (let scope = node2.parent; ; scope = scope.parent) {
-    const names = ts.isFunctionLike(scope) ? scope.parameters.flatMap(({ name }) => boundNames(ts, name)) : ts.isBlock(scope) ? scope.statements.flatMap(
+  for (let child = node2, scope = node2.parent; ; child = scope, scope = scope.parent) {
+    const isOutside = ts.isComputedPropertyName(child) || ts.isDecorator(child);
+    const names = ts.isFunctionLike(scope) ? isOutside ? [] : scope.parameters.flatMap(({ name }) => boundNames(ts, name)) : ts.isBlock(scope) ? scope.statements.flatMap(
       (statement) => ts.isVariableStatement(statement) ? statement.declarationList.declarations.flatMap(
         ({ name }) => boundNames(ts, name)
       ) : []
@@ -55950,6 +55951,19 @@ var isDefined = (ts, node2) => {
   }
   return ts.isNewExpression(value) || ts.isTypeOfExpression(value) || ts.isClassExpression(value) || ts.isLiteralExpression(value) || ts.isTemplateExpression(value) || ts.isPrefixUnaryExpression(value) || ts.isArrowFunction(value) || ts.isFunctionExpression(value) || ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value) || ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value) || ts.isJsxFragment(value) || value.kind === ts.SyntaxKind.TrueKeyword || value.kind === ts.SyntaxKind.FalseKeyword || value.kind === ts.SyntaxKind.NullKeyword;
 };
+var runsCode = (ts, node2) => ts.isCallExpression(node2) || ts.isNewExpression(node2) || ts.isTaggedTemplateExpression(node2) || ts.isAwaitExpression(node2) || ts.isDeleteExpression(node2) || ts.isDecorator(node2) || ts.isBinaryExpression(node2) && isAssignmentOperator(ts, node2.operatorToken) || (ts.isPrefixUnaryExpression(node2) || ts.isPostfixUnaryExpression(node2)) && isUpdateOperator(ts, node2.operator);
+var runsWhenEvaluated = (ts, node2) => {
+  if (ts.isFunctionLike(node2)) {
+    const isDecorated = [node2, ...node2.parameters].some(
+      (part2) => ts.canHaveDecorators(part2) && ts.getDecorators(part2) !== void 0
+    );
+    return isDecorated || node2.name !== void 0 && ts.isComputedPropertyName(node2.name) && runsWhenEvaluated(ts, node2.name);
+  }
+  return runsCode(ts, node2) || (ts.forEachChild(
+    node2,
+    (child) => runsWhenEvaluated(ts, child) || void 0
+  ) ?? false);
+};
 var isCopyable = (ts, node2, { allowsFunctions = false } = {}) => {
   const checkChild = (child) => isCopyable(ts, child, { allowsFunctions });
   if (ts.isIdentifier(node2) || ts.isStringLiteral(node2) || ts.isNumericLiteral(node2) || ts.isBigIntLiteral(node2) || ts.isNoSubstitutionTemplateLiteral(node2) || node2.kind === ts.SyntaxKind.TrueKeyword || node2.kind === ts.SyntaxKind.FalseKeyword || node2.kind === ts.SyntaxKind.NullKeyword || node2.kind === ts.SyntaxKind.ThisKeyword) {
@@ -56054,16 +56068,6 @@ var isMemberRead = (ts, argument) => {
   if (ts.isNonNullExpression(value)) return isMemberRead(ts, value.expression);
   return ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value);
 };
-var runsCode = (ts, node2) => ts.isCallExpression(node2) || ts.isNewExpression(node2) || ts.isTaggedTemplateExpression(node2) || ts.isAwaitExpression(node2) || ts.isDeleteExpression(node2) || ts.isBinaryExpression(node2) && isAssignmentOperator(ts, node2.operatorToken) || (ts.isPrefixUnaryExpression(node2) || ts.isPostfixUnaryExpression(node2)) && isUpdateOperator(ts, node2.operator);
-var runsWhenEvaluated = (ts, node2) => {
-  if (ts.isFunctionLike(node2)) {
-    return node2.name !== void 0 && ts.isComputedPropertyName(node2.name) && runsWhenEvaluated(ts, node2.name);
-  }
-  return runsCode(ts, node2) || (ts.forEachChild(
-    node2,
-    (child) => runsWhenEvaluated(ts, child) || void 0
-  ) ?? false);
-};
 var isConditional = (ts, node2, child) => {
   if (ts.isConditionalExpression(node2)) return child !== node2.condition;
   if (ts.isBinaryExpression(node2)) {
@@ -56127,12 +56131,13 @@ var substitute = (ts, source, {
     }
     const isBody = ts.isFunctionLike(node2) || ts.isClassLike(node2);
     ts.forEachChild(node2, (child) => {
-      visit2(child, inner, {
+      const isOutside = ts.isComputedPropertyName(child) || ts.isDecorator(child);
+      visit2(child, isOutside ? scope : inner, {
         isDeferred: isDeferred || isBody || isConditional(ts, node2, child),
         isInFunction: isInFunction || isBody
       });
     });
-    const runs = ts.isClassLike(node2) ? runsWhenEvaluated : runsCode;
+    const runs = isBody ? runsWhenEvaluated : runsCode;
     if (!isInFunction && runs(ts, node2)) hasRunCode = true;
   };
   visit2(literal2, bindings, { isDeferred: false, isInFunction: false });

@@ -133,10 +133,17 @@ const innerBindings = (ts: Ts, node: Node): InnerBindings => {
  * A binding this misses counts as an outside read, which only refuses more.
  */
 const isBoundWithin = (ts: Ts, node: Identifier, root: Node): boolean => {
-  for (let scope: Node = node.parent; ; scope = scope.parent) {
+  for (
+    let child: Node = node, scope: Node = node.parent;
+    ;
+    child = scope, scope = scope.parent
+  ) {
+    // A computed name and a decorator do not see a method's parameters.
+    const isOutside = ts.isComputedPropertyName(child) || ts.isDecorator(child);
     const names =
       ts.isFunctionLike(scope) ?
-        scope.parameters.flatMap(({name}) => boundNames(ts, name))
+        isOutside ? []
+        : scope.parameters.flatMap(({name}) => boundNames(ts, name))
       : ts.isBlock(scope) ?
         scope.statements.flatMap((statement) =>
           ts.isVariableStatement(statement) ?

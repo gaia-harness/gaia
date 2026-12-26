@@ -6,13 +6,11 @@ import type {
 } from 'typescript';
 import {unwrapExpression} from './ast.js';
 import type {Ts} from './ast.js';
-import {isCopyable} from './copyable.js';
+import {isCopyable, runsCode, runsWhenEvaluated} from './copyable.js';
 import {
   boundNames,
   fitsPosition,
-  isAssignmentOperator,
   isNamePosition,
-  isUpdateOperator,
   isWritten,
   outsideReads,
 } from './parameter-bindings.js';
@@ -215,43 +213,6 @@ const isMemberRead = (ts: Ts, argument: Expression | undefined): boolean => {
   );
 };
 
-/** Whether `node` is itself a call or a write; its children are not checked. */
-const runsCode = (ts: Ts, node: Node): boolean =>
-  ts.isCallExpression(node) ||
-  ts.isNewExpression(node) ||
-  ts.isTaggedTemplateExpression(node) ||
-  ts.isAwaitExpression(node) ||
-  ts.isDeleteExpression(node) ||
-  (ts.isBinaryExpression(node) &&
-    isAssignmentOperator(ts, node.operatorToken)) ||
-  ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
-    isUpdateOperator(ts, node.operator));
-
-/**
- * Whether evaluating `node` runs a call or a write. A function does not run
- * then, only its computed name, while a class's static fields, static blocks,
- * computed names and `extends` clause do. A class's instance field initializer
- * counts too, though it runs only on `new`, which only refuses more.
- */
-const runsWhenEvaluated = (ts: Ts, node: Node): boolean => {
-  if (ts.isFunctionLike(node)) {
-    return (
-      node.name !== undefined &&
-      ts.isComputedPropertyName(node.name) &&
-      runsWhenEvaluated(ts, node.name)
-    );
-  }
-
-  return (
-    runsCode(ts, node) ||
-    (ts.forEachChild(
-      node,
-      (child) => runsWhenEvaluated(ts, child) || undefined
-    ) ??
-      false)
-  );
-};
-
 /** Whether `node` evaluates `child` only some of the time. */
 const isConditional = (ts: Ts, node: Node, child: Node): boolean => {
   if (ts.isConditionalExpression(node)) return child !== node.condition;
@@ -374,17 +335,20 @@ export const substitute = (
     const isBody = ts.isFunctionLike(node) || ts.isClassLike(node);
 
     ts.forEachChild(node, (child) => {
-      visit(child, inner, {
+      // A computed name and a decorator do not see a method's parameters.
+      const isOutside =
+        ts.isComputedPropertyName(child) || ts.isDecorator(child);
+      visit(child, isOutside ? scope : inner, {
         isDeferred: isDeferred || isBody || isConditional(ts, node, child),
         isInFunction: isInFunction || isBody,
       });
     });
 
     // After the children: a call runs once its arguments are evaluated. A
-    // class is checked whole: its children are visited as if inside a function,
-    // though its static fields and blocks, computed names and `extends` clause
-    // run as it is built.
-    const runs = ts.isClassLike(node) ? runsWhenEvaluated : runsCode;
+    // function or class is checked whole: its children are visited as if inside
+    // a function, though its computed names and decorators, and a class's
+    // static fields, static blocks and `extends` clause, run as it is defined.
+    const runs = isBody ? runsWhenEvaluated : runsCode;
     if (!isInFunction && runs(ts, node)) hasRunCode = true;
   };
 

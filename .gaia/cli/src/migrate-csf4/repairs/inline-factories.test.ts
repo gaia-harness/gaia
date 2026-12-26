@@ -208,6 +208,49 @@ export const Info = badgeStory(${argument});
   });
 });
 
+describe('repairStoryFile inlining past a method that runs code as it is defined', () => {
+  test.each([
+    '[nextId()]() {}',
+    'get [nextId()]() { return 1; }',
+    'Row: class { @tag(nextId()) id() {} }',
+    'Row: class { id(@tag(nextId()) row) {} }',
+    'Row: class { @tag id() {} }',
+  ])('leaves the story alone for %s before a call argument', (member) => {
+    expect(
+      repairCall(
+        `(value) => ({args: {${member}, value}})`,
+        'badgeStory(nextId())'
+      )
+    ).toContain('badgeStory(nextId())');
+  });
+});
+
+describe('repairStoryFile inlining a name read outside the method whose parameter shares it', () => {
+  test.each([
+    ['a computed name', '{[row](row) {}}', "{['x'](row) {}}"],
+    [
+      'a decorator',
+      'class { @tag(row) id(row) {} }',
+      "class { @tag('x') id(row) {} }",
+    ],
+  ])('substitutes the parameter in %s', (_label, read, inlined) => {
+    expect(
+      repairCall(`(row) => ({args: {value: ${read}}})`, "badgeStory('x')")
+    ).toContain(`{value: ${inlined}}`);
+  });
+
+  test('leaves the story alone when an argument reads a reassigned variable there', () => {
+    const argument = '() => ({[row](row) {}})';
+
+    expect(
+      repairCall(
+        "(onPick) => ({render: () => use(onPick())});\nlet row = 'a';\nrow = 'b'",
+        `badgeStory(${argument})`
+      )
+    ).toContain(`badgeStory(${argument})`);
+  });
+});
+
 describe('repairStoryFile inlining a factory whose parameter is named meta', () => {
   test('leaves import.meta as it is', () => {
     const original = `const meta = {component: Badge};

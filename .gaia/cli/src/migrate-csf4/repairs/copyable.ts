@@ -78,6 +78,54 @@ export const isDefined = (ts: Ts, node: Expression): boolean => {
 };
 
 /**
+ * Whether `node` is itself a call, a write or a decorator; its children are not
+ * checked.
+ */
+export const runsCode = (ts: Ts, node: Node): boolean =>
+  ts.isCallExpression(node) ||
+  ts.isNewExpression(node) ||
+  ts.isTaggedTemplateExpression(node) ||
+  ts.isAwaitExpression(node) ||
+  ts.isDeleteExpression(node) ||
+  ts.isDecorator(node) ||
+  (ts.isBinaryExpression(node) &&
+    isAssignmentOperator(ts, node.operatorToken)) ||
+  ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+    isUpdateOperator(ts, node.operator));
+
+/**
+ * Whether evaluating `node` runs a call or a write. A function does not run
+ * then, only its computed name and decorators, while a class's static fields,
+ * static blocks, computed names, decorators and `extends` clause do. A class's
+ * instance field initializer counts too, though it runs only on `new`, which
+ * only refuses more.
+ */
+export const runsWhenEvaluated = (ts: Ts, node: Node): boolean => {
+  if (ts.isFunctionLike(node)) {
+    const isDecorated = [node, ...node.parameters].some(
+      (part) =>
+        ts.canHaveDecorators(part) && ts.getDecorators(part) !== undefined
+    );
+
+    return (
+      isDecorated ||
+      (node.name !== undefined &&
+        ts.isComputedPropertyName(node.name) &&
+        runsWhenEvaluated(ts, node.name))
+    );
+  }
+
+  return (
+    runsCode(ts, node) ||
+    (ts.forEachChild(
+      node,
+      (child) => runsWhenEvaluated(ts, child) || undefined
+    ) ??
+      false)
+  );
+};
+
+/**
  * Whether `node` can be copied to each use: it calls, builds and writes nothing.
  * A JSX element counts when what it holds does, because it renders the same
  * however often it is created. A function literal, alone or held by `node`,
