@@ -17,7 +17,7 @@ import {isAcceptedParkKept} from './leftover-settle.js';
 import {movedHead} from './moved-head.js';
 import type {MovedHead} from './moved-head.js';
 import {parkSteps, rerunFlag} from './park-comment.js';
-import {replacedPark} from './parked-minors.js';
+import {replacedFindings, replacedPark} from './parked-minors.js';
 import {
   removeParkComment,
   repositoryView,
@@ -163,6 +163,11 @@ export const publishVerdict = (
       numberStopping(published.stoppingFindings, published.findings)
     : [];
 
+  const recordContext = {effects, mainRoot, pr, preAuditHead: published.head};
+  // Read once, before this run's first write: a clean run writes its record
+  // twice.
+  const replaced = replacedFindings(recordContext);
+
   const record = (verdict: RecordVerdict, reason: string): void => {
     writeRecord(effects, mainRoot, {
       ...(published.accepted.length === 0 ?
@@ -184,11 +189,10 @@ export const publishVerdict = (
       driver,
       head: published.head,
       ...recordedLeftovers(published.leftovers),
-      ...(verdict === 'interrupted' ?
-        replacedPark({effects, mainRoot, pr, preAuditHead: published.head})
-      : {}),
+      ...(verdict === 'interrupted' ? replacedPark(recordContext) : {}),
       pr,
       reason,
+      ...replaced,
       route: published.route,
       route_reason: published.routeReason,
       schema: 1,

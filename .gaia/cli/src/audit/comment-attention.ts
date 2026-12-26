@@ -294,8 +294,8 @@ export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
 };
 
 /**
- * The findings an earlier accept settled through its echoed key though their
- * summary differs, each beside the accepted summary, so a wrong echo is seen.
+ * The findings with an `echoedAccept`, each beside that accepted summary, so a
+ * wrong match is seen.
  */
 export const echoedAcceptSection = (summary: AuditSummary): string[] =>
   rowSection(

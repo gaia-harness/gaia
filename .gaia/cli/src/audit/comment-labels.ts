@@ -1,6 +1,6 @@
 /**
- * The `New` or `Carried` label the summary comment's rows show on a rerun. Only a run planned on an earlier run's record (a narrow tier)
- * can compare with it; any other run labels nothing.
+ * The `New` or `Carried` label the summary comment's rows show on a rerun. Only a run planned on an earlier run's record (a narrow tier
+ * that does not read the whole branch) can compare with it; any other run labels nothing.
  */
 import type {RowLabel} from '../residue/left-row.js';
 import type {LeftoverEntry} from '../residue/leftovers.js';
@@ -13,7 +13,11 @@ import type {Finding} from './state.js';
 const seenAs = (file: string): string => comparableFile(file) || '-';
 
 export const narrowPlan = (summary: AuditSummary) =>
-  summary.tier === undefined || summary.tier.tier === 'full' ?
+  (
+    summary.tier === undefined ||
+    summary.tier.tier === 'full' ||
+    summary.tier.isWholeBranch === true
+  ) ?
     undefined
   : summary.tier;
 

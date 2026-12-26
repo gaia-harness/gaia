@@ -94,8 +94,8 @@ export type Finding = {
    */
   discardedTestTargets?: string[];
   /**
-   * The accepted finding's summary, when a review's echo of its accept key
-   * settled this one though the two summaries differ.
+   * When set, the summary of the accepted finding that settled this one, which
+   * differs from its own.
    */
   echoedAccept?: string;
   failureScenario: string;
@@ -253,9 +253,12 @@ export type AuditState = {
    */
   isConflictPark?: boolean;
   /**
-   * The flow reached its end, so a park from here cut no stage short and a
-   * person's accepts may clear the head with nothing run again. Unset when HEAD
-   * moved during the run (`withMovedHead`).
+   * The run cut no stage short but at most the CI wait, or one that a wording
+   * check of the whole branch never runs, so a person's accepts
+   * may clear the head with nothing run again. Set at the flow's end
+   * (`settleLeftovers`), and by a park on leftovers or false wording
+   * (`parkOnLeftovers`, `parkOnFalseWording`), which can come before that wait.
+   * Unset when HEAD moved during the run (`withMovedHead`).
    */
   isEveryStageRun: boolean;
   /** Whether the pre-audit head's CI was waited out before the first push. */
@@ -321,7 +324,10 @@ export type AuditState = {
   tests: string[];
   /** The worthiness pass's tally, or why it could not run. */
   testValue: TestValueRecord | undefined;
-  /** The planned tier, set before the first review; absent runs in full. */
+  /**
+   * The planned tier, set before the first review, and on a rerun after an
+   * accepted park only when the wording check is still owed; absent runs in full.
+   */
   tier?: TierPlan;
   /**
    * Every accept recorded on this pull request when none can count: they

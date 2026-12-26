@@ -22,6 +22,7 @@ import {runLoopFlow, runLoopStagesAfterAcceptedPark} from './loop-flow.js';
 import {unacceptedAuthored} from './minor-rubric.js';
 import {
   isKeptDeferred,
+  isParkWordingUnread,
   parkedDescriptionFindings,
   parkedLeftovers,
   parkedMinors,
@@ -37,6 +38,7 @@ import {appendEvent} from './state.js';
 import {isMaintainerRepository} from './step-helpers.js';
 import {owedCommit} from './suite-owed.js';
 import {requireOwedSuite} from './suite.js';
+import {wholeBranchPlan} from './tier-wiki.js';
 import {planTier} from './tier.js';
 import type {TierPlan} from './tier.js';
 import type {AuditFlow} from './index.js';
@@ -100,8 +102,8 @@ export const auditFlow: AuditFlow = async (session) => {
   state.owedSuiteCommit = owedCommit(suiteContext);
   state.isAcceptUnavailable = isRecorderChanged(roots, preflight.preAuditHead);
 
-  // After a park that ran every stage, preflight decides whether an accept ends
-  // the run: one recorded since its read had no required check held to have a run,
+  // After a park with `isEveryStageRun` set, preflight decides whether an accept
+  // ends the run: one recorded since its read had no required check held to have a run,
   // so it settles nothing here and the run audits again.
   const accepted =
     (
@@ -115,9 +117,9 @@ export const auditFlow: AuditFlow = async (session) => {
       );
 
   // The same head and merge base the last run parked on, every stopping
-  // finding accepted by a person. After a park that ran every stage there is
-  // nothing to judge again, so no model call; a park that cut stages short
-  // still owes them.
+  // finding accepted by a person. After a park with `isEveryStageRun` set there
+  // is nothing to judge again, so no model call; after any other, the later
+  // stages run.
   if (accepted !== undefined) {
     // Every accept on this head, so one an earlier park of it collected still
     // reaches the record and the comment.
@@ -182,6 +184,19 @@ export const auditFlow: AuditFlow = async (session) => {
       await requireOwedSuite(suiteContext);
 
       return;
+    }
+
+    // Before the brief, which can stop the run: this run's record replaces the
+    // park's, so it must say the check is still owed.
+    if (
+      isParkWordingUnread({
+        ...acceptContext,
+        preAuditHead: preflight.preAuditHead,
+      })
+    ) {
+      state.tier = wholeBranchPlan(preflight.base, {
+        reason: 'the accepted park came before the wording check',
+      });
     }
   }
 
@@ -250,7 +265,8 @@ export const auditFlow: AuditFlow = async (session) => {
     temporaryRoot,
   };
 
-  // The rerun after an accepted park runs the stages it cut short in full.
+  // The rerun after an accepted park runs the stages it cut short in full, a
+  // wording check of the whole branch, planned above, included.
   if (accepted === undefined) {
     state.tier = planTier(context, {
       driver: options.recordedDriver ?? options.driver,

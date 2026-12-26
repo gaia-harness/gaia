@@ -2,18 +2,31 @@
  * The run's tier, planned before its first review. A rerun whose branch has a
  * reviewed record from this pull request on an ancestor head reviews only the
  * changes since the head that record's review read (`delta`); when every one
- * of them is non-instruction Markdown proven prose only after a clean record,
- * it runs the prose check alone (`prose`). Anything the plan cannot establish
- * is `full`: a wrong narrow tier skips the review of a change.
+ * of them is Markdown proven prose only, neither instruction prose
+ * (`instructionProseFor`) nor a page whose steps Claude executes, after a clean
+ * record, it runs the prose check alone (`prose`). A default run whose whole
+ * branch is a wiki wording change (`tier-wiki.ts`) takes the prose check too,
+ * with or without such a record. Anything the plan cannot establish is `full`: a
+ * wrong narrow tier skips the review of a change.
  */
 import {z} from 'zod';
 import path from 'node:path';
 import {readPathClasses} from './path-classes.js';
-import {auditRecordSchema, listRecords, recordDirectory} from './record.js';
+import type {PathClassesResult} from './path-classes.js';
+import {
+  auditRecordSchema,
+  isUnreadableRecordOf,
+  isUntiered,
+  isWholeWordingRecord,
+  listRecords,
+  newestFirst,
+  recordDirectory,
+} from './record.js';
 import type {AuditRecord, RecordFinding} from './record.js';
 import {securityRecordName} from './security-record.js';
 import {securitySeenName} from './security-seen.js';
 import type {FlowContext, RecordRoute} from './state.js';
+import {logEvent} from './state.js';
 import {git, parseJson} from './step-helpers.js';
 import {
   branchChangesSince,
@@ -21,18 +34,21 @@ import {
   whyRerunNeedsFullAudit,
 } from './tier-paths.js';
 import {whyNotProseTier} from './tier-prose.js';
+import {planWikiWording} from './tier-wiki.js';
 
 export {isTestFile} from './tier-prose.js';
 
 /** What a narrow run covers, and what it re-checks. */
 export type NarrowPlan = {
-  /** The head the seed's review read: the delta starts here. */
+  /** The head the seed's review read, or the merge base for the whole branch: the delta starts here. */
   ancestor: string;
   /** The seed's run ran the specialist route's stages: that route, or the full loop. */
   isSpecialistSeed: boolean;
-  /** The seed's leftovers no finding raised; absent when it recorded none. */
+  /** Planned from the merge base; only `leftovers` comes from an earlier record. */
+  isWholeBranch?: true;
+  /** The leftovers no finding raised, from the seed or, for the whole branch, the newest finished run; absent when the seed recorded none. */
   leftovers?: NonNullable<AuditRecord['leftovers']>;
-  /** The paths changed since `ancestor` that the branch's own diff holds. */
+  /** The paths changed since `ancestor` that the branch's own diff holds; empty on the rerun after an accepted park. */
   paths: string[];
   priorFindings: RecordFinding[];
   /** The head the seed's chain last ran a PR review on, when one did. */
@@ -134,12 +150,9 @@ const whySecurityHistory = (
 const isAncestor = (context: FlowContext, head: string): boolean =>
   git(context, 'merge-base', '--is-ancestor', head, 'HEAD').exitCode === 0;
 
-const pullRequestSchema = z.object({pr: z.number()});
-
 /**
  * The audit records of this pull request, and the files that cannot be read
- * and could be one of them. A file naming another pull request is not one,
- * whatever else it holds: another driver's records may carry other fields.
+ * and could be one of them (`isUnreadableRecordOf`).
  */
 const readRecords = (
   context: RecordsContext,
@@ -159,22 +172,13 @@ const readRecords = (
 
     if (parsed.success) {
       if (parsed.data.pr === context.pr) records.push(parsed.data);
-    } else {
-      const named = pullRequestSchema.safeParse(json);
-
-      if (!named.success || named.data.pr === context.pr) {
-        unreadable.push(name);
-      }
+    } else if (isUnreadableRecordOf(json, context.pr)) {
+      unreadable.push(name);
     }
   }
 
   return {records, unreadable};
 };
-
-const newestFirst = (records: readonly AuditRecord[]): AuditRecord[] =>
-  records.toSorted((first, second) =>
-    second.written_at.localeCompare(first.written_at)
-  );
 
 /** This pull request's newest record, on any head and with any verdict. */
 export const newestRecord = (
@@ -185,7 +189,8 @@ export const newestRecord = (
 /**
  * The newest record the main checkout's driver wrote for this pull request on
  * a strict ancestor of HEAD whose first review finished, never an interrupted
- * one, and which carries its standing findings.
+ * one, and which carries its standing findings. A wording check of the whole
+ * branch never seeds: it reviewed no code.
  */
 const findSeed = (
   context: FlowContext,
@@ -199,6 +204,7 @@ const findSeed = (
         record.driver === driver &&
         record.verdict !== 'interrupted' &&
         record.head !== head &&
+        !isWholeWordingRecord(record) &&
         record.reviewed === true &&
         record.reviewed_head !== undefined &&
         record.findings !== undefined
@@ -262,30 +268,45 @@ const whySeedUnusable = (
     );
 };
 
-/** Decides the run's tier; `driver` is the bundle a seed record must name. */
-export const planTier = (
-  context: FlowContext,
-  {driver, route}: {driver: string; route: RunRoute}
-): TierPlan => {
+type PlanInputs = {
+  classes: PathClassesResult & {ok: true};
+  records: readonly AuditRecord[];
+};
+
+type PlanInputsResult =
+  {inputs: PlanInputs; ok: true} | {ok: false; why: string};
+
+type PlanOptions = {
+  /** The bundle a seed record must name. */
+  driver: string;
+  route: RunRoute;
+};
+
+const unready = (why: string): PlanInputsResult => ({ok: false, why});
+
+/** What every narrow plan needs, or why the run cannot be narrow. */
+const readPlanInputs = (context: FlowContext): PlanInputsResult => {
   const names = listRecords(context);
 
-  if (names === undefined) return full('the audit records could not be listed');
+  if (names === undefined) {
+    return unready('the audit records could not be listed');
+  }
 
   const securityHistory =
     whySecurityHistory(context, names) ?? whyPrReviewHistory(context);
 
-  if (securityHistory !== undefined) return full(securityHistory);
+  if (securityHistory !== undefined) return unready(securityHistory);
 
   const {records, unreadable} = readRecords(context, names);
 
   if (unreadable.length > 0) {
-    return full(`a record could not be read: ${unreadable.join(', ')}`);
+    return unready(`a record could not be read: ${unreadable.join(', ')}`);
   }
 
   // A driver that wrote no tier wrote no security-seen marker either, so a
   // security finding its run raised and fixed left no trace.
-  if (records.some((record) => record.tier === undefined)) {
-    return full(
+  if (records.some((record) => isUntiered(record))) {
+    return unready(
       'an earlier run on this pull request predates the security-seen marker'
     );
   }
@@ -293,13 +314,21 @@ export const planTier = (
   const classes = readPathClasses(context.effects, context.machineryRoot);
 
   if (!classes.ok || classes.classes.isLegacy) {
-    return full('the merge base has no path classes');
+    return unready('the merge base has no path classes');
   }
 
   if (!hasDeltaPrompt(context)) {
-    return full('the merge base has no scoped review prompt');
+    return unready('the merge base has no scoped review prompt');
   }
 
+  return {inputs: {classes, records}, ok: true};
+};
+
+/** The plan from an earlier reviewed record on this pull request. */
+const planFromRecord = (
+  context: FlowContext,
+  {classes, driver, records, route}: PlanInputs & PlanOptions
+): TierPlan => {
   const seed = findSeed(context, {driver, records});
 
   if (seed?.reviewed_head === undefined || seed.findings === undefined) {
@@ -358,6 +387,30 @@ export const planTier = (
   }
 
   return {...scope, reason: `changes since ${since}`, tier: 'delta'};
+};
+
+/** Decides the run's tier. */
+export const planTier = (
+  context: FlowContext,
+  options: PlanOptions
+): TierPlan => {
+  const read = readPlanInputs(context);
+
+  if (!read.ok) return full(read.why);
+
+  const {inputs} = read;
+
+  // The prose tier runs no PR review, which the other routes ask for. The
+  // whole branch goes first: a plan from a record never parks on false wording.
+  if (options.route === 'default') {
+    const wiki = planWikiWording(context, inputs);
+
+    if (wiki.ok) return wiki.plan;
+
+    logEvent(context, {kind: 'wiki-wording-refused', why: wiki.why});
+  }
+
+  return planFromRecord(context, {...inputs, ...options});
 };
 
 /** The full plan a narrow one becomes mid-run, saying why. */

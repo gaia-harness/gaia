@@ -34,7 +34,7 @@ const UNNAMED_LEFTOVER: Leftover = {
   summary: 'an unnamed test that asserts nothing',
 };
 
-// The record of a park that ran every stage, with `findings` added and
+// The record of a park with `isEveryStageRun` set, with `findings` added and
 // `leftovers` set, and the rerun that accepting the whole park ends.
 // `interrupted` is what each run between the two held when it was interrupted.
 const rerunOnAccepts = async (

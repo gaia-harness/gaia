@@ -259,7 +259,8 @@ const adoptCarried = (
       finding.outcome = 'open';
       finding.notes.push('parked past its scope budget: tried again');
     } else if (accept.finding.summary !== finding.summary) {
-      // Only the echoed key matched: the comment shows both summaries.
+      // Only the echoed key, or a prose finding's quoted text, matched: the
+      // comment shows both summaries.
       finding.echoedAccept = accept.finding.summary;
     }
   }

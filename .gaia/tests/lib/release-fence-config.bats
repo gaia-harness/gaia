@@ -119,8 +119,9 @@ manifest_keys() {
   staging="$BATS_TEST_TMPDIR/staging"
   mkdir -p "$staging/.gaia/audit"
   cp "$REPO_ROOT/$classes" "$staging/$classes"
-  # The source carries both keys, so the strip below has something to remove.
+  # The source carries every key, so the strip below has something to remove.
   [ "$(jq -r '.maintainerAudited | length' "$staging/$classes")" -gt 0 ]
+  [ "$(jq -r '.maintainerExecutedWiki | length' "$staging/$classes")" -gt 0 ]
   [ "$(jq -r '.maintainerSpecialist | length' "$staging/$classes")" -gt 0 ]
   block="$(awk '
     /^  - type: /{ if (keep) exit; inblock = ($0 == "  - type: json-strip"); buf = ""; next }
@@ -130,12 +131,13 @@ manifest_keys() {
     END { if (keep) printf "%s", buf }
   ' "$REPO_ROOT/.gaia/release-scrub.yml")"
   printf '%s\n' "$block" | grep -qF '"maintainerAudited"'
+  printf '%s\n' "$block" | grep -qF '"maintainerExecutedWiki"'
   printf '%s\n' "$block" | grep -qF '"maintainerSpecialist"'
   config="$BATS_TEST_TMPDIR/scrub.yml"
   printf 'transforms:\n  - type: json-strip\n%s\n' "$block" > "$config"
   run "$MAINTAINER_CLI" release scrub "$staging" --config "$config"
   [ "$status" -eq 0 ]
-  [ "$(jq -r 'has("maintainerAudited") or has("maintainerSpecialist")' "$staging/$classes")" = false ]
+  [ "$(jq -r 'has("maintainerAudited") or has("maintainerExecutedWiki") or has("maintainerSpecialist")' "$staging/$classes")" = false ]
   grep -qF '.gaia/cli/src' "$staging/$classes" && return 1
-  [ "$(jq -c 'del(.maintainerAudited, .maintainerSpecialist)' "$REPO_ROOT/$classes")" = "$(jq -c . "$staging/$classes")" ]
+  [ "$(jq -c 'del(.maintainerAudited, .maintainerExecutedWiki, .maintainerSpecialist)' "$REPO_ROOT/$classes")" = "$(jq -c . "$staging/$classes")" ]
 }

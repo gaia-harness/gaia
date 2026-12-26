@@ -50,9 +50,11 @@ const withoutNotes = (value: unknown): unknown =>
 export const PATH_CLASS_KEYS = [
   'app',
   'audited',
+  'executedWiki',
   'instruction',
   'lightHardFull',
   'maintainerAudited',
+  'maintainerExecutedWiki',
   'maintainerSpecialist',
   'outOfScope',
   'releaseSkip',
@@ -63,9 +65,11 @@ export const PATH_CLASS_KEYS = [
 const pathClassesShape = {
   app: globs,
   audited: globs,
+  executedWiki: globs,
   instruction: globs,
   lightHardFull: globs,
   maintainerAudited: globs,
+  maintainerExecutedWiki: globs,
   maintainerSpecialist: globs,
   outOfScope: globs,
   releaseSkip: globs,
@@ -107,6 +111,11 @@ export type PathClassesResult =
   {classes: PathClasses; ok: true} | {message: string; ok: false};
 
 type PathClasses = {
+  /**
+   * The wiki pages whose steps Claude executes; undefined when the file has no
+   * such list, so no page can be told to be off it.
+   */
+  executedWiki?: readonly string[];
   /** The instruction files Claude reads and follows; empty from a legacy file. */
   instruction: readonly string[];
   /** Read from a legacy signal file: only the specialist globs are known. */
@@ -206,14 +215,22 @@ export const readPathClasses = (
     return invalid(PATH_CLASSES_FILE, schemaDetail(parsed.error));
   }
 
+  const {
+    executedWiki,
+    instruction,
+    maintainerExecutedWiki,
+    maintainerSpecialist,
+    specialist,
+  } = parsed.data;
+
   return {
     classes: {
-      instruction: parsed.data.instruction ?? [],
+      ...(executedWiki ?
+        {executedWiki: [...executedWiki, ...(maintainerExecutedWiki ?? [])]}
+      : {}),
+      instruction: instruction ?? [],
       isLegacy: false,
-      specialist: [
-        ...(parsed.data.specialist ?? []),
-        ...(parsed.data.maintainerSpecialist ?? []),
-      ],
+      specialist: [...(specialist ?? []), ...(maintainerSpecialist ?? [])],
     },
     ok: true,
   };

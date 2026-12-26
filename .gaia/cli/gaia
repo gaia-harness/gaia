@@ -24164,7 +24164,7 @@ var auditRecordSchema = external_exports.strictObject({
       summary: external_exports.string().optional()
     })
   ).optional(),
-  /** The earlier head a delta or prose run planned from. */
+  /** The earlier head, or the merge base, a delta or prose run planned from. */
   ancestor: sha.optional(),
   audit_folder: external_exports.string(),
   base: external_exports.string(),
@@ -24185,6 +24185,8 @@ var auditRecordSchema = external_exports.strictObject({
    */
   park: external_exports.strictObject({
     findings: external_exports.array(recordFindingSchema).optional(),
+    /** That park came before the wording check of the whole branch had run. */
+    is_wording_unread: external_exports.literal(true).optional(),
     leftovers: recordLeftoversSchema.optional(),
     route: external_exports.literal(recordRoutes),
     withheld_deferred: external_exports.number().int().positive().optional()
@@ -24195,10 +24197,35 @@ var auditRecordSchema = external_exports.strictObject({
   pr_reviewed_head: sha.optional(),
   reason: external_exports.string(),
   /**
+   * The findings not about wording that the records this one replaced at the
+   * same head left, fixed or standing, less those a clean code review among
+   * them settled. Only the choice of the wiki wording route reads them.
+   */
+  replaced_findings: external_exports.array(recordFindingSchema).optional(),
+  /**
+   * When the newest clean code review among the records this one replaced at
+   * the same head was written: it still settles what other records left. Only
+   * the choice of the wiki wording route reads it.
+   */
+  replaced_review_at: external_exports.iso.datetime().optional(),
+  /**
+   * A record this one replaced at the same head could not be read, or named no
+   * findings or tier, so what it left is unknown until a code review ends
+   * clean. Only the choice of the wiki wording route reads it.
+   */
+  replaced_unreadable: external_exports.literal(true).optional(),
+  /**
+   * A record this one replaced at the same head named no tier, so its driver
+   * wrote no security-seen marker. No later run narrows its plan, whatever a
+   * code review has read since.
+   */
+  replaced_untiered: external_exports.literal(true).optional(),
+  /**
    * The run's first review finished, and so did the specialist review of a
    * default run that escalated, with no security finding raised and HEAD not
    * moved during the run: the pull request up to `reviewed_head` was reviewed
-   * and a later run may start there.
+   * and a later run may start there, unless this run was a wording check of the
+   * whole branch.
    */
   reviewed: external_exports.boolean().optional(),
   reviewed_head: sha.optional(),
@@ -24219,6 +24246,29 @@ var auditRecordSchema = external_exports.strictObject({
   withheld_deferred: external_exports.number().int().positive().optional(),
   written_at: external_exports.iso.datetime()
 });
+var isCodeReviewed = ({ reviewed, tier }) => tier !== "prose" && reviewed === true;
+var isWholeWordingRecord = ({
+  ancestor,
+  base,
+  tier
+}) => tier === "prose" && ancestor === base;
+var isLeftUnknown = ({
+  findings,
+  replaced_unreadable: isReplacedUnreadable,
+  tier
+}) => isReplacedUnreadable === true || findings === void 0 || tier === void 0;
+var isUntiered = ({
+  replaced_untiered: isReplacedUntiered,
+  tier
+}) => isReplacedUntiered === true || tier === void 0;
+var pullRequestSchema = external_exports.object({ pr: external_exports.number() });
+var isUnreadableRecordOf = (json2, pr) => {
+  const named = pullRequestSchema.safeParse(json2);
+  return !auditRecordSchema.safeParse(json2).success && (!named.success || named.data.pr === pr);
+};
+var newestFirst = (records) => records.toSorted(
+  (first, second) => second.written_at.localeCompare(first.written_at)
+);
 var recordDirectory = (mainRoot) => path4.join(mainRoot, ".gaia/local/protected/audit");
 var listRecords = ({
   effects,
@@ -28670,7 +28720,8 @@ var shortened = (text) => {
 // src/residue/left-row.ts
 var FOLDED_DETAIL_CLOSE = "</details>";
 var ROW_FOLD_OPEN = "<details><summary>Impact and suggested fix</summary>";
-var DRIVER_PROSE_PREFIX = "prose on a driver hunk";
+var PROSE_CHECK_PREFIX = "prose check";
+var PROSE_CHECK_OPENING = String.raw`(?:${PROSE_CHECK_PREFIX}|prose on a driver hunk) \(`;
 var SEVERITY_DOTS = {
   Critical: "\u{1F6A8}",
   Major: "\u{1F534}",
@@ -28682,15 +28733,15 @@ var LOOK_FIELD_SPLIT = new RegExp(
   String.raw`\*\*(${LOOK_FIELD_LABELS.join("|")}):\*\*`
 );
 var rowText = (text) => oneLine(text).replaceAll(new RegExp(LOOK_FIELD_SPLIT, "g"), "**$1**:");
-var DRIVER_PROSE_QUOTE = new RegExp(
-  String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
+var PROSE_CHECK_QUOTE = new RegExp(
+  String.raw`(?<=^${PROSE_CHECK_OPENING}[^)]*\): ").*?(?="(?: Fix: |$))`
 );
 var QUOTED_SPAN = /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
 var leadOf = (problem) => problem.slice(
   0,
   firstSentence(
     // The quote marks stay: one opens a sentence.
-    problem.replace(DRIVER_PROSE_QUOTE, (quoted2) => "_".repeat(quoted2.length)).replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', "_")).replaceAll(/(?<=(['/]))"(?=\1)/g, "_").replaceAll(
+    problem.replace(PROSE_CHECK_QUOTE, (quoted2) => "_".repeat(quoted2.length)).replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', "_")).replaceAll(/(?<=(['/]))"(?=\1)/g, "_").replaceAll(
       QUOTED_SPAN,
       (span, quoted2) => new RegExp("\\p{N}$", "u").test(quoted2) && /[.!?]\s/.test(quoted2) ? span : `"${"_".repeat(quoted2.length)}"`
     )
@@ -30409,6 +30460,43 @@ var settleDispute = async (context, finding, reason) => {
   });
 };
 
+// src/audit/prose-summary.ts
+var PROSE_CRITERIA = [
+  "accurate",
+  "brief",
+  "consistent",
+  "leading-words",
+  "no-op",
+  "truthful"
+];
+var proseSummary = ({ criterion, fix, text }) => `${PROSE_CHECK_PREFIX} (${criterion}): "${text}" Fix: ${fix}`;
+var PROSE_OPENING = new RegExp(`^${PROSE_CHECK_OPENING}`);
+var isProseSummary = (summary) => PROSE_OPENING.test(summary);
+var PROSE_SUMMARY = new RegExp(
+  String.raw`^${PROSE_CHECK_OPENING}([^)]*)\): "([\s\S]*?)" Fix: `
+);
+var readProseSummary = (summary) => {
+  const [, criterion, text] = PROSE_SUMMARY.exec(summary) ?? [];
+  return criterion === void 0 || text === void 0 ? void 0 : { criterion: criterion.trim().toLowerCase(), text };
+};
+var STYLE_CRITERIA = /* @__PURE__ */ new Set(["brief", "leading-words", "no-op"]);
+var WORDING_WEIGHT = { always: 2, ifAuthored: 1, never: 0 };
+var wordingWeight = (summary) => {
+  const criterion = readProseSummary(summary)?.criterion;
+  if (criterion === void 0 || criterion === "consistent") {
+    return WORDING_WEIGHT.always;
+  }
+  return STYLE_CRITERIA.has(criterion) ? WORDING_WEIGHT.never : WORDING_WEIGHT.ifAuthored;
+};
+var isSameProseQuote = (accepted, raised) => {
+  const before = readProseSummary(accepted);
+  const now = readProseSummary(raised);
+  if (before === void 0 || now === void 0) return false;
+  const quote = onOneLine(now.text);
+  return quote !== "" && quote === onOneLine(before.text) && now.criterion === before.criterion;
+};
+var isSameProseDefect = (accepted, raised) => readProseSummary(raised)?.criterion !== "consistent" && isSameProseQuote(accepted, raised);
+
 // src/audit/accept.ts
 var stoppingFindingSchema = external_exports.object({
   file: external_exports.string(),
@@ -30436,7 +30524,7 @@ var stoppingFileSchema = external_exports.object({
   head: external_exports.string(),
   /** A requirement conflict parked the run, so `findings` holds only the conflicts. */
   isConflictPark: external_exports.boolean().optional(),
-  /** False when the park cut a stage short or HEAD moved during the run. */
+  /** The run cut short no stage an accept still owes; see `AuditState`. */
   isEveryStageRun: external_exports.boolean(),
   /**
    * The findings of an accepted park that a later run at this head left in
@@ -30544,7 +30632,7 @@ var isAcceptKey = (accepts, id, file2) => accepts.some(
 var matchingAccept = (accepts, { file: file2, id, isFlaggedSecurity, isSecurity, severity, summary }) => accepts.find((accept2) => {
   const { finding } = accept2;
   const isEchoed = !isSecurity && isFlaggedSecurity !== true && acceptKey(accept2) === id;
-  const isSameContent2 = (file2 !== "" || finding.id === id) && finding.summary === summary;
+  const isSameContent2 = finding.summary === summary ? file2 !== "" || finding.id === id : file2 !== "" && isSameProseDefect(finding.summary, summary);
   return finding.file === file2 && (isEchoed || isSameContent2) && isWithinSeverity({ severity }, finding);
 });
 var isAcceptedFinding = (accepts, finding) => matchingAccept(accepts, finding) !== void 0;
@@ -32095,9 +32183,11 @@ var withoutNotes = (value) => typeof value === "object" && value !== null && !Ar
 var pathClassesShape = {
   app: globs,
   audited: globs,
+  executedWiki: globs,
   instruction: globs,
   lightHardFull: globs,
   maintainerAudited: globs,
+  maintainerExecutedWiki: globs,
   maintainerSpecialist: globs,
   outOfScope: globs,
   releaseSkip: globs,
@@ -32184,14 +32274,19 @@ var readPathClasses = (effects, machineryRoot) => {
   if (!parsed.success) {
     return invalid(PATH_CLASSES_FILE, schemaDetail(parsed.error));
   }
+  const {
+    executedWiki,
+    instruction,
+    maintainerExecutedWiki,
+    maintainerSpecialist,
+    specialist: specialist2
+  } = parsed.data;
   return {
     classes: {
-      instruction: parsed.data.instruction ?? [],
+      ...executedWiki ? { executedWiki: [...executedWiki, ...maintainerExecutedWiki ?? []] } : {},
+      instruction: instruction ?? [],
       isLegacy: false,
-      specialist: [
-        ...parsed.data.specialist ?? [],
-        ...parsed.data.maintainerSpecialist ?? []
-      ]
+      specialist: [...specialist2 ?? [], ...maintainerSpecialist ?? []]
     },
     ok: true
   };
@@ -34412,8 +34507,18 @@ var isTextMovedAcross = (before, after) => {
     return pairs.some(([x, y]) => x < offset !== y < current);
   });
 };
-var whyNotMarkdownProse = (file2, before, after) => {
-  if (frontmatterOf(before) !== frontmatterOf(after)) {
+var UPDATED_LINE = /^updated: (['"]?)\d{4}-\d{2}-\d{2}\1[ \t]*$/gm;
+var withoutUpdatedDate = (frontmatter) => frontmatter.replaceAll(UPDATED_LINE, "updated:");
+var whyNotMarkdownProse = ({
+  after,
+  before,
+  file: file2,
+  isUpdatedDateAllowed = false
+}) => {
+  const [oldFrontmatter, currentFrontmatter] = [before, after].map(
+    (text) => isUpdatedDateAllowed ? withoutUpdatedDate(frontmatterOf(text)) : frontmatterOf(text)
+  );
+  if (oldFrontmatter !== currentFrontmatter) {
     return `${file2} changes its frontmatter`;
   }
   const old = markdownDirectives(before);
@@ -34433,23 +34538,36 @@ var DATA_MARKDOWN = [
   /(?:^|\/)(?:[\w-]*fixtures?|__\w+__|tests?|specs?|testdata|snapshots?|e2e)\//i,
   /(?:^|\/)CHANGELOG\.md$/i
 ];
-var whyNotProse = ({
-  after,
-  before,
-  file: file2
-}) => {
+var whyNotProse = (candidate2) => {
+  const { file: file2 } = candidate2;
   if (!file2.endsWith(".md")) return `${file2} is not Markdown`;
-  return file2 === PAGE_RELATIVE_PATH || DATA_MARKDOWN.some((pattern2) => pattern2.test(file2)) ? `${file2} is Markdown that code reads as data` : whyNotMarkdownProse(file2, before, after);
+  return file2 === PAGE_RELATIVE_PATH || DATA_MARKDOWN.some((pattern2) => pattern2.test(file2)) ? `${file2} is Markdown that code reads as data` : whyNotMarkdownProse(candidate2);
 };
 
 // src/audit/tier-prose.ts
 var TEST_FILE2 = /(?:(?:^|[._-])(?:(?:test|spec|e2e)\.[cm]?[jt]sx?|test\.(?:py|go|rb|sh))|\.bats|^test_.*\.(?:py|rb|sh)|^(?:tests|conftest)\.py|_spec\.rb)$/;
 var isTestFile = (file2) => TEST_FILE2.test(path42.posix.basename(file2));
-var isBesideTest = (context, file2) => {
-  const folder = path42.posix.dirname(file2);
+var hasTestFile = (context, folder) => {
   const listed = git(context, "ls-files", "-z", "--", `:(literal)${folder}`);
   if (listed.exitCode !== 0) return void 0;
   return listed.stdout.split("\0").some((entry) => path42.posix.dirname(entry) === folder && isTestFile(entry));
+};
+var whyBesideTest = (context, paths) => {
+  const fileByFolder = new Map(
+    paths.map((file2) => [path42.posix.dirname(file2), file2])
+  );
+  for (const [folder, file2] of fileByFolder) {
+    if (hasTestFile(context, folder) !== false) {
+      return `${file2} sits beside a test file, or its folder cannot be listed`;
+    }
+  }
+  return void 0;
+};
+var whyModesUnprovable = (context, { ancestor, paths }) => {
+  const unprovable = unprovableModePaths(context, `${ancestor}..HEAD`);
+  if (unprovable === void 0) return "the file modes could not be read";
+  const relinked = paths.find((file2) => unprovable.has(file2));
+  return relinked === void 0 ? void 0 : `${relinked} changes its file mode, or is a link or submodule`;
 };
 var whyNotProseTier = (context, {
   ancestor,
@@ -34460,13 +34578,15 @@ var whyNotProseTier = (context, {
   if (merges.exitCode !== 0 || merges.stdout.trim() !== "") {
     return "a merge commit is in the delta";
   }
-  const unprovable = unprovableModePaths(context, `${ancestor}..HEAD`);
-  if (unprovable === void 0) return "the file modes could not be read";
+  const modes = whyModesUnprovable(context, { ancestor, paths });
+  if (modes !== void 0) return modes;
   const isInstruction = instructionProseFor(context, classes);
+  const isExecuted = globMatcher(
+    classes.ok ? classes.classes.executedWiki ?? [] : []
+  );
   for (const file2 of paths) {
-    if (unprovable.has(file2)) {
-      return `${file2} changes its file mode, or is a link or submodule`;
-    }
+    if (isExecuted(file2))
+      return `${file2} is a page whose steps Claude executes`;
     if (isInstruction(file2)) return `${file2} is instruction prose`;
     const why = whyNotProse({
       after: showAt(context, "HEAD", file2),
@@ -34474,11 +34594,142 @@ var whyNotProseTier = (context, {
       file: file2
     });
     if (why !== void 0) return why;
-    if (isBesideTest(context, file2) !== false) {
-      return `${file2} sits beside a test file, or its folder cannot be listed`;
-    }
   }
-  return void 0;
+  return whyBesideTest(context, paths);
+};
+
+// src/audit/tier-wiki.ts
+var WIKI = "wiki/";
+var REPORTS = "wiki/meta/";
+var STATE_FILE = "wiki/.state.json";
+var isSameShape = (before, after) => {
+  if (isRecord(before) && isRecord(after)) {
+    const keys = Object.keys(before);
+    return keys.length === Object.keys(after).length && keys.every(
+      (key) => Object.hasOwn(after, key) && isSameShape(before[key], after[key])
+    );
+  }
+  if (typeof before === "object" || typeof after === "object") {
+    return JSON.stringify(before) === JSON.stringify(after);
+  }
+  return typeof before === typeof after;
+};
+var whyNotNewValues = (before, after) => {
+  const [old, current] = [before, after].map((text) => parseJson(text ?? ""));
+  return isRecord(old) && isRecord(current) && isSameShape(old, current) ? void 0 : `${STATE_FILE} changes more than the values of its keys, or does not parse`;
+};
+var whyNotWikiWording = (context, file2) => {
+  if (file2.startsWith(REPORTS) && file2.endsWith(".md")) return void 0;
+  const after = showAt(context, "HEAD", file2);
+  const before = showAt(context, context.base, file2);
+  if (file2 === STATE_FILE) return whyNotNewValues(before, after);
+  return before === void 0 || after === void 0 ? `${file2} is added or deleted, or cannot be read` : whyNotProse({ after, before, file: file2, isUpdatedDateAllowed: true });
+};
+var whyNotReread = (own2, records) => {
+  const {
+    findings,
+    park: park3,
+    replaced_findings: replaced = park3?.findings ?? [],
+    replaced_unreadable: isReplacedUnreadable,
+    written_at: writtenAt
+  } = own2;
+  if (findings === void 0) {
+    return "an earlier record does not say what it left standing";
+  }
+  const reviewAges = records.flatMap((record2) => [
+    ...record2.verdict === "clean" && isCodeReviewed(record2) ? [record2.written_at] : [],
+    ...record2 === own2 || record2.replaced_review_at === void 0 ? [] : [record2.replaced_review_at]
+  ]).map((reviewedAt) => reviewedAt.localeCompare(writtenAt));
+  const isProven = reviewAges.some((age) => age >= 0);
+  const isReviewedLater = reviewAges.some((age) => age > 0);
+  if (isReplacedUnreadable === true && !isProven) {
+    return "an earlier run replaced a record that could not be read or does not say what it left";
+  }
+  const unsettled = [
+    ...findings.filter(
+      ({ outcome }) => outcome === "fixed" ? !isProven : !isReviewedLater
+    ),
+    ...isProven ? [] : replaced
+  ];
+  return unsettled.every(({ summary }) => isProseSummary(summary)) ? void 0 : "an earlier run left a finding unsettled that is not about wording";
+};
+var whyNotWikiBranch = (context, {
+  executedWiki,
+  instruction,
+  paths,
+  records
+}) => {
+  for (const record2 of records) {
+    const why = whyNotReread(record2, records);
+    if (why !== void 0) return why;
+  }
+  const outside = paths.find((file2) => !file2.startsWith(WIKI));
+  if (outside !== void 0) return `${outside} is not a wiki file`;
+  const isFollowed = globMatcher([...executedWiki, ...instruction]);
+  const followed = paths.find((file2) => isFollowed(file2));
+  if (followed !== void 0) {
+    return `${followed} is an instruction file, or a page whose steps Claude executes`;
+  }
+  const modes = whyModesUnprovable(context, { ancestor: context.base, paths });
+  if (modes !== void 0) return modes;
+  for (const file2 of paths) {
+    const why = whyNotWikiWording(context, file2);
+    if (why !== void 0) return why;
+  }
+  return whyBesideTest(context, paths) ?? fullAuditNeeds(context, paths)[0]?.reason;
+};
+var leftoversToKeep = (records) => {
+  const [newest] = newestFirst(records).flatMap(
+    (record2) => record2.verdict === "interrupted" ? record2.park ?? [] : record2
+  );
+  return (newest?.leftovers ?? []).filter(
+    (row) => !row.class.startsWith("audit-prose-")
+  );
+};
+var wholeBranchPlan = (base, {
+  reason,
+  ...rest
+}) => ({
+  ancestor: base,
+  isSpecialistSeed: false,
+  isWholeBranch: true,
+  paths: [],
+  priorFindings: [],
+  reason,
+  tier: "prose",
+  ...rest
+});
+var refused = (why) => ({ ok: false, why });
+var planWikiWording = (context, {
+  classes,
+  records
+}) => {
+  const { executedWiki, instruction } = classes.classes;
+  if (executedWiki === void 0 || instruction.length === 0) {
+    return refused(
+      "the merge base lists no executed wiki pages, or no instruction files"
+    );
+  }
+  const paths = changedPaths3(context, `${context.base}...HEAD`);
+  if (paths === void 0) {
+    return refused("the changed paths could not be read");
+  }
+  if (paths.length === 0) return refused("the branch changes nothing");
+  const why = whyNotWikiBranch(context, {
+    executedWiki,
+    instruction,
+    paths,
+    records
+  });
+  if (why !== void 0) return refused(why);
+  return {
+    ok: true,
+    plan: wholeBranchPlan(context.base, {
+      leftovers: leftoversToKeep(records),
+      paths,
+      reason: "the whole branch is wiki wording"
+    })
+  };
 };
 
 // src/audit/tier.ts
@@ -34528,7 +34779,6 @@ var whySecurityHistory = (context, names) => {
   return parsed.data.findings.length > 0 ? "the security record holds a finding" : void 0;
 };
 var isAncestor = (context, head) => git(context, "merge-base", "--is-ancestor", head, "HEAD").exitCode === 0;
-var pullRequestSchema = external_exports.object({ pr: external_exports.number() });
 var readRecords = (context, names) => {
   const directory = recordDirectory(context.mainRoot);
   const records = [];
@@ -34542,24 +34792,18 @@ var readRecords = (context, names) => {
     const parsed = auditRecordSchema.safeParse(json2);
     if (parsed.success) {
       if (parsed.data.pr === context.pr) records.push(parsed.data);
-    } else {
-      const named = pullRequestSchema.safeParse(json2);
-      if (!named.success || named.data.pr === context.pr) {
-        unreadable2.push(name);
-      }
+    } else if (isUnreadableRecordOf(json2, context.pr)) {
+      unreadable2.push(name);
     }
   }
   return { records, unreadable: unreadable2 };
 };
-var newestFirst = (records) => records.toSorted(
-  (first, second) => second.written_at.localeCompare(first.written_at)
-);
 var newestRecord = (context) => newestFirst(readRecords(context, listRecords(context) ?? []).records)[0];
 var findSeed = (context, { driver, records }) => {
   const head = git(context, "rev-parse", "HEAD").stdout.trim();
   return newestFirst(
     records.filter(
-      (record2) => record2.driver === driver && record2.verdict !== "interrupted" && record2.head !== head && record2.reviewed === true && record2.reviewed_head !== void 0 && record2.findings !== void 0
+      (record2) => record2.driver === driver && record2.verdict !== "interrupted" && record2.head !== head && !isWholeWordingRecord(record2) && record2.reviewed === true && record2.reviewed_head !== void 0 && record2.findings !== void 0
     )
   ).find(
     (record2) => isAncestor(context, record2.head) && isAncestor(context, record2.reviewed_head ?? record2.head)
@@ -34584,27 +34828,33 @@ var whySeedUnusable = (seed, { records, route }) => {
   const { isUsable: isUsable2, kind } = SEEDS_BY_RUN_ROUTE[route];
   return isUsable2(seed.route) ? void 0 : `the earlier record was not a ${kind} audit`;
 };
-var planTier = (context, { driver, route }) => {
+var unready = (why) => ({ ok: false, why });
+var readPlanInputs = (context) => {
   const names = listRecords(context);
-  if (names === void 0) return full("the audit records could not be listed");
+  if (names === void 0) {
+    return unready("the audit records could not be listed");
+  }
   const securityHistory = whySecurityHistory(context, names) ?? whyPrReviewHistory(context);
-  if (securityHistory !== void 0) return full(securityHistory);
+  if (securityHistory !== void 0) return unready(securityHistory);
   const { records, unreadable: unreadable2 } = readRecords(context, names);
   if (unreadable2.length > 0) {
-    return full(`a record could not be read: ${unreadable2.join(", ")}`);
+    return unready(`a record could not be read: ${unreadable2.join(", ")}`);
   }
-  if (records.some((record2) => record2.tier === void 0)) {
-    return full(
+  if (records.some((record2) => isUntiered(record2))) {
+    return unready(
       "an earlier run on this pull request predates the security-seen marker"
     );
   }
   const classes = readPathClasses(context.effects, context.machineryRoot);
   if (!classes.ok || classes.classes.isLegacy) {
-    return full("the merge base has no path classes");
+    return unready("the merge base has no path classes");
   }
   if (!hasDeltaPrompt(context)) {
-    return full("the merge base has no scoped review prompt");
+    return unready("the merge base has no scoped review prompt");
   }
+  return { inputs: { classes, records }, ok: true };
+};
+var planFromRecord = (context, { classes, driver, records, route }) => {
   const seed = findSeed(context, { driver, records });
   if (seed?.reviewed_head === void 0 || seed.findings === void 0) {
     return full("no earlier reviewed record on this branch");
@@ -34641,6 +34891,17 @@ var planTier = (context, { driver, route }) => {
     return { ...scope, reason: `prose only since ${since}`, tier: "prose" };
   }
   return { ...scope, reason: `changes since ${since}`, tier: "delta" };
+};
+var planTier = (context, options) => {
+  const read = readPlanInputs(context);
+  if (!read.ok) return full(read.why);
+  const { inputs } = read;
+  if (options.route === "default") {
+    const wiki = planWikiWording(context, inputs);
+    if (wiki.ok) return wiki.plan;
+    logEvent(context, { kind: "wiki-wording-refused", why: wiki.why });
+  }
+  return planFromRecord(context, { ...inputs, ...options });
 };
 var widenedPlan = (reason) => full(reason);
 
@@ -37370,7 +37631,7 @@ var withoutSingleQuoted = (text) => text.replaceAll(
 );
 var withoutQuoted = (text) => withoutSingleQuoted(
   withoutStrayBacktick(
-    text.replace(DRIVER_PROSE_QUOTE, (quoted2) => blanked(quoted2.length))
+    text.replace(PROSE_CHECK_QUOTE, (quoted2) => blanked(quoted2.length))
   ).replaceAll(
     new RegExp(CODE_SPAN, "g"),
     (span, fence2) => `${fence2}${blanked(span.length - 2 * fence2.length)}${fence2}`
@@ -40543,9 +40804,17 @@ var foldTriedMinors = (context, found) => {
 };
 
 // src/audit/prose-repeats.ts
-var quotedText = ({ summary }) => DRIVER_PROSE_QUOTE.exec(onOneLine(summary))?.[0];
+var quotedText = ({ summary }) => PROSE_CHECK_QUOTE.exec(onOneLine(summary))?.[0];
 var NO_FIX_LANDED = "no fix of it landed";
-var isUntried = ({ notes }) => notes.some((note) => note.endsWith(NO_FIX_LANDED));
+var FIX_COMMITTED_NOTHING = "its fix committed nothing";
+var isUntried = ({ notes }) => notes.some(
+  (note) => note.endsWith(NO_FIX_LANDED) || note.endsWith(FIX_COMMITTED_NOTHING)
+);
+var isParkKept = (entry, raised) => {
+  const entryWeight = wordingWeight(entry.summary);
+  const raisedWeight = wordingWeight(raised.summary);
+  return isUntried(entry) ? raisedWeight >= entryWeight : raisedWeight <= entryWeight;
+};
 var foldRepeats = (context, raised) => {
   const left = context.state.findings.filter(
     (finding) => finding.source === PROSE_SOURCE && LEFT_STANDING.includes(finding.outcome) && !raised.includes(finding) && !isCarried(context, finding)
@@ -40555,7 +40824,7 @@ var foldRepeats = (context, raised) => {
   for (const finding of raised) {
     const text = quotedText(finding);
     const prior = left.find(
-      (entry) => text !== void 0 && quotedText(entry) === text && entry.file === finding.file && isSameLine(context, entry, finding)
+      (entry) => text !== void 0 && quotedText(entry) === text && isParkKept(entry, finding) && entry.file === finding.file && isSameLine(context, entry, finding)
     );
     if (prior !== void 0 && isUntried(prior)) {
       finding.notes.push(`raised before as ${prior.id}`);
@@ -40574,7 +40843,7 @@ var foldRepeats = (context, raised) => {
 var proseOutputSchema = external_exports.object({
   findings: external_exports.array(
     external_exports.object({
-      criterion: external_exports.string(),
+      criterion: external_exports.literal(PROSE_CRITERIA),
       file: external_exports.string(),
       fix: external_exports.string(),
       line: external_exports.number().int(),
@@ -40668,7 +40937,7 @@ var recordProse = (context, { range, reported: answered, step }) => {
       file: file2,
       line,
       severity: "Minor",
-      summary: `${DRIVER_PROSE_PREFIX} (${criterion}): "${text}" Fix: ${fix}`
+      summary: proseSummary({ criterion, fix, text })
     },
     fix
   }));
@@ -40695,7 +40964,7 @@ var recordLeft = (context, found, why) => {
   const left = found.filter(({ outcome }) => outcome === "open");
   for (const finding of left) {
     finding.outcome = "recorded";
-    finding.notes.push(`${DRIVER_PROSE_PREFIX}: recorded, ${why}`);
+    finding.notes.push(`${PROSE_CHECK_PREFIX}: recorded, ${why}`);
   }
   if (left.length > 0) {
     logEvent(context, { count: left.length, kind: "prose-recorded", why });
@@ -40732,7 +41001,7 @@ var proseLoop = async (context, { budget, gate, range: firstRange, stem }, steps
       found
     );
     if (!fix.isCommitted) {
-      recordLeft(context, found, "its fix committed nothing");
+      recordLeft(context, found, FIX_COMMITTED_NOTHING);
       return span;
     }
     await gate(fix, `final-${step}`);
@@ -42643,8 +42912,11 @@ var acceptedDefects = (accepts) => accepts.flatMap((accept2, index) => {
   );
   return accepts.indexOf(same[0] ?? accept2) === index ? [defectOf(accept2, same)] : [];
 });
+var isSameQuoteIn = (accepts, { file: file2, summary }) => file2 !== "" && accepts.some(
+  ({ finding }) => finding.file === file2 && isSameProseQuote(finding.summary, summary)
+);
 var findingsOn = ({ accept: accept2, accepts }, findings) => findings.filter(
-  (finding) => isSameContent(accept2.finding, finding) || isAcceptedFinding(accepts, finding)
+  (finding) => isSameContent(accept2.finding, finding) || isAcceptedFinding(accepts, finding) || readProseSummary(finding.summary)?.criterion === "consistent" && isSameQuoteIn(accepts, finding)
 );
 var findingsEnding = (defect, findings) => defect.count > 1 ? [] : findingsOn(defect, findings);
 
@@ -42652,22 +42924,57 @@ var findingsEnding = (defect, findings) => defect.count > 1 ? [] : findingsOn(de
 var isOnCode = (finding) => finding.id !== void 0 && finding.file !== PR_BODY_FILE;
 var isCarriedMinor = (finding) => isOnCode(finding) && !isCriticalOrMajor(finding) && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
 var REFIXED = ["open", "polish", "recorded"];
+var textAtHead = (context) => context.effects.readFile(
+  path79.join(
+    recordDirectory(context.mainRoot),
+    `record-${context.preAuditHead}.json`
+  )
+);
 var recordAtHead = (context) => {
   const parsed = auditRecordSchema.safeParse(
-    parseJson(
-      context.effects.readFile(
-        path79.join(
-          recordDirectory(context.mainRoot),
-          `record-${context.preAuditHead}.json`
-        )
-      ) ?? ""
-    )
+    parseJson(textAtHead(context) ?? "")
   );
   return parsed.success && parsed.data.pr === context.pr && parsed.data.head === context.preAuditHead ? parsed.data : void 0;
 };
 var parkedRecord = (context) => {
   const record2 = recordAtHead(context);
   return record2?.park ?? record2;
+};
+var isWordingUnread = (record2) => isWholeWordingRecord(record2) && record2.reviewed !== true;
+var isParkWordingUnread = (context) => {
+  const record2 = recordAtHead(context);
+  if (record2 === void 0) return false;
+  return record2.park === void 0 ? isWordingUnread(record2) : record2.park.is_wording_unread === true;
+};
+var isUnreadableAtHead = (context) => {
+  const text = textAtHead(context);
+  return text !== void 0 && isUnreadableRecordOf(parseJson(text), context.pr);
+};
+var replacedFindings = (context) => {
+  const record2 = recordAtHead(context);
+  if (record2 === void 0) {
+    return isUnreadableAtHead(context) ? { replaced_unreadable: true } : {};
+  }
+  const {
+    findings = [],
+    park: park3,
+    replaced_findings: replaced,
+    replaced_review_at: replacedReviewAt,
+    verdict,
+    written_at: writtenAt
+  } = record2;
+  const isCleanReview = verdict === "clean" && isCodeReviewed(record2);
+  const unsettled = isCleanReview ? findings.filter(({ outcome }) => outcome !== "fixed") : [...findings, ...replaced ?? park3?.findings ?? []];
+  const kept = unsettled.filter(({ summary }) => !isProseSummary(summary));
+  const reviewedAt = isCleanReview ? writtenAt : replacedReviewAt;
+  return {
+    ...kept.length === 0 ? {} : { replaced_findings: kept },
+    ...reviewedAt === void 0 ? {} : { replaced_review_at: reviewedAt },
+    ...!isCleanReview && isLeftUnknown(record2) ? { replaced_unreadable: true } : {},
+    // A clean code review does not clear this one: it says nothing of what
+    // that older run raised and fixed.
+    ...isUntiered(record2) ? { replaced_untiered: true } : {}
+  };
 };
 var replacedPark = (context) => {
   const record2 = recordAtHead(context);
@@ -42681,7 +42988,13 @@ var replacedPark = (context) => {
     withheld_deferred: withheldDeferred
   } = record2;
   return {
-    park: { findings, leftovers, route, withheld_deferred: withheldDeferred }
+    park: {
+      findings,
+      ...isWordingUnread(record2) ? { is_wording_unread: true } : {},
+      leftovers,
+      route,
+      withheld_deferred: withheldDeferred
+    }
   };
 };
 var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => {
@@ -42774,6 +43087,100 @@ var parkedStanding = (context) => {
   ];
 };
 
+// src/audit/false-wording.ts
+var ADDED_TEXT = /^\+(?!\+\+ "?(?:b\/|\/dev\/null)|updated: *(['"]?)\d{4}-\d\d-\d\d\1)(?=.*\S)/m;
+var isLineAdded = (context) => {
+  const result = git(
+    context,
+    "diff",
+    "--no-color",
+    "--no-ext-diff",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--unified=0",
+    `${context.base}...HEAD`,
+    "--",
+    // Its values are bookkeeping, not sentences.
+    `:(top,exclude)${STATE_FILE}`
+  );
+  return result.exitCode !== 0 || ADDED_TEXT.test(result.stdout);
+};
+var quotedLines = (context, finding, quote) => {
+  const { file: file2, line = 0, raisedAt = "HEAD", trackedFile = file2 } = finding;
+  const lines2 = showAt(context, raisedAt, trackedFile)?.split("\n") ?? [];
+  const first = onOneLine(lines2[line - 1] ?? "");
+  const wanted = onOneLine(quote);
+  if (first === "" || wanted === "") return void 0;
+  const longest = first.length + 1 + wanted.length;
+  let covered = "";
+  for (let last = line; last <= lines2.length; last += 1) {
+    covered = onOneLine(`${covered} ${lines2[last - 1] ?? ""}`);
+    const start = covered.indexOf(wanted);
+    if (start >= first.length) return void 0;
+    if (start !== -1) {
+      return Array.from({ length: last - line + 1 }, (_, index) => line + index);
+    }
+    if (covered.length > longest) return void 0;
+  }
+  return void 0;
+};
+var standingFalseWording = (context) => {
+  const accepts = settlingAccepts(context.state);
+  const isAuthored = authoredLines(context);
+  const isFalseAndOwn = (finding) => {
+    const read = readProseSummary(finding.summary);
+    const weight = wordingWeight(finding.summary);
+    if (read === void 0) return true;
+    if (weight === WORDING_WEIGHT.never) return false;
+    const lines2 = quotedLines(context, finding, read.text);
+    return lines2 === void 0 || lines2.some((line) => isAuthored({ ...finding, line })) || // The other side of a contradiction is not named, so any added line can
+    // be it.
+    weight === WORDING_WEIGHT.always && isLineAdded(context);
+  };
+  return context.state.findings.filter(
+    (finding) => finding.source === PROSE_SOURCE && // A dispute is ruled from the requirements, which can repeat the false
+    // claim, so a person decides.
+    (finding.outcome === "open" || finding.outcome === "disputed" || LEFT_STANDING.includes(finding.outcome)) && !isAcceptedFinding(accepts, finding) && isFalseAndOwn(finding)
+  );
+};
+var parkOnFalseWording = (context) => {
+  const standing = standingFalseWording(context);
+  const [first] = standing;
+  if (first === void 0) return;
+  context.state.isEveryStageRun = true;
+  throw new AuditStop(
+    "parked",
+    `a sentence that is false, or contradicts another, was left unfixed: ${publicName(first)}`,
+    standing
+  );
+};
+var stoppingOnFalseWording = async (context, stage2) => {
+  try {
+    await stage2();
+  } catch (error62) {
+    if (!(error62 instanceof AuditStop) || error62.stopping.length === 0 || context.state.isConflictPark === true) {
+      throw error62;
+    }
+    const { isReasonShown, isUnfinishedOnly, message, stopping, verdict } = error62;
+    const added = standingFalseWording(context).filter(
+      (finding) => !stopping.includes(finding)
+    );
+    throw Object.assign(
+      new AuditStop(verdict, message, [...stopping, ...added]),
+      { isReasonShown, isUnfinishedOnly }
+    );
+  }
+};
+var checkingWording = async (context, stage2) => {
+  const plan = context.state.tier;
+  if (plan?.tier !== "prose" || plan.isWholeBranch !== true) {
+    await stage2();
+    return;
+  }
+  await stoppingOnFalseWording(context, stage2);
+  parkOnFalseWording(context);
+};
+
 // src/audit/run.ts
 var MAXIMUM_PROSE_PASSES = 2;
 var lightRoute = async (flow, findings) => {
@@ -42832,11 +43239,15 @@ var ciPath = async (flow) => {
 };
 var finishFlow = async (flow) => {
   const { context, steps } = flow;
+  const plan = context.state.tier;
+  const isWordingOwed = plan?.tier === "prose";
+  const since = isWordingOwed ? plan.ancestor : context.preAuditHead;
   await reviewOnce(flow, "final-gate", await steps.repairFinalGate(context));
-  await proseCheck(flow, "prose", context.preAuditHead);
+  await checkingWording(context, async () => proseCheck(flow, "prose", since));
+  if (isWordingOwed) context.state.reviewedHead = context.preAuditHead;
   await steps.runOracles(context);
   await steps.runWorthiness(context);
-  await ciPath(flow);
+  await checkingWording(context, async () => ciPath(flow));
   await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
 };
@@ -44003,9 +44414,12 @@ var runProseTier = async (context, steps = flowSteps) => {
   logEvent(context, { kind: "route", route: "default" });
   carryLeftovers(context.state, plan.leftovers ?? []);
   await reviewOnce(flow, "final-gate", await steps.repairFinalGate(context));
-  await proseCheck(flow, "prose", plan.ancestor);
+  await checkingWording(
+    context,
+    async () => proseCheck(flow, "prose", plan.ancestor)
+  );
   context.state.reviewedHead = context.preAuditHead;
-  await ciPath(flow);
+  await checkingWording(context, async () => ciPath(flow));
   await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
   settleStandingPriors(context, plan.priorFindings);
@@ -44104,6 +44518,14 @@ var auditFlow = async (session) => {
       state.leftovers.push(...parkedLeftovers(parked));
       await requireOwedSuite(suiteContext);
       return;
+    }
+    if (isParkWordingUnread({
+      ...acceptContext,
+      preAuditHead: preflight.preAuditHead
+    })) {
+      state.tier = wholeBranchPlan(preflight.base, {
+        reason: "the accepted park came before the wording check"
+      });
     }
   }
   if (state.isAcceptUnavailable) {
@@ -44801,7 +45223,7 @@ var renderLeftovers = (entries, { labelOf, links } = {}) => {
 
 // src/audit/comment-labels.ts
 var seenAs = (file2) => comparableFile(file2) || "-";
-var narrowPlan = (summary) => summary.tier === void 0 || summary.tier.tier === "full" ? void 0 : summary.tier;
+var narrowPlan = (summary) => summary.tier === void 0 || summary.tier.tier === "full" || summary.tier.isWholeBranch === true ? void 0 : summary.tier;
 var findingLabel = (summary, finding) => {
   const plan = narrowPlan(summary);
   if (plan === void 0) return void 0;
@@ -46333,6 +46755,8 @@ var publishVerdict = (context, summary) => {
     })
   };
   const stopping = published.verdict === "parked" && published.head === statusHead ? numberStopping(published.stoppingFindings, published.findings) : [];
+  const recordContext = { effects, mainRoot, pr, preAuditHead: published.head };
+  const replaced = replacedFindings(recordContext);
   const record2 = (verdict, reason) => {
     writeRecord(effects, mainRoot, {
       ...published.accepted.length === 0 ? {} : {
@@ -46352,9 +46776,10 @@ var publishVerdict = (context, summary) => {
       driver,
       head: published.head,
       ...recordedLeftovers(published.leftovers),
-      ...verdict === "interrupted" ? replacedPark({ effects, mainRoot, pr, preAuditHead: published.head }) : {},
+      ...verdict === "interrupted" ? replacedPark(recordContext) : {},
       pr,
       reason,
+      ...replaced,
       route: published.route,
       route_reason: published.routeReason,
       schema: 1,
@@ -52300,7 +52725,7 @@ var readBase = (absolute) => {
     };
   }
 };
-var refused = (reason) => ({ kind: "refused", reason });
+var refused2 = (reason) => ({ kind: "refused", reason });
 var couldNotRun = (error62) => ({
   kind: "could-not-run",
   reason: error62 instanceof Error ? error62.message : String(error62)
@@ -52342,21 +52767,21 @@ var refuseUnlessFixableAdopter = (options, root, target) => {
   if (!report2.findings.some(
     (finding) => finding.fixable && finding.file === target
   )) {
-    return refused("target is not in the fixable set");
+    return refused2("target is not in the fixable set");
   }
   const classified2 = classifyOwnership({ env, paths: [target], root });
   const ownership = effectiveOwnership(
     classified2.get(target) ?? "unknown",
     kindsOfPath(target)
   );
-  return ownership === "adopter" ? void 0 : refused(`target ownership is ${ownership}, not adopter`);
+  return ownership === "adopter" ? void 0 : refused2(`target ownership is ${ownership}, not adopter`);
 };
 var symlinkRefusal = (root, target) => {
   try {
     const problem = findSymlinkProblem(root, target);
-    return problem === void 0 ? void 0 : refused(problem);
+    return problem === void 0 ? void 0 : refused2(problem);
   } catch {
-    return refused("target path cannot be resolved");
+    return refused2("target path cannot be resolved");
   }
 };
 var applyProposal = (options) => {
@@ -52367,9 +52792,9 @@ var applyProposal = (options) => {
   if (refusal !== void 0) return refusal;
   const absolute = path115.join(root, target);
   const base = readBase(absolute);
-  if ("error" in base) return refused(base.error);
+  if ("error" in base) return refused2(base.error);
   if ((base.exists ? base.sha256 : ABSENT) !== options.baseSha256) {
-    return refused("file changed since the diff was shown");
+    return refused2("file changed since the diff was shown");
   }
   let proposal;
   try {

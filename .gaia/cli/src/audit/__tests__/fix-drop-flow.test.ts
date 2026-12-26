@@ -78,6 +78,6 @@ test('a dropped fix commits the kept one, then the run parks on the scope-exceed
   expect(commits(world)).toHaveLength(1);
   expect(kept.outcome).toBe('fixed');
   expect(dropped.outcome).toBe('scope-exceeded');
-  // The leftover park marks the run as having run every stage.
+  // The leftover park cut at most the CI wait short.
   expect(context.state.isEveryStageRun).toBe(true);
 });
