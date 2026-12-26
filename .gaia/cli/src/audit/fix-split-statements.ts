@@ -1,8 +1,9 @@
 /**
  * Whether a split only moved code: a comparison of the top-level statements
  * and the comments between them, read by the TypeScript parser. It catches a
- * rewritten, added, lost or reordered statement, and a moved one whose place in
- * the run order can matter.
+ * rewritten, added, lost or reordered statement, a moved one whose place in
+ * the run order can matter, and an added comment that switches a lint rule or a
+ * length limit off.
  */
 import type {Node, SourceFile, Statement} from 'typescript';
 import path from 'node:path';

@@ -27,10 +27,10 @@ import {runFixGate} from './gate.js';
 // The undeclared-files repair is not counted either: the file may be a check's
 // own output, left by the gate run before it.
 // What answers a harness file's length is not counted either, and keeps the fix;
-// `exemptFromLimit` and `readLint` hold the exceptions. After a split only the
-// release manifest gets a repair, since any other could rewrite a new file,
-// which the scope budget skips and the pure-move check never rereads: a failure
-// that needs one undoes the split and keeps the fix.
+// `exemptFromLimit`, `readHarness` and `readLint` hold the exceptions. After a
+// split only the release manifest gets a repair, since any other could rewrite
+// a new file, which the scope budget skips and the pure-move check never
+// rereads: a failure that needs one undoes the split and keeps the fix.
 export const MAX_GATE_REPAIRS = 2;
 
 const UNCOUNTED_STEPS = [MANIFEST_STEP_NAME, UNDECLARED_FILES_STEP_NAME];

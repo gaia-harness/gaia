@@ -1,7 +1,7 @@
 /**
  * What a check on the fixed tree refused: approved wording the fix changed,
- * audit machinery it touched with no specialist audit offered for it, or a
- * path past a finding's scope budget.
+ * audit machinery it touched with no specialist audit offered for it, a path
+ * past a finding's scope budget, or a tree that failed the fix gate.
  */
 export type FixGuardFailure =
   | {
