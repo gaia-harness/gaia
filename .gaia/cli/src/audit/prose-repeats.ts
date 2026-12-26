@@ -10,7 +10,7 @@ import {PROSE_SOURCE} from './state.js';
 // The criterion and the suggested fix are worded anew by each check; the text
 // it quotes is the defect. A quoted comment can wrap over lines, which the
 // pattern does not cross.
-const quotedText = ({summary}: Finding): string | undefined =>
+export const quotedText = ({summary}: Finding): string | undefined =>
   PROSE_CHECK_QUOTE.exec(onOneLine(summary))?.[0];
 
 /** Why a wording finding is recorded when no fix of it was committed. */

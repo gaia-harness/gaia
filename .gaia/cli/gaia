@@ -28686,8 +28686,9 @@ var LOOK_FIELD_SPLIT = new RegExp(
   String.raw`\*\*(${LOOK_FIELD_LABELS.join("|")}):\*\*`
 );
 var rowText = (text) => oneLine(text).replaceAll(new RegExp(LOOK_FIELD_SPLIT, "g"), "**$1**:");
+var PROSE_CRITERION = String.raw`(?:(?!\): ")[\s\S])*`;
 var PROSE_CHECK_QUOTE = new RegExp(
-  String.raw`(?<=^${PROSE_CHECK_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
+  String.raw`(?<=^${PROSE_CHECK_PREFIX} \(${PROSE_CRITERION}\): ").*?(?="(?: Fix: |$))`
 );
 var QUOTED_SPAN = /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
 var leadOf = (problem) => problem.slice(
@@ -30417,15 +30418,14 @@ var settleDispute = async (context, finding, reason) => {
 var proseSummary = ({ criterion, fix, text }) => `${PROSE_CHECK_PREFIX} (${criterion}): "${text}" Fix: ${fix}`;
 var isProseSummary = (summary) => summary.startsWith(`${PROSE_CHECK_PREFIX} (`);
 var PROSE_SUMMARY = new RegExp(
-  // The criterion is the model's own words, so it may hold a parenthesis.
-  String.raw`^${PROSE_CHECK_PREFIX} \(([^"]*?)\): "([\s\S]*?)" Fix: `
+  String.raw`^${PROSE_CHECK_PREFIX} \((${PROSE_CRITERION})\): "([\s\S]*?)" Fix: `
 );
 var readProseSummary = (summary) => {
   const [, criterion, text] = PROSE_SUMMARY.exec(summary) ?? [];
   return criterion === void 0 || text === void 0 ? void 0 : { criterion: criterion.trim().toLowerCase(), text };
 };
-var STYLE_CRITERION = /^(?:brief|brevity|leading[ -]?word|no[ -]?op)/;
-var TRUTH_CRITERION = /^(?:truthful|accura)/;
+var STYLE_CRITERION = /^(?:brief|brevity|leading[ -]?words?|no[ -]?op)[^a-z]*$/;
+var CONTRADICTION_CRITERION = /consisten|contradict|conflict/;
 var WORDING_WEIGHT = { always: 2, ifAuthored: 1, never: 0 };
 var wordingWeight = (summary) => {
   const criterion = readProseSummary(summary)?.criterion.replace(
@@ -30434,7 +30434,7 @@ var wordingWeight = (summary) => {
   );
   if (criterion === void 0) return WORDING_WEIGHT.always;
   if (STYLE_CRITERION.test(criterion)) return WORDING_WEIGHT.never;
-  return TRUTH_CRITERION.test(criterion) ? WORDING_WEIGHT.ifAuthored : WORDING_WEIGHT.always;
+  return CONTRADICTION_CRITERION.test(criterion) ? WORDING_WEIGHT.always : WORDING_WEIGHT.ifAuthored;
 };
 var isSameProseDefect = (accepted, raised) => {
   const before = readProseSummary(accepted);
@@ -44238,6 +44238,25 @@ var quotedLines = (context, finding, quote) => {
   }
   return void 0;
 };
+var isRuledDispute = (accepts, finding) => {
+  const read = readProseSummary(finding.summary);
+  if (finding.outcome !== "disputed" || read === void 0) return false;
+  const raised = onOneLine(read.text);
+  const weight = wordingWeight(finding.summary);
+  return accepts.some(({ finding: accepted, head }) => {
+    const before = readProseSummary(accepted.summary);
+    if (before === void 0 || accepted.isSecurity) return false;
+    const text = onOneLine(before.text);
+    return accepted.file === finding.file && text !== "" && raised !== "" && (raised.includes(text) || text.includes(raised)) && weight <= wordingWeight(accepted.summary) && (weight < WORDING_WEIGHT.always || head !== void 0 && head === finding.raisedAt);
+  });
+};
+var isFixedLater = (context, finding) => {
+  const { findings } = context.state;
+  const text = quotedText(finding);
+  return finding.outcome === "disputed" && text !== void 0 && findings.slice(findings.indexOf(finding) + 1).some(
+    (later) => later.source === PROSE_SOURCE && later.outcome === "fixed" && later.file === finding.file && quotedText(later) === text && wordingWeight(later.summary) >= wordingWeight(finding.summary) && isSameLine(context, finding, later)
+  );
+};
 var standingFalseWording = (context) => {
   const accepts = settlingAccepts(context.state);
   const isAuthored = authoredLines(context);
@@ -44254,7 +44273,7 @@ var standingFalseWording = (context) => {
   return context.state.findings.filter(
     (finding) => finding.source === PROSE_SOURCE && // A dispute rests on the requirements, which can repeat the false claim,
     // so a person rules on it.
-    (finding.outcome === "open" || finding.outcome === "disputed" || LEFT_STANDING.includes(finding.outcome)) && !isAcceptedFinding(accepts, finding) && isFalseAndOwn(finding)
+    (finding.outcome === "open" || finding.outcome === "disputed" || LEFT_STANDING.includes(finding.outcome)) && !isAcceptedFinding(accepts, finding) && !isRuledDispute(accepts, finding) && !isFixedLater(context, finding) && isFalseAndOwn(finding)
   );
 };
 var parkOnFalseWording = (context) => {

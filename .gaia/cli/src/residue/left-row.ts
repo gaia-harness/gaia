@@ -85,9 +85,13 @@ const LOOK_FIELD_SPLIT = new RegExp(
 const rowText = (text: string): string =>
   oneLine(text).replaceAll(new RegExp(LOOK_FIELD_SPLIT, 'g'), '**$1**:');
 
+// A prose-check criterion is the model's own words, so it may hold parentheses
+// and quotes: it ends at the first `): "`.
+export const PROSE_CRITERION = String.raw`(?:(?!\): ")[\s\S])*`;
+
 // The text a prose-check summary quotes, which may hold quotes of its own.
 export const PROSE_CHECK_QUOTE = new RegExp(
-  String.raw`(?<=^${PROSE_CHECK_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
+  String.raw`(?<=^${PROSE_CHECK_PREFIX} \(${PROSE_CRITERION}\): ").*?(?="(?: Fix: |$))`
 );
 
 // A double quote opens a quoted span only when no letter or digit precedes it

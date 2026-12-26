@@ -67,6 +67,8 @@ describe('a wording finding raised again after the run recorded it', () => {
     ['brief', 'truthful', [FIRST, REPEAT], [REPEAT]],
     ['no-op', 'consistent', [FIRST, REPEAT], [REPEAT]],
     ['truthful', 'consistent', [FIRST, REPEAT], [REPEAT]],
+    ['(1) truthful)', '(1) truthful)', [FIRST], [REPEAT]],
+    ['6) "consistent"', '6) consistent', [FIRST], [REPEAT]],
   ])(
     'recorded as %s, raised as %s: after a fix left it %j, with no fix landed %j',
     (criterion, raised, afterFix, untried) => {

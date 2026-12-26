@@ -6,14 +6,17 @@
 import {onOneLine} from '../residue/left-row.js';
 import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
+import type {Acceptance} from './accept.js';
 import {AuditStop} from './audit-stop.js';
 import {authoredLines} from './authored-lines.js';
 import {publicName} from './challenge.js';
+import {quotedText} from './prose-repeats.js';
 import {
   readProseSummary,
   WORDING_WEIGHT,
   wordingWeight,
 } from './prose-summary.js';
+import {isSameLine} from './re-raised-minors.js';
 import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
 import {PROSE_SOURCE} from './state.js';
@@ -86,7 +89,69 @@ const quotedLines = (
   return undefined;
 };
 
-/** Each unfixed wording finding that a sentence the pull request wrote is false, or that one it wrote contradicts another, less one a person accepted. */
+/**
+ * Whether `finding` is a dispute that a person's accept can have decided: the
+ * brief the dispute reads lists each one that is not for security. A later
+ * check may quote more or less of the accepted sentence, so either text may
+ * hold the other. As in `isSameProseDefect`, an accept covers no weightier
+ * criterion, and one that may name a contradiction only on its own head.
+ */
+const isRuledDispute = (
+  accepts: readonly Acceptance[],
+  finding: Finding
+): boolean => {
+  const read = readProseSummary(finding.summary);
+
+  if (finding.outcome !== 'disputed' || read === undefined) return false;
+
+  const raised = onOneLine(read.text);
+  const weight = wordingWeight(finding.summary);
+
+  return accepts.some(({finding: accepted, head}) => {
+    const before = readProseSummary(accepted.summary);
+
+    if (before === undefined || accepted.isSecurity) return false;
+
+    const text = onOneLine(before.text);
+
+    return (
+      accepted.file === finding.file &&
+      text !== '' &&
+      raised !== '' &&
+      (raised.includes(text) || text.includes(raised)) &&
+      weight <= wordingWeight(accepted.summary) &&
+      (weight < WORDING_WEIGHT.always ||
+        (head !== undefined && head === finding.raisedAt))
+    );
+  });
+};
+
+/**
+ * Whether a later finding of the run had the sentence `finding` disputed fixed.
+ * One of a lighter criterion says nothing about what the dispute was over.
+ */
+const isFixedLater = (context: FlowContext, finding: Finding): boolean => {
+  const {findings} = context.state;
+  const text = quotedText(finding);
+
+  return (
+    finding.outcome === 'disputed' &&
+    text !== undefined &&
+    findings
+      .slice(findings.indexOf(finding) + 1)
+      .some(
+        (later) =>
+          later.source === PROSE_SOURCE &&
+          later.outcome === 'fixed' &&
+          later.file === finding.file &&
+          quotedText(later) === text &&
+          wordingWeight(later.summary) >= wordingWeight(finding.summary) &&
+          isSameLine(context, finding, later)
+      )
+  );
+};
+
+/** Each unfixed wording finding that a sentence the pull request wrote is false, or that one it wrote contradicts another, less one a person accepted or a later fix repaired. */
 const standingFalseWording = (context: FlowContext): Finding[] => {
   const accepts = settlingAccepts(context.state);
   const isAuthored = authoredLines(context);
@@ -119,6 +184,8 @@ const standingFalseWording = (context: FlowContext): Finding[] => {
         finding.outcome === 'disputed' ||
         LEFT_STANDING.includes(finding.outcome)) &&
       !isAcceptedFinding(accepts, finding) &&
+      !isRuledDispute(accepts, finding) &&
+      !isFixedLater(context, finding) &&
       isFalseAndOwn(finding)
   );
 };

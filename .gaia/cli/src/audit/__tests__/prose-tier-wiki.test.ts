@@ -1,28 +1,16 @@
 import {describe, expect, test} from 'vitest';
 import {AuditStop, explainedPark} from '../audit-stop.js';
-import type {FlowSteps} from '../flow-steps.js';
 import {proseSummary} from '../prose-summary.js';
 import {runProseTier} from '../prose-tier.js';
-import type {Finding, FlowContext} from '../state.js';
+import type {Finding} from '../state.js';
 import {PROSE_SOURCE} from '../state.js';
 import type {NarrowPlan} from '../tier.js';
 import {finding} from './comment-fixtures.js';
-import {fakeEffects, ok} from './fake-effects.js';
-import {flowContext, proveNothing} from './fix-world.js';
-import {sideBySideSteps} from './side-by-side-steps.js';
+import {harness} from './prose-tier-wiki-harness.js';
 
 const PAGE = 'wiki/dependencies/Zod.md';
 const RAISED_AT = 'c'.repeat(40);
 const PAGE_HEAD = 'd'.repeat(40);
-
-// Lines 3 and 4 are the pull request's own; the others stood before it.
-const PAGE_LINES = [
-  'An older claim.',
-  'An older line.',
-  'A new claim',
-  'on two lines.',
-];
-const PAGE_DIFF = '@@ -3,0 +3,2 @@\n+A new claim\n+on two lines.\n';
 
 const plan = (overrides: Partial<NarrowPlan> = {}): NarrowPlan => ({
   ancestor: 'b'.repeat(40),
@@ -60,67 +48,6 @@ const wording = ({
   source: PROSE_SOURCE,
 });
 
-const uncommitted = {after: 'h', before: 'h', heldOut: [], isCommitted: false};
-
-const harness = (
-  found: readonly Finding[],
-  {
-    diff = PAGE_DIFF,
-    stateDiff = '',
-    whileCi = false,
-  }: {diff?: string; stateDiff?: string; whileCi?: boolean} = {}
-): {context: FlowContext; log: string[]; steps: FlowSteps} => {
-  const log: string[] = [];
-  const context = flowContext(
-    fakeEffects({
-      onRun: ({args}) => {
-        if (args.includes('show')) return ok(PAGE_LINES.join('\n'));
-        if (!args.includes('--unified=0')) return undefined;
-
-        // As git does, leave the state file out only when the call excludes it.
-        return ok(
-          args.includes(':(top,exclude)wiki/.state.json') ? diff : (
-            `${diff}${stateDiff}`
-          )
-        );
-      },
-    }),
-    async () => {
-      throw new Error('no model call');
-    }
-  );
-  const steps: FlowSteps = {
-    ...sideBySideSteps(() => steps),
-    challengeFindings: async () => {},
-    checkDirection: async () => {},
-    judgeFinding: async () => {
-      throw new Error('nothing to judge');
-    },
-    recordPreexisting: proveNothing,
-    repairFinalGate: async () => uncommitted,
-    routeAudit: () => ({reason: 'test', route: 'specialist'}),
-    runFix: async () => uncommitted,
-    runOracles: async () => '',
-    runProseCheck: async () => {
-      if (!whileCi) context.state.findings.push(...found);
-
-      return undefined;
-    },
-    runPrReview: async () => [],
-    runReview: async () => [],
-    runWorthiness: async () => {},
-    waitForCi: async () => {
-      log.push('ci');
-
-      if (whileCi) context.state.findings.push(...found);
-
-      return {kind: 'green'};
-    },
-  };
-
-  return {context, log, steps};
-};
-
 const stopOf = async (run: Promise<void>): Promise<unknown> =>
   run.then(
     () => undefined,
@@ -139,6 +66,15 @@ describe('the wording check of a whole branch', () => {
     ['one the fixer called polish', {outcome: 'polish'}],
     ['one a requirement was read to dispute', {outcome: 'disputed'}],
     ['a criterion it does not know', {criterion: 'wrong'}],
+    ['a style criterion followed by a truth one', {criterion: 'brief, false'}],
+    [
+      'a contradiction in an older line, its criterion holding quotes',
+      {
+        criterion: 'consistent with "Routes"',
+        line: 1,
+        text: 'An older claim.',
+      },
+    ],
     ['a sentence with no line', {line: 0}],
     ['a quote that is not on its line', {text: 'Another claim'}],
     [
@@ -184,6 +120,11 @@ describe('the wording check of a whole branch', () => {
     ['a needless sentence', {criterion: 'no-op'}],
     ['a loose term', {criterion: 'leading-words'}],
     ['a long sentence, its criterion numbered', {criterion: '3) brief'}],
+    ['a long sentence, its criterion quoted', {criterion: '"brief"'}],
+    [
+      'an older line its criterion calls inaccurate',
+      {criterion: 'inaccurate', line: 1, text: 'An older claim.'},
+    ],
   ])('ends clean on %s', async (_name, report) => {
     const {context, steps} = harness([wording(report)]);
 
@@ -329,6 +270,42 @@ describe('the wording check of a whole branch', () => {
       );
     }
   );
+
+  // The dispute reads the person's ruling in the brief, so the accept settles it
+  // though the later check quoted more of the sentence.
+  test.each<[string, Finding['outcome'], boolean]>([
+    ['disputed', 'disputed', false],
+    ['left by its fix', 'recorded', true],
+  ])(
+    'an accepted sentence quoted longer and %s',
+    async (_name, outcome, isParked) => {
+      const found = wording({outcome, text: 'A new claim on two lines.'});
+      const {context, steps} = harness([found]);
+
+      context.state.tier = plan();
+      context.state.everyAccept = [
+        {finding: {...wording({}), number: 1}, reason: 'true enough'},
+      ];
+
+      expect((await stopOf(runProseTier(context, steps))) !== undefined).toBe(
+        isParked
+      );
+    }
+  );
+
+  test.each<[string, Finding['outcome'], boolean]>([
+    ['a later finding had fixed', 'fixed', false],
+    ['a later finding left too', 'recorded', true],
+  ])('a disputed sentence that %s', async (_name, outcome, isParked) => {
+    const later = {...wording({outcome}), id: `${PROSE_SOURCE}#2`};
+    const {context, steps} = harness([wording({outcome: 'disputed'}), later]);
+
+    context.state.tier = plan();
+
+    expect((await stopOf(runProseTier(context, steps))) !== undefined).toBe(
+      isParked
+    );
+  });
 
   // The other side of a contradiction is not named, so the same quoted text can
   // be a new defect.
