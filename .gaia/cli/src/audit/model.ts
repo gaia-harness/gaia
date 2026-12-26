@@ -6,11 +6,12 @@
  * driver's environment.
  */
 import path from 'node:path';
-import {judgeExit, parseChildOutput} from './child-output.js';
+import {unfinishedPark} from './audit-stop.js';
+import {judgeExit, outputOf, parseChildOutput} from './child-output.js';
 import type {Effects} from './effects.js';
 import {agentDefinitionArgument} from './machinery.js';
-import {usageBuckets} from './model-usage.js';
-import type {Finding, ModelCallRecord} from './state.js';
+import {ownSpend, usageBuckets} from './model-usage.js';
+import type {ModelCallRecord} from './state.js';
 import {appendEvent} from './state.js';
 import type {ChildRegistry} from './supervise.js';
 import {DEADLINE_EXIT_CODE, superviseChild} from './supervise.js';
@@ -42,7 +43,7 @@ export type CallResult = {
   isRateLimited: boolean;
   /** Set when this is the second try of a call whose first one failed (`callWithRetry`): its caller makes no other. */
   isRetried?: boolean;
-  /** Set when the call was stopped at its deadline, or for writing nothing. */
+  /** Set when the call was stopped at its deadline, or for writing nothing, before it printed a successful result. */
   isTimedOut?: boolean;
   /** When the limit that refused the call ends, in milliseconds since the epoch, if the call was told. */
   limitResetsAt?: number;
@@ -103,6 +104,8 @@ export type ModelContext = {
   instructionsFile?: string;
   /** The merge-base copy of the trusted machinery, where agent definitions load from. */
   machineryRoot: string;
+  /** Whether a published reason may name a file; absent, none may. */
+  mayNameFiles?: () => boolean;
   /** Told of each call's record before the tree check can park the audit. */
   onRecord?: (record: ModelCallRecord) => void;
   /** The read-only rows from `print_child_settings` over the base's settings. */
@@ -116,49 +119,11 @@ export type ModelContext = {
 /** The child shapes: what a call may touch decides its flags. */
 type CallShape = 'agentRead' | 'agentWrite' | 'readOnly';
 
-/**
- * Thrown to stop the audit: `parked` with a park reason, or `interrupted` by
- * a rate limit, a signal to the driver or a CI wait that stopped with an exit
- * code the driver does not know. A park that stopped on findings names them,
- * so a person can accept each as by design. `isUnfinishedOnly`
- * marks a park whose reason does not itself block the merge; on any other the
- * summary comment never says nothing does. `isReasonShown` marks one whose
- * reason the comment gives beside its findings.
- */
-export class AuditStop extends Error {
-  readonly isReasonShown: boolean = false;
-
-  /** Whether the call it stopped only left untracked files, now out of the tree, so that call can be tried again (`callWithRetry`). */
-  readonly isStrayFilesOnly: boolean = false;
-
-  readonly isUnfinishedOnly: boolean = false;
-
-  constructor(
-    readonly verdict: 'interrupted' | 'parked',
-    message: string,
-    readonly stopping: readonly Finding[] = []
-  ) {
-    super(message);
-  }
-}
-
-/** A park on no finding, for a reason that kept the audit from finishing and does not itself block the merge. */
-export const unfinishedPark = (reason: string): AuditStop =>
-  Object.assign(new AuditStop('parked', reason), {isUnfinishedOnly: true});
-
 const TREE_CHANGED = 'a read-only step changed the tree';
 
-/** A park on findings whose reason says what their rows cannot. It is published, so it never describes a security finding. */
-export const explainedPark = (
-  reason: string,
-  stopping: readonly Finding[]
-): AuditStop =>
-  Object.assign(new AuditStop('parked', reason, stopping), {
-    isReasonShown: true,
-  });
-
-// Fix steps edit, run tests and re-run the gate, so they get twice the
-// default; every other non-review call reads and reasons only.
+// The default is a chosen bound, not a measured one. Most calls under it read
+// and reason only, but some, such as the PR review, run commands too. Fix steps
+// edit, run tests and re-run the gate, so they get twice the default.
 const FIX_DEADLINE_SECONDS = 1800;
 const DEFAULT_DEADLINE_SECONDS = 900;
 const FIX_KINDS = new Set(['fixer', 'security-writer']);
@@ -172,9 +137,9 @@ const FIX_KINDS = new Set(['fixer', 'security-writer']);
 const REVIEW_TIMEOUT_SECONDS = 1080;
 
 /**
- * How long a call may write nothing before it counts as hung. One command can
- * hold a call for ten minutes, Claude Code's own limit, and a version that
- * prints no progress meanwhile is silent for all of them.
+ * How long a call that streams may write nothing before it counts as hung. One
+ * command can hold a call for ten minutes, Claude Code's own limit, and a
+ * version that prints no progress meanwhile is silent for all of them.
  */
 export const SILENCE_LIMIT_SECONDS = 720;
 
@@ -309,13 +274,11 @@ export const callModel = async (
   effects.mkdir(path.dirname(base));
   effects.writeFile(`${base}.prompt.txt`, spec.prompt);
 
+  const printing = outputOf(spec.kind);
   const argv = [
     '-p',
     spec.prompt,
-    '--output-format',
-    // Written as the call goes, so a hung one shows; it needs `--verbose`.
-    'stream-json',
-    '--verbose',
+    ...printing.argv,
     '--strict-mcp-config',
     ...shapeArguments(spec, context),
     ...(spec.agent === undefined ?
@@ -334,13 +297,15 @@ export const callModel = async (
     {
       ...context,
       hasResult: () => !parseChildOutput(effects.readFile(outputFile)).isCutOff,
-      silence: {
-        onStop: () => {
-          stopped.isSilent = true;
+      ...(printing.isStreamed && {
+        silence: {
+          onStop: () => {
+            stopped.isSilent = true;
+          },
+          seconds: SILENCE_LIMIT_SECONDS,
+          written: () => effects.readFile(outputFile)?.length ?? 0,
         },
-        seconds: SILENCE_LIMIT_SECONDS,
-        written: () => effects.readFile(outputFile)?.length ?? 0,
-      },
+      }),
       survivors: stopped.survivors,
     },
     (callEnvironment) =>
@@ -348,7 +313,16 @@ export const callModel = async (
         args: argv,
         command: 'claude',
         cwd: root,
-        env: {...process.env, ...callEnvironment, GAIA_AUDIT_CHILD: '1'},
+        env: {
+          ...process.env,
+          ...callEnvironment,
+          // Calls almost never pause for 5 minutes between requests, and a
+          // 1-hour cache write, the default on a subscription, costs more. A
+          // lifetime in the user's settings would beat
+          // CLAUDE_CODE_PROMPT_CACHE_TTL set here.
+          FORCE_PROMPT_CACHING_5M: '1',
+          GAIA_AUDIT_CHILD: '1',
+        },
         stderrFile: `${base}.stderr.txt`,
         stdoutFile: outputFile,
       }),
@@ -356,15 +330,22 @@ export const callModel = async (
   );
   const printed = effects.readFile(outputFile);
   const output = parseChildOutput(printed);
+  const sessionId = output.session_id ?? '';
   const record: ModelCallRecord = {
-    cliCostUsd: output.total_cost_usd ?? 0,
+    ...ownSpend(
+      context,
+      {
+        cliCostUsd: output.total_cost_usd ?? 0,
+        usageByModel: usageBuckets(output.modelUsage),
+      },
+      {resumed: spec.resume, sessionId}
+    ),
     exitCode,
     kind: spec.kind,
     label: spec.label,
     model: spec.model ?? (spec.agent ? `agent:${spec.agent}` : 'default'),
-    sessionId: output.session_id ?? '',
+    sessionId,
     step: spec.step,
-    usageByModel: usageBuckets(output.modelUsage),
     wallSeconds: Math.round((effects.now().getTime() - started) / 1000),
   };
 

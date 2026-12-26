@@ -6,6 +6,7 @@
 import path from 'node:path';
 import {FixAbandoned} from './fix-abandoned.js';
 import {continueFixer} from './fix-fixer.js';
+import {saveDroppedFix} from './fix-patch.js';
 import {runSecurityTest} from './fix-security-run.js';
 import {siblingLine} from './fix-security-sibling.js';
 import type {FixSession, SecurityBehavior} from './fix-session.js';
@@ -22,7 +23,7 @@ import {runBoundedAsync} from './gate.js';
 import {readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import {logEvent, timeStage} from './state.js';
-import {stringOrEmpty} from './step-helpers.js';
+import {gitText, stringOrEmpty} from './step-helpers.js';
 
 type WrittenTest = {
   behavior: string;
@@ -100,9 +101,7 @@ const revertDelta = (session: FixSession, snapshot: string): void => {
     );
   }
 
-  for (const file of listed.paths) {
-    restoreFromTree(session, snapshot, file);
-  }
+  restoreFromTree(session, snapshot, listed.paths);
 };
 
 const holdOutRedTest = (
@@ -110,11 +109,13 @@ const holdOutRedTest = (
   test: WrittenTest,
   {preRed, snapshot}: {preRed: string; snapshot: string}
 ): void => {
+  const redFix = workingTreeId(session, 'security-red-fix');
+
   // The failed red fix leaves no repair behind: the finding raised here stays
   // open for a later round, and left in this fix its edits would be charged to
   // a budgeted finding beside it.
   revertDelta(session, preRed);
-  restoreFromTree(session, snapshot, test.file);
+  restoreFromTree(session, snapshot, [test.file]);
   session.securityPaths = session.securityPaths.filter(
     (file) => file !== test.file
   );
@@ -140,6 +141,16 @@ const holdOutRedTest = (
       },
     ]
   );
+
+  // Against HEAD, not the tree before the red fix, which is no commit to apply
+  // a patch on: so the patch holds the round's other changes too.
+  if (redFix !== preRed) {
+    const before = gitText(session.context, 'rev-parse', 'HEAD');
+
+    saveDroppedFix(session, standing === undefined ? [] : [standing], {
+      range: {after: redFix, before},
+    });
+  }
 
   if (standing !== undefined) {
     standing.challenger = 'stands';
@@ -330,7 +341,7 @@ export const repairWriterFile = async (
 
   if (delta.isPassing) return;
 
-  restoreFromTree(session, written.snapshot, file);
+  restoreFromTree(session, written.snapshot, [file]);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file);
   addTestNote(session, 'A security test repair was refused and reverted.');
 };

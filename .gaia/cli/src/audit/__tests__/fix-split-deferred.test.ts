@@ -2,12 +2,14 @@ import {afterEach, beforeEach, describe, expect, test} from 'vitest';
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {isMarkedExempt} from '../../util/length-exemption.js';
 import {answersManifest, fixRound} from './fix-round-repo.js';
 import {
   constants,
   edits,
   FILE,
   GROWN,
+  lineLimitRound,
   lintThenLineLimitRound,
   PARTS,
   SCRIPT,
@@ -16,11 +18,16 @@ import {
   SHELL_TEST,
   SPLIT,
   splitsSecurityTest,
+  textOf,
   writesAccessBehavior,
   writesSecurityTest,
   writesTest,
 } from './fix-split-round.js';
-import {REAL_CLI_TIMEOUT_MILLISECONDS, write} from './gate-manifest-repo.js';
+import {
+  git,
+  REAL_CLI_TIMEOUT_MILLISECONDS,
+  write,
+} from './gate-manifest-repo.js';
 
 let scratch = '';
 
@@ -88,39 +95,39 @@ describe(
       expect(outcome.isCommitted).toBe(true);
     });
 
-    test('sends the fixer the whole log when the long file is of a kind that is never split', async () => {
-      const {specs} = await fixRound(scratch, SCRIPT, {
+    test('leaves the length of a file that is never split out of what the fixer is shown', async () => {
+      const {outcome, root, specs} = await fixRound(scratch, SCRIPT, {
         harness: lintThenLineLimitRound(FILE),
-        steps: (root) => [
-          edits(root, {[SCRIPT]: 'echo a\n'.repeat(404)}),
-          answersManifest(root, SCRIPT, [SCRIPT]),
-          edits(root, {[SCRIPT]: 'echo a\n'}),
+        steps: (repositoryRoot) => [
+          edits(repositoryRoot, {[SCRIPT]: 'echo a\n'.repeat(404)}),
+          answersManifest(repositoryRoot, SCRIPT, [SCRIPT]),
+          edits(repositoryRoot, {}),
         ],
       });
 
       expect(specs[2]?.prompt).toContain('failed at its verify-harness step');
-      expect(sentLog(specs[2])).toContain('FAIL  line-limit');
-      expect(sentLog(specs[2])).toContain(`${SCRIPT}:1 authoring.harness`);
+      expect(sentLog(specs[2])).toContain(`${FILE}:3: a finding`);
+      expect(sentLog(specs[2])).not.toMatch(/line-limit|VERDICT/);
+      expect(outcome.isCommitted).toBe(true);
+      expect(isMarkedExempt(textOf(root, SCRIPT))).toBe(true);
     });
 
-    test('calls both writers when one test fails lint and the other, never split, is too long', async () => {
-      const {outcome, specs} = await fixRound(scratch, FILE, {
+    test('calls only the writer whose test fails lint, not one whose test is too long', async () => {
+      const {outcome, root, specs} = await fixRound(scratch, FILE, {
         harness: lintThenLineLimitRound(SECURITY_TEST),
-        steps: (root) => [
-          writesAccessBehavior(root, ['only owners read', 'no guest writes']),
-          writesTest(root, SECURITY_TEST, constants(0, 10)),
-          writesTest(root, SHELL_TEST, 'true\n'.repeat(404)),
-          answersManifest(root, `${SECURITY_TEST} --ship ${SHELL_TEST}`, [
-            FILE,
-            SECURITY_TEST,
-            SHELL_TEST,
+        steps: (repositoryRoot) => [
+          writesAccessBehavior(repositoryRoot, [
+            'only owners read',
+            'no guest writes',
           ]),
+          writesTest(repositoryRoot, SECURITY_TEST, constants(0, 10)),
+          writesTest(repositoryRoot, SHELL_TEST, 'true\n'.repeat(404)),
+          answersManifest(
+            repositoryRoot,
+            `${SECURITY_TEST} --ship ${SHELL_TEST}`,
+            [FILE, SECURITY_TEST, SHELL_TEST]
+          ),
           () => undefined,
-          () => {
-            write(root, SHELL_TEST, 'true\n');
-
-            return undefined;
-          },
         ],
       });
 
@@ -128,8 +135,69 @@ describe(
         specs
           .filter(({prompt}) => prompt.includes('a test you wrote'))
           .map(({prompt}) => / step on (\S+),/.exec(prompt)?.[1])
-      ).toEqual([SECURITY_TEST, SHELL_TEST]);
+      ).toEqual([SECURITY_TEST]);
       expect(outcome.isCommitted).toBe(true);
+      expect(isMarkedExempt(textOf(root, SHELL_TEST))).toBe(true);
     });
+  }
+);
+
+test(
+  'a split that moves approved wording out of its file is undone alone, and the fix is committed',
+  {timeout: REAL_CLI_TIMEOUT_MILLISECONDS},
+  async () => {
+    const sentence = 'The audit keeps every fix that it can prove.';
+    const holding = (text: string): string =>
+      text.replace('value0 = 0;', `value0 = '${sentence}';`);
+    const {eventField, outcome, root} = await fixRound(scratch, FILE, {
+      approved: `> ${sentence}\n`,
+      harness: lineLimitRound,
+      steps: (repositoryRoot) => {
+        write(repositoryRoot, FILE, holding(constants(0, 10)));
+        git(repositoryRoot, 'add', FILE);
+        git(repositoryRoot, 'commit', '-qm', 'approved wording');
+
+        return [
+          edits(repositoryRoot, {[FILE]: holding(GROWN[FILE])}),
+          edits(repositoryRoot, {
+            [FILE]: SPLIT[FILE],
+            [PARTS]: holding(SPLIT[PARTS]),
+          }),
+          answersManifest(repositoryRoot, PARTS, [FILE, PARTS]),
+        ];
+      },
+    });
+
+    expect(outcome.abandoned).toBeUndefined();
+    expect(outcome.isCommitted).toBe(true);
+    expect(eventField('fix-split-undone', 'reason')).toEqual([
+      `the fix changed approved wording: "${sentence}"`,
+    ]);
+    expect(textOf(root, FILE)).toContain(sentence);
+    expect(textOf(root, PARTS)).toBe('');
+    expect(isMarkedExempt(textOf(root, FILE))).toBe(true);
+  }
+);
+
+test(
+  'the message that asks for a split does not say to leave lengths alone, after another file was exempted',
+  {timeout: REAL_CLI_TIMEOUT_MILLISECONDS},
+  async () => {
+    const {outcome, specs} = await fixRound(scratch, FILE, {
+      harness: lineLimitRound,
+      steps: (root) => [
+        edits(root, {...GROWN, [SCRIPT]: 'echo a\n'.repeat(404)}),
+        answersManifest(root, SCRIPT, [FILE, SCRIPT]),
+        edits(root, SPLIT),
+        answersManifest(root, PARTS, [FILE, PARTS, SCRIPT]),
+      ],
+      target: {summary: `a defect reaching ${SCRIPT}`},
+    });
+
+    expect(specs[2]?.prompt).toContain('failed at its line-limit step');
+    expect(specs[2]?.prompt).toContain('Leave every comment that names');
+    expect(specs[2]?.prompt).not.toContain('do not shorten');
+    expect(specs[3]?.prompt).toContain('do not shorten a file');
+    expect(outcome.isCommitted).toBe(true);
   }
 );

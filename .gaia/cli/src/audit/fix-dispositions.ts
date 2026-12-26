@@ -1,5 +1,5 @@
 /** The dispositions file a fix hands the fixer and the verifier. */
-import {findingClass} from './fix-commit.js';
+import {findingClass} from './fix-entry.js';
 import type {EarlierPathsOf} from './fix-session.js';
 import {sha256} from './fix-session.js';
 import {readsEarlierNotes} from './minor-rubric.js';

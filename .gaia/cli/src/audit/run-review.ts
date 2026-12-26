@@ -1,6 +1,6 @@
 /** One review call over a range, apart from recording what it found, so two reviews can run at once. */
+import {unfinishedPark} from './audit-stop.js';
 import {rerunStep} from './call-retry.js';
-import {unfinishedPark} from './model.js';
 import {isCarried} from './re-report.js';
 import type {ReviewScope} from './review-scope.js';
 import {addFindings, lastJsonArray, reviewPrompt} from './review.js';
@@ -30,9 +30,9 @@ export const reviewCallSteps = (step: string): [string, string, string] => [
 ];
 
 /**
- * Reviews `range` once, retrying an unreadable answer once before parking,
- * unless the call's own retry is already spent;
- * with a scope, only its hunks and the findings it re-checks. Records nothing.
+ * Reviews `range` once, as any scope directs, retrying an unreadable answer
+ * once before parking, unless the call's own retry is already spent. Records
+ * nothing.
  */
 export const readReview = async (
   context: FlowContext,

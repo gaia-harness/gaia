@@ -1,10 +1,10 @@
-/** The rebuild check that lets a rerun skip the full audit for a changed CLI bundle. */
+/** The rebuild check that lets a review skip the whole branch for a changed CLI bundle. */
 import path from 'node:path';
 import {porcelainZPaths} from '../util/git-status.js';
+import {unfinishedPark} from './audit-stop.js';
 import {runBounded} from './bounded-run.js';
 import {MANIFEST_CLI} from './gate-manifest.js';
 import {CLI_BUNDLE_CHECK} from './machinery.js';
-import {unfinishedPark} from './model.js';
 import {logEvent} from './state.js';
 import type {FlowContext} from './state.js';
 import {git, lines} from './step-helpers.js';
@@ -74,9 +74,10 @@ const restoreBundles = (context: FlowContext): void => {
 /**
  * Whether rebuilding the CLI from HEAD's source gives exactly the committed
  * bundles, by the merge base's copy of the check. A merge base without the
- * check, as every adopter's is, cannot say so. The check rebuilds in place, so
- * one that fails leaves its own output there: the committed files are put back
- * for the review to read.
+ * check, as every adopter's is, cannot say so. A merge base's check, or a
+ * branch's bundle command, from before the build had its own output folder
+ * rebuilds in place, so after a failure the committed files are put back for
+ * the review to read.
  */
 export const isBundleRebuilt = (context: FlowContext): boolean => {
   const script = path.join(context.machineryRoot, CLI_BUNDLE_CHECK);

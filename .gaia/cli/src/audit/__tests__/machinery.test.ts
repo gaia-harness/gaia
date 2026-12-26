@@ -811,6 +811,7 @@ describe('a write-shaped child that edits what the driver alone writes', () => {
     'brief.md',
     'design-choices.md',
     'distiller-input.md',
+    'dropped-fix-1-1.patch',
     'instructions.md',
     'write-settings.json',
     'read-only-settings.json',

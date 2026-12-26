@@ -5,6 +5,7 @@
 import path from 'node:path';
 import {FixAbandoned} from './fix-abandoned.js';
 import type {FixSession} from './fix-session.js';
+import {didSecurityWork} from './fix-session.js';
 import type {CallResult} from './model.js';
 import {readPrompt} from './model.js';
 import {callEditor} from './undo-work.js';
@@ -55,6 +56,7 @@ export const callFixer = async (
     },
     {
       folder: session.folder,
+      isSecurityWork: didSecurityWork(session),
       reportFile: session.resultFile,
       title: 'fixer',
     }

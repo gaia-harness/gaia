@@ -4,7 +4,8 @@
  */
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
-import {AUDIT_COMMIT_PATTERN, findingClass} from './fix-commit.js';
+import {AUDIT_COMMIT_PATTERN} from './fix-commit.js';
+import {findingClass} from './fix-entry.js';
 import type {FixSession} from './fix-session.js';
 import {readResult} from './fix-session.js';
 import {isCarried} from './re-report.js';

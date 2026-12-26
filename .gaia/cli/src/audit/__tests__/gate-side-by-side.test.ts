@@ -96,7 +96,7 @@ test.each<{
   {
     failedStep: 'verify-harness',
     gate: {'verify-harness': [1]},
-    logged: ['typecheck exit 0', 'verify-harness exit 1'],
+    logged: ['knip exit 0', 'verify-harness exit 1'],
   },
 ])(
   'the gate fails at $failedStep, logs $logged last and runs no suite',
@@ -124,6 +124,7 @@ test('a flow that runs the suite beside its fix reviews leaves it out of the gat
     'lint',
     'value-sets',
     'typecheck',
+    'knip',
     'verify-harness',
   ]);
 });

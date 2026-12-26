@@ -41,6 +41,7 @@ import {emptyBriefLine} from './comment-sources.js';
 import {testsLines} from './comment-tables.js';
 import {publicCarried} from './comment-withheld.js';
 import type {Effects} from './effects.js';
+import {exemptedSection} from './exempted-files.js';
 import {runBounded} from './gate.js';
 import {oracleLine} from './oracle-notice.js';
 import type {PricedCall} from './price-calls.js';
@@ -72,6 +73,8 @@ export type AuditSummary = {
   ciPreexisting: readonly string[];
   /** Every head's accepts a rerun read as rulings; see `AuditState`. */
   everyAccept?: readonly Acceptance[];
+  /** The files the branch newly exempts from a length limit; see `exemptedFiles`. */
+  exemptedFiles?: readonly string[];
   findings: readonly Finding[];
   /** This run's PR review finished; see `AuditState`. */
   hasPrReviewRun?: boolean;
@@ -84,7 +87,7 @@ export type AuditSummary = {
   isAuthored?: (finding: Finding) => boolean;
   /** A requirement conflict parked the run; see `AuditState`. */
   isConflictPark?: boolean;
-  /** The flow reached its end; see `AuditState`. */
+  /** The run cut no stage short but at most the CI wait; see `AuditState`. */
   isEveryStageRun: boolean;
   /** The pull request's head is not the audited one, so no finding can be accepted. */
   isHeadMoved?: boolean;
@@ -100,7 +103,7 @@ export type AuditSummary = {
   leftovers: readonly Leftover[];
   /** Where the rows' titles link; absent, they are plain text. */
   links?: RowLinks;
-  /** That the pull request's head is not the audited one, or could not be read; see `movedHead`. */
+  /** That HEAD is not where the run left it (`movedHeadReason`), or that the pull request's head is not the audited one or could not be read (`movedHead`). */
   movedHeadNote?: string;
   /** The advisory oracles' outcome; see `AuditState`. */
   oracles?: {advisories: number; unfinished: readonly string[]};
@@ -125,6 +128,8 @@ export type AuditSummary = {
   testValue: TestValueRecord | undefined;
   /** The planned tier; absent runs in full. */
   tier?: TierPlan;
+  /** The audited branch, set when HEAD is not where the run left it: the park then pushes nothing. */
+  unpushedBranch?: string;
   verdict: RecordVerdict;
   wallSeconds: number;
   /** The accepts that only withhold text; see `AuditState`. */
@@ -245,6 +250,7 @@ export const renderComment = (
       '### Checks already red before the audit',
       summary.ciPreexisting.map(listText)
     ),
+    ...exemptedSection(summary),
     ...block(testsLines(summary)),
     ...block(keptSecurityLines(summary)),
     ...(diverted === 0 ?

@@ -31,23 +31,16 @@ export const START_LOCK_TIMEOUT_MILLISECONDS =
 const LOCK_POLL_INTERVAL_MILLISECONDS = 50;
 const READY_POLL_INTERVAL_MILLISECONDS = 250;
 
-/**
- * The fields of Linux's `/proc/<pid>/stat` after the command name: the state
- * letter first, then the parent's PID. The name can itself hold spaces and
- * parentheses, so the last ')' ends it.
- */
-export const readProcessStatFields = (processId: number): string[] => {
-  const stat = fs.readFileSync(`/proc/${processId}/stat`, 'utf8');
-
-  return stat
-    .slice(stat.lastIndexOf(')') + 1)
-    .trim()
-    .split(' ');
-};
-
-// The process state letter; systems other than Linux have no /proc, so ask `ps`.
+// Text that starts with the process state letter. In Linux's `/proc/<pid>/stat`
+// that follows the command name, which can itself hold spaces and parentheses, so
+// the last ')' ends it.
+// Systems other than Linux have no /proc, so ask `ps`.
 const readProcessState = (processId: number): string => {
-  if (process.platform === 'linux') return readProcessStatFields(processId)[0];
+  if (process.platform === 'linux') {
+    const stat = fs.readFileSync(`/proc/${processId}/stat`, 'utf8');
+
+    return stat.slice(stat.lastIndexOf(')') + 1).trim();
+  }
 
   return spawnSync('/bin/ps', ['-o', 'stat=', '-p', String(processId)], {
     encoding: 'utf8',

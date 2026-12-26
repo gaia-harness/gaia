@@ -1,7 +1,6 @@
 /**
  * One fix: the fixer under the verifier, the security writer, the fix-tier
  * gate with its repairs, then the commit and the dispositions read back.
- * Also the final gate's repair loop.
  */
 import {settleAcceptedOverBudget, settlingAccepts} from './accept-settle.js';
 import {settlePreAuditCi} from './ci.js';
@@ -15,8 +14,11 @@ import {
 import {applyDispositions, commitAndPush} from './fix-commit.js';
 import {dropOverBudget, refuseRemadeDrops} from './fix-drop.js';
 import {callFixer, continueFixer, restartFixer} from './fix-fixer.js';
-import {gateWithRepairs, MAX_GATE_REPAIRS} from './fix-gate-repairs.js';
+import {gateWithRepairs} from './fix-gate-repairs.js';
 import {openSession} from './fix-open.js';
+import {saveDroppedFix} from './fix-patch.js';
+import {rerunTargets} from './fix-rerun.js';
+import {resetAfterFix} from './fix-reset.js';
 import {
   enforcementPromptList,
   readEnforcementPaths,
@@ -24,18 +26,17 @@ import {
 } from './fix-routing.js';
 import {runSecurityWriters} from './fix-security.js';
 import type {EarlierPathsOf, FixSession} from './fix-session.js';
-import {readResult, resetTree, trackedChanges} from './fix-session.js';
+import {readResult, trackedChanges} from './fix-session.js';
 import {settleAbandonedFix} from './fix-settle-abandoned.js';
 import {
   recordReportedSiblings,
   recordUnchangedSiblings,
 } from './fix-siblings.js';
 import {verifyWithRetry} from './fix-verify.js';
-import {runGate} from './gate.js';
+import {parkOnMovedHead} from './head-check.js';
 import {isFixableMinor} from './minor-rubric.js';
-import {AuditStop, readPrompt} from './model.js';
+import {readPrompt} from './model.js';
 import {fixerNeighbours, listedFiles} from './neighbours.js';
-import {addFindings} from './review.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {logEvent, PR_BODY_FILE} from './state.js';
 import {gitText} from './step-helpers.js';
@@ -45,7 +46,7 @@ export type FixOutcome = {
   abandoned?: FixAbandoned;
   after: string;
   before: string;
-  /** Targets whose fix went back to HEAD while the rest committed. */
+  /** Targets of the last attempt whose fix a drop took out, whether or not the rest then committed. */
   dropped?: readonly Finding[];
   /** Majors raised for security tests still red after one code fix. */
   heldOut: Finding[];
@@ -160,18 +161,125 @@ const fixAndCommit = async (
   return committing;
 };
 
+type Attempt = {
+  outcome: FixOutcome;
+  /** The findings to fix again without the one that overran its budget; empty when the round is over. */
+  rerun: readonly Finding[];
+};
+
+/** One round of the fixer on `targets`: committed, or its tree reset. */
+const attemptFix = async (
+  context: FlowContext,
+  {
+    earlierPathsOf,
+    enforcementPaths,
+    isRerunAllowed,
+    label,
+    targets,
+  }: {
+    earlierPathsOf?: EarlierPathsOf;
+    enforcementPaths: readonly string[];
+    isRerunAllowed: boolean;
+    label: string;
+    targets: readonly Finding[];
+  }
+): Promise<Attempt> => {
+  parkOnMovedHead(context, 'no further fix could start');
+
+  const before = gitText(context, 'rev-parse', 'HEAD');
+  const record: FixRecord = {
+    after: before,
+    before,
+    isCommitted: false,
+    label,
+    outcome: 'started',
+    round: context.state.fixes.length + 1,
+  };
+
+  context.state.fixes.push(record);
+
+  const securityTestsBefore = context.state.securityTests.length;
+  const session = await openSession(context, {
+    earlierPathsOf,
+    findings: targets,
+    round: record.round,
+  });
+  let abandoned: FixAbandoned | undefined;
+  let rerun: readonly Finding[] = [];
+
+  try {
+    const committed = await fixAndCommit(session, {
+      enforcementPaths,
+      findings: targets,
+      label,
+      record,
+    });
+
+    if (record.isCommitted) clearReprovenTests(session, committed);
+  } catch (error) {
+    // Any stop mid-fix (an interrupt, a rate limit, a park) leaves the
+    // fixer's uncommitted edits; the next run would start on them. They are
+    // saved first, so a dropped fix can still be read and applied by hand.
+    saveDroppedFix(session, targets);
+
+    const ending = resetAfterFix(session, error);
+
+    // The reset discarded this round's security tests with its fixes, so the
+    // record drops them before any stop, an interrupt's included, publishes it.
+    if (!record.isCommitted) {
+      context.state.securityTests.splice(securityTestsBefore);
+    }
+
+    // Before the rethrow and the settle, which may park: no stop loses them.
+    recordReportedSiblings(session, targets, record);
+
+    if (!(ending instanceof FixAbandoned)) throw ending;
+
+    // Before a rerun is chosen: it would build on what no review
+    // is sure to have read.
+    parkOnMovedHead(context, `a fix was abandoned (${ending.shownReason})`);
+
+    abandoned = ending;
+    rerun = isRerunAllowed ? rerunTargets(session, ending, targets) : [];
+    await settleAbandonedFix(session, {
+      error: ending,
+      isRerunning: rerun.length > 0,
+      record,
+      targets,
+    });
+  }
+
+  return {
+    outcome: {
+      ...(abandoned === undefined ? {} : {abandoned}),
+      after: record.after,
+      before,
+      ...(session.dropped === undefined ?
+        {}
+      : {dropped: session.dropped.findings}),
+      heldOut: session.heldOut,
+      isCommitted: record.isCommitted,
+    },
+    rerun,
+  };
+};
+
 /**
- * Fixes the open findings in `findings` once and commits the repair. A Minor
+ * Fixes the open findings in `findings` and commits the repair. A Minor
  * outside the prose check that is not on the pull request's own lines, a
  * sibling in code the pull request did not change and a finding about the PR
  * body are recorded, never fixed, and one on a path
  * the fixer may not edit is settled without a fixer call (`routeUnfixable`). Before it commits, the tree must pass
  * `fixTreeChecks`, `changelogScopeCheck` and the scope budget; a failure
- * abandons the fix. A fix past one finding's budget drops that finding's fix
- * alone when it separates cleanly (`dropOverBudget`), which leaves it
+ * abandons the fix, except that a failed tree check first undoes a line-limit
+ * split that stands and checks again. A fix past one finding's budget drops
+ * that finding's fix alone when it separates cleanly (`dropOverBudget`), which leaves it
  * `scope-exceeded`: a Critical or Major then parks at the leftover park. One
- * that does not separate abandons the fix, and parks when a Critical or Major
- * is past its budget. Neither parks on a security finding the merge base is
+ * that does not separate abandons the round, and the round runs again once
+ * without that finding (`rerunTargets`). So does a round that fails in any
+ * other way after a drop, unless that failure parks. When it has no other finding to run
+ * for, or the second round overruns too, it parks when a Critical or Major is
+ * past its budget. Neither parks on a security finding the merge base is
  * proven to have already (`recordPreexisting`). `beforeFixer` sees the findings a fixer will get, before
  * any is paid for; what it throws stops the fix with nothing started.
  * `earlierPathsOf` gives the files a repair by the round's earlier fixes may be claimed on.
@@ -219,120 +327,23 @@ export const runFix = async (
 
   await beforeFixer?.(targets);
 
-  const record: FixRecord = {
-    after: before,
-    before,
-    isCommitted: false,
-    label,
-    outcome: 'started',
-    round: context.state.fixes.length + 1,
-  };
-
-  context.state.fixes.push(record);
-
-  const securityTestsBefore = context.state.securityTests.length;
-  const session = await openSession(context, {
+  const first = await attemptFix(context, {
     earlierPathsOf,
-    findings: targets,
-    round: record.round,
+    enforcementPaths,
+    isRerunAllowed: true,
+    label,
+    targets,
   });
-  let abandoned: FixAbandoned | undefined;
 
-  try {
-    const committed = await fixAndCommit(session, {
-      enforcementPaths,
-      findings: targets,
-      label,
-      record,
-    });
+  if (first.rerun.length === 0) return first.outcome;
 
-    if (record.isCommitted) clearReprovenTests(session, committed);
-  } catch (error) {
-    // Any stop mid-fix (an interrupt, a rate limit, a park) leaves the
-    // fixer's uncommitted edits; the next run would start on them.
-    resetTree(context);
+  const second = await attemptFix(context, {
+    earlierPathsOf,
+    enforcementPaths,
+    isRerunAllowed: false,
+    label,
+    targets: first.rerun,
+  });
 
-    // The reset discarded this round's security tests with its fixes, so the
-    // record drops them before any stop, an interrupt's included, publishes it.
-    if (!record.isCommitted) {
-      context.state.securityTests.splice(securityTestsBefore);
-    }
-
-    // Before the rethrow and the settle, which may park: no stop loses them.
-    recordReportedSiblings(session, targets, record);
-
-    if (!(error instanceof FixAbandoned)) throw error;
-
-    abandoned = error;
-    await settleAbandonedFix(session, {error, record, targets});
-  }
-
-  return {
-    ...(abandoned === undefined ? {} : {abandoned}),
-    after: record.after,
-    before,
-    ...(session.dropped === undefined ?
-      {}
-    : {dropped: session.dropped.findings}),
-    heldOut: session.heldOut,
-    isCommitted: record.isCommitted,
-  };
-};
-
-/**
- * Runs the final tier; a failing step gets one repair (`maximumRepairs` in
- * all), each committed through a fix with its own fix tier. Still failing
- * parks; a refused step (exit 75) parks with no repair.
- */
-export const repairFinalGate = async (
-  context: FlowContext,
-  maximumRepairs = MAX_GATE_REPAIRS
-): Promise<FixOutcome> => {
-  const before = gitText(context, 'rev-parse', 'HEAD');
-  const repaired = new Set<string>();
-  const heldOut: Finding[] = [];
-  const repairs: Finding[] = [];
-  let gate = await runGate(context, 'final', 'final-1');
-
-  while (!gate.isPassing) {
-    const failedStep = gate.failedStep ?? 'unknown';
-
-    if (repaired.has(failedStep) || repaired.size >= maximumRepairs) {
-      throw new AuditStop('parked', `final gate: ${failedStep}`);
-    }
-
-    repaired.add(failedStep);
-    const [repair] = addFindings(context, 'final-gate', [
-      {
-        failure_scenario: `the final gate fails at its ${failedStep} step; the log is ${gate.logFile}, read its end`,
-        file: '',
-        severity: 'Major',
-        summary: `the final gate fails at its ${failedStep} step`,
-      },
-    ]);
-
-    if (repair !== undefined) {
-      repairs.push(repair);
-      repair.challenger = 'stands';
-      repair.challengerText = 'a failing gate step is not challenged';
-    }
-
-    // eslint-disable-next-line no-await-in-loop -- the final tier reruns on the repair this fix commits
-    const outcome = await runFix(context, 'final-gate', repair ? [repair] : []);
-
-    heldOut.push(...outcome.heldOut);
-    // eslint-disable-next-line no-await-in-loop -- the final tier reruns on the repair just committed
-    gate = await runGate(context, 'final', `final-${repaired.size + 1}`);
-  }
-
-  // A step that now passes was repaired, whatever the fixer's own entry said.
-  for (const finding of repairs.filter(
-    (candidate) => candidate.outcome === 'open'
-  )) {
-    finding.outcome = 'fixed';
-  }
-
-  const after = gitText(context, 'rev-parse', 'HEAD');
-
-  return {after, before, heldOut, isCommitted: after !== before};
+  return second.outcome;
 };

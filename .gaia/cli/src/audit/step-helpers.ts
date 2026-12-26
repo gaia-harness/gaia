@@ -4,9 +4,10 @@
  */
 import type {z} from 'zod';
 import path from 'node:path';
+import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
 import type {ProcessResult} from '../util/run-process.js';
+import {AuditStop, unfinishedPark} from './audit-stop.js';
 import type {CallResult, CallSpec} from './model.js';
-import {AuditStop, unfinishedPark} from './model.js';
 import {spellings} from './repo-relative.js';
 import type {FlowContext} from './state.js';
 
@@ -63,6 +64,17 @@ export const showAt = (
 
   return shown.exitCode === 0 ? shown.stdout : undefined;
 };
+
+/**
+ * Whether the audited repository is GAIA's own. Read at the merge base, like
+ * the rest of the machinery: a branch that deleted the marker would otherwise
+ * audit itself without the maintainer checklists and gate steps.
+ */
+export const isMaintainerRepository = (
+  context: Pick<FlowContext, 'base' | 'effects' | 'root'>
+): boolean =>
+  git(context, 'cat-file', '-e', `${context.base}:${MAINTAINER_MARKER_PATH}`)
+    .exitCode === 0;
 
 /** A git read the step cannot go on without; a failure is a driver error. */
 export const gitText = (context: FlowContext, ...args: string[]): string => {

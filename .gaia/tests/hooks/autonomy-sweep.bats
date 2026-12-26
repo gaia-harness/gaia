@@ -308,6 +308,8 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
   post "$command"
   blocked
   [ "$(cat "$TREE/CLAUDE.md")" = "$(claude_lines main human)" ]
+  # The merged file is neither the human's file as it was nor HEAD's.
+  [[ "$(reason)" == *"CLAUDE.md has been put back to its trusted content"* ]]
   [ "$(jq -r 'select(.header == "Protected change restored") | .option' "$TREE/.gaia/local/protected/autonomy-log.jsonl" | wc -l | tr -d ' ')" = 1 ]
   held
 }
@@ -1714,7 +1716,7 @@ bash_call_passes() {
   post 'git commit --no-verify'
   blocked
   [ "$(cat "$TREE/.claude/rules/r.md")" = rule ]
-  [[ "$(reason)" == *"commit $(git -C "$TREE" rev-parse HEAD) changes it"*".claude/rules/r.md has been put back as it was"* ]]
+  [[ "$(reason)" == *"commit $(git -C "$TREE" rev-parse HEAD) changes it"*".claude/rules/r.md has been put back to its trusted content"* ]]
   [[ "$(reason)" == *"nothing there was undone"* ]] && return 1
   echo "case: a file the run created is said to be removed"
   shell 'printf x > .claude/rules/new.md'
@@ -1930,6 +1932,7 @@ bash_call_passes() {
     "bash \"\$ROOT\"/.gaia/scripts/autonomy-park.sh $arguments" "bash \"\$(git rev-parse --show-toplevel)\"/.gaia/scripts/autonomy-park.sh $arguments" \
     "if true; then exec $own $arguments; fi" "ls; GAIA=1 $own $arguments" \
     "NOTE='$long' bash .gaia/scripts/autonomy-park.sh $arguments" "bash '/$long/.gaia/scripts/autonomy-park.sh' $arguments" \
+    "bash .gaia/scripts/autonomy-park.sh --unpushed-branch feat/x $arguments" \
     "bash .gaia/scripts/autonomy-park.sh \\"$'\n'"  $arguments"; do
     echo "refused case: $command"
     HOOK_AGENT=$subagent pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"

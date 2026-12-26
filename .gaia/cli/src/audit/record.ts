@@ -153,9 +153,9 @@ export const auditRecordSchema = z.strictObject({
   reason: z.string(),
   /**
    * The run's first review finished, and so did the specialist review of a
-   * default run that escalated, with no security finding raised: the pull
-   * request up to `reviewed_head` was reviewed and a later run may start
-   * there.
+   * default run that escalated, with no security finding raised and HEAD not
+   * moved during the run: the pull request up to `reviewed_head` was reviewed
+   * and a later run may start there.
    */
   reviewed: z.boolean().optional(),
   reviewed_head: sha.optional(),

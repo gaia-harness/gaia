@@ -2,13 +2,13 @@
 #
 # Suite for .gaia/scripts/debt-backlog.sh, the /gaia-debt exclusion and
 # clustering pass. Each clustering rule is driven in both directions (the
-# relation that joins and the near-miss that must not), every exclusion bucket
-# is driven, and every refusal arm is checked for exit 2 with empty stdout and
-# a single `debt-backlog:` stderr line.
+# relation that joins and the near-miss that must not), every exclusion bucket but
+# handed_back (debt-backlog-handback.bats) is driven, and a driven refusal is
+# checked for exit 2 with empty stdout and a single `debt-backlog:` stderr line.
 #
 # The script is resolved from DEBT_BACKLOG_SCRIPT when set, so a scratch copy
-# with a rule removed can be run through the same assertions to prove they can
-# fail.
+# with a rule removed, debt-backlog-lib.sh beside it, can be run through the same
+# assertions to prove they can fail.
 #
 # Run under bash 5 (.claude/rules/bats-assertions.md):
 #   source .gaia/scripts/bats5.sh && bats5 .gaia/scripts/tests/debt-backlog.bats
@@ -19,35 +19,13 @@ setup() {
   SCRIPT="${DEBT_BACKLOG_SCRIPT:-$(cd "$BATS_TEST_DIRNAME/.." && pwd)/debt-backlog.sh}"
   BACKLOG="$BATS_TEST_TMPDIR/backlog.json"
   export SCRIPT
-}
-
-# issue <number> <class|-> <path|-> [label,label...] [footprint] [body]: one
-# element in the ordering query's emitted shape. A "-" class or path writes a
-# null key.
-issue() {
-  jq -nc --argjson number "$1" --arg class "$2" --arg path "$3" \
-    --arg labels "${4:-}" --arg footprint "${5:-code}" --arg body "${6:-no path here}" \
-    '{number: $number,
-      labels: ($labels | if . == "" then [] else split(",") end),
-      key: (if $path == "-" then null else {class: $class, path: $path, line: 1} end),
-      body: $body, footprint: $footprint}'
-}
-
-# write_backlog <issue-json>...: the ordered array at $BACKLOG.
-write_backlog() {
-  local joined="" element
-  for element in "$@"; do joined="$joined$element,"; done
-  printf '[%s]' "${joined%,}" >"$BACKLOG"
+  # shellcheck source=/dev/null
+  . "$BATS_TEST_DIRNAME/helpers/debt-backlog.sh"
 }
 
 # backlog: runs the script with the backlog on stdin.
 backlog() {
   run --separate-stderr bash "$SCRIPT" <"$BACKLOG"
-}
-
-# field <jq-expression>: one value out of $output.
-field() {
-  printf '%s' "$output" | jq -c "$1"
 }
 
 # ========== clustering ==========
@@ -172,12 +150,53 @@ field() {
   [ "$(field '.clusters')" = '[]' ]
 }
 
+@test "an investigate label in another letter case lands in investigate" {
+  write_backlog "$(issue 1 c/a src/a.sh Severity:Investigate)" "$(issue 2 c/b src/a.sh)"
+  backlog
+  [ "$status" -eq 0 ]
+  [ "$(field '.excluded.investigate')" = '[1]' ]
+  [ "$(field '.candidates')" = '[2]' ]
+}
+
+@test "a withheld issue lands in security and joins no cluster" {
+  write_backlog "$(issue 1 c/a src/a.sh)" "$(issue 2 c/b src/a.sh)" \
+    "$(issue 3 c/c src/c.sh severity:investigate)" "$(issue 4 c/d src/a.sh in-progress)"
+  run --separate-stderr bash "$SCRIPT" --backlog "$BACKLOG" --withheld "2,3,4"
+  [ "$status" -eq 0 ]
+  [ "$(field '.excluded')" = '{"in_progress":[4],"security":[2,3],"investigate":[]}' ]
+  [ "$(field '.candidates')" = '[1]' ]
+  [ "$(field '.clusters')" = '[]' ]
+}
+
+@test "an empty withheld list excludes nothing and a malformed one is refused" {
+  write_backlog "$(issue 1 c/a src/a.sh)"
+  run --separate-stderr bash "$SCRIPT" --backlog "$BACKLOG" --withheld ""
+  [ "$status" -eq 0 ]
+  [ "$(field '.candidates')" = '[1]' ]
+  run --separate-stderr bash "$SCRIPT" --backlog "$BACKLOG" --withheld "1;2"
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+}
+
+# bats test_tags=protected
+@test "a withheld number the backlog does not hold is refused" {
+  write_backlog "$(issue 4482 c/a src/a.sh)" "$(issue 4500 c/b src/b.sh)"
+  local withheld
+  # The mistyped number alone, after a held one and before it. Empty stdout
+  # means the issue it meant to hold back is never offered.
+  for withheld in "4428" "4500,4428" "4428,4500"; do
+    run --separate-stderr bash "$SCRIPT" --backlog "$BACKLOG" --withheld "$withheld"
+    refused
+    [[ "$stderr" == *'4428'*'not in the backlog'* ]]
+  done
+}
+
 @test "an issue with two exclusion labels appears once, in the first bucket" {
   write_backlog "$(issue 1 c/a src/a.sh severity:investigate,in-progress)" \
     "$(issue 2 c/b src/b.sh severity:investigate)"
   backlog
   [ "$status" -eq 0 ]
-  [ "$(field '.excluded')" = '{"in_progress":[1],"investigate":[2]}' ]
+  [ "$(field '.excluded')" = '{"in_progress":[1],"security":[],"investigate":[2]}' ]
 }
 
 # ========== empty input ==========
@@ -186,7 +205,7 @@ field() {
   printf '[]' >"$BACKLOG"
   backlog
   [ "$status" -eq 0 ]
-  [ "$output" = '{"candidates":[],"excluded":{"in_progress":[],"investigate":[]},"clusters":[]}' ]
+  [ "$output" = '{"candidates":[],"excluded":{"in_progress":[],"security":[],"investigate":[]},"clusters":[]}' ]
 }
 
 @test "the --backlog seam reads the array from a file" {
@@ -246,5 +265,3 @@ refused() {
   run --separate-stderr env PATH="$BATS_TEST_TMPDIR/empty-path" "$BASH" "$SCRIPT" <"$BACKLOG"
   refused
 }
-
-# ========== guards can fail ==========

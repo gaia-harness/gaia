@@ -83,27 +83,45 @@ const WORDS = new Intl.Segmenter(undefined, {granularity: 'word'});
 
 const GRAPHEMES = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
 
-/** A folded source text with the offsets where its words start and end. */
-export type FoldedText = Folding & {ends: Set<number>; starts: Set<number>};
+/** A folded source text with the offsets at the start, inside and at the end of its words. */
+export type FoldedText = Folding & {
+  ends: Set<number>;
+  /** Offsets strictly inside a word. */
+  interiors: Set<number>;
+  starts: Set<number>;
+};
 
 /** A word of a folded text, by its offsets in that text. */
 type Word = {end: number; start: number};
 
 // Folded text is decomposed, and word segmentation misreads a voiced kana
 // split from its mark, so it reads a copy composed one grapheme cluster at a
-// time. A cluster left as it is maps every offset back, since a word can end
-// inside one that joins a following space (an Arabic number sign); one that
-// composes maps back only its edges, so a word ending inside it is lost.
+// time. A word can end inside a cluster: an Arabic number sign joins the
+// character after it. So a cluster left as it is maps every offset back, and one
+// that composes maps back its edges and each character other than a mark that it
+// can be split before and still compose the same.
 export const words = (folded: string): Word[] => {
   const foldedOffsets = new Map<number, number>();
   let composed = '';
 
   for (const {index, segment} of GRAPHEMES.segment(folded)) {
     const composedSegment = segment.normalize('NFC');
-    const mapped = composedSegment === segment ? segment.length : 1;
 
-    for (let unit = 0; unit < mapped; unit += 1) {
-      foldedOffsets.set(composed.length + unit, index + unit);
+    if (composedSegment === segment) {
+      for (let unit = 0; unit < segment.length; unit += 1) {
+        foldedOffsets.set(composed.length + unit, index + unit);
+      }
+    } else {
+      foldedOffsets.set(composed.length, index);
+
+      for (const {index: inside} of segment.matchAll(/\P{M}/gu)) {
+        const before = segment.slice(0, inside).normalize('NFC');
+        const after = segment.slice(inside).normalize('NFC');
+
+        if (before + after === composedSegment) {
+          foldedOffsets.set(composed.length + before.length, index + inside);
+        }
+      }
     }
     composed += composedSegment;
   }
@@ -121,7 +139,7 @@ export const words = (folded: string): Word[] => {
   );
 };
 
-/** `text` folded, with the offsets where its words start and end. */
+/** `text` folded, with the offsets at the start, inside and at the end of its words. */
 export const foldedText = (text: string): FoldedText => {
   const folding = fold(text);
   const found = words(folding.text);
@@ -129,6 +147,11 @@ export const foldedText = (text: string): FoldedText => {
   return {
     ...folding,
     ends: new Set(found.map(({end}) => end)),
+    interiors: new Set(
+      found.flatMap(({end, start}) =>
+        Array.from({length: end - start - 1}, (_, unit) => start + unit + 1)
+      )
+    ),
     starts: new Set(found.map(({start}) => start)),
   };
 };

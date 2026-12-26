@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-24
+updated: 2026-12-27
 tags: [concept, ci, review]
 ---
 
@@ -74,6 +74,19 @@ Before a later audit, review the same way, but only what you committed since the
 
 #### Run it
 
+**The specialist question.** With a person present, right before step 5, on this run and every later one that does not take `--loop`, run this, with `<main-checkout>` and `<worktree>` as in step 5. On a run that already takes `--specialist`, run it only when the person asked for that audit themselves, with `--answer yes`, and ask nothing.
+
+```bash
+<main-checkout>/.gaia/cli/gaia audit specialist-question --pr <N> --root <worktree>
+```
+
+When the person asked for one of the two audits themselves since the last run, add `--answer yes` (the specialist audit) or `--answer no` (the default one), which records it for this pull request, and run that audit. Otherwise act on `question` in the JSON line it prints:
+
+- `yes`: the person chose the specialist audit earlier. Add `--specialist` to the command in step 5, unless they have chosen the default audit since: then run the default one.
+- `no` or `none`: run the default audit and ask nothing.
+- `ask`: ask one `AskUserQuestion`, header `Specialist`, "Run the specialist audit from the start?": `Run specialist audit` and `Run default audit`. Name the changed files in `paths` and `unlisted` in plain words, and anything in `unread`. Recommend the specialist audit when one of those files is a merge gate, an enforcement hook, or a permission or secret check and its change is more than comments; otherwise recommend the default audit. Name no price. Record the answer with `--answer`, and add `--specialist` in step 5 on a yes.
+- A non-zero exit: say that the check failed, and run the audit the person chose, or the default one when they chose none.
+
 1. Put wording the user approved word for word under `## Approved wording` in the pull request body, and each deliberate choice a reviewer may question under `## Design choices`, one bullet each. A choice never holds back a Critical, Major or security finding.
 2. Push, then run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 90` in the background with a `timeout` of 3600000: it waits up to 45 minutes, and an unattended session stops a background call with no `timeout` after 10 or 30. When it ends with no verdict line, run it again. Never use `gh pr checks --required --watch` for this: GitHub lists a required check that waits on other jobs, such as `Vitest and Playwright`, only when those jobs end, so the watch can end green before it. Run each `gh run watch` below in the background with the same `timeout` of 3600000, and when it ends before the workflow run does, run it again. When `gh pr checks <N>` lists no workflow run right after a push, GitHub has not listed them yet: read it again after a minute, and go on without CI only when it still lists none five minutes after the push.
    - `GREEN`: go on. When `gh pr checks <N> --required` lists no check but `GAIA-Audit`, it is the only required one, so first wait for the workflow runs `gh pr checks <N>` lists, as under `TIMEOUT`.
@@ -95,7 +108,7 @@ Whatever the verdict, when the log has a line counting the security findings `th
 Then read the log's last line, `audit <verdict> head <sha>`:
 
 - **`audit clean`** (exit 0): make the specialist offer below, then go to [[#4. Merge]]. Any new commit needs another audit, so leftover findings go to an issue or `/gaia-residue`, never onto this pull request, except through **Fix these first**. Before the merge, name each leftover with no usable file or line to the user and ask what to do with it. With such a leftover and nobody present, do not merge: run `bash .gaia/scripts/autonomy-park.sh --reason question --pr <N> --detail "<what waits on an answer>"` in the worktree and do what it prints. That text is posted on the pull request: name a security finding by severity only.
-- **`audit parked`** (exit 3) or **`audit interrupted`** (exit 4): do not merge. Report the `reason` from `.gaia/local/protected/audit/record-<head>.json` in the main checkout. Leave the pull request open and the issue's `in-progress` label on. With nobody present, end here.
+- **`audit parked`** (exit 3) or **`audit interrupted`** (exit 4): do not merge. Report the `reason` from `.gaia/local/protected/audit/record-<head>.json` in the main checkout. Leave the pull request open and the issue's `in-progress` label on. With nobody present, end here. When the reason says HEAD moved during the audit, show the user what differs before you ask anything below.
   - **The question.** Read the numbered findings in `stopping-<pr>.json` beside the record. Ask one `AskUserQuestion`, header `Parked`, naming each finding (a security finding by severity only): `Fix it (Recommended)` (fix, push, audit again), `I disagree` (ask why, write the reason into the pull request description, push, audit again), `Accept as by design`.
   - **`Accept as by design`**: with several findings, ask which. Ask the reason for each, then print one `audit-accept <pr> <n>: <reason>` line per finding, each in its own fence, for the user to type as the whole prompt. Never type or schedule it yourself. Leave this option out, and say why, when the pull request changes the files that record an accept or the park lists over 99 findings.
   - **No finding listed** (a failed model call, red CI, a gate, a moved head): report the reason and offer to run the audit again.
@@ -103,7 +116,7 @@ Then read the log's last line, `audit <verdict> head <sha>`:
 - **Exit 2**: fix what stderr names and run again.
 - **Exit 1**: report the stderr line. Offer another run on a driver error. On `audit publish-failed`, do not merge.
 
-**The specialist offer.** After a clean audit, with a person present, when the line before the verdict starts `specialist audit offered:` or `specialist audit not offered`, ask one `AskUserQuestion`, header `Specialist`, "Run a specialist audit?": `Run specialist audit` (the same command with `--specialist`; its verdict replaces this one) and `Skip (merge on the audit result)`. When offered, recommend the run and name the reasons; when not, recommend `Skip` and say nothing fired. Name no price.
+**The specialist offer.** After a clean audit, with a person present, when the line before the verdict starts `specialist audit offered:` or `specialist audit not offered`, run the command of **The specialist question** again. When it prints `yes` and the person has not chosen the default audit since that yes, run the command in step 5 again with `--specialist` without asking; its verdict replaces this one. When it prints `no` and no reason on that line starts with `the review`, the person already declined for these paths: ask nothing. In every other case, ask one `AskUserQuestion`, header `Specialist`, "Run a specialist audit?": `Run specialist audit` (the command in step 5 with `--specialist`; its verdict replaces this one) and `Skip (merge on the audit result)`. Name the files in `paths` and `unlisted`, anything in `unread` and each reason that starts with `the review`. When the command failed, ask even after an earlier no: say that the check failed, and name every reason on that line instead. When it printed `yes`, its lists are always empty: name every reason on that line then too. Recommend the run when a reason starts with `the review`, and otherwise by that question's rule. Only when the command worked, the line says not offered, and `paths` and `unread` are both empty, recommend `Skip` and say nothing fired. Name no price. Record the answer the same way, with `--answer`.
 
 **The oracle results.** After a `--specialist` or `--loop` audit, whatever its verdict, read `oracles/results.md` in the record's `audit_folder` when it exists. Tell the user each high or critical advisory, and each oracle that failed or did not finish.
 

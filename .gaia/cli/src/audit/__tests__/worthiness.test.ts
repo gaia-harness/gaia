@@ -49,6 +49,8 @@ const setup = (options: {
   const effects = fakeEffects({
     onRun: (call: RunCall) => {
       if (call.command === 'git') {
+        if (call.args.includes('--show-current')) return ok('feat/x\n');
+
         return call.args.includes('HEAD') ? ok(`${head}\n`) : ok();
       }
 
@@ -83,6 +85,7 @@ const setup = (options: {
   const context: FlowContext = {
     auditFolder: '/audit',
     base: 'base',
+    branch: 'feat/x',
     briefFile: '/brief.md',
     call: async (spec) => {
       calls.push(spec);

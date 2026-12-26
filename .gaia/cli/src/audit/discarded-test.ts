@@ -3,16 +3,17 @@
  * they proved, clearing the mark when a later fix re-proves them, and parking
  * on any that stay unproven.
  */
+import {AuditStop} from './audit-stop.js';
 import type {FixSession} from './fix-session.js';
 import {authoredOpenMinors} from './minor-rubric.js';
-import {AuditStop} from './model.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 
 /**
- * For an abandoned fix: the reset deleted its held-out tests, so the findings
- * they raised are recorded and never go to the judge. The hole each test
- * proved is still in the branch, so the mark keeps the audit from ending clean.
+ * For an abandoned fix: the reset took its held-out tests out of the tree, so
+ * the findings they raised are recorded and never go to the judge. The hole
+ * each test proved is still in the branch, so the mark keeps the audit from
+ * ending clean.
  */
 export const discardHeldOut = (
   session: FixSession,

@@ -4,6 +4,7 @@
  * request's own lines is fixed in the round that raised it or deferred under a
  * named criterion, never left untracked.
  */
+import {AuditStop} from './audit-stop.js';
 import {authoredLines} from './authored-lines.js';
 import {
   firstReviews,
@@ -30,7 +31,6 @@ import {
   unacceptedAuthored,
 } from './minor-rubric.js';
 import type {DeferralCriterion} from './minor-rubric.js';
-import {AuditStop} from './model.js';
 import {
   carryWithheldDeferred,
   isKeptDeferred,

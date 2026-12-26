@@ -8,7 +8,9 @@
 import {z} from 'zod';
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
-import {readPrompt, unfinishedPark} from './model.js';
+import {unfinishedPark} from './audit-stop.js';
+import {isHeadMoved} from './head-check.js';
+import {readPrompt} from './model.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {git, parseJson} from './step-helpers.js';
@@ -16,7 +18,7 @@ import {snapshotTree} from './tree-check.js';
 
 export type PruneContext = Pick<
   FlowContext,
-  'auditFolder' | 'root' | 'runFolder'
+  'auditFolder' | 'branch' | 'preAuditHead' | 'root' | 'runFolder' | 'state'
 > &
   StepContext;
 
@@ -56,15 +58,19 @@ const unreadFiles = (stdout: string): string[] | undefined =>
   pruneReportSchema.safeParse(parseJson(stdout.trim())).data?.unread;
 
 /**
- * Prunes the recorded file against the tree. An unproven prune, or a tree that
- * holds an edit no commit does, leaves the rows the file held before.
+ * Prunes the recorded file against the tree. An unproven prune, a tree that
+ * holds an edit no commit does, or a HEAD the run did not leave keeps the rows
+ * the file held before.
  */
 export const pruneRecordedTests = (context: PruneContext): PruneResult => {
   const {effects, root, runFolder} = context;
   const file = recordedFile(runFolder);
   const held = effects.readFile(file);
 
-  if (git(context, 'diff', '--quiet', 'HEAD').exitCode !== 0) {
+  if (
+    isHeadMoved(context) ||
+    git(context, 'diff', '--quiet', 'HEAD').exitCode !== 0
+  ) {
     logEvent(context, {kind: 'worthiness-prune-skipped'});
 
     return {text: held, unread: undefined};

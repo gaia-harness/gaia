@@ -1,17 +1,18 @@
 import picomatch from 'picomatch';
 /**
  * The review: one read-only `/code-review` call over a commit range, with the
- * brief, the severity request and every checklist whose globs the range
- * touches appended, and its findings added to the audit's state.
+ * brief, the severity request and every checklist whose globs match a file it
+ * reads appended, and its findings added to the audit's state.
  */
 import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {recordedAccepts} from './accept-settle.js';
 import {isAcceptKey} from './accept.js';
+import {unfinishedPark} from './audit-stop.js';
 import {lastFindingNumber} from './finding-numbers.js';
 import {threatModelFile} from './machinery.js';
 import {minorLimits} from './minor-limits.js';
-import {readPrompt, unfinishedPark} from './model.js';
+import {readPrompt} from './model.js';
 import {absorbReReport, citedLine, namedSeverity} from './re-report.js';
 import {
   branchFiles,
@@ -71,7 +72,7 @@ const readChecklist = (context: FlowContext, fileName: string): Checklist => {
 };
 
 /**
- * The checklists for the changed paths, the ones every repo gets ahead of the
+ * The checklists for the reviewed paths, the ones every repo gets ahead of the
  * maintainer ones: the maintainer shell list points back at the shell items,
  * so those must come first.
  */
@@ -130,10 +131,10 @@ export const reviewPrompt = (
   {range, scope, step}: {range: string; scope?: ReviewScope; step: string}
 ): string => {
   const {briefFile, hasRequirements, machineryRoot} = context;
-  const checklists = matchedChecklists(
-    context,
-    changedPathsOf(context, step, range)
-  );
+  const checklists = matchedChecklists(context, [
+    ...changedPathsOf(context, step, range),
+    ...(scope?.fullFiles ?? []),
+  ]);
 
   return [
     `/code-review high --max-findings all ${range}`,

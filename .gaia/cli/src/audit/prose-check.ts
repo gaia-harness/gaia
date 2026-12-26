@@ -7,10 +7,11 @@ import {z} from 'zod';
  */
 import path from 'node:path';
 import {PROSE_CHECK_PREFIX} from '../residue/left-row.js';
+import {AuditStop, unfinishedPark} from './audit-stop.js';
 import {runFix} from './fix.js';
 import type {FixOutcome} from './fix.js';
 import {runGate} from './gate.js';
-import {AuditStop, readPrompt, unfinishedPark} from './model.js';
+import {readPrompt} from './model.js';
 import {listNeighbours} from './neighbours.js';
 import {foldRepeats, NO_FIX_LANDED} from './prose-repeats.js';
 import {proseSummary} from './prose-summary.js';

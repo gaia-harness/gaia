@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop, explainedPark} from '../audit-stop.js';
 import type {FlowSteps} from '../flow-steps.js';
-import {AuditStop, explainedPark} from '../model.js';
 import {proseSummary} from '../prose-summary.js';
 import {runProseTier} from '../prose-tier.js';
 import type {Finding, FlowContext} from '../state.js';

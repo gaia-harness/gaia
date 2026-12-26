@@ -1,12 +1,12 @@
 import {describe, expect, test} from 'vitest';
 import {matchingAccept, numberStopping} from '../accept.js';
+import {AuditStop} from '../audit-stop.js';
 import {challengeFindings} from '../challenge.js';
 import {unsettledQuestion} from '../finding-notes.js';
 import type {JudgeRuling} from '../judge.js';
 import {settleConflicts} from '../judge.js';
 import {acceptableStopping} from '../leftover-settle.js';
 import type {CallResult} from '../model.js';
-import {AuditStop} from '../model.js';
 import type {Finding} from '../state.js';
 import {
   challengeSettling,

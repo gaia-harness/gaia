@@ -8,7 +8,7 @@ import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
-import {withNewFilesMarked} from './gate-new-files.js';
+import {undeclaredFilesStep, withNewFilesMarked} from './gate-new-files.js';
 import {selectGatePaths} from './gate-path-pattern.js';
 import {runSteps} from './gate-steps.js';
 import type {
@@ -97,6 +97,28 @@ export const typecheckStep: GateStep = {
   timeoutSeconds: 900,
 };
 
+// Exit 2 is a copy on the audited branch that predates `--working-tree`, and
+// 127 a branch without the script: neither is a finding, and CI still runs
+// knip.
+const KNIP_NOT_RUN_EXITS: readonly number[] = [2, 127];
+
+// The comparison the pre-push hook refuses a push on, made while a repair can
+// still answer it.
+export const knipStep: GateStep = {
+  args: ['.gaia/scripts/push-knip.sh', '--working-tree', '.'],
+  command: 'bash',
+  // The typecheck beside it removes and rewrites the generated route types,
+  // and knip reports every import of one as unresolved while they are gone.
+  isRetriedAlone: true,
+  isSkipped: ({stdout}) => !/^(?:PASS|PRE-EXISTING) {2}knip /m.test(stdout),
+  judge: ({exitCode}) => ({
+    isFailing: exitCode !== 0 && !KNIP_NOT_RUN_EXITS.includes(exitCode),
+    log: '',
+  }),
+  name: 'knip',
+  timeoutSeconds: 600,
+};
+
 /** The full test suite. */
 export const unitStep: GateStep = {
   args: ['test:ci'],
@@ -109,8 +131,9 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
   {
     args: ['.gaia/tests/verify-harness.sh', 'round'],
     command: 'bash',
-    // The driver reads the over-limit files from the log, and the checks after
-    // line-limit can print more than the log's tail holds.
+    // The driver takes the line-limit failure out of the log it shows a repair
+    // (`fix-length.ts`), and the checks after that one can print more than the
+    // log's tail holds.
     isLoggedWhole: true,
     name: 'verify-harness',
     // Shell-lint over the round's delta (whole tree when the delta touches a
@@ -201,10 +224,8 @@ const tierSteps = (
 
   if (tier === 'final') return isAffecting ? finalTierSteps : [];
 
-  // The round measures a TypeScript file's growth from the pull request's base,
-  // as CI does, and excuses one that already failed at the head the audit
-  // started on. It measures every other file from that head, so a fix that takes
-  // one past the limit from the base alone passes here and fails in CI.
+  // The round measures each file's growth from the pull request's base, as CI
+  // does, and excuses one that already failed at the head the audit started on.
   // The runner is the audited tree's own and may be older than this driver. An
   // older one reads only BASE, for every file, so BASE holds the head too.
   const harnessSteps = maintainerFixTierSteps.map((step) => ({
@@ -224,13 +245,14 @@ const tierSteps = (
   // The harness round covers shell and hook files no frontend pattern
   // selects, so it runs on any non-empty maintainer delta.
   const readingSteps = [
-    ...(isAffecting ? [typecheckStep] : []),
+    ...(isAffecting ? [typecheckStep, knipStep] : []),
     ...(isMaintainerDelta ? harnessSteps : []),
   ];
 
   return [
     // The steps that write files come before the ones that read them, and the
-    // bundles before value sets, which runs one.
+    // bundles before value sets, which runs one. The exception is the typecheck,
+    // which rewrites the route types beside knip (`isRetriedAlone`).
     ...(isRebuildingBundles ? [cliBundleStep] : []),
     ...(isAffecting ? [...routeTypeSteps(context), lintStep] : []),
     valueSetsStep,
@@ -249,21 +271,25 @@ const runTier = async (
   {
     label,
     manifestStep,
-    newFiles = [],
+    newFiles,
     tier,
   }: {
     label: string;
     manifestStep?: () => GateStep;
+    /** The declared paths the fix's commit stages; `runGate` passes none, so its tier has no undeclared-files step. */
     newFiles?: readonly string[];
     tier: GateTier;
   }
 ): Promise<GateResult> => {
   const logFile = path.join(context.auditFolder, `gate-${label}.log`);
-  const steps = tierSteps(context, {
-    manifestStep,
-    paths: changedPaths(context, tier),
-    tier,
-  });
+  const steps = [
+    ...(newFiles ? [undeclaredFilesStep(context, newFiles)] : []),
+    ...tierSteps(context, {
+      manifestStep,
+      paths: changedPaths(context, tier),
+      tier,
+    }),
+  ];
 
   context.stage?.('Checks');
 
@@ -272,7 +298,7 @@ const runTier = async (
       runSteps(context, {label, logFile, steps, tier})
     );
 
-  return withNewFilesMarked(context, newFiles, run);
+  return withNewFilesMarked(context, newFiles ?? [], run);
 };
 
 /**
@@ -288,9 +314,9 @@ export const runGate = async (
 
 /**
  * The fix tier, with `manifestStep` building its release manifest step in the
- * maintainer repository, and `newFiles`, the fix's declared pathspecs, with the
+ * maintainer repository, and `newFiles`, the declared paths its commit stages, with the
  * untracked files they name marked intent-to-add while it runs; throws when the
- * marks cannot come off.
+ * marks cannot come off. It opens by failing on an untracked file they leave out.
  */
 export const runFixGate = async (
   context: FlowContext,

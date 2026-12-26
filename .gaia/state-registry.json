@@ -280,6 +280,23 @@
       }
     },
     {
+      "id": "debt-handed-back",
+      "path": "debt/handed-back/",
+      "match": "prefix",
+      "kind": "dir",
+      "scope": "shared",
+      "keyed_by": "issue number, one file each; idempotent overwrite",
+      "why": "One record per issue /gaia-debt handed back unfixed (`<number>.json`), written by debt-backlog.sh, whose header owns when a record hides its issue. A record lost to age costs one more pick of that issue.",
+      "writer": "code",
+      "retention": {
+        "class": "age",
+        "days": 90,
+        "types": [
+          "file"
+        ]
+      }
+    },
+    {
       "id": "audit-worthiness-ledger",
       "path": "worthiness-ledger/",
       "match": "prefix",
@@ -325,7 +342,7 @@
       "kind": "dir",
       "scope": "shared",
       "keyed_by": "singleton per clone: one blend-record.json, replaced atomically (temp file in the same directory, then mv) by the update recorder",
-      "why": "The harness files an /update-gaia run blended (a clean both-sides merge, or an open item answered Combine), each stamped with the update's version. The merge report that names them is deleted when the run ends, so this is the only record. fitness-blend-record.sh writes it at the update's record step; the statusline refresher reads it and counts an entry once the main checkout reaches its version. The writer drops answered and never-landed entries on its next run, so the reaper never ages the record out: an old unreviewed blend still owes a review. Shared so a record made from an update worktree lands in the main checkout's copy.",
+      "why": "The harness files an /update-gaia run blended (a clean both-sides merge, or an open item whose answer wrote a merged file), each stamped with the update's version. The merge report that names them is deleted when the run ends, so this is the only record. fitness-blend-record.sh writes it at the update's record step; the statusline refresher reads it and counts an entry once the main checkout reaches its version. The writer drops answered and never-landed entries on its next run, so the reaper never ages the record out: an old unreviewed blend still owes a review. Shared so a record made from an update worktree lands in the main checkout's copy.",
       "writer": "code",
       "retention": {
         "class": "keep"

@@ -6,9 +6,9 @@
 import {onOneLine} from '../residue/left-row.js';
 import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
+import {AuditStop} from './audit-stop.js';
 import {authoredLines} from './authored-lines.js';
 import {publicName} from './challenge.js';
-import {AuditStop} from './model.js';
 import {
   readProseSummary,
   WORDING_WEIGHT,

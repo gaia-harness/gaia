@@ -1,3 +1,4 @@
+import {withExemption} from '../../util/length-exemption.js';
 import type {FixtureMap, FixtureProject} from '../types.js';
 import {filler} from './authoring.fixtures.js';
 import {MAINTAINER_MARKER_PATH} from './line-limit.js';
@@ -27,7 +28,18 @@ const resized = (
     [file]: filler(after),
   });
 
+const marked = (file: string, lines: number): string =>
+  withExemption(filler(lines), file, 'harness');
+
 const fixturesFor = (prefix: string, file: string): FixtureMap => ({
+  [`${prefix}.exempt`]: {
+    green: () =>
+      maintainerChange(
+        {[file]: marked(file, 501)},
+        {[file]: marked(file, 501)}
+      ),
+    red: () => maintainerChange({}, {[file]: marked(file, 401)}),
+  },
   [`${prefix}.growth`]: {
     green: () => resized(file, 400, 500),
     red: () => resized(file, 400, 501),
@@ -39,6 +51,10 @@ const fixturesFor = (prefix: string, file: string): FixtureMap => ({
   [`${prefix}.new-file`]: {
     green: () => resized(file, undefined, 400),
     red: () => resized(file, undefined, 401),
+  },
+  [`${prefix}.stale-exemption`]: {
+    green: () => maintainerChange({}, {[file]: marked(file, 401)}),
+    red: () => maintainerChange({}, {[file]: marked(file, 400)}),
   },
 });
 

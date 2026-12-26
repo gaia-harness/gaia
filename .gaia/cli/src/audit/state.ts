@@ -8,6 +8,7 @@ import type {LeftoverEntry} from '../residue/leftovers.js';
 import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
+import type {DroppedFix} from './fix-patch.js';
 import type {Deferral} from './minor-rubric.js';
 import type {Beside, CallResult, CallSpec} from './model.js';
 import type {PreexistingProof} from './preexisting-check.js';
@@ -164,7 +165,7 @@ export type Leftover = LeftoverEntry;
 
 /** One supervised model call: priced into the run's cost and logged as a `model-call` event. */
 export type ModelCallRecord = {
-  /** The CLI's own figure, kept beside the ledger-priced one; 0 when it gave none. */
+  /** The call's share of the CLI's own figure, kept beside the ledger-priced one; 0 when it gave none. */
   cliCostUsd: number;
   exitCode: number;
   kind: string;
@@ -221,6 +222,8 @@ export type AuditState = {
   /** The GitHub Actions runs the CI wait cancelled and has not started again. */
   ciLeftCancelled?: string[];
   ciPreexisting: string[];
+  /** The fixes the run dropped, each saved as a local patch. */
+  droppedFixes?: readonly DroppedFix[];
   /**
    * The leftovers no finding raised that an earlier run's record holds, kept
    * apart from this run's own and joined to them when the run publishes
@@ -233,6 +236,8 @@ export type AuditState = {
   fixes: FixRecord[];
   /** This run's PR review finished, whether or not its head could be read. */
   hasPrReviewRun?: boolean;
+  /** Some fix of this run declared security behaviors or ran a test writer. */
+  hasSecurityWork?: boolean;
   /**
    * The accepts recorded on this head alone, the only ones that settle a
    * requirement conflict (`settlingAccepts`): an accept on an earlier head
@@ -248,8 +253,11 @@ export type AuditState = {
    */
   isConflictPark?: boolean;
   /**
-   * The flow reached its end, so a park from here cut no stage short and a
-   * person's accepts may clear the head with nothing run again.
+   * The run cut no stage short but at most the CI wait, so a person's accepts
+   * may clear the head with nothing run again. Set at the flow's end
+   * (`settleLeftovers`), and by a park on leftovers or false wording
+   * (`parkOnLeftovers`, `parkOnFalseWording`), which can come before that wait.
+   * Unset when HEAD moved during the run (`withMovedHead`).
    */
   isEveryStageRun: boolean;
   /** Whether the pre-audit head's CI was waited out before the first push. */
@@ -284,7 +292,7 @@ export type AuditState = {
    * is told one, so none can raise a carried finding in place.
    */
   parkedIds?: readonly string[];
-  /** The head this run's PR review read, set once it finished. */
+  /** The head this run's PR review read, set once it finished; unset when HEAD moved during the run (`withMovedHead`). */
   prReviewedHead?: string;
   requirements: Requirement[];
   /**
@@ -292,7 +300,8 @@ export type AuditState = {
    * PR reviewer changed the tree beside it (in the prose tier, once the prose
    * check that stands in for it passed): a later run may review only what
    * changed since. A default run that escalates unsets it
-   * until the specialist review finishes.
+   * until the specialist review finishes, and a HEAD that moved during the run
+   * unsets it at the end (`withMovedHead`).
    */
   reviewedHead?: string;
   route: RecordRoute;
@@ -390,6 +399,8 @@ export type FlowContext = {
   base: string;
   /** Set in the copy a reading call gets, for what runs beside it. */
   beside?: Beside;
+  /** The audited branch. */
+  branch: string;
   /** Absolute path of `brief.md`, which every judging call reads. */
   briefFile: string;
   call: StepCall;

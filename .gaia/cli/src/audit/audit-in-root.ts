@@ -1,8 +1,10 @@
 import {authoredLines} from './authored-lines.js';
 import {autonomyFacts} from './autonomy.js';
+import {closingLines} from './closing-lines.js';
 import {emptyBriefLine} from './comment-sources.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
+import {exemptedFiles} from './exempted-files.js';
 import {
   removeChildSettings,
   writeChildIsolation,
@@ -10,34 +12,27 @@ import {
 } from './isolation.js';
 import {acceptableStopping} from './leftover-settle.js';
 import type {ModelContext} from './model.js';
-import {AuditStop} from './model.js';
 import {reportedLeftovers} from './parked-minors.js';
 import type {AuditOptions, Preflight} from './preflight.js';
 import {priceCalls} from './price-calls.js';
 import {createProgress} from './progress.js';
 import {publishVerdict} from './publish.js';
-import {publicCalls} from './run-security.js';
-import {preexistingLine} from './security-record.js';
-import {callInSession, driverErrorReason} from './session-call.js';
+import {publicCalls, withholdsNames} from './run-security.js';
+import type {Stop} from './run-stop.js';
+import {
+  auditedHead,
+  EXIT,
+  stopFor,
+  withLeftCancelled,
+  withMovedHead,
+} from './run-stop.js';
+import {callInSession} from './session-call.js';
 import type {AuditFlow, AuditSession} from './session.js';
 import {runUntilSignal, tracked} from './session.js';
-import type {
-  AuditState,
-  Finding,
-  ModelCallRecord,
-  RecordVerdict,
-} from './state.js';
+import type {ModelCallRecord, RecordVerdict} from './state.js';
 import {appendEvent, emptyAuditState} from './state.js';
-import {owedSuiteLine} from './suite-owed.js';
+import {setAsideNote} from './tree-check.js';
 import {refreshTestRows, seedTestRows} from './worthiness-recorded.js';
-
-export const EXIT = {
-  clean: 0,
-  driverFailure: 1,
-  interrupted: 4,
-  parked: 3,
-  refused: 2,
-} as const;
 
 /**
  * Whole seconds from `startedAt` to `nowMs`, never negative: a clock that
@@ -45,66 +40,6 @@ export const EXIT = {
  */
 export const elapsedSeconds = (startedAt: number, nowMs: number): number =>
   Math.max(0, Math.round((nowMs - startedAt) / 1000));
-
-/** The offer line a default audit prints before its verdict line. */
-export const offerLine = (state: AuditState): string | undefined => {
-  const signal = state.specialistAuditSignal;
-
-  if (state.route !== 'default' || signal === undefined) return undefined;
-
-  return signal.isFired ?
-      `specialist audit offered: ${signal.reasons.join('; ')}`
-    : 'specialist audit not offered';
-};
-
-type Stop = {
-  /** A driver error's raw message: for the local event and stderr only. */
-  detail?: string;
-  exitCode: number;
-  /** See `AuditStop`. */
-  isReasonShown?: boolean;
-  /** See `AuditStop`. */
-  isUnfinishedOnly?: boolean;
-  reason: string;
-  stopping: readonly Finding[];
-  verdict: RecordVerdict;
-};
-
-const stopFor = (error: unknown): Stop => {
-  const message = error instanceof Error ? error.message : String(error);
-
-  if (error instanceof AuditStop) {
-    return {
-      exitCode: EXIT[error.verdict],
-      isReasonShown: error.isReasonShown,
-      isUnfinishedOnly: error.isUnfinishedOnly,
-      reason: message,
-      stopping: error.stopping,
-      verdict: error.verdict,
-    };
-  }
-
-  return {
-    detail: message.slice(0, 1000),
-    exitCode: EXIT.driverFailure,
-    isUnfinishedOnly: true,
-    reason: driverErrorReason(error),
-    stopping: [],
-    verdict: 'parked',
-  };
-};
-
-// An interrupted CI wait ends before its own park can name these.
-const withLeftCancelled = (
-  stop: Stop,
-  {ciLeftCancelled = []}: Pick<AuditSession['state'], 'ciLeftCancelled'>
-): Stop =>
-  stop.verdict !== 'interrupted' || ciLeftCancelled.length === 0 ?
-    stop
-  : {
-      ...stop,
-      reason: `${stop.reason}; rerun GitHub Actions run(s) ${ciLeftCancelled.join(', ')}, which the audit cancelled and did not start again`,
-    };
 
 /** The run inside its temp root: `effects` start every process with the root as `TMPDIR` and `CLAUDE_CODE_TMPDIR`. */
 export const auditInRoot = async (
@@ -184,6 +119,9 @@ export const auditInRoot = async (
     },
     temporaryRoot,
   };
+
+  model.mayNameFiles = () => !withholdsNames(session.state);
+
   let stop: Stop = {
     exitCode: EXIT.clean,
     reason: '',
@@ -233,8 +171,10 @@ export const auditInRoot = async (
   try {
     refreshTestRows({
       auditFolder: preflight.auditFolder,
+      branch: preflight.branch,
       effects,
       machineryRoot: preflight.machineryRoot,
+      preAuditHead: preflight.preAuditHead,
       root: options.root,
       runFolder: preflight.runFolder,
       state: session.state,
@@ -246,12 +186,20 @@ export const auditInRoot = async (
     });
   }
 
-  const head = effects
-    .run('git', ['-C', options.root, 'rev-parse', 'HEAD'])
-    .stdout.trim();
+  const movedAside = setAsideNote(model);
+
+  if (movedAside !== undefined) session.state.tests.push(movedAside);
+
+  stop = withMovedHead(session, stop);
+
+  const head = auditedHead(session);
   const summary: AuditSummary = {
     ...session.state,
     calls: publicCalls(calls, session.state.findings),
+    exemptedFiles: exemptedFiles(
+      {base: preflight.base, effects, root: options.root},
+      head
+    ),
     head,
     isAuthored: authoredLines({
       base: preflight.base,
@@ -264,6 +212,7 @@ export const auditInRoot = async (
     isSpecialistRequested: options.isSpecialist,
     isUnfinishedOnly: stop.isUnfinishedOnly,
     leftovers: reportedLeftovers(session.state),
+    movedHeadNote: stop.movedHeadNote,
     pricedCalls: priceCalls(
       {
         effects,
@@ -280,6 +229,7 @@ export const auditInRoot = async (
       session.state.findings,
       session.state
     ),
+    unpushedBranch: stop.movedHeadNote && preflight.branch,
     verdict: stop.verdict,
     wallSeconds: elapsedSeconds(startedAt, effects.now().getTime()),
   };
@@ -326,24 +276,13 @@ export const auditInRoot = async (
     process.stderr.write(`gaia audit: ${emptyBrief}\n`);
   }
 
-  const preexisting = preexistingLine(
-    {effects, mainRoot: options.mainRoot, pr: options.pr},
-    session.state,
-    securityRecord
-  );
-
-  if (preexisting !== undefined) process.stdout.write(`${preexisting}\n`);
-
-  const owedSuite = owedSuiteLine(
+  const closing = closingLines(
     {effects, mainRoot: options.mainRoot, pr: options.pr, root: options.root},
-    session.state
+    session.state,
+    {movedAside, securityRecord, summary}
   );
 
-  if (owedSuite !== undefined) process.stdout.write(`${owedSuite}\n`);
-
-  const offer = offerLine(session.state);
-
-  if (offer !== undefined) process.stdout.write(`${offer}\n`);
+  for (const line of closing) process.stdout.write(`${line}\n`);
 
   process.stdout.write(`audit ${verdict} head ${head}\n`);
 

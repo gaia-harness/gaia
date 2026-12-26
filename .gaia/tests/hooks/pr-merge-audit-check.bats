@@ -190,6 +190,8 @@ github-head|deny|has no audit record for its head 0123456789ab'
 
 # The head read hangs; the gate's per-call bound kills it and the merge
 # denies, well inside the hook's registered timeout, rather than outlasting it.
+# The bound lives in pr-merge-audit-check-github.sh, and the change-scoped suite
+# selector picks this suite for an edit there only because that name is here.
 # bats test_tags=protected
 @test "a hung gh read is cut off by the per-call bound and denies" {
   local started elapsed
@@ -475,7 +477,7 @@ stage_hooks_copy() {
   stage_hooks_copy "$BATS_TEST_TMPDIR/staged-control"
   mgf_run_merge 'gh pr merge 12 --squash' "$BATS_TEST_TMPDIR/staged-control/.claude/hooks/pr-merge-audit-check.sh"
   assert_allowed || return 1
-  for library in audit-scope.sh audit-scope-wiki.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh safe-read.sh cross-repo-refusal.sh audit-bypass-stamp.sh verb-arming.sh main-root-lib.sh; do
+  for library in audit-scope.sh audit-scope-wiki.sh audit-scope-owners.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh safe-read.sh cross-repo-refusal.sh audit-bypass-stamp.sh verb-arming.sh main-root-lib.sh; do
     echo "case: $library"
     stage="$BATS_TEST_TMPDIR/staged-$library"
     stage_hooks_copy "$stage"

@@ -1,10 +1,15 @@
 /**
  * The range and scope each review takes: the run's first review covers the
  * planned tier, and a fix review covers only the fix's commits unless the fix
- * touched a protected or enforcement path, which re-reviews the whole branch.
- * A run that holds a security finding does not scope its fix commits, and a
- * whole-branch fix review is handed no finding from a security finding's file.
+ * touched a protected or enforcement path, which re-reviews the whole branch. A
+ * CLI bundle proven to be a rebuild of its source is the exception: that review
+ * reads the fix, and in full every file this run's fixes edited.
+ * A run that holds a security finding does not scope its fix commits, and no fix
+ * review is handed a finding from a security finding's file.
  */
+import {gitZArgs, splitZStream} from '../util/git-z.js';
+import {CLI_BUNDLES} from './bundle-check.js';
+import {changedByFixes} from './fix-siblings.js';
 import {changedPaths} from './path-classes.js';
 import {
   heldRunFindings,
@@ -13,10 +18,11 @@ import {
   writeWholeRangeScope,
 } from './review-scope.js';
 import type {PriorFinding, ReviewScope} from './review-scope.js';
-import {clearOfSecurity, holdsSecurity} from './run-security.js';
+import {clearOfSecurity, findingFile, holdsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, PR_BODY_FILE} from './state.js';
-import {fullAuditReasons} from './tier-paths.js';
+import {git} from './step-helpers.js';
+import {fullAuditNeeds, whyFixNeedsFullReview} from './tier-paths.js';
 import {hasDeltaPrompt, widenedPlan} from './tier.js';
 
 export type ScopedRange = {range: string; scope?: ReviewScope};
@@ -90,7 +96,8 @@ const isParked = (
   {id}: Finding
 ): boolean => parkedIds.includes(id);
 
-// Whether the review of a fix's commits is scoped and handed findings.
+// Whether the review of a fix's commits is scoped, and so handed every finding
+// still to re-check.
 const isFixReviewScoped = (context: FlowContext): boolean =>
   hasDeltaPrompt(context) && !holdsSecurity(context.state.findings);
 
@@ -126,50 +133,129 @@ const fixRecheckFindings = (context: FlowContext): PriorFinding[] => {
 };
 
 /**
- * A fix review's range: the whole branch when the fix touched a path that is
- * audited in full, handed every finding the run holds that is clear of its
- * security set, else the fix's commits, scoped with the findings still to
- * re-check. While the run holds a security finding that is not refuted, or the
- * merge base has no delta review prompt, the fix's commits are not scoped and
- * are handed no findings; without that prompt the whole branch is handed none
- * either. A scope that cannot be written keeps those findings, and a narrow run
- * also widens to the whole branch. On an accepted park's rerun, the findings
- * carried from the park are handed on only by `fixRecheckFindings`.
+ * The findings the run holds that are clear of its security set, settled ones
+ * included, for a review that reads their code again: none of a failing test
+ * suite's (`heldRunFindings`), and none carried from an accepted park.
  */
-export const fixReviewRange = (
+const heldFindings = (
+  context: FlowContext,
+  isWanted: (finding: Finding) => boolean = () => true
+): PriorFinding[] =>
+  heldRunFindings(
+    clearOfSecurity(context.state.findings).filter(
+      (finding) => !isParked(context, finding) && isWanted(finding)
+    )
+  );
+
+type FixSpan = {after: string; before: string};
+
+/**
+ * The files this run's fixes edited that `head` still holds, the CLI bundles
+ * aside. Undefined when git cannot list them.
+ */
+const editedFiles = (
+  context: FlowContext,
+  head: string
+): string[] | undefined => {
+  const edited = changedByFixes(context);
+
+  if (edited === undefined) return undefined;
+
+  const sources = [...new Set(edited)].filter(
+    (file) => !CLI_BUNDLES.includes(file)
+  );
+
+  // With no path, git would list the whole tree.
+  if (sources.length === 0) return [];
+
+  const held = git(
+    context,
+    ...gitZArgs('ls-tree', [
+      '-r',
+      '--name-only',
+      '--full-tree',
+      head,
+      '--',
+      ...sources,
+    ])
+  );
+
+  return held.exitCode === 0 ? splitZStream(held.stdout) : undefined;
+};
+
+type FixReviewPlan =
+  | {fullFiles: string[]; paths: string[]; reasons?: undefined}
+  | {reasons: string[]};
+
+/**
+ * What a review of `fix` reads: the reasons it needs the whole branch, else the
+ * paths the fix changed and the files to read in full, which only a fix that
+ * changed a CLI bundle has.
+ */
+const planFixReview = (context: FlowContext, fix: FixSpan): FixReviewPlan => {
+  const range = `${fix.before}..${fix.after}`;
+  const paths = changedPaths(context, range);
+
+  if (paths === undefined)
+    return {reasons: ['the fix paths could not be read']};
+
+  const needs = fullAuditNeeds(context, paths);
+
+  if (needs.length === 0) return {fullFiles: [], paths};
+
+  const why = whyFixNeedsFullReview(context, {needs, range});
+
+  if (why !== undefined) {
+    return {reasons: [...new Set([...needs.map(({reason}) => reason), why])]};
+  }
+
+  const fullFiles = editedFiles(context, fix.after);
+
+  return fullFiles === undefined ?
+      {reasons: ['the files the fixes edited could not be read']}
+    : {fullFiles, paths};
+};
+
+/**
+ * The range and scope of a review that reads only `fix`: its commits, scoped
+ * with the findings still to re-check and every other one held in `fullFiles`.
+ * While the run holds a security finding that is not refuted, they are not
+ * scoped, and only the findings held in `fullFiles` that are clear of its
+ * security set are handed on. With no delta review prompt at the merge base they
+ * are not scoped and none are. A scope that cannot be written keeps its
+ * findings, and a narrow run also widens to the whole branch.
+ */
+const narrowFixRange = (
   context: FlowContext,
   step: string,
-  fix: {after: string; before: string}
+  {
+    fix,
+    fullFiles,
+    paths,
+  }: {fix: FixSpan; fullFiles: readonly string[]; paths: readonly string[]}
 ): ScopedRange => {
   const range = `${fix.before}...${fix.after}`;
 
-  const paths = changedPaths(context, `${fix.before}..${fix.after}`);
-  const reasons =
-    paths === undefined ?
-      ['the fix paths could not be read']
-    : fullAuditReasons(context, paths);
+  if (!hasDeltaPrompt(context)) return {range};
 
-  if (paths === undefined || reasons.length > 0) {
-    logEvent(context, {kind: 'fix-review-full', reasons, step});
+  const heldInFullFiles = heldFindings(context, (finding) =>
+    fullFiles.includes(findingFile(finding))
+  );
 
-    const held =
-      hasDeltaPrompt(context) ?
-        heldRunFindings(
-          clearOfSecurity(context.state.findings).filter(
-            (finding) => !isParked(context, finding)
-          )
-        )
-      : [];
-
-    return withPriorFindings(context, wholeBranch(context), {
-      label: step,
-      priorFindings: held,
-    });
+  if (holdsSecurity(context.state.findings)) {
+    return withPriorFindings(
+      context,
+      {range},
+      {label: step, priorFindings: heldInFullFiles}
+    );
   }
 
-  if (!isFixReviewScoped(context)) return {range};
-
-  const priorFindings = fixRecheckFindings(context);
+  const recheck = fixRecheckFindings(context);
+  const recheckIds = new Set(recheck.map(({id}) => id));
+  const priorFindings = [
+    ...recheck,
+    ...heldInFullFiles.filter(({id}) => !recheckIds.has(id)),
+  ];
   const scope = writeReviewScope(context, {
     from: fix.before,
     label: step,
@@ -200,4 +286,43 @@ export const fixReviewRange = (
       isContextMissing: true,
     },
   };
+};
+
+/**
+ * A fix review's range: the whole branch when the fix touched a path that is
+ * audited in full, a CLI bundle proven to be a rebuild of its source aside,
+ * handed what `heldFindings` gives, or nothing when the merge base has no delta
+ * review prompt; else the fix's commits
+ * (`narrowFixRange`), with the files to read in full, whatever else the review
+ * is handed. On an accepted park's rerun, the findings carried from the park
+ * are handed on only by `fixRecheckFindings`.
+ */
+export const fixReviewRange = (
+  context: FlowContext,
+  step: string,
+  fix: FixSpan
+): ScopedRange => {
+  const planned = planFixReview(context, fix);
+
+  if (planned.reasons !== undefined) {
+    logEvent(context, {
+      kind: 'fix-review-full',
+      reasons: planned.reasons,
+      step,
+    });
+
+    return withPriorFindings(context, wholeBranch(context), {
+      label: step,
+      priorFindings: hasDeltaPrompt(context) ? heldFindings(context) : [],
+    });
+  }
+
+  const {fullFiles, paths} = planned;
+  const narrowed = narrowFixRange(context, step, {fix, fullFiles, paths});
+
+  if (fullFiles.length === 0) return narrowed;
+
+  logEvent(context, {fullFiles, kind: 'fix-review-full-files', step});
+
+  return {...narrowed, scope: {...narrowed.scope, fullFiles}};
 };

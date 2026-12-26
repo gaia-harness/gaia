@@ -36,6 +36,7 @@ const flowContext = (): FlowContext & {effects: FakeEffects} => {
   return {
     auditFolder: FOLDER,
     base: 'b'.repeat(40),
+    branch: 'feat/x',
     briefFile: `${FOLDER}/brief.md`,
     call: async () => {
       throw new Error('no model call');
