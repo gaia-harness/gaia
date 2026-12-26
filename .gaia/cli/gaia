@@ -54856,6 +54856,117 @@ var restoreLeadingComment = (before, after) => {
   return `${leading.comment}${leading.gap}${after.replace(/^\s+/u, "")}`;
 };
 
+// src/migrate-csf4/repairs/parameter-bindings.ts
+var isNamePosition = (ts, node2) => {
+  const { parent, text } = node2;
+  if (ts.isJsxNamespacedName(parent)) return true;
+  if ((ts.isJsxOpeningElement(parent) || ts.isJsxSelfClosingElement(parent) || ts.isJsxClosingElement(parent)) && parent.tagName === node2) {
+    return /^[a-z]/.test(text);
+  }
+  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isGetAccessorDeclaration(parent) || ts.isSetAccessorDeclaration(parent) || ts.isPropertyDeclaration(parent) || ts.isPropertySignature(parent) || ts.isMethodSignature(parent) || ts.isJsxAttribute(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent) || ts.isNamedTupleMember(parent) || ts.isMetaProperty(parent)) && parent.name === node2 || ts.isBindingElement(parent) && parent.propertyName === node2 || ts.isQualifiedName(parent) && parent.right === node2 || (ts.isLabeledStatement(parent) || ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) && parent.label === node2;
+};
+var boundNames = (ts, name) => ts.isIdentifier(name) ? [name.text] : name.elements.flatMap(
+  (element2) => ts.isBindingElement(element2) ? boundNames(ts, element2.name) : []
+);
+var isTypeSignatureParameter = (ts, { parent }) => ts.isFunctionTypeNode(parent) || ts.isConstructorTypeNode(parent) || ts.isCallSignatureDeclaration(parent) || ts.isConstructSignatureDeclaration(parent) || ts.isMethodSignature(parent) || ts.isIndexSignatureDeclaration(parent);
+var innerBindings = (ts, node2) => {
+  const declarations = /* @__PURE__ */ new Set();
+  const parameters = /* @__PURE__ */ new Set();
+  const visit2 = (child) => {
+    if (ts.isParameter(child) && !isTypeSignatureParameter(ts, child)) {
+      for (const name of boundNames(ts, child.name)) parameters.add(name);
+    } else if (ts.isVariableDeclaration(child)) {
+      for (const name of boundNames(ts, child.name)) declarations.add(name);
+    } else if ((ts.isFunctionDeclaration(child) || ts.isFunctionExpression(child) || ts.isClassDeclaration(child) || ts.isClassExpression(child) || ts.isEnumDeclaration(child) || ts.isTypeAliasDeclaration(child) || ts.isInterfaceDeclaration(child) || ts.isTypeParameterDeclaration(child)) && child.name) {
+      declarations.add(child.name.text);
+    } else if (ts.isEnumMember(child) && ts.isIdentifier(child.name)) {
+      declarations.add(child.name.text);
+    }
+    ts.forEachChild(child, visit2);
+  };
+  visit2(node2);
+  return { declarations, parameters };
+};
+var isBoundWithin = (ts, node2, root) => {
+  for (let scope = node2.parent; ; scope = scope.parent) {
+    const names = ts.isFunctionLike(scope) ? scope.parameters.flatMap(({ name }) => boundNames(ts, name)) : ts.isBlock(scope) ? scope.statements.flatMap(
+      (statement) => ts.isVariableStatement(statement) ? statement.declarationList.declarations.flatMap(
+        ({ name }) => boundNames(ts, name)
+      ) : []
+    ) : [];
+    if (names.includes(node2.text)) return true;
+    if (scope === root) return false;
+  }
+};
+var outsideReads = (ts, node2) => {
+  const names = [];
+  const visit2 = (child) => {
+    if (ts.isIdentifier(child) && !isNamePosition(ts, child) && (child === node2 || !isBoundWithin(ts, child, node2))) {
+      names.push(child.text);
+    }
+    ts.forEachChild(child, visit2);
+  };
+  visit2(node2);
+  return names;
+};
+var isCaptured = (ts, literal2, bindings) => {
+  const { declarations, parameters } = innerBindings(ts, literal2);
+  return [...bindings].some(
+    ([name, { node: node2 }]) => declarations.has(name) || node2 !== void 0 && outsideReads(ts, node2).some(
+      (read) => declarations.has(read) || parameters.has(read)
+    )
+  );
+};
+var isWritten = (ts, node2) => {
+  const { parent } = node2;
+  if (ts.isBinaryExpression(parent)) {
+    return parent.left === node2 && parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
+  }
+  if (ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent)) {
+    return parent.operator === ts.SyntaxKind.PlusPlusToken || parent.operator === ts.SyntaxKind.MinusMinusToken;
+  }
+  if (ts.isForInStatement(parent) || ts.isForOfStatement(parent)) {
+    return parent.initializer === node2;
+  }
+  const isPatternPart = ts.isArrayLiteralExpression(parent) || ts.isObjectLiteralExpression(parent) || ts.isSpreadElement(parent) || ts.isSpreadAssignment(parent) || ts.isShorthandPropertyAssignment(parent) || ts.isPropertyAssignment(parent) && parent.initializer === node2 || ts.isParenthesizedExpression(parent) || ts.isNonNullExpression(parent) || ts.isAsExpression(parent) || ts.isSatisfiesExpression(parent);
+  return isPatternPart && isWritten(ts, parent);
+};
+var ENTITY_NAME = /^(?!(?:true|false|null|this)(?![\w$]))[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u;
+var COMPONENT_NAME = /^(?:[A-Z][\w$]*|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)$/u;
+var isTypeQueryName = (ts, node2) => {
+  const { parent } = node2;
+  if (ts.isQualifiedName(parent)) return isTypeQueryName(ts, parent);
+  return ts.isTypeQueryNode(parent) && parent.exprName === node2;
+};
+var isInsideType = (ts, node2) => {
+  for (let child = node2; !ts.isSourceFile(child); child = child.parent) {
+    if (ts.isTypeNode(child) && !ts.isExpressionWithTypeArguments(child)) {
+      return true;
+    }
+  }
+  return false;
+};
+var fitsPosition = (ts, node2, text) => {
+  if (isInsideType(ts, node2)) {
+    return isTypeQueryName(ts, node2) && ENTITY_NAME.test(text);
+  }
+  let tag = node2;
+  while (ts.isPropertyAccessExpression(tag.parent) && tag.parent.expression === tag) {
+    tag = tag.parent;
+  }
+  const { parent } = tag;
+  const isTag2 = (ts.isJsxOpeningElement(parent) || ts.isJsxSelfClosingElement(parent) || ts.isJsxClosingElement(parent)) && parent.tagName === tag;
+  if (!isTag2) return true;
+  return (tag === node2 ? COMPONENT_NAME : ENTITY_NAME).test(text);
+};
+var hasDependentDefault = (ts, {
+  bindings,
+  call,
+  factory
+}) => factory.node.parameters.slice(call.arguments.length).some(
+  ({ initializer: initializer3 }) => initializer3 !== void 0 && outsideReads(ts, initializer3).some((name) => bindings.has(name))
+);
+
 // src/migrate-csf4/repairs/facts.ts
 var customArgsType = (ts, type) => {
   if (!type || !ts.isTypeReferenceNode(type)) return void 0;
@@ -54894,6 +55005,70 @@ var capturePreCodemodFacts = (ts, source, filePath) => {
     ).map(({ name }) => name),
     leadingComment: extractLeadingComment(source)?.comment,
     metaArgsType: metaArgsTypeOf(ts, file2)
+  };
+};
+var exportedInitializers = (ts, file2) => file2.statements.flatMap((statement) => {
+  if (ts.isVariableStatement(statement) && ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) {
+    return statement.declarationList.declarations.flatMap(
+      ({ initializer: initializer3, name }) => boundNames(ts, name).map((bound) => ({ initializer: initializer3, name: bound }))
+    );
+  }
+  if (!ts.isExportDeclaration(statement) || statement.moduleSpecifier !== void 0 || !statement.exportClause || !ts.isNamedExports(statement.exportClause)) {
+    return [];
+  }
+  return statement.exportClause.elements.map(({ name, propertyName: propertyName2 }) => ({
+    initializer: findDeclaration(ts, file2, (propertyName2 ?? name).text)?.declaration.initializer,
+    name: name.text
+  }));
+});
+var storyNameFilter = (ts, meta3) => {
+  const [argument] = meta3.arguments;
+  const properties = argument && ts.isObjectLiteralExpression(argument) ? argument.properties.filter(
+    (property) => ts.isPropertyAssignment(property)
+  ) : [];
+  const matcher = (key) => {
+    const value = properties.find(
+      (property) => property.name.getText() === key
+    )?.initializer;
+    if (value && ts.isArrayLiteralExpression(value)) {
+      const names = new Set(
+        value.elements.flatMap(
+          (element2) => ts.isStringLiteral(element2) ? [element2.text] : []
+        )
+      );
+      return (name) => names.has(name);
+    }
+    if (!value || !ts.isRegularExpressionLiteral(value)) return void 0;
+    const end = value.text.lastIndexOf("/");
+    const pattern2 = new RegExp(
+      value.text.slice(1, end),
+      value.text.slice(end + 1).replaceAll(/[gy]/gu, "")
+    );
+    return (name) => pattern2.test(name);
+  };
+  const included = matcher("includeStories");
+  const excluded = matcher("excludeStories");
+  return (name) => (included?.(name) ?? true) && !excluded?.(name);
+};
+var unindexedStoryExports = (ts, source, { filePath, known }) => {
+  const file2 = parseSource(ts, source, filePath);
+  const previewImport = findPreviewImport(ts, file2);
+  const meta3 = previewImport && findMetaBinding(ts, file2, previewImport.name);
+  if (!meta3) return { notes: [], refusedExports: known };
+  const isStory = storyNameFilter(ts, meta3.call);
+  const added = exportedInitializers(ts, file2).filter(({ initializer: initializer3, name }) => {
+    const call = initializer3 && unwrapExpression(ts, initializer3);
+    if (!call || !ts.isCallExpression(call) || !isStory(name)) return false;
+    const callee = call.expression;
+    if (!ts.isPropertyAccessExpression(callee)) return true;
+    const method = callee.name.text;
+    return !(method === "extend" || method === "test" || method === "story" && callee.expression.getText() === meta3.name);
+  }).map(({ name }) => name).filter((name) => !known?.includes(name));
+  return {
+    notes: added.map(
+      (name) => `could not inline the factory-built story ${name}: Storybook lists only a story built by meta.story() or .extend()`
+    ),
+    refusedExports: added.length > 0 ? [...known ?? [], ...added] : known ?? void 0
   };
 };
 
@@ -55466,10 +55641,6 @@ var returnedObject = (ts, factory) => {
   return ts.isObjectLiteralExpression(object2) ? object2 : void 0;
 };
 var escapeTemplateText = (text) => text.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
-var isNamePosition = (ts, node2) => {
-  const { parent } = node2;
-  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isJsxAttribute(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent)) && parent.name === node2 || ts.isBindingElement(parent) && parent.propertyName === node2;
-};
 var referenceEdit = (ts, node2, { binding, offset }) => {
   const { parent } = node2;
   const start = node2.getStart() - offset;
@@ -55491,9 +55662,6 @@ var referenceEdit = (ts, node2, { binding, offset }) => {
   const text = SIMPLE_ARGUMENT.test(binding.text) ? binding.text : `(${binding.text})`;
   return { end, start, text };
 };
-var boundNames = (ts, name) => ts.isIdentifier(name) ? [name.text] : name.elements.flatMap(
-  (element2) => ts.isBindingElement(element2) ? boundNames(ts, element2.name) : []
-);
 var unshadowed = (ts, node2, scope) => {
   if (!ts.isFunctionLike(node2)) return scope;
   const shadowed = new Set(
@@ -55503,11 +55671,15 @@ var unshadowed = (ts, node2, scope) => {
 };
 var substitute = (ts, source, { bindings, literal: literal2 }) => {
   const edits = [];
+  const refused2 = [];
   const offset = literal2.getStart();
   const visit2 = (node2, scope) => {
     const inner = unshadowed(ts, node2, scope);
     const binding = ts.isIdentifier(node2) ? inner.get(node2.text) : void 0;
     if (binding && ts.isIdentifier(node2) && !isNamePosition(ts, node2)) {
+      if (isWritten(ts, node2) || !fitsPosition(ts, node2, binding.text)) {
+        refused2.push(node2);
+      }
       const edit = referenceEdit(ts, node2, { binding, offset });
       if (edit) edits.push(edit);
     }
@@ -55516,7 +55688,7 @@ var substitute = (ts, source, { bindings, literal: literal2 }) => {
     });
   };
   visit2(literal2, bindings);
-  return applyEdits(source.slice(offset, literal2.end), edits);
+  return refused2.length > 0 ? void 0 : applyEdits(source.slice(offset, literal2.end), edits);
 };
 var metaNameOf = (ts, file2) => {
   const previewImport = findPreviewImport(ts, file2);
@@ -55543,10 +55715,12 @@ var inlineEdits = (ts, source, {
     (parameter) => ts.isIdentifier(parameter.name) && !parameter.dotDotDotToken
   ) && !call.arguments.some((argument) => ts.isSpreadElement(argument));
   if (!literal2 || !plainCall) return void 0;
-  const objectText = substitute(ts, source, {
-    bindings: bindArguments(source, built),
-    literal: literal2
-  });
+  const bindings = bindArguments(source, built);
+  if (hasDependentDefault(ts, { ...built, bindings }) || isCaptured(ts, literal2, bindings)) {
+    return void 0;
+  }
+  const objectText = substitute(ts, source, { bindings, literal: literal2 });
+  if (objectText === void 0) return void 0;
   return {
     edits: [
       ...dropTypeAnnotation(declaration),
@@ -55564,6 +55738,7 @@ var inlineFactoryExports = (ts, source, { exportNames, filePath }) => {
   const functions = topLevelFunctions(ts, file2);
   const metaName = metaNameOf(ts, file2);
   const notes = [];
+  const refusedExports = [];
   const edits = [];
   const used = /* @__PURE__ */ new Set();
   const targets = exportedDeclarations(ts, file2).filter(
@@ -55578,8 +55753,9 @@ var inlineFactoryExports = (ts, source, { exportNames, filePath }) => {
         `inlined the factory-built story ${name} into a direct meta.story()`
       );
     } else {
+      refusedExports.push(name);
       notes.push(
-        `could not inline the factory-built story ${name}: its factory is not a plain object factory`
+        `could not inline the factory-built story ${name}: its factory is not a plain object factory, or inlining it would change what a parameter or argument means or put an argument where it is not valid code`
       );
     }
   }
@@ -55590,7 +55766,11 @@ var inlineFactoryExports = (ts, source, { exportNames, filePath }) => {
   ).map(
     (factory) => removeStatementEdit(ts, inlinedSource, factory.statement)
   );
-  return { notes, source: applyEdits(inlinedSource, removals) };
+  return {
+    notes,
+    ...refusedExports.length > 0 && { refusedExports },
+    source: applyEdits(inlinedSource, removals)
+  };
 };
 
 // src/migrate-csf4/repairs/story-rewrites.ts
@@ -55631,6 +55811,7 @@ var restoreMetaArgsType = (ts, source, { argsType, filePath }) => {
 
 // src/migrate-csf4/repairs/repair-story.ts
 var repairStoryFile = (ts, codemodOutput, original, facts, filePath) => {
+  let refusedExports;
   const notes = [];
   let source = codemodOutput;
   if (facts.factoryExports.length > 0 && classifyStoryFile(ts, source, filePath) === "csf3") {
@@ -55650,6 +55831,7 @@ var repairStoryFile = (ts, codemodOutput, original, facts, filePath) => {
       filePath
     });
     source = inlined.source;
+    ({ refusedExports } = inlined);
     notes.push(...inlined.notes);
     if (inlined.source !== codemodOutput)
       source = removeUnusedCsf3Types(ts, source, filePath);
@@ -55679,7 +55861,12 @@ var repairStoryFile = (ts, codemodOutput, original, facts, filePath) => {
       notes.push("restored the opening comment the codemod dropped");
     }
   }
-  return { notes, source };
+  const unindexed = unindexedStoryExports(ts, source, {
+    filePath,
+    known: refusedExports
+  });
+  notes.push(...unindexed.notes);
+  return { notes, refusedExports: unindexed.refusedExports, source };
 };
 
 // src/migrate-csf4/repairs/preview-addons.ts
@@ -56232,6 +56419,7 @@ ${result.stderr}`;
 // src/migrate-csf4/convert.ts
 var readOriginal = (packageDir, relative) => readFileSync41(path136.join(packageDir, relative), "utf8");
 var repairStories = (context, workDir, facts) => {
+  const refusedExports = /* @__PURE__ */ new Map();
   const repaired = [];
   const failures = [];
   const notes = [];
@@ -56248,6 +56436,9 @@ var repairStories = (context, workDir, facts) => {
         absolute
       );
       repaired.push({ output: result.source, relative });
+      if (result.refusedExports) {
+        refusedExports.set(relative, result.refusedExports);
+      }
       result.notes.forEach((note) => notes.push(`${relative}: ${note}`));
     } catch (error62) {
       failures.push(relative);
@@ -56256,7 +56447,7 @@ var repairStories = (context, workDir, facts) => {
       );
     }
   });
-  return { failures, notes, repaired };
+  return { failures, notes, refusedExports, repaired };
 };
 var convert = (context) => {
   const { packageDir, plan, repairs, runCommand, storybookVersion, ts } = context;
@@ -56326,6 +56517,7 @@ var convert = (context) => {
       changed: changed2,
       kind: "done",
       notes: [...notes, ...stories.notes],
+      refusedExports: stories.refusedExports,
       repairFailures: stories.failures,
       unexpected
     };
@@ -56749,6 +56941,7 @@ var runMigrateCsf4 = (options, deps) => {
   const report2 = emptyReport(packagePath);
   const notes = [];
   let repairFailures = [];
+  let refusedExports = /* @__PURE__ */ new Map();
   if (inventory.fallbackReason !== void 0) {
     notes.push(
       `Story files were found with the default glob because ${inventory.fallbackReason}.`
@@ -56775,6 +56968,7 @@ var runMigrateCsf4 = (options, deps) => {
     report2.restore = buildRestoreCommand(report2.converted);
     report2.unexpectedChanges = asRepoPaths(packagePath, outcome.unexpected);
     repairFailures = [...outcome.repairFailures];
+    ({ refusedExports } = outcome);
     plan.stories.forEach((relative) => {
       const absolute = path138.join(packageDir, relative);
       if (repairFailures.includes(relative)) return;
@@ -56790,6 +56984,9 @@ var runMigrateCsf4 = (options, deps) => {
         );
       }
     });
+    repairFailures = [
+      .../* @__PURE__ */ new Set([...repairFailures, ...refusedExports.keys()])
+    ];
     notes.push(...outcome.notes);
   }
   const context = { packageDir, repoRoot };
@@ -56804,7 +57001,11 @@ var runMigrateCsf4 = (options, deps) => {
     storyFiles: inventory.storyFiles
   });
   if (repairFailures.length > 0) {
-    notes.push(`Conversion failed for: ${repairFailures.join(", ")}`);
+    const failed = repairFailures.map((relative) => {
+      const names = refusedExports.get(relative);
+      return names ? `${relative} (${names.join(", ")})` : relative;
+    });
+    notes.push(`Conversion failed for: ${failed.join(", ")}`);
   }
   if (options.json && notes.length > 0) deps.writeErr(`${notes.join("\n")}
 `);
