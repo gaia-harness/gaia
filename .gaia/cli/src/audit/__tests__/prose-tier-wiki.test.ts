@@ -13,6 +13,7 @@ import {sideBySideSteps} from './side-by-side-steps.js';
 
 const PAGE = 'wiki/dependencies/Zod.md';
 const RAISED_AT = 'c'.repeat(40);
+const PAGE_HEAD = 'd'.repeat(40);
 
 // Lines 3 and 4 are the pull request's own; the others stood before it.
 const PAGE_LINES = [
@@ -321,6 +322,34 @@ describe('the wording check of a whole branch', () => {
       context.state.tier = plan();
       context.state.everyAccept = [
         {finding: {...found, number: 1, summary}, reason: 'true enough'},
+      ];
+
+      expect((await stopOf(runProseTier(context, steps))) !== undefined).toBe(
+        isParked
+      );
+    }
+  );
+
+  // The other side of a contradiction is not named, so the same quoted text can
+  // be a new defect.
+  test.each<[string, string, string, boolean]>([
+    ['of its truth on this head', 'truthful', RAISED_AT, true],
+    ['of a contradiction on this head', 'consistent', RAISED_AT, false],
+    ['of a contradiction on an earlier head', 'consistent', PAGE_HEAD, true],
+  ])(
+    'a contradiction raised after an accept %s',
+    async (_name, criterion, head, isParked) => {
+      const found = wording({criterion: 'consistent'});
+      const {context, steps} = harness([found]);
+      const summary = proseSummary({
+        criterion,
+        fix: 'another wording of the fix',
+        text: 'A new claim',
+      });
+
+      context.state.tier = plan();
+      context.state.everyAccept = [
+        {finding: {...found, number: 1, summary}, head, reason: 'true enough'},
       ];
 
       expect((await stopOf(runProseTier(context, steps))) !== undefined).toBe(

@@ -62,7 +62,9 @@ export const wordingWeight = (summary: string): number => {
 /**
  * Whether two prose summaries quote the same text, so what a person accepted of
  * one covers the other: each check words the criterion and the fix anew. An
- * accept of a style finding never covers one that says the text is false.
+ * accept never covers a finding whose criterion weighs more than its own: a
+ * style accept says nothing about truth, nor a truth accept about a
+ * contradiction.
  */
 export const isSameProseDefect = (
   accepted: string,
@@ -75,7 +77,6 @@ export const isSameProseDefect = (
     before !== undefined &&
     now !== undefined &&
     onOneLine(before.text) === onOneLine(now.text) &&
-    (wordingWeight(raised) === WORDING_WEIGHT.never ||
-      wordingWeight(accepted) !== WORDING_WEIGHT.never)
+    wordingWeight(raised) <= wordingWeight(accepted)
   );
 };

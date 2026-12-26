@@ -1,7 +1,18 @@
 import {describe, expect, test} from 'vitest';
 import {proseSummary} from '../prose-summary.js';
+import {publishVerdict} from '../publish.js';
 import type {AuditRecord} from '../record.js';
+import type {Finding} from '../state.js';
 import type {TierPlan} from '../tier.js';
+import {
+  acceptStopping,
+  finding as parkedFinding,
+  published,
+  RECORDS,
+  rerunAcceptedPark,
+  stoppingFile,
+} from './park-accept-world.js';
+import {contextFor, HEAD, summary} from './publish-world.js';
 import {
   BASE,
   EARLIER,
@@ -160,6 +171,73 @@ describe('a later run of a wiki wording change', () => {
   ])('is audited in full when %s', (_name, record) => {
     expect(plan({files, record}).tier).toBe('full');
   });
+
+  test('reads the whole branch again after a run interrupted before its plan', () => {
+    expect(
+      plan({
+        files,
+        record: {reviewed: false, tier: 'full', verdict: 'interrupted'},
+      })
+    ).toMatchObject({isWholeBranch: true, tier: 'prose'});
+  });
+
+  test.each<[string, Finding[], TierPlan['tier']]>([
+    ['nothing else', [], 'prose'],
+    [
+      'a claimed fix to another finding',
+      [parkedFinding({id: 'gate#1', outcome: 'fixed', severity: 'Minor'})],
+      'full',
+    ],
+  ])(
+    'after accepts end a wording park holding %s',
+    async (_name, claims, tier) => {
+      const standing = parkedFinding({
+        file: PAGE,
+        id: 'prose-check#1',
+        outcome: 'recorded',
+        severity: 'Minor',
+        source: 'prose-check',
+        summary: wording.summary,
+      });
+      const effects = published({
+        findings: [standing, ...claims],
+        isEveryStageRun: true,
+        route: 'default',
+        stoppingFindings: [standing],
+        tier: {
+          ancestor: BASE,
+          isSpecialistSeed: false,
+          isWholeBranch: true,
+          paths: [PAGE],
+          priorFindings: [],
+          reason: 'the whole branch is wiki wording',
+          tier: 'prose',
+        },
+        verdict: 'parked',
+      });
+
+      acceptStopping(effects, HEAD, stoppingFile(effects).findings);
+
+      const state = await rerunAcceptedPark(effects);
+
+      publishVerdict(
+        contextFor(effects),
+        summary({
+          accepted: state.accepted,
+          findings: state.findings,
+          route: 'default',
+          tier: state.tier,
+        })
+      );
+
+      const record = JSON.parse(
+        effects.files.get(`${RECORDS}/record-${HEAD}.json`) ?? '{}'
+      ) as AuditRecord;
+
+      expect(record.verdict).toBe('clean');
+      expect(plan({files, record}).tier).toBe(tier);
+    }
+  );
 });
 
 describe('a later run after an earlier reviewed record', () => {

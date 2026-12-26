@@ -5,11 +5,12 @@
  * `wiki/meta/`, or the wiki state file with new values alone. Whatever cannot
  * be read refuses, which leaves the wider audit.
  */
+import path from 'node:path';
 import {changedPaths, globMatcher} from './path-classes.js';
 import type {PathClassesResult} from './path-classes.js';
 import {whyNotProse} from './prose-only.js';
 import {isProseSummary} from './prose-summary.js';
-import {newestFirst} from './record.js';
+import {auditRecordSchema, newestFirst, recordDirectory} from './record.js';
 import type {AuditRecord} from './record.js';
 import type {FlowContext} from './state.js';
 import {isRecord, parseJson, showAt} from './step-helpers.js';
@@ -86,7 +87,7 @@ const whyNotReread = (
   record: AuditRecord,
   records: readonly AuditRecord[]
 ): string | undefined => {
-  const {findings, park, tier, written_at: writtenAt} = record;
+  const {findings, park, tier, verdict, written_at: writtenAt} = record;
 
   if (findings === undefined) {
     return 'an earlier record does not say what it left standing';
@@ -104,9 +105,15 @@ const whyNotReread = (
   );
 
   // A rerun on a person's accepts reviews nothing, and its record replaces the
-  // parked one at that head, a claimed fix included.
-  if (tier !== 'prose' && !isCodeReviewed(record) && !isFixProven) {
-    return 'an earlier run reviewed no code, so it may have replaced a claimed fix';
+  // parked one at that head, a claimed fix included. An interrupted run's record
+  // keeps what it replaced in `park`.
+  if (
+    tier !== 'prose' &&
+    verdict !== 'interrupted' &&
+    !isCodeReviewed(record) &&
+    !isFixProven
+  ) {
+    return 'an earlier run records no finished code review, so it may have replaced a claimed fix';
   }
 
   return (
@@ -192,6 +199,48 @@ export const isWholeWordingRecord = ({
   base,
   tier,
 }: AuditRecord): boolean => tier === 'prose' && ancestor === base;
+
+/**
+ * The tier a rerun that a person's accepts end records when the park at `head`
+ * is a wording check of the whole branch: recorded as a code run's, it would
+ * turn the route off. None when that park claims a fix to another finding,
+ * which the rerun's record drops.
+ */
+export const acceptedWordingPlan = (
+  {effects, mainRoot, pr}: Pick<FlowContext, 'effects' | 'mainRoot' | 'pr'>,
+  head: string
+): NarrowPlan | undefined => {
+  const parsed = auditRecordSchema.safeParse(
+    parseJson(
+      effects.readFile(
+        path.join(recordDirectory(mainRoot), `record-${head}.json`)
+      ) ?? ''
+    )
+  );
+
+  if (!parsed.success || parsed.data.pr !== pr) return undefined;
+
+  const {ancestor, findings = []} = parsed.data;
+  const isFixClaimed = findings.some(
+    ({outcome, summary}) => outcome === 'fixed' && !isProseSummary(summary)
+  );
+
+  return (
+      ancestor === undefined ||
+        !isWholeWordingRecord(parsed.data) ||
+        isFixClaimed
+    ) ?
+      undefined
+    : {
+        ancestor,
+        isSpecialistSeed: false,
+        isWholeBranch: true,
+        paths: [],
+        priorFindings: [],
+        reason: 'a person accepted every finding the wording check stopped on',
+        tier: 'prose',
+      };
+};
 
 type WikiPlanResult = {ok: false; why: string} | {ok: true; plan: NarrowPlan};
 

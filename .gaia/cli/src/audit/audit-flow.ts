@@ -37,6 +37,7 @@ import {appendEvent} from './state.js';
 import {isMaintainerRepository} from './step-helpers.js';
 import {owedCommit} from './suite-owed.js';
 import {requireOwedSuite} from './suite.js';
+import {acceptedWordingPlan} from './tier-wiki.js';
 import {planTier} from './tier.js';
 import type {TierPlan} from './tier.js';
 import type {AuditFlow} from './index.js';
@@ -179,6 +180,8 @@ export const auditFlow: AuditFlow = async (session) => {
       // No stage runs to raise the parked run's other leftovers again, and
       // the comment is edited in place, so they come from its record.
       state.leftovers.push(...parkedLeftovers(parked));
+      // Set last: what reads the plan above reads it as a rerun with none.
+      state.tier = acceptedWordingPlan(parked, preflight.preAuditHead);
       await requireOwedSuite(suiteContext);
 
       return;
