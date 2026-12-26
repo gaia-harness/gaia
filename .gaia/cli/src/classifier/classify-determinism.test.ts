@@ -811,6 +811,10 @@ describe('classify-determinism', () => {
           'a cast window receiver',
           "export const load = async () => (window as Window).fetch('/x');",
         ],
+        [
+          'a bracket access on window',
+          "export const load = async () => window['fetch']('/x');",
+        ],
       ].map(([form, source]) => ({
         classification: 'emergent' as const,
         file: 'apps/web/app/utils/load.ts',
@@ -839,6 +843,22 @@ describe('classify-determinism', () => {
         [
           'export {name as use* name}',
           `const delay = ${timerHook};\nexport {delay as useDelay};`,
+        ],
+        [
+          'export {use* name as other} of a timer-only hook',
+          `const useDelay = ${timerHook};\nexport {useDelay as delay};`,
+        ],
+        [
+          'export default of a parenthesized use* function expression',
+          'export default (async function useDelay(run: () => void) { setTimeout(run, 10); });',
+        ],
+        [
+          'a type-only export of a use* name',
+          "import {useNavigate} from 'react-router';\nconst useGoHome = () => useNavigate();\nexport type {useGoHome};",
+        ],
+        [
+          'a type-only export specifier of a use* name',
+          "import {useNavigate} from 'react-router';\nconst useGoHome = () => useNavigate();\nexport {type useGoHome};",
         ],
         [
           'no export',
@@ -876,6 +896,11 @@ describe('classify-determinism', () => {
         ['export {name as default}', 'export {useGoHome as default};'],
         ['a parenthesized export default', 'export default (useGoHome);'],
         ['a cast export default', 'export default useGoHome as Hook;'],
+        ['export {name as other}', 'export {useGoHome as goHome};'],
+        [
+          'a parenthesized named function expression',
+          'export default (function useHome() { return useNavigate(); });',
+        ],
       ].map(([form, exportStatement]) => ({
         classification: 'emergent' as const,
         file: 'apps/web/app/utils/go-home.ts',

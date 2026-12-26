@@ -26,7 +26,7 @@ A file classifies **STRICT only when ALL of conditions 1 through 4 hold.** Faili
 
 The file path matches the owning package's `strictCandidates` globs, which the package descriptor declares ([[Package Descriptor]]). Any other path, and any path no registered package owns, classifies EMERGENT. The shipped `web` package's list is in `apps/web/gaia.package.json`.
 
-A file that exports a `use*` symbol is a hook (even under a utilities folder the descriptor lists; for `export {useX as default}` the local name counts) and is judged by condition 3. Non-hook files skip condition 3.
+A file that exports a `use*` symbol is a hook (even under a utilities folder the descriptor lists; in an export list either the local or the exported name counts, and a type-only export does not) and is judged by condition 3. Non-hook files skip condition 3.
 
 ### Condition 2: no non-determinism in the file
 
@@ -40,11 +40,11 @@ Condition 3 is **whole-hook by design**: one emergent call routes the entire hoo
 
 ### Condition 4: no public async I/O export
 
-No public (exported) async export wrapping real I/O: `fetch`, a Ky client call, or `setTimeout`-used-as-sleep. Condition 4 applies to every candidate file, so a separate async export doing I/O beside a hook classifies the file EMERGENT; the hook export itself is judged by its call surface under condition 3. The check sees an `export` on the declaration, an `export {}` list or `export default` naming a module-level function, and an `export default` of the function itself, through casts, `satisfies` and parentheses. It does not see a function published any other way, such as through a second variable, a wrapping call, an object, a class, or `export {load} from './x'`. `fetch` and `setTimeout` count when called bare or as `window.` / `globalThis.` members.
+No public (exported) async export wrapping real I/O: `fetch`, a Ky client call, or `setTimeout`-used-as-sleep. Condition 4 applies to every candidate file, so a separate async export doing I/O beside a hook classifies the file EMERGENT; the hook export itself is judged by its call surface under condition 3. A `use*` binding an export list publishes under a non-hook name is checked by both conditions, and there a `setTimeout` counts only inside `new Promise`. A function without the `async` keyword is not checked, even when it returns a fetch or sleep promise. The check sees an `export` on the declaration, an `export {}` list or `export default` naming a module-level function, and an `export default` of the function itself, through casts, `satisfies` and parentheses. It does not see a function published any other way, such as through a second variable, a wrapping call, an object, a class, or `export {load} from './x'`. `fetch` and `setTimeout` count when called bare or as members of `window` / `globalThis`, by dot or string-literal bracket access.
 
 Any variable, parameter or import named `ky` counts as a Ky client, whatever its type, origin or scope. Under another name, a client counts only when the same file imports it from `ky`, creates it from a client, aliases one or returns one from a function it declares, not an object or class method. A client held in a property, such as `context.ky`, is not seen, nor is one imported from another module under another name.
 
-The **`setTimeout` reconciling principle**: `setTimeout` is STRICT when timing is the unit under test and fake timers make it deterministic; it is EMERGENT when it models real elapsed I/O. Any `setTimeout` call condition 4 matches counts as a sleep and is EMERGENT.
+The **`setTimeout` reconciling principle**: `setTimeout` is STRICT when timing is the unit under test and fake timers make it deterministic; it is EMERGENT when it models real elapsed I/O. Any `setTimeout` call condition 4 counts is a sleep and is EMERGENT.
 
 ## Versioned DOM-API allowlist
 
