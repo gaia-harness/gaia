@@ -19,7 +19,7 @@ const SENDS_REQUEST = /\b(?:\w+R|r)equest\.\w+\(/u;
 // methods and matchers of a page or its parts count too; a spec that uses only
 // others is missed.
 const OPENS_PAGE =
-  /page\s*[(),.:}]|\.\s*(?:blur|check|click|dblclick|dragTo|evaluate|fill|focus|frameLocator|getBy\w+|go(?:Back|Forward|to)|hover|locator|press(?:Sequentially)?|reload|screenshot|scrollIntoViewIfNeeded|selectOption|selectText|set(?:Checked|Content|InputFiles|ViewportSize)|tap|title|to(?:Be(?:Attached|Checked|Disabled|Editable|Empty|Enabled|Focused|Hidden|InViewport|Visible)|Contain(?:Class|Text)|Have(?:Accessible\w+|Attribute|Class|Count|CSS|Id|JSProperty|Role|Screenshot|Text|Title|URL|Values?))|type|uncheck|waitFor(?:Function|LoadState|Selector|URL)?)\s*\(/iu;
+  /page\s*[(),.:}]|\.\s*(?:blur|check|click|dblclick|dispatchEvent|dragTo|evaluate|fill|focus|frameLocator|getAttribute|getBy\w+|go(?:Back|Forward|to)|hover|innerText|inputValue|is(?:Hidden|Visible)|locator|press(?:Sequentially)?|reload|screenshot|scrollIntoViewIfNeeded|selectOption|selectText|set(?:Checked|Content|InputFiles|ViewportSize)|tap|textContent|title|to(?:Be(?:Attached|Checked|Disabled|Editable|Empty|Enabled|Focused|Hidden|InViewport|Visible)|Contain(?:Class|Text)|Have(?:Accessible\w+|Attribute|Class|Count|CSS|Id|JSProperty|Role|Screenshot|Text|Title|URL|Values?)|MatchAriaSnapshot)|type|uncheck|waitFor(?:Event|Function|LoadState|Response|Selector|URL)?)\s*\(/iu;
 // A response held in a variable whose name ends in `page`, as a spec that gets
 // a form page over HTTP may write it. A browser page has none of these methods,
 // and `toBeOK` accepts only a response.

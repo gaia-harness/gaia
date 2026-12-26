@@ -83,8 +83,13 @@ const WORDS = new Intl.Segmenter(undefined, {granularity: 'word'});
 
 const GRAPHEMES = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
 
-/** A folded source text with the offsets where its words start and end. */
-export type FoldedText = Folding & {ends: Set<number>; starts: Set<number>};
+/** A folded source text with the offsets where its words start, run and end. */
+export type FoldedText = Folding & {
+  ends: Set<number>;
+  /** Offsets strictly inside a word. */
+  interiors: Set<number>;
+  starts: Set<number>;
+};
 
 /** A word of a folded text, by its offsets in that text. */
 type Word = {end: number; start: number};
@@ -134,7 +139,7 @@ export const words = (folded: string): Word[] => {
   );
 };
 
-/** `text` folded, with the offsets where its words start and end. */
+/** `text` folded, with the offsets where its words start, run and end. */
 export const foldedText = (text: string): FoldedText => {
   const folding = fold(text);
   const found = words(folding.text);
@@ -142,6 +147,11 @@ export const foldedText = (text: string): FoldedText => {
   return {
     ...folding,
     ends: new Set(found.map(({end}) => end)),
+    interiors: new Set(
+      found.flatMap(({end, start}) =>
+        Array.from({length: end - start - 1}, (_, unit) => start + unit + 1)
+      )
+    ),
     starts: new Set(found.map(({start}) => start)),
   };
 };

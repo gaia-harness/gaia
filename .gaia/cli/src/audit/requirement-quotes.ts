@@ -134,7 +134,7 @@ const STARTS_WITH_MARK = /^[\p{M}\p{Cf}]/u;
 const endsWithWord = (text: string): boolean =>
   words(text).at(-1)?.end === text.length;
 
-/** The span of `source` that `quote` aligns to, where a word at either edge of `quote` is whole. */
+/** The span of `source` that `quote` aligns to, where neither edge falls inside a source word. */
 const wholeSpan = (source: FoldedText, quote: string): string | undefined => {
   const startsWithWord = words(quote)[0]?.start === 0;
   const quoteEndsWithWord = endsWithWord(quote);
@@ -164,7 +164,12 @@ const wholeSpan = (source: FoldedText, quote: string): string | undefined => {
         (STARTS_WITH_MARK.test(quote) ?
           start === 0 || source.text[start - 1] === ' '
         : !startsWithWord);
-      const isWhole = isStartWhole && (!mustEndWord || source.ends.has(end));
+      // A quote can open or close on punctuation in a word, as in `3.5`.
+      const isWhole =
+        isStartWhole &&
+        !source.interiors.has(start) &&
+        !source.interiors.has(end) &&
+        (!mustEndWord || source.ends.has(end));
 
       if (isWhole) return span;
     }

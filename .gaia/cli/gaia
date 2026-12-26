@@ -34980,6 +34980,11 @@ var foldedText = (text) => {
   return {
     ...folding,
     ends: new Set(found.map(({ end }) => end)),
+    interiors: new Set(
+      found.flatMap(
+        ({ end, start }) => Array.from({ length: end - start - 1 }, (_, unit) => start + unit + 1)
+      )
+    ),
     starts: new Set(found.map(({ start }) => start))
   };
 };
@@ -35034,7 +35039,7 @@ var wholeSpan = (source, quote) => {
       const span = source.text.slice(start, end);
       const mustEndWord = quoteEndsWithWord || endsInSplitMarks && endsWithWord(span);
       const isStartWhole = source.starts.has(start) || (STARTS_WITH_MARK.test(quote) ? start === 0 || source.text[start - 1] === " " : !startsWithWord);
-      const isWhole = isStartWhole && (!mustEndWord || source.ends.has(end));
+      const isWhole = isStartWhole && !source.interiors.has(start) && !source.interiors.has(end) && (!mustEndWord || source.ends.has(end));
       if (isWhole) return span;
     }
   }
@@ -38367,7 +38372,7 @@ var routeAudit = (context) => {
 var ROUTE_TEST = /^(?:app\/route-tests\/.*\.test\.ts|test\/.*\.server\.test\.ts)$/u;
 var PLAYWRIGHT_SPEC = /^\.playwright\/.*\.spec\.ts$/u;
 var SENDS_REQUEST = /\b(?:\w+R|r)equest\.\w+\(/u;
-var OPENS_PAGE = /page\s*[(),.:}]|\.\s*(?:blur|check|click|dblclick|dragTo|evaluate|fill|focus|frameLocator|getBy\w+|go(?:Back|Forward|to)|hover|locator|press(?:Sequentially)?|reload|screenshot|scrollIntoViewIfNeeded|selectOption|selectText|set(?:Checked|Content|InputFiles|ViewportSize)|tap|title|to(?:Be(?:Attached|Checked|Disabled|Editable|Empty|Enabled|Focused|Hidden|InViewport|Visible)|Contain(?:Class|Text)|Have(?:Accessible\w+|Attribute|Class|Count|CSS|Id|JSProperty|Role|Screenshot|Text|Title|URL|Values?))|type|uncheck|waitFor(?:Function|LoadState|Selector|URL)?)\s*\(/iu;
+var OPENS_PAGE = /page\s*[(),.:}]|\.\s*(?:blur|check|click|dblclick|dispatchEvent|dragTo|evaluate|fill|focus|frameLocator|getAttribute|getBy\w+|go(?:Back|Forward|to)|hover|innerText|inputValue|is(?:Hidden|Visible)|locator|press(?:Sequentially)?|reload|screenshot|scrollIntoViewIfNeeded|selectOption|selectText|set(?:Checked|Content|InputFiles|ViewportSize)|tap|textContent|title|to(?:Be(?:Attached|Checked|Disabled|Editable|Empty|Enabled|Focused|Hidden|InViewport|Visible)|Contain(?:Class|Text)|Have(?:Accessible\w+|Attribute|Class|Count|CSS|Id|JSProperty|Role|Screenshot|Text|Title|URL|Values?)|MatchAriaSnapshot)|type|uncheck|waitFor(?:Event|Function|LoadState|Response|Selector|URL)?)\s*\(/iu;
 var RESPONSE_READ = /\b\w*page\.(?:body|headers|headersArray|json|ok|status|statusText|text)\(\)|\bexpect(?:\.soft)?\(\s*\w*page\s*\)(?:\s*\.\s*not)?\s*\.\s*toBeOK\(\)/giu;
 var TABLE = String.raw`\.(?:each|for)\b(?:(?!^[ \t]*(?:test|it|describe)\b)[\s\S])*?[)\x60]`;
 var SKIPS = [

@@ -30,6 +30,8 @@ const CLICKED_PAGE_SPEC = 'apps/web/.playwright/e2e/clicked-page.spec.ts';
 const PAGE_OBJECT_SPEC = 'apps/web/.playwright/e2e/page-object.spec.ts';
 const MATCHED_RESPONSE_SPEC =
   'apps/web/.playwright/e2e/matched-response.spec.ts';
+const READ_PAGE_OBJECT_SPEC =
+  'apps/web/.playwright/e2e/read-page-object.spec.ts';
 
 // Assembled at run time: a fixture's skip marker spelled out reads to the fix
 // verifier as a test of this file being disabled.
@@ -174,6 +176,10 @@ const dispatchFor = async (
     `test('${TITLE}', async ({request, settings}) => {\n  await request.post('/x');\n  await settings.open();\n  await expect(settings.heading).toBeVisible();\n});\n`
   );
   effects.files.set(
+    `/tree/${READ_PAGE_OBJECT_SPEC}`,
+    `test('${TITLE}', async ({request, settings}) => {\n  await request.post('/x');\n  await settings.open();\n  expect(await settings.heading.textContent()).toBe('Ada');\n});\n`
+  );
+  effects.files.set(
     `/tree/${MATCHED_RESPONSE_SPEC}`,
     `test('${TITLE}', async ({request}) => {\n  const signUpPage = await request.get('/x');\n  await expect(signUpPage).toBeOK();\n  await expect(signUpPage).not.toBeOK();\n  await request.post('/x');\n});\n`
   );
@@ -263,6 +269,11 @@ test.each([
     'a spec that asserts on a page object',
     'rejected',
     {file: PAGE_OBJECT_SPEC, title: TITLE},
+  ],
+  [
+    'a spec that reads a page object',
+    'rejected',
+    {file: READ_PAGE_OBJECT_SPEC, title: TITLE},
   ],
   [
     'a spec that sends no request',

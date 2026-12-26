@@ -112,6 +112,16 @@ test.each([
   ]);
 });
 
+test.each([
+  ['ends', 'the timeout must be 3.5 seconds', 'the timeout must be 3.'],
+  ['starts', 'wait 1.5 seconds then retry', '.5 seconds then retry'],
+])(
+  'a quote that %s on punctuation inside a source number is dropped',
+  (_name, prompt, quote) => {
+    expect(keptFrom(prompt, quote)).toEqual([]);
+  }
+);
+
 // The number sign forms one grapheme cluster with the voiced kana after it,
 // which composes, though the word ends between them.
 const NUMBER_SIGN_PROMPT = `Go now ship total${ARABIC_NUMBER_SIGN}がく today.`;
