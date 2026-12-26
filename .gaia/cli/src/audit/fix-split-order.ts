@@ -56,16 +56,98 @@ const hasDecorator = (ts: Ts, node: Node): boolean =>
   ts.isDecorator(node) ||
   ts.forEachChild(node, (child) => hasDecorator(ts, child)) === true;
 
-/** `statement` judged with the names its own module declares or imports, and the bindings `settled` before it runs where it now stands. */
+/** The expression inside parentheses or a type-only wrapper, or undefined. */
+const wrappedExpression = (
+  ts: Ts,
+  value: Expression
+): Expression | undefined =>
+  (
+    ts.isParenthesizedExpression(value) ||
+    ts.isAsExpression(value) ||
+    ts.isSatisfiesExpression(value) ||
+    ts.isNonNullExpression(value)
+  ) ?
+    value.expression
+  : undefined;
+
+/** Whether `value` is a primitive, so reading it reads nothing that can change. `primitives` names the constants that hold one. */
+const isPrimitive = (
+  ts: Ts,
+  value: Expression,
+  primitives: ReadonlySet<string>
+): boolean => {
+  const is = (inner: Expression): boolean => isPrimitive(ts, inner, primitives);
+  const wrapped = wrappedExpression(ts, value);
+
+  if (wrapped !== undefined) return is(wrapped);
+
+  if (ts.isIdentifier(value)) {
+    return value.text === 'undefined' || primitives.has(value.text);
+  }
+
+  if (ts.isBinaryExpression(value)) return is(value.left) && is(value.right);
+
+  if (ts.isConditionalExpression(value)) {
+    return is(value.whenTrue) && is(value.whenFalse);
+  }
+
+  return (
+    (ts.isLiteralExpression(value) && !ts.isRegularExpressionLiteral(value)) ||
+    ts.isTemplateExpression(value) ||
+    ts.isPrefixUnaryExpression(value) ||
+    value.kind === ts.SyntaxKind.TrueKeyword ||
+    value.kind === ts.SyntaxKind.FalseKeyword ||
+    value.kind === ts.SyntaxKind.NullKeyword
+  );
+};
+
+/**
+ * Whether a collection's argument is safe, judged by `isSafe`. A collection
+ * stores a listed element by identity, but a map reads each entry's key and
+ * value, and any other argument is read to list its elements.
+ */
+const isSafeEntries = (
+  ts: Ts,
+  value: Expression,
+  {
+    isKeyed,
+    isSafe,
+  }: {
+    isKeyed: boolean;
+    isSafe: (inner: Expression, isRead: boolean) => boolean;
+  }
+): boolean => {
+  const wrapped = wrappedExpression(ts, value);
+
+  if (wrapped !== undefined) {
+    return isSafeEntries(ts, wrapped, {isKeyed, isSafe});
+  }
+
+  if (!ts.isArrayLiteralExpression(value)) return isSafe(value, true);
+
+  return value.elements.every((element) =>
+    isKeyed && ts.isArrayLiteralExpression(element) ?
+      element.elements.every((part) => isSafe(part, false))
+    : isSafe(element, isKeyed)
+  );
+};
+
+/** What is known where a statement stands: the names its module declares or imports, the bindings that run before it, and those of them that hold a primitive. */
+type Known = Record<'names' | 'primitives' | 'settled', ReadonlySet<string>>;
+
+/** Whether `statement` may run where it now stands. */
 const isFreeOfRunOrder = (
   ts: Ts,
   statement: Statement,
-  {names, settled}: Record<'names' | 'settled', ReadonlySet<string>>
+  {names, primitives, settled}: Known
 ): boolean => {
   const isPlainName = (name: PropertyName | undefined): boolean =>
     name === undefined || !ts.isComputedPropertyName(name);
 
-  const isSafe = (value: Expression | undefined): boolean => {
+  // `isRead` is set where the module reads what the value holds while it loads,
+  // so only a primitive's name is safe there. Elsewhere the value is only
+  // stored, and any settled name is.
+  const isSafe = (value: Expression | undefined, isRead: boolean): boolean => {
     if (
       value === undefined ||
       ts.isLiteralExpression(value) ||
@@ -80,50 +162,62 @@ const isFreeOfRunOrder = (
     }
 
     if (ts.isIdentifier(value)) {
-      return value.text === 'undefined' || settled.has(value.text);
+      return (
+        value.text === 'undefined' ||
+        (isRead ? primitives : settled).has(value.text)
+      );
     }
 
-    if (ts.isArrayLiteralExpression(value)) return value.elements.every(isSafe);
+    const isHeld = (inner: Expression): boolean => isSafe(inner, isRead);
+    const isOperand = (inner: Expression): boolean => isSafe(inner, true);
+
+    if (ts.isArrayLiteralExpression(value)) return value.elements.every(isHeld);
 
     if (ts.isObjectLiteralExpression(value)) {
       return value.properties.every(
         (property) =>
           isPlainName(property.name) &&
-          (ts.isPropertyAssignment(property) ? isSafe(property.initializer)
-          : ts.isShorthandPropertyAssignment(property) ? isSafe(property.name)
+          (ts.isPropertyAssignment(property) ? isHeld(property.initializer)
+          : ts.isShorthandPropertyAssignment(property) ? isHeld(property.name)
           : ts.isMethodDeclaration(property) || ts.isAccessor(property))
       );
     }
 
     if (ts.isTemplateExpression(value)) {
-      return value.templateSpans.every((span) => isSafe(span.expression));
+      return value.templateSpans.every((span) => isOperand(span.expression));
     }
 
-    if (ts.isPrefixUnaryExpression(value)) return isSafe(value.operand);
+    if (ts.isPrefixUnaryExpression(value)) return isOperand(value.operand);
 
     if (ts.isBinaryExpression(value)) {
-      return isSafe(value.left) && isSafe(value.right);
+      return isOperand(value.left) && isOperand(value.right);
     }
 
     if (ts.isConditionalExpression(value)) {
-      return [value.condition, value.whenTrue, value.whenFalse].every(isSafe);
+      return (
+        isOperand(value.condition) &&
+        isHeld(value.whenTrue) &&
+        isHeld(value.whenFalse)
+      );
     }
+
+    const wrapped = wrappedExpression(ts, value);
+
+    if (wrapped !== undefined) return isHeld(wrapped);
 
     if (
-      ts.isParenthesizedExpression(value) ||
-      ts.isAsExpression(value) ||
-      ts.isSatisfiesExpression(value) ||
-      ts.isNonNullExpression(value)
+      !ts.isNewExpression(value) ||
+      !ts.isIdentifier(value.expression) ||
+      !EMPTY_COLLECTIONS.has(value.expression.text) ||
+      names.has(value.expression.text)
     ) {
-      return isSafe(value.expression);
+      return false;
     }
 
-    return (
-      ts.isNewExpression(value) &&
-      ts.isIdentifier(value.expression) &&
-      EMPTY_COLLECTIONS.has(value.expression.text) &&
-      !names.has(value.expression.text) &&
-      (value.arguments ?? []).every(isSafe)
+    const isKeyed = value.expression.text.endsWith('Map');
+
+    return (value.arguments ?? []).every((argument) =>
+      isSafeEntries(ts, argument, {isKeyed, isSafe})
     );
   };
 
@@ -147,7 +241,7 @@ const isFreeOfRunOrder = (
             ({kind}) => kind === ts.SyntaxKind.StaticKeyword
           ) === true;
 
-        return !isStatic || isSafe(member.initializer);
+        return !isStatic || isSafe(member.initializer, false);
       })
     );
   };
@@ -165,7 +259,7 @@ const isFreeOfRunOrder = (
 
   if (ts.isEnumDeclaration(statement)) {
     return statement.members.every(
-      ({initializer, name}) => isPlainName(name) && isSafe(initializer)
+      ({initializer, name}) => isPlainName(name) && isSafe(initializer, true)
     );
   }
 
@@ -177,7 +271,8 @@ const isFreeOfRunOrder = (
   return (
     (flags & ts.NodeFlags.Using) === 0 &&
     declarations.every(
-      ({initializer, name}) => ts.isIdentifier(name) && isSafe(initializer)
+      ({initializer, name}) =>
+        ts.isIdentifier(name) && isSafe(initializer, false)
     )
   );
 };
@@ -192,6 +287,29 @@ const constantNames = (ts: Ts, statement: Statement): string[] =>
       boundNames(ts, name)
     )
   : [];
+
+/** The constants among `statement`'s that hold a primitive. */
+const primitiveNames = (
+  ts: Ts,
+  statement: Statement,
+  primitives: ReadonlySet<string>
+): string[] => {
+  if (!ts.isVariableStatement(statement)) return [];
+
+  const constants = new Set(constantNames(ts, statement));
+
+  return statement.declarationList.declarations.flatMap(
+    ({initializer, name}) =>
+      (
+        ts.isIdentifier(name) &&
+        constants.has(name.text) &&
+        initializer !== undefined &&
+        isPrimitive(ts, initializer, primitives)
+      ) ?
+        name.text
+      : []
+  );
+};
 
 /**
  * The texts among `moved` that are free of run order where they stand in the
@@ -218,14 +336,20 @@ export const freeWhereMoved = (
       )
     );
 
+    const primitives = new Set<string>();
+
     for (const {statement, text} of code) {
       if (
         moved.has(text) &&
-        isFreeOfRunOrder(ts, statement, {names, settled})
+        isFreeOfRunOrder(ts, statement, {names, primitives, settled})
       ) {
         free.add(text);
 
         for (const name of constantNames(ts, statement)) settled.add(name);
+
+        for (const name of primitiveNames(ts, statement, primitives)) {
+          primitives.add(name);
+        }
       }
     }
   }

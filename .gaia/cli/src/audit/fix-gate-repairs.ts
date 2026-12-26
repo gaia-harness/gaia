@@ -181,8 +181,8 @@ const answerFailure = async (
  * of those gates, once more after each other step's repair or split, and never
  * twice in a row within one. The undeclared-files step's one repair is outside
  * that count too. After a split, a failure that needs any repair but the
- * manifest's undoes the split. `pass` keeps the rerun's logs apart from the
- * first gate's.
+ * manifest's undoes the split, and so does a failed tree check. `pass` keeps the
+ * rerun's logs apart from the first gate's.
  */
 export const gateWithRepairs = async (
   session: FixSession,
@@ -198,26 +198,50 @@ export const gateWithRepairs = async (
   let runs = 1;
   let isManifestRepaired = false;
 
-  // A marker that excuses nothing any more is taken off a passing tree,
-  // which then has to pass again.
-  while (!gate.isPassing || removeStaleMarkers(session)) {
-    if (!gate.isPassing) {
-      // eslint-disable-next-line no-await-in-loop -- a repair waits on the gate run before it
-      isManifestRepaired = await answerFailure(
-        session,
-        gate,
-        isManifestRepaired
-      );
+  const rerunGate = async (): Promise<void> => {
+    runs += 1;
+    gate = await fixGate(runs);
+  };
+
+  const passGate = async (): Promise<void> => {
+    // A marker that excuses nothing any more is taken off a passing tree,
+    // which then has to pass again.
+    while (!gate.isPassing || removeStaleMarkers(session)) {
+      if (!gate.isPassing) {
+        // eslint-disable-next-line no-await-in-loop -- a repair waits on the gate run before it
+        isManifestRepaired = await answerFailure(
+          session,
+          gate,
+          isManifestRepaired
+        );
+      }
+
+      // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made
+      await rerunGate();
+    }
+  };
+
+  const treeProblem = (): FixAbandoned | undefined => {
+    for (const check of [...fixTreeChecks, changelogScopeCheck]) {
+      const problem = check(session.context);
+
+      if (problem !== undefined) return problem;
     }
 
-    runs += 1;
-    // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made
-    gate = await fixGate(runs);
+    return undefined;
+  };
+
+  await passGate();
+
+  let problem = treeProblem();
+
+  // A split alone can fail a tree check, such as by moving approved wording.
+  if (problem !== undefined && session.split !== undefined) {
+    undoSplits(session, problem.message);
+    await rerunGate();
+    await passGate();
+    problem = treeProblem();
   }
 
-  for (const check of [...fixTreeChecks, changelogScopeCheck]) {
-    const problem = check(session.context);
-
-    if (problem !== undefined) throw problem;
-  }
+  if (problem !== undefined) throw problem;
 };

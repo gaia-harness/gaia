@@ -39306,35 +39306,69 @@ var topLevelNames = (ts, source) => new Set(
   })
 );
 var hasDecorator = (ts, node2) => ts.isDecorator(node2) || ts.forEachChild(node2, (child) => hasDecorator(ts, child)) === true;
-var isFreeOfRunOrder = (ts, statement, { names, settled }) => {
+var wrappedExpression = (ts, value) => ts.isParenthesizedExpression(value) || ts.isAsExpression(value) || ts.isSatisfiesExpression(value) || ts.isNonNullExpression(value) ? value.expression : void 0;
+var isPrimitive = (ts, value, primitives) => {
+  const is = (inner) => isPrimitive(ts, inner, primitives);
+  const wrapped = wrappedExpression(ts, value);
+  if (wrapped !== void 0) return is(wrapped);
+  if (ts.isIdentifier(value)) {
+    return value.text === "undefined" || primitives.has(value.text);
+  }
+  if (ts.isBinaryExpression(value)) return is(value.left) && is(value.right);
+  if (ts.isConditionalExpression(value)) {
+    return is(value.whenTrue) && is(value.whenFalse);
+  }
+  return ts.isLiteralExpression(value) && !ts.isRegularExpressionLiteral(value) || ts.isTemplateExpression(value) || ts.isPrefixUnaryExpression(value) || value.kind === ts.SyntaxKind.TrueKeyword || value.kind === ts.SyntaxKind.FalseKeyword || value.kind === ts.SyntaxKind.NullKeyword;
+};
+var isSafeEntries = (ts, value, {
+  isKeyed,
+  isSafe
+}) => {
+  const wrapped = wrappedExpression(ts, value);
+  if (wrapped !== void 0) {
+    return isSafeEntries(ts, wrapped, { isKeyed, isSafe });
+  }
+  if (!ts.isArrayLiteralExpression(value)) return isSafe(value, true);
+  return value.elements.every(
+    (element2) => isKeyed && ts.isArrayLiteralExpression(element2) ? element2.elements.every((part2) => isSafe(part2, false)) : isSafe(element2, isKeyed)
+  );
+};
+var isFreeOfRunOrder = (ts, statement, { names, primitives, settled }) => {
   const isPlainName = (name) => name === void 0 || !ts.isComputedPropertyName(name);
-  const isSafe = (value) => {
+  const isSafe = (value, isRead) => {
     if (value === void 0 || ts.isLiteralExpression(value) || ts.isArrowFunction(value) || ts.isFunctionExpression(value) || ts.isOmittedExpression(value) || value.kind === ts.SyntaxKind.TrueKeyword || value.kind === ts.SyntaxKind.FalseKeyword || value.kind === ts.SyntaxKind.NullKeyword) {
       return true;
     }
     if (ts.isIdentifier(value)) {
-      return value.text === "undefined" || settled.has(value.text);
+      return value.text === "undefined" || (isRead ? primitives : settled).has(value.text);
     }
-    if (ts.isArrayLiteralExpression(value)) return value.elements.every(isSafe);
+    const isHeld2 = (inner) => isSafe(inner, isRead);
+    const isOperand = (inner) => isSafe(inner, true);
+    if (ts.isArrayLiteralExpression(value)) return value.elements.every(isHeld2);
     if (ts.isObjectLiteralExpression(value)) {
       return value.properties.every(
-        (property) => isPlainName(property.name) && (ts.isPropertyAssignment(property) ? isSafe(property.initializer) : ts.isShorthandPropertyAssignment(property) ? isSafe(property.name) : ts.isMethodDeclaration(property) || ts.isAccessor(property))
+        (property) => isPlainName(property.name) && (ts.isPropertyAssignment(property) ? isHeld2(property.initializer) : ts.isShorthandPropertyAssignment(property) ? isHeld2(property.name) : ts.isMethodDeclaration(property) || ts.isAccessor(property))
       );
     }
     if (ts.isTemplateExpression(value)) {
-      return value.templateSpans.every((span) => isSafe(span.expression));
+      return value.templateSpans.every((span) => isOperand(span.expression));
     }
-    if (ts.isPrefixUnaryExpression(value)) return isSafe(value.operand);
+    if (ts.isPrefixUnaryExpression(value)) return isOperand(value.operand);
     if (ts.isBinaryExpression(value)) {
-      return isSafe(value.left) && isSafe(value.right);
+      return isOperand(value.left) && isOperand(value.right);
     }
     if (ts.isConditionalExpression(value)) {
-      return [value.condition, value.whenTrue, value.whenFalse].every(isSafe);
+      return isOperand(value.condition) && isHeld2(value.whenTrue) && isHeld2(value.whenFalse);
     }
-    if (ts.isParenthesizedExpression(value) || ts.isAsExpression(value) || ts.isSatisfiesExpression(value) || ts.isNonNullExpression(value)) {
-      return isSafe(value.expression);
+    const wrapped = wrappedExpression(ts, value);
+    if (wrapped !== void 0) return isHeld2(wrapped);
+    if (!ts.isNewExpression(value) || !ts.isIdentifier(value.expression) || !EMPTY_COLLECTIONS.has(value.expression.text) || names.has(value.expression.text)) {
+      return false;
     }
-    return ts.isNewExpression(value) && ts.isIdentifier(value.expression) && EMPTY_COLLECTIONS.has(value.expression.text) && !names.has(value.expression.text) && (value.arguments ?? []).every(isSafe);
+    const isKeyed = value.expression.text.endsWith("Map");
+    return (value.arguments ?? []).every(
+      (argument) => isSafeEntries(ts, argument, { isKeyed, isSafe })
+    );
   };
   const isSafeClass = (declaration) => {
     const parents = (declaration.heritageClauses ?? []).filter(({ token }) => token === ts.SyntaxKind.ExtendsKeyword).flatMap(({ types }) => types.map(({ expression }) => expression));
@@ -39346,7 +39380,7 @@ var isFreeOfRunOrder = (ts, statement, { names, settled }) => {
       const isStatic = ts.isPropertyDeclaration(member) && member.modifiers?.some(
         ({ kind }) => kind === ts.SyntaxKind.StaticKeyword
       ) === true;
-      return !isStatic || isSafe(member.initializer);
+      return !isStatic || isSafe(member.initializer, false);
     });
   };
   if (hasModifier(ts, statement, ts.SyntaxKind.DeclareKeyword) || ts.isFunctionDeclaration(statement) || ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)) {
@@ -39355,18 +39389,25 @@ var isFreeOfRunOrder = (ts, statement, { names, settled }) => {
   if (ts.isClassDeclaration(statement)) return isSafeClass(statement);
   if (ts.isEnumDeclaration(statement)) {
     return statement.members.every(
-      ({ initializer: initializer3, name }) => isPlainName(name) && isSafe(initializer3)
+      ({ initializer: initializer3, name }) => isPlainName(name) && isSafe(initializer3, true)
     );
   }
   if (!ts.isVariableStatement(statement)) return false;
   const { declarations, flags } = statement.declarationList;
   return (flags & ts.NodeFlags.Using) === 0 && declarations.every(
-    ({ initializer: initializer3, name }) => ts.isIdentifier(name) && isSafe(initializer3)
+    ({ initializer: initializer3, name }) => ts.isIdentifier(name) && isSafe(initializer3, false)
   );
 };
 var constantNames = (ts, statement) => ts.isVariableStatement(statement) && (statement.declarationList.flags & ts.NodeFlags.Const) !== 0 && !hasModifier(ts, statement, ts.SyntaxKind.DeclareKeyword) ? statement.declarationList.declarations.flatMap(
   ({ name }) => boundNames(ts, name)
 ) : [];
+var primitiveNames = (ts, statement, primitives) => {
+  if (!ts.isVariableStatement(statement)) return [];
+  const constants2 = new Set(constantNames(ts, statement));
+  return statement.declarationList.declarations.flatMap(
+    ({ initializer: initializer3, name }) => ts.isIdentifier(name) && constants2.has(name.text) && initializer3 !== void 0 && isPrimitive(ts, initializer3, primitives) ? name.text : []
+  );
+};
 var freeWhereMoved = (ts, { moved, names }, newFiles) => {
   const free = /* @__PURE__ */ new Set();
   for (const code of newFiles) {
@@ -39375,10 +39416,14 @@ var freeWhereMoved = (ts, { moved, names }, newFiles) => {
         ({ statement, text }) => moved.has(text) && ts.isFunctionDeclaration(statement) && !hasModifier(ts, statement, ts.SyntaxKind.DeclareKeyword) ? statement.name?.text ?? [] : []
       )
     );
+    const primitives = /* @__PURE__ */ new Set();
     for (const { statement, text } of code) {
-      if (moved.has(text) && isFreeOfRunOrder(ts, statement, { names, settled })) {
+      if (moved.has(text) && isFreeOfRunOrder(ts, statement, { names, primitives, settled })) {
         free.add(text);
         for (const name of constantNames(ts, statement)) settled.add(name);
+        for (const name of primitiveNames(ts, statement, primitives)) {
+          primitives.add(name);
+        }
       }
     }
   }
@@ -39836,21 +39881,38 @@ var gateWithRepairs = async (session, pass = "") => {
   let gate = await fixGate(1);
   let runs = 1;
   let isManifestRepaired = false;
-  while (!gate.isPassing || removeStaleMarkers(session)) {
-    if (!gate.isPassing) {
-      isManifestRepaired = await answerFailure(
-        session,
-        gate,
-        isManifestRepaired
-      );
-    }
+  const rerunGate = async () => {
     runs += 1;
     gate = await fixGate(runs);
+  };
+  const passGate = async () => {
+    while (!gate.isPassing || removeStaleMarkers(session)) {
+      if (!gate.isPassing) {
+        isManifestRepaired = await answerFailure(
+          session,
+          gate,
+          isManifestRepaired
+        );
+      }
+      await rerunGate();
+    }
+  };
+  const treeProblem = () => {
+    for (const check2 of [...fixTreeChecks, changelogScopeCheck]) {
+      const problem2 = check2(session.context);
+      if (problem2 !== void 0) return problem2;
+    }
+    return void 0;
+  };
+  await passGate();
+  let problem = treeProblem();
+  if (problem !== void 0 && session.split !== void 0) {
+    undoSplits(session, problem.message);
+    await rerunGate();
+    await passGate();
+    problem = treeProblem();
   }
-  for (const check2 of [...fixTreeChecks, changelogScopeCheck]) {
-    const problem = check2(session.context);
-    if (problem !== void 0) throw problem;
-  }
+  if (problem !== void 0) throw problem;
 };
 
 // src/audit/fix-open.ts

@@ -296,6 +296,47 @@ describe('splitProblem', () => {
     ).toBeUndefined();
   });
 
+  test.each([
+    'const b = new Set(a);\n',
+    'const b = new Map(a);\n',
+    'const b = new Map([a]);\n',
+    'const b = `${a}`;\n',
+    "const b = a + '';\n",
+    'const b = !a;\n',
+    'const b = a ? 1 : 2;\n',
+    'enum B {\n  c = a,\n}\n',
+  ])(
+    'a moved statement that reads what a moved constant holds is refused: %s',
+    (reader) => {
+      expect(moving(`const a = ['x'];\n${reader}`, 'start();\n')).toContain(
+        'a moved statement may depend on when it runs'
+      );
+    }
+  );
+
+  test.each([
+    'const b = a;\n',
+    'const b = [a];\n',
+    'const b = new Set([a]);\n',
+    'const b = new Map([[a, a]]);\n',
+  ])(
+    'a moved statement that only stores a moved constant is accepted: %s',
+    (holder) => {
+      expect(
+        moving(`const a = ['x'];\n${holder}`, 'start();\n')
+      ).toBeUndefined();
+    }
+  );
+
+  test('a moved statement may read a moved constant that holds a primitive', () => {
+    expect(
+      moving(
+        "const a = 'x';\nconst b = new Set(a);\nconst c = `${a}` + a;\n",
+        'start();\n'
+      )
+    ).toBeUndefined();
+  });
+
   test('a constant that reads one left behind is refused', () => {
     expect(
       moving('const limits = {max: max};\n', 'const max = 5;\nstart();\n')

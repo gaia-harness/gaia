@@ -52,6 +52,8 @@ const answerVerifier = (
 
 /** What the scripted parts of a round answer; each defaults to passing. */
 export type RoundAnswers = {
+  /** The text of the run's maintainer-approved wording file. */
+  approved?: string;
   /** The harness round's exit and output, read at each gate run. */
   harness?: (root: string) => ProcessResult;
   /** Whether a run given `protectedPaths` stays attended. */
@@ -245,10 +247,15 @@ export const fixRound = async (
   mkdirSync(auditFolder, {recursive: true});
   mkdirSync(temporaryRoot, {recursive: true});
 
+  const approvedFile = path.join(auditFolder, 'approved.md');
+
+  writeFileSync(approvedFile, answers.approved ?? '');
+
   // First, since it can commit what the run starts on.
   const {call, specs} = scriptedCalls(steps(root));
   const before = git(root, 'rev-parse', 'HEAD').trim();
   const context = flowContext(fakeEffects(), call, {
+    approvedFile,
     auditFolder,
     base: before,
     branch: 'main',

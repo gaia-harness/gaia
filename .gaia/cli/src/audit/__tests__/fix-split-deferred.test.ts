@@ -23,7 +23,11 @@ import {
   writesSecurityTest,
   writesTest,
 } from './fix-split-round.js';
-import {REAL_CLI_TIMEOUT_MILLISECONDS} from './gate-manifest-repo.js';
+import {
+  git,
+  REAL_CLI_TIMEOUT_MILLISECONDS,
+  write,
+} from './gate-manifest-repo.js';
 
 let scratch = '';
 
@@ -135,6 +139,43 @@ describe(
       expect(outcome.isCommitted).toBe(true);
       expect(isMarkedExempt(textOf(root, SHELL_TEST))).toBe(true);
     });
+  }
+);
+
+test(
+  'a split that moves approved wording out of its file is undone alone, and the fix is committed',
+  {timeout: REAL_CLI_TIMEOUT_MILLISECONDS},
+  async () => {
+    const sentence = 'The audit keeps every fix that it can prove.';
+    const holding = (text: string): string =>
+      text.replace('value0 = 0;', `value0 = '${sentence}';`);
+    const {eventField, outcome, root} = await fixRound(scratch, FILE, {
+      approved: `> ${sentence}\n`,
+      harness: lineLimitRound,
+      steps: (repositoryRoot) => {
+        write(repositoryRoot, FILE, holding(constants(0, 10)));
+        git(repositoryRoot, 'add', FILE);
+        git(repositoryRoot, 'commit', '-qm', 'approved wording');
+
+        return [
+          edits(repositoryRoot, {[FILE]: holding(GROWN[FILE])}),
+          edits(repositoryRoot, {
+            [FILE]: SPLIT[FILE],
+            [PARTS]: holding(SPLIT[PARTS]),
+          }),
+          answersManifest(repositoryRoot, PARTS, [FILE, PARTS]),
+        ];
+      },
+    });
+
+    expect(outcome.abandoned).toBeUndefined();
+    expect(outcome.isCommitted).toBe(true);
+    expect(eventField('fix-split-undone', 'reason')).toEqual([
+      `the fix changed approved wording: "${sentence}"`,
+    ]);
+    expect(textOf(root, FILE)).toContain(sentence);
+    expect(textOf(root, PARTS)).toBe('');
+    expect(isMarkedExempt(textOf(root, FILE))).toBe(true);
   }
 );
 
