@@ -240,7 +240,9 @@ if [ -n "$record_number" ]; then
   record="$(build_record)" || die "issue #$record_number is not in the backlog"
   # The history walk is slow on a long history, and deleted names change the
   # record only when no tree names the cited path. They are repository-relative,
-  # so none can name one that starts `/` or `~`.
+  # so none can name one that starts `/` or `~/`. Any other path that starts `~`
+  # skips the walk too: `cited_name` drops a leading `~` as a Markdown mark, so a
+  # struck-through citation of a deleted file stays `unresolved` and hides nothing.
   if printf '%s' "$record" | jq -e '.file_state == "unresolved" and (.path | test("^[/~]") | not)' >/dev/null; then
     git -C "$screened_root" -c core.quotePath=false log --diff-filter=D --no-renames --no-relative \
       --name-only --format= HEAD "$reference" >"$deleted_file" ||
