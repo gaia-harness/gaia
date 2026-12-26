@@ -15,8 +15,10 @@ import {
   readMergedPrWindow,
 } from '../util/merged-pr-window.js';
 import {readCommentRevisions} from './comment-history.js';
+import type {CommentRevision} from './comment-history.js';
 import type {TallyPrRecord} from './compute-tally-types.js';
 import {parsePrFindings} from './parse-findings-block.js';
+import type {ParsedFindingsBlock} from './parse-findings-block.js';
 import {WINDOW_DAYS} from './window.js';
 
 /**
@@ -44,7 +46,7 @@ type DisposedFinding = {areaTag: string; findingClass: string};
  * comment gh reports as edited (`includesCreatedEdit`), the only kind with
  * earlier bodies to read.
  */
-type GhComment = {body: string; editedId?: string};
+type GhComment = {body: string; createdAt: string; editedId?: string};
 
 type GhPr = {
   comments: GhComment[];
@@ -128,10 +130,8 @@ const disposedFindings = (body: string): DisposedFinding[] => {
 
 const trustedComment = (comment: unknown): GhComment | null => {
   if (typeof comment !== 'object' || comment === null) return null;
-  const {authorAssociation, body, id, includesCreatedEdit} = comment as Record<
-    string,
-    unknown
-  >;
+  const {authorAssociation, body, createdAt, id, includesCreatedEdit} =
+    comment as Record<string, unknown>;
 
   // Findings comments are posted under the auditing maintainer's own gh
   // login, so the write-access associations cover every real producer.
@@ -147,9 +147,14 @@ const trustedComment = (comment: unknown): GhComment | null => {
     return null;
   }
 
+  const trusted = {
+    body,
+    createdAt: typeof createdAt === 'string' ? createdAt : '',
+  };
+
   return typeof id === 'string' && includesCreatedEdit === true ?
-      {body, editedId: id}
-    : {body};
+      {...trusted, editedId: id}
+    : trusted;
 };
 
 const parseGhPr = (value: unknown): GhPr | null => {
@@ -192,8 +197,78 @@ const withoutDisposed = (
   return remaining;
 };
 
-// Builds a tally record from a parsed gh PR and the earlier bodies of its
-// summary comments (`revisions`, keyed by comment id). A driver PR keeps every
+const placeOf = (findingClass: string, filePath = ''): string =>
+  `${findingClass} ${filePath}`;
+
+// The findings of a driver PR's blocks, newest run first. Once a run disputed a
+// class in a file, older entries for the same pair still count but lose their
+// location, so none becomes an example under the outcome the later ruling
+// replaced. A refutation names one finding of the pair, not all of them, so it
+// takes the location only from older entries nothing settled: a fixed or
+// disputed one stays.
+const driverFindings = (
+  blocks: readonly ParsedFindingsBlock[]
+): TallyPrRecord['findings'] => {
+  const disputed = new Set<string>();
+  const refutedPlaces = new Set<string>();
+
+  return blocks.flatMap(({findings, refuted = []}) => {
+    const kept = findings.map((finding) => {
+      const place = placeOf(finding.finding_class, finding.location?.path);
+      const outcome = finding.location?.outcome;
+      const isSettled = outcome === 'fixed' || outcome === 'disputed';
+
+      return disputed.has(place) || (!isSettled && refutedPlaces.has(place)) ?
+          {...finding, location: undefined}
+        : finding;
+    });
+
+    for (const {finding_class: findingClass, location} of findings) {
+      if (location?.outcome === 'disputed') {
+        disputed.add(placeOf(findingClass, location.path));
+      }
+    }
+
+    for (const {finding_class: findingClass, path} of refuted) {
+      refutedPlaces.add(placeOf(findingClass, path));
+    }
+
+    return kept;
+  });
+};
+
+// The bodies to parse. A PR with summary comments yields every body they have
+// held, newest first across all of them: each GitHub account that audits posts
+// its own comment, so comment order is not run order. A comment's current body
+// dates from its last edit. A legacy PR keeps comment order.
+const commentBodies = (
+  comments: readonly GhComment[],
+  revisions: ReadonlyMap<string, readonly CommentRevision[]>
+): string[] => {
+  const summaries = comments
+    .filter((comment) => comment.body.startsWith(SUMMARY_MARKER))
+    .flatMap(({body, createdAt, editedId}) => {
+      const history =
+        editedId === undefined ? [] : (revisions.get(editedId) ?? []);
+      let lastEditedAt = createdAt;
+
+      for (const {editedAt} of history) {
+        if (editedAt > lastEditedAt) lastEditedAt = editedAt;
+      }
+
+      return [
+        {body, editedAt: lastEditedAt},
+        // The newest revision is the current body, listed above.
+        ...history.filter((revision) => revision.body !== body),
+      ];
+    })
+    .toSorted((a, b) => b.editedAt.localeCompare(a.editedAt));
+
+  return (summaries.length > 0 ? summaries : comments).map(({body}) => body);
+};
+
+// Builds a tally record from a parsed gh PR and the revisions of its summary
+// comments (`revisions`, keyed by comment id). A driver PR keeps every
 // block's findings: every audit run leaves a revision, so a run that parked and
 // a clean rerun both count. A finding raised again by a later run is not
 // counted twice, because `computeTally` counts each class once per PR.
@@ -207,25 +282,17 @@ const withoutDisposed = (
 // when no comment carries a parseable block.
 const recordFromGhPr = (
   pr: GhPr,
-  revisions: ReadonlyMap<string, readonly string[]>
+  revisions: ReadonlyMap<string, readonly CommentRevision[]>
 ): null | TallyPrRecord => {
   const {blocks, isLegacy} = parsePrFindings(
-    pr.comments.flatMap((comment) => [
-      comment.body,
-      // The newest revision is the current body, already read above.
-      ...(comment.editedId === undefined ?
-        []
-      : (revisions.get(comment.editedId) ?? []).filter(
-          (revision) => revision !== comment.body
-        )),
-    ])
+    commentBodies(pr.comments, revisions)
   );
 
   if (blocks.length === 0) return null;
 
   if (!isLegacy) {
     return {
-      findings: blocks.flatMap((block) => block.findings),
+      findings: driverFindings(blocks),
       pr_number: pr.number,
     };
   }
