@@ -127,6 +127,33 @@ hand_back_body() {
   [ "$(field '.candidates')" = '[]' ]
 }
 
+@test "an unmatched key path that is not a plain path hides nothing" {
+  handback_repository
+  local path
+  # shellcheck disable=SC2016 # the backticks are literal
+  for path in 'src/a.sh:12' 'src/a.sh#L12' '<repo>/src/a.sh' 'src/*.sh' 'src/?.sh' \
+    'src/{a}.sh' 'src/[a].sh' 'src\a.sh' '`src/a.sh`' 'src/../src/a.sh' 'src/./a.sh' 'src//a.sh'; do
+    write_backlog "$(issue 1 c/a "$path" | jq -c --arg at "$ISSUE_UPDATED_AT" '. + {updatedAt: $at}')"
+    hand_back 1
+    skipping
+    [ "$(field '.candidates')" = '[1]' ] || { echo "hidden: $path"; return 1; }
+  done
+}
+
+@test "an absolute key path outside every checkout is recorded without reading deletions from history" {
+  handback_repository
+  local real_git
+  real_git="$(command -v git)"
+  # Fails only the history walk for deleted names.
+  printf '#!/bin/sh\ncase "$*" in *--diff-filter=D*) exit 1 ;; esac\nexec "%s" "$@"\n' "$real_git" \
+    >"$BATS_TEST_TMPDIR/bin/git"
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  write_backlog "$(issue 1 c/a /nowhere/src/a.sh | jq -c --arg at "$ISSUE_UPDATED_AT" '. + {updatedAt: $at}')"
+  hand_back 1
+  skipping
+  [ "$(field '.candidates')" = '[1]' ]
+}
+
 @test "an uncommitted edit hides nothing when history deleted the cited legacy spelling" {
   handback_repository
   track frontend/app/x.ts

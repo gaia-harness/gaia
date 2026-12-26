@@ -35,8 +35,10 @@
 # files and directories whose path ends in it stand in, else `absent`; an issue
 # that cites none has null for all three. An absolute key path inside a checkout
 # of this repository is read relative to it. A body path that no tree and no
-# deletion in history names, or such a key path that is absolute outside every
-# checkout or starts `~`, is `unresolved`, which never matches. The record hides
+# deletion in history names is `unresolved`, which never matches. So is such a key
+# path that is absolute outside every checkout, starts `~`, or is not a plain path:
+# a line suffix, a glob or angle bracket, a backslash or backtick, or an empty,
+# `.` or `..` segment. The record hides
 # the issue only while the updated time and both objects are unchanged, on the
 # default branch and at the main checkout's HEAD. A record that is missing,
 # unreadable or malformed hides nothing.
@@ -208,9 +210,12 @@ if [ -n "$record_number" ]; then
        + (reduce ($deleted | split("\n")[] | select(. != "")) as $gone ({}; .[$gone] = true))) as $known
     # A body path no tree or deletion names is misread, not gone: it never matches.
     # A key path is a structured field, so with no match it is `absent`, unless it is
-    # still absolute (outside every checkout) or starts `~`: then no tree can name it.
+    # still absolute (outside every checkout), starts `~`, or is not a plain path: a
+    # misspelling of a tracked file recorded `absent` would outlive changes to it.
     | ($path != null
-       and ((.key | type) != "object" or .key.path != $path or ($path | test("^[/~]")))
+       and ((.key | type) != "object" or .key.path != $path or ($path | test("^[/~]"))
+            or ($path | ltrimstr("./") | rtrimstr("/")
+                | test("[\\\\*?\\[\\]{}<>`]|(:|#L)[0-9]|(^|/)\\.{0,2}(/|$)")))
        and cited_name($known; $path) == null) as $unresolved
     # The changed names too: a newly staged file is in no tree and no deletion, yet
     # may be the exact match for a respelled citation (legacy root, spaces). They
@@ -234,8 +239,9 @@ if [ -n "$record_number" ]; then
   }
   record="$(build_record)" || die "issue #$record_number is not in the backlog"
   # The history walk is slow on a long history, and deleted names change the
-  # record only when no tree names the cited path.
-  if printf '%s' "$record" | jq -e '.file_state == "unresolved"' >/dev/null; then
+  # record only when no tree names the cited path. They are repository-relative,
+  # so none can name one that starts `/` or `~`.
+  if printf '%s' "$record" | jq -e '.file_state == "unresolved" and (.path | test("^[/~]") | not)' >/dev/null; then
     git -C "$screened_root" -c core.quotePath=false log --diff-filter=D --no-renames --no-relative \
       --name-only --format= HEAD "$reference" >"$deleted_file" ||
       die "cannot read the checkout at $screened_root"
