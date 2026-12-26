@@ -266,8 +266,8 @@ if [ -n "$record_number" ]; then
        + (reduce ($deleted | split("\n")[] | select(. != "")) as $gone ({}; .[$gone] = true))) as $known
     # A path no tree or deletion names is misread, not gone: it never matches.
     | ($path != null and cited_name($known; $path) == null) as $unresolved
-    # The changed names too: a known path may only end in the citation while the
-    # newly staged file, in no tree and no deletion, is the exact match.
+    # The changed names too: a newly staged file, in no tree and no deletion, may be
+    # the citation respelled (legacy root, spaces) when a known path only ends in it.
     | (if $path == null then null
        else cited_name($known
               + (reduce ($changed | split("\u0000")[] | select(. != "")) as $file ({}; .[$file] = true));
