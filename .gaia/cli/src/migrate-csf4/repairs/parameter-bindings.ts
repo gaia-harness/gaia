@@ -18,8 +18,8 @@ export type Bindings = ReadonlyMap<string, Binding>;
 
 /**
  * Whether `node` names a property, method, accessor, type member, JSX
- * attribute, parameter or variable rather than a value. Function, class and enum
- * names are missed.
+ * attribute, parameter or variable rather than a value. Other names, such as
+ * those of functions, classes, enums and enum members, are missed.
  */
 export const isNamePosition = (ts: Ts, node: Identifier): boolean => {
   const {parent} = node;
