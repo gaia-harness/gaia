@@ -153,14 +153,28 @@ EOF
   done
 }
 
+# Fills $classifier_files with audit-scope.sh and every sibling beside it, and
+# fails when that is not one file per sibling audit-scope.sh loads, plus itself.
+list_classifier_files() {
+  local loaded
+  classifier_files=("${SCOPE_LIBRARY%.sh}"*.sh)
+  loaded="$(grep -c '\*/\*) _audit_scope_[a-z_]*_library=' "$SCOPE_LIBRARY")"
+  [ "$loaded" -gt 0 ] && [ "${#classifier_files[@]}" -eq $((loaded + 1)) ] || {
+    printf 'loaded siblings: %s, files: %s\n' "$loaded" "${classifier_files[*]}" >&2
+    return 1
+  }
+}
+
+# bats test_tags=whole-tree
 @test "the shared awk source carries exactly one copy of the glob compiler" {
   # Every matcher in the module concatenates $_AUDIT_SCOPE_GLOB_AWK, so a class
   # glob, a lightHardFull glob and a floor glob compile the same way; a second
   # copy would reintroduce silent drift while every test here still passed.
-  [ "$(grep -c '^ *function glob_to_regex(' "$SCOPE_LIBRARY")" -eq 1 ]
+  list_classifier_files
+  [ "$(cat "${classifier_files[@]}" | grep -c '^ *function glob_to_regex(')" -eq 1 ]
 }
 
-# A package path is labeled by the classes alone: audit-scope.sh reads no
+# A package path is labeled by the classes alone: the classifier reads no
 # package descriptor (the next test pins that), and apps/web/.claude/** and
 # apps/web/CLAUDE.md are `app`, so a package harness diff is never out of scope.
 # bats test_tags=whole-tree
@@ -176,7 +190,8 @@ PATHS
 }
 
 @test "package paths: the classifier names no package registry or descriptor (structural, no descriptor read)" {
-  run grep -n "gaia-packages\|packages\.json\|gaia\.package" "$SCOPE_LIBRARY"
+  list_classifier_files
+  run grep -n "gaia-packages\|packages\.json\|gaia\.package" "${classifier_files[@]}"
   [ "$status" -eq 1 ]
 }
 
