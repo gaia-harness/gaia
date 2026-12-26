@@ -21,7 +21,8 @@ const WIKI = 'wiki/';
 // `/gaia-wiki` rewrites its reports whole, tables included, so no proof of
 // unchanged structure could pass one.
 const REPORTS = 'wiki/meta/';
-const STATE_FILE = 'wiki/.state.json';
+
+export const STATE_FILE = 'wiki/.state.json';
 
 /** Whether two JSON values differ only in the values their keys hold, each of the type it had. */
 const isSameShape = (before: unknown, after: unknown): boolean => {

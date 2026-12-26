@@ -18,11 +18,13 @@ import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
 import {PROSE_SOURCE} from './state.js';
 import {git, showAt} from './step-helpers.js';
+import {STATE_FILE} from './tier-wiki.js';
 
-// A `--unified=0` line that adds text: not the new side's file header, and not a
-// page's `updated:` date, which states nothing another sentence can contradict.
+// A `--unified=0` line that adds text: not blank, not the new side's file
+// header, and not a page's `updated:` date, which states nothing another
+// sentence can contradict.
 const ADDED_TEXT =
-  /^\+(?!\+\+ "?(?:b\/|\/dev\/null)|updated: *\d{4}-\d\d-\d\d)/m;
+  /^\+(?!\+\+ "?(?:b\/|\/dev\/null)|updated: *(['"]?)\d{4}-\d\d-\d\d\1)(?=.*\S)/m;
 
 /** Whether the branch adds or changes a line anywhere. A diff that cannot be read counts as one that does. */
 const isLineAdded = (context: FlowContext): boolean => {
@@ -34,7 +36,10 @@ const isLineAdded = (context: FlowContext): boolean => {
     '--src-prefix=a/',
     '--dst-prefix=b/',
     '--unified=0',
-    `${context.base}...HEAD`
+    `${context.base}...HEAD`,
+    '--',
+    // Its values are bookkeeping, not sentences.
+    `:(top,exclude)${STATE_FILE}`
   );
 
   return result.exitCode !== 0 || ADDED_TEXT.test(result.stdout);

@@ -44151,7 +44151,7 @@ var runLoopStagesAfterAcceptedPark = async (context, steps = loopSteps) => withL
 );
 
 // src/audit/false-wording.ts
-var ADDED_TEXT = /^\+(?!\+\+ "?(?:b\/|\/dev\/null)|updated: *\d{4}-\d\d-\d\d)/m;
+var ADDED_TEXT = /^\+(?!\+\+ "?(?:b\/|\/dev\/null)|updated: *(['"]?)\d{4}-\d\d-\d\d\1)(?=.*\S)/m;
 var isLineAdded = (context) => {
   const result = git(
     context,
@@ -44161,7 +44161,10 @@ var isLineAdded = (context) => {
     "--src-prefix=a/",
     "--dst-prefix=b/",
     "--unified=0",
-    `${context.base}...HEAD`
+    `${context.base}...HEAD`,
+    "--",
+    // Its values are bookkeeping, not sentences.
+    `:(top,exclude)${STATE_FILE}`
   );
   return result.exitCode !== 0 || ADDED_TEXT.test(result.stdout);
 };

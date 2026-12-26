@@ -63,15 +63,25 @@ const uncommitted = {after: 'h', before: 'h', heldOut: [], isCommitted: false};
 
 const harness = (
   found: readonly Finding[],
-  {diff = PAGE_DIFF, whileCi = false}: {diff?: string; whileCi?: boolean} = {}
+  {
+    diff = PAGE_DIFF,
+    stateDiff = '',
+    whileCi = false,
+  }: {diff?: string; stateDiff?: string; whileCi?: boolean} = {}
 ): {context: FlowContext; log: string[]; steps: FlowSteps} => {
   const log: string[] = [];
   const context = flowContext(
     fakeEffects({
       onRun: ({args}) => {
         if (args.includes('show')) return ok(PAGE_LINES.join('\n'));
+        if (!args.includes('--unified=0')) return undefined;
 
-        return args.includes('--unified=0') ? ok(diff) : undefined;
+        // As git does, leave the state file out only when the call excludes it.
+        return ok(
+          args.includes(':(top,exclude)wiki/.state.json') ? diff : (
+            `${diff}${stateDiff}`
+          )
+        );
       },
     }),
     async () => {
@@ -119,7 +129,7 @@ const stopOf = async (run: Promise<void>): Promise<unknown> =>
 // The rule: a wording finding stops the run when it was left unfixed, says a
 // sentence is false, and that sentence is on a line the pull request wrote or
 // cannot be placed. A contradiction on an older line stops it too, unless the
-// pull request added no line but an `updated:` date.
+// pull request added nothing but blank lines, an `updated:` date and wiki state.
 describe('the wording check of a whole branch', () => {
   test.each<[string, Report]>([
     ['an unfixed untrue sentence of its own', {}],
@@ -172,21 +182,35 @@ describe('the wording check of a whole branch', () => {
     expect(context.state.reviewedHead).toBe(context.preAuditHead);
   });
 
-  test.each<[string, string]>([
+  test.each<[string, string, string?]>([
     ['only deletes text', '@@ -5,2 +4,0 @@\n-A dropped paragraph.\n-\n'],
     [
       'adds only a new updated date',
       '+++ b/page.md\n@@ -2 +2 @@\n-updated: 2026-01-01\n+updated: 2026-02-02\n@@ -9 +8,0 @@\n-Dropped.\n',
     ],
+    [
+      'adds only a single-quoted updated date',
+      "@@ -2 +2 @@\n-updated: '2026-01-01'\n+updated: '2026-02-02'\n",
+    ],
+    [
+      'adds only a double-quoted updated date',
+      '@@ -2 +2 @@\n-updated: "2026-01-01"\n+updated: "2026-02-02"\n',
+    ],
+    ['adds only blank lines', '@@ -4,0 +5,2 @@\n+\n+  \n'],
+    [
+      'only deletes text and moves the wiki state',
+      '@@ -5 +4,0 @@\n-A dropped paragraph.\n',
+      '+++ b/wiki/.state.json\n@@ -2 +2 @@\n-  "last_evaluated_sha": "a"\n+  "last_evaluated_sha": "b"\n',
+    ],
   ])(
     'ends clean on a contradiction in an older line when the branch %s',
-    async (_name, diff) => {
+    async (_name, diff, stateDiff) => {
       const found = wording({
         criterion: 'consistent',
         line: 1,
         text: 'An older claim.',
       });
-      const {context, steps} = harness([found], {diff});
+      const {context, steps} = harness([found], {diff, stateDiff});
 
       context.state.tier = plan();
 
