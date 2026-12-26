@@ -45,15 +45,15 @@ assert_refuses_unreadable() {
 
 # bats test_tags=whole-tree
 @test "every registered hook carries the payload read call its blocking class requires" {
-  local repository commands registered_count hooks derived_count hook blocking_count=0 advisory_count=0 wrong=''
+  local repository commands unnamed hooks hook blocking_count=0 advisory_count=0 wrong=''
   repository=$(dirname "$(dirname "$HOOKS")")
   . "$repository/.gaia/scripts/hook-registration-lib.sh"
   commands=$(jq -r '.hooks[][].hooks[].command' "$repository/.claude/settings.json" | sort -u)
   hooks=$(grep -oE "$GAIA_HOOK_NAME_RE" <<<"$commands" | sed -e 's#^\.claude/hooks/##' | sort -u)
   # A command the name pattern misses would drop its hook from the walk below.
-  registered_count=$(grep -c . <<<"$commands")
-  derived_count=$(grep -c . <<<"$hooks")
-  [ "$derived_count" -eq "$registered_count" ] || return 1
+  unnamed=$(grep -vE "$GAIA_HOOK_NAME_RE" <<<"$commands") || true
+  echo "commands that name no hook:$unnamed"
+  [ -z "$unnamed" ] || return 1
   for hook in $hooks; do
     if gaia_hook_blocks "$HOOKS/$hook"; then
       # Parses with its own jq; its refusal case is in its own suite.

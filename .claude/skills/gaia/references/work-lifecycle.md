@@ -67,6 +67,8 @@ This is the project instruction to use `EnterWorktree` and `ExitWorktree` for th
 
 In step 3, isolation.md `## Worktree creation` enters the worktree, renames its branch and reads `RESOLVED_ROOT`: do it once, and not at all in a session already inside a linked worktree. Pass `<branch-name>` as printed, `/` included: a name with `+` is refused. Never create the worktree with `git worktree add`. Every later command runs inside the worktree.
 
+**Before any `ExitWorktree`**, the ones in step 8 included, write and send everything you still owe, such as a handoff. Until the main checkout has a hook script the branch added, that hook can refuse every call there (`wiki/concepts/Claude Hooks.md`, `## What a hook's result does`).
+
 In feature-branch mode, skip this step.
 
 ## 5. Commit and open the draft PR
@@ -109,6 +111,7 @@ bash .gaia/scripts/merge-cleanup.sh --pr <N>
 It finds the branch and its worktree, removes both, prunes the branch's local state, and pulls the default branch. Whatever it says it skipped or left in place, relay with its next steps. Run it by the section below that matches how this session holds the branch.
 
 - On a non-zero exit, stop and show its whole output. When it kept a worktree, name that worktree in the run's final report.
+- After `ExitWorktree`, a hook the merged branch added can refuse every call, this script included, because the main checkout is not pulled yet. When it does, stop and tell the user what the refusal says to do. Give them the script's command too, and every cleanup step after it, which all still have to run.
 - Never force a pull, and never stash. Never delete by hand what the script refused to delete, unless the user decides it.
 - A main checkout older than the script lacks it. On its default branch, pull it first with `git pull --ff-only origin <default branch>`; the script then runs the install that pull needs. On any other branch, delete nothing and report that the cleanup is still to do.
 
