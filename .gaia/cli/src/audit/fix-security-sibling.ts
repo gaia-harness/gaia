@@ -15,25 +15,37 @@ const PLAYWRIGHT_SPEC = /^\.playwright\/.*\.spec\.ts$/u;
 // `request`, or a context named after it such as `signedInRequest`.
 const SENDS_REQUEST = /\b(?:\w+R|r)equest\.\w+\(/u;
 // The fixtures that cannot hold a browser page, with the seeding ones that
-// `.playwright/fixtures.ts` describes, and `playwright`, whose browsers
-// `STARTS_BROWSER` catches. A page object may have any name and any
-// method, so every other fixture counts as one: a spec wrongly read as holding a
-// page only leaves the story's test unedited.
+// `.playwright/fixtures.ts` describes, unless they are named after a page, and
+// `playwright`, under its own name only, since `OTHER_PLAYWRIGHT_USE` looks for
+// that name. A page object may have any name and any method, so every other
+// fixture counts as one: a spec wrongly read as holding a page only leaves the
+// story's test unedited.
 const PAGE_FREE_FIXTURE =
-  /^(?:baseURL|browserName|given[A-Z]\w*|playwright|\w+Request|request|workerServer)$/u;
+  /^(?!given\w*Page)(?:baseURL|browserName|given[A-Z]\w*|playwright|\w+Request|request|workerServer)$/u;
+// Any use of `playwright` but to make requests, a helper it is handed to
+// included, since any other may reach a browser.
+const OTHER_PLAYWRIGHT_USE = /(?<![@\w$])playwright\b(?! ?\.request ?\.)/u;
 // The names a function takes out of its first parameter, up to the first brace
 // after them. Playwright allows a test or hook to take its fixtures in no other
 // way. Any function counts, since a file may give `test` another name, except a
-// callback that is the first argument of a method other than a hook, as in
-// `cases.map(({role}) => ...)`. For text with single spaces.
+// callback that is the first argument of a method other than a hook, `fail` or
+// `slow`, as in `cases.map(({role}) => ...)`. For text with single spaces.
 const DESTRUCTURED_PARAMETER =
-  /(?<!\.(?!(?:after|before)(?:All|Each)\b)\w+\( ?)(?:\basync ?|\bfunction ?\*? ?[\w$]* ?|(?<![\w$)>\]] ?))\( ?\{([^{}]*)(\}?)/gu;
-// A test or hook whose function is not written in place, so its fixtures are
-// not in sight.
-const CALLBACK_ELSEWHERE =
-  /(?:(?<![.\w$])(?:test|it)(?:\.\w+)*\( ?(?:(['"\u0060])(?:\\.|(?!\1)[^\\])*\1|[\w$.]+) ?, ?|\.(?:after|before)(?:All|Each)\( ?(?:(['"\u0060])(?:\\.|(?!\2)[^\\])*\2 ?, ?)?)(?:\{[^{}]*\} ?, ?)?(?![ '"({\u0060]|(?:async|function)\b)/u;
-// A browser the spec starts itself needs no fixture.
-const STARTS_BROWSER = /\.(?:launch\w*|newPage)\(/u;
+  /(?<!\.(?!(?:(?:after|before)(?:All|Each)|fail|slow)\b)\w+\( ?)(?:\basync ?|\bfunction ?\*? ?[\w$]* ?|(?<![\w$)>\]] ?))\( ?\{([^{}]*)(\}?)/gu;
+// A whole parameter list that is empty or starts by taking fixtures, up to the
+// body it belongs to.
+const PARAMETERS = String.raw`\( ?(?:\{[^()]*)?\)(?: ?: ?[\w$][\w$.<> ]*)? ?(?:=>|\{)`;
+const PARAMETER_LISTS = new RegExp(PARAMETERS, 'gu');
+// A test or hook whose function is not seen written in place, so its fixtures
+// are not in sight: any call but one with at most a plain title and a details
+// object before the function, a hook's title a string. The calls named here take
+// no such function.
+const CALLBACK_ELSEWHERE = new RegExp(
+  String.raw`(?:(?<![.\w$])(?:test|it)(?!\.(?:describe\.configure|info|setTimeout|use)\(|\.slow\( ?\))(?:\.\w+)*|\.(?:after|before)(?:All|Each))\((?! ?(?:(?:(['"\x60])(?:\\.|(?!\1)[^\\])*\1|[\w$.]+) ?, ?)?(?:\{(?:[^{}]|\{[^{}]*\})*\} ?, ?)?(?:async ?)?(?:function ?\*? ?[\w$]* ?)?${PARAMETERS})|\.(?:after|before)(?:All|Each)\( ?[\w$.]+ ?,`,
+  'u'
+);
+// A browser the spec starts or connects to itself needs no fixture.
+const STARTS_BROWSER = /\.(?:connect\w*|launch\w*|newPage)\(/u;
 
 // The table of an `.each` or `.for` may span lines, but never into the next
 // declaration.
@@ -79,13 +91,19 @@ const mayHoldPage = (spec: string): boolean => {
   return (
     CALLBACK_ELSEWHERE.test(text) ||
     STARTS_BROWSER.test(text) ||
+    OTHER_PLAYWRIGHT_USE.test(text.replaceAll(PARAMETER_LISTS, '')) ||
     [...text.matchAll(DESTRUCTURED_PARAMETER)].some(
       ([, names = '', end]) =>
         end === '' ||
         names
           .split(',')
-          .map((name) => name.split(':', 1)[0]?.trim() ?? '')
-          .some((name) => name !== '' && !PAGE_FREE_FIXTURE.test(name))
+          .map((name) => name.trim())
+          .some(
+            (name) =>
+              name !== '' &&
+              (!PAGE_FREE_FIXTURE.test(name.split(':', 1)[0]?.trim() ?? '') ||
+                /^playwright ?:/u.test(name))
+          )
     )
   );
 };

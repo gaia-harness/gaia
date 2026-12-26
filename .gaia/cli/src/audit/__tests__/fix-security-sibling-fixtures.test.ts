@@ -50,7 +50,7 @@ test.each([
   ],
   [
     'objects passed to calls and hooks without fixtures',
-    `test.use({locale: 'en'});\ntest.beforeAll('starts', async () => {});\n${forgerySpec(
+    `test.use({locale: 'en'});\ntest.describe.configure({mode: 'serial'});\ntest.slow();\ntest.beforeAll('starts', async () => {});\n${forgerySpec(
       'request',
       "send(JSON.stringify({owner: 'forged'}), () => ({owner: 'x'}));"
     )}`,
@@ -61,6 +61,10 @@ test.each([
       'request, playwright',
       'const other = await playwright.request.newContext();'
     )}`,
+  ],
+  [
+    'callbacks written in place after nested details, as a function or typed',
+    `test('x', {annotation: {type: 'issue'}}, async () => {});\ntest(title, async function () {});\ntest('y', async ({request}: Fixtures): Promise<void> => {});\n${FORGERY_TEST}`,
   ],
   [
     'a seeded record',
@@ -127,6 +131,93 @@ test.each([
   [
     'builds a test callback with a call',
     `test('x', openAs('admin'));\n${FORGERY_TEST}`,
+  ],
+  [
+    'names a test callback after nested details',
+    `test('x', {annotation: {type: 'issue'}}, openSettings);\n${FORGERY_TEST}`,
+  ],
+  [
+    'names a test callback after a computed title',
+    `test('a ' + role, openSettings);\n${FORGERY_TEST}`,
+  ],
+  [
+    'names a test callback after a title built with a call',
+    `test(title(role), openSettings);\n${FORGERY_TEST}`,
+  ],
+  [
+    'names a test callback after a comment',
+    `test(/* later */ 'x', openSettings);\n${FORGERY_TEST}`,
+  ],
+  [
+    'names a test callback in parentheses',
+    `test('x', (openSettings));\n${FORGERY_TEST}`,
+  ],
+  [
+    'names a hook callback after a computed title',
+    `test.beforeAll('a ' + role, openSettings);\n${FORGERY_TEST}`,
+  ],
+  [
+    'takes a seeding fixture named after a page',
+    forgerySpec(
+      'request, givenSignedInPage',
+      'await givenSignedInPage.rows.count();'
+    ),
+  ],
+  [
+    'uses the playwright fixture for more than requests',
+    forgerySpec(
+      'request, playwright',
+      'const browser = await playwright.chromium.connectOverCDP(url);'
+    ),
+  ],
+  [
+    'hands the playwright fixture to a helper',
+    forgerySpec(
+      'request, playwright',
+      'await playwright.request.newContext();\n  await openAdmin({playwright});'
+    ),
+  ],
+  [
+    'hands the playwright fixture to an optional helper',
+    forgerySpec('request, playwright', 'await openAdmin?.({playwright});'),
+  ],
+  [
+    'hands the playwright fixture to a helper in a conditional',
+    forgerySpec(
+      'request, playwright',
+      'const view = isCI ? await openAdmin({playwright}) : {rows: none};'
+    ),
+  ],
+  [
+    'takes a page to mark tests slow',
+    `test.slow(({page}) => isSlow(page), 'reason');\n${FORGERY_TEST}`,
+  ],
+  [
+    'takes a page behind a comment',
+    `test('x', async (/* later */ {page}) => page.goto('/'));\n${FORGERY_TEST}`,
+  ],
+  [
+    'names a callback that marks tests slow',
+    `test.slow(needsSettings, 'reason');\n${FORGERY_TEST}`,
+  ],
+  [
+    'gives a hook a title held in a variable',
+    `test.beforeAll(title, async () => {});\n${FORGERY_TEST}`,
+  ],
+  [
+    'takes a seeding fixture named after a page request',
+    forgerySpec('request, givenSignedInPageRequest', ''),
+  ],
+  [
+    'renames the playwright fixture',
+    forgerySpec('request, playwright: api', 'await openAdmin(api);'),
+  ],
+  [
+    'connects to a browser itself',
+    forgerySpec(
+      'request',
+      'const browser = await chromium.connectOverCDP(url);'
+    ),
   ],
   [
     'starts a browser itself',
