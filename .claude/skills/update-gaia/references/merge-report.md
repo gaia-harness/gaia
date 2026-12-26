@@ -74,6 +74,7 @@ Contents: The report; File entries; Open items; Options; Summary rows.
 - `contradictory`: the changes pull in opposite directions.
 - `binary`: a binary file both changed.
 - `merge-error`: the merge command failed.
+- `write-denied`: A could take GAIA's change without a question, but the backup or the copy was refused, so A is unchanged. `adopterChange` is exactly "nothing" unless the user edited the file.
 - `absent-baseline`: the user's own, different file at a path new in this release, so there is no baseline copy. `gaiaChange` says what GAIA's file does, and `reason` instead names what in GAIA does not work while the user's file stays there, or says that nothing depends on it.
 - `version-pin`: a key conflict on a version.
 - `field-conflict`: a key conflict on anything else.
@@ -94,7 +95,7 @@ Contents: The report; File entries; Open items; Options; Summary rows.
 |---|---|---|---|
 | `combine` | Combine both | `blend` | copies `candidates/<path>.combine` over the path |
 | `keep` | Keep mine | `keep` | leaves A as it is (a field-aware item writes the adopter's own value, already in A) |
-| `gaia` | Take GAIA's | `gaia` | copies `candidates/<path>.gaia` over the path, or writes the option's `value` on a field-aware item |
+| `gaia` | Take GAIA's | `gaia` | copies the option's `candidate` over the path, or writes the option's `value` on a field-aware item |
 | `higher` | Use the higher version | `gaia` when the value is GAIA's, `keep` when it is the adopter's | writes the option's `value` |
 | `remove` | Remove | `gaia` | deletes the file after a backup |
 | `defer` | Decide later | `deferred` | leaves A as it is and records the path for the next update |
@@ -109,6 +110,7 @@ Contents: The report; File entries; Open items; Options; Summary rows.
 | `same-concern-adopter` | `combine` (both parts kept), with `suggestion` set | `combine, keep, gaia, defer` |
 | `contradictory` | whichever fits, with `reason` | recommended, then the rest of `combine, keep, gaia` in that order, then `defer` |
 | `binary`, `merge-error` | class fallback as above | recommended, then the other of `keep`/`gaia`, then `defer` |
+| `write-denied` | `gaia` | `gaia, keep, defer` |
 | `absent-baseline` | `keep` | `keep, gaia, defer` |
 | `version-pin` with a strictly higher side | `higher` | `higher, keep, gaia, defer` |
 | `version-pin` without one (equal lower bounds, a non-semver spec) | `keep` | `keep, gaia, defer` |
@@ -116,7 +118,12 @@ Contents: The report; File entries; Open items; Options; Summary rows.
 | `removal`, nothing references the file | `remove` | `remove, keep, defer` |
 | `removal`, a tracked file references it | `keep` | `keep, remove, defer` |
 
-**Candidates** are whole files in the run directory, at `<run dir>/candidates/<path>.<id>`. `gaia` is a copy of L. `combine` is your resolved combination, for `same-concern-gaia` GAIA's version of that concern with the user's other edits. A candidate never holds a conflict marker. When you cannot write one without, combining is not meaningful.
+**Candidates** are whole files in the run directory, at `<run dir>/candidates/<path>.<id>`. `gaia` is a copy of L. `combine` is your resolved combination, for `same-concern-gaia` GAIA's version of that concern with the user's other edits. A candidate never holds a conflict marker. When you cannot write one without, combining is not meaningful. When writing a candidate is refused, leave its option out, recommend `keep` when it was the recommended one, and have `reason` say that the write was refused and that keeping the file means this change is not offered again.
+
+**The `gaia` option of a `write-denied` item** writes what the refused copy would have written:
+
+- After a clean three-way merge, that is the merged file, which keeps the user's edits. Its `candidate` is the merged file's own path from the run directory, such as `work-1/<path>.merged`: never L, which would drop those edits. Its `decision` is `blend`.
+- When `adopterChange` is "nothing", it is L, at `candidates/<path>.gaia`. When writing that candidate is refused too, leave `candidate` out and keep the option: the orchestrator then copies L itself.
 
 ## Summary rows
 

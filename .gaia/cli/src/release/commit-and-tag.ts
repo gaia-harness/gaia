@@ -12,10 +12,10 @@
  *
  *   --tag      Tag HEAD as `vX.Y.Z` (annotated, message `Release vX.Y.Z`)
  *              and push the tag to `origin`. Run after the release PR
- *              merges and `main` is fast-forwarded.
+ *              merges, with HEAD on its squash commit.
  *
  * One mode per invocation. The slash command runs `--commit` on the
- * release branch (Step 7) and `--tag` on `main` (Step 11).
+ * release branch (Step 7) and `--tag` on the squash commit (Step 11).
  *
  * The version is read from `package.json`. Stdout is a one-line summary
  * per mode; stderr explains every refusal.

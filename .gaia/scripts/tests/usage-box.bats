@@ -93,9 +93,9 @@ row_figures() {
   [ "${lines[0]}" = 'build-x Cost' ]
   [ "$(sed -n 2p <<<"$output")" = '' ]
   grep -qF 'init:' <<<"$output" && return 1
-  grep -qE '^\| gaia-wiki: 0\.1M tokens, \$0\.21, 30m0s +\|$' <<<"$output" || { printf '%s\n' "$output" >&2; return 1; }
-  grep -qE '^\| gaia-debt: 0\.2M tokens, \$0\.42, 40m0s +\|$' <<<"$output"
-  grep -qE '^\|     Total: 0\.3M tokens, \$0\.63, 1h10m0s +\|$' <<<"$output"
+  grep -qE '^\| gaia-wiki: 0\.1M tokens, +\$0\.21, +30m0s +\|$' <<<"$output" || { printf '%s\n' "$output" >&2; return 1; }
+  grep -qE '^\| gaia-debt: 0\.2M tokens, +\$0\.42, +40m0s +\|$' <<<"$output"
+  grep -qE '^\|     Total: 0\.3M tokens, +\$0\.63, +1h10m0s +\|$' <<<"$output"
   grep -q 'Planner yields' <<<"$output" && return 1
   grep -q 'partial' <<<"$output" && return 1
   true
@@ -110,7 +110,7 @@ row_figures() {
   # case: right border is one column for short and for wide figures
   straight_border "$short" || { echo "case border short" >&2; printf '%s\n' "$short" >&2; return 1; }
   straight_border "$wide" || { echo "case border wide" >&2; printf '%s\n' "$wide" >&2; return 1; }
-  grep -qE '^\| gaia-wiki: 123\.5M tokens, \$1234\.56, 12h3m9s +\|$' <<<"$wide" || { echo "case wide figures" >&2; printf '%s\n' "$wide" >&2; return 1; }
+  grep -qE '^\| gaia-wiki: 123\.5M tokens, +\$1234\.56, +12h3m9s +\|$' <<<"$wide" || { echo "case wide figures" >&2; printf '%s\n' "$wide" >&2; return 1; }
   [ "$(border_columns "$short" | sort -u)" != "$(border_columns "$wide" | sort -u)" ] || { echo "case border columns: the short and wide boxes must differ" >&2; return 1; }
   # case: without an Execute row the labels align at the width of the longest workflow label
   [ "$(colon_columns "$short")" = 12 ] || { echo "case no-execute colon" >&2; printf '%s\n' "$short" >&2; return 1; }
@@ -135,6 +135,20 @@ row_figures() {
   true
 }
 
+@test "each figure is right-aligned to the widest value in its column, the Total included" {
+  local box
+  wide_rows
+  box="$(run_usage initiative init:wide-y --box)"
+  [ "$box" = 'wide-y Cost
+
++----------------------------------------------+
+| gaia-wiki: 123.5M tokens, $1234.56,  12h3m9s |
+| gaia-debt:   0.0M tokens,    $0.05,    30m9s |
++----------------------------------------------+
+|     Total: 123.5M tokens, $1234.61, 24h10m0s |
++----------------------------------------------+' ] || { printf '%s\n' "$box" >&2; return 1; }
+}
+
 @test "the rows add up to the Total row" {
   local box wiki debt execute total
   two_run_rows
@@ -156,12 +170,12 @@ row_figures() {
   edge pr:88 branch:feat/build-x
   box="$(run_usage initiative init:build-x --box)"
   straight_border "$box" || { echo "case execute: border" >&2; return 1; }
-  grep -qE '^\|   Execute: 1\.0M tokens, \$2\.10, 45m0s +\|$' <<<"$box" || { echo "case execute: row" >&2; printf '%s\n' "$box" >&2; return 1; }
+  grep -qE '^\|   Execute: 1\.0M tokens, +\$2\.10, +45m0s +\|$' <<<"$box" || { echo "case execute: row" >&2; printf '%s\n' "$box" >&2; return 1; }
   grep -qF 'pr:' <<<"$box" && { echo "case execute: pr key leaked" >&2; return 1; }
   wiki="$(row_figures "$box" gaia-wiki)" debt="$(row_figures "$box" gaia-debt)" execute="$(row_figures "$box" Execute)" total="$(row_figures "$box" Total)"
   [ "$total" = "$(( ${wiki% *} + ${debt% *} + ${execute% *} )) $(( ${wiki#* } + ${debt#* } + ${execute#* } ))" ] || { echo "case execute: sum" >&2; return 1; }
   [ "$total" = '13 273' ] || { echo "case execute: Total $total" >&2; return 1; }
-  grep -qE '^\| +Total: 1\.3M tokens, \$2\.73, 2h35m0s +\|$' <<<"$box"
+  grep -qE '^\| +Total: 1\.3M tokens, +\$2\.73, +2h35m0s +\|$' <<<"$box"
 }
 
 @test "an unpriced model reads as a minimum with a plain Note" {
@@ -169,9 +183,9 @@ row_figures() {
   two_run_rows
   segment session:s3 s3 2026-10-02T10:12:00Z 2026-10-02T10:13:00Z 10 0 claude-zeta-1
   box="$(run_usage initiative init:build-x --box)"
-  grep -qE '^\| gaia-debt: 0\.2M tokens, at least \$0\.42, 40m0s +\|$' <<<"$box" || { echo "case box: gaia-debt row" >&2; printf '%s\n' "$box" >&2; return 1; }
-  grep -qE '^\| gaia-wiki: 0\.1M tokens, \$0\.21, 30m0s +\|$' <<<"$box" || { echo "case box: gaia-wiki row" >&2; return 1; }
-  grep -qE '^\|     Total: 0\.3M tokens, at least \$0\.63, ' <<<"$box" || { echo "case box: Total row" >&2; return 1; }
+  grep -qE '^\| gaia-debt: 0\.2M tokens, +at least \$0\.42, +40m0s +\|$' <<<"$box" || { echo "case box: gaia-debt row" >&2; printf '%s\n' "$box" >&2; return 1; }
+  grep -qE '^\| gaia-wiki: 0\.1M tokens, +\$0\.21, +30m0s +\|$' <<<"$box" || { echo "case box: gaia-wiki row" >&2; return 1; }
+  grep -qE '^\|     Total: 0\.3M tokens, +at least \$0\.63, +' <<<"$box" || { echo "case box: Total row" >&2; return 1; }
   grep -qxF 'Note: Includes a model GAIA has no price for, so the cost is a minimum.' <<<"$box" || { echo "case box: Note" >&2; return 1; }
   straight_border "$(grep -E '^[|+]' <<<"$box")" || { echo "case box: border" >&2; return 1; }
   run run_usage initiative init:build-x --line
@@ -220,9 +234,9 @@ row_figures() {
   edge branch:feat/x command:gaia-debt-20261005T093000Z-d4e5
   box="$(run_usage initiative command:gaia-debt-20261005T093000Z-d4e5 --box)"
   [ "$(head -n 1 <<<"$box")" = 'gaia-debt-20261005T093000Z-d4e5 Cost' ]
-  grep -qE '^\| gaia-debt: 0\.1M tokens, \$0\.21, 30m0s +\|$' <<<"$box" || { printf '%s\n' "$box" >&2; return 1; }
-  grep -qE '^\|   Execute: 1\.0M tokens, \$2\.00, 10m0s +\|$' <<<"$box"
-  grep -qE '^\|     Total: 1\.1M tokens, \$2\.21, ' <<<"$box"
+  grep -qE '^\| gaia-debt: 0\.1M tokens, +\$0\.21, +30m0s +\|$' <<<"$box" || { printf '%s\n' "$box" >&2; return 1; }
+  grep -qE '^\|   Execute: 1\.0M tokens, +\$2\.00, +10m0s +\|$' <<<"$box"
+  grep -qE '^\|     Total: 1\.1M tokens, +\$2\.21, +' <<<"$box"
   straight_border "$box"
 }
 

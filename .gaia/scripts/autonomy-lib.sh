@@ -83,8 +83,8 @@
 # autonomy_pending_park_file <tree root>
 #   Prints the tree's pending-park marker, <main>/.gaia/local/protected/
 #   autonomy-pending-park/<tree key>. While it exists the sweep refuses every
-#   call but a read and the park command; autonomy-park.sh removes it. Returns
-#   1 when the main checkout or the key cannot be resolved.
+#   call but a read and the main thread's park command; autonomy-park.sh
+#   removes it. Returns 1 when the main checkout or the key cannot be resolved.
 
 _autonomy_library_directory="${BASH_SOURCE[0]%/*}"
 [ "$_autonomy_library_directory" != "${BASH_SOURCE[0]}" ] || _autonomy_library_directory=.

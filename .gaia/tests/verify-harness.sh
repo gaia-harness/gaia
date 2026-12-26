@@ -18,7 +18,11 @@
 # the same delta, the rest over the whole tree),
 # line-limit (the fitness lint's harness line-limit rules, against the merge
 # base; round mode measures from GAIA_VERIFY_LINE_LIMIT_BASE instead when it
-# names a commit, as the audit driver sets it to the head its audit started on),
+# names a commit, as the audit driver sets it to the head its audit started on.
+# When GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD and
+# GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE each name one too, every file is
+# measured from that base and one that also fails at the audited head is
+# excused),
 # the release-scrub leak check (a bare build-staging into an empty directory),
 # 01-files-present, 02-marker-strip. Push mode runs the last three only, per
 # pushed commit, then .gaia/scripts/push-knip.sh over the pushed commits, which
@@ -34,17 +38,24 @@
 # `release manifest --check` alone and reports every other step as skipped.
 #
 # A failing check is re-run on the merge base with refs/remotes/origin/main, in
-# a temporary worktree. A failure that reproduces there prints PRE-EXISTING
-# ("main is red") and does not fail the run. The ref is never fetched; a
-# missing one is a WARN naming `git fetch origin main`, and then every failure
+# a temporary worktree; round mode re-runs line-limit on the commit
+# GAIA_VERIFY_LINE_LIMIT_BASE names instead, or on the audited head when
+# GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD and
+# GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE each name a commit. A failure
+# that reproduces there prints PRE-EXISTING (with "main is red" for the merge
+# base) and does not fail the run. The ref is never fetched; a missing one is a
+# WARN naming `git fetch origin main`, and then every failure without a re-run
 # counts as new.
+#
+# A failing round prints one more line before its verdict, for the audit driver:
+# FAILURES and a JSON object of the new failures' items by check.
 #
 # A missing tool skips only the steps that need it, with a WARN naming the
 # install command; a skipped step never prints PASS.
 #
-# Exit: 0 no failure that was not shown pre-existing on the merge base (push-knip's
-# own comparison counts, and a knip crash is a failure it never compared); 1 at least one; 2 usage error;
-# 3 branch mode refused to start (a detached HEAD or uncommitted tracked
+# Exit: 0 no failure that was not shown pre-existing on its base commit
+# (push-knip's own comparison counts, and a knip crash is a failure it never
+# compared); 1 at least one; 2 usage error; 3 branch mode refused to start (a detached HEAD or uncommitted tracked
 # changes), nothing run. No flag and no environment variable skips a check.
 #
 # Run record: every branch and round run that gets past the argument, library
@@ -364,8 +375,9 @@ fi
 
 printf 'TOTAL %ss\n' "$SECONDS"
 if [ "$new_failure_count" -gt 0 ]; then
-  printf 'VERDICT  fail: %s check(s) failed and were not shown pre-existing on the merge base\n' "$new_failure_count"
+  [ "$mode" != round ] || verify_print_new_failures
+  printf 'VERDICT  fail: %s check(s) failed and were not shown pre-existing on their base commit\n' "$new_failure_count"
   exit 1
 fi
-printf 'VERDICT  verified: every failure, if any, was shown pre-existing on the merge base\n'
+printf 'VERDICT  verified: every failure, if any, was shown pre-existing on its base commit\n'
 exit 0

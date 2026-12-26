@@ -1,4 +1,4 @@
-import {afterAll, describe, expect, test} from 'vitest';
+import {afterAll, describe, expect, test, vi} from 'vitest';
 import {spawnSync} from 'node:child_process';
 import {mkdtempSync, rmSync} from 'node:fs';
 import os from 'node:os';
@@ -8,6 +8,9 @@ import {isProtectedPath, protectedPathStatus} from '../fix-commit.js';
 import {materializeMachinery} from '../machinery.js';
 import {fakeEffects} from './fake-effects.js';
 import {flowContext} from './fix-world.js';
+
+// Copying the machinery and sourcing its library each start several processes.
+vi.setConfig({testTimeout: 30_000});
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
 

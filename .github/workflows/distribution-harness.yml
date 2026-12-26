@@ -161,9 +161,8 @@ jobs:
             fi
           done
       # The changed-path list is the merge commit's diff against its first
-      # parent, rename detection off so a rename lists both paths, the same
-      # range audit-ci-tests.yml's change-scoped legs read. `-z` because the
-      # plain form C-quotes a non-ASCII path, which then matches no glob.
+      # parent, rename detection off so a rename lists both paths. `-z` because
+      # the plain form C-quotes a non-ASCII path, which then matches no glob.
       - if: steps.release.outputs.fast != 'true' && (steps.filter.outputs.code == 'true' || github.event_name != 'pull_request')
         name: Run distribution scenarios (Layers 0+1 + adopter-flow; no token)
         env:

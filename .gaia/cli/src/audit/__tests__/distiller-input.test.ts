@@ -135,6 +135,26 @@ describe('renderDistillerInput', () => {
     expect(input.text).toContain(file);
   });
 
+  // The distiller prompt tells its reader the two kinds of issue section can
+  // mix, so writer issues must not be grouped ahead of context-only ones.
+  test('issue sections keep the order the issues are given in, context-only ones included', () => {
+    const issues = [
+      {body: '', isRequirementSource: false, number: 8, title: 'Context'},
+      {body: '', isRequirementSource: true, number: 7, title: 'Writer'},
+    ];
+    const input = renderDistillerInput([], {description: '', issues}, 0);
+
+    expect(
+      input.text.split('\n').filter((line) => line.startsWith('#'))
+    ).toEqual([
+      '# Captures, oldest first',
+      '# context-only issue #8: Context',
+      '# issue #7: Writer',
+      '# PR description',
+      '# End of input',
+    ]);
+  });
+
   // Text that would open sections of its own: headings on their own lines,
   // one where a long line is cut into pieces, and a newline in the title.
   test('no line of a context-only issue can open a section', () => {

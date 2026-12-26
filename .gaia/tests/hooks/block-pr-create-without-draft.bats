@@ -64,6 +64,18 @@ assert_allowed() {
   assert_blocked
 }
 
+# The scanner reports byte offsets: compared with a character count, they end the
+# walk before a command that follows enough multibyte text.
+# bats test_tags=protected
+@test "a create after multibyte text is still blocked in a UTF-8 locale" {
+  local multibyte_text
+  . "$REPO_ROOT/.gaia/tests/helpers/utf8-locale.sh"
+  use_utf8_locale
+  printf -v multibyte_text 'é%.0s' {1..300}
+  run_hook "echo $multibyte_text && gh pr create --title x"
+  assert_blocked
+}
+
 # check_decision LABEL blocked|allowed
 # assert_blocked/assert_allowed lean on errexit, which a `||` caller switches
 # off, so a case-table row checks with explicit returns and names its label.

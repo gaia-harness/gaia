@@ -5,8 +5,8 @@ import {PLANTED_CLAIMS, PLANTED_RULES} from './fixtures/planted.js';
 import {
   commitToMain,
   git,
+  makeRepo,
   repo,
-  setUpRepo,
   world,
   write,
 } from './sweep-fixture.js';
@@ -61,7 +61,7 @@ const writeSample = (): void => {
 
 /** A repository with the sample, the rule and the pages the cases read. */
 export const setUpCalibration = (): void => {
-  setUpRepo();
+  makeRepo();
   write('.claude/rules/code-comments.md', ['# Code Comments']);
   write(FACTS, facts);
   write('wiki/concepts/Other.md', ['# Other', '', 'It exits 0.']);

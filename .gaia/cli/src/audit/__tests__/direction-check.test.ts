@@ -254,6 +254,30 @@ describe('the direction check', () => {
     ).resolves.toBeUndefined();
     expect(specs).toEqual([]);
   });
+
+  test.each([
+    [CONFLICT, 'conflicts with Q27: recorded locally'],
+    [
+      INFEASIBLE,
+      'needs an edit the fixer may not make (recorded locally): recorded locally',
+    ],
+  ])(
+    'one marked security only by its words is checked, with its text kept out of the reason',
+    async (answer, reason) => {
+      const {context, specs} = checking(answer);
+      const worded = directed({isFlaggedSecurity: false, isSecurity: true});
+
+      context.state.findings.push(
+        finding({file: 'src/flagged.ts', id: 'review#2', isSecurity: true}),
+        worded
+      );
+
+      await expect(checkDirection(context, worded)).resolves.toMatchObject({
+        reason: `the judge's direction for a security finding ${reason}`,
+      });
+      expect(specs).toHaveLength(1);
+    }
+  );
 });
 
 test('the schema sent to the model requires the enforcement-list field', () => {

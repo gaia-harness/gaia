@@ -3,6 +3,7 @@ import {acceptKey} from '../accept.js';
 import type {Acceptance} from '../accept.js';
 import {NO_RESIDUALS} from '../comment-opening.js';
 import {renderComment} from '../comment.js';
+import {proseSummary} from '../prose-summary.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import {clean, MAJOR, raised} from './accept-heads-world.js';
 import {finding, summary} from './comment-fixtures.js';
@@ -104,6 +105,21 @@ test('a single accept loses its row to a fix at any line', () => {
   expect(keptLocations(clean([accepted(EARLIER, 4)], [fixedAt(9)]))).toEqual(
     []
   );
+});
+
+const worded = (fix: string): string =>
+  proseSummary({criterion: 'consistent', fix, text: 'x'});
+
+test('an accepted contradiction loses its row to a fix worded another way', () => {
+  const accepts = [accepted(EARLIER, 4, {summary: worded('one')})];
+
+  expect(
+    keptLocations(
+      clean(accepts, [
+        raised({line: 4, outcome: 'fixed', summary: worded('two')}),
+      ])
+    )
+  ).toEqual([]);
 });
 
 describe('accepts on one file under one summary, at several lines on one head', () => {
@@ -250,11 +266,15 @@ describe('an accept whose text the comment withholds', () => {
   });
 
   test.each([
-    ['one line', [4], 'a security finding'],
-    ['several lines on one head', [4, 40], '2 security findings'],
+    ['one line', [4], 'Diverted security findings: 1, 1 not fixed'],
+    [
+      'several lines on one head',
+      [4, 40],
+      'Kept by decision: 2 security findings',
+    ],
   ])(
     'raised again under words accepted as security, it is still counted, accepted at %s',
-    (_name, lines, noun) => {
+    (_name, lines, counted) => {
       const accepts = lines.map((line) =>
         accepted(EARLIER, line, {isScopeExceeded: true})
       );
@@ -294,7 +314,7 @@ describe('an accept whose text the comment withholds', () => {
 
       expect(comment).not.toContain(words);
       expect(comment).not.toContain(MAJOR.finding.summary);
-      expect(comment).toContain(`Kept by decision: ${noun}`);
+      expect(comment).toContain(counted);
       expect(comment).not.toContain(NO_RESIDUALS);
     }
   );

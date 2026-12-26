@@ -5,14 +5,16 @@
  */
 import {z} from 'zod';
 import {settleAcceptedConflicts} from './accept-settle.js';
+import {AuditStop} from './audit-stop.js';
 import {citedFileLines} from './challenge-verdict.js';
 import {freshStep, publicName, publicStem} from './challenge.js';
 import {citesResolvableFileLine, VERDICT_TEXT_LIMIT} from './citation.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
 import {threatModelFile} from './machinery.js';
-import {AuditStop, readPrompt} from './model.js';
+import {readPrompt} from './model.js';
 import {oneLine} from './requirement-quotes.js';
+import {isHeldAsSecurity} from './run-security.js';
 import type {Finding, FlowContext, Requirement} from './state.js';
 import {logEvent} from './state.js';
 import {callStep, readStructuredReply} from './step-helpers.js';
@@ -337,8 +339,8 @@ const applyConflictRuling = (
  * that still park. A person's conflict accept on this head settles one with no
  * ruling, security included, so a same-head rerun that raises it again honors
  * it; an accept of any other park does not. The judge settles the rest from the brief's stated precedence: a refute disputes
- * the finding, a redirect sets its repair. A security finding is never ruled
- * on, so it parks, and so does one the judge parks, and every one left
+ * the finding, a redirect sets its repair. One the security handling holds is
+ * never ruled on, so it parks, and so does one the judge parks, and every one left
  * unruled when `isRulingAllowed` is false or a ruling is interrupted.
  */
 export const settleConflicts = async (
@@ -370,7 +372,7 @@ export const settleConflicts = async (
     (conflict) => conflict.outcome === 'open'
   )) {
     const ruling =
-      finding.isSecurity || !isRuling ?
+      isHeldAsSecurity(context.state.findings, finding) || !isRuling ?
         undefined
         // eslint-disable-next-line no-await-in-loop -- one Opus ruling at a time keeps this burst, right after the challengers', clear of the rate limit
       : await rulingUnlessInterrupted(context, finding, judge);

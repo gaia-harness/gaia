@@ -1,7 +1,7 @@
 /** One audit run as its flow sees it, and the supervision that bounds it. */
+import {AuditStop} from './audit-stop.js';
 import type {Effects} from './effects.js';
 import type {ModelContext} from './model.js';
-import {AuditStop} from './model.js';
 import type {AuditOptions, Preflight} from './preflight.js';
 import type {AuditState, ModelCallRecord, StepCall} from './state.js';
 import {killLiveChildren} from './supervise.js';
@@ -11,7 +11,7 @@ export type AuditFlow = (session: AuditSession) => Promise<void>;
 
 /** One audit run as its flow sees it, after preflight. */
 export type AuditSession = {
-  /** One supervised model call; its record joins `calls`. */
+  /** One supervised model call, with its one retry (`callWithRetry`); each try's record joins `calls`. */
   call: StepCall;
   calls: ModelCallRecord[];
   /** The driver's effects, with each long step held in `model.children`. */
@@ -60,6 +60,14 @@ export const runUntilSignal = async (
     // after it.
     if (!session.isInterrupted) killLiveChildren(session.model, 'SIGKILL');
     await Promise.allSettled(session.pendingCalls);
+
+    // The interrupted flow goes on into its cleanup, such as undoing a fix, as
+    // its killed calls settle: publishing waits for that to run.
+    if (session.isInterrupted) {
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+    }
   }
 };
 

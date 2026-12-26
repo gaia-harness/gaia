@@ -409,6 +409,16 @@ stub_gh_failing() {
   [ "$status" -eq 0 ]
 }
 
+@test "--sweep reads a severity label in any letter case" {
+  stub_gh '[
+    {"number":401,
+     "labels":[{"name":"tech-debt"},{"name":"Severity:Major"},{"name":"audience:adopter"}],
+     "body":"<!-- gaia-debt-key: v1 class=c path=app/a.ts line=1 -->"}
+  ]'
+  run bash "$CHECK" --sweep
+  [ "$status" -eq 0 ]
+}
+
 @test "--issue reports on a single issue through the same shared checks" {
   stub_gh '[]' '{
     "number":200,

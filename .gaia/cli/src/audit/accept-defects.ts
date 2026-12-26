@@ -1,9 +1,11 @@
 /**
- * The accepted defects a run leaves, one for each file and summary, as the
- * driver settles a finding: by those, or by an echoed key, and never by its
- * line (`matchingAccept`). Each names every line it was accepted at, at its
- * highest severity. A finding of this run ends it only when no single head
- * accepted it at more than one line.
+ * The accepted defects a run leaves, one for each file and summary. A finding
+ * is tied to one as the driver settles it: by those, by an echoed key, or by
+ * the text a prose finding quotes, and never by its line (`matchingAccept`). A
+ * contradiction's quoted text ties it too, though the driver never settles by
+ * it. Each names every line it was accepted at, at its highest severity. A
+ * finding of this run ends it only when no single head accepted it at more than
+ * one line.
  *
  * Both limits come from accepts recording nothing but a line to tell two
  * defects under one summary apart. Accepted at several lines on one head, a
@@ -13,6 +15,7 @@
  */
 import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
+import {isSameProseQuote, readProseSummary} from './prose-summary.js';
 import type {Finding} from './state.js';
 import {severities} from './state.js';
 
@@ -30,9 +33,11 @@ export type AcceptedDefect = {
 
 type Named = Pick<Finding, 'file' | 'id' | 'summary'>;
 
-// A finding that names no file also needs the id, since its summary does not
-// say which defect it is.
-const isSameContent = (one: Named, other: Named): boolean =>
+/**
+ * Whether two findings name the same file and summary. One that names no file
+ * also needs the id, since its summary does not say which defect it is.
+ */
+export const isSameContent = (one: Named, other: Named): boolean =>
   one.file === other.file &&
   one.summary === other.summary &&
   (one.file !== '' || one.id === other.id);
@@ -82,10 +87,23 @@ export const acceptedDefects = (
       : [];
   });
 
+// A contradiction's quoted text settles nothing, but still says which row it is
+// about: without it a later fix never ends the row.
+const isSameQuoteIn = (
+  accepts: readonly Acceptance[],
+  {file, summary}: Finding
+): boolean =>
+  file !== '' &&
+  accepts.some(
+    ({finding}) =>
+      finding.file === file && isSameProseQuote(finding.summary, summary)
+  );
+
 /**
- * The findings on `defect`. The same content counts at any severity; an echoed
- * key counts only as the driver settles by it, since a review can echo a key on
- * another defect.
+ * The findings on `defect`. The same content, or a contradiction quoting the
+ * same text in the same file, counts at any severity; an echoed key, or another
+ * prose finding's quoted text, counts only as the driver settles by it, since a
+ * review can echo a key on another defect.
  */
 export const findingsOn = (
   {accept, accepts}: AcceptedDefect,
@@ -94,7 +112,9 @@ export const findingsOn = (
   findings.filter(
     (finding) =>
       isSameContent(accept.finding, finding) ||
-      isAcceptedFinding(accepts, finding)
+      isAcceptedFinding(accepts, finding) ||
+      (readProseSummary(finding.summary)?.criterion === 'consistent' &&
+        isSameQuoteIn(accepts, finding))
   );
 
 /**

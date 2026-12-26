@@ -327,6 +327,42 @@
       ]
     },
     {
+      "path": "oc-write-denied.md",
+      "class": "shared",
+      "baselineTag": "v2.0.4",
+      "status": "open",
+      "items": [
+        {
+          "id": "oc-write-denied.md",
+          "kind": "write-denied",
+          "adopterChange": "nothing",
+          "gaiaChange": "gaia edit",
+          "changelogReason": null,
+          "recommended": "gaia",
+          "reason": "why",
+          "earlierDecision": null,
+          "options": [
+            {
+              "id": "gaia",
+              "label": "GAIA",
+              "decision": "gaia",
+              "candidate": "candidates/oc-write-denied.md.gaia"
+            },
+            {
+              "id": "keep",
+              "label": "KEEP",
+              "decision": "keep"
+            },
+            {
+              "id": "defer",
+              "label": "DEFER",
+              "decision": "deferred"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "path": "oc-absent-baseline.md",
       "class": "shared",
       "baselineTag": "v2.0.4",

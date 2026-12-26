@@ -228,6 +228,7 @@ export const runMigrateCsf4 = (
   const report: MigrateReport = emptyReport(packagePath);
   const notes: string[] = [];
   let repairFailures: string[] = [];
+  let refusedExports: ReadonlyMap<string, readonly string[]> = new Map();
 
   if (inventory.fallbackReason !== undefined) {
     notes.push(
@@ -257,6 +258,7 @@ export const runMigrateCsf4 = (
     report.restore = buildRestoreCommand(report.converted);
     report.unexpectedChanges = asRepoPaths(packagePath, outcome.unexpected);
     repairFailures = [...outcome.repairFailures];
+    ({refusedExports} = outcome);
     plan.stories.forEach((relative) => {
       const absolute = path.join(packageDir, relative);
 
@@ -275,6 +277,9 @@ export const runMigrateCsf4 = (
         );
       }
     });
+    repairFailures = [
+      ...new Set([...repairFailures, ...refusedExports.keys()]),
+    ];
     notes.push(...outcome.notes);
   }
 
@@ -294,7 +299,13 @@ export const runMigrateCsf4 = (
   });
 
   if (repairFailures.length > 0) {
-    notes.push(`Conversion failed for: ${repairFailures.join(', ')}`);
+    const failed = repairFailures.map((relative) => {
+      const names = refusedExports.get(relative);
+
+      return names ? `${relative} (${names.join(', ')})` : relative;
+    });
+
+    notes.push(`Conversion failed for: ${failed.join(', ')}`);
   }
 
   // The JSON object has no field for notes, and stdout carries only that object.

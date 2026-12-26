@@ -15,6 +15,7 @@ import {
 } from './fix-routing.js';
 import {readPrompt} from './model.js';
 import {oneLine} from './requirement-quotes.js';
+import {isHeldAsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {callStep, readStructuredReply} from './step-helpers.js';
@@ -73,6 +74,9 @@ const badDirection = (
   {answer, barred, requirement_id: requirementId, step}: DirectionCheck
 ): BadDirection | undefined => {
   const subject = `the judge's direction for ${publicName(finding)}`;
+  // The reason is published, and either part describes the finding.
+  const shown = (text: string): string =>
+    finding.isSecurity ? 'recorded locally' : part(text);
 
   if (answer === 'consistent' || part(step) === '') return undefined;
 
@@ -86,14 +90,14 @@ const badDirection = (
     return named.length === 0 ?
         undefined
       : {
-          reason: `${subject} conflicts with ${named.join(' and ')}: ${part(step)}`,
+          reason: `${subject} conflicts with ${named.join(' and ')}: ${shown(step)}`,
           stopping: [],
         };
   }
 
   return part(barred) === '' ? undefined : (
       {
-        reason: `${subject} needs an edit the fixer may not make (${part(barred)}): ${part(step)}`,
+        reason: `${subject} needs an edit the fixer may not make (${shown(barred)}): ${shown(step)}`,
         stopping: [finding],
       }
     );
@@ -115,15 +119,15 @@ const settledConflict = (finding: Finding): string | undefined =>
 
 /**
  * Why the run parks before a fixer follows the judge's direction for `finding`,
- * or undefined when the fix goes ahead. A security finding's direction is not
- * checked.
+ * or undefined when the fix goes ahead. The direction of a finding the security
+ * handling holds is not checked.
  * A check that cannot run or answer is logged, and the fix goes ahead.
  */
 export const checkDirection = async (
   context: FlowContext,
   finding: Finding
 ): Promise<BadDirection | undefined> => {
-  if (finding.isSecurity) return undefined;
+  if (isHeldAsSecurity(context.state.findings, finding)) return undefined;
 
   const prompts = path.join(context.machineryRoot, '.gaia/audit/prompts');
 

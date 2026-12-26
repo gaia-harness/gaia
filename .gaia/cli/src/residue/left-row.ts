@@ -12,6 +12,7 @@ import {
   firstSentence,
 } from '../audit/comment-format.js';
 import {PR_BODY_FILE} from '../audit/state.js';
+import {shortened} from './shortened.js';
 
 /** Closes every fold a row opens. */
 export const FOLDED_DETAIL_CLOSE = '</details>';
@@ -20,7 +21,10 @@ export const FOLDED_DETAIL_CLOSE = '</details>';
 const ROW_FOLD_OPEN = '<details><summary>Impact and suggested fix</summary>';
 
 /** Opens a prose-check finding's summary, so a person's own prose pass finds it; the criterion and the quoted text follow. */
-export const DRIVER_PROSE_PREFIX = 'prose on a driver hunk';
+export const PROSE_CHECK_PREFIX = 'prose check';
+
+/** A pattern for how a prose finding's summary opens, up to its criterion. An older driver's prefix is read too, since its records still hold it. */
+export const PROSE_CHECK_OPENING = String.raw`(?:${PROSE_CHECK_PREFIX}|prose on a driver hunk) \(`;
 
 /** The dot before each severity word; the word always follows, so no meaning rests on color. */
 const SEVERITY_DOTS = {
@@ -85,8 +89,8 @@ const rowText = (text: string): string =>
   oneLine(text).replaceAll(new RegExp(LOOK_FIELD_SPLIT, 'g'), '**$1**:');
 
 // The text a prose-check summary quotes, which may hold quotes of its own.
-export const DRIVER_PROSE_QUOTE = new RegExp(
-  String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
+export const PROSE_CHECK_QUOTE = new RegExp(
+  String.raw`(?<=^${PROSE_CHECK_OPENING}[^)]*\): ").*?(?="(?: Fix: |$))`
 );
 
 // A double quote opens a quoted span only when no letter or digit precedes it
@@ -106,7 +110,7 @@ const leadOf = (problem: string): string =>
     firstSentence(
       // The quote marks stay: one opens a sentence.
       problem
-        .replace(DRIVER_PROSE_QUOTE, (quoted) => '_'.repeat(quoted.length))
+        .replace(PROSE_CHECK_QUOTE, (quoted) => '_'.repeat(quoted.length))
         .replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', '_'))
         .replaceAll(/(?<=(['/]))"(?=\1)/g, '_')
         .replaceAll(QUOTED_SPAN, (span, quoted: string) =>
@@ -237,8 +241,9 @@ const hasLine = (row: LeftRow): boolean =>
  * A row: the dot and severity word, the finding's first sentence linked to its
  * line, then the number, label, reason tag, note and question when given, and
  * the key. Below it the impact, the suggested fix and the location: in plain
- * view for a Critical or Major, folded for a Minor. With no impact given, the
- * summary between its first sentence and its fix stands in.
+ * view for a Critical or Major, folded for a Minor. A long impact is shortened.
+ * With no impact given, the summary between its first sentence and its fix
+ * stands in.
  */
 export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
   // An accept recorded with no line adds a 0 beside another accept's real one.
@@ -247,9 +252,9 @@ export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
   const lead = leadOf(problem);
   const title = rowText(lead === '' ? problem : asSentenceEnd(lead));
   const impact =
-    rowText(row.impact ?? '') ||
-    rowText(problem.slice(lead.length)) ||
-    NOT_GIVEN_BY_REVIEW;
+    shortened(
+      rowText(row.impact ?? '') || rowText(problem.slice(lead.length))
+    ) || NOT_GIVEN_BY_REVIEW;
   const severity = severityOf(row.severity);
   const link = lineLink(links, row);
   const labels = [
@@ -403,3 +408,7 @@ export const lookRowFailureMode = (flat: string): string | undefined => {
     ...fields,
   ].join(' ');
 };
+
+/** `summary` on one line without its trailing `Fix:` sentence: the problem a row shows. */
+export const problemText = (summary: string): string =>
+  splitFix(summary).problem;

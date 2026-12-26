@@ -18,7 +18,7 @@ setup() {
   export GH_STUB_FAIL=""
   mkdir -p "$WORK/.gaia/scripts" "$BIN"
   local library
-  for library in autonomy-park.sh autonomy-lib.sh main-root-lib.sh branch-name-lib.sh usage-lib.sh machine-local-ref-lib.sh; do
+  for library in autonomy-park.sh autonomy-park-paths-lib.sh autonomy-lib.sh main-root-lib.sh branch-name-lib.sh usage-lib.sh machine-local-ref-lib.sh; do
     cp "$REPO_ROOT/.gaia/scripts/$library" "$WORK/.gaia/scripts/$library"
   done
   cp "$REPO_ROOT/.gaia/autonomy-park-reasons.json" "$WORK/.gaia/autonomy-park-reasons.json"
@@ -47,8 +47,13 @@ setup() {
   MARKER="$RUN_DIRECTORY/$(jq -r .marker_file "$REASONS")"
 }
 
+# limited <command...>: the command, killed after 60 s, so one that never ends
+# fails its test and not the run. bats' own BATS_TEST_TIMEOUT can leave its
+# countdown running, which holds the suite's output open until it ends.
+limited() { perl -e 'alarm 60; exec @ARGV' "$@"; }
+
 park() {
-  run bash -c 'cd "$1" && shift && bash .gaia/scripts/autonomy-park.sh "$@"' park "$WORK" "$@"
+  run limited bash -c 'cd "$1" && shift && exec bash .gaia/scripts/autonomy-park.sh "$@"' park "$WORK" "$@"
 }
 
 remote_head() {
@@ -125,6 +130,29 @@ no_side_effects() {
   grep -qF "$(jq -r '.reasons.audit.resume' "$REASONS")" "$GH_BODY"
   jq -e '.reason == "audit" and .pr == 34' "$MARKER"
   grep -qx -- '- Reason: audit (an audit that did not clear this PR)' "$RUN_DIRECTORY/STATE.md"
+}
+
+@test "--unpushed-branch parks that branch at its own commit, detached or on another branch, and pushes nothing" {
+  local place
+  for place in '--detach' '-b other'; do
+    # shellcheck disable=SC2086 # two words for the second one
+    git -C "$WORK" checkout -q $place
+    git -C "$WORK" commit -q --allow-empty -m unreviewed
+    rm -f "$MARKER"
+    park --reason audit --pr 34 --detail "HEAD moved" --unpushed-branch feat/12-park-me
+    [ "$status" -eq 0 ]
+    [ "$(git -C "$REMOTE" for-each-ref --format='%(refname)')" = refs/heads/main ]
+    jq -e --arg head "$(git -C "$WORK" rev-parse refs/heads/feat/12-park-me)" \
+      '.branch == "feat/12-park-me" and .head == $head' "$MARKER"
+    grep -qx 'HEAD moved' "$GH_BODY"
+    grep -qx -- '- Push: skipped, HEAD moved during the audit' "$RUN_DIRECTORY/STATE.md"
+  done
+}
+
+@test "--unpushed-branch refuses a branch the clone does not have" {
+  park --reason audit --pr 34 --detail "HEAD moved" --unpushed-branch feat/none
+  [ "$status" -eq 2 ]
+  no_side_effects
 }
 
 @test "question with no PR: pushes and parks without a comment; the detail lands in the state" {
@@ -326,14 +354,237 @@ no_side_effects() {
 }
 
 # bats test_tags=protected
+@test "the park comment carries no absolute path under the main checkout or the home folder from --detail, in either spelling" {
+  # HOME is a symlink outside the main checkout, so it has two spellings. The main
+  # checkout has two only where the temporary directory is under a symlink, as on macOS.
+  mkdir -p "$BATS_TEST_TMPDIR/real-home"
+  ln -s "$BATS_TEST_TMPDIR/real-home" "$BATS_TEST_TMPDIR/home-link"
+  local work_physical home_physical detail prefix name
+  work_physical=$(cd -P "$WORK" && pwd -P)
+  home_physical=$(cd -P "$BATS_TEST_TMPDIR/home-link" && pwd -P)
+  detail="$(printf '%s\n' \
+    "typecheck failed in $WORK/app/main-logical.ts and $work_physical/app/main-physical.ts" \
+    "log: \`$BATS_TEST_TMPDIR/home-link/logs/home-logical.log\`" \
+    "config=$home_physical/.config/home-physical.json, again $WORK/app/main-repeat.ts")"
+  HOME="$BATS_TEST_TMPDIR/home-link" park --reason audit --pr 34 --detail "$detail"
+  [ "$status" -eq 0 ] || return 1
+  for name in main-logical.ts main-physical.ts home-logical.log home-physical.json main-repeat.ts; do
+    grep -qF -- "$name" "$GH_BODY" || return 1
+  done
+  for prefix in "$WORK/" "$work_physical/" "$BATS_TEST_TMPDIR/home-link/" "$home_physical/"; do
+    grep -qF -- "$prefix" "$GH_BODY" && return 1
+  done
+  true
+}
+
+# bats test_tags=protected
+@test "the park comment cuts a local path next to Markdown emphasis, a mention, a quote or a scheme" {
+  mkdir -p "$BATS_TEST_TMPDIR/real-home"
+  ln -s "$BATS_TEST_TMPDIR/real-home" "$BATS_TEST_TMPDIR/home-link"
+  ln -s "$BATS_TEST_TMPDIR/real-home" "$BATS_TEST_TMPDIR/other-link"
+  local folder shown form before after expected
+  # The home folder as HOME spells it, a spelling of it only the comparison by
+  # identity finds, and the main checkout. FOLDER stands for each in the forms.
+  for folder in "$BATS_TEST_TMPDIR/home-link" "$BATS_TEST_TMPDIR/other-link" "$WORK"; do
+    shown='~'
+    [ "$folder" != "$WORK" ] || shown=.
+    for form in '**FOLDER/x.sh**' '*FOLDER/x.sh*' '_FOLDER/x.sh_' '***FOLDER***' '**FOLDER**' '_FOLDER_' '__FOLDER__.' \
+      '@FOLDER/x.sh' '#FOLDER/x.sh' '**-IFOLDER/x**' '_-LFOLDER/x_' '**bold**FOLDER/x.sh' 'log#FOLDER/x.sh' '“FOLDER/x.sh”' '“FOLDER”' "‘FOLDER’" 'vscode://fileFOLDER/x.sh:3' '[x](FOLDER/x.sh)' '…FOLDER…'; do
+      echo "case: $form in $folder"
+      rm -f "$GH_BODY"
+      before=${form%FOLDER*}
+      after=${form##*FOLDER}
+      expected="$before$shown$after"
+      # A path under the main checkout loses the folder and its slash.
+      case "$shown$after" in ./*) expected="$before${after#/}" ;; esac
+      HOME="$BATS_TEST_TMPDIR/home-link" park --reason question --pr 34 --detail "see $before$folder$after end"
+      [ "$status" -eq 0 ] || return 1
+      grep -qxF -- "see $expected end" "$GH_BODY" || { cat "$GH_BODY"; return 1; }
+    done
+  done
+}
+
+@test "the walk up a path's folders ends for text that is no path" {
+  local text shown
+  # Called directly: a park only hands the walk text that starts with a slash.
+  printf '. "%s"\n' "$REPO_ROOT/.gaia/scripts/autonomy-park-paths-lib.sh" >"$BATS_TEST_TMPDIR/walk.sh"
+  printf '%s\n' 'main_physical=$1 home_folder=$2 posted_detail="see $3 end"' 'cut_by_identity "$3"' \
+    'cut_folder "" "" .' 'printf "%s\n" "$posted_detail"' >>"$BATS_TEST_TMPDIR/walk.sh"
+  for text in '~' 'no-slash' 'a/b' '' / // //file //file~ '***' "$WORK/x"; do
+    echo "case: '$text'"
+    shown=$text
+    [ "$text" != "$WORK/x" ] || shown=x
+    run limited bash "$BATS_TEST_TMPDIR/walk.sh" "$WORK" "$BATS_TEST_TMPDIR" "$text"
+    [ "$status" -eq 0 ] || return 1
+    [ "$output" = "see $shown end" ] || return 1
+  done
+}
+
+@test "the park comment leaves a relative path or URL that only contains the home folder or main checkout as it is" {
+  local detail
+  detail="typecheck fails in src/usr/x.ts, https://example.test/usr/y, vendor$WORK/z.ts, ./usr/a, ~/usr/b, a_b/usr/c, /usr_old/d, /usr-old/e, /usr.old, /usr2, src/__tests__/usr/f.ts, src/**/usr/g.ts, src/page#/usr/h and /usr@host"
+  HOME=/usr park --reason audit --pr 34 --detail "$detail"
+  [ "$status" -eq 0 ] || return 1
+  grep -qxF -- "$detail" "$GH_BODY"
+}
+
+@test "the park comment cuts the home folder and main checkout when the detail names them bare" {
+  mkdir -p "$BATS_TEST_TMPDIR/real-home"
+  ln -s "$BATS_TEST_TMPDIR/real-home" "$BATS_TEST_TMPDIR/home-link"
+  ln -s "$BATS_TEST_TMPDIR/real-home" "$BATS_TEST_TMPDIR/other-link"
+  local detail
+  detail="git config is missing in $BATS_TEST_TMPDIR/home-link, or $BATS_TEST_TMPDIR/other-link. Root ($WORK) with -I$BATS_TEST_TMPDIR/home-link/include and file://$BATS_TEST_TMPDIR/home-link/a"
+  HOME="$BATS_TEST_TMPDIR/home-link" park --reason audit --pr 34 --detail "$detail"
+  [ "$status" -eq 0 ] || return 1
+  grep -qxF -- 'git config is missing in ~, or ~. Root (.) with -I~/include and file://~/a' "$GH_BODY" || return 1
+
+  # Each spelling of either folder, named with nothing under it: opening the
+  # detail, before a slash, before a period and closing the detail.
+  ln -s "$WORK" "$BATS_TEST_TMPDIR/checkout-link"
+  local folder spelling work_physical home_physical
+  work_physical=$(cd -P "$WORK" && pwd -P)
+  home_physical=$(cd -P "$BATS_TEST_TMPDIR/home-link" && pwd -P)
+  local folders=(
+    "$WORK" "$work_physical" "$BATS_TEST_TMPDIR/checkout-link"
+    "$BATS_TEST_TMPDIR/home-link" "$home_physical" "$BATS_TEST_TMPDIR/other-link"
+  )
+  for folder in "${folders[@]}"; do
+    rm -f "$GH_BODY"
+    detail="$(printf '%s\nbroke in %s/ and %s.\nlast seen in %s' "$folder" "$folder" "$folder" "$folder")"
+    HOME="$BATS_TEST_TMPDIR/home-link" park --reason audit --pr 34 --detail "$detail"
+    [ "$status" -eq 0 ] || return 1
+    grep -qF -- "$folder" "$RUN_DIRECTORY/STATE.md" || return 1
+    grep -qF -- 'broke in ' "$GH_BODY" || return 1
+    grep -qF -- 'last seen in ' "$GH_BODY" || return 1
+    for spelling in "${folders[@]}"; do
+      grep -qF -- "$spelling" "$GH_BODY" && return 1
+    done
+  done
+  true
+}
+
+# bats test_tags=protected
 @test "a refused push exits 1, names the push, and writes no marker or comment" {
   printf '#!/bin/sh\necho "rejected by policy" >&2\nexit 1\n' > "$REMOTE/hooks/pre-receive"
   chmod +x "$REMOTE/hooks/pre-receive"
   park --reason merge-ready --pr 34
   [ "$status" -eq 1 ]
-  [[ "$output" == "autonomy-park: push refused:"* ]]
+  [ "$output" = "autonomy-park: push refused: rejected by policy" ]
   [ ! -e "$MARKER" ]
   [ ! -e "$GH_LOG" ]
+}
+
+@test "a push refused by a repository rule names the rule, not the heading above it or the URL that ends it" {
+  cat > "$REMOTE/hooks/pre-receive" <<'HOOK'
+#!/bin/sh
+cat >&2 <<'MESSAGE'
+error: GH013: Repository rule violations found for refs/heads/feat/12-park-me.
+
+- GITHUB PUSH PROTECTION
+  —————————————————————————————————————————
+    Resolve the following violations before pushing again
+
+    - Push cannot contain secrets
+
+
+     (?) Learn how to resolve a blocked push
+     https://docs.github.com/code-security/secret-scanning/working-with-secret-scanning-and-push-protection/working-with-push-protection-from-the-command-line#resolving-a-blocked-push
+
+
+      —— OpenAI API Key ————————————————————————————————————
+       locations:
+         - commit: eb9da399b4214ec904ccf700237f4baf3cc238d8
+           path: test.py:3
+
+       (?) To push, remove secret from commit(s) or follow this URL to allow the secret.
+       https://github.com/o/r/security/secret-scanning/unblock-secret/abc
+
+MESSAGE
+exit 1
+HOOK
+  chmod +x "$REMOTE/hooks/pre-receive"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: error: GH013: Repository rule violations found for refs/heads/feat/12-park-me. Push cannot contain secrets" ]
+}
+
+@test "a push refused by branch protection names the rule after the headline" {
+  cat > "$REMOTE/hooks/pre-receive" <<'HOOK'
+#!/bin/sh
+cat >&2 <<'MESSAGE'
+error: GH006: Protected branch update failed for refs/heads/feat/12-park-me.
+error: Changes must be made through a pull request.
+MESSAGE
+exit 1
+HOOK
+  chmod +x "$REMOTE/hooks/pre-receive"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: error: GH006: Protected branch update failed for refs/heads/feat/12-park-me. Changes must be made through a pull request." ]
+}
+
+@test "a push refused for an oversized file names the file, not the trace id or help link above it" {
+  cat > "$REMOTE/hooks/pre-receive" <<'HOOK'
+#!/bin/sh
+cat >&2 <<'MESSAGE'
+error: Trace: 2ca2a1f0c1a24f0b8f0f6d0a3b7f5c11
+error: See https://gh.io/lfs for more information.
+error: File big.zip is 120.00 MB; this exceeds GitHub's file size limit of 100.00 MB
+error: GH001: Large files detected. You may want to try Git Large File Storage - https://git-lfs.github.com.
+MESSAGE
+exit 1
+HOOK
+  chmod +x "$REMOTE/hooks/pre-receive"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: error: File big.zip is 120.00 MB; this exceeds GitHub's file size limit of 100.00 MB" ]
+}
+
+@test "a push refused by the pre-push hook names the failed check, not the summary or git's own lines after it" {
+  mkdir -p "$WORK/.git/hooks"
+  printf '#!/bin/sh\necho "FAIL  knip apps/web: fix the findings above"\necho "TOTAL 3s"\nexit 1\n' > "$WORK/.git/hooks/pre-push"
+  chmod +x "$WORK/.git/hooks/pre-push"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: FAIL  knip apps/web: fix the findings above" ]
+}
+
+@test "a push refused as not a fast-forward names git's rejection, not the passing hook's output" {
+  mkdir -p "$WORK/.git/hooks"
+  printf '#!/bin/sh\necho "PASS  knip apps/web"\n' > "$WORK/.git/hooks/pre-push"
+  chmod +x "$WORK/.git/hooks/pre-push"
+  git -C "$WORK" push -q origin feat/12-park-me
+  git -C "$WORK" commit -q --amend --allow-empty -m rewritten
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [[ "$output" == "autonomy-park: push refused: ! [rejected]"*"(non-fast-forward)" ]]
+}
+
+@test "a push whose ssh cannot connect names ssh's own line, not git's advice after it" {
+  git -C "$WORK" remote set-url --push origin git@example.invalid:o/r.git
+  printf '#!/bin/sh\necho "ssh: could not resolve the host" >&2\nexit 255\n' > "$BATS_TEST_TMPDIR/failing-ssh"
+  chmod +x "$BATS_TEST_TMPDIR/failing-ssh"
+  GIT_SSH_COMMAND="$BATS_TEST_TMPDIR/failing-ssh" park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: ssh: could not resolve the host" ]
+}
+
+@test "an HTTPS push that fails partway names the RPC error, not git's closing line" {
+  mkdir -p "$WORK/.git/hooks"
+  cat > "$WORK/.git/hooks/pre-push" <<'HOOK'
+#!/bin/sh
+cat >&2 <<'MESSAGE'
+error: RPC failed; HTTP 413 curl 22 The requested URL returned error: 413
+send-pack: unexpected disconnect while reading sideband packet
+fatal: the remote end hung up unexpectedly
+Everything up-to-date
+MESSAGE
+exit 1
+HOOK
+  chmod +x "$WORK/.git/hooks/pre-push"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: error: RPC failed; HTTP 413 curl 22 The requested URL returned error: 413" ]
 }
 
 # bats test_tags=protected

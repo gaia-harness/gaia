@@ -7,8 +7,9 @@
 # .gaia/tests/lib/helpers/verify-harness-fixture.sh, whose stub checks log the
 # toplevel they ran from, so a passing case proves a check ran rather than a
 # label printed. The missing-tool probes live in verify-harness-tools.bats,
-# the merge-base comparison and push mode in verify-harness-baseline.bats, and
-# the run record in verify-harness-run-record.bats.
+# the merge-base comparison and push mode in verify-harness-baseline.bats, the
+# run record in verify-harness-run-record.bats, and the line-limit step in an
+# audit's round in verify-harness-line-limit.bats.
 #
 # VERIFY_HARNESS_SOURCE_DIRECTORY points the fixture at a scratch copy of the
 # runner and its helpers, which is how a mutant runs without touching the
@@ -43,7 +44,7 @@ missing_manifest_diagnostic() {
   has '.claude/hooks/x.sh'
   has_line '^PASS  shell-lint \([0-9]+s\)$'
   has '  reproduce: bash .gaia/tests/distribution/01-files-present.sh'
-  has 'VERDICT  fail: 2 check(s) failed and were not shown pre-existing on the merge base'
+  has 'VERDICT  fail: 2 check(s) failed and were not shown pre-existing on their base commit'
   lacks 'PRE-EXISTING'
 }
 
@@ -128,7 +129,7 @@ STUB
   [ "$(vhf_log_entries shell-lint-mode)" = "narrowed" ] || { cat "$VERIFY_FIXTURE_LOG" >&2; return 1; }
 }
 
-@test "round mode measures line growth from the pull request's base the audit names, not the merge base with main" {
+@test "round mode measures line growth from the commit GAIA_VERIFY_LINE_LIMIT_BASE names, not the merge base with main" {
   fixture
   mkdir -p content
   printf 'stacked\n' >content/parent.txt
@@ -169,15 +170,6 @@ STUB
   has_line '^FAIL  shell-lint \([0-9]+s\)$'
   has 'scripts/broken-lint.sh'
   has '  reproduce: bash .gaia/tests/shell-lint.sh'
-}
-
-# real_fitness_cli: swap the stub for the committed CLI and give the fixture
-# what the line-limit rules read: the maintainer marker and a root CLAUDE.md.
-real_fitness_cli() {
-  cp "$REPO_ROOT/.gaia/cli/gaia" .gaia/cli/gaia
-  mkdir -p .claude/rules/maintainers
-  printf '# marker\n' >.claude/rules/maintainers/harness-triage-threshold.md
-  printf '# root\n' >CLAUDE.md
 }
 
 # bats test_tags=protected
@@ -275,7 +267,7 @@ real_fitness_cli() {
   local own_suite own_suites
   own_suites=("$BATS_TEST_DIRNAME/verify-harness.bats" "$BATS_TEST_DIRNAME/verify-harness-tools.bats"
     "$BATS_TEST_DIRNAME/verify-harness-baseline.bats" "$BATS_TEST_DIRNAME/verify-harness-run-record.bats"
-    "$BATS_TEST_DIRNAME/verify-harness-exit-line.bats")
+    "$BATS_TEST_DIRNAME/verify-harness-exit-line.bats" "$BATS_TEST_DIRNAME/verify-harness-line-limit.bats")
   # shellcheck source=/dev/null
   . "$REPO_ROOT/.gaia/tests/helpers/bats-mark-patterns.sh"
   for own_suite in "${own_suites[@]}"; do

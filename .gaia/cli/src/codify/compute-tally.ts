@@ -19,7 +19,10 @@
  * can discharge the signal rather than see it re-surface every tally. Findings repeated within a single PR still collapse to one
  * distinct-PR increment either way.
  *
- * `class_inventory` carries every non-fallback, uncovered, unsuppressed class
+ * An audit category that names no root cause is neither: unrelated findings
+ * share it, so it is reported in `category_counts` and nowhere else.
+ *
+ * `class_inventory` carries every other non-fallback, uncovered, unsuppressed class
  * the window counted at least once, below-threshold classes included, so a
  * review snapshot holds the full picture and a class crossing the threshold
  * later reads as a rise rather than a "new pattern". `audited_pr_count` is
@@ -28,6 +31,7 @@
  * instead of raw counts.
  */
 import {
+  auditCategoryOf,
   EMPTY_FINDING_CLASS_VOCABULARY,
   isOracleFindingClass,
   OUT_OF_SCOPE_FALLBACK_FINDING_CLASS,
@@ -128,6 +132,7 @@ const seededEntry = ({
   const entry: TallyCandidate = {
     area_tags: aggregate.areaTags,
     distinct_pr_count: distinctPrCount,
+    example: aggregate.example,
     finding_class: findingClass,
     is_oracle: isOracle,
     pr_numbers: aggregate.prNumbers,
@@ -210,13 +215,24 @@ export const computeTally = ({
   const byClass = aggregateByClass(prs, vocabulary);
   const auditedPrCount = prs.length;
 
+  const classes = [...byClass].filter(
+    ([findingClass]) => auditCategoryOf(findingClass) === undefined
+  );
+  const categoryCounts = [...byClass].flatMap(([findingClass, aggregate]) => {
+    const category = auditCategoryOf(findingClass);
+
+    return category === undefined ?
+        []
+      : [{category, distinct_pr_count: aggregate.prNumbers.length}];
+  });
+
   const candidates: TallyCandidate[] = [];
   const classInventory: ClassInventoryEntry[] = [];
   const teamDeclined: TallyCandidate[] = [];
   let unclassified: null | UnclassifiedSignal = null;
   let unclassifiedWindowCount: null | number = null;
 
-  for (const [findingClass, aggregate] of byClass) {
+  for (const [findingClass, aggregate] of classes) {
     const outcome = classOutcome({
       aggregate,
       auditedPrCount,
@@ -243,6 +259,7 @@ export const computeTally = ({
     audited_pr_count: auditedPrCount,
     candidate_count: candidates.length,
     candidates,
+    category_counts: categoryCounts,
     class_inventory: classInventory,
     team_declined: teamDeclined,
     unclassified,

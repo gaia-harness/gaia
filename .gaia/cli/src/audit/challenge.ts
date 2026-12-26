@@ -2,6 +2,7 @@
  * Challengers try to refute each Critical or Major finding against the code
  * and the brief; a dispute settles a fixer's refusal from the brief alone.
  */
+import {AuditStop} from './audit-stop.js';
 import {findVerdict, verdictDetail} from './challenge-verdict.js';
 import {callChallenger} from './challenger-call.js';
 import {
@@ -16,9 +17,10 @@ import {
   publicStem,
 } from './finding-names.js';
 import {threatModelFile} from './machinery.js';
-import {AuditStop, readPrompt} from './model.js';
+import {readPrompt} from './model.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {isCriticalOrMajor, logEvent, severities} from './state.js';
+import {snapshotTree} from './tree-check.js';
 
 // Bounds the burst of children against the per-minute rate limit; a
 // challenger past the cap waits for a free slot.
@@ -170,7 +172,7 @@ const markNotChallenged = (context: FlowContext, finding: Finding): void => {
 const challengeOne = async (
   context: FlowContext,
   finding: Finding,
-  options: ChallengeOptions
+  {options, treeBefore}: {options: ChallengeOptions; treeBefore: string}
 ): Promise<void> => {
   const reply = await callChallenger(context, {
     agent: 'audit-refuter',
@@ -187,6 +189,7 @@ const challengeOne = async (
     }),
     shape: 'agentRead',
     step: freshStep(context, `challenge-${publicStem(context, finding)}`),
+    treeBefore,
   });
 
   if (reply === undefined) {
@@ -233,6 +236,8 @@ export const challengeFindings = async (
 ): Promise<void> => {
   const queue = confirmedFindings(findings);
   const failures: unknown[] = [];
+  // One for all: a challenger can start while a file another one left is there.
+  const treeBefore = snapshotTree(context.effects, context.root);
   let next = 0;
 
   // Each worker takes the next finding when its call settles, so at most the
@@ -245,7 +250,7 @@ export const challengeFindings = async (
     next += 1;
 
     try {
-      await challengeOne(context, finding, options);
+      await challengeOne(context, finding, {options, treeBefore});
     } catch (error) {
       failures.push(error);
     }

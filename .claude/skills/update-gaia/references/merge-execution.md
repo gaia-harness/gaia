@@ -73,7 +73,9 @@ The note is `service-layer-changed` when L exists and B is missing or differs fr
 | any | A equals L | Nothing | `skip`, note `already-latest` |
 | any | A, B and L all differ | The three-way merge | `auto-merged`, `open` or `pending-judgment` |
 
-Every `package.json` and `pnpm-workspace.yaml` takes only the rows with a missing file; with A, B and L all present it is field-aware, below. GAIA guards `.claude/settings.json`, so a write to it may wait for the user's approval.
+Every `package.json` and `pnpm-workspace.yaml` takes only the rows with a missing file; with A, B and L all present it is field-aware, below.
+
+**A refused backup or copy.** GAIA guards `.claude/settings.json`, so a write to it may wait for the user's approval. Give its backup and its copy each a command of their own, so that a refusal stops nothing else. When either is refused, do not try it again and do not write the file by another route: leave A as it is, record the path as `open`, kind `write-denied`, and go on.
 
 ### The three-way merge
 
@@ -84,7 +86,7 @@ mkdir -p "$(dirname "$WORK_DIR/<path>")"
 git merge-file -p "<A>" "<B>" "<L>" > "$WORK_DIR/<path>.merged"
 ```
 
-Exit 0 is a clean merge, 1 to 127 the number of conflicts. A binary file becomes an open item of kind `binary`, any other failure `merge-error`.
+Exit 0 is a clean merge, 1 to 127 the number of conflicts. A binary file becomes an open item of kind `binary`, any other failure `merge-error`, a refused write of `$WORK_DIR/<path>.merged` included. After that refusal, the item's `reason` says that the write was refused and that keeping the file means this change is not offered again.
 
 **Then judge every such file, a clean merge too.** Two changes can solve the same problem on different lines, and a clean merge would leave both, duplicate or contradictory. Compare the user's change (B to A) with GAIA's (B to L):
 
@@ -230,6 +232,6 @@ Fix what each `REPORT_INVALID` line names, write the report again and repeat unt
 
 Your prompt names a `chunk-<k>.txt` and a `judgment-<k>.json`. Do only the three-way merge and its judgment, only for the paths in your chunk, with `WORK_DIR="$RUN_DIR/work-<k>"`, emptied first, and B chosen as in Step 6.
 
-- **Never write A**, and make no backup. For an `auto-merged` path, copy the merged file to `$RUN_DIR/candidates/<path>.auto` and set `autoCandidate` to `candidates/<path>.auto`.
+- **Never write A**, and make no backup. For an `auto-merged` path, copy the merged file to `$RUN_DIR/candidates/<path>.auto` and set `autoCandidate` to `candidates/<path>.auto`. When that copy is refused, record the path as `open`, kind `write-denied`, instead.
 - Build open items and their candidates as above.
 - Write your entries with `jq -s '.' "$WORK_DIR/entries.jsonl" > "<judgment path>"`, and check that there is one per line of the chunk file. Reply with that path, the count per status and the number of open items.

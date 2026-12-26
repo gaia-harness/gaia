@@ -137,6 +137,9 @@ _um_parse_command() {
       esac
       continue
     fi
+    # A short-flag cluster takes the next word when its last letter does and the
+    # letters ahead of it are merge's flags without a value (`-sR o/r 45`).
+    if [[ $token =~ ^-[dmrs]+[AbFRt]$ ]]; then skip=1; continue; fi
     case "$token" in
       -b | --body | -F | --body-file | -t | --subject | -A | --author-email | --match-head-commit | -R | --repo) skip=1 ;;
       -*) ;;

@@ -2,7 +2,8 @@
 #
 # `gaia audit run` from the shipped bundle: a stub-style environment variable
 # changes nothing, and the review child's guard lets a reviewer read the brief
-# the driver writes under the main checkout.
+# the driver writes under the main checkout and points a refused path at the
+# Read tool.
 #
 # Run under bash 5 (.claude/rules/bats-assertions.md):
 #   .gaia/scripts/bats5.sh .gaia/scripts/tests/audit-driver.bats
@@ -49,4 +50,14 @@ setup() {
   [ "$status" -eq 0 ]
   [ -z "$output" ] || { echo "guard answered: $output" >&2; return 1; }
   [ ! -s "$log" ]
+}
+
+@test "the review guard's path refusal says to Read a file the prompt names outside the review root" {
+  local log="$BATS_TEST_TMPDIR/guard.jsonl" outside="$TEMPORARY_DIRECTORY/design-choices.md" reason
+  run bash "$REPO_ROOT/.gaia/scripts/audit-code-review-guard.sh" "$log" "$TREE" \
+    < <(jq -nc --arg command "cat $outside" '{tool_name: "Bash", tool_input: {command: $command}}')
+  [ "$status" -eq 0 ]
+  jq -e '.hookSpecificOutput.permissionDecision == "deny"' <<<"$output"
+  reason="$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")"
+  [[ "$reason" == *'outside the review root that the prompt names, open it with the Read tool.'* ]] || { echo "reason: $reason" >&2; return 1; }
 }

@@ -3,11 +3,11 @@ import {spawnSync} from 'node:child_process';
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {AuditStop} from '../audit-stop.js';
 import type {Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
 import {fixTreeChecks} from '../fix-guards.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
 import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {argvOf} from './fake-effects.js';
@@ -49,6 +49,7 @@ export const context = (approved: string): FlowContext => {
     approvedFile,
     auditFolder: repository.scratch,
     base: 'HEAD',
+    branch: 'feat/x',
     briefFile: path.join(repository.scratch, 'brief.md'),
     call: async () => {
       throw new Error('no model call');
@@ -193,7 +194,11 @@ export const runLaterFix = async (
     ...scripted,
     readFile: (file) => scripted.files.get(file) ?? realEffects.readFile(file),
     run: (command, args, options) => {
-      const result = (isRealGit(command, args) ? realEffects : scripted).run(
+      // The run's audit folder is real, so a folder made there is too.
+      const isReal =
+        isRealGit(command, args) ||
+        args.some((argument) => argument.startsWith(`${repository.scratch}/`));
+      const result = (isReal ? realEffects : scripted).run(
         command,
         args,
         options
@@ -215,7 +220,19 @@ export const runLaterFix = async (
     (spec) => {
       edit();
 
-      return fixer(world, scripted)(spec);
+      // A fixer declares the files it adds, or the gate refuses them.
+      const added = realEffects
+        .run('git', [
+          '-C',
+          repository.root,
+          'ls-files',
+          '--others',
+          '--exclude-standard',
+        ])
+        .stdout.split('\n')
+        .filter(Boolean);
+
+      return fixer(world, scripted, {declared: ['src/a.ts', ...added]})(spec);
     },
   ]);
   const head = (): string =>
@@ -229,7 +246,16 @@ export const runLaterFix = async (
 
   try {
     const outcome = await runFix(
-      {...flow, call, effects, machineryRoot: MACHINERY},
+      {
+        ...flow,
+        branch: realEffects
+          .run('git', ['-C', repository.root, 'branch', '--show-current'])
+          .stdout.trim(),
+        call,
+        effects,
+        machineryRoot: MACHINERY,
+        preAuditHead: before,
+      },
       label,
       findings
     );

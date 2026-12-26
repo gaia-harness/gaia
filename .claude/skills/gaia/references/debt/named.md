@@ -38,10 +38,11 @@ Read-and-order-the-backlog passes (reconcile, ordering, and the backlog pass), a
 `## Validate named numbers` above, and it replaces the no-argument offer for this invocation, except on the one operator-chosen
 fall-through noted inline (option 3 of the cluster offer).
 
-`#<N>` arrives here eligible, since `## Validate named numbers` above stops on any other. Resolve which cluster, if any, anchors it, reusing the backlog pass's `clusters`
+`#<N>` arrives here eligible, since `## Validate named numbers` above stops on any other. Resolve which cluster, if any, anchors it, reusing `report.json`'s `clusters`
 and the offer-time security and design reads `debt.md` defines in `### Offer-time reads` (one visibility read, never a second prompt):
 
-- **Heads a public-batch-eligible cluster of 2 or more** → one `AskUserQuestion`
+- **Security-class on a repository not confirmed `PRIVATE`** → claim nothing, print exactly this line and nothing else about the issue, and end the run: `#<N> is security-class, and /gaia-debt does not fix it on a repository that is not private.` (Run ends here; see `## Cost record (run end)` in `debt.md`.)
+- **Heads a batch-eligible cluster of 2 or more** → one `AskUserQuestion`
   prompt (header `Debt item`, single-select), the same shape as the
   no-argument batch offer, anchored on the passed issue:
   1. `Batch #<N> #<B> #<C> (Recommended)`: shared signal, member count,
@@ -55,16 +56,11 @@ and the offer-time security and design reads `debt.md` defines in `### Offer-tim
   - The built-in **Other** entry still lets the human type any open
     `tech-debt` issue number to fix that one alone, handled as
     `### Offer-time reads` in `debt.md` states.
-- **Singleton (no cluster), security-class on a non-PRIVATE repo, or
-  `footprint:unknown` (any repo)** → no prompt: the run claims only `#<N>` and
+- **Singleton (no cluster) or
+  `footprint:unknown`** → no prompt: the run claims only `#<N>` and
   proceeds straight to fixing it alone, the same nothing-to-decide rule
   the no-argument offer applies to a lone remaining candidate. An `unknown` `#<N>`
-  is never anchored or batched, mirroring the
-  security-class singleton rule. The Fix-time security screen in `debt.md` still
-  screens and, if needed, diverts a security-class `#<N>` exactly as it would
-  for any other selected issue, and it still proceeds to "## Claim the fix
-  unit" so the Fix-time design screen runs the design pass on an `unknown`
-  `#<N>`.
+  is never anchored or batched.
 
 Whatever this section resolves to, continue at "## Claim the fix unit" in
 `debt.md`, the same way the no-argument offer does. `#<N>` is a named

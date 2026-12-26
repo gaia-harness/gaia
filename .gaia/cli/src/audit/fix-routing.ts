@@ -17,7 +17,7 @@ export const ENFORCEMENT_LIST_PATH =
  * it cannot be read.
  */
 export const tryReadEnforcementPaths = (
-  context: FlowContext
+  context: Pick<FlowContext, 'auditFolder' | 'effects' | 'machineryRoot'>
 ): readonly string[] | undefined => {
   const {exitCode, stdout} = context.effects.run(
     'bash',

@@ -1,11 +1,11 @@
 /** A person's accept of a direction the fixer may not carry out, from the park that offers it to the rerun that settles it. */
 import {beforeEach, describe, expect, onTestFinished, test, vi} from 'vitest';
 import {auditFlow} from '../audit-flow.js';
+import {AuditStop} from '../audit-stop.js';
 import {checkDirection} from '../direction-check.js';
 import {runFix} from '../fix.js';
 import {flowSteps} from '../flow-steps.js';
 import {acceptableStopping} from '../leftover-settle.js';
-import {AuditStop} from '../model.js';
 import {addFindings} from '../review.js';
 import {fixAndHold} from '../run-repair.js';
 import type {Finding} from '../state.js';

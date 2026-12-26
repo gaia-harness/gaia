@@ -202,9 +202,7 @@ const asLeftover = (row: RecordedRow, sources: RowSources): Leftover => {
  * goes only on proof that its test is gone, rewritten or judged again; a prune
  * that fails proves nothing.
  */
-export const refreshTestRows = (
-  context: Pick<FlowContext, 'state'> & PruneContext
-): void => {
+export const refreshTestRows = (context: PruneContext): void => {
   const {effects, runFolder, state} = context;
   const file = recordedFile(runFolder);
   const text = effects.readFile(file);

@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 # The shell readings the attended write guards run (shell_scan, the
-# write-target tokenizer and walk, gaia_safe_read_words) were rewritten for
-# speed and must read every input as they did before. The helper compares each
-# live reading with its frozen copy in
-# .gaia/tests/fixtures/write-scan-reference.sh.
+# write-target tokenizer and walk, gaia_safe_read_words, runs_guarded_script
+# and its segment split) were rewritten for speed and must read every input
+# as they did before. The helper compares each live reading with its frozen
+# copy in .gaia/tests/fixtures/write-scan-reference.sh.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"

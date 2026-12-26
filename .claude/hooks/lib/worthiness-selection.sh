@@ -29,14 +29,17 @@
 # Records on stdout: <repo-relative path><TAB><extractor NDJSON line>.
 # Returns 0 on a complete walk; TEST_SIGNALS_UNRESOLVABLE_SHAPE_STATUS or
 # TEST_SIGNALS_OLD_FORMAT_STATUS on an extractor refusal; 9 on a classifier package
-# error or a missing input. Each non-zero sets WORTHINESS_SELECTION_ERROR to the
-# reason the hook prints.
+# error, a classifier or extractor that cannot run, or a missing input. Each
+# non-zero sets WORTHINESS_SELECTION_ERROR to the reason the hook prints. A test
+# file that does not parse (classifier or extractor exit 5 or 6) is skipped. A
+# missing extractor script reads as no records: a caller that must refuse then
+# asks test_signals_available first.
 
 # shellcheck disable=SC2034 # read by the sourcing caller
 WORTHINESS_SELECTION_ERROR=''
 
 _worthiness_selection_is_emergent=0
-_worthiness_selection_package_error=''
+_worthiness_selection_refusal=''
 
 # Print the ERE of the scope globs: the union of the descriptor's emergentTests
 # and unitTests, each from gaia_package_globs_ere, empty ones skipped, two
@@ -55,24 +58,74 @@ worthiness_selection_scope_ere() {
   fi
 }
 
+# Status 5 (the parser threw) and 6 (syntax error) say the file does not parse,
+# in the classifier and the extractor alike. Any other failure the callers have
+# not already matched says the tool could not run; skipping on it could empty
+# the scan into a clean pass.
+_worthiness_selection_file_does_not_parse() {
+  [ "$1" -eq 5 ] || [ "$1" -eq 6 ]
+}
+
+# Print the line of a failed tool's stderr that names the cause: the tool's own
+# message, which starts with its script name, else a stack trace's error line.
+# Node can print unrelated warnings above either. Prints nothing when neither is
+# there, because any other line may be one of those warnings.
+_worthiness_selection_error_line() {
+  grep -m 1 -E '^(classify-determinism|extract-test-signals): ' "$1" 2>/dev/null \
+    || grep -m 1 -E '^[A-Za-z]*Error([ :]|$)' "$1" 2>/dev/null \
+    || true
+}
+
+# The refusal for a tool that cannot run: <tool name> <path> <status>
+# <stderr file> <tool script> <tree root>. It ends with a summary under 200
+# characters, because the audit's run log keeps only that much of the end.
+_worthiness_selection_cannot_run_reason() {
+  local next_step='fix the cause above and retry.'
+  local cause short_cause='' tool_folder summary
+  # Status 3: `typescript` could not be loaded, or has no parser API. Node
+  # resolves it from the script's physical folder. The classifier is the
+  # caller's own, so that folder can be in another checkout than <tree root>.
+  if [ "$3" -eq 3 ]; then
+    tool_folder=$(cd "$6" && cd -P "${5%/*}" 2>/dev/null && pwd -P) || tool_folder="${5%/*}"
+    next_step="install the project's dependencies, with TypeScript on the 6.0 line, in the checkout that holds $tool_folder, and retry."
+  fi
+  cause=$(_worthiness_selection_error_line "$4")
+  if [ -n "$cause" ]; then
+    # Directories are dropped so a missing module's name survives the cut.
+    short_cause=$(printf '%s' "$cause" | sed -E "s#(^|[ '\"(])(file://)?/[^']*/#\1#g")
+  elif grep -q '[^[:space:]]' "$4" 2>/dev/null; then
+    cause=$(cat "$4")
+  else
+    cause='It printed no error message.'
+  fi
+  summary="Failed: $1, exit $3, ${2##*/}${short_cause:+: $short_cause}"
+  printf 'Worthiness presence gate: the %s cannot run on %s (exit %s), so its tests cannot be checked for a worthiness verdict.\n\n%s\n\nNext step: %s\n\n%s' \
+    "$1" "$2" "$3" "$cause" "$next_step" "${summary:0:199}"
+}
+
 # Sets _worthiness_selection_is_emergent to 1 only when the classifier
 # affirmatively answers strict, emergent or route (a strict or route test is
-# worthiness-audited). Exit 7 is the one failure that is not a quiet
-# 0: the classifier could not read the package descriptor. Not a command
-# substitution at the call site, so both variables survive.
+# worthiness-audited). A file that does not parse leaves it 0. A classifier
+# that cannot run, or cannot read the package descriptor (exit 7), sets
+# _worthiness_selection_refusal. Not a command substitution at the call site, so
+# both variables survive.
 _worthiness_selection_classify() {
   local relative_path="$1" tree_root="$2"
-  local classifier_output classifier_status=0
+  local classifier_output classifier_status=0 error_file
   _worthiness_selection_is_emergent=0
+  _worthiness_selection_refusal=''
+  error_file=$(mktemp "${TMPDIR:-/tmp}/worthiness-classifier-XXXXXX") || error_file=/dev/null
   # The classifier reads the repo-relative path and finds the registry from its
   # working directory, so it runs from the tree under judgment; the cd is inside
   # a command substitution and never persists.
-  classifier_output=$( cd "$tree_root" && node "$WORTHINESS_SELECTION_CLASSIFIER" "$relative_path" 2>/dev/null ) || classifier_status=$?
+  classifier_output=$( cd "$tree_root" && node "$WORTHINESS_SELECTION_CLASSIFIER" "$relative_path" 2>"$error_file" ) || classifier_status=$?
   if [ "$classifier_status" -eq 7 ]; then
-    _worthiness_selection_package_error=$(printf '%s' "$classifier_output" | jq -r '.error // empty' 2>/dev/null)
-    [ -n "$_worthiness_selection_package_error" ] || _worthiness_selection_package_error='gaia-packages: the determinism classifier could not read the package descriptor. Next step: fix .gaia/packages.json or the package descriptor and retry.'
-    return 0
+    _worthiness_selection_refusal=$(printf '%s' "$classifier_output" | jq -r '.error // empty' 2>/dev/null)
+    [ -n "$_worthiness_selection_refusal" ] || _worthiness_selection_refusal='gaia-packages: the determinism classifier could not read the package descriptor. Next step: fix .gaia/packages.json or the package descriptor and retry.'
+  elif [ "$classifier_status" -ne 0 ] && ! _worthiness_selection_file_does_not_parse "$classifier_status"; then
+    _worthiness_selection_refusal=$(_worthiness_selection_cannot_run_reason 'determinism classifier' "$relative_path" "$classifier_status" "$error_file" "$WORTHINESS_SELECTION_CLASSIFIER" "$tree_root")
   fi
+  [ "$error_file" = /dev/null ] || rm -f "$error_file"
   [ "$classifier_status" -eq 0 ] || return 0
   [ -n "$classifier_output" ] || return 0
   if [ -n "$(printf '%s' "$classifier_output" \
@@ -89,7 +142,7 @@ _worthiness_selection_classify() {
 worthiness_selection_walk() {
   local tree_root="$1" base="$2"
   local changed='' diff_status diff_path diff_new_path
-  local path relative_path extractor_error_file extractor_status extractor_error_line current_ndjson line
+  local path relative_path extractor_error_file extractor_status extractor_error_line refusal_status current_ndjson line
 
   WORTHINESS_SELECTION_ERROR=''
   if [ -z "${WORTHINESS_SELECTION_ERE+set}" ] || [ -z "${WORTHINESS_SELECTION_CLASSIFIER+set}" ]; then
@@ -133,12 +186,10 @@ worthiness_selection_walk() {
 
     # The classifier decides membership: strict, emergent and route are in
     # scope (a strict test is in scope too; the review
-    # judges it on honesty and worth). A classifier failure other than a
-    # package error is not emergent (fail-open).
-    _worthiness_selection_package_error=''
+    # judges it on honesty and worth).
     _worthiness_selection_classify "$relative_path" "$tree_root"
-    if [ -n "$_worthiness_selection_package_error" ]; then
-      WORTHINESS_SELECTION_ERROR="$_worthiness_selection_package_error"
+    if [ -n "$_worthiness_selection_refusal" ]; then
+      WORTHINESS_SELECTION_ERROR="$_worthiness_selection_refusal"
       return 9
     fi
     [ "$_worthiness_selection_is_emergent" -eq 1 ] || continue
@@ -146,17 +197,22 @@ worthiness_selection_walk() {
     # Run from the tree for the reason above: the helper reads the file at the
     # repo-relative path. Exit 7 (a story play it cannot follow) and exit 8 (an
     # old-format story file) refuse, because skipping would let an unreviewable
-    # test through. Any other non-zero, such as a mid-edit parse error, is skipped.
+    # test through. A file that does not parse, such as one mid-edit, is skipped;
+    # an extractor that cannot run refuses.
     extractor_error_file=$(mktemp "${TMPDIR:-/tmp}/worthiness-extractor-XXXXXX") || extractor_error_file=/dev/null
     extractor_status=0
     current_ndjson=$( cd "$tree_root" && test_signals_signals "$relative_path" 2>"$extractor_error_file" ) || extractor_status=$?
+    refusal_status=0
     if [ "$extractor_status" = "$TEST_SIGNALS_UNRESOLVABLE_SHAPE_STATUS" ] || [ "$extractor_status" = "$TEST_SIGNALS_OLD_FORMAT_STATUS" ]; then
       extractor_error_line=$(head -n 1 "$extractor_error_file" 2>/dev/null || true)
-      [ "$extractor_error_file" = /dev/null ] || rm -f "$extractor_error_file"
       WORTHINESS_SELECTION_ERROR=$(test_signals_refusal_reason "$extractor_status" "$relative_path" "$extractor_error_line")
-      return "$extractor_status"
+      refusal_status="$extractor_status"
+    elif [ "$extractor_status" -ne 0 ] && ! _worthiness_selection_file_does_not_parse "$extractor_status"; then
+      WORTHINESS_SELECTION_ERROR=$(_worthiness_selection_cannot_run_reason 'test-signal extractor' "$relative_path" "$extractor_status" "$extractor_error_file" "$(test_signals_signal_script)" "$tree_root")
+      refusal_status=9
     fi
     [ "$extractor_error_file" = /dev/null ] || rm -f "$extractor_error_file"
+    [ "$refusal_status" -eq 0 ] || return "$refusal_status"
     [ "$extractor_status" -eq 0 ] || continue
     [ -n "$current_ndjson" ] || continue
 

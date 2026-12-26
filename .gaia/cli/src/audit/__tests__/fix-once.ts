@@ -9,7 +9,9 @@ export const HEAD_FILES = {
   'src/d.ts': '// reads oldName from the config\n',
 };
 
-type Entries = NonNullable<NonNullable<Parameters<typeof fixer>[2]>['entries']>;
+export type Entries = NonNullable<
+  NonNullable<Parameters<typeof fixer>[2]>['entries']
+>;
 
 /** One fix round on `target`, whose fixer changes `changes`; `held` are the run's findings beforehand. */
 export const fixOnce = (

@@ -295,10 +295,10 @@ disarmed_and_over_reviews() {
         ;;
       lone-classifier)
         # A copy of the classifier without its release sibling labels as before
-        # and never arms; its wiki sibling is required.
+        # and never arms; its wiki and owners siblings are required.
         scratch="$BATS_TEST_TMPDIR/lone-classifier"
         mkdir -p "$scratch"
-        cp "$LIBRARY_DIRECTORY/audit-scope.sh" "$LIBRARY_DIRECTORY/audit-scope-wiki.sh" "$scratch/"
+        cp "$LIBRARY_DIRECTORY/audit-scope.sh" "$LIBRARY_DIRECTORY/audit-scope-wiki.sh" "$LIBRARY_DIRECTORY/audit-scope-owners.sh" "$scratch/"
         run bash -c '
           . "$1/audit-scope.sh"
           audit_scope_init "$2" || exit 9

@@ -9,6 +9,7 @@ import {fail, fakeEffects, ok} from './fake-effects.js';
 const flowContext = (effects: FakeEffects): FlowContext => ({
   auditFolder: '/main/.gaia/local/runs/feat/x/audit/t',
   base: 'base-sha',
+  branch: 'feat/x',
   briefFile: '/main/.gaia/local/runs/feat/x/audit/t/brief.md',
   call: async () => {
     throw new Error('no model call expected');

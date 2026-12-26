@@ -135,6 +135,10 @@ pnpm pw-ui             # interactive UI mode
 pnpm install:browsers  # provision every browser + OS deps (run once locally; Vitest's browser projects need Chromium from it)
 ```
 
+One of `pnpm pw`, `pnpm pw-ui` and `pnpm build-storybook` runs per checkout at a time (`apps/web/.playwright/storybook-run.ts`), because a Storybook build deletes `apps/web/storybook-static` under a run that serves it. A second one is refused, naming the PID of the run in progress. A killed run's lock ends with its process. Each of them also refuses while this tree's Storybook server is listening, which a `playwright test` started without these scripts has, and which a run can leave behind when it is killed outright, its terminal is closed, or its process group gets a SIGTERM. A run killed during its Storybook build can leave that build going, and the next run is then let in, not refused: stop the leftover `storybook build` process first, or both write `storybook-static`. Killing only the `pnpm` process can leave the run itself going. A `pnpm storybook` of your own does not trigger a refusal; a run then stops on the shared Storybook port.
+
+`pnpm pw` builds Storybook first, except when its arguments select only specs that do not use the build (`apps/web/.playwright/storybook-selection.ts`). It asks Playwright for the selected spec files and follows their imports, and it builds when a selected project's options, such as `baseURL`, name the Storybook port. Anything unclear builds: no arguments, `pnpm pw-ui`, a flag Playwright rejects, an import it cannot find, an `import()` or `require()` of a computed path, a project whose `baseURL` is unset or a function, a global setup or teardown that the config does not give as one quoted path. A run that skips the build deletes `storybook-static`, so a Storybook test it missed fails instead of passing on old code. Run `pnpm build-storybook` again before you use that folder.
+
 ## Companion packages
 
 - `@vitest/browser-playwright`: Vitest's browser provider reuses the Playwright browsers `pnpm install:browsers` provisions, so the `browser` and `storybook` Vitest projects run in the same Chromium ([[Stories as Tests]])

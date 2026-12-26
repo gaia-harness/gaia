@@ -215,7 +215,9 @@ _gaia_usage_memo_slice() {
 # on a miss. The model pattern assumes the flusher's key order (fresh_input
 # first in each by_model entry, entries separated by `},`); a row in another
 # order is caught the same way. It opens on `by_model` or `},` because BSD grep
-# takes four times as long over a pattern that opens with a character class.
+# takes four times as long over a pattern that opens with a character class. A
+# name that starts with a digit is a prompt limit under over_prompt_tokens, not
+# a model, so it is dropped.
 _gaia_usage_memo_scan() {
   local file="$1" start="$2" end="$3" kind="$4" scan_json=""
   case "$kind" in
@@ -230,7 +232,7 @@ _gaia_usage_memo_scan() {
       scan_json="$({ _gaia_usage_memo_slice "$file" "$start" "$end"; } 2>/dev/null |
         LC_ALL=C grep -oE -e '"(key|child|parent)":"branch:[^"\\]*"' -e '("by_model":\{|\},)"[^"\\]*":\{"fresh_input":' |
         LC_ALL=C sort -u |
-        LC_ALL=C sed -nE 's/^"(key|child|parent)":"(branch:.*)"$/K\2/p; s/^.*"([^"\\]*)":\{"fresh_input":$/M\1/p' |
+        LC_ALL=C sed -nE 's/^"(key|child|parent)":"(branch:.*)"$/K\2/p; s/^.*"([^0-9"\\][^"\\]*)":\{"fresh_input":$/M\1/p' |
         jq -Rnc '[inputs] | {k: [.[] | select(startswith("K")) | .[1:]], m: [.[] | select(startswith("M")) | .[1:]]}' 2>/dev/null)" || true
       ;;
   esac

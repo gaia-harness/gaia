@@ -6,6 +6,7 @@ import type {
   Effects,
   GroupSignal,
 } from '../effects.js';
+import type {ModelContext} from '../model.js';
 
 /** An in-memory `Effects`: files in a map, timers fired by hand. */
 export type FakeEffects = Effects & {
@@ -58,7 +59,8 @@ export const fail = (stderr = 'failed', exitCode = 1): ProcessResult => ({
 
 /**
  * `onRun` answers each `run`, and each `runAsync` `onRunAsync` leaves
- * unanswered; an unanswered one exits 0 with no output. `onSpawn` decides
+ * unanswered; an unanswered one exits 0 with no output, except that `mktemp`
+ * prints its template. `onSpawn` decides
  * each detached child.
  */
 export const fakeEffects = (
@@ -90,6 +92,7 @@ export const fakeEffects = (
     },
     exclusively: (_lockFile, section) => section(),
     files: new Map(),
+    isGroupAlive: () => false,
     killGroup: (pid, signal) => {
       effects.signals.push({pid, signal});
       pendingRuns.get(pid)?.(fail(`killed by ${signal}`));
@@ -114,7 +117,10 @@ export const fakeEffects = (
 
       effects.runs.push(call);
 
-      return options.onRun?.(call) ?? ok();
+      return (
+        options.onRun?.(call) ??
+        ok(command === 'mktemp' ? `${args.at(-1) ?? ''}\n` : '')
+      );
     },
     runAsync: async (command, args, runOptions) => {
       const call: RunCall = {args, command, isAsync: true, options: runOptions};
@@ -191,3 +197,24 @@ export const pendingChild = (
     pid,
   };
 };
+
+/** Lets every promise already settled run its followers, timers' own included. */
+export const flushMacrotask = async (): Promise<void> => {
+  await new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+};
+
+/** What `callModel` needs, over a tree at `/tree`. */
+export const modelContext = (
+  effects: FakeEffects,
+  auditFolder = '/audit'
+): ModelContext => ({
+  auditFolder,
+  children: new Set(),
+  effects,
+  machineryRoot: '/machinery',
+  readOnlySettingsFile: '/settings.json',
+  root: '/tree',
+  writeSettingsFile: '/write-settings.json',
+});

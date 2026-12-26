@@ -217,3 +217,84 @@ describe('what a title links to', () => {
     }
   );
 });
+
+const LEFT_OUT_NOTE = / \[\.{3} \d+ characters left out \.{3}\] /;
+
+const impactOf = (impact: string, severity = 'Major'): string =>
+  leftRowLines(row({impact, severity}))
+    .find((line) => line.startsWith('  **Impact:** '))
+    ?.slice('  **Impact:** '.length) ?? '';
+
+describe('a long impact', () => {
+  test('of 3,000 characters stays whole', () => {
+    const impact = 'a'.repeat(3000);
+
+    expect(impactOf(impact)).toBe(impact);
+  });
+
+  test.each(['Major', 'Minor'])(
+    'of a %s keeps its start and its end around a note, and reads back with its fix',
+    (severity) => {
+      const impact = `FIRST ${'word '.repeat(20_000)}LAST`;
+      const shown = impactOf(impact, severity);
+
+      expect(shown).toMatch(LEFT_OUT_NOTE);
+      expect(shown.startsWith('FIRST word ')).toBe(true);
+      expect(shown.endsWith(' word LAST')).toBe(true);
+      expect(shown.length).toBeLessThan(3100);
+      expect(readBack({impact, severity})).toBe(
+        `The id is read before it is set. Impact: ${shown}. Suggested fix: guard \`id\`.`
+      );
+    }
+  );
+
+  // Each fence is the whole of what stands between the text and the note.
+  test.each([
+    ['one backtick', '`', 'c'],
+    ['two backticks around a single one', '``', 'c`c '],
+  ])(
+    'closes a code span fenced by %s before the note and opens it again after',
+    (_case, fence, code) => {
+      const [head = '', tail = ''] = impactOf(
+        `${fence}${code.repeat(3000)}${fence}`
+      ).split(LEFT_OUT_NOTE);
+
+      expect(head.endsWith(` ${fence}`)).toBe(true);
+      expect(tail.startsWith(`${fence} `)).toBe(true);
+      expect(tail.endsWith(fence)).toBe(true);
+    }
+  );
+
+  test('sees a code span that follows an escaped backtick', () => {
+    const [head = '', tail = ''] = impactOf(
+      `\\\`\`${'c'.repeat(9000)}\` and \`<i>\``
+    ).split(LEFT_OUT_NOTE);
+
+    expect(head.endsWith('c `')).toBe(true);
+    expect(tail.startsWith('` c')).toBe(true);
+    expect(tail.endsWith('` and `<i>`')).toBe(true);
+  });
+
+  test('shows a tag as text, since its other half may be cut away', () => {
+    const shown = impactOf(`<b>${'a'.repeat(9000)}</b> in \`<i>\``);
+
+    expect(shown.startsWith('&lt;b>a')).toBe(true);
+    expect(shown.endsWith('a&lt;/b> in `<i>`')).toBe(true);
+  });
+
+  test.each([
+    ['an escape', String.raw`\*`],
+    ['an entity', '&lt;'],
+    ['a surrogate pair', '😀'],
+    ['a run of backticks', '``'],
+  ])('is never cut inside %s', (_case, part) => {
+    // Either cut falls one character into the part.
+    const edge = 1499;
+    const [head, tail] = impactOf(
+      `${'a'.repeat(edge)}${part}${'b'.repeat(5000)}${part}${'c'.repeat(edge)}`
+    ).split(LEFT_OUT_NOTE);
+
+    expect(head).toBe('a'.repeat(edge));
+    expect(tail).toBe('c'.repeat(edge));
+  });
+});

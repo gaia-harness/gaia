@@ -25,6 +25,22 @@ export const settlingAccepts = ({
   ...headAccepts.filter(({finding}) => finding.isConflict === true),
 ];
 
+/** Every accept a run read or ended on, any head's, one that settles nothing here included. */
+export const recordedAccepts = ({
+  accepted,
+  everyAccept = [],
+  headAccepts = [],
+  withheldAccepts = [],
+}: RecordedAccepts & {
+  accepted: readonly Acceptance[];
+  withheldAccepts?: readonly Acceptance[];
+}): Acceptance[] => [
+  ...accepted,
+  ...everyAccept,
+  ...headAccepts,
+  ...withheldAccepts,
+];
+
 // Gives each open Critical or Major in `findings` that one of `accepts` settles
 // the outcome and note given.
 const settleAccepted = (
@@ -42,8 +58,8 @@ const settleAccepted = (
       finding.outcome = outcome;
       finding.notes.push(note);
 
-      // Only the echoed key matched: a key echoed on the wrong defect would
-      // settle a Major nobody accepted, so the comment shows both summaries.
+      // Only the echoed key, or a prose finding's quoted text, matched: a key
+      // echoed on the wrong defect would settle a Major nobody accepted, so the comment shows both summaries.
       if (accept.finding.summary !== finding.summary) {
         finding.echoedAccept = accept.finding.summary;
       }

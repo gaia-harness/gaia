@@ -76,6 +76,7 @@ export const judge = async (
   const context: FlowContext = {
     auditFolder: '/run/audit/t',
     base: 'base123',
+    branch: 'feat/x',
     briefFile: '/run/audit/t/brief.md',
     call: async (spec) => {
       specs.push(spec);

@@ -325,6 +325,17 @@ export const foundWordings = (effects: Effects, runFolder: string): Wording[] =>
     )
   );
 
+/** The claims the confirm step flagged as a bug in the code, a claim it then dropped included. */
+export const behaviorBugs = (
+  claims: readonly SettledClaim[],
+  {confirmations}: Judgments
+): {claim: Claim; confirmation: Confirmation}[] =>
+  claims.flatMap(({claim}) => {
+    const confirmation = confirmations.get(claim.id);
+
+    return confirmation?.behavior_bug ? [{claim, confirmation}] : [];
+  });
+
 export type SettledWording = Wording & {check: WordingCheck};
 
 /** The rewordings the meaning check answered, each with the text it approved. */

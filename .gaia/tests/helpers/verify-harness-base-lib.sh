@@ -4,7 +4,7 @@
 #
 # Private to .gaia/tests/verify-harness.sh: the merge base with
 # refs/remotes/origin/main and the temporary worktrees a run checks out, one
-# per pushed commit and one per merge base a failing check re-runs on. Sourced
+# per pushed commit and one per base commit a failing check re-runs on. Sourced
 # by that runner after verify-harness-lib.sh, whose verify_git and
 # verify_short_sha it calls. Defines functions only.
 #
@@ -23,11 +23,11 @@ verify_merge_base() {
 verify_report_merge_base() {
   local commit="$1" prefix="$2" merge_base commit_date behind_count
   if ! verify_git rev-parse -q --verify 'refs/remotes/origin/main^{commit}' >/dev/null 2>&1; then
-    printf 'WARN  %srefs/remotes/origin/main not found: run git fetch origin main; without a merge base no failure can be shown pre-existing\n' "$prefix"
+    printf 'WARN  %srefs/remotes/origin/main not found: run git fetch origin main; without a merge base, a failure not re-run on another commit counts as new\n' "$prefix"
     return 1
   fi
   if ! merge_base="$(verify_merge_base "$commit")" || [ -z "$merge_base" ]; then
-    printf 'WARN  %sno merge base between refs/remotes/origin/main and %s: run git fetch origin main; without a merge base no failure can be shown pre-existing\n' \
+    printf 'WARN  %sno merge base between refs/remotes/origin/main and %s: run git fetch origin main; without a merge base, a failure not re-run on another commit counts as new\n' \
       "$prefix" "$(verify_short_sha "$commit")"
     return 1
   fi
@@ -67,8 +67,8 @@ verify_link_dependencies() {
   done < <(verify_git -c core.quotepath=false ls-files --others --ignored --exclude-standard --directory -z 2>/dev/null)
 }
 
-# verify_base_worktree <merge-base>: print the base worktree's path, creating
-# it on first use; every failing check of the run shares it.
+# verify_base_worktree <base-commit>: print the base worktree's path, creating
+# it on first use; every failing check re-run on that commit shares it.
 verify_base_worktree() {
   local merge_base="$1" worktree_path
   worktree_path="$(awk -v merge_base="$merge_base" '$1 == merge_base { print $2; exit }' "$base_worktree_map_file")"

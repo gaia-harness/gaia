@@ -8,7 +8,6 @@
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   WORKFLOW="$REPO_ROOT/.github/workflows/tests.yml"
-  REQUIRED_CHECKS_PAGE="$REPO_ROOT/.claude/skills/gaia/references/setup/required-ci-checks.md"
   TREE="$BATS_TEST_TMPDIR/tree"
   BASE_FILES="$BATS_TEST_TMPDIR/base-files"
   STUB_BIN="$BATS_TEST_TMPDIR/bin"
@@ -234,6 +233,6 @@ for problem in problems:
 PY
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
   [ -z "$output" ] || { echo "$output"; return 1; }
-  grep -qF "'Value sets'" "$REQUIRED_CHECKS_PAGE" || { echo "required-ci-checks.md detect loop lacks Value sets"; return 1; }
-  grep -qF "\`Value sets\`" "$REQUIRED_CHECKS_PAGE" || { echo "required-ci-checks.md job list lacks Value sets"; return 1; }
+  jq -e '.features[] | select(.id == "required-ci-checks") | .checks | index(["Value sets"]) != null' "$REPO_ROOT/.gaia/setup-features.json" >/dev/null \
+    || { echo "the required-ci-checks list lacks Value sets"; return 1; }
 }

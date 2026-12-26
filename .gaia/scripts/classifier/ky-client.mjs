@@ -1,6 +1,7 @@
 // Ky client detection for `classify-determinism.mjs`: whether a call in the
-// source file is made on a Ky client. The caller passes in its own `typescript`,
-// which it resolves through `require`, so this module imports none.
+// source file is made on a Ky client. Also exports the value-wrapper test both
+// files share. The caller passes in its own `typescript`, which it resolves
+// through `require`, so this module imports none.
 
 // Resolves an identifier in this file to the declaration it names, so a local
 // that shares a module variable's name stays separate from it.
@@ -20,6 +21,17 @@ const createSymbolResolver = ({ts, sourceFile, sourceName}) => {
   const checker = ts.createProgram([sourceName], options, host).getTypeChecker();
   return (identifier) => checker.getSymbolAtLocation(identifier);
 };
+
+// Wrappers that leave a value the same value: they change an expression's type
+// or grouping, or await it. `rootIdentifierName` in `classify-determinism.mjs`
+// stops at them.
+export const createValueWrapperTest = (ts) => (expr) =>
+  ts.isAsExpression(expr) ||
+  ts.isTypeAssertionExpression(expr) ||
+  ts.isAwaitExpression(expr) ||
+  ts.isSatisfiesExpression(expr) ||
+  ts.isParenthesizedExpression(expr) ||
+  ts.isNonNullExpression(expr);
 
 // Returns a test for a callee made on a Ky client. A client is an expression
 // that yields one: the bare name `ky`, whatever it is bound to, because a wrong
@@ -48,16 +60,7 @@ export const createKyCalleeTest = ({ts, sourceFile, sourceName}) => {
     ts.SyntaxKind.BarBarToken,
   ]);
 
-  // Wrappers that leave a client the same client: they change an expression's
-  // type or grouping, or await it. Only the Ky lookup sees through them:
-  // `rootIdentifierName` in `classify-determinism.mjs` stops at them.
-  const isValueWrapper = (expr) =>
-    ts.isAsExpression(expr) ||
-    ts.isTypeAssertionExpression(expr) ||
-    ts.isAwaitExpression(expr) ||
-    ts.isSatisfiesExpression(expr) ||
-    ts.isParenthesizedExpression(expr) ||
-    ts.isNonNullExpression(expr);
+  const isValueWrapper = createValueWrapperTest(ts);
 
   // The expression a Ky call is made on: (api as X).get -> api.
   const calleeReceiver = (expr) => {

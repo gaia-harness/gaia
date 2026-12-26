@@ -15,6 +15,62 @@ const SWITCHES = new Set([
   SPECIALIST_FLAG,
 ]);
 
+// The rules `--pr` and `--root` share across the audit's subcommands.
+const checkPullRequestAndRoot = (
+  {pr, root}: {pr?: string; root?: string},
+  currentDirectory: string
+): {message: string; ok: false} | {ok: true; pr: number; root: string} => {
+  if (pr === undefined || !/^[1-9]\d{0,9}$/.test(pr)) {
+    return {message: '--pr needs a PR number', ok: false};
+  }
+
+  if (root !== undefined && !path.isAbsolute(root)) {
+    return {message: '--root needs an absolute path', ok: false};
+  }
+
+  return {
+    ok: true,
+    pr: Number(pr),
+    root: root ?? resolveRepoRoot(currentDirectory),
+  };
+};
+
+/** Parses `specialist-question --pr <n> [--root <dir>] [--answer yes|no]`. */
+export const parseSpecialistQuestionArguments = (
+  argv: readonly string[],
+  currentDirectory: string
+):
+  | {message: string; ok: false}
+  | {ok: true; value: {answer?: 'no' | 'yes'; pr: number; root: string}} => {
+  const parsed = parseValueFlags(argv, {
+    '--answer': 'answer',
+    '--pr': 'pr',
+    '--root': 'root',
+  });
+
+  if (!parsed.ok) return parsed;
+  if (parsed.state.json) return {message: 'unknown flag: --json', ok: false};
+
+  const {answer, ...shared} = parsed.state.collected;
+
+  if (answer !== undefined && answer !== 'yes' && answer !== 'no') {
+    return {message: '--answer needs yes or no', ok: false};
+  }
+
+  const checked = checkPullRequestAndRoot(shared, currentDirectory);
+
+  if (!checked.ok) return checked;
+
+  return {
+    ok: true,
+    value: {
+      ...(answer === undefined ? {} : {answer}),
+      pr: checked.pr,
+      root: checked.root,
+    },
+  };
+};
+
 /** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--specialist | --loop] [--progress] [--keep-temp]`. */
 export const parseAuditArguments = (
   argv: readonly string[],
@@ -46,13 +102,9 @@ export const parseAuditArguments = (
 
   const {base, pr, root} = parsed.state.collected;
 
-  if (pr === undefined || !/^[1-9]\d{0,9}$/.test(pr)) {
-    return {message: '--pr needs a PR number', ok: false};
-  }
+  const checked = checkPullRequestAndRoot({pr, root}, currentDirectory);
 
-  if (root !== undefined && !path.isAbsolute(root)) {
-    return {message: '--root needs an absolute path', ok: false};
-  }
+  if (!checked.ok) return checked;
 
   // The loop already runs every stage the specialist route runs.
   if (rest.includes(LOOP_FLAG) && rest.includes(SPECIALIST_FLAG)) {
@@ -67,8 +119,8 @@ export const parseAuditArguments = (
       isLoop: rest.includes(LOOP_FLAG),
       isProgress: rest.includes(PROGRESS_FLAG),
       isSpecialist: rest.includes(SPECIALIST_FLAG),
-      pr: Number(pr),
-      root: root ?? resolveRepoRoot(currentDirectory),
+      pr: checked.pr,
+      root: checked.root,
     },
   };
 };

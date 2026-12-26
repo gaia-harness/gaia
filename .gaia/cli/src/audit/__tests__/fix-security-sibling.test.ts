@@ -24,6 +24,17 @@ const FOR_TEST = 'apps/web/test/for.server.test.ts';
 const DATA_TEST = 'apps/web/test/data.server.test.ts';
 const SIGNED_IN_SPEC = 'apps/web/.playwright/e2e/signed-in.spec.ts';
 const FORM_POST_SPEC = 'apps/web/.playwright/e2e/form-post.spec.ts';
+const NAMED_RESPONSE_SPEC = 'apps/web/.playwright/e2e/named-response.spec.ts';
+const RENAMED_PAGE_SPEC = 'apps/web/.playwright/e2e/renamed-page.spec.ts';
+const CLICKED_PAGE_SPEC = 'apps/web/.playwright/e2e/clicked-page.spec.ts';
+const PAGE_OBJECT_SPEC = 'apps/web/.playwright/e2e/page-object.spec.ts';
+const MATCHED_RESPONSE_SPEC =
+  'apps/web/.playwright/e2e/matched-response.spec.ts';
+const READ_PAGE_OBJECT_SPEC =
+  'apps/web/.playwright/e2e/read-page-object.spec.ts';
+const PARSED_SPEC = 'apps/web/.playwright/e2e/parsed.spec.ts';
+const DISABLED_SPEC = 'apps/web/.playwright/e2e/disabled.spec.ts';
+const ATTRIBUTE_SPEC = 'apps/web/.playwright/e2e/attribute.spec.ts';
 
 // Assembled at run time: a fixture's skip marker spelled out reads to the fix
 // verifier as a test of this file being disabled.
@@ -142,9 +153,45 @@ const dispatchFor = async (
     `test('${TITLE}', async ({signedInRequest}) => {\n  await signedInRequest.post('/x');\n});\n`
   );
 
+  for (const [file, response] of [
+    [FORM_POST_SPEC, 'page'],
+    [NAMED_RESPONSE_SPEC, 'signUpPage'],
+  ]) {
+    effects.files.set(
+      `/tree/${file}`,
+      `test('${TITLE}', async ({request}) => {\n  const ${response} = await request.get('/x');\n  const html = await ${response}.text();\n  await request.post('/x', {form: {html}});\n});\n`
+    );
+  }
+
+  // A fixture may hold a browser page under any name.
+  for (const [file, step] of [
+    [RENAMED_PAGE_SPEC, "goto('/x')"],
+    [CLICKED_PAGE_SPEC, "click('#save')"],
+    [DISABLED_SPEC, 'save.isDisabled()'],
+    [ATTRIBUTE_SPEC, "save.getAttribute('href')"],
+  ]) {
+    effects.files.set(
+      `/tree/${file}`,
+      `test('${TITLE}', async ({request, admin}) => {\n  await request.post('/x');\n  await admin.${step};\n});\n`
+    );
+  }
+
   effects.files.set(
-    `/tree/${FORM_POST_SPEC}`,
-    `test('${TITLE}', async ({request}) => {\n  const page = await request.get('/x');\n  const html = await page.text();\n  await request.post('/x', {form: {html}});\n});\n`
+    `/tree/${PAGE_OBJECT_SPEC}`,
+    `test('${TITLE}', async ({request, settings}) => {\n  await request.post('/x');\n  await settings.open();\n  await expect(settings.heading).toBeVisible();\n});\n`
+  );
+  effects.files.set(
+    `/tree/${READ_PAGE_OBJECT_SPEC}`,
+    `test('${TITLE}', async ({request, settings}) => {\n  await request.post('/x');\n  await settings.open();\n  expect(await settings.heading.textContent()).toBe('Ada');\n});\n`
+  );
+  effects.files.set(
+    `/tree/${MATCHED_RESPONSE_SPEC}`,
+    `test('${TITLE}', async ({request}) => {\n  const signUpPage = await request.get('/x');\n  await expect(signUpPage).toBeOK();\n  await expect(signUpPage).not.toBeOK();\n  await request.post('/x');\n});\n`
+  );
+
+  effects.files.set(
+    `/tree/${PARSED_SPEC}`,
+    `test('${TITLE}', async ({request}) => {\n  const signUpPage = await request.get('/x');\n  await expect(signUpPage, 'the form loads').toBeOK();\n  parseHtml(await signUpPage.text()).querySelector('input')?.getAttribute('value');\n  await request.post('/x');\n});\n`
   );
 
   for (const {file, text} of HOLDERS) {
@@ -188,6 +235,17 @@ test.each([
   ['a file using todo and skip as data', DATA_TEST, DATA_TEST],
   ['a spec that sends signed-in requests', SIGNED_IN_SPEC, SIGNED_IN_SPEC],
   ['a spec that names a response page', FORM_POST_SPEC, FORM_POST_SPEC],
+  [
+    'a spec that names a response signUpPage',
+    NAMED_RESPONSE_SPEC,
+    NAMED_RESPONSE_SPEC,
+  ],
+  [
+    'a spec that passes a response signUpPage to a matcher',
+    MATCHED_RESPONSE_SPEC,
+    MATCHED_RESPONSE_SPEC,
+  ],
+  ['a spec that reads a parsed response', PARSED_SPEC, PARSED_SPEC],
 ])(
   'a forgery behavior carries the sibling test the fixer named: %s',
   async (_name, file, carried) => {
@@ -208,6 +266,36 @@ test.each([
   ['no sibling test', 'none named', undefined],
   ['a component test', 'rejected', {file: COMPONENT_TEST, title: TITLE}],
   ['a spec that opens a page', 'rejected', {file: PAGE_SPEC, title: TITLE}],
+  [
+    'a spec that opens a page under another name',
+    'rejected',
+    {file: RENAMED_PAGE_SPEC, title: TITLE},
+  ],
+  [
+    'a spec that clicks in a page under another name',
+    'rejected',
+    {file: CLICKED_PAGE_SPEC, title: TITLE},
+  ],
+  [
+    'a spec that asserts on a page object',
+    'rejected',
+    {file: PAGE_OBJECT_SPEC, title: TITLE},
+  ],
+  [
+    'a spec that reads a page object',
+    'rejected',
+    {file: READ_PAGE_OBJECT_SPEC, title: TITLE},
+  ],
+  [
+    'a spec that asks a page object if it is disabled',
+    'rejected',
+    {file: DISABLED_SPEC, title: TITLE},
+  ],
+  [
+    'a spec that awaits an attribute of a page object',
+    'rejected',
+    {file: ATTRIBUTE_SPEC, title: TITLE},
+  ],
   [
     'a spec that sends no request',
     'rejected',
@@ -305,8 +393,8 @@ test('an edit the writer reports no written test for is put back', async () => {
 
   expect(effects.runs).toContainEqual(
     expect.objectContaining({
-      args: ['-f', '--', `/tree/${STORY}`],
-      command: 'rm',
+      args: [`/tree/${STORY}`, expect.stringContaining('/set-aside/')],
+      command: 'mv',
     })
   );
 });

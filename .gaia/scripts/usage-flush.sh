@@ -110,7 +110,7 @@ UF_BATCH="$UF_TELEMETRY_DIRECTORY/.usage-batch.tmp.$$"
 UF_DEFAULT="$(gaia_usage_default_branch "$UF_MAIN")"
 
 UF_ROOTS_JSON="$({ printf '%s\n' "$UF_MAIN"; gaia_usage_tree_roots "$UF_MAIN"; } | jq -Rnc '[inputs | select(length > 0)] | unique')" || exit 0
-UF_RESEARCH_ROOTS_JSON=''
+UF_RESEARCH_ROOTS_JSON='' UF_PROMPT_LIMITS_JSON=''
 # The workflows whose start opens an attribution interval and whose run
 # `usage.sh record` closes: GAIA_USAGE_START_SET in usage-lib.sh.
 
@@ -377,6 +377,17 @@ _uf_resolve_research_roots() {
   fi
 }
 
+# The prompt sizes above which a model's price rises. Without them every row is
+# still recorded, but its longer calls price at the short-prompt rate for good.
+_uf_resolve_prompt_limits() {
+  if _gaia_usage_load gaia_rates_prompt_limits token-pricing-lib.sh &&
+    UF_PROMPT_LIMITS_JSON="$(gaia_rates_prompt_limits "$UF_MAIN" 2>/dev/null)" && [ -n "$UF_PROMPT_LIMITS_JSON" ]; then
+    return 0
+  fi
+  UF_PROMPT_LIMITS_JSON='{}'
+  _uf_log "rate table not readable; long prompts are recorded without their price split"
+}
+
 # Parses one file's due range and writes the commit batch to UF_BATCH. Rc 1
 # when there is nothing to commit.
 _uf_prepare() {
@@ -397,6 +408,7 @@ _uf_prepare() {
   complete="$(_uf_complete_bytes "$UF_WORK/chunk")"
   line_count=$(($(wc -l <"$UF_WORK/chunk")))
   [ -n "$UF_RESEARCH_ROOTS_JSON" ] || _uf_resolve_research_roots
+  [ -n "$UF_PROMPT_LIMITS_JSON" ] || _uf_resolve_prompt_limits
   jq -nrR --argjson roots "$UF_ROOTS_JSON" --argjson research_roots "$UF_RESEARCH_ROOTS_JSON" --argjson startset "$GAIA_USAGE_START_SET" \
     --argjson line_count "$line_count" "$GAIA_USAGE_PARSE_JQ" <"$UF_WORK/chunk" >"$UF_WORK/p1" 2>/dev/null || return 1
   head -n 1 "$UF_WORK/p1" >"$UF_WORK/ext"
@@ -406,7 +418,7 @@ _uf_prepare() {
   [ -n "$branch_map" ] || branch_map='{}'
   _uf_agent_fields "$transcript_file" "$role"
   jq -nr --slurpfile extraction "$UF_WORK/ext" --argjson branch_map "$branch_map" --arg default "$UF_DEFAULT" --arg file_session_id "$session_id" \
-    --argjson high_water_mark "$UF_HIGH_WATER_MARK" --argjson finished "$finished" --rawfile splitsraw "$UF_WORK/session_rows" \
+    --argjson high_water_mark "$UF_HIGH_WATER_MARK" --argjson finished "$finished" --argjson prompt_limits "$UF_PROMPT_LIMITS_JSON" --rawfile splitsraw "$UF_WORK/session_rows" \
     --arg path "$transcript_file" --arg role "$role" --arg agent_type "$UF_AGENT_TYPE" --arg agent_id "$UF_AGENT_ID" --argjson size "$size" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     "$GAIA_USAGE_SEGMENT_JQ" >"$UF_WORK/p2" 2>/dev/null || return 1
   { IFS= read -r hold; IFS= read -r cursor_row_prefix; IFS= read -r cursor_row_suffix; } <"$UF_WORK/p2"

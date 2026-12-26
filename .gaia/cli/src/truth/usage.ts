@@ -133,7 +133,10 @@ const isAnotherAccount = (
  * one takes only a reading of another live window. One that resets while the
  * reading stands still starts again from nothing, so spending after it still
  * counts. One the reading leaves out ends at its reset: a session's first
- * reading can be partial, and an account can lack a window. If this one has it
+ * reading can be partial, and an account can lack a window. The week ends
+ * sooner, at the first reading of a new five-hour window that leaves it out:
+ * once the old five hours have reset, another account's looks the same, and a
+ * week is long to hold for a window this account may lack. If this one has it
  * after all, its next reading brings it back, or for the five hours a refused
  * call. With no reading at all it starts again. A reading from another account
  * replaces every window.
@@ -169,6 +172,13 @@ export const followWindows = (
 
     return held?.read.percent !== percent || held.read.resetsAt !== resetsAt;
   };
+  const lastFiveHourReset = followed.five_hour?.read.resetsAt ?? 0;
+  const isNewFiveHours = reading.some(
+    ({name, resetsAt}) =>
+      name === 'five_hour' &&
+      now < resetsAt &&
+      !isSameReset(resetsAt, lastFiveHourReset)
+  );
   const taken = {
     ...followed,
     ...Object.fromEntries(
@@ -187,11 +197,17 @@ export const followWindows = (
 
   return Object.fromEntries(
     Object.entries(taken).flatMap(([name, window]) => {
-      if (now < window.resetsAt) return [[name, window]];
+      const isLeftOut =
+        reading.length > 0 && !reading.some((read) => read.name === name);
 
-      if (reading.length > 0 && !reading.some((read) => read.name === name)) {
+      if (
+        isLeftOut &&
+        (now >= window.resetsAt || (name === 'seven_day' && isNewFiveHours))
+      ) {
         return [];
       }
+
+      if (now < window.resetsAt) return [[name, window]];
 
       const resetsAt = now + (WINDOWS[name]?.seconds ?? 0);
 

@@ -1,15 +1,27 @@
 /** What a parked run's record left standing at the head an accepted park reruns. */
 import path from 'node:path';
+import {isSameContent} from './accept-defects.js';
 import {settlingAccepts} from './accept-settle.js';
 import type {RecordedAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import {carriedNotes} from './finding-notes.js';
 import {originIdOf} from './fix-siblings.js';
 import {isFixableMinor} from './minor-rubric.js';
+import {isProseSummary} from './prose-summary.js';
 import {carriedFields, keptQuestion} from './re-report.js';
-import {auditRecordSchema, recordDirectory} from './record.js';
-import type {AuditRecord, RecordFinding} from './record.js';
+import {
+  auditRecordSchema,
+  isCodeReviewed,
+  isLeftUnknown,
+  isUnreadableRecordOf,
+  isUntiered,
+  isWholeWordingRecord,
+  recordDirectory,
+} from './record.js';
+import type {AuditRecord, RecordFinding, ReplacedFields} from './record.js';
 import {LEFT_STANDING} from './review-scope.js';
+import {comparableFile, statedProblem} from './run-security.js';
+import {readStandingSecurity} from './security-record.js';
 import type {AuditState, Finding, FlowContext, Leftover} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 import {parseJson} from './step-helpers.js';
@@ -41,17 +53,18 @@ type ParkedContext = Pick<
   'effects' | 'mainRoot' | 'pr' | 'preAuditHead'
 >;
 
+const textAtHead = (context: ParkedContext): string | undefined =>
+  context.effects.readFile(
+    path.join(
+      recordDirectory(context.mainRoot),
+      `record-${context.preAuditHead}.json`
+    )
+  );
+
 // The record at this head, when it is this pull request's.
 const recordAtHead = (context: ParkedContext): AuditRecord | undefined => {
   const parsed = auditRecordSchema.safeParse(
-    parseJson(
-      context.effects.readFile(
-        path.join(
-          recordDirectory(context.mainRoot),
-          `record-${context.preAuditHead}.json`
-        )
-      ) ?? ''
-    )
+    parseJson(textAtHead(context) ?? '')
   );
 
   return (
@@ -73,6 +86,69 @@ const parkedRecord = (
   return record?.park ?? record;
 };
 
+const isWordingUnread = (record: AuditRecord): boolean =>
+  isWholeWordingRecord(record) && record.reviewed !== true;
+
+/** Whether the park at this head came before its wording check of the whole branch had run. */
+export const isParkWordingUnread = (context: ParkedContext): boolean => {
+  const record = recordAtHead(context);
+
+  if (record === undefined) return false;
+
+  return record.park === undefined ?
+      isWordingUnread(record)
+    : record.park.is_wording_unread === true;
+};
+
+// A file at this head that does not parse and could be this pull request's.
+const isUnreadableAtHead = (context: ParkedContext): boolean => {
+  const text = textAtHead(context);
+
+  return (
+    text !== undefined && isUnreadableRecordOf(parseJson(text), context.pr)
+  );
+};
+
+/** What a record keeps of the one it replaces: `replaced_untiered` for every narrow plan, the rest for the wiki wording route. */
+export const replacedFindings = (context: ParkedContext): ReplacedFields => {
+  const record = recordAtHead(context);
+
+  if (record === undefined) {
+    return isUnreadableAtHead(context) ? {replaced_unreadable: true} : {};
+  }
+
+  const {
+    findings = [],
+    park,
+    replaced_findings: replaced,
+    replaced_review_at: replacedReviewAt,
+    verdict,
+    written_at: writtenAt,
+  } = record;
+  const isCleanReview = verdict === 'clean' && isCodeReviewed(record);
+  // A clean code review settles its own fixes and all it replaced, but not
+  // what it left standing.
+  const unsettled =
+    isCleanReview ?
+      findings.filter(({outcome}) => outcome !== 'fixed')
+      // `park` holds what the interrupted run itself replaced, so a record
+      // that names that already is not read twice.
+    : [...findings, ...(replaced ?? park?.findings ?? [])];
+  const kept = unsettled.filter(({summary}) => !isProseSummary(summary));
+  const reviewedAt = isCleanReview ? writtenAt : replacedReviewAt;
+
+  return {
+    ...(kept.length === 0 ? {} : {replaced_findings: kept}),
+    ...(reviewedAt === undefined ? {} : {replaced_review_at: reviewedAt}),
+    ...(!isCleanReview && isLeftUnknown(record) ?
+      {replaced_unreadable: true}
+    : {}),
+    // A clean code review does not clear this one: it says nothing of what
+    // that older run raised and fixed.
+    ...(isUntiered(record) ? {replaced_untiered: true} : {}),
+  };
+};
+
 /** The `park` field of an interrupted run's record, from the record it replaces. */
 export const replacedPark = (
   context: ParkedContext
@@ -83,14 +159,27 @@ export const replacedPark = (
     return record?.park === undefined ? {} : {park: record.park};
   }
 
-  const {findings, leftovers, route} = record;
+  const {
+    findings,
+    leftovers,
+    route,
+    withheld_deferred: withheldDeferred,
+  } = record;
 
-  return {park: {findings, leftovers, route}};
+  return {
+    park: {
+      findings,
+      ...(isWordingUnread(record) ? {is_wording_unread: true} : {}),
+      leftovers,
+      route,
+      withheld_deferred: withheldDeferred,
+    },
+  };
 };
 
 // A record finding as this run's, carried from `from`; `parkedMinors` says
 // which outcome it takes.
-export const asFinding = (
+const asFinding = (
   prior: RecordFinding & {id: string},
   isOutcomeKept: boolean,
   from = 'the parked run at this head'
@@ -113,6 +202,10 @@ export const asFinding = (
   };
 };
 
+/** An earlier run's recorded finding as this run's, under its recorded outcome. */
+export const asPriorFinding = (prior: RecordFinding): Finding =>
+  asFinding({...prior, id: prior.id ?? ''}, true, 'the earlier run');
+
 /**
  * Every finding id the parked run at this head recorded, a fixed finding's
  * included, and each id a sibling's or stale reference's summary in its
@@ -129,6 +222,70 @@ export const parkedLeftovers = (
   context: ParkedContext
 ): NonNullable<AuditRecord['leftovers']> =>
   parkedRecord(context)?.leftovers ?? [];
+
+/** How many unaccepted findings the parked run at this head withheld as security. */
+export const parkedWithheldDeferred = (context: ParkedContext): number =>
+  parkedRecord(context)?.withheld_deferred ?? 0;
+
+const problemKey = ({file, summary}: {file: string; summary: string}): string =>
+  JSON.stringify([comparableFile(file), statedProblem(summary)]);
+
+// How many problems the security record's unaccepted findings state are among
+// `raised`, by file and stated problem. One worded another way matches none and
+// stays counted. Each counts once: the record can hold one finding twice, a
+// review can raise one twice, and a public count too high beats one too low.
+const countRaisedAgain = (
+  context: FlowContext,
+  raised: readonly Finding[]
+): number => {
+  const accepts = settlingAccepts(context.state);
+  const withheld = readStandingSecurity(context).filter(
+    (entry) =>
+      entry.summary !== '' &&
+      !accepts.some(({finding}) => isSameContent(finding, entry))
+  );
+  const raisedKeys = new Set(
+    raised
+      .filter((finding) => finding.isSecurity && finding.outcome !== 'refuted')
+      .map((finding) => problemKey(finding))
+  );
+
+  return [...new Set(withheld.map((entry) => problemKey(entry)))].filter(
+    (key) => raisedKeys.has(key)
+  ).length;
+};
+
+/**
+ * Runs the stages a cut-short park owes with the park's count of withheld
+ * security findings in the state, then takes off one for each file and stated
+ * problem those stages raised again, which this run counts as its own.
+ */
+export const carryWithheldDeferred = async (
+  context: FlowContext,
+  runStages: () => Promise<void>
+): Promise<void> => {
+  const {state} = context;
+  const carried = new Set(state.findings);
+
+  state.withheldDeferred = parkedWithheldDeferred(context);
+
+  try {
+    await runStages();
+  } finally {
+    const remaining =
+      state.withheldDeferred -
+      countRaisedAgain(
+        context,
+        state.findings.filter((finding) => !carried.has(finding))
+      );
+
+    if (remaining > 0) {
+      state.withheldDeferred = remaining;
+    } else {
+      delete state.withheldDeferred;
+    }
+  }
+};
 
 /** The leftovers a run publishes: its own, then the earlier run's it did not raise itself. */
 export const reportedLeftovers = ({

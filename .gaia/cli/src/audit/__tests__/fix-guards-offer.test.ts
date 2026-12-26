@@ -78,7 +78,12 @@ describe('the tree checks', () => {
       commit(OTHER_MACHINERY_SCRIPT, 'echo one\n');
       const flow = driverChanged({isUncommitted: false});
 
-      await expect(runLaterFix(flow, label, edit)).resolves.toEqual({
+      await expect(
+        // The finding names the new prompt, so the scope budget admits it.
+        runLaterFix(flow, label, edit, {}, [
+          finding({direction: `add ${NEW_PROMPT}`}),
+        ])
+      ).resolves.toEqual({
         commits: [],
         parked: expect.stringContaining(
           'no specialist audit was offered for: .gaia/'
@@ -206,11 +211,18 @@ describe('the tree checks', () => {
       'a security finding precedes one that is not',
       [{isSecurity: true}, {id: 'review#2', isSecurity: false}],
     ],
+    [
+      'the run holds a security finding on it that the fix does not target',
+      [{isSecurity: false}],
+      [{file: OTHER_MACHINERY_SCRIPT, id: 'review#9', isSecurity: true}],
+    ],
   ])(
     'the park reason for a refused unoffered path does not name the path when %s',
-    async (_kind, overrides) => {
+    async (_kind, overrides, held = []) => {
       commit(OTHER_MACHINERY_SCRIPT, 'echo one\n');
       const flow = driverChanged({isUncommitted: false});
+
+      flow.state.findings.push(...held.map((override) => finding(override)));
       let events = '';
 
       const result = await runLaterFix(

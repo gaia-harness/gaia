@@ -1,11 +1,11 @@
 /**
- * The summary comment's residuals list: every problem still in the code after
- * merge, one row each with its reason tag, then, on an unattended run only,
+ * The summary comment's residuals list: the problems still in the code after
+ * merge that the comment does not withhold as security, one row each with its
+ * reason tag, then, on an unattended run only,
  * the closing lines: one when `/gaia-residue` can offer a row, one when it
  * cannot. The keyed rows sit in the deferred and leftovers spans the residue tally reads; a row a person kept has no key
  * and sits outside both, so it never returns for triage.
  */
-import path from 'node:path';
 import {attributeBody, CANON_RESIDUALS} from '../residue/attribution.js';
 import {leftRowLines} from '../residue/left-row.js';
 import type {LeftRow} from '../residue/left-row.js';
@@ -15,24 +15,38 @@ import {
   residueText,
   SUMMARY_MARKER,
 } from '../residue/leftovers.js';
-import {acceptedDefects, findingsEnding, findingsOn} from './accept-defects.js';
 import type {AcceptedDefect} from './accept-defects.js';
-import {acceptKey, isAcceptedFinding} from './accept.js';
+import {isAcceptedFinding} from './accept.js';
+import {
+  hasEnded,
+  isKeyOf,
+  isShown,
+  isWithheld,
+  keptUncounted,
+  standingDefects,
+} from './comment-accepted.js';
 import {
   descriptionFindings,
   settlingOf,
   unfixedOutcomes,
 } from './comment-attention.js';
 import {deferredFindings, deferredSection} from './comment-deferred.js';
+import {rowLocation} from './comment-format.js';
 import {findingLabel, leftoverLabel} from './comment-labels.js';
 import type {ResidualCounts} from './comment-opening.js';
+import {
+  keptRowSecuritySet,
+  publicCarried,
+  publishedSecuritySet,
+} from './comment-withheld.js';
 import type {AuditSummary} from './comment.js';
+import {asPriorFinding} from './parked-minors.js';
 import {isTriagedTag, REASON_TAGS} from './reason-tags.js';
-import {carriedFindings} from './record-tier-fields.js';
+import {uncheckedPriors} from './record-tier-fields.js';
 import type {RecordFinding} from './record.js';
-import {comparableFile, runSecuritySet} from './run-security.js';
+import {hasSecurityWords, holdsSecurity, isCoveredBy} from './run-security.js';
 import {isStandingSecurity} from './security-record.js';
-import type {Finding} from './state.js';
+import type {Finding, Leftover} from './state.js';
 
 // One level under the comment's own heading.
 const RESIDUALS_HEADING = `#${CANON_RESIDUALS}`;
@@ -56,95 +70,6 @@ const acceptedRow = ({
   tag: REASON_TAGS.kept,
 });
 
-const hasEnded = (
-  summary: AuditSummary,
-  defect: AcceptedDefect,
-  ending: Finding['outcome']
-): boolean =>
-  findingsEnding(defect, summary.findings).some(
-    ({outcome}) => outcome === ending
-  );
-
-// The accepted defects that may still stand in the code: all but those this
-// run fixed.
-const standingDefects = (summary: AuditSummary): AcceptedDefect[] =>
-  acceptedDefects(settlingOf(summary)).filter(
-    (defect) => !hasEnded(summary, defect, 'fixed')
-  );
-
-// A rerun that ends on a person's accepts reruns no stage, so its kept
-// findings arrive only as accepts. A run that settles its leftovers lists an
-// accepted finding it raised again as a kept leftover, maybe under a new
-// summary, so the accept adds no row. A refuted one still gets its row on a
-// clean run: the challenger reads the accept as a ruling, so a refutation may
-// rest on the person's decision. A run that parks lists a refuted or unfixed
-// one in its own section, so the accept adds no second row; one that parks
-// before raising it keeps the accept's own row. A finding never counts as
-// showing accepts at several lines on one head (`findingsEnding`).
-const isShown = (summary: AuditSummary, defect: AcceptedDefect): boolean =>
-  findingsEnding(defect, summary.findings).some(
-    (finding) =>
-      (summary.verdict !== 'clean' &&
-        (finding.outcome === 'refuted' ||
-          unfixedOutcomes.has(finding.outcome))) ||
-      summary.leftovers.some(
-        (entry) =>
-          entry.tag === REASON_TAGS.kept &&
-          entry.path === (finding.file || '-') &&
-          entry.line === (finding.line ?? 0) &&
-          entry.summary === finding.summary
-      )
-  );
-
-const isKeyOf = ({accepts}: AcceptedDefect, id: string | undefined): boolean =>
-  accepts.some((accept) => acceptKey(accept) === id);
-
-// This run's security findings under the accepted words or their key, at any
-// severity and in any file.
-const securityFindingsOn = (
-  summary: AuditSummary,
-  defect: AcceptedDefect
-): Finding[] =>
-  summary.findings.filter(
-    (finding) =>
-      finding.isSecurity &&
-      (finding.summary === defect.accept.finding.summary ||
-        isKeyOf(defect, finding.id))
-  );
-
-// Whether a person accepted a finding under these words as security, on any
-// head and in any file. An accept that settles nothing here still counts.
-const isAcceptedAsSecurity = (summary: AuditSummary, words: string): boolean =>
-  [
-    ...summary.accepted,
-    ...(summary.everyAccept ?? []),
-    ...(summary.headAccepts ?? []),
-  ].some(({finding}) => finding.isSecurity && finding.summary === words);
-
-// Whether the accept's own kept row is withheld: a person accepted its words, or
-// the new ones this run raised it under, as security, or this run holds it as
-// security, by its file or by a finding on it. An accept keeps its file as
-// cited, with no tracked file, and `comparableFile` cuts some real paths short,
-// so a citation that contains a security file also counts: one too many
-// withheld is the safe direction.
-const isWithheld = (summary: AuditSummary, defect: AcceptedDefect): boolean => {
-  const {files, isEveryFile} = runSecuritySet(summary.findings);
-  const {file, summary: words} = defect.accept.finding;
-
-  return (
-    isEveryFile ||
-    files.has(comparableFile(file)) ||
-    [...files].some((securityFile) =>
-      path.posix.normalize(file).includes(securityFile)
-    ) ||
-    securityFindingsOn(summary, defect).length > 0 ||
-    [
-      words,
-      ...findingsOn(defect, summary.findings).map((finding) => finding.summary),
-    ].some((text) => isAcceptedAsSecurity(summary, text))
-  );
-};
-
 // A clean run lists its description findings in their own section, so an
 // accept on one listed there adds no kept row.
 const isListedDescription = (
@@ -152,7 +77,7 @@ const isListedDescription = (
   defect: AcceptedDefect
 ): boolean =>
   summary.verdict === 'clean' &&
-  descriptionFindings(summary, carriedFindings(summary)).some(
+  descriptionFindings(summary, publicCarried(summary)).some(
     // The same defect at any severity, or one this run settled under the
     // accept's echoed key, which `Settled by an earlier accept` pairs with the
     // accepted summary. Any other key match keeps the kept row, so a key
@@ -165,40 +90,122 @@ const isListedDescription = (
           isKeyOf(defect, finding.id)))
   );
 
-const keptRows = (summary: AuditSummary): LeftRow[] => [
-  ...summary.leftovers
-    .filter(
-      (entry) =>
-        !isTriagedTag(entry.tag) &&
-        !isAcceptedAsSecurity(summary, entry.summary)
-    )
-    .map((entry) => leftoverRow(entry, leftoverLabel(summary, entry))),
-  ...standingDefects(summary)
-    .filter(
-      (defect) =>
-        !isWithheld(summary, defect) &&
-        !hasEnded(summary, defect, 'disputed') &&
-        !isShown(summary, defect) &&
-        !isListedDescription(summary, defect)
-    )
-    .map(acceptedRow),
-];
+// The leftovers whose words are not a security finding's.
+const publicLeftovers = (summary: AuditSummary): Leftover[] => {
+  const set = publishedSecuritySet(summary);
+
+  return summary.leftovers.filter(
+    (entry) => !hasSecurityWords(set, entry.summary)
+  );
+};
+
+const rowKey = (location: string, words: string): string =>
+  `${location}\0${words}`;
 
 /**
- * The kept line, a count of the accepted findings the kept rows withhold: the
- * security ones, and any other, unless this run counts that one among its own
- * diverted findings.
+ * An earlier run's unfixed findings this run left unchecked and the comment
+ * withholds as security: the ones the set covers, or every one when this run
+ * raised a security finding, which empties the carried list
+ * (`carriedFindings`). No finding of this run counts them. One with a public
+ * leftover row is shown, not withheld, and one a person's accept settles is
+ * `keptSecurityLines`' to count.
  */
-export const keptSecurityLines = (summary: AuditSummary): string[] => {
-  const count = standingDefects(summary)
-    .filter(
-      (defect) =>
-        defect.accepts.some(({finding}) => finding.isSecurity) ||
-        (isWithheld(summary, defect) &&
-          !hasEnded(summary, defect, 'disputed') &&
-          !securityFindingsOn(summary, defect).some(isStandingSecurity))
+export const withheldPriors = (summary: AuditSummary): Finding[] => {
+  const set = publishedSecuritySet(summary);
+  const accepts = settlingOf(summary);
+  const dropsEveryPrior = holdsSecurity(summary.findings);
+  const shown = new Set(
+    publicLeftovers(summary).map((entry) =>
+      rowKey(`${entry.path}:${entry.line}`, entry.summary)
     )
-    .reduce((total, defect) => total + defect.count, 0);
+  );
+
+  return uncheckedPriors(summary)
+    .map(asPriorFinding)
+    .filter(
+      (finding) =>
+        (finding.outcome === 'deferred' ||
+          unfixedOutcomes.has(finding.outcome)) &&
+        (dropsEveryPrior || isCoveredBy(set, finding)) &&
+        !shown.has(rowKey(rowLocation(finding), finding.summary)) &&
+        !isAcceptedFinding(accepts, finding)
+    )
+    .map((finding) => ({...finding, isSecurity: true}));
+};
+
+/**
+ * The withheld security findings no accept settles that the record can hold
+ * only as a count. A park's stopping findings are left out: its rerun needs
+ * each accepted, and `keptSecurityLines` then counts them. An earlier run's
+ * finding the record still carries is not counted here.
+ */
+export const withheldStandingCount = (summary: AuditSummary): number => {
+  const accepts = settlingOf(summary);
+  const own = summary.findings.filter(
+    (finding) =>
+      isStandingSecurity(finding) &&
+      !isAcceptedFinding(accepts, finding) &&
+      !summary.stoppingFindings.some(
+        (stopping) =>
+          stopping.id === finding.id &&
+          stopping.file === finding.file &&
+          stopping.summary === finding.summary
+      )
+  );
+  const dropped =
+    holdsSecurity(summary.findings) ? withheldPriors(summary).length : 0;
+
+  return own.length + dropped + (summary.withheldDeferred ?? 0);
+};
+
+/**
+ * How many rows the comment withholds as security that no finding of this run
+ * counts, those an accepted park withheld included.
+ */
+export const withheldRowCount = (summary: AuditSummary): number => {
+  const set = publishedSecuritySet(summary);
+  const priors = withheldPriors(summary);
+  const counted = new Set(
+    [...summary.findings.filter(isStandingSecurity), ...priors].map((finding) =>
+      rowKey(rowLocation(finding), finding.summary)
+    )
+  );
+  const uncounted = summary.leftovers
+    .filter((entry) => hasSecurityWords(set, entry.summary))
+    .map((entry) => rowKey(`${entry.path}:${entry.line}`, entry.summary))
+    .filter((row) => !counted.has(row));
+
+  return (
+    priors.length + new Set(uncounted).size + (summary.withheldDeferred ?? 0)
+  );
+};
+
+const keptRows = (summary: AuditSummary): LeftRow[] => {
+  const set = keptRowSecuritySet(summary);
+
+  return [
+    ...publicLeftovers(summary)
+      .filter((entry) => !isTriagedTag(entry.tag))
+      .map((entry) => leftoverRow(entry, leftoverLabel(summary, entry))),
+    ...standingDefects(summary)
+      .filter(
+        (defect) =>
+          !isWithheld(summary, defect, set) &&
+          !hasEnded(summary, defect, 'disputed') &&
+          !isShown(summary, defect) &&
+          !isListedDescription(summary, defect)
+      )
+      .map(acceptedRow),
+  ];
+};
+
+/** The kept line: a count of the accepted findings only it reports (`keptUncounted`). */
+export const keptSecurityLines = (summary: AuditSummary): string[] => {
+  const set = keptRowSecuritySet(summary);
+  const count = standingDefects(summary).reduce(
+    (total, defect) => total + keptUncounted(summary, defect, set),
+    0
+  );
 
   if (count === 0) return [];
 
@@ -211,14 +218,15 @@ export const keptSecurityLines = (summary: AuditSummary): string[] => {
 /**
  * The whole list, spans last but for the closing lines: the residue tally reads
  * each span from its last marker, so no model-written text may follow one.
- * `carried` holds every finding a narrow run carried from an earlier run.
+ * `carried` holds the carried findings the comment may show (`publicCarried`).
  * `counts` is what the sentence under the comment's heading reports.
  */
 export const leftSection = (
   summary: AuditSummary,
   carried: readonly RecordFinding[]
 ): {counts: ResidualCounts; lines: string[]} => {
-  const {findings, isUnattended, leftovers: left, links} = summary;
+  const {findings, isUnattended, links} = summary;
+  const left = publicLeftovers(summary);
   const keptList = keptRows(summary);
   const kept = keptList.flatMap((row) => leftRowLines(row, links));
   const standing = standingDefects(summary).flatMap(({accepts}) => accepts);
@@ -252,7 +260,9 @@ export const leftSection = (
   // A security finding still in the code is listed only as a count, outside
   // this list, but the sentence may not then say nothing is left.
   const hasSecurityLeft =
-    keptSecurityLines(summary).length > 0 || findings.some(isStandingSecurity);
+    keptSecurityLines(summary).length > 0 ||
+    withheldRowCount(summary) > 0 ||
+    findings.some(isStandingSecurity);
   const severities = [
     ...keptList.map(({severity}) => severity),
     ...deferredFindings(findings, carried, isKept).map(

@@ -132,7 +132,7 @@ const RECORDS = '/main/.gaia/local/protected/audit';
 
 const raised = (
   id: string,
-  outcome: 'fixed' | 'open' | 'refuted'
+  outcome: 'fixed' | 'open' | 'recorded' | 'refuted'
 ): AuditSummary['findings'][number] => ({
   category: 'defect',
   failureScenario: 'f',
@@ -274,10 +274,79 @@ describe('what an earlier park left behind', () => {
     }
   );
 
-  test('a run cleared by accepts writes its own findings beside an unreadable record', () => {
+  test("a run cleared by accepts replaces the park's entry of a finding it proved the merge base has", () => {
     const effects = fakeEffects({onRun: github()});
 
-    effects.files.set(`${RECORDS}/security-12.json`, '{"findings":[');
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        findings: [raised('accepted', 'open'), raised('proven', 'open')],
+        reason: 'it stopped',
+        verdict: 'parked',
+      })
+    );
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        accepted: [
+          {
+            finding: {
+              file: 'src/accepted.ts',
+              id: 'accepted',
+              isSecurity: true,
+              number: 1,
+              severity: 'Major',
+              summary: 'accepted',
+            },
+            reason: 'by design',
+          },
+        ],
+        findings: [
+          {
+            ...raised('proven', 'recorded'),
+            preexisting: {
+              base: 'b'.repeat(40),
+              edits: [],
+              head: HEAD,
+              method: 'calls limit()',
+              results: {
+                base: 'present',
+                edited: 'absent',
+                empty: 'absent',
+                head: 'present',
+              },
+              script: '# harmless',
+            },
+          },
+        ],
+      })
+    );
+
+    const written = JSON.parse(
+      effects.files.get(`${RECORDS}/security-12.json`) ?? ''
+    ) as {findings: {id: string; proof?: {method: string}}[]};
+
+    expect(written.findings.map(({id, proof}) => [id, proof?.method])).toEqual([
+      ['accepted', undefined],
+      ['proven', 'calls limit()'],
+    ]);
+  });
+
+  // Like the real one, the fake reads no text for a file that is listed and
+  // cannot be opened.
+  test.each([
+    ['holding broken JSON', ['{"findings":['], ok()],
+    ['that cannot be opened', [], ok('security-12.json\n')],
+    ['in a folder that cannot be listed', [], fail('')],
+  ])('a run on accepts writes beside a record %s', (_name, texts, ls) => {
+    const effects = fakeEffects({
+      onRun: github(({command}) => (command === 'ls' ? ls : undefined)),
+    });
+
+    for (const text of texts) {
+      effects.files.set(`${RECORDS}/security-12.json`, text);
+    }
+
     publishVerdict(
       contextFor(effects),
       summary({
@@ -303,9 +372,7 @@ describe('what an earlier park left behind', () => {
     );
 
     expect(beside?.[1]).toContain('standing');
-    expect(effects.files.get(`${RECORDS}/security-12.json`)).toBe(
-      '{"findings":['
-    );
+    expect(effects.files.get(`${RECORDS}/security-12.json`)).toBe(texts[0]);
   });
 
   test("a run cleared by accepts adds its security findings to the park's record", () => {

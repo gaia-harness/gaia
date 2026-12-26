@@ -1,6 +1,7 @@
 /**
- * Checks a fix's uncommitted tree must pass before it commits. A failing
- * check abandons the fix, so its edits are reset and never pushed.
+ * Checks a fix's uncommitted tree must pass before it commits. A check that
+ * fails abandons the fix, so its edits are reset and never pushed, unless
+ * undoing a line-limit split makes it pass (`gateWithRepairs`).
  */
 import {createHash} from 'node:crypto';
 import path from 'node:path';

@@ -1,11 +1,13 @@
 import {describe, expect, test} from 'vitest';
 import {runFix} from '../fix.js';
 import {
+  commits,
   finding,
   fixer,
   flowContext,
   idle,
   newWorld,
+  ranGateSteps,
   scriptedCalls,
   sessionless,
   worldEffects,
@@ -77,6 +79,60 @@ describe('a security writer with no session to continue', () => {
     expect(context.state.fixes[0]?.outcome).toContain(
       'the security test writer started no session'
     );
+  });
+
+  test('a resumed writer whose second try named no session goes on with its own', async () => {
+    const world = newWorld({writerChecks: [1, 0]});
+    const effects = worldEffects(world);
+    const unnamed = sessionless(
+      writer(world, effects, {file: testFile, status: 'written'})
+    );
+
+    effects.files.set('/tree/apps/web/package.json', '{}');
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      (spec) => ({...unnamed(spec), isRetried: true}),
+    ]);
+    const outcome = await runFix(flowContext(effects, call), 'round-1', [
+      finding(),
+    ]);
+
+    expect(specs[2]?.resume).toBeDefined();
+    expect(outcome.isCommitted).toBe(true);
+  });
+
+  test('a writer that ran out of time twice abandons the fix, with no restart', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      () => ({isOk: false, isRetried: true, isTimedOut: true}),
+    ]);
+    const context = flowContext(effects, call);
+    const outcome = await runFix(context, 'round-1', [finding()]);
+
+    expect(specs).toHaveLength(2);
+    expect(outcome.isCommitted).toBe(false);
+    expect(context.state.fixes[0]?.outcome).toContain(
+      'the security test writer ran out of time'
+    );
+  });
+
+  test('a writer whose command may still be running parks the run', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      () => ({hasSurvivors: true, isOk: false, isTimedOut: true}),
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', [finding()])
+    ).rejects.toMatchObject({isUnfinishedOnly: true, verdict: 'parked'});
+    expect(specs).toHaveLength(2);
+    expect(commits(world)).toEqual([]);
+    expect(ranGateSteps(world)).toEqual([]);
   });
 
   test("a gate repair of the writer's test carries the task when the writer has no session", async () => {

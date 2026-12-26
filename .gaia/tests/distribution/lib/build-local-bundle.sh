@@ -43,7 +43,7 @@ if [ -n "$(git -C "$SOURCE_ROOT" status --porcelain --untracked-files=no)" ]; th
 fi
 
 if ! (cd "$SOURCE_ROOT" && bash "$FRESHNESS_CHECK") >&2; then
-  printf 'Refusing: the committed CLI bundles are stale; rebuild them with pnpm -C .gaia/cli bundle and commit.\n' >&2
+  printf 'Refusing: the CLI bundle freshness check failed; see its output above. If packages are out of date, run pnpm install; if the bundles are stale, rebuild them with pnpm -C .gaia/cli bundle and commit.\n' >&2
   exit 1
 fi
 

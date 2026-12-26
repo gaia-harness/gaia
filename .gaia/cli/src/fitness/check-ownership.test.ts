@@ -102,7 +102,7 @@ describe('gaia fitness check on third-party and untracked files', () => {
     };
   };
 
-  /** Writes a skill with the same defect after the commit, so git does not track it. */
+  /** Writes a skill with the same defect after the files are staged, so git does not track it. */
   const addUntrackedSkill = (root: string): void => {
     const absolute = path.join(root, untrackedSkill);
 

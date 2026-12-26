@@ -21,7 +21,9 @@
 #   0   GREEN         --until-green only: required checks passed, ready to merge
 #   3   CONFLICTING   the base branch conflicts with the pull request
 #   4   CHECK_FAILED  a REQUIRED check failed or was cancelled
-#   5   TIMEOUT       the attempt bound was spent with the pull request still open
+#   5   TIMEOUT       the attempt bound was spent with the pull request still open,
+#                     or, with --until-green, the base branch declares no
+#                     required check, which ends the wait at once
 #   6   CLOSED        the pull request was closed without merging
 #   2   a refusal rather than a verdict: a usage error, no gh on PATH, or a gh
 #       that never answered across the whole bound (see $reads_ok below)
@@ -334,6 +336,11 @@ while [ "$attempt" -lt "$ATTEMPTS" ]; do
     break
   fi
 
+  # The declared set is read once and held, so an empty one can never turn green.
+  if [ "$DECLARED_REQUIRED" = "[]" ]; then
+    break
+  fi
+
   # Sleep between reads, never after the last one: a bound of N attempts owes
   # N-1 waits, and sleeping after the final read would add the interval to
   # every timeout for nothing.
@@ -386,7 +393,7 @@ case "$verdict" in
     ;;
   *)
     printf '%s: PR #%s was still open after %s attempt(s) %s second(s) apart.\n' \
-      "$PROGRAM_NAME" "$PR" "$ATTEMPTS" "$INTERVAL" >&2
+      "$PROGRAM_NAME" "$PR" "$attempt" "$INTERVAL" >&2
     printf 'This is not a failure, and it is not a report that a merge is pending: this\n' >&2
     printf 'script queues no merge and reads none, so both states arrive here alike. A\n' >&2
     printf 'merge queued with --auto completes when its checks pass; with none queued,\n' >&2

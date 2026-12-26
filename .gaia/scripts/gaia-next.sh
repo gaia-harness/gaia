@@ -367,7 +367,11 @@ debt() {
   if ! jq -e 'type == "array"' "$backlog_file" >/dev/null 2>&1; then
     next_fail "--backlog is not a readable JSON array: $backlog_file"
   fi
-  candidates="$(jq -r '.candidates | if type == "array" then .[] else error end' "$report_file" 2>/dev/null)" ||
+  # An empty file is what a refused backlog pass leaves. Slurped, because jq 1.6
+  # exits 0 on no input, which would read as no candidates.
+  jq -es 'length == 1 and (.[0].candidates | type == "array")' "$report_file" >/dev/null 2>&1 ||
+    next_fail "--report has no candidates array: $report_file"
+  candidates="$(jq -r '.candidates[]' "$report_file")" ||
     next_fail "--report has no candidates array: $report_file"
   body_file="$(mktemp "${TMPDIR:-/tmp}/gaia-next.XXXXXX")" || next_fail "cannot create a temporary file"
   trap 'rm -f "$body_file"' EXIT

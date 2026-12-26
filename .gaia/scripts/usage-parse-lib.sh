@@ -16,7 +16,11 @@
 # GAIA_USAGE_SEGMENT_JQ applies the high-water filter, the trailing-group
 # holdback, dedup, keying, and the split-point grouping. Split points are the
 # session's declare and close bindings in usage.jsonl, and the file's own
-# start and research events. Every segment row carries $agent_type, and $agent_id
+# start and research events. $prompt_limits maps a model to its price limits in
+# prompt tokens; a model's buckets hold, under over_prompt_tokens.<limit>, the
+# share of its calls whose own prompt was longer, which is part of the totals
+# beside it. fresh_input stays the first key of a model's buckets, because the
+# readouts' memo scan matches on it. Every segment row carries $agent_type, and $agent_id
 # when it is non-empty (a sidecar's), and ends with `act`: a main file's first
 # segment of a range holds the activity facts object (b, e, o, c, w, q, r, d;
 # b in epoch ms, every other time an integer whole-second offset from b, openers
@@ -128,6 +132,11 @@ def add_buckets($added):
   {fresh_input: (.fresh_input + $added.fresh_input), cache_write_5m: (.cache_write_5m + $added.cache_write_5m),
    cache_write_1h: (.cache_write_1h + $added.cache_write_1h), cache_read: (.cache_read + $added.cache_read),
    output: (.output + $added.output)};
+def prompt_tokens: .fresh_input + .cache_write_5m + .cache_write_1h + .cache_read;
+def add_call($added; $limits):
+  . + add_buckets($added)
+  | reduce ($limits[] | select(($added | prompt_tokens) > .) | tostring) as $limit (.;
+      .over_prompt_tokens[$limit] |= ((. // zero_buckets) | add_buckets($added)));
 def fresh($seen; $high_water_timestamp):
   (.id == null or ($seen[.id] | not)) and ($high_water_timestamp == null or .ts == null or .ts >= $high_water_timestamp);
 # The facts object for a range of committed fact items (file order), or null
@@ -196,8 +205,8 @@ $extraction[0] as $extracted
 | [$groups | to_entries[] | .key as $group_index | .value | {schema_version: 1, kind: "segment", key: .[0].key, session_id: $file_session_id, inherit: .[0].inherit,
     first_ts: ([.[].ts | strings] | min), last_ts: ([.[].ts | strings] | max),
     messages: ([.[].id] | unique | length),
-    by_model: (reduce .[] as $entry ({}; ($entry.model // "unknown") as $model | .[$model] = ((.[$model] // zero_buckets) | add_buckets($entry.token_buckets)))
-      | with_entries(select(([.value[]] | add) > 0))),
+    by_model: (reduce .[] as $entry ({}; ($entry.model // "unknown") as $model | .[$model] = ((.[$model] // zero_buckets) | add_call($entry.token_buckets; $prompt_limits[$model] // [])))
+      | with_entries(select(([.value[] | numbers] | add) > 0))),
     agent_type: $agent_type} + (if $agent_id == "" then {} else {agent_id: $agent_id} end)
     + {act: (if $group_index == 0 and $activity != null then $activity else 0 end)}] as $segments
 | [$committed_events | sort_by(.line_number)[]

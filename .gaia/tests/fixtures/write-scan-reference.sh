@@ -1,15 +1,17 @@
 # shellcheck shell=bash
-# shellcheck disable=SC2034,SC2206,SC2207 # frozen code, kept byte-for-byte apart from the old_ prefix
+# shellcheck disable=SC2034,SC2206,SC2207 # frozen code, kept as it was apart from the old_ names
 #
 # Frozen reference for .gaia/tests/hooks/write-scan-equivalence.bats: the shell
 # readings the attended write guards run (shell_scan, the write-target
-# tokenizer and walk, gaia_safe_read_words) as they were before their rewrite
-# for speed. Each function is renamed with an old_ prefix and calls only the
-# old_ copies and the live helpers the rewrite left alone. The suite feeds the
-# live and frozen functions the same inputs and fails on any difference in
-# their output, so the rewrite is held to what the guards read before. Never
-# edit a function body here: a reference that follows the live code proves
-# nothing. Delete the file with the suite once the readings change on purpose.
+# tokenizer and walk, gaia_safe_read_words, runs_guarded_script and the segment
+# split it walks) as they were before their rewrite for speed. Each function
+# carries an old_ prefix and calls only the old_ copies and the live helpers the
+# rewrite left alone; old_gaia_safe_read_segments holds the split that stood
+# inline in runs_guarded_script. The suite feeds the live and frozen functions
+# the same inputs and fails on any difference in their output, so the rewrite is
+# held to what the guards read before. Never edit a function body here: a
+# reference that follows the live code proves nothing. Delete the file with the
+# suite once the readings change on purpose.
 #
 # Maintainer-only: .gaia/tests is release-excluded wholesale.
 
@@ -347,5 +349,77 @@ old_gaia_bash_command_writes_target() {
     i=$((i + 1))
   done
 
+  return 1
+}
+
+old_gaia_safe_read_segments() {
+  local segments command_line="$1"
+  segments="${command_line//\$\(/$'\n'}"
+  segments="${segments//[;&|\`()]/$'\n'}"
+  gaia_safe_read_lines "$segments"
+}
+
+old_runs_guarded_script() {
+  local command_line="$1" matcher="${2:-guarded_script_kind}" segments segment words word_index count word
+  local -a segment_lines
+  if [ "$matcher" = guarded_script_kind ] || [ "$matcher" = context_writer_execute_matcher ] || [ "$matcher" = context_writer_source_matcher ]; then
+    case "$matcher" in
+      guarded_script_kind)
+        case "$command_line" in
+          *audit-loop-grant.sh* | *state-reaper*) ;;
+          *) return 1 ;;
+        esac
+        ;;
+      *)
+        case "$command_line" in
+          *gaia-statusline.sh* | *context-reading.sh* | *context-checkpoint-lib.sh* | *context-any-age-lib.sh* | *gaia-next-handoff-lib.sh* | *rate-limits-lib.sh* | *usage.sh*) ;;
+          *) return 1 ;;
+        esac
+        ;;
+    esac
+    # A heredoc body the walker proves is data (a `cat` or `tee` into a file)
+    # is text, not commands; its lines would otherwise each read as a segment.
+    # A missing walker or an abstention leaves the body judged.
+    case "$command_line" in
+      *'<<'*)
+        if ! type gaia_verb_arm_view >/dev/null 2>&1; then
+          # shellcheck source=verb-arming-walk.sh
+          [ -f "${BASH_SOURCE[0]%/*}/verb-arming-walk.sh" ] && . "${BASH_SOURCE[0]%/*}/verb-arming-walk.sh" 2>/dev/null
+        fi
+        if type gaia_verb_arm_view >/dev/null 2>&1 && gaia_verb_arm_view "$command_line"; then
+          command_line="$GAIA_VERB_ARM_VIEW"
+        fi
+        ;;
+    esac
+  fi
+  segments="${command_line//\$\(/$'\n'}"
+  segments="${segments//[;&|\`()]/$'\n'}"
+  gaia_safe_read_lines "$segments" || return 0
+  segment_lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for segment in ${segment_lines[@]+"${segment_lines[@]}"}; do
+    old_gaia_safe_read_words "$segment" || return 0
+    words=(${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"})
+    count=${#words[@]}
+    [ "$count" -gt 0 ] || continue
+    word_index=0
+    while [ "$word_index" -lt "$count" ]; do
+      word="${words[$word_index]//\"/}"
+      word="${word//\'/}"
+      words[word_index]="$word"
+      word_index=$((word_index + 1))
+    done
+    words_run_guarded_script "$matcher" && return 0
+
+    old_shell_scan "$segment"
+    words=()
+    count=${#SCAN_WORDS[@]}
+    word_index=0
+    while [ "$word_index" -lt "$count" ]; do
+      words[word_index]="${SCAN_WORDS[$word_index]}"
+      word_index=$((word_index + 1))
+    done
+    [ "$count" -gt 0 ] || continue
+    words_run_guarded_script "$matcher" && return 0
+  done
   return 1
 }

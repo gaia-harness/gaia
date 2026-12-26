@@ -18,43 +18,8 @@
 # the quotes sit inside the token rather than around it.
 
 setup() {
-  . "$BATS_TEST_DIRNAME/helpers/run-hook.sh"
-  HOOKS_SOURCE_DIRECTORY=$(cd "$BATS_TEST_DIRNAME/../../../.claude/hooks" && pwd)
-  HOOK_ABSOLUTE_PATH="$HOOKS_SOURCE_DIRECTORY/block-rm-rf.sh"
-  SETTINGS_ABSOLUTE_PATH="${HOOKS_SOURCE_DIRECTORY%/hooks}/settings.json"
-  # The session-scratchpad root follows CLAUDE_CODE_TMPDIR, and a session running
-  # this suite may export one, so every case starts from the /tmp default and a case
-  # that needs another root exports it itself.
-  unset CLAUDE_CODE_TMPDIR
-  CURRENT_USER_ID=$(id -u)
-  SESSION_SCRATCHPAD="/private/tmp/claude-$CURRENT_USER_ID/-Users-you-projects-my-app/0b7c9e2a-1111-2222-3333-444455556666/scratchpad"
-}
-
-# Every payload here is about quoting, so the command text must reach the hook
-# byte-for-byte: delivery goes through `invoke_hook` (helpers/run-hook.sh)
-# rather than any local variant. Payloads are written in single quotes so
-# `$HOME` stays the literal 5-character string the guard must match, never this
-# machine's home.
-run_hook_bash() {
-  local command="$1"
-  local json
-  json=$(jq -n --arg command "$command" '{tool_name: "Bash", tool_input: {command: $command}}')
-  invoke_hook "$json" "$HOOK_ABSOLUTE_PATH"
-}
-
-# expect_rm_verdict <case label> <deny|allow> <command> [needle ...] [--absent needle ...]
-# One case-table row: runs the hook on <command>, then checks its verdict and
-# that each needle is in the output (or, after --absent, is not). A needle pins
-# the deny to its *stated* reason: without one, a target denied by the wrong
-# case arm (say, `$HOME` caught by the absolute-path arm) still reads as a pass.
-# Rows run as `expect_rm_verdict ... || failed=1`, and a `||` caller switches off
-# errexit inside the function, so every check returns 1 explicitly and names
-# its case.
-expect_rm_verdict() {
-  local label=$1 verdict=$2
-  run_hook_bash "$3"
-  shift 3
-  check_rm_verdict "$label" "$verdict" "$@"
+  . "$BATS_TEST_DIRNAME/helpers/rm-guard.sh"
+  rm_guard_setup
 }
 
 # The same row, run against the fixture main checkout (run_fixture_main_rmrf).
@@ -63,34 +28,6 @@ expect_fixture_rm_verdict() {
   run_fixture_main_rmrf "$3"
   shift 3
   check_rm_verdict "$label" "$verdict" "$@"
-}
-
-# check_rm_verdict <case label> <deny|allow> [needle ...] [--absent needle ...]
-# Judges the last `run`: exit 0, the expected verdict, then the needles.
-check_rm_verdict() {
-  local label=$1 verdict=$2 needle mode=present
-  shift 2
-  if [ "$status" -ne 0 ]; then
-    echo "case '$label': status $status, output: $output"
-    return 1
-  fi
-  if grep -qF -- '"permissionDecision": "deny"' <<<"$output"; then
-    [ "$verdict" = deny ] || { echo "case '$label': expected allow, got deny: $output"; return 1; }
-  else
-    [ "$verdict" = allow ] || { echo "case '$label': expected deny, got allow: $output"; return 1; }
-  fi
-  for needle in "$@"; do
-    if [ "$needle" = --absent ]; then
-      mode=absent
-      continue
-    fi
-    if [ "$mode" = present ]; then
-      grep -qF -- "$needle" <<<"$output" || { echo "case '$label': missing '$needle' in: $output"; return 1; }
-    else
-      grep -qF -- "$needle" <<<"$output" && { echo "case '$label': unexpected '$needle' in: $output"; return 1; }
-    fi
-  done
-  return 0
 }
 
 # expect_helper_result <case label> <status|-> <output|-> <function> [argument ...]
@@ -160,7 +97,7 @@ expect_helper_result() {
   expect_rm_verdict "the absolute-path traversal denial states its reason" deny 'rm -rf /tmp/../etc' "Its '..' segment makes it resolve somewhere its spelling does not name." || failed=1
   expect_rm_verdict "the \$HOME denial states its reason" deny 'rm -rf ~' 'The home directory holds far more than this repository, and git history cannot restore what it holds outside it. Name the target by a repository-relative path instead.' || failed=1
   expect_rm_verdict "the cwd denial states its reason" deny 'rm -rf .' 'It asks to wipe the whole working directory, .git and .claude included.' || failed=1
-  expect_rm_verdict "the unscoped-glob denial states its reason" deny 'rm -rf *' 'It removes every file and folder in the working directory that is not hidden.' || failed=1
+  expect_rm_verdict "the unscoped-glob denial states its reason" deny 'rm -rf *' 'It matches every folder in the working directory that is not hidden' || failed=1
   expect_rm_verdict "the .git denial states its reason" deny 'rm -rf .git' "It holds the repository's history and refs, and a commit not yet pushed exists nowhere else." || failed=1
   # Proves the second segment is what fired, not an accidental match on the first.
   expect_rm_verdict "a chained dangerous segment denies via the target's own arm" deny 'rm -rf dist && rm -rf .git' 'BLOCKED: rm -rf of .git is forbidden.' || failed=1
@@ -329,6 +266,40 @@ t' || failed=1
   [ "$failed" -eq 0 ]
 }
 
+@test "a trailing slash on a target does not change its verdict" {
+  local failed=0 row target verdict slash
+  # Every combination of a target and the slash that shell completion adds.
+  for row in 'deny node_modules' 'deny a/node_modules' 'deny ./a/node_modules' 'deny *' 'deny ./*' 'deny .' \
+    'deny .git' 'deny .claude' 'deny ~' 'deny $HOME' 'deny $PWD' 'deny /etc' \
+    'allow a/node_modules/x' 'allow a/node_modules_backup' 'allow dist' \
+    'allow /Users/you/projects/my-app/dist/node_modules'; do
+    verdict=${row%% *}
+    target=${row#* }
+    for slash in '' /; do
+      expect_rm_verdict "$target$slash" "$verdict" "rm -rf $target$slash" || failed=1
+    done
+  done
+  # A */ also closes a block comment.
+  expect_rm_verdict "a one-line block comment" allow "cat > a.js <<'E'"$'\n''/* run rm -rf dist */'$'\n'E || failed=1
+  expect_rm_verdict "a block comment opened on an earlier line" allow \
+    "cat > a.js <<'E'"$'\n''/**'$'\n'' * rm -rf dist */'$'\n'E || failed=1
+  for target in 'run(); ' 'x := 1 ' 'run(a, ' 'type A = [ ' '<p>{' "a = '" 'a = "' '<p>'; do
+    expect_rm_verdict "a block comment after $target" allow \
+      "cat > a.js <<'E'"$'\n'"$target/* rm -rf dist */"$'\n'E || failed=1
+  done
+  expect_rm_verdict "a glob over folders beside a path that ends in /*" deny 'ls a/*; rm -rf */' || failed=1
+  expect_rm_verdict "a glob over folders after a glob over the root" deny 'ls /*; rm -rf */' || failed=1
+  expect_rm_verdict "a glob over folders after a quoted /*" deny "git sparse-checkout set '/*'; rm -rf */" || failed=1
+  expect_rm_verdict "a glob over folders before a glob over the root" deny 'rm -rf */; ls /*' || failed=1
+  expect_rm_verdict "a glob over folders after a here-string that holds /*" deny "cat <<< '/*'; rm -rf */" || failed=1
+  expect_rm_verdict "a glob over folders after a quoted /* and a heredoc" deny \
+    "ls '/*'; cat <<'E'"$'\n'a$'\n'E$'\n''rm -rf */' || failed=1
+  expect_rm_verdict "a block comment that starts with the rm" allow "cat > a.js <<'E'"$'\n''/*rm -rf dist */'$'\n'E || failed=1
+  expect_rm_verdict "a block comment after an rm on the same line" allow \
+    "cat > a.js <<'E'"$'\n''// rm -rf dist (/* note */ x)'$'\n'E || failed=1
+  [ "$failed" -eq 0 ]
+}
+
 @test "a quoted separator before the target does not hide it" {
   local failed=0
   # denied: a quoted ; & or | in an operand:
@@ -402,7 +373,7 @@ t' || failed=1
   # Bash strips a backslash before an ordinary character, so `r\m` IS `rm`, the
   # same defect as the quote-split spellings and the same fix.
   expect_rm_verdict "r\\\\m -rf / (backslash-split command word) is denied" deny 'r\m -rf /' 'rm -rf of absolute path' || failed=1
-  # The command-word rule has to hold at all three `rm`-matching sites, not just
+  # The command-word rule has to hold at every `rm`-matching site, not just
   # the two greps. The quoted-separator walk is gated on the command looking like
   # an `rm` at all, so a gate that only knows the literal lowercase spelling skips
   # the walk here, segment extraction then stops at the quoted `;`, and the target
@@ -749,12 +720,13 @@ EOF' || failed=1
 
 # --- the walk's position-preserving invariant, asserted directly ---
 #
-# The `*rm*` fast-path gate skips the quoted-separator walk for any command whose
-# raw text holds no `rm`. That skip is a no-op ONLY because the walk is
-# position-preserving: it writes every character back into its own slot and the
-# only byte it ever writes is a space, so it can never close a gap and manufacture
-# an `rm` the raw text lacked. A deletion could: a quoted `r;m` would close up into
-# `rm`.
+# The fast-path gate skips the quoted-separator walk for any command whose text
+# holds no `rm` with whitespace or a separator after it. That skip is a no-op ONLY
+# because the walk is position-preserving: it writes every character back into its
+# own slot and changes one only to a space, so it can never close a gap and
+# manufacture an `rm` the raw text lacked. A deletion could: a quoted `r;m` would close up into `rm`.
+# The cases below cover the walked text. The lines a second argument adds are safe
+# for another reason: they keep the delimiters of each substitution they empty.
 #
 # Nothing above can catch a regression here. Substitution-plus-gate and
 # deletion-plus-gate return identical verdicts on every command a caller could
@@ -982,10 +954,9 @@ run_fixture_main_rmrf() {
 #
 # The guard resolves .gaia/scripts/main-root-lib.sh and state-registry-lib.sh
 # off BASH_SOURCE to read the scratch whitelist, under the `set -euo pipefail`
-# at :269. That errexit sits inside main(), which is a function rather than a
-# subshell, so an abort there IS the hook's exit -- and exit 2 is the
-# PreToolUse deny code, refusing every Bash tool call rather than the rm
-# footguns alone.
+# in `main`. That is a function rather than a subshell, so an abort there IS
+# the hook's exit -- and exit 2 is the PreToolUse deny code, refusing every
+# flagged rm, the allowed targets included.
 #
 # Expressing this needs a COPY of the hook in a tree the test controls, since
 # the real $HOOK_ABSOLUTE_PATH always resolves the real checkout's libs. Pinned to stock
@@ -1106,6 +1077,23 @@ run_staged_rmrf() {
   run bash -c 'cd "$1" && printf %s "$2" | bash "$3"' _ "$BATS_TEST_TMPDIR" "$payload" "$scratch_hooks/block-rm-rf.sh"
   [ "$status" -eq 2 ] || { echo "case 'lib/hook-payload.sh absent': status $status, output: $output"; failed=1; }
   grep -qF 'BLOCKED: block-rm-rf.sh cannot load lib/hook-payload.sh' <<<"$output" || { echo "case 'lib/hook-payload.sh absent': library not named: $output"; failed=1; }
+  # One of the guard's own three libraries: a flagged rm is refused, and the
+  # command that restores the library is not.
+  local library
+  for library in rm-command-text rm-scratch-paths rm-target-verdict; do
+    cp -R "$hooks_directory/." "$scratch_hooks/"
+    rm -f "$scratch_hooks/lib/$library.sh"
+    payload=$(jq -nc --arg command 'rm -rf dist' '{tool_name: "Bash", tool_input: {command: $command}}')
+    run bash "$scratch_hooks/block-rm-rf.sh" <<<"$payload"
+    [ "$status" -eq 2 ] || { echo "case '$library absent, rm': status $status, output: $output"; failed=1; }
+    grep -qF "cannot load lib/$library.sh" <<<"$output" || { echo "case '$library absent, rm': library not named: $output"; failed=1; }
+    payload=$(jq -nc --arg command "cp source/$library.sh .claude/hooks/lib/" '{tool_name: "Bash", tool_input: {command: $command}}')
+    run bash "$scratch_hooks/block-rm-rf.sh" <<<"$payload"
+    [ "$status" -eq 0 ] || { echo "case '$library absent, cp': status $status, output: $output"; failed=1; }
+    payload=$(jq -nc --arg command 'terraform plan' '{tool_name: "Bash", tool_input: {command: $command}}')
+    run bash "$scratch_hooks/block-rm-rf.sh" <<<"$payload"
+    [ "$status" -eq 0 ] || { echo "case '$library absent, word ending in rm': status $status, output: $output"; failed=1; }
+  done
   [ "$failed" -eq 0 ]
 }
 

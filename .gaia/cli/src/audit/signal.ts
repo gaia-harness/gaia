@@ -4,12 +4,13 @@
  * the audit's own machinery; changed paths or an enforcement list that cannot
  * be read; a Critical or Major the default audit did not fix or refute, other
  * than one a person's accept settled or a recorded sibling;
- * or any security finding. The classes are read from the
+ * or any finding the security handling holds. The classes are read from the
  * merge-base copy, so a branch cannot switch off its own offer, and an edit
  * to them takes effect only once it merges.
  */
 import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
+import {publicName} from './challenge.js';
 import type {Effects} from './effects.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
 import {
@@ -24,6 +25,7 @@ import {
   PATH_CLASSES_FILE,
   readPathClasses,
 } from './path-classes.js';
+import {isHeldAsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor} from './state.js';
 
@@ -72,7 +74,13 @@ export const signalFileProblem = (
   return result.ok ? undefined : result.message;
 };
 
-const specialistGlobs = (context: FlowContext): readonly string[] => {
+/** What reading the changed paths needs; the question before a run has no more. */
+export type SignalPathContext = Pick<
+  FlowContext,
+  'auditFolder' | 'base' | 'effects' | 'machineryRoot' | 'root'
+>;
+
+const specialistGlobs = (context: SignalPathContext): readonly string[] => {
   const result = readPathClasses(context.effects, context.machineryRoot);
 
   if (!result.ok) throw new Error(result.message);
@@ -82,7 +90,7 @@ const specialistGlobs = (context: FlowContext): readonly string[] => {
 
 /** Whether a changed path fires the offer on its own. */
 export const signalPathMatcher = (
-  context: FlowContext,
+  context: SignalPathContext,
   enforcementPaths: readonly string[] | undefined
 ): ((file: string) => boolean) => {
   const configured = globMatcher(specialistGlobs(context));
@@ -91,18 +99,42 @@ export const signalPathMatcher = (
   return (file) => configured(file) || enforced.has(file) || isMachinery(file);
 };
 
-const firedPathsOf = (
-  context: FlowContext,
-  enforcementPaths: readonly string[] | undefined
-): string[] | undefined => {
+/**
+ * The path half of the offer, which needs no run: the changed paths that fire
+ * it, undefined when the diff was unreadable, and a sentence for each input
+ * that could not be read. The question before a run and the offer after one
+ * both use it. `unlistedPaths` holds every changed path when the enforcement
+ * list could not be read, since any of them may be on it.
+ */
+export const specialistPathSignal = (
+  context: SignalPathContext
+): {
+  firedPaths: string[] | undefined;
+  unlistedPaths: string[];
+  unread: string[];
+} => {
+  const enforcementPaths = tryReadEnforcementPaths(context);
   const changed = changedPaths(context, `${context.base}...HEAD`);
+  const firedPaths = changed?.filter(
+    signalPathMatcher(context, enforcementPaths)
+  );
 
-  return changed?.filter(signalPathMatcher(context, enforcementPaths));
+  return {
+    firedPaths,
+    unlistedPaths: enforcementPaths === undefined ? (changed ?? []) : [],
+    // An unread list fires: a changed path on it would otherwise go unoffered.
+    unread: [
+      ...(firedPaths === undefined ?
+        ['the changed paths could not be read']
+      : []),
+      ...(enforcementPaths === undefined ?
+        ['the enforcement list could not be read']
+      : []),
+    ],
+  };
 };
 
-const pathReasons = (fired: readonly string[] | undefined): string[] => {
-  if (fired === undefined) return ['the changed paths could not be read'];
-
+const pathReasons = (fired: readonly string[]): string[] => {
   const named = fired
     .slice(0, MAXIMUM_NAMED_PATHS)
     .map((file) => `${file} changed`);
@@ -135,29 +167,32 @@ export const isSettledOutsideRun = (
 
 // A requirement conflict the judge settled by the brief's quoted precedence
 // needs no specialist audit either; a fixer's dispute the brief settled still
-// does. A security finding is never settled that way: it fires by its own
-// count below.
+// does. A finding the security handling holds is never settled that way: it
+// fires by its own count below.
 const isUnresolvedSevere = (finding: Finding): boolean =>
-  !finding.isSecurity &&
   isCriticalOrMajor(finding) &&
   !resolvedOutcomes.has(finding.outcome) &&
   finding.isPrecedenceSettled !== true;
 
+// `wiki/concepts/PR Merge Workflow.md` tells a finding's reason from a path's
+// by this start, to ask again after a no: every finding reason keeps it, and no
+// other reason takes it.
+const FINDING_REASON_START = 'the review';
+
 const findingReasons = (
   unresolved: readonly Finding[],
-  findings: readonly Finding[]
+  security: number
 ): string[] => {
   const severe = unresolved.map(
     (finding) =>
-      `the review left a ${finding.severity} unfixed (${finding.outcome}): ${finding.id}`
+      `${FINDING_REASON_START} left a ${finding.severity} unfixed (${finding.outcome}): ${publicName(finding)}`
   );
-  const security = findings.filter((finding) => finding.isSecurity).length;
 
   // A security finding's detail stays in the local record.
   return security > 0 ?
       [
         ...severe,
-        `the review raised ${security} security finding${security === 1 ? '' : 's'}`,
+        `${FINDING_REASON_START} raised ${security} security finding${security === 1 ? '' : 's'}`,
       ]
     : severe;
 };
@@ -172,19 +207,22 @@ export const specialistAuditSignal = (
   context: FlowContext,
   findings: readonly Finding[]
 ): SpecialistAuditSignal => {
-  const enforcementPaths = tryReadEnforcementPaths(context);
-  const firedPaths = firedPathsOf(context, enforcementPaths);
+  const {firedPaths, unread} = specialistPathSignal(context);
+  // One marked only by a security finding's words counts like any other finding.
+  const runFindings = [...context.state.findings, ...findings];
+  const held = new Set(
+    findings.filter((finding) => isHeldAsSecurity(runFindings, finding))
+  );
   const unresolved = findings.filter(
     (finding) =>
-      isUnresolvedSevere(finding) && !isSettledOutsideRun(context, finding)
+      !held.has(finding) &&
+      isUnresolvedSevere(finding) &&
+      !isSettledOutsideRun(context, finding)
   );
-  // An unread list fires: a changed path on it would otherwise go unoffered.
   const reasons = [
-    ...pathReasons(firedPaths),
-    ...(enforcementPaths === undefined ?
-      ['the enforcement list could not be read']
-    : []),
-    ...findingReasons(unresolved, findings),
+    ...pathReasons(firedPaths ?? []),
+    ...unread,
+    ...findingReasons(unresolved, held.size),
   ];
 
   return {
@@ -194,7 +232,7 @@ export const specialistAuditSignal = (
         (finding) => finding.severity === 'Critical'
       ),
       major: countWhere(unresolved, (finding) => finding.severity === 'Major'),
-      security: countWhere(findings, (finding) => finding.isSecurity),
+      security: held.size,
     },
     firedPaths,
     isFired: reasons.length > 0,

@@ -9,7 +9,7 @@ import {
   severities,
   tiers,
 } from './state.js';
-import type {Leftover} from './state.js';
+import type {FlowContext, Leftover} from './state.js';
 
 // Typed against the rubric, which cannot be imported here (it imports this
 // module), so a criterion added or dropped there fails the type check.
@@ -119,7 +119,7 @@ export const auditRecordSchema = z.strictObject({
       })
     )
     .optional(),
-  /** The earlier head a delta or prose run planned from. */
+  /** The earlier head, or the merge base, a delta or prose run planned from. */
   ancestor: sha.optional(),
   audit_folder: z.string(),
   base: z.string(),
@@ -141,8 +141,11 @@ export const auditRecordSchema = z.strictObject({
   park: z
     .strictObject({
       findings: z.array(recordFindingSchema).optional(),
+      /** That park came before the wording check of the whole branch had run. */
+      is_wording_unread: z.literal(true).optional(),
       leftovers: recordLeftoversSchema.optional(),
       route: z.literal(recordRoutes),
+      withheld_deferred: z.number().int().positive().optional(),
     })
     .optional(),
   pr: z.number().int().positive(),
@@ -151,9 +154,35 @@ export const auditRecordSchema = z.strictObject({
   pr_reviewed_head: sha.optional(),
   reason: z.string(),
   /**
-   * The run's first review finished and it raised no security finding, so
-   * the pull request up to `reviewed_head` was reviewed and a later run may
-   * start there.
+   * The findings not about wording that the records this one replaced at the
+   * same head left, fixed or standing, less those a clean code review among
+   * them settled. Only the choice of the wiki wording route reads them.
+   */
+  replaced_findings: z.array(recordFindingSchema).optional(),
+  /**
+   * When the newest clean code review among the records this one replaced at
+   * the same head was written: it still settles what other records left. Only
+   * the choice of the wiki wording route reads it.
+   */
+  replaced_review_at: z.iso.datetime().optional(),
+  /**
+   * A record this one replaced at the same head could not be read, or named no
+   * findings or tier, so what it left is unknown until a code review ends
+   * clean. Only the choice of the wiki wording route reads it.
+   */
+  replaced_unreadable: z.literal(true).optional(),
+  /**
+   * A record this one replaced at the same head named no tier, so its driver
+   * wrote no security-seen marker. No later run narrows its plan, whatever a
+   * code review has read since.
+   */
+  replaced_untiered: z.literal(true).optional(),
+  /**
+   * The run's first review finished, and so did the specialist review of a
+   * default run that escalated, with no security finding raised and HEAD not
+   * moved during the run: the pull request up to `reviewed_head` was reviewed
+   * and a later run may start there, unless this run was a wording check of the
+   * whole branch.
    */
   reviewed: z.boolean().optional(),
   reviewed_head: sha.optional(),
@@ -164,14 +193,97 @@ export const auditRecordSchema = z.strictObject({
   verdict: z.literal(recordVerdicts),
   /** The run's wall time in seconds, as the summary comment reports it. */
   wall_seconds: z.number().int().nonnegative().optional(),
+  /**
+   * How many standing security findings no accept settles, left out of `findings`,
+   * not counting those a park stopped on.
+   * A rerun that a person's accepts start at this head never reads them from
+   * here, so its comment adds this count, less one for each file and stated
+   * problem the rerun's own stages raised again.
+   */
+  withheld_deferred: z.number().int().positive().optional(),
   written_at: z.iso.datetime(),
 });
 
 export type AuditRecord = z.infer<typeof auditRecordSchema>;
 
+/** Whether `record`'s run reviewed code: a wording check marks its record `reviewed`, yet reads none. */
+export const isCodeReviewed = ({reviewed, tier}: AuditRecord): boolean =>
+  tier !== 'prose' && reviewed === true;
+
+/**
+ * Whether `record` is a wording check of the whole branch, which reviewed no
+ * code: the only run planned from the merge base itself as a `prose` one.
+ */
+export const isWholeWordingRecord = ({
+  ancestor,
+  base,
+  tier,
+}: AuditRecord): boolean => tier === 'prose' && ancestor === base;
+
+/**
+ * Whether what `record` left is unknown: it names no findings or no tier, as an
+ * older driver's may, or it replaced a record whose own leavings are unknown
+ * (`replaced_unreadable`).
+ */
+export const isLeftUnknown = ({
+  findings,
+  replaced_unreadable: isReplacedUnreadable,
+  tier,
+}: AuditRecord): boolean =>
+  isReplacedUnreadable === true || findings === undefined || tier === undefined;
+
+/** What a record keeps of the one it replaces at the same head. */
+export type ReplacedFields = Pick<
+  AuditRecord,
+  | 'replaced_findings'
+  | 'replaced_review_at'
+  | 'replaced_unreadable'
+  | 'replaced_untiered'
+>;
+
+/** Whether `record`, or one it replaced at the same head, names no tier. */
+export const isUntiered = ({
+  replaced_untiered: isReplacedUntiered,
+  tier,
+}: AuditRecord): boolean => isReplacedUntiered === true || tier === undefined;
+
+const pullRequestSchema = z.object({pr: z.number()});
+
+/**
+ * Whether `json` is a record that does not parse and could be `pr`'s. A file
+ * naming another pull request is not, whatever else it holds: another driver's
+ * records may carry other fields.
+ */
+export const isUnreadableRecordOf = (json: unknown, pr: number): boolean => {
+  const named = pullRequestSchema.safeParse(json);
+
+  return (
+    !auditRecordSchema.safeParse(json).success &&
+    (!named.success || named.data.pr === pr)
+  );
+};
+
+/** `records`, the newest first. */
+export const newestFirst = (records: readonly AuditRecord[]): AuditRecord[] =>
+  records.toSorted((first, second) =>
+    second.written_at.localeCompare(first.written_at)
+  );
+
 /** The directory of records, which Claude's tools cannot write. */
 export const recordDirectory = (mainRoot: string): string =>
   path.join(mainRoot, '.gaia/local/protected/audit');
+
+/** The protected audit folder's file names; undefined when it cannot be listed. */
+export const listRecords = ({
+  effects,
+  mainRoot,
+}: Pick<FlowContext, 'effects' | 'mainRoot'>): string[] | undefined => {
+  const listed = effects.run('ls', ['-1', recordDirectory(mainRoot)]);
+
+  return listed.exitCode === 0 ?
+      listed.stdout.split('\n').filter((name) => name !== '')
+    : undefined;
+};
 
 /**
  * The record's `leftovers` field: the leftovers no finding raised. Every

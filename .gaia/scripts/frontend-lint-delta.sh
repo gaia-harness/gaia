@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# Lints the frontend files the tests workflow's `Vitest and Playwright` job
-# changed since its last green base, rather than the whole app: the commit-time
+# Lints the frontend files changed since the last green base of the tests
+# workflow's `Vitest and Playwright` check, rather than the whole app: the commit-time
 # Quality Gate already lints staged files, so CI is the backstop for commits
 # that skipped it, and a whole-tree lint is slow at scale.
+#
+# What it does not catch: a type-aware rule judges a file by the types it
+# imports, so a changed type can put an error in an untouched importer. That
+# file is not in the delta, and only a whole-app lint reports it.
 #
 # Usage: frontend-lint-delta.sh --root <dir> --base <ref> [--plan]
 #
@@ -10,12 +14,17 @@
 # --plan prints the decision instead of linting: `full`, `none`, or `delta`
 # followed by one changed path per line, relative to apps/web/.
 #
-# A change to a lint input (the ESLint or Prettier config, a tsconfig the
-# type-aware rules read, or a manifest or lockfile that can move a lint plugin)
-# can turn an untouched file red, so it lints everything instead.
+# A change to a lint input (the ESLint or Prettier config, the test globs the
+# ESLint config imports, the CSS under app/styles that the Tailwind rules read,
+# .editorconfig, apps/web/.prettierignore, apps/web/.gitignore (ESLint ignores
+# what it lists), a tsconfig the type-aware rules read,
+# or a manifest or lockfile that can move a lint plugin) can turn an untouched
+# file red, so it lints everything instead. So does a change to the lint cache wrapper, which only the
+# full lint runs through.
 # --no-renames lists a moved file's new path, and its importers must change
 # their import path, so an architecture-boundaries violation from a move is in
-# the delta too. --diff-filter=d drops deleted paths, which ESLint cannot open.
+# the delta too. --diff-filter=d drops deleted paths, which ESLint cannot open;
+# the lint input match reads them, because deleting an input can turn a file red.
 # --no-warn-ignored keeps an explicitly passed ignored file (the msw worker
 # script) from tripping --max-warnings=0.
 #
@@ -57,16 +66,16 @@ fi
 delta_file="$(mktemp)"
 trap 'rm -f "$delta_file"' EXIT
 
-if ! git -C "$root" diff --name-only -z --no-renames --diff-filter=d "${base}...HEAD" > "$delta_file"; then
+if ! git -C "$root" diff --name-only -z --no-renames --diff-filter=d "${base}...HEAD" > "$delta_file" \
+  || ! changed_lines="$(git -C "$root" diff --name-only -z --no-renames "${base}...HEAD" | tr '\0' '\n')"; then
   echo "frontend-lint-delta: could not read the diff from ${base}" >&2
   exit 2
 fi
 
-lint_input_pattern='^apps/web/(eslint|prettier)\.config\.|^apps/web/tsconfig[^/]*\.json$|^apps/web/package\.json$|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'
+lint_input_pattern='^apps/web/(eslint|prettier)\.config\.|^apps/web/app/styles/.*\.css$|^\.editorconfig$|^apps/web/\.(prettierignore|gitignore)$|^apps/web/node-test-globs\.mjs$|^apps/web/tsconfig[^/]*\.json$|^apps/web/package\.json$|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|^\.gaia/scripts/eslint-keyed-cache.mjs$'
 # A here-string, not a pipe into `grep -q`: under pipefail an early-exiting
 # reader can SIGPIPE the writer and turn a match into a false miss.
-delta_lines="$(tr '\0' '\n' < "$delta_file")"
-if grep -qE "$lint_input_pattern" <<<"$delta_lines"; then
+if grep -qE "$lint_input_pattern" <<<"$changed_lines"; then
   if [ "$plan" = true ]; then
     echo full
     exit 0

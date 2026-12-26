@@ -211,6 +211,12 @@ describe('renderComment', () => {
     );
   });
 
+  test('a finding of the second PR review is listed under the PR review', () => {
+    expect(
+      renderComment(summary({findings: [finding({source: 'pr-review-whole'})]}))
+    ).toContain(' source=pr-review ');
+  });
+
   test('a specialist audit shows its own sections and names the flag', () => {
     const text = renderComment(
       summary({

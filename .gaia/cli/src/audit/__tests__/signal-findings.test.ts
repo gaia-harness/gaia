@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {PATH_CLASSES_FILE} from '../path-classes.js';
 import {specialistAuditSignal} from '../signal.js';
+import type {Finding} from '../state.js';
 import {fakeEffects, ok} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
 import {SHIPPED_CLASSES, signalFor} from './signal-fixtures.js';
@@ -107,6 +108,58 @@ describe('specialistAuditSignal: review findings', () => {
     });
 
     expect(signal.reasons).toEqual(['the review raised 2 security findings']);
+  });
+
+  describe('a finding marked security only by its words', () => {
+    // A problem a person accepted as security on an earlier head marks it, so
+    // no finding of this run is flagged.
+    const worded = (overrides: Partial<Finding>): Finding =>
+      finding({
+        id: 'first-review#1',
+        isFlaggedSecurity: false,
+        isSecurity: true,
+        isSecurityByWords: true,
+        ...overrides,
+      });
+
+    test.each<[string, Partial<Finding>]>([
+      ['a fixed Minor', {outcome: 'fixed', severity: 'Minor'}],
+      ['an open Minor', {outcome: 'open', severity: 'Minor'}],
+      ['a fixed Major', {outcome: 'fixed', severity: 'Major'}],
+      [
+        'a Major the brief settled by precedence',
+        {isPrecedenceSettled: true, outcome: 'disputed', severity: 'Major'},
+      ],
+    ])('does not fire as %s', (_kind, overrides) => {
+      const signal = signalFor([], {findings: [worded(overrides)]});
+
+      expect(signal.isFired).toBe(false);
+      expect(signal.findingCounts.security).toBe(0);
+    });
+
+    test('fires as an open Major like any other, without its id', () => {
+      const signal = signalFor([], {findings: [worded({severity: 'Major'})]});
+
+      expect(signal.reasons).toEqual([
+        'the review left a Major unfixed (open): a security finding',
+      ]);
+      expect(signal.findingCounts).toEqual({
+        critical: 0,
+        major: 1,
+        security: 0,
+      });
+    });
+
+    test('fires by the security count in a file that holds a flagged one', () => {
+      const signal = signalFor([], {
+        findings: [
+          worded({severity: 'Minor'}),
+          finding({id: 'first-review#2', isSecurity: true, outcome: 'fixed'}),
+        ],
+      });
+
+      expect(signal.reasons).toEqual(['the review raised 2 security findings']);
+    });
   });
 
   test('a security finding fires by count only, never by detail', () => {

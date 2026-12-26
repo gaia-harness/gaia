@@ -51,7 +51,7 @@ case "$1" in
         *) shift ;;
       esac
     done
-    [ -n "$output_path" ] && printf '{"actionable_count":0}' > "$output_path"
+    [ -n "$output_path" ] && printf '{"actionable_count":%s}' "${OUTDATED_COUNT_STUB:-0}" > "$output_path"
     exit 0
     ;;
   codify-tally)
@@ -130,7 +130,7 @@ new_fixture() {
   COMMIT_WHEN="2026-02-01T12:00:00Z"
   CACHE_FILE="$REPOSITORY_FIXTURE/.gaia/local/cache/shared/update-check.json"
   RENDER_ROOT="$REPOSITORY_FIXTURE"
-  unset FITNESS_EXIT FITNESS_USE_REAL_BUNDLE FITNESS_CLI_LOG GAIA_FITNESS_OWNERSHIP_CLASSIFIER
+  unset FITNESS_EXIT FITNESS_USE_REAL_BUNDLE FITNESS_CLI_LOG GAIA_FITNESS_OWNERSHIP_CLASSIFIER OUTDATED_COUNT_STUB
   write_report A
 }
 
@@ -744,18 +744,13 @@ SPY
   render_wide
   assert_fitness_nudge "(grade B+)"
 
-  echo "case: a single info finding shows grade A and keeps showing it after a close row"
+  echo "case: a single info finding caches grade A and shows no nudge"
   new_fixture
   write_report A "[$(adopter_finding authoring.content.time-sensitive info)]"
   refresh
+  [ "$(cache_value fitnessGrade)" = "A" ]
   render_wide
-  assert_fitness_nudge "(grade A)"
-
-  append_close_row 2026-03-01T00:00:00Z
-  bust --mode fitness
-  run_refresher
-  render_wide
-  assert_fitness_nudge "(grade A)"
+  assert_no_fitness_nudge
 }
 
 @test "the blend nudge lifecycle: unreached, landed, kept past version, answered by a close row" {
@@ -1003,3 +998,209 @@ race_scenario() {
   assert_no_fitness_nudge
 }
 
+
+# ---------- after an update run ----------
+
+# write_lockfile <text>: the main checkout's lockfile.
+write_lockfile() {
+  printf '%s\n' "$1" > "$REPOSITORY_FIXTURE/pnpm-lock.yaml"
+}
+
+# cache_edit <jq program>
+cache_edit() {
+  jq "$1" "$CACHE_FILE" > "$CACHE_FILE.next"
+  mv "$CACHE_FILE.next" "$CACHE_FILE"
+}
+
+# seed_stale_cache: a refreshed cache holding a count and a grade the tree no
+# longer supports, standing in for the pre-update state.
+seed_stale_cache() {
+  refresh
+  cache_edit '.outdatedCount = 4 | .fitnessGrade = "C" | .gaiaLatest = "1.1.0" | .gaiaHasUpdate = true'
+}
+
+@test "a deps bust holds the count until the lockfile changes, then the next check recomputes the rest" {
+  write_lockfile before
+  seed_stale_cache
+  bust --mode deps
+
+  echo "case: inside the TTL with the main checkout unchanged nothing recomputes"
+  cache_edit '.probe = 1'
+  run_refresher
+  assert_held
+
+  echo "case: a refresh another check forces keeps the cleared count while the update is unmerged"
+  # A recount of the unmerged tree reads 5, so only the hold can leave 0.
+  export OUTDATED_COUNT_STUB=5
+  cache_edit '.wikiStateSha = "moved" | .outdatedCount = 0 | .probe = 1'
+  write_report B+ "[$(adopter_finding)]"
+  run_refresher
+  assert_recomputed
+  [ "$(cache_value outdatedCount)" = "0" ]
+  [ "$(cache_value fitnessGrade)" = "B+" ]
+  [ "$(cache_value updateHold.at)" != "null" ]
+
+  echo "case: the lockfile changing on main recomputes and drops the hold"
+  write_report A
+  write_lockfile after
+  cache_edit '.probe = 1'
+  run_refresher
+  assert_recomputed
+  [ "$(cache_value fitnessGrade)" = "" ]
+  [ "$(cache_value outdatedCount)" = "5" ]
+  [ "$(cache_value 'updateHold // "none"')" = "none" ]
+}
+
+@test "a bust after an unrefreshed lockfile or VERSION change on main still holds the count" {
+  write_lockfile before
+  seed_stale_cache
+  write_lockfile pulled
+  bust --mode deps
+  export OUTDATED_COUNT_STUB=5
+  cache_edit '.probe = 1'
+  run_refresher
+  assert_recomputed
+  [ "$(cache_value outdatedCount)" = "0" ]
+
+  echo "case: .gaia/VERSION moved on main before the bust"
+  seed_stale_cache
+  set_version 1.0.1
+  bust --mode gaia --version 1.1.0
+  cache_edit '.probe = 1'
+  run_refresher
+  assert_recomputed
+  [ "$(cache_value outdatedCount)" = "0" ]
+  [ "$(cache_value 'updateHold // "none"')" != "none" ]
+}
+
+@test "a recheck over a live hold recounts and keeps the GAIA half" {
+  write_lockfile before
+  seed_stale_cache
+  bust --mode gaia --version 1.1.0 --drop-claim 42
+  bust --mode recheck
+  export OUTDATED_COUNT_STUB=5
+  cache_edit '.probe = 1'
+  run_refresher
+  assert_recomputed
+  [ "$(cache_value outdatedCount)" = "5" ]
+  [ "$(cache_value gaiaHasUpdate)" = "false" ]
+  [ "$(cache_value updateHold.claim)" = "42" ]
+
+  echo "case: a released hold with no version dates the refresh from now"
+  seed_stale_cache
+  bust --mode deps
+  bust --mode recheck
+  cache_edit '.updateHold.at -= 100 | .probe = 1'
+  run_refresher
+  assert_recomputed
+  [ "$(cache_value checkedAt)" -gt "$(($(cache_value updateHold.at) + 50))" ]
+}
+
+@test "a hold older than the TTL no longer keeps the count" {
+  write_lockfile before
+  seed_stale_cache
+  bust --mode deps
+  cache_edit '.updateHold.at -= 21600 | .checkedAt = 0 | .outdatedCount = 7'
+  run_refresher
+  # The stub CLI counts no updates, so a recount reads 0 where a hold keeps 7.
+  [ "$(cache_value outdatedCount)" = "0" ]
+  [ "$(cache_value 'updateHold // "none"')" = "none" ]
+
+  echo "case: a hold inside the TTL keeps that same count"
+  seed_stale_cache
+  bust --mode deps
+  cache_edit '.checkedAt = 0 | .outdatedCount = 7'
+  run_refresher
+  [ "$(cache_value outdatedCount)" = "7" ]
+}
+
+@test "a gaia bust keeps the update nudge clear until the version lands or a newer release appears" {
+  seed_stale_cache
+  cache_edit '.gaiaLatest = "1.1.0"'
+  bust --mode gaia --version 1.1.0
+  cache_edit '.checkedAt = 0'
+  run_refresher
+  [ "$(cache_value gaiaHasUpdate)" = "false" ]
+
+  echo "case: a newer release than the held one still shows"
+  cache_edit '.checkedAt = 0 | .gaiaLatest = "1.2.0"'
+  run_refresher
+  [ "$(cache_value gaiaHasUpdate)" = "true" ]
+
+  echo "case: the version landing on main recomputes and drops the hold"
+  seed_stale_cache
+  bust --mode gaia --version 1.1.0
+  set_version 1.1.0
+  export OUTDATED_COUNT_STUB=5
+  cache_edit '.probe = 1'
+  run_refresher
+  assert_recomputed
+  [ "$(cache_value outdatedCount)" = "5" ]
+  [ "$(cache_value 'updateHold // "none"')" = "none" ]
+}
+
+@test "a missing lockfile or a cache with no basis forces no refresh" {
+  write_lockfile before
+  refresh
+  rm "$REPOSITORY_FIXTURE/pnpm-lock.yaml"
+  refresh_within_ttl
+  assert_held
+
+  echo "case: a cache with no dependencyBasis key is not stale for it"
+  write_lockfile before
+  cache_edit 'del(.dependencyBasis)'
+  refresh_within_ttl
+  assert_held
+
+  echo "case: a lockfile gone during a hold does not end it"
+  seed_stale_cache
+  bust --mode deps
+  rm "$REPOSITORY_FIXTURE/pnpm-lock.yaml"
+  export OUTDATED_COUNT_STUB=5
+  cache_edit '.checkedAt = 0'
+  run_refresher
+  [ "$(cache_value outdatedCount)" = "0" ]
+  [ "$(cache_value 'updateHold // "none"')" != "none" ]
+}
+
+@test "a refresh inside a hold dates the cache from the bust" {
+  seed_stale_cache
+  bust --mode deps
+  cache_edit '.updateHold.at -= 100 | .checkedAt = 0'
+  run_refresher
+  [ "$(cache_value checkedAt)" = "$(cache_value updateHold.at)" ]
+}
+
+@test "a deps bust does not restart an expired GAIA hold" {
+  seed_stale_cache
+  bust --mode gaia --version 1.1.0
+  cache_edit '.updateHold.versionAt -= 21600'
+  bust --mode deps
+  cache_edit '.checkedAt = 0'
+  run_refresher
+  [ "$(cache_value gaiaHasUpdate)" = "true" ]
+}
+
+@test "an expired hold forces a refresh however fresh checkedAt is" {
+  write_lockfile before
+  seed_stale_cache
+  bust --mode deps
+
+  echo "case: a later writer stamped checkedAt after the hold began"
+  cache_edit '.updateHold.at -= 21600 | .outdatedCount = 7 | .probe = 1'
+  run_refresher
+  assert_recomputed
+  [ "$(cache_value outdatedCount)" = "0" ]
+
+  echo "case: a GAIA hold expires while a later deps hold is live, and forces one refresh only"
+  seed_stale_cache
+  bust --mode gaia --version 1.1.0
+  cache_edit '.updateHold.versionAt -= 21600'
+  bust --mode deps
+  cache_edit '.gaiaHasUpdate = false | .probe = 1'
+  run_refresher
+  assert_recomputed
+  [ "$(cache_value gaiaHasUpdate)" = "true" ]
+  refresh_within_ttl
+  assert_held
+}

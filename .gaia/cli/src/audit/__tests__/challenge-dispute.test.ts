@@ -6,12 +6,9 @@ import {
   callResult,
   finding,
   flowContext,
-  flush,
   rateLimitedCall,
   replyingCall,
-  withPrompts,
 } from './challenge-fixtures.js';
-import {fakeEffects} from './fake-effects.js';
 
 const dispute = async (
   reply: string,
@@ -145,16 +142,12 @@ describe('settleDispute', () => {
     expect(unchallenged.outcome).toBe('recorded');
   });
 
-  test('a second rate limit interrupts', async () => {
-    const effects = withPrompts(fakeEffects());
+  test('a rate limit interrupts', async () => {
     const running = settleDispute(
-      flowContext(rateLimitedCall, effects),
+      flowContext(rateLimitedCall),
       finding('r#1', 'Major'),
       'why'
     );
-
-    await flush();
-    effects.advance(60_000);
 
     await expect(running).rejects.toMatchObject({verdict: 'interrupted'});
   });

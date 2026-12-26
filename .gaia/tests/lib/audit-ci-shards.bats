@@ -97,6 +97,10 @@ setup() {
   # added.
   MATRIX_SHARD_PATTERN='^ *shard: \['
 
+  # This step runs on every leg of every event, before the filter, and installs
+  # nothing.
+  CHANGE_BASE_STEP_NAME='Choose the commit to compare with'
+
   # Committed fixtures for the lever-one guards (W13, W14, W15). They sit
   # under a fixtures/ sibling of this suite's directory.
   SPEC078_FIXTURES="$BATS_TEST_DIRNAME/fixtures/spec-078"
@@ -1325,9 +1329,9 @@ case_w3_adversarial_a_needs_entry_whose_result_nothing_reads_is_caught() {
 # W4. A push or dispatch run has no paths-filter output (the filter step runs
 # on pull_request only), so every step and job gated on one has to admit both
 # events itself, or a push to main or a manual re-run silently skips it. And
-# every FULL_RUN expression has to plan full for a pull request arming code and
-# change-scoped for one arming scoped alone; push and dispatch reading true is
-# W27's.
+# every FULL_RUN expression has to plan full for a pull request arming code with
+# no earlier green run, and change-scoped for one arming scoped alone; push and
+# dispatch reading true is W27's.
 #
 # Exempt, and not read here: steps whose `if:` reads only
 # steps.selection.outputs. Push and dispatch reach them through the selection
@@ -1338,7 +1342,7 @@ case_w3_adversarial_a_needs_entry_whose_result_nothing_reads_is_caught() {
 # w4_check <workflow>: 0 when every filter-gated step and every job but the
 # reporter admit push and workflow_dispatch, negating neither, and every
 # FULL_RUN expression on the bats legs evaluates true for a pull request arming
-# code and false for one arming scoped alone.
+# code with no earlier green run and false for one arming scoped alone.
 w4_check() {
   local workflow="$1" job_id expression gaps="" count=0 event shard step value full_run_count bats_shards
   local queries="$BATS_TEST_TMPDIR/w4-queries" results="$BATS_TEST_TMPDIR/w4-results"
@@ -1376,8 +1380,9 @@ w4_check() {
   eval_batch "$workflow" "$queries" "$results" || return 1
 
   # Push and dispatch read FULL_RUN true through the selection step, which W27
-  # evaluates for every leg. Here: `code` plans full and a pull request arming
-  # `scoped` alone plans change-scoped, which is the whole point of the arm.
+  # evaluates for every leg. Here: `code` with no earlier green run plans full
+  # and a pull request arming `scoped` alone plans change-scoped, which is the
+  # whole point of the arm.
   full_run_count=0
   for shard in $bats_shards; do
     while IFS=$'\t' read -r step value; do
@@ -2630,8 +2635,8 @@ without_substring() {
 }
 
 # W20. Harness lockstep. The `code` filter is what plans every bats leg whole
-# on a pull request, and the change classifier is what plans a leg whole from
-# inside the sharder; they must name the same harness machinery, or a path
+# on a pull request with no earlier green run, or when harness machinery changed
+# since that run, and the change classifier is what plans a leg whole from inside the sharder; they must name the same harness machinery, or a path
 # arms one and not the other. And every install input the classifier lists
 # must arm the change-scoped legs (`scoped`) and the commitlint leg, whose
 # suites run against the install those inputs produce.
@@ -2696,10 +2701,11 @@ case_w20_adversarial_dropping_one_harness_glob_from_code_or_one_install_inp() {
 }
 
 # W21. The permissions map, exactly. The workflow default-denies, and each job
-# holds only what it uses: the release fast path reads the tree, main's runs
-# and its red-main issues, the shards read the tree and the pull request's
-# changed files, the aggregator reads nothing, and the reporter is the one job
-# with a write scope, issues only. A job joining the workflow must be added
+# holds only what it uses: the release fast path reads the tree, main's runs,
+# its red-main issues and the check runs of the pull request's commits, the
+# shards read the tree and the pull request's changed files, the aggregator
+# reads nothing, and the reporter is the one job with a write scope, issues
+# only. A job joining the workflow must be added
 # here on purpose.
 
 # w21_check <workflow>
@@ -2708,7 +2714,7 @@ w21_check() {
   [ "$(read_workflow permissions "$workflow")" = "{}" ] || gaps="${gaps}top-level permissions is not {}"$'\n'
   for job_id in $(read_workflow jobs "$workflow"); do
     case "$job_id" in
-      release-fast-path) expected='{"actions": "read", "contents": "read", "issues": "read"}' ;;
+      release-fast-path) expected='{"actions": "read", "checks": "read", "contents": "read", "issues": "read", "pull-requests": "read"}' ;;
       shards) expected='{"contents": "read", "pull-requests": "read"}' ;;
       audit-ci-tests) expected='{}' ;;
       report-main-status) expected='{"actions": "read", "contents": "read", "issues": "write"}' ;;
@@ -2981,12 +2987,12 @@ w25_check() {
   for shard in $(bash "$BATS_SHARDS" shards); do
     while IFS=$'\t' read -r name verdict; do
       [ "$verdict" = "run" ] || continue
-      case "$name" in actions/checkout@* | dorny/paths-filter@* | "$SELECTION_STEP_NAME") continue ;; esac
+      case "$name" in actions/checkout@* | dorny/paths-filter@* | "$SELECTION_STEP_NAME" | "$CHANGE_BASE_STEP_NAME") continue ;; esac
       gaps="${gaps}${shard}: ${name} runs with mode=none"$'\n'
     done <"$results/none.$shard"
     while IFS=$'\t' read -r name verdict; do
       [ "$verdict" = "run" ] || continue
-      case "$name" in actions/checkout@* | dorny/paths-filter@*) continue ;; esac
+      case "$name" in actions/checkout@* | dorny/paths-filter@* | "$CHANGE_BASE_STEP_NAME") continue ;; esac
       gaps="${gaps}${shard}: ${name} runs when no filter armed the leg"$'\n'
     done <"$results/unarmed.$shard"
   done
@@ -3267,7 +3273,7 @@ case_w27_adversarial_a_selection_step_that_drops_push_is_caught() {
 w28_check() {
   local workflow="$1" leg ran gaps=""
   for leg in sandbox commitlint protected-tests; do
-    ran="$(read_workflow evalgates "$workflow" shards "$leg" event=pull_request filter.code=true filter.scoped=true | awk -F'\t' '$2 == "run" && $1 !~ /^(actions\/checkout|dorny\/paths-filter)@/ { print $1 }')"
+    ran="$(read_workflow evalgates "$workflow" shards "$leg" event=pull_request filter.code=true filter.scoped=true | awk -F'\t' '$2 == "run" && $1 !~ /^(actions\/checkout|dorny\/paths-filter)@/ { print $1 }' | grep -vxF -- "$CHANGE_BASE_STEP_NAME")" || true
     [ -z "$ran" ] || gaps="${gaps}${leg}: runs [$(printf '%s' "$ran" | tr '\n' ',')] on code and scoped alone"$'\n'
     ran="$(read_workflow evalgates "$workflow" shards "$leg" event=pull_request "filter.${leg}=true" | awk -F'\t' '$2 == "run" && $1 ~ /^Run / { print $1 }')"
     [ -n "$ran" ] || gaps="${gaps}${leg}: no run step runs when its own filter matches"$'\n'

@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {VERDICT_TEXT_LIMIT} from '../citation.js';
-import {AuditStop} from '../model.js';
 import {
   briefContext,
   challengeSettling,

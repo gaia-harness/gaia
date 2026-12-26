@@ -524,7 +524,8 @@ require_gh() {
 check_one_issue() {
   local issue_json="$1" number labels body
   number="$(printf '%s' "$issue_json" | jq -r '.number')"
-  labels="$(printf '%s' "$issue_json" | jq -r '.labels[].name')"
+  # GitHub label names ignore letter case, so a severity label reads lowercased.
+  labels="$(printf '%s' "$issue_json" | jq -r '.labels[].name | if (ascii_downcase | startswith("severity:")) then ascii_downcase else . end')"
   body="$(printf '%s' "$issue_json" | jq -r '.body // ""')"
 
   check_labels "#$number" "$labels"

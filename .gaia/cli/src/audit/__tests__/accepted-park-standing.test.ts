@@ -225,7 +225,7 @@ describe('the rerun after a cut-short park’s accepts', () => {
       {id: 'pr-review#2', outcome: 'open', severity: 'Major'},
     ]);
     expect(context.state.routeReason).toContain(
-      'the judge parked pr-review#2: a real defect'
+      'the judge parked a security finding (reasoning recorded locally)'
     );
   });
 

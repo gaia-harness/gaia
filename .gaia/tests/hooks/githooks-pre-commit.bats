@@ -290,17 +290,19 @@ arm_assignment_count() {
 # The lint-staged glob keys whose task chain actually invokes ESLint. Reading
 # the keys alone would accept a chain that runs only prettier or stylelint,
 # which is the very outcome the arm is supposed to prevent, and chains of that
-# shape already live in this config.
+# shape already live in this config. ESLint is invoked by name or through the
+# cache wrapper, which passes its arguments on to it.
 eslint_globs() {
   jq -r 'to_entries[]
-         | select(any(.value[]?; type == "string" and startswith("eslint")))
+         | select(any(.value[]?; type == "string"
+             and test("^(eslint|node \\S*eslint-keyed-cache\\.mjs) ")))
          | .key' "$(live_lintstaged_file)"
 }
 
 # The glob keys whose chain mentions ESLint anywhere, counted by a pattern
 # deliberately wider than the derivation above reads, for the same reason
 # arm_assignment_count is wider than arm_directories. A count taken with the same
-# `startswith` test would agree with the derivation on every chain that spelling
+# anchored test would agree with the derivation on every chain that spelling
 # cannot reach (`pnpm exec eslint`, a path-qualified binary), confirming its
 # blind spot instead of exposing it. This one over-counts, so a key the
 # derivation silently drops reds the guard rather than leaving its directory

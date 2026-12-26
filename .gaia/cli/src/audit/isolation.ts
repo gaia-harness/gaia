@@ -55,7 +55,7 @@ const HOOKS_SEGMENT = '.claude/hooks/';
  */
 const rewriteHookCommand = (command: string, hooksFolder: string): string => {
   const rewritten = command
-    .replace(HOOK_COMMAND_PREFIX, `"${hooksFolder}/`)
+    .replaceAll(HOOK_COMMAND_PREFIX, `"${hooksFolder}/`)
     .replaceAll(PROJECT_DIR_HOOKS, (_match, open?: string, close?: string) =>
       open === undefined ?
         `"${hooksFolder}"/`
@@ -282,6 +282,14 @@ const withoutPermissions = (settings: Settings): Settings => {
 };
 
 /**
+ * The log a read-only call's guard hook writes each refused command to, under
+ * `calls/`, which every child is denied (`child-permissions.ts`).
+ * `print_child_settings` names the file in the folder it is handed.
+ */
+export const guardDenialsFile = (auditFolder: string): string =>
+  path.join(auditFolder, 'calls', 'guard-denials.jsonl');
+
+/**
  * Writes the read-only child settings from `print_child_settings`, the single
  * owner of the read-only allow rows and the guard hook. The merge base's own
  * permission rows are left out, so its allow list never widens them.
@@ -308,7 +316,7 @@ export const writeReadOnlySettings = (
     machineryRoot,
     '.gaia/scripts/audit-code-review-guard.sh'
   );
-  const attempt = path.join(auditFolder, 'read-only-attempt');
+  const attempt = path.dirname(guardDenialsFile(auditFolder));
   const settingsFile = path.join(auditFolder, 'read-only-settings.json');
 
   effects.mkdir(attempt);

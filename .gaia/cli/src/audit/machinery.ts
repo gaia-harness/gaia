@@ -58,6 +58,14 @@ export const optionalMachineryPaths = [
 ] as const;
 
 /**
+ * The check that a rebuild of the CLI gives the committed bundles. Only GAIA's
+ * own repository holds it, so the maintainer half of the protected set covers
+ * it, and a merge base without it means a changed bundle gets the whole branch
+ * reviewed.
+ */
+export const CLI_BUNDLE_CHECK = '.gaia/scripts/verify-cli-bundle-fresh.sh';
+
+/**
  * What the copy holds: each trusted path's top two path segments, whole, so
  * the libraries a script sources beside itself resolve in the copy, plus
  * `.gaia`'s own top-level files, which scripts read relative to their folder

@@ -1,14 +1,17 @@
 /** Where a list of batches stands, what stops it, and its waits for a usage window. */
 import type {Effects} from '../audit/effects.js';
+import {cents} from './budget.js';
 import {readSpend} from './run-store.js';
 import {currentWindows, usageHold} from './usage.js';
 
 export type Progress = {
   failedInARow: number;
   missing: string[];
+  /** Called when a call ends and gives back what it had reserved. */
+  releases: Set<() => void>;
   reservedUsd: number;
   stop?: Stop;
-  /** Ends each wait in progress. */
+  /** Ends each wait for a usage window. */
   waits: Set<() => void>;
 };
 
@@ -22,12 +25,42 @@ export const refusedStop = (batchId: string): Stop => ({
   reason: 'usage',
 });
 
-/** The first stop counts, and no wait outlasts it. */
+/** The first stop counts, and ends every wait for a usage window. A wait for money ends with a call in flight. */
 export const stopRun = (progress: Progress, stop: Stop): void => {
   progress.stop ??= stop;
 
   for (const endWait of progress.waits) endWait();
 };
+
+// Three batches in a row failing both attempts is a broken setup, not bad luck.
+const MOST_FAILED_IN_A_ROW = 3;
+
+export const countFailure = (progress: Progress, batchId: string): void => {
+  progress.failedInARow += 1;
+
+  if (progress.failedInARow >= MOST_FAILED_IN_A_ROW) {
+    stopRun(progress, {
+      detail: `${MOST_FAILED_IN_A_ROW} batches in a row failed twice, last ${batchId}`,
+      reason: 'failures',
+    });
+  }
+};
+
+/** Gives back what an ended call had reserved. */
+export const releaseMoney = (progress: Progress, usd: number): void => {
+  // To the cent: a float left over would read as a call still in flight.
+  progress.reservedUsd = cents(progress.reservedUsd - usd);
+
+  for (const release of progress.releases) release();
+
+  progress.releases.clear();
+};
+
+/** Ends when a call in flight gives its money back. */
+export const nextRelease = async ({releases}: Progress): Promise<void> =>
+  new Promise((resolve) => {
+    releases.add(resolve);
+  });
 
 const waitUntil = async (
   effects: Effects,
