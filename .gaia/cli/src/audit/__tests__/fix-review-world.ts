@@ -119,7 +119,7 @@ export const auditWorld = ({check = 'exit 0'}: {check?: string} = {}) => {
     return {after, before};
   };
 
-  return {context, fix, machineryRoot, root};
+  return {commit, context, fix, machineryRoot, root};
 };
 
 export type AuditWorld = ReturnType<typeof auditWorld>;

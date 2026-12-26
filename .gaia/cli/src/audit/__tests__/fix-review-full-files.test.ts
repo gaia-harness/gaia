@@ -1,6 +1,7 @@
 import {expect, test} from 'vitest';
-import {chmodSync, readFileSync, rmSync, symlinkSync} from 'node:fs';
+import {chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync} from 'node:fs';
 import path from 'node:path';
+import {execGaiaGit} from '../../util/git-env.js';
 import {CLI_BUNDLE_CHECK} from '../machinery.js';
 import {runReview} from '../run-review.js';
 import {
@@ -235,6 +236,20 @@ type WholeBranchCase = {
   check?: string;
   edit?: (world: AuditWorld) => void;
   reason: string;
+  rebuildBundle?: (world: AuditWorld) => void;
+};
+
+// A gitlink's commit need not exist, so any object id stands for a submodule.
+const stageBundleSubmodule = ({root}: AuditWorld, digit: string): void => {
+  execGaiaGit(
+    [
+      'update-index',
+      '--add',
+      '--cacheinfo',
+      `160000,${digit.repeat(40)},${BUNDLE}`,
+    ],
+    root
+  );
 };
 
 test.each<[string, WholeBranchCase]>([
@@ -305,6 +320,23 @@ test.each<[string, WholeBranchCase]>([
     },
   ],
   [
+    // A submodule on both sides of the fix, so no mode change refuses it first.
+    'the bundle is a submodule',
+    {
+      arrange: (world) => {
+        rmSync(path.join(world.root, BUNDLE));
+        // An empty folder keeps the gitlink staged through `git add -A`.
+        mkdirSync(path.join(world.root, BUNDLE));
+        stageBundleSubmodule(world, '1');
+        world.commit();
+      },
+      reason: 'is a link or submodule',
+      rebuildBundle: (world) => {
+        stageBundleSubmodule(world, '2');
+      },
+    },
+  ],
+  [
     'the enforcement list cannot be read',
     {
       arrange: ({machineryRoot}) => {
@@ -340,14 +372,14 @@ test.each<[string, WholeBranchCase]>([
   ],
 ])(
   'a fix that rebuilt the bundle is reviewed with the whole branch when %s',
-  (_kind, {arrange, check, edit, reason}) => {
+  (_kind, {arrange, check, edit, reason, rebuildBundle = rebuild}) => {
     const world = auditWorld({check});
 
     arrange?.(world);
 
     const fix = world.fix(() => {
       editSource(world);
-      rebuild(world);
+      rebuildBundle(world);
       edit?.(world);
     });
 
