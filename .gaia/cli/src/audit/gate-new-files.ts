@@ -184,12 +184,18 @@ const hiddenImports = (
 
   abandonUnlisted(exclude.exitCode);
 
+  const excludeFile = exclude.stdout.trim();
+
+  // git exits non-zero on a missing `--exclude-from` file, and a clone made
+  // without git's template has none, so nothing is hidden there.
+  if (context.effects.readFile(excludeFile) === undefined) return [];
+
   const hidden = git(
     context,
     ...gitZArgs('ls-files', [
       '--others',
       '--ignored',
-      `--exclude-from=${exclude.stdout.trim()}`,
+      `--exclude-from=${excludeFile}`,
     ])
   );
 

@@ -31232,12 +31232,14 @@ var hiddenImports = (context, declared) => {
     "info/exclude"
   );
   abandonUnlisted(exclude.exitCode);
+  const excludeFile2 = exclude.stdout.trim();
+  if (context.effects.readFile(excludeFile2) === void 0) return [];
   const hidden = git(
     context,
     ...gitZArgs("ls-files", [
       "--others",
       "--ignored",
-      `--exclude-from=${exclude.stdout.trim()}`
+      `--exclude-from=${excludeFile2}`
     ])
   );
   abandonUnlisted(hidden.exitCode);

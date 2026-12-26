@@ -2,8 +2,10 @@ import {afterEach, beforeEach, describe, expect, test} from 'vitest';
 import {existsSync, mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {realEffects} from '../effects.js';
 import {MANIFEST} from '../fix-companions.js';
 import {runFix} from '../fix.js';
+import {undeclaredFilesStep} from '../gate-new-files.js';
 import {ok} from './fake-effects.js';
 import {
   answersManifest,
@@ -20,7 +22,11 @@ import {
   scriptedCalls,
   worldEffects,
 } from './fix-world.js';
-import {REAL_CLI_TIMEOUT_MILLISECONDS, write} from './gate-manifest-repo.js';
+import {
+  git,
+  REAL_CLI_TIMEOUT_MILLISECONDS,
+  write,
+} from './gate-manifest-repo.js';
 
 let scratch = '';
 
@@ -141,6 +147,28 @@ describe(
       expect(outcome.isCommitted).toBe(false);
       expect(existsSync(path.join(root, HELPER))).toBe(false);
     });
+  }
+);
+
+test(
+  'passes a declared import in a clone that has no info/exclude file',
+  {timeout: REAL_CLI_TIMEOUT_MILLISECONDS},
+  () => {
+    const root = path.join(scratch, 'repo');
+
+    // An empty template leaves the clone without `.git/info/exclude`.
+    git(scratch, 'init', '-q', '--template=', root);
+    write(root, 'src/a.ts', "export {b} from './b.js';\n");
+    write(root, 'src/b.ts', 'export const b = 1;\n');
+    git(root, 'add', '-A');
+    const step = undeclaredFilesStep(
+      {auditFolder: scratch, effects: realEffects, root},
+      ['src/a.ts']
+    );
+    const listed = realEffects.run(step.command, step.args);
+
+    expect(existsSync(path.join(root, '.git/info/exclude'))).toBe(false);
+    expect(step.judge?.(listed).isFailing).toBe(false);
   }
 );
 
