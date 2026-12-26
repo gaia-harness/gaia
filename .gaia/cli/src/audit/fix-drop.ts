@@ -5,7 +5,7 @@
  * leftover park; an authored Minor is recorded, or deferred in the full loop),
  * and the other fixes go on to the gate and commit. A fix that does not separate
  * abandons the whole round, which runs again once without the finding that
- * overran. With no rerun left or nothing else to fix, a Critical or Major past
+ * overran, as does a round whose kept fixes fail the gate after a drop. With no rerun left or nothing else to fix, a Critical or Major past
  * its budget parks the run. Neither parks on a finding
  * `recordPreexisting` records.
  */

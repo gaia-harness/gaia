@@ -248,7 +248,7 @@ describe('a fix past one finding’s budget', () => {
     const kept = {changed_paths: ['src/a.ts'], disposition: 'fixed'};
     const charged = {disposition: 'fixed', finding_class: 'defect/review#2'};
     const targets = [finding(), second()];
-    const {call} = scriptedCalls([
+    const {call, specs} = scriptedCalls([
       fixer(world, effects, {
         changes: ['src/a.ts', 'src/d.ts'],
         entries: [kept, {...charged, changed_paths: ['src/d.ts']}],
@@ -257,16 +257,19 @@ describe('a fix past one finding’s budget', () => {
         changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
         entries: [kept, {...charged, changed_paths: ['src/d.ts', 'src/c.ts']}],
       }),
-      fixer(world, effects, {
-        changes: ['src/a.ts'],
-        entries: [kept, {...charged, changed_paths: ['src/d.ts', 'src/c.ts']}],
-      }),
+      stopsAtRerun,
     ]);
 
-    await runFix(flowContext(effects, call), 'round-1', targets).catch(
-      () => undefined
-    );
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', targets)
+    ).rejects.toThrow(RAN_AGAIN);
     expect(commits(world)).toHaveLength(0);
+    // The call after the one repair opens the second round.
+    expect(specs.map(({step}) => step)).toEqual([
+      'fixer-1-1',
+      'fixer-1-2',
+      'fixer-2-1',
+    ]);
   });
 
   describe('a dropped fix in a file the pull request changed', () => {

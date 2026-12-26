@@ -44,6 +44,12 @@ const overrunsOnSharedFile = (
 
 const keptFix = {changed_paths: ['src/a.ts'], disposition: 'fixed'};
 
+const chargedEntry = (...paths: string[]) => ({
+  changed_paths: paths,
+  disposition: 'fixed',
+  finding_class: DROPPED,
+});
+
 const roundOf = (
   targets: Finding[],
   secondRound: (
@@ -163,6 +169,62 @@ describe('one fix past its budget in a file another fix changes', () => {
     });
     expect(specs).toHaveLength(1);
   });
+
+  // The second finding's fix stays out of src/a.ts here, so the drop separates.
+  test.each([
+    {
+      gate: [1, 1],
+      name: 'before the gate',
+      rounds: [
+        {
+          changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+          entries: [keptFix, chargedEntry('src/d.ts', 'src/c.ts')],
+        },
+        {
+          changes: ['src/a.ts'],
+          entries: [keptFix, chargedEntry('src/d.ts', 'src/c.ts')],
+        },
+      ],
+    },
+    {
+      gate: [1, 0, 1],
+      name: 'after a gate repair',
+      rounds: [
+        {
+          changes: ['src/a.ts', 'src/d.ts'],
+          entries: [keptFix, chargedEntry('src/d.ts')],
+        },
+        {
+          changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+          entries: [keptFix, chargedEntry('src/d.ts', 'src/c.ts')],
+        },
+      ],
+    },
+  ])(
+    'dropped $name, the round runs again when the kept fixes fail the gate',
+    async ({gate, rounds}) => {
+      const {effects, world} = treeWorld({gate: {unit: [...gate]}});
+
+      effects.files.set('/tree/apps/web/package.json', '{}');
+      const targets = [finding(), second()];
+      const {call} = scriptedCalls([
+        ...rounds.map((round) => fixer(world, effects, round)),
+        fixer(world, effects, {changes: ['src/a.ts'], entries: [keptFix]}),
+      ]);
+
+      await expect(
+        runFix(flowContext(effects, call), 'round-1', targets)
+      ).resolves.toMatchObject({isCommitted: true});
+      expect(targets.map(({outcome}) => outcome)).toEqual([
+        'fixed',
+        'scope-exceeded',
+      ]);
+      expect(commits(world)).toHaveLength(1);
+      expect(effects.files.get('/audit/fix-2/dispositions.json')).not.toContain(
+        'review#2'
+      );
+    }
+  );
 
   test('parks when the second round overruns too, with no third', async () => {
     const targets = [finding(), second(), third()];

@@ -280,7 +280,8 @@ const attemptFix = async (
  * alone when it separates cleanly (`dropOverBudget`), which leaves it
  * `scope-exceeded`: a Critical or Major then parks at the leftover park. One
  * that does not separate abandons the round, and the round runs again once
- * without that finding (`rerunTargets`). When it has no other finding to run
+ * without that finding (`rerunTargets`). So does a round whose kept fixes fail
+ * the gate after a drop. When it has no other finding to run
  * for, or the second round overruns too, it parks when a Critical or Major is
  * past its budget. Neither parks on a security finding the merge base is
  * proven to have already (`recordPreexisting`). `beforeFixer` sees the findings a fixer will get, before

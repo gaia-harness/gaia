@@ -39713,16 +39713,25 @@ var gateWithRepairs = async (session, pass = "") => {
   let gate = await fixGate(1);
   let runs = 1;
   let isManifestRepaired = false;
-  while (!gate.isPassing || removeStaleMarkers(session)) {
-    if (!gate.isPassing) {
-      isManifestRepaired = await answerFailure(
-        session,
-        gate,
-        isManifestRepaired
-      );
+  try {
+    while (!gate.isPassing || removeStaleMarkers(session)) {
+      if (!gate.isPassing) {
+        isManifestRepaired = await answerFailure(
+          session,
+          gate,
+          isManifestRepaired
+        );
+      }
+      runs += 1;
+      gate = await fixGate(runs);
     }
-    runs += 1;
-    gate = await fixGate(runs);
+  } catch (error62) {
+    if (!(error62 instanceof FixAbandoned) || error62.guard !== void 0) {
+      throw error62;
+    }
+    throw new FixAbandoned(error62.message, error62.shownReason, {
+      kind: "gate-failed"
+    });
   }
   for (const check2 of [...fixTreeChecks, changelogScopeCheck]) {
     const problem = check2(session.context);
@@ -39858,13 +39867,18 @@ var openSession = async (context, {
 
 // src/audit/fix-rerun.ts
 var rerunTargets = ({ guard: guard2 }, targets) => {
+  const open2 = targets.filter(({ outcome }) => outcome === "open");
+  if (guard2?.kind === "gate-failed") {
+    const isAnyDropped = targets.some(
+      ({ outcome }) => outcome === "scope-exceeded"
+    );
+    return isAnyDropped ? open2 : [];
+  }
   if (guard2?.kind !== "fix-budget") return [];
   const { findingIds, unclaimedIds = [] } = guard2;
   const overran = findingIds.filter((id) => !unclaimedIds.includes(id));
   if (overran.length === 0) return [];
-  return targets.filter(
-    ({ id, outcome }) => outcome === "open" && !overran.includes(id)
-  );
+  return open2.filter(({ id }) => !overran.includes(id));
 };
 
 // src/audit/fix-settle-abandoned.ts
