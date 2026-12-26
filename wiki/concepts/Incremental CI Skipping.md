@@ -71,7 +71,7 @@ JavaScript and TypeScript files under `apps/web/` that `<base>...HEAD` adds or
 modifies, not the whole tree, because the commit-time [[Quality Gate]] already
 lints staged files and CI is the backstop. A change to a lint input (the ESLint
 or Prettier config and what it imports from the app, the CSS under `app/styles/`,
-`.editorconfig`, the app's `.prettierignore`, a tsconfig, a manifest or the lockfile) can turn an untouched
+`.editorconfig`, the app's `.prettierignore` or `.gitignore`, a tsconfig, a manifest or the lockfile) can turn an untouched
 file red, so it lints everything instead, as does a change to the lint cache
 wrapper.
 
