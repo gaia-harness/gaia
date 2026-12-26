@@ -24,8 +24,30 @@ import {
 export const APPROVED_SENTENCE =
   'The audit reviews only what changed since its last record.';
 
+const scratchPaths = {root: '', scratch: ''};
+
+// git reads an empty `-C` path as the working directory, and a path joined to an
+// empty root is relative to it, so a helper run with no scratch repository would
+// write and commit in the developer's checkout.
+const readScratchPath = (name: keyof typeof scratchPaths): string => {
+  if (scratchPaths[name] === '') {
+    throw new Error(
+      'No scratch repository: call useScratchRepository() in the test file.'
+    );
+  }
+
+  return scratchPaths[name];
+};
+
 // The current test's repository and the folder that holds it.
-export const repository = {root: '', scratch: ''};
+export const repository = {
+  get root(): string {
+    return readScratchPath('root');
+  },
+  get scratch(): string {
+    return readScratchPath('scratch');
+  },
+};
 
 export const git = (...args: string[]): void => {
   const result = spawnSync('git', ['-C', repository.root, ...args], {
@@ -72,8 +94,8 @@ export const context = (approved: string): FlowContext => {
 // Gives each test its own committed repository at `repository.root`.
 export const useScratchRepository = (): void => {
   beforeEach(() => {
-    repository.scratch = mkdtempSync(path.join(os.tmpdir(), 'fix-guards-'));
-    repository.root = path.join(repository.scratch, 'repo');
+    scratchPaths.scratch = mkdtempSync(path.join(os.tmpdir(), 'fix-guards-'));
+    scratchPaths.root = path.join(scratchPaths.scratch, 'repo');
     mkdirSync(repository.root);
     git('init', '-q');
     git('config', 'user.email', 'test@example.com');
