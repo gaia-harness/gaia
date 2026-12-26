@@ -27,7 +27,7 @@ const VERIFIER_TIMEOUT_SECONDS = 600;
  */
 const verify = async (
   session: FixSession,
-  extraDeclared: readonly string[]
+  alsoDeclared: readonly string[]
 ): Promise<{errors: string[]; isPassing: boolean}> => {
   const raw = readJson(session, session.resultFile);
 
@@ -43,6 +43,13 @@ const verify = async (
     `${JSON.stringify({...raw, attempt: session.attempts, round: session.round})}\n`
   );
 
+  // While its one retry is unspent, the verifier refuses an undeclared new file,
+  // so the fixer can declare its own. One still undeclared after that may be a
+  // person's, so from then on the gate judges it, not the verifier.
+  const extraDeclared =
+    session.hasUsedVerifierRetry ?
+      [...alsoDeclared, ...undeclaredUntracked(session)]
+    : alsoDeclared;
   const out = path.join(session.folder, `verifier-${session.attempts}.json`);
   const args = [
     session.verifierScript,
@@ -126,17 +133,6 @@ const verify = async (
   return {errors, isPassing: check.exitCode === 0};
 };
 
-// While its one retry is unspent, the verifier refuses an undeclared new file,
-// so the fixer can declare its own. One still undeclared after that may be a
-// person's, so from then on the gate judges it, not the verifier.
-const declaredFor = (
-  session: FixSession,
-  extraDeclared: readonly string[]
-): readonly string[] =>
-  session.hasUsedVerifierRetry ?
-    [...extraDeclared, ...undeclaredUntracked(session)]
-  : extraDeclared;
-
 /**
  * Verifies, giving the fixer its one verifier continuation per fix on a
  * refusal, with `dropped` naming any fixes a drop reverted; a refusal past it
@@ -147,7 +143,7 @@ export const verifyWithRetry = async (
   extraDeclared: readonly string[],
   dropped = ''
 ): Promise<void> => {
-  let verdict = await verify(session, declaredFor(session, extraDeclared));
+  let verdict = await verify(session, extraDeclared);
 
   if (verdict.isPassing) return;
 
@@ -157,7 +153,7 @@ export const verifyWithRetry = async (
       DROPPED: dropped,
       ERRORS: verdict.errors.join('\n'),
     });
-    verdict = await verify(session, declaredFor(session, extraDeclared));
+    verdict = await verify(session, extraDeclared);
 
     if (verdict.isPassing) return;
   }

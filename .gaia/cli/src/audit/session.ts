@@ -1,5 +1,5 @@
-import {AuditStop} from './audit-stop.js';
 /** One audit run as its flow sees it, and the supervision that bounds it. */
+import {AuditStop} from './audit-stop.js';
 import type {Effects} from './effects.js';
 import type {ModelContext} from './model.js';
 import type {AuditOptions, Preflight} from './preflight.js';

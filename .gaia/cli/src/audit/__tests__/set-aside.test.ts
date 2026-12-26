@@ -1,6 +1,7 @@
 /** Every way the driver takes an untracked file out of the checkout, on a real repository. */
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
 import {
+  chmodSync,
   existsSync,
   mkdtempSync,
   readdirSync,
@@ -13,7 +14,7 @@ import {realEffects} from '../effects.js';
 import {FixAbandoned} from '../fix-abandoned.js';
 import {resetAfterFix} from '../fix-reset.js';
 import type {FixSession} from '../fix-session.js';
-import {restoreFromTree, workingTreeId} from '../fix-session.js';
+import {declaredPaths, restoreFromTree, workingTreeId} from '../fix-session.js';
 import {
   moveFilesAside,
   setAsideNote,
@@ -191,6 +192,42 @@ describe.each(callers)('%s', (_name, takeOut) => {
   });
 });
 
+test('moves a file while another git holds the index and a `post-checkout` hook fails, by the rules of a nested `.gitignore`', () => {
+  write(root, 'app/.gitignore', 'local.txt\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'nested');
+  write(root, '.git/hooks/post-checkout', '#!/bin/sh\nexit 1\n');
+  chmodSync(path.join(root, '.git/hooks/post-checkout'), 0o755);
+  write(root, '.git/index.lock', '');
+  write(root, 'app/local.txt', 'mine');
+  write(root, 'notes.txt', 'mine');
+  moveFilesAside(session.context, {
+    files: ['app/local.txt', 'notes.txt'],
+    isFileNamed: true,
+    step: 'fix-1',
+  });
+
+  expect(setAsideCopies(scratch, 'notes.txt')).toEqual(['mine']);
+  expect(existsSync(path.join(root, 'app/local.txt'))).toBe(true);
+});
+
+test('a declared file that HEAD ignores leaves the fix with the `.gitignore` edit that showed it', () => {
+  write(root, '.gitignore', '');
+  session.securityPaths = ['.env', '.gitignore'];
+  restoreFromTree(session, 'HEAD', ['.env', '.gitignore']);
+
+  expect(declaredPaths(session)).toEqual(['.gitignore']);
+  expect(readFileSync(path.join(root, '.env'), 'utf8')).toBe('mine');
+
+  // One made again after a move is the fix's own.
+  write(root, 'made.ts', 'one');
+  session.securityPaths = ['made.ts'];
+  restoreFromTree(session, 'HEAD', ['made.ts']);
+  expect(declaredPaths(session)).toEqual([]);
+  write(root, 'made.ts', 'two');
+  expect(declaredPaths(session)).toEqual(['made.ts']);
+});
+
 test('a file that is gone before its move does not count as one that could not be moved', () => {
   write(root, 'kept.txt', 'kept');
   moveFilesAside(session.context, {
@@ -202,8 +239,9 @@ test('a file that is gone before its move does not count as one that could not b
   expect(setAsideCopies(scratch, 'kept.txt')).toEqual(['kept']);
 });
 
-// Each of these removes the driver's own temporary or report file, the CLI
-// bundle's intermediates, or puts tracked files back.
+// Each of these removes the driver's own temporary or report file or the CLI
+// bundle's intermediates, puts tracked files back, or is the `mv` of
+// `moveFilesAside` itself.
 const REMOVALS = {
   'bundle-check.ts': 1,
   'fix-push.ts': 1,

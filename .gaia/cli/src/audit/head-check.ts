@@ -2,6 +2,7 @@
 import {AuditStop} from './audit-stop.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import type {FlowContext} from './state.js';
+import {git} from './step-helpers.js';
 
 type HeadContext = Pick<FlowContext, 'branch' | 'effects' | 'root'>;
 
@@ -13,23 +14,17 @@ export const leftHead = (
 
 /** Why the run parks when HEAD is no longer at `left` on the audited branch; undefined when it is. */
 export const movedHeadReason = (
-  {branch, effects, root}: HeadContext,
+  context: HeadContext,
   left: string
 ): string | undefined => {
-  const read = (...args: string[]): string =>
-    effects.run('git', ['-C', root, ...args]).stdout.trim();
-  const now = read('rev-parse', 'HEAD');
-  const current = read('branch', '--show-current');
+  const now = git(context, 'rev-parse', 'HEAD').stdout.trim();
+  const isSameBranch =
+    git(context, 'branch', '--show-current').stdout.trim() === context.branch;
 
-  if (now === left && current === branch) return undefined;
+  if (now === left && isSameBranch) return undefined;
 
-  // The branches say what differs when the commits are the same.
-  const [from, to] =
-    current === branch ?
-      ['', '']
-    : [` on ${branch}`, current === '' ? ' on no branch' : ` on ${current}`];
-
-  return `HEAD moved during the audit from ${left.slice(0, 9)}${from} to ${now.slice(0, 9) || 'a commit git could not read'}${to}, and the audit did not move it: no review has read what differs, so a person should look before the next audit`;
+  // Published, so it names no other branch: that one may be unpushed.
+  return `HEAD moved during the audit from ${left.slice(0, 9)} to ${now.slice(0, 9) || 'a commit git could not read'}${isSameBranch ? '' : ', off the audited branch'}, and the audit did not move it: no review has read what differs, so a person should look before the next audit`;
 };
 
 const isMoved = (context: FlowContext): boolean =>

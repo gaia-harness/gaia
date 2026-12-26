@@ -5,6 +5,7 @@ import {driverErrorReason} from './session-call.js';
 import type {AuditSession} from './session.js';
 import type {Finding, RecordVerdict} from './state.js';
 import {appendEvent} from './state.js';
+import {git} from './step-helpers.js';
 
 export const EXIT = {
   clean: 0,
@@ -66,12 +67,15 @@ export const withLeftCancelled = (
     };
 
 /** The head the run left, or HEAD itself when a signal ended it: that can land between the driver's own commit and its record. */
-export const auditedHead = (
-  {isInterrupted, options, preflight, state}: AuditSession,
-  effects: AuditSession['effects']
-): string =>
+export const auditedHead = ({
+  effects,
+  isInterrupted,
+  options,
+  preflight,
+  state,
+}: AuditSession): string =>
   isInterrupted ?
-    effects.run('git', ['-C', options.root, 'rev-parse', 'HEAD']).stdout.trim()
+    git({effects, root: options.root}, 'rev-parse', 'HEAD').stdout.trim()
   : leftHead(state.fixes, preflight.preAuditHead);
 
 /**
@@ -80,17 +84,15 @@ export const auditedHead = (
  * judged (`auditedHead`).
  */
 export const withMovedHead = (
-  {isInterrupted, options, preflight, state}: AuditSession,
-  effects: AuditSession['effects'],
+  {effects, isInterrupted, options, preflight, state}: AuditSession,
   stop: Stop
 ): Stop => {
-  const note =
-    isInterrupted ? undefined : (
-      movedHeadReason(
-        {branch: preflight.branch, effects, root: options.root},
-        leftHead(state.fixes, preflight.preAuditHead)
-      )
-    );
+  if (isInterrupted) return stop;
+
+  const note = movedHeadReason(
+    {branch: preflight.branch, effects, root: options.root},
+    leftHead(state.fixes, preflight.preAuditHead)
+  );
 
   if (note === undefined) return stop;
 

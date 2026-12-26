@@ -165,8 +165,7 @@ fi
 [ -d "$root_argument" ] || park_fail "--root is not a directory: $root_argument" 2
 tree_root="$(gaia_resolve_tree_root "$root_argument")" || park_fail "not inside a git working tree: $root_argument" 2
 main_root="$(gaia_resolve_main_root "$tree_root" 2>/dev/null)" || park_fail "cannot resolve the main checkout" 2
-branch="$(git -C "$tree_root" branch --show-current 2>/dev/null)" || branch=""
-[ -z "$unpushed_branch" ] || branch="$unpushed_branch"
+branch="${unpushed_branch:-$(git -C "$tree_root" branch --show-current 2>/dev/null)}" || branch=""
 # local_only: no work branch to push and no pull request, so the park saves
 # only the state and the marker, and a standing marker refuses a second park.
 local_only=0

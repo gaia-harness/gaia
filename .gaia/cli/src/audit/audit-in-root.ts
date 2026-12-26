@@ -199,9 +199,9 @@ export const auditInRoot = async (
 
   if (movedAside !== undefined) session.state.tests.push(movedAside);
 
-  stop = withMovedHead(session, effects, stop);
+  stop = withMovedHead(session, stop);
 
-  const head = auditedHead(session, effects);
+  const head = auditedHead(session);
   const summary: AuditSummary = {
     ...session.state,
     calls: publicCalls(calls, session.state.findings),

@@ -75,7 +75,7 @@ export type FixSession = {
   listedFiles?: ReadonlyMap<string, readonly string[]>;
   /** The release manifest drift the round opened with; undefined when the check gave no report or did not run. */
   manifestBaseline?: ReadonlySet<string>;
-  /** Files no longer the fix's to stage: a restore moved them aside because its tree never held them, or an earlier fix of the round deleted them. */
+  /** Files no longer the fix's to stage: its tree never held them, so a restore moved them aside or, when HEAD ignores them, left them, or an earlier fix of the round deleted them. */
   removedPaths?: Set<string>;
   /** The gate steps repaired so far, across this fix's gate and its rerun after a drop. */
   repairedSteps: Set<string>;
@@ -289,7 +289,7 @@ export const didSecurityWork = (session: FixSession): boolean =>
   // A later repair can declare what the first result, which sets the flag, did not.
   (readResult(session)?.securityBehaviors ?? []).length > 0;
 
-/** Whether the run holds a security finding or this fix did security work: nothing published names a file then. */
+/** Whether the run holds a security finding or this fix did security work: a published park reason then names no unmoved file and quotes no refused push. */
 export const isSecurityRun = (session: FixSession): boolean =>
   holdsSecurity(session.context.state.findings) || didSecurityWork(session);
 
@@ -349,9 +349,16 @@ export const declaredPaths = (session: FixSession): string[] => {
     (file) =>
       session.removedPaths?.has(file) !== true ||
       // A later repair or writer can create a removed file again.
-      session.context.effects.readFile(
-        path.join(session.context.root, file)
-      ) !== undefined
+      // One the checkout ignores is no such file: `moveFilesAside` left it.
+      git(
+        session.context,
+        'ls-files',
+        '--cached',
+        '--others',
+        '--exclude-standard',
+        '--',
+        `:(literal)${file}`
+      ).stdout !== ''
   );
 };
 

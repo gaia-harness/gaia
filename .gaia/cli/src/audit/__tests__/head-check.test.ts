@@ -8,7 +8,7 @@ import {publishVerdict} from '../publish.js';
 import type {Stop} from '../run-stop.js';
 import {EXIT, withMovedHead} from '../run-stop.js';
 import type {AuditSession} from '../session.js';
-import {argvOf, fakeEffects} from './fake-effects.js';
+import {argvOf, fail, fakeEffects} from './fake-effects.js';
 import {finding, scriptedCalls} from './fix-world.js';
 import {git, setup, write} from './gate-manifest-repo.js';
 import {contextFor, FOLDER, githubAt, HEAD, summary} from './publish-world.js';
@@ -58,8 +58,7 @@ afterEach(() => {
   rmSync(scratch, {force: true, recursive: true});
 });
 
-const settle = (stop: Stop = CLEAN): Stop =>
-  withMovedHead(session, session.effects, stop);
+const settle = (stop: Stop = CLEAN): Stop => withMovedHead(session, stop);
 
 test.each<[string, () => void]>([
   [
@@ -113,7 +112,9 @@ test.each<[string, () => void]>([
     });
     expect(stop.reason).toContain(`from ${left.slice(0, 9)}`);
     expect(stop.reason).toContain(`to ${moved.slice(0, 9)}`);
-    expect(stop.reason).not.toMatch(/\b(?:call|drop|reset|revert)\b/);
+    expect(stop.reason).not.toMatch(
+      /\b(?:call|copy|drop|other|reset|revert)\b/
+    );
     expect(headNow()).toBe(moved);
   }
 );
@@ -164,8 +165,14 @@ test('no later fix starts on a commit somebody made between two fixes', async ()
 const PARK_SCRIPT = '/machinery/.gaia/scripts/autonomy-park.sh';
 
 // Publishes an unattended park of a run whose HEAD moved, by a park script of `text`.
-const publishMoved = (text: string) => {
-  const effects = fakeEffects({onRun: githubAt(HEAD)});
+const publishMoved = (text: string, {isBranchGone = false} = {}) => {
+  const github = githubAt(HEAD);
+  const effects = fakeEffects({
+    onRun: (run) =>
+      isBranchGone && argvOf(run).includes('refs/heads/feat/x') ?
+        fail('')
+      : github(run),
+  });
 
   effects.files.set(PARK_SCRIPT, text);
   publishVerdict(
@@ -198,8 +205,14 @@ test('the park of a moved HEAD names the branch it must not push, and the commen
   expect(comment).toContain('HEAD moved during the audit.');
 });
 
-test('a park script that would push a moved HEAD is not called', () => {
-  const {comment, events, parkArguments} = publishMoved('--no-comment');
+test.each<[string, Parameters<typeof publishMoved>]>([
+  ['would push a moved HEAD', ['--no-comment']],
+  [
+    'cannot find the branch, renamed meanwhile,',
+    ['--unpushed-branch', {isBranchGone: true}],
+  ],
+])('a park script that %s is not called', (_name, given) => {
+  const {comment, events, parkArguments} = publishMoved(...given);
 
   expect(parkArguments).toBeUndefined();
   expect(comment).toContain('HEAD moved during the audit.');

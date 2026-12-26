@@ -5,6 +5,7 @@ import {checkoutKeptPark} from './audit-stop.js';
 import type {Effects} from './effects.js';
 import type {ModelContext} from './model.js';
 import {appendEvent} from './state.js';
+import {mktempDirectory, showAt} from './step-helpers.js';
 
 /**
  * Branch, HEAD, tree and porcelain: a read-only call must leave all four.
@@ -65,15 +66,15 @@ const makeFolder = ({auditFolder, effects}: Checkout, name: string): string => {
 
   effects.run('mkdir', ['-p', path.dirname(template)]);
 
-  const made = effects.run('mktemp', ['-d', template]);
+  const folder = mktempDirectory(effects, template);
 
-  if (made.exitCode !== 0) {
+  if (folder === undefined) {
     throw checkoutKeptPark(
       'no folder could be made for the untracked files in the checkout'
     );
   }
 
-  return made.stdout.trim();
+  return folder;
 };
 
 // The files HEAD's own ignore rules cover, however a `.gitignore` was edited
@@ -93,30 +94,29 @@ const ignoredAtHead = (
   if (listed.exitCode !== 0) return undefined;
 
   const folder = makeFolder(context, 'head-rules.XXXXXX');
-  const inScratch = ['-C', root, `--work-tree=${folder}`];
-  const rules = splitZStream(listed.stdout).filter(
-    (file) => path.basename(file) === '.gitignore'
-  );
 
   try {
-    if (
-      rules.length > 0 &&
-      effects.run('git', [
-        ...inScratch,
-        '--literal-pathspecs',
-        'restore',
-        '--source=HEAD',
-        '--worktree',
-        '--',
-        ...rules,
-      ]).exitCode !== 0
-    ) {
-      return undefined;
+    // Not `git restore`: it takes the index lock another git may hold, and runs
+    // the repository's `post-checkout` hook.
+    for (const file of splitZStream(listed.stdout).filter(
+      (tracked) => path.basename(tracked) === '.gitignore'
+    )) {
+      const rules = showAt(context, 'HEAD', file);
+
+      if (rules === undefined) return undefined;
+
+      effects.mkdir(path.dirname(path.join(folder, file)));
+      effects.writeFile(path.join(folder, file), rules);
     }
 
     const checked = effects.run(
       'git',
-      [...inScratch, ...gitZArgs('check-ignore', ['--stdin'])],
+      [
+        '-C',
+        root,
+        `--work-tree=${folder}`,
+        ...gitZArgs('check-ignore', ['--stdin']),
+      ],
       {input: files.map((file) => `${file}\0`).join('')}
     );
 

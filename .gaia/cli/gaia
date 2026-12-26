@@ -29739,13 +29739,13 @@ var SET_ASIDE = "set-aside";
 var makeFolder = ({ auditFolder, effects }, name) => {
   const template = path15.join(auditFolder, name);
   effects.run("mkdir", ["-p", path15.dirname(template)]);
-  const made = effects.run("mktemp", ["-d", template]);
-  if (made.exitCode !== 0) {
+  const folder = mktempDirectory(effects, template);
+  if (folder === void 0) {
     throw checkoutKeptPark(
       "no folder could be made for the untracked files in the checkout"
     );
   }
-  return made.stdout.trim();
+  return folder;
 };
 var ignoredAtHead = (context, files) => {
   const { effects, root } = context;
@@ -29756,25 +29756,23 @@ var ignoredAtHead = (context, files) => {
   ]);
   if (listed.exitCode !== 0) return void 0;
   const folder = makeFolder(context, "head-rules.XXXXXX");
-  const inScratch = ["-C", root, `--work-tree=${folder}`];
-  const rules = splitZStream(listed.stdout).filter(
-    (file2) => path15.basename(file2) === ".gitignore"
-  );
   try {
-    if (rules.length > 0 && effects.run("git", [
-      ...inScratch,
-      "--literal-pathspecs",
-      "restore",
-      "--source=HEAD",
-      "--worktree",
-      "--",
-      ...rules
-    ]).exitCode !== 0) {
-      return void 0;
+    for (const file2 of splitZStream(listed.stdout).filter(
+      (tracked2) => path15.basename(tracked2) === ".gitignore"
+    )) {
+      const rules = showAt(context, "HEAD", file2);
+      if (rules === void 0) return void 0;
+      effects.mkdir(path15.dirname(path15.join(folder, file2)));
+      effects.writeFile(path15.join(folder, file2), rules);
     }
     const checked = effects.run(
       "git",
-      [...inScratch, ...gitZArgs("check-ignore", ["--stdin"])],
+      [
+        "-C",
+        root,
+        `--work-tree=${folder}`,
+        ...gitZArgs("check-ignore", ["--stdin"])
+      ],
       { input: files.map((file2) => `${file2}\0`).join("") }
     );
     return checked.exitCode <= 1 ? splitZStream(checked.stdout) : void 0;
@@ -30994,9 +30992,16 @@ var declaredPaths = (session) => {
     ])
   ].filter(
     (file2) => session.removedPaths?.has(file2) !== true || // A later repair or writer can create a removed file again.
-    session.context.effects.readFile(
-      path20.join(session.context.root, file2)
-    ) !== void 0
+    // One the checkout ignores is no such file: `moveFilesAside` left it.
+    git(
+      session.context,
+      "ls-files",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+      "--",
+      `:(literal)${file2}`
+    ).stdout !== ""
   );
 };
 var undeclaredUntracked = (session) => {
@@ -31718,13 +31723,11 @@ var runOracles = async (context) => {
 
 // src/audit/head-check.ts
 var leftHead = (fixes, preAuditHead) => fixes.at(-1)?.after ?? preAuditHead;
-var movedHeadReason = ({ branch, effects, root }, left) => {
-  const read = (...args) => effects.run("git", ["-C", root, ...args]).stdout.trim();
-  const now = read("rev-parse", "HEAD");
-  const current = read("branch", "--show-current");
-  if (now === left && current === branch) return void 0;
-  const [from, to] = current === branch ? ["", ""] : [` on ${branch}`, current === "" ? " on no branch" : ` on ${current}`];
-  return `HEAD moved during the audit from ${left.slice(0, 9)}${from} to ${now.slice(0, 9) || "a commit git could not read"}${to}, and the audit did not move it: no review has read what differs, so a person should look before the next audit`;
+var movedHeadReason = (context, left) => {
+  const now = git(context, "rev-parse", "HEAD").stdout.trim();
+  const isSameBranch = git(context, "branch", "--show-current").stdout.trim() === context.branch;
+  if (now === left && isSameBranch) return void 0;
+  return `HEAD moved during the audit from ${left.slice(0, 9)} to ${now.slice(0, 9) || "a commit git could not read"}${isSameBranch ? "" : ", off the audited branch"}, and the audit did not move it: no review has read what differs, so a person should look before the next audit`;
 };
 var isMoved = (context) => movedHeadReason(
   context,
@@ -37826,7 +37829,7 @@ var lostTestNotes = {
   "test-deleted": "it deleted a test"
 };
 var VERIFIER_TIMEOUT_SECONDS = 600;
-var verify = async (session, extraDeclared) => {
+var verify = async (session, alsoDeclared) => {
   const raw = readJson(session, session.resultFile);
   if (!isRecord(raw)) {
     return {
@@ -37839,6 +37842,7 @@ var verify = async (session, extraDeclared) => {
     `${JSON.stringify({ ...raw, attempt: session.attempts, round: session.round })}
 `
   );
+  const extraDeclared = session.hasUsedVerifierRetry ? [...alsoDeclared, ...undeclaredUntracked(session)] : alsoDeclared;
   const out = path56.join(session.folder, `verifier-${session.attempts}.json`);
   const args = [
     session.verifierScript,
@@ -37906,9 +37910,8 @@ var verify = async (session, extraDeclared) => {
   });
   return { errors, isPassing: check2.exitCode === 0 };
 };
-var declaredFor = (session, extraDeclared) => session.hasUsedVerifierRetry ? [...extraDeclared, ...undeclaredUntracked(session)] : extraDeclared;
 var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
-  let verdict = await verify(session, declaredFor(session, extraDeclared));
+  let verdict = await verify(session, extraDeclared);
   if (verdict.isPassing) return;
   if (!session.hasUsedVerifierRetry) {
     session.hasUsedVerifierRetry = true;
@@ -37916,7 +37919,7 @@ var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
       DROPPED: dropped,
       ERRORS: verdict.errors.join("\n")
     });
-    verdict = await verify(session, declaredFor(session, extraDeclared));
+    verdict = await verify(session, extraDeclared);
     if (verdict.isPassing) return;
   }
   throw new FixAbandoned(
@@ -45124,7 +45127,13 @@ var postStatusAndHandOff = (context, target, summary) => {
   );
   const detail = summary.verdict === "parked" ? checkedParkDetail(context, fields?.parkReason ?? reason) : "";
   const parkScript = path87.join(machineryRoot, ".gaia/scripts/autonomy-park.sh");
-  const isParkable = summary.unpushedBranch === void 0 || effects.readFile(parkScript)?.includes("--unpushed-branch") === true;
+  const isParkable = summary.unpushedBranch === void 0 || effects.readFile(parkScript)?.includes("--unpushed-branch") === true && git(
+    context,
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    `refs/heads/${summary.unpushedBranch}`
+  ).exitCode === 0;
   const comment = isParkable ? summary.verdict === "parked" ? parkCommentArguments(context, parkScript, {
     head: summary.head,
     isAcceptUnavailable: summary.isAcceptUnavailable,
@@ -45167,7 +45176,7 @@ var postStatusAndHandOff = (context, target, summary) => {
   if (!isParkable) {
     appendEvent(effects, auditFolder, {
       kind: "park-skipped",
-      why: "HEAD moved, and the park script of the merge base would push the branch"
+      why: "HEAD moved, and the park script of the merge base would push the branch, or the branch is gone"
     });
     return;
   }
@@ -45534,9 +45543,16 @@ var withLeftCancelled = (stop2, { ciLeftCancelled = [] }) => stop2.verdict !== "
   ...stop2,
   reason: `${stop2.reason}; rerun GitHub Actions run(s) ${ciLeftCancelled.join(", ")}, which the audit cancelled and did not start again`
 };
-var auditedHead = ({ isInterrupted, options, preflight, state }, effects) => isInterrupted ? effects.run("git", ["-C", options.root, "rev-parse", "HEAD"]).stdout.trim() : leftHead(state.fixes, preflight.preAuditHead);
-var withMovedHead = ({ isInterrupted, options, preflight, state }, effects, stop2) => {
-  const note = isInterrupted ? void 0 : movedHeadReason(
+var auditedHead = ({
+  effects,
+  isInterrupted,
+  options,
+  preflight,
+  state
+}) => isInterrupted ? git({ effects, root: options.root }, "rev-parse", "HEAD").stdout.trim() : leftHead(state.fixes, preflight.preAuditHead);
+var withMovedHead = ({ effects, isInterrupted, options, preflight, state }, stop2) => {
+  if (isInterrupted) return stop2;
+  const note = movedHeadReason(
     { branch: preflight.branch, effects, root: options.root },
     leftHead(state.fixes, preflight.preAuditHead)
   );
@@ -45683,8 +45699,8 @@ var auditInRoot = async (effects, {
   }
   const movedAside = setAsideNote(model);
   if (movedAside !== void 0) session.state.tests.push(movedAside);
-  stop2 = withMovedHead(session, effects, stop2);
-  const head = auditedHead(session, effects);
+  stop2 = withMovedHead(session, stop2);
+  const head = auditedHead(session);
   const summary = {
     ...session.state,
     calls: publicCalls(calls, session.state.findings),

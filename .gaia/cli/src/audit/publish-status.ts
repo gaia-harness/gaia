@@ -17,7 +17,7 @@ import {auditStatusCommand, STATUS_DESCRIPTION_LIMIT} from './progress.js';
 import {removeParkComment} from './publish-comments.js';
 import type {PublishContext} from './publish.js';
 import {appendEvent} from './state.js';
-import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
+import {GH_TIMEOUT_SECONDS, git, succeeded} from './step-helpers.js';
 
 // The park script pushes the branch, which runs the pre-push hook.
 const PARK_TIMEOUT_SECONDS = 600;
@@ -73,11 +73,18 @@ export const postStatusAndHandOff = (
       checkedParkDetail(context, fields?.parkReason ?? reason)
     : '';
   const parkScript = path.join(machineryRoot, '.gaia/scripts/autonomy-park.sh');
-  // The script comes from the merge base, and one that predates the option
-  // would push the branch, so it is not called.
+  // Not called when it would push the branch, since the merge base's script can
+  // predate the option, or would fail, since the branch was renamed or deleted.
   const isParkable =
     summary.unpushedBranch === undefined ||
-    effects.readFile(parkScript)?.includes('--unpushed-branch') === true;
+    (effects.readFile(parkScript)?.includes('--unpushed-branch') === true &&
+      git(
+        context,
+        'rev-parse',
+        '--verify',
+        '--quiet',
+        `refs/heads/${summary.unpushedBranch}`
+      ).exitCode === 0);
   const comment =
     isParkable ?
       summary.verdict === 'parked' ?
@@ -135,7 +142,7 @@ export const postStatusAndHandOff = (
   if (!isParkable) {
     appendEvent(effects, auditFolder, {
       kind: 'park-skipped',
-      why: 'HEAD moved, and the park script of the merge base would push the branch',
+      why: 'HEAD moved, and the park script of the merge base would push the branch, or the branch is gone',
     });
 
     return;

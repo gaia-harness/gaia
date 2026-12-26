@@ -100,7 +100,7 @@ export type AuditSummary = {
   leftovers: readonly Leftover[];
   /** Where the rows' titles link; absent, they are plain text. */
   links?: RowLinks;
-  /** That the pull request's head is not the audited one, or could not be read; see `movedHead`. */
+  /** That HEAD is not where the run left it (`movedHeadReason`), or that the pull request's head is not the audited one or could not be read (`movedHead`). */
   movedHeadNote?: string;
   /** The advisory oracles' outcome; see `AuditState`. */
   oracles?: {advisories: number; unfinished: readonly string[]};

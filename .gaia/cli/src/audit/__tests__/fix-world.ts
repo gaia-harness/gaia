@@ -215,6 +215,12 @@ const answerRead = (
 ): ProcessResult | undefined => {
   if (joined.startsWith('show HEAD:')) return answerShow(world, joined);
 
+  if (joined.startsWith('ls-files --cached --others ')) {
+    const name = (args.at(-1) ?? '').replace(':(literal)', '');
+
+    return ok(world.untracked.includes(name) ? name : '');
+  }
+
   // The tracked files a basename or trailing path stands for.
   if (joined.includes(' ls-files -z --with-tree=HEAD -- ')) {
     const name = (args.at(-1) ?? '').replace(':(glob)**/', '');

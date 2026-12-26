@@ -108,7 +108,7 @@ export const publishVerdict = (
   let published: AuditSummary = summary;
   // The sha the status lands on: the host refuses one it has never seen, so a
   // local head that is not the PR head parks on the PR head, and the park script
-  // then pushes the branch.
+  // then pushes the branch, unless HEAD moved during the run.
   let statusHead = summary.head;
   let moved: MovedHead | undefined;
   let prHead: string | undefined;
