@@ -14,7 +14,8 @@ import {z} from 'zod';
  * stays unread, a no also asks again once a path it did not cover changes. A
  * yes holds whatever changed, so with one the paths are not read and both lists
  * are empty. `unlisted`, present only when it holds something, names the changed
- * paths no recorded no covers that may be on the unread enforcement list.
+ * paths outside `paths` that no recorded no covers and that may be on the unread
+ * enforcement list.
  *
  * Exit: 0, or 2 when it cannot say.
  */
