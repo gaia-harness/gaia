@@ -100,8 +100,8 @@ export const auditFlow: AuditFlow = async (session) => {
   state.owedSuiteCommit = owedCommit(suiteContext);
   state.isAcceptUnavailable = isRecorderChanged(roots, preflight.preAuditHead);
 
-  // After a park that ran every stage, preflight decides whether an accept ends
-  // the run: one recorded since its read had no required check held to have a run,
+  // After a park with `isEveryStageRun` set, preflight decides whether an accept
+  // ends the run: one recorded since its read had no required check held to have a run,
   // so it settles nothing here and the run audits again.
   const accepted =
     (
@@ -115,9 +115,9 @@ export const auditFlow: AuditFlow = async (session) => {
       );
 
   // The same head and merge base the last run parked on, every stopping
-  // finding accepted by a person. After a park that ran every stage there is
-  // nothing to judge again, so no model call; a park that cut stages short
-  // still owes them.
+  // finding accepted by a person. After a park with `isEveryStageRun` set there
+  // is nothing to judge again, so no model call; after any other, the later
+  // stages run.
   if (accepted !== undefined) {
     // Every accept on this head, so one an earlier park of it collected still
     // reaches the record and the comment.
