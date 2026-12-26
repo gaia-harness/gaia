@@ -1090,6 +1090,9 @@ run_staged_rmrf() {
     payload=$(jq -nc --arg command "cp source/$library.sh .claude/hooks/lib/" '{tool_name: "Bash", tool_input: {command: $command}}')
     run bash "$scratch_hooks/block-rm-rf.sh" <<<"$payload"
     [ "$status" -eq 0 ] || { echo "case '$library absent, cp': status $status, output: $output"; failed=1; }
+    payload=$(jq -nc --arg command 'terraform plan' '{tool_name: "Bash", tool_input: {command: $command}}')
+    run bash "$scratch_hooks/block-rm-rf.sh" <<<"$payload"
+    [ "$status" -eq 0 ] || { echo "case '$library absent, word ending in rm': status $status, output: $output"; failed=1; }
   done
   [ "$failed" -eq 0 ]
 }

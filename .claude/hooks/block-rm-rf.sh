@@ -204,14 +204,14 @@ main() {
   fi
 
   # Each library's last definition, so one cut short part way refuses too. Only a
-  # call that holds `rm` and then whitespace is refused, so the copy that restores
-  # it still runs.
+  # call that holds the word `rm` and then whitespace is refused, so the copy that
+  # restores it still runs. The added leading space lets `rm` start the text.
   gaia_safe_splice_continuations "$command"
   gaia_safe_strip_quote_bytes_or_refuse "$GAIA_SAFE_STRIPPED"
   for definition in rm-command-text:neutralize_quoted_separators \
     rm-scratch-paths:_rm_repository_relative_hint rm-target-verdict:_rm_judge_segment; do
     if ! type "${definition#*:}" >/dev/null 2>&1; then
-      [[ "$GAIA_SAFE_STRIPPED" == *[Rr][Mm][[:space:]]* ]] || exit 0
+      [[ " $GAIA_SAFE_STRIPPED" == *[![:alnum:]_-][Rr][Mm][[:space:]]* ]] || exit 0
       printf 'BLOCKED: block-rm-rf.sh cannot load lib/%s.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' "${definition%%:*}" >&2
       exit 2
     fi
