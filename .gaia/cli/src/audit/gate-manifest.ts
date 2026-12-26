@@ -29,7 +29,7 @@ import {
   stageIndexCopy,
   trackedChanges,
 } from './fix-session.js';
-import type {GateStep} from './gate.js';
+import type {GateStep} from './gate-steps.js';
 import {runBoundedAsync} from './gate.js';
 import type {FlowContext} from './state.js';
 import {parseJson} from './step-helpers.js';

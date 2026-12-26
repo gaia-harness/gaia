@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 #
 # Doc-conformance suite for /gaia-debt's named-issue strictness and
-# operator-named batches (.claude/skills/gaia/references/debt.md and
-# .claude/skills/gaia/references/debt/named.md).
+# operator-named batches (.claude/skills/gaia/references/debt.md,
+# .claude/skills/gaia/references/debt/named.md and
+# .claude/skills/gaia/references/debt/recommend.md).
 #
 # What it guards. A /gaia-debt argument names what the operator wants drained,
 # and the playbook is followed literally by a model, so every place the prose
@@ -16,6 +17,8 @@
 #   - a named set runs security pre-filter, design pre-filter, branch-name
 #     dry-run, then the scorer, in that order, and prints only fixed strings
 #     about a rejected member;
+#   - a security-class issue on a repository that is not private is never
+#     offered or claimed;
 #   - the budget constants are assigned in exactly one file, the scorer.
 #
 # Section-scoped, not whole-file: a phrase surviving elsewhere cannot green a
@@ -96,12 +99,17 @@ case_row() {
   grep -qF -- '- `unrecognized <token>`' <<<"$section"
 }
 
+# section_holds <file> <heading> <literal>: the section holds the literal.
+section_holds() {
+  local section
+  section="$(extract_section "$2" "$1")"
+  [ -n "$section" ] || return 1
+  grep -qF -- "$3" <<<"$section"
+}
+
 # validate_has_row <literal>: the validation section holds the row.
 validate_has_row() {
-  local section
-  section="$(extract_section '## Validate named numbers' "$NAMED_MD")"
-  [ -n "$section" ] || return 1
-  grep -qF -- "$1" <<<"$section"
+  section_holds "$NAMED_MD" '## Validate named numbers' "$1"
 }
 
 # validate_has_row_ci <literal>: the same, case-insensitive.
@@ -191,4 +199,14 @@ budget_constant_owners() {
   grep -qE '^DEBT_BUDGET_LIMIT=' "$REPO_ROOT/.gaia/scripts/debt-batch-budget.sh"
   owners="$(budget_constant_owners "$REPO_ROOT")"
   [ "$owners" = ".gaia/scripts/debt-batch-budget.sh" ]
+}
+
+@test "a security-class issue on a repository that is not private is never offered or claimed" {
+  RECOMMEND_MD="$REPO_ROOT/.claude/skills/gaia/references/debt/recommend.md"
+  case_row "offer-time read rewrites the report without it" section_holds "$DEBT_MD" '### Offer-time reads' '--withheld "<numbers>"'
+  case_row "held-back issues reach no option or list" section_holds "$DEBT_MD" '### Offer-time reads' 'is in no option or list the run prints'
+  case_row "only the count is printed" section_holds "$DEBT_MD" '### Offer-time reads' '`<count> security-class issue(s) left out: /gaia-debt does not fix them on a repository that is not private.`'
+  case_row "a number typed into Other is refused" section_holds "$DEBT_MD" '### Offer-time reads' 'print the direct-number line'
+  case_row "no remaining candidate ends the run" section_holds "$RECOMMEND_MD" '## Recommend and present' '**No remaining candidate, otherwise**'
+  case_row "direct number stops before the claim" section_holds "$NAMED_MD" '## Fix a specific issue (direct-number path)' '`#<N> is security-class, and /gaia-debt does not fix it on a repository that is not private.`'
 }

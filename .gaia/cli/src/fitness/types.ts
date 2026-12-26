@@ -68,13 +68,13 @@ export type FixturePair = {green: FixtureFactory; red: FixtureFactory};
 export type FixtureProject = {
   /**
    * Files committed first as the base the check reads through `--base`;
-   * `files` are then written over them and committed. Implies `git`.
+   * `files` are then written over them and staged. Implies `git`.
    */
   baseFiles?: Record<string, string>;
   /** `'repo'` (default), `'none'`, or the path of a stub classifier script. */
   classifier?: string;
   files: Record<string, string>;
-  /** True: `git init`, add everything and commit, so every file is tracked. */
+  /** True: a git repository with everything added, so every file is tracked. */
   git?: boolean;
   manifest?: unknown;
   /** Serialized to `.claude/settings.json`; wins over a `files` entry. */

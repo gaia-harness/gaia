@@ -1,17 +1,18 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop, unfinishedPark} from '../audit-stop.js';
 import type {DetachedSpec} from '../effects.js';
 import {usageBuckets} from '../model-usage.js';
 import type {CallSpec, ModelContext} from '../model.js';
 import {
-  AuditStop,
   callModel,
   deadlineSecondsFor,
   isVersionAtLeast,
   shapeArguments,
-  unfinishedPark,
 } from '../model.js';
+import {snapshotTree} from '../tree-check.js';
+import {deferred} from './deferred.js';
 import type {FakeEffects} from './fake-effects.js';
-import {fakeEffects, ok} from './fake-effects.js';
+import {fakeEffects, modelContext, ok, pendingChild} from './fake-effects.js';
 
 const FOLDER = '/main/.gaia/local/runs/feat/x/audit/t';
 
@@ -25,15 +26,8 @@ const spec = (overrides: Partial<CallSpec> = {}): CallSpec => ({
   ...overrides,
 });
 
-const contextFor = (effects: FakeEffects): ModelContext => ({
-  auditFolder: FOLDER,
-  children: new Set(),
-  effects,
-  machineryRoot: '/machinery',
-  readOnlySettingsFile: '/settings.json',
-  root: '/tree',
-  writeSettingsFile: '/write-settings.json',
-});
+const contextFor = (effects: FakeEffects): ModelContext =>
+  modelContext(effects, FOLDER);
 
 const FILES = {
   auditFolder: '/main/.gaia/local/runs/feat/x/audit/t',
@@ -169,6 +163,42 @@ test('usageBuckets maps the CLI usage to ledger buckets, deriving 5m writes when
   expect(usageBuckets(null)).toEqual({});
 });
 
+// `isLasting`: the change outlives the call beside; `isEarly`: it is there
+// before the reading call starts, and gone before that call ends.
+const callBesideAChange = async ({
+  isEarly = false,
+  isLasting = false,
+}: {
+  isEarly?: boolean;
+  isLasting?: boolean;
+}): Promise<unknown> => {
+  let isChanged = false;
+  const beside = deferred();
+  const effects = fakeEffects({
+    onRun: ({args}) =>
+      isChanged && args.includes('--porcelain') ? ok('?? tmp') : undefined,
+    onSpawn: (spec_, fake) => {
+      isChanged = !isEarly;
+      setTimeout(() => {
+        isChanged = isLasting;
+        beside.resolve(undefined);
+      }, 5);
+
+      return childWriting({result: 'done'})(spec_, fake);
+    },
+  });
+
+  const context = contextFor(effects);
+  const treeBefore = snapshotTree(effects, context.root);
+
+  isChanged = isEarly;
+
+  return callModel(
+    context,
+    spec({beside: {settled: beside.promise, treeBefore}})
+  );
+};
+
 describe('callModel', () => {
   test('every child runs claude detached with GAIA_AUDIT_CHILD=1 and its record joins the event log', async () => {
     const effects = fakeEffects({
@@ -197,6 +227,40 @@ describe('callModel', () => {
     expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
       '"kind":"model-call"'
     );
+  });
+
+  test.each([
+    ['review', ['--output-format', 'json', '--strict-mcp-config']],
+    ['distiller', ['--output-format', 'stream-json', '--verbose']],
+    ['pr-review', ['--output-format', 'stream-json', '--verbose']],
+    ['fixer', ['--output-format', 'stream-json', '--verbose']],
+  ])('a %s call is started with %j', async (kind, expected) => {
+    const effects = fakeEffects({onSpawn: childWriting({result: 'done'})});
+
+    await callModel(contextFor(effects), spec({kind}));
+
+    const args = effects.spawned[0]?.args ?? [];
+    const start = args.indexOf('--output-format');
+
+    expect(args.slice(start, start + 3)).toEqual(expected);
+    expect(args.includes('--verbose')).toBe(kind !== 'review');
+  });
+
+  test('a review is read from the message array a verbose user setting turns its output into', async () => {
+    const effects = fakeEffects({
+      onSpawn: childWriting([
+        {session_id: 'child-1', subtype: 'init', type: 'system'},
+        {is_error: false, result: '[]', session_id: 'child-1', type: 'result'},
+      ]),
+    });
+
+    await expect(
+      callModel(contextFor(effects), spec({kind: 'review'}))
+    ).resolves.toMatchObject({
+      isOk: true,
+      record: {sessionId: 'child-1'},
+      result: '[]',
+    });
   });
 
   test('a named agent runs from the merge-base definition, never the audited tree copy', async () => {
@@ -307,6 +371,36 @@ describe('callModel', () => {
     });
   });
 
+  test('a child stopped after it printed a successful result keeps its answer', async () => {
+    const child = pendingChild(900);
+    const effects = fakeEffects({
+      onSpawn: (spec_, fake) => {
+        fake.files.set(
+          spec_.stdoutFile,
+          JSON.stringify({is_error: false, result: 'done', type: 'result'})
+        );
+
+        return child;
+      },
+    });
+    const calling = callModel(contextFor(effects), spec());
+
+    effects.advance(900_000);
+    child.finish(null);
+
+    await expect(calling).resolves.toMatchObject({
+      isOk: true,
+      isTimedOut: false,
+      result: 'done',
+    });
+  });
+
+  test('a child that exits 0 with no output is cut off, not an answer', async () => {
+    const result = await callModel(contextFor(fakeEffects()), spec());
+
+    expect(result).toMatchObject({isCutOff: true, isOk: false});
+  });
+
   test('a failed child with any other error is not rate-limited', async () => {
     const effects = fakeEffects({
       onSpawn: childWriting({is_error: true, result: 'tool failed'}, 1),
@@ -330,6 +424,51 @@ describe('callModel', () => {
     });
 
     await expect(callModel(contextFor(effects), spec())).rejects.toEqual(
+      unfinishedPark('a read-only step changed the tree')
+    );
+  });
+
+  test('a change to the tree that is gone once the call beside it settles passes', async () => {
+    await expect(callBesideAChange({})).resolves.toMatchObject({
+      result: 'done',
+    });
+  });
+
+  test('a change already there when the call starts, and gone once the call beside it settles, passes', async () => {
+    await expect(callBesideAChange({isEarly: true})).resolves.toMatchObject({
+      isOk: true,
+    });
+  });
+
+  test('a lasting change the call beside says it made itself keeps the answer', async () => {
+    let isChanged = false;
+    const effects = fakeEffects({
+      onRun: ({args}) =>
+        isChanged && args.includes('--porcelain') ? ok('?? tmp') : undefined,
+      onSpawn: (spec_, fake) => {
+        isChanged = true;
+
+        return childWriting({result: 'done'})(spec_, fake);
+      },
+    });
+    const context = contextFor(effects);
+    const treeBefore = snapshotTree(effects, context.root);
+    const failed = Promise.reject(new Error('it changed the tree'));
+
+    failed.catch(() => {});
+
+    await expect(
+      callModel(
+        context,
+        spec({
+          beside: {isOwnTreeChange: () => true, settled: failed, treeBefore},
+        })
+      )
+    ).resolves.toMatchObject({result: 'done'});
+  });
+
+  test('a change to the tree still there once the call beside it settles parks', async () => {
+    await expect(callBesideAChange({isLasting: true})).rejects.toEqual(
       unfinishedPark('a read-only step changed the tree')
     );
   });

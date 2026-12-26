@@ -266,6 +266,7 @@ const plan = (
   const context: FlowContext = {
     auditFolder: '/f',
     base: BASE,
+    branch: 'feat/x',
     briefFile: '/f/brief.md',
     call: async () => {
       throw new Error('no model call');
@@ -731,6 +732,7 @@ describe('a narrow tier is planned', () => {
       ancestor: READ,
       priorFindings: [{summary: 'left standing'}],
       reason: `changes since ${READ.slice(0, 9)}`,
+      recordedAt: '2026-12-11T00:00:00.000Z',
       tier: 'delta',
     });
   });

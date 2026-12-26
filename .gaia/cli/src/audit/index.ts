@@ -25,12 +25,13 @@ import {
   parseSpecialistQuestionArguments,
 } from './arguments.js';
 import {auditFlow} from './audit-flow.js';
-import {auditInRoot, EXIT} from './audit-in-root.js';
+import {auditInRoot} from './audit-in-root.js';
 import type {Effects} from './effects.js';
 import {realEffects, withTemporaryRoot} from './effects.js';
 import {runGatePaths} from './gate-paths.js';
 import type {AuditOptions} from './preflight.js';
 import {runPreflight} from './preflight.js';
+import {EXIT} from './run-stop.js';
 import type {AuditFlow} from './session.js';
 import {runSpecialistQuestion} from './specialist-question.js';
 import {mktempDirectory, waitForHookScripts} from './step-helpers.js';

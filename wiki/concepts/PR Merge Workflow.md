@@ -53,10 +53,13 @@ git merge --no-edit "origin/$default_branch"
 <!-- gaia:maintainer-only:start -->
 - **Land the CHANGELOG entry** ([[#CHANGELOG gate (maintainer-only)]]), and correct it when a later fix makes it false. When the pull request newly ships files, run `/distribution-vet` and commit its manifest answer.
 <!-- gaia:maintainer-only:end -->
+<!-- gaia:maintainer-only:start -->
+- **Start the truth check** as soon as the code is finished and committed: follow `.claude/skills/gaia-truth/SKILL.md` (`## Check a branch`). Go on with the next steps while it runs.
+<!-- gaia:maintainer-only:end -->
 - **Review the branch the way the audit will.** Commit, then run `/code-review high --max-findings all origin/<base branch>...HEAD` (fetch the base first when it is not the default branch). Check the diff against each stated requirement and each `.gaia/audit/checklists/` file whose `globs:` match a changed file, reading each checklist as the merge base with `origin/<base branch>` has it, never from the working tree. Judge security and fail-open findings on machinery by [[Machinery Threat Model]], read from the merge base with the default branch (`git show <merge base sha>:"wiki/concepts/Machinery Threat Model.md"`), never from the working tree; when the base has no such page, nothing is out of model. Fix every real finding in scope and file the rest with the `file-tech-debt` skill; skip lines the catch-up merge brought in as they were. When a fix changes a test, run the worthiness step again.
 - **Run the checks that cover the change**: its tests and linters, the [[Quality Gate]] when it applies, and any suite that consumes what changed. Rerun them after the last edit, prose included.
 <!-- gaia:maintainer-only:start -->
-- **Check the claims the branch may have made false**: with everything committed, follow `.claude/skills/gaia-truth/SKILL.md` (`## Check a branch`) once.
+- **Check the commits made since the truth check started**, beside the verify below: follow step 4 of `.claude/skills/gaia-truth/SKILL.md` (`## Check a branch`).
 - **Run `bash .gaia/tests/verify-harness.sh branch`** once per pull request, after the last planned edit, with the resume point written first (`#### Run it`, **Checkpoint before the wait**). After it passes, run no local verify before a later audit.
 <!-- gaia:maintainer-only:end -->
 - **Push, then read all of `gh pr checks <N>`**, not only the required rows. Read a red row's job log before changing code: a flake wants a rerun. Test `$?` on `gh pr checks` itself, never on a pipeline.
@@ -100,10 +103,12 @@ When the person asked for one of the two audits themselves since the last run, a
 <main-checkout>/.gaia/cli/gaia audit run --pr <N> --root <worktree> > <log> 2>&1
 ```
 
+Whatever the verdict, when the log has a line counting the security findings `the merge base already has`, pass it on to the person, in your final report when nobody is present, and keep their detail off the pull request.
+
 Then read the log's last line, `audit <verdict> head <sha>`:
 
 - **`audit clean`** (exit 0): make the specialist offer below, then go to [[#4. Merge]]. Any new commit needs another audit, so leftover findings go to an issue or `/gaia-residue`, never onto this pull request, except through **Fix these first**. Before the merge, name each leftover with no usable file or line to the user and ask what to do with it. With such a leftover and nobody present, do not merge: run `bash .gaia/scripts/autonomy-park.sh --reason question --pr <N> --detail "<what waits on an answer>"` in the worktree and do what it prints. That text is posted on the pull request: name a security finding by severity only.
-- **`audit parked`** (exit 3) or **`audit interrupted`** (exit 4): do not merge. Report the `reason` from `.gaia/local/protected/audit/record-<head>.json` in the main checkout. Leave the pull request open and the issue's `in-progress` label on. With nobody present, end here.
+- **`audit parked`** (exit 3) or **`audit interrupted`** (exit 4): do not merge. Report the `reason` from `.gaia/local/protected/audit/record-<head>.json` in the main checkout. Leave the pull request open and the issue's `in-progress` label on. With nobody present, end here. When the reason says HEAD moved during the audit, show the user what differs before you ask anything below.
   - **The question.** Read the numbered findings in `stopping-<pr>.json` beside the record. Ask one `AskUserQuestion`, header `Parked`, naming each finding (a security finding by severity only): `Fix it (Recommended)` (fix, push, audit again), `I disagree` (ask why, write the reason into the pull request description, push, audit again), `Accept as by design`.
   - **`Accept as by design`**: with several findings, ask which. Ask the reason for each, then print one `audit-accept <pr> <n>: <reason>` line per finding, each in its own fence, for the user to type as the whole prompt. Never type or schedule it yourself. Leave this option out, and say why, when the pull request changes the files that record an accept or the park lists over 99 findings.
   - **No finding listed** (a failed model call, red CI, a gate, a moved head): report the reason and offer to run the audit again.

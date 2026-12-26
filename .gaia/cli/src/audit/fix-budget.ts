@@ -39,8 +39,8 @@ import {generatedPaths} from './fix-generated.js';
 import type {FixSession} from './fix-session.js';
 import {
   declaredPaths,
+  didSecurityWork,
   listTrackedChanges,
-  listUntrackedPaths,
   readResult,
 } from './fix-session.js';
 import {
@@ -52,6 +52,7 @@ import {readPrompt} from './model.js';
 import {findingFile, runSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PROSE_SOURCE} from './state.js';
+import {listUntrackedPaths} from './tree-check.js';
 
 /** The reason prefix, in any case, of a cannot_fix whose repair needs more than its scope budget (`.gaia/audit/prompts/fixer.md`). */
 const SCOPE_REASON = /^\s*scope\s*:/i;
@@ -155,6 +156,27 @@ const tooWideError = (
     {findingIds: wide.map(({finding}) => finding.id), kind: 'fix-budget'}
   );
 
+/**
+ * Whether what is published leaves out that this fix changed `file`. Any
+ * security target withholds it: the fixer may list a file it touched for that
+ * repair under another finding's entry. So does a security finding the run
+ * holds on that file, though this fix does not target it.
+ */
+export const isPathWithheld = (
+  session: FixSession,
+  targets: readonly Finding[],
+  file: string
+): boolean => {
+  const security = runSecuritySet(session.context.state.findings);
+
+  return (
+    didSecurityWork(session) ||
+    targets.some((finding) => finding.isSecurity) ||
+    security.isEveryFile ||
+    security.files.has(findingFile({file}))
+  );
+};
+
 const overrunError = (
   session: FixSession,
   {
@@ -170,14 +192,7 @@ const overrunError = (
       .flatMap((overrun) => overrun.findings)
   );
   const named = first.isUnclaimed ? undefined : first.findings[0];
-  // Any security target hides the path: the fixer may list a file it touched
-  // for that repair under another finding's entry. So does a security finding
-  // the run holds on that file, though this fix does not target it.
-  const security = runSecuritySet(session.context.state.findings);
-  const isPathHidden =
-    targets.some((finding) => finding.isSecurity) ||
-    security.isEveryFile ||
-    security.files.has(findingFile({file: first.file}));
+  const isPathHidden = isPathWithheld(session, targets, first.file);
   const where = isPathHidden ? ' (recorded locally)' : ` changed ${first.file}`;
 
   return new FixAbandoned(
@@ -305,8 +320,8 @@ export const assessFixBudget = (
 
 /**
  * Abandons the fix when `assessFixBudget` finds it past its budget, so
- * nothing is committed; `settleAbandonedFix` parks on it when a Critical or
- * Major is past its budget. A security finding's path stays out of the shown
+ * nothing is committed; `settleAbandonedFix` decides whether the run parks on
+ * it. A security finding's path stays out of the shown
  * reason.
  */
 export const checkFixBudget = (

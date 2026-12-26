@@ -3,12 +3,12 @@ import {numberStopping} from '../accept.js';
 import {runStagesAfterAcceptedPark} from '../accepted-park-stages.js';
 import {parseAuditArguments} from '../arguments.js';
 import {selectFlow} from '../audit-flow.js';
+import {AuditStop} from '../audit-stop.js';
 import {renderComment} from '../comment.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {runFix} from '../fix.js';
 import {runLoopFlow, runLoopStagesAfterAcceptedPark} from '../loop-flow.js';
 import {unacceptedAuthored} from '../minor-rubric.js';
-import {AuditStop} from '../model.js';
 import {runProseTier} from '../prose-tier.js';
 import {addFindings} from '../review.js';
 import {runFlow} from '../run.js';
@@ -124,9 +124,9 @@ describe('an authored Minor in the full loop', () => {
       target: 'fix-review-1#1',
     },
     {
-      expected: {deferral: {criterion: 5}, outcome: 'deferred'},
-      logged: [],
-      name: 'raised by the last allowed fix review is deferred',
+      expected: {outcome: 'fixed'},
+      logged: ['fix last-round fix-review-2#1'],
+      name: 'raised by the second fix review is fixed in the last round',
       script: {
         reviews: {
           'fix-review-1': [MAJOR],
@@ -138,8 +138,8 @@ describe('an authored Minor in the full loop', () => {
     },
     {
       expected: {outcome: 'fixed'},
-      logged: ['fix pr-review fix-review-1#1'],
-      name: 'left open by the fix before the last fix review is retried in the PR review fix',
+      logged: ['fix last-round fix-review-1#1'],
+      name: 'left open by the fix before the last fix review is retried in the last round',
       script: {
         fixLeaves: {'fix-review-1#1': 'open'},
         reviews: {'fix-review-1': [MINOR], review: [MAJOR]},
@@ -148,20 +148,24 @@ describe('an authored Minor in the full loop', () => {
     },
     {
       expected: {outcome: 'fixed'},
-      logged: ['fix pr-review pr-review#1'],
-      name: 'raised by the PR review rides its fix',
+      logged: ['fix review pr-review#1'],
+      name: 'raised by the PR review rides the first fix',
       script: {prReview: [MINOR]},
       target: 'pr-review#1',
     },
     {
       expected: {deferral: {criterion: 5}, outcome: 'deferred'},
       logged: [],
-      name: "raised by the PR review's fix review is deferred",
+      name: "raised by the last round's fix review is deferred",
       script: {
-        prReview: [MINOR],
-        reviews: {'pr-review-fix-review': [MINOR]},
+        reviews: {
+          'fix-review-1': [MAJOR],
+          'fix-review-2': [MINOR],
+          'last-round-fix-review': [MINOR],
+          review: [MAJOR],
+        },
       },
-      target: 'pr-review-fix-review#1',
+      target: 'last-round-fix-review#1',
     },
     {
       expected: {deferral: {criterion: 4}, outcome: 'deferred'},
@@ -381,7 +385,7 @@ describe('an authored Minor in the full loop', () => {
   });
 });
 
-test("a Minor's abandoned fix that discarded a failing security test parks before the PR review", async () => {
+test("a Minor's abandoned fix that discarded a failing security test parks before the last round", async () => {
   const run = harness({reviews: {review: [MINOR]}});
   const {runFix: firstFix} = run.steps;
 
@@ -406,7 +410,11 @@ test("a Minor's abandoned fix that discarded a failing security test parks befor
   expect((stopped as AuditStop).message).toMatch(
     /discarded a failing security test/
   );
-  expect(run.log).toEqual(['review review', 'fix review abandoned']);
+  expect(run.log).toEqual([
+    'review review',
+    'pr review',
+    'fix review abandoned',
+  ]);
 });
 
 describe('an authored Critical or Major the loop leaves standing', () => {
@@ -436,6 +444,7 @@ describe('the full loop in the summary comment', () => {
       reviews: {
         'fix-review-1': [MAJOR],
         'fix-review-2': [MINOR],
+        'last-round-fix-review': [MINOR],
         review: [MAJOR],
       },
     });

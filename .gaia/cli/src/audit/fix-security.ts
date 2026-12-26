@@ -100,9 +100,7 @@ const revertDelta = (session: FixSession, snapshot: string): void => {
     );
   }
 
-  for (const file of listed.paths) {
-    restoreFromTree(session, snapshot, file);
-  }
+  restoreFromTree(session, snapshot, listed.paths);
 };
 
 const holdOutRedTest = (
@@ -114,7 +112,7 @@ const holdOutRedTest = (
   // open for a later round, and left in this fix its edits would be charged to
   // a budgeted finding beside it.
   revertDelta(session, preRed);
-  restoreFromTree(session, snapshot, test.file);
+  restoreFromTree(session, snapshot, [test.file]);
   session.securityPaths = session.securityPaths.filter(
     (file) => file !== test.file
   );
@@ -209,6 +207,7 @@ const writeOne = async (
   const first = await callWriter(session.context, {
     label,
     prompt: writer.opening,
+    report,
     step,
   });
 
@@ -329,7 +328,7 @@ export const repairWriterFile = async (
 
   if (delta.isPassing) return;
 
-  restoreFromTree(session, written.snapshot, file);
+  restoreFromTree(session, written.snapshot, [file]);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file);
   addTestNote(session, 'A security test repair was refused and reverted.');
 };

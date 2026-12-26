@@ -1,7 +1,9 @@
 import {expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
+import {NO_FIX_LANDED} from '../prose-repeats.js';
+import {fixAndHold} from '../run-repair.js';
 import {harness} from './default-flow-harness.js';
 import {second, treeWorld} from './fix-drop-world.js';
 import {
@@ -11,6 +13,35 @@ import {
   flowContext,
   scriptedCalls,
 } from './fix-world.js';
+
+test('a wording finding whose fix was dropped is recorded as one no fix landed for', async () => {
+  const context = flowContext(treeWorld().effects, scriptedCalls([]).call);
+  const dropped = finding({id: 'prose-check#1', source: 'prose-check'});
+  const committed = finding({id: 'prose-check#2', source: 'prose-check'});
+  const {steps} = harness({});
+
+  await fixAndHold(
+    {
+      context,
+      heldOut: [],
+      steps: {
+        ...steps,
+        runFix: async () => ({
+          after: 'c1',
+          before: 'c0',
+          dropped: [dropped],
+          heldOut: [],
+          isCommitted: true,
+        }),
+      },
+    },
+    'review',
+    [dropped, committed]
+  );
+
+  expect(dropped.notes.at(-1)).toContain(NO_FIX_LANDED);
+  expect(committed.notes.at(-1)).toContain('its fix left it');
+});
 
 test('a dropped fix commits the kept one, then the run parks on the scope-exceeded finding', async () => {
   const {effects, world} = treeWorld();

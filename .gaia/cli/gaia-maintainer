@@ -27707,6 +27707,7 @@ var realEffects = {
     appendFileSync(filePath, text);
   },
   exclusively: withExclusiveFileLock,
+  isGroupAlive,
   killGroup: killGroupReal,
   mkdir: (directory) => {
     mkdirSync(directory, { recursive: true });
@@ -27950,80 +27951,6 @@ var doubtfulClaims = (claims, verdicts) => claims.flatMap((claim2) => {
 
 // src/truth/run-store.ts
 import path23 from "node:path";
-
-// src/audit/child-output.ts
-var LIMIT_PATTERN = /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b/i;
-var OVERLOAD_ERROR = "overloaded_error";
-var parseChildOutput = (text) => {
-  try {
-    const parsed = JSON.parse(text ?? "");
-    return parsed !== null && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-};
-var refusalOf = ({
-  api_error: error62,
-  api_error_status: status,
-  api_error_type: type,
-  result
-}) => {
-  const hasFields = [error62, status, type].some(
-    (field) => (field ?? null) !== null
-  );
-  const printed = typeof result === "string" ? result : "";
-  const text = hasFields ? "" : printed;
-  const overloadText = status === 529 ? printed : text;
-  if (type === OVERLOAD_ERROR || overloadText.includes(OVERLOAD_ERROR)) {
-    return "overload";
-  }
-  return status === 429 || type === "rate_limit_error" || error62 === "usage_limit_reached" || LIMIT_PATTERN.test(text) ? "limit" : void 0;
-};
-
-// src/audit/state.ts
-var auditRoutes = ["default", "light", "loop", "specialist"];
-var recordRoutes = [...auditRoutes, "none"];
-var requirementSchema = external_exports.object({
-  id: external_exports.string(),
-  source: external_exports.string(),
-  text: external_exports.string()
-});
-
-// src/audit/supervise.ts
-var DEADLINE_EXIT_CODE = 124;
-var KILL_GRACE_MILLISECONDS = 5e3;
-var superviseChild = async (context, spawn3, deadlineSeconds) => {
-  const { children, effects } = context;
-  const child = spawn3();
-  const deadline = {
-    hasPassed: false
-  };
-  children.add(child.pid);
-  const cancelDeadline = effects.setTimer(deadlineSeconds * 1e3, () => {
-    deadline.hasPassed = true;
-    effects.killGroup(child.pid, "SIGTERM");
-    deadline.cancelKill = effects.setTimer(KILL_GRACE_MILLISECONDS, () => {
-      effects.killGroup(child.pid, "SIGKILL");
-    });
-  });
-  const exit = await child.exited;
-  cancelDeadline();
-  deadline.cancelKill?.();
-  children.delete(child.pid);
-  if (deadline.hasPassed) return DEADLINE_EXIT_CODE;
-  return exit.code ?? 1;
-};
-var killLiveChildren = (context, signal) => {
-  for (const pid of context.children) context.effects.killGroup(pid, signal);
-};
-
-// src/audit/model.ts
-var snapshotTree = (effects, root, untracked = "all") => [
-  ["branch", "--show-current"],
-  ["rev-parse", "HEAD"],
-  ["rev-parse", "HEAD^{tree}"],
-  ["status", "--porcelain", `--untracked-files=${untracked}`]
-].map((args) => effects.run("git", ["-C", root, ...args]).stdout).join("\0");
 
 // src/audit/repo-relative.ts
 var nameRestPattern = (extension) => new RegExp(
@@ -30834,8 +30761,189 @@ var leftToFind = (context, tree) => projectFinding({
 // src/truth/runner.ts
 import path34 from "node:path";
 
+// src/audit/supervise.ts
+import { randomUUID } from "node:crypto";
+var DEADLINE_EXIT_CODE = 124;
+var KILL_GRACE_MILLISECONDS = 5e3;
+var SILENCE_POLL_SECONDS = 15;
+var PROCESS_LIST_TIMEOUT_SECONDS = 10;
+var noteDescendantGroups = (effects, pid, groups) => {
+  const listed = effects.run("ps", ["-A", "-o", "pid=,ppid=,pgid="], {
+    timeoutSeconds: PROCESS_LIST_TIMEOUT_SECONDS
+  });
+  if (listed.exitCode !== 0) return false;
+  const rows = listed.stdout.split("\n").map((line) => line.trim().split(/\s+/).map(Number));
+  const found = /* @__PURE__ */ new Set([pid]);
+  for (let size = 0; size !== found.size; ) {
+    size = found.size;
+    for (const [child = 0, parent = 0, group = 0] of rows) {
+      if (found.has(parent)) {
+        found.add(child);
+        groups.add(group);
+      }
+    }
+  }
+  return true;
+};
+var HOOK_SCRIPT = /\/(?:usage-flush|state-reaper|notebook\/reconcile)\.sh /;
+var noteMarkedGroups = (effects, marker, groups) => {
+  const listed = effects.run("ps", ["axeww", "-o", "pgid=,command="], {
+    timeoutSeconds: PROCESS_LIST_TIMEOUT_SECONDS
+  });
+  if (listed.exitCode !== 0) return false;
+  const marked2 = listed.stdout.split("\n").map((line) => `${line.trim()} `).filter((line) => line.includes(` ${marker} `));
+  const hooks = new Set(
+    marked2.filter((line) => HOOK_SCRIPT.test(line)).map((line) => Number.parseInt(line, 10))
+  );
+  for (const line of marked2) {
+    const group = Number.parseInt(line, 10);
+    if (!hooks.has(group)) groups.add(group);
+  }
+  return true;
+};
+var groupsGone = async (effects, groups) => {
+  const isAnyAlive = () => [...groups].some((group) => effects.isGroupAlive(group));
+  for (let poll = 0; poll < MAXIMUM_GROUP_POLLS && isAnyAlive(); poll += 1) {
+    await new Promise((resolve) => {
+      effects.setTimer(GROUP_POLL_MILLISECONDS, resolve);
+    });
+  }
+  return !isAnyAlive();
+};
+var watchSilence = (effects, silence, { look, stop }) => {
+  const watch = {
+    silentPolls: 0,
+    written: 0
+  };
+  const watchOn = () => {
+    watch.cancel = effects.setTimer(SILENCE_POLL_SECONDS * 1e3, () => {
+      const written = silence.written();
+      look();
+      watch.silentPolls = written === watch.written ? watch.silentPolls + 1 : 0;
+      watch.written = written;
+      if (watch.silentPolls * SILENCE_POLL_SECONDS >= silence.seconds) stop();
+      else watchOn();
+    });
+  };
+  watchOn();
+  return () => watch.cancel?.();
+};
+var superviseChild = async (context, spawn3, deadlineSeconds) => {
+  const { children, effects, silence, survivors } = context;
+  const callId = randomUUID();
+  const child = spawn3({ GAIA_AUDIT_CALL: callId });
+  const stop = {
+    isStopped: false
+  };
+  children.add(child.pid);
+  const groups = /* @__PURE__ */ new Set([child.pid]);
+  const listing = { isComplete: true };
+  const look = () => {
+    listing.isComplete = noteDescendantGroups(effects, child.pid, groups) && listing.isComplete;
+  };
+  const signal = (name) => {
+    look();
+    effects.killGroup(child.pid, name);
+  };
+  const stopChild = () => {
+    if (stop.isStopped) return;
+    stop.isStopped = true;
+    signal("SIGTERM");
+    stop.cancelKill = effects.setTimer(KILL_GRACE_MILLISECONDS, () => {
+      signal("SIGKILL");
+    });
+  };
+  const cancelDeadline = effects.setTimer(deadlineSeconds * 1e3, stopChild);
+  const cancelSilence = silence && watchSilence(effects, silence, {
+    look,
+    stop: () => {
+      if (!stop.isStopped) silence.onStop();
+      stopChild();
+    }
+  });
+  const exit = await child.exited;
+  cancelDeadline();
+  cancelSilence?.();
+  const isCutShort = stop.isStopped || !(context.hasResult?.() ?? exit.code === 0);
+  if (isCutShort) {
+    listing.isComplete = noteMarkedGroups(effects, `GAIA_AUDIT_CALL=${callId}`, groups) && listing.isComplete;
+    if (!await groupsGone(effects, groups) || !listing.isComplete) {
+      survivors?.add(child.pid);
+    }
+  }
+  stop.cancelKill?.();
+  children.delete(child.pid);
+  if (stop.isStopped) return DEADLINE_EXIT_CODE;
+  return exit.code ?? 1;
+};
+var killLiveChildren = (context, signal) => {
+  for (const pid of context.children) context.effects.killGroup(pid, signal);
+};
+
+// src/audit/state.ts
+var auditRoutes = ["default", "light", "loop", "specialist"];
+var recordRoutes = [...auditRoutes, "none"];
+var requirementSchema = external_exports.object({
+  id: external_exports.string(),
+  source: external_exports.string(),
+  text: external_exports.string()
+});
+
+// src/audit/tree-check.ts
+var snapshotTree = (effects, root, untracked = "all") => [
+  ["branch", "--show-current"],
+  ["rev-parse", "HEAD"],
+  ["rev-parse", "HEAD^{tree}"],
+  // NUL-separated, for the reason `listUntrackedPaths` gives.
+  ["status", "--porcelain", "-z", `--untracked-files=${untracked}`]
+].map((args) => effects.run("git", ["-C", root, ...args]).stdout).join("\0");
+
 // src/truth/call.ts
 import path33 from "node:path";
+
+// src/audit/child-output.ts
+var LIMIT_PATTERN = /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b/i;
+var OVERLOAD_ERROR = "overloaded_error";
+var parseObject = (text) => {
+  try {
+    const parsed = JSON.parse(text);
+    return parsed !== null && typeof parsed === "object" ? parsed : void 0;
+  } catch {
+    return void 0;
+  }
+};
+var streamEvents = (text) => text.split("\n").flatMap((line) => parseObject(line) ?? []);
+var parseChildOutput = (text = "") => {
+  const whole = parseObject(text);
+  if (whole !== void 0 && !Array.isArray(whole) && (whole.type === void 0 || whole.type === "result")) {
+    return whole;
+  }
+  const events = streamEvents(text);
+  const result = events.findLast(({ type }) => type === "result");
+  if (result !== void 0) return result;
+  const session = events.some(({ type }) => type === "assistant") ? events.find(({ session_id: id }) => typeof id === "string") : void 0;
+  return {
+    isCutOff: true,
+    ...session !== void 0 && { session_id: session.session_id }
+  };
+};
+var refusalOf = ({
+  api_error: error62,
+  api_error_status: status,
+  api_error_type: type,
+  result
+}) => {
+  const hasFields = [error62, status, type].some(
+    (field) => (field ?? null) !== null
+  );
+  const printed = typeof result === "string" ? result : "";
+  const text = hasFields ? "" : printed;
+  const overloadText = status === 529 ? printed : text;
+  if (type === OVERLOAD_ERROR || overloadText.includes(OVERLOAD_ERROR)) {
+    return "overload";
+  }
+  return status === 429 || type === "rate_limit_error" || error62 === "usage_limit_reached" || LIMIT_PATTERN.test(text) ? "limit" : void 0;
+};
 
 // src/truth/usage.ts
 import path32 from "node:path";

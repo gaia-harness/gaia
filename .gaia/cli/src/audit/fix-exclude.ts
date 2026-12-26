@@ -19,7 +19,8 @@ const excludeFile = (context: FlowContext): string =>
 
 // Every worktree of the clone shares the exclude file, so a read and the write
 // that rests on it hold one lock beside it: a block another worktree's audit
-// adds in between would be lost, and its untracked files deleted by its reset.
+// adds in between would be lost, and its reset would move its untracked files
+// out of its checkout.
 const editExclude = (
   {effects}: FlowContext,
   exclude: string,
@@ -77,10 +78,12 @@ const excludePattern = (file: string): string => {
  * common dir's `info/exclude` for the length of the audit, never committed,
  * and `releaseExcluded` removes it, so a work-in-progress file present at the
  * start is not hidden from the clone afterwards. Returns a function that takes
- * back what this call excluded alone, so a tree reset's clean deletes it.
+ * back what this call excluded alone, so a tree reset moves it out of the
+ * checkout.
  */
 export const excludeUntracked = (context: FlowContext): (() => void) => {
-  // A path the block fails to hide is one the tree reset's clean deletes.
+  // A path the block fails to hide is one the tree reset moves out of the
+  // checkout.
   const untracked = untrackedPaths(context);
 
   if (untracked.length === 0) return () => undefined;

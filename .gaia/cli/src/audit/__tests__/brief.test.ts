@@ -1,9 +1,9 @@
 import {describe, expect, test} from 'vitest';
+import {unfinishedPark} from '../audit-stop.js';
 import {readCaptureRows, stripGaiaSpans} from '../brief-sources.js';
 import {buildBrief, NO_REQUIREMENTS_LINE} from '../brief.js';
 import type {CaptureRow} from '../distiller-input.js';
 import {capRows} from '../distiller-input.js';
-import {unfinishedPark} from '../model.js';
 import {redactSecrets} from '../redact-secrets.js';
 import {
   callResult,
@@ -268,6 +268,18 @@ describe('buildBrief', () => {
     await expect(buildBrief(input(effects), parked.call)).rejects.toEqual(
       unfinishedPark('the distiller returned no requirement list twice')
     );
+  });
+
+  test('a distiller call whose own retry failed too parks with no other', async () => {
+    const effects = template(fakeEffects({onRun: githubWith('Body.')}));
+    const {call, specs} = fakeCall([
+      callResult({isOk: false, isRetried: true, isTimedOut: true}),
+    ]);
+
+    await expect(buildBrief(input(effects), call)).rejects.toMatchObject({
+      verdict: 'parked',
+    });
+    expect(specs).toHaveLength(1);
   });
 
   test('a merge-base prompt that never asks for the end marker is not held to it', async () => {

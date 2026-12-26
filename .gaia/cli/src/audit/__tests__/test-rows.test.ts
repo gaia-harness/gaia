@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
-import {AuditStop} from '../model.js';
+import {AuditStop} from '../audit-stop.js';
 import type {AuditFlow} from '../session.js';
 import {newestRecord} from '../tier.js';
 import {carryLeftovers} from '../worthiness-recorded.js';

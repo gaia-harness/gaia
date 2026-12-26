@@ -2,15 +2,17 @@
  * What an abandoned fix leaves on the record once its tree is reset, and the
  * park when only a person can go on.
  */
+import {AuditStop} from './audit-stop.js';
 import {discardHeldOut} from './discarded-test.js';
 import type {FixAbandoned} from './fix-abandoned.js';
+import {isPathWithheld} from './fix-budget.js';
 import {findingClass} from './fix-commit.js';
 import {askAboutApprovedWording} from './fix-guards.js';
 import {readResult} from './fix-session.js';
 import type {FixSession} from './fix-session.js';
 import {parkOnScopeExceeded} from './leftover-settle.js';
 import {isFixableMinor} from './minor-rubric.js';
-import {AuditStop} from './model.js';
+import {recordPreexisting} from './preexisting-settle.js';
 import type {Finding, FixRecord} from './state.js';
 import {logEvent} from './state.js';
 
@@ -32,40 +34,60 @@ const askedFindings = (
   );
 };
 
-// A security finding's paths stay out of the published park reason.
 const unofferedReason = (
-  publicDetail: string,
-  targets: readonly Finding[]
+  session: FixSession,
+  targets: readonly Finding[],
+  publicDetail: string
 ): string =>
   `a fix would change a path no specialist audit was offered for${
-    targets.some((finding) => finding.isSecurity) ?
+    isPathWithheld(session, targets, publicDetail) ?
       ' (recorded locally)'
     : `: ${publicDetail}`
   }`.slice(0, 300);
 
-// Outside the full loop, `authoredOpenMinors` says when a Minor is retried.
+// Outside the full loop, `authoredOpenMinors` and `sharedAbandonMinors` say when a
+// Minor is retried.
 const unclaimedNote = (
   {context}: FixSession,
   {round}: Pick<FixRecord, 'round'>
 ): string =>
   `fix ${round} changed a path no finding claims${context.loop === undefined ? '' : ': left open to retry'}`;
 
+// Parks on the targets past their scope budgets that the merge base is not
+// proven to have. The shown reason can name one the proof just took out.
+const parkPastBudget = async (
+  {context}: FixSession,
+  targets: readonly Finding[],
+  shownReason: string
+): Promise<void> => {
+  const exceeded = targets.filter(
+    (finding) => finding.outcome === 'scope-exceeded'
+  );
+  const parked = await recordPreexisting(context, exceeded);
+
+  parkOnScopeExceeded(
+    parked,
+    parked.length === exceeded.length ? shownReason : undefined
+  );
+};
+
 /**
  * Records `error` against the fix's `targets`. A fix that changed approved
  * wording, went past a Critical or Major finding's scope budget, or changed a
  * path no specialist audit was offered for, parks here: only a person may
- * decide any of them, so no flow goes on past it. Outside the full loop a fix
+ * decide any of them, so no flow goes on past it, except past the budget of a
+ * security finding the merge base is proven to have already. Outside the full loop a fix
  * of authored Minors alone parks on none of these: its reset left the tree as
  * it was, and each Minor is recorded.
  */
-export const settleAbandonedFix = (
+export const settleAbandonedFix = async (
   session: FixSession,
   {
     error,
     record,
     targets,
   }: {error: FixAbandoned; record: FixRecord; targets: readonly Finding[]}
-): void => {
+): Promise<void> => {
   const {context, isMinorsOnly} = session;
 
   // The raw output can name a diverted security finding's files, so it stays
@@ -115,7 +137,7 @@ export const settleAbandonedFix = (
       // authored Minor charged only with such paths stays open rather than
       // count as past its own budget. The full loop retries it in a later fix
       // round, or parks on it with none to follow; any other flow records it,
-      // unless `authoredOpenMinors` takes it again.
+      // unless `authoredOpenMinors` or `sharedAbandonMinors` takes it again.
       if (
         unclaimedIds.includes(finding.id) &&
         (isMinorsOnly || isFixableMinor(context, finding))
@@ -126,13 +148,13 @@ export const settleAbandonedFix = (
       }
     }
 
-    parkOnScopeExceeded(targets, error.shownReason);
+    await parkPastBudget(session, targets, error.shownReason);
   }
 
   if (error.guard?.kind === 'unoffered-machinery' && !isMinorsOnly) {
     throw new AuditStop(
       'parked',
-      unofferedReason(error.guard.publicDetail, targets)
+      unofferedReason(session, targets, error.guard.publicDetail)
     );
   }
 };

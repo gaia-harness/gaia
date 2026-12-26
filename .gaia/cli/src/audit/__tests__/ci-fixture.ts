@@ -42,6 +42,8 @@ const checkRowReader = (
 export const setup = (options: {
   /** Annotation titles by check run id. */
   annotations?: Record<number, string>;
+  /** Every context the base branch declares; else `required` and GAIA-Audit. */
+  declared?: string[];
   heads?: Heads;
   /** What `gh run view --json jobs` prints. */
   jobs?: string;
@@ -80,7 +82,12 @@ export const setup = (options: {
 
       if (call.args[0] === '-c') {
         return ok(
-          JSON.stringify([...(options.required ?? ['test']), 'GAIA-Audit'])
+          JSON.stringify(
+            options.declared ?? [
+              ...(options.required ?? ['test']),
+              'GAIA-Audit',
+            ]
+          )
         );
       }
 
@@ -96,6 +103,7 @@ export const setup = (options: {
   const context: FlowContext = {
     auditFolder: '/audit',
     base: 'base',
+    branch: 'feat/x',
     briefFile: '/brief.md',
     call: async () => {
       throw new Error('no model call expected');
