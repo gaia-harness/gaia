@@ -192,6 +192,37 @@ const withoutDisposed = (
   return remaining;
 };
 
+// The findings of a driver PR's blocks, each comment's newest body first. Once a
+// run disputed a class in a file, older entries for the same pair still count but
+// lose their location, so none becomes an example under the outcome the dispute
+// replaced.
+const driverFindings = (
+  blocks: readonly Pick<TallyPrRecord, 'findings'>[]
+): TallyPrRecord['findings'] => {
+  const disputed = new Set<string>();
+  const placeOf = ({
+    finding_class: findingClass,
+    location,
+  }: TallyPrRecord['findings'][number]): string =>
+    `${findingClass} ${location?.path ?? ''}`;
+
+  return blocks.flatMap(({findings}) => {
+    const kept = findings.map((finding) =>
+      disputed.has(placeOf(finding)) ?
+        {...finding, location: undefined}
+      : finding
+    );
+
+    for (const finding of findings) {
+      if (finding.location?.outcome === 'disputed') {
+        disputed.add(placeOf(finding));
+      }
+    }
+
+    return kept;
+  });
+};
+
 // Builds a tally record from a parsed gh PR and the earlier bodies of its
 // summary comments (`revisions`, keyed by comment id). A driver PR keeps every
 // block's findings: every audit run leaves a revision, so a run that parked and
@@ -225,7 +256,7 @@ const recordFromGhPr = (
 
   if (!isLegacy) {
     return {
-      findings: blocks.flatMap((block) => block.findings),
+      findings: driverFindings(blocks),
       pr_number: pr.number,
     };
   }

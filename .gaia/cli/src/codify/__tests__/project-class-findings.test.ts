@@ -6,34 +6,37 @@ import {
 import type * as runProcess from '../../util/run-process.js';
 import {runTally, summaryBody} from './tally-fixtures.js';
 
+type FindingFields = Parameters<typeof fixtureFinding>[0];
+
+const bodyOf = (...findings: readonly FindingFields[]): string =>
+  summaryBody(
+    findings.map((fields) =>
+      fixtureFinding({category: 'team/flaky-import', ...fields})
+    )
+  );
+
+const windowOf = (
+  findingsByPr: Readonly<Record<number, readonly FindingFields[]>>
+): runProcess.ProcessResult => ({
+  exitCode: 0,
+  stderr: '',
+  stdout: JSON.stringify(
+    Object.entries(findingsByPr).map(([prNumber, findings]) => ({
+      body: '',
+      comments: [
+        {
+          authorAssociation: 'MEMBER',
+          body: bodyOf(...findings),
+        },
+      ],
+      number: Number(prNumber),
+    }))
+  ),
+});
+
 describe('codify-tally run over findings that name a project class', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-  });
-
-  type FindingFields = Parameters<typeof fixtureFinding>[0];
-
-  const windowOf = (
-    findingsByPr: Readonly<Record<number, readonly FindingFields[]>>
-  ): runProcess.ProcessResult => ({
-    exitCode: 0,
-    stderr: '',
-    stdout: JSON.stringify(
-      Object.entries(findingsByPr).map(([prNumber, findings]) => ({
-        body: '',
-        comments: [
-          {
-            authorAssociation: 'MEMBER',
-            body: summaryBody(
-              findings.map((fields) =>
-                fixtureFinding({category: 'team/flaky-import', ...fields})
-              )
-            ),
-          },
-        ],
-        number: Number(prNumber),
-      }))
-    ),
   });
 
   test('the class is one candidate, its example the newest fixed finding that names a file', () => {
@@ -79,6 +82,55 @@ describe('codify-tally run over findings that name a project class', () => {
     ]);
     expect(exampleOf(disputed)).toMatchObject([
       {example: {outcome: 'disputed', pr_number: 13}},
+    ]);
+  });
+
+  test('a finding a later audit run disputed is no example under its older outcome', () => {
+    const disputed = bodyOf({file: 'src/rerun.ts', outcome: 'disputed'});
+    const parked = bodyOf({file: 'src/rerun.ts', outcome: 'open'});
+    const recorded = {file: 'src/recorded.ts', outcome: 'recorded'} as const;
+    const window = windowOf({11: [recorded], 12: [recorded]});
+    const edited = {
+      body: '',
+      comments: [
+        {
+          authorAssociation: 'MEMBER',
+          body: disputed,
+          id: 'IC_13',
+          includesCreatedEdit: true,
+        },
+      ],
+      number: 13,
+    };
+    const {printed} = runTally(
+      {
+        ...window,
+        stdout: JSON.stringify([
+          ...(JSON.parse(window.stdout) as unknown[]),
+          edited,
+        ]),
+      },
+      {
+        ...window,
+        stdout: JSON.stringify({
+          data: {
+            nodes: [
+              {
+                id: 'IC_13',
+                userContentEdits: {nodes: [{diff: disputed}, {diff: parked}]},
+              },
+            ],
+          },
+        }),
+      },
+      ['team/flaky-import']
+    );
+
+    expect(printed.candidates).toMatchObject([
+      {
+        distinct_pr_count: 3,
+        example: {outcome: 'recorded', pr_number: 12},
+      },
     ]);
   });
 

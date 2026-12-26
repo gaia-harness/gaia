@@ -63,7 +63,7 @@ Then the class, the pull request numbers and the highest severity.
 The `jq` commands below read `path` from the tally file: never write it into a command or copy it into another file. Fill in only these, and run no command with a value that does not have its form:
 
 - `<list>`: `candidates` or `team_declined`
-- `<i>`: digits, the item's place in that list, counted from 0
+- `<finding_class>`: the item's own, from the tally: letters, digits, `.`, `_`, `-` and `/`
 - `<pr_number>`: digits
 - `<oid>`, `<head>` and `<sha>`: 40 or 64 hexadecimal characters
 - `<scratch>`: the absolute path of the session's scratchpad directory. With no scratchpad, use the folder `mktemp -d "${TMPDIR:-/tmp}/gaia-codify.XXXXXX"` prints, and delete it when you have read the examples.
@@ -83,7 +83,7 @@ set -o pipefail; gh api "repos/{owner}/{repo}/commits/<oid>" | jq . > "<scratch>
 ```
 
 ```bash
-jq -r --slurpfile tally .gaia/local/codify/review-tally.json '$tally[0].<list>[<i>].example.path as $path | .files[] | select((.filename | gsub("\\s+"; "-")) == $path) | .patch' "<scratch>/example-<oid>.json"
+jq -r --slurpfile tally .gaia/local/codify/review-tally.json '($tally[0].<list>[] | select(.finding_class == "<finding_class>") | .example.path) as $path | .files[] | select((.filename | gsub("\\s+"; "-")) == $path) | .patch' "<scratch>/example-<oid>.json"
 ```
 
 When none of the commits changed the file, the fix is in another file: read the patches in the saved commits.
@@ -97,7 +97,7 @@ set -o pipefail; gh api "repos/{owner}/{repo}/git/trees/<head>?recursive=1" | jq
 Print the file's `<sha>`, then save the file:
 
 ```bash
-jq -r --slurpfile tally .gaia/local/codify/review-tally.json '$tally[0].<list>[<i>].example.path as $path | .tree[] | select(.type == "blob" and (.path | gsub("\\s+"; "-")) == $path) | .sha' "<scratch>/example-tree-<head>.json"
+jq -r --slurpfile tally .gaia/local/codify/review-tally.json '($tally[0].<list>[] | select(.finding_class == "<finding_class>") | .example.path) as $path | .tree[] | select(.type == "blob" and (.path | gsub("\\s+"; "-")) == $path) | .sha' "<scratch>/example-tree-<head>.json"
 ```
 
 ```bash

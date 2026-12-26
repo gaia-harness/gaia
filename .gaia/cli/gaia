@@ -48744,6 +48744,24 @@ var withoutDisposed = (findings, disposed) => {
   }
   return remaining;
 };
+var driverFindings = (blocks) => {
+  const disputed = /* @__PURE__ */ new Set();
+  const placeOf = ({
+    finding_class: findingClass2,
+    location: location2
+  }) => `${findingClass2} ${location2?.path ?? ""}`;
+  return blocks.flatMap(({ findings }) => {
+    const kept = findings.map(
+      (finding) => disputed.has(placeOf(finding)) ? { ...finding, location: void 0 } : finding
+    );
+    for (const finding of findings) {
+      if (finding.location?.outcome === "disputed") {
+        disputed.add(placeOf(finding));
+      }
+    }
+    return kept;
+  });
+};
 var recordFromGhPr = (pr, revisions) => {
   const { blocks, isLegacy } = parsePrFindings(
     pr.comments.flatMap((comment) => [
@@ -48757,7 +48775,7 @@ var recordFromGhPr = (pr, revisions) => {
   if (blocks.length === 0) return null;
   if (!isLegacy) {
     return {
-      findings: blocks.flatMap((block3) => block3.findings),
+      findings: driverFindings(blocks),
       pr_number: pr.number
     };
   }
