@@ -9,7 +9,8 @@
  * security finding, each leaves the
  * security-seen marker and is not marked reviewed, as the driver does; with
  * none, every run is recorded as if no security finding was raised, which is
- * how the committed tapes are built.
+ * how the committed tapes are built. An escalated run that stopped before its
+ * specialist review finished is not marked reviewed either way.
  */
 import {z} from 'zod';
 import {
@@ -23,14 +24,13 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {gzipSync} from 'node:zlib';
 import {realEffects} from '../audit/effects.js';
-import type {Effects} from '../audit/effects.js';
-import {CLI_BUNDLE_CHECK} from '../audit/machinery.js';
 import {writeRecord} from '../audit/publish.js';
 import type {AuditRecord} from '../audit/record.js';
 import {recordDirectory} from '../audit/record.js';
 import {SCOPE_ATTRIBUTES} from '../audit/review-scope.js';
 import {markSecuritySeen} from '../audit/security-seen.js';
 import {execGaiaGit, execGaiaGitRaw} from '../util/git-env.js';
+import {effectsWithPackages} from './record-tapes-effects.js';
 import {reviewScopes} from './record-tapes-scope.js';
 import {scopeRules, scopeRuleSeeds} from './replay.js';
 import type {ScopeRule} from './replay.js';
@@ -46,10 +46,20 @@ import {
   REPLAY_DRIVER,
   REPLAY_ROOTS,
   TAPE_SUFFIX,
+  UNFINISHED_ESCALATION,
 } from './tape.js';
 import type {RunTape, Tape} from './tape.js';
 
-const INSTALL_TIMEOUT_SECONDS = 300;
+// The driver leaves such a run's reviewed head unset, so the next run cannot
+// start from it.
+const isUnfinishedEscalation = ({
+  escalatedHead,
+  request,
+  route,
+}: MeasuredRun): boolean =>
+  request === 'default' &&
+  route === 'specialist' &&
+  escalatedHead === undefined;
 
 // Every earlier run is written as a full one, so a run with no pull request
 // review of its own leaves no `pr_reviewed_head`. The driver carries an earlier
@@ -71,48 +81,19 @@ const synthesizedRecord = (
     {}
   : {pr_reviewed_head: run.prReviewHead}),
   reason: run.verdict,
-  reviewed: !hasSecurity,
-  reviewed_head: scopeRuleSeeds[rule](run),
+  // A security finding in an unfinished escalation still shows, by its marker.
+  ...(isUnfinishedEscalation(run) ?
+    {reviewed: false, route_reason: UNFINISHED_ESCALATION}
+  : {
+      reviewed: !hasSecurity,
+      reviewed_head: scopeRuleSeeds[rule](run),
+      route_reason: 'replayed',
+    }),
   route: run.route,
-  route_reason: 'replayed',
   schema: 1,
   tier: 'full',
   verdict: run.verdict,
   written_at: new Date(run.end).toISOString(),
-});
-
-/**
- * The real effects, with the CLI's packages installed in `root` before a
- * bundle check runs there: a clone has none, so every check would fail and be
- * taped as a stale bundle.
- */
-const effectsWithPackages = (root: string): Effects => ({
-  ...realEffects,
-  run: (command, args, options) => {
-    if (args.some((argument) => argument.endsWith(`/${CLI_BUNDLE_CHECK}`))) {
-      const installed = realEffects.run(
-        'pnpm',
-        [
-          '-C',
-          root,
-          '--filter',
-          './.gaia/cli',
-          'install',
-          '--frozen-lockfile',
-          '--ignore-scripts',
-        ],
-        {timeoutSeconds: INSTALL_TIMEOUT_SECONDS}
-      );
-
-      if (installed.exitCode !== 0) {
-        throw new Error(
-          `cannot install the packages the CLI bundle check needs: ${installed.stderr || installed.stdout}`
-        );
-      }
-    }
-
-    return realEffects.run(command, args, options);
-  },
 });
 
 const recordTape = (

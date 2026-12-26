@@ -128,11 +128,11 @@ const alignedEnd = (
 const ENDS_IN_SPLIT_MARKS = / [\p{M}\p{Cf}]+$/u;
 
 // Word segmentation starts no word on most of these (a few format characters,
-// such as U+070F, count as letters), so `startsWithWord` is usually false for a
-// quote opening with one and cannot show that it starts inside a source word.
+// such as U+070F, count as digits or letters), so `startsWithWord` is usually
+// false for a quote opening with one and cannot show that it starts inside a
+// source word.
 const STARTS_WITH_MARK = /^[\p{M}\p{Cf}]/u;
 
-// Two UTF-16 units are enough to read one astral mark.
 const STARTS_WITH_COMBINING_MARK = /^\p{M}/u;
 
 const endsWithWord = (text: string): boolean =>
@@ -174,6 +174,7 @@ const wholeSpan = (source: FoldedText, quote: string): string | undefined => {
         !source.interiors.has(start) &&
         !source.interiors.has(end) &&
         // A mark left behind changes its character: folded `≠` is `=` and a stroke.
+        // Two UTF-16 units are enough to read one astral mark.
         !STARTS_WITH_COMBINING_MARK.test(source.text.slice(end, end + 2)) &&
         (!mustEndWord || source.ends.has(end));
 

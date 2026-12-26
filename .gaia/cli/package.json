@@ -5,8 +5,8 @@
   "description": "GAIA CLI: init/update/wiki/scaffold/setup subcommands. Maintainer source; ships to adopters as a single bundled binary at .gaia/cli/gaia. The maintainer binary at .gaia/cli/gaia-maintainer carries the maintainer-only namespaces and is excluded from the adopter tarball.",
   "scripts": {
     "bundle": "pnpm bundle:adopter && pnpm bundle:maintainer",
-    "bundle:adopter": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=esm --banner:js='import { createRequire as __createRequire } from \"node:module\"; const require = __createRequire(import.meta.url);' --outfile=gaia.tmp && printf '#!/usr/bin/env node\\n' | cat - gaia.tmp > gaia && rm gaia.tmp && chmod +x gaia",
-    "bundle:maintainer": "esbuild src/index.maintainer.ts --bundle --platform=node --target=node20 --format=esm --banner:js='import { createRequire as __createRequire } from \"node:module\"; const require = __createRequire(import.meta.url);' --outfile=gaia-maintainer.tmp && printf '#!/usr/bin/env node\\n' | cat - gaia-maintainer.tmp > gaia-maintainer && rm gaia-maintainer.tmp && chmod +x gaia-maintainer",
+    "bundle:adopter": "out=\"${GAIA_BUNDLE_DIRECTORY:-.}/gaia\" && esbuild src/index.ts --bundle --platform=node --target=node20 --format=esm --banner:js='import { createRequire as __createRequire } from \"node:module\"; const require = __createRequire(import.meta.url);' --outfile=\"$out.tmp\" && printf '#!/usr/bin/env node\\n' | cat - \"$out.tmp\" > \"$out\" && rm \"$out.tmp\" && chmod +x \"$out\"",
+    "bundle:maintainer": "out=\"${GAIA_BUNDLE_DIRECTORY:-.}/gaia-maintainer\" && esbuild src/index.maintainer.ts --bundle --platform=node --target=node20 --format=esm --banner:js='import { createRequire as __createRequire } from \"node:module\"; const require = __createRequire(import.meta.url);' --outfile=\"$out.tmp\" && printf '#!/usr/bin/env node\\n' | cat - \"$out.tmp\" > \"$out\" && rm \"$out.tmp\" && chmod +x \"$out\"",
     "typecheck": "tsc -p ./tsconfig.json --noEmit",
     "knip": "knip",
     "lint": "node ../scripts/eslint-keyed-cache.mjs ./node_modules/.cache/eslint --cache-strategy content --max-warnings=0 src",

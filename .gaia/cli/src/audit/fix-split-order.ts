@@ -1,7 +1,8 @@
 /**
  * Whether a top-level statement may move to a module that is evaluated before
- * the one it stood in: only when evaluating it has no effect and reads no
- * binding but a `const` or a function declaration that moved with it.
+ * the one it stood in: only when evaluating it has no effect, uses no binding
+ * of its module but a `const` or a function declaration that moved with it, and
+ * reads what such a `const` holds only when that is a primitive.
  */
 import type {
   ClassDeclaration,

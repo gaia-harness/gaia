@@ -14,7 +14,8 @@ import {git, isMaintainerRepository, showAt} from './step-helpers.js';
 /**
  * The files that hold, at `head`, either exemption comment that they did not
  * hold at the merge base, a renamed file read there under its old path, as the
- * line-limit rules read it. Read from the commits, so a comment an earlier run's fix wrote counts too.
+ * line-limit rules read it. The comments are read at `head`, so one an earlier
+ * run's fix wrote counts too; renames are found in the working tree.
  */
 export const exemptedFiles = (
   context: Pick<FlowContext, 'base' | 'effects' | 'root'>,

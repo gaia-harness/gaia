@@ -16,7 +16,7 @@ import type {PathClassesResult} from '../path-classes.js';
 import type {AuditRecord} from '../record.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
-import {fullAuditReasons, instructionProseFor} from '../tier-paths.js';
+import {fullAuditNeeds, instructionProseFor} from '../tier-paths.js';
 import {planTier} from '../tier.js';
 import type {TierPlan} from '../tier.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
@@ -485,7 +485,9 @@ test.each<ListedCase>([
       root,
     } as FlowContext;
 
-    expect(fullAuditReasons(context, [file])).toEqual(reasons);
+    expect(fullAuditNeeds(context, [file]).map(({reason}) => reason)).toEqual(
+      reasons
+    );
     expect(protectedPathStatus(context, file)).toBe(baseStatus);
     expect(existsSync(marker)).toBe(false);
   }
@@ -546,7 +548,7 @@ test.each(['+=', 'reassigned'])(
 test('no changed path reads no enforcement list', () => {
   const effects = fakeEffects();
 
-  expect(fullAuditReasons({effects} as unknown as FlowContext, [])).toEqual([]);
+  expect(fullAuditNeeds({effects} as unknown as FlowContext, [])).toEqual([]);
   expect(effects.runs).toEqual([]);
 });
 

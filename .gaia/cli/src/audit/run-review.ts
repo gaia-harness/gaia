@@ -30,9 +30,9 @@ export const reviewCallSteps = (step: string): [string, string, string] => [
 ];
 
 /**
- * Reviews `range` once, retrying an unreadable answer once before parking,
- * unless the call's own retry is already spent;
- * with a scope, only its hunks and the findings it re-checks. Records nothing.
+ * Reviews `range` once, as any scope directs, retrying an unreadable answer
+ * once before parking, unless the call's own retry is already spent. Records
+ * nothing.
  */
 export const readReview = async (
   context: FlowContext,

@@ -33911,7 +33911,6 @@ var fullAuditNeeds = (context, files) => {
     return status === "unknown" ? [{ reason: `whether ${file2} is protected could not be read` }] : [];
   });
 };
-var fullAuditReasons = (context, files) => fullAuditNeeds(context, files).map(({ reason }) => reason);
 var instructionWikiMentions = (context, instructionGlobs) => {
   const result = git(
     context,
@@ -33962,16 +33961,42 @@ var unprovableModePaths = (context, range) => {
   return unprovable;
 };
 var INSTRUCTION_PROSE = /^(?:.+\/)?\.claude\/(?:commands|rules|skills)\/.+\.md$|^(?!(?:.+\/)?\.(?:claude|gaia)\/)(?:.+\/)?CLAUDE\.md$/;
-var narrowableKinds = [
-  {
-    check: {
-      failure: "its rebuild check did not pass",
-      isPassing: isBundleRebuilt
-    },
-    isKind: (file2) => CLI_BUNDLES.includes(file2)
+var bundleKind = {
+  check: {
+    failure: "its rebuild check did not pass",
+    isPassing: isBundleRebuilt
   },
+  isKind: (file2) => CLI_BUNDLES.includes(file2)
+};
+var narrowableKinds = [
+  bundleKind,
   { isKind: (file2) => INSTRUCTION_PROSE.test(file2) }
 ];
+var whyNotNarrowable = (context, {
+  kinds,
+  needs,
+  range
+}) => {
+  const blocking = needs.find(
+    ({ protectedFile }) => protectedFile === void 0 || !kinds.some(({ isKind }) => isKind(protectedFile))
+  );
+  if (blocking !== void 0) return blocking.reason;
+  const unprovable = unprovableModePaths(context, range);
+  if (unprovable === void 0) return "the file modes could not be read";
+  const relinked = needs.find(
+    ({ protectedFile = "" }) => unprovable.has(protectedFile)
+  );
+  if (relinked !== void 0) {
+    return `${relinked.reason}, and changes its file mode, or is a link or submodule`;
+  }
+  for (const { check: check2, isKind } of kinds) {
+    const need = needs.find(({ protectedFile = "" }) => isKind(protectedFile));
+    if (need !== void 0 && check2?.isPassing(context) === false) {
+      return `${need.reason}, and ${check2.failure}`;
+    }
+  }
+  return void 0;
+};
 var whyRerunNeedsFullAudit = (context, {
   ancestor,
   hasFullReview,
@@ -33980,26 +34005,13 @@ var whyRerunNeedsFullAudit = (context, {
   const [first] = needs;
   if (first === void 0) return void 0;
   if (!hasFullReview()) return first.reason;
-  const blocking = needs.find(
-    ({ protectedFile }) => protectedFile === void 0 || !narrowableKinds.some(({ isKind }) => isKind(protectedFile))
-  );
-  if (blocking !== void 0) return blocking.reason;
-  const unprovable = unprovableModePaths(context, `${ancestor}..HEAD`);
-  if (unprovable === void 0) return "the file modes could not be read";
-  const relinked = needs.find(
-    ({ protectedFile = "" }) => unprovable.has(protectedFile)
-  );
-  if (relinked !== void 0) {
-    return `${relinked.reason}, and changes its file mode, or is a link or submodule`;
-  }
-  for (const { check: check2, isKind } of narrowableKinds) {
-    const need = needs.find(({ protectedFile = "" }) => isKind(protectedFile));
-    if (need !== void 0 && check2?.isPassing(context) === false) {
-      return `${need.reason}, and ${check2.failure}`;
-    }
-  }
-  return void 0;
+  return whyNotNarrowable(context, {
+    kinds: narrowableKinds,
+    needs,
+    range: `${ancestor}..HEAD`
+  });
 };
+var whyFixNeedsFullReview = (context, { needs, range }) => whyNotNarrowable(context, { kinds: [bundleKind], needs, range });
 
 // src/audit/tier-prose.ts
 import path42 from "node:path";
@@ -34634,15 +34646,31 @@ var widenedPlan = (reason) => full(reason);
 
 // src/audit/scope-prompt.ts
 var RECHECK_MARKER = "<!-- re-check -->";
+var fullFilesPrompt = (files) => [
+  "This audit's fixes edited the files listed here. Read each one from its first line to its last in the current tree, not only its changed parts, and also report every defect in them that this pull request introduces or exposes, wherever in the file it is:",
+  ...files.map((file2) => `- ${JSON.stringify(file2)}`)
+].join("\n");
 var scopePrompt = (context, scope) => {
+  const {
+    contextFile,
+    fullFiles = [],
+    isContextMissing,
+    isWholeRange,
+    priorFindingsFile
+  } = scope;
+  const fullFilesParts = fullFiles.length === 0 ? [] : [fullFilesPrompt(fullFiles)];
+  if (contextFile === void 0) return fullFilesParts.join("");
   const prompt = readPrompt(context, DELTA_PROMPT, {
-    CONTEXT_FILE: scope.contextFile,
-    PRIOR_FINDINGS_FILE: scope.priorFindingsFile
+    CONTEXT_FILE: contextFile,
+    PRIOR_FINDINGS_FILE: priorFindingsFile
   }).trim();
-  if (scope.isWholeRange !== true) return prompt;
+  if (isWholeRange !== true) {
+    return [prompt, ...fullFilesParts].join("\n\n");
+  }
   return [
-    ...scope.isContextMissing === true ? ["Read each changed hunk with its whole enclosing function or section."] : [],
-    (prompt.split(RECHECK_MARKER)[1] ?? prompt).trim()
+    ...isContextMissing === true ? ["Read each changed hunk with its whole enclosing function or section."] : [],
+    (prompt.split(RECHECK_MARKER)[1] ?? prompt).trim(),
+    ...fullFilesParts
   ].join("\n\n");
 };
 
@@ -34696,10 +34724,10 @@ var changedPathsOf = (context, step, range) => {
 };
 var reviewPrompt = (context, { range, scope, step }) => {
   const { briefFile, hasRequirements, machineryRoot } = context;
-  const checklists = matchedChecklists(
-    context,
-    changedPathsOf(context, step, range)
-  );
+  const checklists = matchedChecklists(context, [
+    ...changedPathsOf(context, step, range),
+    ...scope?.fullFiles ?? []
+  ]);
   return [
     `/code-review high --max-findings all ${range}`,
     ...hasRequirements ? [
@@ -35326,6 +35354,7 @@ var wholeSpan = (source, quote) => {
       const mustEndWord = quoteEndsWithWord || endsInSplitMarks && endsWithWord(span);
       const isStartWhole = source.starts.has(start) || (STARTS_WITH_MARK.test(quote) ? start === 0 || source.text[start - 1] === " " : !startsWithWord);
       const isWhole = isStartWhole && !source.interiors.has(start) && !source.interiors.has(end) && // A mark left behind changes its character: folded `≠` is `=` and a stroke.
+      // Two UTF-16 units are enough to read one astral mark.
       !STARTS_WITH_COMBINING_MARK.test(source.text.slice(end, end + 2)) && (!mustEndWord || source.ends.has(end));
       if (isWhole) return span;
     }
@@ -38865,9 +38894,16 @@ var routeAudit = (context) => {
 var ROUTE_TEST = /^(?:app\/route-tests\/.*\.test\.ts|test\/.*\.server\.test\.ts)$/u;
 var PLAYWRIGHT_SPEC = /^\.playwright\/.*\.spec\.ts$/u;
 var SENDS_REQUEST = /\b(?:\w+R|r)equest\.\w+\(/u;
-var OPENS_PAGE = /page\s*[(),.:}]|\.\s*(?:blur|check|click|dblclick|dispatchEvent|dragTo|evaluate|fill|focus|frameLocator|getBy\w+|go(?:Back|Forward|to)|hover|all(?:InnerTexts|TextContents)|inner(?:HTML|Text)|inputValue|is(?:Checked|Disabled|Editable|Enabled|Hidden|Visible)|locator|press(?:Sequentially)?|reload|screenshot|scrollIntoViewIfNeeded|selectOption|selectText|set(?:Checked|Content|InputFiles|ViewportSize)|tap|textContent|title|to(?:Be(?:Attached|Checked|Disabled|Editable|Empty|Enabled|Focused|Hidden|InViewport|Visible)|Contain(?:Class|Text)|Have(?:Accessible\w+|Attribute|Class|Count|CSS|Id|JSProperty|Role|Screenshot|Text|Title|URL|Values?)|MatchAriaSnapshot)|type|uncheck|waitFor(?:Event|Function|LoadState|Request|Response|Selector|URL)?)\s*\(/iu;
-var AWAITED_ATTRIBUTE = /\bawait\s+[\w$]+(?:\s*\??\.\s*[\w$]+(?:\((?:[^()]|\([^()]*\))*\))?|\[[^\]]*\])*\s*\??\.\s*getAttribute\s*\(/u;
-var RESPONSE_READ = /\b\w*page\.(?:body|headers|headersArray|json|ok|status|statusText|text)\(\)|\bexpect(?:\.soft)?\(\s*\w*page\s*(?:,[^()]*)?\)(?:\s*\.\s*not)?\s*\.\s*toBeOK\(\)/giu;
+var PAGE_FREE_FIXTURE = /^(?!given\w*Page)(?:baseURL|browserName|given[A-Z]\w*|playwright|\w+Request|request|workerServer)$/u;
+var OTHER_PLAYWRIGHT_USE = /(?<![@\w$])playwright\b(?! ?\.request ?\.)/u;
+var DESTRUCTURED_PARAMETER = /(?<!\.(?!(?:(?:after|before)(?:All|Each)|fail|slow)\b)\w+\( ?)(?:\basync ?|\bfunction ?\*? ?[\w$]* ?|(?<![\w$)>\]] ?))\( ?\{([^{}]*)(\}?)/gu;
+var PARAMETERS = String.raw`\( ?(?:\{[^()]*)?\)(?: ?: ?[\w$][\w$.<> ]*)? ?(?:=>|\{)`;
+var PARAMETER_LISTS = new RegExp(PARAMETERS, "gu");
+var CALLBACK_ELSEWHERE = new RegExp(
+  String.raw`(?:(?<![.\w$])(?:test|it)(?!\.(?:describe\.configure|info|setTimeout|use)\(|\.slow\( ?\))(?:\.\w+)*|\.(?:after|before)(?:All|Each))\((?! ?(?:(?:(['"\x60])(?:\\.|(?!\1)[^\\])*\1|[\w$.]+) ?, ?)?(?:\{(?:[^{}]|\{[^{}]*\})*\} ?, ?)?(?:async ?)?(?:function ?\*? ?[\w$]* ?)?${PARAMETERS})|\.(?:after|before)(?:All|Each)\( ?[\w$.]+ ?,`,
+  "u"
+);
+var STARTS_BROWSER = /\.(?:connect\w*|launch\w*|newPage)\(/u;
 var TABLE = String.raw`\.(?:each|for)\b(?:(?!^[ \t]*(?:test|it|describe)\b)[\s\S])*?[)\x60]`;
 var SKIPS = [
   // A modifier.
@@ -38891,10 +38927,18 @@ var declaresTest = (text, title) => {
     "mu"
   ).test(code);
 };
+var mayHoldPage = (spec) => {
+  const text = spec.replaceAll(/\s+/gu, " ");
+  return CALLBACK_ELSEWHERE.test(text) || STARTS_BROWSER.test(text) || OTHER_PLAYWRIGHT_USE.test(text.replaceAll(PARAMETER_LISTS, "")) || [...text.matchAll(DESTRUCTURED_PARAMETER)].some(
+    ([, names = "", end]) => end === "" || names.split(",").map((name) => name.trim()).some(
+      (name) => name !== "" && (!PAGE_FREE_FIXTURE.test(name.split(":", 1)[0]?.trim() ?? "") || /^playwright ?:/u.test(name))
+    )
+  );
+};
 var isRequestTest = (file2, text) => {
   if (!file2.startsWith(WEB_APP_PREFIX)) return false;
   const inPackage = file2.slice(WEB_APP_PREFIX.length);
-  return ROUTE_TEST.test(inPackage) || PLAYWRIGHT_SPEC.test(inPackage) && SENDS_REQUEST.test(text) && !OPENS_PAGE.test(text.replaceAll(RESPONSE_READ, "")) && !AWAITED_ATTRIBUTE.test(text);
+  return ROUTE_TEST.test(inPackage) || PLAYWRIGHT_SPEC.test(inPackage) && SENDS_REQUEST.test(text) && !mayHoldPage(text);
 };
 var siblingLine = ({ context }, { behavior, kind, sibling }) => {
   if (kind !== "forgery") return "";
@@ -40778,24 +40822,69 @@ var fixRecheckFindings = (context) => {
     ).map(({ id: _id, ...prior }) => prior)
   ];
 };
-var fixReviewRange = (context, step, fix) => {
-  const range = `${fix.before}...${fix.after}`;
-  const paths = changedPaths3(context, `${fix.before}..${fix.after}`);
-  const reasons = paths === void 0 ? ["the fix paths could not be read"] : fullAuditReasons(context, paths);
-  if (paths === void 0 || reasons.length > 0) {
-    logEvent(context, { kind: "fix-review-full", reasons, step });
-    const held = hasDeltaPrompt(context) ? heldRunFindings(
-      clearOfSecurity(context.state.findings).filter(
-        (finding) => !isParked(context, finding)
-      )
-    ) : [];
-    return withPriorFindings(context, wholeBranch(context), {
-      label: step,
-      priorFindings: held
-    });
+var heldFindings = (context, isWanted = () => true) => heldRunFindings(
+  clearOfSecurity(context.state.findings).filter(
+    (finding) => !isParked(context, finding) && isWanted(finding)
+  )
+);
+var editedFiles = (context, head) => {
+  const edited = changedByFixes(context);
+  if (edited === void 0) return void 0;
+  const sources = [...new Set(edited)].filter(
+    (file2) => !CLI_BUNDLES.includes(file2)
+  );
+  if (sources.length === 0) return [];
+  const held = git(
+    context,
+    ...gitZArgs("ls-tree", [
+      "-r",
+      "--name-only",
+      "--full-tree",
+      head,
+      "--",
+      ...sources
+    ])
+  );
+  return held.exitCode === 0 ? splitZStream(held.stdout) : void 0;
+};
+var planFixReview = (context, fix) => {
+  const range = `${fix.before}..${fix.after}`;
+  const paths = changedPaths3(context, range);
+  if (paths === void 0)
+    return { reasons: ["the fix paths could not be read"] };
+  const needs = fullAuditNeeds(context, paths);
+  if (needs.length === 0) return { fullFiles: [], paths };
+  const why = whyFixNeedsFullReview(context, { needs, range });
+  if (why !== void 0) {
+    return { reasons: [.../* @__PURE__ */ new Set([...needs.map(({ reason }) => reason), why])] };
   }
-  if (!isFixReviewScoped(context)) return { range };
-  const priorFindings = fixRecheckFindings(context);
+  const fullFiles = editedFiles(context, fix.after);
+  return fullFiles === void 0 ? { reasons: ["the files the fixes edited could not be read"] } : { fullFiles, paths };
+};
+var narrowFixRange = (context, step, {
+  fix,
+  fullFiles,
+  paths
+}) => {
+  const range = `${fix.before}...${fix.after}`;
+  if (!hasDeltaPrompt(context)) return { range };
+  const heldInFullFiles = heldFindings(
+    context,
+    (finding) => fullFiles.includes(findingFile(finding))
+  );
+  if (holdsSecurity(context.state.findings)) {
+    return withPriorFindings(
+      context,
+      { range },
+      { label: step, priorFindings: heldInFullFiles }
+    );
+  }
+  const recheck = fixRecheckFindings(context);
+  const recheckIds = new Set(recheck.map(({ id }) => id));
+  const priorFindings = [
+    ...recheck,
+    ...heldInFullFiles.filter(({ id }) => !recheckIds.has(id))
+  ];
   const scope = writeReviewScope(context, {
     from: fix.before,
     label: step,
@@ -40819,6 +40908,25 @@ var fixReviewRange = (context, step, fix) => {
       isContextMissing: true
     }
   };
+};
+var fixReviewRange = (context, step, fix) => {
+  const planned = planFixReview(context, fix);
+  if (planned.reasons !== void 0) {
+    logEvent(context, {
+      kind: "fix-review-full",
+      reasons: planned.reasons,
+      step
+    });
+    return withPriorFindings(context, wholeBranch(context), {
+      label: step,
+      priorFindings: hasDeltaPrompt(context) ? heldFindings(context) : []
+    });
+  }
+  const { fullFiles, paths } = planned;
+  const narrowed = narrowFixRange(context, step, { fix, fullFiles, paths });
+  if (fullFiles.length === 0) return narrowed;
+  logEvent(context, { fullFiles, kind: "fix-review-full-files", step });
+  return { ...narrowed, scope: { ...narrowed.scope, fullFiles } };
 };
 
 // src/audit/side-by-side.ts
