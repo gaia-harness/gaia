@@ -183,3 +183,19 @@ setup() {
     "echo \"\$(echo \"a # b\")\"; rm -rf ';' ." "$reason" || failed=1
   [ "$failed" -eq 0 ]
 }
+
+@test "a # in a regex group or an extended glob starts no comment" {
+  local failed=0 before
+  for before in '[[ $x =~ ^(#|a) ]]' '[[ $x =~ ^[[:space:]]*(#|$) ]]' '[[ $x =~ (#|a) ]]' \
+    '[[ $x =~ (a)|(#) ]]' '[[ $x =~ a|(#) ]]' '[[ $x =~ ( #) ]]' '[[ $x =~ ((#)) ]]' \
+    'echo !(#*)' 'echo @(#a)' 'echo ?(#)' 'echo *(a|#b)' 'echo +( #)' 'echo @(a|(#))'; do
+    expect_rm_verdict "$before" deny "$before; rm -rf \";\" ." "of cwd ('.') is forbidden." || failed=1
+  done
+  expect_rm_verdict "inside the glob operand" deny 'rm -rf !(#*) "a&b" ~' || failed=1
+  # After the parenthesis of a subshell or a substitution, # still starts one.
+  for before in '(' 'x=$(' 'cat <(' 'tee >(' 'a=('; do
+    expect_rm_verdict "a comment after $before" deny \
+      "$before# don't"$'\n'"); rm -rf \";\" ." "of cwd ('.') is forbidden." || failed=1
+  done
+  [ "$failed" -eq 0 ]
+}

@@ -75,10 +75,10 @@ _rm_escaped_separator_ends() {
 # toggles on each quote byte reads a comment there and loses the quotes after it.
 # So the walk keeps a stack of what it is inside, one letter for each level:
 #   d "..."    s '...'    a $'...'    k a comment    b `...`
-#   p $(...) and any `(` that continues a word       u a plain (...)
+#   p $(...), <(...), =(...)    u a plain (...)    P a regex or extended glob (...)
 #   c ${...}   C ${...} inside double quotes, where a single quote is literal
-# An empty stack, p, u and b are command text: only there does a comment or a
-# heredoc start. Separators are rewritten in d, s, a, c and C.
+# An empty stack, p, u, b and P are command text, where a heredoc starts, and a
+# comment in all but P. Separators are rewritten in d, s, a, c and C.
 #
 # SUBSTITUTIONS. A separator inside `$(...)`, `<(...)` or backticks ends a command
 # there, but not the `rm` whose operand the substitution is, as in
@@ -179,10 +179,10 @@ neutralize_quoted_separators() {
         stack=${stack%?}
         context=${stack: -1}
       fi
-      case "$context" in ''|[pub]) command_start=${#neutralized_text} ;; esac
+      case "$context" in ''|[pubP]) command_start=${#neutralized_text} ;; esac
       # The bodies start on the line after the command that names them.
       while ((heredoc_index < heredoc_count)); do
-        case "$context" in ''|[pub]) ;; *) break ;; esac
+        case "$context" in ''|[pubP]) ;; *) break ;; esac
         delimiter=${delimiters[heredoc_index]}
         strips_tabs=${tab_flags[heredoc_index]}
         heredoc_index=$((heredoc_index + 1))
@@ -218,8 +218,7 @@ neutralize_quoted_separators() {
           neutralized_text+=$character
           continue
         fi
-        stack=${stack%?}
-        context=b
+        stack=${stack%?}; context=b
         ;;
     esac
 
@@ -243,8 +242,8 @@ neutralize_quoted_separators() {
 
     depth=${#stack}
     case "$context$character" in
-      "a'"|d\"|b\`|p\)|[cC]\})
-        if [[ "$context" == [bp] ]]; then
+      "a'"|d\"|b\`|[pP]\)|[cC]\})
+        if [[ "$context" == [bpP] ]]; then
           chunk=${neutralized_text:frame_opens[frame]}
           line_breaks_split=${frame_line_breaks[frame]}
           ((frame_splits[frame])) && emptied_texts+=${frame_texts[frame]}${neutralized_text:frame_starts[frame]}$'\n'
@@ -270,7 +269,7 @@ neutralize_quoted_separators() {
       [dacC]';'|[dacC]'&'|[dacC]'|')
         character=' '
         ;;
-      ';'|'&'|'|'|[pub]';'|[pub]'&'|[pub]'|')
+      ';'|'&'|'|'|[pubP]';'|[pubP]'&'|[pubP]'|')
         previous=$character
         command_start=$((${#neutralized_text} + 1))
         ;;
@@ -280,7 +279,7 @@ neutralize_quoted_separators() {
         stack+=d
         context=d
         ;;
-      "'"|[pubc]"'")
+      "'"|[pubPc]"'")
         stack+=s
         context=s
         ;;
@@ -309,10 +308,14 @@ neutralize_quoted_separators() {
             ;;
         esac
         ;;
-      \(|[pub]\()
-        case "$previous" in
-          [[:space:]\;\&\|\(\)]) context=u ;;
-          *) context=p ;;
+      \(|[pubP]\()
+        # A regex alternation glued to its `|` resets command_start, so check both.
+        [[ "${neutralized_text:command_start}" != *'=~'* && "${neutralized_text: -2}" != [![:space:]\|]\| ]] || context=P
+        case "$context$previous" in
+          P*) context=P ;;
+          *[[:space:]\;\&\|\(\)]) context=u ;;
+          *[\<\>=]) context=p ;;
+          *) context=P ;;
         esac
         stack+=$context
         previous=$character
@@ -323,7 +326,7 @@ neutralize_quoted_separators() {
           *) previous=$character ;;
         esac
         ;;
-      \<|[pub]\<)
+      \<|[pubP]\<)
         previous=$character
         if [[ "$next" == \< ]]; then
           character+=$next
@@ -340,8 +343,7 @@ neutralize_quoted_separators() {
               offset=$((offset + 1))
             fi
             while [[ "${text:offset:1}" == [$' \t'] ]]; do offset=$((offset + 1)); done
-            delimiter=''
-            word_quote=''
+            delimiter='' word_quote=''
             while ((offset < length)); do
               next=${text:offset:1}
               if [[ -n "$word_quote" && "$next" == "$word_quote" ]]; then
@@ -372,7 +374,7 @@ neutralize_quoted_separators() {
     esac
     neutralized_text+=$character
     ((${#stack} > depth)) && [[ "$context" == u ]] && command_start=${#neutralized_text}
-    if ((${#stack} > depth)) && [[ "$context" == [bp] ]]; then
+    if ((${#stack} > depth)) && [[ "$context" == [bpP] ]]; then
       frame_texts[frame]+=${neutralized_text:frame_starts[frame]}
       frame_command_starts[frame]=$command_start
       frame=$((frame + 1))
