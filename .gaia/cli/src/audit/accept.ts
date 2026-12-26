@@ -16,6 +16,7 @@ import path from 'node:path';
 import {recordedImpacts} from './accept-history.js';
 import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
+import {isSameProseDefect} from './prose-summary.js';
 import {recordDirectory} from './record.js';
 import {isHeldAsSecurity} from './run-security.js';
 import type {Finding} from './state.js';
@@ -283,7 +284,9 @@ export const matchingAccept = (
     const isEchoed =
       !isSecurity && isFlaggedSecurity !== true && acceptKey(accept) === id;
     const isSameContent =
-      (file !== '' || finding.id === id) && finding.summary === summary;
+      (file !== '' || finding.id === id) &&
+      (finding.summary === summary ||
+        (file !== '' && isSameProseDefect(finding.summary, summary)));
 
     return (
       finding.file === file &&
@@ -296,7 +299,8 @@ export const matchingAccept = (
  * Whether one of `accepts` settles `finding`, at a severity no lower than the
  * finding's now, so a raise is put to the person again. It matches the key a
  * review echoed on the same file, never for a security finding, or else the
- * same file and summary. A carried finding keeps its summary, and a review that
+ * same file and summary. A prose finding also matches on the text it quotes
+ * (`isSameProseDefect`). A carried finding keeps its summary, and a review that
  * raises the defect again may give it another id. A finding that names no file
  * also needs the id, since its summary does not say which defect it is.
  */

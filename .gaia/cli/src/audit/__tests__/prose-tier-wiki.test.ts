@@ -152,6 +152,14 @@ describe('the wording check of a whole branch', () => {
       'a contradiction in an older line',
       {criterion: 'consistent', line: 1, text: 'An older claim.'},
     ],
+    [
+      'a contradiction in an older line, its criterion numbered',
+      {criterion: '6) consistent', line: 1, text: 'An older claim.'},
+    ],
+    [
+      'a contradiction in an older line, its criterion reworded',
+      {criterion: 'consistency', line: 1, text: 'An older claim.'},
+    ],
   ])('parks on %s', async (_name, report) => {
     const found = wording(report);
     const {context, log, steps} = harness([found]);
@@ -174,6 +182,7 @@ describe('the wording check of a whole branch', () => {
     ['a long sentence', {criterion: 'brief'}],
     ['a needless sentence', {criterion: 'no-op'}],
     ['a loose term', {criterion: 'leading-words'}],
+    ['a long sentence, its criterion numbered', {criterion: '3) brief'}],
   ])('ends clean on %s', async (_name, report) => {
     const {context, steps} = harness([wording(report)]);
 
@@ -292,6 +301,33 @@ describe('the wording check of a whole branch', () => {
 
     expect(await stopOf(runProseTier(context, steps))).toBeUndefined();
   });
+
+  // Each check words the criterion and the fix anew, so an accept settles the
+  // quoted sentence. One given on style says nothing about whether it is true.
+  test.each<[string, string, boolean]>([
+    ['a false sentence', 'accurate', false],
+    ['a long sentence', 'brief', true],
+  ])(
+    'an accept of %s, raised again in other words',
+    async (_name, accepted, isParked) => {
+      const found = wording({});
+      const {context, steps} = harness([found]);
+      const summary = proseSummary({
+        criterion: accepted,
+        fix: 'another wording of the fix',
+        text: 'A new claim',
+      });
+
+      context.state.tier = plan();
+      context.state.everyAccept = [
+        {finding: {...found, number: 1, summary}, reason: 'true enough'},
+      ];
+
+      expect((await stopOf(runProseTier(context, steps))) !== undefined).toBe(
+        isParked
+      );
+    }
+  );
 
   test('a rerun from an earlier record keeps recording it', async () => {
     const {context, steps} = harness([wording({})]);

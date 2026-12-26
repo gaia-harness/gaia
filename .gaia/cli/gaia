@@ -30413,6 +30413,35 @@ var settleDispute = async (context, finding, reason) => {
   });
 };
 
+// src/audit/prose-summary.ts
+var proseSummary = ({ criterion, fix, text }) => `${PROSE_CHECK_PREFIX} (${criterion}): "${text}" Fix: ${fix}`;
+var isProseSummary = (summary) => summary.startsWith(`${PROSE_CHECK_PREFIX} (`);
+var PROSE_SUMMARY = new RegExp(
+  // The criterion is the model's own words, so it may hold a parenthesis.
+  String.raw`^${PROSE_CHECK_PREFIX} \(([^"]*?)\): "([\s\S]*?)" Fix: `
+);
+var readProseSummary = (summary) => {
+  const [, criterion, text] = PROSE_SUMMARY.exec(summary) ?? [];
+  return criterion === void 0 || text === void 0 ? void 0 : { criterion: criterion.trim().toLowerCase(), text };
+};
+var STYLE_CRITERION = /^(?:brief|brevity|leading[ -]?word|no[ -]?op)/;
+var TRUTH_CRITERION = /^(?:truthful|accura)/;
+var WORDING_WEIGHT = { always: 2, ifAuthored: 1, never: 0 };
+var wordingWeight = (summary) => {
+  const criterion = readProseSummary(summary)?.criterion.replace(
+    /^[^a-z]+/,
+    ""
+  );
+  if (criterion === void 0) return WORDING_WEIGHT.always;
+  if (STYLE_CRITERION.test(criterion)) return WORDING_WEIGHT.never;
+  return TRUTH_CRITERION.test(criterion) ? WORDING_WEIGHT.ifAuthored : WORDING_WEIGHT.always;
+};
+var isSameProseDefect = (accepted, raised) => {
+  const before = readProseSummary(accepted);
+  const now = readProseSummary(raised);
+  return before !== void 0 && now !== void 0 && onOneLine(before.text) === onOneLine(now.text) && (wordingWeight(raised) === WORDING_WEIGHT.never || wordingWeight(accepted) !== WORDING_WEIGHT.never);
+};
+
 // src/audit/accept.ts
 var stoppingFindingSchema = external_exports.object({
   file: external_exports.string(),
@@ -30548,7 +30577,7 @@ var isAcceptKey = (accepts, id, file2) => accepts.some(
 var matchingAccept = (accepts, { file: file2, id, isFlaggedSecurity, isSecurity, severity, summary }) => accepts.find((accept2) => {
   const { finding } = accept2;
   const isEchoed = !isSecurity && isFlaggedSecurity !== true && acceptKey(accept2) === id;
-  const isSameContent2 = (file2 !== "" || finding.id === id) && finding.summary === summary;
+  const isSameContent2 = (file2 !== "" || finding.id === id) && (finding.summary === summary || file2 !== "" && isSameProseDefect(finding.summary, summary));
   return finding.file === file2 && (isEchoed || isSameContent2) && isWithinSeverity({ severity }, finding);
 });
 var isAcceptedFinding = (accepts, finding) => matchingAccept(accepts, finding) !== void 0;
@@ -34512,26 +34541,6 @@ var whyNotProseTier = (context, {
     if (why !== void 0) return why;
   }
   return whyBesideTest(context, paths);
-};
-
-// src/audit/prose-summary.ts
-var proseSummary = ({ criterion, fix, text }) => `${PROSE_CHECK_PREFIX} (${criterion}): "${text}" Fix: ${fix}`;
-var isProseSummary = (summary) => summary.startsWith(`${PROSE_CHECK_PREFIX} (`);
-var PROSE_SUMMARY = new RegExp(
-  String.raw`^${PROSE_CHECK_PREFIX} \(([^)]*)\): "([\s\S]*?)" Fix: `
-);
-var readProseSummary = (summary) => {
-  const [, criterion, text] = PROSE_SUMMARY.exec(summary) ?? [];
-  return criterion === void 0 || text === void 0 ? void 0 : { criterion: criterion.trim().toLowerCase(), text };
-};
-var STYLE_CRITERIA = /* @__PURE__ */ new Set(["brief", "leading-words", "no-op"]);
-var WORDING_WEIGHT = { always: 2, ifAuthored: 1, never: 0 };
-var wordingWeight = (summary) => {
-  const criterion = readProseSummary(summary)?.criterion;
-  if (criterion === void 0 || criterion === "consistent") {
-    return WORDING_WEIGHT.always;
-  }
-  return STYLE_CRITERIA.has(criterion) ? WORDING_WEIGHT.never : WORDING_WEIGHT.ifAuthored;
 };
 
 // src/audit/tier-wiki.ts
