@@ -6,7 +6,7 @@
  * imports, so ESLint alone keeps a clean verdict for an unchanged file whose
  * imported types changed. The cache file is therefore named by a hash of those
  * inputs, and a run with a different hash starts cold. A run whose inputs
- * changed while ESLint was reading them keeps no cache.
+ * change before ESLint exits, by an edit or by its own `--fix`, keeps no cache.
  *
  * Usage: node eslint-keyed-cache.mjs <cache-directory> [eslint arguments...]
  *
