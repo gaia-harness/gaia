@@ -1247,8 +1247,9 @@ ROWS
 
 # wrapped_check <before> <after>: a story whose test body is <before>, edited to
 # <after> by a writer whose dispatch has a sibling test. Each word prints
-# the lines its case below names. Only ada, total, no-, called- and payload- words
-# print an assertion on one line; a no-, chained-, body- or - word asserts absence.
+# the lines its case below names. Only ada, total, no-, called-, payload-, quoted-
+# and gone- words print an assertion on one line; the name in a quoted- or gone-
+# word is a quoted literal. A no-, gone-, chained-, body- or - word asserts absence.
 wrapped_check() {
   local snapshot body word
   mkdir -p "$REPO/app"
@@ -1268,6 +1269,10 @@ wrapped_check() {
           payload-*) printf '  const payload = expect.objectContaining({%s});\n  await expect(save).toHaveBeenCalledWith(payload);\n' "${word#payload-}" ;;
           paren) printf '  await expect(\n    canvas.getByText(/\\(/),\n  ).toBeVisible();\n' ;;
           note) printf '  canvas.focus();\n' ;;
+          typed-*) printf "  await userEvent.type(field, '%s');\n" "${word#typed-}" ;;
+          latin) printf '  // caf\351\n' ;;
+          quoted-*) printf "  await expect(canvas.getByText('%s')).toBeVisible();\n" "${word#quoted-}" ;;
+          gone-*) printf "  await expect(canvas.queryByText('%s')).not.toBeInTheDocument();\n" "${word#gone-}" ;;
           *) return 1 ;;
         esac
       done
@@ -1304,6 +1309,12 @@ allowed|two wrapped neighbors|Ada Total note|no-ada -total note
 allowed|an assertion only unwrapped|wrapped-ada note|ada note
 allowed|one line by a chained matcher|ada note|chained-ada note
 allowed|one line by wrapped after an unbalanced parenthesis|paren ada note|paren -ada note
+allowed|two around an absence assertion that differs only in its literal|quoted-ada gone-hint quoted-mail|gone-ada gone-hint gone-mail
+allowed|one written on the other side of such an absence assertion|note gone-hint quoted-ada|note gone-ada gone-hint
+allowed|one beside a line that changes only its literal|quoted-ada typed-ada note|gone-ada typed-bob note
+allowed|one in a file with a byte that is not UTF-8|latin ada note|latin -ada note
+refused|one across a line that changes only its literal|ada typed-ada note|typed-bob gone-bob note
+refused|one of two around such an absence assertion, the other deleted|quoted-ada gone-hint quoted-mail|gone-hint gone-mail
 refused|one that moved, repeated in place of two|ada total note note note note no-hint|no-hint no-hint note note note note
 refused|one line by one that holds a function body|ada note|body-ada note
 refused|one whose matcher has its own line by one line|payload-ada note|no-ada note
