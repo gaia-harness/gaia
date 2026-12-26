@@ -149,6 +149,7 @@ describe('repairStoryFile inlining a string that would join into an interpolatio
   test.each([
     ['`$${label}`', "'{x}'", "`$${'{x}'}`"],
     ['`${label}{x}`', "'$'", "`${'$'}{x}`"],
+    ['`$${label}{x}`', "''", "`$${''}{x}`"],
   ])('keeps %s apart from %s', (read, argument, inlined) => {
     expect(
       repairCall(
@@ -156,6 +157,96 @@ describe('repairStoryFile inlining a string that would join into an interpolatio
         `badgeStory(${argument})`
       )
     ).toContain(`{text: ${inlined}}`);
+  });
+});
+
+describe('repairStoryFile inlining arguments that must run in the order passed', () => {
+  test.each([
+    [
+      'are read out of order',
+      '(id, title) => ({args: {title, id}})',
+      'badgeStory(nextId(), nextId())',
+    ],
+    [
+      'follow a call the factory makes',
+      '(value) => ({args: {key: nextId(), value}})',
+      'badgeStory(nextId())',
+    ],
+    [
+      'follow a conditional write the factory makes',
+      '(value) => ({args: {key: flag && count++, value}})',
+      'badgeStory(nextId())',
+    ],
+    [
+      'include a default read before the argument',
+      '(id, title = nextId()) => ({args: {title, id}})',
+      'badgeStory(nextId())',
+    ],
+  ])('leaves the story alone when calls %s', (_label, factory, call) => {
+    expect(repairCall(factory, call)).toContain(call);
+  });
+
+  test('inlines calls read in the order they are passed', () => {
+    expect(
+      repairCall(
+        '(id, title) => ({args: {id, title: wrap(title)}})',
+        'badgeStory(first(), second())'
+      )
+    ).toContain('{id: first(), title: wrap((second()))}');
+  });
+});
+
+describe('repairStoryFile inlining an argument for a defaulted parameter', () => {
+  const factory = "(label, title = 'd') => ({args: {label, title}})";
+
+  test('gives the default for a non-null asserted undefined', () => {
+    expect(repairCall(factory, "badgeStory('x', undefined!)")).toContain(
+      "{label: 'x', title: 'd'}"
+    );
+  });
+
+  test.each(["flag ? 'a' : undefined", 'tones.info', 'pick()', 'TONE'])(
+    'leaves the story alone when %s may be undefined',
+    (argument) => {
+      const call = `badgeStory('x', ${argument})`;
+
+      expect(repairCall(factory, call)).toContain(call);
+    }
+  );
+});
+
+describe('repairStoryFile inlining a factory that reads what only it defines', () => {
+  test.each([
+    [
+      'its arguments object',
+      'function (label) { return {args: {label, count: arguments.length}}; }',
+    ],
+    ['its type parameter', '<T,>(row: T) => ({args: {row: row as T}})'],
+  ])('leaves the story alone for %s', (_label, factory) => {
+    expect(repairCall(factory, "badgeStory('x')")).toContain("badgeStory('x')");
+  });
+
+  test('inlines past the arguments object of a nested function', () => {
+    expect(
+      repairCall(
+        'function (label) { return {args: {label}, play: function () { use(arguments); }}; }',
+        "badgeStory('x')"
+      )
+    ).toContain("meta.story({args: {label: 'x'}");
+  });
+});
+
+describe('repairStoryFile removing a factory declared beside another value', () => {
+  test('keeps the other declaration', () => {
+    const source = repairCall(
+      "(tone) => ({args: {tone, label: LABEL}}), LABEL = 'New'",
+      "badgeStory('info')"
+    );
+
+    expect(source).toContain(
+      "meta.story({args: {tone: 'info', label: LABEL}})"
+    );
+    expect(source).toContain("LABEL = 'New'");
   });
 });
 

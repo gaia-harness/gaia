@@ -22,11 +22,12 @@ import {
   unwrapExpression,
 } from './ast.js';
 import type {StoryFactory, Ts} from './ast.js';
-import {isCopyable} from './copyable.js';
+import {isCopyable, isDefined} from './copyable.js';
 import {
   hasDependentDefault,
   isCaptured,
   isOmitted,
+  readsFactoryScope,
 } from './parameter-bindings.js';
 import type {Bindings} from './parameter-bindings.js';
 import {substitute} from './substitute.js';
@@ -76,24 +77,34 @@ const metaNameOf = (ts: Ts, file: SourceFile): string => {
   );
 };
 
-/** Each parameter of the factory bound to its call argument or default. */
+/**
+ * Each parameter of the factory bound to its call argument or default, in the
+ * order a call evaluates them: every passed argument, then each default.
+ */
 const bindArguments = (
   ts: Ts,
   source: string,
   {call, factory}: {call: CallExpression; factory: StoryFactory}
-): Bindings =>
-  new Map(
-    factory.node.parameters.map((parameter, index) => {
-      const passed = call.arguments[index];
-      const argument = isOmitted(ts, passed) ? parameter.initializer : passed;
-      const text =
-        argument ?
-          source.slice(argument.getStart(), argument.end)
-        : 'undefined';
+): Bindings => {
+  const bound = factory.node.parameters.map((parameter, index) => {
+    const passed = call.arguments[index];
+    const isDefaulted = isOmitted(ts, passed);
+    const argument = isDefaulted ? parameter.initializer : passed;
+    const text =
+      argument ? source.slice(argument.getStart(), argument.end) : 'undefined';
 
-      return [parameter.name.getText(), {node: argument, text}] as const;
-    })
+    return {
+      entry: [parameter.name.getText(), {node: argument, text}] as const,
+      isDefaulted,
+    };
+  });
+
+  return new Map(
+    bound
+      .toSorted((a, b) => Number(a.isDefaulted) - Number(b.isDefaulted))
+      .map(({entry}) => entry)
   );
+};
 
 /** The edits inlining one factory-built export, or undefined when it cannot be. */
 const inlineEdits = (
@@ -130,14 +141,24 @@ const inlineEdits = (
     // Inlining drops an argument past the last parameter, side effects included.
     call.arguments
       .slice(factory.node.parameters.length)
-      .every((argument) => isCopyable(ts, argument));
+      .every((argument) => isCopyable(ts, argument)) &&
+    // An argument that may be `undefined` would lose the parameter's default.
+    factory.node.parameters.every(({initializer: fallback}, index) => {
+      const passed = call.arguments[index];
+
+      return (
+        !fallback || !passed || isOmitted(ts, passed) || isDefined(ts, passed)
+      );
+    });
 
   if (!literal || !plainCall) return undefined;
   const bindings = bindArguments(ts, source, built);
+  const moved = [literal, ...[...bindings.values()].map(({node}) => node)];
 
   if (
     hasDependentDefault(ts, {...built, bindings}) ||
-    isCaptured(ts, literal, bindings)
+    isCaptured(ts, literal, bindings) ||
+    moved.some((node) => node && readsFactoryScope(ts, node, factory))
   ) {
     return undefined;
   }
@@ -189,7 +210,7 @@ export const inlineFactoryExports = (
     } else {
       refusedExports.push(name);
       notes.push(
-        `could not inline the factory-built story ${name}: its factory is not a plain object factory, or inlining it would change what a parameter or argument means or how often an argument is evaluated, or put an argument where it is not valid code`
+        `could not inline the factory-built story ${name}: its factory is not a plain object factory, or inlining it would change what a parameter or argument means or how often or in what order an argument is evaluated, or put an argument where it is not valid code`
       );
     }
   }
@@ -199,7 +220,12 @@ export const inlineFactoryExports = (
     .filter(
       (factory) =>
         used.has(factory.name) &&
-        countIdentifiers(ts, after, factory.name) === 1
+        countIdentifiers(ts, after, factory.name) === 1 &&
+        // Removing the statement would take the values declared beside it.
+        !(
+          ts.isVariableStatement(factory.statement) &&
+          factory.statement.declarationList.declarations.length > 1
+        )
     )
     .map((factory) =>
       removeStatementEdit(ts, inlinedSource, factory.statement)

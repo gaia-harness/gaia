@@ -1,4 +1,5 @@
-import type {JsxChild, Node} from 'typescript';
+import type {Expression, JsxChild, Node} from 'typescript';
+import {unwrapExpression} from './ast.js';
 import type {Ts} from './ast.js';
 import {isAssignmentOperator, isUpdateOperator} from './parameter-bindings.js';
 
@@ -28,6 +29,33 @@ const isCopyableJsx = (
   return (
     hasCopyableAttributes &&
     (!ts.isJsxElement(node) || node.children.every(checkChild))
+  );
+};
+
+/**
+ * Whether the text of `node` shows it cannot evaluate to `undefined`, so a
+ * parameter given it never falls back to its default. A name, member read or
+ * call shows nothing.
+ */
+export const isDefined = (ts: Ts, node: Expression): boolean => {
+  const value = unwrapExpression(ts, node);
+
+  if (ts.isNonNullExpression(value)) return isDefined(ts, value.expression);
+
+  return (
+    ts.isLiteralExpression(value) ||
+    ts.isTemplateExpression(value) ||
+    ts.isPrefixUnaryExpression(value) ||
+    ts.isArrowFunction(value) ||
+    ts.isFunctionExpression(value) ||
+    ts.isObjectLiteralExpression(value) ||
+    ts.isArrayLiteralExpression(value) ||
+    ts.isJsxElement(value) ||
+    ts.isJsxSelfClosingElement(value) ||
+    ts.isJsxFragment(value) ||
+    value.kind === ts.SyntaxKind.TrueKeyword ||
+    value.kind === ts.SyntaxKind.FalseKeyword ||
+    value.kind === ts.SyntaxKind.NullKeyword
   );
 };
 

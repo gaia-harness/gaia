@@ -55143,8 +55143,24 @@ var isWritten = (ts, node2) => {
 };
 var isOmitted = (ts, argument) => {
   if (!argument) return true;
-  const value = unwrapExpression(ts, argument);
+  let value = unwrapExpression(ts, argument);
+  while (ts.isNonNullExpression(value)) {
+    value = unwrapExpression(ts, value.expression);
+  }
   return ts.isIdentifier(value) ? value.text === "undefined" : ts.isVoidExpression(value) && ts.isLiteralExpression(value.expression);
+};
+var readsArguments = (ts, node2) => {
+  if (ts.isIdentifier(node2)) {
+    return node2.text === "arguments" && !isNamePosition(ts, node2);
+  }
+  if (ts.isFunctionLike(node2) && !ts.isArrowFunction(node2)) return false;
+  return ts.forEachChild(node2, (child) => readsArguments(ts, child) || void 0) ?? false;
+};
+var readsFactoryScope = (ts, node2, factory) => {
+  const typeNames = new Set(
+    factory.node.typeParameters?.map(({ name }) => name.text)
+  );
+  return outsideReads(ts, node2).some((name) => typeNames.has(name)) || !ts.isArrowFunction(factory.node) && readsArguments(ts, node2);
 };
 var ENTITY_NAME = /^(?!(?:true|false|null|this)(?![\w$]))[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u;
 var COMPONENT_NAME = /^(?:[A-Z][\w$]*|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)$/u;
@@ -55854,6 +55870,11 @@ var isCopyableJsx = (ts, node2, checkChild) => {
   });
   return hasCopyableAttributes && (!ts.isJsxElement(node2) || node2.children.every(checkChild));
 };
+var isDefined = (ts, node2) => {
+  const value = unwrapExpression(ts, node2);
+  if (ts.isNonNullExpression(value)) return isDefined(ts, value.expression);
+  return ts.isLiteralExpression(value) || ts.isTemplateExpression(value) || ts.isPrefixUnaryExpression(value) || ts.isArrowFunction(value) || ts.isFunctionExpression(value) || ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value) || ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value) || ts.isJsxFragment(value) || value.kind === ts.SyntaxKind.TrueKeyword || value.kind === ts.SyntaxKind.FalseKeyword || value.kind === ts.SyntaxKind.NullKeyword;
+};
 var isCopyable = (ts, node2, { allowsFunctions = false } = {}) => {
   const checkChild = (child) => isCopyable(ts, child, { allowsFunctions });
   if (ts.isIdentifier(node2) || ts.isStringLiteral(node2) || ts.isNumericLiteral(node2) || ts.isBigIntLiteral(node2) || ts.isNoSubstitutionTemplateLiteral(node2) || node2.kind === ts.SyntaxKind.TrueKeyword || node2.kind === ts.SyntaxKind.FalseKeyword || node2.kind === ts.SyntaxKind.NullKeyword || node2.kind === ts.SyntaxKind.ThisKeyword) {
@@ -55895,8 +55916,9 @@ var referenceEdit = (ts, node2, { binding, offset }) => {
     return { end, start, text: `${node2.text}: ${binding.text}` };
   }
   if (ts.isTemplateSpan(parent) && // A tag function receives the text and the values apart.
-  !ts.isTaggedTemplateExpression(parent.parent.parent) && argument && (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)) && // Joined to the text around it, either end could form a new `${`.
-  !argument.text.startsWith("{") && !argument.text.endsWith("$")) {
+  !ts.isTaggedTemplateExpression(parent.parent.parent) && argument && (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)) && // Joined to the text around it, either end could form a new `${`, and
+  // nothing at all would join the two sides to each other.
+  argument.text !== "" && !argument.text.startsWith("{") && !argument.text.endsWith("$")) {
     const template = parent.parent;
     const index = template.templateSpans.indexOf(parent);
     const previous = index === 0 ? template.head : template.templateSpans[index - 1]?.literal;
@@ -55917,6 +55939,7 @@ var unshadowed = (ts, node2, scope) => {
   );
   return [...scope.keys()].some((name) => shadowed.has(name)) ? new Map([...scope].filter(([name]) => !shadowed.has(name))) : scope;
 };
+var runsCode = (ts, node2) => ts.isCallExpression(node2) || ts.isNewExpression(node2) || ts.isTaggedTemplateExpression(node2) || ts.isAwaitExpression(node2) || ts.isDeleteExpression(node2) || ts.isBinaryExpression(node2) && isAssignmentOperator(ts, node2.operatorToken) || (ts.isPrefixUnaryExpression(node2) || ts.isPostfixUnaryExpression(node2)) && isUpdateOperator(ts, node2.operator);
 var isConditional = (ts, node2, child) => {
   if (ts.isConditionalExpression(node2)) return child !== node2.condition;
   if (ts.isBinaryExpression(node2)) {
@@ -55933,33 +55956,49 @@ var isConditional = (ts, node2, child) => {
   }
   return ts.isOptionalChain(node2) && child !== node2.getChildAt(0);
 };
-var isReevaluated = (ts, bindings, references) => [...bindings].some(([name, { node: node2 }]) => {
-  if (!node2 || isCopyable(ts, node2)) return false;
-  const reads = references.filter((reference) => reference.name === name);
-  return isCopyable(ts, node2, { allowsFunctions: true }) ? reads.length > 1 : reads.length !== 1 || reads.some(({ isDeferred }) => isDeferred);
-});
+var isReevaluated = (ts, bindings, references) => {
+  const effectful = [];
+  const isRepeated = [...bindings].some(([name, { node: node2 }]) => {
+    if (!node2 || isCopyable(ts, node2)) return false;
+    const reads = references.filter((reference) => reference.name === name);
+    if (isCopyable(ts, node2, { allowsFunctions: true })) return reads.length > 1;
+    effectful.push(name);
+    return reads.length !== 1 || reads.some(({ isAfterEffect, isDeferred }) => isAfterEffect || isDeferred);
+  });
+  const readOrder = references.map(({ name }) => name).filter((name) => effectful.includes(name));
+  return isRepeated || readOrder.some((name, index) => name !== effectful[index]);
+};
 var substitute = (ts, source, { bindings, literal: literal2 }) => {
   const edits = [];
   const references = [];
   const offset = literal2.getStart();
   const unfit = [];
-  const visit2 = (node2, scope, isDeferred) => {
+  let hasRunCode = false;
+  const visit2 = (node2, scope, { isDeferred, isInFunction }) => {
     const inner = unshadowed(ts, node2, scope);
     const binding = ts.isIdentifier(node2) ? inner.get(node2.text) : void 0;
     if (binding && ts.isIdentifier(node2) && !isNamePosition(ts, node2)) {
-      references.push({ isDeferred, name: node2.text });
+      references.push({
+        isAfterEffect: hasRunCode,
+        isDeferred,
+        name: node2.text
+      });
       if (isWritten(ts, node2) || !fitsPosition(ts, node2, binding.text)) {
         unfit.push(node2);
       }
       const edit = referenceEdit(ts, node2, { binding, offset });
       if (edit) edits.push(edit);
     }
-    const isLater = isDeferred || ts.isFunctionLike(node2) || ts.isClassLike(node2);
+    const isBody = ts.isFunctionLike(node2) || ts.isClassLike(node2);
     ts.forEachChild(node2, (child) => {
-      visit2(child, inner, isLater || isConditional(ts, node2, child));
+      visit2(child, inner, {
+        isDeferred: isDeferred || isBody || isConditional(ts, node2, child),
+        isInFunction: isInFunction || isBody
+      });
     });
+    if (!isInFunction && runsCode(ts, node2)) hasRunCode = true;
   };
-  visit2(literal2, bindings, false);
+  visit2(literal2, bindings, { isDeferred: false, isInFunction: false });
   return unfit.length > 0 || isReevaluated(ts, bindings, references) ? void 0 : applyEdits(source.slice(offset, literal2.end), edits);
 };
 
@@ -55982,14 +56021,21 @@ var metaNameOf = (ts, file2) => {
   const previewImport = findPreviewImport(ts, file2);
   return (previewImport && findMetaBinding(ts, file2, previewImport.name)?.name) ?? "meta";
 };
-var bindArguments = (ts, source, { call, factory }) => new Map(
-  factory.node.parameters.map((parameter, index) => {
+var bindArguments = (ts, source, { call, factory }) => {
+  const bound = factory.node.parameters.map((parameter, index) => {
     const passed = call.arguments[index];
-    const argument = isOmitted(ts, passed) ? parameter.initializer : passed;
+    const isDefaulted = isOmitted(ts, passed);
+    const argument = isDefaulted ? parameter.initializer : passed;
     const text = argument ? source.slice(argument.getStart(), argument.end) : "undefined";
-    return [parameter.name.getText(), { node: argument, text }];
-  })
-);
+    return {
+      entry: [parameter.name.getText(), { node: argument, text }],
+      isDefaulted
+    };
+  });
+  return new Map(
+    bound.toSorted((a, b) => Number(a.isDefaulted) - Number(b.isDefaulted)).map(({ entry }) => entry)
+  );
+};
 var inlineEdits = (ts, source, {
   declaration,
   functions,
@@ -56006,10 +56052,15 @@ var inlineEdits = (ts, source, {
     (argument) => ts.isSpreadElement(argument) || // `void fn()` gives the default and still runs `fn`.
     ts.isVoidExpression(unwrapExpression(ts, argument)) && !isOmitted(ts, argument)
   ) && // Inlining drops an argument past the last parameter, side effects included.
-  call.arguments.slice(factory.node.parameters.length).every((argument) => isCopyable(ts, argument));
+  call.arguments.slice(factory.node.parameters.length).every((argument) => isCopyable(ts, argument)) && // An argument that may be `undefined` would lose the parameter's default.
+  factory.node.parameters.every(({ initializer: fallback }, index) => {
+    const passed = call.arguments[index];
+    return !fallback || !passed || isOmitted(ts, passed) || isDefined(ts, passed);
+  });
   if (!literal2 || !plainCall) return void 0;
   const bindings = bindArguments(ts, source, built);
-  if (hasDependentDefault(ts, { ...built, bindings }) || isCaptured(ts, literal2, bindings)) {
+  const moved = [literal2, ...[...bindings.values()].map(({ node: node2 }) => node2)];
+  if (hasDependentDefault(ts, { ...built, bindings }) || isCaptured(ts, literal2, bindings) || moved.some((node2) => node2 && readsFactoryScope(ts, node2, factory))) {
     return void 0;
   }
   const objectText = substitute(ts, source, { bindings, literal: literal2 });
@@ -56048,14 +56099,15 @@ var inlineFactoryExports = (ts, source, { exportNames, filePath }) => {
     } else {
       refusedExports.push(name);
       notes.push(
-        `could not inline the factory-built story ${name}: its factory is not a plain object factory, or inlining it would change what a parameter or argument means or how often an argument is evaluated, or put an argument where it is not valid code`
+        `could not inline the factory-built story ${name}: its factory is not a plain object factory, or inlining it would change what a parameter or argument means or how often or in what order an argument is evaluated, or put an argument where it is not valid code`
       );
     }
   }
   const inlinedSource = applyEdits(source, edits);
   const after = parseSource(ts, inlinedSource, filePath);
   const removals = [...topLevelFunctions(ts, after).values()].filter(
-    (factory) => used.has(factory.name) && countIdentifiers(ts, after, factory.name) === 1
+    (factory) => used.has(factory.name) && countIdentifiers(ts, after, factory.name) === 1 && // Removing the statement would take the values declared beside it.
+    !(ts.isVariableStatement(factory.statement) && factory.statement.declarationList.declarations.length > 1)
   ).map(
     (factory) => removeStatementEdit(ts, inlinedSource, factory.statement)
   );

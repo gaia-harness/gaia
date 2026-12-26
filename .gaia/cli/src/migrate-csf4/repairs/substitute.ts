@@ -4,7 +4,9 @@ import {isCopyable} from './copyable.js';
 import {
   boundNames,
   fitsPosition,
+  isAssignmentOperator,
   isNamePosition,
+  isUpdateOperator,
   isWritten,
 } from './parameter-bindings.js';
 import type {Binding, Bindings} from './parameter-bindings.js';
@@ -39,7 +41,9 @@ const referenceEdit = (
     argument &&
     (ts.isStringLiteral(argument) ||
       ts.isNoSubstitutionTemplateLiteral(argument)) &&
-    // Joined to the text around it, either end could form a new `${`.
+    // Joined to the text around it, either end could form a new `${`, and
+    // nothing at all would join the two sides to each other.
+    argument.text !== '' &&
     !argument.text.startsWith('{') &&
     !argument.text.endsWith('$')
   ) {
@@ -84,8 +88,23 @@ const unshadowed = (ts: Ts, node: Node, scope: Bindings): Bindings => {
     : scope;
 };
 
-/** `isDeferred`: the read may run later, more than once or not at all. */
-type Reference = {isDeferred: boolean; name: string};
+/**
+ * `isDeferred`: the read may run later, more than once or not at all.
+ * `isAfterEffect`: the literal runs a call or a write before the read.
+ */
+type Reference = {isAfterEffect: boolean; isDeferred: boolean; name: string};
+
+/** Whether evaluating `node` can do something another expression can see. */
+const runsCode = (ts: Ts, node: Node): boolean =>
+  ts.isCallExpression(node) ||
+  ts.isNewExpression(node) ||
+  ts.isTaggedTemplateExpression(node) ||
+  ts.isAwaitExpression(node) ||
+  ts.isDeleteExpression(node) ||
+  (ts.isBinaryExpression(node) &&
+    isAssignmentOperator(ts, node.operatorToken)) ||
+  ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+    isUpdateOperator(ts, node.operator));
 
 /** Whether `node` evaluates `child` only some of the time. */
 const isConditional = (ts: Ts, node: Node, child: Node): boolean => {
@@ -110,23 +129,37 @@ const isConditional = (ts: Ts, node: Node, child: Node): boolean => {
 
 /**
  * Whether inlining would evaluate an argument with a visible effect or identity
- * other than exactly once. A function literal read once is inlined even inside
- * a function, where each run gives it a new identity, a difference accepted so
- * that common callback factories convert.
+ * other than exactly once, or out of the order the call evaluates it in, which
+ * is the order of `bindings`. A function literal read once is inlined even
+ * inside a function, where each run gives it a new identity, a difference
+ * accepted so that common callback factories convert.
  */
 const isReevaluated = (
   ts: Ts,
   bindings: Bindings,
   references: readonly Reference[]
-): boolean =>
-  [...bindings].some(([name, {node}]) => {
+): boolean => {
+  const effectful: string[] = [];
+  const isRepeated = [...bindings].some(([name, {node}]) => {
     if (!node || isCopyable(ts, node)) return false;
     const reads = references.filter((reference) => reference.name === name);
 
-    return isCopyable(ts, node, {allowsFunctions: true}) ?
-        reads.length > 1
-      : reads.length !== 1 || reads.some(({isDeferred}) => isDeferred);
+    if (isCopyable(ts, node, {allowsFunctions: true})) return reads.length > 1;
+    effectful.push(name);
+
+    return (
+      reads.length !== 1 ||
+      reads.some(({isAfterEffect, isDeferred}) => isAfterEffect || isDeferred)
+    );
   });
+  const readOrder = references
+    .map(({name}) => name)
+    .filter((name) => effectful.includes(name));
+
+  return (
+    isRepeated || readOrder.some((name, index) => name !== effectful[index])
+  );
+};
 
 /**
  * `literal`'s text with each parameter reference replaced by its argument, or
@@ -143,13 +176,22 @@ export const substitute = (
   const references: Reference[] = [];
   const offset = literal.getStart();
   const unfit: Node[] = [];
+  let hasRunCode = false;
 
-  const visit = (node: Node, scope: Bindings, isDeferred: boolean): void => {
+  const visit = (
+    node: Node,
+    scope: Bindings,
+    {isDeferred, isInFunction}: {isDeferred: boolean; isInFunction: boolean}
+  ): void => {
     const inner = unshadowed(ts, node, scope);
     const binding = ts.isIdentifier(node) ? inner.get(node.text) : undefined;
 
     if (binding && ts.isIdentifier(node) && !isNamePosition(ts, node)) {
-      references.push({isDeferred, name: node.text});
+      references.push({
+        isAfterEffect: hasRunCode,
+        isDeferred,
+        name: node.text,
+      });
 
       if (isWritten(ts, node) || !fitsPosition(ts, node, binding.text)) {
         unfit.push(node);
@@ -158,15 +200,20 @@ export const substitute = (
 
       if (edit) edits.push(edit);
     }
-    const isLater =
-      isDeferred || ts.isFunctionLike(node) || ts.isClassLike(node);
+    const isBody = ts.isFunctionLike(node) || ts.isClassLike(node);
 
     ts.forEachChild(node, (child) => {
-      visit(child, inner, isLater || isConditional(ts, node, child));
+      visit(child, inner, {
+        isDeferred: isDeferred || isBody || isConditional(ts, node, child),
+        isInFunction: isInFunction || isBody,
+      });
     });
+
+    // After the children: a call runs once its arguments are evaluated.
+    if (!isInFunction && runsCode(ts, node)) hasRunCode = true;
   };
 
-  visit(literal, bindings, false);
+  visit(literal, bindings, {isDeferred: false, isInFunction: false});
 
   return unfit.length > 0 || isReevaluated(ts, bindings, references) ?
       undefined

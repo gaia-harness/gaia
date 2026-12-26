@@ -248,18 +248,57 @@ export const isWritten = (ts: Ts, node: Node): boolean => {
 /**
  * Whether the argument is missing or written as `undefined` or as `void` of a
  * number or string, such as `void 0`, so the default applies. An expression
- * giving `undefined` another way, such as a call, can be missed.
+ * giving `undefined` another way, such as a call, is missed; the inliner
+ * refuses those for a defaulted parameter.
  */
 export const isOmitted = (
   ts: Ts,
   argument: Expression | undefined
 ): boolean => {
   if (!argument) return true;
-  const value = unwrapExpression(ts, argument);
+  let value = unwrapExpression(ts, argument);
+
+  while (ts.isNonNullExpression(value)) {
+    value = unwrapExpression(ts, value.expression);
+  }
 
   return ts.isIdentifier(value) ?
       value.text === 'undefined'
     : ts.isVoidExpression(value) && ts.isLiteralExpression(value.expression);
+};
+
+/** Whether `node` reads the `arguments` object of the function around it. */
+const readsArguments = (ts: Ts, node: Node): boolean => {
+  if (ts.isIdentifier(node)) {
+    return node.text === 'arguments' && !isNamePosition(ts, node);
+  }
+
+  // Any function but an arrow has an `arguments` object of its own.
+  if (ts.isFunctionLike(node) && !ts.isArrowFunction(node)) return false;
+
+  return (
+    ts.forEachChild(node, (child) => readsArguments(ts, child) || undefined) ??
+    false
+  );
+};
+
+/**
+ * Whether `node` reads something only the factory function defines, so it
+ * means nothing once moved out: a type parameter or its `arguments` object.
+ */
+export const readsFactoryScope = (
+  ts: Ts,
+  node: Node,
+  factory: StoryFactory
+): boolean => {
+  const typeNames = new Set(
+    factory.node.typeParameters?.map(({name}) => name.text)
+  );
+
+  return (
+    outsideReads(ts, node).some((name) => typeNames.has(name)) ||
+    (!ts.isArrowFunction(factory.node) && readsArguments(ts, node))
+  );
 };
 
 /**
