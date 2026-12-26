@@ -55066,7 +55066,7 @@ var unindexedStoryExports = (ts, source, { filePath, known }) => {
   }).map(({ name }) => name).filter((name) => !known?.includes(name));
   return {
     notes: added.map(
-      (name) => `could not inline the factory-built story ${name}: it is built by a call this command cannot inline`
+      (name) => `could not inline the factory-built story ${name}: Storybook lists only a story built by meta.story(), .extend() or .test()`
     ),
     refusedExports: added.length > 0 ? [...known ?? [], ...added] : known ?? void 0
   };

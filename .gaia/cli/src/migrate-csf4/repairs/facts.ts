@@ -1,7 +1,8 @@
 /**
  * What the codemod loses, read from the CSF3 original before it runs: the
  * opening comment, the meta's custom args type, and the factory-built exports
- * it skips. Also which exports of the converted file a call still builds.
+ * it skips. Also which story exports of the converted file are built by a call
+ * Storybook's indexer does not read as a story.
  */
 import type {
   CallExpression,
@@ -144,7 +145,11 @@ const exportedInitializers = (
     }));
   });
 
-/** Storybook's own rule for which exports the meta says are not stories. */
+/**
+ * Tells whether an export name is a story under the meta's `includeStories` and
+ * `excludeStories`. Reads only an array or regex literal; any other value is
+ * ignored.
+ */
 const storyNameFilter = (
   ts: Ts,
   meta: CallExpression
@@ -228,7 +233,7 @@ export const unindexedStoryExports = (
   return {
     notes: added.map(
       (name) =>
-        `could not inline the factory-built story ${name}: it is built by a call this command cannot inline`
+        `could not inline the factory-built story ${name}: Storybook lists only a story built by meta.story(), .extend() or .test()`
     ),
     refusedExports:
       added.length > 0 ? [...(known ?? []), ...added] : (known ?? undefined),

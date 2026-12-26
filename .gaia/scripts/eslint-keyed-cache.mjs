@@ -7,7 +7,8 @@
  * imported types changed. The cache file is therefore named by a hash of those
  * inputs, and a run with a different hash starts cold. A run whose inputs
  * change before ESLint exits, by an edit or by its own `--fix`, keeps no cache,
- * even when the change is undone by then.
+ * even when an edit to a file whose content counts is undone by then. A file
+ * added and deleted again within the run goes unnoticed.
  * Nor is the cache of a run killed before that check kept: a marker file names
  * it to the next run, which drops it, and ESLint is killed with the run. A run
  * that finds a marker for its own key still standing uses no cache.
@@ -269,8 +270,9 @@ const prepareCache = (cacheDirectory, seedDirectory) => {
 };
 
 /**
- * Drops the run's cache unless the inputs still hash to its key: its verdicts
- * may come from other sources, and an edit undone later would bring the key back.
+ * Drops the run's cache unless the inputs still hash to its key and none whose
+ * content counts was written since the marker: its verdicts may come from other
+ * sources, and an undone edit brings the key back.
  */
 const discardIfInputsChanged = ({file, key, marker}) => {
   let isUnchanged = false;
