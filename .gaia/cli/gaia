@@ -27939,6 +27939,7 @@ import path12 from "node:path";
 // src/audit/child-output.ts
 var LIMIT_PATTERN = /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b/i;
 var OVERLOAD_ERROR = "overloaded_error";
+var outputOf = (kind) => kind === "review" ? { argv: ["--output-format", "json"], isStreamed: false } : { argv: ["--output-format", "stream-json", "--verbose"], isStreamed: true };
 var parseObject = (text) => {
   try {
     const parsed = JSON.parse(text);
@@ -27950,7 +27951,7 @@ var parseObject = (text) => {
 var streamEvents = (text) => text.split("\n").flatMap((line) => parseObject(line) ?? []);
 var parseChildOutput = (text = "") => {
   const whole = parseObject(text);
-  if (whole !== void 0 && (whole.type === void 0 || whole.type === "result")) {
+  if (whole !== void 0 && !Array.isArray(whole) && (whole.type === void 0 || whole.type === "result")) {
     return whole;
   }
   const events = streamEvents(text);
@@ -28852,13 +28853,11 @@ var callModel = async (context, spec) => {
   const started = effects.now().getTime();
   effects.mkdir(path12.dirname(base));
   effects.writeFile(`${base}.prompt.txt`, spec.prompt);
+  const printing = outputOf(spec.kind);
   const argv = [
     "-p",
     spec.prompt,
-    "--output-format",
-    // Written as the call goes, so a hung one shows; it needs `--verbose`.
-    "stream-json",
-    "--verbose",
+    ...printing.argv,
     "--strict-mcp-config",
     ...shapeArguments(spec, context),
     ...spec.agent === void 0 ? [] : [
@@ -28875,12 +28874,14 @@ var callModel = async (context, spec) => {
     {
       ...context,
       hasResult: () => !parseChildOutput(effects.readFile(outputFile)).isCutOff,
-      silence: {
-        onStop: () => {
-          stopped.isSilent = true;
-        },
-        seconds: SILENCE_LIMIT_SECONDS,
-        written: () => effects.readFile(outputFile)?.length ?? 0
+      ...printing.isStreamed && {
+        silence: {
+          onStop: () => {
+            stopped.isSilent = true;
+          },
+          seconds: SILENCE_LIMIT_SECONDS,
+          written: () => effects.readFile(outputFile)?.length ?? 0
+        }
       },
       survivors: stopped.survivors
     },

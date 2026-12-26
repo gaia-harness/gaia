@@ -280,6 +280,23 @@
       }
     },
     {
+      "id": "debt-handed-back",
+      "path": "debt/handed-back/",
+      "match": "prefix",
+      "kind": "dir",
+      "scope": "shared",
+      "keyed_by": "issue number, one file each; idempotent overwrite",
+      "why": "One record per issue /gaia-debt handed back unfixed (`<number>.json`), written by debt-backlog.sh, whose header owns when a record hides its issue. A record lost to age costs one more pick of that issue.",
+      "writer": "code",
+      "retention": {
+        "class": "age",
+        "days": 90,
+        "types": [
+          "file"
+        ]
+      }
+    },
+    {
       "id": "audit-worthiness-ledger",
       "path": "worthiness-ledger/",
       "match": "prefix",
