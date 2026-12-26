@@ -51,7 +51,7 @@ On every push to main, `.github/workflows/harness-split-issues.yml` runs `.gaia/
 - **The driver proves the split only moved code.** It compares the top-level statements before and after with the TypeScript parser: each one taken out stands unchanged in a new file, though a declaration may gain or lose `export`; the ones that stayed keep their order; none that moved can depend on when it runs; and every module the original imported is still imported. Anything added is an import, an export list, a re-export or a comment, and no added comment switches a lint rule or a length limit off. Each new file is TypeScript, stands beside a file the split changed, and is protected when any file the split changed is. No test or assertion leaves its test file.
 - **A split that fails is undone alone.** That covers a failed check above, a fixer call that does not finish on its second try, a file still too long, a path the fixer may not change, a later gate failure (another file's length and a release manifest failure that its repair fixes aside), and a split file changed after its check. The fix stays, and its files are exempted instead.
 
-The audit's comment and the end of the run name each file the branch exempts, except one that is or may be a security finding's, which they only count. The workflow above files each split issue after the merge.
+The end of the run names each file the branch gives an exemption comment it did not hold at the merge base, one that already held the other comment included. The audit's comment on the pull request gives only their count. The workflow above files each split issue after the merge.
 <!-- gaia:maintainer-only:end -->
 
 ## Heal protocol

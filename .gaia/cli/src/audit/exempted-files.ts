@@ -1,20 +1,17 @@
-/** The files a branch leaves over a length limit under an exemption comment, named so that none is exempted unseen. */
+/** The files a branch leaves over a length limit under an exemption comment: counted in the pull request's comment and named at the terminal, so that none is exempted unseen. */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {
   EXEMPTION_NAME,
-  isLintExempt,
-  isMarkedExempt,
+  isExemptFrom,
+  LENGTH_LIMITS,
 } from '../util/length-exemption.js';
-import {codeSpan} from './comment-format.js';
-import {publishedSecuritySet} from './comment-withheld.js';
 import type {AuditSummary} from './comment.js';
-import {comparableFile} from './run-security.js';
 import type {FlowContext} from './state.js';
 import {git, isMaintainerRepository, showAt} from './step-helpers.js';
 
 /**
- * The files whose exemption comment is at `head` and not at the merge base.
- * Read from the commits, so a comment an earlier run's fix wrote counts too.
+ * The files that hold, at `head`, either exemption comment that they did not
+ * hold at the merge base. Read from the commits, so a comment an earlier run's fix wrote counts too.
  */
 export const exemptedFiles = (
   context: Pick<FlowContext, 'base' | 'effects' | 'root'>,
@@ -27,58 +24,35 @@ export const exemptedFiles = (
     ...gitZArgs('grep', ['--no-color', '-l', '-F', '-e', EXEMPTION_NAME, head])
   );
 
-  const isExemptAt = (revision: string, file: string): boolean => {
-    const text = showAt(context, revision, file) ?? '';
-
-    return isMarkedExempt(text) || isLintExempt(text);
-  };
-
   return splitZStream(listed.stdout)
     .map((entry) => entry.slice(`${head}:`.length))
-    .filter(
-      (file) => isExemptAt(head, file) && !isExemptAt(context.base, file)
-    );
+    .filter((file) => {
+      const text = showAt(context, head, file) ?? '';
+      const baseText = showAt(context, context.base, file) ?? '';
+
+      return LENGTH_LIMITS.some(
+        (limit) => isExemptFrom(text, limit) && !isExemptFrom(baseText, limit)
+      );
+    });
 };
 
-/** The exempted files as the comment and the terminal list them: a security finding's file is only counted. */
-const exemptedEntries = (
-  summary: AuditSummary,
-  format: (file: string) => string = (file) => file
-): string[] => {
-  const files = summary.exemptedFiles ?? [];
-  const set = publishedSecuritySet(summary);
-  const shown = files.filter(
-    (file) => !set.isEveryFile && !set.files.has(comparableFile(file))
-  );
-  const hidden = files.length - shown.length;
+/** The comment's section on the exempted files; empty when there are none. It names none, since a name can point at a security finding. */
+export const exemptedSection = ({
+  exemptedFiles: files = [],
+}: AuditSummary): string[] =>
+  files.length === 0 ?
+    []
+  : [
+      '### Files to split after the merge',
+      '',
+      `${files.length} ${files.length === 1 ? 'file is' : 'files are'} over a line limit, and exempt from it until split. Each carries its exemption comment in this pull request's diff. The merge files a split issue for each.`,
+      '',
+    ];
 
-  return [
-    ...shown.map(format),
-    ...(hidden === 0 ? [] : [`${hidden} more, recorded locally`]),
-  ];
-};
-
-/** The comment's section on the exempted files; empty when there are none. */
-export const exemptedSection = (summary: AuditSummary): string[] => {
-  const entries = exemptedEntries(summary, codeSpan);
-
-  if (entries.length === 0) return [];
-
-  return [
-    '### Files to split after the merge',
-    '',
-    'Over the line limit, and exempt from it until they are split. The merge files a split issue for each.',
-    '',
-    ...entries.map((entry) => `- ${entry}`),
-    '',
-  ];
-};
-
-/** The terminal's line on the exempted files; undefined when there are none. */
-export const exemptedLine = (summary: AuditSummary): string | undefined => {
-  const entries = exemptedEntries(summary);
-
-  return entries.length === 0 ?
-      undefined
-    : `exempt from the line limit until split, a split issue is filed after the merge: ${entries.join(', ')}`;
-};
+/** The terminal's line that names the exempted files; undefined when there are none. */
+export const exemptedLine = ({
+  exemptedFiles: files = [],
+}: AuditSummary): string | undefined =>
+  files.length === 0 ?
+    undefined
+  : `exempt from the line limit until split, a split issue is filed after the merge: ${files.join(', ')}`;

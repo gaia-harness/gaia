@@ -6,6 +6,7 @@ import path from 'node:path';
 import {settleDispute} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {commitPaths} from './fix-declared.js';
+import {findingClass} from './fix-entry.js';
 import {pushFix} from './fix-push.js';
 import type {FixerEntry, FixSession} from './fix-session.js';
 import {readResult} from './fix-session.js';
@@ -25,10 +26,6 @@ export const AUDIT_COMMIT_PATTERN = String.raw`^fix\(audit\): address .+ finding
 
 // The commit runs the pre-commit hooks, which run their own gate steps.
 const COMMIT_TIMEOUT_SECONDS = 1800;
-
-/** The dispositions entry key the fixer copies back for a finding. */
-export const findingClass = (finding: Finding): string =>
-  `defect/${finding.id}`;
 
 const PROTECTED_PATH_TIMEOUT_SECONDS = 60;
 

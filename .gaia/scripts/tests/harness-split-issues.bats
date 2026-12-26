@@ -31,6 +31,7 @@ setup() {
 finding="$3"
 printf '%s\n' "$*" >>"$STUB_DIR/filer-arguments"
 path="$(jq -r .path "$finding")"
+jq -r '.title, .failure_mode' "$finding" >"$STUB_DIR/text-$(basename "$path")"
 jq -c '{member, finding_class, path, line, severity, security, grade, footprint, audience}' "$finding" >>"$STUB_DIR/filer-log"
 cat "$STUB_DIR/answer-$(basename "$path")"
 FILER
@@ -131,6 +132,26 @@ write_report() {
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf 'matched 8 .gaia/hooks/doubled.sh\nmatched 7 .gaia/hooks/grown.sh')" ]
   [ "$(wc -l <"$STUB/filer-log")" -eq 2 ]
+}
+
+@test "the issue of a file over only ESLint's limit names that limit, and any other the harness limit" {
+  # The first message is the one the rule writes for that case.
+  jq -n '{findings: [
+    {rule_id: "authoring.harness.exempt", file: ".gaia/hooks/grown.sh", line: 1, severity: "warning",
+      message: "The file is over ESLint\u0027s max-lines limit, and a comment exempts it until it is split."},
+    {rule_id: "authoring.harness.exempt", file: ".gaia/hooks/doubled.sh", line: 1, severity: "warning",
+      message: "The file is 420 lines, over the 400 line limit for a harness code file and over ESLint\u0027s max-lines limit, and a comment exempts it from ESLint\u0027s until it is split."}
+  ]}' >"$STUB/report.json"
+  printf 'matched 7\n' >"$STUB/answer-grown.sh"
+  printf 'matched 8\n' >"$STUB/answer-doubled.sh"
+  printf 'Body.\n' >"$STUB/body-7"
+  printf 'Body.\n' >"$STUB/body-8"
+
+  run bash "$SCRIPTS/harness-split-issues.sh" --base base123 --repo owner/name
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "ESLint's max-lines limit" "$STUB/text-grown.sh")" -eq 2 ]
+  [ "$(grep -c 'harness' "$STUB/text-grown.sh")" -eq 0 ]
+  [ "$(grep -c 'the harness line limit' "$STUB/text-doubled.sh")" -eq 2 ]
 }
 
 @test "a file with two open split issues keeps the lower-numbered one and closes the higher" {

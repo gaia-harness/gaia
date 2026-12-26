@@ -6,8 +6,9 @@ import {AuditStop} from './audit-stop.js';
 import {discardHeldOut} from './discarded-test.js';
 import type {FixAbandoned, FixGuardFailure} from './fix-abandoned.js';
 import {isPathWithheld} from './fix-budget.js';
-import {findingClass} from './fix-commit.js';
+import {findingClass} from './fix-entry.js';
 import {askAboutApprovedWording} from './fix-guards.js';
+import {isParkedByGuard} from './fix-rerun.js';
 import {readResult} from './fix-session.js';
 import type {FixSession} from './fix-session.js';
 import {parkOnScopeExceeded} from './leftover-settle.js';
@@ -120,7 +121,7 @@ export const settleAbandonedFix = async (
   session: FixSession,
   {error, isRerunning, record, targets}: Abandoned
 ): Promise<void> => {
-  const {context, isMinorsOnly} = session;
+  const {context} = session;
 
   // The raw output can name a diverted security finding's files, so it stays
   // in the local event below.
@@ -153,7 +154,9 @@ export const settleAbandonedFix = async (
     why: error.message,
   });
 
-  if (error.guard?.kind === 'approved-wording' && !isMinorsOnly) {
+  const isParked = isParkedByGuard(session, error);
+
+  if (isParked && error.guard?.kind === 'approved-wording') {
     throw new AuditStop(
       'parked',
       'a fix would change maintainer-approved wording',
@@ -171,7 +174,7 @@ export const settleAbandonedFix = async (
     await parkPastBudget(session, targets, error.shownReason);
   }
 
-  if (error.guard?.kind === 'unoffered-machinery' && !isMinorsOnly) {
+  if (isParked && error.guard?.kind === 'unoffered-machinery') {
     throw new AuditStop(
       'parked',
       unofferedReason(session, targets, error.guard.publicDetail)

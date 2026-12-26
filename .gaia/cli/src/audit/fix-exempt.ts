@@ -81,13 +81,16 @@ export const removeStaleMarkers = ({context}: FixSession): boolean => {
   return isAnyRemoved;
 };
 
-/** What a later repair is told of a split that was undone and of the comments the driver wrote; empty when there is neither. */
-export const lengthNote = (session: FixSession): string =>
+/** What a later repair is told of a split that was undone and of the comments the driver wrote; empty when there is neither. A split is not told to leave lengths alone. */
+export const lengthNote = (
+  session: FixSession,
+  {isSplitting}: {isSplitting: boolean}
+): string =>
   [
     session.isSplitUndone === true ?
       ' A split you made to answer a line limit was undone: its files are back as they were before it. Do not split them again.'
     : '',
     session.hasExemptedLength === true ?
-      ` Leave every comment that names \`${EXEMPTION_NAME}\` where it is, and do not shorten a file because of its length.`
+      ` Leave every comment that names \`${EXEMPTION_NAME}\` where it is${isSplitting ? '' : ', and do not shorten a file because of its length'}.`
     : '',
   ].join('');

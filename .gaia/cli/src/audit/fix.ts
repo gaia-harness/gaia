@@ -46,7 +46,7 @@ export type FixOutcome = {
   abandoned?: FixAbandoned;
   after: string;
   before: string;
-  /** Targets whose fix went back to HEAD while the rest committed. */
+  /** Targets of the last attempt whose fix a drop took out, whether or not the rest then committed. */
   dropped?: readonly Finding[];
   /** Majors raised for security tests still red after one code fix. */
   heldOut: Finding[];
@@ -220,12 +220,7 @@ const attemptFix = async (
     // Any stop mid-fix (an interrupt, a rate limit, a park) leaves the
     // fixer's uncommitted edits; the next run would start on them. They are
     // saved first, so a dropped fix can still be read and applied by hand.
-    saveDroppedFix(
-      session,
-      targets.filter(
-        (finding) => session.dropped?.findings.includes(finding) !== true
-      )
-    );
+    saveDroppedFix(session, targets);
 
     const ending = resetAfterFix(session, error);
 
@@ -245,7 +240,7 @@ const attemptFix = async (
     parkOnMovedHead(context, `a fix was abandoned (${ending.shownReason})`);
 
     abandoned = ending;
-    rerun = isRerunAllowed ? rerunTargets(ending, targets) : [];
+    rerun = isRerunAllowed ? rerunTargets(session, ending, targets) : [];
     await settleAbandonedFix(session, {
       error: ending,
       isRerunning: rerun.length > 0,
@@ -280,8 +275,8 @@ const attemptFix = async (
  * alone when it separates cleanly (`dropOverBudget`), which leaves it
  * `scope-exceeded`: a Critical or Major then parks at the leftover park. One
  * that does not separate abandons the round, and the round runs again once
- * without that finding (`rerunTargets`). So does a round whose kept fixes fail
- * the gate after a drop. When it has no other finding to run
+ * without that finding (`rerunTargets`). So does a round that fails in any
+ * other way after a drop, unless that failure parks. When it has no other finding to run
  * for, or the second round overruns too, it parks when a Critical or Major is
  * past its budget. Neither parks on a security finding the merge base is
  * proven to have already (`recordPreexisting`). `beforeFixer` sees the findings a fixer will get, before

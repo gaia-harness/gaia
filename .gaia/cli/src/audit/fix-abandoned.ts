@@ -1,7 +1,7 @@
 /**
  * What a check on the fixed tree refused: approved wording the fix changed,
- * audit machinery it touched with no specialist audit offered for it, a path
- * past a finding's scope budget, or a tree that failed the fix gate.
+ * audit machinery it touched with no specialist audit offered for it, or a path
+ * past a finding's scope budget.
  */
 export type FixGuardFailure =
   | {
@@ -11,7 +11,6 @@ export type FixGuardFailure =
       unclaimedIds?: readonly string[];
     }
   | {kind: 'approved-wording'; lines: readonly string[]}
-  | {kind: 'gate-failed'}
   | {kind: 'unoffered-machinery'; publicDetail: string};
 
 /**

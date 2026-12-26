@@ -207,6 +207,9 @@ const BREACH_RULES: Record<Breach, BreachRule> = {
     messageOf: ({isMarked, lines}, noun) =>
       isMarked ?
         `The file is ${lines} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun}, and a comment exempts it until it is split.`
+      : lines > HARNESS_CODE_LINE_BUDGET ?
+        `The file is ${lines} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun} and over ESLint's max-lines limit, and a comment exempts it from ESLint's until it is split.`
+        // `.gaia/scripts/harness-split-issues.sh` knows this case by its opening words.
       : `The file is over ESLint's max-lines limit, and a comment exempts it until it is split.`,
     remediationOf: () =>
       'Split it along its seams to within the limit, and remove the exemption comment in the same change.',

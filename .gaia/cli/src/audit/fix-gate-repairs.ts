@@ -198,32 +198,21 @@ export const gateWithRepairs = async (
   let runs = 1;
   let isManifestRepaired = false;
 
-  try {
-    // A marker that excuses nothing any more is taken off a passing tree,
-    // which then has to pass again.
-    while (!gate.isPassing || removeStaleMarkers(session)) {
-      if (!gate.isPassing) {
-        // eslint-disable-next-line no-await-in-loop -- a repair waits on the gate run before it
-        isManifestRepaired = await answerFailure(
-          session,
-          gate,
-          isManifestRepaired
-        );
-      }
-
-      runs += 1;
-      // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made
-      gate = await fixGate(runs);
-    }
-  } catch (error) {
-    if (!(error instanceof FixAbandoned) || error.guard !== undefined) {
-      throw error;
+  // A marker that excuses nothing any more is taken off a passing tree,
+  // which then has to pass again.
+  while (!gate.isPassing || removeStaleMarkers(session)) {
+    if (!gate.isPassing) {
+      // eslint-disable-next-line no-await-in-loop -- a repair waits on the gate run before it
+      isManifestRepaired = await answerFailure(
+        session,
+        gate,
+        isManifestRepaired
+      );
     }
 
-    // Marked so a round that dropped a fix can run again without it.
-    throw new FixAbandoned(error.message, error.shownReason, {
-      kind: 'gate-failed',
-    });
+    runs += 1;
+    // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made
+    gate = await fixGate(runs);
   }
 
   for (const check of [...fixTreeChecks, changelogScopeCheck]) {

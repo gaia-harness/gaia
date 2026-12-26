@@ -15,7 +15,9 @@ const LENGTH_MARKER = `${EXEMPTION_NAME}: exempt until this file is split`;
 export const LINT_EXEMPTION = `/* eslint-disable max-lines -- ${EXEMPTION_NAME}: this file is due a split */`;
 
 /** The two length limits a harness file is held to. */
-export type LengthLimit = 'harness' | 'lint';
+export const LENGTH_LIMITS = ['harness', 'lint'] as const;
+
+export type LengthLimit = (typeof LENGTH_LIMITS)[number];
 
 // Both comments go on the first line, or below a shebang, and above each other.
 // Text further down is a fixture or a message that spells one.

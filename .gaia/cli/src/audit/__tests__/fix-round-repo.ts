@@ -160,17 +160,20 @@ const resultFileOf = (prompt: string): string =>
   /Write your result as JSON with the Write tool to (\S+?):/.exec(
     prompt
   )?.[1] ??
-  /then rewrite (\S+\.json)/.exec(prompt)?.[1] ??
+  /then rewrite (\S+\.json)/i.exec(prompt)?.[1] ??
   '';
 
 export const writeResult = (
   prompt: string,
   changed: string[],
   {
+    entries = [],
     ids = ['review#1'],
     securityBehaviors = [],
     splitBlocked,
   }: {
+    /** More entries, written as they are. */
+    entries?: readonly Record<string, unknown>[];
     /** The findings whose entries each claim every changed path. */
     ids?: readonly string[];
     securityBehaviors?: readonly {behavior: string; kind: string}[];
@@ -181,11 +184,14 @@ export const writeResult = (
     resultFileOf(prompt),
     JSON.stringify({
       changed_paths: changed,
-      results: ids.map((id) => ({
-        changed_paths: changed,
-        disposition: 'fixed',
-        finding_class: `defect/${id}`,
-      })),
+      results: [
+        ...ids.map((id) => ({
+          changed_paths: changed,
+          disposition: 'fixed',
+          finding_class: `defect/${id}`,
+        })),
+        ...entries,
+      ],
       reverted_paths: [],
       schema: 1,
       security_behaviors: securityBehaviors,

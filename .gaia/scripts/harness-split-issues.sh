@@ -183,17 +183,23 @@ status=0
 milestone=""
 while IFS= read -r path; do
   [ -n "$path" ] || continue
+  # The rule's message for a file over ESLint's limit alone opens this way.
+  is_lint_only="$(jq --argjson rules "$issue_rules" --arg path "$path" '[.findings[]
+    | select(.file == $path and (.rule_id | IN($rules[])))
+    | .message // "" | startswith("The file is over ESLint")] | any' "$report")"
   finding="$work_directory/finding.json"
-  jq -n --arg path "$path" '{
+  jq -n --arg path "$path" --argjson is_lint_only "$is_lint_only" '
+  (if $is_lint_only then "ESLint\u0027s max-lines limit" else "the harness line limit" end) as $limit
+  | {
     member: "line-limit",
     finding_class: "holistic/unclassified",
     path: $path,
     line: 1,
     severity: "minor",
     security: false,
-    title: "Split \($path) under the harness line limit",
-    failure_mode: "\($path) is over the line limit for harness code, so each change to it is harder to review and audit.",
-    suggested_fix: "Split it along its seams into files at or under the limit. When a comment naming gaia-line-limit exempts it, remove that comment in the same change.",
+    title: "Split \($path) under \($limit)",
+    failure_mode: "\($path) is over \($limit), so each change to it is harder to review and audit.",
+    suggested_fix: "Split it along its seams into files within that limit. When a comment naming gaia-line-limit exempts it, remove that comment in the same change.",
     grade: "medium",
     footprint: "narrow",
     audience: "maintainer"

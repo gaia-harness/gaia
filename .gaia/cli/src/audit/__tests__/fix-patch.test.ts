@@ -4,9 +4,18 @@ import path from 'node:path';
 import {registerTemporaryDirectories} from '../../fitness/check-support.js';
 import {droppedFixLines} from '../fix-patch.js';
 import {runFix} from '../fix.js';
-import {argvOf} from './fake-effects.js';
-import {second, treeWorld} from './fix-drop-world.js';
+import {argvOf, ok} from './fake-effects.js';
+import {namingE, second, treeWorld} from './fix-drop-world.js';
 import {fixRound, writeResult} from './fix-round-repo.js';
+import {
+  constants,
+  edits,
+  failing,
+  SECURITY_TEST,
+  textOf,
+  writesAccessBehavior,
+  writesTest,
+} from './fix-split-round.js';
 import {finding, fixer, flowContext, scriptedCalls} from './fix-world.js';
 import {git, write} from './gate-manifest-repo.js';
 
@@ -93,6 +102,114 @@ describe('a fix the driver drops', () => {
       commands.findIndex((command) => command.includes(' restore '))
     );
   });
+
+  test('is saved when its security test stays red and only it is reverted', async () => {
+    const repaired = constants(0, 20);
+    const {auditFolder, before, outcome, root, state} = await fixRound(
+      temporaryDirectory(),
+      FILE,
+      {
+        pnpm: (_root, args) =>
+          args.includes(SECURITY_TEST) ? failing('') : ok(),
+        steps: (repository) => {
+          // As every GAIA project does: the run marks a security finding there.
+          write(repository, '.git/info/exclude', '.gaia/local/\n');
+
+          return [
+            writesAccessBehavior(repository),
+            writesTest(repository, SECURITY_TEST, constants(0, 5)),
+            edits(repository, {[FILE]: repaired}),
+          ];
+        },
+      }
+    );
+    const patch = path.join(auditFolder, 'dropped-fix-1-1.patch');
+
+    expect(outcome.isCommitted).toBe(true);
+    expect(textOf(root, FILE)).not.toBe(repaired);
+    expect(droppedFixLines(state)).toEqual([
+      `dropped fix for a security finding saved as a patch on ${before.slice(0, 9)}: ${patch}`,
+    ]);
+
+    git(root, 'checkout', '-q', before);
+    git(root, 'apply', patch);
+    expect(textOf(root, FILE)).toBe(repaired);
+  });
+});
+
+describe('the findings a patch is recorded for', () => {
+  test('leave out one whose entry claims no fix, or a fix the patch does not hold', async () => {
+    const others = ['review#2', 'review#3', 'review#4'].map((id) =>
+      finding({file: FILE, id})
+    );
+
+    const fixes = (repository: string) => (spec: {prompt: string}) => {
+      write(repository, FILE, 'export const repaired = 1;\n');
+      writeResult(spec.prompt, [FILE], {
+        entries: [
+          {disposition: 'disputed', finding_class: 'defect/review#2'},
+          {disposition: 'cannot_fix', finding_class: 'defect/review#3'},
+          {
+            changed_paths: ['app/earlier.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#4',
+          },
+        ],
+      });
+
+      return undefined;
+    };
+    const {state} = await fixRound(temporaryDirectory(), FILE, {
+      others,
+      steps: (repository) => [fixes(repository), fixes(repository)],
+      verifierErrors: () => refused,
+    });
+
+    expect(droppedFixLines(state)).toEqual([
+      expect.stringMatching(/^dropped fix for review#1 saved /),
+    ]);
+  });
+
+  test('leave out one a drop took out before the round was abandoned', async () => {
+    const {effects, world} = treeWorld({
+      writerDelta: ['src/a.ts', 'src/d.ts', 'src/e.ts'],
+    });
+
+    for (const number of [1, 2]) {
+      effects.files.set(`/audit/dropped-fix-1-${number}.patch`, 'diff');
+    }
+
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/e.ts', 'src/d.ts', 'src/c.ts'],
+        entries: [
+          // Its fix leans on the budget of the one that is dropped.
+          {changed_paths: ['src/a.ts', 'src/e.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/d.ts', 'src/c.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+          },
+        ],
+      }),
+      () => {
+        throw new Error('stop');
+      },
+    ]);
+    const context = flowContext(effects, call);
+
+    await expect(
+      runFix(context, 'round-1', [
+        finding(),
+        finding({file: 'src/d.ts', id: 'review#2', summary: namingE}),
+      ])
+    ).rejects.toThrow('stop');
+    expect(
+      context.state.droppedFixes
+        ?.slice(0, 2)
+        .map(({findings}) => findings.map(({id}) => id))
+    ).toEqual([['review#2'], ['review#1']]);
+  });
 });
 
 const dropped = (...findings: ReturnType<typeof finding>[]) => ({
@@ -105,6 +222,12 @@ describe('the lines on dropped fixes', () => {
       droppedFixLines(dropped(finding({isSecurity: true}), second()))
     ).toEqual([
       'dropped fix for a security finding, review#2 saved as a patch on aaaaaaaaa: /audit/x.patch',
+    ]);
+  });
+
+  test('give a patch recorded for no finding a line too', () => {
+    expect(droppedFixLines(dropped())).toEqual([
+      'dropped edits, recorded for no finding, saved as a patch on aaaaaaaaa: /audit/x.patch',
     ]);
   });
 

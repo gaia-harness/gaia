@@ -16,7 +16,7 @@ import {MAINTAINER_PREFIX} from './fix-budget.js';
 import {protectedPathStatus} from './fix-commit.js';
 import {isCompanion, MANIFEST} from './fix-companions.js';
 import {exemptFromLimit} from './fix-exempt.js';
-import {repairByFixer} from './fix-gate-fixer.js';
+import {LINE_LIMIT_STEP_NAME, repairByFixer} from './fix-gate-fixer.js';
 import {generatedPaths} from './fix-generated.js';
 import {unofferedPaths} from './fix-guards.js';
 import type {TooLong} from './fix-length.js';
@@ -29,9 +29,6 @@ import {restorePointOf, undoSplit, undoSplits} from './fix-split-undo.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {isRecord, showAt, stringOrEmpty} from './step-helpers.js';
-
-/** The step name a line-limit failure is sent to the fixer under (`.gaia/audit/prompts/maintainer-fixer-line-limit.md`). */
-const LINE_LIMIT_STEP_NAME = 'line-limit';
 
 // The machinery comes from the merge base, and a branch cut before the split
 // prompt shipped has none: its split request carries this shorter built-in one.

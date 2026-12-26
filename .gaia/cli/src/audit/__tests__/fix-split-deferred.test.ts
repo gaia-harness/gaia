@@ -9,6 +9,7 @@ import {
   edits,
   FILE,
   GROWN,
+  lineLimitRound,
   lintThenLineLimitRound,
   PARTS,
   SCRIPT,
@@ -134,5 +135,28 @@ describe(
       expect(outcome.isCommitted).toBe(true);
       expect(isMarkedExempt(textOf(root, SHELL_TEST))).toBe(true);
     });
+  }
+);
+
+test(
+  'the message that asks for a split does not say to leave lengths alone, after another file was exempted',
+  {timeout: REAL_CLI_TIMEOUT_MILLISECONDS},
+  async () => {
+    const {outcome, specs} = await fixRound(scratch, FILE, {
+      harness: lineLimitRound,
+      steps: (root) => [
+        edits(root, {...GROWN, [SCRIPT]: 'echo a\n'.repeat(404)}),
+        answersManifest(root, SCRIPT, [FILE, SCRIPT]),
+        edits(root, SPLIT),
+        answersManifest(root, PARTS, [FILE, PARTS, SCRIPT]),
+      ],
+      target: {summary: `a defect reaching ${SCRIPT}`},
+    });
+
+    expect(specs[2]?.prompt).toContain('failed at its line-limit step');
+    expect(specs[2]?.prompt).toContain('Leave every comment that names');
+    expect(specs[2]?.prompt).not.toContain('do not shorten');
+    expect(specs[3]?.prompt).toContain('do not shorten a file');
+    expect(outcome.isCommitted).toBe(true);
   }
 );

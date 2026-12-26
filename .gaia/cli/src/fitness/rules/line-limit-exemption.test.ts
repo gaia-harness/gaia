@@ -128,7 +128,9 @@ describe('the exemption comments', () => {
   test('the ESLint exemption is reported when it arrives on a file over both limits that has not grown', () => {
     expect(
       report(SOURCE_PATH, filler(420), exempt(SOURCE_PATH, 420, 'lint'))
-    ).toEqual([expect.stringContaining("ESLint's max-lines")]);
+    ).toEqual([
+      `warning ${EXEMPT} The file is 420 lines, over the 400 line limit for a harness code file and over ESLint's max-lines limit, and a comment exempts it from ESLint's until it is split.`,
+    ]);
   });
 
   test("a max-lines disable with a person's own reason reports nothing", () => {

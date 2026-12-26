@@ -6,6 +6,9 @@ import type {FixSession} from './fix-session.js';
 import {declaredPaths, trackedChanges} from './fix-session.js';
 import {verifyWithRetry} from './fix-verify.js';
 
+/** The step name a line-limit failure is sent to the fixer under (`.gaia/audit/prompts/maintainer-fixer-line-limit.md`). */
+export const LINE_LIMIT_STEP_NAME = 'line-limit';
+
 /** Sends the fixer the failing `step`, its log and any `note`, then verifies its result; a refusal past the verifier's one retry abandons the fix. */
 export const repairByFixer = async (
   session: FixSession,
@@ -17,7 +20,8 @@ export const repairByFixer = async (
   const undeclared = trackedChanges(session.context).filter(
     (file) => !declared.includes(file)
   );
-  const dropped = `${droppedNote(session)}${lengthNote(session)}`;
+  const isSplitting = step === LINE_LIMIT_STEP_NAME;
+  const dropped = `${droppedNote(session)}${lengthNote(session, {isSplitting})}`;
 
   await continueFixer(session, 'fixer-gate', {
     DROPPED: `${dropped}${note}`,

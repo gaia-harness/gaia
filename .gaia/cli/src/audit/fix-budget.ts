@@ -34,7 +34,8 @@ import {
   overruns,
 } from './fix-attribution.js';
 import type {Attribution, Overrun} from './fix-attribution.js';
-import {findingClass, protectedPathStatus} from './fix-commit.js';
+import {protectedPathStatus} from './fix-commit.js';
+import {findingClass} from './fix-entry.js';
 import {generatedPaths} from './fix-generated.js';
 import type {FixSession} from './fix-session.js';
 import {

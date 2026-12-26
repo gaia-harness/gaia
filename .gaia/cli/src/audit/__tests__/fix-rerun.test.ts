@@ -1,8 +1,10 @@
 import {describe, expect, test} from 'vitest';
 import {AuditStop} from '../audit-stop.js';
+import {FixAbandoned} from '../fix-abandoned.js';
+import {rerunTargets} from '../fix-rerun.js';
 import {runFix} from '../fix.js';
 import type {Finding} from '../state.js';
-import {second, third, treeWorld} from './fix-drop-world.js';
+import {namingE, second, third, treeWorld} from './fix-drop-world.js';
 import type {World} from './fix-world.js';
 import {
   commits,
@@ -93,7 +95,7 @@ const roundOf = (
   };
 };
 
-describe('one fix past its budget in a file another fix changes', () => {
+describe('one fix past its budget beside another fix', () => {
   test('is left out, and the round runs again and commits the others', async () => {
     const targets = [finding(), second()];
     const {context, effects, opened, run, world} = roundOf(
@@ -226,6 +228,93 @@ describe('one fix past its budget in a file another fix changes', () => {
     }
   );
 
+  // Once the second finding's fix is dropped alone, each stops the round past its gate.
+  test.each([
+    {
+      name: 'the CHANGELOG scope check refuses it',
+      reason: 'CHANGELOG.md',
+      setUp: (world: World, isFirst: boolean) => {
+        world.untracked = isFirst ? ['CHANGELOG.md'] : [];
+      },
+    },
+    {
+      name: 'its commit is refused',
+      reason: 'commit refused',
+      setUp: (world: World, isFirst: boolean) => {
+        world.commitExit = isFirst ? 1 : 0;
+      },
+    },
+  ])(
+    'dropped alone, the round runs again when $name',
+    async ({reason, setUp}) => {
+      const {effects, world} = treeWorld();
+      const targets = [finding(), second()];
+      const keptEntry = {
+        changed_paths: ['src/a.ts', 'CHANGELOG.md'],
+        disposition: 'fixed',
+      };
+      const first = fixer(world, effects, {
+        changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+        entries: [keptEntry, chargedEntry('src/d.ts', 'src/c.ts')],
+      });
+      const again = fixer(world, effects, {
+        changes: ['src/a.ts'],
+        entries: [keptFix],
+      });
+      const {call} = scriptedCalls([
+        (spec) => {
+          setUp(world, true);
+
+          return first(spec);
+        },
+        (spec) => {
+          setUp(world, false);
+
+          return again(spec);
+        },
+      ]);
+      const context = flowContext(effects, call);
+
+      await expect(runFix(context, 'round-1', targets)).resolves.toMatchObject({
+        isCommitted: true,
+      });
+      expect(context.state.fixes[0]?.outcome).toContain(reason);
+      expect(targets.map(({outcome}) => outcome)).toEqual([
+        'fixed',
+        'scope-exceeded',
+      ]);
+    }
+  );
+
+  test('dropped alone, the round runs again when the check right after the drop finds an edited sibling', async () => {
+    const {effects, world} = treeWorld();
+    const targets = [finding({summary: namingE}), second()];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/e.ts', 'src/d.ts', 'src/c.ts'],
+        entries: [
+          {
+            changed_paths: ['src/a.ts', 'src/e.ts'],
+            disposition: 'fixed',
+            siblings: ['src/e.ts'],
+          },
+          chargedEntry('src/d.ts', 'src/c.ts'),
+        ],
+      }),
+      fixer(world, effects, {changes: ['src/a.ts'], entries: [keptFix]}),
+    ]);
+    const context = flowContext(effects, call);
+
+    await expect(runFix(context, 'round-1', targets)).resolves.toMatchObject({
+      isCommitted: true,
+    });
+    expect(context.state.fixes[0]?.outcome).toContain('edited a sibling');
+    expect(targets.map(({outcome}) => outcome)).toEqual([
+      'fixed',
+      'scope-exceeded',
+    ]);
+  });
+
   test('parks when the second round overruns too, with no third', async () => {
     const targets = [finding(), second(), third()];
     const {run, specs, world} = roundOf(targets, (repository, files) => [
@@ -251,4 +340,26 @@ describe('one fix past its budget in a file another fix changes', () => {
     expect(specs).toHaveLength(2);
     expect(commits(world)).toHaveLength(0);
   });
+});
+
+describe('a failure only a person may decide', () => {
+  test.each([
+    {kind: 'approved-wording' as const, lines: ['a line']},
+    {kind: 'unoffered-machinery' as const, publicDetail: 'a path'},
+  ])(
+    'of kind $kind gets no second round after a drop, unless the fix is of Minors alone',
+    (guard) => {
+      const kept = finding();
+      const targets = [
+        kept,
+        finding({id: 'review#2', outcome: 'scope-exceeded'}),
+      ];
+      const error = new FixAbandoned('why', 'why', guard);
+
+      expect(rerunTargets({isMinorsOnly: false}, error, targets)).toEqual([]);
+      expect(rerunTargets({isMinorsOnly: true}, error, targets)).toEqual([
+        kept,
+      ]);
+    }
+  );
 });

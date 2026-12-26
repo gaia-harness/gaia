@@ -24249,6 +24249,7 @@ import path9 from "node:path";
 var EXEMPTION_NAME = "gaia-line-limit";
 var LENGTH_MARKER = `${EXEMPTION_NAME}: exempt until this file is split`;
 var LINT_EXEMPTION = `/* eslint-disable max-lines -- ${EXEMPTION_NAME}: this file is due a split */`;
+var LENGTH_LIMITS = ["harness", "lint"];
 var HEAD_LINES = 3;
 var SLASH_COMMENT_FILE = /\.(?:[cm]?js|tsx?)$/;
 var headOf = (text) => text.split("\n", HEAD_LINES).map((line) => line.trimEnd());
@@ -27967,7 +27968,7 @@ var SPLIT = `Split it along its seams to ${HARNESS_CODE_LINE_BUDGET} lines or fe
 var BREACH_RULES = {
   exempt: {
     detection: `whose exemption comment lets it stay over ${HARNESS_CODE_LINE_BUDGET} lines, or over ESLint's own max-lines, until it is split, and that is new, newly exempt or longer since the base`,
-    messageOf: ({ isMarked, lines: lines2 }, noun) => isMarked ? `The file is ${lines2} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun}, and a comment exempts it until it is split.` : `The file is over ESLint's max-lines limit, and a comment exempts it until it is split.`,
+    messageOf: ({ isMarked, lines: lines2 }, noun) => isMarked ? `The file is ${lines2} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun}, and a comment exempts it until it is split.` : lines2 > HARNESS_CODE_LINE_BUDGET ? `The file is ${lines2} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun} and over ESLint's max-lines limit, and a comment exempts it from ESLint's until it is split.` : `The file is over ESLint's max-lines limit, and a comment exempts it until it is split.`,
     remediationOf: () => "Split it along its seams to within the limit, and remove the exemption comment in the same change.",
     severity: "warning"
   },
@@ -31244,6 +31245,10 @@ var undeclaredUntracked = (session) => {
   return untracked.filter((file2) => !covered.includes(file2));
 };
 
+// src/audit/fix-entry.ts
+var findingClass = (finding) => `defect/${finding.id}`;
+var isFixEntry = (entry) => entry?.disposition !== "disputed" && entry?.disposition !== "cannot_fix";
+
 // src/audit/fix-push.ts
 import { homedir } from "node:os";
 
@@ -31301,7 +31306,20 @@ var runBoundedAsync = async (context, timeoutSeconds, command) => {
 
 // src/audit/fix-patch.ts
 import path23 from "node:path";
-var saveDroppedFix = (session, findings, {
+var findingsIn = (session, findings, files) => {
+  const entries = readResult(session)?.entries ?? [];
+  return findings.filter((finding) => {
+    if (session.dropped?.findings.includes(finding) === true) return false;
+    const entry = entries.find(
+      (candidate2) => candidate2.findingClass === findingClass(finding)
+    );
+    if (!isFixEntry(entry)) return false;
+    if (entry === void 0) return true;
+    const claimed = entry.changedPaths.length > 0 ? entry.changedPaths : [finding.file];
+    return claimed.some((file2) => files.includes(file2));
+  });
+};
+var saveDroppedFix = (session, targets, {
   paths = [],
   range
 } = {}) => {
@@ -31311,6 +31329,7 @@ var saveDroppedFix = (session, findings, {
   const patch = path23.join(context.auditFolder, `${name}.patch`);
   try {
     const base = range?.before ?? gitText(context, "rev-parse", "HEAD");
+    const after = range?.after ?? workingTreeId(session, name);
     const written = git(
       context,
       "diff",
@@ -31326,12 +31345,20 @@ var saveDroppedFix = (session, findings, {
       // being read as text here.
       `--output=${patch}`,
       base,
-      range?.after ?? workingTreeId(session, name),
+      after,
       "--",
       ...paths.map((file2) => `:(literal)${file2}`)
     );
     if (written.exitCode !== 0) throw new Error(written.stderr.trim());
     if ((context.effects.readFile(patch) ?? "") === "") return;
+    const listed = listTreeChanges(context, base, after);
+    const findings = "error" in listed ? targets : findingsIn(
+      session,
+      targets,
+      listed.paths.filter(
+        (file2) => paths.length === 0 || paths.includes(file2)
+      )
+    );
     context.state.droppedFixes = [...saved, { base, findings, patch }];
     logEvent(context, {
       findings: findings.map(({ id }) => id).join(", "),
@@ -31351,10 +31378,11 @@ var droppedFixLines = ({
   droppedFixes = []
 }) => droppedFixes.flatMap(({ base, findings, patch }) => {
   const unfixed = findings.filter(({ outcome }) => outcome !== "fixed");
-  if (unfixed.length === 0) return [];
+  if (findings.length > 0 && unfixed.length === 0) return [];
   const names = [...new Set(unfixed.map((finding) => publicName(finding)))];
+  const held = names.length === 0 ? "edits, recorded for no finding," : `fix for ${names.join(", ")}`;
   return [
-    `dropped fix for ${names.join(", ")} saved as a patch on ${base.slice(0, 9)}: ${patch}`
+    `dropped ${held} saved as a patch on ${base.slice(0, 9)}: ${patch}`
   ];
 });
 
@@ -32179,7 +32207,6 @@ var owedSuiteLine = (context, {
 var auditCommitSubject = (label) => `fix(audit): address ${label} findings`;
 var AUDIT_COMMIT_PATTERN = String.raw`^fix\(audit\): address .+ findings$`;
 var COMMIT_TIMEOUT_SECONDS = 1800;
-var findingClass = (finding) => `defect/${finding.id}`;
 var PROTECTED_PATH_TIMEOUT_SECONDS = 60;
 var PROTECTED_PATH_SCRIPT = `. "$1" || exit 2
 globs=$(autonomy_protected_globs "$2") || exit 2
@@ -37771,16 +37798,13 @@ var planDrop = (session, targets, overrun) => {
   if (overrunning.size === 0) return void 0;
   const dropped = new Set(overrunning);
   const isDropped = (finding) => dropped.has(finding);
-  const dispositions = new Map(
+  const entries = new Map(
     (readResult(session)?.entries ?? []).map((entry) => [
       entry.findingClass,
-      entry.disposition
+      entry
     ])
   );
-  const isFix = (finding) => {
-    const disposition = dispositions.get(findingClass(finding));
-    return disposition !== "disputed" && disposition !== "cannot_fix";
-  };
+  const isFix = (finding) => isFixEntry(entries.get(findingClass(finding)));
   const grow = () => {
     const reverting = own2.filter(
       (file2) => ownersOf(overrun, file2).some(isDropped)
@@ -37797,7 +37821,7 @@ var planDrop = (session, targets, overrun) => {
   const isKeptFixCovered = (file2) => {
     const isKeptClaimed = overrun.claimedBy(file2).some((finding) => !isDropped(finding));
     return overrun.coveredBy(file2).some(
-      (finding) => !isDropped(finding) && isFix(finding) && (isKeptClaimed || !dispositions.has(findingClass(finding)) || overrun.isCoveredApart(finding, file2))
+      (finding) => !isDropped(finding) && isFix(finding) && (isKeptClaimed || !entries.has(findingClass(finding)) || overrun.isCoveredApart(finding, file2))
     );
   };
   const isSeparable = ![...own2, ...stray].some(
@@ -37849,9 +37873,6 @@ var dropOverBudget = (session, targets, options = {}) => {
     saveDroppedFix(session, [...drop.dropped], { paths: restored });
   }
   restoreFromTree(session, "HEAD", restored);
-  if (assessFixBudget(session, kept, options) !== void 0) {
-    throw overrun.error;
-  }
   session.dropped = {
     findings: [...session.dropped?.findings ?? [], ...drop.dropped],
     paths: [...session.dropped?.paths ?? [], ...drop.reverted],
@@ -37866,6 +37887,9 @@ var dropOverBudget = (session, targets, options = {}) => {
     round: session.round,
     setAside: drop.stray.length
   });
+  if (assessFixBudget(session, kept, options) !== void 0) {
+    throw overrun.error;
+  }
   return kept;
 };
 var refuseRemadeDrops = (session) => {
@@ -38141,9 +38165,9 @@ var removeStaleMarkers = ({ context }) => {
   }
   return isAnyRemoved;
 };
-var lengthNote = (session) => [
+var lengthNote = (session, { isSplitting }) => [
   session.isSplitUndone === true ? " A split you made to answer a line limit was undone: its files are back as they were before it. Do not split them again." : "",
-  session.hasExemptedLength === true ? ` Leave every comment that names \`${EXEMPTION_NAME}\` where it is, and do not shorten a file because of its length.` : ""
+  session.hasExemptedLength === true ? ` Leave every comment that names \`${EXEMPTION_NAME}\` where it is${isSplitting ? "" : ", and do not shorten a file because of its length"}.` : ""
 ].join("");
 
 // src/audit/fix-verify.ts
@@ -38254,12 +38278,14 @@ var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
 };
 
 // src/audit/fix-gate-fixer.ts
+var LINE_LIMIT_STEP_NAME = "line-limit";
 var repairByFixer = async (session, { logFile, note = "", step }) => {
   const declared = declaredPaths(session);
   const undeclared = trackedChanges(session.context).filter(
     (file2) => !declared.includes(file2)
   );
-  const dropped = `${droppedNote2(session)}${lengthNote(session)}`;
+  const isSplitting = step === LINE_LIMIT_STEP_NAME;
+  const dropped = `${droppedNote2(session)}${lengthNote(session, { isSplitting })}`;
   await continueFixer(session, "fixer-gate", {
     DROPPED: `${dropped}${note}`,
     LOG: logFile,
@@ -38948,6 +38974,7 @@ var revertDelta = (session, snapshot) => {
   restoreFromTree(session, snapshot, listed.paths);
 };
 var holdOutRedTest = (session, test, { preRed, snapshot }) => {
+  const redFix = workingTreeId(session, "security-red-fix");
   revertDelta(session, preRed);
   restoreFromTree(session, snapshot, [test.file]);
   session.securityPaths = session.securityPaths.filter(
@@ -38974,6 +39001,12 @@ var holdOutRedTest = (session, test, { preRed, snapshot }) => {
       }
     ]
   );
+  if (redFix !== preRed) {
+    const before = gitText(session.context, "rev-parse", "HEAD");
+    saveDroppedFix(session, standing === void 0 ? [] : [standing], {
+      range: { after: redFix, before }
+    });
+  }
   if (standing !== void 0) {
     standing.challenger = "stands";
     standing.challengerText = "a failing security test is not challenged";
@@ -39493,7 +39526,6 @@ var splitProblem = (changes, overLimit, ts) => {
 };
 
 // src/audit/fix-split.ts
-var LINE_LIMIT_STEP_NAME = "line-limit";
 var BUILT_IN_SPLIT_NOTE = ` Split each file named below, for this message only and past your scope budget, a test the security writer wrote included: create a new file beside it (more than one is allowed), move whole functions, constants or types there unchanged, except that a declaration may gain \`export\` and an import may drop or gain names, keep every module the original imported still imported by it or a new file made from it, add only imports, export lists, re-exports and comments, none of which switches a lint rule or a length limit off, make only TypeScript files, and leave each new file at ${HARNESS_CODE_LINE_BUDGET} lines or fewer, and within any lower limit named below. Keep every statement that stays in its order, and move no statement whose place in the run order matters. Keep every test and assertion in its file, never trim or rewrite a line to make a file fit, make every new file of a protected file protected too, and add each to \`changed_paths\`. When no name is permitted for a new file, change no file and add \`"split_blocked": "<why>"\` at the top level of your result.`;
 var LIMIT_NOTES = {
   harness: `is over the harness line limit: it may stop at ${HARNESS_CODE_LINE_BUDGET} lines or, when it existed at the merge base, at ${HARNESS_CODE_GROWTH_FRACTION * 100}% over its size there, whichever is larger`,
@@ -39750,25 +39782,16 @@ var gateWithRepairs = async (session, pass = "") => {
   let gate = await fixGate(1);
   let runs = 1;
   let isManifestRepaired = false;
-  try {
-    while (!gate.isPassing || removeStaleMarkers(session)) {
-      if (!gate.isPassing) {
-        isManifestRepaired = await answerFailure(
-          session,
-          gate,
-          isManifestRepaired
-        );
-      }
-      runs += 1;
-      gate = await fixGate(runs);
+  while (!gate.isPassing || removeStaleMarkers(session)) {
+    if (!gate.isPassing) {
+      isManifestRepaired = await answerFailure(
+        session,
+        gate,
+        isManifestRepaired
+      );
     }
-  } catch (error62) {
-    if (!(error62 instanceof FixAbandoned) || error62.guard !== void 0) {
-      throw error62;
-    }
-    throw new FixAbandoned(error62.message, error62.shownReason, {
-      kind: "gate-failed"
-    });
+    runs += 1;
+    gate = await fixGate(runs);
   }
   for (const check2 of [...fixTreeChecks, changelogScopeCheck]) {
     const problem = check2(session.context);
@@ -39903,19 +39926,15 @@ var openSession = async (context, {
 };
 
 // src/audit/fix-rerun.ts
-var rerunTargets = ({ guard: guard2 }, targets) => {
-  const open2 = targets.filter(({ outcome }) => outcome === "open");
-  if (guard2?.kind === "gate-failed") {
-    const isAnyDropped = targets.some(
-      ({ outcome }) => outcome === "scope-exceeded"
-    );
-    return isAnyDropped ? open2 : [];
-  }
-  if (guard2?.kind !== "fix-budget") return [];
-  const { findingIds, unclaimedIds = [] } = guard2;
-  const overran = findingIds.filter((id) => !unclaimedIds.includes(id));
-  if (overran.length === 0) return [];
-  return open2.filter(({ id }) => !overran.includes(id));
+var isParkedByGuard = ({ isMinorsOnly: isMinorsOnly2 }, { guard: guard2 }) => !isMinorsOnly2 && (guard2?.kind === "approved-wording" || guard2?.kind === "unoffered-machinery");
+var rerunTargets = (session, error62, targets) => {
+  if (isParkedByGuard(session, error62)) return [];
+  const { guard: guard2 } = error62;
+  const { findingIds = [], unclaimedIds = [] } = guard2?.kind === "fix-budget" ? guard2 : {};
+  const hasOverrun = ({ id, outcome }) => outcome === "scope-exceeded" || findingIds.includes(id) && !unclaimedIds.includes(id);
+  return targets.some(hasOverrun) ? targets.filter(
+    (finding) => finding.outcome === "open" && !hasOverrun(finding)
+  ) : [];
 };
 
 // src/audit/fix-settle-abandoned.ts
@@ -39954,7 +39973,7 @@ var parkPastBudget = async ({ context }, targets, shownReason) => {
   );
 };
 var settleAbandonedFix = async (session, { error: error62, isRerunning, record: record2, targets }) => {
-  const { context, isMinorsOnly: isMinorsOnly2 } = session;
+  const { context } = session;
   record2.outcome = `not committed: ${error62.shownReason}`;
   const asked = error62.guard?.kind === "approved-wording" ? askedFindings(session, targets, {
     files: error62.lostFrom,
@@ -39974,7 +39993,8 @@ var settleAbandonedFix = async (session, { error: error62, isRerunning, record: 
     round: record2.round,
     why: error62.message
   });
-  if (error62.guard?.kind === "approved-wording" && !isMinorsOnly2) {
+  const isParked2 = isParkedByGuard(session, error62);
+  if (isParked2 && error62.guard?.kind === "approved-wording") {
     throw new AuditStop(
       "parked",
       "a fix would change maintainer-approved wording",
@@ -39986,7 +40006,7 @@ var settleAbandonedFix = async (session, { error: error62, isRerunning, record: 
     if (isRerunning) return;
     await parkPastBudget(session, targets, error62.shownReason);
   }
-  if (error62.guard?.kind === "unoffered-machinery" && !isMinorsOnly2) {
+  if (isParked2 && error62.guard?.kind === "unoffered-machinery") {
     throw new AuditStop(
       "parked",
       unofferedReason(session, targets, error62.guard.publicDetail)
@@ -40205,12 +40225,7 @@ var attemptFix = async (context, {
     });
     if (record2.isCommitted) clearReprovenTests(session, committed);
   } catch (error62) {
-    saveDroppedFix(
-      session,
-      targets.filter(
-        (finding) => session.dropped?.findings.includes(finding) !== true
-      )
-    );
+    saveDroppedFix(session, targets);
     const ending = resetAfterFix(session, error62);
     if (!record2.isCommitted) {
       context.state.securityTests.splice(securityTestsBefore);
@@ -40219,7 +40234,7 @@ var attemptFix = async (context, {
     if (!(ending instanceof FixAbandoned)) throw ending;
     parkOnMovedHead(context, `a fix was abandoned (${ending.shownReason})`);
     abandoned = ending;
-    rerun = isRerunAllowed ? rerunTargets(ending, targets) : [];
+    rerun = isRerunAllowed ? rerunTargets(session, ending, targets) : [];
     await settleAbandonedFix(session, {
       error: ending,
       isRerunning: rerun.length > 0,
@@ -43955,58 +43970,6 @@ var autonomyFacts = (context) => {
   };
 };
 
-// src/audit/record-tier-fields.ts
-var uncheckedPriors = (published) => {
-  const plan = published.tier;
-  const narrow = plan === void 0 || plan.tier === "full" ? void 0 : plan;
-  const unreported = (narrow?.priorFindings ?? []).filter(
-    ({ id }) => !published.findings.some((finding) => finding.id === id)
-  );
-  if (narrow === void 0) return [];
-  if (narrow.tier === "prose") return unreported;
-  if (published.hasPrReviewRun === true) return [];
-  return unreported.filter((finding) => finding.file === PR_BODY_FILE);
-};
-var carriedFindings2 = (published) => holdsSecurity(published.findings) ? [] : uncheckedPriors(published);
-var tierFields = (published, withheldDeferred = 0) => {
-  const plan = published.tier ?? { reason: "", tier: "full" };
-  const narrow = plan.tier === "full" ? void 0 : plan;
-  const reviewedHead = published.findings.some((finding) => finding.isSecurity) ? void 0 : published.reviewedHead;
-  const prReviewedHead = published.prReviewedHead ?? narrow?.prReviewedHead;
-  return {
-    ...narrow === void 0 ? {} : { ancestor: narrow.ancestor },
-    findings: [
-      ...carriedFindings2(published),
-      ...recheckFindings(published.findings)
-    ],
-    pr_reviewed: prReviewedHead !== void 0,
-    ...prReviewedHead === void 0 ? {} : { pr_reviewed_head: prReviewedHead },
-    reviewed: reviewedHead !== void 0,
-    ...reviewedHead === void 0 ? {} : { reviewed_head: reviewedHead },
-    tier: plan.tier,
-    ...withheldDeferred === 0 ? {} : { withheld_deferred: withheldDeferred }
-  };
-};
-
-// src/audit/comment-withheld.ts
-var publishedSecuritySet = (summary) => runSecuritySet(summary.findings, recordedAccepts(summary));
-var keptRowSecuritySet = (summary) => {
-  const set2 = publishedSecuritySet(summary);
-  const files = /* @__PURE__ */ new Set([
-    ...set2.files,
-    ...recordedAccepts(summary).filter(
-      ({ finding }) => finding.isSecurity && finding.isSecurityByWords !== true
-    ).map(({ finding }) => comparableFile(finding.file))
-  ]);
-  return { ...set2, files, isEveryFile: set2.isEveryFile || files.has("") };
-};
-var publicCarried = (summary) => {
-  const set2 = publishedSecuritySet(summary);
-  return carriedFindings2(summary).filter(
-    (prior) => !hasSecurityWords(set2, prior.summary)
-  );
-};
-
 // src/audit/exempted-files.ts
 var exemptedFiles = (context, head) => {
   if (!isMaintainerRepository(context)) return [];
@@ -44014,42 +43977,25 @@ var exemptedFiles = (context, head) => {
     context,
     ...gitZArgs("grep", ["--no-color", "-l", "-F", "-e", EXEMPTION_NAME, head])
   );
-  const isExemptAt = (revision, file2) => {
-    const text = showAt(context, revision, file2) ?? "";
-    return isMarkedExempt(text) || isLintExempt(text);
-  };
-  return splitZStream(listed.stdout).map((entry) => entry.slice(`${head}:`.length)).filter(
-    (file2) => isExemptAt(head, file2) && !isExemptAt(context.base, file2)
-  );
+  return splitZStream(listed.stdout).map((entry) => entry.slice(`${head}:`.length)).filter((file2) => {
+    const text = showAt(context, head, file2) ?? "";
+    const baseText = showAt(context, context.base, file2) ?? "";
+    return LENGTH_LIMITS.some(
+      (limit) => isExemptFrom(text, limit) && !isExemptFrom(baseText, limit)
+    );
+  });
 };
-var exemptedEntries = (summary, format = (file2) => file2) => {
-  const files = summary.exemptedFiles ?? [];
-  const set2 = publishedSecuritySet(summary);
-  const shown2 = files.filter(
-    (file2) => !set2.isEveryFile && !set2.files.has(comparableFile(file2))
-  );
-  const hidden = files.length - shown2.length;
-  return [
-    ...shown2.map(format),
-    ...hidden === 0 ? [] : [`${hidden} more, recorded locally`]
-  ];
-};
-var exemptedSection = (summary) => {
-  const entries = exemptedEntries(summary, codeSpan);
-  if (entries.length === 0) return [];
-  return [
-    "### Files to split after the merge",
-    "",
-    "Over the line limit, and exempt from it until they are split. The merge files a split issue for each.",
-    "",
-    ...entries.map((entry) => `- ${entry}`),
-    ""
-  ];
-};
-var exemptedLine = (summary) => {
-  const entries = exemptedEntries(summary);
-  return entries.length === 0 ? void 0 : `exempt from the line limit until split, a split issue is filed after the merge: ${entries.join(", ")}`;
-};
+var exemptedSection = ({
+  exemptedFiles: files = []
+}) => files.length === 0 ? [] : [
+  "### Files to split after the merge",
+  "",
+  `${files.length} ${files.length === 1 ? "file is" : "files are"} over a line limit, and exempt from it until split. Each carries its exemption comment in this pull request's diff. The merge files a split issue for each.`,
+  ""
+];
+var exemptedLine = ({
+  exemptedFiles: files = []
+}) => files.length === 0 ? void 0 : `exempt from the line limit until split, a split issue is filed after the merge: ${files.join(", ")}`;
 
 // src/audit/closing-lines.ts
 var offerLine = (state) => {
@@ -44784,6 +44730,58 @@ var numberField = (numbers, { id }) => {
 };
 var uncheckedField = ({ challenger }) => challenger === "not-challenged" ? { note: NOT_DOUBLE_CHECKED } : {};
 var refutationNote = ({ outcome, refutation }) => `${refutation?.by ?? (outcome === "disputed" ? "Requirements" : "Challenger")}: ${asSentenceEnd(firstSentence(listText(refutation?.reason ?? "")) || "no reason recorded")}`;
+
+// src/audit/record-tier-fields.ts
+var uncheckedPriors = (published) => {
+  const plan = published.tier;
+  const narrow = plan === void 0 || plan.tier === "full" ? void 0 : plan;
+  const unreported = (narrow?.priorFindings ?? []).filter(
+    ({ id }) => !published.findings.some((finding) => finding.id === id)
+  );
+  if (narrow === void 0) return [];
+  if (narrow.tier === "prose") return unreported;
+  if (published.hasPrReviewRun === true) return [];
+  return unreported.filter((finding) => finding.file === PR_BODY_FILE);
+};
+var carriedFindings2 = (published) => holdsSecurity(published.findings) ? [] : uncheckedPriors(published);
+var tierFields = (published, withheldDeferred = 0) => {
+  const plan = published.tier ?? { reason: "", tier: "full" };
+  const narrow = plan.tier === "full" ? void 0 : plan;
+  const reviewedHead = published.findings.some((finding) => finding.isSecurity) ? void 0 : published.reviewedHead;
+  const prReviewedHead = published.prReviewedHead ?? narrow?.prReviewedHead;
+  return {
+    ...narrow === void 0 ? {} : { ancestor: narrow.ancestor },
+    findings: [
+      ...carriedFindings2(published),
+      ...recheckFindings(published.findings)
+    ],
+    pr_reviewed: prReviewedHead !== void 0,
+    ...prReviewedHead === void 0 ? {} : { pr_reviewed_head: prReviewedHead },
+    reviewed: reviewedHead !== void 0,
+    ...reviewedHead === void 0 ? {} : { reviewed_head: reviewedHead },
+    tier: plan.tier,
+    ...withheldDeferred === 0 ? {} : { withheld_deferred: withheldDeferred }
+  };
+};
+
+// src/audit/comment-withheld.ts
+var publishedSecuritySet = (summary) => runSecuritySet(summary.findings, recordedAccepts(summary));
+var keptRowSecuritySet = (summary) => {
+  const set2 = publishedSecuritySet(summary);
+  const files = /* @__PURE__ */ new Set([
+    ...set2.files,
+    ...recordedAccepts(summary).filter(
+      ({ finding }) => finding.isSecurity && finding.isSecurityByWords !== true
+    ).map(({ finding }) => comparableFile(finding.file))
+  ]);
+  return { ...set2, files, isEveryFile: set2.isEveryFile || files.has("") };
+};
+var publicCarried = (summary) => {
+  const set2 = publishedSecuritySet(summary);
+  return carriedFindings2(summary).filter(
+    (prior) => !hasSecurityWords(set2, prior.summary)
+  );
+};
 
 // src/audit/comment-attention.ts
 var unfixedOutcomes = /* @__PURE__ */ new Set([

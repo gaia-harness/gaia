@@ -25,23 +25,30 @@ const repositoryWith = (isMaintainer: boolean) => {
   write(root, 'app/old.sh', withExemption(text, 'app/old.sh', 'harness'));
   write(root, 'app/café.sh', text);
   write(root, 'app/lint.ts', text);
+  write(root, 'app/both.ts', `${LINT_EXEMPTION}\n${text}`);
 
   const base = commit(root);
 
   write(root, 'app/old.sh', withExemption(`${text}#\n`, 'x.sh', 'harness'));
   write(root, 'app/café.sh', withExemption(text, 'x.sh', 'harness'));
   write(root, 'app/lint.ts', `${LINT_EXEMPTION}\n${text}`);
+  write(
+    root,
+    'app/both.ts',
+    withExemption(`${LINT_EXEMPTION}\n${text}`, 'app/both.ts', 'harness')
+  );
   write(root, 'app/quotes.md', 'Leave `gaia-line-limit` where it is.\n');
 
   return {base, head: commit(root), root};
 };
 
-test('lists each file the branch newly exempts, by either comment, and none that only names it', () => {
+test('lists each file the branch newly exempts, by either comment or a second one, and none that only names it', () => {
   const {base, head, root} = repositoryWith(true);
 
   git(root, 'config', 'color.grep', 'always');
 
   expect(exemptedFiles({base, effects: realEffects, root}, head)).toEqual([
+    'app/both.ts',
     'app/café.sh',
     'app/lint.ts',
   ]);
@@ -53,20 +60,18 @@ test("lists nothing outside GAIA's own repository", () => {
   expect(exemptedFiles({base, effects: realEffects, root}, head)).toEqual([]);
 });
 
-test('the comment and the terminal name each file, but only count a security finding’s', () => {
+test('the comment only counts the files, and the terminal names each', () => {
   const published = summary({
     exemptedFiles: ['src/long.ts', 'src/hole.ts'],
     findings: [
       finding({file: 'src/hole.ts', isSecurity: true, outcome: 'open'}),
     ],
   });
-  const texts = [renderComment(published), exemptedLine(published) ?? ''];
+  const comment = renderComment(published);
 
-  for (const text of texts) {
-    expect(text).toContain('src/long.ts');
-    expect(text).toContain('1 more, recorded locally');
-    expect(text).not.toContain('src/hole.ts');
-  }
+  expect(comment).toContain('2 files are over a line limit');
+  expect(comment).not.toMatch(/src\/(?:long|hole)\.ts/);
+  expect(exemptedLine(published)).toContain('src/long.ts, src/hole.ts');
 });
 
 test('neither says anything when no file is exempted', () => {

@@ -5,8 +5,9 @@
  * leftover park; an authored Minor is recorded, or deferred in the full loop),
  * and the other fixes go on to the gate and commit. A fix that does not separate
  * abandons the whole round, which runs again once without the finding that
- * overran, as does a round whose kept fixes fail the gate after a drop. With no rerun left or nothing else to fix, a Critical or Major past
- * its budget parks the run. Neither parks on a finding
+ * overran, as does a round that fails in any other way after a drop, unless
+ * that failure parks. With no rerun left or nothing else to fix, a Critical or
+ * Major past its budget parks the run. Neither parks on a finding
  * `recordPreexisting` records.
  */
 import {publicName} from './challenge.js';
@@ -14,7 +15,7 @@ import {FixAbandoned} from './fix-abandoned.js';
 import {isRoundShared} from './fix-attribution.js';
 import type {BudgetOverrun} from './fix-budget.js';
 import {assessFixBudget, noteTooWide} from './fix-budget.js';
-import {findingClass} from './fix-commit.js';
+import {findingClass, isFixEntry} from './fix-entry.js';
 import {isRebuiltBy} from './fix-generated.js';
 import {saveDroppedFix} from './fix-patch.js';
 import type {FixSession} from './fix-session.js';
@@ -126,21 +127,15 @@ const planDrop = (
   const dropped = new Set(overrunning);
   const isDropped = (finding: Finding): boolean => dropped.has(finding);
 
-  const dispositions = new Map(
+  const entries = new Map(
     (readResult(session)?.entries ?? []).map((entry) => [
       entry.findingClass,
-      entry.disposition,
+      entry,
     ])
   );
 
-  // A dispute or a cannot_fix is settled on its entry, whatever the tree
-  // holds. Any other finding, one with no entry included, may have edited
-  // its files, so it counts as a fix.
-  const isFix = (finding: Finding): boolean => {
-    const disposition = dispositions.get(findingClass(finding));
-
-    return disposition !== 'disputed' && disposition !== 'cannot_fix';
-  };
+  const isFix = (finding: Finding): boolean =>
+    isFixEntry(entries.get(findingClass(finding)));
 
   // A kept fix that claims a reverted path goes too, since it would be left
   // half-made. A dispute or a cannot_fix stays kept, so the commit still
@@ -182,7 +177,7 @@ const planDrop = (
           !isDropped(finding) &&
           isFix(finding) &&
           (isKeptClaimed ||
-            !dispositions.has(findingClass(finding)) ||
+            !entries.has(findingClass(finding)) ||
             overrun.isCoveredApart(finding, file))
       );
   };
@@ -281,13 +276,8 @@ export const dropOverBudget = (
 
   restoreFromTree(session, 'HEAD', restored);
 
-  // A kept fix that leaned on a dropped budget, or a manifest answer left for
-  // a file the drop removed, is the dropped fix not separating: the round
-  // goes, named for the overrun rather than for a kept finding.
-  if (assessFixBudget(session, kept, options) !== undefined) {
-    throw overrun.error;
-  }
-
+  // Before the check that may abandon the round: its patch no longer holds
+  // these fixes, and its rerun leaves out the ones that overran.
   session.dropped = {
     findings: [...(session.dropped?.findings ?? []), ...drop.dropped],
     paths: [...(session.dropped?.paths ?? []), ...drop.reverted],
@@ -302,6 +292,13 @@ export const dropOverBudget = (
     round: session.round,
     setAside: drop.stray.length,
   });
+
+  // A kept fix that leaned on a dropped budget, or a manifest answer left for
+  // a file the drop removed, is the dropped fix not separating: the round
+  // goes, named for the overrun rather than for a kept finding.
+  if (assessFixBudget(session, kept, options) !== undefined) {
+    throw overrun.error;
+  }
 
   return kept;
 };

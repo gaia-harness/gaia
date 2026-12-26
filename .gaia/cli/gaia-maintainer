@@ -28071,7 +28071,7 @@ var SPLIT = `Split it along its seams to ${HARNESS_CODE_LINE_BUDGET} lines or fe
 var BREACH_RULES = {
   exempt: {
     detection: `whose exemption comment lets it stay over ${HARNESS_CODE_LINE_BUDGET} lines, or over ESLint's own max-lines, until it is split, and that is new, newly exempt or longer since the base`,
-    messageOf: ({ isMarked, lines: lines2 }, noun) => isMarked ? `The file is ${lines2} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun}, and a comment exempts it until it is split.` : `The file is over ESLint's max-lines limit, and a comment exempts it until it is split.`,
+    messageOf: ({ isMarked, lines: lines2 }, noun) => isMarked ? `The file is ${lines2} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun}, and a comment exempts it until it is split.` : lines2 > HARNESS_CODE_LINE_BUDGET ? `The file is ${lines2} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for a ${noun} and over ESLint's max-lines limit, and a comment exempts it from ESLint's until it is split.` : `The file is over ESLint's max-lines limit, and a comment exempts it until it is split.`,
     remediationOf: () => "Split it along its seams to within the limit, and remove the exemption comment in the same change.",
     severity: "warning"
   },
