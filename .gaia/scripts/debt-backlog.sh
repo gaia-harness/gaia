@@ -35,14 +35,18 @@
 # files and directories whose path ends in it stand in, else `absent`; an issue
 # that cites none has null for all three. An absolute key path inside a checkout
 # of this repository is read relative to it. A body path that no tree names is
-# `unresolved`, which never matches, when no deletion in history names it either
-# or it starts `~`. So is such a key
-# path that is absolute outside every checkout, starts `~`, or is not a plain path:
-# a line suffix, a glob or angle bracket, a backslash or backtick, or an empty,
-# `.` or `..` segment. The record hides
-# the issue only while the updated time and both objects are unchanged, on the
-# default branch and at the main checkout's HEAD. A record that is missing,
-# unreadable or malformed hides nothing.
+# `unresolved`, which never matches, when it starts `/` or `~` or no deletion in
+# history names it either. A key path that no tree and no deletion in history
+# names is `unresolved` when it is absolute outside every checkout, starts `~`, or
+# is not a plain path once a leading `./` and one trailing slash are dropped: a
+# line suffix, a glob or angle bracket, a backslash or backtick, or an empty, `.`
+# or `..` segment. A path that starts `/` or `~` is never looked up in the
+# deletion history, so a citation cut short, such as
+# `docs/My Notes (Old)/x.md:12` read as `/x.md`, stays `unresolved` after its file
+# is deleted, and the issue is offered again. The record hides the issue only
+# while the updated time and both objects are unchanged, on the default branch and
+# at the main checkout's HEAD. A record that is missing, unreadable or malformed
+# hides nothing.
 #
 # The backlog is the array the ordering query emits, already in backlog order.
 # Fields read per issue: number, labels (name strings), key ({class, path, line}
@@ -240,11 +244,11 @@ if [ -n "$record_number" ]; then
   }
   record="$(build_record)" || die "issue #$record_number is not in the backlog"
   # The history walk is slow on a long history, and deleted names change the
-  # record only when no tree names the cited path. They are repository-relative,
-  # so none can name one that starts `/` or `~/`. Any other path that starts `~`
-  # skips the walk too, though a deleted name could match it (`cited_name` drops a
-  # leading `~` as a Markdown mark): a struck-through citation of a deleted file
-  # stays `unresolved` and hides nothing.
+  # record only when no tree names the cited path. A path that starts `/` or `~`
+  # skips it. For a citation cut short, such as `docs/My Notes (Old)/x.md:12` read
+  # as `/x.md`, a deleted name could match, so an issue citing that deleted file
+  # stays `unresolved` and is offered again. This is accepted: it shows an issue
+  # rather than hiding one.
   if printf '%s' "$record" | jq -e '.file_state == "unresolved" and (.path | test("^[/~]") | not)' >/dev/null; then
     git -C "$screened_root" -c core.quotePath=false log --diff-filter=D --no-renames --no-relative \
       --name-only --format= HEAD "$reference" >"$deleted_file" ||
