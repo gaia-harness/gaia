@@ -29592,6 +29592,37 @@ var usageBuckets = (modelUsage) => {
     )
   );
 };
+var reportedSpends = /* @__PURE__ */ new WeakMap();
+var subtractBuckets = (from, part2) => part2 === void 0 ? from : {
+  cache_read: from.cache_read - part2.cache_read,
+  cache_write_1h: from.cache_write_1h - part2.cache_write_1h,
+  cache_write_5m: from.cache_write_5m - part2.cache_write_5m,
+  fresh_input: from.fresh_input - part2.fresh_input,
+  output: from.output - part2.output
+};
+var ownSpend = (run84, reported, { resumed, sessionId }) => {
+  const spends = reportedSpends.get(run84) ?? /* @__PURE__ */ new Map();
+  const session = resumed ?? sessionId;
+  const earlier = spends.get(session);
+  const usageByModel = Object.fromEntries(
+    Object.entries(reported.usageByModel).map(([model, buckets]) => [
+      model,
+      subtractBuckets(buckets, earlier?.usageByModel[model])
+    ])
+  );
+  const isSessionTotal = Object.keys(earlier?.usageByModel ?? {}).every(
+    (model) => model in usageByModel
+  ) && Object.values(usageByModel).every(
+    (buckets) => Object.values(buckets).every((count) => count >= 0)
+  );
+  if (!isSessionTotal) return reported;
+  if (session !== "") spends.set(session, reported);
+  reportedSpends.set(run84, spends);
+  return {
+    cliCostUsd: Math.max(0, reported.cliCostUsd - (earlier?.cliCostUsd ?? 0)),
+    usageByModel
+  };
+};
 
 // src/audit/supervise.ts
 import { randomUUID } from "node:crypto";
@@ -29970,7 +30001,14 @@ var callModel = async (context, spec) => {
       args: argv,
       command: "claude",
       cwd: root,
-      env: { ...process.env, ...callEnvironment, GAIA_AUDIT_CHILD: "1" },
+      env: {
+        ...process.env,
+        ...callEnvironment,
+        // Calls almost never pause for 5 minutes between requests, and a
+        // 1-hour cache write, the default on a subscription, costs more.
+        CLAUDE_CODE_PROMPT_CACHE_TTL: "5m",
+        GAIA_AUDIT_CHILD: "1"
+      },
       stderrFile: `${base}.stderr.txt`,
       stdoutFile: outputFile
     }),
@@ -29978,15 +30016,22 @@ var callModel = async (context, spec) => {
   );
   const printed = effects.readFile(outputFile);
   const output2 = parseChildOutput(printed);
+  const sessionId = output2.session_id ?? "";
   const record2 = {
-    cliCostUsd: output2.total_cost_usd ?? 0,
+    ...ownSpend(
+      context,
+      {
+        cliCostUsd: output2.total_cost_usd ?? 0,
+        usageByModel: usageBuckets(output2.modelUsage)
+      },
+      { resumed: spec.resume, sessionId }
+    ),
     exitCode,
     kind: spec.kind,
     label: spec.label,
     model: spec.model ?? (spec.agent ? `agent:${spec.agent}` : "default"),
-    sessionId: output2.session_id ?? "",
+    sessionId,
     step: spec.step,
-    usageByModel: usageBuckets(output2.modelUsage),
     wallSeconds: Math.round((effects.now().getTime() - started) / 1e3)
   };
   appendEvent(effects, auditFolder, {

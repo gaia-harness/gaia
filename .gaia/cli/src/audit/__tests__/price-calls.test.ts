@@ -44,6 +44,11 @@ const callOf = (
   wallSeconds: 1,
 });
 
+const callWriting = (written: Partial<TokenBuckets>): ModelCallRecord => ({
+  ...callOf(0, {}),
+  usageByModel: {'claude-opus-5-5': {...freshInput(0), ...written}},
+});
+
 // Runs the real pricing library against the shipped rate table.
 const shippedPricing = () =>
   fakeEffects({
@@ -127,6 +132,15 @@ describe('priceCalls', () => {
       expected,
       priced,
     ]);
+  });
+
+  test('a 5-minute cache write costs less than a 1-hour one', () => {
+    expect(
+      price(shippedPricing(), [
+        callWriting({cache_write_5m: MILLION}),
+        callWriting({cache_write_1h: MILLION}),
+      ]).map(({costUsd}) => costUsd)
+    ).toEqual([5, 8]);
   });
 
   test('a pricing library older than prompt-size prices still prices the call', () => {

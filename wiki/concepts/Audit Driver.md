@@ -26,6 +26,35 @@ The exception also covers the committed CLI bundles, when the merge base's `.gai
 
 The run uses the merge base's prompts, checklists, scripts, conventions and `.gaia/audit/path-classes.json`. A branch's own edits to them take effect only after it merges.
 
+<!-- gaia:maintainer-only:start -->
+## Why code reviews have no context cap
+
+A review may fill as much context as it needs, because every cap costs more than it saves. Capping means compaction: read the whole context, write a summary, then write the smaller context to the cache again. A cache read costs 0.05 times the input price, so the reads this avoids are cheap, and it comes late: a review that passes 367K tokens has a median of 3 requests left, of 17.
+
+Measured over 409 review calls of 274 audit runs, by each review's largest single request ("C+M" is Critical and Major findings):
+
+| Largest request | Reviews | Median minutes | Median cost | Median diff lines | Mean C+M | With any C+M |
+| --- | --- | --- | --- | --- | --- | --- |
+| under 150K | 124 | 4.0 | $1.23 | 162 | 1.72 | 51% |
+| 150 to 250K | 146 | 8.7 | $3.26 | 1,040 | 1.89 | 66% |
+| 250 to 292K | 29 | 5.1 | $2.57 | 3,018 | 1.25 | 53% |
+| 292 to 367K | 37 | 5.3 | $2.87 | 1,877 | 0.86 | 45% |
+| 367 to 500K | 57 | 6.1 | $3.67 | 3,015 | 0.70 | 36% |
+| over 500K | 16 | 6.0 | $4.79 | 2,289 | 0.88 | 56% |
+
+Simulated over the same reviews, with 60K tokens left after a compaction, a cap adds this much cost in total:
+
+| Cap | Added cost |
+| --- | --- |
+| 500K | $3 |
+| 367K | $23 ($50 with 120K left) |
+| 250K | $44 |
+| 167K | $117 |
+
+- **Time**: requests slow down as context grows (median 2.0 seconds under 100K, about 10 over 300K), so with 3 requests left a cap saves seconds. The compaction call's own time is not measured.
+- **Not known**: what a compaction would lose, because none of these reviews had one; whether the findings counted are real; and whether size itself costs findings. At 2,000 to 5,000 diff lines, reviews over 367K report fewer Critical and Major findings (0.61 against 1.96), but what fills the context, such as big or generated files, may also be what has fewer defects.
+<!-- gaia:maintainer-only:end -->
+
 ## The checks after a fix
 
 Each fix passes the Quality Gate's fix tier ([[Quality Gate#The audit's tiers]]) before it is committed, with two more steps. A failure of either goes back to the fixer like any other step's, except that the fix is abandoned when git cannot list the untracked files.
