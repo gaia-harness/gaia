@@ -88,9 +88,9 @@ describe('the question before an audit run', () => {
   const AUTH = 'src/auth/login.ts';
   const LOCK = 'pnpm-lock.yaml';
 
-  // The rule: a yes holds whatever changed since. A no holds while every fired
-  // path is one it covered and every input was read. With no answer, a fired
-  // path or an unread input asks, and nothing else does.
+  // The rule: a yes holds whatever changed since. A no holds while the changed
+  // paths were read and every fired path and unread input is one it covered.
+  // With no answer, a fired path or an unread input asks, and nothing else does.
   test.each`
     recorded     | changed         | enforcement     | question
     ${undefined} | ${['src/a.ts']} | ${[]}           | ${'none'}
