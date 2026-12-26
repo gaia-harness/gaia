@@ -9,7 +9,7 @@ import {FixAbandoned} from './fix-abandoned.js';
 import {resetTree} from './fix-reset.js';
 import {writeWorkingTree} from './fix-session.js';
 import type {CallResult, CallSpec} from './model.js';
-import {holdsSecurity} from './run-security.js';
+import {withholdsNames} from './run-security.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {callStep, git} from './step-helpers.js';
@@ -58,7 +58,7 @@ const undoableCall = (
     if ('error' in noted) throw notUndone(noted.error);
 
     resetTree(context, {
-      isFileNamed: !isSecurityWork && !holdsSecurity(state.findings),
+      isFileNamed: !isSecurityWork && !withholdsNames(state),
       step,
     });
 

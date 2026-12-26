@@ -233,6 +233,8 @@ export type AuditState = {
   fixes: FixRecord[];
   /** This run's PR review finished, whether or not its head could be read. */
   hasPrReviewRun?: boolean;
+  /** Some fix of this run declared security behaviors or ran a test writer. */
+  hasSecurityWork?: boolean;
   /**
    * The accepts recorded on this head alone, the only ones that settle a
    * requirement conflict (`settlingAccepts`): an accept on an earlier head

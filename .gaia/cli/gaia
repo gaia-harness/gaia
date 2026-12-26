@@ -28795,6 +28795,7 @@ var isHeldBy = (set2, finding) => isFlagged(finding) || isFileCovered(set2, find
 var isCoveredBy = (set2, finding) => isFileCovered(set2, finding) || hasSecurityWords(set2, finding.summary);
 var isHeldAsSecurity = (findings, finding) => finding.isSecurity && isHeldBy(runSecuritySet(findings), finding);
 var holdsSecurity = (findings) => runSecuritySet(findings).files.size > 0;
+var withholdsNames = (run84) => run84.hasSecurityWork === true || holdsSecurity(run84.findings);
 var clearOfSecurity = (findings) => {
   const set2 = runSecuritySet(findings);
   return findings.filter(
@@ -29779,6 +29780,12 @@ var ignoredAtHead = (context, files) => {
   } finally {
     effects.run("rm", ["-rf", "--", folder]);
   }
+};
+var untrackedEdits = ({ effects, root }, tree, files) => {
+  const run84 = (...args) => effects.run("git", ["-C", root, ...args]);
+  return files.filter(
+    (file2) => run84("cat-file", "-e", `HEAD:${file2}`).exitCode !== 0 && effects.run("ls", ["-d", path15.join(root, file2)]).exitCode === 0 && run84("hash-object", "--", file2).stdout !== run84("rev-parse", `${tree}:${file2}`).stdout
+  );
 };
 var moveFilesAside = (context, {
   files: listed,
@@ -30928,7 +30935,7 @@ var siblingTest = (value) => {
 var readResult = (session) => {
   const raw = readJson(session, session.resultFile);
   if (!isRecord(raw)) return void 0;
-  return {
+  const result = {
     changedPaths: strings(raw.changed_paths),
     entries: (Array.isArray(raw.results) ? raw.results : []).filter(isRecord).map((entry) => ({
       changedPaths: strings(entry.changed_paths),
@@ -30949,22 +30956,27 @@ var readResult = (session) => {
       }
     })).filter((entry) => entry.behavior !== "")
   };
+  if (result.securityBehaviors.length > 0) {
+    session.context.state.hasSecurityWork = true;
+  }
+  return result;
 };
 var didSecurityWork = (session) => session.securityPaths.length > 0 || session.hasSecurityWork === true || // A later repair can declare what the first result, which sets the flag, did not.
 (readResult(session)?.securityBehaviors ?? []).length > 0;
-var isSecurityRun = (session) => holdsSecurity(session.context.state.findings) || didSecurityWork(session);
+var isSecurityRun = (session) => withholdsNames(session.context.state) || didSecurityWork(session);
 var restoreFromTree = (session, tree, files) => {
   const { context, removedPaths, round } = session;
   const lacking = files.filter(
     (file2) => git(context, "cat-file", "-e", `${tree}:${file2}`).exitCode !== 0
   );
+  const present = files.filter((other) => !lacking.includes(other));
   moveFilesAside(context, {
-    files: lacking,
+    files: [...lacking, ...untrackedEdits(context, tree, present)],
     isFileNamed: !isSecurityRun(session),
     step: `fix-${round}`
   });
   session.removedPaths = /* @__PURE__ */ new Set([...removedPaths ?? [], ...lacking]);
-  for (const file2 of files.filter((other) => !lacking.includes(other))) {
+  for (const file2 of present) {
     const restored = git(
       context,
       "restore",
@@ -37688,7 +37700,7 @@ var undoableCall = (context, { prompt, resume, step }, { folder, isSecurityWork,
   return () => {
     if ("error" in noted) throw notUndone(noted.error);
     resetTree(context, {
-      isFileNamed: !isSecurityWork && !holdsSecurity(state.findings),
+      isFileNamed: !isSecurityWork && !withholdsNames(state),
       step
     });
     const restored = git(
@@ -38377,24 +38389,27 @@ Sibling: ${file2} \u203A ${sibling.title}`;
 
 // src/audit/fix-writer.ts
 import path61 from "node:path";
-var callWriter = async (context, { isFinalTry, label, prompt, report: report2, step }, resume = "") => callEditor(
-  context,
-  {
-    agent: "security-test-writer",
-    isFinalTry,
-    kind: "security-writer",
-    label,
-    prompt,
-    resume: resume || void 0,
-    step
-  },
-  {
-    folder: path61.dirname(report2),
-    isSecurityWork: true,
-    reportFile: report2,
-    title: "security test writer"
-  }
-);
+var callWriter = async (context, { isFinalTry, label, prompt, report: report2, step }, resume = "") => {
+  context.state.hasSecurityWork = true;
+  return callEditor(
+    context,
+    {
+      agent: "security-test-writer",
+      isFinalTry,
+      kind: "security-writer",
+      label,
+      prompt,
+      resume: resume || void 0,
+      step
+    },
+    {
+      folder: path61.dirname(report2),
+      isSecurityWork: true,
+      reportFile: report2,
+      title: "security test writer"
+    }
+  );
+};
 var restartNote2 = (context, report2) => {
   const file2 = path61.join(
     context.machineryRoot,
@@ -45646,7 +45661,7 @@ var auditInRoot = async (effects, {
     },
     temporaryRoot
   };
-  model.mayNameFiles = () => !holdsSecurity(session.state.findings);
+  model.mayNameFiles = () => !withholdsNames(session.state);
   let stop2 = {
     exitCode: EXIT.clean,
     reason: "",

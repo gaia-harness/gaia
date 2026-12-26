@@ -7,10 +7,14 @@ import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import type {Writer} from './fix-writer.js';
-import {holdsSecurity} from './run-security.js';
+import {withholdsNames} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {git, isRecord, stringOrEmpty} from './step-helpers.js';
-import {listUntrackedPaths, moveFilesAside} from './tree-check.js';
+import {
+  listUntrackedPaths,
+  moveFilesAside,
+  untrackedEdits,
+} from './tree-check.js';
 
 /**
  * The files the round's earlier fixes changed, which a finding's repair may be
@@ -251,7 +255,7 @@ export const readResult = (session: FixSession): FixerResult | undefined => {
 
   if (!isRecord(raw)) return undefined;
 
-  return {
+  const result = {
     changedPaths: strings(raw.changed_paths),
     entries: (Array.isArray(raw.results) ? raw.results : [])
       .filter(isRecord)
@@ -280,6 +284,13 @@ export const readResult = (session: FixSession): FixerResult | undefined => {
       }))
       .filter((entry) => entry.behavior !== ''),
   };
+
+  // Latched for the run: a later fix or call still publishes no file name.
+  if (result.securityBehaviors.length > 0) {
+    session.context.state.hasSecurityWork = true;
+  }
+
+  return result;
 };
 
 /** Whether this fix did security work, so its files' names stay out of what is published. */
@@ -291,12 +302,12 @@ export const didSecurityWork = (session: FixSession): boolean =>
 
 /** Whether the run holds a security finding or this fix did security work: a published park reason then names no unmoved file and quotes no refused push. */
 export const isSecurityRun = (session: FixSession): boolean =>
-  holdsSecurity(session.context.state.findings) || didSecurityWork(session);
+  withholdsNames(session.context.state) || didSecurityWork(session);
 
 /**
- * Puts `files` back as they were in `tree`, those it lacks moved aside first,
- * since that can stop the run. A failed restore abandons the fix: the edit left
- * behind would commit with it.
+ * Puts `files` back as they were in `tree`. Those it lacks and each
+ * `untrackedEdits` one are moved aside first, since that can stop the run. A
+ * failed restore abandons the fix: the edit left behind would commit with it.
  */
 export const restoreFromTree = (
   session: FixSession,
@@ -308,14 +319,16 @@ export const restoreFromTree = (
     (file) => git(context, 'cat-file', '-e', `${tree}:${file}`).exitCode !== 0
   );
 
+  const present = files.filter((other) => !lacking.includes(other));
+
   moveFilesAside(context, {
-    files: lacking,
+    files: [...lacking, ...untrackedEdits(context, tree, present)],
     isFileNamed: !isSecurityRun(session),
     step: `fix-${round}`,
   });
   session.removedPaths = new Set([...(removedPaths ?? []), ...lacking]);
 
-  for (const file of files.filter((other) => !lacking.includes(other))) {
+  for (const file of present) {
     const restored = git(
       context,
       'restore',

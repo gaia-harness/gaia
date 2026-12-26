@@ -128,6 +128,27 @@ const ignoredAtHead = (
 };
 
 /**
+ * The files HEAD does not track whose content on disk differs from `tree`'s.
+ * A person may have saved one since the tree was written, so a restore from it
+ * would overwrite their edit with no copy.
+ */
+export const untrackedEdits = (
+  {effects, root}: Pick<ModelContext, 'effects' | 'root'>,
+  tree: string,
+  files: readonly string[]
+): string[] => {
+  const run = (...args: string[]) => effects.run('git', ['-C', root, ...args]);
+
+  return files.filter(
+    (file) =>
+      run('cat-file', '-e', `HEAD:${file}`).exitCode !== 0 &&
+      effects.run('ls', ['-d', path.join(root, file)]).exitCode === 0 &&
+      run('hash-object', '--', file).stdout !==
+        run('rev-parse', `${tree}:${file}`).stdout
+  );
+};
+
+/**
  * The one way an untracked file leaves the checkout: it moves to a folder of
  * its own under `set-aside` in the run's audit folder and is never deleted,
  * since a person may have made it. A file HEAD ignores and a nested repository,

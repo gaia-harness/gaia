@@ -15,7 +15,7 @@ import type {AuditOptions, Preflight} from './preflight.js';
 import {priceCalls} from './price-calls.js';
 import {createProgress} from './progress.js';
 import {publishVerdict} from './publish.js';
-import {holdsSecurity, publicCalls} from './run-security.js';
+import {publicCalls, withholdsNames} from './run-security.js';
 import type {Stop} from './run-stop.js';
 import {
   auditedHead,
@@ -131,7 +131,7 @@ export const auditInRoot = async (
     temporaryRoot,
   };
 
-  model.mayNameFiles = () => !holdsSecurity(session.state.findings);
+  model.mayNameFiles = () => !withholdsNames(session.state);
 
   let stop: Stop = {
     exitCode: EXIT.clean,

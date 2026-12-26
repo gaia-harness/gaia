@@ -139,6 +139,12 @@ export const isHeldAsSecurity = (
 export const holdsSecurity = (findings: readonly Finding[]): boolean =>
   runSecuritySet(findings).files.size > 0;
 
+/** Whether nothing published may name a file: the run holds a security finding or did security work. */
+export const withholdsNames = (run: {
+  findings: readonly Finding[];
+  hasSecurityWork?: boolean;
+}): boolean => run.hasSecurityWork === true || holdsSecurity(run.findings);
+
 /** The findings the run's set neither covers nor carries the security mark for. */
 export const clearOfSecurity = (findings: readonly Finding[]): Finding[] => {
   const set = runSecuritySet(findings);

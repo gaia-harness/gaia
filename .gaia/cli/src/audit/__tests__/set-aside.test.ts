@@ -228,6 +228,39 @@ test('a declared file that HEAD ignores leaves the fix with the `.gitignore` edi
   expect(declaredPaths(session)).toEqual(['made.ts']);
 });
 
+test('a put-back keeps a copy of an untracked file saved again since the tree was made', () => {
+  write(root, 'notes.md', 'first');
+
+  const before = workingTreeId(session, 'before');
+
+  write(root, 'notes.md', 'second');
+  restoreFromTree(session, before, ['notes.md']);
+
+  expect(readFileSync(path.join(root, 'notes.md'), 'utf8')).toBe('first');
+  expect(setAsideCopies(scratch, 'notes.md')).toEqual(['second']);
+});
+
+test('once a fix declared security behaviors, a later one names no file that cannot be moved', () => {
+  write(
+    root,
+    'result.json',
+    JSON.stringify({security_behaviors: [{behavior: 'rule', kind: 'access'}]})
+  );
+  declaredPaths({...session, resultFile: path.join(root, 'result.json')});
+  session.context.effects = {
+    ...realEffects,
+    run: (command, args, options) =>
+      command === 'mv' ?
+        {exitCode: 1, stderr: '', stdout: ''}
+      : realEffects.run(command, args, options),
+  };
+  write(root, 'owner-access.tmp.ts', 'mine');
+
+  expect(() => {
+    restoreFromTree(session, 'HEAD', ['owner-access.tmp.ts']);
+  }).toThrow('an untracked file (recorded locally) could not be moved');
+});
+
 test('a file that is gone before its move does not count as one that could not be moved', () => {
   write(root, 'kept.txt', 'kept');
   moveFilesAside(session.context, {
@@ -244,6 +277,7 @@ test('a file that is gone before its move does not count as one that could not b
 // `moveFilesAside` itself.
 const REMOVALS = {
   'bundle-check.ts': 1,
+  'fix-commit.ts': 1,
   'fix-push.ts': 1,
   'fix-reset.ts': 1,
   'index.ts': 1,
@@ -262,7 +296,7 @@ test('no other code of the driver removes a file: a new removal goes through `mo
     .map((file): [string, number] => [
       file,
       readFileSync(path.join(folder, file), 'utf8').match(
-        /'(?:--hard|mv|rm|rmdir)'|'clean', '-|\b(?:rename|rm|rmdir|unlink)(?:Sync)?\(/g
+        /'(?:--hard|-delete|mv|rm|rmdir|unlink)'|'clean',\s*'-|\brm -|\b(?:rename|rm|rmdir|unlink)(?:Sync)?\(/g
       )?.length ?? 0,
     ])
     .filter(([, count]) => count > 0);
