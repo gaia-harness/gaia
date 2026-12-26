@@ -55418,7 +55418,7 @@ var isNamePosition = (ts, node2) => {
   if ((ts.isJsxOpeningElement(parent) || ts.isJsxSelfClosingElement(parent) || ts.isJsxClosingElement(parent)) && parent.tagName === node2) {
     return /^[a-z]/.test(text);
   }
-  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isGetAccessorDeclaration(parent) || ts.isSetAccessorDeclaration(parent) || ts.isPropertyDeclaration(parent) || ts.isPropertySignature(parent) || ts.isMethodSignature(parent) || ts.isJsxAttribute(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent)) && parent.name === node2 || ts.isBindingElement(parent) && parent.propertyName === node2;
+  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isGetAccessorDeclaration(parent) || ts.isSetAccessorDeclaration(parent) || ts.isPropertyDeclaration(parent) || ts.isPropertySignature(parent) || ts.isMethodSignature(parent) || ts.isJsxAttribute(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent) || ts.isNamedTupleMember(parent)) && parent.name === node2 || ts.isBindingElement(parent) && parent.propertyName === node2 || (ts.isLabeledStatement(parent) || ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) && parent.label === node2;
 };
 var boundNames = (ts, name) => ts.isIdentifier(name) ? [name.text] : name.elements.flatMap(
   (element2) => ts.isBindingElement(element2) ? boundNames(ts, element2.name) : []
@@ -55431,7 +55431,9 @@ var innerBindings = (ts, node2) => {
       for (const name of boundNames(ts, child.name)) parameters.add(name);
     } else if (ts.isVariableDeclaration(child)) {
       for (const name of boundNames(ts, child.name)) declarations.add(name);
-    } else if ((ts.isFunctionDeclaration(child) || ts.isFunctionExpression(child) || ts.isClassDeclaration(child) || ts.isClassExpression(child) || ts.isEnumDeclaration(child)) && child.name) {
+    } else if ((ts.isFunctionDeclaration(child) || ts.isFunctionExpression(child) || ts.isClassDeclaration(child) || ts.isClassExpression(child) || ts.isEnumDeclaration(child) || ts.isTypeAliasDeclaration(child) || ts.isInterfaceDeclaration(child) || ts.isTypeParameterDeclaration(child)) && child.name) {
+      declarations.add(child.name.text);
+    } else if (ts.isEnumMember(child) && ts.isIdentifier(child.name)) {
       declarations.add(child.name.text);
     }
     ts.forEachChild(child, visit2);

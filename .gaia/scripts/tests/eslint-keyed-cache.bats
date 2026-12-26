@@ -31,6 +31,7 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 [ -z "${ESLINT_EDITS:-}" ] || printf '// edited mid-run\n' >> "$ESLINT_EDITS"
+[ -z "${ESLINT_HANGS:-}" ] || { printf '%s\n' "$$" > "$ESLINT_HANGS"; exec sleep 30; }
 exit "${ESLINT_STATUS:-0}"
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/eslint"
@@ -88,6 +89,9 @@ run_wrapper() {
   : > "$PACKAGE/app/provider.ts~"
   : > "$PACKAGE/dev.log"
   : > "$PACKAGE/.DS_Store"
+  : > "$PACKAGE/app/#provider.ts#"
+  : > "$PACKAGE/app/provider.ts.bak"
+  : > "$PACKAGE/app/provider.ts.orig"
   : > "$PACKAGE/.playwright-cli/page.yml"
   run_wrapper
   [ "$KEY" = "$first" ]
@@ -113,6 +117,45 @@ run_wrapper() {
   [ "$status" -eq 0 ]
   grep -qF -- "--cache-location " "$ESLINT_ARGUMENTS"
   [ -z "$KEY" ]
+}
+
+@test "killing the wrapper ends eslint, and the next run drops the cache it left unchecked" {
+  run_wrapper
+  first="$KEY"
+  printf 'unchecked\n' > "$CACHE/$first"
+
+  cd "$PACKAGE"
+  ESLINT_HANGS="$BATS_TEST_TMPDIR/eslint-id" node "$WRAPPER" ./node_modules/.cache/eslint src >/dev/null 2>&1 3>&- &
+  wrapper_id=$!
+  for _ in $(seq 1 100); do
+    [ -s "$BATS_TEST_TMPDIR/eslint-id" ] && break
+    sleep 0.1
+  done
+  eslint_id="$(cat "$BATS_TEST_TMPDIR/eslint-id")"
+  kill -9 "$wrapper_id"
+  for _ in $(seq 1 100); do
+    kill -0 "$eslint_id" 2>/dev/null || break
+    sleep 0.1
+  done
+  kill -0 "$eslint_id" 2>/dev/null && return 1
+
+  run_wrapper
+  [ "$KEY" = "$first" ]
+  grep -qxF unchecked "$CACHE/$first" && return 1
+  true
+}
+
+# bats test_tags=whole-tree
+@test "lint-staged keeps its caches apart from the cache pnpm lint trusts" {
+  directories() {
+    grep -oE 'eslint-keyed-cache\.mjs [^ ]+' "$REPO_ROOT/$1" | awk '{print $2}' | sort -u
+  }
+  full="$(directories apps/web/package.json)"
+  staged="$(directories apps/web/.lintstagedrc.json)"
+  [ -n "$full" ]
+  [ -n "$staged" ]
+  grep -qxF -- "$full" <<<"$staged" && return 1
+  true
 }
 
 @test "a cache file at the directory path is replaced, and eslint's exit status passes through" {

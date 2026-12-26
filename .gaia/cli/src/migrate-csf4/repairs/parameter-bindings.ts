@@ -18,9 +18,10 @@ export type Bindings = ReadonlyMap<string, Binding>;
 
 /**
  * Whether `node` names a property, method, accessor, type member, JSX
- * attribute, intrinsic JSX tag, parameter or variable rather than a value.
- * Other names, such as those of functions, classes, enums and enum members,
- * are missed.
+ * attribute, intrinsic JSX tag, named tuple member, label, parameter or
+ * variable rather than a value. Other names, such as those of functions,
+ * classes, enums and type declarations, are missed here; `isCaptured` refuses
+ * the inline when one of those carries a parameter's name.
  */
 export const isNamePosition = (ts: Ts, node: Identifier): boolean => {
   const {parent, text} = node;
@@ -47,9 +48,14 @@ export const isNamePosition = (ts: Ts, node: Identifier): boolean => {
       ts.isJsxAttribute(parent) ||
       ts.isParameter(parent) ||
       ts.isVariableDeclaration(parent) ||
-      ts.isBindingElement(parent)) &&
+      ts.isBindingElement(parent) ||
+      ts.isNamedTupleMember(parent)) &&
       parent.name === node) ||
-    (ts.isBindingElement(parent) && parent.propertyName === node)
+    (ts.isBindingElement(parent) && parent.propertyName === node) ||
+    ((ts.isLabeledStatement(parent) ||
+      ts.isBreakStatement(parent) ||
+      ts.isContinueStatement(parent)) &&
+      parent.label === node)
   );
 };
 
@@ -68,7 +74,8 @@ type InnerBindings = {
 
 /**
  * The names bound inside `node`: by a parameter list, or by a variable, a
- * catch binding, or a named function, class or enum.
+ * catch binding, a named function, class or enum, an enum member, or a type
+ * alias, interface or type parameter.
  */
 const innerBindings = (ts: Ts, node: Node): InnerBindings => {
   const declarations = new Set<string>();
@@ -84,9 +91,14 @@ const innerBindings = (ts: Ts, node: Node): InnerBindings => {
         ts.isFunctionExpression(child) ||
         ts.isClassDeclaration(child) ||
         ts.isClassExpression(child) ||
-        ts.isEnumDeclaration(child)) &&
+        ts.isEnumDeclaration(child) ||
+        ts.isTypeAliasDeclaration(child) ||
+        ts.isInterfaceDeclaration(child) ||
+        ts.isTypeParameterDeclaration(child)) &&
       child.name
     ) {
+      declarations.add(child.name.text);
+    } else if (ts.isEnumMember(child) && ts.isIdentifier(child.name)) {
       declarations.add(child.name.text);
     }
     ts.forEachChild(child, visit);

@@ -65,6 +65,16 @@ describe('repairStoryFile inlining a factory whose nested functions reuse its pa
       '() => <p><id />{id}</p>',
       "() => <p><id />{'info'}</p>",
     ],
+    [
+      'the body, past a named tuple member of the same name',
+      '(pair: [id: string, name: string]) => id',
+      "(pair: [id: string, name: string]) => 'info'",
+    ],
+    [
+      'the body, past a label of the same name',
+      '() => { id: for (;;) { use(id); continue id; break id; } }',
+      "() => { id: for (;;) { use('info'); continue id; break id; } }",
+    ],
   ])('substitutes a reference in %s', (_label, nested, inlined) => {
     expect(repairNested(nested)).toContain(`{format: ${inlined}}`);
   });
@@ -76,6 +86,10 @@ describe('repairStoryFile inlining a factory whose nested functions reuse its pa
     ['a catch variable', '() => { try {} catch (id) { use(id); } }'],
     ['a function declaration', '() => { function id() {} return id; }'],
     ['a class declaration', '() => { class id {} return id; }'],
+    ['an enum member', '() => { enum E { id = 1, other = id } return E; }'],
+    ['a type alias', '() => { type id = string; const row: id = x; }'],
+    ['an interface', '() => { interface id {} const row: id = x; }'],
+    ['a type parameter', '<id,>(row: id) => row'],
   ])('leaves the story alone when a body declares %s', (_label, nested) => {
     const source = repairNested(nested);
 

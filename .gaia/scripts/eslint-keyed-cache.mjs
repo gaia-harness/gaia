@@ -7,20 +7,24 @@
  * imported types changed. The cache file is therefore named by a hash of those
  * inputs, and a run with a different hash starts cold. A run whose inputs
  * change before ESLint exits, by an edit or by its own `--fix`, keeps no cache.
+ * So does a run killed before that check: a marker file names it to the next
+ * run, and ESLint is killed with it.
  *
  * Usage: node eslint-keyed-cache.mjs <cache-directory> [eslint arguments...]
  *
  * The working directory names the package being linted, and `eslint` must be on
  * PATH; a package script provides both.
  */
-import {spawnSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {
   lstatSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -52,7 +56,8 @@ const contentFileNames =
 const ignoredDirectories = new Set(['.git', 'node_modules']);
 // Editor swap and backup files, logs and Finder metadata come and go by
 // themselves, and no source is expected to import them.
-const transientFileNames = /(?:\.log|\.sw[a-p]|~|^\.DS_Store)$/u;
+const transientFileNames =
+  /(?:\.log|\.sw[a-p]|\.bak|\.orig|~|^#.*#|^\.DS_Store)$/u;
 // Output that changes without any input changing. Matched from the linted
 // package's root only: a source folder can share one of these names.
 const outputDirectories = new Set([
@@ -123,6 +128,31 @@ const hashInputs = (packageDirectory) => {
 
 const cacheKeyName = /^[0-9a-f]{64}$/u;
 
+// `<key>.<process id>.running` stands while a run's verdicts are unchecked.
+const runMarkerName = /^([0-9a-f]{64})\.(\d+)\.running$/u;
+
+const isRunning = (processId) => {
+  try {
+    process.kill(processId, 0);
+
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+};
+
+/** Drops the marker and the unchecked cache of each run that was killed. */
+const discardKilledRuns = (cacheDirectory) => {
+  for (const {name} of readEntries(cacheDirectory)) {
+    const [, key, processId] = runMarkerName.exec(name) ?? [];
+
+    if (key && !isRunning(Number(processId))) {
+      rmSync(path.join(cacheDirectory, key), {force: true});
+      rmSync(path.join(cacheDirectory, name), {force: true});
+    }
+  }
+};
+
 /** This run's key and cache file, after dropping every other key's cache. */
 const prepareCache = (cacheDirectory) => {
   // This deletes there, so a mistyped argument must not name a source path.
@@ -142,21 +172,60 @@ const prepareCache = (cacheDirectory) => {
     }
   }
 
-  return {file: path.join(cacheDirectory, key), key};
+  discardKilledRuns(cacheDirectory);
+  const marker = path.join(cacheDirectory, `${key}.${process.pid}.running`);
+  mkdirSync(cacheDirectory, {recursive: true});
+  writeFileSync(marker, '');
+
+  return {file: path.join(cacheDirectory, key), key, marker};
 };
 
 /**
  * Drops the run's cache unless the inputs still hash to its key: its verdicts
  * may come from other sources, and an edit undone later would bring the key back.
  */
-const discardIfInputsChanged = ({file, key}) => {
+const discardIfInputsChanged = ({file, key, marker}) => {
+  let isUnchanged = false;
+
   try {
-    if (hashInputs(process.cwd()) === key) return;
+    isUnchanged = hashInputs(process.cwd()) === key;
   } catch (error) {
     console.error(`eslint-keyed-cache: dropping the cache: ${error.message}`);
   }
-  rmSync(file, {force: true});
+  if (!isUnchanged) rmSync(file, {force: true});
+  rmSync(marker, {force: true});
 };
+
+/**
+ * Runs ESLint so that it ends when this process does, even by SIGKILL, which
+ * lint-staged sends when another task fails.
+ */
+const runEslint = (eslintArguments) =>
+  new Promise((resolve) => {
+    const eslint = spawn('eslint', eslintArguments, {stdio: 'inherit'});
+    // The watchdog's input closes when this process ends. A line read first
+    // says ESLint already exited; end of input alone means kill it.
+    const watchdog =
+      eslint.pid &&
+      spawn(
+        'sh',
+        ['-c', 'read -r _ || kill -9 "$1"', 'sh', String(eslint.pid)],
+        {stdio: ['pipe', 'ignore', 'ignore']}
+      );
+
+    if (watchdog) {
+      watchdog.on('error', () => {});
+      watchdog.stdin.on('error', () => {});
+    }
+
+    const finish = (result) => {
+      if (watchdog) watchdog.stdin.end('exited\n');
+      resolve(result);
+    };
+
+    eslint.on('error', (error) => finish({error, status: null}));
+    eslint.on('exit', (status) => finish({status}));
+  });
 
 const [cacheDirectory, ...eslintArguments] = process.argv.slice(2);
 
@@ -176,13 +245,12 @@ try {
 
 const cacheArguments =
   cache ? ['--cache', '--cache-location', cache.file] : [];
-const result = spawnSync('eslint', [...cacheArguments, ...eslintArguments], {
-  stdio: 'inherit',
-});
+const result = await runEslint([...cacheArguments, ...eslintArguments]);
 
 if (cache) discardIfInputsChanged(cache);
 
 if (result.error) {
   console.error(`eslint-keyed-cache: ${result.error.message}`);
 }
-process.exit(result.status ?? 1);
+// Not `process.exit`, which could drop the line still going to the watchdog.
+process.exitCode = result.status ?? 1;
