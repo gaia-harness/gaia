@@ -95,7 +95,8 @@ reset_fixture() {
 @test "each lint input change selects the full lint" {
   for input in apps/web/eslint.config.mjs apps/web/prettier.config.js apps/web/tsconfig.json \
     apps/web/tsconfig.node.json apps/web/package.json package.json pnpm-lock.yaml pnpm-workspace.yaml \
-    apps/web/node-test-globs.mjs .gaia/scripts/eslint-keyed-cache.mjs; do
+    apps/web/node-test-globs.mjs .gaia/scripts/eslint-keyed-cache.mjs \
+    apps/web/app/styles/tailwind.css apps/web/app/styles/theme.css .editorconfig; do
     git -C "$FIXTURE" reset -q --hard "$BASE"
     mkdir -p "$FIXTURE/$(dirname "$input")"
     printf 'changed %s\n' "$input" >> "$FIXTURE/$input"
@@ -143,6 +144,7 @@ reset_fixture() {
   [ -n "$pattern" ]
   grep -qE -- "$pattern" <<<".gaia/scripts/frontend-lint-delta.sh"
   grep -qE -- "$pattern" <<<".gaia/scripts/eslint-keyed-cache.mjs"
+  grep -qE -- "$pattern" <<<".editorconfig"
 }
 
 @test "the workflow's Lint step calls the script with the resolved base" {

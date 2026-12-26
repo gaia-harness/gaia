@@ -50,7 +50,7 @@ const contentFileNames =
   /(?:\.(?:[cm]?[jt]sx?|json|ya?ml|css|svg|png|jpe?g|gif|webp|avif|ico|woff2?)|^\.(?:editorconfig|prettierrc))$/u;
 const ignoredDirectories = new Set(['.git', 'node_modules']);
 // Editor swap and backup files, logs and Finder metadata come and go by
-// themselves, and nothing imports them.
+// themselves, and no source is expected to import them.
 const transientFileNames = /(?:\.log|\.sw[a-p]|~|^\.DS_Store)$/u;
 // Output that changes without any input changing. Matched from the linted
 // package's root only: a source folder can share one of these names.

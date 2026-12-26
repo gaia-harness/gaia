@@ -174,7 +174,7 @@ jobs:
           # rename detection reports only the new path, and a move to docs/
           # would read as no relevant change while its importers break.
           changed=$(set -o pipefail; git diff --name-only -z --no-renames "${CHECK_BASE}...HEAD" | tr '\0' '\n')
-          pattern='^(apps|packages)/|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.node-version)$|^\.gaia/packages\.json$|^\.github/workflows/tests\.yml$|^\.github/actions/gaia-apt-cache/|^\.gaia/scripts/(frontend-lint-delta\.sh|eslint-keyed-cache\.mjs)$'
+          pattern='^(apps|packages)/|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.node-version|\.editorconfig)$|^\.gaia/packages\.json$|^\.github/workflows/tests\.yml$|^\.github/actions/gaia-apt-cache/|^\.gaia/scripts/(frontend-lint-delta\.sh|eslint-keyed-cache\.mjs)$'
           if grep -qE "$pattern" < <(printf '%s\n' "$changed"); then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
