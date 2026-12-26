@@ -230,6 +230,40 @@ describe('callModel', () => {
     );
   });
 
+  test.each([
+    ['review', ['--output-format', 'json', '--strict-mcp-config']],
+    ['distiller', ['--output-format', 'stream-json', '--verbose']],
+    ['pr-review', ['--output-format', 'stream-json', '--verbose']],
+    ['fixer', ['--output-format', 'stream-json', '--verbose']],
+  ])('a %s call is started with %j', async (kind, expected) => {
+    const effects = fakeEffects({onSpawn: childWriting({result: 'done'})});
+
+    await callModel(contextFor(effects), spec({kind}));
+
+    const args = effects.spawned[0]?.args ?? [];
+    const start = args.indexOf('--output-format');
+
+    expect(args.slice(start, start + 3)).toEqual(expected);
+    expect(args.includes('--verbose')).toBe(kind !== 'review');
+  });
+
+  test('a review is read from the message array a verbose user setting turns its output into', async () => {
+    const effects = fakeEffects({
+      onSpawn: childWriting([
+        {session_id: 'child-1', subtype: 'init', type: 'system'},
+        {is_error: false, result: '[]', session_id: 'child-1', type: 'result'},
+      ]),
+    });
+
+    await expect(
+      callModel(contextFor(effects), spec({kind: 'review'}))
+    ).resolves.toMatchObject({
+      isOk: true,
+      record: {sessionId: 'child-1'},
+      result: '[]',
+    });
+  });
+
   test('a named agent runs from the merge-base definition, never the audited tree copy', async () => {
     const effects = fakeEffects({onSpawn: childWriting({result: 'done'})});
 

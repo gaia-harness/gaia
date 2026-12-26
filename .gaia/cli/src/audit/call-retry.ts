@@ -69,7 +69,8 @@ export const createReadingGroup = (): ReadingGroup => {
 type StepSpec = Omit<CallSpec, 'deadlineSeconds'>;
 
 // A limit that names no end is taken for a per-minute one, which clears within
-// the minute.
+// the minute. A `review` call normally names none (`outputOf`), so its usage
+// limit costs one wasted try.
 const DEFAULT_LIMIT_WAIT_MILLISECONDS = 60_000;
 
 // As long as most calls may run. A limit that ends later is a usage limit, which
