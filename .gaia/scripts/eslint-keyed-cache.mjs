@@ -10,7 +10,12 @@
  * So does a run killed before that check: a marker file names it to the next
  * run, and ESLint is killed with it.
  *
- * Usage: node eslint-keyed-cache.mjs <cache-directory> [eslint arguments...]
+ * Usage: node eslint-keyed-cache.mjs <cache-directory>
+ *   [--seed-from <directory>] [eslint arguments...]
+ *
+ * `--seed-from` starts the run from a copy of the cache another directory holds
+ * for the same key, and changes nothing there. lint-staged uses it to reuse the
+ * verdicts of `pnpm lint` without deleting that run's cache.
  *
  * The working directory names the package being linted, and `eslint` must be on
  * PATH; a package script provides both.
@@ -18,6 +23,7 @@
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {
+  copyFileSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -153,8 +159,29 @@ const discardKilledRuns = (cacheDirectory) => {
   }
 };
 
+/**
+ * Copies the seed directory's cache for `key` to `file`, unless a marker says
+ * its verdicts are unchecked.
+ */
+const seedCache = (seedDirectory, {file, key}) => {
+  const isUnchecked = readEntries(seedDirectory).some(
+    ({name}) => runMarkerName.exec(name)?.[1] === key
+  );
+  const seed = path.join(seedDirectory, key);
+
+  if (isUnchecked || !statSync(seed, {throwIfNoEntry: false})?.isFile()) return;
+
+  try {
+    copyFileSync(seed, file);
+  } catch (error) {
+    // Another run can remove the seed; a cold run is sound.
+    rmSync(file, {force: true});
+    console.error(`eslint-keyed-cache: not seeding: ${error.message}`);
+  }
+};
+
 /** This run's key and cache file, after dropping every other key's cache. */
-const prepareCache = (cacheDirectory) => {
+const prepareCache = (cacheDirectory, seedDirectory) => {
   // This deletes there, so a mistyped argument must not name a source path.
   if (!cacheDirectory.split(path.sep).includes('node_modules')) {
     throw new Error('the cache directory must be inside node_modules');
@@ -176,8 +203,11 @@ const prepareCache = (cacheDirectory) => {
   const marker = path.join(cacheDirectory, `${key}.${process.pid}.running`);
   mkdirSync(cacheDirectory, {recursive: true});
   writeFileSync(marker, '');
+  const file = path.join(cacheDirectory, key);
 
-  return {file: path.join(cacheDirectory, key), key, marker};
+  if (seedDirectory) seedCache(seedDirectory, {file, key});
+
+  return {file, key, marker};
 };
 
 /**
@@ -227,7 +257,10 @@ const runEslint = (eslintArguments) =>
     eslint.on('exit', (status) => finish({status}));
   });
 
-const [cacheDirectory, ...eslintArguments] = process.argv.slice(2);
+const [cacheDirectory, ...otherArguments] = process.argv.slice(2);
+const isSeeded = otherArguments[0] === '--seed-from';
+const seedDirectory = isSeeded ? otherArguments[1] : undefined;
+const eslintArguments = otherArguments.slice(isSeeded ? 2 : 0);
 
 if (!cacheDirectory) {
   console.error('eslint-keyed-cache: a cache directory is required');
@@ -237,7 +270,10 @@ if (!cacheDirectory) {
 let cache;
 
 try {
-  cache = prepareCache(path.resolve(cacheDirectory));
+  cache = prepareCache(
+    path.resolve(cacheDirectory),
+    seedDirectory && path.resolve(seedDirectory)
+  );
 } catch (error) {
   // Without a trustworthy key, a cold run is the only sound one.
   console.error(`eslint-keyed-cache: linting without a cache: ${error.message}`);

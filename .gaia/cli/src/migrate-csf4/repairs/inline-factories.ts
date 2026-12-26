@@ -26,6 +26,7 @@ import {
 import type {StoryFactory, Ts} from './ast.js';
 import {
   boundNames,
+  fitsPosition,
   hasDependentDefault,
   isCaptured,
   isNamePosition,
@@ -131,7 +132,8 @@ const unshadowed = (ts: Ts, node: Node, scope: Bindings): Bindings => {
 
 /**
  * `literal`'s text with each parameter reference replaced by its argument, or
- * undefined when a parameter is written to, which no argument text can take.
+ * undefined when a parameter is written to, or stands where its argument's
+ * text cannot.
  */
 const substitute = (
   ts: Ts,
@@ -139,7 +141,7 @@ const substitute = (
   {bindings, literal}: {bindings: Bindings; literal: ObjectLiteralExpression}
 ): string | undefined => {
   const edits: TextEdit[] = [];
-  const writes: Node[] = [];
+  const refused: Node[] = [];
   const offset = literal.getStart();
 
   const visit = (node: Node, scope: Bindings): void => {
@@ -147,7 +149,9 @@ const substitute = (
     const binding = ts.isIdentifier(node) ? inner.get(node.text) : undefined;
 
     if (binding && ts.isIdentifier(node) && !isNamePosition(ts, node)) {
-      if (isWritten(ts, node)) writes.push(node);
+      if (isWritten(ts, node) || !fitsPosition(ts, node, binding.text)) {
+        refused.push(node);
+      }
       const edit = referenceEdit(ts, node, {binding, offset});
 
       if (edit) edits.push(edit);
@@ -159,7 +163,7 @@ const substitute = (
 
   visit(literal, bindings);
 
-  return writes.length > 0 ?
+  return refused.length > 0 ?
       undefined
     : applyEdits(source.slice(offset, literal.end), edits);
 };

@@ -135,6 +135,77 @@ describe('repairStoryFile inlining a factory whose nested functions may bind a n
   });
 });
 
+describe('repairStoryFile inlining a factory whose parameter is a JSX tag or read in a type', () => {
+  test.each([
+    ['a tag given a string', '() => <Id>x</Id>', "'h1'"],
+    ['a tag given a lowercase name', '() => <Id />', 'icon'],
+    ['a typeof given a string', '(row: typeof id) => row', "'info'"],
+    ['a qualified typeof given a string', '(row: typeof id.x) => row', "'a'"],
+    ['a type name', '() => { let row: id; }', 'color'],
+  ])('leaves the story alone for %s', (_label, nested, argument) => {
+    const parameter = nested.includes('<Id') ? 'Id' : 'id';
+    const original = `const meta = {component: Badge};
+
+export default meta;
+
+const badgeStory = (${parameter}) => ({args: {format: ${nested}}});
+
+export const Info = badgeStory(${argument});
+`;
+
+    expect(repair(original, original).source).toContain(
+      `badgeStory(${argument})`
+    );
+  });
+
+  test.each([
+    [
+      'a tag given a component',
+      '() => <Id>x</Id>',
+      'Icon',
+      '() => <Icon>x</Icon>',
+    ],
+    [
+      'a tag given a property',
+      '() => <Id />',
+      'icons.star',
+      '() => <icons.star />',
+    ],
+    [
+      'a member tag given a name',
+      '() => <Id.Star />',
+      'icons',
+      '() => <icons.Star />',
+    ],
+  ])('inlines %s', (_label, nested, argument, inlined) => {
+    const original = `const meta = {component: Badge};
+
+export default meta;
+
+const badgeStory = (Id) => ({args: {format: ${nested}}});
+
+export const Info = badgeStory(${argument});
+`;
+
+    expect(repair(original, original).source).toContain(`{format: ${inlined}}`);
+  });
+
+  test.each([
+    ['a typeof given a name', '(row: typeof id) => row', 'typeof color'],
+    ['the right side of a qualified name', '(row: Theme.id) => id', 'Theme.id'],
+    [
+      'a function type parameter',
+      '(use: (color: string) => void) => use(id)',
+      'use(color)',
+    ],
+  ])('inlines past %s', (_label, nested, expected) => {
+    const source = repairNested(nested, 'color');
+
+    expect(source).toContain(expected);
+    expect(source).not.toContain('badgeStory(color)');
+  });
+});
+
 /** A factory whose second parameter defaults to its first, called with `call`. */
 const repairDefaulted = (call: string): string => {
   const original = `import type {Meta, StoryObj} from '@storybook/react-vite';

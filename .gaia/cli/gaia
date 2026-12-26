@@ -55418,16 +55418,17 @@ var isNamePosition = (ts, node2) => {
   if ((ts.isJsxOpeningElement(parent) || ts.isJsxSelfClosingElement(parent) || ts.isJsxClosingElement(parent)) && parent.tagName === node2) {
     return /^[a-z]/.test(text);
   }
-  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isGetAccessorDeclaration(parent) || ts.isSetAccessorDeclaration(parent) || ts.isPropertyDeclaration(parent) || ts.isPropertySignature(parent) || ts.isMethodSignature(parent) || ts.isJsxAttribute(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent) || ts.isNamedTupleMember(parent)) && parent.name === node2 || ts.isBindingElement(parent) && parent.propertyName === node2 || (ts.isLabeledStatement(parent) || ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) && parent.label === node2;
+  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isGetAccessorDeclaration(parent) || ts.isSetAccessorDeclaration(parent) || ts.isPropertyDeclaration(parent) || ts.isPropertySignature(parent) || ts.isMethodSignature(parent) || ts.isJsxAttribute(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent) || ts.isNamedTupleMember(parent)) && parent.name === node2 || ts.isBindingElement(parent) && parent.propertyName === node2 || ts.isQualifiedName(parent) && parent.right === node2 || (ts.isLabeledStatement(parent) || ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) && parent.label === node2;
 };
 var boundNames = (ts, name) => ts.isIdentifier(name) ? [name.text] : name.elements.flatMap(
   (element2) => ts.isBindingElement(element2) ? boundNames(ts, element2.name) : []
 );
+var isTypeSignatureParameter = (ts, { parent }) => ts.isFunctionTypeNode(parent) || ts.isConstructorTypeNode(parent) || ts.isCallSignatureDeclaration(parent) || ts.isConstructSignatureDeclaration(parent) || ts.isMethodSignature(parent) || ts.isIndexSignatureDeclaration(parent);
 var innerBindings = (ts, node2) => {
   const declarations = /* @__PURE__ */ new Set();
   const parameters = /* @__PURE__ */ new Set();
   const visit2 = (child) => {
-    if (ts.isParameter(child)) {
+    if (ts.isParameter(child) && !isTypeSignatureParameter(ts, child)) {
       for (const name of boundNames(ts, child.name)) parameters.add(name);
     } else if (ts.isVariableDeclaration(child)) {
       for (const name of boundNames(ts, child.name)) declarations.add(name);
@@ -55485,6 +55486,34 @@ var isWritten = (ts, node2) => {
   const isPatternPart = ts.isArrayLiteralExpression(parent) || ts.isObjectLiteralExpression(parent) || ts.isSpreadElement(parent) || ts.isSpreadAssignment(parent) || ts.isShorthandPropertyAssignment(parent) || ts.isPropertyAssignment(parent) && parent.initializer === node2 || ts.isParenthesizedExpression(parent) || ts.isNonNullExpression(parent) || ts.isAsExpression(parent) || ts.isSatisfiesExpression(parent);
   return isPatternPart && isWritten(ts, parent);
 };
+var ENTITY_NAME = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u;
+var COMPONENT_NAME = /^(?:[A-Z][\w$]*|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)$/u;
+var isTypeQueryName = (ts, node2) => {
+  const { parent } = node2;
+  if (ts.isQualifiedName(parent)) return isTypeQueryName(ts, parent);
+  return ts.isTypeQueryNode(parent) && parent.exprName === node2;
+};
+var isInsideType = (ts, node2) => {
+  for (let child = node2; !ts.isSourceFile(child); child = child.parent) {
+    if (ts.isTypeNode(child) && !ts.isExpressionWithTypeArguments(child)) {
+      return true;
+    }
+  }
+  return false;
+};
+var fitsPosition = (ts, node2, text) => {
+  if (isInsideType(ts, node2)) {
+    return isTypeQueryName(ts, node2) && ENTITY_NAME.test(text);
+  }
+  let tag = node2;
+  while (ts.isPropertyAccessExpression(tag.parent) && tag.parent.expression === tag) {
+    tag = tag.parent;
+  }
+  const { parent } = tag;
+  const isTag2 = (ts.isJsxOpeningElement(parent) || ts.isJsxSelfClosingElement(parent) || ts.isJsxClosingElement(parent)) && parent.tagName === tag;
+  if (!isTag2) return true;
+  return (tag === node2 ? COMPONENT_NAME : ENTITY_NAME).test(text);
+};
 var hasDependentDefault = (ts, {
   bindings,
   call,
@@ -55540,13 +55569,15 @@ var unshadowed = (ts, node2, scope) => {
 };
 var substitute = (ts, source, { bindings, literal: literal2 }) => {
   const edits = [];
-  const writes = [];
+  const refused2 = [];
   const offset = literal2.getStart();
   const visit2 = (node2, scope) => {
     const inner = unshadowed(ts, node2, scope);
     const binding = ts.isIdentifier(node2) ? inner.get(node2.text) : void 0;
     if (binding && ts.isIdentifier(node2) && !isNamePosition(ts, node2)) {
-      if (isWritten(ts, node2)) writes.push(node2);
+      if (isWritten(ts, node2) || !fitsPosition(ts, node2, binding.text)) {
+        refused2.push(node2);
+      }
       const edit = referenceEdit(ts, node2, { binding, offset });
       if (edit) edits.push(edit);
     }
@@ -55555,7 +55586,7 @@ var substitute = (ts, source, { bindings, literal: literal2 }) => {
     });
   };
   visit2(literal2, bindings);
-  return writes.length > 0 ? void 0 : applyEdits(source.slice(offset, literal2.end), edits);
+  return refused2.length > 0 ? void 0 : applyEdits(source.slice(offset, literal2.end), edits);
 };
 var metaNameOf = (ts, file2) => {
   const previewImport = findPreviewImport(ts, file2);

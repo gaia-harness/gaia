@@ -18,8 +18,8 @@ export type Bindings = ReadonlyMap<string, Binding>;
 
 /**
  * Whether `node` names a property, method, accessor, type member, JSX
- * attribute, intrinsic JSX tag, named tuple member, label, parameter or
- * variable rather than a value. Other names, such as those of functions,
+ * attribute, intrinsic JSX tag, named tuple member, label, parameter,
+ * variable or the right side of a qualified type name rather than a value. Other names, such as those of functions,
  * classes, enums and type declarations, are missed here; `isCaptured` refuses
  * the inline when one of those carries a parameter's name.
  */
@@ -52,6 +52,7 @@ export const isNamePosition = (ts: Ts, node: Identifier): boolean => {
       ts.isNamedTupleMember(parent)) &&
       parent.name === node) ||
     (ts.isBindingElement(parent) && parent.propertyName === node) ||
+    (ts.isQualifiedName(parent) && parent.right === node) ||
     ((ts.isLabeledStatement(parent) ||
       ts.isBreakStatement(parent) ||
       ts.isContinueStatement(parent)) &&
@@ -72,17 +73,26 @@ type InnerBindings = {
   parameters: ReadonlySet<string>;
 };
 
+/** Whether `node` is a parameter of a type, which binds nothing at run time. */
+const isTypeSignatureParameter = (ts: Ts, {parent}: Node): boolean =>
+  ts.isFunctionTypeNode(parent) ||
+  ts.isConstructorTypeNode(parent) ||
+  ts.isCallSignatureDeclaration(parent) ||
+  ts.isConstructSignatureDeclaration(parent) ||
+  ts.isMethodSignature(parent) ||
+  ts.isIndexSignatureDeclaration(parent);
+
 /**
- * The names bound inside `node`: by a parameter list, or by a variable, a
- * catch binding, a named function, class or enum, an enum member, or a type
- * alias, interface or type parameter.
+ * The names bound inside `node`: by a parameter list outside a type, or by a
+ * variable, a catch binding, a named function, class or enum, an enum member,
+ * or a type alias, interface or type parameter.
  */
 const innerBindings = (ts: Ts, node: Node): InnerBindings => {
   const declarations = new Set<string>();
   const parameters = new Set<string>();
 
   const visit = (child: Node): void => {
-    if (ts.isParameter(child)) {
+    if (ts.isParameter(child) && !isTypeSignatureParameter(ts, child)) {
       for (const name of boundNames(ts, child.name)) parameters.add(name);
     } else if (ts.isVariableDeclaration(child)) {
       for (const name of boundNames(ts, child.name)) declarations.add(name);
@@ -219,6 +229,58 @@ export const isWritten = (ts: Ts, node: Node): boolean => {
     ts.isSatisfiesExpression(parent);
 
   return isPatternPart && isWritten(ts, parent);
+};
+
+/** An argument a `typeof` or a member tag can name: `a` or `a.b`. */
+const ENTITY_NAME = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u;
+
+/** An argument a JSX tag can be: `Name` or `a.b`, never an HTML element. */
+const COMPONENT_NAME =
+  /^(?:[A-Z][\w$]*|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)$/u;
+
+/** Whether `node` is the name a `typeof` type reads, or the start of it. */
+const isTypeQueryName = (ts: Ts, node: Node): boolean => {
+  const {parent} = node;
+
+  if (ts.isQualifiedName(parent)) return isTypeQueryName(ts, parent);
+
+  return ts.isTypeQueryNode(parent) && parent.exprName === node;
+};
+
+const isInsideType = (ts: Ts, node: Node): boolean => {
+  for (let child = node; !ts.isSourceFile(child); child = child.parent) {
+    // A class's `extends` clause is a type node that reads a value.
+    if (ts.isTypeNode(child) && !ts.isExpressionWithTypeArguments(child)) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+/** Whether `text` can stand where `node` is, as a JSX tag or inside a type. */
+export const fitsPosition = (ts: Ts, node: Node, text: string): boolean => {
+  if (isInsideType(ts, node)) {
+    return isTypeQueryName(ts, node) && ENTITY_NAME.test(text);
+  }
+  let tag = node;
+
+  while (
+    ts.isPropertyAccessExpression(tag.parent) &&
+    tag.parent.expression === tag
+  ) {
+    tag = tag.parent;
+  }
+  const {parent} = tag;
+  const isTag =
+    (ts.isJsxOpeningElement(parent) ||
+      ts.isJsxSelfClosingElement(parent) ||
+      ts.isJsxClosingElement(parent)) &&
+    parent.tagName === tag;
+
+  if (!isTag) return true;
+
+  return (tag === node ? COMPONENT_NAME : ENTITY_NAME).test(text);
 };
 
 /** Whether the default of a parameter the call leaves off reads a parameter. */

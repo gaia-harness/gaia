@@ -155,7 +155,43 @@ run_wrapper() {
   [ -n "$full" ]
   [ -n "$staged" ]
   grep -qxF -- "$full" <<<"$staged" && return 1
-  true
+  # Each staged run starts from that cache, so a commit after a lint is warm.
+  runs="$(grep -cF -- 'eslint-keyed-cache.mjs' "$REPO_ROOT/apps/web/.lintstagedrc.json")"
+  seeded="$(grep -cF -- " --seed-from $full " "$REPO_ROOT/apps/web/.lintstagedrc.json")"
+  [ "$runs" -gt 0 ]
+  [ "$seeded" -eq "$runs" ]
+}
+
+@test "a seeded run starts from the other directory's checked cache and leaves it in place" {
+  run_wrapper
+  first="$KEY"
+  printf 'verdicts\n' > "$CACHE/$first"
+  staged="$PACKAGE/node_modules/.cache/eslint-staged"
+
+  run_seeded() {
+    cd "$PACKAGE" || return 1
+    run node "$WRAPPER" ./node_modules/.cache/eslint-staged \
+      --seed-from ./node_modules/.cache/eslint src
+  }
+
+  run_seeded
+  [ "$status" -eq 0 ]
+  grep -qxF verdicts "$staged/$first"
+  grep -qxF verdicts "$CACHE/$first"
+  grep -qF -- "seed-from" "$ESLINT_ARGUMENTS" && return 1
+
+  echo "case: a cache a live run has not checked is not copied"
+  rm "$staged/$first"
+  : > "$CACHE/$first.$$.running"
+  run_seeded
+  grep -qxF verdicts "$staged/$first" && return 1
+  rm "$CACHE/$first.$$.running"
+
+  echo "case: a run with another key does not delete the seed directory's cache"
+  printf '// changed\n' >> "$PACKAGE/app/provider.ts"
+  run_seeded
+  [ "$status" -eq 0 ]
+  grep -qxF verdicts "$CACHE/$first"
 }
 
 @test "a cache file at the directory path is replaced, and eslint's exit status passes through" {

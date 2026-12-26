@@ -1,10 +1,10 @@
 {
   "app/**/*.{ts,tsx}": [
-    "node ../../.gaia/scripts/eslint-keyed-cache.mjs ./node_modules/.cache/eslint-staged --fix --max-warnings=0",
+    "node ../../.gaia/scripts/eslint-keyed-cache.mjs ./node_modules/.cache/eslint-staged --seed-from ./node_modules/.cache/eslint --fix --max-warnings=0",
     "prettier --write"
   ],
   "{.storybook,.playwright,test}/**/*.{ts,tsx}": [
-    "node ../../.gaia/scripts/eslint-keyed-cache.mjs ./node_modules/.cache/eslint-tooling --fix --max-warnings=0",
+    "node ../../.gaia/scripts/eslint-keyed-cache.mjs ./node_modules/.cache/eslint-tooling --seed-from ./node_modules/.cache/eslint --fix --max-warnings=0",
     "prettier --write"
   ],
   "app/**/*.css": ["stylelint --fix", "prettier --write"],
