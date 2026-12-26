@@ -54,7 +54,7 @@ const ORACLE_PREFIXES: readonly FindingClassPrefix[] = [
   'cve',
 ];
 
-// The tally reads classes from pull-request comments anyone can post, and the
+// The tally reads classes from the text of pull-request comments, and the
 // class is displayed verbatim downstream, so an oracle slug is held to an id
 // shape: one or more `/`-joined segments of letters, digits, `.`, `_`, and
 // `-`, each starting with a letter or digit. That admits every id the oracles
@@ -85,12 +85,9 @@ export const auditFindingClass = (category: string): string => {
 
 /**
  * Closed-vocabulary members for the holistic bucket: one closed set of
- * root-cause names with no scope dimension. Some are seeded from the audit
- * agent's stable cross-cutting dimensions and the project-specific rules it
- * enforces; others are language-neutral root causes derived from the
- * maintainer surface, and an adopter's own audit can legitimately assign one
- * of those too. Deliberately small: seed only classes the agent can reliably
- * and repeatably assign. When in doubt, leave a class out.
+ * root-cause names with no scope dimension. Deliberately small: seed only
+ * classes a reviewer can reliably and repeatably assign. When in doubt, leave a
+ * class out.
  */
 export const HOLISTIC_FINDING_CLASSES = [
   'holistic/missing-auth-check',
