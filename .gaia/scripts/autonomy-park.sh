@@ -274,16 +274,18 @@ elif [ "$local_only" = 0 ] && ! push_output="$(git -C "$tree_root" push -u origi
   # rule violation with a URL or a commit; else git's `! [remote rejected]` line,
   # unless it only says a hook declined; else the server's last `remote:` line;
   # else git's `! [...]` line, since a pre-push hook that passed has printed
-  # lines of its own; else the last line of the hook that refused, or of an ssh
-  # that could not connect.
+  # lines of its own; else the first `error:` or `fatal:` line, since an HTTPS
+  # push that fails partway ends on `Everything up-to-date`; else the last line
+  # of the hook that refused, or of an ssh that could not connect.
   park_fail "push refused: $(printf '%s\n' "$push_output" | awk '
     { sub(/[[:space:]]+$/, "") }
     /^remote:/ { sub(/^remote: */, ""); if ($0 != "") remote = $0; if (server == "" && /^error: /) server = $0; next }
-    /^$/ || /^To [^ ]+$/ || /^hint: / || /^error: failed to push some refs/ || /^fatal: Could not read from remote repository/ || /^Please make sure you have the correct access rights$/ || /^and the repository exists\.$/ { if ($0 != "") closing = $0; next }
+    /^$/ || /^To [^ ]+$/ || /^hint: / || /^error: failed to push some refs/ || /^fatal: Could not read from remote repository/ || /^Please make sure you have the correct access rights$/ || /^and the repository exists\.$/ || /^Everything up-to-date$/ { if ($0 != "") closing = $0; next }
     /^ ! \[/ { rejected = $0; sub(/^ /, "", rejected); if (rejected ~ /^! \[remote / && rejected !~ /hook declined\)$/) declined = rejected; next }
     /^FAIL / { failed = $0 }
+    /^(error|fatal): / { if (cause == "") cause = $0 }
     { reason = $0 }
-    END { print (failed != "" ? failed : server != "" ? server : declined != "" ? declined : remote != "" ? remote :rejected != "" ? rejected : reason != "" ? reason : closing) }')"
+    END { print (failed != "" ? failed : server != "" ? server : declined != "" ? declined : remote != "" ? remote :rejected != "" ? rejected : cause != "" ? cause : reason != "" ? reason : closing) }')"
 fi
 
 if [ -n "$pr" ] && [ "$comment" = 1 ]; then

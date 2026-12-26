@@ -499,6 +499,24 @@ HOOK
   [ "$output" = "autonomy-park: push refused: ssh: could not resolve the host" ]
 }
 
+@test "an HTTPS push that fails partway names the RPC error, not git's closing line" {
+  mkdir -p "$WORK/.git/hooks"
+  cat > "$WORK/.git/hooks/pre-push" <<'HOOK'
+#!/bin/sh
+cat >&2 <<'MESSAGE'
+error: RPC failed; HTTP 413 curl 22 The requested URL returned error: 413
+send-pack: unexpected disconnect while reading sideband packet
+fatal: the remote end hung up unexpectedly
+Everything up-to-date
+MESSAGE
+exit 1
+HOOK
+  chmod +x "$WORK/.git/hooks/pre-push"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: error: RPC failed; HTTP 413 curl 22 The requested URL returned error: 413" ]
+}
+
 # bats test_tags=protected
 @test "a failed gh comment exits 1, names gh, and writes no marker" {
   GH_STUB_FAIL=1 park --reason merge-ready --pr 34
